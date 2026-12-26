@@ -128,7 +128,7 @@ class _PressFeedbackState extends State<PressFeedback>
   }
 }
 
-/// A [DecoratedBox] whose colour and border cross-fade over `BistreMotion.travelling` when the
+/// A [DecoratedBox] whose colour and border cross-fade over `BistreMotion.micro` when the
 /// decoration changes (DESIGN §6: selection, toggle, chip, and hover colours never snap).
 /// Instant under Reduce motion; allocates zero animation controllers while idle.
 class EaseDecoration extends StatefulWidget {
@@ -157,7 +157,17 @@ class _EaseDecorationState extends State<EaseDecoration>
   Decoration _current(Decoration fallback) =>
       _controller == null || _tween == null
       ? fallback
-      : _tween!.transform(Curves.easeOut.transform(_controller!.value));
+      : _tween!.transform(BistreMotion.easeOut.transform(_controller!.value));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_controller != null && BistreMotion.shouldReduceMotion(context)) {
+      _controller!.stop();
+      _controller!.value = 1.0;
+      _tween = null;
+    }
+  }
 
   @override
   void didUpdateWidget(EaseDecoration oldWidget) {
@@ -174,7 +184,7 @@ class _EaseDecorationState extends State<EaseDecoration>
     );
     (_controller ??= AnimationController(
       vsync: this,
-      duration: BistreMotion.travelling,
+      duration: BistreMotion.micro,
     )..addListener(_tick)).forward(from: 0);
   }
 

@@ -1,4 +1,5 @@
-import 'dart:convert' show jsonDecode, jsonEncode;
+import 'dart:convert' show jsonEncode;
+import 'dart:typed_data' show Uint8List;
 
 import 'package:flutter/foundation.dart' show immutable, listEquals;
 
@@ -6,10 +7,34 @@ import 'api.dart'
     show
         shellReducerCreateOrNull,
         shellReducerDestroyIfAvailable,
-        shellReducerDispatchJsonOrNull,
-        shellReducerSnapshotJsonOrNull;
+        shellReducerDispatchBinOrNull,
+        shellReducerSnapshotBinOrNull;
+import 'bin_reader.dart';
 
-typedef _J = Map<String, Object?>;
+const int _kShellStateBinVersion = 1;
+
+String _readSidebarTab(BinReader r) => switch (r.readU8()) {
+  1 => 'assistant',
+  _ => 'chat',
+};
+
+String _readBootState(BinReader r) => switch (r.readU8()) {
+  1 => 'ready',
+  2 => 'failed',
+  _ => 'loading',
+};
+
+ShellDiagnostic? _readOptDiagnostic(BinReader r) => switch (r.readU8()) {
+  0 => null,
+  1 => ShellDiagnostic.fromBin(r),
+  _ => throw const FormatException('binary_opt_diag_tag'),
+};
+
+ShellBackoff? _readOptBackoff(BinReader r) => switch (r.readU8()) {
+  0 => null,
+  1 => ShellBackoff.fromBin(r),
+  _ => throw const FormatException('binary_opt_backoff_tag'),
+};
 
 /// Slice bitmask constants mirrored from `bistre_protocol::shell_state`.
 abstract final class ShellSliceMask {
@@ -37,10 +62,10 @@ final class ShellDiagnostic {
   final String key;
   final String? detail, reason;
 
-  factory ShellDiagnostic.fromJson(_J j) => ShellDiagnostic(
-    key: j['diagnostic_key'] as String? ?? 'diag.internal.error',
-    detail: j['detail'] as String?,
-    reason: j['reason'] as String?,
+  factory ShellDiagnostic.fromBin(BinReader r) => ShellDiagnostic(
+    key: r.readString(),
+    detail: r.readOptString(),
+    reason: r.readOptString(),
   );
 
   @override
@@ -67,10 +92,10 @@ final class ShellBackoff {
       ? null
       : DateTime.fromMillisecondsSinceEpoch(retryAtMs!);
 
-  factory ShellBackoff.fromJson(_J j) => ShellBackoff(
-    retryAtMs: (j['retry_at_ms'] as num?)?.toInt(),
-    attempt: (j['attempt'] as num?)?.toInt(),
-    reasonDetail: j['reason_detail'] as String?,
+  factory ShellBackoff.fromBin(BinReader r) => ShellBackoff(
+    retryAtMs: r.readOptI64(),
+    attempt: r.readOptU32(),
+    reasonDetail: r.readOptString(),
   );
 
   @override
@@ -110,19 +135,19 @@ final class ShellComposerReadiness {
   final int pendingSteeringCount;
   final int? activeContextLimit;
 
-  factory ShellComposerReadiness.fromJson(_J j) => ShellComposerReadiness(
-    hasConfiguredProvider: j['has_configured_provider'] as bool? ?? false,
-    canSubmit: j['can_submit'] as bool? ?? false,
-    isStreaming: j['is_streaming'] as bool? ?? false,
-    isSwitchingThread: j['is_switching_thread'] as bool? ?? false,
-    activeThreadMode: j['active_thread_mode'] as String? ?? 'act',
-    pendingSteeringCount: (j['pending_steering_count'] as num?)?.toInt() ?? 0,
-    hasActiveDiagnostic: j['has_active_diagnostic'] as bool? ?? false,
-    hasActiveBackoff: j['has_active_backoff'] as bool? ?? false,
-    supportsVision: j['supports_vision'] as bool? ?? false,
-    supportsTools: j['supports_tools'] as bool? ?? false,
-    supportsThinking: j['supports_thinking'] as bool? ?? false,
-    activeContextLimit: (j['active_context_limit'] as num?)?.toInt(),
+  factory ShellComposerReadiness.fromBin(BinReader r) => ShellComposerReadiness(
+    hasConfiguredProvider: r.readBool(),
+    canSubmit: r.readBool(),
+    isStreaming: r.readBool(),
+    isSwitchingThread: r.readBool(),
+    activeThreadMode: r.readString(),
+    pendingSteeringCount: r.readU32(),
+    hasActiveDiagnostic: r.readBool(),
+    hasActiveBackoff: r.readBool(),
+    supportsVision: r.readBool(),
+    supportsTools: r.readBool(),
+    supportsThinking: r.readBool(),
+    activeContextLimit: r.readOptU32(),
   );
 
   @override
@@ -178,15 +203,15 @@ final class ShellSidebarView {
   final List<String> orderedThreadIds, filteredThreadIds, pinnedThreadIds;
   final List<String> filteredPinnedNodeIds, filteredAssistantIds;
 
-  factory ShellSidebarView.fromJson(_J j) => ShellSidebarView(
-    sidebarOpen: j['sidebar_open'] as bool? ?? true,
-    sidebarTab: j['sidebar_tab'] as String? ?? 'chat',
-    filterQuery: j['filter_query'] as String? ?? '',
-    orderedThreadIds: _strList(j['ordered_thread_ids']),
-    filteredThreadIds: _strList(j['filtered_thread_ids']),
-    pinnedThreadIds: _strList(j['pinned_thread_ids']),
-    filteredPinnedNodeIds: _strList(j['filtered_pinned_node_ids']),
-    filteredAssistantIds: _strList(j['filtered_assistant_ids']),
+  factory ShellSidebarView.fromBin(BinReader r) => ShellSidebarView(
+    sidebarOpen: r.readBool(),
+    sidebarTab: _readSidebarTab(r),
+    filterQuery: r.readString(),
+    orderedThreadIds: r.readStrings(),
+    filteredThreadIds: r.readStrings(),
+    pinnedThreadIds: r.readStrings(),
+    filteredPinnedNodeIds: r.readStrings(),
+    filteredAssistantIds: r.readStrings(),
   );
 
   @override
@@ -244,28 +269,21 @@ final class ShellBannerState {
   final ShellBackoff? activeBackoff;
   final String? pendingCrashReport;
 
-  factory ShellBannerState.fromJson(_J j) => ShellBannerState(
-    bootState: j['boot_state'] as String? ?? 'loading',
-    safeMode: j['safe_mode'] as bool? ?? false,
-    lowMemoryMode: j['low_memory_mode'] as bool? ?? false,
-    eventStreamDisconnected: j['event_stream_disconnected'] as bool? ?? false,
-    isActiveThreadStreaming: j['is_active_thread_streaming'] as bool? ?? false,
-    backgroundStreamingCount:
-        (j['background_streaming_count'] as num?)?.toInt() ?? 0,
-    hasAnyActiveRun: j['has_any_active_run'] as bool? ?? false,
-    activeRunCount: (j['active_run_count'] as num?)?.toInt() ?? 0,
-    streamingThreadIds: _strList(j['streaming_thread_ids']),
-    unreadDoneThreadIds: _strList(j['unread_done_thread_ids']),
-    activeDiagnostic: j['active_diagnostic'] is _J
-        ? ShellDiagnostic.fromJson(j['active_diagnostic']! as _J)
-        : null,
-    settingsDiagnostic: j['settings_diagnostic'] is _J
-        ? ShellDiagnostic.fromJson(j['settings_diagnostic']! as _J)
-        : null,
-    activeBackoff: j['active_backoff'] is _J
-        ? ShellBackoff.fromJson(j['active_backoff']! as _J)
-        : null,
-    pendingCrashReport: j['pending_crash_report'] as String?,
+  factory ShellBannerState.fromBin(BinReader r) => ShellBannerState(
+    bootState: _readBootState(r),
+    safeMode: r.readBool(),
+    lowMemoryMode: r.readBool(),
+    eventStreamDisconnected: r.readBool(),
+    isActiveThreadStreaming: r.readBool(),
+    backgroundStreamingCount: r.readU32(),
+    hasAnyActiveRun: r.readBool(),
+    activeRunCount: r.readU32(),
+    streamingThreadIds: r.readStrings(),
+    unreadDoneThreadIds: r.readStrings(),
+    activeDiagnostic: _readOptDiagnostic(r),
+    settingsDiagnostic: _readOptDiagnostic(r),
+    activeBackoff: _readOptBackoff(r),
+    pendingCrashReport: r.readOptString(),
   );
 
   @override
@@ -327,17 +345,17 @@ final class ShellChromeState {
   final bool pinnedPanelOpen, rewindMenuOpen;
   final String settingsTab, workbenchTab;
 
-  factory ShellChromeState.fromJson(_J j) => ShellChromeState(
-    settingsOpen: j['settings_open'] as bool? ?? false,
-    settingsOpenedExplicitly: j['settings_opened_explicitly'] as bool? ?? false,
-    settingsTab: j['settings_tab'] as String? ?? 'providers',
-    workbenchOpen: j['workbench_open'] as bool? ?? false,
-    workbenchTab: j['workbench_tab'] as String? ?? 'work',
-    searchPanelOpen: j['search_panel_open'] as bool? ?? false,
-    globalSearchOpen: j['global_search_open'] as bool? ?? false,
-    commandPaletteOpen: j['command_palette_open'] as bool? ?? false,
-    pinnedPanelOpen: j['pinned_panel_open'] as bool? ?? false,
-    rewindMenuOpen: j['rewind_menu_open'] as bool? ?? false,
+  factory ShellChromeState.fromBin(BinReader r) => ShellChromeState(
+    settingsOpen: r.readBool(),
+    settingsOpenedExplicitly: r.readBool(),
+    settingsTab: r.readString(),
+    workbenchOpen: r.readBool(),
+    workbenchTab: r.readString(),
+    searchPanelOpen: r.readBool(),
+    globalSearchOpen: r.readBool(),
+    commandPaletteOpen: r.readBool(),
+    pinnedPanelOpen: r.readBool(),
+    rewindMenuOpen: r.readBool(),
   );
 
   @override
@@ -402,33 +420,33 @@ final class ShellStateSnapshot {
   final ShellBannerState banner;
   final ShellChromeState chrome;
 
-  factory ShellStateSnapshot.fromJson(_J j) => ShellStateSnapshot(
-    revision: (j['revision'] as num?)?.toInt() ?? 0,
-    activeThreadId: j['active_thread_id'] as String?,
-    activeAssistantId:
-        j['active_assistant_id'] as String? ?? 'default_assistant',
-    activeProviderId: j['active_provider_id'] as String?,
-    activeModelId: j['active_model_id'] as String? ?? '',
-    readyProviderCount: (j['ready_provider_count'] as num?)?.toInt() ?? 0,
-    hasConfiguredProvider: j['has_configured_provider'] as bool? ?? false,
-    activeThreadMode: j['active_thread_mode'] as String? ?? 'act',
-    activeThreadSpendMicros:
-        (j['active_thread_spend_micros'] as num?)?.toInt() ?? 0,
-    maskWindowTitle: j['mask_window_title'] as bool? ?? false,
-    reduceMotion: j['reduce_motion'] as bool? ?? false,
-    sidebar: j['sidebar'] is _J
-        ? ShellSidebarView.fromJson(j['sidebar']! as _J)
-        : const ShellSidebarView(),
-    composer: j['composer'] is _J
-        ? ShellComposerReadiness.fromJson(j['composer']! as _J)
-        : const ShellComposerReadiness(),
-    banner: j['banner'] is _J
-        ? ShellBannerState.fromJson(j['banner']! as _J)
-        : const ShellBannerState(),
-    chrome: j['chrome'] is _J
-        ? ShellChromeState.fromJson(j['chrome']! as _J)
-        : const ShellChromeState(),
-  );
+  factory ShellStateSnapshot.fromBin(BinReader r) {
+    r.readU32(); // schema_version
+    return ShellStateSnapshot(
+      revision: r.readU64(),
+      activeThreadId: r.readOptString(),
+      activeAssistantId: r.readString(),
+      activeProviderId: r.readOptString(),
+      activeModelId: r.readString(),
+      readyProviderCount: r.readU32(),
+      hasConfiguredProvider: r.readBool(),
+      activeThreadMode: r.readString(),
+      activeThreadSpendMicros: r.readI64(),
+      maskWindowTitle: r.readBool(),
+      reduceMotion: r.readBool(),
+      sidebar: ShellSidebarView.fromBin(r),
+      composer: ShellComposerReadiness.fromBin(r),
+      banner: ShellBannerState.fromBin(r),
+      chrome: ShellChromeState.fromBin(r),
+    );
+  }
+
+  static ShellStateSnapshot decodeBytes(Uint8List bytes) {
+    final r = BinReader(bytes)..expectVersion(_kShellStateBinVersion);
+    final snap = ShellStateSnapshot.fromBin(r);
+    r.finish();
+    return snap;
+  }
 }
 
 /// Deterministic delta returned by Rust on every command dispatch.
@@ -443,13 +461,19 @@ final class ShellStateDelta {
   final int revision, changedSlices;
   final ShellStateSnapshot snapshot;
 
-  factory ShellStateDelta.fromJson(_J j) => ShellStateDelta(
-    revision: (j['revision'] as num?)?.toInt() ?? 0,
-    changedSlices: (j['changed_slices'] as num?)?.toInt() ?? 0,
-    snapshot: j['snapshot'] is _J
-        ? ShellStateSnapshot.fromJson(j['snapshot']! as _J)
-        : ShellStateSnapshot.empty,
-  );
+  static ShellStateDelta decodeBytes(Uint8List bytes) {
+    final r = BinReader(bytes)..expectVersion(_kShellStateBinVersion);
+    r.readU32(); // schema_version
+    final revision = r.readU64();
+    final changedSlices = r.readU32();
+    final snapshot = ShellStateSnapshot.fromBin(r);
+    r.finish();
+    return ShellStateDelta(
+      revision: revision,
+      changedSlices: changedSlices,
+      snapshot: snapshot,
+    );
+  }
 }
 
 /// Thin FFI handle wrapper around `bistre_protocol::ShellReducer`.
@@ -461,15 +485,12 @@ final class RustShellReducer {
 
   ShellStateSnapshot snapshot() {
     if (_handle == 0) return ShellStateSnapshot.empty;
-    final raw = shellReducerSnapshotJsonOrNull(_handle);
-    if (raw == null || raw.isEmpty) return ShellStateSnapshot.empty;
-    final decoded = jsonDecode(raw);
-    return decoded is _J
-        ? ShellStateSnapshot.fromJson(decoded)
-        : ShellStateSnapshot.empty;
+    final bytes = shellReducerSnapshotBinOrNull(_handle);
+    if (bytes == null || bytes.isEmpty) return ShellStateSnapshot.empty;
+    return ShellStateSnapshot.decodeBytes(bytes);
   }
 
-  ShellStateDelta dispatch(_J command) {
+  ShellStateDelta dispatch(Map<String, Object?> command) {
     if (_handle == 0) {
       return const ShellStateDelta(
         revision: 0,
@@ -477,16 +498,13 @@ final class RustShellReducer {
         snapshot: ShellStateSnapshot.empty,
       );
     }
-    final raw = shellReducerDispatchJsonOrNull(_handle, jsonEncode(command));
-    if (raw == null || raw.isEmpty) {
+    final bytes = shellReducerDispatchBinOrNull(_handle, jsonEncode(command));
+    if (bytes == null || bytes.isEmpty) {
       throw StateError(
         'Rust ShellReducer dispatch failed for command ${command['cmd']}',
       );
     }
-    final decoded = jsonDecode(raw);
-    return decoded is _J
-        ? ShellStateDelta.fromJson(decoded)
-        : ShellStateDelta(revision: 0, changedSlices: 0, snapshot: snapshot());
+    return ShellStateDelta.decodeBytes(bytes);
   }
 
   void dispose() {
@@ -495,10 +513,3 @@ final class RustShellReducer {
     if (h != 0) shellReducerDestroyIfAvailable(h);
   }
 }
-
-List<String> _strList(Object? raw) => raw is List<Object?>
-    ? <String>[
-        for (final e in raw)
-          if (e is String) e,
-      ]
-    : const <String>[];

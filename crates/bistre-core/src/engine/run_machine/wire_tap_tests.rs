@@ -16,7 +16,9 @@ use crate::credentials::KeyRing;
 use crate::engine::run_machine::{
     ProviderStreamRequest, ProviderStreamTransport, WireReplayDriver,
 };
-use crate::providers::{StreamRequestOptions, build_http_client, stream_completion_with_options};
+use crate::providers::{
+    StreamCompletionRequest, StreamRequestOptions, build_http_client, stream_completion,
+};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -112,17 +114,19 @@ async fn http_429_and_500_record_real_status_redacted_headers_and_replay_identic
             ..StreamRequestOptions::default()
         };
         let cancel = AtomicBool::new(false);
-        let live_err = stream_completion_with_options(
-            &build_http_client()?,
-            &test_provider(ProviderDialect::OpenAi, base_url),
-            &KeyRing::from_vault_text("sk-test-key"),
-            TEST_MODEL,
-            "",
-            &[],
-            GenerationParams::default(),
-            None,
-            &opts,
-            &cancel,
+        let live_err = stream_completion(
+            StreamCompletionRequest {
+                client: &build_http_client()?,
+                provider: &test_provider(ProviderDialect::OpenAi, base_url),
+                keys: &KeyRing::from_vault_text("sk-test-key"),
+                model: TEST_MODEL,
+                system_prompt: "",
+                history: &[],
+                gen_params: GenerationParams::default(),
+                data_dir: None,
+                options: &opts,
+                cancel_flag: &cancel,
+            },
             |_| {},
             |_| {},
         )
@@ -170,17 +174,19 @@ async fn pre_output_stream_io_records_and_replays_identically() -> TestResult {
         ..StreamRequestOptions::default()
     };
     let cancel = AtomicBool::new(false);
-    let live_err = stream_completion_with_options(
-        &build_http_client()?,
-        &test_provider(ProviderDialect::OpenAi, base_url),
-        &KeyRing::from_vault_text("sk-test-key"),
-        TEST_MODEL,
-        "",
-        &[],
-        GenerationParams::default(),
-        None,
-        &opts,
-        &cancel,
+    let live_err = stream_completion(
+        StreamCompletionRequest {
+            client: &build_http_client()?,
+            provider: &test_provider(ProviderDialect::OpenAi, base_url),
+            keys: &KeyRing::from_vault_text("sk-test-key"),
+            model: TEST_MODEL,
+            system_prompt: "",
+            history: &[],
+            gen_params: GenerationParams::default(),
+            data_dir: None,
+            options: &opts,
+            cancel_flag: &cancel,
+        },
         |_| {},
         |_| {},
     )
@@ -244,17 +250,19 @@ async fn pre_output_idle_timeout_records_and_replays_identically() -> TestResult
         ..StreamRequestOptions::default()
     };
     let cancel = AtomicBool::new(false);
-    let live_err = stream_completion_with_options(
-        &build_http_client()?,
-        &test_provider(ProviderDialect::OpenAi, format!("http://{addr}/v1")),
-        &KeyRing::from_vault_text("sk-test-key"),
-        TEST_MODEL,
-        "",
-        &[],
-        GenerationParams::default(),
-        None,
-        &opts,
-        &cancel,
+    let live_err = stream_completion(
+        StreamCompletionRequest {
+            client: &build_http_client()?,
+            provider: &test_provider(ProviderDialect::OpenAi, format!("http://{addr}/v1")),
+            keys: &KeyRing::from_vault_text("sk-test-key"),
+            model: TEST_MODEL,
+            system_prompt: "",
+            history: &[],
+            gen_params: GenerationParams::default(),
+            data_dir: None,
+            options: &opts,
+            cancel_flag: &cancel,
+        },
         |_| {},
         |_| {},
     )
@@ -317,17 +325,19 @@ async fn pre_output_sse_parse_error_records_and_replays_identically() -> TestRes
         ..StreamRequestOptions::default()
     };
     let cancel = AtomicBool::new(false);
-    let live_err = stream_completion_with_options(
-        &build_http_client()?,
-        &test_provider(ProviderDialect::OpenAi, format!("http://{addr}/v1")),
-        &KeyRing::from_vault_text("sk-test-key"),
-        TEST_MODEL,
-        "",
-        &[],
-        GenerationParams::default(),
-        None,
-        &opts,
-        &cancel,
+    let live_err = stream_completion(
+        StreamCompletionRequest {
+            client: &build_http_client()?,
+            provider: &test_provider(ProviderDialect::OpenAi, format!("http://{addr}/v1")),
+            keys: &KeyRing::from_vault_text("sk-test-key"),
+            model: TEST_MODEL,
+            system_prompt: "",
+            history: &[],
+            gen_params: GenerationParams::default(),
+            data_dir: None,
+            options: &opts,
+            cancel_flag: &cancel,
+        },
         |_| {},
         |_| {},
     )
@@ -369,17 +379,19 @@ async fn single_frame_sse_without_trailing_blank_line_records_is_plain_json_fals
         ..StreamRequestOptions::default()
     };
     let cancel = AtomicBool::new(false);
-    let live_out = stream_completion_with_options(
-        &build_http_client()?,
-        &test_provider(ProviderDialect::GoogleGemini, base_url),
-        &KeyRing::from_vault_text("sk-test-key"),
-        TEST_MODEL,
-        "",
-        &[],
-        GenerationParams::default(),
-        None,
-        &opts,
-        &cancel,
+    let live_out = stream_completion(
+        StreamCompletionRequest {
+            client: &build_http_client()?,
+            provider: &test_provider(ProviderDialect::GoogleGemini, base_url),
+            keys: &KeyRing::from_vault_text("sk-test-key"),
+            model: TEST_MODEL,
+            system_prompt: "",
+            history: &[],
+            gen_params: GenerationParams::default(),
+            data_dir: None,
+            options: &opts,
+            cancel_flag: &cancel,
+        },
         |_| {},
         |_| {},
     )

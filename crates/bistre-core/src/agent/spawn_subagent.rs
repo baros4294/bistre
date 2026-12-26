@@ -25,7 +25,7 @@ use crate::agent::RunApprovalPolicy;
 use crate::agent_tools::{ActiveToolCatalog, ToolPermission, permission_key};
 use crate::credentials::KeyRing;
 use crate::engine_runs::StreamServices;
-use crate::providers::{StreamRequestOptions, stream_completion_with_options};
+use crate::providers::{StreamCompletionRequest, StreamRequestOptions, stream_completion};
 use crate::replay_policy::StoredToolCall;
 use crate::tool_batch::execute_subagent_tool_batch;
 use crate::tools::ToolExecutionOutput;
@@ -486,17 +486,19 @@ pub(crate) async fn dispatch_spawn_subagent_with_timeout(
                 disable_legacy_fallback: !prov_adv.use_legacy_fallback,
                 ..StreamRequestOptions::default()
             };
-            let outcome = stream_completion_with_options(
-                &services.http,
-                sub_helper.provider,
-                sub_helper.keys,
-                sub_helper.model,
-                &system_prompt,
-                &history,
-                gen_params,
-                Some(&services.data_dir),
-                &opts,
-                &sub_cancel,
+            let outcome = stream_completion(
+                StreamCompletionRequest {
+                    client: &services.http,
+                    provider: sub_helper.provider,
+                    keys: sub_helper.keys,
+                    model: sub_helper.model,
+                    system_prompt: &system_prompt,
+                    history: &history,
+                    gen_params,
+                    data_dir: Some(&services.data_dir),
+                    options: &opts,
+                    cancel_flag: &sub_cancel,
+                },
                 |_| {},
                 |_| {},
             )

@@ -77,7 +77,7 @@ pub(crate) use ota::{ota_install, ota_manifest};
 pub(crate) use platform::{diag_log, forensic_cleanup, http_clients, ssrf, storage_files};
 pub(crate) use providers::{
     capability_cache, custom_headers, effort_levels, error_policy, finish, provider_backoff,
-    provider_prefs, raw_exchange, request_body, sse, wire_parse, wire_stream, wire_stream_gemini,
+    provider_prefs, raw_exchange, request_body, sse, wire_parse, wire_stream,
 };
 
 pub(crate) use events::ok_opt;

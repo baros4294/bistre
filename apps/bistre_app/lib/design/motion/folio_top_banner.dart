@@ -38,8 +38,9 @@ class FolioTopBanner extends StatelessWidget {
 
   Widget _buildAction() => EngravedButton(
     label: actionLabel!,
-    compact: true,
     primary: actionPrimary,
+    compact: true,
+    pill: true,
     onPressed: actionEnabled ? onAction : null,
   );
 
@@ -70,7 +71,7 @@ class FolioTopBanner extends StatelessWidget {
         child: ColoredBox(
           color: stripFill,
           child: bistreColumn([
-            BistreSpacing.steb(16, 3, 10, 3).pad(
+            BistreSpacing.steb(16, 4, 10, 4).pad(
               bistreRow([
                 BistreIcon(icon, size: 12, color: accent),
                 const SizedBox(width: 8),

@@ -171,7 +171,7 @@ void main() {
 
       final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Untitled');
       addTearDown(ctrl.dispose);
-      await ctrl.bootstrap('memory');
+      await ctrl.lifecycleController.bootstrap('memory');
       await ctrl.ensureLibraryLoaded();
       await ctrl.refreshMemorySkillsAndCron();
 

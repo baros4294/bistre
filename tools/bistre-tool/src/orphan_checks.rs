@@ -209,6 +209,61 @@ fn join_posix(base: &str, sub: &str) -> String {
     }
 }
 
+const C_ABI_REL: &str = "crates/bistre-ffi/src/c_abi.rs";
+const DART_BRIDGE_API_REL: &str = "apps/bistre_app/lib/bridge/api.dart";
+
+/// Verifies every `pub [unsafe] extern "C" fn bistre_*` export in `crates/bistre-ffi/src/c_abi.rs`
+/// is referenced in `apps/bistre_app/lib/bridge/api.dart` so dead FFI exports cannot accumulate.
+pub fn check_dead_c_abi_exports(repo_root: &Path, findings: &mut Vec<Finding>) {
+    let Some(c_abi_src) = read_string_opt(&repo_root.join(C_ABI_REL)) else {
+        return;
+    };
+    let Some(api_dart) = read_string_opt(&repo_root.join(DART_BRIDGE_API_REL)) else {
+        return;
+    };
+    let Ok(ast) = syn::parse_file(&c_abi_src) else {
+        return;
+    };
+
+    for item in &ast.items {
+        let syn::Item::Fn(item_fn) = item else {
+            continue;
+        };
+        if checks::has_cfg_test(&item_fn.attrs) {
+            continue;
+        }
+        if !matches!(item_fn.vis, syn::Visibility::Public(_)) {
+            continue;
+        }
+        let is_c_abi = item_fn
+            .sig
+            .abi
+            .as_ref()
+            .is_some_and(|abi| abi.name.as_ref().is_none_or(|lit| lit.value() == "C"));
+        if !is_c_abi {
+            continue;
+        }
+        let name = item_fn.sig.ident.to_string();
+        if !name.starts_with("bistre_") {
+            continue;
+        }
+        let single_quoted = format!("'{name}'");
+        let double_quoted = format!("\"{name}\"");
+        if !api_dart.contains(&single_quoted) && !api_dart.contains(&double_quoted) {
+            let line = item_fn.sig.ident.span().start().line;
+            findings.push(Finding::error(
+                C_ABI_REL,
+                line,
+                "dead-c-abi-export",
+                format!("C-ABI export `{name}` is not referenced in `{DART_BRIDGE_API_REL}`."),
+                format!(
+                    "Delete the unused C-ABI export and its Rust API wrapper, or bind `{name}` in `{DART_BRIDGE_API_REL}`."
+                ),
+            ));
+        }
+    }
+}
+
 struct IncludeMacroVisitor<'a> {
     parent_dir: &'a str,
     targets: &'a mut Vec<String>,

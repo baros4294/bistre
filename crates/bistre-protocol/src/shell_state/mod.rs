@@ -6,11 +6,16 @@
 //! single pure, zero-I/O reducer shared across desktop IPC and Android in-process
 //! builds via `bistre-ffi`.
 
+pub mod binary;
 pub mod reducer;
 #[cfg(test)]
 mod tests;
 pub mod types;
 
+pub use binary::{
+    decode_shell_state_delta, decode_shell_state_snapshot, encode_shell_state_delta,
+    encode_shell_state_snapshot,
+};
 pub use reducer::{ShellReducer, extract_diagnostic_fields};
 pub use types::{
     SHELL_STATE_SCHEMA_VERSION, SLICE_ALL, SLICE_APPEARANCE, SLICE_COMPOSER, SLICE_CONTEXT_USAGE,

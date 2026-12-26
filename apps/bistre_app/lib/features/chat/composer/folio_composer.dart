@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_haptics.dart';
+import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -227,7 +228,7 @@ class _FolioComposerState extends State<FolioComposer> {
     final ctrl = widget.controller;
     final targetThreadId = ctrl.activeThread?.id;
     final targetEpoch = ctrl.draftEpoch;
-    final text = await ctrl.dictateVoiceOnce();
+    final text = await ctrl.voiceController.dictateVoiceOnce();
     if (text == null ||
         !canApplyAsyncComposerInsert(
           ctrl,
@@ -243,9 +244,8 @@ class _FolioComposerState extends State<FolioComposer> {
   }
 
   Future<void> _pullQueuedToComposer({String? steeringId}) async {
-    final msg = await widget.controller.pullSteeringMessageToComposer(
-      steeringId: steeringId,
-    );
+    final msg = await widget.controller.sessionOpsController
+        .pullSteeringMessageToComposer(steeringId: steeringId);
     if (msg == null || !mounted) return;
     if (msg.attachments.isNotEmpty) {
       widget.controller.restoreSteeringAttachments(msg.attachments);
@@ -420,7 +420,10 @@ class _FolioComposerState extends State<FolioComposer> {
         dimension: 30,
         semanticsLabel: attach,
         onPressed: () => unawaited(
-          ctrl.pickComposerAttachment(title: attach, filterLabel: attach),
+          ctrl.attachmentController.pickComposerAttachment(
+            title: attach,
+            filterLabel: attach,
+          ),
         ),
       ),
       buildComposerPromptsButton(ctrl, _textController, _promptHostKey),
@@ -531,9 +534,11 @@ class _FolioComposerState extends State<FolioComposer> {
                         builder: (_, _, _) => composerVoiceIconButton(
                           context,
                           BistreUiIcon.audioLines,
-                          ctrl.liveVoiceActive,
+                          ctrl.voiceController.liveVoiceActive,
                           L10nKey.composerLiveVoicePill,
-                          () => unawaited(ctrl.toggleLiveVoiceSession()),
+                          () => unawaited(
+                            ctrl.voiceController.toggleLiveVoiceSession(),
+                          ),
                         ),
                       ),
                     BistreSpacing.sym(2).pad(
@@ -588,16 +593,17 @@ class _FolioComposerState extends State<FolioComposer> {
           textController: _textController,
           hasAttachments: ctrl.attachments.isNotEmpty,
           streaming: ctrl.isStreaming,
-          dictating: ctrl.dictatingActive,
+          dictating: ctrl.voiceController.dictatingActive,
           canDictate: BistreDesktopHost.canDictateOrCaptureMic,
           canCaptureMic: BistreDesktopHost.canCaptureMic,
-          liveVoiceActive: ctrl.liveVoiceActive,
+          liveVoiceActive: ctrl.voiceController.liveVoiceActive,
           onSend: () => unawaited(_submit(fromSendButton: true)),
           onSteerNow: () =>
               unawaited(_submit(fromSendButton: true, steeringLane: 'steer')),
           onStop: () => unawaited(ctrl.cancelStreaming()),
           onDictate: () => unawaited(_dictate()),
-          onToggleLive: () => unawaited(ctrl.toggleLiveVoiceSession()),
+          onToggleLive: () =>
+              unawaited(ctrl.voiceController.toggleLiveVoiceSession()),
         ),
       ),
     ];
@@ -647,20 +653,39 @@ class _FolioComposerState extends State<FolioComposer> {
     final hPad = compact ? 10.0 : BistreSpacing.s16;
     final sheetBody = bistreColumn([
       if (ctrl.pendingSteering.isNotEmpty)
-        buildComposerSteeringBanner(
-          context,
-          ctrl,
-          (id) => unawaited(_pullQueuedToComposer(steeringId: id)),
+        FolioFadeSlide(
+          beginOffset: const Offset(0, 0.08),
+          fade: true,
+          duration: BistreMotion.micro,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+          child: buildComposerSteeringBanner(
+            context,
+            ctrl,
+            (id) => unawaited(_pullQueuedToComposer(steeringId: id)),
+          ),
         ),
       if (quote != null)
-        buildComposerQuoteBanner(
-          context,
-          quote: quote,
-          onClear: ctrl.clearQuote,
+        FolioFadeSlide(
+          beginOffset: const Offset(0, 0.08),
+          fade: true,
+          duration: BistreMotion.micro,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+          child: buildComposerQuoteBanner(
+            context,
+            quote: quote,
+            onClear: ctrl.clearQuote,
+          ),
         ),
-      if (ctrl.attachments.isNotEmpty) buildComposerAttachments(context, ctrl),
+      if (ctrl.attachments.isNotEmpty)
+        FolioFadeSlide(
+          beginOffset: const Offset(0, 0.08),
+          fade: true,
+          duration: BistreMotion.micro,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+          child: buildComposerAttachments(context, ctrl),
+        ),
       if (!compact && ctrl.hasConfiguredProvider && ctrl.activeProvider != null)
-        BistreSpacing.steb(hPad - 4, 8, hPad, 0).pad(
+        BistreSpacing.steb(hPad - 4, 10, hPad, 0).pad(
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: ComposerModelPill(controller: ctrl),
@@ -669,12 +694,12 @@ class _FolioComposerState extends State<FolioComposer> {
       BistreSpacing.steb(
         hPad,
         compact
-            ? 10
+            ? 9
             : (ctrl.hasConfiguredProvider && ctrl.activeProvider != null
-                  ? 6
-                  : 14),
+                  ? 7
+                  : 13),
         hPad,
-        compact ? 6 : 10,
+        compact ? 7 : 8,
       ).pad(
         compact
             ? _buildCompactRow(context, info, composerField)
@@ -682,7 +707,18 @@ class _FolioComposerState extends State<FolioComposer> {
       ),
       if (compact)
         _buildCompactTray(context, l10n, info)
-      else
+      else ...[
+        SizedBox(
+          height: 1,
+          width: double.infinity,
+          child: ColoredBox(
+            color: theme.reducedEffects
+                ? theme.borderHairline
+                : theme.borderHairline.withValues(
+                    alpha: theme.borderHairline.a * 0.55,
+                  ),
+          ),
+        ),
         DecoratedBox(
           decoration: BoxDecoration(
             color: theme.reducedEffects
@@ -692,7 +728,7 @@ class _FolioComposerState extends State<FolioComposer> {
               bottom: Radius.circular(BistreRadius.r16 - 1),
             ),
           ),
-          child: BistreSpacing.steb(10, 6, 10, 8).pad(
+          child: BistreSpacing.steb(12, 6, 12, 7).pad(
             ComposerToolbar(
               // The model decides which chips show (Model pill, Thinking, Format). Streaming
               // stays out of the key so starting a reply never bounces the toolbar
@@ -712,6 +748,7 @@ class _FolioComposerState extends State<FolioComposer> {
             ),
           ),
         ),
+      ],
     ]);
     final sheet = ListenableBuilder(
       listenable: widget.focusNode,
@@ -733,11 +770,17 @@ class _FolioComposerState extends State<FolioComposer> {
           .pad(
             bistreColumn([
               if (ctrl.backoffRetryAt != null)
-                ComposerBackoffNotice(
-                  retryAt: ctrl.backoffRetryAt!,
-                  attempt: ctrl.backoffAttempt,
-                  reasonDetail: ctrl.retryReasonDetail,
-                  onRetryNow: () => unawaited(ctrl.retryNow()),
+                FolioFadeSlide(
+                  beginOffset: const Offset(0, 0.08),
+                  fade: true,
+                  duration: BistreMotion.micro,
+                  reduceMotionOverride: ctrl.reduceMotionOverride,
+                  child: ComposerBackoffNotice(
+                    retryAt: ctrl.backoffRetryAt!,
+                    attempt: ctrl.sessionOpsController.backoffAttempt,
+                    reasonDetail: ctrl.sessionOpsController.retryReasonDetail,
+                    onRetryNow: () => unawaited(ctrl.retryNow()),
+                  ),
                 ),
               if (ComposerAsides.shows(ctrl)) ComposerAsides(controller: ctrl),
               if (ComposerNotice.shows(ctrl)) ComposerNotice(controller: ctrl),

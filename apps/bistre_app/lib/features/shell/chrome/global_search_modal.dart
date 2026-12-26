@@ -280,7 +280,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
         ScrollEdgeFade.singleChild(
           fadeColor: theme.bgElevated,
           controller: scrollCtrl,
-          padding: BistreSpacing.steb(8, 4, 8, 10),
+          padding: BistreSpacing.steb(10, 6, 10, 12),
           child: bistreColumn([
             for (var i = 0; i < hits.length; i++) ...[
               if (i > 0 && i != clampedIndex && i - 1 != clampedIndex)
@@ -298,7 +298,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
                 onTap: () => _activateHit(hits[i]),
               ),
             ],
-          ]),
+          ], spacing: 4),
         ).flexible,
       ]),
     );

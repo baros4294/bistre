@@ -301,6 +301,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
                           ? tr(L10nKey.settingsAppearanceInvalidHexColor)
                           : null,
                       maxLines: 1,
+                      inset: true,
                       submitOnEnter: false,
                       textDirection: TextDirection.ltr,
                       onChanged: (_) => _clearHexInvalid(),

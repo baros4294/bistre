@@ -198,7 +198,7 @@ bootGalleryController({
     isDevEnvironment: true,
     clock: clock ?? DateTime.now,
   );
-  await ctrl.bootstrap('memory');
+  await ctrl.lifecycleController.bootstrap('memory');
   if (gw.projects.isNotEmpty) {
     ctrl.catalog.projects = List.unmodifiable(gw.projects);
   }

@@ -97,7 +97,13 @@ class FolioSurface extends StatelessWidget {
           FolioTone.elevated => theme.bgElevated,
         },
         borderRadius: customBorderRadius ?? BistreRadius.circular(borderRadius),
-        border: bordered ? Border.all(color: theme.borderHairline) : null,
+        border: bordered
+            ? Border.all(
+                color: tone == FolioTone.elevated && theme.reducedEffects
+                    ? theme.borderControl
+                    : theme.borderHairline,
+              )
+            : null,
         boxShadow: boxShadow,
       ),
       child: padding.pad(child),
@@ -235,6 +241,7 @@ class EngravedButton extends StatefulWidget {
     this.iconColor,
     this.trailing,
     this.compact = false,
+    this.pill = false,
     this.semanticsLabel,
     this.expanded,
     this.selected,
@@ -246,7 +253,7 @@ class EngravedButton extends StatefulWidget {
   final String? semanticsLabel;
   final Widget? leading, trailing;
   final VoidCallback? onPressed;
-  final bool primary, destructive, tonal, compact;
+  final bool primary, destructive, tonal, compact, pill;
   final BistreUiIcon? icon;
   final double? iconSize;
   final Color? iconColor;
@@ -268,11 +275,16 @@ class _EngravedButtonState extends State<EngravedButton> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context),
         enabled = widget.onPressed != null,
-        minH = widget.compact ? 34.0 : 38.0;
+        minH = widget.pill ? 24.0 : (widget.compact ? 34.0 : 38.0),
+        tapSize = widget.pill
+            ? (isPhoneWidth(context)
+                  ? 48.0
+                  : (minTapTarget > 44.0 ? minTapTarget : 44.0))
+            : minTapTarget;
 
     // Compact controls still take taps across the minimum target (DESIGN.md §7).
     return TapTargetExpander(
-      minSize: minTapTarget,
+      minSize: tapSize,
       child: HoverHint(
         message: widget.semanticsLabel ?? '',
         child: BistreInteractive(
@@ -338,7 +350,7 @@ class _EngravedButtonState extends State<EngravedButton> {
                 ? bg
                 : widget.destructive
                 ? theme.statusErr
-                : widget.tonal && !theme.reducedEffects
+                : (widget.tonal || widget.pill) && !theme.reducedEffects
                 ? (hovered || _pressed
                       ? theme.borderControl
                       : theme.borderHairline)
@@ -366,7 +378,9 @@ class _EngravedButtonState extends State<EngravedButton> {
               child: EaseDecoration(
                 decoration: bistreBox(
                   color: bg,
-                  radius: BistreRadius.control,
+                  radius: widget.pill
+                      ? BistreRadius.full
+                      : BistreRadius.control,
                   borderColor: secondaryFocus ? theme.accentBrass : outline,
                   borderWidth: secondaryFocus ? 2 : 1,
                   boxShadow: !enabled || !widget.primary
@@ -379,35 +393,47 @@ class _EngravedButtonState extends State<EngravedButton> {
                       : theme.cardShadow,
                 ),
                 child:
-                    BistreSpacing.xy(
-                      widget.compact ? 12 : 14,
-                      widget.compact
-                          ? 6.0 * textScaleOf(context).clamp(1.0, 2.0)
-                          : 8.0,
-                    ).pad(
-                      Center(
-                        widthFactor: 1,
-                        heightFactor: 1,
-                        child: bistreRow([
-                          if (leadingWidget != null) ...[
-                            tint(leadingWidget),
-                            if (widget.label.isNotEmpty)
-                              const SizedBox(width: 7),
-                          ],
-                          if (widget.label.isNotEmpty)
-                            InkText.label(
-                              widget.label,
-                              color: fg,
-                              singleLine: true,
-                              softWrap: false,
-                            ).flexible,
-                          if (widget.trailing != null) ...[
-                            const SizedBox(width: 6),
-                            tint(widget.trailing!),
-                          ],
-                        ]),
-                      ),
-                    ),
+                    (widget.pill
+                            ? BistreSpacing.xy(10, 3)
+                            : BistreSpacing.xy(
+                                widget.compact ? 12 : 14,
+                                widget.compact
+                                    ? 6.0 * textScaleOf(context).clamp(1.0, 2.0)
+                                    : 8.0,
+                              ))
+                        .pad(
+                          Center(
+                            widthFactor: 1,
+                            heightFactor: 1,
+                            child: bistreRow([
+                              if (leadingWidget != null) ...[
+                                tint(leadingWidget),
+                                if (widget.label.isNotEmpty)
+                                  const SizedBox(width: 7),
+                              ],
+                              if (widget.label.isNotEmpty)
+                                (widget.pill
+                                        ? InkText.caption(
+                                            widget.label,
+                                            color: fg,
+                                            fontWeight: FontWeight.w600,
+                                            singleLine: true,
+                                            softWrap: false,
+                                          )
+                                        : InkText.label(
+                                            widget.label,
+                                            color: fg,
+                                            singleLine: true,
+                                            softWrap: false,
+                                          ))
+                                    .flexible,
+                              if (widget.trailing != null) ...[
+                                const SizedBox(width: 6),
+                                tint(widget.trailing!),
+                              ],
+                            ]),
+                          ),
+                        ),
               ).constrain(minHeight: minH, minWidth: 40),
             );
           },
@@ -490,6 +516,7 @@ class QuillInput extends StatefulWidget {
     this.showFocusBorder = true,
     this.compact = false,
     this.tonal = false,
+    this.inset = false,
     this.onTapOutside,
     this.tapRegionGroupId = EditableText,
     this.errorText,
@@ -511,8 +538,8 @@ class QuillInput extends StatefulWidget {
   final ValueChanged<String>? onChanged;
   final int maxLines, minLines;
   final int? placeholderMaxLines;
-  final bool submitOnEnter, obscureText, frameless, compact, tonal, hasError;
-  final bool showFocusBorder, technical;
+  final bool submitOnEnter, obscureText, frameless, compact, tonal, inset;
+  final bool hasError, showFocusBorder, technical;
   final TapRegionCallback? onTapOutside;
   final Object tapRegionGroupId;
   final String? errorText;
@@ -620,6 +647,68 @@ class _QuillInputState extends State<QuillInput>
         onSubmitted: widget.onSubmitted,
       );
 
+  Widget _buildFramedSurface(
+    BistreThemeData theme,
+    Widget surface, {
+    required bool hasError,
+    required double vPad,
+    required bool hasLeading,
+    required bool hasTrailing,
+  }) {
+    final softInset = widget.inset && !theme.reducedEffects;
+    final fill = !_focused && softInset
+        ? (widget.tonal
+              ? BistreHsv.blendOver(
+                  theme.bgCanvas.withValues(alpha: theme.isDark ? 0.58 : 0.72),
+                  theme.bgSurface,
+                )
+              : BistreHsv.blendOver(
+                  theme.bgCanvas.withValues(alpha: theme.isDark ? 0.55 : 0.65),
+                  theme.bgElevated,
+                ))
+        : (widget.tonal && !_focused && !theme.reducedEffects
+              ? BistreHsv.blendOver(
+                  theme.bgCanvas.withValues(alpha: theme.isDark ? 0.68 : 0.78),
+                  theme.bgSurface,
+                )
+              : theme.bgElevated);
+    final ringColor = hasError ? theme.statusErr : theme.accentBrass;
+    final focusShadow = _focused && !theme.reducedEffects
+        ? <BoxShadow>[
+            BoxShadow(
+              color: ringColor.withValues(
+                alpha: softInset
+                    ? (theme.isDark ? 0.26 : 0.18)
+                    : (theme.isDark ? 0.16 : 0.10),
+              ),
+              blurRadius: softInset ? 6 : 8,
+              spreadRadius: softInset ? 1.5 : 0,
+            ),
+          ]
+        : null;
+    final restingBorder = softInset
+        ? theme.borderHairline
+        : theme.borderControl;
+    final decoration = bistreBox(
+      color: fill,
+      radius: BistreRadius.card,
+      borderColor: hasError
+          ? theme.statusErr
+          : (_focused ? theme.accentBrass : restingBorder),
+      borderWidth: _focused ? 1.5 : 1,
+      boxShadow: focusShadow,
+    );
+    final padded = BistreSpacing.only(
+      s: hasLeading ? 10 : BistreSpacing.s12,
+      e: hasTrailing ? BistreSpacing.s4 : BistreSpacing.s12,
+      t: vPad,
+      b: vPad,
+    ).pad(surface);
+    return widget.inset
+        ? EaseDecoration(decoration: decoration, child: padded)
+        : DecoratedBox(decoration: decoration, child: padded);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -717,37 +806,13 @@ class _QuillInputState extends State<QuillInput>
     final err = widget.errorText;
     final hasError = widget.hasError || (err != null && err.isNotEmpty);
     if (!widget.frameless) {
-      final fill = widget.tonal && !_focused
-          ? BistreHsv.blendOver(
-              theme.bgCanvas.withValues(alpha: theme.isDark ? 0.68 : 0.78),
-              theme.bgSurface,
-            )
-          : theme.bgElevated;
-      final focusShadow = _focused && !theme.reducedEffects
-          ? <BoxShadow>[
-              BoxShadow(
-                color: (hasError ? theme.statusErr : theme.accentBrass)
-                    .withValues(alpha: theme.isDark ? 0.16 : 0.10),
-                blurRadius: 8,
-              ),
-            ]
-          : null;
-      surface = DecoratedBox(
-        decoration: bistreBox(
-          color: fill,
-          radius: BistreRadius.card,
-          borderColor: hasError
-              ? theme.statusErr
-              : (_focused ? theme.accentBrass : theme.borderControl),
-          borderWidth: _focused ? 1.5 : 1,
-          boxShadow: focusShadow,
-        ),
-        child: BistreSpacing.only(
-          s: leading == null ? BistreSpacing.s12 : 10,
-          e: trailing == null ? BistreSpacing.s12 : BistreSpacing.s4,
-          t: vPad,
-          b: vPad,
-        ).pad(surface),
+      surface = _buildFramedSurface(
+        theme,
+        surface,
+        hasError: hasError,
+        vPad: vPad,
+        hasLeading: leading != null,
+        hasTrailing: trailing != null,
       );
     } else if (_focused && widget.showFocusBorder) {
       surface = buildQuillFramelessFocusBorder(surface, theme.accentBrass);

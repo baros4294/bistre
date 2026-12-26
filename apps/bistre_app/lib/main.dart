@@ -251,7 +251,7 @@ Future<void> _bootstrapAfterFirstFrame({
     ..isDevEnvironment = isDevEnv
     ..attachPendingCrashReport(CrashRecorder.readAndClearPending(dataDir.path));
 
-  await folioController.bootstrap(
+  await folioController.lifecycleController.bootstrap(
     dataDir.path,
     deferPostBoot: true,
     l10nReady: l10nFuture,
@@ -315,9 +315,9 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
     BistreDesktopHost.attachMediaPlaybackFailedListener(_onMediaPlaybackFailed);
     final ctrl = widget.folioController;
     _detachAndroidHost = BistreAndroidHostCallbacks.attachAll(
-      onSharedText: ctrl.handleSharedText,
-      onWorkspaceSync: ctrl.handleWorkspaceSyncResult,
-      onPendingPicker: ctrl.handlePendingPickerResult,
+      onSharedText: ctrl.hostHandoffController.handleSharedText,
+      onWorkspaceSync: ctrl.hostHandoffController.handleWorkspaceSyncResult,
+      onPendingPicker: ctrl.hostHandoffController.handlePendingPickerResult,
       ensureHandler: BistreDesktopHost.ensureChannelHandler,
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -330,7 +330,7 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
     await BistreAndroidHostCallbacks.waitForFirstFrameDisplayed();
     if (!mounted) return;
     final xs = await BistreAndroidHostCallbacks.consumePendingHandoffs();
-    if (mounted) xs.forEach(ctrl.enqueueHostHandoff);
+    if (mounted) xs.forEach(ctrl.hostHandoffController.enqueueHostHandoff);
   }
 
   @override
@@ -369,8 +369,9 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
   void _onMediaPlaybackFailed() =>
       widget.folioController.onMediaPlaybackFailed();
 
-  void _onFilesDropped(List<String> paths) =>
-      paths.forEach(widget.folioController.attachLocalFile);
+  void _onFilesDropped(List<String> paths) => paths.forEach(
+    widget.folioController.attachmentController.attachLocalFile,
+  );
 
   void _onWindowBoundsChanged(DesktopWindowBounds bounds) =>
       unawaited(widget.folioController.persistWindowBounds(bounds));
@@ -391,6 +392,7 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
     }
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
+      MarkdownFolioView.evictForIdle();
       PaintingBinding.instance.imageCache.clear();
       PaintingBinding.instance.imageCache.clearLiveImages();
       unawaited(reclaimIdleMemoryIfAvailable());
@@ -398,11 +400,11 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
     // Back from the background: core ends streams that died meanwhile, and the
     // chats' live state is rechecked against core's run list.
     if (state == AppLifecycleState.resumed) {
-      unawaited(widget.folioController.onAppResumed());
+      unawaited(widget.folioController.lifecycleController.onAppResumed());
     }
     // The process is going away without an exit request (Android activity destroyed).
     if (state == AppLifecycleState.detached) {
-      unawaited(widget.folioController.shutdownEngine());
+      unawaited(widget.folioController.lifecycleController.shutdownEngine());
     }
   }
 
@@ -410,7 +412,7 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
   /// the WAL is checkpointed and running chats record their final state.
   @override
   Future<AppExitResponse> didRequestAppExit() async {
-    await widget.folioController.shutdownEngine();
+    await widget.folioController.lifecycleController.shutdownEngine();
     return AppExitResponse.exit;
   }
 

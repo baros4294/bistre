@@ -294,7 +294,7 @@ void main() {
       await gw.shutdown();
     });
 
-    await ctrl.bootstrap('/tmp/shell_reducer_test');
+    await ctrl.lifecycleController.bootstrap('/tmp/shell_reducer_test');
     expect(ctrl.shellState.isNativeAttached, isTrue);
     expect(ctrl.shellState.current.activeThreadId, t1.id);
     expect(ctrl.shellState.current.hasConfiguredProvider, isTrue);

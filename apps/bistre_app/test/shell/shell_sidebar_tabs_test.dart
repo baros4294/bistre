@@ -194,7 +194,7 @@ void main() {
       for (var i = 0; i < 300; i++)
         await gw.createThread('Synthetic Chat $i', 'chat');
       final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-      await ctrl.bootstrap('/tmp/bistre_test');
+      await ctrl.lifecycleController.bootstrap('/tmp/bistre_test');
       final bar = FolioSidebar(controller: ctrl, onSelectThreadComplete: () {});
       await pumpFresh(
         t,

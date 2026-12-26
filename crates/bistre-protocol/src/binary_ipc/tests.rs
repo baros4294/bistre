@@ -252,3 +252,228 @@ fn forward_compat_unknown_event_opcode_and_corrupt_rejection()
     assert!(DaemonRpcRequest::decode_binary(&[FrameKind::RpcRequest as u8, 0, 0]).is_err());
     Ok(())
 }
+
+#[test]
+fn projection_binary_rpc_payloads_roundtrip_and_convert_to_json()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::collections::BTreeMap;
+
+    use crate::{
+        AppSettings, RenderProjectionInput, RenderProjectionRequest, SettingId, SettingMutation,
+        SettingMutationResult, SettingValue, UiPrefsRecord, apply_setting_mutation_in_memory,
+        encode_render_projection, encode_setting_mutation_result, encode_settings_projection,
+        project_settings, project_thread_render_rows,
+    };
+
+    let nodes = vec![sample_node(0), sample_node(1)];
+    let req = RenderProjectionRequest {
+        thread_id: "thread-1".to_owned(),
+        selected_children: BTreeMap::new(),
+        show_thinking_cards: true,
+        show_tool_cards: true,
+        is_streaming: false,
+        streaming_text: None,
+        streaming_thinking: None,
+        before_node_id: None,
+        from_node_id: None,
+        limit: None,
+    };
+    let render_proj = project_thread_render_rows(&RenderProjectionInput {
+        request: &req,
+        nodes: &nodes,
+        branch_folds: &[],
+        excluded_node_ids: &[],
+        pinned_context_node_id: None,
+        pinned_reply_ids: &[],
+        has_earlier: false,
+    });
+    let render_bytes = encode_render_projection(&render_proj)?;
+    let expected_render_json =
+        serde_json::to_string(&crate::decode_render_projection(&render_bytes)?)?;
+
+    let settings = AppSettings::default();
+    let ui_prefs = UiPrefsRecord::default();
+    let settings_proj = project_settings(&settings, &ui_prefs);
+    let settings_bytes = encode_settings_projection(&settings_proj)?;
+
+    let mut next_settings = settings;
+    let mut next_ui = ui_prefs;
+    let toggled_avatar = !next_ui.show_user_avatar;
+    apply_setting_mutation_in_memory(
+        &mut next_settings,
+        &mut next_ui,
+        &SettingMutation {
+            id: SettingId::ShowUserAvatar,
+            value: SettingValue::Bool(toggled_avatar),
+        },
+    )?;
+    let mutation_res = SettingMutationResult {
+        settings: next_settings.clone(),
+        ui_prefs_json: serde_json::to_string(&next_ui)?,
+        projection: project_settings(&next_settings, &next_ui),
+    };
+    let mutation_bytes = encode_setting_mutation_result(&mutation_res)?;
+
+    let cases = [
+        (
+            BinaryRpcPayload::RenderProjectionBytes(render_bytes),
+            expected_render_json,
+        ),
+        (
+            BinaryRpcPayload::SettingsProjectionBytes(settings_bytes),
+            serde_json::to_string(&settings_proj)?,
+        ),
+        (
+            BinaryRpcPayload::SettingMutationResultBytes(mutation_bytes),
+            serde_json::to_string(&mutation_res)?,
+        ),
+    ];
+
+    let mut wire = Vec::new();
+    for (idx, (payload, expected_json)) in cases.into_iter().enumerate() {
+        let resp = DaemonRpcResponse::ok_binary(u64::try_from(idx)? + 100, payload);
+        wire.clear();
+        resp.encode_binary(&mut wire)?;
+        let decoded = DaemonRpcResponse::decode_binary(&wire)?;
+        assert_eq!(decoded, resp);
+        assert_eq!(decoded.into_payload_json()?, expected_json);
+
+        let mut trailing = wire.clone();
+        trailing.push(0xFF);
+        assert!(DaemonRpcResponse::decode_binary(&trailing).is_err());
+        if let Some(truncated) = wire.get(..wire.len().saturating_sub(1)) {
+            assert!(DaemonRpcResponse::decode_binary(truncated).is_err());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn projected_nodes_roundtrip_and_reject_malformed_bytes() -> Result<(), Box<dyn std::error::Error>>
+{
+    use crate::{
+        ContextAttachmentChip, ContextMentionKind, ProjectedNodeAttachment, ProjectedNodeRecord,
+        decode_projected_nodes, encode_projected_nodes,
+    };
+
+    let rich_meta = serde_json::json!({
+        "model": "test-chat-model",
+        "interrupted": true,
+        "truncated": true,
+        "origin": "hidden_origin",
+        "reasoning_blocks": [{"text": "secret"}],
+        "attachments": [{
+            "id": "att-1",
+            "name": "notes.md",
+            "mime_type": "text/markdown",
+            "blob_rel_path": "attachments/ab/notes.md",
+            "size_bytes": 4096,
+            "blake3_hex": "deadbeef"
+        }],
+        "context_attachments": [
+            {
+                "kind": "file",
+                "target": "src/lib.rs",
+                "label": "lib.rs",
+                "content": "fn main() {}",
+                "truncated": true,
+                "ok": true
+            },
+            {
+                "kind": "diff",
+                "target": "",
+                "label": "ignored_failed",
+                "content": "diff",
+                "truncated": false,
+                "ok": false
+            }
+        ]
+    })
+    .to_string();
+
+    let nodes = vec![
+        NodeRecord {
+            id: "n-1".into(),
+            thread_id: "t-1".into(),
+            parent_id: None,
+            role: NodeRole::User,
+            content: "Hello 日本語".into(),
+            provider_meta_json: None,
+            created_at_ms: 1_700_000_000_001,
+        },
+        NodeRecord {
+            id: "n-2".into(),
+            thread_id: "t-1".into(),
+            parent_id: Some("n-1".into()),
+            role: NodeRole::Assistant,
+            content: "Reply body".into(),
+            provider_meta_json: Some(rich_meta),
+            created_at_ms: 1_700_000_000_002,
+        },
+    ];
+
+    let mut wire = Vec::new();
+    encode_projected_nodes(&nodes, &mut wire)?;
+    let decoded = decode_projected_nodes(&wire)?;
+    assert_eq!(
+        decoded,
+        vec![
+            ProjectedNodeRecord {
+                id: "n-1".into(),
+                thread_id: "t-1".into(),
+                parent_id: None,
+                role: NodeRole::User,
+                content: "Hello 日本語".into(),
+                provider_meta_json: None,
+                created_at_ms: 1_700_000_000_001,
+                attachments: Vec::new(),
+                context_chips: Vec::new(),
+                interrupted: false,
+                truncated: false,
+            },
+            ProjectedNodeRecord {
+                id: "n-2".into(),
+                thread_id: "t-1".into(),
+                parent_id: Some("n-1".into()),
+                role: NodeRole::Assistant,
+                content: "Reply body".into(),
+                provider_meta_json: Some(
+                    r#"{"interrupted":true,"model":"test-chat-model","truncated":true}"#.into(),
+                ),
+                created_at_ms: 1_700_000_000_002,
+                attachments: vec![ProjectedNodeAttachment {
+                    name: "notes.md".into(),
+                    mime_type: "text/markdown".into(),
+                    size_bytes: 4096,
+                    blob_rel_path: "attachments/ab/notes.md".into(),
+                }],
+                context_chips: vec![ContextAttachmentChip {
+                    kind: ContextMentionKind::File,
+                    target: "src/lib.rs".into(),
+                    label: "lib.rs".into(),
+                    truncated: true,
+                }],
+                interrupted: true,
+                truncated: true,
+            },
+        ]
+    );
+
+    let mut empty_wire = Vec::new();
+    encode_projected_nodes(&[], &mut empty_wire)?;
+    assert_eq!(decode_projected_nodes(&empty_wire)?, Vec::new());
+
+    let mut trailing = wire.clone();
+    trailing.push(0x00);
+    assert!(decode_projected_nodes(&trailing).is_err());
+    assert!(decode_projected_nodes(&[]).is_err());
+    if let Some(truncated) = wire.get(..wire.len().saturating_sub(1)) {
+        assert!(decode_projected_nodes(truncated).is_err());
+    }
+    let mut bad_bool = wire.clone();
+    if let Some(last) = bad_bool.last_mut() {
+        *last = 2;
+    }
+    assert!(decode_projected_nodes(&bad_bool).is_err());
+    Ok(())
+}

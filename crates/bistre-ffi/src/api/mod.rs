@@ -15,29 +15,30 @@ use crate::state::{
 
 mod action_stream;
 mod display_frame;
+mod event_bin;
 mod projection;
 pub mod runtime_handler;
 mod shell_state;
 mod stream;
 pub use action_stream::{
-    parse_action_trigger_json, project_branch_compare_json, query_action_stream_json,
+    parse_action_trigger_bin, project_branch_compare_bin, query_action_stream_bin,
 };
 pub use display_frame::{
-    project_diff_frame_json, project_display_frame_json, project_markdown_plain_text,
-    stream_projector_create, stream_projector_destroy, stream_projector_push_json,
+    project_diff_frame_bin, project_display_frame_bin, project_markdown_plain_text,
+    stream_projector_create, stream_projector_destroy, stream_projector_push_bin,
     stream_projector_reset,
 };
+#[cfg(test)]
+pub(crate) use projection::project_node_json;
 #[cfg(any(
     all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")),
     test
 ))]
 pub(crate) use projection::project_nodes_to_json;
-pub(crate) use projection::{
-    needs_ui_projection, project_agent_run_json, project_node_json, project_ui_response,
-};
+pub(crate) use projection::{needs_ui_projection, project_agent_run_json, project_ui_response};
 pub use shell_state::{
-    shell_reducer_create, shell_reducer_destroy, shell_reducer_dispatch_json,
-    shell_reducer_snapshot_json,
+    shell_reducer_create, shell_reducer_destroy, shell_reducer_dispatch_bin,
+    shell_reducer_snapshot_bin,
 };
 pub(crate) use stream::pump_event_stream;
 #[cfg(test)]
@@ -45,14 +46,16 @@ pub(crate) use stream::{
     buffer_deltas_with, buffer_thinking_with, encode_event_frame, flush_pending_with,
 };
 
-/// Event frame pushed to Flutter: hot 16 ms text/thinking deltas bypass JSON encoding.
-/// `kind`: `0` = delta, `1` = thinking, `2` = json (`text` holds serialized `EngineEvent`), `3` = lagged.
+/// Event frame pushed to Flutter: hot 16 ms text/thinking deltas and hot engine events bypass JSON encoding.
+/// `kind`: `0` = delta, `1` = thinking, `2` = json (`text` holds serialized `EngineEvent`),
+/// `3` = lagged, `4` = binary (`payload` holds compact little-endian hot `EngineEvent`).
 #[derive(Debug, Clone)]
 pub struct EventFrame {
     pub kind: u8,
     pub thread_id: String,
     pub node_id: String,
     pub text: String,
+    pub payload: Vec<u8>,
 }
 
 impl EventFrame {
@@ -62,6 +65,7 @@ impl EventFrame {
             thread_id,
             node_id,
             text: text_delta,
+            payload: Vec::new(),
         }
     }
 
@@ -71,6 +75,7 @@ impl EventFrame {
             thread_id,
             node_id,
             text: delta,
+            payload: Vec::new(),
         }
     }
 
@@ -80,6 +85,7 @@ impl EventFrame {
             thread_id: String::new(),
             node_id: String::new(),
             text: payload,
+            payload: Vec::new(),
         }
     }
 
@@ -89,6 +95,17 @@ impl EventFrame {
             thread_id: String::new(),
             node_id: String::new(),
             text: String::new(),
+            payload: Vec::new(),
+        }
+    }
+
+    pub(crate) const fn binary(payload: Vec<u8>) -> Self {
+        Self {
+            kind: 4,
+            thread_id: String::new(),
+            node_id: String::new(),
+            text: String::new(),
+            payload,
         }
     }
 }
@@ -162,6 +179,20 @@ pub async fn rpc_call(method: String, params_json: String) -> Result<String, Str
     let engine = current_engine()?;
     let encoded = engine
         .call_rpc_json(&method, &params_json)
+        .await
+        .map_err(ffi_err)?;
+    if method == "boot_snapshot"
+        && let Err(err) = reclaim_idle_memory().await
+    {
+        tracing::warn!(error = %err, "post-boot_snapshot memory reclaim skipped");
+    }
+    Ok(encoded)
+}
+
+/// Dispatches hot-path projection and snapshot RPCs returning compact little-endian binary payloads.
+pub async fn rpc_call_bin(method: String, params_json: String) -> Result<Vec<u8>, String> {
+    let encoded = current_engine()?
+        .call_rpc_bin(&method, &params_json)
         .await
         .map_err(ffi_err)?;
     if method == "boot_snapshot"
@@ -267,13 +298,6 @@ pub fn resolve_provider_endpoint_json(dialect: &str, base_url: &str) -> String {
 #[must_use]
 pub fn default_title_prompt() -> String {
     bistre_protocol::DEFAULT_TITLE_PROMPT.to_owned()
-}
-
-/// Parses Markdown text into a serialized `bistre_protocol::MarkdownDocument` JSON payload.
-#[must_use]
-pub fn parse_markdown_ast_json(markdown: &str) -> String {
-    let doc = bistre_protocol::parse_markdown_ast(markdown);
-    serde_json::to_string(&doc).unwrap_or_else(|_| r#"{"schema_version":1,"blocks":[]}"#.to_owned())
 }
 
 /// Dispatches Linux desktop helper actions (`pick_folder`, `notify`, `open_*`, `speak_*`).

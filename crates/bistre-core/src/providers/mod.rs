@@ -13,10 +13,11 @@ pub(crate) mod raw_exchange;
 pub(crate) mod request_body;
 pub(crate) mod sse;
 pub(crate) mod token_count;
+mod wire_decode_anthropic;
+pub(crate) mod wire_decode_gemini;
+mod wire_decode_openai;
 pub(crate) mod wire_parse;
 pub(crate) mod wire_stream;
-mod wire_stream_blocks;
-pub(crate) mod wire_stream_gemini;
 
 pub(crate) use client::*;
 

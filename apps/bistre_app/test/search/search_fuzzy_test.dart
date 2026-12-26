@@ -74,7 +74,7 @@ Future<(TextEditingController, List<String>)> _pumpModelPicker(
     ctrl.dispose();
     await gw.shutdown();
   });
-  await ctrl.bootstrap('memory');
+  await ctrl.lifecycleController.bootstrap('memory');
   if (prefetch) await ctrl.fetchModelsForProvider('openai');
   final picked = <String>[];
   await pumpFresh(

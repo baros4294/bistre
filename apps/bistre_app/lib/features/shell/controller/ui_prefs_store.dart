@@ -17,10 +17,17 @@ class UiPrefsStore extends ChangeNotifier {
 
   final AppAppearance Function() _computeAppearance;
 
-  EngineSettings settings = const EngineSettings();
-  UiDisplayPrefs uiPrefs = const UiDisplayPrefs();
   EngineSettingsProjection settingsProjection =
       const EngineSettingsProjection();
+
+  EngineSettings get settings => settingsProjection.settings;
+  set settings(EngineSettings value) =>
+      settingsProjection = settingsProjection.copyWith(settings: value);
+
+  UiDisplayPrefs get uiPrefs => settingsProjection.uiPrefs;
+  set uiPrefs(UiDisplayPrefs value) =>
+      settingsProjection = settingsProjection.copyWith(uiPrefs: value);
+
   bool systemIsDark = false;
 
   String loadedProseFontFamily = BistreTypography.fontProse;
@@ -155,15 +162,6 @@ class UiPrefsStore extends ChangeNotifier {
   void notifyPanel() {
     if (_disposed) return;
     panelRevision.value++;
-  }
-
-  void applyUiPrefsJson(String? raw, void Function(Object error) onError) {
-    if (tryDecodeJsonMap(raw, onError) case final m?) {
-      uiPrefs = UiDisplayPrefs.fromJson(m);
-      if (m.containsKey('sidebarTab')) {
-        sidebarTab = SidebarTab.fromStorage(m['sidebarTab']);
-      }
-    }
   }
 
   Future<void> hydrateCustomFonts() async {

@@ -50,7 +50,7 @@ EdgeInsetsDirectional bistreDirectionalSafePadding(
 /// system bar / keyboard insets from descendant [MediaQuery] scopes so nested
 /// surfaces never double-pad while allowing outer surface backgrounds to bleed
 /// edge-to-edge behind translucent Android 15/16 system bars.
-class BistreSafeArea extends StatelessWidget {
+class BistreSafeArea extends StatefulWidget {
   const BistreSafeArea({
     super.key,
     required this.child,
@@ -65,34 +65,46 @@ class BistreSafeArea extends StatelessWidget {
   final bool top, bottom, start, end, includeKeyboard;
 
   @override
+  State<BistreSafeArea> createState() => _BistreSafeAreaState();
+}
+
+class _BistreSafeAreaState extends State<BistreSafeArea> {
+  final GlobalKey _childKey = GlobalKey(debugLabel: 'bistre_safe_area_child');
+
+  @override
   Widget build(BuildContext context) {
-    final media = MediaQuery.of(context);
+    final pad = MediaQuery.paddingOf(context);
+    final insets = widget.includeKeyboard
+        ? MediaQuery.viewInsetsOf(context)
+        : EdgeInsets.zero;
     final rtl = Directionality.of(context) == TextDirection.rtl;
     final padding = _resolveDirectionalSafePadding(
-      pad: media.padding,
-      insets: media.viewInsets,
+      pad: pad,
+      insets: insets,
       rtl: rtl,
-      top: top,
-      bottom: bottom,
-      start: start,
-      end: end,
-      includeKeyboard: includeKeyboard,
+      top: widget.top,
+      bottom: widget.bottom,
+      start: widget.start,
+      end: widget.end,
+      includeKeyboard: widget.includeKeyboard,
     );
+    final keyedChild = KeyedSubtree(key: _childKey, child: widget.child);
+    if (padding == EdgeInsetsDirectional.zero) {
+      return Padding(padding: EdgeInsetsDirectional.zero, child: keyedChild);
+    }
+    final media = MediaQuery.of(context);
     var nextData = media.removePadding(
-      removeTop: top,
-      removeBottom: bottom,
-      removeLeft: rtl ? end : start,
-      removeRight: rtl ? start : end,
+      removeTop: widget.top,
+      removeBottom: widget.bottom,
+      removeLeft: rtl ? widget.end : widget.start,
+      removeRight: rtl ? widget.start : widget.end,
     );
-    if (bottom && includeKeyboard) {
+    if (widget.bottom && widget.includeKeyboard) {
       nextData = nextData.removeViewInsets(removeBottom: true);
     }
-    // Keep Padding -> MediaQuery stable in the element tree regardless of inset values;
-    // omitting Padding when insets are zero swaps element types when the soft keyboard
-    // opens or closes, unmounting descendants and resetting focus and scroll offset.
     return Padding(
       padding: padding,
-      child: MediaQuery(data: nextData, child: child),
+      child: MediaQuery(data: nextData, child: keyedChild),
     );
   }
 }

@@ -1,15 +1,14 @@
 //! Live model catalog (Spec 03 / Spec 06): prices, limits, and modalities, never hardcoded.
 //!
-//! - Sources, in order: `OpenRouter`'s full model list (every output modality), its video
-//!   price list, then `LiteLLM`. Earlier sources win; later ones only fill gaps. Each source is
-//!   published incrementally through a `tokio::sync::watch` channel.
+//! - Live source: `OpenRouter`'s unified model list (every output modality), published through a
+//!   `tokio::sync::watch` channel.
 //! - Lookups are scoped to the provider that serves the model: its own catalog namespace
-//!   (`openrouter`, `gemini`, or the API host's name, which is how `LiteLLM` names providers)
-//!   comes first, then the plain id, then the id without its `vendor/` prefix as the model's
-//!   maker lists it. A reseller's entry (`azure/eu/x`) never prices a model it does not serve.
+//!   (`openrouter`, `gemini`, or the API host's name) comes first, then the plain id, then the
+//!   id without its `vendor/` prefix as the model's maker lists it. A reseller's entry
+//!   (`azure/eu/x`) never prices a model it does not serve.
 //! - `24 h` freshness TTL, `60 s` cooldown after a sync that produced nothing. Syncs start only
 //!   at engine start (when `pricing_auto_refresh` is on) or on an explicit refresh, never from
-//!   a run, and the merged table is cached on disk with a format version.
+//!   a run, and the table is cached on disk with a format version.
 //! - Callers may wait up to `2.5 s` for one model's rate; waiting never cancels the download.
 //! - Every price is converted once, with integer math only, into `MoneyMicros` per one million
 //!   tokens (or characters), per image, or per second; JSON floats are re-read from their
@@ -28,7 +27,7 @@ use std::{
 use bistre_protocol::{MoneyMicros, ProviderDialect, ProviderProfile};
 use tokio::sync::watch;
 
-pub(crate) use crate::registry_parse::parse_source;
+pub(crate) use crate::registry_parse::parse_openrouter_catalog;
 use crate::ssrf::PublicWebTransport;
 
 /// Freshness window for a successful sync.
@@ -41,12 +40,10 @@ pub(crate) const REGISTRY_FAILURE_COOLDOWN: Duration = Duration::from_mins(1);
 pub(crate) const REGISTRY_MODEL_WAIT: Duration = Duration::from_millis(2_500);
 const MAX_CATALOG_BYTES: usize = 4 * 1024 * 1024;
 
-/// Single lean live catalog source: `OpenRouter`'s unified model list (pricing, context windows,
-/// and modalities). Offline fallback rates cover common models when unreachable.
-pub(crate) const PRICING_SOURCES: [(&str, &str); 1] = [(
-    "openrouter",
-    "https://openrouter.ai/api/v1/models?output_modalities=all",
-)];
+/// Single live catalog source: `OpenRouter`'s unified model list (pricing, context windows,
+/// and modalities).
+pub(crate) const OPENROUTER_CATALOG_URL: &str =
+    "https://openrouter.ai/api/v1/models?output_modalities=all";
 
 /// One kind of content a model reads or writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -152,11 +149,6 @@ macro_rules! fill_opt {
 }
 
 impl TierRates {
-    #[must_use]
-    pub(crate) fn into_boxed_non_empty(self) -> Option<Box<Self>> {
-        (self != Self::default()).then(|| Box::new(self))
-    }
-
     fn fill_gaps(&mut self, other: &Self) {
         fill_opt!(
             self,
@@ -223,7 +215,7 @@ pub(crate) struct ModelRates {
 }
 
 impl ModelRates {
-    /// Fills fields this entry lacks from `other` (a later source or a prefix-less id).
+    /// Fills fields this entry lacks from `other` (a later entry or a prefix-less id).
     fn fill_gaps(&mut self, other: &Self) {
         fill_opt!(
             self,
@@ -559,9 +551,6 @@ pub(crate) struct CatalogEntry {
     pub extras: ModelExtras,
 }
 
-/// Most values kept per media choice list.
-pub(crate) const MAX_MEDIA_CHOICES: usize = 32;
-
 /// What a media model lets the user pick, as the catalog lists it. Empty means the model
 /// offers no choice the catalog names (the provider's default applies).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -659,12 +648,12 @@ impl RateTable {
             .or_insert_with(|| rates.clone());
     }
 
-    /// Fills gaps only: a key already present keeps its earlier-source rate.
+    /// Fills gaps only: a key already present keeps its earlier rate.
     ///
     /// Keys: `<namespace>:<id>` (the id without the namespace's own prefix), the plain id,
     /// the maker's id without its `vendor/` prefix (from `OpenRouter`, whose ids are
-    /// `maker/model` at the maker's price, and from unprefixed `LiteLLM` ids, which are the
-    /// makers' own APIs), and `~<id without prefix>` from any source as the last resort.
+    /// `maker/model` at the maker's price, or unprefixed ids), and `~<id without prefix>`
+    /// as the last resort.
     pub(crate) fn merge_gaps(&mut self, entries: Vec<CatalogEntry>) {
         for entry in entries {
             let full = normalize_id(&entry.id);
@@ -676,10 +665,6 @@ impl RateTable {
                         .and_modify(|known| known.fill_gaps(&entry.extras))
                         .or_insert_with(|| entry.extras.clone());
                 }
-            }
-            // An entry that carries only choices adds no rates.
-            if entry.rates == ModelRates::default() {
-                continue;
             }
             let openrouter = entry.namespace.as_deref() == Some("openrouter");
             if let Some(ns) = &entry.namespace {
@@ -703,9 +688,8 @@ impl RateTable {
         }
     }
 
-    /// A refresh's prices replace what was known ("Update prices now" never changed a
-    /// known price: syncs only filled gaps); ids no source returned this time keep their
-    /// old price, so one failed source does not lose prices.
+    /// A refresh's prices replace what was known; ids the catalog omitted this time keep their
+    /// old price, so a partial response does not lose prices.
     #[must_use]
     pub(crate) fn refreshed_from(&self, fresh: &Self) -> Self {
         let mut next = fresh.clone();
@@ -923,22 +907,19 @@ impl PricingRegistry {
         let web = web.clone();
         let task = runtime.spawn(async move {
             let mut any = false;
-            let base = registry.snapshot();
-            let mut fresh = RateTable::default();
-            for (name, url) in PRICING_SOURCES {
-                let Ok(fetched) = web.get(url, MAX_CATALOG_BYTES).await else {
-                    continue;
-                };
-                if fetched.truncated || !(200..300).contains(&fetched.status) {
-                    continue;
+            if let Ok(fetched) = web.get(OPENROUTER_CATALOG_URL, MAX_CATALOG_BYTES).await
+                && !fetched.truncated
+                && (200..300).contains(&fetched.status)
+            {
+                let entries = parse_openrouter_catalog(&fetched.body);
+                if !entries.is_empty() {
+                    any = true;
+                    let base = registry.snapshot();
+                    let mut fresh = RateTable::default();
+                    fresh.merge_gaps(entries);
+                    let updated = Arc::new(base.refreshed_from(&fresh));
+                    registry.table_tx.send_replace(updated);
                 }
-                let entries = parse_source(name, &fetched.body);
-                any |= !entries.is_empty();
-                // Within one refresh an earlier source wins and later ones fill its gaps; the
-                // refresh as a whole wins over the prices known before it.
-                fresh.merge_gaps(entries);
-                let updated = Arc::new(base.refreshed_from(&fresh));
-                registry.table_tx.send_replace(updated);
             }
             {
                 let mut clock = lock_or_recover(&registry.clock, "clock");

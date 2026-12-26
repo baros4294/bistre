@@ -460,7 +460,7 @@ fn replay_policy_preserves_anthropic_compaction_and_plain_json_extracts_thinking
 #[tokio::test]
 async fn openai_responses_fallback_to_chat_completions_propagates_dialect_without_done()
 -> Result<(), Box<dyn std::error::Error>> {
-    use crate::providers::stream_completion;
+    use crate::providers::{StreamCompletionRequest, StreamRequestOptions, stream_completion};
     use crate::test_support::{MockServer, Scripted, keys, provider, user_turn};
     use bistre_protocol::GenerationParams;
     use std::sync::atomic::AtomicBool;
@@ -477,16 +477,24 @@ async fn openai_responses_fallback_to_chat_completions_propagates_dialect_withou
     let profile = provider(ProviderDialect::OpenAi, &format!("{}/v1", server.base()));
     let ring = keys(&["test-key"]);
     let cancel = AtomicBool::new(false);
+    let opts = StreamRequestOptions {
+        private_requests: true,
+        ..StreamRequestOptions::default()
+    };
     let outcome = stream_completion(
-        &http,
-        &profile,
-        &ring,
-        "test-chat-model",
-        "",
-        &user_turn("read a.rs"),
-        GenerationParams::default(),
-        true,
-        &cancel,
+        StreamCompletionRequest {
+            client: &http,
+            provider: &profile,
+            keys: &ring,
+            model: "test-chat-model",
+            system_prompt: "",
+            history: &user_turn("read a.rs"),
+            gen_params: GenerationParams::default(),
+            data_dir: None,
+            options: &opts,
+            cancel_flag: &cancel,
+        },
+        |_| {},
         |_| {},
     )
     .await?;
@@ -504,7 +512,7 @@ async fn openai_responses_fallback_to_chat_completions_propagates_dialect_withou
 #[tokio::test]
 async fn speculative_compat_ladder_caches_only_confirmed_winning_heal()
 -> Result<(), Box<dyn std::error::Error>> {
-    use crate::providers::stream_completion;
+    use crate::providers::{StreamCompletionRequest, StreamRequestOptions, stream_completion};
     use crate::test_support::{MockServer, Scripted, keys, provider, user_turn};
     use bistre_protocol::GenerationParams;
     use std::sync::atomic::AtomicBool;
@@ -528,16 +536,24 @@ async fn speculative_compat_ladder_caches_only_confirmed_winning_heal()
         max_output_tokens: Some(256),
         ..GenerationParams::default()
     };
+    let opts = StreamRequestOptions {
+        private_requests: true,
+        ..StreamRequestOptions::default()
+    };
     let outcome = stream_completion(
-        &http,
-        &profile,
-        &ring,
-        "test-chat-model",
-        "",
-        &user_turn("hi"),
-        params,
-        true,
-        &cancel,
+        StreamCompletionRequest {
+            client: &http,
+            provider: &profile,
+            keys: &ring,
+            model: "test-chat-model",
+            system_prompt: "",
+            history: &user_turn("hi"),
+            gen_params: params,
+            data_dir: None,
+            options: &opts,
+            cancel_flag: &cancel,
+        },
+        |_| {},
         |_| {},
     )
     .await?;

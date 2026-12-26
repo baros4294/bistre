@@ -59,10 +59,11 @@ class _BistreActionRowState extends State<BistreActionRow> {
 }
 
 /// Keeps trailing row actions mounted in the semantics tree and Tab order at rest while
-/// collapsing their visual footprint until [visible] becomes true (on hover or focus-within).
+/// hiding their visual footprint until [visible] becomes true (on hover or focus-within).
 ///
-/// Uses `Visibility(..., maintainSemantics: true)` (zero `saveLayer`) paired with
-/// `IgnorePointer(ignoring: !visible)` so hidden actions never steal accidental pointer taps.
+/// When [collapseWhenHidden] is false (desktop passage actions), smoothly fades via
+/// GPU-composited [FadeTransition] + [RepaintBoundary] only while in flight (zero idle
+/// `OpacityLayer`), snapping immediately under reduced motion.
 class RestAccessibleActions extends StatelessWidget {
   const RestAccessibleActions({
     super.key,
@@ -76,27 +77,144 @@ class RestAccessibleActions extends StatelessWidget {
   final Widget child;
   final ValueChanged<bool>? onFocusWithinChanged;
 
+  static Widget _buildVisibility(Widget child, bool show) => Visibility(
+    visible: show,
+    maintainSize: true,
+    maintainAnimation: true,
+    maintainState: true,
+    maintainSemantics: true,
+    maintainFocusability: true,
+    child: child,
+  );
+
   @override
   Widget build(BuildContext context) {
-    Widget body = Visibility(
-      visible: visible,
-      maintainSize: true,
-      maintainAnimation: true,
-      maintainState: true,
-      maintainSemantics: true,
-      maintainFocusability: true,
-      child: child,
-    );
-    if (collapseWhenHidden) {
-      body = Align(
+    if (!collapseWhenHidden) {
+      return _FadingRestAccessibleActions(
+        visible: visible,
+        onFocusWithinChanged: onFocusWithinChanged,
+        child: child,
+      );
+    }
+    Widget body = IgnorePointer(
+      ignoring: !visible,
+      child: Align(
         alignment: AlignmentDirectional.centerEnd,
         widthFactor: visible ? 1.0 : 0.0,
         heightFactor: visible ? 1.0 : 0.0,
+        child: _buildVisibility(child, visible),
+      ),
+    );
+    if (onFocusWithinChanged case final onFocus?) {
+      body = Focus(
+        skipTraversal: true,
+        canRequestFocus: false,
+        onFocusChange: onFocus,
         child: body,
       );
     }
-    body = IgnorePointer(ignoring: !visible, child: body);
-    if (onFocusWithinChanged case final onFocus?) {
+    return body;
+  }
+}
+
+class _FadingRestAccessibleActions extends StatefulWidget {
+  const _FadingRestAccessibleActions({
+    required this.visible,
+    required this.child,
+    this.onFocusWithinChanged,
+  });
+
+  final bool visible;
+  final Widget child;
+  final ValueChanged<bool>? onFocusWithinChanged;
+
+  @override
+  State<_FadingRestAccessibleActions> createState() =>
+      _FadingRestAccessibleActionsState();
+}
+
+class _FadingRestAccessibleActionsState
+    extends State<_FadingRestAccessibleActions>
+    with SingleTickerProviderStateMixin {
+  AnimationController? _fade;
+  CurvedAnimation? _curved;
+
+  double get _target => widget.visible ? 1.0 : 0.0;
+
+  void _syncFade({required bool animate}) {
+    final reduced = BistreMotion.shouldReduceMotion(context);
+    if (!animate || reduced) {
+      if (_fade != null) {
+        _fade!.stop();
+        _fade!.value = _target;
+      }
+      return;
+    }
+    var ctrl = _fade;
+    if (ctrl == null) {
+      ctrl = _fade = AnimationController(
+        vsync: this,
+        value: widget.visible ? 0.0 : 1.0,
+      );
+      _curved = CurvedAnimation(
+        parent: ctrl,
+        curve: BistreMotion.easeOut,
+        reverseCurve: BistreMotion.easeIn,
+      );
+    }
+    ctrl
+      ..duration = BistreMotion.micro
+      ..reverseDuration = BistreMotion.leaving;
+    unawaited(widget.visible ? ctrl.forward() : ctrl.reverse());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_fade != null &&
+        _fade!.isAnimating &&
+        BistreMotion.shouldReduceMotion(context)) {
+      _fade!.value = _target;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _FadingRestAccessibleActions oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.visible != widget.visible) {
+      _syncFade(animate: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _curved?.dispose();
+    _fade?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final opacityAnim =
+        _curved ??
+        (widget.visible ? kAlwaysCompleteAnimation : kAlwaysDismissedAnimation);
+    Widget body = IgnorePointer(
+      ignoring: !widget.visible,
+      child: AnimatedBuilder(
+        animation: _fade ?? kAlwaysCompleteAnimation,
+        child: widget.child,
+        builder: (_, child) {
+          final v = _fade?.value ?? (widget.visible ? 1.0 : 0.0);
+          final show = widget.visible || v > 0.0;
+          return FadeTransition(
+            opacity: opacityAnim,
+            alwaysIncludeSemantics: true,
+            child: RestAccessibleActions._buildVisibility(child!, show),
+          );
+        },
+      ),
+    );
+    if (widget.onFocusWithinChanged case final onFocus?) {
       body = Focus(
         skipTraversal: true,
         canRequestFocus: false,
@@ -120,6 +238,7 @@ class BistreCopyIconButton extends StatefulWidget {
     this.dimension = 28,
     this.color,
     this.copiedColor,
+    this.deferChrome = false,
   });
 
   final VoidCallback onCopy;
@@ -130,6 +249,7 @@ class BistreCopyIconButton extends StatefulWidget {
   final double dimension;
   final Color? color;
   final Color? copiedColor;
+  final bool deferChrome;
 
   @override
   State<BistreCopyIconButton> createState() => _BistreCopyIconButtonState();
@@ -163,6 +283,7 @@ class _BistreCopyIconButtonState extends State<BistreCopyIconButton> {
     semanticsLabel: _copied
         ? (widget.copiedSemanticsLabel ?? widget.semanticsLabel)
         : widget.semanticsLabel,
+    deferChrome: widget.deferChrome,
     onPressed: _handlePress,
   );
 }

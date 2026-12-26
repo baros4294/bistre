@@ -85,7 +85,8 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
   }
 
   String? _diffForCheckpoint(EngineCheckpoint cp) {
-    for (final e in widget.controller.toolActivities.reversed) {
+    for (final e
+        in widget.controller.toolApprovalController.toolActivities.reversed) {
       if (e.checkpointId == cp.id && (e.diffText?.trim().isNotEmpty ?? false)) {
         return e.diffText;
       }
@@ -278,7 +279,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     final accent = group.allCreated ? theme.statusOk : theme.accentBrass;
     final range = resolveCheckpointLineRange(
       cp,
-      ctrl.toolActivities,
+      ctrl.toolApprovalController.toolActivities,
       ctrl.visibleBranchNodes,
     );
     final meta = l10n.joinMeta(<String>[
@@ -376,7 +377,10 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
           bistreWrap([
             btn(
               L10nKey.studioCommentAdd,
-              () => ctrl.attachInlineFileComment(group.filePath, range),
+              () => ctrl.attachmentController.attachInlineFileComment(
+                group.filePath,
+                range,
+              ),
             ),
             btn(
               L10nKey.toolRewind,

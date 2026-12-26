@@ -107,7 +107,9 @@ void registerAsyncPanelTests() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('/tmp/bistre_studio_files_async');
+      await ctrl.lifecycleController.bootstrap(
+        '/tmp/bistre_studio_files_async',
+      );
 
       filesCompleter = Completer<List<EngineChatFile>>();
       cpsCompleter = Completer<List<EngineCheckpoint>>();

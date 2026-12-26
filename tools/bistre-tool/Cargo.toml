@@ -14,7 +14,6 @@ regex-lite = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 syn = { version = "2.0", features = ["full", "visit", "extra-traits"] }
-zip = { workspace = true }
 
 [lints]
 workspace = true

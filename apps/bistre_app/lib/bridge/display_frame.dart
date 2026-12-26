@@ -1,24 +1,53 @@
-import 'dart:convert' show jsonDecode;
+import 'dart:typed_data' show Uint8List;
 import 'dart:ui' show TextAlign, TextDirection;
 
-import 'api.dart'
-    show projectDiffFrameJsonOrNull, projectDisplayFrameJsonOrNull;
-
-typedef _J = Map<String, Object?>;
+import 'api.dart' show projectDiffFrameBinOrNull, projectDisplayFrameBinOrNull;
+import 'bin_reader.dart';
 
 const int kRunStyleBold = 1 << 0;
 const int kRunStyleItalic = 1 << 1;
 const int kRunStyleStrike = 1 << 2;
+const int _kBinWireVersion = 1;
 
-TextDirection? decodeTextDir(Object? raw) => switch (raw) {
-  'rtl' => TextDirection.rtl,
-  'ltr' => TextDirection.ltr,
+TextDirection? _readTextDir(BinReader r) => switch (r.readU8()) {
+  1 => TextDirection.ltr,
+  2 => TextDirection.rtl,
   _ => null,
 };
 
-TextAlign decodeTableAlignment(Object? raw) => switch (raw) {
-  'center' => TextAlign.center,
-  'right' => TextAlign.end,
+String? _readCallout(BinReader r) => switch (r.readU8()) {
+  0 => null,
+  1 => 'note',
+  2 => 'tip',
+  3 => 'important',
+  4 => 'warning',
+  5 => 'caution',
+  _ => 'unknown',
+};
+
+String _readRunKind(BinReader r) => switch (r.readU8()) {
+  0 => 'text',
+  1 => 'code',
+  2 => 'latex',
+  3 => 'link',
+  4 => 'image',
+  5 => 'soft_break',
+  6 => 'hard_break',
+  _ => 'unknown',
+};
+
+String _readDiffKind(BinReader r) => switch (r.readU8()) {
+  0 => 'header',
+  1 => 'hunk',
+  2 => 'added',
+  3 => 'removed',
+  4 => 'context',
+  _ => 'unknown',
+};
+
+TextAlign _readAlign(BinReader r) => switch (r.readU8()) {
+  2 => TextAlign.center,
+  3 => TextAlign.end,
   _ => TextAlign.start,
 };
 
@@ -39,14 +68,6 @@ final class DisplayRun {
   bool get isBold => (style & kRunStyleBold) != 0;
   bool get isItalic => (style & kRunStyleItalic) != 0;
   bool get isStrike => (style & kRunStyleStrike) != 0;
-
-  factory DisplayRun.fromJson(_J j) => DisplayRun(
-    kind: j['kind'] as String? ?? 'text',
-    text: j['text'] as String? ?? '',
-    style: (j['style'] as num?)?.toInt() ?? 0,
-    url: j['url'] as String?,
-    title: j['title'] as String?,
-  );
 }
 
 final class DisplayTableCell {
@@ -55,12 +76,6 @@ final class DisplayTableCell {
   final List<DisplayRun> runs;
   final String plain;
   final TextDirection? dir;
-
-  factory DisplayTableCell.fromJson(_J j) => DisplayTableCell(
-    runs: _decodeRuns(j['runs']),
-    plain: j['plain'] as String? ?? '',
-    dir: decodeTextDir(j['dir']),
-  );
 }
 
 final class DisplayListItem {
@@ -68,22 +83,12 @@ final class DisplayListItem {
 
   final bool? checked;
   final List<DisplayBlock> blocks;
-
-  factory DisplayListItem.fromJson(_J j) => DisplayListItem(
-    checked: j['checked'] as bool?,
-    blocks: decodeDisplayBlocks(j['blocks']),
-  );
 }
 
 final class ProjectedDiffLine {
   const ProjectedDiffLine({required this.kind, required this.text});
 
   final String kind, text;
-
-  factory ProjectedDiffLine.fromJson(_J j) => ProjectedDiffLine(
-    kind: j['kind'] as String? ?? 'context',
-    text: j['text'] as String? ?? '',
-  );
 }
 
 final class ProjectedSplitDiffRow {
@@ -98,14 +103,6 @@ final class ProjectedSplitDiffRow {
   final String? left, right;
   final String leftKind, rightKind;
   final bool isHeader;
-
-  factory ProjectedSplitDiffRow.fromJson(_J j) => ProjectedSplitDiffRow(
-    left: j['left'] as String?,
-    right: j['right'] as String?,
-    leftKind: j['left_kind'] as String? ?? 'context',
-    rightKind: j['right_kind'] as String? ?? 'context',
-    isHeader: j['is_header'] as bool? ?? false,
-  );
 }
 
 /// Pre-sliced unified and split diff frame projected by Rust (`bistre_protocol::DiffDisplayFrame`).
@@ -129,20 +126,6 @@ final class DiffDisplayFrame {
   final String? lineRange;
   final List<ProjectedDiffLine> lines;
   final List<ProjectedSplitDiffRow> splitRows;
-
-  factory DiffDisplayFrame.fromJson(_J j) => DiffDisplayFrame(
-    added: (j['added'] as num?)?.toInt() ?? 0,
-    removed: (j['removed'] as num?)?.toInt() ?? 0,
-    lineRange: j['line_range'] as String?,
-    lines: <ProjectedDiffLine>[
-      for (final item in j['lines'] as List<Object?>? ?? const <Object?>[])
-        if (item is Map<String, Object?>) ProjectedDiffLine.fromJson(item),
-    ],
-    splitRows: <ProjectedSplitDiffRow>[
-      for (final item in j['split_rows'] as List<Object?>? ?? const <Object?>[])
-        if (item is Map<String, Object?>) ProjectedSplitDiffRow.fromJson(item),
-    ],
-  );
 }
 
 /// Typed display block projected by Rust (`bistre_protocol::DisplayBlock`).
@@ -150,93 +133,6 @@ sealed class DisplayBlock {
   const DisplayBlock({required this.id});
 
   final String id;
-
-  static DisplayBlock? fromJson(_J j) {
-    final id = j['id'] as String? ?? '';
-    return switch (j['kind'] as String? ?? '') {
-      'heading' => HeadingDisplayBlock(
-        id: id,
-        level: ((j['level'] as num?)?.toInt() ?? 1).clamp(1, 6),
-        dir: decodeTextDir(j['dir']),
-        runs: _decodeRuns(j['runs']),
-        plain: j['plain'] as String? ?? '',
-      ),
-      'paragraph' => ParagraphDisplayBlock(
-        id: id,
-        dir: decodeTextDir(j['dir']),
-        runs: _decodeRuns(j['runs']),
-        plain: j['plain'] as String? ?? '',
-      ),
-      'code_block' => CodeDisplayBlock(
-        id: id,
-        language: j['language'] as String? ?? '',
-        code: j['code'] as String? ?? '',
-        lineCount: (j['line_count'] as num?)?.toInt() ?? 1,
-        isOpen: j['is_open'] as bool? ?? false,
-        isSvg: j['is_svg'] as bool? ?? false,
-        codeStartUtf16: (j['code_start_utf16'] as num?)?.toInt() ?? 0,
-        codeEndUtf16: (j['code_end_utf16'] as num?)?.toInt() ?? 0,
-      ),
-      'diff_block' => DiffDisplayBlock(
-        id: id,
-        frame: j['frame'] is Map<String, Object?>
-            ? DiffDisplayFrame.fromJson(j['frame']! as _J)
-            : DiffDisplayFrame.empty,
-      ),
-      'mermaid' => MermaidDisplayBlock(
-        id: id,
-        source: j['source'] as String? ?? '',
-      ),
-      'svg' => SvgDisplayBlock(id: id, source: j['source'] as String? ?? ''),
-      'latex' => LatexDisplayBlock(
-        id: id,
-        expression: j['expression'] as String? ?? '',
-      ),
-      'block_quote' => BlockQuoteDisplayBlock(
-        id: id,
-        callout: j['callout'] as String?,
-        blocks: decodeDisplayBlocks(j['blocks']),
-      ),
-      'details' => DetailsDisplayBlock(
-        id: id,
-        summary: j['summary'] as String? ?? 'Details',
-        blocks: decodeDisplayBlocks(j['blocks']),
-      ),
-      'list' => ListDisplayBlock(
-        id: id,
-        ordered: j['ordered'] as bool? ?? false,
-        start: (j['start'] as num?)?.toInt() ?? 1,
-        items: <DisplayListItem>[
-          for (final item in j['items'] as List<Object?>? ?? const <Object?>[])
-            if (item is Map<String, Object?>) DisplayListItem.fromJson(item),
-        ],
-      ),
-      'table' => TableDisplayBlock(
-        id: id,
-        alignments: <TextAlign>[
-          for (final a
-              in j['alignments'] as List<Object?>? ?? const <Object?>[])
-            decodeTableAlignment(a),
-        ],
-        header: <DisplayTableCell>[
-          for (final c in j['header'] as List<Object?>? ?? const <Object?>[])
-            if (c is Map<String, Object?>) DisplayTableCell.fromJson(c),
-        ],
-        rows: <List<DisplayTableCell>>[
-          for (final row in j['rows'] as List<Object?>? ?? const <Object?>[])
-            if (row is List<Object?>)
-              <DisplayTableCell>[
-                for (final c in row)
-                  if (c is Map<String, Object?>) DisplayTableCell.fromJson(c),
-              ],
-        ],
-        csv: j['csv'] as String? ?? '',
-        markdown: j['markdown'] as String? ?? '',
-      ),
-      'divider' => DividerDisplayBlock(id: id),
-      _ => null,
-    };
-  }
 }
 
 final class HeadingDisplayBlock extends DisplayBlock {
@@ -382,39 +278,10 @@ final class DisplayFrame {
   final int frameSeq;
   final TextDirection? contentDir;
   final List<DisplayBlock> blocks;
-
-  factory DisplayFrame.fromJson(_J j) => DisplayFrame(
-    frameSeq: (j['frame_seq'] as num?)?.toInt() ?? 0,
-    contentDir: decodeTextDir(j['content_dir']),
-    blocks: decodeDisplayBlocks(j['blocks']),
-  );
 }
 
 sealed class DisplayFrameOp {
   const DisplayFrameOp();
-
-  static DisplayFrameOp? fromJson(_J j) {
-    switch (j['op'] as String? ?? '') {
-      case 'append':
-        final raw = j['block'];
-        if (raw is Map<String, Object?>) {
-          final b = DisplayBlock.fromJson(raw);
-          if (b != null) return AppendDisplayOp(b);
-        }
-      case 'patch':
-        final raw = j['block'];
-        final id = j['id'] as String? ?? '';
-        if (raw is Map<String, Object?>) {
-          final b = DisplayBlock.fromJson(raw);
-          if (b != null) return PatchDisplayOp(id, b);
-        }
-      case 'replace':
-        return ReplaceDisplayOp(decodeDisplayBlocks(j['blocks']));
-      case 'truncate':
-        return TruncateDisplayOp((j['keep_count'] as num?)?.toInt() ?? 0);
-    }
-    return null;
-  }
 }
 
 final class AppendDisplayOp extends DisplayFrameOp {
@@ -451,46 +318,254 @@ final class DisplayFrameDelta {
   final int frameSeq, committedCount, committedUtf16Offset, tailSliceLen;
   final TextDirection? contentDir;
   final List<DisplayFrameOp> ops;
+}
 
-  factory DisplayFrameDelta.fromJson(_J j) => DisplayFrameDelta(
-    frameSeq: (j['frame_seq'] as num?)?.toInt() ?? 0,
-    contentDir: decodeTextDir(j['content_dir']),
-    ops: <DisplayFrameOp>[
-      for (final raw in j['ops'] as List<Object?>? ?? const <Object?>[])
-        if (raw is Map<String, Object?>)
-          if (DisplayFrameOp.fromJson(raw) case final op?) op,
-    ],
-    committedCount: (j['committed_count'] as num?)?.toInt() ?? 0,
-    committedUtf16Offset: (j['committed_utf16_offset'] as num?)?.toInt() ?? 0,
-    tailSliceLen: (j['tail_slice_len'] as num?)?.toInt() ?? 0,
+List<DisplayRun> _readRuns(BinReader r) {
+  final n = r.readLen();
+  if (n == 0) return const <DisplayRun>[];
+  return List<DisplayRun>.generate(
+    n,
+    (_) => DisplayRun(
+      kind: _readRunKind(r),
+      style: r.readU8(),
+      text: r.readString(),
+      url: r.readOptString(),
+      title: r.readOptString(),
+    ),
+    growable: false,
   );
 }
 
-List<DisplayRun> _decodeRuns(Object? raw) => <DisplayRun>[
-  for (final item in raw as List<Object?>? ?? const <Object?>[])
-    if (item is Map<String, Object?>) DisplayRun.fromJson(item),
-];
+DisplayTableCell _readTableCell(BinReader r) => DisplayTableCell(
+  dir: _readTextDir(r),
+  plain: r.readString(),
+  runs: _readRuns(r),
+);
 
-List<DisplayBlock> decodeDisplayBlocks(Object? raw) => <DisplayBlock>[
-  for (final item in raw as List<Object?>? ?? const <Object?>[])
-    if (item is Map<String, Object?>)
-      if (DisplayBlock.fromJson(item) case final block?) block,
-];
+DiffDisplayFrame _readDiffBody(BinReader r) {
+  r.readU32(); // schema_version
+  final added = r.readU32();
+  final removed = r.readU32();
+  final lineRange = r.readOptString();
+  final lineCount = r.readLen();
+  final lines = lineCount == 0
+      ? const <ProjectedDiffLine>[]
+      : List<ProjectedDiffLine>.generate(
+          lineCount,
+          (_) =>
+              ProjectedDiffLine(kind: _readDiffKind(r), text: r.readString()),
+          growable: false,
+        );
+  final rowCount = r.readLen();
+  final splitRows = rowCount == 0
+      ? const <ProjectedSplitDiffRow>[]
+      : List<ProjectedSplitDiffRow>.generate(
+          rowCount,
+          (_) => ProjectedSplitDiffRow(
+            left: r.readOptString(),
+            right: r.readOptString(),
+            leftKind: _readDiffKind(r),
+            rightKind: _readDiffKind(r),
+            isHeader: r.readBool(),
+          ),
+          growable: false,
+        );
+  return DiffDisplayFrame(
+    added: added,
+    removed: removed,
+    lineRange: lineRange,
+    lines: lines,
+    splitRows: splitRows,
+  );
+}
 
-/// Projects Markdown into a typed [DisplayFrame] via Rust FFI, or falls back to
-/// a single plain paragraph only when running without the native library.
+ListDisplayBlock _readListBlock(String id, BinReader r) {
+  final ordered = r.readBool();
+  final start = r.readU64();
+  final n = r.readLen();
+  final items = n == 0
+      ? const <DisplayListItem>[]
+      : List<DisplayListItem>.generate(n, (_) {
+          final checked = switch (r.readU8()) {
+            0 => null,
+            1 => false,
+            2 => true,
+            _ => throw const FormatException('display_list_checked_tag'),
+          };
+          return DisplayListItem(checked: checked, blocks: _readBlocks(r));
+        }, growable: false);
+  return ListDisplayBlock(id: id, ordered: ordered, start: start, items: items);
+}
+
+TableDisplayBlock _readTableBlock(String id, BinReader r) {
+  final alignCount = r.readLen();
+  final alignments = List<TextAlign>.generate(
+    alignCount,
+    (_) => _readAlign(r),
+    growable: false,
+  );
+  final headerCount = r.readLen();
+  final header = List<DisplayTableCell>.generate(
+    headerCount,
+    (_) => _readTableCell(r),
+    growable: false,
+  );
+  final rowCount = r.readLen();
+  final rows = List<List<DisplayTableCell>>.generate(rowCount, (_) {
+    final cellCount = r.readLen();
+    return List<DisplayTableCell>.generate(
+      cellCount,
+      (_) => _readTableCell(r),
+      growable: false,
+    );
+  }, growable: false);
+  return TableDisplayBlock(
+    id: id,
+    alignments: alignments,
+    header: header,
+    rows: rows,
+    csv: r.readString(),
+    markdown: r.readString(),
+  );
+}
+
+DisplayBlock? _readBlock(BinReader r) {
+  final id = r.readString();
+  return switch (r.readU8()) {
+    0 => HeadingDisplayBlock(
+      id: id,
+      level: r.readU8().clamp(1, 6),
+      dir: _readTextDir(r),
+      plain: r.readString(),
+      runs: _readRuns(r),
+    ),
+    1 => ParagraphDisplayBlock(
+      id: id,
+      dir: _readTextDir(r),
+      plain: r.readString(),
+      runs: _readRuns(r),
+    ),
+    2 => CodeDisplayBlock(
+      id: id,
+      language: r.readString(),
+      code: r.readString(),
+      lineCount: r.readU32(),
+      isOpen: r.readBool(),
+      isSvg: r.readBool(),
+      codeStartUtf16: r.readU32(),
+      codeEndUtf16: r.readU32(),
+    ),
+    3 => DiffDisplayBlock(id: id, frame: _readDiffBody(r)),
+    4 => MermaidDisplayBlock(id: id, source: r.readString()),
+    5 => SvgDisplayBlock(id: id, source: r.readString()),
+    6 => LatexDisplayBlock(id: id, expression: r.readString()),
+    7 => BlockQuoteDisplayBlock(
+      id: id,
+      callout: _readCallout(r),
+      blocks: _readBlocks(r),
+    ),
+    8 => DetailsDisplayBlock(
+      id: id,
+      summary: r.readString(),
+      blocks: _readBlocks(r),
+    ),
+    9 => _readListBlock(id, r),
+    10 => _readTableBlock(id, r),
+    11 => DividerDisplayBlock(id: id),
+    12 => null,
+    _ => throw const FormatException('display_block_kind_tag'),
+  };
+}
+
+List<DisplayBlock> _readBlocks(BinReader r) {
+  final n = r.readLen();
+  if (n == 0) return const <DisplayBlock>[];
+  final out = <DisplayBlock>[];
+  for (var i = 0; i < n; i++) {
+    final block = _readBlock(r);
+    if (block != null) out.add(block);
+  }
+  return out;
+}
+
+/// Decodes a compact binary [DisplayFrame] emitted by Rust FFI.
+DisplayFrame decodeDisplayFrameBin(Uint8List bytes) {
+  final r = BinReader(bytes);
+  r.expectVersion(_kBinWireVersion);
+  r.readU32(); // schema_version
+  final frameSeq = r.readU64();
+  final contentDir = _readTextDir(r);
+  final blocks = _readBlocks(r);
+  r.finish();
+  return DisplayFrame(
+    frameSeq: frameSeq,
+    contentDir: contentDir,
+    blocks: blocks,
+  );
+}
+
+/// Decodes a compact binary [DiffDisplayFrame] emitted by Rust FFI.
+DiffDisplayFrame decodeDiffDisplayFrameBin(Uint8List bytes) {
+  final r = BinReader(bytes);
+  r.expectVersion(_kBinWireVersion);
+  final frame = _readDiffBody(r);
+  r.finish();
+  return frame;
+}
+
+/// Decodes a compact binary [DisplayFrameDelta] emitted by Rust FFI.
+DisplayFrameDelta decodeDisplayFrameDeltaBin(Uint8List bytes) {
+  final r = BinReader(bytes);
+  r.expectVersion(_kBinWireVersion);
+  r.readU32(); // schema_version
+  final frameSeq = r.readU64();
+  final contentDir = _readTextDir(r);
+  final committedCount = r.readU32();
+  final committedUtf16Offset = r.readU32();
+  final tailSliceLen = r.readU32();
+  final opCount = r.readLen();
+  final ops = <DisplayFrameOp>[];
+  for (var i = 0; i < opCount; i++) {
+    switch (r.readU8()) {
+      case 0:
+        final b = _readBlock(r);
+        if (b != null) ops.add(AppendDisplayOp(b));
+      case 1:
+        final id = r.readString();
+        final b = _readBlock(r);
+        if (b != null) ops.add(PatchDisplayOp(id, b));
+      case 2:
+        ops.add(ReplaceDisplayOp(_readBlocks(r)));
+      case 3:
+        ops.add(TruncateDisplayOp(r.readU32()));
+      case 4:
+        break;
+      default:
+        throw const FormatException('display_delta_op_tag');
+    }
+  }
+  r.finish();
+  return DisplayFrameDelta(
+    frameSeq: frameSeq,
+    contentDir: contentDir,
+    ops: ops,
+    committedCount: committedCount,
+    committedUtf16Offset: committedUtf16Offset,
+    tailSliceLen: tailSliceLen,
+  );
+}
+
+/// Projects Markdown into a typed [DisplayFrame] via Rust FFI binary wire, or
+/// falls back to a single plain paragraph only when running without the native library.
 DisplayFrame projectDisplayFrame(String markdown, {bool isStreaming = false}) {
   if (markdown.isEmpty) return DisplayFrame.empty;
-  final rawJson = projectDisplayFrameJsonOrNull(
+  final rawBytes = projectDisplayFrameBinOrNull(
     markdown,
     isStreaming: isStreaming,
   );
-  if (rawJson != null) {
+  if (rawBytes != null && rawBytes.isNotEmpty) {
     try {
-      final decoded = jsonDecode(rawJson);
-      if (decoded is Map<String, Object?>) {
-        return DisplayFrame.fromJson(decoded);
-      }
+      return decodeDisplayFrameBin(rawBytes);
     } on FormatException {
       // Fall through to safe single-paragraph fallback below.
     }
@@ -507,17 +582,13 @@ DisplayFrame projectDisplayFrame(String markdown, {bool isStreaming = false}) {
   );
 }
 
-/// Projects unified diff text into a [DiffDisplayFrame] via Rust FFI.
+/// Projects unified diff text into a [DiffDisplayFrame] via Rust FFI binary wire.
 DiffDisplayFrame? projectDiffFrameOrNull(String diffText) {
-  final rawJson = projectDiffFrameJsonOrNull(diffText);
-  if (rawJson == null) return null;
+  final rawBytes = projectDiffFrameBinOrNull(diffText);
+  if (rawBytes == null || rawBytes.isEmpty) return null;
   try {
-    final decoded = jsonDecode(rawJson);
-    if (decoded is Map<String, Object?>) {
-      return DiffDisplayFrame.fromJson(decoded);
-    }
+    return decodeDiffDisplayFrameBin(rawBytes);
   } on FormatException {
     return null;
   }
-  return null;
 }

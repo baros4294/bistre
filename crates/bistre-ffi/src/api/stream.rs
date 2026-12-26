@@ -4,7 +4,8 @@ use bistre_protocol::{EngineEvent, MAX_COALESCED_CHUNK_BYTES, SequencedEngineEve
 use serde_json::json;
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 
-use super::{EventFrame, project_agent_run_json, project_node_json};
+use super::event_bin::try_encode_hot_event_bin;
+use super::{EventFrame, project_agent_run_json};
 use crate::state::{EventReceiver, EventStreamHandle, wait_shutdown, wait_subscriber_cancelled};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -246,29 +247,37 @@ pub(crate) fn encode_event_frame(sequenced: SequencedEngineEvent) -> Option<Even
             node_id,
             delta,
         } => Some(EventFrame::thinking(thread_id, node_id, delta)),
-        other => match bistre_protocol::to_json_value(&other) {
-            Ok(mut val) => {
-                if let Some(node) = val.get_mut("node") {
-                    project_node_json(node);
-                }
-                if let Some(run) = val.get_mut("run") {
-                    project_agent_run_json(run);
-                }
-                if let Some(obj) = val.as_object_mut() {
-                    if let Some(seq) = event_seq {
-                        obj.insert("event_seq".to_owned(), json!(seq));
+        other => {
+            if let Some(encoded) = try_encode_hot_event_bin(&other, event_seq, daemon_epoch) {
+                return match encoded {
+                    Ok(bytes) => Some(EventFrame::binary(bytes)),
+                    Err(err) => {
+                        tracing::warn!(%err, "binary engine event encoding failed");
+                        None
                     }
-                    if let Some(epoch) = daemon_epoch {
-                        obj.insert("daemon_epoch".to_owned(), json!(epoch));
+                };
+            }
+            match bistre_protocol::to_json_value(&other) {
+                Ok(mut val) => {
+                    if let Some(run) = val.get_mut("run") {
+                        project_agent_run_json(run);
                     }
+                    if let Some(obj) = val.as_object_mut() {
+                        if let Some(seq) = event_seq {
+                            obj.insert("event_seq".to_owned(), json!(seq));
+                        }
+                        if let Some(epoch) = daemon_epoch {
+                            obj.insert("daemon_epoch".to_owned(), json!(epoch));
+                        }
+                    }
+                    Some(EventFrame::json(val.to_string()))
                 }
-                Some(EventFrame::json(val.to_string()))
+                Err(err) => {
+                    tracing::warn!(%err, "engine event serialization failed");
+                    None
+                }
             }
-            Err(err) => {
-                tracing::warn!(%err, "engine event serialization failed");
-                None
-            }
-        },
+        }
     }
 }
 

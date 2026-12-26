@@ -144,7 +144,9 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
       unawaited(widget.controller.refreshWorkspaceHooks());
       unawaited(widget.controller.refreshShellPrefixAllowlist());
       if (BistrePowerGuardHost.isAndroid) {
-        unawaited(widget.controller.refreshAndroidHostStates());
+        unawaited(
+          widget.controller.hostHandoffController.refreshAndroidHostStates(),
+        );
       }
     });
   }
@@ -180,7 +182,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
   );
 
   Future<void> _requestTermuxGrant() async {
-    final res = await widget.controller.requestAndroidTermuxPermission();
+    final res = await widget.controller.hostHandoffController
+        .requestAndroidTermuxPermission();
     if (mounted && !res.granted)
       _openTermuxSetup(reinstall: res.status == 'settings_or_reinstall');
   }
@@ -189,9 +192,9 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
     final c = widget.controller;
     await c.setTermuxBridgeEnabled(enabled);
     if (!enabled || !mounted) return;
-    await c.refreshAndroidHostStates();
+    await c.hostHandoffController.refreshAndroidHostStates();
     if (!mounted) return;
-    final st = c.androidTermuxStatus;
+    final st = c.hostHandoffController.androidTermuxStatus;
     if (!st.installed || !st.permissionDeclared) {
       _openTermuxSetup();
     } else if (!st.permissionGranted) {
@@ -206,8 +209,9 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
       quiet: true,
     );
     if (!enabled || !BistrePowerGuardHost.isAndroid || !mounted) return;
-    await c.refreshAndroidHostStates();
-    if (mounted && !c.androidAccessibilityStatus.enabled) {
+    await c.hostHandoffController.refreshAndroidHostStates();
+    if (mounted &&
+        !c.hostHandoffController.androidAccessibilityStatus.enabled) {
       unawaited(showAndroidPhoneUseSetupModal(context, controller: c));
     }
   }

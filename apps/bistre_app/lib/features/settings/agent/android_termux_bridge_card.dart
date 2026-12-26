@@ -105,7 +105,11 @@ class AndroidTermuxBridgeCard extends StatelessWidget {
             color: theme.inkSecondary,
           ),
           const SizedBox(height: 10),
-          _buildActions(context, l10n, controller.androidTermuxStatus),
+          _buildActions(
+            context,
+            l10n,
+            controller.hostHandoffController.androidTermuxStatus,
+          ),
         ], start: true),
       ),
     );
@@ -121,9 +125,11 @@ List<Widget> buildAndroidPowerSettingsRows(
     anchorKey: 'agent.android_keep_ready',
     label: l10n.t(L10nKey.settingsSleepAndroidKeepReady),
     description: l10n.t(L10nKey.settingsSleepAndroidKeepReadyDesc),
-    value: ctrl.androidKeepReadyInBackground,
+    value: ctrl.hostHandoffController.androidKeepReadyInBackground,
     reduceMotionOverride: ctrl.reduceMotionOverride,
-    onChanged: (v) => unawaited(ctrl.setAndroidKeepReadyInBackground(v)),
+    onChanged: (v) => unawaited(
+      ctrl.hostHandoffController.setAndroidKeepReadyInBackground(v),
+    ),
   ),
   BistreSettingRow(
     anchorKey: 'agent.android_battery',
@@ -133,21 +139,24 @@ List<Widget> buildAndroidPowerSettingsRows(
         : EngravedButton(
             label: l10n.t(L10nKey.settingsSleepAndroidBatteryAllow),
             compact: true,
-            onPressed: () =>
-                unawaited(ctrl.requestAndroidBatteryUnrestricted()),
+            onPressed: () => unawaited(
+              ctrl.hostHandoffController.requestAndroidBatteryUnrestricted(),
+            ),
           ),
   ),
   for (final (show, labelKey, btnKey, onTap)
       in <(bool, L10nKey, L10nKey, VoidCallback)>[
         (
-          !ctrl.androidPowerState.notificationsEnabled,
+          !ctrl.hostHandoffController.androidPowerState.notificationsEnabled,
           L10nKey.settingsSleepAndroidNotifications,
           L10nKey.settingsSleepAndroidNotificationsAllow,
-          () => unawaited(ctrl.requestAndroidNotificationPermission()),
+          () => unawaited(
+            ctrl.hostHandoffController.requestAndroidNotificationPermission(),
+          ),
         ),
         (
-          ctrl.androidPowerState.backgroundRestricted ||
-              ctrl.androidPowerState.isStandbyRestricted,
+          ctrl.hostHandoffController.androidPowerState.backgroundRestricted ||
+              ctrl.hostHandoffController.androidPowerState.isStandbyRestricted,
           L10nKey.settingsSleepAndroidBgRestricted,
           L10nKey.settingsSleepAndroidOpenAppInfo,
           () => unawaited(BistrePowerGuardHost.openAndroidAppSettings()),

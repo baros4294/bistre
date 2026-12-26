@@ -5,6 +5,10 @@
 
 mod events;
 mod history;
+mod snapshot_fields;
+#[cfg(test)]
+mod snapshot_tests;
+mod snapshots;
 #[cfg(test)]
 mod tests;
 
@@ -17,8 +21,14 @@ use crate::{
 
 pub use events::RawDaemonEventFrame;
 pub use history::{
-    decode_node_records, decode_thread_summaries, decode_tree_outline, encode_node_records,
+    ProjectedNodeAttachment, ProjectedNodeRecord, decode_node_records, decode_projected_nodes,
+    decode_thread_summaries, decode_tree_outline, encode_node_records, encode_projected_nodes,
     encode_thread_summaries, encode_tree_outline,
+};
+pub use snapshot_fields::ProjectedProviderProfile;
+pub use snapshots::{
+    ProjectedBootSnapshot, ProjectedThreadSnapshot, SNAPSHOT_BIN_VERSION, decode_boot_snapshot_ui,
+    decode_thread_snapshot_ui, encode_boot_snapshot_ui, encode_thread_snapshot_ui,
 };
 
 /// Maximum logical element count accepted for any binary array field to fail closed on corrupt frames.
@@ -80,13 +90,24 @@ const RESP_STATUS_ERR: u8 = 1;
 const RESP_STATUS_OK_NODES: u8 = 2;
 const RESP_STATUS_OK_THREADS: u8 = 3;
 const RESP_STATUS_OK_TREE_OUTLINE: u8 = 4;
+const RESP_STATUS_OK_RENDER_PROJECTION: u8 = 5;
+const RESP_STATUS_OK_SETTINGS_PROJECTION: u8 = 6;
+const RESP_STATUS_OK_SETTING_MUTATION_RESULT: u8 = 7;
+const RESP_STATUS_OK_BOOT_SNAPSHOT: u8 = 8;
+const RESP_STATUS_OK_THREAD_SNAPSHOT: u8 = 9;
 
-/// Typed compact binary payload carried directly inside [`DaemonRpcResponse`] for hot history reads.
+/// Typed compact binary payload carried directly inside [`DaemonRpcResponse`] for hot history,
+/// snapshot, and projection reads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BinaryRpcPayload {
     Nodes(Vec<NodeRecord>),
     Threads(Vec<ThreadSummary>),
     TreeOutline(Vec<TreeOutlineNode>),
+    RenderProjectionBytes(Vec<u8>),
+    SettingsProjectionBytes(Vec<u8>),
+    SettingMutationResultBytes(Vec<u8>),
+    BootSnapshotBytes(Vec<u8>),
+    ThreadSnapshotBytes(Vec<u8>),
 }
 
 impl BinaryRpcPayload {
@@ -96,6 +117,26 @@ impl BinaryRpcPayload {
             Self::Nodes(nodes) => serde_json::to_string(nodes),
             Self::Threads(threads) => serde_json::to_string(threads),
             Self::TreeOutline(outline) => serde_json::to_string(outline),
+            Self::RenderProjectionBytes(bytes) => {
+                let proj = crate::decode_render_projection(bytes)?;
+                serde_json::to_string(&proj)
+            }
+            Self::SettingsProjectionBytes(bytes) => {
+                let proj = crate::decode_settings_projection(bytes)?;
+                serde_json::to_string(&proj)
+            }
+            Self::SettingMutationResultBytes(bytes) => {
+                let res = crate::decode_setting_mutation_result(bytes)?;
+                serde_json::to_string(&res)
+            }
+            Self::BootSnapshotBytes(bytes) => {
+                let snap = decode_boot_snapshot_ui(bytes)?;
+                serde_json::to_string(&snap)
+            }
+            Self::ThreadSnapshotBytes(bytes) => {
+                let snap = decode_thread_snapshot_ui(bytes)?;
+                serde_json::to_string(&snap)
+            }
         };
         encoded.map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_encode"))
     }
@@ -113,36 +154,40 @@ pub trait BinaryIpcFrame: Sized {
 
 /// Safe, bounds-checked little-endian binary writer appending into a reusable `Vec<u8>`.
 #[derive(Debug)]
-pub(crate) struct BinWriter<'a> {
+pub struct BinWriter<'a> {
     buf: &'a mut Vec<u8>,
 }
 
 impl<'a> BinWriter<'a> {
-    pub(crate) const fn new(buf: &'a mut Vec<u8>) -> Self {
+    pub const fn new(buf: &'a mut Vec<u8>) -> Self {
         Self { buf }
     }
 
-    pub(crate) fn write_u8(&mut self, v: u8) {
+    pub fn write_u8(&mut self, v: u8) {
         self.buf.push(v);
     }
 
-    pub(crate) fn write_bool(&mut self, v: bool) {
+    pub fn write_bool(&mut self, v: bool) {
         self.buf.push(u8::from(v));
     }
 
-    pub(crate) fn write_u32(&mut self, v: u32) {
+    pub fn write_u32(&mut self, v: u32) {
         self.buf.extend_from_slice(&v.to_le_bytes());
     }
 
-    pub(crate) fn write_u64(&mut self, v: u64) {
+    pub fn write_i32(&mut self, v: i32) {
         self.buf.extend_from_slice(&v.to_le_bytes());
     }
 
-    pub(crate) fn write_i64(&mut self, v: i64) {
+    pub fn write_u64(&mut self, v: u64) {
         self.buf.extend_from_slice(&v.to_le_bytes());
     }
 
-    pub(crate) fn write_bytes(&mut self, bytes: &[u8]) -> BistreResult<()> {
+    pub fn write_i64(&mut self, v: i64) {
+        self.buf.extend_from_slice(&v.to_le_bytes());
+    }
+
+    pub fn write_bytes(&mut self, bytes: &[u8]) -> BistreResult<()> {
         let len = u32::try_from(bytes.len())
             .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "ipc_frame_len"))?;
         self.write_u32(len);
@@ -150,11 +195,11 @@ impl<'a> BinWriter<'a> {
         Ok(())
     }
 
-    pub(crate) fn write_str(&mut self, s: &str) -> BistreResult<()> {
+    pub fn write_str(&mut self, s: &str) -> BistreResult<()> {
         self.write_bytes(s.as_bytes())
     }
 
-    pub(crate) fn write_opt_str(&mut self, opt: Option<&str>) -> BistreResult<()> {
+    pub fn write_opt_str(&mut self, opt: Option<&str>) -> BistreResult<()> {
         if let Some(s) = opt {
             self.write_u8(1);
             self.write_str(s)
@@ -164,11 +209,21 @@ impl<'a> BinWriter<'a> {
         }
     }
 
-    pub(crate) fn write_opt_u32(&mut self, opt: Option<u32>) {
+    pub fn write_opt_u32(&mut self, opt: Option<u32>) {
         match opt {
             Some(v) => {
                 self.write_u8(1);
                 self.write_u32(v);
+            }
+            None => self.write_u8(0),
+        }
+    }
+
+    pub fn write_opt_u64(&mut self, opt: Option<u64>) {
+        match opt {
+            Some(v) => {
+                self.write_u8(1);
+                self.write_u64(v);
             }
             None => self.write_u8(0),
         }
@@ -218,6 +273,11 @@ impl<'a> BinReader<'a> {
     pub(crate) fn read_u32(&mut self) -> BistreResult<u32> {
         let raw: [u8; 4] = self.take(4)?.try_into().map_err(|_| decode_err())?;
         Ok(u32::from_le_bytes(raw))
+    }
+
+    pub(crate) fn read_i32(&mut self) -> BistreResult<i32> {
+        let raw: [u8; 4] = self.take(4)?.try_into().map_err(|_| decode_err())?;
+        Ok(i32::from_le_bytes(raw))
     }
 
     pub(crate) fn read_u64(&mut self) -> BistreResult<u64> {
@@ -361,6 +421,26 @@ impl BinaryIpcFrame for DaemonRpcResponse {
                 w.write_u8(RESP_STATUS_OK_TREE_OUTLINE);
                 history::write_tree_outline(&mut w, outline)
             }
+            Some(BinaryRpcPayload::RenderProjectionBytes(bytes)) => {
+                w.write_u8(RESP_STATUS_OK_RENDER_PROJECTION);
+                w.write_bytes(bytes)
+            }
+            Some(BinaryRpcPayload::SettingsProjectionBytes(bytes)) => {
+                w.write_u8(RESP_STATUS_OK_SETTINGS_PROJECTION);
+                w.write_bytes(bytes)
+            }
+            Some(BinaryRpcPayload::SettingMutationResultBytes(bytes)) => {
+                w.write_u8(RESP_STATUS_OK_SETTING_MUTATION_RESULT);
+                w.write_bytes(bytes)
+            }
+            Some(BinaryRpcPayload::BootSnapshotBytes(bytes)) => {
+                w.write_u8(RESP_STATUS_OK_BOOT_SNAPSHOT);
+                w.write_bytes(bytes)
+            }
+            Some(BinaryRpcPayload::ThreadSnapshotBytes(bytes)) => {
+                w.write_u8(RESP_STATUS_OK_THREAD_SNAPSHOT);
+                w.write_bytes(bytes)
+            }
             None => {
                 w.write_u8(RESP_STATUS_OK_JSON);
                 w.write_str(self.payload.get())
@@ -376,6 +456,13 @@ impl BinaryIpcFrame for DaemonRpcResponse {
         let protocol_version = r.read_u32()?;
         let request_id = r.read_u64()?;
         let status = r.read_u8()?;
+        let mk_bin = |payload| Self {
+            protocol_version,
+            request_id,
+            payload: Box::default(),
+            error: None,
+            binary_payload: Some(payload),
+        };
         let resp = match status {
             RESP_STATUS_OK_JSON => {
                 let raw = r.read_string()?;
@@ -401,35 +488,29 @@ impl BinaryIpcFrame for DaemonRpcResponse {
                 }
             }
             RESP_STATUS_OK_NODES => {
-                let nodes = history::read_node_records(&mut r)?;
-                Self {
-                    protocol_version,
-                    request_id,
-                    payload: Box::default(),
-                    error: None,
-                    binary_payload: Some(BinaryRpcPayload::Nodes(nodes)),
-                }
+                mk_bin(BinaryRpcPayload::Nodes(history::read_node_records(&mut r)?))
             }
-            RESP_STATUS_OK_THREADS => {
-                let threads = history::read_thread_summaries(&mut r)?;
-                Self {
-                    protocol_version,
-                    request_id,
-                    payload: Box::default(),
-                    error: None,
-                    binary_payload: Some(BinaryRpcPayload::Threads(threads)),
-                }
-            }
-            RESP_STATUS_OK_TREE_OUTLINE => {
-                let outline = history::read_tree_outline(&mut r)?;
-                Self {
-                    protocol_version,
-                    request_id,
-                    payload: Box::default(),
-                    error: None,
-                    binary_payload: Some(BinaryRpcPayload::TreeOutline(outline)),
-                }
-            }
+            RESP_STATUS_OK_THREADS => mk_bin(BinaryRpcPayload::Threads(
+                history::read_thread_summaries(&mut r)?,
+            )),
+            RESP_STATUS_OK_TREE_OUTLINE => mk_bin(BinaryRpcPayload::TreeOutline(
+                history::read_tree_outline(&mut r)?,
+            )),
+            RESP_STATUS_OK_RENDER_PROJECTION => mk_bin(BinaryRpcPayload::RenderProjectionBytes(
+                r.read_bytes()?.to_vec(),
+            )),
+            RESP_STATUS_OK_SETTINGS_PROJECTION => mk_bin(
+                BinaryRpcPayload::SettingsProjectionBytes(r.read_bytes()?.to_vec()),
+            ),
+            RESP_STATUS_OK_SETTING_MUTATION_RESULT => mk_bin(
+                BinaryRpcPayload::SettingMutationResultBytes(r.read_bytes()?.to_vec()),
+            ),
+            RESP_STATUS_OK_BOOT_SNAPSHOT => mk_bin(BinaryRpcPayload::BootSnapshotBytes(
+                r.read_bytes()?.to_vec(),
+            )),
+            RESP_STATUS_OK_THREAD_SNAPSHOT => mk_bin(BinaryRpcPayload::ThreadSnapshotBytes(
+                r.read_bytes()?.to_vec(),
+            )),
             _ => return Err(decode_err()),
         };
         r.finish()?;

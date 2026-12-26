@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use bistre_crypto::LocalSecretVault;
-use bistre_protocol::lock_or_recover;
+use bistre_protocol::{BistreResult, lock_or_recover};
 use bistre_storage::StorageHandle;
 
 use crate::InProcessEngine;
@@ -21,9 +21,6 @@ const FETCHED_KEY_PREFIX: &str = "mcp.tools_fetched_ms:";
 /// follows.
 const AUTH_KEY_PREFIX: &str = "mcp.tools_auth:";
 
-/// The BLAKE3 key-derivation context of [`auth_context`].
-const AUTH_CONTEXT: &str = "bistre mcp tool list authorization context v1";
-
 /// Most servers remembered as changed (the server list holds at most this many in practice).
 const MAX_CHANGED_SERVERS: usize = 64;
 
@@ -34,32 +31,30 @@ static REFRESHING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::ne
 static CHANGED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 
 /// Process-local 256-bit cryptographic salt keying [`auth_context`].
-static AUTH_CONTEXT_KEY: LazyLock<zeroize::Zeroizing<[u8; 32]>> =
-    LazyLock::new(|| match bistre_crypto::VaultKey::generate() {
-        Ok(key) => zeroize::Zeroizing::new(*key.as_bytes()),
-        Err(err) => {
-            crate::events::warn_err(
-                &err,
-                "CSPRNG unavailable for MCP auth_context salt; deriving fallback process salt",
-            );
-            let mut seed = Vec::with_capacity(48);
-            seed.extend_from_slice(uuid::Uuid::now_v7().as_bytes());
-            seed.extend_from_slice(&std::process::id().to_le_bytes());
-            zeroize::Zeroizing::new(blake3::derive_key(AUTH_CONTEXT, &seed))
-        }
+/// Fails closed if the OS CSPRNG is unavailable.
+static AUTH_CONTEXT_KEY: LazyLock<BistreResult<zeroize::Zeroizing<[u8; 32]>>> =
+    LazyLock::new(|| {
+        bistre_crypto::VaultKey::generate().map(|key| zeroize::Zeroizing::new(*key.as_bytes()))
     });
 
+fn auth_context_with_key(
+    key: &BistreResult<zeroize::Zeroizing<[u8; 32]>>,
+    bearer: Option<&str>,
+) -> BistreResult<String> {
+    let Some(token) = bearer.map(str::trim).filter(|t| !t.is_empty()) else {
+        return Ok(String::new());
+    };
+    let key = key.as_ref().map_err(Clone::clone)?;
+    Ok(blake3::keyed_hash(key, token.as_bytes())
+        .to_hex()
+        .to_string())
+}
+
 /// The authorization context of `bearer`: a keyed BLAKE3 MAC of the token using a process-local
-/// 256-bit cryptographic key (never the raw token or an unsalted hash), empty for none.
-pub(crate) fn auth_context(bearer: Option<&str>) -> String {
-    bearer
-        .map(str::trim)
-        .filter(|t| !t.is_empty())
-        .map_or_else(String::new, |t| {
-            blake3::keyed_hash(&AUTH_CONTEXT_KEY, t.as_bytes())
-                .to_hex()
-                .to_string()
-        })
+/// 256-bit OS CSPRNG key (never the raw token or an unsalted hash), empty for none.
+/// Fails closed if the OS CSPRNG was unavailable when initializing the key.
+pub(crate) fn auth_context(bearer: Option<&str>) -> BistreResult<String> {
+    auth_context_with_key(&AUTH_CONTEXT_KEY, bearer)
 }
 
 /// Resolves the effective static bearer token string for auth-context fingerprinting and listen
@@ -173,13 +168,19 @@ pub(crate) fn spawn_refresh(
         match crate::mcp::discover_mcp_server_with_vault(&transport, &server, &vault).await {
             Ok(report) => {
                 let eff = effective_bearer_token(&vault, &server.id, bearer.as_deref());
-                store_tools(
-                    &storage,
-                    &server.id,
-                    &report.tools,
-                    crate::engine_runs::utc_now_unix_ms(),
-                    &auth_context(eff.as_deref()),
-                );
+                match auth_context(eff.as_deref()) {
+                    Ok(auth) => store_tools(
+                        &storage,
+                        &server.id,
+                        &report.tools,
+                        crate::engine_runs::utc_now_unix_ms(),
+                        &auth,
+                    ),
+                    Err(err) => crate::events::warn_err(
+                        &err,
+                        "mcp auth_context key unavailable; refusing to cache refreshed tools",
+                    ),
+                }
             }
             Err(err) => {
                 crate::events::warn_err(
@@ -202,8 +203,21 @@ impl InProcessEngine {
         for server in crate::agent_tools::load_enabled_mcp_servers(&self.storage) {
             let static_bearer = self.load_mcp_bearer(&server.id);
             let bearer = effective_bearer_token(&self.vault, &server.id, static_bearer.as_deref());
-            let auth = auth_context(bearer.as_deref());
             let cached = crate::agent_tools::load_cached_mcp_tools(&self.storage, &server.id);
+            let auth = match auth_context(bearer.as_deref()) {
+                Ok(auth) => auth,
+                Err(err) => {
+                    crate::events::warn_err(
+                        &err,
+                        "mcp auth_context key unavailable; dropping private cached tools",
+                    );
+                    if cached.iter().any(|t| t.cache_private) {
+                        store_tools(&self.storage, &server.id, &[], now, "");
+                        note_list_changed(&server.id);
+                    }
+                    continue;
+                }
+            };
             let other_token = listed_for_another_token(&self.storage, &server.id, &cached, &auth);
             if other_token {
                 // Fail closed: the run must not see tools listed for another token.
@@ -260,14 +274,14 @@ mod tests {
     fn a_private_list_holds_only_for_its_token() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("t.sqlite"))?;
-        let first = auth_context(Some("token-a"));
-        assert_ne!(first, auth_context(Some("token-b")));
-        assert_eq!(auth_context(Some("  ")), "");
+        let first = auth_context(Some("token-a"))?;
+        assert_ne!(first, auth_context(Some("token-b"))?);
+        assert_eq!(auth_context(Some("  "))?, "");
         assert!(!first.contains("token-a"));
         store_tools(&storage, "s", &[tool(None, true)], 1, &first);
         let cached = crate::agent_tools::load_cached_mcp_tools(&storage, "s");
         assert!(!listed_for_another_token(&storage, "s", &cached, &first));
-        let second = auth_context(Some("token-b"));
+        let second = auth_context(Some("token-b"))?;
         assert!(listed_for_another_token(&storage, "s", &cached, &second));
         assert!(!listed_for_another_token(
             &storage,
@@ -276,6 +290,30 @@ mod tests {
             &second
         ));
         Ok(())
+    }
+
+    #[test]
+    fn auth_context_fails_closed_when_csprng_key_unavailable() {
+        let failed = Err(bistre_protocol::BistreError::with_detail(
+            bistre_protocol::DiagnosticKey::InternalError,
+            "csprng_failed",
+        ));
+        let err = auth_context_with_key(&failed, Some("token-a")).err();
+        assert_eq!(
+            err.as_ref().and_then(|e| e.detail_code.as_deref()),
+            Some("csprng_failed")
+        );
+        assert_eq!(
+            auth_context_with_key(&failed, Some("   ")),
+            Ok(String::new())
+        );
+
+        let src = include_str!("mcp_refresh.rs");
+        let prod_end = src.find("#[cfg(test)]").unwrap_or(src.len());
+        let prod = src.get(..prod_end).unwrap_or("");
+        assert!(!prod.contains("Uuid::now_v7"));
+        assert!(!prod.contains("process::id"));
+        assert!(!prod.contains("derive_key"));
     }
 
     #[test]

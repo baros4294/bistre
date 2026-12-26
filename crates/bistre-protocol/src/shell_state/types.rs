@@ -183,23 +183,18 @@ pub struct ShellModelCapabilityInput {
 }
 
 /// Parsed diagnostic banner state owned by Rust.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShellDiagnostic {
     pub diagnostic_key: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
 }
 
 /// Per-thread retry backoff state projected to composer and banner slices.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShellBackoff {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry_at_ms: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attempt: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason_detail: Option<String>,
 }
 
@@ -208,7 +203,7 @@ pub struct ShellBackoff {
     clippy::struct_excessive_bools,
     reason = "Wire DTO projects independent composer capability and readiness booleans."
 )]
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ShellComposerReadiness {
     pub has_configured_provider: bool,
     pub can_submit: bool,
@@ -221,12 +216,11 @@ pub struct ShellComposerReadiness {
     pub supports_vision: bool,
     pub supports_tools: bool,
     pub supports_thinking: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_context_limit: Option<u32>,
 }
 
 /// Projected sidebar threads, pinned items, and assistants view state.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ShellSidebarView {
     pub sidebar_open: bool,
     pub sidebar_tab: ShellSidebarTab,
@@ -243,7 +237,7 @@ pub struct ShellSidebarView {
     clippy::struct_excessive_bools,
     reason = "Wire DTO projects independent shell status and run-banner flags."
 )]
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ShellBannerState {
     pub boot_state: ShellBootState,
     pub safe_mode: bool,
@@ -255,13 +249,9 @@ pub struct ShellBannerState {
     pub active_run_count: u32,
     pub streaming_thread_ids: Vec<String>,
     pub unread_done_thread_ids: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_diagnostic: Option<ShellDiagnostic>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings_diagnostic: Option<ShellDiagnostic>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_backoff: Option<ShellBackoff>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_crash_report: Option<String>,
 }
 
@@ -270,7 +260,7 @@ pub struct ShellBannerState {
     clippy::struct_excessive_bools,
     reason = "Wire DTO projects independent chrome panel and overlay visibility booleans."
 )]
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ShellChromeState {
     pub settings_open: bool,
     pub settings_opened_explicitly: bool,
@@ -285,14 +275,12 @@ pub struct ShellChromeState {
 }
 
 /// Complete atomic snapshot of Rust-owned shell state.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ShellStateSnapshot {
     pub schema_version: u32,
     pub revision: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_thread_id: Option<String>,
     pub active_assistant_id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_provider_id: Option<String>,
     pub active_model_id: String,
     pub ready_provider_count: u32,
@@ -308,7 +296,7 @@ pub struct ShellStateSnapshot {
 }
 
 /// Deterministic delta returned by every `ShellReducer::dispatch` call.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShellStateDelta {
     pub schema_version: u32,
     pub revision: u64,

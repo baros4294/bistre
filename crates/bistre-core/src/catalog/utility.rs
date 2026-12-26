@@ -363,17 +363,19 @@ impl InProcessEngine {
         let cancel = AtomicBool::new(false);
         let partial_out = std::sync::Mutex::new(String::new());
         let http = self.http_client()?;
-        let stream_fut = providers::stream_completion_with_options(
-            &http,
-            &provider,
-            &keys,
-            &model,
-            system_prompt,
-            &history,
-            gen_params,
-            None,
-            &opts,
-            &cancel,
+        let stream_fut = providers::stream_completion(
+            providers::StreamCompletionRequest {
+                client: &http,
+                provider: &provider,
+                keys: &keys,
+                model: &model,
+                system_prompt,
+                history: &history,
+                gen_params,
+                data_dir: None,
+                options: &opts,
+                cancel_flag: &cancel,
+            },
             |d| crate::utility_chat::append_partial_utility_output(&partial_out, d),
             |t| crate::utility_chat::append_partial_utility_output(&partial_out, t),
         );

@@ -36,7 +36,8 @@ class ComposerNotice extends StatefulWidget {
 
   /// Whether there is anything to show.
   static bool shows(FolioController ctrl) =>
-      ctrl.lastDiagnosticKey != null || ctrl.interruptedRun != null;
+      ctrl.lastDiagnosticKey != null ||
+      ctrl.agentRunController.interruptedRun != null;
 
   @override
   State<ComposerNotice> createState() => _ComposerNoticeState();
@@ -72,8 +73,8 @@ class _ComposerNoticeState extends State<ComposerNotice> {
       forOpenChat: true,
     );
     if (!updated || !mounted || ctrl.activeThread?.id != tid) return;
-    if (retryInterrupted && ctrl.interruptedRun != null) {
-      await ctrl.retryInterruptedRun();
+    if (retryInterrupted && ctrl.agentRunController.interruptedRun != null) {
+      await ctrl.agentRunController.retryInterruptedRun();
       return;
     }
     final lastUser = ctrl.lastVisibleByRole('user');
@@ -148,7 +149,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
     final interrupted = ctrl.lastDiagnosticKey == null
-        ? ctrl.interruptedRun
+        ? ctrl.agentRunController.interruptedRun
         : null;
     final diag = ctrl.lastDiagnosticKey ?? interrupted?.errorKey;
     if (diag == null) return const SizedBox.shrink();
@@ -183,7 +184,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
       reason: reasonText,
       reduceMotionOverride: ctrl.reduceMotionOverride,
       onDismiss: hasInterrupted
-          ? ctrl.dismissInterruptedRun
+          ? ctrl.agentRunController.dismissInterruptedRun
           : ctrl.clearDiagnostic,
       onCopyDetails:
           ctrl.lastDiagnosticKey != null &&
@@ -248,7 +249,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     if (interrupted) {
       return button(
         L10nKey.chatActionRegenerate,
-        () => unawaited(ctrl.retryInterruptedRun()),
+        () => unawaited(ctrl.agentRunController.retryInterruptedRun()),
       );
     }
     if (diag == 'diag.wallet.ceiling_exceeded') {
@@ -266,7 +267,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     return switch (diag) {
       'diag.daemon.disconnected' || 'diag.daemon.unavailable' => button(
         L10nKey.chatFixReconnect,
-        () => unawaited(ctrl.reconnectEventStream()),
+        () => unawaited(ctrl.engineEventController.reconnectEventStream()),
       ),
       'diag.provider.rate_limited' ||
       'diag.provider.request_failed' ||
@@ -282,7 +283,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
           unawaited(
             lastUser != null
                 ? ctrl.regenerateFromUserNode(lastUser)
-                : ctrl.reconcileAfterReconnect(),
+                : ctrl.engineEventController.reconcileAfterReconnect(),
           );
         });
       }(),

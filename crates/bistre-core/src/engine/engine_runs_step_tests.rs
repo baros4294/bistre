@@ -663,7 +663,7 @@ async fn reserve_step_budget_enforces_thread_cap_priority_multiplier_and_code_fe
         .map_err(|(err, _)| err)?;
     assert_eq!(total_est, 150_000);
     assert!(base_res.is_some());
-    assert_eq!(extra_res.len(), 1);
+    assert!(extra_res.is_some());
     let reserved = harness.storage.sum_wallet_spend_since_micros(0)?;
     assert_eq!(reserved, MoneyMicros::from_micros(640_000));
     drop(extra_res);

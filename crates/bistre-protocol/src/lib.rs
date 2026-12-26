@@ -15,11 +15,16 @@ use core::fmt;
 use serde::{Deserialize, Serialize};
 
 pub mod action_stream;
+mod action_stream_bin;
 pub use action_stream::{
     ACTION_STREAM_SCHEMA_VERSION, ActionItemInput, ActionQueryRequest, ActionSourceKind,
     ActionStreamItem, ActionStreamProjection, ActionTriggerKind, ActionTriggerRoute,
     DEFAULT_ACTION_STREAM_LIMIT, MAX_ACTION_STREAM_LIMIT, parse_action_trigger,
     query_action_stream,
+};
+pub use action_stream_bin::{
+    decode_action_query_request, decode_action_stream_projection, decode_action_trigger_route,
+    encode_action_query_request, encode_action_stream_projection, encode_action_trigger_route,
 };
 pub mod atomic_io;
 pub use atomic_io::{
@@ -30,15 +35,24 @@ pub use atomic_io::{
 };
 pub mod binary_ipc;
 pub use binary_ipc::{
-    BinaryIpcFrame, BinaryRpcPayload, FrameKind, IDLE_SCRATCH_SHRINK_BYTES,
-    MAX_RETAINED_SCRATCH_BYTES, RawDaemonEventFrame, decode_node_records, decode_thread_summaries,
-    decode_tree_outline, encode_node_records, encode_rpc_request_parts, encode_thread_summaries,
-    encode_tree_outline, reset_scratch_after_frame, shrink_scratch_if_idle,
+    BinWriter, BinaryIpcFrame, BinaryRpcPayload, FrameKind, IDLE_SCRATCH_SHRINK_BYTES,
+    MAX_RETAINED_SCRATCH_BYTES, ProjectedBootSnapshot, ProjectedNodeAttachment,
+    ProjectedNodeRecord, ProjectedProviderProfile, ProjectedThreadSnapshot, RawDaemonEventFrame,
+    SNAPSHOT_BIN_VERSION, decode_boot_snapshot_ui, decode_node_records, decode_projected_nodes,
+    decode_thread_snapshot_ui, decode_thread_summaries, decode_tree_outline,
+    encode_boot_snapshot_ui, encode_node_records, encode_projected_nodes, encode_rpc_request_parts,
+    encode_thread_snapshot_ui, encode_thread_summaries, encode_tree_outline,
+    reset_scratch_after_frame, shrink_scratch_if_idle,
 };
 pub mod branch_compare;
+mod branch_compare_bin;
 pub use branch_compare::{
     BRANCH_COMPARE_SCHEMA_VERSION, BranchCompareFrame, BranchCompareRequest, BranchSiblingInput,
     BranchSiblingSummary, project_branch_compare,
+};
+pub use branch_compare_bin::{
+    decode_branch_compare_frame, decode_branch_compare_request, encode_branch_compare_frame,
+    encode_branch_compare_request,
 };
 pub mod streaming_ring;
 pub use streaming_ring::{
@@ -68,7 +82,9 @@ pub use display_frame::{
     DiffSummary, DisplayBlock, DisplayBlockKind, DisplayFrame, DisplayFrameDelta, DisplayFrameOp,
     DisplayListItem, DisplayRun, DisplayRunKind, DisplayTableCell, RUN_STYLE_BOLD,
     RUN_STYLE_ITALIC, RUN_STYLE_STRIKE, SplitDiffRow, TextDir, TimelineDeltaOp, TimelineFrameDelta,
-    detect_text_dir, diff_render_rows, project_diff_frame, project_diff_summary,
+    decode_diff_display_frame, decode_display_frame, decode_display_frame_delta, detect_text_dir,
+    diff_render_rows, encode_diff_display_frame, encode_display_frame, encode_display_frame_delta,
+    project_diff_frame, project_diff_summary,
 };
 #[cfg(feature = "markdown")]
 pub use display_frame::{
@@ -140,6 +156,7 @@ pub mod semver;
 mod settings;
 pub mod settings_ui;
 pub mod shell_state;
+mod snapshots;
 pub use shell_state::{
     SHELL_STATE_SCHEMA_VERSION, SLICE_ALL, SLICE_APPEARANCE, SLICE_COMPOSER, SLICE_CONTEXT_USAGE,
     SLICE_FEED, SLICE_HEADER, SLICE_MODAL, SLICE_MODEL_PICKER, SLICE_PANES, SLICE_SETTINGS,
@@ -148,7 +165,8 @@ pub use shell_state::{
     ShellComposerReadiness, ShellDefaultModelsInput, ShellDiagnostic, ShellDiagnosticScope,
     ShellModelCapabilityInput, ShellPinnedNodeInput, ShellProviderInput, ShellReducer,
     ShellRunInput, ShellSettingsInput, ShellSidebarTab, ShellSidebarView, ShellStateDelta,
-    ShellStateSnapshot, ShellThreadInput, extract_diagnostic_fields,
+    ShellStateSnapshot, ShellThreadInput, decode_shell_state_delta, decode_shell_state_snapshot,
+    encode_shell_state_delta, encode_shell_state_snapshot, extract_diagnostic_fields,
 };
 pub mod speculative_edit;
 pub use speculative_edit::{
@@ -175,6 +193,7 @@ pub mod thin_serde;
 pub mod thin_sort;
 pub use thin_serde::{from_json_value, to_json_value};
 pub use thin_sort::{sort_by_thin, sort_stable_by_thin};
+mod snippet_markdown;
 mod text_utils;
 pub mod token_count_wire;
 pub mod token_estimate;
@@ -197,7 +216,7 @@ pub use render_row::{
     RenderProjectionInput, RenderProjectionRequest, RenderRow, RenderRowAction, RenderRowBadge,
     RenderRowKind, RenderRowRole, RenderRowStyle, RenderStepKind, RenderTimelineStep, RenderTone,
     RenderTurnPayload, RenderTurnUsage, UnfoldBranchRequest, UnfoldBranchResponse,
-    project_thread_render_rows,
+    decode_render_projection, encode_render_projection, project_thread_render_rows,
 };
 pub use rewind::{
     RewindExecutionResult, RewindFileAction, RewindFilePreview, RewindMode, RewindPreview,
@@ -213,9 +232,11 @@ pub use settings_ui::{
     ACCENT_PRESET_CHOICES, ChoicePresentation, ControlChoice, ControlSpec, KV_UI_PREFS_KEY,
     SETTINGS_PROJECTION_SCHEMA_VERSION, SettingId, SettingMutation, SettingMutationResult,
     SettingPlatform, SettingRow, SettingSection, SettingTabId, SettingValue, SettingsProjection,
-    UiPrefsRecord, apply_setting_mutation_in_memory, normalize_theme_id, parse_slash_setting,
-    parse_usd_micros, project_settings,
+    UiPrefsRecord, apply_setting_mutation_in_memory, decode_setting_mutation_result,
+    decode_settings_projection, encode_setting_mutation_result, encode_settings_projection,
+    normalize_theme_id, parse_slash_setting, parse_usd_micros, project_settings,
 };
+pub use snapshots::{ChatFile, GroundingSource, NodeGrounding, ThreadGoal, ThreadSnapshot};
 pub use spend::{
     DailySpendRow, PurposeUsage, SpendBreakdownRow, SpendPurpose, WalletSpendBreakdown,
 };
@@ -229,7 +250,7 @@ pub use sync::*;
 pub use text_utils::{
     DATA_DIR_PATH_PREFIX, IdRefRewriter, build_search_snippet, escape_html, parse_rust_log_level,
     relativize_under_data_dir, resolve_under_data_dir, rewrite_relocatable_kv,
-    rust_log_level_from_env,
+    rust_log_level_from_env, strip_markdown_snippet,
 };
 
 /// Exact fixed-point currency amount in micro-USD (`1 USD = 1_000_000` micros).

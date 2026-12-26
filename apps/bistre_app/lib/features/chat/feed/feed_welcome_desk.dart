@@ -20,45 +20,95 @@ Widget buildFolioWelcomeDesk(
   BuildContext context, {
   required ScrollController scrollController,
   required FolioController controller,
-}) {
-  final isPhone = isPhoneWidth(context);
-  final needsSetup = !controller.hasConfiguredProvider;
-  return LayoutBuilder(
-    builder: (context, constraints) {
-      final minHeight = (constraints.maxHeight - BistreSpacing.s32).clamp(
-        0.0,
-        double.infinity,
-      );
-      final pad = isPhone ? BistreSpacing.s16 : BistreSpacing.s24;
-      final content = needsSetup
-          ? ProviderQuickSetupCard(
-              key: const ValueKey('first_run_setup_card'),
-              controller: controller,
-              onOpenProviders: () =>
-                  controller.openSettings(SettingsTab.providers),
-            ).constrain(maxWidth: 620)
-          : ReadingColumn(
-              child: _FolioWelcomeCanvas(
-                controller: controller,
-                compact: isPhone || constraints.maxWidth < 520,
-                showStarters: constraints.maxHeight >= 280,
-              ),
-            );
-      return SingleChildScrollView(
-        controller: scrollController,
-        padding: needsSetup
-            ? BistreSpacing.xy(pad, pad)
-            : BistreSpacing.steb(0, pad, 0, BistreSpacing.s24),
-        child: content
-            .align(
-              needsSetup
-                  ? AlignmentDirectional.center
-                  : AlignmentDirectional.bottomCenter,
-            )
-            .constrain(minHeight: minHeight),
-      );
-    },
-  );
+}) => _FolioWelcomeDesk(
+  scrollController: scrollController,
+  controller: controller,
+  isPhone: isPhoneWidth(context),
+  needsSetup: !controller.hasConfiguredProvider,
+);
+
+class _FolioWelcomeDesk extends StatefulWidget {
+  const _FolioWelcomeDesk({
+    required this.scrollController,
+    required this.controller,
+    required this.isPhone,
+    required this.needsSetup,
+  });
+
+  final ScrollController scrollController;
+  final FolioController controller;
+  final bool isPhone;
+  final bool needsSetup;
+
+  @override
+  State<_FolioWelcomeDesk> createState() => _FolioWelcomeDeskState();
+}
+
+class _FolioWelcomeDeskState extends State<_FolioWelcomeDesk> {
+  Widget? _cached;
+  bool? _lastCompact;
+  bool? _lastShowStarters;
+  double? _lastMinHeight;
+
+  @override
+  void didUpdateWidget(covariant _FolioWelcomeDesk oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _cached = null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final minHeight = (constraints.maxHeight - BistreSpacing.s32).clamp(
+          0.0,
+          double.infinity,
+        );
+        final compact = widget.isPhone || constraints.maxWidth < 520;
+        final showStarters = constraints.maxHeight >= 280;
+        if (_cached != null &&
+            _lastCompact == compact &&
+            _lastShowStarters == showStarters &&
+            _lastMinHeight == minHeight) {
+          return _cached!;
+        }
+        _lastCompact = compact;
+        _lastShowStarters = showStarters;
+        _lastMinHeight = minHeight;
+        final pad = widget.isPhone ? BistreSpacing.s16 : BistreSpacing.s24;
+        final content = widget.needsSetup
+            ? ProviderQuickSetupCard(
+                key: const ValueKey('first_run_setup_card'),
+                controller: widget.controller,
+                onOpenProviders: () =>
+                    widget.controller.openSettings(SettingsTab.providers),
+              ).constrain(maxWidth: 620)
+            : ReadingColumn(
+                child: RepaintBoundary(
+                  child: _FolioWelcomeCanvas(
+                    controller: widget.controller,
+                    compact: compact,
+                    showStarters: showStarters,
+                  ),
+                ),
+              );
+        _cached = SingleChildScrollView(
+          controller: widget.scrollController,
+          padding: widget.needsSetup
+              ? BistreSpacing.xy(pad, pad)
+              : BistreSpacing.steb(0, pad, 0, BistreSpacing.s24),
+          child: content
+              .align(
+                widget.needsSetup
+                    ? AlignmentDirectional.center
+                    : AlignmentDirectional.bottomCenter,
+              )
+              .constrain(minHeight: minHeight),
+        );
+        return _cached!;
+      },
+    );
+  }
 }
 
 class _FolioWelcomeCanvas extends StatelessWidget {

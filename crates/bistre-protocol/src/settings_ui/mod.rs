@@ -1,5 +1,6 @@
 //! Pure, storage-independent schema-driven settings projection, mutation, and slash-verb parser.
 
+pub mod binary;
 pub mod mutation;
 mod mutation_extra;
 pub mod project;
@@ -10,6 +11,10 @@ mod schema_de;
 #[cfg(test)]
 mod schema_tests;
 
+pub use binary::{
+    decode_setting_mutation_result, decode_settings_projection, encode_setting_mutation_result,
+    encode_settings_projection,
+};
 pub use mutation::{apply_setting_mutation_in_memory, parse_slash_setting, parse_usd_micros};
 pub use project::project_settings;
 pub use schema::{

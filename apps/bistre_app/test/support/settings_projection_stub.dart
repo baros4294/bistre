@@ -994,10 +994,13 @@ EngineSettingMutationResult applyStubSettingMutation(
   gw.settings = s;
   final uiJson = jsonEncode(uiMap);
   gw.kvMeta[kUiPrefsKvKey] = uiJson;
+  final nextUiPrefs = UiDisplayPrefs.fromJson(uiMap);
   return EngineSettingMutationResult(
     settings: s,
+    uiPrefs: nextUiPrefs,
     uiPrefsJson: uiJson,
-    projection: buildStubSettingsProjection(gw),
+    projection: buildStubSettingsProjection(gw)
+        .copyWith(settings: s, uiPrefs: nextUiPrefs),
   );
 }
 

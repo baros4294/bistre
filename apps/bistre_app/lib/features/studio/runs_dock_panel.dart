@@ -50,7 +50,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
   @override
   void initState() {
     super.initState();
-    unawaited(widget.controller.ensureAgentRunsLoaded());
+    unawaited(widget.controller.agentRunController.ensureAgentRunsLoaded());
     unawaited(widget.controller.refreshThreadSummary());
   }
 
@@ -160,7 +160,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         BistreSpacing.xy(14, 12).pad(
           StudioBackgroundTasksSection(
             tasks: bgTasks,
-            onKillTask: ctrl.killBackgroundTask,
+            onKillTask: ctrl.sessionOpsController.killBackgroundTask,
           ),
         ),
       section(
@@ -409,8 +409,10 @@ Widget _keepAwakeFooter(
         EngravedButton(
           label: l10n.t(L10nKey.settingsSleepAndroidBatteryAllow),
           compact: true,
-          onPressed: () =>
-              unawaited(controller.requestAndroidBatteryUnrestricted()),
+          onPressed: () => unawaited(
+            controller.hostHandoffController
+                .requestAndroidBatteryUnrestricted(),
+          ),
         ),
     ],
     spacing: 8,

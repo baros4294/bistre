@@ -1,10 +1,13 @@
 //! Thin FFI wrappers for Rust-projected Display Frames, unified/split diffs,
-//! and stateful incremental `StreamFrameProjector` handles.
+//! and stateful incremental `StreamFrameProjector` handles using compact binary encoding.
 
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
-use bistre_protocol::StreamFrameProjector;
+use bistre_protocol::{
+    DiffDisplayFrame, DisplayFrame, DisplayFrameDelta, StreamFrameProjector,
+    encode_diff_display_frame, encode_display_frame, encode_display_frame_delta,
+};
 use parking_lot::Mutex;
 
 const MAX_STREAM_PROJECTORS: usize = 64;
@@ -39,20 +42,21 @@ impl StreamRegistry {
 static STREAM_REGISTRY: LazyLock<Mutex<StreamRegistry>> =
     LazyLock::new(|| Mutex::new(StreamRegistry::new()));
 
-/// Projects Markdown into a serialized `bistre_protocol::DisplayFrame` JSON payload.
+/// Projects Markdown into a compact binary `bistre_protocol::DisplayFrame` payload.
 #[must_use]
-pub fn project_display_frame_json(markdown: &str, is_streaming: bool) -> String {
+pub fn project_display_frame_bin(markdown: &str, is_streaming: bool) -> Vec<u8> {
     let frame = bistre_protocol::project_markdown_display_frame(markdown, is_streaming);
-    serde_json::to_string(&frame)
-        .unwrap_or_else(|_| r#"{"schema_version":1,"frame_seq":0,"blocks":[]}"#.to_owned())
+    encode_display_frame(&frame).unwrap_or_else(|_| {
+        encode_display_frame(&DisplayFrame::default()).unwrap_or_else(|_| Vec::new())
+    })
 }
 
-/// Projects unified diff text into a serialized `bistre_protocol::DiffDisplayFrame` JSON payload.
+/// Projects unified diff text into a compact binary `bistre_protocol::DiffDisplayFrame` payload.
 #[must_use]
-pub fn project_diff_frame_json(diff_text: &str) -> String {
+pub fn project_diff_frame_bin(diff_text: &str) -> Vec<u8> {
     let frame = bistre_protocol::project_diff_frame(diff_text);
-    serde_json::to_string(&frame).unwrap_or_else(|_| {
-        r#"{"schema_version":1,"added":0,"removed":0,"lines":[],"split_rows":[]}"#.to_owned()
+    encode_diff_display_frame(&frame).unwrap_or_else(|_| {
+        encode_diff_display_frame(&DiffDisplayFrame::default()).unwrap_or_else(|_| Vec::new())
     })
 }
 
@@ -68,15 +72,16 @@ pub fn stream_projector_create() -> u64 {
     STREAM_REGISTRY.lock().create()
 }
 
-/// Pushes a UTF-8 delta chunk into a streaming projector and returns a serialized
-/// `bistre_protocol::DisplayFrameDelta` JSON payload.
+/// Pushes a UTF-8 delta chunk into a streaming projector and returns a compact binary
+/// `bistre_protocol::DisplayFrameDelta` payload.
 #[must_use]
-pub fn stream_projector_push_json(handle: u64, delta: &str) -> String {
+pub fn stream_projector_push_bin(handle: u64, delta: &str) -> Vec<u8> {
     let mut reg = STREAM_REGISTRY.lock();
     let projector = reg.handles.entry(handle).or_default();
     let frame_delta = projector.push_delta(delta);
-    serde_json::to_string(&frame_delta)
-        .unwrap_or_else(|_| r#"{"schema_version":1,"frame_seq":0,"ops":[]}"#.to_owned())
+    encode_display_frame_delta(&frame_delta).unwrap_or_else(|_| {
+        encode_display_frame_delta(&DisplayFrameDelta::default()).unwrap_or_else(|_| Vec::new())
+    })
 }
 
 /// Resets an existing streaming projector handle for a new message.
@@ -93,34 +98,55 @@ pub fn stream_projector_destroy(handle: u64) {
 
 #[cfg(test)]
 mod tests {
+    use bistre_protocol::{
+        CalloutKind, DisplayBlockKind, DisplayFrameOp, decode_diff_display_frame,
+        decode_display_frame, decode_display_frame_delta,
+    };
+
     use super::*;
 
     #[test]
-    fn display_frame_diff_json_roundtrip() {
-        let md_json = project_display_frame_json("# Hi\n\n> [!TIP]\n> Body", false);
-        assert!(md_json.contains(r#""kind":"heading""#));
-        assert!(md_json.contains(r#""callout":"tip""#));
+    fn display_frame_diff_bin_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
+        let md_bin = project_display_frame_bin("# Hi\n\n> [!TIP]\n> Body", false);
+        let frame = decode_display_frame(&md_bin)?;
+        assert!(matches!(
+            frame.blocks.first().map(|b| &b.kind),
+            Some(DisplayBlockKind::Heading { level: 1, .. })
+        ));
+        assert!(matches!(
+            frame.blocks.get(1).map(|b| &b.kind),
+            Some(DisplayBlockKind::BlockQuote {
+                callout: Some(CalloutKind::Tip),
+                ..
+            })
+        ));
 
-        let diff_json = project_diff_frame_json("@@ -1,1 +1,2 @@\n-a\n+b\n+c");
-        assert!(diff_json.contains(r#""added":2"#));
-        assert!(diff_json.contains(r#""removed":1"#));
-        assert!(diff_json.contains(r#""line_range":"L1-2""#));
+        let diff_bin = project_diff_frame_bin("@@ -1,1 +1,2 @@\n-a\n+b\n+c");
+        let diff = decode_diff_display_frame(&diff_bin)?;
+        assert_eq!(diff.added, 2);
+        assert_eq!(diff.removed, 1);
+        assert_eq!(diff.line_range.as_deref(), Some("L1-2"));
 
         assert_eq!(project_markdown_plain_text("**bold** `code`"), "bold code");
+        Ok(())
     }
 
     #[test]
-    fn stream_projector_handle_lifecycle() {
+    fn stream_projector_handle_lifecycle() -> Result<(), Box<dyn std::error::Error>> {
         let handle = stream_projector_create();
         assert!(handle > 0);
-        let d1 = stream_projector_push_json(handle, "Hello\n\n");
-        assert!(d1.contains(r#""op":"append""#));
-        assert!(d1.contains(r#""committed_count":1"#));
+        let d1 = decode_display_frame_delta(&stream_projector_push_bin(handle, "Hello\n\n"))?;
+        assert!(matches!(
+            d1.ops.first(),
+            Some(DisplayFrameOp::Append { .. })
+        ));
+        assert_eq!(d1.committed_count, 1);
 
         stream_projector_reset(handle);
-        let d2 = stream_projector_push_json(handle, "Fresh");
-        assert!(d2.contains(r#""frame_seq":1"#));
+        let d2 = decode_display_frame_delta(&stream_projector_push_bin(handle, "Fresh"))?;
+        assert_eq!(d2.frame_seq, 1);
 
         stream_projector_destroy(handle);
+        Ok(())
     }
 }

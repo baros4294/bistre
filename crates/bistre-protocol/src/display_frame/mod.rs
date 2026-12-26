@@ -1,6 +1,7 @@
 //! Compact, storage-independent Display Frame primitives and incremental delta types
 //! projected in Rust for thin-glass Flutter rendering across Bistre's 10 Ink primitives.
 
+mod binary;
 mod diff;
 #[cfg(feature = "markdown")]
 mod markdown;
@@ -15,6 +16,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::{MarkdownTableAlignment, RenderRow};
 
+pub use binary::{
+    decode_diff_display_frame, decode_display_frame, decode_display_frame_delta,
+    encode_diff_display_frame, encode_display_frame, encode_display_frame_delta,
+};
 pub use diff::{project_diff_frame, project_diff_summary};
 #[cfg(feature = "markdown")]
 pub use markdown::{project_markdown_display_frame, project_markdown_plain_text};

@@ -1,0 +1,159 @@
+//! The engine calls for agent runs, tools, MCP, memory, skills, and schedules
+//! (split out of `engine_impl.rs`; `EngineClient` delegates to them).
+
+mod power;
+mod run_guard;
+mod runs;
+#[cfg(test)]
+mod tests;
+
+#[cfg(feature = "desktop-host")]
+use crate::cron;
+use crate::engine_runs::utc_now_unix_ms;
+use crate::events::{emit, emit_logged};
+use crate::off_worker::{in_place, off_worker};
+use crate::{
+    AgentRunRecord, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord, CursorEventRecord,
+    EngineEvent, InProcessEngine, MemoryEntryRecord, NodeRecord, Path, PowerGuardStatus,
+    RunStepRecord, SteeringLane, SteeringMessage, SystemPowerEvent, ThreadSummary, agent,
+    broadcast, hooks, mcp, skills,
+};
+use bistre_protocol::lock_or_recover;
+
+pub(crate) use runs::resolve_latest_branch_node;
+
+impl InProcessEngine {
+    super::engine_impl::async_methods! {
+        self.list_agent_runs(thread_id: Option<String>, only_active: bool, limit: u32) -> Vec<AgentRunRecord> => off_worker(&self.storage, move |s| s.list_agent_runs(thread_id.as_deref(), only_active, limit)).await;
+        self.list_run_steps(run_id: String) -> Vec<RunStepRecord> => off_worker(&self.storage, move |s| s.list_run_steps(&run_id)).await;
+        self.list_pending_steering(thread_id: String) -> Vec<SteeringMessage> => self.storage.list_pending_steering(&thread_id);
+        self.delete_steering(steering_id: String) -> () => self.storage.delete_steering_message(steering_id);
+        self.enqueue_steering(thread_id: String, content: String, lane: SteeringLane, attachments: Vec<crate::AttachmentInput>, context_items: Vec<bistre_protocol::ResolvedContextItem>) -> SteeringMessage => self.enqueue_steering_inner(&thread_id, &content, lane, &attachments, &context_items);
+        self.promote_steering(steering_id: String) -> Option<SteeringMessage> => { let p = self.storage.promote_steering_lane(steering_id, SteeringLane::Steer)?; if let Some(ref m) = p { self.emit_steering_queue_changed(&m.thread_id, true)?; } Ok(p) };
+        self.take_steering_message(thread_id: String, steering_id: Option<String>) -> Option<SteeringMessage> => { let p = self.storage.take_pending_steering_message(thread_id.clone(), steering_id)?; if p.is_some() { self.emit_steering_queue_changed(&thread_id, false)?; } Ok(p) };
+        self.power_guard_status() -> PowerGuardStatus => Ok(self.power.status());
+        self.resolve_indeterminate_run(run_id: String, confirm_completed: bool) -> AgentRunRecord => { let run = agent::resolve_indeterminate_run(&self.storage, &self.events_tx, &run_id, confirm_completed)?; self.resume_auto_resumed_run(&run.id, &run.thread_id); Ok(run) };
+        self.replay_events_after(after_cursor: u64, limit: u32) -> Vec<CursorEventRecord> => match self.storage.try_replay_live_events_from_ring(after_cursor, limit) { Some(records) => Ok(records), None => off_worker(&self.storage, move |s| s.replay_persisted_events_after(after_cursor, limit)).await };
+        self.latest_event_cursor() -> bistre_protocol::EventStreamCursor => self.storage.latest_event_cursor();
+        self.refresh_prices() -> () => { self.pricing.force_refresh(&self.web); Ok(()) };
+        self.allow_unpriced_once(thread_id: String) -> () => { lock_or_recover(&self.unpriced_allowed, "unpriced_allowed").insert(thread_id); Ok(()) };
+        self.save_provider_overrides(provider_id: String, headers_json: String, body_json: String) -> () => self.save_provider_overrides_inner(&provider_id, &headers_json, &body_json);
+        self.pending_tool_approvals() -> Vec<EngineEvent> => Ok(crate::agent_approvals::pending_approval_requests(&self.pending_approvals));
+        self.get_context_start_pin(thread_id: String) -> Option<String> => self.storage.get_kv_meta(&format!("thread_context_start:{thread_id}"));
+        self.get_kv_meta(key: String) -> Option<String> => self.storage.get_kv_meta(&key);
+        self.list_memory_entries(scope: Option<String>) -> Vec<MemoryEntryRecord> => off_worker(&self.storage, move |s| s.list_memory_entries(scope.as_deref())).await;
+        self.delete_memory_entry(entry_id: String) -> () => self.storage.delete_memory_entry(entry_id);
+        self.discover_skills(thread_id: Option<String>) -> Vec<skills::SkillIndexEntry> => { let dir = self.data_dir.clone(); off_worker(&self.storage, move |s| Ok(skills::discover_skills_for_thread(s, &dir, thread_id.as_deref()))).await };
+        self.load_skill_body(thread_id: Option<String>, skill_path: String) -> String => { let dir = self.data_dir.clone(); off_worker(&self.storage, move |s| skills::load_skill_body_for_thread(s, &dir, thread_id.as_deref(), Path::new(&skill_path))).await };
+        self.workspace_hooks_status(workspace_root: String) -> Option<hooks::WorkspaceHooksStatus> => in_place(|| self.workspace_hooks_status_inner(Path::new(&workspace_root)));
+        self.approve_workspace_hooks(workspace_root: String, digest: String) -> () => in_place(|| self.approve_workspace_hooks_inner(Path::new(&workspace_root), &digest));
+        self.list_cron_jobs() -> Vec<CronJobRecord> => off_worker(&self.storage, bistre_storage::StorageHandle::list_cron_jobs).await;
+        self.inspect_next_request(thread_id: String, draft: String) -> crate::context_breakdown::InspectedRequest => in_place(|| self.inspect_next_request_inner(&thread_id, &draft));
+        self.transcribe_dictation_audio(wav_bytes: Vec<u8>) -> String => self.transcribe_dictation_audio_inner(wav_bytes).await;
+        self.list_background_tasks(thread_id: Option<String>, limit: u32) -> Vec<bistre_protocol::BackgroundTaskRecord> => self.bg_tasks.list_tasks(thread_id.as_deref(), usize::try_from(limit).unwrap_or(50));
+        self.kill_background_task(task_id: String) -> bool => Ok(self.bg_tasks.kill_task(&task_id));
+        self.generate_thread_title(thread_id: String) -> ThreadSummary => self.generate_thread_title_inner(&thread_id).await;
+        self.translate_node(thread_id: String, node_id: String, target_language: Option<String>) -> NodeRecord => self.translate_node_inner(&thread_id, &node_id, target_language.as_deref()).await;
+        self.list_nodes_window(thread_id: String, before_node_id: Option<String>, limit: usize) -> Vec<NodeRecord> => off_worker(&self.storage, move |s| s.list_nodes_window(&thread_id, before_node_id.as_deref(), limit)).await;
+        self.thread_history_rev(thread_id: String) -> i64 => self.thread_history_rev_inner(&thread_id);
+        self.set_android_power_state(fgs_active: bool, battery_unrestricted: bool) -> PowerGuardStatus => { self.power.set_android_power_state(fgs_active, battery_unrestricted); let status = self.power.status(); emit(&self.events_tx, EngineEvent::PowerStatusChanged { status: status.clone() }); Ok(status) };
+        self.model_context_tokens(provider_id: String, model: String) -> Option<u32> => { let scope = self.catalog_scope(&provider_id)?; let base = self.pricing.snapshot().lookup(&scope, &model); Ok(crate::provider_prefs::load_provider_advanced(&self.storage, &provider_id).context_tokens(&model, base)) };
+        self.respond_tool_approval(thread_id: String, run_id: String, call_id: String, response: bistre_protocol::ToolApprovalResponse) -> bool => Ok(crate::agent_tools::deliver_tool_approval(&self.pending_approvals, &crate::agent_tools::ApprovalKey { thread_id, run_id, call_id }, response));
+        self.respond_host_action(request_id: String, ok: bool, output_text: String, image_base64: Option<String>) -> bool => Ok(self.host_actions.deliver(&request_id, crate::computer_use::HostActionResponse { ok, output_text, image_base64 }));
+        self.list_checkpoints(thread_id: String, limit: u32) -> Vec<CheckpointMetadata> => self.list_checkpoints_metadata(thread_id, limit).await;
+        self.set_context_start_pin(thread_id: String, node_id: Option<String>) -> Option<String> => { let key = format!("thread_context_start:{thread_id}"); if let Some(id) = node_id.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()) { self.storage.set_kv_meta(key, id.clone())?; Ok(Some(id)) } else { self.storage.delete_kv_meta(key)?; Ok(None) } };
+        self.upsert_memory_entry(id: Option<String>, scope: String, scope_id: String, key: String, content: String, pinned: bool) -> MemoryEntryRecord => self.storage.upsert_memory_entry(id, scope, scope_id, key, content, None, pinned);
+        self.list_thread_grounding(thread_id: String) -> Vec<crate::engine_grounding::NodeGrounding> => self.list_thread_grounding_inner(thread_id).await;
+        self.upsert_cron_job(job: CronJobRecord) -> CronJobRecord => upsert_cron_job_impl(&self.storage, job);
+        self.delete_cron_job(job_id: String) -> () => delete_cron_job_impl(&self.storage, job_id);
+        self.set_mcp_token(server_id: String, token: String) -> () => { let (s, v, t) = (std::sync::Arc::clone(&self.storage), std::sync::Arc::clone(&self.vault), self.mcp_http.clone()); crate::off_worker::blocking(move || mcp::mcp_engine::rotate_mcp_token(&s, &v, &t, &server_id, &token)).await };
+        self.has_mcp_token(server_id: String) -> bool => { let v = std::sync::Arc::clone(&self.vault); crate::off_worker::blocking(move || v.contains(&mcp::bearer_vault_key(&server_id))).await };
+        self.set_mcp_env_var(server_id: String, key: String, value: String) -> Vec<String> => { let (s, v) = (std::sync::Arc::clone(&self.storage), std::sync::Arc::clone(&self.vault)); crate::off_worker::blocking(move || mcp::mcp_engine::set_mcp_env_var(&s, &v, &server_id, &key, &value)).await };
+        self.list_mcp_env_keys(server_id: String) -> Vec<String> => { let s = std::sync::Arc::clone(&self.storage); crate::off_worker::blocking(move || Ok(mcp::mcp_engine::list_mcp_env_keys(&s, &server_id))).await };
+        self.discover_mcp_server(server: mcp::McpServerConfig) -> mcp::McpDiscoveryReport => { let r = mcp::discover_mcp_server_with_vault(&self.mcp_http, &server, &self.vault).await?; let sb = self.load_mcp_bearer(&server.id); let eff = crate::mcp_refresh::effective_bearer_token(&self.vault, &server.id, sb.as_deref()); let auth = crate::mcp_refresh::auth_context(eff.as_deref())?; crate::mcp_refresh::store_tools(&self.storage, &server.id, &r.tools, utc_now_unix_ms(), &auth); Ok(r) };
+        self.set_kv_meta(key: String, value: String) -> () => { self.revoke_approvals_for_key(&key); let v = if key == "agent.mcp_servers" { mcp::mcp_engine::prepare_mcp_servers_kv_write(&self.storage, &self.vault, &self.mcp_http, value)? } else { value }; let tray = matches!(key.as_str(), "settings.ui_prefs" | "settings.tray_labels"); self.storage.set_kv_meta(key, v)?; if tray { self.tray_config_changed.notify_waiters(); } Ok(()) };
+        self.shutdown() -> () => self.shutdown_inner().await;
+        self.notify_power_event(event: SystemPowerEvent) -> u32 => self.notify_power_event_inner(event).await;
+        self.context_breakdown(thread_id: String, leaf_node_id: String, draft: String) -> crate::ContextBreakdown => self.context_breakdown_inner(thread_id, leaf_node_id, draft).await;
+        self.prune_thread_context(thread_id: String, keep_recent_turns: u32, target_tokens: Option<u64>) -> crate::PruneThreadContextResult => { let prices = self.pricing.snapshot(); let dir = self.data_dir.clone(); off_worker(&self.storage, move |s| { let rates = |m: &str| prices.lookup(&crate::registry::CatalogScope::ANY, m); crate::context_prune::prune_thread_context(s, Some(&dir), &thread_id, keep_recent_turns, target_tokens, &rates) }).await };
+    }
+
+    #[cfg(not(feature = "desktop-host"))]
+    pub fn start_scheduled_run(&self, _job: CronJobRecord) -> BoxFuture<'_, BistreResult<String>> {
+        Box::pin(async { Err(crate::tool_spill::err_invalid("cron_unavailable")) })
+    }
+
+    pub(crate) fn emit_steering_queue_changed(
+        &self,
+        thread_id: &str,
+        wake: bool,
+    ) -> BistreResult<()> {
+        let pending_count =
+            u32::try_from(self.storage.list_pending_steering(thread_id)?.len()).unwrap_or(u32::MAX);
+        emit_logged(
+            &self.storage,
+            &self.events_tx,
+            Some(thread_id.to_owned()),
+            EngineEvent::SteeringQueueChanged {
+                thread_id: thread_id.to_owned(),
+                pending_count,
+            },
+        );
+        if wake && self.wake_run(thread_id) {
+            tracing::debug!(thread_id, "woke suspended run for steer message");
+        }
+        Ok(())
+    }
+
+    pub(crate) fn load_mcp_bearer(&self, server_id: &str) -> Option<String> {
+        let raw = crate::events::ok_or_warn(
+            self.vault.get(&mcp::bearer_vault_key(server_id)),
+            "mcp bearer lookup failed",
+        )?;
+        let s = crate::ok_opt(String::from_utf8(raw?.to_vec()))?;
+        (!s.trim().is_empty()).then_some(s)
+    }
+
+    pub fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent> {
+        self.events_tx.subscribe()
+    }
+}
+
+#[cfg(feature = "desktop-host")]
+fn upsert_cron_job_impl(
+    storage: &bistre_storage::StorageHandle,
+    mut job: CronJobRecord,
+) -> BistreResult<CronJobRecord> {
+    if job.next_run_ms <= 0 {
+        job.next_run_ms = cron::compute_next_run_unix_ms(&job.schedule_expr, utc_now_unix_ms())?;
+    }
+    let saved = storage.upsert_cron_job(job)?;
+    cron::notify_cron_scheduler();
+    Ok(saved)
+}
+
+#[cfg(not(feature = "desktop-host"))]
+fn upsert_cron_job_impl(
+    _storage: &bistre_storage::StorageHandle,
+    _job: CronJobRecord,
+) -> BistreResult<CronJobRecord> {
+    Err(crate::tool_spill::err_invalid("cron_unavailable"))
+}
+
+#[cfg(feature = "desktop-host")]
+fn delete_cron_job_impl(
+    storage: &bistre_storage::StorageHandle,
+    job_id: String,
+) -> BistreResult<()> {
+    storage.delete_cron_job(job_id)?;
+    cron::notify_cron_scheduler();
+    Ok(())
+}
+
+#[cfg(not(feature = "desktop-host"))]
+fn delete_cron_job_impl(
+    _storage: &bistre_storage::StorageHandle,
+    _job_id: String,
+) -> BistreResult<()> {
+    Err(crate::tool_spill::err_invalid("cron_unavailable"))
+}

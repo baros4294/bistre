@@ -7,7 +7,6 @@ use bistre_protocol::{
     BistreResult, EngineEvent, GoalStatus, NodeRecord, NodeRole, ThreadMode, TrustPreset,
 };
 use bistre_storage::StorageHandle;
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 
@@ -87,29 +86,7 @@ pub fn is_persistent_mode(storage: &StorageHandle, thread_id: &str) -> bool {
     .is_some_and(|s| s.persistent_mode)
 }
 
-/// The goal set for one chat (strictly distinct from `todo_write` working checklists).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ThreadGoal {
-    pub objective: String,
-    pub completed: bool,
-    /// What `goal_complete` reported was done and how it was checked.
-    pub summary: String,
-    /// Separate verification evidence recorded by `goal_complete`.
-    #[serde(default)]
-    pub verification: String,
-    /// Current goal lifecycle status (`active`, `waiting_tasks`, `checking`, `completed`, `stopped`).
-    #[serde(default)]
-    pub status: GoalStatus,
-    /// Work checks triggered on the current user turn.
-    #[serde(default)]
-    pub check_count: u32,
-    /// Maximum work checks allowed per user turn (default 3, clamped 1..=10).
-    #[serde(default = "default_max_checks")]
-    pub max_checks: u32,
-    /// Last update timestamp (Unix ms).
-    #[serde(default)]
-    pub updated_at_ms: i64,
-}
+pub use bistre_protocol::ThreadGoal;
 
 /// The `kv_meta` key prefix; the chat id follows.
 pub(crate) const KEY_PREFIX: &str = "thread_goal:";

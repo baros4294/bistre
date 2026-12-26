@@ -49,6 +49,7 @@ fn remove_socket_if_present(endpoint: &str) -> std::io::Result<()> {
 }
 
 struct MockDaemonHandle {
+    stop_tx: watch::Sender<bool>,
     task: tokio::task::JoinHandle<()>,
     #[cfg(unix)]
     endpoint: String,
@@ -56,9 +57,9 @@ struct MockDaemonHandle {
 
 impl MockDaemonHandle {
     async fn stop(self) -> std::io::Result<()> {
-        self.task.abort();
+        self.stop_tx.send_replace(true);
         if self.task.await.is_err() {
-            tracing::debug!("mock daemon task aborted cleanly");
+            tracing::debug!("mock daemon task ended with join error");
         }
         #[cfg(unix)]
         remove_socket_if_present(&self.endpoint)?;
@@ -137,6 +138,7 @@ fn serve_mock_daemon(
     drop_first_sub: bool,
 ) -> Result<MockDaemonHandle, Box<dyn std::error::Error>> {
     let sub_count = Arc::new(AtomicUsize::new(0));
+    let (stop_tx, mut stop_rx) = watch::channel(false);
     #[cfg(unix)]
     {
         crate::client::prepare_unix_socket_dir(endpoint)?;
@@ -145,7 +147,15 @@ fn serve_mock_daemon(
         let ep = endpoint.to_owned();
         let task = tokio::spawn(async move {
             let mut conns = tokio::task::JoinSet::new();
-            while let Ok((stream, _)) = listener.accept().await {
+            loop {
+                let accepted = tokio::select! {
+                    biased;
+                    _ = stop_rx.wait_for(|v| *v) => break,
+                    res = listener.accept() => res,
+                };
+                let Ok((stream, _)) = accepted else {
+                    break;
+                };
                 let cursors = Arc::clone(&observed_cursors);
                 let subs = Arc::clone(&sub_count);
                 conns.spawn(handle_mock_connection(
@@ -155,8 +165,14 @@ fn serve_mock_daemon(
                     drop_first_sub,
                 ));
             }
+            drop(listener);
+            conns.shutdown().await;
         });
-        Ok(MockDaemonHandle { task, endpoint: ep })
+        Ok(MockDaemonHandle {
+            stop_tx,
+            task,
+            endpoint: ep,
+        })
     }
     #[cfg(windows)]
     {
@@ -169,19 +185,26 @@ fn serve_mock_daemon(
         let task = tokio::spawn(async move {
             let mut conns = tokio::task::JoinSet::new();
             loop {
-                if server.connect().await.is_err() {
-                    return;
+                let connected = tokio::select! {
+                    biased;
+                    _ = stop_rx.wait_for(|v| *v) => break,
+                    res = server.connect() => res,
+                };
+                if connected.is_err() {
+                    break;
                 }
                 let Ok(next) = opts.create(&ep) else {
-                    return;
+                    break;
                 };
                 let conn = std::mem::replace(&mut server, next);
                 let cursors = Arc::clone(&observed_cursors);
                 let subs = Arc::clone(&sub_count);
                 conns.spawn(handle_mock_connection(conn, cursors, subs, drop_first_sub));
             }
+            drop(server);
+            conns.shutdown().await;
         });
-        Ok(MockDaemonHandle { task })
+        Ok(MockDaemonHandle { stop_tx, task })
     }
 }
 
@@ -609,5 +632,65 @@ fn emit_both_delivers_sequenced_when_plain_has_no_receivers() -> TestResult {
         got.event,
         EngineEvent::DraftSaved { ref thread_id, .. } if thread_id == "t-seq"
     ));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ensure_daemon_ready_coalesces_concurrent_callers_across_relaunch_rounds() -> TestResult {
+    let dir = tempdir()?;
+    let endpoint = unique_endpoint(dir.path(), "coalesce-rounds");
+    let coordinator = Arc::new(RelaunchCoordinator::default());
+    let launches = Arc::new(AtomicUsize::new(0));
+    let active_server: Arc<parking_lot::Mutex<Option<MockDaemonHandle>>> =
+        Arc::new(parking_lot::Mutex::new(None));
+    let cursors = Arc::new(parking_lot::Mutex::new(Vec::new()));
+
+    let relaunch: DaemonRelauncher = {
+        let ep = endpoint.clone();
+        let launches = Arc::clone(&launches);
+        let slot = Arc::clone(&active_server);
+        let cursors = Arc::clone(&cursors);
+        Arc::new(move || {
+            launches.fetch_add(1, Ordering::SeqCst);
+            let handle = serve_mock_daemon(&ep, Arc::clone(&cursors), false)
+                .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
+            *slot.lock() = Some(handle);
+            Ok(())
+        })
+    };
+
+    for round in 1..=MAX_RELAUNCHES {
+        let barrier = Arc::new(tokio::sync::Barrier::new(8));
+        let mut tasks = Vec::new();
+        for _ in 0..8 {
+            let coord = Arc::clone(&coordinator);
+            let ep = endpoint.clone();
+            let relaunch_cb = Arc::clone(&relaunch);
+            let gate = Arc::clone(&barrier);
+            tasks.push(tokio::spawn(async move {
+                gate.wait().await;
+                coord
+                    .ensure_daemon_ready(&ep, None, Some(&relaunch_cb))
+                    .await
+            }));
+        }
+        for task in tasks {
+            let ready = task.await??;
+            assert!(ready, "every concurrent caller must observe ready daemon");
+        }
+        assert_eq!(
+            launches.load(Ordering::SeqCst),
+            round,
+            "concurrent callers must coalesce onto one launch per round"
+        );
+        assert!(
+            coordinator.daemon_generation() >= u64::try_from(round)?,
+            "daemon_generation must advance monotonically on each relaunch round"
+        );
+        let server = active_server.lock().take();
+        if let Some(handle) = server {
+            handle.stop().await?;
+        }
+    }
     Ok(())
 }

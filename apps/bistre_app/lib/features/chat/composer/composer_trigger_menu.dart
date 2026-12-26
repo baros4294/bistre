@@ -9,6 +9,7 @@ import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 
 /// Extracts the active `/` slash or `@` mention trigger prefix and query from composer [text]
@@ -110,14 +111,16 @@ class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: BistreRadius.surface,
-          boxShadow: theme.floatingShadow,
+          boxShadow: folioFloatingShadows(theme),
         ),
         child: ClipRRect(
           borderRadius: BistreRadius.surface,
           child: bistrePanel(
             theme.bgElevated,
             radius: BistreRadius.surface,
-            border: theme.borderHairline,
+            border: theme.reducedEffects
+                ? theme.borderControl
+                : theme.borderHairline,
             child: bistreColumn([
               ColoredBox(
                 color: theme.bgSurface.withValues(

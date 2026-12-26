@@ -1,5 +1,12 @@
+import 'dart:typed_data' show Uint8List;
+
+import 'bin_reader.dart';
 import 'engine_records.dart';
 import 'engine_usage.dart';
+
+part 'engine_render_projection_bin.dart';
+
+const int _kRenderBinVersion = 1;
 
 typedef _J = Map<String, Object?>;
 
@@ -191,15 +198,21 @@ class EngineRenderBranchPager {
     required this.parentKey,
     required this.index,
     required this.total,
+    this.siblingIds = const <String>[],
   });
 
   final String parentKey;
   final int index, total;
+  final List<String> siblingIds;
 
   factory EngineRenderBranchPager.fromJson(_J j) => EngineRenderBranchPager(
     parentKey: _str(j, 'parent_key'),
     index: _int(j, 'index'),
     total: _int(j, 'total'),
+    siblingIds: [
+      for (final id in j['sibling_ids'] as List? ?? const [])
+        if (id is String) id,
+    ],
   );
 }
 
@@ -363,6 +376,10 @@ class EngineRenderProjection {
     hasEarlier: _bool(j, 'has_earlier'),
     oldestNodeId: j['oldest_node_id'] as String?,
   );
+
+  /// Decodes a compact binary [RenderProjection] emitted by Rust `bistre_rpc_call_bin`.
+  factory EngineRenderProjection.fromBin(Uint8List bytes) =>
+      _decodeRenderProjectionBin(bytes);
 }
 
 /// RPC request for `unfold_branch`.

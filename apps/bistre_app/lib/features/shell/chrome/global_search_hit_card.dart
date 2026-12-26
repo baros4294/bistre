@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/bistre_keyboard_listbox.dart';
+import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -49,27 +50,66 @@ class PaletteModalFrame extends StatelessWidget {
     color: theme.reducedEffects
         ? theme.bgElevated
         : BistreHsv.blendOver(
-            theme.bgSurface.withValues(alpha: theme.isDark ? 0.55 : 0.65),
+            theme.bgSurface.withValues(alpha: theme.isDark ? 0.36 : 0.42),
             theme.bgElevated,
           ),
-    child: BistreSpacing.steb(16, 13, 12, 13).pad(
-      bistreRow([
-        const BistreIcon.accent(BistreUiIcon.search),
-        const SizedBox(width: BistreSpacing.s12),
-        QuillInput(
-          controller: queryController,
-          focusNode: queryFocus,
-          placeholder: placeholder,
-          semanticsLabel: semanticsLabel,
-          maxLines: 1,
-          submitOnEnter: false,
-          frameless: true,
-          showFocusBorder: false,
-          onSubmitted: onSubmitted,
-          onChanged: onChanged,
-        ).exp,
-        ?trailing,
-      ], max: true),
+    child: BistreSpacing.steb(12, 10, 12, 10).pad(
+      ListenableBuilder(
+        listenable: queryFocus,
+        builder: (context, child) {
+          final focused = queryFocus.hasFocus;
+          final soft = !theme.reducedEffects;
+          final fill = !focused && soft
+              ? BistreHsv.blendOver(
+                  theme.bgCanvas.withValues(alpha: theme.isDark ? 0.55 : 0.65),
+                  theme.bgElevated,
+                )
+              : theme.bgElevated;
+          final border = focused
+              ? theme.accentBrass
+              : (soft ? theme.borderHairline : theme.borderControl);
+          final shadow = focused && soft
+              ? <BoxShadow>[
+                  BoxShadow(
+                    color: theme.accentBrass.withValues(
+                      alpha: theme.isDark ? 0.24 : 0.16,
+                    ),
+                    blurRadius: 6,
+                    spreadRadius: 1.5,
+                  ),
+                ]
+              : null;
+          return EaseDecoration(
+            decoration: bistreBox(
+              color: fill,
+              radius: BistreRadius.card,
+              borderColor: border,
+              borderWidth: focused ? 1.5 : 1,
+              boxShadow: shadow,
+            ),
+            child: child!,
+          );
+        },
+        child: BistreSpacing.steb(12, 7, 8, 7).pad(
+          bistreRow([
+            const BistreIcon.accent(BistreUiIcon.search, size: 15),
+            const SizedBox(width: 10),
+            QuillInput(
+              controller: queryController,
+              focusNode: queryFocus,
+              placeholder: placeholder,
+              semanticsLabel: semanticsLabel,
+              maxLines: 1,
+              submitOnEnter: false,
+              frameless: true,
+              showFocusBorder: false,
+              onSubmitted: onSubmitted,
+              onChanged: onChanged,
+            ).exp,
+            ?trailing,
+          ], max: true),
+        ),
+      ),
     ),
   );
 
@@ -117,7 +157,7 @@ class PaletteModalFrame extends StatelessWidget {
                               : theme.bgSurface.withValues(
                                   alpha: theme.isDark ? 0.50 : 0.60,
                                 ),
-                          child: BistreSpacing.xy(14, 7).pad(
+                          child: BistreSpacing.xy(16, 9).pad(
                             bistreRow(
                               [
                                 buildPaletteKeycaps(theme, '↑+↓'),
@@ -148,10 +188,12 @@ Widget buildPaletteKeycaps(BistreThemeData theme, String combo) =>
       child: bistreRow([
         for (final k in combo.split('+'))
           bistrePanel(
-            theme.bgCanvas,
+            theme.bgElevated,
             radius: BistreRadius.chip,
-            border: theme.borderHairline,
-            padding: BistreSpacing.xy(6, 2),
+            border: theme.reducedEffects
+                ? theme.borderControl
+                : theme.borderHairline,
+            padding: BistreSpacing.xy(7, 2.5),
             child: InkText(
               k,
               role: InkTextRole.kbdKey,
@@ -181,25 +223,34 @@ Widget buildPaletteTile({
   onTap: onTap,
   builder: (_, _, _) => Stack(
     children: [
-      bistrePanel(
-        isSelected
-            ? BistreHsv.blendOver(
-                theme.accentBrass.withValues(alpha: theme.isDark ? 0.16 : 0.09),
-                theme.bgElevated,
-              )
-            : restingFill,
-        radius: BistreRadius.control,
-        border: isSelected && theme.reducedEffects
-            ? theme.accentBrass
-            : (restingBorder ?? theme.accentBrass.withValues(alpha: 0)),
-        borderWidth: isSelected && theme.reducedEffects ? 1.5 : 1,
+      EaseDecoration(
+        decoration: bistreBox(
+          color: isSelected
+              ? BistreHsv.blendOver(
+                  theme.accentBrass.withValues(
+                    alpha: theme.isDark ? 0.16 : 0.09,
+                  ),
+                  theme.bgElevated,
+                )
+              : restingFill,
+          radius: BistreRadius.card,
+          borderColor: isSelected
+              ? (theme.reducedEffects
+                    ? theme.accentBrass
+                    : theme.accentBrass.withValues(
+                        alpha: theme.isDark ? 0.30 : 0.22,
+                      ))
+              : (restingBorder ?? theme.accentBrass.withValues(alpha: 0)),
+          borderWidth: isSelected && theme.reducedEffects ? 1.5 : 1,
+          boxShadow: isSelected ? theme.cardShadow : null,
+        ),
         child: padding.pad(child),
       ),
       if (isSelected)
         PositionedDirectional(
           start: 3,
-          top: 7,
-          bottom: 7,
+          top: 8,
+          bottom: 8,
           width: 3,
           child: bistrePanel(theme.accentBrass, radius: BistreRadius.tiny),
         ),
@@ -227,11 +278,11 @@ class GlobalSearchHitCard extends StatelessWidget {
   final VoidCallback onHoverEnter, onTap;
   final String query;
 
-  Widget _buildSnippet(BistreThemeData theme) {
-    final ranges = findSearchMatchRanges(hit.snippet, query);
+  Widget _buildSnippet(BistreThemeData theme, String snippet) {
+    final ranges = findSearchMatchRanges(snippet, query);
     if (ranges.isEmpty) {
       return InkText.compact(
-        hit.snippet,
+        snippet,
         color: theme.inkSecondary,
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
@@ -243,14 +294,14 @@ class GlobalSearchHitCard extends StatelessWidget {
     );
     final matchStyle = base.copyWith(
       color: theme.inkPrimary,
-      fontWeight: FontWeight.w600,
+      fontWeight: FontWeight.w700,
       backgroundColor: theme.selectionFill,
     );
     return Text.rich(
       TextSpan(
         style: base,
         children: buildSearchMatchSpans(
-          hit.snippet,
+          snippet,
           ranges: ranges,
           baseStyle: base,
           matchStyleFor: (_) => matchStyle,
@@ -330,19 +381,20 @@ class GlobalSearchHitCard extends StatelessWidget {
         ? ''
         : '${dt.year}-${pad2(dt.month)}-${pad2(dt.day)} · '
               '${l10n.formatClockTime(dt, use24Hour: use24Hour)}';
+    final snippet = hit.snippet;
     return buildPaletteTile(
       theme: theme,
-      semanticsLabel: '$title, $roleLabel, $timestamp: ${hit.snippet}',
+      semanticsLabel: '$title, $roleLabel, $timestamp: $snippet',
       isSelected: isSelected,
       onHoverEnter: onHoverEnter,
       onTap: onTap,
-      padding: BistreSpacing.xy(12, 10),
+      padding: BistreSpacing.xy(14, 11),
       child: bistreColumn(
         [
           _buildHeader(context, theme, title, roleLabel, timestamp),
-          _buildSnippet(theme),
+          _buildSnippet(theme, snippet),
         ],
-        spacing: 4,
+        spacing: 5,
         start: true,
       ),
     );

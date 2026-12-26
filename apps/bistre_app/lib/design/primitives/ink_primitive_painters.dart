@@ -371,6 +371,10 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
     curve: BistreMotion.easeOut,
     reverseCurve: BistreMotion.easeIn,
   );
+  late final Animation<double> _scale = Tween<double>(
+    begin: 0.97,
+    end: 1.0,
+  ).animate(_curved);
   bool _closing = false, _started = false;
   int _overlayDepth = 0;
 
@@ -441,7 +445,23 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
     ignoring: _closing,
     child: HoverHint.overlayScope(
       depth: _overlayDepth,
-      child: FadeTransition(opacity: _curved, child: widget.child),
+      child: FadeTransition(
+        opacity: _curved,
+        child: AnimatedBuilder(
+          animation: _scale,
+          child: widget.child,
+          builder: (_, child) {
+            final s = _scale.value;
+            return Transform(
+              alignment: Alignment.center,
+              transform: s == 1.0
+                  ? Matrix4.identity()
+                  : (Matrix4.identity()..scaleByDouble(s, s, 1, 1)),
+              child: child,
+            );
+          },
+        ),
+      ),
     ),
   );
 }

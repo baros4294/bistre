@@ -213,9 +213,7 @@ class _PromptEditorDialogState extends State<PromptEditorDialog> {
           theme,
           inputKey: const Key('prompt_editor_body_input'),
           label: l10n.t(L10nKey.composerPromptsBodyLabel),
-          placeholder: l10n.t(L10nKey.composerPromptsBodyHint, const {
-            'example': '{{topic}}',
-          }),
+          placeholder: l10n.t(L10nKey.composerPromptsBodyHint),
           controller: _body,
           focusNode: _focus[2],
           minLines: 4,

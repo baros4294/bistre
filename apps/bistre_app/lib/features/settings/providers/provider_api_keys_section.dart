@@ -7,6 +7,7 @@ import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/label_control_layout.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -62,17 +63,23 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
         ? l10n.t(L10nKey.providerKeyPrimaryBadge)
         : _keyIndexBadge(index + 1);
     final keyArgs = <String, Object?>{'label': keyLabel};
+    final rowFill = theme.reducedEffects
+        ? theme.bgElevated
+        : BistreHsv.blendOver(
+            theme.bgCanvas.withValues(alpha: theme.isDark ? 0.50 : 0.62),
+            theme.bgElevated,
+          );
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: theme.bgSurface,
-        borderRadius: BistreRadius.circular(BistreRadius.r10),
+        color: rowFill,
+        borderRadius: BistreRadius.card,
         border: Border.all(
           color: theme.reducedEffects
               ? theme.borderControl
               : theme.borderHairline,
         ),
       ),
-      child: BistreSpacing.steb(10, 7, 6, 7).pad(
+      child: BistreSpacing.steb(12, 8, 8, 8).pad(
         LabelControlLayout(
           gap: 4,
           stackGap: 6,
@@ -193,6 +200,54 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
       ),
   ], spacing: 8);
 
+  Widget _buildKeyEntryBar(
+    BuildContext context,
+    BistreLocalizationController l10n,
+  ) {
+    final input = QuillInput(
+      key: const Key('provider_api_key_input'),
+      controller: apiKeyCtrl,
+      focusNode: apiKeyFocus,
+      placeholder: l10n.t(
+        storedKeys.isEmpty
+            ? L10nKey.providerFieldApiKeyPlaceholder
+            : L10nKey.providerKeyAddPlaceholder,
+      ),
+      semanticsLabel: l10n.t(L10nKey.providerFieldApiKey),
+      maxLines: showKey ? 3 : 1,
+      obscureText: !showKey,
+      inset: true,
+      submitOnEnter: !showKey,
+      textDirection: TextDirection.ltr,
+      onSubmitted: () => unawaited(_saveOrAddKey()),
+      trailing: BistreIconButton(
+        icon: showKey ? BistreUiIcon.eyeOff : BistreUiIcon.eye,
+        size: 16,
+        dimension: 28,
+        semanticsLabel: l10n.t(
+          showKey
+              ? L10nKey.providerActionHideKey
+              : L10nKey.providerActionShowKey,
+        ),
+        onPressed: onToggleShowKey,
+      ),
+    );
+    final actions = _buildActions(context, l10n);
+    final showClear = provider.hasApiKey && storedKeys.isEmpty;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final canInline =
+            !showKey &&
+            !showClear &&
+            constraints.maxWidth / textScaleOf(context) >= 400;
+        if (canInline) {
+          return bistreRow([input.exp, actions], spacing: 10, max: true);
+        }
+        return bistreColumn([input, actions], spacing: 10);
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
@@ -207,40 +262,11 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
             if (storedKeys.isNotEmpty) ...[
               for (var i = 0; i < storedKeys.length; i++) ...[
                 _buildStoredKeyRow(context, l10n, i),
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
               ],
-              const SizedBox(height: 6),
+              const SizedBox(height: 4),
             ],
-            QuillInput(
-              key: const Key('provider_api_key_input'),
-              controller: apiKeyCtrl,
-              focusNode: apiKeyFocus,
-              placeholder: l10n.t(
-                storedKeys.isEmpty
-                    ? L10nKey.providerFieldApiKeyPlaceholder
-                    : L10nKey.providerKeyAddPlaceholder,
-              ),
-              semanticsLabel: l10n.t(L10nKey.providerFieldApiKey),
-              maxLines: showKey ? 3 : 1,
-              obscureText: !showKey,
-              submitOnEnter: !showKey,
-              textDirection: TextDirection.ltr,
-              onSubmitted: () => unawaited(_saveOrAddKey()),
-              trailing: BistreIconButton(
-                icon: showKey ? BistreUiIcon.eyeOff : BistreUiIcon.eye,
-                size: 16,
-                dimension: 28,
-                semanticsLabel: l10n.t(
-                  showKey
-                      ? L10nKey.providerActionHideKey
-                      : L10nKey.providerActionShowKey,
-                ),
-                onPressed: onToggleShowKey,
-              ),
-            ),
-            const SizedBox(height: 10),
-            // Wraps: both labels side by side do not fit a phone at 200% text.
-            _buildActions(context, l10n),
+            _buildKeyEntryBar(context, l10n),
           ]),
         ),
       ],

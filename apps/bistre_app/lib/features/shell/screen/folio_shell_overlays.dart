@@ -99,7 +99,7 @@ Widget buildBootStateGate(
       diagnosticDetail: boot.$3,
       bootDataDir: ctrl.session.bootDataDir,
       onRetry: () => unawaited(
-        ctrl.retryBootstrap(
+        ctrl.lifecycleController.retryBootstrap(
           deferPostBoot: deferPostBoot,
           restoreMainWindowBounds: restoreMainWindowBounds,
         ),

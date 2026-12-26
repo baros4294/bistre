@@ -56,14 +56,35 @@ pub(super) fn cleanup_unix_test_socket(endpoint: &str) {
     }
 }
 
+/// Handle to a test IPC server that deterministically drains all accepted connection tasks on `stop()`.
+pub(super) struct TestIpcServer {
+    stop_tx: tokio::sync::watch::Sender<bool>,
+    task: JoinHandle<()>,
+}
+
+impl TestIpcServer {
+    pub(super) async fn stop(self) {
+        self.stop_tx.send_replace(true);
+        if self.task.await.is_err() {
+            tracing::debug!("test IPC server task ended with join error");
+        }
+    }
+
+    pub(super) fn abort(&self) {
+        self.stop_tx.send_replace(true);
+        self.task.abort();
+    }
+}
+
 /// Spawns a test IPC server backed by `engine`, optionally counting accepted connections.
 pub(super) fn spawn_counting_test_server(
     engine: Arc<InProcessEngine>,
     endpoint: &str,
     apps: Arc<AttachedApps>,
     accepted: Option<Arc<AtomicUsize>>,
-) -> BistreResult<JoinHandle<()>> {
+) -> BistreResult<TestIpcServer> {
     let ep = endpoint.to_owned();
+    let (stop_tx, mut stop_rx) = tokio::sync::watch::channel(false);
     #[cfg(windows)]
     {
         use tokio::net::windows::named_pipe::ServerOptions;
@@ -73,17 +94,22 @@ pub(super) fn spawn_counting_test_server(
             .create(&ep)
             .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
         opts.first_pipe_instance(false);
-        Ok(tokio::spawn(async move {
+        let task = tokio::spawn(async move {
             let mut conns = tokio::task::JoinSet::new();
             loop {
-                if server.connect().await.is_err() {
-                    return;
+                let connected = tokio::select! {
+                    biased;
+                    _ = stop_rx.wait_for(|v| *v) => break,
+                    res = server.connect() => res,
+                };
+                if connected.is_err() {
+                    break;
                 }
                 if let Some(counter) = &accepted {
                     counter.fetch_add(1, Ordering::Relaxed);
                 }
                 let Ok(next) = opts.create(&ep) else {
-                    return;
+                    break;
                 };
                 let conn = std::mem::replace(&mut server, next);
                 let eng = Arc::clone(&engine);
@@ -92,16 +118,27 @@ pub(super) fn spawn_counting_test_server(
                     serve_ipc_connection(eng.as_ref(), conn, &apps).await;
                 });
             }
-        }))
+            drop(server);
+            conns.shutdown().await;
+        });
+        Ok(TestIpcServer { stop_tx, task })
     }
     #[cfg(unix)]
     {
         crate::ipc_client::prepare_unix_socket_dir(&ep)?;
         let listener = tokio::net::UnixListener::bind(&ep)
             .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
-        Ok(tokio::spawn(async move {
+        let task = tokio::spawn(async move {
             let mut conns = tokio::task::JoinSet::new();
-            while let Ok((stream, _)) = listener.accept().await {
+            loop {
+                let accepted_stream = tokio::select! {
+                    biased;
+                    _ = stop_rx.wait_for(|v| *v) => break,
+                    res = listener.accept() => res,
+                };
+                let Ok((stream, _)) = accepted_stream else {
+                    break;
+                };
                 if let Some(counter) = &accepted {
                     counter.fetch_add(1, Ordering::Relaxed);
                 }
@@ -111,7 +148,10 @@ pub(super) fn spawn_counting_test_server(
                     serve_ipc_connection(eng.as_ref(), stream, &apps).await;
                 });
             }
-        }))
+            drop(listener);
+            conns.shutdown().await;
+        });
+        Ok(TestIpcServer { stop_tx, task })
     }
 }
 
@@ -119,7 +159,7 @@ fn spawn_test_server(
     engine: Arc<InProcessEngine>,
     endpoint: &str,
     apps: Arc<AttachedApps>,
-) -> BistreResult<JoinHandle<()>> {
+) -> BistreResult<TestIpcServer> {
     spawn_counting_test_server(engine, endpoint, apps, None)
 }
 
@@ -300,65 +340,65 @@ fn canonical_ipc_endpoint_matches_across_path_variants() -> TestResult {
 }
 
 /// Req #8 (`D5-6`): Concurrent callers trigger a single-flight daemon spawn (not a
-/// thundering herd).
+/// thundering herd) across repeated crash/relaunch rounds.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn single_flight_relaunch_spawns_daemon_once_across_concurrent_callers() -> TestResult {
     let dir = tempdir()?;
     let engine = test_engine(dir.path())?;
-    let endpoint = unique_endpoint(dir.path());
     let apps = Arc::new(AttachedApps::default());
-    let initial_server = spawn_test_server(Arc::clone(&engine), &endpoint, Arc::clone(&apps))?;
 
-    let spawn_count = Arc::new(AtomicUsize::new(0));
-    let spawned_handle: Arc<std::sync::Mutex<Option<JoinHandle<()>>>> =
-        Arc::new(std::sync::Mutex::new(None));
-    let relaunch: DaemonRelauncher = {
-        let count = Arc::clone(&spawn_count);
-        let eng = Arc::clone(&engine);
-        let ep = endpoint.clone();
-        let apps = Arc::clone(&apps);
-        let slot = Arc::clone(&spawned_handle);
-        Arc::new(move || {
-            count.fetch_add(1, Ordering::SeqCst);
-            #[cfg(unix)]
-            if std::fs::symlink_metadata(&ep).is_ok()
-                && let Err(err) = std::fs::remove_file(&ep)
-            {
-                tracing::debug!(error = %err, "stale test socket already removed");
-            }
-            let h = spawn_test_server(Arc::clone(&eng), &ep, Arc::clone(&apps))?;
-            *bistre_protocol::lock_or_recover(&slot, "relaunch_slot") = Some(h);
-            Ok(())
-        })
-    };
+    for _round in 0..3_usize {
+        let endpoint = unique_endpoint(dir.path());
+        let initial_server = spawn_test_server(Arc::clone(&engine), &endpoint, Arc::clone(&apps))?;
+        let spawn_count = Arc::new(AtomicUsize::new(0));
+        let spawned_handle: Arc<std::sync::Mutex<Option<TestIpcServer>>> =
+            Arc::new(std::sync::Mutex::new(None));
+        let relaunch: DaemonRelauncher = {
+            let count = Arc::clone(&spawn_count);
+            let eng = Arc::clone(&engine);
+            let ep = endpoint.clone();
+            let apps = Arc::clone(&apps);
+            let slot = Arc::clone(&spawned_handle);
+            Arc::new(move || {
+                count.fetch_add(1, Ordering::SeqCst);
+                #[cfg(unix)]
+                if std::fs::symlink_metadata(&ep).is_ok()
+                    && let Err(err) = std::fs::remove_file(&ep)
+                {
+                    tracing::debug!(error = %err, "stale test socket already removed");
+                }
+                let h = spawn_test_server(Arc::clone(&eng), &ep, Arc::clone(&apps))?;
+                *bistre_protocol::lock_or_recover(&slot, "relaunch_slot") = Some(h);
+                Ok(())
+            })
+        };
 
-    let ipc = LocalIpcEngine::connect(endpoint.clone(), Some(relaunch)).await?;
-    initial_server.abort();
-    if initial_server.await.is_err() {
-        tracing::debug!("initial test IPC server aborted to simulate daemon crash");
-    }
-    #[cfg(unix)]
-    if std::fs::symlink_metadata(&endpoint).is_ok() {
-        std::fs::remove_file(&endpoint)?;
-    }
+        let ipc = LocalIpcEngine::connect(endpoint.clone(), Some(relaunch)).await?;
+        initial_server.stop().await;
+        #[cfg(unix)]
+        if std::fs::symlink_metadata(&endpoint).is_ok() {
+            std::fs::remove_file(&endpoint)?;
+        }
 
-    let mut handles = Vec::new();
-    for _ in 0..6 {
-        let client = Arc::clone(&ipc);
-        handles.push(tokio::spawn(async move { client.health().await }));
-    }
-    for h in handles {
-        let res = h.await??;
-        assert_eq!(res.core_version, crate::CORE_VERSION);
-    }
-    assert_eq!(
-        spawn_count.load(Ordering::SeqCst),
-        1,
-        "single-flight mutex must spawn daemon exactly once across concurrent callers"
-    );
-    ipc.shutdown().await?;
-    if let Some(h) = bistre_protocol::lock_or_recover(&spawned_handle, "relaunch_slot").take() {
-        h.abort();
+        let mut handles = Vec::new();
+        for _ in 0..6 {
+            let client = Arc::clone(&ipc);
+            handles.push(tokio::spawn(async move { client.health().await }));
+        }
+        for h in handles {
+            let res = h.await??;
+            assert_eq!(res.core_version, crate::CORE_VERSION);
+        }
+        assert_eq!(
+            spawn_count.load(Ordering::SeqCst),
+            1,
+            "single-flight mutex must spawn daemon exactly once across concurrent callers"
+        );
+        ipc.shutdown().await?;
+        let spawned = bistre_protocol::lock_or_recover(&spawned_handle, "relaunch_slot").take();
+        if let Some(h) = spawned {
+            h.stop().await;
+        }
     }
     Ok(())
 }

@@ -179,7 +179,7 @@ void main() {
         ctrl.session.chatState.backgroundTasks = _kTestBgTasks;
         ctrl.session.notify();
         await tester.pump();
-        await ctrl.refreshBackgroundTasks();
+        await ctrl.sessionOpsController.refreshBackgroundTasks();
         await tester.pump();
 
         expect(counter.feed, 0);
@@ -209,7 +209,7 @@ void main() {
         await gw.shutdown();
       });
 
-      await ctrl.bootstrap('memory');
+      await ctrl.lifecycleController.bootstrap('memory');
       final initialAppearance = ctrl.appearance.value;
       ctrl
         ..appearanceBuildCount = 0
@@ -219,7 +219,7 @@ void main() {
       ctrl.notify(StoreMask.run);
       ctrl.notify(StoreMask.media);
       ctrl.notify(StoreMask.thread);
-      await ctrl.refreshBackgroundTasks();
+      await ctrl.sessionOpsController.refreshBackgroundTasks();
       await ctrl.refreshChatFiles();
 
       expect(ctrl.appearanceBuildCount, 0);
@@ -243,7 +243,7 @@ void main() {
     final t1 = gw.seedThread(title: 'First', updatedAtMs: 100);
     final n1 = gw.seedNode(threadId: t1.id, role: 'user', content: 'Pinned');
     final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-    await c.bootstrap('/tmp/test');
+    await c.lifecycleController.bootstrap('/tmp/test');
     await _drainMicrotasks();
 
     final wsPending = <String, Completer<String?>>{};
@@ -344,7 +344,7 @@ void main() {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true)
         ..seedThread(title: 'Older', updatedAtMs: 5);
       final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-      await c.bootstrap('/tmp/test');
+      await c.lifecycleController.bootstrap('/tmp/test');
       await _drainMicrotasks();
       gw.calls.clear();
 
@@ -377,7 +377,7 @@ void main() {
         ..gate('notifyPowerEvent')
         ..gate('listAgentRuns')
         ..gate('pendingToolApprovals');
-      final resumeFuture = c.onAppResumed();
+      final resumeFuture = c.lifecycleController.onAppResumed();
       await _drainMicrotasks();
       expect(
         (
@@ -400,7 +400,7 @@ void main() {
         'notifyPowerEvent',
         (_) => throw StateError('diag.power.unavailable'),
       );
-      await c.onAppResumed();
+      await c.lifecycleController.onAppResumed();
       expect(
         (
           gw.callsTo('listAgentRuns').length,
@@ -444,7 +444,7 @@ void main() {
       ..seedThread(title: 'Second', updatedAtMs: 10)
       ..clock = 100;
     final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-    await c.bootstrap('/tmp/test');
+    await c.lifecycleController.bootstrap('/tmp/test');
     await _drainMicrotasks();
     gw.calls.clear();
 
@@ -513,7 +513,7 @@ void main() {
     }
     gw.clock = 6000;
     final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-    await c.bootstrap('/tmp/test');
+    await c.lifecycleController.bootstrap('/tmp/test');
     await _drainMicrotasks();
     gw.calls.clear();
 
@@ -545,7 +545,7 @@ void main() {
       defaultThreadTitle: 'New chat',
       isDevEnvironment: true,
     );
-    await ctrl.bootstrap('memory');
+    await ctrl.lifecycleController.bootstrap('memory');
     addTearDown(() async {
       ctrl.dispose();
       await gw.shutdown();
@@ -627,13 +627,13 @@ void main() {
       ctrl.dispose();
       await gw.shutdown();
     });
-    await ctrl.bootstrap('/tmp/test');
+    await ctrl.lifecycleController.bootstrap('/tmp/test');
 
     final argsWithEmoji =
         '${'a' * (kMaxToolActivityArgsChars - 1)}\u{1F600}tail';
     final diffWithEmoji =
         '${'+' * (kMaxToolActivityDiffChars - 1)}\u{1F600}tail';
-    ctrl.recordToolActivityFor(
+    ctrl.toolApprovalController.recordToolActivity(
       ToolActivityEntry(
         id: 'c0',
         toolName: 'edit_file',
@@ -654,7 +654,7 @@ void main() {
     expect(capped.outputText.length, kMaxToolActivityOutputChars);
 
     ctrl.session.upsertStartedRun('t-live', 'n-live', 100);
-    ctrl.recordToolActivityFor(
+    ctrl.toolApprovalController.recordToolActivity(
       const ToolActivityEntry(
         id: 'c-live',
         toolName: 'shell',
@@ -664,7 +664,7 @@ void main() {
         runId: 'r-live',
       ),
     );
-    ctrl.recordToolActivityFor(
+    ctrl.toolApprovalController.recordToolActivity(
       const ToolActivityEntry(
         id: 'c-wait',
         toolName: 'shell',
@@ -679,7 +679,7 @@ void main() {
     for (var i = 0; i < totalDone; i++) {
       final tid = 't-done-$i';
       ctrl.session.upsertStartedRun(tid, 'n-$i', 200 + i);
-      ctrl.recordToolActivityFor(
+      ctrl.toolApprovalController.recordToolActivity(
         ToolActivityEntry(
           id: 'c-$i',
           toolName: 'shell',

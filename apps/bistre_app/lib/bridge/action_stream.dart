@@ -1,12 +1,58 @@
-import 'dart:convert' show jsonDecode, jsonEncode;
+import 'dart:typed_data' show Uint8List;
 
 import 'api.dart'
     show
-        parseActionTriggerJsonOrNull,
-        projectBranchCompareJsonOrNull,
-        queryActionStreamJsonOrNull;
+        parseActionTriggerBinOrNull,
+        projectBranchCompareBinOrNull,
+        queryActionStreamBinOrNull;
+import 'bin_reader.dart';
 
-typedef _J = Map<String, Object?>;
+const int _kActionStreamBinVersion = 1;
+const int _kBranchCompareBinVersion = 1;
+
+int _triggerKindToU8(String trigger) => switch (trigger) {
+  'palette' => 0,
+  'slash' => 1,
+  'mention' => 2,
+  _ => 3,
+};
+
+String _readTriggerKind(BinReader r) => switch (r.readU8()) {
+  0 => 'palette',
+  1 => 'slash',
+  2 => 'mention',
+  3 => 'unknown',
+  _ => throw const FormatException('binary_action_trigger_tag'),
+};
+
+int _sourceKindToU8(String source) => switch (source) {
+  'builtin_command' => 0,
+  'slash_command' => 1,
+  'skill' => 2,
+  'prompt_template' => 3,
+  'mention_kind' => 4,
+  'workspace_file' => 5,
+  'thread' => 6,
+  'assistant' => 7,
+  'mcp_server' => 8,
+  'branch_fork' => 9,
+  _ => 10,
+};
+
+String _readSourceKind(BinReader r) => switch (r.readU8()) {
+  0 => 'builtin_command',
+  1 => 'slash_command',
+  2 => 'skill',
+  3 => 'prompt_template',
+  4 => 'mention_kind',
+  5 => 'workspace_file',
+  6 => 'thread',
+  7 => 'assistant',
+  8 => 'mcp_server',
+  9 => 'branch_fork',
+  10 => 'unknown',
+  _ => throw const FormatException('binary_action_source_tag'),
+};
 
 /// Parsed trigger route returned by Rust `bistre_protocol::parse_action_trigger`.
 final class ActionTriggerRoute {
@@ -29,13 +75,20 @@ final class ActionTriggerRoute {
   final String trigger, prefix, query;
   final int replaceStart, replaceEnd;
 
-  factory ActionTriggerRoute.fromJson(_J j) => ActionTriggerRoute(
-    trigger: j['trigger'] as String? ?? 'palette',
-    prefix: j['prefix'] as String? ?? '',
-    query: j['query'] as String? ?? '',
-    replaceStart: (j['replace_start'] as num?)?.toInt() ?? 0,
-    replaceEnd: (j['replace_end'] as num?)?.toInt() ?? 0,
+  factory ActionTriggerRoute.fromBin(BinReader r) => ActionTriggerRoute(
+    trigger: _readTriggerKind(r),
+    prefix: r.readString(),
+    query: r.readString(),
+    replaceStart: r.readU32(),
+    replaceEnd: r.readU32(),
   );
+
+  static ActionTriggerRoute decodeBytes(Uint8List bytes) {
+    final r = BinReader(bytes)..expectVersion(_kActionStreamBinVersion);
+    final route = ActionTriggerRoute.fromBin(r);
+    r.finish();
+    return route;
+  }
 }
 
 /// Candidate action submitted to the Rust unified action-stream ranker.
@@ -63,22 +116,23 @@ final class ActionItemInput {
   final int usageCount, recencyMs;
   final bool isKeyCombo;
 
-  _J toJson() => <String, Object?>{
-    'id': id,
-    'trigger': trigger,
-    'source': source,
-    'token': token,
-    'label': label,
-    'description': description,
-    'section': section,
-    'badge': badge,
-    'shortcut': shortcut,
-    'keywords': keywords,
-    'usage_count': usageCount,
-    'recency_ms': recencyMs,
-    'is_key_combo': isKeyCombo,
-    'icon_key': iconKey,
-  };
+  void writeTo(BinWriter w) {
+    w
+      ..writeString(id)
+      ..writeU8(_triggerKindToU8(trigger))
+      ..writeU8(_sourceKindToU8(source))
+      ..writeString(token)
+      ..writeString(label)
+      ..writeString(description)
+      ..writeString(section)
+      ..writeString(badge)
+      ..writeString(shortcut)
+      ..writeStrings(keywords)
+      ..writeU32(usageCount)
+      ..writeI64(recencyMs)
+      ..writeBool(isKeyCombo)
+      ..writeString(iconKey);
+  }
 }
 
 /// One deterministically ranked action projected by Rust.
@@ -102,18 +156,18 @@ final class ActionStreamItem {
   final bool isKeyCombo;
   final int score;
 
-  factory ActionStreamItem.fromJson(_J j) => ActionStreamItem(
-    id: j['id'] as String? ?? '',
-    source: j['source'] as String? ?? 'builtin_command',
-    token: j['token'] as String? ?? '',
-    label: j['label'] as String? ?? '',
-    description: j['description'] as String? ?? '',
-    section: j['section'] as String? ?? '',
-    badge: j['badge'] as String? ?? '',
-    shortcut: j['shortcut'] as String? ?? '',
-    isKeyCombo: j['is_key_combo'] as bool? ?? false,
-    iconKey: j['icon_key'] as String? ?? '',
-    score: (j['score'] as num?)?.toInt() ?? 0,
+  factory ActionStreamItem.fromBin(BinReader r) => ActionStreamItem(
+    id: r.readString(),
+    source: _readSourceKind(r),
+    token: r.readString(),
+    label: r.readString(),
+    description: r.readString(),
+    section: r.readString(),
+    badge: r.readString(),
+    shortcut: r.readString(),
+    isKeyCombo: r.readBool(),
+    iconKey: r.readString(),
+    score: r.readI32(),
   );
 }
 
@@ -135,26 +189,54 @@ final class ActionStreamProjection {
   final int totalMatches;
   final List<ActionStreamItem> items;
 
-  factory ActionStreamProjection.fromJson(_J j) => ActionStreamProjection(
-    route: j['route'] is Map<String, Object?>
-        ? ActionTriggerRoute.fromJson(j['route']! as _J)
-        : ActionTriggerRoute.empty,
-    totalMatches: (j['total_matches'] as num?)?.toInt() ?? 0,
-    items: <ActionStreamItem>[
-      for (final raw in j['items'] as List<Object?>? ?? const <Object?>[])
-        if (raw is Map<String, Object?>) ActionStreamItem.fromJson(raw),
-    ],
-  );
+  static ActionStreamProjection decodeBytes(Uint8List bytes) {
+    final r = BinReader(bytes)..expectVersion(_kActionStreamBinVersion);
+    r.readU32(); // schema_version
+    final route = ActionTriggerRoute.fromBin(r);
+    final totalMatches = r.readU32();
+    final count = r.readLen();
+    final items = count == 0
+        ? const <ActionStreamItem>[]
+        : List<ActionStreamItem>.generate(
+            count,
+            (_) => ActionStreamItem.fromBin(r),
+            growable: false,
+          );
+    r.finish();
+    return ActionStreamProjection(
+      route: route,
+      totalMatches: totalMatches,
+      items: items,
+    );
+  }
+}
+
+/// Encodes an action-stream query request into compact binary wire bytes.
+Uint8List encodeActionQueryRequest({
+  required String trigger,
+  required String query,
+  String? rawInput,
+  required List<ActionItemInput> items,
+  int limit = 64,
+}) {
+  final w = BinWriter()
+    ..writeU8(_kActionStreamBinVersion)
+    ..writeU8(_triggerKindToU8(trigger))
+    ..writeString(query)
+    ..writeOptString(rawInput)
+    ..writeU32(limit)
+    ..writeU32(items.length);
+  for (final item in items) {
+    item.writeTo(w);
+  }
+  return w.takeBytes();
 }
 
 /// Parses composer or palette text via the Rust trigger-prefix router.
 ActionTriggerRoute parseActionTrigger(String rawInput) {
-  final raw = parseActionTriggerJsonOrNull(rawInput);
+  final raw = parseActionTriggerBinOrNull(rawInput);
   if (raw == null || raw.isEmpty) return ActionTriggerRoute.empty;
-  final decoded = jsonDecode(raw);
-  return decoded is Map<String, Object?>
-      ? ActionTriggerRoute.fromJson(decoded)
-      : ActionTriggerRoute.empty;
+  return ActionTriggerRoute.decodeBytes(raw);
 }
 
 /// Queries the single Rust-indexed action stream for `@`, `/`, or Command Palette.
@@ -164,18 +246,15 @@ ActionStreamProjection queryActionStream({
   required List<ActionItemInput> items,
   int limit = 64,
 }) {
-  final payload = jsonEncode(<String, Object?>{
-    'trigger': trigger,
-    'query': query,
-    'limit': limit,
-    'items': <Object?>[for (final i in items) i.toJson()],
-  });
-  final raw = queryActionStreamJsonOrNull(payload);
+  final payload = encodeActionQueryRequest(
+    trigger: trigger,
+    query: query,
+    items: items,
+    limit: limit,
+  );
+  final raw = queryActionStreamBinOrNull(payload);
   if (raw == null || raw.isEmpty) return ActionStreamProjection.empty;
-  final decoded = jsonDecode(raw);
-  return decoded is Map<String, Object?>
-      ? ActionStreamProjection.fromJson(decoded)
-      : ActionStreamProjection.empty;
+  return ActionStreamProjection.decodeBytes(raw);
 }
 
 /// Input sibling record for Rust `bistre_protocol::project_branch_compare`.
@@ -194,16 +273,17 @@ final class BranchSiblingInput {
   final String id, role, modelId, content;
   final int createdAtMs, descendantCount, inputTokens, outputTokens;
 
-  _J toJson() => <String, Object?>{
-    'id': id,
-    'role': role,
-    'model_id': modelId,
-    'content': content,
-    'created_at_ms': createdAtMs,
-    'descendant_count': descendantCount,
-    'input_tokens': inputTokens,
-    'output_tokens': outputTokens,
-  };
+  void writeTo(BinWriter w) {
+    w
+      ..writeString(id)
+      ..writeString(role)
+      ..writeString(modelId)
+      ..writeString(content)
+      ..writeI64(createdAtMs)
+      ..writeU32(descendantCount)
+      ..writeU64(inputTokens)
+      ..writeU64(outputTokens);
+  }
 }
 
 /// Projected summary for one sibling branch at a fork point.
@@ -226,18 +306,18 @@ final class BranchSiblingSummary {
   final int index, total, descendantCount, tokenCount, wordCount;
   final bool isActive, isCompared;
 
-  factory BranchSiblingSummary.fromJson(_J j) => BranchSiblingSummary(
-    id: j['id'] as String? ?? '',
-    index: (j['index'] as num?)?.toInt() ?? 0,
-    total: (j['total'] as num?)?.toInt() ?? 0,
-    role: j['role'] as String? ?? '',
-    modelId: j['model_id'] as String? ?? '',
-    preview: j['preview'] as String? ?? '',
-    descendantCount: (j['descendant_count'] as num?)?.toInt() ?? 1,
-    tokenCount: (j['token_count'] as num?)?.toInt() ?? 0,
-    wordCount: (j['word_count'] as num?)?.toInt() ?? 0,
-    isActive: j['is_active'] as bool? ?? false,
-    isCompared: j['is_compared'] as bool? ?? false,
+  factory BranchSiblingSummary.fromBin(BinReader r) => BranchSiblingSummary(
+    id: r.readString(),
+    index: r.readU32(),
+    total: r.readU32(),
+    role: r.readString(),
+    modelId: r.readString(),
+    preview: r.readString(),
+    descendantCount: r.readU32(),
+    tokenCount: r.readU64(),
+    wordCount: r.readU32(),
+    isActive: r.readBool(),
+    isCompared: r.readBool(),
   );
 }
 
@@ -270,19 +350,55 @@ final class BranchCompareFrame {
   final int wordDelta;
   final List<BranchSiblingSummary> siblings;
 
-  factory BranchCompareFrame.fromJson(_J j) => BranchCompareFrame(
-    parentKey: j['parent_key'] as String? ?? '',
-    activeIndex: (j['active_index'] as num?)?.toInt() ?? 0,
-    compareIndex: (j['compare_index'] as num?)?.toInt() ?? 0,
-    addedLines: (j['added_lines'] as num?)?.toInt() ?? 0,
-    removedLines: (j['removed_lines'] as num?)?.toInt() ?? 0,
-    unchangedLines: (j['unchanged_lines'] as num?)?.toInt() ?? 0,
-    wordDelta: (j['word_delta'] as num?)?.toInt() ?? 0,
-    siblings: <BranchSiblingSummary>[
-      for (final raw in j['siblings'] as List<Object?>? ?? const <Object?>[])
-        if (raw is Map<String, Object?>) BranchSiblingSummary.fromJson(raw),
-    ],
-  );
+  static BranchCompareFrame decodeBytes(Uint8List bytes) {
+    final r = BinReader(bytes)..expectVersion(_kBranchCompareBinVersion);
+    r.readU32(); // schema_version
+    final parentKey = r.readString();
+    final activeIndex = r.readU32();
+    final compareIndex = r.readU32();
+    final count = r.readLen();
+    final siblings = count == 0
+        ? const <BranchSiblingSummary>[]
+        : List<BranchSiblingSummary>.generate(
+            count,
+            (_) => BranchSiblingSummary.fromBin(r),
+            growable: false,
+          );
+    final addedLines = r.readU32();
+    final removedLines = r.readU32();
+    final unchangedLines = r.readU32();
+    final wordDelta = r.readI64();
+    r.finish();
+    return BranchCompareFrame(
+      parentKey: parentKey,
+      activeIndex: activeIndex,
+      compareIndex: compareIndex,
+      siblings: siblings,
+      addedLines: addedLines,
+      removedLines: removedLines,
+      unchangedLines: unchangedLines,
+      wordDelta: wordDelta,
+    );
+  }
+}
+
+/// Encodes a branch-compare request into compact binary wire bytes.
+Uint8List encodeBranchCompareRequest({
+  required String parentKey,
+  required int activeIndex,
+  int? compareIndex,
+  required List<BranchSiblingInput> siblings,
+}) {
+  final w = BinWriter()
+    ..writeU8(_kBranchCompareBinVersion)
+    ..writeString(parentKey)
+    ..writeU32(activeIndex)
+    ..writeOptU32(compareIndex)
+    ..writeU32(siblings.length);
+  for (final s in siblings) {
+    s.writeTo(w);
+  }
+  return w.takeBytes();
 }
 
 /// Projects inline DAG branch comparison metadata via Rust FFI.
@@ -292,16 +408,13 @@ BranchCompareFrame projectBranchCompare({
   int? compareIndex,
   required List<BranchSiblingInput> siblings,
 }) {
-  final payload = jsonEncode(<String, Object?>{
-    'parent_key': parentKey,
-    'active_index': activeIndex,
-    if (compareIndex != null) 'compare_index': compareIndex,
-    'siblings': <Object?>[for (final s in siblings) s.toJson()],
-  });
-  final raw = projectBranchCompareJsonOrNull(payload);
+  final payload = encodeBranchCompareRequest(
+    parentKey: parentKey,
+    activeIndex: activeIndex,
+    compareIndex: compareIndex,
+    siblings: siblings,
+  );
+  final raw = projectBranchCompareBinOrNull(payload);
   if (raw == null || raw.isEmpty) return BranchCompareFrame.empty;
-  final decoded = jsonDecode(raw);
-  return decoded is Map<String, Object?>
-      ? BranchCompareFrame.fromJson(decoded)
-      : BranchCompareFrame.empty;
+  return BranchCompareFrame.decodeBytes(raw);
 }

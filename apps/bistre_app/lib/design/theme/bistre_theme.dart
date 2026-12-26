@@ -546,7 +546,7 @@ class BistreThemePreset {
         _p(
           'deep_sepia',
           false,
-          'FFEADBC0,FFDECBA8,FFF3E7D0,FF1F160F,FF4B3828,FF564332,FF7C2D1A,FFFFFDF8,FF64400C,FF1F4B31,FF6B3D08,FF8A1E12,33523F2E,FF715D47,3D9E6B24,141F160F,521F160F,FFC4AE88,FFDFD1B7',
+          'FFEADBC0,FFDECBA8,FFFAF2E4,FF1F160F,FF4B3828,FF564332,FF7C2D1A,FFFFFDF8,FF64400C,FF1F4B31,FF6B3D08,FF8A1E12,33523F2E,FF715D47,3D9E6B24,141F160F,521F160F,FFC4AE88,FFDFD1B7',
         ),
         const BistreThemePreset(id: 'night', theme: BistreThemeData.warmDark),
         _p(
@@ -667,6 +667,9 @@ class BistreTheme extends InheritedWidget {
   const BistreTheme({super.key, required this.data, required super.child});
 
   final BistreThemeData data;
+
+  static BistreThemeData? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<BistreTheme>()?.data;
 
   static BistreThemeData of(BuildContext context) {
     final inherited = context.dependOnInheritedWidgetOfExactType<BistreTheme>();

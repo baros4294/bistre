@@ -11,6 +11,8 @@ import 'engine_catalog_rpc.dart';
 import 'engine_events.dart';
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
+import 'history_bin.dart';
+import 'snapshot_bin.dart';
 import 'vault_rpc_mixin.dart';
 
 export 'bistre_engine_gateway.dart';
@@ -57,10 +59,21 @@ class FrbBistreEngineGateway
     List<Object?> p = const [],
   ]) => frbRpcList(m, f, p);
 
+  Future<T> _bin<T>(
+    String m,
+    T Function(Uint8List) decode, [
+    List<Object?> p = const [],
+  ]) async => decode(
+    await ffi_api.rpcCallBin(
+      method: m,
+      paramsJson: p.isEmpty ? 'null' : jsonEncode(p),
+    ),
+  );
+
   Future<EngineNode> _node(String m, [List<Object?> p = const []]) =>
       _obj(m, EngineNode.fromJson, p);
   Future<List<EngineNode>> _nodes(String m, [List<Object?> p = const []]) =>
-      _list(m, EngineNode.fromJson, p);
+      _bin(m, decodeProjectedNodesBin, p);
   Future<EngineThread> _thread(String m, [List<Object?> p = const []]) =>
       _obj(m, EngineThread.fromJson, p);
   Future<EngineProvider> _provider(String m, [List<Object?> p = const []]) =>
@@ -105,15 +118,12 @@ class FrbBistreEngineGateway
 
   @override
   Future<EngineBootSnapshot?> loadBootSnapshot({int nodeWindowLimit = 80}) =>
-      frbRpcOpt('boot_snapshot', EngineBootSnapshot.fromJson, [
-        nodeWindowLimit,
-      ]);
+      _bin('boot_snapshot', decodeBootSnapshotBin, [nodeWindowLimit]);
   @override
   Future<EngineThreadSnapshot> loadThreadSnapshot(
     EngineThreadSnapshotRequest request,
-  ) => _obj('load_thread_snapshot', EngineThreadSnapshot.fromJson, [
-    request.toJson(),
-  ]);
+  ) =>
+      _bin('load_thread_snapshot', decodeThreadSnapshotBin, [request.toJson()]);
   @override
   Future<EngineHealth> getHealth() => _obj('health', EngineHealth.fromJson);
   @override
@@ -312,7 +322,7 @@ class FrbBistreEngineGateway
       _int('delete_threads_batch', [ids]);
   @override
   Future<List<EngineThread>> listThreads() =>
-      _list('list_threads', EngineThread.fromJson, [null]);
+      _bin('list_threads', decodeThreadsBin, [null]);
   @override
   Future<EngineNode> appendNode({
     required String threadId,
@@ -816,7 +826,7 @@ class FrbBistreEngineGateway
       _nodes('list_pinned_nodes', [id]);
   @override
   Future<List<EngineTreeOutlineNode>> listTreeOutline(String id) =>
-      _list('list_tree_outline', EngineTreeOutlineNode.fromJson, [id]);
+      _bin('list_tree_outline', decodeTreeOutlineBin, [id]);
   @override
   Future<List<EngineUnreadDoneEntry>> listUnreadDoneSummary() =>
       _list('list_unread_done_summary', EngineUnreadDoneEntry.fromJson);

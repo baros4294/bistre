@@ -78,6 +78,18 @@ unsafe fn read_utf8(ptr: *const u8, len: usize) -> Result<String, String> {
 
 #[expect(
     unsafe_code,
+    reason = "Audited C-ABI boundary borrowing caller-owned byte slices without copying."
+)]
+unsafe fn borrow_bytes<'a>(ptr: *const u8, len: usize) -> &'a [u8] {
+    if ptr.is_null() || len == 0 {
+        return &[];
+    }
+    // SAFETY: Caller guarantees `ptr` is valid for `len` bytes for the duration of `'a`.
+    unsafe { core::slice::from_raw_parts(ptr, len) }
+}
+
+#[expect(
+    unsafe_code,
     reason = "Audited C-ABI boundary borrowing caller-owned UTF-8 slices without copying."
 )]
 unsafe fn borrow_utf8_lossy<'a>(ptr: *const u8, len: usize) -> Cow<'a, str> {
@@ -132,7 +144,10 @@ fn result_unit(res: Result<(), String>) -> (i32, Vec<u8>) {
     result_bytes(res.map(|()| Vec::new()))
 }
 
-fn encode_event_payload(frame: &EventFrame) -> Vec<u8> {
+fn encode_event_payload(frame: EventFrame) -> Vec<u8> {
+    if frame.kind == 4 {
+        return frame.payload;
+    }
     let t = frame.thread_id.as_bytes();
     let n = frame.node_id.as_bytes();
     let body = frame.text.as_bytes();
@@ -236,24 +251,6 @@ pub extern "C" fn bistre_default_title_prompt() -> BistreBuf {
         .map_or_else(|_| string_to_buf(String::new()), string_to_buf)
 }
 
-/// Parses Markdown into a serialized `MarkdownDocument` JSON AST synchronously.
-///
-/// # Safety
-/// `md_ptr` must be valid for `md_len` bytes for the duration of the call.
-#[expect(unsafe_code, reason = "Audited C-ABI export.")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn bistre_parse_markdown_ast_json(
-    md_ptr: *const u8,
-    md_len: usize,
-) -> BistreBuf {
-    catch_unwind(AssertUnwindSafe(|| {
-        // SAFETY: Caller upholds valid slice bounds for the call duration.
-        let md = unsafe { borrow_utf8_lossy(md_ptr, md_len) };
-        string_to_buf(api::parse_markdown_ast_json(&md))
-    }))
-    .unwrap_or_else(|_| string_to_buf(r#"{"schema_version":1,"blocks":[]}"#.to_owned()))
-}
-
 /// Initializes the local Rust engine or connects to `bistre-daemon`.
 ///
 /// # Safety
@@ -345,6 +342,41 @@ pub unsafe extern "C" fn bistre_rpc_call(
         match (method, params) {
             (Ok(m), Ok(p)) => spawn_async(req_id, cb, async move {
                 result_string(api::rpc_call(m, p).await)
+            }),
+            (Err(err), _) | (_, Err(err)) => {
+                let buf = string_to_buf(err);
+                cb(req_id, STATUS_ERR, buf.ptr, buf.len);
+            }
+        }
+    }))
+    .is_err()
+    {
+        report_panic(req_id, cb);
+    }
+}
+
+/// Dispatches a hot-path projection RPC returning compact binary bytes.
+///
+/// # Safety
+/// Pointer/length pairs must reference valid readable memory for the duration of the call.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bistre_rpc_call_bin(
+    req_id: u64,
+    method_ptr: *const u8,
+    method_len: usize,
+    params_ptr: *const u8,
+    params_len: usize,
+    cb: BistreAsyncCallback,
+) {
+    if catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: Caller upholds valid slice bounds for the call duration.
+        let method = unsafe { read_utf8(method_ptr, method_len) };
+        // SAFETY: Caller upholds valid slice bounds for the call duration.
+        let params = unsafe { read_utf8(params_ptr, params_len) };
+        match (method, params) {
+            (Ok(m), Ok(p)) => spawn_async(req_id, cb, async move {
+                result_bytes(api::rpc_call_bin(m, p).await)
             }),
             (Err(err), _) | (_, Err(err)) => {
                 let buf = string_to_buf(err);
@@ -509,7 +541,7 @@ pub extern "C" fn bistre_subscribe_events(cb: BistreEventCallback) {
         rt.spawn(async move {
             if let Err(err) = api::subscribe_events_with(|frame| {
                 let kind = frame.kind;
-                let buf = into_raw_buf(encode_event_payload(&frame));
+                let buf = into_raw_buf(encode_event_payload(frame));
                 cb(kind, buf.ptr, buf.len);
                 true
             })
@@ -615,13 +647,13 @@ pub extern "C" fn bistre_linux_clipboard_attachments(req_id: u64, cb: BistreAsyn
     }
 }
 
-/// Projects Markdown into a serialized `DisplayFrame` JSON payload synchronously.
+/// Projects Markdown into a compact binary `DisplayFrame` payload synchronously.
 ///
 /// # Safety
 /// `md_ptr` must be valid for `md_len` bytes for the duration of the call.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bistre_project_display_frame_json(
+pub unsafe extern "C" fn bistre_project_display_frame_bin(
     md_ptr: *const u8,
     md_len: usize,
     is_streaming: u8,
@@ -629,33 +661,27 @@ pub unsafe extern "C" fn bistre_project_display_frame_json(
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: Caller upholds valid slice bounds for the call duration.
         let md = unsafe { borrow_utf8_lossy(md_ptr, md_len) };
-        string_to_buf(api::project_display_frame_json(&md, is_streaming != 0))
+        into_raw_buf(api::project_display_frame_bin(&md, is_streaming != 0))
     }))
-    .unwrap_or_else(|_| {
-        string_to_buf(r#"{"schema_version":1,"frame_seq":0,"blocks":[]}"#.to_owned())
-    })
+    .unwrap_or_else(|_| into_raw_buf(Vec::new()))
 }
 
-/// Projects unified diff text into a serialized `DiffDisplayFrame` JSON payload synchronously.
+/// Projects unified diff text into a compact binary `DiffDisplayFrame` payload synchronously.
 ///
 /// # Safety
 /// `diff_ptr` must be valid for `diff_len` bytes for the duration of the call.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bistre_project_diff_frame_json(
+pub unsafe extern "C" fn bistre_project_diff_frame_bin(
     diff_ptr: *const u8,
     diff_len: usize,
 ) -> BistreBuf {
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: Caller upholds valid slice bounds for the call duration.
         let diff = unsafe { borrow_utf8_lossy(diff_ptr, diff_len) };
-        string_to_buf(api::project_diff_frame_json(&diff))
+        into_raw_buf(api::project_diff_frame_bin(&diff))
     }))
-    .unwrap_or_else(|_| {
-        string_to_buf(
-            r#"{"schema_version":1,"added":0,"removed":0,"lines":[],"split_rows":[]}"#.to_owned(),
-        )
-    })
+    .unwrap_or_else(|_| into_raw_buf(Vec::new()))
 }
 
 /// Flattens Markdown to clean plain text synchronously.
@@ -683,14 +709,14 @@ pub extern "C" fn bistre_stream_projector_create() -> u64 {
     catch_unwind(api::stream_projector_create).unwrap_or(0)
 }
 
-/// Pushes a UTF-8 delta chunk into a streaming projector and returns a serialized
-/// `DisplayFrameDelta` JSON payload.
+/// Pushes a UTF-8 delta chunk into a streaming projector and returns a compact binary
+/// `DisplayFrameDelta` payload.
 ///
 /// # Safety
 /// `delta_ptr` must be valid for `delta_len` bytes for the duration of the call.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bistre_stream_projector_push_json(
+pub unsafe extern "C" fn bistre_stream_projector_push_bin(
     handle: u64,
     delta_ptr: *const u8,
     delta_len: usize,
@@ -698,9 +724,9 @@ pub unsafe extern "C" fn bistre_stream_projector_push_json(
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: Caller upholds valid slice bounds for the call duration.
         let delta = unsafe { borrow_utf8_lossy(delta_ptr, delta_len) };
-        string_to_buf(api::stream_projector_push_json(handle, &delta))
+        into_raw_buf(api::stream_projector_push_bin(handle, &delta))
     }))
-    .unwrap_or_else(|_| string_to_buf(r#"{"schema_version":1,"frame_seq":0,"ops":[]}"#.to_owned()))
+    .unwrap_or_else(|_| into_raw_buf(Vec::new()))
 }
 
 /// Resets an existing streaming projector handle.
@@ -728,14 +754,14 @@ pub extern "C" fn bistre_shell_reducer_create() -> u64 {
     catch_unwind(api::shell_reducer_create).unwrap_or(0)
 }
 
-/// Dispatches a JSON-encoded `ShellCommand` onto `handle` and returns a serialized
-/// `ShellStateDelta` JSON payload.
+/// Dispatches a JSON-encoded `ShellCommand` onto `handle` and returns a compact binary
+/// `ShellStateDelta` payload.
 ///
 /// # Safety
 /// `cmd_ptr` must be valid for `cmd_len` bytes for the duration of the call.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bistre_shell_reducer_dispatch_json(
+pub unsafe extern "C" fn bistre_shell_reducer_dispatch_bin(
     handle: u64,
     cmd_ptr: *const u8,
     cmd_len: usize,
@@ -743,21 +769,19 @@ pub unsafe extern "C" fn bistre_shell_reducer_dispatch_json(
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: Caller upholds valid slice bounds for the call duration.
         let cmd = unsafe { borrow_utf8_lossy(cmd_ptr, cmd_len) };
-        string_to_buf(api::shell_reducer_dispatch_json(handle, &cmd))
+        into_raw_buf(api::shell_reducer_dispatch_bin(handle, &cmd))
     }))
-    .unwrap_or_else(|_| {
-        string_to_buf(r#"{"schema_version":1,"revision":0,"changed_slices":0}"#.to_owned())
-    })
+    .unwrap_or_else(|_| into_raw_buf(Vec::new()))
 }
 
-/// Returns the current serialized `ShellStateSnapshot` JSON payload for `handle`.
+/// Returns the current compact binary `ShellStateSnapshot` payload for `handle`.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
-pub extern "C" fn bistre_shell_reducer_snapshot_json(handle: u64) -> BistreBuf {
+pub extern "C" fn bistre_shell_reducer_snapshot_bin(handle: u64) -> BistreBuf {
     catch_unwind(AssertUnwindSafe(|| {
-        string_to_buf(api::shell_reducer_snapshot_json(handle))
+        into_raw_buf(api::shell_reducer_snapshot_bin(handle))
     }))
-    .unwrap_or_else(|_| string_to_buf(r#"{"schema_version":1,"revision":0}"#.to_owned()))
+    .unwrap_or_else(|_| into_raw_buf(Vec::new()))
 }
 
 /// Destroys a `ShellReducer` handle and releases its Rust state.
@@ -769,73 +793,58 @@ pub extern "C" fn bistre_shell_reducer_destroy(handle: u64) {
     }
 }
 
-/// Parses raw composer or palette input into a serialized `ActionTriggerRoute` JSON payload.
+/// Parses raw composer or palette input into a compact binary `ActionTriggerRoute` payload.
 ///
 /// # Safety
 /// `input_ptr` must be valid for `input_len` bytes for the duration of the call.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bistre_parse_action_trigger_json(
+pub unsafe extern "C" fn bistre_parse_action_trigger_bin(
     input_ptr: *const u8,
     input_len: usize,
 ) -> BistreBuf {
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: Caller upholds valid slice bounds for the call duration.
         let input = unsafe { borrow_utf8_lossy(input_ptr, input_len) };
-        string_to_buf(api::parse_action_trigger_json(&input))
+        into_raw_buf(api::parse_action_trigger_bin(&input))
     }))
-    .unwrap_or_else(|_| {
-        string_to_buf(
-            r#"{"trigger":"palette","prefix":"","query":"","replace_start":0,"replace_end":0}"#
-                .to_owned(),
-        )
-    })
+    .unwrap_or_else(|_| into_raw_buf(Vec::new()))
 }
 
-/// Queries and ranks candidate actions from a JSON-serialized `ActionQueryRequest`.
+/// Queries and ranks candidate actions from a compact binary `ActionQueryRequest` payload.
 ///
 /// # Safety
 /// `req_ptr` must be valid for `req_len` bytes for the duration of the call.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bistre_query_action_stream_json(
+pub unsafe extern "C" fn bistre_query_action_stream_bin(
     req_ptr: *const u8,
     req_len: usize,
 ) -> BistreBuf {
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: Caller upholds valid slice bounds for the call duration.
-        let req = unsafe { borrow_utf8_lossy(req_ptr, req_len) };
-        string_to_buf(api::query_action_stream_json(&req))
+        let req = unsafe { borrow_bytes(req_ptr, req_len) };
+        into_raw_buf(api::query_action_stream_bin(req))
     }))
-    .unwrap_or_else(|_| {
-        string_to_buf(
-            r#"{"schema_version":1,"route":{"trigger":"palette","prefix":"","query":"","replace_start":0,"replace_end":0},"total_matches":0,"items":[]}"#
-                .to_owned(),
-        )
-    })
+    .unwrap_or_else(|_| into_raw_buf(Vec::new()))
 }
 
-/// Projects inline DAG branch comparison metadata from a JSON-serialized `BranchCompareRequest`.
+/// Projects inline DAG branch comparison metadata from a compact binary `BranchCompareRequest`.
 ///
 /// # Safety
 /// `req_ptr` must be valid for `req_len` bytes for the duration of the call.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bistre_project_branch_compare_json(
+pub unsafe extern "C" fn bistre_project_branch_compare_bin(
     req_ptr: *const u8,
     req_len: usize,
 ) -> BistreBuf {
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: Caller upholds valid slice bounds for the call duration.
-        let req = unsafe { borrow_utf8_lossy(req_ptr, req_len) };
-        string_to_buf(api::project_branch_compare_json(&req))
+        let req = unsafe { borrow_bytes(req_ptr, req_len) };
+        into_raw_buf(api::project_branch_compare_bin(req))
     }))
-    .unwrap_or_else(|_| {
-        string_to_buf(
-            r#"{"schema_version":1,"parent_key":"","active_index":0,"compare_index":0,"siblings":[],"added_lines":0,"removed_lines":0,"unchanged_lines":0,"word_delta":0}"#
-                .to_owned(),
-        )
-    })
+    .unwrap_or_else(|_| into_raw_buf(Vec::new()))
 }
 
 #[cfg(test)]
@@ -861,38 +870,5 @@ mod tests {
         // SAFETY: Null pointer with length 0 is explicitly handled as empty.
         let empty = unsafe { borrow_utf8_lossy(ptr::null(), 0) };
         assert!(matches!(empty, Cow::Borrowed("")));
-    }
-
-    #[test]
-    #[expect(
-        unsafe_code,
-        reason = "Testing C-ABI alloc, parse, and free roundtrip."
-    )]
-    fn alloc_parse_free_roundtrip() {
-        assert!(bistre_alloc_bytes(0).is_null());
-
-        let md = b"# Heading\n\nBody text\n";
-        let ptr = bistre_alloc_bytes(md.len());
-        assert!(!ptr.is_null());
-        // SAFETY: `ptr` was allocated for `md.len()` bytes and does not overlap `md`.
-        unsafe {
-            ptr::copy_nonoverlapping(md.as_ptr(), ptr, md.len());
-        }
-        // SAFETY: `ptr` now holds `md.len()` initialized UTF-8 bytes.
-        let out = unsafe { bistre_parse_markdown_ast_json(ptr, md.len()) };
-        // SAFETY: `ptr` and `md.len()` came from `bistre_alloc_bytes` and are freed once.
-        unsafe {
-            bistre_free_bytes(ptr, md.len());
-        }
-        assert!(!out.ptr.is_null());
-        assert!(out.len > 0);
-        // SAFETY: `out.ptr` is valid for `out.len` bytes until freed below.
-        let json = unsafe { borrow_utf8_lossy(out.ptr, out.len) }.into_owned();
-        // SAFETY: `out.ptr` and `out.len` came from `bistre_parse_markdown_ast_json` and are freed once.
-        unsafe {
-            bistre_free_bytes(out.ptr, out.len);
-        }
-        assert!(json.contains("\"kind\":\"heading\""));
-        assert!(json.contains("\"kind\":\"paragraph\""));
     }
 }

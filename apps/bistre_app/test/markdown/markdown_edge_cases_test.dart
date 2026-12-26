@@ -421,7 +421,9 @@ Revealed body inside details.
       ctrl.dispose();
       await gw.shutdown();
     });
-    await ctrl.bootstrap('/tmp/bistre_provider_budget_headers');
+    await ctrl.lifecycleController.bootstrap(
+      '/tmp/bistre_provider_budget_headers',
+    );
     final l10n = loadShellCatalogs();
     Finder ink(String s) =>
         find.byWidgetPredicate((w) => w is InkText && w.data == s);

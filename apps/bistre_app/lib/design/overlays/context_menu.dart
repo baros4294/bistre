@@ -395,6 +395,7 @@ class BistreOverflowMenuButton extends StatefulWidget {
     this.idleColor,
     this.reduceMotionOverride = false,
     this.controller,
+    this.focusNode,
     this.onDismiss,
     this.onOpenChanged,
   });
@@ -411,6 +412,7 @@ class BistreOverflowMenuButton extends StatefulWidget {
   final Color? idleColor;
   final bool reduceMotionOverride;
   final FolioOverlayController? controller;
+  final FocusNode? focusNode;
   final VoidCallback? onDismiss;
   final ValueChanged<bool>? onOpenChanged;
 
@@ -477,6 +479,7 @@ class _BistreOverflowMenuButtonState extends State<BistreOverflowMenuButton> {
     final large = widget.dimension >= 30;
     return BistreIconButton(
       key: _triggerKey,
+      focusNode: widget.focusNode,
       semanticsLabel: widget.semanticsLabel,
       tooltip: widget.tooltip,
       dimension: widget.dimension,

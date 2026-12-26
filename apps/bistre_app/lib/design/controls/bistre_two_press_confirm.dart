@@ -64,7 +64,8 @@ class _BistreTwoPressConfirmButtonState
     extends State<BistreTwoPressConfirmButton> {
   static VoidCallback? _activeDisarm;
   final _focusNode = FocusNode(debugLabel: 'bistre_two_press');
-  bool _armed = false, _listening = false;
+  final _buttonFocusNode = FocusNode(debugLabel: 'bistre_two_press_button');
+  bool _armed = false, _listening = false, _pendingFocus = false;
   Timer? _armTimer;
 
   @override
@@ -76,6 +77,7 @@ class _BistreTwoPressConfirmButtonState
   @override
   void dispose() {
     _clearArm();
+    _buttonFocusNode.dispose();
     _focusNode.dispose();
     super.dispose();
   }
@@ -106,6 +108,7 @@ class _BistreTwoPressConfirmButtonState
   }
 
   void _onPrimaryFocus() {
+    if (_pendingFocus) return;
     final p = FocusManager.instance.primaryFocus;
     if (_armed &&
         (p == null ||
@@ -117,6 +120,7 @@ class _BistreTwoPressConfirmButtonState
   void _clearArm() {
     _armTimer?.cancel();
     _armTimer = null;
+    _pendingFocus = false;
     _setListeners(false);
     if (_activeDisarm == _disarm) _activeDisarm = null;
   }
@@ -142,19 +146,17 @@ class _BistreTwoPressConfirmButtonState
     _armTimer = Timer(widget.armTimeout, _disarm);
     _setListeners(true);
     setState(() => _armed = true);
-    _focusNode.requestFocus();
+    _pendingFocus = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _pendingFocus = false;
+      if (mounted && _armed) _buttonFocusNode.requestFocus();
+    });
   }
 
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
     if (!_armed || event is! KeyDownEvent) return KeyEventResult.ignored;
     if (event.logicalKey == LogicalKeyboardKey.escape) {
       _disarm();
-      return KeyEventResult.handled;
-    }
-    if (node.hasPrimaryFocus &&
-        (event.logicalKey == LogicalKeyboardKey.enter ||
-            event.logicalKey == LogicalKeyboardKey.space)) {
-      _handlePress();
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -170,15 +172,17 @@ class _BistreTwoPressConfirmButtonState
             size: widget.iconSize,
             dimension: widget.dimension,
             semanticsLabel: widget.semanticsLabel ?? widget.confirmLabel,
+            focusNode: _buttonFocusNode,
             onPressed: onPressed,
           )
         : EngravedButton(
             label: _armed ? widget.confirmLabel : widget.idleLabel!,
             semanticsLabel: _armed
-                ? (widget.confirmSemanticsLabel ?? widget.confirmLabel)
+                ? widget.confirmSemanticsLabel
                 : widget.semanticsLabel,
             compact: widget.compact,
             destructive: _armed,
+            focusNode: _buttonFocusNode,
             leading: widget.icon == null
                 ? null
                 : widget.icon!.glyph(
@@ -192,6 +196,7 @@ class _BistreTwoPressConfirmButtonState
       children: [
         Focus(
           focusNode: _focusNode,
+          canRequestFocus: false,
           skipTraversal: true,
           onKeyEvent: _handleKeyEvent,
           child: trigger,

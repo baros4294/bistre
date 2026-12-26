@@ -101,14 +101,17 @@ class _BistreInteractiveState extends State<BistreInteractive> {
         child: content,
       );
     }
-    Widget child = DefaultSelectionStyle.merge(
-      mouseCursor: MouseCursor.defer,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: active ? _activate : null,
-        child: content,
-      ),
+    Widget child = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: active ? _activate : null,
+      child: content,
     );
+    if (SelectionContainer.maybeOf(context) != null) {
+      child = DefaultSelectionStyle.merge(
+        mouseCursor: MouseCursor.defer,
+        child: child,
+      );
+    }
     if (widget.pressScale != 1.0 || widget.hoverScale != 1.0) {
       child = PressFeedback(
         enabled: active,

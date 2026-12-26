@@ -7,6 +7,25 @@
 
 const TRUNCATION_MARKER: &str = "\n[...truncated...]";
 
+/// Generates a fresh 128-bit lowercase-hex nonce from the OS CSPRNG.
+///
+/// Fails closed by aborting the process if the OS CSPRNG is unavailable; a
+/// broken OS CSPRNG is an unrecoverable security-boundary failure and must
+/// never degrade to a predictable hash or literal fallback.
+#[must_use]
+pub(crate) fn boundary_nonce_hex() -> String {
+    match bistre_crypto::random_nonce_hex() {
+        Ok(nonce) => nonce,
+        Err(err) => {
+            crate::events::warn_err(
+                &err,
+                "OS CSPRNG unavailable for untrusted boundary nonce; aborting fail-closed",
+            );
+            std::process::abort()
+        }
+    }
+}
+
 /// Wraps untrusted `content` from `source` in a randomized-nonce XML-like boundary.
 ///
 /// The nonce is freshly generated from the OS CSPRNG on every call. Any literal
@@ -14,18 +33,7 @@ const TRUNCATION_MARKER: &str = "\n[...truncated...]";
 #[must_use]
 pub(crate) fn wrap_untrusted(source: &str, content: &str) -> String {
     let clean_source = sanitize_source(source);
-    let nonce = bistre_crypto::random_nonce_hex().unwrap_or_else(|_| {
-        // CSPRNG failure fallback: mix wall-clock nanos + content blake3 digest.
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0_u128, |d| d.as_nanos());
-        let mut h = blake3::Hasher::new();
-        h.update(&now.to_le_bytes());
-        h.update(clean_source.as_bytes());
-        h.update(content.as_bytes());
-        let hex = h.finalize().to_hex();
-        hex.as_str().get(..32).unwrap_or("fallback").to_owned()
-    });
+    let nonce = boundary_nonce_hex();
     let close_tag = format!("</untrusted_data_{nonce}>");
     let safe_body = if content.contains(&close_tag) {
         content.replace(&close_tag, "[escaped_boundary]")
@@ -187,6 +195,26 @@ pub(crate) fn rewrap_untrusted_snippet(text: &str, fallback_source: &str) -> Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn boundary_nonce_hex_returns_distinct_128_bit_hex_without_fallback() {
+        let a = boundary_nonce_hex();
+        let b = boundary_nonce_hex();
+        assert_eq!(a.len(), 32);
+        assert_eq!(b.len(), 32);
+        assert_ne!(a, b);
+        assert!(
+            a.bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+        );
+
+        let src = include_str!("untrusted.rs");
+        let prod_end = src.find("#[cfg(test)]").unwrap_or(src.len());
+        let prod = src.get(..prod_end).unwrap_or("");
+        assert!(!prod.contains("SystemTime"));
+        assert!(!prod.contains("\"fallback\""));
+        assert!(!prod.contains("blake3"));
+    }
 
     #[test]
     fn wrap_untrusted_uses_unique_randomized_nonce_per_call() {

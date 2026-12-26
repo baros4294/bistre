@@ -15,7 +15,7 @@ use chacha20poly1305::aead::{Aead, Payload};
 use chacha20poly1305::{KeyInit, XChaCha20Poly1305, XNonce};
 use zeroize::Zeroizing;
 
-/// Prefix marking a sealed (encrypted) vault entry; entries without it are legacy plaintext.
+/// Prefix marking a sealed (encrypted) vault entry; entries without it are rejected fail-closed as `vault_entry_corrupt`.
 pub const SEALED_PREFIX: &str = "x1:";
 
 /// Length of a vault data key in bytes.

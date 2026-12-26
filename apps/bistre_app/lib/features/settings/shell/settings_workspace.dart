@@ -69,6 +69,8 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
     with MobileSettingsMixin {
   FolioController get controller => widget.controller;
   bool Function()? _subpageBack;
+  SettingsTab? _lastTab;
+  double _tabDirection = 1.0;
   final FocusNode _activePaneFocus = FocusNode(
     debugLabel: 'settings_active_pane',
   );
@@ -121,10 +123,19 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
     final l10n = BistreLocalizations.of(context);
     final ctrl = controller;
 
+    final activeTab = ctrl.settingsTab;
+    if (_lastTab != null && _lastTab != activeTab) {
+      final prevIdx = kSettingsTabs.indexWhere((t) => t.$1 == _lastTab);
+      final nextIdx = kSettingsTabs.indexWhere((t) => t.$1 == activeTab);
+      _tabDirection = nextIdx >= prevIdx ? 1.0 : -1.0;
+    }
+    _lastTab = activeTab;
+
     return ColoredBox(
       color: theme.bgCanvas,
       child: FolioFadeSlide(
         beginOffset: const Offset(0, 0.015),
+        fade: true,
         reduceMotionOverride: ctrl.reduceMotionOverride,
         child: LayoutBuilder(
           builder: (context, constraints) {
@@ -181,10 +192,12 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                           focusNode: _activePaneFocus,
                           skipTraversal: true,
                           child: FolioFadeSlide(
-                            key: ValueKey<SettingsTab>(ctrl.settingsTab),
-                            beginOffset: const Offset(0, 0.012),
+                            key: ValueKey<SettingsTab>(activeTab),
+                            beginOffset: Offset(0, 0.018 * _tabDirection),
+                            fade: true,
+                            duration: BistreMotion.travelling,
                             reduceMotionOverride: ctrl.reduceMotionOverride,
-                            child: buildActivePage(ctrl, ctrl.settingsTab),
+                            child: buildActivePage(ctrl, activeTab),
                           ),
                         ),
                       ),

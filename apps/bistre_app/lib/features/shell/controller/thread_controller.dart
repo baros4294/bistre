@@ -80,7 +80,7 @@ class ThreadController {
     final tid = _ts.activeThread?.id;
     if (tid == null || items.isEmpty) return;
     for (final att in items) {
-      _folio.sessionController.addAttachment(
+      _folio.attachmentController.addAttachment(
         buildSentAttachmentPreview(_folio, att),
         threadId: tid,
       );
@@ -101,7 +101,8 @@ class ThreadController {
     String body,
     List<ComposerAttachment> threadAttachments,
   ) async {
-    if (!_folio.sessionController.isStillOn(threadId, generation)) return null;
+    if (!_folio.threadActivationController.isStillOn(threadId, generation))
+      return null;
     final inlineRefs = [
       for (final a in threadAttachments)
         if (a.inlineReference.isNotEmpty) a.inlineReference,
@@ -124,7 +125,7 @@ class ThreadController {
         () => _gw.resolveContextMentions(threadId, mentions),
         const EngineResolveContextResponse(),
       );
-      if (!_folio.sessionController.isStillOn(threadId, generation)) {
+      if (!_folio.threadActivationController.isStillOn(threadId, generation)) {
         return null;
       }
       final partitioned = partitionResolvedContextItems(resolved.items);
@@ -176,7 +177,7 @@ class ThreadController {
     }
 
     if (_folio.isThreadStreaming(active.id)) {
-      final queued = await _folio.sessionController.enqueueSteeringMessage(
+      final queued = await _folio.sessionOpsController.enqueueSteeringMessage(
         fullPrompt,
         lane: lane,
         attachments: fileAttachments,
@@ -185,7 +186,10 @@ class ThreadController {
       if (_ses.disposed) return false;
       if (queued) {
         _med.clearAttachmentsFor(active.id);
-        if (_folio.sessionController.isStillOn(active.id, generation)) {
+        if (_folio.threadActivationController.isStillOn(
+          active.id,
+          generation,
+        )) {
           _ts.quotedExcerpt = null;
           _folio.draftSavedState.value = false;
         }
@@ -205,7 +209,7 @@ class ThreadController {
         (_folio.isDefaultThreadTitle(active.title) ||
             active.title.trim().isEmpty);
     if (willAutoTitle) _ts.manuallyRenamedThreads.remove(active.id);
-    unawaited(_folio.sessionController.syncAndroidService());
+    unawaited(_folio.hostHandoffController.syncAndroidService());
     _folio.notify(
       failedMentions.isNotEmpty
           ? StoreMask.run | StoreMask.sessionComposer
@@ -248,7 +252,10 @@ class ThreadController {
             threadId: active.id,
             title: shortTitle,
           );
-          if (_folio.sessionController.isStillOn(active.id, generation)) {
+          if (_folio.threadActivationController.isStillOn(
+            active.id,
+            generation,
+          )) {
             _ts.activeThread = renamed;
           }
         }
@@ -266,10 +273,8 @@ class ThreadController {
       if (_ses.disposed) return false;
       _med.clearAttachmentsFor(active.id);
       _ts.bumpThreadRevision(active.id);
-      if (_folio.sessionController.isStillOn(active.id, generation)) {
-        if (!_ts.nodes.any((n) => n.id == committed.id)) {
-          _ts.nodes = [..._ts.nodes, committed];
-        }
+      if (_folio.threadActivationController.isStillOn(active.id, generation)) {
+        _ts.appendOptimisticNode(committed);
         _ts.quotedExcerpt = null;
         _folio.draftSavedState.value = false;
       }
@@ -288,7 +293,7 @@ class ThreadController {
       return true;
     } catch (e) {
       _ses.clearPendingRunStart(active.id, generation: startGen);
-      unawaited(_folio.sessionController.syncAndroidService());
+      unawaited(_folio.hostHandoffController.syncAndroidService());
       _folio.fail(e, threadId: active.id);
       return false;
     }
@@ -387,7 +392,7 @@ class ThreadController {
       final fork = await _gw.forkThread(threadId: tid, nodeId: nodeId);
       if (_ses.disposed) return;
       _ts.upsertThread(fork, reorder: true);
-      await _folio.sessionController.activateThread(fork);
+      await _folio.threadActivationController.activateThread(fork);
       if (_ses.disposed) return;
       _folio.showToast(L10nKey.toastBranched);
       _folio.notify(StoreMask.threadSwitch);
@@ -395,13 +400,21 @@ class ThreadController {
   }
 
   void _selectBranchChild(EngineNode node, {bool last = false}) {
-    final parentKey = _ts.parentKeyOf(node);
-    final siblings = _ts.childrenByParent[parentKey];
-    final idx = last
-        ? (siblings?.length ?? 0) - 1
-        : (siblings?.indexWhere((s) => s.id == node.id) ?? -1);
+    final parentKey = node.parentId ?? '__root__';
+    if (last) {
+      _ts.selectedChildIndex.remove(parentKey);
+      _ts.branchSelectionVersion++;
+      _ts.transitions.invalidateBranch();
+      return;
+    }
+    final pager = _ts.branchPagerForParent(parentKey);
+    final idx = pager?.siblingIds.indexOf(node.id) ?? -1;
     if (idx >= 0) {
       _ts.selectedChildIndex[parentKey] = idx;
+      _ts.branchSelectionVersion++;
+      _ts.transitions.invalidateBranch();
+    } else {
+      _ts.selectedChildIndex.remove(parentKey);
       _ts.branchSelectionVersion++;
       _ts.transitions.invalidateBranch();
     }
@@ -488,7 +501,7 @@ class ThreadController {
           if (_folio.isThreadStreaming(tid)) {
             unawaited(cancelStreamingFor(tid));
           }
-          if (_folio.sessionController.isStillOn(tid, gen)) {
+          if (_folio.threadActivationController.isStillOn(tid, gen)) {
             _folio.selectSiblingNodeById(parentUserId, previousNodeId);
           }
         },
@@ -590,7 +603,7 @@ class ThreadController {
     if (target == null) return;
     if (_ts.activeThread?.id != target.id) _ses.chatState.dictationSeq++;
     await _folio.guardVoid(() async {
-      await _folio.sessionController.activateThread(target);
+      await _folio.threadActivationController.activateThread(target);
       _folio.notify(
         StoreMask.threadSwitch |
             _folio.settingsController.dismissSettingsForChatMask(),
@@ -620,7 +633,7 @@ class ThreadController {
     if (_ses.disposed) return;
     _ts.upsertThread(created, reorder: true);
     final (_, health, stats) = await (
-      _folio.sessionController.activateThread(created),
+      _folio.threadActivationController.activateThread(created),
       _gw.getHealth(),
       _gw.getStorageStats(),
     ).wait;
@@ -656,7 +669,9 @@ class ThreadController {
       } else if (_ts.activeThread?.id == threadId) {
         await (_prefs.uiPrefs.newChatAfterDelete
             ? createNewFolio()
-            : _folio.sessionController.activateThread(_ts.threads.first));
+            : _folio.threadActivationController.activateThread(
+                _ts.threads.first,
+              ));
       }
       if (_ses.disposed) return;
       await refreshStorageHealth(_folio);
@@ -676,7 +691,7 @@ class ThreadController {
       ..openTabIds.clear()
       ..threads = const <EngineThread>[]
       ..activeThread = null
-      ..nodes = const <EngineNode>[]
+      ..renderProjection = EngineRenderProjection.empty
       ..activeTodos = const <EngineTodoItemRecord>[];
     _ses.activeThreadId = null;
     _folio.liveTurn.clear();
@@ -821,10 +836,7 @@ class ThreadController {
         content: content,
       );
       await _folio.reloadActiveNodes(active.id);
-      final loaded = _ts.nodes.where((n) => n.id == node.id).firstOrNull;
-      if (loaded != null) {
-        _folio.selectSiblingNodeById(_ts.parentKeyOf(loaded), loaded.id);
-      }
+      _selectBranchChild(node);
       _folio.showToast(L10nKey.toastVersionSaved);
       _folio.notify(StoreMask.thread);
     });
@@ -977,7 +989,7 @@ class ThreadController {
           if (n.id != nodeId) n,
       ];
     } else if (!_ts.pinnedNodesCache.any((n) => n.id == nodeId)) {
-      if (_ts.nodes.where((n) => n.id == nodeId).firstOrNull case final n?) {
+      if (_ts.nodeById(nodeId) case final n?) {
         _ts.pinnedNodesCache = [..._ts.pinnedNodesCache, n];
       }
     }
@@ -1385,7 +1397,7 @@ class ThreadController {
     );
     if (_ses.disposed) return false;
     _ts.upsertThread(created, reorder: true);
-    await _folio.sessionController.activateThread(created);
+    await _folio.threadActivationController.activateThread(created);
     if (_ses.disposed) return false;
     await _refreshContextBreakdownNow(created.id);
     _folio.showToast(L10nKey.toastResumedFromSummary);
@@ -1396,13 +1408,42 @@ class ThreadController {
   // --- Branch Focus, Checkpoints & Rewind ---
 
   void focusBranchNode(String targetNodeId) {
-    final byId = <String, EngineNode>{for (final n in _ts.nodes) n.id: n};
-    final grouped = _ts.childrenByParent;
+    for (final row in _ts.renderProjection.rows) {
+      final pager = row.branchPager;
+      if (pager == null) continue;
+      final idx = pager.siblingIds.indexOf(targetNodeId);
+      if (idx >= 0) {
+        _ts.selectedChildIndex[pager.parentKey] = idx;
+        _ts.branchSelectionVersion++;
+        _ts.transitions.invalidateBranch();
+        _folio.notify(StoreMask.threadCtx);
+        return;
+      }
+    }
+    unawaited(_focusBranchNodeFromEngine(targetNodeId));
+  }
+
+  Future<void> _focusBranchNodeFromEngine(String targetNodeId) async {
+    final tid = _ts.activeThread?.id;
+    if (tid == null) return;
+    final all = await _gw.listNodes(tid);
+    if (_ses.disposed || _ts.activeThread?.id != tid) return;
+    final byId = <String, EngineNode>{for (final n in all) n.id: n};
+    final grouped = <String, List<EngineNode>>{};
+    for (final n in all) {
+      final key = n.parentId != null && byId.containsKey(n.parentId)
+          ? n.parentId!
+          : '__root__';
+      (grouped[key] ??= <EngineNode>[]).add(n);
+    }
     var cursor = byId[targetNodeId];
     var guard = 0;
-    while (cursor != null && guard < _ts.nodes.length + 1) {
+    while (cursor != null && guard < all.length + 1) {
       guard++;
-      final parentKey = _ts.parentKeyOf(cursor);
+      final parentKey =
+          cursor.parentId != null && byId.containsKey(cursor.parentId)
+          ? cursor.parentId!
+          : '__root__';
       final siblings = grouped[parentKey];
       if (siblings != null) {
         final idx = siblings.indexWhere((s) => s.id == cursor!.id);
@@ -1415,7 +1456,6 @@ class ThreadController {
       cursor = cursor.parentId != null ? byId[cursor.parentId!] : null;
     }
     _folio.notify(StoreMask.threadCtx);
-    unawaited(refreshTodos());
   }
 
   Future<String?> loadCheckpointDiff(String checkpointId) {
@@ -1447,9 +1487,10 @@ class ThreadController {
     if (active == null || _ses.disposed) return;
     _ts.checkpoints = await _gw.listCheckpoints(active.id);
     if (res.conversationRewound) {
-      _ts.nodes = await _gw.listNodes(active.id);
+      _ts.selectedChildIndex.clear();
       _ts.branchSelectionVersion++;
       _ts.transitions.invalidateBranch();
+      await _folio.reloadActiveNodes(active.id);
     }
     await refreshTodos(notifyOnComplete: false);
     if (_ses.disposed) return;
@@ -1462,13 +1503,13 @@ class ThreadController {
   Future<void> revealNode(String threadId, String nodeId) async {
     if (_ts.activeThread?.id != threadId) await selectThread(threadId);
     if (_ts.activeThread?.id != threadId) return;
-    if (!_ts.nodes.any((n) => n.id == nodeId)) {
+    if (!_ts.hasNodeId(nodeId)) {
       await _jumpToNodeWindow(threadId, nodeId);
       if (_ts.activeThread?.id != threadId) return;
     }
-    if (!_ts.nodes.any((n) => n.id == nodeId)) return;
-    if (!_folio.visibleBranchNodes.any((n) => n.id == nodeId)) {
-      focusBranchNode(nodeId);
+    if (!_ts.hasNodeId(nodeId)) {
+      await _focusBranchNodeFromEngine(nodeId);
+      if (_ts.activeThread?.id != threadId) return;
     }
     _folio.revealRequest
       ..value = null
@@ -1490,11 +1531,29 @@ class ThreadController {
     }
     final hasEarlier = window.indexWhere((n) => n.id == nodeId) > kJumpBefore;
     final trimmed = hasEarlier ? window.sublist(1) : window;
-    _ts.nodes = ThreadStore.mergeNodeWindow(_ts.nodes, trimmed);
-    _ts.hasEarlierNodes = hasEarlier;
-    _ts.selectedChildIndex.remove('__root__');
-    _ts.branchSelectionVersion++;
+    final overlapsExisting = trimmed.any((n) => _ts.hasNodeId(n.id));
+    final String? fromNodeId;
+    final int nextLimit;
+    if (overlapsExisting) {
+      final newCount = trimmed.where((n) => !_ts.hasNodeId(n.id)).length;
+      nextLimit = _ts.renderProjection.rows.length + newCount;
+      fromNodeId = _ts.hasNodeId(trimmed.first.id)
+          ? _ts.oldestLoadedNodeId
+          : trimmed.first.id;
+    } else {
+      nextLimit = trimmed.length;
+      fromNodeId = trimmed.first.id;
+    }
+    _ts
+      ..selectedChildIndex.remove('__root__')
+      ..branchSelectionVersion += 1
+      ..activeWindowLimit = nextLimit;
     if (!hasEarlier) _ts.partialThreadSpendMicros = null;
+    await loadEarlierRenderProjectionPage(
+      _folio,
+      fromNodeId: fromNodeId,
+      limit: nextLimit,
+    );
     _folio.notify(StoreMask.thread);
   });
 

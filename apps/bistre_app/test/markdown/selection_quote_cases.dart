@@ -119,7 +119,7 @@ void registerSelectionQuoteCases() {
           defaultThreadTitle: 'New chat',
         );
         addTearDown(ctrl.dispose);
-        await ctrl.bootstrap('/tmp/bistre-quote-test');
+        await ctrl.lifecycleController.bootstrap('/tmp/bistre-quote-test');
 
         final longPassage =
             'Line one ${'alpha ' * 20}\r\nLine two ${'beta ' * 10}';

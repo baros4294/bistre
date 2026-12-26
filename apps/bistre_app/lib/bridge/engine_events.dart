@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'api.dart' as frb;
 import 'engine_event_decoder.dart';
@@ -38,8 +39,20 @@ sealed class BistreEvent {
       delta: frame.text,
     ),
     3 => const EventsLaggedEvent(),
+    4 => _decodeBinaryEvent(frame.payload),
     _ => _decodeJsonEvent(frame.text),
   };
+
+  static BistreEvent _decodeBinaryEvent(Uint8List? bytes) {
+    if (bytes == null || bytes.isEmpty) {
+      return const UnknownEngineEvent('malformed_binary');
+    }
+    try {
+      return decodeEngineEventBin(bytes);
+    } on FormatException {
+      return const UnknownEngineEvent('malformed_binary');
+    }
+  }
 
   static BistreEvent _decodeJsonEvent(String raw) {
     try {

@@ -264,7 +264,7 @@ void registerControlContrastCases() {
           ctrl.dispose();
           await gw.shutdown();
         });
-        await ctrl.bootstrap('memory');
+        await ctrl.lifecycleController.bootstrap('memory');
         await ctrl.selectThread(th.id);
 
         for (final theme in _allResolvedThemes()) {
@@ -302,12 +302,22 @@ void registerControlContrastCases() {
             of: find.byType(FolioComposer),
             matching: _boxMatching((b) => b.borderRadius == BistreRadius.sheet),
           );
-          _expectTokenContrast(
-            (_boxOf(tester, composerFrame).border! as Border).top.color,
-            theme.borderControl,
-            theme.bgCanvas,
-            'unfocused FolioComposer border',
-          );
+          final composerBox = _boxOf(tester, composerFrame);
+          if (theme.reducedEffects) {
+            _expectTokenContrast(
+              (composerBox.border! as Border).top.color,
+              theme.borderControl,
+              theme.bgCanvas,
+              'unfocused FolioComposer border',
+            );
+            expect(composerBox.boxShadow, isEmpty);
+          } else {
+            expect(
+              (composerBox.border! as Border).top.color,
+              theme.borderHairline,
+            );
+            expect(composerBox.boxShadow, isNotEmpty);
+          }
           final compareFrame = find.descendant(
             of: find.byType(InlineBranchCompareCard),
             matching: _boxMatching(

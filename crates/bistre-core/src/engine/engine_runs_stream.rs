@@ -5,9 +5,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
-use bistre_protocol::{
-    BistreError, BistreResult, SpendPurpose, TrustPreset, UsageMetrics, lock_or_recover,
-};
+use bistre_protocol::{BistreError, BistreResult, TrustPreset, lock_or_recover};
 use bistre_storage::wal_maintenance::{ChunkKind, StagedChunkWrite, WAL_FLUSH_BYTES_HARD};
 
 use super::engine_runs::{DurableRun, PreparedStep};
@@ -16,8 +14,7 @@ use crate::engine::run_machine::interpreter::compute_retry_backoff;
 use crate::engine::run_machine::{RunEvent, RunMachineState};
 use crate::engine::stream_stitch::HopLeadingEdgeBuffer;
 use crate::events::{emit, note_write};
-use crate::turn_context::{DELTA_FRAME, emit_delta, reserve_paid_request};
-use crate::wallet::SpendReservation;
+use crate::turn_context::{DELTA_FRAME, emit_delta};
 use crate::{Arc, EngineEvent, providers};
 use bistre_protocol::run_machine::IncompleteReason;
 
@@ -191,30 +188,6 @@ impl DurableRun<'_> {
         }
     }
 
-    async fn reserve_gemini_hop_budget(
-        &self,
-        step: &PreparedStep,
-        hop_reservations: &Mutex<Vec<SpendReservation>>,
-    ) -> BistreResult<()> {
-        if self.is_local {
-            return Ok(());
-        }
-        let (r, _) = reserve_paid_request(
-            self.storage,
-            self.services,
-            self.thread_id,
-            self.provider,
-            &step.prov_adv,
-            self.model,
-            crate::turn_context::PromptBudget::Prompt(&step.effective_system_prompt),
-            &step.history,
-            SpendPurpose::Chat,
-        )
-        .await?;
-        lock_or_recover(hop_reservations, "gemini_hop_reservations").push(r);
-        Ok(())
-    }
-
     async fn drive_stream_with_flushes<Fut>(
         &self,
         stream: Fut,
@@ -243,7 +216,6 @@ impl DurableRun<'_> {
         let step_started = Instant::now();
         let pending_delta = Mutex::new(String::new());
         let pending_thinking = Mutex::new(String::new());
-        let hop_reservations = Mutex::new(Vec::<SpendReservation>::new());
         let edge_buf = Mutex::new(match (step.hop_is_continuation, &self.accumulated_res) {
             (true, Some(acc)) => HopLeadingEdgeBuffer::for_continuation(&acc.full_text),
             _ => HopLeadingEdgeBuffer::passthrough(),
@@ -285,20 +257,21 @@ impl DurableRun<'_> {
         } else {
             let step_ref: &PreparedStep = step;
             let stream_opts = self.build_stream_options(step_ref, request_id, &transient_shots);
-            let stream = providers::stream_completion_with_hop_guard(
-                &self.services.http,
-                self.provider,
-                self.keys,
-                self.model,
-                &step_ref.effective_system_prompt,
-                &step_ref.history,
-                step_ref.step_gen_params.clone(),
-                Some(&self.services.data_dir),
-                &stream_opts,
-                self.cancel_flag,
+            let stream = providers::stream_completion(
+                providers::StreamCompletionRequest {
+                    client: &self.services.http,
+                    provider: self.provider,
+                    keys: self.keys,
+                    model: self.model,
+                    system_prompt: &step_ref.effective_system_prompt,
+                    history: &step_ref.history,
+                    gen_params: step_ref.step_gen_params.clone(),
+                    data_dir: Some(&self.services.data_dir),
+                    options: &stream_opts,
+                    cancel_flag: self.cancel_flag,
+                },
                 on_text,
                 on_thinking,
-                |_usage: UsageMetrics| self.reserve_gemini_hop_budget(step_ref, &hop_reservations),
             );
             self.drive_stream_with_flushes(stream, &pending_delta, &pending_thinking)
                 .await
@@ -308,8 +281,6 @@ impl DurableRun<'_> {
             self.push_stream_chunk(ChunkKind::Text, &rem_edge, &pending_delta);
         }
         self.flush_wal_tail(&pending_delta, &pending_thinking).await;
-        step.extra_reservations
-            .extend(lock_or_recover(&hop_reservations, "gemini_hop_reservations").drain(..));
         let elapsed_ms = i64::try_from(step_started.elapsed().as_millis()).unwrap_or(i64::MAX);
         (outcome, elapsed_ms)
     }
@@ -322,7 +293,7 @@ impl DurableRun<'_> {
         err: BistreError,
     ) -> RunEvent {
         drop(step.reservation.take());
-        step.extra_reservations.clear();
+        drop(step.surcharge_reservation.take());
         if !self.cancel_flag.load(Ordering::SeqCst)
             && err.key == bistre_protocol::DiagnosticKey::ProviderContextOverflow
             && self.overflow_compacted_step != Some(state.step_index)

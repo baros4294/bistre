@@ -105,7 +105,7 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
 
             ToolActivityEntry? awaiting;
             ToolActivityEntry? runningTool;
-            for (final t in ctrl.toolActivities) {
+            for (final t in ctrl.toolApprovalController.toolActivities) {
               if (awaiting == null && t.status == 'awaiting_approval') {
                 awaiting = t;
               } else if (t.status == 'running') {

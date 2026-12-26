@@ -77,7 +77,7 @@ void registerSettingsControlSemanticsTests() {
           });
         final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Chat');
         addTearDown(ctrl.dispose);
-        await ctrl.bootstrap('memory');
+        await ctrl.lifecycleController.bootstrap('memory');
         await ctrl.setWorkspaceRootPath('/ws');
         await ctrl.refreshMemorySkillsAndCron();
 
@@ -163,7 +163,7 @@ void registerSettingsControlSemanticsTests() {
           });
         final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Chat');
         addTearDown(ctrl.dispose);
-        await ctrl.bootstrap('memory');
+        await ctrl.lifecycleController.bootstrap('memory');
 
         for (final locale in const ['en', 'ar', 'vi']) {
           final l10n = await pumpFresh(

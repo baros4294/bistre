@@ -321,7 +321,7 @@ fn fold_active_branch_with_budget(
         &active,
         &budget,
         pinned_node.as_ref(),
-        &default_dag_node_tokens,
+        default_dag_node_tokens,
     ) else {
         return Ok(None);
     };
@@ -341,7 +341,7 @@ fn fold_active_branch_with_budget(
         &mut dag,
         &req,
         deterministic_fold_summary,
-        &default_dag_node_tokens,
+        default_dag_node_tokens,
     )?
     else {
         return Ok(None);

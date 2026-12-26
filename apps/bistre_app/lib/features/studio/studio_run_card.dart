@@ -70,7 +70,10 @@ Widget buildStudioRunCard(
     primary: !confirm,
     compact: true,
     onPressed: () => unawaited(
-      controller.resolveIndeterminateRun(run.id, confirmCompleted: confirm),
+      controller.agentRunController.resolveIndeterminateRun(
+        run.id,
+        confirmCompleted: confirm,
+      ),
     ),
   ).exp;
   final canOpen = run.threadId.isNotEmpty;

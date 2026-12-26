@@ -73,14 +73,14 @@ pub(crate) enum StreamEnd {
 
 /// What a listener was started from; a change (including token rotation epoch) starts a
 /// new one.
-fn fingerprint(server: &McpServerConfig, bearer: Option<&str>) -> String {
-    serde_json::json!([
+fn fingerprint(server: &McpServerConfig, bearer: Option<&str>) -> BistreResult<String> {
+    Ok(serde_json::json!([
         server.id,
         server.url,
-        crate::mcp_refresh::auth_context(bearer),
+        crate::mcp_refresh::auth_context(bearer)?,
         auth_epoch(&server.id)
     ])
-    .to_string()
+    .to_string())
 }
 
 /// Keeps one listener per server in `servers` that is HTTP and was last reached as
@@ -98,7 +98,12 @@ pub(crate) fn keep_listening(
         if server.transport.eq_ignore_ascii_case("stdio") || !modern {
             continue;
         }
-        let print = fingerprint(&server, bearer.as_deref());
+        let Some(print) = crate::events::ok_or_warn(
+            fingerprint(&server, bearer.as_deref()),
+            "mcp listen auth_context key unavailable; skipping listener",
+        ) else {
+            continue;
+        };
         wanted.insert(server.id.clone());
         let already_declined = lock_or_recover(&DECLINED, "mcp_listen_declined")
             .get(&server.id)

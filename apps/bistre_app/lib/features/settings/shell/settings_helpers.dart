@@ -9,6 +9,7 @@ import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -422,19 +423,29 @@ mixin SettingsHubMixin<W extends StatefulWidget, P>
     required List<Widget> children,
     double top = 22,
     double bottom = 36,
-  }) => SettingsScrollAnchorHost(
-    controller: hubScroll,
-    child: ScrollEdgeFade(
-      fadeColor: BistreTheme.of(context).bgCanvas,
-      child: SingleChildScrollView(
-        controller: hubScroll,
-        padding: settingsPagePadding(context, top: top, bottom: bottom),
-        child: bistreColumn(children, spacing: BistreSpacing.s16, max: true)
-            .constrain(maxWidth: settingsContentMaxWidth(context))
-            .align(AlignmentDirectional.topStart),
+  }) {
+    return SettingsScrollAnchorHost(
+      controller: hubScroll,
+      child: ScrollEdgeFade(
+        fadeColor: BistreTheme.of(context).bgCanvas,
+        child: SingleChildScrollView(
+          controller: hubScroll,
+          padding: settingsPagePadding(context, top: top, bottom: bottom),
+          child:
+              bistreColumn(
+                    children,
+                    spacing:
+                        isPhoneWidth(context) || textScaleOf(context) >= 1.5
+                        ? 14.0
+                        : 20.0,
+                    max: true,
+                  )
+                  .constrain(maxWidth: settingsContentMaxWidth(context))
+                  .align(AlignmentDirectional.topStart),
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   Widget buildHubPageView(
     BuildContext context, {

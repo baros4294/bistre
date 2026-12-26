@@ -9,44 +9,66 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/font_manager.dart';
 import '../../../platform/host_memory.dart';
 import '../../../platform/pasted_file_staging.dart';
-import '../../../platform/power_guard_host.dart';
 import '../../chat/composer/media_options_control.dart';
-import '../../chat/timeline/tool_timeline_view.dart';
+import 'agent_run_controller.dart';
+import 'attachment_controller.dart';
 import 'catalog_controller.dart';
+import 'engine_event_controller.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
-import 'session_controller.dart';
+import 'host_handoff_controller.dart';
+import 'session_lifecycle_controller.dart';
+import 'session_ops_controller.dart';
 import 'session_store.dart';
 import 'settings_controller.dart';
 import 'stores/render_projection_sync.dart';
+import 'thread_activation_controller.dart';
 import 'thread_controller.dart';
 import 'thread_store.dart';
+import 'tool_approval_controller.dart';
+import 'voice_controller.dart';
 
 export '../chrome/shell_search_coordinator.dart' show InlineFindMatch;
 export '../chrome/shortcut_combo.dart' show ShortcutActionSpec;
+export 'agent_run_controller.dart';
 export 'assistant_tool_config.dart';
+export 'attachment_controller.dart';
 export 'catalog_controller.dart';
 export 'catalog_store.dart';
+export 'engine_event_controller.dart';
 export 'folio_controller_models.dart';
+export 'host_handoff_controller.dart';
 export 'kv_persistence_helper.dart' show handleKeyboardImageInsertion;
 export 'media_voice_store.dart';
-export 'session_controller.dart';
+export 'session_lifecycle_controller.dart';
+export 'session_ops_controller.dart';
 export 'session_store.dart';
 export 'settings_controller.dart';
 export 'shell_state_adapter.dart';
 export 'store_routing.dart' show ShellStoreBindings, StoreMask;
+export 'thread_activation_controller.dart';
 export 'thread_controller.dart';
 export 'thread_store.dart';
+export 'tool_approval_controller.dart';
 export 'ui_display_prefs.dart';
 export 'ui_prefs_store.dart';
+export 'voice_controller.dart';
 
 /// Pure `ChangeNotifier` state coordinator for Bistre's native desktop & mobile UI.
 ///
-/// Domain operations are decomposed into four direct controllers:
+/// Domain operations are decomposed into focused single-responsibility controllers:
 /// - [threadController] ([ThreadController]): threads, chat messages, branching, search, workspace, export
 /// - [catalogController] ([CatalogController]): providers, model catalog, assistants, skills, MCP, memory, cron, OTA
 /// - [settingsController] ([SettingsController]): settings, appearance, fonts, shortcuts, navigation, modals, workbench
-/// - [sessionController] ([SessionController]): boot/shutdown, event bus, agent runs, steering, attachments, voice/media
+/// - [lifecycleController] ([SessionLifecycleController]): boot, reconnect, safe mode, post-boot hydration, shutdown
+/// - [hostHandoffController] ([HostHandoffController]): host handoffs and Android power/background service sync
+/// - [engineEventController] ([EngineEventController]): engine event bus subscriptions, reconnect, and dispatch
+/// - [threadActivationController] ([ThreadActivationController]): thread activation, render projection commit, post-run refresh
+/// - [agentRunController] ([AgentRunController]): live agent runs, streaming turn buffers, unread-done tracking
+/// - [toolApprovalController] ([ToolApprovalController]): tool activity timeline and approval handling
+/// - [sessionOpsController] ([SessionOpsController]): steering queue, background tasks, chat action state, debug logs
+/// - [attachmentController] ([AttachmentController]): composer attachments and staged pasted files
+/// - [voiceController] ([VoiceController]): dictation, read-aloud TTS, and Live Voice sessions
 ///
 /// All persistence, OS secret vault operations, HTTP streaming, FTS5 search,
 /// OTA, and settings delegate directly to [BistreEngineGateway] with zero undo queues.
@@ -64,7 +86,24 @@ class FolioController extends FolioControllerBase {
   late final ThreadController threadController = ThreadController(this);
   late final CatalogController catalogController = CatalogController(this);
   late final SettingsController settingsController = SettingsController(this);
-  late final SessionController sessionController = SessionController(this);
+  late final SessionLifecycleController lifecycleController =
+      SessionLifecycleController(this);
+  late final HostHandoffController hostHandoffController =
+      HostHandoffController(this);
+  late final EngineEventController engineEventController =
+      EngineEventController(this);
+  late final ThreadActivationController threadActivationController =
+      ThreadActivationController(this);
+  late final AgentRunController agentRunController = AgentRunController(this);
+  late final ToolApprovalController toolApprovalController =
+      ToolApprovalController(this);
+  late final SessionOpsController sessionOpsController = SessionOpsController(
+    this,
+  );
+  late final AttachmentController attachmentController = AttachmentController(
+    this,
+  );
+  late final VoiceController voiceController = VoiceController(this);
 
   static const Duration searchDebounce = ThreadStore.searchDebounce;
 
@@ -175,7 +214,7 @@ class FolioController extends FolioControllerBase {
   Set<String> get disabledThinkingLevels => prefs.disabledThinkingLevels;
   bool get hasEarlierNodes => threadStore.hasEarlierNodes;
   @visibleForTesting
-  int get debugBranchIndexBuilds => threadStore.branchIndexBuilds;
+  int get debugBranchIndexBuilds => 0;
   String? assistantNameFor(String assistantId) =>
       catalog.assistants.where((a) => a.id == assistantId).firstOrNull?.name;
   bool isDefaultThreadTitle(String title) =>
@@ -296,28 +335,31 @@ class FolioController extends FolioControllerBase {
   }
 
   BranchSlotInfo? branchInfoFor(EngineNode node) {
-    final pk = threadStore.parentKeyOf(node);
-    if (pk == '__root__' && threadStore.hasEarlierNodes) return null;
-    final siblings = threadStore.childrenByParent[pk];
-    if (siblings == null || siblings.length <= 1) return null;
-    final idx = siblings.indexWhere((n) => n.id == node.id);
-    return idx < 0
-        ? null
-        : BranchSlotInfo(parentKey: pk, index: idx, total: siblings.length);
+    final pager = threadStore.branchPagerForNode(node.id);
+    if (pager == null || pager.total <= 1) return null;
+    return BranchSlotInfo(
+      parentKey: pager.parentKey,
+      index: pager.index,
+      total: pager.total,
+    );
+  }
+
+  @override
+  void onBranchProjectionSynced() {
+    unawaited(threadController.refreshTodos());
   }
 
   void selectSiblingBranch(String parentKey, int delta) {
-    final siblings = threadStore.childrenByParent[parentKey];
-    if (siblings == null || siblings.length <= 1) return;
-    final cur =
-        threadStore.selectedChildIndex[parentKey] ?? (siblings.length - 1);
+    final pager = threadStore.branchPagerForParent(parentKey);
+    if (pager == null || pager.total <= 1) return;
+    final cur = threadStore.selectedChildIndex[parentKey] ?? pager.index;
     selectSiblingBranchIndex(parentKey, cur + delta);
   }
 
   void selectSiblingBranchIndex(String parentKey, int index) {
-    final siblings = threadStore.childrenByParent[parentKey];
-    if (siblings == null || siblings.length <= 1) return;
-    final clamped = index.clamp(0, siblings.length - 1);
+    final pager = threadStore.branchPagerForParent(parentKey);
+    if (pager == null || pager.total <= 1) return;
+    final clamped = index.clamp(0, pager.total - 1);
     threadStore.selectedChildIndex[parentKey] = clamped;
     if (threadStore.compareSiblingIndex[parentKey] == clamped) {
       threadStore.compareSiblingIndex[parentKey] = clamped > 0
@@ -327,26 +369,64 @@ class FolioController extends FolioControllerBase {
     threadStore.branchSelectionVersion++;
     threadStore.transitions.invalidateBranch();
     notify(StoreMask.thread);
-    unawaited(threadController.refreshTodos());
   }
 
-  List<EngineNode> siblingNodesFor(String parentKey) =>
-      threadStore.childrenByParent[parentKey] ?? const <EngineNode>[];
-
-  int descendantCountFor(String rootNodeId) {
-    final children = threadStore.childrenByParent;
-    var count = 0;
-    final stack = <String>[rootNodeId];
-    final visited = <String>{};
-    while (stack.isNotEmpty && count < 512) {
-      final id = stack.removeLast();
-      if (!visited.add(id)) continue;
-      count++;
-      for (final child in children[id] ?? const <EngineNode>[]) {
-        stack.add(child.id);
-      }
+  List<EngineNode> siblingNodesFor(String parentKey) {
+    final cached = threadStore.compareSiblingsByParent[parentKey];
+    if (cached != null) return cached;
+    final pager = threadStore.branchPagerForParent(parentKey);
+    if (pager == null || pager.siblingIds.length <= 1) {
+      return const <EngineNode>[];
     }
-    return count;
+    unawaited(_hydrateCompareSiblings(parentKey));
+    final tid = threadStore.activeThread?.id ?? '';
+    return [
+      for (final id in pager.siblingIds)
+        threadStore.nodeById(id) ??
+            EngineNode(
+              id: id,
+              threadId: tid,
+              parentId: parentKey == '__root__' ? null : parentKey,
+              role: 'assistant',
+              content: '',
+              createdAtMs: 0,
+            ),
+    ];
+  }
+
+  int descendantCountFor(String rootNodeId) =>
+      threadStore.compareDescendantsById[rootNodeId] ?? 1;
+
+  Future<void> _hydrateCompareSiblings(String parentKey) async {
+    final tid = threadStore.activeThread?.id;
+    if (tid == null) return;
+    final all = await gateway.listNodes(tid);
+    if (session.disposed || threadStore.activeThread?.id != tid) return;
+    final loaded = <String>{for (final n in all) n.id};
+    final byParent = <String, List<EngineNode>>{};
+    for (final n in all) {
+      final k = n.parentId != null && loaded.contains(n.parentId)
+          ? n.parentId!
+          : '__root__';
+      (byParent[k] ??= <EngineNode>[]).add(n);
+    }
+    final siblings = byParent[parentKey] ?? const <EngineNode>[];
+    threadStore.compareSiblingsByParent[parentKey] = siblings;
+    for (final s in siblings) {
+      var count = 0;
+      final stack = <String>[s.id];
+      final visited = <String>{};
+      while (stack.isNotEmpty && count < 512) {
+        final id = stack.removeLast();
+        if (!visited.add(id)) continue;
+        count++;
+        for (final child in byParent[id] ?? const <EngineNode>[]) {
+          stack.add(child.id);
+        }
+      }
+      threadStore.compareDescendantsById[s.id] = count;
+    }
+    notify(StoreMask.thread);
   }
 
   bool isComparingBranch(String parentKey) =>
@@ -356,22 +436,31 @@ class FolioController extends FolioControllerBase {
       threadStore.compareSiblingIndex[parentKey];
 
   void toggleBranchCompare(String parentKey) {
-    final siblings = threadStore.childrenByParent[parentKey];
-    if (siblings == null || siblings.length <= 1) return;
-    if (!threadStore.comparingBranchParents.remove(parentKey)) {
+    final pager = threadStore.branchPagerForParent(parentKey);
+    if (pager == null || pager.total <= 1) return;
+    if (threadStore.comparingBranchParents.remove(parentKey)) {
+      threadStore.compareSiblingsByParent.remove(parentKey);
+      if (threadStore.comparingBranchParents.isEmpty) {
+        threadStore.compareDescendantsById.clear();
+      }
+    } else {
       threadStore.comparingBranchParents.add(parentKey);
+      unawaited(_hydrateCompareSiblings(parentKey));
     }
     notify(StoreMask.thread);
   }
 
   void setCompareBranchIndex(String parentKey, int index) {
-    final siblings = threadStore.childrenByParent[parentKey];
-    if (siblings == null || siblings.length <= 1) return;
+    final pager = threadStore.branchPagerForParent(parentKey);
+    if (pager == null || pager.total <= 1) return;
     threadStore.compareSiblingIndex[parentKey] = index.clamp(
       0,
-      siblings.length - 1,
+      pager.total - 1,
     );
     threadStore.comparingBranchParents.add(parentKey);
+    if (!threadStore.compareSiblingsByParent.containsKey(parentKey)) {
+      unawaited(_hydrateCompareSiblings(parentKey));
+    }
     notify(StoreMask.thread);
   }
 
@@ -406,15 +495,13 @@ class FolioController extends FolioControllerBase {
   }
 
   void selectSiblingNodeById(String parentKey, String nodeId) {
-    final siblings = threadStore.childrenByParent[parentKey];
-    if (siblings == null) return;
-    final idx = siblings.indexWhere((n) => n.id == nodeId);
+    final pager = threadStore.branchPagerForParent(parentKey);
+    final idx = pager?.siblingIds.indexOf(nodeId) ?? -1;
     if (idx < 0) return;
     threadStore.selectedChildIndex[parentKey] = idx;
     threadStore.branchSelectionVersion++;
     threadStore.transitions.invalidateBranch();
     notify(StoreMask.threadCtx);
-    unawaited(threadController.refreshTodos());
   }
 
   int? get activeContextLimitOrFetch {
@@ -488,7 +575,7 @@ class FolioController extends FolioControllerBase {
       gateway.listAgentRuns(limit: SessionStore.kAgentRunsPageLimit),
     ).wait;
     if (session.disposed) return false;
-    final activeChanged = sessionController.applyRunsSnapshot(
+    final activeChanged = agentRunController.applyRunsSnapshot(
       active,
       recent,
       snapshotSeq: snapshotSeq,
@@ -552,19 +639,27 @@ class FolioController extends FolioControllerBase {
 
   @override
   Future<void> reloadActiveNodes(String threadId) async {
-    final page = await loadNodes(threadId, keep: threadStore.nodes.length);
-    final spend = page.earlier
+    final proj = await gateway.getThreadRenderProjection(
+      EngineRenderProjectionRequest(
+        threadId: threadId,
+        selectedChildren: Map<String, int>.of(threadStore.selectedChildIndex),
+        showThinkingCards: prefs.uiPrefs.showThinkingCards,
+        showToolCards: prefs.uiPrefs.showToolCards,
+        isStreaming: isThreadStreaming(threadId),
+        limit: threadStore.activeWindowLimit,
+      ),
+    );
+    final spend = proj.hasEarlier
         ? await gateway.getThreadSpendMicros(threadId)
         : null;
     if (threadStore.activeThread?.id != threadId) return;
-    threadStore.nodes = threadStore.visibleNodesFor(threadId, page.nodes);
-    threadStore.hasEarlierNodes = page.earlier;
+    seedThreadRenderProjection(this, threadId, proj);
     threadStore.partialThreadSpendMicros = spend;
   }
 
   Future<bool> loadEarlierNodes() async {
     final thread = threadStore.activeThread?.id;
-    final anchor = threadStore.nodes.firstOrNull?.id;
+    final anchor = threadStore.oldestLoadedNodeId;
     if (thread == null ||
         anchor == null ||
         !threadStore.hasEarlierNodes ||
@@ -580,19 +675,26 @@ class FolioController extends FolioControllerBase {
           limit: kFeedPage + 1,
         );
         if (threadStore.activeThread?.id != thread ||
-            threadStore.nodes.firstOrNull?.id != anchor) {
+            threadStore.oldestLoadedNodeId != anchor) {
           return false;
         }
         final more = page.length > kFeedPage;
+        final trimmed = more ? page.sublist(1) : page;
+        if (trimmed.isEmpty) return false;
+        final prevLimit = threadStore.activeWindowLimit;
         threadStore
-          ..nodes = [...(more ? page.sublist(1) : page), ...threadStore.nodes]
-          ..hasEarlierNodes = more
+          ..activeWindowLimit = prevLimit + trimmed.length
           ..selectedChildIndex.remove('__root__')
           ..branchSelectionVersion += 1;
-        if (!more) threadStore.partialThreadSpendMicros = null;
-        await loadEarlierRenderProjectionPage(this);
+        await loadEarlierRenderProjectionPage(
+          this,
+          fromNodeId: trimmed.first.id,
+        );
+        if (!more) {
+          threadStore.partialThreadSpendMicros = null;
+        }
         notify(StoreMask.thread);
-        return page.isNotEmpty;
+        return true;
       });
     } finally {
       threadStore.loadingEarlierNodes = false;
@@ -676,50 +778,49 @@ class FolioController extends FolioControllerBase {
     super.dispose();
   }
 
-  // --- Base Contract Delegations to the 4 Focused Controllers ---
+  // --- Direct Store/ShellState Getters & Base Contract Implementations ---
+
+  BootState get bootState => session.bootState;
 
   @override
-  EngineProvider? get activeProvider => sessionController.activeProvider;
-  String get activeModelId => sessionController.activeModelId;
-  bool get androidKeepReadyInBackground =>
-      sessionController.androidKeepReadyInBackground;
-  AndroidPowerState get androidPowerState =>
-      sessionController.androidPowerState;
+  EngineProvider? get activeProvider {
+    ensureShellStateSynced();
+    final pid = shellState.current.activeProviderId;
+    if (pid == null) return null;
+    return catalog.providers.where((p) => p.id == pid).firstOrNull;
+  }
+
+  String get activeModelId {
+    ensureShellStateSynced();
+    return shellState.current.activeModelId;
+  }
+
+  String get activeProviderModelDisplay {
+    final p = activeProvider;
+    if (p == null || !p.isReady) return '';
+    final m = activeModelId;
+    return m.isEmpty ? p.name : m;
+  }
+
   List<EngineBackgroundTask> get backgroundTasks =>
-      sessionController.backgroundTasks;
-  bool get dictationPaused => sessionController.dictationPaused;
-  bool get liveVoiceHandsFree => sessionController.liveVoiceHandsFree;
+      session.chatState.backgroundTasks;
   @override
-  String? get lastDiagnosticDetail => sessionController.lastDiagnosticDetail;
+  String? get lastDiagnosticDetail =>
+      session.diagnosticFor(threadStore.activeThread?.id)?.detail;
   @override
-  List<ComposerAttachment> get attachments => sessionController.attachments;
+  List<ComposerAttachment> get attachments =>
+      media.attachmentsFor(threadStore.activeThread?.id);
   ({EngineProvider provider, String modelId})? get readAloudModel =>
       catalogController.readAloudModel;
-  String get sideQuestion => sessionController.sideQuestion;
-  String? get sideAnswer => sessionController.sideAnswer;
+  String get sideQuestion => session.chatState.sideQuestion;
+  String? get sideAnswer => session.chatState.sideAnswer;
 
   @override
   void reconcileStagedAttachments() =>
-      sessionController.reconcileStagedAttachments();
-  void maybeEnsureSubagentRunsLoaded({bool forceRefresh = false}) =>
-      sessionController.maybeEnsureSubagentRunsLoaded(
-        forceRefresh: forceRefresh,
-      );
-  Future<void> activateThread(
-    EngineThread thread, {
-    bool deferExtras = false,
-    EngineBootSnapshot? snapshot,
-  }) => sessionController.activateThread(
-    thread,
-    deferExtras: deferExtras,
-    snapshot: snapshot,
-  );
-  void handleEngineEvent(BistreEvent event) =>
-      sessionController.handleEngineEvent(event);
+      attachmentController.reconcileStagedAttachments();
   @override
   bool isStillOn(String threadId, int generation) =>
-      sessionController.isStillOn(threadId, generation);
-  Future<void> refreshRunsAndPower() => sessionController.refreshRunsAndPower();
+      threadActivationController.isStillOn(threadId, generation);
   Future<void> selectThread(String threadId) =>
       threadController.selectThread(threadId);
   Future<void> createNewFolio({
@@ -731,54 +832,8 @@ class FolioController extends FolioControllerBase {
     assistantId: assistantId,
     projectId: projectId,
   );
-  Future<bool> enqueueSteeringMessage(
-    String text, {
-    String lane = 'steer',
-    List<EngineAttachmentInput> attachments = const <EngineAttachmentInput>[],
-    List<EngineResolvedContextItem> contextItems =
-        const <EngineResolvedContextItem>[],
-  }) => sessionController.enqueueSteeringMessage(
-    text,
-    lane: lane,
-    attachments: attachments,
-    contextItems: contextItems,
-  );
   void restoreSteeringAttachments(List<EngineNodeAttachment> items) =>
       threadController.restoreSteeringAttachments(items);
-  Future<void> reloadSteering(String tid, {L10nKey? toast}) =>
-      sessionController.reloadSteering(tid, toast: toast);
-  Future<void> markThreadViewed(String threadId, {int? historyRev}) =>
-      sessionController.markThreadViewed(threadId, historyRev: historyRev);
-  Future<void> restoreUnreadDone() => sessionController.restoreUnreadDone();
-  Future<void> restorePendingApprovals() =>
-      sessionController.restorePendingApprovals();
-  Future<void> reconcileLiveRuns() => sessionController.reconcileLiveRuns();
-  Future<void> reconcileAfterReconnect() =>
-      sessionController.reconcileAfterReconnect();
-  Future<void> syncAndroidService() => sessionController.syncAndroidService();
-  void attachLocalFile(String path, {String? threadId, String? displayName}) =>
-      sessionController.attachLocalFile(
-        path,
-        threadId: threadId,
-        displayName: displayName,
-      );
-  void swapLiveTurnFor(String? previousThreadId, String nextThreadId) =>
-      sessionController.swapLiveTurnFor(previousThreadId, nextThreadId);
-  void onRunStarted(String threadId, String nodeId) =>
-      sessionController.onRunStarted(threadId, nodeId);
-  void onStepCommitted(EngineNode node) =>
-      sessionController.onStepCommitted(node);
-  void onTextDelta(String threadId, String delta, String nodeId) =>
-      sessionController.onTextDelta(threadId, delta, nodeId);
-  void onThinkingDelta(String threadId, String delta, String nodeId) =>
-      sessionController.onThinkingDelta(threadId, delta, nodeId);
-  bool onRunFinished(
-    String threadId,
-    String nodeId, {
-    required bool cancelled,
-  }) => sessionController.onRunFinished(threadId, nodeId, cancelled: cancelled);
-  void recordToolActivityFor(ToolActivityEntry entry) =>
-      sessionController.recordToolActivityFor(entry);
   @override
   void showToast(
     L10nKey key, {
@@ -867,7 +922,6 @@ class FolioController extends FolioControllerBase {
   );
   @override
   Future<void> flushPendingDraft() => threadController.flushPendingDraft();
-  Future<void> shutdownEngine() => sessionController.shutdownEngine();
   Future<bool> submitPassage(String rawText, {String lane = 'steer'}) =>
       threadController.submitPassage(rawText, lane: lane);
   Future<void> regenerateFromAssistantNode(
@@ -910,30 +964,12 @@ class FolioController extends FolioControllerBase {
   void closeAttachmentPreview() => threadController.closeAttachmentPreview();
   void closePinnedPanel() => settingsController.closePinnedPanel();
   void closeTurnDetails() => threadController.closeTurnDetails();
-  Future<int> refreshChatActionState({
-    bool notifyOnComplete = true,
-    int? generation,
-  }) => sessionController.refreshChatActionState(
-    notifyOnComplete: notifyOnComplete,
-    generation: generation,
-  );
-  Future<int> refreshBackgroundTasks({
-    bool notifyOnComplete = true,
-    int? generation,
-  }) => sessionController.refreshBackgroundTasks(
-    notifyOnComplete: notifyOnComplete,
-    generation: generation,
-  );
-  Future<void> refreshAndroidHostStates() =>
-      sessionController.refreshAndroidHostStates();
   @override
   void recordUiLog(String level, String category, String message) =>
-      sessionController.recordUiLog(level, category, message);
+      sessionOpsController.recordUiLog(level, category, message);
   void insertDraftText(String text) => threadController.insertDraftText(text);
   void focusBranchNode(String targetNodeId) =>
       threadController.focusBranchNode(targetNodeId);
-  void recordToolActivity(ToolActivityEntry entry) =>
-      sessionController.recordToolActivity(entry);
   Future<int> refreshChatFiles({
     bool notifyOnComplete = true,
     int? generation,
@@ -985,14 +1021,4 @@ class FolioController extends FolioControllerBase {
   ) => catalogController.saveCachedModels(providerId, models);
   Future<void> loadAllAssistantTools() =>
       catalogController.loadAllAssistantTools();
-  void handleLiveVoiceStateEvent(LiveVoiceStateEvent event) =>
-      sessionController.handleLiveVoiceStateEvent(event);
-  void handleLiveVoiceTranscriptEvent(LiveVoiceTranscriptEvent event) =>
-      sessionController.handleLiveVoiceTranscriptEvent(event);
-  void handleLiveVoiceAudioEvent(LiveVoiceAudioEvent event) =>
-      sessionController.handleLiveVoiceAudioEvent(event);
-  void onToolActivityEvent(BistreEvent event) =>
-      sessionController.onToolActivityEvent(event);
-  Future<void> handleHostActionRequested(HostActionRequestedEvent event) =>
-      sessionController.handleHostActionRequested(event);
 }

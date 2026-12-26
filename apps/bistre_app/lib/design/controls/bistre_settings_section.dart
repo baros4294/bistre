@@ -76,7 +76,7 @@ Widget _buildSectionHeading(
     ),
     if (subtitle != null && subtitle.isNotEmpty)
       InkText.caption(subtitle, color: theme.inkMuted),
-  ], spacing: 3),
+  ], spacing: 2),
 );
 
 /// Spacious vertical settings card & section header enforcing consistent Studio Atelier rhythm.
@@ -138,14 +138,16 @@ Widget buildSliverSettingsSection(
   slivers: [
     if (title.isNotEmpty)
       SliverToBoxAdapter(
-        child: BistreSpacing.only(b: BistreSpacing.s12)
+        child: BistreSpacing.only(b: BistreSpacing.s8)
             .pad(_buildSectionHeading(theme, title, subtitle)),
       ),
     DecoratedSliver(
       decoration: bistreBox(
         color: theme.bgElevated,
         radius: BistreRadius.surface,
-        borderColor: theme.borderHairline,
+        borderColor: theme.reducedEffects
+            ? theme.borderControl
+            : theme.borderHairline,
         boxShadow: theme.cardShadow,
       ),
       sliver: SliverPadding(

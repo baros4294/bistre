@@ -446,6 +446,7 @@ bool _isStepNode(EngineNode n, _Meta m) {
         parentKey: cur ?? '__root__',
         index: pick,
         total: kids.length,
+        siblingIds: [for (final k in kids) k.id],
       );
     }
     out.add(next);

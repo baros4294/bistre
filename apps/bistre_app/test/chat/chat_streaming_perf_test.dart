@@ -415,7 +415,7 @@ void main() {
         }
       }
       await tester.pump(const Duration(milliseconds: 16));
-      final rows = shell.controller.toolActivities;
+      final rows = shell.controller.toolApprovalController.toolActivities;
       expect(rows.length, lessThanOrEqualTo(kMaxToolActivitiesPerThread));
       expect(
         rows.every((r) => r.outputText.length <= kMaxToolActivityOutputChars),

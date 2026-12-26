@@ -282,34 +282,290 @@ fn text_checks_catches_em_dash_and_secret_leaks() {
     );
 }
 
-#[test]
-fn elf_verify_accepts_16k_aligned_and_rejects_4k() {
+fn build_test_elf(p_align: u64, p_offset: u64, p_vaddr: u64) -> Vec<u8> {
     fn put(buf: &mut [u8], off: usize, src: &[u8]) {
         if let Some(dst) = buf.get_mut(off..off + src.len()) {
             dst.copy_from_slice(src);
         }
     }
-    fn build_elf(p_align: u64, p_offset: u64, p_vaddr: u64) -> Vec<u8> {
-        let mut buf = vec![0u8; 64 + 56];
-        put(&mut buf, 0, &[0x7f, b'E', b'L', b'F', 2, 1]);
-        put(&mut buf, 0x20, &64u64.to_le_bytes()); // e_phoff
-        put(&mut buf, 0x36, &56u16.to_le_bytes()); // e_phentsize
-        put(&mut buf, 0x38, &1u16.to_le_bytes()); // e_phnum
-        put(&mut buf, 64, &1u32.to_le_bytes()); // PT_LOAD
-        put(&mut buf, 64 + 0x08, &p_offset.to_le_bytes());
-        put(&mut buf, 64 + 0x10, &p_vaddr.to_le_bytes());
-        put(&mut buf, 64 + 0x30, &p_align.to_le_bytes());
-        buf
+    let mut buf = vec![0u8; 64 + 56];
+    put(&mut buf, 0, &[0x7f, b'E', b'L', b'F', 2, 1]);
+    put(&mut buf, 0x20, &64u64.to_le_bytes()); // e_phoff
+    put(&mut buf, 0x36, &56u16.to_le_bytes()); // e_phentsize
+    put(&mut buf, 0x38, &1u16.to_le_bytes()); // e_phnum
+    put(&mut buf, 64, &1u32.to_le_bytes()); // PT_LOAD
+    put(&mut buf, 64 + 0x08, &p_offset.to_le_bytes());
+    put(&mut buf, 64 + 0x10, &p_vaddr.to_le_bytes());
+    put(&mut buf, 64 + 0x30, &p_align.to_le_bytes());
+    buf
+}
+
+fn write_test_bytes(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write as _;
+    let mut file = std::fs::File::create(path)
+        .map_err(|err| format!("failed to create {}: {err}", path.display()))?;
+    file.write_all(bytes)
+        .map_err(|err| format!("failed to write {}: {err}", path.display()))
+}
+
+fn build_test_zip(entries: &[(&str, &[u8], bool)], zip64: bool) -> Result<Vec<u8>, String> {
+    use flate2::write::DeflateEncoder;
+    use flate2::{Compression, Crc};
+    use std::io::Write as _;
+
+    struct Meta<'a> {
+        name: &'a [u8],
+        method: u16,
+        crc32: u32,
+        comp_size: u64,
+        uncomp_size: u64,
+        lfh_off: u64,
     }
 
-    let ok = crate::elf::verify_elf_bytes("ok.so", &build_elf(0x4000, 0x4000, 0x8000));
+    let mut out = Vec::new();
+    let mut metas = Vec::new();
+    for &(name, data, deflate) in entries {
+        let mut crc = Crc::new();
+        crc.update(data);
+        let crc32 = crc.sum();
+        let (method, payload) = if deflate {
+            let mut enc = DeflateEncoder::new(Vec::new(), Compression::default());
+            enc.write_all(data)
+                .map_err(|err| format!("deflate write failed: {err}"))?;
+            (
+                8_u16,
+                enc.finish()
+                    .map_err(|err| format!("deflate finish failed: {err}"))?,
+            )
+        } else {
+            (0_u16, data.to_vec())
+        };
+        let lfh_off = u64::try_from(out.len()).map_err(|err| err.to_string())?;
+        let name_bytes = name.as_bytes();
+        let name_len = u16::try_from(name_bytes.len()).map_err(|err| err.to_string())?;
+        let comp_u32 = u32::try_from(payload.len()).map_err(|err| err.to_string())?;
+        let uncomp_u32 = u32::try_from(data.len()).map_err(|err| err.to_string())?;
+        out.extend_from_slice(&0x0403_4b50_u32.to_le_bytes());
+        out.extend_from_slice(&20_u16.to_le_bytes());
+        out.extend_from_slice(&0_u16.to_le_bytes());
+        out.extend_from_slice(&method.to_le_bytes());
+        out.extend_from_slice(&0_u32.to_le_bytes());
+        out.extend_from_slice(&crc32.to_le_bytes());
+        out.extend_from_slice(&comp_u32.to_le_bytes());
+        out.extend_from_slice(&uncomp_u32.to_le_bytes());
+        out.extend_from_slice(&name_len.to_le_bytes());
+        out.extend_from_slice(&0_u16.to_le_bytes());
+        out.extend_from_slice(name_bytes);
+        out.extend_from_slice(&payload);
+        metas.push(Meta {
+            name: name_bytes,
+            method,
+            crc32,
+            comp_size: u64::from(comp_u32),
+            uncomp_size: u64::from(uncomp_u32),
+            lfh_off,
+        });
+    }
+
+    let cd_start = u64::try_from(out.len()).map_err(|err| err.to_string())?;
+    for m in &metas {
+        let name_len = u16::try_from(m.name.len()).map_err(|err| err.to_string())?;
+        let mut extra = Vec::new();
+        let (comp32, uncomp32, off32) = if zip64 {
+            extra.extend_from_slice(&0x0001_u16.to_le_bytes());
+            extra.extend_from_slice(&24_u16.to_le_bytes());
+            extra.extend_from_slice(&m.uncomp_size.to_le_bytes());
+            extra.extend_from_slice(&m.comp_size.to_le_bytes());
+            extra.extend_from_slice(&m.lfh_off.to_le_bytes());
+            (u32::MAX, u32::MAX, u32::MAX)
+        } else {
+            (
+                u32::try_from(m.comp_size).map_err(|err| err.to_string())?,
+                u32::try_from(m.uncomp_size).map_err(|err| err.to_string())?,
+                u32::try_from(m.lfh_off).map_err(|err| err.to_string())?,
+            )
+        };
+        let extra_len = u16::try_from(extra.len()).map_err(|err| err.to_string())?;
+        out.extend_from_slice(&0x0201_4b50_u32.to_le_bytes());
+        out.extend_from_slice(&45_u16.to_le_bytes());
+        out.extend_from_slice(&45_u16.to_le_bytes());
+        out.extend_from_slice(&0_u16.to_le_bytes());
+        out.extend_from_slice(&m.method.to_le_bytes());
+        out.extend_from_slice(&0_u32.to_le_bytes());
+        out.extend_from_slice(&m.crc32.to_le_bytes());
+        out.extend_from_slice(&comp32.to_le_bytes());
+        out.extend_from_slice(&uncomp32.to_le_bytes());
+        out.extend_from_slice(&name_len.to_le_bytes());
+        out.extend_from_slice(&extra_len.to_le_bytes());
+        out.extend_from_slice(&0_u16.to_le_bytes());
+        out.extend_from_slice(&0_u16.to_le_bytes());
+        out.extend_from_slice(&0_u16.to_le_bytes());
+        out.extend_from_slice(&0_u32.to_le_bytes());
+        out.extend_from_slice(&off32.to_le_bytes());
+        out.extend_from_slice(m.name);
+        out.extend_from_slice(&extra);
+    }
+
+    let cd_end = u64::try_from(out.len()).map_err(|err| err.to_string())?;
+    let cd_size = cd_end.saturating_sub(cd_start);
+    let count_u64 = u64::try_from(metas.len()).map_err(|err| err.to_string())?;
+    if zip64 {
+        let z64_off = cd_end;
+        out.extend_from_slice(&0x0606_4b50_u32.to_le_bytes());
+        out.extend_from_slice(&44_u64.to_le_bytes());
+        out.extend_from_slice(&45_u16.to_le_bytes());
+        out.extend_from_slice(&45_u16.to_le_bytes());
+        out.extend_from_slice(&0_u32.to_le_bytes());
+        out.extend_from_slice(&0_u32.to_le_bytes());
+        out.extend_from_slice(&count_u64.to_le_bytes());
+        out.extend_from_slice(&count_u64.to_le_bytes());
+        out.extend_from_slice(&cd_size.to_le_bytes());
+        out.extend_from_slice(&cd_start.to_le_bytes());
+        out.extend_from_slice(&0x0706_4b50_u32.to_le_bytes());
+        out.extend_from_slice(&0_u32.to_le_bytes());
+        out.extend_from_slice(&z64_off.to_le_bytes());
+        out.extend_from_slice(&1_u32.to_le_bytes());
+        out.extend_from_slice(&0x0605_4b50_u32.to_le_bytes());
+        out.extend_from_slice(&0_u32.to_le_bytes());
+        out.extend_from_slice(&u16::MAX.to_le_bytes());
+        out.extend_from_slice(&u16::MAX.to_le_bytes());
+        out.extend_from_slice(&u32::MAX.to_le_bytes());
+        out.extend_from_slice(&u32::MAX.to_le_bytes());
+        out.extend_from_slice(&0_u16.to_le_bytes());
+    } else {
+        let count16 = u16::try_from(metas.len()).map_err(|err| err.to_string())?;
+        let cd_size32 = u32::try_from(cd_size).map_err(|err| err.to_string())?;
+        let cd_off32 = u32::try_from(cd_start).map_err(|err| err.to_string())?;
+        out.extend_from_slice(&0x0605_4b50_u32.to_le_bytes());
+        out.extend_from_slice(&0_u32.to_le_bytes());
+        out.extend_from_slice(&count16.to_le_bytes());
+        out.extend_from_slice(&count16.to_le_bytes());
+        out.extend_from_slice(&cd_size32.to_le_bytes());
+        out.extend_from_slice(&cd_off32.to_le_bytes());
+        out.extend_from_slice(&0_u16.to_le_bytes());
+    }
+    Ok(out)
+}
+
+#[test]
+fn elf_verify_accepts_16k_aligned_and_rejects_4k() {
+    let ok = crate::elf::verify_elf_bytes("ok.so", &build_test_elf(0x4000, 0x4000, 0x8000));
     assert!(ok.is_valid(), "expected 16 KiB ELF to pass: {ok:?}");
 
-    let bad_align = crate::elf::verify_elf_bytes("bad.so", &build_elf(0x1000, 0x1000, 0x1000));
+    let bad_align = crate::elf::verify_elf_bytes("bad.so", &build_test_elf(0x1000, 0x1000, 0x1000));
     assert!(!bad_align.is_valid(), "expected 4 KiB ELF to fail");
 
-    let bad_cong = crate::elf::verify_elf_bytes("cong.so", &build_elf(0x4000, 0x1000, 0x2000));
+    let bad_cong = crate::elf::verify_elf_bytes("cong.so", &build_test_elf(0x4000, 0x1000, 0x2000));
     assert!(!bad_cong.is_valid(), "expected incongruent ELF to fail");
+}
+
+#[test]
+fn elf_verify_apk_reads_stored_and_deflated_entries() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_apk_elf_test")?;
+    let apk = root.join("sample.apk");
+    let ok_elf = build_test_elf(0x4000, 0x4000, 0x8000);
+    let bad_elf = build_test_elf(0x1000, 0x1000, 0x1000);
+    let bytes = build_test_zip(
+        &[
+            ("classes.dex", b"dex\n035\0", true),
+            ("lib/armeabi-v7a/libignored.so", &bad_elf, false),
+            ("lib/arm64-v8a/libstored.so", &ok_elf, false),
+            ("lib/arm64-v8a/libdeflated.so", &ok_elf, true),
+            ("lib/arm64-v8a/libbad.so", &bad_elf, false),
+        ],
+        false,
+    )?;
+    write_test_bytes(&apk, &bytes)?;
+
+    let results = crate::elf::verify_elf_path(&apk);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(results.len(), 3, "unexpected results: {results:?}");
+    assert!(
+        results
+            .iter()
+            .any(|r| r.name == "lib/arm64-v8a/libstored.so" && r.is_valid())
+    );
+    assert!(
+        results
+            .iter()
+            .any(|r| r.name == "lib/arm64-v8a/libdeflated.so" && r.is_valid())
+    );
+    assert!(
+        results
+            .iter()
+            .any(|r| r.name == "lib/arm64-v8a/libbad.so" && !r.is_valid())
+    );
+    Ok(())
+}
+
+#[test]
+fn elf_verify_apk_rejects_missing_so_and_corrupt_archives() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_apk_corrupt_test")?;
+
+    let empty_apk = root.join("no_so.apk");
+    let no_so_bytes = build_test_zip(&[("AndroidManifest.xml", b"manifest", true)], false)?;
+    write_test_bytes(&empty_apk, &no_so_bytes)?;
+    let no_so = crate::elf::verify_elf_path(&empty_apk);
+    assert_eq!(no_so.len(), 1);
+    assert_eq!(
+        no_so.first().and_then(|r| r.error.as_deref()),
+        Some("no lib/arm64-v8a/*.so")
+    );
+
+    let bad_zip = root.join("corrupt.zip");
+    write_test_bytes(&bad_zip, b"not a zip archive at all")?;
+    let corrupt = crate::elf::verify_elf_path(&bad_zip);
+    assert_eq!(corrupt.len(), 1);
+    assert!(
+        corrupt
+            .first()
+            .and_then(|r| r.error.as_deref())
+            .is_some_and(|e| e.starts_with("invalid APK/ZIP:"))
+    );
+
+    let bad_crc_apk = root.join("bad_crc.apk");
+    let ok_elf = build_test_elf(0x4000, 0x4000, 0x8000);
+    let mut bad_crc_bytes = build_test_zip(&[("lib/arm64-v8a/libcrc.so", &ok_elf, false)], false)?;
+    if let Some(pos) = bad_crc_bytes
+        .windows(4)
+        .position(|w| w == [0x7f, b'E', b'L', b'F'])
+        && let Some(byte) = bad_crc_bytes.get_mut(pos)
+    {
+        *byte ^= 0xff;
+    }
+    write_test_bytes(&bad_crc_apk, &bad_crc_bytes)?;
+    let crc_res = crate::elf::verify_elf_path(&bad_crc_apk);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(crc_res.len(), 1);
+    assert!(
+        crc_res
+            .first()
+            .and_then(|r| r.error.as_deref())
+            .is_some_and(|e| e.starts_with("failed to decompress entry:"))
+    );
+    Ok(())
+}
+
+#[test]
+fn elf_verify_apk_supports_zip64_headers() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_apk_zip64_test")?;
+    let apk = root.join("zip64.apk");
+    let ok_elf = build_test_elf(0x4000, 0x4000, 0x8000);
+    let bytes = build_test_zip(&[("lib/arm64-v8a/libzip64.so", &ok_elf, true)], true)?;
+    write_test_bytes(&apk, &bytes)?;
+
+    let results = crate::elf::verify_elf_path(&apk);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(results.len(), 1, "unexpected ZIP64 results: {results:?}");
+    assert!(
+        results
+            .first()
+            .is_some_and(|r| r.name == "lib/arm64-v8a/libzip64.so" && r.is_valid())
+    );
+    Ok(())
 }
 
 #[test]
@@ -2607,6 +2863,75 @@ fn doc_checks_flag_retired_deleted_dependency_refs() -> Result<(), String> {
 }
 
 #[test]
+fn doc_checks_flag_retired_markdown_fallback_and_wire_stream_refs() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_doc_retired_fallback_wire_test")?;
+    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
+    crate::io_util::write_string(&root.join("justfile"), "check:\n    echo ok\n")?;
+    crate::io_util::write_string(
+        &root.join("docs/ARCHITECTURE.md"),
+        concat!(
+            "# Architecture\n",
+            "Streaming Markdown projection uses Rust StreamFrameProjector via StreamingMarkdownTracker.\n",
+            "Retired: DartStreamFallback, streaming_markdown_fallback, stripMarkdownSnippet, wire_stream_blocks, wire_stream_gemini.\n",
+        ),
+    )?;
+
+    let mut findings = Vec::new();
+    crate::doc_checks::check_doc_refs(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    let stale: Vec<&Finding> = findings
+        .iter()
+        .filter(|f| f.rule == "doc-stale-ref")
+        .collect();
+    assert_eq!(
+        stale.len(),
+        5,
+        "expected 5 retired markdown-fallback / snippet / wire-stream findings, got: {stale:?}"
+    );
+    assert!(
+        !stale
+            .iter()
+            .any(|f| f.file == "docs/ARCHITECTURE.md" && f.line == 2),
+        "clean prose must not trigger doc-stale-ref: {stale:?}"
+    );
+    assert!(stale.iter().any(|f| {
+        f.message.contains("DartStreamFallback") && f.fix_hint.contains("docs/ARCHITECTURE.md")
+    }));
+    assert!(stale.iter().any(|f| {
+        f.message.contains("streaming_markdown_fallback")
+            && f.fix_hint.contains("docs/ARCHITECTURE.md")
+    }));
+    assert!(stale.iter().any(|f| {
+        f.message.contains("stripMarkdownSnippet") && f.fix_hint.contains("strip_markdown_snippet")
+    }));
+    assert!(stale.iter().any(|f| {
+        f.message.contains("wire_stream_blocks")
+            && f.fix_hint.contains("docs/PROVIDERS_AND_AGENT.md")
+    }));
+    assert!(stale.iter().any(|f| {
+        f.message.contains("wire_stream_gemini")
+            && f.fix_hint.contains("docs/PROVIDERS_AND_AGENT.md")
+    }));
+
+    let mut dart_findings = Vec::new();
+    crate::text_checks::scan_text_file(
+        "apps/bistre_app/lib/features/shell/chrome/global_search_hit_card.dart",
+        "String stripMarkdownSnippet(String raw) => raw;\n",
+        &mut dart_findings,
+    );
+    assert!(
+        dart_findings.iter().any(|f| {
+            f.rule == "dart-retired-ref"
+                && f.message.contains("stripMarkdownSnippet")
+                && f.fix_hint.contains("strip_markdown_snippet")
+        }),
+        "expected dart-retired-ref for stripMarkdownSnippet, got: {dart_findings:?}"
+    );
+    Ok(())
+}
+
+#[test]
 fn workflow_doc_sync_flags_non_pr_jobs_in_pull_request_sections() -> Result<(), String> {
     let root = crate::io_util::create_scratch_dir("bistre_workflow_doc_sync_test")?;
     std::fs::create_dir_all(root.join(".github/workflows")).map_err(|e| e.to_string())?;
@@ -3090,4 +3415,159 @@ fn minimal_markdown_allows_valid_docs_inline_code_and_fences() {
             "expected valid minimal markdown in {rel} to pass, got: {findings:?}"
         );
     }
+}
+
+#[test]
+fn dead_c_abi_export_flags_unreferenced_safe_and_unsafe_exports() -> Result<(), String> {
+    let dir = crate::io_util::create_scratch_dir("bistre_dead_c_abi_test")?;
+    let c_abi_src = r#"
+pub extern "C" fn bistre_live_sync() -> u64 { 0 }
+pub unsafe extern "C" fn bistre_live_unsafe(_p: *const u8) {}
+pub extern "C" fn bistre_dead_sync() -> u64 { 0 }
+pub unsafe extern "C" fn bistre_dead_unsafe(_p: *const u8) {}
+fn bistre_private_helper() {}
+pub extern "C" fn other_prefix_fn() {}
+"#;
+    let api_dart_src = r#"
+final _a = _lib.lookupFunction('bistre_live_sync');
+final _b = _lib.lookupFunction("bistre_live_unsafe");
+"#;
+    crate::io_util::write_string(&dir.join("crates/bistre-ffi/src/c_abi.rs"), c_abi_src)?;
+    crate::io_util::write_string(
+        &dir.join("apps/bistre_app/lib/bridge/api.dart"),
+        api_dart_src,
+    )?;
+
+    let mut findings = Vec::new();
+    crate::orphan_checks::check_dead_c_abi_exports(&dir, &mut findings);
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let rules: Vec<&str> = findings.iter().map(|f| f.rule.as_str()).collect();
+    assert_eq!(rules, vec!["dead-c-abi-export", "dead-c-abi-export"]);
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.message.contains("bistre_dead_sync"))
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.message.contains("bistre_dead_unsafe"))
+    );
+    Ok(())
+}
+
+#[test]
+fn dead_c_abi_export_passes_when_all_exports_are_bound() -> Result<(), String> {
+    let dir = crate::io_util::create_scratch_dir("bistre_live_c_abi_test")?;
+    crate::io_util::write_string(
+        &dir.join("crates/bistre-ffi/src/c_abi.rs"),
+        r#"
+pub extern "C" fn bistre_ok_one() {}
+pub unsafe extern "C" fn bistre_ok_two() {}
+"#,
+    )?;
+    crate::io_util::write_string(
+        &dir.join("apps/bistre_app/lib/bridge/api.dart"),
+        r#"
+const a = 'bistre_ok_one';
+const b = "bistre_ok_two";
+"#,
+    )?;
+
+    let mut findings = Vec::new();
+    crate::orphan_checks::check_dead_c_abi_exports(&dir, &mut findings);
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert!(findings.is_empty(), "unexpected findings: {findings:?}");
+    Ok(())
+}
+
+fn count_prod_sloc(src: &str) -> usize {
+    let mut in_block_comment = false;
+    let mut count = 0;
+    for line in src.lines() {
+        let trimmed = line.trim();
+        if in_block_comment {
+            if let Some(idx) = trimmed.find("*/") {
+                in_block_comment = false;
+                let rest = trimmed.get(idx + 2..).unwrap_or("").trim();
+                if !rest.is_empty() && !rest.starts_with("//") {
+                    count += 1;
+                }
+            }
+            continue;
+        }
+        if trimmed.is_empty() || trimmed.starts_with("//") {
+            continue;
+        }
+        if trimmed.starts_with("/*") {
+            if !trimmed.contains("*/") {
+                in_block_comment = true;
+            }
+            continue;
+        }
+        count += 1;
+    }
+    count
+}
+
+#[test]
+fn bistre_tool_prod_files_stay_within_sloc_budget() -> Result<(), String> {
+    const MAX_PROD_SLOC: usize = 450;
+    const MIN_PROD_SLOC: usize = 30;
+
+    let src_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut checked = std::collections::BTreeSet::new();
+    for path in crate::io_util::collect_files(&src_root) {
+        if path
+            .extension()
+            .is_none_or(|ext| !ext.eq_ignore_ascii_case("rs"))
+        {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if name == "tests.rs" || name.ends_with("_tests.rs") {
+            continue;
+        }
+        let rel = path
+            .strip_prefix(&src_root)
+            .map_err(|err| format!("failed to strip prefix {}: {err}", path.display()))?
+            .to_string_lossy()
+            .replace('\\', "/");
+        let src = std::fs::read_to_string(&path)
+            .map_err(|err| format!("failed to read {}: {err}", path.display()))?;
+        let sloc = count_prod_sloc(&src);
+        assert!(
+            sloc <= MAX_PROD_SLOC,
+            "tools/bistre-tool/src/{rel} has {sloc} prod SLOC (budget <= {MAX_PROD_SLOC})"
+        );
+        if name != "mod.rs" {
+            assert!(
+                sloc >= MIN_PROD_SLOC,
+                "tools/bistre-tool/src/{rel} has {sloc} prod SLOC (no <{MIN_PROD_SLOC}-SLOC splinters)"
+            );
+        }
+        checked.insert(rel);
+    }
+
+    assert!(
+        checked.len() >= 25,
+        "expected at least 25 production files under tools/bistre-tool/src/, found {}",
+        checked.len()
+    );
+    for required in [
+        "doc_checks/mod.rs",
+        "doc_checks/links.rs",
+        "doc_checks/refs.rs",
+        "doc_checks/minimal_markdown.rs",
+    ] {
+        assert!(
+            checked.contains(required),
+            "expected {required} to be checked by SLOC guard"
+        );
+    }
+    Ok(())
 }

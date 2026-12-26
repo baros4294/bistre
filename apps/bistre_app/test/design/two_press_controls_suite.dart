@@ -34,7 +34,7 @@ Future<void> _sendEscape(WidgetTester t) async {
 
 Future<FolioController> _bootCtrl(RecordingStubGateway gw) async {
   final c = FolioController(gateway: gw, defaultThreadTitle: 'Untitled');
-  await c.bootstrap('memory');
+  await c.lifecycleController.bootstrap('memory');
   return c;
 }
 

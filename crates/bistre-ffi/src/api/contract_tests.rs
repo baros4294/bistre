@@ -420,6 +420,86 @@ mod ipc_contract {
         daemon.stop_cleanly().await?;
         check
     }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn ipc_ffi_binary_projection_passthrough_roundtrip() -> TestResult {
+        use std::collections::BTreeMap;
+
+        use bistre_protocol::{
+            RenderProjectionRequest, SettingId, SettingMutation, SettingValue,
+            decode_render_projection, decode_setting_mutation_result, decode_settings_projection,
+        };
+
+        let _lock = CONTRACT_LOCK.lock().await;
+        let dir = tempfile::tempdir()?;
+        let daemon = spawn_test_daemon(dir.path()).await?;
+        let health_raw = init_runtime(dir_string(&dir)?, None).await?;
+        let snap = run_schema_and_thread_roundtrip(
+            &health_raw,
+            "Binary Projection Thread",
+            "stored for binary passthrough",
+        )
+        .await;
+
+        let bin_check: TestResult = async {
+            let s = snap?;
+            let render_req = RenderProjectionRequest {
+                thread_id: s.thread_id.clone(),
+                selected_children: BTreeMap::new(),
+                show_thinking_cards: true,
+                show_tool_cards: true,
+                is_streaming: false,
+                streaming_text: None,
+                streaming_thinking: None,
+                before_node_id: None,
+                from_node_id: None,
+                limit: None,
+            };
+            let render_bin = crate::api::rpc_call_bin(
+                "get_thread_render_projection".to_owned(),
+                serde_json::to_string(&[render_req])?,
+            )
+            .await?;
+            let render_proj = decode_render_projection(&render_bin)?;
+            assert_eq!(render_proj.thread_id, s.thread_id);
+            assert_eq!(render_proj.rows.len(), 1);
+
+            let settings_bin =
+                crate::api::rpc_call_bin("get_settings_projection".to_owned(), "[]".to_owned())
+                    .await?;
+            let settings_proj = decode_settings_projection(&settings_bin)?;
+            assert_ne!(settings_proj.sections.len(), 0);
+
+            let mutation = SettingMutation {
+                id: SettingId::ShowUserAvatar,
+                value: SettingValue::Bool(false),
+            };
+            let mutation_bin = crate::api::rpc_call_bin(
+                "apply_setting_mutation".to_owned(),
+                serde_json::to_string(&[mutation])?,
+            )
+            .await?;
+            let mutation_res = decode_setting_mutation_result(&mutation_bin)?;
+            assert_ne!(mutation_res.projection.sections.len(), 0);
+
+            let bad = crate::api::rpc_call_bin("health".to_owned(), "null".to_owned()).await;
+            assert!(bad.err().is_some_and(|e| e.contains("rpc_bin_method")));
+
+            let node_id = s
+                .appended
+                .get("id")
+                .and_then(Value::as_str)
+                .ok_or("missing node id")?;
+            assert_history_rpc_bin_roundtrip(&s.thread_id, node_id).await?;
+            assert_snapshot_rpc_bin_roundtrip(&s.thread_id, node_id).await?;
+            Ok(())
+        }
+        .await;
+
+        shutdown_runtime().await?;
+        daemon.stop_cleanly().await?;
+        bin_check
+    }
 }
 
 #[cfg(feature = "in-process-engine")]
@@ -665,4 +745,107 @@ mod in_process_contract {
         assert!(err.contains("invalid_folded_branch_head") || err.contains("invalid_input"));
         Ok(())
     }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn in_process_ffi_binary_history_roundtrip() -> TestResult {
+        let _lock = CONTRACT_LOCK.lock().await;
+        let dir = tempfile::tempdir()?;
+        let health_raw = init_runtime(dir_string(&dir)?, Some(vec![7_u8; 32])).await?;
+        let snap = run_schema_and_thread_roundtrip(
+            &health_raw,
+            "In-Process Binary History",
+            "stored for binary history",
+        )
+        .await;
+        let check: TestResult = async {
+            let s = snap?;
+            let node_id = s
+                .appended
+                .get("id")
+                .and_then(Value::as_str)
+                .ok_or("missing node id")?;
+            assert_history_rpc_bin_roundtrip(&s.thread_id, node_id).await?;
+            assert_snapshot_rpc_bin_roundtrip(&s.thread_id, node_id).await?;
+            let bad = crate::api::rpc_call_bin("health".to_owned(), "null".to_owned()).await;
+            assert!(bad.err().is_some_and(|e| e.contains("rpc_bin_method")));
+            Ok(())
+        }
+        .await;
+        shutdown_runtime().await?;
+        check
+    }
+}
+
+async fn assert_history_rpc_bin_roundtrip(thread_id: &str, node_id: &str) -> TestResult {
+    use bistre_protocol::{decode_projected_nodes, decode_thread_summaries, decode_tree_outline};
+
+    let threads_bin =
+        crate::api::rpc_call_bin("list_threads".to_owned(), "[null]".to_owned()).await?;
+    let threads = decode_thread_summaries(&threads_bin)?;
+    assert!(threads.iter().any(|t| t.id == thread_id));
+
+    let outline_bin = crate::api::rpc_call_bin(
+        "list_tree_outline".to_owned(),
+        json!([thread_id]).to_string(),
+    )
+    .await?;
+    let outline = decode_tree_outline(&outline_bin)?;
+    assert_eq!(outline.len(), 1);
+    assert_eq!(outline.first().map(|n| n.id.as_str()), Some(node_id));
+
+    let nodes_bin =
+        crate::api::rpc_call_bin("list_nodes".to_owned(), json!([thread_id]).to_string()).await?;
+    let nodes = decode_projected_nodes(&nodes_bin)?;
+    assert_eq!(nodes.len(), 1);
+    assert_eq!(nodes.first().map(|n| n.id.as_str()), Some(node_id));
+
+    let win_bin = crate::api::rpc_call_bin(
+        "list_nodes_window".to_owned(),
+        json!([thread_id, Value::Null, 20]).to_string(),
+    )
+    .await?;
+    assert_eq!(decode_projected_nodes(&win_bin)?.len(), 1);
+
+    let around_bin = crate::api::rpc_call_bin(
+        "list_nodes_window_around".to_owned(),
+        json!([thread_id, node_id, 5, 5]).to_string(),
+    )
+    .await?;
+    assert_eq!(decode_projected_nodes(&around_bin)?.len(), 1);
+
+    let pinned_bin = crate::api::rpc_call_bin(
+        "list_pinned_nodes".to_owned(),
+        json!([thread_id]).to_string(),
+    )
+    .await?;
+    assert_eq!(decode_projected_nodes(&pinned_bin)?, Vec::new());
+    Ok(())
+}
+
+async fn assert_snapshot_rpc_bin_roundtrip(thread_id: &str, node_id: &str) -> TestResult {
+    use bistre_protocol::{decode_boot_snapshot_ui, decode_thread_snapshot_ui};
+
+    let boot_bin =
+        crate::api::rpc_call_bin("boot_snapshot".to_owned(), json!([50]).to_string()).await?;
+    let boot = decode_boot_snapshot_ui(&boot_bin)?;
+    assert_eq!(boot.active_thread_id.as_deref(), Some(thread_id));
+    assert_eq!(boot.active_nodes.len(), 1);
+    assert_eq!(
+        boot.active_nodes.first().map(|n| n.id.as_str()),
+        Some(node_id)
+    );
+    assert_ne!(boot.providers.len(), 0);
+
+    let snap_bin = crate::api::rpc_call_bin(
+        "load_thread_snapshot".to_owned(),
+        json!([{"thread_id": thread_id, "limit": 50, "include_tree_outline": true}]).to_string(),
+    )
+    .await?;
+    let snap = decode_thread_snapshot_ui(&snap_bin)?;
+    assert_eq!(snap.thread_id, thread_id);
+    assert_eq!(snap.nodes.len(), 1);
+    assert_eq!(snap.nodes.first().map(|n| n.id.as_str()), Some(node_id));
+    assert_eq!(snap.render_projection.thread_id, thread_id);
+    assert_eq!(snap.tree_outline.as_ref().map(Vec::len), Some(1));
+    Ok(())
 }

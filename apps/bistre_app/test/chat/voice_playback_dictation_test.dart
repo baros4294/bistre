@@ -77,9 +77,9 @@ void main() {
 
       await withShell(tester, gw: gw, (shell) async {
         final ctrl = shell.controller;
-        final toggleFuture = ctrl.toggleLiveVoiceSession();
+        final toggleFuture = ctrl.voiceController.toggleLiveVoiceSession();
         await tester.pump();
-        expect(ctrl.liveVoiceConnecting, isTrue);
+        expect(ctrl.voiceController.liveVoiceConnecting, isTrue);
         expect(FloatingVoicePill.shows(ctrl), isTrue);
         expect(find.byType(FloatingVoicePill), findsOneWidget);
         expect(
@@ -102,8 +102,8 @@ void main() {
         startMicGate.complete(true);
         await tester.runAsync(() => toggleFuture);
         await tester.pump();
-        expect(ctrl.liveVoiceActive, isFalse);
-        expect(ctrl.liveVoiceConnecting, isFalse);
+        expect(ctrl.voiceController.liveVoiceActive, isFalse);
+        expect(ctrl.voiceController.liveVoiceConnecting, isFalse);
         expect(stopMicCalls, greaterThan(stopsBeforeMicResolves));
       });
     },
@@ -132,7 +132,7 @@ void main() {
       gw.on<String>('transcribeDictationAudio', (_) async => 'hello fallback');
       await withShell(tester, gw: gw, (shell) async {
         final ctrl = shell.controller;
-        final dictateFuture = ctrl.dictateVoiceOnce();
+        final dictateFuture = ctrl.voiceController.dictateVoiceOnce();
         await tester.pump();
         expect(micStarted, 1);
 
@@ -144,19 +144,19 @@ void main() {
           ),
           (_) {},
         );
-        await ctrl.stopDictation();
+        await ctrl.voiceController.stopDictation();
         final heard = await tester.runAsync(() => dictateFuture);
         expect(heard, 'hello fallback');
         expect(micStopped, 1);
 
         ctrl.media.liveVoiceSessionId = 'hands_free';
         ctrl.session.chatState.liveVoiceHandsFree = true;
-        final turnFuture = ctrl.runHandsFreeVoiceTurn();
+        final turnFuture = ctrl.voiceController.runHandsFreeVoiceTurn();
         await tester.pump();
         expect(micStarted, 2);
-        await ctrl.stopLiveVoice();
+        await ctrl.voiceController.stopLiveVoice();
         await tester.runAsync(() => turnFuture);
-        expect(ctrl.liveVoiceActive, isFalse);
+        expect(ctrl.voiceController.liveVoiceActive, isFalse);
         expect(micStopped, greaterThanOrEqualTo(2));
       });
     },
@@ -234,10 +234,10 @@ void main() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('memory');
+      await ctrl.lifecycleController.bootstrap('memory');
       final tid = ctrl.activeThread!.id;
       gw.emit(RunStartedEvent(threadId: tid, nodeId: 'assistant-live'));
-      await ctrl.enqueueSteeringMessage(
+      await ctrl.sessionOpsController.enqueueSteeringMessage(
         'Keep the migration backward compatible with existing SQLite snapshots.',
         lane: 'follow_up',
       );
@@ -269,8 +269,10 @@ void main() {
       await withShell(t, gw: gw, (s) async {
         final tid = s.controller.activeThread!.id;
         gw.emit(RunStartedEvent(threadId: tid, nodeId: 'assistant-live'));
-        await s.controller.enqueueSteeringMessage('First queued');
-        await s.controller.enqueueSteeringMessage(
+        await s.controller.sessionOpsController.enqueueSteeringMessage(
+          'First queued',
+        );
+        await s.controller.sessionOpsController.enqueueSteeringMessage(
           'Latest queued',
           lane: 'follow_up',
         );
@@ -370,9 +372,9 @@ void main() {
         expect(find.byType(PassageItem), findsNWidgets(4));
         expect(find.byType(ComposerDesktopTrailingActions), findsOneWidget);
 
-        await ctrl.toggleLiveVoiceSession();
+        await ctrl.voiceController.toggleLiveVoiceSession();
         await tester.pump();
-        final sid = ctrl.liveVoiceSessionId!;
+        final sid = ctrl.voiceController.liveVoiceSessionId!;
         expect(find.byType(FloatingVoicePill), findsOneWidget);
 
         var passageRebuilds = 0;
@@ -407,12 +409,13 @@ void main() {
         expect(composerRebuilds, 0);
         expect(find.textContaining('Checking WAL checkpoints'), findsOneWidget);
 
-        final revBeforeStop = ctrl.liveVoiceTranscriptNotifier.value;
-        await ctrl.stopLiveVoice();
+        final revBeforeStop =
+            ctrl.voiceController.liveVoiceTranscriptNotifier.value;
+        await ctrl.voiceController.stopLiveVoice();
         await tester.pump();
-        expect(ctrl.liveVoiceTranscript, isEmpty);
+        expect(ctrl.voiceController.liveVoiceTranscript, isEmpty);
         expect(
-          ctrl.liveVoiceTranscriptNotifier.value,
+          ctrl.voiceController.liveVoiceTranscriptNotifier.value,
           greaterThan(revBeforeStop),
         );
       });
@@ -429,7 +432,7 @@ void main() {
       );
       await withShell(tester, (shell) async {
         final ctrl = shell.controller;
-        await ctrl.toggleLiveVoiceSession();
+        await ctrl.voiceController.toggleLiveVoiceSession();
         await tester.pump();
 
         final pill = find.byType(FloatingVoicePill);
@@ -480,12 +483,12 @@ void main() {
           shell.gateway.callsTo('startLiveVoiceSession').length,
           callsBefore + 1,
         );
-        expect(ctrl.liveVoiceError, isNull);
-        expect(ctrl.liveVoiceActive, isTrue);
+        expect(ctrl.voiceController.liveVoiceError, isNull);
+        expect(ctrl.voiceController.liveVoiceActive, isTrue);
 
         shell.gateway.emit(
           LiveVoiceStateEvent(
-            sessionId: ctrl.liveVoiceSessionId!,
+            sessionId: ctrl.voiceController.liveVoiceSessionId!,
             state: 'error',
             detail: 'diag.provider.request_failed',
           ),
@@ -493,7 +496,7 @@ void main() {
         await tester.pump();
         await tester.tap(settings);
         await tester.pumpAndSettle(const Duration(milliseconds: 250));
-        expect(ctrl.liveVoiceError, isNull);
+        expect(ctrl.voiceController.liveVoiceError, isNull);
         expect(ctrl.settingsOpen, isTrue);
         expect(ctrl.settingsTab, SettingsTab.providers);
         expect(pill, findsNothing);
@@ -519,7 +522,7 @@ void main() {
           tester.view.physicalSize = layout.size;
           tester.platformDispatcher.textScaleFactorTestValue = scale;
           shell.l10n.setLocale(locale);
-          await ctrl.toggleLiveVoiceSession();
+          await ctrl.voiceController.toggleLiveVoiceSession();
           await tester.pumpAndSettle(const Duration(milliseconds: 250));
 
           final pill = find.byType(FloatingVoicePill);
@@ -581,7 +584,10 @@ void main() {
               ? findsWidgets
               : findsNothing,
         );
-        await ctrl.speakAssistantMessage('n1', '**Bold** and `code` reply');
+        await ctrl.voiceController.speakAssistantMessage(
+          'n1',
+          '**Bold** and `code` reply',
+        );
         if (Platform.isWindows || Platform.isAndroid)
           expect(spoken, ['Bold and code reply']);
         expect(ctrl.toast.value?.key, L10nKey.toastReadAloudUnavailable);
@@ -627,20 +633,20 @@ void main() {
     mockHostChannel(t, (c) => c.method == 'startMicCapture' ? micStarts : null);
     await withShell(t, (s) async {
       final c = s.controller;
-      await c.toggleLiveVoiceSession();
+      await c.voiceController.toggleLiveVoiceSession();
       await t.pump();
       expect(
-        (c.liveVoiceActive, c.liveVoiceError),
+        (c.voiceController.liveVoiceActive, c.voiceController.liveVoiceError),
         (false, 'diag.voice.mic_unavailable'),
       );
       expect(s.gateway.callsTo('stopLiveVoiceSession'), isNotEmpty);
-      await c.stopLiveVoice();
-      expect(c.liveVoiceError, isNull);
+      await c.voiceController.stopLiveVoice();
+      expect(c.voiceController.liveVoiceError, isNull);
       if (Platform.isWindows || Platform.isLinux) {
         micStarts = true;
-        await c.toggleLiveVoiceSession();
+        await c.voiceController.toggleLiveVoiceSession();
         await t.pump();
-        final sid = c.liveVoiceSessionId!;
+        final sid = c.voiceController.liveVoiceSessionId!;
         s.gateway
           ..emit(
             LiveVoiceTranscriptEvent(
@@ -660,9 +666,9 @@ void main() {
         await t.pumpAndSettle();
         expect(
           (
-            c.liveVoiceTranscript,
-            c.liveVoiceTranscriptIsUser,
-            c.liveVoiceError,
+            c.voiceController.liveVoiceTranscript,
+            c.voiceController.liveVoiceTranscriptIsUser,
+            c.voiceController.liveVoiceError,
           ),
           ('Hello there', true, 'diag.provider.request_failed'),
         );
@@ -743,7 +749,7 @@ void main() {
         await tester.tap(mic);
         await tester.pump();
         expect(micStarted, 2);
-        await s.controller.stopDictation();
+        await s.controller.voiceController.stopDictation();
         await tester.pumpAndSettle();
 
         final input = find.byKey(const Key('composer_input'));
@@ -862,10 +868,11 @@ void main() {
         String composerText() =>
             tester.widget<EditableText>(input).controller.text;
 
-        final sameThreadFuture = s.controller.continueDictationIntoComposer();
+        final sameThreadFuture = s.controller.voiceController
+            .continueDictationIntoComposer();
         await tester.pump();
         await _sendFallbackPcmChunk(tester);
-        await s.controller.stopDictation();
+        await s.controller.voiceController.stopDictation();
         await tester.pump();
         pendingStt.removeAt(0).complete('resumed note');
         await tester.runAsync(() => sameThreadFuture);
@@ -873,10 +880,11 @@ void main() {
         expect(s.controller.draftInsert?.text, 'resumed note');
         expect(composerText(), 'resumed note');
 
-        final crossThreadFuture = s.controller.continueDictationIntoComposer();
+        final crossThreadFuture = s.controller.voiceController
+            .continueDictationIntoComposer();
         await tester.pump();
         await _sendFallbackPcmChunk(tester);
-        await s.controller.stopDictation();
+        await s.controller.voiceController.stopDictation();
         await tester.pump();
         await s.controller.createNewFolio();
         await tester.pumpAndSettle();
@@ -886,10 +894,11 @@ void main() {
         expect(s.controller.draftInsert?.text, isNot('cross-thread resumed'));
         expect(composerText(), isEmpty);
 
-        final staleEpochFuture = s.controller.continueDictationIntoComposer();
+        final staleEpochFuture = s.controller.voiceController
+            .continueDictationIntoComposer();
         await tester.pump();
         await _sendFallbackPcmChunk(tester);
-        await s.controller.stopDictation();
+        await s.controller.voiceController.stopDictation();
         await tester.pump();
         s.controller.threadStore.draftEpoch++;
         pendingStt.removeAt(0).complete('stale epoch resumed');

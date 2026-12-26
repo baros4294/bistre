@@ -58,7 +58,7 @@ void main() {
         defaultThreadTitle: 'New chat',
         isDevEnvironment: true,
       );
-      await shortCtrl.bootstrap('memory');
+      await shortCtrl.lifecycleController.bootstrap('memory');
       await shortCtrl.selectThread(shortId);
       expect(shortCtrl.nodes, hasLength(kFeedPage));
       expect(shortCtrl.hasEarlierNodes, isFalse);
@@ -73,7 +73,7 @@ void main() {
         defaultThreadTitle: 'New chat',
         isDevEnvironment: true,
       );
-      await longCtrl.bootstrap('memory');
+      await longCtrl.lifecycleController.bootstrap('memory');
       await longCtrl.selectThread(longId);
       expect(longCtrl.nodes, hasLength(kFeedPage));
       expect(longCtrl.hasEarlierNodes, isTrue);
@@ -118,7 +118,7 @@ void main() {
       defaultThreadTitle: 'New chat',
       isDevEnvironment: true,
     );
-    await ctrl.bootstrap('memory');
+    await ctrl.lifecycleController.bootstrap('memory');
     await ctrl.selectThread(tid);
 
     // Atomic activation: renderProjection is already populated before any extra microtask.
@@ -329,7 +329,7 @@ void main() {
             : gw.kvMeta[key];
       });
       final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-      await c.bootstrap('/tmp/test');
+      await c.lifecycleController.bootstrap('/tmp/test');
       await t.pumpAndSettle();
       addTearDown(() async {
         c.dispose();
@@ -531,7 +531,7 @@ void main() {
       return storageGate.future;
     });
     final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-    await c.bootstrap('/tmp/test');
+    await c.lifecycleController.bootstrap('/tmp/test');
     addTearDown(() async {
       c.dispose();
       await gw.shutdown();
@@ -661,7 +661,7 @@ void main() {
       ctrl.dispose();
       await gw.shutdown();
     });
-    await ctrl.bootstrap('/tmp/bistre_agent_card_headers');
+    await ctrl.lifecycleController.bootstrap('/tmp/bistre_agent_card_headers');
     final l10n = loadShellCatalogs();
     Finder ink(String s) =>
         find.byWidgetPredicate((w) => w is InkText && w.data == s);

@@ -106,7 +106,7 @@ struct PendingPrefetch {
 
 /// Scoped RAII guard owning every pre-dispatched prefetch handle outside `JoinSet` tasks.
 /// On normal return (including cancel or `JoinError`), callers drain `pending` via
-/// [`Self::take_pending`] for atomic commit in `tool_batch.rs`. If the prefetch future is
+/// [`Self::take_pending`] for atomic commit in `tool_batch/`. If the prefetch future is
 /// dropped before returning, `Drop` settles every remaining SQLite step and intent row.
 struct PrefetchSettlementGuard<'a> {
     storage: &'a StorageHandle,

@@ -13,7 +13,6 @@ import 'package:bistre_app/features/chat/markdown/markdown_code_card.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/math_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/mermaid_canvas_view.dart';
-import 'package:bistre_app/features/chat/markdown/streaming_markdown_fallback.dart';
 import 'package:bistre_app/features/chat/markdown/streaming_markdown_tracker.dart';
 import 'package:bistre_app/features/chat/markdown/svg_preview_painter.dart';
 import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
@@ -781,7 +780,7 @@ fn main() {
           ctrl.dispose();
           await gw.shutdown();
         });
-        await ctrl.bootstrap('memory');
+        await ctrl.lifecycleController.bootstrap('memory');
         await ctrl.selectThread(t2.id);
         await ctrl.selectThread(t1.id);
         gw.emit(RunStartedEvent(threadId: t2.id, nodeId: 'run-beta'));
@@ -822,25 +821,55 @@ fn main() {
     },
   );
 
-  test('DartStreamFallback commits completed blocks incrementally and bounds tail slices', () {
-    final fallback = DartStreamFallback();
-    final blocks = <DisplayBlock>[];
+  test('StreamingMarkdownTracker commits completed blocks incrementally via Rust StreamFrameProjector and disposes cleanly', () {
+    StreamingMarkdownTracker.debugResetCounters();
+    final acc = ChunkedTextAccumulator();
+    final tracker = StreamingMarkdownTracker();
+    addTearDown(tracker.dispose);
 
-    fallback.pushDelta('First paragraph.\n\n', blocks);
-    expect(fallback.committedCount, 1);
-    expect(blocks.length, 1);
+    acc.append('First paragraph.\n\n');
+    expect(
+      tracker.sync(
+        streamId: 'tracker-unit',
+        rope: acc.snapshot(),
+        markdown: '',
+      ),
+      isTrue,
+    );
+    expect(tracker.committedCount, 1);
+    expect(tracker.blocks.length, 1);
 
-    final openTail = fallback.pushDelta('```rust\nlet x = 1;\n', blocks);
-    expect(openTail, 0);
-    expect(blocks.last, isA<CodeDisplayBlock>());
-    expect((blocks.last as CodeDisplayBlock).isOpen, isTrue);
-    expect((blocks.last as CodeDisplayBlock).isRopeBacked, isTrue);
+    acc.append('```rust\nlet x = 1;\n');
+    expect(
+      tracker.sync(
+        streamId: 'tracker-unit',
+        rope: acc.snapshot(),
+        markdown: '',
+      ),
+      isFalse,
+    );
+    expect(StreamingMarkdownTracker.debugLastTailSliceLength, 0);
+    expect(tracker.blocks.last, isA<CodeDisplayBlock>());
+    expect((tracker.blocks.last as CodeDisplayBlock).isOpen, isTrue);
+    expect((tracker.blocks.last as CodeDisplayBlock).isRopeBacked, isTrue);
 
-    fallback.pushDelta('```\n\nTail prose', blocks);
-    expect(fallback.committedCount, 2);
-    expect((blocks[1] as CodeDisplayBlock).isOpen, isFalse);
-    expect(blocks.length, 3);
-    expect(blocks.last, isA<ParagraphDisplayBlock>());
+    acc.append('```\n\nTail prose');
+    expect(
+      tracker.sync(
+        streamId: 'tracker-unit',
+        rope: acc.snapshot(),
+        markdown: '',
+      ),
+      isFalse,
+    );
+    expect(tracker.committedCount, 2);
+    expect((tracker.blocks[1] as CodeDisplayBlock).isOpen, isFalse);
+    expect(tracker.blocks.length, 3);
+    expect(tracker.blocks.last, isA<ParagraphDisplayBlock>());
+    expect(StreamingMarkdownTracker.debugMaxTailSliceLength, lessThan(256));
+
+    tracker.dispose();
+    expect(tracker.isEmpty, isTrue);
   });
 
   testWidgets(

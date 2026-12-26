@@ -50,7 +50,7 @@ Future<FolioController> _boot(
     return onlyActive ? runs.where((r) => r.isActive).toList() : runs;
   });
   final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Untitled');
-  await ctrl.bootstrap('memory');
+  await ctrl.lifecycleController.bootstrap('memory');
   return ctrl;
 }
 
@@ -69,7 +69,7 @@ void main() {
       );
       addTearDown(ctrl.dispose);
       expect(ctrl.studioPaneOpen, isFalse);
-      await ctrl.ensureAgentRunsLoaded();
+      await ctrl.agentRunController.ensureAgentRunsLoaded();
 
       final l10n = await pumpThemed(
         t,
@@ -191,7 +191,7 @@ void main() {
       );
       final ctrl = await _boot(gw, runs: [conflictRun, doneRun]);
       addTearDown(ctrl.dispose);
-      await ctrl.ensureAgentRunsLoaded();
+      await ctrl.agentRunController.ensureAgentRunsLoaded();
 
       final entry = ToolActivityEntry(
         id: 'tc-1',
@@ -355,9 +355,9 @@ void main() {
         );
       });
       final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Untitled');
-      await ctrl.bootstrap('memory');
+      await ctrl.lifecycleController.bootstrap('memory');
       addTearDown(ctrl.dispose);
-      await ctrl.ensureAgentRunsLoaded();
+      await ctrl.agentRunController.ensureAgentRunsLoaded();
 
       final l10n = await pumpThemed(
         t,

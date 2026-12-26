@@ -10,7 +10,6 @@ use bistre_protocol::{
 };
 use bistre_storage::harness::{AgentRunUpdate, CreateAgentRunParams};
 use bistre_storage::{StorageHandle, ToolIntentState};
-use serde_json::json;
 
 use crate::agent::{RETRY_WATCHDOG_MAX_WAIT_SECS, compute_backoff_wait_ms};
 use crate::durability::{
@@ -23,26 +22,36 @@ use crate::engine::stream_stitch::{
 };
 use crate::paid_tools::PaidTools;
 use crate::provider_backoff::ProviderBackoff;
-use crate::registry::{CatalogScope, ModelRates, PricingRegistry, parse_source};
+use crate::registry::{
+    CatalogEntry, CatalogScope, ModelExtras, ModelRates, PricingRegistry, TierRates,
+};
 use crate::replay_policy::StoredToolCall;
 use crate::wallet::estimate_preflight_surcharge;
 
 fn synthetic_tiered_catalog_rates() -> Option<ModelRates> {
-    let raw = json!({
-        "test-reasoning-model": {
-            "litellm_provider": "openai",
-            "input_cost_per_token": 0.000_002,
-            "output_cost_per_token": 0.000_008,
-            "input_cost_per_token_priority": 0.000_004,
-            "output_cost_per_token_priority": 0.000_016,
-            "input_cost_per_token_flex": 0.000_001,
-            "output_cost_per_token_flex": 0.000_004,
-            "input_cost_per_token_above_200k_tokens": 0.000_004,
-            "output_cost_per_token_above_200k_tokens": 0.000_012
-        }
-    });
     let registry = PricingRegistry::new();
-    registry.publish(parse_source("litellm", raw.to_string().as_bytes()));
+    registry.publish(vec![CatalogEntry {
+        namespace: Some("openai".to_owned()),
+        id: "test-reasoning-model".to_owned(),
+        rates: ModelRates {
+            input_per_mtok: 2_000_000,
+            output_per_mtok: 8_000_000,
+            tiers: Some(Box::new(TierRates {
+                priority_input_per_mtok: Some(4_000_000),
+                priority_output_per_mtok: Some(16_000_000),
+                flex_input_per_mtok: Some(1_000_000),
+                flex_output_per_mtok: Some(4_000_000),
+                fast_speed_bps: None,
+                long_context_threshold_tokens: Some(200_000),
+                long_context_input_per_mtok: Some(4_000_000),
+                long_context_output_per_mtok: Some(12_000_000),
+                long_context_cached_input_per_mtok: None,
+                long_context_cache_write_per_mtok: None,
+            })),
+            ..ModelRates::default()
+        },
+        extras: ModelExtras::default(),
+    }]);
     let snap = registry.snapshot();
     let scope = CatalogScope::of(&crate::test_support::provider(
         ProviderDialect::OpenAi,

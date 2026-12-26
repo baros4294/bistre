@@ -90,7 +90,8 @@ Widget _sidebarRowFrame(
   required String semanticsLabel,
   required VoidCallback onTap,
   required Widget leading,
-  required List<Widget> actions,
+  List<Widget>? actions,
+  Widget Function(bool visible)? actionsBuilder,
   FocusNode? focusNode,
   Widget? restBadge,
   Widget? statusMark,
@@ -135,7 +136,9 @@ Widget _sidebarRowFrame(
           if (!hideActions)
             RestAccessibleActions(
               visible: showActions,
-              child: bistreRow(actions),
+              child: actionsBuilder != null
+                  ? actionsBuilder(showActions)
+                  : bistreRow(actions ?? const <Widget>[]),
             ),
           if (!showActions && restBadge != null) restBadge,
         ], max: true),
@@ -329,7 +332,23 @@ class ThreadListTile extends StatefulWidget {
 }
 
 class _ThreadListTileState extends State<ThreadListTile> {
+  final FocusNode _menuFocus = FocusNode(debugLabel: 'thread_tile_actions');
+  FolioOverlayController? _menuCtrl;
   bool _menuOpen = false;
+
+  @override
+  void dispose() {
+    _menuFocus.dispose();
+    super.dispose();
+  }
+
+  void _openMenuFromRest() {
+    final ctrl = _menuCtrl ??= FolioOverlayController();
+    setState(() => _menuOpen = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ctrl.show();
+    });
+  }
 
   List<ContextMenuEntry> _buildEntries(BistreLocalizationController l10n) =>
       buildThreadContextMenuEntries(
@@ -347,7 +366,8 @@ class _ThreadListTileState extends State<ThreadListTile> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context),
-        title = widget.thread.title;
+        title = widget.thread.title,
+        actionsLabel = l10n.t(L10nKey.shellHeaderChatActions);
     return BistreSpacing.only(b: 2).pad(
       ContextMenuRegion(
         entriesBuilder: () => _buildEntries(l10n),
@@ -380,9 +400,26 @@ class _ThreadListTileState extends State<ThreadListTile> {
                 InkText.caption(sub, singleLine: true),
             ], start: true).exp,
           ], max: true),
-          actions: [
-            BistreOverflowMenuButton(
-              semanticsLabel: l10n.t(L10nKey.shellHeaderChatActions),
+          actionsBuilder: (visible) {
+            if (!visible) {
+              return Semantics(
+                button: true,
+                enabled: true,
+                label: actionsLabel,
+                onTap: _openMenuFromRest,
+                child: FocusableActionDetector(
+                  focusNode: _menuFocus,
+                  child: GestureDetector(
+                    onTap: _openMenuFromRest,
+                    child: const SizedBox(width: 1, height: 1),
+                  ),
+                ),
+              );
+            }
+            return BistreOverflowMenuButton(
+              controller: _menuCtrl,
+              focusNode: _menuFocus,
+              semanticsLabel: actionsLabel,
               idleColor: theme.inkMuted,
               reduceMotionOverride: widget.reduceMotionOverride,
               onDismiss: widget.onCancelDelete,
@@ -399,8 +436,8 @@ class _ThreadListTileState extends State<ThreadListTile> {
                     }
                     e.onSelected!();
                   }, autofocusFirst: true),
-            ),
-          ],
+            );
+          },
           restBadge: widget.thread.isPinned
               ? BistreSpacing.only(e: 4).pad(
                   BistreUiIcon.pinFilled.glyph(

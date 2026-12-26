@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 
+import 'bistre_theme.dart' show BistreTheme;
+
 export 'bistre_decorations.dart'
     show
         BistreBreakpoints,
@@ -198,7 +200,7 @@ class BistreTypography {
   );
 }
 
-/// Frequency-aware motion policy honoring `MediaQuery.maybeReduceMotionOf` (ADR-0011).
+/// Frequency-aware motion policy honoring `reducedEffects` and `MediaQuery` (ADR-0011).
 class BistreMotion {
   const BistreMotion._();
 
@@ -210,13 +212,16 @@ class BistreMotion {
     bool reduceMotionOverride = false,
   }) =>
       reduceMotionOverride ||
+      (BistreTheme.maybeOf(context)?.reducedEffects ?? false) ||
       (MediaQuery.maybeReduceMotionOf(context) ?? false) ||
       (MediaQuery.maybeDisableAnimationsOf(context) ?? false) ||
       (MediaQuery.maybeAccessibleNavigationOf(context) ?? false);
 
-  /// Motion timings (`docs/DESIGN.md` §6): 150 ms arriving,
-  /// 110 ms leaving, 180 ms travelling, 240 ms panel slide (keeps peak 60 Hz step <= ~31 px).
-  static const Duration arriving = Duration(milliseconds: 150),
+  /// Motion timings tuned for 60/120 Hz displays (`docs/UI_DESIGN.md` §6):
+  /// 120 ms micro-interactions, 150 ms arriving, 110 ms leaving, 180 ms travelling,
+  /// 240 ms panel slide (keeps peak 60 Hz step <= ~31 px).
+  static const Duration micro = Duration(milliseconds: 120),
+      arriving = Duration(milliseconds: 150),
       leaving = Duration(milliseconds: 110),
       travelling = Duration(milliseconds: 180),
       panelSlide = Duration(milliseconds: 240),
@@ -234,6 +239,7 @@ class BistreMotion {
   static final SpringDescription pressScaleSpring = _spring(680, 0.78),
       hoverLiftSpring = _spring(560),
       sliderThumbSpring = _spring(520),
+      segmentedPillSpring = _spring(520, 0.92),
       disclosureSpring = _spring(420),
       toastPopSpring = _spring(580);
   static const SpringDescription drawerSettleSpring = SpringDescription(
@@ -250,6 +256,12 @@ class BistreMotion {
   static Duration _dur(BuildContext c, bool o, Duration d) =>
       shouldReduceMotion(c, reduceMotionOverride: o) ? Duration.zero : d;
 
+  /// Snappy micro-interaction duration (`micro`), or zero under reduced motion.
+  static Duration microDuration(
+    BuildContext context, {
+    bool reduceMotionOverride = false,
+  }) => _dur(context, reduceMotionOverride, micro);
+
   /// `leaving`, or zero under reduced motion.
   static Duration leaveDuration(
     BuildContext context, {
@@ -262,13 +274,21 @@ class BistreMotion {
     bool reduceMotionOverride = false,
   }) => _dur(context, reduceMotionOverride, arriving);
 
+  /// Spatial transition duration (`travelling`), or zero under reduced motion.
+  static Duration travellingDuration(
+    BuildContext context, {
+    bool reduceMotionOverride = false,
+  }) => _dur(context, reduceMotionOverride, travelling);
+
   /// Smooth GPU-composited slide/fade duration for drawers and spatial panels (transform/opacity only).
   static Duration panelDuration(
     BuildContext context, {
     bool reduceMotionOverride = false,
   }) => _dur(context, reduceMotionOverride, panelSlide);
 
-  static const Curve easeOut = Curves.easeOutCubic, easeIn = Curves.easeInCubic;
+  /// Emphasized decelerate/accelerate curves tuned for crisp 60/120 Hz settle.
+  static const Curve easeOut = Cubic(0.16, 1.0, 0.3, 1.0),
+      easeIn = Cubic(0.4, 0.0, 1.0, 1.0);
 }
 
 /// Canonical corner radii for Bistre surfaces, cards, controls, chips, and pills.

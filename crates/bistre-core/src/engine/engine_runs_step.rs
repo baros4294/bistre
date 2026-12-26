@@ -136,7 +136,7 @@ impl DurableRun<'_> {
                 store_enabled,
             )
             .map_or((branch_tokens, schema_tokens), |exact| (exact, 0));
-        let (reservation, extra_reservations, estimated_input_tokens) = match self
+        let (reservation, surcharge_reservation, estimated_input_tokens) = match self
             .reserve_step_budget(&prov_adv, &loaded.history, &tool_catalog, budget_tokens)
             .await
         {
@@ -157,7 +157,7 @@ impl DurableRun<'_> {
             chain,
             estimated_input_tokens,
             reservation,
-            extra_reservations,
+            surcharge_reservation,
             hop_is_continuation: false,
         }))
     }
@@ -363,10 +363,12 @@ impl DurableRun<'_> {
         history: &[NodeRecord],
         tool_catalog: &ActiveToolCatalog,
         (branch_tokens, schema_tokens): (u64, u64),
-    ) -> Result<(Option<SpendReservation>, Vec<SpendReservation>, u64), (BistreError, Option<String>)>
-    {
+    ) -> Result<
+        (Option<SpendReservation>, Option<SpendReservation>, u64),
+        (BistreError, Option<String>),
+    > {
         if self.is_local {
-            return Ok((None, Vec::new(), 0));
+            return Ok((None, None, 0));
         }
         let res = reserve_paid_request(
             self.storage,
@@ -381,10 +383,11 @@ impl DurableRun<'_> {
         )
         .await;
         let (base_res, base_est) = self.map_fatal(res, true)?;
-        let extra = self.reserve_preflight_surcharge(prov_adv, tool_catalog, schema_tokens)?;
+        let surcharge_res =
+            self.reserve_preflight_surcharge(prov_adv, tool_catalog, schema_tokens)?;
         Ok((
             Some(base_res),
-            extra,
+            surcharge_res,
             base_est.saturating_add(schema_tokens),
         ))
     }
@@ -394,9 +397,9 @@ impl DurableRun<'_> {
         prov_adv: &ProviderAdvancedPrefs,
         tool_catalog: &ActiveToolCatalog,
         schema_tokens: u64,
-    ) -> Result<Vec<SpendReservation>, (BistreError, Option<String>)> {
+    ) -> Result<Option<SpendReservation>, (BistreError, Option<String>)> {
         let Some(rates) = self.model_rates.as_ref() else {
-            return Ok(Vec::new());
+            return Ok(None);
         };
         let paid_tools = crate::paid_tools::paid_tools(
             prov_adv,
@@ -414,7 +417,7 @@ impl DurableRun<'_> {
             prov_adv.service_tier,
         );
         if surcharge <= MoneyMicros::ZERO {
-            return Ok(Vec::new());
+            return Ok(None);
         }
         let extra = self.map_fatal(
             SpendReservation::reserve_capped(
@@ -427,7 +430,7 @@ impl DurableRun<'_> {
             ),
             true,
         )?;
-        Ok(vec![extra])
+        Ok(Some(extra))
     }
 
     fn build_tool_catalog(

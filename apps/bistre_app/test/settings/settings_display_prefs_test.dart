@@ -303,7 +303,7 @@ void main() {
       defaultThreadTitle: 'New chat',
       isDevEnvironment: true,
     );
-    await ctrl.bootstrap('memory');
+    await ctrl.lifecycleController.bootstrap('memory');
     addTearDown(() async {
       ctrl.dispose();
       await gw.shutdown();
@@ -363,7 +363,7 @@ void main() {
       defaultThreadTitle: 'New chat',
       isDevEnvironment: true,
     );
-    await ctrl.bootstrap('memory');
+    await ctrl.lifecycleController.bootstrap('memory');
     addTearDown(() async {
       ctrl.dispose();
       await gw.shutdown();
@@ -417,7 +417,7 @@ void main() {
       defaultThreadTitle: 'New chat',
       isDevEnvironment: true,
     );
-    await ctrl.bootstrap('memory');
+    await ctrl.lifecycleController.bootstrap('memory');
     addTearDown(() async {
       ctrl.dispose();
       await gw.shutdown();

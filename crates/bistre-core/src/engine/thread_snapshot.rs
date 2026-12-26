@@ -6,47 +6,18 @@
 use std::time::Instant;
 
 use bistre_protocol::{
-    BackgroundTaskRecord, BistreResult, CheckpointMetadata, NodeRecord, RenderProjection,
-    RenderProjectionInput, RenderProjectionRequest, SearchHit, SteeringMessage, ThreadNodeSummary,
-    ThreadSnapshotRequest, TodoItemRecord, TreeOutlineNode, project_thread_render_rows,
+    BistreResult, RenderProjectionInput, RenderProjectionRequest, ThreadSnapshotRequest,
+    project_thread_render_rows,
 };
-use serde::{Deserialize, Serialize};
 
-use crate::chat_files::{self, ChatFile};
-use crate::engine_grounding::{NodeGrounding, aggregate_grounding_nodes_with_counter};
-use crate::goal::{self, ThreadGoal};
+pub use bistre_protocol::ThreadSnapshot;
+
+use crate::chat_files;
+use crate::engine_grounding::aggregate_grounding_nodes_with_counter;
+use crate::goal;
 use crate::off_worker::off_worker;
 use crate::platform::diag_log;
 use crate::{BoxFuture, InProcessEngine};
-
-/// Single-RPC thread switch & post-run refresh payload.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ThreadSnapshot {
-    pub thread_id: String,
-    pub nodes: Vec<NodeRecord>,
-    pub has_earlier_nodes: bool,
-    pub thread_spend_micros: Option<i64>,
-    pub history_rev: i64,
-    pub pending_steering: Vec<SteeringMessage>,
-    pub context_start_pin: Option<String>,
-    pub checkpoints: Vec<CheckpointMetadata>,
-    pub draft: Option<String>,
-    pub pinned_node_ids: Vec<String>,
-    pub pinned_nodes: Vec<NodeRecord>,
-    pub reply_prefill: String,
-    pub spend_limit_micros: Option<i64>,
-    pub excluded_node_ids: Vec<String>,
-    pub goal: Option<ThreadGoal>,
-    pub persistent_override: Option<bool>,
-    pub grounding: Vec<NodeGrounding>,
-    pub todos: Vec<TodoItemRecord>,
-    pub chat_files: Vec<ChatFile>,
-    pub background_tasks: Vec<BackgroundTaskRecord>,
-    pub render_projection: RenderProjection,
-    pub thread_summary: Option<ThreadNodeSummary>,
-    pub tree_outline: Option<Vec<TreeOutlineNode>>,
-    pub search_hits: Option<Vec<SearchHit>>,
-}
 
 fn build_thread_snapshot(
     storage: &bistre_storage::StorageHandle,

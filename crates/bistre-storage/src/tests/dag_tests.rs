@@ -280,7 +280,7 @@ fn persist_branch_fold_roundtrip_unfolds_losslessly() -> TestResult {
         &mut dag,
         &req,
         deterministic_fold_summary,
-        &default_dag_node_tokens,
+        default_dag_node_tokens,
     )?
     else {
         return Err("expected branch fold".into());

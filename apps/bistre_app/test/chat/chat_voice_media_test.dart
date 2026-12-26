@@ -49,7 +49,7 @@ void main() {
           t.view.physicalSize = lo.size;
           t.platformDispatcher.textScaleFactorTestValue = sc;
           s.l10n.setLocale(lc);
-          await s.controller.pauseDictation();
+          await s.controller.voiceController.pauseDictation();
           await t.pumpAndSettle(const Duration(milliseconds: 250));
           final pill = find.byType(FloatingVoicePill);
           expect(pill, findsOneWidget);
@@ -79,7 +79,7 @@ void main() {
         s.l10n.setLocale('en');
         await t.pumpAndSettle(const Duration(milliseconds: 250));
         if (Platform.isWindows || Platform.isAndroid) {
-          unawaited(s.controller.dictateVoiceOnce());
+          unawaited(s.controller.voiceController.dictateVoiceOnce());
           await pumpFrames(t, 4);
           expect(
             t.getRect(find.byType(FloatingVoicePill)).height,
@@ -94,7 +94,7 @@ void main() {
           expect(find.byType(FloatingVoicePill), findsNothing);
         }
 
-        await t.runAsync(s.controller.pauseDictation);
+        await t.runAsync(s.controller.voiceController.pauseDictation);
         final stack = Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -408,11 +408,11 @@ void main() {
             : first.id;
         final seq0 = ctrl.session.chatState.dictationSeq;
 
-        await ctrl.stopDictation();
+        await ctrl.voiceController.stopDictation();
         expect(ctrl.session.chatState.dictationSeq, seq0);
         expect(BistreDesktopHost.canCaptureMic, isTrue);
 
-        await ctrl.pauseDictation();
+        await ctrl.voiceController.pauseDictation();
         expect(ctrl.session.chatState.dictationSeq, seq0 + 1);
 
         await ctrl.selectThread(targetId);
@@ -458,12 +458,12 @@ void main() {
           findsOneWidget,
         );
 
-        final speakFuture = ctrl.speakAssistantMessage(
+        final speakFuture = ctrl.voiceController.speakAssistantMessage(
           reply.id,
           'Hello from Bistre',
         );
         await tester.pump();
-        expect(ctrl.speakingNodeId, reply.id);
+        expect(ctrl.voiceController.speakingNodeId, reply.id);
         expect(
           iconButtonByLabel(shell.t(L10nKey.chatActionStop)),
           findsOneWidget,
@@ -472,7 +472,7 @@ void main() {
         synthGate.complete(Uint8List.fromList(const <int>[82, 73, 70, 70]));
         await tester.runAsync(() => speakFuture);
         await tester.pump();
-        expect(ctrl.speakingNodeId, isNull);
+        expect(ctrl.voiceController.speakingNodeId, isNull);
         expect(
           iconButtonByLabel(shell.t(L10nKey.chatActionListen)),
           findsOneWidget,

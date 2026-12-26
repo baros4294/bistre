@@ -227,7 +227,7 @@ mod tests {
         handle.spawn(async move {
             let md = "# Heading\n\n| A | B |\n| --- | --- |\n| 1 | `code` |\n\n```rust\nfn main() {}\n```\n";
             let projected_len = tokio::task::spawn_blocking(move || {
-                crate::api::project_display_frame_json(md, false).len()
+                crate::api::project_display_frame_bin(md, false).len()
             })
             .await
             .unwrap_or(0);

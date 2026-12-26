@@ -195,6 +195,33 @@ impl LocalIpcEngine {
                 bistre_protocol::BinaryRpcPayload::Nodes(nodes) => Box::new(nodes),
                 bistre_protocol::BinaryRpcPayload::Threads(threads) => Box::new(threads),
                 bistre_protocol::BinaryRpcPayload::TreeOutline(outline) => Box::new(outline),
+                bistre_protocol::BinaryRpcPayload::RenderProjectionBytes(bytes) => {
+                    let proj = bistre_protocol::decode_render_projection(&bytes)
+                        .map_err(|_| RpcCallError::Remote(err_internal("rpc_decode")))?;
+                    Box::new(proj)
+                }
+                bistre_protocol::BinaryRpcPayload::SettingsProjectionBytes(bytes) => {
+                    let proj = bistre_protocol::decode_settings_projection(&bytes)
+                        .map_err(|_| RpcCallError::Remote(err_internal("rpc_decode")))?;
+                    Box::new(proj)
+                }
+                bistre_protocol::BinaryRpcPayload::SettingMutationResultBytes(bytes) => {
+                    let res = bistre_protocol::decode_setting_mutation_result(&bytes)
+                        .map_err(|_| RpcCallError::Remote(err_internal("rpc_decode")))?;
+                    Box::new(res)
+                }
+                bistre_protocol::BinaryRpcPayload::BootSnapshotBytes(bytes) => {
+                    let snap = bistre_protocol::decode_boot_snapshot_ui(&bytes)
+                        .map_err(|_| RpcCallError::Remote(err_internal("rpc_decode")))?
+                        .into_boot_snapshot();
+                    Box::new(snap)
+                }
+                bistre_protocol::BinaryRpcPayload::ThreadSnapshotBytes(bytes) => {
+                    let snap = bistre_protocol::decode_thread_snapshot_ui(&bytes)
+                        .map_err(|_| RpcCallError::Remote(err_internal("rpc_decode")))?
+                        .into_thread_snapshot();
+                    Box::new(snap)
+                }
             };
             return boxed
                 .downcast::<R>()

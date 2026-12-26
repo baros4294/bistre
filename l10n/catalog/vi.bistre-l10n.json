@@ -3784,16 +3784,11 @@
       "placeholders": {}
     },
     "composer.prompts.body_hint": {
-      "message": "Dùng {example} cho ô điền nhanh",
-      "context": "Placeholder explaining placeholder variable syntax in prompt body",
+      "message": "Nhập nội dung mẫu để dùng lại",
+      "context": "Placeholder for the plain prompt body text input",
       "tone": "calm_editorial",
       "max_chars": 60,
-      "placeholders": {
-        "example": {
-          "type": "String",
-          "example": "{{topic}}"
-        }
-      }
+      "placeholders": {}
     },
     "composer.prompts.body_label": {
       "message": "Nội dung mẫu",

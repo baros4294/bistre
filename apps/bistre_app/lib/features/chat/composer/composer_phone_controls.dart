@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/press_feedback.dart';
+import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/overlays/hover_hint.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -26,21 +27,12 @@ Widget bistreComposerSheet(
     color: theme.bgElevated,
     borderRadius: BistreRadius.sheet,
     border: Border.all(
-      color: focused ? theme.accentBrass : theme.borderControl,
+      color: focused
+          ? theme.accentBrass
+          : (theme.reducedEffects ? theme.borderControl : theme.borderHairline),
       width: focused ? (theme.reducedEffects ? 2.0 : 1.5) : 1.0,
     ),
-    boxShadow: focused && !theme.reducedEffects
-        ? <BoxShadow>[
-            ...theme.floatingShadow,
-            BoxShadow(
-              color: theme.accentBrass.withValues(
-                alpha: theme.isDark ? 0.16 : 0.11,
-              ),
-              blurRadius: 14,
-              offset: const Offset(0, 2),
-            ),
-          ]
-        : theme.floatingShadow,
+    boxShadow: folioFloatingShadows(theme, focused: focused),
   ),
   child: child,
 );
@@ -55,7 +47,7 @@ Widget _composerHitTarget(String tip, Widget child) => TapTargetExpander(
 /// Circular icon-only action button (Send, Queue, Stop) following `DESIGN.md` §1.2
 /// ("show, don't tell"): a 36x36 circle inside a full `minTapTarget` hit area with
 /// `HoverHint` (mouse hover on desktop, long-press tooltip on mobile) and keyboard focus ring.
-class ComposerCircleAction extends StatelessWidget {
+class ComposerCircleAction extends StatefulWidget {
   const ComposerCircleAction({
     super.key,
     required this.icon,
@@ -75,52 +67,102 @@ class ComposerCircleAction extends StatelessWidget {
   final double size, iconSize;
 
   @override
+  State<ComposerCircleAction> createState() => _ComposerCircleActionState();
+}
+
+class _ComposerCircleActionState extends State<ComposerCircleAction> {
+  bool _pressed = false;
+
+  void _setPressed(bool v) {
+    if (_pressed != v) setState(() => _pressed = v);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final enabled = onPressed != null;
-    final fg = primary && enabled
+    final enabled = widget.onPressed != null;
+    final isPrimary = widget.primary && enabled;
+    final isDanger = widget.danger && enabled;
+    final isMuted = widget.muted || !enabled;
+    final fg = isPrimary
         ? theme.onAccentWax
-        : danger && enabled
+        : isDanger
         ? theme.statusErr
-        : muted || !enabled
+        : isMuted
         ? theme.inkMuted
         : theme.inkPrimary;
     return _composerHitTarget(
-      semanticsLabel,
+      widget.semanticsLabel,
       BistreInteractive(
-        onTap: onPressed,
+        onTap: widget.onPressed,
         enabled: enabled,
-        semanticsLabel: semanticsLabel,
+        semanticsLabel: widget.semanticsLabel,
         pressScale: 0.96,
         hoverScale: 1.012,
         showDefaultFocusRing: false,
         builder: (_, hovered, focused) {
-          final isPrimaryEnabled = primary && enabled;
-          final bg = isPrimaryEnabled
-              ? theme.accentWax
-              : danger && enabled
-              ? theme.statusErr.withValues(alpha: hovered ? 0.22 : 0.14)
-              : hovered && enabled
-              ? theme.hoverTint
-              : theme.bgSurface;
-          return SizedBox.square(
-            dimension: size * iconScaleOf(context),
-            child: EaseDecoration(
-              decoration: BoxDecoration(
-                color: bg,
-                shape: BoxShape.circle,
-                border: focused && !isPrimaryEnabled
-                    ? Border.all(color: theme.accentBrass, width: 2)
-                    : danger && enabled
-                    ? Border.all(color: theme.statusErr.withValues(alpha: 0.45))
-                    : null,
-                boxShadow: !isPrimaryEnabled
-                    ? null
-                    : focused
-                    ? dualFocusRingShadows(theme, baseShadows: theme.cardShadow)
-                    : theme.cardShadow,
+          final bg = isPrimary
+              ? (_pressed || hovered
+                    ? opaqueStateFill(
+                        theme.accentWax,
+                        onFill: theme.onAccentWax,
+                        amount: _pressed ? 0.14 : 0.07,
+                      )
+                    : theme.accentWax)
+              : isDanger
+              ? theme.statusErr.withValues(
+                  alpha: _pressed ? 0.28 : (hovered ? 0.22 : 0.13),
+                )
+              : isMuted
+              ? (hovered && enabled
+                    ? theme.hoverTint
+                    : theme.reducedEffects
+                    ? theme.bgSurface
+                    : theme.bgSurface.withValues(
+                        alpha: theme.isDark ? 0.55 : 0.65,
+                      ))
+              : (_pressed || hovered
+                    ? BistreHsv.blendOver(theme.hoverTint, theme.bgSurface)
+                    : theme.bgSurface);
+          final outline = theme.reducedEffects
+              ? theme.borderControl
+              : theme.borderHairline;
+          return Listener(
+            onPointerDown: enabled ? (_) => _setPressed(true) : null,
+            onPointerUp: (_) => _setPressed(false),
+            onPointerCancel: (_) => _setPressed(false),
+            child: SizedBox.square(
+              dimension: widget.size * iconScaleOf(context),
+              child: EaseDecoration(
+                decoration: BoxDecoration(
+                  color: bg,
+                  shape: BoxShape.circle,
+                  border: focused && !isPrimary
+                      ? Border.all(color: theme.accentBrass, width: 2)
+                      : isDanger
+                      ? Border.all(
+                          color: theme.statusErr.withValues(
+                            alpha: theme.reducedEffects ? 1.0 : 0.45,
+                          ),
+                        )
+                      : !isPrimary
+                      ? Border.all(color: outline)
+                      : null,
+                  boxShadow: !isPrimary
+                      ? null
+                      : focused
+                      ? dualFocusRingShadows(
+                          theme,
+                          baseShadows: theme.cardShadow,
+                        )
+                      : theme.cardShadow,
+                ),
+                child: BistreIcon(
+                  widget.icon,
+                  size: widget.iconSize,
+                  color: fg,
+                ).centered,
               ),
-              child: BistreIcon(icon, size: iconSize, color: fg).centered,
             ),
           );
         },
@@ -327,16 +369,23 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
                 onPressed: onSteerNow,
               ),
             ],
-            ComposerCircleAction(
-              key: const ValueKey('composer_stop'),
-              icon: BistreUiIcon.stop,
-              danger: true,
-              size: 34,
-              iconSize: 13,
-              semanticsLabel: l10n.t(L10nKey.chatActionStop),
-              onPressed: onStop,
+            FolioFadeSlide(
+              key: const ValueKey('composer_stop_motion'),
+              beginOffset: Offset.zero,
+              beginScale: 0.90,
+              fade: true,
+              duration: BistreMotion.micro,
+              child: ComposerCircleAction(
+                key: const ValueKey('composer_stop'),
+                icon: BistreUiIcon.stop,
+                danger: true,
+                size: 34,
+                iconSize: 13,
+                semanticsLabel: l10n.t(L10nKey.chatActionStop),
+                onPressed: onStop,
+              ),
             ),
-          ], spacing: 6);
+          ], spacing: 8);
         }
         return bistreRow([
           if (canDictate)
@@ -355,14 +404,21 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
               L10nKey.composerLiveVoicePill,
               onToggleLive,
             ),
-          ComposerCircleAction(
-            icon: BistreUiIcon.send,
-            primary: ready,
-            muted: !ready,
-            size: 34,
-            iconSize: 15,
-            semanticsLabel: l10n.t(L10nKey.shellComposerSend),
-            onPressed: onSend,
+          FolioFadeSlide(
+            key: const ValueKey('composer_send_motion'),
+            beginOffset: Offset.zero,
+            beginScale: 0.90,
+            fade: true,
+            duration: BistreMotion.micro,
+            child: ComposerCircleAction(
+              icon: BistreUiIcon.send,
+              primary: ready,
+              muted: !ready,
+              size: 34,
+              iconSize: 15,
+              semanticsLabel: l10n.t(L10nKey.shellComposerSend),
+              onPressed: onSend,
+            ),
           ),
         ], spacing: 4);
       },
@@ -384,7 +440,7 @@ Widget buildComposerSendActions(
   final theme = BistreTheme.of(context),
       l10n = BistreLocalizations.of(context),
       streaming = ctrl.isStreaming,
-      dictating = ctrl.dictatingActive;
+      dictating = ctrl.voiceController.dictatingActive;
   return bistreWrap(
     [
       if (streaming && hasText)

@@ -99,6 +99,19 @@ Map<String, Object?>? decodeKvJsonMap(String? raw) =>
       _ => null,
     };
 
+void applyUiPrefsKvBootstrap(
+  UiPrefsStore prefs,
+  String? raw,
+  void Function(Object error) onError,
+) {
+  if (tryDecodeJsonMap(raw, onError) case final m?) {
+    prefs.uiPrefs = UiDisplayPrefs.fromJson(m);
+    if (m.containsKey('sidebarTab')) {
+      prefs.sidebarTab = SidebarTab.fromStorage(m['sidebarTab']);
+    }
+  }
+}
+
 List<String>? decodeKvStringList(String? raw) => switch (decodeKvJson(raw)) {
   final List<Object?> xs => [
     for (final s in xs.whereType<String>())
@@ -259,7 +272,7 @@ Future<void> handleKeyboardImageInsertion(
   bool Function() isMounted,
 ) async {
   try {
-    final attached = await controller.attachInsertedImage(
+    final attached = await controller.attachmentController.attachInsertedImage(
       mimeType: content.mimeType,
       bytes: content.data,
       imageFileName: imageFileName,

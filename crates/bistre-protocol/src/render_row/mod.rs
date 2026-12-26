@@ -1,5 +1,6 @@
 //! Pure, storage-independent flat `RenderRow` projection types for thin-glass UI rendering.
 
+mod binary;
 mod meta;
 mod project;
 mod project_turn;
@@ -12,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{ContextAttachmentChip, DagNode, NodeRecord, StoredAttachment};
 
+pub use binary::{decode_render_projection, encode_render_projection};
 pub use project::project_thread_render_rows;
 
 /// Schema version for [`RenderProjection`] payloads returned over FFI and daemon IPC.
@@ -140,6 +142,8 @@ pub struct RenderBranchPager {
     pub parent_key: String,
     pub index: u32,
     pub total: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sibling_ids: Vec<String>,
 }
 
 /// Aggregated token and cost usage across all provider requests in one assistant turn.

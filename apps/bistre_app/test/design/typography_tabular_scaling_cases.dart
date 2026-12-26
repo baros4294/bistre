@@ -125,7 +125,7 @@ void registerTypographyTabularScalingTests() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('memory');
+      await ctrl.lifecycleController.bootstrap('memory');
       final tid = ctrl.activeThread!.id;
       gw
         ..emit(RunStartedEvent(threadId: tid, nodeId: 'n1'))

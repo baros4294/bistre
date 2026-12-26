@@ -284,10 +284,54 @@ void registerThreadExportTests() {
   });
 
   testWidgets(
+    'CommandPalette hides Export Chat on empty threads and shows it once messages exist',
+    (t) async {
+      final gw = RecordingStubGateway();
+      final emptyThread = gw.seedThread(
+        title: 'Blank Draft',
+        updatedAtMs: 2000,
+      );
+      final filledThread = gw.seedThread(
+        title: 'Filled Chat',
+        updatedAtMs: 1000,
+      );
+      gw.seedNode(threadId: filledThread.id, role: 'user', content: 'Hello');
+      await withShell(t, gw: gw, (s) async {
+        expect(s.controller.activeThread?.id, emptyThread.id);
+        s.controller.toggleCommandPalette();
+        await t.pumpAndSettle();
+        final pal = find.byType(CommandPalette);
+        expect(
+          find.descendant(
+            of: pal,
+            matching: find.text(s.t(L10nKey.paletteExportChat)),
+          ),
+          findsNothing,
+        );
+        s.controller.closeCommandPalette();
+        await t.pumpAndSettle();
+
+        await s.controller.selectThread(filledThread.id);
+        await t.pumpAndSettle();
+        s.controller.toggleCommandPalette();
+        await t.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: pal,
+            matching: find.text(s.t(L10nKey.paletteExportChat)),
+          ),
+          findsOneWidget,
+        );
+      });
+    },
+  );
+
+  testWidgets(
     'CommandPalette Quick Actions lead with New chat, unify Studio, and distinguish search icons',
     (t) async {
       final gw = RecordingStubGateway();
-      gw.seedThread(title: 'Daily Notes', updatedAtMs: 2000);
+      final th = gw.seedThread(title: 'Daily Notes', updatedAtMs: 2000);
+      gw.seedNode(threadId: th.id, role: 'user', content: 'Daily note');
       await withShell(t, gw: gw, (s) async {
         s.controller.toggleCommandPalette();
         await t.pumpAndSettle();

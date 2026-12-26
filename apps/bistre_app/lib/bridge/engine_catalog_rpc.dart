@@ -78,20 +78,29 @@ mixin FrbModelCatalogRpcMixin {
   }
 
   Future<EngineSettingsProjection> getSettingsProjection() async =>
-      EngineSettingsProjection.fromJson(
-        await _settingsRpc('get_settings_projection'),
+      EngineSettingsProjection.fromBin(
+        await frb.rpcCallBin(
+          method: 'get_settings_projection',
+          paramsJson: 'null',
+        ),
       );
 
   Future<EngineSettingMutationResult> applySettingMutation(
     EngineSettingMutation mutation,
-  ) async => EngineSettingMutationResult.fromJson(
-    await _settingsRpc('apply_setting_mutation', [mutation.toJson()]),
+  ) async => EngineSettingMutationResult.fromBin(
+    await frb.rpcCallBin(
+      method: 'apply_setting_mutation',
+      paramsJson: jsonEncode([mutation.toJson()]),
+    ),
   );
 
   Future<EngineRenderProjection> getThreadRenderProjection(
     EngineRenderProjectionRequest request,
-  ) async => EngineRenderProjection.fromJson(
-    await _settingsRpc('get_thread_render_projection', [request.toJson()]),
+  ) async => EngineRenderProjection.fromBin(
+    await frb.rpcCallBin(
+      method: 'get_thread_render_projection',
+      paramsJson: jsonEncode([request.toJson()]),
+    ),
   );
 
   Future<EngineUnfoldBranchResult> unfoldBranch(

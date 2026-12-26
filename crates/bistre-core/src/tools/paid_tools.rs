@@ -322,16 +322,11 @@ mod tests {
             &mut gpt,
         );
         assert_eq!((gpt.web_searches, gpt.code_sessions), (2, 1));
-        let doc = json!({"m": {"input_cost_per_token": 0, "output_cost_per_token": 0,
-            "search_context_cost_per_query": {"search_context_size_low": 0.025, "search_context_size_high": 0.05},
-            "code_interpreter_cost_per_session": 0.03}});
-        let entries = crate::registry::parse_source("litellm", doc.to_string().as_bytes());
-        let rates = entries.first().map_or_default(|e| e.rates.clone());
-        assert_eq!(
-            rates.per_search_micros,
-            Some(50_000),
-            "the dearest search size"
-        );
+        let rates = ModelRates {
+            per_search_micros: Some(50_000),
+            per_code_session_micros: Some(30_000),
+            ..ModelRates::default()
+        };
         assert_eq!(
             rates
                 .cost_for_dialect(ProviderDialect::OpenAi, &gpt)

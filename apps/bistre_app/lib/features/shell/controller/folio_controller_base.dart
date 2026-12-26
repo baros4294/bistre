@@ -143,8 +143,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
     identityHashCode(threadStore.threads),
     threadStore.threads.length,
     identityHashCode(threadStore.activeThread),
-    identityHashCode(threadStore.nodes),
-    threadStore.nodes.length,
+    identityHashCode(threadStore.renderProjection),
+    threadStore.renderProjection.rows.length,
     threadStore.partialThreadSpendMicros,
     threadStore.pinnedNodeIds.length,
   );
@@ -167,7 +167,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
   void _syncThreadsToRust() {
     _thrSig = _curThrSig();
     var loadedSpend = 0;
-    for (final n in threadStore.nodes) {
+    for (final n in threadStore.visibleBranchNodes) {
       loadedSpend += n.usageMeta?.costMicros ?? 0;
     }
     shellState.syncThreads(
@@ -407,7 +407,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
   List<EngineAssistant> get assistants => catalog.assistants;
   List<EngineThread> get threads => threadStore.threads;
   EngineThread? get activeThread => threadStore.activeThread;
-  List<EngineNode> get nodes => threadStore.nodes;
+  List<EngineNode> get nodes => threadStore.visibleBranchNodes;
   String get activeAssistantId {
     ensureShellStateSynced();
     return shellState.current.activeAssistantId;
@@ -477,6 +477,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
   });
   Future<void> flushPendingDraft();
   void recordUiLog(String level, String category, String message);
+  void onBranchProjectionSynced() {}
   Future<void> saveCachedModels(
     String providerId,
     List<EngineProviderModel> models,

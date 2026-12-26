@@ -1,11 +1,36 @@
+import 'dart:typed_data' show Uint8List;
+
+import '../design/theme/bistre_contrast.dart';
+import '../features/shell/controller/ui_display_prefs.dart';
+import 'bin_reader.dart';
 import 'engine_records.dart';
 
-typedef _J = Map<String, Object?>;
+const int _kSettingsBinVersion = 1;
 
-_J _map(Object? v) => (v as Map? ?? const {}).cast<String, Object?>();
-String _str(_J j, String k, [String d = '']) => j[k] as String? ?? d;
-int _int(_J j, String k, [int d = 0]) => (j[k] as num?)?.toInt() ?? d;
-bool _bool(_J j, String k) => j[k] as bool? ?? false;
+String _readTab(BinReader r) => switch (r.readU8()) {
+  0 => 'general',
+  1 => 'appearance',
+  2 => 'default_models',
+  3 => 'trust',
+  4 => 'agent',
+  5 => 'data',
+  _ => 'unknown',
+};
+
+String _readPlatform(BinReader r) => switch (r.readU8()) {
+  0 => 'desktop',
+  1 => 'desktop_non_wayland',
+  2 => 'windows',
+  3 => 'android',
+  4 => 'desktop_or_android',
+  _ => 'all',
+};
+
+String _readPresentation(BinReader r) => switch (r.readU8()) {
+  0 => 'segmented',
+  1 => 'option_list',
+  _ => 'dropdown',
+};
 
 /// Selectable option projected by Rust for a choice setting control.
 class EngineSettingChoice {
@@ -18,13 +43,6 @@ class EngineSettingChoice {
 
   final String value, labelKey;
   final String? literalLabel, icon;
-
-  factory EngineSettingChoice.fromJson(_J j) => EngineSettingChoice(
-    value: _str(j, 'value'),
-    labelKey: _str(j, 'label_key'),
-    literalLabel: j['literal_label'] as String?,
-    icon: j['icon'] as String?,
-  );
 }
 
 /// Typed UI control specification projected by Rust for one setting row.
@@ -56,33 +74,6 @@ class EngineSettingControlSpec {
   final List<EngineSettingChoice> choices;
   final String? unitKey, placeholderKey;
   final int? scaleDivisor;
-
-  factory EngineSettingControlSpec.fromJson(_J j) {
-    final v = j['value'];
-    return EngineSettingControlSpec(
-      kind: _str(j, 'kind', 'toggle'),
-      boolValue: v is bool && v,
-      textValue: v is String ? v : '',
-      intValue: v is num ? v.toInt() : 0,
-      min: _int(j, 'min'),
-      max: _int(j, 'max', 100),
-      step: _int(j, 'step', 1),
-      defaultValue: _int(j, 'default_value'),
-      choices: [
-        for (final c in j['choices'] as List? ?? const [])
-          EngineSettingChoice.fromJson(_map(c)),
-      ],
-      presentation: _str(j, 'presentation', 'dropdown'),
-      unitKey: j['unit_key'] as String?,
-      scaleDivisor: (j['scale_divisor'] as num?)?.toInt(),
-      placeholderKey: j['placeholder_key'] as String?,
-      secret: _bool(j, 'secret'),
-      technicalLtr: _bool(j, 'technical_ltr'),
-      actionId: _str(j, 'action_id'),
-      labelKey: _str(j, 'label_key'),
-      destructive: _bool(j, 'destructive'),
-    );
-  }
 }
 
 /// One projected setting row owned by Rust.
@@ -102,18 +93,6 @@ class EngineSettingRowSpec {
   final String id, anchorKey, tab, sectionId, labelKey, platform;
   final String? descriptionKey, slashVerb;
   final EngineSettingControlSpec control;
-
-  factory EngineSettingRowSpec.fromJson(_J j) => EngineSettingRowSpec(
-    id: _str(j, 'id'),
-    anchorKey: _str(j, 'anchor_key'),
-    tab: _str(j, 'tab', 'general'),
-    sectionId: _str(j, 'section_id'),
-    labelKey: _str(j, 'label_key'),
-    descriptionKey: j['description_key'] as String?,
-    platform: _str(j, 'platform', 'all'),
-    control: EngineSettingControlSpec.fromJson(_map(j['control'])),
-    slashVerb: j['slash_verb'] as String?,
-  );
 }
 
 /// One projected settings section containing ordered clickable rows.
@@ -126,37 +105,45 @@ class EngineSettingSectionSpec {
   });
   final String id, tab, titleKey;
   final List<EngineSettingRowSpec> rows;
-
-  factory EngineSettingSectionSpec.fromJson(_J j) => EngineSettingSectionSpec(
-    id: _str(j, 'id'),
-    tab: _str(j, 'tab', 'general'),
-    titleKey: _str(j, 'title_key'),
-    rows: [
-      for (final r in j['rows'] as List? ?? const [])
-        EngineSettingRowSpec.fromJson(_map(r)),
-    ],
-  );
 }
 
-/// Flat, schema-driven settings projection emitted by Rust.
+/// Single authoritative projected settings model owned by Rust and consumed by [UiPrefsStore].
 class EngineSettingsProjection {
   const EngineSettingsProjection({
     this.schemaVersion = 1,
     this.sections = const [],
+    this.settings = const EngineSettings(),
+    this.uiPrefs = const UiDisplayPrefs(),
   });
+
   final int schemaVersion;
   final List<EngineSettingSectionSpec> sections;
+  final EngineSettings settings;
+  final UiDisplayPrefs uiPrefs;
 
-  factory EngineSettingsProjection.fromJson(_J j) => EngineSettingsProjection(
-    schemaVersion: _int(j, 'schema_version', 1),
-    sections: [
-      for (final s in j['sections'] as List? ?? const [])
-        EngineSettingSectionSpec.fromJson(_map(s)),
-    ],
+  EngineSettingsProjection copyWith({
+    int? schemaVersion,
+    List<EngineSettingSectionSpec>? sections,
+    EngineSettings? settings,
+    UiDisplayPrefs? uiPrefs,
+  }) => EngineSettingsProjection(
+    schemaVersion: schemaVersion ?? this.schemaVersion,
+    sections: sections ?? this.sections,
+    settings: settings ?? this.settings,
+    uiPrefs: uiPrefs ?? this.uiPrefs,
   );
 
   EngineSettingSectionSpec? sectionById(String id) =>
       sections.where((s) => s.id == id).firstOrNull;
+
+  /// Decodes a compact binary [SettingsProjection] emitted by Rust `bistre_rpc_call_bin`.
+  factory EngineSettingsProjection.fromBin(Uint8List bytes) {
+    final r = BinReader(bytes);
+    r.expectVersion(_kSettingsBinVersion);
+    final proj = _readProjectionBody(r);
+    r.finish();
+    return proj;
+  }
 }
 
 /// Typed mutation payload sent to Rust `apply_setting_mutation`.
@@ -172,7 +159,7 @@ class EngineSettingMutation {
   final String id, _kind;
   final Object? _value;
 
-  _J toJson() => {
+  Map<String, Object?> toJson() => {
     'id': id,
     'value': _kind == 'action'
         ? const {'kind': 'action'}
@@ -184,19 +171,30 @@ class EngineSettingMutation {
 class EngineSettingMutationResult {
   const EngineSettingMutationResult({
     required this.settings,
-    required this.uiPrefsJson,
+    this.uiPrefs,
+    this.uiPrefsJson = '{}',
     required this.projection,
   });
+
   final EngineSettings settings;
+  final UiDisplayPrefs? uiPrefs;
   final String uiPrefsJson;
   final EngineSettingsProjection projection;
 
-  factory EngineSettingMutationResult.fromJson(_J j) =>
-      EngineSettingMutationResult(
-        settings: EngineSettings.fromJson(_map(j['settings'])),
-        uiPrefsJson: _str(j, 'ui_prefs_json', '{}'),
-        projection: EngineSettingsProjection.fromJson(_map(j['projection'])),
-      );
+  /// Decodes a compact binary [SettingMutationResult] emitted by Rust `bistre_rpc_call_bin`.
+  factory EngineSettingMutationResult.fromBin(Uint8List bytes) {
+    final r = BinReader(bytes);
+    r.expectVersion(_kSettingsBinVersion);
+    final settings = _readAppSettings(r);
+    final uiPrefs = _readUiPrefs(r);
+    final rawProjection = _readProjectionBody(r);
+    r.finish();
+    return EngineSettingMutationResult(
+      settings: settings,
+      uiPrefs: uiPrefs,
+      projection: rawProjection.copyWith(settings: settings, uiPrefs: uiPrefs),
+    );
+  }
 }
 
 /// Narrow gateway for schema-driven settings projection and mutation RPCs.
@@ -206,3 +204,173 @@ abstract interface class EngineSettingsProjectionGateway {
     EngineSettingMutation mutation,
   );
 }
+
+EngineSettingControlSpec _readControl(BinReader r) => switch (r.readU8()) {
+  0 => EngineSettingControlSpec(kind: 'toggle', boolValue: r.readBool()),
+  1 => () {
+    final value = r.readString();
+    final presentation = _readPresentation(r);
+    final n = r.readLen();
+    final choices = List<EngineSettingChoice>.generate(
+      n,
+      (_) => EngineSettingChoice(
+        value: r.readString(),
+        labelKey: r.readString(),
+        literalLabel: r.readOptString(),
+        icon: r.readOptString(),
+      ),
+      growable: false,
+    );
+    return EngineSettingControlSpec(
+      kind: 'segmented_choice',
+      textValue: value,
+      presentation: presentation,
+      choices: choices,
+    );
+  }(),
+  2 => EngineSettingControlSpec(
+    kind: 'slider',
+    intValue: r.readI64(),
+    min: r.readI64(),
+    max: r.readI64(),
+    step: r.readI64(),
+    defaultValue: r.readI64(),
+    unitKey: r.readOptString(),
+    scaleDivisor: r.readOptI64(),
+  ),
+  3 => EngineSettingControlSpec(
+    kind: 'text',
+    textValue: r.readString(),
+    placeholderKey: r.readOptString(),
+    secret: r.readBool(),
+    technicalLtr: r.readBool(),
+  ),
+  4 => EngineSettingControlSpec(
+    kind: 'action',
+    actionId: r.readString(),
+    labelKey: r.readString(),
+    destructive: r.readBool(),
+  ),
+  _ => throw const FormatException('settings_control_tag'),
+};
+
+EngineSettingsProjection _readProjectionBody(BinReader r) {
+  final schemaVersion = r.readU32();
+  final secLen = r.readLen();
+  final sections = List<EngineSettingSectionSpec>.generate(secLen, (_) {
+    final id = r.readString();
+    final tab = _readTab(r);
+    final titleKey = r.readString();
+    final rowLen = r.readLen();
+    final rows = List<EngineSettingRowSpec>.generate(
+      rowLen,
+      (_) => EngineSettingRowSpec(
+        id: r.readString(),
+        anchorKey: r.readString(),
+        tab: _readTab(r),
+        sectionId: r.readString(),
+        labelKey: r.readString(),
+        descriptionKey: r.readOptString(),
+        platform: _readPlatform(r),
+        control: _readControl(r),
+        slashVerb: r.readOptString(),
+      ),
+      growable: false,
+    );
+    return EngineSettingSectionSpec(
+      id: id,
+      tab: tab,
+      titleKey: titleKey,
+      rows: rows,
+    );
+  }, growable: false);
+  return EngineSettingsProjection(
+    schemaVersion: schemaVersion,
+    sections: sections,
+  );
+}
+
+EngineSettings _readAppSettings(BinReader r) => EngineSettings(
+  theme: r.readString(),
+  locale: r.readString(),
+  trustPreset: r.readString(),
+  walletDailyCeilingMicros: r.readOptI64(),
+  providerStatelessDefault: r.readBool(),
+  fontSizePx: r.readU32(),
+  lineHeightBps: r.readU32(),
+  readingWidthPx: r.readU32(),
+  proseFontFamily: r.readString(),
+  proseFontPath: r.readString(),
+  monoFontFamily: r.readString(),
+  monoFontPath: r.readString(),
+  accentPreset: r.readString(),
+  customAccentHex: r.readString(),
+  sidebarOpen: r.readBool(),
+  sendOnEnter: r.readBool(),
+  reduceMotionOverride: r.readBool(),
+  showTokenMetrics: r.readBool(),
+  activeProviderId: r.readString(),
+  activeModelId: r.readString(),
+  otaFeedUrl: r.readString(),
+  otaChannel: r.readString(),
+  otaAutoCheck: r.readBool(),
+  windowBoundsJson: r.readString(),
+  customShortcutsJson: r.readString(),
+  keepAwakeWhileRunning: r.readBool(),
+  windowsKeepAwakeOnBattery: r.readBool(),
+  daemonKeepAliveWhenActive: r.readBool(),
+  unattendedPolicy: r.readString(),
+  reasoningEffort: r.readString(),
+  termuxBridgeEnabled: r.readBool(),
+  codeWrapMode: r.readString(),
+  pricingAutoRefresh: r.readBool(),
+  userDisplayName: r.readString(),
+  autoCompactAtPercent: r.readU8(),
+  persistentMode: r.readBool(),
+  userAvatarPath: r.readString(),
+  androidKeepReady: r.readBool(),
+  disabledThinkingLevels: r.readStrings(),
+  promptPresetsJson: r.readString(),
+  maskWindowTitleAndNotifications: r.readBool(),
+);
+
+UiDisplayPrefs _readUiPrefs(BinReader r) => UiDisplayPrefs(
+  chatDensity: ChatDensity.tryParse(r.readString()) ?? ChatDensity.balanced,
+  messageNavVisibility: r.readString(),
+  showUserAvatar: r.readBool(),
+  renderUserMarkdown: r.readBool(),
+  renderMathFormulas: r.readBool(),
+  autoCollapseCodeBlocks: r.readBool(),
+  autoCollapseThinking: r.readBool(),
+  collapseLongMessages: r.readBool(),
+  confirmBeforeDeletingChat: r.readBool(),
+  confirmBeforeRegenerating: r.readBool(),
+  codeSyntaxThemeLight: r.readString(),
+  codeSyntaxThemeDark: r.readString(),
+  desktopNotifyOnComplete: r.readBool(),
+  desktopNotifyOnApproval: r.readBool(),
+  desktopNotifyOnFailure: r.readBool(),
+  desktopNotifySound: r.readBool(),
+  runOnStartup: r.readBool(),
+  systemTrayEnabled: r.readBool(),
+  computerUseEnabled: r.readBool(),
+  newChatOnLaunch: r.readBool(),
+  newChatOnAssistantSwitch: r.readBool(),
+  newChatAfterDelete: r.readBool(),
+  followWhileStreaming: r.readBool(),
+  customTheme: BistreCustomThemeOverrides(
+    bgCanvas: r.readOptString(),
+    bgSurface: r.readOptString(),
+    bgElevated: r.readOptString(),
+    inkPrimary: r.readOptString(),
+    inkSecondary: r.readOptString(),
+    inkMuted: r.readOptString(),
+    accentWax: r.readOptString(),
+    accentBrass: r.readOptString(),
+    borderHairline: r.readOptString(),
+    statusOk: r.readOptString(),
+    statusWarn: r.readOptString(),
+    statusErr: r.readOptString(),
+    autoContrast: r.readBool(),
+  ),
+);

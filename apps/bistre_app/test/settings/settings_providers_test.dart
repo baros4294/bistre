@@ -31,7 +31,7 @@ Future<(FolioController, BistreLocalizationController)> _pumpProviders(
     c.dispose();
     await g.shutdown();
   });
-  await c.bootstrap('/tmp/bistre_test');
+  await c.lifecycleController.bootstrap('/tmp/bistre_test');
   final l = await pumpFresh(
     t,
     ProvidersSettingsView(controller: c),
@@ -327,7 +327,7 @@ void main() {
         c.dispose();
         await gw.shutdown();
       });
-      await c.bootstrap('/tmp/bistre_test');
+      await c.lifecycleController.bootstrap('/tmp/bistre_test');
       await c.saveProviderConfig(
         providerId: 'anthropic',
         defaultModel: kTestChatModel,
@@ -383,7 +383,7 @@ void main() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('/tmp/bistre_test');
+      await ctrl.lifecycleController.bootstrap('/tmp/bistre_test');
 
       final slugs = LabIconCatalog.all.map((e) => e.slug).toSet();
       for (final p in ctrl.gateway.providerPresets()) {
@@ -510,7 +510,7 @@ void main() {
         c.dispose();
         await gw.shutdown();
       });
-      await c.bootstrap('/tmp/bistre_test');
+      await c.lifecycleController.bootstrap('/tmp/bistre_test');
 
       expect(await c.saveProviderApiKey('openai', 'sk-test-first-key'), isTrue);
       await t.pumpAndSettle();

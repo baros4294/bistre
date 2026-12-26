@@ -87,13 +87,13 @@ fn deterministic_budget_produces_identical_folds() -> TestResult {
         &mut dag_a,
         &req_a,
         deterministic_fold_summary,
-        &default_dag_node_tokens,
+        default_dag_node_tokens,
     )?;
     let out_b = fold_branch_in_dag(
         &mut dag_b,
         &req_b,
         deterministic_fold_summary,
-        &default_dag_node_tokens,
+        default_dag_node_tokens,
     )?;
 
     assert_eq!(out_a, out_b);
@@ -135,7 +135,7 @@ fn lossless_replay_unfolds_nested_pinned_branches() -> TestResult {
             created_at_ms: 50,
         },
         deterministic_fold_summary,
-        &default_dag_node_tokens,
+        default_dag_node_tokens,
     )?;
     let FoldOutcome::Folded {
         fold_node: f1,
@@ -176,7 +176,7 @@ fn lossless_replay_unfolds_nested_pinned_branches() -> TestResult {
             created_at_ms: 90,
         },
         deterministic_fold_summary,
-        &default_dag_node_tokens,
+        default_dag_node_tokens,
     )?;
     let FoldOutcome::Folded {
         new_head_id: head2,
@@ -216,7 +216,7 @@ fn repeated_folding_is_idempotent_bounded_growth() -> TestResult {
             created_at_ms: 100,
         },
         deterministic_fold_summary,
-        &default_dag_node_tokens,
+        default_dag_node_tokens,
     )?;
     let FoldOutcome::Folded { new_head_id, .. } = first else {
         return Err("expected fold".into());
@@ -234,7 +234,7 @@ fn repeated_folding_is_idempotent_bounded_growth() -> TestResult {
             created_at_ms: 200,
         },
         deterministic_fold_summary,
-        &default_dag_node_tokens,
+        default_dag_node_tokens,
     )?;
     assert!(matches!(second, FoldOutcome::Unchanged { .. }));
     assert_eq!(dag.len(), dag_size_after_first);
@@ -242,7 +242,7 @@ fn repeated_folding_is_idempotent_bounded_growth() -> TestResult {
     // Even under a tighter forced budget, a lone BranchFold before protected recent turns is not re-folded.
     let tight = FoldBudget::with_recent(0, 120, 2);
     let active = project_folded_context(&dag, &new_head_id)?;
-    let plan = plan_branch_fold(&active, &tight, None, &default_dag_node_tokens);
+    let plan = plan_branch_fold(&active, &tight, None, default_dag_node_tokens);
     assert!(plan.is_none());
     Ok(())
 }
@@ -301,7 +301,7 @@ fn fold_preserves_atomic_assistant_tool_pairs() -> TestResult {
 
     let active = project_folded_context(&dag, &t1)?;
     let budget = FoldBudget::with_recent(120, 40, 1);
-    let plan = plan_branch_fold(&active, &budget, None, &default_dag_node_tokens)
+    let plan = plan_branch_fold(&active, &budget, None, default_dag_node_tokens)
         .ok_or("expected fold plan")?;
     assert!(plan.kept_node_ids.contains(&a1));
     assert!(plan.kept_node_ids.contains(&t1));
@@ -355,11 +355,11 @@ fn late_pinned_start_excludes_pre_pin_budget() -> TestResult {
 
     // [6..12) fits comfortably inside 500 tokens even though [0..12) exceeds 750 tokens.
     let generous = FoldBudget::with_recent(500, 180, 2);
-    assert!(plan_branch_fold(&active, &generous, Some(pin), &default_dag_node_tokens).is_none());
+    assert!(plan_branch_fold(&active, &generous, Some(pin), default_dag_node_tokens).is_none());
 
     // When [6..12) exceeds budget, [0..6) must not saturate tail_cap to 0.
     let tight = FoldBudget::with_recent(260, 140, 2);
-    let plan = plan_branch_fold(&active, &tight, Some(pin), &default_dag_node_tokens)
+    let plan = plan_branch_fold(&active, &tight, Some(pin), default_dag_node_tokens)
         .ok_or("expected fold plan")?;
     assert!(plan.kept_node_ids.len() >= 2);
     assert_eq!(plan.fold_ancestor.as_ref(), Some(pin));
@@ -423,7 +423,7 @@ fn unfold_branch_until_stops_at_preserved_fold_ancestor() -> TestResult {
             created_at_ms: 50,
         },
         deterministic_fold_summary,
-        &default_dag_node_tokens,
+        default_dag_node_tokens,
     )?;
     let FoldOutcome::Folded { fold_node, .. } = out else {
         return Err("expected fold".into());
@@ -472,7 +472,7 @@ fn unfold_branch_until_expands_nested_folds_and_stops_at_outer_ancestor() -> Tes
             created_at_ms: 50,
         },
         deterministic_fold_summary,
-        &default_dag_node_tokens,
+        default_dag_node_tokens,
     )?;
     let FoldOutcome::Folded {
         new_head_id: mut cursor,
@@ -510,7 +510,7 @@ fn unfold_branch_until_expands_nested_folds_and_stops_at_outer_ancestor() -> Tes
             created_at_ms: 90,
         },
         deterministic_fold_summary,
-        &default_dag_node_tokens,
+        default_dag_node_tokens,
     )?;
     let FoldOutcome::Folded {
         fold_node: outer_fold,

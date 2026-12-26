@@ -3784,16 +3784,11 @@
       "placeholders": {}
     },
     "composer.prompts.body_hint": {
-      "message": "Use {example} for fill-in fields",
-      "context": "Placeholder explaining placeholder variable syntax in prompt body",
+      "message": "Write the reusable prompt text",
+      "context": "Placeholder for the plain prompt body text input",
       "tone": "calm_editorial",
       "max_chars": 60,
-      "placeholders": {
-        "example": {
-          "type": "String",
-          "example": "{{topic}}"
-        }
-      }
+      "placeholders": {}
     },
     "composer.prompts.body_label": {
       "message": "Prompt text",

@@ -223,6 +223,7 @@ fn resolve_visible_branch<'a>(
             parent_key: current_parent.to_owned(),
             index: u32::try_from(chosen_idx).unwrap_or(u32::MAX),
             total: u32::try_from(siblings.len()).unwrap_or(u32::MAX),
+            sibling_ids: siblings.iter().map(|n| n.id.clone()).collect(),
         });
         result.push(chosen);
         pagers.push(pager);

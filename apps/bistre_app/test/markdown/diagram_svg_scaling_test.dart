@@ -637,7 +637,9 @@ flowchart LR
       ctrl.dispose();
       await gw.shutdown();
     });
-    await ctrl.bootstrap('/tmp/bistre_sidebar_palette_headers');
+    await ctrl.lifecycleController.bootstrap(
+      '/tmp/bistre_sidebar_palette_headers',
+    );
     await ctrl.submitPassage('Pinned reply check');
     if (ctrl.visibleBranchNodes.isNotEmpty) {
       await ctrl.togglePinNode(ctrl.visibleBranchNodes.first.id);

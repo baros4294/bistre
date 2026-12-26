@@ -5,25 +5,13 @@ use std::collections::HashSet;
 
 use bistre_protocol::{BistreResult, NodeRole};
 use bistre_storage::StorageHandle;
-use serde::{Deserialize, Serialize};
+
+pub(crate) use bistre_protocol::ChatFile;
 
 /// Most messages with files one list reads (the newest).
 const MAX_FILE_MESSAGES: usize = 500;
 /// Most files one list holds.
 pub(crate) const MAX_CHAT_FILES: usize = 500;
-
-/// One file of a chat and the message it came with.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ChatFile {
-    pub node_id: String,
-    /// You sent it; otherwise a reply or a tool made it.
-    pub from_user: bool,
-    pub name: String,
-    pub mime_type: String,
-    pub size_bytes: u64,
-    pub blob_rel_path: String,
-    pub created_at_ms: i64,
-}
 
 /// The chat's files, newest first; a file sent again (an edited message keeps its files)
 /// shows once, at its newest message.

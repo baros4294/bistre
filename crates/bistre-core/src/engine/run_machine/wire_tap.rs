@@ -106,7 +106,7 @@ fn redact_terminal(terminal: ExchangeTerminal) -> ExchangeTerminal {
 }
 
 /// Unified, fail-closed provider exchange recorder invoked on every exit path of
-/// `providers::client::stream_completion_inner`.
+/// `providers::client::stream_completion`.
 pub(crate) struct WireExchangeTap<'a> {
     recorder: Option<Arc<Mutex<ReplayRecorder>>>,
     private_requests: bool,

@@ -202,7 +202,7 @@ void main() {
 
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-      await ctrl.bootstrap('memory');
+      await ctrl.lifecycleController.bootstrap('memory');
       final imported = await t.runAsync(() async {
         await File(pickedPath).writeAsString(await gw.exportSettingsJson());
         final chosen = await BistreDesktopHost.pickLocalFile(

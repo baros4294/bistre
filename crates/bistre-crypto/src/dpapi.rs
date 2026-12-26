@@ -1,6 +1,6 @@
 //! Windows DPAPI (`CryptProtectData` / `CryptUnprotectData`) protection with versioned `d1:`
-//! entry-name `pOptionalEntropy`, `KEY_CHECK_ENTRY` verification, and automatic migration from
-//! legacy unprefixed DPAPI entries (ADR-0010).
+//! entry-name `pOptionalEntropy`, `KEY_CHECK_ENTRY` verification, and fail-closed rejection of
+//! unprefixed or unsupported version entries (ADR-0010).
 
 #[cfg(any(windows, test))]
 use std::collections::BTreeMap;
@@ -27,11 +27,11 @@ pub fn has_versioned_dpapi_prefix(value: &str) -> bool {
     !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// Outcome of validating and migrating a DPAPI vault map on open.
+/// Outcome of validating a DPAPI vault map on open.
 #[cfg(any(windows, test))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum DpapiCheckOutcome {
-    /// Vault is healthy; `changed` indicates whether the caller should persist migrated entries.
+    /// Vault is healthy; `changed` indicates whether `KEY_CHECK_ENTRY` was initialized and must be persisted.
     Ready { changed: bool },
     /// Existing DPAPI entries could not be unprotected (e.g. Windows user profile migration).
     KeyMismatch { reason: &'static str },
@@ -73,8 +73,9 @@ where
     Ok(format!("{DPAPI_PREFIX}{}", hex::encode(cipher)))
 }
 
-/// Unprotects a single DPAPI entry (supporting both `d1:` with entry-name entropy and legacy
-/// unprefixed entries without entropy).
+/// Unprotects a single `d1:` DPAPI entry using entry-name `pOptionalEntropy`. Rejects
+/// unsupported `d<N>:` prefixes with `vault_unsupported_version` and unprefixed or malformed
+/// entries with `vault_entry_corrupt`.
 #[cfg(any(windows, test))]
 pub(crate) fn unprotect_entry_with<U>(
     name: &str,
@@ -87,8 +88,9 @@ where
     unprotect_entry(value, name, unprotect)
 }
 
-/// Verifies `KEY_CHECK_ENTRY`, migrates legacy unprefixed DPAPI entries to `d1:` with entry-name
-/// `pOptionalEntropy`, and writes `KEY_CHECK_ENTRY` when missing.
+/// Verifies `KEY_CHECK_ENTRY`, rejects non-`d1:` entries fail-closed (`vault_unsupported_version`
+/// for future `d<N>:` prefixes or `vault_entry_corrupt` for unprefixed entries), and writes
+/// `KEY_CHECK_ENTRY` when missing.
 #[cfg(any(windows, test))]
 pub(crate) fn migrate_check_dpapi_with<P, U>(
     map: &mut BTreeMap<String, String>,

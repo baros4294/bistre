@@ -104,29 +104,32 @@ class ParsedMermaidDiagram {
     double graphNodeHeight = 48.0,
     double edgeLabelHeight = 20.0,
   }) {
-    if (nodes.isEmpty) return const Size(320, 120);
+    if (nodes.isEmpty) return const Size(280, 96);
     if (kind == 'sequence') {
       final firstEdgeY =
           8.0 + seqBoxHeight + math.max(34.0, edgeLabelHeight + 16.0);
       final edgeStep = math.max(50.0, edgeLabelHeight + 28.0);
       final h = edges.isEmpty
-          ? seqBoxHeight + 64.0
-          : firstEdgeY + (edges.length - 1) * edgeStep + 32.0;
+          ? seqBoxHeight + 48.0
+          : firstEdgeY + (edges.length - 1) * edgeStep + 24.0;
       return Size(
-        _boundExtent(nodes.length * 148.0 + 40.0, 360.0),
-        _boundExtent(h, 180.0),
+        _boundExtent(nodes.length * 148.0 + 24.0, 320.0),
+        _boundExtent(h, 120.0),
       );
     }
     if (horizontal) {
       final cols = math.max(1, nodes.length);
+      final hasEdgeLabels = edges.any((e) => e.label.isNotEmpty);
+      final verticalPad = hasEdgeLabels ? edgeLabelHeight + 28.0 : 24.0;
       return Size(
-        _boundExtent(cols * 164.0 + 36.0, 360.0),
-        _boundExtent(graphNodeHeight + 84.0, 170.0),
+        _boundExtent(16.0 + (cols - 1) * 160.0 + 132.0, 280.0),
+        _boundExtent(graphNodeHeight + verticalPad, 76.0),
       );
     }
     final rows = math.max(1, (nodes.length + 1) ~/ 2);
-    final rowStep = graphNodeHeight + math.max(48.0, edgeLabelHeight + 28.0);
-    return Size(420.0, _boundExtent(rows * rowStep + 40.0, 180.0));
+    final rowStep = graphNodeHeight + math.max(44.0, edgeLabelHeight + 24.0);
+    final h = (rows - 1) * rowStep + graphNodeHeight + 32.0;
+    return Size(420.0, _boundExtent(h, 100.0));
   }
 }
 

@@ -287,7 +287,7 @@ Future<FolioController> pumpAppearancePreview(
     ctrl.dispose();
     await gw.shutdown();
   });
-  await ctrl.bootstrap('memory');
+  await ctrl.lifecycleController.bootstrap('memory');
   await pumpThemed(tester, GeneralSettingsView(controller: ctrl), settle: true);
   final previewFinder = find.widgetWithText(
     EngravedButton,

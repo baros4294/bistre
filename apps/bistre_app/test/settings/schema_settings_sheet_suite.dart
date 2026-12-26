@@ -88,7 +88,7 @@ void main() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('/tmp/bistre_schema_synthetic');
+      await ctrl.lifecycleController.bootstrap('/tmp/bistre_schema_synthetic');
       await tester.pumpAndSettle();
       await ctrl.refreshSettingsProjection();
 
@@ -138,7 +138,9 @@ void main() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('/tmp/bistre_schema_destructive_null');
+      await ctrl.lifecycleController.bootstrap(
+        '/tmp/bistre_schema_destructive_null',
+      );
       await ctrl.refreshSettingsProjection();
 
       final l10n = await pumpFresh(
@@ -177,7 +179,9 @@ void main() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('/tmp/bistre_schema_theme_presets');
+      await ctrl.lifecycleController.bootstrap(
+        '/tmp/bistre_schema_theme_presets',
+      );
 
       for (final (id, key) in const [
         ('deep_sepia', L10nKey.settingsAppearancePresetDeepSepia),
@@ -221,7 +225,7 @@ void main() {
       ctrl.dispose();
       await gw.shutdown();
     });
-    await ctrl.bootstrap('/tmp/bistre_projection_sync');
+    await ctrl.lifecycleController.bootstrap('/tmp/bistre_projection_sync');
     await ctrl.refreshSettingsProjection();
 
     String themeVal() => ctrl.settingsProjection
@@ -310,7 +314,9 @@ void main() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('/tmp/bistre_schema_toggle_slider');
+      await ctrl.lifecycleController.bootstrap(
+        '/tmp/bistre_schema_toggle_slider',
+      );
       await ctrl.refreshSettingsProjection();
 
       await pumpFresh(
@@ -360,7 +366,7 @@ void main() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('/tmp/bistre_schema_matrix');
+      await ctrl.lifecycleController.bootstrap('/tmp/bistre_schema_matrix');
       await ctrl.refreshSettingsProjection();
 
       final matrix = <(Size, double, String, bool)>[
@@ -405,7 +411,7 @@ void main() {
       ctrl.dispose();
       await gw.shutdown();
     });
-    await ctrl.bootstrap('/tmp/bistre_slash_verbs');
+    await ctrl.lifecycleController.bootstrap('/tmp/bistre_slash_verbs');
     final l10n = BistreLocalizationController(
       catalogs: const <String, BistreLocaleCatalog>{},
     );
@@ -438,7 +444,7 @@ void main() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('/tmp/bistre_l10n_invariant');
+      await ctrl.lifecycleController.bootstrap('/tmp/bistre_l10n_invariant');
       await ctrl.refreshSettingsProjection();
 
       final missing = <String>[];
@@ -472,7 +478,7 @@ void main() {
       ctrl.dispose();
       await gw.shutdown();
     });
-    await ctrl.bootstrap('/tmp/bistre_proj_refresh');
+    await ctrl.lifecycleController.bootstrap('/tmp/bistre_proj_refresh');
     await ctrl.refreshSettingsProjection();
 
     EngineSettingRowSpec? findRow(String id) {
@@ -527,7 +533,7 @@ void main() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('/tmp/bistre_theme_choices');
+      await ctrl.lifecycleController.bootstrap('/tmp/bistre_theme_choices');
       await ctrl.applySettingMutation(
         const EngineSettingMutation.textValue('theme', 'deep_sepia'),
       );
@@ -581,7 +587,7 @@ void main() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('/tmp/bistre_editable_revert');
+      await ctrl.lifecycleController.bootstrap('/tmp/bistre_editable_revert');
       await ctrl.applySettingMutation(
         const EngineSettingMutation.textValue('custom_accent_hex', '#A83625'),
         quiet: true,
@@ -626,7 +632,7 @@ void main() {
       ctrl.dispose();
       await gw.shutdown();
     });
-    await ctrl.bootstrap('/tmp/bistre_rapid_mutations');
+    await ctrl.lifecycleController.bootstrap('/tmp/bistre_rapid_mutations');
 
     final results = await Future.wait<bool>([
       ctrl.applySettingMutation(
@@ -660,7 +666,9 @@ void main() {
       ctrl.dispose();
       await gw.shutdown();
     });
-    await ctrl.bootstrap('/tmp/bistre_interleaved_mutations');
+    await ctrl.lifecycleController.bootstrap(
+      '/tmp/bistre_interleaved_mutations',
+    );
 
     gw.gate('applySettingMutation');
     final f1 = ctrl.applySettingMutation(
@@ -706,7 +714,7 @@ void main() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('/tmp/bistre_color_drag');
+      await ctrl.lifecycleController.bootstrap('/tmp/bistre_color_drag');
 
       await pumpFresh(
         tester,
@@ -766,7 +774,7 @@ void main() {
       ctrl.dispose();
       await gw.shutdown();
     });
-    await ctrl.bootstrap('/tmp/bistre_restore_rehydrate');
+    await ctrl.lifecycleController.bootstrap('/tmp/bistre_restore_rehydrate');
     expect(ctrl.activeThread?.id, oldThread.id);
     expect(ctrl.nodes, isNotEmpty);
 
@@ -829,7 +837,9 @@ void main() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('/tmp/bistre_auto_compact_label');
+      await ctrl.lifecycleController.bootstrap(
+        '/tmp/bistre_auto_compact_label',
+      );
       await ctrl.refreshSettingsProjection();
 
       final l10n = await pumpFresh(

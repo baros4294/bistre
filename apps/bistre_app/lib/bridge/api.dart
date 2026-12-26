@@ -162,24 +162,31 @@ class ClipboardAttachments {
           png == other.png;
 }
 
-/// Event frame pushed to Flutter: hot 16 ms text/thinking deltas bypass JSON encoding.
-/// `kind`: `0` = delta, `1` = thinking, `2` = json (`text` holds serialized `EngineEvent`), `3` = lagged.
+/// Event frame pushed to Flutter: hot 16 ms text/thinking deltas and hot engine events bypass JSON encoding.
+/// `kind`: `0` = delta, `1` = thinking, `2` = json (`text` holds serialized `EngineEvent`),
+/// `3` = lagged, `4` = binary (`payload` holds compact little-endian hot `EngineEvent`).
 class EventFrame {
   const EventFrame({
     required this.kind,
     required this.threadId,
     required this.nodeId,
     required this.text,
+    this.payload,
   });
 
   final int kind;
   final String threadId;
   final String nodeId;
   final String text;
+  final Uint8List? payload;
 
   @override
   int get hashCode =>
-      kind.hashCode ^ threadId.hashCode ^ nodeId.hashCode ^ text.hashCode;
+      kind.hashCode ^
+      threadId.hashCode ^
+      nodeId.hashCode ^
+      text.hashCode ^
+      payload.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -189,7 +196,8 @@ class EventFrame {
           kind == other.kind &&
           threadId == other.threadId &&
           nodeId == other.nodeId &&
-          text == other.text;
+          text == other.text &&
+          payload == other.payload;
 }
 
 /// Thin direct `dart:ffi` wrapper around `libbistre_ffi`.
@@ -229,17 +237,13 @@ class BistreNativeBridge {
       .lookupFunction<_SyncBuf0Native, _SyncBuf0Dart>(
         'bistre_default_title_prompt',
       );
-  late final _SyncBuf1Dart _parseMarkdownAstJson = _lib
-      .lookupFunction<_SyncBuf1Native, _SyncBuf1Dart>(
-        'bistre_parse_markdown_ast_json',
-      );
-  late final _SyncBuf1FlagDart _projectDisplayFrameJson = _lib
+  late final _SyncBuf1FlagDart _projectDisplayFrameBin = _lib
       .lookupFunction<_SyncBuf1FlagNative, _SyncBuf1FlagDart>(
-        'bistre_project_display_frame_json',
+        'bistre_project_display_frame_bin',
       );
-  late final _SyncBuf1Dart _projectDiffFrameJson = _lib
+  late final _SyncBuf1Dart _projectDiffFrameBin = _lib
       .lookupFunction<_SyncBuf1Native, _SyncBuf1Dart>(
-        'bistre_project_diff_frame_json',
+        'bistre_project_diff_frame_bin',
       );
   late final _SyncBuf1Dart _projectMarkdownPlainText = _lib
       .lookupFunction<_SyncBuf1Native, _SyncBuf1Dart>(
@@ -249,9 +253,9 @@ class BistreNativeBridge {
       .lookupFunction<_SyncU64VoidNative, _SyncU64VoidDart>(
         'bistre_stream_projector_create',
       );
-  late final _SyncBufU64SliceDart _streamProjectorPushJson = _lib
+  late final _SyncBufU64SliceDart _streamProjectorPushBin = _lib
       .lookupFunction<_SyncBufU64SliceNative, _SyncBufU64SliceDart>(
-        'bistre_stream_projector_push_json',
+        'bistre_stream_projector_push_bin',
       );
   late final _SyncVoidU64Dart _streamProjectorReset = _lib
       .lookupFunction<_SyncVoidU64Native, _SyncVoidU64Dart>(
@@ -265,29 +269,29 @@ class BistreNativeBridge {
       .lookupFunction<_SyncU64VoidNative, _SyncU64VoidDart>(
         'bistre_shell_reducer_create',
       );
-  late final _SyncBufU64SliceDart _shellReducerDispatchJson = _lib
+  late final _SyncBufU64SliceDart _shellReducerDispatchBin = _lib
       .lookupFunction<_SyncBufU64SliceNative, _SyncBufU64SliceDart>(
-        'bistre_shell_reducer_dispatch_json',
+        'bistre_shell_reducer_dispatch_bin',
       );
-  late final _SyncBufU64Dart _shellReducerSnapshotJson = _lib
+  late final _SyncBufU64Dart _shellReducerSnapshotBin = _lib
       .lookupFunction<_SyncBufU64Native, _SyncBufU64Dart>(
-        'bistre_shell_reducer_snapshot_json',
+        'bistre_shell_reducer_snapshot_bin',
       );
   late final _SyncVoidU64Dart _shellReducerDestroy = _lib
       .lookupFunction<_SyncVoidU64Native, _SyncVoidU64Dart>(
         'bistre_shell_reducer_destroy',
       );
-  late final _SyncBuf1Dart _parseActionTriggerJson = _lib
+  late final _SyncBuf1Dart _parseActionTriggerBin = _lib
       .lookupFunction<_SyncBuf1Native, _SyncBuf1Dart>(
-        'bistre_parse_action_trigger_json',
+        'bistre_parse_action_trigger_bin',
       );
-  late final _SyncBuf1Dart _queryActionStreamJson = _lib
+  late final _SyncBuf1Dart _queryActionStreamBin = _lib
       .lookupFunction<_SyncBuf1Native, _SyncBuf1Dart>(
-        'bistre_query_action_stream_json',
+        'bistre_query_action_stream_bin',
       );
-  late final _SyncBuf1Dart _projectBranchCompareJson = _lib
+  late final _SyncBuf1Dart _projectBranchCompareBin = _lib
       .lookupFunction<_SyncBuf1Native, _SyncBuf1Dart>(
-        'bistre_project_branch_compare_json',
+        'bistre_project_branch_compare_bin',
       );
   late final _Async2Dart _initRuntime = _lib
       .lookupFunction<_Async2Native, _Async2Dart>('bistre_init_runtime');
@@ -297,6 +301,8 @@ class BistreNativeBridge {
       .lookupFunction<_Async0Native, _Async0Dart>('bistre_reclaim_idle_memory');
   late final _Async2Dart _rpcCall = _lib
       .lookupFunction<_Async2Native, _Async2Dart>('bistre_rpc_call');
+  late final _Async2Dart _rpcCallBin = _lib
+      .lookupFunction<_Async2Native, _Async2Dart>('bistre_rpc_call_bin');
   late final _Async4Dart _synthesizeSpeech = _lib
       .lookupFunction<_Async4Native, _Async4Dart>('bistre_synthesize_speech');
   late final _Async1Dart _getCheckpointBlob = _lib
@@ -426,8 +432,9 @@ class BistreNativeBridge {
     }
   }
 
-  String _takeString(BistreBuf buf) =>
-      utf8.decode(_takeBytes(buf.ptr, buf.len));
+  Uint8List _takeBufBytes(BistreBuf buf) => _takeBytes(buf.ptr, buf.len);
+
+  String _takeString(BistreBuf buf) => utf8.decode(_takeBufBytes(buf));
 
   (Pointer<Uint8>, int) _copyBytes(List<int> bytes) {
     if (bytes.isEmpty) return (nullptr, 0);
@@ -486,30 +493,24 @@ class BistreNativeBridge {
     }
   }
 
-  String parseMarkdownAstJson(String markdown) {
+  Uint8List projectDisplayFrameBin(
+    String markdown, {
+    bool isStreaming = false,
+  }) {
     final m = _copyUtf8(markdown);
     try {
-      return _takeString(_parseMarkdownAstJson(m.$1, m.$2));
-    } finally {
-      _release(m);
-    }
-  }
-
-  String projectDisplayFrameJson(String markdown, {bool isStreaming = false}) {
-    final m = _copyUtf8(markdown);
-    try {
-      return _takeString(
-        _projectDisplayFrameJson(m.$1, m.$2, isStreaming ? 1 : 0),
+      return _takeBufBytes(
+        _projectDisplayFrameBin(m.$1, m.$2, isStreaming ? 1 : 0),
       );
     } finally {
       _release(m);
     }
   }
 
-  String projectDiffFrameJson(String diffText) {
+  Uint8List projectDiffFrameBin(String diffText) {
     final d = _copyUtf8(diffText);
     try {
-      return _takeString(_projectDiffFrameJson(d.$1, d.$2));
+      return _takeBufBytes(_projectDiffFrameBin(d.$1, d.$2));
     } finally {
       _release(d);
     }
@@ -526,10 +527,10 @@ class BistreNativeBridge {
 
   int streamProjectorCreate() => _streamProjectorCreate();
 
-  String streamProjectorPushJson(int handle, String delta) {
+  Uint8List streamProjectorPushBin(int handle, String delta) {
     final d = _copyUtf8(delta);
     try {
-      return _takeString(_streamProjectorPushJson(handle, d.$1, d.$2));
+      return _takeBufBytes(_streamProjectorPushBin(handle, d.$1, d.$2));
     } finally {
       _release(d);
     }
@@ -541,37 +542,43 @@ class BistreNativeBridge {
 
   int shellReducerCreate() => _shellReducerCreate();
 
-  String shellReducerDispatchJson(int handle, String commandJson) {
+  Uint8List shellReducerDispatchBin(int handle, String commandJson) {
     final c = _copyUtf8(commandJson);
     try {
-      return _takeString(_shellReducerDispatchJson(handle, c.$1, c.$2));
+      return _takeBufBytes(_shellReducerDispatchBin(handle, c.$1, c.$2));
     } finally {
       _release(c);
     }
   }
 
-  String shellReducerSnapshotJson(int handle) =>
-      _takeString(_shellReducerSnapshotJson(handle));
+  Uint8List shellReducerSnapshotBin(int handle) =>
+      _takeBufBytes(_shellReducerSnapshotBin(handle));
 
   void shellReducerDestroy(int handle) => _shellReducerDestroy(handle);
 
-  String _callSyncJson(_SyncBuf1Dart fn, String input) {
-    final buf = _copyUtf8(input);
+  Uint8List _callSyncBinBytes(_SyncBuf1Dart fn, Uint8List input) {
+    final buf = _copyBytes(input);
     try {
-      return _takeString(fn(buf.$1, buf.$2));
+      return _takeBufBytes(fn(buf.$1, buf.$2));
     } finally {
       _release(buf);
     }
   }
 
-  String parseActionTriggerJson(String rawInput) =>
-      _callSyncJson(_parseActionTriggerJson, rawInput);
+  Uint8List parseActionTriggerBin(String rawInput) {
+    final buf = _copyUtf8(rawInput);
+    try {
+      return _takeBufBytes(_parseActionTriggerBin(buf.$1, buf.$2));
+    } finally {
+      _release(buf);
+    }
+  }
 
-  String queryActionStreamJson(String requestJson) =>
-      _callSyncJson(_queryActionStreamJson, requestJson);
+  Uint8List queryActionStreamBin(Uint8List requestBytes) =>
+      _callSyncBinBytes(_queryActionStreamBin, requestBytes);
 
-  String projectBranchCompareJson(String requestJson) =>
-      _callSyncJson(_projectBranchCompareJson, requestJson);
+  Uint8List projectBranchCompareBin(Uint8List requestBytes) =>
+      _callSyncBinBytes(_projectBranchCompareBin, requestBytes);
 
   Future<String> initRuntime({required String dataDir, Uint8List? vaultKey}) {
     final d = _copyUtf8(dataDir);
@@ -594,6 +601,22 @@ class BistreNativeBridge {
     try {
       return _expectString(
         _invokeAsync((id, cb) => _rpcCall(id, m.$1, m.$2, p.$1, p.$2, cb)),
+      );
+    } finally {
+      _release(m);
+      _release(p);
+    }
+  }
+
+  Future<Uint8List> rpcCallBin({
+    required String method,
+    required String paramsJson,
+  }) {
+    final m = _copyUtf8(method);
+    final p = _copyUtf8(paramsJson);
+    try {
+      return _expectBytes(
+        _invokeAsync((id, cb) => _rpcCallBin(id, m.$1, m.$2, p.$1, p.$2, cb)),
       );
     } finally {
       _release(m);
@@ -703,6 +726,15 @@ class BistreNativeBridge {
   }
 
   static EventFrame _decodeEventFrame(int kind, Uint8List bytes) {
+    if (kind == 4) {
+      return EventFrame(
+        kind: 4,
+        threadId: '',
+        nodeId: '',
+        text: '',
+        payload: bytes,
+      );
+    }
     if (bytes.length < 8) {
       return EventFrame(kind: kind, threadId: '', nodeId: '', text: '');
     }
@@ -811,6 +843,14 @@ Future<String> rpcCall({required String method, required String paramsJson}) =>
       paramsJson: paramsJson,
     );
 
+Future<Uint8List> rpcCallBin({
+  required String method,
+  required String paramsJson,
+}) => BistreNativeBridge.ensureInitialized().rpcCallBin(
+  method: method,
+  paramsJson: paramsJson,
+);
+
 Future<Uint8List> synthesizeSpeech({
   required String providerId,
   required String modelId,
@@ -859,19 +899,16 @@ String resolveProviderEndpointJson({
 String defaultTitlePrompt() =>
     BistreNativeBridge.ensureInitialized().defaultTitlePrompt();
 
-String? parseMarkdownAstJsonOrNull(String markdown) =>
-    BistreNativeBridge.tryInstance()?.parseMarkdownAstJson(markdown);
-
-String? projectDisplayFrameJsonOrNull(
+Uint8List? projectDisplayFrameBinOrNull(
   String markdown, {
   bool isStreaming = false,
-}) => BistreNativeBridge.tryInstance()?.projectDisplayFrameJson(
+}) => BistreNativeBridge.tryInstance()?.projectDisplayFrameBin(
   markdown,
   isStreaming: isStreaming,
 );
 
-String? projectDiffFrameJsonOrNull(String diffText) =>
-    BistreNativeBridge.tryInstance()?.projectDiffFrameJson(diffText);
+Uint8List? projectDiffFrameBinOrNull(String diffText) =>
+    BistreNativeBridge.tryInstance()?.projectDiffFrameBin(diffText);
 
 String? projectMarkdownPlainTextOrNull(String markdown) =>
     BistreNativeBridge.tryInstance()?.projectMarkdownPlainText(markdown);
@@ -879,8 +916,8 @@ String? projectMarkdownPlainTextOrNull(String markdown) =>
 int? streamProjectorCreateOrNull() =>
     BistreNativeBridge.tryInstance()?.streamProjectorCreate();
 
-String? streamProjectorPushJsonOrNull(int handle, String delta) =>
-    BistreNativeBridge.tryInstance()?.streamProjectorPushJson(handle, delta);
+Uint8List? streamProjectorPushBinOrNull(int handle, String delta) =>
+    BistreNativeBridge.tryInstance()?.streamProjectorPushBin(handle, delta);
 
 void streamProjectorResetIfAvailable(int handle) =>
     BistreNativeBridge.tryInstance()?.streamProjectorReset(handle);
@@ -891,26 +928,26 @@ void streamProjectorDestroyIfAvailable(int handle) =>
 int? shellReducerCreateOrNull() =>
     BistreNativeBridge.tryInstance()?.shellReducerCreate();
 
-String? shellReducerDispatchJsonOrNull(int handle, String commandJson) =>
-    BistreNativeBridge.tryInstance()?.shellReducerDispatchJson(
+Uint8List? shellReducerDispatchBinOrNull(int handle, String commandJson) =>
+    BistreNativeBridge.tryInstance()?.shellReducerDispatchBin(
       handle,
       commandJson,
     );
 
-String? shellReducerSnapshotJsonOrNull(int handle) =>
-    BistreNativeBridge.tryInstance()?.shellReducerSnapshotJson(handle);
+Uint8List? shellReducerSnapshotBinOrNull(int handle) =>
+    BistreNativeBridge.tryInstance()?.shellReducerSnapshotBin(handle);
 
 void shellReducerDestroyIfAvailable(int handle) =>
     BistreNativeBridge.tryInstance()?.shellReducerDestroy(handle);
 
-String? parseActionTriggerJsonOrNull(String rawInput) =>
-    BistreNativeBridge.tryInstance()?.parseActionTriggerJson(rawInput);
+Uint8List? parseActionTriggerBinOrNull(String rawInput) =>
+    BistreNativeBridge.tryInstance()?.parseActionTriggerBin(rawInput);
 
-String? queryActionStreamJsonOrNull(String requestJson) =>
-    BistreNativeBridge.tryInstance()?.queryActionStreamJson(requestJson);
+Uint8List? queryActionStreamBinOrNull(Uint8List requestBytes) =>
+    BistreNativeBridge.tryInstance()?.queryActionStreamBin(requestBytes);
 
-String? projectBranchCompareJsonOrNull(String requestJson) =>
-    BistreNativeBridge.tryInstance()?.projectBranchCompareJson(requestJson);
+Uint8List? projectBranchCompareBinOrNull(Uint8List requestBytes) =>
+    BistreNativeBridge.tryInstance()?.projectBranchCompareBin(requestBytes);
 
 Future<String> linuxHostCall({
   required String action,

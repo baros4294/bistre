@@ -131,7 +131,7 @@ void registerSearchUnicodeHighlightTests() {
           final gw = RecordingStubGateway(seedConnectedOpenAi: true);
           final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Chat');
           addTearDown(ctrl.dispose);
-          await ctrl.bootstrap('memory');
+          await ctrl.lifecycleController.bootstrap('memory');
           const theme = BistreThemeData.warmSepia;
           const hits = <(String, String, String)>[
             ('\u0130stanbul ferry terminal', 'terminal', 'terminal'),
@@ -192,7 +192,7 @@ void registerSearchUnicodeHighlightTests() {
           final gw = RecordingStubGateway(seedConnectedOpenAi: true);
           final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Chat');
           addTearDown(ctrl.dispose);
-          await ctrl.bootstrap('memory');
+          await ctrl.lifecycleController.bootstrap('memory');
           const title = 'Refactor SQLite WAL actor checkpoints';
           final hit = EngineSearchHit(
             nodeId: 'n-wrap',
@@ -235,6 +235,56 @@ void registerSearchUnicodeHighlightTests() {
           expect(
             t.getTopLeft(roleFinder).dy,
             greaterThanOrEqualTo(t.getBottomLeft(titleFinder).dy),
+          );
+        },
+      );
+
+      testWidgets(
+        'GlobalSearchHitCard renders and highlights pre-cleaned snippets directly',
+        (t) async {
+          final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+          final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Chat');
+          addTearDown(ctrl.dispose);
+          await ctrl.lifecycleController.bootstrap('memory');
+          const theme = BistreThemeData.warmSepia;
+
+          await pumpFresh(
+            t,
+            GlobalSearchHitCard(
+              controller: ctrl,
+              hit: const EngineSearchHit(
+                nodeId: 'n-md',
+                threadId: 't-md',
+                threadTitle: 'SQLite WAL',
+                role: 'assistant',
+                snippet: 'Clean WAL Pattern \u00B7 Use wal_checkpoint.',
+                createdAtMs: 1710411660000,
+              ),
+              isSelected: true,
+              use24Hour: false,
+              query: 'WAL',
+              onHoverEnter: () {},
+              onTap: () {},
+            ),
+            size: const Size(640, 240),
+          );
+
+          expect(t.takeException(), isNull);
+          final renderedText = t
+              .widgetList<RichText>(find.byType(RichText))
+              .map((rt) => rt.text.toPlainText())
+              .join('\n');
+          expect(
+            renderedText,
+            contains('Clean WAL Pattern \u00B7 Use wal_checkpoint.'),
+          );
+          expect(
+            _widgetHighlightedTexts(
+              t,
+              find.byType(GlobalSearchHitCard),
+              theme.selectionFill,
+            ),
+            <String>['WAL', 'wal'],
           );
         },
       );
