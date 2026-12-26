@@ -22,7 +22,6 @@ import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart';
 import '../shell/settings_search.dart' show SettingsDisclosureIds;
 import 'agent_sleep_section.dart';
-import 'android_termux_bridge_card.dart';
 import 'mcp_import_dialog.dart';
 import 'mcp_registry_browser.dart';
 import 'mcp_server_row.dart';
@@ -31,9 +30,17 @@ import 'shell_prefix_allowlist_card.dart';
 import 'web_search_settings_card.dart';
 import 'workspace_hooks_card.dart';
 
-enum _AgentPage { workspace, mcp, memory, skills }
+enum _AgentPage {
+  workspace,
+  mcp,
+  background,
+  device,
+  memory,
+  schedules,
+  skills,
+}
 
-/// Vertical drill-down hub for Agent tools, MCP & Runtime, Memory & Automations, and Skills.
+/// Vertical drill-down hub for Agent settings subpages.
 class AgentToolsSettingsView extends StatefulWidget {
   const AgentToolsSettingsView({
     super.key,
@@ -80,34 +87,47 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
   void Function(bool Function()? handler)? get backHandlerRegistrar =>
       widget.onRegisterBackHandler;
 
-  static const _kMcpAnc = <String>[
-    'agent.mcp',
+  static const _kSleepAnc = <String>[
     'agent.keep_awake',
     'agent.windows_battery',
     'agent.daemon_keep_alive',
     'agent.unattended_policy',
-    'agent.computer_use',
-    'agent.phone_use',
     'agent.android_keep_ready',
     'agent.android_battery',
+  ];
+
+  static const _kDeviceAnc = <String>[
+    'agent.computer_use',
+    'agent.phone_use',
     'agent.termux',
   ];
 
   @override
   _AgentPage? resolveHubPage(String? sec, String? anc) {
     if (anc != null && anc.isNotEmpty) {
-      if (anc == 'agent.skills' || anc == 'agent.app_skills')
+      if (anc == 'agent.skills' || anc == 'agent.app_skills') {
         return _AgentPage.skills;
-      if (anc == 'agent.memory' || anc == 'agent.automations')
-        return _AgentPage.memory;
-      if (_kMcpAnc.any((p) => anc == p || anc.startsWith('$p.')))
+      }
+      if (anc == 'agent.memory') return _AgentPage.memory;
+      if (anc == 'agent.automations') return _AgentPage.schedules;
+      if (anc == 'agent.mcp' || anc.startsWith('agent.mcp.')) {
         return _AgentPage.mcp;
+      }
+      if (_kSleepAnc.any((p) => anc == p || anc.startsWith('$p.'))) {
+        return _AgentPage.background;
+      }
+      if (_kDeviceAnc.any((p) => anc == p || anc.startsWith('$p.'))) {
+        return _AgentPage.device;
+      }
       if (anc.startsWith('agent.')) return _AgentPage.workspace;
     }
     return switch (sec) {
       'workspace' || 'agent' || 'tools' => _AgentPage.workspace,
-      'mcp' || 'sleep' || 'runtime' => _AgentPage.mcp,
-      'memory' || 'automations' || 'schedules' => _AgentPage.memory,
+      'mcp' => _AgentPage.mcp,
+      'sleep' || 'background' || 'runtime' => _AgentPage.background,
+      'device' => _AgentPage.device,
+      'memory' => _AgentPage.memory,
+      'schedules' || 'automations' => _AgentPage.schedules,
       'skills' => _AgentPage.skills,
       _ => null,
     };
@@ -281,16 +301,37 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
         (
           'agent_hub_mcp',
           BistreUiIcon.mcpPlug,
-          L10nKey.settingsSubtabAgentMcpRuntime,
+          L10nKey.settingsSubtabAgentMcp,
           L10nKey.settingsAgentMcpHubHint,
           _AgentPage.mcp,
         ),
         (
+          'agent_hub_background',
+          BistreUiIcon.awake,
+          L10nKey.settingsSubtabAgentBackground,
+          L10nKey.settingsAgentBackgroundHubHint,
+          _AgentPage.background,
+        ),
+        (
+          'agent_hub_device',
+          BistreUiIcon.terminal,
+          L10nKey.settingsSubtabAgentDevice,
+          L10nKey.settingsAgentDeviceHubHint,
+          _AgentPage.device,
+        ),
+        (
           'agent_hub_memory',
           BistreUiIcon.memory,
-          L10nKey.settingsSubtabAgentMemorySchedules,
+          L10nKey.settingsSubtabAgentMemory,
           L10nKey.settingsAgentMemoryHubHint,
           _AgentPage.memory,
+        ),
+        (
+          'agent_hub_schedules',
+          BistreUiIcon.refresh,
+          L10nKey.settingsSubtabAgentSchedules,
+          L10nKey.settingsAgentSchedulesHubHint,
+          _AgentPage.schedules,
         ),
         (
           'agent_hub_skills',
@@ -313,18 +354,36 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
       buildPage: (page) => switch (page) {
         _AgentPage.workspace => _buildWorkspaceTab(),
         _AgentPage.mcp => _buildMcpTab(),
+        _AgentPage.background => [
+          buildAgentSleepSection(context, ctrl: widget.controller, l10n: _l),
+        ],
+        _AgentPage.device => buildAgentDeviceSection(
+          context,
+          ctrl: widget.controller,
+          l10n: _l,
+          onTogglePhoneUse: (v) => unawaited(_togglePhoneUse(v)),
+          onToggleTermux: (v) => unawaited(_toggleTermuxBridge(v)),
+          onRequestTermuxGrant: () => unawaited(_requestTermuxGrant()),
+        ),
         _AgentPage.memory => [
           MemorySkillsSettingsView(
             controller: widget.controller,
             embedded: true,
-            showSkills: false,
+            section: AgentLibrarySection.memory,
+          ),
+        ],
+        _AgentPage.schedules => [
+          MemorySkillsSettingsView(
+            controller: widget.controller,
+            embedded: true,
+            section: AgentLibrarySection.schedules,
           ),
         ],
         _AgentPage.skills => [
           MemorySkillsSettingsView(
             controller: widget.controller,
             embedded: true,
-            showMemory: false,
+            section: AgentLibrarySection.skills,
           ),
         ],
       },
@@ -513,8 +572,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
   }
 
   List<Widget> _buildMcpTab() {
-    final tr = _l.t, ctrl = widget.controller;
-    final servers = ctrl.mcpServers, isAndroid = BistrePowerGuardHost.isAndroid;
+    final tr = _l.t, ctrl = widget.controller, servers = ctrl.mcpServers;
     EngravedButton compactBtn(L10nKey label, VoidCallback onTap) =>
         EngravedButton(label: tr(label), compact: true, onPressed: onTap);
     return [
@@ -648,18 +706,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
           ),
         ),
       ),
-      buildAgentSleepSection(
-        context,
-        ctrl: ctrl,
-        l10n: _l,
-        onTogglePhoneUse: (v) => unawaited(_togglePhoneUse(v)),
-      ),
-      if (isAndroid)
-        AndroidTermuxBridgeCard(
-          controller: ctrl,
-          onToggle: (v) => unawaited(_toggleTermuxBridge(v)),
-          onRequestGrant: () => unawaited(_requestTermuxGrant()),
-        ),
     ];
   }
 }

@@ -18,23 +18,21 @@ import 'app_skills_section.dart';
 import 'shared_memory_section.dart';
 import 'shared_schedule_section.dart';
 
-/// Unified Settings view (`SettingsTab.memory`) for:
-/// 1. Cross-Chat Saved Memory (local SQLite `memory_entries`)
-/// 2. Progressive-disclosure Workspace Skills (`SKILL.md`)
-/// 3. Background Scheduled Tasks (`cron_jobs` owned by `bistre-daemon` / Android `WorkManager`).
+/// Dedicated section selector for [MemorySkillsSettingsView].
+enum AgentLibrarySection { memory, schedules, skills }
+
+/// Settings view for cross-chat saved memory, scheduled tasks, and skills.
 class MemorySkillsSettingsView extends StatefulWidget {
   const MemorySkillsSettingsView({
     super.key,
     required this.controller,
     this.embedded = false,
-    this.showMemory = true,
-    this.showSkills = true,
+    this.section,
   });
 
   final FolioController controller;
   final bool embedded;
-  final bool showMemory;
-  final bool showSkills;
+  final AgentLibrarySection? section;
 
   @override
   State<MemorySkillsSettingsView> createState() =>
@@ -78,10 +76,9 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
         skills = ctrl.discoveredSkills,
         jobs = ctrl.cronJobs;
 
+    final sec = widget.section;
     final content = bistreColumn([
-      if (widget.showMemory) ...[
-        // 1. Cross-Chat Saved Memory: creation form cleanly separated from saved rows
-        // by a 1px divider (zero nested card cages).
+      if (sec == null || sec == AgentLibrarySection.memory)
         BistreSettingsSection(
           anchorKey: 'agent.memory',
           title: l10n.t(L10nKey.memoryTitle),
@@ -95,7 +92,8 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
               divideInput: true,
             ),
           ],
-        ), // 2. Scheduled Tasks (Automations)
+        ),
+      if (sec == null || sec == AgentLibrarySection.schedules)
         BistreSettingsSection(
           anchorKey: 'agent.automations',
           title: l10n.t(L10nKey.automationsTitle),
@@ -107,8 +105,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
             ),
           ],
         ),
-      ],
-      if (widget.showSkills) ...[
+      if (sec == null || sec == AgentLibrarySection.skills) ...[
         // 3. Progressive-Disclosure Workspace Skills (SKILL.md)
         BistreSettingsSection(
           anchorKey: 'agent.skills',
