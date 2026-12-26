@@ -263,6 +263,8 @@ class BistreNativeBridge {
       .lookupFunction<_Async2Native, _Async2Dart>('bistre_init_runtime');
   late final _Async0Dart _shutdownRuntime = _lib
       .lookupFunction<_Async0Native, _Async0Dart>('bistre_shutdown_runtime');
+  late final _Async0Dart _reclaimIdleMemory = _lib
+      .lookupFunction<_Async0Native, _Async0Dart>('bistre_reclaim_idle_memory');
   late final _Async2Dart _rpcCall = _lib
       .lookupFunction<_Async2Native, _Async2Dart>('bistre_rpc_call');
   late final _Async4Dart _synthesizeSpeech = _lib
@@ -600,6 +602,9 @@ class BistreNativeBridge {
   Future<void> reconnectEventStream() =>
       _expectVoid(_invokeAsync(_reconnectEvents));
 
+  Future<void> reclaimIdleMemory() =>
+      _expectVoid(_invokeAsync(_reclaimIdleMemory));
+
   Future<void> unsubscribeEvents() =>
       _expectVoid(_invokeAsync(_unsubscribeEvents));
 
@@ -725,6 +730,15 @@ Future<String> initRuntime({
 Future<void> shutdownRuntime() async {
   BistreNativeBridge._runtimeInitialized = false;
   await BistreNativeBridge.ensureInitialized().shutdownRuntime();
+}
+
+/// Reclaims idle SQLite caches and returns freed native heap pages to the OS allocator.
+/// Safe no-op in pure-Dart test environments or before runtime initialization.
+Future<void> reclaimIdleMemoryIfAvailable() async {
+  if (!BistreNativeBridge.isRuntimeInitialized) return;
+  final bridge = BistreNativeBridge.tryInstance();
+  if (bridge == null) return;
+  await bridge.reclaimIdleMemory();
 }
 
 Future<String> rpcCall({required String method, required String paramsJson}) =>

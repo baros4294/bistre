@@ -155,6 +155,7 @@ class CiPlannerTests(unittest.TestCase):
             "crates/bistre-protocol/src/lib.rs",
             "crates/bistre-storage/src/lib.rs",
             ".github/scripts/run-android-emulator-perf.sh",
+            ".github/scripts/android_meminfo_parser.py",
         ]
         for path in trigger_paths:
             flags = {**NO_FLAGS, "touches_lockfile": path == "Cargo.lock"}
@@ -1697,6 +1698,211 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             self.assertIn("| `Native Heap` | `16000` | `9000` | `+7000` |", summary_text)
             self.assertIn("| `Graphics` | `18400` | `18000` | `+400` |", summary_text)
             self.assertIn("ColoredBox idle PSS floor (median of 3):** `52000 KB` / `51 MiB`", summary_text)
+
+    def test_android_meminfo_parser_extracts_categories_and_medians(self) -> None:
+        if str(SCRIPTS_DIR) not in sys.path:
+            sys.path.insert(0, str(SCRIPTS_DIR))
+        import android_meminfo_parser as parser
+
+        sample_full = """Applications Memory Usage (in Kilobytes):
+Uptime: 123456 Realtime: 123456
+
+** MEMINFO in pid 4321 [dev.bistre.app] **
+                   Pss  Private  Private  SwapPss      Rss     Heap     Heap     Heap
+                 Total    Dirty    Clean    Dirty    Total     Size    Alloc     Free
+                ------   ------   ------   ------   ------   ------   ------   ------
+  Native Heap    15234    15100       12      120    16200    24576    18432     6144
+  Dalvik Heap     4312     4200        0       40     5100     8192     4312     3880
+ Dalvik Other     1240     1180        0        0     1300
+        Stack      620      620        0        0      620
+       Ashmem      412      120      292        0     1024
+    Other dev       12        0       12        0      256
+     .so mmap    28450     1020    14200        0    48900
+    .jar mmap        0        0        0        0        0
+    .apk mmap     1840        0      920        0     3200
+    .ttf mmap      520        0      480        0      900
+    .dex mmap     2110       40     1920        0     2800
+    .oat mmap     3420        0     2800        0     4500
+    .art mmap     1650      980      320        0     3100
+   Other mmap      310        4      180        0      800
+      Gfx dev      500      500        0        0      500
+   EGL mtrack     6400     6400        0        0     6400
+    GL mtrack     3200     3200        0        0     3200
+      Unknown     4850     4800        0       20     4900
+        TOTAL    75080    38164    20936      180   102800    32768    22744    10024
+
+ App Summary
+                       Pss(KB)                        Rss(KB)
+                        ------                         ------
+           Java Heap:     5962                          8200
+         Native Heap:    15234                         16200
+                Code:    36340                         60300
+               Stack:      620                           620
+            Graphics:    10100                         10100
+       Private Other:     6424
+              System:      400
+             Unknown:
+
+           TOTAL PSS:    75080            TOTAL RSS:   102800       TOTAL SWAP PSS:      180
+"""
+        parsed = parser.parse_meminfo_pss(sample_full)
+        self.assertEqual(parsed["native_heap_kb"], 15234)
+        self.assertEqual(parsed["dalvik_heap_kb"], 4312)
+        self.assertEqual(parsed["so_mmap_kb"], 28450)
+        self.assertEqual(parsed["dex_oat_mmap_kb"], 5530)
+        self.assertEqual(parsed["graphics_egl_gl_kb"], 10100)
+        self.assertEqual(parsed["stack_kb"], 620)
+        self.assertEqual(parsed["ashmem_kb"], 412)
+        self.assertEqual(parsed["unknown_kb"], 4850)
+        self.assertEqual(parsed["other_kb"], 1240 + 12 + 1840 + 520 + 1650 + 310)
+        self.assertEqual(parsed["total_pss_kb"], 75080)
+
+        # App Summary Graphics fallback when Gfx/EGL/GL mtrack rows are absent
+        sample_summary_gfx = """
+  Native Heap    10000    10000        0        0    10000
+  Dalvik Heap     2000     2000        0        0     2000
+        TOTAL    20000    12000        0        0    20000
+
+ App Summary
+            Graphics:     3500
+           TOTAL PSS:    20000
+"""
+        parsed_gfx = parser.parse_meminfo_pss(sample_summary_gfx)
+        self.assertEqual(parsed_gfx["graphics_egl_gl_kb"], 3500)
+        self.assertEqual(parsed_gfx["total_pss_kb"], 20000)
+
+        # Minimal TOTAL PSS stub preserves total_pss_kb without fabricating zeroes
+        parsed_stub = parser.parse_meminfo_pss("TOTAL PSS:   78615\n")
+        self.assertEqual(parsed_stub["total_pss_kb"], 78615)
+        self.assertIsNone(parsed_stub["native_heap_kb"])
+        self.assertIsNone(parsed_stub["so_mmap_kb"])
+
+        # Multi-run median and formatting
+        run2 = dict(parsed)
+        run2["native_heap_kb"] = 17234
+        run2["total_pss_kb"] = 77080
+        run3 = dict(parsed)
+        run3["native_heap_kb"] = 16234
+        run3["total_pss_kb"] = 76080
+        med = parser.summarize_meminfo_runs([parsed, run2, run3])
+        self.assertEqual(med["native_heap_kb"], 16234)
+        self.assertEqual(med["total_pss_kb"], 76080)
+
+        stdout_line = parser.format_meminfo_stdout(med)
+        self.assertIn("Native Heap=16234KB (15.9MiB)", stdout_line)
+        self.assertIn(".dex/.oat mmap=5530KB (5.4MiB)", stdout_line)
+        self.assertIn("Graphics/EGL/GL=10100KB (9.9MiB)", stdout_line)
+        self.assertIn("Total PSS=76080KB (74.3MiB)", stdout_line)
+
+        md_table = parser.format_meminfo_markdown(med)
+        self.assertIn("| `Native Heap` | `16234` | `15.9` |", md_table)
+        self.assertIn("| `Total PSS` | `76080` | `74.3` |", md_table)
+
+    def test_emulator_perf_emits_meminfo_category_breakdown(self) -> None:
+        import zipfile
+
+        script = SCRIPTS_DIR / "run-android-emulator-perf.sh"
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            sdk_root = root / "android-sdk"
+            avd_home = root / "avd"
+            apk_path = root / "app-x86_64-release.apk"
+            json_out = root / "android-perf.json"
+            summary_out = root / "summary.md"
+
+            with zipfile.ZipFile(apk_path, "w") as zf:
+                zf.writestr("assets/dexopt/baseline.prof", b"stub-prof")
+
+            (sdk_root / "system-images/android-35/default/x86_64").mkdir(parents=True)
+            sdkmanager = sdk_root / "cmdline-tools/latest/bin/sdkmanager"
+            avdmanager = sdk_root / "cmdline-tools/latest/bin/avdmanager"
+            emulator = sdk_root / "emulator/emulator"
+            adb = sdk_root / "platform-tools/adb"
+            for tool in (sdkmanager, avdmanager, emulator, adb):
+                tool.parent.mkdir(parents=True, exist_ok=True)
+
+            sdkmanager.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+            avdmanager.write_text(
+                "#!/usr/bin/env bash\nset -euo pipefail\n"
+                "mkdir -p \"${ANDROID_AVD_HOME}\"\n"
+                "printf 'avd.ini.encoding=UTF-8\\n' > \"${ANDROID_AVD_HOME}/bistre_ci_perf.ini\"\n",
+                encoding="utf-8",
+            )
+            emulator.write_text("#!/usr/bin/env bash\nexec sleep 30\n", encoding="utf-8")
+            adb.write_text(
+                "#!/usr/bin/env python3\n"
+                "import sys\n"
+                "args = sys.argv[1:]\n"
+                "if args[:3] == ['shell', 'getprop', 'sys.boot_completed']:\n"
+                "    print('1')\n"
+                "elif args[:3] == ['shell', 'getprop', 'dev.bootcomplete']:\n"
+                "    print('1')\n"
+                "elif args[:3] == ['shell', 'am', 'start']:\n"
+                "    print('Status: ok\\nLaunchState: COLD\\nTotalTime: 510')\n"
+                "elif args == ['logcat', '-d']:\n"
+                "    print('12-25 08:09:10.100  1234  1256 I flutter : [BISTRE_PERF] first_frame_ms=42 rss_bytes=10485760')\n"
+                "    print('12-25 08:09:10.145   567   612 I ActivityTaskManager: Displayed dev.bistre.app/dev.bistre.bistre_app.MainActivity: +510ms')\n"
+                "elif args[:3] == ['shell', 'dumpsys', 'meminfo']:\n"
+                "    print('  Native Heap    14000    14000        0        0    15000')\n"
+                "    print('  Dalvik Heap     3200     3200        0        0     4000')\n"
+                "    print('        Stack      512      512        0        0      512')\n"
+                "    print('       Ashmem      256      128      128        0      512')\n"
+                "    print('     .so mmap    24000      500    12000        0    40000')\n"
+                "    print('    .dex mmap     1800       20     1600        0     2400')\n"
+                "    print('    .oat mmap     2200        0     2000        0     3000')\n"
+                "    print('   EGL mtrack     5000     5000        0        0     5000')\n"
+                "    print('    GL mtrack     2000     2000        0        0     2000')\n"
+                "    print('      Unknown     4000     4000        0        0     4000')\n"
+                "    print('        TOTAL    56968    29360    15728        0    76424')\n"
+                "    print('           TOTAL PSS:    56968')\n",
+                encoding="utf-8",
+            )
+            for tool in (sdkmanager, avdmanager, emulator, adb):
+                os.chmod(tool, stat.S_IRWXU)
+
+            env = {
+                **os.environ,
+                "ANDROID_HOME": str(sdk_root),
+                "ANDROID_SDK_ROOT": str(sdk_root),
+                "ANDROID_USER_HOME": str(root / "dot-android"),
+                "ANDROID_AVD_HOME": str(avd_home),
+                "ANDROID_PERF_RUNS": "1",
+                "ANDROID_PERF_SETTLE_S": "0",
+                "ANDROID_COLOREDBOX_FLOOR_MS": "450",
+                "ANDROID_PERF_JSON_OUT": str(json_out),
+                "ANDROID_PERF_SUMMARY_OUT": str(summary_out),
+            }
+            proc = subprocess.run(
+                ["bash", str(script), str(apk_path)],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("idle_pss_breakdown: Native Heap=14000KB (13.7MiB)", proc.stdout)
+            self.assertIn(".dex/.oat mmap=4000KB (3.9MiB)", proc.stdout)
+            self.assertIn("Graphics/EGL/GL=7000KB (6.8MiB)", proc.stdout)
+
+            data = json.loads(json_out.read_text(encoding="utf-8"))
+            bd = data["idle_pss_breakdown_median_kb"]
+            self.assertEqual(bd["native_heap_kb"], 14000)
+            self.assertEqual(bd["dalvik_heap_kb"], 3200)
+            self.assertEqual(bd["so_mmap_kb"], 24000)
+            self.assertEqual(bd["dex_oat_mmap_kb"], 4000)
+            self.assertEqual(bd["graphics_egl_gl_kb"], 7000)
+            self.assertEqual(bd["stack_kb"], 512)
+            self.assertEqual(bd["ashmem_kb"], 256)
+            self.assertEqual(bd["unknown_kb"], 4000)
+            self.assertEqual(bd["total_pss_kb"], 56968)
+            self.assertEqual(len(data["idle_pss_breakdown_runs_kb"]), 1)
+
+            summary_text = summary_out.read_text(encoding="utf-8")
+            self.assertIn("#### Idle PSS Breakdown (Median)", summary_text)
+            self.assertIn("| `Native Heap` | `14000` | `13.7` |", summary_text)
+            self.assertIn("| `.dex/.oat mmap` | `4000` | `3.9` |", summary_text)
+            self.assertIn("| `Total PSS` | `56968` | `55.6` |", summary_text)
 
     def test_android_proguard_rules_preserve_jni_and_flutter_entrypoints(self) -> None:
         rules = (

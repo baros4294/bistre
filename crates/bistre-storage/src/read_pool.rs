@@ -15,12 +15,18 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use bistre_protocol::BistreResult;
 use rusqlite::{Connection, InterruptHandle};
 
-use crate::durability::open_readonly_connection;
+use crate::durability::{open_readonly_connection, sqlite_stmt_cache_cap};
+
+/// Returns the ceiling on simultaneously open read-only connections for the target OS.
+#[must_use]
+pub(crate) const fn max_read_pool_size(is_android: bool) -> usize {
+    if is_android { 2 } else { 4 }
+}
 
 /// Hard ceiling on simultaneously open read-only connections in the pool.
-pub(crate) const MAX_READ_POOL_SIZE: usize = 4;
+pub(crate) const MAX_READ_POOL_SIZE: usize = max_read_pool_size(cfg!(target_os = "android"));
 /// Cached prepared statements retained per pooled reader connection.
-const PREPARED_STMT_CACHE_CAP: usize = if cfg!(target_os = "android") { 32 } else { 64 };
+const PREPARED_STMT_CACHE_CAP: usize = sqlite_stmt_cache_cap(cfg!(target_os = "android"));
 
 struct PoolState {
     idle: Vec<Connection>,

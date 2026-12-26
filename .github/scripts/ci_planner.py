@@ -121,6 +121,7 @@ ANDROID_PERF_TRIGGER_FILES: Set[str] = {
     "Cargo.toml",
     "rust-toolchain.toml",
     ".github/scripts/run-android-emulator-perf.sh",
+    ".github/scripts/android_meminfo_parser.py",
     ".github/workflows/ci.yml",
 }
 
@@ -162,6 +163,11 @@ GITHUB_SCRIPT_JOBS: Dict[str, Set[str]] = {
         "workflow-security",
     },
     ".github/scripts/run-android-emulator-perf.sh": {
+        "android-arm64-16kb",
+        "guard-and-lint",
+        "workflow-security",
+    },
+    ".github/scripts/android_meminfo_parser.py": {
         "android-arm64-16kb",
         "guard-and-lint",
         "workflow-security",
@@ -665,6 +671,7 @@ def plan_single_pr(
                 if f in (
                     ".github/scripts/gradle-maven-mirror.init.gradle.kts",
                     ".github/scripts/run-android-emulator-perf.sh",
+                    ".github/scripts/android_meminfo_parser.py",
                 ):
                     has_direct_android_edit = True
                 if len(script_jobs) == len(ALL_JOBS):

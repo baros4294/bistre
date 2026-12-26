@@ -1,8 +1,8 @@
 //! Bounded Tokio runtime configuration for `bistre-ffi`.
 //!
-//! Sizes the embedded Tokio runtime to 1 worker / 2 blocking threads on IPC-only
-//! desktop builds (and 1 worker / 4 blocking with 512 KiB stacks on Android) to
-//! minimize idle threads and resident memory with no throughput loss.
+//! Sizes the embedded Tokio runtime to 1 worker / 2 blocking threads on both
+//! IPC-only desktop builds and Android in-process builds to minimize idle threads
+//! and resident stack/allocator memory with no throughput loss.
 
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -10,7 +10,7 @@ use std::time::Duration;
 /// Returns `(worker_threads, max_blocking_threads)` for the embedded Tokio runtime.
 const fn runtime_thread_limits(is_android: bool, in_process_engine: bool) -> (usize, usize) {
     if is_android {
-        (1, 4)
+        (1, 2)
     } else if in_process_engine {
         (4, 16)
     } else {
@@ -28,7 +28,7 @@ const fn runtime_blocking_keep_alive(is_android: bool, in_process_engine: bool) 
 }
 
 /// Optional worker/blocking thread stack cap tuned per target:
-/// - Android: 512 KiB (matches IPC-only stack cap while keeping deep async/SQLite headroom).
+/// - Android: 512 KiB (lean mobile thread stacks to cut idle Stack/PSS overhead).
 /// - IPC-only desktop: 512 KiB (framing + JSON only, no in-process SQLite).
 const fn runtime_thread_stack_size(is_android: bool, in_process_engine: bool) -> Option<usize> {
     if is_android || !in_process_engine {
@@ -153,7 +153,7 @@ mod tests {
     fn runtime_thread_limits_match_target_matrix() {
         assert_eq!(runtime_thread_limits(false, false), (1, 2));
         assert_eq!(runtime_thread_limits(false, true), (4, 16));
-        assert_eq!(runtime_thread_limits(true, true), (1, 4));
+        assert_eq!(runtime_thread_limits(true, true), (1, 2));
         assert_eq!(
             runtime_blocking_keep_alive(false, false),
             Duration::from_secs(2)
@@ -169,6 +169,29 @@ mod tests {
         assert_eq!(runtime_thread_stack_size(false, false), Some(512 * 1024));
         assert_eq!(runtime_thread_stack_size(true, true), Some(512 * 1024));
         assert_eq!(runtime_thread_stack_size(false, true), None);
+    }
+
+    #[cfg(feature = "in-process-engine")]
+    #[test]
+    fn android_lean_runtime_handles_async_and_blocking_tasks()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (workers, max_blocking) = runtime_thread_limits(true, true);
+        let stack_bytes = runtime_thread_stack_size(true, true)
+            .ok_or("android runtime must configure explicit stack size")?;
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(workers)
+            .max_blocking_threads(max_blocking)
+            .thread_keep_alive(runtime_blocking_keep_alive(true, true))
+            .thread_stack_size(stack_bytes)
+            .enable_all()
+            .build()?;
+        let val = rt.block_on(async {
+            tokio::task::spawn_blocking(|| 20_u32 + 22)
+                .await
+                .unwrap_or(0)
+        });
+        assert_eq!(val, 42);
+        Ok(())
     }
 
     #[test]
@@ -194,7 +217,7 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let (workers, max_blocking) = runtime_thread_limits(true, true);
         let stack = runtime_thread_stack_size(true, true);
-        assert_eq!((workers, max_blocking, stack), (1, 4, Some(512 * 1024)));
+        assert_eq!((workers, max_blocking, stack), (1, 2, Some(512 * 1024)));
         let handle = build_single_thread_runtime(
             max_blocking,
             runtime_blocking_keep_alive(true, true),
