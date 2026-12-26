@@ -722,7 +722,12 @@ class CatalogController {
         _ses.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
       }
     }
-    _folio.notify(StoreMask.provider | StoreMask.thread | StoreMask.session);
+    _folio.notify(
+      StoreMask.provider |
+          StoreMask.thread |
+          StoreMask.session |
+          _folio.settingsController.dismissSettingsForChatMask(),
+    );
   }
 
   Future<bool> createCustomAssistant({
