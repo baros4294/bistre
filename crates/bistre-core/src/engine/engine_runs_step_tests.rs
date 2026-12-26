@@ -436,7 +436,23 @@ async fn auto_branch_fold_projects_renders_unfolds() -> Result<(), Box<dyn std::
         harness
             .storage
             .get_dag_ref(&harness.thread_id, "folded")?
-            .is_some()
+            .is_none()
+    );
+    assert_eq!(
+        harness
+            .storage
+            .get_dag_ref(&harness.thread_id, "main")?
+            .map(|r| r.head_node_id.to_hex().as_str().to_owned())
+            .as_deref(),
+        Some(run.current_parent_id.as_str())
+    );
+    assert_eq!(
+        harness
+            .storage
+            .get_thread(&harness.thread_id)?
+            .and_then(|t| t.active_head_node_id)
+            .as_deref(),
+        Some(run.current_parent_id.as_str())
     );
 
     let a_next = harness.storage.append_node(
@@ -534,7 +550,8 @@ async fn folded_thread_paginated_keeps_banner_only() -> Result<(), Box<dyn std::
         },
         10,
     )?;
-    storage.persist_branch_fold(&sib_fold, &[], &[], Some("sibling"))?;
+    storage.put_dag_node(sib_fold.clone())?;
+    storage.set_dag_ref(thread.id.clone(), "sibling".to_owned(), sib_fold.id)?;
 
     // Active branch fold followed by >80 nodes so default limit (80) has_earlier == true.
     let active_fold = DagNode::new(
@@ -548,7 +565,7 @@ async fn folded_thread_paginated_keeps_banner_only() -> Result<(), Box<dyn std::
         20,
     )?;
     let mut parent = storage
-        .persist_branch_fold(&active_fold, &[], &[], Some("folded"))?
+        .persist_branch_fold(&root_id, &active_fold, &[], &[])?
         .to_hex()
         .as_str()
         .to_owned();

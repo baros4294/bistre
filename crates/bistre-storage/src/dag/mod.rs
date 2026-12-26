@@ -571,6 +571,10 @@ fn walk_dag_branch_on(
     Ok(out)
 }
 
+/// Typed `BistreError::detail_code` returned when `persist_branch_fold` observes that
+/// `threads.active_head_node_id` no longer matches the caller's `expected_head_id`.
+pub const STORAGE_DETAIL_HEAD_CONFLICT: &str = "branch_fold_head_conflict";
+
 impl StorageHandle {
     /// Persists a content-addressed [`DagNode`] and its parent edges atomically.
     pub fn put_dag_node(&self, node: DagNode) -> BistreResult<DagNode> {
@@ -661,36 +665,77 @@ impl StorageHandle {
         list_dag_refs_on(&*self.open_reader()?, thread_id)
     }
 
-    /// Atomically persists a `BranchFold` node, any re-anchored tail nodes, side-table/kv_meta
-    /// remappings for `tail_id_map`, and updates `ref_name`.
+    /// Atomically verifies `threads.active_head_node_id == expected_head_id`, persists a
+    /// `BranchFold` node and re-anchored tail nodes, remaps side-table/`kv_meta` rows for
+    /// `tail_id_map`, advances `dag_refs` `main` and `threads.active_head_node_id`, and verifies
+    /// remapped rows resolve on the committed head's lineage.
     pub fn persist_branch_fold(
         &self,
+        expected_head_id: &NodeId,
         fold_node: &DagNode,
         reanchored_tail: &[DagNode],
         tail_id_map: &[(NodeId, NodeId)],
-        ref_name: Option<&str>,
     ) -> BistreResult<NodeId> {
-        let (fold, tail, remap, rname) = (
+        let (expected_head, fold, tail, remap) = (
+            *expected_head_id,
             fold_node.clone(),
             reanchored_tail.to_vec(),
             tail_id_map.to_vec(),
-            ref_name.map(str::to_owned),
         );
         self.write_node_change_tx(move |tx| {
+            let current_head: Option<Option<String>> = query_opt(
+                tx,
+                "SELECT active_head_node_id FROM threads WHERE id = ?1",
+                [&fold.thread_id],
+                |row| row.get(0),
+            )?;
+            let Some(current_head) = current_head else {
+                return Err(BistreError::new(DiagnosticKey::StorageNotFound));
+            };
+            let expected_hex = expected_head.to_hex();
+            if current_head.as_deref() != Some(expected_hex.as_str()) {
+                return Err(err_detail(
+                    DiagnosticKey::InvalidInput,
+                    STORAGE_DETAIL_HEAD_CONFLICT,
+                ));
+            }
             for node in std::iter::once(&fold).chain(&tail) {
                 insert_dag_node_in_tx(tx, node)?;
             }
             let head_id = tail.last().unwrap_or(&fold).id;
+            let head_hex = head_id.to_hex();
             mutations::remap_fold_tail_side_tables_in_tx(tx, &fold.thread_id, &remap)?;
-            if let Some(ref ref_name) = rname {
-                let dag_ref = DagRef {
+            upsert_dag_ref_in_tx(
+                tx,
+                &DagRef {
                     thread_id: fold.thread_id.clone(),
-                    ref_name: ref_name.clone(),
+                    ref_name: "main".to_owned(),
                     head_node_id: head_id,
                     updated_at_ms: fold.created_at_ms,
-                };
-                upsert_dag_ref_in_tx(tx, &dag_ref)?;
+                },
+            )?;
+            if exec_cached(
+                tx,
+                "UPDATE threads SET active_head_node_id = ?1, updated_at_ms = ?2 WHERE id = ?3 AND active_head_node_id = ?4",
+                params![
+                    head_hex.as_str(),
+                    fold.created_at_ms,
+                    &fold.thread_id,
+                    expected_hex.as_str()
+                ],
+            )? == 0
+            {
+                return Err(err_detail(
+                    DiagnosticKey::InvalidInput,
+                    STORAGE_DETAIL_HEAD_CONFLICT,
+                ));
             }
+            mutations::verify_fold_remap_lineage_in_tx(
+                tx,
+                &fold.thread_id,
+                head_hex.as_str(),
+                &remap,
+            )?;
             Ok(head_id)
         })
     }
