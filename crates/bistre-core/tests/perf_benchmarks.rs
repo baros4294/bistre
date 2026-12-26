@@ -482,7 +482,7 @@ fn run_dag_fold_step(
         head_id,
         budget,
         pinned_start: None,
-        ref_name: Some("folded"),
+        ref_name: Some("main"),
         created_at_ms,
     };
     let t0 = Instant::now();

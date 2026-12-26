@@ -2,6 +2,7 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/controls/press_feedback.dart';
+import 'package:bistre_app/design/layout/label_control_layout.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
 import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
@@ -302,60 +303,95 @@ void main() {
   );
 
   testWidgets(
-    'PassageItem pins branch pager flush to the far-right edge at rest and on reveal',
+    'PassageItem pins branchPager flush to far end at rest and on reveal across LTR, RTL, and 320dp phone',
     (tester) async {
+      PassageItem buildPassage({
+        required String role,
+        bool showActionsAtRest = false,
+      }) => PassageItem(
+        node: EngineNode(
+          id: 'n-$role',
+          threadId: 't1',
+          role: role,
+          content: 'Check branch pager alignment',
+          createdAtMs: 1000,
+        ),
+        onOpenAttachment: (_) {},
+        userName: 'You',
+        assistantName: 'Bistre',
+        activeProvider: null,
+        showTokenMetrics: false,
+        branchInfo: const BranchSlotInfo(parentKey: 'p1', index: 1, total: 2),
+        showBottomDivider: false,
+        reduceMotionOverride: true,
+        showActionsAtRest: showActionsAtRest,
+        onCopy: () {},
+        onCopyCode: (_) {},
+        onSaveCode: (_, _) async {},
+        onReply: () {},
+        onQuoteThinking: (_) {},
+        onToggleContextPin: () {},
+        onEditResend: (_) async => true,
+        onRegenerate: () {},
+        onDelete: () {},
+        onBranchDelta: (_) {},
+        onToggleBranchCompare: () {},
+      );
+
+      Finder pagerBox(String compareLabel) => find
+          .ancestor(
+            of: iconButtonByLabel(compareLabel),
+            matching: find.byType(DecoratedBox),
+          )
+          .first;
+
+      // Desktop LTR user prompt card: branchPager flush to far right at rest and on focus reveal.
       final l10n = await pumpFresh(
         tester,
-        SizedBox(
-          width: 640,
-          child: PassageItem(
-            node: const EngineNode(
-              id: 'n1',
-              threadId: 't1',
-              role: 'assistant',
-              content: 'Hello world',
-              createdAtMs: 1000,
-            ),
-            onOpenAttachment: (_) {},
-            assistantName: 'Bistre',
-            activeProvider: null,
-            showTokenMetrics: false,
-            branchInfo: const BranchSlotInfo(
-              parentKey: 'p1',
-              index: 1,
-              total: 2,
-            ),
-            showBottomDivider: false,
-            reduceMotionOverride: true,
-            onCopy: () {},
-            onCopyCode: (_) {},
-            onSaveCode: (_, _) async {},
-            onReply: () {},
-            onQuoteThinking: (_) {},
-            onToggleContextPin: () {},
-            onEditResend: (_) async => true,
-            onRegenerate: () {},
-            onDelete: () {},
-            onBranchDelta: (_) {},
-            onToggleBranchCompare: () {},
-          ),
+        SizedBox(width: 640, child: buildPassage(role: 'user')),
+        size: const Size(800, 600),
+      );
+      final compareLabel = l10n.t(L10nKey.chatBranchCompare);
+      final headerRect = tester.getRect(find.byType(LabelControlLayout));
+      final pagerBefore = tester.getRect(pagerBox(compareLabel));
+      final actionsBefore = tester.getRect(find.byType(RestAccessibleActions));
+      expect(pagerBefore.right, closeTo(headerRect.right, 1.0));
+      expect(actionsBefore.right, lessThanOrEqualTo(pagerBefore.left));
+
+      _focusButton(tester, iconButtonByLabel(l10n.t(L10nKey.chatActionCopy)));
+      await tester.pumpAndSettle();
+      final pagerAfter = tester.getRect(pagerBox(compareLabel));
+      expect(pagerAfter.right, closeTo(pagerBefore.right, 0.5));
+      expect(pagerAfter.left, closeTo(pagerBefore.left, 0.5));
+
+      // Desktop RTL assistant passage: branchPager flush to far left with actions on start (right).
+      await pumpFresh(
+        tester,
+        Directionality(
+          textDirection: TextDirection.rtl,
+          child: SizedBox(width: 640, child: buildPassage(role: 'assistant')),
         ),
         size: const Size(800, 600),
       );
+      final rtlHeader = tester.getRect(find.byType(LabelControlLayout));
+      final rtlPager = tester.getRect(pagerBox(compareLabel));
+      final rtlActions = tester.getRect(find.byType(RestAccessibleActions));
+      expect(rtlPager.left, closeTo(rtlHeader.left, 1.0));
+      expect(rtlPager.right, lessThanOrEqualTo(rtlActions.left));
 
-      final passageRect = tester.getRect(find.byType(PassageItem));
-      final compareBtn = iconButtonByLabel(l10n.t(L10nKey.chatBranchCompare));
-      final copyBtn = iconButtonByLabel(l10n.t(L10nKey.chatActionCopy));
-      final compareRightAtRest = tester.getRect(compareBtn).right;
-      final copyRightAtRest = tester.getRect(copyBtn).right;
-
-      // Branch pager sits to the right of the hidden actions and flush with the far-right edge.
-      expect(compareRightAtRest, greaterThan(copyRightAtRest));
-      expect(passageRect.right - compareRightAtRest, lessThanOrEqualTo(8.0));
-
-      _focusButton(tester, copyBtn);
-      await tester.pumpAndSettle();
-      expect(tester.getRect(compareBtn).right, equals(compareRightAtRest));
+      // Phone 320dp @ 200% text scale: branchPager flush to far right with zero trailing gap.
+      await pumpFresh(
+        tester,
+        SizedBox(
+          width: 300,
+          child: buildPassage(role: 'assistant', showActionsAtRest: true),
+        ),
+        size: const Size(320, 600),
+        textScale: 2.0,
+      );
+      final phonePassage = tester.getRect(find.byType(PassageItem));
+      final phonePager = tester.getRect(pagerBox(compareLabel));
+      expect(phonePager.right, closeTo(phonePassage.right, 1.0));
     },
   );
 

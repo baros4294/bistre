@@ -1,4 +1,4 @@
-//! Complete non-provider settings export, import, and reset (v2 bundle + legacy v1 compatibility).
+//! Complete non-provider settings export, import, and reset (canonical v2 bundle).
 //!
 //! Portable export scope:
 //! - Included: `AppSettings`, UI display prefs, default models, history limit, media options,
@@ -8,7 +8,7 @@
 //!   codes), OS vault secrets, local workspace paths, and transient runtime tables (`agent_runs`,
 //!   `run_steps`, `agent_run_chunks`, `steering_queue`, `workspace_checkpoints`, `background_tasks`,
 //!   `engine_events_log`, `wallet_ledger`, `ota_state`).
-//! - Unsupported future bundle versions (`version > BUNDLE_VERSION`) fail closed with
+//! - Any bundle version other than `BUNDLE_VERSION` (2) fails closed with
 //!   `import_unsupported_version`.
 
 use std::path::Path;

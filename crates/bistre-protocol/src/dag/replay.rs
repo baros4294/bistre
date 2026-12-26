@@ -163,8 +163,8 @@ pub fn project_dag_nodes_to_records(nodes: &[&DagNode]) -> Vec<NodeRecord> {
     out
 }
 
-/// Projects active context records from `dag` at `ref_name` (such as `"folded"`), returning
-/// `Ok(None)` when no ref exists so callers can fall back cleanly for legacy pre-fold threads.
+/// Projects active context records from `dag` at `ref_name` (such as `"main"`), returning
+/// `Ok(None)` when no ref exists for `thread_id`.
 pub fn project_dag_ref_records(
     dag: &InMemoryDag,
     thread_id: &str,

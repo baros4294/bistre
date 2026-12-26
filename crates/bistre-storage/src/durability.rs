@@ -698,8 +698,8 @@ pub fn inject_orphan_node_for_test(db_path: &Path) -> BistreResult<()> {
         conn.pragma_update(None, "foreign_keys", "OFF")
             .map_err(map_sqlite_err)?;
         conn.execute(
-            "INSERT INTO nodes (id, thread_id, parent_id, role, content, created_at_ms)
-             VALUES ('orphan-bg', 'missing-thread', NULL, 'user', 'latent', 1)",
+            "INSERT INTO nodes (id, thread_id, parent_id, role, content, payload_json, created_at_ms)
+             VALUES ('orphan-bg', 'missing-thread', NULL, 'user', 'latent', '{\"kind\":\"message\",\"role\":\"user\",\"content\":\"latent\"}', 1)",
             [],
         )
         .map_err(map_sqlite_err)?;

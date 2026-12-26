@@ -290,8 +290,6 @@ class EngineSettings {
 
   static String _normalizeTheme(String raw) => switch (raw) {
     'system' || 'day' || 'deep_sepia' || 'night' || 'pure_black' => raw,
-    'night_blue' || 'dark_slate' => 'night',
-    'blue_cream' || 'warm_ivory' || 'clean_paper' => 'day',
     _ => 'day',
   };
 

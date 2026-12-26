@@ -59,11 +59,11 @@ async fn invalid_mutation_fails_closed_preserves_storage() -> TestResult {
 }
 
 #[tokio::test]
-async fn legacy_ui_prefs_migrate_on_projection() -> TestResult {
+async fn canonical_ui_prefs_project_and_preserve_unknown_keys() -> TestResult {
     let (_dir, engine) = open_test_engine()?;
     engine.storage.set_kv_meta(
         KV_UI_PREFS_KEY.to_owned(),
-        r#"{"showThinkingCards":false,"quickEntryShortcut":"Ctrl+Shift+B"}"#.to_owned(),
+        r#"{"chatDensity":"compact","quickEntryShortcut":"Ctrl+Shift+B"}"#.to_owned(),
     )?;
 
     let proj = engine.get_settings_projection().await?;

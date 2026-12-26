@@ -54,8 +54,8 @@ fn seed_searchable_corpus(
              VALUES (?1, ?2, ?3, 'act', 'general', ?4, 0, NULL, ?5, ?5)",
         )?;
         let mut ins_n = tx.prepare(
-            "INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6)",
+            "INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, payload_json, created_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, NULL, '{\"kind\":\"message\",\"role\":\"user\",\"content\":\"\"}', ?6)",
         )?;
         for t in 0..threads {
             let tid = format!("t-plan-{t:03}");
@@ -219,7 +219,25 @@ fn fork_delete_plans_avoid_child_scans() -> TestResult {
     }
     drop(plan_conn);
 
-    let forked = storage.fork_thread("t-plan-000", "n-plan-000-024", &[])?;
+    let dag_thread = storage.create_thread(None, "DagForkPlan", ThreadMode::Act, None, None)?;
+    let mut parent = None;
+    for i in 0..25_usize {
+        let role = if i % 2 == 0 {
+            NodeRole::User
+        } else {
+            NodeRole::Assistant
+        };
+        let node = storage.append_node(
+            dag_thread.id.clone(),
+            parent,
+            role,
+            format!("dag entry {i}"),
+            None,
+        )?;
+        parent = Some(node.id);
+    }
+    let leaf_id = parent.ok_or("missing dag leaf")?;
+    let forked = storage.fork_thread(&dag_thread.id, &leaf_id, &[])?;
     assert_eq!(storage.list_nodes(&forked.id)?.len(), 25);
     storage.delete_thread(forked.id.clone())?;
     assert!(storage.get_thread(&forked.id)?.is_none());

@@ -139,19 +139,18 @@ fn theme_choices_cover_all_normalized_ids() -> Result<(), Box<dyn std::error::Er
 }
 
 #[test]
-fn legacy_ui_prefs_preserves_unknown_keys() {
-    let legacy = r##"{
-        "showModelIcon": false,
+fn ui_prefs_from_json_uses_canonical_fields_and_preserves_unknown_keys() {
+    let raw = r##"{
+        "chatDensity": "compact",
         "codeSyntaxThemeLight": "sepia_warm",
         "codeSyntaxThemeDark": "espresso_amber",
         "quickEntryShortcut": "Ctrl+Alt+Space",
         "customTheme": { "bgCanvas": "#112233" }
     }"##;
-    let parsed = UiPrefsRecord::from_legacy_json(Some(legacy));
+    let parsed = UiPrefsRecord::from_json(Some(raw));
     assert_eq!(parsed.chat_density, "compact");
-    assert_eq!(parsed.code_syntax_theme_light, "");
-    assert_eq!(parsed.code_syntax_theme_dark, "");
-    assert!(parsed.syntax_theme_auto_migrated);
+    assert_eq!(parsed.code_syntax_theme_light, "sepia_warm");
+    assert_eq!(parsed.code_syntax_theme_dark, "espresso_amber");
     assert_eq!(
         parsed
             .extra
@@ -161,10 +160,13 @@ fn legacy_ui_prefs_preserves_unknown_keys() {
     );
     assert!(parsed.extra.contains_key("customTheme"));
 
-    let detailed = UiPrefsRecord::from_legacy_json(Some(r#"{"showUserTimestamp": true}"#));
-    assert_eq!(detailed.chat_density, "detailed");
-    assert_eq!(normalize_theme_id("night_blue"), "night");
-    assert_eq!(normalize_theme_id("warm_ivory"), "day");
+    let fallback = UiPrefsRecord::from_json(Some(r#"{"showUserTimestamp": true}"#));
+    assert_eq!(fallback.chat_density, "balanced");
+    assert_eq!(normalize_theme_id("system"), "system");
+    assert_eq!(normalize_theme_id("night"), "night");
+    assert_eq!(normalize_theme_id("deep_sepia"), "deep_sepia");
+    assert_eq!(normalize_theme_id("pure_black"), "pure_black");
+    assert_eq!(normalize_theme_id("unknown_theme"), "day");
 }
 
 #[test]

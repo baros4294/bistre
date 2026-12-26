@@ -281,7 +281,7 @@ fn apply_runtime_mutation(s: &mut AppSettings, m: &SettingMutation) -> BistreRes
         SettingId::TrustPreset => {
             s.trust_preset = match expect_text(&m.value)?.trim().to_ascii_lowercase().as_str() {
                 "off" => TrustPreset::Off,
-                "strict" | "parchment" => TrustPreset::Strict,
+                "strict" => TrustPreset::Strict,
                 "guided_craft" | "guided" | "balanced" => TrustPreset::GuidedCraft,
                 "unchained_sandbox" | "sandbox" => TrustPreset::UnchainedSandbox,
                 _ => return Err(invalid("setting_invalid_trust_preset")),
