@@ -117,6 +117,7 @@ pub fn check_i18n(repo_root: &Path) -> Vec<Finding> {
 
     check_diagnostic_key_parity(repo_root, &en_keys, &mut findings);
     check_unused_keys_with_prefixes(repo_root, &en_keys, DYNAMIC_KEY_PREFIXES, &mut findings);
+    check_callsite_placeholders(repo_root, &en_placeholders, &mut findings);
     check_generated_artifacts(repo_root, &catalogs, en, &mut findings);
 
     findings
@@ -778,4 +779,742 @@ fn has_plural_form(msg: &str, form: &str) -> bool {
         i += 1;
     }
     false
+}
+
+/// Validates that Dart localization call sites under `apps/bistre_app/lib/` pass
+/// placeholder maps matching the ICU placeholders defined in `en_placeholders`.
+pub fn check_callsite_placeholders(
+    repo_root: &Path,
+    en_placeholders: &BTreeMap<&str, BTreeSet<String>>,
+    findings: &mut Vec<Finding>,
+) {
+    let mut by_ident: BTreeMap<String, (&str, &BTreeSet<String>)> = BTreeMap::new();
+    for (&key, placeholders) in en_placeholders {
+        by_ident.insert(key_to_dart_ident(key), (key, placeholders));
+    }
+
+    let mut dart_files = collect_files(&repo_root.join(DART_LIB_DIR));
+    dart_files.sort();
+
+    for path in dart_files {
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if path
+            .extension()
+            .is_none_or(|e| !e.eq_ignore_ascii_case("dart"))
+            || name.ends_with(".g.dart")
+        {
+            continue;
+        }
+        let Some(src) = read_string_opt(&path) else {
+            continue;
+        };
+        let rel = path
+            .strip_prefix(repo_root)
+            .map_or_else(|_| path.to_string_lossy().into_owned(), to_slash_path);
+        scan_dart_callsites(&rel, &src, &by_ident, findings);
+    }
+}
+
+fn to_slash_path(path: &Path) -> String {
+    path.components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+struct ParsedMapLiteral {
+    unconditional: BTreeSet<String>,
+    conditional: BTreeSet<String>,
+    is_dynamic: bool,
+}
+
+impl ParsedMapLiteral {
+    fn all_keys(&self) -> BTreeSet<String> {
+        self.unconditional
+            .union(&self.conditional)
+            .cloned()
+            .collect()
+    }
+}
+
+fn scan_dart_callsites(
+    rel: &str,
+    src: &str,
+    by_ident: &BTreeMap<String, (&str, &BTreeSet<String>)>,
+    findings: &mut Vec<Finding>,
+) {
+    let mut checked_key_spans: Vec<(usize, usize)> = Vec::new();
+    scan_direct_t_calls(rel, src, by_ident, &mut checked_key_spans, findings);
+    scan_helper_map_calls(rel, src, by_ident, &checked_key_spans, findings);
+}
+
+fn scan_direct_t_calls(
+    rel: &str,
+    src: &str,
+    by_ident: &BTreeMap<String, (&str, &BTreeSet<String>)>,
+    checked_key_spans: &mut Vec<(usize, usize)>,
+    findings: &mut Vec<Finding>,
+) {
+    let bytes = src.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let next = skip_comment_or_string(bytes, i);
+        if next > i {
+            i = next;
+            continue;
+        }
+        let Some(open_paren) = match_direct_t_call(bytes, i) else {
+            i += 1;
+            continue;
+        };
+        let Some(close_paren) = find_matching_delim(bytes, open_paren, b'(', b')') else {
+            i = open_paren + 1;
+            continue;
+        };
+        let Some(inner) = src.get(open_paren + 1..close_paren) else {
+            i = open_paren + 1;
+            continue;
+        };
+        let args = split_top_level_commas(inner);
+        if let Some(&arg0) = args.first()
+            && let Some(idents) = extract_key_expr_idents(arg0)
+        {
+            checked_key_spans.push((open_paren + 1, close_paren));
+            let line = line_number_at(src, i);
+            validate_direct_t_args(rel, line, &idents, args.get(1).copied(), by_ident, findings);
+        }
+        i = open_paren + 1;
+    }
+}
+
+fn scan_helper_map_calls(
+    rel: &str,
+    src: &str,
+    by_ident: &BTreeMap<String, (&str, &BTreeSet<String>)>,
+    checked_key_spans: &[(usize, usize)],
+    findings: &mut Vec<Finding>,
+) {
+    let bytes = src.as_bytes();
+    let marker = b"L10nKey.";
+    let mut i = 0;
+    while i < bytes.len() {
+        let next = skip_comment_or_string(bytes, i);
+        if next > i {
+            i = next;
+            continue;
+        }
+        if bytes.get(i..i + marker.len()) != Some(marker) {
+            i += 1;
+            continue;
+        }
+        let ident_start = i + marker.len();
+        let ident_end = scan_ident_end(bytes, ident_start);
+        if ident_end == ident_start
+            || checked_key_spans
+                .iter()
+                .any(|&(s, e)| i >= s && ident_end <= e)
+        {
+            i = ident_end.max(i + 1);
+            continue;
+        }
+        let Some(ident) = src.get(ident_start..ident_end) else {
+            i = ident_end;
+            continue;
+        };
+        if ident == "byKey" {
+            i = ident_end;
+            continue;
+        }
+        let after_ident = skip_ws_and_comments(bytes, ident_end);
+        if bytes.get(after_ident) != Some(&b',') {
+            i = ident_end;
+            continue;
+        }
+        let mut arg_pos = skip_ws_and_comments(bytes, after_ident + 1);
+        let is_named_args = strip_named_args_prefix(bytes, arg_pos);
+        if let Some(after_named) = is_named_args {
+            arg_pos = skip_ws_and_comments(bytes, after_named);
+        }
+        if let Some((mut parsed, _end)) = parse_map_literal_at(src, arg_pos) {
+            if is_named_args.is_some()
+                && is_show_toast_call(src, i)
+                && parsed.unconditional.remove("durationMs")
+            {
+                parsed.unconditional.insert("duration".to_owned());
+            }
+            let line = line_number_at(src, i);
+            validate_keys_against_map(rel, line, &[ident.to_owned()], &parsed, by_ident, findings);
+        }
+        i = ident_end;
+    }
+}
+
+fn validate_direct_t_args(
+    rel: &str,
+    line: usize,
+    idents: &[String],
+    arg1: Option<&str>,
+    by_ident: &BTreeMap<String, (&str, &BTreeSet<String>)>,
+    findings: &mut Vec<Finding>,
+) {
+    let Some(second) = arg1 else {
+        for ident in idents {
+            if let Some(&(key, expected)) = by_ident.get(ident.as_str())
+                && !expected.is_empty()
+            {
+                findings.push(Finding::error(
+                    rel,
+                    line,
+                    "i18n-callsite-placeholders",
+                    format!(
+                        "Call to `L10nKey.{ident}` (`{key}`) omits required placeholder(s) {expected:?}."
+                    ),
+                    "Pass a placeholder map containing every required ICU placeholder name.",
+                ));
+            }
+        }
+        return;
+    };
+
+    let trimmed = second.trim();
+    if let Some((parsed, _)) = parse_map_literal_at(trimmed, 0) {
+        validate_keys_against_map(rel, line, idents, &parsed, by_ident, findings);
+        return;
+    }
+
+    let all_zero = idents.iter().all(|id| {
+        by_ident
+            .get(id.as_str())
+            .is_some_and(|(_, ph)| ph.is_empty())
+    });
+    if all_zero
+        && let Some((first_ident, &(key, _))) = idents
+            .first()
+            .and_then(|id| by_ident.get(id.as_str()).map(|info| (id, info)))
+    {
+        findings.push(Finding::error(
+            rel,
+            line,
+            "i18n-callsite-placeholders",
+            format!(
+                "Call to zero-placeholder key `L10nKey.{first_ident}` (`{key}`) passes unexpected placeholder arguments."
+            ),
+            "Remove the second argument when calling a zero-placeholder localization key.",
+        ));
+    }
+}
+
+fn validate_keys_against_map(
+    rel: &str,
+    line: usize,
+    idents: &[String],
+    parsed: &ParsedMapLiteral,
+    by_ident: &BTreeMap<String, (&str, &BTreeSet<String>)>,
+    findings: &mut Vec<Finding>,
+) {
+    let resolved: Vec<(&str, &str, &BTreeSet<String>)> = idents
+        .iter()
+        .filter_map(|id| {
+            by_ident
+                .get(id.as_str())
+                .map(|&(k, ph)| (id.as_str(), k, ph))
+        })
+        .collect();
+    if resolved.is_empty() {
+        return;
+    }
+
+    if resolved.iter().all(|(_, _, ph)| ph.is_empty()) {
+        if let Some(&(ident, key, _)) = resolved.first() {
+            findings.push(Finding::error(
+                rel,
+                line,
+                "i18n-callsite-placeholders",
+                format!(
+                    "Call to zero-placeholder key `L10nKey.{ident}` (`{key}`) passes an unexpected placeholder map."
+                ),
+                "Remove the placeholder map argument for zero-placeholder localization keys.",
+            ));
+        }
+        return;
+    }
+
+    if parsed.is_dynamic {
+        return;
+    }
+
+    let provided = parsed.all_keys();
+    let mut union: BTreeSet<String> = BTreeSet::new();
+    let mut intersection: Option<BTreeSet<String>> = None;
+
+    for &(ident, key, expected) in &resolved {
+        for ph in expected {
+            union.insert(ph.clone());
+        }
+        intersection = Some(match intersection {
+            None => expected.clone(),
+            Some(acc) => acc.intersection(expected).cloned().collect(),
+        });
+        let missing: Vec<&str> = expected
+            .iter()
+            .filter(|ph| !provided.contains(ph.as_str()))
+            .map(String::as_str)
+            .collect();
+        if !missing.is_empty() {
+            findings.push(Finding::error(
+                rel,
+                line,
+                "i18n-callsite-placeholders",
+                format!(
+                    "Call to `L10nKey.{ident}` (`{key}`) is missing placeholder(s) {missing:?} (provided {provided:?}, expected {expected:?})."
+                ),
+                "Align the call-site placeholder map keys with l10n/catalog/en.bistre-l10n.json.",
+            ));
+        }
+    }
+
+    let extra: Vec<&str> = provided
+        .iter()
+        .filter(|k| !union.contains(k.as_str()))
+        .map(String::as_str)
+        .collect();
+    let uncond_extra: Vec<&str> = intersection.map_or_else(Vec::new, |inter| {
+        parsed
+            .unconditional
+            .iter()
+            .filter(|k| !inter.contains(k.as_str()) && union.contains(k.as_str()))
+            .map(String::as_str)
+            .collect()
+    });
+
+    if (!extra.is_empty() || !uncond_extra.is_empty())
+        && let Some(&(ident, key, expected)) = resolved.first()
+    {
+        let unexpected = if extra.is_empty() {
+            uncond_extra
+        } else {
+            extra
+        };
+        findings.push(Finding::error(
+            rel,
+            line,
+            "i18n-callsite-placeholders",
+            format!(
+                "Call to `L10nKey.{ident}` (`{key}`) passes unknown/extra placeholder(s) {unexpected:?} (provided {provided:?}, expected {expected:?})."
+            ),
+            "Remove extra or misspelled placeholder keys so they match l10n/catalog/en.bistre-l10n.json.",
+        ));
+    }
+}
+
+fn match_direct_t_call(bytes: &[u8], i: usize) -> Option<usize> {
+    let b = *bytes.get(i)?;
+    if b != b't' {
+        return None;
+    }
+    let prev = i.checked_sub(1).and_then(|p| bytes.get(p).copied());
+    let name_end = if prev == Some(b'.') {
+        i + 1
+    } else if prev.is_some_and(is_ident_byte) {
+        return None;
+    } else if bytes.get(i + 1) == Some(&b'r') {
+        i + 2
+    } else {
+        i + 1
+    };
+    if bytes.get(name_end).is_some_and(|&c| is_ident_byte(c)) {
+        return None;
+    }
+    let after = skip_ws_and_comments(bytes, name_end);
+    (bytes.get(after) == Some(&b'(')).then_some(after)
+}
+
+fn strip_named_args_prefix(bytes: &[u8], i: usize) -> Option<usize> {
+    if bytes.get(i..i + 4) != Some(b"args") {
+        return None;
+    }
+    if bytes.get(i + 4).is_some_and(|&c| is_ident_byte(c)) {
+        return None;
+    }
+    let after = skip_ws_and_comments(bytes, i + 4);
+    (bytes.get(after) == Some(&b':')).then_some(after + 1)
+}
+
+fn is_show_toast_call(src: &str, key_pos: usize) -> bool {
+    let start = key_pos.saturating_sub(64);
+    src.get(start..key_pos)
+        .is_some_and(|prefix| prefix.contains("showToast("))
+}
+
+fn extract_key_expr_idents(expr: &str) -> Option<Vec<String>> {
+    let mut out = Vec::new();
+    collect_key_expr_idents(expr, &mut out).then_some(out)
+}
+
+fn collect_key_expr_idents(expr: &str, out: &mut Vec<String>) -> bool {
+    let trimmed = strip_outer_parens(expr.trim());
+    if let Some(ident) = trimmed.strip_prefix("L10nKey.")
+        && !ident.is_empty()
+        && ident != "byKey"
+        && ident.bytes().all(is_ident_byte)
+    {
+        out.push(ident.to_owned());
+        return true;
+    }
+    let Some((_cond, then_branch, else_branch)) = split_top_level_ternary(trimmed) else {
+        return false;
+    };
+    collect_key_expr_idents(then_branch, out) && collect_key_expr_idents(else_branch, out)
+}
+
+fn strip_outer_parens(mut s: &str) -> &str {
+    while s.starts_with('(') && s.ends_with(')') {
+        let bytes = s.as_bytes();
+        if find_matching_delim(bytes, 0, b'(', b')') == Some(bytes.len() - 1)
+            && let Some(inner) = s.get(1..s.len() - 1)
+        {
+            s = inner.trim();
+            continue;
+        }
+        break;
+    }
+    s
+}
+
+fn split_top_level_ternary(s: &str) -> Option<(&str, &str, &str)> {
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    let mut depth: usize = 0;
+    let mut q_pos: Option<usize> = None;
+    let mut ternary_depth: usize = 0;
+    while i < bytes.len() {
+        let next = skip_comment_or_string(bytes, i);
+        if next > i {
+            i = next;
+            continue;
+        }
+        match bytes.get(i).copied() {
+            Some(b'(' | b'[' | b'{') => depth += 1,
+            Some(b')' | b']' | b'}') => depth = depth.saturating_sub(1),
+            Some(b'?')
+                if depth == 0
+                    && bytes.get(i + 1) != Some(&b'?')
+                    && bytes.get(i + 1) != Some(&b'.') =>
+            {
+                if q_pos.is_none() {
+                    q_pos = Some(i);
+                } else {
+                    ternary_depth += 1;
+                }
+            }
+            Some(b':') if depth == 0 && q_pos.is_some() => {
+                if ternary_depth == 0 {
+                    let q = q_pos?;
+                    return Some((s.get(..q)?, s.get(q + 1..i)?, s.get(i + 1..)?));
+                }
+                ternary_depth -= 1;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+fn parse_map_literal_at(src: &str, start: usize) -> Option<(ParsedMapLiteral, usize)> {
+    let bytes = src.as_bytes();
+    let mut pos = skip_ws_and_comments(bytes, start);
+    if bytes.get(pos..pos + 5) == Some(b"const")
+        && !bytes.get(pos + 5).is_some_and(|&c| is_ident_byte(c))
+    {
+        pos = skip_ws_and_comments(bytes, pos + 5);
+    }
+    if bytes.get(pos) == Some(&b'<') {
+        let close_angle = find_matching_angle(bytes, pos)?;
+        pos = skip_ws_and_comments(bytes, close_angle + 1);
+    }
+    if bytes.get(pos) != Some(&b'{') {
+        return None;
+    }
+    let close_brace = find_matching_delim(bytes, pos, b'{', b'}')?;
+    let inner = src.get(pos + 1..close_brace)?;
+
+    let mut parsed = ParsedMapLiteral {
+        unconditional: BTreeSet::new(),
+        conditional: BTreeSet::new(),
+        is_dynamic: false,
+    };
+
+    for entry in split_top_level_commas(inner) {
+        parse_map_entry(entry, &mut parsed);
+    }
+    Some((parsed, close_brace + 1))
+}
+
+fn parse_map_entry(entry: &str, parsed: &mut ParsedMapLiteral) {
+    let trimmed = entry.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    if trimmed.starts_with("...") || is_keyword_prefix(trimmed, "for") {
+        parsed.is_dynamic = true;
+        return;
+    }
+
+    let (body, mut is_cond) = if is_keyword_prefix(trimmed, "if") {
+        let bytes = trimmed.as_bytes();
+        let after_if = skip_ws_and_comments(bytes, 2);
+        let Some(close_cond) = find_matching_delim(bytes, after_if, b'(', b')') else {
+            parsed.is_dynamic = true;
+            return;
+        };
+        let rest = trimmed.get(close_cond + 1..).unwrap_or("").trim();
+        (rest, true)
+    } else {
+        (trimmed, false)
+    };
+
+    let Some((key, after_key)) = parse_dart_string_literal(body) else {
+        parsed.is_dynamic = true;
+        return;
+    };
+    let bytes = body.as_bytes();
+    let colon = skip_ws_and_comments(bytes, after_key);
+    if bytes.get(colon) != Some(&b':') {
+        parsed.is_dynamic = true;
+        return;
+    }
+    let val_start = skip_ws_and_comments(bytes, colon + 1);
+    if bytes.get(val_start) == Some(&b'?') {
+        is_cond = true;
+    }
+    if is_cond {
+        parsed.conditional.insert(key);
+    } else {
+        parsed.unconditional.insert(key);
+    }
+}
+
+fn is_keyword_prefix(s: &str, kw: &str) -> bool {
+    s.starts_with(kw)
+        && s.as_bytes()
+            .get(kw.len())
+            .is_some_and(|&b| !is_ident_byte(b))
+}
+
+fn parse_dart_string_literal(s: &str) -> Option<(String, usize)> {
+    let bytes = s.as_bytes();
+    let (raw, q_pos) = if bytes.first() == Some(&b'r') && matches!(bytes.get(1), Some(b'\'' | b'"'))
+    {
+        (true, 1)
+    } else if matches!(bytes.first(), Some(b'\'' | b'"')) {
+        (false, 0)
+    } else {
+        return None;
+    };
+    let quote = *bytes.get(q_pos)?;
+    if bytes.get(q_pos + 1) == Some(&quote) && bytes.get(q_pos + 2) == Some(&quote) {
+        return None;
+    }
+    let mut i = q_pos + 1;
+    let mut out = String::new();
+    while let Some(&b) = bytes.get(i) {
+        if b == quote {
+            return Some((out, i + 1));
+        }
+        if !raw && b == b'$' {
+            return None;
+        }
+        if !raw && b == b'\\' {
+            let escaped = *bytes.get(i + 1)?;
+            out.push(char::from(escaped));
+            i += 2;
+            continue;
+        }
+        let ch = s.get(i..)?.chars().next()?;
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    None
+}
+
+fn split_top_level_commas(s: &str) -> Vec<&str> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::new();
+    let mut depth: usize = 0;
+    let mut start = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        let next = skip_comment_or_string(bytes, i);
+        if next > i {
+            i = next;
+            continue;
+        }
+        match bytes.get(i).copied() {
+            Some(b'(' | b'[' | b'{') => depth += 1,
+            Some(b')' | b']' | b'}') => depth = depth.saturating_sub(1),
+            Some(b',') if depth == 0 => {
+                if let Some(part) = s.get(start..i) {
+                    let trimmed = part.trim();
+                    if !trimmed.is_empty() {
+                        out.push(trimmed);
+                    }
+                }
+                start = i + 1;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    if let Some(tail) = s.get(start..) {
+        let trimmed = tail.trim();
+        if !trimmed.is_empty() {
+            out.push(trimmed);
+        }
+    }
+    out
+}
+
+fn find_matching_delim(bytes: &[u8], open_pos: usize, open: u8, close: u8) -> Option<usize> {
+    if bytes.get(open_pos) != Some(&open) {
+        return None;
+    }
+    let mut depth: usize = 0;
+    let mut i = open_pos;
+    while i < bytes.len() {
+        let next = skip_comment_or_string(bytes, i);
+        if next > i {
+            i = next;
+            continue;
+        }
+        let b = *bytes.get(i)?;
+        if b == open {
+            depth += 1;
+        } else if b == close {
+            depth -= 1;
+            if depth == 0 {
+                return Some(i);
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+fn find_matching_angle(bytes: &[u8], open_pos: usize) -> Option<usize> {
+    if bytes.get(open_pos) != Some(&b'<') {
+        return None;
+    }
+    let mut depth: usize = 0;
+    let mut i = open_pos;
+    while let Some(&b) = bytes.get(i) {
+        if b == b'<' {
+            depth += 1;
+        } else if b == b'>' {
+            depth -= 1;
+            if depth == 0 {
+                return Some(i);
+            }
+        } else if matches!(b, b';' | b'{' | b'}') {
+            return None;
+        }
+        i += 1;
+    }
+    None
+}
+
+fn skip_ws_and_comments(bytes: &[u8], mut i: usize) -> usize {
+    while i < bytes.len() {
+        if bytes.get(i).is_some_and(u8::is_ascii_whitespace) {
+            i += 1;
+            continue;
+        }
+        let next = skip_comment(bytes, i);
+        if next > i {
+            i = next;
+            continue;
+        }
+        break;
+    }
+    i
+}
+
+fn skip_comment_or_string(bytes: &[u8], i: usize) -> usize {
+    let after_comment = skip_comment(bytes, i);
+    if after_comment > i {
+        return after_comment;
+    }
+    skip_dart_string(bytes, i)
+}
+
+fn skip_comment(bytes: &[u8], i: usize) -> usize {
+    if bytes.get(i) == Some(&b'/') && bytes.get(i + 1) == Some(&b'/') {
+        let mut j = i + 2;
+        while bytes.get(j).is_some_and(|&b| b != b'\n') {
+            j += 1;
+        }
+        return j;
+    }
+    if bytes.get(i) == Some(&b'/') && bytes.get(i + 1) == Some(&b'*') {
+        let mut j = i + 2;
+        while j + 1 < bytes.len() {
+            if bytes.get(j) == Some(&b'*') && bytes.get(j + 1) == Some(&b'/') {
+                return j + 2;
+            }
+            j += 1;
+        }
+        return bytes.len();
+    }
+    i
+}
+
+fn skip_dart_string(bytes: &[u8], i: usize) -> usize {
+    let (raw, q_pos) =
+        if bytes.get(i) == Some(&b'r') && matches!(bytes.get(i + 1), Some(b'\'' | b'"')) {
+            (true, i + 1)
+        } else if matches!(bytes.get(i), Some(b'\'' | b'"')) {
+            (false, i)
+        } else {
+            return i;
+        };
+    let Some(&quote) = bytes.get(q_pos) else {
+        return i;
+    };
+    let triple = bytes.get(q_pos + 1) == Some(&quote) && bytes.get(q_pos + 2) == Some(&quote);
+    let mut j = if triple { q_pos + 3 } else { q_pos + 1 };
+    while let Some(&b) = bytes.get(j) {
+        if !raw && b == b'\\' {
+            j += 2;
+            continue;
+        }
+        if triple {
+            if b == quote && bytes.get(j + 1) == Some(&quote) && bytes.get(j + 2) == Some(&quote) {
+                return j + 3;
+            }
+        } else if b == quote {
+            return j + 1;
+        }
+        j += 1;
+    }
+    bytes.len()
+}
+
+fn scan_ident_end(bytes: &[u8], start: usize) -> usize {
+    let mut i = start;
+    while bytes.get(i).is_some_and(|&b| is_ident_byte(b)) {
+        i += 1;
+    }
+    i
+}
+
+fn is_ident_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+fn line_number_at(src: &str, offset: usize) -> usize {
+    src.get(..offset).map_or(1, |prefix| {
+        prefix.bytes().filter(|&b| b == b'\n').count() + 1
+    })
 }

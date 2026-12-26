@@ -120,7 +120,9 @@ class _SchemaEditableRowState extends State<SchemaEditableRow> {
       _c.scaleDivisor != null && _c.scaleDivisor! > 0
       ? (shown / _c.scaleDivisor!).toStringAsFixed(2)
       : _c.unitKey == 'settings.default_models.auto_compact_unit'
-      ? l10n.t(L10nKey.settingsDefaultModelsAutoCompactValue, {'pct': shown})
+      ? l10n.t(L10nKey.settingsDefaultModelsAutoCompactValue, {
+          'percent': shown,
+        })
       : (widget.auxLabel?.isNotEmpty ?? false)
       ? '$shown ${widget.auxLabel}'
       : '$shown';

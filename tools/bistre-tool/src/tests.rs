@@ -420,6 +420,124 @@ fn i18n_unused_key_checks_direct_dynamic_and_dead_keys() -> Result<(), String> {
 }
 
 #[test]
+fn i18n_callsite_placeholders_catches_mismatches_and_allows_valid_calls() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_i18n_callsite_test")?;
+    crate::io_util::write_string(
+        &root.join("apps/bistre_app/lib/sample.dart"),
+        concat!(
+            "void demo(dynamic l10n, dynamic tr, int shown, int? attempt) {\n",
+            "  // Valid calls\n",
+            "  l10n.t(L10nKey.appTitle);\n",
+            "  l10n.t(L10nKey.settingsDefaultModelsAutoCompactValue, {'percent': shown});\n",
+            "  l10n.t(\n",
+            "    L10nKey.composerPromptsBodyHint,\n",
+            "    const {\n",
+            "      'topic': 'code',\n",
+            "      'style': 'brief',\n",
+            "    },\n",
+            "  );\n",
+            "  tr(\n",
+            "    attempt == null ? L10nKey.chatBackoffNotice : L10nKey.chatBackoffNoticeAttempt,\n",
+            "    {'duration': '2s', 'attempt': ?attempt},\n",
+            "  );\n",
+            "  helper('x', L10nKey.toastImageTooLarge, const {'maxMb': 10});\n",
+            "  showToast(\n",
+            "    L10nKey.toastProviderConnectionOk,\n",
+            "    args: <String, Object?>{'durationMs': 42, 'count': 3},\n",
+            "  );\n",
+            "  // Mismatches\n",
+            "  l10n.t(L10nKey.settingsDefaultModelsAutoCompactValue, {'pct': shown});\n",
+            "  l10n.t(L10nKey.settingsDefaultModelsAutoCompactValue);\n",
+            "  l10n.t(L10nKey.composerPromptsBodyHint, {'topic': 'code'});\n",
+            "  l10n.t(L10nKey.settingsDefaultModelsAutoCompactValue, {'percent': shown, 'extra': 1});\n",
+            "  l10n.t(L10nKey.appTitle, const {'unused': 1});\n",
+            "  l10n.t(L10nKey.appTitle, const {});\n",
+            "  helper('y', L10nKey.toastImageTooLarge, {'wrongKey': 10});\n",
+            "}\n",
+        ),
+    )?;
+
+    let ph = |items: &[&str]| -> std::collections::BTreeSet<String> {
+        items.iter().map(|s| (*s).to_owned()).collect()
+    };
+    let mut en_placeholders = BTreeMap::new();
+    en_placeholders.insert("app.title", ph(&[]));
+    en_placeholders.insert(
+        "settings.default_models.auto_compact_value",
+        ph(&["percent"]),
+    );
+    en_placeholders.insert("composer.prompts.body_hint", ph(&["topic", "style"]));
+    en_placeholders.insert("chat.backoff.notice", ph(&["duration"]));
+    en_placeholders.insert("chat.backoff.notice_attempt", ph(&["duration", "attempt"]));
+    en_placeholders.insert("toast.image_too_large", ph(&["maxMb"]));
+    en_placeholders.insert("toast.provider.connection_ok", ph(&["duration", "count"]));
+
+    let mut findings = Vec::new();
+    crate::i18n::check_callsite_placeholders(&root, &en_placeholders, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert!(
+        findings
+            .iter()
+            .all(|f| f.rule == "i18n-callsite-placeholders")
+    );
+    // Line 22: misspelled 'pct' vs 'percent' (missing + unknown)
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.line == 22 && f.message.contains("missing placeholder(s) [\"percent\"]"))
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.line == 22 && f.message.contains("unknown/extra placeholder(s) [\"pct\"]"))
+    );
+    // Line 23: omitted placeholder map
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.line == 23 && f.message.contains("omits required placeholder(s)"))
+    );
+    // Line 24: partial map missing 'style'
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.line == 24 && f.message.contains("missing placeholder(s) [\"style\"]"))
+    );
+    // Line 25: extra placeholder 'extra'
+    assert!(findings.iter().any(|f| {
+        f.line == 25
+            && f.message
+                .contains("unknown/extra placeholder(s) [\"extra\"]")
+    }));
+    // Lines 26-27: zero-placeholder key with map
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.line == 26 && f.message.contains("zero-placeholder key"))
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.line == 27 && f.message.contains("zero-placeholder key"))
+    );
+    // Line 28: helper call with wrong placeholder key
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.line == 28 && f.message.contains("missing placeholder(s) [\"maxMb\"]"))
+    );
+    assert!(findings.iter().any(|f| {
+        f.line == 28
+            && f.message
+                .contains("unknown/extra placeholder(s) [\"wrongKey\"]")
+    }));
+    // Zero false positives on valid lines 1..=20
+    assert!(findings.iter().all(|f| f.line >= 22));
+    Ok(())
+}
+
+#[test]
 fn doc_links_catches_broken_and_allows_valid_external_anchor_and_fenced() -> Result<(), String> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
         "../../target/bistre-doc-links-test-{}-{}",
