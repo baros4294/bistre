@@ -202,16 +202,92 @@ class ThreadStore extends ChangeNotifier {
     threads = next.toList(growable: false);
   }
 
-  void commitSnapshot(EngineThread thread, EngineBootSnapshot snap) =>
+  void commitSnapshot(EngineThread thread, EngineBootSnapshot snap) {
+    commitActiveThread(
+      thread: thread,
+      nodes: snap.activeNodes,
+      hasEarlierNodes: snap.activeHasEarlierNodes,
+      partialSpendMicros: snap.activeThreadSpendMicros,
+      pinnedContextNodeId: snap.activeContextStartPin,
+      checkpoints: snap.activeCheckpoints,
+      draft: snap.activeDraft,
+    );
+    _applyThreadExtras(
+      pinnedNodeIds: snap.activePinnedNodeIds,
+      pinnedNodes: snap.activePinnedNodes,
+      replyPrefill: snap.activeReplyPrefill,
+      spendLimitMicros: snap.activeSpendLimitMicros,
+      todos: snap.activeTodos,
+      grounding: const <EngineGroundingSource>[],
+    );
+  }
+
+  /// Atomically commits a single-transaction [EngineThreadSnapshot] on switch or post-run refresh.
+  void commitThreadSnapshot(
+    EngineThread thread,
+    EngineThreadSnapshot snap, {
+    bool preserveBranchSelection = false,
+  }) {
+    if (preserveBranchSelection) {
+      activeThread = thread;
+      nodes = visibleNodesFor(thread.id, snap.nodes);
+      hasEarlierNodes = snap.hasEarlierNodes;
+      partialThreadSpendMicros = snap.threadSpendMicros;
+      pinnedContextNodeId = snap.contextStartPin;
+      checkpoints = snap.checkpoints;
+    } else {
       commitActiveThread(
         thread: thread,
-        nodes: snap.activeNodes,
-        hasEarlierNodes: snap.activeHasEarlierNodes,
-        partialSpendMicros: snap.activeThreadSpendMicros,
-        pinnedContextNodeId: snap.activeContextStartPin,
-        checkpoints: snap.activeCheckpoints,
-        draft: snap.activeDraft,
+        nodes: snap.nodes,
+        hasEarlierNodes: snap.hasEarlierNodes,
+        partialSpendMicros: snap.threadSpendMicros,
+        pinnedContextNodeId: snap.contextStartPin,
+        checkpoints: snap.checkpoints,
+        draft: snap.draft,
       );
+    }
+    _applyThreadExtras(
+      pinnedNodeIds: snap.pinnedNodeIds,
+      pinnedNodes: snap.pinnedNodes,
+      replyPrefill: snap.replyPrefill,
+      spendLimitMicros: snap.spendLimitMicros,
+      todos: snap.todos,
+      grounding: snap.grounding,
+      threadSummary: snap.threadSummary,
+      treeOutline: snap.treeOutline,
+      preserveOptionalPanels: preserveBranchSelection,
+    );
+  }
+
+  void _applyThreadExtras({
+    required List<String> pinnedNodeIds,
+    required List<EngineNode> pinnedNodes,
+    required String? replyPrefill,
+    required int? spendLimitMicros,
+    required List<EngineTodoItemRecord> todos,
+    required List<EngineGroundingSource> grounding,
+    EngineThreadSummary? threadSummary,
+    List<EngineTreeOutlineNode>? treeOutline,
+    bool preserveOptionalPanels = false,
+  }) {
+    this.pinnedNodeIds = pinnedNodeIds.toSet();
+    pinnedNodesCache = pinnedNodes;
+    this.replyPrefill = replyPrefill ?? '';
+    activeChatSpendLimitMicros = spendLimitMicros;
+    activeTodos = List<EngineTodoItemRecord>.unmodifiable(todos);
+    threadGrounding = grounding;
+    final byNode = <String, List<EngineGroundingSource>>{};
+    for (final s in grounding) {
+      (byNode[s.nodeId] ??= <EngineGroundingSource>[]).add(s);
+    }
+    groundingByNode = byNode;
+    if (threadSummary != null || !preserveOptionalPanels) {
+      activeThreadSummary = threadSummary;
+    }
+    if (treeOutline != null || !preserveOptionalPanels) {
+      this.treeOutline = treeOutline ?? const <EngineTreeOutlineNode>[];
+    }
+  }
 
   /// Atomically commits active-thread nodes, draft, pins, and checkpoints from boot or switch.
   void commitActiveThread({

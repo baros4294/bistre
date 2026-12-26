@@ -917,14 +917,18 @@ class ThreadController {
   Future<void> loadAgentWorkspaceConfig() =>
       loadAgentWorkspaceConfigIntoStore(_folio);
 
+  int _kvExtrasSeq = 0;
+
   Future<int> loadThreadKvExtras(
     String threadId,
     int generation, {
     bool notifyOnComplete = true,
   }) {
-    final startVersion = ++_ts.threadExtrasVersion;
+    final startSeq = ++_kvExtrasSeq;
+    final startVersion = _ts.threadExtrasVersion;
     bool isStale() =>
         generation != _ts.threadGeneration ||
+        startSeq != _kvExtrasSeq ||
         startVersion != _ts.threadExtrasVersion ||
         _ses.disposed;
     return _folio.runNonFatal('thread_kv_extras_load', () async {
@@ -939,6 +943,10 @@ class ThreadController {
           ? const <EngineNode>[]
           : await _gw.listPinnedNodes(threadId);
       if (isStale()) return 0;
+      final pinsChanged =
+          _ts.pinnedNodeIds.length != pins.length ||
+          !_ts.pinnedNodeIds.containsAll(pins);
+      if (pinsChanged) _ts.threadExtrasVersion++;
       _ts
         ..pinnedNodeIds = pins
         ..pinnedNodesCache = pinnedNodes

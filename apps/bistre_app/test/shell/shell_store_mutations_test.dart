@@ -347,7 +347,7 @@ void main() {
       gw.calls.clear();
 
       gw
-        ..gate('listNodesWindow')
+        ..gate('loadThreadSnapshot')
         ..gate('getHealth')
         ..gate('getStorageStats');
       final createFuture = c.createNewFolio(title: 'Fresh folio');
@@ -355,14 +355,14 @@ void main() {
       expect(gw.callsTo('listThreads'), isEmpty);
       expect(
         (
-          gw.callsTo('listNodesWindow').length,
+          gw.callsTo('loadThreadSnapshot').length,
           gw.callsTo('getHealth').length,
           gw.callsTo('getStorageStats').length,
         ),
         (1, 1, 1),
       );
       gw
-        ..release('listNodesWindow')
+        ..release('loadThreadSnapshot')
         ..release('getHealth')
         ..release('getStorageStats');
       await createFuture;

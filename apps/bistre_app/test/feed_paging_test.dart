@@ -122,11 +122,11 @@ void main() {
     await ctrl.selectThread(tid);
     await pumpEventQueue();
 
-    final initCalls = gw.callsTo('getThreadRenderProjection');
-    expect(initCalls, isNotEmpty);
-    final initReq = initCalls.last.arg(0)! as EngineRenderProjectionRequest;
-    expect(initReq.beforeNodeId, isNull);
-    expect(initReq.limit, kFeedPage);
+    expect(gw.callsTo('getThreadRenderProjection'), isEmpty);
+    final initSnapReq =
+        gw.callsTo('loadThreadSnapshot').last.arg(0)!
+            as EngineThreadSnapshotRequest;
+    expect(initSnapReq.nodeWindowLimit, kFeedPage);
     expect(ctrl.renderProjection.rows, hasLength(kFeedPage));
     expect(ctrl.renderProjection.hasEarlier, isTrue);
     final firstOldest = ctrl.renderProjection.oldestNodeId;

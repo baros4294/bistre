@@ -134,12 +134,12 @@ void main() {
         final (gw, a, b) = ab();
         await withShell(t, layout: lo, gw: gw, (s) async {
           expect(s.controller.activeThread?.id, a.id);
-          gw.gate('listNodesWindow');
+          gw.gate('loadThreadSnapshot');
           final sw = s.controller.selectThread(b.id);
           await t.pump();
           await t.enterText(find.byType(EditableText).last, 'meant for A');
           await _do(t, () => t.sendKeyEvent(LogicalKeyboardKey.enter), false);
-          gw.release('listNodesWindow');
+          gw.release('loadThreadSnapshot');
           await _do(t, () => sw);
           final sends = gw.callsTo('sendAndStreamReply').toList();
           for (final x in sends) {

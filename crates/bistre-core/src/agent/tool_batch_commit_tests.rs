@@ -121,6 +121,7 @@ impl BatchFixture {
                 keys: &keys,
                 model: "test-chat-model",
                 cancel_flag: &cancel_flag,
+                approval_stop_flag: &cancel_flag,
                 run_policy: policy,
                 run_stepper: None,
             },
@@ -647,6 +648,7 @@ async fn cancelled_read_only_prefetch_settles_steps_and_intents()
             keys: &keys,
             model: "test-chat-model",
             cancel_flag: &cancel_flag,
+            approval_stop_flag: &cancel_flag,
             run_policy: &policy,
             run_stepper: None,
         },
@@ -687,6 +689,7 @@ async fn tool_batch_rejects_missing_forged_expired_revoked_and_out_of_scope_capa
         keys: &keys,
         model: "test-chat-model",
         cancel_flag: &cancel_flag,
+        approval_stop_flag: &cancel_flag,
         run_policy: &policy,
         run_stepper: None,
     };
