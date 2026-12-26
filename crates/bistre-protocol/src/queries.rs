@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AppHealthSnapshot, AppSettings, AssistantRecord, BackgroundTaskRecord, MoneyMicros, NodeRecord,
-    NodeRole, ProviderProfile, RenderProjection, StoredAttachment, ThreadSummary, TodoItemRecord,
+    NodeRole, ProviderProfile, RenderProjection, StoredAttachment, ThreadGoal, ThreadSummary,
+    TodoItemRecord,
 };
 
 /// Delivery lane for a queued message on an active run (`steer` at next tool boundary vs
@@ -143,7 +144,7 @@ pub struct BootSnapshot {
     #[serde(default)]
     pub active_background_tasks: Vec<BackgroundTaskRecord>,
     #[serde(default)]
-    pub active_goal_json: Option<String>,
+    pub active_goal: Option<ThreadGoal>,
     pub event_cursor: i64,
 }
 

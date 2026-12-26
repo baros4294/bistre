@@ -57,7 +57,7 @@ pub struct ProjectedBootSnapshot {
     pub active_persistent_override: Option<bool>,
     pub active_todos: Vec<TodoItemRecord>,
     pub active_background_tasks: Vec<BackgroundTaskRecord>,
-    pub active_goal_json: Option<String>,
+    pub active_goal: Option<ThreadGoal>,
     pub event_cursor: i64,
 }
 
@@ -103,7 +103,7 @@ impl ProjectedBootSnapshot {
             active_persistent_override: self.active_persistent_override,
             active_todos: self.active_todos,
             active_background_tasks: self.active_background_tasks,
-            active_goal_json: self.active_goal_json,
+            active_goal: self.active_goal,
             event_cursor: self.event_cursor,
         }
     }
@@ -216,7 +216,7 @@ pub fn encode_boot_snapshot_ui(snap: &BootSnapshot) -> BistreResult<Vec<u8>> {
     write_opt_bool(&mut w, snap.active_persistent_override);
     write_todos(&mut w, &snap.active_todos)?;
     write_background_tasks(&mut w, &snap.active_background_tasks)?;
-    w.write_opt_str(snap.active_goal_json.as_deref())?;
+    write_opt_goal(&mut w, snap.active_goal.as_ref())?;
     w.write_i64(snap.event_cursor);
     Ok(out)
 }
@@ -257,7 +257,7 @@ pub fn decode_boot_snapshot_ui(bytes: &[u8]) -> BistreResult<ProjectedBootSnapsh
     let active_persistent_override = read_opt_bool(&mut r)?;
     let active_todos = read_todos(&mut r)?;
     let active_background_tasks = read_background_tasks(&mut r)?;
-    let active_goal_json = r.read_opt_string()?;
+    let active_goal = read_opt_goal(&mut r)?;
     let event_cursor = r.read_i64()?;
     r.finish()?;
     Ok(ProjectedBootSnapshot {
@@ -286,7 +286,7 @@ pub fn decode_boot_snapshot_ui(bytes: &[u8]) -> BistreResult<ProjectedBootSnapsh
         active_persistent_override,
         active_todos,
         active_background_tasks,
-        active_goal_json,
+        active_goal,
         event_cursor,
     })
 }

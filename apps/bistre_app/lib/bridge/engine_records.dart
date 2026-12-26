@@ -1,5 +1,3 @@
-import 'dart:convert' show jsonDecode;
-
 import 'engine_harness_records.dart';
 import 'engine_render_projection.dart';
 import 'engine_settings_record.dart';
@@ -376,73 +374,61 @@ class EngineBootSnapshot {
   final EngineThreadGoal? activeGoal;
   final int eventCursor;
 
-  static EngineThreadGoal? _decodeGoalJson(Object? raw) {
-    if (raw is! String || raw.trim().isEmpty) return null;
-    try {
-      final decoded = jsonDecode(raw);
-      return decoded is Map<String, Object?>
-          ? EngineThreadGoal.fromJson(decoded)
-          : null;
-    } on FormatException {
-      return null;
-    }
-  }
-
-  static EngineBootSnapshot fromJson(Map<String, Object?> m) =>
-      EngineBootSnapshot(
-        health: EngineHealth.fromJson(
-          m['health'] is Map<String, Object?>
-              ? m['health']! as Map<String, Object?>
-              : const {'wal_mode_active': true, 'status_key': 'ok'},
-        ),
-        settings: m['settings'] is Map<String, Object?>
-            ? EngineSettings.fromJson(m['settings']! as Map<String, Object?>)
-            : const EngineSettings(),
-        providers: jsonMapList(m['providers'], EngineProvider.fromJson),
-        assistants: jsonMapList(m['assistants'], EngineAssistant.fromJson),
-        threads: jsonMapList(m['threads'], EngineThread.fromJson),
-        uiPrefsJson: m['ui_prefs_json'] as String?,
-        defaultModelsJson: m['default_models_json'] as String?,
-        activeThreadId: m['active_thread_id'] as String?,
-        activeNodes: jsonMapList(m['active_nodes'], EngineNode.fromJson),
-        activeHasEarlierNodes: jsonBool(m, 'active_has_earlier_nodes'),
-        activeThreadSpendMicros: jsonOptInt(m, 'active_thread_spend_micros'),
-        activePendingSteering: jsonMapList(
-          m['active_pending_steering'],
-          EngineSteeringMessage.fromJson,
-        ),
-        activeContextStartPin: m['active_context_start_pin'] as String?,
-        activeCheckpoints: jsonMapList(
-          m['active_checkpoints'],
-          EngineCheckpoint.fromJson,
-        ),
-        activeDraft: m['active_draft'] as String?,
-        activeRenderProjection: m['active_render_projection'] is Map
-            ? EngineRenderProjection.fromJson(
-                (m['active_render_projection']! as Map).cast<String, Object?>(),
-              )
-            : null,
-        activeHistoryRev: jsonInt(m, 'active_history_rev'),
-        activePinnedNodeIds: jsonStrList(m, 'active_pinned_node_ids'),
-        activePinnedNodes: jsonMapList(
-          m['active_pinned_nodes'],
-          EngineNode.fromJson,
-        ),
-        activeReplyPrefill: m['active_reply_prefill'] as String?,
-        activeSpendLimitMicros: jsonOptInt(m, 'active_spend_limit_micros'),
-        activeExcludedNodeIds: jsonStrList(m, 'active_excluded_node_ids'),
-        activePersistentOverride: m['active_persistent_override'] as bool?,
-        activeTodos: jsonMapList(
-          m['active_todos'],
-          EngineTodoItemRecord.fromJson,
-        ),
-        activeBackgroundTasks: jsonMapList(
-          m['active_background_tasks'],
-          EngineBackgroundTask.fromJson,
-        ),
-        activeGoal: _decodeGoalJson(m['active_goal_json']),
-        eventCursor: jsonInt(m, 'event_cursor'),
-      );
+  static EngineBootSnapshot fromJson(
+    Map<String, Object?> m,
+  ) => EngineBootSnapshot(
+    health: EngineHealth.fromJson(
+      m['health'] is Map<String, Object?>
+          ? m['health']! as Map<String, Object?>
+          : const {'wal_mode_active': true, 'status_key': 'ok'},
+    ),
+    settings: m['settings'] is Map<String, Object?>
+        ? EngineSettings.fromJson(m['settings']! as Map<String, Object?>)
+        : const EngineSettings(),
+    providers: jsonMapList(m['providers'], EngineProvider.fromJson),
+    assistants: jsonMapList(m['assistants'], EngineAssistant.fromJson),
+    threads: jsonMapList(m['threads'], EngineThread.fromJson),
+    uiPrefsJson: m['ui_prefs_json'] as String?,
+    defaultModelsJson: m['default_models_json'] as String?,
+    activeThreadId: m['active_thread_id'] as String?,
+    activeNodes: jsonMapList(m['active_nodes'], EngineNode.fromJson),
+    activeHasEarlierNodes: jsonBool(m, 'active_has_earlier_nodes'),
+    activeThreadSpendMicros: jsonOptInt(m, 'active_thread_spend_micros'),
+    activePendingSteering: jsonMapList(
+      m['active_pending_steering'],
+      EngineSteeringMessage.fromJson,
+    ),
+    activeContextStartPin: m['active_context_start_pin'] as String?,
+    activeCheckpoints: jsonMapList(
+      m['active_checkpoints'],
+      EngineCheckpoint.fromJson,
+    ),
+    activeDraft: m['active_draft'] as String?,
+    activeRenderProjection: m['active_render_projection'] is Map
+        ? EngineRenderProjection.fromJson(
+            (m['active_render_projection']! as Map).cast<String, Object?>(),
+          )
+        : null,
+    activeHistoryRev: jsonInt(m, 'active_history_rev'),
+    activePinnedNodeIds: jsonStrList(m, 'active_pinned_node_ids'),
+    activePinnedNodes: jsonMapList(
+      m['active_pinned_nodes'],
+      EngineNode.fromJson,
+    ),
+    activeReplyPrefill: m['active_reply_prefill'] as String?,
+    activeSpendLimitMicros: jsonOptInt(m, 'active_spend_limit_micros'),
+    activeExcludedNodeIds: jsonStrList(m, 'active_excluded_node_ids'),
+    activePersistentOverride: m['active_persistent_override'] as bool?,
+    activeTodos: jsonMapList(m['active_todos'], EngineTodoItemRecord.fromJson),
+    activeBackgroundTasks: jsonMapList(
+      m['active_background_tasks'],
+      EngineBackgroundTask.fromJson,
+    ),
+    activeGoal: m['active_goal'] is Map<String, Object?>
+        ? EngineThreadGoal.fromJson(m['active_goal']! as Map<String, Object?>)
+        : null,
+    eventCursor: jsonInt(m, 'event_cursor'),
+  );
 }
 
 /// Coalesced text delta slice targeting one assistant node inside a `delta_batch` event.
