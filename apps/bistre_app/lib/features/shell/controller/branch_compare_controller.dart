@@ -101,6 +101,22 @@ class BranchCompareController {
       _ts.compareDescendantsById[s.id] = count;
     }
     _folio.notify(StoreMask.thread);
+    if (_ts.comparingBranchParents.contains(parentKey)) {
+      _requestCompareReveal(parentKey);
+    }
+  }
+
+  static const String compareRevealPrefix = '__compare__:';
+
+  void _requestCompareReveal(String parentKey) {
+    for (final node in _folio.visibleBranchNodes) {
+      if (branchInfoFor(node)?.parentKey == parentKey) {
+        _folio.revealRequest
+          ..value = null
+          ..value = '$compareRevealPrefix${node.id}';
+        return;
+      }
+    }
   }
 
   bool isComparingBranch(String parentKey) =>
@@ -112,7 +128,8 @@ class BranchCompareController {
   void toggleBranchCompare(String parentKey) {
     final pager = _ts.branchPagerForParent(parentKey);
     if (pager == null || pager.total <= 1) return;
-    if (_ts.comparingBranchParents.remove(parentKey)) {
+    final opened = !_ts.comparingBranchParents.remove(parentKey);
+    if (!opened) {
       _ts.compareSiblingsByParent.remove(parentKey);
       if (_ts.comparingBranchParents.isEmpty) {
         _ts.compareDescendantsById.clear();
@@ -122,6 +139,7 @@ class BranchCompareController {
       unawaited(_hydrateCompareSiblings(parentKey));
     }
     _folio.notify(StoreMask.thread);
+    if (opened) _requestCompareReveal(parentKey);
   }
 
   void setCompareBranchIndex(String parentKey, int index) {
@@ -140,9 +158,6 @@ class BranchCompareController {
       final info = branchInfoFor(node);
       if (info != null) {
         toggleBranchCompare(info.parentKey);
-        _folio.revealRequest
-          ..value = null
-          ..value = node.id;
         return;
       }
     }

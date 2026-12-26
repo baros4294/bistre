@@ -31,6 +31,7 @@ class FolioFeedRowContext {
     required this.isPhoneTouch,
     required this.revealNodeId,
     required this.revealKey,
+    required this.revealCompare,
     required this.appendedRowKey,
     required this.onReplyToPassage,
     required this.onFocusComposer,
@@ -50,6 +51,7 @@ class FolioFeedRowContext {
   final bool isPhoneTouch;
   final String? revealNodeId;
   final GlobalKey revealKey;
+  final bool revealCompare;
   final String? appendedRowKey;
   final ValueChanged<String> onReplyToPassage;
   final VoidCallback? onFocusComposer;
@@ -96,7 +98,9 @@ Widget _wrapRowColumn(
   Widget child,
 ) {
   final revealKey =
-      (rowCtx.revealNodeId != null && row.matchesNodeId(rowCtx.revealNodeId!))
+      (!rowCtx.revealCompare &&
+          rowCtx.revealNodeId != null &&
+          row.matchesNodeId(rowCtx.revealNodeId!))
       ? rowCtx.revealKey
       : null;
   final wrapped = ReadingColumn(key: revealKey, child: child);
@@ -248,6 +252,12 @@ Widget _buildPassageRow(
     ),
     if (isComparing)
       FolioFadeSlide(
+        key:
+            (rowCtx.revealCompare &&
+                rowCtx.revealNodeId != null &&
+                row.matchesNodeId(rowCtx.revealNodeId!))
+            ? rowCtx.revealKey
+            : null,
         beginOffset: const Offset(0, -0.04),
         fade: true,
         reduceMotionOverride: ctrl.reduceMotionOverride,
