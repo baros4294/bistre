@@ -395,6 +395,8 @@ enum L10nKey {
   chatSvgSourceHint('chat.svg.source_hint'),
   chatTableCopyCsv('chat.table.copy_csv'),
   chatTableCopyMd('chat.table.copy_md'),
+  chatTableDimensions('chat.table.dimensions'),
+  chatTableTitle('chat.table.title'),
   chatThinkingCustomApply('chat.thinking.custom_apply'),
   chatThinkingCustomLabel('chat.thinking.custom_label'),
   chatThinkingCustomPlaceholder('chat.thinking.custom_placeholder'),

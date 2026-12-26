@@ -311,3 +311,65 @@ fn vault_batch_snapshot_prefix_listing() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn locked_vault_delete_fails_closed_preserves_entries() -> TestResult {
+    let dir = tempdir()?;
+    let key = [6_u8; 32];
+    sealed_vault(dir.path(), &key)?.put("provider:openai", b"sk-keep-intact")?;
+
+    #[cfg(not(windows))]
+    let locked = LocalSecretVault::open(dir.path(), None)?;
+    #[cfg(windows)]
+    let locked = LocalSecretVault::with_protection(
+        dir.path(),
+        VaultProtection::Locked {
+            reason: Some("no_vault_key".to_owned()),
+        },
+    )?;
+    assert_eq!(locked.state(), VaultState::Locked);
+
+    let err_existing = locked.delete("provider:openai").err();
+    assert_eq!(
+        err_existing.as_ref().map(|e| e.key),
+        Some(DiagnosticKey::CryptoVaultUnavailable)
+    );
+    assert_eq!(
+        err_existing.and_then(|e| e.detail_code),
+        Some("no_vault_key".to_owned())
+    );
+
+    let err_missing = locked.delete("provider:missing").err();
+    assert_eq!(
+        err_missing.as_ref().map(|e| e.key),
+        Some(DiagnosticKey::CryptoVaultUnavailable)
+    );
+    assert_eq!(
+        err_missing.and_then(|e| e.detail_code),
+        Some("no_vault_key".to_owned())
+    );
+
+    let locked_no_reason =
+        LocalSecretVault::with_protection(dir.path(), VaultProtection::Locked { reason: None })?;
+    let err_default = locked_no_reason.delete("provider:openai").err();
+    assert_eq!(
+        err_default.as_ref().map(|e| e.key),
+        Some(DiagnosticKey::CryptoVaultUnavailable)
+    );
+    assert_eq!(
+        err_default.and_then(|e| e.detail_code),
+        Some("no_vault_key".to_owned())
+    );
+
+    assert_eq!(
+        locked.unlock(VaultKey::from_slice(&key)?)?,
+        VaultState::Unlocked
+    );
+    assert_eq!(
+        locked.get("provider:openai")?.as_deref().map(Vec::as_slice),
+        Some(b"sk-keep-intact".as_slice())
+    );
+    locked.delete("provider:openai")?;
+    assert_eq!(locked.get("provider:openai")?, None);
+    Ok(())
+}
