@@ -102,6 +102,10 @@ class CiPlannerTests(unittest.TestCase):
         )
         self.assertTrue(pr_android_app["dart_guard"])
 
+        pr_ci_workflow = ci_planner.plan_single_pr([".github/workflows/ci.yml"], NO_FLAGS)
+        self.assertIn("android-arm64-16kb", pr_ci_workflow["selected_jobs"])
+        self.assertEqual(ci_planner.format_outputs(pr_ci_workflow)["android"], "true")
+
         ffi_flags = {**NO_FLAGS, "touches_ffi_abi": True}
         pr_ffi = ci_planner.plan_single_pr(["crates/bistre-ffi/src/lib.rs"], ffi_flags)
         self.assertNotIn("android-arm64-16kb", pr_ffi["selected_jobs"])
@@ -1048,10 +1052,42 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         apk_job = ci_text.split("  android-apk-verify:\n", 1)[1].split("  android-emulator-perf:\n", 1)[0]
         self.assertIn("bistre-tool-bin-v1-", apk_job)
         self.assertIn("-x compileFlutterBuildDebug", apk_job)
+        self.assertIn("-x copyFlutterAssetsDebug", apk_job)
 
         emu_job = ci_text.split("  android-emulator-perf:\n", 1)[1].split("  packaging-validate:\n", 1)[0]
         self.assertIn("run-android-emulator-perf.sh --prepare-only", emu_job)
         self.assertIn("run-android-emulator-perf.sh \"${ci_dir}/app-x86_64-release.apk\"", emu_job)
+
+    def test_gradlew_compile_flutter_debug_exclusion_also_excludes_copy_assets(self) -> None:
+        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        joined_lines: list[str] = []
+        buf = ""
+        for raw_line in ci_text.splitlines():
+            stripped = raw_line.strip()
+            if stripped.endswith("\\"):
+                buf += stripped[:-1] + " "
+            else:
+                joined_lines.append(buf + stripped)
+                buf = ""
+        if buf:
+            joined_lines.append(buf)
+
+        gradle_compile_exclusions = [
+            line
+            for line in joined_lines
+            if "gradlew" in line and "-x compileFlutterBuildDebug" in line
+        ]
+        self.assertGreaterEqual(
+            len(gradle_compile_exclusions),
+            2,
+            "Expected offline and online gradlew invocations with -x compileFlutterBuildDebug",
+        )
+        for cmd in gradle_compile_exclusions:
+            self.assertIn(
+                "-x copyFlutterAssetsDebug",
+                cmd,
+                f"gradlew excludes compileFlutterBuildDebug without copyFlutterAssetsDebug: {cmd}",
+            )
 
 
 class SqliteFlagsConfigTests(unittest.TestCase):

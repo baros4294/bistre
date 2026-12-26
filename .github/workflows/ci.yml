@@ -2004,7 +2004,7 @@ jobs:
             offline_tried=1
             : > "$log_tmp"
             set +e
-            ./gradlew --offline testDebugUnitTest -x compileFlutterBuildDebug -Ptarget-platform=android-arm64 \
+            ./gradlew --offline testDebugUnitTest -x compileFlutterBuildDebug -x copyFlutterAssetsDebug -Ptarget-platform=android-arm64 \
               "-Probolectric.dependency.repo.url=${robolectric_repos[0]}" 2>&1 | tee "$log_tmp"
             rc="${PIPESTATUS[0]}"
             set -e
@@ -2017,7 +2017,7 @@ jobs:
             : > "$log_tmp"
             repo_url="${robolectric_repos[$((attempt - 1))]}"
             set +e
-            ./gradlew testDebugUnitTest -x compileFlutterBuildDebug -Ptarget-platform=android-arm64 \
+            ./gradlew testDebugUnitTest -x compileFlutterBuildDebug -x copyFlutterAssetsDebug -Ptarget-platform=android-arm64 \
               "-Probolectric.dependency.repo.url=${repo_url}" 2>&1 | tee "$log_tmp"
             rc="${PIPESTATUS[0]}"
             set -e
