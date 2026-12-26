@@ -76,8 +76,8 @@ pub struct ActionItemInput {
     pub trigger: ActionTriggerKind,
     #[serde(default)]
     pub source: ActionSourceKind,
-    #[serde(default)]
-    pub token: String,
+    #[serde(default, rename = "token")]
+    pub command_text: String,
     pub label: String,
     #[serde(default)]
     pub description: String,
@@ -119,7 +119,8 @@ pub struct ActionQueryRequest {
 pub struct ActionStreamItem {
     pub id: String,
     pub source: ActionSourceKind,
-    pub token: String,
+    #[serde(rename = "token")]
+    pub command_text: String,
     pub label: String,
     pub description: String,
     pub section: String,
@@ -233,7 +234,7 @@ pub fn query_action_stream(req: &ActionQueryRequest) -> ActionStreamProjection {
         .map(|(score, _, _, _, item)| ActionStreamItem {
             id: item.id.clone(),
             source: item.source,
-            token: item.token.clone(),
+            command_text: item.command_text.clone(),
             label: item.label.clone(),
             description: item.description.clone(),
             section: item.section.clone(),
@@ -270,7 +271,7 @@ fn score_action_item(
     }
 
     let token_clean = item
-        .token
+        .command_text
         .trim()
         .trim_start_matches(['/', '@'])
         .to_lowercase();
@@ -409,7 +410,7 @@ mod tests {
             id: id.to_owned(),
             trigger: ActionTriggerKind::Slash,
             source: ActionSourceKind::SlashCommand,
-            token: token.to_owned(),
+            command_text: token.to_owned(),
             label: label.to_owned(),
             description: desc.to_owned(),
             section: String::new(),

@@ -53,6 +53,7 @@ macro_rules! with_engine_rpc_table {
         $callback! {
             Reply Idempotent fn health() -> AppHealthSnapshot;
             Reply Idempotent fn boot_snapshot(node_window_limit: usize) -> BootSnapshot;
+            Reply Idempotent fn load_thread_snapshot(request: bistre_protocol::ThreadSnapshotRequest) -> crate::ThreadSnapshot;
             Reply Mutating fn move_threads_to_project_batch(thread_ids: Vec<String>, project_id: Option<String>) -> u32;
             Reply Idempotent fn list_providers() -> Vec<ProviderProfile>;
             Reply Mutating fn update_provider(provider_id: String, patch: ProviderPatch) -> ProviderProfile;

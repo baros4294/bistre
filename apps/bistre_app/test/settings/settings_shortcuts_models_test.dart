@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/overlays/bistre_modal_dialog.dart';
 import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
@@ -755,6 +756,54 @@ void main() {
           firstFocusableIn(find.byType(SettingsWorkspace)),
         );
       });
+    },
+  );
+
+  testWidgets(
+    'ShortcutsSettingsView reset cancels recording before arming, disarms on Esc, and resets on second press',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        c.dispose();
+        await gw.shutdown();
+      });
+      await c.bootstrap('memory');
+      await c.setShortcutBinding('new_chat', 'Ctrl+Alt+N');
+
+      final l = await pumpFresh(
+        t,
+        ShortcutsSettingsView(controller: c),
+        size: const Size(680, 720),
+        settle: true,
+      );
+      await tapSettled(t, _k('shortcut_row_sidebar'));
+      expect(find.text(l.t(L10nKey.shortcutsRecordHint)), findsOneWidget);
+
+      final resetBtn = _k('shortcuts_reset_defaults');
+      await t.ensureVisible(resetBtn);
+      await t.tap(resetBtn);
+      await t.pump();
+      expect(find.byType(BistreModalDialog), findsNothing);
+      expect(find.text(l.t(L10nKey.shortcutsRecordHint)), findsNothing);
+      expect(
+        find.text(l.t(L10nKey.settingsStorageResetSettingsConfirm)),
+        findsOneWidget,
+      );
+      expect(c.shortcutFor('new_chat'), 'Ctrl+Alt+N');
+
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await t.pump();
+      expect(
+        find.text(l.t(L10nKey.settingsStorageResetSettingsConfirm)),
+        findsNothing,
+      );
+
+      await t.tap(resetBtn);
+      await t.pump();
+      await t.tap(resetBtn);
+      await t.pumpAndSettle();
+      expect(c.shortcutFor('new_chat'), isNot('Ctrl+Alt+N'));
     },
   );
 }

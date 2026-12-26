@@ -147,6 +147,9 @@ class CiPlannerTests(unittest.TestCase):
             "apps/bistre_app/android/app/src/main/kotlin/dev/bistre/bistre_app/MainActivity.kt",
             "crates/bistre-ffi/src/lib.rs",
             "apps/bistre_app/lib/main.dart",
+            "apps/bistre_app/lib/app/bistre_root_app_shell.dart",
+            "apps/bistre_app/lib/bridge/bistre_engine.dart",
+            "apps/bistre_app/lib/platform/android_host_contract.dart",
             "Cargo.lock",
             "crates/bistre-core/src/lib.rs",
             "crates/bistre-protocol/src/lib.rs",
@@ -163,7 +166,11 @@ class CiPlannerTests(unittest.TestCase):
             "docs/NOTES.md",
             "docs/CI_AND_RELEASE.md",
             "crates/bistre-daemon/src/main.rs",
+            "crates/bistre-ipc-client/src/client.rs",
             "tools/bistre-tool/src/main.rs",
+            "apps/bistre_app/lib/features/chat/markdown/code_syntax_highlighter.dart",
+            "apps/bistre_app/lib/design/primitives/ink_primitives.dart",
+            "apps/bistre_app/lib/platform/desktop_host.dart",
             "apps/bistre_app/test/smoke_test.dart",
             "apps/bistre_app/linux/CMakeLists.txt",
         ]
@@ -234,11 +241,9 @@ class CiPlannerTests(unittest.TestCase):
         self.assertIn('perf_mode="pr_ratchet"', emu_job)
         self.assertIn('perf_mode="strict"', emu_job)
         self.assertIn('ANDROID_PERF_RUNS="5"', emu_job)
-        self.assertIn('ANDROID_COLD_START_HARD_FAIL_MS="1250"', emu_job)
-        self.assertIn('ANDROID_COLOREDBOX_BASELINE_APK="${ci_dir}/coloredbox-x86_64-release.apk"', emu_job)
-        self.assertIn('ANDROID_COLOREDBOX_DELTA_HARD_FAIL_MS="150"', emu_job)
-        self.assertIn("ColoredBox(color: Color(0xFF000000))", emu_job)
-        self.assertIn("android-perf-baseline-v1-", emu_job)
+        self.assertNotIn("ANDROID_COLD_START_HARD_FAIL_MS", emu_job)
+        self.assertIn('ANDROID_COLOREDBOX_FLOOR_APK="${ci_dir}/coloredbox-floor-x86_64-release.apk"', emu_job)
+        self.assertIn("android-perf-baseline-v2-", emu_job)
         self.assertIn("android-perf.json", emu_job)
 
         gate_job = ci_text.split("  ci-gate:\n", 1)[1]
@@ -250,7 +255,8 @@ class CiPlannerTests(unittest.TestCase):
         self.assertIn("needs.plan.outputs.pr_scoped_dispatch == 'true'", plan_perf_line)
 
         docs_text = (REPO_ROOT / "docs/CI_AND_RELEASE.md").read_text(encoding="utf-8")
-        self.assertIn("1250 ms", docs_text)
+        self.assertIn("coloredbox_delta_hard_fail_ms = 150", docs_text)
+        self.assertIn("main_best_delta_ms", docs_text)
         self.assertIn("350 ms", docs_text)
         self.assertIn("arm64-v8a", docs_text)
         self.assertIn("900 ms", docs_text)
@@ -980,6 +986,7 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
                 "ANDROID_AVD_HOME": str(avd_home),
                 "ANDROID_PERF_RUNS": "1",
                 "ANDROID_PERF_SETTLE_S": "0",
+                "ANDROID_COLOREDBOX_FLOOR_MS": "400",
             }
             proc = subprocess.run(
                 ["bash", str(script), str(apk_path)],
@@ -1068,7 +1075,9 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
         script = SCRIPTS_DIR / "run-android-emulator-perf.sh"
         script_text = script.read_text(encoding="utf-8")
         self.assertIn('cold_start_budget_ms="${ANDROID_COLD_START_BUDGET_MS:-650}"', script_text)
-        self.assertIn('cold_start_hard_fail_ms="${ANDROID_COLD_START_HARD_FAIL_MS:-1250}"', script_text)
+        self.assertNotIn("cold_start_hard_fail_ms", script_text)
+        self.assertNotIn("ANDROID_COLD_START_HARD_FAIL_MS", script_text)
+        self.assertIn('coloredbox_delta_hard_fail_ms="${ANDROID_COLOREDBOX_DELTA_HARD_FAIL_MS:-150}"', script_text)
         self.assertNotIn("display_gap_hard_fail_ms", script_text)
         self.assertIn('idle_pss_budget_mib="${ANDROID_IDLE_PSS_BUDGET_MIB:-65}"', script_text)
         self.assertIn('idle_pss_hard_fail_mib="${ANDROID_IDLE_PSS_HARD_FAIL_MIB:-85}"', script_text)
@@ -1153,6 +1162,7 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
                 "ANDROID_EMU_CORES": "4",
                 "ANDROID_PERF_RUNS": "1",
                 "ANDROID_PERF_SETTLE_S": "0",
+                "ANDROID_COLOREDBOX_FLOOR_MS": "450",
             }
             proc = subprocess.run(
                 ["bash", str(script), str(apk_path)],
@@ -1171,7 +1181,7 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             self.assertIn("display_gap=45ms (diagnostic)", proc.stdout)
             self.assertIn("idle_total_pss=78615KB/77MiB (budget 65MiB, hard-fail 85MiB)", proc.stdout)
 
-            fail_env = {**env, "ANDROID_COLD_START_HARD_FAIL_MS": "400"}
+            fail_env = {**env, "ANDROID_COLOREDBOX_DELTA_HARD_FAIL_MS": "50"}
             fail_proc = subprocess.run(
                 ["bash", str(script), str(apk_path)],
                 env=fail_env,
@@ -1218,6 +1228,8 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             *,
             total_times: list[int],
             extra_env: dict[str, str],
+            floor_times: list[int] | None = None,
+            provide_floor_apk: bool = False,
         ) -> tuple[subprocess.CompletedProcess[str], list[list[str]], pathlib.Path]:
             td_obj = tempfile.TemporaryDirectory()
             self.addCleanup(td_obj.cleanup)
@@ -1227,9 +1239,16 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             adb_log = root / "adb_calls.jsonl"
             run_counter = root / "run_idx.txt"
             run_counter.write_text("0", encoding="utf-8")
+            floor_counter = root / "floor_idx.txt"
+            floor_counter.write_text("0", encoding="utf-8")
             apk_path = root / "app-release.apk"
             with zipfile.ZipFile(apk_path, "w") as zf:
                 zf.writestr("assets/dexopt/baseline.prof", b"stub-prof")
+
+            floor_apk_path = root / "coloredbox-floor.apk"
+            if provide_floor_apk:
+                with zipfile.ZipFile(floor_apk_path, "w") as zf:
+                    zf.writestr("AndroidManifest.xml", b"stub-manifest")
 
             (sdk_root / "system-images/android-35/default/x86_64").mkdir(parents=True)
             sdkmanager = sdk_root / "cmdline-tools/latest/bin/sdkmanager"
@@ -1253,7 +1272,9 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
                 "import json, pathlib, sys\n"
                 f"log = pathlib.Path({str(adb_log)!r})\n"
                 f"counter = pathlib.Path({str(run_counter)!r})\n"
+                f"floor_counter = pathlib.Path({str(floor_counter)!r})\n"
                 f"totals = {total_times!r}\n"
+                f"floors = {floor_times!r}\n"
                 "args = sys.argv[1:]\n"
                 "with log.open('a', encoding='utf-8') as f:\n"
                 "    f.write(json.dumps(args) + '\\n')\n"
@@ -1262,9 +1283,15 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
                 "elif args[:3] == ['shell', 'getprop', 'dev.bootcomplete']:\n"
                 "    print('1')\n"
                 "elif args[:3] == ['shell', 'am', 'start']:\n"
-                "    idx = int(counter.read_text(encoding='utf-8'))\n"
-                "    counter.write_text(str(idx + 1), encoding='utf-8')\n"
-                "    t = totals[min(idx, len(totals) - 1)]\n"
+                "    comp = args[-1]\n"
+                "    if 'coloredbox_floor' in comp:\n"
+                "        idx = int(floor_counter.read_text(encoding='utf-8'))\n"
+                "        floor_counter.write_text(str(idx + 1), encoding='utf-8')\n"
+                "        t = floors[min(idx, len(floors) - 1)] if floors else 1000\n"
+                "    else:\n"
+                "        idx = int(counter.read_text(encoding='utf-8'))\n"
+                "        counter.write_text(str(idx + 1), encoding='utf-8')\n"
+                "        t = totals[min(idx, len(totals) - 1)]\n"
                 "    print('Status: ok')\n"
                 "    print('LaunchState: COLD')\n"
                 "    print(f'TotalTime: {t}')\n"
@@ -1296,6 +1323,8 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
                 "ANDROID_PERF_SETTLE_S": "0",
                 **extra_env,
             }
+            if provide_floor_apk and "ANDROID_COLOREDBOX_FLOOR_APK" not in env:
+                env["ANDROID_COLOREDBOX_FLOOR_APK"] = str(floor_apk_path)
             proc = subprocess.run(
                 ["bash", str(script), str(apk_path)],
                 env=env,
@@ -1304,21 +1333,36 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
                 timeout=30,
                 check=False,
             )
-            adb_calls = [
-                json.loads(line) for line in adb_log.read_text(encoding="utf-8").splitlines()
-            ]
+            adb_calls = (
+                [json.loads(line) for line in adb_log.read_text(encoding="utf-8").splitlines()]
+                if adb_log.is_file()
+                else []
+            )
             return proc, adb_calls, root
 
-        # 1) Strict main SwiftShader ceiling: 5-run default, speed-profile before am start,
-        #    pm clear before Run 1 only, Impeller Run 1 vs Run 2 diagnostic, fails at 1251ms,
-        #    writes phase telemetry JSON and updates baseline JSON even when gate fails.
         with tempfile.TemporaryDirectory() as out_td:
             out_dir = pathlib.Path(out_td)
+
+            # 0) Fail fast when ColoredBox floor calibration is missing.
+            proc_missing_floor, adb_missing, _ = run_stub(
+                total_times=[1100, 1100, 1100, 1100, 1100],
+                extra_env={"ANDROID_PERF_MODE": "strict"},
+            )
+            self.assertNotEqual(proc_missing_floor.returncode, 0)
+            self.assertIn("ColoredBox floor calibration required", proc_missing_floor.stderr)
+            self.assertEqual(adb_missing, [])
+
+            # 1) Strict main ColoredBox delta gate: 5-run default, same-runner floor APK calibration,
+            #    speed-profile before am start, pm clear before Run 1 only, Impeller Run 1 vs Run 2,
+            #    fails when delta == 151ms (1651 - 1500), writes phase telemetry JSON and updates
+            #    main_best_delta_ms in baseline JSON even when gate fails.
             json_path = out_dir / "strict.json"
             summary_path = out_dir / "summary.md"
             baseline_path = out_dir / "baseline.json"
             proc_strict_fail, adb_calls, _ = run_stub(
-                total_times=[1320, 1245, 1251, 1255, 1249],
+                total_times=[1720, 1645, 1651, 1655, 1649],
+                floor_times=[1520, 1495, 1500, 1510, 1498],
+                provide_floor_apk=True,
                 extra_env={
                     "ANDROID_PERF_MODE": "strict",
                     "ANDROID_PERF_JSON_OUT": str(json_path),
@@ -1327,7 +1371,8 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
                 },
             )
             self.assertNotEqual(proc_strict_fail.returncode, 0)
-            self.assertIn("swiftshader_main_1250ms threshold 1250ms", proc_strict_fail.stderr)
+            self.assertIn("ColoredBox baseline delta 151ms", proc_strict_fail.stderr)
+            self.assertIn("coloredbox_delta_main_150ms threshold 150ms", proc_strict_fail.stderr)
             self.assertIn(
                 "process_start=0ms -> ffi_dlopen=180ms -> dart_isolate_ready=290ms -> first_frame=510ms (ffi_dlopen_dur=45ms)",
                 proc_strict_fail.stdout,
@@ -1337,27 +1382,41 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
                 proc_strict_fail.stdout,
             )
             self.assertIn(
-                "impeller_run1_vs_run2: run1(pm_clear)=1320ms (impeller_lines=2) vs run2(code_cache)=1245ms (impeller_lines=1) delta=-75ms impeller_lines_delta=-1",
+                "impeller_run1_vs_run2: run1(pm_clear)=1720ms (impeller_lines=2) vs run2(code_cache)=1645ms (impeller_lines=1) delta=-75ms impeller_lines_delta=-1",
                 proc_strict_fail.stdout,
             )
 
             compile_cmd = ["shell", "cmd", "package", "compile", "-m", "speed-profile", "-f", "dev.bistre.app"]
             pm_clear_cmd = ["shell", "pm", "clear", "dev.bistre.app"]
+            uninstall_floor_cmd = ["uninstall", "dev.bistre.coloredbox_floor"]
             self.assertIn(compile_cmd, adb_calls)
+            self.assertIn(uninstall_floor_cmd, adb_calls)
             self.assertEqual(adb_calls.count(pm_clear_cmd), 1)
-            start_indices = [
-                i for i, cmd in enumerate(adb_calls) if cmd[:3] == ["shell", "am", "start"]
+            bistre_start_indices = [
+                i
+                for i, cmd in enumerate(adb_calls)
+                if cmd[:3] == ["shell", "am", "start"] and "dev.bistre.app" in cmd[-1]
             ]
-            self.assertEqual(len(start_indices), 5)
+            floor_start_indices = [
+                i
+                for i, cmd in enumerate(adb_calls)
+                if cmd[:3] == ["shell", "am", "start"] and "coloredbox_floor" in cmd[-1]
+            ]
+            self.assertEqual(len(bistre_start_indices), 5)
+            self.assertEqual(len(floor_start_indices), 5)
             self.assertLess(adb_calls.index(compile_cmd), adb_calls.index(pm_clear_cmd))
-            self.assertLess(adb_calls.index(pm_clear_cmd), start_indices[0])
+            self.assertLess(adb_calls.index(pm_clear_cmd), bistre_start_indices[0])
 
             data = json.loads(json_path.read_text(encoding="utf-8"))
             self.assertEqual(data["release_promotion_blocker"], "v3.0.0")
             self.assertEqual(data["hardware_arm64_hard_target_ms"], 900)
             self.assertEqual(data["hardware_arm64_stretch_target_ms"], 350)
-            self.assertEqual(data["median_cold_start_ms"], 1251)
-            self.assertEqual(data["effective_threshold_ms"], 1250)
+            self.assertEqual(data["median_cold_start_ms"], 1651)
+            self.assertEqual(data["coloredbox_floor_ms"], 1500)
+            self.assertEqual(data["coloredbox_floor_source"], "measured")
+            self.assertEqual(data["coloredbox_delta_ms"], 151)
+            self.assertEqual(data["effective_delta_threshold_ms"], 150)
+            self.assertNotIn("cold_start_hard_fail_ms", data)
             self.assertEqual(data["median_display_gap_ms"], 45)
             self.assertNotIn("display_gap_hard_fail_ms", data)
             self.assertEqual(data["idle_pss_hard_fail_mib"], 85)
@@ -1377,88 +1436,122 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
                 {"stage": "dart_isolate_ready->first_frame", "delta_ms": 220},
             )
             impeller_diag = data["impeller_diagnostic"]
-            self.assertEqual(impeller_diag["run1_post_pm_clear"]["cold_start_ms"], 1320)
+            self.assertEqual(impeller_diag["run1_post_pm_clear"]["cold_start_ms"], 1720)
             self.assertEqual(impeller_diag["run1_post_pm_clear"]["impeller_log_count"], 2)
-            self.assertEqual(impeller_diag["run2_retained_code_cache"]["cold_start_ms"], 1245)
+            self.assertEqual(impeller_diag["run2_retained_code_cache"]["cold_start_ms"], 1645)
             self.assertEqual(impeller_diag["run2_retained_code_cache"]["impeller_log_count"], 1)
             self.assertEqual(impeller_diag["cold_start_delta_ms"], -75)
             self.assertEqual(impeller_diag["impeller_log_count_delta"], -1)
             self.assertFalse(data["passed"])
-            self.assertEqual(
-                json.loads(baseline_path.read_text(encoding="utf-8"))["main_best_ms"],
-                1251,
-            )
+            baseline_saved = json.loads(baseline_path.read_text(encoding="utf-8"))
+            self.assertEqual(baseline_saved["main_best_delta_ms"], 151)
+            self.assertEqual(baseline_saved["last_delta_ms"], 151)
+            self.assertEqual(baseline_saved["last_coloredbox_floor_ms"], 1500)
             summary_text = summary_path.read_text(encoding="utf-8")
             self.assertIn("process_start=0ms -> ffi_dlopen=180ms", summary_text)
-            self.assertIn("headless SwiftShader ceiling `<= 1250 ms`", summary_text)
+            self.assertIn("headless SwiftShader `ColoredBox` delta ratchet `<= 150 ms`", summary_text)
             self.assertIn("physical `arm64-v8a` hardware targets `<= 900 ms` hard / `350 ms` stretch", summary_text)
             self.assertIn("Impeller Run 1 (`pm clear`) vs Run 2 (retained `code_cache`)", summary_text)
             self.assertIn("| `process_start -> ffi_dlopen` | `180ms` |", summary_text)
             self.assertIn("| `ffi_dlopen -> dart_isolate_ready` | `110ms` |", summary_text)
             self.assertIn("| `dart_isolate_ready -> first_frame` | `220ms` |", summary_text)
             self.assertIn("| `first_frame -> Displayed` (`display_gap`) | `45ms` |", summary_text)
+            self.assertIn("| `ColoredBox` floor (`measured`) | `1500ms` |", summary_text)
+            self.assertIn("| `ColoredBox` delta (`TotalTime - floor`) | `151ms` |", summary_text)
             self.assertIn("telemetry/diagnostic; not hard-failed on SwiftShader", summary_text)
             self.assertIn("`dart_isolate_ready->first_frame` (`220 ms`)", summary_text)
 
             ci_doc = (REPO_ROOT / "docs/CI_AND_RELEASE.md").read_text(encoding="utf-8")
             self.assertIn("v3.0.0", ci_doc)
-            self.assertIn("cold_start_hard_fail_ms = 1250", ci_doc)
+            self.assertIn("coloredbox_delta_hard_fail_ms = 150", ci_doc)
             self.assertIn("<= 900 ms", ci_doc)
             self.assertIn("350 ms", ci_doc)
             self.assertNotIn("\u2014", ci_doc)
 
-            # 2) Strict main SwiftShader ceiling passes at 1250ms.
+            # 2) Strict main ColoredBox delta passes even at 1743ms absolute SwiftShader median
+            #    when floor is 1650ms (delta 93ms <= 150ms), and updates main_best_delta_ms to 93.
             proc_strict_pass, _, _ = run_stub(
-                total_times=[1280, 1240, 1250, 1250, 1248],
-                extra_env={"ANDROID_PERF_MODE": "strict"},
+                total_times=[1780, 1740, 1743, 1750, 1738],
+                extra_env={
+                    "ANDROID_PERF_MODE": "strict",
+                    "ANDROID_COLOREDBOX_FLOOR_MS": "1650",
+                    "ANDROID_PERF_UPDATE_BASELINE_FILE": str(baseline_path),
+                },
             )
             self.assertEqual(proc_strict_pass.returncode, 0, proc_strict_pass.stderr)
+            self.assertEqual(
+                json.loads(baseline_path.read_text(encoding="utf-8"))["main_best_delta_ms"],
+                93,
+            )
 
-            # 3) PR ratchet mode: ceil(1001 * 1.05) == 1052; passes at 1052, fails at 1053.
-            baseline_path.write_text(json.dumps({"main_best_ms": 1001}), encoding="utf-8")
+            # 3) PR delta ratchet mode: ceil(100 * 1.05) == 105; passes at delta 105 (1705 - 1600),
+            #    fails at delta 106 (1706 - 1600) regardless of absolute SwiftShader median > 1250ms.
+            baseline_path.write_text(json.dumps({"main_best_delta_ms": 100}), encoding="utf-8")
             ratchet_ok_json = out_dir / "ratchet_ok.json"
             proc_ratchet_ok, _, _ = run_stub(
-                total_times=[1050, 1052, 1055, 1049, 1052],
+                total_times=[1705, 1705, 1705, 1705, 1705],
                 extra_env={
                     "ANDROID_PERF_MODE": "pr_ratchet",
+                    "ANDROID_COLOREDBOX_FLOOR_MS": "1600",
                     "ANDROID_PERF_BASELINE_FILE": str(baseline_path),
                     "ANDROID_PERF_JSON_OUT": str(ratchet_ok_json),
                 },
             )
             self.assertEqual(proc_ratchet_ok.returncode, 0, proc_ratchet_ok.stderr)
             ok_data = json.loads(ratchet_ok_json.read_text(encoding="utf-8"))
-            self.assertEqual(ok_data["effective_threshold_ms"], 1052)
+            self.assertEqual(ok_data["effective_delta_threshold_ms"], 105)
+            self.assertEqual(ok_data["main_best_delta_ms"], 100)
+            self.assertEqual(ok_data["coloredbox_delta_ms"], 105)
             self.assertEqual(ok_data["baseline_source"], "baseline_file")
             self.assertTrue(ok_data["passed"])
 
             proc_ratchet_fail, _, _ = run_stub(
-                total_times=[1053, 1053, 1053, 1053, 1053],
+                total_times=[1706, 1706, 1706, 1706, 1706],
                 extra_env={
                     "ANDROID_PERF_MODE": "pr_ratchet",
+                    "ANDROID_COLOREDBOX_FLOOR_MS": "1600",
                     "ANDROID_PERF_BASELINE_FILE": str(baseline_path),
                 },
             )
             self.assertNotEqual(proc_ratchet_fail.returncode, 0)
-            self.assertIn("pr_ratchet threshold 1052ms", proc_ratchet_fail.stderr)
+            self.assertIn("ColoredBox baseline delta 106ms", proc_ratchet_fail.stderr)
+            self.assertIn("pr_ratchet threshold 105ms", proc_ratchet_fail.stderr)
 
-            # 4) PR ratchet capped at 1250ms SwiftShader ceiling (ceil(1220 * 1.05) == 1281 -> capped at 1250).
-            baseline_path.write_text(json.dumps({"main_best_ms": 1220}), encoding="utf-8")
-            proc_ratchet_capped, _, _ = run_stub(
-                total_times=[1251, 1251, 1251, 1251, 1251],
+            # 4) Unclamped PR delta ratchet: ceil(200 * 1.05) == 210 (not clamped to 150 or 1250).
+            baseline_path.write_text(json.dumps({"main_best_delta_ms": 200}), encoding="utf-8")
+            unclamped_json = out_dir / "ratchet_unclamped.json"
+            proc_unclamped_ok, _, _ = run_stub(
+                total_times=[1810, 1810, 1810, 1810, 1810],
                 extra_env={
                     "ANDROID_PERF_MODE": "pr_ratchet",
+                    "ANDROID_COLOREDBOX_FLOOR_MS": "1600",
+                    "ANDROID_PERF_BASELINE_FILE": str(baseline_path),
+                    "ANDROID_PERF_JSON_OUT": str(unclamped_json),
+                },
+            )
+            self.assertEqual(proc_unclamped_ok.returncode, 0, proc_unclamped_ok.stderr)
+            unclamped_data = json.loads(unclamped_json.read_text(encoding="utf-8"))
+            self.assertEqual(unclamped_data["effective_delta_threshold_ms"], 210)
+            self.assertEqual(unclamped_data["coloredbox_delta_ms"], 210)
+
+            proc_unclamped_fail, _, _ = run_stub(
+                total_times=[1811, 1811, 1811, 1811, 1811],
+                extra_env={
+                    "ANDROID_PERF_MODE": "pr_ratchet",
+                    "ANDROID_COLOREDBOX_FLOOR_MS": "1600",
                     "ANDROID_PERF_BASELINE_FILE": str(baseline_path),
                 },
             )
-            self.assertNotEqual(proc_ratchet_capped.returncode, 0)
-            self.assertIn("pr_ratchet threshold 1250ms", proc_ratchet_capped.stderr)
+            self.assertNotEqual(proc_unclamped_fail.returncode, 0)
+            self.assertIn("pr_ratchet threshold 210ms", proc_unclamped_fail.stderr)
 
-            # 5) PR ratchet fallback when no baseline file exists yet (capped at 1250ms).
+            # 5) PR delta ratchet fallback when no baseline file exists yet (defaults to 150ms delta).
             fallback_json = out_dir / "ratchet_fallback.json"
             proc_fallback, _, _ = run_stub(
-                total_times=[1100, 1100, 1100, 1100, 1100],
+                total_times=[1750, 1750, 1750, 1750, 1750],
                 extra_env={
                     "ANDROID_PERF_MODE": "pr_ratchet",
+                    "ANDROID_COLOREDBOX_FLOOR_MS": "1600",
                     "ANDROID_PERF_BASELINE_FILE": str(out_dir / "missing.json"),
                     "ANDROID_PERF_JSON_OUT": str(fallback_json),
                 },
@@ -1466,229 +1559,8 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             self.assertEqual(proc_fallback.returncode, 0, proc_fallback.stderr)
             fb_data = json.loads(fallback_json.read_text(encoding="utf-8"))
             self.assertEqual(fb_data["baseline_source"], "fallback")
-            self.assertEqual(fb_data["effective_threshold_ms"], 1250)
-
-            # 6) Optional ColoredBox baseline-delta gate (bistre_median - coloredbox_floor <= 150ms).
-            cb_json = out_dir / "coloredbox.json"
-            proc_cb_ok, _, _ = run_stub(
-                total_times=[1150, 1150, 1150, 1150, 1150],
-                extra_env={
-                    "ANDROID_PERF_MODE": "strict",
-                    "ANDROID_COLOREDBOX_FLOOR_MS": "1000",
-                    "ANDROID_PERF_JSON_OUT": str(cb_json),
-                },
-            )
-            self.assertEqual(proc_cb_ok.returncode, 0, proc_cb_ok.stderr)
-            cb_data = json.loads(cb_json.read_text(encoding="utf-8"))
-            self.assertEqual(cb_data["coloredbox_floor_ms"], 1000)
-            self.assertEqual(cb_data["coloredbox_delta_ms"], 150)
-
-            proc_cb_fail, _, _ = run_stub(
-                total_times=[1151, 1151, 1151, 1151, 1151],
-                extra_env={
-                    "ANDROID_PERF_MODE": "strict",
-                    "ANDROID_COLOREDBOX_FLOOR_MS": "1000",
-                },
-            )
-            self.assertNotEqual(proc_cb_fail.returncode, 0)
-            self.assertIn("ColoredBox baseline delta 151ms", proc_cb_fail.stderr)
-
-    def test_emulator_perf_same_runner_coloredbox_baseline_apk_delta_gate(self) -> None:
-        import zipfile
-
-        script = SCRIPTS_DIR / "run-android-emulator-perf.sh"
-
-        def run_with_baseline(
-            *,
-            baseline_times: list[int],
-            bistre_times: list[int],
-            pss_kb: int = 77824,
-            extra_env: dict[str, str] | None = None,
-            pass_via_flag: bool = False,
-        ) -> tuple[subprocess.CompletedProcess[str], list[list[str]], pathlib.Path]:
-            td_obj = tempfile.TemporaryDirectory()
-            self.addCleanup(td_obj.cleanup)
-            root = pathlib.Path(td_obj.name)
-            sdk_root = root / "android-sdk"
-            avd_home = root / "avd"
-            adb_log = root / "adb_calls.jsonl"
-            state_file = root / "adb_state.json"
-            state_file.write_text(
-                json.dumps({"installed": "", "cb_idx": 0, "app_idx": 0}),
-                encoding="utf-8",
-            )
-            baseline_apk = root / "coloredbox-x86_64-release.apk"
-            app_apk = root / "app-x86_64-release.apk"
-            for apk_file in (baseline_apk, app_apk):
-                with zipfile.ZipFile(apk_file, "w") as zf:
-                    zf.writestr("assets/dexopt/baseline.prof", b"stub-prof")
-
-            (sdk_root / "system-images/android-35/default/x86_64").mkdir(parents=True)
-            sdkmanager = sdk_root / "cmdline-tools/latest/bin/sdkmanager"
-            avdmanager = sdk_root / "cmdline-tools/latest/bin/avdmanager"
-            emulator = sdk_root / "emulator/emulator"
-            adb = sdk_root / "platform-tools/adb"
-            for tool in (sdkmanager, avdmanager, emulator, adb):
-                tool.parent.mkdir(parents=True, exist_ok=True)
-
-            sdkmanager.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
-            avdmanager.write_text(
-                "#!/usr/bin/env bash\n"
-                "set -euo pipefail\n"
-                "mkdir -p \"${ANDROID_AVD_HOME}\"\n"
-                "printf 'avd.ini.encoding=UTF-8\\n' > \"${ANDROID_AVD_HOME}/bistre_ci_perf.ini\"\n",
-                encoding="utf-8",
-            )
-            emulator.write_text("#!/usr/bin/env bash\nexec sleep 30\n", encoding="utf-8")
-            adb.write_text(
-                "#!/usr/bin/env python3\n"
-                "import json, pathlib, sys\n"
-                f"log = pathlib.Path({str(adb_log)!r})\n"
-                f"state_p = pathlib.Path({str(state_file)!r})\n"
-                f"cb_totals = {baseline_times!r}\n"
-                f"app_totals = {bistre_times!r}\n"
-                f"pss_kb = {pss_kb!r}\n"
-                "args = sys.argv[1:]\n"
-                "with log.open('a', encoding='utf-8') as f:\n"
-                "    f.write(json.dumps(args) + '\\n')\n"
-                "state = json.loads(state_p.read_text(encoding='utf-8'))\n"
-                "if args[:3] == ['shell', 'getprop', 'sys.boot_completed']:\n"
-                "    print('1')\n"
-                "elif args[:3] == ['shell', 'getprop', 'dev.bootcomplete']:\n"
-                "    print('1')\n"
-                "elif args[:1] == ['install']:\n"
-                "    state['installed'] = 'baseline' if 'coloredbox' in args[-1] else 'app'\n"
-                "    state_p.write_text(json.dumps(state), encoding='utf-8')\n"
-                "elif args[:3] == ['shell', 'am', 'start']:\n"
-                "    if state['installed'] == 'baseline':\n"
-                "        idx = state['cb_idx']\n"
-                "        state['cb_idx'] = idx + 1\n"
-                "        t = cb_totals[min(idx, len(cb_totals) - 1)]\n"
-                "    else:\n"
-                "        idx = state['app_idx']\n"
-                "        state['app_idx'] = idx + 1\n"
-                "        t = app_totals[min(idx, len(app_totals) - 1)]\n"
-                "    state_p.write_text(json.dumps(state), encoding='utf-8')\n"
-                "    print('Status: ok')\n"
-                "    print('LaunchState: COLD')\n"
-                "    print(f'TotalTime: {t}')\n"
-                "elif args == ['logcat', '-d']:\n"
-                "    print('12-25 08:09:09.590  1234  1256 I BistrePerf: [BISTRE_PERF] phase=process_start epoch_ms=100000')\n"
-                "    print('12-25 08:09:10.041  1234  1256 I flutter : [BISTRE_PERF] phase=first_frame epoch_ms=100451 first_frame_ms=220 rss_bytes=10485760')\n"
-                "    print('12-25 08:09:10.964   567   612 I ActivityTaskManager: Displayed dev.bistre.app/dev.bistre.bistre_app.MainActivity: +1623ms')\n"
-                "elif args[:3] == ['shell', 'dumpsys', 'meminfo']:\n"
-                "    print(f'TOTAL PSS:   {pss_kb}')\n",
-                encoding="utf-8",
-            )
-            for tool in (sdkmanager, avdmanager, emulator, adb):
-                os.chmod(tool, stat.S_IRWXU)
-
-            env = {
-                **os.environ,
-                "ANDROID_HOME": str(sdk_root),
-                "ANDROID_SDK_ROOT": str(sdk_root),
-                "ANDROID_USER_HOME": str(root / "dot-android"),
-                "ANDROID_AVD_HOME": str(avd_home),
-                "ANDROID_PERF_SETTLE_S": "0",
-                **(extra_env or {}),
-            }
-            cmd = ["bash", str(script)]
-            if pass_via_flag:
-                cmd.extend(["--baseline-apk", str(baseline_apk), str(app_apk)])
-            else:
-                env["ANDROID_COLOREDBOX_BASELINE_APK"] = str(baseline_apk)
-                cmd.append(str(app_apk))
-
-            proc = subprocess.run(
-                cmd,
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=30,
-                check=False,
-            )
-            adb_calls = [
-                json.loads(line) for line in adb_log.read_text(encoding="utf-8").splitlines()
-            ]
-            return proc, adb_calls, root
-
-        with tempfile.TemporaryDirectory() as out_td:
-            out_dir = pathlib.Path(out_td)
-
-            # 1) Slow Azure runner: raw TotalTime 1623ms (> 1250ms), ColoredBox floor 1520ms -> delta 103ms <= 150ms -> PASS.
-            pass_json = out_dir / "delta_pass.json"
-            pass_summary = out_dir / "delta_pass.md"
-            proc_pass, adb_calls, _ = run_with_baseline(
-                baseline_times=[1580, 1510, 1520, 1525, 1515],
-                bistre_times=[1680, 1615, 1623, 1630, 1620],
-                extra_env={
-                    "ANDROID_PERF_MODE": "strict",
-                    "ANDROID_PERF_JSON_OUT": str(pass_json),
-                    "ANDROID_PERF_SUMMARY_OUT": str(pass_summary),
-                },
-            )
-            self.assertEqual(proc_pass.returncode, 0, proc_pass.stderr)
-            compile_cmd = ["shell", "cmd", "package", "compile", "-m", "speed-profile", "-f", "dev.bistre.app"]
-            self.assertEqual(adb_calls.count(compile_cmd), 2)
-            install_calls = [cmd for cmd in adb_calls if cmd[:1] == ["install"]]
-            self.assertEqual(len(install_calls), 2)
-            self.assertIn("coloredbox", install_calls[0][-1])
-            self.assertIn("app-x86_64-release.apk", install_calls[1][-1])
-            start_calls = [cmd for cmd in adb_calls if cmd[:3] == ["shell", "am", "start"]]
-            self.assertEqual(len(start_calls), 10)
-
-            data = json.loads(pass_json.read_text(encoding="utf-8"))
-            self.assertTrue(data["passed"])
-            self.assertEqual(data["median_cold_start_ms"], 1623)
-            self.assertEqual(data["coloredbox_floor_ms"], 1520)
-            self.assertEqual(data["coloredbox_floor_source"], "same_runner_apk")
-            self.assertEqual(data["coloredbox_runs_ms"], [1580, 1510, 1520, 1525, 1515])
-            self.assertEqual(data["coloredbox_delta_ms"], 103)
-            self.assertEqual(data["effective_threshold_ms"], 1670)
-            self.assertFalse(data["raw_cold_start_gate_active"])
-            self.assertEqual(data["gate"], "coloredbox_delta_150ms")
-            self.assertEqual(data["phase_deltas_median_ms"]["process_start_to_first_frame_ms"], 451)
-            self.assertEqual(data["median_display_gap_ms"], 923)
-            summary_text = pass_summary.read_text(encoding="utf-8")
-            self.assertIn("same-runner ColoredBox delta `<= 150 ms`", summary_text)
-            self.assertIn("floor `1520 ms` from `same_runner_apk`", summary_text)
-
-            # 2) Same slow runner in pr_ratchet mode via --baseline-apk flag: still passes when delta <= 150ms.
-            pr_json = out_dir / "delta_pr_pass.json"
-            proc_pr_pass, _, _ = run_with_baseline(
-                baseline_times=[1520, 1520, 1520, 1520, 1520],
-                bistre_times=[1623, 1623, 1623, 1623, 1623],
-                pass_via_flag=True,
-                extra_env={
-                    "ANDROID_PERF_MODE": "pr_ratchet",
-                    "ANDROID_MAIN_BEST_MS": "1087",
-                    "ANDROID_PERF_JSON_OUT": str(pr_json),
-                },
-            )
-            self.assertEqual(proc_pr_pass.returncode, 0, proc_pr_pass.stderr)
-            pr_data = json.loads(pr_json.read_text(encoding="utf-8"))
-            self.assertEqual(pr_data["gate"], "coloredbox_delta_pr_150ms")
-            self.assertEqual(pr_data["coloredbox_delta_ms"], 103)
-
-            # 3) Fail when delta > 150ms (1671 - 1520 = 151ms).
-            proc_delta_fail, _, _ = run_with_baseline(
-                baseline_times=[1520, 1520, 1520, 1520, 1520],
-                bistre_times=[1671, 1671, 1671, 1671, 1671],
-                extra_env={"ANDROID_PERF_MODE": "strict"},
-            )
-            self.assertNotEqual(proc_delta_fail.returncode, 0)
-            self.assertIn("ColoredBox baseline delta 151ms", proc_delta_fail.stderr)
-            self.assertNotIn("swiftshader_main_1250ms", proc_delta_fail.stderr)
-
-            # 4) Fail when idle_total_pss > 85 MiB even though delta <= 150ms.
-            proc_pss_fail, _, _ = run_with_baseline(
-                baseline_times=[1520, 1520, 1520, 1520, 1520],
-                bistre_times=[1623, 1623, 1623, 1623, 1623],
-                pss_kb=88064,
-                extra_env={"ANDROID_PERF_MODE": "strict"},
-            )
-            self.assertNotEqual(proc_pss_fail.returncode, 0)
-            self.assertIn("idle_total_pss 88064KB (86MiB) exceeds hard-fail threshold 85MiB", proc_pss_fail.stderr)
+            self.assertEqual(fb_data["effective_delta_threshold_ms"], 150)
+            self.assertEqual(fb_data["coloredbox_delta_ms"], 150)
 
     def test_android_proguard_rules_preserve_jni_and_flutter_entrypoints(self) -> None:
         rules = (
@@ -2152,14 +2024,14 @@ class JustfileAndDartTestConfigTests(unittest.TestCase):
         for wf_name in ("ci.yml", "release.yml"):
             wf_text = (workflows_dir / wf_name).read_text(encoding="utf-8")
             self.assertIn(
-                "flutter build linux --release --no-pub --split-debug-info=build/debug-info",
+                "flutter build linux --release --no-pub --obfuscate --split-debug-info=build/debug-info",
                 wf_text,
-                f"{wf_name} must pass --split-debug-info for Linux desktop release builds",
+                f"{wf_name} must pass --obfuscate and --split-debug-info for Linux desktop release builds",
             )
             self.assertIn(
-                "flutter build windows --release --no-pub --split-debug-info=build/debug-info",
+                "flutter build windows --release --no-pub --obfuscate --split-debug-info=build/debug-info",
                 wf_text,
-                f"{wf_name} must pass --split-debug-info for Windows desktop release builds",
+                f"{wf_name} must pass --obfuscate and --split-debug-info for Windows desktop release builds",
             )
             self.assertIn(
                 'CFLAGS="/O1 /Gy /Gw ${CFLAGS:-}"',
@@ -2187,6 +2059,18 @@ class JustfileAndDartTestConfigTests(unittest.TestCase):
         )
         self.assertIn("$<$<CONFIG:Release>:/GL>", runner_cmake)
         self.assertIn("$<$<CONFIG:Release>:/OPT:REF;/OPT:ICF;/LTCG;/DEBUG:NONE>", runner_cmake)
+
+        linux_cmake = (REPO_ROOT / "apps/bistre_app/linux/CMakeLists.txt").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(
+            "$<$<NOT:$<CONFIG:Debug>>:-O3;-ffunction-sections;-fdata-sections>",
+            linux_cmake,
+        )
+        self.assertIn(
+            "$<$<NOT:$<CONFIG:Debug>>:-Wl,--gc-sections;-Wl,--strip-all>",
+            linux_cmake,
+        )
 
 
 class DenyTomlGuardTests(unittest.TestCase):

@@ -646,9 +646,6 @@ class FolioController extends FolioControllerBase {
     snapshot: snapshot,
   );
   @override
-  void flushDeferredThreadExtras(String threadId, int generation) =>
-      sessionController.flushDeferredThreadExtras(threadId, generation);
-  @override
   void handleEngineEvent(BistreEvent event) =>
       sessionController.handleEngineEvent(event);
   @override
@@ -688,8 +685,8 @@ class FolioController extends FolioControllerBase {
   Future<void> reloadSteering(String tid, {L10nKey? toast}) =>
       sessionController.reloadSteering(tid, toast: toast);
   @override
-  Future<void> markThreadViewed(String threadId) =>
-      sessionController.markThreadViewed(threadId);
+  Future<void> markThreadViewed(String threadId, {int? historyRev}) =>
+      sessionController.markThreadViewed(threadId, historyRev: historyRev);
   @override
   Future<void> restoreUnreadDone() => sessionController.restoreUnreadDone();
   @override

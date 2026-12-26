@@ -151,8 +151,8 @@ pub mod token_estimate;
 pub use queries::{
     AttachmentRef, BootSnapshot, CheckpointMetadata, CheckpointStats, LiveAttachmentRefs,
     LiveStorageRefSnapshot, MAX_NODE_ROLE_LOOKUP_IDS, ProjectedNodeMeta, SteeringLane,
-    SteeringMessage, StorageHealth, ThreadNodeSummary, TreeOutlineNode, UI_HIDDEN_META_KEYS,
-    UnreadDoneEntry, project_node_meta_single_pass, ui_node_meta,
+    SteeringMessage, StorageHealth, ThreadNodeSummary, ThreadSnapshotRequest, TreeOutlineNode,
+    UI_HIDDEN_META_KEYS, UnreadDoneEntry, project_node_meta_single_pass, ui_node_meta,
 };
 pub use records::{
     AssistantPatch, AssistantRecord, AttachmentInput, CronJobRecord, DraftRecord,

@@ -266,6 +266,23 @@ EngineRenderProjection _reconcileProjectionRows(
   );
 }
 
+/// Seeds [FolioControllerBase.threadStore.renderProjection] from a transactional
+/// boot or thread snapshot so [syncThreadRenderProjection] skips a redundant RPC.
+void seedThreadRenderProjection(
+  FolioControllerBase ctrl,
+  String threadId,
+  EngineRenderProjection projection,
+) {
+  final store = ctrl.threadStore;
+  ++store.renderProjectionSeq;
+  store
+    ..renderProjection = _reconcileProjectionRows(
+      store.renderProjection,
+      projection,
+    )
+    ..renderProjectionKey = _renderProjectionKey(ctrl, threadId);
+}
+
 /// Synchronizes [FolioControllerBase.threadStore.renderProjection] from Rust
 /// whenever the active thread, branch selection, or display flags change.
 void syncThreadRenderProjection(
