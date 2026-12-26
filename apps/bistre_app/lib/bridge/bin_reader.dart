@@ -49,6 +49,19 @@ final class BinReader {
     return v;
   }
 
+  int? readOptI32() => switch (readU8()) {
+    0 => null,
+    1 => readI32(),
+    _ => throw const FormatException('binary_opt_i32_tag'),
+  };
+
+  bool? readOptBool() => switch (readU8()) {
+    0 => null,
+    1 => false,
+    2 => true,
+    _ => throw const FormatException('binary_opt_bool_tag'),
+  };
+
   int? readOptU32() => switch (readU8()) {
     0 => null,
     1 => readU32(),
@@ -81,6 +94,14 @@ final class BinReader {
       throw const FormatException('binary_array_len');
     }
     return n;
+  }
+
+  Uint8List readBytes() {
+    final len = readU32();
+    _require(len);
+    final start = _offset;
+    _offset += len;
+    return Uint8List.sublistView(_bytes, start, _offset);
   }
 
   String readString() {
@@ -151,6 +172,39 @@ final class BinWriter {
   void writeI64(int v) {
     _scratchData.setInt64(0, v, Endian.little);
     _buf.add(_scratch);
+  }
+
+  void writeOptI32(int? v) {
+    if (v == null) {
+      writeU8(0);
+      return;
+    }
+    writeU8(1);
+    writeI32(v);
+  }
+
+  void writeOptI64(int? v) {
+    if (v == null) {
+      writeU8(0);
+      return;
+    }
+    writeU8(1);
+    writeI64(v);
+  }
+
+  void writeOptBool(bool? v) {
+    if (v == null) {
+      writeU8(0);
+      return;
+    }
+    writeU8(v ? 2 : 1);
+  }
+
+  void writeBytes(Uint8List bytes) {
+    writeU32(bytes.length);
+    if (bytes.isNotEmpty) {
+      _buf.add(bytes);
+    }
   }
 
   void writeString(String s) {

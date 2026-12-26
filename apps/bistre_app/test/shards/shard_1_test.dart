@@ -1,4 +1,5 @@
 import '../bridge/history_bin_test.dart' as s19;
+import '../bridge/snapshot_bin_test.dart' as s20;
 import '../chat/chat_actions_compaction_test.dart' as s02;
 import '../chat/chat_composer_options_test.dart' as s05;
 import '../chat/chat_inline_edit_menu_test.dart' as s10;
@@ -18,9 +19,10 @@ import '../shell/shell_resize_and_table_layout_test.dart' as s17;
 import '../shell/shell_threads_titles_test.dart' as s04;
 import 'shard_harness.dart';
 
-/// Balanced Flutter test shard 1 (18 suites, lightweight warmup first).
+/// Balanced Flutter test shard 1 (19 suites, lightweight warmup first).
 const List<ShardSuite> shard1Suites = <ShardSuite>[
   ShardSuite('bridge/history_bin_test.dart', s19.main),
+  ShardSuite('bridge/snapshot_bin_test.dart', s20.main),
   ShardSuite('design/design_theme_motion_test.dart', s01.main),
   ShardSuite('chat/chat_actions_compaction_test.dart', s02.main),
   ShardSuite('settings/settings_agent_ota_test.dart', s03.main),

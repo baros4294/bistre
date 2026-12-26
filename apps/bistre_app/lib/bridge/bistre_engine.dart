@@ -12,6 +12,7 @@ import 'engine_events.dart';
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
 import 'history_bin.dart';
+import 'snapshot_bin.dart';
 import 'vault_rpc_mixin.dart';
 
 export 'bistre_engine_gateway.dart';
@@ -117,15 +118,12 @@ class FrbBistreEngineGateway
 
   @override
   Future<EngineBootSnapshot?> loadBootSnapshot({int nodeWindowLimit = 80}) =>
-      frbRpcOpt('boot_snapshot', EngineBootSnapshot.fromJson, [
-        nodeWindowLimit,
-      ]);
+      _bin('boot_snapshot', decodeBootSnapshotBin, [nodeWindowLimit]);
   @override
   Future<EngineThreadSnapshot> loadThreadSnapshot(
     EngineThreadSnapshotRequest request,
-  ) => _obj('load_thread_snapshot', EngineThreadSnapshot.fromJson, [
-    request.toJson(),
-  ]);
+  ) =>
+      _bin('load_thread_snapshot', decodeThreadSnapshotBin, [request.toJson()]);
   @override
   Future<EngineHealth> getHealth() => _obj('health', EngineHealth.fromJson);
   @override

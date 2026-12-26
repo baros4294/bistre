@@ -1,6 +1,8 @@
 //! Compact binary codecs for hot history and thread-read DTOs (`NodeRecord`, `ThreadSummary`,
 //! `TreeOutlineNode`), eliminating JSON escaping and DOM parsing on local IPC reads.
 
+use serde::Serialize;
+
 use crate::{
     BistreResult, ContextAttachmentChip, ContextMentionKind, NodeRecord, NodeRole, ThreadMode,
     ThreadSummary, TreeOutlineNode, project_node_meta_single_pass,
@@ -9,7 +11,7 @@ use crate::{
 use super::{BinReader, BinWriter, decode_err};
 
 /// UI-projected attachment metadata encoded in binary node-list FFI payloads.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ProjectedNodeAttachment {
     pub name: String,
     pub mime_type: String,
@@ -18,7 +20,7 @@ pub struct ProjectedNodeAttachment {
 }
 
 /// UI-projected node DTO encoded directly to compact binary FFI payloads.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ProjectedNodeRecord {
     pub id: String,
     pub thread_id: String,
@@ -31,6 +33,22 @@ pub struct ProjectedNodeRecord {
     pub context_chips: Vec<ContextAttachmentChip>,
     pub interrupted: bool,
     pub truncated: bool,
+}
+
+impl ProjectedNodeRecord {
+    /// Converts a UI-projected node back into a canonical [`NodeRecord`] for typed Rust callers.
+    #[must_use]
+    pub fn into_node_record(self) -> NodeRecord {
+        NodeRecord {
+            id: self.id,
+            thread_id: self.thread_id,
+            parent_id: self.parent_id,
+            role: self.role,
+            content: self.content,
+            provider_meta_json: self.provider_meta_json,
+            created_at_ms: self.created_at_ms,
+        }
+    }
 }
 
 const fn encode_mention_kind(kind: ContextMentionKind) -> u8 {
@@ -75,14 +93,14 @@ pub(crate) const fn decode_node_role(raw: u8) -> NodeRole {
     }
 }
 
-const fn encode_thread_mode(mode: ThreadMode) -> u8 {
+pub(crate) const fn encode_thread_mode(mode: ThreadMode) -> u8 {
     match mode {
         ThreadMode::Act => 0,
         ThreadMode::Plan => 1,
     }
 }
 
-const fn decode_thread_mode(raw: u8) -> ThreadMode {
+pub(crate) const fn decode_thread_mode(raw: u8) -> ThreadMode {
     match raw {
         1 => ThreadMode::Plan,
         _ => ThreadMode::Act,
@@ -365,25 +383,39 @@ fn read_projected_node(r: &mut BinReader<'_>) -> BistreResult<ProjectedNodeRecor
     })
 }
 
-/// Projects and encodes a slice of [`NodeRecord`] values directly into `out` without JSON DOM allocation.
-pub fn encode_projected_nodes(nodes: &[NodeRecord], out: &mut Vec<u8>) -> BistreResult<()> {
+pub(crate) fn write_projected_nodes(
+    w: &mut BinWriter<'_>,
+    nodes: &[NodeRecord],
+) -> BistreResult<()> {
     let count = u32::try_from(nodes.len()).map_err(|_| decode_err())?;
-    let mut w = BinWriter::new(out);
     w.write_u32(count);
     for node in nodes {
-        write_projected_node(&mut w, node)?;
+        write_projected_node(w, node)?;
     }
     Ok(())
+}
+
+pub(crate) fn read_projected_nodes(
+    r: &mut BinReader<'_>,
+) -> BistreResult<Vec<ProjectedNodeRecord>> {
+    let count = r.read_count()?;
+    let mut out = Vec::with_capacity(count.min(4096));
+    for _ in 0..count {
+        out.push(read_projected_node(r)?);
+    }
+    Ok(out)
+}
+
+/// Projects and encodes a slice of [`NodeRecord`] values directly into `out` without JSON DOM allocation.
+pub fn encode_projected_nodes(nodes: &[NodeRecord], out: &mut Vec<u8>) -> BistreResult<()> {
+    let mut w = BinWriter::new(out);
+    write_projected_nodes(&mut w, nodes)
 }
 
 /// Decodes UI-projected node records encoded by [`encode_projected_nodes`].
 pub fn decode_projected_nodes(bytes: &[u8]) -> BistreResult<Vec<ProjectedNodeRecord>> {
     let mut r = BinReader::new(bytes);
-    let count = r.read_count()?;
-    let mut out = Vec::with_capacity(count.min(4096));
-    for _ in 0..count {
-        out.push(read_projected_node(&mut r)?);
-    }
+    let out = read_projected_nodes(&mut r)?;
     r.finish()?;
     Ok(out)
 }

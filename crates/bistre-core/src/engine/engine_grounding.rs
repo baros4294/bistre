@@ -11,16 +11,12 @@ use crate::InProcessEngine;
 use crate::context::grounding::{
     GROUNDING_META_VERSION, GroundingSource, MAX_SOURCES_PER_TURN, bind_sources_to_reply_lines,
     extract_markdown_link_sources, extract_sources_from_tool_call, merge_sources,
+    parse_grounding_source,
 };
 use crate::context::parsed_history::{from_json_lenient, lenient_opt, lenient_or_default};
 use crate::replay_policy::{StoredToolCall, StoredToolResult};
 
-/// The sources one reply used.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct NodeGrounding {
-    pub node_id: String,
-    pub sources: Vec<GroundingSource>,
-}
+pub use bistre_protocol::NodeGrounding;
 
 /// Subset of `provider_meta_json` needed for grounding aggregation, parsed in one pass.
 #[derive(Debug, Default, Deserialize)]
@@ -66,7 +62,7 @@ fn decode_grounding_field<'de, D: serde::Deserializer<'de>>(
         .into_iter()
         .filter_map(|item| {
             serde_json::from_str::<WireGroundingSource>(item.get()).map_or(None, |src| {
-                GroundingSource::parse(&src.url, &src.title, src.cited_text.as_deref())
+                parse_grounding_source(&src.url, &src.title, src.cited_text.as_deref())
             })
         })
         .take(MAX_SOURCES_PER_TURN)

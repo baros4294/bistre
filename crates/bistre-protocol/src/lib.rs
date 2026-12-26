@@ -36,10 +36,13 @@ pub use atomic_io::{
 pub mod binary_ipc;
 pub use binary_ipc::{
     BinWriter, BinaryIpcFrame, BinaryRpcPayload, FrameKind, IDLE_SCRATCH_SHRINK_BYTES,
-    MAX_RETAINED_SCRATCH_BYTES, ProjectedNodeAttachment, ProjectedNodeRecord, RawDaemonEventFrame,
-    decode_node_records, decode_projected_nodes, decode_thread_summaries, decode_tree_outline,
-    encode_node_records, encode_projected_nodes, encode_rpc_request_parts, encode_thread_summaries,
-    encode_tree_outline, reset_scratch_after_frame, shrink_scratch_if_idle,
+    MAX_RETAINED_SCRATCH_BYTES, ProjectedBootSnapshot, ProjectedNodeAttachment,
+    ProjectedNodeRecord, ProjectedProviderProfile, ProjectedThreadSnapshot, RawDaemonEventFrame,
+    SNAPSHOT_BIN_VERSION, decode_boot_snapshot_ui, decode_node_records, decode_projected_nodes,
+    decode_thread_snapshot_ui, decode_thread_summaries, decode_tree_outline,
+    encode_boot_snapshot_ui, encode_node_records, encode_projected_nodes, encode_rpc_request_parts,
+    encode_thread_snapshot_ui, encode_thread_summaries, encode_tree_outline,
+    reset_scratch_after_frame, shrink_scratch_if_idle,
 };
 pub mod branch_compare;
 mod branch_compare_bin;
@@ -153,6 +156,7 @@ pub mod semver;
 mod settings;
 pub mod settings_ui;
 pub mod shell_state;
+mod snapshots;
 pub use shell_state::{
     SHELL_STATE_SCHEMA_VERSION, SLICE_ALL, SLICE_APPEARANCE, SLICE_COMPOSER, SLICE_CONTEXT_USAGE,
     SLICE_FEED, SLICE_HEADER, SLICE_MODAL, SLICE_MODEL_PICKER, SLICE_PANES, SLICE_SETTINGS,
@@ -231,6 +235,7 @@ pub use settings_ui::{
     decode_settings_projection, encode_setting_mutation_result, encode_settings_projection,
     normalize_theme_id, parse_slash_setting, parse_usd_micros, project_settings,
 };
+pub use snapshots::{ChatFile, GroundingSource, NodeGrounding, ThreadGoal, ThreadSnapshot};
 pub use spend::{
     DailySpendRow, PurposeUsage, SpendBreakdownRow, SpendPurpose, WalletSpendBreakdown,
 };

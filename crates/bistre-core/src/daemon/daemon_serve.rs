@@ -308,6 +308,32 @@ async fn try_dispatch_binary_projection_rpc(
                     .map(BinaryRpcPayload::SettingMutationResultBytes),
             )
         }
+        "boot_snapshot" => {
+            let Ok((node_window_limit,)) = serde_json::from_str::<(usize,)>(params.get()) else {
+                return Some(Err(parse_err()));
+            };
+            Some(
+                engine
+                    .boot_snapshot(node_window_limit)
+                    .await
+                    .and_then(|snap| bistre_protocol::encode_boot_snapshot_ui(&snap))
+                    .map(BinaryRpcPayload::BootSnapshotBytes),
+            )
+        }
+        "load_thread_snapshot" => {
+            let Ok((req,)) =
+                serde_json::from_str::<(bistre_protocol::ThreadSnapshotRequest,)>(params.get())
+            else {
+                return Some(Err(parse_err()));
+            };
+            Some(
+                engine
+                    .load_thread_snapshot(req)
+                    .await
+                    .and_then(|snap| bistre_protocol::encode_thread_snapshot_ui(&snap))
+                    .map(BinaryRpcPayload::ThreadSnapshotBytes),
+            )
+        }
         _ => None,
     }
 }

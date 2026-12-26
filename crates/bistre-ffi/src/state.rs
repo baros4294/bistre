@@ -578,6 +578,8 @@ fn is_rpc_bin_method(method: &str) -> bool {
         "get_thread_render_projection"
             | "get_settings_projection"
             | "apply_setting_mutation"
+            | "boot_snapshot"
+            | "load_thread_snapshot"
             | "list_threads"
             | "list_tree_outline"
             | "list_nodes"
@@ -610,9 +612,9 @@ pub(crate) fn extract_rpc_bin_payload(
     match (method, payload) {
         ("get_thread_render_projection", Some(BinaryRpcPayload::RenderProjectionBytes(bytes)))
         | ("get_settings_projection", Some(BinaryRpcPayload::SettingsProjectionBytes(bytes)))
-        | ("apply_setting_mutation", Some(BinaryRpcPayload::SettingMutationResultBytes(bytes))) => {
-            Ok(bytes)
-        }
+        | ("apply_setting_mutation", Some(BinaryRpcPayload::SettingMutationResultBytes(bytes)))
+        | ("boot_snapshot", Some(BinaryRpcPayload::BootSnapshotBytes(bytes)))
+        | ("load_thread_snapshot", Some(BinaryRpcPayload::ThreadSnapshotBytes(bytes))) => Ok(bytes),
         ("list_threads", Some(BinaryRpcPayload::Threads(threads))) => {
             encode_bin_slice(&threads, bistre_protocol::encode_thread_summaries)
         }
@@ -661,6 +663,18 @@ async fn dispatch_in_process_rpc_bin(
                 serde_json::from_str(params_json).map_err(rpc_params_err)?;
             let res = client.apply_setting_mutation(mutation).await?;
             bistre_protocol::encode_setting_mutation_result(&res)
+        }
+        "boot_snapshot" => {
+            let (node_window_limit,): (usize,) =
+                serde_json::from_str(params_json).map_err(rpc_params_err)?;
+            let snap = client.boot_snapshot(node_window_limit).await?;
+            bistre_protocol::encode_boot_snapshot_ui(&snap)
+        }
+        "load_thread_snapshot" => {
+            let (req,): (bistre_protocol::ThreadSnapshotRequest,) =
+                serde_json::from_str(params_json).map_err(rpc_params_err)?;
+            let snap = client.load_thread_snapshot(req).await?;
+            bistre_protocol::encode_thread_snapshot_ui(&snap)
         }
         "list_threads" => {
             let (workspace_id,): (Option<String>,) =
@@ -720,7 +734,7 @@ mod rpc_bin_passthrough_tests {
         TreeOutlineNode, decode_projected_nodes, decode_thread_summaries, decode_tree_outline,
     };
 
-    use super::extract_rpc_bin_payload;
+    use super::{extract_rpc_bin_payload, is_rpc_bin_method};
 
     #[test]
     fn passes_through_matching_projection_bytes_and_fails_closed_otherwise() {
@@ -754,6 +768,40 @@ mod rpc_bin_passthrough_tests {
                 )),
             ),
             Ok(mutation_bytes)
+        );
+        let boot_bytes = vec![1, 2, 3, 4];
+        let thread_snap_bytes = vec![1, 5, 6, 7];
+        assert_eq!(
+            extract_rpc_bin_payload(
+                "boot_snapshot",
+                Some(BinaryRpcPayload::BootSnapshotBytes(boot_bytes.clone())),
+            ),
+            Ok(boot_bytes)
+        );
+        assert_eq!(
+            extract_rpc_bin_payload(
+                "load_thread_snapshot",
+                Some(BinaryRpcPayload::ThreadSnapshotBytes(
+                    thread_snap_bytes.clone(),
+                )),
+            ),
+            Ok(thread_snap_bytes)
+        );
+        assert!(is_rpc_bin_method("boot_snapshot"));
+        assert!(is_rpc_bin_method("load_thread_snapshot"));
+        assert!(
+            extract_rpc_bin_payload(
+                "boot_snapshot",
+                Some(BinaryRpcPayload::ThreadSnapshotBytes(vec![1])),
+            )
+            .is_err()
+        );
+        assert!(
+            extract_rpc_bin_payload(
+                "load_thread_snapshot",
+                Some(BinaryRpcPayload::BootSnapshotBytes(vec![1])),
+            )
+            .is_err()
         );
 
         let mismatch = extract_rpc_bin_payload(
