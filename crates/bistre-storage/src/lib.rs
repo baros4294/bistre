@@ -78,6 +78,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
 pub use batch_import::{ImportedNodeInput, ImportedThreadInput, SettingsBundleTxInput};
+pub use dag::STORAGE_DETAIL_HEAD_CONFLICT;
 pub use durability::{
     BackgroundIntegrityOutcome, ConnectionRole, FULL_INTEGRITY_CHECK_MAX_BYTES,
     STORAGE_DETAIL_CORRUPT, STORAGE_DETAIL_DOWNGRADE_UNSUPPORTED, STORAGE_DETAIL_READONLY,

@@ -69,7 +69,7 @@ fn history_recall_offers_unfolds_folded_masked() -> TestResult {
         },
         100,
     )?;
-    let fold_head = storage.persist_branch_fold(&fold, &[], &[], Some("folded"))?;
+    let fold_head = storage.persist_branch_fold(&hidden_id, &fold, &[], &[])?;
     let tool = storage.append_node(
         thread.id.clone(),
         Some(fold_head.to_hex().as_str().to_owned()),
