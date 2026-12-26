@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/controls/bistre_keyboard_listbox.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/bistre_modal_dialog.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -36,7 +38,9 @@ class SessionTreeOverlay extends StatefulWidget {
 class _SessionTreeOverlayState extends State<SessionTreeOverlay> {
   final TextEditingController _filterCtrl = TextEditingController();
   final FocusNode _filterFocus = FocusNode();
+  final ScrollController _listScroll = ScrollController();
   String _query = '';
+  int _selectedIndex = 0;
 
   @override
   void initState() {
@@ -50,7 +54,51 @@ class _SessionTreeOverlayState extends State<SessionTreeOverlay> {
   void dispose() {
     _filterCtrl.dispose();
     _filterFocus.dispose();
+    _listScroll.dispose();
     super.dispose();
+  }
+
+  void _selectNode(FolioController ctrl, EngineTreeOutlineNode node) {
+    final activeId = ctrl.activeThread?.id;
+    widget.onClose();
+    if (activeId != null) {
+      unawaited(ctrl.revealNode(activeId, node.id));
+    } else {
+      ctrl.focusBranchNode(node.id);
+    }
+  }
+
+  KeyEventResult _handleKeyEvent(
+    FolioController ctrl,
+    List<EngineTreeOutlineNode> filtered,
+    KeyEvent event,
+  ) {
+    if (filtered.isEmpty || isImeComposing(_filterCtrl.value)) {
+      return KeyEventResult.ignored;
+    }
+    final next = BistreListboxStep.nextIndex(
+      event,
+      currentIndex: _selectedIndex,
+      itemCount: filtered.length,
+    );
+    if (next != null) {
+      setState(() => _selectedIndex = next);
+      BistreListboxScroll.revealScrollIndex(
+        context,
+        _listScroll,
+        index: next,
+        itemCount: filtered.length,
+        reduceMotionOverride: ctrl.reduceMotionOverride,
+      );
+      return KeyEventResult.handled;
+    }
+    if (event is KeyDownEvent &&
+        (event.logicalKey == LogicalKeyboardKey.enter ||
+            event.logicalKey == LogicalKeyboardKey.numpadEnter)) {
+      _selectNode(ctrl, filtered[_selectedIndex]);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   @override
@@ -82,81 +130,119 @@ class _SessionTreeOverlayState extends State<SessionTreeOverlay> {
           return n.preview.toLowerCase().contains(_query);
         })
         .toList(growable: false);
+    _selectedIndex = filtered.isEmpty
+        ? 0
+        : _selectedIndex.clamp(0, filtered.length - 1);
 
     return BistreModalDialog(
       title: widget.onlyUserPrompts
           ? l10n.t(L10nKey.chatTreeJumpPrompt)
           : l10n.t(L10nKey.chatTreeTitle),
-      closeLabel: l10n.t(L10nKey.settingsClose),
+      closeLabel: l10n.t(L10nKey.shellClose),
       onClose: widget.onClose,
       showDivider: true,
       maxWidth: 620,
       maxHeight: 540,
       reduceMotionOverride: ctrl.reduceMotionOverride,
-      child: bistreColumn([
-        QuillInput(
-          controller: _filterCtrl,
-          focusNode: _filterFocus,
-          placeholder: l10n.t(L10nKey.shellSearchPlaceholder),
-          semanticsLabel: l10n.t(L10nKey.shellSearchPlaceholder),
-          maxLines: 1,
-          compact: true,
-          onSubmitted: () {},
-          onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
-        ),
-        const SizedBox(height: 10),
-        const FolioDivider(),
-        const SizedBox(height: 8),
-        (filtered.isEmpty
-                ? InkText.compact(
-                    l10n.t(L10nKey.chatTreeEmpty),
-                    color: theme.inkMuted,
-                  ).centered
-                : ScrollEdgeFade(
-                    fadeColor: theme.bgElevated,
-                    child: ListView.builder(
-                      itemCount: filtered.length,
-                      itemBuilder: (context, idx) {
-                        final node = filtered[idx];
-                        final onActivePath = visibleIds.contains(node.id);
-                        final depth = _depthOf(node, byId);
-                        return _treeNodeRow(
-                          theme,
-                          depth: depth,
-                          onActivePath: onActivePath,
-                          summary: plainPreview(node.preview),
-                          roleLabel: node.role == 'assistant'
-                              ? ctrl.activeAssistant?.name ??
-                                    l10n.t(L10nKey.shellRoleAssistant)
-                              : node.role == 'compaction_summary'
-                              ? l10n.t(L10nKey.chatCompactedTitle)
-                              : ctrl.settings.userDisplayName.trim().isNotEmpty
-                              ? ctrl.settings.userDisplayName.trim()
-                              : l10n.t(L10nKey.shellRoleUser),
-                          forkLabel: l10n.t(L10nKey.chatActionBranchNewChat),
-                          onSelect: () {
-                            final activeId = ctrl.activeThread?.id;
-                            widget.onClose();
-                            if (activeId != null) {
-                              unawaited(ctrl.revealNode(activeId, node.id));
-                            } else {
-                              ctrl.focusBranchNode(node.id);
-                            }
-                          },
-                          onFork: ctrl.isStreaming
-                              ? null
-                              : () {
-                                  widget.onClose();
-                                  unawaited(ctrl.branchIntoNewChat(node.id));
-                                },
-                        );
-                      },
-                    ),
-                  ))
-            .exp,
-      ], max: true),
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: (_, event) => _handleKeyEvent(ctrl, filtered, event),
+        child: bistreColumn([
+          QuillInput(
+            controller: _filterCtrl,
+            focusNode: _filterFocus,
+            placeholder: l10n.t(L10nKey.shellSearchPlaceholder),
+            semanticsLabel: l10n.t(L10nKey.shellSearchPlaceholder),
+            maxLines: 1,
+            compact: true,
+            submitOnEnter: false,
+            onSubmitted: () {
+              if (filtered.isNotEmpty && !isImeComposing(_filterCtrl.value)) {
+                _selectNode(ctrl, filtered[_selectedIndex]);
+              }
+            },
+            onChanged: (v) => setState(() {
+              _query = v.trim().toLowerCase();
+              _selectedIndex = 0;
+            }),
+          ),
+          const SizedBox(height: 10),
+          const FolioDivider(),
+          const SizedBox(height: 8),
+          BistreListboxLiveAnnouncement(
+            announcement: filtered.isEmpty
+                ? ''
+                : '${_roleLabel(ctrl, l10n, filtered[_selectedIndex].role)}: ${plainPreview(filtered[_selectedIndex].preview)}',
+          ),
+          _buildList(theme, l10n, ctrl, filtered, visibleIds, byId).exp,
+        ], max: true),
+      ),
     );
   }
+
+  Widget _buildList(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+    List<EngineTreeOutlineNode> filtered,
+    Set<String> visibleIds,
+    Map<String, EngineTreeOutlineNode> byId,
+  ) {
+    if (filtered.isEmpty) {
+      return InkText.compact(
+        l10n.t(L10nKey.chatTreeEmpty),
+        color: theme.inkMuted,
+      ).centered;
+    }
+    return ScrollEdgeFade(
+      fadeColor: theme.bgElevated,
+      child: ListView.builder(
+        controller: _listScroll,
+        itemCount: filtered.length,
+        itemBuilder: (context, idx) {
+          final node = filtered[idx];
+          return _treeNodeRow(
+            theme,
+            depth: _depthOf(node, byId),
+            onActivePath: visibleIds.contains(node.id),
+            isSelected: idx == _selectedIndex,
+            summary: plainPreview(node.preview),
+            roleLabel: _roleLabel(ctrl, l10n, node.role),
+            forkLabel: l10n.t(L10nKey.chatActionBranchNewChat),
+            onHoverChanged: (inside) {
+              if (inside && _selectedIndex != idx) {
+                setState(() => _selectedIndex = idx);
+              }
+            },
+            onSelect: () => _selectNode(ctrl, node),
+            onFork: ctrl.isStreaming
+                ? null
+                : () {
+                    widget.onClose();
+                    unawaited(ctrl.branchIntoNewChat(node.id));
+                  },
+          );
+        },
+      ),
+    );
+  }
+
+  static String _roleLabel(
+    FolioController ctrl,
+    BistreLocalizationController l10n,
+    String role,
+  ) => switch (role) {
+    'assistant' =>
+      ctrl.activeAssistant?.name ?? l10n.t(L10nKey.shellRoleAssistant),
+    'compaction_summary' => l10n.t(L10nKey.chatCompactedTitle),
+    'tool' => l10n.t(L10nKey.shellRoleTool),
+    'user' =>
+      ctrl.settings.userDisplayName.trim().isNotEmpty
+          ? ctrl.settings.userDisplayName.trim()
+          : l10n.t(L10nKey.shellRoleUser),
+    _ => role,
+  };
 
   static int _depthOf(
     EngineTreeOutlineNode node,
@@ -176,10 +262,12 @@ Widget _treeNodeRow(
   BistreThemeData theme, {
   required int depth,
   required bool onActivePath,
+  required bool isSelected,
   required String summary,
   required String roleLabel,
   required String forkLabel,
   required VoidCallback onSelect,
+  ValueChanged<bool>? onHoverChanged,
   VoidCallback? onFork,
 }) {
   final clampedDepth = depth.clamp(0, 4);
@@ -189,18 +277,21 @@ Widget _treeNodeRow(
   );
   final card = BistreInteractive(
     semanticsLabel: '$roleLabel: $summary',
-    selected: onActivePath,
+    selected: isSelected,
     showDefaultFocusRing: false,
+    onHoverChanged: onHoverChanged,
     onTap: onSelect,
     builder: (_, hovered, focused) => bistrePanel(
-      hovered
+      hovered || isSelected
           ? theme.hoverTint
           : onActivePath
           ? activeFill
           : null,
       radius: BistreRadius.card,
-      border: focused || onActivePath ? theme.accentBrass : theme.borderControl,
-      borderWidth: focused ? 1.5 : 1,
+      border: focused || isSelected || onActivePath
+          ? theme.accentBrass
+          : theme.borderControl,
+      borderWidth: focused || isSelected ? 1.5 : 1,
       padding: BistreSpacing.xy(10, 8),
       child: bistreRow(
         [
