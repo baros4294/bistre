@@ -16,6 +16,7 @@ import '../../shell/controller/folio_controller.dart';
 import '../../shell/screen/folio_shell_overlays.dart' show ListenableSelector;
 import '../../subagents/subagent_overlay_coordinator.dart'
     show SubagentActionsScope;
+import '../composer/composer_context_mentions.dart';
 import '../markdown/code_wrap_scope.dart';
 import '../overlays/floating_voice_pill.dart';
 import '../overlays/message_nav_rail.dart';
@@ -766,9 +767,19 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
       return col(BackgroundTaskWakeupNote(node: node));
     }
     final id = node.id,
-        text = node.content,
         idle = !ctrl.isStreaming,
         isAst = row.kind == 'assistant_turn' || node.role == 'assistant',
+        legacySplit = !isAst
+            ? splitLegacyContextPrefix(node.content)
+            : (chips: const <EngineContextChip>[], cleanText: node.content),
+        text = legacySplit.cleanText,
+        contextChips = !isAst
+            ? (row.contextChips.isNotEmpty
+                  ? row.contextChips
+                  : (node.contextChips.isNotEmpty
+                        ? node.contextChips
+                        : legacySplit.chips))
+            : const <EngineContextChip>[],
         astIdle = isAst && idle,
         hasBody = text.trim().isNotEmpty,
         branchInfo = ctrl.branchInfoFor(node),
@@ -791,6 +802,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
               SearchHighlightScope.maybeWrap(spec: spec, child: child!),
           child: PassageItem(
             node: node,
+            contextChips: contextChips,
             onOpenAttachment: ctrl.openSentAttachment,
             attachmentPath: ctrl.sentAttachmentPath,
             userName: ctrl.settings.userDisplayName.trim(),

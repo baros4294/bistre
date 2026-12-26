@@ -61,9 +61,9 @@
             android:foregroundServiceType="dataSync|microphone|mediaPlayback|shortService" />
 
         <service
-            android:name="androidx.work.impl.foreground.SystemForegroundService"
-            android:foregroundServiceType="dataSync"
-            tools:node="merge" />
+            android:name=".AgentRecoveryJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <receiver
             android:name=".TermuxResultReceiver"

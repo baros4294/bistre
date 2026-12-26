@@ -3420,6 +3420,38 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "chat.todo_ledger.badge": {
+      "message": "Công việc {done}/{total}",
+      "context": "Compact badge on the shared todo ledger bar showing completed vs total tasks",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {
+        "done": {
+          "type": "int",
+          "example": "1"
+        },
+        "total": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
+    "chat.todo_ledger.semantics": {
+      "message": "Tác vụ công việc: đã xong {done}/{total}",
+      "context": "Screen-reader label for the shared todo ledger bar toggle",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "done": {
+          "type": "int",
+          "example": "1"
+        },
+        "total": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
     "chat.tokens_meta": {
       "message": "↑{input} ↓{output}",
       "context": "Compact token count readout below assistant response",
@@ -3801,11 +3833,46 @@
       "max_chars": 16,
       "placeholders": {}
     },
+    "composer.mention.diff_desc": {
+      "message": "Đính kèm git diff hiện tại (hoặc @diff:staged)",
+      "context": "Description for @diff mention in composer autocomplete",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "composer.mention.file_desc": {
+      "message": "Đưa tệp trong không gian làm việc vào ngữ cảnh",
+      "context": "Description for @file mention in composer autocomplete",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "composer.mention.mcp_desc": {
+      "message": "Tham chiếu bộ công cụ của máy chủ MCP đã bật",
+      "context": "Description for @mcp mention in composer autocomplete",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "composer.mention.memory_desc": {
+      "message": "Đính kèm bộ nhớ không gian làm việc và ghi chú SOUL.md",
+      "context": "Description for @memory mention in composer autocomplete",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
     "composer.mention.mount_desc": {
       "message": "Chọn thư mục làm việc",
       "context": "Description for @mount mention",
       "tone": "calm_editorial",
       "max_chars": 48,
+      "placeholders": {}
+    },
+    "composer.mention.thread_desc": {
+      "message": "Tham chiếu tóm tắt của một cuộc trò chuyện khác",
+      "context": "Description for @thread mention in composer autocomplete",
+      "tone": "calm_editorial",
+      "max_chars": 80,
       "placeholders": {}
     },
     "composer.mention_title": {
@@ -4644,6 +4711,13 @@
       "max_chars": 80,
       "placeholders": {}
     },
+    "diag.context.mention_failed": {
+      "message": "Không thể đính kèm một số mục @ đã nhắc.",
+      "context": "Inline composer warning when one or more @file/@diff/@thread/@mcp mentions failed to resolve or returned empty content",
+      "tone": "diagnostic",
+      "max_chars": 96,
+      "placeholders": {}
+    },
     "diag.tool.path_denied": {
       "message": "Tệp đó nằm ngoài các thư mục Bistre được dùng, nên không được mở.",
       "context": "Rust DiagnosticKey::ToolPathDenied: a file or path outside what the tool or import may use was refused (outside the workspace, or a path that tries to escape a folder)",
@@ -5247,6 +5321,18 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "provider.action.clear_key_confirm": {
+      "message": "Xóa khóa API đã lưu cho {provider}? Bạn sẽ cần nhập khóa mới để gửi yêu cầu.",
+      "context": "Confirmation dialog body when clearing the stored API key for a provider",
+      "tone": "calm_editorial",
+      "max_chars": 160,
+      "placeholders": {
+        "provider": {
+          "type": "string",
+          "example": "OpenAI"
+        }
+      }
+    },
     "provider.action.hide_key": {
       "message": "Ẩn khóa API",
       "context": "Accessibility label to mask typed key",
@@ -5588,6 +5674,18 @@
       "placeholders": {
         "label": {
           "type": "string"
+        }
+      }
+    },
+    "provider.key.remove_confirm": {
+      "message": "Xóa khóa API này khỏi {provider}? Các yêu cầu dùng khóa này sẽ ngừng hoạt động cho đến khi bạn lưu khóa thay thế.",
+      "context": "Confirmation dialog body when removing a stored API key from a provider",
+      "tone": "calm_editorial",
+      "max_chars": 180,
+      "placeholders": {
+        "provider": {
+          "type": "string",
+          "example": "OpenAI"
         }
       }
     },
@@ -6957,6 +7055,18 @@
       "tone": "calm_editorial",
       "max_chars": 64,
       "placeholders": {}
+    },
+    "settings.agent.workspace_clear_confirm": {
+      "message": "{count, plural, other{Xóa tất cả {count} thư mục không gian làm việc? Công cụ tệp và git sẽ mất quyền truy cập cho đến khi bạn thêm lại thư mục.}}",
+      "context": "Confirmation dialog body when clearing configured workspace folders in Agent settings",
+      "tone": "calm_editorial",
+      "max_chars": 220,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "2"
+        }
+      }
     },
     "settings.agent.workspace_dir": {
       "message": "Thư mục làm việc",
@@ -9760,6 +9870,13 @@
       "max_chars": 20,
       "placeholders": {}
     },
+    "settings.storage.app_log_clear_confirm": {
+      "message": "Xóa nhật ký chẩn đoán trong bộ nhớ? Mọi mục chưa sao chép sẽ bị xóa vĩnh viễn.",
+      "context": "Confirmation dialog body when clearing the in-memory diagnostic log",
+      "tone": "calm_editorial",
+      "max_chars": 160,
+      "placeholders": {}
+    },
     "settings.storage.app_log_copy": {
       "message": "Sao chép nhật ký",
       "context": "Button copying the redacted app debug log to the clipboard",
@@ -11064,6 +11181,13 @@
       "context": "Button resetting custom keyboard shortcuts",
       "tone": "concise_action",
       "max_chars": 36,
+      "placeholders": {}
+    },
+    "shortcuts.reset_defaults_confirm": {
+      "message": "Đặt lại tất cả phím tắt tùy chỉnh về thiết lập mặc định?",
+      "context": "Confirmation dialog body when resetting custom keyboard shortcuts to defaults",
+      "tone": "calm_editorial",
+      "max_chars": 140,
       "placeholders": {}
     },
     "shortcuts.taken": {

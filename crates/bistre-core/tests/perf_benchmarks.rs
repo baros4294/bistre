@@ -769,6 +769,218 @@ fn bench_cold_start_shutdown_10k_nodes() -> TestResult {
     Ok(())
 }
 
+struct ScalingFixture {
+    tid: String,
+    head_id: String,
+    dag_head: NodeId,
+}
+
+fn seed_scaling_thread(
+    storage: &StorageHandle,
+    size: usize,
+    tag: &str,
+) -> Result<ScalingFixture, Box<dyn std::error::Error>> {
+    let pad = "p".repeat(1_024);
+    let mut nodes = Vec::with_capacity(size);
+    let mut prev: Option<String> = None;
+    for i in 0..size {
+        let oid = format!("{tag}-n-{i:04}");
+        nodes.push(ImportedNodeInput {
+            old_id: oid.clone(),
+            parent_old_id: prev,
+            role: if i % 2 == 0 {
+                NodeRole::User
+            } else {
+                NodeRole::Assistant
+            },
+            content: format!("Scale {tag} turn {i}: {pad}"),
+            provider_meta_json: None,
+        });
+        prev = Some(oid);
+    }
+    storage.import_threads_atomic(vec![ImportedThreadInput {
+        title: format!("Scale {size}"),
+        mode: ThreadMode::Act,
+        topic: "general".to_owned(),
+        is_pinned: false,
+        active_head_old_id: prev,
+        nodes,
+    }])?;
+    let tid = storage
+        .list_threads(None)?
+        .into_iter()
+        .find(|t| t.title == format!("Scale {size}"))
+        .ok_or("missing scaling thread")?
+        .id;
+    let all = storage.list_nodes(&tid)?;
+    let head_id = all.last().ok_or("missing head")?.id.clone();
+    let pinned: Vec<String> = all
+        .iter()
+        .step_by((size / 64).max(1))
+        .take(64)
+        .map(|n| n.id.clone())
+        .collect();
+    storage.set_kv_meta(
+        format!("thread_pinned_nodes:{tid}"),
+        serde_json::to_string(&pinned)?,
+    )?;
+
+    let root = DagNode::new(
+        tid.clone(),
+        Vec::new(),
+        NodePayload::Message {
+            role: NodeRole::User,
+            content: format!("dag-root-{tag}"),
+            provider_meta_json: None,
+            sub_run_id: None,
+            legacy_node_id: None,
+        },
+        1,
+    )?;
+    storage.put_dag_node(root.clone())?;
+    let mut dag_head = root.id.clone();
+    for i in 1..16_i64 {
+        let n = DagNode::new(
+            tid.clone(),
+            vec![dag_head],
+            NodePayload::Message {
+                role: NodeRole::Assistant,
+                content: format!("target-{tag}-{i}"),
+                provider_meta_json: None,
+                sub_run_id: None,
+                legacy_node_id: None,
+            },
+            10 + i,
+        )?;
+        dag_head = n.id.clone();
+        storage.put_dag_node(n)?;
+    }
+    let mut noise_head = root.id;
+    for i in 0..size {
+        let n = DagNode::new(
+            tid.clone(),
+            vec![noise_head],
+            NodePayload::Message {
+                role: NodeRole::Assistant,
+                content: format!("noise-{tag}-{i}: {pad}"),
+                provider_meta_json: None,
+                sub_run_id: None,
+                legacy_node_id: None,
+            },
+            1_000 + i64::try_from(i).unwrap_or(0),
+        )?;
+        noise_head = n.id.clone();
+        storage.put_dag_node(n)?;
+    }
+    Ok(ScalingFixture {
+        tid,
+        head_id,
+        dag_head,
+    })
+}
+
+async fn measure_scaling_tier(
+    engine: &InProcessEngine,
+    fix: &ScalingFixture,
+    size: usize,
+    n: usize,
+) -> Result<[f64; 4], Box<dyn std::error::Error>> {
+    let storage = engine.storage();
+    let (mut proj_us, mut todo_us, mut pin_us, mut dag_us) = (
+        Vec::with_capacity(n),
+        Vec::with_capacity(n),
+        Vec::with_capacity(n),
+        Vec::with_capacity(n),
+    );
+    for _ in 0..n {
+        let req = bistre_protocol::RenderProjectionRequest {
+            thread_id: fix.tid.clone(),
+            selected_children: std::collections::BTreeMap::new(),
+            show_thinking_cards: true,
+            show_tool_cards: true,
+            is_streaming: false,
+            streaming_text: None,
+            streaming_thinking: None,
+            before_node_id: None,
+            limit: Some(60),
+        };
+        let t0 = Instant::now();
+        let proj = engine.get_thread_render_projection(req).await?;
+        proj_us.push(t0.elapsed().as_micros());
+        assert!(proj.has_earlier && proj.rows.len() <= 60);
+
+        let t1 = Instant::now();
+        let todos = storage.list_todos_for_branch(&fix.tid, Some(&fix.head_id))?;
+        todo_us.push(t1.elapsed().as_micros());
+        assert_eq!(todos, Vec::new());
+
+        let t2 = Instant::now();
+        let pins = storage.list_pinned_nodes(&fix.tid)?;
+        pin_us.push(t2.elapsed().as_micros());
+        assert_eq!(pins.len(), 64);
+
+        let t3 = Instant::now();
+        let branch = storage.walk_dag_branch(&fix.tid, &fix.dag_head)?;
+        dag_us.push(t3.elapsed().as_micros());
+        assert_eq!(branch.len(), 16);
+    }
+    report_ms(&format!("render_projection_window_60_of_{size}"), &proj_us);
+    report_ms(&format!("list_todos_for_branch_empty_{size}"), &todo_us);
+    report_ms(&format!("list_pinned_nodes_64_of_{size}"), &pin_us);
+    report_ms(&format!("walk_dag_branch_16_of_{size}"), &dag_us);
+    Ok([
+        percentile_us(&proj_us, 50),
+        percentile_us(&todo_us, 50),
+        percentile_us(&pin_us, 50),
+        percentile_us(&dag_us, 50),
+    ])
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "benchmark; run explicitly with --ignored"]
+async fn bench_projection_todo_pin_dag_scaling() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let engine = InProcessEngine::open(dir.path(), None)?;
+    let n = iters(25, 5);
+    let mut tiers = Vec::with_capacity(3);
+    for size in [250_usize, 500, 1_000] {
+        let fix = seed_scaling_thread(&engine.storage(), size, &format!("s{size}"))?;
+        tiers.push(measure_scaling_tier(&engine, &fix, size, n).await?);
+    }
+    let [
+        [base_proj, base_todo, base_pin, base_dag],
+        _,
+        [quad_proj, quad_todo, quad_pin, quad_dag],
+    ] = tiers.as_slice()
+    else {
+        return Err("expected 3 scaling tiers".into());
+    };
+    let proj_ratio = *quad_proj / base_proj.max(0.1);
+    let todo_ratio = *quad_todo / base_todo.max(0.05);
+    let pin_ratio = *quad_pin / base_pin.max(0.05);
+    let dag_ratio = *quad_dag / base_dag.max(0.05);
+    emit_line(&format!(
+        "[PERF_BENCH] scaling_4n_vs_n: proj={proj_ratio:.2}x todo={todo_ratio:.2}x pin={pin_ratio:.2}x dag={dag_ratio:.2}x"
+    ));
+    assert!(
+        proj_ratio <= 2.5 || *quad_proj <= *base_proj + 1.0,
+        "proj_ratio={proj_ratio:.2}x"
+    );
+    assert!(
+        todo_ratio <= 2.5 || *quad_todo <= *base_todo + 0.5,
+        "todo_ratio={todo_ratio:.2}x"
+    );
+    assert!(
+        pin_ratio <= 2.5 || *quad_pin <= *base_pin + 0.5,
+        "pin_ratio={pin_ratio:.2}x"
+    );
+    assert!(
+        dag_ratio <= 2.5 || *quad_dag <= *base_dag + 0.5,
+        "dag_ratio={dag_ratio:.2}x"
+    );
+    Ok(())
+}
+
 fn measure_clean_cold_start_p50_us(
     node_count: usize,
     runs: usize,

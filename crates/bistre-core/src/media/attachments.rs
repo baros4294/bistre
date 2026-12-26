@@ -25,7 +25,7 @@ pub use crate::attachment_upload::{
 };
 use crate::net::is_windows_unc_path;
 pub use crate::office_text::{extract_office_text, extract_pdf_text};
-use crate::tokenizer::count_tokens;
+use crate::tokenizer::count_tokens_for_model;
 
 /// Hard upload limit per attachment (`50 MiB`).
 pub const MAX_ATTACHMENT_BYTES: u64 = 50 * 1024 * 1024;
@@ -592,6 +592,15 @@ pub fn parse_node_attachments(provider_meta_json: Option<&str>) -> Vec<StoredAtt
 
 /// Estimates prompt tokens contributed by a stored attachment for the 7-category context gauge.
 pub fn estimate_attachment_tokens(data_dir: &Path, att: &StoredAttachment) -> u64 {
+    estimate_attachment_tokens_for_model(data_dir, att, None)
+}
+
+/// Estimates prompt tokens contributed by a stored attachment calibrated for `model_id`.
+pub fn estimate_attachment_tokens_for_model(
+    data_dir: &Path,
+    att: &StoredAttachment,
+    model_id: Option<&str>,
+) -> u64 {
     if att.mime_type.starts_with("image/") {
         return 768;
     }
@@ -602,13 +611,13 @@ pub fn estimate_attachment_tokens(data_dir: &Path, att: &StoredAttachment) -> u6
         && let Some(bytes) = read_attachment_bytes(data_dir, att, MAX_EXTRACTED_TEXT_BYTES)
         && let Ok(text) = String::from_utf8(bytes)
     {
-        return count_tokens(&text);
+        return count_tokens_for_model(&text, model_id);
     }
     if is_office_document(&att.mime_type, &att.name)
         && let Some(bytes) = read_attachment_bytes(data_dir, att, MAX_INLINE_BYTES)
         && let Some(text) = extract_office_text(&bytes, &safe_extension(&att.name))
     {
-        return count_tokens(&text);
+        return count_tokens_for_model(&text, model_id);
     }
     (att.size_bytes / 64).clamp(256, 16_384)
 }
