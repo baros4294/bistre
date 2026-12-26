@@ -11,9 +11,7 @@ use bistre_protocol::{
 };
 
 use crate::client::{canonical_data_dir, probe_daemon_alive, request_daemon_shutdown};
-use crate::handshake::{
-    DaemonVersionRelation, compare_daemon_version, probe_handshake, probe_health_legacy,
-};
+use crate::handshake::{DaemonVersionRelation, compare_daemon_version, probe_handshake};
 
 /// Detail code returned when a running daemon is newer than the connecting client.
 pub const DAEMON_DOWNGRADE_BLOCKED: &str = "daemon_downgrade_blocked";
@@ -231,16 +229,10 @@ pub(crate) async fn probe_daemon_health_with_target(
         client_protocol,
         client_core,
     ) {
-        DaemonVersionRelation::Compatible => {
-            if let Some(health) = handshake.health {
-                return Ok(Some(health));
-            }
-            let legacy = probe_health_legacy(endpoint).await?;
-            legacy
-                .health
-                .map(Some)
-                .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_decode"))
-        }
+        DaemonVersionRelation::Compatible => handshake
+            .health
+            .map(Some)
+            .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_decode")),
         DaemonVersionRelation::DaemonOlder => {
             tracing::info!(
                 daemon = %handshake.core_version,

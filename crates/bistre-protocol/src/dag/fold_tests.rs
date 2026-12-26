@@ -72,7 +72,7 @@ fn deterministic_budget_produces_identical_folds() -> TestResult {
         head_id: head_a,
         budget,
         pinned_start: None,
-        ref_name: Some("folded"),
+        ref_name: Some("main"),
         created_at_ms: 100,
     };
     let req_b = FoldBranchRequest {
@@ -80,7 +80,7 @@ fn deterministic_budget_produces_identical_folds() -> TestResult {
         head_id: head_b,
         budget,
         pinned_start: None,
-        ref_name: Some("folded"),
+        ref_name: Some("main"),
         created_at_ms: 100,
     };
     let out_a = fold_branch_in_dag(
@@ -131,7 +131,7 @@ fn lossless_replay_unfolds_nested_pinned_branches() -> TestResult {
             head_id: &head1,
             budget,
             pinned_start: Some(&pin),
-            ref_name: Some("folded"),
+            ref_name: Some("main"),
             created_at_ms: 50,
         },
         deterministic_fold_summary,
@@ -172,7 +172,7 @@ fn lossless_replay_unfolds_nested_pinned_branches() -> TestResult {
             head_id: &cursor,
             budget,
             pinned_start: Some(&pin),
-            ref_name: Some("folded"),
+            ref_name: Some("main"),
             created_at_ms: 90,
         },
         deterministic_fold_summary,
@@ -212,7 +212,7 @@ fn repeated_folding_is_idempotent_bounded_growth() -> TestResult {
             head_id: &head,
             budget,
             pinned_start: None,
-            ref_name: Some("folded"),
+            ref_name: Some("main"),
             created_at_ms: 100,
         },
         deterministic_fold_summary,
@@ -230,7 +230,7 @@ fn repeated_folding_is_idempotent_bounded_growth() -> TestResult {
             head_id: &new_head_id,
             budget,
             pinned_start: None,
-            ref_name: Some("folded"),
+            ref_name: Some("main"),
             created_at_ms: 200,
         },
         deterministic_fold_summary,
