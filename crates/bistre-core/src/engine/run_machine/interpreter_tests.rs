@@ -521,6 +521,7 @@ async fn sleep_pause_allows_live_completion_without_did_resume_respawn() -> Test
         &engine.events_tx,
         bistre_protocol::SystemPowerEvent::WillSuspend,
         MoneyMicros::ZERO,
+        &std::collections::HashSet::new(),
     )?;
     assert_eq!(suspend_actions, Vec::new());
     assert_eq!(
@@ -549,6 +550,7 @@ async fn sleep_pause_allows_live_completion_without_did_resume_respawn() -> Test
         &engine.events_tx,
         bistre_protocol::SystemPowerEvent::DidResume,
         MoneyMicros::ZERO,
+        &std::collections::HashSet::new(),
     )?;
     assert_eq!(actions, Vec::new());
     assert_eq!(
@@ -583,6 +585,7 @@ async fn backoff_wait_cooldown_survives_will_suspend_and_did_resume() -> TestRes
         &engine.events_tx,
         bistre_protocol::SystemPowerEvent::WillSuspend,
         MoneyMicros::ZERO,
+        &std::collections::HashSet::new(),
     )?;
     assert_eq!(suspend_actions, Vec::new());
     assert_eq!(
@@ -596,6 +599,7 @@ async fn backoff_wait_cooldown_survives_will_suspend_and_did_resume() -> TestRes
         &engine.events_tx,
         bistre_protocol::SystemPowerEvent::DidResume,
         MoneyMicros::ZERO,
+        &std::collections::HashSet::new(),
     )?;
     assert_eq!(
         actions,
@@ -638,6 +642,7 @@ async fn live_wake_and_network_restore_preserve_waiting_for_tasks() -> TestRes {
             &engine.events_tx,
             event,
             MoneyMicros::ZERO,
+            &std::collections::HashSet::new(),
         )?;
         assert_eq!(actions, Vec::new());
         assert_eq!(
