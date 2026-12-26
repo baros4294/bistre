@@ -55,6 +55,7 @@ class MobileSettingsCard extends StatelessWidget {
       theme.bgElevated,
       radius: BistreRadius.surface,
       border: theme.borderHairline,
+      boxShadow: theme.cardShadow,
       child: bistreColumn([
         Semantics(
           hint: summary,
@@ -71,9 +72,15 @@ class MobileSettingsCard extends StatelessWidget {
                   SizedBox.square(
                     dimension: 36,
                     child: bistrePanel(
-                      theme.accentBrass.withValues(alpha: 0.14),
+                      theme.reducedEffects
+                          ? theme.bgSurface
+                          : theme.accentBrass.withValues(
+                              alpha: theme.isDark ? 0.16 : 0.10,
+                            ),
                       radius: BistreRadius.control,
-                      border: theme.accentBrass.withValues(alpha: 0.45),
+                      border: theme.reducedEffects
+                          ? theme.accentBrass
+                          : theme.accentBrass.withValues(alpha: 0.28),
                       child: icon.glyph(18, theme.accentBrass).centered,
                     ),
                   ),

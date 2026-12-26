@@ -176,6 +176,7 @@ class _McpServerRowState extends State<McpServerRow> {
                 l10n.t(L10nKey.settingsAgentMcpToolsCount, {'count': count}),
             ]),
             singleLine: true,
+            tabularFigures: true,
           ),
         ],
         spacing: 2,
@@ -258,6 +259,7 @@ class _McpServerRowState extends State<McpServerRow> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
     final s = widget.server;
@@ -265,6 +267,9 @@ class _McpServerRowState extends State<McpServerRow> {
         ? (widget.report!.toolNames.toSet().toList()..sort())
         : cachedMcpToolsFor(ctrl, s.id);
     return FolioSurface(
+      tone: FolioTone.elevated,
+      borderRadius: BistreRadius.r12,
+      boxShadow: theme.cardShadow,
       child: bistreColumn([
         _buildHeader(l10n, widget.report?.toolNames.length ?? tools.length),
         const SizedBox(height: 8),
@@ -279,8 +284,7 @@ class _McpServerRowState extends State<McpServerRow> {
           mcpServerPermissionKey(s.id),
           ctrl.toolPermissionFor('mcp'),
         ),
-        if (tools.isNotEmpty)
-          _buildToolsSection(l10n, BistreTheme.of(context), tools),
+        if (tools.isNotEmpty) _buildToolsSection(l10n, theme, tools),
         const SizedBox(height: 8),
         if (s.transport == 'stdio')
           McpEnvEditor(

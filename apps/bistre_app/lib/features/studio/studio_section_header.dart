@@ -14,8 +14,13 @@ Widget _studioCountBadge(
 ) => bistrePanel(
   theme.bgCanvas,
   radius: BistreRadius.full,
+  border: theme.reducedEffects ? theme.borderControl : theme.borderHairline,
   padding: BistreSpacing.xy(horizontalPad, 1),
-  child: InkText.caption('$count', color: theme.inkSecondary),
+  child: InkText.caption(
+    '$count',
+    color: theme.inkSecondary,
+    tabularFigures: true,
+  ),
 );
 
 /// Section header with title and compact count badge for Studio Overview groups.
@@ -51,8 +56,9 @@ Widget buildCollapsibleStudioSection(
               theme.inkMuted,
             ),
           ),
-          InkText.label(
+          InkText(
             title,
+            role: InkTextRole.labelStrong,
             color: theme.inkPrimary,
             isHeader: true,
             singleLine: true,

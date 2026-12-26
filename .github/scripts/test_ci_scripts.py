@@ -1388,5 +1388,44 @@ class DenyTomlGuardTests(unittest.TestCase):
                 )
 
 
+class NextestConfigTests(unittest.TestCase):
+    def test_nextest_fast_profiles_do_not_exclude_sandbox_confinement_redteam(self) -> None:
+        nextest_text = (REPO_ROOT / ".config/nextest.toml").read_text(encoding="utf-8")
+        self.assertNotIn("\u2014", nextest_text)
+        config = tomllib.loads(nextest_text)
+        profiles = config.get("profile", {})
+        self.assertIsInstance(profiles, dict)
+
+        for profile_name in ("fast", "ci-fast"):
+            profile = profiles.get(profile_name)
+            self.assertIsInstance(
+                profile,
+                dict,
+                f"Expected [profile.{profile_name}] in .config/nextest.toml",
+            )
+            default_filter = profile.get("default-filter", "")
+            self.assertIsInstance(default_filter, str)
+            self.assertNotIn(
+                "sandbox_confinement_redteam",
+                default_filter,
+                f"[profile.{profile_name}].default-filter must not exclude sandbox_confinement_redteam",
+            )
+
+        core_cargo = tomllib.loads(
+            (REPO_ROOT / "crates/bistre-core/Cargo.toml").read_text(encoding="utf-8")
+        )
+        for test_entry in core_cargo.get("test", []):
+            if (
+                isinstance(test_entry, dict)
+                and test_entry.get("name") == "sandbox_confinement_redteam"
+            ):
+                required_features = test_entry.get("required-features", [])
+                self.assertNotIn(
+                    "heavy-tests",
+                    required_features,
+                    "sandbox_confinement_redteam must not require heavy-tests in crates/bistre-core/Cargo.toml",
+                )
+
+
 if __name__ == "__main__":
     unittest.main()
