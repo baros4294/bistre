@@ -19,6 +19,7 @@ mod wire_decode_openai;
 pub(crate) mod wire_parse;
 pub(crate) mod wire_stream;
 
+pub use client::AtomicStopSignal;
 pub(crate) use client::*;
 
 #[cfg(test)]

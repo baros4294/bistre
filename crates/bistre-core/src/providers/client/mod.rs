@@ -45,7 +45,10 @@ pub(crate) use crate::wire_stream::StreamOutcome;
 #[cfg(test)]
 use dispatch::dispatch;
 pub(crate) use dispatch::{build_attempt_request, fetch_models_with_auth};
-pub(crate) use lifecycle::{note_app_resumed, trigger_cancel, until_cancelled};
+pub use lifecycle::AtomicStopSignal;
+pub(crate) use lifecycle::{
+    RunStopReason, note_app_resumed, trigger_cancel, trigger_suspend_pause, until_cancelled,
+};
 pub(crate) use stream::{StreamCompletionRequest, stream_completion};
 
 /// Exact integer micro-USD cost from live registry rates (zero floats, zero hardcoded rates).

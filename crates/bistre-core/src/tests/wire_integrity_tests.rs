@@ -463,7 +463,6 @@ async fn openai_responses_fallback_to_chat_completions_propagates_dialect_withou
     use crate::providers::{StreamCompletionRequest, StreamRequestOptions, stream_completion};
     use crate::test_support::{MockServer, Scripted, keys, provider, user_turn};
     use bistre_protocol::GenerationParams;
-    use std::sync::atomic::AtomicBool;
 
     let server = MockServer::start(vec![
         Scripted::json(404, &json!({"error": "responses endpoint not supported"})),
@@ -476,7 +475,7 @@ async fn openai_responses_fallback_to_chat_completions_propagates_dialect_withou
     let http = crate::providers::build_http_client()?;
     let profile = provider(ProviderDialect::OpenAi, &format!("{}/v1", server.base()));
     let ring = keys(&["test-key"]);
-    let cancel = AtomicBool::new(false);
+    let cancel = crate::providers::AtomicStopSignal::new();
     let opts = StreamRequestOptions {
         private_requests: true,
         ..StreamRequestOptions::default()
@@ -515,7 +514,6 @@ async fn speculative_compat_ladder_caches_only_confirmed_winning_heal()
     use crate::providers::{StreamCompletionRequest, StreamRequestOptions, stream_completion};
     use crate::test_support::{MockServer, Scripted, keys, provider, user_turn};
     use bistre_protocol::GenerationParams;
-    use std::sync::atomic::AtomicBool;
 
     let server = MockServer::start(vec![
         Scripted::json(400, &json!({"error": {"message": "bad request"}})),
@@ -531,7 +529,7 @@ async fn speculative_compat_ladder_caches_only_confirmed_winning_heal()
         &format!("{}/v1", server.base()),
     );
     let ring = keys(&["test-key"]);
-    let cancel = AtomicBool::new(false);
+    let cancel = crate::providers::AtomicStopSignal::new();
     let params = GenerationParams {
         max_output_tokens: Some(256),
         ..GenerationParams::default()
