@@ -424,3 +424,66 @@ async fn prune_completed_cron_worktrees_runs_off_worker_and_skips_write_when_unc
     assert!(std::fs::symlink_metadata(&wt).is_ok());
     Ok(())
 }
+
+#[test]
+fn recurring_second_fire_clears_last_run_id_and_preserves_claim_during_reconciliation() -> TestResult
+{
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("cron.sqlite"))?;
+    let t0 = utc(2026, 6, 1, 9, 0);
+    let saved = storage.upsert_cron_job(sample_job("Recurring", "every 1m", "Ping", t0))?;
+
+    // First fire completes and records its thread ID in `last_run_id`.
+    let first = poll_due_cron_jobs_with_next_due(&storage, t0)?;
+    assert_eq!(first.due_jobs.len(), 1);
+    let thread1 = storage.create_thread(None, "Recurring", ThreadMode::Act, None, None)?;
+    let run1 = storage.create_agent_run(CreateAgentRunParams {
+        thread_id: thread1.id.clone(),
+        parent_run_id: None,
+        root_node_id: None,
+        mode: ThreadMode::Act,
+        max_steps: 5,
+        unattended_policy: UnattendedPolicy::PauseAndNotify,
+        worktree_path: None,
+    })?;
+    storage.update_agent_run(
+        run1.id,
+        AgentRunUpdate {
+            status: Some(RunStatus::Completed),
+            ..AgentRunUpdate::default()
+        },
+    )?;
+    storage.update_cron_job_run_state(
+        saved.id.clone(),
+        Some(thread1.id),
+        "completed".to_owned(),
+    )?;
+    release_cron_claim(&storage, &saved.id);
+
+    // Second fire claims the job; `last_run_id` must be cleared so reconciliation cannot inspect run1.
+    let t1 = t0 + 60_000;
+    let second = poll_due_cron_jobs_with_next_due(&storage, t1)?;
+    assert_eq!(second.due_jobs.len(), 1);
+    let claimed = second.due_jobs.first().ok_or("second claimed job")?;
+    assert_eq!(claimed.last_status, "started");
+    assert_eq!(claimed.last_run_id, None);
+
+    // Polling again before `start_scheduled_run_inner` persists the new thread ID must keep
+    // `last_status == "started"` and block overlapping launches while the claim is held.
+    let t2 = t1 + 60_000;
+    let overlap_poll = poll_due_cron_jobs_with_next_due(&storage, t2)?;
+    assert_eq!(overlap_poll.due_jobs.len(), 0);
+    let mid = storage.list_cron_jobs()?.into_iter().next().ok_or("job")?;
+    assert_eq!(mid.last_status, "started");
+    assert_eq!(mid.last_run_id, None);
+
+    // Simulating a daemon restart (in-memory claim lost) before thread ID persistence transitions
+    // the interrupted launch to `failed:interrupted`, never prematurely `completed`.
+    release_cron_claim(&storage, &saved.id);
+    let after_restart = poll_due_cron_jobs_with_next_due(&storage, t2)?;
+    assert_eq!(after_restart.due_jobs.len(), 0);
+    let settled = storage.list_cron_jobs()?.into_iter().next().ok_or("job")?;
+    assert_eq!(settled.last_status, "failed:interrupted");
+    assert_eq!(settled.last_run_id, None);
+    Ok(())
+}

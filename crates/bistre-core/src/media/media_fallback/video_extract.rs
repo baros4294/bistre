@@ -114,19 +114,51 @@ fn build_cached_attachment(
     })
 }
 
+enum CacheLookup<T> {
+    Hit(T),
+    Miss(PathBuf),
+    Unavailable,
+}
+
+async fn run_blocking_opt<T, F>(context: &'static str, work: F) -> Option<T>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Option<T> + Send + 'static,
+{
+    match tokio::task::spawn_blocking(work).await {
+        Ok(res) => res,
+        Err(err) => {
+            tracing::warn!(error = %err, "{context}");
+            None
+        }
+    }
+}
+
 pub(super) async fn extract_video_keyframes_cached(
     data_dir: &Path,
     att: &StoredAttachment,
     ffmpeg_sem: &Semaphore,
 ) -> Vec<StoredAttachment> {
     let dir = cache_dir_for(data_dir, &att.blake3_hex);
-    if let Some(existing) = read_cached_keyframes(data_dir, &dir, &att.name)
-        && !existing.is_empty()
-    {
-        return existing;
-    }
-    let Some(src_path) = resolve_and_prepare_dir(data_dir, &dir, att) else {
-        return Vec::new();
+    let (data_dir_owned, dir_owned, att_owned) = (data_dir.to_path_buf(), dir.clone(), att.clone());
+    let lookup = run_blocking_opt("video keyframe cache lookup task failed", move || {
+        if let Some(existing) = read_cached_keyframes(&data_dir_owned, &dir_owned, &att_owned.name)
+            && !existing.is_empty()
+        {
+            return Some(CacheLookup::Hit(existing));
+        }
+        Some(
+            match resolve_and_prepare_dir(&data_dir_owned, &dir_owned, &att_owned) {
+                Some(src_path) => CacheLookup::Miss(src_path),
+                None => CacheLookup::Unavailable,
+            },
+        )
+    })
+    .await;
+    let src_path = match lookup {
+        Some(CacheLookup::Hit(existing)) => return existing,
+        Some(CacheLookup::Miss(src_path)) => src_path,
+        Some(CacheLookup::Unavailable) | None => return Vec::new(),
     };
     let max_frames = MAX_VIDEO_KEYFRAMES.to_string();
     let args = [
@@ -148,7 +180,12 @@ pub(super) async fn extract_video_keyframes_cached(
     {
         return Vec::new();
     }
-    read_cached_keyframes(data_dir, &dir, &att.name).unwrap_or_default()
+    let (data_dir_owned, name_owned) = (data_dir.to_path_buf(), att.name.clone());
+    run_blocking_opt("video keyframe cache read task failed", move || {
+        read_cached_keyframes(&data_dir_owned, &dir, &name_owned)
+    })
+    .await
+    .unwrap_or_default()
 }
 
 fn read_cached_keyframes(
@@ -202,23 +239,53 @@ pub(super) async fn extract_video_audio_cached(
     let dir = cache_dir_for(data_dir, &att.blake3_hex);
     let audio_path = dir.join("track.mp3");
     let audio_name = format!("{}.mp3", att.name);
-    if let Some(existing) = build_cached_attachment(
-        data_dir,
-        &audio_path,
-        "va_",
+    let (data_dir_owned, dir_owned, audio_path_owned, audio_name_owned, att_owned) = (
+        data_dir.to_path_buf(),
+        dir.clone(),
+        audio_path.clone(),
         audio_name.clone(),
-        "audio/mpeg",
-    ) {
-        return Some(existing);
-    }
-    let src_path = resolve_and_prepare_dir(data_dir, &dir, att)?;
+        att.clone(),
+    );
+    let lookup = run_blocking_opt("video audio cache lookup task failed", move || {
+        if let Some(existing) = build_cached_attachment(
+            &data_dir_owned,
+            &audio_path_owned,
+            "va_",
+            audio_name_owned,
+            "audio/mpeg",
+        ) {
+            return Some(CacheLookup::Hit(existing));
+        }
+        Some(
+            match resolve_and_prepare_dir(&data_dir_owned, &dir_owned, &att_owned) {
+                Some(src_path) => CacheLookup::Miss(src_path),
+                None => CacheLookup::Unavailable,
+            },
+        )
+    })
+    .await?;
+    let src_path = match lookup {
+        CacheLookup::Hit(existing) => return Some(existing),
+        CacheLookup::Miss(src_path) => src_path,
+        CacheLookup::Unavailable => return None,
+    };
     let args = [
         "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k", "-fs", "8388608",
     ];
     if !run_ffmpeg_bounded(&src_path, &args, &audio_path, &dir, ffmpeg_sem).await {
         return None;
     }
-    build_cached_attachment(data_dir, &audio_path, "va_", audio_name, "audio/mpeg")
+    let data_dir_owned = data_dir.to_path_buf();
+    run_blocking_opt("video audio cache read task failed", move || {
+        build_cached_attachment(
+            &data_dir_owned,
+            &audio_path,
+            "va_",
+            audio_name,
+            "audio/mpeg",
+        )
+    })
+    .await
 }
 
 #[cfg(all(test, unix))]
