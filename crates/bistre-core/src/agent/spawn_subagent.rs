@@ -213,17 +213,26 @@ fn narrow_subagent_capability(
         Some(cap) => SpendBudgetNarrow::Cap(MoneyMicros::from_micros(cap)),
         None => SpendBudgetNarrow::Inherit,
     };
-    let workspace_roots = args
+    let workspace_roots = match args
         .get("workspace_subpath")
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .map(|sub| {
-            p.workspace_roots.first().map_or_else(
-                || vec![std::path::PathBuf::from(sub)],
-                |r| vec![r.join(sub)],
+    {
+        Some(sub) => {
+            let parent_root = p
+                .workspace_roots
+                .first()
+                .ok_or_else(|| crate::tool_spill::err_path_denied("no_workspace_bound"))?;
+            let confined = bistre_crypto::fs_confinement::resolve_confined_dir(
+                parent_root,
+                std::path::Path::new(sub),
             )
-        });
+            .map_err(|_| crate::tool_spill::err_path_denied("capability_path_denied"))?;
+            Some(vec![confined])
+        }
+        None => None,
+    };
     let req = CapabilityNarrowRequest {
         turn_id: Some(format!("{}:sub:{subagent_id}", p.turn_id)),
         expires_at_ms: Some(expires_at_ms),
@@ -247,9 +256,9 @@ fn settle_subagent_spend(
     helper: &HelperContext<'_, '_>,
     prov_adv: &crate::provider_prefs::ProviderAdvancedPrefs,
     usage: &bistre_protocol::UsageMetrics,
-) {
+) -> MoneyMicros {
     let Some(reservation) = reservation else {
-        return;
+        return MoneyMicros::ZERO;
     };
     let rates = prov_adv.resolve_rates(
         helper.model,
@@ -271,6 +280,7 @@ fn settle_subagent_spend(
             "subagent wallet spend settle failed"
         );
     }
+    cost
 }
 
 /// Scoped per-subagent cancel flag that mirrors the parent flag and triggers on drop
@@ -407,6 +417,7 @@ pub(crate) async fn dispatch_spawn_subagent_with_timeout(
     let fut = async {
         let _cancel_guard = cancel_guard;
         let mut final_text = String::new();
+        let mut cumulative_spent = MoneyMicros::ZERO;
         for step in 0..max_steps {
             if sub_cancel.load(Ordering::SeqCst) {
                 return Err(BistreError::with_detail(
@@ -423,20 +434,22 @@ pub(crate) async fn dispatch_spawn_subagent_with_timeout(
                 .authority()
                 .verify(step_token, services.now_unix_ms())
                 .map_err(BistreError::from)?;
-            if !is_local
-                && step_cap
-                    .claims()
-                    .spend_budget_micros
-                    .is_some_and(|b| b <= MoneyMicros::ZERO)
-            {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::WalletCeilingExceeded,
-                    "capability_budget_exceeded",
-                ));
-            }
             let reservation = if is_local {
                 None
             } else {
+                if step_cap
+                    .claims()
+                    .spend_budget_micros
+                    .is_some_and(|b| b <= MoneyMicros::ZERO)
+                {
+                    return Err(BistreError::with_detail(
+                        DiagnosticKey::WalletCeilingExceeded,
+                        "capability_budget_exceeded",
+                    ));
+                }
+                step_cap
+                    .check_spend_budget(cumulative_spent)
+                    .map_err(BistreError::from)?;
                 let (res, _) = reserve_paid_request(
                     storage,
                     services,
@@ -449,6 +462,14 @@ pub(crate) async fn dispatch_spawn_subagent_with_timeout(
                     SpendPurpose::Helper,
                 )
                 .await?;
+                let projected = MoneyMicros::from_micros(
+                    cumulative_spent
+                        .as_micros()
+                        .saturating_add(res.reserved_micros().as_micros()),
+                );
+                step_cap
+                    .check_spend_budget(projected)
+                    .map_err(BistreError::from)?;
                 Some(res)
             };
             let gen_params = GenerationParams {
@@ -481,12 +502,17 @@ pub(crate) async fn dispatch_spawn_subagent_with_timeout(
             )
             .await?;
 
-            settle_subagent_spend(
+            let step_cost = settle_subagent_spend(
                 reservation,
                 services,
                 &sub_helper,
                 &prov_adv,
                 &outcome.usage,
+            );
+            cumulative_spent = MoneyMicros::from_micros(
+                cumulative_spent
+                    .as_micros()
+                    .saturating_add(step_cost.as_micros()),
             );
 
             if outcome.cancelled || sub_cancel.load(Ordering::SeqCst) {

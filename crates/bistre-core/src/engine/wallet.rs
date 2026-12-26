@@ -14,6 +14,7 @@ use bistre_storage::StorageHandle;
 pub(crate) struct SpendReservation {
     storage: Arc<StorageHandle>,
     id: Option<String>,
+    reserved_micros: MoneyMicros,
 }
 
 impl SpendReservation {
@@ -72,7 +73,13 @@ impl SpendReservation {
         Ok(Self {
             storage: Arc::clone(storage),
             id: Some(id),
+            reserved_micros: estimate,
         })
+    }
+
+    /// Returns the preflight-reserved cost in micro-USD.
+    pub(crate) const fn reserved_micros(&self) -> MoneyMicros {
+        self.reserved_micros
     }
 
     /// Returns the underlying SQLite reservation row ID when still armed.

@@ -94,6 +94,24 @@ impl NetworkHostScope {
         }
     }
 
+    /// Returns the strict intersection of `self` and `other` (never wider than either).
+    #[must_use]
+    pub fn intersect(&self, other: &Self) -> Self {
+        match (self, other) {
+            (Self::DenyAll, _) | (_, Self::DenyAll) => Self::DenyAll,
+            (Self::AnyPublic, scope) | (scope, Self::AnyPublic) => scope.clone().normalized(),
+            (Self::AllowList(a), Self::AllowList(b)) => {
+                let norm_b: BTreeSet<String> =
+                    b.iter().filter_map(|h| Self::normalize_host(h)).collect();
+                let inter = a
+                    .iter()
+                    .filter_map(|h| Self::normalize_host(h))
+                    .filter(|h| norm_b.contains(h));
+                Self::allow_hosts(inter)
+            }
+        }
+    }
+
     fn normalized(self) -> Self {
         match self {
             Self::AllowList(hosts) => Self::allow_hosts(hosts),
@@ -137,6 +155,37 @@ impl ToolScope {
             }
             (Self::AllowList(_) | Self::AllExceptDenied(_), Self::DenyAll)
             | (Self::AllExceptDenied(_), Self::AllowList(_)) => false,
+        }
+    }
+    /// Returns the strict intersection of `self` and `other` (never wider than either).
+    #[must_use]
+    pub fn intersect(&self, other: &Self) -> Self {
+        match (self, other) {
+            (Self::DenyAll, _) | (_, Self::DenyAll) => Self::DenyAll,
+            (Self::AllowList(a), Self::AllowList(b)) => {
+                let inter: BTreeSet<String> = a.intersection(b).cloned().collect();
+                if inter.is_empty() {
+                    Self::DenyAll
+                } else {
+                    Self::AllowList(inter)
+                }
+            }
+            (Self::AllowList(allowed), Self::AllExceptDenied(denied))
+            | (Self::AllExceptDenied(denied), Self::AllowList(allowed)) => {
+                let kept: BTreeSet<String> = allowed
+                    .iter()
+                    .filter(|t| !denied.contains(*t))
+                    .cloned()
+                    .collect();
+                if kept.is_empty() {
+                    Self::DenyAll
+                } else {
+                    Self::AllowList(kept)
+                }
+            }
+            (Self::AllExceptDenied(a), Self::AllExceptDenied(b)) => {
+                Self::AllExceptDenied(a.union(b).cloned().collect())
+            }
         }
     }
 }
@@ -605,6 +654,71 @@ impl CapabilityAuthority {
         self.mint(child_claims)
     }
 
+    /// Reissues an authenticated `existing` token at the current policy revision by taking the
+    /// strict monotonic intersection of `existing` and `fresh_parent` claims.
+    ///
+    /// Fails closed if `existing` has an invalid MAC or is expired, if `fresh_parent` is invalid
+    /// or expired, or if `(thread_id, run_id)` do not match. Never widens any claim beyond
+    /// either `existing` or `fresh_parent`.
+    pub fn reissue_monotonic(
+        &self,
+        existing: &CapabilityToken,
+        fresh_parent: CapabilityClaims,
+        now_ms: i64,
+    ) -> Result<CapabilityToken, CapabilityError> {
+        let expected_mac = self.compute_mac(&existing.claims)?;
+        if blake3::Hash::from(existing.mac) != blake3::Hash::from(expected_mac) {
+            return Err(CapabilityError::InvalidSignature);
+        }
+        let prev = &existing.claims;
+        if now_ms > prev.expires_at_ms {
+            return Err(CapabilityError::Expired {
+                expires_at_ms: prev.expires_at_ms,
+                now_ms,
+            });
+        }
+        validate_reissue_fresh(prev, &fresh_parent, now_ms)?;
+
+        let expires_at_ms = prev.expires_at_ms.min(fresh_parent.expires_at_ms);
+        let trust_preset = prev.trust_preset.strictest(fresh_parent.trust_preset);
+        let read_only = prev.read_only || fresh_parent.read_only;
+        let max_risk_tier = if read_only {
+            ToolRiskTier::Tier0ReadOnly
+        } else if prev.max_risk_tier.as_u8() <= fresh_parent.max_risk_tier.as_u8() {
+            prev.max_risk_tier
+        } else {
+            fresh_parent.max_risk_tier
+        };
+        let workspace_roots = intersect_roots(
+            &prev.workspace_roots,
+            &normalize_roots(&fresh_parent.workspace_roots),
+        );
+        let network_hosts = prev.network_hosts.intersect(&fresh_parent.network_hosts);
+        let tool_scope = prev.tool_scope.intersect(&fresh_parent.tool_scope);
+        let spend_budget_micros = match (prev.spend_budget_micros, fresh_parent.spend_budget_micros)
+        {
+            (None, None) => None,
+            (Some(a), None) | (None, Some(a)) => Some(a),
+            (Some(a), Some(b)) => Some(a.min(b)),
+        };
+
+        self.mint(CapabilityClaims {
+            turn_id: fresh_parent.turn_id,
+            thread_id: prev.thread_id.clone(),
+            run_id: prev.run_id.clone(),
+            issued_at_ms: now_ms,
+            expires_at_ms,
+            policy_revision: self.current_revision(),
+            trust_preset,
+            read_only,
+            max_risk_tier,
+            workspace_roots,
+            network_hosts,
+            tool_scope,
+            spend_budget_micros,
+        })
+    }
+
     fn compute_mac(&self, claims: &CapabilityClaims) -> Result<[u8; 32], CapabilityError> {
         let encoded = serde_json::to_vec(claims).map_err(|_| CapabilityError::InvalidClaims {
             field: "serialization",
@@ -658,6 +772,113 @@ fn has_path_escape(raw: &str) -> bool {
         || raw.replace('\\', "/").split('/').any(|seg| seg == "..")
 }
 
+fn validate_reissue_fresh(
+    prev: &CapabilityClaims,
+    fresh: &CapabilityClaims,
+    now_ms: i64,
+) -> Result<(), CapabilityError> {
+    if fresh.turn_id.trim().is_empty() {
+        return Err(CapabilityError::InvalidClaims { field: "turn_id" });
+    }
+    if fresh.expires_at_ms < fresh.issued_at_ms {
+        return Err(CapabilityError::InvalidClaims {
+            field: "expires_at_ms",
+        });
+    }
+    if now_ms > fresh.expires_at_ms {
+        return Err(CapabilityError::Expired {
+            expires_at_ms: fresh.expires_at_ms,
+            now_ms,
+        });
+    }
+    if fresh.spend_budget_micros.is_some_and(|b| b.as_micros() < 0) {
+        return Err(CapabilityError::InvalidClaims {
+            field: "spend_budget_micros",
+        });
+    }
+    if prev.thread_id != fresh.thread_id || prev.run_id != fresh.run_id {
+        return Err(CapabilityError::ScopeMismatch {
+            expected: format!("{}:{}", prev.thread_id, prev.run_id),
+            actual: format!("{}:{}", fresh.thread_id, fresh.run_id),
+        });
+    }
+    Ok(())
+}
+
+fn intersect_roots(prev: &[PathBuf], fresh: &[PathBuf]) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for a in prev {
+        if fresh.iter().any(|b| path_is_within(a, b)) && !out.iter().any(|e| e == a) {
+            out.push(a.clone());
+        }
+    }
+    for b in fresh {
+        if prev.iter().any(|a| path_is_within(b, a)) && !out.iter().any(|e| e == b) {
+            out.push(b.clone());
+        }
+    }
+    out
+}
+
+fn is_symlink_or_reparse(path: &Path) -> std::io::Result<bool> {
+    let meta = std::fs::symlink_metadata(path)?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+        Ok(meta.file_type().is_symlink()
+            || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(meta.file_type().is_symlink())
+    }
+}
+
+fn verify_canonical_child_root(bound: &Path, norm: &Path) -> Result<PathBuf, CapabilityError> {
+    let widening = || CapabilityError::WideningAttempt {
+        field: "workspace_roots",
+    };
+    let canon_bound = match std::fs::canonicalize(bound) {
+        Ok(c) => normalize_root(&c),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(norm.to_path_buf()),
+        Err(_) => return Err(widening()),
+    };
+    let rel = norm
+        .strip_prefix(bound)
+        .or_else(|_| norm.strip_prefix(&canon_bound))
+        .map_err(|_| widening())?;
+    let mut cur = canon_bound.clone();
+    for comp in rel.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::Normal(seg) => {
+                cur.push(seg);
+                match is_symlink_or_reparse(&cur) {
+                    Ok(false) => {}
+                    Err(err) if err.kind() == std::io::ErrorKind::NotFound => break,
+                    Ok(true) | Err(_) => return Err(widening()),
+                }
+            }
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Err(widening());
+            }
+        }
+    }
+    match std::fs::canonicalize(&cur) {
+        Ok(canon_child) => {
+            let norm_child = normalize_root(&canon_child);
+            if path_is_within(&norm_child, &canon_bound) {
+                Ok(norm_child)
+            } else {
+                Err(widening())
+            }
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(cur),
+        Err(_) => Err(widening()),
+    }
+}
+
 fn narrow_roots(
     parent: &[PathBuf],
     requested: Option<&[PathBuf]>,
@@ -673,13 +894,14 @@ fn narrow_roots(
             });
         }
         let norm = normalize_root(raw);
-        if !parent.iter().any(|bound| path_is_within(&norm, bound)) {
+        let Some(bound) = parent.iter().find(|bound| path_is_within(&norm, bound)) else {
             return Err(CapabilityError::WideningAttempt {
                 field: "workspace_roots",
             });
-        }
-        if !out.iter().any(|existing| existing == &norm) {
-            out.push(norm);
+        };
+        let verified = verify_canonical_child_root(bound, &norm)?;
+        if !out.iter().any(|existing| existing == &verified) {
+            out.push(verified);
         }
     }
     Ok(out)

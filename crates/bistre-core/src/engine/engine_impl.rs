@@ -56,7 +56,7 @@ impl InProcessEngine {
         self.create_assistant(name: String, role_subtitle: String, system_prompt: String, default_mode: ThreadMode, badge_code: String) -> AssistantRecord => self.storage.create_assistant(&name, &role_subtitle, &system_prompt, default_mode, &badge_code);
         self.update_assistant(assistant_id: String, patch: AssistantPatch) -> AssistantRecord => self.storage.update_assistant(assistant_id, patch);
         self.delete_thread(thread_id: String) -> () => self.delete_thread_inner(thread_id).await;
-        self.update_thread(thread_id: String, patch: ThreadPatch) -> ThreadSummary => { let ws = patch.workspace_id.is_some(); let updated = self.storage.update_thread(thread_id, patch)?; if ws { self.revoke_approvals(); } Ok(updated) };
+        self.update_thread(thread_id: String, patch: ThreadPatch) -> ThreadSummary => { let revoke = patch.workspace_id.is_some() || patch.mode.is_some(); let updated = self.storage.update_thread(thread_id, patch)?; if revoke { self.revoke_approvals(); } Ok(updated) };
         self.move_threads_to_project_batch(thread_ids: Vec<String>, project_id: Option<String>) -> u32 => { let moved = self.storage.move_threads_to_project_batch(thread_ids, project_id)?; if moved > 0 { self.revoke_approvals(); } Ok(moved) };
         self.set_threads_pinned_batch(thread_ids: Vec<String>, is_pinned: bool) -> u32 => self.storage.set_threads_pinned_batch(thread_ids, is_pinned);
         self.delete_threads_batch(thread_ids: Vec<String>) -> u32 => self.delete_threads_batch_inner(thread_ids).await;
