@@ -132,40 +132,40 @@ pub trait BinaryIpcFrame: Sized {
 
 /// Safe, bounds-checked little-endian binary writer appending into a reusable `Vec<u8>`.
 #[derive(Debug)]
-pub(crate) struct BinWriter<'a> {
+pub struct BinWriter<'a> {
     buf: &'a mut Vec<u8>,
 }
 
 impl<'a> BinWriter<'a> {
-    pub(crate) const fn new(buf: &'a mut Vec<u8>) -> Self {
+    pub const fn new(buf: &'a mut Vec<u8>) -> Self {
         Self { buf }
     }
 
-    pub(crate) fn write_u8(&mut self, v: u8) {
+    pub fn write_u8(&mut self, v: u8) {
         self.buf.push(v);
     }
 
-    pub(crate) fn write_bool(&mut self, v: bool) {
+    pub fn write_bool(&mut self, v: bool) {
         self.buf.push(u8::from(v));
     }
 
-    pub(crate) fn write_u32(&mut self, v: u32) {
+    pub fn write_u32(&mut self, v: u32) {
         self.buf.extend_from_slice(&v.to_le_bytes());
     }
 
-    pub(crate) fn write_i32(&mut self, v: i32) {
+    pub fn write_i32(&mut self, v: i32) {
         self.buf.extend_from_slice(&v.to_le_bytes());
     }
 
-    pub(crate) fn write_u64(&mut self, v: u64) {
+    pub fn write_u64(&mut self, v: u64) {
         self.buf.extend_from_slice(&v.to_le_bytes());
     }
 
-    pub(crate) fn write_i64(&mut self, v: i64) {
+    pub fn write_i64(&mut self, v: i64) {
         self.buf.extend_from_slice(&v.to_le_bytes());
     }
 
-    pub(crate) fn write_bytes(&mut self, bytes: &[u8]) -> BistreResult<()> {
+    pub fn write_bytes(&mut self, bytes: &[u8]) -> BistreResult<()> {
         let len = u32::try_from(bytes.len())
             .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "ipc_frame_len"))?;
         self.write_u32(len);
@@ -173,11 +173,11 @@ impl<'a> BinWriter<'a> {
         Ok(())
     }
 
-    pub(crate) fn write_str(&mut self, s: &str) -> BistreResult<()> {
+    pub fn write_str(&mut self, s: &str) -> BistreResult<()> {
         self.write_bytes(s.as_bytes())
     }
 
-    pub(crate) fn write_opt_str(&mut self, opt: Option<&str>) -> BistreResult<()> {
+    pub fn write_opt_str(&mut self, opt: Option<&str>) -> BistreResult<()> {
         if let Some(s) = opt {
             self.write_u8(1);
             self.write_str(s)
@@ -187,11 +187,21 @@ impl<'a> BinWriter<'a> {
         }
     }
 
-    pub(crate) fn write_opt_u32(&mut self, opt: Option<u32>) {
+    pub fn write_opt_u32(&mut self, opt: Option<u32>) {
         match opt {
             Some(v) => {
                 self.write_u8(1);
                 self.write_u32(v);
+            }
+            None => self.write_u8(0),
+        }
+    }
+
+    pub fn write_opt_u64(&mut self, opt: Option<u64>) {
+        match opt {
+            Some(v) => {
+                self.write_u8(1);
+                self.write_u64(v);
             }
             None => self.write_u8(0),
         }

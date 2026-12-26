@@ -162,24 +162,31 @@ class ClipboardAttachments {
           png == other.png;
 }
 
-/// Event frame pushed to Flutter: hot 16 ms text/thinking deltas bypass JSON encoding.
-/// `kind`: `0` = delta, `1` = thinking, `2` = json (`text` holds serialized `EngineEvent`), `3` = lagged.
+/// Event frame pushed to Flutter: hot 16 ms text/thinking deltas and hot engine events bypass JSON encoding.
+/// `kind`: `0` = delta, `1` = thinking, `2` = json (`text` holds serialized `EngineEvent`),
+/// `3` = lagged, `4` = binary (`payload` holds compact little-endian hot `EngineEvent`).
 class EventFrame {
   const EventFrame({
     required this.kind,
     required this.threadId,
     required this.nodeId,
     required this.text,
+    this.payload,
   });
 
   final int kind;
   final String threadId;
   final String nodeId;
   final String text;
+  final Uint8List? payload;
 
   @override
   int get hashCode =>
-      kind.hashCode ^ threadId.hashCode ^ nodeId.hashCode ^ text.hashCode;
+      kind.hashCode ^
+      threadId.hashCode ^
+      nodeId.hashCode ^
+      text.hashCode ^
+      payload.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -189,7 +196,8 @@ class EventFrame {
           kind == other.kind &&
           threadId == other.threadId &&
           nodeId == other.nodeId &&
-          text == other.text;
+          text == other.text &&
+          payload == other.payload;
 }
 
 /// Thin direct `dart:ffi` wrapper around `libbistre_ffi`.
@@ -718,6 +726,15 @@ class BistreNativeBridge {
   }
 
   static EventFrame _decodeEventFrame(int kind, Uint8List bytes) {
+    if (kind == 4) {
+      return EventFrame(
+        kind: 4,
+        threadId: '',
+        nodeId: '',
+        text: '',
+        payload: bytes,
+      );
+    }
     if (bytes.length < 8) {
       return EventFrame(kind: kind, threadId: '', nodeId: '', text: '');
     }

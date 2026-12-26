@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
+import 'bin_reader.dart';
 import 'engine_events.dart';
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
@@ -11,6 +13,146 @@ typedef _EvtDecoder = BistreEvent Function(
   Map<String, Object?> m,
   EventEnvelope env,
 );
+
+/// Decodes compact little-endian binary `EventFrame` (`kind = 4`) payloads for
+/// the 9 hot non-delta `EngineEvent` variants without intermediate JSON maps.
+BistreEvent decodeEngineEventBin(Uint8List bytes) {
+  final r = BinReader(bytes)..expectVersion(1);
+  final opcode = r.readU8();
+  final env = (seq: _readOptU64(r), epoch: _readOptU64(r));
+  final event = switch (opcode) {
+    1 => RunStartedEvent(
+      threadId: r.readString(),
+      nodeId: r.readString(),
+      envelope: env,
+    ),
+    2 => _readRunFinished(r, env),
+    3 => NodeCommittedEvent(_readProjectedNode(r), envelope: env),
+    4 => _readToolExecutionUpdated(r, env),
+    5 => DiagnosticRaisedEvent(
+      key: r.readString(),
+      detailCode: r.readOptString(),
+      envelope: env,
+    ),
+    6 => DraftSavedEvent(
+      threadId: r.readString(),
+      updatedAtMs: r.readI64(),
+      envelope: env,
+    ),
+    7 => SteeringQueueChangedEvent(
+      threadId: r.readString(),
+      pendingCount: r.readU32(),
+      envelope: env,
+    ),
+    8 => ContextStateInvalidatedEvent(
+      threadId: r.readOptString(),
+      domain: r.readString(),
+      envelope: env,
+    ),
+    9 => EventStreamRestoredEvent(envelope: env),
+    _ => throw const FormatException('binary_event_opcode'),
+  };
+  r.finish();
+  return event;
+}
+
+int? _readOptU64(BinReader r) => switch (r.readU8()) {
+  0 => null,
+  1 => r.readU64(),
+  _ => throw const FormatException('binary_opt_u64_tag'),
+};
+
+RunFinishedEvent _readRunFinished(BinReader r, EventEnvelope env) {
+  final threadId = r.readString();
+  final nodeId = r.readString();
+  final flags = r.readU8();
+  if ((flags & ~0x03) != 0) {
+    throw const FormatException('binary_run_finished_flags');
+  }
+  return RunFinishedEvent(
+    threadId: threadId,
+    nodeId: nodeId,
+    cancelled: (flags & 0x01) != 0,
+    failed: (flags & 0x02) != 0,
+    envelope: env,
+  );
+}
+
+String _readRiskTier(BinReader r) => switch (r.readU8()) {
+  0 => 'tier0_read_only',
+  1 => 'tier1_reversible_edit',
+  2 => 'tier2_external_side_effect',
+  3 => 'tier3_blocked',
+  _ => throw const FormatException('binary_risk_tier'),
+};
+
+ToolExecutionUpdatedEvent _readToolExecutionUpdated(
+  BinReader r,
+  EventEnvelope env,
+) => ToolExecutionUpdatedEvent(
+  threadId: r.readString(),
+  runId: r.readString(),
+  callId: r.readString(),
+  toolName: r.readString(),
+  argumentsJson: r.readString(),
+  riskTier: _readRiskTier(r),
+  status: r.readString(),
+  summary: r.readString(),
+  outputText: r.readString(),
+  diffText: r.readOptString(),
+  checkpointId: r.readOptString(),
+  durationMs: r.readI64(),
+  envelope: env,
+);
+
+EngineNode _readProjectedNode(BinReader r) {
+  final id = r.readString();
+  final threadId = r.readString();
+  final parentId = r.readOptString();
+  final role = r.readString();
+  final content = r.readString();
+  final providerMetaJson = r.readOptString();
+  final createdAtMs = r.readI64();
+  final attCount = r.readLen();
+  final attachments = attCount == 0
+      ? const <EngineNodeAttachment>[]
+      : List<EngineNodeAttachment>.generate(
+          attCount,
+          (_) => EngineNodeAttachment(
+            name: r.readString(),
+            mimeType: r.readString(),
+            sizeBytes: r.readU64(),
+            blobRelPath: r.readString(),
+          ),
+          growable: false,
+        );
+  final chipCount = r.readLen();
+  final contextChips = chipCount == 0
+      ? const <EngineContextChip>[]
+      : List<EngineContextChip>.generate(
+          chipCount,
+          (_) => EngineContextChip(
+            kind: r.readString(),
+            target: r.readString(),
+            label: r.readString(),
+            truncated: r.readBool(),
+          ),
+          growable: false,
+        );
+  return EngineNode(
+    id: id,
+    threadId: threadId,
+    parentId: parentId,
+    role: role,
+    content: content,
+    providerMetaJson: providerMetaJson,
+    createdAtMs: createdAtMs,
+    attachments: attachments,
+    contextChips: contextChips,
+    interrupted: r.readBool(),
+    truncated: r.readBool(),
+  );
+}
 
 /// Decodes JSON `EngineEvent` payloads into typed [BistreEvent] variants.
 BistreEvent decodeEngineEventJson(Map<String, Object?> m) {

@@ -41,6 +41,7 @@ fn static_provider_descriptors_presets_and_endpoints_are_valid_json() -> TestRes
         thread_id: "t1".to_owned(),
         node_id: "n1".to_owned(),
         text: "hello".to_owned(),
+        payload: Vec::new(),
     };
     assert_eq!(frame.kind, 0);
     Ok(())

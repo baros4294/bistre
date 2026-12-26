@@ -15,6 +15,7 @@ use crate::state::{
 
 mod action_stream;
 mod display_frame;
+mod event_bin;
 mod projection;
 pub mod runtime_handler;
 mod shell_state;
@@ -27,14 +28,14 @@ pub use display_frame::{
     stream_projector_create, stream_projector_destroy, stream_projector_push_bin,
     stream_projector_reset,
 };
+#[cfg(test)]
+pub(crate) use projection::project_node_json;
 #[cfg(any(
     all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")),
     test
 ))]
 pub(crate) use projection::project_nodes_to_json;
-pub(crate) use projection::{
-    needs_ui_projection, project_agent_run_json, project_node_json, project_ui_response,
-};
+pub(crate) use projection::{needs_ui_projection, project_agent_run_json, project_ui_response};
 pub use shell_state::{
     shell_reducer_create, shell_reducer_destroy, shell_reducer_dispatch_bin,
     shell_reducer_snapshot_bin,
@@ -45,14 +46,16 @@ pub(crate) use stream::{
     buffer_deltas_with, buffer_thinking_with, encode_event_frame, flush_pending_with,
 };
 
-/// Event frame pushed to Flutter: hot 16 ms text/thinking deltas bypass JSON encoding.
-/// `kind`: `0` = delta, `1` = thinking, `2` = json (`text` holds serialized `EngineEvent`), `3` = lagged.
+/// Event frame pushed to Flutter: hot 16 ms text/thinking deltas and hot engine events bypass JSON encoding.
+/// `kind`: `0` = delta, `1` = thinking, `2` = json (`text` holds serialized `EngineEvent`),
+/// `3` = lagged, `4` = binary (`payload` holds compact little-endian hot `EngineEvent`).
 #[derive(Debug, Clone)]
 pub struct EventFrame {
     pub kind: u8,
     pub thread_id: String,
     pub node_id: String,
     pub text: String,
+    pub payload: Vec<u8>,
 }
 
 impl EventFrame {
@@ -62,6 +65,7 @@ impl EventFrame {
             thread_id,
             node_id,
             text: text_delta,
+            payload: Vec::new(),
         }
     }
 
@@ -71,6 +75,7 @@ impl EventFrame {
             thread_id,
             node_id,
             text: delta,
+            payload: Vec::new(),
         }
     }
 
@@ -80,6 +85,7 @@ impl EventFrame {
             thread_id: String::new(),
             node_id: String::new(),
             text: payload,
+            payload: Vec::new(),
         }
     }
 
@@ -89,6 +95,17 @@ impl EventFrame {
             thread_id: String::new(),
             node_id: String::new(),
             text: String::new(),
+            payload: Vec::new(),
+        }
+    }
+
+    pub(crate) const fn binary(payload: Vec<u8>) -> Self {
+        Self {
+            kind: 4,
+            thread_id: String::new(),
+            node_id: String::new(),
+            text: String::new(),
+            payload,
         }
     }
 }
