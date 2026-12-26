@@ -94,6 +94,7 @@ struct PendingApprovalGuard<'a, 'b> {
     events_tx: &'a broadcast::Sender<EngineEvent>,
     power: &'a crate::power::PowerCoordinator,
     run_stepper: Option<&'a LiveRunStepper<'b>>,
+    approval_stop_flag: &'a Arc<AtomicBool>,
     key: Option<crate::agent_approvals::ApprovalKey>,
     entered_waiting: bool,
 }
@@ -122,7 +123,8 @@ impl Drop for PendingApprovalGuard<'_, '_> {
         if self.entered_waiting {
             self.entered_waiting = false;
             if let Some(stepper) = self.run_stepper {
-                stepper.step_event(RunEvent::ToolApprovalResolved { cancelled: false });
+                let cancelled = self.approval_stop_flag.load(Ordering::SeqCst);
+                stepper.step_event(RunEvent::ToolApprovalResolved { cancelled });
             }
             let status = self.power.status();
             emit(self.events_tx, EngineEvent::PowerStatusChanged { status });
@@ -157,6 +159,7 @@ async fn authorize_tool_call<'a>(
     services: &StreamServices,
     events_tx: &broadcast::Sender<EngineEvent>,
     cancel_flag: &Arc<AtomicBool>,
+    approval_stop_flag: &Arc<AtomicBool>,
     catalog: &'a ActiveToolCatalog,
     thread_id: &str,
     run_id: &str,
@@ -252,6 +255,7 @@ async fn authorize_tool_call<'a>(
                 events_tx,
                 power: &services.power,
                 run_stepper,
+                approval_stop_flag,
                 key: Some(key),
                 entered_waiting: false,
             };
@@ -267,7 +271,8 @@ async fn authorize_tool_call<'a>(
                 wait_for_decision(rx, cancel_flag, &services.wake).await
             };
             cancelled |= cancelled_while_waiting;
-            let resolved_cancelled = cancelled || response.decision == ToolApprovalDecision::Stop;
+            let resolved_cancelled = response.decision == ToolApprovalDecision::Stop
+                || approval_stop_flag.load(Ordering::SeqCst);
             pending_guard.resolve(resolved_cancelled);
             match response.decision {
                 ToolApprovalDecision::ApproveOnce | ToolApprovalDecision::ApproveForThread => {
@@ -292,6 +297,7 @@ async fn authorize_tool_call<'a>(
                     let base =
                         if is_stop {
                             crate::providers::trigger_cancel(cancel_flag);
+                            crate::providers::trigger_cancel(approval_stop_flag);
                             cancelled = true;
                             "Run stopped by user at this tool call."
                         } else if cancelled {
@@ -410,6 +416,7 @@ pub(crate) async fn execute_subagent_tool_batch(
             services,
             events_tx,
             cancel_flag,
+            helper.approval_stop_flag,
             catalog,
             thread_id,
             run_id,
@@ -646,6 +653,7 @@ pub(crate) async fn execute_tool_batch(
             services,
             events_tx,
             cancel_flag,
+            helper.approval_stop_flag,
             catalog,
             thread_id,
             run_id,
@@ -829,6 +837,7 @@ pub(crate) async fn execute_tool_batch(
                 i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
             )
         };
+        cancelled |= cancel_flag.load(Ordering::SeqCst);
         let (step_id, replay_safe) = (pre_dispatch.step_id, pre_dispatch.replay_safe);
 
         let settle_step = |status: &str, output_json: Value| {
