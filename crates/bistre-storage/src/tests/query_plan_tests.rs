@@ -1071,3 +1071,31 @@ fn harness_prompt_split_queries_use_indexes() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn background_tasks_split_queries_use_indexes() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("split_bg.sqlite"))?;
+    let conn = storage.open_reader()?;
+
+    let by_thread = explain_plan(
+        &conn,
+        bg_tasks::LIST_BG_TASKS_BY_THREAD_SQL,
+        params!["t-bg-001", 50_i64],
+    )?;
+    assert!(
+        by_thread
+            .iter()
+            .any(|l| l.contains("SEARCH background_tasks USING INDEX idx_bg_tasks_thread_started"))
+            && !by_thread.iter().any(|l| l.contains("TEMP B-TREE")),
+        "list_background_tasks(by_thread) plan: {by_thread:?}"
+    );
+
+    let all = explain_plan(&conn, bg_tasks::LIST_BG_TASKS_ALL_SQL, params![50_i64])?;
+    assert!(
+        all.iter().any(|l| l.contains("idx_bg_tasks_started"))
+            && !all.iter().any(|l| l.contains("TEMP B-TREE")),
+        "list_background_tasks(all) plan: {all:?}"
+    );
+    Ok(())
+}
