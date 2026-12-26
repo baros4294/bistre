@@ -100,10 +100,11 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
-        <!-- Defer non-Frame-1 Impeller shader compilation off the cold-start critical path. -->
+        <!-- Use Skia OpenGL ES so Frame 1 avoids Impeller's eager ~45-shader GLES compilation
+             (ImpellerLazyShaderInitialization is a no-op in Flutter 3.50.1). -->
         <meta-data
-            android:name="io.flutter.embedding.android.ImpellerLazyShaderInitialization"
-            android:value="true" />
+            android:name="io.flutter.embedding.android.EnableImpeller"
+            android:value="false" />
     </application>
     <queries>
         <intent>

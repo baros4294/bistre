@@ -164,7 +164,7 @@ fi
 "$adb_bin" shell settings put global animator_duration_scale 0 >/dev/null 2>&1 || true
 
 if command -v unzip >/dev/null 2>&1; then
-  if ! unzip -l "$apk" | grep -q 'assets/dexopt/baseline.prof'; then
+  if ! unzip -l "$apk" | grep 'assets/dexopt/baseline.prof' >/dev/null; then
     echo "ERROR: APK '${apk}' is missing assets/dexopt/baseline.prof" >&2
     exit 1
   fi
@@ -202,6 +202,7 @@ fi
 
 cold_start_samples=()
 pss_kb_samples=()
+diag_log_traces=()
 for ((run = 1; run <= perf_runs; run++)); do
   "$adb_bin" shell am force-stop dev.bistre.app || true
   "$adb_bin" logcat -c >/dev/null 2>&1 || true
@@ -216,10 +217,13 @@ for ((run = 1; run <= perf_runs; run++)); do
     exit 1
   fi
   cold_start_samples+=("$total_ms")
-  perf_trace="$("$adb_bin" logcat -d 2>/dev/null | grep -E '\[BISTRE_PERF\]|Displayed dev\.bistre\.app/' | tail -n 6 || true)"
+  raw_logcat="$("$adb_bin" logcat -d 2>/dev/null || true)"
+  perf_trace="$(printf '%s\n' "$raw_logcat" | grep -E '\[BISTRE_PERF\]|Displayed dev\.bistre\.app/' | tail -n 6 || true)"
   if [ -n "$perf_trace" ]; then
     printf '[run %s/%s] trace:\n%s\n' "$run" "$perf_runs" "$perf_trace"
   fi
+  diag_trace="$(printf '%s\n' "$raw_logcat" | grep -E 'flutter|Impeller|Vulkan|EGL|SurfaceControl|Displayed|BISTRE_PERF' | tail -n 60 || true)"
+  diag_log_traces+=("$diag_trace")
 
   sleep "$settle_secs"
   mem_out="$("$adb_bin" shell dumpsys meminfo dev.bistre.app 2>&1 || true)"
@@ -268,5 +272,11 @@ if [ "$median_pss_kb" -gt "$idle_pss_hard_fail_kb" ]; then
   failures=$((failures + 1))
 fi
 if [ "$failures" -gt 0 ]; then
+  echo "Diagnostic Android logcat (flutter|Impeller|Vulkan|EGL|SurfaceControl|Displayed|BISTRE_PERF):" >&2
+  for ((idx = 0; idx < ${#diag_log_traces[@]}; idx++)); do
+    if [ -n "${diag_log_traces[$idx]}" ]; then
+      printf '[run %s/%s] diagnostic logcat:\n%s\n' "$((idx + 1))" "$perf_runs" "${diag_log_traces[$idx]}" >&2
+    fi
+  done
   exit 1
 fi

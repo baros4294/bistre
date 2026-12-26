@@ -449,7 +449,7 @@ class MainActivityTest {
     }
 
     @Test
-    fun coldStartGuardsEnableLazyImpellerEarlyFlutterLoaderAndSkipPluginReflection() {
+    fun coldStartGuardsEnableSkiaOpenGlesEarlyFlutterLoaderAndSkipPluginReflection() {
         assertTrue(
             "Application must be BistreApplication to pre-initialize FlutterLoader before MainActivity",
             app is BistreApplication,
@@ -461,17 +461,17 @@ class MainActivityTest {
         val metaData = appInfo.metaData
         assertNotNull("Application manifest metadata must be present", metaData)
         assertTrue(
-            "ImpellerLazyShaderInitialization must be declared to defer non-Frame-1 shader compilation",
-            metaData!!.containsKey("io.flutter.embedding.android.ImpellerLazyShaderInitialization"),
+            "EnableImpeller must be declared to avoid Impeller's eager ~45-shader Frame 1 compilation",
+            metaData!!.containsKey("io.flutter.embedding.android.EnableImpeller"),
         )
         assertEquals(
-            "ImpellerLazyShaderInitialization must be true on the cold-start critical path",
-            true,
-            metaData.getBoolean("io.flutter.embedding.android.ImpellerLazyShaderInitialization", false),
+            "EnableImpeller must be false so Skia OpenGL ES compiles only Frame 1's solid canvas before Displayed",
+            false,
+            metaData.getBoolean("io.flutter.embedding.android.EnableImpeller", true),
         )
         assertFalse(
-            "EnableImpeller must not be forced off (Skia OpenGL ES regressed Android cold start and PSS)",
-            metaData.containsKey("io.flutter.embedding.android.EnableImpeller"),
+            "Dead ImpellerLazyShaderInitialization flag (no-op in Flutter 3.50.1) must not be declared",
+            metaData.containsKey("io.flutter.embedding.android.ImpellerLazyShaderInitialization"),
         )
 
         val initCalls = AtomicInteger(0)

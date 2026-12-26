@@ -947,6 +947,8 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
                 "    print('LaunchState: COLD')\n"
                 "    print('TotalTime: 510')\n"
                 "elif args == ['logcat', '-d']:\n"
+                "    print('I/EGL     : eglInitialize complete')\n"
+                "    print('I/Impeller: Using the Impeller rendering backend (OpenGLES).')\n"
                 "    print('I/flutter : [BISTRE_PERF] first_frame_ms=42 rss_bytes=10485760')\n"
                 "    print('I/ActivityTaskManager: Displayed dev.bistre.app/dev.bistre.bistre_app.MainActivity: +510ms')\n"
                 "elif args[:3] == ['shell', 'dumpsys', 'meminfo']:\n"
@@ -979,6 +981,21 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             self.assertIn("first_frame_ms=42", proc.stdout)
             self.assertIn("Displayed dev.bistre.app/", proc.stdout)
             self.assertIn("cold_start=510ms", proc.stdout)
+            self.assertNotIn("Diagnostic Android logcat", proc.stderr)
+
+            fail_env = {**env, "ANDROID_COLD_START_HARD_FAIL_MS": "400"}
+            fail_proc = subprocess.run(
+                ["bash", str(script), str(apk_path)],
+                env=fail_env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            self.assertNotEqual(fail_proc.returncode, 0)
+            self.assertIn("Diagnostic Android logcat", fail_proc.stderr)
+            self.assertIn("eglInitialize complete", fail_proc.stderr)
+            self.assertIn("Impeller rendering backend", fail_proc.stderr)
 
     def test_android_proguard_rules_preserve_jni_and_flutter_entrypoints(self) -> None:
         rules = (
