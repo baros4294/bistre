@@ -104,11 +104,13 @@ Widget buildRewindTurnRow(
   BistreLocalizationController l,
   RewindTurnEntry entry,
   bool selected,
-  VoidCallback? onTap,
-) {
+  VoidCallback? onTap, {
+  int? fileCountOverride,
+}) {
   final accent = selected ? t.accentBrass : t.inkMuted;
-  final filesLabel = entry.fileCount > 0
-      ? l.t(L10nKey.rewindFilesCount, {'count': '${entry.fileCount}'})
+  final count = fileCountOverride ?? entry.fileCount;
+  final filesLabel = count > 0
+      ? l.t(L10nKey.rewindFilesCount, {'count': '$count'})
       : null;
   final selectedFill = BistreHsv.blendOver(
     t.accentBrass.withValues(alpha: t.isDark ? 0.16 : 0.09),
@@ -120,12 +122,20 @@ Widget buildRewindTurnRow(
       semanticsLabel: joinSemanticsLabel(entry.summary, filesLabel),
       selected: selected,
       builder: (_, hov, _) => bistrePanel(
-        selected ? selectedFill : (hov ? t.hoverTint : t.bgSurface),
+        selected ? selectedFill : (hov ? t.hoverTint : t.bgElevated),
         radius: BistreRadius.card,
         border: selected ? t.accentBrass : t.borderHairline,
         child: BistreSpacing.xy(10, 8).pad(
           bistreRow(
             [
+              if (selected)
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: t.accentBrass,
+                    borderRadius: BistreRadius.full,
+                  ),
+                  child: const SizedBox(width: 3, height: 16),
+                ),
               BistreUiIcon.rewind.glyph(13, accent),
               InkText.compact(
                 entry.summary,

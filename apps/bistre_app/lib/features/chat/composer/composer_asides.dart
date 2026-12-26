@@ -198,7 +198,8 @@ Widget _sideAnswerHeaderRow(
   String? answer,
 ) => BistrePanelHeader(
   title: l10n.t(L10nKey.composerSideTitle),
-  leading: const BistreIcon.accent(BistreUiIcon.chat, size: 13),
+  role: InkTextRole.titleMedium,
+  leading: const BistreIcon.accent(BistreUiIcon.chat, size: 15),
   badge: answer == null
       ? null
       : BistreIconButton(
@@ -264,9 +265,10 @@ class _SideAnswerCard extends StatelessWidget {
     );
     final content = bistreColumn([
       _sideAnswerHeaderRow(l10n, ctrl, answer),
-      InkText.caption(
+      InkText.compact(
         ctrl.sideQuestion,
         color: theme.inkSecondary,
+        fontWeight: FontWeight.w500,
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
       ),

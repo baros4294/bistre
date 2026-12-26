@@ -428,32 +428,64 @@ void _seedSubagentRunsAndTranscript(GalleryGateway gw) {
 
 void _seedCheckpoints(GalleryGateway gw) {
   final now = galleryClock().millisecondsSinceEpoch;
-  gw.on<List<EngineCheckpoint>>(
-    'listCheckpoints',
-    (_) => <EngineCheckpoint>[
-      EngineCheckpoint(
-        id: 'cp-1',
-        threadId: 't-1',
-        filePath: 'crates/bistre-storage/src/wal.rs',
-        preHashBlake3: 'a1b2c3d4e5f6',
-        postHashBlake3: 'f6e5d4c3b2a1',
-        createdAtMs: now - 180000,
-        preImageBytes: 4210,
-        runId: 'run-1',
-        nodeId: 'n-2b',
-      ),
-      EngineCheckpoint(
-        id: 'cp-2',
-        threadId: 't-1',
-        filePath: 'crates/bistre-core/src/engine/engine_runs.rs',
-        preHashBlake3: '112233445566',
-        postHashBlake3: '665544332211',
-        createdAtMs: now - 90000,
-        preImageBytes: 8192,
-        runId: 'run-1',
-        nodeId: 'n-2b',
-      ),
-    ],
+  final seeded = <EngineCheckpoint>[
+    EngineCheckpoint(
+      id: 'cp-1',
+      threadId: 't-1',
+      filePath: 'crates/bistre-storage/src/wal.rs',
+      preHashBlake3: 'a1b2c3d4e5f6',
+      postHashBlake3: 'f6e5d4c3b2a1',
+      createdAtMs: now - 180000,
+      preImageBytes: 4210,
+      runId: 'run-1',
+      nodeId: 'n-2b',
+    ),
+    EngineCheckpoint(
+      id: 'cp-2',
+      threadId: 't-1',
+      filePath: 'crates/bistre-core/src/engine/engine_runs.rs',
+      preHashBlake3: '112233445566',
+      postHashBlake3: '665544332211',
+      createdAtMs: now - 90000,
+      preImageBytes: 8192,
+      runId: 'run-1',
+      nodeId: 'n-2b',
+    ),
+  ];
+  const diffsByPath = <String, String>{
+    'crates/bistre-storage/src/wal.rs':
+        '--- a/crates/bistre-storage/src/wal.rs\n'
+        '+++ b/crates/bistre-storage/src/wal.rs\n'
+        '@@ -41,5 +41,6 @@\n'
+        ' pub fn configure_wal(conn: &Connection) -> Result<()> {\n'
+        '-    conn.pragma_update(None, "synchronous", "FULL")?;\n'
+        '+    conn.pragma_update(None, "synchronous", "NORMAL")?;\n'
+        '+    conn.pragma_update(None, "wal_autocheckpoint", 1000)?;\n'
+        '     Ok(())\n'
+        ' }\n',
+    'crates/bistre-core/src/engine/engine_runs.rs':
+        '--- a/crates/bistre-core/src/engine/engine_runs.rs\n'
+        '+++ b/crates/bistre-core/src/engine/engine_runs.rs\n'
+        '@@ -112,4 +112,5 @@\n'
+        ' pub async fn checkpoint_after_turn(actor: &WalActor) -> Result<()> {\n'
+        '-    actor.truncate_blocking().await?;\n'
+        '+    actor.checkpoint_passive().await?;\n'
+        '     Ok(())\n'
+        ' }\n',
+  };
+  gw.on<List<EngineCheckpoint>>('listCheckpoints', (_) => seeded);
+  gw.on<EngineRewindPreview>(
+    'previewRewind',
+    (_) => EngineRewindPreview(
+      files: <EngineRewindFilePreview>[
+        for (final cp in seeded)
+          EngineRewindFilePreview(
+            filePath: cp.filePath,
+            action: EngineRewindFileAction.restore,
+            diffText: diffsByPath[cp.filePath] ?? '',
+          ),
+      ],
+    ),
   );
 }
 

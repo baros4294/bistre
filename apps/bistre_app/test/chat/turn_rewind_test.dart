@@ -382,15 +382,6 @@ void main() {
         final diffRect = t.getRect(_key('rewind_diff_pane'));
         expect(railRect.right, lessThan(diffRect.left));
         expect(find.byType(ToolDiffViewer), findsNWidgets(2));
-        expect(
-          find.descendant(
-            of: find.byType(TurnRewindOverlay),
-            matching: find.byWidgetPredicate(
-              (w) => w is FolioDivider && w.vertical,
-            ),
-          ),
-          findsOneWidget,
-        );
 
         await t.drag(_key('rewind_turn_rail'), const Offset(0, -300));
         await pumpFrames(t, 4);

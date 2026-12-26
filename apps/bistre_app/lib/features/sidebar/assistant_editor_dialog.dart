@@ -4,7 +4,9 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_dropdown.dart';
+import '../../design/controls/bistre_interactive.dart';
 import '../../design/controls/bistre_status_mark.dart';
+import '../../design/motion/disclosure_reveal.dart';
 import '../../design/overlays/bistre_modal_dialog.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
@@ -59,11 +61,17 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
     (_) => FocusNode(),
   );
   late String _providerId = _initialProviderId();
+  late bool _samplingExpanded = _hasCustomSampling;
   bool _saving = false;
   bool _saveFailed = false;
   bool _showValidation = false;
 
   bool get _isEdit => widget.initial != null;
+
+  bool get _hasCustomSampling =>
+      _temp.text.trim().isNotEmpty ||
+      _maxTokens.text.trim().isNotEmpty ||
+      _topP.text.trim().isNotEmpty;
 
   String _initialProviderId() {
     final saved = widget.initial?.defaultProviderId ?? '';
@@ -157,7 +165,10 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
     final (tokensOk, maxTokens) = _parsePositiveInt(_maxTokens.text);
     final (topPOk, topPMilli) = _parseDecimalMilli(_topP.text, 1.0);
     if (!nameOk || !tempOk || !tokensOk || !topPOk) {
-      setState(() => _showValidation = true);
+      setState(() {
+        _showValidation = true;
+        if (!tempOk || !tokensOk || !topPOk) _samplingExpanded = true;
+      });
       final invalidIdx = !nameOk
           ? 0
           : !tempOk
@@ -367,6 +378,7 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
           key: const Key('assistant_editor_provider_dropdown'),
           expand: true,
           alignStart: true,
+          formField: true,
           semanticsLabel: l10n.t(L10nKey.settingsAssistantsDefaultProvider),
           options: providerOptions,
           selected: _providerId,
@@ -391,13 +403,80 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
           providerId: _providerId,
           textController: _model,
           focusNode: _focus[3],
+          formField: true,
           placeholder: l10n.t(L10nKey.settingsAssistantsUseGlobalDefault),
           semanticsLabel: l10n.t(L10nKey.settingsAssistantsDefaultModel),
           onSelectedModel: (_) => setState(() {}),
         ),
       ], spacing: BistreSpacing.s4),
-      _buildSamplingFields(theme, l10n),
+      const FolioDivider(),
+      _buildSamplingDisclosure(theme, l10n),
     ], spacing: BistreSpacing.s12);
+  }
+
+  Widget _buildSamplingDisclosure(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+  ) {
+    final hasCustom = _hasCustomSampling;
+    final toggleLabel = l10n.t(L10nKey.settingsAssistantsSamplingSection);
+    final summaryPill = hasCustom
+        ? bistrePanel(
+            BistreHsv.blendOver(
+              theme.accentBrass.withValues(alpha: theme.isDark ? 0.18 : 0.11),
+              theme.bgSurface,
+            ),
+            radius: BistreRadius.full,
+            border: theme.borderHairline,
+            padding: BistreSpacing.xy(8, 2),
+            child: InkText.caption(
+              l10n.t(L10nKey.settingsAssistantsSamplingCustom),
+              key: const Key('assistant_editor_sampling_summary'),
+              color: theme.accentBrass,
+              fontWeight: FontWeight.w600,
+              singleLine: true,
+            ),
+          )
+        : null;
+    return bistreColumn([
+      BistreInteractive(
+        key: const Key('assistant_editor_sampling_toggle'),
+        onTap: () => setState(() => _samplingExpanded = !_samplingExpanded),
+        expanded: _samplingExpanded,
+        semanticsLabel: toggleLabel,
+        builder: (_, hovered, _) => bistrePanel(
+          hovered ? theme.hoverTint : theme.bgSurface.withValues(alpha: 0),
+          radius: BistreRadius.control,
+          padding: BistreSpacing.xy(4, 6),
+          child: bistreRow(
+            [
+              BistreUiIcon.sliders.glyph(13, theme.accentBrass),
+              InkText.label(
+                toggleLabel,
+                color: theme.inkSecondary,
+                singleLine: true,
+              ).exp,
+              if (summaryPill != null) summaryPill,
+              BistreIcon(
+                _samplingExpanded
+                    ? BistreUiIcon.chevronUp
+                    : BistreUiIcon.chevronDown,
+                size: 13,
+                color: theme.inkSecondary,
+              ),
+            ],
+            spacing: BistreSpacing.s8,
+            max: true,
+          ),
+        ),
+      ),
+      DisclosureReveal(
+        open: _samplingExpanded,
+        reduceMotionOverride: widget.controller.reduceMotionOverride,
+        child: BistreSpacing.only(t: BistreSpacing.s8)
+            .pad(_buildSamplingFields(theme, l10n)),
+      ),
+    ]);
   }
 
   Widget _buildFooter(BistreLocalizationController l10n) {
