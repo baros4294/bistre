@@ -665,7 +665,29 @@ pub(crate) async fn execute_tool_batch(
                 cancelled: auth_cancelled,
             } => {
                 cancelled |= auth_cancelled;
-                parent_id = reject(&parent_id, risk, &message);
+                parent_id = if let Some(hit) = prefetched_hit {
+                    let step = hit
+                        .pre_dispatch
+                        .step_id
+                        .map_or(ToolStepSettlement::Skip, |id| {
+                            ToolStepSettlement::UpdateExisting {
+                                step_id: id,
+                                status: "failed".to_owned(),
+                                output_json: json!({ "error": message }).to_string(),
+                                duration_ms: hit.duration_ms,
+                            }
+                        });
+                    commit_failed(
+                        &parent_id,
+                        risk,
+                        Some(ToolIntentState::Failed),
+                        step,
+                        &message,
+                        hit.duration_ms,
+                    )
+                } else {
+                    reject(&parent_id, risk, &message)
+                };
                 continue;
             }
         };
@@ -715,22 +737,40 @@ pub(crate) async fn execute_tool_batch(
         if let Some(msg) = hook_blocked {
             let hook_duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(0);
             emit_simple_update("failed", msg.clone(), msg.clone(), hook_duration_ms);
-            parent_id = commit_failed(
-                &parent_id,
-                risk,
-                None,
-                ToolStepSettlement::InsertFailed {
-                    step_index: *run_step_seq,
-                    tool_name: call.name.clone(),
-                    risk_tier: risk,
-                    idempotency_key: format!("{run_id}:tool:{}", call.call_id),
-                    input_json: call.arguments_json.clone(),
-                    output_json: json!({ "blocked": msg }).to_string(),
-                    duration_ms: hook_duration_ms,
-                },
-                &msg,
-                hook_duration_ms,
-            );
+            let (intent_state, step, dur) = if let Some(hit) = prefetched_hit {
+                let status = if hook_cancelled {
+                    "cancelled"
+                } else {
+                    "failed"
+                };
+                let step = hit
+                    .pre_dispatch
+                    .step_id
+                    .map_or(ToolStepSettlement::Skip, |id| {
+                        ToolStepSettlement::UpdateExisting {
+                            step_id: id,
+                            status: status.to_owned(),
+                            output_json: json!({ "blocked": msg }).to_string(),
+                            duration_ms: hit.duration_ms,
+                        }
+                    });
+                (Some(ToolIntentState::Failed), step, hit.duration_ms)
+            } else {
+                (
+                    None,
+                    ToolStepSettlement::InsertFailed {
+                        step_index: *run_step_seq,
+                        tool_name: call.name.clone(),
+                        risk_tier: risk,
+                        idempotency_key: format!("{run_id}:tool:{}", call.call_id),
+                        input_json: call.arguments_json.clone(),
+                        output_json: json!({ "blocked": msg }).to_string(),
+                        duration_ms: hook_duration_ms,
+                    },
+                    hook_duration_ms,
+                )
+            };
+            parent_id = commit_failed(&parent_id, risk, intent_state, step, &msg, dur);
             continue;
         }
 
@@ -876,10 +916,20 @@ pub(crate) async fn execute_tool_batch(
                         err.key.as_key()
                     ),
                 );
-                let err_text = append_approval_feedback(
-                    format!("Tool `{}` failed: {err}", call.name),
-                    approval_feedback.as_deref(),
-                );
+                let raw_err = if err.key == bistre_protocol::DiagnosticKey::McpRequestFailed {
+                    let server_name = catalog
+                        .mcp_dispatch
+                        .get(tool_name)
+                        .map_or("mcp", |(srv, _)| srv.name.as_str());
+                    format!(
+                        "Tool `{}` failed:\n{}",
+                        call.name,
+                        crate::mcp_era::wrap_mcp_result(server_name, tool_name, &err.to_string())
+                    )
+                } else {
+                    format!("Tool `{}` failed: {err}", call.name)
+                };
+                let err_text = append_approval_feedback(raw_err, approval_feedback.as_deref());
                 let step = settle_step(
                     "failed",
                     json!({ "error": err.key.as_key(), "detail": err.detail_code }),

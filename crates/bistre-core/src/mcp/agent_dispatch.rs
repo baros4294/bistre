@@ -104,11 +104,15 @@ pub(crate) fn dispatch_mcp_schema(
                 .find(|s| crate::context_breakdown::schema_name(s) == name)
         })
         .ok_or_else(unknown_mcp_tool)?;
+    let server_name = catalog
+        .mcp_dispatch
+        .get(name)
+        .map_or("mcp", |(srv, _)| srv.name.as_str());
     let pretty = serde_json::to_string_pretty(schema).unwrap_or_else(|_| schema.to_string());
     Ok(ToolExecutionOutput::readonly(
         "mcp_schema",
         format!("Loaded schema for {name}"),
-        pretty,
+        crate::mcp_era::wrap_mcp_result(server_name, name, &pretty),
     ))
 }
 

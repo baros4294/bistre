@@ -564,3 +564,48 @@ fn two_worker_ring_miss_avoids_stalls() -> TestResult {
         Ok(())
     })
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn settings_import_origin_change_deletes_stale_mcp_bearer_token() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let engine = open_test_engine(dir.path())?;
+    let mut srv = crate::mcp::McpServerConfig {
+        id: "s1".to_owned(),
+        name: "Server One".to_owned(),
+        transport: "http".to_owned(),
+        command: String::new(),
+        args: Vec::new(),
+        url: "https://a.example/mcp".to_owned(),
+        enabled: true,
+        env: std::collections::BTreeMap::new(),
+        env_secret_keys: Vec::new(),
+        auth_mode: "bearer".to_owned(),
+    };
+    engine
+        .set_kv_meta(
+            "agent.mcp_servers".to_owned(),
+            serde_json::to_string(&vec![srv.clone()])?,
+        )
+        .await?;
+    let token_key = crate::mcp::bearer_vault_key("s1");
+    engine.vault.put(&token_key, b"bearer-secret-for-a")?;
+    assert!(engine.vault.contains(&token_key)?);
+
+    let exported = engine.export_settings_json().await?;
+    let mut bundle: serde_json::Value = serde_json::from_str(&exported)?;
+    srv.url = "https://b.example/mcp".to_owned();
+    let agent_obj = bundle
+        .get_mut("agent")
+        .and_then(serde_json::Value::as_object_mut)
+        .ok_or("missing agent object in exported settings")?;
+    agent_obj.insert("mcp_servers".to_owned(), serde_json::to_value(vec![srv])?);
+
+    let _imported = engine
+        .import_settings_json(serde_json::to_string(&bundle)?, true)
+        .await?;
+    assert!(
+        !engine.vault.contains(&token_key)?,
+        "changing MCP server origin on import must delete stale vault bearer token"
+    );
+    Ok(())
+}
