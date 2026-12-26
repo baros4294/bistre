@@ -887,6 +887,58 @@ void main() {
     },
   );
 
+  testWidgets(
+    'deferPostBoot schedules post-interactive idle reclaim timer after chat_ready and cancels on dispose',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      var readyCount = 0;
+      var reclaimCount = 0;
+      ctrl.lifecycleController.reclaimIdleMemoryOverride = () async {
+        reclaimCount++;
+      };
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+
+      await ctrl.lifecycleController.bootstrap(
+        '/tmp/bistre_idle_reclaim_test',
+        deferPostBoot: true,
+        onReadyPainted: () => readyCount++,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(readyCount, 1);
+      expect(reclaimCount, 0);
+
+      await tester.pump(SessionStore.kPostBootIdleReclaimDelay);
+      expect(reclaimCount, 1);
+
+      // Disposing before the idle timer fires must cancel the pending reclaim.
+      final gw2 = RecordingStubGateway(seedConnectedOpenAi: true);
+      final ctrl2 = FolioController(
+        gateway: gw2,
+        defaultThreadTitle: 'New chat',
+      );
+      var cancelledReclaimCount = 0;
+      ctrl2.lifecycleController.reclaimIdleMemoryOverride = () async {
+        cancelledReclaimCount++;
+      };
+      addTearDown(gw2.shutdown);
+
+      await ctrl2.lifecycleController.bootstrap(
+        '/tmp/bistre_idle_reclaim_cancel_test',
+        deferPostBoot: true,
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      ctrl2.dispose();
+      await tester.pump(SessionStore.kPostBootIdleReclaimDelay);
+      expect(cancelledReclaimCount, 0);
+    },
+  );
+
   test('ensureAndroidTlsVerifierInitialized is lazy, fail-closed, and cached on success', () async {
     resetAndroidTlsVerifierStateForTest();
     addTearDown(resetAndroidTlsVerifierStateForTest);
