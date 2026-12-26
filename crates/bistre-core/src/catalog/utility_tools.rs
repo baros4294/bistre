@@ -69,7 +69,11 @@ pub(crate) fn collect_builtin_schemas<S: std::hash::BuildHasher>(
                 .is_some_and(|n| (no_shell || explicit_perm(n)) && allow_perm(permission_key(n)))
         });
         schemas.extend(extra);
-        if !is_android && explicit_perm("speculative_edit") && allow_perm("shell") {
+        if !is_android
+            && explicit_perm("speculative_edit")
+            && allow_perm("edit")
+            && allow_perm("shell")
+        {
             schemas.push(crate::tools::speculative_edit::speculative_edit_schema());
         }
     }

@@ -23,12 +23,15 @@ pub struct ScopedHistoryQuery<'a> {
     pub workspace_id: Option<&'a str>,
 }
 
-/// Caller-scoped access predicate for `memory_entries`: permits only `'global'`,
-/// `('thread', thread_id)`, and (when assigned) `('project', project_id)`.
+/// Caller-scoped access predicate for `memory_entries`: permits only `'global'` (isolated to
+/// caller workspace when `workspace_id` is set and `source_thread_id` is present),
+/// `('thread', thread_id)`, `('workspace', workspace_id)` (when assigned), and
+/// `('project', project_id)` (when assigned).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MemoryAccessScope<'a> {
     pub thread_id: &'a str,
     pub project_id: Option<&'a str>,
+    pub workspace_id: Option<&'a str>,
 }
 
 impl<'a> MemoryAccessScope<'a> {
@@ -38,7 +41,14 @@ impl<'a> MemoryAccessScope<'a> {
         Self {
             thread_id,
             project_id,
+            workspace_id: None,
         }
+    }
+
+    #[must_use]
+    pub fn with_workspace(mut self, workspace_id: Option<&'a str>) -> Self {
+        self.workspace_id = workspace_id.map(str::trim).filter(|s| !s.is_empty());
+        self
     }
 
     #[must_use]
@@ -46,6 +56,7 @@ impl<'a> MemoryAccessScope<'a> {
         match scope {
             "global" => true,
             "thread" => scope_id == self.thread_id,
+            "workspace" => self.workspace_id.is_some_and(|w| w == scope_id),
             "project" => self.project_id.is_some_and(|p| p == scope_id),
             _ => false,
         }
@@ -148,14 +159,22 @@ impl StorageHandle {
         if self.fts_stale.load(Ordering::Acquire) {
             return scan();
         }
-        self.or_scan_on_fts_corrupt(
-            run_memory_fts_search(&conn, &sanitize_fts_or_query(&trimmed), filter, lim),
-            scan,
-        )
+        if trimmed.chars().any(is_cjk_char) {
+            return scan();
+        }
+        let fts_q = sanitize_fts_or_query(&trimmed);
+        if fts_q.is_empty() {
+            return scan();
+        }
+        self.or_scan_on_fts_corrupt(run_memory_fts_search(&conn, &fts_q, filter, lim), scan)
     }
 }
 
-fn append_scope_predicates(q: &mut SqlQuery, alias: &str, scope: &ScopedHistoryQuery<'_>) {
+pub(crate) fn append_scope_predicates(
+    q: &mut SqlQuery,
+    alias: &str,
+    scope: &ScopedHistoryQuery<'_>,
+) {
     let tid = Value::Text(scope.thread_id.to_owned());
     if scope.allow_cross_thread {
         q.bind(
@@ -223,8 +242,26 @@ pub(crate) fn append_memory_access(
         &format!(" AND {p}scope = ?"),
         scope.map(|s| Value::Text(s.into())),
     );
+    if let Some(ws) = access.workspace_id.map(str::trim).filter(|s| !s.is_empty()) {
+        q.bind(
+            &format!(
+                " AND (({p}scope = 'global' AND ({p}source_thread_id IS NULL OR NOT EXISTS (SELECT 1 FROM threads st WHERE st.id = {p}source_thread_id AND st.workspace_id != ?"
+            ),
+            Value::Text(ws.to_owned()),
+            ")))",
+        );
+        q.bind(
+            &format!(" OR ({p}scope = 'workspace' AND {p}scope_id = ?"),
+            Value::Text(ws.to_owned()),
+            ")",
+        );
+    } else {
+        q.sql.push_str(" AND (");
+        q.sql.push_str(p);
+        q.sql.push_str("scope = 'global'");
+    }
     q.bind(
-        &format!(" AND ({p}scope = 'global' OR ({p}scope = 'thread' AND {p}scope_id = ?"),
+        &format!(" OR ({p}scope = 'thread' AND {p}scope_id = ?"),
         Value::Text(access.thread_id.to_owned()),
         ")",
     );
