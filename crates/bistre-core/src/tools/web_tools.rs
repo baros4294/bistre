@@ -135,8 +135,8 @@ pub(crate) fn truncate_head_tail(text: String, max_bytes: usize, net_truncated: 
     )
 }
 
-/// Searches the public web (or a user-configured loopback SearXNG/custom endpoint) via
-/// `web_search::execute_search` (free keyless universal cascade, zero API keys required).
+/// Searches the public web (or a user-configured loopback `SearXNG`/custom endpoint) via
+/// `web_search::tool_web_search`.
 pub(crate) async fn tool_web_search_with_endpoint(
     web: &crate::ssrf::PublicWebTransport,
     query: &str,

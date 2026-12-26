@@ -1,15 +1,15 @@
-//! Unit tests for `web_search` backend parsing, cooldown handling, and loopback/SSRF routing.
+//! Unit tests for `web_search` backend parsing, loopback/SSRF handling, DDG HTML parsing, and grounding.
 
 use super::*;
 use crate::test_support::{MockServer, Scripted};
 
 #[test]
-fn backend_parse_accepts_auto_searxng_ddg_custom_and_rejects_bad_scheme() -> BistreResult<()> {
+fn backend_parse_accepts_auto_ddg_searxng_custom_and_rejects_invalid() -> BistreResult<()> {
     assert_eq!(WebSearchBackend::parse("")?, WebSearchBackend::Auto);
     assert_eq!(WebSearchBackend::parse("auto")?, WebSearchBackend::Auto);
     assert_eq!(
         WebSearchBackend::parse("duckduckgo")?,
-        WebSearchBackend::DuckDuckGo
+        WebSearchBackend::Auto
     );
     assert_eq!(
         WebSearchBackend::parse("searxng:http://127.0.0.1:8080")?,
@@ -21,25 +21,13 @@ fn backend_parse_accepts_auto_searxng_ddg_custom_and_rejects_bad_scheme() -> Bis
     );
     assert!(WebSearchBackend::parse("file:///etc/passwd").is_err());
     assert!(WebSearchBackend::parse("searxng:ftp://invalid").is_err());
+    assert!(WebSearchBackend::parse("http://user:pw@127.0.0.1:8080").is_err());
+    assert!(WebSearchBackend::parse("searxng:http://user:pw@127.0.0.1:8080").is_err());
     Ok(())
 }
 
-#[test]
-fn retry_after_header_bounds_provider_cooldown() {
-    let mut headers = HeaderMap::new();
-    headers.insert(
-        http::header::RETRY_AFTER,
-        HeaderValue::from_static("120"),
-    );
-    assert_eq!(cooldown_for_status(429, &headers), Duration::from_mins(2));
-    assert_eq!(
-        cooldown_for_status(403, &HeaderMap::new()),
-        PROVIDER_ERROR_COOLDOWN
-    );
-}
-
 #[tokio::test]
-async fn loopback_searxng_executes_and_parses_json_results()
+async fn loopback_searxng_executes_and_extracts_grounding_title_and_url()
 -> Result<(), Box<dyn std::error::Error>> {
     let body = serde_json::json!({
         "results": [{
@@ -51,13 +39,32 @@ async fn loopback_searxng_executes_and_parses_json_results()
     let srv = MockServer::start(vec![Scripted::json(200, &body)]).await?;
     let web = PublicWebTransport::new();
     let endpoint = format!("searxng:{}", srv.base());
-    let out = execute_search(&web, "bistre ai", 5, &endpoint).await?;
+    let out = tool_web_search(&web, &endpoint, "bistre ai", 5).await?;
     assert!(out.ok);
-    assert!(out.output_text.contains("Bistre"));
     assert!(
         out.output_text
-            .contains("https://github.com/baros4294/bistre")
+            .contains("1. Bistre: https://github.com/baros4294/bistre"),
+        "{}",
+        out.output_text
     );
+
+    let sources = crate::grounding::extract_sources_from_tool_call(
+        "web_search",
+        r#"{"query":"bistre ai"}"#,
+        &out.output_text,
+    );
+    assert_eq!(sources.len(), 1, "sources: {sources:?}");
+    assert_eq!(
+        sources
+            .first()
+            .map(crate::grounding::GroundingSource::title),
+        Some("Bistre")
+    );
+    assert_eq!(
+        sources.first().map(crate::grounding::GroundingSource::url),
+        Some("https://github.com/baros4294/bistre")
+    );
+
     let reqs = srv.finish().await;
     assert_eq!(reqs.len(), 1);
     assert!(
@@ -68,86 +75,85 @@ async fn loopback_searxng_executes_and_parses_json_results()
 }
 
 #[tokio::test]
-async fn loopback_searxng_rejects_bot_challenge_instead_of_returning_garbage()
--> Result<(), Box<dyn std::error::Error>> {
-    let srv = MockServer::start(vec![Scripted::json(
-        429,
-        &serde_json::json!({"error": "rate limited"}),
-    )])
-    .await?;
-    let web = PublicWebTransport::new();
-    let endpoint = format!("searxng:{}", srv.base());
-    let err = execute_search(&web, "bistre", 5, &endpoint).await;
-    assert!(err.is_err());
-    if let Err(e) = err {
-        assert_eq!(e.key, DiagnosticKey::ProviderRateLimited);
-    }
-    assert_eq!(srv.finish().await.len(), 1);
-    Ok(())
-}
-
-#[tokio::test]
-async fn custom_endpoint_parses_ddg_html_and_fails_closed_on_500()
--> Result<(), Box<dyn std::error::Error>> {
-    let html = concat!(
-        r#"<a href="/l/?uddg=https%3A%2F%2Fdocs.rs%2Ftokio&amp;rut=1" "#,
-        r#"class="result__a">Tokio</a>"#,
-        r#"<div class="result__snippet">Async <b>runtime</b><script>x()</script></div>"#
-    );
-    let mut fail_html = Scripted::bytes(b"<html>500 Internal Error</html>");
-    fail_html.status = 500;
+async fn loopback_searxng_fails_closed_on_429_and_500() -> Result<(), Box<dyn std::error::Error>> {
+    let mut server_err = Scripted::bytes(b"<html>500 Internal Error</html>");
+    server_err.status = 500;
     let srv = MockServer::start(vec![
-        Scripted::bytes(html.as_bytes()).with_header("Content-Type", "text/html"),
-        fail_html,
+        Scripted::json(429, &serde_json::json!({"error": "rate limited"})),
+        server_err,
     ])
     .await?;
     let web = PublicWebTransport::new();
-    let endpoint = format!("{}/search?q={{query}}", srv.base());
+    let endpoint = format!("searxng:{}", srv.base());
 
-    let ok_out = execute_search(&web, "tokio", 5, &endpoint).await?;
-    assert!(ok_out.ok);
-    assert!(
-        ok_out.output_text.contains("https://docs.rs/tokio"),
-        "{}",
-        ok_out.output_text
-    );
-    assert!(
-        ok_out.output_text.contains("Async runtime"),
-        "{}",
-        ok_out.output_text
-    );
-    assert!(
-        !ok_out.output_text.contains("x()"),
-        "{}",
-        ok_out.output_text
-    );
+    let rate_err = tool_web_search(&web, &endpoint, "bistre", 5)
+        .await
+        .err()
+        .ok_or("expected HTTP 429 error")?;
+    assert_eq!(rate_err.key, DiagnosticKey::ProviderRateLimited);
 
-    let err = execute_search(&web, "tokio err", 5, &endpoint)
+    let http_err = tool_web_search(&web, &endpoint, "bistre err", 5)
         .await
         .err()
         .ok_or("expected HTTP 500 error")?;
-    assert_eq!(err.key, DiagnosticKey::ProviderRequestFailed);
-    assert_eq!(err.detail_code.as_deref(), Some("web_search_http_error"));
+    assert_eq!(http_err.key, DiagnosticKey::ProviderRequestFailed);
+    assert_eq!(
+        http_err.detail_code.as_deref(),
+        Some("web_search_http_error")
+    );
     assert_eq!(srv.finish().await.len(), 2);
     Ok(())
 }
 
 #[tokio::test]
-async fn fetch_public_or_loopback_blocks_backslash_ssrf_and_credentials() {
+async fn fetch_search_body_blocks_backslash_ssrf_credentials_and_bad_schemes() {
     let web = PublicWebTransport::new();
-    let headers = json_headers();
     for blocked in [
         r"http://169.254.169.254\@127.0.0.1/marker",
         "http://user:pw@127.0.0.1:8080/search",
         "file:///etc/passwd",
     ] {
-        let err = fetch_public_or_loopback(&web, blocked, &headers)
-            .await
-            .err();
+        let err = fetch_search_body(&web, blocked).await.err();
         assert_eq!(
             err.map(|e| e.key),
             Some(DiagnosticKey::NetworkDestinationBlocked),
             "{blocked}"
         );
     }
+}
+
+#[test]
+fn parse_ddg_html_handles_both_attr_orders_unwraps_uddg_and_strips_scripts() {
+    let html = concat!(
+        r#"<div class="result">"#,
+        r#"<a href="/l/?uddg=https%3A%2F%2Fdocs.rs%2Ftokio&amp;rut=1" class="result__a"><b>Tokio</b> Docs</a>"#,
+        r#"<div class="result__snippet">Async <b>runtime</b><script>x()</script></div>"#,
+        r#"</div>"#,
+        r#"<div class="result">"#,
+        r#"<a class="result__a" href="https://duckduckgo.com/l/?uddg=https%3A%2F%2Frust-lang.org%2F&amp;rut=2">Rust Lang</a>"#,
+        r#"<a class="result__snippet">Systems language</a>"#,
+        r#"</div>"#,
+        r#"<div class="result">"#,
+        r#"<a href="/l/?uddg=javascript%3Aalert(1)" class="result__a">Bad Scheme</a>"#,
+        r#"</div>"#,
+    );
+
+    let hits = parse_ddg_html_hits(html, 5);
+    assert_eq!(hits.len(), 2, "hits: {hits:?}");
+    assert_eq!(
+        hits.first(),
+        Some(&SearchHit {
+            title: "Tokio Docs".to_owned(),
+            url: "https://docs.rs/tokio".to_owned(),
+            snippet: "Async runtime".to_owned(),
+        })
+    );
+    assert_eq!(
+        hits.get(1),
+        Some(&SearchHit {
+            title: "Rust Lang".to_owned(),
+            url: "https://rust-lang.org/".to_owned(),
+            snippet: "Systems language".to_owned(),
+        })
+    );
 }

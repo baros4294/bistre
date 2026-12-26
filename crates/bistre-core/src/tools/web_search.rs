@@ -66,11 +66,13 @@ impl WebSearchBackend {
 }
 
 fn validate_search_url(raw: &str) -> BistreResult<()> {
-    let invalid = || crate::tool_spill::err_invalid("invalid_search_endpoint");
-    let parsed = crate::url_parse::Url::parse(raw.trim()).map_err(|_| invalid())?;
-    matches!(parsed.scheme(), "http" | "https")
-        .then_some(())
-        .ok_or_else(invalid)
+    crate::net::parse_http_url_without_credentials(
+        raw,
+        "invalid_search_endpoint",
+        DiagnosticKey::InvalidInput,
+        "invalid_search_endpoint",
+    )?;
+    Ok(())
 }
 
 /// Percent-encodes a query string for URL query parameters (`+` for spaces).
@@ -154,29 +156,53 @@ pub(crate) async fn tool_web_search(
     })
 }
 
+fn check_search_status(status: u16) -> BistreResult<()> {
+    if status == 429 {
+        return Err(BistreError::new(DiagnosticKey::ProviderRateLimited));
+    }
+    if !(200..300).contains(&status) {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::ProviderRequestFailed,
+            "web_search_http_error",
+        ));
+    }
+    Ok(())
+}
+
 async fn fetch_search_body(web: &PublicWebTransport, url: &str) -> BistreResult<String> {
-    if is_loopback_url(url) {
+    let parsed = crate::net::parse_http_url_without_credentials(
+        url,
+        "invalid_url",
+        DiagnosticKey::NetworkDestinationBlocked,
+        "scheme",
+    )
+    .map_err(|err| {
+        if err.key == DiagnosticKey::InvalidInput {
+            BistreError::with_detail(DiagnosticKey::NetworkDestinationBlocked, "invalid_url")
+        } else {
+            err
+        }
+    })?;
+    if is_loopback_url(parsed.as_str()) {
         let client = loopback_client(SEARCH_TIMEOUT, SEARCH_TIMEOUT)?;
         let resp = client
-            .get(url)
+            .get(parsed.as_str())
             .timeout(SEARCH_TIMEOUT)
             .send()
             .await
             .map_err(|_| {
                 BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "search_http")
             })?;
-        let bytes = resp.bytes().await.map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "search_read")
-        })?;
-        let slice = bytes
-            .get(..bytes.len().min(SEARCH_MAX_BYTES))
-            .unwrap_or(&bytes);
-        return Ok(String::from_utf8_lossy(slice).into_owned());
+        check_search_status(resp.status().as_u16())?;
+        let fetched =
+            crate::ssrf::read_capped_mode(resp, parsed.as_str(), SEARCH_MAX_BYTES, false).await?;
+        return Ok(String::from_utf8_lossy(&fetched.body).into_owned());
     }
     let headers = HeaderMap::new();
     let fetched = web
-        .get_with_headers(url, &headers, SEARCH_MAX_BYTES)
+        .get_with_headers(parsed.as_str(), &headers, SEARCH_MAX_BYTES)
         .await?;
+    check_search_status(fetched.status)?;
     Ok(String::from_utf8_lossy(&fetched.body).into_owned())
 }
 
@@ -231,21 +257,35 @@ fn parse_json_hits(raw: &str, limit: usize) -> Vec<SearchHit> {
 
 fn parse_ddg_html_hits(html: &str, limit: usize) -> Vec<SearchHit> {
     let mut hits = Vec::new();
-    for chunk in html.split("class=\"result__a\"").skip(1) {
-        let href = extract_attr(chunk, "href").unwrap_or_default();
-        let title = chunk
-            .split_once('>')
-            .and_then(|(_, rest)| rest.split_once("</a>"))
-            .map_or_default(|(inner, _)| strip_html_tags(inner));
-        let snippet = chunk
-            .split_once("class=\"result__snippet\"")
-            .and_then(|(_, rest)| rest.split_once('>'))
-            .and_then(|(_, after)| after.split_once("</"))
-            .map_or_default(|(inner, _)| strip_html_tags(inner));
-        if !href.is_empty() && !title.is_empty() {
+    let tags = find_result_a_tags(html);
+    for (idx, &(tag_start, tag_end)) in tags.iter().enumerate() {
+        let Some(open_tag) = html.get(tag_start..tag_end) else {
+            continue;
+        };
+        let is_result_link = extract_attr(open_tag, "class")
+            .is_some_and(|cls| cls.split_whitespace().any(|tok| tok == "result__a"));
+        if !is_result_link {
+            continue;
+        }
+        let Some(raw_href) = extract_attr(open_tag, "href") else {
+            continue;
+        };
+        let Some(url) = unwrap_ddg_url(&raw_href) else {
+            continue;
+        };
+        let next_start = tags.get(idx + 1).map_or(html.len(), |&(s, _)| s);
+        let after_tag = html.get(tag_end + 1..next_start).unwrap_or("");
+        let (title, rest) = after_tag
+            .split_once("</a>")
+            .or_else(|| after_tag.split_once("</A>"))
+            .map_or((String::new(), ""), |(inner, tail)| {
+                (strip_html_tags(inner), tail)
+            });
+        let snippet = extract_ddg_snippet(rest);
+        if !title.is_empty() {
             hits.push(SearchHit {
                 title: title.trim().to_owned(),
-                url: href,
+                url,
                 snippet: snippet.trim().to_owned(),
             });
             if hits.len() >= limit {
@@ -256,12 +296,120 @@ fn parse_ddg_html_hits(html: &str, limit: usize) -> Vec<SearchHit> {
     hits
 }
 
+fn find_result_a_tags(html: &str) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut offset = 0;
+    while let Some(rel) = html.get(offset..).and_then(|s| s.find("result__a")) {
+        let pos = offset + rel;
+        offset = pos + "result__a".len();
+        let Some(before) = html.get(..pos) else {
+            continue;
+        };
+        let Some(tag_start) = before.rfind('<') else {
+            continue;
+        };
+        let Some(tag_head) = html.get(tag_start..pos) else {
+            continue;
+        };
+        if !(tag_head.starts_with("<a") || tag_head.starts_with("<A"))
+            || !tag_head
+                .as_bytes()
+                .get(2)
+                .is_some_and(u8::is_ascii_whitespace)
+        {
+            continue;
+        }
+        let Some(end_rel) = html.get(pos..).and_then(|s| s.find('>')) else {
+            break;
+        };
+        let tag_end = pos + end_rel;
+        if out
+            .last()
+            .is_none_or(|&(prev_start, _)| prev_start != tag_start)
+        {
+            out.push((tag_start, tag_end));
+        }
+    }
+    out
+}
+
+fn extract_ddg_snippet(fragment: &str) -> String {
+    fragment
+        .split_once("class=\"result__snippet\"")
+        .or_else(|| fragment.split_once("class='result__snippet'"))
+        .and_then(|(_, rest)| rest.split_once('>'))
+        .and_then(|(_, after)| {
+            after
+                .split_once("</div>")
+                .or_else(|| after.split_once("</a>"))
+                .or_else(|| after.split_once("</"))
+        })
+        .map_or_default(|(inner, _)| strip_html_tags(inner))
+}
+
+fn unwrap_ddg_url(raw_href: &str) -> Option<String> {
+    let decoded = crate::web_tools::decode_html_entities(raw_href);
+    let trimmed = decoded.trim();
+    let candidate = if let Some((_, query)) = trimmed.split_once("/l/?") {
+        let uddg = query
+            .split('&')
+            .find_map(|pair| pair.strip_prefix("uddg="))?;
+        percent_decode(uddg)
+    } else {
+        trimmed.to_owned()
+    };
+    let clean = candidate.trim();
+    match crate::url_parse::Url::parse(clean) {
+        Ok(parsed)
+            if matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some() =>
+        {
+            Some(clean.to_owned())
+        }
+        Ok(_) | Err(_) => None,
+    }
+}
+
+fn percent_decode(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while let Some(&b) = bytes.get(i) {
+        if b == b'%'
+            && let (Some(&hi), Some(&lo)) = (bytes.get(i + 1), bytes.get(i + 2))
+            && let (Some(h), Some(l)) = (hex_nibble(hi), hex_nibble(lo))
+        {
+            out.push((h << 4) | l);
+            i += 3;
+            continue;
+        }
+        out.push(if b == b'+' { b' ' } else { b });
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
 fn extract_attr(fragment: &str, attr: &str) -> Option<String> {
-    let needle = format!("{attr}=\"");
-    let (_, after) = fragment.split_once(&needle)?;
-    let (val, _) = after.split_once('"')?;
-    let trimmed = val.trim();
-    (!trimmed.is_empty()).then(|| trimmed.to_owned())
+    for quote in ['"', '\''] {
+        let needle = format!("{attr}={quote}");
+        if let Some((_, after)) = fragment.split_once(&needle)
+            && let Some((val, _)) = after.split_once(quote)
+        {
+            let trimmed = val.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_owned());
+            }
+        }
+    }
+    None
 }
 
 fn format_hits(query: &str, hits: &[SearchHit]) -> String {
@@ -270,10 +418,14 @@ fn format_hits(query: &str, hits: &[SearchHit]) -> String {
     }
     let mut lines = Vec::new();
     for (idx, hit) in hits.iter().enumerate() {
-        lines.push(format!("{}. {}\n   URL: {}", idx + 1, hit.title, hit.url));
+        lines.push(format!("{}. {}: {}", idx + 1, hit.title, hit.url));
         if !hit.snippet.is_empty() {
             lines.push(format!("   {}", hit.snippet));
         }
     }
     lines.join("\n")
 }
+
+#[cfg(test)]
+#[path = "web_search_tests.rs"]
+mod web_search_tests;

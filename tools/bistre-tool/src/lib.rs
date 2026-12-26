@@ -11,6 +11,7 @@ pub mod doc_checks;
 pub mod elf;
 pub mod i18n;
 pub mod io_util;
+pub mod orphan_checks;
 pub mod perf;
 pub mod size_check;
 pub mod text_checks;
@@ -111,6 +112,7 @@ pub fn run_check(repo_root: &Path, staged: bool, with_fmt: bool) -> Result<Vec<F
         doc_checks::check_doc_refs(repo_root, &mut findings);
         asset_checks::check_flutter_assets(repo_root, &mut findings);
         check_flutter_test_shards(repo_root, &mut findings);
+        orphan_checks::check_orphaned_rust_files(repo_root, &mut findings);
         findings.extend(i18n::check_i18n(repo_root));
     }
 
@@ -420,7 +422,7 @@ fn read_flutter_shard_sources(shards_dir: &Path) -> Vec<String> {
     sources
 }
 
-fn normalize_posix_rel(raw: &str) -> String {
+pub(crate) fn normalize_posix_rel(raw: &str) -> String {
     normalize_rel_path(&raw.replace('\\', "/"))
 }
 
