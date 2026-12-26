@@ -213,21 +213,24 @@ class _AssistantListTileState extends State<AssistantListTile> {
     );
   }
 
+  List<ContextMenuEntry> _buildEntries(BistreLocalizationController l10n) =>
+      buildAssistantContextMenuEntries(
+        l10n: l10n,
+        assistantName: widget.assistant.name,
+        canDelete: widget.canDelete,
+        onEdit: widget.onEdit,
+        onDelete: widget.onDelete,
+      );
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context);
-    final entries = buildAssistantContextMenuEntries(
-      l10n: l10n,
-      assistantName: widget.assistant.name,
-      canDelete: widget.canDelete,
-      onEdit: widget.onEdit,
-      onDelete: widget.onDelete,
-    );
-    final hasActions = entries.isNotEmpty;
+    final hasActions =
+        widget.onEdit != null || (widget.canDelete && widget.onDelete != null);
     return BistreSpacing.only(b: 3).pad(
       ContextMenuRegion(
-        entries: entries,
+        entriesBuilder: () => _buildEntries(l10n),
         child: GestureDetector(
           behavior: HitTestBehavior.translucent,
           onLongPress: isTouchPlatform && hasActions ? _menu.show : null,
@@ -253,7 +256,7 @@ class _AssistantListTileState extends State<AssistantListTile> {
                         idleColor: theme.inkMuted,
                         reduceMotionOverride: widget.reduceMotionOverride,
                         menuBuilder: (_, close) =>
-                            contextMenuEntryList(entries, (e) {
+                            contextMenuEntryList(_buildEntries(l10n), (e) {
                               if (e.destructive) BistreHaptics.destructive();
                               close(immediate: true);
                               e.onSelected!();
@@ -309,84 +312,86 @@ class ThreadListTile extends StatefulWidget {
 }
 
 class _ThreadListTileState extends State<ThreadListTile> {
-  final FolioOverlayController _menu = FolioOverlayController();
+  bool _menuOpen = false;
+
+  List<ContextMenuEntry> _buildEntries(BistreLocalizationController l10n) =>
+      buildThreadContextMenuEntries(
+        l10n: l10n,
+        isPinned: widget.thread.isPinned,
+        onTogglePin: widget.onTogglePin,
+        onRename: widget.onRename,
+        onRegenerateTitle: widget.onRegenerateTitle,
+        onRequestDelete: widget.onRequestDelete,
+        isGeneratingTitle: widget.isGeneratingTitle,
+        isConfirmingDelete: widget.isConfirmingDelete,
+      );
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context),
         title = widget.thread.title;
-    final entries = buildThreadContextMenuEntries(
-      l10n: l10n,
-      isPinned: widget.thread.isPinned,
-      onTogglePin: widget.onTogglePin,
-      onRename: widget.onRename,
-      onRegenerateTitle: widget.onRegenerateTitle,
-      onRequestDelete: widget.onRequestDelete,
-      isGeneratingTitle: widget.isGeneratingTitle,
-      isConfirmingDelete: widget.isConfirmingDelete,
-    );
     return BistreSpacing.only(b: 2).pad(
       ContextMenuRegion(
-        entries: entries,
-        child: ValueListenableBuilder<bool>(
-          valueListenable: _menu.openListenable,
-          builder: (_, menuOpen, _) => _sidebarRowFrame(
-            theme,
-            focusNode: widget.focusNode,
-            isSelected: widget.isSelected,
-            forceShowActions: widget.isConfirmingDelete || menuOpen,
-            padding: BistreSpacing.steb(10, 8, 6, 8),
-            semanticsLabel: joinSemanticsLabel(title, widget.subtitle),
-            onTap: widget.onTap,
-            statusMark: widget.runState != ThreadRunState.idle
-                ? _runStateMark(theme, l10n, widget.runState)
-                : null,
-            leading: bistreRow([
-              if (widget.isSelected) const RubricMark.bar(),
-              bistreColumn([
-                OwnDirection(
-                  text: widget.thread.title,
-                  child: InkText(
-                    widget.thread.title,
-                    role: widget.isSelected
-                        ? InkTextRole.labelStrong
-                        : InkTextRole.bodyCompact,
-                    color: theme.inkPrimary,
-                    singleLine: true,
-                  ),
+        entriesBuilder: () => _buildEntries(l10n),
+        child: _sidebarRowFrame(
+          theme,
+          focusNode: widget.focusNode,
+          isSelected: widget.isSelected,
+          forceShowActions: widget.isConfirmingDelete || _menuOpen,
+          padding: BistreSpacing.steb(10, 8, 6, 8),
+          semanticsLabel: joinSemanticsLabel(title, widget.subtitle),
+          onTap: widget.onTap,
+          statusMark: widget.runState != ThreadRunState.idle
+              ? _runStateMark(theme, l10n, widget.runState)
+              : null,
+          leading: bistreRow([
+            if (widget.isSelected) const RubricMark.bar(),
+            bistreColumn([
+              OwnDirection(
+                text: widget.thread.title,
+                child: InkText(
+                  widget.thread.title,
+                  role: widget.isSelected
+                      ? InkTextRole.labelStrong
+                      : InkTextRole.bodyCompact,
+                  color: theme.inkPrimary,
+                  singleLine: true,
                 ),
-                if (widget.subtitle case final sub? when sub.isNotEmpty)
-                  InkText.caption(sub, singleLine: true),
-              ], start: true).exp,
-            ], max: true),
-            actions: [
-              BistreOverflowMenuButton(
-                controller: _menu,
-                semanticsLabel: l10n.t(L10nKey.shellHeaderChatActions),
-                idleColor: theme.inkMuted,
-                reduceMotionOverride: widget.reduceMotionOverride,
-                onDismiss: widget.onCancelDelete,
-                menuBuilder: (_, close) => contextMenuEntryList(entries, (e) {
-                  if (e.destructive) BistreHaptics.destructive();
-                  if (!e.destructive ||
-                      !widget.confirmBeforeDelete ||
-                      widget.isConfirmingDelete) {
-                    close(immediate: true);
-                  }
-                  e.onSelected!();
-                }, autofocusFirst: true),
               ),
-            ],
-            restBadge: widget.thread.isPinned
-                ? BistreSpacing.only(e: 4).pad(
-                    BistreUiIcon.pinFilled.glyph(
-                      12,
-                      theme.accentBrass.withValues(alpha: 0.78),
-                    ),
-                  )
-                : null,
-          ),
+              if (widget.subtitle case final sub? when sub.isNotEmpty)
+                InkText.caption(sub, singleLine: true),
+            ], start: true).exp,
+          ], max: true),
+          actions: [
+            BistreOverflowMenuButton(
+              semanticsLabel: l10n.t(L10nKey.shellHeaderChatActions),
+              idleColor: theme.inkMuted,
+              reduceMotionOverride: widget.reduceMotionOverride,
+              onDismiss: widget.onCancelDelete,
+              onOpenChanged: (open) {
+                if (_menuOpen != open) setState(() => _menuOpen = open);
+              },
+              menuBuilder: (_, close) =>
+                  contextMenuEntryList(_buildEntries(l10n), (e) {
+                    if (e.destructive) BistreHaptics.destructive();
+                    if (!e.destructive ||
+                        !widget.confirmBeforeDelete ||
+                        widget.isConfirmingDelete) {
+                      close(immediate: true);
+                    }
+                    e.onSelected!();
+                  }, autofocusFirst: true),
+            ),
+          ],
+          restBadge: widget.thread.isPinned
+              ? BistreSpacing.only(e: 4).pad(
+                  BistreUiIcon.pinFilled.glyph(
+                    12,
+                    theme.accentBrass.withValues(alpha: 0.78),
+                  ),
+                )
+              : null,
         ),
       ),
     );

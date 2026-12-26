@@ -85,6 +85,7 @@ Widget buildMarkdownCardFrame(
 
 class _FencedCodeCardState extends State<FencedCodeCard> {
   late bool _folded = widget.startFolded;
+  late bool _everFolded = widget.startFolded;
   bool _previewSvg = false;
 
   final CodeChunkController _chunks = CodeChunkController();
@@ -93,12 +94,19 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
   Widget? _cachedShell;
   (LiveTextRope, int, String, int, bool)? _cachedRopeHead;
 
+  void _toggleFolded() => setState(() {
+    _folded = !_folded;
+    _everFolded = true;
+  });
+
   @override
   void didUpdateWidget(covariant FencedCodeCard oldWidget) {
     super.didUpdateWidget(oldWidget);
     // The fold setting changed while this block is on screen: apply it now.
-    if (oldWidget.startFolded != widget.startFolded)
+    if (oldWidget.startFolded != widget.startFolded) {
       _folded = widget.startFolded;
+      if (_folded) _everFolded = true;
+    }
   }
 
   String get _resolvedCode => widget.sourceRope != null
@@ -181,6 +189,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
       l10n.currentCatalog,
       wrap,
       _folded,
+      _everFolded,
       isSvg,
       _previewSvg,
       overrides,
@@ -201,7 +210,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
       // Caching the shell behind `_CodeBodyScope` lets streaming deltas jump straight to the
       // line-count label and tail chunk without rebuilding menus, buttons, disclosures, or scrollables.
       _cachedShell = ContextMenuRegion(
-        entries: [
+        entriesBuilder: () => [
           ContextMenuEntry(
             label: l10n.t(L10nKey.chatCodeCopy),
             icon: BistreUiIcon.copy,
@@ -220,7 +229,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
                 ? l10n.t(L10nKey.chatCodeUnfold)
                 : l10n.t(L10nKey.chatCodeFold),
             icon: _folded ? BistreUiIcon.chevronDown : BistreUiIcon.chevronUp,
-            onSelected: () => setState(() => _folded = !_folded),
+            onSelected: _toggleFolded,
           ),
           if (widget.onSave != null)
             ContextMenuEntry(
@@ -282,7 +291,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
                         semanticsLabel: _folded
                             ? l10n.t(L10nKey.chatCodeUnfold)
                             : l10n.t(L10nKey.chatCodeFold),
-                        onPressed: () => setState(() => _folded = !_folded),
+                        onPressed: _toggleFolded,
                       ),
                       if (widget.onSave != null)
                         BistreIconButton(
@@ -306,9 +315,28 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
                 ], max: true),
               ),
             ),
-            DisclosureReveal(
-              open: !_folded,
-              child: bistreColumn([
+            if (_everFolded)
+              DisclosureReveal(
+                open: !_folded,
+                child: bistreColumn([
+                  const FolioDivider(),
+                  if (isSvg && _previewSvg)
+                    const CodeSvgPreviewSlot()
+                  else
+                    Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: wrap
+                          ? const Padding(padding: codePad, child: codeText)
+                          : FocusableHorizontalScroller(
+                              fadeColor: codeSurface,
+                              padding: codePad,
+                              child: codeText,
+                            ),
+                    ),
+                ]),
+              )
+            else
+              bistreColumn([
                 const FolioDivider(),
                 if (isSvg && _previewSvg)
                   const CodeSvgPreviewSlot()
@@ -324,7 +352,6 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
                           ),
                   ),
               ]),
-            ),
           ]),
         ),
       );

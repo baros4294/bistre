@@ -418,7 +418,7 @@ class _PassageItemState extends State<PassageItem>
       child: FocusableActionDetector(
         onShowFocusHighlight: (v) => setState(() => _focused = v),
         child: ContextMenuRegion(
-          entries: editing
+          entriesBuilder: () => editing
               ? const <ContextMenuEntry>[]
               : buildPassageMenuEntries(
                   w: widget,

@@ -333,21 +333,50 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
     _committedVisualKey = null;
   }
 
-  Widget _buildRopeCodeCard(CodeDisplayBlock block) => RepaintBoundary(
-    key: ValueKey<int>(block.codeStartUtf16),
-    child: FencedCodeCard(
-      language: block.language,
-      code: '',
-      sourceRope: widget.streamRope,
-      sourceBuffer: widget.streamRope == null ? widget.markdown : null,
-      codeStart: block.codeStartUtf16,
-      codeEnd: block.codeEndUtf16,
-      onCopyCode: widget.onCopyCode,
-      onSave: widget.onSaveCode,
-      startFolded: widget.foldCodeBlocks,
-      isOpen: block.isOpen,
-    ),
-  );
+  Widget _buildRopeCodeCard(CodeDisplayBlock block, {Key? key}) =>
+      RepaintBoundary(
+        key: key,
+        child: FencedCodeCard(
+          language: block.language,
+          code: '',
+          sourceRope: widget.streamRope,
+          sourceBuffer: widget.streamRope == null ? widget.markdown : null,
+          codeStart: block.codeStartUtf16,
+          codeEnd: block.codeEndUtf16,
+          onCopyCode: widget.onCopyCode,
+          onSave: widget.onSaveCode,
+          startFolded: widget.foldCodeBlocks,
+          isOpen: block.isOpen,
+        ),
+      );
+
+  Widget? _buildStreamingBlock(
+    BuildContext context,
+    BistreThemeData theme,
+    BistreLocalizationController? l10n,
+    DisplayBlock block,
+    TextStyle baseStyle, {
+    required double gap,
+    required Key key,
+  }) {
+    if (block is CodeDisplayBlock) {
+      return block.isRopeBacked
+          ? _buildRopeCodeCard(block, key: key)
+          : RepaintBoundary(
+              key: key,
+              child: FencedCodeCard(
+                language: block.language,
+                code: block.code,
+                onCopyCode: widget.onCopyCode,
+                onSave: widget.onSaveCode,
+                startFolded: widget.foldCodeBlocks,
+                isOpen: block.isOpen,
+              ),
+            );
+    }
+    final w = _buildBlock(context, theme, l10n, block, baseStyle, gap: gap);
+    return w == null ? null : RepaintBoundary(key: key, child: w);
+  }
 
   Widget _buildStreamingBody(
     BuildContext context,
@@ -390,45 +419,53 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
             }
             final blocks = _tracker.blocks;
             for (var i = _builtCommittedCount; i < committedCount; i++) {
-              final w = _buildBlock(
+              final block = blocks[i];
+              final blockKey = ValueKey<String>(
+                'streaming_block:$i:${block.runtimeType}',
+              );
+              final w = _buildStreamingBlock(
                 innerContext,
                 theme,
                 l10n,
-                blocks[i],
+                block,
                 baseStyle,
                 gap: gap,
+                key: blockKey,
               );
               if (w == null) continue;
               if (_committedWidgets.isNotEmpty) {
-                _committedWidgets.add(SizedBox(height: gap));
+                _committedWidgets.add(
+                  SizedBox(key: ValueKey<String>('gap:$i'), height: gap),
+                );
               }
               _committedWidgets.add(w);
             }
             _builtCommittedCount = committedCount;
 
-            final tailWidgets = <Widget>[];
+            final children = List<Widget>.of(_committedWidgets);
             for (var i = committedCount; i < blocks.length; i++) {
-              final w = _buildBlock(
+              final block = blocks[i];
+              final blockKey = ValueKey<String>(
+                'streaming_block:$i:${block.runtimeType}',
+              );
+              final w = _buildStreamingBlock(
                 innerContext,
                 theme,
                 l10n,
-                blocks[i],
+                block,
                 baseStyle,
                 gap: gap,
+                key: blockKey,
               );
               if (w == null) continue;
-              if (tailWidgets.isNotEmpty) {
-                tailWidgets.add(SizedBox(height: gap));
+              if (children.isNotEmpty) {
+                children.add(
+                  SizedBox(key: ValueKey<String>('gap:$i'), height: gap),
+                );
               }
-              tailWidgets.add(w);
+              children.add(w);
             }
 
-            final children = <Widget>[
-              ..._committedWidgets,
-              if (_committedWidgets.isNotEmpty && tailWidgets.isNotEmpty)
-                SizedBox(height: gap),
-              ...tailWidgets,
-            ];
             return LineSelection(
               key: ValueKey<String?>(l10n?.activeLocale),
               child: Column(
