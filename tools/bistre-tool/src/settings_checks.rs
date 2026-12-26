@@ -3,14 +3,14 @@
 //! Dart (`apps/bistre_app/lib/`).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use proc_macro2::{TokenStream, TokenTree};
 use quote::ToTokens;
 
 use crate::Finding;
 use crate::checks;
-use crate::io_util::{path_is_dir, read_string_opt};
+use crate::io_util::{collect_files, path_is_dir, read_string_opt};
 
 const SETTINGS_RS_REL: &str = "crates/bistre-protocol/src/settings.rs";
 const ENGINE_SETTINGS_DART_REL: &str = "apps/bistre_app/lib/bridge/engine_settings_record.dart";
@@ -389,23 +389,4 @@ fn skip_quoted_string(bytes: &[u8], start: usize, quote: u8) -> usize {
         i += 1;
     }
     i
-}
-
-fn collect_files(root: &Path) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    let mut stack = vec![root.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if entry.file_type().is_ok_and(|t| t.is_dir()) {
-                stack.push(path);
-            } else {
-                out.push(path);
-            }
-        }
-    }
-    out
 }

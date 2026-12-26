@@ -1,0 +1,121 @@
+//! Localization catalog validator and code/asset generator (`i18n-check` / `i18n-gen`).
+
+mod callsites;
+mod catalog;
+mod codegen;
+mod dart_lexer;
+mod unused_keys;
+
+#[cfg(test)]
+mod tests;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+use crate::Finding;
+use crate::io_util::{collect_files, write_string};
+
+pub use callsites::check_callsite_placeholders;
+pub use catalog::{extract_icu_placeholders, has_balanced_icu_braces};
+pub use codegen::key_to_dart_ident;
+pub use unused_keys::{DYNAMIC_KEY_PREFIXES, check_unused_keys_with_prefixes};
+
+pub(super) const CATALOG_DIR: &str = "l10n/catalog";
+pub(super) const CATALOG_SUFFIX: &str = ".bistre-l10n.json";
+pub(super) const GENERATED_KEYS_DART: &str = "apps/bistre_app/lib/l10n/l10n_keys.g.dart";
+pub(super) const ASSETS_L10N_DIR: &str = "apps/bistre_app/assets/l10n";
+pub(super) const DART_LIB_DIR: &str = "apps/bistre_app/lib";
+
+/// Validates all localization catalogs, ICU syntax/placeholders, Arabic plurals,
+/// Rust `DiagnosticKey` parity, and generated Dart/asset freshness.
+#[must_use]
+pub fn check_i18n(repo_root: &Path) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    let catalogs = catalog::load_catalogs(repo_root, &mut findings);
+    let Some(en) = catalogs.get("en") else {
+        findings.push(Finding::error(
+            "l10n/catalog/en.bistre-l10n.json",
+            1,
+            "i18n-catalog",
+            "Missing canonical English catalog `l10n/catalog/en.bistre-l10n.json`.",
+            "Restore l10n/catalog/en.bistre-l10n.json.",
+        ));
+        return findings;
+    };
+
+    let en_keys: BTreeSet<&str> = en.entries.keys().map(String::as_str).collect();
+    let mut en_placeholders: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+    for (k, entry) in &en.entries {
+        en_placeholders.insert(k.as_str(), extract_icu_placeholders(&entry.message));
+    }
+
+    for (locale, cat) in &catalogs {
+        let rel = format!("{CATALOG_DIR}/{locale}{CATALOG_SUFFIX}");
+        catalog::validate_catalog_header(&rel, locale, cat, &mut findings);
+        catalog::validate_catalog_entries(
+            &rel,
+            locale,
+            cat,
+            &en_keys,
+            &en_placeholders,
+            &mut findings,
+        );
+    }
+
+    catalog::check_diagnostic_key_parity(repo_root, &en_keys, &mut findings);
+    check_unused_keys_with_prefixes(repo_root, &en_keys, DYNAMIC_KEY_PREFIXES, &mut findings);
+    check_callsite_placeholders(repo_root, &en_placeholders, &mut findings);
+    codegen::check_generated_artifacts(repo_root, &catalogs, en, &mut findings);
+
+    findings
+}
+
+/// Regenerates `l10n_keys.g.dart`, `assets/l10n/manifest.json`, and compact locale assets.
+pub fn gen_i18n(repo_root: &Path) -> Result<Vec<String>, String> {
+    let mut findings = Vec::new();
+    let catalogs = catalog::load_catalogs(repo_root, &mut findings);
+    if let Some(first) = findings.first() {
+        return Err(format!("{}: {}", first.file, first.message));
+    }
+    let Some(en) = catalogs.get("en") else {
+        return Err("missing canonical l10n/catalog/en.bistre-l10n.json".into());
+    };
+
+    let mut written = Vec::new();
+
+    let dart_src = codegen::render_l10n_keys_dart(en);
+    write_string(&repo_root.join(GENERATED_KEYS_DART), &dart_src)?;
+    written.push(GENERATED_KEYS_DART.to_owned());
+
+    let locales: Vec<String> = catalogs.keys().cloned().collect();
+    let manifest_json = codegen::render_manifest_json(&locales)?;
+    let manifest_rel = format!("{ASSETS_L10N_DIR}/manifest.json");
+    write_string(&repo_root.join(&manifest_rel), &manifest_json)?;
+    written.push(manifest_rel);
+
+    for (locale, cat) in &catalogs {
+        let compiled = codegen::render_compiled_catalog(cat)?;
+        let asset_rel = format!("{ASSETS_L10N_DIR}/{locale}{CATALOG_SUFFIX}");
+        write_string(&repo_root.join(&asset_rel), &compiled)?;
+        written.push(asset_rel);
+    }
+
+    Ok(written)
+}
+
+/// Collects sorted non-generated `.dart` files under `apps/bistre_app/lib/`.
+pub(super) fn collect_dart_lib_files(repo_root: &Path) -> Vec<PathBuf> {
+    let mut dart_files: Vec<PathBuf> = collect_files(&repo_root.join(DART_LIB_DIR))
+        .into_iter()
+        .filter(|path| {
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                return false;
+            };
+            path.extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("dart"))
+                && !name.ends_with(".g.dart")
+        })
+        .collect();
+    dart_files.sort();
+    dart_files
+}
