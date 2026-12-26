@@ -2191,6 +2191,7 @@ jobs:
       - name: Setup Rust toolchain and Android x86_64 cache
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
+          components: clippy
           target: x86_64-linux-android
           cache-shared-key: android-x64-v1
           cache-workspace-crates: "false"
@@ -2218,6 +2219,39 @@ jobs:
           echo "::group::Provision Android SDK & NDK"
           bash .github/scripts/provision-android-sdk.sh
           echo "::endgroup::"
+      - name: Run Clippy for Android code paths (x86_64)
+        shell: bash
+        run: |
+          set -euo pipefail
+          ci_dir="${RUNNER_TEMP}/bistre-ci"
+          mkdir -p "$ci_dir"
+          gates_tsv="${ci_dir}/gates.tsv"
+          fail_log="${ci_dir}/failure.log"
+          : > "$gates_tsv"
+          : > "$fail_log"
+          tc="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_x86_64_linux_android="${tc}/x86_64-linux-android29-clang"
+          export AR_x86_64_linux_android="${tc}/llvm-ar"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="${tc}/x86_64-linux-android29-clang"
+          t0="$(date +%s)"
+          log_tmp="$(mktemp)"
+          trap 'rm -f "$log_tmp"' EXIT
+          echo "::group::Clippy x86_64-linux-android"
+          set +e
+          cargo clippy --locked --target x86_64-linux-android -p bistre-crypto -p bistre-core -p bistre-ffi \
+            --features bistre-ffi/in-process-engine -- -D warnings 2>&1 | tee "$log_tmp"
+          rc="${PIPESTATUS[0]}"
+          set -e
+          echo "::endgroup::"
+          t1="$(date +%s)"
+          dur=$((t1 - t0))
+          if [ "$rc" -eq 0 ]; then
+            printf 'Android Rust Clippy (x86_64)\tpass\t%s\tcargo clippy --locked --target x86_64-linux-android -p bistre-crypto -p bistre-core -p bistre-ffi --features bistre-ffi/in-process-engine -- -D warnings\tok\n' "$dur" >> "$gates_tsv"
+          else
+            printf 'Android Rust Clippy (x86_64)\tfail\t%s\tcargo clippy --locked --target x86_64-linux-android -p bistre-crypto -p bistre-core -p bistre-ffi --features bistre-ffi/in-process-engine -- -D warnings\texit %s\n' "$dur" "$rc" >> "$gates_tsv"
+            tail -n 60 "$log_tmp" > "$fail_log"
+            exit "$rc"
+          fi
       - name: Build Android x86_64 emulator release APK and prepare emulator image in parallel
         working-directory: apps/bistre_app
         shell: bash
@@ -2229,8 +2263,6 @@ jobs:
           mkdir -p "$ci_dir"
           gates_tsv="${ci_dir}/gates.tsv"
           fail_log="${ci_dir}/failure.log"
-          : > "$gates_tsv"
-          : > "$fail_log"
           t0="$(date +%s)"
           apk_log="$(mktemp)"
           emu_prep_log="$(mktemp)"
