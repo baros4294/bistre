@@ -12,8 +12,9 @@
 //! Sources are UI data: replay never sends them back to a model (`wire_history` reads only the
 //! fields it needs from the node metadata).
 
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+pub(crate) use bistre_protocol::GroundingSource;
 
 /// At most this many sources are kept per reply.
 pub(crate) const MAX_SOURCES_PER_TURN: usize = 64;
@@ -25,15 +26,6 @@ const MAX_URL_BYTES: usize = 2048;
 /// Bounds on the scan of one frame (depth and visited values).
 const MAX_SCAN_DEPTH: usize = 12;
 const MAX_SCAN_NODES: usize = 4096;
-
-/// One web page a reply used. Only `http`/`https` URLs exist; text fields are bounded.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GroundingSource {
-    url: String,
-    title: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    cited_text: Option<String>,
-}
 
 #[inline]
 fn trim_fast(s: &str) -> &str {
@@ -48,44 +40,36 @@ fn trim_fast(s: &str) -> &str {
     }
 }
 
-impl GroundingSource {
-    /// Parses one source; `None` for anything but a well-formed `http(s)` URL.
-    pub fn parse(url: &str, title: &str, cited_text: Option<&str>) -> Option<Self> {
-        let url = trim_fast(url);
-        if url.is_empty() || url.len() > MAX_URL_BYTES {
+/// Parses one source; `None` for anything but a well-formed `http(s)` URL.
+pub(crate) fn parse_grounding_source(
+    url: &str,
+    title: &str,
+    cited_text: Option<&str>,
+) -> Option<GroundingSource> {
+    let url = trim_fast(url);
+    if url.is_empty() || url.len() > MAX_URL_BYTES {
+        return None;
+    }
+    let normalized_url = if is_canonical_simple_http_url(url) {
+        url.to_owned()
+    } else {
+        let Ok(parsed) = crate::url_parse::Url::parse(url) else {
+            return None;
+        };
+        if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
             return None;
         }
-        let normalized_url = if is_canonical_simple_http_url(url) {
-            url.to_owned()
-        } else {
-            let Ok(parsed) = crate::url_parse::Url::parse(url) else {
-                return None;
-            };
-            if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
-                return None;
-            }
-            parsed.into()
-        };
-        let title = bounded(title, MAX_TITLE_CHARS);
-        let cited_text = cited_text
-            .map(|t| bounded(t, MAX_CITED_CHARS))
-            .filter(|t| !t.is_empty());
-        Some(Self {
-            url: normalized_url,
-            title,
-            cited_text,
-        })
-    }
-
-    pub fn url(&self) -> &str {
-        &self.url
-    }
-    pub fn title(&self) -> &str {
-        &self.title
-    }
-    pub fn cited_text(&self) -> Option<&str> {
-        self.cited_text.as_deref()
-    }
+        parsed.into()
+    };
+    let title = bounded(title, MAX_TITLE_CHARS);
+    let cited_text = cited_text
+        .map(|t| bounded(t, MAX_CITED_CHARS))
+        .filter(|t| !t.is_empty());
+    Some(GroundingSource {
+        url: normalized_url,
+        title,
+        cited_text,
+    })
 }
 
 /// Fast-path check for already-canonical lowercase ASCII `http(s)://domain/path` URLs
@@ -215,7 +199,7 @@ impl GroundingCollector {
     }
 
     fn push(&mut self, url: &str, title: &str, cited: Option<&str>) {
-        if let Some(source) = GroundingSource::parse(url, title, cited) {
+        if let Some(source) = parse_grounding_source(url, title, cited) {
             merge_sources(&mut self.sources, vec![source]);
         }
     }
@@ -253,7 +237,7 @@ pub(crate) fn extract_sources_from_tool_call(
                     }
                 }
             }
-            out.extend(GroundingSource::parse(&url, &title, snippet.as_deref()));
+            out.extend(parse_grounding_source(&url, &title, snippet.as_deref()));
         }
         "web_search" => {
             for line in output_text.lines().map(str::trim) {
@@ -273,7 +257,7 @@ pub(crate) fn extract_sources_from_tool_call(
                         .map_or(title_raw, |(_, rest)| rest)
                         .trim_matches('*')
                         .trim_matches(['[', ']']);
-                    out.extend(GroundingSource::parse(url_part, title, None));
+                    out.extend(parse_grounding_source(url_part, title, None));
                 }
             }
         }
@@ -288,7 +272,7 @@ pub fn extract_markdown_link_sources(reply_text: &str) -> Vec<GroundingSource> {
     let mut out = Vec::new();
     crate::context::markdown_links::for_each_markdown_link(reply_text, |label, url| {
         if out.len() < MAX_SOURCES_PER_TURN
-            && let Some(src) = GroundingSource::parse(url, label, None)
+            && let Some(src) = parse_grounding_source(url, label, None)
         {
             if out.is_empty() {
                 out.reserve(if reply_text.len() >= 512 { 32 } else { 16 });
@@ -431,9 +415,9 @@ mod tests {
 
     #[test]
     fn only_web_urls_are_kept_and_the_list_is_capped() {
-        assert!(GroundingSource::parse("javascript:alert(1)", "x", None).is_none());
-        assert!(GroundingSource::parse("file:///C:/secret.txt", "x", None).is_none());
-        assert!(GroundingSource::parse("https://", "x", None).is_none());
+        assert!(parse_grounding_source("javascript:alert(1)", "x", None).is_none());
+        assert!(parse_grounding_source("file:///C:/secret.txt", "x", None).is_none());
+        assert!(parse_grounding_source("https://", "x", None).is_none());
         let many: String = (0..100)
             .map(|i| {
                 format!(r#"{{"type":"url_citation","url":"https://s{i}.example/","title":"t"}}"#)
@@ -442,7 +426,7 @@ mod tests {
             .join(",");
         let got = collect(&[&format!("[{many}]")]);
         assert_eq!(got.len(), MAX_SOURCES_PER_TURN);
-        let s = GroundingSource::parse("https://x.example/", &"t".repeat(1000), None);
+        let s = parse_grounding_source("https://x.example/", &"t".repeat(1000), None);
         assert_eq!(s.map(|s| s.title().chars().count()), Some(300));
     }
 
@@ -484,7 +468,7 @@ mod tests {
                 !is_canonical_simple_http_url(raw),
                 "fast path should reject edge case: {raw}"
             );
-            let actual = GroundingSource::parse(raw, "t", None).map(|s| s.url().to_owned());
+            let actual = parse_grounding_source(raw, "t", None).map(|s| s.url().to_owned());
             let expected = match crate::url_parse::Url::parse(raw) {
                 Ok(parsed)
                     if matches!(parsed.scheme(), "http" | "https")

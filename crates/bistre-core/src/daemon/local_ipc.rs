@@ -210,6 +210,18 @@ impl LocalIpcEngine {
                         .map_err(|_| RpcCallError::Remote(err_internal("rpc_decode")))?;
                     Box::new(res)
                 }
+                bistre_protocol::BinaryRpcPayload::BootSnapshotBytes(bytes) => {
+                    let snap = bistre_protocol::decode_boot_snapshot_ui(&bytes)
+                        .map_err(|_| RpcCallError::Remote(err_internal("rpc_decode")))?
+                        .into_boot_snapshot();
+                    Box::new(snap)
+                }
+                bistre_protocol::BinaryRpcPayload::ThreadSnapshotBytes(bytes) => {
+                    let snap = bistre_protocol::decode_thread_snapshot_ui(&bytes)
+                        .map_err(|_| RpcCallError::Remote(err_internal("rpc_decode")))?
+                        .into_thread_snapshot();
+                    Box::new(snap)
+                }
             };
             return boxed
                 .downcast::<R>()

@@ -18,6 +18,7 @@ fn aggregate_grounding_nodes(nodes: Vec<NodeRecord>) -> Vec<NodeGrounding> {
 use crate::context::grounding::{
     GROUNDING_META_VERSION, GroundingSource, MAX_SOURCES_PER_TURN, bind_sources_to_reply_lines,
     extract_markdown_link_sources, extract_sources_from_tool_call, merge_sources,
+    parse_grounding_source,
 };
 use crate::replay_policy::parse_turn_wire_meta;
 
@@ -43,7 +44,7 @@ fn baseline_parse_grounding_value(provider_meta_json: Option<&str>) -> Vec<Groun
     items
         .iter()
         .filter_map(|item| {
-            GroundingSource::parse(
+            parse_grounding_source(
                 item.get("url").and_then(Value::as_str).unwrap_or(""),
                 item.get("title").and_then(Value::as_str).unwrap_or(""),
                 item.get("cited_text").and_then(Value::as_str),

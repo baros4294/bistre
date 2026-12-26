@@ -172,12 +172,18 @@ pub async fn rpc_call(method: String, params_json: String) -> Result<String, Str
     Ok(encoded)
 }
 
-/// Dispatches hot-path projection RPCs returning compact little-endian binary payloads.
+/// Dispatches hot-path projection and snapshot RPCs returning compact little-endian binary payloads.
 pub async fn rpc_call_bin(method: String, params_json: String) -> Result<Vec<u8>, String> {
-    current_engine()?
+    let encoded = current_engine()?
         .call_rpc_bin(&method, &params_json)
         .await
-        .map_err(ffi_err)
+        .map_err(ffi_err)?;
+    if method == "boot_snapshot"
+        && let Err(err) = reclaim_idle_memory().await
+    {
+        tracing::warn!(error = %err, "post-boot_snapshot memory reclaim skipped");
+    }
+    Ok(encoded)
 }
 
 /// Synthesizes text to raw audio bytes without base64 round-trip across FFI.
