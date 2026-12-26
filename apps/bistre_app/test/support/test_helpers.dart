@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
@@ -417,4 +418,71 @@ Future<(RecordingStubGateway, String, String)> seedCondensedGateway() async {
     content: 'They chose the strict parser.',
   );
   return (gw, chat.id, sum.id);
+}
+
+class _TrackingWriteFile implements File {
+  _TrackingWriteFile(this._inner, this._onWrite);
+  final File _inner;
+  final void Function(Future<bool> done) _onWrite;
+
+  @override
+  Future<File> writeAsString(
+    String contents, {
+    FileMode mode = FileMode.write,
+    Encoding encoding = utf8,
+    bool flush = false,
+  }) {
+    final callerZone = Zone.current;
+    final out = Completer<File>();
+    final done = Zone.root.run(
+      () => _inner
+          .writeAsString(contents, mode: mode, encoding: encoding, flush: flush)
+          .then<bool>(
+            (file) {
+              callerZone.run(() => out.complete(file));
+              return true;
+            },
+            onError: (Object error, StackTrace stack) {
+              callerZone.run(() => out.completeError(error, stack));
+              return false;
+            },
+          ),
+    );
+    _onWrite(done);
+    return out.future;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnsupportedError('Unexpected File call: ${invocation.memberName}');
+}
+
+/// Runs [trigger] while intercepting [File.writeAsString] on [filesByPath],
+/// awaits the real async write outside FakeAsync, and pumps post-write state.
+Future<bool> runAndAwaitFileWrite(
+  WidgetTester tester, {
+  required Map<String, File> filesByPath,
+  required Future<void> Function() trigger,
+}) async {
+  Future<bool>? pendingWrite;
+  await IOOverrides.runZoned(
+    () async {
+      await trigger();
+      await tester.pump();
+    },
+    createFile: (path) {
+      final target = filesByPath[path];
+      if (target == null) {
+        throw StateError('Unexpected file path in test: $path');
+      }
+      return _TrackingWriteFile(target, (done) => pendingWrite = done);
+    },
+  );
+  final write = pendingWrite;
+  if (write == null) {
+    throw StateError('Expected File.writeAsString to be invoked.');
+  }
+  final succeeded = await tester.runAsync(() => write);
+  await tester.pump();
+  return succeeded ?? false;
 }

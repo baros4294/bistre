@@ -361,12 +361,13 @@ void main() {
           await pumpFrames(t, 4);
           expect(ctrl.toast.value?.key, L10nKey.toastPromptDeleted);
 
-          await t.tap(find.byKey(const Key('composer_prompts_export_btn')));
-          for (var i = 0; i < 60; i++) {
-            await t.pump();
-            if (ctrl.toast.value?.key == L10nKey.toastPromptsExported) break;
-            await t.runAsync(() => Future<void>(() {}));
-          }
+          final wrote = await runAndAwaitFileWrite(
+            t,
+            filesByPath: <String, File>{exportPath: File(exportPath)},
+            trigger: () =>
+                t.tap(find.byKey(const Key('composer_prompts_export_btn'))),
+          );
+          expect(wrote, isTrue);
           expect(ctrl.toast.value?.key, L10nKey.toastPromptsExported);
         },
       );
