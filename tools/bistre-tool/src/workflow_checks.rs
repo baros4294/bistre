@@ -136,11 +136,16 @@ fn workflow_triggers_pull_request(text: &str) -> bool {
             }
             continue;
         }
-        if in_on
-            && indent == 2
-            && (trimmed.starts_with("pull_request:") || trimmed.starts_with("pull_request_target:"))
-        {
-            return true;
+        if in_on && indent == 2 {
+            if trimmed.starts_with("pull_request:") || trimmed.starts_with("pull_request_target:") {
+                return true;
+            }
+            if let Some(item) = trimmed.strip_prefix('-') {
+                let ev = clean_yaml_scalar(item);
+                if ev == "pull_request" || ev == "pull_request_target" {
+                    return true;
+                }
+            }
         }
     }
     false
@@ -235,7 +240,8 @@ fn normalize_display_name(raw: &str) -> Option<String> {
 
 /// Evaluates whether a GitHub Actions job `if:` expression can be true on `pull_request`.
 pub(crate) fn expr_allows_pull_request(expr: &str) -> bool {
-    let trimmed = strip_outer_parens(expr.trim());
+    let unwrapped = unwrap_gha_expr(expr.trim());
+    let trimmed = strip_outer_parens(unwrapped);
     let or_parts = split_top_level(trimmed, "||");
     if or_parts.len() > 1 {
         return or_parts.iter().any(|p| expr_allows_pull_request(p));
@@ -244,23 +250,89 @@ pub(crate) fn expr_allows_pull_request(expr: &str) -> bool {
     if and_parts.len() > 1 {
         return and_parts.iter().all(|p| expr_allows_pull_request(p));
     }
+    if let Some(negated) = trimmed.strip_prefix('!') {
+        let inner_compact: String = strip_outer_parens(negated.trim())
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        if matches_event_eq(&inner_compact, "pull_request")
+            || matches_event_eq(&inner_compact, "pull_request_target")
+        {
+            return false;
+        }
+    }
     atom_allows_pull_request(trimmed)
+}
+
+fn unwrap_gha_expr(s: &str) -> &str {
+    if let Some(rest) = s.strip_prefix("${{")
+        && let Some(inner) = rest.strip_suffix("}}")
+    {
+        return inner.trim();
+    }
+    s
+}
+
+fn strip_quotes(s: &str) -> &str {
+    s.trim_matches(['\'', '"'])
+}
+
+fn matches_event_eq(compact: &str, event: &str) -> bool {
+    if let Some(rhs) = compact.strip_prefix("github.event_name==") {
+        return strip_quotes(rhs) == event;
+    }
+    if let Some(lhs) = compact.strip_suffix("==github.event_name") {
+        return strip_quotes(lhs) == event;
+    }
+    false
 }
 
 fn atom_allows_pull_request(atom: &str) -> bool {
     let compact: String = atom.chars().filter(|c| !c.is_whitespace()).collect();
-    if compact == "github.event_name!='pull_request'"
-        || compact == "github.event_name!=\"pull_request\""
-        || compact == "github.ref=='refs/heads/main'"
-        || compact == "github.ref==\"refs/heads/main\""
+    if let Some(rhs) = compact.strip_prefix("github.event_name!=") {
+        let ev = strip_quotes(rhs);
+        if ev == "pull_request" || ev == "pull_request_target" {
+            return false;
+        }
+    }
+    if let Some(lhs) = compact.strip_suffix("!=github.event_name") {
+        let ev = strip_quotes(lhs);
+        if ev == "pull_request" || ev == "pull_request_target" {
+            return false;
+        }
+    }
+    if let Some(rhs) = compact.strip_prefix("github.event_name==") {
+        let ev = strip_quotes(rhs);
+        return ev == "pull_request" || ev == "pull_request_target";
+    }
+    if let Some(lhs) = compact.strip_suffix("==github.event_name") {
+        let ev = strip_quotes(lhs);
+        return ev == "pull_request" || ev == "pull_request_target";
+    }
+    if let Some(rhs) = compact.strip_prefix("github.ref==")
+        && strip_quotes(rhs) == "refs/heads/main"
     {
         return false;
     }
-    if let Some(rhs) = compact.strip_prefix("github.event_name==") {
-        let ev = rhs.trim_matches(['\'', '"']);
-        return ev == "pull_request" || ev == "pull_request_target";
+    if let Some(lhs) = compact.strip_suffix("==github.ref")
+        && strip_quotes(lhs) == "refs/heads/main"
+    {
+        return false;
     }
-    true
+    if let Some(rhs) = compact.strip_prefix("github.ref_name==")
+        && strip_quotes(rhs) == "main"
+    {
+        return false;
+    }
+    if let Some(lhs) = compact.strip_suffix("==github.ref_name")
+        && strip_quotes(lhs) == "main"
+    {
+        return false;
+    }
+    !(compact == "startsWith(github.ref,'refs/tags/')"
+        || compact == "startsWith(github.ref,\"refs/tags/\")"
+        || compact == "startsWith(github.ref,'refs/heads/main')"
+        || compact == "startsWith(github.ref,\"refs/heads/main\")")
 }
 
 fn strip_outer_parens(mut s: &str) -> &str {

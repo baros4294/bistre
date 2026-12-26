@@ -1,5 +1,5 @@
-//! Precomputed thread fork plan (`prepare_fork_plan_on` outside `BEGIN IMMEDIATE`) and batched
-//! row insertion (`insert_fork_plan_rows`) preserving attachment & metadata bindings.
+//! Thread fork plan preparation inside a transaction snapshot and batched row insertion
+//! (`insert_fork_plan_rows`) preserving attachment and metadata bindings.
 
 use std::collections::{HashMap, HashSet};
 
@@ -9,6 +9,7 @@ use bistre_protocol::{
 use rusqlite::{Connection, params};
 use uuid::Uuid;
 
+use crate::node_lookup::SnapshotConn;
 use crate::thread_repo::exec_cached;
 
 /// Attachment row prepared for batch insertion during `fork_thread`.
@@ -25,7 +26,7 @@ pub(crate) struct ForkAttachmentRow {
     pub(crate) created_at_ms: i64,
 }
 
-/// Full fork payload precomputed outside the SQLite write transaction.
+/// Full fork payload prepared inside the SQLite write transaction snapshot.
 pub(crate) struct PreparedForkPlan {
     pub(crate) new_thread_id: String,
     pub(crate) head_id: Option<NodeId>,
@@ -38,13 +39,13 @@ pub(crate) struct PreparedForkPlan {
 /// branch subgraphs for DAG-backed threads while falling back to linear `NodeRecord` copying for
 /// legacy non-DAG rows (`payload_json IS NULL`).
 pub(crate) fn prepare_fork_plan_for_leaf(
-    conn: &Connection,
+    snap: SnapshotConn<'_>,
     thread_id: &str,
     leaf_id: &str,
     carried_kv: &[&str],
 ) -> BistreResult<PreparedForkPlan> {
     let has_payload: Option<bool> = crate::query_opt(
-        conn,
+        &snap,
         "SELECT payload_json IS NOT NULL FROM nodes WHERE thread_id = ?1 AND id = ?2",
         params![thread_id, leaf_id],
         |r| r.get(0),
@@ -53,22 +54,22 @@ pub(crate) fn prepare_fork_plan_for_leaf(
         return Err(crate::durability::not_found());
     };
     if is_dag {
-        return prepare_dag_fork_plan_on(conn, thread_id, leaf_id, carried_kv);
+        return prepare_dag_fork_plan_on(snap, thread_id, leaf_id, carried_kv);
     }
-    let branch = crate::thread_queries::list_branch_on(conn, thread_id, leaf_id)?;
+    let branch = crate::thread_queries::list_branch_on(&snap, thread_id, leaf_id)?;
     if branch.last().map(|n| n.id.as_str()) != Some(leaf_id) {
         return Err(crate::durability::not_found());
     }
-    prepare_fork_plan_on(conn, thread_id, branch, carried_kv)
+    prepare_fork_plan_on(snap, thread_id, branch, carried_kv)
 }
 
 fn collect_reachable_dag_subgraph(
-    conn: &Connection,
+    snap: SnapshotConn<'_>,
     thread_id: &str,
     leaf_id: &str,
 ) -> BistreResult<(NodeId, Vec<DagNode>)> {
     let leaf_node_id = NodeId::parse(leaf_id).map_err(|_| crate::durability::not_found())?;
-    let all_vec = crate::dag::list_dag_nodes_on(conn, thread_id, None)?;
+    let all_vec = crate::dag::list_dag_nodes_on(snap, thread_id, None)?;
     let mut all_nodes: HashMap<NodeId, (usize, DagNode)> = HashMap::with_capacity(all_vec.len());
     for (ord, node) in all_vec.into_iter().enumerate() {
         all_nodes.insert(node.id, (ord, node));
@@ -134,15 +135,15 @@ fn toposort_reachable_nodes(
 }
 
 fn prepare_dag_fork_plan_on(
-    conn: &Connection,
+    snap: SnapshotConn<'_>,
     thread_id: &str,
     leaf_id: &str,
     carried_kv: &[&str],
 ) -> BistreResult<PreparedForkPlan> {
-    let (leaf_node_id, ordered) = collect_reachable_dag_subgraph(conn, thread_id, leaf_id)?;
+    let (leaf_node_id, ordered) = collect_reachable_dag_subgraph(snap, thread_id, leaf_id)?;
     let new_thread_id = Uuid::now_v7().to_string();
     let (mut attachments, att_replacements) =
-        load_fork_attachments_for_dag(conn, thread_id, &ordered)?;
+        load_fork_attachments_for_dag(&snap, thread_id, &ordered)?;
 
     let needs_rewrites = !carried_kv.is_empty()
         || ordered.iter().any(|n| {
@@ -227,7 +228,7 @@ fn prepare_dag_fork_plan_on(
         }
     }
     let carried_kv_out =
-        rewrite_carried_kv(conn, thread_id, &new_thread_id, carried_kv, &replacements)?;
+        rewrite_carried_kv(&snap, thread_id, &new_thread_id, carried_kv, &replacements)?;
     let head_id = node_id_map.get(&leaf_node_id).copied();
     Ok(PreparedForkPlan {
         new_thread_id,
@@ -287,18 +288,17 @@ fn rewrite_carried_kv(
     Ok(out)
 }
 
-/// Precomputes content-addressed DAG nodes, attachment IDs, rewritten metadata, and carried
-/// `kv_meta` rows on one pooled reader outside `BEGIN IMMEDIATE` so `fork_thread` holds the write
-/// lock only for inserts.
+/// Prepares content-addressed DAG nodes, attachment IDs, rewritten metadata, and carried
+/// `kv_meta` rows inside a snapshot for legacy non-DAG branch forks.
 pub(crate) fn prepare_fork_plan_on(
-    conn: &Connection,
+    snap: SnapshotConn<'_>,
     thread_id: &str,
     branch: Vec<NodeRecord>,
     carried_kv: &[&str],
 ) -> BistreResult<PreparedForkPlan> {
     let new_thread_id = Uuid::now_v7().to_string();
     let branch_ids: HashSet<&str> = branch.iter().map(|n| n.id.as_str()).collect();
-    let (mut attachments, att_replacements) = load_fork_attachments(conn, thread_id, &branch_ids)?;
+    let (mut attachments, att_replacements) = load_fork_attachments(&snap, thread_id, &branch_ids)?;
 
     let mut replacements: Vec<(String, String)> =
         Vec::with_capacity(branch.len() + att_replacements.len() + 1);
@@ -340,7 +340,7 @@ pub(crate) fn prepare_fork_plan_on(
     }
 
     let carried_kv_out =
-        rewrite_carried_kv(conn, thread_id, &new_thread_id, carried_kv, &replacements)?;
+        rewrite_carried_kv(&snap, thread_id, &new_thread_id, carried_kv, &replacements)?;
     let head_id = dag_nodes.last().map(|(n, _)| n.id);
     Ok(PreparedForkPlan {
         new_thread_id,

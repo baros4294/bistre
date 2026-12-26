@@ -111,6 +111,9 @@ Directory? _findRepoRoot(Directory start) {
 
 Future<void> main(List<String> args) async {
   final bootClock = Stopwatch()..start();
+  debugPrint(
+    '[BISTRE_PERF] phase=dart_isolate_ready epoch_ms=${DateTime.now().millisecondsSinceEpoch}',
+  );
   WidgetsFlutterBinding.ensureInitialized();
   // Bound decoded image memory (8 MiB normal on 8 GB hosts; lowered to 4 MiB on < 4 GB).
   PaintingBinding.instance.imageCache
@@ -138,6 +141,9 @@ Future<void> main(List<String> args) async {
   scheduleBootstrapAfterFirstFrame(
     bootClock: bootClock,
     onBootstrap: () {
+      debugPrint(
+        '[BISTRE_PERF] bootstrap_start_ms=${bootClock.elapsedMilliseconds}',
+      );
       unawaited(
         _bootstrapAfterFirstFrame(
           bootClock: bootClock,
@@ -189,7 +195,7 @@ VoidCallback scheduleBootstrapAfterFirstFrame({
   WidgetsBinding.instance.addPostFrameCallback((_) {
     if (bootClock != null) {
       debugPrint(
-        '[BISTRE_PERF] first_frame_ms=${bootClock.elapsedMilliseconds} rss_bytes=${ProcessInfo.currentRss}',
+        '[BISTRE_PERF] phase=first_frame epoch_ms=${DateTime.now().millisecondsSinceEpoch} first_frame_ms=${bootClock.elapsedMilliseconds} rss_bytes=${ProcessInfo.currentRss}',
       );
     }
     if (!isAndroid) {
@@ -306,12 +312,15 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      unawaited(
-        BistreAndroidHostCallbacks.consumePendingHandoffs().then((xs) {
-          if (mounted) xs.forEach(ctrl.enqueueHostHandoff);
-        }),
-      );
+      unawaited(_consumePendingHandoffsAfterDisplay(ctrl));
     });
+  }
+
+  Future<void> _consumePendingHandoffsAfterDisplay(FolioController ctrl) async {
+    await BistreAndroidHostCallbacks.waitForFirstFrameDisplayed();
+    if (!mounted) return;
+    final xs = await BistreAndroidHostCallbacks.consumePendingHandoffs();
+    if (mounted) xs.forEach(ctrl.enqueueHostHandoff);
   }
 
   @override

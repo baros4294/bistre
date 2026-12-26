@@ -83,6 +83,152 @@ pub(crate) fn try_open_pidfd(pid: u32) -> Option<std::os::fd::OwnedFd> {
     Some(unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) })
 }
 
+#[cfg(all(unix, not(target_os = "android")))]
+struct PosixSpawnFileActions {
+    raw: libc::posix_spawn_file_actions_t,
+}
+
+#[cfg(all(unix, not(target_os = "android")))]
+#[expect(
+    unsafe_code,
+    reason = "Audited RAII wrapper for POSIX posix_spawn_file_actions_t (ADR-0003)."
+)]
+impl PosixSpawnFileActions {
+    fn new() -> std::io::Result<Self> {
+        // SAFETY: `posix_spawn_file_actions_init` initializes `raw`; destroyed in `Drop`.
+        let mut raw: libc::posix_spawn_file_actions_t = unsafe { core::mem::zeroed() };
+        // SAFETY: `raw` is valid aligned storage for `posix_spawn_file_actions_t`.
+        let rc = unsafe { libc::posix_spawn_file_actions_init(&raw mut raw) };
+        if rc != 0 {
+            return Err(std::io::Error::from_raw_os_error(rc));
+        }
+        Ok(Self { raw })
+    }
+
+    fn add_open(
+        &mut self,
+        fd: libc::c_int,
+        path: &std::ffi::CStr,
+        oflag: libc::c_int,
+        mode: libc::mode_t,
+    ) -> std::io::Result<()> {
+        // SAFETY: `self.raw` is initialized and `path` is a valid NUL-terminated C string.
+        let rc = unsafe {
+            libc::posix_spawn_file_actions_addopen(
+                &raw mut self.raw,
+                fd,
+                path.as_ptr(),
+                oflag,
+                mode,
+            )
+        };
+        if rc != 0 {
+            return Err(std::io::Error::from_raw_os_error(rc));
+        }
+        Ok(())
+    }
+
+    fn as_ptr(&self) -> *const libc::posix_spawn_file_actions_t {
+        &raw const self.raw
+    }
+}
+
+#[cfg(all(unix, not(target_os = "android")))]
+#[expect(
+    unsafe_code,
+    reason = "Audited RAII Drop for POSIX posix_spawn_file_actions_t (ADR-0003)."
+)]
+impl Drop for PosixSpawnFileActions {
+    fn drop(&mut self) {
+        // SAFETY: `self.raw` was initialized by `posix_spawn_file_actions_init` in `Self::new`.
+        let rc = unsafe { libc::posix_spawn_file_actions_destroy(&raw mut self.raw) };
+        debug_assert_eq!(rc, 0);
+    }
+}
+
+#[cfg(all(unix, any(not(target_os = "android"), test)))]
+struct PosixSpawnAttr {
+    raw: libc::posix_spawnattr_t,
+}
+
+#[cfg(all(unix, any(not(target_os = "android"), test)))]
+#[expect(
+    unsafe_code,
+    reason = "Audited RAII wrapper for POSIX posix_spawnattr_t (ADR-0003, ADR-0010)."
+)]
+impl PosixSpawnAttr {
+    fn new() -> std::io::Result<Self> {
+        // SAFETY: `posix_spawnattr_init` initializes `raw`; destroyed in `Drop`.
+        let mut raw: libc::posix_spawnattr_t = unsafe { core::mem::zeroed() };
+        // SAFETY: `raw` is valid aligned storage for `posix_spawnattr_t`.
+        let rc = unsafe { libc::posix_spawnattr_init(&raw mut raw) };
+        if rc != 0 {
+            return Err(std::io::Error::from_raw_os_error(rc));
+        }
+        Ok(Self { raw })
+    }
+
+    fn set_new_process_group(&mut self) -> std::io::Result<()> {
+        let pgroup_flag = i16::try_from(libc::POSIX_SPAWN_SETPGROUP).map_err(|_| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "invalid POSIX_SPAWN_SETPGROUP flag",
+            )
+        })?;
+        // SAFETY: `self.raw` is initialized via `posix_spawnattr_init`.
+        let rc = unsafe { libc::posix_spawnattr_setflags(&raw mut self.raw, pgroup_flag) };
+        if rc != 0 {
+            return Err(std::io::Error::from_raw_os_error(rc));
+        }
+        // SAFETY: `self.raw` is initialized and pgroup `0` places the child in its own group.
+        let rc = unsafe { libc::posix_spawnattr_setpgroup(&raw mut self.raw, 0) };
+        if rc != 0 {
+            return Err(std::io::Error::from_raw_os_error(rc));
+        }
+        Ok(())
+    }
+
+    fn as_ptr(&self) -> *const libc::posix_spawnattr_t {
+        &raw const self.raw
+    }
+}
+
+#[cfg(all(unix, any(not(target_os = "android"), test)))]
+#[expect(
+    unsafe_code,
+    reason = "Audited RAII Drop for POSIX posix_spawnattr_t (ADR-0003, ADR-0010)."
+)]
+impl Drop for PosixSpawnAttr {
+    fn drop(&mut self) {
+        // SAFETY: `self.raw` was initialized by `posix_spawnattr_init` in `Self::new`.
+        let rc = unsafe { libc::posix_spawnattr_destroy(&raw mut self.raw) };
+        debug_assert_eq!(rc, 0);
+    }
+}
+
+#[cfg(all(unix, not(target_os = "android")))]
+#[expect(
+    unsafe_code,
+    reason = "Audited POSIX waitpid loop to reap detached daemon child without zombies (ADR-0003)."
+)]
+fn reap_detached_child(pid: libc::pid_t) {
+    let mut status: libc::c_int = 0;
+    loop {
+        // SAFETY: `pid` is a child process spawned by `posix_spawn` in `spawn_detached_daemon`.
+        let waited = unsafe { libc::waitpid(pid, &raw mut status, 0) };
+        if waited == pid {
+            break;
+        }
+        if waited == -1 {
+            if std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
+                continue;
+            }
+            break;
+        }
+        break;
+    }
+}
+
 /// Launches `bistre-daemon --active-scoped --data-dir <data_dir>` detached on Unix desktop.
 #[cfg(all(unix, not(target_os = "android")))]
 #[expect(
@@ -99,65 +245,39 @@ pub fn spawn_detached_daemon(
         crate::daemon_env::cstr_ptrs(&argv_strs),
         crate::daemon_env::cstr_ptrs(&env_strs),
     );
-    // SAFETY: `actions` and `attr` are initialized via POSIX init functions and destroyed right after `posix_spawn`.
-    unsafe {
-        let mut actions: libc::posix_spawn_file_actions_t = core::mem::zeroed();
-        if libc::posix_spawn_file_actions_init(&raw mut actions) != 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        let mut attr: libc::posix_spawnattr_t = core::mem::zeroed();
-        if libc::posix_spawnattr_init(&raw mut attr) != 0 {
-            debug_assert_eq!(libc::posix_spawn_file_actions_destroy(&raw mut actions), 0);
-            return Err(std::io::Error::last_os_error());
-        }
-        for (fd, mode) in [
-            (0, libc::O_RDONLY),
-            (1, libc::O_WRONLY),
-            (2, libc::O_WRONLY),
-        ] {
-            debug_assert_eq!(
-                libc::posix_spawn_file_actions_addopen(
-                    &raw mut actions,
-                    fd,
-                    dev_null.as_ptr(),
-                    mode,
-                    0
-                ),
-                0
-            );
-        }
-        let pgroup_flag = i16::try_from(libc::POSIX_SPAWN_SETPGROUP).unwrap_or(0);
-        debug_assert_eq!(
-            libc::posix_spawnattr_setflags(&raw mut attr, pgroup_flag),
-            0
-        );
-        debug_assert_eq!(libc::posix_spawnattr_setpgroup(&raw mut attr, 0), 0);
-        let mut pid: libc::pid_t = 0;
-        let path_ptr = argv_strs.first().map_or(core::ptr::null(), |s| s.as_ptr());
-        let rc = libc::posix_spawn(
+    let mut actions = PosixSpawnFileActions::new()?;
+    let mut attr = PosixSpawnAttr::new()?;
+    for (fd, mode) in [
+        (0, libc::O_RDONLY),
+        (1, libc::O_WRONLY),
+        (2, libc::O_WRONLY),
+    ] {
+        actions.add_open(fd, &dev_null, mode, 0)?;
+    }
+    attr.set_new_process_group()?;
+    let mut pid: libc::pid_t = 0;
+    let path_ptr = argv_strs.first().map_or(core::ptr::null(), |s| s.as_ptr());
+    // SAFETY: `actions` and `attr` are RAII-initialized POSIX structs; `argv`/`envp` are NUL-terminated.
+    let rc = unsafe {
+        libc::posix_spawn(
             &raw mut pid,
             path_ptr,
-            &raw const actions,
-            &raw const attr,
+            actions.as_ptr(),
+            attr.as_ptr(),
             argv.as_mut_ptr(),
             envp.as_mut_ptr(),
-        );
-        debug_assert_eq!(libc::posix_spawn_file_actions_destroy(&raw mut actions), 0);
-        debug_assert_eq!(libc::posix_spawnattr_destroy(&raw mut attr), 0);
-        if rc != 0 {
-            return Err(std::io::Error::from_raw_os_error(rc));
-        }
-        if let Err(err) = std::thread::Builder::new()
-            .name("bistre-daemon-reaper".to_owned())
-            .spawn(move || {
-                let mut status: libc::c_int = 0;
-                debug_assert!(
-                    matches!(libc::waitpid(pid, &raw mut status, 0), r if r == pid || r == -1)
-                );
-            })
-        {
-            debug_assert_ne!(err.kind(), std::io::ErrorKind::InvalidInput);
-        }
+        )
+    };
+    drop(actions);
+    drop(attr);
+    if rc != 0 {
+        return Err(std::io::Error::from_raw_os_error(rc));
+    }
+    if let Err(err) = std::thread::Builder::new()
+        .name("bistre-daemon-reaper".to_owned())
+        .spawn(move || reap_detached_child(pid))
+    {
+        debug_assert_ne!(err.kind(), std::io::ErrorKind::InvalidInput);
     }
     Ok(())
 }
@@ -176,7 +296,7 @@ pub fn spawn_detached_daemon(
 #[cfg(all(test, unix))]
 #[expect(
     unsafe_code,
-    reason = "Audited POSIX posix_spawn/waitpid test helpers for UnixProcessGroupGuard unit tests."
+    reason = "Audited POSIX posix_spawn test helper for UnixProcessGroupGuard unit tests."
 )]
 fn spawn_test_sleeper_pgroup() -> std::io::Result<u32> {
     let exe = ["/bin/sleep", "/usr/bin/sleep"]
@@ -193,34 +313,65 @@ fn spawn_test_sleeper_pgroup() -> std::io::Result<u32> {
         core::ptr::null_mut(),
     ];
     let mut envp: [*mut libc::c_char; 1] = [core::ptr::null_mut()];
-    // SAFETY: `attr` is initialized and destroyed locally; `argv`/`envp` are NUL-terminated.
-    unsafe {
-        let mut attr: libc::posix_spawnattr_t = core::mem::zeroed();
-        if libc::posix_spawnattr_init(&raw mut attr) != 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        let pgroup_flag = i16::try_from(libc::POSIX_SPAWN_SETPGROUP).unwrap_or(0);
-        debug_assert_eq!(
-            libc::posix_spawnattr_setflags(&raw mut attr, pgroup_flag),
-            0
-        );
-        debug_assert_eq!(libc::posix_spawnattr_setpgroup(&raw mut attr, 0), 0);
-        let mut pid: libc::pid_t = 0;
-        let rc = libc::posix_spawn(
+    let mut attr = PosixSpawnAttr::new()?;
+    attr.set_new_process_group()?;
+    let mut pid: libc::pid_t = 0;
+    // SAFETY: `attr` is initialized via `PosixSpawnAttr`; `argv`/`envp` are NUL-terminated.
+    let rc = unsafe {
+        libc::posix_spawn(
             &raw mut pid,
             exe_c.as_ptr(),
             core::ptr::null(),
-            &raw const attr,
+            attr.as_ptr(),
             argv.as_mut_ptr(),
             envp.as_mut_ptr(),
-        );
-        debug_assert_eq!(libc::posix_spawnattr_destroy(&raw mut attr), 0);
-        if rc != 0 {
-            return Err(std::io::Error::from_raw_os_error(rc));
-        }
-        u32::try_from(pid)
-            .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid pid"))
+        )
+    };
+    drop(attr);
+    if rc != 0 {
+        return Err(std::io::Error::from_raw_os_error(rc));
     }
+    u32::try_from(pid)
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid pid"))
+}
+
+#[cfg(all(test, unix, not(target_os = "android")))]
+#[expect(
+    unsafe_code,
+    reason = "Audited POSIX mkfifo/getpgid/kill test helpers for spawn_detached_daemon unit tests."
+)]
+fn test_mkfifo(path: &std::path::Path) -> std::io::Result<()> {
+    let path_c = crate::daemon_env::os_to_cstring(path.as_os_str())?;
+    // SAFETY: `path_c` is a valid NUL-terminated path string.
+    if unsafe { libc::mkfifo(path_c.as_ptr(), 0o600) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(all(test, unix, not(target_os = "android")))]
+#[expect(
+    unsafe_code,
+    reason = "Audited POSIX getpgid test helper for spawn_detached_daemon unit tests."
+)]
+fn test_getpgid(pid: libc::pid_t) -> std::io::Result<libc::pid_t> {
+    // SAFETY: `getpgid` reads the process group ID of `pid` without side effects.
+    let group_id = unsafe { libc::getpgid(pid) };
+    if group_id == -1 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(group_id)
+}
+
+#[cfg(all(test, unix, not(target_os = "android")))]
+#[expect(
+    unsafe_code,
+    reason = "Audited POSIX kill(pid, 0) test helper to verify detached child reaping."
+)]
+fn test_process_is_reaped(pid: libc::pid_t) -> bool {
+    // SAFETY: signal `0` checks PID existence without delivering a signal.
+    let rc = unsafe { libc::kill(pid, 0) };
+    rc == -1 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
 }
 
 #[cfg(all(test, unix))]

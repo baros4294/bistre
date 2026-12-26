@@ -490,6 +490,55 @@ static void my_application_activate(GApplication* application) {
   create_main_window(self);
 }
 
+static gboolean is_env_truthy(const gchar* value) {
+  return value != nullptr && (g_strcmp0(value, "1") == 0 ||
+                              g_ascii_strcasecmp(value, "true") == 0 ||
+                              g_ascii_strcasecmp(value, "on") == 0 ||
+                              g_ascii_strcasecmp(value, "yes") == 0);
+}
+
+static gboolean is_env_falsy(const gchar* value) {
+  return value != nullptr && (g_strcmp0(value, "0") == 0 ||
+                              g_ascii_strcasecmp(value, "false") == 0 ||
+                              g_ascii_strcasecmp(value, "off") == 0 ||
+                              g_ascii_strcasecmp(value, "no") == 0);
+}
+
+// Returns TRUE when a Linux hardware GPU render node (`/dev/dri/renderD*`) is present.
+static gboolean has_hardware_drm_render_node() {
+  GDir* dir = g_dir_open("/dev/dri", 0, nullptr);
+  if (dir == nullptr) {
+    return FALSE;
+  }
+  gboolean found = FALSE;
+  while (const gchar* entry = g_dir_read_name(dir)) {
+    if (g_str_has_prefix(entry, "renderD")) {
+      found = TRUE;
+      break;
+    }
+  }
+  g_dir_close(dir);
+  return found;
+}
+
+// Impeller by default on hardware GPUs; automatically falls back to Skia on software-GL
+// hosts (headless Xvfb, VMs, or LIBGL_ALWAYS_SOFTWARE=1) where Impeller OpenGLESSDF
+// compiles its shader bank via Mesa llvmpipe LLVM JIT and inflates idle RSS by ~80 MiB.
+// Explicit `BISTRE_IMPELLER=on|off` always overrides auto-detection.
+static gboolean should_enable_impeller() {
+  const gchar* impeller = g_getenv("BISTRE_IMPELLER");
+  if (is_env_falsy(impeller)) {
+    return FALSE;
+  }
+  if (is_env_truthy(impeller)) {
+    return TRUE;
+  }
+  if (is_env_truthy(g_getenv("LIBGL_ALWAYS_SOFTWARE"))) {
+    return FALSE;
+  }
+  return has_hardware_drm_render_node();
+}
+
 static void create_main_window(MyApplication* self) {
   GtkApplication* application = GTK_APPLICATION(self);
   GtkWindow* window =
@@ -507,14 +556,7 @@ static void create_main_window(MyApplication* self) {
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(
       project, self->dart_entrypoint_arguments);
-  // Impeller by default, as on Windows; BISTRE_IMPELLER=off falls back to Skia on a GPU
-  // or driver where Impeller misbehaves (for example some virtual machines).
-  const gchar* impeller = g_getenv("BISTRE_IMPELLER");
-  const gboolean impeller_off =
-      impeller != nullptr && (g_strcmp0(impeller, "off") == 0 ||
-                              g_strcmp0(impeller, "false") == 0 ||
-                              g_strcmp0(impeller, "0") == 0);
-  fl_dart_project_set_enable_impeller(project, !impeller_off);
+  fl_dart_project_set_enable_impeller(project, should_enable_impeller());
 
   FlView* view = fl_view_new(project);
   GdkRGBA background_color;

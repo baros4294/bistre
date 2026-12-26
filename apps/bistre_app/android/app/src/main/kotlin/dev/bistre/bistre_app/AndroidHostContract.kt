@@ -31,9 +31,10 @@ object AndroidHostContract {
         CALLBACK_MEDIA_PLAYBACK_FAILED,
     )
 
-    // Dart-to-Host cold-start replay methods on `bistre/desktop_host`.
+    // Dart-to-Host cold-start replay and Frame 1 display gate methods on `bistre/desktop_host`.
     const val METHOD_CONSUME_PENDING_SHARED_TEXT = "consumePendingSharedText"
     const val METHOD_CONSUME_PENDING_HANDOFFS = "consumePendingHandoffs"
+    const val METHOD_WAIT_FOR_FIRST_FRAME_DISPLAYED = "waitForFirstFrameDisplayed"
 
     // Typed `HostHandoff` envelope keys, kinds, and payload keys.
     const val HANDOFF_KEY_ID = "id"

@@ -30,13 +30,14 @@ pub(crate) fn file_size_bytes(path: &Path) -> Result<u64, String> {
     Ok(meta.len())
 }
 
-pub(crate) fn dir_size_bytes(path: &Path) -> Result<u64, String> {
+pub(crate) fn dir_file_sizes(path: &Path) -> Result<(u64, Vec<(String, u64)>), String> {
     let meta = fs::metadata(path)
         .map_err(|err| format!("missing or unreadable directory {}: {err}", path.display()))?;
     if !meta.is_dir() {
         return Err(format!("expected directory at {}", path.display()));
     }
     let mut total = 0_u64;
+    let mut files = Vec::new();
     let mut stack = vec![path.to_path_buf()];
     while let Some(dir) = stack.pop() {
         let entries = fs::read_dir(&dir)
@@ -50,11 +51,17 @@ pub(crate) fn dir_size_bytes(path: &Path) -> Result<u64, String> {
             if entry_meta.is_dir() {
                 stack.push(entry_path);
             } else if entry_meta.is_file() {
-                total = total.saturating_add(entry_meta.len());
+                let len = entry_meta.len();
+                total = total.saturating_add(len);
+                let rel = match entry_path.strip_prefix(path) {
+                    Ok(stripped) => stripped.to_string_lossy().replace('\\', "/"),
+                    Err(_) => entry_path.to_string_lossy().replace('\\', "/"),
+                };
+                files.push((rel, len));
             }
         }
     }
-    Ok(total)
+    Ok((total, files))
 }
 
 pub(crate) fn read_string_opt(path: &Path) -> Option<String> {
@@ -128,6 +135,35 @@ pub(crate) fn sleep_ms(ms: u64) {
     std::thread::sleep(Duration::from_millis(ms));
 }
 
+pub(crate) fn strip_windows_verbatim_str(raw: &str) -> String {
+    if let Some(unc) = raw
+        .strip_prefix(r"\\?\UNC\")
+        .or_else(|| raw.strip_prefix(r"\\?\unc\"))
+    {
+        return format!(r"\\{unc}");
+    }
+    if let Some(local) = raw.strip_prefix(r"\\?\") {
+        return local.to_owned();
+    }
+    raw.to_owned()
+}
+
+pub(crate) fn canonicalize_existing_dir(path: &Path) -> PathBuf {
+    match fs::canonicalize(path) {
+        Ok(canon) => {
+            #[cfg(windows)]
+            {
+                PathBuf::from(strip_windows_verbatim_str(&canon.to_string_lossy()))
+            }
+            #[cfg(not(windows))]
+            {
+                canon
+            }
+        }
+        Err(_) => path.to_path_buf(),
+    }
+}
+
 #[expect(
     clippy::disallowed_methods,
     reason = "bistre-tool creates isolated per-run scratch dirs for perf harnesses."
@@ -141,7 +177,7 @@ pub(crate) fn create_scratch_dir(prefix: &str) -> Result<PathBuf, String> {
     let dir = base.join(format!("{prefix}_{pid}_{nanos}"));
     fs::create_dir_all(&dir)
         .map_err(|err| format!("failed to create scratch dir {}: {err}", dir.display()))?;
-    Ok(dir)
+    Ok(canonicalize_existing_dir(&dir))
 }
 
 pub fn find_repo_root() -> Result<PathBuf, String> {
