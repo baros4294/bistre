@@ -309,3 +309,36 @@ fn rewinding_a_created_file_keeps_later_changes() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn fs_write_checkpoint_failure_leaves_existing_file_untouched() -> TestResult {
+    let (_tmp, storage, ws, thread) = setup()?;
+    let ledger = ReadLedger::default();
+    ledger.record(
+        &thread,
+        "src/a.txt",
+        &crate::tools::file_digest(&ws, "src/a.txt")?,
+    );
+    let err = {
+        let mut fp = bistre_storage::failpoints::FailpointScope::new();
+        fp.arm_once_current_thread(
+            "fs_write_before_checkpoint",
+            bistre_storage::failpoints::FailAction::Error,
+            0,
+        );
+        call(
+            &storage,
+            &ledger,
+            &ws,
+            &thread,
+            "fs_write",
+            &json!({ "path": "src/a.txt", "content": "overwritten\n" }),
+        )
+    };
+    assert_eq!(err.err().map(|e| e.key), Some(DiagnosticKey::InternalError));
+    assert_eq!(
+        std::fs::read_to_string(ws.join("src/a.txt"))?,
+        "one\ntwo\nthree\n"
+    );
+    Ok(())
+}

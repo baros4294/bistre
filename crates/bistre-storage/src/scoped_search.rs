@@ -9,18 +9,18 @@ use rusqlite::{Connection, types::Value};
 use crate::StorageHandle;
 use crate::harness::map_memory_row;
 use crate::search::{
-    NODE_HIT_SELECT, SqlQuery, append_like_terms, escape_like_pattern, map_search_hit,
-    prepare_query, sanitize_fts_or_query, sanitize_fts_query,
+    NODE_HIT_SELECT, SqlQuery, append_like_terms, build_cjk_fts_query, escape_like_pattern,
+    is_cjk_char, map_search_hit, prepare_query, sanitize_fts_or_query, sanitize_fts_query,
 };
 
 /// Scoped search predicate for `history_search`: defaults strictly to
-/// `thread_id` and requires explicit `allow_cross_thread` opt-in with optional `workspace_root`
+/// `thread_id` and requires explicit `allow_cross_thread` opt-in with `workspace_id`
 /// scoping while always excluding private threads (`topic = 'private'`).
 #[derive(Debug, Clone, Default)]
 pub struct ScopedHistoryQuery<'a> {
     pub thread_id: &'a str,
     pub allow_cross_thread: bool,
-    pub workspace_root: Option<&'a str>,
+    pub workspace_id: Option<&'a str>,
 }
 
 /// Caller-scoped access predicate for `memory_entries`: permits only `'global'`,
@@ -61,9 +61,11 @@ pub(crate) enum MemoryScopeFilter<'a> {
 impl StorageHandle {
     /// Scoped full-text search for `history_search`:
     /// - Defaults strictly to `scope.thread_id`; cross-thread recall requires `allow_cross_thread`.
-    /// - Enforces `workspace_root` and non-private thread predicates in SQL (never `SEARCH_ALL_SQL`).
-    /// - Uses ranked `AND` FTS5 first, falling back to ranked `OR` BM25 when multi-word `AND` yields
-    ///   zero hits, and falls back to a bounded scan on `SQLITE_CORRUPT_VTAB`.
+    /// - Enforces `workspace_id` (failing closed to the caller thread workspace when absent) and
+    ///   non-private thread predicates in SQL (never `SEARCH_ALL_SQL`).
+    /// - Routes CJK queries through `nodes_fts_cjk` with residual `LIKE` verification, uses ranked
+    ///   `AND` to `OR` BM25 on `nodes_fts` for non-CJK queries, and falls back to a bounded scan on
+    ///   `SQLITE_CORRUPT_VTAB`.
     pub fn search_nodes_scoped(
         &self,
         query: &str,
@@ -79,7 +81,21 @@ impl StorageHandle {
         if self.fts_stale.load(Ordering::Acquire) {
             return scan();
         }
-        let run_fts = |fq: &str| run_scoped_fts_query(&conn, fq, scope, lim, &needle);
+        if trimmed.chars().any(is_cjk_char) {
+            let res = match build_cjk_fts_query(&terms) {
+                Some((fq, verify)) => run_scoped_fts_query(
+                    &conn,
+                    ("nodes_fts_cjk", &fq, &verify),
+                    scope,
+                    lim,
+                    &needle,
+                ),
+                None => scan(),
+            };
+            return self.or_scan_on_fts_corrupt(res, scan);
+        }
+        let run_fts =
+            |fq: &str| run_scoped_fts_query(&conn, ("nodes_fts", fq, &[]), scope, lim, &needle);
         let mut res = run_fts(&sanitize_fts_query(&trimmed));
         if res.as_ref().is_ok_and(Vec::is_empty) && terms.len() != 1 {
             res = run_fts(&sanitize_fts_or_query(&trimmed));
@@ -137,9 +153,17 @@ fn append_scope_predicates(q: &mut SqlQuery, alias: &str, scope: &ScopedHistoryQ
     if scope.allow_cross_thread {
         q.bind(
             &format!(" AND ({alias}.thread_id = ?"),
-            tid,
-            " OR LOWER(COALESCE(t.topic, '')) != 'private')",
+            tid.clone(),
+            " OR (LOWER(COALESCE(t.topic, '')) != 'private' AND ",
         );
+        match scope.workspace_id.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(ws_id) => q.bind("t.workspace_id = ?", Value::Text(ws_id.to_owned()), "))"),
+            None => q.bind(
+                "t.workspace_id = (SELECT workspace_id FROM threads WHERE id = ?",
+                tid,
+                ")))",
+            ),
+        }
     } else {
         q.bind(&format!(" AND {alias}.thread_id = ?"), tid, "");
     }
@@ -163,18 +187,19 @@ fn search_nodes_scoped_by_scan(
 
 fn run_scoped_fts_query(
     conn: &Connection,
-    fts_query: &str,
+    (fts, fts_query, verify_terms): (&str, &str, &[&str]),
     scope: &ScopedHistoryQuery<'_>,
     limit: i64,
     needle: &str,
 ) -> BistreResult<Vec<SearchHit>> {
     let mut q = SqlQuery::new(format!(
-        "{NODE_HIT_SELECT}FROM (SELECT nodes_fts.rowid AS hit_rowid FROM nodes_fts CROSS JOIN nodes nf ON nf.rowid = nodes_fts.rowid CROSS JOIN threads t ON t.id = nf.thread_id WHERE nodes_fts MATCH ?1"
+        "{NODE_HIT_SELECT}FROM (SELECT {fts}.rowid AS hit_rowid FROM {fts} CROSS JOIN nodes nf ON nf.rowid = {fts}.rowid CROSS JOIN threads t ON t.id = nf.thread_id WHERE {fts} MATCH ?1"
     ));
     q.bind.push(Value::Text(fts_query.to_owned()));
     append_scope_predicates(&mut q, "nf", scope);
+    append_like_terms(&mut q, "nf", verify_terms.iter().copied());
     q.bind(
-        " ORDER BY nodes_fts.rank LIMIT ?",
+        &format!(" ORDER BY {fts}.rank LIMIT ?"),
         Value::Integer(limit),
         ") h CROSS JOIN nodes n ON n.rowid = h.hit_rowid LEFT JOIN threads t ON t.id = n.thread_id",
     );

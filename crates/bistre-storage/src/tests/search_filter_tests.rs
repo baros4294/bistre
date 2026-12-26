@@ -223,7 +223,7 @@ fn scoped_search_keeps_strict_conjunction() -> BistreResult<()> {
     let scope = crate::ScopedHistoryQuery {
         thread_id: &t.id,
         allow_cross_thread: false,
-        workspace_root: None,
+        workspace_id: None,
     };
     let hits = store.search_nodes_scoped("cobalt lantern", &scope, 10)?;
     assert_eq!(hits.len(), 1);
@@ -259,7 +259,7 @@ fn assert_scoped_fallback_bounds(
         let q = crate::ScopedHistoryQuery {
             thread_id: tid,
             allow_cross_thread: true,
-            workspace_root: None,
+            workspace_id: None,
         };
         store.search_nodes_scoped("alpha_token", &q, 20)
     };
@@ -583,4 +583,101 @@ fn cjk_query_verify_scan_order_exact() {
             .sql
             .contains(" ORDER BY n.created_at_ms DESC LIMIT ")
     );
+}
+
+#[test]
+fn scoped_search_enforces_workspace_isolation() -> BistreResult<()> {
+    let (_dir, store) = open_temp_store("scoped_ws_iso.db")?;
+    let a1 = store.create_thread(Some("ws-alpha".into()), "A1", ThreadMode::Act, None, None)?;
+    let a2 = store.create_thread(Some("ws-alpha".into()), "A2", ThreadMode::Act, None, None)?;
+    let a_priv = store.create_thread(
+        Some("ws-alpha".into()),
+        "AP",
+        ThreadMode::Act,
+        Some("private"),
+        None,
+    )?;
+    let b1 = store.create_thread(Some("ws-beta".into()), "B1", ThreadMode::Act, None, None)?;
+    for (tid, body) in [
+        (&a1.id, "orbital_beacon from alpha one"),
+        (&a2.id, "orbital_beacon from alpha two"),
+        (&a_priv.id, "orbital_beacon from alpha private"),
+        (&b1.id, "orbital_beacon from beta foreign"),
+    ] {
+        add_node(&store, tid, NodeRole::User, body)?;
+    }
+
+    for stale in [false, true] {
+        store.fts_stale.store(stale, Ordering::Release);
+        for ws_opt in [Some("ws-alpha"), None, Some("   ")] {
+            let scope = crate::ScopedHistoryQuery {
+                thread_id: &a1.id,
+                allow_cross_thread: true,
+                workspace_id: ws_opt,
+            };
+            let hits = store.search_nodes_scoped("orbital_beacon", &scope, 20)?;
+            assert_eq!(hits.len(), 2);
+            assert!(hits.iter().all(|h| h.workspace_id == "ws-alpha"));
+            assert!(hits.iter().all(|h| h.thread_id != a_priv.id));
+            assert!(hits.iter().all(|h| h.thread_id != b1.id));
+        }
+        let missing = crate::ScopedHistoryQuery {
+            thread_id: "nonexistent-thread",
+            allow_cross_thread: true,
+            workspace_id: None,
+        };
+        assert_eq!(
+            store
+                .search_nodes_scoped("orbital_beacon", &missing, 20)?
+                .len(),
+            0
+        );
+    }
+    store.fts_stale.store(false, Ordering::Release);
+    Ok(())
+}
+
+#[test]
+fn scoped_search_routes_cjk_mixed_queries() -> BistreResult<()> {
+    let (_dir, store) = open_temp_store("scoped_cjk_fts.db")?;
+    let alpha_one =
+        store.create_thread(Some("ws-cjk-a".into()), "A1", ThreadMode::Act, None, None)?;
+    let alpha_two =
+        store.create_thread(Some("ws-cjk-a".into()), "A2", ThreadMode::Act, None, None)?;
+    let beta_one =
+        store.create_thread(Some("ws-cjk-b".into()), "B1", ThreadMode::Act, None, None)?;
+    add_node(&store, &alpha_one.id, NodeRole::User, "API設計図のレビュー")?;
+    add_node(
+        &store,
+        &alpha_two.id,
+        NodeRole::User,
+        "「引用」日本語設計ノート",
+    )?;
+    add_node(
+        &store,
+        &beta_one.id,
+        NodeRole::User,
+        "API設計図の別プロジェクト",
+    )?;
+
+    let scope = crate::ScopedHistoryQuery {
+        thread_id: &alpha_one.id,
+        allow_cross_thread: true,
+        workspace_id: Some("ws-cjk-a"),
+    };
+    let cjk_hits = store.search_nodes_scoped("設計", &scope, 10)?;
+    assert_eq!(cjk_hits.len(), 2);
+    assert!(cjk_hits.iter().all(|h| h.workspace_id == "ws-cjk-a"));
+
+    let mixed_hits = store.search_nodes_scoped("API設計図", &scope, 10)?;
+    assert_eq!(mixed_hits.len(), 1);
+    assert_eq!(first_hit(&mixed_hits)?.thread_id, alpha_one.id);
+
+    let miss_hits = store.search_nodes_scoped("Rust設計図", &scope, 10)?;
+    assert_eq!(miss_hits.len(), 0);
+
+    let punct_hits = store.search_nodes_scoped("「", &scope, 10)?;
+    assert_eq!(punct_hits.len(), 1);
+    assert_eq!(first_hit(&punct_hits)?.thread_id, alpha_two.id);
+    Ok(())
 }
