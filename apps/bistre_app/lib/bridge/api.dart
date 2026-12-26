@@ -4,201 +4,8 @@ import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
 
-/// Owned heap byte buffer returned synchronously from `bistre-ffi`.
-final class BistreBuf extends Struct {
-  external Pointer<Uint8> ptr;
-
-  @IntPtr()
-  external int len;
-}
-
-typedef _AsyncCbNative = Void Function(
-  Uint64 reqId,
-  Int32 status,
-  Pointer<Uint8> ptr,
-  IntPtr len,
-);
-typedef _EventCbNative = Void Function(
-  Uint8 kind,
-  Pointer<Uint8> ptr,
-  IntPtr len,
-);
-
-typedef _AllocNative = Pointer<Uint8> Function(IntPtr len);
-typedef _AllocDart = Pointer<Uint8> Function(int len);
-typedef _FreeNative = Void Function(Pointer<Uint8> ptr, IntPtr len);
-typedef _FreeDart = void Function(Pointer<Uint8> ptr, int len);
-
-typedef _SyncBuf0Native = BistreBuf Function();
-typedef _SyncBuf0Dart = BistreBuf Function();
-typedef _SyncBuf1Native = BistreBuf Function(Pointer<Uint8> p, IntPtr len);
-typedef _SyncBuf1Dart = BistreBuf Function(Pointer<Uint8> p, int len);
-typedef _SyncBuf1FlagNative = BistreBuf Function(
-  Pointer<Uint8> p,
-  IntPtr len,
-  Uint8 flag,
-);
-typedef _SyncBuf1FlagDart = BistreBuf Function(
-  Pointer<Uint8> p,
-  int len,
-  int flag,
-);
-typedef _SyncU64VoidNative = Uint64 Function();
-typedef _SyncU64VoidDart = int Function();
-typedef _SyncVoidU64Native = Void Function(Uint64 handle);
-typedef _SyncVoidU64Dart = void Function(int handle);
-typedef _SyncBufU64Native = BistreBuf Function(Uint64 handle);
-typedef _SyncBufU64Dart = BistreBuf Function(int handle);
-typedef _SyncBufU64SliceNative = BistreBuf Function(
-  Uint64 handle,
-  Pointer<Uint8> p,
-  IntPtr len,
-);
-typedef _SyncBufU64SliceDart = BistreBuf Function(
-  int handle,
-  Pointer<Uint8> p,
-  int len,
-);
-typedef _SyncBuf2Native = BistreBuf Function(
-  Pointer<Uint8> p1,
-  IntPtr len1,
-  Pointer<Uint8> p2,
-  IntPtr len2,
-);
-typedef _SyncBuf2Dart = BistreBuf Function(
-  Pointer<Uint8> p1,
-  int len1,
-  Pointer<Uint8> p2,
-  int len2,
-);
-
-typedef _Async0Native = Void Function(
-  Uint64 reqId,
-  Pointer<NativeFunction<_AsyncCbNative>> cb,
-);
-typedef _Async0Dart = void Function(
-  int reqId,
-  Pointer<NativeFunction<_AsyncCbNative>> cb,
-);
-typedef _Async1Native = Void Function(
-  Uint64 reqId,
-  Pointer<Uint8> p,
-  IntPtr len,
-  Pointer<NativeFunction<_AsyncCbNative>> cb,
-);
-typedef _Async1Dart = void Function(
-  int reqId,
-  Pointer<Uint8> p,
-  int len,
-  Pointer<NativeFunction<_AsyncCbNative>> cb,
-);
-typedef _Async2Native = Void Function(
-  Uint64 reqId,
-  Pointer<Uint8> p1,
-  IntPtr len1,
-  Pointer<Uint8> p2,
-  IntPtr len2,
-  Pointer<NativeFunction<_AsyncCbNative>> cb,
-);
-typedef _Async2Dart = void Function(
-  int reqId,
-  Pointer<Uint8> p1,
-  int len1,
-  Pointer<Uint8> p2,
-  int len2,
-  Pointer<NativeFunction<_AsyncCbNative>> cb,
-);
-typedef _Async4Native = Void Function(
-  Uint64 reqId,
-  Pointer<Uint8> p1,
-  IntPtr len1,
-  Pointer<Uint8> p2,
-  IntPtr len2,
-  Pointer<Uint8> p3,
-  IntPtr len3,
-  Pointer<Uint8> p4,
-  IntPtr len4,
-  Pointer<NativeFunction<_AsyncCbNative>> cb,
-);
-typedef _Async4Dart = void Function(
-  int reqId,
-  Pointer<Uint8> p1,
-  int len1,
-  Pointer<Uint8> p2,
-  int len2,
-  Pointer<Uint8> p3,
-  int len3,
-  Pointer<Uint8> p4,
-  int len4,
-  Pointer<NativeFunction<_AsyncCbNative>> cb,
-);
-typedef _SubscribeNative = Void Function(
-  Pointer<NativeFunction<_EventCbNative>> cb,
-);
-typedef _SubscribeDart = void Function(
-  Pointer<NativeFunction<_EventCbNative>> cb,
-);
-
-const int _kStatusOk = 0;
-const int _kStatusNone = 2;
-const int _kEventClosed = 255;
-
-/// Files or raw PNG bytes retrieved from the Linux clipboard.
-class ClipboardAttachments {
-  const ClipboardAttachments({required this.files, this.png});
-
-  final List<String> files;
-  final Uint8List? png;
-
-  @override
-  int get hashCode => files.hashCode ^ png.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is ClipboardAttachments &&
-          runtimeType == other.runtimeType &&
-          files == other.files &&
-          png == other.png;
-}
-
-/// Event frame pushed to Flutter: hot 16 ms text/thinking deltas and hot engine events bypass JSON encoding.
-/// `kind`: `0` = delta, `1` = thinking, `2` = json (`text` holds serialized `EngineEvent`),
-/// `3` = lagged, `4` = binary (`payload` holds compact little-endian hot `EngineEvent`).
-class EventFrame {
-  const EventFrame({
-    required this.kind,
-    required this.threadId,
-    required this.nodeId,
-    required this.text,
-    this.payload,
-  });
-
-  final int kind;
-  final String threadId;
-  final String nodeId;
-  final String text;
-  final Uint8List? payload;
-
-  @override
-  int get hashCode =>
-      kind.hashCode ^
-      threadId.hashCode ^
-      nodeId.hashCode ^
-      text.hashCode ^
-      payload.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is EventFrame &&
-          runtimeType == other.runtimeType &&
-          kind == other.kind &&
-          threadId == other.threadId &&
-          nodeId == other.nodeId &&
-          text == other.text &&
-          payload == other.payload;
-}
+part 'api_entrypoints.dart';
+part 'api_ffi_types.dart';
 
 /// Thin direct `dart:ffi` wrapper around `libbistre_ffi`.
 class BistreNativeBridge {
@@ -346,7 +153,7 @@ class BistreNativeBridge {
   static BistreNativeBridge ensureInitialized({String? libraryPath}) {
     final existing = _instance;
     if (existing != null) return existing;
-    final lib = _openLibrary(libraryPath: libraryPath);
+    final lib = _openNativeLibrary(libraryPath: libraryPath);
     _probeFailed = false;
     return _instance = BistreNativeBridge._(lib);
   }
@@ -368,53 +175,6 @@ class BistreNativeBridge {
     }
   }
 
-  static DynamicLibrary? _tryOpen(String path) {
-    try {
-      return DynamicLibrary.open(path);
-    } on ArgumentError {
-      return null;
-    }
-  }
-
-  static DynamicLibrary _openLibrary({String? libraryPath}) {
-    if (libraryPath != null && libraryPath.isNotEmpty) {
-      return DynamicLibrary.open(libraryPath);
-    }
-    final envPath = Platform.environment['BISTRE_FFI_LIB']?.trim() ?? '';
-    if (envPath.isNotEmpty) {
-      final opened = _tryOpen(envPath);
-      if (opened != null) return opened;
-    }
-    final libName = Platform.isWindows
-        ? 'bistre_ffi.dll'
-        : Platform.isMacOS
-        ? 'libbistre_ffi.dylib'
-        : 'libbistre_ffi.so';
-    if (!Platform.isAndroid) {
-      final sep = Platform.pathSeparator;
-      final exeDir = File(Platform.resolvedExecutable).parent.path;
-      for (final candidate in <String>[
-        '$exeDir$sep$libName',
-        '$exeDir${sep}lib$sep$libName',
-      ]) {
-        final opened = _tryOpen(candidate);
-        if (opened != null) return opened;
-      }
-      var dir = Directory.current.absolute;
-      for (var depth = 0; depth < 6; depth++) {
-        for (final profile in const <String>['debug', 'release']) {
-          final candidate = '${dir.path}${sep}target$sep$profile$sep$libName';
-          final opened = _tryOpen(candidate);
-          if (opened != null) return opened;
-        }
-        final parent = dir.parent;
-        if (parent.path == dir.path) break;
-        dir = parent;
-      }
-    }
-    return DynamicLibrary.open(libName);
-  }
-
   void _onAsyncResult(int reqId, int status, Pointer<Uint8> ptr, int len) {
     final bytes = _takeBytes(ptr, len);
     final completer = _pending.remove(reqId);
@@ -433,7 +193,6 @@ class BistreNativeBridge {
   }
 
   Uint8List _takeBufBytes(BistreBuf buf) => _takeBytes(buf.ptr, buf.len);
-
   String _takeString(BistreBuf buf) => utf8.decode(_takeBufBytes(buf));
 
   (Pointer<Uint8>, int) _copyBytes(List<int> bytes) {
@@ -447,10 +206,26 @@ class BistreNativeBridge {
       _copyBytes(utf8.encode(value));
 
   void _release((Pointer<Uint8>, int) slice) {
-    if (slice.$1 != nullptr && slice.$2 > 0) {
-      _free(slice.$1, slice.$2);
+    if (slice.$1 != nullptr && slice.$2 > 0) _free(slice.$1, slice.$2);
+  }
+
+  T _withBytes<T>(List<int> bytes, T Function(Pointer<Uint8>, int) fn) {
+    final s = _copyBytes(bytes);
+    try {
+      return fn(s.$1, s.$2);
+    } finally {
+      _release(s);
     }
   }
+
+  T _withUtf8<T>(String value, T Function(Pointer<Uint8>, int) fn) =>
+      _withBytes(utf8.encode(value), fn);
+
+  T _withUtf8Pair<T>(
+    String a,
+    String b,
+    T Function(Pointer<Uint8>, int, Pointer<Uint8>, int) fn,
+  ) => _withUtf8(a, (p1, l1) => _withUtf8(b, (p2, l2) => fn(p1, l1, p2, l2)));
 
   Future<(int, Uint8List)> _invokeAsync(
     void Function(int reqId, Pointer<NativeFunction<_AsyncCbNative>> cb) call,
@@ -482,147 +257,99 @@ class BistreNativeBridge {
   String resolveProviderEndpointJson({
     required String dialect,
     required String baseUrl,
-  }) {
-    final d = _copyUtf8(dialect);
-    final u = _copyUtf8(baseUrl);
-    try {
-      return _takeString(_resolveEndpointJson(d.$1, d.$2, u.$1, u.$2));
-    } finally {
-      _release(d);
-      _release(u);
-    }
-  }
+  }) => _withUtf8Pair(
+    dialect,
+    baseUrl,
+    (d, dl, u, ul) => _takeString(_resolveEndpointJson(d, dl, u, ul)),
+  );
 
   Uint8List projectDisplayFrameBin(
     String markdown, {
     bool isStreaming = false,
-  }) {
-    final m = _copyUtf8(markdown);
-    try {
-      return _takeBufBytes(
-        _projectDisplayFrameBin(m.$1, m.$2, isStreaming ? 1 : 0),
-      );
-    } finally {
-      _release(m);
-    }
-  }
+  }) => _withUtf8(
+    markdown,
+    (p, l) => _takeBufBytes(_projectDisplayFrameBin(p, l, isStreaming ? 1 : 0)),
+  );
 
-  Uint8List projectDiffFrameBin(String diffText) {
-    final d = _copyUtf8(diffText);
-    try {
-      return _takeBufBytes(_projectDiffFrameBin(d.$1, d.$2));
-    } finally {
-      _release(d);
-    }
-  }
+  Uint8List projectDiffFrameBin(String diffText) =>
+      _withUtf8(diffText, (p, l) => _takeBufBytes(_projectDiffFrameBin(p, l)));
 
-  String projectMarkdownPlainText(String markdown) {
-    final m = _copyUtf8(markdown);
-    try {
-      return _takeString(_projectMarkdownPlainText(m.$1, m.$2));
-    } finally {
-      _release(m);
-    }
-  }
+  String projectMarkdownPlainText(String markdown) => _withUtf8(
+    markdown,
+    (p, l) => _takeString(_projectMarkdownPlainText(p, l)),
+  );
 
   int streamProjectorCreate() => _streamProjectorCreate();
-
-  Uint8List streamProjectorPushBin(int handle, String delta) {
-    final d = _copyUtf8(delta);
-    try {
-      return _takeBufBytes(_streamProjectorPushBin(handle, d.$1, d.$2));
-    } finally {
-      _release(d);
-    }
-  }
-
+  Uint8List streamProjectorPushBin(int handle, String delta) => _withUtf8(
+    delta,
+    (p, l) => _takeBufBytes(_streamProjectorPushBin(handle, p, l)),
+  );
   void streamProjectorReset(int handle) => _streamProjectorReset(handle);
-
   void streamProjectorDestroy(int handle) => _streamProjectorDestroy(handle);
 
   int shellReducerCreate() => _shellReducerCreate();
-
-  Uint8List shellReducerDispatchBin(int handle, String commandJson) {
-    final c = _copyUtf8(commandJson);
-    try {
-      return _takeBufBytes(_shellReducerDispatchBin(handle, c.$1, c.$2));
-    } finally {
-      _release(c);
-    }
-  }
-
+  Uint8List shellReducerDispatchBin(int handle, String commandJson) =>
+      _withUtf8(
+        commandJson,
+        (p, l) => _takeBufBytes(_shellReducerDispatchBin(handle, p, l)),
+      );
   Uint8List shellReducerSnapshotBin(int handle) =>
       _takeBufBytes(_shellReducerSnapshotBin(handle));
-
   void shellReducerDestroy(int handle) => _shellReducerDestroy(handle);
 
-  Uint8List _callSyncBinBytes(_SyncBuf1Dart fn, Uint8List input) {
-    final buf = _copyBytes(input);
-    try {
-      return _takeBufBytes(fn(buf.$1, buf.$2));
-    } finally {
-      _release(buf);
-    }
-  }
+  Uint8List parseActionTriggerBin(String rawInput) => _withUtf8(
+    rawInput,
+    (p, l) => _takeBufBytes(_parseActionTriggerBin(p, l)),
+  );
+  Uint8List queryActionStreamBin(Uint8List requestBytes) => _withBytes(
+    requestBytes,
+    (p, l) => _takeBufBytes(_queryActionStreamBin(p, l)),
+  );
+  Uint8List projectBranchCompareBin(Uint8List requestBytes) => _withBytes(
+    requestBytes,
+    (p, l) => _takeBufBytes(_projectBranchCompareBin(p, l)),
+  );
 
-  Uint8List parseActionTriggerBin(String rawInput) {
-    final buf = _copyUtf8(rawInput);
-    try {
-      return _takeBufBytes(_parseActionTriggerBin(buf.$1, buf.$2));
-    } finally {
-      _release(buf);
-    }
-  }
-
-  Uint8List queryActionStreamBin(Uint8List requestBytes) =>
-      _callSyncBinBytes(_queryActionStreamBin, requestBytes);
-
-  Uint8List projectBranchCompareBin(Uint8List requestBytes) =>
-      _callSyncBinBytes(_projectBranchCompareBin, requestBytes);
-
-  Future<String> initRuntime({required String dataDir, Uint8List? vaultKey}) {
-    final d = _copyUtf8(dataDir);
-    final k = vaultKey == null ? (nullptr, 0) : _copyBytes(vaultKey);
-    try {
-      return _expectString(
-        _invokeAsync((id, cb) => _initRuntime(id, d.$1, d.$2, k.$1, k.$2, cb)),
+  Future<String> initRuntime({required String dataDir, Uint8List? vaultKey}) =>
+      _withUtf8(
+        dataDir,
+        (dp, dl) => _withBytes(
+          vaultKey ?? const <int>[],
+          (kp, kl) => _expectString(
+            _invokeAsync((id, cb) => _initRuntime(id, dp, dl, kp, kl, cb)),
+          ),
+        ),
       );
-    } finally {
-      _release(d);
-      _release(k);
-    }
-  }
 
   Future<void> shutdownRuntime() => _expectVoid(_invokeAsync(_shutdownRuntime));
+  Future<void> reclaimIdleMemory() =>
+      _expectVoid(_invokeAsync(_reclaimIdleMemory));
+  Future<void> reconnectEventStream() =>
+      _expectVoid(_invokeAsync(_reconnectEvents));
+  Future<void> unsubscribeEvents() =>
+      _expectVoid(_invokeAsync(_unsubscribeEvents));
 
-  Future<String> rpcCall({required String method, required String paramsJson}) {
-    final m = _copyUtf8(method);
-    final p = _copyUtf8(paramsJson);
-    try {
-      return _expectString(
-        _invokeAsync((id, cb) => _rpcCall(id, m.$1, m.$2, p.$1, p.$2, cb)),
-      );
-    } finally {
-      _release(m);
-      _release(p);
-    }
-  }
+  Future<String> rpcCall({
+    required String method,
+    required String paramsJson,
+  }) => _withUtf8Pair(
+    method,
+    paramsJson,
+    (mp, ml, pp, pl) => _expectString(
+      _invokeAsync((id, cb) => _rpcCall(id, mp, ml, pp, pl, cb)),
+    ),
+  );
 
   Future<Uint8List> rpcCallBin({
     required String method,
     required String paramsJson,
-  }) {
-    final m = _copyUtf8(method);
-    final p = _copyUtf8(paramsJson);
-    try {
-      return _expectBytes(
-        _invokeAsync((id, cb) => _rpcCallBin(id, m.$1, m.$2, p.$1, p.$2, cb)),
-      );
-    } finally {
-      _release(m);
-      _release(p);
-    }
-  }
+  }) => _withUtf8Pair(
+    method,
+    paramsJson,
+    (mp, ml, pp, pl) => _expectBytes(
+      _invokeAsync((id, cb) => _rpcCallBin(id, mp, ml, pp, pl, cb)),
+    ),
+  );
 
   Future<Uint8List> synthesizeSpeech({
     required String providerId,
@@ -660,40 +387,23 @@ class BistreNativeBridge {
   }
 
   Future<Uint8List?> getCheckpointBlob({required String checkpointId}) async {
-    final c = _copyUtf8(checkpointId);
-    final Future<(int, Uint8List)> pending;
-    try {
-      pending = _invokeAsync(
-        (id, cb) => _getCheckpointBlob(id, c.$1, c.$2, cb),
-      );
-    } finally {
-      _release(c);
-    }
+    final pending = _withUtf8(
+      checkpointId,
+      (p, l) => _invokeAsync((id, cb) => _getCheckpointBlob(id, p, l, cb)),
+    );
     final (status, bytes) = await pending;
     if (status == _kStatusOk) return bytes;
     if (status == _kStatusNone) return null;
     throw StateError(utf8.decode(bytes));
   }
 
-  Future<String> transcribeDictationAudio({required List<int> wavBytes}) {
-    final w = _copyBytes(wavBytes);
-    try {
-      return _expectString(
-        _invokeAsync((id, cb) => _transcribeDictation(id, w.$1, w.$2, cb)),
+  Future<String> transcribeDictationAudio({required List<int> wavBytes}) =>
+      _withBytes(
+        wavBytes,
+        (p, l) => _expectString(
+          _invokeAsync((id, cb) => _transcribeDictation(id, p, l, cb)),
+        ),
       );
-    } finally {
-      _release(w);
-    }
-  }
-
-  Future<void> reconnectEventStream() =>
-      _expectVoid(_invokeAsync(_reconnectEvents));
-
-  Future<void> reclaimIdleMemory() =>
-      _expectVoid(_invokeAsync(_reclaimIdleMemory));
-
-  Future<void> unsubscribeEvents() =>
-      _expectVoid(_invokeAsync(_unsubscribeEvents));
 
   Stream<EventFrame> subscribeEvents() {
     late final StreamController<EventFrame> controller;
@@ -713,49 +423,14 @@ class BistreNativeBridge {
             return;
           }
           if (!controller.isClosed) {
-            controller.add(_decodeEventFrame(kind, bytes));
+            controller.add(_decodeNativeEventFrame(kind, bytes));
           }
         });
         _subscribeEvents(callable!.nativeFunction);
       },
-      onCancel: () {
-        unawaited(unsubscribeEvents());
-      },
+      onCancel: () => unawaited(unsubscribeEvents()),
     );
     return controller.stream;
-  }
-
-  static EventFrame _decodeEventFrame(int kind, Uint8List bytes) {
-    if (kind == 4) {
-      return EventFrame(
-        kind: 4,
-        threadId: '',
-        nodeId: '',
-        text: '',
-        payload: bytes,
-      );
-    }
-    if (bytes.length < 8) {
-      return EventFrame(kind: kind, threadId: '', nodeId: '', text: '');
-    }
-    final bd = ByteData.sublistView(bytes);
-    final tLen = bd.getUint32(0, Endian.little);
-    final tEnd = (4 + tLen).clamp(4, bytes.length);
-    final threadId = utf8.decode(bytes.sublist(4, tEnd));
-    if (tEnd + 4 > bytes.length) {
-      return EventFrame(kind: kind, threadId: threadId, nodeId: '', text: '');
-    }
-    final nLen = bd.getUint32(tEnd, Endian.little);
-    final nStart = tEnd + 4;
-    final nEnd = (nStart + nLen).clamp(nStart, bytes.length);
-    final nodeId = utf8.decode(bytes.sublist(nStart, nEnd));
-    final text = utf8.decode(bytes.sublist(nEnd));
-    return EventFrame(
-      kind: kind,
-      threadId: threadId,
-      nodeId: nodeId,
-      text: text,
-    );
   }
 
   Future<String> linuxHostCall({
@@ -764,28 +439,21 @@ class BistreNativeBridge {
   }) {
     final fn = _linuxHostCall;
     if (fn == null) throw UnsupportedError('bistre_linux_host_call');
-    final a = _copyUtf8(action);
-    final j = _copyUtf8(argsJson);
-    try {
-      return _expectString(
-        _invokeAsync((id, cb) => fn(id, a.$1, a.$2, j.$1, j.$2, cb)),
-      );
-    } finally {
-      _release(a);
-      _release(j);
-    }
+    return _withUtf8Pair(
+      action,
+      argsJson,
+      (ap, al, jp, jl) =>
+          _expectString(_invokeAsync((id, cb) => fn(id, ap, al, jp, jl, cb))),
+    );
   }
 
   Future<bool> linuxPlayWavBytes({required List<int> wavBytes}) async {
     final fn = _linuxPlayWav;
     if (fn == null) throw UnsupportedError('bistre_linux_play_wav_bytes');
-    final w = _copyBytes(wavBytes);
-    final Future<(int, Uint8List)> pending;
-    try {
-      pending = _invokeAsync((id, cb) => fn(id, w.$1, w.$2, cb));
-    } finally {
-      _release(w);
-    }
+    final pending = _withBytes(
+      wavBytes,
+      (p, l) => _invokeAsync((id, cb) => fn(id, p, l, cb)),
+    );
     final bytes = await _expectBytes(pending);
     return bytes.isNotEmpty && bytes[0] != 0;
   }
@@ -809,173 +477,4 @@ class BistreNativeBridge {
     final png = filesEnd < bytes.length ? bytes.sublist(filesEnd) : null;
     return ClipboardAttachments(files: files, png: png);
   }
-}
-
-Future<String> initRuntime({
-  required String dataDir,
-  Uint8List? vaultKey,
-}) async {
-  final res = await BistreNativeBridge.ensureInitialized().initRuntime(
-    dataDir: dataDir,
-    vaultKey: vaultKey,
-  );
-  BistreNativeBridge._runtimeInitialized = true;
-  return res;
-}
-
-Future<void> shutdownRuntime() async {
-  BistreNativeBridge._runtimeInitialized = false;
-  await BistreNativeBridge.ensureInitialized().shutdownRuntime();
-}
-
-/// Reclaims idle SQLite caches and returns freed native heap pages to the OS allocator.
-/// Safe no-op in pure-Dart test environments or before runtime initialization.
-Future<void> reclaimIdleMemoryIfAvailable() async {
-  if (!BistreNativeBridge.isRuntimeInitialized) return;
-  final bridge = BistreNativeBridge.tryInstance();
-  if (bridge == null) return;
-  await bridge.reclaimIdleMemory();
-}
-
-Future<String> rpcCall({required String method, required String paramsJson}) =>
-    BistreNativeBridge.ensureInitialized().rpcCall(
-      method: method,
-      paramsJson: paramsJson,
-    );
-
-Future<Uint8List> rpcCallBin({
-  required String method,
-  required String paramsJson,
-}) => BistreNativeBridge.ensureInitialized().rpcCallBin(
-  method: method,
-  paramsJson: paramsJson,
-);
-
-Future<Uint8List> synthesizeSpeech({
-  required String providerId,
-  required String modelId,
-  required String text,
-  String? voice,
-}) => BistreNativeBridge.ensureInitialized().synthesizeSpeech(
-  providerId: providerId,
-  modelId: modelId,
-  text: text,
-  voice: voice,
-);
-
-Future<Uint8List?> getCheckpointBlob({required String checkpointId}) =>
-    BistreNativeBridge.ensureInitialized().getCheckpointBlob(
-      checkpointId: checkpointId,
-    );
-
-Future<String> transcribeDictationAudio({required List<int> wavBytes}) =>
-    BistreNativeBridge.ensureInitialized().transcribeDictationAudio(
-      wavBytes: wavBytes,
-    );
-
-Future<void> reconnectEventStream() =>
-    BistreNativeBridge.ensureInitialized().reconnectEventStream();
-
-Future<void> unsubscribeEvents() =>
-    BistreNativeBridge.ensureInitialized().unsubscribeEvents();
-
-Stream<EventFrame> subscribeEvents() =>
-    BistreNativeBridge.ensureInitialized().subscribeEvents();
-
-String providerDialectDescriptorsJson() =>
-    BistreNativeBridge.ensureInitialized().providerDialectDescriptorsJson();
-
-String providerPresetsJson() =>
-    BistreNativeBridge.ensureInitialized().providerPresetsJson();
-
-String resolveProviderEndpointJson({
-  required String dialect,
-  required String baseUrl,
-}) => BistreNativeBridge.ensureInitialized().resolveProviderEndpointJson(
-  dialect: dialect,
-  baseUrl: baseUrl,
-);
-
-String defaultTitlePrompt() =>
-    BistreNativeBridge.ensureInitialized().defaultTitlePrompt();
-
-Uint8List? projectDisplayFrameBinOrNull(
-  String markdown, {
-  bool isStreaming = false,
-}) => BistreNativeBridge.tryInstance()?.projectDisplayFrameBin(
-  markdown,
-  isStreaming: isStreaming,
-);
-
-Uint8List? projectDiffFrameBinOrNull(String diffText) =>
-    BistreNativeBridge.tryInstance()?.projectDiffFrameBin(diffText);
-
-String? projectMarkdownPlainTextOrNull(String markdown) =>
-    BistreNativeBridge.tryInstance()?.projectMarkdownPlainText(markdown);
-
-int? streamProjectorCreateOrNull() =>
-    BistreNativeBridge.tryInstance()?.streamProjectorCreate();
-
-Uint8List? streamProjectorPushBinOrNull(int handle, String delta) =>
-    BistreNativeBridge.tryInstance()?.streamProjectorPushBin(handle, delta);
-
-void streamProjectorResetIfAvailable(int handle) =>
-    BistreNativeBridge.tryInstance()?.streamProjectorReset(handle);
-
-void streamProjectorDestroyIfAvailable(int handle) =>
-    BistreNativeBridge.tryInstance()?.streamProjectorDestroy(handle);
-
-int? shellReducerCreateOrNull() =>
-    BistreNativeBridge.tryInstance()?.shellReducerCreate();
-
-Uint8List? shellReducerDispatchBinOrNull(int handle, String commandJson) =>
-    BistreNativeBridge.tryInstance()?.shellReducerDispatchBin(
-      handle,
-      commandJson,
-    );
-
-Uint8List? shellReducerSnapshotBinOrNull(int handle) =>
-    BistreNativeBridge.tryInstance()?.shellReducerSnapshotBin(handle);
-
-void shellReducerDestroyIfAvailable(int handle) =>
-    BistreNativeBridge.tryInstance()?.shellReducerDestroy(handle);
-
-Uint8List? parseActionTriggerBinOrNull(String rawInput) =>
-    BistreNativeBridge.tryInstance()?.parseActionTriggerBin(rawInput);
-
-Uint8List? queryActionStreamBinOrNull(Uint8List requestBytes) =>
-    BistreNativeBridge.tryInstance()?.queryActionStreamBin(requestBytes);
-
-Uint8List? projectBranchCompareBinOrNull(Uint8List requestBytes) =>
-    BistreNativeBridge.tryInstance()?.projectBranchCompareBin(requestBytes);
-
-Future<String> linuxHostCall({
-  required String action,
-  required String argsJson,
-}) {
-  if (!BistreNativeBridge.isRuntimeInitialized) {
-    return Future<String>.error(StateError('diag.runtime.not_initialized'));
-  }
-  return BistreNativeBridge.ensureInitialized().linuxHostCall(
-    action: action,
-    argsJson: argsJson,
-  );
-}
-
-Future<bool> linuxPlayWavBytes({required List<int> wavBytes}) {
-  if (!BistreNativeBridge.isRuntimeInitialized) {
-    return Future<bool>.error(StateError('diag.runtime.not_initialized'));
-  }
-  return BistreNativeBridge.ensureInitialized().linuxPlayWavBytes(
-    wavBytes: wavBytes,
-  );
-}
-
-Future<ClipboardAttachments> linuxClipboardAttachments() {
-  if (!BistreNativeBridge.isRuntimeInitialized) {
-    return Future<ClipboardAttachments>.error(
-      StateError('diag.runtime.not_initialized'),
-    );
-  }
-  return BistreNativeBridge.ensureInitialized().linuxClipboardAttachments();
 }

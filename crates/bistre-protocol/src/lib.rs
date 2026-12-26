@@ -219,7 +219,8 @@ pub use render_row::{
     RenderProjectionInput, RenderProjectionRequest, RenderRow, RenderRowAction, RenderRowBadge,
     RenderRowKind, RenderRowRole, RenderRowStyle, RenderStepKind, RenderTimelineStep, RenderTone,
     RenderTurnPayload, RenderTurnUsage, UnfoldBranchRequest, UnfoldBranchResponse,
-    decode_render_projection, encode_render_projection, project_thread_render_rows,
+    decode_render_projection, decode_unfold_branch_response, encode_render_projection,
+    encode_unfold_branch_response, project_thread_render_rows,
 };
 pub use rewind::{
     RewindExecutionResult, RewindFileAction, RewindFilePreview, RewindMode, RewindPreview,

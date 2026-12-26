@@ -222,6 +222,11 @@ impl LocalIpcEngine {
                         .into_thread_snapshot();
                     Box::new(snap)
                 }
+                bistre_protocol::BinaryRpcPayload::UnfoldBranchBytes(bytes) => {
+                    let res = bistre_protocol::decode_unfold_branch_response(&bytes)
+                        .map_err(|_| RpcCallError::Remote(err_internal("rpc_decode")))?;
+                    Box::new(res)
+                }
             };
             return boxed
                 .downcast::<R>()

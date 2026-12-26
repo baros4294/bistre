@@ -290,6 +290,16 @@ fn projection_binary_rpc_payloads_roundtrip_and_convert_to_json()
     let render_bytes = encode_render_projection(&render_proj)?;
     let expected_render_json =
         serde_json::to_string(&crate::decode_render_projection(&render_bytes)?)?;
+    let unfold_resp = crate::UnfoldBranchResponse {
+        thread_id: render_proj.thread_id.clone(),
+        folded_branch_head: "n-1".to_owned(),
+        fold_node_id: Some("f-1".to_owned()),
+        nodes,
+        rows: render_proj.rows.clone(),
+    };
+    let unfold_bytes = crate::encode_unfold_branch_response(&unfold_resp)?;
+    let expected_unfold_json =
+        serde_json::to_string(&crate::decode_unfold_branch_response(&unfold_bytes)?)?;
 
     let settings = AppSettings::default();
     let ui_prefs = UiPrefsRecord::default();
@@ -318,6 +328,10 @@ fn projection_binary_rpc_payloads_roundtrip_and_convert_to_json()
         (
             BinaryRpcPayload::RenderProjectionBytes(render_bytes),
             expected_render_json,
+        ),
+        (
+            BinaryRpcPayload::UnfoldBranchBytes(unfold_bytes),
+            expected_unfold_json,
         ),
         (
             BinaryRpcPayload::SettingsProjectionBytes(settings_bytes),
