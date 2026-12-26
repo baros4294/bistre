@@ -18,7 +18,7 @@ static STALE_SPEC_REF_RE: LazyLock<Option<Regex>> =
     );
 
 static STALE_LEGACY_REF_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    let pat = r"(?i)\b(?:frb|flutter_rust_bridge|layout_mode|message\s+bubbles?|cards/bubbles|bubbles\s+mode|bistre[-_]lint[-_]ast|just\s+guard)\b";
+    let pat = r"(?i)\b(?:frb|flutter_rust_bridge|layout_mode|bistre[-_]lint[-_]ast)\b";
     match Regex::new(pat) {
         Ok(re) => Some(re),
         Err(_) => None,
@@ -107,7 +107,7 @@ fn validate_doc_target(
             line_no,
             "doc-link",
             format!("Broken relative link `{target}`."),
-            "Update or remove the broken relative link.",
+            "Update or remove the broken relative link (see AGENTS.md invariant 8 and CONTRIBUTING.md).",
         ));
     }
 }
@@ -356,7 +356,7 @@ fn scan_just_invocations(
                 line_no,
                 "doc-just-recipe",
                 format!("Unknown `just {next}` recipe (not defined in root `justfile`)."),
-                "Update the command to an existing `justfile` recipe or remove the stale reference.",
+                "Update the command to an existing root `justfile` recipe or remove the stale reference (see docs/CI_AND_RELEASE.md).",
             ));
         }
     }
@@ -410,7 +410,7 @@ fn scan_repo_paths(
                 line_no,
                 "doc-path",
                 format!("Referenced repo path `{normalized}` does not exist (`{static_prefix}`)."),
-                "Update or remove the stale repository path.",
+                "Update or remove the stale repository path so docs stay synced with the codebase (see AGENTS.md invariant 8).",
             ));
         }
     }
@@ -426,8 +426,19 @@ fn scan_stale_spec_refs(rel: &str, line_no: usize, line: &str, findings: &mut Ve
             line_no,
             "doc-stale-spec-ref",
             format!("Deleted internal spec/ADR citation `{}`.", m.as_str()),
-            "Remove deleted Spec/ADR or `docs/specs` citations and link canonical docs instead.",
+            "Remove deleted Spec/ADR or `docs/specs` citations and link canonical docs (`docs/ARCHITECTURE.md`, `docs/UI_DESIGN.md`, `docs/PROVIDERS_AND_AGENT.md`, `docs/CI_AND_RELEASE.md`) instead.",
         ));
+    }
+}
+
+fn retired_ref_fix_hint(matched: &str) -> &'static str {
+    let lower = matched.to_ascii_lowercase();
+    if lower == "frb" || lower == "flutter_rust_bridge" {
+        "Bistre uses a direct `dart:ffi` C ABI bridge (`crates/bistre-ffi/src/c_abi.rs`); update the reference (see `docs/ARCHITECTURE.md` and `docs/CI_AND_RELEASE.md`)."
+    } else if lower == "layout_mode" {
+        "Bistre uses the Living Folio reading stream without `layout_mode`; update or remove the reference (see `docs/UI_DESIGN.md`)."
+    } else {
+        "AST and hygiene checks were consolidated into `tools/bistre-tool` (`just check`); update the reference (see `docs/CI_AND_RELEASE.md`)."
     }
 }
 
@@ -448,10 +459,10 @@ fn scan_stale_legacy_refs(rel: &str, line_no: usize, line: &str, findings: &mut 
             line_no,
             "doc-stale-ref",
             format!(
-                "Retired legacy reference `{}` in documentation.",
+                "Retired legacy identifier `{}` in documentation.",
                 m.as_str()
             ),
-            "Update or remove the retired reference to match current architecture and tooling.",
+            retired_ref_fix_hint(m.as_str()),
         ));
     }
 }
@@ -470,7 +481,7 @@ fn check_agents_md_budget(rel: &str, text: &str, findings: &mut Vec<Finding>) {
             format!(
                 "AGENTS.md exceeds budget ({line_count} lines, {byte_count} bytes; limit <= {AGENTS_MD_MAX_LINES} lines and <= {AGENTS_MD_MAX_BYTES} bytes)."
             ),
-            "Tighten AGENTS.md prose so it stays within its declared line and byte budget.",
+            "Keep AGENTS.md concise (see AGENTS.md header) and move detailed rationale or procedures into `docs/*.md` or `.agents/skills/*/SKILL.md`.",
         ));
     }
 }

@@ -1779,10 +1779,16 @@ fn text_checks_bans_vague_approximation_phrasing_and_em_dashes_in_docs() {
             "unexpected no-buzzword-phrasing lines in {path}: {findings:?}"
         );
         assert!(
+            findings.iter().any(|f| f.rule == "no-buzzword-phrasing"
+                && f.fix_hint.contains("SOUL.md")
+                && f.fix_hint.contains("AGENTS.md")),
+            "expected no-buzzword-phrasing fix hint to point to SOUL.md/AGENTS.md: {findings:?}"
+        );
+        assert!(
             findings
                 .iter()
-                .any(|f| f.rule == "no-em-dash" && f.line == 7),
-            "expected no-em-dash on line 7 in {path}: {findings:?}"
+                .any(|f| f.rule == "no-em-dash" && f.line == 7 && f.fix_hint.contains("SOUL.md")),
+            "expected no-em-dash on line 7 with SOUL.md pointer in {path}: {findings:?}"
         );
     }
 
@@ -1798,22 +1804,24 @@ fn text_checks_bans_vague_approximation_phrasing_and_em_dashes_in_docs() {
         "self files must not self-trigger: {self_findings:?}"
     );
 }
+
 #[test]
 fn doc_checks_flag_retired_legacy_refs_and_agents_md_budget() -> Result<(), String> {
     let root = crate::io_util::create_scratch_dir("bistre_doc_stale_legacy_ref_test")?;
     std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
     std::fs::create_dir_all(root.join(".agents/skills/plan")).map_err(|e| e.to_string())?;
+    crate::io_util::write_string(&root.join("justfile"), "check:\n    echo ok\n")?;
     crate::io_util::write_string(
         &root.join("docs/UI_DESIGN.md"),
         concat!(
             "# UI\n",
-            "Clean Living Folio reading stream with direct dart:ffi bridge.\n",
-            "Retired: FRB, flutter_rust_bridge, layout_mode, message bubbles, cards/bubbles, bubbles mode.\n",
+            "Living Folio replaces message bubbles with a direct dart:ffi bridge.\n",
+            "Retired: FRB, flutter_rust_bridge, layout_mode.\n",
         ),
     )?;
     crate::io_util::write_string(
         &root.join(".agents/skills/plan/SKILL.md"),
-        "Run bistre-lint-ast and just guard before merge.\n",
+        "Run bistre-lint-ast and `just guard` before merge.\n",
     )?;
     let oversized_agents = format!("# AGENTS.md\n{}\n", "a".repeat(7100));
     crate::io_util::write_string(&root.join("AGENTS.md"), &oversized_agents)?;
@@ -1828,31 +1836,38 @@ fn doc_checks_flag_retired_legacy_refs_and_agents_md_budget() -> Result<(), Stri
         .collect();
     assert_eq!(
         stale.len(),
-        8,
-        "expected 8 doc-stale-ref findings, got: {stale:?}"
+        4,
+        "expected 4 high-signal doc-stale-ref findings, got: {stale:?}"
     );
     assert!(
         !stale
             .iter()
             .any(|f| f.file == "docs/UI_DESIGN.md" && f.line == 2),
-        "clean line must not trigger doc-stale-ref: {stale:?}"
+        "explanatory prose must not trigger doc-stale-ref: {stale:?}"
     );
     assert!(
         stale
             .iter()
-            .any(|f| f.file == ".agents/skills/plan/SKILL.md"
-                && f.message.contains("bistre-lint-ast"))
+            .any(|f| f.message.contains("FRB") && f.fix_hint.contains("docs/ARCHITECTURE.md"))
     );
     assert!(
         stale
             .iter()
-            .any(|f| f.file == ".agents/skills/plan/SKILL.md" && f.message.contains("just guard"))
+            .any(|f| f.message.contains("layout_mode") && f.fix_hint.contains("docs/UI_DESIGN.md"))
     );
-    assert!(
-        findings
-            .iter()
-            .any(|f| f.file == "AGENTS.md" && f.rule == "agents-md-budget"),
-        "expected agents-md-budget finding, got: {findings:?}"
-    );
+    assert!(stale.iter().any(|f| {
+        f.file == ".agents/skills/plan/SKILL.md"
+            && f.message.contains("bistre-lint-ast")
+            && f.fix_hint.contains("docs/CI_AND_RELEASE.md")
+    }));
+    assert!(findings.iter().any(|f| {
+        f.file == ".agents/skills/plan/SKILL.md"
+            && f.rule == "doc-just-recipe"
+            && f.message.contains("just guard")
+            && f.fix_hint.contains("docs/CI_AND_RELEASE.md")
+    }));
+    assert!(findings.iter().any(|f| {
+        f.file == "AGENTS.md" && f.rule == "agents-md-budget" && f.fix_hint.contains("docs/*.md")
+    }));
     Ok(())
 }
