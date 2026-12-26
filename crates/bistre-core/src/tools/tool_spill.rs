@@ -1,6 +1,6 @@
 //! Tool outputs larger than `TOOL_OUTPUT_SPILL_BYTES` (`32 KiB`) spill to
 //! `<data_dir>/tool_blobs/` (atomic write, off the async workers) and the model gets a
-//! metadata-first 50/50 head + tail preview (`8 KiB` + `8 KiB`) plus a thread-scoped
+//! metadata-first 50/50 head + tail preview (`2 KiB` + `2 KiB`) plus a thread-scoped
 //! `blob:<filename>` handle readable via `read`.
 
 use std::{
@@ -87,20 +87,78 @@ fn spill_large_output(data_dir: &Path, thread_id: &str, call_id: &str, text: &st
     spill_preview(text, wrote.then_some(filename.as_str()))
 }
 
-/// Metadata-first 50/50 head + tail preview (`8 KiB` head + `8 KiB` tail) so exit diagnostics and
-/// errors at the end of long build/test logs are preserved.
-fn spill_preview(text: &str, saved_as: Option<&str>) -> String {
-    let head_cut = text.floor_char_boundary(SPILL_HALF_PREVIEW_BYTES);
-    let tail_start = text.ceil_char_boundary(text.len().saturating_sub(SPILL_HALF_PREVIEW_BYTES));
-    let head = text.get(..head_cut).unwrap_or(text);
+/// Unwraps balanced `<untrusted_data_NONCE source="...">...</untrusted_data_NONCE>` envelopes
+/// before preview slicing so head/tail truncation never severs a nonce boundary.
+fn unwrap_untrusted_envelopes(text: &str) -> Option<(String, String)> {
+    if !text.contains("<untrusted_data_") && !text.contains("</untrusted_data_") {
+        return None;
+    }
+    let mut plain = String::with_capacity(text.len());
+    let mut source: Option<String> = None;
+    let mut rest = text;
+    while let Some(open_idx) = rest.find("<untrusted_data_") {
+        let Some(after_prefix) = rest.get(open_idx + "<untrusted_data_".len()..) else {
+            break;
+        };
+        let Some((header, after_header)) = after_prefix.split_once(">\n") else {
+            break;
+        };
+        let Some((nonce, src_attr)) = header.split_once(" source=\"") else {
+            break;
+        };
+        let Some(src) = src_attr.strip_suffix('"') else {
+            break;
+        };
+        let close_marker = format!("\n</untrusted_data_{nonce}>");
+        let Some(close_idx) = after_header.find(&close_marker) else {
+            break;
+        };
+        plain.push_str(rest.get(..open_idx).unwrap_or(""));
+        plain.push_str(after_header.get(..close_idx).unwrap_or(""));
+        match &source {
+            None => source = Some(src.to_owned()),
+            Some(prev) if prev != src => source = Some("spilled_tool_output".to_owned()),
+            Some(_) => {}
+        }
+        rest = after_header
+            .get(close_idx + close_marker.len()..)
+            .unwrap_or("");
+    }
+    plain.push_str(rest);
+    Some((
+        source.unwrap_or_else(|| "spilled_tool_output".to_owned()),
+        plain,
+    ))
+}
+
+fn head_tail_slice(body: &str) -> (String, usize) {
+    let head_cut = body.floor_char_boundary(SPILL_HALF_PREVIEW_BYTES);
+    let tail_start = body.ceil_char_boundary(body.len().saturating_sub(SPILL_HALF_PREVIEW_BYTES));
+    let head = body.get(..head_cut).unwrap_or(body);
     let tail = if tail_start > head_cut {
-        text.get(tail_start..).unwrap_or("")
+        body.get(tail_start..).unwrap_or("")
     } else {
         ""
     };
-    let omitted = text
+    let omitted = body
         .len()
         .saturating_sub(head.len().saturating_add(tail.len()));
+    let preview = if tail.is_empty() {
+        head.to_owned()
+    } else {
+        format!("{head}\n\n[... {omitted} bytes omitted ...]\n\n{tail}")
+    };
+    (preview, omitted)
+}
+
+/// Metadata-first 50/50 head + tail preview (`2 KiB` head + `2 KiB` tail) so exit diagnostics and
+/// errors at the end of long build/test logs are preserved without slicing untrusted envelopes.
+fn spill_preview(text: &str, saved_as: Option<&str>) -> String {
+    let unwrapped = unwrap_untrusted_envelopes(text);
+    let (preview_body, omitted) = match &unwrapped {
+        Some((_, plain)) => head_tail_slice(plain),
+        None => head_tail_slice(text),
+    };
     let header = match saved_as {
         Some(filename) => format!(
             "[tool output spilled: {} bytes saved; open pages with read(path=\"blob:{filename}\")]",
@@ -111,11 +169,11 @@ fn spill_preview(text: &str, saved_as: Option<&str>) -> String {
             text.len()
         ),
     };
-    if tail.is_empty() {
-        format!("{header}\n{head}")
-    } else {
-        format!("{header}\n{head}\n\n[... {omitted} bytes omitted ...]\n\n{tail}")
-    }
+    let final_body = match unwrapped {
+        Some((source, _)) => crate::tools::untrusted::wrap_untrusted(&source, &preview_body),
+        None => preview_body,
+    };
+    format!("{header}\n{final_body}")
 }
 
 /// Reads a line-ranged page from a spilled tool blob belonging strictly to `thread_id`.

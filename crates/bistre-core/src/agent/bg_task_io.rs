@@ -94,7 +94,7 @@ pub(crate) async fn spill_overflow_log(
     }
     let path_owned = log_path.to_path_buf();
     let written = crate::off_worker::blocking(move || {
-        bistre_protocol::atomic_write_bytes(&path_owned, &full_log)
+        bistre_protocol::atomic_write_bytes_private(&path_owned, &full_log)
             .map_err(|_| BistreError::new(DiagnosticKey::StorageIoError))?;
         Ok(path_owned.to_string_lossy().into_owned())
     })
@@ -195,12 +195,12 @@ pub(crate) fn format_task_status(rec: &BackgroundTaskRecord) -> String {
     let code = rec
         .exit_code
         .map_or_else(|| "-".to_owned(), |c| c.to_string());
+    let wrapped_tail = crate::tools::untrusted::wrap_untrusted("shell", &rec.output_tail);
     format!(
-        "Task {} ({})\nStatus: {}\nExit code: {code}\n\n{}",
+        "Task {} ({})\nStatus: {}\nExit code: {code}\n\n{wrapped_tail}",
         rec.id,
         rec.label,
         rec.status.as_str(),
-        rec.output_tail
     )
 }
 
@@ -236,7 +236,10 @@ pub(crate) fn format_background_handle_output(
         format!("Background task started: {task_id} ({clean_label})\nStatus: running\n{mode_note}");
     if !live_tail.trim().is_empty() {
         msg.push_str("\n\nInitial output:\n");
-        msg.push_str(live_tail.trim());
+        msg.push_str(&crate::tools::untrusted::wrap_untrusted(
+            "shell",
+            live_tail.trim(),
+        ));
     }
     shell_output(true, format!("background: {clean_label}"), msg, started)
 }
@@ -248,12 +251,18 @@ pub(crate) fn format_sync_shell_output(
 ) -> ToolExecutionOutput {
     let ok = rec.status == BackgroundTaskStatus::Completed;
     let code = rec.exit_code.unwrap_or(-1);
-    let out = if rec.output_tail.trim().is_empty() {
+    let raw_out = if rec.output_tail.trim().is_empty() {
         format!("(exit code {code})")
     } else {
         rec.output_tail
     };
-    shell_output(ok, format!("shell ({code}): {clean_label}"), out, started)
+    let wrapped = crate::tools::untrusted::wrap_untrusted("shell", &raw_out);
+    shell_output(
+        ok,
+        format!("shell ({code}): {clean_label}"),
+        wrapped,
+        started,
+    )
 }
 
 /// Drains `set` up to `timeout`, aborting and briefly awaiting stragglers on expiry.

@@ -151,12 +151,176 @@ fn is_forbidden_secret_segment(win_clean_lower: &str) -> bool {
         .is_some_and(|ext| FORBIDDEN_SECRET_EXTENSIONS.contains(&ext))
 }
 
-fn has_forbidden_secret_segment(raw: &str) -> bool {
-    raw.trim().replace('\\', "/").split('/').any(|seg| {
+fn unescape_unix_shell(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars();
+    let (mut in_single, mut in_double) = (false, false);
+    while let Some(ch) = chars.next() {
+        if in_single {
+            if ch == '\'' {
+                in_single = false;
+            } else {
+                out.push(ch);
+            }
+        } else if in_double {
+            match ch {
+                '"' => in_double = false,
+                '\\' => match chars.next() {
+                    Some(n @ ('"' | '\\' | '$' | '`')) => out.push(n),
+                    Some(n) => {
+                        out.push('\\');
+                        out.push(n);
+                    }
+                    None => out.push('\\'),
+                },
+                _ => out.push(ch),
+            }
+        } else {
+            match ch {
+                '\'' => in_single = true,
+                '"' => in_double = true,
+                '\\' => {
+                    if let Some(n) = chars.next() {
+                        out.push(n);
+                    }
+                }
+                _ => out.push(ch),
+            }
+        }
+    }
+    out
+}
+
+fn match_glob_bracket(pat: &[u8], start: usize, ch: u8) -> Option<(bool, usize)> {
+    let mut i = start + 1;
+    let negate = matches!(pat.get(i), Some(b'!' | b'^'));
+    if negate {
+        i += 1;
+    }
+    let mut matched = false;
+    while let Some(&b) = pat.get(i) {
+        if b == b']' && i > start + 1 + usize::from(negate) {
+            return Some((matched ^ negate, i + 1));
+        }
+        if pat.get(i + 1) == Some(&b'-')
+            && let Some(&end) = pat.get(i + 2).filter(|&&e| e != b']')
+        {
+            matched |= (b..=end).contains(&ch);
+            i += 3;
+        } else {
+            matched |= b == ch;
+            i += 1;
+        }
+    }
+    None
+}
+
+fn glob_match_bytes(pat: &[u8], text: &[u8]) -> bool {
+    let (mut pi, mut ti, mut star_pat, mut star_txt) = (0_usize, 0_usize, None, 0_usize);
+    while let Some(&tc) = text.get(ti) {
+        if pat.get(pi) == Some(&b'*') {
+            star_pat = Some(pi);
+            pi += 1;
+            star_txt = ti;
+        } else if pat.get(pi) == Some(&b'?') || pat.get(pi) == Some(&tc) {
+            pi += 1;
+            ti += 1;
+        } else if pat.get(pi) == Some(&b'[')
+            && let Some((true, next_pi)) = match_glob_bracket(pat, pi, tc)
+        {
+            pi = next_pi;
+            ti += 1;
+        } else if let Some(sp) = star_pat {
+            pi = sp + 1;
+            star_txt += 1;
+            ti = star_txt;
+        } else {
+            return false;
+        }
+    }
+    while pat.get(pi) == Some(&b'*') {
+        pi += 1;
+    }
+    pi == pat.len()
+}
+
+fn glob_literal_count(pat: &str) -> usize {
+    let bytes = pat.as_bytes();
+    let (mut i, mut count) = (0_usize, 0_usize);
+    while let Some(&b) = bytes.get(i) {
+        if b == b'['
+            && let Some((_, next_i)) = match_glob_bracket(bytes, i, 0)
+        {
+            if !matches!(bytes.get(i + 1), Some(b'!' | b'^')) {
+                count += 1;
+            }
+            i = next_i;
+            continue;
+        }
+        if !matches!(b, b'*' | b'?') {
+            count += 1;
+        }
+        i += 1;
+    }
+    count
+}
+
+fn is_forbidden_secret_glob(seg: &str) -> bool {
+    if !seg.contains(['*', '?', '[']) {
+        return false;
+    }
+    let pat = seg.as_bytes();
+    if seg.starts_with('.') {
+        if glob_literal_count(seg) < 2 {
+            return false;
+        }
+        return FORBIDDEN_SECRET_DIRS
+            .iter()
+            .copied()
+            .chain(
+                FORBIDDEN_SECRET_FILES
+                    .split_ascii_whitespace()
+                    .filter(|f| f.starts_with('.')),
+            )
+            .chain([".env.local", ".envrc.local"])
+            .any(|target| glob_match_bytes(pat, target.as_bytes()));
+    }
+    let stem = seg.rsplit_once('.').map_or(seg, |(s, _)| s);
+    let stem_matches = !stem.starts_with('*')
+        && glob_literal_count(stem) >= 2
+        && FORBIDDEN_SECRET_FILES
+            .split_ascii_whitespace()
+            .filter(|f| !f.starts_with('.'))
+            .chain(["bistre_vault", "bistre.sqlite", "bistre.db"])
+            .any(|target| glob_match_bytes(pat, target.as_bytes()));
+    let ext_matches = seg.rsplit_once('.').is_some_and(|(_, ext)| {
+        ext.contains(['*', '?', '['])
+            && glob_literal_count(ext) >= 2
+            && FORBIDDEN_SECRET_EXTENSIONS
+                .iter()
+                .any(|target| glob_match_bytes(ext.as_bytes(), target.as_bytes()))
+    });
+    stem_matches || ext_matches
+}
+
+fn any_slash_segment_forbidden(path_like: &str) -> bool {
+    path_like.split('/').any(|seg| {
         let before_ads = seg.split(':').next().unwrap_or(seg);
         let clean = before_ads.trim_end_matches(['.', ' ']).to_ascii_lowercase();
-        !matches!(seg, "" | "." | "..") && !clean.is_empty() && is_forbidden_secret_segment(&clean)
+        !matches!(seg, "" | "." | "..")
+            && !clean.is_empty()
+            && (is_forbidden_secret_segment(&clean) || is_forbidden_secret_glob(&clean))
     })
+}
+
+fn has_forbidden_secret_segment(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    let win_norm = trimmed.replace(['\'', '"'], "").replace('\\', "/");
+    if any_slash_segment_forbidden(&win_norm) {
+        return true;
+    }
+    let unix_norm = unescape_unix_shell(trimmed);
+    unix_norm != win_norm && any_slash_segment_forbidden(&unix_norm)
 }
 
 /// Yields candidate path values from a shell token: the token itself, any value after `=`, and
@@ -202,8 +366,13 @@ pub(crate) fn shell_command_targets_secret_path(cmd: &str) -> bool {
         || cmd
             .split(|c: char| c.is_whitespace() || matches!(c, ';' | '|' | '&'))
             .any(|raw_tok| {
-                let tok = raw_tok.trim_matches(['\'', '"', ',', '(', ')', '{', '}', '<', '>']);
-                token_path_candidates(tok).any(has_forbidden_secret_segment)
+                let tok = raw_tok.trim_matches([',', '(', ')', '{', '}', '<', '>']);
+                if token_path_candidates(tok).any(has_forbidden_secret_segment) {
+                    return true;
+                }
+                let unquoted = unescape_unix_shell(tok);
+                unquoted != tok
+                    && token_path_candidates(&unquoted).any(has_forbidden_secret_segment)
             })
 }
 

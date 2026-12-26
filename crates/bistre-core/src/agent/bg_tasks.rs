@@ -90,7 +90,7 @@ impl CompletedWakeup {
         if tail.is_empty() {
             out.push_str("(no output)\n");
         } else {
-            out.push_str(tail);
+            out.push_str(&crate::tools::untrusted::wrap_untrusted("shell", tail));
             out.push('\n');
         }
         if let Some(path) = &self.overflow_path {
