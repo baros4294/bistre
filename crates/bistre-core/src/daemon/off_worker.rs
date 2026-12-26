@@ -42,20 +42,6 @@ where
     blocking(move || f(&storage))
 }
 
-/// Runs blocking work that borrows its caller's data (a request build that reads attachment
-/// files) where it is called, after handing this worker's other tasks to another thread on a
-/// multi-thread runtime, so a reply streaming on the same worker never waits behind it. A
-/// single-thread runtime (unit tests) runs it inline.
-pub(crate) fn in_place<T>(f: impl FnOnce() -> T) -> T {
-    #[cfg(all(feature = "desktop-host", not(target_os = "android")))]
-    if let Ok(handle) = tokio::runtime::Handle::try_current()
-        && handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread
-    {
-        return tokio::task::block_in_place(f);
-    }
-    f()
-}
-
 /// Runs blocking work (file walks, file reads and writes) on the blocking pool.
 pub(crate) fn blocking<T, F>(f: F) -> OffWorkerFuture<T>
 where
@@ -259,6 +245,125 @@ mod tests {
             "concurrent list must observe either pre-save or post-save state, got {prompts:?}"
         );
         assert!(ticks.load(Ordering::Relaxed) >= 1);
+        engine.shutdown().await?;
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn workspace_hooks_rpcs_keep_current_thread_worker_responsive() -> TestResult {
+        use std::io::Write as _;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let dir = tempfile::tempdir()?;
+        let workspace = tempfile::tempdir()?;
+        let bistre_dir = workspace.path().join(".bistre");
+        std::fs::create_dir_all(&bistre_dir)?;
+        let hooks_json = r#"[{"event":"pre_tool_use","command":"echo ok"}]"#;
+        std::fs::File::create(bistre_dir.join("hooks.json"))?.write_all(hooks_json.as_bytes())?;
+        let root_str = workspace.path().to_string_lossy().into_owned();
+
+        let engine = crate::InProcessEngine::open(dir.path(), None)?;
+
+        let done = Arc::new(AtomicBool::new(false));
+        let (ticks, ticker) = spawn_yield_ticker(Arc::clone(&done));
+        let status = engine
+            .workspace_hooks_status(root_str.clone())
+            .await?
+            .ok_or("expected workspace hooks status")?;
+        done.store(true, Ordering::Relaxed);
+        ticker.await?;
+        assert!(!status.approved);
+        assert!(ticks.load(Ordering::Relaxed) >= 1);
+
+        let done2 = Arc::new(AtomicBool::new(false));
+        let (ticks2, ticker2) = spawn_yield_ticker(Arc::clone(&done2));
+        engine
+            .approve_workspace_hooks(root_str.clone(), status.digest.clone())
+            .await?;
+        done2.store(true, Ordering::Relaxed);
+        ticker2.await?;
+        assert!(ticks2.load(Ordering::Relaxed) >= 1);
+
+        let after = engine
+            .workspace_hooks_status(root_str)
+            .await?
+            .ok_or("expected approved workspace hooks status")?;
+        assert!(after.approved);
+        engine.shutdown().await?;
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn inspect_and_exact_token_count_keep_current_thread_worker_responsive() -> TestResult {
+        use bistre_protocol::{NodeRole, ProviderDialect, ThreadMode};
+        use std::io::Write as _;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let dir = tempfile::tempdir()?;
+        let workspace = tempfile::tempdir()?;
+        std::fs::File::create(workspace.path().join("AGENTS.md"))?
+            .write_all(b"# Workspace Rules\nKeep async workers responsive.\n")?;
+
+        let engine = crate::InProcessEngine::open(dir.path(), Some(crate::VaultKey::generate()?))?;
+        let provider = engine
+            .create_provider(
+                "Test OpenAI".to_owned(),
+                ProviderDialect::OpenAi,
+                "http://127.0.0.1:1/v1".to_owned(),
+                "test-chat-model".to_owned(),
+                "openai".to_owned(),
+                String::new(),
+                Some("test-key-value".to_owned()),
+            )
+            .await?;
+        let thread = engine
+            .create_thread(
+                None,
+                "Off-worker inspect".to_owned(),
+                ThreadMode::Act,
+                Some(provider.id.clone()),
+                Some("test-chat-model".to_owned()),
+            )
+            .await?;
+        engine.storage().set_kv_meta(
+            "agent.workspace_root".to_owned(),
+            workspace.path().to_string_lossy().into_owned(),
+        )?;
+        let node = engine
+            .append_node(
+                thread.id.clone(),
+                None,
+                NodeRole::User,
+                "Check responsiveness".to_owned(),
+                None,
+            )
+            .await?;
+
+        let done = Arc::new(AtomicBool::new(false));
+        let (ticks, ticker) = spawn_yield_ticker(Arc::clone(&done));
+        let inspected = engine
+            .inspect_next_request(thread.id.clone(), "preview draft".to_owned())
+            .await?;
+        done.store(true, Ordering::Relaxed);
+        ticker.await?;
+        assert_eq!(inspected.model, "test-chat-model");
+        assert!(
+            inspected
+                .body_json
+                .contains("Keep async workers responsive.")
+        );
+        assert!(ticks.load(Ordering::Relaxed) >= 1);
+
+        let done2 = Arc::new(AtomicBool::new(false));
+        let (ticks2, ticker2) = spawn_yield_ticker(Arc::clone(&done2));
+        let exact = engine
+            .count_exact_tokens_for_branch(&thread.id, &node.id, "preview draft")
+            .await;
+        done2.store(true, Ordering::Relaxed);
+        ticker2.await?;
+        assert!(exact.is_none());
+        assert!(ticks2.load(Ordering::Relaxed) >= 1);
+
         engine.shutdown().await?;
         Ok(())
     }

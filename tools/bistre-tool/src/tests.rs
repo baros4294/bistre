@@ -3690,3 +3690,63 @@ fn bistre_tool_prod_files_stay_within_sloc_budget() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[test]
+fn catches_reintroduced_off_worker_in_place_and_unguarded_block_in_place() {
+    let bad_calls = "
+use crate::off_worker::in_place;
+use tokio::task::block_in_place as sneak;
+
+pub fn bad() {
+    crate::off_worker::in_place(|| 1);
+    in_place(|| 2);
+    tokio::task::block_in_place(|| 3);
+    sneak(|| 4);
+}
+";
+    let findings = lint_one("crates/bistre-core/src/engine/agent/mod.rs", bad_calls);
+    let blocking_hits: Vec<&Finding> = findings
+        .iter()
+        .filter(|f| f.rule == "rust-async-blocking")
+        .collect();
+    assert!(
+        blocking_hits.len() >= 5,
+        "expected findings for in_place import/calls and block_in_place import/call, got: {findings:?}"
+    );
+
+    let redef = "pub(crate) fn in_place<T>(f: impl FnOnce() -> T) -> T { f() }\n";
+    let redef_findings = lint_one("crates/bistre-core/src/daemon/off_worker.rs", redef);
+    assert!(
+        redef_findings
+            .iter()
+            .any(|f| f.rule == "rust-async-blocking"),
+        "expected redefining off_worker::in_place to fail, got: {redef_findings:?}"
+    );
+}
+
+#[test]
+fn allows_audited_block_in_place_bridges_tests_and_unrelated_in_place_names() {
+    let audited = "pub fn bridge() { tokio::task::block_in_place(|| {}); }\n";
+    for path in crate::AUDITED_BLOCK_IN_PLACE_FILES {
+        let findings = lint_one(path, audited);
+        assert!(
+            findings.is_empty(),
+            "expected audited file {path} to allow block_in_place, got: {findings:?}"
+        );
+    }
+
+    let ok_names_and_test = "
+fn trim_in_place(s: &mut String) { s.clear(); }
+pub fn ok() { let mut s = String::new(); trim_in_place(&mut s); }
+
+#[cfg(test)]
+mod tests {
+    fn test_only() { tokio::task::block_in_place(|| {}); }
+}
+";
+    let findings = lint_one("crates/bistre-core/src/example.rs", ok_names_and_test);
+    assert!(
+        findings.is_empty(),
+        "expected unrelated *_in_place and #[cfg(test)] to pass, got: {findings:?}"
+    );
+}

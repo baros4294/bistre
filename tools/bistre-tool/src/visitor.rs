@@ -7,15 +7,18 @@ use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{
     Attribute, Expr, ExprCall, ExprMacro, ExprMethodCall, ItemFn, ItemMod, ItemStatic, ItemStruct,
-    Pat, Stmt,
+    Stmt,
 };
 
 use crate::Finding;
+use crate::async_blocking::{
+    check_async_blocking_call, check_async_blocking_fn, check_async_blocking_use,
+};
 use crate::attr_checks::{check_attribute, collect_lazylock_only_helpers};
 use crate::checks::{
-    derives_debug, find_banned_brand, has_cfg_test, has_literal_store_true, is_debug_assert_macro,
-    is_hardcoded_model_literal, is_secret_field, is_without_rowid_large_table, path_to_string,
-    tokens_contain_ffi_path,
+    derives_debug, find_banned_brand, has_cfg_test, has_literal_store_true, is_bare_wildcard_pat,
+    is_debug_assert_macro, is_direct_critical_call, is_hardcoded_model_literal, is_secret_field,
+    is_without_rowid_large_table, path_to_string, tokens_contain_ffi_path,
 };
 
 const HINT_FILE_NAME: u8 = 1 << 0;
@@ -111,6 +114,13 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
         visit::visit_attribute(self, node);
     }
 
+    fn visit_item_use(&mut self, node: &'ast syn::ItemUse) {
+        if self.is_prod() && !has_cfg_test(&node.attrs) {
+            check_async_blocking_use(self.rel, &node.tree, "", self.findings);
+        }
+        visit::visit_item_use(self, node);
+    }
+
     fn visit_item_mod(&mut self, node: &'ast ItemMod) {
         for attr in &node.attrs {
             check_attribute(self.rel, attr, self.findings);
@@ -195,6 +205,15 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
             self.in_shell_allowlist = true;
         }
 
+        if self.is_prod() {
+            check_async_blocking_fn(
+                self.rel,
+                &fn_name,
+                node.sig.ident.span().start().line,
+                self.findings,
+            );
+        }
+
         if self.is_prod()
             && let Some(abi) = &node.sig.abi
             && let Some(abi_name) = &abi.name
@@ -276,6 +295,9 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
                 visit::visit_expr_call(self, node);
                 self.in_lazy_lock = prev;
                 return;
+            }
+            if self.is_prod() {
+                check_async_blocking_call(self.rel, &callee, ep.span().start().line, self.findings);
             }
             if self.is_prod()
                 && (callee == "literal_choice" || callee.ends_with("::literal_choice"))
@@ -430,45 +452,5 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
                 );
             }
         }
-    }
-}
-
-fn is_bare_wildcard_pat(pat: &Pat) -> bool {
-    match pat {
-        Pat::Wild(_) => true,
-        Pat::Type(pt) => matches!(&*pt.pat, Pat::Wild(_)),
-        _ => false,
-    }
-}
-
-fn is_direct_critical_call(expr: &Expr) -> bool {
-    match expr {
-        Expr::Paren(p) => is_direct_critical_call(&p.expr),
-        Expr::Await(a) => is_direct_critical_call(&a.base),
-        Expr::MethodCall(mc) => is_storage_or_vault_expr(&mc.receiver),
-        Expr::Call(call) => {
-            if let Expr::Path(ep) = &*call.func {
-                let name = path_to_string(&ep.path);
-                let last = name.rsplit("::").next().unwrap_or(name.as_str());
-                matches!(last, "load_tool_permissions" | "load_provider_overrides")
-                    || name.ends_with("context_exclusion::load")
-            } else {
-                false
-            }
-        }
-        _ => false,
-    }
-}
-
-fn is_storage_or_vault_expr(expr: &Expr) -> bool {
-    match expr {
-        Expr::Path(ep) => matches!(path_to_string(&ep.path).as_str(), "storage" | "vault"),
-        Expr::Field(ef) => matches!(
-            ef.member.to_token_stream().to_string().as_str(),
-            "storage" | "vault"
-        ),
-        Expr::Reference(er) => is_storage_or_vault_expr(&er.expr),
-        Expr::Paren(ep) => is_storage_or_vault_expr(&ep.expr),
-        _ => false,
     }
 }

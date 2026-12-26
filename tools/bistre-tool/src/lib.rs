@@ -6,6 +6,7 @@
 
 mod apk_zip;
 pub mod asset_checks;
+mod async_blocking;
 mod attr_checks;
 mod checks;
 pub mod doc_checks;
@@ -60,6 +61,8 @@ impl Finding {
         }
     }
 }
+
+pub use async_blocking::AUDITED_BLOCK_IN_PLACE_FILES;
 
 /// Exact generated Rust files exempted from hand-written AST rules.
 pub const EXACT_GENERATED_RUST_FILES: &[&str] = &[];
