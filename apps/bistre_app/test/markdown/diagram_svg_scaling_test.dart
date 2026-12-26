@@ -642,7 +642,9 @@ flowchart LR
     );
     await ctrl.submitPassage('Pinned reply check');
     if (ctrl.visibleBranchNodes.isNotEmpty) {
-      await ctrl.togglePinNode(ctrl.visibleBranchNodes.first.id);
+      await ctrl.threadBranchController.togglePinNode(
+        ctrl.visibleBranchNodes.first.id,
+      );
     }
     final l10n = loadShellCatalogs();
     Finder ink(String s) =>

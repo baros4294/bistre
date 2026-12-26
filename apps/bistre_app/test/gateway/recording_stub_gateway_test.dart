@@ -409,9 +409,11 @@ void main() {
       gw.on<String>('exportThread', (_) => dirtyExport);
       final shell = await ShellHarness.pump(tester, gateway: gw);
 
-      final exported = await shell.controller.exportActiveThread('json');
+      final exported = await shell.controller.threadTransferController
+          .exportActiveThread('json');
       expect(exported, isNotNull);
-      await shell.controller.copyExportedThreadToClipboard(dirtyExport, 'json');
+      await shell.controller.threadTransferController
+          .copyExportedThreadToClipboard(dirtyExport, 'json');
       expect(writes, isNotEmpty);
       final clipped = writes.last;
       expect(clipped, contains('portable_thought'));

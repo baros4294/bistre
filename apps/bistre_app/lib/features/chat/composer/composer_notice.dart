@@ -78,11 +78,12 @@ class _ComposerNoticeState extends State<ComposerNotice> {
       return;
     }
     final lastUser = ctrl.lastVisibleByRole('user');
-    if (lastUser != null) await ctrl.regenerateFromUserNode(lastUser);
+    if (lastUser != null)
+      await ctrl.messageMutationController.regenerateFromUserNode(lastUser);
   }
 
   Future<void> _shortenContextOverflow(FolioController ctrl) async {
-    final recovered = await ctrl.compactActiveThread();
+    final recovered = await ctrl.threadBranchController.compactActiveThread();
     if (!mounted) return;
     if (recovered) {
       ctrl.clearDiagnostic();
@@ -282,7 +283,9 @@ class _ComposerNoticeState extends State<ComposerNotice> {
           ctrl.clearDiagnostic();
           unawaited(
             lastUser != null
-                ? ctrl.regenerateFromUserNode(lastUser)
+                ? ctrl.messageMutationController.regenerateFromUserNode(
+                    lastUser,
+                  )
                 : ctrl.engineEventController.reconcileAfterReconnect(),
           );
         });
@@ -304,14 +307,16 @@ class _ComposerNoticeState extends State<ComposerNotice> {
           final last = ctrl.lastVisibleByRole('assistant');
           unawaited(
             last != null
-                ? ctrl.continueTurn(last)
+                ? ctrl.messageMutationController.continueTurn(last)
                 : ctrl.submitPassage(l10n.t(L10nKey.chatFixContinueMessage)),
           );
         },
       ),
       'diag.wallet.price_unknown' => button(
         L10nKey.chatFixAllowUnpricedOnce,
-        () => unawaited(ctrl.allowUnpricedOnceAndRetry()),
+        () => unawaited(
+          ctrl.messageMutationController.allowUnpricedOnceAndRetry(),
+        ),
       ),
       _ => null,
     };

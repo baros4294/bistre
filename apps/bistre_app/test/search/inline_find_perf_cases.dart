@@ -184,9 +184,9 @@ void registerInlineFindPerfTests() {
           unawaited(c.updateSearch('ne'));
           unawaited(c.updateSearch('nee'));
           unawaited(c.updateSearch('needle'));
-          expect(c.searchMatches, isEmpty);
+          expect(c.threadSearchController.searchMatches, isEmpty);
           await t.pump(const Duration(milliseconds: 55));
-          expect(c.searchMatches.length, 2);
+          expect(c.threadSearchController.searchMatches.length, 2);
           final countAfterInline = searchNotifications;
 
           // FTS5 finishes with no unloaded hits: no redundant second publish.
@@ -221,7 +221,7 @@ void registerInlineFindPerfTests() {
             await pumpFrames(t, 4);
             await c.updateSearch('');
             await pumpFrames(t, 4);
-            expect(c.searchMatches, isEmpty);
+            expect(c.threadSearchController.searchMatches, isEmpty);
           } finally {
             debugOnRebuildDirtyWidget = prevOnRebuild;
             c.search.removeListener(countNotify);

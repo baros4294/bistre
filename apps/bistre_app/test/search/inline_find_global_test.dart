@@ -147,7 +147,7 @@ void main() {
           await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
           await pumpFrames(t, 2);
           expect(c.searchPanelOpen, isTrue);
-          expect(c.globalSearchOpen, isFalse);
+          expect(c.threadSearchController.globalSearchOpen, isFalse);
           expect(find.byType(InlineFindBar), findsOneWidget);
 
           await t.enterText(_inlineFindEditable(s), 'Porto');
@@ -158,7 +158,7 @@ void main() {
           await t.sendKeyEvent(LogicalKeyboardKey.escape);
           await pumpFrames(t, 2);
           expect(c.searchPanelOpen, isFalse);
-          expect(c.searchQuery, isEmpty);
+          expect(c.threadSearchController.searchQuery, isEmpty);
 
           await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
           await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
@@ -166,12 +166,12 @@ void main() {
           await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
           await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
           await pumpFrames(t, 2);
-          expect(c.globalSearchOpen, isTrue);
+          expect(c.threadSearchController.globalSearchOpen, isTrue);
           expect(find.byType(GlobalSearchModal), findsOneWidget);
 
           await t.sendKeyEvent(LogicalKeyboardKey.escape);
           await pumpFrames(t, 2);
-          expect(c.globalSearchOpen, isFalse);
+          expect(c.threadSearchController.globalSearchOpen, isFalse);
         });
       },
     );
@@ -210,8 +210,8 @@ void main() {
           await t.pump(const Duration(milliseconds: 250));
           await pumpFrames(t, 2);
 
-          expect(c.searchMatches.length, 3);
-          expect(c.activeSearchMatchIndex, 0);
+          expect(c.threadSearchController.searchMatches.length, 3);
+          expect(c.threadSearchController.activeSearchMatchIndex, 0);
           expect(c.search.highlightForNode(n2.id), isNull);
           expect(
             c.search.highlightForNode(n1.id),
@@ -233,21 +233,21 @@ void main() {
 
           await t.sendKeyEvent(LogicalKeyboardKey.enter);
           await pumpFrames(t, 2);
-          expect(c.activeSearchMatchIndex, 1);
+          expect(c.threadSearchController.activeSearchMatchIndex, 1);
 
           await t.tap(find.bySemanticsLabel(s.t(L10nKey.chatFindNext)));
           await pumpFrames(t, 2);
-          expect(c.activeSearchMatchIndex, 2);
+          expect(c.threadSearchController.activeSearchMatchIndex, 2);
 
           await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
           await t.sendKeyEvent(LogicalKeyboardKey.enter);
           await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
           await pumpFrames(t, 2);
-          expect(c.activeSearchMatchIndex, 1);
+          expect(c.threadSearchController.activeSearchMatchIndex, 1);
 
           await t.tap(find.bySemanticsLabel(s.t(L10nKey.chatFindPrev)));
           await pumpFrames(t, 2);
-          expect(c.activeSearchMatchIndex, 0);
+          expect(c.threadSearchController.activeSearchMatchIndex, 0);
         });
       },
     );
@@ -288,8 +288,8 @@ void main() {
           await t.pump(const Duration(milliseconds: 250));
           await pumpFrames(t, 2);
 
-          expect(c.searchMatches.length, 2);
-          await c.stepInlineFind(1);
+          expect(c.threadSearchController.searchMatches.length, 2);
+          await c.threadSearchController.stepInlineFind(1);
           await pumpFrames(t, 2);
           expect(
             c.visibleBranchNodes.any((n) => n.id == oldestMatchId),
@@ -335,9 +335,9 @@ void main() {
           await t.pump(const Duration(milliseconds: 250));
           await pumpFrames(t, 2);
 
-          expect(c.globalSearchOpen, isFalse);
+          expect(c.threadSearchController.globalSearchOpen, isFalse);
           expect(c.searchPanelOpen, isTrue);
-          expect(c.searchQuery, 'deploy');
+          expect(c.threadSearchController.searchQuery, 'deploy');
         });
       },
     );
@@ -403,7 +403,7 @@ void main() {
           // Close global search and verify inline thread find still dispatches 1-char non-CJK.
           await t.sendKeyEvent(LogicalKeyboardKey.escape);
           await pumpFrames(t, 2);
-          expect(c.globalSearchOpen, isFalse);
+          expect(c.threadSearchController.globalSearchOpen, isFalse);
 
           final beforeInlineCalls = gw.callsTo('searchNodes').length;
           c.toggleSearchPanel();
@@ -415,7 +415,7 @@ void main() {
             gw.callsTo('searchNodes').length,
             greaterThan(beforeInlineCalls),
           );
-          expect(c.searchMatches, isNotEmpty);
+          expect(c.threadSearchController.searchMatches, isNotEmpty);
         });
       },
     );

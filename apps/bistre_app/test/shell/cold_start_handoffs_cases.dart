@@ -159,7 +159,10 @@ void registerColdStartHandoffsCases() {
           .where((a) => a.path == pickedFile.path)
           .toList();
       expect(attached, hasLength(1));
-      expect(ctrl.draftInsert?.text, 'First shared line');
+      expect(
+        ctrl.composerDraftController.draftInsert?.text,
+        'First shared line',
+      );
     },
   );
 

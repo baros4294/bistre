@@ -206,7 +206,7 @@ void main() {
         await t.tap(betaCard.first);
         await pumpFrames(t, 6);
         expect(ctrl.settingsOpen, isFalse);
-        expect(ctrl.globalSearchOpen, isFalse);
+        expect(ctrl.threadSearchController.globalSearchOpen, isFalse);
         expect(ctrl.activeThread?.title, 'Beta Thread');
         expect(find.byType(SettingsWorkspace), findsNothing);
 
@@ -258,7 +258,7 @@ void main() {
     await ctrl.selectAssistant('assistant-writer');
     ctrl.toggleSidebar();
     ctrl.toggleSearchPanel();
-    await ctrl.seedInlineFindFromGlobalHit(
+    await ctrl.threadSearchController.seedInlineFindFromGlobalHit(
       query: 'lantern',
       threadId: otherId,
       nodeId: gw.nodes.last.id,

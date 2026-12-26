@@ -32,7 +32,7 @@ Future<void> approvePlanRun(
   FolioController ctrl,
   BistreLocalizationController l10n,
 ) async {
-  await ctrl.setActiveThreadMode('act');
+  await ctrl.threadController.setActiveThreadMode('act');
   if (ctrl.activeThreadMode == 'act') {
     await ctrl.submitPassage(l10n.t(L10nKey.planApprovalExecutePrompt));
   }

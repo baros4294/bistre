@@ -245,7 +245,9 @@ class _FolioSidebarState extends State<FolioSidebar> {
     setState(() => _renamingThreadId = null);
     restoreFocusNextFrame(_threadFocusNodes.nodeFor(threadId));
     if (commit && text.isNotEmpty) {
-      unawaited(widget.controller.renameThread(threadId, text));
+      unawaited(
+        widget.controller.threadController.renameThread(threadId, text),
+      );
     }
   }
 
@@ -644,9 +646,11 @@ class _FolioSidebarState extends State<FolioSidebar> {
         unawaited(ctrl.selectThread(thread.id));
         widget.onSelectThreadComplete();
       },
-      onTogglePin: () => unawaited(ctrl.togglePinThread(thread.id)),
+      onTogglePin: () =>
+          unawaited(ctrl.threadController.togglePinThread(thread.id)),
       onRename: () => _beginRename(thread),
-      onRegenerateTitle: () => unawaited(ctrl.regenerateThreadTitle(thread.id)),
+      onRegenerateTitle: () =>
+          unawaited(ctrl.threadController.regenerateThreadTitle(thread.id)),
       // Off (default): delete at once, restorable from the 8 s Undo toast. On (Settings >
       // Appearance): the first click asks, the second deletes.
       onRequestDelete: () {
@@ -655,7 +659,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
           return;
         }
         setState(() => _pendingDeleteThreadId = null);
-        unawaited(ctrl.deleteThread(thread.id));
+        unawaited(ctrl.threadController.deleteThread(thread.id));
       },
     );
   }

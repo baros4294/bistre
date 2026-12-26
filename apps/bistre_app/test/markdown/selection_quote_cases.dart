@@ -125,10 +125,10 @@ void registerSelectionQuoteCases() {
             'Line one ${'alpha ' * 20}\r\nLine two ${'beta ' * 10}';
         expect(longPassage.length, greaterThan(96));
 
-        ctrl.quoteSelectedText('   \n  ');
+        ctrl.composerDraftController.quoteSelectedText('   \n  ');
         expect(ctrl.quotedExcerpt, isNull);
 
-        ctrl.quoteSelectedText(longPassage);
+        ctrl.composerDraftController.quoteSelectedText(longPassage);
         expect(
           ctrl.quotedExcerpt,
           'Line one ${'alpha ' * 20}\nLine two ${'beta ' * 10}'.trim(),
@@ -146,11 +146,11 @@ void registerSelectionQuoteCases() {
               '\n\nExplain both lines',
         );
 
-        ctrl.replyToPassage(longPassage);
+        ctrl.composerDraftController.replyToPassage(longPassage);
         expect(ctrl.quotedExcerpt!.length, lessThanOrEqualTo(97));
         expect(ctrl.quotedExcerpt, endsWith('…'));
 
-        ctrl.quoteSelectedText('a' * 4500);
+        ctrl.composerDraftController.quoteSelectedText('a' * 4500);
         expect(ctrl.quotedExcerpt!.length, 4001);
         expect(ctrl.quotedExcerpt, endsWith('…'));
       },

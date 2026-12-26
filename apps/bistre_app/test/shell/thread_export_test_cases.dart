@@ -118,14 +118,15 @@ void registerThreadExportTests() {
         ),
       );
       final written = await t.runAsync(() async {
-        await s.controller.exportActiveThreadToFileOrClipboard(
-          'html',
-          saveTitle: s.t(L10nKey.chatInspectorExportHtml),
-          filterLabel: s.t(L10nKey.fileFilterHtml),
-          branchScope: 'all_branches',
-          includeThinking: false,
-          includeTools: false,
-        );
+        await s.controller.threadTransferController
+            .exportActiveThreadToFileOrClipboard(
+              'html',
+              saveTitle: s.t(L10nKey.chatInspectorExportHtml),
+              filterLabel: s.t(L10nKey.fileFilterHtml),
+              branchScope: 'all_branches',
+              includeThinking: false,
+              includeTools: false,
+            );
         return File('${dir.path}/Export-Notes.html').readAsString();
       });
       expect(written, contains('<!DOCTYPE html>'));

@@ -767,7 +767,7 @@ void main() {
         content: 'Pinned mobile reply summary',
       );
       await withShell(t, gw: gw, layout: ShellLayout.phone, (s) async {
-        await s.controller.togglePinNode(reply.id);
+        await s.controller.threadBranchController.togglePinNode(reply.id);
         s.controller.dismissToast();
         await t.pumpAndSettle();
 

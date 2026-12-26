@@ -81,7 +81,9 @@ class _WalletCapBumpBarState extends State<WalletCapBumpBar> {
     });
     ctrl.clearDiagnostic();
     if (widget.isChatCap) {
-      await ctrl.setActiveChatSpendLimitMicros(newCapMicros);
+      await ctrl.threadBranchController.setActiveChatSpendLimitMicros(
+        newCapMicros,
+      );
     } else {
       await ctrl.applySettingMutation(
         EngineSettingMutation.intValue(
@@ -92,7 +94,8 @@ class _WalletCapBumpBarState extends State<WalletCapBumpBar> {
     }
     if (!ctrl.disposed && ctrl.lastDiagnosticKey == null) {
       final lastUser = ctrl.lastVisibleByRole('user');
-      if (lastUser != null) await ctrl.regenerateFromUserNode(lastUser);
+      if (lastUser != null)
+        await ctrl.messageMutationController.regenerateFromUserNode(lastUser);
     }
     if (!mounted) return;
     setState(() => _busy = false);

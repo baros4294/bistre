@@ -265,7 +265,7 @@ void main() {
     (tester) async {
       await withShell(tester, (shell) async {
         final ctrl = shell.controller;
-        ctrl.openSentAttachment(
+        ctrl.threadTransferController.openSentAttachment(
           const EngineNodeAttachment(
             name: 'photo.jpg',
             mimeType: 'image/jpeg',
@@ -289,14 +289,26 @@ void main() {
         final p = d || Platform.isAndroid;
         expect(
           [
-            ctrl.canOpenFolderOf(f('p.png', 'image/png')),
-            ctrl.canOpenInAppOf(f('report.pdf', 'application/pdf')),
-            ctrl.canOpenInAppOf(f('run.bat', 'text/plain')),
-            ctrl.canPlayOf(f('voice.wav', 'audio/wav')),
-            ctrl.canPlayOf(f('song.mp3', 'audio/mpeg')),
-            ctrl.canPlayOf(f('clip.mp4', 'video/mp4')),
-            ctrl.canPlayOf(f('p.png', 'image/png')),
-            ctrl.canSaveCopyOf(f('a.txt', 'text/plain')),
+            ctrl.threadTransferController.canOpenFolderOf(
+              f('p.png', 'image/png'),
+            ),
+            ctrl.threadTransferController.canOpenInAppOf(
+              f('report.pdf', 'application/pdf'),
+            ),
+            ctrl.threadTransferController.canOpenInAppOf(
+              f('run.bat', 'text/plain'),
+            ),
+            ctrl.threadTransferController.canPlayOf(
+              f('voice.wav', 'audio/wav'),
+            ),
+            ctrl.threadTransferController.canPlayOf(
+              f('song.mp3', 'audio/mpeg'),
+            ),
+            ctrl.threadTransferController.canPlayOf(f('clip.mp4', 'video/mp4')),
+            ctrl.threadTransferController.canPlayOf(f('p.png', 'image/png')),
+            ctrl.threadTransferController.canSaveCopyOf(
+              f('a.txt', 'text/plain'),
+            ),
           ],
           [d, d, false, p, p, p, false, d],
         );
@@ -336,22 +348,26 @@ void main() {
           addTearDown(
             () => BistreDesktopHost.debugLinuxHostCallOverride = null,
           );
-          await tester.runAsync(() => ctrl.playOf(song));
+          await tester.runAsync(
+            () => ctrl.threadTransferController.playOf(song),
+          );
           expect(calls, ['playMediaFile', 'openFile']);
           calls.clear();
           starts = true;
-          await tester.runAsync(() => ctrl.playOf(song));
+          await tester.runAsync(
+            () => ctrl.threadTransferController.playOf(song),
+          );
           expect(calls, ['playMediaFile']);
           await tester.runAsync(() {
             final done = Completer<void>();
             openDone = done;
-            ctrl.onMediaPlaybackFailed();
+            ctrl.threadTransferController.onMediaPlaybackFailed();
             return done.future.timeout(const Duration(seconds: 2));
           });
           expect(calls, ['playMediaFile', 'openFile']);
           calls.clear();
           await tester.runAsync(() {
-            ctrl.onMediaPlaybackFailed();
+            ctrl.threadTransferController.onMediaPlaybackFailed();
             return Future<void>.delayed(Duration.zero);
           });
           expect(calls, isEmpty);

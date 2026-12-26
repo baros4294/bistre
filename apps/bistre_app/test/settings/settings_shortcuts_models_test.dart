@@ -681,7 +681,7 @@ void main() {
             c.threads.length,
             c.sidebarOpen,
             c.searchPanelOpen,
-            c.globalSearchOpen,
+            c.threadSearchController.globalSearchOpen,
             c.threadStore.lastJumpedPromptNodeId,
             c.activeThreadMode,
           ),

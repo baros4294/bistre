@@ -210,7 +210,7 @@ Widget _sideAnswerHeaderRow(
         ),
   trailing: bistreCloseButton(
     l10n.t(L10nKey.shellDismiss),
-    ctrl.dismissSideQuestion,
+    ctrl.messageMutationController.dismissSideQuestion,
   ),
 );
 
@@ -328,7 +328,8 @@ Widget buildComposerAttachmentChip(
       minSize: minTapTarget,
       child: PressableArea(
         label: att.name,
-        onPressed: () => ctrl.openAttachmentPreview(att),
+        onPressed: () =>
+            ctrl.threadTransferController.openAttachmentPreview(att),
         child: BistreSpacing.steb(10, 4, 0, 4).pad(
           bistreRow([
             BistreUiIcon.paperclip.glyph(11, theme.accentBrass),

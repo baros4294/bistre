@@ -17,9 +17,10 @@ import '../settings/settings_ui_parity_test.dart' as s16;
 import '../shell/binary_thin_shell_test.dart' as s18;
 import '../shell/shell_resize_and_table_layout_test.dart' as s17;
 import '../shell/shell_threads_titles_test.dart' as s04;
+import '../shell/thread_controller_sloc_test.dart' as s21;
 import 'shard_harness.dart';
 
-/// Balanced Flutter test shard 1 (19 suites, lightweight warmup first).
+/// Balanced Flutter test shard 1 (20 suites, lightweight warmup first).
 const List<ShardSuite> shard1Suites = <ShardSuite>[
   ShardSuite('bridge/history_bin_test.dart', s19.main),
   ShardSuite('bridge/snapshot_bin_test.dart', s20.main),
@@ -40,6 +41,7 @@ const List<ShardSuite> shard1Suites = <ShardSuite>[
   ShardSuite('settings/settings_ui_parity_test.dart', s16.main),
   ShardSuite('shell/shell_resize_and_table_layout_test.dart', s17.main),
   ShardSuite('shell/binary_thin_shell_test.dart', s18.main),
+  ShardSuite('shell/thread_controller_sloc_test.dart', s21.main),
 ];
 
 void main() => runShard(shard1Suites);

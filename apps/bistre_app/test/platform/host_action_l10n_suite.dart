@@ -581,11 +581,14 @@ void main() {
     );
     expect(replayed, 'Shared before boot');
     ctrl.hostHandoffController.handleSharedText(replayed!);
-    expect(ctrl.draftInsert, isNull);
+    expect(ctrl.composerDraftController.draftInsert, isNull);
 
     await ctrl.lifecycleController.bootstrap('memory');
     await Future<void>.delayed(Duration.zero);
-    expect(ctrl.draftInsert?.text, 'Shared before boot');
+    expect(
+      ctrl.composerDraftController.draftInsert?.text,
+      'Shared before boot',
+    );
 
     // Warm-start share, workspace sync conflict/error, and picker recovery callbacks.
     final detachAll = BistreAndroidHostCallbacks.attachAll(
@@ -601,7 +604,7 @@ void main() {
         'Warm share text',
       ),
     );
-    expect(ctrl.draftInsert?.text, 'Warm share text');
+    expect(ctrl.composerDraftController.draftInsert?.text, 'Warm share text');
 
     BistreAndroidHostCallbacks.handleHostCall(
       const MethodCall(

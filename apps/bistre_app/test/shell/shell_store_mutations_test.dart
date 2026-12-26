@@ -114,7 +114,7 @@ void main() {
         expect(counter.composer, lessThanOrEqualTo(1));
         expect(counter.sidebar, lessThanOrEqualTo(1));
         expect(counter.header, lessThanOrEqualTo(1));
-        expect(ctrl.groundingFor('n1'), hasLength(1));
+        expect(ctrl.threadBranchController.groundingFor('n1'), hasLength(1));
         expect(ctrl.chatFiles, hasLength(1));
         expect(ctrl.backgroundTasks, hasLength(1));
         expect(ctrl.activeChatSpendLimitMicros, 2500000);
@@ -288,7 +288,10 @@ void main() {
       ),
       ('/tmp/ws', 'https://search.example.invalid', 'mcp-1'),
     );
-    expect(c.shellPrefixAllowlist['/tmp/ws'], <String>['cargo test']);
+    expect(
+      c.threadWorkspaceController.shellPrefixAllowlist['/tmp/ws'],
+      <String>['cargo test'],
+    );
     expect(c.catalog.mcpCachedTools['mcp-1'], <String>['search_docs']);
 
     wsPending.clear();
@@ -452,13 +455,13 @@ void main() {
     final createdId = c.activeThread!.id;
     expect(c.threads.first.id, createdId);
 
-    await c.renameThread(createdId, 'Renamed third');
+    await c.threadController.renameThread(createdId, 'Renamed third');
     expect(c.activeThread?.title, 'Renamed third');
 
-    await c.togglePinThread(createdId);
+    await c.threadController.togglePinThread(createdId);
     expect(c.activeThread?.isPinned, isTrue);
 
-    await c.updateActiveThreadOverrides(
+    await c.threadController.updateActiveThreadOverrides(
       providerIdOverride: 'openai',
       modelIdOverride: kTestChatModel,
     );
@@ -470,10 +473,10 @@ void main() {
     expect(await c.submitPassage('Hello world'), isTrue);
     final userNodeId = c.nodes.firstWhere((n) => n.role == 'user').id;
 
-    await c.regenerateThreadTitle(createdId);
+    await c.threadController.regenerateThreadTitle(createdId);
     expect(c.activeThread?.title, 'Generated title');
 
-    await c.branchIntoNewChat(userNodeId);
+    await c.threadController.branchIntoNewChat(userNodeId);
     expect(c.activeThread?.title, 'Branched chat');
     expect(gw.callsTo('listThreads'), isEmpty);
 
@@ -518,9 +521,9 @@ void main() {
     gw.calls.clear();
 
     final targetId = c.threads.last.id;
-    await c.renameThread(targetId, 'Updated 1');
-    await c.togglePinThread(targetId);
-    await c.updateActiveThreadOverrides(
+    await c.threadController.renameThread(targetId, 'Updated 1');
+    await c.threadController.togglePinThread(targetId);
+    await c.threadController.updateActiveThreadOverrides(
       threadId: targetId,
       modelIdOverride: kTestChatModel,
     );

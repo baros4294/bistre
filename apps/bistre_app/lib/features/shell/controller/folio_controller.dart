@@ -13,18 +13,24 @@ import '../../chat/composer/media_options_control.dart';
 import 'agent_run_controller.dart';
 import 'attachment_controller.dart';
 import 'catalog_controller.dart';
+import 'composer_draft_controller.dart';
 import 'engine_event_controller.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
 import 'host_handoff_controller.dart';
+import 'message_mutation_controller.dart';
 import 'session_lifecycle_controller.dart';
 import 'session_ops_controller.dart';
 import 'session_store.dart';
 import 'settings_controller.dart';
 import 'stores/render_projection_sync.dart';
 import 'thread_activation_controller.dart';
+import 'thread_branch_controller.dart';
 import 'thread_controller.dart';
+import 'thread_search_controller.dart';
 import 'thread_store.dart';
+import 'thread_transfer_controller.dart';
+import 'thread_workspace_controller.dart';
 import 'tool_approval_controller.dart';
 import 'voice_controller.dart';
 
@@ -35,11 +41,13 @@ export 'assistant_tool_config.dart';
 export 'attachment_controller.dart';
 export 'catalog_controller.dart';
 export 'catalog_store.dart';
+export 'composer_draft_controller.dart';
 export 'engine_event_controller.dart';
 export 'folio_controller_models.dart';
 export 'host_handoff_controller.dart';
 export 'kv_persistence_helper.dart' show handleKeyboardImageInsertion;
 export 'media_voice_store.dart';
+export 'message_mutation_controller.dart';
 export 'session_lifecycle_controller.dart';
 export 'session_ops_controller.dart';
 export 'session_store.dart';
@@ -47,8 +55,12 @@ export 'settings_controller.dart';
 export 'shell_state_adapter.dart';
 export 'store_routing.dart' show ShellStoreBindings, StoreMask;
 export 'thread_activation_controller.dart';
+export 'thread_branch_controller.dart';
 export 'thread_controller.dart';
+export 'thread_search_controller.dart';
 export 'thread_store.dart';
+export 'thread_transfer_controller.dart';
+export 'thread_workspace_controller.dart';
 export 'tool_approval_controller.dart';
 export 'ui_display_prefs.dart';
 export 'ui_prefs_store.dart';
@@ -57,7 +69,13 @@ export 'voice_controller.dart';
 /// Pure `ChangeNotifier` state coordinator for Bistre's native desktop & mobile UI.
 ///
 /// Domain operations are decomposed into focused single-responsibility controllers:
-/// - [threadController] ([ThreadController]): threads, chat messages, branching, search, workspace, export
+/// - [threadController] ([ThreadController]): thread CRUD, titles, pinning, forking, overrides, mode
+/// - [composerDraftController] ([ComposerDraftController]): drafts, quotes, passage sending, stream cancel
+/// - [messageMutationController] ([MessageMutationController]): message edits, regeneration, translation, side questions, goals
+/// - [threadBranchController] ([ThreadBranchController]): DAG branch navigation, unfolding, reveal, compaction, pins, grounding, todos
+/// - [threadWorkspaceController] ([ThreadWorkspaceController]): workspace folders, git branch, hooks, permissions, checkpoints, prompt inspector
+/// - [threadSearchController] ([ThreadSearchController]): inline find and global FTS5 search coordination
+/// - [threadTransferController] ([ThreadTransferController]): export, import, backup, file transfer, media viewers
 /// - [catalogController] ([CatalogController]): providers, model catalog, assistants, skills, MCP, memory, cron, OTA
 /// - [settingsController] ([SettingsController]): settings, appearance, fonts, shortcuts, navigation, modals, workbench
 /// - [lifecycleController] ([SessionLifecycleController]): boot, reconnect, safe mode, post-boot hydration, shutdown
@@ -84,6 +102,18 @@ class FolioController extends FolioControllerBase {
   });
 
   late final ThreadController threadController = ThreadController(this);
+  late final ComposerDraftController composerDraftController =
+      ComposerDraftController(this);
+  late final MessageMutationController messageMutationController =
+      MessageMutationController(this);
+  late final ThreadBranchController threadBranchController =
+      ThreadBranchController(this);
+  late final ThreadWorkspaceController threadWorkspaceController =
+      ThreadWorkspaceController(this);
+  late final ThreadSearchController threadSearchController =
+      ThreadSearchController(this);
+  late final ThreadTransferController threadTransferController =
+      ThreadTransferController(this);
   late final CatalogController catalogController = CatalogController(this);
   late final SettingsController settingsController = SettingsController(this);
   late final SessionLifecycleController lifecycleController =
@@ -179,6 +209,7 @@ class FolioController extends FolioControllerBase {
       threadStore.activeThreadSummary;
   List<EngineTreeOutlineNode> get treeOutline => threadStore.treeOutline;
   List<EngineNode> get pinnedNodes => threadStore.pinnedNodes;
+  EngineRenderProjection get renderProjection => threadStore.renderProjection;
 
   bool get hasAnyActiveRun {
     ensureShellStateSynced();
@@ -346,7 +377,7 @@ class FolioController extends FolioControllerBase {
 
   @override
   void onBranchProjectionSynced() {
-    unawaited(threadController.refreshTodos());
+    unawaited(threadBranchController.refreshTodos());
   }
 
   void selectSiblingBranch(String parentKey, int delta) {
@@ -611,7 +642,7 @@ class FolioController extends FolioControllerBase {
 
   void syncChatFolder() {
     if (workspaceRootPath.trim() != threadStore.branchRoot) {
-      unawaited(threadController.refreshGitBranch());
+      unawaited(threadWorkspaceController.refreshGitBranch());
     }
   }
 
@@ -752,14 +783,15 @@ class FolioController extends FolioControllerBase {
     ),
   );
 
-  Future<void> resetActiveThreadOverrides() => updateActiveThreadOverrides(
-    clearProviderOverride: true,
-    clearModelOverride: true,
-    clearSystemPromptOverride: true,
-    clearTemperature: true,
-    clearMaxOutputTokens: true,
-    clearTopP: true,
-  );
+  Future<void> resetActiveThreadOverrides() =>
+      threadController.updateActiveThreadOverrides(
+        clearProviderOverride: true,
+        clearModelOverride: true,
+        clearSystemPromptOverride: true,
+        clearTemperature: true,
+        clearMaxOutputTokens: true,
+        clearTopP: true,
+      );
 
   void dismissToast({bool triggerExpire = false}) {
     if (session.disposed) return;
@@ -833,7 +865,7 @@ class FolioController extends FolioControllerBase {
     projectId: projectId,
   );
   void restoreSteeringAttachments(List<EngineNodeAttachment> items) =>
-      threadController.restoreSteeringAttachments(items);
+      composerDraftController.restoreSteeringAttachments(items);
   @override
   void showToast(
     L10nKey key, {
@@ -910,26 +942,27 @@ class FolioController extends FolioControllerBase {
   Future<bool> saveProviderApiKey(String providerId, String rawKey) =>
       catalogController.saveProviderApiKey(providerId, rawKey);
   Future<void> loadAgentWorkspaceConfig() =>
-      threadController.loadAgentWorkspaceConfig();
+      threadWorkspaceController.loadAgentWorkspaceConfig();
   Future<int> loadThreadKvExtras(
     String threadId,
     int generation, {
     bool notifyOnComplete = true,
-  }) => threadController.loadThreadKvExtras(
+  }) => threadBranchController.loadThreadKvExtras(
     threadId,
     generation,
     notifyOnComplete: notifyOnComplete,
   );
   @override
-  Future<void> flushPendingDraft() => threadController.flushPendingDraft();
+  Future<void> flushPendingDraft() =>
+      composerDraftController.flushPendingDraft();
   Future<bool> submitPassage(String rawText, {String lane = 'steer'}) =>
-      threadController.submitPassage(rawText, lane: lane);
+      composerDraftController.submitPassage(rawText, lane: lane);
   Future<void> regenerateFromAssistantNode(
     EngineNode assistantNode, {
     String guidance = '',
     String? providerId,
     String? modelId,
-  }) => threadController.regenerateFromAssistantNode(
+  }) => messageMutationController.regenerateFromAssistantNode(
     assistantNode,
     guidance: guidance,
     providerId: providerId,
@@ -939,37 +972,39 @@ class FolioController extends FolioControllerBase {
     String query, {
     String? preferredNodeId,
     bool revealMatch = true,
-  }) => threadController.updateSearch(
+  }) => threadSearchController.updateSearch(
     query,
     preferredNodeId: preferredNodeId,
     revealMatch: revealMatch,
   );
   Future<void> revealNode(String threadId, String nodeId) =>
-      threadController.revealNode(threadId, nodeId);
+      threadBranchController.revealNode(threadId, nodeId);
   void refreshInlineFindMatches({
     String? preferredNodeId,
     List<EngineSearchHit>? hits,
-  }) => threadController.refreshInlineFindMatches(
+  }) => threadSearchController.refreshInlineFindMatches(
     preferredNodeId: preferredNodeId,
     hits: hits,
   );
   Future<void> setWorkspaceRootPath(String path) =>
-      threadController.setWorkspaceRootPath(path);
+      threadWorkspaceController.setWorkspaceRootPath(path);
   Future<void> setWebSearchEndpoint(String endpoint) =>
       catalogController.setWebSearchEndpoint(endpoint);
   Future<void> addMcpServer(EngineMcpServerConfig server) =>
       catalogController.addMcpServer(server);
   Future<bool> setMcpToken(String serverId, String token) =>
       catalogController.setMcpToken(serverId, token);
-  void closeAttachmentPreview() => threadController.closeAttachmentPreview();
+  void closeAttachmentPreview() =>
+      threadTransferController.closeAttachmentPreview();
   void closePinnedPanel() => settingsController.closePinnedPanel();
-  void closeTurnDetails() => threadController.closeTurnDetails();
+  void closeTurnDetails() => threadTransferController.closeTurnDetails();
   @override
   void recordUiLog(String level, String category, String message) =>
       sessionOpsController.recordUiLog(level, category, message);
-  void insertDraftText(String text) => threadController.insertDraftText(text);
+  void insertDraftText(String text) =>
+      composerDraftController.insertDraftText(text);
   void focusBranchNode(String targetNodeId) =>
-      threadController.focusBranchNode(targetNodeId);
+      threadBranchController.focusBranchNode(targetNodeId);
   Future<int> refreshChatFiles({
     bool notifyOnComplete = true,
     int? generation,
@@ -984,13 +1019,13 @@ class FolioController extends FolioControllerBase {
   Future<int> refreshThreadGrounding({
     bool notifyOnComplete = true,
     int? generation,
-  }) => threadController.refreshThreadGrounding(
+  }) => threadBranchController.refreshThreadGrounding(
     notifyOnComplete: notifyOnComplete,
     generation: generation,
   );
   List<EngineTodoItemRecord> get activeTodos => threadStore.activeTodos;
   Future<int> refreshTodos({bool notifyOnComplete = true, int? generation}) =>
-      threadController.refreshTodos(
+      threadBranchController.refreshTodos(
         notifyOnComplete: notifyOnComplete,
         generation: generation,
       );
@@ -1007,7 +1042,7 @@ class FolioController extends FolioControllerBase {
   }
 
   Future<void> refreshWorkspaceHooks() =>
-      threadController.refreshWorkspaceHooks();
+      threadWorkspaceController.refreshWorkspaceHooks();
   Future<ProviderAdvancedConfig> loadProviderAdvanced(String providerId) =>
       catalogController.loadProviderAdvanced(providerId);
   EngineResolvedEndpoint resolveProviderEndpoint(

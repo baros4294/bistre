@@ -799,10 +799,10 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
       return col(
         BranchFoldBannerCard(
           fold: fold,
-          unfolding: ctrl.isUnfoldingBranch(row.key),
+          unfolding: ctrl.threadBranchController.isUnfoldingBranch(row.key),
           onUnfold: canUnfold
               ? () => unawaited(
-                  ctrl.unfoldBranch(
+                  ctrl.threadBranchController.unfoldBranch(
                     rowKey: row.key,
                     foldedBranchHead: head,
                     foldNodeId: row.nodeId,
@@ -848,8 +848,9 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
           onQuoteThinking: widget.onReplyToPassage,
           onRewindCheckpoint: rewindCp,
           onOpenLink: ctrl.openLink,
-          onOpenAttachment: ctrl.openSentAttachment,
-          attachmentPathResolver: ctrl.sentAttachmentPath,
+          onOpenAttachment: ctrl.threadTransferController.openSentAttachment,
+          attachmentPathResolver:
+              ctrl.threadTransferController.sentAttachmentPath,
         ),
       );
     }
@@ -886,7 +887,9 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
         if (isPinnedStart)
           buildPinnedContextBanner(
             context,
-            () => unawaited(ctrl.toggleContextStartPin(id)),
+            () => unawaited(
+              ctrl.threadBranchController.toggleContextStartPin(id),
+            ),
           ),
         ListenableSelector<SearchHighlightSpec?>(
           listenable: ctrl.search,
@@ -897,8 +900,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             node: node,
             displayContent: text,
             contextChips: contextChips,
-            onOpenAttachment: ctrl.openSentAttachment,
-            attachmentPath: ctrl.sentAttachmentPath,
+            onOpenAttachment: ctrl.threadTransferController.openSentAttachment,
+            attachmentPath: ctrl.threadTransferController.sentAttachmentPath,
             userName: ctrl.settings.userDisplayName.trim(),
             userAvatarPath: ctrl.profileAvatarPath,
             assistantName: assistantName,
@@ -919,25 +922,36 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
               hasBody,
               () => ctrl.copyText(markdownToPlainText(text)),
             ),
-            onBranchNewChat: whenIdle(() => ctrl.branchIntoNewChat(id)),
+            onBranchNewChat: whenIdle(
+              () => ctrl.threadController.branchIntoNewChat(id),
+            ),
             onSaveAsSkill: when(
               isAst && hasBody,
               () => ctrl.saveReplyAsSkill(node),
             ),
             onCopyCode: ctrl.copyCode,
-            onSaveCode: (c, l) =>
-                ctrl.saveCodeBlock(c, l, saveTitle: saveTitle),
+            onSaveCode: (c, l) => ctrl.threadTransferController.saveCodeBlock(
+              c,
+              l,
+              saveTitle: saveTitle,
+            ),
             onReply: () => widget.onReplyToPassage(text),
             onQuoteThinking: widget.onReplyToPassage,
-            onToggleContextPin: whenIdle(() => ctrl.toggleContextStartPin(id)),
+            onToggleContextPin: whenIdle(
+              () => ctrl.threadBranchController.toggleContextStartPin(id),
+            ),
             isPinnedReply: row.style.isPinnedReply,
-            onTogglePinReply: () => unawaited(ctrl.togglePinNode(id)),
-            onInspectTurnDetails: () => ctrl.openTurnDetails(node),
+            onTogglePinReply: () =>
+                unawaited(ctrl.threadBranchController.togglePinNode(id)),
+            onInspectTurnDetails: () =>
+                ctrl.threadTransferController.openTurnDetails(node),
             onTranslate: when(
               hasBody && idle,
-              () => ctrl.translateMessage(node),
+              () => ctrl.messageMutationController.translateMessage(node),
             ),
-            sources: isAst ? ctrl.groundingFor(id) : const [],
+            sources: isAst
+                ? ctrl.threadBranchController.groundingFor(id)
+                : const [],
             onOpenLink: ctrl.openLink,
             renderTurn: row.turn,
             onRewindCheckpoint: rewindCp,
@@ -947,18 +961,24 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
               () => ctrl.voiceController.speakAssistantMessage(id, text),
             ),
             onEditResend: row.role == 'user' && idle
-                ? (e) => ctrl.editUserMessageAndResend(id, e)
+                ? (e) => ctrl.messageMutationController
+                      .editUserMessageAndResend(id, e)
                 : null,
             onEditReply: astIdle
-                ? (e) => ctrl.editReplyAsNewVersion(id, e)
+                ? (e) => ctrl.messageMutationController.editReplyAsNewVersion(
+                    id,
+                    e,
+                  )
                 : null,
             isExcluded: row.style.isExcluded,
-            onToggleExcluded: whenIdle(() => ctrl.toggleNodeExcluded(id)),
+            onToggleExcluded: whenIdle(
+              () => ctrl.messageMutationController.toggleNodeExcluded(id),
+            ),
             controller: ctrl,
             onRegenerate: whenIdle(
               () => isAst
                   ? ctrl.regenerateFromAssistantNode(node)
-                  : ctrl.regenerateFromUserNode(node),
+                  : ctrl.messageMutationController.regenerateFromUserNode(node),
             ),
             onRegenerateWithModel: astIdle
                 ? (p, m) => ctrl.regenerateFromAssistantNode(
@@ -969,9 +989,11 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                 : null,
             onContinue: when(
               astIdle && row.style.isIncomplete,
-              () => ctrl.continueTurn(node),
+              () => ctrl.messageMutationController.continueTurn(node),
             ),
-            onDelete: whenIdle(() => ctrl.deleteMessageNode(id)),
+            onDelete: whenIdle(
+              () => ctrl.messageMutationController.deleteMessageNode(id),
+            ),
             onBranchDelta: branchInfo == null
                 ? null
                 : (d) => _selectBranchAndClamp(ctrl, branchInfo.parentKey, d),

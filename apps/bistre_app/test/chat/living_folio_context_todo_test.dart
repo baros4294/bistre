@@ -127,20 +127,32 @@ void registerLivingFolioContextTodoTests() {
       await gw.shutdown();
     });
     await ctrl.lifecycleController.bootstrap('memory');
-    await ctrl.addWorkspaceFolder(rootA.path);
-    await ctrl.addWorkspaceFolder(rootB.path);
-    await ctrl.setActiveWorkspaceFolder(rootA.path);
-    await ctrl.loadWorkspaceEntries();
+    await ctrl.threadWorkspaceController.addWorkspaceFolder(rootA.path);
+    await ctrl.threadWorkspaceController.addWorkspaceFolder(rootB.path);
+    await ctrl.threadWorkspaceController.setActiveWorkspaceFolder(rootA.path);
+    await ctrl.threadWorkspaceController.loadWorkspaceEntries();
 
     final rootBName = rootB.path.split(Platform.pathSeparator).last;
-    expect(ctrl.workspaceEntries, contains(('src', true)));
-    expect(ctrl.workspaceEntries, contains(('src/nested/lib.rs', false)));
     expect(
-      ctrl.workspaceEntries,
+      ctrl.threadWorkspaceController.workspaceEntries,
+      contains(('src', true)),
+    );
+    expect(
+      ctrl.threadWorkspaceController.workspaceEntries,
+      contains(('src/nested/lib.rs', false)),
+    );
+    expect(
+      ctrl.threadWorkspaceController.workspaceEntries,
       contains(('$rootBName/docs/guide.md', false)),
     );
-    expect(ctrl.workspaceEntries.map((e) => e.$1), isNot(contains('.env')));
-    expect(ctrl.workspaceEntries.map((e) => e.$1), isNot(contains('.git')));
+    expect(
+      ctrl.threadWorkspaceController.workspaceEntries.map((e) => e.$1),
+      isNot(contains('.env')),
+    );
+    expect(
+      ctrl.threadWorkspaceController.workspaceEntries.map((e) => e.$1),
+      isNot(contains('.git')),
+    );
   });
 
   testWidgets(
@@ -161,8 +173,8 @@ void registerLivingFolioContextTodoTests() {
       });
       await tester.runAsync(() async {
         await ctrl.lifecycleController.bootstrap('memory');
-        await ctrl.addWorkspaceFolder(root.path);
-        await ctrl.loadWorkspaceEntries();
+        await ctrl.threadWorkspaceController.addWorkspaceFolder(root.path);
+        await ctrl.threadWorkspaceController.loadWorkspaceEntries();
       });
 
       await pumpFresh(
@@ -408,7 +420,7 @@ void registerLivingFolioContextTodoTests() {
       expect(gw.callsTo('clearDiagnosticLog'), hasLength(1));
 
       // 3. Clear workspace folders
-      await ctrl.addWorkspaceFolder('/tmp/ws-alpha');
+      await ctrl.threadWorkspaceController.addWorkspaceFolder('/tmp/ws-alpha');
       ctrl.openSettingsAt(SettingsTab.agent, anchorKey: 'agent.workspace_dir');
       await pumpFresh(
         tester,
@@ -427,13 +439,16 @@ void registerLivingFolioContextTodoTests() {
       await tester.pump();
       expect(find.byType(BistreModalDialog), findsNothing);
       await pressEscape();
-      expect(ctrl.workspaceFolders, contains('/tmp/ws-alpha'));
+      expect(
+        ctrl.threadWorkspaceController.workspaceFolders,
+        contains('/tmp/ws-alpha'),
+      );
 
       await tester.tap(clearWs);
       await tester.pump();
       await tester.tap(clearWs);
       await tester.pumpAndSettle();
-      expect(ctrl.workspaceFolders, isEmpty);
+      expect(ctrl.threadWorkspaceController.workspaceFolders, isEmpty);
     },
   );
 
@@ -618,7 +633,7 @@ void registerLivingFolioContextTodoTests() {
       gw.nodes
         ..clear()
         ..add(u1);
-      await ctrl.applyRewindResult(
+      await ctrl.threadWorkspaceController.applyRewindResult(
         const EngineRewindResult(conversationRewound: true),
       );
       expect(ctrl.activeTodos.single.title, 'Root Task');
@@ -626,10 +641,10 @@ void registerLivingFolioContextTodoTests() {
       gw.nodes
         ..clear()
         ..addAll(<EngineNode>[u1, a1]);
-      await ctrl.deleteMessageNode(a1.id);
+      await ctrl.messageMutationController.deleteMessageNode(a1.id);
       expect(ctrl.activeTodos.single.title, 'Root Task');
 
-      await ctrl.clearActiveMessages();
+      await ctrl.messageMutationController.clearActiveMessages();
       expect(ctrl.activeTodos, isEmpty);
     },
   );

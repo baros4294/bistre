@@ -235,13 +235,13 @@ void main() {
             .writeAsString('x');
         await shell.controller.setWorkspaceRootPath(dir.path);
       });
-      expect(shell.controller.workspaceEntryLoads, 0);
+      expect(shell.controller.threadWorkspaceController.workspaceEntryLoads, 0);
       final input = find.byType(EditableText).last;
       for (final text in const ['@', '@n', '@no', '@not']) {
         await tester.enterText(input, text);
         await pumpUntilFound(tester, find.text('@file:notes.md'));
       }
-      expect(shell.controller.workspaceEntryLoads, 1);
+      expect(shell.controller.threadWorkspaceController.workspaceEntryLoads, 1);
       expect(find.text('@file:notes.md'), findsOneWidget);
       await tester.enterText(input, '');
       await pumpFrames(tester);

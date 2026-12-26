@@ -100,7 +100,8 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
 
   Future<void> _fetchCheckpointDiff(String checkpointId) async {
     try {
-      final diff = await widget.controller.loadCheckpointDiff(checkpointId);
+      final diff = await widget.controller.threadWorkspaceController
+          .loadCheckpointDiff(checkpointId);
       _loadedDiffs[checkpointId] = diff;
       if (mounted && diff != null && diff.trim().isNotEmpty) setState(() {});
     } catch (e) {
@@ -172,7 +173,8 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
           BistreTheme.of(context),
           BistreLocalizations.of(context),
           f,
-          onOpen: () => ctrl.openSentAttachment(f.attachment),
+          onOpen: () =>
+              ctrl.threadTransferController.openSentAttachment(f.attachment),
           onShowInChat: () {
             if (ctrl.activeThread?.id case final threadId?) {
               unawaited(ctrl.revealNode(threadId, f.nodeId));

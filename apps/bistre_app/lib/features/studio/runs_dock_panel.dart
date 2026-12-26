@@ -70,7 +70,9 @@ class _RunsDockPanelState extends State<RunsDockPanel>
     }
     if (_nextRequestOpen && _loadedRequestThreadId != tid) {
       _loadedRequestThreadId = tid;
-      unawaited(widget.controller.refreshPromptInspector());
+      unawaited(
+        widget.controller.threadWorkspaceController.refreshPromptInspector(),
+      );
     }
   }
 
@@ -88,9 +90,12 @@ class _RunsDockPanelState extends State<RunsDockPanel>
       final threadId = widget.controller.activeThread?.id;
       if (threadId != null &&
           (_loadedRequestThreadId != threadId ||
-              widget.controller.inspectedRequest == null)) {
+              widget.controller.threadWorkspaceController.inspectedRequest ==
+                  null)) {
         _loadedRequestThreadId = threadId;
-        unawaited(widget.controller.refreshPromptInspector());
+        unawaited(
+          widget.controller.threadWorkspaceController.refreshPromptInspector(),
+        );
       }
     }
   }
@@ -105,7 +110,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         if (!r.isSubagent) r,
     ];
     final bgTasks = ctrl.backgroundTasks;
-    final sources = ctrl.threadGrounding;
+    final sources = ctrl.threadBranchController.threadGrounding;
 
     final turnByNode = <String, int>{};
     if (sources.isNotEmpty) {
@@ -304,8 +309,8 @@ Widget _nextRequestSectionBody(
   BistreLocalizationController l10n,
   FolioController controller,
 ) {
-  final req = controller.inspectedRequest;
-  final err = controller.inspectedRequestError;
+  final req = controller.threadWorkspaceController.inspectedRequest;
+  final err = controller.threadWorkspaceController.inspectedRequestError;
   if (err != null) {
     return BistreLiveStatus.text(l10n.tRawKey(err), color: theme.statusErr);
   }
@@ -313,7 +318,9 @@ Widget _nextRequestSectionBody(
     return EngravedButton(
       label: l10n.t(L10nKey.chatTurnRawRequest),
       compact: true,
-      onPressed: () => unawaited(controller.refreshPromptInspector()),
+      onPressed: () => unawaited(
+        controller.threadWorkspaceController.refreshPromptInspector(),
+      ),
     ).align(AlignmentDirectional.centerStart);
   }
   final prettyBody = _prettyRequestJson(req.bodyJson);
@@ -341,7 +348,10 @@ Widget _nextRequestSectionBody(
                 _dockIconBtn(
                   BistreUiIcon.refresh,
                   l10n.t(L10nKey.studioTabPrompt),
-                  () => unawaited(controller.refreshPromptInspector()),
+                  () => unawaited(
+                    controller.threadWorkspaceController
+                        .refreshPromptInspector(),
+                  ),
                 ),
               ],
               spacing: 6,

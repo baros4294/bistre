@@ -56,7 +56,11 @@ Future<void> _drainBranch(
   FolioController ctrl,
   String expected,
 ) async {
-  for (var i = 0; i < 100 && ctrl.activeGitBranch != expected; i++) {
+  for (
+    var i = 0;
+    i < 100 && ctrl.threadWorkspaceController.activeGitBranch != expected;
+    i++
+  ) {
     await t.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 5)),
     );
@@ -78,21 +82,33 @@ void registerWorkspacePickerCases() {
     addTearDown(ctrl.dispose);
     await ctrl.lifecycleController.bootstrap('/tmp/bistre_ws_sync');
 
-    await ctrl.addAndActivateWorkspaceFolder(dirA.path);
-    await ctrl.loadWorkspaceEntries();
-    expect(ctrl.workspaceFolders, <String>[dirA.path]);
+    await ctrl.threadWorkspaceController.addAndActivateWorkspaceFolder(
+      dirA.path,
+    );
+    await ctrl.threadWorkspaceController.loadWorkspaceEntries();
+    expect(ctrl.threadWorkspaceController.workspaceFolders, <String>[
+      dirA.path,
+    ]);
     expect(ctrl.workspaceRootPath, dirA.path);
-    expect(ctrl.activeGitBranch, 'alpha');
-    expect(ctrl.workspaceHooks?.digest, 'digest-a');
+    expect(ctrl.threadWorkspaceController.activeGitBranch, 'alpha');
+    expect(ctrl.threadWorkspaceController.workspaceHooks?.digest, 'digest-a');
     expect(ctrl.discoveredSkills.single.name, 'skill-a');
-    expect(ctrl.workspaceEntries.map((e) => e.$1), contains('a.txt'));
+    expect(
+      ctrl.threadWorkspaceController.workspaceEntries.map((e) => e.$1),
+      contains('a.txt'),
+    );
 
-    await ctrl.addAndActivateWorkspaceFolder(dirB.path);
-    expect(ctrl.workspaceFolders, <String>[dirA.path, dirB.path]);
+    await ctrl.threadWorkspaceController.addAndActivateWorkspaceFolder(
+      dirB.path,
+    );
+    expect(ctrl.threadWorkspaceController.workspaceFolders, <String>[
+      dirA.path,
+      dirB.path,
+    ]);
     expect(ctrl.workspaceRootPath, dirB.path);
-    expect(ctrl.workspaceEntries, isEmpty);
-    expect(ctrl.activeGitBranch, 'beta');
-    expect(ctrl.workspaceHooks?.digest, 'digest-b');
+    expect(ctrl.threadWorkspaceController.workspaceEntries, isEmpty);
+    expect(ctrl.threadWorkspaceController.activeGitBranch, 'beta');
+    expect(ctrl.threadWorkspaceController.workspaceHooks?.digest, 'digest-b');
     expect(ctrl.discoveredSkills.single.name, 'skill-b');
     expect(gw.kvMeta['agent.workspace_root'], dirB.path);
     expect(jsonDecode(gw.kvMeta['agent.workspace_folders']!), <String>[
@@ -100,10 +116,10 @@ void registerWorkspacePickerCases() {
       dirB.path,
     ]);
 
-    await ctrl.setActiveWorkspaceFolder(dirA.path);
+    await ctrl.threadWorkspaceController.setActiveWorkspaceFolder(dirA.path);
     expect(ctrl.workspaceRootPath, dirA.path);
-    expect(ctrl.activeGitBranch, 'alpha');
-    expect(ctrl.workspaceHooks?.digest, 'digest-a');
+    expect(ctrl.threadWorkspaceController.activeGitBranch, 'alpha');
+    expect(ctrl.threadWorkspaceController.workspaceHooks?.digest, 'digest-a');
     expect(ctrl.discoveredSkills.single.name, 'skill-a');
   });
 
@@ -119,26 +135,36 @@ void registerWorkspacePickerCases() {
     addTearDown(ctrl.dispose);
     await ctrl.lifecycleController.bootstrap('/tmp/bistre_ws_rm');
 
-    await ctrl.addAndActivateWorkspaceFolder(dirA.path);
-    await ctrl.addAndActivateWorkspaceFolder(dirB.path);
-    await ctrl.removeWorkspaceFolder(dirA.path);
-    expect(ctrl.workspaceFolders, <String>[dirB.path]);
+    await ctrl.threadWorkspaceController.addAndActivateWorkspaceFolder(
+      dirA.path,
+    );
+    await ctrl.threadWorkspaceController.addAndActivateWorkspaceFolder(
+      dirB.path,
+    );
+    await ctrl.threadWorkspaceController.removeWorkspaceFolder(dirA.path);
+    expect(ctrl.threadWorkspaceController.workspaceFolders, <String>[
+      dirB.path,
+    ]);
     expect(ctrl.workspaceRootPath, dirB.path);
-    expect(ctrl.activeGitBranch, 'beta');
+    expect(ctrl.threadWorkspaceController.activeGitBranch, 'beta');
 
-    await ctrl.addAndActivateWorkspaceFolder(dirA.path);
-    await ctrl.removeWorkspaceFolder(dirA.path);
-    expect(ctrl.workspaceFolders, <String>[dirB.path]);
+    await ctrl.threadWorkspaceController.addAndActivateWorkspaceFolder(
+      dirA.path,
+    );
+    await ctrl.threadWorkspaceController.removeWorkspaceFolder(dirA.path);
+    expect(ctrl.threadWorkspaceController.workspaceFolders, <String>[
+      dirB.path,
+    ]);
     expect(ctrl.workspaceRootPath, dirB.path);
-    expect(ctrl.activeGitBranch, 'beta');
-    expect(ctrl.workspaceHooks?.digest, 'digest-b');
+    expect(ctrl.threadWorkspaceController.activeGitBranch, 'beta');
+    expect(ctrl.threadWorkspaceController.workspaceHooks?.digest, 'digest-b');
     expect(ctrl.discoveredSkills.single.name, 'skill-b');
 
-    await ctrl.removeWorkspaceFolder(dirB.path);
-    expect(ctrl.workspaceFolders, isEmpty);
+    await ctrl.threadWorkspaceController.removeWorkspaceFolder(dirB.path);
+    expect(ctrl.threadWorkspaceController.workspaceFolders, isEmpty);
     expect(ctrl.workspaceRootPath, isEmpty);
-    expect(ctrl.activeGitBranch, isEmpty);
-    expect(ctrl.workspaceHooks, isNull);
+    expect(ctrl.threadWorkspaceController.activeGitBranch, isEmpty);
+    expect(ctrl.threadWorkspaceController.workspaceHooks, isNull);
     expect(ctrl.discoveredSkills, isEmpty);
   });
 
@@ -175,10 +201,15 @@ void registerWorkspacePickerCases() {
         );
         await tapScrolled(t, skillsPick);
         await _drainBranch(t, ctrl, 'alpha');
-        expect(ctrl.workspaceFolders, <String>[dirA.path]);
+        expect(ctrl.threadWorkspaceController.workspaceFolders, <String>[
+          dirA.path,
+        ]);
         expect(ctrl.workspaceRootPath, dirA.path);
-        expect(ctrl.activeGitBranch, 'alpha');
-        expect(ctrl.workspaceHooks?.digest, 'digest-a');
+        expect(ctrl.threadWorkspaceController.activeGitBranch, 'alpha');
+        expect(
+          ctrl.threadWorkspaceController.workspaceHooks?.digest,
+          'digest-a',
+        );
         expect(ctrl.discoveredSkills.single.name, 'skill-a');
 
         ctrl.closeSettings();
@@ -192,16 +223,19 @@ void registerWorkspacePickerCases() {
         );
         await t.tap(composerBtn);
         await _drainBranch(t, ctrl, 'beta');
-        expect(ctrl.workspaceFolders, <String>[dirA.path, dirB.path]);
+        expect(ctrl.threadWorkspaceController.workspaceFolders, <String>[
+          dirA.path,
+          dirB.path,
+        ]);
         expect(ctrl.workspaceRootPath, dirB.path);
-        expect(ctrl.activeGitBranch, 'beta');
+        expect(ctrl.threadWorkspaceController.activeGitBranch, 'beta');
         expect(ctrl.discoveredSkills.single.name, 'skill-b');
 
         await openSettingsTab(t, ctrl, SettingsTab.agent, sectionKey: 'agent');
         await tapScrolled(t, find.text(dirA.path));
         await _drainBranch(t, ctrl, 'alpha');
         expect(ctrl.workspaceRootPath, dirA.path);
-        expect(ctrl.activeGitBranch, 'alpha');
+        expect(ctrl.threadWorkspaceController.activeGitBranch, 'alpha');
 
         nextPick = dirC.path;
         await tapScrolled(
@@ -212,13 +246,13 @@ void registerWorkspacePickerCases() {
           ),
         );
         await _drainBranch(t, ctrl, 'gamma');
-        expect(ctrl.workspaceFolders, <String>[
+        expect(ctrl.threadWorkspaceController.workspaceFolders, <String>[
           dirA.path,
           dirB.path,
           dirC.path,
         ]);
         expect(ctrl.workspaceRootPath, dirC.path);
-        expect(ctrl.activeGitBranch, 'gamma');
+        expect(ctrl.threadWorkspaceController.activeGitBranch, 'gamma');
       });
     },
   );

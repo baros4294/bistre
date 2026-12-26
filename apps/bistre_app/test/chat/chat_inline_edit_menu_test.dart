@@ -291,7 +291,7 @@ void main() {
           c.toggleStudioPane();
           await _settle(t);
           await _tap(t, find.text(s.t(L10nKey.studioTabPrompt)));
-          await c.refreshPromptInspector();
+          await c.threadWorkspaceController.refreshPromptInspector();
           await _settle(t);
           final runsLive = find.descendant(
             of: find.byType(RunsDockPanel),

@@ -157,7 +157,7 @@ void registerPlanModeTests() {
         );
         expect(toggle().marked, isFalse);
 
-        await ctrl.setActiveThreadMode('plan');
+        await ctrl.threadController.setActiveThreadMode('plan');
         await t.pumpAndSettle();
         expect(
           find.byKey(const ValueKey('composer_plan_mode_badge')),
@@ -241,7 +241,7 @@ void registerPlanModeTests() {
       await withShell(t, gw: gw, (s) async {
         final ctrl = s.controller;
         await ctrl.selectThread(th.id);
-        await ctrl.setActiveThreadMode('plan');
+        await ctrl.threadController.setActiveThreadMode('plan');
         await t.pumpAndSettle();
 
         expect(ctrl.activeThreadMode, 'plan');

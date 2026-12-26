@@ -417,7 +417,7 @@ void main() {
       expect(links, ['https://weather.example/today']);
       expect(find.text(s.t(L10nKey.chatSourceOpenFailed)), findsNothing);
     }
-    s.controller.openTurnDetails(reply);
+    s.controller.threadTransferController.openTurnDetails(reply);
     await tester.pumpAndSettle();
     expect(find.text('Hourly forecast'), findsWidgets);
     if (Platform.isWindows) {

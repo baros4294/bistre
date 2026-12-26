@@ -144,7 +144,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
     L10nKey okKey = L10nKey.toastExported,
   ]) {
     final l10n = BistreLocalizations.of(context);
-    return widget.controller.saveFileWithOutcome(
+    return widget.controller.threadTransferController.saveFileWithOutcome(
       title: l10n.t(titleKey),
       defaultName: name,
       filterLabel: l10n.t(filterKey),
@@ -488,7 +488,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
             description: stats?.dataDir ?? '',
             trailing: _compactBtn(
               L10nKey.settingsStorageOpenFolder,
-              () => unawaited(ctrl.openDataFolder()),
+              () => unawaited(ctrl.threadTransferController.openDataFolder()),
               icon: BistreUiIcon.folder,
               iconColor: theme.accentBrass,
             ),
@@ -523,7 +523,10 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                   'bistre-backup.sqlite3',
                   L10nKey.fileFilterDatabase,
                   '*.sqlite3',
-                  (p) => ctrl.backupDatabaseTo(p, notifySuccess: false),
+                  (p) => ctrl.threadTransferController.backupDatabaseTo(
+                    p,
+                    notifySuccess: false,
+                  ),
                   L10nKey.toastBackupSaved,
                 ),
               ),
@@ -536,7 +539,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                 L10nKey.sidebarClearAll,
                 L10nKey.sidebarClearAllConfirm,
                 BistreUiIcon.trash,
-                ctrl.clearAllThreads,
+                ctrl.threadController.clearAllThreads,
                 {'count': ctrl.threads.length},
               ),
             ),

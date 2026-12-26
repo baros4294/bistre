@@ -456,7 +456,8 @@ Widget buildComposerSendActions(
           danger: true,
           iconSize: 13,
           semanticsLabel: l10n.t(L10nKey.chatActionStop),
-          onPressed: () => unawaited(ctrl.cancelStreaming()),
+          onPressed: () =>
+              unawaited(ctrl.composerDraftController.cancelStreaming()),
         ),
       if (hasText || (!streaming && !BistreDesktopHost.canDictateOrCaptureMic))
         ComposerCircleAction(

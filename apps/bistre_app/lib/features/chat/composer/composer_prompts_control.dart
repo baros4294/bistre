@@ -107,7 +107,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     final l10n = BistreLocalizations.of(context), ctrl = widget.controller;
     final raw = await ctrl.exportPromptTemplatesJson();
     if (raw == null) return;
-    await ctrl.saveFileWithOutcome(
+    await ctrl.threadTransferController.saveFileWithOutcome(
       title: l10n.t(L10nKey.composerPromptsExport),
       defaultName: 'bistre-prompts.json',
       filterLabel: l10n.t(L10nKey.composerPromptsJsonFilter),

@@ -1,0 +1,294 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+
+import '../../../app/shell_notifiers.dart';
+import '../../../bridge/bistre_engine.dart';
+import '../../../l10n/l10n_keys.g.dart';
+import '../../../platform/desktop_host.dart';
+import '../../../platform/file_transfer_host.dart';
+import '../../../platform/pasted_file_staging.dart';
+import 'folio_controller.dart';
+import 'kv_persistence_helper.dart';
+import 'stores/thread_workspace_helpers.dart';
+
+/// Manages thread export, import, backup, file transfer, attachment/media
+/// viewer actions, and turn details inspection.
+class ThreadTransferController {
+  ThreadTransferController(this._folio);
+
+  final FolioController _folio;
+
+  BistreEngineGateway get _gw => _folio.gateway;
+  ThreadStore get _ts => _folio.threadStore;
+  SessionStore get _ses => _folio.session;
+  CatalogStore get _cat => _folio.catalog;
+  MediaVoiceStore get _med => _folio.media;
+
+  String sentAttachmentPath(EngineNodeAttachment attachment) =>
+      resolveSentAttachmentPath(_folio, attachment);
+
+  void openSentAttachment(EngineNodeAttachment attachment) =>
+      openAttachmentPreview(buildSentAttachmentPreview(_folio, attachment));
+
+  void _setMedia(void Function() fn) {
+    fn();
+    _folio.notify(StoreMask.media);
+  }
+
+  void openAttachmentPreview(ComposerAttachment a) =>
+      _setMedia(() => _med.previewingAttachment = a);
+
+  void closeAttachmentPreview() => _med.previewingAttachment != null
+      ? _setMedia(() => _med.previewingAttachment = null)
+      : null;
+
+  void openTurnDetails(EngineNode node) =>
+      _setMedia(() => _med.inspectingTurnNode = node);
+
+  void closeTurnDetails() => _med.inspectingTurnNode != null
+      ? _setMedia(() => _med.inspectingTurnNode = null)
+      : null;
+
+  bool canOpenFolderOf(ComposerAttachment attachment) =>
+      attachment.path.isNotEmpty && (Platform.isWindows || Platform.isLinux);
+
+  Future<void> openFolderOf(ComposerAttachment attachment) =>
+      BistreDesktopHost.openFolder(File(attachment.path).parent.path);
+
+  bool canOpenInAppOf(ComposerAttachment attachment) =>
+      BistreDesktopHost.canOpenFiles &&
+      attachment.path.isNotEmpty &&
+      !BistreDesktopHost.blockedOpenExtensions.contains(
+        _extensionOf(attachment.name),
+      );
+
+  Future<void> openInAppOf(ComposerAttachment attachment) async {
+    if (!await BistreDesktopHost.openFile(attachment.path)) {
+      _folio.showToast(L10nKey.viewerOpenFailed, tone: ToastTone.error);
+    }
+  }
+
+  bool canSaveCopyOf(ComposerAttachment attachment) =>
+      BistreDesktopHost.canSaveFiles && attachment.path.isNotEmpty;
+
+  bool canCopyPictureOf(ComposerAttachment attachment) =>
+      BistreDesktopHost.canCopyPictures &&
+      attachment.path.isNotEmpty &&
+      attachment.mimeType.startsWith('image/') &&
+      attachment.mimeType != 'image/svg+xml';
+
+  Future<void> saveCopyOf(ComposerAttachment attachment, String title) async {
+    final ext = _extensionOf(attachment.name);
+    await saveFileWithOutcome(
+      title: title,
+      defaultName: attachment.name,
+      filterLabel: ext.isEmpty ? attachment.name : ext.toUpperCase(),
+      filterSpec: ext.isEmpty ? '*.*' : '*.$ext',
+      op: 'save_copy',
+      write: (dest) => File(attachment.path).copy(dest),
+      okKey: L10nKey.viewerSaved,
+      okTone: ToastTone.ok,
+    );
+  }
+
+  Future<void> copyPictureOf(ComposerAttachment attachment) async {
+    final ok = await _folio.runNonFatal(
+      'copy_picture',
+      () => BistreDesktopHost.copyPicture(attachment.path),
+      false,
+    );
+    _folio.showToast(
+      ok ? L10nKey.toastCopied : L10nKey.viewerCopyFailed,
+      tone: ok ? ToastTone.ok : ToastTone.error,
+    );
+  }
+
+  bool canPlayOf(ComposerAttachment attachment) =>
+      (Platform.isWindows || Platform.isAndroid || Platform.isLinux) &&
+      attachment.path.isNotEmpty &&
+      (attachment.mimeType.startsWith('audio/') ||
+          attachment.mimeType.startsWith('video/'));
+
+  Future<void> playOf(ComposerAttachment attachment) async {
+    _med.playingAttachment = attachment;
+    final started = await BistreDesktopHost.playMediaFile(
+      path: attachment.path,
+      title: attachment.name,
+      video: attachment.mimeType.startsWith('video/'),
+    );
+    if (!started) await openInAppOf(attachment);
+  }
+
+  void onMediaPlaybackFailed() {
+    final attachment = _med.playingAttachment;
+    _med.playingAttachment = null;
+    if (attachment != null) unawaited(openInAppOf(attachment));
+  }
+
+  Future<void> stopPlayback() => BistreDesktopHost.stopAudioPlayback();
+
+  Future<void> saveFileWithOutcome({
+    required String title,
+    required String defaultName,
+    required String filterLabel,
+    required String filterSpec,
+    String? op,
+    Future<void> Function(String path)? write,
+    Future<bool> Function(String path)? writeToPath,
+    required L10nKey okKey,
+    ToastTone okTone = ToastTone.info,
+    String? failDiag,
+  }) async {
+    final outcome = await BistreFileTransferHost.saveFileWith(
+      title: title,
+      defaultName: defaultName,
+      filterLabel: filterLabel,
+      filterSpec: filterSpec,
+      writeToPath:
+          writeToPath ??
+          (path) => _folio.runNonFatal(op!, () async {
+            await write!(path);
+            return true;
+          }, false),
+    );
+    if (outcome == SaveFileResult.saved) {
+      _folio.showToast(okKey, tone: okTone);
+    } else if (outcome == SaveFileResult.commitFailed ||
+        (outcome == SaveFileResult.writeFailed && writeToPath == null)) {
+      if (failDiag != null) _ses.lastDiagnosticKey = failDiag;
+      _folio.showToast(L10nKey.diagStorageIoError, tone: ToastTone.error);
+      if (failDiag != null) _folio.notify(StoreMask.session);
+    }
+  }
+
+  Future<void> saveCodeBlock(
+    String code,
+    String language, {
+    required String saveTitle,
+  }) async {
+    final lang = language.trim().toLowerCase();
+    final ext = RegExp(r'^[a-z0-9]{1,8}$').hasMatch(lang) ? lang : 'txt';
+    if (!BistreDesktopHost.canSaveFiles) return _folio.copyText(code);
+    await saveFileWithOutcome(
+      title: saveTitle,
+      defaultName: 'snippet.$ext',
+      filterLabel: saveTitle,
+      filterSpec: '*.$ext',
+      op: 'save_code_block',
+      write: (path) => File(path).writeAsString(code, flush: true),
+      okKey: L10nKey.toastSettingsSaved,
+    );
+  }
+
+  Future<String?> exportActiveThread(
+    String format, {
+    String? branchScope,
+    bool? includeThinking,
+    bool? includeTools,
+  }) async {
+    final tid = _ts.activeThread?.id;
+    return tid == null
+        ? null
+        : _folio.guardNullable(
+            () async => sanitizePortableExport(
+              await _gw.exportThread(
+                threadId: tid,
+                format: format,
+                branchScope: branchScope,
+                includeThinking: includeThinking,
+                includeTools: includeTools,
+              ),
+              format,
+            ),
+          );
+  }
+
+  Future<void> copyExportedThreadToClipboard(
+    String content,
+    String format,
+  ) async {
+    await Clipboard.setData(
+      ClipboardData(text: sanitizePortableExport(content, format)),
+    );
+    _folio.showToast(L10nKey.toastExported);
+  }
+
+  Future<void> exportActiveThreadToFileOrClipboard(
+    String format, {
+    required String saveTitle,
+    String? filterLabel,
+    String? branchScope,
+    bool? includeThinking,
+    bool? includeTools,
+  }) async {
+    final content = await exportActiveThread(
+      format,
+      branchScope: branchScope,
+      includeThinking: includeThinking,
+      includeTools: includeTools,
+    );
+    if (content == null) return;
+    final ext = exportFileExtension(format);
+    if (!BistreDesktopHost.canSaveFiles) {
+      return copyExportedThreadToClipboard(content, format);
+    }
+    await saveFileWithOutcome(
+      title: saveTitle,
+      defaultName: defaultExportFileName(_ts.activeThread?.title, format),
+      filterLabel: filterLabel ?? ext.toUpperCase(),
+      filterSpec: '*.$ext',
+      op: 'export_active_thread',
+      write: (chosen) => File(chosen).writeAsString(content),
+      okKey: L10nKey.toastExported,
+      failDiag: 'diag.export.failed',
+    );
+  }
+
+  Future<bool> exportChatsZip(String destPath, {bool notifySuccess = true}) =>
+      guardControllerBoolToast(
+        _folio,
+        () => _gw.exportChatsZip(destPath),
+        notifySuccess ? L10nKey.toastExported : null,
+      );
+
+  Future<void> importChatsZip(String srcPath) =>
+      guardControllerBoolToast(_folio, () async {
+        await _gw.importChatsZip(srcPath);
+        _ts.threads = await _gw.listThreads();
+        _cat.storageStats = await _gw.getStorageStats();
+        _folio.notify(StoreMask.thread | StoreMask.catalog);
+      }, L10nKey.toastImported);
+
+  Future<int> importThreadsFromFile(String filePath) =>
+      guardControllerToastOr<int>(_folio, 0, () async {
+        final raw = await readFileStringCapped(
+          File(filePath),
+          kMaxImportJsonBytes,
+        );
+        final count = await _gw.importThreadsJson(raw);
+        _ts.threads = await _gw.listThreads();
+        await refreshStorageHealth(_folio);
+        _folio.showToast(L10nKey.toastImported);
+        _folio.notify(StoreMask.thread | StoreMask.session | StoreMask.catalog);
+        return count;
+      });
+
+  Future<void> openDataFolder() async {
+    final dir = _cat.storageStats?.dataDir ?? '';
+    if (dir.isNotEmpty) await BistreDesktopHost.openFolder(dir);
+  }
+
+  Future<bool> backupDatabaseTo(String destPath, {bool notifySuccess = true}) =>
+      guardControllerBoolToast(
+        _folio,
+        () => _gw.backupDatabase(destPath),
+        notifySuccess ? L10nKey.toastBackupSaved : null,
+      );
+}
+
+String _extensionOf(String name) {
+  final dot = name.lastIndexOf('.');
+  return dot > 0 ? name.substring(dot + 1).toLowerCase() : '';
+}

@@ -213,8 +213,10 @@ Widget buildStreamingPassageCard(
                 onToolApproval: onToolApproval,
                 onRewindCheckpoint: onRewindCheckpoint,
                 onOpenLink: onOpenLink ?? controller.openLink,
-                onOpenAttachment: controller.openSentAttachment,
-                attachmentPathResolver: controller.sentAttachmentPath,
+                onOpenAttachment:
+                    controller.threadTransferController.openSentAttachment,
+                attachmentPathResolver:
+                    controller.threadTransferController.sentAttachmentPath,
               ),
             if (hasText)
               MarkdownFolioView(

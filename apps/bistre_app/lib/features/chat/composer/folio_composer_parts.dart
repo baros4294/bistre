@@ -373,7 +373,8 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
             L10nKey.composerMentionMountDesc,
             BistreUiIcon.folder,
           ),
-          for (final (name, isDir) in ctrl.workspaceEntries)
+          for (final (name, isDir)
+              in ctrl.threadWorkspaceController.workspaceEntries)
             ComposerTriggerItem(
               token: isDir ? '@file:$name/' : '@file:$name ',
               label: '@file:$name',
@@ -487,8 +488,10 @@ Widget buildComposerContextGauge(
     uploadedFilesCount: ctrl.attachments.length,
     showLabel: !compact,
     overLimit: overLimit,
-    loadWithDraft: () => ctrl.contextBreakdownWithDraft(draftText()),
-    onShorten: () => unawaited(ctrl.compactActiveThread()),
+    loadWithDraft: () =>
+        ctrl.threadBranchController.contextBreakdownWithDraft(draftText()),
+    onShorten: () =>
+        unawaited(ctrl.threadBranchController.compactActiveThread()),
     onOpenPrices: () => ctrl.openSettings(SettingsTab.trust),
     skillsState: ctrl.skillsState,
     onToggleMcpTool: (s, t, e) => setMcpToolEnabledFromContext(ctrl, s, t, e),
