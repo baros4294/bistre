@@ -143,7 +143,14 @@ pub async fn discover_mcp_server(
     bearer_token: Option<&str>,
 ) -> BistreResult<McpDiscoveryReport> {
     if server.transport.eq_ignore_ascii_case("stdio") {
-        return crate::mcp_stdio::discover_stdio_mcp_server(server).await;
+        #[cfg(feature = "desktop-host")]
+        {
+            return crate::mcp_stdio::discover_stdio_mcp_server(server).await;
+        }
+        #[cfg(not(feature = "desktop-host"))]
+        {
+            return Err(mcp_err("mcp_stdio_unavailable"));
+        }
     }
     discover_http_mcp_server_with_auth(transport, server, bearer_token).await
 }
@@ -155,8 +162,15 @@ pub(crate) async fn discover_mcp_server_with_vault(
     vault: &LocalSecretVault,
 ) -> BistreResult<McpDiscoveryReport> {
     if server.transport.eq_ignore_ascii_case("stdio") {
-        let env = super::mcp_vault::resolve_stdio_env(server, Some(vault));
-        return crate::mcp_stdio::discover_stdio_mcp_server_with_env(server, &env).await;
+        #[cfg(feature = "desktop-host")]
+        {
+            let env = super::mcp_vault::resolve_stdio_env(server, Some(vault));
+            return crate::mcp_stdio::discover_stdio_mcp_server_with_env(server, &env).await;
+        }
+        #[cfg(not(feature = "desktop-host"))]
+        {
+            return Err(mcp_err("mcp_stdio_unavailable"));
+        }
     }
     discover_http_mcp_server_inner(transport, server, McpAuth::Vault { vault, server }).await
 }
@@ -261,9 +275,17 @@ pub(crate) async fn call_mcp_tool_rich(
     tool_name: &str,
     arguments: &Value,
     data_dir: Option<&Path>,
-) -> BistreResult<crate::mcp_stdio::McpToolCallOutput> {
+) -> BistreResult<crate::mcp::McpToolCallOutput> {
     if server.transport.eq_ignore_ascii_case("stdio") {
-        return crate::mcp_stdio::call_stdio_mcp_tool(server, tool_name, arguments, data_dir).await;
+        #[cfg(feature = "desktop-host")]
+        {
+            return crate::mcp_stdio::call_stdio_mcp_tool(server, tool_name, arguments, data_dir)
+                .await;
+        }
+        #[cfg(not(feature = "desktop-host"))]
+        {
+            return Err(mcp_err("mcp_stdio_unavailable"));
+        }
     }
     let req = McpCallRequest {
         tool_name,
@@ -287,18 +309,25 @@ pub(crate) async fn call_mcp_tool_rich_with_vault(
     server: &McpServerConfig,
     vault: &LocalSecretVault,
     req: &McpCallRequest<'_>,
-) -> BistreResult<crate::mcp_stdio::McpToolCallOutput> {
+) -> BistreResult<crate::mcp::McpToolCallOutput> {
     if server.transport.eq_ignore_ascii_case("stdio") {
-        let env = super::mcp_vault::resolve_stdio_env(server, Some(vault));
-        return crate::mcp_stdio::call_stdio_mcp_tool_with_env(
-            server,
-            &env,
-            req.tool_name,
-            req.arguments,
-            req.data_dir,
-            &req.cancel,
-        )
-        .await;
+        #[cfg(feature = "desktop-host")]
+        {
+            let env = super::mcp_vault::resolve_stdio_env(server, Some(vault));
+            return crate::mcp_stdio::call_stdio_mcp_tool_with_env(
+                server,
+                &env,
+                req.tool_name,
+                req.arguments,
+                req.data_dir,
+                &req.cancel,
+            )
+            .await;
+        }
+        #[cfg(not(feature = "desktop-host"))]
+        {
+            return Err(mcp_err("mcp_stdio_unavailable"));
+        }
     }
     call_http_mcp_tool_inner(
         transport,
@@ -333,7 +362,7 @@ pub(crate) async fn call_http_mcp_tool_with_mrtr<F>(
     bearer_token: Option<&str>,
     req: &McpCallRequest<'_>,
     responder: F,
-) -> BistreResult<crate::mcp_stdio::McpToolCallOutput>
+) -> BistreResult<crate::mcp::McpToolCallOutput>
 where
     F: FnMut(&Map<String, Value>) -> Option<Map<String, Value>>,
 {
@@ -353,7 +382,7 @@ async fn call_http_mcp_tool_inner<F>(
     auth: McpAuth<'_>,
     req: &McpCallRequest<'_>,
     mut responder: F,
-) -> BistreResult<crate::mcp_stdio::McpToolCallOutput>
+) -> BistreResult<crate::mcp::McpToolCallOutput>
 where
     F: FnMut(&Map<String, Value>) -> Option<Map<String, Value>>,
 {

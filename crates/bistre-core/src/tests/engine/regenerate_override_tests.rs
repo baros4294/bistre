@@ -124,7 +124,7 @@ async fn regen_override_preserves_thread_summary() -> TestResult {
     let captured = server.finish().await;
     let first_req = captured.first().ok_or("expected captured request")?;
     assert_eq!(captured.len(), 1);
-    let body: serde_json::Value = serde_json::from_slice(&first_req.body)?;
+    let body: serde_json::Value = first_req.body_json()?;
     assert_eq!(
         body.get("model").and_then(serde_json::Value::as_str),
         Some("test-reasoning-model")

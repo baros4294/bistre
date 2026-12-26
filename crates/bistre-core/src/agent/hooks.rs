@@ -1,11 +1,14 @@
 //! Local workspace lifecycle hooks (`PreToolUse`, `PostToolUse`, `RunFinished`, `RunFailed`)
 //! loaded from `.bistre/hooks.json` with strict timeout and environment secret stripping.
 
-use std::{path::Path, time::Duration};
+use std::path::Path;
+#[cfg(feature = "desktop-host")]
+use std::time::Duration;
 
 use bistre_protocol::BistreResult;
 use serde::{Deserialize, Serialize};
 
+#[cfg(feature = "desktop-host")]
 use crate::process_util::{decode_clixml, preferred_shell, run_bounded, shell_command};
 
 /// Supported workspace lifecycle hook events.
@@ -77,7 +80,9 @@ pub fn load_workspace_hooks(workspace_root: &Path) -> BistreResult<Option<Worksp
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(_) => return Err(read_err()),
     };
-    let hooks = serde_json::from_slice::<Vec<WorkspaceHookConfig>>(&bytes)
+    let text = std::str::from_utf8(&bytes)
+        .map_err(|_| crate::tool_spill::err_invalid("hooks_json_parse"))?;
+    let hooks = serde_json::from_str::<Vec<WorkspaceHookConfig>>(text)
         .map_err(|_| crate::tool_spill::err_invalid("hooks_json_parse"))?;
     Ok(Some(WorkspaceHooks {
         hooks,
@@ -134,42 +139,50 @@ pub async fn run_lifecycle_hooks(
     if approved_digest != Some(file.digest.as_str()) {
         return Ok(HookRun::NotApproved);
     }
-    let mut results = Vec::with_capacity(matching.len());
-    for hook in matching {
-        let timeout = Duration::from_secs(hook.timeout_secs.clamp(1, 60));
-        let shell = preferred_shell();
-        let mut cmd = shell_command(shell, &hook.command, workspace_root);
-        cmd.env("BISTRE_HOOK_EVENT", format!("{event:?}"));
-        if let Some(tn) = tool_name {
-            cmd.env("BISTRE_TOOL_NAME", tn);
+    #[cfg(not(feature = "desktop-host"))]
+    {
+        drop(matching);
+        std::future::ready(Err(crate::tool_spill::err_invalid("desktop_host_required"))).await
+    }
+    #[cfg(feature = "desktop-host")]
+    {
+        let mut results = Vec::with_capacity(matching.len());
+        for hook in matching {
+            let timeout = Duration::from_secs(hook.timeout_secs.clamp(1, 60));
+            let shell = preferred_shell();
+            let mut cmd = shell_command(shell, &hook.command, workspace_root);
+            cmd.env("BISTRE_HOOK_EVENT", format!("{event:?}"));
+            if let Some(tn) = tool_name {
+                cmd.env("BISTRE_TOOL_NAME", tn);
+            }
+
+            let output = run_bounded(cmd, timeout).await.map_err(|err| {
+                if err.detail_code.as_deref() == Some("process_timeout") {
+                    crate::tool_spill::err_provider("hook_timeout")
+                } else {
+                    crate::tool_spill::err_internal("hook_spawn")
+                }
+            })?;
+
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let raw_stderr = String::from_utf8_lossy(&output.stderr);
+            let stderr = if shell.is_powershell() {
+                decode_clixml(&raw_stderr)
+            } else {
+                raw_stderr.into_owned()
+            };
+            let combined = format!("{stdout}{stderr}").trim().to_owned();
+            results.push(HookExecutionResult {
+                event,
+                command: hook.command,
+                ok: output.status.success(),
+                exit_code: output.status.code().unwrap_or(-1),
+                output: combined,
+            });
         }
 
-        let output = run_bounded(cmd, timeout).await.map_err(|err| {
-            if err.detail_code.as_deref() == Some("process_timeout") {
-                crate::tool_spill::err_provider("hook_timeout")
-            } else {
-                crate::tool_spill::err_internal("hook_spawn")
-            }
-        })?;
-
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let raw_stderr = String::from_utf8_lossy(&output.stderr);
-        let stderr = if shell.is_powershell() {
-            decode_clixml(&raw_stderr)
-        } else {
-            raw_stderr.into_owned()
-        };
-        let combined = format!("{stdout}{stderr}").trim().to_owned();
-        results.push(HookExecutionResult {
-            event,
-            command: hook.command,
-            ok: output.status.success(),
-            exit_code: output.status.code().unwrap_or(-1),
-            output: combined,
-        });
+        Ok(HookRun::Ran(results))
     }
-
-    Ok(HookRun::Ran(results))
 }
 #[cfg(test)]
 mod tests {

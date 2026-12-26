@@ -3,7 +3,9 @@
 //! key names on `McpServerConfig` and hashing resolved env maps with BLAKE3 for session
 //! fingerprinting.
 
-use std::collections::{BTreeMap, BTreeSet};
+#[cfg(feature = "desktop-host")]
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 use bistre_crypto::LocalSecretVault;
 use bistre_protocol::BistreResult;
@@ -79,6 +81,7 @@ pub(crate) fn read_vault_utf8(
 /// entries overlaid with vault-sealed entries listed in `server.env_secret_keys`.
 /// Blocked keys (`LD_*`, `DYLD_*`, `NODE_OPTIONS`, `PYTHONPATH`, `BISTRE_*`, etc.) are always
 /// dropped fail-closed.
+#[cfg(feature = "desktop-host")]
 #[must_use]
 pub(crate) fn resolve_stdio_env(
     server: &McpServerConfig,
@@ -167,6 +170,7 @@ pub(crate) fn seal_mcp_server_envs(
 /// Computes a deterministic domain-separated BLAKE3 hex digest of sorted `(key, value)` env
 /// entries so `stdio_session_fingerprint` detects secret rotations without storing plaintext
 /// secrets in memory.
+#[cfg(feature = "desktop-host")]
 #[must_use]
 pub(crate) fn env_digest_hex(env: &BTreeMap<String, String>) -> String {
     let mut hasher = blake3::Hasher::new();

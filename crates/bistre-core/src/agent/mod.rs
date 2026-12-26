@@ -4,6 +4,7 @@ pub(crate) mod agent_tools;
 pub(crate) mod approval;
 pub(crate) mod bg_task_io;
 pub(crate) mod bg_tasks;
+#[cfg(feature = "desktop-host")]
 pub mod cron;
 pub mod goal;
 pub mod hooks;

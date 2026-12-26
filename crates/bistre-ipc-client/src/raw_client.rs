@@ -8,9 +8,8 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use bistre_protocol::{
-    AppHealthSnapshot, BistreError, BistreResult, DaemonRpcRequest, DiagnosticKey, EngineEvent,
-    IPC_PROTOCOL_VERSION, RpcMutabilityKind, RpcWaitKind, SequencedEngineEvent,
-    classify_rpc_method,
+    AppHealthSnapshot, BistreError, BistreResult, DiagnosticKey, EngineEvent, RpcMutabilityKind,
+    RpcWaitKind, SequencedEngineEvent, classify_rpc_method,
 };
 use parking_lot::Mutex;
 use serde_json::Value;
@@ -166,42 +165,11 @@ impl IpcRawClient {
     /// Dispatches one JSON RPC call to `bistre-daemon`, enforcing `bistre-protocol` wait tiers
     /// and strict `D5-6` non-replay semantics for mutating methods.
     pub async fn call_raw(&self, method: &str, params: Value) -> BistreResult<Value> {
-        let (wait, mutability) = classify_rpc_method(method);
-        let limit = wait_duration(wait);
-        let request_id = self.next_request_id.fetch_add(1, Ordering::Relaxed);
-        let request = DaemonRpcRequest {
-            protocol_version: IPC_PROTOCOL_VERSION,
-            request_id,
-            method: method.to_owned(),
-            params,
-        };
-        let response = match self
-            .pool
-            .call(
-                request,
-                limit,
-                &self.coordinator,
-                Some(&self.data_dir),
-                self.relaunch.as_ref(),
-            )
-            .await
-        {
-            Ok(resp) => resp,
-            Err(MuxCallError::NotSent(err)) => return Err(err),
-            Err(MuxCallError::Transport(err)) => {
-                if mutability == RpcMutabilityKind::Mutating {
-                    return Err(BistreError::with_detail(
-                        DiagnosticKey::RunInterrupted,
-                        "ipc_mutating_rpc_interrupted",
-                    ));
-                }
-                return Err(err);
-            }
-        };
-        if let Some(err) = response.error {
-            return Err(err);
-        }
-        Ok(response.payload)
+        let params_json = serde_json::to_string(&params)
+            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_encode"))?;
+        let raw = self.call_raw_json(method, &params_json).await?;
+        serde_json::from_str(&raw)
+            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_decode"))
     }
 
     /// Calls a daemon RPC returning base64-encoded bytes and decodes them into raw `Vec<u8>`.

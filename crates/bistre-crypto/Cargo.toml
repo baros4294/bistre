@@ -9,10 +9,14 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+default = []
+minisign = ["dep:minisign-verify"]
+
 [dependencies]
 bistre-protocol.workspace = true
 cap-std.workspace = true
-minisign-verify.workspace = true
+minisign-verify = { workspace = true, optional = true }
 sha2.workspace = true
 serde_json.workspace = true
 hex.workspace = true

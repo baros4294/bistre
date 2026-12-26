@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+#[cfg(feature = "desktop-host")]
 use tokio::process::Command;
 
 use crate::agent::shell_exec::{
@@ -10,9 +11,9 @@ use crate::agent::shell_exec::{
     validate_bare_exe_name,
 };
 use crate::platform::path_policy::canonicalize_or_normalize as normalize_dir;
-use crate::process_util::{
-    ShellKind, is_windows_app_exec_alias, no_window_command, preferred_shell, shell_command,
-};
+use crate::process_util::is_windows_app_exec_alias;
+#[cfg(feature = "desktop-host")]
+use crate::process_util::{ShellKind, no_window_command, preferred_shell, shell_command};
 use crate::tool_spill::err_not_found;
 
 fn path_is_inside_any(candidate: &Path, excluded_norm: &[PathBuf], windows: bool) -> bool {
@@ -156,6 +157,7 @@ pub fn requires_shell_interpreter(raw_cmd: &str, workspace_root: Option<&Path>) 
 /// executes allowlisted commands directly via `no_window_command(resolved_exe).args(&argv)`
 /// without invoking `sh -c` or `cmd /C`; falls back to `shell_command` only for Tier-2/3 scripts.
 /// Returns `(Command, Option<ShellKind>)` where `None` indicates direct binary execution.
+#[cfg(feature = "desktop-host")]
 #[must_use]
 pub fn build_shell_or_direct_command(
     raw_cmd: &str,

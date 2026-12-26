@@ -48,7 +48,10 @@ impl RecordedRequest {
 
     /// The body parsed as JSON.
     pub(crate) fn body_json(&self) -> Result<serde_json::Value, serde_json::Error> {
-        serde_json::from_slice(&self.body)
+        let text = std::str::from_utf8(&self.body).map_err(|err| {
+            serde_json::Error::io(std::io::Error::new(std::io::ErrorKind::InvalidData, err))
+        })?;
+        serde_json::from_str(text)
     }
 }
 

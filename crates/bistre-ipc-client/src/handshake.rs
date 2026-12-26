@@ -65,7 +65,7 @@ pub async fn probe_handshake(endpoint: &str) -> BistreResult<DaemonHandshake> {
         protocol_version: IPC_PROTOCOL_VERSION,
         request_id: 0,
         method: DAEMON_VERSION_PROBE.to_owned(),
-        params: serde_json::Value::Null,
+        params: Box::default(),
     };
     write_ipc_frame(&mut stream, &request).await?;
     let response: DaemonRpcResponse =
@@ -89,35 +89,31 @@ pub async fn probe_handshake(endpoint: &str) -> BistreResult<DaemonHandshake> {
     parse_version_probe_payload(&response)
 }
 
+#[derive(serde::Deserialize)]
+struct VersionProbeWire {
+    #[serde(default)]
+    protocol_version: Option<u32>,
+    core_version: String,
+    #[serde(default)]
+    health: Option<Box<serde_json::value::RawValue>>,
+}
+
 fn parse_version_probe_payload(response: &DaemonRpcResponse) -> BistreResult<DaemonHandshake> {
-    let protocol_version = response
-        .payload
-        .get("protocol_version")
-        .and_then(serde_json::Value::as_u64)
-        .and_then(|v| match u32::try_from(v) {
-            Ok(n) => Some(n),
-            Err(_) => None,
-        })
-        .unwrap_or(response.protocol_version);
-    let core_version = response
-        .payload
-        .get("core_version")
-        .and_then(serde_json::Value::as_str)
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_decode"))?
-        .to_owned();
-    let health = response
-        .payload
-        .get("health")
-        .filter(|v| !v.is_null())
+    let wire: VersionProbeWire = serde_json::from_str(response.payload.get())
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_decode"))?;
+    let health = wire
+        .health
+        .as_deref()
+        .filter(|raw| raw.get() != "null")
         .and_then(
-            |v| match serde_json::from_value::<AppHealthSnapshot>(v.clone()) {
+            |raw| match serde_json::from_str::<AppHealthSnapshot>(raw.get()) {
                 Ok(snap) => Some(snap),
                 Err(_) => None,
             },
         );
     Ok(DaemonHandshake {
-        protocol_version,
-        core_version,
+        protocol_version: wire.protocol_version.unwrap_or(response.protocol_version),
+        core_version: wire.core_version,
         health,
     })
 }
@@ -127,7 +123,7 @@ pub(crate) async fn probe_health_legacy(endpoint: &str) -> BistreResult<DaemonHa
         protocol_version: IPC_PROTOCOL_VERSION,
         request_id: 0,
         method: "health".to_owned(),
-        params: serde_json::Value::Null,
+        params: Box::default(),
     };
     let response = send_daemon_rpc_probe(endpoint, request, IPC_FRAME_TIMEOUT).await?;
     if let Some(err) = response.error {
@@ -147,7 +143,7 @@ pub(crate) async fn probe_health_legacy(endpoint: &str) -> BistreResult<DaemonHa
             health: None,
         });
     }
-    let health: AppHealthSnapshot = serde_json::from_value(response.payload)
+    let health: AppHealthSnapshot = serde_json::from_str(response.payload.get())
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_decode"))?;
     let core_version = health.core_version.clone();
     Ok(DaemonHandshake {
