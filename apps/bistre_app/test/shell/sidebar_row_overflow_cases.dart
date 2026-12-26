@@ -1,7 +1,7 @@
+import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
 import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
-import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -26,8 +26,11 @@ void registerSidebarRowOverflowTests() {
         updatedAtMs: 5000,
       );
       await withShell(t, gw: gw, (s) async {
-        await s.controller.saveUiPrefs(
-          const UiDisplayPrefs(confirmBeforeDeletingChat: true),
+        await s.controller.applySettingMutation(
+          const EngineSettingMutation.boolValue(
+            'confirm_before_deleting_chat',
+            true,
+          ),
           quiet: true,
         );
         await s.controller.selectThread(target.id);

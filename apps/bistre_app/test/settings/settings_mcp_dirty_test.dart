@@ -83,8 +83,12 @@ void main() {
             await c.removeMcpServer(srv.id);
           }
           c.dismissToast();
-          await c.updateSettings(
-            c.settings.copyWith(locale: lc, autoCompactAtPercent: 85),
+          await c.applySettingMutation(
+            EngineSettingMutation.textValue('locale', lc),
+            quiet: true,
+          );
+          await c.applySettingMutation(
+            const EngineSettingMutation.intValue('auto_compact_at_percent', 85),
             quiet: true,
           );
           await t.pumpAndSettle(const Duration(milliseconds: 250));
@@ -515,8 +519,11 @@ void main() {
     'Settings wrappers, budget, model picker, and vault inputs expose semantics labels',
     (t) async {
       await withShell(t, (s) async {
-        await s.controller.updateSettings(
-          s.controller.settings.copyWith(walletDailyCeilingMicros: 5000000),
+        await s.controller.applySettingMutation(
+          const EngineSettingMutation.intValue(
+            'wallet_daily_ceiling_micros',
+            5000000,
+          ),
         );
         final ctrls = List<TextEditingController>.generate(
           5,

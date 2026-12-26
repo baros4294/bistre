@@ -1,3 +1,4 @@
+import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/chat/overlays/message_nav_rail.dart';
@@ -16,8 +17,8 @@ Finder _txt(String s) => find.text(s);
 
 Future<void> _navVis(WidgetTester t, ShellHarness s, String v) => pumpAct(
   t,
-  () => s.controller.saveUiPrefs(
-    s.controller.uiPrefs.copyWith(messageNavVisibility: v),
+  () => s.controller.applySettingMutation(
+    EngineSettingMutation.textValue('message_nav_visibility', v),
   ),
 );
 

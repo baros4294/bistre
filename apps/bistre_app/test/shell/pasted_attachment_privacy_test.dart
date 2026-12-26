@@ -303,8 +303,8 @@ void main() {
         ctrl.effectiveWindowTitle(appTitle: 'Bistre'),
         'Confidential Contract - Bistre',
       );
-      await ctrl.applySettingsPatch(
-        (s) => s.copyWith(maskWindowTitleAndNotifications: true),
+      await ctrl.applySettingMutation(
+        const EngineSettingMutation.boolValue('mask_window_title', true),
       );
       expect(ctrl.effectiveWindowTitle(appTitle: 'Bistre'), 'Bistre');
       nextTitle = Completer<String>();
@@ -314,8 +314,8 @@ void main() {
         expect(sentTitles, contains('Bistre'));
       }
 
-      await ctrl.applySettingsPatch(
-        (s) => s.copyWith(maskWindowTitleAndNotifications: false),
+      await ctrl.applySettingMutation(
+        const EngineSettingMutation.boolValue('mask_window_title', false),
       );
       expect(
         ctrl.effectiveWindowTitle(appTitle: 'Bistre'),

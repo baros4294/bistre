@@ -231,8 +231,11 @@ void main() {
           skipOffstage: false,
         );
         expect(ana, findsNothing);
-        await c.updateSettings(
-          c.settings.copyWith(userDisplayName: 'Ana Lima'),
+        await c.applySettingMutation(
+          const EngineSettingMutation.textValue(
+            'user_display_name',
+            'Ana Lima',
+          ),
         );
         await t.pumpAndSettle();
         expect(ana, findsWidgets);

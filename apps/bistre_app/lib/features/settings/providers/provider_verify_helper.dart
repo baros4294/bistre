@@ -202,14 +202,17 @@ Future<bool> _runVerifiedFlow(
     final provider = providers.where((p) => p.id == stagedId).firstOrNull;
     if (provider != null && !(ctrl.activeProvider?.isReady ?? false)) {
       final dm = provider.defaultModel.trim();
-      await ctrl.applySettingsPatch(
-        (s) => s.copyWith(
-          activeProviderId: stagedId,
-          activeModelId: dm.isNotEmpty
-              ? dm
-              : (pickDefaultTextModel(models) ?? ''),
-        ),
-        showSavedToast: false,
+      final nextModel = dm.isNotEmpty
+          ? dm
+          : (pickDefaultTextModel(models) ?? '');
+      await ctrl.applySettingMutation(
+        EngineSettingMutation.textValue('active_provider_id', stagedId),
+        quiet: true,
+        notifyUi: false,
+      );
+      await ctrl.applySettingMutation(
+        EngineSettingMutation.textValue('active_model_id', nextModel),
+        quiet: true,
         notifyUi: false,
       );
     }

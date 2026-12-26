@@ -245,8 +245,11 @@ void main() {
           await _tap(t, iconButtonByLabel(s.t(L10nKey.chatActionCopy)).last);
           expect(liveState(passageLive), (true, s.t(L10nKey.chatActionCopied)));
 
-          await c.saveUiPrefs(
-            c.uiPrefs.copyWith(confirmBeforeRegenerating: true),
+          await c.applySettingMutation(
+            const EngineSettingMutation.boolValue(
+              'confirm_before_regenerating',
+              true,
+            ),
             quiet: true,
           );
           await t.pump(const Duration(milliseconds: 1600));

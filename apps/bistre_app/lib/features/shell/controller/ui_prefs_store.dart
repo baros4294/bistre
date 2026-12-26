@@ -128,7 +128,7 @@ class UiPrefsStore extends ChangeNotifier {
   MediaOptions mediaOptions = const MediaOptions();
   Set<String> disabledThinkingLevels = const <String>{};
 
-  int settingsSeq = 0;
+  int settingsReplaceEpoch = 0;
   Future<void>? settingsSaveChain;
 
   late final ValueNotifier<AppAppearance> appearance =

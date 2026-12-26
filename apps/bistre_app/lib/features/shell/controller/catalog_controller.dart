@@ -213,12 +213,18 @@ class CatalogController {
     return saveProviderApiKey(providerId, existing.join('\n'));
   }
 
-  Future<void> _patchActiveModel(String providerId, String modelId) =>
-      _folio.applySettingsPatch(
-        (s) => s.copyWith(activeProviderId: providerId, activeModelId: modelId),
-        showSavedToast: false,
-        notifyUi: false,
-      );
+  Future<void> _patchActiveModel(String providerId, String modelId) async {
+    await _folio.applySettingMutation(
+      EngineSettingMutation.textValue('active_provider_id', providerId),
+      quiet: true,
+      notifyUi: false,
+    );
+    await _folio.applySettingMutation(
+      EngineSettingMutation.textValue('active_model_id', modelId),
+      quiet: true,
+      notifyUi: false,
+    );
+  }
 
   Future<bool> saveProviderConfig({
     required String providerId,
@@ -923,8 +929,8 @@ class CatalogController {
             asst.id,
             activeAssistantTools.copyWith(trustPreset: normalized),
           )
-        : _folio.updateSettings(
-            _prefs.settings.copyWith(trustPreset: normalized),
+        : _folio.applySettingMutation(
+            EngineSettingMutation.textValue('trust_preset', normalized),
             quiet: true,
           );
   }
@@ -945,8 +951,8 @@ class CatalogController {
       );
     }
     if (needTrust) {
-      await _folio.updateSettings(
-        _prefs.settings.copyWith(trustPreset: 'guided_craft'),
+      await _folio.applySettingMutation(
+        const EngineSettingMutation.textValue('trust_preset', 'guided_craft'),
         quiet: true,
       );
     }

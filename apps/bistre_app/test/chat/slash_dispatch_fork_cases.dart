@@ -250,8 +250,11 @@ void registerSlashDispatchAndForkTests() {
         content: 'Build succeeded',
       );
       await openChatShell(t, gw, layout: ShellLayout.desktop, (s) async {
-        await s.controller.updateSettings(
-          s.controller.settings.copyWith(userDisplayName: 'Ada Lovelace'),
+        await s.controller.applySettingMutation(
+          const EngineSettingMutation.textValue(
+            'user_display_name',
+            'Ada Lovelace',
+          ),
         );
         s.controller.threadStore.treeOutline = const <EngineTreeOutlineNode>[];
         s.controller.openSessionTree();
@@ -418,8 +421,8 @@ void registerSlashDispatchAndForkTests() {
       await withShell(t, gw: gw, (s) async {
         Future<void> ms(int d) => t.pump(Duration(milliseconds: d));
         Future<void> setVis(String v) async {
-          await s.controller.saveUiPrefs(
-            s.controller.uiPrefs.copyWith(messageNavVisibility: v),
+          await s.controller.applySettingMutation(
+            EngineSettingMutation.textValue('message_nav_visibility', v),
             quiet: true,
           );
           await t.pumpAndSettle();

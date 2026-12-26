@@ -264,7 +264,7 @@ void main() {
     },
   );
 
-  test('applySettingsPatch serializes concurrent patches and quiet merges without clobbering', () async {
+  test('applySettingMutation serializes concurrent settings and ui_prefs mutations without clobbering', () async {
     final gw = RecordingStubGateway(seedConnectedOpenAi: true);
     final c = FolioController(
       gateway: gw,
@@ -277,26 +277,38 @@ void main() {
       await gw.shutdown();
     });
 
-    gw.gate('saveSettings');
-    final p1 = c.applySettingsPatch((s) => s.copyWith(fontSizePx: 18));
-    final p2 = c.applySettingsPatch((s) => s.copyWith(theme: 'dark'));
-    gw.release('saveSettings');
-    await Future.wait(<Future<void>>[p1, p2]);
-    expect((c.settings.fontSizePx, c.settings.theme), (18, 'dark'));
-    final saved = gw.callsTo('saveSettings').last.arg(0)! as EngineSettings;
-    expect((saved.fontSizePx, saved.theme), (18, 'dark'));
-
-    await c.applySettingsPatch(
-      (s) => s.copyWith(windowBoundsJson: '{"w":960}'),
+    gw.gate('applySettingMutation');
+    final p1 = c.applySettingMutation(
+      const EngineSettingMutation.intValue('font_size_px', 18),
+    );
+    final p2 = c.applySettingMutation(
+      const EngineSettingMutation.textValue('theme', 'night'),
+    );
+    final p3 = c.applySettingMutation(
+      const EngineSettingMutation.textValue('chat_density', 'compact'),
       quiet: true,
     );
-    await c.applySettingsPatch((s) => s.copyWith(codeWrapMode: 'on'));
+    gw.release('applySettingMutation');
+    await Future.wait(<Future<void>>[p1, p2, p3]);
+    expect((c.settings.fontSizePx, c.settings.theme), (18, 'night'));
+    expect(c.uiPrefs.chatDensity, ChatDensity.compact);
+    expect((gw.settings.fontSizePx, gw.settings.theme), (18, 'night'));
+
+    await c.applySettingMutation(
+      const EngineSettingMutation.textValue('window_bounds_json', '{"w":960}'),
+      quiet: true,
+    );
+    await c.applySettingMutation(
+      const EngineSettingMutation.textValue('code_wrap_mode', 'on'),
+    );
     expect(
       (c.settings.windowBoundsJson, c.settings.codeWrapMode),
       ('{"w":960}', 'on'),
     );
-    final merged = gw.callsTo('saveSettings').last.arg(0)! as EngineSettings;
-    expect((merged.windowBoundsJson, merged.codeWrapMode), ('{"w":960}', 'on'));
+    expect(
+      (gw.settings.windowBoundsJson, gw.settings.codeWrapMode),
+      ('{"w":960}', 'on'),
+    );
   });
 
   testWidgets(

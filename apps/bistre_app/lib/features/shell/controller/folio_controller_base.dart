@@ -230,9 +230,11 @@ abstract class FolioControllerBase extends ChangeNotifier {
       guardOr<T?>(null, run, threadId: tid);
 
   void replaceSettings(EngineSettings next) {
-    ++prefs.settingsSeq;
+    ++prefs.settingsReplaceEpoch;
     prefs.settings = next;
     prefs.sidebarOpen = prefs.sidebarOpenNotifier.value = next.sidebarOpen;
+    prefs.disabledThinkingLevels = next.disabledThinkingLevels.toSet();
+    prefs.profileAvatarPath = next.userAvatarPath;
   }
 
   EngineSettings get settings => prefs.settings;
@@ -386,13 +388,11 @@ abstract class FolioControllerBase extends ChangeNotifier {
   void openLink(String url) => unawaited(openWebLink(url));
   Future<void> copyText(String text);
   void copyCode(String text) => unawaited(copyText(text));
-  Future<bool> applySettingsPatch(
-    EngineSettings Function(EngineSettings current) patch, {
+  Future<bool> applySettingMutation(
+    EngineSettingMutation mutation, {
     bool quiet = false,
     bool notifyUi = true,
-    bool? showSavedToast,
   });
-  Future<bool> updateSettings(EngineSettings next, {bool quiet = false});
   Future<void> persistCurrentWindowBounds();
   Future<void> refreshPrices();
   Future<void> refreshCatalogPrices();

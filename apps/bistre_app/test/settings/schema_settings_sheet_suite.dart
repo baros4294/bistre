@@ -1,7 +1,12 @@
+import 'dart:convert';
+
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_color_picker.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_slash_commands.dart';
+import 'package:bistre_app/features/settings/appearance/appearance_settings_view.dart';
+import 'package:bistre_app/features/settings/appearance/appearance_theme_customizer.dart';
 import 'package:bistre_app/features/settings/shell/schema_settings_sheet.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
@@ -178,7 +183,9 @@ void main() {
         ('deep_sepia', L10nKey.settingsAppearancePresetDeepSepia),
         ('pure_black', L10nKey.settingsAppearancePresetPureBlack),
       ]) {
-        await ctrl.applySettingsPatch((s) => s.copyWith(theme: id));
+        await ctrl.applySettingMutation(
+          EngineSettingMutation.textValue('theme', id),
+        );
         final l10n = await pumpFresh(
           tester,
           SingleChildScrollView(
@@ -224,7 +231,9 @@ void main() {
         .control
         .textValue;
 
-    await ctrl.applySettingsPatch((s) => s.copyWith(theme: 'deep_sepia'));
+    await ctrl.applySettingMutation(
+      const EngineSettingMutation.textValue('theme', 'deep_sepia'),
+    );
     expect(themeVal(), 'deep_sepia');
 
     gw.on<EngineSettings>(
@@ -456,7 +465,7 @@ void main() {
     },
   );
 
-  test('settingsProjection refreshes centrally after updateSettings, importSettingsJson, and resetSettingsToDefaults', () async {
+  test('settingsProjection refreshes centrally after applySettingMutation, importSettingsJson, and resetSettingsToDefaults', () async {
     final gw = RecordingStubGateway();
     final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
     addTearDown(() async {
@@ -475,10 +484,13 @@ void main() {
       return null;
     }
 
-    await ctrl.updateSettings(
-      ctrl.settings.copyWith(
-        theme: 'deep_sepia',
-        walletDailyCeilingMicros: 5000000,
+    await ctrl.applySettingMutation(
+      const EngineSettingMutation.textValue('theme', 'deep_sepia'),
+    );
+    await ctrl.applySettingMutation(
+      const EngineSettingMutation.intValue(
+        'wallet_daily_ceiling_micros',
+        5000000,
       ),
     );
     expect(findRow('theme')?.control.textValue, 'deep_sepia');
@@ -516,7 +528,9 @@ void main() {
         await gw.shutdown();
       });
       await ctrl.bootstrap('/tmp/bistre_theme_choices');
-      await ctrl.updateSettings(ctrl.settings.copyWith(theme: 'deep_sepia'));
+      await ctrl.applySettingMutation(
+        const EngineSettingMutation.textValue('theme', 'deep_sepia'),
+      );
 
       final themeRow = ctrl.settingsProjection
           .sectionById('appearance.theme')!
@@ -546,7 +560,9 @@ void main() {
         findsOneWidget,
       );
 
-      await ctrl.updateSettings(ctrl.settings.copyWith(theme: 'pure_black'));
+      await ctrl.applySettingMutation(
+        const EngineSettingMutation.textValue('theme', 'pure_black'),
+      );
       await tester.pumpAndSettle();
       expect(
         find.text(l10n.t(L10nKey.settingsAppearancePresetPureBlack)),
@@ -635,5 +651,172 @@ void main() {
     expect(ctrl.settings.otaFeedUrl, 'baros4294/bistre');
     expect(gw.settings.accentPreset, 'cobalt');
     expect(gw.settings.otaFeedUrl, 'baros4294/bistre');
+  });
+
+  test('Interleaved settings and ui_prefs mutations preserve all edits even if a trailing mutation fails', () async {
+    final gw = RecordingStubGateway();
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+    await ctrl.bootstrap('/tmp/bistre_interleaved_mutations');
+
+    gw.gate('applySettingMutation');
+    final f1 = ctrl.applySettingMutation(
+      const EngineSettingMutation.intValue('font_size_px', 18),
+      quiet: true,
+    );
+    final f2 = ctrl.applySettingMutation(
+      const EngineSettingMutation.textValue('chat_density', 'compact'),
+      quiet: true,
+    );
+    final f3 = ctrl.applySettingMutation(
+      const EngineSettingMutation.boolValue('sidebar_open', false),
+      quiet: true,
+    );
+    final f4 = ctrl.applySettingMutation(
+      const EngineSettingMutation.textValue(
+        'code_syntax_theme_dark',
+        'slate_dark',
+      ),
+      quiet: true,
+    );
+    final f5 = ctrl.applySettingMutation(
+      const EngineSettingMutation.intValue('font_size_px', 999),
+      quiet: true,
+    );
+    gw.release('applySettingMutation');
+
+    final results = await Future.wait<bool>([f1, f2, f3, f4, f5]);
+    expect(results, const [true, true, true, true, false]);
+    expect(ctrl.settings.fontSizePx, 18);
+    expect(ctrl.settings.sidebarOpen, isFalse);
+    expect(ctrl.uiPrefs.chatDensity, ChatDensity.compact);
+    expect(ctrl.uiPrefs.codeSyntaxThemeDark, 'slate_dark');
+    expect(gw.callsTo('saveSettings'), isEmpty);
+  });
+
+  testWidgets(
+    'Color picker drags preview live without SQLite writes until onChangeEnd',
+    (tester) async {
+      final gw = RecordingStubGateway();
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_color_drag');
+
+      await pumpFresh(
+        tester,
+        AppearanceSettingsView(controller: ctrl),
+        size: const Size(1280, 960),
+        settle: true,
+      );
+      final beforeAccent = gw.callsTo('applySettingMutation').length;
+      final accentPicker = tester.widget<BistreColorPickerButton>(
+        find.byKey(const ValueKey('appearance_accent_picker_toggle')),
+      );
+      accentPicker.onChanged('#112233');
+      accentPicker.onChanged('#223344');
+      await tester.pump();
+      expect(ctrl.settings.customAccentHex, '#223344');
+      expect(gw.callsTo('applySettingMutation').length, beforeAccent);
+
+      accentPicker.onChangeEnd!('#445566');
+      await tester.pumpAndSettle();
+      expect(gw.callsTo('applySettingMutation').length, beforeAccent + 1);
+      expect(gw.settings.customAccentHex, '#445566');
+
+      await pumpFresh(
+        tester,
+        SingleChildScrollView(
+          child: AppearanceThemeCustomizer(controller: ctrl),
+        ),
+        size: const Size(1280, 960),
+        settle: true,
+      );
+      final beforeSurface = gw.callsTo('applySettingMutation').length;
+      final surfacePicker = tester
+          .widgetList<BistreColorPickerButton>(
+            find.byType(BistreColorPickerButton),
+          )
+          .first;
+      surfacePicker.onChanged('#AABBCC');
+      surfacePicker.onChanged('#BBCCDD');
+      await tester.pump();
+      expect(ctrl.uiPrefs.customTheme.bgCanvas, '#BBCCDD');
+      expect(gw.callsTo('applySettingMutation').length, beforeSurface);
+
+      surfacePicker.onChangeEnd!('#DDEEFF');
+      await tester.pumpAndSettle();
+      expect(gw.callsTo('applySettingMutation').length, beforeSurface + 1);
+      expect(ctrl.uiPrefs.customTheme.bgCanvas, '#DDEEFF');
+      expect(gw.callsTo('saveSettings'), isEmpty);
+    },
+  );
+
+  test('rehydrateAfterDatabaseRestore refreshes projection, extended prefs, storage files, and empty/populated threads', () async {
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    final oldThread = gw.seedThread(title: 'Pre-restore chat');
+    gw.seedNode(threadId: oldThread.id, role: 'user', content: 'Old message');
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+    await ctrl.bootstrap('/tmp/bistre_restore_rehydrate');
+    expect(ctrl.activeThread?.id, oldThread.id);
+    expect(ctrl.nodes, isNotEmpty);
+
+    // Simulate restoring an empty DB with different settings, uiPrefs, extended KV, and storage files.
+    gw.settings = const EngineSettings(theme: 'pure_black', fontSizePx: 18);
+    gw.kvMeta[kUiPrefsKvKey] = jsonEncode(
+      const UiDisplayPrefs(chatDensity: ChatDensity.compact).toJson(),
+    );
+    gw.kvMeta[kHistoryLimitKvKey] = '50';
+    gw.on<List<EngineStorageFileEntry>>(
+      'listStorageFiles',
+      (_) => const [
+        EngineStorageFileEntry(
+          relPath: 'restored.sqlite3',
+          sizeBytes: 4096,
+          modifiedMs: 1000,
+          category: 'database',
+          deletable: false,
+        ),
+      ],
+    );
+    gw.threads.clear();
+    gw.nodes.clear();
+
+    await ctrl.rehydrateAfterDatabaseRestore();
+    expect(ctrl.settings.theme, 'pure_black');
+    expect(
+      ctrl.settingsProjection
+          .sectionById('appearance.theme')
+          ?.rows
+          .firstWhere((r) => r.id == 'theme')
+          .control
+          .textValue,
+      'pure_black',
+    );
+    expect(ctrl.uiPrefs.chatDensity, ChatDensity.compact);
+    expect(ctrl.historyMessageLimit, 50);
+    expect(ctrl.storageFiles.map((f) => f.relPath), ['restored.sqlite3']);
+    expect(ctrl.activeThread, isNull);
+    expect(ctrl.nodes, isEmpty);
+
+    // Simulate restoring a populated DB and verify the first thread activates cleanly.
+    final restoredThread = gw.seedThread(title: 'Restored chat');
+    gw.seedNode(
+      threadId: restoredThread.id,
+      role: 'user',
+      content: 'Restored note',
+    );
+    await ctrl.rehydrateAfterDatabaseRestore();
+    expect(ctrl.activeThread?.id, restoredThread.id);
+    expect(ctrl.nodes.single.content, 'Restored note');
   });
 }

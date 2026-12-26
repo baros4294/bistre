@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
+
+import '../../../bridge/bistre_engine.dart';
 
 import '../../../design/controls/bistre_color_picker.dart';
 import '../../../design/controls/bistre_controls.dart';
@@ -34,10 +37,11 @@ Widget buildSyntaxThemeRow(BuildContext context, FolioController ctrl) {
       selected: activeSyntaxId,
       preferAbove: true,
       onSelected: (id) => unawaited(
-        ctrl.saveUiPrefs(
-          theme.isDark
-              ? p.copyWith(codeSyntaxThemeDark: id)
-              : p.copyWith(codeSyntaxThemeLight: id),
+        ctrl.applySettingMutation(
+          EngineSettingMutation.textValue(
+            theme.isDark ? 'code_syntax_theme_dark' : 'code_syntax_theme_light',
+            id,
+          ),
           quiet: true,
         ),
       ),
@@ -125,9 +129,14 @@ class AppearanceThemeCustomizer extends StatelessWidget {
   final FolioController controller;
 
   void _updateOverrides(BistreCustomThemeOverrides next) {
-    final prefs = controller.uiPrefs;
     unawaited(
-      controller.saveUiPrefs(prefs.copyWith(customTheme: next), quiet: true),
+      controller.applySettingMutation(
+        EngineSettingMutation.textValue(
+          'custom_theme_json',
+          jsonEncode(next.toJson()),
+        ),
+        quiet: true,
+      ),
     );
   }
 
@@ -193,7 +202,11 @@ class AppearanceThemeCustomizer extends StatelessWidget {
       contrastAgainst: checkContrast ? theme.bgCanvas : null,
       alignStart: false,
       reduceMotionOverride: controller.reduceMotionOverride,
-      onChanged: (hex) => _updateOverrides(overrides.withToken(tokenKey, hex)),
+      onChanged: (hex) => controller.previewCustomThemeOverrides(
+        overrides.withToken(tokenKey, hex),
+      ),
+      onChangeEnd: (hex) =>
+          _updateOverrides(overrides.withToken(tokenKey, hex)),
       triggerBuilder: (context, isOpen, toggle) => BistreActionRow(
         builder: (_, hovered, hasFocusWithin) => bistrePanel(
           isOpen || hovered ? theme.hoverTint : null,

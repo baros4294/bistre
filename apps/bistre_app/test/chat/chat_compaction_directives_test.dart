@@ -592,8 +592,11 @@ void main() {
         final user = s.controller.visibleBranchNodes.first;
         final initialReply = s.controller.visibleBranchNodes.last;
         final initialModel = s.controller.activeModelId;
-        await s.controller.saveUiPrefs(
-          s.controller.uiPrefs.copyWith(confirmBeforeRegenerating: true),
+        await s.controller.applySettingMutation(
+          const EngineSettingMutation.boolValue(
+            'confirm_before_regenerating',
+            true,
+          ),
           quiet: true,
         );
         await pumpFrames(t, 2);

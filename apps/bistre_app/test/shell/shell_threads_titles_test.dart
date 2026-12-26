@@ -575,8 +575,8 @@ void main() {
       await withShell(t, (s) async {
         final c = s.controller;
         final nextSidebar = !c.settings.sidebarOpen;
-        await c.updateSettings(
-          c.settings.copyWith(sidebarOpen: nextSidebar),
+        await c.applySettingMutation(
+          EngineSettingMutation.boolValue('sidebar_open', nextSidebar),
           quiet: true,
         );
         await c.shutdownEngine();

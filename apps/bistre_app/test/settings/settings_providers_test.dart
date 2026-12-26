@@ -212,8 +212,11 @@ void main() {
         expect(c.activeProvider?.useServerStateCache, isTrue);
         expect(chain, findsOneWidget);
 
-        await c.updateSettings(
-          c.settings.copyWith(providerStatelessDefault: true),
+        await c.applySettingMutation(
+          const EngineSettingMutation.boolValue(
+            'provider_stateless_default',
+            true,
+          ),
           quiet: true,
         );
         await t.pumpAndSettle();

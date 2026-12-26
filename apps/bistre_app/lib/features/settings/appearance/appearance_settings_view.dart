@@ -273,6 +273,15 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
                             !isImeComposing(_fields.ctrls[0].value)) {
                           _fields.ctrls[0].text = hex;
                         }
+                        ctrl.previewCustomAccentHex(hex);
+                      },
+                      onChangeEnd: (hex) {
+                        _clearHexInvalid();
+                        _syncedHex = hex;
+                        if (!_fields.focus[0].hasFocus &&
+                            !isImeComposing(_fields.ctrls[0].value)) {
+                          _fields.ctrls[0].text = hex;
+                        }
                         _mutateSetting(
                           EngineSettingMutation.textValue(
                             'custom_accent_hex',

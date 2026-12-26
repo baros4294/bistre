@@ -466,8 +466,11 @@ void main() {
       // Even if provider defaultModel is empty, an explicit activeModelId is kept.
       await gw.updateProvider(providerId: 'openai', defaultModel: '');
       c.catalog.providers = await gw.listProviders();
-      await c.updateSettings(
-        c.settings.copyWith(activeModelId: kTestLocalModel),
+      await c.applySettingMutation(
+        const EngineSettingMutation.textValue(
+          'active_model_id',
+          kTestLocalModel,
+        ),
       );
       await c.fetchModelsForProvider('openai');
       expect(

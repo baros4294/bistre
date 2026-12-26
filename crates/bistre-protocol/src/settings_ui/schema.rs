@@ -82,6 +82,23 @@ pub enum SettingId {
     OtaChannel,
     OtaFeedUrl,
     ResetUserSettings,
+    // Non-projected / custom-UI / internal settings mutated atomically via apply_setting_mutation.
+    ProseFontFamily,
+    ProseFontPath,
+    MonoFontFamily,
+    MonoFontPath,
+    SidebarOpen,
+    ActiveProviderId,
+    ActiveModelId,
+    WindowBoundsJson,
+    CustomShortcutsJson,
+    UserAvatarPath,
+    DisabledThinkingLevels,
+    PromptPresetsJson,
+    ShowUserAvatar,
+    CodeSyntaxThemeLight,
+    CodeSyntaxThemeDark,
+    CustomThemeJson,
     #[serde(other)]
     Unknown,
 }

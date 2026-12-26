@@ -206,8 +206,9 @@ class FolioController extends FolioControllerBase {
         _ => width / textScale.clamp(0.1, 10.0) < BistreBreakpoints.compactPane,
       };
 
-  Future<void> setCodeWrapMode(String mode) =>
-      updateSettings(prefs.settings.copyWith(codeWrapMode: mode));
+  Future<void> setCodeWrapMode(String mode) => applySettingMutation(
+    EngineSettingMutation.textValue('code_wrap_mode', mode),
+  );
 
   Future<void> retryNow() async {
     final threadId = threadStore.activeThread?.id;
@@ -476,14 +477,19 @@ class FolioController extends FolioControllerBase {
         notifyOnComplete: notifyOnComplete,
       );
 
-  void _patchQuiet(EngineSettings Function(EngineSettings s) patch) =>
-      unawaited(applySettingsPatch(patch, quiet: true));
+  void toggleTheme() => unawaited(
+    applySettingMutation(
+      EngineSettingMutation.textValue('theme', isDark ? 'day' : 'night'),
+      quiet: true,
+    ),
+  );
 
-  void toggleTheme() =>
-      _patchQuiet((s) => s.copyWith(theme: isDark ? 'day' : 'night'));
-
-  void syncLocale(String locale) =>
-      _patchQuiet((s) => s.copyWith(locale: locale));
+  void syncLocale(String locale) => unawaited(
+    applySettingMutation(
+      EngineSettingMutation.textValue('locale', locale),
+      quiet: true,
+    ),
+  );
 
   Future<void> resetActiveThreadOverrides() => updateActiveThreadOverrides(
     clearProviderOverride: true,
@@ -690,20 +696,15 @@ class FolioController extends FolioControllerBase {
   @override
   Future<void> copyText(String text) => settingsController.copyText(text);
   @override
-  Future<bool> applySettingsPatch(
-    EngineSettings Function(EngineSettings current) patch, {
+  Future<bool> applySettingMutation(
+    EngineSettingMutation mutation, {
     bool quiet = false,
     bool notifyUi = true,
-    bool? showSavedToast,
-  }) => settingsController.applySettingsPatch(
-    patch,
+  }) => settingsController.applySettingMutation(
+    mutation,
     quiet: quiet,
     notifyUi: notifyUi,
-    showSavedToast: showSavedToast,
   );
-  @override
-  Future<bool> updateSettings(EngineSettings next, {bool quiet = false}) =>
-      settingsController.updateSettings(next, quiet: quiet);
   @override
   Future<void> persistCurrentWindowBounds() =>
       settingsController.persistCurrentWindowBounds();

@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
@@ -289,9 +290,10 @@ void main() {
     (t) async {
       await withShell(t, (s) async {
         final c = s.controller;
-        await c.saveUiPrefs(
-          c.uiPrefs.copyWith(
-            customTheme: c.uiPrefs.customTheme.withToken('bgCanvas', '#F4ECE1'),
+        await c.applySettingMutation(
+          const EngineSettingMutation.textValue(
+            'custom_theme_json',
+            '{"bgCanvas":"#F4ECE1","autoContrast":true}',
           ),
           quiet: true,
         );
@@ -502,8 +504,8 @@ void main() {
     (t) async {
       await withShell(t, (s) async {
         final c = s.controller;
-        await c.updateSettings(
-          c.settings.copyWith(theme: 'night'),
+        await c.applySettingMutation(
+          const EngineSettingMutation.textValue('theme', 'night'),
           quiet: true,
         );
         await t.pumpAndSettle();

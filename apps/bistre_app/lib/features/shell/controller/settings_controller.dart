@@ -47,34 +47,45 @@ class SettingsController {
   Future<bool> applySettingMutation(
     EngineSettingMutation mutation, {
     bool quiet = false,
-  }) => _runSettingsMutation(
-    () => _gw.applySettingMutation(mutation),
-    quiet: quiet,
-  );
+    bool notifyUi = true,
+  }) {
+    if (_ses.bootState != BootState.ready) return Future<bool>.value(false);
+    return _runSettingsMutation(
+      () => _gw.applySettingMutation(mutation),
+      quiet: quiet,
+      notifyUi: notifyUi,
+    );
+  }
 
   Future<bool> _runSettingsMutation(
     Future<EngineSettingMutationResult> Function() call, {
     bool quiet = false,
+    bool notifyUi = true,
   }) {
-    final seq = ++_prefs.settingsSeq;
+    final replaceEpoch = _prefs.settingsReplaceEpoch;
     final prev = _prefs.settingsSaveChain;
     Future<bool> run() async {
-      if (_ses.disposed) return false;
+      if (_ses.disposed || replaceEpoch != _prefs.settingsReplaceEpoch) {
+        return false;
+      }
       try {
         final prevSettings = _prefs.settings, prevUi = _prefs.uiPrefs;
         final result = await call();
-        if (_ses.disposed) return false;
-        if (seq == _prefs.settingsSeq) {
-          _prefs.settings = result.settings;
-          _prefs.sidebarOpen = _folio.sidebarOpenNotifier.value =
-              result.settings.sidebarOpen;
-          _prefs.settingsProjection = result.projection;
-          final decoded = jsonDecode(result.uiPrefsJson);
-          if (decoded is Map<Object?, Object?>) {
-            _prefs.uiPrefs = UiDisplayPrefs.fromJson(
-              decoded.cast<String, Object?>(),
-            );
-          }
+        if (_ses.disposed || replaceEpoch != _prefs.settingsReplaceEpoch) {
+          return false;
+        }
+        _prefs.settings = result.settings;
+        _prefs.sidebarOpen = _folio.sidebarOpenNotifier.value =
+            result.settings.sidebarOpen;
+        _prefs.disabledThinkingLevels = result.settings.disabledThinkingLevels
+            .toSet();
+        _prefs.profileAvatarPath = result.settings.userAvatarPath;
+        _prefs.settingsProjection = result.projection;
+        final decoded = jsonDecode(result.uiPrefsJson);
+        if (decoded is Map<Object?, Object?>) {
+          _prefs.uiPrefs = UiDisplayPrefs.fromJson(
+            decoded.cast<String, Object?>(),
+          );
         }
         if (result.settings.locale != prevSettings.locale) {
           await _folio.onLocaleSynced?.call(result.settings.locale);
@@ -91,86 +102,9 @@ class SettingsController {
         }
         if (_prefs.settingsOpen) _folio.clearSettingsDiagnostic();
         if (!quiet) _folio.showToast(L10nKey.toastSettingsSaved);
-        _folio.notify(StoreMask.prefsAppearance);
-        return true;
-      } catch (e) {
-        failControllerWithToast(_folio, e);
-        return false;
-      }
-    }
-
-    late final Future<bool> op;
-    op = (prev == null ? run() : prev.then((_) => run())).whenComplete(() {
-      if (identical(_prefs.settingsSaveChain, op)) {
-        _prefs.settingsSaveChain = null;
-      }
-    });
-    _prefs.settingsSaveChain = op;
-    return op;
-  }
-
-  // --- Settings Persistence ---
-
-  Future<bool> applySettingsPatch(
-    EngineSettings Function(EngineSettings current) patch, {
-    bool quiet = false,
-    bool notifyUi = true,
-    bool? showSavedToast,
-  }) async {
-    if (_ses.bootState != BootState.ready) return false;
-    final prevSettings = _prefs.settings;
-    final prevLocale = prevSettings.locale;
-    final next = patch(prevSettings);
-    final seq = ++_prefs.settingsSeq;
-    _applyLocalSettings(next);
-    if (next.locale != prevLocale) {
-      await _folio.onLocaleSynced?.call(next.locale);
-    }
-    if (notifyUi) _folio.notify(StoreMask.prefsAppearance);
-    final toast = showSavedToast ?? !quiet;
-    return _enqueueSettingsPersist(
-      seq,
-      next,
-      showSavedToast: toast,
-      notifyUi: notifyUi,
-      prevSettings: prevSettings,
-    );
-  }
-
-  Future<bool> updateSettings(EngineSettings next, {bool quiet = false}) =>
-      applySettingsPatch((_) => next, quiet: quiet);
-
-  void _applyLocalSettings(EngineSettings s) {
-    _prefs.settings = s;
-    _prefs.sidebarOpen = _folio.sidebarOpenNotifier.value = s.sidebarOpen;
-  }
-
-  Future<bool> _enqueueSettingsPersist(
-    int seq,
-    EngineSettings next, {
-    required bool showSavedToast,
-    required bool notifyUi,
-    EngineSettings? prevSettings,
-  }) {
-    final prev = _prefs.settingsSaveChain;
-    Future<bool> run() async {
-      if (_ses.disposed || seq != _prefs.settingsSeq) return false;
-      try {
-        final saved = await _gw.saveSettings(next);
-        if (_ses.disposed || seq != _prefs.settingsSeq) return false;
-        _prefs.settings = saved;
-        await refreshSettingsProjection(notify: false);
-        if (_ses.disposed || seq != _prefs.settingsSeq) return false;
-        if (_prefs.settingsOpen) _folio.clearSettingsDiagnostic();
-        if (showSavedToast) _folio.showToast(L10nKey.toastSettingsSaved);
         if (notifyUi) _folio.notify(StoreMask.prefsAppearance);
         return true;
       } catch (e) {
-        if (prevSettings != null &&
-            !_ses.disposed &&
-            seq == _prefs.settingsSeq) {
-          _applyLocalSettings(prevSettings);
-        }
         failControllerWithToast(_folio, e);
         return false;
       }
@@ -184,6 +118,25 @@ class SettingsController {
     });
     _prefs.settingsSaveChain = op;
     return op;
+  }
+
+  /// Updates the in-memory custom accent preview during color picker drags
+  /// without issuing SQLite writes until `onChangeEnd`.
+  void previewCustomAccentHex(String hex) {
+    if (_ses.disposed) return;
+    _prefs.settings = _prefs.settings.copyWith(
+      accentPreset: 'custom',
+      customAccentHex: hex,
+    );
+    _folio.notify(StoreMask.prefsAppearance);
+  }
+
+  /// Updates in-memory custom surface token overrides during color picker drags
+  /// without issuing SQLite writes until `onChangeEnd`.
+  void previewCustomThemeOverrides(BistreCustomThemeOverrides next) {
+    if (_ses.disposed) return;
+    _prefs.uiPrefs = _prefs.uiPrefs.copyWith(customTheme: next);
+    _folio.notify(StoreMask.prefsAppearance);
   }
 
   Future<bool> exportSettingsToFile(
@@ -227,6 +180,59 @@ class SettingsController {
     _folio.appearance.value = _folio.currentAppearance();
     await _folio.onLocaleSynced?.call(_prefs.settings.locale);
     _folio.invalidateContextUsage();
+  }
+
+  /// Rehydrates all settings, projections, extended KV preferences, storage
+  /// file lists, providers, assistants, and thread/feed state after a database
+  /// restore succeeds.
+  Future<void> rehydrateAfterDatabaseRestore() async {
+    final health = await _gw.getHealth();
+    final snap = await SessionStore.loadBootPayload(
+      gateway: _gw,
+      initialHealth: health,
+      nodeWindowLimit: ThreadStore.kInitialNodesPageSize,
+      onSnapshotFallback: (e) =>
+          _folio.noteNonFatal('restore_snapshot_fallback', e),
+    );
+    if (_ses.disposed) return;
+    _ses.health = snap.health;
+    _folio.replaceSettings(snap.settings);
+    _cat
+      ..providers = snap.providers
+      ..assistants = snap.assistants;
+    await _reloadAfterSettingsMutation();
+    if (_ses.disposed) return;
+    await _folio.catalogController.refreshStorageFiles();
+    if (_ses.disposed) return;
+    final oldIds = <String>{for (final t in _ts.threads) t.id};
+    final newIds = <String>{for (final t in snap.threads) t.id};
+    for (final id in oldIds) {
+      if (!newIds.contains(id)) _folio.cleanupThreadState(id);
+    }
+    _ts.openTabIds.clear();
+    _ts.threads = snap.threads;
+    if (snap.threads.isEmpty) {
+      _ts
+        ..activeThread = null
+        ..nodes = const <EngineNode>[]
+        ..activeTodos = const <EngineTodoItemRecord>[]
+        ..threadGeneration += 1
+        ..branchGeneration += 1;
+      _ses.activeThreadId = null;
+      _folio.liveTurn.clear();
+    } else {
+      await _folio.activateThread(
+        snap.threads.first,
+        snapshot: snap.activeThreadId == snap.threads.first.id ? snap : null,
+      );
+    }
+    if (_ses.disposed) return;
+    _folio.notify(
+      StoreMask.threadSwitch |
+          StoreMask.provider |
+          StoreMask.prefsAppearance |
+          StoreMask.catalog,
+    );
   }
 
   Future<bool> importSettingsJson(
@@ -341,51 +347,26 @@ class SettingsController {
   Future<void> toggleDisabledThinkingLevel(String levelKey) async {
     final next = Set<String>.of(_prefs.disabledThinkingLevels);
     if (!next.add(levelKey)) next.remove(levelKey);
-    _prefs.disabledThinkingLevels = next;
-    _folio.notify(StoreMask.prefs);
-    await updateSettings(
-      _prefs.settings.copyWith(disabledThinkingLevels: next.toList()..sort()),
+    await applySettingMutation(
+      EngineSettingMutation.textValue(
+        'disabled_thinking_levels',
+        jsonEncode(next.toList()..sort()),
+      ),
     );
   }
-
-  Future<void> saveUiPrefs(UiDisplayPrefs next, {bool quiet = false}) =>
-      persistOptimistic(
-        _folio,
-        next,
-        () => _prefs.uiPrefs,
-        (v) => _prefs.uiPrefs = v,
-        () async {
-          final ok = await persistControllerKv(
-            _folio,
-            kUiPrefsKvKey,
-            jsonEncode(next.toJson()),
-          );
-          if (ok) await refreshSettingsProjection(notify: false);
-          return ok;
-        },
-        savedToastKey: quiet ? null : L10nKey.toastSettingsSaved,
-        notifyMask: StoreMask.prefsAppearance,
-      );
 
   Future<void> setReasoningEffort(String effort) => applySettingMutation(
     EngineSettingMutation.textValue('reasoning_effort', effort),
     quiet: true,
   );
 
-  Future<void> setTermuxBridgeEnabled(bool enabled) =>
-      updateSettings(_prefs.settings.copyWith(termuxBridgeEnabled: enabled));
+  Future<void> setTermuxBridgeEnabled(bool enabled) => applySettingMutation(
+    EngineSettingMutation.boolValue('termux_bridge_enabled', enabled),
+  );
 
-  Future<void> setProfileAvatarPath(String path) {
-    final clean = path.trim();
-    return persistOptimistic<String>(
-      _folio,
-      clean,
-      () => _prefs.profileAvatarPath,
-      (v) => _prefs.profileAvatarPath = v,
-      () => updateSettings(_prefs.settings.copyWith(userAvatarPath: clean)),
-      notifyMask: StoreMask.prefs,
-    );
-  }
+  Future<void> setProfileAvatarPath(String path) => applySettingMutation(
+    EngineSettingMutation.textValue('user_avatar_path', path.trim()),
+  );
 
   bool get isPersistentMode =>
       _ses.chatState.threadPersistentOverride ?? _prefs.settings.persistentMode;
@@ -400,8 +381,9 @@ class SettingsController {
     );
   }
 
-  Future<void> setDefaultPersistentMode(bool enabled) =>
-      updateSettings(_prefs.settings.copyWith(persistentMode: enabled));
+  Future<void> setDefaultPersistentMode(bool enabled) => applySettingMutation(
+    EngineSettingMutation.boolValue('persistent_mode', enabled),
+  );
 
   void setSystemBrightness(bool isDark) {
     if (_prefs.systemIsDark == isDark) return;
@@ -435,13 +417,22 @@ class SettingsController {
     } else {
       _prefs.loadedProseFontFamily = loaded;
     }
-    await applySettingsPatch(
-      (s) => mono
-          ? s.copyWith(monoFontFamily: family, monoFontPath: path)
-          : s.copyWith(proseFontFamily: family, proseFontPath: path),
+    final famOk = await applySettingMutation(
+      EngineSettingMutation.textValue(
+        mono ? 'mono_font_family' : 'prose_font_family',
+        family,
+      ),
+      quiet: true,
+      notifyUi: false,
+    );
+    final pathOk = await applySettingMutation(
+      EngineSettingMutation.textValue(
+        mono ? 'mono_font_path' : 'prose_font_path',
+        path,
+      ),
       quiet: true,
     );
-    _folio.showToast(toast);
+    if (famOk && pathOk) _folio.showToast(toast);
   }
 
   Future<bool> _applyFont(bool mono, String family, String path) async {
@@ -481,21 +472,50 @@ class SettingsController {
     if (bounds != null) await persistWindowBounds(bounds, immediate: true);
   }
 
+  String? _pendingWindowBoundsJson;
+  bool _windowBoundsFlushScheduled = false;
+
   Future<void> persistWindowBounds(
     DesktopWindowBounds bounds, {
     bool immediate = false,
   }) async {
     if (_ses.bootState != BootState.ready) return;
     final encoded = bounds.toJsonString();
-    if (encoded == _prefs.settings.windowBoundsJson) {
+    if (encoded == _prefs.settings.windowBoundsJson &&
+        _pendingWindowBoundsJson == null) {
       return;
     }
-    await applySettingsPatch(
-      (s) => s.copyWith(windowBoundsJson: encoded),
-      quiet: !immediate,
-      notifyUi: false,
-      showSavedToast: false,
-    );
+    _pendingWindowBoundsJson = encoded;
+    if (immediate) {
+      _windowBoundsFlushScheduled = false;
+      final latest = _pendingWindowBoundsJson;
+      _pendingWindowBoundsJson = null;
+      if (latest != null && latest != _prefs.settings.windowBoundsJson) {
+        await applySettingMutation(
+          EngineSettingMutation.textValue('window_bounds_json', latest),
+          quiet: true,
+          notifyUi: false,
+        );
+      }
+      return;
+    }
+    if (_windowBoundsFlushScheduled) return;
+    _windowBoundsFlushScheduled = true;
+    await Future<void>.microtask(() async {
+      _windowBoundsFlushScheduled = false;
+      final latest = _pendingWindowBoundsJson;
+      _pendingWindowBoundsJson = null;
+      if (_ses.disposed ||
+          latest == null ||
+          latest == _prefs.settings.windowBoundsJson) {
+        return;
+      }
+      await applySettingMutation(
+        EngineSettingMutation.textValue('window_bounds_json', latest),
+        quiet: true,
+        notifyUi: false,
+      );
+    });
   }
 
   Map<String, String> get shortcutBindings {
@@ -516,17 +536,16 @@ class SettingsController {
   String shortcutFor(String actionId) => shortcutBindings[actionId] ?? '';
 
   Future<void> setShortcutBinding(String actionId, String combo) =>
-      updateSettings(
-        _prefs.settings.copyWith(
-          customShortcutsJson: jsonEncode(<String, String>{
-            ...shortcutBindings,
-            actionId: combo,
-          }),
+      applySettingMutation(
+        EngineSettingMutation.textValue(
+          'custom_shortcuts_json',
+          jsonEncode(<String, String>{...shortcutBindings, actionId: combo}),
         ),
       );
 
-  Future<void> resetShortcuts() =>
-      updateSettings(_prefs.settings.copyWith(customShortcutsJson: ''));
+  Future<void> resetShortcuts() => applySettingMutation(
+    const EngineSettingMutation.textValue('custom_shortcuts_json', ''),
+  );
 
   String effectiveWindowTitle({
     required String appTitle,
@@ -572,12 +591,16 @@ class SettingsController {
     _prefs.sidebarOpen = _folio.sidebarOpenNotifier.value = nextOpen;
     if (_ses.bootState != BootState.ready) return;
     unawaited(
-      applySettingsPatch(
-        (s) => s.copyWith(sidebarOpen: nextOpen),
+      applySettingMutation(
+        EngineSettingMutation.boolValue('sidebar_open', nextOpen),
         quiet: true,
         notifyUi: false,
-        showSavedToast: false,
-      ),
+      ).then((ok) {
+        if (!ok && !_ses.disposed) {
+          _prefs.sidebarOpen = _folio.sidebarOpenNotifier.value =
+              _prefs.settings.sidebarOpen;
+        }
+      }),
     );
   }
 
@@ -836,10 +859,12 @@ extension SettingsControllerFacade on FolioController {
       settingsController.settingsProjection;
   Future<void> refreshSettingsProjection() =>
       settingsController.refreshSettingsProjection();
-  Future<bool> applySettingMutation(
-    EngineSettingMutation mutation, {
-    bool quiet = false,
-  }) => settingsController.applySettingMutation(mutation, quiet: quiet);
+  void previewCustomAccentHex(String hex) =>
+      settingsController.previewCustomAccentHex(hex);
+  void previewCustomThemeOverrides(BistreCustomThemeOverrides next) =>
+      settingsController.previewCustomThemeOverrides(next);
+  Future<void> rehydrateAfterDatabaseRestore() =>
+      settingsController.rehydrateAfterDatabaseRestore();
   Future<bool> exportSettingsToFile(
     String filePath, {
     bool notifySuccess = true,
@@ -863,8 +888,6 @@ extension SettingsControllerFacade on FolioController {
       settingsController.setMediaOptions(next);
   Future<void> toggleDisabledThinkingLevel(String levelKey) =>
       settingsController.toggleDisabledThinkingLevel(levelKey);
-  Future<void> saveUiPrefs(UiDisplayPrefs next, {bool quiet = false}) =>
-      settingsController.saveUiPrefs(next, quiet: quiet);
   Future<void> setReasoningEffort(String effort) =>
       settingsController.setReasoningEffort(effort);
   Future<void> setTermuxBridgeEnabled(bool enabled) =>

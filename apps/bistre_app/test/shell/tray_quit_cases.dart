@@ -5,6 +5,7 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/settings_projection_stub.dart';
 import '../support/shell_harness.dart';
 
 void registerTrayQuitTests() {
@@ -26,10 +27,13 @@ void registerTrayQuitTests() {
         timeline.add('deleteThread:${call.arg(0)}');
         gw.threads.removeWhere((t) => t.id == call.arg(0));
       });
-      gw.on<EngineSettings>('saveSettings', (call) async {
+      gw.on<EngineSettingMutationResult>('applySettingMutation', (call) async {
         await saveSettingsGate.future;
-        timeline.add('saveSettings');
-        return gw.settings = call.arg(0)! as EngineSettings;
+        timeline.add('applySettingMutation');
+        return applyStubSettingMutation(
+          gw,
+          call.arg(0)! as EngineSettingMutation,
+        );
       });
       gw.on<void>('shutdown', (_) {
         timeline.add('shutdown');
@@ -58,7 +62,7 @@ void registerTrayQuitTests() {
 
       expect(gw.callsTo('saveDraft'), isEmpty);
       expect(gw.callsTo('deleteThread'), hasLength(1));
-      expect(gw.callsTo('saveSettings'), hasLength(1));
+      expect(gw.callsTo('applySettingMutation'), hasLength(1));
       expect(gw.callsTo('shutdown'), isEmpty);
 
       gw.emit(const WindowActionRequestedEvent(action: 'quit'));
@@ -78,7 +82,7 @@ void registerTrayQuitTests() {
         contains('saveDraft:${active.id}:unsaved tray quit draft'),
       );
       expect(timeline, contains('deleteThread:${deleted.id}'));
-      expect(timeline, contains('saveSettings'));
+      expect(timeline, contains('applySettingMutation'));
       expect(gw.callsTo('shutdown').length, 1);
 
       if (Platform.isLinux) {
@@ -92,7 +96,7 @@ void registerTrayQuitTests() {
           timeline.indexOf('deleteThread:${deleted.id}'),
           lessThan(quitIdx),
         );
-        expect(timeline.indexOf('saveSettings'), lessThan(quitIdx));
+        expect(timeline.indexOf('applySettingMutation'), lessThan(quitIdx));
         expect(timeline.indexOf('shutdown'), lessThan(quitIdx));
       }
     },

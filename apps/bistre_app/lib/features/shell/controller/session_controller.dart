@@ -622,8 +622,8 @@ class SessionController {
 
   Future<void> setAndroidKeepReadyInBackground(bool enabled) async {
     _ses.chatState.androidKeepReadyInBackground = enabled;
-    await _folio.updateSettings(
-      _prefs.settings.copyWith(androidKeepReady: enabled),
+    await _folio.applySettingMutation(
+      EngineSettingMutation.boolValue('android_keep_ready', enabled),
     );
     if (enabled &&
         BistrePowerGuardHost.isAndroid &&
