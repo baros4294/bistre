@@ -229,3 +229,150 @@ fn diff_display_frames_patches_only_changed_blocks() {
         Some(DisplayFrameOp::Patch { id, .. }) if id == "b:1"
     ));
 }
+
+#[cfg(feature = "markdown")]
+#[test]
+fn markdown_frame_preserves_tex_in_code_spans_and_tilde_fences() {
+    let md = concat!(
+        "Run `grep '\\(foo\\)'` and `\\[bar\\]` or `` `\\(baz\\)` and \\[qux\\] `` now.\n\n",
+        "```sh\necho '\\(tick_inline\\)'\necho '\\[tick_display\\]'\n```\n\n",
+        "~~~sh\necho '\\(tilde_inline\\)'\necho '\\[tilde_display\\]'\n~~~\n\n",
+        "Prose \\(a + b\\) and existing $e = mc^2$.\n\n",
+        "\\[c^2 + d^2\\]\n"
+    );
+    let frame = project_markdown_display_frame(md, false);
+
+    let first_codes: Vec<&str> = match frame.blocks.first().map(|b| &b.kind) {
+        Some(DisplayBlockKind::Paragraph { runs, .. }) => runs
+            .iter()
+            .filter(|r| r.kind == DisplayRunKind::Code)
+            .map(|r| r.text.as_str())
+            .collect(),
+        _ => Vec::new(),
+    };
+    assert_eq!(
+        first_codes,
+        vec![r"grep '\(foo\)'", r"\[bar\]", r"`\(baz\)` and \[qux\]",]
+    );
+
+    let code_blocks: Vec<&str> = frame
+        .blocks
+        .iter()
+        .filter_map(|b| match &b.kind {
+            DisplayBlockKind::CodeBlock { code, .. } => Some(code.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(code_blocks.len(), 2);
+    assert!(
+        code_blocks
+            .first()
+            .is_some_and(|c| c.contains(r"\(tick_inline\)"))
+    );
+    assert!(
+        code_blocks
+            .first()
+            .is_some_and(|c| c.contains(r"\[tick_display\]"))
+    );
+    assert!(
+        code_blocks
+            .get(1)
+            .is_some_and(|c| c.contains(r"\(tilde_inline\)"))
+    );
+    assert!(
+        code_blocks
+            .get(1)
+            .is_some_and(|c| c.contains(r"\[tilde_display\]"))
+    );
+
+    let inline_latex: Vec<&str> = frame
+        .blocks
+        .iter()
+        .flat_map(|b| match &b.kind {
+            DisplayBlockKind::Paragraph { runs, .. } => runs
+                .iter()
+                .filter(|r| r.kind == DisplayRunKind::Latex)
+                .map(|r| r.text.as_str())
+                .collect::<Vec<_>>(),
+            _ => Vec::new(),
+        })
+        .collect();
+    assert_eq!(inline_latex, vec!["a + b", "e = mc^2"]);
+
+    let display_latex: Vec<&str> = frame
+        .blocks
+        .iter()
+        .filter_map(|b| match &b.kind {
+            DisplayBlockKind::Latex { expression } => Some(expression.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(display_latex, vec!["c^2 + d^2"]);
+}
+
+#[cfg(feature = "markdown")]
+#[test]
+fn normalize_tex_isolates_unclosed_backticks_and_escaped_backticks() {
+    let md = "Unclosed `backtick here\n\nNext paragraph \\(x + 1\\) and \\`\\(y\\)\\`.";
+    let normalized = markdown::normalize_tex_delimiters(md);
+    assert!(normalized.contains("$x + 1$"));
+    assert!(normalized.contains("$y$"));
+
+    let mut pathological = String::new();
+    for i in 1..=120 {
+        for _ in 0..i {
+            pathological.push('`');
+        }
+        pathological.push_str(" a ");
+    }
+    pathological.push_str(r"\(z\)");
+    assert!(markdown::normalize_tex_delimiters(&pathological).ends_with("$z$"));
+}
+
+#[cfg(feature = "markdown")]
+#[test]
+fn bare_url_trimming_strips_punctuation_and_preserves_balanced_delimiters() {
+    let md = concat!(
+        "Check https://example.com/a. Also https://example.com/b, ",
+        "https://example.com/c: https://example.com/d; ",
+        "https://example.com/e! https://example.com/f? ",
+        "\"https://example.com/g\" ",
+        "(https://en.wikipedia.org/wiki/Rust_(programming_language)). ",
+        "[https://example.com/arr[0]]. ",
+        "Scheme-only https://."
+    );
+    let frame = project_markdown_display_frame(md, false);
+    let links: Vec<&str> = match frame.blocks.first().map(|b| &b.kind) {
+        Some(DisplayBlockKind::Paragraph { runs, .. }) => runs
+            .iter()
+            .filter(|r| r.kind == DisplayRunKind::Link)
+            .filter_map(|r| r.url.as_deref())
+            .collect(),
+        _ => Vec::new(),
+    };
+    assert_eq!(
+        links,
+        vec![
+            "https://example.com/a",
+            "https://example.com/b",
+            "https://example.com/c",
+            "https://example.com/d",
+            "https://example.com/e",
+            "https://example.com/f",
+            "https://example.com/g",
+            "https://en.wikipedia.org/wiki/Rust_(programming_language)",
+            "https://example.com/arr[0]",
+        ]
+    );
+}
+
+#[cfg(feature = "markdown")]
+#[test]
+fn untitled_details_emits_empty_summary_for_ui_localization() {
+    let md = "<details>\n\nHidden body.\n\n</details>";
+    let frame = project_markdown_display_frame(md, false);
+    assert!(matches!(
+        frame.blocks.first().map(|b| &b.kind),
+        Some(DisplayBlockKind::Details { summary, blocks }) if summary.is_empty() && blocks.len() == 1
+    ));
+}
