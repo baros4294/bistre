@@ -8,6 +8,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import 'composer_phone_controls.dart';
+import 'composer_popover_anchor.dart';
 
 /// All slider thinking levels in ascending order (stored keys parsed by `ReasoningEffort::parse`).
 const List<(String, L10nKey)> kThinkingSliderStops = <(String, L10nKey)>[
@@ -270,6 +271,7 @@ class _ThinkingControlState extends State<ThinkingControl> {
     final label = thinkingDisplayLabel(l10n, widget.value);
     return BistreAnchoredPopover(
       anchorContext: this.context,
+      verticalAnchorContext: ComposerPopoverAnchorScope.maybeOf(this.context),
       link: _link,
       onDismiss: _popover.hide,
       preferredWidth: 332,

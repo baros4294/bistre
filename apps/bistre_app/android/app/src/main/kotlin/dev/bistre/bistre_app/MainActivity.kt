@@ -35,9 +35,9 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.Locale
 import java.util.UUID
-import java.util.concurrent.Callable
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Thrown when `rustls-platform-verifier` Android JNI initialization fails ( fail-closed). */
@@ -75,7 +75,7 @@ class MainActivity : FlutterActivity() {
     )
 
     private var audioPlayer: AndroidAudioPlayer? = null
-    private var prewarmedBootstrap: Future<BootstrapPrewarmResult>? = null
+    private var prewarmedBootstrap: CompletableFuture<BootstrapPrewarmResult>? = null
     private var firstFrameDrawCompleted: Boolean = false
     private var pendingFirstFrameResult: MethodChannel.Result? = null
     private var deferredMaintenanceIdleHandler: MessageQueue.IdleHandler? = null
@@ -258,14 +258,24 @@ class MainActivity : FlutterActivity() {
     private fun startCreatePrewarm() {
         if (prewarmedBootstrap != null || lifecycleCoordinator.isDestroyed) return
         val appContext = applicationContext
-        prewarmedBootstrap = lifecycleCoordinator.submitIo(Callable {
+        val nativeLibFuture = lifecycleCoordinator.supplyIoAsync {
             runCatching { loadNativeLibraryIfNeeded() }.onFailure { err ->
                 Log.w("Bistre", "native library prewarm skipped: ${err.javaClass.simpleName}")
             }
+        } ?: return
+        val credentialsFuture = lifecycleCoordinator.supplyIoAsync {
             val vaultKey = runCatching { VaultKeyStore.obtainDataKey(appContext) }
             val dataDir = File(appContext.filesDir, "bistre_data").apply { mkdirs() }.absolutePath
             BootstrapPrewarmResult(dataDir = dataDir, vaultKey = vaultKey)
-        })
+        } ?: run {
+            nativeLibFuture.cancel(false)
+            return
+        }
+        prewarmedBootstrap = nativeLibFuture.thenCombine(credentialsFuture) { _, bundle -> bundle }
+    }
+
+    internal fun awaitPrewarmForTest(timeoutMs: Long = 3_000L) {
+        prewarmedBootstrap?.get(timeoutMs, TimeUnit.MILLISECONDS)
     }
 
     override fun onFlutterUiDisplayed() {
@@ -282,19 +292,31 @@ class MainActivity : FlutterActivity() {
     private fun dispatchBootstrapReady() {
         val pending = prewarmedBootstrap
         prewarmedBootstrap = null
-        if (pending != null && pending.isDone) {
-            val bundle = runCatching { pending.get() }.getOrNull()
+        if (pending == null) {
+            val appContext = applicationContext
+            lifecycleCoordinator.executeIo {
+                val vaultKey = runCatching { VaultKeyStore.obtainDataKey(appContext) }
+                val dataDir = File(appContext.filesDir, "bistre_data").apply { mkdirs() }.absolutePath
+                val bundle = BootstrapPrewarmResult(dataDir = dataDir, vaultKey = vaultKey)
+                lifecycleCoordinator.postMain {
+                    deliverBootstrapReadyOnMain(bundle)
+                }
+            }
+            return
+        }
+        if (pending.isDone) {
+            val bundle = if (pending.isCancelled || pending.isCompletedExceptionally) {
+                null
+            } else {
+                pending.getNow(null)
+            }
             deliverBootstrapReadyOnMain(bundle)
             return
         }
-        val appContext = applicationContext
-        lifecycleCoordinator.executeIo {
-            val bundle = if (pending != null) {
-                runCatching { pending.get() }.getOrNull()
-            } else {
-                val vaultKey = runCatching { VaultKeyStore.obtainDataKey(appContext) }
-                val dataDir = File(appContext.filesDir, "bistre_data").apply { mkdirs() }.absolutePath
-                BootstrapPrewarmResult(dataDir = dataDir, vaultKey = vaultKey)
+        pending.whenComplete { bundle, _ ->
+            if (lifecycleCoordinator.isDestroyed) {
+                bundle?.vaultKey?.getOrNull()?.fill(0)
+                return@whenComplete
             }
             lifecycleCoordinator.postMain {
                 deliverBootstrapReadyOnMain(bundle)
@@ -739,17 +761,26 @@ class MainActivity : FlutterActivity() {
                 "obtainDataKey" -> {
                     val pending = prewarmedBootstrap
                     prewarmedBootstrap = null
-                    val appContext = applicationContext
-                    lifecycleCoordinator.executeIo {
-                        val key = if (pending != null) {
-                            runCatching { pending.get().vaultKey }.getOrElse { Result.failure(it) }
-                        } else {
-                            runCatching {
-                                VaultKeyStore.obtainDataKey(appContext)
+                    if (pending != null) {
+                        pending.whenComplete { bundle, err ->
+                            val key = when {
+                                bundle != null -> bundle.vaultKey
+                                err != null -> Result.failure(err)
+                                else -> Result.failure(IllegalStateException("Bootstrap prewarm cancelled"))
+                            }
+                            lifecycleCoordinator.postMain {
+                                deliverVaultKeyResult(result, key)
                             }
                         }
-                        lifecycleCoordinator.postMain {
-                            deliverVaultKeyResult(result, key)
+                    } else {
+                        val appContext = applicationContext
+                        lifecycleCoordinator.executeIo {
+                            val key = runCatching {
+                                VaultKeyStore.obtainDataKey(appContext)
+                            }
+                            lifecycleCoordinator.postMain {
+                                deliverVaultKeyResult(result, key)
+                            }
                         }
                     }
                 }
@@ -1240,10 +1271,13 @@ class MainActivity : FlutterActivity() {
         val pendingBootstrap = prewarmedBootstrap
         prewarmedBootstrap = null
         if (pendingBootstrap != null) {
-            if (pendingBootstrap.isDone && !pendingBootstrap.isCancelled) {
-                runCatching { pendingBootstrap.get().vaultKey.getOrNull()?.fill(0) }
+            if (pendingBootstrap.isDone && !pendingBootstrap.isCancelled && !pendingBootstrap.isCompletedExceptionally) {
+                pendingBootstrap.getNow(null)?.vaultKey?.getOrNull()?.fill(0)
             } else {
                 pendingBootstrap.cancel(false)
+                pendingBootstrap.whenComplete { bundle, _ ->
+                    bundle?.vaultKey?.getOrNull()?.fill(0)
+                }
             }
         }
         deferredMaintenanceIdleHandler?.let {

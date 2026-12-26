@@ -451,7 +451,10 @@ void main() {
       'thread_id': 't1',
       'thread_title': 'Chat',
       'role': 'user',
-      'snippet': '[hello]',
+      'snippet': 'hello world',
+      'highlight_ranges': [
+        {'start': 0, 'end': 5},
+      ],
       'created_at_ms': 10,
     });
     final run = EngineAgentRun.fromJson({
@@ -481,6 +484,7 @@ void main() {
       'on_ac_power': true,
       'active_run_count': 1,
     });
+    expect(hit.highlightRanges, const [(start: 0, end: 5)]);
     expect(
       (
         hit.snippet,
@@ -489,7 +493,7 @@ void main() {
         steer.status,
         power.activeRunCount,
       ),
-      ('[hello]', true, true, 'pending', 1),
+      ('hello world', true, true, 'pending', 1),
     );
   });
 }

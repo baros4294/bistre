@@ -8,8 +8,10 @@ use bistre_crypto::fs_confinement::{is_path_reparse_or_symlink, normalize_window
 use bistre_storage::StorageHandle;
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
-use serde_json::Value;
 
+use crate::catalog::settings_import_guard::{
+    UI_PREF_EXTERNAL_USER_DIRS_ENABLED, read_ui_pref_bool,
+};
 use crate::tools::glob::GlobMatcher;
 use crate::tools::secret_paths::is_forbidden_secret_path;
 use crate::tools::skills::{
@@ -62,24 +64,7 @@ pub fn external_user_dirs_enabled(storage: &StorageHandle) -> bool {
             return false;
         }
     }
-    let raw = match storage.get_kv_meta("settings.ui_prefs") {
-        Ok(Some(raw)) => raw,
-        Ok(None) => return false,
-        Err(err) => {
-            tracing::warn!(key = err.key.as_key(), "ui_prefs unreadable");
-            return false;
-        }
-    };
-    match serde_json::from_str::<Value>(&raw) {
-        Ok(v) => v
-            .get("externalUserDirsEnabled")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
-        Err(err) => {
-            tracing::warn!(%err, "ui_prefs json unreadable");
-            false
-        }
-    }
+    read_ui_pref_bool(storage, UI_PREF_EXTERNAL_USER_DIRS_ENABLED)
 }
 
 /// Resolves the current user's home directory from `HOME` (Unix) or `USERPROFILE` (Windows).
