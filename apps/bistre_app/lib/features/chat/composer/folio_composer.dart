@@ -21,6 +21,7 @@ import 'composer_folder_button.dart';
 import 'composer_model_pill.dart';
 import 'composer_notice.dart';
 import 'composer_phone_controls.dart';
+import 'composer_popover_anchor.dart';
 import 'composer_prompt_session.dart';
 import 'composer_slash_commands.dart' show canApplyAsyncComposerInsert;
 import 'composer_tools_control.dart';
@@ -57,6 +58,7 @@ class _FolioComposerState extends State<FolioComposer> {
   final _textController = TextEditingController();
   final _promptHostKey = GlobalKey<ComposerPromptHostState>();
   final _compactFieldKey = GlobalKey();
+  final _sheetKey = GlobalKey(debugLabel: 'composer_sheet');
   late final _contentInsertion = ContentInsertionConfiguration(
     allowedMimeTypes: kComposerInsertedImageMimeTypes,
     onContentInserted: (c) {
@@ -756,14 +758,18 @@ class _FolioComposerState extends State<FolioComposer> {
         ),
       ],
     ]);
-    final sheet = ListenableBuilder(
-      listenable: widget.focusNode,
-      builder: (_, child) => bistreComposerSheet(
-        theme,
-        focused: widget.focusNode.hasFocus,
-        child: child!,
+    final sheet = ComposerPopoverAnchorScope(
+      sheetKey: _sheetKey,
+      child: ListenableBuilder(
+        listenable: widget.focusNode,
+        builder: (_, child) => bistreComposerSheet(
+          theme,
+          key: _sheetKey,
+          focused: widget.focusNode.hasFocus,
+          child: child!,
+        ),
+        child: sheetBody,
       ),
-      child: sheetBody,
     );
     final short = isCompactHeight(context);
     return ComposerPromptHost(

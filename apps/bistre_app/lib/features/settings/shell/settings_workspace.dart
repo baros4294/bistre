@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
@@ -140,17 +141,22 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
         child: LayoutBuilder(
           builder: (context, constraints) {
             final isWide =
+                constraints.maxWidth >= BistreBreakpoints.inspectorDock ||
                 (constraints.maxWidth / textScaleOf(context)) >=
-                BistreBreakpoints.phone;
+                    BistreBreakpoints.phone;
             wideLayout = isWide;
             if (!isWide) return buildMobile(context);
+            final navWidth = math.min(
+              textScaledWidth(context, 256),
+              math.min(268.0, constraints.maxWidth * 0.36),
+            );
             return bistreColumn([
               _buildTopBar(theme, l10n, ctrl),
               const FolioDivider(),
               bistreRow(
                 [
                   SizedBox(
-                    width: textScaledWidth(context, 256),
+                    width: navWidth,
                     child: ColoredBox(
                       color: theme.bgSurface.withValues(
                         alpha: theme.isDark ? 0.55 : 0.65,

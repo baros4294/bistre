@@ -133,15 +133,23 @@ void registerSearchUnicodeHighlightTests() {
           addTearDown(ctrl.dispose);
           await ctrl.lifecycleController.bootstrap('memory');
           const theme = BistreThemeData.warmSepia;
-          const hits = <(String, String, String)>[
-            ('\u0130stanbul ferry terminal', 'terminal', 'terminal'),
-            ('Alte STRA\u1E9EE 42', 'strasse', 'STRA\u1E9EE'),
+          const hits = <(String, List<EngineSearchHighlightRange>, String)>[
+            (
+              '\u0130stanbul ferry terminal',
+              [(start: 15, end: 23)],
+              'terminal',
+            ),
+            ('Alte STRA\u1E9EE 42', [(start: 5, end: 11)], 'STRA\u1E9EE'),
             (
               '\u039B\u038C\u0393\u039F\u03A3 \u03C4\u03B5\u03BB\u03BF\u03C2',
-              '\u03BB\u03CC\u03B3\u03BF\u03C2',
+              [(start: 0, end: 5)],
               '\u039B\u038C\u0393\u039F\u03A3',
             ),
-            ('\u{1F525} \u0130stanbul \u{1F680}', '\u{1F680}', '\u{1F680}'),
+            (
+              '\u{1F525} \u0130stanbul \u{1F680}',
+              [(start: 12, end: 14), (start: 99, end: 120)],
+              '\u{1F680}',
+            ),
           ];
 
           await pumpFresh(
@@ -159,11 +167,11 @@ void registerSearchUnicodeHighlightTests() {
                       threadTitle: 'Unicode Thread $i',
                       role: 'assistant',
                       snippet: hits[i].$1,
+                      highlightRanges: hits[i].$2,
                       createdAtMs: 1710411660000,
                     ),
                     isSelected: i == 0,
                     use24Hour: false,
-                    query: hits[i].$2,
                     onHoverEnter: () {},
                     onTap: () {},
                   ),
@@ -200,6 +208,7 @@ void registerSearchUnicodeHighlightTests() {
             threadTitle: title,
             role: 'assistant',
             snippet: 'How should we keep \u0130stanbul WAL checkpoints fast?',
+            highlightRanges: const [(start: 28, end: 31)],
             createdAtMs: DateTime(2026, 3, 14, 10, 21).millisecondsSinceEpoch,
           );
 
@@ -214,7 +223,6 @@ void registerSearchUnicodeHighlightTests() {
                   hit: hit,
                   isSelected: true,
                   use24Hour: false,
-                  query: 'WAL',
                   onHoverEnter: () {},
                   onTap: () {},
                 ),
@@ -258,11 +266,11 @@ void registerSearchUnicodeHighlightTests() {
                 threadTitle: 'SQLite WAL',
                 role: 'assistant',
                 snippet: 'Clean WAL Pattern \u00B7 Use wal_checkpoint.',
+                highlightRanges: [(start: 6, end: 9), (start: 24, end: 27)],
                 createdAtMs: 1710411660000,
               ),
               isSelected: true,
               use24Hour: false,
-              query: 'WAL',
               onHoverEnter: () {},
               onTap: () {},
             ),

@@ -117,6 +117,6 @@ pub(crate) fn search_nodes_by_scan(
     limit: i64,
 ) -> BistreResult<Vec<SearchHit>> {
     let q = build_scan_query(terms, thread_id, filter, limit);
-    let needle = terms.first().map_or_else(String::new, |t| t.to_lowercase());
-    q.query(conn, |r| map_search_hit(r, &needle, false))
+    let terms_lower: Vec<String> = terms.iter().map(|t| t.to_lowercase()).collect();
+    q.query(conn, |r| map_search_hit(r, &terms_lower))
 }

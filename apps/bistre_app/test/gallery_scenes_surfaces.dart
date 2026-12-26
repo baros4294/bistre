@@ -274,6 +274,7 @@ void seedGallerySearchHits(GalleryGateway gw) {
         workspaceId: 'ws',
         role: 'user',
         snippet: 'How should we keep SQLite WAL checkpoints fast without blocking UI reads?',
+        highlightRanges: const [(start: 26, end: 29)],
         createdAtMs: now - 500000,
       ),
       EngineSearchHit(
@@ -283,6 +284,7 @@ void seedGallerySearchHits(GalleryGateway gw) {
         workspaceId: 'ws',
         role: 'assistant',
         snippet: 'Clean Single-Writer WAL Pattern \u00B7 Isolating writes on one actor thread eliminates write-write SQLITE_BUSY while readers run concurrently: Writer: One thread owning the READ_WRITE handle with PRAGMA synchronous = NORMAL.',
+        highlightRanges: const [(start: 20, end: 23)],
         createdAtMs: now - 300000,
       ),
       EngineSearchHit(
@@ -292,9 +294,9 @@ void seedGallerySearchHits(GalleryGateway gw) {
         workspaceId: 'ws',
         role: 'assistant',
         snippet:
-            'Pure-Widgets & Rust Core Budgets \u00B7 '
-            r'Frame budget scales cleanly with token throughput $\tau$ and batching interval $\Delta t = 16\text{ms}$: '
-            r'$$ T_{\text{frame}} = \frac{C_{\text{layout}} + C_{\text{paint}}}{\sqrt{N_{\text{slivers}}}} $$',
+            '...Daemon | Rust Tokio | <= 30 MB | | Storage | SQLite WAL | p95 <= 15 ms | \u00B7 '
+            'Frame budget scales with \u03C4 and \u0394 t = 16ms: T_frame = C_layout + C_paint / sqrt(N_slivers)...',
+        highlightRanges: const [(start: 55, end: 58)],
         createdAtMs: now - 430000000,
       ),
     ],
