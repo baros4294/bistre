@@ -178,6 +178,7 @@ class SettingsEntityTile extends StatelessWidget {
   Widget _buildRow(BistreThemeData theme) {
     final strong = selected || cardRow;
     return bistreRow([
+      if (!cardRow && selected) const RubricMark.bar(height: 16),
       leading,
       const SizedBox(width: 10),
       bistreColumn([

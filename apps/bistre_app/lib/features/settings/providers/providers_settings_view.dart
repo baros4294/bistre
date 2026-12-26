@@ -493,7 +493,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
       FolioSurface(
         tone: FolioTone.elevated,
         padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-        borderRadius: BistreRadius.r12,
+        borderRadius: BistreRadius.r14,
         boxShadow: theme.cardShadow,
         child: LayoutBuilder(
           builder: (context, cardBox) {
@@ -507,6 +507,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
                         SettingsPageHeader(
                           title: p.name,
                           role: InkTextRole.titleMedium,
+                          fontWeight: FontWeight.w600,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),

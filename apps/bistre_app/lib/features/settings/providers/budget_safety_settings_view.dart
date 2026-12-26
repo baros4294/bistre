@@ -271,6 +271,7 @@ class BudgetTodaySpendCard extends StatelessWidget {
               SettingsPageHeader(
                 title: l10n.t(L10nKey.settingsBudgetTodaySpend),
                 role: InkTextRole.titleMedium,
+                fontWeight: FontWeight.w600,
               ).flexible,
             ], spacing: 8),
             WaxSealBadge(
