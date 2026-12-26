@@ -36,7 +36,11 @@ pub(super) struct TurnBuildCtx<'a> {
 /// tail into a flat, deterministic [`RenderProjection`] ready for virtualized UI rendering.
 #[must_use]
 pub fn project_thread_render_rows(input: &RenderProjectionInput<'_>) -> RenderProjection {
-    let branch = resolve_visible_branch(input.nodes, &input.request.selected_children);
+    let branch = resolve_visible_branch(
+        input.nodes,
+        &input.request.selected_children,
+        input.has_earlier,
+    );
     let metas: Vec<ParsedNodeMeta> = branch.nodes.iter().map(|n| parse_node_meta(n)).collect();
     let excluded: HashSet<&str> = input.excluded_node_ids.iter().map(String::as_str).collect();
     let pinned_replies: HashSet<&str> = input.pinned_reply_ids.iter().map(String::as_str).collect();
@@ -89,7 +93,7 @@ pub fn project_thread_render_rows(input: &RenderProjectionInput<'_>) -> RenderPr
         i += 1;
     }
 
-    if input.request.is_streaming {
+    if input.request.is_streaming && input.request.before_node_id.is_none() {
         rows.push(build_streaming_row(
             input.request,
             &trailing_steps,
@@ -121,12 +125,31 @@ pub fn project_thread_render_rows(input: &RenderProjectionInput<'_>) -> RenderPr
         trailing_live_steps: trailing_steps,
         trailing_duration_ms,
         trailing_has_signature: trailing_has_sig,
+        has_earlier: input.has_earlier,
+        oldest_node_id: input.nodes.first().map(|n| n.id.clone()),
     }
+}
+
+fn top_loaded_ancestor<'a>(nodes: &'a [NodeRecord]) -> Option<&'a str> {
+    let last = nodes.last()?;
+    let by_id: BTreeMap<&str, &'a NodeRecord> = nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+    let mut current = last;
+    for _ in 0..nodes.len() {
+        let Some(parent_id) = current.parent_id.as_deref() else {
+            break;
+        };
+        let Some(&parent) = by_id.get(parent_id) else {
+            break;
+        };
+        current = parent;
+    }
+    Some(current.id.as_str())
 }
 
 fn resolve_visible_branch<'a>(
     nodes: &'a [NodeRecord],
     selected_children: &BTreeMap<String, usize>,
+    has_earlier: bool,
 ) -> VisibleBranch<'a> {
     if nodes.is_empty() {
         return VisibleBranch {
@@ -144,6 +167,7 @@ fn resolve_visible_branch<'a>(
             .unwrap_or(ROOT_PARENT_KEY);
         by_parent.entry(key).or_default().push(node);
     }
+    let newest_top = has_earlier.then(|| top_loaded_ancestor(nodes)).flatten();
     let mut result = Vec::new();
     let mut pagers = Vec::new();
     let mut visited = HashSet::new();
@@ -152,19 +176,29 @@ fn resolve_visible_branch<'a>(
         if siblings.is_empty() {
             break;
         }
-        let default_idx = siblings.len().saturating_sub(1);
+        let default_idx = if current_parent == ROOT_PARENT_KEY
+            && let Some(top_id) = newest_top
+        {
+            siblings
+                .iter()
+                .position(|n| n.id.as_str() == top_id)
+                .unwrap_or_else(|| siblings.len().saturating_sub(1))
+        } else {
+            siblings.len().saturating_sub(1)
+        };
         let chosen_idx = selected_children
             .get(current_parent)
             .copied()
             .unwrap_or(default_idx)
-            .min(default_idx);
+            .min(siblings.len().saturating_sub(1));
         let Some(&chosen) = siblings.get(chosen_idx) else {
             break;
         };
         if !visited.insert(chosen.id.as_str()) {
             break;
         }
-        let pager = (siblings.len() > 1).then(|| RenderBranchPager {
+        let is_synthetic_root = current_parent == ROOT_PARENT_KEY && has_earlier;
+        let pager = (siblings.len() > 1 && !is_synthetic_root).then(|| RenderBranchPager {
             parent_key: current_parent.to_owned(),
             index: u32::try_from(chosen_idx).unwrap_or(u32::MAX),
             total: u32::try_from(siblings.len()).unwrap_or(u32::MAX),

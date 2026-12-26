@@ -9,8 +9,6 @@ import 'engine_catalog_rpc.dart';
 import 'engine_events.dart';
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
-import 'engine_spend_records.dart';
-import 'engine_sync_records.dart';
 import 'vault_rpc_mixin.dart';
 
 export 'bistre_engine_gateway.dart';
@@ -18,8 +16,6 @@ export 'engine_catalog_rpc.dart';
 export 'engine_events.dart';
 export 'engine_harness_records.dart';
 export 'engine_records.dart';
-export 'engine_spend_records.dart';
-export 'engine_sync_records.dart';
 export 'engine_usage.dart';
 
 typedef _J = Map<String, Object?>;
@@ -28,8 +24,6 @@ typedef _J = Map<String, Object?>;
 /// `bistre_core::dispatch_engine_rpc`.
 class FrbBistreEngineGateway
     with
-        FrbSyncRpcMixin,
-        FrbSpendRpcMixin,
         FrbPromptRpcMixin,
         FrbModelCatalogRpcMixin,
         FrbSearchRpcMixin,
@@ -83,22 +77,23 @@ class FrbBistreEngineGateway
 
   @override
   Future<EngineHealth> init(String dataDir) async {
-    Future<AndroidVaultKeyResult>? preloadedKey;
+    AndroidVaultKeyResult? preloadedKey;
     if (!_libInitialized) {
-      preloadedKey = obtainAndroidVaultKey();
+      preloadedKey = await obtainAndroidVaultKey();
       try {
         ffi_api.BistreNativeBridge.ensureInitialized(libraryPath: _libraryPath);
       } catch (_) {
-        unawaited(
-          preloadedKey.then((r) {
-            if (r is AndroidVaultKeyReady) wipeVaultKeyBytes(r.bytes);
-          }, onError: (Object _) {}),
-        );
+        if (preloadedKey is AndroidVaultKeyReady) {
+          wipeVaultKeyBytes(preloadedKey.bytes);
+        }
         rethrow;
       }
       _libInitialized = true;
     }
-    return initRuntimeWithVaultKey(dataDir, preloadedKey: preloadedKey);
+    return initRuntimeWithVaultKey(
+      dataDir,
+      preloadedKey: preloadedKey == null ? null : Future.value(preloadedKey),
+    );
   }
 
   @override
@@ -172,59 +167,13 @@ class FrbBistreEngineGateway
   Future<List<EngineAssistant>> listAssistants() =>
       _list('list_assistants', EngineAssistant.fromJson);
   @override
-  Future<EngineAssistant> createAssistant({
-    required String name,
-    required String roleSubtitle,
-    required String systemPrompt,
-    required String defaultMode,
-    required String badgeCode,
-  }) => _obj('create_assistant', EngineAssistant.fromJson, [
-    name,
-    roleSubtitle,
-    systemPrompt,
-    _mode(defaultMode),
-    badgeCode,
-  ]);
+  Future<void> backupDatabase(String destPath) =>
+      _void('backup_database', [destPath]);
   @override
-  Future<EngineAssistant> updateAssistant({
-    required String assistantId,
-    String? name,
-    String? roleSubtitle,
-    String? systemPrompt,
-    String? defaultMode,
-    String? badgeCode,
-    String? iconSlug,
-    String? defaultProviderId,
-    String? defaultModelId,
-    int? temperatureMilli,
-    bool clearTemperature = false,
-    int? maxOutputTokens,
-    bool clearMaxOutputTokens = false,
-    int? topPMilli,
-    bool clearTopP = false,
-  }) => _obj('update_assistant', EngineAssistant.fromJson, [
-    assistantId,
-    _withClearables(
-      {
-        'name': name,
-        'role_subtitle': roleSubtitle,
-        'system_prompt': systemPrompt,
-        'default_mode': defaultMode == null ? null : _mode(defaultMode),
-        'badge_code': badgeCode,
-        'icon_slug': iconSlug,
-        'default_provider_id': defaultProviderId,
-        'default_model_id': defaultModelId,
-      },
-      [
-        ('temperature_milli', clearTemperature, temperatureMilli),
-        ('max_output_tokens', clearMaxOutputTokens, maxOutputTokens),
-        ('top_p_milli', clearTopP, topPMilli),
-      ],
-    ),
-  ]);
-
+  Future<EngineRestoreDatabaseResult> restoreDatabase(String srcPath) =>
+      _obj('restore_database', EngineRestoreDatabaseResult.fromJson, [srcPath]);
   @override
-  Future<void> deleteAssistant(String id) => _void('delete_assistant', [id]);
+  Future<int> getWalletDailySpendMicros() => _int('wallet_daily_spend_micros');
   @override
   Future<EngineThread> createThread(
     String title,

@@ -5,8 +5,6 @@ import 'engine_events.dart';
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
 import 'engine_render_projection.dart';
-import 'engine_spend_records.dart';
-import 'engine_sync_records.dart';
 import 'vault_rpc_mixin.dart';
 
 export 'engine_render_projection.dart';
@@ -330,31 +328,6 @@ abstract interface class EngineCatalogGateway
   Future<void> refreshPrices();
   Future<int?> modelContextTokens(String providerId, String model);
   Future<List<EngineAssistant>> listAssistants();
-  Future<EngineAssistant> createAssistant({
-    required String name,
-    required String roleSubtitle,
-    required String systemPrompt,
-    required String defaultMode,
-    required String badgeCode,
-  });
-  Future<EngineAssistant> updateAssistant({
-    required String assistantId,
-    String? name,
-    String? roleSubtitle,
-    String? systemPrompt,
-    String? defaultMode,
-    String? badgeCode,
-    String? iconSlug,
-    String? defaultProviderId,
-    String? defaultModelId,
-    int? temperatureMilli,
-    bool clearTemperature = false,
-    int? maxOutputTokens,
-    bool clearMaxOutputTokens = false,
-    int? topPMilli,
-    bool clearTopP = false,
-  });
-  Future<void> deleteAssistant(String assistantId);
   Future<int> moveThreadsToProjectBatch(
     List<String> threadIds,
     String? projectId,
@@ -365,21 +338,10 @@ abstract interface class EngineCatalogGateway
   Future<int> cleanUnusedStorageFiles();
   Future<void> backupDatabase(String destPath);
   Future<EngineRestoreDatabaseResult> restoreDatabase(String srcPath);
-  Future<EngineSyncConfig> getSyncConfig();
-  Future<EngineSyncConfig> saveSyncConfig(EngineSyncConfigInput input);
-  Future<EngineSyncTestResult> testSyncConnection();
-  Future<EngineSyncPushResult> pushSyncSnapshot({
-    String? passphrase,
-    bool forceOverwrite = false,
-  });
-  Future<EngineSyncPullResult> pullSyncSnapshot({String? passphrase});
   Future<void> requestDataWipe();
   Future<bool> cancelDataWipe();
   Future<bool> dataWipePending();
   Future<int> getWalletDailySpendMicros();
-  Future<List<EnginePurposeUsage>> getWalletUsageByPurpose(DateTime since);
-  Future<EngineWalletSpendBreakdown> getWalletSpendBreakdown(DateTime? since);
-  Future<String> exportWalletLedger(DateTime? since, String format);
   Future<EngineUpdateCheck> checkForUpdates({String? feedUrlOverride});
   Future<String> stageUpdate(String expectedVersion);
   Future<String> reinstallUpdate(String expectedVersion);

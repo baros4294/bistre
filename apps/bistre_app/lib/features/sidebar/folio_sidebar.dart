@@ -19,7 +19,7 @@ import 'folio_sidebar_sections.dart';
 
 /// Calm `268px` Warm Studio Atelier left rail:
 /// - Clean Brand header + `New chat` button + sidebar collapse
-/// - Clean 3-tab switch: `Assistants | Chats | Pinned`
+/// - Clean 2-tab switch: `Chats | Pinned`
 /// - Chats grouped by date (`Today`, `Yesterday`, `Previous 7 days`, `Older`)
 /// - Quiet single-row footer (`Settings` + Theme toggle): ZERO duplicate `Add API Key` CTAs!
 class FolioSidebar extends StatefulWidget {
@@ -118,7 +118,6 @@ class _FolioSidebarState extends State<FolioSidebar> {
       switch (ctrl.sidebarTab) {
         SidebarTab.chat => ctrl.filteredThreads,
         SidebarTab.pinned => ctrl.pinnedThreads,
-        SidebarTab.assistant => const <EngineThread>[],
       };
 
   @override
@@ -140,40 +139,39 @@ class _FolioSidebarState extends State<FolioSidebar> {
           child: bistreColumn([
             _buildBrandHeader(theme, l10n, ctrl),
             BistreSpacing.steb(12, 0, 12, 12).pad(_buildTabSwitch(ctrl, l10n)),
-            if (ctrl.sidebarTab != SidebarTab.assistant)
-              BistreSpacing.steb(12, 0, 12, 8).pad(
-                bistrePanel(
-                  theme.bgCanvas.withValues(alpha: theme.isDark ? 0.55 : 0.65),
-                  radius: BistreRadius.card,
-                  border: _filterFocused
-                      ? theme.accentBrass
-                      : theme.borderControl,
-                  borderWidth: _filterFocused ? 1.4 : 1,
-                  padding: BistreSpacing.xy(10, 6),
-                  child: bistreRow([
-                    BistreUiIcon.search.glyph(13, theme.inkMuted),
-                    const SizedBox(width: 8),
-                    QuillInput(
-                      controller: _filterController,
-                      focusNode: _filterFocus,
-                      placeholder: l10n.t(L10nKey.sidebarFilterPlaceholder),
-                      semanticsLabel: l10n.t(L10nKey.sidebarFilterPlaceholder),
-                      maxLines: 1,
-                      submitOnEnter: false,
-                      frameless: true,
-                      onSubmitted: () {},
-                      onChanged: ctrl.setSidebarFilter,
-                    ).exp,
-                    if (_hasFilter)
-                      bistreCloseButton(
-                        l10n.t(L10nKey.settingsClearSearch),
-                        _clearFilter,
-                        size: 12,
-                        dimension: 24,
-                      ),
-                  ], max: true),
-                ),
+            BistreSpacing.steb(12, 0, 12, 8).pad(
+              bistrePanel(
+                theme.bgCanvas.withValues(alpha: theme.isDark ? 0.55 : 0.65),
+                radius: BistreRadius.card,
+                border: _filterFocused
+                    ? theme.accentBrass
+                    : theme.borderControl,
+                borderWidth: _filterFocused ? 1.4 : 1,
+                padding: BistreSpacing.xy(10, 6),
+                child: bistreRow([
+                  BistreUiIcon.search.glyph(13, theme.inkMuted),
+                  const SizedBox(width: 8),
+                  QuillInput(
+                    controller: _filterController,
+                    focusNode: _filterFocus,
+                    placeholder: l10n.t(L10nKey.sidebarFilterPlaceholder),
+                    semanticsLabel: l10n.t(L10nKey.sidebarFilterPlaceholder),
+                    maxLines: 1,
+                    submitOnEnter: false,
+                    frameless: true,
+                    onSubmitted: () {},
+                    onChanged: ctrl.setSidebarFilter,
+                  ).exp,
+                  if (_hasFilter)
+                    bistreCloseButton(
+                      l10n.t(L10nKey.settingsClearSearch),
+                      _clearFilter,
+                      size: 12,
+                      dimension: 24,
+                    ),
+                ], max: true),
               ),
+            ),
             // Filter keystrokes rebuild only this list.
             ListenableBuilder(
               listenable: ctrl.sidebarList,
@@ -181,10 +179,6 @@ class _FolioSidebarState extends State<FolioSidebar> {
                 key: ValueKey<SidebarTab>(ctrl.sidebarTab),
                 fadeColor: theme.bgSurface,
                 child: switch (ctrl.sidebarTab) {
-                  SidebarTab.assistant => SingleChildScrollView(
-                    padding: kSidebarListPadding,
-                    child: _buildAssistantsList(theme, l10n, ctrl),
-                  ),
                   SidebarTab.chat => _buildGroupedChatsList(theme, l10n, ctrl),
                   SidebarTab.pinned => SidebarPinnedList(
                     ctrl: ctrl,
@@ -252,29 +246,6 @@ class _FolioSidebarState extends State<FolioSidebar> {
           ),
       ], max: true),
     );
-  }
-
-  Widget _buildAssistantsList(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    FolioController ctrl,
-  ) {
-    final canDelete = ctrl.assistants.length > 1;
-    return bistreColumn([
-      for (final assistant in ctrl.assistants)
-        AssistantListTile(
-          assistant: assistant,
-          isSelected: ctrl.activeAssistantId == assistant.id,
-          canDelete: canDelete,
-          onTap: () {
-            unawaited(ctrl.selectAssistant(assistant.id));
-            widget.onSelectThreadComplete();
-          },
-          onDelete: canDelete
-              ? () => unawaited(ctrl.deleteAssistant(assistant.id))
-              : null,
-        ),
-    ]);
   }
 
   Widget _buildGroupedChatsList(
@@ -404,7 +375,6 @@ class _FolioSidebarState extends State<FolioSidebar> {
     onSelected: ctrl.setSidebarTab,
     options: [
       for (final (tab, key) in const [
-        (SidebarTab.assistant, L10nKey.sidebarTabAssistant),
         (SidebarTab.chat, L10nKey.sidebarTabChat),
         (SidebarTab.pinned, L10nKey.sidebarTabPinned),
       ])

@@ -135,10 +135,6 @@ class GalleryGateway extends RecordingStubGateway {
     on<List<EngineMemoryEntry>>('listMemoryEntries', (_) => _kMemories);
     on<List<EngineSkillIndex>>('discoverSkills', (_) => _kSkills);
     on<List<EngineCronJob>>('listCronJobs', (_) => _kCron);
-    on<List<EnginePurposeUsage>>(
-      'getWalletUsageByPurpose',
-      (_) => _kPurposeUsage,
-    );
   }
 
   void _seedConversation(int nowMs) {
@@ -437,23 +433,6 @@ const _kCron = [
     name: 'Morning codebase digest',
     scheduleExpr: '0 9 * * *',
     prompt: 'Summarize overnight commits and open issues.',
-  ),
-];
-const _kPurposeUsage = [
-  EnginePurposeUsage(
-    purpose: EngineSpendPurpose.chat,
-    requests: 214,
-    costMicros: 18420000,
-  ),
-  EnginePurposeUsage(
-    purpose: EngineSpendPurpose.title,
-    requests: 31,
-    costMicros: 12000,
-  ),
-  EnginePurposeUsage(
-    purpose: EngineSpendPurpose.translation,
-    requests: 1,
-    costMicros: 3000,
   ),
 ];
 

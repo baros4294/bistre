@@ -5,6 +5,7 @@ import android.app.Activity
 import android.app.Application
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.job.JobScheduler
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -13,12 +14,8 @@ import android.content.pm.ServiceInfo
 import android.os.Bundle
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
-import androidx.work.ListenableWorker
-import androidx.work.WorkManager
-import androidx.work.testing.TestListenableWorkerBuilder
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
-import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -312,49 +309,52 @@ class TermuxServiceTest {
     }
 
     @Test
-    fun agentRecoveryWorkerRetriesBeforeCapAndSucceedsWhenAttached() {
+    fun agentRecoveryJobRetriesBeforeCapAndSucceedsWhenAttached() {
         val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val shadowNm = Shadows.shadowOf(nm)
+        val jobScheduler = app.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
         Shadows.shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         MainActivity.setActivePowerChannelForTest(null)
 
-        val initialWorker = TestListenableWorkerBuilder<AgentRecoveryWorker>(app)
-            .setRunAttemptCount(0)
-            .build()
-        assertEquals(ListenableWorker.Result.retry(), runBlocking { initialWorker.doWork() })
+        val service = Robolectric.buildService(AgentRecoveryJobService::class.java).create().get()
+        assertFalse(service.handleRecoveryAttempt(0))
+        val firstRetry = jobScheduler.allPendingJobs.single { it.id == AgentRecoveryJobService.JOB_ID }
+        assertEquals(1, firstRetry.extras.getInt(AgentRecoveryJobService.EXTRA_ATTEMPT, -1))
+        assertTrue(firstRetry.minLatencyMillis > 0L)
 
-        val lastRetryWorker = TestListenableWorkerBuilder<AgentRecoveryWorker>(app)
-            .setRunAttemptCount(AgentRecoveryWorker.MAX_RETRY_ATTEMPTS - 1)
-            .build()
-        assertEquals(ListenableWorker.Result.retry(), runBlocking { lastRetryWorker.doWork() })
-        assertEquals(null, shadowNm.getNotification(AgentRecoveryWorker.PAUSED_NOTIFICATION_ID))
+        assertFalse(service.handleRecoveryAttempt(AgentRecoveryJobService.MAX_RETRY_ATTEMPTS - 1))
+        val lastRetry = jobScheduler.allPendingJobs.single { it.id == AgentRecoveryJobService.JOB_ID }
+        assertEquals(
+            AgentRecoveryJobService.MAX_RETRY_ATTEMPTS,
+            lastRetry.extras.getInt(AgentRecoveryJobService.EXTRA_ATTEMPT, -1),
+        )
+        assertEquals(null, shadowNm.getNotification(AgentRecoveryJobService.PAUSED_NOTIFICATION_ID))
 
+        jobScheduler.cancelAll()
         val dummyMessenger = Proxy.newProxyInstance(
             BinaryMessenger::class.java.classLoader,
             arrayOf(BinaryMessenger::class.java),
         ) { _, _, _ -> null } as BinaryMessenger
         MainActivity.setActivePowerChannelForTest(MethodChannel(dummyMessenger, "dev.bistre.app/power_guard"))
 
-        val workerWhenAttached = TestListenableWorkerBuilder<AgentRecoveryWorker>(app)
-            .setRunAttemptCount(AgentRecoveryWorker.MAX_RETRY_ATTEMPTS)
-            .build()
-        assertEquals(ListenableWorker.Result.success(), runBlocking { workerWhenAttached.doWork() })
-        assertEquals(null, shadowNm.getNotification(AgentRecoveryWorker.PAUSED_NOTIFICATION_ID))
+        assertTrue(service.handleRecoveryAttempt(AgentRecoveryJobService.MAX_RETRY_ATTEMPTS))
+        assertTrue(jobScheduler.allPendingJobs.isEmpty())
+        assertEquals(null, shadowNm.getNotification(AgentRecoveryJobService.PAUSED_NOTIFICATION_ID))
     }
 
     @Test
-    fun agentRecoveryWorkerPostsResumeNotificationAtRetryCapWhenDetached() {
+    fun agentRecoveryJobPostsResumeNotificationAtRetryCapWhenDetached() {
         val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val shadowNm = Shadows.shadowOf(nm)
+        val jobScheduler = app.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
         Shadows.shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         MainActivity.setActivePowerChannelForTest(null)
 
-        val cappedWorker = TestListenableWorkerBuilder<AgentRecoveryWorker>(app)
-            .setRunAttemptCount(AgentRecoveryWorker.MAX_RETRY_ATTEMPTS)
-            .build()
-        assertEquals(ListenableWorker.Result.success(), runBlocking { cappedWorker.doWork() })
+        val service = Robolectric.buildService(AgentRecoveryJobService::class.java).create().get()
+        assertTrue(service.handleRecoveryAttempt(AgentRecoveryJobService.MAX_RETRY_ATTEMPTS))
+        assertTrue(jobScheduler.allPendingJobs.isEmpty())
 
-        val notif = shadowNm.getNotification(AgentRecoveryWorker.PAUSED_NOTIFICATION_ID)
+        val notif = shadowNm.getNotification(AgentRecoveryJobService.PAUSED_NOTIFICATION_ID)
         assertNotNull("Expected paused-run notification at retry cap", notif)
         assertEquals(BistreAgentService.COMPLETION_CHANNEL_ID, notif.channelId)
         assertEquals(
@@ -367,34 +367,35 @@ class TermuxServiceTest {
     }
 
     @Test
-    fun agentRecoveryWorkerCompletesCleanlyAtRetryCapWithoutNotificationPermission() {
+    fun agentRecoveryJobCompletesCleanlyAtRetryCapWithoutNotificationPermission() {
         val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val shadowNm = Shadows.shadowOf(nm)
         Shadows.shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
         MainActivity.setActivePowerChannelForTest(null)
 
-        val cappedWorker = TestListenableWorkerBuilder<AgentRecoveryWorker>(app)
-            .setRunAttemptCount(AgentRecoveryWorker.MAX_RETRY_ATTEMPTS)
-            .build()
-        assertEquals(ListenableWorker.Result.success(), runBlocking { cappedWorker.doWork() })
-        assertEquals(null, shadowNm.getNotification(AgentRecoveryWorker.PAUSED_NOTIFICATION_ID))
+        val service = Robolectric.buildService(AgentRecoveryJobService::class.java).create().get()
+        assertTrue(service.handleRecoveryAttempt(AgentRecoveryJobService.MAX_RETRY_ATTEMPTS))
+        assertEquals(null, shadowNm.getNotification(AgentRecoveryJobService.PAUSED_NOTIFICATION_ID))
     }
 
     @Test
-    fun agentRecoveryWorkerProvidesForegroundInfoForExpeditedWork() {
-        val worker = TestListenableWorkerBuilder<AgentRecoveryWorker>(app).build()
-        val fgInfo = runBlocking { worker.getForegroundInfo() }
-        assertEquals(BistreAgentService.RECOVERY_NOTIFICATION_ID, fgInfo.notificationId)
-        assertEquals(BistreAgentService.CHANNEL_ID, fgInfo.notification.channelId)
-        assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC, fgInfo.foregroundServiceType)
-
-        val sysFgService = app.packageManager.getServiceInfo(
-            ComponentName(app, "androidx.work.impl.foreground.SystemForegroundService"),
+    fun agentRecoveryJobServiceDeclaresBindJobServiceAndRemovesWorkManagerForegroundService() {
+        val jobServiceInfo = app.packageManager.getServiceInfo(
+            ComponentName(app, AgentRecoveryJobService::class.java),
             0,
         )
-        assertTrue(
-            "SystemForegroundService must declare FOREGROUND_SERVICE_TYPE_DATA_SYNC",
-            (sysFgService.foregroundServiceType and ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) != 0,
+        assertEquals("android.permission.BIND_JOB_SERVICE", jobServiceInfo.permission)
+        assertFalse(jobServiceInfo.exported)
+
+        val hasWorkManagerService = runCatching {
+            app.packageManager.getServiceInfo(
+                ComponentName(app, "androidx.work.impl.foreground.SystemForegroundService"),
+                0,
+            )
+        }.isSuccess
+        assertFalse(
+            "WorkManager SystemForegroundService must not be present in the manifest",
+            hasWorkManagerService,
         )
     }
 
@@ -412,7 +413,7 @@ class TermuxServiceTest {
     }
 
     @Test
-    fun workManagerAutoInitIsDisabledAndScheduleRecoveryWorkerInitializesLazily() {
+    fun scheduleRecoveryWorkerEnqueuesPlatformJobWithoutInitializationProvider() {
         val hasInitProvider = runCatching {
             app.packageManager.getProviderInfo(
                 ComponentName(app, "androidx.startup.InitializationProvider"),
@@ -420,22 +421,18 @@ class TermuxServiceTest {
             )
         }.isSuccess
         assertFalse(
-            "androidx.startup.InitializationProvider must be removed so WorkManager never auto-initializes",
+            "androidx.startup.InitializationProvider must remain removed",
             hasInitProvider,
         )
-        assertFalse(
-            "WorkManager must not auto-initialize before scheduleRecoveryWorker",
-            WorkManager.isInitialized(),
-        )
 
+        val jobScheduler = app.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
+        jobScheduler.cancelAll()
         BistreAgentService.scheduleRecoveryWorker(app)
-        assertTrue(
-            "scheduleRecoveryWorker must lazily initialize WorkManager",
-            WorkManager.isInitialized(),
-        )
-        val workInfos = WorkManager.getInstance(app)
-            .getWorkInfosForUniqueWork("bistre_agent_recovery")
-            .get(5, TimeUnit.SECONDS)
-        assertTrue("Expected bistre_agent_recovery work to be enqueued", workInfos.isNotEmpty())
+
+        val scheduled = jobScheduler.allPendingJobs
+            .singleOrNull { it.id == AgentRecoveryJobService.JOB_ID }
+        assertNotNull("Expected AgentRecoveryJobService job to be scheduled", scheduled)
+        assertEquals(AgentRecoveryJobService::class.java.name, scheduled!!.service.className)
+        assertEquals(0, scheduled.extras.getInt(AgentRecoveryJobService.EXTRA_ATTEMPT, -1))
     }
 }

@@ -1,4 +1,3 @@
-import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_color_picker.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
@@ -117,23 +116,7 @@ void registerSettingsDisplayA11yTests() {
   testWidgets(
     'Inline delete confirmation protects assistants and MCP servers',
     (t) async {
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
-        ..assistants.add(
-          const EngineAssistant(
-            id: 'helper',
-            name: 'Helper',
-            roleSubtitle: '',
-            systemPrompt: '',
-            defaultMode: 'chat',
-            badgeCode: 'HP',
-            isBuiltin: false,
-            createdAtMs: 2,
-          ),
-        );
-      gw.on<void>(
-        'deleteAssistant',
-        (c) => gw.assistants.removeWhere((a) => a.id == c.arg(0)),
-      );
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       await withShell(t, gw: gw, (s) async {
         final c = s.controller;
         Finder btn(Finder root, L10nKey k) =>
