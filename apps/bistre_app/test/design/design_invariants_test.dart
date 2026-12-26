@@ -9,6 +9,7 @@ import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/primitives/user_avatar_thumb.dart';
 import 'package:bistre_app/design/theme/bistre_decorations.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/markdown/code_syntax_highlighter.dart';
@@ -658,6 +659,36 @@ void main() {
       },
     );
   });
+
+  testWidgets(
+    'UserAvatarThumb rejects Windows UNC paths with fallback glyph and zero FileImage',
+    (tester) async {
+      const uncPaths = <String>[
+        r'\\server\share\avatar.png',
+        '//server/share/avatar.png',
+        r'/\server\share\avatar.png',
+        r'\\?\UNC\server\share\avatar.png',
+      ];
+      for (final unc in uncPaths) {
+        await pumpThemed(
+          tester,
+          UserAvatarThumb(path: unc, size: 28),
+          withOverlay: false,
+        );
+        expect(find.byType(Image), findsNothing, reason: unc);
+        expect(find.byType(BistreIcon), findsOneWidget, reason: unc);
+      }
+
+      await pumpThemed(
+        tester,
+        const UserAvatarThumb(path: '/tmp/local_avatar.png', size: 28),
+        withOverlay: false,
+      );
+      final img = tester.widget<Image>(find.byType(Image));
+      expect(img.image, isA<ResizeImage>());
+      expect((img.image as ResizeImage).imageProvider, isA<FileImage>());
+    },
+  );
 
   registerControlContrastCases();
   registerSurfaceCraftGuards();

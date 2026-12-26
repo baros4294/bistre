@@ -9,6 +9,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import 'composer_phone_controls.dart';
+import 'composer_popover_anchor.dart';
 import 'media_options_models.dart';
 import 'media_options_popover.dart';
 
@@ -65,6 +66,7 @@ class _MediaOptionsControlState extends State<MediaOptionsControl> {
 
   Widget _buildPopover(BuildContext context) => BistreAnchoredPopover(
     anchorContext: this.context,
+    verticalAnchorContext: ComposerPopoverAnchorScope.maybeOf(this.context),
     link: _link,
     onDismiss: _popover.hide,
     preferredWidth: 360,

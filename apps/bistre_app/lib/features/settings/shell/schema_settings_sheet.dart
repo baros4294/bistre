@@ -282,10 +282,15 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
           ];
           if (items.isEmpty) continue;
           if (widget.wrapInSection) {
+            final omitHeading =
+                items.length == 1 &&
+                sec.rows.length == 1 &&
+                sec.rows.first.labelKey == sec.titleKey &&
+                sec.rows.first.control.presentation == 'segmented';
             widgets.add(
               BistreSettingsSection(
                 anchorKey: sec.id == 'trust.prices' ? 'trust.prices' : null,
-                title: _tr(l10n, sec.titleKey),
+                title: omitHeading ? '' : _tr(l10n, sec.titleKey),
                 children: items,
               ),
             );

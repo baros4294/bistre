@@ -463,6 +463,106 @@ fn gemini_interactions_handles_prepopulated_step_start_string_args_and_empty_sum
 }
 
 #[test]
+fn gemini_terminal_completed_outputs_merge_full_args_and_signature_before_slot_drain() {
+    // 1. step.start has empty arguments and no signature; interaction.completed steps supplies both.
+    let (st1, _) = run(
+        ProviderDialect::GoogleGemini,
+        &[
+            r#"{"event_type":"step.start","index":0,"step":{"type":"function_call","id":"fc_comp_1","name":"read","arguments":{}}}"#,
+            r#"{"event_type":"interaction.completed","interaction":{"id":"int_c1","steps":[{"type":"function_call","id":"fc_comp_1","name":"read","arguments":{"path":"src/main.rs"},"thought_signature":"sig_completed_1"}]}}"#,
+        ],
+    );
+    assert_eq!(st1.out.tool_calls.len(), 1);
+    assert_eq!(
+        st1.out.tool_calls.first().map(|c| (
+            c.call_id.as_str(),
+            c.name.as_str(),
+            c.arguments_json.as_str(),
+            c.thought_signature.as_deref(),
+        )),
+        Some((
+            "fc_comp_1",
+            "read",
+            r#"{"path":"src/main.rs"}"#,
+            Some("sig_completed_1"),
+        ))
+    );
+
+    // 2. step.start has signature and empty args; terminal outputs supplies full args without signature.
+    let (st2, _) = run(
+        ProviderDialect::GoogleGemini,
+        &[
+            r#"{"event_type":"step.start","index":0,"step":{"type":"function_call","id":"fc_comp_2","name":"grep","arguments":{},"thought_signature":"sig_start_2"}}"#,
+            r#"{"event_type":"interaction.completed","interaction":{"id":"int_c2","outputs":[{"type":"function_call","id":"fc_comp_2","name":"grep","arguments":{"pattern":"fn main"}}]}}"#,
+        ],
+    );
+    assert_eq!(st2.out.tool_calls.len(), 1);
+    assert_eq!(
+        st2.out.tool_calls.first().map(|c| (
+            c.call_id.as_str(),
+            c.name.as_str(),
+            c.arguments_json.as_str(),
+            c.thought_signature.as_deref(),
+        )),
+        Some((
+            "fc_comp_2",
+            "grep",
+            r#"{"pattern":"fn main"}"#,
+            Some("sig_start_2"),
+        ))
+    );
+}
+
+#[test]
+fn gemini_terminal_requires_action_outputs_merge_and_drain_unmerged_slots() {
+    // 1. step.start has empty args and no signature; interaction.requires_action outputs supplies both.
+    let (st1, _) = run(
+        ProviderDialect::GoogleGemini,
+        &[
+            r#"{"event_type":"step.start","index":0,"step":{"type":"function_call","id":"fc_req_1","name":"web_fetch","arguments":{}}}"#,
+            r#"{"event_type":"interaction.requires_action","interaction":{"id":"int_r1","status":"requires_action","outputs":[{"type":"function_call","id":"fc_req_1","name":"web_fetch","arguments":{"url":"https://example.com"},"thought_signature":"sig_req_1"}]}}"#,
+        ],
+    );
+    assert_eq!(st1.out.tool_calls.len(), 1);
+    assert_eq!(
+        st1.out.tool_calls.first().map(|c| (
+            c.call_id.as_str(),
+            c.name.as_str(),
+            c.arguments_json.as_str(),
+            c.thought_signature.as_deref(),
+        )),
+        Some((
+            "fc_req_1",
+            "web_fetch",
+            r#"{"url":"https://example.com"}"#,
+            Some("sig_req_1"),
+        ))
+    );
+    assert_eq!(st1.out.finish, Some(FinishKind::ToolUse));
+
+    // 2. interaction.requires_action with no outputs/steps still drains pending streamed calls.
+    let (st2, _) = run(
+        ProviderDialect::GoogleGemini,
+        &[
+            r#"{"event_type":"step.start","index":0,"step":{"type":"function_call","id":"fc_req_2","name":"shell","arguments":{}}}"#,
+            r#"{"event_type":"step.delta","index":0,"delta":{"type":"arguments_delta","arguments":"{\"command\":\"pwd\"}"}}"#,
+            r#"{"event_type":"interaction.requires_action","interaction":{"id":"int_r2","status":"requires_action"}}"#,
+        ],
+    );
+    assert_eq!(st2.out.tool_calls.len(), 1);
+    assert_eq!(
+        st2.out.tool_calls.first().map(|c| (
+            c.call_id.as_str(),
+            c.name.as_str(),
+            c.arguments_json.as_str(),
+            c.thought_signature.as_deref(),
+        )),
+        Some(("fc_req_2", "shell", r#"{"command":"pwd"}"#, None))
+    );
+    assert_eq!(st2.out.finish, Some(FinishKind::ToolUse));
+}
+
+#[test]
 fn openai_responses_handles_sequence_numbers_and_suppresses_duplicates() {
     let f1 = r#"{"type":"response.output_text.delta","sequence_number":1,"item_id":"msg_1","output_index":0,"content_index":0,"delta":"Hello"}"#;
     let f2 = r#"{"type":"response.output_text.delta","sequence_number":2,"item_id":"msg_1","output_index":0,"content_index":0,"delta":" world"}"#;

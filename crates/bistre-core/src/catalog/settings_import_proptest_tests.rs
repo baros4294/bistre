@@ -138,7 +138,7 @@ proptest! {
 
     #[test]
     fn high_risk_ui_prefs_keys_and_computer_use_always_require_confirmation(
-        key_kind in 0_u8..=9,
+        key_kind in 0_u8..=10,
         suffix in "[a-z0-9_]{1,12}",
     ) {
         let dir = tempdir().map_err(|e| TestCaseError::fail(e.to_string()))?;
@@ -158,7 +158,8 @@ proptest! {
             6 => "trust_preset".to_owned(),
             7 => "unattended_policy".to_owned(),
             8 => "termux_bridge_enabled".to_owned(),
-            _ => "computerUseEnabled".to_owned(),
+            9 => "computerUseEnabled".to_owned(),
+            _ => "externalUserDirsEnabled".to_owned(),
         };
         let mut prefs = Map::new();
         prefs.insert(risk_key, Value::Bool(true));
@@ -174,7 +175,11 @@ proptest! {
         let benign_bundle = SettingsBundleV2 {
             version: 2,
             settings: current.clone(),
-            ui_prefs: Some(json!({ "fontScale": 1.0, "computerUseEnabled": false })),
+            ui_prefs: Some(json!({
+                "fontScale": 1.0,
+                "computerUseEnabled": false,
+                "externalUserDirsEnabled": false,
+            })),
             ..SettingsBundleV2::default()
         };
         prop_assert!(!bundle_requires_confirmation(&storage, &current, &benign_bundle));

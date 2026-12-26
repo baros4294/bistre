@@ -168,8 +168,9 @@ fn stream_bounded_attachment_to_zip(
 }
 
 /// Imports a zip from `export_chats_zip`: validates `chats.json` schema and budgets FIRST,
-/// extracts only referenced attachments into a staged directory with blake3 verification,
-/// commits SQLite, and then promotes staged blobs atomically.
+/// extracts and deduplicates referenced attachments into a private staged directory with blake3
+/// verification, promotes staged blobs atomically into `<data_dir>/attachments/` before SQLite
+/// commit, and unlinks only newly promoted blobs if the SQLite commit fails.
 pub(crate) fn import_chats_zip(
     storage: &StorageHandle,
     data_dir: &Path,
@@ -215,9 +216,14 @@ pub(crate) fn import_chats_zip(
         u64::try_from(chats.len()).unwrap_or(u64::MAX),
         MAX_CHATS_ZIP_BYTES,
     )?;
-    let imported = crate::storage_files::import_threads_json(storage, &chats)?;
-    crate::platform::archive_validate::promote_staged_attachments(data_dir, staged)?;
-    Ok(imported)
+    let promoted = crate::platform::archive_validate::promote_staged_attachments(data_dir, staged)?;
+    match crate::storage_files::import_threads_json(storage, &chats) {
+        Ok(imported) => Ok(imported),
+        Err(err) => {
+            crate::platform::archive_validate::rollback_promoted_blobs(&promoted);
+            Err(err)
+        }
+    }
 }
 
 struct StageDirGuard(std::path::PathBuf);
@@ -365,5 +371,225 @@ mod tests {
     fn the_draft_prompt_follows_the_prompt_rules() {
         let breaks = crate::test_support::prompt_rule_breaks(DRAFT_MESSAGE_PROMPT);
         assert_eq!(breaks, Vec::<String>::new());
+    }
+
+    fn write_test_zip(path: &Path, chats_json: &str, blobs: &[(&str, &[u8])]) -> TestResult {
+        let mut zip = crate::platform::mini_zip::MiniZipWriter::new(std::fs::File::create(path)?);
+        zip.start_file(CHATS_FILE, true)?;
+        zip.write_all(chats_json.as_bytes())?;
+        for (rel, bytes) in blobs {
+            zip.start_file(*rel, true)?;
+            zip.write_all(bytes)?;
+        }
+        zip.finish()?;
+        Ok(())
+    }
+
+    #[test]
+    fn duplicate_zip_attachment_entries_succeed_when_valid_and_fail_before_commit_when_conflicting()
+    -> TestResult {
+        let src_dir = tempdir()?;
+        let src = StorageHandle::open(src_dir.path().join("src.sqlite"))?;
+        let att = store_attachment_bytes(
+            src_dir.path(),
+            "dup.png".to_owned(),
+            "image/png".to_owned(),
+            b"png-bytes",
+        )?;
+        let thread = src.create_thread(None, "Dup", ThreadMode::Act, None, None)?;
+        src.append_node(
+            thread.id,
+            None,
+            NodeRole::User,
+            "see".to_owned(),
+            Some(serde_json::json!({ "attachments": [att] }).to_string()),
+        )?;
+        let chats_json = crate::storage_files::export_all_threads_json(&src)?;
+
+        let dup_ok = src_dir.path().join("dup_ok.zip");
+        write_test_zip(
+            &dup_ok,
+            &chats_json,
+            &[
+                (&att.blob_rel_path, b"png-bytes"),
+                (&att.blob_rel_path, b"png-bytes"),
+            ],
+        )?;
+        let dest_ok_dir = tempdir()?;
+        let dest_ok = StorageHandle::open(dest_ok_dir.path().join("ok.sqlite"))?;
+        assert_eq!(import_chats_zip(&dest_ok, dest_ok_dir.path(), &dup_ok)?, 1);
+        assert_eq!(
+            std::fs::read(dest_ok_dir.path().join(&att.blob_rel_path))?,
+            b"png-bytes"
+        );
+        assert_eq!(dest_ok.list_threads(None)?.len(), 1);
+
+        let dup_bad = src_dir.path().join("dup_bad.zip");
+        write_test_zip(
+            &dup_bad,
+            &chats_json,
+            &[
+                (&att.blob_rel_path, b"png-bytes"),
+                (&att.blob_rel_path, b"corrupted"),
+            ],
+        )?;
+        let dest_bad_dir = tempdir()?;
+        let dest_bad = StorageHandle::open(dest_bad_dir.path().join("bad.sqlite"))?;
+        assert!(import_chats_zip(&dest_bad, dest_bad_dir.path(), &dup_bad).is_err());
+        assert_eq!(dest_bad.list_threads(None)?, Vec::<ThreadSummary>::new());
+        assert_eq!(
+            std::fs::symlink_metadata(dest_bad_dir.path().join(&att.blob_rel_path))
+                .err()
+                .map(|e| e.kind()),
+            Some(std::io::ErrorKind::NotFound)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn promotion_failure_leaves_sqlite_unchanged_and_cleans_stage_dir() -> TestResult {
+        let src_dir = tempdir()?;
+        let src = StorageHandle::open(src_dir.path().join("src.sqlite"))?;
+        let att = store_attachment_bytes(
+            src_dir.path(),
+            "fail.png".to_owned(),
+            "image/png".to_owned(),
+            b"payload",
+        )?;
+        let thread = src.create_thread(None, "PromoteFail", ThreadMode::Act, None, None)?;
+        src.append_node(
+            thread.id,
+            None,
+            NodeRole::User,
+            "see".to_owned(),
+            Some(serde_json::json!({ "attachments": [att] }).to_string()),
+        )?;
+        let zip_path = src_dir.path().join("chats.zip");
+        assert_eq!(export_chats_zip(&src, src_dir.path(), &zip_path)?, 1);
+
+        let dest_dir = tempdir()?;
+        let dest = StorageHandle::open(dest_dir.path().join("dest.sqlite"))?;
+        // Block `<data_dir>/attachments` with a regular file so promotion fails.
+        bistre_protocol::atomic_write_bytes(&dest_dir.path().join("attachments"), b"blocker")?;
+        let err = import_chats_zip(&dest, dest_dir.path(), &zip_path)
+            .err()
+            .ok_or("expected promotion error")?;
+        assert_eq!(err.detail_code.as_deref(), Some("zip_promote"));
+        assert_eq!(dest.list_threads(None)?, Vec::<ThreadSummary>::new());
+        let leftover_stages: Vec<_> = std::fs::read_dir(dest_dir.path())?
+            .flatten()
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with(".bistre_import_stage_")
+            })
+            .collect();
+        assert!(leftover_stages.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn sqlite_import_failure_rolls_back_only_newly_promoted_blobs() -> TestResult {
+        let src_dir = tempdir()?;
+        let src = StorageHandle::open(src_dir.path().join("src.sqlite"))?;
+        let existing_att = store_attachment_bytes(
+            src_dir.path(),
+            "existing.png".to_owned(),
+            "image/png".to_owned(),
+            b"existing-blob",
+        )?;
+        let new_att = store_attachment_bytes(
+            src_dir.path(),
+            "new.png".to_owned(),
+            "image/png".to_owned(),
+            b"new-blob",
+        )?;
+        let thread = src.create_thread(None, "Rollback", ThreadMode::Act, None, None)?;
+        src.append_node(
+            thread.id,
+            None,
+            NodeRole::User,
+            "both".to_owned(),
+            Some(serde_json::json!({ "attachments": [existing_att, new_att] }).to_string()),
+        )?;
+        let mut archive: Value =
+            serde_json::from_str(&crate::storage_files::export_all_threads_json(&src)?)?;
+        if let Some(obj) = archive.as_object_mut() {
+            obj.insert("format_version".to_owned(), serde_json::json!(999));
+        }
+        let zip_path = src_dir.path().join("bad_version.zip");
+        write_test_zip(
+            &zip_path,
+            &archive.to_string(),
+            &[
+                (&existing_att.blob_rel_path, b"existing-blob"),
+                (&new_att.blob_rel_path, b"new-blob"),
+            ],
+        )?;
+
+        let dest_dir = tempdir()?;
+        let dest = StorageHandle::open(dest_dir.path().join("dest.sqlite"))?;
+        store_attachment_bytes(
+            dest_dir.path(),
+            "existing.png".to_owned(),
+            "image/png".to_owned(),
+            b"existing-blob",
+        )?;
+
+        assert!(import_chats_zip(&dest, dest_dir.path(), &zip_path).is_err());
+        assert_eq!(dest.list_threads(None)?, Vec::<ThreadSummary>::new());
+        assert_eq!(
+            std::fs::read(dest_dir.path().join(&existing_att.blob_rel_path))?,
+            b"existing-blob"
+        );
+        assert_eq!(
+            std::fs::symlink_metadata(dest_dir.path().join(&new_att.blob_rel_path))
+                .err()
+                .map(|e| e.kind()),
+            Some(std::io::ErrorKind::NotFound)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn imported_attachments_dir_and_blobs_use_private_permissions() -> TestResult {
+        let src_dir = tempdir()?;
+        let src = StorageHandle::open(src_dir.path().join("src.sqlite"))?;
+        let att = store_attachment_bytes(
+            src_dir.path(),
+            "priv.png".to_owned(),
+            "image/png".to_owned(),
+            b"secret-bytes",
+        )?;
+        let thread = src.create_thread(None, "Private", ThreadMode::Act, None, None)?;
+        src.append_node(
+            thread.id,
+            None,
+            NodeRole::User,
+            "see".to_owned(),
+            Some(serde_json::json!({ "attachments": [att] }).to_string()),
+        )?;
+        let zip_path = src_dir.path().join("priv.zip");
+        assert_eq!(export_chats_zip(&src, src_dir.path(), &zip_path)?, 1);
+
+        let dest_dir = tempdir()?;
+        let dest = StorageHandle::open(dest_dir.path().join("dest.sqlite"))?;
+        assert_eq!(import_chats_zip(&dest, dest_dir.path(), &zip_path)?, 1);
+        let att_dir = dest_dir.path().join("attachments");
+        let blob_path = dest_dir.path().join(&att.blob_rel_path);
+        assert_eq!(std::fs::read(&blob_path)?, b"secret-bytes");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let dir_mode = std::fs::metadata(&att_dir)?.permissions().mode() & 0o777;
+            let blob_mode = std::fs::metadata(&blob_path)?.permissions().mode() & 0o777;
+            assert_eq!(dir_mode, 0o700);
+            assert_eq!(blob_mode, 0o600);
+        }
+        #[cfg(not(unix))]
+        {
+            assert!(std::fs::metadata(&att_dir)?.is_dir());
+        }
+        Ok(())
     }
 }
