@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
@@ -180,6 +181,78 @@ class _CommandPaletteState extends State<CommandPalette>
     entry.onRun();
   }
 
+  static const double _kListTopPad = 6;
+  static const double _kListBottomPad = 8;
+
+  double _measureLineHeight(
+    String sample,
+    TextStyle style,
+    TextScaler scaler,
+    TextDirection dir,
+  ) {
+    final painter = TextPainter(
+      text: TextSpan(text: sample.isEmpty ? 'Ag' : sample, style: style),
+      textDirection: dir,
+      textScaler: scaler,
+      maxLines: 1,
+    );
+    try {
+      painter.layout();
+      return painter.height;
+    } finally {
+      painter.dispose();
+    }
+  }
+
+  double? _snapListViewportHeight({
+    required double availableHeight,
+    required BistreThemeData theme,
+    required List<_PaletteEntry> entries,
+    required TextScaler scaler,
+    required TextDirection dir,
+  }) {
+    if (!availableHeight.isFinite || availableHeight <= 0 || entries.isEmpty) {
+      return null;
+    }
+    final captionStyle = BistreTypography.captionMeta(
+      theme.inkMuted,
+      config: theme.typography,
+    ).copyWith(fontWeight: FontWeight.w600);
+    final rowStyle = BistreTypography.labelStrong(
+      theme.inkPrimary,
+      config: theme.typography,
+    );
+    final kbdLineH = _measureLineHeight(
+      'Esc',
+      BistreTypography.kbdKey(theme.inkSecondary, config: theme.typography),
+      scaler,
+      dir,
+    );
+    var used = _kListTopPad;
+    var snapped = 0.0;
+    var overflowed = false;
+    for (var i = 0; i < entries.length; i++) {
+      final entry = entries[i];
+      final isHeader = i == 0 || entries[i - 1].section != entry.section;
+      final headerH = isHeader
+          ? (i == 0 ? 8.0 : 16.0) +
+                _measureLineHeight(entry.section, captionStyle, scaler, dir)
+          : 0.0;
+      final rowLineH = _measureLineHeight(entry.label, rowStyle, scaler, dir);
+      final tileH = math.max(math.max(14.0, rowLineH), kbdLineH + 5.0) + 16.0;
+      final itemH = headerH + tileH;
+      if (used + itemH + _kListBottomPad <= availableHeight + 0.5) {
+        used += itemH;
+        snapped = used + _kListBottomPad;
+      } else {
+        overflowed = true;
+        break;
+      }
+    }
+    if (!overflowed || snapped <= 0) return null;
+    return math.min(snapped, availableHeight);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -229,14 +302,38 @@ class _CommandPaletteState extends State<CommandPalette>
                     padding: const EdgeInsetsDirectional.all(BistreSpacing.s24),
                     debounce: BistreLiveStatus.defaultDebounce,
                   )
-                : ScrollEdgeFade.singleChild(
-                    fadeColor: theme.bgElevated,
-                    controller: scrollCtrl,
-                    padding: BistreSpacing.steb(8, 6, 8, 10),
-                    child: bistreColumn([
-                      for (var index = 0; index < entries.length; index++)
-                        _buildPaletteRow(theme, entries, index, clampedIndex),
-                    ]),
+                : LayoutBuilder(
+                    builder: (context, constraints) {
+                      final snappedHeight = _snapListViewportHeight(
+                        availableHeight: constraints.maxHeight,
+                        theme: theme,
+                        entries: entries,
+                        scaler: MediaQuery.textScalerOf(context),
+                        dir: Directionality.of(context),
+                      );
+                      final list = ScrollEdgeFade.singleChild(
+                        fadeColor: theme.bgElevated,
+                        controller: scrollCtrl,
+                        padding: BistreSpacing.steb(
+                          8,
+                          _kListTopPad,
+                          8,
+                          _kListBottomPad,
+                        ),
+                        child: bistreColumn([
+                          for (var index = 0; index < entries.length; index++)
+                            _buildPaletteRow(
+                              theme,
+                              entries,
+                              index,
+                              clampedIndex,
+                            ),
+                        ]),
+                      );
+                      return snappedHeight == null
+                          ? list
+                          : SizedBox(height: snappedHeight, child: list);
+                    },
                   ))
             .flexible,
       ],

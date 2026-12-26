@@ -120,6 +120,7 @@ ANDROID_PERF_TRIGGER_FILES: Set[str] = {
     "Cargo.lock",
     "Cargo.toml",
     "rust-toolchain.toml",
+    ".github/scripts/build-android-ffi.sh",
     ".github/scripts/run-android-emulator-perf.sh",
     ".github/scripts/android_meminfo_parser.py",
     ".github/workflows/ci.yml",
@@ -601,6 +602,7 @@ def plan_single_pr(
             "dart_guard": True,
             "rust_full_workspace": True,
             "rust_callgrind": True,
+            "android_clippy": True,
             "android_perf": True,
         }
 
@@ -611,6 +613,7 @@ def plan_single_pr(
             "dart_guard": False,
             "rust_full_workspace": False,
             "rust_callgrind": False,
+            "android_clippy": False,
             "android_perf": False,
         }
 
@@ -649,7 +652,10 @@ def plan_single_pr(
     has_dart_guard = False
     has_rust_full_workspace = flags["touches_lockfile"]
     has_rust_callgrind = False
-    has_android_perf = "bistre-ffi" in android_impacted_crates
+    has_android_clippy = bool(
+        android_impacted_crates & {"bistre-crypto", "bistre-core", "bistre-ffi"}
+    )
+    has_android_perf = is_main_commit
     has_ffi_boundary = flags["touches_ffi_abi"]
     extra_jobs: Set[str] = set()
 
@@ -765,7 +771,7 @@ def plan_single_pr(
     if has_ffi_boundary:
         has_guard_lint = has_rust_linux = has_rust_windows = has_flutter_ui = True
         has_desktop_linux = has_desktop_windows = has_android = True
-        has_dart_guard = True
+        has_dart_guard = has_android_perf = True
 
     if directly_touched_crates:
         has_guard_lint = True
@@ -809,6 +815,8 @@ def plan_single_pr(
     rust_selected = "rust-linux" in selected_jobs_set or "rust-windows" in selected_jobs_set
     if rust_selected and not impacted_crates:
         has_rust_full_workspace = True
+    if "rust-linux" in selected_jobs_set and has_rust_full_workspace:
+        has_android_clippy = True
 
     return {
         "selected_jobs": selected_jobs,
@@ -816,6 +824,7 @@ def plan_single_pr(
         "dart_guard": has_dart_guard,
         "rust_full_workspace": has_rust_full_workspace,
         "rust_callgrind": has_rust_callgrind,
+        "android_clippy": has_android_clippy,
         "android_perf": has_android_perf,
     }
 
@@ -865,6 +874,7 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
     dart_guard = bool(plan.get("dart_guard", True))
     rust_full_workspace = bool(plan.get("rust_full_workspace", True))
     rust_callgrind = bool(plan.get("rust_callgrind", False))
+    android_clippy = bool(plan.get("android_clippy", False))
     android_perf = bool(plan.get("android_perf", "android-arm64-16kb" in jobs))
     impacted = [] if rust_full_workspace else list(plan.get("impacted_crates", []))
     return {
@@ -881,6 +891,7 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
         "desktop_windows": str(desktop_windows).lower(),
         "desktop_os_matrix": json.dumps(desktop_os, separators=(",", ":")),
         "android": str("android-arm64-16kb" in jobs).lower(),
+        "android_clippy": str(android_clippy).lower(),
         "android_perf": str(android_perf).lower(),
         "dart_guard": str(dart_guard).lower(),
         "rust_full_workspace": str(rust_full_workspace).lower(),
@@ -951,6 +962,7 @@ def main() -> int:
             "dart_guard": True,
             "rust_full_workspace": True,
             "rust_callgrind": True,
+            "android_clippy": True,
             "android_perf": True,
         }
     else:
