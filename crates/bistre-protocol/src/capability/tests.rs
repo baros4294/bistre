@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use super::path_confinement::{normalize_root, normalize_root_lexical, strip_windows_path_prefix};
 use super::*;
 use crate::{BistreError, DiagnosticKey, MoneyMicros, ToolRiskTier, TrustPreset};
 
@@ -760,5 +761,87 @@ fn windows_roots_handle_driveless_drive_and_verbatim_consistently()
             vec![normalize_root_lexical(&std::fs::canonicalize(&real_sub)?)]
         );
     }
+    Ok(())
+}
+
+fn count_prod_sloc(source: &str) -> usize {
+    let mut sloc = 0usize;
+    let mut in_block_comment = false;
+    for raw_line in source.lines() {
+        let mut line = raw_line.trim();
+        let mut has_code = false;
+        while !line.is_empty() {
+            if in_block_comment {
+                if let Some((_, rest)) = line.split_once("*/") {
+                    in_block_comment = false;
+                    line = rest.trim();
+                } else {
+                    line = "";
+                }
+                continue;
+            }
+            if line.starts_with("//") {
+                break;
+            }
+            if let Some((before, after)) = line.split_once("/*") {
+                if !before.trim().is_empty() {
+                    has_code = true;
+                }
+                in_block_comment = true;
+                line = after.trim();
+            } else {
+                has_code = true;
+                break;
+            }
+        }
+        if has_code {
+            sloc += 1;
+        }
+    }
+    sloc
+}
+
+#[test]
+fn capability_production_submodules_stay_within_sloc_budget()
+-> Result<(), Box<dyn std::error::Error>> {
+    const MIN_PROD_SLOC: usize = 30;
+    const MAX_PROD_SLOC: usize = 450;
+
+    let cap_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("src")
+        .join("capability");
+    let mut checked = 0usize;
+    let mut violations = Vec::new();
+    for entry in std::fs::read_dir(&cap_dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        let is_rs = Path::new(name_str)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("rs"));
+        if !is_rs || name_str == "tests.rs" || name_str.ends_with("_tests.rs") {
+            continue;
+        }
+        let source = std::fs::read_to_string(entry.path())?;
+        let sloc = count_prod_sloc(&source);
+        checked += 1;
+        if !(MIN_PROD_SLOC..=MAX_PROD_SLOC).contains(&sloc) {
+            violations.push(format!(
+                "{name_str}: {sloc} prod SLOC (expected {MIN_PROD_SLOC}..={MAX_PROD_SLOC})"
+            ));
+        }
+    }
+    assert!(
+        checked > 0,
+        "expected production files under {}",
+        cap_dir.display()
+    );
+    assert!(
+        violations.is_empty(),
+        "capability submodule SLOC budget violations: {}",
+        violations.join("; ")
+    );
     Ok(())
 }
