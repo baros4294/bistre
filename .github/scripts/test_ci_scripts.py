@@ -86,12 +86,42 @@ class CiPlannerTests(unittest.TestCase):
 
         kt_file = next(iter(ci_planner.ANDROID_KOTLIN_SERVICE_FILES))
         pr_kt = ci_planner.plan_single_pr([kt_file], NO_FLAGS)
-        self.assertEqual(pr_kt["selected_jobs"], ["guard-and-lint", "flutter-test-linux"])
+        self.assertEqual(
+            pr_kt["selected_jobs"],
+            ["guard-and-lint", "flutter-test-linux", "android-arm64-16kb"],
+        )
         self.assertTrue(pr_kt["dart_guard"])
+
+        pr_android_app = ci_planner.plan_single_pr(
+            ["apps/bistre_app/android/app/src/main/kotlin/dev/bistre/bistre_app/BistreApplication.kt"],
+            NO_FLAGS,
+        )
+        self.assertEqual(
+            pr_android_app["selected_jobs"],
+            ["guard-and-lint", "android-arm64-16kb"],
+        )
+        self.assertTrue(pr_android_app["dart_guard"])
+
+        ffi_flags = {**NO_FLAGS, "touches_ffi_abi": True}
+        pr_ffi = ci_planner.plan_single_pr(["crates/bistre-ffi/src/lib.rs"], ffi_flags)
+        self.assertNotIn("android-arm64-16kb", pr_ffi["selected_jobs"])
 
         main_kt = ci_planner.plan_single_pr([kt_file], NO_FLAGS, is_main_commit=True)
         self.assertIn("android-arm64-16kb", main_kt["selected_jobs"])
         self.assertIn("flutter-test-linux", main_kt["selected_jobs"])
+
+    def test_ci_workflow_gates_android_apk_verify_on_pull_requests(self) -> None:
+        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        apk_job = ci_text.split("  android-apk-verify:\n", 1)[1].split("  android-emulator-perf:\n", 1)[0]
+        self.assertIn("github.event_name == 'pull_request'", apk_job)
+        self.assertIn("needs.plan.outputs.pr_scoped_dispatch == 'true'", apk_job)
+
+        gate_job = ci_text.split("  ci-gate:\n", 1)[1]
+        plan_android_line = next(
+            line for line in gate_job.splitlines() if "PLAN_ANDROID:" in line
+        )
+        self.assertIn("github.event_name == 'pull_request'", plan_android_line)
+        self.assertIn("needs.plan.outputs.pr_scoped_dispatch == 'true'", plan_android_line)
 
     def test_plan_single_pr_packaging_and_lockfiles(self) -> None:
         pkg_file = "packaging/linux/dev.bistre.bistre_app.metainfo.xml"

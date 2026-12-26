@@ -481,6 +481,7 @@ def plan_single_pr(
     has_desktop_linux = False
     has_desktop_windows = False
     has_android = False
+    has_direct_android_edit = False
     has_guard_lint = False
     has_dart_guard = False
     has_rust_full_workspace = flags["touches_lockfile"]
@@ -537,6 +538,7 @@ def plan_single_pr(
             has_ffi_boundary = True
         if f.startswith("apps/bistre_app/android/"):
             has_android = True
+            has_direct_android_edit = True
             has_guard_lint = True
             has_dart_guard = True
             if f in ANDROID_KOTLIN_SERVICE_FILES:
@@ -611,7 +613,12 @@ def plan_single_pr(
     if has_android:
         selected_jobs_set.add("android-arm64-16kb")
     if not is_main_commit:
-        selected_jobs_set.difference_update(PR_EXCLUDED_JOBS)
+        excluded = (
+            PR_EXCLUDED_JOBS - {"android-arm64-16kb"}
+            if has_direct_android_edit
+            else PR_EXCLUDED_JOBS
+        )
+        selected_jobs_set.difference_update(excluded)
     if not selected_jobs_set and files:
         selected_jobs_set.add("guard-and-lint")
     selected_jobs: List[str] = [job for job in ALL_JOBS if job in selected_jobs_set]
