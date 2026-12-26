@@ -3482,3 +3482,92 @@ const b = "bistre_ok_two";
     assert!(findings.is_empty(), "unexpected findings: {findings:?}");
     Ok(())
 }
+
+fn count_prod_sloc(src: &str) -> usize {
+    let mut in_block_comment = false;
+    let mut count = 0;
+    for line in src.lines() {
+        let trimmed = line.trim();
+        if in_block_comment {
+            if let Some(idx) = trimmed.find("*/") {
+                in_block_comment = false;
+                let rest = trimmed.get(idx + 2..).unwrap_or("").trim();
+                if !rest.is_empty() && !rest.starts_with("//") {
+                    count += 1;
+                }
+            }
+            continue;
+        }
+        if trimmed.is_empty() || trimmed.starts_with("//") {
+            continue;
+        }
+        if trimmed.starts_with("/*") {
+            if !trimmed.contains("*/") {
+                in_block_comment = true;
+            }
+            continue;
+        }
+        count += 1;
+    }
+    count
+}
+
+#[test]
+fn bistre_tool_prod_files_stay_within_sloc_budget() -> Result<(), String> {
+    const MAX_PROD_SLOC: usize = 450;
+    const MIN_PROD_SLOC: usize = 30;
+
+    let src_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut checked = std::collections::BTreeSet::new();
+    for path in crate::io_util::collect_files(&src_root) {
+        if path
+            .extension()
+            .is_none_or(|ext| !ext.eq_ignore_ascii_case("rs"))
+        {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if name == "tests.rs" || name.ends_with("_tests.rs") {
+            continue;
+        }
+        let rel = path
+            .strip_prefix(&src_root)
+            .map_err(|err| format!("failed to strip prefix {}: {err}", path.display()))?
+            .to_string_lossy()
+            .replace('\\', "/");
+        let src = std::fs::read_to_string(&path)
+            .map_err(|err| format!("failed to read {}: {err}", path.display()))?;
+        let sloc = count_prod_sloc(&src);
+        assert!(
+            sloc <= MAX_PROD_SLOC,
+            "tools/bistre-tool/src/{rel} has {sloc} prod SLOC (budget <= {MAX_PROD_SLOC})"
+        );
+        if name != "mod.rs" {
+            assert!(
+                sloc >= MIN_PROD_SLOC,
+                "tools/bistre-tool/src/{rel} has {sloc} prod SLOC (no <{MIN_PROD_SLOC}-SLOC splinters)"
+            );
+        }
+        checked.insert(rel);
+    }
+
+    assert!(
+        checked.len() >= 25,
+        "expected at least 25 production files under tools/bistre-tool/src/, found {}",
+        checked.len()
+    );
+    for required in [
+        "doc_checks/mod.rs",
+        "doc_checks/links.rs",
+        "doc_checks/refs.rs",
+        "doc_checks/minimal_markdown.rs",
+    ] {
+        assert!(
+            checked.contains(required),
+            "expected {required} to be checked by SLOC guard"
+        );
+    }
+    Ok(())
+}
