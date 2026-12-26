@@ -3,6 +3,9 @@ import 'package:flutter/widgets.dart';
 export 'bistre_decorations.dart'
     show
         BistreBreakpoints,
+        ViewportLayoutAspect,
+        ViewportLayoutData,
+        ViewportLayoutScope,
         isCompactHeight,
         isCompactViewport,
         isPhoneWidth,

@@ -96,7 +96,7 @@ Widget _buildUpdateTopBanner(
         ctrl.stagingUpdate ||
         (progress != null && (progress.isDownloading || progress.isVerifying));
     final deferNonUrgent =
-        MediaQuery.viewInsetsOf(context).bottom > 0 && isCompactHeight(context);
+        ViewportLayoutScope.keyboardOpenOf(context) && isCompactHeight(context);
     final visible =
         !suppressed &&
         ctrl.showUpdateBanner &&
@@ -289,6 +289,61 @@ class HeaderModelSubtitle extends StatelessWidget {
   }
 }
 
+enum _ChatColumnSlot { feed, helper, composer }
+
+class _ShellChatColumnDelegate extends MultiChildLayoutDelegate {
+  _ShellChatColumnDelegate({required this.centerEmpty});
+
+  final bool centerEmpty;
+
+  @override
+  void performLayout(Size size) {
+    var composerHeight = 0.0;
+    if (hasChild(_ChatColumnSlot.composer)) {
+      composerHeight = layoutChild(
+        _ChatColumnSlot.composer,
+        BoxConstraints(
+          minWidth: size.width,
+          maxWidth: size.width,
+          maxHeight: size.height,
+        ),
+      ).height;
+    }
+    var helperHeight = 0.0;
+    if (hasChild(_ChatColumnSlot.helper)) {
+      helperHeight = layoutChild(
+        _ChatColumnSlot.helper,
+        BoxConstraints(minWidth: size.width, maxWidth: size.width),
+      ).height;
+    }
+    final remaining = (size.height - composerHeight - helperHeight).clamp(
+      0.0,
+      size.height,
+    );
+    final feedHeight = centerEmpty ? remaining * 0.4 : remaining;
+    if (hasChild(_ChatColumnSlot.feed)) {
+      layoutChild(
+        _ChatColumnSlot.feed,
+        BoxConstraints.tight(Size(size.width, feedHeight)),
+      );
+      positionChild(_ChatColumnSlot.feed, Offset.zero);
+    }
+    if (hasChild(_ChatColumnSlot.helper)) {
+      positionChild(_ChatColumnSlot.helper, Offset(0.0, feedHeight));
+    }
+    if (hasChild(_ChatColumnSlot.composer)) {
+      positionChild(
+        _ChatColumnSlot.composer,
+        Offset(0.0, feedHeight + helperHeight),
+      );
+    }
+  }
+
+  @override
+  bool shouldRelayout(covariant _ShellChatColumnDelegate oldDelegate) =>
+      oldDelegate.centerEmpty != centerEmpty;
+}
+
 /// Primary feed + optional composer column inside the shell workspace.
 Widget buildShellChatColumn({
   required bool centerEmpty,
@@ -300,23 +355,26 @@ Widget buildShellChatColumn({
 }) => SidebarDockSlideFollower(
   leadingFactor: 0.5,
   trailingFactor: 0.5,
-  child: LayoutBuilder(
-    builder: (context, constraints) => bistreColumn([
-      Expanded(flex: centerEmpty ? 2 : 1, child: feed),
+  child: CustomMultiChildLayout(
+    delegate: _ShellChatColumnDelegate(centerEmpty: centerEmpty),
+    children: [
+      LayoutId(id: _ChatColumnSlot.feed, child: feed),
       if (helperStrip != null)
-        helperStrip
+        LayoutId(id: _ChatColumnSlot.helper, child: helperStrip)
       else if (controller case final ctrl?)
-        ListenableBuilder(
-          listenable: ctrl.stores.header,
-          builder: (_, _) => ChatInlineHelperStrip(controller: ctrl),
+        LayoutId(
+          id: _ChatColumnSlot.helper,
+          child: ListenableBuilder(
+            listenable: ctrl.stores.header,
+            builder: (_, _) => ChatInlineHelperStrip(controller: ctrl),
+          ),
         ),
       if (!hideComposer)
-        SingleChildScrollView(
-          reverse: true,
-          child: composer,
-        ).constrain(maxHeight: constraints.maxHeight),
-      if (centerEmpty) const Spacer(flex: 3),
-    ], max: true),
+        LayoutId(
+          id: _ChatColumnSlot.composer,
+          child: SingleChildScrollView(reverse: true, child: composer),
+        ),
+    ],
   ),
 );
 
