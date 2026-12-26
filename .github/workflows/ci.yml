@@ -1707,11 +1707,13 @@ jobs:
           fi
           if [ "$RUNNER_OS_NAME" = "Linux" ] && [ -z "$ratchet_err" ]; then
             omitted_sqlite="$(strings "$daemon_bin" | grep -E 'ENABLE_FTS3|ENABLE_FTS3_PARENTHESIS|ENABLE_RTREE|ENABLE_DBSTAT_VTAB|ENABLE_STAT4|ENABLE_LOAD_EXTENSION|fts3_tokenizer|rtreecheck' || true)"
-            fts5_hits="$(strings "$daemon_bin" | grep -Fc 'ENABLE_FTS5' || true)"
+            # SQLITE_OMIT_COMPILEOPTION_DIAGS omits SQLite's azCompileOpt[] table (including ENABLE_FTS5),
+            # so verify FTS5 via SQLite's compiled fts5_source_id SQL function name instead.
+            fts5_hits="$(strings "$daemon_bin" | grep -Fxc 'fts5_source_id' || true)"
             if [ -n "$omitted_sqlite" ]; then
               ratchet_err="omitted SQLite extension strings found in bistre-daemon: $(printf '%s\n' "$omitted_sqlite" | head -n 5 | tr '\n' ' ')"
             elif [ "${fts5_hits:-0}" -eq 0 ]; then
-              ratchet_err="ENABLE_FTS5 missing from bistre-daemon"
+              ratchet_err="FTS5 runtime marker (fts5_source_id) missing from bistre-daemon"
             fi
           fi
           t1="$(date +%s)"
