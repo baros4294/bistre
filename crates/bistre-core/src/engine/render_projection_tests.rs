@@ -561,3 +561,207 @@ async fn unfold_branch_rejects_invalid_and_mismatched_ids() -> Result<(), Box<dy
     );
     Ok(())
 }
+
+fn put_dag_msg(
+    engine: &crate::InProcessEngine,
+    thread_id: &str,
+    parents: Vec<NodeId>,
+    role: NodeRole,
+    content: &str,
+    created_at_ms: i64,
+) -> Result<NodeId, Box<dyn std::error::Error>> {
+    Ok(engine
+        .storage
+        .put_dag_node(make_dag_msg(
+            thread_id,
+            parents,
+            role,
+            content,
+            created_at_ms,
+        )?)?
+        .id)
+}
+
+fn put_dag_fold(
+    engine: &crate::InProcessEngine,
+    thread_id: &str,
+    parents: Vec<NodeId>,
+    summary: &str,
+    folded_branch_head: NodeId,
+    folded_count: u32,
+    created_at_ms: i64,
+) -> Result<NodeId, Box<dyn std::error::Error>> {
+    let payload = NodePayload::BranchFold {
+        summary: summary.to_owned(),
+        folded_branch_head,
+        folded_count,
+    };
+    Ok(engine
+        .storage
+        .put_dag_node(DagNode::new(
+            thread_id.to_owned(),
+            parents,
+            payload,
+            created_at_ms,
+        )?)?
+        .id)
+}
+
+#[tokio::test]
+async fn unfold_branch_stops_at_preserved_fold_ancestor() -> Result<(), Box<dyn std::error::Error>>
+{
+    let dir = tempfile::tempdir()?;
+    let engine = crate::InProcessEngine::open(dir.path(), None)?;
+    let th = engine
+        .create_thread(
+            None,
+            "Unfold Pinned Prefix".to_owned(),
+            ThreadMode::Act,
+            None,
+            None,
+        )
+        .await?;
+
+    let r0 = put_dag_msg(&engine, &th.id, Vec::new(), NodeRole::User, "Root turn", 10)?;
+    let p1 = put_dag_msg(
+        &engine,
+        &th.id,
+        vec![r0],
+        NodeRole::Assistant,
+        "Pinned prefix",
+        20,
+    )?;
+    let m1 = put_dag_msg(
+        &engine,
+        &th.id,
+        vec![p1],
+        NodeRole::User,
+        "Folded turn 1",
+        30,
+    )?;
+    let m2 = put_dag_msg(
+        &engine,
+        &th.id,
+        vec![m1],
+        NodeRole::Assistant,
+        "Folded reply 1",
+        40,
+    )?;
+    let fold = put_dag_fold(
+        &engine,
+        &th.id,
+        vec![p1, m2],
+        "Pinned fold summary",
+        m2,
+        2,
+        45,
+    )?;
+
+    let bounded = engine
+        .unfold_branch(UnfoldBranchRequest {
+            thread_id: th.id.clone(),
+            folded_branch_head: m2.to_hex().as_str().to_owned(),
+            fold_node_id: Some(fold.to_hex().as_str().to_owned()),
+            show_thinking_cards: true,
+            show_tool_cards: true,
+        })
+        .await?;
+    let bounded_contents: Vec<&str> = bounded.nodes.iter().map(|n| n.content.as_str()).collect();
+    assert_eq!(bounded_contents, vec!["Folded turn 1", "Folded reply 1"]);
+    let bounded_kinds: Vec<RenderRowKind> = bounded.rows.iter().map(|r| r.kind).collect();
+    assert_eq!(
+        bounded_kinds,
+        vec![RenderRowKind::UserMessage, RenderRowKind::AssistantTurn]
+    );
+
+    // Omitting fold_node_id preserves full-branch replay back to the thread root.
+    let full = engine
+        .unfold_branch(UnfoldBranchRequest {
+            thread_id: th.id.clone(),
+            folded_branch_head: m2.to_hex().as_str().to_owned(),
+            fold_node_id: None,
+            show_thinking_cards: true,
+            show_tool_cards: true,
+        })
+        .await?;
+    let full_contents: Vec<&str> = full.nodes.iter().map(|n| n.content.as_str()).collect();
+    assert_eq!(
+        full_contents,
+        vec![
+            "Root turn",
+            "Pinned prefix",
+            "Folded turn 1",
+            "Folded reply 1"
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn unfold_branch_nested_fold_stops_at_outer_fold_ancestor()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let engine = crate::InProcessEngine::open(dir.path(), None)?;
+    let th = engine
+        .create_thread(
+            None,
+            "Unfold Nested Pinned".to_owned(),
+            ThreadMode::Act,
+            None,
+            None,
+        )
+        .await?;
+
+    let r0 = put_dag_msg(&engine, &th.id, Vec::new(), NodeRole::User, "Root", 10)?;
+    let p1 = put_dag_msg(&engine, &th.id, vec![r0], NodeRole::Assistant, "Pinned", 20)?;
+    let m1 = put_dag_msg(&engine, &th.id, vec![p1], NodeRole::User, "Turn 1", 30)?;
+    let m2 = put_dag_msg(
+        &engine,
+        &th.id,
+        vec![m1],
+        NodeRole::Assistant,
+        "Reply 1",
+        40,
+    )?;
+    let inner_fold = put_dag_fold(&engine, &th.id, vec![p1, m2], "Inner", m2, 2, 45)?;
+    let m3 = put_dag_msg(
+        &engine,
+        &th.id,
+        vec![inner_fold],
+        NodeRole::User,
+        "Turn 2",
+        50,
+    )?;
+    let m4 = put_dag_msg(
+        &engine,
+        &th.id,
+        vec![m3],
+        NodeRole::Assistant,
+        "Reply 2",
+        60,
+    )?;
+    let outer_fold = put_dag_fold(&engine, &th.id, vec![p1, m4], "Outer", m4, 4, 65)?;
+
+    let resp = engine
+        .unfold_branch(UnfoldBranchRequest {
+            thread_id: th.id.clone(),
+            folded_branch_head: m4.to_hex().as_str().to_owned(),
+            fold_node_id: Some(outer_fold.to_hex().as_str().to_owned()),
+            show_thinking_cards: true,
+            show_tool_cards: true,
+        })
+        .await?;
+    let contents: Vec<&str> = resp.nodes.iter().map(|n| n.content.as_str()).collect();
+    assert_eq!(contents, vec!["Turn 1", "Reply 1", "Turn 2", "Reply 2"]);
+    let kinds: Vec<RenderRowKind> = resp.rows.iter().map(|r| r.kind).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            RenderRowKind::UserMessage,
+            RenderRowKind::AssistantTurn,
+            RenderRowKind::UserMessage,
+            RenderRowKind::AssistantTurn,
+        ]
+    );
+    Ok(())
+}

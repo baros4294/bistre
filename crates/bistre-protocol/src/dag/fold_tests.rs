@@ -9,7 +9,7 @@ use super::fold::{
     FoldBranchRequest, FoldBudget, FoldOutcome, default_dag_node_tokens,
     deterministic_fold_summary, fold_branch_in_dag, plan_branch_fold,
 };
-use super::replay::{project_folded_context, unfold_branch};
+use super::replay::{project_folded_context, unfold_branch, unfold_branch_until};
 use super::{DagNode, InMemoryDag, NodeId, NodeKind, NodePayload};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -402,5 +402,145 @@ fn streaming_fold_summary_respects_bounds_and_utf8() -> TestResult {
     let full = deterministic_fold_summary(&refs, 500);
     assert!(full.contains("日本語テスト café résumé 🚀🔥"));
     assert!(full.chars().count() <= 500);
+    Ok(())
+}
+
+#[test]
+fn unfold_branch_until_stops_at_preserved_fold_ancestor() -> TestResult {
+    let (mut dag, ids) = seed_linear_chat(10, 20)?;
+    let pin = *ids.get(2).ok_or("pin")?;
+    let head = *ids.last().ok_or("head")?;
+    let budget = FoldBudget::with_recent(260, 110, 2);
+
+    let out = fold_branch_in_dag(
+        &mut dag,
+        &FoldBranchRequest {
+            thread_id: "t-fold",
+            head_id: &head,
+            budget,
+            pinned_start: Some(&pin),
+            ref_name: Some("main"),
+            created_at_ms: 50,
+        },
+        deterministic_fold_summary,
+        &default_dag_node_tokens,
+    )?;
+    let FoldOutcome::Folded { fold_node, .. } = out else {
+        return Err("expected fold".into());
+    };
+    let NodePayload::BranchFold {
+        folded_branch_head,
+        folded_count,
+        ..
+    } = fold_node.payload
+    else {
+        return Err("expected branch fold payload".into());
+    };
+    let fold_ancestor = fold_node
+        .parents
+        .first()
+        .filter(|p| *p != &folded_branch_head);
+    assert_eq!(fold_ancestor, Some(&pin));
+
+    let bounded = unfold_branch_until(&dag, &folded_branch_head, fold_ancestor)?;
+    let expected_end = 3 + usize::try_from(folded_count)?;
+    let bounded_ids: Vec<NodeId> = bounded.iter().map(|n| n.id).collect();
+    assert_eq!(Some(bounded_ids.as_slice()), ids.get(3..expected_end));
+
+    // Unbounded unfold_branch_until(None) preserves full-branch replay back to the root.
+    let full = unfold_branch_until(&dag, &folded_branch_head, None)?;
+    let full_ids: Vec<NodeId> = full.iter().map(|n| n.id).collect();
+    assert_eq!(Some(full_ids.as_slice()), ids.get(..expected_end));
+    Ok(())
+}
+
+#[test]
+fn unfold_branch_until_expands_nested_folds_and_stops_at_outer_ancestor() -> TestResult {
+    let (mut dag, ids) = seed_linear_chat(10, 20)?;
+    let pin = *ids.get(1).ok_or("pin")?;
+    let head1 = *ids.last().ok_or("head1")?;
+    let budget = FoldBudget::with_recent(260, 110, 2);
+
+    let out1 = fold_branch_in_dag(
+        &mut dag,
+        &FoldBranchRequest {
+            thread_id: "t-fold",
+            head_id: &head1,
+            budget,
+            pinned_start: Some(&pin),
+            ref_name: Some("main"),
+            created_at_ms: 50,
+        },
+        deterministic_fold_summary,
+        &default_dag_node_tokens,
+    )?;
+    let FoldOutcome::Folded {
+        new_head_id: mut cursor,
+        ..
+    } = out1
+    else {
+        return Err("expected first fold".into());
+    };
+
+    for i in 10..16 {
+        let role = if i % 2 == 0 {
+            NodeRole::User
+        } else {
+            NodeRole::Assistant
+        };
+        let body = format!("turn-{i}: {}", "payload ".repeat(20));
+        cursor = append_msg(
+            &mut dag,
+            "t-fold",
+            Some(cursor),
+            role,
+            &body,
+            (None, i64::from(i)),
+        )?;
+    }
+
+    let out2 = fold_branch_in_dag(
+        &mut dag,
+        &FoldBranchRequest {
+            thread_id: "t-fold",
+            head_id: &cursor,
+            budget,
+            pinned_start: Some(&pin),
+            ref_name: Some("main"),
+            created_at_ms: 90,
+        },
+        deterministic_fold_summary,
+        &default_dag_node_tokens,
+    )?;
+    let FoldOutcome::Folded {
+        fold_node: outer_fold,
+        ..
+    } = out2
+    else {
+        return Err("expected second fold".into());
+    };
+    let NodePayload::BranchFold {
+        folded_branch_head,
+        folded_count,
+        ..
+    } = outer_fold.payload
+    else {
+        return Err("expected outer branch fold payload".into());
+    };
+    let outer_ancestor = outer_fold
+        .parents
+        .first()
+        .filter(|p| *p != &folded_branch_head);
+    assert_eq!(outer_ancestor, Some(&pin));
+
+    let bounded = unfold_branch_until(&dag, &folded_branch_head, outer_ancestor)?;
+    assert_eq!(bounded.len(), usize::try_from(folded_count)?);
+    for (offset, node) in bounded.iter().enumerate() {
+        let NodePayload::Message { content, .. } = &node.payload else {
+            return Err("expected message payload".into());
+        };
+        let expected_turn = offset + 2;
+        assert!(content.starts_with(&format!("turn-{expected_turn}:")));
+    }
     Ok(())
 }

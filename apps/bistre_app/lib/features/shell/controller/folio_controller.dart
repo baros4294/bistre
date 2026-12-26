@@ -33,6 +33,7 @@ export 'media_voice_store.dart';
 export 'session_controller.dart';
 export 'session_store.dart';
 export 'settings_controller.dart';
+export 'shell_state_adapter.dart';
 export 'store_routing.dart' show ShellStoreBindings, StoreMask;
 export 'thread_controller.dart';
 export 'thread_store.dart';
@@ -102,28 +103,29 @@ class FolioController extends FolioControllerBase {
   bool get stagingUpdate => catalog.stagingUpdate;
   bool get installingUpdate => catalog.installingUpdate;
   String? get pendingUpdateVersion => catalog.pendingUpdateVersion;
-  int get readyProviderCount =>
-      catalog.providers.where((p) => p.isReady).length;
-  bool get hasConfiguredProvider => readyProviderCount > 0;
+  int get readyProviderCount {
+    ensureShellStateSynced();
+    return shellState.current.readyProviderCount;
+  }
+
+  bool get hasConfiguredProvider {
+    ensureShellStateSynced();
+    return shellState.current.hasConfiguredProvider;
+  }
+
   @override
   bool isThreadStreaming(String threadId) =>
       session.isThreadActiveOrPending(threadId, now());
   int get backgroundStreamingCount {
-    final activeId = threadStore.activeThread?.id;
-    final ids = <String>{
-      ...session.activeRunThreadIds(),
-      ...session.pendingStartThreadIds(now()),
-    };
-    if (activeId != null) ids.remove(activeId);
-    return ids.length;
+    ensureShellStateSynced();
+    return shellState.current.banner.backgroundStreamingCount;
   }
 
-  int get activeThreadSpendMicros =>
-      threadStore.partialThreadSpendMicros ??
-      threadStore.nodes.fold<int>(
-        0,
-        (sum, n) => sum + (n.usageMeta?.costMicros ?? 0),
-      );
+  int get activeThreadSpendMicros {
+    ensureShellStateSynced();
+    return shellState.current.activeThreadSpendMicros;
+  }
+
   bool get pinnedPanelOpen => prefs.pinnedPanelOpen;
   String get replyPrefill => threadStore.replyPrefill;
   String get profileAvatarPath => prefs.profileAvatarPath;
@@ -139,8 +141,16 @@ class FolioController extends FolioControllerBase {
   List<EngineTreeOutlineNode> get treeOutline => threadStore.treeOutline;
   List<EngineNode> get pinnedNodes => threadStore.pinnedNodes;
 
-  bool get hasAnyActiveRun => session.hasAnyActiveOrPendingRun(now());
-  int get activeRunCount => session.agentRuns.where((r) => r.isActive).length;
+  bool get hasAnyActiveRun {
+    ensureShellStateSynced();
+    return shellState.current.banner.hasAnyActiveRun;
+  }
+
+  int get activeRunCount {
+    ensureShellStateSynced();
+    return shellState.current.banner.activeRunCount;
+  }
+
   List<EngineAgentRun> get agentRuns => session.agentRuns;
   List<EngineSteeringMessage> get pendingSteering =>
       session.pendingSteeringFor(activeThread?.id);
@@ -168,7 +178,6 @@ class FolioController extends FolioControllerBase {
   int get debugBranchIndexBuilds => threadStore.branchIndexBuilds;
   String? assistantNameFor(String assistantId) =>
       catalog.assistants.where((a) => a.id == assistantId).firstOrNull?.name;
-  @override
   bool isDefaultThreadTitle(String title) =>
       threadStore.defaultTitles.contains(title);
   set defaultThreadTitle(String title) {
@@ -183,6 +192,7 @@ class FolioController extends FolioControllerBase {
   void setPendingCrashReport(String? report) {
     final clean = report?.trim();
     session.pendingCrashReport = clean == null || clean.isEmpty ? null : clean;
+    shellState.setCrashReport(session.pendingCrashReport);
     notify(StoreMask.session);
   }
 
@@ -197,7 +207,6 @@ class FolioController extends FolioControllerBase {
     setPendingCrashReport(null);
   }
 
-  @override
   void setLowMemoryMode(bool enabled) {
     session.lowMemoryMode = enabled;
     liveTurn.minInterval = enabled ? kLowMemoryFrameInterval : Duration.zero;
@@ -229,14 +238,62 @@ class FolioController extends FolioControllerBase {
     notify(StoreMask.sessionComposer);
   }
 
-  List<EngineThread> get filteredThreads =>
-      threadStore.filteredThreadsFor(prefs.sidebarFilterQuery.value);
+  (int, String, List<EngineThread>)? _filteredThreadsMemo, _pinnedThreadsMemo;
+  (int, String, List<EngineNode>)? _filteredPinnedNodesMemo;
 
-  List<EngineThread> get pinnedThreads =>
-      threadStore.pinnedThreadsFor(prefs.sidebarFilterQuery.value);
+  static List<T> _selectById<T>(
+    List<T> items,
+    List<String> ids,
+    String Function(T) idOf,
+  ) {
+    if (ids.isEmpty) return const [];
+    final byId = <String, T>{for (final item in items) idOf(item): item};
+    return <T>[
+      for (final id in ids)
+        if (byId[id] case final item?) item,
+    ];
+  }
 
-  List<EngineNode> get filteredPinnedNodes =>
-      threadStore.pinnedNodesFor(prefs.sidebarFilterQuery.value);
+  List<EngineThread> get filteredThreads {
+    ensureShellStateSynced();
+    final ids = shellState.current.sidebar.filteredThreadIds;
+    if (ids.length == threadStore.threads.length) return threadStore.threads;
+    final srcId = identityHashCode(threadStore.threads), key = ids.join('\n');
+    if (_filteredThreadsMemo case (final s, final k, final list)
+        when s == srcId && k == key) {
+      return list;
+    }
+    final list = _selectById(threadStore.threads, ids, (t) => t.id);
+    _filteredThreadsMemo = (srcId, key, list);
+    return list;
+  }
+
+  List<EngineThread> get pinnedThreads {
+    ensureShellStateSynced();
+    final ids = shellState.current.sidebar.pinnedThreadIds;
+    final srcId = identityHashCode(threadStore.threads), key = ids.join('\n');
+    if (_pinnedThreadsMemo case (final s, final k, final list)
+        when s == srcId && k == key) {
+      return list;
+    }
+    final list = _selectById(threadStore.threads, ids, (t) => t.id);
+    _pinnedThreadsMemo = (srcId, key, list);
+    return list;
+  }
+
+  List<EngineNode> get filteredPinnedNodes {
+    ensureShellStateSynced();
+    final ids = shellState.current.sidebar.filteredPinnedNodeIds;
+    final srcId = identityHashCode(threadStore.pinnedNodes);
+    final key = ids.join('\n');
+    if (_filteredPinnedNodesMemo case (final s, final k, final list)
+        when s == srcId && k == key) {
+      return list;
+    }
+    final list = _selectById(threadStore.pinnedNodes, ids, (n) => n.id);
+    _filteredPinnedNodesMemo = (srcId, key, list);
+    return list;
+  }
 
   BranchSlotInfo? branchInfoFor(EngineNode node) {
     final pk = threadStore.parentKeyOf(node);
@@ -348,7 +405,6 @@ class FolioController extends FolioControllerBase {
       ..value = target.id;
   }
 
-  @override
   void selectSiblingNodeById(String parentKey, String nodeId) {
     final siblings = threadStore.childrenByParent[parentKey];
     if (siblings == null) return;
@@ -400,19 +456,31 @@ class FolioController extends FolioControllerBase {
               })
               .catchError((Object e) => noteNonFatal(tag, e)),
         );
-    fetch(
-      'model_info',
-      gateway.lookupModelCatalogInfo(pid, model),
-      (v) => catalog.modelInfo = v,
-    );
-    fetch(
-      'context_limit',
-      gateway.modelContextTokens(pid, model),
-      (v) => catalog.contextLimit = v,
-    );
+    fetch('model_info', gateway.lookupModelCatalogInfo(pid, model), (v) {
+      catalog.modelInfo = v;
+      shellState.setModelCapabilities(
+        providerId: pid,
+        modelId: model,
+        contextLimit: catalog.contextLimit,
+        supportsVision: v?.readsImages ?? false,
+        supportsTools: v?.writesText ?? true,
+        supportsThinking: v?.reasoning ?? false,
+      );
+    });
+    fetch('context_limit', gateway.modelContextTokens(pid, model), (v) {
+      catalog.contextLimit = v;
+      final info = catalog.modelInfo;
+      shellState.setModelCapabilities(
+        providerId: pid,
+        modelId: model,
+        contextLimit: v,
+        supportsVision: info?.readsImages ?? false,
+        supportsTools: info?.writesText ?? true,
+        supportsThinking: info?.reasoning ?? false,
+      );
+    });
   }
 
-  @override
   Future<bool> refreshAgentRuns() => runNonFatal('list_agent_runs', () async {
     final snapshotSeq = session.nextRunSnapshotSeq();
     final (active, recent) = await (
@@ -454,7 +522,6 @@ class FolioController extends FolioControllerBase {
     notify(StoreMask.thread | StoreMask.catalog | extraMask);
   }
 
-  @override
   void syncChatFolder() {
     if (workspaceRootPath.trim() != threadStore.branchRoot) {
       unawaited(threadController.refreshGitBranch());
@@ -463,7 +530,6 @@ class FolioController extends FolioControllerBase {
 
   // --- Windowed History Paging ---
 
-  @override
   Future<({List<EngineNode> nodes, bool earlier})> loadNodes(
     String threadId, {
     int keep = 0,
@@ -555,7 +621,6 @@ class FolioController extends FolioControllerBase {
     }, 0);
   }
 
-  @override
   Future<int> refreshThreadSummary({bool notifyOnComplete = true}) =>
       _refreshActiveThreadMeta(
         'thread_summary',
@@ -564,7 +629,6 @@ class FolioController extends FolioControllerBase {
         mask: StoreMask.panel,
       );
 
-  @override
   Future<int> refreshTreeOutline({bool notifyOnComplete = true}) =>
       _refreshActiveThreadMeta(
         'tree_outline',
@@ -595,7 +659,6 @@ class FolioController extends FolioControllerBase {
     clearTopP: true,
   );
 
-  @override
   void dismissToast({bool triggerExpire = false}) {
     if (session.disposed) return;
     toast.dismiss(triggerExpire: triggerExpire);
@@ -617,42 +680,31 @@ class FolioController extends FolioControllerBase {
 
   @override
   EngineProvider? get activeProvider => sessionController.activeProvider;
-  @override
   String get activeModelId => sessionController.activeModelId;
-  @override
   bool get androidKeepReadyInBackground =>
       sessionController.androidKeepReadyInBackground;
-  @override
   AndroidPowerState get androidPowerState =>
       sessionController.androidPowerState;
-  @override
   List<EngineBackgroundTask> get backgroundTasks =>
       sessionController.backgroundTasks;
-  @override
   bool get dictationPaused => sessionController.dictationPaused;
-  @override
   bool get liveVoiceHandsFree => sessionController.liveVoiceHandsFree;
   @override
   String? get lastDiagnosticDetail => sessionController.lastDiagnosticDetail;
   @override
   List<ComposerAttachment> get attachments => sessionController.attachments;
-  @override
   ({EngineProvider provider, String modelId})? get readAloudModel =>
       catalogController.readAloudModel;
-  @override
   String get sideQuestion => sessionController.sideQuestion;
-  @override
   String? get sideAnswer => sessionController.sideAnswer;
 
   @override
   void reconcileStagedAttachments() =>
       sessionController.reconcileStagedAttachments();
-  @override
   void maybeEnsureSubagentRunsLoaded({bool forceRefresh = false}) =>
       sessionController.maybeEnsureSubagentRunsLoaded(
         forceRefresh: forceRefresh,
       );
-  @override
   Future<void> activateThread(
     EngineThread thread, {
     bool deferExtras = false,
@@ -662,18 +714,14 @@ class FolioController extends FolioControllerBase {
     deferExtras: deferExtras,
     snapshot: snapshot,
   );
-  @override
   void handleEngineEvent(BistreEvent event) =>
       sessionController.handleEngineEvent(event);
   @override
   bool isStillOn(String threadId, int generation) =>
       sessionController.isStillOn(threadId, generation);
-  @override
   Future<void> refreshRunsAndPower() => sessionController.refreshRunsAndPower();
-  @override
   Future<void> selectThread(String threadId) =>
       threadController.selectThread(threadId);
-  @override
   Future<void> createNewFolio({
     String? title,
     String? assistantId,
@@ -683,7 +731,6 @@ class FolioController extends FolioControllerBase {
     assistantId: assistantId,
     projectId: projectId,
   );
-  @override
   Future<bool> enqueueSteeringMessage(
     String text, {
     String lane = 'steer',
@@ -698,53 +745,38 @@ class FolioController extends FolioControllerBase {
   );
   void restoreSteeringAttachments(List<EngineNodeAttachment> items) =>
       threadController.restoreSteeringAttachments(items);
-  @override
   Future<void> reloadSteering(String tid, {L10nKey? toast}) =>
       sessionController.reloadSteering(tid, toast: toast);
-  @override
   Future<void> markThreadViewed(String threadId, {int? historyRev}) =>
       sessionController.markThreadViewed(threadId, historyRev: historyRev);
-  @override
   Future<void> restoreUnreadDone() => sessionController.restoreUnreadDone();
-  @override
   Future<void> restorePendingApprovals() =>
       sessionController.restorePendingApprovals();
-  @override
   Future<void> reconcileLiveRuns() => sessionController.reconcileLiveRuns();
-  @override
   Future<void> reconcileAfterReconnect() =>
       sessionController.reconcileAfterReconnect();
-  @override
   Future<void> syncAndroidService() => sessionController.syncAndroidService();
-  @override
   void attachLocalFile(String path, {String? threadId, String? displayName}) =>
       sessionController.attachLocalFile(
         path,
         threadId: threadId,
         displayName: displayName,
       );
-  @override
   void swapLiveTurnFor(String? previousThreadId, String nextThreadId) =>
       sessionController.swapLiveTurnFor(previousThreadId, nextThreadId);
-  @override
   void onRunStarted(String threadId, String nodeId) =>
       sessionController.onRunStarted(threadId, nodeId);
-  @override
   void onStepCommitted(EngineNode node) =>
       sessionController.onStepCommitted(node);
-  @override
   void onTextDelta(String threadId, String delta, String nodeId) =>
       sessionController.onTextDelta(threadId, delta, nodeId);
-  @override
   void onThinkingDelta(String threadId, String delta, String nodeId) =>
       sessionController.onThinkingDelta(threadId, delta, nodeId);
-  @override
   bool onRunFinished(
     String threadId,
     String nodeId, {
     required bool cancelled,
   }) => sessionController.onRunFinished(threadId, nodeId, cancelled: cancelled);
-  @override
   void recordToolActivityFor(ToolActivityEntry entry) =>
       sessionController.recordToolActivityFor(entry);
   @override
@@ -763,9 +795,7 @@ class FolioController extends FolioControllerBase {
     actionKey: actionKey,
     onAction: onAction,
   );
-  @override
   void openSettings([SettingsTab? tab]) => settingsController.openSettings(tab);
-  @override
   void openSettingsAt(
     SettingsTab tab, {
     String? sectionKey,
@@ -781,7 +811,6 @@ class FolioController extends FolioControllerBase {
     settingKey: settingKey,
     providerId: providerId,
   );
-  @override
   void closeSettings() => settingsController.closeSettings();
   @override
   Future<void> openWebLink(String url) => settingsController.openWebLink(url);
@@ -797,21 +826,15 @@ class FolioController extends FolioControllerBase {
     quiet: quiet,
     notifyUi: notifyUi,
   );
-  @override
   Future<void> persistCurrentWindowBounds() =>
       settingsController.persistCurrentWindowBounds();
-  @override
   Future<void> refreshPrices() => catalogController.refreshPrices();
-  @override
   Future<void> refreshCatalogPrices() =>
       catalogController.refreshCatalogPrices();
-  @override
   Future<void> recordRecentModel(String providerId, String modelId) =>
       catalogController.recordRecentModel(providerId, modelId);
-  @override
   Future<void> clearProviderModelCache(String providerId) =>
       catalogController.clearProviderModelCache(providerId);
-  @override
   Future<void> checkForUpdates({
     String? feedUrlOverride,
     bool background = false,
@@ -819,12 +842,9 @@ class FolioController extends FolioControllerBase {
     feedUrlOverride: feedUrlOverride,
     background: background,
   );
-  @override
   Future<void> loadPendingUpdate() => catalogController.loadPendingUpdate();
-  @override
   Future<void> persistMcpServers({L10nKey? toast}) =>
       catalogController.persistMcpServers(toast: toast);
-  @override
   Future<int?> fetchModelsForProvider(
     String providerId, {
     bool showErrorToast = false,
@@ -832,13 +852,10 @@ class FolioController extends FolioControllerBase {
     providerId,
     showErrorToast: showErrorToast,
   );
-  @override
   Future<bool> saveProviderApiKey(String providerId, String rawKey) =>
       catalogController.saveProviderApiKey(providerId, rawKey);
-  @override
   Future<void> loadAgentWorkspaceConfig() =>
       threadController.loadAgentWorkspaceConfig();
-  @override
   Future<int> loadThreadKvExtras(
     String threadId,
     int generation, {
@@ -850,12 +867,9 @@ class FolioController extends FolioControllerBase {
   );
   @override
   Future<void> flushPendingDraft() => threadController.flushPendingDraft();
-  @override
   Future<void> shutdownEngine() => sessionController.shutdownEngine();
-  @override
   Future<bool> submitPassage(String rawText, {String lane = 'steer'}) =>
       threadController.submitPassage(rawText, lane: lane);
-  @override
   Future<void> regenerateFromAssistantNode(
     EngineNode assistantNode, {
     String guidance = '',
@@ -867,7 +881,6 @@ class FolioController extends FolioControllerBase {
     providerId: providerId,
     modelId: modelId,
   );
-  @override
   Future<void> updateSearch(
     String query, {
     String? preferredNodeId,
@@ -877,10 +890,8 @@ class FolioController extends FolioControllerBase {
     preferredNodeId: preferredNodeId,
     revealMatch: revealMatch,
   );
-  @override
   Future<void> revealNode(String threadId, String nodeId) =>
       threadController.revealNode(threadId, nodeId);
-  @override
   void refreshInlineFindMatches({
     String? preferredNodeId,
     List<EngineSearchHit>? hits,
@@ -888,25 +899,17 @@ class FolioController extends FolioControllerBase {
     preferredNodeId: preferredNodeId,
     hits: hits,
   );
-  @override
   Future<void> setWorkspaceRootPath(String path) =>
       threadController.setWorkspaceRootPath(path);
-  @override
   Future<void> setWebSearchEndpoint(String endpoint) =>
       catalogController.setWebSearchEndpoint(endpoint);
-  @override
   Future<void> addMcpServer(EngineMcpServerConfig server) =>
       catalogController.addMcpServer(server);
-  @override
   Future<bool> setMcpToken(String serverId, String token) =>
       catalogController.setMcpToken(serverId, token);
-  @override
   void closeAttachmentPreview() => threadController.closeAttachmentPreview();
-  @override
   void closePinnedPanel() => settingsController.closePinnedPanel();
-  @override
   void closeTurnDetails() => threadController.closeTurnDetails();
-  @override
   Future<int> refreshChatActionState({
     bool notifyOnComplete = true,
     int? generation,
@@ -914,7 +917,6 @@ class FolioController extends FolioControllerBase {
     notifyOnComplete: notifyOnComplete,
     generation: generation,
   );
-  @override
   Future<int> refreshBackgroundTasks({
     bool notifyOnComplete = true,
     int? generation,
@@ -922,21 +924,16 @@ class FolioController extends FolioControllerBase {
     notifyOnComplete: notifyOnComplete,
     generation: generation,
   );
-  @override
   Future<void> refreshAndroidHostStates() =>
       sessionController.refreshAndroidHostStates();
   @override
   void recordUiLog(String level, String category, String message) =>
       sessionController.recordUiLog(level, category, message);
-  @override
   void insertDraftText(String text) => threadController.insertDraftText(text);
-  @override
   void focusBranchNode(String targetNodeId) =>
       threadController.focusBranchNode(targetNodeId);
-  @override
   void recordToolActivity(ToolActivityEntry entry) =>
       sessionController.recordToolActivity(entry);
-  @override
   Future<int> refreshChatFiles({
     bool notifyOnComplete = true,
     int? generation,
@@ -944,14 +941,10 @@ class FolioController extends FolioControllerBase {
     notifyOnComplete: notifyOnComplete,
     generation: generation,
   );
-  @override
   Future<void> refreshCheckpoints() => catalogController.refreshCheckpoints();
-  @override
   Future<void> refreshLibrary() => catalogController.refreshLibrary();
-  @override
   Future<void> loadExtendedKvPrefs() =>
       settingsController.loadExtendedKvPrefs();
-  @override
   Future<int> refreshThreadGrounding({
     bool notifyOnComplete = true,
     int? generation,
@@ -977,13 +970,10 @@ class FolioController extends FolioControllerBase {
     return gateway.resolveContextMentions(threadId, mentions);
   }
 
-  @override
   Future<void> refreshWorkspaceHooks() =>
       threadController.refreshWorkspaceHooks();
-  @override
   Future<ProviderAdvancedConfig> loadProviderAdvanced(String providerId) =>
       catalogController.loadProviderAdvanced(providerId);
-  @override
   EngineResolvedEndpoint resolveProviderEndpoint(
     String dialect,
     String baseUrl,
@@ -993,22 +983,16 @@ class FolioController extends FolioControllerBase {
     String providerId,
     List<EngineProviderModel> models,
   ) => catalogController.saveCachedModels(providerId, models);
-  @override
   Future<void> loadAllAssistantTools() =>
       catalogController.loadAllAssistantTools();
-  @override
   void handleLiveVoiceStateEvent(LiveVoiceStateEvent event) =>
       sessionController.handleLiveVoiceStateEvent(event);
-  @override
   void handleLiveVoiceTranscriptEvent(LiveVoiceTranscriptEvent event) =>
       sessionController.handleLiveVoiceTranscriptEvent(event);
-  @override
   void handleLiveVoiceAudioEvent(LiveVoiceAudioEvent event) =>
       sessionController.handleLiveVoiceAudioEvent(event);
-  @override
   void onToolActivityEvent(BistreEvent event) =>
       sessionController.onToolActivityEvent(event);
-  @override
   Future<void> handleHostActionRequested(HostActionRequestedEvent event) =>
       sessionController.handleHostActionRequested(event);
 }
