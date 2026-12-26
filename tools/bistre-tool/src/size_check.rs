@@ -5,13 +5,16 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::io_util::{dir_size_bytes, file_size_bytes};
+use crate::io_util::{dir_file_sizes, file_size_bytes};
+
+/// Maximum number of largest files reported when a directory budget fails.
+pub const TOP_FILES_LIMIT: usize = 15;
 
 /// Committed Spec 11 desktop artifact budgets (bytes).
-pub const DESKTOP_DAEMON_BUDGET_BYTES: u64 = 9_728 * 1024; // 9.5 MiB
-pub const DESKTOP_DAEMON_HARD_FAIL_BYTES: u64 = 10_752 * 1024; // 10.5 MiB
-pub const DESKTOP_FFI_BUDGET_BYTES: u64 = 1_945 * 1024; // 1.9 MiB
-pub const DESKTOP_FFI_HARD_FAIL_BYTES: u64 = 2_150 * 1024; // 2.1 MiB
+pub const DESKTOP_DAEMON_BUDGET_BYTES: u64 = 9_472 * 1024; // 9.25 MiB
+pub const DESKTOP_DAEMON_HARD_FAIL_BYTES: u64 = 10_496 * 1024; // 10.25 MiB
+pub const DESKTOP_FFI_BUDGET_BYTES: u64 = 1_894 * 1024; // 1.85 MiB
+pub const DESKTOP_FFI_HARD_FAIL_BYTES: u64 = 2_099 * 1024; // 2.05 MiB
 pub const DESKTOP_BUNDLE_BUDGET_BYTES: u64 = 33 * 1024 * 1024; // 33.0 MiB
 pub const DESKTOP_BUNDLE_HARD_FAIL_BYTES: u64 = 38 * 1024 * 1024; // 38.0 MiB
 
@@ -72,6 +75,13 @@ pub enum SizeStatus {
     Fail,
 }
 
+/// Largest individual file entry reported when a directory size check fails.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileSizeEntry {
+    pub path: String,
+    pub bytes: u64,
+}
+
 /// Measured artifact size against its budget and hard-fail threshold.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SizeMeasurement {
@@ -81,6 +91,8 @@ pub struct SizeMeasurement {
     pub budget_bytes: u64,
     pub hard_fail_bytes: u64,
     pub status: SizeStatus,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub top_files: Vec<FileSizeEntry>,
 }
 
 /// Complete `bistre-tool size-check` report.
@@ -159,7 +171,23 @@ pub fn evaluate_size(budget: &SizeBudget, bytes: u64) -> SizeMeasurement {
         budget_bytes: budget.budget_bytes,
         hard_fail_bytes: budget.hard_fail_bytes,
         status,
+        top_files: Vec::new(),
     }
+}
+
+/// Returns up to `limit` largest regular files under `dir`, sorted descending by size.
+pub fn top_directory_files(dir: &Path, limit: usize) -> Result<Vec<FileSizeEntry>, String> {
+    let (_, mut entries) = dir_file_sizes(dir)?;
+    Ok(select_top_files(&mut entries, limit))
+}
+
+fn select_top_files(entries: &mut Vec<(String, u64)>, limit: usize) -> Vec<FileSizeEntry> {
+    entries.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    entries.truncate(limit);
+    entries
+        .drain(..)
+        .map(|(path, bytes)| FileSizeEntry { path, bytes })
+        .collect()
 }
 
 /// Measures all desktop release artifacts under `repo_root` for `platform`.
@@ -170,12 +198,17 @@ pub fn run_size_check(repo_root: &Path, platform: TargetPlatform) -> Result<Size
 
     for budget in &budgets {
         let full_path = repo_root.join(budget.relative_path);
-        let bytes = if budget.is_dir {
-            dir_size_bytes(&full_path)?
+        let m = if budget.is_dir {
+            let (bytes, mut entries) = dir_file_sizes(&full_path)?;
+            let mut m = evaluate_size(budget, bytes);
+            if m.status == SizeStatus::Fail {
+                m.top_files = select_top_files(&mut entries, TOP_FILES_LIMIT);
+            }
+            m
         } else {
-            file_size_bytes(&full_path)?
+            let bytes = file_size_bytes(&full_path)?;
+            evaluate_size(budget, bytes)
         };
-        let m = evaluate_size(budget, bytes);
         if m.status == SizeStatus::Fail {
             failures += 1;
         }
@@ -212,6 +245,18 @@ pub fn format_size_report(report: &SizeReport) -> String {
             fail_kib,
             m.path
         );
+        if m.status == SizeStatus::Fail && !m.top_files.is_empty() {
+            let _ = writeln!(out, "    top {} files in {}:", m.top_files.len(), m.path);
+            for entry in &m.top_files {
+                let _ = writeln!(
+                    out,
+                    "      {:>8} KiB ({:.2} MiB)  {}",
+                    entry.bytes / 1024,
+                    bytes_to_mib(entry.bytes),
+                    entry.path
+                );
+            }
+        }
     }
     if report.failures == 0 {
         let _ = writeln!(out, "size-check: PASS");

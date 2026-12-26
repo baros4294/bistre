@@ -2,6 +2,7 @@ PLdev/bistre/bistre_app/BistreApplication;->onCreate()V
 PLdev/bistre/bistre_app/MainActivity;->onCreate(Landroid/os/Bundle;)V
 PLdev/bistre/bistre_app/MainActivity;->configureFlutterEngine(Lio/flutter/embedding/engine/FlutterEngine;)V
 PLdev/bistre/bistre_app/MainActivity;->registerMethodChannels(**)**
+PLdev/bistre/bistre_app/MainActivity;->onFlutterUiDisplayed()V
 PLdev/bistre/bistre_app/AndroidLifecycleCoordinator;->**(**)**
 PLdev/bistre/bistre_app/AndroidHostContract;->**(**)**
 PLandroidx/core/view/WindowCompat;->**(**)**

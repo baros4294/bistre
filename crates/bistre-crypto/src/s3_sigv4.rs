@@ -63,7 +63,7 @@ pub fn sign_s3_request_at(input: &S3SigV4Input<'_>) -> SignedS3Headers {
     for (name, value) in input.extra_headers {
         signed_pairs.push((name.trim().to_ascii_lowercase(), value.trim().to_owned()));
     }
-    signed_pairs.sort_by(|a, b| a.0.cmp(&b.0));
+    signed_pairs.sort_unstable();
 
     let mut canonical_headers = String::new();
     let mut signed_header_names = Vec::with_capacity(signed_pairs.len());

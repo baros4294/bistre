@@ -1,14 +1,14 @@
 //! Pure active context projection, lossless branch unfolding, and legacy record projection
 //! over the Content-Addressed Node DAG.
 
-use std::collections::HashSet;
-
 use serde_json::json;
 
 use crate::{BistreError, BistreResult, DiagnosticKey, NodeRecord, NodeRole};
 
 use super::graph::MAX_DAG_TRAVERSAL_NODES;
-use super::{DagNode, InMemoryDag, NodeId, NodePayload};
+use super::{DagNode, InMemoryDag, NodeId, NodeIdBuildHasher, NodeIdRefSet, NodePayload};
+
+const MAX_PREALLOC_PROJECTION: usize = 128;
 
 /// Projects the active context window ending at `head` in chronological (root-to-head) order.
 ///
@@ -21,8 +21,9 @@ pub fn project_folded_context<'a>(
     dag: &'a InMemoryDag,
     head: &NodeId,
 ) -> BistreResult<Vec<&'a DagNode>> {
-    let mut out = Vec::new();
-    let mut visited = HashSet::new();
+    let cap = dag.len().min(MAX_PREALLOC_PROJECTION);
+    let mut out = Vec::with_capacity(cap);
+    let mut visited = NodeIdRefSet::with_capacity_and_hasher(cap, NodeIdBuildHasher::default());
     let mut cursor = Some(head);
     while let Some(id) = cursor {
         if out.len() >= MAX_DAG_TRAVERSAL_NODES {
@@ -58,7 +59,7 @@ pub fn project_folded_context<'a>(
 /// `fold_ancestor`, iteratively handling nested folds without recursion stack growth.
 pub fn unfold_branch<'a>(dag: &'a InMemoryDag, head: &NodeId) -> BistreResult<Vec<&'a DagNode>> {
     let mut out = Vec::new();
-    let mut visited = HashSet::new();
+    let mut visited = NodeIdRefSet::default();
     let mut stack: Vec<(&NodeId, Option<&NodeId>)> = vec![(head, None)];
     while let Some((mut cursor, stop_at)) = stack.pop() {
         while Some(cursor) != stop_at {
@@ -104,6 +105,7 @@ pub fn unfold_branch<'a>(dag: &'a InMemoryDag, head: &NodeId) -> BistreResult<Ve
 /// Projects a [`DagNode`] (`Message` or `BranchFold`) into a [`NodeRecord`] for prompt assembly.
 #[must_use]
 pub fn dag_node_to_record(node: &DagNode, parent_id: Option<String>) -> Option<NodeRecord> {
+    let node_id_hex = node.id.to_hex();
     match &node.payload {
         NodePayload::Message {
             role,
@@ -111,7 +113,7 @@ pub fn dag_node_to_record(node: &DagNode, parent_id: Option<String>) -> Option<N
             provider_meta_json,
             ..
         } => Some(NodeRecord {
-            id: node.id.as_str().to_owned(),
+            id: node_id_hex.as_str().to_owned(),
             thread_id: node.thread_id.clone(),
             parent_id,
             role: *role,
@@ -124,16 +126,17 @@ pub fn dag_node_to_record(node: &DagNode, parent_id: Option<String>) -> Option<N
             folded_branch_head,
             folded_count,
         } => {
+            let folded_hex = folded_branch_head.to_hex();
             let meta = json!({
                 "branch_fold": true,
                 "reversible": true,
-                "dag_fold_node_id": node.id.as_str(),
-                "folded_branch_head": folded_branch_head.as_str(),
+                "dag_fold_node_id": node_id_hex.as_str(),
+                "folded_branch_head": folded_hex.as_str(),
                 "folded_count": folded_count,
             })
             .to_string();
             Some(NodeRecord {
-                id: node.id.as_str().to_owned(),
+                id: node_id_hex.as_str().to_owned(),
                 thread_id: node.thread_id.clone(),
                 parent_id,
                 role: NodeRole::System,

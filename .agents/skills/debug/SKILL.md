@@ -20,7 +20,7 @@ writes:
    - Abstention check: if a reproducer covering all reported conditions passes on current `main`, verify recent commits and stop with zero diff.
 2. Trace callers and data flow: inspect all callers of the failing symbol and boundary inputs before hypothesizing a fix. Challenge flawed assumptions plainly without softening.
 3. Test one falsifiable hypothesis at a time with targeted inspection or assertion output, noting disproven hypotheses before pivoting.
-4. Fix the root once and subtract before patching: delete dead or redundant paths first. Question accepted implementation defaults, drop old habits, reject safe incremental compromises, and try unproven methods to replace a weak owning layer from scratch with exact ground-truth sources instead of patching downstream callers, adding backward-compatibility/migration shims, or relying on silent heuristics or arbitrary fallback defaults. Accept visible test or benchmark failure while chasing a step-change gain, and keep only what beats the baseline on ground-truth metrics or deletes complexity.
+4. Follow `SOUL.md` (replace over patch, ground truth over heuristics): delete dead paths first, replace a weak owning layer cleanly instead of patching downstream callers or adding compatibility shims, and keep only changes that beat baseline metrics or remove net complexity.
 5. Lock the invariant permanently in a focused, high-signal regression test, structural guard (with an actionable error message pointing back to the owning doc), or benchmark that fails before the fix and passes after so the same failure is never solved twice; avoid brittle one-off regex rules. Stop once verified without extra polish.
 
 ## Guardrails

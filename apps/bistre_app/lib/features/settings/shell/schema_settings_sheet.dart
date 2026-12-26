@@ -13,7 +13,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import 'schema_settings_controls.dart';
 import 'settings_rows.dart';
-import 'settings_search.dart' show settingsPlatformMatches;
+import 'settings_search.dart' show SettingsPlatformEnv, settingsPlatformMatches;
 
 /// Range constants accepted by Rust core for `auto_compact_at_percent`.
 const int kAutoCompactMinPercent = 50;
@@ -31,6 +31,7 @@ class SchemaSettingsSheet extends StatefulWidget {
     this.sectionExtraChildren = const <String, List<Widget>>{},
     this.onAction,
     this.wrapInSection = true,
+    this.platformEnv,
   });
 
   final FolioController controller;
@@ -40,6 +41,7 @@ class SchemaSettingsSheet extends StatefulWidget {
   final Map<String, List<Widget>> sectionExtraChildren;
   final void Function(String actionId)? onAction;
   final bool wrapInSection;
+  final SettingsPlatformEnv? platformEnv;
 
   @override
   State<SchemaSettingsSheet> createState() => _SchemaSettingsSheetState();
@@ -267,7 +269,10 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
           final items = [
             for (final row in sec.rows)
               if (!widget.excludeRowIds.contains(row.id) &&
-                  settingsPlatformMatches(row.platform))
+                  settingsPlatformMatches(
+                    row.platform,
+                    env: widget.platformEnv,
+                  ))
                 _buildRow(context, l10n, row),
             ...?widget.sectionExtraChildren[sec.id],
           ];

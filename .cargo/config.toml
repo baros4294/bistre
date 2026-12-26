@@ -13,6 +13,9 @@ LIBSQLITE3_FLAGS = "-USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLI
 # Strip C unwind tables (.eh_frame) and enable section GC on Linux x86_64.
 # Do not pass -Os here: optimizing sqlite3.c for size regresses Callgrind Ir by >7% on FTS5 queries.
 CFLAGS_x86_64_unknown_linux_gnu = "-ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables"
+# Enable MSVC function-level linking and global-data COMDAT folding for C objects (sqlite3.c, ring)
+# so /OPT:REF and /OPT:ICF can discard unreferenced native symbols in Windows release builds.
+CFLAGS_x86_64_pc_windows_msvc = "/Gy /Gw"
 
 [target.x86_64-unknown-linux-gnu]
 # Pack relative relocations (RELR, glibc 2.36+), GC unused sections, and hide static lib symbols.

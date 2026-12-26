@@ -31,7 +31,7 @@ Canonical presets live in `docs/tokens/sepia_palettes.json` and mirror `BistreTh
 ## Typography and Vector Icons
 
 - **Bundled OFL fonts** (offline, zero network fetches, total <= 2.0 MiB): `Inter` (variable 400-700) for prose/UI, `BistreArabicFallback` (`Noto Sans Arabic`) for RTL prose, `JetBrainsMono` (400/500) for code/diffs, and lazy-loaded `NotoSansMath` for math blocks.
-- **User controls**: Local OS or `.ttf`/`.otf` font loading, base font size (`12-28 px`), line height (`1.30-2.00`), reading column width (`600-1120 px`), and accent customization.
+- **User controls**: Local OS or `.ttf`/`.otf` font loading, base font size (`12-28 px`, default `14 px`), line height (`1.30-2.00`), reading column width (`600-1120 px`), and accent customization.
 - **Icons**: Pre-compiled `.vec` assets (`vector_graphics`) under `assets/icons/ui/` and `assets/icons/labs/`.
 
 ## Spacing, Radii, Breakpoints, and Shell

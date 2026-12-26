@@ -62,19 +62,10 @@ fn rpc_encode_err() -> bistre_protocol::BistreError {
     err_internal("rpc_encode")
 }
 
-pub(crate) fn parse_params<T: DeserializeOwned>(params: serde_json::Value) -> BistreResult<T> {
-    serde_json::from_value(params).map_err(|_| rpc_params_err())
-}
+use serde_json::value::RawValue;
 
-fn normalize_legacy_rpc_params(method: &str, mut params: serde_json::Value) -> serde_json::Value {
-    if let serde_json::Value::Array(arr) = &mut params {
-        if method == "export_thread" && arr.len() == 2 {
-            arr.resize(5, serde_json::Value::Null);
-        } else if method == "enqueue_steering" && arr.len() == 3 {
-            arr.resize(5, serde_json::json!([]));
-        }
-    }
-    params
+pub(crate) fn parse_params<T: DeserializeOwned>(params: &RawValue) -> BistreResult<T> {
+    serde_json::from_str(params.get()).map_err(|_| rpc_params_err())
 }
 
 #[derive(serde::Deserialize)]
@@ -84,8 +75,8 @@ enum ScopedApprovalPayload {
     DecisionOnly(ToolApprovalDecision),
 }
 
-pub(crate) fn to_payload<T: Serialize>(value: &T) -> BistreResult<serde_json::Value> {
-    serde_json::to_value(value).map_err(|_| rpc_encode_err())
+pub(crate) fn to_payload<T: Serialize>(value: &T) -> BistreResult<Box<RawValue>> {
+    serde_json::value::to_raw_value(value).map_err(|_| rpc_encode_err())
 }
 
 pub(crate) fn from_base64(raw: &str) -> BistreResult<Vec<u8>> {
@@ -98,29 +89,147 @@ pub(crate) fn to_base64(bytes: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
+async fn finish_rpc<T: Serialize>(
+    fut: crate::BoxFuture<'_, BistreResult<T>>,
+) -> BistreResult<Box<RawValue>> {
+    to_payload(&fut.await?)
+}
+
+async fn finish_rpc_base64(
+    fut: crate::BoxFuture<'_, BistreResult<Vec<u8>>>,
+) -> BistreResult<Box<RawValue>> {
+    to_payload(&to_base64(&fut.await?))
+}
+
+async fn finish_rpc_opt_base64(
+    fut: crate::BoxFuture<'_, BistreResult<Option<Vec<u8>>>>,
+) -> BistreResult<Box<RawValue>> {
+    to_payload(&fut.await?.map(|b| to_base64(&b)))
+}
+
+type RpcBoxFuture<'a> = crate::BoxFuture<'a, BistreResult<Box<RawValue>>>;
+
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum ExportThreadParams {
+    Full(String, String, Option<String>, Option<bool>, Option<bool>),
+    Legacy(String, String),
+}
+
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum EnqueueSteeringParams {
+    Full(
+        String,
+        String,
+        SteeringLane,
+        Vec<AttachmentInput>,
+        Vec<bistre_protocol::ResolvedContextItem>,
+    ),
+    Legacy(String, String, SteeringLane),
+}
+
+pub async fn dispatch_engine_rpc(
+    engine: &dyn EngineClient,
+    method: &str,
+    params: &RawValue,
+) -> BistreResult<Box<RawValue>> {
+    if method == "export_thread" {
+        let (thread_id, format, branch_scope, include_thinking, include_tools) =
+            match parse_params::<ExportThreadParams>(params)? {
+                ExportThreadParams::Full(t, f, b, th, tl) => (t, f, b, th, tl),
+                ExportThreadParams::Legacy(t, f) => (t, f, None, None, None),
+            };
+        return finish_rpc(engine.export_thread(
+            thread_id,
+            format,
+            branch_scope,
+            include_thinking,
+            include_tools,
+        ))
+        .await;
+    }
+    if method == "enqueue_steering" {
+        let (thread_id, content, lane, attachments, context_items) =
+            match parse_params::<EnqueueSteeringParams>(params)? {
+                EnqueueSteeringParams::Full(t, c, l, a, ctx) => (t, c, l, a, ctx),
+                EnqueueSteeringParams::Legacy(t, c, l) => (t, c, l, Vec::new(), Vec::new()),
+            };
+        return finish_rpc(engine.enqueue_steering(
+            thread_id,
+            content,
+            lane,
+            attachments,
+            context_items,
+        ))
+        .await;
+    }
+    dispatch_engine_rpc_inner(engine, method, params)?.await
+}
+
 macro_rules! rpc_dispatch {
     ($($wait:ident $mutability:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
-        pub async fn dispatch_engine_rpc(engine: &dyn EngineClient, method: &str, params: serde_json::Value) -> BistreResult<serde_json::Value> {
-            let params = normalize_legacy_rpc_params(method, params);
+        #[inline(never)]
+        fn dispatch_engine_rpc_inner<'a>(
+            engine: &'a dyn EngineClient,
+            method: &str,
+            params: &RawValue,
+        ) -> BistreResult<RpcBoxFuture<'a>> {
             match method {
-                $(stringify!($name) => { let ($($arg,)*): ($($ty,)*) = parse_params(params)?; to_payload(&engine.$name($($arg),*).await?) })*
-                "synthesize_speech" => { let (p, m, t, v): (String, String, String, Option<String>) = parse_params(params)?; to_payload(&to_base64(&engine.synthesize_speech(p, m, t, v).await?)) }
-                "get_checkpoint_blob" => { let (id,): (String,) = parse_params(params)?; to_payload(&engine.get_checkpoint_blob(id).await?.map(|b| to_base64(&b))) }
-                "transcribe_dictation_audio" => { let (b64,): (String,) = parse_params(params)?; to_payload(&engine.transcribe_dictation_audio(from_base64(&b64)?).await?) }
-                "respond_tool_approval_scoped" => { let (t, r, c, p): (String, String, String, ScopedApprovalPayload) = parse_params(params)?; let resp = match p { ScopedApprovalPayload::Full(f) => ToolApprovalResponse::new(f.decision, f.feedback, f.save_allowlist), ScopedApprovalPayload::DecisionOnly(d) => d.into() }; to_payload(&engine.respond_tool_approval(t, r, c, resp).await?) }
-                _ => dispatch_prompt_rpc(engine, method, params).await,
+                $(stringify!($name) => {
+                    let ($($arg,)*): ($($ty,)*) = parse_params(params)?;
+                    Ok(Box::pin(finish_rpc(engine.$name($($arg),*))))
+                })*
+                "synthesize_speech" => {
+                    let (p, m, t, v): (String, String, String, Option<String>) = parse_params(params)?;
+                    Ok(Box::pin(finish_rpc_base64(engine.synthesize_speech(p, m, t, v))))
+                }
+                "get_checkpoint_blob" => {
+                    let (id,): (String,) = parse_params(params)?;
+                    Ok(Box::pin(finish_rpc_opt_base64(engine.get_checkpoint_blob(id))))
+                }
+                "transcribe_dictation_audio" => {
+                    let (b64,): (String,) = parse_params(params)?;
+                    let bytes = from_base64(&b64)?;
+                    Ok(Box::pin(finish_rpc(engine.transcribe_dictation_audio(bytes))))
+                }
+                "respond_tool_approval_scoped" => {
+                    let (t, r, c, p): (String, String, String, ScopedApprovalPayload) = parse_params(params)?;
+                    let resp = match p {
+                        ScopedApprovalPayload::Full(f) => ToolApprovalResponse::new(f.decision, f.feedback, f.save_allowlist),
+                        ScopedApprovalPayload::DecisionOnly(d) => d.into(),
+                    };
+                    Ok(Box::pin(finish_rpc(engine.respond_tool_approval(t, r, c, resp))))
+                }
+                _ => dispatch_prompt_rpc(engine, method, params),
             }
         }
     };
 }
 with_engine_rpc_table!(rpc_dispatch);
 
+fn unknown_rpc_method<'a>(
+    _engine: &'a dyn EngineClient,
+    _method: &str,
+    _params: &RawValue,
+) -> BistreResult<RpcBoxFuture<'a>> {
+    Err(err_invalid("unknown_rpc_method"))
+}
+
 macro_rules! companion_rpc_dispatch {
     ($fn_name:ident, $fallback:expr; $($wait:ident $mutability:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
-        async fn $fn_name(engine: &dyn EngineClient, method: &str, params: serde_json::Value) -> BistreResult<serde_json::Value> {
+        #[inline(never)]
+        fn $fn_name<'a>(
+            engine: &'a dyn EngineClient,
+            method: &str,
+            params: &RawValue,
+        ) -> BistreResult<RpcBoxFuture<'a>> {
             match method {
-                $(stringify!($name) => { let ($($arg,)*): ($($ty,)*) = parse_params(params)?; to_payload(&engine.$name($($arg),*).await?) })*
-                _ => $fallback(engine, method, params).await,
+                $(stringify!($name) => {
+                    let ($($arg,)*): ($($ty,)*) = parse_params(params)?;
+                    Ok(Box::pin(finish_rpc(engine.$name($($arg),*))))
+                })*
+                _ => $fallback(engine, method, params),
             }
         }
     };
@@ -128,7 +237,7 @@ macro_rules! companion_rpc_dispatch {
 macro_rules! prompt_rpc_dispatch { ($($t:tt)*) => { companion_rpc_dispatch!(dispatch_prompt_rpc, dispatch_rewind_rpc; $($t)*); }; }
 macro_rules! rewind_rpc_dispatch { ($($t:tt)*) => { companion_rpc_dispatch!(dispatch_rewind_rpc, dispatch_settings_rpc; $($t)*); }; }
 macro_rules! settings_rpc_dispatch { ($($t:tt)*) => { companion_rpc_dispatch!(dispatch_settings_rpc, dispatch_render_rpc; $($t)*); }; }
-macro_rules! render_rpc_dispatch { ($($t:tt)*) => { companion_rpc_dispatch!(dispatch_render_rpc, |_, _, _| async { Err(err_invalid("unknown_rpc_method")) }; $($t)*); }; }
+macro_rules! render_rpc_dispatch { ($($t:tt)*) => { companion_rpc_dispatch!(dispatch_render_rpc, unknown_rpc_method; $($t)*); }; }
 crate::catalog::prompts::with_prompt_rpc_table!(prompt_rpc_dispatch);
 crate::tools::engine_ops::with_rewind_rpc_table!(rewind_rpc_dispatch);
 crate::catalog::settings_projection::with_settings_rpc_table!(settings_rpc_dispatch);

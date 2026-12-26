@@ -166,7 +166,8 @@ fn load_active_branch_folds_on(
     if all_folds.is_empty() {
         return Ok(Vec::new());
     }
-    let fold_map: HashMap<&str, &DagNode> = all_folds.iter().map(|f| (f.id.as_str(), f)).collect();
+    let fold_map: HashMap<bistre_protocol::NodeId, &DagNode> =
+        all_folds.iter().map(|f| (f.id, f)).collect();
     let branch_head: Option<String> = if before_node_id.is_none() {
         crate::query_opt(
             conn,
@@ -179,14 +180,16 @@ fn load_active_branch_folds_on(
     } else {
         nodes.last().map(|n| n.id.clone())
     };
-    let mut selected_ids: HashSet<&str> = HashSet::new();
+    let mut selected_ids: HashSet<bistre_protocol::NodeId> = HashSet::new();
     let mut out = Vec::new();
     if let Some(ref head) = branch_head {
         let branch_ids =
             crate::thread_queries::list_branch_node_ids_ordered_on(conn, thread_id, head)?;
         for id in &branch_ids {
-            if let Some(&fold) = fold_map.get(id.as_str()) {
-                if selected_ids.insert(fold.id.as_str()) {
+            if let Ok(nid) = bistre_protocol::NodeId::parse(id)
+                && let Some(&fold) = fold_map.get(&nid)
+            {
+                if selected_ids.insert(fold.id) {
                     out.push(fold.clone());
                 }
                 let is_root_fold = matches!(
@@ -203,8 +206,9 @@ fn load_active_branch_folds_on(
         }
     }
     for node in nodes {
-        if let Some(&fold) = fold_map.get(node.id.as_str())
-            && selected_ids.insert(fold.id.as_str())
+        if let Ok(nid) = bistre_protocol::NodeId::parse(&node.id)
+            && let Some(&fold) = fold_map.get(&nid)
+            && selected_ids.insert(fold.id)
         {
             out.push(fold.clone());
         }

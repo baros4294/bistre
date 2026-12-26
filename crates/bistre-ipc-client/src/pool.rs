@@ -41,45 +41,6 @@ enum ConnectOutcome {
     SingleShot,
 }
 
-/// Wire-level RPC response preserving the JSON `payload` verbatim without DOM allocation.
-#[derive(Debug, serde::Deserialize)]
-pub struct RawDaemonRpcResponse {
-    pub protocol_version: u32,
-    pub request_id: u64,
-    #[serde(default)]
-    pub payload: Option<Box<serde_json::value::RawValue>>,
-    #[serde(default)]
-    pub error: Option<BistreError>,
-}
-
-impl RawDaemonRpcResponse {
-    /// Returns the raw JSON payload string (or `"null"` when omitted), propagating any RPC error.
-    pub fn into_payload_json(self) -> BistreResult<String> {
-        if let Some(err) = self.error {
-            return Err(err);
-        }
-        Ok(self
-            .payload
-            .map_or_else(|| "null".to_owned(), |raw| raw.get().to_owned()))
-    }
-
-    /// Parses the raw JSON payload into a typed `DaemonRpcResponse` for `Value`-based callers.
-    pub fn into_daemon_response(self) -> BistreResult<DaemonRpcResponse> {
-        let payload = match self.payload {
-            Some(raw) => serde_json::from_str(raw.get()).map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::InternalError, "ipc_decode")
-            })?,
-            None => serde_json::Value::Null,
-        };
-        Ok(DaemonRpcResponse {
-            protocol_version: self.protocol_version,
-            request_id: self.request_id,
-            payload,
-            error: self.error,
-        })
-    }
-}
-
 #[derive(serde::Serialize)]
 struct RawDaemonRpcRequest<'a> {
     protocol_version: u32,
@@ -98,7 +59,7 @@ struct OutboundFrame {
     written_tx: oneshot::Sender<BistreResult<()>>,
 }
 
-type PendingMap = Arc<Mutex<HashMap<u64, oneshot::Sender<BistreResult<RawDaemonRpcResponse>>>>>;
+type PendingMap = Arc<Mutex<HashMap<u64, oneshot::Sender<BistreResult<DaemonRpcResponse>>>>>;
 
 struct MuxConnection {
     outbound_tx: mpsc::Sender<OutboundFrame>,
@@ -136,7 +97,7 @@ impl MuxConnection {
         let reader_task = tokio::spawn(async move {
             let mut frame_reader = PersistentFrameReader::default();
             while let Ok(Some(resp)) = frame_reader
-                .read_next::<_, RawDaemonRpcResponse>(&mut reader)
+                .read_next::<_, DaemonRpcResponse>(&mut reader)
                 .await
             {
                 if resp
@@ -269,16 +230,14 @@ impl IpcMuxPool {
             ))
         })?;
         drop(request);
-        let raw = self
-            .call_encoded(
-                encode_checked(request_id, payload)?,
-                limit,
-                coordinator,
-                data_dir,
-                relaunch,
-            )
-            .await?;
-        raw.into_daemon_response().map_err(MuxCallError::Transport)
+        self.call_encoded(
+            encode_checked(request_id, payload)?,
+            limit,
+            coordinator,
+            data_dir,
+            relaunch,
+        )
+        .await
     }
 
     /// Sends one pre-serialized JSON RPC without building intermediate `serde_json::Value` DOM
@@ -292,7 +251,7 @@ impl IpcMuxPool {
         coordinator: &RelaunchCoordinator,
         data_dir: Option<&Path>,
         relaunch: Option<&DaemonRelauncher>,
-    ) -> Result<RawDaemonRpcResponse, MuxCallError> {
+    ) -> Result<DaemonRpcResponse, MuxCallError> {
         let params: &serde_json::value::RawValue =
             serde_json::from_str(params_json).map_err(|_| {
                 MuxCallError::NotSent(BistreError::with_detail(
@@ -329,7 +288,7 @@ impl IpcMuxPool {
         coordinator: &RelaunchCoordinator,
         data_dir: Option<&Path>,
         relaunch: Option<&DaemonRelauncher>,
-    ) -> Result<RawDaemonRpcResponse, MuxCallError> {
+    ) -> Result<DaemonRpcResponse, MuxCallError> {
         let mut retried_after_upgrade = false;
         let (conn, resp_rx) = loop {
             match self.get_or_connect(coordinator, data_dir, relaunch).await? {
@@ -368,7 +327,7 @@ impl IpcMuxPool {
         mut stream: DaemonStream,
         encoded: EncodedRequest,
         limit: Duration,
-    ) -> Result<RawDaemonRpcResponse, MuxCallError> {
+    ) -> Result<DaemonRpcResponse, MuxCallError> {
         let EncodedRequest {
             request_id,
             payload,
@@ -377,19 +336,19 @@ impl IpcMuxPool {
             .await
             .map_err(MuxCallError::Transport)?;
         drop(payload);
-        let response: RawDaemonRpcResponse = read_ipc_frame_within(&mut stream, limit)
+        let response: DaemonRpcResponse = read_ipc_frame_within(&mut stream, limit)
             .await
             .map_err(MuxCallError::Transport)?;
-        validate_raw_response(response, request_id)
+        validate_response(response, request_id)
     }
 
     async fn write_await(
         &self,
         conn: Arc<MuxConnection>,
         encoded: EncodedRequest,
-        resp_rx: oneshot::Receiver<BistreResult<RawDaemonRpcResponse>>,
+        resp_rx: oneshot::Receiver<BistreResult<DaemonRpcResponse>>,
         limit: Duration,
-    ) -> Result<RawDaemonRpcResponse, MuxCallError> {
+    ) -> Result<DaemonRpcResponse, MuxCallError> {
         let EncodedRequest {
             request_id,
             payload,
@@ -451,7 +410,7 @@ impl IpcMuxPool {
                 return Err(MuxCallError::Transport(timeout_err()));
             }
         };
-        validate_raw_response(response, request_id)
+        validate_response(response, request_id)
     }
 
     async fn open_stream_or_relaunch(
@@ -505,7 +464,7 @@ impl IpcMuxPool {
             protocol_version: IPC_PROTOCOL_VERSION,
             request_id: 0,
             method: IPC_MUX_OPEN.to_owned(),
-            params: serde_json::Value::Null,
+            params: Box::default(),
         };
         write_ipc_frame(&mut stream, &open_req)
             .await
@@ -573,10 +532,10 @@ fn encode_checked(request_id: u64, payload: Vec<u8>) -> Result<EncodedRequest, M
     })
 }
 
-fn validate_raw_response(
-    response: RawDaemonRpcResponse,
+fn validate_response(
+    response: DaemonRpcResponse,
     request_id: u64,
-) -> Result<RawDaemonRpcResponse, MuxCallError> {
+) -> Result<DaemonRpcResponse, MuxCallError> {
     if response.protocol_version != IPC_PROTOCOL_VERSION {
         return Err(MuxCallError::Transport(BistreError::with_detail(
             DiagnosticKey::DaemonUnavailable,

@@ -4,8 +4,6 @@
 //! content-addressed `NodePayload::BranchFold` nodes, active context projection, and
 //! lossless branch unfolding.
 
-use std::collections::HashSet;
-
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 
@@ -254,17 +252,21 @@ fn select_split_index(
         .filter(|&idx| idx > 0 && idx < foldable.len())
 }
 
-/// Deterministically selects a fold point over `active` respecting `budget` and `pinned_start`.
-///
-/// Returns `None` when `active` already fits within `budget.max_context_tokens` or when no
-/// non-trivial prefix can be folded without violating atomic turn-group or idempotency bounds.
-#[must_use]
-pub fn plan_branch_fold(
+struct FoldSplit {
+    pin_start: usize,
+    prefix_end: usize,
+    kept_start: usize,
+    fold_ancestor: Option<NodeId>,
+    folded_branch_head: NodeId,
+    folded_count: u32,
+}
+
+fn plan_branch_fold_split(
     active: &[&DagNode],
     budget: &FoldBudget,
     pinned_start: Option<&NodeId>,
     token_fn: &dyn Fn(&DagNode) -> u64,
-) -> Option<FoldPlan> {
+) -> Option<FoldSplit> {
     let pin_pos = pinned_start.and_then(|pin| active.iter().position(|n| &n.id == pin));
     let pin_start = pin_pos.unwrap_or(0);
     let total_tokens = sum_tokens(active.get(pin_start..).unwrap_or_default(), token_fn);
@@ -281,7 +283,7 @@ pub fn plan_branch_fold(
     let fold_ancestor = prefix_end
         .checked_sub(1)
         .and_then(|idx| active.get(idx))
-        .map(|n| n.id.clone());
+        .map(|n| n.id);
     let foldable = active.get(prefix_end..).unwrap_or_default();
     if foldable.len() < 2 {
         return None;
@@ -307,7 +309,6 @@ pub fn plan_branch_fold(
     };
     let split_idx = select_split_index(foldable, &groups, budget, tail_cap, token_fn)?;
     let to_fold = foldable.get(..split_idx)?;
-    let kept = foldable.get(split_idx..)?;
     if to_fold.is_empty()
         || (to_fold.len() == 1
             && to_fold
@@ -316,14 +317,61 @@ pub fn plan_branch_fold(
     {
         return None;
     }
-    let folded_branch_head = to_fold.last()?.id.clone();
-    Some(FoldPlan {
+    let folded_branch_head = to_fold.last()?.id;
+    Some(FoldSplit {
+        pin_start,
+        prefix_end,
+        kept_start: prefix_end.saturating_add(split_idx),
         fold_ancestor,
         folded_branch_head,
-        folded_node_ids: to_fold.iter().map(|n| n.id.clone()).collect(),
-        kept_node_ids: kept.iter().map(|n| n.id.clone()).collect(),
         folded_count: cumulative_folded_count(to_fold),
     })
+}
+
+/// Deterministically selects a fold point over `active` respecting `budget` and `pinned_start`.
+///
+/// Returns `None` when `active` already fits within `budget.max_context_tokens` or when no
+/// non-trivial prefix can be folded without violating atomic turn-group or idempotency bounds.
+#[must_use]
+pub fn plan_branch_fold(
+    active: &[&DagNode],
+    budget: &FoldBudget,
+    pinned_start: Option<&NodeId>,
+    token_fn: &dyn Fn(&DagNode) -> u64,
+) -> Option<FoldPlan> {
+    let split = plan_branch_fold_split(active, budget, pinned_start, token_fn)?;
+    let to_fold = active.get(split.prefix_end..split.kept_start)?;
+    let kept = active.get(split.kept_start..)?;
+    Some(FoldPlan {
+        fold_ancestor: split.fold_ancestor,
+        folded_branch_head: split.folded_branch_head,
+        folded_node_ids: to_fold.iter().map(|n| n.id).collect(),
+        kept_node_ids: kept.iter().map(|n| n.id).collect(),
+        folded_count: split.folded_count,
+    })
+}
+
+fn build_fold_node_from_parts(
+    thread_id: String,
+    fold_ancestor: Option<NodeId>,
+    folded_branch_head: NodeId,
+    folded_count: u32,
+    summary: String,
+    created_at_ms: i64,
+) -> BistreResult<DagNode> {
+    let mut parents = Vec::with_capacity(2);
+    if let Some(anc) = fold_ancestor
+        && anc != folded_branch_head
+    {
+        parents.push(anc);
+    }
+    parents.push(folded_branch_head);
+    let payload = NodePayload::BranchFold {
+        summary,
+        folded_branch_head,
+        folded_count,
+    };
+    DagNode::new(thread_id, parents, payload, created_at_ms)
 }
 
 /// Builds a content-addressed [`DagNode`] with `NodePayload::BranchFold` linking
@@ -334,25 +382,23 @@ pub fn build_branch_fold_node(
     summary: String,
     created_at_ms: i64,
 ) -> BistreResult<DagNode> {
-    let mut parents = Vec::with_capacity(2);
-    if let Some(anc) = &plan.fold_ancestor
-        && anc != &plan.folded_branch_head
-    {
-        parents.push(anc.clone());
-    }
-    parents.push(plan.folded_branch_head.clone());
-    let payload = NodePayload::BranchFold {
+    build_fold_node_from_parts(
+        thread_id,
+        plan.fold_ancestor,
+        plan.folded_branch_head,
+        plan.folded_count,
         summary,
-        folded_branch_head: plan.folded_branch_head.clone(),
-        folded_count: plan.folded_count,
-    };
-    DagNode::new(thread_id, parents, payload, created_at_ms)
+        created_at_ms,
+    )
 }
 
 /// Truncates `text` to at most `max_chars` Unicode scalar values without splitting UTF-8 codepoints.
 #[must_use]
 pub fn truncate_summary_chars(text: &str, max_chars: usize) -> String {
     let trimmed = text.trim();
+    if trimmed.len() <= max_chars {
+        return trimmed.to_owned();
+    }
     if trimmed.chars().count() <= max_chars {
         return trimmed.to_owned();
     }
@@ -364,42 +410,181 @@ pub fn truncate_summary_chars(text: &str, max_chars: usize) -> String {
     out
 }
 
+fn truncate_summary_owned(text: String, max_chars: usize) -> String {
+    let trimmed = text.trim();
+    if trimmed.len() == text.len()
+        && (trimmed.len() <= max_chars || trimmed.chars().count() <= max_chars)
+    {
+        return text;
+    }
+    truncate_summary_chars(trimmed, max_chars)
+}
+
+struct BoundedSummaryWriter {
+    buf: String,
+    max_chars: usize,
+    chars_written: usize,
+    truncated: bool,
+}
+
+impl BoundedSummaryWriter {
+    fn new(max_chars: usize) -> Self {
+        Self {
+            buf: String::with_capacity(max_chars.min(16_384)),
+            max_chars,
+            chars_written: 0,
+            truncated: false,
+        }
+    }
+
+    fn is_full(&self) -> bool {
+        self.truncated
+    }
+
+    fn push_str(&mut self, s: &str) {
+        if self.truncated || s.is_empty() {
+            return;
+        }
+        let rem = self.max_chars.saturating_sub(self.chars_written);
+        if s.is_ascii() {
+            if s.len() <= rem {
+                self.buf.push_str(s);
+                self.chars_written = self.chars_written.saturating_add(s.len());
+            } else {
+                if let Some(prefix) = s.get(..rem) {
+                    self.buf.push_str(prefix);
+                    self.chars_written = self.max_chars;
+                }
+                self.truncated = true;
+            }
+            return;
+        }
+        for ch in s.chars() {
+            if self.chars_written >= self.max_chars {
+                self.truncated = true;
+                return;
+            }
+            self.buf.push(ch);
+            self.chars_written = self.chars_written.saturating_add(1);
+        }
+    }
+
+    fn push_u32(&mut self, mut n: u32) {
+        let mut digits = [0_u8; 10];
+        let mut pos = digits.len();
+        loop {
+            pos -= 1;
+            if let Some(slot) = digits.get_mut(pos) {
+                *slot = b'0' + u8::try_from(n % 10).unwrap_or(0);
+            }
+            n /= 10;
+            if n == 0 {
+                break;
+            }
+        }
+        if let Some(slice) = digits.get(pos..)
+            && let Ok(s) = core::str::from_utf8(slice)
+        {
+            self.push_str(s);
+        }
+    }
+
+    fn push_truncated_trimmed(&mut self, text: &str, max_item_chars: usize) {
+        let trimmed = text.trim();
+        if trimmed.len() <= max_item_chars {
+            self.push_str(trimmed);
+            return;
+        }
+        if let Some((cut_byte, _)) = trimmed.char_indices().nth(max_item_chars) {
+            if max_item_chars <= 3 {
+                if let Some(prefix) = trimmed.get(..cut_byte) {
+                    self.push_str(prefix);
+                }
+            } else if let Some((ellip_byte, _)) = trimmed.char_indices().nth(max_item_chars - 3)
+                && let Some(prefix) = trimmed.get(..ellip_byte)
+            {
+                self.push_str(prefix);
+                self.push_str("...");
+            }
+        } else {
+            self.push_str(trimmed);
+        }
+    }
+
+    fn finish(mut self) -> String {
+        if self.truncated {
+            if self.max_chars > 3 {
+                for _ in 0..3 {
+                    self.buf.pop();
+                }
+                self.buf.push_str("...");
+            }
+        } else {
+            let trimmed_len = self.buf.trim_end().len();
+            self.buf.truncate(trimmed_len);
+        }
+        self.buf
+    }
+}
+
 /// Deterministic fallback summary generator over folded DAG nodes, strictly bounded to `max_chars`.
 #[must_use]
 pub fn deterministic_fold_summary(nodes: &[&DagNode], max_chars: usize) -> String {
-    let mut lines = Vec::with_capacity(nodes.len().saturating_add(1));
-    lines.push(format!("[Folded {} nodes]", cumulative_folded_count(nodes)));
+    let mut w = BoundedSummaryWriter::new(max_chars);
+    w.push_str("[Folded ");
+    w.push_u32(cumulative_folded_count(nodes));
+    w.push_str(" nodes]");
     let per_item = (max_chars / nodes.len().max(1)).clamp(32, 240);
     for node in nodes {
-        let snippet = match &node.payload {
+        if w.is_full() {
+            break;
+        }
+        w.push_str("\n");
+        match &node.payload {
             NodePayload::Message { role, content, .. } => {
-                format!(
-                    "{}: {}",
-                    role.as_str(),
-                    truncate_summary_chars(content, per_item)
-                )
+                w.push_str(role.as_str());
+                w.push_str(": ");
+                w.push_truncated_trimmed(content, per_item);
             }
             NodePayload::BranchFold {
                 summary,
                 folded_count,
                 ..
-            } => format!(
-                "prior_fold({folded_count}): {}",
-                truncate_summary_chars(summary, per_item)
-            ),
+            } => {
+                w.push_str("prior_fold(");
+                w.push_u32(*folded_count);
+                w.push_str("): ");
+                w.push_truncated_trimmed(summary, per_item);
+            }
             NodePayload::ToolCall {
                 tool_name, status, ..
             } => {
-                format!("tool({tool_name}): {status}")
+                w.push_str("tool(");
+                w.push_str(tool_name);
+                w.push_str("): ");
+                w.push_str(status);
             }
-            NodePayload::Plan { title, status, .. } => format!("plan({status}): {title}"),
-            NodePayload::Diff { file_path, .. } => format!("diff: {file_path}"),
-            NodePayload::Artifact { filename, .. } => format!("artifact: {filename}"),
-            NodePayload::SessionMeta { key, .. } => format!("meta: {key}"),
-        };
-        lines.push(snippet);
+            NodePayload::Plan { title, status, .. } => {
+                w.push_str("plan(");
+                w.push_str(status);
+                w.push_str("): ");
+                w.push_str(title);
+            }
+            NodePayload::Diff { file_path, .. } => {
+                w.push_str("diff: ");
+                w.push_str(file_path);
+            }
+            NodePayload::Artifact { filename, .. } => {
+                w.push_str("artifact: ");
+                w.push_str(filename);
+            }
+            NodePayload::SessionMeta { key, .. } => {
+                w.push_str("meta: ");
+                w.push_str(key);
+            }
+        }
     }
-    truncate_summary_chars(&lines.join("\n"), max_chars)
+    w.finish()
 }
 
 fn summary_char_cap(budget: &FoldBudget, pinned_and_kept_tokens: u64) -> usize {
@@ -425,12 +610,12 @@ pub(super) fn reanchor_tail_in_dag(
     let mut reanchored = Vec::with_capacity(kept_payloads.len());
     for (payload, ts) in kept_payloads {
         let node = DagNode::new(thread_id.to_owned(), vec![cursor], payload, ts)?;
-        cursor = node.id.clone();
-        dag.insert(node.clone())?;
+        cursor = node.id;
+        dag.insert_verified(node.clone())?;
         reanchored.push(node);
     }
     if let Some((ref_name, ts)) = ref_info {
-        dag.set_ref(thread_id.to_owned(), ref_name, cursor.clone(), ts)?;
+        dag.set_ref(thread_id.to_owned(), ref_name, cursor, ts)?;
     }
     Ok((reanchored, cursor))
 }
@@ -444,47 +629,47 @@ pub fn fold_branch_in_dag(
     token_fn: &dyn Fn(&DagNode) -> u64,
 ) -> BistreResult<FoldOutcome> {
     let active = project_folded_context(dag, req.head_id)?;
-    let pin_start = req
-        .pinned_start
-        .and_then(|pin| active.iter().position(|n| &n.id == pin))
-        .unwrap_or(0);
-    let visible_active = active.get(pin_start..).unwrap_or_default();
-    let current_tokens = sum_tokens(visible_active, token_fn);
-    let Some(plan) = plan_branch_fold(&active, &req.budget, req.pinned_start, token_fn) else {
+    let Some(split) = plan_branch_fold_split(&active, &req.budget, req.pinned_start, token_fn)
+    else {
+        let pin_start = req
+            .pinned_start
+            .and_then(|pin| active.iter().position(|n| &n.id == pin))
+            .unwrap_or(0);
+        let visible_active = active.get(pin_start..).unwrap_or_default();
         return Ok(FoldOutcome::Unchanged {
-            head_id: req.head_id.clone(),
-            projected_tokens: current_tokens,
+            head_id: *req.head_id,
+            projected_tokens: sum_tokens(visible_active, token_fn),
         });
     };
-    let fold_set: HashSet<&NodeId> = plan.folded_node_ids.iter().collect();
-    let mut to_fold = Vec::with_capacity(plan.folded_node_ids.len());
-    let mut retained_tokens = 0_u64;
-    for node in visible_active {
-        if fold_set.contains(&node.id) {
-            to_fold.push(*node);
-        } else {
-            retained_tokens = retained_tokens.saturating_add(token_fn(node));
-        }
-    }
+    let pinned = active
+        .get(split.pin_start..split.prefix_end)
+        .unwrap_or_default();
+    let to_fold = active
+        .get(split.prefix_end..split.kept_start)
+        .unwrap_or_default();
+    let kept = active.get(split.kept_start..).unwrap_or_default();
+    let retained_tokens = sum_tokens(pinned, token_fn).saturating_add(sum_tokens(kept, token_fn));
     let char_cap = summary_char_cap(&req.budget, retained_tokens);
-    let bounded_summary = truncate_summary_chars(&summarize(&to_fold, char_cap), char_cap);
-    let kept_payloads: Vec<(NodePayload, i64)> = plan
-        .kept_node_ids
+    let bounded_summary = truncate_summary_owned(summarize(to_fold, char_cap), char_cap);
+    let kept_payloads: Vec<(NodePayload, i64)> = kept
         .iter()
-        .filter_map(|id| dag.get(id).map(|n| (n.payload.clone(), n.created_at_ms)))
+        .map(|n| (n.payload.clone(), n.created_at_ms))
         .collect();
-    let fold_node = build_branch_fold_node(
+    let fold_node = build_fold_node_from_parts(
         req.thread_id.to_owned(),
-        &plan,
+        split.fold_ancestor,
+        split.folded_branch_head,
+        split.folded_count,
         bounded_summary,
         req.created_at_ms,
     )?;
     let projected_tokens = retained_tokens.saturating_add(token_fn(&fold_node));
-    dag.insert(fold_node.clone())?;
+    let fold_node_id = fold_node.id;
+    dag.insert_verified(fold_node.clone())?;
     let (reanchored_tail, cursor) = reanchor_tail_in_dag(
         dag,
         req.thread_id,
-        fold_node.id.clone(),
+        fold_node_id,
         kept_payloads,
         req.ref_name.map(|r| (r, req.created_at_ms)),
     )?;

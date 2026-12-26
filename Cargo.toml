@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+  "crates/bistre-protocol-macros",
   "crates/bistre-protocol",
   "crates/bistre-crypto",
   "crates/bistre-ipc-client",
@@ -18,6 +19,7 @@ rust-version = "1.100"
 license = "MIT"
 
 [workspace.dependencies]
+bistre-protocol-macros = { path = "crates/bistre-protocol-macros" }
 bistre-protocol = { path = "crates/bistre-protocol" }
 bistre-crypto = { path = "crates/bistre-crypto" }
 bistre-ipc-client = { path = "crates/bistre-ipc-client" }
@@ -40,7 +42,7 @@ regex-lite = "0.1"
 base64 = "0.23"
 zip = { version = "9.8", default-features = false, features = ["deflate-flate2"] }
 uuid = { version = "1.18", features = ["v7", "serde"] }
-tracing = { version = "0.1", default-features = false, features = ["std", "release_max_level_debug"] }
+tracing = { version = "0.1", default-features = false, features = ["std", "release_max_level_info"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 zeroize = { version = "1.8", features = ["derive"] }
 chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc"] }

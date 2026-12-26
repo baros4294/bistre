@@ -12,10 +12,12 @@ workspace = true
 [[bin]]
 name = "ota_manifest"
 path = "src/bin/ota_manifest.rs"
+required-features = ["desktop-host"]
 
 [features]
-default = ["desktop-ipc"]
+default = ["desktop-ipc", "desktop-host"]
 desktop-ipc = ["dep:bistre-ipc-client"]
+desktop-host = ["tokio/process", "bistre-crypto/minisign"]
 failpoints = ["bistre-storage/failpoints"]
 heavy-tests = []
 
@@ -65,7 +67,7 @@ tokio-rustls.workspace = true
 rustls-platform-verifier.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util", "process", "fs"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util", "fs"] }
 tower-service.workspace = true
 tracing.workspace = true
 uuid.workspace = true

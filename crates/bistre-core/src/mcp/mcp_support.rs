@@ -2,19 +2,32 @@
 //! isolation, schema string sanitization, bounded LRU cache, error classification, and
 //! stdio era/restart-budget state.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::HashMap;
+#[cfg(feature = "desktop-host")]
+use std::collections::{BTreeMap, VecDeque};
+#[cfg(feature = "desktop-host")]
+use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, Mutex};
+#[cfg(feature = "desktop-host")]
 use std::time::{Duration, Instant};
 
-use bistre_protocol::{BistreError, BistreResult, lock_or_recover};
-use serde_json::{Value, json};
+#[cfg(feature = "desktop-host")]
+use bistre_protocol::BistreResult;
+use bistre_protocol::{BistreError, lock_or_recover};
+use serde_json::Value;
+#[cfg(feature = "desktop-host")]
+use serde_json::json;
 use tokio::sync::{Mutex as AsyncMutex, Notify};
 
 use crate::mcp::http_transport::text_signals_expired_session;
+#[cfg(feature = "desktop-host")]
 use crate::mcp::mcp_stdio::session_rpc;
+#[cfg(feature = "desktop-host")]
 use crate::mcp::stdio_io::StdioTransport;
+#[cfg(feature = "desktop-host")]
 use crate::mcp::{MCP_CALL_TIMEOUT, McpServerConfig};
+#[cfg(feature = "desktop-host")]
 use crate::mcp_era::ProbeVerdict;
 
 pub(super) use crate::tool_spill::err_mcp as mcp_err;
@@ -46,10 +59,14 @@ const MAX_MCP_SCHEMA_FORMAT_BYTES: usize = 64;
 /// Maximum byte length for a string entry in `enum` or `const`.
 const MAX_MCP_SCHEMA_ENUM_STR_BYTES: usize = 256;
 
+#[cfg(feature = "desktop-host")]
 pub(super) const MAX_STDIO_SESSIONS: usize = 64;
+#[cfg(feature = "desktop-host")]
 pub(crate) const MAX_STDIO_STARTS_PER_WINDOW: usize = 3;
+#[cfg(feature = "desktop-host")]
 pub(crate) const STDIO_RESTART_WINDOW: Duration = Duration::from_mins(10);
 /// Idle duration after which a reused stdio session is verified with a bounded `ping`.
+#[cfg(feature = "desktop-host")]
 const STDIO_IDLE_PING_AFTER: Duration = Duration::from_mins(1);
 
 /// Cooperative cancellation signal shared across an in-flight MCP invocation.
@@ -283,6 +300,7 @@ pub(super) fn is_transient_or_single_call_error(err: &BistreError) -> bool {
     )
 }
 
+#[cfg(feature = "desktop-host")]
 pub(super) fn is_reused_process_death(err: &BistreError) -> bool {
     matches!(
         err.detail_code.as_deref(),
@@ -291,14 +309,17 @@ pub(super) fn is_reused_process_death(err: &BistreError) -> bool {
 }
 
 /// Default deadline for stdio `ping` liveness checks.
+#[cfg(feature = "desktop-host")]
 const STDIO_PING_TIMEOUT: Duration = Duration::from_secs(5);
 
+#[cfg(feature = "desktop-host")]
 pub(super) fn is_transport_idle(transport: &StdioTransport) -> bool {
     let now = crate::engine_runs::utc_now_unix_ms();
     let idle_ms = i64::try_from(STDIO_IDLE_PING_AFTER.as_millis()).unwrap_or(i64::MAX);
     now.saturating_sub(transport.last_activity_ms()) >= idle_ms
 }
 
+#[cfg(feature = "desktop-host")]
 pub(super) async fn verify_idle_liveness(
     transport: &StdioTransport,
     cancel: &CancellationToken,
@@ -310,27 +331,33 @@ pub(super) async fn verify_idle_liveness(
             .map_or_else(|err| is_rpc_answer(&err), |_| true)
 }
 
+#[cfg(feature = "desktop-host")]
 static RESTART_BUDGET: LazyLock<Mutex<HashMap<String, VecDeque<Instant>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
+#[cfg(feature = "desktop-host")]
 static STDIO_ERAS: LazyLock<Mutex<BoundedLru<ProbeVerdict>>> =
     LazyLock::new(|| Mutex::new(BoundedLru::new(MAX_STDIO_SESSIONS)));
 
+#[cfg(feature = "desktop-host")]
 pub(super) fn cached_stdio_era(fingerprint: &str) -> Option<ProbeVerdict> {
     lock_or_recover(&STDIO_ERAS, "mcp_stdio_eras")
         .get(fingerprint)
         .copied()
 }
 
+#[cfg(feature = "desktop-host")]
 pub(super) fn remember_stdio_era(fingerprint: &str, verdict: ProbeVerdict) {
     lock_or_recover(&STDIO_ERAS, "mcp_stdio_eras").insert(fingerprint.to_owned(), verdict);
 }
 
+#[cfg(feature = "desktop-host")]
 pub(super) fn forget_stdio_era(fingerprint: &str) {
     let _removed = lock_or_recover(&STDIO_ERAS, "mcp_stdio_eras").remove(fingerprint);
 }
 
 /// Checks and records one stdio server start against the `3 starts / 10 min` budget.
+#[cfg(feature = "desktop-host")]
 pub(crate) fn record_stdio_start(server_id: &str, now: Instant) -> BistreResult<()> {
     let mut map = lock_or_recover(&RESTART_BUDGET, "mcp_stdio_restart_budget");
     let window = map.entry(server_id.to_owned()).or_default();
@@ -348,15 +375,18 @@ pub(crate) fn record_stdio_start(server_id: &str, now: Instant) -> BistreResult<
 }
 
 /// Clears restart budget state for a server (after explicit user edit or in unit tests).
+#[cfg(feature = "desktop-host")]
 pub(crate) fn reset_stdio_restart_budget(server_id: &str) {
     lock_or_recover(&RESTART_BUDGET, "mcp_stdio_restart_budget").remove(server_id);
 }
 
+#[cfg(feature = "desktop-host")]
 pub(super) struct StdioTaskRpc<'a> {
     pub(super) server: &'a McpServerConfig,
     pub(super) resolved_env: &'a BTreeMap<String, String>,
 }
 
+#[cfg(feature = "desktop-host")]
 impl crate::mcp_tasks::TaskRpc for StdioTaskRpc<'_> {
     async fn call(
         &mut self,

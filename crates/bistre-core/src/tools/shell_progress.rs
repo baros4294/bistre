@@ -96,82 +96,95 @@ pub(crate) async fn tool_shell_with_progress_and_env(
     extra_env: &[(&str, &std::ffi::OsStr)],
     cancel: Option<&crate::mcp::mcp_cancel::CancellationToken>,
 ) -> bistre_protocol::BistreResult<crate::tools::ToolExecutionOutput> {
-    let started = Instant::now();
     if crate::tools::classify_tool_risk("shell", &serde_json::json!({ "command": command_str }))
         == ToolRiskTier::Tier3Blocked
     {
         return Err(crate::tool_spill::err_tier("tier3_shell_blocked"));
     }
 
-    let clamped_timeout = Duration::from_secs(timeout_secs.clamp(1, 3_600));
-    let (mut cmd, shell_kind) =
-        crate::agent::shell_exec::build_shell_or_direct_command(command_str, workspace_root);
-    for (k, v) in extra_env {
-        cmd.env(k, v);
+    #[cfg(not(feature = "desktop-host"))]
+    {
+        drop((workspace_root, timeout_secs, progress, extra_env, cancel));
+        std::future::ready(Err(crate::tool_spill::err_invalid("desktop_host_required"))).await
     }
-    let output = crate::process_util::run_bounded_cancellable_progress(
-        cmd,
-        clamped_timeout,
-        progress,
-        cancel,
-    )
-    .await
-    .map_err(|err| match err.detail_code.as_deref() {
-        Some("process_timeout") => crate::tool_spill::err_provider("shell_timeout"),
-        Some("cancelled") => err,
-        _ => crate::tool_spill::err_internal("shell_spawn"),
-    })?;
 
-    let ok = output.status.success();
-    let code = output.status.code().unwrap_or(-1);
-    let mut combined = String::new();
-    let raw_stdout = String::from_utf8_lossy(&output.stdout);
-    let clean_stdout = sanitize_terminal_output(&raw_stdout);
-    let raw_stderr = String::from_utf8_lossy(&output.stderr);
-    let decoded_stderr = if shell_kind.is_some_and(crate::process_util::ShellKind::is_powershell) {
-        crate::process_util::decode_clixml(&raw_stderr)
-    } else {
-        raw_stderr.into_owned()
-    };
-    let clean_stderr = sanitize_terminal_output(&decoded_stderr);
-    if !clean_stdout.is_empty() {
-        combined.push_str(&clean_stdout);
-    }
-    if !clean_stderr.is_empty() {
-        if !combined.is_empty() {
-            combined.push('\n');
+    #[cfg(feature = "desktop-host")]
+    {
+        let started = Instant::now();
+        let clamped_timeout = Duration::from_secs(timeout_secs.clamp(1, 3_600));
+        let (mut cmd, shell_kind) =
+            crate::agent::shell_exec::build_shell_or_direct_command(command_str, workspace_root);
+        for (k, v) in extra_env {
+            cmd.env(k, v);
         }
-        combined.push_str("[stderr]\n");
-        combined.push_str(&clean_stderr);
-    }
-    if !ok || combined.trim().is_empty() {
-        if !combined.is_empty() {
-            combined.push('\n');
+        let output = crate::process_util::run_bounded_cancellable_progress(
+            cmd,
+            clamped_timeout,
+            progress,
+            cancel,
+        )
+        .await
+        .map_err(|err| match err.detail_code.as_deref() {
+            Some("process_timeout") => crate::tool_spill::err_provider("shell_timeout"),
+            Some("cancelled") => err,
+            _ => crate::tool_spill::err_internal("shell_spawn"),
+        })?;
+
+        let ok = output.status.success();
+        let code = output.status.code().unwrap_or(-1);
+        let mut combined = String::new();
+        let raw_stdout = String::from_utf8_lossy(&output.stdout);
+        let clean_stdout = sanitize_terminal_output(&raw_stdout);
+        let raw_stderr = String::from_utf8_lossy(&output.stderr);
+        let decoded_stderr =
+            if shell_kind.is_some_and(crate::process_util::ShellKind::is_powershell) {
+                crate::process_util::decode_clixml(&raw_stderr)
+            } else {
+                raw_stderr.into_owned()
+            };
+        let clean_stderr = sanitize_terminal_output(&decoded_stderr);
+        if !clean_stdout.is_empty() {
+            combined.push_str(&clean_stdout);
         }
-        combined.push_str("[exit_code: ");
-        combined.push_str(&code.to_string());
-        combined.push(']');
+        if !clean_stderr.is_empty() {
+            if !combined.is_empty() {
+                combined.push('\n');
+            }
+            combined.push_str("[stderr]\n");
+            combined.push_str(&clean_stderr);
+        }
+        if !ok || combined.trim().is_empty() {
+            if !combined.is_empty() {
+                combined.push('\n');
+            }
+            combined.push_str("[exit_code: ");
+            combined.push_str(&code.to_string());
+            combined.push(']');
+        }
+        if combined.len() > MAX_SHELL_CAPTURE_BYTES {
+            combined =
+                crate::web_tools::truncate_head_tail(combined, MAX_SHELL_CAPTURE_BYTES, false);
+        }
+        let wrapped = crate::tools::untrusted::wrap_untrusted("shell", &combined);
+        Ok(crate::tools::ToolExecutionOutput::simple(
+            "shell",
+            ToolRiskTier::Tier2ExternalSideEffect,
+            ok,
+            format!(
+                "shell (exit {code}) {}",
+                first_line_preview(command_str, 120)
+            ),
+            wrapped,
+        )
+        .with_duration(started))
     }
-    if combined.len() > MAX_SHELL_CAPTURE_BYTES {
-        combined = crate::web_tools::truncate_head_tail(combined, MAX_SHELL_CAPTURE_BYTES, false);
-    }
-    let wrapped = crate::tools::untrusted::wrap_untrusted("shell", &combined);
-    Ok(crate::tools::ToolExecutionOutput::simple(
-        "shell",
-        ToolRiskTier::Tier2ExternalSideEffect,
-        ok,
-        format!(
-            "shell (exit {code}) {}",
-            first_line_preview(command_str, 120)
-        ),
-        wrapped,
-    )
-    .with_duration(started))
 }
 
+#[cfg(feature = "desktop-host")]
 const MAX_SHELL_CAPTURE_BYTES: usize = 4 * 1024 * 1024;
 
 /// Strips ANSI CSI/OSC escape sequences and collapses carriage-return (`\r`) progress bars.
+#[cfg(feature = "desktop-host")]
 pub(crate) fn sanitize_terminal_output(raw: &str) -> String {
     let bytes = raw.as_bytes();
     let mut clean = String::with_capacity(raw.len());
@@ -223,6 +236,7 @@ pub(crate) fn sanitize_terminal_output(raw: &str) -> String {
     collapsed
 }
 
+#[cfg(feature = "desktop-host")]
 fn first_line_preview(raw: &str, max_chars: usize) -> String {
     let flat = raw.split_whitespace().collect::<Vec<_>>().join(" ");
     if flat.chars().count() <= max_chars {

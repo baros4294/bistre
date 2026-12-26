@@ -75,8 +75,9 @@ fn read_confined_receipt(dir: &Path) -> BistreResult<Option<StagedUpdateReceipt>
     if buf.len() > MAX_RECEIPT_BYTES {
         return Err(integrity("ota_receipt_invalid"));
     }
+    let text = std::str::from_utf8(&buf).map_err(|_| integrity("ota_receipt_invalid"))?;
     let receipt: StagedUpdateReceipt =
-        serde_json::from_slice(&buf).map_err(|_| integrity("ota_receipt_invalid"))?;
+        serde_json::from_str(text).map_err(|_| integrity("ota_receipt_invalid"))?;
     Ok(Some(receipt))
 }
 

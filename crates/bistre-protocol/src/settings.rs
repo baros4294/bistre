@@ -1,6 +1,7 @@
 //! App settings and their stored defaults.
 
 use super::MoneyMicros;
+use bistre_protocol_macros::SettingSchema;
 use serde::{Deserialize, Serialize};
 
 /// Trust preset governing automatic tool execution tiers (Spec 06).
@@ -47,7 +48,7 @@ pub(crate) fn default_accent_preset() -> String {
     "brass".to_owned()
 }
 pub(crate) fn default_font_size_px() -> u32 {
-    15
+    14
 }
 pub(crate) fn default_line_height_bps() -> u32 {
     16_000
@@ -166,110 +167,157 @@ impl UnattendedPolicy {
     clippy::struct_excessive_bools,
     reason = "Flat user preference record with independent boolean toggles serialized to kv_meta."
 )]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, SettingSchema)]
 pub struct AppSettings {
+    #[setting(ui_key = "appearance.theme")]
     #[serde(default = "default_theme")]
     pub theme: String,
+    #[setting(ui_key = "appearance.language")]
     #[serde(default = "default_locale")]
     pub locale: String,
+    #[setting(ui_key = "trust.preset")]
     #[serde(default = "default_trust_preset")]
     pub trust_preset: TrustPreset,
     /// `None` explicitly represents Unlimited spending (no daily cap).
+    #[setting(ui_key = "trust.daily_limit")]
     #[serde(default = "default_wallet_ceiling")]
     pub wallet_daily_ceiling_micros: Option<MoneyMicros>,
+    #[setting(ui_key = "trust.stateless")]
     #[serde(default = "default_true")]
     pub provider_stateless_default: bool,
+    #[setting(ui_key = "appearance.font_size")]
     #[serde(default = "default_font_size_px")]
     pub font_size_px: u32,
+    #[setting(ui_key = "appearance.line_spacing")]
     #[serde(default = "default_line_height_bps")]
     pub line_height_bps: u32,
+    #[setting(ui_key = "appearance.reading_width")]
     #[serde(default = "default_reading_width_px")]
     pub reading_width_px: u32,
+    #[setting(ui_key = "appearance.prose_font")]
     #[serde(default)]
     pub prose_font_family: String,
+    #[setting(ui_key = "appearance.prose_font")]
     #[serde(default)]
     pub prose_font_path: String,
+    #[setting(ui_key = "appearance.mono_font")]
     #[serde(default)]
     pub mono_font_family: String,
+    #[setting(ui_key = "appearance.mono_font")]
     #[serde(default)]
     pub mono_font_path: String,
+    #[setting(ui_key = "appearance.accent")]
     #[serde(default = "default_accent_preset")]
     pub accent_preset: String,
+    #[setting(ui_key = "appearance.custom_accent_hex")]
     #[serde(default)]
     pub custom_accent_hex: String,
+    #[setting(
+        internal = "Live desktop shell sidebar collapse state toggled from the chat shell chrome"
+    )]
     #[serde(default = "default_true")]
     pub sidebar_open: bool,
+    #[setting(ui_key = "appearance.enter_sends")]
     #[serde(default = "default_true")]
     pub send_on_enter: bool,
+    #[setting(ui_key = "appearance.motion")]
     #[serde(default)]
     pub reduce_motion_override: bool,
+    #[setting(ui_key = "appearance.show_tokens")]
     #[serde(default = "default_true")]
     pub show_token_metrics: bool,
+    #[setting(ui_key = "providers.default_provider")]
     #[serde(default)]
     pub active_provider_id: String,
+    #[setting(ui_key = "providers.default_model")]
     #[serde(default)]
     pub active_model_id: String,
+    #[setting(ui_key = "updates.feed_url")]
     #[serde(default = "default_ota_feed_url")]
     pub ota_feed_url: String,
+    #[setting(ui_key = "updates.channel")]
     #[serde(default = "default_ota_channel")]
     pub ota_channel: String,
+    #[setting(ui_key = "updates.auto_check")]
     #[serde(default = "default_true")]
     pub ota_auto_check: bool,
+    #[setting(
+        internal = "Desktop window geometry persisted automatically on window resize and move"
+    )]
     #[serde(default)]
     pub window_bounds_json: String,
+    #[setting(ui_key = "appearance.shortcuts")]
     #[serde(default)]
     pub custom_shortcuts_json: String,
     /// Prevent system idle sleep while active agent runs are executing (`PowerRequestSystemRequired`/`logind`/Android FGS).
+    #[setting(ui_key = "agent.keep_awake")]
     #[serde(default = "default_true")]
     pub keep_awake_while_running: bool,
     /// Explicit opt-in toggle for Windows Modern Standby (S0ix) laptops on battery (acquires `PowerRequestDisplayRequired`).
+    #[setting(ui_key = "agent.windows_battery")]
     #[serde(default)]
     pub windows_keep_awake_on_battery: bool,
     /// Desktop `bistre-daemon` stays alive after window close strictly while an agent run or cron job is active.
+    #[setting(ui_key = "agent.daemon_keep_alive")]
     #[serde(default = "default_true")]
     pub daemon_keep_alive_when_active: bool,
     /// Policy governing Tier-2 actions during unattended/background runs.
+    #[setting(ui_key = "agent.unattended_policy")]
     #[serde(default = "default_unattended_policy")]
     pub unattended_policy: UnattendedPolicy,
     /// Default reasoning effort (`adaptive` | `off` | `minimal` | `low` | `medium` | `high` | `xhigh` | `max`;
     /// see [`ReasoningEffort`]). `adaptive` lets the model decide.
+    #[setting(ui_key = "providers.reasoning_effort")]
     #[serde(default = "default_reasoning_effort")]
     pub reasoning_effort: String,
     /// Optional Android Termux `RUN_COMMAND` shell bridge toggle (off by default).
+    #[setting(ui_key = "agent.termux")]
     #[serde(default)]
     pub termux_bridge_enabled: bool,
     /// Code-fence wrapping: `auto` (soft-wrap below 640 px), `on`, or `off`.
+    #[setting(ui_key = "appearance.code_wrap")]
     #[serde(default = "default_code_wrap_mode")]
     pub code_wrap_mode: String,
     /// Refresh public model prices automatically (at most once per 24 h). Off: prices update
     /// only when the user asks, and unknown prices count as `$0` toward the daily limit.
+    #[setting(ui_key = "trust.prices_auto_refresh")]
     #[serde(default = "default_true")]
     pub pricing_auto_refresh: bool,
     /// The user's name: shown on their messages, and told to the model in chats that do not
     /// bring their own persona (Write mode does). Empty: not shared.
+    #[setting(ui_key = "appearance.profile_name")]
     #[serde(default)]
     pub user_display_name: String,
     /// How full the context window may get (percent) before a run shortens the chat; core
     /// keeps it within the range `compaction` allows.
+    #[setting(ui_key = "providers.auto_compact")]
     #[serde(default = "default_auto_compact_at_percent")]
     pub auto_compact_at_percent: u8,
     /// Persistent mode (default on): automatically continues interrupted or incomplete replies
     /// within bounded attempts and verifies multi-step tool/goal work before finishing.
+    #[setting(ui_key = "agent.persistent_mode")]
     #[serde(default = "default_true")]
     pub persistent_mode: bool,
     /// Optional local user avatar file path.
+    #[setting(ui_key = "appearance.profile_avatar")]
     #[serde(default)]
     pub user_avatar_path: String,
     /// Android background keep-ready toggle.
+    #[setting(ui_key = "agent.android_keep_ready")]
     #[serde(default)]
     pub android_keep_ready: bool,
     /// Thinking-effort level keys hidden from the composer slider.
+    #[setting(ui_key = "providers.disabled_thinking_levels")]
     #[serde(default)]
     pub disabled_thinking_levels: Vec<String>,
     /// Saved prompt presets JSON array.
+    #[setting(
+        internal = "Saved prompt presets managed from the chat composer slash-preset picker"
+    )]
     #[serde(default)]
     pub prompt_presets_json: String,
     /// Masks active chat titles from desktop window titles and notification bodies (off by default).
+    #[setting(ui_key = "trust.mask_titles")]
     #[serde(default)]
     pub mask_window_title_and_notifications: bool,
 }

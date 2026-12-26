@@ -12,27 +12,27 @@ const int kLowMemoryThresholdBytes = 4 * 1024 * 1024 * 1024;
 /// 16 MiB on normal/8 GB hosts, 12 MiB on `< 4 GiB` hosts, preventing UMA RSS bloat.
 const int kGpuResourceCacheNormalBytes = 16 * 1024 * 1024;
 const int kGpuResourceCacheLowMemoryBytes = 12 * 1024 * 1024;
-const int kAndroidGpuResourceCacheNormalBytes = 8 * 1024 * 1024;
-const int kAndroidGpuResourceCacheLowMemoryBytes = 6 * 1024 * 1024;
 
 /// Streaming redraw interval in low-memory mode (30 fps).
 const Duration kLowMemoryFrameInterval = Duration(milliseconds: 33);
 
 /// Caps Flutter's Skia GPU resource cache (`SystemChannels.skia`,
-/// `Skia.setResourceCacheMaxBytes`). No-op on backends that do not expose the channel.
+/// `Skia.setResourceCacheMaxBytes`) on desktop hosts. Android runs Impeller and
+/// ignores the Skia channel, so it returns immediately without a platform call.
 Future<void> configureGpuResourceCacheCap({
   required bool lowMemory,
   bool? isAndroidOverride,
-}) => invokeHostChannel<void>(
-  SystemChannels.skia,
-  'Skia.setResourceCacheMaxBytes',
-  null,
-  args:
-      (lowMemory
-          ? kGpuResourceCacheLowMemoryBytes
-          : kGpuResourceCacheNormalBytes) ~/
-      ((isAndroidOverride ?? Platform.isAndroid) ? 2 : 1),
-);
+}) async {
+  if (isAndroidOverride ?? Platform.isAndroid) return;
+  await invokeHostChannel<void>(
+    SystemChannels.skia,
+    'Skia.setResourceCacheMaxBytes',
+    null,
+    args: lowMemory
+        ? kGpuResourceCacheLowMemoryBytes
+        : kGpuResourceCacheNormalBytes,
+  );
+}
 
 /// Detects low-memory hardware: `< 4 GB` RAM (Windows/Linux) or Android `isLowRamDevice`.
 /// Unknown memory is treated as normal (never degrade a capable machine on a failed probe).

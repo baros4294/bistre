@@ -235,6 +235,7 @@ impl PowerCoordinator {
         }
         if Self::invalidates_idle_connections(event) {
             let _pool_gen = crate::providers::evict_provider_http_pools();
+            #[cfg(feature = "desktop-host")]
             crate::cron::notify_cron_scheduler();
         }
     }

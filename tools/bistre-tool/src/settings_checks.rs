@@ -50,6 +50,104 @@ pub fn check_dead_app_settings_fields(repo_root: &Path, findings: &mut Vec<Findi
     }
 }
 
+/// Verifies every `pub` field on `AppSettings` in `crates/bistre-protocol/src/settings.rs`
+/// carries an explicit `#[setting(ui_key = "...")]` or `#[setting(internal = "<reason>")]`
+/// classification so no persisted setting can silently ship without UI parity or rationale.
+pub fn check_settings_ui_parity(repo_root: &Path, findings: &mut Vec<Finding>) {
+    let Some(settings_src) = read_string_opt(&repo_root.join(SETTINGS_RS_REL)) else {
+        return;
+    };
+    let Ok(settings_ast) = syn::parse_file(&settings_src) else {
+        return;
+    };
+    for item in &settings_ast.items {
+        let syn::Item::Struct(item_struct) = item else {
+            continue;
+        };
+        if item_struct.ident != "AppSettings" {
+            continue;
+        }
+        let syn::Fields::Named(named) = &item_struct.fields else {
+            continue;
+        };
+        for field in &named.named {
+            if !matches!(field.vis, syn::Visibility::Public(_)) {
+                continue;
+            }
+            let Some(ident) = &field.ident else {
+                continue;
+            };
+            let raw = ident.to_string();
+            let name = raw.strip_prefix("r#").unwrap_or(&raw);
+            let line = ident.span().start().line;
+            if let Err(msg) = validate_setting_classification(&field.attrs, name) {
+                findings.push(Finding::error(
+                    SETTINGS_RS_REL,
+                    line,
+                    "settings-ui-parity",
+                    msg,
+                    "Annotate every `AppSettings` field with `#[setting(ui_key = \"<anchor_key>\")]` (and mount it in Flutter Settings UI) or `#[setting(internal = \"<reason>\")]` (see `AGENTS.md` invariant 4).",
+                ));
+            }
+        }
+    }
+}
+
+fn validate_setting_classification(
+    attrs: &[syn::Attribute],
+    field_name: &str,
+) -> Result<(), String> {
+    let mut ui_keys = 0usize;
+    let mut internals = 0usize;
+
+    for attr in attrs {
+        if !attr.path().is_ident("setting") {
+            continue;
+        }
+        let mut parsed_any = false;
+        let parse_res = attr.parse_nested_meta(|meta| {
+            parsed_any = true;
+            if meta.path.is_ident("ui_key") {
+                let value: syn::LitStr = meta.value()?.parse()?;
+                if value.value().trim().is_empty() {
+                    return Err(meta.error("ui_key must be a non-empty string"));
+                }
+                ui_keys += 1;
+                Ok(())
+            } else if meta.path.is_ident("internal") {
+                let value: syn::LitStr = meta.value()?.parse()?;
+                if value.value().trim().is_empty() {
+                    return Err(meta.error("internal reason must be a non-empty string"));
+                }
+                internals += 1;
+                Ok(())
+            } else {
+                Err(meta.error("expected `ui_key = \"...\"` or `internal = \"<reason>\"`"))
+            }
+        });
+        if let Err(err) = parse_res {
+            return Err(format!(
+                "AppSettings field `{field_name}` has invalid `#[setting(...)]` attribute: {err}."
+            ));
+        }
+        if !parsed_any {
+            return Err(format!(
+                "AppSettings field `{field_name}` has empty `#[setting()]` attribute."
+            ));
+        }
+    }
+
+    match (ui_keys, internals) {
+        (1, 0) | (0, 1) => Ok(()),
+        (0, 0) => Err(format!(
+            "AppSettings field `{field_name}` is missing `#[setting(ui_key = \"...\")]` or `#[setting(internal = \"<reason>\")]`."
+        )),
+        _ => Err(format!(
+            "AppSettings field `{field_name}` must declare exactly one `#[setting(ui_key = \"...\")]` or `#[setting(internal = \"<reason>\")]` classification."
+        )),
+    }
+}
+
 /// Converts a `snake_case` Rust field name to a `lowerCamelCase` Dart identifier.
 #[must_use]
 pub fn snake_to_camel(snake: &str) -> String {
