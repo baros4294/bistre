@@ -28,12 +28,14 @@ class SubagentLiveDrawer extends StatefulWidget {
     required this.run,
     required this.onClose,
     this.onOpenConflict,
+    this.docked = false,
   });
 
   final FolioController controller;
   final EngineAgentRun run;
   final VoidCallback onClose;
   final ValueChanged<EngineAgentRun>? onOpenConflict;
+  final bool docked;
 
   @override
   State<SubagentLiveDrawer> createState() => _SubagentLiveDrawerState();
@@ -84,6 +86,20 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
     ctrl.subagentTranscriptRevision.addListener(_onTranscriptRevision);
     ctrl.session.addListener(_onSessionChanged);
     unawaited(_loadIndex());
+  }
+
+  @override
+  void didUpdateWidget(covariant SubagentLiveDrawer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (effectiveSubRunId(oldWidget.run) == _subRunId) return;
+    _loadedSlices.clear();
+    _expandedSteps.clear();
+    _loadingSteps.clear();
+    _stepErrors.clear();
+    _statusNoteKey = _controlErrorKey = null;
+    _indexState = const AsyncPanelState.loading();
+    _lastRunSnapshot = _snapshotRun(_liveRun);
+    unawaited(_loadIndex(force: true));
   }
 
   @override
@@ -243,12 +259,67 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
     );
   }
 
+  Widget _buildDrawerPanel(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    EngineAgentRun run,
+    String controlError,
+  ) => bistreColumn([
+    BistreLiveStatus.announcer(announcement: controlError),
+    buildSubagentDrawerHeader(
+      theme,
+      l10n,
+      run: run,
+      sendingControl: _sendingControl,
+      onControl: _sendControl,
+      onClose: widget.onClose,
+      onOpenConflict:
+          run.hasPendingWorktreeReview && widget.onOpenConflict != null
+          ? () => widget.onOpenConflict!(run)
+          : null,
+    ),
+    const FolioDivider(),
+    _buildTranscriptBody(theme, l10n, run).exp,
+    if (_statusNoteKey case final k?)
+      BistreSpacing.xy(
+        14,
+        6,
+      ).pad(InkText.caption(l10n.t(k), color: theme.inkSecondary)),
+    if (controlError.isNotEmpty)
+      BistreSpacing.xy(12, 8).pad(
+        SubagentInlineErrorBanner(
+          message: controlError,
+          announce: false,
+          onDismiss: () => setState(() => _controlErrorKey = null),
+        ),
+      ),
+    const FolioDivider(),
+    SubagentDirectComposer(
+      run: run,
+      controller: _inputCtrl,
+      focusNode: _inputFocus,
+      sendingControl: _sendingControl,
+      onSubmit: _submitComposer,
+    ),
+  ], max: true);
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context);
     final run = _liveRun;
     final controlError = localizeSubagentErrorKey(l10n, _controlErrorKey);
+    final panel = _buildDrawerPanel(theme, l10n, run, controlError);
+    if (widget.docked) {
+      final dockedWidth = (MediaQuery.sizeOf(context).width - 32.0).clamp(
+        280.0,
+        400.0,
+      );
+      return ColoredBox(
+        color: theme.bgElevated,
+        child: panel,
+      ).constrain(maxWidth: dockedWidth);
+    }
 
     return FolioModalBackdrop(
       debugLabel: 'subagent_live_drawer',
@@ -274,44 +345,7 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
               ),
             ),
           ),
-          child: bistreColumn([
-            BistreLiveStatus.announcer(announcement: controlError),
-            buildSubagentDrawerHeader(
-              theme,
-              l10n,
-              run: run,
-              sendingControl: _sendingControl,
-              onControl: _sendControl,
-              onClose: widget.onClose,
-              onOpenConflict:
-                  run.hasPendingWorktreeReview && widget.onOpenConflict != null
-                  ? () => widget.onOpenConflict!(run)
-                  : null,
-            ),
-            const FolioDivider(),
-            _buildTranscriptBody(theme, l10n, run).exp,
-            if (_statusNoteKey case final k?)
-              BistreSpacing.xy(
-                14,
-                6,
-              ).pad(InkText.caption(l10n.t(k), color: theme.inkSecondary)),
-            if (controlError.isNotEmpty)
-              BistreSpacing.xy(12, 8).pad(
-                SubagentInlineErrorBanner(
-                  message: controlError,
-                  announce: false,
-                  onDismiss: () => setState(() => _controlErrorKey = null),
-                ),
-              ),
-            const FolioDivider(),
-            SubagentDirectComposer(
-              run: run,
-              controller: _inputCtrl,
-              focusNode: _inputFocus,
-              sendingControl: _sendingControl,
-              onSubmit: _submitComposer,
-            ),
-          ], max: true),
+          child: panel,
         ).constrain(maxWidth: 460),
       ),
     );

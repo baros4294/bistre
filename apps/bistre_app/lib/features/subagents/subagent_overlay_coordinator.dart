@@ -259,16 +259,18 @@ Widget buildSubagentApprovalCard(
   );
 }
 
-/// `FolioOverlay`-backed host for [SubagentLiveDrawer] and [SubagentConflictSheet].
+/// `FolioOverlay`-backed host for [SubagentConflictSheet] and standalone [SubagentLiveDrawer] fallback.
 class SubagentOverlayHost extends StatefulWidget {
   const SubagentOverlayHost({
     super.key,
     required this.controller,
     required this.child,
+    this.hostDrawerFallback = true,
   });
 
   final FolioController controller;
   final Widget child;
+  final bool hostDrawerFallback;
 
   @override
   State<SubagentOverlayHost> createState() => _SubagentOverlayHostState();
@@ -277,23 +279,62 @@ class SubagentOverlayHost extends StatefulWidget {
 class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
   final _drawerCtrl = OverlayPortalController(),
       _conflictCtrl = OverlayPortalController();
-  EngineAgentRun? _drawerRun;
-  bool _drawerCounted = false;
+  bool _ownsDrawerOverlay = false;
   ({EngineAgentRun run, SubagentConflictDetails details, String resolvePrompt})?
   _conflictState;
   int _conflictSeq = 0;
 
-  void _syncDrawerCount(bool open) {
-    if (_drawerCounted == open) return;
-    _drawerCounted = open;
-    SubagentOverlayCoordinator.openDrawerCount.value =
-        (SubagentOverlayCoordinator.openDrawerCount.value + (open ? 1 : -1))
-            .clamp(0, 100);
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncDrawerListener();
+  }
+
+  @override
+  void didUpdateWidget(covariant SubagentOverlayHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      oldWidget.controller.stores.panes.removeListener(_onPanesChanged);
+      _ownsDrawerOverlay = false;
+    }
+    _syncDrawerListener();
+  }
+
+  void _syncDrawerListener() {
+    final owns =
+        widget.hostDrawerFallback &&
+        context.findAncestorWidgetOfExactType<SubagentOverlayHost>() == null;
+    if (owns == _ownsDrawerOverlay) return;
+    _ownsDrawerOverlay = owns;
+    if (owns) {
+      widget.controller.stores.panes.addListener(_onPanesChanged);
+      _syncDrawerPortal();
+    } else {
+      widget.controller.stores.panes.removeListener(_onPanesChanged);
+      if (_drawerCtrl.isShowing) _drawerCtrl.hide();
+    }
+  }
+
+  void _onPanesChanged() {
+    if (!mounted || !_ownsDrawerOverlay) return;
+    _syncDrawerPortal();
+    setState(() {});
+  }
+
+  void _syncDrawerPortal() {
+    final open = widget.controller.inspectedSubagentRun != null;
+    if (open && !_drawerCtrl.isShowing) {
+      _drawerCtrl.show();
+    } else if (!open && _drawerCtrl.isShowing) {
+      _drawerCtrl.hide();
+    }
   }
 
   @override
   void dispose() {
-    _syncDrawerCount(false);
+    if (_ownsDrawerOverlay) {
+      widget.controller.stores.panes.removeListener(_onPanesChanged);
+    }
     super.dispose();
   }
 
@@ -302,21 +343,13 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
     if (mounted) setState(clear);
   }
 
-  void _closeDrawer() {
-    _syncDrawerCount(false);
-    _close(_drawerCtrl, () => _drawerRun = null);
-  }
-
   void _closeConflict() {
     _conflictSeq++;
     _close(_conflictCtrl, () => _conflictState = null);
   }
 
-  void openDrawer(EngineAgentRun run) {
-    _syncDrawerCount(true);
-    setState(() => _drawerRun = run);
-    if (!_drawerCtrl.isShowing) _drawerCtrl.show();
-  }
+  void openDrawer(EngineAgentRun run) =>
+      widget.controller.openSubagentDrawer(run);
 
   Future<void> openConflictSheet(EngineAgentRun run) async {
     final seq = ++_conflictSeq;
@@ -364,15 +397,17 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
     if (!_conflictCtrl.isShowing) _conflictCtrl.show();
   }
 
-  Widget _buildDrawerOverlay(BuildContext _) => switch (_drawerRun) {
-    final run? => SubagentLiveDrawer(
-      controller: widget.controller,
-      run: run,
-      onClose: _closeDrawer,
-      onOpenConflict: (liveRun) => unawaited(openConflictSheet(liveRun)),
-    ),
-    null => const SizedBox.shrink(),
-  };
+  Widget _buildDrawerOverlay(BuildContext _) =>
+      switch (widget.controller.inspectedSubagentRun) {
+        final run? => SubagentLiveDrawer(
+          key: ValueKey<String>(effectiveSubRunId(run)),
+          controller: widget.controller,
+          run: run,
+          onClose: widget.controller.closeSubagentDrawer,
+          onOpenConflict: (liveRun) => unawaited(openConflictSheet(liveRun)),
+        ),
+        null => const SizedBox.shrink(),
+      };
 
   Widget _buildConflictOverlay(BuildContext _) {
     final s = _conflictState;
@@ -411,22 +446,23 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
   }
 
   @override
-  Widget build(BuildContext context) => FolioOverlay(
-    controller: _drawerCtrl,
-    overlayBuilder: _buildDrawerOverlay,
-    child: FolioOverlay(
+  Widget build(BuildContext context) {
+    final conflictOverlay = FolioOverlay(
       controller: _conflictCtrl,
       overlayBuilder: _buildConflictOverlay,
       child: widget.child,
-    ),
-  );
+    );
+    if (!_ownsDrawerOverlay) return conflictOverlay;
+    return FolioOverlay(
+      controller: _drawerCtrl,
+      overlayBuilder: _buildDrawerOverlay,
+      child: conflictOverlay,
+    );
+  }
 }
 
 /// Shared overlay launcher for `SubagentLiveDrawer` and `SubagentConflictSheet`.
 abstract final class SubagentOverlayCoordinator {
-  /// Number of currently open [SubagentLiveDrawer] overlays in the window.
-  static final ValueNotifier<int> openDrawerCount = ValueNotifier<int>(0);
-
   static _SubagentOverlayHostState? _host(BuildContext ctx) =>
       ctx.findAncestorStateOfType<_SubagentOverlayHostState>();
 
