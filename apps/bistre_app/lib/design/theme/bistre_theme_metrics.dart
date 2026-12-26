@@ -15,7 +15,7 @@ class BistreTypographyConfig {
   const BistreTypographyConfig({
     this.proseFontFamily = 'Inter',
     this.monoFontFamily = 'JetBrainsMono',
-    this.baseFontSizePx = 15.0,
+    this.baseFontSizePx = 14.0,
     this.lineHeightFactor = 1.6,
     this.readingWidthPx = BistreSpacing.readingWidthDefault,
   });
