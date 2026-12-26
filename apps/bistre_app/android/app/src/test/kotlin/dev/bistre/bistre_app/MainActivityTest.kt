@@ -212,7 +212,7 @@ class MainActivityTest {
         val activity = ctrl.get()
         val messenger = FakeBinaryMessenger()
         activity.registerMethodChannels(messenger)
-        activity.lifecycleCoordinator.submitIo(Callable { true })?.get(3, TimeUnit.SECONDS)
+        activity.awaitPrewarmForTest()
 
         assertEquals("Native library must prewarm on background executor in onCreate", 1, nativeLoadCalls.get())
         assertTrue("Vault key must prewarm on background executor in onCreate", wrappedFile.exists())
@@ -245,7 +245,12 @@ class MainActivityTest {
 
         // Deferred maintenance (baseline profile + cache pruning) still waits for main looper idle.
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(100, TimeUnit.MILLISECONDS)
-        activity.lifecycleCoordinator.submitIo(Callable { true })?.get(3, TimeUnit.SECONDS)
+        val maintenanceDeadlineNs = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+        while ((profileInstallCalls.get() < 1 || staleFile.exists()) &&
+            System.nanoTime() < maintenanceDeadlineNs
+        ) {
+            Thread.sleep(10)
+        }
         assertEquals("Baseline profile write must run once after display", 1, profileInstallCalls.get())
         assertFalse("Stale cache must be pruned after display", staleFile.exists())
 
@@ -254,6 +259,75 @@ class MainActivityTest {
         val keyBytes = (keyOutcome as ChannelOutcome.Success).value as ByteArray
         assertEquals(VaultKeyStore.DATA_KEY_LEN, keyBytes.size)
         assertEquals("obtainDataKey must not eagerly initialize TLS verifier", 0, tlsInitCalls.get())
+    }
+
+    @Test
+    fun onCreatePrewarmRunsLoadLibraryAndVaultKeyInParallelAndDeliversNonBlockingly() {
+        val bothStarted = CountDownLatch(2)
+        val allowFinish = CountDownLatch(1)
+        val delegateBackend = InMemoryAesKeyBackend()
+        MainActivity.nativeLibLoadHook = {
+            bothStarted.countDown()
+            assertTrue("loadLibrary must run concurrently with VaultKeyStore", bothStarted.await(3, TimeUnit.SECONDS))
+            assertTrue("Expected release gate for loadLibrary", allowFinish.await(3, TimeUnit.SECONDS))
+        }
+        VaultKeyStore.backendOverride = object : VaultKeyStore.KeyBackend {
+            override fun loadOrCreateKek(): SecretKey {
+                bothStarted.countDown()
+                assertTrue("VaultKeyStore must run concurrently with loadLibrary", bothStarted.await(3, TimeUnit.SECONDS))
+                assertTrue("Expected release gate for VaultKeyStore", allowFinish.await(3, TimeUnit.SECONDS))
+                return delegateBackend.loadOrCreateKek()
+            }
+
+            override fun deleteKek() = delegateBackend.deleteKek()
+            override fun wrap(kek: SecretKey, dataKey: ByteArray): ByteArray = delegateBackend.wrap(kek, dataKey)
+            override fun unwrap(kek: SecretKey, stored: ByteArray): ByteArray = delegateBackend.unwrap(kek, stored)
+        }
+
+        val ctrl = Robolectric.buildActivity(MainActivity::class.java).create()
+        controller = ctrl
+        val activity = ctrl.get()
+        val messenger = FakeBinaryMessenger()
+        activity.registerMethodChannels(messenger)
+
+        assertTrue("Both prewarm tasks must enter concurrently during onCreate", bothStarted.await(3, TimeUnit.SECONDS))
+
+        // onFlutterUiDisplayed must return immediately without blocking on pending prewarm.
+        activity.onFlutterUiDisplayed()
+        assertEquals(
+            "Bootstrap callback must not fire before both parallel tasks finish",
+            0,
+            messenger.outgoingCalls.count { (ch, call) ->
+                ch == AndroidHostContract.DESKTOP_HOST_CHANNEL &&
+                    call.method == AndroidHostContract.CALLBACK_FLUTTER_UI_DISPLAYED
+            },
+        )
+
+        allowFinish.countDown()
+        val deadlineNs = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+        while (messenger.outgoingCalls.none { (ch, call) ->
+                ch == AndroidHostContract.DESKTOP_HOST_CHANNEL &&
+                    call.method == AndroidHostContract.CALLBACK_FLUTTER_UI_DISPLAYED
+            }
+        ) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            if (System.nanoTime() > deadlineNs) {
+                throw AssertionError("Timed out waiting for async bootstrap callback after prewarm completion")
+            }
+            Thread.sleep(10)
+        }
+
+        val displayCall = messenger.outgoingCalls.first { (ch, call) ->
+            ch == AndroidHostContract.DESKTOP_HOST_CHANNEL &&
+                call.method == AndroidHostContract.CALLBACK_FLUTTER_UI_DISPLAYED
+        }
+        @Suppress("UNCHECKED_CAST")
+        val payload = displayCall.second.arguments as? Map<String, Any?>
+        assertNotNull(payload)
+        assertEquals(File(app.filesDir, "bistre_data").absolutePath, payload!![AndroidHostContract.BOOTSTRAP_KEY_DATA_DIR])
+        val keyBytes = payload[AndroidHostContract.BOOTSTRAP_KEY_VAULT_KEY] as? ByteArray
+        assertNotNull(keyBytes)
+        assertEquals(VaultKeyStore.DATA_KEY_LEN, keyBytes!!.size)
     }
 
     @Test

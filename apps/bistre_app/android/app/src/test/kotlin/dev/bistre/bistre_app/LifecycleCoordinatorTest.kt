@@ -198,21 +198,48 @@ class LifecycleCoordinatorTest {
         val coordinator = AndroidLifecycleCoordinator(Handler(Looper.getMainLooper()))
         try {
             val pool = coordinator.defaultIoPoolForTest
-            assertTrue("Idle bistre-android-io thread must time out to save PSS", pool.allowsCoreThreadTimeOut())
-            assertEquals(1, pool.corePoolSize)
-            assertEquals(1, pool.maximumPoolSize)
+            assertTrue("Idle bistre-android-io threads must time out to save PSS", pool.allowsCoreThreadTimeOut())
+            assertEquals(AndroidLifecycleCoordinator.STARTUP_POOL_SIZE, pool.corePoolSize)
+            assertEquals(AndroidLifecycleCoordinator.STARTUP_POOL_SIZE, pool.maximumPoolSize)
             assertTrue(
-                "Keep-alive must be <= 3s so idle thread exits before 10s PSS capture",
+                "Keep-alive must be <= 3s so idle threads exit before 10s PSS capture",
                 pool.getKeepAliveTime(TimeUnit.SECONDS) <= 3L,
             )
             val priority = coordinator.submitIo(Callable { Thread.currentThread().priority })?.get(3, TimeUnit.SECONDS)
             assertEquals(
-                "bistre-android-io must run at Thread.MIN_PRIORITY to avoid preempting cold-start UI/Raster threads",
-                Thread.MIN_PRIORITY,
+                "bistre-android-io must run at foreground startup priority instead of Thread.MIN_PRIORITY",
+                AndroidLifecycleCoordinator.STARTUP_THREAD_PRIORITY,
                 priority,
+            )
+            assertTrue(
+                "Startup pool priority must be at least Thread.NORM_PRIORITY",
+                (priority ?: 0) >= Thread.NORM_PRIORITY,
             )
         } finally {
             coordinator.destroy()
         }
+    }
+
+    @Test
+    fun startupPoolRunsTwoTasksInParallelAndSupplyIoAsyncReturnsNullAfterDestroy() {
+        val coordinator = AndroidLifecycleCoordinator(Handler(Looper.getMainLooper()))
+        try {
+            val bothEntered = CountDownLatch(2)
+            val first = coordinator.supplyIoAsync {
+                bothEntered.countDown()
+                assertTrue("First task must overlap with second task", bothEntered.await(3, TimeUnit.SECONDS))
+                "native_lib"
+            }
+            val second = coordinator.supplyIoAsync {
+                bothEntered.countDown()
+                assertTrue("Second task must overlap with first task", bothEntered.await(3, TimeUnit.SECONDS))
+                "vault_key"
+            }
+            val combined = first!!.thenCombine(second!!) { a, b -> "$a+$b" }
+            assertEquals("native_lib+vault_key", combined.get(3, TimeUnit.SECONDS))
+        } finally {
+            coordinator.destroy()
+        }
+        assertNull(coordinator.supplyIoAsync { "after_destroy" })
     }
 }

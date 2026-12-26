@@ -323,118 +323,107 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
         if (check != null &&
             check.updateAvailable &&
             ctrl.pendingUpdateVersion != check.latestVersion)
-          BistreSpacing.xy(BistreSpacing.s16, BistreSpacing.s12).pad(
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: theme.reducedEffects
-                    ? theme.bgSurface
-                    : Color.alphaBlend(
-                        theme.accentBrass.withValues(alpha: 0.08),
-                        theme.bgElevated,
+          ColoredBox(
+            color: theme.reducedEffects
+                ? theme.bgSurface
+                : Color.alphaBlend(
+                    theme.accentBrass.withValues(alpha: 0.08),
+                    theme.bgElevated,
+                  ),
+            child: BistreSpacing.xy(BistreSpacing.s16, 14).pad(
+              bistreColumn([
+                bistreWrap(
+                  [
+                    BistrePanelHeader(
+                      title: tr(L10nKey.settingsOtaUpdateAvailable, {
+                        'version': check.latestVersion,
+                      }),
+                      titleColor: theme.inkPrimary,
+                    ),
+                    if (check.downloadSizeBytes > 0)
+                      InkText.caption(
+                        UpdateDownloadProgress.formatBytes(
+                          check.downloadSizeBytes,
+                        ),
+                        tabularFigures: true,
                       ),
-                borderRadius: BistreRadius.circular(BistreRadius.r12),
-                border: Border.all(
-                  color: theme.reducedEffects
-                      ? theme.borderControl
-                      : theme.accentBrass.withValues(alpha: 0.30),
+                    if (check.signatureVerified)
+                      BistreStatusNote(
+                        label: tr(L10nKey.settingsOtaSignatureVerified),
+                      ),
+                  ],
+                  spacing: 8,
+                  runSpacing: 6,
+                  center: true,
                 ),
-              ),
-              child: const EdgeInsetsDirectional.all(BistreSpacing.s16).pad(
-                bistreColumn([
-                  bistreWrap(
-                    [
-                      BistrePanelHeader(
-                        title: tr(L10nKey.settingsOtaUpdateAvailable, {
-                          'version': check.latestVersion,
-                        }),
-                        titleColor: theme.inkPrimary,
-                      ),
-                      if (check.downloadSizeBytes > 0)
-                        InkText.caption(
-                          UpdateDownloadProgress.formatBytes(
-                            check.downloadSizeBytes,
+                if (check.releaseNotes.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  InkText.compact(
+                    check.releaseNotes,
+                    color: theme.inkSecondary,
+                  ),
+                ],
+                if (ctrl.hasAnyActiveRun || check.activeRunsBlocking) ...[
+                  const SizedBox(height: 8),
+                  InkText.caption(
+                    tr(L10nKey.settingsOtaActiveRunsNotice),
+                    color: theme.statusWarn,
+                  ),
+                ],
+                const SizedBox(height: 10),
+                ValueListenableBuilder<UpdateDownloadProgress?>(
+                  valueListenable: ctrl.updateDownloadProgress,
+                  builder: (_, progress, _) =>
+                      !ctrl.stagingUpdate && progress == null
+                      ? _compactBtn(
+                          L10nKey.settingsOtaDownloadStage,
+                          () => unawaited(
+                            ctrl.otaStorageController.stageAvailableUpdate(),
                           ),
-                          tabularFigures: true,
-                        ),
-                      if (check.signatureVerified)
-                        BistreStatusNote(
-                          label: tr(L10nKey.settingsOtaSignatureVerified),
-                        ),
-                    ],
-                    spacing: 8,
-                    runSpacing: 6,
-                    center: true,
-                  ),
-                  if (check.releaseNotes.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    InkText.compact(
-                      check.releaseNotes,
-                      color: theme.inkSecondary,
-                    ),
-                  ],
-                  if (ctrl.hasAnyActiveRun || check.activeRunsBlocking) ...[
-                    const SizedBox(height: 8),
-                    InkText.caption(
-                      tr(L10nKey.settingsOtaActiveRunsNotice),
-                      color: theme.statusWarn,
-                    ),
-                  ],
-                  const SizedBox(height: 10),
-                  ValueListenableBuilder<UpdateDownloadProgress?>(
-                    valueListenable: ctrl.updateDownloadProgress,
-                    builder: (_, progress, _) =>
-                        !ctrl.stagingUpdate && progress == null
-                        ? _compactBtn(
-                            L10nKey.settingsOtaDownloadStage,
-                            () => unawaited(
-                              ctrl.otaStorageController.stageAvailableUpdate(),
-                            ),
-                            primary: true,
-                          )
-                        : _buildOtaProgressPanel(progress),
-                  ),
-                ], start: true),
-              ),
+                          primary: true,
+                        )
+                      : _buildOtaProgressPanel(progress),
+                ),
+              ], start: true),
             ),
           ),
         if (ctrl.otaStorageController.lastOtaDiagnostic case final otaDiag?)
-          BistreSpacing.steb(16, 0, 16, 12).pad(
-            SettingsNoticeBox(
-              isError: true,
-              child: bistreColumn(
-                [
-                  BistrePanelHeader(
-                    title: tr(L10nKey.settingsOtaCheckErrorTitle),
-                    titleColor: theme.statusErr,
+          SettingsNoticeBox(
+            isError: true,
+            flat: true,
+            child: bistreColumn(
+              [
+                BistrePanelHeader(
+                  title: tr(L10nKey.settingsOtaCheckErrorTitle),
+                  titleColor: theme.statusErr,
+                ),
+                InkText.compact(
+                  l10n.tRawKey(otaDiag),
+                  color: theme.inkSecondary,
+                ),
+                EngravedButton(
+                  label: tr(L10nKey.settingsOtaTechnicalDetails),
+                  compact: true,
+                  expanded: _showOtaDetails,
+                  icon: _showOtaDetails
+                      ? BistreUiIcon.chevronUp
+                      : BistreUiIcon.chevronDown,
+                  iconSize: 12,
+                  onPressed: () =>
+                      setState(() => _showOtaDetails = !_showOtaDetails),
+                ),
+                if (_showOtaDetails)
+                  InkText(
+                    [
+                      otaDiag,
+                      ?ctrl.otaStorageController.lastOtaDetail,
+                    ].join(': '),
+                    role: InkTextRole.codeBlock,
+                    color: theme.inkMuted,
                   ),
-                  InkText.compact(
-                    l10n.tRawKey(otaDiag),
-                    color: theme.inkSecondary,
-                  ),
-                  EngravedButton(
-                    label: tr(L10nKey.settingsOtaTechnicalDetails),
-                    compact: true,
-                    expanded: _showOtaDetails,
-                    icon: _showOtaDetails
-                        ? BistreUiIcon.chevronUp
-                        : BistreUiIcon.chevronDown,
-                    iconSize: 12,
-                    onPressed: () =>
-                        setState(() => _showOtaDetails = !_showOtaDetails),
-                  ),
-                  if (_showOtaDetails)
-                    InkText(
-                      [
-                        otaDiag,
-                        ?ctrl.otaStorageController.lastOtaDetail,
-                      ].join(': '),
-                      role: InkTextRole.codeBlock,
-                      color: theme.inkMuted,
-                    ),
-                ],
-                spacing: 6,
-                start: true,
-              ),
+              ],
+              spacing: 6,
+              start: true,
             ),
           ),
         SchemaSettingsSheet(
