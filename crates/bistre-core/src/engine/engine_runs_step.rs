@@ -434,7 +434,7 @@ impl DurableRun<'_> {
             self.last_workspace_root
                 .clone_from(&live_catalog.workspace_root);
         }
-        let (catalog, branch_tokens, schema_tokens, notices) =
+        let (mut catalog, branch_tokens, schema_tokens, notices) =
             self.frozen_prefix.build_step_tool_catalog(
                 self.storage,
                 &self.services.bg_tasks,
@@ -448,6 +448,24 @@ impl DurableRun<'_> {
                 &mut self.task_control_offered,
                 &mut self.prune_offered,
             );
+        let turn_id = format!("{}:turn:{}", self.run_id, self.last_ui_step_index);
+        match self.services.broker.mint_turn_capability(
+            self.storage,
+            &catalog,
+            self.thread_id,
+            self.run_id,
+            turn_id,
+            self.services.now_unix_ms(),
+        ) {
+            Ok(token) => catalog.capability_token = Some(token),
+            Err(err) => {
+                tracing::warn!(
+                    key = err.key.as_key(),
+                    "turn capability mint failed; tool execution will fail closed"
+                );
+                catalog.capability_token = None;
+            }
+        }
         (catalog, (branch_tokens, schema_tokens), notices)
     }
 }
