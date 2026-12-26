@@ -1558,6 +1558,7 @@ jobs:
                 CFLAGS="-Oz -fno-unwind-tables -fno-asynchronous-unwind-tables ${CFLAGS:-}" \
                 RUSTFLAGS="${RUSTFLAGS} -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs" \
                   cargo build --locked --profile release-daemon -p bistre-daemon
+                objcopy -R .eh_frame -R .gcc_except_table target/release-daemon/bistre-daemon
               else
                 CFLAGS="/O1 /Gy /Gw ${CFLAGS:-}" \
                 RUSTFLAGS="${RUSTFLAGS} -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
@@ -1674,10 +1675,10 @@ jobs:
 
           t0="$(date +%s)"
           if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-            max_daemon_bytes=9600000
+            max_daemon_bytes=7864320
             max_ffi_bytes=2050000
           else
-            max_daemon_bytes=11534336
+            max_daemon_bytes=6291456
             max_ffi_bytes=3145728
           fi
           daemon_bytes="$(wc -c < "$daemon_bin" | tr -d '[:space:]')"
@@ -1691,6 +1692,10 @@ jobs:
             rela_max_bytes=65536
             for bin in "$daemon_bin" "$ffi_lib"; do
               sections="$(readelf -SW "$bin")"
+              if [ "$bin" = "$daemon_bin" ] && printf '%s\n' "$sections" | grep -Eq '\.(eh_frame|gcc_except_table)\b'; then
+                ratchet_err="${bin} still contains .eh_frame or .gcc_except_table unwind sections"
+                break
+              fi
               if ! printf '%s\n' "$sections" | grep -q '\.relr\.dyn'; then
                 ratchet_err="${bin} missing .relr.dyn RELR section"
                 break
@@ -1707,11 +1712,13 @@ jobs:
           fi
           if [ "$RUNNER_OS_NAME" = "Linux" ] && [ -z "$ratchet_err" ]; then
             omitted_sqlite="$(strings "$daemon_bin" | grep -E 'ENABLE_FTS3|ENABLE_FTS3_PARENTHESIS|ENABLE_RTREE|ENABLE_DBSTAT_VTAB|ENABLE_STAT4|ENABLE_LOAD_EXTENSION|fts3_tokenizer|rtreecheck' || true)"
-            fts5_hits="$(strings "$daemon_bin" | grep -Fc 'ENABLE_FTS5' || true)"
+            # SQLITE_OMIT_COMPILEOPTION_DIAGS omits SQLite's azCompileOpt[] table (including ENABLE_FTS5),
+            # so verify FTS5 via SQLite's compiled fts5_source_id SQL function name instead.
+            fts5_hits="$(strings "$daemon_bin" | grep -Fxc 'fts5_source_id' || true)"
             if [ -n "$omitted_sqlite" ]; then
               ratchet_err="omitted SQLite extension strings found in bistre-daemon: $(printf '%s\n' "$omitted_sqlite" | head -n 5 | tr '\n' ' ')"
             elif [ "${fts5_hits:-0}" -eq 0 ]; then
-              ratchet_err="ENABLE_FTS5 missing from bistre-daemon"
+              ratchet_err="FTS5 runtime marker (fts5_source_id) missing from bistre-daemon"
             fi
           fi
           t1="$(date +%s)"

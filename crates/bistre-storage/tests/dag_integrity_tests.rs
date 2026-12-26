@@ -547,7 +547,7 @@ fn delete_folded_branch_root_keeps_unfold_valid() -> TestResult {
         },
         20,
     )?;
-    let head = storage.persist_branch_fold(&fold, &[tail], &[], Some("main"))?;
+    let head = storage.persist_branch_fold(&root_id, &fold, &[tail], &[])?;
     let tail_next = storage.append_node(
         t.id.clone(),
         Some(head.to_hex().as_str().to_owned()),
@@ -621,7 +621,7 @@ fn fork_thread_preserves_branch_fold_unfold_summary() -> TestResult {
         },
         60,
     )?;
-    let head = storage.persist_branch_fold(&fold, &[tail], &[], Some("main"))?;
+    let head = storage.persist_branch_fold(&folded_head, &fold, &[tail], &[])?;
 
     let forked = storage.fork_thread(&t.id, head.to_hex().as_str(), &[])?;
     let forked_head = NodeId::parse(
@@ -701,17 +701,18 @@ fn seed_pinned_fold_branch(
         "folded-step-2".into(),
         None,
     )?;
+    let m2_id = NodeId::parse(&m2.id)?;
     let fold = DagNode::new(
         t.id.clone(),
-        vec![NodeId::parse(&p1.id)?, NodeId::parse(&m2.id)?],
+        vec![NodeId::parse(&p1.id)?, m2_id],
         NodePayload::BranchFold {
             summary: "[Folded 2 nodes]".to_owned(),
-            folded_branch_head: NodeId::parse(&m2.id)?,
+            folded_branch_head: m2_id,
             folded_count: 2,
         },
         100,
     )?;
-    storage.persist_branch_fold(&fold, &[], &[], Some("folded"))?;
+    storage.persist_branch_fold(&m2_id, &fold, &[], &[])?;
     let tail = storage.append_node(
         t.id.clone(),
         Some(fold.id.to_string()),
@@ -902,17 +903,18 @@ fn nested_fold_unfolds_cycle_rejected() -> TestResult {
         .ok_or("missing p1")?
         .id
         .clone();
+    let fx_head_id = NodeId::parse(&fx.head)?;
     let outer_fold = DagNode::new(
         fx.thread.clone(),
-        vec![NodeId::parse(&p1)?, NodeId::parse(&fx.head)?],
+        vec![NodeId::parse(&p1)?, fx_head_id],
         NodePayload::BranchFold {
             summary: "[Outer fold]".to_owned(),
-            folded_branch_head: NodeId::parse(&fx.head)?,
+            folded_branch_head: fx_head_id,
             folded_count: 3,
         },
         200,
     )?;
-    storage.persist_branch_fold(&outer_fold, &[], &[], Some("folded"))?;
+    storage.persist_branch_fold(&fx_head_id, &outer_fold, &[], &[])?;
     let latest = storage.append_node(
         fx.thread.clone(),
         Some(outer_fold.id.to_string()),

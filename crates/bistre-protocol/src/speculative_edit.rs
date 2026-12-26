@@ -177,6 +177,9 @@ pub struct RollbackStep {
     pub file_path: String,
     pub action: RollbackAction,
     pub expected_pre_blake3: String,
+    /// Final BLAKE3 digest written by this speculative batch for `file_path`
+    /// (`SPECULATIVE_ABSENT_DIGEST` when the batch deleted the file).
+    pub expected_after_blake3: String,
     /// All checkpoint IDs created for `file_path` during this speculative batch.
     pub checkpoint_ids: Vec<String>,
 }
@@ -203,15 +206,20 @@ impl RollbackPlan {
 pub struct RollbackReport {
     pub restored_files: Vec<String>,
     pub deleted_files: Vec<String>,
+    pub conflicted_files: Vec<String>,
     pub failed_files: Vec<String>,
     pub pruned_checkpoint_ids: Vec<String>,
+    pub unpruned_checkpoint_ids: Vec<String>,
 }
 
 impl RollbackReport {
-    /// Returns `true` when every rollback step succeeded with zero failures.
+    /// Returns `true` only when every rollback step and checkpoint prune succeeded with zero
+    /// failures, zero external-edit conflicts, and zero unpruned checkpoints.
     #[must_use]
     pub fn is_clean(&self) -> bool {
         self.failed_files.is_empty()
+            && self.conflicted_files.is_empty()
+            && self.unpruned_checkpoint_ids.is_empty()
     }
 }
 
@@ -464,6 +472,7 @@ impl SpeculativeBatchMachine {
         for snap in &self.snapshots {
             if let Some(&pos) = first_idx_by_path.get(snap.file_path.as_str()) {
                 if let Some(step) = grouped.get_mut(pos) {
+                    step.expected_after_blake3.clone_from(&snap.after_blake3);
                     step.checkpoint_ids.push(snap.checkpoint_id.clone());
                 }
                 continue;
@@ -478,6 +487,7 @@ impl SpeculativeBatchMachine {
                 file_path: snap.file_path.clone(),
                 action,
                 expected_pre_blake3: snap.pre_state.digest().to_owned(),
+                expected_after_blake3: snap.after_blake3.clone(),
                 checkpoint_ids: vec![snap.checkpoint_id.clone()],
             });
         }
@@ -565,6 +575,12 @@ pub fn format_rollback_confirmation(report: &RollbackReport) -> String {
             report.deleted_files.join(", ")
         ));
     }
+    if !report.conflicted_files.is_empty() {
+        lines.push(format!(
+            "rollback_conflicted_files: {}",
+            report.conflicted_files.join(", ")
+        ));
+    }
     if !report.failed_files.is_empty() {
         lines.push(format!(
             "rollback_failed_files: {}",
@@ -575,6 +591,12 @@ pub fn format_rollback_confirmation(report: &RollbackReport) -> String {
         "pruned_checkpoints: {}",
         report.pruned_checkpoint_ids.len()
     ));
+    if !report.unpruned_checkpoint_ids.is_empty() {
+        lines.push(format!(
+            "unpruned_checkpoints: {}",
+            report.unpruned_checkpoint_ids.len()
+        ));
+    }
     lines.join("\n")
 }
 

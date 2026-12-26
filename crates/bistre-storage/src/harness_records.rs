@@ -116,6 +116,11 @@ impl StorageHandle {
             return Ok(0);
         }
         self.write_tx(move |tx| {
+            crate::fail_point_bail!("delete_workspace_checkpoints");
+            #[cfg(feature = "failpoints")]
+            if let Some(path) = tx.path() {
+                crate::fail_point_bail!(&format!("delete_workspace_checkpoints:{path}"));
+            }
             let mut deleted: u64 = 0;
             for id in &checkpoint_ids {
                 let n = exec_cached(tx, "DELETE FROM workspace_checkpoints WHERE id = ?1", [id])?;

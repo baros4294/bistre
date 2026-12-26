@@ -14,7 +14,7 @@
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, OnceLock};
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NetworkHostScope};
 use http::header::{
     ACCEPT, ACCEPT_LANGUAGE, CONTENT_TYPE, HeaderMap, HeaderValue, LOCATION, USER_AGENT,
 };
@@ -76,6 +76,17 @@ impl PublicWebTransport {
         }
     }
 
+    #[cfg(test)]
+    fn with_test_dns(resolver: Arc<dyn DnsResolver>) -> Self {
+        let clients = LazyPublicClients::default();
+        let built = crate::http_clients::public_web_client(resolver)
+            .map_err(|_| blocked("public_transport_init_failed"));
+        let _set = clients.client.set(built);
+        Self {
+            clients: Arc::new(clients),
+        }
+    }
+
     fn lazy_init(
         slot: &OnceLock<Result<HttpClient, BistreError>>,
         build: fn(Arc<dyn DnsResolver>) -> Result<HttpClient, HttpError>,
@@ -99,13 +110,20 @@ impl PublicWebTransport {
         )
     }
 
-    /// `GET` with manual redirect validation and a streamed `max_bytes` body cap.
+    /// `GET` with manual redirect validation and a streamed `max_bytes` body cap for internal
+    /// non-tool public fetches (pricing catalog, MCP registry, media downloads).
     pub(crate) async fn get(&self, url: &str, max_bytes: usize) -> BistreResult<PublicFetch> {
-        self.get_with_headers(url, &HeaderMap::new(), max_bytes)
-            .await
+        self.get_with_headers(
+            url,
+            &HeaderMap::new(),
+            max_bytes,
+            &NetworkHostScope::AnyPublic,
+        )
+        .await
     }
 
-    /// `GET` with explicit request headers, manual redirect validation, and a streamed
+    /// `GET` with explicit request headers, capability `NetworkHostScope` enforcement on the
+    /// initial request and every redirect hop, manual redirect validation, and a streamed
     /// `max_bytes` body cap. Cross-origin redirects forward ONLY a minimal safe header allowlist
     /// (`accept`, `accept-language`, `user-agent`), stripping credentials and custom headers.
     pub(crate) async fn get_with_headers(
@@ -113,9 +131,10 @@ impl PublicWebTransport {
         url: &str,
         headers: &HeaderMap,
         max_bytes: usize,
+        host_scope: &NetworkHostScope,
     ) -> BistreResult<PublicFetch> {
         let client = self.client()?;
-        let mut current = validate_public_url(url)?;
+        let mut current = validate_public_url_for_scope(url, host_scope)?;
         let mut active_headers = headers.clone();
         for _ in 0..=MAX_REDIRECT_HOPS {
             let resp = client
@@ -136,7 +155,7 @@ impl PublicWebTransport {
                 let next = current
                     .join(location)
                     .map_err(|_| blocked("redirect_invalid"))?;
-                let validated = validate_public_url(next.as_str())?;
+                let validated = validate_public_url_for_scope(next.as_str(), host_scope)?;
                 let same_origin = validated.scheme() == current.scheme()
                     && validated.host_str() == current.host_str()
                     && validated.port_or_known_default() == current.port_or_known_default();
@@ -151,8 +170,8 @@ impl PublicWebTransport {
         Err(blocked("too_many_redirects"))
     }
 
-    /// Sends a request with redirects disabled and a strict
-    /// post-decompression body cap, failing closed on truncation.
+    /// Sends a request with redirects disabled, capability `NetworkHostScope` enforcement, and a
+    /// strict post-decompression body cap, failing closed on truncation.
     pub(crate) async fn send_strict(
         &self,
         method: Method,
@@ -160,10 +179,11 @@ impl PublicWebTransport {
         headers: HeaderMap,
         body: PublicBody,
         max_bytes: usize,
+        host_scope: &NetworkHostScope,
     ) -> BistreResult<(StatusCode, HeaderMap, Vec<u8>)> {
         let mut req = self
             .client()?
-            .request(method, validate_public_url(url)?)
+            .request(method, validate_public_url_for_scope(url, host_scope)?)
             .headers(headers);
         req = match body {
             PublicBody::Empty => req,
@@ -203,8 +223,13 @@ impl PublicWebTransport {
             }
             None => client.get(parsed).headers(headers),
         };
-        let resp = req.timeout(max_open).send().await.map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_connect")
+        let resp = req.timeout(max_open).send().await.map_err(|err| {
+            let detail = if err.is_timeout() {
+                "mcp_timeout"
+            } else {
+                "mcp_connect"
+            };
+            BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, detail)
         })?;
         if resp.status().is_redirection() {
             return Err(blocked("redirect_refused"));
@@ -295,6 +320,20 @@ pub(crate) fn validate_public_url(raw: &str) -> BistreResult<Url> {
         return Err(blocked("scheme"));
     }
     validate_public_url_host(&url)?;
+    Ok(url)
+}
+
+/// Validates both public SSRF rules and the capability token's [`NetworkHostScope`].
+pub(crate) fn validate_public_url_for_scope(
+    raw: &str,
+    host_scope: &NetworkHostScope,
+) -> BistreResult<Url> {
+    let url = validate_public_url(raw)?;
+    let allowed = NetworkHostScope::extract_url_host(url.as_str())
+        .is_some_and(|host| host_scope.allows_host(&host));
+    if !allowed {
+        return Err(blocked("capability_host_denied"));
+    }
     Ok(url)
 }
 
@@ -473,6 +512,84 @@ mod tests {
             Some(DiagnosticKey::NetworkDestinationBlocked)
         );
         assert!(transport.get("http://localhost:9/", 1024).await.is_err());
+    }
+
+    struct FixedTestDns(SocketAddr);
+
+    impl DnsResolver for FixedTestDns {
+        fn resolve(&self, _name: Name) -> DnsResolving {
+            let addr = self.0;
+            Box::pin(async move { Ok(Box::new(std::iter::once(addr)) as DnsAddrs) })
+        }
+    }
+
+    #[tokio::test]
+    async fn get_with_headers_blocks_redirect_to_disallowed_network_host_scope()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let addr = listener.local_addr()?;
+        let port = addr.port();
+        let server = tokio::spawn(async move {
+            for _ in 0..3 {
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    break;
+                };
+                let mut buf = [0_u8; 1024];
+                let Ok(n) = sock.read(&mut buf).await else {
+                    break;
+                };
+                let req = String::from_utf8_lossy(buf.get(..n).unwrap_or(&[]));
+                let resp = if req.starts_with("GET /redirect-out ") {
+                    format!(
+                        "HTTP/1.1 302 Found\r\nLocation: http://blocked.example:{port}/secret\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    )
+                } else if req.starts_with("GET /redirect-same ") {
+                    format!(
+                        "HTTP/1.1 302 Found\r\nLocation: http://allowed.example:{port}/ok\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    )
+                } else {
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+                        .to_owned()
+                };
+                if sock.write_all(resp.as_bytes()).await.is_err() {
+                    break;
+                }
+            }
+        });
+
+        let transport = PublicWebTransport::with_test_dns(Arc::new(FixedTestDns(addr)));
+        let scope = NetworkHostScope::allow_hosts(["allowed.example"]);
+
+        let blocked_err = transport
+            .get_with_headers(
+                &format!("http://allowed.example:{port}/redirect-out"),
+                &HeaderMap::new(),
+                4096,
+                &scope,
+            )
+            .await
+            .err()
+            .ok_or("expected redirect to disallowed host to fail")?;
+        assert_eq!(blocked_err.key, DiagnosticKey::NetworkDestinationBlocked);
+        assert_eq!(
+            blocked_err.detail_code.as_deref(),
+            Some("capability_host_denied")
+        );
+
+        let allowed_ok = transport
+            .get_with_headers(
+                &format!("http://allowed.example:{port}/redirect-same"),
+                &HeaderMap::new(),
+                4096,
+                &scope,
+            )
+            .await?;
+        assert_eq!(allowed_ok.status, 200);
+        assert_eq!(allowed_ok.body, b"ok");
+        server.await?;
+        Ok(())
     }
 
     proptest::proptest! {

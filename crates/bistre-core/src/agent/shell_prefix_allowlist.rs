@@ -137,6 +137,30 @@ pub(crate) struct ShellApprovalContext {
     pub(crate) eligible_allowlist_prefix: Option<String>,
 }
 
+fn speculative_verify_needs_interpreter(
+    parsed_args: &serde_json::Value,
+    primary_ws: Option<&Path>,
+) -> bool {
+    let Some(checks) = parsed_args
+        .get("verify")
+        .and_then(serde_json::Value::as_array)
+        .filter(|arr| !arr.is_empty())
+    else {
+        return true;
+    };
+    checks.iter().any(|check| {
+        let Some(cmd) = check
+            .get("command")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            return true;
+        };
+        crate::agent::shell_exec::resolve_direct_shell_invocation(cmd, primary_ws).is_none()
+    })
+}
+
 /// Resolves direct-argv shell approval context (auto-approval decision and whether
 /// "Always allow <prefix>" may be offered) for a single tool call.
 #[expect(
@@ -163,7 +187,11 @@ pub(crate) fn resolve_shell_approval_context(
         })
         .flatten()
         .and_then(|c| crate::agent::shell_exec::resolve_direct_shell_invocation(c, primary_ws));
-    let shell_needs_interpreter = tool_name == "shell" && direct_shell.is_none();
+    let shell_needs_interpreter = match tool_name {
+        "shell" => direct_shell.is_none(),
+        "speculative_edit" => speculative_verify_needs_interpreter(parsed_args, primary_ws),
+        _ => false,
+    };
     let allowlisted_prefix = direct_shell
         .as_ref()
         .zip(primary_ws)

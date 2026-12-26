@@ -50,6 +50,9 @@ class _FolioSidebarState extends State<FolioSidebar> {
   bool _filterFocused = false, _hasFilter = false;
   String? _renamingThreadId, _pendingDeleteThreadId;
   final KeyedFocusNodes _threadFocusNodes = KeyedFocusNodes('sidebar_thread');
+  List<SidebarChatEntry> _dateEntries = const <SidebarChatEntry>[];
+  SidebarTab? _lastTab;
+  bool? _lastShowDates;
 
   static (BistreTypographyConfig, double, TextDirection, String)? _metricsKey;
   static (Map<L10nKey, double>, double, double, double) _cachedLineMetrics = (
@@ -130,12 +133,37 @@ class _FolioSidebarState extends State<FolioSidebar> {
     // A filter that is on shows its words in the field (a reopened drawer included).
     _filterController.text = widget.controller.sidebarFilter;
     _hasFilter = _filterController.text.isNotEmpty;
-    widget.controller.sidebarFilterQuery.addListener(_onFilterQuery);
+    _attachControllerListeners(widget.controller);
+    _recomputeSidebarState();
+  }
+
+  void _attachControllerListeners(FolioController ctrl) {
+    ctrl.sidebarFilterQuery.addListener(_onFilterQuery);
+    ctrl.threadStore.addListener(_onSidebarThreadsChanged);
+    ctrl.prefs.addListener(_onSidebarPrefsChanged);
+  }
+
+  void _detachControllerListeners(FolioController ctrl) {
+    ctrl.sidebarFilterQuery.removeListener(_onFilterQuery);
+    ctrl.threadStore.removeListener(_onSidebarThreadsChanged);
+    ctrl.prefs.removeListener(_onSidebarPrefsChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant FolioSidebar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      _detachControllerListeners(oldWidget.controller);
+      _attachControllerListeners(widget.controller);
+      _filterController.text = widget.controller.sidebarFilter;
+      _hasFilter = _filterController.text.isNotEmpty;
+      _recomputeSidebarState();
+    }
   }
 
   @override
   void dispose() {
-    widget.controller.sidebarFilterQuery.removeListener(_onFilterQuery);
+    _detachControllerListeners(widget.controller);
     _filterFocus.removeListener(_onFilterFocus);
     _filterController.dispose();
     _filterFocus.dispose();
@@ -145,12 +173,38 @@ class _FolioSidebarState extends State<FolioSidebar> {
     super.dispose();
   }
 
+  void _recomputeSidebarState() {
+    final ctrl = widget.controller;
+    _lastTab = ctrl.sidebarTab;
+    _lastShowDates = ctrl.uiPrefs.showChatListDates;
+    final visibleIds = {for (final t in _visibleThreadsForTab(ctrl)) t.id};
+    _threadFocusNodes.prune(visibleIds);
+    _dateEntries = ctrl.sidebarTab == SidebarTab.chat
+        ? buildSidebarDateEntries(
+            ctrl.filteredThreads,
+            now: ctrl.now(),
+            showDates: ctrl.uiPrefs.showChatListDates,
+          )
+        : const <SidebarChatEntry>[];
+  }
+
+  void _onSidebarThreadsChanged() => _recomputeSidebarState();
+
+  void _onSidebarPrefsChanged() {
+    final ctrl = widget.controller;
+    if (ctrl.sidebarTab != _lastTab ||
+        ctrl.uiPrefs.showChatListDates != _lastShowDates) {
+      _recomputeSidebarState();
+    }
+  }
+
   /// A filter set or cleared elsewhere reaches the field; typing in it is never overwritten.
   void _onFilterQuery() {
     final q = widget.controller.sidebarFilter;
     if (!_filterFocus.hasFocus && _filterController.text != q) {
       _filterController.text = q;
     }
+    _recomputeSidebarState();
     // Only the clear button depends on it: rebuild when it appears or goes, not per key.
     if (_hasFilter != q.isNotEmpty) setState(() => _hasFilter = q.isNotEmpty);
   }
@@ -243,8 +297,6 @@ class _FolioSidebarState extends State<FolioSidebar> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
-    final visibleIds = {for (final t in _visibleThreadsForTab(ctrl)) t.id};
-    _threadFocusNodes.prune(visibleIds);
 
     return SizedBox(
       width:
@@ -403,6 +455,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
           assistant: assistant,
           isSelected: ctrl.activeAssistantId == assistant.id,
           canDelete: canDelete,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
           onTap: () {
             unawaited(ctrl.selectAssistant(assistant.id));
             widget.onSelectThreadComplete();
@@ -420,11 +473,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
-    final entries = buildSidebarDateEntries(
-      ctrl.filteredThreads,
-      now: ctrl.now(),
-      showDates: ctrl.uiPrefs.showChatListDates,
-    );
+    final entries = _dateEntries;
     if (entries.isEmpty) {
       return SidebarEmptyListState(
         icon: BistreUiIcon.chat,

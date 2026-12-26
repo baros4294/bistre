@@ -88,7 +88,13 @@ impl McpHttpTransport {
             .timeout(max_open)
             .send()
             .await
-            .map_err(|_| mcp_err("mcp_connect"))
+            .map_err(|err| {
+                if err.is_timeout() {
+                    mcp_err("mcp_timeout")
+                } else {
+                    mcp_err("mcp_connect")
+                }
+            })
     }
 
     /// Sends `body` and returns the response before its body is read (a listen stream).
@@ -111,6 +117,7 @@ impl McpHttpTransport {
     pub(super) async fn delete(&self, url: &str, headers: HeaderMap) -> BistreResult<StatusCode> {
         let parsed = validate_remote_mcp_url(url, true)?;
         if !crate::net::is_loopback_url(parsed.as_str()) {
+            let scope = bistre_protocol::NetworkHostScope::allow_hosts(parsed.host_str());
             return self
                 .public
                 .send_strict(
@@ -119,6 +126,7 @@ impl McpHttpTransport {
                     headers,
                     PublicBody::Empty,
                     MAX_MCP_HTTP_RESPONSE_BYTES,
+                    &scope,
                 )
                 .await
                 .map(|(status, _, _)| status)
@@ -281,18 +289,20 @@ pub(super) fn matches_expected_id(val: &Value, expected_id: u64) -> bool {
 }
 
 /// Streams a Streamable HTTP `text/event-stream` response incrementally (`D2-4`),
-/// returning as soon as `expected_id` arrives under per-chunk idle timeout, cancellation, and
-/// hard byte cap. Captures any SSE `id:` into `last_event_id` for `Last-Event-ID` resumption.
+/// returning as soon as `expected_id` arrives under the shared `SseResumeState` deadline,
+/// per-chunk idle timeout, cancellation, and cumulative byte cap. Captures any SSE `id:`
+/// into `state.last_event_id` for `Last-Event-ID` resumption.
 pub(super) async fn stream_mcp_sse_response(
     mut resp: HttpResponse,
     expected_id: Option<u64>,
     server_id: &str,
     cancel: &CancellationToken,
-    last_event_id: &mut Option<String>,
+    state: &mut super::http_session::SseResumeState,
 ) -> BistreResult<Value> {
     let mut framer = crate::sse::SseFramer::new();
-    let mut read_bytes = 0_usize;
-    let mut check_batch = |framer: &crate::sse::SseFramer, payloads: &[String]| {
+    let check_batch = |framer: &crate::sse::SseFramer,
+                       payloads: &[String],
+                       last_event_id: &mut Option<String>| {
         if let Some(eid) = framer.last_event_id() {
             *last_event_id = Some(eid.to_owned());
         }
@@ -300,26 +310,34 @@ pub(super) async fn stream_mcp_sse_response(
             .iter()
             .find_map(|p| inspect_sse_event(p, expected_id, server_id))
     };
-    while let Some(chunk) = next_http_chunk(
-        &mut resp,
-        MCP_CALL_TIMEOUT,
-        cancel,
-        "mcp_sse_read",
-        "mcp_sse_timeout",
-    )
-    .await?
-    {
-        read_bytes = read_bytes.saturating_add(chunk.len());
-        if read_bytes > MAX_MCP_HTTP_RESPONSE_BYTES {
+    loop {
+        let remaining = state.remaining_time();
+        if remaining.is_zero() {
+            return Err(mcp_err("mcp_sse_timeout"));
+        }
+        let chunk_timeout = remaining.min(MCP_CALL_TIMEOUT);
+        let Some(chunk) = next_http_chunk(
+            &mut resp,
+            chunk_timeout,
+            cancel,
+            "mcp_sse_read",
+            "mcp_sse_timeout",
+        )
+        .await?
+        else {
+            break;
+        };
+        if chunk.len() > state.remaining_bytes {
             return Err(mcp_err("mcp_response_too_large"));
         }
+        state.remaining_bytes -= chunk.len();
         let payloads = framer.push_bytes(&chunk)?;
-        if let Some(matched) = check_batch(&framer, &payloads) {
+        if let Some(matched) = check_batch(&framer, &payloads, &mut state.last_event_id) {
             return Ok(matched);
         }
     }
     let tail = framer.finish();
-    if let Some(matched) = check_batch(&framer, &tail) {
+    if let Some(matched) = check_batch(&framer, &tail, &mut state.last_event_id) {
         return Ok(matched);
     }
     Err(mcp_err("mcp_sse_empty"))

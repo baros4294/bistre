@@ -1,15 +1,19 @@
-//! Cancel-safe length-prefixed JSON frame reader for persistent local IPC streams.
+//! Cancel-safe length-prefixed binary frame reader for persistent local IPC streams.
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
-use serde::de::DeserializeOwned;
+use bistre_protocol::{
+    BinaryIpcFrame, BistreError, BistreResult, DiagnosticKey, IDLE_SCRATCH_SHRINK_BYTES,
+};
 use tokio::io::{AsyncRead, AsyncReadExt};
 
 use crate::client::MAX_IPC_FRAME_BYTES;
-use crate::framing::{MAX_IPC_CHUNKS, MAX_RETAINED_FRAME_BUF_BYTES, decode_frame_header};
+use crate::framing::{
+    IPC_EVENT_IDLE_TIMEOUT, IPC_FRAME_TIMEOUT, MAX_IPC_CHUNKS, MAX_RETAINED_FRAME_BUF_BYTES,
+    decode_frame_header,
+};
 
-/// Cancel-safe length-prefixed JSON frame reader safe for direct use inside `tokio::select!`.
+/// Cancel-safe length-prefixed binary frame reader safe for direct use inside `tokio::select!`.
 /// Supports inline frames (`<= 4 MiB`) and bounded chunked payloads (`<= 64 MiB`), releasing
-/// oversized buffers back to the allocator after each frame.
+/// oversized buffers back to the allocator after each frame and shrinking when idle.
 #[derive(Debug, Default)]
 pub struct PersistentFrameReader {
     len_buf: [u8; 4],
@@ -32,6 +36,17 @@ impl PersistentFrameReader {
             self.body = Vec::new();
         } else {
             self.body.clear();
+        }
+    }
+
+    /// Shrinks the retained read buffer when no frame is in progress and the stream is idle.
+    pub fn shrink_idle(&mut self) {
+        if self.len_read == 0
+            && self.chunk_target == 0
+            && self.body.is_empty()
+            && self.body.capacity() > IDLE_SCRATCH_SHRINK_BYTES
+        {
+            self.body.shrink_to(IDLE_SCRATCH_SHRINK_BYTES);
         }
     }
 
@@ -76,7 +91,7 @@ impl PersistentFrameReader {
         Ok(true)
     }
 
-    async fn read_next_frame_bytes<R: AsyncRead + Unpin>(
+    async fn read_remaining_chunks<R: AsyncRead + Unpin>(
         &mut self,
         reader: &mut R,
     ) -> BistreResult<bool> {
@@ -112,24 +127,53 @@ impl PersistentFrameReader {
         }
     }
 
-    /// Reads the next complete frame (inline or chunked) without losing buffered bytes if
+    /// Reads the next complete binary frame (inline or chunked) without losing buffered bytes if
     /// cancelled mid-poll. Returns `Ok(None)` on clean EOF between frames.
     pub async fn read_next<R, T>(&mut self, reader: &mut R) -> BistreResult<Option<T>>
     where
         R: AsyncRead + Unpin,
-        T: DeserializeOwned,
+        T: BinaryIpcFrame,
     {
-        if !self.read_next_frame_bytes(reader).await? {
+        if !self.read_remaining_chunks(reader).await? {
             return Ok(None);
         }
-        let decoded = std::str::from_utf8(&self.body)
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_decode"))
-            .and_then(|text| {
-                serde_json::from_str::<T>(text).map_err(|_| {
-                    BistreError::with_detail(DiagnosticKey::InternalError, "ipc_decode")
-                })
-            });
+        let decoded = T::decode_binary(&self.body);
         self.reset_after_frame();
         decoded.map(Some)
+    }
+
+    /// Reads one event-stream binary frame reusing the persistent buffer, enforcing
+    /// [`IPC_EVENT_IDLE_TIMEOUT`] while waiting for the next header and [`IPC_FRAME_TIMEOUT`]
+    /// for the body.
+    pub async fn read_next_when_ready<R, T>(&mut self, reader: &mut R) -> BistreResult<T>
+    where
+        R: AsyncRead + Unpin,
+        T: BinaryIpcFrame,
+    {
+        if self.chunk_target == 0 {
+            let got_header =
+                tokio::time::timeout(IPC_EVENT_IDLE_TIMEOUT, self.read_next_header(reader))
+                    .await
+                    .map_err(|_| {
+                        BistreError::with_detail(
+                            DiagnosticKey::DaemonUnavailable,
+                            "ipc_heartbeat_timeout",
+                        )
+                    })??;
+            if !got_header {
+                return Err(BistreError::new(DiagnosticKey::DaemonUnavailable));
+            }
+        }
+        let ok = tokio::time::timeout(IPC_FRAME_TIMEOUT, self.read_remaining_chunks(reader))
+            .await
+            .map_err(|_| {
+                BistreError::with_detail(DiagnosticKey::DaemonUnavailable, "ipc_timeout")
+            })??;
+        if !ok {
+            return Err(BistreError::new(DiagnosticKey::DaemonUnavailable));
+        }
+        let decoded = T::decode_binary(&self.body);
+        self.reset_after_frame();
+        decoded
     }
 }

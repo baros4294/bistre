@@ -92,12 +92,7 @@ async fn handle_mock_connection<S>(
         let Ok(payload) = serde_json::value::to_raw_value(&snap) else {
             return;
         };
-        let resp = DaemonRpcResponse {
-            protocol_version: IPC_PROTOCOL_VERSION,
-            request_id: req.request_id,
-            payload,
-            error: None,
-        };
+        let resp = DaemonRpcResponse::ok_json(req.request_id, payload);
         if let Err(err) = write_ipc_frame(&mut stream, &resp).await {
             tracing::debug!(diagnostic = %err, "mock health write failed");
         }
@@ -358,38 +353,44 @@ async fn serve_unknown_sequenced_frames(listener: tokio::net::UnixListener) {
     if req.method != SUBSCRIBE_EVENTS {
         return;
     }
+    // Send an unknown future binary event opcode (0x42) followed by a cold JSON-fallback event
+    // and a hot binary ThinkingDelta event.
+    let mut unknown_frame = Vec::new();
+    unknown_frame.push(0x42);
+    unknown_frame.extend_from_slice(&IPC_PROTOCOL_VERSION.to_le_bytes());
+    unknown_frame.extend_from_slice(&42_u64.to_le_bytes());
+    unknown_frame.extend_from_slice(&10_u64.to_le_bytes());
+    unknown_frame.extend_from_slice(b"future_payload");
+    if crate::framing::write_raw_ipc_frame(&mut stream, &unknown_frame)
+        .await
+        .is_err()
+    {
+        return;
+    }
     let frames = [
-        serde_json::json!({
-            "protocol_version": IPC_PROTOCOL_VERSION,
-            "daemon_epoch": 42,
-            "cursor": 10,
-            "event": { "kind": "future_event_variant", "foo": "bar" }
-        }),
-        serde_json::json!({
-            "protocol_version": IPC_PROTOCOL_VERSION,
-            "daemon_epoch": 42,
-            "cursor": 11,
-            "event": {
-                "kind": "subagent_mailbox_updated",
-                "thread_id": "t1",
-                "sub_run_id": "sub-1",
-                "seq": 3,
-                "sender": "parent",
-                "delivery_mode": "queued",
-                "consumed": false
-            }
-        }),
-        serde_json::json!({
-            "protocol_version": IPC_PROTOCOL_VERSION,
-            "daemon_epoch": 42,
-            "cursor": 11,
-            "event": {
-                "kind": "thinking_delta",
-                "thread_id": "t1",
-                "node_id": "n1",
-                "delta": "step"
-            }
-        }),
+        DaemonEventFrame {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            daemon_epoch: 42,
+            cursor: 11,
+            event: Some(EngineEvent::SubagentMailboxUpdated {
+                thread_id: "t1".to_owned(),
+                sub_run_id: "sub-1".to_owned(),
+                seq: 3,
+                sender: "parent".to_owned(),
+                delivery_mode: "queued".to_owned(),
+                consumed: false,
+            }),
+        },
+        DaemonEventFrame {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            daemon_epoch: 42,
+            cursor: 11,
+            event: Some(EngineEvent::ThinkingDelta {
+                thread_id: "t1".to_owned(),
+                node_id: "n1".to_owned(),
+                delta: "step".to_owned(),
+            }),
+        },
     ];
     for frame in frames {
         if write_ipc_frame(&mut stream, &frame).await.is_err() {
@@ -488,12 +489,7 @@ async fn serve_epoch_swap_frames(
             let Ok(payload) = serde_json::value::to_raw_value(&snap) else {
                 continue;
             };
-            let resp = DaemonRpcResponse {
-                protocol_version: IPC_PROTOCOL_VERSION,
-                request_id: req.request_id,
-                payload,
-                error: None,
-            };
+            let resp = DaemonRpcResponse::ok_json(req.request_id, payload);
             if write_ipc_frame(&mut stream, &resp).await.is_err() {
                 tracing::debug!("epoch swap mock health write failed");
             }

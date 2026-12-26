@@ -4,13 +4,36 @@
 //! lookups stay inline; moving them would cost more than it saves.
 
 use std::any::Any;
+use std::future::Future;
+use std::marker::PhantomData;
+use std::pin::Pin;
 use std::sync::Arc;
+use std::task::{Context, Poll};
 
 use bistre_protocol::{BistreError, BistreResult};
 use bistre_storage::StorageHandle;
 
+type ErasedBlockingJob = Box<dyn FnOnce() -> Box<dyn Any + Send> + Send>;
+
+/// Future returned by [`off_worker`] and [`blocking`], avoiding per-closure async state machines.
+pub(crate) struct OffWorkerFuture<T> {
+    inner: tokio::task::JoinHandle<Box<dyn Any + Send>>,
+    _marker: PhantomData<fn() -> T>,
+}
+
+impl<T: Send + 'static> Future for OffWorkerFuture<T> {
+    type Output = BistreResult<T>;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        match poll_erased_join(&mut self.inner, cx) {
+            Poll::Pending => Poll::Pending,
+            Poll::Ready(res) => Poll::Ready(downcast_result(res)),
+        }
+    }
+}
+
 /// Runs `f` against `storage` on the blocking pool and returns its result.
-pub(crate) fn off_worker<T, F>(storage: &Arc<StorageHandle>, f: F) -> BlockingFuture<T>
+pub(crate) fn off_worker<T, F>(storage: &Arc<StorageHandle>, f: F) -> OffWorkerFuture<T>
 where
     T: Send + 'static,
     F: FnOnce(&StorageHandle) -> BistreResult<T> + Send + 'static,
@@ -32,62 +55,41 @@ pub(crate) fn in_place<T>(f: impl FnOnce() -> T) -> T {
     }
 }
 
-/// Lightweight future over an erased `spawn_blocking` join handle, parameterized only by `T`.
-pub(crate) struct BlockingFuture<T> {
-    handle: tokio::task::JoinHandle<Box<dyn Any + Send>>,
-    _marker: std::marker::PhantomData<fn() -> T>,
-}
-
-impl<T: Send + 'static> Future for BlockingFuture<T> {
-    type Output = BistreResult<T>;
-
-    fn poll(
-        mut self: std::pin::Pin<&mut Self>,
-        cx: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<Self::Output> {
-        match poll_blocking_erased(&mut self.handle, cx) {
-            std::task::Poll::Pending => std::task::Poll::Pending,
-            std::task::Poll::Ready(res) => std::task::Poll::Ready(downcast_blocking(res)),
-        }
-    }
-}
-
-fn poll_blocking_erased(
-    handle: &mut tokio::task::JoinHandle<Box<dyn Any + Send>>,
-    cx: &mut std::task::Context<'_>,
-) -> std::task::Poll<BistreResult<Box<dyn Any + Send>>> {
-    match std::pin::Pin::new(handle).poll(cx) {
-        std::task::Poll::Pending => std::task::Poll::Pending,
-        std::task::Poll::Ready(Ok(val)) => std::task::Poll::Ready(Ok(val)),
-        std::task::Poll::Ready(Err(err)) => {
-            std::task::Poll::Ready(Err(map_blocking_join_err(&err)))
-        }
-    }
-}
-
-fn downcast_blocking<T: Send + 'static>(res: BistreResult<Box<dyn Any + Send>>) -> BistreResult<T> {
-    match res?.downcast::<BistreResult<T>>() {
-        Ok(result) => *result,
-        Err(_) => Err(blocking_downcast_err()),
-    }
-}
-
 /// Runs blocking work (file walks, file reads and writes) on the blocking pool.
-pub(crate) fn blocking<T, F>(f: F) -> BlockingFuture<T>
+pub(crate) fn blocking<T, F>(f: F) -> OffWorkerFuture<T>
 where
     T: Send + 'static,
     F: FnOnce() -> BistreResult<T> + Send + 'static,
 {
-    BlockingFuture {
-        handle: spawn_blocking_erased(Box::new(move || Box::new(f()) as Box<dyn Any + Send>)),
-        _marker: std::marker::PhantomData,
+    let job: ErasedBlockingJob = Box::new(move || Box::new(f()) as Box<dyn Any + Send>);
+    OffWorkerFuture {
+        inner: spawn_blocking_erased(job),
+        _marker: PhantomData,
     }
 }
 
-fn spawn_blocking_erased(
-    f: Box<dyn FnOnce() -> Box<dyn Any + Send> + Send>,
-) -> tokio::task::JoinHandle<Box<dyn Any + Send>> {
+#[inline(never)]
+fn spawn_blocking_erased(f: ErasedBlockingJob) -> tokio::task::JoinHandle<Box<dyn Any + Send>> {
     tokio::task::spawn_blocking(f)
+}
+
+#[inline(never)]
+fn poll_erased_join(
+    handle: &mut tokio::task::JoinHandle<Box<dyn Any + Send>>,
+    cx: &mut Context<'_>,
+) -> Poll<BistreResult<Box<dyn Any + Send>>> {
+    match Pin::new(handle).poll(cx) {
+        Poll::Pending => Poll::Pending,
+        Poll::Ready(Ok(val)) => Poll::Ready(Ok(val)),
+        Poll::Ready(Err(err)) => Poll::Ready(Err(map_blocking_join_err(&err))),
+    }
+}
+
+fn downcast_result<T: Send + 'static>(raw: BistreResult<Box<dyn Any + Send>>) -> BistreResult<T> {
+    match raw?.downcast::<BistreResult<T>>() {
+        Ok(result) => *result,
+        Err(_) => Err(blocking_downcast_err()),
+    }
 }
 
 #[cold]

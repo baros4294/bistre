@@ -4,9 +4,9 @@
 
 use std::time::Duration;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
-use serde::Serialize;
-use serde::de::DeserializeOwned;
+use bistre_protocol::{
+    BinaryIpcFrame, BistreError, BistreResult, DiagnosticKey, reset_scratch_after_frame,
+};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 /// Hard upper bound for one inline wire frame or single chunk (`4 MiB`).
@@ -59,16 +59,38 @@ pub(crate) fn decode_frame_header(raw: u32) -> BistreResult<FrameHeader> {
     Ok(FrameHeader { len, is_final })
 }
 
-/// Writes one JSON message as a single inline frame (`<= 4 MiB`) or bounded `<= 4 MiB` chunks
-/// (up to `64 MiB` total).
+/// Writes one binary IPC message as a single inline frame (`<= 4 MiB`) or bounded `<= 4 MiB`
+/// chunks (up to `64 MiB` total).
 pub async fn write_ipc_frame<W, T>(writer: &mut W, value: &T) -> BistreResult<()>
 where
     W: AsyncWrite + Unpin,
-    T: Serialize,
+    T: BinaryIpcFrame,
 {
-    let payload = serde_json::to_vec(value)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_encode"))?;
+    let mut payload = Vec::new();
+    value.encode_binary(&mut payload)?;
     write_raw_ipc_frame(writer, &payload).await
+}
+
+/// Writes one binary IPC message reusing a caller-owned scratch buffer.
+///
+/// The scratch buffer is cleared and trimmed after oversized frames (`> 256 KiB`) so hot loops
+/// avoid per-frame heap allocations without retaining multi-MiB spike capacity.
+pub async fn write_ipc_frame_with_buf<W, T>(
+    writer: &mut W,
+    value: &T,
+    scratch: &mut Vec<u8>,
+) -> BistreResult<()>
+where
+    W: AsyncWrite + Unpin,
+    T: BinaryIpcFrame,
+{
+    scratch.clear();
+    let res = match value.encode_binary(scratch) {
+        Ok(()) => write_raw_ipc_frame(writer, scratch).await,
+        Err(err) => Err(err),
+    };
+    reset_scratch_after_frame(scratch);
+    res
 }
 
 /// Writes pre-encoded IPC payload bytes as a single inline frame (`<= 4 MiB`) or bounded
@@ -148,11 +170,11 @@ async fn write_raw_chunk<W: AsyncWrite + Unpin>(
         .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))
 }
 
-/// Reads a single JSON message (inline or bounded multi-chunk) within [`IPC_FRAME_TIMEOUT`].
+/// Reads a single binary IPC message (inline or bounded multi-chunk) within [`IPC_FRAME_TIMEOUT`].
 pub async fn read_ipc_frame<R, T>(reader: &mut R) -> BistreResult<T>
 where
     R: AsyncRead + Unpin,
-    T: DeserializeOwned,
+    T: BinaryIpcFrame,
 {
     read_ipc_frame_within(reader, IPC_FRAME_TIMEOUT).await
 }
@@ -161,7 +183,7 @@ where
 pub async fn read_ipc_frame_within<R, T>(reader: &mut R, limit: Duration) -> BistreResult<T>
 where
     R: AsyncRead + Unpin,
-    T: DeserializeOwned,
+    T: BinaryIpcFrame,
 {
     tokio::time::timeout(limit, read_ipc_frame_untimed(reader))
         .await
@@ -172,7 +194,7 @@ where
 pub async fn read_ipc_frame_when_ready<R, T>(reader: &mut R) -> BistreResult<T>
 where
     R: AsyncRead + Unpin,
-    T: DeserializeOwned,
+    T: BinaryIpcFrame,
 {
     let first = tokio::time::timeout(IPC_EVENT_IDLE_TIMEOUT, read_frame_header(reader))
         .await
@@ -187,7 +209,7 @@ where
 async fn read_ipc_frame_untimed<R, T>(reader: &mut R) -> BistreResult<T>
 where
     R: AsyncRead + Unpin,
-    T: DeserializeOwned,
+    T: BinaryIpcFrame,
 {
     let first = read_frame_header(reader).await?;
     read_chunks_from_first(reader, first).await
@@ -205,7 +227,7 @@ async fn read_frame_header<R: AsyncRead + Unpin>(reader: &mut R) -> BistreResult
 async fn read_chunks_from_first<R, T>(reader: &mut R, first: FrameHeader) -> BistreResult<T>
 where
     R: AsyncRead + Unpin,
-    T: DeserializeOwned,
+    T: BinaryIpcFrame,
 {
     let mut buf = Vec::with_capacity(first.len.min(64 * 1024));
     let mut header = first;
@@ -236,15 +258,27 @@ where
         }
         header = read_frame_header(reader).await?;
     }
-    let text = std::str::from_utf8(&buf)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_decode"))?;
-    serde_json::from_str::<T>(text)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_decode"))
+    T::decode_binary(&buf)
 }
 
 #[cfg(test)]
 mod tests {
+    use bistre_protocol::{DaemonEventFrame, DaemonRpcRequest, EngineEvent, IPC_PROTOCOL_VERSION};
+
     use super::*;
+
+    fn delta_frame(cursor: u64, delta: String) -> DaemonEventFrame {
+        DaemonEventFrame {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            daemon_epoch: 1,
+            cursor,
+            event: Some(EngineEvent::ThinkingDelta {
+                thread_id: "t1".to_owned(),
+                node_id: "n1".to_owned(),
+                delta,
+            }),
+        }
+    }
 
     #[tokio::test]
     async fn stalled_frame_timeout_oversized_inline_rejected()
@@ -252,10 +286,10 @@ mod tests {
         let (mut client, mut server) = tokio::io::duplex(1024);
         let declared = u32::try_from(MAX_INLINE_IPC_FRAME_BYTES)?;
         client.write_all(&declared.to_be_bytes()).await?;
-        client.write_all(b"{\"partial").await?;
+        client.write_all(&[0x01, 0x00, 0x00]).await?;
         let started = std::time::Instant::now();
         let res =
-            read_ipc_frame_within::<_, serde_json::Value>(&mut server, Duration::from_millis(200))
+            read_ipc_frame_within::<_, DaemonRpcRequest>(&mut server, Duration::from_millis(200))
                 .await;
         assert_eq!(
             res.err().and_then(|e| e.detail_code).as_deref(),
@@ -284,62 +318,76 @@ mod tests {
 
     #[tokio::test]
     async fn chunked_payload_4mib_roundtrips_bounded() -> Result<(), Box<dyn std::error::Error>> {
-        let payload = "x".repeat(MAX_INLINE_IPC_FRAME_BYTES + 128 * 1024);
+        let frame = delta_frame(1, "x".repeat(MAX_INLINE_IPC_FRAME_BYTES + 128 * 1024));
         let (mut tx, mut rx) = tokio::io::duplex(256 * 1024);
-        let expected = payload.clone();
-        let writer = tokio::spawn(async move { write_ipc_frame(&mut tx, &payload).await });
-        let received: String = read_ipc_frame_within(&mut rx, Duration::from_secs(5)).await?;
+        let expected = frame.clone();
+        let writer = tokio::spawn(async move { write_ipc_frame(&mut tx, &frame).await });
+        let received: DaemonEventFrame =
+            read_ipc_frame_within(&mut rx, Duration::from_secs(5)).await?;
         writer.await??;
-        assert_eq!(received.len(), expected.len());
         assert_eq!(received, expected);
         Ok(())
     }
 
     #[tokio::test]
     async fn persistent_reader_chunked_shrinks_buffer() -> Result<(), Box<dyn std::error::Error>> {
-        let payload = "y".repeat(MAX_INLINE_IPC_FRAME_BYTES + 64 * 1024);
-        let medium = "m".repeat(16 * 1024);
+        let payload = delta_frame(1, "y".repeat(MAX_INLINE_IPC_FRAME_BYTES + 64 * 1024));
+        let medium = delta_frame(2, "m".repeat(64 * 1024));
+        let small = delta_frame(3, "small".to_owned());
         let (mut tx, mut rx) = tokio::io::duplex(256 * 1024);
-        let expected_len = payload.len();
-        let medium_len = medium.len();
+        let expected_payload = payload.clone();
+        let expected_medium = medium.clone();
+        let expected_small = small.clone();
         let writer = tokio::spawn(async move {
-            write_ipc_frame(&mut tx, &payload).await?;
-            write_ipc_frame(&mut tx, &medium).await?;
-            write_ipc_frame(&mut tx, &"small".to_owned()).await
+            let mut scratch = Vec::new();
+            write_ipc_frame_with_buf(&mut tx, &payload, &mut scratch).await?;
+            assert_eq!(scratch.capacity(), 0);
+            write_ipc_frame_with_buf(&mut tx, &medium, &mut scratch).await?;
+            assert!(scratch.capacity() >= 64 * 1024);
+            write_ipc_frame_with_buf(&mut tx, &small, &mut scratch).await
         });
         let mut reader = crate::pool::PersistentFrameReader::default();
-        let first: Option<String> = reader.read_next(&mut rx).await?;
-        assert_eq!(first.as_deref().map(str::len), Some(expected_len));
+        let first: Option<DaemonEventFrame> = reader.read_next(&mut rx).await?;
+        assert_eq!(first, Some(expected_payload));
         assert_eq!(
             reader.retained_capacity(),
             0,
             "retained capacity must release after oversized frame"
         );
-        let second: Option<String> = reader.read_next(&mut rx).await?;
-        assert_eq!(second.as_deref().map(str::len), Some(medium_len));
+        let second: Option<DaemonEventFrame> = reader.read_next(&mut rx).await?;
+        assert_eq!(second, Some(expected_medium));
         assert!(
-            reader.retained_capacity() >= medium_len
+            reader.retained_capacity() >= 64 * 1024
                 && reader.retained_capacity() <= MAX_RETAINED_FRAME_BUF_BYTES,
             "buffer within MAX_RETAINED_FRAME_BUF_BYTES must be retained across frames"
         );
-        let third: Option<String> = reader.read_next(&mut rx).await?;
-        assert_eq!(third.as_deref(), Some("small"));
+        let third: Option<DaemonEventFrame> = reader.read_next(&mut rx).await?;
+        assert_eq!(third, Some(expected_small));
+        reader.shrink_idle();
+        assert!(reader.retained_capacity() <= bistre_protocol::IDLE_SCRATCH_SHRINK_BYTES);
         writer.await??;
         Ok(())
     }
 
     #[tokio::test]
     async fn write_raw_frame_matches_inline_chunked() -> Result<(), Box<dyn std::error::Error>> {
-        let inline_val = serde_json::json!({ "method": "health", "request_id": 7 });
-        let inline_bytes = serde_json::to_vec(&inline_val)?;
+        let inline_val = DaemonRpcRequest {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            request_id: 7,
+            method: "health".to_owned(),
+            params: Box::default(),
+        };
+        let mut inline_bytes = Vec::new();
+        inline_val.encode_binary(&mut inline_bytes)?;
         let mut expected_inline = Vec::new();
         let mut actual_inline = Vec::new();
         write_ipc_frame(&mut expected_inline, &inline_val).await?;
         write_raw_ipc_frame(&mut actual_inline, &inline_bytes).await?;
         assert_eq!(actual_inline, expected_inline);
 
-        let chunked_val = "z".repeat(MAX_INLINE_IPC_FRAME_BYTES + 64 * 1024);
-        let chunked_bytes = serde_json::to_vec(&chunked_val)?;
+        let chunked_val = delta_frame(2, "z".repeat(MAX_INLINE_IPC_FRAME_BYTES + 64 * 1024));
+        let mut chunked_bytes = Vec::new();
+        chunked_val.encode_binary(&mut chunked_bytes)?;
         let mut expected_chunked = Vec::new();
         let mut actual_chunked = Vec::new();
         write_ipc_frame(&mut expected_chunked, &chunked_val).await?;

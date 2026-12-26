@@ -82,7 +82,7 @@ impl StreamIdleTracker {
         {
             self.on_semantic_phase(phase, now);
         }
-        self.observe_server_tool(state.server_tool_active, now);
+        self.observe_server_tool(state.has_active_server_tools(), now);
     }
 
     /// Transitions into `InServerTool` or restores the prior semantic phase on completion.

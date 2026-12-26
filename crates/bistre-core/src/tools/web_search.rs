@@ -8,7 +8,7 @@
 
 use std::time::Duration;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ToolRiskTier};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NetworkHostScope, ToolRiskTier};
 use http::header::HeaderMap;
 use serde_json::Value;
 
@@ -105,12 +105,22 @@ pub(crate) fn build_searxng_url(base_or_template: &str, encoded_query: &str) -> 
     format!("{clean}/search?q={encoded_query}&format=json")
 }
 
+/// Resolves the concrete endpoint URL for `agent.web_search` so capability verification checks
+/// every backend (including `auto` and `duckduckgo`) against [`NetworkHostScope`].
+pub(crate) fn resolve_search_endpoint_url(raw: &str) -> BistreResult<String> {
+    match WebSearchBackend::parse(raw)? {
+        WebSearchBackend::Auto => Ok(DDG_HTML_URL.to_owned()),
+        WebSearchBackend::Searxng(base) | WebSearchBackend::Custom(base) => Ok(base),
+    }
+}
+
 /// Executes a bounded web search through the configured backend and wraps results with `wrap_untrusted`.
 pub(crate) async fn tool_web_search(
     web: &PublicWebTransport,
     backend_setting: &str,
     query: &str,
     max_results: usize,
+    host_scope: &NetworkHostScope,
 ) -> BistreResult<ToolExecutionOutput> {
     let clean_query = query.trim();
     if clean_query.is_empty() {
@@ -135,7 +145,7 @@ pub(crate) async fn tool_web_search(
         }
     };
 
-    let body = fetch_search_body(web, &url).await?;
+    let body = fetch_search_body(web, &url, host_scope).await?;
     let hits = if parse_json {
         parse_json_hits(&body, limit)
     } else {
@@ -166,7 +176,11 @@ fn check_search_status(status: u16) -> BistreResult<()> {
     Ok(())
 }
 
-async fn fetch_search_body(web: &PublicWebTransport, url: &str) -> BistreResult<String> {
+async fn fetch_search_body(
+    web: &PublicWebTransport,
+    url: &str,
+    host_scope: &NetworkHostScope,
+) -> BistreResult<String> {
     let parsed = crate::net::parse_http_url_without_credentials(
         url,
         "invalid_url",
@@ -180,6 +194,14 @@ async fn fetch_search_body(web: &PublicWebTransport, url: &str) -> BistreResult<
             err
         }
     })?;
+    let host_allowed = NetworkHostScope::extract_url_host(parsed.as_str())
+        .is_some_and(|host| host_scope.allows_host(&host));
+    if !host_allowed {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::NetworkDestinationBlocked,
+            "capability_host_denied",
+        ));
+    }
     if is_loopback_url(parsed.as_str()) {
         let client = loopback_client(SEARCH_TIMEOUT, SEARCH_TIMEOUT)?;
         let resp = client
@@ -197,7 +219,7 @@ async fn fetch_search_body(web: &PublicWebTransport, url: &str) -> BistreResult<
     }
     let headers = HeaderMap::new();
     let fetched = web
-        .get_with_headers(parsed.as_str(), &headers, SEARCH_MAX_BYTES)
+        .get_with_headers(parsed.as_str(), &headers, SEARCH_MAX_BYTES, host_scope)
         .await?;
     check_search_status(fetched.status)?;
     Ok(String::from_utf8_lossy(&fetched.body).into_owned())

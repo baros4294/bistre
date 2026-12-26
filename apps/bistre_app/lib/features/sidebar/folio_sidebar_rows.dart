@@ -51,6 +51,32 @@ List<ContextMenuEntry> buildThreadContextMenuEntries({
   ),
 ];
 
+List<ContextMenuEntry> buildAssistantContextMenuEntries({
+  required BistreLocalizationController l10n,
+  required String assistantName,
+  required bool canDelete,
+  VoidCallback? onEdit,
+  VoidCallback? onDelete,
+}) => <ContextMenuEntry>[
+  if (onEdit != null)
+    ContextMenuEntry(
+      icon: BistreUiIcon.edit,
+      label: l10n.t(L10nKey.settingsAssistantsEditNamed, {
+        'name': assistantName,
+      }),
+      onSelected: onEdit,
+    ),
+  if (canDelete && onDelete != null)
+    ContextMenuEntry(
+      icon: BistreUiIcon.trash,
+      label: l10n.t(L10nKey.settingsAssistantsDeleteNamed, {
+        'name': assistantName,
+      }),
+      destructive: true,
+      onSelected: onDelete,
+    ),
+];
+
 const Map<ShortcutActivator, Intent> _kEnterOnlyShortcut = {
   SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
 };
@@ -108,7 +134,7 @@ Widget _sidebarRowFrame(
   },
 );
 
-class AssistantListTile extends StatelessWidget {
+class AssistantListTile extends StatefulWidget {
   const AssistantListTile({
     super.key,
     required this.assistant,
@@ -117,15 +143,23 @@ class AssistantListTile extends StatelessWidget {
     required this.onTap,
     this.onEdit,
     required this.onDelete,
+    this.reduceMotionOverride = false,
   });
 
   final EngineAssistant assistant;
-  final bool isSelected, canDelete;
+  final bool isSelected, canDelete, reduceMotionOverride;
   final VoidCallback onTap;
   final VoidCallback? onEdit, onDelete;
 
+  @override
+  State<AssistantListTile> createState() => _AssistantListTileState();
+}
+
+class _AssistantListTileState extends State<AssistantListTile> {
+  final FolioOverlayController _menu = FolioOverlayController();
+
   Widget _buildIcon(BistreThemeData theme) {
-    final slug = assistant.iconSlug;
+    final slug = widget.assistant.iconSlug;
     if (slug.startsWith('emoji:')) {
       final emoji = slug.substring('emoji:'.length).trim();
       if (emoji.isNotEmpty) {
@@ -133,86 +167,109 @@ class AssistantListTile extends StatelessWidget {
       }
     }
     return BistreUiIcon.assistant
-        .glyph(15, isSelected ? theme.accentBrass : theme.inkSecondary)
+        .glyph(15, widget.isSelected ? theme.accentBrass : theme.inkSecondary)
         .centered;
   }
+
+  Widget _buildLeading(BistreThemeData theme) {
+    final preview = widget.assistant.roleSubtitle.isNotEmpty
+        ? widget.assistant.roleSubtitle
+        : widget.assistant.systemPrompt;
+    return bistreRow(
+      [
+        if (widget.isSelected) const RubricMark.bar(),
+        SizedBox.square(
+          dimension: 28,
+          child: bistrePanel(
+            widget.isSelected
+                ? BistreHsv.blendOver(
+                    theme.accentBrass.withValues(
+                      alpha: theme.isDark ? 0.16 : 0.10,
+                    ),
+                    theme.bgElevated,
+                  )
+                : theme.bgCanvas.withValues(alpha: 0.7),
+            radius: BistreRadius.control,
+            border: widget.isSelected
+                ? theme.accentBrass.withValues(alpha: 0.28)
+                : theme.borderHairline,
+            child: _buildIcon(theme),
+          ),
+        ),
+        bistreColumn([
+          InkText(
+            widget.assistant.name,
+            role: widget.isSelected
+                ? InkTextRole.labelStrong
+                : InkTextRole.bodyCompact,
+            color: theme.inkPrimary,
+            singleLine: true,
+          ),
+          if (preview.isNotEmpty) InkText.caption(preview, singleLine: true),
+        ], start: true).exp,
+      ],
+      spacing: 10,
+      max: true,
+    );
+  }
+
+  List<ContextMenuEntry> _buildEntries(BistreLocalizationController l10n) =>
+      buildAssistantContextMenuEntries(
+        l10n: l10n,
+        assistantName: widget.assistant.name,
+        canDelete: widget.canDelete,
+        onEdit: widget.onEdit,
+        onDelete: widget.onDelete,
+      );
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context);
-    String aLabel(L10nKey k) => l10n.t(k, {'name': assistant.name});
-    final preview = assistant.roleSubtitle.isNotEmpty
-        ? assistant.roleSubtitle
-        : assistant.systemPrompt;
-
+    final hasActions =
+        widget.onEdit != null || (widget.canDelete && widget.onDelete != null);
     return BistreSpacing.only(b: 3).pad(
-      _sidebarRowFrame(
-        theme,
-        isSelected: isSelected,
-        forceShowActions: false,
-        padding: BistreSpacing.steb(10, 8, 8, 8),
-        semanticsLabel: assistant.name,
-        onTap: onTap,
-        leading: bistreRow(
-          [
-            if (isSelected) const RubricMark.bar(),
-            SizedBox.square(
-              dimension: 28,
-              child: bistrePanel(
-                isSelected
-                    ? BistreHsv.blendOver(
-                        theme.accentBrass.withValues(
-                          alpha: theme.isDark ? 0.16 : 0.10,
+      ContextMenuRegion(
+        entriesBuilder: () => _buildEntries(l10n),
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onLongPress: isTouchPlatform && hasActions ? _menu.show : null,
+          child: ValueListenableBuilder<bool>(
+            valueListenable: _menu.openListenable,
+            builder: (_, menuOpen, _) => _sidebarRowFrame(
+              theme,
+              isSelected: widget.isSelected,
+              forceShowActions: (isTouchPlatform && hasActions) || menuOpen,
+              hideActions: !hasActions,
+              padding: BistreSpacing.steb(10, 8, 8, 8),
+              semanticsLabel: widget.assistant.name,
+              onTap: widget.onTap,
+              leading: _buildLeading(theme),
+              actions: hasActions
+                  ? [
+                      BistreOverflowMenuButton(
+                        controller: _menu,
+                        semanticsLabel: joinSemanticsLabel(
+                          widget.assistant.name,
+                          l10n.t(L10nKey.chatActionMore),
                         ),
-                        theme.bgElevated,
-                      )
-                    : theme.bgCanvas.withValues(alpha: 0.7),
-                radius: BistreRadius.control,
-                border: isSelected
-                    ? theme.accentBrass.withValues(alpha: 0.28)
-                    : theme.borderHairline,
-                child: _buildIcon(theme),
-              ),
+                        idleColor: theme.inkMuted,
+                        reduceMotionOverride: widget.reduceMotionOverride,
+                        menuBuilder: (_, close) =>
+                            contextMenuEntryList(_buildEntries(l10n), (e) {
+                              if (e.destructive) BistreHaptics.destructive();
+                              close(immediate: true);
+                              e.onSelected!();
+                            }, autofocusFirst: true),
+                      ),
+                    ]
+                  : const <Widget>[],
+              restBadge: widget.isSelected
+                  ? const BistreIcon.accent(BistreUiIcon.check, size: 13)
+                  : null,
             ),
-            bistreColumn([
-              InkText(
-                assistant.name,
-                role: isSelected
-                    ? InkTextRole.labelStrong
-                    : InkTextRole.bodyCompact,
-                color: theme.inkPrimary,
-                singleLine: true,
-              ),
-              if (preview.isNotEmpty)
-                InkText.caption(preview, singleLine: true),
-            ], start: true).exp,
-          ],
-          spacing: 10,
-          max: true,
+          ),
         ),
-        actions: [
-          if (onEdit != null)
-            BistreIconButton(
-              icon: BistreUiIcon.edit,
-              size: 13,
-              dimension: 24,
-              semanticsLabel: aLabel(L10nKey.settingsAssistantsEditNamed),
-              onPressed: onEdit,
-            ),
-          if (canDelete && onDelete != null)
-            BistreIconButton(
-              icon: BistreUiIcon.trash,
-              size: 13,
-              dimension: 24,
-              color: theme.inkMuted,
-              semanticsLabel: aLabel(L10nKey.settingsAssistantsDeleteNamed),
-              onPressed: onDelete,
-            ),
-        ],
-        restBadge: isSelected
-            ? const BistreIcon.accent(BistreUiIcon.check, size: 13)
-            : null,
       ),
     );
   }

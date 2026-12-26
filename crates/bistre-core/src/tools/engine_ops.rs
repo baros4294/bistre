@@ -4,7 +4,7 @@ use std::{collections::HashSet, path::Path};
 
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, RewindExecutionResult, RewindMode, RewindPreview,
-    RewindTarget, lock_or_recover,
+    RewindTarget,
 };
 
 use crate::{BoxFuture, InProcessEngine, tools};
@@ -47,7 +47,7 @@ impl EngineRewindClient for InProcessEngine {
 
 impl InProcessEngine {
     fn has_active_run_on_thread(&self, thread_id: &str) -> bool {
-        lock_or_recover(&self.cancellations, "cancellations").contains_key(thread_id)
+        self.run_registry.is_active(thread_id)
     }
 
     fn ensure_no_active_run(&self, thread_id: &str) -> BistreResult<()> {
