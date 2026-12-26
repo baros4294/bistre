@@ -42,8 +42,8 @@ pub(crate) fn encode_steering_payload(
     Value::Object(map).to_string()
 }
 
-fn decode_json_vec<T: serde::de::DeserializeOwned>(val: Value) -> Vec<T> {
-    match serde_json::from_value(val) {
+fn decode_json_vec<T: serde::de::DeserializeOwned>(val: &Value) -> Vec<T> {
+    match bistre_protocol::from_json_value(val) {
         Ok(items) => items,
         Err(err) => {
             tracing::debug!(error = %err, "ignored malformed steering payload");
@@ -63,13 +63,13 @@ pub(crate) fn parse_steering_payload(
         return (Vec::new(), Vec::new());
     };
     match val {
-        Value::Array(_) => (decode_json_vec(val), Vec::new()),
-        Value::Object(mut map) => {
+        Value::Array(_) => (decode_json_vec(&val), Vec::new()),
+        Value::Object(ref map) => {
             let atts = map
-                .remove("attachments")
+                .get("attachments")
                 .map_or_else(Vec::new, decode_json_vec);
             let ctx = map
-                .remove("context_attachments")
+                .get("context_attachments")
                 .map_or_else(Vec::new, decode_json_vec);
             (atts, ctx)
         }

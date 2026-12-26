@@ -121,7 +121,7 @@ fn discover_skills_under(root: &Path, subdirs: &[&str]) -> Vec<SkillIndexEntry> 
             found.extend(discover_skills_in(&canon.join(rel_path)));
         }
     }
-    found.sort_by(cmp_skill_by_name);
+    bistre_protocol::sort_by_thin(&mut found, &mut cmp_skill_by_name);
     found.dedup_by(|a, b| a.name == b.name);
     found.truncate(MAX_INDEXED_SKILLS);
     found
@@ -224,7 +224,7 @@ pub fn discover_skills_in(dir: &Path) -> Vec<SkillIndexEntry> {
             path: canon_dir.join(&rel).display().to_string(),
         });
     }
-    found.sort_by(cmp_skill_by_name);
+    bistre_protocol::sort_by_thin(&mut found, &mut cmp_skill_by_name);
     found.truncate(MAX_INDEXED_SKILLS);
     found
 }
