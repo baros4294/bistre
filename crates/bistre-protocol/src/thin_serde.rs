@@ -6,6 +6,7 @@
 //! 2. [`reorder_tagged_json`] supports out-of-order tag keys in hand-written internally-tagged
 //!    enum deserializers without pulling in `serde::private::de::ContentDeserializer`.
 
+use serde::Serialize;
 use serde::de::{DeserializeOwned, MapAccess};
 use serde_json::Value;
 
@@ -14,6 +15,14 @@ use serde_json::Value;
 #[inline(never)]
 pub fn from_json_value<T: DeserializeOwned>(value: &Value) -> Result<T, serde_json::Error> {
     let raw = value.to_string();
+    serde_json::from_str(&raw)
+}
+
+/// Serializes `T` into a [`serde_json::Value`] via `serde_json::to_string` to avoid duplicating
+/// `Serialize` monomorphizations for `serde_json::value::Serializer`.
+#[inline(never)]
+pub fn to_json_value<T: Serialize>(value: &T) -> Result<Value, serde_json::Error> {
+    let raw = serde_json::to_string(value)?;
     serde_json::from_str(&raw)
 }
 
@@ -204,7 +213,7 @@ mod tests {
     use super::*;
     use serde::Deserialize;
 
-    #[derive(Debug, PartialEq, Eq, Deserialize)]
+    #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
     struct Sample {
         kind: String,
         value: u32,
@@ -221,6 +230,17 @@ mod tests {
                 value: 7,
             }
         );
+        Ok(())
+    }
+
+    #[test]
+    fn to_json_value_serializes_struct() -> Result<(), serde_json::Error> {
+        let sample = Sample {
+            kind: "gamma".to_owned(),
+            value: 11,
+        };
+        let encoded = to_json_value(&sample)?;
+        assert_eq!(encoded, serde_json::json!({"kind": "gamma", "value": 11}));
         Ok(())
     }
 

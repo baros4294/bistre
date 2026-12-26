@@ -173,7 +173,7 @@ fn read_cached_keyframes(
                     .is_some_and(|e| e.eq_ignore_ascii_case("jpg"))
         })
         .collect();
-    paths.sort();
+    bistre_protocol::sort_by_thin(&mut paths, &mut Ord::cmp);
     let (mut out, mut total) = (Vec::new(), 0_u64);
     for (idx, path) in paths.into_iter().take(MAX_VIDEO_KEYFRAMES).enumerate() {
         let Some(frame) = build_cached_attachment(

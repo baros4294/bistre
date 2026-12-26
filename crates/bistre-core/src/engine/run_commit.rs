@@ -167,7 +167,7 @@ fn insert_json<T: serde::Serialize>(
     key: &str,
     val: T,
 ) {
-    if let Ok(v) = serde_json::to_value(val) {
+    if let Ok(v) = bistre_protocol::to_json_value(&val) {
         map.insert(key.to_owned(), v);
     }
 }
