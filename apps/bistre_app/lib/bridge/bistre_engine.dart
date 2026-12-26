@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show debugPrint;
+
 import '../platform/vault_key_host.dart';
 import 'api.dart' as ffi_api;
 import 'bistre_engine_gateway.dart';
@@ -80,8 +82,12 @@ class FrbBistreEngineGateway
     AndroidVaultKeyResult? preloadedKey;
     if (!_libInitialized) {
       preloadedKey = await obtainAndroidVaultKey();
+      final dlopenWatch = Stopwatch()..start();
       try {
         ffi_api.BistreNativeBridge.ensureInitialized(libraryPath: _libraryPath);
+        debugPrint(
+          '[BISTRE_PERF] phase=ffi_dlopen epoch_ms=${DateTime.now().millisecondsSinceEpoch} dur_ms=${dlopenWatch.elapsedMilliseconds}',
+        );
       } catch (_) {
         if (preloadedKey is AndroidVaultKeyReady) {
           wipeVaultKeyBytes(preloadedKey.bytes);
