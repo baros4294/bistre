@@ -338,7 +338,7 @@ class _PassageItemState extends State<PassageItem>
                 widget.showTokenMetrics &&
                 usage != null &&
                 (usage.hasTokens || usage.modelId.isNotEmpty)) ...[
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               _buildMetricsFooter(theme, l10n, usage),
             ],
             if (isAssistant && widget.sources.isNotEmpty)
@@ -376,30 +376,32 @@ class _PassageItemState extends State<PassageItem>
     );
     final Widget inner;
     if (!isAssistant) {
-      inner = BistreSpacing.only(t: 10, b: BistreSpacing.s12).pad(
+      inner = BistreSpacing.only(t: 12, b: 14).pad(
         bistrePanel(
-          theme.bgSurface.withValues(alpha: theme.isDark ? 0.68 : 0.80),
-          radius: BorderRadius.circular(14),
-          border: theme.borderHairline,
+          theme.bgSurface.withValues(alpha: theme.isDark ? 0.78 : 0.88),
+          radius: phone ? BorderRadius.circular(14) : BistreRadius.sheet,
+          border: theme.reducedEffects
+              ? theme.borderControl
+              : theme.borderHairline,
           padding: phone
-              ? BistreSpacing.steb(14, 10, 14, 12)
-              : BistreSpacing.steb(16, 12, 16, 14),
+              ? BistreSpacing.steb(14, 11, 14, 13)
+              : BistreSpacing.steb(18, 13, 18, 15),
           child: bistreColumn(
             [
               speakerHeader,
               contentBody,
               if (phone) _phoneBar(actionBar, pad: EdgeInsetsDirectional.zero),
             ],
-            spacing: 6,
+            spacing: 8,
             start: true,
           ),
         ),
       );
     } else {
-      inner = BistreSpacing.only(t: 10, b: BistreSpacing.s16).pad(
+      inner = BistreSpacing.only(t: 14, b: 18).pad(
         bistreColumn([
           speakerHeader,
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           contentBody,
           if (phone) _phoneBar(actionBar),
           if (widget.showBottomDivider) ...[
@@ -410,24 +412,27 @@ class _PassageItemState extends State<PassageItem>
       );
     }
 
-    return FocusableActionDetector(
-      onShowHoverHighlight: (v) => _hovered.value = v,
-      onShowFocusHighlight: (v) => setState(() => _focused = v),
-      child: ContextMenuRegion(
-        entries: editing
-            ? const <ContextMenuEntry>[]
-            : buildPassageMenuEntries(
-                w: widget,
-                l10n: l10n,
-                onStartEdit: _startEdit,
-                onRegenerateWithModel: _openModelPicker(phone),
-              ),
-        child: isTouchPlatform
-            ? GestureDetector(
-                onTap: () => setState(() => _revealed = !_revealed),
-                child: inner,
-              )
-            : inner,
+    return MouseRegion(
+      onEnter: (_) => _hovered.value = true,
+      onExit: (_) => _hovered.value = false,
+      child: FocusableActionDetector(
+        onShowFocusHighlight: (v) => setState(() => _focused = v),
+        child: ContextMenuRegion(
+          entries: editing
+              ? const <ContextMenuEntry>[]
+              : buildPassageMenuEntries(
+                  w: widget,
+                  l10n: l10n,
+                  onStartEdit: _startEdit,
+                  onRegenerateWithModel: _openModelPicker(phone),
+                ),
+          child: isTouchPlatform
+              ? GestureDetector(
+                  onTap: () => setState(() => _revealed = !_revealed),
+                  child: inner,
+                )
+              : inner,
+        ),
       ),
     );
   }
@@ -699,22 +704,19 @@ class _PassageItemState extends State<PassageItem>
   ) {
     final btn = passageActionBuilder(l10n);
     final branch = widget.branchInfo;
-    // Controls appear when needed (DESIGN §1.1): hidden visually at rest on pointer
-    // devices while remaining in the semantics tree, revealed on hover or focus-within.
+    // Controls appear when needed (DESIGN §1.1): hidden visually at rest on desktop
+    // while remaining in the semantics tree, revealed on hover or focus-within.
+    // Sibling branch switchers stay subtly legible at rest outside the hidden group.
     final baseShow =
-        branch != null ||
         _focused ||
         _actionFocusWithin ||
         editing ||
         _revealed ||
+        _moreActionsOpen ||
         widget.showActionsAtRest;
 
-    // A hidden action never takes a pointer tap (Regenerate is a paid call);
-    // hover is isolated via ValueListenableBuilder so hovering never rebuilds PassageItem.
-    final actionsWrap = bistreWrap(
-      [
-        if (branch != null && widget.onBranchDelta != null) ...[
-          buildPassageBranchPager(
+    final branchPager = branch != null && widget.onBranchDelta != null
+        ? buildPassageBranchPager(
             theme,
             l10n,
             index: branch.index,
@@ -722,9 +724,13 @@ class _PassageItemState extends State<PassageItem>
             onDelta: widget.onBranchDelta!,
             comparing: widget.isComparingBranch,
             onToggleCompare: widget.onToggleBranchCompare,
-          ),
-          const SizedBox(width: 6),
-        ],
+          )
+        : null;
+
+    // A hidden action never takes a pointer tap (Regenerate is a paid call);
+    // hover is isolated via ValueListenableBuilder so hovering never rebuilds PassageItem.
+    final actionsWrap = bistreWrap(
+      [
         if (!isAssistant && widget.onEditResend != null && !editing)
           ?btn(BistreUiIcon.edit, L10nKey.chatActionEdit, _startEdit, size: 14),
         ?btn(
@@ -791,7 +797,7 @@ class _PassageItemState extends State<PassageItem>
       alignment: WrapAlignment.end,
       center: true,
     );
-    final bar = ValueListenableBuilder<bool>(
+    final hiddenActions = ValueListenableBuilder<bool>(
       valueListenable: _hovered,
       child: actionsWrap,
       builder: (_, hovered, child) => RestAccessibleActions(
@@ -803,6 +809,15 @@ class _PassageItemState extends State<PassageItem>
         child: child!,
       ),
     );
+    final bar = branchPager == null
+        ? hiddenActions
+        : bistreWrap(
+            [branchPager, hiddenActions],
+            spacing: 6,
+            runSpacing: 4,
+            alignment: WrapAlignment.end,
+            center: true,
+          );
     return BistreLiveStatus(
       excludeSemantics: false,
       announcement: copiedFeedback

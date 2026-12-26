@@ -156,8 +156,13 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
               expanded: _open,
               focusBorderRadius: BistreRadius.r6,
               builder: (_, hovered, _) => bistrePanel(
-                hovered || _open ? theme.hoverTint : null,
-                radius: BistreRadius.chip,
+                hovered || _open
+                    ? theme.hoverTint
+                    : theme.bgSurface.withValues(
+                        alpha: theme.isDark ? 0.35 : 0.45,
+                      ),
+                radius: BistreRadius.full,
+                padding: BistreSpacing.xy(8, 2),
                 child: InkText.caption(
                   visibleSummary,
                   color: hovered || _open ? theme.accentBrass : theme.inkMuted,

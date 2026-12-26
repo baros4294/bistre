@@ -83,10 +83,10 @@ Widget buildPassageBranchPager(
   bool comparing = false,
   VoidCallback? onToggleCompare,
 }) => bistrePanel(
-  theme.bgSurface,
+  theme.bgSurface.withValues(alpha: theme.isDark ? 0.72 : 0.78),
   radius: BistreRadius.full,
   border: comparing ? theme.accentBrass : theme.borderHairline,
-  padding: BistreSpacing.xy(3, 1),
+  padding: BistreSpacing.xy(4, 1),
   child: bistreRow([
     BistreIconButton(
       icon: BistreUiIcon.chevronStart,
@@ -95,13 +95,14 @@ Widget buildPassageBranchPager(
       semanticsLabel: l10n.t(L10nKey.chatBranchPrev),
       onPressed: index > 0 ? () => onDelta(-1) : null,
     ),
-    BistreSpacing.sym(3).pad(
+    BistreSpacing.sym(4).pad(
       InkText.caption(
         l10n.t(L10nKey.chatBranchIndicator, {
           'current': index + 1,
           'total': total,
         }),
-        color: theme.accentBrass,
+        color: comparing ? theme.accentBrass : theme.inkSecondary,
+        tabularFigures: true,
       ),
     ),
     BistreIconButton(
@@ -118,7 +119,7 @@ Widget buildPassageBranchPager(
         dimension: 22,
         active: comparing,
         toggled: comparing,
-        color: comparing ? theme.accentBrass : theme.inkSecondary,
+        color: comparing ? theme.accentBrass : theme.inkMuted,
         semanticsLabel: l10n.t(
           comparing
               ? L10nKey.chatBranchCompareClose

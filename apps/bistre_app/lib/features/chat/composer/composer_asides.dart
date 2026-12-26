@@ -316,16 +316,16 @@ Widget buildComposerAttachmentChip(
   ComposerAttachment att,
 ) => bistrePanel(
   theme.bgSurface,
-  radius: BistreRadius.control,
+  radius: BistreRadius.full,
   border: theme.borderHairline,
-  padding: BistreSpacing.steb(0, 0, 4, 0),
+  padding: BistreSpacing.steb(0, 0, 5, 0),
   child: bistreRow([
     TapTargetExpander(
       minSize: minTapTarget,
       child: PressableArea(
         label: att.name,
         onPressed: () => ctrl.openAttachmentPreview(att),
-        child: BistreSpacing.steb(8, 3, 0, 3).pad(
+        child: BistreSpacing.steb(10, 4, 0, 4).pad(
           bistreRow([
             BistreUiIcon.paperclip.glyph(11, theme.accentBrass),
             InkText.caption(
@@ -333,7 +333,7 @@ Widget buildComposerAttachmentChip(
               color: theme.inkPrimary,
               singleLine: true,
             ).flexible,
-          ], spacing: 5),
+          ], spacing: 6),
         ),
       ).constrain(minWidth: 24, minHeight: 24),
     ).flexible,
