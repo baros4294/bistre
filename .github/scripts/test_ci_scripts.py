@@ -217,6 +217,29 @@ class CiPlannerTests(unittest.TestCase):
         main_lock = ci_planner.plan_single_pr(["Cargo.lock"], lock_flags, is_main_commit=True)
         self.assertEqual(main_lock["selected_jobs"], ci_planner.ALL_JOBS)
 
+    def test_ui_golden_gate_triggers_on_test_goldens_without_bypass(self) -> None:
+        for golden_path in (
+            "apps/bistre_app/test/goldens/linux/settings-agent.png",
+            "test/goldens/linux/custom.png",
+        ):
+            plan = ci_planner.plan_single_pr([golden_path], NO_FLAGS)
+            self.assertIn(
+                "flutter-test-linux",
+                plan["selected_jobs"],
+                f"Expected flutter-test-linux for {golden_path}",
+            )
+            self.assertEqual(ci_planner.format_outputs(plan)["flutter"], "true")
+
+        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        planner_text = (SCRIPTS_DIR / "ci_planner.py").read_text(encoding="utf-8")
+        goldens_job = ci_text.split("  flutter-goldens:\n", 1)[1].split("  flutter-desktop:\n", 1)[0]
+        self.assertIn("needs.plan.outputs.flutter == 'true'", goldens_job)
+        gate_job = ci_text.split("  ci-gate:\n", 1)[1]
+        self.assertIn('optional flutter-goldens "$PLAN_FLUTTER" "$RES_FLUTTER_GOLDENS"', gate_job)
+        self.assertIn('("flutter-goldens", os.environ.get("PLAN_FLUTTER") == "true"', gate_job)
+        self.assertNotIn("[no-visual-change]", ci_text)
+        self.assertNotIn("[no-visual-change]", planner_text)
+
     def test_plan_single_pr_docs_and_github_scripts(self) -> None:
         self.assertEqual(ci_planner.plan_single_pr(["docs/NOTES.md"], NO_FLAGS)["selected_jobs"], [])
         self.assertEqual(

@@ -118,6 +118,7 @@ pub fn run_check(repo_root: &Path, staged: bool, with_fmt: bool) -> Result<Vec<F
         check_flutter_test_shards(repo_root, &mut findings);
         orphan_checks::check_orphaned_rust_files(repo_root, &mut findings);
         settings_checks::check_dead_app_settings_fields(repo_root, &mut findings);
+        settings_checks::check_settings_ui_parity(repo_root, &mut findings);
         findings.extend(i18n::check_i18n(repo_root));
     }
 

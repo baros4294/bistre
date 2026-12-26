@@ -583,6 +583,10 @@ def plan_single_pr(
         if f.startswith("apps/bistre_app/linux/") or f.startswith("packaging/linux/"):
             has_desktop_linux = True
             has_guard_lint = True
+        if f.startswith("test/goldens/") or "/test/goldens/" in f:
+            has_flutter_ui = True
+            has_guard_lint = True
+            has_dart_guard = True
         if (
             (
                 f.startswith("apps/")
