@@ -24,6 +24,8 @@ fn dedup_thread_ids(thread_ids: Vec<String>) -> Vec<String> {
 pub(crate) fn delete_thread_rows_in_tx(
     tx: &rusqlite::Transaction<'_>,
     thread_id: &str,
+    fts_active: bool,
+    cjk_active: bool,
 ) -> BistreResult<Option<()>> {
     if query_exists(
         tx,
@@ -46,6 +48,7 @@ pub(crate) fn delete_thread_rows_in_tx(
     ] {
         exec_cached(tx, sql, [thread_id])?;
     }
+    crate::search::delete_fts_for_thread_in_tx(tx, thread_id, fts_active, cjk_active)?;
     if exec_cached(tx, "DELETE FROM threads WHERE id = ?1", [thread_id])? == 0 {
         return Ok(None);
     }
@@ -120,10 +123,14 @@ impl StorageHandle {
             return Ok(0);
         }
         let event_ring = std::sync::Arc::clone(&self.event_ring);
+        let fts_stale = std::sync::Arc::clone(&self.fts_stale);
+        let cjk_index_active = std::sync::Arc::clone(&self.cjk_index_active);
         self.write_node_change_tx(move |tx| {
+            let fts_active = !fts_stale.load(std::sync::atomic::Ordering::Acquire);
+            let cjk_active = cjk_index_active.load(std::sync::atomic::Ordering::Acquire);
             let mut count = 0u32;
             for id in &ids {
-                if delete_thread_rows_in_tx(tx, id)?.is_some() {
+                if delete_thread_rows_in_tx(tx, id, fts_active, cjk_active)?.is_some() {
                     count = count.saturating_add(1);
                 }
             }

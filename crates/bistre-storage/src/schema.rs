@@ -99,8 +99,8 @@ pub(crate) fn run_migrations(
     })
 }
 
-/// Seeds default assistant, starter providers, and FTS5 `secure-delete = 1` in one batched SQL
-/// pass inside the initial fresh-database transaction.
+/// Seeds default assistant, starter providers, and FTS5 page/delete configuration in one batched
+/// SQL pass inside the initial fresh-database transaction.
 fn seed_fresh_db_in_tx(tx: &Transaction<'_>) -> BistreResult<()> {
     const FRESH_SEED_SQL: &str = "\
 INSERT INTO providers (id, name, dialect, base_url, default_model, key_hint, is_enabled, is_builtin, use_server_state_cache, icon_slug, custom_icon_path, created_at_ms, updated_at_ms) VALUES \
@@ -109,8 +109,8 @@ INSERT INTO providers (id, name, dialect, base_url, default_model, key_hint, is_
 ('anthropic', 'Anthropic', 'anthropic', 'https://api.anthropic.com/v1', '', '', 1, 1, 0, 'anthropic', '', 3, 3), \
 ('openrouter', 'OpenRouter', 'custom_openai', 'https://openrouter.ai/api/v1', '', '', 1, 1, 0, 'openrouter', '', 4, 4); \
 INSERT INTO kv_meta (key, value) VALUES ('providers_seeded_v1', '1'), ('providers_seeded_openrouter', '1'); \
-INSERT INTO nodes_fts(nodes_fts, rank) VALUES('secure-delete', 1), ('pgsz', 512), ('automerge', 2); \
-INSERT INTO nodes_fts_cjk(nodes_fts_cjk, rank) VALUES('secure-delete', 1), ('pgsz', 512), ('automerge', 2); \
+INSERT INTO nodes_fts(nodes_fts, rank) VALUES('pgsz', 4096); \
+INSERT INTO nodes_fts_cjk(nodes_fts_cjk, rank) VALUES('pgsz', 4096); \
 INSERT INTO memory_entries_fts(memory_entries_fts, rank) VALUES('secure-delete', 1);";
     let now = now_unix_ms();
     exec_cached(
@@ -187,7 +187,9 @@ pub(crate) fn run_reclaim_storage(conn: &Connection) -> BistreResult<CheckpointS
 pub(crate) const DROP_SEARCH_TRIGGERS_SQL: &str = "DROP TRIGGER IF EXISTS nodes_ai; DROP TRIGGER IF EXISTS nodes_ad; DROP TRIGGER IF EXISTS nodes_au; DROP TRIGGER IF EXISTS nodes_cjk_ad; DROP TRIGGER IF EXISTS memory_entries_ai; DROP TRIGGER IF EXISTS memory_entries_ad; DROP TRIGGER IF EXISTS memory_entries_au;";
 
 /// Recreates all FTS5 sync triggers after rebuilding FTS5 indexes.
-pub(crate) const CREATE_SEARCH_TRIGGERS_SQL: &str = "CREATE TRIGGER IF NOT EXISTS nodes_ai AFTER INSERT ON nodes BEGIN INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content); END; CREATE TRIGGER IF NOT EXISTS nodes_ad AFTER DELETE ON nodes BEGIN INSERT INTO nodes_fts(nodes_fts, rowid, content) VALUES('delete', old.rowid, old.content); END; CREATE TRIGGER IF NOT EXISTS nodes_au AFTER UPDATE OF content ON nodes WHEN OLD.content IS NOT NEW.content BEGIN INSERT INTO nodes_fts(nodes_fts, rowid, content) VALUES('delete', old.rowid, old.content); INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content); END; CREATE TRIGGER IF NOT EXISTS nodes_cjk_ad AFTER DELETE ON nodes BEGIN DELETE FROM nodes_fts_cjk WHERE rowid = old.rowid; END; CREATE TRIGGER IF NOT EXISTS memory_entries_ai AFTER INSERT ON memory_entries BEGIN INSERT INTO memory_entries_fts(rowid, key, content) VALUES (new.rowid, new.key, new.content); END; CREATE TRIGGER IF NOT EXISTS memory_entries_ad AFTER DELETE ON memory_entries BEGIN INSERT INTO memory_entries_fts(memory_entries_fts, rowid, key, content) VALUES('delete', old.rowid, old.key, old.content); END; CREATE TRIGGER IF NOT EXISTS memory_entries_au AFTER UPDATE OF key, content ON memory_entries WHEN OLD.key IS NOT NEW.key OR OLD.content IS NOT NEW.content BEGIN INSERT INTO memory_entries_fts(memory_entries_fts, rowid, key, content) VALUES('delete', old.rowid, old.key, old.content); INSERT INTO memory_entries_fts(rowid, key, content) VALUES (new.rowid, new.key, new.content); END;";
+/// Node deletes are batched at statement level in Rust (`delete_fts_for_*_in_tx`) rather than
+/// firing per-row `AFTER DELETE` triggers.
+pub(crate) const CREATE_SEARCH_TRIGGERS_SQL: &str = "CREATE TRIGGER IF NOT EXISTS nodes_ai AFTER INSERT ON nodes BEGIN INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content); END; CREATE TRIGGER IF NOT EXISTS nodes_au AFTER UPDATE OF content ON nodes WHEN OLD.content IS NOT NEW.content BEGIN INSERT INTO nodes_fts(nodes_fts, rowid, content) VALUES('delete', old.rowid, old.content); INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content); END; CREATE TRIGGER IF NOT EXISTS memory_entries_ai AFTER INSERT ON memory_entries BEGIN INSERT INTO memory_entries_fts(rowid, key, content) VALUES (new.rowid, new.key, new.content); END; CREATE TRIGGER IF NOT EXISTS memory_entries_ad AFTER DELETE ON memory_entries BEGIN INSERT INTO memory_entries_fts(memory_entries_fts, rowid, key, content) VALUES('delete', old.rowid, old.key, old.content); END; CREATE TRIGGER IF NOT EXISTS memory_entries_au AFTER UPDATE OF key, content ON memory_entries WHEN OLD.key IS NOT NEW.key OR OLD.content IS NOT NEW.content BEGIN INSERT INTO memory_entries_fts(memory_entries_fts, rowid, key, content) VALUES('delete', old.rowid, old.key, old.content); INSERT INTO memory_entries_fts(rowid, key, content) VALUES (new.rowid, new.key, new.content); END;";
 
 /// Unified, single-table scrubbable Schema v1 DDL.
 pub(crate) const SCHEMA_V1_SQL: &str = r#"
@@ -574,9 +576,7 @@ CREATE INDEX IF NOT EXISTS idx_prompt_templates_scope_updated ON prompt_template
 CREATE INDEX IF NOT EXISTS idx_prompt_templates_usage ON prompt_templates (scope, usage_count DESC, updated_at_ms DESC);
 
 CREATE TRIGGER IF NOT EXISTS nodes_ai AFTER INSERT ON nodes BEGIN INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content); END;
-CREATE TRIGGER IF NOT EXISTS nodes_ad AFTER DELETE ON nodes BEGIN INSERT INTO nodes_fts(nodes_fts, rowid, content) VALUES('delete', old.rowid, old.content); END;
 CREATE TRIGGER IF NOT EXISTS nodes_au AFTER UPDATE OF content ON nodes WHEN OLD.content IS NOT NEW.content BEGIN INSERT INTO nodes_fts(nodes_fts, rowid, content) VALUES('delete', old.rowid, old.content); INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content); END;
-CREATE TRIGGER IF NOT EXISTS nodes_cjk_ad AFTER DELETE ON nodes BEGIN DELETE FROM nodes_fts_cjk WHERE rowid = old.rowid; END;
 CREATE TRIGGER IF NOT EXISTS memory_entries_ai AFTER INSERT ON memory_entries BEGIN INSERT INTO memory_entries_fts(rowid, key, content) VALUES (new.rowid, new.key, new.content); END;
 CREATE TRIGGER IF NOT EXISTS memory_entries_ad AFTER DELETE ON memory_entries BEGIN INSERT INTO memory_entries_fts(memory_entries_fts, rowid, key, content) VALUES('delete', old.rowid, old.key, old.content); END;
 CREATE TRIGGER IF NOT EXISTS memory_entries_au AFTER UPDATE OF key, content ON memory_entries WHEN OLD.key IS NOT NEW.key OR OLD.content IS NOT NEW.content BEGIN INSERT INTO memory_entries_fts(memory_entries_fts, rowid, key, content) VALUES('delete', old.rowid, old.key, old.content); INSERT INTO memory_entries_fts(rowid, key, content) VALUES (new.rowid, new.key, new.content); END;

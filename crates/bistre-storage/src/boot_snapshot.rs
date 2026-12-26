@@ -303,7 +303,7 @@ pub(crate) enum WriterBootState {
 }
 
 pub(crate) struct OpenedWriter {
-    pub(crate) conn: Connection,
+    pub(crate) conn: Option<Connection>,
     pub(crate) fts_stale: bool,
     pub(crate) latest_cursor: u64,
     pub(crate) boot_integrity_skipped: bool,
@@ -329,22 +329,24 @@ pub(crate) fn open_and_init_writer(db_path: &Path, fast_sync: bool) -> BistreRes
         && sentinel.wal_mode
         && sentinel.user_version == crate::CURRENT_SCHEMA_VERSION
     {
+        if !sentinel.fts_stale {
+            return Ok(OpenedWriter {
+                conn: None,
+                fts_stale: false,
+                latest_cursor: sentinel.latest_cursor,
+                boot_integrity_skipped: true,
+                boot_state: WriterBootState::CleanDeferred,
+            });
+        }
         let mut conn = open_configured_writer_clean(db_path)?;
-        let (fts_stale, boot_state) = if sentinel.fts_stale {
-            crate::durability::apply_deferred_writer_pragmas(&conn)?;
-            (
-                crate::search::rebuild_stale_search_index(&mut conn),
-                WriterBootState::DirtyReady,
-            )
-        } else {
-            (false, WriterBootState::CleanDeferred)
-        };
+        crate::durability::apply_deferred_writer_pragmas(&conn)?;
+        let fts_stale = crate::search::rebuild_stale_search_index(&mut conn);
         return Ok(OpenedWriter {
-            conn,
+            conn: Some(conn),
             fts_stale,
             latest_cursor: sentinel.latest_cursor,
             boot_integrity_skipped: true,
-            boot_state,
+            boot_state: WriterBootState::DirtyReady,
         });
     }
     let clean_shutdown = clean_sentinel.is_some();
@@ -393,7 +395,7 @@ pub(crate) fn open_and_init_writer(db_path: &Path, fast_sync: bool) -> BistreRes
         }
     };
     Ok(OpenedWriter {
-        conn,
+        conn: Some(conn),
         fts_stale,
         latest_cursor,
         boot_integrity_skipped,

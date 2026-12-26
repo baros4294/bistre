@@ -5,7 +5,8 @@
 //! - Bounded persistent read-only connection pool (2..=4 readers) with `prepare_cached` and an
 //!   explicit quiesce hook so `wal_checkpoint(TRUNCATE)` never stalls with `busy = 1`.
 //! - Single unified scrubbable Schema v1 (`PRAGMA user_version = 1`) with `nodes` + `dag_edges` +
-//!   `dag_refs` + `todo_items` and FTS5 `secure-delete = 1`.
+//!   `dag_refs` + `todo_items`, FTS5 `pgsz = 4096` on `nodes_fts`/`nodes_fts_cjk`, and
+//!   `secure-delete = 1` on `memory_entries_fts`.
 //! - Explicit `SQLITE_FULL` translation to `DiagnosticKey::StorageDiskFull`.
 
 mod batch_import;
@@ -175,7 +176,7 @@ fn shutdown_writer_conn(
 }
 
 fn spawn_writer_thread(
-    conn: Connection,
+    conn: Option<Connection>,
     db_path: PathBuf,
     read_pool: ReadPool,
     boot_state: boot_snapshot::WriterBootState,
@@ -188,12 +189,29 @@ fn spawn_writer_thread(
     }
     let handle = thread_builder
         .spawn(move || {
-            let mut slot = Some(conn);
+            let mut slot = conn;
+            let mut deferred_open = slot.is_none();
             let mut has_written = boot_state == boot_snapshot::WriterBootState::DirtyReady;
             let mut deferred_pragmas = boot_state == boot_snapshot::WriterBootState::CleanDeferred;
             while let Ok(msg) = rx.recv() {
                 match msg {
                     WriterMessage::Execute(task) => {
+                        if deferred_open {
+                            match durability::open_configured_writer_clean(&db_path) {
+                                Ok(c) => {
+                                    slot = Some(c);
+                                    deferred_open = false;
+                                }
+                                Err(err) => {
+                                    tracing::warn!(
+                                        key = err.key.as_key(),
+                                        "deferred writer open failed"
+                                    );
+                                    task(Err(err));
+                                    continue;
+                                }
+                            }
+                        }
                         if deferred_pragmas && let Some(c) = slot.as_ref() {
                             match durability::apply_deferred_writer_pragmas(c) {
                                 Ok(()) => deferred_pragmas = false,
@@ -213,6 +231,7 @@ fn spawn_writer_thread(
                     WriterMessage::ShrinkMemory { reply } => {
                         let outcome = match slot.as_ref() {
                             Some(c) => durability::exec_batch(c, "PRAGMA shrink_memory;"),
+                            None if deferred_open => Ok(()),
                             None => Err(writer_poisoned_error()),
                         };
                         if reply.send(outcome).is_err() {
@@ -226,6 +245,12 @@ fn spawn_writer_thread(
                                 &db_path,
                                 &read_pool,
                                 has_written,
+                                mark_clean,
+                                baseline_meta,
+                            ),
+                            None if deferred_open => shutdown_unopened_writer(
+                                &db_path,
+                                &read_pool,
                                 mark_clean,
                                 baseline_meta,
                             ),
@@ -244,12 +269,47 @@ fn spawn_writer_thread(
     Ok((tx, handle))
 }
 
+fn shutdown_unopened_writer(
+    db_path: &Path,
+    read_pool: &ReadPool,
+    mark_clean: bool,
+    baseline_meta: (u64, bool),
+) -> BistreResult<CheckpointStats> {
+    if durability::wal_is_absent_or_empty(db_path) {
+        if mark_clean {
+            durability::write_clean_shutdown_sentinel(db_path, baseline_meta.0, baseline_meta.1)?;
+        } else {
+            durability::remove_clean_shutdown_sentinel(db_path);
+        }
+        return Ok(CheckpointStats {
+            busy: 0,
+            log_frames: 0,
+            checkpointed_frames: 0,
+        });
+    }
+    let conn = durability::open_configured_writer_clean(db_path)?;
+    shutdown_writer_conn(&conn, db_path, read_pool, false, mark_clean, baseline_meta)
+}
+
+#[derive(Debug)]
+enum WriterLifecycle {
+    Pending {
+        conn: Option<Connection>,
+        boot_state: boot_snapshot::WriterBootState,
+        baseline_meta: (u64, bool),
+    },
+    Running {
+        tx: mpsc::SyncSender<WriterMessage>,
+        handle: JoinHandle<()>,
+    },
+    Stopped,
+}
+
 /// Thread-safe handle to the local Bistre SQLite WAL database.
 #[derive(Debug)]
 pub struct StorageHandle {
     db_path: PathBuf,
-    writer_tx: mpsc::SyncSender<WriterMessage>,
-    writer_thread: Mutex<Option<JoinHandle<()>>>,
+    writer: Mutex<WriterLifecycle>,
     read_pool: ReadPool,
     /// Monotonic latest `engine_events_log.cursor` maintained in memory for O(1) lookups.
     latest_cursor: Arc<AtomicU64>,
@@ -259,6 +319,8 @@ pub struct StorageHandle {
     event_ring: Arc<harness_recovery::EventReplayRing>,
     /// Cached `search.fts_stale` flag so `search_nodes` avoids a `kv_meta` lookup per query.
     fts_stale: Arc<AtomicBool>,
+    /// Cached `nodes_cjk_ad` trigger presence so batch inserts avoid querying `sqlite_master`.
+    cjk_index_active: Arc<AtomicBool>,
     /// Total synchronous write transactions executed on the writer thread.
     write_commits: Arc<AtomicU64>,
     /// Subset of `write_commits` originating from `save_draft`.
@@ -289,28 +351,64 @@ impl StorageHandle {
         let db_path = db_path.to_path_buf();
         let opened = boot_snapshot::open_and_init_writer(&db_path, fast_test_sync)?;
         let read_pool = ReadPool::new(db_path.clone());
-        let (writer_tx, handle) = spawn_writer_thread(
-            opened.conn,
-            db_path.clone(),
-            read_pool.clone(),
-            opened.boot_state,
-            (opened.latest_cursor, opened.fts_stale),
-        )?;
+        let cjk_active = !opened.fts_stale;
+        let writer = WriterLifecycle::Pending {
+            conn: opened.conn,
+            boot_state: opened.boot_state,
+            baseline_meta: (opened.latest_cursor, opened.fts_stale),
+        };
         Ok(Arc::new(Self {
             db_path,
-            writer_tx,
-            writer_thread: Mutex::new(Some(handle)),
+            writer: Mutex::new(writer),
             read_pool,
             latest_cursor: Arc::new(AtomicU64::new(opened.latest_cursor)),
             storage_epoch: Arc::new(AtomicU64::new(0)),
             event_ring: Arc::new(harness_recovery::EventReplayRing::default()),
             fts_stale: Arc::new(AtomicBool::new(opened.fts_stale)),
+            cjk_index_active: Arc::new(AtomicBool::new(cjk_active)),
             write_commits: Arc::new(AtomicU64::new(0)),
             draft_commits: Arc::new(AtomicU64::new(0)),
             writer_poisoned: Arc::new(AtomicBool::new(false)),
             boot_integrity_skipped: opened.boot_integrity_skipped,
             shutting_down: Arc::new(AtomicBool::new(false)),
         }))
+    }
+
+    fn ensure_writer_tx(&self) -> BistreResult<mpsc::SyncSender<WriterMessage>> {
+        let mut guard = lock_or_recover(&self.writer, "writer");
+        match &*guard {
+            WriterLifecycle::Running { tx, .. } => return Ok(tx.clone()),
+            WriterLifecycle::Stopped => {
+                return Err(BistreError::new(DiagnosticKey::RuntimeNotInitialized));
+            }
+            WriterLifecycle::Pending { .. } => {}
+        }
+        let WriterLifecycle::Pending {
+            conn,
+            boot_state,
+            baseline_meta,
+        } = std::mem::replace(&mut *guard, WriterLifecycle::Stopped)
+        else {
+            return Err(BistreError::new(DiagnosticKey::RuntimeNotInitialized));
+        };
+        let (tx, handle) = spawn_writer_thread(
+            conn,
+            self.db_path.clone(),
+            self.read_pool.clone(),
+            boot_state,
+            baseline_meta,
+        )?;
+        let cloned = tx.clone();
+        *guard = WriterLifecycle::Running { tx, handle };
+        Ok(cloned)
+    }
+
+    fn running_writer_tx(&self) -> Option<mpsc::SyncSender<WriterMessage>> {
+        let guard = lock_or_recover(&self.writer, "writer");
+        match &*guard {
+            WriterLifecycle::Running { tx, .. } => Some(tx.clone()),
+            WriterLifecycle::Pending { .. } | WriterLifecycle::Stopped => None,
+        }
     }
 
     /// Returns `true` when cold-boot skipped synchronous `verify_db_integrity` because a valid
@@ -330,10 +428,12 @@ impl StorageHandle {
     /// drains idle pooled readers and runs `PRAGMA shrink_memory` on the writer connection.
     pub fn reclaim_idle_memory(&self) -> BistreResult<()> {
         self.read_pool.drain_idle();
-        if !self.writer_poisoned.load(Ordering::Acquire) && !self.is_shutting_down() {
+        if !self.writer_poisoned.load(Ordering::Acquire)
+            && !self.is_shutting_down()
+            && let Some(writer_tx) = self.running_writer_tx()
+        {
             let (reply_tx, reply_rx) = mpsc::sync_channel(1);
-            if self
-                .writer_tx
+            if writer_tx
                 .send(WriterMessage::ShrinkMemory { reply: reply_tx })
                 .is_ok()
                 && let Ok(res) = reply_rx.recv()
@@ -404,7 +504,7 @@ impl StorageHandle {
                 tracing::debug!("storage write reply receiver dropped");
             }
         });
-        self.writer_tx
+        self.ensure_writer_tx()?
             .send(WriterMessage::Execute(task))
             .map_err(|_| BistreError::new(DiagnosticKey::RuntimeNotInitialized))?;
         reply_rx
@@ -503,7 +603,10 @@ impl StorageHandle {
         if crate::fail_point_hit!("wal_queue_full") {
             return Ok(false);
         }
-        match self.writer_tx.try_send(WriterMessage::Execute(task)) {
+        match self
+            .ensure_writer_tx()?
+            .try_send(WriterMessage::Execute(task))
+        {
             Ok(()) => Ok(true),
             Err(mpsc::TrySendError::Full(_)) => Ok(false),
             Err(mpsc::TrySendError::Disconnected(_)) => {
@@ -626,27 +729,58 @@ impl StorageHandle {
         self.shutting_down.store(true, Ordering::Release);
         let _quiesce = self.read_pool.quiesce();
         self.read_pool.drain_idle();
-        let stats = self
-            .send_shutdown(mark_clean)
-            .recv()
-            .unwrap_or_else(|_| Err(BistreError::new(DiagnosticKey::RuntimeNotInitialized)));
-        if let Some(handle) = lock_or_recover(&self.writer_thread, "writer_thread").take() {
-            join_writer(handle);
+        let state = std::mem::replace(
+            &mut *lock_or_recover(&self.writer, "writer"),
+            WriterLifecycle::Stopped,
+        );
+        match state {
+            WriterLifecycle::Running { tx, handle } => {
+                let checkpoint_stats = send_shutdown(&tx, mark_clean).recv().unwrap_or_else(|_| {
+                    Err(BistreError::new(DiagnosticKey::RuntimeNotInitialized))
+                });
+                join_writer(handle);
+                checkpoint_stats
+            }
+            WriterLifecycle::Pending {
+                conn,
+                boot_state,
+                baseline_meta,
+            } => {
+                let has_written = boot_state == boot_snapshot::WriterBootState::DirtyReady;
+                match conn {
+                    Some(c) => shutdown_writer_conn(
+                        &c,
+                        &self.db_path,
+                        &self.read_pool,
+                        has_written,
+                        mark_clean,
+                        baseline_meta,
+                    ),
+                    None => shutdown_unopened_writer(
+                        &self.db_path,
+                        &self.read_pool,
+                        mark_clean,
+                        baseline_meta,
+                    ),
+                }
+            }
+            WriterLifecycle::Stopped => Err(BistreError::new(DiagnosticKey::RuntimeNotInitialized)),
         }
-        stats
     }
+}
 
-    fn send_shutdown(&self, mark_clean: bool) -> mpsc::Receiver<BistreResult<CheckpointStats>> {
-        let (reply, reply_rx) = mpsc::sync_channel(1);
-        if self
-            .writer_tx
-            .send(WriterMessage::Shutdown { mark_clean, reply })
-            .is_err()
-        {
-            tracing::debug!("storage writer already stopped");
-        }
-        reply_rx
+fn send_shutdown(
+    tx: &mpsc::SyncSender<WriterMessage>,
+    mark_clean: bool,
+) -> mpsc::Receiver<BistreResult<CheckpointStats>> {
+    let (reply, reply_rx) = mpsc::sync_channel(1);
+    if tx
+        .send(WriterMessage::Shutdown { mark_clean, reply })
+        .is_err()
+    {
+        tracing::debug!("storage writer already stopped");
     }
+    reply_rx
 }
 
 impl Drop for StorageHandle {
@@ -654,8 +788,12 @@ impl Drop for StorageHandle {
         self.shutting_down.store(true, Ordering::Release);
         self.event_ring.clear();
         self.read_pool.drain_idle();
-        if let Some(handle) = lock_or_recover(&self.writer_thread, "writer_thread").take() {
-            let _reply_rx = self.send_shutdown(false);
+        let state = std::mem::replace(
+            &mut *lock_or_recover(&self.writer, "writer"),
+            WriterLifecycle::Stopped,
+        );
+        if let WriterLifecycle::Running { tx, handle } = state {
+            let _reply_rx = send_shutdown(&tx, false);
             join_writer(handle);
         }
     }
