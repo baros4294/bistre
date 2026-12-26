@@ -749,3 +749,159 @@ async fn live_event_dedupes_preserving_content() -> TestResult {
     server.abort();
     Ok(())
 }
+
+async fn call_raw_daemon_rpc(
+    engine: Arc<InProcessEngine>,
+    apps: Arc<AttachedApps>,
+    id: u64,
+    method: &str,
+    params: serde_json::Value,
+) -> Result<bistre_protocol::DaemonRpcResponse, Box<dyn std::error::Error>> {
+    use bistre_ipc_client::framing::{read_ipc_frame, write_ipc_frame};
+    use bistre_protocol::{DaemonRpcRequest, DaemonRpcResponse, IPC_PROTOCOL_VERSION};
+
+    let (mut client, server_side) = tokio::io::duplex(256 * 1024);
+    let task = tokio::spawn(async move {
+        serve_ipc_connection(engine.as_ref(), server_side, &apps).await;
+    });
+    let req = DaemonRpcRequest {
+        protocol_version: IPC_PROTOCOL_VERSION,
+        request_id: id,
+        method: method.to_owned(),
+        params: serde_json::value::to_raw_value(&params)?,
+    };
+    write_ipc_frame(&mut client, &req).await?;
+    let resp: DaemonRpcResponse = read_ipc_frame(&mut client).await?;
+    task.await?;
+    Ok(resp)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn daemon_ipc_dispatches_binary_projection_rpcs_without_json_roundtrip() -> TestResult {
+    use std::collections::BTreeMap;
+
+    use bistre_protocol::{
+        BinaryRpcPayload, NodeRole, RenderProjectionRequest, SettingId, SettingMutation,
+        SettingValue, decode_render_projection, decode_setting_mutation_result,
+        decode_settings_projection,
+    };
+
+    use crate::catalog::settings_projection::EngineSettingsClient as _;
+    use crate::engine::render_projection::EngineRenderClient as _;
+
+    let dir = tempfile::tempdir()?;
+    let engine = test_engine(dir.path())?;
+    let thread = engine
+        .create_thread(
+            None,
+            "ProjectionIPC".to_owned(),
+            ThreadMode::Act,
+            None,
+            None,
+        )
+        .await?;
+    engine
+        .append_node(
+            thread.id.clone(),
+            None,
+            NodeRole::User,
+            "Hello projection wire".to_owned(),
+            None,
+        )
+        .await?;
+
+    let apps = Arc::new(AttachedApps::default());
+    let endpoint = test_endpoint(dir.path());
+    let server = serve(Arc::clone(&engine), &endpoint, Arc::clone(&apps))?;
+
+    let render_req = RenderProjectionRequest {
+        thread_id: thread.id.clone(),
+        selected_children: BTreeMap::new(),
+        show_thinking_cards: true,
+        show_tool_cards: true,
+        is_streaming: false,
+        streaming_text: None,
+        streaming_thinking: None,
+        before_node_id: None,
+        from_node_id: None,
+        limit: None,
+    };
+
+    let render_resp = call_raw_daemon_rpc(
+        Arc::clone(&engine),
+        Arc::clone(&apps),
+        1,
+        "get_thread_render_projection",
+        serde_json::json!([render_req]),
+    )
+    .await?;
+    let Some(BinaryRpcPayload::RenderProjectionBytes(render_bytes)) = render_resp.binary_payload
+    else {
+        return Err("expected RenderProjectionBytes on wire".into());
+    };
+    let expected_render = engine
+        .get_thread_render_projection(render_req.clone())
+        .await?;
+    assert_eq!(decode_render_projection(&render_bytes)?, expected_render);
+
+    let settings_resp = call_raw_daemon_rpc(
+        Arc::clone(&engine),
+        Arc::clone(&apps),
+        2,
+        "get_settings_projection",
+        serde_json::json!([]),
+    )
+    .await?;
+    let Some(BinaryRpcPayload::SettingsProjectionBytes(settings_bytes)) =
+        settings_resp.binary_payload
+    else {
+        return Err("expected SettingsProjectionBytes on wire".into());
+    };
+    assert_eq!(
+        decode_settings_projection(&settings_bytes)?,
+        engine.get_settings_projection().await?
+    );
+
+    let mutation = SettingMutation {
+        id: SettingId::ShowUserAvatar,
+        value: SettingValue::Bool(false),
+    };
+    let mutation_resp = call_raw_daemon_rpc(
+        Arc::clone(&engine),
+        Arc::clone(&apps),
+        3,
+        "apply_setting_mutation",
+        serde_json::json!([mutation]),
+    )
+    .await?;
+    let Some(BinaryRpcPayload::SettingMutationResultBytes(mutation_bytes)) =
+        mutation_resp.binary_payload
+    else {
+        return Err("expected SettingMutationResultBytes on wire".into());
+    };
+    assert_eq!(
+        decode_setting_mutation_result(&mutation_bytes)?.projection,
+        engine.get_settings_projection().await?
+    );
+
+    let ipc = LocalIpcEngine::connect(endpoint, None).await?;
+    assert_eq!(
+        ipc.get_thread_render_projection(render_req).await?,
+        expected_render
+    );
+    assert_eq!(
+        ipc.get_settings_projection().await?,
+        engine.get_settings_projection().await?
+    );
+    let ipc_mut = ipc
+        .apply_setting_mutation(SettingMutation {
+            id: SettingId::ShowUserAvatar,
+            value: SettingValue::Bool(true),
+        })
+        .await?;
+    assert_eq!(ipc_mut.projection, engine.get_settings_projection().await?);
+
+    ipc.shutdown().await?;
+    server.abort();
+    Ok(())
+}

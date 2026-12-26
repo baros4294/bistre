@@ -80,13 +80,20 @@ const RESP_STATUS_ERR: u8 = 1;
 const RESP_STATUS_OK_NODES: u8 = 2;
 const RESP_STATUS_OK_THREADS: u8 = 3;
 const RESP_STATUS_OK_TREE_OUTLINE: u8 = 4;
+const RESP_STATUS_OK_RENDER_PROJECTION: u8 = 5;
+const RESP_STATUS_OK_SETTINGS_PROJECTION: u8 = 6;
+const RESP_STATUS_OK_SETTING_MUTATION_RESULT: u8 = 7;
 
-/// Typed compact binary payload carried directly inside [`DaemonRpcResponse`] for hot history reads.
+/// Typed compact binary payload carried directly inside [`DaemonRpcResponse`] for hot history
+/// and projection reads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BinaryRpcPayload {
     Nodes(Vec<NodeRecord>),
     Threads(Vec<ThreadSummary>),
     TreeOutline(Vec<TreeOutlineNode>),
+    RenderProjectionBytes(Vec<u8>),
+    SettingsProjectionBytes(Vec<u8>),
+    SettingMutationResultBytes(Vec<u8>),
 }
 
 impl BinaryRpcPayload {
@@ -96,6 +103,18 @@ impl BinaryRpcPayload {
             Self::Nodes(nodes) => serde_json::to_string(nodes),
             Self::Threads(threads) => serde_json::to_string(threads),
             Self::TreeOutline(outline) => serde_json::to_string(outline),
+            Self::RenderProjectionBytes(bytes) => {
+                let proj = crate::decode_render_projection(bytes)?;
+                serde_json::to_string(&proj)
+            }
+            Self::SettingsProjectionBytes(bytes) => {
+                let proj = crate::decode_settings_projection(bytes)?;
+                serde_json::to_string(&proj)
+            }
+            Self::SettingMutationResultBytes(bytes) => {
+                let res = crate::decode_setting_mutation_result(bytes)?;
+                serde_json::to_string(&res)
+            }
         };
         encoded.map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_encode"))
     }
@@ -361,6 +380,18 @@ impl BinaryIpcFrame for DaemonRpcResponse {
                 w.write_u8(RESP_STATUS_OK_TREE_OUTLINE);
                 history::write_tree_outline(&mut w, outline)
             }
+            Some(BinaryRpcPayload::RenderProjectionBytes(bytes)) => {
+                w.write_u8(RESP_STATUS_OK_RENDER_PROJECTION);
+                w.write_bytes(bytes)
+            }
+            Some(BinaryRpcPayload::SettingsProjectionBytes(bytes)) => {
+                w.write_u8(RESP_STATUS_OK_SETTINGS_PROJECTION);
+                w.write_bytes(bytes)
+            }
+            Some(BinaryRpcPayload::SettingMutationResultBytes(bytes)) => {
+                w.write_u8(RESP_STATUS_OK_SETTING_MUTATION_RESULT);
+                w.write_bytes(bytes)
+            }
             None => {
                 w.write_u8(RESP_STATUS_OK_JSON);
                 w.write_str(self.payload.get())
@@ -376,6 +407,13 @@ impl BinaryIpcFrame for DaemonRpcResponse {
         let protocol_version = r.read_u32()?;
         let request_id = r.read_u64()?;
         let status = r.read_u8()?;
+        let mk_bin = |payload| Self {
+            protocol_version,
+            request_id,
+            payload: Box::default(),
+            error: None,
+            binary_payload: Some(payload),
+        };
         let resp = match status {
             RESP_STATUS_OK_JSON => {
                 let raw = r.read_string()?;
@@ -401,35 +439,23 @@ impl BinaryIpcFrame for DaemonRpcResponse {
                 }
             }
             RESP_STATUS_OK_NODES => {
-                let nodes = history::read_node_records(&mut r)?;
-                Self {
-                    protocol_version,
-                    request_id,
-                    payload: Box::default(),
-                    error: None,
-                    binary_payload: Some(BinaryRpcPayload::Nodes(nodes)),
-                }
+                mk_bin(BinaryRpcPayload::Nodes(history::read_node_records(&mut r)?))
             }
-            RESP_STATUS_OK_THREADS => {
-                let threads = history::read_thread_summaries(&mut r)?;
-                Self {
-                    protocol_version,
-                    request_id,
-                    payload: Box::default(),
-                    error: None,
-                    binary_payload: Some(BinaryRpcPayload::Threads(threads)),
-                }
-            }
-            RESP_STATUS_OK_TREE_OUTLINE => {
-                let outline = history::read_tree_outline(&mut r)?;
-                Self {
-                    protocol_version,
-                    request_id,
-                    payload: Box::default(),
-                    error: None,
-                    binary_payload: Some(BinaryRpcPayload::TreeOutline(outline)),
-                }
-            }
+            RESP_STATUS_OK_THREADS => mk_bin(BinaryRpcPayload::Threads(
+                history::read_thread_summaries(&mut r)?,
+            )),
+            RESP_STATUS_OK_TREE_OUTLINE => mk_bin(BinaryRpcPayload::TreeOutline(
+                history::read_tree_outline(&mut r)?,
+            )),
+            RESP_STATUS_OK_RENDER_PROJECTION => mk_bin(BinaryRpcPayload::RenderProjectionBytes(
+                r.read_bytes()?.to_vec(),
+            )),
+            RESP_STATUS_OK_SETTINGS_PROJECTION => mk_bin(
+                BinaryRpcPayload::SettingsProjectionBytes(r.read_bytes()?.to_vec()),
+            ),
+            RESP_STATUS_OK_SETTING_MUTATION_RESULT => mk_bin(
+                BinaryRpcPayload::SettingMutationResultBytes(r.read_bytes()?.to_vec()),
+            ),
             _ => return Err(decode_err()),
         };
         r.finish()?;

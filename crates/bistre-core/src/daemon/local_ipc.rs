@@ -195,6 +195,21 @@ impl LocalIpcEngine {
                 bistre_protocol::BinaryRpcPayload::Nodes(nodes) => Box::new(nodes),
                 bistre_protocol::BinaryRpcPayload::Threads(threads) => Box::new(threads),
                 bistre_protocol::BinaryRpcPayload::TreeOutline(outline) => Box::new(outline),
+                bistre_protocol::BinaryRpcPayload::RenderProjectionBytes(bytes) => {
+                    let proj = bistre_protocol::decode_render_projection(&bytes)
+                        .map_err(|_| RpcCallError::Remote(err_internal("rpc_decode")))?;
+                    Box::new(proj)
+                }
+                bistre_protocol::BinaryRpcPayload::SettingsProjectionBytes(bytes) => {
+                    let proj = bistre_protocol::decode_settings_projection(&bytes)
+                        .map_err(|_| RpcCallError::Remote(err_internal("rpc_decode")))?;
+                    Box::new(proj)
+                }
+                bistre_protocol::BinaryRpcPayload::SettingMutationResultBytes(bytes) => {
+                    let res = bistre_protocol::decode_setting_mutation_result(&bytes)
+                        .map_err(|_| RpcCallError::Remote(err_internal("rpc_decode")))?;
+                    Box::new(res)
+                }
             };
             return boxed
                 .downcast::<R>()
