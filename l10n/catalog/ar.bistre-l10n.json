@@ -5153,6 +5153,13 @@
       "max_chars": 56,
       "placeholders": {}
     },
+    "provider.headers_invalid_json": {
+      "message": "يجب أن تكون الترويسات المخصصة كائن JSON بقيم نصية.",
+      "context": "Inline validation error when custom HTTP headers are not valid JSON or not an object of string values",
+      "tone": "diagnostic",
+      "max_chars": 96,
+      "placeholders": {}
+    },
     "provider.headers_label": {
       "message": "ترويسات HTTP مخصصة",
       "context": "Label for custom HTTP headers",
@@ -5318,6 +5325,13 @@
     "provider.setup.error_key": {
       "message": "الصق مفتاح API للمتابعة.",
       "context": "Inline validation error when saving a starter provider without an API key",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "provider.setup.error_name": {
+      "message": "أدخل اسماً لهذا المزود.",
+      "context": "Inline validation error when adding a provider without a name",
       "tone": "calm_editorial",
       "max_chars": 80,
       "placeholders": {}
