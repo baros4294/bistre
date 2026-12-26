@@ -44,10 +44,11 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
           ReadingColumn(
             child: KeyedSubtree(
               key: const ValueKey<String>('chat_inline_helper_strip'),
-              child: bistrePanel(
-                theme.bgSurface,
-                radius: BistreRadius.card,
-                border: theme.borderHairline,
+              child: FolioSurface(
+                tone: FolioTone.elevated,
+                borderRadius: BistreRadius.r12,
+                boxShadow: theme.cardShadow,
+                padding: EdgeInsets.zero,
                 child: bistreColumn([
                   _buildHeader(theme, l10n, runs.length),
                   if (_open) ...[
@@ -78,12 +79,18 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
       focusBorderRadius: 10,
       onTap: () => setState(() => _open = !_open),
       builder: (_, hovered, _) => bistrePanel(
-        hovered ? theme.hoverTint : theme.bgSurface,
+        hovered ? theme.hoverTint : theme.bgElevated,
         radius: BistreRadius.card,
         padding: BistreSpacing.xy(12, 8),
         child: bistreRow(
           [
-            InkText.label(label, color: theme.inkPrimary, singleLine: true).exp,
+            InkText(
+              label,
+              role: InkTextRole.labelStrong,
+              color: theme.inkPrimary,
+              singleLine: true,
+              tabularFigures: true,
+            ).exp,
             (_open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd).glyph(
               12,
               theme.inkMuted,
@@ -119,14 +126,18 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
               focusBorderRadius: 6,
               onTap: inspect,
               builder: (_, hovered, _) => bistrePanel(
-                hovered ? theme.hoverTint : theme.bgSurface,
+                hovered ? theme.hoverTint : theme.bgElevated,
                 radius: BistreRadius.tiny,
                 padding: BistreSpacing.xy(2, 2),
                 child: bistreWrap(
                   [
                     subagentStatusDot(subagentStatusColor(theme, run.status)),
                     InkText.label(profile, color: theme.inkPrimary),
-                    InkText.caption(summary, color: theme.inkMuted),
+                    InkText.caption(
+                      summary,
+                      color: theme.inkMuted,
+                      tabularFigures: true,
+                    ),
                   ],
                   spacing: 8,
                   runSpacing: 2,

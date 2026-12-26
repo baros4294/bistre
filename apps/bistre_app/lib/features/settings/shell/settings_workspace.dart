@@ -206,7 +206,9 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) => ColoredBox(
-    color: theme.bgCanvas,
+    color: theme.reducedEffects
+        ? theme.bgCanvas
+        : theme.bgSurface.withValues(alpha: theme.isDark ? 0.55 : 0.45),
     child: BistreSafeArea(
       bottom: false,
       child: BistreSpacing.xy(BistreSpacing.s16, 10).pad(
@@ -228,6 +230,7 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
             SettingsPageHeader(
               title: l10n.t(L10nKey.settingsTitle),
               role: InkTextRole.titleMedium,
+              fontWeight: FontWeight.w600,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ).exp,

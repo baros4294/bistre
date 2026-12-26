@@ -56,74 +56,86 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
     BistreLocalizationController l10n,
     int index,
   ) {
+    final theme = BistreTheme.of(context);
     final revealed = revealedIndices.contains(index);
     final keyLabel = index == 0
         ? l10n.t(L10nKey.providerKeyPrimaryBadge)
         : _keyIndexBadge(index + 1);
     final keyArgs = <String, Object?>{'label': keyLabel};
-    return FolioSurface(
-      borderRadius: BistreRadius.r8,
-      padding: BistreSpacing.steb(10, 6, 6, 6),
-      child: bistreRow([
-        WaxSealBadge(
-          label: keyLabel,
-          status: index == 0 ? WaxSealStatus.ok : WaxSealStatus.neutral,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.bgSurface,
+        borderRadius: BistreRadius.circular(BistreRadius.r10),
+        border: Border.all(
+          color: theme.reducedEffects
+              ? theme.borderControl
+              : theme.borderHairline,
         ),
-        const SizedBox(width: 8),
-        InkText(
-          revealed ? storedKeys[index] : _maskKey(storedKeys[index]),
-          role: InkTextRole.codeBlock,
-          singleLine: true,
-        ).exp,
-        const SizedBox(width: 4),
-        BistreIconButton(
-          icon: revealed ? BistreUiIcon.eyeOff : BistreUiIcon.eye,
-          size: 13,
-          dimension: 28,
-          semanticsLabel: l10n.t(
-            revealed
-                ? L10nKey.providerKeyHideItem
-                : L10nKey.providerKeyShowItem,
-            keyArgs,
+      ),
+      child: BistreSpacing.steb(10, 7, 6, 7).pad(
+        bistreRow([
+          WaxSealBadge(
+            label: keyLabel,
+            status: index == 0 ? WaxSealStatus.ok : WaxSealStatus.neutral,
+            tabularFigures: true,
           ),
-          onPressed: () => onToggleRevealIndex(index),
-        ),
-        if (index > 0) ...[
-          const SizedBox(width: 2),
-          EngravedButton(
-            label: l10n.t(L10nKey.providerKeyMakePrimary),
-            compact: true,
+          const SizedBox(width: 8),
+          InkText(
+            revealed ? storedKeys[index] : _maskKey(storedKeys[index]),
+            role: InkTextRole.codeBlock,
+            singleLine: true,
+            tabularFigures: true,
+          ).exp,
+          const SizedBox(width: 4),
+          BistreIconButton(
+            icon: revealed ? BistreUiIcon.eyeOff : BistreUiIcon.eye,
+            size: 13,
+            dimension: 28,
+            semanticsLabel: l10n.t(
+              revealed
+                  ? L10nKey.providerKeyHideItem
+                  : L10nKey.providerKeyShowItem,
+              keyArgs,
+            ),
+            onPressed: () => onToggleRevealIndex(index),
+          ),
+          if (index > 0) ...[
+            const SizedBox(width: 2),
+            EngravedButton(
+              label: l10n.t(L10nKey.providerKeyMakePrimary),
+              compact: true,
+              onPressed: () async {
+                onClearRevealed();
+                await controller.promoteProviderApiKey(provider.id, index);
+                await onReloadStoredKeys();
+              },
+            ),
+          ],
+          BistreIconButton(
+            key: ValueKey('provider_key_remove_$index'),
+            icon: BistreUiIcon.trash,
+            size: 13,
+            dimension: 28,
+            semanticsLabel: l10n.t(L10nKey.providerKeyRemove, keyArgs),
             onPressed: () async {
+              final ok = await showBistreConfirmDialog(
+                context,
+                title: l10n.t(L10nKey.providerKeyRemove, keyArgs),
+                message: l10n.t(L10nKey.providerKeyRemoveConfirm, {
+                  'provider': provider.name,
+                }),
+                confirmLabel: l10n.t(L10nKey.providerKeyRemove, keyArgs),
+                cancelLabel: l10n.t(L10nKey.threadCancel),
+                reduceMotionOverride: controller.reduceMotionOverride,
+              );
+              if (!ok) return;
               onClearRevealed();
-              await controller.promoteProviderApiKey(provider.id, index);
+              await controller.removeProviderApiKeyAt(provider.id, index);
               await onReloadStoredKeys();
             },
           ),
-        ],
-        BistreIconButton(
-          key: ValueKey('provider_key_remove_$index'),
-          icon: BistreUiIcon.trash,
-          size: 13,
-          dimension: 28,
-          semanticsLabel: l10n.t(L10nKey.providerKeyRemove, keyArgs),
-          onPressed: () async {
-            final ok = await showBistreConfirmDialog(
-              context,
-              title: l10n.t(L10nKey.providerKeyRemove, keyArgs),
-              message: l10n.t(L10nKey.providerKeyRemoveConfirm, {
-                'provider': provider.name,
-              }),
-              confirmLabel: l10n.t(L10nKey.providerKeyRemove, keyArgs),
-              cancelLabel: l10n.t(L10nKey.threadCancel),
-              reduceMotionOverride: controller.reduceMotionOverride,
-            );
-            if (!ok) return;
-            onClearRevealed();
-            await controller.removeProviderApiKeyAt(provider.id, index);
-            await onReloadStoredKeys();
-          },
-        ),
-      ], max: true),
+        ], max: true),
+      ),
     );
   }
 

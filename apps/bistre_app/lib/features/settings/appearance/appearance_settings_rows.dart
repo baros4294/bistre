@@ -43,7 +43,12 @@ class AccentSwatchPill extends StatelessWidget {
           selected: selected,
           borderRadius: BistreRadius.full,
           backgroundColor: selected
-              ? theme.bgSurface
+              ? (theme.reducedEffects
+                    ? theme.bgSurface
+                    : BistreHsv.blendOver(
+                        swatch.withValues(alpha: theme.isDark ? 0.16 : 0.10),
+                        theme.bgElevated,
+                      ))
               : (hovered ? theme.hoverTint : theme.bgCanvas),
           selectedBorderColor: swatch,
           checkColor: theme.inkPrimary,
@@ -79,15 +84,19 @@ class AppearancePreviewCard extends StatelessWidget {
       borderRadius: BistreRadius.r14,
       boxShadow: theme.cardShadow,
       child: bistreColumn([
-        InkText.caption(
-          l10n.t(L10nKey.settingsAppearancePreviewTitle),
-          color: theme.accentBrass,
-        ),
+        bistreRow([
+          bistreDot(theme.accentBrass, 7),
+          InkText.caption(
+            l10n.t(L10nKey.settingsAppearancePreviewTitle),
+            color: theme.accentBrass,
+            fontWeight: FontWeight.w600,
+          ),
+        ], spacing: 7),
         const SizedBox(height: 10),
         InkText(l10n.t(L10nKey.settingsAppearancePreviewBody)),
         const SizedBox(height: 12),
         bistrePanel(
-          theme.bgSurface,
+          theme.codeCardSurface,
           radius: BistreRadius.control,
           border: theme.borderHairline,
           padding: BistreSpacing.sym(12, 9),
@@ -249,6 +258,12 @@ Widget _themePreviewCard(
   VoidCallback onTap,
 ) {
   final preview = preset.theme;
+  final cardBg = selected && !theme.reducedEffects
+      ? BistreHsv.blendOver(
+          theme.accentBrass.withValues(alpha: theme.isDark ? 0.14 : 0.08),
+          theme.bgElevated,
+        )
+      : theme.bgElevated;
   return PressFeedback(
     pressScale: 0.97,
     hoverScale: 1.01,
@@ -257,68 +272,123 @@ Widget _themePreviewCard(
       selected: selected,
       borderRadius: BistreRadius.card,
       onPressed: onTap,
-      child: SizedBox(
-        width: width,
-        child: BistreSelectionFrame(
-          selected: selected,
-          placement: BistreSelectionCheckPlacement.cornerBadge,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
           borderRadius: BistreRadius.card,
-          backgroundColor: theme.bgElevated,
-          selectedBorderColor: theme.accentWax,
-          checkColor: theme.onAccentWax,
-          badgeInset: 10,
-          checkSize: 10,
-          padding: const EdgeInsetsDirectional.all(6),
-          child: bistreColumn([
-            ClipRRect(
-              borderRadius: BistreRadius.chip,
-              child: ColoredBox(
-                color: preview.bgCanvas,
-                child: IntrinsicHeight(
-                  child: bistreRow(
-                    [
-                      SizedBox(
-                        width: 24,
-                        child: ColoredBox(color: preview.bgSurface),
-                      ),
-                      (const EdgeInsetsDirectional.all(8).pad(
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          spacing: 5,
-                          children: [
-                            InkText.label(
-                              sampleAa,
-                              color: preview.inkPrimary,
-                              singleLine: true,
-                            ),
-                            SizedBox(
-                              width: 40,
-                              height: 4,
-                              child: bistrePanel(
-                                preview.accentWax,
-                                radius: BistreRadius.full,
+          boxShadow: selected ? theme.cardShadow : null,
+        ),
+        child: SizedBox(
+          width: width,
+          child: BistreSelectionFrame(
+            selected: selected,
+            placement: BistreSelectionCheckPlacement.cornerBadge,
+            borderRadius: BistreRadius.card,
+            backgroundColor: cardBg,
+            selectedBorderColor: theme.accentBrass,
+            checkColor: theme.onAccentWax,
+            badgeInset: 10,
+            checkSize: 10,
+            padding: const EdgeInsetsDirectional.all(6),
+            child: bistreColumn([
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BistreRadius.chip,
+                  border: Border.all(
+                    color: preview.borderHairline,
+                    width: 0.75,
+                  ),
+                ),
+                child: ClipRRect(
+                  borderRadius: BistreRadius.chip,
+                  child: ColoredBox(
+                    color: preview.bgCanvas,
+                    child: IntrinsicHeight(
+                      child: bistreRow(
+                        [
+                          SizedBox(
+                            width: 24,
+                            child: ColoredBox(
+                              color: preview.bgSurface,
+                              child: BistreSpacing.xy(5, 8).pad(
+                                bistreColumn([
+                                  SizedBox(
+                                    height: 3,
+                                    child: bistrePanel(
+                                      preview.accentBrass.withValues(
+                                        alpha: 0.75,
+                                      ),
+                                      radius: BistreRadius.full,
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    height: 2.5,
+                                    child: bistrePanel(
+                                      preview.inkMuted.withValues(alpha: 0.35),
+                                      radius: BistreRadius.full,
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    height: 2.5,
+                                    child: bistrePanel(
+                                      preview.inkMuted.withValues(alpha: 0.25),
+                                      radius: BistreRadius.full,
+                                    ),
+                                  ),
+                                ], spacing: 4),
                               ),
                             ),
-                          ],
-                        ),
-                      )).exp,
-                    ],
-                    max: true,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                          ),
+                          (const EdgeInsetsDirectional.all(8).pad(
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              spacing: 4,
+                              children: [
+                                InkText.label(
+                                  sampleAa,
+                                  color: preview.inkPrimary,
+                                  singleLine: true,
+                                ),
+                                SizedBox(
+                                  width: 44,
+                                  height: 3,
+                                  child: bistrePanel(
+                                    preview.inkSecondary.withValues(
+                                      alpha: 0.32,
+                                    ),
+                                    radius: BistreRadius.full,
+                                  ),
+                                ),
+                                SizedBox(
+                                  width: 32,
+                                  height: 4,
+                                  child: bistrePanel(
+                                    preview.accentWax,
+                                    radius: BistreRadius.full,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          )).exp,
+                        ],
+                        max: true,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                      ),
+                    ).constrain(minHeight: 58),
                   ),
-                ).constrain(minHeight: 56),
+                ),
               ),
-            ),
-            BistreSpacing.sym(2).pad(
-              InkText.caption(
-                label,
-                color: selected ? theme.accentWax : theme.inkPrimary,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+              BistreSpacing.sym(2).pad(
+                InkText.caption(
+                  label,
+                  color: selected ? theme.accentBrass : theme.inkPrimary,
+                  fontWeight: selected ? FontWeight.w600 : null,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-            ),
-          ], spacing: 6),
+            ], spacing: 6),
+          ),
         ),
       ),
     ),
