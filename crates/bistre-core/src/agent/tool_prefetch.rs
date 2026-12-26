@@ -52,14 +52,14 @@ pub(crate) async fn prefetch_parallel_reads(
     run_policy: &RunApprovalPolicy,
     calls: &[StoredToolCall],
 ) -> HashMap<usize, PrefetchedToolCall> {
-    let mut out = HashMap::new();
+    let out = HashMap::new();
     if calls.len() < 2
         || catalog.policy_unreadable
         || catalog.trust_preset == TrustPreset::Off
         || catalog.trust_preset == TrustPreset::Strict
         || cancel_flag.load(Ordering::SeqCst)
         || crate::turn_context::has_pending_steer_lane(storage, thread_id)
-        || crate::agent_approvals::has_any_workspace_hooks(&catalog.workspace_roots)
+        || crate::agent_approvals::has_any_workspace_hooks(catalog.effective_hook_roots())
     {
         return out;
     }
@@ -73,9 +73,31 @@ pub(crate) async fn prefetch_parallel_reads(
         run_policy,
         calls,
     );
-    if ready.len() < 2 {
+    if ready.is_empty() {
         return out;
     }
+    execute_ready_prefetch(
+        storage,
+        services,
+        catalog,
+        cancel_flag,
+        thread_id,
+        run_id,
+        ready,
+    )
+    .await
+}
+
+async fn execute_ready_prefetch(
+    storage: &Arc<StorageHandle>,
+    services: &StreamServices,
+    catalog: &ActiveToolCatalog,
+    cancel_flag: &Arc<AtomicBool>,
+    thread_id: &str,
+    run_id: &str,
+    ready: Vec<(usize, StoredToolCall, Value, u32, ToolPreDispatchOutcome)>,
+) -> HashMap<usize, PrefetchedToolCall> {
+    let mut out = HashMap::new();
     let mut join_set = tokio::task::JoinSet::new();
     for (idx, call, args, step_seq, pre_dispatch) in ready {
         let storage_c = Arc::clone(storage);
@@ -297,6 +319,95 @@ mod tests {
             &local_reads,
         );
         assert_eq!(local_candidates.len(), 2);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn prefetch_checks_effective_hook_roots_and_executes_partial_ready()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let ws = dir.path().join("ws");
+        let hook_root = dir.path().join("hooks_root");
+        std::fs::create_dir_all(&ws)?;
+        std::fs::create_dir_all(hook_root.join(".bistre"))?;
+        bistre_protocol::atomic_write_bytes(&ws.join("a.txt"), b"alpha\n")?;
+        bistre_protocol::atomic_write_bytes(&ws.join("b.txt"), b"beta\n")?;
+        bistre_protocol::atomic_write_bytes(
+            &hook_root.join(".bistre/hooks.json"),
+            br#"[{"event":"pre_tool_use","command":"echo ok","tool_filter":"read","timeout_secs":5}]"#,
+        )?;
+
+        let client = crate::http_clients::provider_client()?;
+        let engine = crate::InProcessEngine::open_for_test(dir.path(), client)?;
+        let wake = Arc::new(tokio::sync::Notify::new());
+        let services = engine.stream_services(&wake)?;
+        let cancel = Arc::new(AtomicBool::new(false));
+        let policy = RunApprovalPolicy::load(&engine.storage, "r1");
+        let calls = vec![
+            test_call("c1", "read", r#"{"path":"a.txt"}"#),
+            test_call("c2", "read", r#"{"path":"b.txt"}"#),
+        ];
+
+        let hooked_catalog = ActiveToolCatalog {
+            trust_preset: TrustPreset::GuidedCraft,
+            workspace_root: Some(ws.clone()),
+            workspace_roots: vec![ws.clone()],
+            hook_roots: vec![hook_root],
+            ..ActiveToolCatalog::default()
+        };
+        let skipped = prefetch_parallel_reads(
+            &engine.storage,
+            &services,
+            &hooked_catalog,
+            &cancel,
+            "t1",
+            "r1",
+            0,
+            &policy,
+            &calls,
+        )
+        .await;
+        assert!(skipped.is_empty());
+
+        let clean_catalog = ActiveToolCatalog {
+            trust_preset: TrustPreset::GuidedCraft,
+            workspace_root: Some(ws.clone()),
+            workspace_roots: vec![ws],
+            ..ActiveToolCatalog::default()
+        };
+        let mut ready = collect_prefetch_candidates(
+            &engine.storage,
+            &services,
+            &clean_catalog,
+            "t1",
+            "r1",
+            0,
+            &policy,
+            &calls,
+        );
+        ready.truncate(1);
+        let partial = execute_ready_prefetch(
+            &engine.storage,
+            &services,
+            &clean_catalog,
+            &cancel,
+            "t1",
+            "r1",
+            ready,
+        )
+        .await;
+        assert_eq!(partial.len(), 1);
+        assert!(partial.get(&0).is_some_and(|hit| hit.outcome.is_ok()));
+
+        assert_eq!(
+            classify_tool_risk("fs_list", &serde_json::json!({})),
+            ToolRiskTier::Tier0ReadOnly
+        );
+        assert_eq!(
+            classify_tool_risk("fs_multi_edit", &serde_json::json!({ "path": "a.txt" })),
+            ToolRiskTier::Tier1ReversibleEdit
+        );
+        assert!(crate::tools::works_in_workspace("fs_multi_edit"));
         Ok(())
     }
 }

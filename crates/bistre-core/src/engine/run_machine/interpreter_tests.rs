@@ -504,3 +504,146 @@ async fn reply_commit_waits_for_background_task_before_finalizing() -> TestRes {
     assert_eq!(asst.len(), 2);
     Ok(())
 }
+
+#[tokio::test]
+async fn sleep_pause_allows_live_completion_without_did_resume_respawn() -> TestRes {
+    let dir = tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let st = engine.storage();
+    let thread = st.create_thread(None, "sleep-finish", ThreadMode::Act, None, None)?;
+    let run = st.create_agent_run(primary_run_params(&thread.id, None, 4))?;
+    let settings = st.load_settings()?;
+
+    let suspend_actions = crate::agent::handle_power_event(
+        &st,
+        &settings,
+        &engine.events_tx,
+        bistre_protocol::SystemPowerEvent::WillSuspend,
+        MoneyMicros::ZERO,
+    )?;
+    assert_eq!(suspend_actions, Vec::new());
+    assert_eq!(
+        st.get_agent_run(&run.id)?.map(|r| r.status),
+        Some(RunStatus::SleepPaused)
+    );
+
+    crate::turn_context::finish_run(
+        &st,
+        &engine.events_tx,
+        &thread.id,
+        &run.id,
+        RunStatus::Completed,
+        None,
+        1,
+        MoneyMicros::ZERO,
+    );
+    assert_eq!(
+        st.get_agent_run(&run.id)?.map(|r| r.status),
+        Some(RunStatus::Completed)
+    );
+
+    let actions = crate::agent::handle_power_event(
+        &st,
+        &settings,
+        &engine.events_tx,
+        bistre_protocol::SystemPowerEvent::DidResume,
+        MoneyMicros::ZERO,
+    )?;
+    assert_eq!(actions, Vec::new());
+    assert_eq!(
+        st.get_agent_run(&run.id)?.map(|r| r.status),
+        Some(RunStatus::Completed)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn backoff_wait_cooldown_survives_will_suspend_and_did_resume() -> TestRes {
+    let dir = tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let st = engine.storage();
+    let thread = st.create_thread(None, "backoff-sleep", ThreadMode::Act, None, None)?;
+    let run = st.create_agent_run(primary_run_params(&thread.id, None, 4))?;
+    let retry_until = utc_now_unix_ms() + 120_000;
+    st.update_agent_run(
+        run.id.clone(),
+        AgentRunUpdate {
+            status: Some(RunStatus::BackoffWait),
+            retry_after_ms: Some(Some(retry_until)),
+            ..AgentRunUpdate::default()
+        },
+    )?;
+    let settings = st.load_settings()?;
+
+    let suspend_actions = crate::agent::handle_power_event(
+        &st,
+        &settings,
+        &engine.events_tx,
+        bistre_protocol::SystemPowerEvent::WillSuspend,
+        MoneyMicros::ZERO,
+    )?;
+    assert_eq!(suspend_actions, Vec::new());
+    assert_eq!(
+        st.get_agent_run(&run.id)?.map(|r| r.status),
+        Some(RunStatus::BackoffWait)
+    );
+
+    let actions = crate::agent::handle_power_event(
+        &st,
+        &settings,
+        &engine.events_tx,
+        bistre_protocol::SystemPowerEvent::DidResume,
+        MoneyMicros::ZERO,
+    )?;
+    assert_eq!(
+        actions,
+        vec![RecoveryAction::WaitUntil {
+            run_id: run.id.clone(),
+            retry_after_ms: retry_until,
+        }]
+    );
+    assert_eq!(
+        st.get_agent_run(&run.id)?.map(|r| r.status),
+        Some(RunStatus::BackoffWait)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn live_wake_and_network_restore_preserve_waiting_for_tasks() -> TestRes {
+    let dir = tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let st = engine.storage();
+    let thread = st.create_thread(None, "wait-live", ThreadMode::Act, None, None)?;
+    let run = st.create_agent_run(primary_run_params(&thread.id, None, 4))?;
+    st.update_agent_run(
+        run.id.clone(),
+        AgentRunUpdate {
+            status: Some(RunStatus::WaitingForTasks),
+            ..AgentRunUpdate::default()
+        },
+    )?;
+    let settings = st.load_settings()?;
+
+    for event in [
+        bistre_protocol::SystemPowerEvent::DidResume,
+        bistre_protocol::SystemPowerEvent::NetworkRestored,
+    ] {
+        let actions = crate::agent::handle_power_event(
+            &st,
+            &settings,
+            &engine.events_tx,
+            event,
+            MoneyMicros::ZERO,
+        )?;
+        assert_eq!(actions, Vec::new());
+        assert_eq!(
+            st.get_agent_run(&run.id)?.map(|r| r.status),
+            Some(RunStatus::WaitingForTasks)
+        );
+    }
+    Ok(())
+}

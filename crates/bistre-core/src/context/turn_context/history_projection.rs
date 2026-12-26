@@ -273,6 +273,35 @@ pub(crate) fn maybe_fold_active_branch(
     base_tokens: u64,
     now_ms: i64,
 ) -> BistreResult<Option<NodeId>> {
+    fold_active_branch_with_budget(
+        storage,
+        thread_id,
+        current_parent_id,
+        now_ms,
+        |active_len| compute_fold_budget(ctx_window, base_tokens, active_len),
+    )
+}
+
+/// Forces a deterministic `BranchFold` on `current_parent_id` after a mid-turn provider context
+/// overflow, keeping the most recent two atomic turn groups verbatim.
+pub(crate) fn force_fold_active_branch(
+    storage: &StorageHandle,
+    thread_id: &str,
+    current_parent_id: &mut String,
+    now_ms: i64,
+) -> BistreResult<Option<NodeId>> {
+    fold_active_branch_with_budget(storage, thread_id, current_parent_id, now_ms, |_| {
+        FoldBudget::with_recent(0, 1, 2)
+    })
+}
+
+fn fold_active_branch_with_budget(
+    storage: &StorageHandle,
+    thread_id: &str,
+    current_parent_id: &mut String,
+    now_ms: i64,
+    budget_for_len: impl FnOnce(usize) -> FoldBudget,
+) -> BistreResult<Option<NodeId>> {
     let Ok(head_id) = NodeId::parse(current_parent_id) else {
         return Ok(None);
     };
@@ -290,7 +319,7 @@ pub(crate) fn maybe_fold_active_branch(
             Ok(id) => Some(id),
             Err(_) => None,
         });
-    let budget = compute_fold_budget(ctx_window, base_tokens, active.len());
+    let budget = budget_for_len(active.len());
     let Some(plan) = plan_branch_fold(
         &active,
         &budget,

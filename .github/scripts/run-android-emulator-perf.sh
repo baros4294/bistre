@@ -66,7 +66,16 @@ export ANDROID_USER_HOME="${ANDROID_USER_HOME:-${HOME}/.android}"
 export ANDROID_AVD_HOME="${ANDROID_AVD_HOME:-${ANDROID_USER_HOME}/avd}"
 mkdir -p "$ANDROID_AVD_HOME"
 
-echo "Android emulator perf environment: api=${api_level} tag=${img_tag} arch=${emu_arch} kvm=${kvm_status}"
+host_cpus="$(nproc 2>/dev/null || echo 2)"
+default_emu_cores="$host_cpus"
+if [ "$default_emu_cores" -gt 4 ]; then
+  default_emu_cores=4
+elif [ "$default_emu_cores" -lt 2 ]; then
+  default_emu_cores=2
+fi
+emu_cores="${ANDROID_EMU_CORES:-$default_emu_cores}"
+
+echo "Android emulator perf environment: api=${api_level} tag=${img_tag} arch=${emu_arch} kvm=${kvm_status} cores=${emu_cores}"
 
 avd_log="$(mktemp)"
 emu_log="$(mktemp)"
@@ -119,7 +128,7 @@ fi
   -gpu swiftshader_indirect \
   "${accel_args[@]}" \
   -memory 2048 \
-  -cores 2 \
+  -cores "$emu_cores" \
   -camera-back none \
   -camera-front none \
   -no-metrics >"$emu_log" 2>&1 &
@@ -175,6 +184,8 @@ fi
 
 perf_runs="${ANDROID_PERF_RUNS:-3}"
 settle_secs="${ANDROID_PERF_SETTLE_S:-10}"
+default_boot_settle=$(( settle_secs > 5 ? 5 : settle_secs ))
+boot_settle_secs="${ANDROID_PERF_BOOT_SETTLE_S:-$default_boot_settle}"
 cold_start_budget_ms="${ANDROID_COLD_START_BUDGET_MS:-650}"
 cold_start_hard_fail_ms="${ANDROID_COLD_START_HARD_FAIL_MS:-900}"
 idle_pss_budget_mib="${ANDROID_IDLE_PSS_BUDGET_MIB:-65}"
@@ -185,10 +196,15 @@ if ! [[ "$perf_runs" =~ ^[0-9]+$ ]] || [ "$perf_runs" -lt 1 ]; then
   exit 2
 fi
 
+if [ "$boot_settle_secs" -gt 0 ]; then
+  sleep "$boot_settle_secs"
+fi
+
 cold_start_samples=()
 pss_kb_samples=()
 for ((run = 1; run <= perf_runs; run++)); do
   "$adb_bin" shell am force-stop dev.bistre.app || true
+  "$adb_bin" logcat -c >/dev/null 2>&1 || true
   launch_rc=0
   launch_out="$("$adb_bin" shell am start -W -S -n dev.bistre.app/dev.bistre.bistre_app.MainActivity 2>&1)" || launch_rc=$?
   echo "[run ${run}/${perf_runs}] ${launch_out}"
@@ -200,6 +216,10 @@ for ((run = 1; run <= perf_runs; run++)); do
     exit 1
   fi
   cold_start_samples+=("$total_ms")
+  perf_trace="$("$adb_bin" logcat -d 2>/dev/null | grep -E '\[BISTRE_PERF\]|Displayed dev\.bistre\.app/' | tail -n 6 || true)"
+  if [ -n "$perf_trace" ]; then
+    printf '[run %s/%s] trace:\n%s\n' "$run" "$perf_runs" "$perf_trace"
+  fi
 
   sleep "$settle_secs"
   mem_out="$("$adb_bin" shell dumpsys meminfo dev.bistre.app 2>&1 || true)"

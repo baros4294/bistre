@@ -161,21 +161,17 @@ async fn render_projection_branch_fold_stream() -> Result<(), Box<dyn std::error
     let proj = engine
         .get_thread_render_projection(req(&th.id, true))
         .await?;
-    assert_eq!(proj.rows.len(), 4);
+    assert_eq!(proj.rows.len(), 3);
     assert_eq!(
         proj.rows.first().map(|r| r.kind),
-        Some(RenderRowKind::BranchFoldBanner)
+        Some(RenderRowKind::UserMessage)
     );
     assert_eq!(
         proj.rows.get(1).map(|r| r.kind),
-        Some(RenderRowKind::UserMessage)
+        Some(RenderRowKind::BranchFoldBanner)
     );
     assert_eq!(
         proj.rows.get(2).map(|r| r.kind),
-        Some(RenderRowKind::UserMessage)
-    );
-    assert_eq!(
-        proj.rows.get(3).map(|r| r.kind),
         Some(RenderRowKind::StreamingTurn)
     );
     Ok(())

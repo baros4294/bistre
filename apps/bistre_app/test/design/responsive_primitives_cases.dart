@@ -333,6 +333,7 @@ void registerResponsivePrimitivesCases() {
       for (final locale in const <String>['en', 'vi', 'ar']) {
         l10n.setLocale(locale);
         final labels = <String>[
+          l10n.t(L10nKey.sidebarTabAssistant),
           l10n.t(L10nKey.sidebarTabChat),
           l10n.t(L10nKey.sidebarTabPinned),
         ];

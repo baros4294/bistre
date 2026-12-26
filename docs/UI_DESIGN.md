@@ -41,7 +41,7 @@ Canonical presets live in `docs/tokens/sepia_palettes.json` and mirror `BistreTh
 - Breakpoints (`BistreBreakpoints`): `phone` (`720 dp`, single-column layout vs desktop >= 720 dp docked sidebar), `compactPane` (`520 dp` for single-column form rows and auto-soft-wrap code blocks), `splitDiffMin` (`620 dp` minimum effective width for Split/Unified diff mode), and `inspectorDock` (`960 dp` for docked Studio/Inspector).
 - Code & diffs: wide layouts (≥ 620 px effective width, `BistreBreakpoints.splitDiffMin`) offer a `Split` / `Unified` diff toggle; code fences soft-wrap by default on phone widths.
 - Settings: 2-step List → Detail on phone (< 720 dp), vertical drill-down rows without nested bordered cards, and at most one primary CTA per section.
-- Layout modes: `Bubbles` (directional alignment) and `Document` (editorial column with engraved hairline rules).
+- Chat layout: directional message bubbles in a centered reading column with configurable reading width and chat density.
 
 ## 10 Ink Primitives
 

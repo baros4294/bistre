@@ -1208,7 +1208,7 @@ fn flutter_assets_guard_accepts_clean_layout_and_rejects_orphans_unknown_dirs_an
     )?;
     crate::io_util::write_string(
         &app.join("lib/features/sidebar/folio_sidebar.dart"),
-        "const p = 'assets/icons/bistre_icon.vec';\n",
+        "const p = 'assets/icons/bistre_icon.vec';\nconst i = [BistreUiIcon.send, BistreUiIcon.close];\n",
     )?;
     crate::io_util::write_string(&app.join("assets/icons/bistre_icon.vec"), "vec")?;
     crate::io_util::write_string(&app.join("assets/icons/bistre-icon.svg"), "<svg/>")?;
@@ -1275,6 +1275,91 @@ fn flutter_assets_guard_accepts_clean_layout_and_rejects_orphans_unknown_dirs_an
     assert!(dirty_findings.iter().any(|f| {
         f.rule == "flutter-icon-asset" && f.file == "apps/bistre_app/assets/icons/assistants"
     }));
+    Ok(())
+}
+
+#[test]
+fn flutter_icon_unused_guard_checks_prod_dart_and_rust_settings_ui() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_unused_icon_test")?;
+    let app = root.join("apps/bistre_app");
+    let rust_ui = root.join("crates/bistre-protocol/src/settings_ui");
+    for rel in [
+        "lib/design/primitives",
+        "lib/features/shell",
+        "test",
+        "assets/icons/ui",
+        "assets/icons/labs",
+    ] {
+        std::fs::create_dir_all(app.join(rel)).map_err(|e| e.to_string())?;
+    }
+    std::fs::create_dir_all(&rust_ui).map_err(|e| e.to_string())?;
+
+    crate::io_util::write_string(
+        &app.join("lib/design/primitives/bistre_icons.dart"),
+        concat!(
+            "enum BistreUiIcon {\n",
+            "  pin('pin'),\n",
+            "  pinFilled('pin_filled'),\n",
+            "  sun('sun'),\n",
+            "  helperUsed('helper_used'),\n",
+            "  testOnly('test_only'),\n",
+            "  commentOnly('comment_only');\n",
+            "  bool get mirrorsInRtl => this == pin;\n",
+            "}\n",
+            "const w = BistreUiIcon.helperUsed;\n",
+            "class LabIconCatalog {\n",
+            "  static final List<LabIconEntry> all = List<LabIconEntry>.unmodifiable(\n",
+            "    '*openai:OpenAI'.split(','),\n",
+            "  );\n",
+            "}\n",
+        ),
+    )?;
+    for stem in [
+        "pin",
+        "pin_filled",
+        "sun",
+        "helper_used",
+        "test_only",
+        "comment_only",
+    ] {
+        crate::io_util::write_string(&app.join(format!("assets/icons/ui/{stem}.vec")), "vec")?;
+    }
+    crate::io_util::write_string(&app.join("assets/icons/labs/openai.vec"), "vec")?;
+    crate::io_util::write_string(
+        &app.join("lib/features/shell/screen.dart"),
+        "const a = BistreUiIcon.pinFilled;\n// BistreUiIcon.commentOnly\n",
+    )?;
+    crate::io_util::write_string(
+        &app.join("test/icons_test.dart"),
+        "const t = BistreUiIcon.testOnly;\n",
+    )?;
+    crate::io_util::write_string(&rust_ui.join("project.rs"), "let _ = Some(\"sun\");\n")?;
+    crate::io_util::write_string(
+        &rust_ui.join("schema_tests.rs"),
+        "let _ = Some(\"test_only\");\n",
+    )?;
+
+    let mut findings = Vec::new();
+    crate::asset_checks::check_flutter_assets(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    let unused: Vec<&str> = findings
+        .iter()
+        .filter(|f| f.rule == "flutter-icon-unused")
+        .map(|f| f.message.as_str())
+        .collect();
+    assert_eq!(
+        unused.len(),
+        3,
+        "expected 3 unused icons, got: {findings:?}"
+    );
+    assert!(unused.iter().any(|m| m.contains("BistreUiIcon.pin ")));
+    assert!(unused.iter().any(|m| m.contains("BistreUiIcon.testOnly ")));
+    assert!(
+        unused
+            .iter()
+            .any(|m| m.contains("BistreUiIcon.commentOnly "))
+    );
     Ok(())
 }
 

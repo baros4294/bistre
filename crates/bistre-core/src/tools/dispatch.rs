@@ -158,10 +158,9 @@ pub fn classify_tool_risk(tool_name: &str, args: &Value) -> ToolRiskTier {
     }
 
     match tool_name {
-        "read" | "exit_plan_mode" | "grep" | "glob" | "diff" | "mcp_schema" | "mcp_search"
-        | "attachment_read" | "blob_grep" | "ask_user" | "history_search" | "history_open" => {
-            ToolRiskTier::Tier0ReadOnly
-        }
+        "read" | "fs_list" | "exit_plan_mode" | "grep" | "glob" | "diff" | "mcp_schema"
+        | "mcp_search" | "attachment_read" | "blob_grep" | "ask_user" | "history_search"
+        | "history_open" => ToolRiskTier::Tier0ReadOnly,
         "todo" => match args.get("action").and_then(Value::as_str) {
             Some("list") | None => ToolRiskTier::Tier0ReadOnly,
             _ => ToolRiskTier::Tier1ReversibleEdit,
@@ -181,8 +180,10 @@ pub fn classify_tool_risk(tool_name: &str, args: &Value) -> ToolRiskTier {
                 ToolRiskTier::Tier1ReversibleEdit
             }
         }
-        "edit" | "write" | "fs_write" | "fs_move" | "fs_delete" | "skill_load" | "skill_unload"
-        | "context_prune" | "goal_complete" => ToolRiskTier::Tier1ReversibleEdit,
+        "edit" | "write" | "fs_write" | "fs_multi_edit" | "fs_move" | "fs_delete"
+        | "skill_load" | "skill_unload" | "context_prune" | "goal_complete" => {
+            ToolRiskTier::Tier1ReversibleEdit
+        }
         "shell" => {
             if args
                 .get("command")
@@ -202,7 +203,7 @@ pub fn classify_tool_risk(tool_name: &str, args: &Value) -> ToolRiskTier {
 pub(crate) fn works_in_workspace(tool_name: &str) -> bool {
     matches!(
         tool_name,
-        "edit" | "write" | "fs_write" | "fs_move" | "fs_delete" | "shell"
+        "edit" | "write" | "fs_write" | "fs_multi_edit" | "fs_move" | "fs_delete" | "shell"
     )
 }
 

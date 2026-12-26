@@ -85,17 +85,43 @@ pub(crate) struct SubagentToolBatchOutcome {
     pub cancelled: bool,
 }
 
-/// Ensures a pending approval map entry is removed even if `wait_for_decision` is dropped by
-/// cancellation or `SUBAGENT_TIMEOUT`.
+/// Ensures a pending approval map entry is removed and the parent run is restored to
+/// `RunStatus::Running` even if `wait_for_decision` is dropped by cancellation or
+/// `SUBAGENT_TIMEOUT`.
 struct PendingApprovalGuard<'a> {
     pending: &'a crate::agent_approvals::PendingApprovalMap,
+    storage: &'a StorageHandle,
+    events_tx: &'a broadcast::Sender<EngineEvent>,
+    power: &'a crate::power::PowerCoordinator,
+    thread_id: &'a str,
+    run_id: &'a str,
     key: Option<crate::agent_approvals::ApprovalKey>,
+    entered_waiting: bool,
 }
 
 impl Drop for PendingApprovalGuard<'_> {
     fn drop(&mut self) {
         if let Some(key) = self.key.take() {
             lock_or_recover(self.pending, "pending_approvals").remove(&key);
+        }
+        if self.entered_waiting {
+            self.entered_waiting = false;
+            note_write(
+                "agent_run_resume_running",
+                crate::engine::run_machine::transitions::transition_agent_run_emitting(
+                    self.storage,
+                    self.events_tx,
+                    Some(self.thread_id.to_owned()),
+                    self.run_id,
+                    AgentRunUpdate {
+                        status: Some(RunStatus::Running),
+                        ..AgentRunUpdate::default()
+                    },
+                    false,
+                ),
+            );
+            let status = self.power.status();
+            emit(self.events_tx, EngineEvent::PowerStatusChanged { status });
         }
     }
 }
@@ -216,38 +242,37 @@ async fn authorize_tool_call<'a>(
                         shell_ctx.eligible_allowlist_prefix.clone(),
                     ),
                 );
-            let pending_guard = PendingApprovalGuard {
+            let mut pending_guard = PendingApprovalGuard {
                 pending: &services.pending_approvals,
+                storage,
+                events_tx,
+                power: &services.power,
+                thread_id,
+                run_id,
                 key: Some(key),
+                entered_waiting: false,
             };
-            let set_run_status = |tag: &'static str, status: RunStatus| {
-                note_write(
-                    tag,
-                    transition_agent_run(
-                        storage,
-                        run_id,
-                        AgentRunUpdate {
-                            status: Some(status),
-                            ..AgentRunUpdate::default()
-                        },
-                    ),
-                );
-            };
-            let emit_power = || {
-                let status = services.power.status();
-                emit(events_tx, EngineEvent::PowerStatusChanged { status });
-            };
-            set_run_status("agent_run_waiting_approval", RunStatus::WaitingApproval);
+            note_write(
+                "agent_run_waiting_approval",
+                transition_agent_run(
+                    storage,
+                    run_id,
+                    AgentRunUpdate {
+                        status: Some(RunStatus::WaitingApproval),
+                        ..AgentRunUpdate::default()
+                    },
+                ),
+            );
+            pending_guard.entered_waiting = true;
             emit_logged(storage, events_tx, Some(thread_id.to_owned()), request);
             let (response, cancelled_while_waiting) = {
                 let _paused = services.power.pause_for_user();
-                emit_power();
+                let status = services.power.status();
+                emit(events_tx, EngineEvent::PowerStatusChanged { status });
                 wait_for_decision(rx, cancel_flag, &services.wake).await
             };
             cancelled |= cancelled_while_waiting;
             drop(pending_guard);
-            set_run_status("agent_run_resume_running", RunStatus::Running);
-            emit_power();
             match response.decision {
                 ToolApprovalDecision::ApproveOnce | ToolApprovalDecision::ApproveForThread => {
                     record_approval_grants(
@@ -457,7 +482,14 @@ pub(crate) async fn execute_subagent_tool_batch(
                 for ws in &hook_roots {
                     run_post_tool_hooks(storage, ws, tool_name, cancel_flag).await;
                 }
-                let text = append_approval_feedback(out.output_text, approval_feedback.as_deref());
+                let spilled = spill_off_worker(
+                    &services.data_dir,
+                    thread_id,
+                    &call.call_id,
+                    &out.output_text,
+                )
+                .await;
+                let text = append_approval_feedback(spilled, approval_feedback.as_deref());
                 outputs.push(format!("[{}]: {text}", call.name));
             }
             Err(err) => {

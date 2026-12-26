@@ -208,6 +208,35 @@ pub(crate) async fn dispatch_spawn_subagent(
     run_id: &str,
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
+    dispatch_spawn_subagent_with_timeout(
+        storage,
+        services,
+        parent_catalog,
+        helper,
+        events_tx,
+        thread_id,
+        run_id,
+        args,
+        SUBAGENT_TIMEOUT,
+    )
+    .await
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Forwards parent run handles with explicit timeout for deterministic testing."
+)]
+pub(crate) async fn dispatch_spawn_subagent_with_timeout(
+    storage: &Arc<StorageHandle>,
+    services: &StreamServices,
+    parent_catalog: &ActiveToolCatalog,
+    helper: &HelperContext<'_>,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    thread_id: &str,
+    run_id: &str,
+    args: &Value,
+    timeout: Duration,
+) -> BistreResult<ToolExecutionOutput> {
     let task = args
         .get("task")
         .and_then(Value::as_str)
@@ -359,7 +388,7 @@ pub(crate) async fn dispatch_spawn_subagent(
         Ok(final_text)
     };
 
-    let raw_summary = match tokio::time::timeout(SUBAGENT_TIMEOUT, fut).await {
+    let raw_summary = match tokio::time::timeout(timeout, fut).await {
         Ok(Ok(text)) => text,
         Ok(Err(err)) => return Err(err),
         Err(_) => {
