@@ -9141,6 +9141,13 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "settings.storage.active_runs_notice": {
+      "message": "Unavailable while active chats are replying.",
+      "context": "Inline notice below Storage database actions explaining why Restore and Clean unused are disabled during active runs",
+      "tone": "diagnostic",
+      "max_chars": 100,
+      "placeholders": {}
+    },
     "settings.storage.backup_db": {
       "message": "Backup database...",
       "context": "Button invoking WAL-safe VACUUM INTO backup",

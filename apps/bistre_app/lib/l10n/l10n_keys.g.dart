@@ -1238,6 +1238,7 @@ enum L10nKey {
   settingsSleepUnattendedPolicy('settings.sleep.unattended_policy'),
   settingsSleepWindowsBattery('settings.sleep.windows_battery'),
   settingsSleepWindowsBatteryDesc('settings.sleep.windows_battery_desc'),
+  settingsStorageActiveRunsNotice('settings.storage.active_runs_notice'),
   settingsStorageAppLogClear('settings.storage.app_log_clear'),
   settingsStorageAppLogClearConfirm('settings.storage.app_log_clear_confirm'),
   settingsStorageAppLogCopy('settings.storage.app_log_copy'),

@@ -289,25 +289,40 @@ class SettingsNoticeBox extends StatelessWidget {
     this.message,
     this.child,
     this.isError = false,
+    this.flat = false,
   }) : assert(message != null || child != null);
 
   final String? message;
   final Widget? child;
-  final bool isError;
+  final bool isError, flat;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final accent = isError ? theme.statusErr : theme.statusWarn;
+    final body = child ?? InkText.caption(message!, color: accent);
     return Semantics(
       liveRegion: true,
-      child: bistrePanel(
-        theme.bgSurface,
-        radius: BistreRadius.card,
-        border: accent.withValues(alpha: isError ? 0.45 : 0.55),
-        padding: EdgeInsetsDirectional.all(isError ? 12 : 10),
-        child: child ?? InkText.caption(message!, color: accent),
-      ),
+      child: flat
+          ? ColoredBox(
+              color: theme.reducedEffects
+                  ? theme.bgSurface
+                  : Color.alphaBlend(
+                      accent.withValues(alpha: theme.isDark ? 0.14 : 0.08),
+                      theme.bgElevated,
+                    ),
+              child: BistreSpacing.xy(
+                BistreSpacing.s16,
+                BistreSpacing.s12,
+              ).pad(body),
+            )
+          : bistrePanel(
+              theme.bgSurface,
+              radius: BistreRadius.card,
+              border: accent.withValues(alpha: isError ? 0.45 : 0.55),
+              padding: EdgeInsetsDirectional.all(isError ? 12 : 10),
+              child: body,
+            ),
     );
   }
 }

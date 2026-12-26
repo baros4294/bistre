@@ -5,6 +5,7 @@ import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/settings/agent/mcp_registry_browser.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
+import 'package:bistre_app/features/settings/providers/provider_api_keys_section.dart';
 import 'package:bistre_app/features/settings/providers/provider_model_config_row.dart';
 import 'package:bistre_app/features/settings/shell/settings_helpers.dart';
 import 'package:bistre_app/features/settings/shell/settings_rows.dart';
@@ -582,4 +583,162 @@ void main() {
       expect(gw.callsTo('cleanUnusedStorageFiles'), hasLength(1));
     });
   });
+
+  testWidgets('StorageDatabaseActions shows active-run hint only during runs', (
+    t,
+  ) async {
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    await withShell(t, gw: gw, (s) async {
+      await openSettingsTab(
+        t,
+        s.controller,
+        SettingsTab.data,
+        sectionKey: 'storage',
+      );
+      final actions = find.byType(StorageDatabaseActions);
+      await scrollSettingsTo(t, actions);
+      final hint = find.descendant(
+        of: actions,
+        matching: find.text(s.t(L10nKey.settingsStorageActiveRunsNotice)),
+      );
+      expect(hint, findsNothing);
+
+      gw.emit(const RunStartedEvent(threadId: 't-run', nodeId: 'n-run'));
+      await t.pump();
+      await t.pump();
+      expect(hint, findsOneWidget);
+      expect(
+        t
+            .widget<EngravedButton>(find.byKey(const Key('storage.restore')))
+            .onPressed,
+        isNull,
+      );
+
+      gw.emit(
+        const RunFinishedEvent(
+          threadId: 't-run',
+          nodeId: 'n-run',
+          cancelled: false,
+        ),
+      );
+      await t.pump();
+      await t.pump();
+      expect(hint, findsNothing);
+    });
+  });
+
+  testWidgets(
+    'Providers API keys, Updates banner, and Storage file manager avoid nested bordered cards',
+    (t) async {
+      final gw =
+          wireOtaCheckGateway(
+              check: const EngineUpdateCheck(
+                currentVersion: '0.0.0-dev',
+                latestVersion: '0.1.0',
+                updateAvailable: true,
+                track: 'stable',
+                ownershipMode: 'self_managed',
+                signatureVerified: true,
+                activeRunsBlocking: false,
+                releaseNotes: 'Flat banner update.',
+                downloadUrl: 'https://releases.bistre.dev/stable/bistre.tar.gz',
+                sha256Hex: 'deadbeef',
+                downloadSizeBytes: 1024,
+                checkedAtMs: 1700000000000,
+              ),
+            )
+            ..on<List<String>>(
+              'getProviderApiKeys',
+              (_) => ['sk-key-1111', 'sk-key-2222'],
+            )
+            ..on<List<EngineStorageFileEntry>>(
+              'listStorageFiles',
+              (_) => const [
+                EngineStorageFileEntry(
+                  relPath: 'attachments/a.txt',
+                  category: 'attachment',
+                  sizeBytes: 512,
+                  modifiedMs: 1700000000000,
+                  deletable: true,
+                ),
+                EngineStorageFileEntry(
+                  relPath: 'attachments/b.txt',
+                  category: 'attachment',
+                  sizeBytes: 1024,
+                  modifiedMs: 1700000000000,
+                  deletable: true,
+                ),
+              ],
+            );
+
+      bool hasCardBorder(Widget w) =>
+          w is DecoratedBox &&
+          w.decoration is BoxDecoration &&
+          (w.decoration as BoxDecoration).border != null &&
+          (w.decoration as BoxDecoration).borderRadius != null;
+
+      await withShell(t, gw: gw, (s) async {
+        await openSettingsTab(t, s.controller, SettingsTab.providers);
+        final vault = find.byType(ProviderApiKeyVaultCard);
+        expect(vault, findsOneWidget);
+        final vaultClip = find.descendant(
+          of: vault,
+          matching: find.byType(ClipRRect),
+        );
+        expect(
+          find.descendant(of: vaultClip, matching: find.byType(FolioDivider)),
+          findsNWidgets(2),
+        );
+        expect(
+          find.descendant(of: vaultClip, matching: find.byType(FolioSurface)),
+          findsNothing,
+        );
+        final firstKeyText = find.textContaining('sk-k');
+        expect(
+          find.ancestor(
+            of: firstKeyText.first,
+            matching: find.byWidgetPredicate(hasCardBorder),
+          ),
+          findsOneWidget, // only the outer BistreSettingsSection FolioSurface
+        );
+
+        await s.controller.checkForUpdates();
+        await t.pump();
+        await openSettingsTab(
+          t,
+          s.controller,
+          SettingsTab.data,
+          sectionKey: 'updates',
+        );
+        final updateTitle = find.text(
+          s.l10n.t(L10nKey.settingsOtaUpdateAvailable, {'version': '0.1.0'}),
+        );
+        expect(updateTitle, findsOneWidget);
+        expect(
+          find.ancestor(
+            of: updateTitle,
+            matching: find.byWidgetPredicate(hasCardBorder),
+          ),
+          findsOneWidget, // only the outer BistreSettingsSection FolioSurface
+        );
+
+        await openSettingsTab(
+          t,
+          s.controller,
+          SettingsTab.data,
+          sectionKey: 'storage',
+        );
+        final fileMgr = find.byType(StorageFileManagerRow);
+        await scrollSettingsTo(t, fileMgr);
+        expect(
+          find.descendant(of: fileMgr, matching: find.byType(FolioSurface)),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: fileMgr, matching: find.byType(FolioDivider)),
+          findsOneWidget,
+        );
+      });
+    },
+  );
 }
