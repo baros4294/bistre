@@ -974,6 +974,61 @@ struct AppPassResult {
     idle_daemon_mem: Option<ProcessMemory>,
 }
 
+/// Returns `true` when `dri_dir` (normally `/dev/dri`) contains a hardware DRM render node
+/// (`renderD*`). Headless Linux CI runners under `xvfb-run` lack `/dev/dri/renderD*` and
+/// fall back to Mesa `llvmpipe` software GL.
+pub fn linux_has_drm_render_node(dri_dir: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(dri_dir) else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        if entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.starts_with("renderD"))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Builds child environment variables for launching the release desktop app in `bistre-tool perf`.
+///
+/// On headless Linux runners lacking a hardware DRM render node (`/dev/dri/renderD*`), Mesa
+/// `llvmpipe` compiles OpenGL shaders in-process via `libLLVM` and allocates CPU-side software
+/// framebuffers, inflating `VmRSS`/`RssAnon` by ~140-200 MiB that does not exist on hardware GPUs.
+/// Setting `GALLIUM_NOOP=1` (when neither `GALLIUM_NOOP` nor an explicit `BISTRE_IMPELLER=on`
+/// override is set) isolates real Flutter/Dart/Skia/GTK/FFI process memory from software-GL
+/// emulation while leaving hardware-GPU Linux desktops and Windows untouched.
+pub fn build_release_app_env(
+    platform: TargetPlatform,
+    data_dir: &str,
+    probe_file: &str,
+    has_drm_render_node: bool,
+    gallium_noop_override: Option<&str>,
+    impeller_override: Option<&str>,
+) -> Vec<(&'static str, String)> {
+    let mut env = vec![
+        ("BISTRE_DATA_DIR", data_dir.to_owned()),
+        ("BISTRE_PERF_PROBE", probe_file.to_owned()),
+    ];
+    let explicit_impeller_on = impeller_override.is_some_and(|v| {
+        matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "on" | "yes"
+        )
+    });
+    if platform == TargetPlatform::Linux
+        && !has_drm_render_node
+        && gallium_noop_override.is_none()
+        && !explicit_impeller_on
+    {
+        env.push(("GALLIUM_NOOP", "1".to_owned()));
+    }
+    env
+}
+
 fn run_app_pass(
     app_path: &Path,
     data_dir: &Path,
@@ -984,14 +1039,26 @@ fn run_app_pass(
 ) -> Result<AppPassResult, String> {
     let data_str = data_dir.to_string_lossy().into_owned();
     let probe_str = probe_file.to_string_lossy().into_owned();
-    let mut child = spawn_piped(
-        app_path,
-        &[],
-        &[
-            ("BISTRE_DATA_DIR", &data_str),
-            ("BISTRE_PERF_PROBE", &probe_str),
-        ],
-    )?;
+    let has_drm =
+        platform == TargetPlatform::Linux && linux_has_drm_render_node(Path::new("/dev/dri"));
+    let gallium_noop = match std::env::var("GALLIUM_NOOP") {
+        Ok(val) => Some(val),
+        Err(_) => None,
+    };
+    let impeller = match std::env::var("BISTRE_IMPELLER") {
+        Ok(val) => Some(val),
+        Err(_) => None,
+    };
+    let env_owned = build_release_app_env(
+        platform,
+        &data_str,
+        &probe_str,
+        has_drm,
+        gallium_noop.as_deref(),
+        impeller.as_deref(),
+    );
+    let env_refs: Vec<(&str, &str)> = env_owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let mut child = spawn_piped(app_path, &[], &env_refs)?;
     let pid = child.id();
     let rx = spawn_pipe_collectors(&mut child);
     let deadline = Instant::now() + Duration::from_secs(PROBE_TIMEOUT_SECS);
