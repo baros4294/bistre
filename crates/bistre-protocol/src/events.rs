@@ -187,24 +187,58 @@ pub const IPC_PROTOCOL_VERSION: u32 = 2;
 
 /// One call from `LocalIpcEngine` to `bistre-daemon`: an `EngineClient` method by name, with its
 /// arguments as a JSON array in parameter order.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DaemonRpcRequest {
     #[serde(default)]
     pub protocol_version: u32,
     pub request_id: u64,
     pub method: String,
-    pub params: serde_json::Value,
+    #[serde(default)]
+    pub params: Box<serde_json::value::RawValue>,
 }
 
+impl PartialEq for DaemonRpcRequest {
+    fn eq(&self, other: &Self) -> bool {
+        self.protocol_version == other.protocol_version
+            && self.request_id == other.request_id
+            && self.method == other.method
+            && self.params.get() == other.params.get()
+    }
+}
+
+impl Eq for DaemonRpcRequest {}
+
 /// The daemon's answer to one [`DaemonRpcRequest`]: the method's value, or its error.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DaemonRpcResponse {
     #[serde(default)]
     pub protocol_version: u32,
     pub request_id: u64,
-    pub payload: serde_json::Value,
+    #[serde(default)]
+    pub payload: Box<serde_json::value::RawValue>,
     pub error: Option<BistreError>,
 }
+
+impl DaemonRpcResponse {
+    /// Returns the raw JSON payload string, propagating any RPC error.
+    pub fn into_payload_json(self) -> crate::BistreResult<String> {
+        if let Some(err) = self.error {
+            return Err(err);
+        }
+        Ok(self.payload.get().to_owned())
+    }
+}
+
+impl PartialEq for DaemonRpcResponse {
+    fn eq(&self, other: &Self) -> bool {
+        self.protocol_version == other.protocol_version
+            && self.request_id == other.request_id
+            && self.payload.get() == other.payload.get()
+            && self.error == other.error
+    }
+}
+
+impl Eq for DaemonRpcResponse {}
 
 /// One frame of the daemon's event stream. `daemon_epoch` identifies the daemon process instance
 /// monotonically across restarts; `cursor` is the durable event log position the app has seen

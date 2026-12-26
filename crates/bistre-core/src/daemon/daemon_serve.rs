@@ -160,11 +160,15 @@ pub async fn serve_ipc_connection_with_shutdown<S>(
         return;
     }
     if request.method == SUBSCRIBE_EVENTS {
-        handle_subscribe_rpc(engine, stream, request.params, apps, shutdown_rx).await;
+        handle_subscribe_rpc(engine, stream, &request.params, apps, shutdown_rx).await;
         return;
     }
     if request.method == IPC_MUX_OPEN {
-        let ack = ok_response(request_id, serde_json::Value::Bool(true));
+        let ack = ok_response(
+            request_id,
+            serde_json::value::RawValue::from_string("true".to_owned())
+                .unwrap_or_else(|_| Box::default()),
+        );
         if write_ipc_frame(&mut stream, &ack).await.is_ok() {
             serve_multiplexed_unary(engine, stream, apps, shutdown_trigger, shutdown_rx).await;
         }
@@ -194,7 +198,7 @@ fn spawn_unary_future<'a>(
                 .await
             {
                 Some(res) => res,
-                None => dispatch_engine_rpc(engine, &request.method, request.params).await,
+                None => dispatch_engine_rpc(engine, &request.method, &request.params).await,
             };
         let response = match dispatched {
             Ok(payload) => ok_response(request_id, payload),
@@ -289,20 +293,29 @@ async fn serve_multiplexed_unary<S>(
     }
 }
 
+#[derive(serde::Serialize)]
+struct VersionProbePayload<'a> {
+    protocol_version: u32,
+    core_version: &'a str,
+    health: Option<bistre_protocol::AppHealthSnapshot>,
+}
+
 async fn handle_version_probe_rpc<S>(engine: &dyn EngineClient, stream: &mut S, request_id: u64)
 where
     S: AsyncWrite + Unpin + Send,
 {
     let health =
         crate::events::ok_or_debug(engine.health().await, "version probe health fetch failed");
+    let payload = serde_json::value::to_raw_value(&VersionProbePayload {
+        protocol_version: IPC_PROTOCOL_VERSION,
+        core_version: env!("CARGO_PKG_VERSION"),
+        health,
+    })
+    .unwrap_or_else(|_| Box::default());
     let resp = DaemonRpcResponse {
         protocol_version: IPC_PROTOCOL_VERSION,
         request_id,
-        payload: serde_json::json!({
-            "protocol_version": IPC_PROTOCOL_VERSION,
-            "core_version": env!("CARGO_PKG_VERSION"),
-            "health": health,
-        }),
+        payload,
         error: None,
     };
     if let Err(err) = write_ipc_frame(stream, &resp).await {
@@ -324,7 +337,11 @@ async fn handle_shutdown_rpc<S>(
     {
         tracing::debug!(%err, "daemon shutdown receiver already dropped");
     }
-    let resp = ok_response(request_id, serde_json::json!({ "shutting_down": true }));
+    let resp = ok_response(
+        request_id,
+        serde_json::value::RawValue::from_string(r#"{"shutting_down":true}"#.to_owned())
+            .unwrap_or_else(|_| Box::default()),
+    );
     if let Err(err) = write_ipc_frame(stream, &resp).await {
         crate::events::debug_err(&err, "shutdown RPC client disconnected early");
     }
@@ -376,7 +393,7 @@ where
     true
 }
 
-fn ok_response(request_id: u64, payload: serde_json::Value) -> DaemonRpcResponse {
+fn ok_response(request_id: u64, payload: Box<serde_json::value::RawValue>) -> DaemonRpcResponse {
     DaemonRpcResponse {
         protocol_version: IPC_PROTOCOL_VERSION,
         request_id,
@@ -389,7 +406,7 @@ fn error_response(request_id: u64, err: BistreError) -> DaemonRpcResponse {
     DaemonRpcResponse {
         protocol_version: IPC_PROTOCOL_VERSION,
         request_id,
-        payload: serde_json::Value::Null,
+        payload: Box::default(),
         error: Some(err),
     }
 }

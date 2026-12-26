@@ -5,6 +5,7 @@
 //! resource reads. Every untrusted resolved payload is wrapped with `wrap_untrusted`.
 
 use std::path::{Path, PathBuf};
+#[cfg(feature = "desktop-host")]
 use std::time::Duration;
 
 use bistre_protocol::{
@@ -14,12 +15,14 @@ use bistre_protocol::{
 use bistre_storage::StorageHandle;
 
 use crate::agent_context::{resolve_workspace_path, workspace_roots_for};
+#[cfg(feature = "desktop-host")]
 use crate::process_util::{no_window_command, run_bounded};
 use crate::tools::secret_paths::{is_forbidden_secret_path, read_workspace_file_confined};
 use crate::tools::untrusted::wrap_untrusted;
 
 pub(crate) const MAX_RESOLVED_BYTES: usize = 32 * 1024;
 pub(crate) const MAX_MENTIONS_PER_CALL: usize = 16;
+#[cfg(feature = "desktop-host")]
 const DIFF_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Resolves a batch of `@` context mentions for `thread_id`.
@@ -245,31 +248,43 @@ async fn run_single_root_diff(
     }
 }
 
+#[cfg(not(feature = "desktop-host"))]
+async fn run_git_diff_stdout(
+    _root: &Path,
+    _staged: bool,
+    _path_arg: Option<&str>,
+) -> Result<String, String> {
+    std::future::ready(Err("desktop_host_required".to_owned())).await
+}
+
+#[cfg(feature = "desktop-host")]
 async fn run_git_diff_stdout(
     root: &Path,
     staged: bool,
     path_arg: Option<&str>,
 ) -> Result<String, String> {
-    let mut cmd = no_window_command("git");
-    cmd.current_dir(root);
-    cmd.arg("diff");
-    cmd.arg("--no-color");
-    if staged {
-        cmd.arg("--cached");
-    } else if let Some(path) = path_arg
-        && !path.is_empty()
-        && !path.starts_with('-')
     {
-        cmd.arg("--");
-        cmd.arg(path);
+        let mut cmd = no_window_command("git");
+        cmd.current_dir(root);
+        cmd.arg("diff");
+        cmd.arg("--no-color");
+        if staged {
+            cmd.arg("--cached");
+        } else if let Some(path) = path_arg
+            && !path.is_empty()
+            && !path.starts_with('-')
+        {
+            cmd.arg("--");
+            cmd.arg(path);
+        }
+        run_bounded(cmd, DIFF_TIMEOUT)
+            .await
+            .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
+            .map_err(|err| {
+                err.detail_code
+                    .unwrap_or_else(|| err.key.as_key().to_owned())
+            })
     }
-    run_bounded(cmd, DIFF_TIMEOUT)
-        .await
-        .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
-        .map_err(|err| {
-            err.detail_code
-                .unwrap_or_else(|| err.key.as_key().to_owned())
-        })
 }
 
 fn build_diff_item(clean: &str, body: &str) -> ResolvedContextItem {

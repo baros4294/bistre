@@ -101,7 +101,8 @@ pub(crate) async fn search_registry(
 /// Parses one registry response; a body that is not the registry's shape is an error.
 pub(crate) fn parse_registry_page(body: &[u8]) -> BistreResult<McpRegistryPage> {
     let bad = || crate::tool_spill::err_mcp("mcp_registry");
-    let root: Value = serde_json::from_slice(body).map_err(|_| bad())?;
+    let text = std::str::from_utf8(body).map_err(|_| bad())?;
+    let root: Value = serde_json::from_str(text).map_err(|_| bad())?;
     let servers = root
         .get("servers")
         .and_then(Value::as_array)

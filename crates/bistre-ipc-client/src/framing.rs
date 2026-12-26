@@ -236,7 +236,9 @@ where
         }
         header = read_frame_header(reader).await?;
     }
-    serde_json::from_slice::<T>(&buf)
+    let text = std::str::from_utf8(&buf)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_decode"))?;
+    serde_json::from_str::<T>(text)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_decode"))
 }
 

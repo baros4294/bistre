@@ -290,7 +290,7 @@ pub async fn probe_daemon_alive(endpoint: &str) -> bool {
         protocol_version: IPC_PROTOCOL_VERSION,
         request_id: 1,
         method: "health".to_owned(),
-        params: serde_json::Value::Null,
+        params: Box::default(),
     };
     send_daemon_rpc_probe(endpoint, req, IPC_FRAME_TIMEOUT)
         .await
@@ -305,7 +305,7 @@ pub async fn request_daemon_shutdown(endpoint: &str) -> BistreResult<()> {
         protocol_version: IPC_PROTOCOL_VERSION,
         request_id: 0,
         method: DAEMON_SHUTDOWN.to_owned(),
-        params: serde_json::Value::Null,
+        params: Box::default(),
     };
     let resp = send_daemon_rpc(endpoint, req, IPC_FRAME_TIMEOUT).await?;
     if let Some(err) = resp.error {

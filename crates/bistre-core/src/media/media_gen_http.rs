@@ -111,7 +111,14 @@ async fn parse_json_response(resp: HttpResponse) -> BistreResult<Value> {
         };
         return Err(fail(DiagnosticKey::ProviderRequestFailed, detail));
     }
-    serde_json::from_slice(&bytes).map_err(|err| {
+    let text = std::str::from_utf8(&bytes).map_err(|err| {
+        tracing::debug!(%err, "media reply is not UTF-8");
+        fail(
+            DiagnosticKey::ProviderRequestFailed,
+            "media_reply_unreadable",
+        )
+    })?;
+    serde_json::from_str(text).map_err(|err| {
         tracing::debug!(%err, "media reply is not JSON");
         fail(
             DiagnosticKey::ProviderRequestFailed,

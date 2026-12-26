@@ -26,9 +26,18 @@ use crate::{
     StorageStats, SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch, ThreadSummary,
     TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast,
     catalog::prompts::EnginePromptClient, catalog::settings_projection::EngineSettingsClient,
-    engine::render_projection::EngineRenderClient, hooks, mcp, ota_install, skills,
+    engine::render_projection::EngineRenderClient, hooks, mcp, skills,
     tools::engine_ops::EngineRewindClient,
 };
+
+/// What happens after core hands an update over.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct StagedInstall {
+    pub version: String,
+    /// Android: the verified APK the app hands to the system installer. Empty on desktop,
+    /// where core already started the installer and the app quits.
+    pub android_apk_path: String,
+}
 
 /// Unified engine boundary implemented by:
 /// - `InProcessEngine` (Android embedded & desktop direct mode)
@@ -122,7 +131,7 @@ macro_rules! with_engine_rpc_table {
             Work Mutating fn stage_update(expected_version: String) -> String;
             Work Mutating fn reinstall_update(expected_version: String) -> String;
             Reply Idempotent fn pending_update_version() -> Option<String>;
-            Work Mutating fn install_staged_update() -> ota_install::StagedInstall;
+            Work Mutating fn install_staged_update() -> crate::engine_client::StagedInstall;
             Reply Mutating fn cancel_active_run(thread_id: String) -> bool;
             Reply Mutating fn retry_run_now(thread_id: String) -> bool;
             Reply Idempotent fn list_nodes(thread_id: String) -> Vec<NodeRecord>;

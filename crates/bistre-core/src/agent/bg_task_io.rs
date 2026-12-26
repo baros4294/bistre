@@ -1,24 +1,29 @@
 //! Stream capture, bounded ring-buffer accumulation, overflow-log spilling, and confined log
 //! reads for background shell tasks.
 
+use std::{path::Path, time::Duration};
+#[cfg(feature = "desktop-host")]
 use std::{
-    path::Path,
     sync::atomic::{AtomicBool, Ordering},
     sync::{Arc, Mutex},
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 use bistre_crypto::fs_confinement::{ConfinedOpen, normalize_windows_verbatim, open_confined};
+use bistre_protocol::BackgroundTaskRecord;
+#[cfg(feature = "desktop-host")]
 use bistre_protocol::{
-    BackgroundTaskRecord, BackgroundTaskStatus, BistreError, DiagnosticKey, EngineEvent,
-    ToolRiskTier, lock_or_recover,
+    BackgroundTaskStatus, BistreError, DiagnosticKey, EngineEvent, ToolRiskTier, lock_or_recover,
 };
+#[cfg(feature = "desktop-host")]
 use bistre_storage::StorageHandle;
+#[cfg(feature = "desktop-host")]
 use tokio::{
     io::AsyncReadExt as _,
     sync::{broadcast, mpsc},
 };
 
+#[cfg(feature = "desktop-host")]
 use crate::{
     events::{emit, note_write},
     tools::ToolExecutionOutput,
@@ -29,14 +34,17 @@ pub(crate) const MAX_TAIL_BYTES: usize = 16 * 1024;
 /// Maximum total bytes captured to the task's overflow log file on disk.
 pub(crate) const MAX_LOG_FILE_BYTES: usize = 2 * 1024 * 1024;
 /// Minimum interval between progress broadcasts while a background task streams output.
+#[cfg(feature = "desktop-host")]
 const PROGRESS_THROTTLE: Duration = Duration::from_millis(500);
 
+#[cfg(feature = "desktop-host")]
 pub(crate) struct OutputAccumulator {
     pub(crate) full_log: Vec<u8>,
     pub(crate) ring: String,
     last_broadcast: Instant,
 }
 
+#[cfg(feature = "desktop-host")]
 impl OutputAccumulator {
     pub(crate) fn new() -> Self {
         Self {
@@ -84,6 +92,7 @@ impl OutputAccumulator {
     }
 }
 
+#[cfg(feature = "desktop-host")]
 pub(crate) async fn spill_overflow_log(
     full_log: Vec<u8>,
     promoted: bool,
@@ -104,6 +113,7 @@ pub(crate) async fn spill_overflow_log(
 
 /// Captures up to [`MAX_LOG_FILE_BYTES`] from a child pipe and then drains remaining output to
 /// sink without closing the pipe so chatty children never die from spurious `SIGPIPE`.
+#[cfg(feature = "desktop-host")]
 pub(crate) async fn pump_pipe<R: tokio::io::AsyncRead + Unpin>(
     mut reader: Option<R>,
     tx: mpsc::Sender<Vec<u8>>,
@@ -168,6 +178,7 @@ pub(crate) fn tail_utf8(text: &str, max_bytes: usize) -> String {
     text.get(start..).unwrap_or_default().to_owned()
 }
 
+#[cfg(feature = "desktop-host")]
 pub(crate) fn compact_label(command: &str) -> String {
     let single = command.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut label: String = single.chars().take(64).collect();
@@ -204,6 +215,7 @@ pub(crate) fn format_task_status(rec: &BackgroundTaskRecord) -> String {
     )
 }
 
+#[cfg(feature = "desktop-host")]
 fn shell_output(
     ok: bool,
     summary: String,
@@ -220,6 +232,7 @@ fn shell_output(
     .with_duration(started)
 }
 
+#[cfg(feature = "desktop-host")]
 pub(crate) fn format_background_handle_output(
     task_id: &str,
     clean_label: &str,
@@ -244,6 +257,7 @@ pub(crate) fn format_background_handle_output(
     shell_output(true, format!("background: {clean_label}"), msg, started)
 }
 
+#[cfg(feature = "desktop-host")]
 pub(crate) fn format_sync_shell_output(
     rec: BackgroundTaskRecord,
     clean_label: &str,

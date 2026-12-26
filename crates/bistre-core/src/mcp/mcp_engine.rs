@@ -286,6 +286,7 @@ pub(crate) fn reconcile_mcp_servers_after_import(
     vault: &LocalSecretVault,
     transport: &McpHttpTransport,
 ) -> BistreResult<()> {
+    #[cfg(feature = "desktop-host")]
     drop(crate::mcp_stdio::start_close_all_stdio_sessions());
     crate::mcp_listen::stop_all();
     let kept_eras: HashSet<String> = next.iter().map(http_era_key).collect();
@@ -304,6 +305,7 @@ pub(crate) fn prepare_mcp_servers_kv_write(
     transport: &McpHttpTransport,
     next_raw: String,
 ) -> BistreResult<String> {
+    #[cfg(feature = "desktop-host")]
     drop(crate::mcp_stdio::start_close_all_stdio_sessions());
     crate::mcp_listen::stop_all();
     let previous = read_stored_servers(storage);
@@ -357,6 +359,7 @@ pub(crate) fn set_mcp_env_var(
             serde_json::to_string(&servers).map_err(|_| err_internal("serialize_mcp_servers"))?;
         storage.set_kv_meta("agent.mcp_servers".to_owned(), encoded)?;
     }
+    #[cfg(feature = "desktop-host")]
     crate::mcp_stdio::close_stdio_session(server_id);
     Ok(updated_keys)
 }

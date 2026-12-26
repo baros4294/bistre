@@ -112,18 +112,23 @@ impl EventStreamCursor {
     /// Encodes an optional resume cursor for `subscribe_events` IPC params while keeping
     /// index `0` as the cursor `u64` for backward compatibility.
     #[must_use]
-    pub fn encode_subscribe_params(after: Option<Self>) -> serde_json::Value {
-        match after {
-            Some(c) => serde_json::json!([c.cursor, c.epoch]),
-            None => serde_json::json!([null]),
-        }
+    pub fn encode_subscribe_params(after: Option<Self>) -> Box<serde_json::value::RawValue> {
+        let json = match after {
+            Some(c) => format!("[{},{}]", c.cursor, c.epoch),
+            None => "[null]".to_owned(),
+        };
+        serde_json::value::RawValue::from_string(json).unwrap_or_else(|_| Box::default())
     }
 
     /// Decodes `subscribe_events` IPC params accepting `[null]`, `[cursor]`, `[cursor, epoch]`,
     /// or `[EventStreamCursor]`.
-    pub fn decode_subscribe_params(params: &serde_json::Value) -> BistreResult<Option<Self>> {
+    pub fn decode_subscribe_params(
+        params: &serde_json::value::RawValue,
+    ) -> BistreResult<Option<Self>> {
         let invalid = || BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_params");
-        let Some(arr) = params.as_array() else {
+        let parsed: serde_json::Value =
+            serde_json::from_str(params.get()).map_err(|_| invalid())?;
+        let Some(arr) = parsed.as_array() else {
             return Err(invalid());
         };
         match arr.as_slice() {
@@ -186,12 +191,16 @@ mod tests {
             EventStreamCursor::decode_subscribe_params(&encoded),
             Ok(tracked)
         );
+        let null_raw = serde_json::value::RawValue::from_string("[null]".to_owned())
+            .unwrap_or_else(|_| Box::default());
+        let seven_raw = serde_json::value::RawValue::from_string("[7]".to_owned())
+            .unwrap_or_else(|_| Box::default());
         assert_eq!(
-            EventStreamCursor::decode_subscribe_params(&serde_json::json!([null])),
+            EventStreamCursor::decode_subscribe_params(&null_raw),
             Ok(None)
         );
         assert_eq!(
-            EventStreamCursor::decode_subscribe_params(&serde_json::json!([7])),
+            EventStreamCursor::decode_subscribe_params(&seven_raw),
             Ok(Some(EventStreamCursor::new(0, 7)))
         );
     }

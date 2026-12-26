@@ -6,6 +6,7 @@
 //! - Stores API keys strictly in node-local `SecretVault` (Windows DPAPI / OS vault), never plaintext SQLite.
 //! - Streams real responses over pure `rustls` + `hyper` across Big 3 + Custom dialects (Spec 02).
 
+#[cfg(feature = "desktop-host")]
 use crate::tool_spill::err_ota_integrity;
 pub(crate) mod agent;
 pub(crate) mod catalog;
@@ -14,6 +15,7 @@ pub(crate) mod daemon;
 pub(crate) mod engine;
 pub mod mcp;
 pub(crate) mod media;
+#[cfg(feature = "desktop-host")]
 pub(crate) mod ota;
 pub(crate) mod platform;
 pub(crate) mod providers;
@@ -23,17 +25,22 @@ pub(crate) mod tools;
 
 pub use agent::agent_tools::ToolPermission;
 pub use agent::bg_tasks::BackgroundTaskManager;
+#[cfg(feature = "desktop-host")]
+pub use agent::cron;
 pub use agent::reactive_wakeup::dispatch_task_control;
-pub use agent::{cron, goal, hooks, shell_exec};
+pub use agent::{goal, hooks, shell_exec};
 pub use catalog::utility;
 pub use context::replay_policy;
 pub use daemon::power;
 #[cfg(feature = "desktop-ipc")]
 pub use daemon::{daemon_launch, daemon_serve, ipc_client};
 pub use media::{attachments, remote_cleanup};
+#[cfg(feature = "desktop-host")]
 #[doc(hidden)]
 pub use ota::release_cli::run_ota_manifest_cli;
-pub use platform::{data_wipe, desktop_helpers, net, process_util, url_parse, vault_key};
+#[cfg(feature = "desktop-host")]
+pub use platform::desktop_helpers;
+pub use platform::{data_wipe, net, process_util, url_parse, vault_key};
 pub use providers::{credentials, privacy_policy};
 pub use tools::{
     ToolExecutionOutput, classify_tool_risk, rules, secret_paths, skills, tool_glob, tool_grep,
@@ -56,11 +63,14 @@ pub(crate) use engine::{
     chat_extras, durability, engine_client, engine_grounding, engine_rpc, engine_runs, events,
     run_commit, wallet,
 };
-pub(crate) use mcp::{mcp_era, mcp_listen, mcp_refresh, mcp_registry, mcp_stdio, mcp_tasks};
+#[cfg(feature = "desktop-host")]
+pub(crate) use mcp::mcp_stdio;
+pub(crate) use mcp::{mcp_era, mcp_listen, mcp_refresh, mcp_registry, mcp_tasks};
 pub(crate) use media::{
     attachment_upload, chat_files, live_voice, media_fallback, media_gen, media_jobs, media_pick,
     media_wire, mime_sniff, office_text, voice,
 };
+#[cfg(feature = "desktop-host")]
 pub(crate) use ota::{ota_install, ota_manifest};
 pub(crate) use platform::{diag_log, forensic_cleanup, http_clients, ssrf, storage_files};
 pub(crate) use providers::{
@@ -166,6 +176,7 @@ pub struct InProcessEngine {
     vault: Arc<LocalSecretVault>,
     http: http_clients::SwappableHttpPool,
     /// Update feeds and artifacts (`http_clients::ota_client`); never carries credentials.
+    #[cfg(feature = "desktop-host")]
     ota_http: http_clients::SwappableHttpPool,
     /// Hardened transport for every model-directed fetch (never the provider client).
     web: ssrf::PublicWebTransport,
@@ -202,13 +213,16 @@ pub struct InProcessEngine {
     run_done: Arc<Mutex<HashMap<String, tokio::sync::watch::Receiver<bool>>>>,
     /// The last signature-verified OTA manifest; `stage_update` acts only on this, never on
     /// fields round-tripped through the UI.
+    #[cfg(feature = "desktop-host")]
     verified_update: Arc<Mutex<Option<ota::VerifiedManifest>>>,
     /// Every spawned run; shutdown cancels and drains them before closing storage.
     run_tasks: Arc<Mutex<tokio::task::JoinSet<()>>>,
     /// Release key override (tests only); unset uses `ota::OFFICIAL_RELEASE_PUBKEY_B64`.
+    #[cfg(feature = "desktop-host")]
     ota_release_key: std::sync::OnceLock<String>,
     /// Package kind override (tests only, so a check reads the same asset on every host);
     /// unset uses `OtaTarget::current`.
+    #[cfg(feature = "desktop-host")]
     ota_target: std::sync::OnceLock<Option<ota_manifest::OtaTarget>>,
     /// Active bidirectional Live Voice WebSocket sessions.
     live_voice: Arc<voice::LiveVoiceManager>,
@@ -327,6 +341,7 @@ impl InProcessEngine {
             events_tx.clone(),
         ));
         let http = engine::engine_queries::init_http_lock(preseeded_http);
+        #[cfg(feature = "desktop-host")]
         let ota_http =
             http_clients::SwappableHttpPool::with_optional_client(None, http_clients::ota_client);
         record_slow_cold_start("engine_open", started.elapsed().as_millis());
@@ -335,6 +350,7 @@ impl InProcessEngine {
             storage,
             vault,
             http,
+            #[cfg(feature = "desktop-host")]
             ota_http,
             mcp_http: mcp::McpHttpTransport::with_public(web.clone()),
             web,
@@ -355,9 +371,12 @@ impl InProcessEngine {
             update_handed_over: Arc::new(AtomicBool::new(false)),
             cancellations: Arc::new(Mutex::new(HashMap::new())),
             run_done: Arc::new(Mutex::new(HashMap::new())),
+            #[cfg(feature = "desktop-host")]
             verified_update: Arc::new(Mutex::new(None)),
             run_tasks: Arc::new(Mutex::new(tokio::task::JoinSet::new())),
+            #[cfg(feature = "desktop-host")]
             ota_release_key: std::sync::OnceLock::new(),
+            #[cfg(feature = "desktop-host")]
             ota_target: std::sync::OnceLock::new(),
             live_voice: Arc::new(voice::LiveVoiceManager::new()),
             host_actions: Arc::new(computer_use::HostActionBroker::new()),
@@ -673,6 +692,7 @@ impl InProcessEngine {
         (done_tx, cancel_flag, wake, power_lease)
     }
 
+    #[cfg(feature = "desktop-host")]
     pub(crate) async fn stage_verified_update(
         &self,
         expected_version: String,

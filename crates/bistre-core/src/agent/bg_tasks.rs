@@ -8,47 +8,56 @@
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::AtomicBool,
     sync::{Arc, Mutex},
-    time::{Duration, Instant},
+    time::Duration,
 };
+#[cfg(feature = "desktop-host")]
+use std::{sync::atomic::Ordering, time::Instant};
 
 use bistre_protocol::{
-    BackgroundTaskRecord, BackgroundTaskStatus, BistreError, BistreResult, DiagnosticKey,
-    EngineEvent, lock_or_recover,
+    BackgroundTaskRecord, BistreError, BistreResult, EngineEvent, lock_or_recover,
 };
+#[cfg(feature = "desktop-host")]
+use bistre_protocol::{BackgroundTaskStatus, DiagnosticKey};
 use bistre_storage::StorageHandle;
-use tokio::{
-    io::AsyncWriteExt as _,
-    sync::{Notify, broadcast, mpsc, oneshot, watch},
-};
+#[cfg(feature = "desktop-host")]
+use tokio::io::AsyncWriteExt as _;
+#[cfg(feature = "desktop-host")]
+use tokio::sync::watch;
+use tokio::sync::{Notify, broadcast, mpsc, oneshot};
+#[cfg(feature = "desktop-host")]
 use uuid::Uuid;
 
+use crate::agent::bg_task_io::{MAX_TAIL_BYTES, drain_join_set, read_confined_task_log, tail_utf8};
+#[cfg(feature = "desktop-host")]
 use crate::agent::bg_task_io::{
-    MAX_TAIL_BYTES, OutputAccumulator, compact_label, drain_join_set,
-    format_background_handle_output, format_sync_shell_output, pump_pipe, read_confined_task_log,
-    spill_overflow_log, tail_utf8,
+    OutputAccumulator, compact_label, format_background_handle_output, format_sync_shell_output,
+    pump_pipe, spill_overflow_log,
 };
+#[cfg(feature = "desktop-host")]
 use crate::{
-    events::{emit, note_write},
+    events::emit,
     process_util::{
         ChildContainment, ContainedChild, ContainedStderr, ContainedStdin, ContainedStdioConfig,
         ContainedStdout, spawn_contained_with_stdio,
     },
     providers::until_cancelled,
-    tools::ToolExecutionOutput,
-    turn_context::utc_now_unix_ms,
 };
+use crate::{events::note_write, tools::ToolExecutionOutput, turn_context::utc_now_unix_ms};
 
 /// Maximum concurrent running background tasks per chat thread.
+#[cfg(feature = "desktop-host")]
 pub(crate) const MAX_ACTIVE_TASKS_PER_THREAD: usize = 8;
 /// Default synchronous wait before auto-backgrounding a shell command (ms).
 pub(crate) const DEFAULT_SHELL_WAIT_MS: u64 = 60_000;
 /// Maximum allowed `wait_ms` before auto-backgrounding (ms).
+#[cfg(feature = "desktop-host")]
 pub(crate) const MAX_SHELL_WAIT_MS: u64 = 120_000;
 /// Maximum reactive auto-wakeups allowed per user prompt before yielding back to the user.
 pub(crate) const MAX_REACTIVE_WAKEUPS: u32 = 16;
 /// Bounded stdin message queue depth per running task.
+#[cfg(feature = "desktop-host")]
 const STDIN_QUEUE_CAP: usize = 16;
 
 /// Completed background task or async subagent payload delivered to wake up a paused run.
@@ -56,16 +65,23 @@ const STDIN_QUEUE_CAP: usize = 16;
 pub(crate) struct CompletedWakeup {
     pub(crate) kind: WakeupKind,
     pub(crate) id: String,
+    #[cfg(feature = "desktop-host")]
     pub(crate) label: String,
+    #[cfg(feature = "desktop-host")]
     pub(crate) status: BackgroundTaskStatus,
+    #[cfg(feature = "desktop-host")]
     pub(crate) exit_code: Option<i32>,
+    #[cfg(feature = "desktop-host")]
     pub(crate) duration_ms: i64,
+    #[cfg(feature = "desktop-host")]
     pub(crate) output_tail: String,
+    #[cfg(feature = "desktop-host")]
     pub(crate) overflow_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WakeupKind {
+    #[cfg(feature = "desktop-host")]
     Shell,
 }
 
@@ -73,32 +89,39 @@ impl CompletedWakeup {
     /// Formats a bounded, objective completion summary injected into the resumed turn.
     #[must_use]
     pub(crate) fn format_prompt_block(&self) -> String {
-        let kind_str = match self.kind {
-            WakeupKind::Shell => "Background shell task",
-        };
-        let exit_part = self
-            .exit_code
-            .map_or_else(String::new, |c| format!(" (exit code {c})"));
-        let mut out = format!(
-            "[{kind_str} finished: {} ({}) | status: {}{exit_part} | {} ms]\n",
-            self.label,
-            self.id,
-            self.status.as_str(),
-            self.duration_ms
-        );
-        let tail = self.output_tail.trim();
-        if tail.is_empty() {
-            out.push_str("(no output)\n");
-        } else {
-            out.push_str(&crate::tools::untrusted::wrap_untrusted("shell", tail));
-            out.push('\n');
+        #[cfg(not(feature = "desktop-host"))]
+        {
+            match self.kind {}
         }
-        if let Some(path) = &self.overflow_path {
-            out.push_str("[Full log saved at ");
-            out.push_str(path);
-            out.push_str("]\n");
+        #[cfg(feature = "desktop-host")]
+        {
+            let kind_str = match self.kind {
+                WakeupKind::Shell => "Background shell task",
+            };
+            let exit_part = self
+                .exit_code
+                .map_or_else(String::new, |c| format!(" (exit code {c})"));
+            let mut out = format!(
+                "[{kind_str} finished: {} ({}) | status: {}{exit_part} | {} ms]\n",
+                self.label,
+                self.id,
+                self.status.as_str(),
+                self.duration_ms
+            );
+            let tail = self.output_tail.trim();
+            if tail.is_empty() {
+                out.push_str("(no output)\n");
+            } else {
+                out.push_str(&crate::tools::untrusted::wrap_untrusted("shell", tail));
+                out.push('\n');
+            }
+            if let Some(path) = &self.overflow_path {
+                out.push_str("[Full log saved at ");
+                out.push_str(path);
+                out.push_str("]\n");
+            }
+            out
         }
-        out
     }
 }
 
@@ -127,6 +150,7 @@ impl ManagerState {
         )
     }
 
+    #[cfg(feature = "desktop-host")]
     fn push_wakeup(&mut self, thread_id: &str, wakeup: CompletedWakeup) -> Option<Arc<Notify>> {
         self.wakeups
             .entry(thread_id.to_owned())
@@ -144,6 +168,7 @@ fn task_not_running_err() -> BistreError {
     crate::tool_spill::err_not_found("task_not_running")
 }
 
+#[cfg(feature = "desktop-host")]
 fn persist_and_emit(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<EngineEvent>,
@@ -166,6 +191,7 @@ fn send_kills(killers: Vec<oneshot::Sender<()>>, reason: &str) {
 pub struct BackgroundTaskManager {
     data_dir: PathBuf,
     storage: Arc<StorageHandle>,
+    #[cfg(feature = "desktop-host")]
     events_tx: broadcast::Sender<EngineEvent>,
     state: Arc<Mutex<ManagerState>>,
     supervisors: Mutex<tokio::task::JoinSet<()>>,
@@ -190,9 +216,12 @@ impl BackgroundTaskManager {
             "reconcile_bg_tasks",
             storage.reconcile_stale_background_tasks(now_ms),
         );
+        #[cfg(not(feature = "desktop-host"))]
+        drop(events_tx);
         Self {
             data_dir,
             storage,
+            #[cfg(feature = "desktop-host")]
             events_tx,
             state: Arc::new(Mutex::new(ManagerState::default())),
             supervisors: Mutex::new(tokio::task::JoinSet::new()),
@@ -234,6 +263,7 @@ impl BackgroundTaskManager {
     /// Spawns a contained shell command. If `!force_background` and the command exits within
     /// `wait_ms`, returns the complete result synchronously; otherwise promotes it to a persisted
     /// background task that wakes the run reactively upon exit.
+    #[cfg(feature = "desktop-host")]
     #[expect(
         clippy::too_many_arguments,
         reason = "Explicit immutable run context, command, wait policy, and cancel signal."
@@ -250,88 +280,111 @@ impl BackgroundTaskManager {
         is_daemon: bool,
         cancel_flag: &Arc<AtomicBool>,
     ) -> BistreResult<ToolExecutionOutput> {
-        self.ensure_thread_task_capacity(thread_id)?;
-
-        let raw_id = Uuid::now_v7().simple().to_string();
-        let task_id = format!("task_{}", raw_id.get(..12).unwrap_or(&raw_id));
-        let clean_label = label
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map_or_else(|| compact_label(command), ToOwned::to_owned);
-        let started_at_ms = utc_now_unix_ms();
-        let started = Instant::now();
-
-        let (mut child, containment) = spawn_piped_shell_child(command, root_path)?;
-
-        let child_stdin = child.stdin.take();
-        let child_stdout = child.stdout.take();
-        let child_stderr = child.stderr.take();
-
-        let (snapshot, promoted, kill_rx, done_tx, done_rx) = self.register_live_task(
-            &task_id,
-            thread_id,
-            run_id,
-            &clean_label,
-            command,
-            is_daemon,
-            force_background,
-            started_at_ms,
-            child_stdin,
-        );
-
-        let sup_ctx = SupervisorContext {
-            storage: Arc::clone(&self.storage),
-            events_tx: self.events_tx.clone(),
-            state: Arc::clone(&self.state),
-            task_id: task_id.clone(),
-            thread_id: thread_id.to_owned(),
-            is_daemon,
-            started,
-            snapshot: Arc::clone(&snapshot),
-            promoted: Arc::clone(&promoted),
-            log_dir: self.data_dir.join("task_logs"),
-            done_tx,
-        };
-        spawn_task_supervisor(
-            &self.supervisors,
-            sup_ctx,
-            child,
-            containment,
-            child_stdout,
-            child_stderr,
-            kill_rx,
-        );
-
-        if !force_background
-            && wait_ms > 0
-            && let Some(sync_out) = self
-                .wait_for_sync_window(
-                    &task_id,
-                    &clean_label,
-                    wait_ms,
-                    started,
-                    cancel_flag,
-                    &snapshot,
-                    &promoted,
-                    done_rx,
-                )
-                .await?
         {
-            return Ok(sync_out);
-        }
+            self.ensure_thread_task_capacity(thread_id)?;
 
-        let live_tail = lock_or_recover(&snapshot, "bg_task_tail_read")
-            .output_tail
-            .clone();
-        Ok(format_background_handle_output(
-            &task_id,
-            &clean_label,
-            is_daemon,
-            &live_tail,
-            started,
-        ))
+            let raw_id = Uuid::now_v7().simple().to_string();
+            let task_id = format!("task_{}", raw_id.get(..12).unwrap_or(&raw_id));
+            let clean_label = label
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map_or_else(|| compact_label(command), ToOwned::to_owned);
+            let started_at_ms = utc_now_unix_ms();
+            let started = Instant::now();
+
+            let (mut child, containment) = spawn_piped_shell_child(command, root_path)?;
+
+            let child_stdin = child.stdin.take();
+            let child_stdout = child.stdout.take();
+            let child_stderr = child.stderr.take();
+
+            let (snapshot, promoted, kill_rx, done_tx, done_rx) = self.register_live_task(
+                &task_id,
+                thread_id,
+                run_id,
+                &clean_label,
+                command,
+                is_daemon,
+                force_background,
+                started_at_ms,
+                child_stdin,
+            );
+
+            let sup_ctx = SupervisorContext {
+                storage: Arc::clone(&self.storage),
+                events_tx: self.events_tx.clone(),
+                state: Arc::clone(&self.state),
+                task_id: task_id.clone(),
+                thread_id: thread_id.to_owned(),
+                is_daemon,
+                started,
+                snapshot: Arc::clone(&snapshot),
+                promoted: Arc::clone(&promoted),
+                log_dir: self.data_dir.join("task_logs"),
+                done_tx,
+            };
+            spawn_task_supervisor(
+                &self.supervisors,
+                sup_ctx,
+                child,
+                containment,
+                child_stdout,
+                child_stderr,
+                kill_rx,
+            );
+
+            if !force_background
+                && wait_ms > 0
+                && let Some(sync_out) = self
+                    .wait_for_sync_window(
+                        &task_id,
+                        &clean_label,
+                        wait_ms,
+                        started,
+                        cancel_flag,
+                        &snapshot,
+                        &promoted,
+                        done_rx,
+                    )
+                    .await?
+            {
+                return Ok(sync_out);
+            }
+
+            let live_tail = lock_or_recover(&snapshot, "bg_task_tail_read")
+                .output_tail
+                .clone();
+            Ok(format_background_handle_output(
+                &task_id,
+                &clean_label,
+                is_daemon,
+                &live_tail,
+                started,
+            ))
+        }
     }
 
+    #[cfg(not(feature = "desktop-host"))]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Explicit immutable run context, command, wait policy, and cancel signal."
+    )]
+    pub async fn run_or_background_shell(
+        &self,
+        _root_path: &Path,
+        _thread_id: &str,
+        _run_id: &str,
+        _command: &str,
+        _label: Option<&str>,
+        _wait_ms: u64,
+        _force_background: bool,
+        _is_daemon: bool,
+        _cancel_flag: &Arc<AtomicBool>,
+    ) -> BistreResult<ToolExecutionOutput> {
+        std::future::ready(Err(crate::tool_spill::err_invalid("desktop_host_required"))).await
+    }
+
+    #[cfg(feature = "desktop-host")]
     #[expect(
         clippy::too_many_arguments,
         clippy::type_complexity,
@@ -412,6 +465,7 @@ impl BackgroundTaskManager {
         (snapshot, promoted, kill_rx, done_tx, done_rx)
     }
 
+    #[cfg(feature = "desktop-host")]
     #[expect(
         clippy::too_many_arguments,
         reason = "Coordinates wait timeout, cancellation, and background promotion state."
@@ -609,6 +663,7 @@ impl BackgroundTaskManager {
         Ok(Some(rec))
     }
 
+    #[cfg(feature = "desktop-host")]
     fn ensure_thread_task_capacity(&self, thread_id: &str) -> BistreResult<()> {
         let active = lock_or_recover(&self.state, "bg_tasks_cap")
             .tasks
@@ -622,6 +677,7 @@ impl BackgroundTaskManager {
     }
 }
 
+#[cfg(feature = "desktop-host")]
 fn spawn_piped_shell_child(
     command: &str,
     root_path: &Path,
@@ -632,6 +688,7 @@ fn spawn_piped_shell_child(
         .map_err(|_| crate::tool_spill::err_internal("bg_shell_spawn"))
 }
 
+#[cfg(feature = "desktop-host")]
 struct SupervisedResult {
     status: BackgroundTaskStatus,
     exit_code: Option<i32>,
@@ -639,6 +696,7 @@ struct SupervisedResult {
     overflow_path: Option<String>,
 }
 
+#[cfg(feature = "desktop-host")]
 struct SupervisorContext {
     storage: Arc<StorageHandle>,
     events_tx: broadcast::Sender<EngineEvent>,
@@ -653,6 +711,7 @@ struct SupervisorContext {
     done_tx: watch::Sender<bool>,
 }
 
+#[cfg(feature = "desktop-host")]
 fn finalize_supervised_task(ctx: &SupervisorContext, result: SupervisedResult) {
     let finished_at_ms = utc_now_unix_ms();
     let duration_ms = i64::try_from(ctx.started.elapsed().as_millis()).unwrap_or(i64::MAX);
@@ -707,6 +766,7 @@ fn finalize_supervised_task(ctx: &SupervisorContext, result: SupervisedResult) {
     }
 }
 
+#[cfg(feature = "desktop-host")]
 #[expect(
     clippy::too_many_arguments,
     reason = "Tracks child supervisor task in JoinSet with explicit containment and pipe handles."
@@ -736,6 +796,7 @@ fn spawn_task_supervisor(
     });
 }
 
+#[cfg(feature = "desktop-host")]
 async fn supervise_child(
     ctx: &SupervisorContext,
     mut child: ContainedChild,

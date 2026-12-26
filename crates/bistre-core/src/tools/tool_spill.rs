@@ -272,11 +272,15 @@ def_err!(
     err_approval => ToolApprovalRequired,
     err_wallet => WalletCheckUnavailable,
     err_io => StorageIoError,
-    err_ota_check => OtaCheckFailed,
-    err_ota_integrity => OtaIntegrityFailed,
     err_price_unknown => WalletPriceUnknown,
     err_export => ExportFailed,
     err_stale_read => ToolStaleRead,
+);
+
+#[cfg(feature = "desktop-host")]
+def_err!(
+    err_ota_check => OtaCheckFailed,
+    err_ota_integrity => OtaIntegrityFailed,
 );
 
 fn scan_blob_lines(

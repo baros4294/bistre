@@ -103,7 +103,10 @@ async fn post_multipart_json(
             tracing::warn!(%err, label, "files api reply unreadable");
         },
     )?;
-    crate::events::ok_or_log(serde_json::from_slice::<Value>(&bytes), |err| {
+    let text = crate::events::ok_or_log(std::str::from_utf8(&bytes), |err| {
+        tracing::warn!(%err, label, "files api reply unreadable");
+    })?;
+    crate::events::ok_or_log(serde_json::from_str::<Value>(text), |err| {
         tracing::warn!(%err, label, "files api reply unreadable");
     })
 }
@@ -244,7 +247,10 @@ pub(crate) async fn poll_gemini_file_active(
         else {
             return false;
         };
-        let Ok(val) = serde_json::from_slice::<Value>(&bytes) else {
+        let Ok(text) = std::str::from_utf8(&bytes) else {
+            return false;
+        };
+        let Ok(val) = serde_json::from_str::<Value>(text) else {
             return false;
         };
         let state = gemini_field(&val, "state").unwrap_or("ACTIVE");

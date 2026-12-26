@@ -89,7 +89,7 @@ async fn handle_mock_connection<S>(
             vault_state: bistre_protocol::VaultState::Unlocked,
             vault_detail: None,
         };
-        let Ok(payload) = serde_json::to_value(snap) else {
+        let Ok(payload) = serde_json::value::to_raw_value(&snap) else {
             return;
         };
         let resp = DaemonRpcResponse {
@@ -104,11 +104,11 @@ async fn handle_mock_connection<S>(
         return;
     }
     if req.method == SUBSCRIBE_EVENTS {
-        let after: Option<u64> = req
-            .params
-            .as_array()
-            .and_then(|arr| arr.first())
-            .and_then(serde_json::Value::as_u64);
+        let after: Option<u64> =
+            match bistre_protocol::EventStreamCursor::decode_subscribe_params(&req.params) {
+                Ok(Some(cursor)) => Some(cursor.cursor),
+                Ok(None) | Err(_) => None,
+            };
         observed_cursors.lock().push(after);
         let idx = sub_count.fetch_add(1, Ordering::SeqCst);
         let cursor = if idx == 0 { 7 } else { 8 };
@@ -485,7 +485,7 @@ async fn serve_epoch_swap_frames(
                 vault_state: bistre_protocol::VaultState::Unlocked,
                 vault_detail: None,
             };
-            let Ok(payload) = serde_json::to_value(snap) else {
+            let Ok(payload) = serde_json::value::to_raw_value(&snap) else {
                 continue;
             };
             let resp = DaemonRpcResponse {

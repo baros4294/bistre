@@ -348,10 +348,17 @@ async fn run_interactive_edit_with_decision(
                 ..
             } = ev
             {
+                let raw_params = serde_json::value::to_raw_value(&json!([
+                    thread_id,
+                    run_id,
+                    call_id,
+                    decision_payload
+                ]))
+                .unwrap_or_else(|_| Box::default());
                 return crate::engine::engine_rpc::dispatch_engine_rpc(
                     engine.as_ref(),
                     "respond_tool_approval_scoped",
-                    json!([thread_id, run_id, call_id, decision_payload]),
+                    &raw_params,
                 )
                 .await;
             }
@@ -373,7 +380,7 @@ async fn run_interactive_edit_with_decision(
     let outcome = fx
         .run_batch(&fx.run_id, &calls, &RunApprovalPolicy::INTERACTIVE)
         .await?;
-    assert_eq!(responder.await??, json!(true));
+    assert_eq!(responder.await??.get(), "true");
     let tool_content = fx
         .engine
         .storage
