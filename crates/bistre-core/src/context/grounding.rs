@@ -84,29 +84,48 @@ fn is_canonical_simple_http_url(url: &str) -> bool {
     else {
         return false;
     };
-    let bytes = rest.as_bytes();
-    let mut slash_idx = None;
-    let mut has_non_hex_label_char = false;
-    for (idx, &b) in bytes.iter().enumerate() {
-        if b == b'/' {
-            slash_idx = Some(idx);
-            break;
-        }
-        if matches!(b, b'g'..=b'w' | b'y'..=b'z' | b'-') {
-            has_non_hex_label_char = true;
-        } else if !matches!(b, b'a'..=b'f' | b'x' | b'0'..=b'9' | b'.') {
-            return false;
-        }
-    }
-    let Some(host_end) = slash_idx else {
+    let Some((host, after_slash)) = rest.split_once('/') else {
         return false;
     };
-    if host_end == 0 || !has_non_hex_label_char {
+    is_canonical_simple_host(host) && is_canonical_simple_tail(after_slash)
+}
+
+fn is_canonical_simple_host(host: &str) -> bool {
+    if host.is_empty() {
         return false;
     }
-    bytes
-        .get(host_end..)
-        .is_some_and(|tail| tail.iter().all(|&b| b > 0x20 && b != 0x7F))
+    let mut has_non_hex_label_char = false;
+    for label in host.split('.') {
+        if label.is_empty()
+            || label.starts_with('-')
+            || label.ends_with('-')
+            || label.starts_with("xn--")
+        {
+            return false;
+        }
+        for &b in label.as_bytes() {
+            if matches!(b, b'g'..=b'w' | b'y'..=b'z' | b'-') {
+                has_non_hex_label_char = true;
+            } else if !matches!(b, b'a'..=b'f' | b'x' | b'0'..=b'9') {
+                return false;
+            }
+        }
+    }
+    has_non_hex_label_char
+}
+
+fn is_canonical_simple_tail(after_slash: &str) -> bool {
+    let mut prev = b'/';
+    for &b in after_slash.as_bytes() {
+        if !(0x21..0x7F).contains(&b)
+            || matches!(b, b'\\' | b'"' | b'<' | b'>' | b'`' | b'{' | b'}' | b'%')
+            || (prev == b'/' && b == b'.')
+        {
+            return false;
+        }
+        prev = b;
+    }
+    true
 }
 
 fn bounded(text: &str, max_chars: usize) -> String {
@@ -422,5 +441,50 @@ mod tests {
         assert_eq!(parse_grounding_meta(Some(&meta)), sources);
         let v2 = r#"{"grounding":{"v":2,"sources":[{"url":"https://a.example/","title":"A"}]}}"#;
         assert_eq!(parse_grounding_meta(Some(v2)), Vec::new());
+    }
+
+    #[test]
+    fn canonical_fast_path_rejects_edge_cases_and_matches_url_parse() {
+        let edge_cases = [
+            "https://example.com/a/../b",
+            "https://example.com/./a",
+            "https://example.com/.",
+            "https://example.com/a\\b",
+            "https://example.com/\"quote\"",
+            "https://example.com/<tag>",
+            "https://example.com/`tick`",
+            "https://example.com/{brace}",
+            "https://example.com/a%20b",
+            "https://example.com/caf\u{00e9}",
+            "https://---/a",
+            "https://-a.example/a",
+            "https://a-.example/a",
+            "https://a..b/a",
+            "https://.a/a",
+            "https://a./a",
+            "https://xn--bcher-kva.example/a",
+            "https://0x7f000001/a",
+            "https://127.0.0.1/a",
+        ];
+        for raw in edge_cases {
+            assert!(
+                !is_canonical_simple_http_url(raw),
+                "fast path should reject edge case: {raw}"
+            );
+            let actual = GroundingSource::parse(raw, "t", None).map(|s| s.url().to_owned());
+            let expected = match crate::url_parse::Url::parse(raw) {
+                Ok(parsed)
+                    if matches!(parsed.scheme(), "http" | "https")
+                        && parsed.host_str().is_some() =>
+                {
+                    Some(String::from(parsed))
+                }
+                _ => None,
+            };
+            assert_eq!(actual, expected, "mismatch vs Url::parse for {raw}");
+        }
+        assert!(is_canonical_simple_http_url(
+            "https://docs.example.org/guide/v1?lang=en#intro"
+        ));
     }
 }

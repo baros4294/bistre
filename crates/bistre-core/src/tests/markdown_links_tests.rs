@@ -155,3 +155,25 @@ fn adversarial_64kb_families_scale_linearly_and_extract_trailing_link() {
         );
     }
 }
+
+#[test]
+fn backslash_before_multibyte_utf8_preserves_subsequent_links() {
+    let md = concat!(
+        "Before \\é [AfterAccented](https://ok.example/a) ",
+        "and \\中 [AfterCjk](https://ok.example/b) ",
+        "and [Label \\é text](https://ok.example/c) ",
+        "and [Label \\中 text](https://ok.example/d) ",
+        "and [Final](https://ok.example/e).",
+    );
+    assert_eq!(
+        link_pairs(md),
+        owned_pairs(&[
+            ("AfterAccented", "https://ok.example/a"),
+            ("AfterCjk", "https://ok.example/b"),
+            ("Label \\é text", "https://ok.example/c"),
+            ("Label \\中 text", "https://ok.example/d"),
+            ("Final", "https://ok.example/e"),
+        ])
+    );
+    assert_eq!(extract_markdown_link_sources(md).len(), 5);
+}
