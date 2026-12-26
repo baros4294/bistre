@@ -25,11 +25,11 @@ use bistre_core::remote_cleanup::{INITIAL_RETRY_BACKOFF_MS, drain_pending_remote
 use bistre_crypto::{LocalSecretVault, VaultKey};
 use bistre_protocol::{DiagnosticKey, ProviderDialect, lock_or_recover};
 use bistre_storage::StorageHandle;
-use proptest::prelude::*;
-use proptest::test_runner::{Config, RngSeed};
-use reqwest::header::{
+use http::header::{
     ACCEPT, ACCEPT_LANGUAGE, AUTHORIZATION, COOKIE, HeaderMap, HeaderValue, USER_AGENT,
 };
+use proptest::prelude::*;
+use proptest::test_runner::{Config, RngSeed};
 use serde_json::{Map, Value, json};
 use tempfile::tempdir;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};

@@ -15,10 +15,12 @@ use bistre_protocol::token_count_wire::{
     parse_count_tokens_response,
 };
 use bistre_protocol::{GenerationParams, NodeRecord, ProviderDialect, ProviderProfile};
-use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue};
+use http::Method;
+use http::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue};
 use serde_json::Value;
 
 use crate::credentials::{KeyRing, is_key_failover_status};
+use crate::http_clients::{HttpClient, HttpResponse};
 use crate::providers::{StreamRequestOptions, WireRequest, build_attempt_request, request_body};
 
 /// Maximum wall-clock wait for an exact pre-send token count request before falling back.
@@ -101,7 +103,7 @@ pub(crate) fn build_count_wire_request(
     let key = TokenCountCacheKey::from_request(provider.dialect, &provider.id, model, &count_body);
     let wire = WireRequest {
         dialect: provider.dialect,
-        method: reqwest::Method::POST,
+        method: Method::POST,
         url,
         headers: count_headers(provider.dialect, options),
         body: Some(count_body),
@@ -112,7 +114,7 @@ pub(crate) fn build_count_wire_request(
     Some((wire, key))
 }
 
-async fn read_bounded_json(mut resp: reqwest::Response) -> Option<Value> {
+async fn read_bounded_json(mut resp: HttpResponse) -> Option<Value> {
     let mut buf = Vec::new();
     while buf.len() < MAX_COUNT_RESPONSE_BYTES {
         match resp.chunk().await {
@@ -135,7 +137,7 @@ async fn read_bounded_json(mut resp: reqwest::Response) -> Option<Value> {
 }
 
 async fn send_count_request(
-    client: &reqwest::Client,
+    client: &HttpClient,
     wire: &WireRequest,
     keys: &KeyRing,
 ) -> Option<u64> {
@@ -214,7 +216,7 @@ pub(crate) fn lookup_cached_input_tokens(
     reason = "Explicit immutable parameters match stream_completion and avoid hidden global state."
 )]
 pub(crate) async fn count_exact_input_tokens(
-    client: &reqwest::Client,
+    client: &HttpClient,
     cache: &ExactTokenCountCache,
     provider: &ProviderProfile,
     keys: &KeyRing,
@@ -246,7 +248,7 @@ pub(crate) async fn count_exact_input_tokens(
     reason = "Explicit timeout parameter enables deterministic timeout fallback tests."
 )]
 pub(crate) async fn count_exact_input_tokens_with_timeout(
-    client: &reqwest::Client,
+    client: &HttpClient,
     cache: &ExactTokenCountCache,
     provider: &ProviderProfile,
     keys: &KeyRing,

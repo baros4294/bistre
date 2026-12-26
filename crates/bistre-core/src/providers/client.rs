@@ -15,11 +15,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, OnceLock};
 use std::time::{Duration, SystemTime};
 
+use crate::http_clients::{HttpClient, HttpRequestBuilder, HttpResponse};
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, GenerationParams, MoneyMicros, NodeRecord,
     ProviderDialect, ProviderModelInfo, ProviderProfile, UsageMetrics,
 };
-use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue};
+use http::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue};
 use serde_json::Value;
 
 use crate::credentials::{KeyRing, is_key_failover_status};
@@ -52,7 +53,7 @@ pub(crate) fn estimate_cost_micros(
 
 static CRYPTO_PROVIDER_INIT: OnceLock<()> = OnceLock::new();
 
-/// Ensures the `rustls` `ring` crypto provider is installed once before constructing `reqwest::Client`.
+/// Ensures the `rustls` `ring` crypto provider is installed once before constructing [`HttpClient`].
 pub(crate) fn ensure_tls_provider() {
     CRYPTO_PROVIDER_INIT.get_or_init(|| {
         // `Err` only means another provider was installed first, which is equally valid.
@@ -65,8 +66,8 @@ pub(crate) fn ensure_tls_provider() {
     });
 }
 
-/// Builds or returns the shared wake-aware provider `reqwest::Client` (`D5-4`).
-pub(crate) fn build_http_client() -> BistreResult<reqwest::Client> {
+/// Builds or returns the shared wake-aware provider [`HttpClient`] (`D5-4`).
+pub(crate) fn build_http_client() -> BistreResult<HttpClient> {
     crate::http_clients::shared_provider_client()
 }
 
@@ -75,7 +76,7 @@ pub(crate) fn evict_provider_http_pools() -> u64 {
     crate::http_clients::evict_idle_http_pools()
 }
 
-async fn read_error_body(mut resp: reqwest::Response) -> String {
+async fn read_error_body(mut resp: HttpResponse) -> String {
     let mut buf = Vec::new();
     while buf.len() < MAX_ERROR_BODY_SCAN_BYTES {
         match resp.chunk().await {
@@ -87,12 +88,12 @@ async fn read_error_body(mut resp: reqwest::Response) -> String {
     String::from_utf8_lossy(&buf).into_owned()
 }
 
-/// Builds one authenticated `reqwest::RequestBuilder` without mutating `wire.url`.
+/// Builds one authenticated [`HttpRequestBuilder`] without mutating `wire.url`.
 pub(crate) fn build_attempt_request(
-    client: &reqwest::Client,
+    client: &HttpClient,
     wire: &WireRequest,
     key: Option<&str>,
-) -> BistreResult<reqwest::RequestBuilder> {
+) -> BistreResult<HttpRequestBuilder> {
     crate::privacy_policy::require_secure_provider_url(&wire.url, wire.allow_insecure_http)?;
     crate::request_body::validate_protocol_version_headers(&wire.headers)?;
     let mut headers = wire.headers.clone();
@@ -109,25 +110,30 @@ pub(crate) fn build_attempt_request(
         }
         (AuthMode::Query, _) | (_, None) => {}
     }
-    let mut url = reqwest::Url::parse(&wire.url).map_err(|_| err_invalid("provider_url"))?;
+    let mut url =
+        crate::url_parse::Url::parse(&wire.url).map_err(|_| err_invalid("provider_url"))?;
     if let (AuthMode::Query, Some(key)) = (wire.auth, key) {
         url.query_pairs_mut().append_pair("key", key);
     }
-    let mut req = client.request(wire.method.clone(), url).headers(headers);
+    let mut req = client.request(wire.method.clone(), url);
     if let Some(body) = &wire.body {
-        req = req.json(body);
+        let payload = serde_json::to_vec(body).map_err(|_| err_invalid("json_encode"))?;
+        if !headers.contains_key(CONTENT_TYPE) {
+            headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        }
+        req = req.body(payload);
     }
-    Ok(req)
+    Ok(req.headers(headers))
 }
 
 /// The single provider dispatch path: key rotation + failover, surgical heal ladder, downgrade,
 /// and typed failures carrying server retry hints.
 pub(crate) async fn dispatch(
-    client: &reqwest::Client,
+    client: &HttpClient,
     wire: WireRequest,
     keys: &KeyRing,
     notices: &mut Vec<(DiagnosticKey, String)>,
-) -> BistreResult<reqwest::Response> {
+) -> BistreResult<HttpResponse> {
     dispatch_with_context(
         client,
         wire,
@@ -151,7 +157,7 @@ use crate::error_policy::{
     reason = "Single transport dispatch returning both the HTTP response and the final sent wire."
 )]
 async fn dispatch_with_context<S: std::hash::BuildHasher>(
-    client: &reqwest::Client,
+    client: &HttpClient,
     mut wire: WireRequest,
     keys: &KeyRing,
     notices: &mut Vec<(DiagnosticKey, String)>,
@@ -159,7 +165,7 @@ async fn dispatch_with_context<S: std::hash::BuildHasher>(
     allow_heal_and_fallback: bool,
     extracted_files: &std::collections::HashMap<String, String, S>,
     started_at_out: &mut Option<std::time::Instant>,
-) -> BistreResult<(reqwest::Response, WireRequest)> {
+) -> BistreResult<(HttpResponse, WireRequest)> {
     let order = keys.rotation();
     let mut key_idx = 0_usize;
     let mut heal_cursor = 0_usize;
@@ -269,7 +275,7 @@ fn models_path(provider: &ProviderProfile, keys: &KeyRing) -> &'static str {
 /// Fetches live models directly from the configured provider endpoint (zero hardcoded model tables),
 /// rotating keys with instant failover and using the provider's chosen [`AuthMode`].
 pub(crate) async fn fetch_models_with_auth(
-    client: &reqwest::Client,
+    client: &HttpClient,
     provider: &ProviderProfile,
     keys: &KeyRing,
     auth_mode: AuthMode,
@@ -291,7 +297,7 @@ pub(crate) async fn fetch_models_with_auth(
     let url = format!("{base}{}", models_path(provider, keys));
     let wire = WireRequest {
         dialect: provider.dialect,
-        method: reqwest::Method::GET,
+        method: http::Method::GET,
         url,
         headers,
         body: None,
@@ -301,7 +307,14 @@ pub(crate) async fn fetch_models_with_auth(
     };
     let mut notices = Vec::new();
     let resp = dispatch(client, wire, keys, &mut notices).await?;
-    let body: Value = resp.json().await.map_err(|_| err_provider("json_decode"))?;
+    let bytes = crate::http_clients::read_body_capped(
+        resp,
+        8 * 1024 * 1024,
+        err_provider("json_decode"),
+        err_provider("models_too_large"),
+    )
+    .await?;
+    let body: Value = serde_json::from_slice(&bytes).map_err(|_| err_provider("json_decode"))?;
     Ok(parse_models_payload(provider.dialect, &body))
 }
 
@@ -313,7 +326,7 @@ pub(crate) async fn fetch_models_with_auth(
     reason = "Explicit immutable parameters avoid hidden global state in pure transport layer."
 )]
 pub(crate) async fn stream_completion<F>(
-    client: &reqwest::Client,
+    client: &HttpClient,
     provider: &ProviderProfile,
     keys: &KeyRing,
     model: &str,
@@ -352,7 +365,7 @@ where
     reason = "Explicit immutable parameters avoid hidden global state in pure transport layer."
 )]
 pub(crate) async fn stream_completion_with_attachments<F, T>(
-    client: &reqwest::Client,
+    client: &HttpClient,
     provider: &ProviderProfile,
     keys: &KeyRing,
     model: &str,
@@ -400,7 +413,7 @@ where
     reason = "Explicit immutable parameters avoid hidden global state in pure transport layer."
 )]
 pub(crate) async fn stream_completion_with_options<F, T>(
-    client: &reqwest::Client,
+    client: &HttpClient,
     provider: &ProviderProfile,
     keys: &KeyRing,
     model: &str,
@@ -444,7 +457,7 @@ type HopGuardFn<'a> = dyn FnMut(UsageMetrics) -> HopGuardFuture<'a> + Send + 'a;
     reason = "Explicit immutable parameters avoid hidden global state in pure transport layer."
 )]
 pub(crate) async fn stream_completion_with_hop_guard<F, T, H, Fut>(
-    client: &reqwest::Client,
+    client: &HttpClient,
     provider: &ProviderProfile,
     keys: &KeyRing,
     model: &str,
@@ -493,7 +506,7 @@ where
     reason = "Single linear SSE transport, preupload, cancellation, and cleanup lifecycle."
 )]
 async fn stream_completion_inner(
-    client: &reqwest::Client,
+    client: &HttpClient,
     provider: &ProviderProfile,
     keys: &KeyRing,
     model: &str,
@@ -865,7 +878,7 @@ pub(crate) async fn until_cancelled(flag: &AtomicBool) {
     }
 }
 
-fn check_captive_portal(resp: &reqwest::Response) -> BistreResult<()> {
+fn check_captive_portal(resp: &HttpResponse) -> BistreResult<()> {
     if resp.status().is_success()
         && let Some(val) = resp.headers().get(CONTENT_TYPE)
         && let Ok(ct) = val.to_str()

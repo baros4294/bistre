@@ -114,7 +114,7 @@ pub(crate) fn normalize_ota_feed_url(raw: &str) -> String {
         }
         return trimmed.to_owned();
     }
-    if let Ok(parsed) = reqwest::Url::parse(trimmed)
+    if let Ok(parsed) = crate::url_parse::Url::parse(trimmed)
         && parsed
             .host_str()
             .is_some_and(|h| h.eq_ignore_ascii_case("github.com"))
@@ -141,7 +141,7 @@ pub(crate) fn normalize_ota_feed_url(raw: &str) -> String {
 /// Performs a zero-telemetry check against `feed_url` on the `stable` channel.
 #[cfg(test)]
 pub(crate) async fn check_for_updates(
-    http: &reqwest::Client,
+    http: &crate::http_clients::HttpClient,
     feed_url: &str,
     current_version: &str,
     active_runs: u32,
@@ -164,7 +164,7 @@ pub(crate) async fn check_for_updates(
 /// applying `channel` (`"stable"` filters out prereleases; `"beta"` accepts them) and enforcing
 /// signed manifest expiry.
 pub(crate) async fn check_for_updates_on_channel(
-    http: &reqwest::Client,
+    http: &crate::http_clients::HttpClient,
     feed_url: &str,
     current_version: &str,
     channel: &str,
@@ -179,7 +179,7 @@ pub(crate) async fn check_for_updates_on_channel(
 
     let resp = http
         .get(trimmed)
-        .header(reqwest::header::ACCEPT, "application/json")
+        .header(http::header::ACCEPT, "application/json")
         .send()
         .await
         .map_err(|_| err_ota_check("connect"))?;
@@ -244,7 +244,7 @@ pub(crate) async fn check_for_updates_on_channel(
 /// Requires public `https://` (or `http://` strictly for loopback test feeds).
 pub(super) fn require_secure_url<'a>(raw: &'a str, detail: &'static str) -> BistreResult<&'a str> {
     let url = raw.trim();
-    let parsed = reqwest::Url::parse(url).map_err(|_| err_ota_check(detail))?;
+    let parsed = crate::url_parse::Url::parse(url).map_err(|_| err_ota_check(detail))?;
     crate::http_clients::validate_ota_initial_url(&parsed).map_err(|_| err_ota_check(detail))?;
     Ok(url)
 }
@@ -261,7 +261,7 @@ pub(crate) fn normalize_sha256(raw: &str) -> Option<String> {
 }
 
 async fn read_bounded(
-    resp: reqwest::Response,
+    resp: crate::http_clients::HttpResponse,
     max: usize,
     detail: &'static str,
 ) -> BistreResult<Vec<u8>> {

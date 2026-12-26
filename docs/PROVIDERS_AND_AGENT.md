@@ -4,7 +4,7 @@ Bistre speaks directly to AI providers and local tools from `crates/bistre-core`
 
 ## Provider Wire Dialects
 
-`ProviderDialect` supports four native HTTP/SSE wire protocols over `reqwest` + `rustls` with `rustls-platform-verifier`:
+`ProviderDialect` supports four native HTTP/SSE wire protocols over `hyper` + `rustls` with `rustls-platform-verifier`:
 
 1. **OpenAI Responses (`openai`)**: `/v1/responses` streaming SSE, reasoning summaries, server-side compaction, image/audio/video generation, and built-in web search.
 2. **OpenAI Chat Completions (`openai_compatible`)**: `/v1/chat/completions` for OpenRouter, Ollama, LM Studio, vLLM, and custom compatible gateways, with streaming tool calls and reasoning delta extraction.
@@ -26,7 +26,7 @@ The agent loop (`crates/bistre-core/src/agent/` and `engine/engine_runs*.rs`) ru
 ### Modes and Continuation
 
 - **Chat / Act / Plan**: Threads run in `chat`, `act`, or `plan` mode. Plan mode restricts mutations to read-only inspection and planning tools.
-- **Persistent continuation and goals**: Threads can track an explicit `/goal` objective; background tasks (`background_tasks`) wake the agent when long-running commands finish.
+- **Persistent continuation and background tasks**: Long-running commands tracked in `background_tasks` wake the agent when they finish so threads can continue work across turns without polling.
 - **Steering queue**: Mid-run user messages enqueue into `steering_queue` and inject cleanly between tool steps without aborting in-flight tool execution.
 
 ### Tool Runtime and Trust Presets

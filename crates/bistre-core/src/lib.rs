@@ -4,7 +4,7 @@
 //! - Zero dependency on Flutter, `flutter_rust_bridge`, GUI toolkits, or OS tray crates.
 //! - Unifies Embedded (Android) and Local Daemon (Desktop IPC) behind `EngineClient`.
 //! - Stores API keys strictly in node-local `SecretVault` (Windows DPAPI / OS vault), never plaintext SQLite.
-//! - Streams real responses over pure `rustls` + `reqwest 0.13` across Big 3 + Custom dialects (Spec 02).
+//! - Streams real responses over pure `rustls` + `hyper` across Big 3 + Custom dialects (Spec 02).
 
 use crate::tool_spill::err_ota_integrity;
 pub(crate) mod agent;
@@ -33,7 +33,7 @@ pub use daemon::{daemon_launch, daemon_serve, ipc_client};
 pub use media::{attachments, remote_cleanup};
 #[doc(hidden)]
 pub use ota::release_cli::run_ota_manifest_cli;
-pub use platform::{data_wipe, desktop_helpers, net, process_util, vault_key};
+pub use platform::{data_wipe, desktop_helpers, net, process_util, url_parse, vault_key};
 pub use providers::{credentials, privacy_policy};
 pub use tools::{
     ToolExecutionOutput, classify_tool_risk, rules, secret_paths, skills, tool_glob, tool_grep,
@@ -94,6 +94,8 @@ pub(crate) use tools::{
 pub use bistre_crypto::VaultKey;
 pub use bistre_protocol::BootSnapshot;
 use bistre_protocol::lock_or_recover;
+#[doc(hidden)]
+pub use context::context_prune::apply_masked_tools as bench_apply_masked_tools;
 #[doc(hidden)]
 pub use context::grounding::extract_markdown_link_sources;
 #[doc(hidden)]
@@ -271,7 +273,7 @@ impl InProcessEngine {
     #[cfg(test)]
     pub(crate) fn open_for_test(
         data_dir: impl AsRef<Path>,
-        http: reqwest::Client,
+        http: http_clients::HttpClient,
     ) -> BistreResult<Arc<Self>> {
         let engine = Self::open_with_http(
             data_dir,
@@ -292,7 +294,7 @@ impl InProcessEngine {
         data_dir: impl AsRef<Path>,
         power_backend: Arc<dyn PowerGuardBackend>,
         vault_key: Option<VaultKey>,
-        preseeded_http: Option<reqwest::Client>,
+        preseeded_http: Option<http_clients::HttpClient>,
         fast_test_sync: bool,
         replay: run_machine::replay::ReplayConfig,
     ) -> BistreResult<Arc<Self>> {

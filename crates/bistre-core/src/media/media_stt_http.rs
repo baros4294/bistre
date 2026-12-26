@@ -8,7 +8,7 @@ use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, ProviderDialect, ProviderProfile, StoredAttachment,
     UsageMetrics,
 };
-use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderValue};
+use http::header::{CONTENT_TYPE, HeaderMap, HeaderValue};
 use serde_json::Value;
 
 use super::media_gen_http::{MediaHttpConfig, build_media_request, fail, key_attempt_slots};
@@ -42,7 +42,7 @@ struct SttPayload<'a> {
     body: &'a [u8],
 }
 
-async fn read_stt_json_response(resp: reqwest::Response) -> BistreResult<Value> {
+async fn read_stt_json_response(resp: crate::http_clients::HttpResponse) -> BistreResult<Value> {
     let raw = tokio::time::timeout(
         STT_BODY_READ_TIMEOUT,
         crate::http_clients::read_body_capped(
@@ -59,7 +59,7 @@ async fn read_stt_json_response(resp: reqwest::Response) -> BistreResult<Value> 
 }
 
 async fn send_stt_with_rotation_and_retry(
-    client: &reqwest::Client,
+    client: &crate::http_clients::HttpClient,
     keys: &KeyRing,
     cfg: &MediaHttpConfig,
     payload: SttPayload<'_>,
@@ -144,7 +144,7 @@ fn parse_openai_stt_usage(val: &Value) -> (Option<u64>, UsageMetrics) {
     reason = "Explicit immutable STT parameters keep multipart transport pure and testable."
 )]
 pub(super) async fn transcribe_openai_audio(
-    client: &reqwest::Client,
+    client: &crate::http_clients::HttpClient,
     provider: &ProviderProfile,
     keys: &KeyRing,
     model: &str,
@@ -218,7 +218,7 @@ pub(super) async fn transcribe_openai_audio(
     reason = "Explicit immutable STT parameters keep Gemini audio transport pure and testable."
 )]
 pub(super) async fn transcribe_gemini_audio(
-    client: &reqwest::Client,
+    client: &crate::http_clients::HttpClient,
     provider: &ProviderProfile,
     keys: &KeyRing,
     model: &str,

@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::hash::BuildHasher;
 
 use bistre_protocol::{BistreError, DiagnosticKey, ProviderDialect};
-use reqwest::header::{HeaderMap, HeaderValue};
+use http::header::{HeaderMap, HeaderValue};
 use serde_json::Value;
 
 #[cfg(test)]

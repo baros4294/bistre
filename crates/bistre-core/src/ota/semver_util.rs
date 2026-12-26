@@ -30,8 +30,8 @@ pub(crate) fn is_update_available_for_channel(
 /// Derives the detached `.minisig` signature URL for `feed_url`, inserting `.minisig` onto the
 /// URL path BEFORE any query string (`?token=...`) so signed CDN URLs stay intact (`D5-8`).
 pub(crate) fn minisig_url_for(feed_url: &str) -> BistreResult<String> {
-    let mut parsed =
-        reqwest::Url::parse(feed_url.trim()).map_err(|_| err_ota_check("invalid_feed_url"))?;
+    let mut parsed = crate::url_parse::Url::parse(feed_url.trim())
+        .map_err(|_| err_ota_check("invalid_feed_url"))?;
     let next_path = format!("{}.minisig", parsed.path());
     parsed.set_path(&next_path);
     Ok(parsed.into())

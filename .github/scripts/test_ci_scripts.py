@@ -361,26 +361,39 @@ def _extract_automerge_run_script(workflow_text: str) -> str:
     return "\n".join(body) + "\n"
 
 
+def _extract_yaml_block(workflow_text: str, key: str) -> dict[str, str]:
+    lines = workflow_text.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.strip() == f"{key}:") + 1
+    entries: dict[str, str] = {}
+    for line in lines[start:]:
+        if line and not line.startswith("  "):
+            break
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or ":" not in stripped:
+            continue
+        k, v = stripped.split(":", 1)
+        entries[k.strip()] = v.split("#", 1)[0].strip()
+    return entries
+
+
 def _run_automerge_with_stub_gh(
     script: str,
     stitch_token: str,
     fallback_token: str,
-    *,
-    merge_failures: list[tuple[int, str]] | None = None,
-    expect_success: bool = True,
+    merge_outcomes: list[tuple[int, str]] | None = None,
+    check: bool = True,
 ) -> tuple[subprocess.CompletedProcess[str], list[dict[str, object]]]:
     with tempfile.TemporaryDirectory() as td:
         root = pathlib.Path(td)
         log_path = root / "gh_calls.jsonl"
-        state_path = root / "merge_attempt.txt"
-        failures_json = json.dumps(merge_failures or [])
+        outcomes_path = root / "merge_outcomes.json"
+        outcomes_path.write_text(json.dumps(merge_outcomes or []), encoding="utf-8")
         stub_gh = root / "gh"
         stub_gh.write_text(
             "#!/usr/bin/env python3\n"
             "import json, os, pathlib, sys\n"
             f"log = pathlib.Path({str(log_path)!r})\n"
-            f"state = pathlib.Path({str(state_path)!r})\n"
-            f"failures = json.loads({failures_json!r})\n"
+            f"outcomes_path = pathlib.Path({str(outcomes_path)!r})\n"
             "args = sys.argv[1:]\n"
             "with log.open('a', encoding='utf-8') as f:\n"
             "    f.write(json.dumps({\n"
@@ -399,11 +412,12 @@ def _run_automerge_with_stub_gh(
             "elif args[:1] == ['api'] and '/check-runs' in args[1]:\n"
             "    print('1')\n"
             "elif args[:2] == ['pr', 'merge']:\n"
-            "    idx = int(state.read_text(encoding='utf-8')) if state.exists() else 0\n"
-            "    state.write_text(str(idx + 1), encoding='utf-8')\n"
-            "    if idx < len(failures):\n"
-            "        rc, err = failures[idx]\n"
-            "        sys.stderr.write(err + '\\n')\n"
+            "    outcomes = json.loads(outcomes_path.read_text(encoding='utf-8'))\n"
+            "    if outcomes:\n"
+            "        rc, msg = outcomes.pop(0)\n"
+            "        outcomes_path.write_text(json.dumps(outcomes), encoding='utf-8')\n"
+            "        if msg:\n"
+            "            (sys.stderr if rc else sys.stdout).write(msg + '\\n')\n"
             "        sys.exit(rc)\n",
             encoding="utf-8",
         )
@@ -413,27 +427,31 @@ def _run_automerge_with_stub_gh(
             "PATH": f"{root}{os.pathsep}{os.environ.get('PATH', '')}",
             "STITCH_AUTOMERGE_TOKEN": stitch_token,
             "GITHUB_FALLBACK_TOKEN": fallback_token,
-            "AUTOMERGE_RETRY_SLEEP_SECONDS": "0",
+            "AUTOMERGE_RETRY_DELAY_SECONDS": "0",
             "REPO": "baros4294/bistre",
             "EVENT_NAME": "workflow_dispatch",
             "INPUT_PR": "42",
             "RUN_SHA": "",
             "RUN_BRANCH": "",
         }
-        proc = subprocess.run(
-            ["bash", "-c", script], env=env, check=expect_success, capture_output=True, text=True
-        )
+        proc = subprocess.run(["bash", "-c", script], env=env, check=check, capture_output=True, text=True)
         calls = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
         return proc, calls
 
 
 class AutomergeWorkflowTests(unittest.TestCase):
+    def test_automerge_concurrency_serializes_main_merges(self) -> None:
+        workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
+        concurrency = _extract_yaml_block(workflow_text, "concurrency")
+        self.assertEqual(concurrency.get("group"), "automerge-main")
+        self.assertEqual(concurrency.get("cancel-in-progress"), "false")
+        self.assertIn("permissions: {}", workflow_text)
+        self.assertNotIn("\u2014", workflow_text)
+
     def test_automerge_token_fallback_and_conditional_ci_dispatch(self) -> None:
         workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
         self.assertIn("STITCH_AUTOMERGE_TOKEN: ${{ secrets.STITCH_AUTOMERGE_TOKEN }}", workflow_text)
         self.assertIn("GITHUB_FALLBACK_TOKEN: ${{ github.token }}", workflow_text)
-        self.assertIn("group: automerge-main", workflow_text)
-        self.assertIn("cancel-in-progress: false", workflow_text)
         self.assertNotIn("\u2014", workflow_text)
 
         script = _extract_automerge_run_script(workflow_text)
@@ -452,30 +470,33 @@ class AutomergeWorkflowTests(unittest.TestCase):
         self.assertIn(["pr", "merge", "42", "--repo", "baros4294/bistre", "--squash", "--delete-branch", "--match-head-commit", "abc1234"], fallback_cmds)
         self.assertIn(["workflow", "run", "ci.yml", "--repo", "baros4294/bistre", "--ref", "main"], fallback_cmds)
 
-    def test_automerge_retries_base_branch_modified_only(self) -> None:
+    def test_automerge_retries_transient_merge_errors_only(self) -> None:
         workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
         script = _extract_automerge_run_script(workflow_text)
-        base_mod = (1, "GraphQL: Base branch was modified. Review and try the merge again. (mergePullRequest)")
+        transient_err = "GraphQL: Base branch was modified. Review and try the merge again. (mergePullRequest)"
 
-        _, retry_ok_calls = _run_automerge_with_stub_gh(
-            script, "ghp_custom_token", "", merge_failures=[base_mod, base_mod]
+        ok_proc, ok_calls = _run_automerge_with_stub_gh(
+            script, "ghp_custom_token", "ghs_fallback_token",
+            merge_outcomes=[(1, transient_err), (0, "")],
         )
-        merge_cmds = [c["args"] for c in retry_ok_calls if c["args"][:2] == ["pr", "merge"]]
-        self.assertEqual(len(merge_cmds), 3)
+        self.assertEqual(ok_proc.returncode, 0)
+        self.assertEqual(sum(1 for c in ok_calls if c["args"][:2] == ["pr", "merge"]), 2)
 
-        proc_exhausted, exhausted_calls = _run_automerge_with_stub_gh(
-            script, "ghp_custom_token", "", merge_failures=[base_mod, base_mod, base_mod], expect_success=False
+        exhausted_proc, exhausted_calls = _run_automerge_with_stub_gh(
+            script, "ghp_custom_token", "ghs_fallback_token",
+            merge_outcomes=[(1, transient_err), (1, transient_err), (1, transient_err)],
+            check=False,
         )
-        self.assertEqual(proc_exhausted.returncode, 1)
-        exhausted_merges = [c["args"] for c in exhausted_calls if c["args"][:2] == ["pr", "merge"]]
-        self.assertEqual(len(exhausted_merges), 3)
+        self.assertNotEqual(exhausted_proc.returncode, 0)
+        self.assertEqual(sum(1 for c in exhausted_calls if c["args"][:2] == ["pr", "merge"]), 3)
 
-        proc_other, other_calls = _run_automerge_with_stub_gh(
-            script, "ghp_custom_token", "", merge_failures=[(2, "GraphQL: Pull request is not mergeable")], expect_success=False
+        conflict_proc, conflict_calls = _run_automerge_with_stub_gh(
+            script, "ghp_custom_token", "ghs_fallback_token",
+            merge_outcomes=[(1, "GraphQL: Pull Request is not mergeable (mergePullRequest)")],
+            check=False,
         )
-        self.assertEqual(proc_other.returncode, 2)
-        other_merges = [c["args"] for c in other_calls if c["args"][:2] == ["pr", "merge"]]
-        self.assertEqual(len(other_merges), 1)
+        self.assertNotEqual(conflict_proc.returncode, 0)
+        self.assertEqual(sum(1 for c in conflict_calls if c["args"][:2] == ["pr", "merge"]), 1)
 
 
 if __name__ == "__main__":
