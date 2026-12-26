@@ -26,6 +26,7 @@ impl FrozenPrefixState {
         &mut self,
         storage: &StorageHandle,
         thread_id: &str,
+        model: &str,
         mode: ThreadMode,
         base_system_prompt: &str,
     ) -> (String, u64) {
@@ -40,7 +41,7 @@ impl FrozenPrefixState {
             mode,
             base_system_prompt,
         );
-        let base_tokens = compaction::estimate_tokens_for_text(&prompt);
+        let base_tokens = compaction::estimate_tokens_for_model(&prompt, Some(model));
         let snap = crate::agent_context::snapshot_saved_memory_entries(storage, thread_id);
         self.system_prompt = Some((mode, prompt.clone(), base_tokens));
         self.memory_snapshot = Some((mode, snap));

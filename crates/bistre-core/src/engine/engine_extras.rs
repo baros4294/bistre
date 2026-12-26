@@ -288,13 +288,17 @@ impl InProcessEngine {
         body_json: &str,
     ) -> BistreResult<()> {
         let provider = self.require_hydrated_provider(provider_id)?;
-        crate::provider_prefs::save_provider_overrides(
+        let res = crate::provider_prefs::save_provider_overrides(
             &self.storage,
             provider_id,
             &provider.base_url,
             headers_json,
             body_json,
-        )
+        );
+        if res.is_ok() {
+            self.exact_token_cache.invalidate_provider(provider_id);
+        }
+        res
     }
 
     /// Transcribes a desktop dictation WAV clip through the configured or discovered STT provider

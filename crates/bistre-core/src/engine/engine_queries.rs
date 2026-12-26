@@ -258,6 +258,7 @@ impl InProcessEngine {
             unpriced_allowed: Arc::clone(&self.unpriced_allowed),
             host_actions: Arc::clone(&self.host_actions),
             bg_tasks: Arc::clone(&self.bg_tasks),
+            exact_token_cache: self.exact_token_cache.clone(),
             clock: self.replay.clock.clone(),
             stream_transport: self.replay.transport.clone(),
         })

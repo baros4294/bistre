@@ -285,6 +285,7 @@ impl crate::InProcessEngine {
         });
         self.storage.delete_provider(provider_id.clone())?;
         self.vault.delete(&Self::vault_key(&provider_id))?;
+        self.exact_token_cache.invalidate_provider(&provider_id);
         purge_provider_off_worker(
             self.data_dir.clone(),
             Arc::clone(&self.storage),
