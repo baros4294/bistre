@@ -544,6 +544,48 @@ pub fn ingest_attachment(
     store_attachment_bytes(data_dir, name, mime_type, &bytes)
 }
 
+/// Result of storing an attachment blob, recording the path when this call created a new file.
+pub(crate) struct StoredAttachmentBlob {
+    pub(crate) attachment: StoredAttachment,
+    pub(crate) created_path: Option<PathBuf>,
+}
+
+/// Writes `bytes` using a precomputed `blake3_hex` digest to
+/// `<data_dir>/attachments/<blake3>.<ext>` atomically when absent, reporting the created path
+/// (or `None` when an identical deduplicated blob was already present on disk).
+pub(crate) fn store_attachment_bytes_hashed(
+    data_dir: &Path,
+    name: String,
+    mime_type: String,
+    bytes: &[u8],
+    blake3_hex: String,
+) -> BistreResult<StoredAttachmentBlob> {
+    let ext = safe_extension(&name);
+    let dest_dir = data_dir.join("attachments");
+    bistre_protocol::ensure_private_dir(&dest_dir).map_err(|_| err_internal("attachment_dir"))?;
+    let dest_path = dest_dir.join(format!("{blake3_hex}.{ext}"));
+    let created_path = if std::fs::symlink_metadata(&dest_path).is_err() {
+        if let Err(err) = bistre_protocol::atomic_write_bytes_private(&dest_path, bytes) {
+            tracing::debug!(error = %err, "atomic attachment write failed");
+            return Err(err_internal("attachment_store"));
+        }
+        Some(dest_path)
+    } else {
+        None
+    };
+    Ok(StoredAttachmentBlob {
+        attachment: StoredAttachment {
+            id: format!("att_{}", Uuid::now_v7()),
+            name,
+            mime_type,
+            blob_rel_path: format!("attachments/{blake3_hex}.{ext}"),
+            size_bytes: u64::try_from(bytes.len()).unwrap_or(u64::MAX),
+            blake3_hex,
+        },
+        created_path,
+    })
+}
+
 /// Writes `bytes` to `<data_dir>/attachments/<blake3>.<ext>` atomically (once per content)
 /// and returns its record; the extension comes from `name`.
 pub fn store_attachment_bytes(
@@ -553,24 +595,8 @@ pub fn store_attachment_bytes(
     bytes: &[u8],
 ) -> BistreResult<StoredAttachment> {
     let blake3_hex = blake3::hash(bytes).to_hex().to_string();
-    let ext = safe_extension(&name);
-    let dest_dir = data_dir.join("attachments");
-    bistre_protocol::ensure_private_dir(&dest_dir).map_err(|_| err_internal("attachment_dir"))?;
-    let dest_path = dest_dir.join(format!("{blake3_hex}.{ext}"));
-    if std::fs::symlink_metadata(&dest_path).is_err()
-        && let Err(err) = bistre_protocol::atomic_write_bytes_private(&dest_path, bytes)
-    {
-        tracing::debug!(error = %err, "atomic attachment write failed");
-        return Err(err_internal("attachment_store"));
-    }
-    Ok(StoredAttachment {
-        id: format!("att_{}", Uuid::now_v7()),
-        name,
-        mime_type,
-        blob_rel_path: format!("attachments/{blake3_hex}.{ext}"),
-        size_bytes: u64::try_from(bytes.len()).unwrap_or(u64::MAX),
-        blake3_hex,
-    })
+    store_attachment_bytes_hashed(data_dir, name, mime_type, bytes, blake3_hex)
+        .map(|stored| stored.attachment)
 }
 
 /// Resolves a stored attachment's relative blob path safely inside `<data_dir>/attachments/`.

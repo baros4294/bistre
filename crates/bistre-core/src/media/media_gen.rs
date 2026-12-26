@@ -13,33 +13,26 @@
 //! - A video job is kept until it is fetched or the provider fails it (`media_jobs`): after a
 //!   stop or a restart, Try again on the same message fetches that job, unbilled again.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, EngineEvent, MoneyMicros, NodeRole, ProviderDialect,
+    BistreError, BistreResult, EngineEvent, MoneyMicros, NodeRole, ProviderDialect,
     ProviderProfile, RunStepKind, SpendPurpose, StoredAttachment, ToolRiskTier,
 };
 use bistre_storage::StorageHandle;
 use serde_json::json;
 use tokio::sync::broadcast;
 
-use super::media_gen_http::{
-    download_all, fail, is_official_openai_base, send_json, send_multipart,
-};
+use super::media_gen_dispatch::{build_request, generate};
 use crate::credentials::{KeyRing, resolve_base_url};
 use crate::engine_runs::StreamServices;
 use crate::events::{emit_logged, note_write};
-use crate::media_wire::{
-    GeneratedMedia, ImageApi, JobState, MediaPick, MediaRef, PickWire, VideoApi, extension_for,
-};
+use crate::media_wire::{GeneratedMedia, MediaPick, extension_for};
 use crate::registry::{Modality, ModelRates};
 
-/// How often a running video job is asked for its state.
-const VIDEO_POLL_INTERVAL: Duration = Duration::from_secs(5);
-/// Longest a video job may run before the turn gives up on it.
-const VIDEO_JOB_DEADLINE: Duration = Duration::from_mins(30);
 /// Longest one image, speech, or status request may take.
 pub(super) const MEDIA_REQUEST_TIMEOUT: Duration = Duration::from_mins(5);
 
@@ -106,12 +99,12 @@ pub(crate) struct MediaTurn<'a> {
     pub(crate) rates: ModelRates,
 }
 
-struct Request {
-    prompt: String,
+pub(super) struct Request {
+    pub(super) prompt: String,
     /// The media settings this model offers.
-    pick: MediaPick,
+    pub(super) pick: MediaPick,
     /// Input images as `(mime, bytes)`.
-    images: Vec<GeneratedMedia>,
+    pub(super) images: Vec<GeneratedMedia>,
 }
 
 /// Runs one media turn to its end and returns whether it was stopped.
@@ -189,15 +182,44 @@ fn note_video_job_end(turn: &MediaTurn<'_>, outcome: &Result<Produced, Failure>)
     note_write("video_job_record", noted);
 }
 
-async fn produce(turn: &MediaTurn<'_>, route: MediaRoute) -> Result<Produced, Failure> {
-    let request = build_request(turn).map_err(|e| (e, MoneyMicros::ZERO))?;
-    let estimate = match route {
+fn estimate_cost(
+    turn: &MediaTurn<'_>,
+    route: MediaRoute,
+    request: &Request,
+) -> Option<MoneyMicros> {
+    match route {
         MediaRoute::Image => turn.rates.image_cost(request.pick.image_count()),
         MediaRoute::Video => turn.rates.video_cost_for(request.pick.video.duration_s),
         MediaRoute::Speech => turn
             .rates
             .speech_cost(u64::try_from(request.prompt.chars().count()).unwrap_or(u64::MAX)),
-    };
+    }
+}
+
+fn settle_reservation(
+    reservation: &mut Option<crate::wallet::SpendReservation>,
+    run_id: &str,
+    cost: MoneyMicros,
+    status: &str,
+) {
+    if let Some(r) = reservation.take()
+        && let Err(err) = r.settle_for_request(
+            Some(format!("{run_id}:media:0")),
+            cost,
+            0,
+            0,
+            status.to_owned(),
+        )
+    {
+        tracing::error!(key = err.key.as_key(), "wallet spend record failed");
+    }
+}
+
+async fn produce(turn: &MediaTurn<'_>, route: MediaRoute) -> Result<Produced, Failure> {
+    let request = build_request(turn)
+        .await
+        .map_err(|e| (e, MoneyMicros::ZERO))?;
+    let estimate = estimate_cost(turn, route, &request);
     // A kept job was booked when it was cut off: fetching it reserves nothing more.
     let resumed = if route == MediaRoute::Video {
         crate::media_jobs::resumable(
@@ -211,7 +233,7 @@ async fn produce(turn: &MediaTurn<'_>, route: MediaRoute) -> Result<Produced, Fa
     } else {
         None
     };
-    let reservation = match resumed {
+    let mut reservation = match resumed {
         Some(_) => None,
         None => reserve(turn, estimate).map_err(|e| (e, MoneyMicros::ZERO))?,
     };
@@ -225,118 +247,42 @@ async fn produce(turn: &MediaTurn<'_>, route: MediaRoute) -> Result<Produced, Fa
         r = work => Some(r),
         () = crate::providers::until_cancelled(turn.cancel_flag) => None,
     };
-    let mut reservation = reservation;
-    let mut settle = |cost: MoneyMicros, status: &str| {
-        if let Some(r) = reservation.take()
-            && let Err(err) = r.settle_for_request(
-                Some(format!("{}:media:0", turn.run_id)),
-                cost,
-                0,
-                0,
-                status.to_owned(),
-            )
-        {
-            tracing::error!(key = err.key.as_key(), "wallet spend record failed");
-        }
-    };
     let was_sent = sent.load(Ordering::SeqCst);
     let sent_cost = if was_sent { booked } else { MoneyMicros::ZERO };
     match result {
         None => {
             if was_sent {
-                settle(sent_cost, "cancelled");
+                settle_reservation(&mut reservation, turn.run_id, sent_cost, "cancelled");
             }
             Ok(Produced::Stopped(sent_cost))
         }
         Some(Err(err)) => {
             if was_sent {
-                settle(sent_cost, "unconfirmed");
+                settle_reservation(&mut reservation, turn.run_id, sent_cost, "unconfirmed");
             }
             Err((err, sent_cost))
         }
         Some(Ok((media, reported))) => {
             let reported = reported.filter(|_| resumed.is_none());
             let cost = reported.unwrap_or(booked);
-            let committed = store_generated(&turn.services.data_dir, media).and_then(|stored| {
-                commit_reply(
-                    turn,
-                    &stored,
-                    cost,
-                    estimate.is_some() || reported.is_some(),
-                )
-            });
-            match committed {
+            let cost_known = estimate.is_some() || reported.is_some();
+            match persist_and_commit_reply(turn, media, cost, cost_known).await {
                 Ok(()) => {
-                    settle(
-                        cost,
-                        if reported.is_some() {
-                            "settled"
-                        } else {
-                            "estimated"
-                        },
-                    );
+                    let status = if reported.is_some() {
+                        "settled"
+                    } else {
+                        "estimated"
+                    };
+                    settle_reservation(&mut reservation, turn.run_id, cost, status);
                     Ok(Produced::Done(cost))
                 }
                 Err(err) => {
-                    settle(cost, "unconfirmed");
+                    settle_reservation(&mut reservation, turn.run_id, cost, "unconfirmed");
                     Err((err, cost))
                 }
             }
         }
     }
-}
-
-/// The latest user message and its images (else the latest reply's images, so "make it
-/// bluer" edits the last picture).
-fn build_request(turn: &MediaTurn<'_>) -> BistreResult<Request> {
-    let branch = turn.storage.list_branch(turn.thread_id, turn.parent_id)?;
-    let user = branch
-        .iter()
-        .rev()
-        .find(|n| n.role == NodeRole::User)
-        .ok_or_else(|| fail(DiagnosticKey::InvalidInput, "media_prompt_missing"))?;
-    let prompt = user.content.trim().to_owned();
-    let reads_images = turn
-        .rates
-        .input_modalities
-        .is_some_and(|m| m.contains(Modality::Image));
-    let images_of = |node: &bistre_protocol::NodeRecord| -> Vec<GeneratedMedia> {
-        crate::attachments::parse_node_attachments(node.provider_meta_json.as_deref())
-            .iter()
-            .filter(|a| a.mime_type.starts_with("image/"))
-            .filter_map(|a| {
-                let bytes = crate::off_worker::in_place(|| {
-                    crate::attachments::read_attachment_bytes(
-                        &turn.services.data_dir,
-                        a,
-                        crate::attachments::MAX_INLINE_BYTES,
-                    )
-                })?;
-                Some(GeneratedMedia {
-                    mime_type: a.mime_type.clone(),
-                    bytes,
-                })
-            })
-            .collect()
-    };
-    let mut images = Vec::new();
-    if reads_images {
-        images = images_of(user);
-        if images.is_empty()
-            && let Some(reply) = branch.iter().rev().find(|n| n.role == NodeRole::Assistant)
-        {
-            images = images_of(reply);
-        }
-    }
-    if prompt.is_empty() && images.is_empty() {
-        return Err(fail(DiagnosticKey::InvalidInput, "media_prompt_empty"));
-    }
-    let pick = load_media_pick(turn.storage);
-    Ok(Request {
-        prompt,
-        pick,
-        images,
-    })
 }
 
 /// Where the media settings are kept: one choice for every chat, like the thinking level.
@@ -380,293 +326,81 @@ fn reserve(
     .map(Some)
 }
 
-fn data_url(media: &GeneratedMedia) -> String {
-    use base64::Engine as _;
-    format!(
-        "data:{};base64,{}",
-        media.mime_type,
-        base64::engine::general_purpose::STANDARD.encode(&media.bytes)
-    )
-}
-
-type Generated = (Vec<GeneratedMedia>, Option<MoneyMicros>);
-
-async fn generate(
-    turn: &MediaTurn<'_>,
-    route: MediaRoute,
-    request: &Request,
-    sent: &AtomicBool,
-    resumed: Option<&crate::media_jobs::VideoJob>,
-) -> BistreResult<Generated> {
-    let provider = turn.provider;
-    let base = resolve_base_url(provider.dialect, &provider.base_url);
-    let openrouter = bistre_protocol::dialect::is_openrouter_base(&base);
-    let private_requests = crate::privacy_policy::load_private_requests_fail_closed(turn.storage);
-    let refs: Vec<MediaRef> = match (route, provider.dialect) {
-        (MediaRoute::Speech, _) => {
-            let voice = turn
-                .services
-                .pricing
-                .snapshot()
-                .voice(turn.model)
-                .map(ToOwned::to_owned);
-            let mut speech_opts = crate::voice::SpeechOptions::for_engine(
-                turn.storage,
-                &provider.id,
-                voice.as_deref(),
-            )?;
-            speech_opts.audio = Some(&request.pick.audio);
-            sent.store(true, Ordering::SeqCst);
-            let audio = crate::voice::synthesize_speech_with_privacy(
-                &turn.services.http,
-                provider,
-                turn.keys,
-                turn.model,
-                &request.prompt,
-                &speech_opts,
-            )
-            .await?;
-            vec![MediaRef::Inline(GeneratedMedia {
-                mime_type: crate::mime_sniff::sniff(&audio)
-                    .unwrap_or("audio/wav")
-                    .to_owned(),
-                bytes: audio,
-            })]
-        }
-        (MediaRoute::Video, ProviderDialect::GoogleGemini) => {
-            let root = ProviderDialect::GoogleGemini.api_root(&base);
-            let mut body = crate::media_wire::gemini_video_request(
-                turn.model,
-                &request.prompt,
-                &request.images,
-            );
-            request.pick.apply(PickWire::GeminiVideo, &mut body);
-            crate::privacy_policy::enforce_privacy_invariants(
-                &mut body,
-                ProviderDialect::GoogleGemini,
-                root,
-                private_requests,
-            );
-            sent.store(true, Ordering::SeqCst);
-            let reply = send_json(
-                turn,
-                &format!("{root}/v1beta/interactions"),
-                Some(&body),
-                VIDEO_JOB_DEADLINE,
-            )
-            .await?;
-            crate::media_wire::gemini_interaction_media(&reply)
-        }
-        (MediaRoute::Video, _) => {
-            let started = match resumed {
-                Some(j) => (j.api, j.job.clone(), JobState::Pending),
-                None => submit_video_job(turn, &base, request, openrouter, sent).await?,
-            };
-            return await_video_job(turn, &base, started).await;
-        }
-        (MediaRoute::Image, _) => {
-            let official_openai = is_official_openai_base(&base);
-            if official_openai && !request.images.is_empty() {
-                let (content_type, raw_body) = crate::media_wire::openai_image_edits_multipart(
-                    turn.model,
-                    &request.prompt,
-                    &request.images,
-                    &request.pick.image,
-                );
-                sent.store(true, Ordering::SeqCst);
-                let reply = send_multipart(
-                    turn,
-                    &format!("{base}/images/edits"),
-                    &content_type,
-                    raw_body,
-                    MEDIA_REQUEST_TIMEOUT,
-                )
-                .await?;
-                crate::media_wire::image_reply_media(&reply)
-            } else {
-                let api = if openrouter {
-                    ImageApi::OpenRouter
-                } else {
-                    ImageApi::OpenAi
-                };
-                let wire = if openrouter {
-                    PickWire::Images
-                } else if official_openai {
-                    PickWire::OpenAiImages
-                } else {
-                    PickWire::CompatImages
-                };
-                let references: Vec<String> = if official_openai {
-                    Vec::new()
-                } else {
-                    request.images.iter().map(data_url).collect()
-                };
-                let (path, mut body) =
-                    crate::media_wire::image_request(api, turn.model, &request.prompt, &references);
-                request.pick.apply(wire, &mut body);
-                crate::privacy_policy::apply_openrouter_media_privacy(
-                    &mut body,
-                    &base,
-                    private_requests,
-                );
-                sent.store(true, Ordering::SeqCst);
-                let reply = send_json(
-                    turn,
-                    &format!("{base}{path}"),
-                    Some(&body),
-                    MEDIA_REQUEST_TIMEOUT,
-                )
-                .await?;
-                crate::media_wire::image_reply_media(&reply)
+fn store_generated_tracked(
+    data_dir: &Path,
+    media: Vec<GeneratedMedia>,
+) -> BistreResult<(Vec<StoredAttachment>, Vec<PathBuf>)> {
+    let mut stored = Vec::with_capacity(media.len());
+    let mut created_paths = Vec::new();
+    for m in media {
+        let blake3_hex = blake3::hash(&m.bytes).to_hex().to_string();
+        let name = format!(
+            "{}.{}",
+            blake3_hex.get(..12).unwrap_or_default(),
+            extension_for(&m.mime_type)
+        );
+        match crate::attachments::store_attachment_bytes_hashed(
+            data_dir,
+            name,
+            m.mime_type,
+            &m.bytes,
+            blake3_hex,
+        ) {
+            Ok(blob) => {
+                if let Some(path) = blob.created_path {
+                    created_paths.push(path);
+                }
+                stored.push(blob.attachment);
+            }
+            Err(err) => {
+                for path in created_paths {
+                    crate::forensic_cleanup::remove_file_if_present(&path, "media_gen_orphan");
+                }
+                return Err(err);
             }
         }
-    };
-    let media = download_all(turn, &base, refs).await?;
-    Ok((media, None))
-}
-
-fn req_err(detail: impl Into<String>) -> BistreError {
-    fail(DiagnosticKey::ProviderRequestFailed, detail)
-}
-
-/// Starts a video job and keeps it (`media_jobs`) until its turn resolves it.
-async fn submit_video_job(
-    turn: &MediaTurn<'_>,
-    base: &str,
-    request: &Request,
-    openrouter: bool,
-    sent: &AtomicBool,
-) -> BistreResult<(VideoApi, String, JobState)> {
-    let frame_urls: Vec<String> = request.images.iter().take(2).map(data_url).collect();
-    let frame_refs: Vec<&str> = frame_urls.iter().map(String::as_str).collect();
-    let apis: &[VideoApi] = if openrouter {
-        &VideoApi::ORDER[..1]
-    } else {
-        &VideoApi::ORDER
-    };
-    let private_requests = crate::privacy_policy::load_private_requests_fail_closed(turn.storage);
-    let mut started = None;
-    for api in apis {
-        let (path, mut body) = api.submit(turn.model, &request.prompt, &frame_refs);
-        let wire = match api {
-            VideoApi::Videos => PickWire::Videos,
-            VideoApi::Tasks => PickWire::Tasks,
-        };
-        request.pick.apply(wire, &mut body);
-        crate::privacy_policy::apply_openrouter_media_privacy(&mut body, base, private_requests);
-        sent.store(true, Ordering::SeqCst);
-        match send_json(
-            turn,
-            &format!("{base}{path}"),
-            Some(&body),
-            MEDIA_REQUEST_TIMEOUT,
-        )
-        .await
-        {
-            Ok(reply) => {
-                started = Some((*api, reply));
-                break;
-            }
-            // Not this API: an `OpenAI`-shaped provider without `/videos` may speak the next.
-            Err(err)
-                if matches!(
-                    err.detail_code.as_deref(),
-                    Some("media_http_404" | "media_http_405")
-                ) =>
-            {
-                sent.store(false, Ordering::SeqCst);
-                tracing::debug!(?api, "video API not served; trying the next");
-            }
-            Err(err) => return Err(err),
-        }
     }
-    let (api, reply) = started.ok_or_else(|| req_err("media_video_api_missing"))?;
-    let job = crate::media_wire::job_id(&reply).ok_or_else(|| req_err("media_job_id_missing"))?;
-    let kept = crate::media_jobs::keep(
-        turn.storage,
-        crate::media_jobs::VideoJob {
-            run_id: turn.run_id.to_owned(),
-            thread_id: turn.thread_id.to_owned(),
-            parent_id: turn.parent_id.to_owned(),
-            provider_id: turn.provider.id.clone(),
-            model: turn.model.to_owned(),
-            api,
-            job: job.clone(),
-            booked_micros: turn
-                .rates
-                .video_cost_for(request.pick.video.duration_s)
-                .unwrap_or(MoneyMicros::ZERO)
-                .as_micros(),
-            started_ms: crate::turn_context::utc_now_unix_ms(),
-            booked: false,
-        },
-    );
-    if let Err(err) = kept {
-        // The job still runs; only a restart before it ends would lose it.
-        tracing::warn!(key = err.key.as_key(), "video job not kept");
-    }
-    Ok((api, job, crate::media_wire::job_state(&reply)))
-}
-
-/// Polls a started job until it ends, then fetches its files.
-async fn await_video_job(
-    turn: &MediaTurn<'_>,
-    base: &str,
-    (api, job, mut state): (VideoApi, String, JobState),
-) -> BistreResult<Generated> {
-    let deadline = tokio::time::Instant::now() + VIDEO_JOB_DEADLINE;
-    while state == JobState::Pending {
-        if tokio::time::Instant::now() >= deadline {
-            return Err(req_err("media_job_timeout"));
-        }
-        tokio::time::sleep(VIDEO_POLL_INTERVAL).await;
-        let status = send_json(
-            turn,
-            &format!("{base}{}", api.poll_path(&job)),
-            None,
-            MEDIA_REQUEST_TIMEOUT,
-        )
-        .await?;
-        state = crate::media_wire::job_state(&status);
-    }
-    match state {
-        JobState::Done {
-            mut media,
-            cost_micros,
-        } => {
-            if media.is_empty()
-                && let Some(path) = api.content_path(&job)
-            {
-                media.push(MediaRef::Url {
-                    url: format!("{base}{path}"),
-                    mime_type: None,
-                });
-            }
-            let files = download_all(turn, base, media).await?;
-            Ok((files, cost_micros.map(MoneyMicros::from_micros)))
-        }
-        JobState::Failed(reason) => Err(req_err(format!("media_job_failed;reason={reason}"))),
-        JobState::Pending => Err(req_err("media_job_timeout")),
-    }
+    Ok((stored, created_paths))
 }
 
 /// Stores generated files as attachments named by their content hash.
 pub(crate) fn store_generated(
-    data_dir: &std::path::Path,
+    data_dir: &Path,
     media: Vec<GeneratedMedia>,
 ) -> BistreResult<Vec<StoredAttachment>> {
-    media
-        .into_iter()
-        .map(|m| {
-            let hash = blake3::hash(&m.bytes).to_hex();
-            let name = format!(
-                "{}.{}",
-                hash.get(..12).unwrap_or_default(),
-                extension_for(&m.mime_type)
-            );
-            crate::attachments::store_attachment_bytes(data_dir, name, m.mime_type, &m.bytes)
-        })
-        .collect()
+    store_generated_tracked(data_dir, media).map(|(atts, _)| atts)
+}
+
+async fn cleanup_created_blobs(paths: Vec<PathBuf>) {
+    if paths.is_empty() {
+        return;
+    }
+    if let Err(err) = crate::off_worker::blocking(move || {
+        for path in paths {
+            crate::forensic_cleanup::remove_file_if_present(&path, "media_gen_orphan");
+        }
+        Ok(())
+    })
+    .await
+    {
+        tracing::warn!(key = err.key.as_key(), "media orphan cleanup task failed");
+    }
+}
+
+async fn persist_and_commit_reply(
+    turn: &MediaTurn<'_>,
+    media: Vec<GeneratedMedia>,
+    cost: MoneyMicros,
+    cost_known: bool,
+) -> BistreResult<()> {
+    let data_dir = turn.services.data_dir.clone();
+    let (stored, created_paths) =
+        crate::off_worker::blocking(move || store_generated_tracked(&data_dir, media)).await?;
+    if let Err(err) = commit_reply(turn, &stored, cost, cost_known) {
+        cleanup_created_blobs(created_paths).await;
+        return Err(err);
+    }
+    Ok(())
 }
 
 fn commit_reply(
