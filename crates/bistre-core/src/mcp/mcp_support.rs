@@ -132,15 +132,6 @@ impl Drop for CancelBridgeGuard {
     }
 }
 
-fn boundary_nonce() -> String {
-    let bytes = match bistre_crypto::VaultKey::generate() {
-        Ok(key) => *key.as_bytes(),
-        Err(_) => *blake3::hash(uuid::Uuid::now_v7().as_bytes()).as_bytes(),
-    };
-    let hex = blake3::Hash::from_bytes(bytes).to_hex();
-    hex.as_str().get(..24).unwrap_or(hex.as_str()).to_owned()
-}
-
 fn escape_xml_attr(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for c in raw.chars() {
@@ -180,7 +171,7 @@ fn neutralize_closing_tags(text: &str, nonce: &str) -> String {
 /// Wraps an MCP tool output payload in randomized untrusted-data boundary tags (`D1-04`).
 #[must_use]
 pub(crate) fn wrap_mcp_result(server_name: &str, tool_name: &str, text: &str) -> String {
-    let nonce = boundary_nonce();
+    let nonce = crate::tools::untrusted::boundary_nonce_hex();
     let server = escape_xml_attr(server_name);
     let tool = escape_xml_attr(tool_name);
     let safe_text = neutralize_closing_tags(text, &nonce);
