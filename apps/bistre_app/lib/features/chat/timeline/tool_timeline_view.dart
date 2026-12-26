@@ -362,37 +362,38 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
       child: BistreSpacing.steb(10, 5, 8, 5).pad(
         bistreRow(
           [
-            if (filePath != null && filePath.isNotEmpty) ...[
-              BistreUiIcon.document.glyph(12, theme.inkMuted),
-              InkText.caption(
-                filePath,
-                color: theme.inkPrimary,
-                singleLine: true,
-                textDirection: TextDirection.ltr,
-              ).flexible,
-            ],
-            if (hasCounts)
-              bistrePanel(
-                theme.bgElevated,
-                radius: BistreRadius.full,
-                border: theme.reducedEffects
-                    ? theme.borderControl
-                    : theme.borderHairline,
-                padding: BistreSpacing.xy(7, 1.5),
-                child: bistreRow([
-                  for (final (n, k, col) in [
-                    (c.added, L10nKey.toolDiffAdded, theme.statusOk),
-                    (c.removed, L10nKey.toolDiffRemoved, theme.statusErr),
-                  ])
-                    if (n > 0)
-                      InkText.caption(
-                        l10n.t(k, {'count': n}),
-                        color: col,
-                        tabularFigures: true,
-                      ),
-                ], spacing: 5),
-              ),
-            const Spacer(),
+            bistreRow([
+              if (filePath != null && filePath.isNotEmpty) ...[
+                BistreUiIcon.document.glyph(12, theme.inkMuted),
+                InkText.caption(
+                  filePath,
+                  color: theme.inkPrimary,
+                  singleLine: true,
+                  textDirection: TextDirection.ltr,
+                ).flexible,
+              ],
+              if (hasCounts)
+                bistrePanel(
+                  theme.bgElevated,
+                  radius: BistreRadius.full,
+                  border: theme.reducedEffects
+                      ? theme.borderControl
+                      : theme.borderHairline,
+                  padding: BistreSpacing.xy(7, 1.5),
+                  child: bistreRow([
+                    for (final (n, k, col) in [
+                      (c.added, L10nKey.toolDiffAdded, theme.statusOk),
+                      (c.removed, L10nKey.toolDiffRemoved, theme.statusErr),
+                    ])
+                      if (n > 0)
+                        InkText.caption(
+                          l10n.t(k, {'count': n}),
+                          color: col,
+                          tabularFigures: true,
+                        ),
+                  ], spacing: 5),
+                ),
+            ], spacing: 8).exp,
             if (showSplitToggle)
               EngravedButton(
                 key: const ValueKey('tool_diff_mode_toggle'),

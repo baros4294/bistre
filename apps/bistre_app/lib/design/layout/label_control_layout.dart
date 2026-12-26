@@ -40,6 +40,7 @@ class LabelControlLayout extends MultiChildRenderObjectWidget {
     this.stackGap = 8,
     this.minLabelWidth = 120,
     this.forceStacked,
+    this.alignStackedControlEnd = false,
   }) : super(children: [label, control]);
 
   /// Space between the label and the control in a row.
@@ -55,6 +56,9 @@ class LabelControlLayout extends MultiChildRenderObjectWidget {
   /// When non-null, overrides per-row auto-stacking so a group of sibling rows aligns uniformly.
   final bool? forceStacked;
 
+  /// When true, pins the control to the far end (instead of start) when stacked below the label.
+  final bool alignStackedControlEnd;
+
   _LabelControlCfg _cfg(BuildContext context) => (
     dir: Directionality.of(context),
     scale: textScaleOf(context),
@@ -62,6 +66,7 @@ class LabelControlLayout extends MultiChildRenderObjectWidget {
     stackGap: stackGap,
     minLabelW: minLabelWidth,
     forceStacked: forceStacked,
+    alignStackedControlEnd: alignStackedControlEnd,
   );
 
   @override
@@ -82,6 +87,7 @@ typedef _LabelControlCfg = ({
   double stackGap,
   double minLabelW,
   bool? forceStacked,
+  bool alignStackedControlEnd,
 });
 
 /// Shared parent data for [BistreMultiChildRenderBox] subclasses.
@@ -168,7 +174,15 @@ class RenderLabelControlLayout extends BistreMultiChildRenderBox {
     if (kids.length != 2) return constraints.smallest;
     final [label, control] = kids;
     final maxW = constraints.maxWidth;
-    final (:dir, :scale, :gap, :stackGap, :minLabelW, :forceStacked) = _cfg;
+    final (
+      :dir,
+      :scale,
+      :gap,
+      :stackGap,
+      :minLabelW,
+      :forceStacked,
+      :alignStackedControlEnd,
+    ) = _cfg;
     final controlW = math.min(
       control.getMaxIntrinsicWidth(double.infinity),
       maxW,
@@ -227,7 +241,10 @@ class RenderLabelControlLayout extends BistreMultiChildRenderBox {
         placeChild(label, x(0, labelSize.width), 0);
         placeChild(
           control,
-          x(0, controlSize.width),
+          x(
+            alignStackedControlEnd ? maxW - controlSize.width : 0,
+            controlSize.width,
+          ),
           labelSize.height + stackGap,
         );
       }

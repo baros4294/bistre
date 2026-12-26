@@ -395,6 +395,111 @@ void main() {
     },
   );
 
+  testWidgets(
+    'PassageItem aligns action buttons to start and pins only branchPager to far end on phone LTR, RTL, and 320dp wrapped',
+    (tester) async {
+      PassageItem buildAssistantPhonePassage() => PassageItem(
+        node: const EngineNode(
+          id: 'n-phone-assistant',
+          threadId: 't1',
+          role: 'assistant',
+          content: 'Check mobile action toolbar alignment.',
+          createdAtMs: 1000,
+        ),
+        onOpenAttachment: (_) {},
+        userName: 'You',
+        assistantName: 'Bistre',
+        activeProvider: null,
+        showTokenMetrics: false,
+        branchInfo: const BranchSlotInfo(parentKey: 'p1', index: 1, total: 2),
+        showBottomDivider: false,
+        reduceMotionOverride: true,
+        showActionsAtRest: true,
+        onCopy: () {},
+        onCopyCode: (_) {},
+        onSaveCode: (_, _) async {},
+        onReply: () {},
+        onQuoteThinking: (_) {},
+        onToggleContextPin: () {},
+        onEditResend: null,
+        onSpeak: () {},
+        onRegenerate: () {},
+        onDelete: () {},
+        onBranchDelta: (_) {},
+        onToggleBranchCompare: () {},
+      );
+
+      Finder pagerBox(String compareLabel) => find
+          .ancestor(
+            of: iconButtonByLabel(compareLabel),
+            matching: find.byType(DecoratedBox),
+          )
+          .first;
+
+      // Single-line phone width (LTR): actions flush start (left), branchPager flush end (right).
+      final l10n = await pumpFresh(
+        tester,
+        SizedBox(width: 366, child: buildAssistantPhonePassage()),
+        size: const Size(390, 844),
+      );
+      final compareLabel = l10n.t(L10nKey.chatBranchCompare);
+      final ltrPassage = tester.getRect(find.byType(PassageItem));
+      final ltrActions = tester.getRect(find.byType(RestAccessibleActions));
+      final ltrPager = tester.getRect(pagerBox(compareLabel));
+      expect((ltrActions.center.dy - ltrPager.center.dy).abs(), lessThan(4.0));
+      expect(ltrActions.left, closeTo(ltrPassage.left, 1.0));
+      expect(ltrPager.right, closeTo(ltrPassage.right, 1.0));
+      expect(ltrPager.left, greaterThan(ltrActions.right + 20.0));
+
+      // Single-line phone width (RTL): actions flush start (right), branchPager flush end (left).
+      await pumpFresh(
+        tester,
+        Directionality(
+          textDirection: TextDirection.rtl,
+          child: SizedBox(width: 366, child: buildAssistantPhonePassage()),
+        ),
+        size: const Size(390, 844),
+      );
+      final rtlPassage = tester.getRect(find.byType(PassageItem));
+      final rtlActions = tester.getRect(find.byType(RestAccessibleActions));
+      final rtlPager = tester.getRect(pagerBox(compareLabel));
+      expect(rtlActions.right, closeTo(rtlPassage.right, 1.0));
+      expect(rtlPager.left, closeTo(rtlPassage.left, 1.0));
+      expect(rtlActions.left, greaterThan(rtlPager.right + 20.0));
+
+      // Narrow 320dp @ 200% text scale (LTR): wrapped onto two rows, actions start, pager end.
+      await pumpFresh(
+        tester,
+        SizedBox(width: 296, child: buildAssistantPhonePassage()),
+        size: const Size(320, 600),
+        textScale: 2.0,
+      );
+      final wrapLtrPassage = tester.getRect(find.byType(PassageItem));
+      final wrapLtrActions = tester.getRect(find.byType(RestAccessibleActions));
+      final wrapLtrPager = tester.getRect(pagerBox(compareLabel));
+      expect(wrapLtrPager.top, greaterThanOrEqualTo(wrapLtrActions.bottom - 1));
+      expect(wrapLtrActions.left, closeTo(wrapLtrPassage.left, 1.0));
+      expect(wrapLtrPager.right, closeTo(wrapLtrPassage.right, 1.0));
+
+      // Narrow 320dp @ 200% text scale (RTL): wrapped onto two rows, actions start (right), pager end (left).
+      await pumpFresh(
+        tester,
+        Directionality(
+          textDirection: TextDirection.rtl,
+          child: SizedBox(width: 296, child: buildAssistantPhonePassage()),
+        ),
+        size: const Size(320, 600),
+        textScale: 2.0,
+      );
+      final wrapRtlPassage = tester.getRect(find.byType(PassageItem));
+      final wrapRtlActions = tester.getRect(find.byType(RestAccessibleActions));
+      final wrapRtlPager = tester.getRect(pagerBox(compareLabel));
+      expect(wrapRtlPager.top, greaterThanOrEqualTo(wrapRtlActions.bottom - 1));
+      expect(wrapRtlActions.right, closeTo(wrapRtlPassage.right, 1.0));
+      expect(wrapRtlPager.left, closeTo(wrapRtlPassage.left, 1.0));
+    },
+  );
+
   group('WCAG 2.2 control contrast and dual-color focus rings', () {
     bool hasDualRing(List<BoxShadow>? shadows, BistreThemeData theme) {
       if (shadows == null || shadows.length < 2) return false;
