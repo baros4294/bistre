@@ -117,6 +117,7 @@ impl<T: Serialize> Future for RpcJsonFuture<'_, T> {
     }
 }
 
+#[inline(never)]
 fn finish_rpc<'a, T: Serialize + 'a>(
     fut: crate::BoxFuture<'a, BistreResult<T>>,
 ) -> RpcBoxFuture<'a> {

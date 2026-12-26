@@ -226,6 +226,69 @@ async fn render_projection_paginates_and_preserves_split_tool_turns()
     Ok(())
 }
 
+#[tokio::test]
+async fn boot_and_thread_snapshots_embed_render_projection_and_metadata()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let engine = crate::InProcessEngine::open(dir.path(), None)?;
+    let th = engine
+        .create_thread(
+            None,
+            "Snapshot Core".to_owned(),
+            ThreadMode::Act,
+            None,
+            None,
+        )
+        .await?;
+    seed_tool_turn(&engine, &th.id).await?;
+    engine
+        .set_thread_goal(th.id.clone(), "Ship snapshot".to_owned())
+        .await?;
+    engine
+        .set_kv_meta(
+            format!("thread_pinned_nodes:{}", th.id),
+            serde_json::to_string(&["nonexistent"])?,
+        )
+        .await?;
+
+    let boot = engine.boot_snapshot(80).await?;
+    let boot_proj = boot
+        .active_render_projection
+        .as_ref()
+        .ok_or("boot_snapshot missing active_render_projection")?;
+    assert_eq!(boot_proj.thread_id, th.id);
+    assert_eq!(boot_proj.rows.len(), 2);
+    assert!(boot.active_history_rev > 0);
+
+    let req = bistre_protocol::ThreadSnapshotRequest {
+        thread_id: th.id.clone(),
+        node_window_limit: 80,
+        show_thinking_cards: true,
+        show_tool_cards: false,
+        include_thread_summary: true,
+        include_tree_outline: false,
+        ..Default::default()
+    };
+    let snap = engine.load_thread_snapshot(req).await?;
+    assert_eq!(snap.render_projection.thread_id, th.id);
+    assert_eq!(snap.render_projection.rows.len(), 2);
+    assert_eq!(
+        snap.goal.as_ref().map(|g| g.objective.as_str()),
+        Some("Ship snapshot")
+    );
+    assert_eq!(snap.pinned_node_ids, vec!["nonexistent".to_owned()]);
+    assert!(snap.thread_summary.is_some());
+    assert!(snap.tree_outline.is_none());
+    let turn_steps = snap
+        .render_projection
+        .rows
+        .get(1)
+        .and_then(|r| r.turn.as_ref())
+        .map(|t| t.steps.len());
+    assert_eq!(turn_steps, Some(1));
+    Ok(())
+}
+
 fn make_dag_msg(
     thread_id: &str,
     parents: Vec<NodeId>,

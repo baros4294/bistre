@@ -13,7 +13,6 @@ use std::task::{Context, Poll};
 use bistre_protocol::{BistreError, BistreResult};
 use bistre_storage::StorageHandle;
 
-type ErasedStorageJob = Box<dyn FnOnce(&StorageHandle) -> Box<dyn Any + Send> + Send>;
 type ErasedBlockingJob = Box<dyn FnOnce() -> Box<dyn Any + Send> + Send>;
 
 /// Future returned by [`off_worker`] and [`blocking`], avoiding per-closure async state machines.
@@ -39,11 +38,8 @@ where
     T: Send + 'static,
     F: FnOnce(&StorageHandle) -> BistreResult<T> + Send + 'static,
 {
-    let job: ErasedStorageJob = Box::new(move |s| Box::new(f(s)) as Box<dyn Any + Send>);
-    OffWorkerFuture {
-        inner: spawn_storage_erased(Arc::clone(storage), job),
-        _marker: PhantomData,
-    }
+    let storage = Arc::clone(storage);
+    blocking(move || f(&storage))
 }
 
 /// Runs blocking work that borrows its caller's data (a request build that reads attachment
@@ -70,14 +66,6 @@ where
         inner: spawn_blocking_erased(job),
         _marker: PhantomData,
     }
-}
-
-#[inline(never)]
-fn spawn_storage_erased(
-    storage: Arc<StorageHandle>,
-    f: ErasedStorageJob,
-) -> tokio::task::JoinHandle<Box<dyn Any + Send>> {
-    tokio::task::spawn_blocking(move || f(&storage))
 }
 
 #[inline(never)]

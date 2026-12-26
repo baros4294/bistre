@@ -16,6 +16,7 @@ import 'package:bistre_app/features/settings/shell/diagnostic_log_card.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -269,7 +270,7 @@ void registerLivingFolioContextTodoTests() {
       final triggers = items.map((e) => e.token.trim()).toSet();
       expect(
         triggers,
-        containsAll(<String>['/tree', '/diff', '/clear', '/draft']),
+        containsAll(<String>['/compare', '/diff', '/clear', '/draft']),
       );
       expect(triggers, isNot(contains('/goal')));
       expect(triggers, isNot(contains('/compact')));
@@ -335,7 +336,7 @@ void registerLivingFolioContextTodoTests() {
   );
 
   testWidgets(
-    'destructive Settings actions show explicit confirmation dialogs',
+    'destructive Settings actions require inline two-press confirmation without modal dialogs',
     (tester) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
@@ -345,21 +346,19 @@ void registerLivingFolioContextTodoTests() {
       });
       await ctrl.bootstrap('memory');
 
-      Widget withNav(Widget child) => Navigator(
-        onGenerateRoute: (_) =>
-            PageRouteBuilder<void>(pageBuilder: (_, _, _) => child),
-      );
+      Future<void> pressEscape() async {
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+      }
 
       // 1. Reset shortcuts to defaults
       await ctrl.setShortcutBinding('new_chat', 'Ctrl+Alt+N');
-      await pumpFresh(
+      final l10n = await pumpFresh(
         tester,
-        withNav(
-          SizedBox(
-            width: 680,
-            height: 600,
-            child: ShortcutsSettingsView(controller: ctrl),
-          ),
+        SizedBox(
+          width: 680,
+          height: 600,
+          child: ShortcutsSettingsView(controller: ctrl),
         ),
         settle: true,
       );
@@ -368,55 +367,41 @@ void registerLivingFolioContextTodoTests() {
       );
       await tester.ensureVisible(resetShortcutsBtn);
       await tester.tap(resetShortcutsBtn);
-      await tester.pumpAndSettle();
-      expect(find.byType(BistreModalDialog), findsOneWidget);
-      await tester.tap(
-        find.byKey(const ValueKey<String>('bistre_confirm_cancel')),
+      await tester.pump();
+      expect(find.byType(BistreModalDialog), findsNothing);
+      expect(
+        find.text(l10n.t(L10nKey.settingsStorageResetSettingsConfirm)),
+        findsOneWidget,
       );
-      await tester.pumpAndSettle();
+      await pressEscape();
       expect(ctrl.shortcutFor('new_chat'), 'Ctrl+Alt+N');
 
-      await tester.ensureVisible(resetShortcutsBtn);
       await tester.tap(resetShortcutsBtn);
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey<String>('bistre_confirm_accept')),
-      );
+      await tester.pump();
+      await tester.tap(resetShortcutsBtn);
       await tester.pumpAndSettle();
       expect(ctrl.shortcutFor('new_chat'), isNot('Ctrl+Alt+N'));
 
       // 2. Clear diagnostic log
       await pumpFresh(
         tester,
-        withNav(
-          SizedBox(width: 520, child: DiagnosticLogCard(controller: ctrl)),
-        ),
+        SizedBox(width: 520, child: DiagnosticLogCard(controller: ctrl)),
         settle: true,
       );
-      final showLogBtn = find.text(
-        BistreLocalizations.of(tester.element(find.byType(DiagnosticLogCard)))
-            .t(L10nKey.settingsStorageAppLogShow),
-      );
-      await tester.tap(showLogBtn);
+      await tester.tap(find.text(l10n.t(L10nKey.settingsStorageAppLogShow)));
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey<String>('diagnostic_log_clear_btn')),
+      final clearLogBtn = find.byKey(
+        const ValueKey<String>('diagnostic_log_clear_btn'),
       );
-      await tester.pumpAndSettle();
-      expect(find.byType(BistreModalDialog), findsOneWidget);
-      await tester.tap(
-        find.byKey(const ValueKey<String>('bistre_confirm_cancel')),
-      );
-      await tester.pumpAndSettle();
+      await tester.tap(clearLogBtn);
+      await tester.pump();
+      expect(find.byType(BistreModalDialog), findsNothing);
+      await pressEscape();
       expect(gw.callsTo('clearDiagnosticLog'), isEmpty);
 
-      await tester.tap(
-        find.byKey(const ValueKey<String>('diagnostic_log_clear_btn')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey<String>('bistre_confirm_accept')),
-      );
+      await tester.tap(clearLogBtn);
+      await tester.pump();
+      await tester.tap(clearLogBtn);
       await tester.pumpAndSettle();
       expect(gw.callsTo('clearDiagnosticLog'), hasLength(1));
 
@@ -425,12 +410,10 @@ void registerLivingFolioContextTodoTests() {
       ctrl.openSettingsAt(SettingsTab.agent, anchorKey: 'agent.workspace_dir');
       await pumpFresh(
         tester,
-        withNav(
-          SizedBox(
-            width: 720,
-            height: 800,
-            child: AgentToolsSettingsView(controller: ctrl),
-          ),
+        SizedBox(
+          width: 720,
+          height: 800,
+          child: AgentToolsSettingsView(controller: ctrl),
         ),
         settle: true,
       );
@@ -439,19 +422,14 @@ void registerLivingFolioContextTodoTests() {
       );
       await tester.ensureVisible(clearWs);
       await tester.tap(clearWs);
-      await tester.pumpAndSettle();
-      expect(find.byType(BistreModalDialog), findsOneWidget);
-      await tester.tap(
-        find.byKey(const ValueKey<String>('bistre_confirm_cancel')),
-      );
-      await tester.pumpAndSettle();
+      await tester.pump();
+      expect(find.byType(BistreModalDialog), findsNothing);
+      await pressEscape();
       expect(ctrl.workspaceFolders, contains('/tmp/ws-alpha'));
 
       await tester.tap(clearWs);
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey<String>('bistre_confirm_accept')),
-      );
+      await tester.pump();
+      await tester.tap(clearWs);
       await tester.pumpAndSettle();
       expect(ctrl.workspaceFolders, isEmpty);
     },

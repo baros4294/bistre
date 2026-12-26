@@ -686,8 +686,6 @@ class SettingsController {
     _prefs.rewindCheckpointId = null;
   });
 
-  bool get sessionTreeOpen => _prefs.sessionTreeOpen;
-  bool get sessionTreePromptsOnly => _prefs.sessionTreePromptsOnly;
   bool get rewindMenuOpen => _prefs.rewindMenuOpen;
   String? get rewindCheckpointId => _prefs.rewindCheckpointId;
   String get studioFilesFilter => _prefs.studioFilesFilter;
@@ -706,20 +704,6 @@ class SettingsController {
     _prefs.workbenchOpen = true;
     _prefs.workbenchTab = WorkbenchTab.files;
     unawaited(_folio.refreshThreadSummary());
-    _folio.notify(StoreMask.prefs);
-  }
-
-  void openSessionTree({bool onlyUserPrompts = false}) {
-    unawaited(_folio.refreshTreeOutline());
-    _prefs.sessionTreeOpen = true;
-    _prefs.sessionTreePromptsOnly = onlyUserPrompts;
-    _prefs.commandPaletteOpen = false;
-    _folio.notify(StoreMask.prefs);
-  }
-
-  void closeSessionTree() {
-    if (!_prefs.sessionTreeOpen) return;
-    _prefs.sessionTreeOpen = false;
     _folio.notify(StoreMask.prefs);
   }
 
@@ -782,7 +766,6 @@ class SettingsController {
       (_med.inspectingTurnNode != null, _folio.closeTurnDetails),
       (_prefs.pinnedPanelOpen, closePinnedPanel),
       (_prefs.rewindMenuOpen, closeRewindMenu),
-      (_prefs.sessionTreeOpen, closeSessionTree),
       (_prefs.globalSearchOpen, closeGlobalSearch),
       (_prefs.commandPaletteOpen, closeCommandPalette),
       if (includeWorkspace) ...[
@@ -948,8 +931,6 @@ extension SettingsControllerFacade on FolioController {
   void toggleCommandPalette() => settingsController.toggleCommandPalette();
   void closeCommandPalette() => settingsController.closeCommandPalette();
   void closeRewindMenu() => settingsController.closeRewindMenu();
-  bool get sessionTreeOpen => settingsController.sessionTreeOpen;
-  bool get sessionTreePromptsOnly => settingsController.sessionTreePromptsOnly;
   bool get rewindMenuOpen => settingsController.rewindMenuOpen;
   String? get rewindCheckpointId => settingsController.rewindCheckpointId;
   String get studioFilesFilter => settingsController.studioFilesFilter;
@@ -958,8 +939,6 @@ extension SettingsControllerFacade on FolioController {
   void setStudioFilesFilter(String filter) =>
       settingsController.setStudioFilesFilter(filter);
   void openStudioDiff() => settingsController.openStudioDiff();
-  void openSessionTree({bool onlyUserPrompts = false}) =>
-      settingsController.openSessionTree(onlyUserPrompts: onlyUserPrompts);
   void openRewindMenu({String? checkpointId}) =>
       settingsController.openRewindMenu(checkpointId: checkpointId);
   bool get workbenchOpen => settingsController.workbenchOpen;

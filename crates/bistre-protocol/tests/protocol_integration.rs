@@ -217,6 +217,8 @@ fn unit_enums_declare_serde_other() -> TestResult {
 
     let names: Vec<&str> = enums.iter().map(|(name, _)| name.as_str()).collect();
     let expected = vec![
+        "ActionSourceKind",
+        "ActionTriggerKind",
         "BackgroundTaskStatus",
         "CalloutKind",
         "ChoicePresentation",

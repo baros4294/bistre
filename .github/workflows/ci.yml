@@ -1593,9 +1593,9 @@ jobs:
             set -euo pipefail
             cd apps/bistre_app
             if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-              flutter build linux --release --no-pub --split-debug-info=build/debug-info
+              flutter build linux --release --no-pub --obfuscate --split-debug-info=build/debug-info
             else
-              flutter build windows --release --no-pub --split-debug-info=build/debug-info
+              flutter build windows --release --no-pub --obfuscate --split-debug-info=build/debug-info
             fi
           ) >"$flutter_log" 2>&1 &
           pid_flutter=$!
@@ -2242,18 +2242,38 @@ jobs:
             set -euo pipefail
             bash ../../.github/scripts/build-android-ffi.sh x86_64
             bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-x64 --split-debug-info=build/debug-info-x64
-            cp -f build/app/outputs/flutter-apk/app-release.apk "${ci_dir}/app-x86_64-release.apk"
-
-            mkdir -p build
-            cb_entry="build/coloredbox_main.dart"
+            # Build bare ColoredBox x86_64 release APK for same-runner SwiftShader floor calibration.
+            floor_dir="${ci_dir}/coloredbox-floor"
+            rm -rf "$floor_dir"
+            flutter create --no-pub --platforms=android --org dev.bistre --project-name coloredbox_floor "$floor_dir"
+            printf '%s\n' \
+              'name: coloredbox_floor' \
+              'description: Bare ColoredBox floor probe for Android emulator perf calibration.' \
+              'publish_to: none' \
+              'version: 1.0.0+1' \
+              'environment:' \
+              '  sdk: ">=3.0.0 <4.0.0"' \
+              'dependencies:' \
+              '  flutter:' \
+              '    sdk: flutter' \
+              > "${floor_dir}/pubspec.yaml"
             printf '%s\n' \
               "import 'package:flutter/widgets.dart';" \
-              "" \
-              "void main() {" \
-              "  runApp(const ColoredBox(color: Color(0xFF000000)));" \
-              "}" > "$cb_entry"
-            bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-x64 --split-debug-info=build/debug-info-x64-coloredbox -t "$cb_entry"
-            cp -f build/app/outputs/flutter-apk/app-release.apk "${ci_dir}/coloredbox-x86_64-release.apk"
+              '' \
+              'void main() => runApp(const ColoredBox(color: Color(0xFFFAF6EE)));' \
+              > "${floor_dir}/lib/main.dart"
+            cp -f android/gradle/wrapper/gradle-wrapper.properties "${floor_dir}/android/gradle/wrapper/gradle-wrapper.properties"
+            sed -i \
+              -e "s/compileSdk = flutter.compileSdkVersion/compileSdk = ${ANDROID_COMPILE_SDK}/" \
+              -e "s/ndkVersion = flutter.ndkVersion/ndkVersion = \"${ANDROID_NDK_VERSION}\"/" \
+              -e "s/minSdk = flutter.minSdkVersion/minSdk = 29/" \
+              -e "s/targetSdk = flutter.targetSdkVersion/targetSdk = ${ANDROID_COMPILE_SDK}/" \
+              "${floor_dir}/android/app/build.gradle.kts"
+            (
+              cd "$floor_dir"
+              flutter pub get --offline || bash "${GITHUB_WORKSPACE}/.github/scripts/with-download-retry.sh" flutter pub get
+              bash "${GITHUB_WORKSPACE}/.github/scripts/with-download-retry.sh" flutter build apk --release --target-platform android-x64
+            )
           ) >"$apk_log" 2>&1 &
           pid_apk=$!
 
@@ -2270,6 +2290,8 @@ jobs:
           t1="$(date +%s)"
           dur=$((t1 - t0))
           if [ "$rc_apk" -eq 0 ] && [ "$rc_emu_prep" -eq 0 ]; then
+            cp -f build/app/outputs/flutter-apk/app-release.apk "${ci_dir}/app-x86_64-release.apk"
+            cp -f "${ci_dir}/coloredbox-floor/build/app/outputs/flutter-apk/app-release.apk" "${ci_dir}/coloredbox-floor-x86_64-release.apk"
             printf 'Build x86_64 Emulator APK\tpass\t%s\tcd apps/bistre_app && flutter build apk --release --target-platform android-x64\tok\n' "$dur" >> "$gates_tsv"
           elif [ "$rc_apk" -ne 0 ]; then
             printf 'Build x86_64 Emulator APK\tfail\t%s\tcd apps/bistre_app && flutter build apk --release --target-platform android-x64\texit %s\n' "$dur" "$rc_apk" >> "$gates_tsv"
@@ -2280,14 +2302,14 @@ jobs:
             tail -n 60 "$emu_prep_log" > "$fail_log"
             exit "$rc_emu_prep"
           fi
-      - name: Restore Android perf main_best baseline cache
+      - name: Restore Android perf main_best_delta baseline cache
         id: android-perf-baseline-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/bistre-ci/android-perf-baseline.json
-          key: android-perf-baseline-v1-${{ github.sha }}
+          key: android-perf-baseline-v2-${{ github.sha }}
           restore-keys: |
-            android-perf-baseline-v1-
+            android-perf-baseline-v2-
       - name: Measure Android cold start and TOTAL PSS on headless x86_64 emulator
         id: android-perf-measure
         shell: bash
@@ -2321,9 +2343,7 @@ jobs:
           set +e
           ANDROID_PERF_MODE="$perf_mode" \
           ANDROID_PERF_RUNS="5" \
-          ANDROID_COLD_START_HARD_FAIL_MS="1250" \
-          ANDROID_COLOREDBOX_BASELINE_APK="${ci_dir}/coloredbox-x86_64-release.apk" \
-          ANDROID_COLOREDBOX_DELTA_HARD_FAIL_MS="150" \
+          ANDROID_COLOREDBOX_FLOOR_APK="${ci_dir}/coloredbox-floor-x86_64-release.apk" \
           ANDROID_PERF_BASELINE_FILE="$baseline_json" \
           ANDROID_PERF_UPDATE_BASELINE_FILE="$update_baseline" \
           ANDROID_PERF_JSON_OUT="$perf_json" \
@@ -2346,12 +2366,12 @@ jobs:
             tail -n 60 "$perf_log" > "$fail_log"
             exit "$rc"
           fi
-      - name: Save Android perf main_best baseline cache on main
+      - name: Save Android perf main_best_delta baseline cache on main
         if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.android-perf-baseline-cache.outputs.cache-hit != 'true' && steps.android-perf-measure.outputs.baseline_updated == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/bistre-ci/android-perf-baseline.json
-          key: android-perf-baseline-v1-${{ github.sha }}
+          key: android-perf-baseline-v2-${{ github.sha }}
       - name: Upload Android emulator perf measurements
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

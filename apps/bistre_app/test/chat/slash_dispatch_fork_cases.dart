@@ -1,3 +1,4 @@
+import 'package:bistre_app/bridge/action_stream.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_interactive.dart';
 import 'package:bistre_app/design/overlays/overlay_focus_trap.dart';
@@ -5,8 +6,9 @@ import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
+import 'package:bistre_app/features/chat/feed/inline_branch_compare.dart';
 import 'package:bistre_app/features/chat/overlays/message_nav_rail.dart';
-import 'package:bistre_app/features/chat/overlays/session_tree_overlay.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -41,10 +43,9 @@ void registerSlashDispatchAndForkTests() {
         }
 
         final srcThread = s.controller.activeThread!.id;
-        await tapSend('/tree');
-        expect(s.controller.sessionTreeOpen, isTrue);
-        s.controller.closeSessionTree();
-        await pumpFrames(t, 2);
+        await tapSend('/compare');
+        expect(find.byType(InlineBranchCompareCard), findsNothing);
+        expect(gw.callsTo('sendAndStreamReply'), isEmpty);
 
         await tapSend('/rewind');
         expect(s.controller.rewindMenuOpen, isTrue);
@@ -110,42 +111,120 @@ void registerSlashDispatchAndForkTests() {
     },
   );
 
-  testWidgets('SessionTreeOverlay fork button calls forkThread with node ID', (
-    t,
-  ) async {
-    final gw = seedTripGateway();
-    await openChatShell(t, gw, layout: ShellLayout.desktop, (s) async {
-      final srcThread = s.controller.activeThread!.id;
-      final firstNodeId = s.controller.visibleBranchNodes.first.id;
-
-      await t.tap(_composerEditable());
-      await t.enterText(_composerEditable(), '/for');
-      await pumpFrames(t, 2);
-      final menu = t.widget<ComposerTriggerMenu>(
-        find.byType(ComposerTriggerMenu),
+  testWidgets(
+    'Inline branch pager and /compare toggle side-by-side comparison and switch sibling branches',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final th = gw.seedThread(title: 'Forked Folio', updatedAtMs: 2000);
+      final u = gw.seedNode(
+        threadId: th.id,
+        role: 'user',
+        content: 'Compare WAL checkpoint options',
       );
-      expect(menu.items.any((i) => i.token == '/fork'), isTrue);
-
-      s.controller.openSessionTree();
-      await pumpFrames(t, 2);
-      expect(find.byType(SessionTreeOverlay), findsOneWidget);
-
-      final forkButtons = find.descendant(
-        of: find.byType(SessionTreeOverlay),
-        matching: iconButtonByLabel(s.t(L10nKey.chatActionBranchNewChat)),
+      final b1 = gw.seedNode(
+        threadId: th.id,
+        parentId: u.id,
+        role: 'assistant',
+        content: 'Branch one uses passive WAL checkpoints.',
       );
-      expect(forkButtons, findsWidgets);
-      await t.tap(forkButtons.first);
-      await pumpFrames(t, 2);
+      final b2 = gw.seedNode(
+        threadId: th.id,
+        parentId: u.id,
+        role: 'assistant',
+        content: 'Branch two uses dedicated writer actor checkpoints.',
+      );
+      await openChatShell(t, gw, layout: ShellLayout.desktop, (s) async {
+        expect(s.controller.visibleBranchNodes.last.id, b2.id);
 
-      expect(find.byType(SessionTreeOverlay), findsNothing);
-      expect(gw.callsTo('forkThread').single.args['nodeId'], firstNodeId);
-      expect(s.controller.activeThread!.id, isNot(srcThread));
-    });
-  });
+        final sendBtn = find.byWidgetPredicate(
+          (w) =>
+              w is BistreInteractive &&
+              w.semanticsLabel == s.t(L10nKey.shellComposerSend),
+        );
+        await t.enterText(_composerEditable(), '/compare');
+        await t.pump();
+        await t.tap(sendBtn);
+        await pumpFrames(t, 4);
+
+        expect(find.byType(InlineBranchCompareCard), findsOneWidget);
+        expect(s.controller.isComparingBranch(u.id), isTrue);
+        expect(
+          find.descendant(
+            of: find.byType(InlineBranchCompareCard),
+            matching: find.textContaining('Branch one uses passive'),
+          ),
+          findsOneWidget,
+        );
+
+        await t.tap(find.text(s.t(L10nKey.chatBranchCompareSwitch)));
+        await pumpFrames(t, 4);
+        expect(s.controller.visibleBranchNodes.last.id, b1.id);
+
+        await t.tap(
+          find.descendant(
+            of: find.byType(InlineBranchCompareCard),
+            matching: iconButtonByLabel(s.t(L10nKey.chatBranchCompareClose)),
+          ),
+        );
+        await pumpFrames(t, 2);
+        expect(find.byType(InlineBranchCompareCard), findsNothing);
+      });
+    },
+  );
 
   testWidgets(
-    'SessionTreeOverlay supports ArrowDown/ArrowUp, filtering, IME guard, Enter jump, and shellClose',
+    'InlineBranchCompareCard stacks cleanly on 320dp phone and 200% RTL without overflow',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final th = gw.seedThread(title: 'Responsive Fork', updatedAtMs: 2000);
+      final u = gw.seedNode(
+        threadId: th.id,
+        role: 'user',
+        content: 'Root question',
+      );
+      gw.seedNode(
+        threadId: th.id,
+        parentId: u.id,
+        role: 'assistant',
+        content: 'First sibling response with details.',
+      );
+      gw.seedNode(
+        threadId: th.id,
+        parentId: u.id,
+        role: 'assistant',
+        content: 'Second sibling response with alternatives.',
+      );
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('memory');
+      await ctrl.selectThread(th.id);
+
+      await pumpThemed(
+        t,
+        SingleChildScrollView(
+          child: InlineBranchCompareCard(
+            controller: ctrl,
+            parentKey: u.id,
+            activeIndex: 1,
+            onSelectBranch: (_) {},
+            onClose: () {},
+          ),
+        ),
+        size: const Size(320, 640),
+        locale: 'ar',
+        textScale: 2.0,
+        settle: true,
+      );
+      expect(find.byType(InlineBranchCompareCard), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'jumpToPreviousUserPrompt cycles prompts inline and unified Rust action stream ranks queries',
     (t) async {
       final gw = seedTripGateway(twoTurns: true);
       await openChatShell(t, gw, layout: ShellLayout.desktop, (s) async {
@@ -158,134 +237,43 @@ void registerSlashDispatchAndForkTests() {
             .toList();
         expect(userNodes.length, greaterThanOrEqualTo(2));
 
-        s.controller.openSessionTree(onlyUserPrompts: true);
-        await pumpFrames(t, 4);
-        expect(find.byType(SessionTreeOverlay), findsOneWidget);
-        expect(
-          find.descendant(
-            of: find.byType(SessionTreeOverlay),
-            matching: iconButtonByLabel(s.t(L10nKey.shellClose)),
-          ),
-          findsOneWidget,
+        s.controller.jumpToPreviousUserPrompt();
+        s.controller.jumpToPreviousUserPrompt();
+        s.controller.jumpToPreviousUserPrompt();
+        expect(revealed, <String>[
+          userNodes[0].id,
+          userNodes[1].id,
+          userNodes[0].id,
+        ]);
+
+        final trigger = parseActionTrigger('check @wal');
+        expect(trigger.trigger, 'mention');
+        expect(trigger.query, 'wal');
+
+        final ranked = queryActionStream(
+          trigger: 'palette',
+          query: 'cmp',
+          items: const <ActionItemInput>[
+            ActionItemInput(
+              id: 'compare',
+              trigger: 'slash',
+              source: 'slash_command',
+              token: '/compare',
+              label: 'Compare Branches',
+              description: 'Inspect sibling DAG branches inline',
+            ),
+            ActionItemInput(
+              id: 'clear',
+              trigger: 'slash',
+              source: 'slash_command',
+              token: '/clear',
+              label: 'Clear Chat',
+              description: 'Start a fresh conversation',
+            ),
+          ],
         );
-        expect(find.text('Close settings'), findsNothing);
-
-        final filterFinder = find.descendant(
-          of: find.byType(SessionTreeOverlay),
-          matching: find.byType(EditableText),
-        );
-        final filterCtrl = t.widget<EditableText>(filterFinder).controller;
-        String? selectedLabel() => t
-            .widgetList<BistreInteractive>(
-              find.descendant(
-                of: find.byType(SessionTreeOverlay),
-                matching: find.byType(BistreInteractive),
-              ),
-            )
-            .where((w) => w.selected == true)
-            .map((w) => w.semanticsLabel)
-            .firstOrNull;
-
-        expect(selectedLabel(), contains(userNodes[0].content));
-
-        // ArrowDown selects second prompt; ArrowUp steps back to first; ArrowDown again to second.
-        await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-        await pumpFrames(t, 2);
-        expect(selectedLabel(), contains(userNodes[1].content));
-
-        await t.sendKeyEvent(LogicalKeyboardKey.arrowUp);
-        await pumpFrames(t, 2);
-        expect(selectedLabel(), contains(userNodes[0].content));
-
-        await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-        await pumpFrames(t, 2);
-        expect(selectedLabel(), contains(userNodes[1].content));
-
-        // Active IME composition suppresses Arrow and Enter navigation.
-        filterCtrl.value = const TextEditingValue(
-          text: 'a',
-          selection: TextSelection.collapsed(offset: 1),
-          composing: TextRange(start: 0, end: 1),
-        );
-        await t.pump();
-        await t.sendKeyEvent(LogicalKeyboardKey.arrowUp);
-        await t.sendKeyEvent(LogicalKeyboardKey.enter);
-        await pumpFrames(t, 2);
-        expect(find.byType(SessionTreeOverlay), findsOneWidget);
-        expect(revealed, isEmpty);
-
-        // Clear IME composition, filter to the second prompt, and press Enter to jump.
-        final secondText = userNodes[1].content;
-        await t.enterText(filterFinder, secondText.substring(0, 6));
-        await pumpFrames(t, 2);
-        await t.sendKeyEvent(LogicalKeyboardKey.enter);
-        await pumpFrames(t, 4);
-
-        expect(find.byType(SessionTreeOverlay), findsNothing);
-        expect(revealed, <String>[userNodes[1].id]);
-      });
-    },
-  );
-
-  testWidgets(
-    'SessionTreeOverlay fallback allThreadNodes labels tool role without user display name',
-    (t) async {
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      final th = gw.seedThread(title: 'Fallback Tree', updatedAtMs: 2000);
-      final u = gw.seedNode(
-        threadId: th.id,
-        role: 'user',
-        content: 'Run build check',
-      );
-      final tool = gw.seedNode(
-        threadId: th.id,
-        parentId: u.id,
-        role: 'tool',
-        content: 'cargo test ok',
-      );
-      gw.seedNode(
-        threadId: th.id,
-        parentId: tool.id,
-        role: 'assistant',
-        content: 'Build succeeded',
-      );
-      await openChatShell(t, gw, layout: ShellLayout.desktop, (s) async {
-        await s.controller.updateSettings(
-          s.controller.settings.copyWith(userDisplayName: 'Ada Lovelace'),
-        );
-        s.controller.threadStore.treeOutline = const <EngineTreeOutlineNode>[];
-        s.controller.openSessionTree();
-        await pumpFrames(t, 4);
-
-        final tree = find.byType(SessionTreeOverlay);
-        expect(tree, findsOneWidget);
-        expect(
-          find.descendant(
-            of: tree,
-            matching: find.text(s.t(L10nKey.shellRoleTool)),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(of: tree, matching: find.text('Ada Lovelace')),
-          findsOneWidget,
-        );
-        final toolRow = find.descendant(
-          of: tree,
-          matching: find.byWidgetPredicate(
-            (w) =>
-                w is BistreInteractive &&
-                (w.semanticsLabel?.contains('cargo test ok') ?? false),
-          ),
-        );
-        expect(
-          t.widget<BistreInteractive>(toolRow).semanticsLabel,
-          '${s.t(L10nKey.shellRoleTool)}: cargo test ok',
-        );
-        expect(
-          t.widget<BistreInteractive>(toolRow).semanticsLabel,
-          isNot(contains('Ada Lovelace')),
-        );
+        expect(ranked.items, hasLength(1));
+        expect(ranked.items.first.id, 'compare');
       });
     },
   );

@@ -45,7 +45,7 @@ FutureOr<void> Function()? _bareCommandAction(
 ) {
   final canAct = !ctrl.isStreaming && ctrl.visibleBranchNodes.isNotEmpty;
   return switch (trimmed) {
-    '/tree' => ctrl.openSessionTree,
+    '/compare' => ctrl.toggleLatestForkCompare,
     '/diff' => ctrl.openStudioDiff,
     '/clear' => ctrl.createNewFolio,
     '/rewind' => () {

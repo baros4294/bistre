@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import '../../../bridge/action_stream.dart' show parseActionTrigger;
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/bistre_keyboard_listbox.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
@@ -10,16 +11,11 @@ import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 
-final RegExp _kTrailingMentionRe = RegExp(r'(?:^|\s)(@[a-zA-Z0-9._/:-]*)$');
-
-/// Extracts the active `/` slash or `@` mention trigger prefix and query from composer [text].
+/// Extracts the active `/` slash or `@` mention trigger prefix and query from composer [text]
+/// via the single Rust trigger-prefix router (`bistre_protocol::parse_action_trigger`).
 (String prefix, String query) parseComposerTrigger(String text) {
-  final trimmed = text.trimLeft();
-  if (trimmed.startsWith('/') && !trimmed.contains(' ')) {
-    return ('/', trimmed.substring(1));
-  }
-  final token = _kTrailingMentionRe.firstMatch(text)?.group(1);
-  return token != null ? ('@', token.substring(1)) : ('', '');
+  final route = parseActionTrigger(text);
+  return route.prefix.isEmpty ? ('', '') : (route.prefix, route.query);
 }
 
 /// Replaces the trailing `@mention` token in [text] with [replacement].

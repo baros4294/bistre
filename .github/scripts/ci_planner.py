@@ -110,14 +110,18 @@ ANDROID_PERF_TRIGGER_PREFIXES = (
     "android/",
     "apps/bistre_app/android/",
     "crates/bistre-ffi/",
-    "apps/bistre_app/lib/",
+    "apps/bistre_app/lib/app/",
+    "apps/bistre_app/lib/bridge/",
 )
 
 ANDROID_PERF_TRIGGER_FILES: Set[str] = {
+    "apps/bistre_app/lib/main.dart",
+    "apps/bistre_app/lib/platform/android_host_contract.dart",
     "Cargo.lock",
     "Cargo.toml",
     "rust-toolchain.toml",
     ".github/scripts/run-android-emulator-perf.sh",
+    ".github/scripts/android_meminfo_parser.py",
     ".github/workflows/ci.yml",
 }
 
@@ -159,6 +163,11 @@ GITHUB_SCRIPT_JOBS: Dict[str, Set[str]] = {
         "workflow-security",
     },
     ".github/scripts/run-android-emulator-perf.sh": {
+        "android-arm64-16kb",
+        "guard-and-lint",
+        "workflow-security",
+    },
+    ".github/scripts/android_meminfo_parser.py": {
         "android-arm64-16kb",
         "guard-and-lint",
         "workflow-security",
@@ -662,6 +671,7 @@ def plan_single_pr(
                 if f in (
                     ".github/scripts/gradle-maven-mirror.init.gradle.kts",
                     ".github/scripts/run-android-emulator-perf.sh",
+                    ".github/scripts/android_meminfo_parser.py",
                 ):
                     has_direct_android_edit = True
                 if len(script_jobs) == len(ALL_JOBS):

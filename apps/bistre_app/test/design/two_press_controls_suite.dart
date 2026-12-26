@@ -4,9 +4,13 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_two_press_confirm.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_prompts_control.dart';
 import 'package:bistre_app/features/settings/agent/mcp_env_editor.dart';
+import 'package:bistre_app/features/settings/agent/mcp_token_row.dart';
 import 'package:bistre_app/features/settings/agent/shell_prefix_allowlist_card.dart';
+import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
+import 'package:bistre_app/features/settings/shell/diagnostic_log_card.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/subagents/subagent_conflict_sheet.dart';
 import 'package:bistre_app/features/subagents/subagent_models.dart';
@@ -16,6 +20,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
+import '../support/test_helpers.dart';
 
 final Duration _armExpiry =
     BistreTwoPressConfirmButton.defaultArmTimeout +
@@ -292,6 +297,79 @@ void main() {
       await pumpFrames(t, 6);
       expect(mcpSaves().length, 1);
       expect(c.catalog.mcpServers.single.envSecretKeys, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'Converted Settings two-press buttons arm without overflow at 200% scale, RTL, and light/dark sepia',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<bool>('hasMcpToken', (_) => true);
+      final c = await _bootCtrl(gw);
+      addTearDown(c.dispose);
+
+      for (final (locale, theme) in <(String, BistreThemeData)>[
+        ('en', BistreThemeData.warmSepia),
+        ('ar', BistreThemeData.warmDark),
+      ]) {
+        final l10n = await pumpFresh(
+          t,
+          SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                McpTokenRow(controller: c, serverId: 'srv-http'),
+                DiagnosticLogCard(controller: c),
+                ShortcutsSettingsView(controller: c, embedded: true),
+              ],
+            ),
+          ),
+          size: const Size(390, 844),
+          textScale: 2.0,
+          locale: locale,
+          theme: theme,
+          settle: true,
+        );
+
+        await t.tap(find.text(l10n.t(L10nKey.settingsAgentMcpTokenChange)));
+        await t.pumpAndSettle();
+        final tokenRm = find.byKey(
+          const ValueKey<String>('mcp_token_remove_srv-http'),
+        );
+        await t.ensureVisible(tokenRm);
+        await t.tap(tokenRm);
+        await t.pump();
+        expect(
+          find.text(l10n.t(L10nKey.settingsAgentMcpEnvRemoveConfirm)),
+          findsOneWidget,
+        );
+        await _sendEscape(t);
+
+        final showLog = find.text(l10n.t(L10nKey.settingsStorageAppLogShow));
+        await t.ensureVisible(showLog);
+        await t.tap(showLog);
+        await t.pumpAndSettle();
+        final logClear = find.byKey(const Key('diagnostic_log_clear_btn'));
+        await t.ensureVisible(logClear);
+        await t.tap(logClear);
+        await t.pump();
+        expect(
+          find.text(l10n.t(L10nKey.settingsAgentShellAllowlistClearConfirm)),
+          findsOneWidget,
+        );
+        await _sendEscape(t);
+
+        final resetBtn = find.byKey(const Key('shortcuts_reset_defaults'));
+        await t.ensureVisible(resetBtn);
+        await t.tap(resetBtn);
+        await t.pump();
+        expect(
+          find.text(l10n.t(L10nKey.settingsStorageResetSettingsConfirm)),
+          findsOneWidget,
+        );
+        await _sendEscape(t);
+        expect(t.takeException(), isNull);
+      }
     },
   );
 }
