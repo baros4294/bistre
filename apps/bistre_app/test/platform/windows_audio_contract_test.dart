@@ -254,6 +254,16 @@ void main() {
       ),
     );
   });
+
+  test('Windows runner falls back to Skia when no hardware DXGI adapter is present', () {
+    final winMain = File('windows/runner/main.cpp').readAsStringSync();
+    expect(winMain, contains('HasHardwareDxgiAdapter()'));
+    expect(winMain, contains('CreateDXGIFactory1'));
+    expect(winMain, contains('DXGI_ADAPTER_FLAG_SOFTWARE'));
+    expect(winMain, contains('LOAD_LIBRARY_SEARCH_SYSTEM32'));
+    expect(winMain, contains('BISTRE_IMPELLER'));
+    expect(winMain, contains('flutter::ImpellerSwitch::Disabled'));
+  });
 }
 
 Future<FolioController> pumpAppearancePreview(
