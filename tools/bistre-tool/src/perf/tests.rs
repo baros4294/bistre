@@ -1,0 +1,215 @@
+//! Unit tests for pure metric evaluation, process-stat parsing, and VM-service framing.
+
+use std::io::{self, Cursor, Read, Write};
+
+use crate::size_check::TargetPlatform;
+
+use super::process::{
+    parse_linux_proc_status, parse_windows_cim_memory_json, parse_windows_daemon_cim_json,
+};
+use super::report::{
+    MetricStatus, PerfReport, evaluate_metric, format_perf_report, median_u64, parse_perf_markers,
+};
+use super::vm_service::{
+    IsolateMemory, encode_masked_ws_frame, parse_http_host_port_path, parse_vm_memory_usage,
+    read_http_upgrade_response, ws_read_frame, ws_read_text,
+};
+use super::{PerfMode, PerfOptions};
+
+struct MockWsStream {
+    incoming: Cursor<Vec<u8>>,
+    outgoing: Vec<u8>,
+}
+
+impl MockWsStream {
+    fn new(incoming: Vec<u8>) -> Self {
+        Self {
+            incoming: Cursor::new(incoming),
+            outgoing: Vec::new(),
+        }
+    }
+}
+
+impl Read for MockWsStream {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.incoming.read(buf)
+    }
+}
+
+impl Write for MockWsStream {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.outgoing.extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+fn unmasked_server_frame(fin: bool, opcode: u8, payload: &[u8]) -> Vec<u8> {
+    let mut frame = Vec::new();
+    let first = if fin { 0x80 } else { 0x00 } | (opcode & 0x0f);
+    frame.push(first);
+    if payload.len() < 126 {
+        frame.push(u8::try_from(payload.len()).unwrap_or(0));
+    } else if let Ok(len16) = u16::try_from(payload.len()) {
+        frame.push(126);
+        frame.extend_from_slice(&len16.to_be_bytes());
+    }
+    frame.extend_from_slice(payload);
+    frame
+}
+
+#[test]
+fn perf_mode_and_report_formatting_cover_all_statuses() -> Result<(), String> {
+    assert_eq!(PerfMode::parse("ALL")?, PerfMode::All);
+    assert_eq!(PerfMode::parse("release")?, PerfMode::Release);
+    assert_eq!(PerfMode::parse("Profile")?, PerfMode::Profile);
+    assert!(PerfMode::parse("debug").is_err());
+
+    let defaults = PerfOptions::default();
+    assert_eq!(defaults.mode, PerfMode::All);
+    assert_eq!(defaults.runs, 3);
+    assert_eq!(defaults.settle_secs, 10);
+
+    let report = PerfReport {
+        platform: TargetPlatform::Linux,
+        metrics: vec![
+            evaluate_metric("ok_m", "release", 10, "ms", Some(20), Some(30)),
+            evaluate_metric("over_m", "release", 25, "ms", Some(20), Some(30)),
+            evaluate_metric("fail_m", "profile", 35, "MiB", Some(20), Some(30)),
+            evaluate_metric("info_m", "release", 5, "MiB", None, None),
+        ],
+        failures: 1,
+        diagnostics: vec!["diag line".to_owned()],
+    };
+    let rendered = format_perf_report(&report);
+    assert!(rendered.contains("bistre-tool perf (linux)"));
+    assert!(rendered.contains("OK   [release] ok_m"));
+    assert!(rendered.contains("OVER [release] over_m"));
+    assert!(rendered.contains("FAIL [profile] fail_m"));
+    assert!(rendered.contains("DIAG diag line"));
+    assert!(rendered.contains("perf: FAIL (1 budget violation(s))"));
+    Ok(())
+}
+
+#[test]
+fn metric_evaluation_handles_boundary_thresholds_and_markers() {
+    let at_budget = evaluate_metric("m", "release", 100, "ms", Some(100), Some(200));
+    assert_eq!(at_budget.status, MetricStatus::Ok);
+
+    let at_hard_fail = evaluate_metric("m", "release", 200, "ms", Some(100), Some(200));
+    assert_eq!(at_hard_fail.status, MetricStatus::Over);
+
+    let over_hard_fail = evaluate_metric("m", "release", 201, "ms", Some(100), Some(200));
+    assert_eq!(over_hard_fail.status, MetricStatus::Fail);
+
+    assert_eq!(median_u64(&[10, 30, 20]), Some(20));
+    assert_eq!(median_u64(&[u64::MAX, u64::MAX]), Some(u64::MAX / 2));
+
+    let markers = parse_perf_markers("first_frame_ms=not_a_number chat_ready_ms=140");
+    assert_eq!(markers.first_frame_ms, None);
+    assert_eq!(markers.chat_ready_ms, Some(140));
+    assert_eq!(markers.threads, None);
+}
+
+#[test]
+fn process_stat_parsers_handle_malformed_and_fallback_inputs() {
+    assert_eq!(parse_linux_proc_status("Name:\tbistre_app\n"), None);
+    let minimal = parse_linux_proc_status("VmRSS:\t  1024 kB\n");
+    assert!(minimal.is_some());
+    if let Some(m) = minimal {
+        assert_eq!(m.working_set_bytes, 1024 * 1024);
+        assert_eq!(m.private_bytes, None);
+        assert_eq!(m.thread_count, None);
+    }
+
+    assert_eq!(parse_windows_cim_memory_json(""), None);
+    assert_eq!(parse_windows_cim_memory_json("{not json"), None);
+    assert_eq!(
+        parse_windows_cim_memory_json(r#"{"PrivatePageCount": 1024}"#),
+        None
+    );
+
+    let arr_json = r#"[{"WorkingSet": 8388608, "PageFileUsage": 2048, "ThreadCount": 4}]"#;
+    let parsed_arr = parse_windows_cim_memory_json(arr_json);
+    assert!(parsed_arr.is_some());
+    if let Some(m) = parsed_arr {
+        assert_eq!(m.working_set_bytes, 8_388_608);
+        assert_eq!(m.private_bytes, Some(2_048 * 1024));
+        assert_eq!(m.thread_count, Some(4));
+    }
+
+    assert_eq!(parse_windows_daemon_cim_json(arr_json, &[""]), None);
+    assert_eq!(parse_windows_daemon_cim_json("[]", &[r"C:\data"]), None);
+}
+
+#[test]
+fn vm_service_uri_and_memory_usage_parsing_edge_cases() -> Result<(), String> {
+    assert_eq!(
+        parse_http_host_port_path("ws://127.0.0.1:9999/tok")?,
+        ("127.0.0.1".to_owned(), 9999, "/tok/".to_owned())
+    );
+    assert!(parse_http_host_port_path("https://127.0.0.1:9999/").is_err());
+    assert!(parse_http_host_port_path("http://127.0.0.1/no_port/").is_err());
+    assert!(parse_http_host_port_path("http://127.0.0.1:abc/").is_err());
+
+    let unwrapped = serde_json::json!({
+        "heapUsage": 100,
+        "heapCapacity": 200,
+        "externalUsage": 50
+    });
+    assert_eq!(
+        parse_vm_memory_usage(&unwrapped),
+        Some(IsolateMemory {
+            heap_usage_bytes: 100,
+            heap_capacity_bytes: 200,
+            external_usage_bytes: 50,
+        })
+    );
+    assert_eq!(
+        parse_vm_memory_usage(&serde_json::json!({ "heapUsage": 100 })),
+        None
+    );
+
+    let mut ok_upgrade = Cursor::new(b"HTTP/1.1 101 Switching Protocols\r\n\r\n".to_vec());
+    read_http_upgrade_response(&mut ok_upgrade)?;
+
+    let mut bad_upgrade = Cursor::new(b"HTTP/1.1 403 Forbidden\r\n\r\n".to_vec());
+    assert!(read_http_upgrade_response(&mut bad_upgrade).is_err());
+    Ok(())
+}
+
+#[test]
+fn vm_service_ws_framing_handles_masking_extended_len_fragments_and_control() -> Result<(), String>
+{
+    let long_payload = "x".repeat(200);
+    let encoded = encode_masked_ws_frame(0x01, [0xaa, 0xbb, 0xcc, 0xdd], long_payload.as_bytes())?;
+    let (fin, opcode, decoded) = ws_read_frame(&mut Cursor::new(encoded))?;
+    assert!(fin);
+    assert_eq!(opcode, 0x01);
+    assert_eq!(decoded, long_payload.as_bytes());
+
+    let mut wire = Vec::new();
+    wire.extend_from_slice(&unmasked_server_frame(true, 0x09, b"ping!"));
+    wire.extend_from_slice(&unmasked_server_frame(true, 0x0a, b"ignored"));
+    wire.extend_from_slice(&unmasked_server_frame(false, 0x01, b"hello "));
+    wire.extend_from_slice(&unmasked_server_frame(true, 0x00, b"world"));
+
+    let mut stream = MockWsStream::new(wire);
+    let text = ws_read_text(&mut stream)?;
+    assert_eq!(text, "hello world");
+
+    let (pong_fin, pong_opcode, pong_payload) = ws_read_frame(&mut Cursor::new(stream.outgoing))?;
+    assert!(pong_fin);
+    assert_eq!(pong_opcode, 0x0a);
+    assert_eq!(pong_payload, b"ping!");
+
+    let mut close_stream = MockWsStream::new(unmasked_server_frame(true, 0x08, b""));
+    assert!(ws_read_text(&mut close_stream).is_err());
+
+    let mut binary_stream = MockWsStream::new(unmasked_server_frame(true, 0x02, b"bin"));
+    assert!(ws_read_text(&mut binary_stream).is_err());
+    Ok(())
+}
