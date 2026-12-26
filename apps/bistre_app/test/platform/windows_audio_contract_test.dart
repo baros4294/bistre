@@ -238,6 +238,22 @@ void main() {
     expect(linuxApp, contains('malloc_trim(0)'));
     expect(linuxApp, contains('cancel_post_boot_trim'));
   });
+
+  test('Linux runner falls back to Skia when no hardware DRM render node is present', () {
+    final linuxApp = File('linux/runner/my_application.cc').readAsStringSync();
+    expect(linuxApp, contains('has_hardware_drm_render_node()'));
+    expect(linuxApp, contains('should_enable_impeller()'));
+    expect(linuxApp, contains('g_dir_open("/dev/dri", 0, nullptr)'));
+    expect(linuxApp, contains('g_str_has_prefix(entry, "renderD")'));
+    expect(linuxApp, contains('LIBGL_ALWAYS_SOFTWARE'));
+    expect(linuxApp, contains('BISTRE_IMPELLER'));
+    expect(
+      linuxApp,
+      contains(
+        'fl_dart_project_set_enable_impeller(project, should_enable_impeller())',
+      ),
+    );
+  });
 }
 
 Future<FolioController> pumpAppearancePreview(
