@@ -250,6 +250,7 @@ class TestPruneCaches(unittest.TestCase):
             "v0-rust-release-linux-glibc231-v1",
             "bistre-tool-bin-v1-",
             "bistre-tool-win-bin-v1-",
+            "bistre-ffi-debug-v1-",
             "mold-valgrind-debs-v1-",
             "bistre-desktop-rust-bin-v2-",
             "flutter-",
@@ -267,7 +268,7 @@ class TestPruneCaches(unittest.TestCase):
                 "mold-valgrind-debs-v1-Linux-ubuntu-24.04", prefixes
             )
         )
-        self.assertFalse(
+        self.assertTrue(
             prune_caches.is_active_key(
                 "bistre-ffi-debug-v1-Linux-1.100.0-" + "a" * 64, prefixes
             )
@@ -304,12 +305,6 @@ class TestPruneCaches(unittest.TestCase):
                 created_at="2026-12-25T13:00:00Z",
             ),
             make_cache(
-                104,
-                "bistre-ffi-debug-v1-Linux-1.100.0-" + "a" * 64,
-                120 * MIB,
-                created_at="2026-12-25T14:00:00Z",
-            ),
-            make_cache(
                 105,
                 "v0-rust-rust-callgrind-v1-ubuntu-24.04-deadbeef-12345678",
                 450 * MIB,
@@ -317,8 +312,8 @@ class TestPruneCaches(unittest.TestCase):
             ),
         ]
         plan = prune_caches.plan_prune(caches)
-        self.assertEqual(plan["delete_ids"], [102, 103, 104])
-        self.assertEqual(plan["deleted_count"], 3)
+        self.assertEqual(plan["delete_ids"], [102, 103])
+        self.assertEqual(plan["deleted_count"], 2)
         self.assertEqual(plan["total_after"], (800 + 450) * MIB)
 
     def test_non_main_pr_refs_evicted_first(self) -> None:

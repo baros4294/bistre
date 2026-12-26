@@ -1214,6 +1214,27 @@ jobs:
         uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
+      - name: Restore cached libbistre_ffi library
+        id: ffi-lib-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/debug/libbistre_ffi.so
+          key: bistre-ffi-debug-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock') }}
+      - name: Setup Rust toolchain (cache miss fallback)
+        if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
+      - name: Build libbistre_ffi library (cache miss fallback)
+        if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --locked -p bistre-ffi
+      - name: Save cached libbistre_ffi library on main
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && matrix.shard == 0 && steps.ffi-lib-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/debug/libbistre_ffi.so
+          key: bistre-ffi-debug-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock') }}
       - name: Run Flutter test shard
         working-directory: apps/bistre_app
         shell: bash
@@ -1299,6 +1320,21 @@ jobs:
         uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
+      - name: Restore cached libbistre_ffi library
+        id: ffi-lib-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/debug/libbistre_ffi.so
+          key: bistre-ffi-debug-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock') }}
+      - name: Setup Rust toolchain (cache miss fallback)
+        if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
+      - name: Build libbistre_ffi library (cache miss fallback)
+        if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --locked -p bistre-ffi
       - name: Restore cached Arabic fallback font
         id: arabic-font-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

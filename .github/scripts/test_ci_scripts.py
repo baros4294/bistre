@@ -1108,7 +1108,7 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
                 prefix_writers.setdefault(prefix, []).append(job)
 
         self.assertEqual(prefix_writers.get("bistre-tool-bin-v1-"), ["guard-and-lint"])
-        self.assertIsNone(prefix_writers.get("bistre-ffi-debug-v1-"))
+        self.assertEqual(prefix_writers.get("bistre-ffi-debug-v1-"), ["flutter-test"])
         self.assertEqual(prefix_writers.get("mold-valgrind-debs-v1-"), ["rust-bench-stress"])
 
         for prefix, writers in prefix_writers.items():
@@ -1123,9 +1123,8 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
                         f"Parallel jobs {first!r} and {second!r} both save actions/cache prefix {prefix!r}",
                     )
 
-    def test_flutter_jobs_do_not_build_or_cache_libbistre_ffi(self) -> None:
+    def test_flutter_jobs_provision_libbistre_ffi_for_markdown_parser(self) -> None:
         ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        self.assertNotIn("bistre-ffi-debug-v1-", ci_text)
 
         flutter_test_job = ci_text.split("  flutter-test:\n", 1)[1].split("  flutter-goldens:\n", 1)[0]
         flutter_goldens_job = ci_text.split("  flutter-goldens:\n", 1)[1].split("  flutter-desktop:\n", 1)[0]
@@ -1133,9 +1132,21 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
             ("flutter-test", flutter_test_job),
             ("flutter-goldens", flutter_goldens_job),
         ):
-            self.assertNotIn("libbistre_ffi", job_text, f"{job_name} must not build or cache libbistre_ffi")
-            self.assertNotIn("setup-rust", job_text, f"{job_name} must not install Rust toolchain")
-            self.assertNotIn("cargo build", job_text, f"{job_name} must not run cargo build")
+            self.assertIn(
+                "path: target/debug/libbistre_ffi.so",
+                job_text,
+                f"{job_name} must provision target/debug/libbistre_ffi.so for parseMarkdownAstJsonOrNull",
+            )
+            self.assertIn(
+                "bistre-ffi-debug-v1-",
+                job_text,
+                f"{job_name} must restore cached libbistre_ffi.so via bistre-ffi-debug-v1-",
+            )
+            self.assertIn(
+                "cargo build --locked -p bistre-ffi",
+                job_text,
+                f"{job_name} must build libbistre_ffi.so on cache miss",
+            )
 
         self.assertIn('BISTRE_EXCLUDE_FFI: "1"', flutter_test_job)
         self.assertIn("--exclude-tags ffi", flutter_test_job)
