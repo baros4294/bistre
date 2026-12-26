@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
@@ -15,6 +16,7 @@ void registerTrayQuitTests() {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       final active = gw.seedThread(title: 'Active chat');
       final deleted = gw.seedThread(title: 'Pending delete chat');
+      final saveSettingsGate = Completer<void>();
 
       gw.on<void>('saveDraft', (call) {
         timeline.add('saveDraft:${call.arg(0)}:${call.arg(1)}');
@@ -24,7 +26,8 @@ void registerTrayQuitTests() {
         timeline.add('deleteThread:${call.arg(0)}');
         gw.threads.removeWhere((t) => t.id == call.arg(0));
       });
-      gw.on<EngineSettings>('saveSettings', (call) {
+      gw.on<EngineSettings>('saveSettings', (call) async {
+        await saveSettingsGate.future;
         timeline.add('saveSettings');
         return gw.settings = call.arg(0)! as EngineSettings;
       });
@@ -55,11 +58,15 @@ void registerTrayQuitTests() {
 
       expect(gw.callsTo('saveDraft'), isEmpty);
       expect(gw.callsTo('deleteThread'), hasLength(1));
-      expect(gw.callsTo('saveSettings'), isEmpty);
+      expect(gw.callsTo('saveSettings'), hasLength(1));
       expect(gw.callsTo('shutdown'), isEmpty);
 
       gw.emit(const WindowActionRequestedEvent(action: 'quit'));
       await tester.pump();
+      await pumpFrames(tester, 2);
+      expect(gw.callsTo('shutdown'), isEmpty);
+
+      saveSettingsGate.complete();
       await pumpFrames(tester, 6);
 
       // A repeated quit event must remain idempotent and never double-shutdown.

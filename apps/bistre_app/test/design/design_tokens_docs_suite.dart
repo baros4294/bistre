@@ -173,6 +173,7 @@ void main() {
         BistreRadius.r8.toInt(),
         BistreRadius.r10.toInt(),
         BistreRadius.r12.toInt(),
+        BistreRadius.r14.toInt(),
         BistreRadius.r16.toInt(),
         BistreRadius.pill.toInt(),
       ];

@@ -1,10 +1,81 @@
 //! Dual-lane steering turn-handoff helpers and turn resource meter formatting.
 
-use bistre_protocol::{EngineEvent, MoneyMicros, SteeringLane};
+use bistre_protocol::{
+    EngineEvent, MoneyMicros, ResolvedContextItem, SteeringLane, StoredAttachment,
+};
 use bistre_storage::StorageHandle;
+use serde_json::Value;
 use tokio::sync::broadcast;
 
 use super::{RunTurn, Steering, emit, emit_diag, evaluate_goal_check_step};
+
+pub(crate) fn fallback_attachment_text(stored_attachments: &[StoredAttachment]) -> String {
+    stored_attachments
+        .iter()
+        .map(|a| format!("[Attachment: {} ({})]", a.name, a.mime_type))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+pub(crate) fn encode_steering_payload(
+    stored_attachments: &[StoredAttachment],
+    context_attachments: &[ResolvedContextItem],
+) -> String {
+    if stored_attachments.is_empty() && context_attachments.is_empty() {
+        return "[]".to_owned();
+    }
+    if context_attachments.is_empty() {
+        return match serde_json::to_string(stored_attachments) {
+            Ok(json) => json,
+            Err(_) => "[]".to_owned(),
+        };
+    }
+    let mut map = serde_json::Map::new();
+    if !stored_attachments.is_empty()
+        && let Ok(val) = serde_json::to_value(stored_attachments)
+    {
+        map.insert("attachments".to_owned(), val);
+    }
+    if let Ok(val) = serde_json::to_value(context_attachments) {
+        map.insert("context_attachments".to_owned(), val);
+    }
+    Value::Object(map).to_string()
+}
+
+fn decode_json_vec<T: serde::de::DeserializeOwned>(val: Value) -> Vec<T> {
+    match serde_json::from_value(val) {
+        Ok(items) => items,
+        Err(err) => {
+            tracing::debug!(error = %err, "ignored malformed steering payload");
+            Vec::new()
+        }
+    }
+}
+
+pub(crate) fn parse_steering_payload(
+    raw: &str,
+) -> (Vec<StoredAttachment>, Vec<ResolvedContextItem>) {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed == "[]" {
+        return (Vec::new(), Vec::new());
+    }
+    let Ok(val) = serde_json::from_str::<Value>(trimmed) else {
+        return (Vec::new(), Vec::new());
+    };
+    match val {
+        Value::Array(_) => (decode_json_vec(val), Vec::new()),
+        Value::Object(mut map) => {
+            let atts = map
+                .remove("attachments")
+                .map_or_else(Vec::new, decode_json_vec);
+            let ctx = map
+                .remove("context_attachments")
+                .map_or_else(Vec::new, decode_json_vec);
+            (atts, ctx)
+        }
+        _ => (Vec::new(), Vec::new()),
+    }
+}
 
 impl RunTurn<'_> {
     pub(crate) fn take_steering_in_lane(
@@ -40,22 +111,48 @@ impl RunTurn<'_> {
                 pending_count,
             },
         );
-        let steer_text = pending
-            .iter()
-            .map(|m| m.content.as_str())
-            .collect::<Vec<_>>()
-            .join("\n\n");
-        let meta = serde_json::json!({
-            "steered_mid_run": true,
-            "steering_lane": lane.map(SteeringLane::as_str),
-            crate::goal::TURN_ORIGIN_KEY: "steering",
-            "run_id": self.run_id,
-        })
-        .to_string();
+        let mut all_attachments = Vec::new();
+        let mut all_context = Vec::new();
+        let mut parts = Vec::new();
+        for msg in &pending {
+            let trimmed = msg.content.trim();
+            if !trimmed.is_empty() {
+                parts.push(trimmed);
+            }
+            let (atts, ctx) = parse_steering_payload(&msg.attachments_json);
+            all_attachments.extend(atts);
+            all_context.extend(ctx);
+        }
+        let steer_text = if parts.is_empty() {
+            fallback_attachment_text(&all_attachments)
+        } else {
+            parts.join("\n\n")
+        };
+        let mut meta = serde_json::Map::new();
+        meta.insert("steered_mid_run".to_owned(), Value::Bool(true));
+        meta.insert(
+            "steering_lane".to_owned(),
+            lane.map_or(Value::Null, |l| Value::String(l.as_str().to_owned())),
+        );
+        meta.insert(
+            crate::goal::TURN_ORIGIN_KEY.to_owned(),
+            Value::String("steering".to_owned()),
+        );
+        meta.insert("run_id".to_owned(), Value::String(self.run_id.to_owned()));
+        if !all_attachments.is_empty()
+            && let Ok(val) = serde_json::to_value(&all_attachments)
+        {
+            meta.insert("attachments".to_owned(), val);
+        }
+        if !all_context.is_empty()
+            && let Ok(val) = serde_json::to_value(&all_context)
+        {
+            meta.insert("context_attachments".to_owned(), val);
+        }
         Some(self.continue_with(
             parent_id.to_owned(),
             &steer_text,
-            meta,
+            Value::Object(meta).to_string(),
             "steering",
             step_index,
         ))

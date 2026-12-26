@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart' show ChangeNotifier, ValueNotifier;
 
 import '../../../app/app_appearance.dart';
@@ -16,9 +14,6 @@ import 'ui_display_prefs.dart';
 class UiPrefsStore extends ChangeNotifier {
   UiPrefsStore({required AppAppearance Function() computeAppearance})
     : _computeAppearance = computeAppearance;
-
-  static const Duration settingsSaveDebounce = Duration(milliseconds: 200);
-  static const Duration sidebarSaveDebounce = Duration(milliseconds: 350);
 
   final AppAppearance Function() _computeAppearance;
 
@@ -134,8 +129,6 @@ class UiPrefsStore extends ChangeNotifier {
   Set<String> disabledThinkingLevels = const <String>{};
 
   int settingsSeq = 0;
-  Timer? settingsSaveTimer;
-  EngineSettings? pendingQuietSettings;
   Future<void>? settingsSaveChain;
 
   late final ValueNotifier<AppAppearance> appearance =
@@ -201,7 +194,6 @@ class UiPrefsStore extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    settingsSaveTimer?.cancel();
     sidebarOpenNotifier.dispose();
     panelRevision.dispose();
     sidebarFilterQuery.dispose();

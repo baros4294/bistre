@@ -3,7 +3,10 @@
 
 use std::time::Duration;
 
-use bistre_protocol::{EngineEvent, NodeRole, ProviderDialect, SteeringLane, ThreadMode};
+use bistre_protocol::{
+    AttachmentInput, ContextMentionKind, EngineEvent, NodeRole, ProviderDialect,
+    ResolvedContextItem, SteeringLane, ThreadMode,
+};
 use tempfile::tempdir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -138,6 +141,8 @@ async fn tool_boundary_steer_skips_remaining_tools() -> TestResult {
             thread_id.clone(),
             "Skip note 2 and pivot now".to_owned(),
             SteeringLane::Steer,
+            Vec::new(),
+            Vec::new(),
         )
         .await?;
     engine
@@ -145,6 +150,8 @@ async fn tool_boundary_steer_skips_remaining_tools() -> TestResult {
             thread_id.clone(),
             "Final summary after reply".to_owned(),
             SteeringLane::FollowUp,
+            Vec::new(),
+            Vec::new(),
         )
         .await?;
     assert!(queued_tx.send(()).is_ok());
@@ -218,6 +225,8 @@ async fn promote_steering_take_preserves_run() -> TestResult {
             thread.id.clone(),
             "Queued follow-up".to_owned(),
             SteeringLane::FollowUp,
+            Vec::new(),
+            Vec::new(),
         )
         .await?;
     assert_eq!(item.lane, SteeringLane::FollowUp);
@@ -238,6 +247,120 @@ async fn promote_steering_take_preserves_run() -> TestResult {
         .await?;
     assert_eq!(race, None);
     assert_eq!(engine.list_pending_steering(thread.id).await?, []);
+    assert!(engine.shutdown().await.is_ok());
+    Ok(())
+}
+
+#[tokio::test]
+async fn steering_preserves_attachments_context() -> TestResult {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    let (dir, engine, thread_id) = setup_loopback_engine(addr).await?;
+    let att_path = dir.path().join("trace.log");
+    bistre_protocol::atomic_write_bytes(&att_path, b"panic at line 42\n")?;
+    let att_input = AttachmentInput {
+        name: "trace.log".to_owned(),
+        mime_type: "text/plain".to_owned(),
+        local_path: att_path.to_string_lossy().into_owned(),
+    };
+    let ctx_item = ResolvedContextItem {
+        kind: ContextMentionKind::File,
+        target: "note_1.txt".to_owned(),
+        label: "note_1.txt".to_owned(),
+        content: "contents of note 1".to_owned(),
+        truncated: false,
+        ok: true,
+        error_detail: None,
+    };
+
+    // Attachment-only item persists and round-trips through take_steering_message.
+    let pulled_att = engine
+        .enqueue_steering(
+            thread_id.clone(),
+            String::new(),
+            SteeringLane::FollowUp,
+            vec![att_input.clone()],
+            Vec::new(),
+        )
+        .await?;
+    assert_eq!(pulled_att.content, "");
+    assert!(pulled_att.attachments_json.contains("trace.log"));
+    let taken = engine
+        .take_steering_message(thread_id.clone(), Some(pulled_att.id))
+        .await?;
+    assert!(taken.is_some_and(|m| m.attachments_json.contains("trace.log")));
+
+    // Mid-run injection: attachment-only steer + text-with-context follow_up.
+    let (turn0_tx, turn0_rx) = tokio::sync::oneshot::channel::<()>();
+    let (queued_tx, queued_rx) = tokio::sync::oneshot::channel::<()>();
+    let server = spawn_steering_sse_server(listener, turn0_tx, queued_rx);
+    let mut rx = engine.subscribe_events();
+    engine
+        .send_and_stream_reply(thread_id.clone(), None, "Start".to_owned())
+        .await?;
+    assert!(
+        tokio::time::timeout(Duration::from_secs(5), turn0_rx)
+            .await
+            .is_ok()
+    );
+    engine
+        .enqueue_steering(
+            thread_id.clone(),
+            String::new(),
+            SteeringLane::Steer,
+            vec![att_input],
+            Vec::new(),
+        )
+        .await?;
+    engine
+        .enqueue_steering(
+            thread_id.clone(),
+            "Check @note_1.txt".to_owned(),
+            SteeringLane::FollowUp,
+            Vec::new(),
+            vec![ctx_item],
+        )
+        .await?;
+    assert!(queued_tx.send(()).is_ok());
+
+    let mut finished = false;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while tokio::time::Instant::now() < deadline {
+        if let Ok(Ok(EngineEvent::RunFinished {
+            thread_id: tid,
+            cancelled: false,
+            ..
+        })) = tokio::time::timeout(Duration::from_millis(250), rx.recv()).await
+            && tid == thread_id
+        {
+            finished = true;
+            break;
+        }
+    }
+    assert!(finished);
+    let reqs = server.await?;
+    assert!(
+        reqs.get(1)
+            .is_some_and(|r| r.contains("panic at line 42") || r.contains("trace.log"))
+    );
+    assert!(
+        reqs.get(2)
+            .is_some_and(|r| r.contains("contents of note 1") && r.contains("Check @note_1.txt"))
+    );
+    let nodes = engine.list_nodes(thread_id).await?;
+    let user_nodes: Vec<_> = nodes.iter().filter(|n| n.role == NodeRole::User).collect();
+    assert!(user_nodes.iter().any(|n| {
+        n.content.contains("[Attachment: trace.log")
+            && n.provider_meta_json
+                .as_deref()
+                .is_some_and(|m| m.contains("\"attachments\"") && m.contains("trace.log"))
+    }));
+    assert!(user_nodes.iter().any(|n| {
+        n.content == "Check @note_1.txt"
+            && n.provider_meta_json
+                .as_deref()
+                .is_some_and(|m| m.contains("\"context_attachments\"") && m.contains("note_1.txt"))
+    }));
     assert!(engine.shutdown().await.is_ok());
     Ok(())
 }

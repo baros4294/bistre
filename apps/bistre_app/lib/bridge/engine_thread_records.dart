@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'engine_settings_record.dart';
 import 'engine_todo_context_records.dart';
 import 'engine_usage.dart';
@@ -299,22 +301,62 @@ class EngineSteeringMessage {
     required this.threadId,
     this.runId,
     required this.content,
+    this.attachmentsJson = '[]',
     required this.status,
     this.lane = 'follow_up',
     required this.createdAtMs,
   });
 
-  final String id, threadId, content, status, lane;
+  final String id, threadId, content, attachmentsJson, status, lane;
   final String? runId;
   final int createdAtMs;
 
   bool get isSteerLane => lane == 'steer';
+
+  (List<EngineNodeAttachment>, int) _parsePayload() {
+    final raw = attachmentsJson.trim();
+    if (raw.isEmpty || raw == '[]') {
+      return (const <EngineNodeAttachment>[], 0);
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List<Object?>) {
+        return (
+          [
+            for (final e in decoded)
+              if (e is Map<String, Object?>) EngineNodeAttachment.fromJson(e),
+          ],
+          0,
+        );
+      }
+      if (decoded is Map<String, Object?>) {
+        final rawAtts = decoded['attachments'];
+        final rawCtx = decoded['context_attachments'];
+        final atts = rawAtts is List<Object?>
+            ? [
+                for (final e in rawAtts)
+                  if (e is Map<String, Object?>)
+                    EngineNodeAttachment.fromJson(e),
+              ]
+            : const <EngineNodeAttachment>[];
+        final ctxCount = rawCtx is List<Object?> ? rawCtx.length : 0;
+        return (atts, ctxCount);
+      }
+    } on FormatException {
+      return (const <EngineNodeAttachment>[], 0);
+    }
+    return (const <EngineNodeAttachment>[], 0);
+  }
+
+  List<EngineNodeAttachment> get attachments => _parsePayload().$1;
+  int get contextAttachmentCount => _parsePayload().$2;
 
   EngineSteeringMessage.fromJson(Map<String, Object?> m)
     : id = jsonStr(m, 'id'),
       threadId = jsonStr(m, 'thread_id'),
       runId = m['run_id'] as String?,
       content = jsonStr(m, 'content'),
+      attachmentsJson = jsonStr(m, 'attachments_json', '[]'),
       status = jsonStr(m, 'status'),
       lane = jsonStr(m, 'lane', 'follow_up'),
       createdAtMs = jsonInt(m, 'created_at_ms');
@@ -352,7 +394,7 @@ class EnginePowerGuardStatus {
       );
 }
 
-/// Shared optional typed-object JSON-RPC call helper for FRB gateway mixins.
+/// Shared optional typed-object JSON-RPC call helper for FFI gateway mixins.
 Future<T?> frbRpcOpt<T>(
   String method,
   T Function(Map<String, Object?>) parse, [

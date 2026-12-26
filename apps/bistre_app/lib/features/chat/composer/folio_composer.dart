@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -227,7 +226,15 @@ class _FolioComposerState extends State<FolioComposer> {
     final msg = await widget.controller.pullSteeringMessageToComposer(
       steeringId: steeringId,
     );
-    _appendDraft(msg?.content, '\n\n', focus: true);
+    if (msg == null || !mounted) return;
+    if (msg.attachments.isNotEmpty) {
+      widget.controller.restoreSteeringAttachments(msg.attachments);
+    }
+    if (msg.content.isNotEmpty) {
+      _appendDraft(msg.content, '\n\n', focus: true);
+    } else if (msg.attachments.isNotEmpty) {
+      widget.focusNode.requestFocus();
+    }
   }
 
   List<ComposerTriggerItem> _buildTriggerItems(
@@ -538,7 +545,7 @@ class _FolioComposerState extends State<FolioComposer> {
           hasAttachments: ctrl.attachments.isNotEmpty,
           streaming: ctrl.isStreaming,
           dictating: ctrl.dictatingActive,
-          canDictate: BistreDesktopHost.canDictate || Platform.isWindows,
+          canDictate: BistreDesktopHost.canDictateOrCaptureMic,
           canCaptureMic: BistreDesktopHost.canCaptureMic,
           liveVoiceActive: ctrl.liveVoiceActive,
           onSend: () => unawaited(_submit(fromSendButton: true)),

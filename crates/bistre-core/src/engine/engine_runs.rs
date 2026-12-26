@@ -9,8 +9,8 @@ use crate::agent_tools::ActiveToolCatalog;
 use crate::engine::run_machine::{
     RunEffect, RunEvent, RunKind, RunMachineConfig, RunMachineState, ToolBatchResult,
     interpreter::{
-        RunEffectAdapter, RunMachineHydration, persist_live_status, run_effect_loop, sleep_or_wake,
-        wait_persisted_backoff,
+        LiveRunStepper, RunEffectAdapter, RunMachineHydration, persist_live_status,
+        run_effect_loop, sleep_or_wake, wait_persisted_backoff,
     },
     transitions::record_step_advance_metadata,
 };
@@ -234,31 +234,52 @@ impl DurableRun<'_> {
             self.run_started.elapsed().as_secs(),
         );
         crate::diag_log::record("debug", "turn_meter", &meter);
-        let helper_ctx = agent::spawn_subagent::HelperContext {
-            provider: self.provider,
-            keys: self.keys,
-            model: self.model,
-            cancel_flag: self.cancel_flag,
-            run_policy: &self.run_policy,
+        let mut run_step_seq = state.run_step_seq;
+        let (batch, deferred_finalize) = {
+            let stepper = LiveRunStepper::new(
+                self.storage,
+                self.events_tx,
+                self.thread_id,
+                self.run_id,
+                state,
+            );
+            let helper_ctx = agent::spawn_subagent::HelperContext {
+                provider: self.provider,
+                keys: self.keys,
+                model: self.model,
+                cancel_flag: self.cancel_flag,
+                run_policy: &self.run_policy,
+                run_stepper: Some(&stepper),
+            };
+            let batch = crate::agent_tools::execute_tool_batch(
+                self.storage,
+                self.services,
+                self.events_tx,
+                self.cancel_flag,
+                &tool_catalog,
+                self.thread_id,
+                self.run_id,
+                &assistant_node_id,
+                &mut run_step_seq,
+                &calls,
+                &helper_ctx,
+                &self.run_policy,
+                None,
+            )
+            .await;
+            (batch, stepper.take_deferred_finalize())
         };
-        let batch = crate::agent_tools::execute_tool_batch(
-            self.storage,
-            self.services,
-            self.events_tx,
-            self.cancel_flag,
-            &tool_catalog,
-            self.thread_id,
-            self.run_id,
-            &assistant_node_id,
-            &mut state.run_step_seq,
-            &calls,
-            &helper_ctx,
-            &self.run_policy,
-            None,
-        )
-        .await;
+        state.run_step_seq = run_step_seq;
         self.current_parent_id = batch.last_node_id;
-        if batch.steered {
+        if let Some(RunEffect::FinalizeRun {
+            final_status,
+            error_key,
+            step_index,
+            total_cost,
+        }) = deferred_finalize
+        {
+            self.finalize_from_machine(final_status, error_key, step_index, total_cost);
+        } else if batch.steered {
             self.pending_steering = Some(PendingSteering::ToolSteer);
         } else if !batch.cancelled && !batch.waiting_for_user {
             let r = record_step_advance_metadata(
@@ -278,7 +299,7 @@ impl DurableRun<'_> {
         })
     }
 
-    async fn resolve_steering_effect(&mut self, state: &RunMachineState) -> RunEvent {
+    async fn resolve_steering_effect(&mut self, state: &mut RunMachineState) -> RunEvent {
         let Some(pending) = self.pending_steering.take() else {
             return RunEvent::steering(false, false, None);
         };
@@ -297,26 +318,64 @@ impl DurableRun<'_> {
                 );
                 let leaf = committed_assistant_id.unwrap_or_else(|| self.current_parent_id.clone());
                 let mut step_idx = state.step_index;
-                let (next, wait_cancelled) = crate::reactive_wakeup::resolve_turn_continuation(
-                    self.storage,
-                    self.services,
-                    self.events_tx,
-                    self.cancel_flag,
-                    self.thread_id,
-                    self.run_id,
-                    leaf,
-                    &mut step_idx,
-                    state.total_cost,
-                    &mut self.reactive_wakeups,
-                    goal_offered,
-                    abnormal_stop,
-                    self.persistent_mode,
-                )
-                .await;
+                let total_cost = state.total_cost;
+                let (next, wait_cancelled, waited_for_tasks) = {
+                    let stepper = LiveRunStepper::new(
+                        self.storage,
+                        self.events_tx,
+                        self.thread_id,
+                        self.run_id,
+                        state,
+                    );
+                    crate::reactive_wakeup::resolve_turn_continuation(
+                        self.storage,
+                        self.services,
+                        self.events_tx,
+                        self.cancel_flag,
+                        self.thread_id,
+                        self.run_id,
+                        leaf,
+                        &mut step_idx,
+                        total_cost,
+                        &mut self.reactive_wakeups,
+                        goal_offered,
+                        abnormal_stop,
+                        self.persistent_mode,
+                        Some(&stepper),
+                    )
+                    .await
+                };
                 if wait_cancelled {
-                    return RunEvent::steering(false, true, None);
+                    return if waited_for_tasks {
+                        RunEvent::TasksWokeUp {
+                            has_work: false,
+                            cancelled: true,
+                        }
+                    } else {
+                        RunEvent::steering(false, true, None)
+                    };
                 }
-                self.apply_steering_event(next, state.step_index.saturating_add(1))
+                let ev = self.apply_steering_event(next, state.step_index.saturating_add(1));
+                if waited_for_tasks {
+                    match ev {
+                        RunEvent::SteeringResolved {
+                            has_work,
+                            cancelled,
+                            failed_key,
+                        } => {
+                            if let Some(key) = failed_key {
+                                state.failed_key = Some(key);
+                            }
+                            RunEvent::TasksWokeUp {
+                                has_work,
+                                cancelled,
+                            }
+                        }
+                        other => other,
+                    }
+                } else {
+                    ev
+                }
             }
         }
     }

@@ -126,10 +126,11 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
     }
     if (_feedUrlInvalid) setState(() => _feedUrlInvalid = false);
     if (url != ctrl.settings.otaFeedUrl) {
-      await ctrl.updateSettings(
-        ctrl.settings.copyWith(otaFeedUrl: url),
+      final ok = await ctrl.applySettingMutation(
+        EngineSettingMutation.textValue('ota_feed_url', url),
         quiet: true,
       );
+      if (!ok) return;
     }
     await ctrl.checkForUpdates(feedUrlOverride: url.isNotEmpty ? url : null);
   }
@@ -243,7 +244,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
-    final tr = l10n.t, s = ctrl.settings, check = ctrl.updateCheck;
+    final tr = l10n.t, check = ctrl.updateCheck;
     final installedVersion = ctrl.health?.coreVersion;
     final isUpToDate = check != null && !check.updateAvailable;
     final checkIsPrimary =
@@ -455,8 +456,11 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
               _feedUrlInvalid = false;
             });
             unawaited(
-              ctrl.updateSettings(
-                s.copyWith(otaFeedUrl: _kDefaultRepoSlug),
+              ctrl.applySettingMutation(
+                const EngineSettingMutation.textValue(
+                  'ota_feed_url',
+                  _kDefaultRepoSlug,
+                ),
                 quiet: true,
               ),
             );
