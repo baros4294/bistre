@@ -222,7 +222,7 @@ async fn authorize_tool_call<'a>(
         primary_ws,
         trust_preset,
         explicit_perm,
-        always_asks(tool_name),
+        always_asks(tool_name, parsed_args),
         chat_granted,
     );
     let unattended = (!shell_ctx.auto_approve).then(|| run_policy.decide(tool_name));
