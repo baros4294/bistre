@@ -736,6 +736,7 @@ async fn stream_completion_inner(
         state.out.dispatched = true;
 
         let wire_dialect = baseline_wire.dialect;
+        let mut recorded_frames: Vec<bistre_protocol::replay::RecordedWireFrame> = Vec::new();
         let mut sse = SseFramer::new();
         let mut epoch = resume_epoch();
         let mut last_byte = std::time::Instant::now();
@@ -798,6 +799,15 @@ async fn stream_completion_inner(
                 }
             };
             for frame in frames {
+                if options.replay_recorder.is_some() {
+                    recorded_frames.push(bistre_protocol::replay::RecordedWireFrame {
+                        index: u32::try_from(recorded_frames.len()).unwrap_or(u32::MAX),
+                        event: frame.event.clone(),
+                        id: frame.id.clone(),
+                        data: frame.data.clone(),
+                        is_plain_json: false,
+                    });
+                }
                 let before = state.semantic_delta_count;
                 state.handle_frame(wire_dialect, &frame, &mut on_delta, &mut on_thinking);
                 idle_tracker.observe_frame(&state, before);
@@ -807,6 +817,16 @@ async fn stream_completion_inner(
             }
         }
         for frame in sse.finish_frames() {
+            if options.replay_recorder.is_some() {
+                let is_plain = recorded_frames.is_empty() && frame.event.is_none() && frame.id.is_none();
+                recorded_frames.push(bistre_protocol::replay::RecordedWireFrame {
+                    index: u32::try_from(recorded_frames.len()).unwrap_or(u32::MAX),
+                    event: frame.event.clone(),
+                    id: frame.id.clone(),
+                    data: frame.data.clone(),
+                    is_plain_json: is_plain,
+                });
+            }
             state.handle_frame(wire_dialect, &frame, &mut on_delta, &mut on_thinking);
         }
         let tail = state.text_norm.finish();
@@ -814,7 +834,43 @@ async fn stream_completion_inner(
             state.out.full_text.push_str(&tail);
             on_delta(&tail);
         }
-        crate::long_decode::finish_stream(wire_dialect, &mut state)?;
+        let finish_res = crate::long_decode::finish_stream(wire_dialect, &mut state);
+        if let Some(rec) = &options.replay_recorder {
+            let terminal = if state.out.cancelled {
+                bistre_protocol::replay::ExchangeTerminal::Cancelled {
+                    at_frame: Some(u32::try_from(recorded_frames.len()).unwrap_or(u32::MAX)),
+                }
+            } else if let Err(ref err) = finish_res {
+                bistre_protocol::replay::ExchangeTerminal::StreamError {
+                    at_frame: Some(u32::try_from(recorded_frames.len()).unwrap_or(u32::MAX)),
+                    diagnostic_key: err.key,
+                    detail_code: err.detail_code.clone(),
+                    retryable: err.key == DiagnosticKey::ProviderStreamInterrupted,
+                }
+            } else if state.out.interrupted {
+                bistre_protocol::replay::ExchangeTerminal::MidStreamEof {
+                    at_frame: u32::try_from(recorded_frames.len()).unwrap_or(u32::MAX),
+                }
+            } else {
+                bistre_protocol::replay::ExchangeTerminal::Completed
+            };
+            let fp = crate::run_machine::fingerprint_history_request(
+                wire_dialect,
+                clean_model,
+                system_prompt,
+                history,
+                effective_opts.previous_server_id,
+            );
+            crate::run_machine::wire_replay::record_wire_exchange(
+                rec,
+                options.raw_request_id.unwrap_or("live:llm"),
+                fp,
+                200,
+                recorded_frames,
+                terminal,
+            );
+        }
+        finish_res?;
 
         Ok(state.out)
     }
