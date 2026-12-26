@@ -135,3 +135,97 @@ async fn kill_all_and_drain_returns_false_when_supervisor_times_out() -> TestRes
     storage.shutdown()?;
     Ok(())
 }
+
+#[test]
+fn delayed_finalization_after_kill_thread_tasks_persists_killed_without_stale_wakeup() -> TestResult
+{
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("bg_epoch.sqlite"))?;
+    let thread = storage.create_thread(
+        None,
+        "bg_epoch",
+        bistre_protocol::ThreadMode::Act,
+        None,
+        None,
+    )?;
+    let (tx, mut rx) = broadcast::channel(32);
+    let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
+
+    let mut old_sup = mgr.register_test_supervisor("task_old", &thread.id, "run-1", false);
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(EngineEvent::BackgroundTaskUpdated { ref task })
+            if task.id == "task_old" && task.status == BackgroundTaskStatus::Running
+    ));
+
+    mgr.kill_thread_tasks(&thread.id);
+    assert!(old_sup.kill_rx.try_recv().is_ok());
+
+    // A new task in the next epoch still delivers its wakeup even if the old supervisor finishes later.
+    let new_sup = mgr.register_test_supervisor("task_new", &thread.id, "run-2", false);
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(EngineEvent::BackgroundTaskUpdated { ref task })
+            if task.id == "task_new" && task.status == BackgroundTaskStatus::Running
+    ));
+
+    old_sup.finalize_with(BackgroundTaskStatus::Killed, None, "stale output");
+    assert!(mgr.drain_wakeups(&thread.id).is_empty());
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(EngineEvent::BackgroundTaskUpdated { ref task })
+            if task.id == "task_old" && task.status == BackgroundTaskStatus::Killed
+    ));
+    let persisted = storage.get_background_task("task_old")?;
+    assert!(persisted.is_some_and(|r| {
+        r.status == BackgroundTaskStatus::Killed && r.finished_at_ms.is_some()
+    }));
+
+    new_sup.finalize_with(BackgroundTaskStatus::Completed, Some(0), "fresh output");
+    let wakeups = mgr.drain_wakeups(&thread.id);
+    let [wakeup] = wakeups.as_slice() else {
+        return Err(format!("expected 1 fresh wakeup, got {}", wakeups.len()).into());
+    };
+    assert_eq!(wakeup.id, "task_new");
+    assert_eq!(wakeup.status, BackgroundTaskStatus::Completed);
+    storage.shutdown()?;
+    Ok(())
+}
+
+#[test]
+fn delayed_finalization_after_kill_all_suppresses_stale_wakeup_and_single_kill_preserves_it()
+-> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("bg_epoch_all.sqlite"))?;
+    let thread = storage.create_thread(
+        None,
+        "bg_epoch_all",
+        bistre_protocol::ThreadMode::Act,
+        None,
+        None,
+    )?;
+    let (tx, _rx) = broadcast::channel(32);
+    let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
+
+    let mut single_sup = mgr.register_test_supervisor("task_single", &thread.id, "run-1", false);
+    assert!(mgr.kill_task_for_thread(&thread.id, "task_single")?);
+    assert!(single_sup.kill_rx.try_recv().is_ok());
+    single_sup.finalize_with(BackgroundTaskStatus::Killed, None, "single kill");
+    let single_wakeups = mgr.drain_wakeups(&thread.id);
+    assert_eq!(single_wakeups.len(), 1);
+    assert!(
+        single_wakeups
+            .first()
+            .is_some_and(|w| w.id == "task_single" && w.status == BackgroundTaskStatus::Killed)
+    );
+
+    let mut all_sup = mgr.register_test_supervisor("task_all", &thread.id, "run-1", false);
+    mgr.kill_all();
+    assert!(all_sup.kill_rx.try_recv().is_ok());
+    all_sup.finalize_with(BackgroundTaskStatus::Killed, None, "shutdown kill");
+    assert!(mgr.drain_wakeups(&thread.id).is_empty());
+    let persisted = storage.get_background_task("task_all")?;
+    assert!(persisted.is_some_and(|r| r.status == BackgroundTaskStatus::Killed));
+    storage.shutdown()?;
+    Ok(())
+}
