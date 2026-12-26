@@ -115,6 +115,16 @@ ANDROID_KOTLIN_SERVICE_FILES: Set[str] = {
     "apps/bistre_app/android/app/src/main/kotlin/dev/bistre/bistre_app/TermuxBridge.kt",
 }
 
+CALLGRIND_TRIGGER_PREFIXES = (
+    "crates/bistre-core/",
+    "crates/bistre-storage/",
+    "crates/bistre-protocol/",
+)
+
+CALLGRIND_TRIGGER_FILES: Set[str] = {
+    ".guard/callgrind_baseline.json",
+}
+
 ALL_JOBS: List[str] = [
     "guard-and-lint",
     "workflow-security",
@@ -443,6 +453,7 @@ def plan_single_pr(
             "impacted_crates": sorted(crates_graph.keys()),
             "dart_guard": True,
             "rust_full_workspace": True,
+            "rust_callgrind": True,
         }
 
     if files and all(is_non_guarded_doc(f) for f in files):
@@ -451,6 +462,7 @@ def plan_single_pr(
             "impacted_crates": [],
             "dart_guard": False,
             "rust_full_workspace": False,
+            "rust_callgrind": False,
         }
 
     rev = build_reverse_crate_graph(crates_graph)
@@ -485,6 +497,7 @@ def plan_single_pr(
     has_guard_lint = False
     has_dart_guard = False
     has_rust_full_workspace = flags["touches_lockfile"]
+    has_rust_callgrind = False
     has_ffi_boundary = flags["touches_ffi_abi"]
     extra_jobs: Set[str] = set()
 
@@ -498,6 +511,7 @@ def plan_single_pr(
                 extra_jobs.update(ALL_JOBS)
                 has_dart_guard = True
                 has_rust_full_workspace = True
+                has_rust_callgrind = True
             elif f.startswith(".github/scripts/"):
                 script_jobs = GITHUB_SCRIPT_JOBS.get(f, ALL_JOBS)
                 extra_jobs.update(script_jobs)
@@ -522,7 +536,11 @@ def plan_single_pr(
             has_supply_chain = has_rust_linux = has_rust_windows = True
             has_flutter_ui = has_desktop_linux = has_desktop_windows = True
             has_android = has_guard_lint = has_ffi_boundary = True
-            has_dart_guard = has_rust_full_workspace = True
+            has_dart_guard = has_rust_full_workspace = has_rust_callgrind = True
+        if f.startswith(CALLGRIND_TRIGGER_PREFIXES) or f in CALLGRIND_TRIGGER_FILES:
+            has_rust_callgrind = True
+            has_rust_linux = True
+            has_guard_lint = True
         if (
             f.startswith("crates/")
             or f.startswith("apps/bistre_app/lib/bridge/")
@@ -632,6 +650,7 @@ def plan_single_pr(
         "impacted_crates": sorted(impacted_crates),
         "dart_guard": has_dart_guard,
         "rust_full_workspace": has_rust_full_workspace,
+        "rust_callgrind": has_rust_callgrind,
     }
 
 
@@ -679,6 +698,7 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
     ]
     dart_guard = bool(plan.get("dart_guard", True))
     rust_full_workspace = bool(plan.get("rust_full_workspace", True))
+    rust_callgrind = bool(plan.get("rust_callgrind", False))
     impacted = [] if rust_full_workspace else list(plan.get("impacted_crates", []))
     return {
         "security": str("workflow-security" in jobs).lower(),
@@ -696,6 +716,7 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
         "android": str("android-arm64-16kb" in jobs).lower(),
         "dart_guard": str(dart_guard).lower(),
         "rust_full_workspace": str(rust_full_workspace).lower(),
+        "rust_callgrind": str(rust_callgrind).lower(),
         "impacted_crates": json.dumps(impacted, separators=(",", ":")),
     }
 
@@ -761,6 +782,7 @@ def main() -> int:
             "impacted_crates": sorted(rust_crates.keys()),
             "dart_guard": True,
             "rust_full_workspace": True,
+            "rust_callgrind": True,
         }
     else:
         files = [
