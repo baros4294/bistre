@@ -60,8 +60,27 @@ fn seed_grounding_corpus(
 }
 
 fn assert_grounding_plans_indexed(conn: &Connection) -> TestResult {
+    let cand_plan = explain_plan(
+        conn,
+        grounding_queries::GROUNDING_CANDIDATES_SQL,
+        params!["t-ground-500"],
+    )?;
+    assert!(
+        cand_plan
+            .iter()
+            .any(|line| line.contains("idx_nodes_grounding_thread_rowid")),
+        "candidates missed partial index idx_nodes_grounding_thread_rowid: {cand_plan:?}"
+    );
+    assert!(
+        !has_full_table_scan(&cand_plan, "nodes"),
+        "candidates scanned nodes: {cand_plan:?}"
+    );
+    assert!(
+        !cand_plan.iter().any(|line| line.contains("TEMP B-TREE")),
+        "candidates used temp B-tree: {cand_plan:?}"
+    );
+
     for (label, sql, has_bounds) in [
-        ("candidates", grounding_queries::GROUNDING_CANDIDATES_SQL, 0),
         (
             "prev_boundary",
             grounding_queries::GROUNDING_PREV_BOUNDARY_SQL,
@@ -75,7 +94,6 @@ fn assert_grounding_plans_indexed(conn: &Connection) -> TestResult {
         ("turn_span", grounding_queries::GROUNDING_TURN_SPAN_SQL, 2),
     ] {
         let plan = match has_bounds {
-            0 => explain_plan(conn, sql, params!["t-ground-500"])?,
             1 => explain_plan(conn, sql, params!["t-ground-500", 250_i64])?,
             _ => explain_plan(conn, sql, params!["t-ground-500", 240_i64, 260_i64])?,
         };
@@ -89,6 +107,21 @@ fn assert_grounding_plans_indexed(conn: &Connection) -> TestResult {
             "{label} scanned nodes: {plan:?}"
         );
     }
+
+    let batch_sql = grounding_queries::grounding_nodes_by_rowids_sql(5);
+    let batch_plan = explain_plan(
+        conn,
+        &batch_sql,
+        params!["t-ground-500", 50_i64, 150_i64, 250_i64, 350_i64, 450_i64],
+    )?;
+    assert!(
+        !has_full_table_scan(&batch_plan, "nodes"),
+        "batched standalone fetch scanned nodes: {batch_plan:?}"
+    );
+    assert!(
+        !batch_plan.iter().any(|line| line.contains("TEMP B-TREE")),
+        "batched standalone fetch used temp B-tree: {batch_plan:?}"
+    );
     Ok(())
 }
 

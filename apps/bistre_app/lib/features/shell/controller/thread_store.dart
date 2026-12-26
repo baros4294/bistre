@@ -376,6 +376,16 @@ class ThreadStore extends ChangeNotifier {
     ];
   }
 
+  List<EngineNode> pinnedNodesFor(String rawQuery) {
+    final all = pinnedNodes;
+    final q = rawQuery.trim().toLowerCase();
+    if (q.isEmpty || all.isEmpty) return all;
+    return [
+      for (final n in all)
+        if (n.content.toLowerCase().contains(q)) n,
+    ];
+  }
+
   /// Merges a centered target window [trimmed] with [existing] nodes when their ranges overlap.
   static List<EngineNode> mergeNodeWindow(
     List<EngineNode> existing,

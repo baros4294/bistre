@@ -378,7 +378,7 @@ pub(crate) async fn execute_subagent_tool_batch(
     thread_id: &str,
     run_id: &str,
     calls: &[StoredToolCall],
-    helper: &crate::agent::spawn_subagent::HelperContext<'_>,
+    helper: &crate::agent::spawn_subagent::HelperContext<'_, '_>,
     run_policy: &RunApprovalPolicy,
     allowed_tools: &[String],
 ) -> SubagentToolBatchOutcome {
@@ -528,7 +528,7 @@ pub(crate) async fn execute_tool_batch(
     assistant_node_id: &str,
     run_step_seq: &mut u32,
     calls: &[StoredToolCall],
-    helper: &crate::agent::spawn_subagent::HelperContext<'_>,
+    helper: &crate::agent::spawn_subagent::HelperContext<'_, '_>,
     run_policy: &RunApprovalPolicy,
     meter_footer: Option<&str>,
 ) -> ToolBatchOutcome {

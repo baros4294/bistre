@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bistre_app/app/shell_notifiers.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
@@ -12,6 +13,7 @@ import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_sections.dart';
 import 'package:bistre_app/features/studio/chat_files_tab.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/gestures.dart';
@@ -845,6 +847,87 @@ void main() {
           find.descendant(
             of: find.byKey(const Key('assistant_editor_error_banner')),
             matching: _txt(s.t(L10nKey.diagProviderRateLimited)),
+          ),
+          findsOneWidget,
+        );
+      });
+    },
+  );
+
+  testWidgets(
+    'Pinned tab filters pinned replies by sidebar search query and restores on clear',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final th = gw.seedThread(title: 'General Chat', updatedAtMs: 2000);
+      final n1 = gw.seedNode(
+        threadId: th.id,
+        role: 'assistant',
+        content: 'SQLite WAL checkpoint tuning',
+      );
+      final n2 = gw.seedNode(
+        threadId: th.id,
+        parentId: n1.id,
+        role: 'assistant',
+        content: 'Markdown table renderer notes',
+      );
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        await c.togglePinNode(n1.id);
+        await c.togglePinNode(n2.id);
+        await t.pumpAndSettle();
+
+        await tapSettled(t, _txt(s.t(L10nKey.sidebarTabPinned)));
+        final pinnedList = find.byType(SidebarPinnedList);
+        expect(pinnedList, findsOneWidget);
+        expect(
+          find.descendant(
+            of: pinnedList,
+            matching: _txt('SQLite WAL checkpoint tuning'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: pinnedList,
+            matching: _txt('Markdown table renderer notes'),
+          ),
+          findsOneWidget,
+        );
+
+        final filterField = find.descendant(
+          of: find.byType(FolioSidebar),
+          matching: find.byType(QuillInput),
+        );
+        await t.enterText(filterField, 'WAL');
+        await t.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: pinnedList,
+            matching: _txt('SQLite WAL checkpoint tuning'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: pinnedList,
+            matching: _txt('Markdown table renderer notes'),
+          ),
+          findsNothing,
+        );
+        expect(c.pinnedNodes.length, 2);
+        expect(c.filteredPinnedNodes.length, 1);
+
+        await t.enterText(filterField, 'unmatched-token');
+        await t.pumpAndSettle();
+        expect(find.byType(SidebarEmptyListState), findsOneWidget);
+
+        await t.enterText(filterField, '');
+        await t.pumpAndSettle();
+        expect(c.filteredPinnedNodes.length, 2);
+        expect(
+          find.descendant(
+            of: pinnedList,
+            matching: _txt('Markdown table renderer notes'),
           ),
           findsOneWidget,
         );

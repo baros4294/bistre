@@ -187,6 +187,10 @@ CREATE INDEX IF NOT EXISTS idx_nodes_role_created_at ON nodes (role, created_at_
 CREATE INDEX IF NOT EXISTS idx_nodes_attachments_thread_rowid
     ON nodes (thread_id, rowid DESC)
     WHERE instr(provider_meta_json, '"attachments"') > 0;
+CREATE INDEX IF NOT EXISTS idx_nodes_grounding_thread_rowid
+    ON nodes (thread_id, rowid ASC)
+    WHERE (role = 'assistant' AND instr(provider_meta_json, '"grounding"') > 0)
+       OR (role = 'tool' AND (instr(provider_meta_json, '"web_fetch"') > 0 OR instr(provider_meta_json, '"web_search"') > 0));
 
 CREATE TABLE IF NOT EXISTS dag_edges (
     thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
@@ -279,7 +283,6 @@ CREATE TABLE IF NOT EXISTS wallet_ledger (
     purpose TEXT NOT NULL DEFAULT 'chat',
     created_at_ms INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_wallet_ledger_created ON wallet_ledger (created_at_ms DESC);
 CREATE INDEX IF NOT EXISTS idx_wallet_ledger_job ON wallet_ledger (job_id) WHERE job_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_wallet_ledger_reserved ON wallet_ledger (status) WHERE status = 'reserved';
 CREATE INDEX IF NOT EXISTS idx_wallet_ledger_thread_cost ON wallet_ledger (thread_id, cost_micros);
@@ -328,7 +331,6 @@ CREATE TABLE IF NOT EXISTS agent_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_agent_runs_status_updated ON agent_runs (status, updated_at_ms DESC);
 CREATE INDEX IF NOT EXISTS idx_agent_runs_thread_updated ON agent_runs (thread_id, updated_at_ms DESC);
-CREATE INDEX IF NOT EXISTS idx_agent_runs_thread ON agent_runs (thread_id);
 CREATE INDEX IF NOT EXISTS idx_agent_runs_thread_status ON agent_runs (thread_id, status, created_at_ms DESC);
 CREATE INDEX IF NOT EXISTS idx_agent_runs_updated ON agent_runs (updated_at_ms DESC);
 CREATE INDEX IF NOT EXISTS idx_agent_runs_sub_run_id ON agent_runs (sub_run_id) WHERE sub_run_id IS NOT NULL;
@@ -370,7 +372,6 @@ CREATE TABLE IF NOT EXISTS steering_queue (
     lane TEXT NOT NULL DEFAULT 'follow_up',
     created_at_ms INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_steering_queue_thread_status ON steering_queue (thread_id, status, created_at_ms ASC);
 CREATE INDEX IF NOT EXISTS idx_steering_queue_thread_status_lane ON steering_queue (thread_id, status, lane, created_at_ms ASC);
 
 CREATE TABLE IF NOT EXISTS workspace_checkpoints (
