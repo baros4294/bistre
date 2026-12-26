@@ -526,8 +526,12 @@ void main() {
       final ctrl = s.controller;
       expect(find.text('Message Bistre...'), findsOne);
       expect(find.bySemanticsLabel('Pin chat'), findsNothing);
-      if (BistreDesktopHost.canDictate) {
+      if (BistreDesktopHost.canDictateOrCaptureMic) {
         expect(find.byType(ComposerCircleAction), findsNothing);
+        expect(
+          iconButtonByLabel(s.t(L10nKey.composerVoiceDictate)),
+          findsOneWidget,
+        );
       } else {
         expect(
           t

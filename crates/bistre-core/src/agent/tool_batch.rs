@@ -478,17 +478,13 @@ pub(crate) async fn execute_subagent_tool_batch(
             ) => r,
         };
         match exec_res {
-            Ok(out) => {
+            Ok(mut out) => {
                 for ws in &hook_roots {
                     run_post_tool_hooks(storage, ws, tool_name, cancel_flag).await;
                 }
-                let spilled = spill_off_worker(
-                    &services.data_dir,
-                    thread_id,
-                    &call.call_id,
-                    &out.output_text,
-                )
-                .await;
+                let spilled =
+                    finalize_tool_output(&services.data_dir, thread_id, &call.call_id, &mut out)
+                        .await;
                 let text = append_approval_feedback(spilled, approval_feedback.as_deref());
                 outputs.push(format!("[{}]: {text}", call.name));
             }
@@ -498,6 +494,18 @@ pub(crate) async fn execute_subagent_tool_batch(
         }
     }
     SubagentToolBatchOutcome { outputs, cancelled }
+}
+
+/// Enforces truncate-before-wrap untrusted framing at the tool batch boundary before spilling
+/// oversized output to disk or persisting to `NodeRole::Tool`.
+pub(crate) async fn finalize_tool_output(
+    data_dir: &std::path::Path,
+    thread_id: &str,
+    call_id: &str,
+    out: &mut crate::tools::ToolExecutionOutput,
+) -> String {
+    out.ensure_framed();
+    spill_off_worker(data_dir, thread_id, call_id, &out.output_text).await
 }
 
 /// Executes every tool call emitted by an assistant turn, enforcing `TrustPreset`,
@@ -837,19 +845,15 @@ pub(crate) async fn execute_tool_batch(
         };
 
         match exec_res {
-            Ok(out) => {
+            Ok(mut out) => {
                 crate::diag_log::record(
                     if out.ok { "info" } else { "warn" },
                     "tool",
                     &format!("name={} ok={} duration_ms={duration_ms}", call.name, out.ok),
                 );
-                let spilled = spill_off_worker(
-                    &services.data_dir,
-                    thread_id,
-                    &call.call_id,
-                    &out.output_text,
-                )
-                .await;
+                let spilled =
+                    finalize_tool_output(&services.data_dir, thread_id, &call.call_id, &mut out)
+                        .await;
                 let committed_text =
                     append_approval_feedback(spilled.clone(), approval_feedback.as_deref());
                 if out.ok {

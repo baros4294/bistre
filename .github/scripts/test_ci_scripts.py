@@ -159,7 +159,33 @@ class CiPlannerTests(unittest.TestCase):
         self.assertIn("needs.plan.outputs.rust_callgrind == 'true'", bench_job)
         self.assertIn("github.event_name == 'pull_request'", bench_job)
         self.assertIn("needs.plan.outputs.pr_scoped_dispatch == 'true'", bench_job)
-        self.assertIn('cache-save-if: "false"', bench_job)
+        self.assertIn("cache-shared-key: rust-callgrind-v1-ubuntu-24.04", bench_job)
+        self.assertIn('cache-workspace-crates: "false"', bench_job)
+        self.assertNotIn("rust-fortress-v4-ubuntu-24.04", bench_job)
+        self.assertIn("key: mold-valgrind-debs-v1-${{ runner.os }}-ubuntu-24.04", bench_job)
+        self.assertIn('sudo dpkg -i "${debs_dir}/"*.deb', bench_job)
+
+        save_if_line = next(
+            line for line in bench_job.splitlines() if "cache-save-if:" in line
+        )
+        self.assertIn("github.ref == 'refs/heads/main'", save_if_line)
+        self.assertNotIn("pull_request", save_if_line)
+
+        callgrind_step, stress_step = bench_job.split(
+            "      - name: Run bounded-memory cgroup stress check (main, merge_group, schedule)\n",
+            1,
+        )
+        self.assertIn("      - name: Run Linux Callgrind Ir benchmark\n", callgrind_step)
+        self.assertIn("cap_pct = 3.0", callgrind_step)
+        stress_if_line = stress_step.splitlines()[0].strip()
+        self.assertIn("github.event_name == 'schedule'", stress_if_line)
+        self.assertIn("github.event_name == 'merge_group'", stress_if_line)
+        self.assertIn("github.ref == 'refs/heads/main'", stress_if_line)
+        self.assertIn("needs.plan.outputs.pr_scoped_dispatch != 'true'", stress_if_line)
+        self.assertNotIn("pull_request", stress_if_line)
+        self.assertIn("stress_contention", stress_step)
+        self.assertIn("office_text_alloc", stress_step)
+        self.assertIn("target/debug", stress_step)
 
         gate_job = ci_text.split("  ci-gate:\n", 1)[1]
         plan_bench_line = next(
@@ -1083,6 +1109,7 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
 
         self.assertEqual(prefix_writers.get("bistre-tool-bin-v1-"), ["guard-and-lint"])
         self.assertEqual(prefix_writers.get("bistre-ffi-debug-v1-"), ["flutter-test"])
+        self.assertEqual(prefix_writers.get("mold-valgrind-debs-v1-"), ["rust-bench-stress"])
 
         for prefix, writers in prefix_writers.items():
             for idx, first in enumerate(writers):
@@ -1095,6 +1122,37 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
                         ordered,
                         f"Parallel jobs {first!r} and {second!r} both save actions/cache prefix {prefix!r}",
                     )
+
+    def test_flutter_jobs_provision_libbistre_ffi_for_markdown_parser(self) -> None:
+        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+
+        flutter_test_job = ci_text.split("  flutter-test:\n", 1)[1].split("  flutter-goldens:\n", 1)[0]
+        flutter_goldens_job = ci_text.split("  flutter-goldens:\n", 1)[1].split("  flutter-desktop:\n", 1)[0]
+        for job_name, job_text in (
+            ("flutter-test", flutter_test_job),
+            ("flutter-goldens", flutter_goldens_job),
+        ):
+            self.assertIn(
+                "path: target/debug/libbistre_ffi.so",
+                job_text,
+                f"{job_name} must provision target/debug/libbistre_ffi.so for parseMarkdownAstJsonOrNull",
+            )
+            self.assertIn(
+                "bistre-ffi-debug-v1-",
+                job_text,
+                f"{job_name} must restore cached libbistre_ffi.so via bistre-ffi-debug-v1-",
+            )
+            self.assertIn(
+                "cargo build --locked -p bistre-ffi",
+                job_text,
+                f"{job_name} must build libbistre_ffi.so on cache miss",
+            )
+
+        self.assertIn('BISTRE_EXCLUDE_FFI: "1"', flutter_test_job)
+        self.assertIn("--exclude-tags ffi", flutter_test_job)
+
+        ffi_roundtrip_job = ci_text.split("  ffi-roundtrip:\n", 1)[1].split("  flutter-test:\n", 1)[0]
+        self.assertIn("ffi_roundtrip_test.dart", ffi_roundtrip_job)
 
     def test_prune_caches_and_release_workflow_cache_hygiene(self) -> None:
         ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
@@ -1356,6 +1414,45 @@ class DenyTomlGuardTests(unittest.TestCase):
                 self.assertFalse(
                     entry.get("wrappers"),
                     f"flutter_rust_bridge ban in deny.toml must not allow wrappers: {entry!r}",
+                )
+
+
+class NextestConfigTests(unittest.TestCase):
+    def test_nextest_fast_profiles_do_not_exclude_sandbox_confinement_redteam(self) -> None:
+        nextest_text = (REPO_ROOT / ".config/nextest.toml").read_text(encoding="utf-8")
+        self.assertNotIn("\u2014", nextest_text)
+        config = tomllib.loads(nextest_text)
+        profiles = config.get("profile", {})
+        self.assertIsInstance(profiles, dict)
+
+        for profile_name in ("fast", "ci-fast"):
+            profile = profiles.get(profile_name)
+            self.assertIsInstance(
+                profile,
+                dict,
+                f"Expected [profile.{profile_name}] in .config/nextest.toml",
+            )
+            default_filter = profile.get("default-filter", "")
+            self.assertIsInstance(default_filter, str)
+            self.assertNotIn(
+                "sandbox_confinement_redteam",
+                default_filter,
+                f"[profile.{profile_name}].default-filter must not exclude sandbox_confinement_redteam",
+            )
+
+        core_cargo = tomllib.loads(
+            (REPO_ROOT / "crates/bistre-core/Cargo.toml").read_text(encoding="utf-8")
+        )
+        for test_entry in core_cargo.get("test", []):
+            if (
+                isinstance(test_entry, dict)
+                and test_entry.get("name") == "sandbox_confinement_redteam"
+            ):
+                required_features = test_entry.get("required-features", [])
+                self.assertNotIn(
+                    "heavy-tests",
+                    required_features,
+                    "sandbox_confinement_redteam must not require heavy-tests in crates/bistre-core/Cargo.toml",
                 )
 
 

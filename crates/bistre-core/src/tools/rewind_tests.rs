@@ -426,6 +426,7 @@ fn apply_failure_rolls_back_reverse_order() -> TestResult {
         "created\n"
     );
 
+    let cp_count_before = storage.list_checkpoints_metadata(&tid, 50)?.len();
     let target = RewindTarget::Turn { node_id: u1_id };
     let empty = HashSet::new();
     let err = {
@@ -440,6 +441,62 @@ fn apply_failure_rolls_back_reverse_order() -> TestResult {
         "created\n"
     );
     assert_eq!(std::fs::read_to_string(ws.join("src/a.txt"))?, "v2\nkeep\n");
+    assert_eq!(
+        storage.list_checkpoints_metadata(&tid, 50)?.len(),
+        cp_count_before
+    );
+
+    let retried = execute_workspace_rewind(&storage, &ws, &tid, &target, &empty, &empty)?;
+    assert_eq!(retried.restored_files.len(), 3);
+    assert_eq!(std::fs::read_to_string(ws.join("src/a.txt"))?, "v0\nkeep\n");
+    assert_eq!(
+        std::fs::read_to_string(ws.join("src/del.txt"))?,
+        "remove me\n"
+    );
+    assert!(std::fs::symlink_metadata(ws.join("src/moved.txt")).is_err());
+    Ok(())
+}
+
+#[test]
+fn turn_rewind_excludes_earlier_turn_safety_checkpoints() -> TestResult {
+    let (_tmp, storage, ws, tid) = setup_workspace()?;
+    bistre_protocol::atomic_write_bytes(&ws.join("src/b.txt"), b"b0\n")?;
+    let (_u1_id, a1_id) = append_turn(&storage, &tid, None, "Turn 1", "Edit a")?;
+    let (u2_id, a2_id) = append_turn(&storage, &tid, Some(a1_id.clone()), "Turn 2", "Edit b")?;
+
+    let turn1_edit = edit_file(
+        &storage,
+        &ws,
+        (&tid, Some("r1"), Some(&a1_id)),
+        ("src/a.txt", "v0", "v1"),
+    )?;
+    edit_file(
+        &storage,
+        &ws,
+        (&tid, Some("r2"), Some(&a2_id)),
+        ("src/b.txt", "b0", "b1"),
+    )?;
+
+    let cp_a = turn1_edit
+        .checkpoint_id
+        .ok_or("missing turn 1 checkpoint")?;
+    assert_eq!(rewind_single_checkpoint(&storage, &ws, &cp_a)?, "src/a.txt");
+    assert_eq!(std::fs::read_to_string(ws.join("src/a.txt"))?, "v0\nkeep\n");
+
+    let turn2_target = RewindTarget::Turn { node_id: u2_id };
+    let preview = preview_workspace_rewind(&storage, &ws, &tid, &turn2_target, false)?;
+    assert!(!preview.files.iter().any(|f| f.file_path == "src/a.txt"));
+    assert_eq!(preview.files.len(), 1);
+    assert_eq!(
+        preview.files.first().map(|f| f.file_path.as_str()),
+        Some("src/b.txt")
+    );
+
+    let empty = HashSet::new();
+    let res = execute_workspace_rewind(&storage, &ws, &tid, &turn2_target, &empty, &empty)?;
+    assert_eq!(res.restored_files, vec!["src/b.txt".to_owned()]);
+    assert_eq!(std::fs::read_to_string(ws.join("src/a.txt"))?, "v0\nkeep\n");
+    assert_eq!(std::fs::read_to_string(ws.join("src/b.txt"))?, "b0\n");
     Ok(())
 }
 
