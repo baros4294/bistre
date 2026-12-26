@@ -2,6 +2,7 @@ import '../chat/chat_compaction_directives_test.dart' as s08;
 import '../chat/chat_streaming_perf_test.dart' as s07;
 import '../chat/chat_timeline_test.dart' as s05;
 import '../chat/context_breakdown_skills_suite.dart' as s12;
+import '../chat/ui_rework_part2_test.dart' as s13;
 import '../feed_paging_test.dart' as s04;
 import '../feed_reveal_nav_rail_test.dart' as s10;
 import '../markdown/markdown_parser_scaling_test.dart' as s02;
@@ -26,6 +27,7 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('feed_reveal_nav_rail_test.dart', s10.main),
   ShardSuite('settings/settings_search_focus_test.dart', s11.main),
   ShardSuite('chat/context_breakdown_skills_suite.dart', s12.main),
+  ShardSuite('chat/ui_rework_part2_test.dart', s13.main),
 ];
 
 void main() => runShard(shard3Suites);

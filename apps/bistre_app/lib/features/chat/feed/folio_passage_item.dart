@@ -16,6 +16,8 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../composer/composer_context_mentions.dart'
+    show extractTurnContextPresentation;
 import '../markdown/markdown_code_card.dart' show CopiedFeedbackMixin;
 import '../markdown/markdown_folio_view.dart';
 import '../timeline/inline_sources_drawer.dart';
@@ -72,6 +74,7 @@ class PassageItem extends StatefulWidget {
     this.onInspectTurnDetails,
     this.onTranslate,
     this.sources = const [],
+    this.badges = const [],
     this.onOpenLink,
     this.renderTurn,
     this.onRewindCheckpoint,
@@ -108,6 +111,7 @@ class PassageItem extends StatefulWidget {
   final Future<void> Function(String code, String language) onSaveCode;
   final Future<bool> Function(String edited)? onEditResend, onEditReply;
   final List<EngineGroundingSource> sources;
+  final List<EngineRenderBadge> badges;
   final EngineRenderTurn? renderTurn;
   final ValueChanged<int>? onBranchDelta;
 
@@ -174,7 +178,16 @@ class _PassageItemState extends State<PassageItem>
 
   static void _noopLink(String _) {}
 
-  void _startEdit() => beginEdit(widget.node.content);
+  void _startEdit() {
+    final isAssistant = widget.node.role == 'assistant';
+    final clean = isAssistant
+        ? widget.node.content
+        : extractTurnContextPresentation(
+            widget.node,
+            badges: widget.badges,
+          ).cleanProse;
+    beginEdit(clean);
+  }
 
   Future<void> _submitEdit() async {
     final cb = widget.node.role == 'assistant'
@@ -201,9 +214,42 @@ class _PassageItemState extends State<PassageItem>
     final phone = isPhoneWidth(context);
     final actionBar = _buildActionBar(theme, l10n, isAssistant, phone);
 
+    final turnCtx = !isAssistant
+        ? extractTurnContextPresentation(widget.node, badges: widget.badges)
+        : null;
+    final displayText = turnCtx?.cleanProse ?? widget.node.content;
+    final mentionLabels = turnCtx?.labels ?? const <String>[];
+
     final readBody = editing
         ? _buildInlineEditor(theme, l10n, isAssistant)
         : bistreColumn([
+            if (mentionLabels.isNotEmpty)
+              BistreSpacing.only(b: 6).pad(
+                bistreWrap(
+                  [
+                    for (final label in mentionLabels)
+                      bistrePanel(
+                        theme.bgElevated.withValues(
+                          alpha: theme.isDark ? 0.85 : 0.92,
+                        ),
+                        radius: BorderRadius.circular(10),
+                        border: theme.borderHairline,
+                        padding: BistreSpacing.steb(7, 3, 7, 3),
+                        child: bistreRow([
+                          BistreUiIcon.document.glyph(11, theme.accentBrass),
+                          InkText.caption(
+                            label,
+                            color: theme.inkSecondary,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ], spacing: 4),
+                      ),
+                  ],
+                  spacing: 6,
+                  runSpacing: 4,
+                ),
+              ),
             if (widget.renderTurn case final rt?
                 when isAssistant && rt.hasSteps)
               UnifiedThinkingToolDrawer(
@@ -223,16 +269,16 @@ class _PassageItemState extends State<PassageItem>
               ),
             if (!isAssistant && !widget.prefs.renderUserMarkdown)
               _collapsedIfLong(
-                buildHighlightedPlainText(context, widget.node.content),
+                buildHighlightedPlainText(context, displayText),
                 l10n,
                 isAssistant,
               )
-            else if (!isAssistant || widget.node.content.trim().isNotEmpty)
+            else if (!isAssistant || displayText.trim().isNotEmpty)
               _collapsedIfLong(
                 MarkdownFolioView(
                   onSaveCode: _handleSaveCode,
                   onOpenLink: widget.onOpenLink,
-                  markdown: widget.node.content,
+                  markdown: displayText,
                   onCopyCode: widget.onCopyCode,
                   renderMath: widget.prefs.renderMathFormulas,
                   foldCodeBlocks: widget.prefs.autoCollapseCodeBlocks,
@@ -346,12 +392,13 @@ class _PassageItemState extends State<PassageItem>
     );
     final Widget inner;
     if (!isAssistant) {
-      inner = BistreSpacing.only(t: BistreSpacing.s8, b: BistreSpacing.s12).pad(
-        RubricMark(
-          fill: theme.bgSurface.withValues(alpha: theme.isDark ? 0.58 : 0.65),
+      inner = BistreSpacing.only(t: 10, b: BistreSpacing.s12).pad(
+        bistrePanel(
+          theme.bgSurface.withValues(alpha: theme.isDark ? 0.60 : 0.72),
+          radius: BorderRadius.circular(14),
           padding: phone
-              ? BistreSpacing.steb(12, 10, 12, 12)
-              : BistreSpacing.steb(16, 12, 14, 14),
+              ? BistreSpacing.steb(14, 10, 14, 12)
+              : BistreSpacing.steb(16, 12, 16, 14),
           child: bistreColumn(
             [
               speakerHeader,
@@ -364,7 +411,7 @@ class _PassageItemState extends State<PassageItem>
         ),
       );
     } else {
-      inner = BistreSpacing.only(t: BistreSpacing.s8, b: BistreSpacing.s16).pad(
+      inner = BistreSpacing.only(t: 10, b: BistreSpacing.s16).pad(
         bistreColumn([
           speakerHeader,
           const SizedBox(height: 10),

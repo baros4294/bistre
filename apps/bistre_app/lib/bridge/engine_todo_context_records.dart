@@ -46,6 +46,16 @@ class EngineResolvedContextItem {
   final String kind, target, label, content;
   final bool truncated, ok;
   final String? errorDetail;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'kind': kind,
+    'target': target,
+    'label': label,
+    'content': content,
+    'truncated': truncated,
+    'ok': ok,
+    if (errorDetail != null) 'error_detail': errorDetail,
+  };
 }
 
 /// Batch resolution response for one composer turn.
@@ -56,6 +66,27 @@ class EngineResolveContextResponse {
     : items = jsonMapList(m['items'], EngineResolvedContextItem.fromJson);
 
   final List<EngineResolvedContextItem> items;
+}
+
+/// Summary returned by `prune_thread_context` after masking oversized tool outputs.
+class EnginePruneThreadResult {
+  const EnginePruneThreadResult({
+    this.prunedNodes = 0,
+    this.freedTokens = 0,
+    this.tokensBefore = 0,
+    this.tokensAfter = 0,
+    this.withinBudget = false,
+  });
+
+  EnginePruneThreadResult.fromJson(Map<String, Object?> m)
+    : prunedNodes = jsonInt(m, 'pruned_nodes'),
+      freedTokens = jsonInt(m, 'freed_tokens'),
+      tokensBefore = jsonInt(m, 'tokens_before'),
+      tokensAfter = jsonInt(m, 'tokens_after'),
+      withinBudget = jsonBool(m, 'within_budget');
+
+  final int prunedNodes, freedTokens, tokensBefore, tokensAfter;
+  final bool withinBudget;
 }
 
 /// Structured proof-of-done evidence link attached to a DAG-anchored todo item.

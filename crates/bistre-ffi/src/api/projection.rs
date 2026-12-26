@@ -16,6 +16,7 @@ pub(crate) fn project_ui_response(method: &str, value: &mut Value) {
         "append_node"
         | "send_and_stream_reply"
         | "send_and_stream_reply_with_attachments"
+        | "send_and_stream_reply_with_context"
         | "edit_user_node_and_stream"
         | "edit_reply"
         | "translate_node" => project_node_json(value),

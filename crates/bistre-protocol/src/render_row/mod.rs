@@ -61,6 +61,7 @@ pub enum RenderBadgeKind {
     BranchFold,
     PlanMode,
     Streaming,
+    ContextMention,
     #[serde(other)]
     Unknown,
 }
@@ -91,7 +92,6 @@ pub enum RenderRowAction {
     PinContext,
     PinReply,
     ToggleExclude,
-    UndoCompaction,
     UnfoldBranch,
     ApprovePlan,
     RevisePlan,

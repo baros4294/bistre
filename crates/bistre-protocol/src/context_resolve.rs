@@ -45,3 +45,15 @@ pub struct ResolvedContextItem {
 pub struct ResolveContextResponse {
     pub items: Vec<ResolvedContextItem>,
 }
+
+/// Result of a single-shot reversible context prune (`prune_thread_context`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PruneThreadResult {
+    pub pruned: bool,
+    pub masked_tools: u32,
+    pub excluded_nodes: u32,
+    pub tokens_before: u64,
+    pub tokens_after: u64,
+    pub target_tokens: u64,
+    pub below_target: bool,
+}

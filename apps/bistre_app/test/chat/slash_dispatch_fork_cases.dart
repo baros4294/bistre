@@ -350,7 +350,7 @@ void registerSlashDispatchAndForkTests() {
         )
         ..on<String>(
           'loadSkillBody',
-          (c) => c.arg(1) == '/data/skills/release-notes/SKILL.md'
+          (c) => c.arg(0) == '/data/skills/release-notes/SKILL.md'
               ? 'Write concise release notes.'
               : '',
         );
@@ -379,8 +379,7 @@ void registerSlashDispatchAndForkTests() {
         await pumpFrames(t, 4);
 
         final loadCall = gw.callsTo('loadSkillBody').single;
-        expect(loadCall.arg(0), '');
-        expect(loadCall.arg(1), '/data/skills/release-notes/SKILL.md');
+        expect(loadCall.arg(0), '/data/skills/release-notes/SKILL.md');
         expect(
           t.widget<EditableText>(_composerEditable()).controller.text,
           'Write concise release notes.\n',
@@ -395,7 +394,7 @@ void registerSlashDispatchAndForkTests() {
     (t) async {
       final gw = seedTripGateway()
         ..on<List<EngineSkillIndex>>(
-          'discoverWorkspaceSkills',
+          'discoverSkills',
           (_) => const <EngineSkillIndex>[
             EngineSkillIndex(
               name: 'review',
@@ -443,7 +442,7 @@ void registerSlashDispatchAndForkTests() {
         )
         ..on<String>(
           'loadSkillBody',
-          (c) => c.arg(1) == '/ws/skills/review/SKILL.md'
+          (c) => c.arg(0) == '/ws/skills/review/SKILL.md'
               ? 'Workspace review body'
               : 'App review body',
         );
@@ -479,7 +478,7 @@ void registerSlashDispatchAndForkTests() {
         await pumpFrames(t, 4);
 
         expect(
-          gw.callsTo('loadSkillBody').single.arg(1),
+          gw.callsTo('loadSkillBody').single.arg(0),
           '/ws/skills/review/SKILL.md',
         );
         expect(

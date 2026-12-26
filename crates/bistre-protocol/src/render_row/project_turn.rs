@@ -354,9 +354,6 @@ pub(super) fn standalone_actions(
     has_pager: bool,
 ) -> Vec<RenderRowAction> {
     match kind {
-        RenderRowKind::CompactionSummary if idle => {
-            vec![RenderRowAction::Edit, RenderRowAction::UndoCompaction]
-        }
         RenderRowKind::UserMessage => {
             let mut a = vec![RenderRowAction::Copy, RenderRowAction::PinReply];
             if has_pager {

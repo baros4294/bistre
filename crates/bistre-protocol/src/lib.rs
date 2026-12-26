@@ -24,7 +24,8 @@ pub use atomic_io::{
 pub mod civil_date;
 pub mod context_resolve;
 pub use context_resolve::{
-    ContextMentionKind, ContextMentionRequest, ResolveContextResponse, ResolvedContextItem,
+    ContextMentionKind, ContextMentionRequest, PruneThreadResult, ResolveContextResponse,
+    ResolvedContextItem,
 };
 pub mod dag;
 pub use dag::{

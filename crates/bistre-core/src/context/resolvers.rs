@@ -28,14 +28,12 @@ pub(crate) async fn resolve_context_mentions(
     thread_id: &str,
     mentions: Vec<ContextMentionRequest>,
 ) -> BistreResult<ResolveContextResponse> {
-    let ws_root = workspace_roots_for(storage, Some(thread_id))
-        .into_iter()
-        .next();
+    let ws_roots = workspace_roots_for(storage, Some(thread_id));
     let mut items = Vec::with_capacity(mentions.len().min(MAX_MENTIONS_PER_CALL));
     for req in mentions.into_iter().take(MAX_MENTIONS_PER_CALL) {
         let item = match req.kind {
-            ContextMentionKind::File => resolve_file(ws_root.as_deref(), &req.target),
-            ContextMentionKind::Diff => resolve_diff(ws_root.as_deref(), &req.target).await,
+            ContextMentionKind::File => resolve_file(&ws_roots, &req.target),
+            ContextMentionKind::Diff => resolve_diff(&ws_roots, &req.target).await,
             ContextMentionKind::Memory => resolve_memory(storage, &req.target),
             ContextMentionKind::Thread => resolve_thread(storage, &req.target),
             ContextMentionKind::Mcp => resolve_mcp(storage, &req.target),
@@ -50,56 +48,110 @@ pub(crate) async fn resolve_context_mentions(
     Ok(ResolveContextResponse { items })
 }
 
-fn resolve_file(workspace_root: Option<&Path>, target: &str) -> ResolvedContextItem {
+fn candidate_root_paths<'a>(
+    roots: &'a [std::path::PathBuf],
+    rel: &'a str,
+) -> Vec<(&'a Path, &'a str)> {
+    let mut out = Vec::with_capacity(roots.len().saturating_mul(2));
+    if let Some((first, rest)) = rel.split_once('/')
+        && !rest.is_empty()
+    {
+        for root in roots {
+            if root.file_name().and_then(|n| n.to_str()) == Some(first) {
+                out.push((root.as_path(), rest));
+            }
+        }
+    }
+    for root in roots {
+        out.push((root.as_path(), rel));
+    }
+    out
+}
+
+fn resolve_file(workspace_roots: &[std::path::PathBuf], target: &str) -> ResolvedContextItem {
     let rel = target.trim();
     if rel.is_empty() {
         return error_item(ContextMentionKind::File, target, "empty_file_target");
     }
-    let Some(root) = workspace_root else {
+    if workspace_roots.is_empty() {
         return error_item(ContextMentionKind::File, rel, "no_workspace_root");
-    };
+    }
     if is_forbidden_secret_path(rel) {
         return error_item(ContextMentionKind::File, rel, "forbidden_secret_path");
     }
-    match read_workspace_file_confined(root, rel, MAX_RESOLVED_BYTES as u64, "mention_file") {
-        Ok(bytes) => {
-            let text = String::from_utf8_lossy(&bytes);
-            let (clipped, truncated) = clip_utf8(&text, MAX_RESOLVED_BYTES);
-            ResolvedContextItem {
-                kind: ContextMentionKind::File,
-                target: rel.to_owned(),
-                label: format!("@file:{rel}"),
-                content: wrap_untrusted(&format!("file:{rel}"), clipped),
-                truncated,
-                ok: true,
-                error_detail: None,
+    let mut last_err: Option<String> = None;
+    for (root, candidate_rel) in candidate_root_paths(workspace_roots, rel) {
+        if is_forbidden_secret_path(candidate_rel) {
+            return error_item(ContextMentionKind::File, rel, "forbidden_secret_path");
+        }
+        match read_workspace_file_confined(
+            root,
+            candidate_rel,
+            MAX_RESOLVED_BYTES as u64,
+            "mention_file",
+        ) {
+            Ok(bytes) => {
+                let text = String::from_utf8_lossy(&bytes);
+                let (clipped, truncated) = clip_utf8(&text, MAX_RESOLVED_BYTES);
+                return ResolvedContextItem {
+                    kind: ContextMentionKind::File,
+                    target: rel.to_owned(),
+                    label: format!("@file:{rel}"),
+                    content: wrap_untrusted(&format!("file:{rel}"), clipped),
+                    truncated,
+                    ok: true,
+                    error_detail: None,
+                };
+            }
+            Err(err) => {
+                last_err = Some(
+                    err.detail_code
+                        .as_deref()
+                        .unwrap_or(err.key.as_key())
+                        .to_owned(),
+                );
             }
         }
-        Err(err) => error_item(
-            ContextMentionKind::File,
-            rel,
-            err.detail_code.as_deref().unwrap_or(err.key.as_key()),
-        ),
     }
+    error_item(
+        ContextMentionKind::File,
+        rel,
+        last_err.as_deref().unwrap_or("file_not_found"),
+    )
 }
 
-async fn resolve_diff(workspace_root: Option<&Path>, target: &str) -> ResolvedContextItem {
-    let Some(root) = workspace_root else {
+async fn resolve_diff(workspace_roots: &[std::path::PathBuf], target: &str) -> ResolvedContextItem {
+    let Some(primary_root) = workspace_roots.first() else {
         return error_item(ContextMentionKind::Diff, target, "no_workspace_root");
     };
     let clean = target.trim();
+    let is_staged = clean == "staged" || clean == "--staged" || clean == "--cached";
+    let has_path = !clean.is_empty() && !is_staged && !clean.starts_with('-');
+    if has_path && is_forbidden_secret_path(clean) {
+        return error_item(ContextMentionKind::Diff, clean, "forbidden_secret_path");
+    }
+    let (root, diff_path): (&Path, Option<&str>) = if has_path {
+        candidate_root_paths(workspace_roots, clean)
+            .into_iter()
+            .find(|(r, p)| std::fs::symlink_metadata(r.join(p)).is_ok())
+            .map_or((primary_root.as_path(), Some(clean)), |(r, p)| (r, Some(p)))
+    } else {
+        (primary_root.as_path(), None)
+    };
+    if let Some(p) = diff_path
+        && is_forbidden_secret_path(p)
+    {
+        return error_item(ContextMentionKind::Diff, clean, "forbidden_secret_path");
+    }
     let mut cmd = no_window_command("git");
     cmd.current_dir(root);
     cmd.arg("diff");
     cmd.arg("--no-color");
-    if clean == "staged" || clean == "--staged" || clean == "--cached" {
+    if is_staged {
         cmd.arg("--cached");
-    } else if !clean.is_empty() && !clean.starts_with('-') {
-        if is_forbidden_secret_path(clean) {
-            return error_item(ContextMentionKind::Diff, clean, "forbidden_secret_path");
-        }
+    } else if let Some(p) = diff_path {
         cmd.arg("--");
-        cmd.arg(clean);
+        cmd.arg(p);
     }
     match run_bounded(cmd, DIFF_TIMEOUT).await {
         Ok(out) => {
@@ -340,6 +392,76 @@ mod tests {
             resp.items
                 .get(2)
                 .is_some_and(|i| i.content.contains("earlier question"))
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn resolves_nested_files_across_secondary_roots_and_rejects_secrets()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let root_a = dir.path().join("primary");
+        let root_b = dir.path().join("secondary");
+        std::fs::create_dir_all(root_a.join("src"))?;
+        std::fs::create_dir_all(root_b.join("nested"))?;
+        bistre_protocol::atomic_write_bytes(&root_a.join("src/a.txt"), b"from primary")?;
+        bistre_protocol::atomic_write_bytes(&root_b.join("nested/b.txt"), b"from secondary")?;
+        bistre_protocol::atomic_write_bytes(&root_b.join(".env"), b"SECRET=1")?;
+
+        let storage = StorageHandle::open(dir.path().join("multi_root.sqlite"))?;
+        let thread = storage.create_thread(None, "multi", ThreadMode::Act, None, None)?;
+        storage.set_kv_meta("agent.workspace_root".into(), root_a.display().to_string())?;
+        storage.set_kv_meta(
+            "agent.workspace_folders".into(),
+            serde_json::to_string(&vec![
+                root_a.display().to_string(),
+                root_b.display().to_string(),
+            ])?,
+        )?;
+
+        let resp = resolve_context_mentions(
+            &storage,
+            &thread.id,
+            vec![
+                ContextMentionRequest {
+                    kind: ContextMentionKind::File,
+                    target: "src/a.txt".into(),
+                },
+                ContextMentionRequest {
+                    kind: ContextMentionKind::File,
+                    target: "nested/b.txt".into(),
+                },
+                ContextMentionRequest {
+                    kind: ContextMentionKind::File,
+                    target: "secondary/nested/b.txt".into(),
+                },
+                ContextMentionRequest {
+                    kind: ContextMentionKind::File,
+                    target: ".env".into(),
+                },
+            ],
+        )
+        .await?;
+        assert_eq!(resp.items.len(), 4);
+        assert!(
+            resp.items
+                .first()
+                .is_some_and(|i| i.ok && i.content.contains("from primary"))
+        );
+        assert!(
+            resp.items
+                .get(1)
+                .is_some_and(|i| i.ok && i.content.contains("from secondary"))
+        );
+        assert!(
+            resp.items
+                .get(2)
+                .is_some_and(|i| i.ok && i.content.contains("from secondary"))
+        );
+        assert!(
+            resp.items.get(3).is_some_and(
+                |i| !i.ok && i.error_detail.as_deref() == Some("forbidden_secret_path")
+            )
         );
         Ok(())
     }

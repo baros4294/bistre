@@ -56,6 +56,16 @@ fn replayed_meta_tokens(node: &NodeRecord) -> u64 {
             .saturating_add(count_tokens(&call.name))
             .saturating_add(count_tokens(&call.arguments_json));
     }
+    if let Some(raw_meta) = node.provider_meta_json.as_deref()
+        && let Ok(val) = serde_json::from_str::<Value>(raw_meta)
+        && let Some(arr) = val.get("context_mentions").and_then(Value::as_array)
+    {
+        for item in arr {
+            if let Some(content) = item.get("content").and_then(Value::as_str) {
+                total = total.saturating_add(count_tokens(content));
+            }
+        }
+    }
     total
 }
 

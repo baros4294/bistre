@@ -20,7 +20,6 @@ import '../../sidebar/folio_sidebar.dart';
 import '../../studio/runs_dock_panel.dart';
 import '../chrome/chat_header_actions.dart';
 import '../chrome/inline_find_bar.dart';
-import '../chrome/model_picker_popover.dart';
 import '../chrome/shortcut_combo.dart';
 import '../controller/folio_controller.dart';
 import 'folio_shell_overlays.dart';
@@ -51,12 +50,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
 
   final _composerFocus = FocusNode(), _searchFocus = FocusNode();
   final _searchController = TextEditingController();
-  final _providerPopoverCtrl = FolioOverlayController();
-  final _providerPillLink = LayerLink();
   final _mobileSidebarCtrl = InteractiveSidebarController();
-
-  /// The model pill, so the picker can keep itself inside the window on a phone.
-  final _providerPillKey = GlobalKey();
   bool Function()? _settingsBackHandler;
   DateTime? _lastRootBackAt;
   bool _isWideViewport = true,
@@ -175,7 +169,6 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       }
       if (ctrl.dismissActiveModal()) return true;
       for (final (open, dismiss) in [
-        (_providerPopoverCtrl.isShowing, _providerPopoverCtrl.hide),
         (ctrl.workbenchOpen, ctrl.closeWorkbench),
         (ctrl.searchPanelOpen, _toggleSearch),
         if (!_isWideViewport && _mobileSidebarCtrl.isOpenOrOpening)
@@ -528,13 +521,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     bool isWide,
     bool canDockInspector,
   ) {
-    final active = ctrl.activeThread, activeProv = ctrl.activeProvider;
-    final modelSubtitle = ctrl.hasConfiguredProvider && activeProv != null
-        ? l10n.t(L10nKey.shellModelOnProvider, {
-            'model': l10n.isolate(ctrl.activeProviderModelDisplay),
-            'provider': l10n.isolate(activeProv.name),
-          })
-        : null;
+    final active = ctrl.activeThread;
     final sidebarBtn = ValueListenableBuilder<bool>(
       valueListenable: isWide
           ? ctrl.sidebarOpenNotifier
@@ -547,28 +534,8 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
         onPressed: _toggleSidebarAdaptive,
       ),
     );
-    Widget modelTrigger(bool stack) => anchoredPopoverTrigger(
-      targetKey: _providerPillKey,
-      controller: _providerPopoverCtrl,
-      link: _providerPillLink,
-      overlayBuilder: (_) => ModelPickerPopover(
-        controller: ctrl,
-        link: _providerPillLink,
-        anchorKey: _providerPillKey,
-        onDismiss: _providerPopoverCtrl.hide,
-      ),
-      builder: (_, open) => HeaderPressable(
-        semanticsLabel: modelSubtitle!,
-        expanded: open,
-        onPressed: _providerPopoverCtrl.toggle,
-        child: HeaderModelSubtitle(
-          label: modelSubtitle,
-          maxLines: stack || !isWide ? 2 : 1,
-        ),
-      ),
-    );
 
-    return BistreSpacing.xy(16, 8).pad(
+    return BistreSpacing.xy(16, 10).pad(
       bistreColumn([
         LayoutBuilder(
           builder: (context, c) {
@@ -580,16 +547,10 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
               child: bistreRow(
                 [
                   sidebarBtn,
-                  bistreColumn([
-                    HeaderTitleRow(active: active, controller: ctrl),
-                    if (modelSubtitle != null) modelTrigger(stack),
-                  ], start: true).exp,
+                  HeaderTitleRow(active: active, controller: ctrl).exp,
                 ],
                 spacing: 8,
                 max: true,
-                crossAxisAlignment: stack
-                    ? CrossAxisAlignment.start
-                    : CrossAxisAlignment.center,
               ),
             );
             return ValueListenableBuilder(

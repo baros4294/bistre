@@ -177,6 +177,24 @@ class EngineRenderBranchFold {
   );
 }
 
+/// Compact badge projected by Rust on a transcript row (e.g. `@` context mentions).
+class EngineRenderBadge {
+  const EngineRenderBadge({
+    required this.kind,
+    required this.label,
+    this.detail,
+  });
+
+  final String kind, label;
+  final String? detail;
+
+  factory EngineRenderBadge.fromJson(_J j) => EngineRenderBadge(
+    kind: _str(j, 'kind'),
+    label: _str(j, 'label'),
+    detail: j['detail'] as String?,
+  );
+}
+
 /// One flat, stable-keyed transcript row projected by Rust.
 class EngineRenderRow {
   const EngineRenderRow({
@@ -189,6 +207,7 @@ class EngineRenderRow {
     this.createdAtMs = 0,
     this.title,
     this.body = '',
+    this.badges = const <EngineRenderBadge>[],
     this.style = const EngineRenderRowStyle(),
     this.turn,
     this.askQuestion,
@@ -204,6 +223,7 @@ class EngineRenderRow {
   final int? nodeIndex;
   final int createdAtMs;
   final List<String> coveredNodeIds, askOptions;
+  final List<EngineRenderBadge> badges;
   final EngineRenderRowStyle style;
   final EngineRenderTurn? turn;
   final EngineRenderBranchFold? branchFold;
@@ -231,6 +251,10 @@ class EngineRenderRow {
       createdAtMs: _int(j, 'created_at_ms'),
       title: j['title'] as String?,
       body: _str(j, 'body'),
+      badges: [
+        for (final b in j['badges'] as List? ?? const [])
+          EngineRenderBadge.fromJson(_map(b)),
+      ],
       style: EngineRenderRowStyle.fromJson(_map(j['style'])),
       turn: j['turn'] is Map
           ? EngineRenderTurn.fromJson(_map(j['turn']))

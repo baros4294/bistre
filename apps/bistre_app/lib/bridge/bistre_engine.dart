@@ -329,6 +329,29 @@ class FrbBistreEngineGateway
     [for (final a in attachments) a.toJson()],
   ]);
   @override
+  Future<EngineNode> sendAndStreamReplyWithContext({
+    required String threadId,
+    String? parentId,
+    required String userContent,
+    List<EngineAttachmentInput> attachments = const <EngineAttachmentInput>[],
+    List<EngineResolvedContextItem> contextMentions =
+        const <EngineResolvedContextItem>[],
+  }) => _node('send_and_stream_reply_with_context', [
+    threadId,
+    parentId,
+    userContent,
+    [for (final a in attachments) a.toJson()],
+    [for (final m in contextMentions) m.toJson()],
+  ]);
+  @override
+  Future<EnginePruneThreadResult> pruneThreadContext(
+    String threadId, {
+    int keepRecentTurns = 4,
+  }) => _obj('prune_thread_context', EnginePruneThreadResult.fromJson, [
+    threadId,
+    keepRecentTurns,
+  ]);
+  @override
   Future<int> importThreadsJson(String rawJson) =>
       _int('import_threads_json', [rawJson]);
   @override
@@ -709,11 +732,11 @@ class FrbBistreEngineGateway
   Future<void> deleteMemoryEntry(String id) =>
       _void('delete_memory_entry', [id]);
   @override
-  Future<List<EngineSkillIndex>> discoverWorkspaceSkills(String root) =>
-      _list('discover_workspace_skills', EngineSkillIndex.fromJson, [root]);
+  Future<List<EngineSkillIndex>> discoverSkills({String? threadId}) =>
+      _list('discover_skills', EngineSkillIndex.fromJson, [threadId]);
   @override
-  Future<String> loadSkillBody(String r, String p) =>
-      _str('load_skill_body', [r, p]);
+  Future<String> loadSkillBody(String skillPath, {String? threadId}) =>
+      _str('load_skill_body', [threadId, skillPath]);
   @override
   Future<List<EngineCronJob>> listCronJobs() =>
       _list('list_cron_jobs', EngineCronJob.fromJson);

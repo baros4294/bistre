@@ -147,8 +147,74 @@ pub(crate) fn prepend_omitted_notes(notes: &[String], text: String) -> String {
     joined
 }
 
+fn escape_xml_attr(raw: &str) -> String {
+    raw.replace('&', "&amp;").replace('"', "&quot;")
+}
+
+fn format_node_context_mentions(provider_meta_json: Option<&str>) -> String {
+    let Some(raw) = provider_meta_json.filter(|s| !s.is_empty()) else {
+        return String::new();
+    };
+    let Ok(Value::Object(obj)) = serde_json::from_str::<Value>(raw) else {
+        return String::new();
+    };
+    let Some(items) = obj.get("context_mentions").and_then(Value::as_array) else {
+        return String::new();
+    };
+    let mut blocks = Vec::new();
+    for item in items {
+        let content = item
+            .get("content")
+            .and_then(Value::as_str)
+            .map_or("", str::trim);
+        if content.is_empty() {
+            continue;
+        }
+        let kind = item
+            .get("kind")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown");
+        let target = item
+            .get("target")
+            .and_then(Value::as_str)
+            .map_or("", str::trim);
+        let label = item
+            .get("label")
+            .and_then(Value::as_str)
+            .map_or("", str::trim);
+        let truncated = item
+            .get("truncated")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let mut header = format!("<context kind=\"{}\"", escape_xml_attr(kind));
+        if !target.is_empty() {
+            header.push_str(" target=\"");
+            header.push_str(&escape_xml_attr(target));
+            header.push('"');
+        }
+        if !label.is_empty() {
+            header.push_str(" label=\"");
+            header.push_str(&escape_xml_attr(label));
+            header.push('"');
+        }
+        if truncated {
+            header.push_str(" truncated=\"true\"");
+        }
+        header.push('>');
+        blocks.push(format!("{header}\n{content}\n</context>"));
+    }
+    blocks.join("\n\n")
+}
+
 pub(crate) fn user_text_with_summary_prefix(node: &NodeRecord) -> String {
-    node.content.clone()
+    let prefix = format_node_context_mentions(node.provider_meta_json.as_deref());
+    if prefix.is_empty() {
+        return node.content.clone();
+    }
+    if node.content.is_empty() {
+        return prefix;
+    }
+    format!("{prefix}\n\n{}", node.content)
 }
 
 pub(crate) fn prepare_user_turn_attachments(

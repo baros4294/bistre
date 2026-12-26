@@ -55,9 +55,8 @@ Widget buildPinnedContextBanner(BuildContext context, VoidCallback onClear) {
   );
 }
 
-/// A summary standing in for earlier messages. The user can correct it (Edit) or bring the
-/// full messages back (Undo); both wait while a reply is being written.
-class CompactionSummaryCard extends StatefulWidget {
+/// Read-only summary standing in for earlier compacted messages.
+class CompactionSummaryCard extends StatelessWidget {
   const CompactionSummaryCard({
     super.key,
     required this.node,
@@ -68,7 +67,23 @@ class CompactionSummaryCard extends StatefulWidget {
   final FolioController ctrl;
 
   @override
-  State<CompactionSummaryCard> createState() => _CompactionSummaryCardState();
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    return BistreSpacing.symV(10).pad(
+      FolioSurface(
+        padding: BistreSpacing.steb(14, 12, 14, 12),
+        child: bistreColumn([
+          BistrePanelHeader(
+            title: l10n.t(L10nKey.chatCompactedTitle),
+            titleColor: theme.accentBrass,
+            leading: const BistreIcon.accent(BistreUiIcon.document, size: 14),
+          ),
+          InkText.compact(node.content, color: theme.inkSecondary),
+        ], spacing: 8),
+      ),
+    );
+  }
 }
 
 /// Shared keep-alive inline-edit state for message and compaction summary cards.
@@ -109,84 +124,6 @@ mixin InlineEditCardMixin<T extends StatefulWidget>
     editCtrl.dispose();
     editFocus.dispose();
     super.dispose();
-  }
-}
-
-class _CompactionSummaryCardState extends State<CompactionSummaryCard>
-    with
-        AutomaticKeepAliveClientMixin<CompactionSummaryCard>,
-        InlineEditCardMixin<CompactionSummaryCard> {
-  @override
-  void initState() {
-    super.initState();
-    editCtrl.addListener(_onTextChanged);
-  }
-
-  void _onTextChanged() => setState(() {});
-
-  Future<void> _save() => runSaveEdit(
-    (text) => widget.ctrl.rewriteCompactionSummary(widget.node.id, text),
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    super.build(context);
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = widget.ctrl;
-    final idle = !ctrl.isStreaming;
-    final canSave = idle && !saving && editCtrl.text.trim().isNotEmpty;
-    Widget btn(L10nKey key, VoidCallback? onTap, {bool primary = false}) =>
-        EngravedButton(
-          label: l10n.t(key),
-          primary: primary,
-          compact: true,
-          onPressed: onTap,
-        );
-    final actions = editing
-        ? <Widget>[
-            btn(L10nKey.threadCancel, () => setEditing(false)),
-            btn(
-              L10nKey.threadSave,
-              canSave ? () => unawaited(_save()) : null,
-              primary: true,
-            ),
-          ]
-        : <Widget>[
-            if (idle)
-              btn(L10nKey.chatActionEdit, () => beginEdit(widget.node.content)),
-            if (idle)
-              btn(
-                L10nKey.chatUndoCompaction,
-                () => unawaited(ctrl.undoCompaction(widget.node.id)),
-              ),
-          ];
-    return BistreSpacing.symV(10).pad(
-      FolioSurface(
-        padding: BistreSpacing.steb(14, 12, 14, 12),
-        child: bistreColumn([
-          BistrePanelHeader(
-            title: l10n.t(L10nKey.chatCompactedTitle),
-            titleColor: theme.accentBrass,
-            leading: const BistreIcon.accent(BistreUiIcon.document, size: 14),
-          ),
-          if (editing)
-            QuillInput(
-              controller: editCtrl,
-              focusNode: editFocus,
-              placeholder: l10n.t(L10nKey.chatCompactedTitle),
-              semanticsLabel: l10n.t(L10nKey.chatCompactedTitle),
-              maxLines: 12,
-              submitOnEnter: false,
-              onSubmitted: canSave ? () => unawaited(_save()) : () {},
-            )
-          else
-            InkText.compact(widget.node.content, color: theme.inkSecondary),
-          if (actions.isNotEmpty)
-            bistreWrap(actions, spacing: 8, alignment: WrapAlignment.end),
-        ], spacing: 8),
-      ),
-    );
   }
 }
 

@@ -257,7 +257,9 @@ class FolioController extends FolioControllerBase {
       siblings.length - 1,
     );
     threadStore.branchSelectionVersion++;
+    threadStore.branchGeneration++;
     notify(StoreMask.thread);
+    unawaited(threadController.refreshTodos());
   }
 
   @override
@@ -270,6 +272,7 @@ class FolioController extends FolioControllerBase {
     threadStore.branchSelectionVersion++;
     threadStore.branchGeneration++;
     notify(StoreMask.threadCtx);
+    unawaited(threadController.refreshTodos());
   }
 
   int? get activeContextLimitOrFetch {
@@ -281,11 +284,12 @@ class FolioController extends FolioControllerBase {
       ? catalog.contextLimit
       : null;
 
+  EngineModelCatalogInfo? get cachedActiveModelInfo =>
+      catalog.contextLimitModel == _contextLimitKey ? catalog.modelInfo : null;
+
   EngineModelCatalogInfo? get activeModelInfo {
     _ensureContextLimit();
-    return catalog.contextLimitModel == _contextLimitKey
-        ? catalog.modelInfo
-        : null;
+    return cachedActiveModelInfo;
   }
 
   String get _contextLimitKey => '${activeProvider?.id ?? ''}\n$activeModelId';

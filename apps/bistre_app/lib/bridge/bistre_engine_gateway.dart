@@ -144,6 +144,18 @@ abstract interface class EngineThreadGateway {
     required String userContent,
     required List<EngineAttachmentInput> attachments,
   });
+  Future<EngineNode> sendAndStreamReplyWithContext({
+    required String threadId,
+    String? parentId,
+    required String userContent,
+    List<EngineAttachmentInput> attachments = const <EngineAttachmentInput>[],
+    List<EngineResolvedContextItem> contextMentions =
+        const <EngineResolvedContextItem>[],
+  });
+  Future<EnginePruneThreadResult> pruneThreadContext(
+    String threadId, {
+    int keepRecentTurns = 4,
+  });
   Future<String> continueTurn({
     required String threadId,
     required String assistantNodeId,
@@ -387,8 +399,8 @@ abstract interface class EngineCatalogGateway
     required String nodeId,
   });
   Future<void> removeAppSkill(String skillPath);
-  Future<List<EngineSkillIndex>> discoverWorkspaceSkills(String workspaceRoot);
-  Future<String> loadSkillBody(String workspaceRoot, String skillPath);
+  Future<List<EngineSkillIndex>> discoverSkills({String? threadId});
+  Future<String> loadSkillBody(String skillPath, {String? threadId});
   Future<void> setMcpToken({required String serverId, required String token});
   Future<bool> hasMcpToken(String serverId);
   Future<EngineMcpDiscoveryReport> discoverMcpServer(

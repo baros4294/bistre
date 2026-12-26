@@ -259,3 +259,42 @@ fn branch_fold_banner_projects_turns() -> crate::BistreResult<()> {
     );
     Ok(())
 }
+
+#[test]
+fn compaction_summary_has_no_actions_and_user_projects_context_mentions() -> Result<(), &'static str>
+{
+    assert_eq!(
+        super::project_turn::standalone_actions(RenderRowKind::CompactionSummary, true, false),
+        Vec::new()
+    );
+    let u = make_node(
+        "u1",
+        None,
+        NodeRole::User,
+        "Inspect this file",
+        Some(json!({
+            "context_mentions": [
+                {"kind": "file", "target": "src/lib.rs", "label": "@file:src/lib.rs", "content": "fn main() {}", "ok": true}
+            ]
+        })),
+    );
+    let req = default_request(false);
+    let input = RenderProjectionInput {
+        request: &req,
+        nodes: &[u],
+        branch_folds: &[],
+        excluded_node_ids: &[],
+        pinned_context_node_id: None,
+        pinned_reply_ids: &[],
+    };
+    let proj = project_thread_render_rows(&input);
+    assert_eq!(proj.rows.len(), 1);
+    let row = proj.rows.first().ok_or("missing projected row")?;
+    assert_eq!(row.body, "Inspect this file");
+    assert!(
+        row.badges
+            .iter()
+            .any(|b| b.kind == RenderBadgeKind::ContextMention && b.label == "@file:src/lib.rs")
+    );
+    Ok(())
+}

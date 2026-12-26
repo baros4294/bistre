@@ -18,6 +18,7 @@ import '../../shell/controller/folio_controller.dart';
 import '../overlays/turn_rewind_overlay.dart' show EmptyComposerEscapeTracker;
 import 'composer_asides.dart';
 import 'composer_folder_button.dart';
+import 'composer_model_pill.dart';
 import 'composer_notice.dart';
 import 'composer_phone_controls.dart';
 import 'composer_prompt_session.dart';
@@ -148,6 +149,9 @@ class _FolioComposerState extends State<FolioComposer> {
     _textController.setTextCollapsed(
       replaceComposerMentionToken(_textController.text, token),
     );
+    if (token.endsWith(':') || token.endsWith('/')) {
+      _handleTextChanged(_textController.text);
+    }
     widget.focusNode.requestFocus();
   }
 
@@ -488,6 +492,7 @@ class _FolioComposerState extends State<FolioComposer> {
                         child: ColoredBox(color: theme.borderHairline),
                       ),
                     ),
+                    ComposerModelPill(controller: ctrl, compact: true),
                     ComposerToolsControl(controller: ctrl, compact: true),
                     ...buildComposerModelControls(ctrl, info, compact: true),
                   ],
@@ -604,7 +609,23 @@ class _FolioComposerState extends State<FolioComposer> {
         ),
       if (_triggerPrefix.isNotEmpty) _buildTriggerMenu(l10n),
       if (ctrl.attachments.isNotEmpty) buildComposerAttachments(context, ctrl),
-      BistreSpacing.steb(hPad, compact ? 8 : 12, hPad, 8).pad(
+      if (!compact && ctrl.hasConfiguredProvider && ctrl.activeProvider != null)
+        BistreSpacing.steb(hPad - 4, 6, hPad, 0).pad(
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: ComposerModelPill(controller: ctrl),
+          ),
+        ),
+      BistreSpacing.steb(
+        hPad,
+        compact
+            ? 10
+            : (ctrl.hasConfiguredProvider && ctrl.activeProvider != null
+                  ? 4
+                  : 14),
+        hPad,
+        6,
+      ).pad(
         compact
             ? _buildCompactRow(context, info, composerField)
             : composerField,
@@ -614,12 +635,13 @@ class _FolioComposerState extends State<FolioComposer> {
       else
         BistreSpacing.steb(10, 0, 10, 10).pad(
           ComposerToolbar(
-            // The model decides which chips show (Thinking, Format). Streaming
+            // The model decides which chips show (Model pill, Thinking, Format). Streaming
             // stays out of the key so starting a reply never bounces the toolbar
             // back through form 0 -> 1 -> 2 across the first streaming frames.
             measureKey: (
               scale,
               l10n.activeLocale,
+              ctrl.activeProviderModelDisplay,
               ctrl.activeThreadMode == 'plan',
               info?.writesText,
               info?.reasoning,

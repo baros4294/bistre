@@ -103,7 +103,8 @@ class ThreadController {
           ),
     ];
     final mentions = parseComposerContextMentions(body);
-    var mentionPrefix = '';
+    var okMentions = const <EngineResolvedContextItem>[];
+    var failedMentions = const <EngineResolvedContextItem>[];
     if (mentions.isNotEmpty) {
       final resolved = await _folio.runNonFatal(
         'resolve_context_mentions',
@@ -113,16 +114,24 @@ class ThreadController {
       if (!_folio.sessionController.isStillOn(active.id, generation)) {
         return false;
       }
-      final formatted = formatResolvedContextBlocks(resolved.items);
-      if (formatted.isNotEmpty) mentionPrefix = '$formatted\n\n';
+      final partitioned = partitionResolvedContextItems(resolved.items);
+      okMentions = partitioned.ok;
+      failedMentions = partitioned.failed;
     }
     final refPrefix = inlineRefs.isEmpty ? '' : '${inlineRefs.join('\n')}\n\n';
     final fullPrompt = _ts.quotedExcerpt == null
-        ? '$mentionPrefix$refPrefix$body'
-        : '$mentionPrefix$refPrefix${_ts.quotedExcerpt!.split('\n').map((l) => '> $l').join('\n')}\n\n$body';
+        ? '$refPrefix$body'
+        : '$refPrefix${_ts.quotedExcerpt!.split('\n').map((l) => '> $l').join('\n')}\n\n$body';
 
     _ses.startingRuns.add(active.id);
     _ses.clearDiagnosticFor(active.id);
+    if (failedMentions.isNotEmpty) {
+      _ses.setDiagnosticFor(
+        active.id,
+        'diag.invalid_input',
+        reason: formatFailedContextMentionsWarning(failedMentions),
+      );
+    }
     final visible = _folio.visibleBranchNodes;
     final willAutoTitle =
         visible.isEmpty &&
@@ -130,10 +139,18 @@ class ThreadController {
             active.title.trim().isEmpty);
     if (willAutoTitle) _ts.manuallyRenamedThreads.remove(active.id);
     unawaited(_folio.sessionController.syncAndroidService());
-    _folio.notify(StoreMask.run);
+    _folio.notify(StoreMask.run | StoreMask.session);
     try {
       final parentId = visible.isEmpty ? null : visible.last.id;
-      final committed = fileAttachments.isNotEmpty
+      final committed = okMentions.isNotEmpty
+          ? await _gw.sendAndStreamReplyWithContext(
+              threadId: active.id,
+              parentId: parentId,
+              userContent: fullPrompt,
+              attachments: fileAttachments,
+              contextMentions: okMentions,
+            )
+          : fileAttachments.isNotEmpty
           ? await _gw.sendAndStreamReplyWithAttachments(
               threadId: active.id,
               parentId: parentId,
@@ -352,6 +369,7 @@ class ThreadController {
       toast: L10nKey.toastMessagesCleared,
       refreshStorage: true,
     );
+    unawaited(refreshTodos());
   }
 
   Future<void> deleteMessageNode(String nodeId) async {
@@ -363,6 +381,7 @@ class ThreadController {
       toast: L10nKey.toastNodeDeleted,
       refreshStorage: true,
     );
+    unawaited(refreshTodos());
   }
 
   Future<void> regenerateFromAssistantNode(
@@ -1033,12 +1052,16 @@ class ThreadController {
       return 0;
     }
     final headNodeId = _folio.visibleBranchNodes.lastOrNull?.id;
+    final branchGen = _ts.branchGeneration;
     return _folio.runNonFatal('list_todos_for_branch', () async {
       final items = await _gw.listTodosForBranch(
         threadId,
         headNodeId: headNodeId,
       );
-      if (!_folio.isCurrentThread(threadId, generation)) return 0;
+      if (!_folio.isCurrentThread(threadId, generation) ||
+          _ts.branchGeneration != branchGen) {
+        return 0;
+      }
       _ts.activeTodos = List<EngineTodoItemRecord>.unmodifiable(items);
       if (notifyOnComplete) _folio.notify(StoreMask.thread);
       return StoreMask.thread;
@@ -1145,12 +1168,58 @@ class ThreadController {
   Future<bool> compactActiveThread({
     int keepRecentTurns = 4,
     String? instructions,
-  }) async => false;
-
-  Future<bool> rewriteCompactionSummary(String nodeId, String text) async =>
-      false;
-
-  Future<void> undoCompaction(String id) async {}
+  }) async {
+    final active = _ts.activeThread;
+    if (active == null || _folio.isStreaming || _ses.disposed) return false;
+    final gen = _ts.threadGeneration;
+    try {
+      final res = await _gw.pruneThreadContext(
+        active.id,
+        keepRecentTurns: keepRecentTurns,
+      );
+      if (!_folio.isCurrentThread(active.id, gen)) return false;
+      if (res.withinBudget || res.prunedNodes > 0) {
+        _ts.nodes = await _gw.listNodes(active.id);
+        _ts.branchSelectionVersion++;
+        _ts.branchGeneration++;
+        _folio.invalidateContextUsage();
+        _folio.syncContextUsage();
+        _folio.notify(StoreMask.threadCtx);
+        return true;
+      }
+      final tail = _folio.visibleBranchNodes
+          .where((n) => n.role == 'user' || n.role == 'assistant')
+          .toList();
+      final recent = tail.length > 4 ? tail.sublist(tail.length - 4) : tail;
+      final handoff = StringBuffer('Continued from "${active.title}".\n');
+      if (instructions != null && instructions.trim().isNotEmpty) {
+        handoff.writeln('Focus: ${instructions.trim()}');
+      }
+      for (final n in recent) {
+        final snippet = clipText(
+          n.content.replaceAll(RegExp(r'\s+'), ' ').trim(),
+          240,
+        );
+        if (snippet.isNotEmpty) handoff.writeln('- ${n.role}: $snippet');
+      }
+      final next = await _gw.createThread(
+        '${active.title} (continued)',
+        active.mode,
+        assistantId: active.assistantId,
+        projectId: active.workspaceId,
+      );
+      await _gw.appendNode(
+        threadId: next.id,
+        role: 'compaction',
+        content: handoff.toString().trim(),
+      );
+      await selectThread(next.id);
+      return true;
+    } catch (e) {
+      _folio.noteNonFatal('compact_active_thread', e);
+      return false;
+    }
+  }
 
   // --- Branch Focus, Checkpoints & Rewind ---
 
@@ -1174,6 +1243,7 @@ class ThreadController {
       cursor = cursor.parentId != null ? byId[cursor.parentId!] : null;
     }
     _folio.notify(StoreMask.threadCtx);
+    unawaited(refreshTodos());
   }
 
   Future<String?> loadCheckpointDiff(String checkpointId) {
@@ -1213,6 +1283,7 @@ class ThreadController {
     _prefs.rewindCheckpointId = null;
     _folio.showToast(L10nKey.rewindToastDone);
     _folio.notify(StoreMask.thread | StoreMask.prefs);
+    unawaited(refreshTodos());
   }
 
   Future<void> revealNode(String threadId, String nodeId) async {
@@ -1845,9 +1916,6 @@ extension ThreadControllerFacade on FolioController {
     keepRecentTurns: keepRecentTurns,
     instructions: instructions,
   );
-  Future<bool> rewriteCompactionSummary(String nodeId, String text) =>
-      threadController.rewriteCompactionSummary(nodeId, text);
-  Future<void> undoCompaction(String id) => threadController.undoCompaction(id);
   Future<String?> loadCheckpointDiff(String checkpointId) =>
       threadController.loadCheckpointDiff(checkpointId);
   Future<void> rewindCheckpoint(String checkpointId) =>

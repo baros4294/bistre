@@ -328,15 +328,20 @@ void main() {
         ),
       );
       gw.on<List<EngineSkillIndex>>(
-        'discoverWorkspaceSkills',
-        (_) => tracker.run(
-          () => const <EngineSkillIndex>[
-            EngineSkillIndex(
-              name: 'lint',
-              description: 'Run linter',
-              path: 'skills/lint.md',
-            ),
-          ],
+        'discoverSkills',
+        (c) => tracker.run(
+          () =>
+              c.named['threadId'] != null &&
+                  c.named['threadId'] != '' &&
+                  gw.kvMeta['workspace_root'] != ''
+              ? const <EngineSkillIndex>[
+                  EngineSkillIndex(
+                    name: 'lint',
+                    description: 'Run linter',
+                    path: 'skills/lint.md',
+                  ),
+                ]
+              : const <EngineSkillIndex>[],
         ),
       );
       await withShell(t, gw: gw, (s) async {
@@ -358,11 +363,12 @@ void main() {
         expect(c.discoveredSkills.single.name, 'lint');
 
         c.threadStore.workspaceRootPath = '';
+        gw.kvMeta['workspace_root'] = '';
         final emptyFuture = c.refreshMemorySkillsAndCron();
         await t.pump();
         tracker.releaseAll();
         await emptyFuture;
-        expect(gw.callsTo('discoverWorkspaceSkills'), hasLength(1));
+        expect(gw.callsTo('discoverSkills'), hasLength(2));
         expect(c.discoveredSkills, isEmpty);
       });
     },

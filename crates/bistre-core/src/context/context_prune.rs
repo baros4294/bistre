@@ -237,6 +237,107 @@ fn prune_output(ok: bool, summary: String, output_text: String) -> ToolExecution
     )
 }
 
+fn protected_tail_start(history: &[NodeRecord], keep_recent_turns: u32) -> usize {
+    let keep = usize::try_from(keep_recent_turns).unwrap_or(4).max(1);
+    let mut user_turns = 0usize;
+    for (idx, node) in history.iter().enumerate().rev() {
+        if node.role == NodeRole::User {
+            user_turns += 1;
+            if user_turns >= keep {
+                return idx;
+            }
+        }
+    }
+    0
+}
+
+fn effective_history_tokens(
+    history: &[NodeRecord],
+    masked_tools: &[String],
+    excluded: &HashSet<String>,
+) -> u64 {
+    let filtered: Vec<NodeRecord> = history
+        .iter()
+        .filter(|n| !excluded.contains(&n.id))
+        .cloned()
+        .collect();
+    let masked = apply_masked_tools(filtered, masked_tools, true);
+    crate::compaction::estimate_branch_tokens_for_model("", &masked, None)
+}
+
+/// Reversibly masks older tool outputs and excludes older turns on `thread_id`
+/// until estimated tokens drop below `target_tokens`, keeping the most recent
+/// `keep_recent_turns` turns intact and preserving 100% of SQLite DAG history.
+pub(crate) fn prune_thread_context(
+    storage: &StorageHandle,
+    thread_id: &str,
+    keep_recent_turns: u32,
+    model_context_window: Option<u64>,
+) -> BistreResult<bistre_protocol::PruneThreadResult> {
+    let thread = storage.get_thread(thread_id)?.ok_or_else(|| {
+        bistre_protocol::BistreError::new(bistre_protocol::DiagnosticKey::StorageNotFound)
+    })?;
+    let Some(head_id) = thread.active_head_node_id.as_deref() else {
+        return Ok(bistre_protocol::PruneThreadResult::default());
+    };
+    let history = storage.list_branch(thread_id, head_id)?;
+    let mut masked_tools = load_masked_tools(storage, thread_id)?;
+    let mut excluded: HashSet<String> = crate::context_exclusion::load(storage, thread_id)?
+        .into_iter()
+        .collect();
+    let tokens_before = effective_history_tokens(&history, &masked_tools, &excluded);
+    let target_tokens = model_context_window.filter(|&w| w > 0).map_or_else(
+        || tokens_before.saturating_mul(70) / 100,
+        |w| w.saturating_mul(70) / 100,
+    );
+    let mut tokens_after = tokens_before;
+    let cutoff = protected_tail_start(&history, keep_recent_turns);
+    let mut masked_count = 0u32;
+    let mut excluded_count = 0u32;
+    let mut masked_dirty = false;
+
+    for node in history.iter().take(cutoff) {
+        if tokens_after <= target_tokens {
+            break;
+        }
+        if node.role == NodeRole::Tool
+            && !masked_tools.iter().any(|id| id == &node.id)
+            && masked_tools.len() < MAX_MASKED_TOOLS
+        {
+            masked_tools.push(node.id.clone());
+            masked_dirty = true;
+            masked_count = masked_count.saturating_add(1);
+            tokens_after = effective_history_tokens(&history, &masked_tools, &excluded);
+        }
+    }
+    if masked_dirty {
+        save_masked_tools(storage, thread_id, &masked_tools)?;
+    }
+
+    for node in history.iter().take(cutoff) {
+        if tokens_after <= target_tokens {
+            break;
+        }
+        if matches!(node.role, NodeRole::User | NodeRole::Assistant) && !excluded.contains(&node.id)
+        {
+            crate::context_exclusion::set(storage, thread_id, &node.id, true)?;
+            excluded.insert(node.id.clone());
+            excluded_count = excluded_count.saturating_add(1);
+            tokens_after = effective_history_tokens(&history, &masked_tools, &excluded);
+        }
+    }
+
+    Ok(bistre_protocol::PruneThreadResult {
+        pruned: masked_count > 0 || excluded_count > 0,
+        masked_tools: masked_count,
+        excluded_nodes: excluded_count,
+        tokens_before,
+        tokens_after,
+        target_tokens,
+        below_target: tokens_after <= target_tokens,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -380,6 +481,62 @@ mod tests {
             .find(|n| n.id == tool.id)
             .ok_or("masked hint")?;
         assert!(masked_with_hint.content.contains("history_open"));
+        Ok(())
+    }
+
+    #[test]
+    fn prune_thread_context_masks_tools_preserves_pairing_and_stops_at_budget()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let storage = StorageHandle::open(dir.path().join("prune_single_shot.sqlite"))?;
+        let thread = storage.create_thread(None, "prune", ThreadMode::Act, None, None)?;
+        let u1 = storage.append_node(thread.id.clone(), None, NodeRole::User, "u1".into(), None)?;
+        let a1 = storage.append_node(
+            thread.id.clone(),
+            Some(u1.id.clone()),
+            NodeRole::Assistant,
+            "a1".into(),
+            None,
+        )?;
+        let t1 = storage.append_node(
+            thread.id.clone(),
+            Some(a1.id.clone()),
+            NodeRole::Tool,
+            "x".repeat(4000),
+            Some(
+                json!({
+                    "tool_result": { "call_id": "c1", "name": "read", "is_error": false }
+                })
+                .to_string(),
+            ),
+        )?;
+        let u2 = storage.append_node(
+            thread.id.clone(),
+            Some(t1.id.clone()),
+            NodeRole::User,
+            "recent prompt".into(),
+            None,
+        )?;
+        let _a2 = storage.append_node(
+            thread.id.clone(),
+            Some(u2.id),
+            NodeRole::Assistant,
+            "recent reply".into(),
+            None,
+        )?;
+
+        let res = prune_thread_context(&storage, &thread.id, 1, Some(300))?;
+        assert!(res.pruned);
+        assert_eq!(res.masked_tools, 1);
+        assert!(res.tokens_after < res.tokens_before);
+        assert!(res.below_target);
+
+        let nodes = storage.list_nodes(&thread.id)?;
+        let masked = apply_masked_tools(nodes, &load_masked_tools(&storage, &thread.id)?, true);
+        let t1_after = masked.iter().find(|n| n.id == t1.id).ok_or("t1")?;
+        let meta =
+            crate::replay_policy::parse_turn_wire_meta(t1_after.provider_meta_json.as_deref());
+        assert_eq!(meta.tool_result.map(|r| r.call_id).as_deref(), Some("c1"));
         Ok(())
     }
 }

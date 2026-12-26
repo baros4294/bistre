@@ -37,7 +37,44 @@ ComposerAttachment buildSentAttachmentPreview(
   isImage: attachment.mimeType.startsWith('image/'),
 );
 
-/// Reads the workspace's top-level entries once per root asynchronously for the `@` menu.
+const _kSkipDirs = <String>{'node_modules', 'target', 'build'};
+
+Future<void> _scanWorkspaceDir(
+  Directory dir,
+  String prefix,
+  int depth,
+  int maxEntries,
+  List<(String, bool)> out,
+  void Function(Object e) onError,
+) async {
+  if (out.length >= maxEntries) return;
+  final subdirs = <(Directory, String)>[];
+  try {
+    await for (final ent in dir.list(followLinks: false)) {
+      final name = ent.path
+          .replaceAll(r'\', '/')
+          .split('/')
+          .where((p) => p.isNotEmpty)
+          .lastOrNull;
+      if (name == null || name.startsWith('.')) continue;
+      final rel = prefix.isEmpty ? name : '$prefix/$name';
+      final isDir = ent is Directory;
+      out.add((rel, isDir));
+      if (isDir && depth < 2 && !_kSkipDirs.contains(name)) {
+        subdirs.add((ent, rel));
+      }
+      if (out.length >= maxEntries) return;
+    }
+  } on FileSystemException catch (e) {
+    onError(e);
+  }
+  for (final (sub, rel) in subdirs) {
+    if (out.length >= maxEntries) break;
+    await _scanWorkspaceDir(sub, rel, depth + 1, maxEntries, out, onError);
+  }
+}
+
+/// Reads bounded workspace entries across all mounted workspace roots for the `@` menu.
 Future<void> loadWorkspaceEntriesIntoStore(
   FolioControllerBase ctrl, {
   required String root,
@@ -51,20 +88,41 @@ Future<void> loadWorkspaceEntriesIntoStore(
   if (store.workspaceEntriesRoot == clean) return Future<void>.value();
   return store.workspaceEntriesLoading ??= () async {
     store.workspaceEntryLoads++;
-    final found = <(String, bool)>[];
-    try {
-      await for (final ent in Directory(clean).list(followLinks: false)) {
-        final name = ent.path
-            .replaceAll(r'\', '/')
-            .split('/')
-            .where((p) => p.isNotEmpty)
-            .lastOrNull;
-        if (name == null || name.startsWith('.')) continue;
-        found.add((name, ent is Directory));
-        if (found.length >= maxEntries) break;
+    final roots = <String>[clean];
+    final rawFolders = await ctrl.runNonFatal(
+      'workspace_folders_list',
+      () => ctrl.gateway.getKvMeta('agent.workspace_folders'),
+      null,
+    );
+    if (decodeKvJson(rawFolders) case final List<Object?> items) {
+      for (final item in items.whereType<String>()) {
+        final f = item.trim();
+        if (f.isNotEmpty &&
+            !roots.contains(f) &&
+            BistreDesktopHost.isSafeLocalFolder(f)) {
+          roots.add(f);
+        }
       }
-    } on FileSystemException catch (e) {
-      ctrl.noteNonFatal('workspace_entries', e);
+    }
+    final found = <(String, bool)>[];
+    for (var i = 0; i < roots.length && found.length < maxEntries; i++) {
+      final r = roots[i];
+      final prefix = i == 0
+          ? ''
+          : (r
+                    .replaceAll(r'\', '/')
+                    .split('/')
+                    .where((p) => p.isNotEmpty)
+                    .lastOrNull ??
+                '');
+      await _scanWorkspaceDir(
+        Directory(r),
+        prefix,
+        0,
+        maxEntries,
+        found,
+        (e) => ctrl.noteNonFatal('workspace_entries', e),
+      );
     }
     store.workspaceEntries = found;
     store.workspaceEntriesRoot = clean;
@@ -222,20 +280,18 @@ void runRefreshSkillsState(FolioControllerBase ctrl) {
   );
 }
 
-/// Refreshes memory entries, cron jobs, skill states, and workspace skills.
+/// Refreshes memory entries, cron jobs, skill states, and unified skills (workspace + app).
 Future<void> refreshAgentWorkspace(
   FolioControllerBase ctrl, {
   String? workspaceRootPath,
 }) async {
   try {
-    final root = workspaceRootPath ?? ctrl.threadStore.workspaceRootPath;
+    final tid = ctrl.threadStore.activeThread?.id;
     final (memories, jobs, skillsState, skills) = await (
       ctrl.gateway.listMemoryEntries(),
       ctrl.gateway.listCronJobs(),
-      ctrl.gateway.listSkillsState(threadId: ctrl.threadStore.activeThread?.id),
-      root.isNotEmpty
-          ? ctrl.gateway.discoverWorkspaceSkills(root)
-          : Future<List<EngineSkillIndex>>.value(const <EngineSkillIndex>[]),
+      ctrl.gateway.listSkillsState(threadId: tid),
+      ctrl.gateway.discoverSkills(threadId: tid),
     ).wait;
     if (ctrl.session.disposed) return;
     ctrl.catalog.memoryEntries = memories;

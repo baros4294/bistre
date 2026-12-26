@@ -332,7 +332,16 @@ fn build_basic_node_row(
         NodeRole::System | NodeRole::Unknown => (RenderRowKind::UserMessage, RenderRowRole::System),
     };
     let style = row_style(ctx, node, meta, can_act);
-    let badges = row_badges(style, meta);
+    let mut badges = row_badges(style, meta);
+    if kind == RenderRowKind::UserMessage {
+        for label in &meta.context_mentions {
+            badges.push(RenderRowBadge {
+                kind: RenderBadgeKind::ContextMention,
+                label: label.clone(),
+                tone: RenderTone::Neutral,
+            });
+        }
+    }
     let actions = standalone_actions(
         kind,
         idle,

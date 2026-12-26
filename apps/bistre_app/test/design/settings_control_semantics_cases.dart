@@ -65,10 +65,7 @@ void registerSettingsControlSemanticsTests() {
           disableModelInvocation: false,
         );
         final gw = RecordingStubGateway(seedConnectedOpenAi: true)
-          ..on<List<EngineSkillIndex>>(
-            'discoverWorkspaceSkills',
-            (_) => [skill],
-          )
+          ..on<List<EngineSkillIndex>>('discoverSkills', (_) => [skill])
           ..on<String>('loadSkillBody', (_) => '# Review checklist')
           ..on<List<EngineSkillStateEntry>>(
             'listSkillsState',

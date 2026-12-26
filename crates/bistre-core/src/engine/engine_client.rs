@@ -67,6 +67,8 @@ macro_rules! with_engine_rpc_table {
             Reply Mutating fn append_node(thread_id: String, parent_id: Option<String>, role: NodeRole, content: String, provider_meta_json: Option<String>) -> NodeRecord;
             Work Mutating fn send_and_stream_reply(thread_id: String, parent_id: Option<String>, user_content: String) -> NodeRecord;
             Work Mutating fn send_and_stream_reply_with_attachments(thread_id: String, parent_id: Option<String>, user_content: String, attachments: Vec<AttachmentInput>) -> NodeRecord;
+            Work Mutating fn send_and_stream_reply_with_context(thread_id: String, parent_id: Option<String>, user_content: String, attachments: Vec<AttachmentInput>, context_mentions: Vec<bistre_protocol::ResolvedContextItem>) -> NodeRecord;
+            Work Mutating fn prune_thread_context(thread_id: String, keep_recent_turns: u32) -> bistre_protocol::PruneThreadResult;
             Work Mutating fn import_threads_json(raw_json: String) -> u32;
             Reply Idempotent fn export_settings_json() -> String;
             Reply Mutating fn import_settings_json(raw_json: String, allow_loosening: bool) -> AppSettings;
@@ -166,8 +168,8 @@ macro_rules! with_engine_rpc_table {
             Reply Idempotent fn list_memory_entries(scope: Option<String>) -> Vec<MemoryEntryRecord>;
             Reply Mutating fn upsert_memory_entry(id: Option<String>, scope: String, scope_id: String, key: String, content: String, pinned: bool) -> MemoryEntryRecord;
             Reply Mutating fn delete_memory_entry(entry_id: String) -> ();
-            Work Idempotent fn discover_workspace_skills(workspace_root: String) -> Vec<skills::SkillIndexEntry>;
-            Reply Idempotent fn load_skill_body(workspace_root: String, skill_path: String) -> String;
+            Work Idempotent fn discover_skills(thread_id: Option<String>) -> Vec<skills::SkillIndexEntry>;
+            Reply Idempotent fn load_skill_body(thread_id: Option<String>, skill_path: String) -> String;
             Reply Idempotent fn list_thread_grounding(thread_id: String) -> Vec<NodeGrounding>;
             Reply Idempotent fn workspace_hooks_status(workspace_root: String) -> Option<hooks::WorkspaceHooksStatus>;
             Reply Mutating fn approve_workspace_hooks(workspace_root: String, digest: String) -> ();

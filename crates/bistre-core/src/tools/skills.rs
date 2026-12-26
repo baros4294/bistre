@@ -383,6 +383,57 @@ fn discover_all_skills_entries(
     all
 }
 
+/// Discovers all skills available for `thread_id` in deterministic precedence:
+/// mounted workspace roots, enabled user-global roots, then `data_dir/skills`.
+pub(crate) fn discover_thread_skills(
+    storage: &bistre_storage::StorageHandle,
+    data_dir: &Path,
+    thread_id: Option<&str>,
+) -> Vec<SkillIndexEntry> {
+    let ws_roots = crate::agent_context::workspace_roots_for(storage, thread_id);
+    let mut all = discover_all_skills_entries(storage, &ws_roots);
+    all.extend(discover_skills_in(&data_dir.join("skills")));
+    let mut seen = std::collections::HashSet::new();
+    all.retain(|entry| seen.insert(entry.name.to_ascii_lowercase()));
+    all
+}
+
+/// Loads a `SKILL.md` body confined to `thread_id`'s mounted workspace roots,
+/// enabled user-global roots, or `data_dir/skills`.
+pub(crate) fn load_thread_skill_body(
+    storage: &bistre_storage::StorageHandle,
+    data_dir: &Path,
+    thread_id: Option<&str>,
+    skill_path: &Path,
+) -> BistreResult<String> {
+    let mut allowed_roots = crate::agent_context::workspace_roots_for(storage, thread_id);
+    if let Some(home) = crate::tools::rules::resolve_user_home_dir() {
+        allowed_roots.extend(user_global_skill_roots(storage, Some(&home)));
+    }
+    allowed_roots.push(data_dir.join("skills"));
+
+    let mut saw_not_found = false;
+    for root in &allowed_roots {
+        match load_skill_body(root, skill_path) {
+            Ok(body) => return Ok(body),
+            Err(err)
+                if err.key == bistre_protocol::DiagnosticKey::ToolPathDenied
+                    || err.detail_code.as_deref() == Some("workspace_canon") => {}
+            Err(err) if err.detail_code.as_deref() == Some("skill_not_found") => {
+                saw_not_found = true;
+            }
+            Err(err) => return Err(err),
+        }
+    }
+    if saw_not_found {
+        Err(crate::tool_spill::err_not_found("skill_not_found"))
+    } else {
+        Err(crate::tool_spill::err_path_denied(
+            "skill_outside_workspace",
+        ))
+    }
+}
+
 /// Builds the prompt index section listing discovered markdown skills across workspace + user folders.
 pub(crate) fn build_skills_index_section(
     storage: &bistre_storage::StorageHandle,

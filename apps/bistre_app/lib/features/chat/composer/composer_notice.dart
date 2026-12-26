@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../app/shell_notifiers.dart' show ToastTone;
 import '../../../design/controls/bistre_status_mark.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -267,8 +268,17 @@ class _ComposerNoticeState extends State<ComposerNotice> {
         });
       }(),
       'diag.provider.context_overflow' => button(L10nKey.chatFixShorten, () {
-        ctrl.clearDiagnostic();
-        unawaited(ctrl.compactActiveThread());
+        unawaited(() async {
+          final ok = await ctrl.compactActiveThread();
+          if (ok) {
+            ctrl.clearDiagnostic();
+          } else {
+            ctrl.showToast(
+              L10nKey.diagProviderContextOverflow,
+              tone: ToastTone.error,
+            );
+          }
+        }());
       }),
       'diag.run.indeterminate_halt' => button(
         L10nKey.chatFixReviewRun,

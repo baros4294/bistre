@@ -1279,6 +1279,11 @@ class SessionController {
             (event.checkpointId?.isNotEmpty ?? false)) {
           unawaited(_folio.catalogController.refreshCheckpoints());
         }
+        if (event.threadId == _ts.activeThread?.id &&
+            event.status == 'completed' &&
+            (event.toolName == 'todo' || event.toolName == 'todo_write')) {
+          unawaited(_folio.threadController.refreshTodos());
+        }
         return (
           event.threadId,
           event.runId,

@@ -1304,7 +1304,7 @@ class CatalogController {
       ? Future<String>.value('')
       : _folio.runNonFatal(
           'skill_body',
-          () => _gw.loadSkillBody(_ts.workspaceRootPath, p),
+          () => _gw.loadSkillBody(p, threadId: _ts.activeThread?.id),
           '',
         );
 

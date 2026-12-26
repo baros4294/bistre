@@ -3,7 +3,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -17,94 +16,23 @@ import '../markdown/markdown_folio_view.dart';
 /// Tallest side answer above the composer before it scrolls, at 100% text.
 const double kSideAnswerMaxHeight = 280;
 
-/// What sits above the composer beside the chat: the chat's goal (`/goal`), and the side
-/// question (`/btw`) with its answer. Neither is a message of the chat.
+/// What sits above the composer beside the chat: the side question (`/btw`) with its answer.
+/// It is not a message of the chat.
 class ComposerAsides extends StatelessWidget {
   const ComposerAsides({super.key, required this.controller});
 
   final FolioController controller;
 
   /// Whether there is anything to show.
-  static bool shows(FolioController ctrl) =>
-      ctrl.threadGoal != null || ctrl.sideQuestion.isNotEmpty;
+  static bool shows(FolioController ctrl) => ctrl.sideQuestion.isNotEmpty;
 
   @override
   Widget build(BuildContext context) {
     final ctrl = controller;
-    final goal = ctrl.threadGoal;
     return bistreColumn([
-      if (goal != null)
-        _goalStrip(context, goal, () => unawaited(ctrl.setThreadGoal(''))),
       if (ctrl.sideQuestion.isNotEmpty) _SideAnswerCard(ctrl: ctrl),
     ], spacing: BistreSpacing.s8);
   }
-}
-
-/// Localized status label and badge tone for a chat `/goal` status code.
-(L10nKey, WaxSealStatus) goalStatusPresentation(String status) =>
-    switch (status) {
-      'checking' => (L10nKey.studioGoalStatusVerifying, WaxSealStatus.warn),
-      'waiting_tasks' => (
-        L10nKey.studioGoalStatusWaitingForTasks,
-        WaxSealStatus.warn,
-      ),
-      'completed' => (L10nKey.studioGoalStatusCompleted, WaxSealStatus.ok),
-      'stopped' => (L10nKey.studioGoalStatusStopped, WaxSealStatus.error),
-      _ => (L10nKey.studioGoalStatusActive, WaxSealStatus.neutral),
-    };
-
-Widget _goalStrip(
-  BuildContext context,
-  EngineThreadGoal goal,
-  VoidCallback onClear,
-) {
-  final theme = BistreTheme.of(context);
-  final l10n = BistreLocalizations.of(context);
-  final completed = goal.completed;
-  final (statusKey, statusBadge) = goalStatusPresentation(goal.status);
-  return FolioSurface(
-    padding: BistreSpacing.steb(BistreSpacing.s12, 6, 6, 6),
-    child: bistreRow(
-      [
-        (completed ? BistreUiIcon.check : BistreUiIcon.think).glyph(
-          13,
-          completed ? theme.statusOk : theme.accentBrass,
-        ),
-        Semantics(
-          liveRegion: true,
-          child: bistreColumn([
-            bistreRow(
-              [
-                InkText.compact(
-                  l10n.t(
-                    completed
-                        ? L10nKey.composerGoalDone
-                        : L10nKey.composerGoalOpen,
-                    {'goal': goal.objective},
-                  ),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ).exp,
-                WaxSealBadge(label: l10n.t(statusKey), status: statusBadge),
-              ],
-              spacing: 6,
-              max: true,
-            ),
-            if (completed && goal.summary.isNotEmpty)
-              InkText.caption(
-                goal.summary,
-                color: theme.inkSecondary,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-              ),
-          ], start: true),
-        ).exp,
-        bistreCloseButton(l10n.t(L10nKey.composerGoalClear), onClear),
-      ],
-      spacing: BistreSpacing.s8,
-      max: true,
-    ),
-  );
 }
 
 Widget _composerBanner(Color bg, Widget child) => bistreColumn([

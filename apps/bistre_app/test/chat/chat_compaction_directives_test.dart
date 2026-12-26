@@ -101,7 +101,7 @@ Future<FolioController> _bootTestController(
 }
 
 void main() {
-  testWidgets('/goal, /btw, /summarize, goal-check note, and Turn details', (
+  testWidgets('/btw, retired /goal, goal-check note, and Turn details', (
     t,
   ) async {
     final gw = seedTripGateway(
@@ -109,26 +109,6 @@ void main() {
       raw: const {'req-1': kSampleRawExchange},
     );
     await openChatShell(t, gw, (s) async {
-      await sendComposerText(t, '/goal Plan three days in Porto');
-      expect(
-        gw.callsTo('setThreadGoal').single.args['objective'],
-        'Plan three days in Porto',
-      );
-      expect(gw.callsTo('sendAndStreamReply'), isEmpty);
-      expect(
-        find.text(
-          s.t(L10nKey.composerGoalOpen, {'goal': 'Plan three days in Porto'}),
-        ),
-        findsOne,
-      );
-      await tapVisible(t, iconButtonByLabel(s.t(L10nKey.composerGoalClear)));
-      expect(
-        (
-          s.controller.threadGoal,
-          gw.callsTo('setThreadGoal').last.args['objective'],
-        ),
-        (null, ''),
-      );
       final before = s.controller.visibleBranchNodes.length;
       await sendComposerText(t, '/btw how far is Braga?');
       expect(
@@ -142,6 +122,7 @@ void main() {
       );
       expect(s.controller.visibleBranchNodes.length, before);
       expect(gw.callsTo('sendAndStreamReply'), isEmpty);
+      expect(gw.callsTo('setThreadGoal'), isEmpty);
       final dismiss = find.descendant(
         of: find.byType(ComposerAsides),
         matching: iconButtonByLabel(s.t(L10nKey.shellDismiss)),

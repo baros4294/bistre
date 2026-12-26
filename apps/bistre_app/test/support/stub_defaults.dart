@@ -36,7 +36,8 @@ final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'listExcludedNodes': _empty<String>,
   'listChatFiles': _empty<EngineChatFile>,
   'listAppSkills': _empty<EngineSkillIndex>,
-  'discoverWorkspaceSkills': _empty<EngineSkillIndex>,
+  'discoverSkills': _empty<EngineSkillIndex>,
+  'pruneThreadContext': _c(const EnginePruneThreadResult()),
   'listSkillsState': _empty<EngineSkillStateEntry>,
   'listStorageFiles': _empty<EngineStorageFileEntry>,
   'listMemoryEntries': _empty<EngineMemoryEntry>,
@@ -211,7 +212,8 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
       () => gw.nodes.removeWhere((n) => n.threadId == c.arg(0)),
     ),
     'sendAndStreamReply' ||
-    'sendAndStreamReplyWithAttachments' => g(() => _send(gw, c)),
+    'sendAndStreamReplyWithAttachments' ||
+    'sendAndStreamReplyWithContext' => g(() => _send(gw, c)),
     'steerActiveRunNow' => g(() => _send(gw, c, key: 'content')),
     'regenerateReply' || 'regenerateReplyGuided' => g(() => _regen(gw, c)),
     'continueTurn' => g(() => _continue(gw, c)),
@@ -379,11 +381,19 @@ void _requireReady(_Gw gw) {
 EngineNode _send(_Gw gw, StubCall c, {String key = 'userContent'}) {
   _requireReady(gw);
   final tid = c.named['threadId']! as String;
+  final mentions =
+      c.named['contextMentions'] as List<EngineResolvedContextItem>? ??
+      const <EngineResolvedContextItem>[];
   final user = gw.seedNode(
     threadId: tid,
     parentId: c.named['parentId'] as String?,
     role: 'user',
     content: c.named[key]! as String,
+    meta: mentions.isEmpty
+        ? null
+        : <String, Object?>{
+            'context_mentions': [for (final m in mentions) m.toJson()],
+          },
   );
   gw
     ..emit(NodeCommittedEvent(user))
