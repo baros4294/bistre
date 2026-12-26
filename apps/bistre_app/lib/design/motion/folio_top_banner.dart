@@ -50,13 +50,13 @@ class FolioTopBanner extends StatelessWidget {
     final stripFill = theme.reducedEffects
         ? theme.bgSurface
         : BistreHsv.blendOver(
-            accent.withValues(alpha: theme.isDark ? 0.10 : 0.055),
+            accent.withValues(alpha: theme.isDark ? 0.065 : 0.038),
             theme.bgCanvas,
           );
     final msg = InkText.caption(
       message,
-      color: theme.inkPrimary,
-      fontWeight: FontWeight.w500,
+      color: theme.inkSecondary,
+      fontWeight: FontWeight.w400,
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
     );
@@ -70,9 +70,9 @@ class FolioTopBanner extends StatelessWidget {
         child: ColoredBox(
           color: stripFill,
           child: bistreColumn([
-            BistreSpacing.steb(16, 4, 10, 4).pad(
+            BistreSpacing.steb(16, 3, 10, 3).pad(
               bistreRow([
-                BistreIcon(icon, size: 13, color: accent),
+                BistreIcon(icon, size: 12, color: accent),
                 const SizedBox(width: 8),
                 (hasAction
                         ? LabelControlLayout(
@@ -89,8 +89,8 @@ class FolioTopBanner extends StatelessWidget {
                   bistreCloseButton(
                     dismissLabel ?? message,
                     onDismiss,
-                    size: 12,
-                    dimension: 26,
+                    size: 11,
+                    dimension: 24,
                   ),
                 ],
               ], max: true),

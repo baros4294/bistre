@@ -40,6 +40,7 @@ class RecordingStubGateway implements BistreEngineGateway {
   final List<EngineAssistant> assistants;
   final List<EngineThread> threads = <EngineThread>[];
   final List<EngineNode> nodes = <EngineNode>[];
+  final List<EngineAgentRun> agentRuns = <EngineAgentRun>[];
   final List<EnginePromptTemplate> promptTemplates = <EnginePromptTemplate>[];
   final Map<String, String> drafts = <String, String>{};
   final Map<String, String> kvMeta = <String, String>{};
@@ -57,7 +58,11 @@ class RecordingStubGateway implements BistreEngineGateway {
 
   Stream<BistreEvent> get eventStream => _events.stream;
   Future<void> closeEvents() => _events.close();
-  void emit(BistreEvent event) => _events.add(event);
+  void emit(BistreEvent event) {
+    syncStubRunEvent(this, event);
+    _events.add(event);
+  }
+
   void gate(String method) => _gates.putIfAbsent(method, Completer<void>.new);
   void release(String method) {
     final g = _gates.remove(method);

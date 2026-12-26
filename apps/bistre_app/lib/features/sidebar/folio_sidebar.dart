@@ -54,6 +54,78 @@ class _FolioSidebarState extends State<FolioSidebar> {
   SidebarTab? _lastTab;
   bool? _lastShowDates;
 
+  static (BistreTypographyConfig, double, TextDirection, String)? _metricsKey;
+  static (Map<L10nKey, double>, double, double, double) _cachedLineMetrics = (
+    const <L10nKey, double>{},
+    15.5,
+    19.0,
+    17.5,
+  );
+
+  static (Map<L10nKey, double>, double, double, double) _measureLineMetrics(
+    BistreThemeData theme,
+    TextScaler textScaler,
+    TextDirection dir,
+    BistreLocalizationController l10n,
+  ) {
+    final scale = textScaler.scale(1.0);
+    final localeTag = l10n.activeLocale;
+    final key = (theme.typography, scale, dir, localeTag);
+    if (_metricsKey == key) return _cachedLineMetrics;
+    final locale = Locale(localeTag);
+    double lineH(TextStyle style, String sample) {
+      final tp = TextPainter(
+        text: TextSpan(text: sample, style: style),
+        textDirection: dir,
+        textScaler: textScaler,
+        locale: locale,
+        maxLines: 1,
+      );
+      try {
+        tp.layout();
+        return tp.height;
+      } finally {
+        tp.dispose();
+      }
+    }
+
+    final captionStyle = BistreTypography.captionMeta(
+      theme.inkMuted,
+      config: theme.typography,
+    );
+    final headerStyle = captionStyle.copyWith(fontWeight: FontWeight.w600);
+    final headerHeights = <L10nKey, double>{
+      for (final labelKey in const <L10nKey>[
+        L10nKey.sidebarGroupToday,
+        L10nKey.sidebarGroupYesterday,
+        L10nKey.sidebarGroupWeek,
+        L10nKey.sidebarGroupOlder,
+      ])
+        labelKey: lineH(headerStyle, l10n.t(labelKey)),
+    };
+    final result = (
+      headerHeights,
+      lineH(captionStyle, 'Ag'),
+      lineH(
+        BistreTypography.bodyCompact(
+          theme.inkPrimary,
+          config: theme.typography,
+        ),
+        'Ag',
+      ),
+      lineH(
+        BistreTypography.labelStrong(
+          theme.inkPrimary,
+          config: theme.typography,
+        ),
+        'Ag',
+      ),
+    );
+    _metricsKey = key;
+    _cachedLineMetrics = result;
+    return result;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -409,12 +481,42 @@ class _FolioSidebarState extends State<FolioSidebar> {
       );
     }
 
+    final (
+      headerHeights,
+      captionLine,
+      bodyLine,
+      strongLine,
+    ) = _measureLineMetrics(
+      theme,
+      MediaQuery.textScalerOf(context),
+      Directionality.of(context),
+      l10n,
+    );
+    final renameExtent =
+        4.0 + (bodyLine + 18.0 > 36.0 ? bodyLine + 18.0 : 36.0);
+    final activeThreadId = ctrl.activeThread?.id;
+
     return ListView.builder(
       padding: kSidebarListPadding,
       scrollCacheExtent: const ScrollCacheExtent.pixels(160),
       addAutomaticKeepAlives: false,
-      addRepaintBoundaries: false,
       itemCount: entries.length,
+      itemExtentBuilder: (index, _) {
+        if (index >= entries.length) return null;
+        return switch (entries[index]) {
+          ChatListHeader(:final labelKey, :final isFirst) =>
+            (isFirst ? 8.0 : 16.0) + (headerHeights[labelKey] ?? captionLine),
+          ChatListThread(:final thread) => _threadRowExtent(
+            ctrl,
+            thread,
+            isSelected: activeThreadId == thread.id,
+            bodyLine: bodyLine,
+            strongLine: strongLine,
+            captionLine: captionLine,
+            renameExtent: renameExtent,
+          ),
+        };
+      },
       itemBuilder: (context, index) {
         final entry = entries[index];
         return switch (entry) {
@@ -434,6 +536,23 @@ class _FolioSidebarState extends State<FolioSidebar> {
         };
       },
     );
+  }
+
+  double _threadRowExtent(
+    FolioController ctrl,
+    EngineThread thread, {
+    required bool isSelected,
+    required double bodyLine,
+    required double strongLine,
+    required double captionLine,
+    required double renameExtent,
+  }) {
+    if (_renamingThreadId == thread.id) return renameExtent;
+    final hasSub = sidebarAssistantSubtitle(ctrl, thread)?.isNotEmpty ?? false;
+    final titleLine = isSelected ? strongLine : bodyLine;
+    final textHeight = hasSub ? titleLine + captionLine : titleLine;
+    final contentHeight = isSelected && textHeight < 24.0 ? 24.0 : textHeight;
+    return 18.0 + contentHeight;
   }
 
   Widget _buildThreadRow(

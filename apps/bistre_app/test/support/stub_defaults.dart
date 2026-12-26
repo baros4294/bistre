@@ -23,7 +23,6 @@ Future<T> Function(_Gw, String) _c<T>(T v) =>
 final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'listProjects': _empty<EngineProject>,
   'loadBootSnapshot': _c<EngineBootSnapshot?>(null),
-  'listAgentRuns': _empty<EngineAgentRun>,
   'listUnreadDoneSummary': _empty<EngineUnreadDoneEntry>,
   'listPendingSteering': _empty<EngineSteeringMessage>,
   'listBackgroundTasks': _empty<EngineBackgroundTask>,
@@ -79,6 +78,61 @@ final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'draftNextMessage': _c('Drafted message'),
 };
 
+/// Keeps [gw.agentRuns] aligned with emitted run lifecycle events when tests
+/// use the default `listAgentRuns` handler.
+void syncStubRunEvent(RecordingStubGateway gw, BistreEvent event) {
+  if (event is RunStartedEvent) {
+    final ts = ++gw.clock;
+    gw.agentRuns.removeWhere((r) => r.threadId == event.threadId && r.isActive);
+    gw.agentRuns.insert(
+      0,
+      EngineAgentRun(
+        id: 'stub-run-${event.threadId}-${event.nodeId}',
+        threadId: event.threadId,
+        rootNodeId: event.nodeId,
+        mode: 'act',
+        status: 'running',
+        stepIndex: 0,
+        maxSteps: 10,
+        unattendedPolicy: 'pause_and_notify',
+        lastHeartbeatMs: ts,
+        costMicros: 0,
+        createdAtMs: ts,
+        updatedAtMs: ts,
+      ),
+    );
+  } else if (event is RunFinishedEvent) {
+    final ts = ++gw.clock;
+    final status = event.cancelled
+        ? 'cancelled'
+        : (event.failed ? 'failed' : 'completed');
+    for (var i = 0; i < gw.agentRuns.length; i++) {
+      final r = gw.agentRuns[i];
+      if (r.threadId != event.threadId || !r.isActive) continue;
+      if (event.nodeId.isNotEmpty &&
+          (r.rootNodeId?.isNotEmpty ?? false) &&
+          r.rootNodeId != event.nodeId) {
+        continue;
+      }
+      gw.agentRuns[i] = EngineAgentRun(
+        id: r.id,
+        threadId: r.threadId,
+        parentRunId: r.parentRunId,
+        rootNodeId: r.rootNodeId,
+        mode: r.mode,
+        status: status,
+        stepIndex: r.stepIndex,
+        maxSteps: r.maxSteps,
+        unattendedPolicy: r.unattendedPolicy,
+        lastHeartbeatMs: ts,
+        costMicros: r.costMicros,
+        createdAtMs: r.createdAtMs,
+        updatedAtMs: ts,
+      );
+    }
+  }
+}
+
 /// Default typed responses for [RecordingStubGateway.noSuchMethod].
 Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
   if (_kDefaults[name] case final fn?) return fn(gw, name);
@@ -86,6 +140,17 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
   String s(int i) => c.arg(i)! as String;
   return switch (name) {
     'subscribeEvents' => gw.eventStream,
+    'listAgentRuns' => g(() {
+      final tid = c.named['threadId'] as String?;
+      final act = c.named['onlyActive'] as bool? ?? false;
+      final lim = c.named['limit'] as int? ?? 50;
+      return gw.agentRuns
+          .where(
+            (r) => (tid == null || r.threadId == tid) && (!act || r.isActive),
+          )
+          .take(lim)
+          .toList(growable: false);
+    }),
     'dialectDescriptors' => kTestDialectDescriptors,
     'providerPresets' => kTestProviderPresets,
     'defaultTitlePrompt' => kTestDefaultTitlePrompt,

@@ -198,7 +198,7 @@ class ThreadController {
       return queued;
     }
 
-    _ses.startingRuns.add(active.id);
+    final startGen = _ses.beginPendingRunStart(active.id, _folio.now());
     final visible = _folio.visibleBranchNodes;
     final willAutoTitle =
         visible.isEmpty &&
@@ -287,7 +287,7 @@ class ThreadController {
       _folio.notify(StoreMask.thread | StoreMask.session | StoreMask.media);
       return true;
     } catch (e) {
-      _ses.startingRuns.remove(active.id);
+      _ses.clearPendingRunStart(active.id, generation: startGen);
       unawaited(_folio.sessionController.syncAndroidService());
       _folio.fail(e, threadId: active.id);
       return false;
@@ -485,8 +485,7 @@ class ThreadController {
         onAction: () {
           if (_ses.disposed) return;
           _folio.dismissToast();
-          if (_ses.liveRuns.containsKey(tid) ||
-              _ses.startingRuns.contains(tid)) {
+          if (_folio.isThreadStreaming(tid)) {
             unawaited(cancelStreamingFor(tid));
           }
           if (_folio.sessionController.isStillOn(tid, gen)) {
@@ -502,13 +501,13 @@ class ThreadController {
     T fallback,
     Future<T> Function() run,
   ) async {
-    _ses.startingRuns.add(tid);
+    final startGen = _ses.beginPendingRunStart(tid, _folio.now());
     _ses.clearDiagnosticFor(tid);
     _folio.notify(StoreMask.run);
     try {
       return await run();
     } catch (e) {
-      _ses.startingRuns.remove(tid);
+      _ses.clearPendingRunStart(tid, generation: startGen);
       _folio.fail(e, threadId: tid);
       return fallback;
     }
@@ -547,13 +546,15 @@ class ThreadController {
 
   Future<void> cancelStreamingFor(String threadId) async {
     if (_ses.disposed) return;
-    _ses.startingRuns.remove(threadId);
-    if (_ses.eventStreamDisconnected) _ses.endLiveRun(threadId);
+    _ses.clearPendingRunStart(threadId);
+    if (_ses.eventStreamDisconnected) {
+      _ses.endLiveRun(threadId, now: _folio.now());
+    }
     _folio.notify(StoreMask.run);
     try {
       await _gw.cancelActiveRun(threadId);
     } catch (e) {
-      _ses.endLiveRun(threadId);
+      _ses.endLiveRun(threadId, now: _folio.now());
       _folio.fail(e, threadId: threadId);
     }
   }

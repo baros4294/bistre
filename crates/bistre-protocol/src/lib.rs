@@ -31,9 +31,9 @@ pub use atomic_io::{
 pub mod binary_ipc;
 pub use binary_ipc::{
     BinaryIpcFrame, BinaryRpcPayload, FrameKind, IDLE_SCRATCH_SHRINK_BYTES,
-    MAX_RETAINED_SCRATCH_BYTES, decode_node_records, decode_thread_summaries, decode_tree_outline,
-    encode_node_records, encode_rpc_request_parts, encode_thread_summaries, encode_tree_outline,
-    reset_scratch_after_frame, shrink_scratch_if_idle,
+    MAX_RETAINED_SCRATCH_BYTES, RawDaemonEventFrame, decode_node_records, decode_thread_summaries,
+    decode_tree_outline, encode_node_records, encode_rpc_request_parts, encode_thread_summaries,
+    encode_tree_outline, reset_scratch_after_frame, shrink_scratch_if_idle,
 };
 pub mod branch_compare;
 pub use branch_compare::{

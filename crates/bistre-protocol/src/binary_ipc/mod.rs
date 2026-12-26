@@ -15,6 +15,7 @@ use crate::{
     ThreadSummary, TreeOutlineNode,
 };
 
+pub use events::RawDaemonEventFrame;
 pub use history::{
     decode_node_records, decode_thread_summaries, decode_tree_outline, encode_node_records,
     encode_thread_summaries, encode_tree_outline,

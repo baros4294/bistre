@@ -1,0 +1,404 @@
+//! Unit regression tests for `WireExchangeTap` error capture (HTTP 429/500,
+//! `idle_timeout`, `stream_io`, SSE parse error) and `Content-Type`-based `is_plain_json`.
+
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
+
+use bistre_protocol::replay::{ExchangeTerminal, ReplayLineage, ReplayRecorder};
+use bistre_protocol::{
+    DiagnosticKey, GenerationParams, ProviderDialect, ProviderProfile, ReasoningEffort,
+    lock_or_recover,
+};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+
+use crate::credentials::KeyRing;
+use crate::engine::run_machine::{
+    ProviderStreamRequest, ProviderStreamTransport, WireReplayDriver,
+};
+use crate::providers::{StreamRequestOptions, build_http_client, stream_completion_with_options};
+
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+const TEST_MODEL: &str = "test-chat-model";
+
+fn test_provider(dialect: ProviderDialect, base_url: String) -> ProviderProfile {
+    ProviderProfile {
+        id: "prov-tap".to_owned(),
+        name: "Tap Mock".to_owned(),
+        dialect,
+        base_url,
+        default_model: TEST_MODEL.to_owned(),
+        key_hint: String::new(),
+        has_api_key: true,
+        is_enabled: true,
+        is_builtin: false,
+        use_server_state_cache: false,
+        icon_slug: String::new(),
+        custom_icon_path: String::new(),
+        created_at_ms: 0,
+        updated_at_ms: 0,
+    }
+}
+
+fn replay_request(dialect: ProviderDialect) -> ProviderStreamRequest {
+    ProviderStreamRequest {
+        is_subagent: false,
+        run_id: "r1".to_owned(),
+        thread_id: "t1".to_owned(),
+        request_id: "live:llm".to_owned(),
+        provider_id: "prov-tap".to_owned(),
+        dialect,
+        model: TEST_MODEL.to_owned(),
+        system_prompt: String::new(),
+        history: Vec::new(),
+        tools_wire: Vec::new(),
+        reasoning_effort: ReasoningEffort::default(),
+        continuation_tier: None,
+        continuation_token: None,
+        previous_server_id: None,
+    }
+}
+
+async fn spawn_raw_http_server(
+    raw_response: Vec<u8>,
+) -> TestResult<(String, tokio::task::JoinHandle<()>)> {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    let handle = tokio::spawn(async move {
+        let Ok((mut sock, _)) = listener.accept().await else {
+            return;
+        };
+        let mut req_buf = [0_u8; 4096];
+        if sock.read(&mut req_buf).await.is_err() {
+            return;
+        }
+        if sock.write_all(&raw_response).await.is_err() {
+            return;
+        }
+        drop(sock.shutdown().await);
+    });
+    Ok((format!("http://{addr}/v1"), handle))
+}
+
+#[tokio::test]
+async fn http_429_and_500_record_real_status_redacted_headers_and_replay_identically() -> TestResult
+{
+    for (status, reason, expected_key) in [
+        (
+            429_u16,
+            "Too Many Requests",
+            DiagnosticKey::ProviderRateLimited,
+        ),
+        (
+            500_u16,
+            "Internal Server Error",
+            DiagnosticKey::ProviderRequestFailed,
+        ),
+    ] {
+        let body = r#"{"error":{"message":"upstream failure sk-proj-ErrSecret1234567890"}}"#;
+        let raw = format!(
+            "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nAuthorization: Bearer tok_err_secret_987654321\r\nX-Debug-Hint: sk-ant-HeaderSecret123456\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let (base_url, handle) = spawn_raw_http_server(raw.into_bytes()).await?;
+        let recorder = Arc::new(Mutex::new(ReplayRecorder::new(
+            format!("http-{status}"),
+            ReplayLineage::default(),
+        )));
+        let opts = StreamRequestOptions {
+            private_requests: false,
+            replay_recorder: Some(Arc::clone(&recorder)),
+            ..StreamRequestOptions::default()
+        };
+        let cancel = AtomicBool::new(false);
+        let live_err = stream_completion_with_options(
+            &build_http_client()?,
+            &test_provider(ProviderDialect::OpenAi, base_url),
+            &KeyRing::from_vault_text("sk-test-key"),
+            TEST_MODEL,
+            "",
+            &[],
+            GenerationParams::default(),
+            None,
+            &opts,
+            &cancel,
+            |_| {},
+            |_| {},
+        )
+        .await
+        .err()
+        .ok_or("expected HTTP error")?;
+        handle.await?;
+
+        assert_eq!(live_err.key, expected_key);
+        let bundle = lock_or_recover(&recorder, "rec").clone().seal()?;
+        let json = bundle.to_verified_json()?;
+        assert!(!json.contains("sk-proj-ErrSecret1234567890"));
+        assert!(!json.contains("tok_err_secret_987654321"));
+        assert!(!json.contains("sk-ant-HeaderSecret123456"));
+        let ex = bundle.exchanges.first().ok_or("missing exchange")?;
+        assert_eq!(ex.http_status, status);
+        assert!(
+            matches!(ex.terminal, ExchangeTerminal::HttpError { status: s, .. } if s == status)
+        );
+
+        let driver = WireReplayDriver::new(bundle)?;
+        let replay_err = driver
+            .stream_turn(&replay_request(ProviderDialect::OpenAi))
+            .await
+            .err()
+            .ok_or("replayed HTTP error must fail")?;
+        assert_eq!(replay_err.key, live_err.key);
+        assert_eq!(replay_err.detail_code, live_err.detail_code);
+        driver.assert_exhausted()?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn pre_output_stream_io_records_and_replays_identically() -> TestResult {
+    let raw = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\nZZZ\r\n".to_vec();
+    let (base_url, handle) = spawn_raw_http_server(raw).await?;
+    let recorder = Arc::new(Mutex::new(ReplayRecorder::new(
+        "stream-io",
+        ReplayLineage::default(),
+    )));
+    let opts = StreamRequestOptions {
+        private_requests: false,
+        replay_recorder: Some(Arc::clone(&recorder)),
+        ..StreamRequestOptions::default()
+    };
+    let cancel = AtomicBool::new(false);
+    let live_err = stream_completion_with_options(
+        &build_http_client()?,
+        &test_provider(ProviderDialect::OpenAi, base_url),
+        &KeyRing::from_vault_text("sk-test-key"),
+        TEST_MODEL,
+        "",
+        &[],
+        GenerationParams::default(),
+        None,
+        &opts,
+        &cancel,
+        |_| {},
+        |_| {},
+    )
+    .await
+    .err()
+    .ok_or("expected stream_io error")?;
+    handle.await?;
+
+    assert_eq!(live_err.key, DiagnosticKey::ProviderStreamInterrupted);
+    assert_eq!(live_err.detail_code.as_deref(), Some("stream_io"));
+    let bundle = lock_or_recover(&recorder, "rec").clone().seal()?;
+    let ex = bundle.exchanges.first().ok_or("missing exchange")?;
+    assert_eq!(ex.http_status, 200);
+    assert!(matches!(
+        ex.terminal,
+        ExchangeTerminal::StreamError {
+            retryable: true,
+            ..
+        }
+    ));
+
+    let driver = WireReplayDriver::new(bundle)?;
+    let replay_err = driver
+        .stream_turn(&replay_request(ProviderDialect::OpenAi))
+        .await
+        .err()
+        .ok_or("replayed stream_io must fail")?;
+    assert_eq!(replay_err.key, live_err.key);
+    assert_eq!(replay_err.detail_code, live_err.detail_code);
+    driver.assert_exhausted()?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn pre_output_idle_timeout_records_and_replays_identically() -> TestResult {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
+    let handle = tokio::spawn(async move {
+        let Ok((mut sock, _)) = listener.accept().await else {
+            return;
+        };
+        let mut req_buf = [0_u8; 4096];
+        if sock.read(&mut req_buf).await.is_err() {
+            return;
+        }
+        let header = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n";
+        if sock.write_all(header).await.is_err() {
+            return;
+        }
+        drop(done_rx.await);
+    });
+
+    let recorder = Arc::new(Mutex::new(ReplayRecorder::new(
+        "idle-timeout",
+        ReplayLineage::default(),
+    )));
+    let opts = StreamRequestOptions {
+        private_requests: false,
+        replay_recorder: Some(Arc::clone(&recorder)),
+        ..StreamRequestOptions::default()
+    };
+    let cancel = AtomicBool::new(false);
+    let live_err = stream_completion_with_options(
+        &build_http_client()?,
+        &test_provider(ProviderDialect::OpenAi, format!("http://{addr}/v1")),
+        &KeyRing::from_vault_text("sk-test-key"),
+        TEST_MODEL,
+        "",
+        &[],
+        GenerationParams::default(),
+        None,
+        &opts,
+        &cancel,
+        |_| {},
+        |_| {},
+    )
+    .await
+    .err()
+    .ok_or("expected idle_timeout error")?;
+    if done_tx.send(()).is_err() {
+        return Err("mock server exited before idle timeout completed".into());
+    }
+    handle.await?;
+
+    assert_eq!(live_err.key, DiagnosticKey::ProviderStreamInterrupted);
+    assert_eq!(live_err.detail_code.as_deref(), Some("idle_timeout"));
+    let bundle = lock_or_recover(&recorder, "rec").clone().seal()?;
+    let driver = WireReplayDriver::new(bundle)?;
+    let replay_err = driver
+        .stream_turn(&replay_request(ProviderDialect::OpenAi))
+        .await
+        .err()
+        .ok_or("replayed idle_timeout must fail")?;
+    assert_eq!(replay_err.key, live_err.key);
+    assert_eq!(replay_err.detail_code, live_err.detail_code);
+    driver.assert_exhausted()?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn pre_output_sse_parse_error_records_and_replays_identically() -> TestResult {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    let handle = tokio::spawn(async move {
+        let Ok((mut sock, _)) = listener.accept().await else {
+            return;
+        };
+        let mut req_buf = [0_u8; 4096];
+        if sock.read(&mut req_buf).await.is_err() {
+            return;
+        }
+        let header =
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+        if sock.write_all(header).await.is_err() {
+            return;
+        }
+        let chunk = vec![b'a'; 1024 * 1024];
+        for _ in 0..66 {
+            if sock.write_all(&chunk).await.is_err() {
+                break;
+            }
+        }
+        drop(sock.shutdown().await);
+    });
+
+    let recorder = Arc::new(Mutex::new(ReplayRecorder::new(
+        "sse-parse-error",
+        ReplayLineage::default(),
+    )));
+    let opts = StreamRequestOptions {
+        private_requests: false,
+        replay_recorder: Some(Arc::clone(&recorder)),
+        ..StreamRequestOptions::default()
+    };
+    let cancel = AtomicBool::new(false);
+    let live_err = stream_completion_with_options(
+        &build_http_client()?,
+        &test_provider(ProviderDialect::OpenAi, format!("http://{addr}/v1")),
+        &KeyRing::from_vault_text("sk-test-key"),
+        TEST_MODEL,
+        "",
+        &[],
+        GenerationParams::default(),
+        None,
+        &opts,
+        &cancel,
+        |_| {},
+        |_| {},
+    )
+    .await
+    .err()
+    .ok_or("expected sse_buffer_cap error")?;
+    handle.await?;
+
+    assert_eq!(live_err.key, DiagnosticKey::ProviderStreamInterrupted);
+    assert_eq!(live_err.detail_code.as_deref(), Some("sse_buffer_cap"));
+    let bundle = lock_or_recover(&recorder, "rec").clone().seal()?;
+    let driver = WireReplayDriver::new(bundle)?;
+    let replay_err = driver
+        .stream_turn(&replay_request(ProviderDialect::OpenAi))
+        .await
+        .err()
+        .ok_or("replayed sse_buffer_cap must fail")?;
+    assert_eq!(replay_err.key, live_err.key);
+    assert_eq!(replay_err.detail_code, live_err.detail_code);
+    driver.assert_exhausted()?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn single_frame_sse_without_trailing_blank_line_records_is_plain_json_false() -> TestResult {
+    let body = r#"data: {"candidates":[{"content":{"parts":[{"text":"Single frame SSE"}]},"finishReason":"STOP"}]}"#;
+    let raw = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let (base_url, handle) = spawn_raw_http_server(raw.into_bytes()).await?;
+    let recorder = Arc::new(Mutex::new(ReplayRecorder::new(
+        "single-frame-sse",
+        ReplayLineage::default(),
+    )));
+    let opts = StreamRequestOptions {
+        private_requests: false,
+        replay_recorder: Some(Arc::clone(&recorder)),
+        ..StreamRequestOptions::default()
+    };
+    let cancel = AtomicBool::new(false);
+    let live_out = stream_completion_with_options(
+        &build_http_client()?,
+        &test_provider(ProviderDialect::GoogleGemini, base_url),
+        &KeyRing::from_vault_text("sk-test-key"),
+        TEST_MODEL,
+        "",
+        &[],
+        GenerationParams::default(),
+        None,
+        &opts,
+        &cancel,
+        |_| {},
+        |_| {},
+    )
+    .await?;
+    handle.await?;
+
+    assert_eq!(live_out.full_text, "Single frame SSE");
+    let bundle = lock_or_recover(&recorder, "rec").clone().seal()?;
+    let ex = bundle.exchanges.first().ok_or("missing exchange")?;
+    assert_eq!(ex.frames.len(), 1);
+    let frame = ex.frames.first().ok_or("missing frame")?;
+    assert!(!frame.is_plain_json);
+
+    let driver = WireReplayDriver::new(bundle)?;
+    let replay_out = driver
+        .stream_turn(&replay_request(ProviderDialect::GoogleGemini))
+        .await?;
+    assert_eq!(replay_out.full_text, "Single frame SSE");
+    assert!(!replay_out.plain_json_response);
+    driver.assert_exhausted()?;
+    Ok(())
+}

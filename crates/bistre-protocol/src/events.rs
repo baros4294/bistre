@@ -163,12 +163,65 @@ pub struct BackgroundTaskRecord {
 }
 
 /// Monotonically ordered persisted event envelope enabling lossless IPC / FGS resume (`resume_after_cursor`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CursorEventRecord {
     pub cursor: u64,
     pub thread_id: Option<String>,
-    pub event: EngineEvent,
+    pub event: Box<serde_json::value::RawValue>,
     pub created_at_ms: i64,
+}
+
+impl PartialEq for CursorEventRecord {
+    fn eq(&self, other: &Self) -> bool {
+        self.cursor == other.cursor
+            && self.thread_id == other.thread_id
+            && self.event.get() == other.event.get()
+            && self.created_at_ms == other.created_at_ms
+    }
+}
+
+impl Eq for CursorEventRecord {}
+
+#[derive(Deserialize)]
+struct EventKindTag<'a> {
+    #[serde(default, borrow)]
+    kind: Option<std::borrow::Cow<'a, str>>,
+}
+
+impl CursorEventRecord {
+    /// Serializes `event` into a raw JSON envelope without deserializing it back.
+    pub fn from_event(
+        cursor: u64,
+        thread_id: Option<String>,
+        event: &EngineEvent,
+        created_at_ms: i64,
+    ) -> crate::BistreResult<Self> {
+        let raw = serde_json::value::to_raw_value(event).map_err(|_| {
+            BistreError::with_detail(DiagnosticKey::InternalError, "event_serialize")
+        })?;
+        Ok(Self {
+            cursor,
+            thread_id,
+            event: raw,
+            created_at_ms,
+        })
+    }
+
+    /// Extracts the top-level `"kind"` discriminator from the raw JSON event payload.
+    #[must_use]
+    pub fn event_kind(&self) -> Option<std::borrow::Cow<'_, str>> {
+        match serde_json::from_str::<EventKindTag<'_>>(self.event.get()) {
+            Ok(tag) => tag.kind,
+            Err(_) => None,
+        }
+    }
+
+    /// Parses the top-level `"kind"` discriminator from a JSON string, validating JSON syntax.
+    pub fn parse_event_kind(
+        raw_json: &str,
+    ) -> Result<Option<std::borrow::Cow<'_, str>>, serde_json::Error> {
+        serde_json::from_str::<EventKindTag<'_>>(raw_json).map(|tag| tag.kind)
+    }
 }
 
 /// Event-stream cursor paired with a monotonic epoch (`daemon_epoch + storage_epoch`).
@@ -578,6 +631,38 @@ crate::impl_tagged_deserialize!(
 );
 
 impl EngineEvent {
+    /// Returns `true` for every recognized `snake_case` wire `"kind"` tag (excluding `Unknown`).
+    #[must_use]
+    pub fn is_known_kind(kind: &str) -> bool {
+        matches!(
+            kind,
+            "run_started"
+                | "delta_batch"
+                | "thinking_delta"
+                | "run_finished"
+                | "run_state_changed"
+                | "tool_approval_requested"
+                | "tool_execution_updated"
+                | "steering_queue_changed"
+                | "power_status_changed"
+                | "node_committed"
+                | "draft_saved"
+                | "diagnostic_raised"
+                | "live_voice_state"
+                | "live_voice_transcript"
+                | "live_voice_audio"
+                | "host_action_requested"
+                | "update_download_progress"
+                | "background_task_updated"
+                | "goal_updated"
+                | "window_action_requested"
+                | "event_stream_restored"
+                | "subagent_transcript_updated"
+                | "subagent_mailbox_updated"
+                | "context_state_invalidated"
+        )
+    }
+
     /// Events whose stream is the content itself and that are never logged to `engine_events_log`:
     /// they never advance the durable cursor.
     #[must_use]

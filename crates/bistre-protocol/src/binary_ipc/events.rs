@@ -18,11 +18,27 @@ use super::{BinReader, BinWriter, BinaryIpcFrame, FrameKind, decode_err, parse_d
 const UNKNOWN_EVENT_OPCODE_MIN: u8 = 0x10;
 const UNKNOWN_EVENT_OPCODE_MAX: u8 = 0x7F;
 
-fn write_event_header(w: &mut BinWriter<'_>, kind: FrameKind, frame: &DaemonEventFrame) {
+fn write_event_header_fields(
+    w: &mut BinWriter<'_>,
+    kind: FrameKind,
+    protocol_version: u32,
+    daemon_epoch: u64,
+    cursor: u64,
+) {
     w.write_u8(kind as u8);
-    w.write_u32(frame.protocol_version);
-    w.write_u64(frame.daemon_epoch);
-    w.write_u64(frame.cursor);
+    w.write_u32(protocol_version);
+    w.write_u64(daemon_epoch);
+    w.write_u64(cursor);
+}
+
+fn write_event_header(w: &mut BinWriter<'_>, kind: FrameKind, frame: &DaemonEventFrame) {
+    write_event_header_fields(
+        w,
+        kind,
+        frame.protocol_version,
+        frame.daemon_epoch,
+        frame.cursor,
+    );
 }
 
 fn encode_hot_event(
@@ -285,5 +301,50 @@ impl BinaryIpcFrame for DaemonEventFrame {
             cursor,
             event,
         })
+    }
+}
+
+/// Encode-only event frame carrying a pre-serialized raw JSON [`EngineEvent`] payload.
+///
+/// Replayed [`crate::CursorEventRecord`] rows use this frame to write
+/// `FrameKind::EventJsonFallback` directly over binary IPC without deserializing
+/// [`EngineEvent`] in `bistre-daemon`.
+#[derive(Debug, Clone, Copy)]
+pub struct RawDaemonEventFrame<'a> {
+    pub protocol_version: u32,
+    pub daemon_epoch: u64,
+    pub cursor: u64,
+    pub event: Option<&'a serde_json::value::RawValue>,
+}
+
+impl BinaryIpcFrame for RawDaemonEventFrame<'_> {
+    fn encode_binary(&self, out: &mut Vec<u8>) -> BistreResult<()> {
+        let mut w = BinWriter::new(out);
+        match self.event {
+            None => {
+                write_event_header_fields(
+                    &mut w,
+                    FrameKind::EventHeartbeat,
+                    self.protocol_version,
+                    self.daemon_epoch,
+                    self.cursor,
+                );
+                Ok(())
+            }
+            Some(raw) => {
+                write_event_header_fields(
+                    &mut w,
+                    FrameKind::EventJsonFallback,
+                    self.protocol_version,
+                    self.daemon_epoch,
+                    self.cursor,
+                );
+                w.write_bytes(raw.get().as_bytes())
+            }
+        }
+    }
+
+    fn decode_binary(_bytes: &[u8]) -> BistreResult<Self> {
+        Err(decode_err())
     }
 }

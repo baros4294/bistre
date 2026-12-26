@@ -91,14 +91,22 @@ static REDACTION_RULES: LazyLock<Vec<RedactionRule>> = LazyLock::new(|| {
     compiled
 });
 
-/// Strips credentials, bearer tokens, `ai-provider:v1:` share codes, home paths, and control
-/// characters from a log snippet (aligned with `crash_recorder.dart` [`D4-04`]).
-pub fn redact_secrets(raw: &str) -> String {
+/// Applies all secret-redaction patterns while preserving newlines and whitespace layout
+/// (suitable for wire frames, diffs, and multi-line tool outputs).
+#[must_use]
+pub(crate) fn redact_secrets_preserving_layout(raw: &str) -> String {
     let mut out = raw.to_owned();
     for rule in REDACTION_RULES.iter() {
         out = rule.regex.replace_all(&out, rule.replacement).into_owned();
     }
-    out.chars()
+    out
+}
+
+/// Strips credentials, bearer tokens, `ai-provider:v1:` share codes, home paths, and control
+/// characters from a log snippet (aligned with `crash_recorder.dart` [`D4-04`]).
+pub fn redact_secrets(raw: &str) -> String {
+    redact_secrets_preserving_layout(raw)
+        .chars()
         .map(|c| match c {
             '\n' | '\r' | '\t' => ' ',
             c if c.is_control() => ' ',

@@ -489,9 +489,9 @@ void main() {
       (i) => gw.seedThread(title: 'Run $i'),
     );
     c.threadStore.threads = seeded;
-    c.session.liveRuns[seeded[0].id] = 'n-live';
-    c.session.startingRuns.add(seeded[1].id);
+    c.session.beginPendingRunStart(seeded[1].id, c.now());
     c.session.agentRuns = <EngineAgentRun>[
+      _stubAgentRun('r-live', seeded[0].id, 'running'),
       _stubAgentRun('r-done', seeded[2].id, 'completed'),
       _stubAgentRun('r-act', seeded[3].id, 'waiting_approval'),
     ];

@@ -370,7 +370,7 @@ void main() {
       expect(c.activeThread?.title, 'Fresh folio');
 
       final tid = c.activeThread!.id;
-      c.session.liveRuns[tid] = 'live-node-1';
+      c.session.upsertStartedRun(tid, 'live-node-1', 100);
       gw.calls.clear();
       gw
         ..gate('notifyPowerEvent')
@@ -391,9 +391,9 @@ void main() {
         ..release('listAgentRuns')
         ..release('pendingToolApprovals');
       await resumeFuture;
-      expect(c.session.liveRuns, isEmpty);
+      expect(c.session.activeRunThreadIds(), isEmpty);
 
-      c.session.liveRuns[tid] = 'live-node-2';
+      c.session.upsertStartedRun(tid, 'live-node-2', 200);
       gw.calls.clear();
       gw.on<int>(
         'notifyPowerEvent',
@@ -407,7 +407,7 @@ void main() {
         ),
         (2, 1),
       );
-      expect(c.session.liveRuns, isEmpty);
+      expect(c.session.activeRunThreadIds(), isEmpty);
 
       c.dispose();
       await gw.shutdown();
@@ -652,7 +652,7 @@ void main() {
     expect(capped.diffText!.endsWith('\u{1F600}'), isTrue);
     expect(capped.outputText.length, kMaxToolActivityOutputChars);
 
-    ctrl.session.liveRuns['t-live'] = 'n-live';
+    ctrl.session.upsertStartedRun('t-live', 'n-live', 100);
     ctrl.recordToolActivityFor(
       const ToolActivityEntry(
         id: 'c-live',
@@ -677,7 +677,7 @@ void main() {
     const totalDone = kMaxRetainedToolActivityThreads + 2;
     for (var i = 0; i < totalDone; i++) {
       final tid = 't-done-$i';
-      ctrl.session.liveRuns[tid] = 'n-$i';
+      ctrl.session.upsertStartedRun(tid, 'n-$i', 200 + i);
       ctrl.recordToolActivityFor(
         ToolActivityEntry(
           id: 'c-$i',

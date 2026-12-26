@@ -273,7 +273,7 @@ void main() {
         await pumpFresh(
           tester,
           ContextMenuRegion(
-            entries: [
+            entriesBuilder: () => [
               ContextMenuEntry(
                 label: 'نسخ',
                 icon: BistreUiIcon.copy,
@@ -425,7 +425,7 @@ void main() {
             _focusBtn(bgFocus, 'Outside Button', () {}),
             _focusBtn(targetFocus, 'Move Target', () {}),
             ContextMenuRegion(
-              entries: <ContextMenuEntry>[
+              entriesBuilder: () => <ContextMenuEntry>[
                 ContextMenuEntry(
                   label: 'Copy',
                   icon: BistreUiIcon.copy,

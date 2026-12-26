@@ -108,18 +108,18 @@ void main() {
 
       expect(tester.takeException(), isNull);
       expect(report.scenarios.length, 3);
-      expect(
-        report.scenario('streaming_autoscroll').activeFrames,
-        greaterThan(20),
-      );
-      expect(
-        report.scenario('scroll_fling_300_threads').activeFrames,
-        greaterThan(20),
-      );
+      final streaming = report.scenario('streaming_autoscroll');
+      final fling = report.scenario('scroll_fling_300_threads');
+      expect(streaming.activeFrames, greaterThan(20));
+      expect(fling.activeFrames, greaterThan(20));
       expect(
         report.scenario('viewport_resize_sweep').activeFrames,
         greaterThan(20),
       );
+      expect(streaming.jankPct, lessThan(45.0));
+      expect(streaming.p99Ms, lessThan(95.0));
+      expect(fling.jankPct, lessThan(20.0));
+      expect(fling.p99Ms, lessThan(55.0));
       expect(report.warmupFrames, kWarmupFrameCount * 3);
       expect(result.streamedChars, result.expectedStreamChars);
       expect(result.threadCount, 300);
