@@ -241,8 +241,9 @@ if [ "$boot_settle_secs" -gt 0 ]; then
 fi
 
 coloredbox_samples=()
+coloredbox_pss_kb_samples=()
 if [ -n "$baseline_apk" ]; then
-  echo "Measuring same-runner ColoredBox baseline APK '${baseline_apk}' (${perf_runs} cold starts)..."
+  echo "Measuring same-runner ColoredBox baseline APK '${baseline_apk}' (${perf_runs} cold starts + ${settle_secs}s idle PSS)..."
   "$adb_bin" install -r -g "$baseline_apk"
   "$adb_bin" shell am broadcast \
     -a androidx.profileinstaller.action.INSTALL_PROFILE \
@@ -266,6 +267,13 @@ if [ -n "$baseline_apk" ]; then
       exit 1
     fi
     coloredbox_samples+=("$cb_total_ms")
+    sleep "$settle_secs"
+    cb_mem_out="$("$adb_bin" shell dumpsys meminfo dev.bistre.app 2>&1 || true)"
+    printf '%s\n' "$cb_mem_out" > "${phase_dir}/coloredbox_meminfo_${run}.txt"
+    cb_pss_kb="$(printf '%s\n' "$cb_mem_out" | awk '/TOTAL PSS:/ {print $3; exit} /TOTAL[[:space:]]+[0-9]+/ {print $2; exit}')"
+    if [ -n "$cb_pss_kb" ] && [[ "$cb_pss_kb" =~ ^[0-9]+$ ]] && [ "$cb_pss_kb" -gt 0 ]; then
+      coloredbox_pss_kb_samples+=("$cb_pss_kb")
+    fi
   done
   "$adb_bin" shell am force-stop dev.bistre.app || true
 fi
@@ -369,6 +377,7 @@ for ((run = 1; run <= perf_runs; run++)); do
   diag_log_traces+=("$diag_trace")
 
   mem_out="$("$adb_bin" shell dumpsys meminfo dev.bistre.app 2>&1 || true)"
+  printf '%s\n' "$mem_out" > "${phase_dir}/meminfo_${run}.txt"
   pss_kb="$(printf '%s\n' "$mem_out" | awk '/TOTAL PSS:/ {print $3; exit} /TOTAL[[:space:]]+[0-9]+/ {print $2; exit}')"
   if [ -z "$pss_kb" ] || ! [[ "$pss_kb" =~ ^[0-9]+$ ]] || [ "$pss_kb" -le 0 ]; then
     echo "ERROR: Android run ${run}/${perf_runs} did not report valid TOTAL PSS" >&2
@@ -386,6 +395,7 @@ py_rc=0
 set +e
 COLD_START_SAMPLES="${cold_start_samples[*]}" \
 COLOREDBOX_SAMPLES="${coloredbox_samples[*]}" \
+COLOREDBOX_PSS_KB_SAMPLES="${coloredbox_pss_kb_samples[*]}" \
 DISPLAY_GAP_SAMPLES="${display_gap_samples[*]}" \
 PSS_KB_SAMPLES="${pss_kb_samples[*]}" \
 PERF_RUNS="$perf_runs" \
@@ -504,8 +514,66 @@ def parse_phase_log(text: str) -> dict[str, object]:
     return result
 
 
+MEMINFO_CATEGORIES = (
+    "Native Heap",
+    "Dalvik Heap",
+    "Graphics",
+    "EGL mtrack",
+    "GL mtrack",
+    ".so mmap",
+    ".apk mmap",
+    ".dex mmap",
+    "Stack",
+    "TOTAL PSS",
+)
+
+
+def parse_meminfo_categories(text: str) -> dict[str, int]:
+    categories: dict[str, int] = {}
+    summary_fallback: dict[str, int] = {}
+    in_summary = False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped == "App Summary":
+            in_summary = True
+            continue
+        total_pss_m = re.match(r"^TOTAL PSS:\s+(\d+)\b", stripped)
+        if total_pss_m:
+            categories["TOTAL PSS"] = int(total_pss_m.group(1))
+            continue
+        if in_summary:
+            summary_m = re.match(r"^(Native Heap|Graphics|Stack):\s+(\d+)\b", stripped)
+            if summary_m:
+                summary_fallback[summary_m.group(1)] = int(summary_m.group(2))
+            continue
+        row_m = re.match(
+            r"^(Native Heap|Dalvik Heap|Graphics|EGL mtrack|GL mtrack|\.so mmap|\.apk mmap|\.dex mmap|Stack|TOTAL)\s+(\d+)\b",
+            stripped,
+        )
+        if row_m:
+            name, val = row_m.group(1), int(row_m.group(2))
+            key = "TOTAL PSS" if name == "TOTAL" else name
+            if key not in categories:
+                categories[key] = val
+    for key, val in summary_fallback.items():
+        if key not in categories:
+            categories[key] = val
+    return categories
+
+
+def median_meminfo_categories(runs: list[dict[str, int]]) -> dict[str, int | None]:
+    medians: dict[str, int | None] = {}
+    for cat in MEMINFO_CATEGORIES:
+        vals = [r[cat] for r in runs if isinstance(r.get(cat), int)]
+        medians[cat] = median_int(vals) if vals else None
+    return medians
+
+
 cold_start_samples = [int(x) for x in os.environ["COLD_START_SAMPLES"].split()]
 coloredbox_samples = [int(x) for x in os.environ.get("COLOREDBOX_SAMPLES", "").split()]
+coloredbox_pss_kb_samples = [int(x) for x in os.environ.get("COLOREDBOX_PSS_KB_SAMPLES", "").split()]
 display_gap_samples = [int(x) for x in os.environ.get("DISPLAY_GAP_SAMPLES", "").split()]
 pss_kb_samples = [int(x) for x in os.environ["PSS_KB_SAMPLES"].split()]
 perf_runs = int(os.environ["PERF_RUNS"])
@@ -539,6 +607,38 @@ median_cold_start_ms = median_int(cold_start_samples)
 median_display_gap_ms = median_int(display_gap_samples)
 median_pss_kb = median_int(pss_kb_samples)
 median_pss_mib = (median_pss_kb + 512) // 1024
+
+meminfo_runs: list[dict[str, int]] = []
+for idx in range(1, perf_runs + 1):
+    mem_path = phase_dir / f"meminfo_{idx}.txt"
+    mem_text = mem_path.read_text(encoding="utf-8", errors="replace") if mem_path.is_file() else ""
+    meminfo_runs.append(parse_meminfo_categories(mem_text))
+idle_pss_categories_median_kb = median_meminfo_categories(meminfo_runs)
+if idle_pss_categories_median_kb.get("TOTAL PSS") is None:
+    idle_pss_categories_median_kb["TOTAL PSS"] = median_pss_kb
+
+coloredbox_meminfo_runs: list[dict[str, int]] = []
+for idx in range(1, perf_runs + 1):
+    cb_mem_path = phase_dir / f"coloredbox_meminfo_{idx}.txt"
+    if cb_mem_path.is_file():
+        coloredbox_meminfo_runs.append(
+            parse_meminfo_categories(cb_mem_path.read_text(encoding="utf-8", errors="replace"))
+        )
+coloredbox_idle_pss_categories_median_kb = (
+    median_meminfo_categories(coloredbox_meminfo_runs) if coloredbox_meminfo_runs else None
+)
+coloredbox_idle_pss_floor_kb: int | None = (
+    median_int(coloredbox_pss_kb_samples) if coloredbox_pss_kb_samples else None
+)
+coloredbox_idle_pss_floor_mib: int | None = (
+    (coloredbox_idle_pss_floor_kb + 512) // 1024 if coloredbox_idle_pss_floor_kb is not None else None
+)
+coloredbox_idle_pss_delta_kb: int | None = (
+    median_pss_kb - coloredbox_idle_pss_floor_kb if coloredbox_idle_pss_floor_kb is not None else None
+)
+coloredbox_idle_pss_delta_mib: float | None = (
+    round(coloredbox_idle_pss_delta_kb / 1024.0, 2) if coloredbox_idle_pss_delta_kb is not None else None
+)
 
 phase_runs: list[dict[str, object]] = []
 for idx in range(1, perf_runs + 1):
@@ -760,6 +860,18 @@ if coloredbox_delta_ms is not None:
         print(f"  coloredbox_runs_ms=[{' '.join(str(x) for x in coloredbox_samples)}]")
 print(f"  phases_median_ms: {phase_line}")
 print(f"  phase_deltas_median_ms: {delta_line}")
+fmt_kb = lambda v: f"{v}KB" if isinstance(v, int) else "n/a"
+meminfo_parts = [
+    f"{cat}={fmt_kb(idle_pss_categories_median_kb.get(cat))}"
+    for cat in MEMINFO_CATEGORIES
+]
+print(f"  idle_pss_categories_median_kb: {' | '.join(meminfo_parts)}")
+if coloredbox_idle_pss_floor_kb is not None and coloredbox_idle_pss_delta_kb is not None:
+    print(
+        f"  coloredbox_idle_pss_floor={coloredbox_idle_pss_floor_kb}KB/{coloredbox_idle_pss_floor_mib}MiB "
+        f"bistre_over_floor_delta={coloredbox_idle_pss_delta_kb:+d}KB/{coloredbox_idle_pss_delta_mib:+.2f}MiB"
+    )
+    print(f"  coloredbox_idle_pss_runs_kb=[{' '.join(str(x) for x in coloredbox_pss_kb_samples)}]")
 print(f"  impeller_run1_vs_run2: {impeller_line}")
 for sample_line in run1_impeller_lines[:5]:
     print(f"    impeller[run1]: {sample_line}")
@@ -792,6 +904,13 @@ payload = {
     "idle_pss_runs_kb": pss_kb_samples,
     "median_pss_kb": median_pss_kb,
     "median_pss_mib": median_pss_mib,
+    "idle_pss_categories_median_kb": idle_pss_categories_median_kb,
+    "coloredbox_idle_pss_runs_kb": coloredbox_pss_kb_samples,
+    "coloredbox_idle_pss_floor_kb": coloredbox_idle_pss_floor_kb,
+    "coloredbox_idle_pss_floor_mib": coloredbox_idle_pss_floor_mib,
+    "coloredbox_idle_pss_delta_kb": coloredbox_idle_pss_delta_kb,
+    "coloredbox_idle_pss_delta_mib": coloredbox_idle_pss_delta_mib,
+    "coloredbox_idle_pss_categories_median_kb": coloredbox_idle_pss_categories_median_kb,
     "idle_pss_budget_mib": idle_pss_budget_mib,
     "idle_pss_hard_fail_mib": idle_pss_hard_fail_mib,
     "phases_median_ms": phases_median,
@@ -845,12 +964,33 @@ if summary_out_str:
             f"- **Idle TOTAL PSS (median of {perf_runs}):** `{median_pss_kb} KB` / `{median_pss_mib} MiB` "
             f"(hard-fail `{idle_pss_hard_fail_mib} MiB`)\n"
         )
+        if coloredbox_idle_pss_floor_kb is not None and coloredbox_idle_pss_delta_kb is not None:
+            fh.write(
+                f"- **ColoredBox idle PSS floor (median of {perf_runs}):** `{coloredbox_idle_pss_floor_kb} KB` / `{coloredbox_idle_pss_floor_mib} MiB` "
+                f"(Bistre delta `{coloredbox_idle_pss_delta_kb:+d} KB` / `{coloredbox_idle_pss_delta_mib:+.2f} MiB`)\n"
+            )
         fh.write(f"- **Impeller Run 1 (`pm clear`) vs Run 2 (retained `code_cache`):** `{impeller_line}`\n")
         fh.write(f"- **Phase timeline (median):** `{phase_line}`\n")
         if bottleneck_phase is not None:
             fh.write(
                 f"- **Primary bottleneck stage:** `{bottleneck_phase['stage']}` (`{bottleneck_phase['delta_ms']} ms`)\n"
             )
+        fh.write("\n| `dumpsys meminfo` Category | Bistre Median (KB) | ColoredBox Floor (KB) | Delta (KB) |\n")
+        fh.write("| --- | ---: | ---: | ---: |\n")
+        for cat in MEMINFO_CATEGORIES:
+            bistre_val = idle_pss_categories_median_kb.get(cat)
+            cb_val = (
+                coloredbox_idle_pss_categories_median_kb.get(cat)
+                if coloredbox_idle_pss_categories_median_kb is not None
+                else None
+            )
+            if isinstance(bistre_val, int) and isinstance(cb_val, int):
+                delta_str = f"`{bistre_val - cb_val:+d}`"
+            else:
+                delta_str = "`n/a`"
+            bistre_str = f"`{bistre_val}`" if isinstance(bistre_val, int) else "`n/a`"
+            cb_str = f"`{cb_val}`" if isinstance(cb_val, int) else "`n/a`"
+            fh.write(f"| `{cat}` | {bistre_str} | {cb_str} | {delta_str} |\n")
         fh.write("\n| Phase / Transition | Median (ms) |\n")
         fh.write("| --- | ---: |\n")
         fh.write(f"| `process_start -> ffi_dlopen` | `{fmt_phase(phase_deltas_median['process_start_to_ffi_dlopen_ms'])}` |\n")

@@ -290,7 +290,6 @@ class MainActivity : FlutterActivity() {
         if (!vaultKeyRequested && prewarmedVaultKey == null) {
             prewarmedVaultKey = lifecycleCoordinator.submitIo(Callable {
                 runCatching {
-                    ensureTlsVerifierInitialized(appContext)
                     VaultKeyStore.obtainDataKey(appContext)
                 }
             })
@@ -699,12 +698,33 @@ class MainActivity : FlutterActivity() {
                             runCatching { pending.get() }.getOrElse { Result.failure(it) }
                         } else {
                             runCatching {
-                                ensureTlsVerifierInitialized(appContext)
                                 VaultKeyStore.obtainDataKey(appContext)
                             }
                         }
                         lifecycleCoordinator.postMain {
                             deliverVaultKeyResult(result, key)
+                        }
+                    }
+                }
+                "ensureTlsVerifierInitialized" -> {
+                    val appContext = applicationContext
+                    lifecycleCoordinator.executeIo {
+                        val initResult = runCatching {
+                            ensureTlsVerifierInitialized(appContext)
+                            true
+                        }
+                        lifecycleCoordinator.postMain {
+                            initResult.fold(
+                                onSuccess = { ok -> lifecycleCoordinator.deliverSuccess(result, ok) },
+                                onFailure = { err ->
+                                    lifecycleCoordinator.deliverError(
+                                        result,
+                                        "tls_verifier_init_failed",
+                                        err.message ?: err.javaClass.simpleName,
+                                        null,
+                                    )
+                                },
+                            )
                         }
                     }
                 }
@@ -1364,6 +1384,9 @@ class MainActivity : FlutterActivity() {
 
         @JvmStatic
         private external fun nativeInitTlsVerifier(context: Context): Boolean
+
+        internal val isTlsVerifierInitializedForTest: Boolean
+            get() = tlsVerifierInitialized
 
         internal fun resetTlsVerifierStateForTest() {
             synchronized(this) {

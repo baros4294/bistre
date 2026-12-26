@@ -819,7 +819,7 @@ void main() {
   });
 
   testWidgets(
-    'deferPostBoot defers secondary metadata RPCs until Settings opens',
+    'deferPostBoot defers non-visible RPCs past settle and invokes shrinkMemory',
     (tester) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
@@ -832,14 +832,80 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(milliseconds: 50));
 
+      expect(gw.callsTo('listAgentRuns'), isNotEmpty);
+      expect(gw.callsTo('pendingToolApprovals').length, 1);
+      expect(gw.callsTo('listUnreadDoneSummary').length, 1);
+      expect(gw.callsTo('shrinkMemory').length, 1);
+
+      expect(gw.callsTo('powerGuardStatus'), isEmpty);
+      expect(gw.callsTo('listBackgroundTasks'), isEmpty);
+      expect(gw.callsTo('getSettingsProjection'), isEmpty);
+      expect(gw.callsTo('pendingUpdateVersion'), isEmpty);
       expect(gw.callsTo('getWalletDailySpendMicros'), isEmpty);
       expect(gw.callsTo('getStorageStats'), isEmpty);
 
       ctrl.openSettings();
       await tester.pump(const Duration(milliseconds: 50));
 
+      expect(gw.callsTo('powerGuardStatus').length, 1);
+      expect(gw.callsTo('listBackgroundTasks').length, 1);
+      expect(gw.callsTo('getSettingsProjection'), isNotEmpty);
+      expect(gw.callsTo('pendingUpdateVersion').length, 1);
       expect(gw.callsTo('getWalletDailySpendMicros').length, 1);
       expect(gw.callsTo('getStorageStats').length, 1);
+      expect(gw.callsTo('shrinkMemory').length, 2);
     },
   );
+
+  test('ensureAndroidTlsVerifierInitialized is lazy, fail-closed, and cached on success', () async {
+    resetAndroidTlsVerifierStateForTest();
+    addTearDown(resetAndroidTlsVerifierStateForTest);
+    const ch = MethodChannel('dev.bistre.app/vault_key_tls_test');
+    var calls = 0;
+
+    // Non-Android is a no-op without touching the channel.
+    await ensureAndroidTlsVerifierInitialized(
+      isAndroidOverride: false,
+      channelOverride: ch,
+    );
+    expect(calls, 0);
+
+    // PlatformException fails closed and does not cache failure.
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(ch, (call) async {
+          expect(call.method, 'ensureTlsVerifierInitialized');
+          calls++;
+          if (calls == 1) {
+            throw PlatformException(
+              code: 'tls_verifier_init_failed',
+              message: 'jni init failed',
+            );
+          }
+          return true;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(ch, null),
+    );
+
+    await expectLater(
+      ensureAndroidTlsVerifierInitialized(
+        isAndroidOverride: true,
+        channelOverride: ch,
+      ),
+      throwsA(isA<StateError>()),
+    );
+    expect(calls, 1);
+
+    // Retry succeeds and subsequent calls are cached without re-invoking JNI.
+    await ensureAndroidTlsVerifierInitialized(
+      isAndroidOverride: true,
+      channelOverride: ch,
+    );
+    await ensureAndroidTlsVerifierInitialized(
+      isAndroidOverride: true,
+      channelOverride: ch,
+    );
+    expect(calls, 2);
+  });
 }

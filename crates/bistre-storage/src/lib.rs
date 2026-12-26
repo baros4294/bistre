@@ -125,6 +125,9 @@ pub(crate) type WriteTask = Box<dyn FnOnce(&mut Option<Connection>) + Send + 'st
 
 pub(crate) enum WriterMessage {
     Execute(WriteTask),
+    ShrinkMemory {
+        reply: mpsc::SyncSender<BistreResult<()>>,
+    },
     Shutdown {
         mark_clean: bool,
         latest_cursor: u64,
@@ -191,6 +194,17 @@ fn spawn_writer_thread(
                         }
                         has_written = true;
                         task(&mut slot);
+                    }
+                    WriterMessage::ShrinkMemory { reply } => {
+                        let res = match slot.as_ref() {
+                            Some(c) => c
+                                .execute_batch("PRAGMA shrink_memory;")
+                                .map_err(map_sqlite_err),
+                            None => Err(writer_poisoned_error()),
+                        };
+                        if reply.send(res).is_err() {
+                            tracing::debug!("storage shrink_memory reply receiver dropped");
+                        }
                     }
                     WriterMessage::Shutdown {
                         mark_clean,
@@ -530,6 +544,25 @@ impl StorageHandle {
         if clear_fts_stale {
             self.fts_stale.store(false, Ordering::Release);
         }
+        Ok(())
+    }
+
+    /// Executes `PRAGMA shrink_memory` across the single-writer connection and all idle pooled
+    /// read-only connections to release transient SQLite pager and statement memory.
+    pub fn shrink_memory(&self) -> BistreResult<()> {
+        if self.is_shutting_down() {
+            return Ok(());
+        }
+        if !self.writer_poisoned.load(Ordering::Acquire) {
+            let (reply, reply_rx) = mpsc::sync_channel(1);
+            self.writer_tx
+                .send(WriterMessage::ShrinkMemory { reply })
+                .map_err(|_| BistreError::new(DiagnosticKey::RuntimeNotInitialized))?;
+            reply_rx
+                .recv()
+                .unwrap_or_else(|_| Err(BistreError::new(DiagnosticKey::RuntimeNotInitialized)))?;
+        }
+        let _shrunk_readers = self.read_pool.shrink_memory();
         Ok(())
     }
 

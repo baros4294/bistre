@@ -14,6 +14,7 @@ export 'engine_render_projection.dart';
 abstract interface class EngineSessionGateway implements EngineVaultGateway {
   Future<EngineHealth> init(String dataDir);
   Future<EngineBootSnapshot?> loadBootSnapshot({int nodeWindowLimit = 80});
+  Future<void> shrinkMemory();
   Future<EngineHealth> getHealth();
   Stream<BistreEvent> subscribeEvents();
   Future<void> reconnectEventStream();

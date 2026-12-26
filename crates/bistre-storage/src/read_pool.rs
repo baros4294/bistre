@@ -220,6 +220,23 @@ impl ReadPool {
         drop(drained);
     }
 
+    /// Executes `PRAGMA shrink_memory` across all idle pooled reader connections to release
+    /// transient SQLite pager and statement caches without closing warm handles.
+    pub(crate) fn shrink_memory(&self) -> usize {
+        let state = lock_state(&self.inner);
+        let mut shrunk = 0_usize;
+        for conn in &state.idle {
+            match conn.execute_batch("PRAGMA shrink_memory;") {
+                Ok(()) => shrunk = shrunk.saturating_add(1),
+                Err(err) => {
+                    tracing::warn!(%err, "failed to shrink idle pooled sqlite reader memory");
+                }
+            }
+        }
+        drop(state);
+        shrunk
+    }
+
     /// Returns `(idle_count, checked_out_count)` for pool lifecycle diagnostics and tests.
     #[cfg(test)]
     pub(crate) fn counts(&self) -> (usize, usize) {
@@ -286,5 +303,37 @@ impl Drop for ReadPoolQuiesceGuard {
         let mut state = lock_state(&self.inner);
         state.quiescing = state.quiescing.saturating_sub(1);
         self.inner.cvar.notify_all();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::StorageHandle;
+
+    #[test]
+    fn shrink_memory_runs_across_writer_and_idle_pooled_readers()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
+        let commits_before = storage.write_commit_count();
+        {
+            let reader_a = storage.read_pool.checkout()?;
+            let reader_b = storage.read_pool.checkout()?;
+            assert_eq!(
+                reader_a.query_row("SELECT 1", [], |row| row.get::<_, i64>(0))?,
+                1
+            );
+            assert_eq!(
+                reader_b.query_row("SELECT 1", [], |row| row.get::<_, i64>(0))?,
+                1
+            );
+        }
+        assert_eq!(storage.read_pool.counts(), (2, 0));
+        assert_eq!(storage.read_pool.shrink_memory(), 2);
+        storage.shrink_memory()?;
+        assert_eq!(storage.write_commit_count(), commits_before);
+        assert_eq!(storage.read_pool.counts(), (2, 0));
+        storage.shutdown()?;
+        Ok(())
     }
 }

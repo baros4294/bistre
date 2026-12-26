@@ -132,7 +132,7 @@ pub async fn rpc_call(method: String, params_json: String) -> Result<String, Str
         .call_rpc_json(&method, &params_json)
         .await
         .map_err(ffi_err)?;
-    if method == "boot_snapshot" {
+    if matches!(method.as_str(), "boot_snapshot" | "shrink_memory") {
         crate::purge_android_allocator_caches();
     }
     Ok(encoded)

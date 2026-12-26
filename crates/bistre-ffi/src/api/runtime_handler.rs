@@ -1,8 +1,8 @@
 //! Bounded Tokio runtime configuration for `bistre-ffi`.
 //!
 //! Sizes the embedded Tokio runtime to 1 worker / 2 blocking threads on IPC-only
-//! desktop builds (and 2 workers / 4 blocking on Android) to minimize idle threads
-//! and resident memory with no throughput loss.
+//! desktop builds (and 1 worker / 4 blocking with 512 KiB stacks on Android) to
+//! minimize idle threads and resident memory with no throughput loss.
 
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -10,7 +10,7 @@ use std::time::Duration;
 /// Returns `(worker_threads, max_blocking_threads)` for the embedded Tokio runtime.
 const fn runtime_thread_limits(is_android: bool, in_process_engine: bool) -> (usize, usize) {
     if is_android {
-        (2, 4)
+        (1, 4)
     } else if in_process_engine {
         (4, 16)
     } else {
@@ -28,12 +28,10 @@ const fn runtime_blocking_keep_alive(is_android: bool, in_process_engine: bool) 
 }
 
 /// Optional worker/blocking thread stack cap tuned per target:
-/// - Android: 1 MiB (matching Bionic default instead of Rust's 2 MiB default).
+/// - Android: 512 KiB (matches IPC-only stack cap while keeping deep async/SQLite headroom).
 /// - IPC-only desktop: 512 KiB (framing + JSON only, no in-process SQLite).
 const fn runtime_thread_stack_size(is_android: bool, in_process_engine: bool) -> Option<usize> {
-    if is_android {
-        Some(1024 * 1024)
-    } else if !in_process_engine {
+    if is_android || !in_process_engine {
         Some(512 * 1024)
     } else {
         None
@@ -44,7 +42,7 @@ const RUNTIME_LIMITS: (usize, usize) = runtime_thread_limits(
     cfg!(target_os = "android"),
     cfg!(feature = "in-process-engine"),
 );
-#[cfg(feature = "in-process-engine")]
+#[cfg(all(feature = "in-process-engine", not(target_os = "android")))]
 const TOKIO_WORKERS: usize = RUNTIME_LIMITS.0;
 const MAX_BLOCKING_THREADS: usize = RUNTIME_LIMITS.1;
 const BLOCKING_KEEP_ALIVE: Duration = runtime_blocking_keep_alive(
@@ -57,9 +55,9 @@ const THREAD_STACK_SIZE: Option<usize> = runtime_thread_stack_size(
 );
 
 pub(crate) struct FfiRuntime {
-    #[cfg(feature = "in-process-engine")]
+    #[cfg(all(feature = "in-process-engine", not(target_os = "android")))]
     runtime: tokio::runtime::Runtime,
-    #[cfg(not(feature = "in-process-engine"))]
+    #[cfg(any(target_os = "android", not(feature = "in-process-engine")))]
     handle: tokio::runtime::Handle,
 }
 
@@ -69,18 +67,18 @@ impl FfiRuntime {
         F: Future + Send + 'static,
         F::Output: Send + 'static,
     {
-        #[cfg(feature = "in-process-engine")]
+        #[cfg(all(feature = "in-process-engine", not(target_os = "android")))]
         {
             self.runtime.spawn(fut)
         }
-        #[cfg(not(feature = "in-process-engine"))]
+        #[cfg(any(target_os = "android", not(feature = "in-process-engine")))]
         {
             self.handle.spawn(fut)
         }
     }
 }
 
-#[cfg(feature = "in-process-engine")]
+#[cfg(all(feature = "in-process-engine", not(target_os = "android")))]
 fn build_tokio_runtime() -> Result<FfiRuntime, std::io::Error> {
     let mut builder = tokio::runtime::Builder::new_multi_thread();
     builder
@@ -95,22 +93,32 @@ fn build_tokio_runtime() -> Result<FfiRuntime, std::io::Error> {
     builder.build().map(|runtime| FfiRuntime { runtime })
 }
 
-#[cfg(not(feature = "in-process-engine"))]
+#[cfg(any(target_os = "android", not(feature = "in-process-engine")))]
 fn build_tokio_runtime() -> Result<FfiRuntime, std::io::Error> {
+    build_single_thread_runtime(MAX_BLOCKING_THREADS, BLOCKING_KEEP_ALIVE, THREAD_STACK_SIZE)
+        .map(|handle| FfiRuntime { handle })
+}
+
+#[cfg(any(target_os = "android", not(feature = "in-process-engine"), test))]
+fn build_single_thread_runtime(
+    max_blocking_threads: usize,
+    keep_alive: Duration,
+    stack_size: Option<usize>,
+) -> Result<tokio::runtime::Handle, std::io::Error> {
     let (tx, rx) =
         std::sync::mpsc::sync_channel::<Result<tokio::runtime::Handle, std::io::Error>>(1);
     let mut thread_builder = std::thread::Builder::new().name("bistre-rt".to_owned());
-    if let Some(stack_bytes) = THREAD_STACK_SIZE {
+    if let Some(stack_bytes) = stack_size {
         thread_builder = thread_builder.stack_size(stack_bytes);
     }
     thread_builder.spawn(move || {
         let mut builder = tokio::runtime::Builder::new_current_thread();
         builder
-            .max_blocking_threads(MAX_BLOCKING_THREADS)
-            .thread_keep_alive(BLOCKING_KEEP_ALIVE)
+            .max_blocking_threads(max_blocking_threads)
+            .thread_keep_alive(keep_alive)
             .thread_name("bistre-rt-blk")
             .enable_all();
-        if let Some(stack_bytes) = THREAD_STACK_SIZE {
+        if let Some(stack_bytes) = stack_size {
             builder.thread_stack_size(stack_bytes);
         }
         match builder.build() {
@@ -127,10 +135,8 @@ fn build_tokio_runtime() -> Result<FfiRuntime, std::io::Error> {
             }
         }
     })?;
-    let handle = rx
-        .recv()
-        .map_err(|_| std::io::Error::other("bistre-rt worker exited before startup"))??;
-    Ok(FfiRuntime { handle })
+    rx.recv()
+        .map_err(|_| std::io::Error::other("bistre-rt worker exited before startup"))?
 }
 
 /// Shared bounded Tokio runtime backing all async C-ABI calls from Dart.
@@ -147,7 +153,7 @@ mod tests {
     fn runtime_thread_limits_match_target_matrix() {
         assert_eq!(runtime_thread_limits(false, false), (1, 2));
         assert_eq!(runtime_thread_limits(false, true), (4, 16));
-        assert_eq!(runtime_thread_limits(true, true), (2, 4));
+        assert_eq!(runtime_thread_limits(true, true), (1, 4));
         assert_eq!(
             runtime_blocking_keep_alive(false, false),
             Duration::from_secs(2)
@@ -161,7 +167,7 @@ mod tests {
             Duration::from_secs(10)
         );
         assert_eq!(runtime_thread_stack_size(false, false), Some(512 * 1024));
-        assert_eq!(runtime_thread_stack_size(true, true), Some(1024 * 1024));
+        assert_eq!(runtime_thread_stack_size(true, true), Some(512 * 1024));
         assert_eq!(runtime_thread_stack_size(false, true), None);
     }
 
@@ -180,6 +186,33 @@ mod tests {
             }
         });
         assert_eq!(rx.recv_timeout(Duration::from_secs(5))?, 42);
+        Ok(())
+    }
+
+    #[test]
+    fn android_single_worker_512k_stack_handles_markdown_and_blocking()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (workers, max_blocking) = runtime_thread_limits(true, true);
+        let stack = runtime_thread_stack_size(true, true);
+        assert_eq!((workers, max_blocking, stack), (1, 4, Some(512 * 1024)));
+        let handle = build_single_thread_runtime(
+            max_blocking,
+            runtime_blocking_keep_alive(true, true),
+            stack,
+        )?;
+        let (tx, rx) = std::sync::mpsc::sync_channel::<usize>(1);
+        handle.spawn(async move {
+            let md = "# Heading\n\n| A | B |\n| --- | --- |\n| 1 | `code` |\n\n```rust\nfn main() {}\n```\n";
+            let projected_len = tokio::task::spawn_blocking(move || {
+                crate::api::project_display_frame_json(md, false).len()
+            })
+            .await
+            .unwrap_or(0);
+            if tx.send(projected_len).is_err() {
+                tracing::debug!("test receiver dropped");
+            }
+        });
+        assert!(rx.recv_timeout(Duration::from_secs(5))? > 20);
         Ok(())
     }
 }

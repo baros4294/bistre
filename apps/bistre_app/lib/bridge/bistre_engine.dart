@@ -108,6 +108,8 @@ class FrbBistreEngineGateway
         nodeWindowLimit,
       ]);
   @override
+  Future<void> shrinkMemory() => _void('shrink_memory');
+  @override
   Future<EngineHealth> getHealth() => _obj('health', EngineHealth.fromJson);
   @override
   Future<EngineStorageStats> getStorageStats() =>
@@ -376,12 +378,16 @@ class FrbBistreEngineGateway
     required String modelId,
     required String text,
     String? voice,
-  }) => ffi_api.synthesizeSpeech(
-    providerId: providerId,
-    modelId: modelId,
-    text: text,
-    voice: voice,
-  );
+  }) async {
+    await ensureAndroidTlsVerifierInitialized();
+    return ffi_api.synthesizeSpeech(
+      providerId: providerId,
+      modelId: modelId,
+      text: text,
+      voice: voice,
+    );
+  }
+
   @override
   Future<String> startLiveVoiceSession({
     required String providerId,
@@ -831,8 +837,11 @@ class FrbBistreEngineGateway
     headNodeId,
   ]);
   @override
-  Future<String> transcribeDictationAudio(List<int> wavBytes) =>
-      ffi_api.transcribeDictationAudio(wavBytes: wavBytes);
+  Future<String> transcribeDictationAudio(List<int> wavBytes) async {
+    await ensureAndroidTlsVerifierInitialized();
+    return ffi_api.transcribeDictationAudio(wavBytes: wavBytes);
+  }
+
   @override
   Future<List<EngineBackgroundTask>> listBackgroundTasks({
     String? threadId,
