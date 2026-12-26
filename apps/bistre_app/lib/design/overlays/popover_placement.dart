@@ -156,7 +156,7 @@ abstract final class PopoverPlacement {
       usableBottom - bottomY - margin - verticalGap,
     );
     final openBelow = preferBelow
-        ? (spaceBelow >= math.min(preferredMaxHeight, 220.0) ||
+        ? (spaceBelow >= math.min(preferredMaxHeight, 280.0) ||
               spaceBelow >= spaceAbove)
         : preferAbove
         ? spaceAbove < 140 && spaceBelow > spaceAbove
@@ -285,11 +285,32 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
     return true;
   });
   FocusNode? _returnFocus;
-  bool _restored = false;
+  ScrollPosition? _scrollPosition;
+  bool _restored = false, _reclampScheduled = false;
+
+  void _syncScrollListener() {
+    final next = widget.anchorContext.mounted
+        ? Scrollable.maybeOf(widget.anchorContext)?.position
+        : null;
+    if (_scrollPosition == next) return;
+    _scrollPosition?.removeListener(_onAnchorScroll);
+    _scrollPosition = next;
+    _scrollPosition?.addListener(_onAnchorScroll);
+  }
+
+  void _onAnchorScroll() {
+    if (!mounted || _reclampScheduled) return;
+    _reclampScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _reclampScheduled = false;
+      if (mounted) setState(() {});
+    });
+  }
 
   @override
   void initState() {
     super.initState();
+    _syncScrollListener();
     if (widget.autofocus) {
       _returnFocus = FocusManager.instance.primaryFocus;
     } else {
@@ -301,6 +322,7 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
   @override
   void didUpdateWidget(BistreAnchoredPopover oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _syncScrollListener();
     if (!oldWidget.autofocus && widget.autofocus) {
       _escapeGuard.setActive(false);
       _returnFocus ??= FocusManager.instance.primaryFocus;
@@ -329,6 +351,8 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
 
   @override
   void dispose() {
+    _scrollPosition?.removeListener(_onAnchorScroll);
+    _scrollPosition = null;
     _escapeGuard.setActive(false);
     AnchoredPopoverRegistry.unregister(_dismiss);
     _restoreFocus(onlyIfUnclaimed: widget.restoreFocusOnlyIfUnclaimed);

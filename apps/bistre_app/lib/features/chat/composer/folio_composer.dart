@@ -392,21 +392,18 @@ class _FolioComposerState extends State<FolioComposer> {
         builder: (context, _) {
           final items = _buildTriggerItems(l10n);
           if (items.isEmpty) return const SizedBox.shrink();
-          return bistreColumn([
-            ComposerTriggerMenu(
-              title: l10n.t(
-                _triggerPrefix == '/'
-                    ? L10nKey.composerSlashTitle
-                    : L10nKey.composerMentionTitle,
-              ),
-              items: items,
-              selectedIndex: _triggerSelectedIndex.clamp(0, items.length - 1),
-              reduceMotionOverride: widget.controller.reduceMotionOverride,
-              onHoverIndex: (i) => setState(() => _triggerSelectedIndex = i),
-              onSelect: (item) => _applyTriggerOption(item.token),
+          return ComposerTriggerMenu(
+            title: l10n.t(
+              _triggerPrefix == '/'
+                  ? L10nKey.composerSlashTitle
+                  : L10nKey.composerMentionTitle,
             ),
-            const FolioDivider(),
-          ]);
+            items: items,
+            selectedIndex: _triggerSelectedIndex.clamp(0, items.length - 1),
+            reduceMotionOverride: widget.controller.reduceMotionOverride,
+            onHoverIndex: (i) => setState(() => _triggerSelectedIndex = i),
+            onSelect: (item) => _applyTriggerOption(item.token),
+          );
         },
       );
 
