@@ -114,28 +114,63 @@ pub fn count_tokens_for_model(text: &str, model_id: Option<&str>) -> u64 {
     if text.is_empty() {
         return 0;
     }
+    let bytes = text.as_bytes();
+    let len = bytes.len();
     let mut acc = TokenAccumulator::default();
-    let mut chars = text.chars();
-    while let Some(ch) = chars.next() {
-        if ch.is_ascii_hexdigit() && try_scan_hex_run(ch, &mut chars, &mut acc) {
-            continue;
-        }
-        if is_latin_word_start(ch) {
-            scan_latin_word(ch, &mut chars, &mut acc);
-        } else if ch.is_ascii_digit() {
-            scan_digits(&mut chars, &mut acc);
-        } else if ch == ' ' {
-            scan_spaces(&mut chars, &mut acc);
-        } else if ch == '\t' {
-            scan_tabs(&mut chars, &mut acc);
-        } else if ch == '\n' || ch == '\r' {
-            scan_newlines(ch, &mut chars, &mut acc);
-        } else if ch == '_' {
-            acc.add_ascii(100);
-        } else if ch.is_ascii() {
-            scan_ascii_punct(&mut chars, &mut acc);
+    let mut i = 0_usize;
+    while let Some(&b) = bytes.get(i) {
+        if b == b' ' {
+            i += 1;
+            if bytes.get(i) == Some(&b' ') {
+                i = scan_spaces_run(bytes, i, &mut acc);
+            }
+        } else if b.is_ascii_lowercase() {
+            if b <= b'f'
+                && i.saturating_add(4) <= len
+                && let Some(next_i) = try_scan_hex_run(bytes, i, b, &mut acc)
+            {
+                i = next_i;
+            } else {
+                i = scan_latin_word(text, bytes, i, true, 0, &mut acc);
+            }
+        } else if b.is_ascii_uppercase() {
+            if b <= b'F'
+                && i.saturating_add(4) <= len
+                && let Some(next_i) = try_scan_hex_run(bytes, i, b, &mut acc)
+            {
+                i = next_i;
+            } else {
+                i = scan_latin_word(text, bytes, i, false, 0, &mut acc);
+            }
+        } else if b.is_ascii_digit() {
+            if i.saturating_add(4) <= len
+                && let Some(next_i) = try_scan_hex_run(bytes, i, b, &mut acc)
+            {
+                i = next_i;
+            } else {
+                i = scan_digits(bytes, i, &mut acc);
+            }
+        } else if b < 0x80 {
+            if b == b'\n' || b == b'\r' {
+                i = scan_newlines(bytes, i, b, &mut acc);
+            } else if b == b'_' {
+                acc.add_ascii(100);
+                i += 1;
+            } else if b == b'\t' {
+                i = scan_tabs(bytes, i, &mut acc);
+            } else {
+                i = scan_ascii_punct(bytes, i, &mut acc);
+            }
         } else {
-            acc.add_non_ascii(non_ascii_char_milli(ch));
+            let Some(ch) = text.get(i..).and_then(|s| s.chars().next()) else {
+                break;
+            };
+            i += ch.len_utf8();
+            if is_latin_extended(ch) {
+                i = scan_latin_word_non_ascii_start(text, bytes, i, &mut acc);
+            } else {
+                acc.add_non_ascii(non_ascii_char_milli(ch));
+            }
         }
     }
     let family = ModelTokenizerFamily::from_model_id(model_id);
@@ -149,10 +184,12 @@ struct TokenAccumulator {
 }
 
 impl TokenAccumulator {
+    #[inline]
     fn add_ascii(&mut self, milli: u64) {
         self.ascii_milli = self.ascii_milli.saturating_add(milli);
     }
 
+    #[inline]
     fn add_non_ascii(&mut self, milli: u64) {
         self.non_ascii_milli = self.non_ascii_milli.saturating_add(milli);
     }
@@ -168,124 +205,199 @@ impl TokenAccumulator {
 
 /// Recognizes mixed digit+letter hex runs (UUID segments, hashes, nonces) of length >= 4
 /// and weights them deterministically at ~0.56 tokens per hex char (~1.8 chars/token).
+#[inline]
 fn try_scan_hex_run(
-    first: char,
-    chars: &mut core::str::Chars<'_>,
+    bytes: &[u8],
+    start: usize,
+    first: u8,
     acc: &mut TokenAccumulator,
-) -> bool {
-    let mut probe = chars.clone();
-    let mut len = 1_u64;
+) -> Option<usize> {
     let mut has_digit = first.is_ascii_digit();
-    let mut has_letter = first.is_ascii_alphabetic();
+    let mut has_letter = !has_digit;
+    let mut j = start + 1;
 
-    loop {
-        let before = probe.clone();
-        match probe.next() {
-            Some(next) if next.is_ascii_hexdigit() => {
-                len = len.saturating_add(1);
-                has_digit |= next.is_ascii_digit();
-                has_letter |= next.is_ascii_alphabetic();
+    if let Some(tail) = bytes.get(j..) {
+        for &next in tail {
+            if next.is_ascii_digit() {
+                has_digit = true;
+                j += 1;
+            } else if matches!(next, b'a'..=b'f' | b'A'..=b'F') {
+                has_letter = true;
+                j += 1;
+            } else if next.is_ascii_alphabetic() {
+                return None;
+            } else {
+                break;
             }
-            Some(next) if next.is_ascii_alphanumeric() => return false,
-            _ => {
-                if len >= 4 && has_digit && has_letter {
-                    *chars = before;
-                    acc.add_ascii(len.saturating_mul(560));
-                    return true;
+        }
+    }
+
+    let run = j - start;
+    if run >= 4 && has_digit && has_letter {
+        acc.add_ascii((run as u64).saturating_mul(560));
+        Some(j)
+    } else {
+        None
+    }
+}
+
+#[inline]
+fn scan_latin_word(
+    text: &str,
+    bytes: &[u8],
+    start: usize,
+    mut prev_lower: bool,
+    diacritics: u64,
+    acc: &mut TokenAccumulator,
+) -> usize {
+    let mut i = start + 1;
+    if let Some(tail) = bytes.get(i..) {
+        for &next_b in tail {
+            if next_b.is_ascii_lowercase() {
+                prev_lower = true;
+                i += 1;
+            } else if next_b.is_ascii_uppercase() {
+                if prev_lower {
+                    break;
                 }
-                return false;
+                i += 1;
+            } else if next_b < 0x80 {
+                break;
+            } else {
+                let len = (i - start) as u64;
+                return scan_latin_word_mixed(text, bytes, i, len, diacritics, acc);
             }
         }
     }
+    let len = (i - start) as u64;
+    add_latin_word_cost(len, diacritics, acc);
+    i
 }
 
-fn peek_char(chars: &core::str::Chars<'_>) -> Option<char> {
-    chars.clone().next()
+fn scan_latin_word_non_ascii_start(
+    text: &str,
+    bytes: &[u8],
+    i: usize,
+    acc: &mut TokenAccumulator,
+) -> usize {
+    scan_latin_word_mixed(text, bytes, i, 1, 1, acc)
 }
 
-fn scan_latin_word(first: char, chars: &mut core::str::Chars<'_>, acc: &mut TokenAccumulator) {
-    let mut len = 1_u64;
-    let mut diacritics = u64::from(!first.is_ascii());
-    let mut prev = first;
-
-    while let Some(next) = peek_char(chars) {
-        if !is_latin_word_continue(next) {
-            break;
-        }
-        // Split camelCase transitions (lowercase -> uppercase) into separate BPE subwords.
-        if prev.is_ascii_lowercase() && next.is_ascii_uppercase() {
-            break;
-        }
-        chars.next();
-        if !is_combining_diacritic(next) {
-            len = len.saturating_add(1);
-        }
-        if !next.is_ascii() {
+fn scan_latin_word_mixed(
+    text: &str,
+    bytes: &[u8],
+    mut i: usize,
+    mut len: u64,
+    mut diacritics: u64,
+    acc: &mut TokenAccumulator,
+) -> usize {
+    let mut prev_lower = false;
+    while let Some(&next_b) = bytes.get(i) {
+        if next_b < 0x80 {
+            if next_b.is_ascii_lowercase() {
+                prev_lower = true;
+                len = len.saturating_add(1);
+                i += 1;
+            } else if next_b.is_ascii_uppercase() {
+                if prev_lower {
+                    break;
+                }
+                len = len.saturating_add(1);
+                i += 1;
+            } else {
+                break;
+            }
+        } else {
+            let Some(ch) = text.get(i..).and_then(|s| s.chars().next()) else {
+                break;
+            };
+            if !is_latin_word_continue(ch) {
+                break;
+            }
+            if !is_combining_diacritic(ch) {
+                len = len.saturating_add(1);
+            }
             diacritics = diacritics.saturating_add(1);
+            prev_lower = false;
+            i += ch.len_utf8();
         }
-        prev = next;
     }
+    add_latin_word_cost(len, diacritics, acc);
+    i
+}
 
+#[inline]
+fn add_latin_word_cost(len: u64, diacritics: u64, acc: &mut TokenAccumulator) {
     // Common short words (<= 7 chars) average 1 token; longer words add ~0.19 tokens/char.
     let base = if len <= 7 {
         1_000
     } else {
         1_000_u64.saturating_add(len.saturating_sub(7).saturating_mul(190))
     };
-    if diacritics == 0 {
-        acc.add_ascii(base);
-    } else {
-        acc.add_ascii(base);
+    acc.add_ascii(base);
+    if diacritics > 0 {
         acc.add_non_ascii(diacritics.saturating_mul(450));
     }
 }
 
-fn scan_digits(chars: &mut core::str::Chars<'_>, acc: &mut TokenAccumulator) {
-    let mut len = 1_u64;
-    while peek_char(chars).is_some_and(|c| c.is_ascii_digit()) {
-        chars.next();
-        len = len.saturating_add(1);
+#[inline]
+fn scan_digits(bytes: &[u8], start: usize, acc: &mut TokenAccumulator) -> usize {
+    let mut i = start + 1;
+    if let Some(tail) = bytes.get(i..) {
+        for &b in tail {
+            if !b.is_ascii_digit() {
+                break;
+            }
+            i += 1;
+        }
     }
     // BPE tokenizers (cl100k / o200k) chunk numbers into 1..=3 digit groups.
-    let chunks = len.div_ceil(3);
+    let chunks = ((i - start) as u64).div_ceil(3);
     acc.add_ascii(chunks.saturating_mul(1_000));
+    i
 }
 
-fn scan_spaces(chars: &mut core::str::Chars<'_>, acc: &mut TokenAccumulator) {
-    let mut len = 1_u64;
-    while peek_char(chars) == Some(' ') {
-        chars.next();
-        len = len.saturating_add(1);
+#[inline]
+fn scan_spaces_run(bytes: &[u8], second_idx: usize, acc: &mut TokenAccumulator) -> usize {
+    let mut i = second_idx + 1;
+    if let Some(tail) = bytes.get(i..) {
+        for &b in tail {
+            if b != b' ' {
+                break;
+            }
+            i += 1;
+        }
     }
     // Single inter-word space is absorbed into the following BPE token; indentation runs cost ~1 token per 4 spaces.
-    if len >= 2 {
-        acc.add_ascii(len.div_ceil(4).saturating_mul(1_000));
-    }
+    let len = (i - second_idx + 1) as u64;
+    acc.add_ascii(len.div_ceil(4).saturating_mul(1_000));
+    i
 }
 
-fn scan_tabs(chars: &mut core::str::Chars<'_>, acc: &mut TokenAccumulator) {
-    let mut len = 1_u64;
-    while peek_char(chars) == Some('\t') {
-        chars.next();
-        len = len.saturating_add(1);
+fn scan_tabs(bytes: &[u8], start: usize, acc: &mut TokenAccumulator) -> usize {
+    let mut i = start + 1;
+    while bytes.get(i) == Some(&b'\t') {
+        i += 1;
     }
-    acc.add_ascii(len.div_ceil(2).saturating_mul(1_000));
+    acc.add_ascii(((i - start) as u64).div_ceil(2).saturating_mul(1_000));
+    i
 }
 
-fn scan_newlines(first: char, chars: &mut core::str::Chars<'_>, acc: &mut TokenAccumulator) {
+fn scan_newlines(bytes: &[u8], start: usize, first: u8, acc: &mut TokenAccumulator) -> usize {
     let mut lines = 1_u64;
-    if first == '\r' && peek_char(chars) == Some('\n') {
-        chars.next();
+    let mut i = start + 1;
+    if first == b'\r' && bytes.get(i) == Some(&b'\n') {
+        i += 1;
     }
-    while let Some(next) = peek_char(chars) {
-        if next == '\r' {
-            chars.next();
-            if peek_char(chars) == Some('\n') {
-                chars.next();
+    while let Some(&next) = bytes.get(i) {
+        if next == b'\r' {
+            i += 1;
+            if bytes.get(i) == Some(&b'\n') {
+                i += 1;
             }
             lines = lines.saturating_add(1);
-        } else if next == '\n' {
-            chars.next();
+        } else if next == b'\n' {
+            i += 1;
             lines = lines.saturating_add(1);
         } else {
             break;
@@ -293,26 +405,28 @@ fn scan_newlines(first: char, chars: &mut core::str::Chars<'_>, acc: &mut TokenA
     }
     let cost = 750_u64.saturating_add(lines.saturating_sub(1).saturating_mul(500));
     acc.add_ascii(cost);
+    i
 }
 
-fn scan_ascii_punct(chars: &mut core::str::Chars<'_>, acc: &mut TokenAccumulator) {
-    let mut len = 1_u64;
-    while peek_char(chars).is_some_and(|c| {
-        c.is_ascii()
-            && !c.is_ascii_alphanumeric()
-            && c != '_'
-            && !matches!(c, ' ' | '\t' | '\n' | '\r')
-    }) {
-        chars.next();
-        len = len.saturating_add(1);
+#[inline]
+fn scan_ascii_punct(bytes: &[u8], start: usize, acc: &mut TokenAccumulator) -> usize {
+    let mut i = start + 1;
+    if let Some(tail) = bytes.get(i..) {
+        for &b in tail {
+            if b >= 0x80
+                || b.is_ascii_alphanumeric()
+                || matches!(b, b'_' | b' ' | b'\t' | b'\n' | b'\r')
+            {
+                break;
+            }
+            i += 1;
+        }
     }
     // Delimiter pairs in code and JSON (such as `{"`, `":"`, `","`, `->`, `::`) often merge in BPE.
+    let len = (i - start) as u64;
     let cost = 700_u64.saturating_add(len.saturating_sub(1).saturating_mul(350));
     acc.add_ascii(cost);
-}
-
-const fn is_latin_word_start(ch: char) -> bool {
-    ch.is_ascii_alphabetic() || is_latin_extended(ch)
+    i
 }
 
 const fn is_latin_word_continue(ch: char) -> bool {
