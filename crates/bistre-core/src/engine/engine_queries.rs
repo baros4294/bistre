@@ -4,8 +4,7 @@
 //! - lightweight thread projections (`list_thread_summary`, `list_pinned_nodes`,
 //!   `list_tree_outline`, `list_nodes_window_around`)
 //!
-//! Exposed on `InProcessEngine` without breaking existing `EngineClient` / IPC wire signatures
-//! ahead of `2E-Finalizer-Build`.
+//! Exposed on `InProcessEngine` without breaking existing `EngineClient` / IPC wire signatures.
 
 use std::path::Path;
 use std::sync::atomic::Ordering;
@@ -340,25 +339,29 @@ mod tests {
         let dir =
             tempfile::tempdir().map_err(|_| BistreError::new(DiagnosticKey::StorageIoError))?;
         let db_path = dir.path().join("reclaim_check.sqlite");
-        let storage = StorageHandle::open(&db_path)?;
+        {
+            let storage = StorageHandle::open(&db_path)?;
+            let before_ok = RECLAIM_CALL_COUNT_FOR_TEST.load(Ordering::SeqCst);
+            let outcome = run_background_integrity_with_reclaim(&storage)?;
+            assert_eq!(
+                outcome,
+                bistre_storage::BackgroundIntegrityOutcome::Verified
+            );
+            assert!(RECLAIM_CALL_COUNT_FOR_TEST.load(Ordering::SeqCst) > before_ok);
+            storage.shutdown()?;
+        }
 
-        let before_ok = RECLAIM_CALL_COUNT_FOR_TEST.load(Ordering::SeqCst);
-        let outcome = run_background_integrity_with_reclaim(&storage)?;
-        assert_eq!(
-            outcome,
-            bistre_storage::BackgroundIntegrityOutcome::Verified
-        );
-        assert!(RECLAIM_CALL_COUNT_FOR_TEST.load(Ordering::SeqCst) > before_ok);
-
-        // Corrupt the database file on disk to exercise the error path of verify_integrity_background.
-        std::fs::remove_file(&db_path)
-            .map_err(|_| BistreError::new(DiagnosticKey::StorageIoError))?;
+        // Inject a latent foreign-key violation while keeping the clean-shutdown sentinel
+        // synchronized so reopening succeeds and background integrity hits the error path on all OSes.
+        bistre_storage::durability::inject_orphan_node_for_test(&db_path)?;
+        let corrupt_storage = StorageHandle::open(&db_path)?;
+        assert!(corrupt_storage.boot_integrity_skipped());
         let before_err = RECLAIM_CALL_COUNT_FOR_TEST.load(Ordering::SeqCst);
-        let err_outcome = run_background_integrity_with_reclaim(&storage);
+        let err_outcome = run_background_integrity_with_reclaim(&corrupt_storage);
         assert!(err_outcome.is_err());
         assert!(RECLAIM_CALL_COUNT_FOR_TEST.load(Ordering::SeqCst) > before_err);
 
-        let _shutdown = storage.shutdown();
+        corrupt_storage.shutdown()?;
         Ok(())
     }
 }
