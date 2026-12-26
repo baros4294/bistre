@@ -83,7 +83,7 @@ pub fn scan_text_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
                 line_no,
                 "no-em-dash",
                 "Forbidden em dash (U+2014) found; use a hyphen, colon, or parentheses instead.",
-                "Replace U+2014 with plain ASCII punctuation.",
+                "Replace U+2014 with plain ASCII punctuation (see `SOUL.md` punctuation rule and `CONTRIBUTING.md`).",
             ));
         }
         if line.contains(pk_begin) && line.contains(pk_end) {
@@ -92,7 +92,7 @@ pub fn scan_text_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
                 line_no,
                 "secret-leak",
                 "Possible PEM private key header committed to repository.",
-                "Remove private keys from tracked files.",
+                "Remove private keys from tracked files (see `docs/ARCHITECTURE.md` Secret vault).",
             ));
         }
         for (prefix, min_tail) in &cred_prefixes {
@@ -109,7 +109,7 @@ pub fn scan_text_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
                         line_no,
                         "secret-leak",
                         format!("Possible hardcoded credential matching `{prefix}...`."),
-                        "Remove secrets and load them from the OS vault or environment.",
+                        "Remove secrets and load them from the OS vault or environment (see `docs/ARCHITECTURE.md` Secret vault).",
                     ));
                 }
             }
@@ -130,7 +130,7 @@ fn scan_banned_phrasing(rel: &str, text: &str, findings: &mut Vec<Finding>) {
             line_no,
             "no-buzzword-phrasing",
             "Forbidden vague approximation phrasing found.",
-            "Replace with concrete engineering language naming exact ground-truth sources instead of heuristics or fallbacks.",
+            "Replace with concrete engineering language naming exact ground-truth sources (see `SOUL.md` and `AGENTS.md` invariant 3).",
         ));
     }
 }
@@ -163,7 +163,7 @@ pub fn check_version_sync(repo_root: &Path, findings: &mut Vec<Finding>) {
             1,
             "version-sync",
             msg,
-            "Sync Cargo.toml and apps/bistre_app/pubspec.yaml via `just bump`.",
+            "Sync Cargo.toml and apps/bistre_app/pubspec.yaml via `just bump` (see `docs/CI_AND_RELEASE.md` Versioning).",
         ));
     }
 }

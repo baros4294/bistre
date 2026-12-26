@@ -6,7 +6,7 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:bistre_lints/src/target_path.dart';
 
-/// Mechanically enforces ADR-0001 and AGENTS.md Section 8:
+/// Mechanically enforces `docs/ARCHITECTURE.md` and `AGENTS.md`:
 /// - Zero Material/Cupertino UI libraries or `flutter_localizations` / `google_fonts`
 /// - Zero third-party state management frameworks (built-in ChangeNotifier/ValueNotifier only)
 /// - Zero direct HTTP/SQL packages in the thin Flutter presentation shell
