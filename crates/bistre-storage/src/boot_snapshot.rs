@@ -114,6 +114,7 @@ fn hydrate_boot_active_thread(
         streaming_text: None,
         streaming_thinking: None,
         before_node_id: None,
+        from_node_id: None,
         limit: Some(proj_limit),
     };
     let input = RenderProjectionInput {

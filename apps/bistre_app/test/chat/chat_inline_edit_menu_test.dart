@@ -188,7 +188,8 @@ void main() {
 
       final del = s.t(L10nKey.chatActionDelete);
       bool hasDel(Widget w) =>
-          w is ContextMenuRegion && w.entries.any((e) => e.label == del);
+          w is ContextMenuRegion &&
+          w.entriesBuilder().any((e) => e.label == del);
       final msg = find
           .descendant(
             of: find.byType(FolioMessageFeed),
@@ -252,8 +253,11 @@ void main() {
           await _tap(t, iconButtonByLabel(s.t(L10nKey.chatActionCopy)).last);
           expect(liveState(passageLive), (true, s.t(L10nKey.chatActionCopied)));
 
-          await c.saveUiPrefs(
-            c.uiPrefs.copyWith(confirmBeforeRegenerating: true),
+          await c.applySettingMutation(
+            const EngineSettingMutation.boolValue(
+              'confirm_before_regenerating',
+              true,
+            ),
             quiet: true,
           );
           await t.pump(const Duration(milliseconds: 1600));
@@ -438,7 +442,7 @@ void main() {
           OverlayEntry(
             builder: (_) => Center(
               child: ContextMenuRegion(
-                entries: [
+                entriesBuilder: () => [
                   ContextMenuEntry(
                     label: 'Copy',
                     icon: BistreUiIcon.copy,

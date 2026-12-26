@@ -401,11 +401,12 @@ Future<void> _shootSettingsControlsSheet(
 }
 
 Future<void> _openLongChat(GalleryScene s) async {
-  await s.ctrl.updateSettings(
-    s.ctrl.settings.copyWith(
-      activeProviderId: 'fireworks',
-      activeModelId: kLongModelId,
-    ),
+  await s.ctrl.applySettingMutation(
+    const EngineSettingMutation.textValue('active_provider_id', 'fireworks'),
+    quiet: true,
+  );
+  await s.ctrl.applySettingMutation(
+    const EngineSettingMutation.textValue('active_model_id', kLongModelId),
     quiet: true,
   );
   await s.ctrl.selectThread('t-long');

@@ -140,7 +140,6 @@ dependencies = [
  "tracing",
  "uuid",
  "zeroize",
- "zip",
 ]
 
 [[package]]

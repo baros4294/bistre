@@ -123,7 +123,7 @@ pub fn project_thread_render_rows(input: &RenderProjectionInput<'_>) -> RenderPr
         ));
     }
 
-    finalize_dividers(&mut rows);
+    finalize_dividers(&mut rows, input.request.is_streaming);
     let nav_turn_count = u32::try_from(
         rows.iter()
             .filter(|r| {
@@ -248,6 +248,7 @@ fn build_branch_fold_banner(dag_node: &DagNode) -> Option<RenderRow> {
         key: format!("row:fold:{id_hex}"),
         kind: RenderRowKind::BranchFoldBanner,
         node_id: Some(id_hex.as_str().to_owned()),
+        parent_id: None,
         node_index: None,
         covered_node_ids: vec![id_hex.as_str().to_owned()],
         role: RenderRowRole::BranchFold,
@@ -260,6 +261,8 @@ fn build_branch_fold_banner(dag_node: &DagNode) -> Option<RenderRow> {
             tone: RenderTone::Accent,
         }],
         context_chips: Vec::new(),
+        attachments: Vec::new(),
+        provider_meta_json: None,
         actions: vec![RenderRowAction::UnfoldBranch],
         style: RenderRowStyle::default(),
         branch_pager: None,
@@ -325,6 +328,7 @@ fn build_standalone_row(
             key: format!("row:node:{}", node.id),
             kind: RenderRowKind::AskUserPrompt,
             node_id: Some(node.id.clone()),
+            parent_id: node.parent_id.clone(),
             node_index: Some(u32::try_from(idx).unwrap_or(u32::MAX)),
             covered_node_ids: vec![node.id.clone()],
             role: RenderRowRole::Tool,
@@ -333,6 +337,8 @@ fn build_standalone_row(
             body: asked.question.clone(),
             badges: Vec::new(),
             context_chips: Vec::new(),
+            attachments: Vec::new(),
+            provider_meta_json: None,
             actions: if can_act {
                 vec![RenderRowAction::AnswerQuestion]
             } else {
@@ -354,6 +360,7 @@ fn build_standalone_row(
             key: format!("row:node:{}", node.id),
             kind: RenderRowKind::PlanApproval,
             node_id: Some(node.id.clone()),
+            parent_id: node.parent_id.clone(),
             node_index: Some(u32::try_from(idx).unwrap_or(u32::MAX)),
             covered_node_ids: vec![node.id.clone()],
             role: RenderRowRole::Tool,
@@ -366,6 +373,8 @@ fn build_standalone_row(
                 tone: RenderTone::Neutral,
             }],
             context_chips: Vec::new(),
+            attachments: Vec::new(),
+            provider_meta_json: None,
             actions: if can_act {
                 vec![RenderRowAction::ApprovePlan, RenderRowAction::RevisePlan]
             } else {
@@ -398,6 +407,9 @@ fn build_basic_node_row(
         NodeRole::User if meta.bg_task_wakeup => {
             (RenderRowKind::BackgroundTaskWakeup, RenderRowRole::System)
         }
+        NodeRole::System if meta.compacted_count > 0 => {
+            (RenderRowKind::CompactionSummary, RenderRowRole::System)
+        }
         NodeRole::User => (RenderRowKind::UserMessage, RenderRowRole::User),
         NodeRole::Assistant => (RenderRowKind::AssistantTurn, RenderRowRole::Assistant),
         NodeRole::Tool => (RenderRowKind::ToolActivityGroup, RenderRowRole::Tool),
@@ -428,6 +440,7 @@ fn build_basic_node_row(
         key: format!("row:node:{}", node.id),
         kind,
         node_id: Some(node.id.clone()),
+        parent_id: node.parent_id.clone(),
         node_index: Some(u32::try_from(idx).unwrap_or(u32::MAX)),
         covered_node_ids: vec![node.id.clone()],
         role,
@@ -436,6 +449,8 @@ fn build_basic_node_row(
         body,
         badges,
         context_chips,
+        attachments: meta.attachments.clone(),
+        provider_meta_json: meta.slim_meta_json.clone(),
         actions,
         style,
         branch_pager: ctx.branch.pagers.get(idx).cloned().flatten(),

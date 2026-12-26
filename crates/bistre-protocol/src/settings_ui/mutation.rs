@@ -3,6 +3,7 @@
 //! Both clickable UI mutations and `/` composer settings verbs route through
 //! [`apply_setting_mutation_in_memory`] so validation and persistence semantics never diverge.
 
+use super::mutation_extra::{apply_extra_app_mutation, apply_extra_ui_pref_mutation};
 use super::schema::{
     ACCENT_PRESET_CHOICES, SettingId, SettingMutation, SettingValue, UiPrefsRecord,
 };
@@ -83,10 +84,10 @@ pub fn apply_setting_mutation_in_memory(
     u: &mut UiPrefsRecord,
     m: &SettingMutation,
 ) -> BistreResult<()> {
-    if apply_ui_pref_mutation(u, m)? {
+    if apply_ui_pref_mutation(u, m)? || apply_extra_ui_pref_mutation(u, m)? {
         return Ok(());
     }
-    if apply_appearance_mutation(s, m)? {
+    if apply_appearance_mutation(s, m)? || apply_extra_app_mutation(s, m)? {
         return Ok(());
     }
     apply_runtime_mutation(s, m)

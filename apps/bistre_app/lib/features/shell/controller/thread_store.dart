@@ -73,7 +73,24 @@ class ThreadStore extends ChangeNotifier {
   EngineThread? activeThread;
   List<EngineNode> nodes = const <EngineNode>[];
   List<EngineTodoItemRecord> activeTodos = const <EngineTodoItemRecord>[];
-  EngineRenderProjection renderProjection = EngineRenderProjection.empty;
+  EngineRenderProjection _renderProjection = EngineRenderProjection.empty;
+  EngineRenderProjection get renderProjection {
+    final proj = _renderProjection;
+    if (proj.threadId.isEmpty) return proj;
+    return proj.threadId == activeThread?.id
+        ? proj
+        : EngineRenderProjection.empty;
+  }
+
+  set renderProjection(EngineRenderProjection proj) {
+    if (proj.threadId.isEmpty && proj.rows.isEmpty) {
+      _renderProjection = EngineRenderProjection.empty;
+      return;
+    }
+    if (activeThread?.id != proj.threadId) return;
+    _renderProjection = proj;
+  }
+
   String? renderProjectionKey;
   int renderProjectionSeq = 0;
   String? unfoldedThreadId;
@@ -213,7 +230,12 @@ class ThreadStore extends ChangeNotifier {
     threads = next.toList(growable: false);
   }
 
-  void commitSnapshot(EngineThread thread, EngineBootSnapshot snap) {
+  void commitSnapshot(
+    EngineThread thread,
+    EngineBootSnapshot snap, {
+    EngineRenderProjection? renderProjection,
+    String? renderProjectionKey,
+  }) {
     commitActiveThread(
       thread: thread,
       nodes: snap.activeNodes,
@@ -222,6 +244,8 @@ class ThreadStore extends ChangeNotifier {
       pinnedContextNodeId: snap.activeContextStartPin,
       checkpoints: snap.activeCheckpoints,
       draft: snap.activeDraft,
+      renderProjection: renderProjection ?? snap.activeRenderProjection,
+      renderProjectionKey: renderProjectionKey,
     );
     _applyThreadExtras(
       pinnedNodeIds: snap.activePinnedNodeIds,
@@ -255,6 +279,7 @@ class ThreadStore extends ChangeNotifier {
         pinnedContextNodeId: snap.contextStartPin,
         checkpoints: snap.checkpoints,
         draft: snap.draft,
+        renderProjection: snap.renderProjection,
       );
     }
     _applyThreadExtras(
@@ -300,7 +325,7 @@ class ThreadStore extends ChangeNotifier {
     }
   }
 
-  /// Atomically commits active-thread nodes, draft, pins, and checkpoints from boot or switch.
+  /// Atomically commits active-thread nodes, projection, draft, pins, and checkpoints.
   void commitActiveThread({
     required EngineThread thread,
     required List<EngineNode> nodes,
@@ -309,9 +334,17 @@ class ThreadStore extends ChangeNotifier {
     required String? pinnedContextNodeId,
     required List<EngineCheckpoint> checkpoints,
     required String? draft,
+    EngineRenderProjection? renderProjection,
+    String? renderProjectionKey,
   }) {
     ensureOpenTab(thread.id);
     activeThread = thread;
+    renderProjectionSeq++;
+    this.renderProjectionKey = renderProjectionKey;
+    _renderProjection =
+        renderProjection != null && renderProjection.threadId == thread.id
+        ? renderProjection
+        : EngineRenderProjection.empty;
     selectedChildIndex.clear();
     branchSelectionVersion++;
     transitions.invalidateBranch();

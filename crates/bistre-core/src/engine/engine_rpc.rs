@@ -84,6 +84,42 @@ fn parse_scoped_approval_payload(raw: &RawValue) -> BistreResult<ToolApprovalRes
 }
 
 #[inline(never)]
+fn split_param_array<'a>(params: &'a RawValue, expected: usize) -> BistreResult<Vec<&'a RawValue>> {
+    let items: Vec<&'a RawValue> =
+        serde_json::from_str(params.get()).map_err(|_| rpc_params_err())?;
+    if items.len() != expected {
+        return Err(rpc_params_err());
+    }
+    Ok(items)
+}
+
+#[inline(never)]
+fn parse_param_at<T: DeserializeOwned>(items: &[&RawValue], idx: usize) -> BistreResult<T> {
+    let raw = items.get(idx).ok_or_else(rpc_params_err)?;
+    serde_json::from_str(raw.get()).map_err(|_| rpc_params_err())
+}
+
+macro_rules! parse_rpc_args {
+    ($params:expr;) => {
+        let (): () = parse_params($params)?;
+    };
+    ($params:expr; $($arg:ident : $ty:ty),+ $(,)?) => {
+        let _rpc_items = split_param_array($params, count_rpc_args!($($arg),+))?;
+        let mut _rpc_idx: usize = 0;
+        $(
+            let $arg: $ty = parse_param_at(&_rpc_items, _rpc_idx)?;
+            _rpc_idx += 1;
+        )+
+        let _ = _rpc_idx;
+    };
+}
+
+macro_rules! count_rpc_args {
+    ($single:ident) => { 1usize };
+    ($first:ident, $($rest:ident),+) => { 1usize + count_rpc_args!($($rest),+) };
+}
+
+#[inline(never)]
 pub(crate) fn to_payload<T: Serialize>(value: &T) -> BistreResult<Box<RawValue>> {
     serde_json::value::to_raw_value(value).map_err(|_| rpc_encode_err())
 }
@@ -136,130 +172,6 @@ async fn finish_rpc_opt_base64(
     to_payload(&fut.await?.map(|b| to_base64(&b)))
 }
 
-struct ExportThreadParams {
-    thread_id: String,
-    format: String,
-    branch_scope: Option<String>,
-    include_thinking: Option<bool>,
-    include_tools: Option<bool>,
-}
-
-impl<'de> serde::Deserialize<'de> for ExportThreadParams {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct ExportVisitor;
-
-        impl<'de> serde::de::Visitor<'de> for ExportVisitor {
-            type Value = ExportThreadParams;
-
-            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str("a 2-element or 5-element export_thread parameter array")
-            }
-
-            fn visit_seq<A: serde::de::SeqAccess<'de>>(
-                self,
-                mut seq: A,
-            ) -> Result<Self::Value, A::Error> {
-                use serde::de::Error as _;
-                let thread_id = seq
-                    .next_element()?
-                    .ok_or_else(|| A::Error::invalid_length(0, &self))?;
-                let format = seq
-                    .next_element()?
-                    .ok_or_else(|| A::Error::invalid_length(1, &self))?;
-                let Some(branch_scope) = seq.next_element::<Option<String>>()? else {
-                    return Ok(ExportThreadParams {
-                        thread_id,
-                        format,
-                        branch_scope: None,
-                        include_thinking: None,
-                        include_tools: None,
-                    });
-                };
-                let include_thinking = seq
-                    .next_element()?
-                    .ok_or_else(|| A::Error::invalid_length(3, &self))?;
-                let include_tools = seq
-                    .next_element()?
-                    .ok_or_else(|| A::Error::invalid_length(4, &self))?;
-                if seq.next_element::<serde::de::IgnoredAny>()?.is_some() {
-                    return Err(A::Error::invalid_length(6, &self));
-                }
-                Ok(ExportThreadParams {
-                    thread_id,
-                    format,
-                    branch_scope,
-                    include_thinking,
-                    include_tools,
-                })
-            }
-        }
-
-        deserializer.deserialize_seq(ExportVisitor)
-    }
-}
-
-struct EnqueueSteeringParams {
-    thread_id: String,
-    content: String,
-    lane: SteeringLane,
-    attachments: Vec<AttachmentInput>,
-    context_items: Vec<bistre_protocol::ResolvedContextItem>,
-}
-
-impl<'de> serde::Deserialize<'de> for EnqueueSteeringParams {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct SteeringVisitor;
-
-        impl<'de> serde::de::Visitor<'de> for SteeringVisitor {
-            type Value = EnqueueSteeringParams;
-
-            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str("a 3-element or 5-element enqueue_steering parameter array")
-            }
-
-            fn visit_seq<A: serde::de::SeqAccess<'de>>(
-                self,
-                mut seq: A,
-            ) -> Result<Self::Value, A::Error> {
-                use serde::de::Error as _;
-                let thread_id = seq
-                    .next_element()?
-                    .ok_or_else(|| A::Error::invalid_length(0, &self))?;
-                let content = seq
-                    .next_element()?
-                    .ok_or_else(|| A::Error::invalid_length(1, &self))?;
-                let lane = seq
-                    .next_element()?
-                    .ok_or_else(|| A::Error::invalid_length(2, &self))?;
-                let Some(attachments) = seq.next_element::<Vec<AttachmentInput>>()? else {
-                    return Ok(EnqueueSteeringParams {
-                        thread_id,
-                        content,
-                        lane,
-                        attachments: Vec::new(),
-                        context_items: Vec::new(),
-                    });
-                };
-                let context_items = seq
-                    .next_element()?
-                    .ok_or_else(|| A::Error::invalid_length(4, &self))?;
-                if seq.next_element::<serde::de::IgnoredAny>()?.is_some() {
-                    return Err(A::Error::invalid_length(6, &self));
-                }
-                Ok(EnqueueSteeringParams {
-                    thread_id,
-                    content,
-                    lane,
-                    attachments,
-                    context_items,
-                })
-            }
-        }
-
-        deserializer.deserialize_seq(SteeringVisitor)
-    }
-}
-
 pub async fn dispatch_engine_rpc(
     engine: &dyn EngineClient,
     method: &str,
@@ -272,13 +184,30 @@ fn dispatch_export_thread<'a>(
     engine: &'a dyn EngineClient,
     params: &RawValue,
 ) -> BistreResult<RpcBoxFuture<'a>> {
-    let p: ExportThreadParams = parse_params(params)?;
+    let items: Vec<&RawValue> = serde_json::from_str(params.get()).map_err(|_| rpc_params_err())?;
+    let (thread_id, format, branch_scope, include_thinking, include_tools) = match items.len() {
+        5 => (
+            parse_param_at(&items, 0)?,
+            parse_param_at(&items, 1)?,
+            parse_param_at(&items, 2)?,
+            parse_param_at(&items, 3)?,
+            parse_param_at(&items, 4)?,
+        ),
+        2 => (
+            parse_param_at(&items, 0)?,
+            parse_param_at(&items, 1)?,
+            None,
+            None,
+            None,
+        ),
+        _ => return Err(rpc_params_err()),
+    };
     Ok(finish_rpc(engine.export_thread(
-        p.thread_id,
-        p.format,
-        p.branch_scope,
-        p.include_thinking,
-        p.include_tools,
+        thread_id,
+        format,
+        branch_scope,
+        include_thinking,
+        include_tools,
     )))
 }
 
@@ -286,13 +215,30 @@ fn dispatch_enqueue_steering<'a>(
     engine: &'a dyn EngineClient,
     params: &RawValue,
 ) -> BistreResult<RpcBoxFuture<'a>> {
-    let p: EnqueueSteeringParams = parse_params(params)?;
+    let items: Vec<&RawValue> = serde_json::from_str(params.get()).map_err(|_| rpc_params_err())?;
+    let (thread_id, content, lane, attachments, context_items) = match items.len() {
+        5 => (
+            parse_param_at(&items, 0)?,
+            parse_param_at(&items, 1)?,
+            parse_param_at(&items, 2)?,
+            parse_param_at(&items, 3)?,
+            parse_param_at(&items, 4)?,
+        ),
+        3 => (
+            parse_param_at(&items, 0)?,
+            parse_param_at(&items, 1)?,
+            parse_param_at(&items, 2)?,
+            Vec::new(),
+            Vec::new(),
+        ),
+        _ => return Err(rpc_params_err()),
+    };
     Ok(finish_rpc(engine.enqueue_steering(
-        p.thread_id,
-        p.content,
-        p.lane,
-        p.attachments,
-        p.context_items,
+        thread_id,
+        content,
+        lane,
+        attachments,
+        context_items,
     )))
 }
 
@@ -300,7 +246,7 @@ fn dispatch_synthesize_speech<'a>(
     engine: &'a dyn EngineClient,
     params: &RawValue,
 ) -> BistreResult<RpcBoxFuture<'a>> {
-    let (p, m, t, v): (String, String, String, Option<String>) = parse_params(params)?;
+    parse_rpc_args!(params; p: String, m: String, t: String, v: Option<String>);
     Ok(Box::pin(finish_rpc_base64(
         engine.synthesize_speech(p, m, t, v),
     )))
@@ -310,7 +256,7 @@ fn dispatch_get_checkpoint_blob<'a>(
     engine: &'a dyn EngineClient,
     params: &RawValue,
 ) -> BistreResult<RpcBoxFuture<'a>> {
-    let (id,): (String,) = parse_params(params)?;
+    parse_rpc_args!(params; id: String);
     Ok(Box::pin(finish_rpc_opt_base64(
         engine.get_checkpoint_blob(id),
     )))
@@ -320,7 +266,7 @@ fn dispatch_transcribe_dictation_audio<'a>(
     engine: &'a dyn EngineClient,
     params: &RawValue,
 ) -> BistreResult<RpcBoxFuture<'a>> {
-    let (b64,): (String,) = parse_params(params)?;
+    parse_rpc_args!(params; b64: String);
     let bytes = from_base64(&b64)?;
     Ok(finish_rpc(engine.transcribe_dictation_audio(bytes)))
 }
@@ -329,8 +275,12 @@ fn dispatch_respond_tool_approval_scoped<'a>(
     engine: &'a dyn EngineClient,
     params: &RawValue,
 ) -> BistreResult<RpcBoxFuture<'a>> {
-    let (t, r, c, raw): (String, String, String, Box<RawValue>) = parse_params(params)?;
-    let resp = parse_scoped_approval_payload(&raw)?;
+    let items = split_param_array(params, 4)?;
+    let t: String = parse_param_at(&items, 0)?;
+    let r: String = parse_param_at(&items, 1)?;
+    let c: String = parse_param_at(&items, 2)?;
+    let raw = items.get(3).ok_or_else(rpc_params_err)?;
+    let resp = parse_scoped_approval_payload(raw)?;
     Ok(finish_rpc(engine.respond_tool_approval(t, r, c, resp)))
 }
 
@@ -355,7 +305,7 @@ macro_rules! rpc_handler_table {
             $((
                 stringify!($name),
                 |engine, params| {
-                    let ($($arg,)*): ($($ty,)*) = parse_params(params)?;
+                    parse_rpc_args!(params; $($arg : $ty),*);
                     Ok(finish_rpc(engine.$name($($arg),*)))
                 },
             ),)*

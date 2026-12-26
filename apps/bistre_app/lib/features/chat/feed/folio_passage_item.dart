@@ -39,6 +39,7 @@ class PassageItem extends StatefulWidget {
   const PassageItem({
     super.key,
     required this.node,
+    this.displayContent,
     this.contextChips = const <EngineContextChip>[],
     required this.onOpenAttachment,
     this.attachmentPath,
@@ -88,6 +89,7 @@ class PassageItem extends StatefulWidget {
   });
 
   final EngineNode node;
+  final String? displayContent;
   final List<EngineContextChip> contextChips;
   final ValueChanged<EngineNodeAttachment> onOpenAttachment;
   final String Function(EngineNodeAttachment)? attachmentPath;
@@ -180,12 +182,15 @@ class _PassageItemState extends State<PassageItem>
 
   static void _noopLink(String _) {}
 
-  String get _displayContent => widget.node.role == 'assistant'
-      ? widget.node.content
-      : splitLegacyContextPrefix(widget.node.content).cleanText;
+  String get _displayContent =>
+      widget.displayContent ??
+      (widget.node.role == 'assistant'
+          ? widget.node.content
+          : splitLegacyContextPrefix(widget.node.content).cleanText);
 
   List<EngineContextChip> get _effectiveContextChips {
     if (widget.node.role == 'assistant') return const <EngineContextChip>[];
+    if (widget.displayContent != null) return widget.contextChips;
     if (widget.contextChips.isNotEmpty) return widget.contextChips;
     if (widget.node.contextChips.isNotEmpty) return widget.node.contextChips;
     return splitLegacyContextPrefix(widget.node.content).chips;
@@ -418,7 +423,7 @@ class _PassageItemState extends State<PassageItem>
       child: FocusableActionDetector(
         onShowFocusHighlight: (v) => setState(() => _focused = v),
         child: ContextMenuRegion(
-          entries: editing
+          entriesBuilder: () => editing
               ? const <ContextMenuEntry>[]
               : buildPassageMenuEntries(
                   w: widget,
@@ -660,7 +665,7 @@ class _PassageItemState extends State<PassageItem>
   ) {
     if ((isAssistant && !widget.prefs.collapseLongMessages) ||
         editing ||
-        widget.node.content.length <= kLongMessageChars) {
+        _displayContent.length <= kLongMessageChars) {
       return message;
     }
     final height = MediaQuery.textScalerOf(context)

@@ -15,7 +15,6 @@ import '../../shell/controller/folio_controller.dart';
 import '../../shell/screen/folio_shell_overlays.dart' show ListenableSelector;
 import '../../subagents/subagent_overlay_coordinator.dart'
     show SubagentActionsScope;
-import '../composer/composer_context_mentions.dart';
 import '../markdown/code_wrap_scope.dart';
 import '../overlays/floating_voice_pill.dart';
 import '../overlays/message_nav_rail.dart';
@@ -60,6 +59,7 @@ class FolioMessageFeed extends StatefulWidget {
 
 class _FolioMessageFeedState extends State<FolioMessageFeed> {
   static const Duration _kNavRailScrollCooldown = Duration(seconds: 5);
+  static const Duration _kNavRailCooldownTick = Duration(milliseconds: 500);
 
   final _scrollController = ScrollController();
   final _codeWrapOverrides = CodeWrapOverrides();
@@ -69,8 +69,11 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   ]);
   bool _autoFollow = true,
       _liveScrollScheduled = false,
+      _autoFollowOnlyIfBelowMax = true,
       _programmaticScroll = false,
       _jumpingToLatest = false,
+      _pendingBottomAnchor = false,
+      _anchoringThread = false,
       _navRailHovering = false,
       _navRailFocused = false,
       _wasStreaming = false;
@@ -78,27 +81,41 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
       _navRailScrollActive = ValueNotifier<bool>(false),
       _completionNotice = ValueNotifier<bool>(false);
   Timer? _navRailHideTimer, _wheelIdleTimer;
+  Duration _navRailRemaining = Duration.zero;
   double? _lastViewport, _lastMaxExtent;
-  late int _lastNodeCount, _lastStreamLen;
-  String? _lastHeadId, _lastTailId, _lastThreadId;
+  late int _lastRowCount, _lastStreamLen;
+  String? _lastHeadKey, _lastTailKey, _lastThreadId;
 
-  void _syncPosition(List<EngineNode> visibleNodes, int streamLen) {
-    _lastNodeCount = visibleNodes.length;
-    _lastHeadId = visibleNodes.firstOrNull?.id;
-    _lastTailId = visibleNodes.lastOrNull?.id;
+  EngineRenderProjection _matchingProjection(FolioController ctrl) {
+    final tid = ctrl.activeThread?.id;
+    final proj = ctrl.renderProjection;
+    return tid != null && proj.threadId == tid
+        ? proj
+        : EngineRenderProjection.empty;
+  }
+
+  void _syncPosition(List<EngineRenderRow> rows, int streamLen) {
+    _lastRowCount = rows.length;
+    _lastHeadKey = rows.firstOrNull?.key;
+    _lastTailKey = rows.lastOrNull?.key;
     _lastStreamLen = streamLen;
   }
 
   @override
   void initState() {
     super.initState();
-    _syncPosition(widget.controller.visibleBranchNodes, _liveSize());
+    final proj = _matchingProjection(widget.controller);
+    _syncPosition(proj.rows, _liveSize());
     _lastThreadId = widget.controller.activeThread?.id;
     widget.controller.stores.feedUpdates.addListener(_onControllerUpdated);
     widget.controller.liveTurn.addListener(_onLiveTurnGrew);
     widget.controller.revealRequest.addListener(_onRevealRequested);
     _scrollController.addListener(_onScrollPositionChanged);
-    if (widget.controller.visibleBranchNodes.isNotEmpty) _anchorAtBottom();
+    if (proj.rows.isNotEmpty) {
+      _anchorAtBottom();
+    } else if (_lastThreadId != null) {
+      _pendingBottomAnchor = true;
+    }
   }
 
   @override
@@ -130,21 +147,35 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   void _cancelNavRailHideTimer() {
     _navRailHideTimer?.cancel();
     _navRailHideTimer = null;
+    _navRailRemaining = Duration.zero;
   }
 
-  /// Shows the message nav rail in `while_scrolling` mode and schedules auto-hide after 5 s
-  /// of scroll inactivity (paused while hovered or focused).
+  void _onNavRailCooldownTick(Timer timer) {
+    if (!mounted || _navRailHovering || _navRailFocused) {
+      _cancelNavRailHideTimer();
+      return;
+    }
+    _navRailRemaining -= _kNavRailCooldownTick;
+    if (_navRailRemaining <= Duration.zero) {
+      _cancelNavRailHideTimer();
+      _navRailScrollActive.value = false;
+    }
+  }
+
+  /// Shows the message nav rail in `while_scrolling` mode and extends its 5 s
+  /// inactivity deadline in O(1) without cancelling/recreating timers per delta.
   void _bumpNavRailScrollCooldown() {
     if (widget.controller.messageNavVisibility != 'while_scrolling') return;
     _navRailScrollActive.value = true;
-    _cancelNavRailHideTimer();
-    if (_navRailHovering || _navRailFocused) return;
-    _navRailHideTimer = Timer(_kNavRailScrollCooldown, () {
-      _navRailHideTimer = null;
-      if (mounted && !_navRailHovering && !_navRailFocused) {
-        _navRailScrollActive.value = false;
-      }
-    });
+    if (_navRailHovering || _navRailFocused) {
+      _cancelNavRailHideTimer();
+      return;
+    }
+    _navRailRemaining = _kNavRailScrollCooldown;
+    _navRailHideTimer ??= Timer.periodic(
+      _kNavRailCooldownTick,
+      _onNavRailCooldownTick,
+    );
   }
 
   void _setNavRailHeld({bool? hovering, bool? focused}) {
@@ -157,8 +188,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     }
   }
 
-  void _interruptAutoFollow() =>
-      _autoFollow = _jumpingToLatest = _programmaticScroll = false;
+  void _interruptAutoFollow() => _autoFollow = _jumpingToLatest =
+      _programmaticScroll = _pendingBottomAnchor = _anchoringThread = false;
 
   void _onScrollFrame(void Function(ScrollPosition pos) fn) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -169,10 +200,17 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   }
 
   void _scheduleAutoFollowJump({bool onlyIfBelowMax = false}) {
-    if (_liveScrollScheduled) return;
+    if (!_autoFollow || _jumpingToLatest) return;
+    if (_liveScrollScheduled) {
+      _autoFollowOnlyIfBelowMax = _autoFollowOnlyIfBelowMax && onlyIfBelowMax;
+      return;
+    }
     _liveScrollScheduled = true;
+    _autoFollowOnlyIfBelowMax = onlyIfBelowMax;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      final requireBelowMax = _autoFollowOnlyIfBelowMax;
       _liveScrollScheduled = false;
+      _autoFollowOnlyIfBelowMax = true;
       if (!mounted ||
           !_autoFollow ||
           _jumpingToLatest ||
@@ -180,17 +218,28 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
         return;
       }
       final pos = _scrollController.position;
-      if (!onlyIfBelowMax || pos.pixels < pos.maxScrollExtent) {
+      final gap = pos.maxScrollExtent - pos.pixels;
+      if (!requireBelowMax || gap > 0.5) {
         _jumpProgrammatically(pos.maxScrollExtent);
       }
     });
   }
 
-  void _anchorAtBottom([int attempts = 3]) => _onScrollFrame((pos) {
-    if (!_autoFollow) return;
-    _jumpProgrammatically(pos.maxScrollExtent);
-    if (attempts > 1) _anchorAtBottom(attempts - 1);
-  });
+  void _anchorAtBottom([int attempts = 3]) {
+    _anchoringThread = true;
+    _onScrollFrame((pos) {
+      if (!_autoFollow) {
+        _anchoringThread = false;
+        return;
+      }
+      _jumpProgrammatically(pos.maxScrollExtent);
+      if (attempts > 1) {
+        _anchorAtBottom(attempts - 1);
+      } else {
+        _anchoringThread = false;
+      }
+    });
+  }
 
   int _liveSize() {
     final turn = widget.controller.liveTurn.value;
@@ -211,7 +260,6 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     if (!grew ||
         !widget.controller.uiPrefs.followWhileStreaming ||
         !_autoFollow ||
-        _liveScrollScheduled ||
         _jumpingToLatest) {
       return;
     }
@@ -221,9 +269,11 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   void _onControllerUpdated() {
     final ctrl = widget.controller,
         threadId = ctrl.activeThread?.id,
-        visibleNodes = ctrl.visibleBranchNodes,
-        visibleCount = visibleNodes.length,
-        tailId = visibleNodes.lastOrNull?.id,
+        proj = _matchingProjection(ctrl),
+        rows = proj.rows,
+        rowCount = rows.length,
+        headKey = rows.firstOrNull?.key,
+        tailKey = rows.lastOrNull?.key,
         streamLen = _liveSize();
 
     final streaming = ctrl.isStreaming;
@@ -232,26 +282,39 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
 
     if (threadId != _lastThreadId) {
       _lastThreadId = threadId;
-      _syncPosition(visibleNodes, streamLen);
+      _syncPosition(rows, streamLen);
       _autoFollow = true;
       _completionNotice.value = _navRailScrollActive.value = false;
       _cancelNavRailHideTimer();
       _codeWrapOverrides.clear();
-      _anchorAtBottom();
+      if (threadId != null && rowCount > 0) {
+        _pendingBottomAnchor = false;
+        _anchorAtBottom();
+      } else {
+        _pendingBottomAnchor = threadId != null;
+      }
+      return;
+    }
+    if (_pendingBottomAnchor &&
+        threadId != null &&
+        (rowCount > 0 || streaming)) {
+      _pendingBottomAnchor = false;
+      _syncPosition(rows, streamLen);
+      if (_autoFollow) _anchorAtBottom();
       return;
     }
     final prepended =
-        visibleCount > _lastNodeCount &&
-        _lastNodeCount > 0 &&
-        tailId == _lastTailId &&
-        visibleNodes.firstOrNull?.id != _lastHeadId;
+        rowCount > _lastRowCount &&
+        _lastRowCount > 0 &&
+        tailKey == _lastTailKey &&
+        headKey != _lastHeadKey;
     final grew =
-        (visibleCount > _lastNodeCount && tailId != _lastTailId) ||
+        (rowCount > _lastRowCount && tailKey != _lastTailKey) ||
         (streamLen > _lastStreamLen && ctrl.uiPrefs.followWhileStreaming);
-    _syncPosition(visibleNodes, streamLen);
+    _syncPosition(rows, streamLen);
     if (prepended) {
       // Preserve viewport anchor delta when history prepends above the reader.
-      _autoFollow = false;
+      _autoFollow = _pendingBottomAnchor = _anchoringThread = false;
       if (_scrollController.hasClients) {
         final pos0 = _scrollController.position,
             prevMax = pos0.maxScrollExtent,
@@ -285,13 +348,19 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     final shrank =
         _lastViewport != null && m.viewportDimension < _lastViewport!;
     final grew =
+        !_programmaticScroll &&
         _lastMaxExtent != null &&
         m.maxScrollExtent > _lastMaxExtent! + 0.5 &&
-        widget.controller.isStreaming &&
-        widget.controller.uiPrefs.followWhileStreaming;
+        (_anchoringThread ||
+            (widget.controller.isStreaming &&
+                widget.controller.uiPrefs.followWhileStreaming));
     _lastViewport = m.viewportDimension;
     _lastMaxExtent = m.maxScrollExtent;
-    if ((shrank || grew) && _autoFollow) _scheduleAutoFollowJump();
+    if (shrank && _autoFollow) {
+      _scheduleAutoFollowJump();
+    } else if (grew && _autoFollow && m.maxScrollExtent - m.pixels > 0.5) {
+      _scheduleAutoFollowJump(onlyIfBelowMax: true);
+    }
     return false;
   }
 
@@ -425,7 +494,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   void _onRevealRequested() {
     final nodeId = widget.controller.revealRequest.value;
     if (nodeId == null) return;
-    final rows = widget.controller.renderProjection.rows;
+    final rows = _matchingProjection(widget.controller).rows;
     final rowIdx = rows.indexWhere((r) => r.matchesNodeId(nodeId));
     if (rowIdx < 0) return;
     setState(() {
@@ -446,7 +515,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
       unawaited(Scrollable.ensureVisible(target, alignment: 0.1));
       return;
     }
-    final total = widget.controller.renderProjection.rows.length;
+    final total = _matchingProjection(widget.controller).rows.length;
     final frac = total <= 1 ? 0.0 : (rowIndex / (total - 1)).clamp(0.0, 1.0);
     _jumpProgrammatically(frac * pos.maxScrollExtent);
     if (attempts > 1) _revealIndex(rowIndex, attempts - 1);
@@ -490,7 +559,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
         final whileScrolling = ctrl.messageNavVisibility == 'while_scrolling';
         return MessageNavRail(
           nodes: visibleNodes,
-          renderRows: ctrl.renderProjection.rows,
+          renderRows: _matchingProjection(ctrl).rows,
           visible:
               ctrl.messageNavVisibility == 'always' ||
               (whileScrolling && railScrollActive),
@@ -610,8 +679,9 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
-    final visibleNodes = ctrl.visibleBranchNodes;
-    if (visibleNodes.isEmpty && !ctrl.isStreaming) {
+    final proj = _matchingProjection(ctrl);
+    final rows = proj.rows;
+    if (rows.isEmpty && ctrl.visibleBranchNodes.isEmpty && !ctrl.isStreaming) {
       // Only messages are selectable; clicks on the empty page select nothing.
       return SelectionContainer.disabled(
         child: buildFolioWelcomeDesk(
@@ -622,12 +692,6 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
       );
     }
 
-    final proj = ctrl.renderProjection;
-    final rows = proj.rows;
-    final nodesById = <String, EngineNode>{
-      ...ctrl.unfoldedNodesById,
-      for (final n in visibleNodes) n.id: n,
-    };
     final hasStreamingRow = rows.any((r) => r.kind == 'streaming_turn');
     final itemCount =
         rows.length + (ctrl.isStreaming && !hasStreamingRow ? 1 : 0);
@@ -648,15 +712,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             final rowId = row?.id ?? '__streaming_turn__';
             return KeyedSubtree(
               key: ValueKey<String>(rowId),
-              child: _buildRenderRow(
-                ctx,
-                l10n,
-                ctrl,
-                proj,
-                nodesById,
-                itemCount,
-                i,
-              ),
+              child: _buildRenderRow(ctx, l10n, ctrl, proj, itemCount, i),
             );
           },
         ),
@@ -672,7 +728,6 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     BistreLocalizationController l10n,
     FolioController ctrl,
     EngineRenderProjection proj,
-    Map<String, EngineNode> nodesById,
     int itemCount,
     int index,
   ) {
@@ -780,33 +835,30 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
         ),
       );
     }
-    final node = row.nodeId != null ? nodesById[row.nodeId!] : null;
-    if (node == null) return const SizedBox.shrink();
     if (row.kind == 'compaction_summary') {
-      return col(CompactionSummaryCard(node: node));
+      return col(CompactionSummaryCard(content: row.body));
     }
     if (row.kind == 'goal_check_note') return col(const GoalCheckNote());
+    final node = row.toEngineNode(proj.threadId);
     if (row.kind == 'background_task_wakeup') {
       return col(BackgroundTaskWakeupNote(node: node));
     }
     final id = node.id,
         idle = !ctrl.isStreaming,
-        isAst = row.kind == 'assistant_turn' || node.role == 'assistant',
-        legacySplit = !isAst
-            ? splitLegacyContextPrefix(node.content)
-            : (chips: const <EngineContextChip>[], cleanText: node.content),
-        text = legacySplit.cleanText,
-        contextChips = !isAst
-            ? (row.contextChips.isNotEmpty
-                  ? row.contextChips
-                  : (node.contextChips.isNotEmpty
-                        ? node.contextChips
-                        : legacySplit.chips))
-            : const <EngineContextChip>[],
+        isAst = row.kind == 'assistant_turn' || row.role == 'assistant',
+        text = row.body,
+        contextChips = !isAst ? row.contextChips : const <EngineContextChip>[],
         astIdle = isAst && idle,
         hasBody = text.trim().isNotEmpty,
-        branchInfo = ctrl.branchInfoFor(node),
-        isPinnedStart = ctrl.pinnedContextNodeId == id,
+        pager = row.branchPager,
+        branchInfo = pager == null
+            ? null
+            : BranchSlotInfo(
+                parentKey: pager.parentKey,
+                index: pager.index,
+                total: pager.total,
+              ),
+        isPinnedStart = row.style.isPinnedContextStart,
         saveTitle = l10n.t(L10nKey.chatCodeSave);
     VoidCallback? when(bool c, Future<void> Function() fn) =>
         c ? () => unawaited(fn()) : null;
@@ -825,6 +877,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
               SearchHighlightScope.maybeWrap(spec: spec, child: child!),
           child: PassageItem(
             node: node,
+            displayContent: text,
             contextChips: contextChips,
             onOpenAttachment: ctrl.openSentAttachment,
             attachmentPath: ctrl.sentAttachmentPath,
@@ -836,7 +889,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             prefs: ctrl.uiPrefs,
             isPinnedContextStart: isPinnedStart,
             branchInfo: branchInfo,
-            showBottomDivider: index + 1 < itemCount && isAst,
+            showBottomDivider: row.style.showBottomDivider,
             reduceMotionOverride: ctrl.reduceMotionOverride,
             // No hover on touch phones: the newest turns show their actions; desktop uses hover/focus reveal.
             showActionsAtRest:
@@ -859,7 +912,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             onReply: () => widget.onReplyToPassage(text),
             onQuoteThinking: widget.onReplyToPassage,
             onToggleContextPin: whenIdle(() => ctrl.toggleContextStartPin(id)),
-            isPinnedReply: ctrl.isNodePinned(id),
+            isPinnedReply: row.style.isPinnedReply,
             onTogglePinReply: () => unawaited(ctrl.togglePinNode(id)),
             onInspectTurnDetails: () => ctrl.openTurnDetails(node),
             onTranslate: when(
@@ -872,13 +925,13 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             onRewindCheckpoint: rewindCp,
             speakingNodeIdListenable: ctrl.speakingNodeIdNotifier,
             onSpeak: when(isAst, () => ctrl.speakAssistantMessage(id, text)),
-            onEditResend: node.role == 'user' && idle
+            onEditResend: row.role == 'user' && idle
                 ? (e) => ctrl.editUserMessageAndResend(id, e)
                 : null,
             onEditReply: astIdle
                 ? (e) => ctrl.editReplyAsNewVersion(id, e)
                 : null,
-            isExcluded: ctrl.isExcluded(id),
+            isExcluded: row.style.isExcluded,
             onToggleExcluded: whenIdle(() => ctrl.toggleNodeExcluded(id)),
             controller: ctrl,
             onRegenerate: whenIdle(
@@ -894,7 +947,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                   )
                 : null,
             onContinue: when(
-              astIdle && node.isIncomplete,
+              astIdle && row.style.isIncomplete,
               () => ctrl.continueTurn(node),
             ),
             onDelete: whenIdle(() => ctrl.deleteMessageNode(id)),

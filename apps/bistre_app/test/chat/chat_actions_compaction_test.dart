@@ -114,8 +114,11 @@ void main() {
         ('Porto, then Braga.', reply.id, reply.parentId),
       );
 
-      await s.controller.saveUiPrefs(
-        s.controller.uiPrefs.copyWith(confirmBeforeRegenerating: true),
+      await s.controller.applySettingMutation(
+        const EngineSettingMutation.boolValue(
+          'confirm_before_regenerating',
+          true,
+        ),
         quiet: true,
       );
       await _settle(t);

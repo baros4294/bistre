@@ -33,6 +33,7 @@ bistre-ipc-client.workspace = true
 [dev-dependencies]
 bistre-crypto.workspace = true
 tempfile.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.22"

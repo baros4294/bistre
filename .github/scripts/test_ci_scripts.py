@@ -1561,6 +1561,152 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             self.assertEqual(fb_data["effective_delta_threshold_ms"], 150)
             self.assertEqual(fb_data["coloredbox_delta_ms"], 150)
 
+    def test_emulator_perf_parses_meminfo_categories_and_coloredbox_idle_pss_delta(self) -> None:
+        import zipfile
+
+        script = SCRIPTS_DIR / "run-android-emulator-perf.sh"
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            sdk_root = root / "android-sdk"
+            avd_home = root / "avd"
+            state_file = root / "adb_state.json"
+            state_file.write_text(json.dumps({"cb_mem": 0, "app_mem": 0}), encoding="utf-8")
+            baseline_apk = root / "coloredbox-floor-x86_64-release.apk"
+            app_apk = root / "app-x86_64-release.apk"
+            for apk_file in (baseline_apk, app_apk):
+                with zipfile.ZipFile(apk_file, "w") as zf:
+                    zf.writestr("assets/dexopt/baseline.prof", b"stub-prof")
+
+            (sdk_root / "system-images/android-35/default/x86_64").mkdir(parents=True)
+            sdkmanager = sdk_root / "cmdline-tools/latest/bin/sdkmanager"
+            avdmanager = sdk_root / "cmdline-tools/latest/bin/avdmanager"
+            emulator = sdk_root / "emulator/emulator"
+            adb = sdk_root / "platform-tools/adb"
+            for tool in (sdkmanager, avdmanager, emulator, adb):
+                tool.parent.mkdir(parents=True, exist_ok=True)
+
+            sdkmanager.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+            avdmanager.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                "mkdir -p \"${ANDROID_AVD_HOME}\"\n"
+                "printf 'avd.ini.encoding=UTF-8\\n' > \"${ANDROID_AVD_HOME}/bistre_ci_perf.ini\"\n",
+                encoding="utf-8",
+            )
+            emulator.write_text("#!/usr/bin/env bash\nexec sleep 30\n", encoding="utf-8")
+            adb.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json, pathlib, sys\n"
+                f"state_p = pathlib.Path({str(state_file)!r})\n"
+                "args = sys.argv[1:]\n"
+                "state = json.loads(state_p.read_text(encoding='utf-8'))\n"
+                "if args[:3] == ['shell', 'getprop', 'sys.boot_completed']:\n"
+                "    print('1')\n"
+                "elif args[:3] == ['shell', 'getprop', 'dev.bootcomplete']:\n"
+                "    print('1')\n"
+                "elif args[:3] == ['shell', 'am', 'start']:\n"
+                "    print('Status: ok')\n"
+                "    print('LaunchState: COLD')\n"
+                "    print('TotalTime: 900' if 'coloredbox_floor' in args[-1] else 'TotalTime: 960')\n"
+                "elif args == ['logcat', '-d']:\n"
+                "    print('12-25 08:09:09.590  1234  1256 I BistrePerf: [BISTRE_PERF] phase=process_start epoch_ms=100000')\n"
+                "    print('12-25 08:09:10.041  1234  1256 I flutter : [BISTRE_PERF] phase=first_frame epoch_ms=100451 first_frame_ms=220')\n"
+                "    print('12-25 08:09:10.500   567   612 I ActivityTaskManager: Displayed dev.bistre.app/dev.bistre.bistre_app.MainActivity: +960ms')\n"
+                "elif args[:3] == ['shell', 'dumpsys', 'meminfo']:\n"
+                "    is_floor = len(args) >= 4 and args[3] == 'dev.bistre.coloredbox_floor'\n"
+                "    if is_floor:\n"
+                "        idx = state['cb_mem']\n"
+                "        state['cb_mem'] = idx + 1\n"
+                "        off = [0, 100, -100][idx % 3]\n"
+                "        nh, dh, st, so, apk, dex, egl, gl, gr, tot = 9000+off, 2500+off, 320, 8000, 3000, 1800, 11000, 7000, 18000, 52000+off\n"
+                "    else:\n"
+                "        idx = state['app_mem']\n"
+                "        state['app_mem'] = idx + 1\n"
+                "        off = [200, 0, -200][idx % 3]\n"
+                "        nh, dh, st, so, apk, dex, egl, gl, gr, tot = 16000+off, 3600+off, 512, 12000, 5400, 3100, 11200, 7200, 18400, 68000+off\n"
+                "    state_p.write_text(json.dumps(state), encoding='utf-8')\n"
+                "    pkg = args[3] if len(args) >= 4 else 'dev.bistre.app'\n"
+                "    print(f'** MEMINFO in pid 1234 [{pkg}] **')\n"
+                "    print(f'  Native Heap    {nh}    {nh}        0        0    {nh}')\n"
+                "    print(f'  Dalvik Heap     {dh}     {dh}        0        0     {dh}')\n"
+                "    print(f'        Stack      {st}      {st}        0        0      {st}')\n"
+                "    print(f'     .so mmap    {so}     1000    10000        0    20000')\n"
+                "    print(f'    .apk mmap     {apk}        0     5000        0     9000')\n"
+                "    print(f'    .dex mmap     {dex}      100     2800        0     6000')\n"
+                "    print(f'   EGL mtrack    {egl}    {egl}        0        0    {egl}')\n"
+                "    print(f'    GL mtrack     {gl}     {gl}        0        0     {gl}')\n"
+                "    print(f'        TOTAL    {tot}    40000    18000        0   100000')\n"
+                "    print('')\n"
+                "    print(' App Summary')\n"
+                "    print(f'         Native Heap:    {nh}')\n"
+                "    print(f'            Graphics:    {gr}')\n"
+                "    print(f'               Stack:      {st}')\n"
+                "    print(f'           TOTAL PSS:    {tot}            TOTAL RSS:   100000')\n",
+                encoding="utf-8",
+            )
+            for tool in (sdkmanager, avdmanager, emulator, adb):
+                os.chmod(tool, stat.S_IRWXU)
+
+            json_out = root / "meminfo.json"
+            summary_out = root / "meminfo.md"
+            env = {
+                **os.environ,
+                "ANDROID_HOME": str(sdk_root),
+                "ANDROID_SDK_ROOT": str(sdk_root),
+                "ANDROID_USER_HOME": str(root / "dot-android"),
+                "ANDROID_AVD_HOME": str(avd_home),
+                "ANDROID_PERF_RUNS": "3",
+                "ANDROID_PERF_SETTLE_S": "0",
+                "ANDROID_COLOREDBOX_FLOOR_APK": str(baseline_apk),
+                "ANDROID_PERF_JSON_OUT": str(json_out),
+                "ANDROID_PERF_SUMMARY_OUT": str(summary_out),
+            }
+            proc = subprocess.run(
+                ["bash", str(script), str(app_apk)],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            data = json.loads(json_out.read_text(encoding="utf-8"))
+            self.assertEqual(data["idle_pss_breakdown_median_kb"]["native_heap_kb"], 16000)
+            self.assertEqual(data["idle_pss_breakdown_median_kb"]["dalvik_heap_kb"], 3600)
+            self.assertEqual(data["idle_pss_breakdown_median_kb"]["graphics_egl_gl_kb"], 18400)
+            self.assertEqual(data["idle_pss_breakdown_median_kb"]["so_mmap_kb"], 12000)
+            self.assertEqual(data["idle_pss_breakdown_median_kb"]["dex_oat_mmap_kb"], 3100)
+            self.assertEqual(data["idle_pss_breakdown_median_kb"]["stack_kb"], 512)
+            self.assertEqual(data["idle_pss_breakdown_median_kb"]["total_pss_kb"], 68000)
+            self.assertEqual(
+                data["coloredbox_idle_pss_breakdown_median_kb"]["native_heap_kb"], 9000
+            )
+            self.assertEqual(
+                data["coloredbox_idle_pss_breakdown_median_kb"]["graphics_egl_gl_kb"], 18000
+            )
+            self.assertEqual(data["coloredbox_idle_pss_floor_kb"], 52000)
+            self.assertEqual(data["coloredbox_idle_pss_delta_kb"], 16000)
+            self.assertEqual(data["coloredbox_idle_pss_runs_kb"], [52000, 52100, 51900])
+            self.assertIn("idle_pss_breakdown: Native Heap=16000KB (15.6MiB)", proc.stdout)
+            self.assertIn("Graphics/EGL/GL=18400KB (18.0MiB)", proc.stdout)
+            self.assertIn(
+                "coloredbox_idle_pss_floor=52000KB/51MiB bistre_over_floor_delta=+16000KB/+15.62MiB",
+                proc.stdout,
+            )
+            self.assertIn(
+                "coloredbox_idle_pss_breakdown: Native Heap=9000KB (8.8MiB)", proc.stdout
+            )
+            summary_text = summary_out.read_text(encoding="utf-8")
+            self.assertIn(
+                "| `Native Heap` | `16000` | `15.6` | `9000` | `+7000` |", summary_text
+            )
+            self.assertIn(
+                "| `Graphics/EGL/GL` | `18400` | `18.0` | `18000` | `+400` |", summary_text
+            )
+            self.assertIn(
+                "ColoredBox idle PSS floor (median of 3):** `52000 KB` / `51 MiB`", summary_text
+            )
+
     def test_android_meminfo_parser_extracts_categories_and_medians(self) -> None:
         if str(SCRIPTS_DIR) not in sys.path:
             sys.path.insert(0, str(SCRIPTS_DIR))

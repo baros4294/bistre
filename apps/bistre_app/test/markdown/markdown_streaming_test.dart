@@ -1,4 +1,5 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/bridge/display_frame.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
@@ -12,12 +13,14 @@ import 'package:bistre_app/features/chat/markdown/markdown_code_card.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/math_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/mermaid_canvas_view.dart';
+import 'package:bistre_app/features/chat/markdown/streaming_markdown_fallback.dart';
 import 'package:bistre_app/features/chat/markdown/streaming_markdown_tracker.dart';
 import 'package:bistre_app/features/chat/markdown/svg_preview_painter.dart';
 import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -816,6 +819,89 @@ fn main() {
       } finally {
         sem.dispose();
       }
+    },
+  );
+
+  test('DartStreamFallback commits completed blocks incrementally and bounds tail slices', () {
+    final fallback = DartStreamFallback();
+    final blocks = <DisplayBlock>[];
+
+    fallback.pushDelta('First paragraph.\n\n', blocks);
+    expect(fallback.committedCount, 1);
+    expect(blocks.length, 1);
+
+    final openTail = fallback.pushDelta('```rust\nlet x = 1;\n', blocks);
+    expect(openTail, 0);
+    expect(blocks.last, isA<CodeDisplayBlock>());
+    expect((blocks.last as CodeDisplayBlock).isOpen, isTrue);
+    expect((blocks.last as CodeDisplayBlock).isRopeBacked, isTrue);
+
+    fallback.pushDelta('```\n\nTail prose', blocks);
+    expect(fallback.committedCount, 2);
+    expect((blocks[1] as CodeDisplayBlock).isOpen, isFalse);
+    expect(blocks.length, 3);
+    expect(blocks.last, isA<ParagraphDisplayBlock>());
+  });
+
+  testWidgets(
+    'ContextMenuRegion defers entriesBuilder and FolioOverlay until opened',
+    (tester) async {
+      var buildCount = 0;
+      var selected = false;
+      await pumpFresh(
+        tester,
+        ContextMenuRegion(
+          entriesBuilder: () {
+            buildCount++;
+            return <ContextMenuEntry>[
+              ContextMenuEntry(
+                label: 'Inspect item',
+                icon: BistreUiIcon.copy,
+                onSelected: () => selected = true,
+              ),
+            ];
+          },
+          child: const SizedBox(
+            width: 120,
+            height: 40,
+            child: Text('Row target'),
+          ),
+        ),
+      );
+      expect(buildCount, 0);
+      expect(find.byType(FolioOverlay), findsNothing);
+
+      await tester.tap(find.text('Row target'), buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
+      expect(buildCount, 1);
+      expect(find.byType(FolioOverlay), findsOneWidget);
+      expect(find.text('Inspect item'), findsOneWidget);
+
+      await tester.tap(find.text('Inspect item'));
+      await tester.pumpAndSettle();
+      expect(selected, isTrue);
+    },
+  );
+
+  testWidgets(
+    'MarkdownFolioView lays out tables with cached FixedColumnWidth instead of IntrinsicColumnWidth',
+    (tester) async {
+      const md =
+          '| Col A | Col B | Col C |\n'
+          '| --- | :---: | ---: |\n'
+          '| Alpha | Beta value | 42 |\n';
+      await tester.pumpWidget(host(md));
+      await tester.pumpAndSettle();
+
+      final tables = tester.widgetList<Table>(find.byType(Table)).toList();
+      expect(tables, hasLength(1));
+      final widths = tables.single.columnWidths;
+      expect(widths, isNotNull);
+      expect(widths!.length, 3);
+      for (final w in widths.values) {
+        expect(w, isA<FixedColumnWidth>());
+      }
+      expect(tables.single.defaultColumnWidth, isA<FixedColumnWidth>());
     },
   );
 }

@@ -102,15 +102,13 @@ fn build_xlsx_zip(
     shared_strings_xml: Option<&str>,
     sheets: &[(&str, &str)],
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
-    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let opts = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated);
+    let mut writer = bistre_core::mini_zip::MiniZipWriter::new(std::io::Cursor::new(Vec::new()));
     if let Some(shared) = shared_strings_xml {
-        writer.start_file("xl/sharedStrings.xml", opts)?;
+        writer.start_file("xl/sharedStrings.xml", true)?;
         writer.write_all(shared.as_bytes())?;
     }
     for (name, xml) in sheets {
-        writer.start_file(*name, opts)?;
+        writer.start_file(*name, true)?;
         writer.write_all(xml.as_bytes())?;
     }
     Ok(writer.finish()?.into_inner())

@@ -71,6 +71,7 @@ fn build_thread_snapshot(
         streaming_text: None,
         streaming_thinking: None,
         before_node_id: None,
+        from_node_id: None,
         limit: Some(proj_limit),
     };
     let proj_input = RenderProjectionInput {

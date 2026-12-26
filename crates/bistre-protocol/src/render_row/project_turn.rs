@@ -186,6 +186,7 @@ fn finalize_collected_turn(
         key: format!("row:node:{}", anchor.id),
         kind,
         node_id: Some(anchor.id.clone()),
+        parent_id: anchor.parent_id.clone(),
         node_index: Some(u32::try_from(anchor_idx).unwrap_or(u32::MAX)),
         covered_node_ids: acc.covered,
         role: RenderRowRole::Assistant,
@@ -194,6 +195,8 @@ fn finalize_collected_turn(
         body: anchor.content.clone(),
         badges,
         context_chips: Vec::new(),
+        attachments: anchor_meta.attachments.clone(),
+        provider_meta_json: anchor_meta.slim_meta_json.clone(),
         actions,
         style,
         branch_pager: ctx.branch.pagers.get(anchor_idx).cloned().flatten(),
@@ -266,6 +269,7 @@ pub(super) fn build_streaming_row(
         key: format!("row:streaming:{}", req.thread_id),
         kind: RenderRowKind::StreamingTurn,
         node_id: None,
+        parent_id: None,
         node_index: None,
         covered_node_ids: Vec::new(),
         role: RenderRowRole::Assistant,
@@ -278,6 +282,8 @@ pub(super) fn build_streaming_row(
             tone: RenderTone::Accent,
         }],
         context_chips: Vec::new(),
+        attachments: Vec::new(),
+        provider_meta_json: None,
         actions: Vec::new(),
         style: RenderRowStyle::default(),
         branch_pager: None,
@@ -404,9 +410,10 @@ fn assistant_actions(
     a
 }
 
-pub(super) fn finalize_dividers(rows: &mut [RenderRow]) {
+pub(super) fn finalize_dividers(rows: &mut [RenderRow], is_streaming: bool) {
     let count = rows.len();
     for (idx, row) in rows.iter_mut().enumerate() {
-        row.style.show_bottom_divider = idx + 1 < count && row.kind == RenderRowKind::AssistantTurn;
+        row.style.show_bottom_divider =
+            (idx + 1 < count || is_streaming) && row.kind == RenderRowKind::AssistantTurn;
     }
 }

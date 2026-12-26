@@ -916,6 +916,7 @@ async fn measure_scaling_tier(
             streaming_text: None,
             streaming_thinking: None,
             before_node_id: None,
+            from_node_id: None,
             limit: Some(60),
         };
         let t0 = Instant::now();

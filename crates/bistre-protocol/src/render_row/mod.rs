@@ -224,6 +224,8 @@ pub struct RenderRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node_index: Option<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub covered_node_ids: Vec<String>,
@@ -237,6 +239,10 @@ pub struct RenderRow {
     pub badges: Vec<RenderRowBadge>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub context_chips: Vec<ContextAttachmentChip>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<StoredAttachment>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_meta_json: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub actions: Vec<RenderRowAction>,
     #[serde(default)]
@@ -275,6 +281,8 @@ pub struct RenderProjectionRequest {
     pub streaming_thinking: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before_node_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_node_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u32>,
 }

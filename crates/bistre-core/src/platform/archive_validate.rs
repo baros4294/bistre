@@ -4,13 +4,13 @@
 //! or symlink escapes through `provider_meta_json.attachments[].blob_rel_path`.
 
 use std::collections::HashSet;
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use bistre_crypto::fs_confinement::{is_path_reparse_or_symlink, rename_noreplace};
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 
 use crate::net::is_windows_unc_path;
+use crate::platform::mini_zip::MiniZipArchive;
 use crate::tools::secret_paths::is_windows_reserved_device_name;
 
 const MAX_IMPORT_THREADS: usize = 10_000;
@@ -127,7 +127,7 @@ fn validate_single_attachment_rel_path(data_dir: Option<&Path>, raw_rel: &str) -
 /// Stages only `referenced` `attachments/*` entries from `zip` into `stage_dir`, enforcing
 /// symlink rejection, per-file/cumulative byte caps, and `blake3` integrity.
 pub(crate) fn stage_referenced_zip_attachments(
-    zip: &mut zip::ZipArchive<std::fs::File>,
+    zip: &mut MiniZipArchive<std::fs::File>,
     referenced: &HashSet<String>,
     stage_dir: &Path,
     initial_bytes: u64,
@@ -136,12 +136,14 @@ pub(crate) fn stage_referenced_zip_attachments(
     let invalid = |d: &str| BistreError::with_detail(DiagnosticKey::InvalidInput, d);
     let mut staged = Vec::new();
     let mut total_bytes = initial_bytes;
+    let max_entry =
+        usize::try_from(crate::attachments::MAX_ATTACHMENT_BYTES + 1).unwrap_or(usize::MAX);
     for i in 0..zip.len() {
-        let mut entry = zip.by_index(i).map_err(|_| invalid("zip_unreadable"))?;
-        if entry.is_symlink() {
+        let meta = zip.entry_meta(i).ok_or_else(|| invalid("zip_unreadable"))?;
+        if meta.is_symlink() {
             return Err(invalid("zip_symlink_blocked"));
         }
-        let Some(enclosed) = entry.enclosed_name() else {
+        let Some(enclosed) = meta.enclosed_name() else {
             continue;
         };
         let name = enclosed.to_string_lossy().replace('\\', "/");
@@ -154,11 +156,8 @@ pub(crate) fn stage_referenced_zip_attachments(
         let Some((hash, _)) = file_name.split_once('.') else {
             return Err(invalid("zip_file_changed"));
         };
-        let mut bytes = Vec::new();
-        entry
-            .by_ref()
-            .take(crate::attachments::MAX_ATTACHMENT_BYTES + 1)
-            .read_to_end(&mut bytes)
+        let bytes = zip
+            .read_entry_bounded(i, max_entry)
             .map_err(|_| invalid("zip_unreadable"))?;
         let read_len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
         if read_len > crate::attachments::MAX_ATTACHMENT_BYTES {

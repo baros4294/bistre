@@ -165,14 +165,21 @@ class MainActivityTest {
         assertTrue("Expected success, got $keyOutcome", keyOutcome is ChannelOutcome.Success)
         val keyBytes = (keyOutcome as ChannelOutcome.Success).value as ByteArray
         assertEquals(VaultKeyStore.DATA_KEY_LEN, keyBytes.size)
+        assertFalse("obtainDataKey must not initialize TLS verifier", MainActivity.isTlsVerifierInitializedForTest)
 
-        // Reset TLS verifier to fail-closed and verify structured error propagation.
+        // Reset TLS verifier to fail-closed and verify structured error propagation on lazy TLS init.
         MainActivity.resetTlsVerifierStateForTest()
         MainActivity.tlsVerifierInitHook = { false }
-        val errOutcome = messenger.invokeAsync("dev.bistre.app/vault_key", "obtainDataKey")
+        val errOutcome = messenger.invokeAsync("dev.bistre.app/vault_key", "ensureTlsVerifierInitialized")
         assertTrue("Expected error, got $errOutcome", errOutcome is ChannelOutcome.Error)
         val err = errOutcome as ChannelOutcome.Error
         assertEquals("tls_verifier_init_failed", err.code)
+        assertFalse(MainActivity.isTlsVerifierInitializedForTest)
+
+        MainActivity.tlsVerifierInitHook = { true }
+        val okOutcome = messenger.invokeAsync("dev.bistre.app/vault_key", "ensureTlsVerifierInitialized")
+        assertEquals(ChannelOutcome.Success(true), okOutcome)
+        assertTrue(MainActivity.isTlsVerifierInitializedForTest)
 
         assertEquals(ChannelOutcome.NotImplemented, messenger.invoke("dev.bistre.app/vault_key", "unknown"))
     }
@@ -251,7 +258,7 @@ class MainActivityTest {
                     call.method == AndroidHostContract.CALLBACK_FLUTTER_UI_DISPLAYED
             },
         )
-        assertEquals("TLS verifier must init once after firstFrameDrawCompleted", 1, tlsInitCalls.get())
+        assertEquals("TLS verifier must stay uninitialized after firstFrameDrawCompleted", 0, tlsInitCalls.get())
         assertEquals("Baseline profile write must run once after firstFrameDrawCompleted", 1, profileInstallCalls.get())
         assertTrue("Vault key must be prewarmed after firstFrameDrawCompleted", wrappedFile.exists())
         assertFalse("Stale cache must be pruned after firstFrameDrawCompleted", staleFile.exists())
@@ -260,6 +267,7 @@ class MainActivityTest {
         assertTrue("Expected prewarmed vault key success, got $keyOutcome", keyOutcome is ChannelOutcome.Success)
         val keyBytes = (keyOutcome as ChannelOutcome.Success).value as ByteArray
         assertEquals(VaultKeyStore.DATA_KEY_LEN, keyBytes.size)
+        assertEquals("obtainDataKey must not eagerly initialize TLS verifier", 0, tlsInitCalls.get())
     }
 
     @Test
@@ -327,7 +335,7 @@ class MainActivityTest {
     }
 
     @Test
-    fun obtainDataKeyBeforeFlutterUiDisplayedInitsTlsVerifierOnce() {
+    fun obtainDataKeyAndFlutterUiDisplayedDoNotInitTlsVerifierUntilRequested() {
         val tlsInitCalls = AtomicInteger(0)
         MainActivity.tlsVerifierInitHook = {
             tlsInitCalls.incrementAndGet()
@@ -342,12 +350,16 @@ class MainActivityTest {
 
         val keyOutcome = messenger.invokeAsync("dev.bistre.app/vault_key", "obtainDataKey")
         assertTrue("Expected vault key success, got $keyOutcome", keyOutcome is ChannelOutcome.Success)
-        assertEquals(1, tlsInitCalls.get())
+        assertEquals("obtainDataKey must not init TLS verifier", 0, tlsInitCalls.get())
 
         activity.onFlutterUiDisplayed()
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(100, TimeUnit.MILLISECONDS)
         activity.lifecycleCoordinator.submitIo(Callable { true })?.get(3, TimeUnit.SECONDS)
-        assertEquals("onFlutterUiDisplayed must not re-init TLS verifier", 1, tlsInitCalls.get())
+        assertEquals("onFlutterUiDisplayed must not init TLS verifier", 0, tlsInitCalls.get())
+
+        val tlsOutcome = messenger.invokeAsync("dev.bistre.app/vault_key", "ensureTlsVerifierInitialized")
+        assertEquals(ChannelOutcome.Success(true), tlsOutcome)
+        assertEquals("Lazy TLS verifier init must run once when requested", 1, tlsInitCalls.get())
     }
 
     @Test

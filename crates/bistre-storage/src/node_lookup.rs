@@ -245,10 +245,22 @@ fn load_render_projection_snapshot_on(
     snap: SnapshotConn<'_>,
     thread_id: &str,
     before_node_id: Option<&str>,
+    from_node_id: Option<&str>,
     limit: usize,
 ) -> BistreResult<RenderProjectionSnapshot> {
-    let (mut nodes, mut has_earlier) =
-        crate::thread_queries::list_nodes_window_on(&snap, thread_id, before_node_id, limit)?;
+    let (mut nodes, mut has_earlier) = if let Some(anchor) = from_node_id {
+        match crate::thread_queries::list_nodes_window_from_on(&snap, thread_id, anchor, limit)? {
+            Some(window) => window,
+            None => crate::thread_queries::list_nodes_window_on(
+                &snap,
+                thread_id,
+                before_node_id,
+                limit,
+            )?,
+        }
+    } else {
+        crate::thread_queries::list_nodes_window_on(&snap, thread_id, before_node_id, limit)?
+    };
     align_turn_boundary_on(&snap, thread_id, &mut nodes, &mut has_earlier)?;
     let branch_folds = load_active_branch_folds_on(snap, thread_id, before_node_id, &nodes)?;
     let excluded_key = format!("thread_excluded:{thread_id}");
@@ -350,10 +362,11 @@ impl StorageHandle {
         &self,
         thread_id: &str,
         before_node_id: Option<&str>,
+        from_node_id: Option<&str>,
         limit: usize,
     ) -> BistreResult<RenderProjectionSnapshot> {
         with_deferred_snapshot(self, "render_projection", |snap| {
-            load_render_projection_snapshot_on(snap, thread_id, before_node_id, limit)
+            load_render_projection_snapshot_on(snap, thread_id, before_node_id, from_node_id, limit)
         })
     }
 }

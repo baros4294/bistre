@@ -48,8 +48,7 @@ fn clean_str(raw: Option<String>, max_chars: usize) -> Option<String> {
 }
 
 /// User-selected image generation options.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ImagePick {
     pub(crate) aspect_ratio: Option<String>,
     pub(crate) resolution: Option<String>,
@@ -113,8 +112,7 @@ impl ImagePick {
 }
 
 /// User-selected video generation options.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct VideoPick {
     pub(crate) aspect_ratio: Option<String>,
     pub(crate) resolution: Option<String>,
@@ -146,8 +144,7 @@ impl VideoPick {
 }
 
 /// User-selected audio and speech generation options.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct AudioPick {
     pub(crate) voice: Option<String>,
     pub(crate) speed_milli: Option<u32>,
@@ -172,52 +169,169 @@ impl AudioPick {
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-struct RawMediaPick {
-    image: Option<ImagePick>,
-    video: Option<VideoPick>,
-    audio: Option<AudioPick>,
-    // Legacy flat keys (v1.4.0 and earlier).
-    aspect_ratio: Option<String>,
-    resolution: Option<String>,
-    duration_s: Option<u32>,
-}
-
 /// Persisted user media preferences (`settings.media_options`), isolated by output modality.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(from = "RawMediaPick")]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct MediaPick {
     pub(crate) image: ImagePick,
     pub(crate) video: VideoPick,
     pub(crate) audio: AudioPick,
 }
 
-impl From<RawMediaPick> for MediaPick {
-    fn from(raw: RawMediaPick) -> Self {
-        let mut image = raw.image.unwrap_or_default();
-        let mut video = raw.video.unwrap_or_default();
-        let audio = raw.audio.unwrap_or_default();
+fn obj_str(map: &serde_json::Map<String, Value>, k: &str) -> Option<String> {
+    map.get(k)?.as_str().map(str::to_owned)
+}
+
+fn obj_u32(map: &serde_json::Map<String, Value>, k: &str) -> Option<u32> {
+    match u32::try_from(map.get(k)?.as_u64()?) {
+        Ok(n) => Some(n),
+        Err(_) => None,
+    }
+}
+
+fn obj_u64(map: &serde_json::Map<String, Value>, k: &str) -> Option<u64> {
+    map.get(k)?.as_u64()
+}
+
+fn obj_bool(map: &serde_json::Map<String, Value>, k: &str) -> Option<bool> {
+    map.get(k)?.as_bool()
+}
+
+impl ImagePick {
+    fn from_obj(m: &serde_json::Map<String, Value>) -> Self {
+        Self {
+            aspect_ratio: obj_str(m, "aspect_ratio"),
+            resolution: obj_str(m, "resolution"),
+            quality: obj_str(m, "quality"),
+            output_format: obj_str(m, "output_format"),
+            background: obj_str(m, "background"),
+            count: obj_u32(m, "count"),
+            seed: obj_u64(m, "seed"),
+            negative_prompt: obj_str(m, "negative_prompt"),
+            watermark: obj_bool(m, "watermark"),
+            moderation: obj_str(m, "moderation"),
+        }
+    }
+
+    fn to_value(&self) -> Value {
+        json!({
+            "aspect_ratio": self.aspect_ratio,
+            "resolution": self.resolution,
+            "quality": self.quality,
+            "output_format": self.output_format,
+            "background": self.background,
+            "count": self.count,
+            "seed": self.seed,
+            "negative_prompt": self.negative_prompt,
+            "watermark": self.watermark,
+            "moderation": self.moderation,
+        })
+    }
+}
+
+impl VideoPick {
+    fn from_obj(m: &serde_json::Map<String, Value>) -> Self {
+        Self {
+            aspect_ratio: obj_str(m, "aspect_ratio"),
+            resolution: obj_str(m, "resolution"),
+            duration_s: obj_u32(m, "duration_s"),
+            generate_audio: obj_bool(m, "generate_audio"),
+            camera_fixed: obj_bool(m, "camera_fixed"),
+            fps: obj_u32(m, "fps"),
+            seed: obj_u64(m, "seed"),
+            negative_prompt: obj_str(m, "negative_prompt"),
+            watermark: obj_bool(m, "watermark"),
+        }
+    }
+
+    fn to_value(&self) -> Value {
+        json!({
+            "aspect_ratio": self.aspect_ratio,
+            "resolution": self.resolution,
+            "duration_s": self.duration_s,
+            "generate_audio": self.generate_audio,
+            "camera_fixed": self.camera_fixed,
+            "fps": self.fps,
+            "seed": self.seed,
+            "negative_prompt": self.negative_prompt,
+            "watermark": self.watermark,
+        })
+    }
+}
+
+impl AudioPick {
+    fn from_obj(m: &serde_json::Map<String, Value>) -> Self {
+        Self {
+            voice: obj_str(m, "voice"),
+            speed_milli: obj_u32(m, "speed_milli"),
+            output_format: obj_str(m, "output_format"),
+            instructions: obj_str(m, "instructions"),
+            duration_s: obj_u32(m, "duration_s"),
+        }
+    }
+
+    fn to_value(&self) -> Value {
+        json!({
+            "voice": self.voice,
+            "speed_milli": self.speed_milli,
+            "output_format": self.output_format,
+            "instructions": self.instructions,
+            "duration_s": self.duration_s,
+        })
+    }
+}
+
+impl Serialize for MediaPick {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        json!({
+            "image": self.image.to_value(),
+            "video": self.video.to_value(),
+            "audio": self.audio.to_value(),
+        })
+        .serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for MediaPick {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let val = Value::deserialize(deserializer)?;
+        let Some(m) = val.as_object() else {
+            return Err(serde::de::Error::custom("expected media_options object"));
+        };
+        let mut image = m
+            .get("image")
+            .and_then(Value::as_object)
+            .map_or_else(ImagePick::default, ImagePick::from_obj);
+        let mut video = m
+            .get("video")
+            .and_then(Value::as_object)
+            .map_or_else(VideoPick::default, VideoPick::from_obj);
+        let audio = m
+            .get("audio")
+            .and_then(Value::as_object)
+            .map_or_else(AudioPick::default, AudioPick::from_obj);
+        let legacy_ratio = obj_str(m, "aspect_ratio");
+        let legacy_res = obj_str(m, "resolution");
+        let legacy_dur = obj_u32(m, "duration_s");
         if image.aspect_ratio.is_none() {
-            image.aspect_ratio.clone_from(&raw.aspect_ratio);
+            image.aspect_ratio.clone_from(&legacy_ratio);
         }
         if image.resolution.is_none() {
-            image.resolution.clone_from(&raw.resolution);
+            image.resolution.clone_from(&legacy_res);
         }
         if video.aspect_ratio.is_none() {
-            video.aspect_ratio = raw.aspect_ratio;
+            video.aspect_ratio = legacy_ratio;
         }
         if video.resolution.is_none() {
-            video.resolution = raw.resolution;
+            video.resolution = legacy_res;
         }
         if video.duration_s.is_none() {
-            video.duration_s = raw.duration_s;
+            video.duration_s = legacy_dur;
         }
-        Self {
+        Ok(Self {
             image: image.sanitized(),
             video: video.sanitized(),
             audio: audio.sanitized(),
-        }
+        })
     }
 }
 

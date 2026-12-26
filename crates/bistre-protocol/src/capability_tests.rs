@@ -409,3 +409,175 @@ fn narrow_roots_rejects_workspace_symlink_pointing_outside_parent()
     );
     Ok(())
 }
+
+#[test]
+fn windows_path_prefix_handles_case_verbatim_unc_mixed_slashes_and_rejects_escapes() {
+    assert_eq!(
+        strip_windows_path_prefix(r"c:\workspace\project\crates\sub", r"C:\Workspace\Project"),
+        Some(PathBuf::from("crates").join("sub"))
+    );
+    assert_eq!(
+        strip_windows_path_prefix(
+            r"\\?\C:\Users\runneradmin\ws\pkg",
+            r"C:\Users\runneradmin\ws"
+        ),
+        Some(PathBuf::from("pkg"))
+    );
+    assert_eq!(
+        strip_windows_path_prefix(
+            r"C:\Users\runneradmin\ws\pkg",
+            r"\\?\C:\Users\runneradmin\ws"
+        ),
+        Some(PathBuf::from("pkg"))
+    );
+    assert_eq!(
+        strip_windows_path_prefix(r"\\?\UNC\Server\Share\Repo\crates", r"\\server\share\repo"),
+        Some(PathBuf::from("crates"))
+    );
+    assert_eq!(
+        strip_windows_path_prefix(r"\\?\unc\server\share\repo", r"\\SERVER\SHARE\REPO"),
+        Some(PathBuf::new())
+    );
+    assert_eq!(
+        strip_windows_path_prefix(
+            r"C:/Workspace/./Project/crates/sub",
+            r"C:\Workspace\Project"
+        ),
+        Some(PathBuf::from("crates").join("sub"))
+    );
+    assert_eq!(
+        strip_windows_path_prefix(r"C:\Workspace\Project2", r"C:\Workspace\Project"),
+        None
+    );
+    assert_eq!(
+        strip_windows_path_prefix(r"D:\Workspace\Project\sub", r"C:\Workspace\Project"),
+        None
+    );
+    assert_eq!(
+        strip_windows_path_prefix(r"C:\Workspace\Project\..\other", r"C:\Workspace\Project"),
+        None
+    );
+    assert_eq!(
+        strip_windows_path_prefix(r"\\server\share\Project", r"C:\Project"),
+        None
+    );
+}
+
+#[test]
+fn narrow_roots_resolves_canonical_parent_alias_and_rejects_internal_or_loop_symlinks()
+-> Result<(), Box<dyn std::error::Error>> {
+    let authority = CapabilityAuthority::new([19_u8; 32]);
+    let now_ms = 1_700_000_000_000;
+    let tmp = tempfile::tempdir()?;
+    let real_parent = tmp.path().join("real_parent");
+    let real_ws = real_parent.join("workspace");
+    let real_sub = real_ws.join("sub");
+    std::fs::create_dir_all(&real_sub)?;
+
+    let alias_parent = tmp.path().join("alias_parent");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&real_parent, &alias_parent)?;
+    #[cfg(windows)]
+    if let Err(err) = std::os::windows::fs::symlink_dir(&real_parent, &alias_parent) {
+        if err.raw_os_error() == Some(1314) {
+            return Ok(());
+        }
+        return Err(err.into());
+    }
+    let alias_ws = alias_parent.join("workspace");
+    let alias_sub = alias_ws.join("sub");
+    let canon_sub = normalize_root_lexical(&std::fs::canonicalize(&real_sub)?);
+
+    let mut claims = sample_claims(now_ms);
+    claims.workspace_roots = vec![alias_ws.clone()];
+    let parent = authority.mint(claims.clone())?;
+
+    // Narrowing with canonicalized child path (e.g. from resolve_confined_dir) succeeds.
+    let child_from_canon = authority.narrow(
+        &parent,
+        &CapabilityNarrowRequest {
+            workspace_roots: Some(vec![canon_sub.clone()]),
+            ..Default::default()
+        },
+        now_ms + 100,
+    )?;
+    assert_eq!(
+        child_from_canon.claims().workspace_roots,
+        vec![canon_sub.clone()]
+    );
+
+    // Narrowing with uncanonicalized alias child path and checking alias path both succeed.
+    let child_from_alias = authority.narrow(
+        &parent,
+        &CapabilityNarrowRequest {
+            workspace_roots: Some(vec![alias_sub.clone()]),
+            ..Default::default()
+        },
+        now_ms + 100,
+    )?;
+    assert_eq!(
+        child_from_alias.claims().workspace_roots,
+        vec![canon_sub.clone()]
+    );
+    let verified = authority.verify(&child_from_alias, now_ms + 100)?;
+    assert!(verified.check_workspace_path(&alias_sub, "a.txt").is_ok());
+
+    // Non-existent nested child root preserves all trailing segments under canonical root.
+    let future_child = authority.narrow(
+        &parent,
+        &CapabilityNarrowRequest {
+            workspace_roots: Some(vec![alias_ws.join("future").join("nested")]),
+            ..Default::default()
+        },
+        now_ms + 100,
+    )?;
+    assert_eq!(
+        future_child.claims().workspace_roots,
+        vec![
+            normalize_root_lexical(&std::fs::canonicalize(&real_ws)?)
+                .join("future")
+                .join("nested")
+        ]
+    );
+
+    // Reissue against uncanonicalized fresh parent preserves narrowed child root.
+    authority.invalidate();
+    let reissued = authority.reissue_monotonic(&child_from_canon, claims, now_ms + 200)?;
+    assert_eq!(reissued.claims().workspace_roots, vec![canon_sub]);
+
+    // Internal and loop symlinks inside workspace remain rejected.
+    let internal_link = real_ws.join("internal_link");
+    let loop_link = real_ws.join("loop_link");
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&real_sub, &internal_link)?;
+        std::os::unix::fs::symlink(&real_ws, &loop_link)?;
+    }
+    #[cfg(windows)]
+    {
+        std::os::windows::fs::symlink_dir(&real_sub, &internal_link)?;
+        std::os::windows::fs::symlink_dir(&real_ws, &loop_link)?;
+    }
+    let fresh_parent = authority.mint(CapabilityClaims {
+        workspace_roots: vec![alias_ws.clone()],
+        ..sample_claims(now_ms + 200)
+    })?;
+    for link in [alias_ws.join("internal_link"), alias_ws.join("loop_link")] {
+        assert_eq!(
+            authority
+                .narrow(
+                    &fresh_parent,
+                    &CapabilityNarrowRequest {
+                        workspace_roots: Some(vec![link]),
+                        ..Default::default()
+                    },
+                    now_ms + 300,
+                )
+                .err(),
+            Some(CapabilityError::WideningAttempt {
+                field: "workspace_roots"
+            })
+        );
+    }
+    Ok(())
+}

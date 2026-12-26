@@ -414,7 +414,7 @@ Future<BistreLocalizationController> pumpBottomRightContextMenu(
   Align(
     alignment: Alignment.bottomRight,
     child: ContextMenuRegion(
-      entries: [
+      entriesBuilder: () => [
         for (final label in const ['Pin', 'Rename', 'Delete'])
           ContextMenuEntry(
             label: label,
