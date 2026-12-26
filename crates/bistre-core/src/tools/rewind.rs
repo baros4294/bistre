@@ -249,7 +249,9 @@ fn build_file_plans(
     target: &RewindTarget,
 ) -> BistreResult<(Vec<FilePlan>, u32)> {
     let mut all = storage.list_checkpoints_metadata(thread_id, MAX_REWIND_CHECKPOINTS)?;
-    all.sort_unstable_by(|a, b| (a.created_at_ms, &a.id).cmp(&(b.created_at_ms, &b.id)));
+    bistre_protocol::sort_by_thin(&mut all, &mut |a, b| {
+        (a.created_at_ms, &a.id).cmp(&(b.created_at_ms, &b.id))
+    });
     let selected = match target {
         RewindTarget::Turn { node_id } => {
             select_turn_checkpoint_indices(storage, thread_id, node_id, &all)?
@@ -301,7 +303,7 @@ fn build_file_plans(
             });
     }
     let mut plans: Vec<FilePlan> = by_path.into_values().collect();
-    plans.sort_unstable_by_key(|a| std::cmp::Reverse(a.latest_seq));
+    bistre_protocol::sort_stable_by_thin(&mut plans, &mut |a, b| b.latest_seq.cmp(&a.latest_seq));
     Ok((plans, total))
 }
 

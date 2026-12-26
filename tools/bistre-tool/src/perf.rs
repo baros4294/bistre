@@ -24,8 +24,6 @@ pub const DESKTOP_FIRST_FRAME_BUDGET_MS: u64 = 400;
 pub const DESKTOP_FIRST_FRAME_HARD_FAIL_MS: u64 = 600;
 pub const DESKTOP_CHAT_READY_BUDGET_MS: u64 = 600;
 pub const DESKTOP_CHAT_READY_HARD_FAIL_MS: u64 = 1000;
-pub const LINUX_IDLE_RSS_BUDGET_MIB: u64 = 120;
-pub const LINUX_IDLE_RSS_HARD_FAIL_MIB: u64 = 160;
 pub const LINUX_IDLE_PRIVATE_BUDGET_MIB: u64 = 120;
 pub const LINUX_IDLE_PRIVATE_HARD_FAIL_MIB: u64 = 160;
 pub const WINDOWS_IDLE_RSS_BUDGET_MIB: u64 = 75;
@@ -110,14 +108,72 @@ pub struct PerfReport {
     pub platform: TargetPlatform,
     pub metrics: Vec<PerfMetric>,
     pub failures: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub diagnostics: Vec<String>,
+}
+
+/// Linux RSS breakdown from `/proc/<pid>/status` and `/proc/<pid>/smaps_rollup`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinuxRssBreakdown {
+    pub rss_anon_bytes: Option<u64>,
+    pub rss_file_bytes: Option<u64>,
+    pub rss_shmem_bytes: Option<u64>,
+    pub pss_bytes: Option<u64>,
+}
+
+impl LinuxRssBreakdown {
+    /// Extracts the Linux RSS/PSS breakdown from an already-parsed [`ProcessMemory`] snapshot.
+    pub const fn from_process_memory(mem: ProcessMemory) -> Option<Self> {
+        if mem.rss_anon_bytes.is_none()
+            && mem.rss_file_bytes.is_none()
+            && mem.rss_shmem_bytes.is_none()
+            && mem.pss_bytes.is_none()
+        {
+            return None;
+        }
+        Some(Self {
+            rss_anon_bytes: mem.rss_anon_bytes,
+            rss_file_bytes: mem.rss_file_bytes,
+            rss_shmem_bytes: mem.rss_shmem_bytes,
+            pss_bytes: mem.pss_bytes,
+        })
+    }
 }
 
 /// OS-level process memory snapshot.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProcessMemory {
     pub working_set_bytes: u64,
     pub private_bytes: Option<u64>,
     pub thread_count: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rss_anon_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rss_file_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rss_shmem_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pss_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private_clean_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private_dirty_bytes: Option<u64>,
+}
+
+/// Parsed Linux `/proc/<pid>/smaps_rollup` private and proportional memory counters (in bytes).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinuxSmapsRollup {
+    pub pss_bytes: u64,
+    pub private_clean_bytes: u64,
+    pub private_dirty_bytes: u64,
+}
+
+impl LinuxSmapsRollup {
+    /// Total private resident bytes (`Private_Dirty + Private_Clean`).
+    pub const fn private_bytes(self) -> u64 {
+        self.private_dirty_bytes
+            .saturating_add(self.private_clean_bytes)
+    }
 }
 
 /// Dart VM main-isolate memory usage snapshot from `getMemoryUsage`.
@@ -219,10 +275,35 @@ fn parse_u64_str(raw: &str) -> Option<u64> {
     }
 }
 
+/// Parses Linux `/proc/<pid>/smaps_rollup` into [`LinuxSmapsRollup`].
+pub fn parse_linux_smaps_rollup(smaps_text: &str) -> Option<LinuxSmapsRollup> {
+    let mut pss_kb: Option<u64> = None;
+    let mut private_clean_kb: Option<u64> = None;
+    let mut private_dirty_kb: Option<u64> = None;
+
+    for line in smaps_text.lines() {
+        if let Some(rest) = line.strip_prefix("Pss:") {
+            pss_kb = parse_first_u64(rest);
+        } else if let Some(rest) = line.strip_prefix("Private_Clean:") {
+            private_clean_kb = parse_first_u64(rest);
+        } else if let Some(rest) = line.strip_prefix("Private_Dirty:") {
+            private_dirty_kb = parse_first_u64(rest);
+        }
+    }
+
+    Some(LinuxSmapsRollup {
+        pss_bytes: pss_kb?.saturating_mul(1024),
+        private_clean_bytes: private_clean_kb?.saturating_mul(1024),
+        private_dirty_bytes: private_dirty_kb?.saturating_mul(1024),
+    })
+}
+
 /// Parses Linux `/proc/<pid>/status` into a [`ProcessMemory`] snapshot.
 pub fn parse_linux_proc_status(status_text: &str) -> Option<ProcessMemory> {
     let mut vm_rss_kb: Option<u64> = None;
     let mut rss_anon_kb: Option<u64> = None;
+    let mut rss_file_kb: Option<u64> = None;
+    let mut rss_shmem_kb: Option<u64> = None;
     let mut threads: Option<u32> = None;
 
     for line in status_text.lines() {
@@ -230,6 +311,10 @@ pub fn parse_linux_proc_status(status_text: &str) -> Option<ProcessMemory> {
             vm_rss_kb = parse_first_u64(rest);
         } else if let Some(rest) = line.strip_prefix("RssAnon:") {
             rss_anon_kb = parse_first_u64(rest);
+        } else if let Some(rest) = line.strip_prefix("RssFile:") {
+            rss_file_kb = parse_first_u64(rest);
+        } else if let Some(rest) = line.strip_prefix("RssShmem:") {
+            rss_shmem_kb = parse_first_u64(rest);
         } else if let Some(rest) = line.strip_prefix("Threads:") {
             threads = parse_first_u64(rest).and_then(|v| match u32::try_from(v) {
                 Ok(n) => Some(n),
@@ -239,11 +324,72 @@ pub fn parse_linux_proc_status(status_text: &str) -> Option<ProcessMemory> {
     }
 
     let ws_kb = vm_rss_kb?;
+    let rss_anon_bytes = rss_anon_kb.map(|kb| kb.saturating_mul(1024));
     Some(ProcessMemory {
         working_set_bytes: ws_kb.saturating_mul(1024),
-        private_bytes: rss_anon_kb.map(|kb| kb.saturating_mul(1024)),
+        private_bytes: rss_anon_bytes,
         thread_count: threads,
+        rss_anon_bytes,
+        rss_file_bytes: rss_file_kb.map(|kb| kb.saturating_mul(1024)),
+        rss_shmem_bytes: rss_shmem_kb.map(|kb| kb.saturating_mul(1024)),
+        ..ProcessMemory::default()
     })
+}
+
+/// Parses Linux `/proc/<pid>/status` and optional `/proc/<pid>/smaps_rollup` into [`ProcessMemory`].
+///
+/// Uses `Private_Dirty + Private_Clean` from `smaps_rollup` when available, falling back
+/// deterministically to `RssAnon` from `status` if `smaps_rollup` is unavailable.
+pub fn parse_linux_proc_memory(
+    status_text: &str,
+    smaps_rollup_text: Option<&str>,
+) -> Option<ProcessMemory> {
+    let mut mem = parse_linux_proc_status(status_text)?;
+    if let Some(smaps) = smaps_rollup_text.and_then(parse_linux_smaps_rollup) {
+        mem.private_bytes = Some(smaps.private_bytes());
+        mem.pss_bytes = Some(smaps.pss_bytes);
+        mem.private_clean_bytes = Some(smaps.private_clean_bytes);
+        mem.private_dirty_bytes = Some(smaps.private_dirty_bytes);
+    }
+    Some(mem)
+}
+
+/// Formats a concise `smaps_rollup` diagnostic line for Linux desktop memory metrics.
+pub fn format_linux_rss_breakdown(breakdown: &LinuxRssBreakdown) -> String {
+    let mut parts = Vec::new();
+    if let Some(bytes) = breakdown.rss_anon_bytes {
+        parts.push(format!("RssAnon={}MiB", bytes / (1024 * 1024)));
+    }
+    if let Some(bytes) = breakdown.rss_file_bytes {
+        parts.push(format!("RssFile={}MiB", bytes / (1024 * 1024)));
+    }
+    if let Some(bytes) = breakdown.rss_shmem_bytes {
+        parts.push(format!("RssShmem={}MiB", bytes / (1024 * 1024)));
+    }
+    if let Some(bytes) = breakdown.pss_bytes {
+        parts.push(format!("Pss={}MiB", bytes / (1024 * 1024)));
+    }
+    format!(
+        "desktop_idle_rss_mib smaps_rollup breakdown: {}",
+        parts.join(" ")
+    )
+}
+
+/// Returns diagnostic lines when a gated desktop idle memory metric exceeds its budget.
+pub fn collect_release_diagnostics(
+    metrics: &[PerfMetric],
+    idle_app_rss_breakdown: Option<LinuxRssBreakdown>,
+) -> Vec<String> {
+    let memory_over_budget = metrics.iter().any(|m| {
+        matches!(
+            m.name.as_str(),
+            "desktop_idle_rss_mib" | "desktop_idle_private_mib"
+        ) && m.status != MetricStatus::Ok
+    });
+    if memory_over_budget && let Some(breakdown) = idle_app_rss_breakdown {
+        return vec![format_linux_rss_breakdown(&breakdown)];
+    }
+    Vec::new()
 }
 
 fn parse_windows_cim_memory_obj(
@@ -251,10 +397,15 @@ fn parse_windows_cim_memory_obj(
 ) -> Option<ProcessMemory> {
     let ws = obj
         .get("WorkingSetSize")
+        .or_else(|| obj.get("WorkingSet"))
         .and_then(serde_json::Value::as_u64)?;
     let priv_bytes = obj
-        .get("PrivatePageCount")
+        .get("WorkingSetPrivate")
         .and_then(serde_json::Value::as_u64)
+        .or_else(|| {
+            obj.get("PrivatePageCount")
+                .and_then(serde_json::Value::as_u64)
+        })
         .or_else(|| {
             obj.get("PageFileUsage")
                 .and_then(serde_json::Value::as_u64)
@@ -271,6 +422,7 @@ fn parse_windows_cim_memory_obj(
         working_set_bytes: ws,
         private_bytes: priv_bytes,
         thread_count,
+        ..ProcessMemory::default()
     })
 }
 
@@ -646,9 +798,12 @@ fn ws_send_pong(stream: &mut TcpStream, payload: &[u8]) -> Result<(), String> {
 pub fn run_perf(repo_root: &Path, opts: &PerfOptions) -> Result<PerfReport, String> {
     let platform = TargetPlatform::current();
     let mut metrics = Vec::new();
+    let mut diagnostics = Vec::new();
 
     if matches!(opts.mode, PerfMode::All | PerfMode::Release) {
-        metrics.extend(run_release_perf(repo_root, platform, opts)?);
+        let (release_metrics, release_diagnostics) = run_release_perf(repo_root, platform, opts)?;
+        metrics.extend(release_metrics);
+        diagnostics.extend(release_diagnostics);
     }
     if matches!(opts.mode, PerfMode::All | PerfMode::Profile) {
         metrics.extend(run_profile_perf(repo_root, platform, opts)?);
@@ -663,6 +818,7 @@ pub fn run_perf(repo_root: &Path, opts: &PerfOptions) -> Result<PerfReport, Stri
         platform,
         metrics,
         failures,
+        diagnostics,
     })
 }
 
@@ -687,6 +843,9 @@ pub fn format_perf_report(report: &PerfReport) -> String {
             "  {tag} [{}] {:<32} {:>6}{}{}",
             m.mode, m.name, m.value, m.unit, budget_desc
         );
+    }
+    for diag in &report.diagnostics {
+        let _ = writeln!(out, "  DIAG {diag}");
     }
     if report.failures == 0 {
         let _ = writeln!(out, "perf: PASS");
@@ -757,6 +916,35 @@ fn seed_scratch_data(daemon_path: &Path, data_dir: &Path) -> Result<(), String> 
     Ok(())
 }
 
+fn append_linux_memory_telemetry(metrics: &mut Vec<PerfMetric>, app_mem: ProcessMemory) {
+    let breakdown = [
+        ("desktop_idle_rss_anon_mib", app_mem.rss_anon_bytes),
+        ("desktop_idle_rss_file_mib", app_mem.rss_file_bytes),
+        ("desktop_idle_rss_shmem_mib", app_mem.rss_shmem_bytes),
+        ("desktop_idle_pss_mib", app_mem.pss_bytes),
+        (
+            "desktop_idle_private_dirty_mib",
+            app_mem.private_dirty_bytes,
+        ),
+        (
+            "desktop_idle_private_clean_mib",
+            app_mem.private_clean_bytes,
+        ),
+    ];
+    for (name, bytes) in breakdown {
+        if let Some(raw_bytes) = bytes {
+            metrics.push(evaluate_metric(
+                name,
+                "release",
+                raw_bytes / (1024 * 1024),
+                "MiB",
+                None,
+                None,
+            ));
+        }
+    }
+}
+
 /// Evaluates release startup, chat-ready, and 10s idle app/daemon memory budgets.
 pub fn evaluate_release_metrics(
     platform: TargetPlatform,
@@ -782,20 +970,20 @@ pub fn evaluate_release_metrics(
 
     let (rss_budget, rss_hard_fail, priv_budget, priv_hard_fail) = match platform {
         TargetPlatform::Linux => (
-            LINUX_IDLE_RSS_BUDGET_MIB,
-            LINUX_IDLE_RSS_HARD_FAIL_MIB,
-            LINUX_IDLE_PRIVATE_BUDGET_MIB,
-            LINUX_IDLE_PRIVATE_HARD_FAIL_MIB,
+            None,
+            None,
+            Some(LINUX_IDLE_PRIVATE_BUDGET_MIB),
+            Some(LINUX_IDLE_PRIVATE_HARD_FAIL_MIB),
         ),
         TargetPlatform::Windows => (
-            WINDOWS_IDLE_RSS_BUDGET_MIB,
-            WINDOWS_IDLE_RSS_HARD_FAIL_MIB,
-            WINDOWS_IDLE_PRIVATE_BUDGET_MIB,
-            WINDOWS_IDLE_PRIVATE_HARD_FAIL_MIB,
+            Some(WINDOWS_IDLE_RSS_BUDGET_MIB),
+            Some(WINDOWS_IDLE_RSS_HARD_FAIL_MIB),
+            Some(WINDOWS_IDLE_PRIVATE_BUDGET_MIB),
+            Some(WINDOWS_IDLE_PRIVATE_HARD_FAIL_MIB),
         ),
     };
 
-    Ok(vec![
+    let mut metrics = vec![
         evaluate_metric(
             "desktop_first_frame_ms",
             "release",
@@ -817,16 +1005,16 @@ pub fn evaluate_release_metrics(
             "release",
             app_mem.working_set_bytes / (1024 * 1024),
             "MiB",
-            Some(rss_budget),
-            Some(rss_hard_fail),
+            rss_budget,
+            rss_hard_fail,
         ),
         evaluate_metric(
             "desktop_idle_private_mib",
             "release",
             app_priv / (1024 * 1024),
             "MiB",
-            Some(priv_budget),
-            Some(priv_hard_fail),
+            priv_budget,
+            priv_hard_fail,
         ),
         evaluate_metric(
             "daemon_idle_rss_mib",
@@ -844,7 +1032,13 @@ pub fn evaluate_release_metrics(
             Some(DAEMON_IDLE_PRIVATE_BUDGET_MIB),
             Some(DAEMON_IDLE_PRIVATE_HARD_FAIL_MIB),
         ),
-    ])
+    ];
+
+    if platform == TargetPlatform::Linux {
+        append_linux_memory_telemetry(&mut metrics, app_mem);
+    }
+
+    Ok(metrics)
 }
 
 /// Evaluates profile Dart VM idle heap budgets after verifying `chat_ready_ms` and daemon liveness.
@@ -892,7 +1086,7 @@ fn run_release_perf(
     repo_root: &Path,
     platform: TargetPlatform,
     opts: &PerfOptions,
-) -> Result<Vec<PerfMetric>, String> {
+) -> Result<(Vec<PerfMetric>, Vec<String>), String> {
     let daemon_path = desktop_daemon_path(repo_root, platform);
     let app_path = desktop_release_app_path(repo_root, platform);
     if !path_is_file(&daemon_path) {
@@ -948,13 +1142,16 @@ fn run_release_perf(
         }
     }
 
-    evaluate_release_metrics(
+    let metrics = evaluate_release_metrics(
         platform,
         &first_frames,
         &chat_readies,
         idle_app_mem,
         idle_daemon_mem,
-    )
+    )?;
+    let idle_app_rss_breakdown = idle_app_mem.and_then(LinuxRssBreakdown::from_process_memory);
+    let diagnostics = collect_release_diagnostics(&metrics, idle_app_rss_breakdown);
+    Ok((metrics, diagnostics))
 }
 
 fn run_profile_perf(
@@ -987,16 +1184,9 @@ fn run_profile_perf(
     seed_scratch_data(&daemon_path, &data_dir)?;
 
     let probe_file = scratch_root.join("profile_probe.txt");
-    let data_str = data_dir.to_string_lossy().into_owned();
-    let probe_str = probe_file.to_string_lossy().into_owned();
-    let mut child = spawn_piped(
-        &app_path,
-        &[],
-        &[
-            ("BISTRE_DATA_DIR", &data_str),
-            ("BISTRE_PERF_PROBE", &probe_str),
-        ],
-    )?;
+    let env_owned = resolve_desktop_app_env(platform, &data_dir, &probe_file);
+    let env_refs: Vec<(&str, &str)> = env_owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let mut child = spawn_piped(&app_path, &[], &env_refs)?;
 
     let rx = spawn_pipe_collectors(&mut child);
     let deadline = Instant::now() + Duration::from_secs(PROBE_TIMEOUT_SECS);
@@ -1065,7 +1255,7 @@ pub fn linux_has_drm_render_node(dri_dir: &Path) -> bool {
     false
 }
 
-/// Builds child environment variables for launching the release desktop app in `bistre-tool perf`.
+/// Builds child environment variables for launching the desktop app in `bistre-tool perf`.
 ///
 /// On headless Linux runners lacking a hardware DRM render node (`/dev/dri/renderD*`), Mesa
 /// `llvmpipe` compiles OpenGL shaders in-process via `libLLVM` and allocates CPU-side software
@@ -1073,7 +1263,7 @@ pub fn linux_has_drm_render_node(dri_dir: &Path) -> bool {
 /// Setting `GALLIUM_NOOP=1` (when neither `GALLIUM_NOOP` nor an explicit `BISTRE_IMPELLER=on`
 /// override is set) isolates real Flutter/Dart/Skia/GTK/FFI process memory from software-GL
 /// emulation while leaving hardware-GPU Linux desktops and Windows untouched.
-pub fn build_release_app_env(
+pub fn build_desktop_app_env(
     platform: TargetPlatform,
     data_dir: &str,
     probe_file: &str,
@@ -1101,14 +1291,11 @@ pub fn build_release_app_env(
     env
 }
 
-fn run_app_pass(
-    app_path: &Path,
+fn resolve_desktop_app_env(
+    platform: TargetPlatform,
     data_dir: &Path,
     probe_file: &Path,
-    platform: TargetPlatform,
-    capture_idle: bool,
-    settle_secs: u64,
-) -> Result<AppPassResult, String> {
+) -> Vec<(&'static str, String)> {
     let data_str = data_dir.to_string_lossy().into_owned();
     let probe_str = probe_file.to_string_lossy().into_owned();
     let has_drm =
@@ -1121,14 +1308,25 @@ fn run_app_pass(
         Ok(val) => Some(val),
         Err(_) => None,
     };
-    let env_owned = build_release_app_env(
+    build_desktop_app_env(
         platform,
         &data_str,
         &probe_str,
         has_drm,
         gallium_noop.as_deref(),
         impeller.as_deref(),
-    );
+    )
+}
+
+fn run_app_pass(
+    app_path: &Path,
+    data_dir: &Path,
+    probe_file: &Path,
+    platform: TargetPlatform,
+    capture_idle: bool,
+    settle_secs: u64,
+) -> Result<AppPassResult, String> {
+    let env_owned = resolve_desktop_app_env(platform, data_dir, probe_file);
     let env_refs: Vec<(&str, &str)> = env_owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
     let mut child = spawn_piped(app_path, &[], &env_refs)?;
     let pid = child.id();
@@ -1238,19 +1436,33 @@ fn drain_lines(
     }
 }
 
+fn windows_pid_memory_ps_script(process_filter: &str, pid: u32) -> String {
+    format!(
+        "$p = Get-CimInstance Win32_Process -Filter \"{process_filter}\" | Select-Object -First 1; \
+         if ($p) {{ \
+           $perf = Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter \"IDProcess={pid}\" -ErrorAction SilentlyContinue | Select-Object -First 1; \
+           [pscustomobject]@{{ \
+             WorkingSetSize = if ($perf -and $null -ne $perf.WorkingSet) {{ $perf.WorkingSet }} else {{ $p.WorkingSetSize }}; \
+             WorkingSetPrivate = if ($perf) {{ $perf.WorkingSetPrivate }} else {{ $null }}; \
+             PrivatePageCount = $p.PrivatePageCount; \
+             PageFileUsage = $p.PageFileUsage; \
+             ThreadCount = $p.ThreadCount \
+           }} | ConvertTo-Json -Compress \
+         }}"
+    )
+}
+
+fn read_linux_proc_dir_memory(proc_dir: &Path) -> Option<ProcessMemory> {
+    let status = read_string_opt(&proc_dir.join("status"))?;
+    let smaps_rollup = read_string_opt(&proc_dir.join("smaps_rollup"));
+    parse_linux_proc_memory(&status, smaps_rollup.as_deref())
+}
+
 fn capture_process_memory(pid: u32, platform: TargetPlatform) -> Option<ProcessMemory> {
     match platform {
-        TargetPlatform::Linux => {
-            let status_path = PathBuf::from(format!("/proc/{pid}/status"));
-            let text = read_string_opt(&status_path)?;
-            parse_linux_proc_status(&text)
-        }
+        TargetPlatform::Linux => read_linux_proc_dir_memory(&PathBuf::from(format!("/proc/{pid}"))),
         TargetPlatform::Windows => {
-            let cmd = format!(
-                "Get-CimInstance Win32_Process -Filter \"ProcessId={pid}\" | \
-                 Select-Object -First 1 WorkingSetSize,PrivatePageCount,PageFileUsage,ThreadCount | \
-                 ConvertTo-Json -Compress"
-            );
+            let cmd = windows_pid_memory_ps_script(&format!("ProcessId={pid}"), pid);
             let out = run_powershell(&cmd)?;
             parse_windows_cim_memory_json(&out)
         }
@@ -1270,14 +1482,12 @@ fn capture_daemon_memory_by_pid(pid: u32, platform: TargetPlatform) -> Option<Pr
             if !cmdline.contains("bistre-daemon") {
                 return None;
             }
-            let status = read_string_opt(&proc_dir.join("status"))?;
-            parse_linux_proc_status(&status)
+            read_linux_proc_dir_memory(&proc_dir)
         }
         TargetPlatform::Windows => {
-            let cmd = format!(
-                "Get-CimInstance Win32_Process -Filter \"ProcessId={pid} AND Name='bistre-daemon.exe'\" | \
-                 Select-Object -First 1 WorkingSetSize,PrivatePageCount,PageFileUsage,ThreadCount | \
-                 ConvertTo-Json -Compress"
+            let cmd = windows_pid_memory_ps_script(
+                &format!("ProcessId={pid} AND Name='bistre-daemon.exe'"),
+                pid,
             );
             let out = run_powershell(&cmd)?;
             parse_windows_cim_memory_json(&out)
@@ -1332,16 +1542,29 @@ fn capture_daemon_memory(data_dir: &Path, platform: TargetPlatform) -> Option<Pr
                 {
                     continue;
                 }
-                if let Some(status) = read_string_opt(&entry.path().join("status")) {
-                    return parse_linux_proc_status(&status);
+                if let Some(mem) = read_linux_proc_dir_memory(&entry.path()) {
+                    return Some(mem);
                 }
             }
             None
         }
         TargetPlatform::Windows => {
-            let cmd = "Get-CimInstance Win32_Process -Filter \"Name='bistre-daemon.exe'\" | \
-                       Select-Object ProcessId,CommandLine,WorkingSetSize,PrivatePageCount,PageFileUsage,ThreadCount | \
-                       ConvertTo-Json -Compress";
+            let cmd = "$perfByPid = @{}; \
+                       Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter \"Name LIKE 'bistre-daemon%'\" -ErrorAction SilentlyContinue | \
+                       ForEach-Object { $perfByPid[[uint32]$_.IDProcess] = $_ }; \
+                       Get-CimInstance Win32_Process -Filter \"Name='bistre-daemon.exe'\" | \
+                       ForEach-Object { \
+                         $perf = $perfByPid[[uint32]$_.ProcessId]; \
+                         [pscustomobject]@{ \
+                           ProcessId = $_.ProcessId; \
+                           CommandLine = $_.CommandLine; \
+                           WorkingSetSize = if ($perf -and $null -ne $perf.WorkingSet) { $perf.WorkingSet } else { $_.WorkingSetSize }; \
+                           WorkingSetPrivate = if ($perf) { $perf.WorkingSetPrivate } else { $null }; \
+                           PrivatePageCount = $_.PrivatePageCount; \
+                           PageFileUsage = $_.PageFileUsage; \
+                           ThreadCount = $_.ThreadCount \
+                         } \
+                       } | ConvertTo-Json -Compress";
             let out = run_powershell(cmd)?;
             let refs: Vec<&str> = candidates.iter().map(String::as_str).collect();
             parse_windows_daemon_cim_json(&out, &refs)

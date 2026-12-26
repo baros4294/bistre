@@ -297,7 +297,7 @@ fn canonicalize_json(val: &Value) -> Value {
     match val {
         Value::Object(map) => {
             let mut entries: Vec<(&String, &Value)> = map.iter().collect();
-            entries.sort_unstable_by(|a, b| a.0.cmp(b.0));
+            crate::sort_by_thin(&mut entries, &mut |a, b| a.0.cmp(b.0));
             let mut out = serde_json::Map::with_capacity(entries.len());
             for (k, v) in entries {
                 out.insert(k.clone(), canonicalize_json(v));

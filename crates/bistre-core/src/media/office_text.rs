@@ -137,14 +137,14 @@ fn extract_zip_parts(
             _ => None,
         })
         .collect();
-    parts.sort_unstable_by(|a, b| {
-        let num = |n: &str| {
-            n.trim_start_matches(prefix)
+    bistre_protocol::sort_by_thin(&mut parts, &mut |a, b| {
+        let parse_num = |s: &str| {
+            s.trim_start_matches(prefix)
                 .trim_end_matches(".xml")
                 .parse::<u32>()
                 .unwrap_or(u32::MAX)
         };
-        num(a).cmp(&num(b)).then_with(|| a.cmp(b))
+        (parse_num(a), a.as_str()).cmp(&(parse_num(b), b.as_str()))
     });
     for (idx, part) in parts.iter().enumerate() {
         if out.len() >= OUTPUT_STOP_BUDGET {

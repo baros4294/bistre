@@ -84,7 +84,7 @@ pub(crate) fn canonicalize_tools_bounded(
         .iter()
         .take(MAX_MCP_TOOLS_PER_SERVER.saturating_mul(2))
         .filter_map(|raw| {
-            let Ok(tool) = serde_json::from_value::<WireTool>(raw.clone()) else {
+            let Ok(tool) = bistre_protocol::from_json_value::<WireTool>(raw) else {
                 return None;
             };
             let (name, description, input_schema) =
@@ -99,7 +99,7 @@ pub(crate) fn canonicalize_tools_bounded(
             })
         })
         .collect();
-    out.sort_unstable_by(cmp_mcp_tool_by_name);
+    bistre_protocol::sort_by_thin(&mut out, &mut cmp_mcp_tool_by_name);
     out.dedup_by(|a, b| a.name == b.name);
     out.truncate(MAX_MCP_TOOLS_PER_SERVER);
     out

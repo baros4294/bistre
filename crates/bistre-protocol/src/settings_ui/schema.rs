@@ -379,7 +379,7 @@ impl UiPrefsRecord {
             return Self::default();
         };
         migrate_legacy_ui_prefs_map(&mut obj);
-        let Ok(record) = serde_json::from_value(Value::Object(obj)) else {
+        let Ok(record) = crate::from_json_value(&Value::Object(obj)) else {
             return Self::default();
         };
         record

@@ -569,38 +569,16 @@ pub enum SystemPowerEvent {
     AppResumed,
 }
 
-#[derive(Deserialize)]
-struct RawSystemPowerEvent {
-    event: String,
-    #[serde(default)]
-    on_ac: Option<bool>,
-}
-
-const POWER_EVENT_VARIANTS: &[&str] = &[
-    "will_suspend",
-    "did_resume",
-    "network_lost",
-    "network_restored",
-    "os_timeout_imminent",
-    "power_source_changed",
-    "app_resumed",
-];
-
-impl<'de> Deserialize<'de> for SystemPowerEvent {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        use serde::de::Error as _;
-        let raw = RawSystemPowerEvent::deserialize(deserializer)?;
-        match raw.event.as_str() {
-            "will_suspend" => Ok(Self::WillSuspend),
-            "did_resume" => Ok(Self::DidResume),
-            "network_lost" => Ok(Self::NetworkLost),
-            "network_restored" => Ok(Self::NetworkRestored),
-            "os_timeout_imminent" => Ok(Self::OsTimeoutImminent),
-            "power_source_changed" => Ok(Self::PowerSourceChanged {
-                on_ac: raw.on_ac.ok_or_else(|| D::Error::missing_field("on_ac"))?,
-            }),
-            "app_resumed" => Ok(Self::AppResumed),
-            other => Err(D::Error::unknown_variant(other, POWER_EVENT_VARIANTS)),
-        }
+crate::impl_tagged_deserialize!(
+    SystemPowerEvent,
+    tag = "event",
+    variants = {
+        WillSuspend => "will_suspend",
+        DidResume => "did_resume",
+        NetworkLost => "network_lost",
+        NetworkRestored => "network_restored",
+        OsTimeoutImminent => "os_timeout_imminent",
+        PowerSourceChanged => "power_source_changed" { on_ac: bool },
+        AppResumed => "app_resumed",
     }
-}
+);

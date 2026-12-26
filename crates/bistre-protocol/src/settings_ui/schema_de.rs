@@ -37,7 +37,7 @@ impl<'de> de::Deserialize<'de> for SettingValue {
                             value = Some(map.next_value()?);
                         }
                         _ => {
-                            let _ = map.next_value::<de::IgnoredAny>()?;
+                            map.next_value::<de::IgnoredAny>()?;
                         }
                     }
                 }

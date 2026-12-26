@@ -192,48 +192,18 @@ pub(crate) struct OtaManifestV2 {
 fn deserialize_optional_expiry_ms<'de, D: serde::Deserializer<'de>>(
     de: D,
 ) -> Result<Option<i64>, D::Error> {
-    struct ExpiryVisitor;
-
-    impl<'de> serde::de::Visitor<'de> for ExpiryVisitor {
-        type Value = Option<i64>;
-
-        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.write_str("null, unix timestamp ms integer, or RFC 3339 string")
-        }
-
-        fn visit_none<E: serde::de::Error>(self) -> Result<Self::Value, E> {
-            Ok(None)
-        }
-
-        fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
-            Ok(None)
-        }
-
-        fn visit_some<D2: serde::Deserializer<'de>>(
-            self,
-            deserializer: D2,
-        ) -> Result<Self::Value, D2::Error> {
-            deserializer.deserialize_any(self)
-        }
-
-        fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
-            Ok(Some(v))
-        }
-
-        fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
-            i64::try_from(v)
-                .map(Some)
-                .map_err(|_| E::custom("expiry timestamp out of range"))
-        }
-
-        fn visit_str<E: serde::de::Error>(self, text: &str) -> Result<Self::Value, E> {
-            super::semver_util::parse_rfc3339_utc_ms(text)
-                .map(Some)
-                .ok_or_else(|| E::custom("invalid RFC 3339 expires_at"))
-        }
+    let Some(raw) = Option::<Box<serde_json::value::RawValue>>::deserialize(de)? else {
+        return Ok(None);
+    };
+    let text = raw.get();
+    if let Ok(ms) = serde_json::from_str::<i64>(text) {
+        return Ok(Some(ms));
     }
-
-    de.deserialize_option(ExpiryVisitor)
+    let s: String =
+        serde_json::from_str(text).map_err(|_| serde::de::Error::custom("invalid expires_at"))?;
+    super::semver_util::parse_rfc3339_utc_ms(&s)
+        .map(Some)
+        .ok_or_else(|| serde::de::Error::custom("invalid RFC 3339 expires_at"))
 }
 
 fn known_targets<'de, D: serde::Deserializer<'de>>(
@@ -263,7 +233,7 @@ impl OtaManifestV2 {
                 format.map_or_else(|| "format_missing".to_owned(), |f| format!("format_{f}")),
             ));
         }
-        let manifest: Self = serde_json::from_value(probe).map_err(|_| {
+        let manifest: Self = serde_json::from_str(text).map_err(|_| {
             BistreError::with_detail(DiagnosticKey::OtaCheckFailed, "manifest_fields")
         })?;
         if crate::ota::semver_util::parse_semver_strict(&manifest.semver).is_none() {

@@ -136,7 +136,7 @@ pub(crate) fn list_storage_files(data_dir: &Path) -> Vec<StorageFileEntry> {
             modified_ms,
         });
     });
-    entries.sort_unstable_by(|a, b| {
+    bistre_protocol::sort_by_thin(&mut entries, &mut |a, b| {
         b.size_bytes
             .cmp(&a.size_bytes)
             .then_with(|| a.rel_path.cmp(&b.rel_path))
@@ -229,31 +229,19 @@ struct ExportedThreadBundle {
     nodes: Vec<ExportedNodeBundle>,
 }
 
-#[derive(Deserialize)]
-struct RawExportedThreadBundle {
-    title: String,
-    mode: ThreadMode,
-    #[serde(default)]
-    topic: String,
-    #[serde(default)]
-    is_pinned: bool,
-    #[serde(default)]
-    active_head_node_id: Option<String>,
-    nodes: Vec<ExportedNodeBundle>,
-}
-
 impl<'de> Deserialize<'de> for ExportedThreadBundle {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let raw = RawExportedThreadBundle::deserialize(deserializer)?;
+    fn deserialize<D: serde::Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct NodesOnly {
+            nodes: Vec<ExportedNodeBundle>,
+        }
+        let raw = Box::<serde_json::value::RawValue>::deserialize(de)?;
+        let meta = serde_json::from_str(raw.get()).map_err(serde::de::Error::custom)?;
+        let nodes_only: NodesOnly =
+            serde_json::from_str(raw.get()).map_err(serde::de::Error::custom)?;
         Ok(Self {
-            meta: ExportedThreadMeta {
-                title: raw.title,
-                mode: raw.mode,
-                topic: raw.topic,
-                is_pinned: raw.is_pinned,
-                active_head_node_id: raw.active_head_node_id,
-            },
-            nodes: raw.nodes,
+            meta,
+            nodes: nodes_only.nodes,
         })
     }
 }

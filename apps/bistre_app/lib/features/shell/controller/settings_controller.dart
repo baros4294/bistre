@@ -571,6 +571,7 @@ class SettingsController {
     final nextOpen = !_prefs.sidebarOpen;
     _prefs.sidebarOpen = _folio.sidebarOpenNotifier.value = nextOpen;
     if (_ses.bootState != BootState.ready) return;
+    closeSettings();
     unawaited(
       applySettingsPatch(
         (s) => s.copyWith(sidebarOpen: nextOpen),
@@ -590,7 +591,7 @@ class SettingsController {
   void toggleSearchPanel() {
     _prefs.searchPanelOpen = !_prefs.searchPanelOpen;
     if (!_prefs.searchPanelOpen) _folio.search.clear();
-    _folio.notify(StoreMask.prefs);
+    _folio.notify(StoreMask.prefs | dismissSettingsForChatMask());
   }
 
   void _setGlobalSearch(bool open) => _setBoolFlag(
@@ -632,12 +633,22 @@ class SettingsController {
     setSettingsTab(tab);
   }
 
-  void closeSettings() {
-    if (!_prefs.settingsOpen) return;
+  int _clearOpenSettingsMask() {
+    if (!_prefs.settingsOpen) return 0;
     _prefs.settingsOpen = false;
     final hadDiag = _ses.settingsDiagnostic != null;
     _ses.clearSettingsDiagnostic();
-    _folio.notify(StoreMask.panel | (hadDiag ? StoreMask.session : 0));
+    return StoreMask.panel | (hadDiag ? StoreMask.session : 0);
+  }
+
+  /// Clears open Settings state during chat-surface navigation once booted,
+  /// returning the notification mask to merge or `0` when already closed/pre-boot.
+  int dismissSettingsForChatMask() =>
+      _ses.bootState == BootState.ready ? _clearOpenSettingsMask() : 0;
+
+  void closeSettings() {
+    final mask = _clearOpenSettingsMask();
+    if (mask != 0) _folio.notify(mask);
   }
 
   void setSettingsTab(SettingsTab tab) {
@@ -739,12 +750,12 @@ class SettingsController {
     if (_prefs.toggleWorkbenchState(tab: tab)) {
       _refreshForWorkbenchTab(_prefs.workbenchTab);
     }
-    _folio.notify(StoreMask.panel);
+    _folio.notify(StoreMask.panel | dismissSettingsForChatMask());
   }
 
   void openWorkbenchTab(WorkbenchTab tab) {
     if (_prefs.openWorkbenchState(tab)) _refreshForWorkbenchTab(tab);
-    _folio.notify(StoreMask.panel);
+    _folio.notify(StoreMask.panel | dismissSettingsForChatMask());
   }
 
   void setWorkbenchTab(WorkbenchTab tab) {

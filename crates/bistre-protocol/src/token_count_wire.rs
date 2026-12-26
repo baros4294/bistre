@@ -383,7 +383,9 @@ pub fn calibrate_category_tokens(weights: &[u64], exact_total: u64) -> Vec<u64> 
         remainders.push((idx, rem));
     }
     let mut deficit = exact_total.saturating_sub(floor_sum);
-    remainders.sort_unstable_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    crate::sort_by_thin(&mut remainders, &mut |a, b| {
+        b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0))
+    });
     for (idx, _) in remainders {
         if deficit == 0 {
             break;

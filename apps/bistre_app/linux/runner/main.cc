@@ -17,6 +17,7 @@ int main(int argc, char** argv) {
   // Cap Mesa llvmpipe software rasterizer worker threads when unset (ignored on hardware GPUs)
   // so headless/VM sessions do not spawn one LLVM JIT + tile worker per host CPU core.
   setenv("LP_NUM_THREADS", "2", 0);
+  my_application_configure_renderer();
   g_autoptr(MyApplication) app = my_application_new();
   return g_application_run(G_APPLICATION(app), argc, argv);
 }

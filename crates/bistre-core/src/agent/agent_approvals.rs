@@ -104,6 +104,21 @@ pub(crate) fn resolve_hook_roots_for_call(
             out.push(resolved_root.to_path_buf());
         }
     }
+    if tool_name == "speculative_edit"
+        && let Some(ops) = args.get("operations").and_then(Value::as_array)
+    {
+        for raw in ops
+            .iter()
+            .filter_map(|op| op.get("path").and_then(Value::as_str))
+        {
+            if let Some((resolved_root, _)) =
+                crate::agent_context::resolve_workspace_path(roots, raw)
+                && !out.iter().any(|existing| existing == resolved_root)
+            {
+                out.push(resolved_root.to_path_buf());
+            }
+        }
+    }
     out
 }
 
@@ -112,7 +127,9 @@ pub(crate) fn pending_approval_requests(pending: &PendingApprovalMap) -> Vec<Eng
     let map = lock_or_recover(pending, "pending_approvals");
     let mut waiting: Vec<(&ApprovalKey, &EngineEvent)> =
         map.iter().map(|(key, p)| (key, &p.request)).collect();
-    waiting.sort_unstable_by(|a, b| (&a.0.run_id, &a.0.call_id).cmp(&(&b.0.run_id, &b.0.call_id)));
+    bistre_protocol::sort_by_thin(&mut waiting, &mut |a, b| {
+        (&a.0.run_id, &a.0.call_id).cmp(&(&b.0.run_id, &b.0.call_id))
+    });
     waiting.into_iter().map(|(_, ev)| ev.clone()).collect()
 }
 /// Chat grants and per-run denials remembered across tool calls.

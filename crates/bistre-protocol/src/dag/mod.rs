@@ -8,7 +8,6 @@ pub mod fold;
 #[cfg(test)]
 mod fold_tests;
 pub mod graph;
-mod payload_de;
 pub mod replay;
 #[cfg(test)]
 mod tests;
@@ -343,6 +342,74 @@ pub enum NodePayload {
         folded_count: u32,
     },
 }
+
+crate::impl_tagged_deserialize!(
+    NodePayload,
+    tag = "kind",
+    variants = {
+        Message => "message" {
+            role: NodeRole,
+            content: String,
+            #[default]
+            provider_meta_json: Option<String>,
+            #[default]
+            sub_run_id: Option<String>,
+            #[default]
+            legacy_node_id: Option<String>,
+        },
+        Plan => "plan" {
+            scope: PlanScope,
+            title: String,
+            status: String,
+            body_json: String,
+        },
+        Diff => "diff" {
+            file_path: String,
+            before_blake3: String,
+            after_blake3: String,
+            pre_image_hex: String,
+            #[default]
+            run_id: Option<String>,
+            #[default]
+            legacy_checkpoint_id: Option<String>,
+        },
+        ToolCall => "tool_call" {
+            run_id: String,
+            step_index: u32,
+            tool_name: String,
+            risk_tier: ToolRiskTier,
+            idempotency_key: String,
+            status: String,
+            input_json: String,
+            output_json: String,
+            duration_ms: i64,
+            #[default]
+            completed_at_ms: Option<i64>,
+            #[default]
+            legacy_step_id: Option<String>,
+        },
+        Artifact => "artifact" {
+            artifact_kind: String,
+            filename: String,
+            mime_type: String,
+            byte_len: u64,
+            sha256: String,
+            storage_rel_path: String,
+            extracted_text: String,
+            #[default]
+            legacy_attachment_id: Option<String>,
+        },
+        SessionMeta => "session_meta" {
+            key: String,
+            value: String,
+        },
+        BranchFold => "branch_fold" {
+            summary: String,
+            folded_branch_head: NodeId,
+            folded_count: u32,
+        },
+    }
+);
 
 impl NodePayload {
     /// Returns the matching [`NodeKind`] discriminator for this payload.

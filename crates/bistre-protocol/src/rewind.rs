@@ -12,34 +12,14 @@ pub enum RewindTarget {
     Checkpoint { checkpoint_id: String },
 }
 
-#[derive(Deserialize)]
-struct RawRewindTarget {
-    kind: String,
-    #[serde(default)]
-    node_id: Option<String>,
-    #[serde(default)]
-    checkpoint_id: Option<String>,
-}
-
-impl<'de> Deserialize<'de> for RewindTarget {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        use serde::de::Error as _;
-        let raw = RawRewindTarget::deserialize(deserializer)?;
-        match raw.kind.as_str() {
-            "turn" => Ok(Self::Turn {
-                node_id: raw
-                    .node_id
-                    .ok_or_else(|| D::Error::missing_field("node_id"))?,
-            }),
-            "checkpoint" => Ok(Self::Checkpoint {
-                checkpoint_id: raw
-                    .checkpoint_id
-                    .ok_or_else(|| D::Error::missing_field("checkpoint_id"))?,
-            }),
-            other => Err(D::Error::unknown_variant(other, &["turn", "checkpoint"])),
-        }
+crate::impl_tagged_deserialize!(
+    RewindTarget,
+    tag = "kind",
+    variants = {
+        Turn => "turn" { node_id: String },
+        Checkpoint => "checkpoint" { checkpoint_id: String },
     }
-}
+);
 
 /// Which state domains a rewind restores.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

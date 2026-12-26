@@ -320,7 +320,7 @@ pub struct SequencedEngineEvent {
 }
 
 /// Batched event union streamed from Rust core to UI / IPC subscribers.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum EngineEvent {
     RunStarted {
@@ -464,9 +464,126 @@ pub enum EngineEvent {
         domain: String,
     },
     /// Forward-compatible fallback for unrecognized event variants from a newer release.
-    #[serde(other)]
     Unknown,
 }
+
+crate::impl_tagged_deserialize!(
+    EngineEvent,
+    tag = "kind",
+    unknown = Unknown,
+    variants = {
+        RunStarted => "run_started" { thread_id: String, node_id: String },
+        DeltaBatch => "delta_batch" { thread_id: String, chunks: Vec<StreamChunk> },
+        ThinkingDelta => "thinking_delta" { thread_id: String, node_id: String, delta: String },
+        RunFinished => "run_finished" {
+            thread_id: String,
+            node_id: String,
+            cancelled: bool,
+            #[default]
+            failed: bool,
+        },
+        RunStateChanged => "run_state_changed" { run: AgentRunRecord },
+        ToolApprovalRequested => "tool_approval_requested" {
+            thread_id: String,
+            run_id: String,
+            call_id: String,
+            tool_name: String,
+            arguments_json: String,
+            risk_tier: ToolRiskTier,
+            #[default]
+            allowlist_prefix: Option<String>,
+        },
+        ToolExecutionUpdated => "tool_execution_updated" {
+            thread_id: String,
+            run_id: String,
+            call_id: String,
+            tool_name: String,
+            #[default]
+            arguments_json: String,
+            risk_tier: ToolRiskTier,
+            status: String,
+            summary: String,
+            output_text: String,
+            #[default]
+            diff_text: Option<String>,
+            #[default]
+            checkpoint_id: Option<String>,
+            duration_ms: i64,
+        },
+        SteeringQueueChanged => "steering_queue_changed" { thread_id: String, pending_count: u32 },
+        PowerStatusChanged => "power_status_changed" { status: PowerGuardStatus },
+        NodeCommitted => "node_committed" { node: NodeRecord },
+        DraftSaved => "draft_saved" { thread_id: String, updated_at_ms: i64 },
+        DiagnosticRaised => "diagnostic_raised" {
+            key: DiagnosticKey,
+            #[default]
+            detail_code: Option<String>,
+        },
+        LiveVoiceState => "live_voice_state" {
+            session_id: String,
+            state: String,
+            #[default]
+            detail: Option<String>,
+        },
+        LiveVoiceTranscript => "live_voice_transcript" {
+            session_id: String,
+            role: String,
+            text: String,
+            is_final: bool,
+        },
+        LiveVoiceAudio => "live_voice_audio" { session_id: String, wav_base64: String },
+        HostActionRequested => "host_action_requested" {
+            request_id: String,
+            thread_id: String,
+            run_id: String,
+            action_json: String,
+        },
+        UpdateDownloadProgress => "update_download_progress" {
+            version: String,
+            downloaded_bytes: u64,
+            total_bytes: u64,
+            phase: String,
+        },
+        BackgroundTaskUpdated => "background_task_updated" { task: BackgroundTaskRecord },
+        GoalUpdated => "goal_updated" {
+            thread_id: String,
+            objective: String,
+            status: GoalStatus,
+            completed: bool,
+            summary: String,
+            verification: String,
+            check_count: u32,
+            max_checks: u32,
+        },
+        WindowActionRequested => "window_action_requested" {
+            action: String,
+            #[default]
+            activation_token: Option<String>,
+        },
+        EventStreamRestored => "event_stream_restored",
+        SubagentTranscriptUpdated => "subagent_transcript_updated" {
+            thread_id: String,
+            parent_run_id: String,
+            sub_run_id: String,
+            role: crate::NodeRole,
+            content: String,
+            step_index: u32,
+        },
+        SubagentMailboxUpdated => "subagent_mailbox_updated" {
+            thread_id: String,
+            sub_run_id: String,
+            seq: i64,
+            sender: String,
+            delivery_mode: String,
+            consumed: bool,
+        },
+        ContextStateInvalidated => "context_state_invalidated" {
+            #[default]
+            thread_id: Option<String>,
+            domain: String,
+        },
+    }
+);
 
 impl EngineEvent {
     /// Returns `true` for every recognized `snake_case` wire `"kind"` tag (excluding `Unknown`).

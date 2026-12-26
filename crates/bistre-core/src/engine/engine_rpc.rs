@@ -64,6 +64,7 @@ fn rpc_encode_err() -> bistre_protocol::BistreError {
 
 use serde_json::value::RawValue;
 
+#[inline(never)]
 pub(crate) fn parse_params<T: DeserializeOwned>(params: &RawValue) -> BistreResult<T> {
     serde_json::from_str(params.get()).map_err(|_| rpc_params_err())
 }
@@ -82,6 +83,7 @@ fn parse_scoped_approval_payload(raw: &RawValue) -> BistreResult<ToolApprovalRes
     }
 }
 
+#[inline(never)]
 pub(crate) fn to_payload<T: Serialize>(value: &T) -> BistreResult<Box<RawValue>> {
     serde_json::value::to_raw_value(value).map_err(|_| rpc_encode_err())
 }
