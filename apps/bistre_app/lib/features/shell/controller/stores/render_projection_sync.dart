@@ -30,12 +30,14 @@ String? _activeProjectionFromNodeId(ThreadStore store, String threadId) {
   return store.nodes.firstOrNull?.id;
 }
 
-/// Runs render-projection sync alongside store fan-out for [FolioControllerBase.notify].
+/// Runs render-projection sync alongside Rust ShellState sync and store fan-out
+/// for [FolioControllerBase.notify].
 void dispatchControllerNotify(
   FolioControllerBase ctrl,
   int mask,
   VoidCallback onAggregate,
 ) {
+  ctrl.syncShellState(mask);
   syncThreadRenderProjection(ctrl, mask);
   ctrl.stores.dispatch(
     mask,

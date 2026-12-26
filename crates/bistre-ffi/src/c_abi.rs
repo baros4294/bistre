@@ -721,6 +721,54 @@ pub extern "C" fn bistre_stream_projector_destroy(handle: u64) {
     }
 }
 
+/// Allocates a stateful Rust `ShellReducer` handle.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub extern "C" fn bistre_shell_reducer_create() -> u64 {
+    catch_unwind(api::shell_reducer_create).unwrap_or(0)
+}
+
+/// Dispatches a JSON-encoded `ShellCommand` onto `handle` and returns a serialized
+/// `ShellStateDelta` JSON payload.
+///
+/// # Safety
+/// `cmd_ptr` must be valid for `cmd_len` bytes for the duration of the call.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bistre_shell_reducer_dispatch_json(
+    handle: u64,
+    cmd_ptr: *const u8,
+    cmd_len: usize,
+) -> BistreBuf {
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: Caller upholds valid slice bounds for the call duration.
+        let cmd = unsafe { borrow_utf8_lossy(cmd_ptr, cmd_len) };
+        string_to_buf(api::shell_reducer_dispatch_json(handle, &cmd))
+    }))
+    .unwrap_or_else(|_| {
+        string_to_buf(r#"{"schema_version":1,"revision":0,"changed_slices":0}"#.to_owned())
+    })
+}
+
+/// Returns the current serialized `ShellStateSnapshot` JSON payload for `handle`.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub extern "C" fn bistre_shell_reducer_snapshot_json(handle: u64) -> BistreBuf {
+    catch_unwind(AssertUnwindSafe(|| {
+        string_to_buf(api::shell_reducer_snapshot_json(handle))
+    }))
+    .unwrap_or_else(|_| string_to_buf(r#"{"schema_version":1,"revision":0}"#.to_owned()))
+}
+
+/// Destroys a `ShellReducer` handle and releases its Rust state.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub extern "C" fn bistre_shell_reducer_destroy(handle: u64) {
+    if catch_unwind(AssertUnwindSafe(|| api::shell_reducer_destroy(handle))).is_err() {
+        tracing::error!("panic caught in bistre_shell_reducer_destroy");
+    }
+}
+
 /// Parses raw composer or palette input into a serialized `ActionTriggerRoute` JSON payload.
 ///
 /// # Safety
