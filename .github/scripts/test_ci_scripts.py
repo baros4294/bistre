@@ -1040,5 +1040,31 @@ class JustfileAndDartTestConfigTests(unittest.TestCase):
         )
 
 
+class DenyTomlGuardTests(unittest.TestCase):
+    def test_deny_toml_bans_frb_without_wrappers(self) -> None:
+        deny_text = (REPO_ROOT / "deny.toml").read_text(encoding="utf-8")
+        self.assertNotIn("\u2014", deny_text)
+        config = tomllib.loads(deny_text)
+        deny_entries = config.get("bans", {}).get("deny", [])
+        self.assertIsInstance(deny_entries, list)
+
+        frb_entries = [
+            entry
+            for entry in deny_entries
+            if entry == "flutter_rust_bridge"
+            or (isinstance(entry, dict) and entry.get("crate") == "flutter_rust_bridge")
+        ]
+        self.assertTrue(
+            frb_entries,
+            "Expected deny.toml [bans].deny to ban flutter_rust_bridge workspace-wide",
+        )
+        for entry in frb_entries:
+            if isinstance(entry, dict):
+                self.assertFalse(
+                    entry.get("wrappers"),
+                    f"flutter_rust_bridge ban in deny.toml must not allow wrappers: {entry!r}",
+                )
+
+
 if __name__ == "__main__":
     unittest.main()
