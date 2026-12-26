@@ -121,7 +121,7 @@ const KV_OPENROUTER_SEEDED_KEY: &str = "providers_seeded_openrouter";
 
 pub use bistre_protocol::{CheckpointStats, StorageHealth};
 
-pub(crate) type WriteTask = Box<dyn FnOnce(&mut Option<Connection>) + Send + 'static>;
+pub(crate) type WriteTask = Box<dyn FnOnce(BistreResult<&mut Option<Connection>>) + Send + 'static>;
 
 pub(crate) enum WriterMessage {
     Execute(WriteTask),
@@ -130,8 +130,6 @@ pub(crate) enum WriterMessage {
     },
     Shutdown {
         mark_clean: bool,
-        latest_cursor: u64,
-        fts_stale: bool,
         reply: mpsc::SyncSender<BistreResult<CheckpointStats>>,
     },
 }
@@ -147,8 +145,7 @@ fn shutdown_writer_conn(
     read_pool: &ReadPool,
     has_written: bool,
     mark_clean: bool,
-    latest_cursor: u64,
-    fts_stale: bool,
+    baseline_meta: (u64, bool),
 ) -> BistreResult<CheckpointStats> {
     let stats = if !has_written && durability::wal_is_absent_or_empty(db_path) {
         CheckpointStats {
@@ -160,6 +157,11 @@ fn shutdown_writer_conn(
         durability::checkpoint_truncate_checked_with_pool(conn, 8, Some(read_pool))?
     };
     if mark_clean {
+        let (fts_stale, latest_cursor) = if has_written {
+            boot_snapshot::load_boot_readonly_meta(conn)?
+        } else {
+            (baseline_meta.1, baseline_meta.0)
+        };
         durability::write_clean_shutdown_sentinel(db_path, latest_cursor, fts_stale)?;
     } else {
         durability::remove_clean_shutdown_sentinel(db_path);
@@ -172,6 +174,7 @@ fn spawn_writer_thread(
     db_path: PathBuf,
     read_pool: ReadPool,
     boot_state: boot_snapshot::WriterBootState,
+    baseline_meta: (u64, bool),
 ) -> BistreResult<(mpsc::SyncSender<WriterMessage>, JoinHandle<()>)> {
     let (tx, rx) = mpsc::sync_channel::<WriterMessage>(WRITER_QUEUE_CAPACITY);
     let handle = std::thread::Builder::new()
@@ -186,14 +189,18 @@ fn spawn_writer_thread(
                         if deferred_pragmas && let Some(c) = slot.as_ref() {
                             match durability::apply_deferred_writer_pragmas(c) {
                                 Ok(()) => deferred_pragmas = false,
-                                Err(err) => tracing::warn!(
-                                    key = err.key.as_key(),
-                                    "deferred writer pragma setup failed"
-                                ),
+                                Err(err) => {
+                                    tracing::warn!(
+                                        key = err.key.as_key(),
+                                        "deferred writer pragma setup failed"
+                                    );
+                                    task(Err(err));
+                                    continue;
+                                }
                             }
                         }
                         has_written = true;
-                        task(&mut slot);
+                        task(Ok(&mut slot));
                     }
                     WriterMessage::ShrinkMemory { reply } => {
                         let res = match slot.as_ref() {
@@ -206,12 +213,7 @@ fn spawn_writer_thread(
                             tracing::debug!("storage shrink_memory reply receiver dropped");
                         }
                     }
-                    WriterMessage::Shutdown {
-                        mark_clean,
-                        latest_cursor,
-                        fts_stale,
-                        reply,
-                    } => {
+                    WriterMessage::Shutdown { mark_clean, reply } => {
                         let stats = match slot.as_ref() {
                             Some(c) => shutdown_writer_conn(
                                 c,
@@ -219,8 +221,7 @@ fn spawn_writer_thread(
                                 &read_pool,
                                 has_written,
                                 mark_clean,
-                                latest_cursor,
-                                fts_stale,
+                                baseline_meta,
                             ),
                             None => Err(writer_poisoned_error()),
                         };
@@ -287,6 +288,7 @@ impl StorageHandle {
             db_path.clone(),
             read_pool.clone(),
             opened.boot_state,
+            (opened.latest_cursor, opened.fts_stale),
         )?;
         Ok(Arc::new(Self {
             db_path,
@@ -352,13 +354,22 @@ impl StorageHandle {
         if self.writer_poisoned.load(Ordering::Acquire) {
             return Err(writer_poisoned_error());
         }
+        if self.shutting_down.load(Ordering::Acquire) {
+            return Err(BistreError::new(DiagnosticKey::RuntimeNotInitialized));
+        }
         let (reply_tx, reply_rx) = mpsc::sync_channel(1);
         let poisoned = Arc::clone(&self.writer_poisoned);
-        let task: WriteTask = Box::new(move |slot| {
-            let outcome = f(slot);
-            if slot.is_none() {
-                poisoned.store(true, Ordering::Release);
-            }
+        let task: WriteTask = Box::new(move |slot_res| {
+            let outcome = match slot_res {
+                Ok(slot) => {
+                    let outcome = f(slot);
+                    if slot.is_none() {
+                        poisoned.store(true, Ordering::Release);
+                    }
+                    outcome
+                }
+                Err(err) => Err(err),
+            };
             if reply_tx.send(outcome).is_err() {
                 tracing::debug!("storage write reply receiver dropped");
             }
@@ -415,8 +426,22 @@ impl StorageHandle {
         if self.writer_poisoned.load(Ordering::Acquire) {
             return Err(writer_poisoned_error());
         }
+        if self.shutting_down.load(Ordering::Acquire) {
+            return Err(BistreError::new(DiagnosticKey::RuntimeNotInitialized));
+        }
         let db_path = self.db_path.clone();
-        let task: WriteTask = Box::new(move |conn_slot| {
+        let task: WriteTask = Box::new(move |slot_res| {
+            let conn_slot = match slot_res {
+                Ok(slot) => slot,
+                Err(err) => {
+                    tracing::warn!(
+                        op = label,
+                        key = err.key.as_key(),
+                        "dropping queued sqlite write after deferred pragma setup failed"
+                    );
+                    return;
+                }
+            };
             let Some(conn) = conn_slot.as_mut() else {
                 tracing::warn!(
                     op = label,
@@ -590,16 +615,9 @@ impl StorageHandle {
 
     fn send_shutdown(&self, mark_clean: bool) -> mpsc::Receiver<BistreResult<CheckpointStats>> {
         let (reply, reply_rx) = mpsc::sync_channel(1);
-        let latest_cursor = self.latest_cursor.load(Ordering::Acquire);
-        let fts_stale = self.fts_stale.load(Ordering::Acquire);
         if self
             .writer_tx
-            .send(WriterMessage::Shutdown {
-                mark_clean,
-                latest_cursor,
-                fts_stale,
-                reply,
-            })
+            .send(WriterMessage::Shutdown { mark_clean, reply })
             .is_err()
         {
             tracing::debug!("storage writer already stopped");

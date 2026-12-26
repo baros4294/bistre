@@ -74,6 +74,7 @@ class MainActivity : FlutterActivity() {
     private var prewarmedVaultKey: Future<Result<ByteArray>>? = null
     private var vaultKeyRequested: Boolean = false
     private var postFramePrewarmStarted: Boolean = false
+    private var postDisplayFrameCallback: Choreographer.FrameCallback? = null
     private var firstFrameReleaseScheduled: Boolean = false
     private var firstFrameDrawCompleted: Boolean = false
     private var pendingFirstFrameResult: MethodChannel.Result? = null
@@ -259,6 +260,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun scheduleFirstFrameBootstrapRelease() {
+        if (lifecycleCoordinator.isDestroyed) return
         if (firstFrameDrawCompleted) {
             deliverPendingFirstFrameResult()
             startPostFramePrewarm()
@@ -269,17 +271,21 @@ class MainActivity : FlutterActivity() {
         // Wait for the Choreographer traversal that runs Flutter's OnPreDrawListener and
         // ViewRootImpl.reportDrawFinished() so ActivityTaskManager logs Displayed before
         // Dart starts FFI/l10n/engine bootstrap or native prewarm runs dlopen/Keystore/IO.
-        Choreographer.getInstance().postFrameCallback {
+        val callback = Choreographer.FrameCallback {
+            postDisplayFrameCallback = null
+            if (lifecycleCoordinator.isDestroyed) return@FrameCallback
             lifecycleCoordinator.postMain {
                 firstFrameDrawCompleted = true
                 deliverPendingFirstFrameResult()
                 startPostFramePrewarm()
             }
         }
+        postDisplayFrameCallback = callback
+        Choreographer.getInstance().postFrameCallback(callback)
     }
 
     private fun startPostFramePrewarm() {
-        if (postFramePrewarmStarted || isDestroyed || isFinishing) return
+        if (postFramePrewarmStarted || lifecycleCoordinator.isDestroyed || isDestroyed || isFinishing) return
         postFramePrewarmStarted = true
         listenForDrops()
         lifecycleCoordinator.invokeChannelMethod(
@@ -1190,6 +1196,10 @@ class MainActivity : FlutterActivity() {
         if (activePowerChannel === ownPowerChannel) {
             activePowerChannel = null
         }
+        postDisplayFrameCallback?.let {
+            runCatching { Choreographer.getInstance().removeFrameCallback(it) }
+        }
+        postDisplayFrameCallback = null
         prewarmedVaultKey?.cancel(false)
         prewarmedVaultKey = null
         deferredMaintenanceIdleHandler?.let {

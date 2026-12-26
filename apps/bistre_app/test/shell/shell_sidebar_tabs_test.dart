@@ -984,5 +984,72 @@ void main() {
     },
   );
 
+  testWidgets(
+    'FolioSidebar inline rename focuses post-frame with full selection and Escape cancels without bubbling',
+    (t) async {
+      for (final scenario in const [
+        (locale: 'en', scale: 1.0, theme: 'light'),
+        (locale: 'en', scale: 2.0, theme: 'light'),
+        (locale: 'ar', scale: 2.0, theme: 'dark'),
+      ]) {
+        final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+        final th = gw.seedThread(title: 'Quarterly Notes', updatedAtMs: 2000);
+        await withShell(
+          t,
+          gw: gw,
+          locale: scenario.locale,
+          scale: scenario.scale,
+          (s) async {
+            if (scenario.theme == 'dark') {
+              await s.controller.updateSettings(
+                s.controller.settings.copyWith(theme: 'dark'),
+              );
+              await t.pumpAndSettle();
+            }
+            gw.emit(RunStartedEvent(threadId: th.id, nodeId: 'live-1'));
+            await pumpFrames(t, 4);
+
+            final sidebar = find.byType(FolioSidebar);
+            final tile = find.descendant(
+              of: sidebar,
+              matching: find.byType(ThreadListTile),
+            );
+            await t.tap(
+              find.descendant(
+                of: tile.first,
+                matching: iconButtonByLabel(
+                  s.t(L10nKey.shellHeaderChatActions),
+                ),
+              ),
+            );
+            await pumpFrames(t, 4);
+            await t.tap(find.text(s.t(L10nKey.threadRename)));
+            await pumpFrames(t, 4);
+
+            final renameField = find
+                .descendant(of: sidebar, matching: find.byType(EditableText))
+                .last;
+            final editable = t.widget<EditableText>(renameField);
+            expect(editable.focusNode.hasFocus, isTrue);
+            expect(
+              editable.controller.selection,
+              const TextSelection(baseOffset: 0, extentOffset: 15),
+            );
+
+            await t.sendKeyEvent(LogicalKeyboardKey.escape);
+            await pumpFrames(t, 4);
+            expect(s.controller.activeThread?.title, 'Quarterly Notes');
+            expect(
+              t.widget<ThreadListTile>(tile.first).focusNode?.hasFocus,
+              isTrue,
+            );
+            expect(gw.callsTo('cancelRun'), isEmpty);
+            expect(t.takeException(), isNull);
+          },
+        );
+      }
+    },
+  );
+
   registerSidebarRowOverflowTests();
 }
