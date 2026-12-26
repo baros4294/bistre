@@ -589,7 +589,10 @@ class ThreadController {
     if (_ts.activeThread?.id != target.id) _ses.chatState.dictationSeq++;
     await _folio.guardVoid(() async {
       await _folio.sessionController.activateThread(target);
-      _folio.notify(StoreMask.threadSwitch);
+      _folio.notify(
+        StoreMask.threadSwitch |
+            _folio.settingsController.dismissSettingsForChatMask(),
+      );
     });
   }
 
@@ -622,7 +625,11 @@ class ThreadController {
     if (_ses.disposed) return;
     _ses.health = health;
     _cat.storageStats = stats;
-    _folio.notify(StoreMask.threadSwitch | StoreMask.catalog);
+    _folio.notify(
+      StoreMask.threadSwitch |
+          StoreMask.catalog |
+          _folio.settingsController.dismissSettingsForChatMask(),
+    );
   });
 
   Future<void> deleteThread(String threadId) async {
@@ -1609,7 +1616,9 @@ class ThreadController {
     final trimmed = query.trim();
     _prefs.globalSearchOpen = false;
     if (trimmed.isNotEmpty) _prefs.searchPanelOpen = true;
-    _folio.notify(StoreMask.prefs);
+    _folio.notify(
+      StoreMask.prefs | _folio.settingsController.dismissSettingsForChatMask(),
+    );
     await revealNode(threadId, nodeId);
     if (_ses.disposed || trimmed.isEmpty) return;
     await updateSearch(trimmed, preferredNodeId: nodeId);
