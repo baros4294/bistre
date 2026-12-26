@@ -7,7 +7,7 @@
 //! - `bistre-tool verify-elf <path>`
 //! - `bistre-tool version [show | bump <major|minor|patch|X.Y.Z[-pre]>]`
 //! - `bistre-tool ffi-isolation`
-//! - `bistre-tool perf [--mode all|release|profile] [--runs N] [--settle-secs N] [--rss-report-only] [--json]`
+//! - `bistre-tool perf [--mode all|release|profile] [--runs N] [--settle-secs N] [--json]`
 //! - `bistre-tool size-check [--platform linux|windows] [--json]`
 
 use std::io::{self, Write};
@@ -112,7 +112,6 @@ fn handle_perf(root: &Path, args: &[String]) -> Result<usize, String> {
     while let Some(arg) = args.get(idx).map(String::as_str) {
         match arg {
             "--json" => json = true,
-            "--rss-report-only" => opts.rss_report_only = true,
             "--release-only" => opts.mode = PerfMode::Release,
             "--profile-only" => opts.mode = PerfMode::Profile,
             "--mode" => {
