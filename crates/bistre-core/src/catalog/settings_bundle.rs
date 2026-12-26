@@ -518,11 +518,62 @@ pub(crate) fn read_mcp_servers(storage: &StorageHandle) -> BistreResult<Vec<McpS
     }
 }
 
+#[expect(
+    clippy::unneeded_field_pattern,
+    reason = "Exhaustively classify every AppSettings field so adding a new field forces compile-time path-scrubbing review."
+)]
 fn scrub_settings_paths(settings: &mut AppSettings) {
+    // Exhaustively destructure `AppSettings` (without `..`) so adding any new field forces
+    // a compile-time decision on whether it holds a local path or URL to scrub.
+    let AppSettings {
+        prose_font_path,
+        mono_font_path,
+        ota_feed_url,
+        user_avatar_path,
+        theme: _,
+        locale: _,
+        trust_preset: _,
+        wallet_daily_ceiling_micros: _,
+        provider_stateless_default: _,
+        font_size_px: _,
+        line_height_bps: _,
+        reading_width_px: _,
+        prose_font_family: _,
+        mono_font_family: _,
+        accent_preset: _,
+        custom_accent_hex: _,
+        sidebar_open: _,
+        send_on_enter: _,
+        reduce_motion_override: _,
+        show_token_metrics: _,
+        active_provider_id: _,
+        active_model_id: _,
+        ota_channel: _,
+        ota_auto_check: _,
+        window_bounds_json: _,
+        custom_shortcuts_json: _,
+        keep_awake_while_running: _,
+        windows_keep_awake_on_battery: _,
+        daemon_keep_alive_when_active: _,
+        unattended_policy: _,
+        reasoning_effort: _,
+        termux_bridge_enabled: _,
+        code_wrap_mode: _,
+        pricing_auto_refresh: _,
+        user_display_name: _,
+        auto_compact_at_percent: _,
+        persistent_mode: _,
+        android_keep_ready: _,
+        disabled_thinking_levels: _,
+        prompt_presets_json: _,
+        mask_window_title_and_notifications: _,
+    } = settings;
+
     for path in [
-        &mut settings.prose_font_path,
-        &mut settings.mono_font_path,
-        &mut settings.ota_feed_url,
+        prose_font_path,
+        mono_font_path,
+        ota_feed_url,
+        user_avatar_path,
     ] {
         if is_windows_unc_path(path) {
             path.clear();

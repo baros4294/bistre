@@ -251,7 +251,7 @@ class TestPruneCaches(unittest.TestCase):
             "v0-rust-android-x64-v1",
             "bistre-tool-bin-v1-",
             "bistre-tool-win-bin-v1-",
-            "bistre-ffi-debug-v1-",
+            "bistre-ffi-debug-v2-",
             "mingw-debs-v1-",
             "coloredbox-floor-apk-v1-",
             "mold-valgrind-debs-v1-",
@@ -277,6 +277,11 @@ class TestPruneCaches(unittest.TestCase):
             )
         )
         self.assertTrue(
+            prune_caches.is_active_key(
+                "bistre-ffi-debug-v2-Linux-1.100.0-" + "a" * 64, prefixes
+            )
+        )
+        self.assertFalse(
             prune_caches.is_active_key(
                 "bistre-ffi-debug-v1-Linux-1.100.0-" + "a" * 64, prefixes
             )

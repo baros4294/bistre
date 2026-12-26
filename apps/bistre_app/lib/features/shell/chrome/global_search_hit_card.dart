@@ -181,28 +181,6 @@ class PaletteModalFrame extends StatelessWidget {
   }
 }
 
-/// Renders a `+`-separated keyboard shortcut combo as compact keycap pills.
-Widget buildPaletteKeycaps(BistreThemeData theme, String combo) =>
-    Directionality(
-      textDirection: TextDirection.ltr,
-      child: bistreRow([
-        for (final k in combo.split('+'))
-          bistrePanel(
-            theme.bgElevated,
-            radius: BistreRadius.chip,
-            border: theme.reducedEffects
-                ? theme.borderControl
-                : theme.borderHairline,
-            padding: BistreSpacing.xy(7, 2.5),
-            child: InkText(
-              k,
-              role: InkTextRole.kbdKey,
-              color: theme.inkSecondary,
-            ),
-          ),
-      ], spacing: 3),
-    );
-
 /// Shared selectable row/card tile used by `CommandPalette` and `GlobalSearchHitCard`.
 Widget buildPaletteTile({
   required BistreThemeData theme,

@@ -20,6 +20,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../../platform/pasted_file_staging.dart';
 import '../../shell/controller/folio_controller.dart';
+import 'composer_popover_anchor.dart';
 import 'prompt_library_ops.dart';
 
 /// Composer prompt library button opening an anchored quick-picker popover.
@@ -157,6 +158,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
       link: _link,
       overlayBuilder: (ctx) => BistreAnchoredPopover(
         anchorContext: context,
+        verticalAnchorContext: ComposerPopoverAnchorScope.maybeOf(context),
         link: _link,
         onDismiss: _popover.hide,
         preferredWidth: 420,
@@ -252,10 +254,24 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
           _buildPromptList(context, l10n, filtered, safeIdx, noUser).flexible,
           const FolioDivider(),
           _buildFooter(l10n, draft),
-          InkText.caption(
-            l10n.t(L10nKey.composerPromptsNavHint),
+          Semantics(
             key: const Key('composer_prompts_nav_hint'),
-            color: BistreTheme.of(context).inkMuted,
+            container: true,
+            label: l10n.t(L10nKey.composerPromptsNavHint),
+            excludeSemantics: true,
+            child: bistreWrap(
+              [
+                bistreRow([
+                  buildPaletteKeycaps(BistreTheme.of(context), '↑+↓'),
+                  buildPaletteKeycaps(BistreTheme.of(context), 'Enter'),
+                ], spacing: 10),
+                buildPaletteKeycaps(BistreTheme.of(context), 'Esc'),
+              ],
+              spacing: 10,
+              runSpacing: 4,
+              alignment: WrapAlignment.spaceBetween,
+              center: true,
+            ),
           ),
         ],
       ),

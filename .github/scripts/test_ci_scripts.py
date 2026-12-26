@@ -2241,7 +2241,7 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
                 prefix_writers.setdefault(prefix, []).append(job)
 
         self.assertEqual(prefix_writers.get("bistre-tool-bin-v1-"), ["guard-and-lint"])
-        self.assertEqual(prefix_writers.get("bistre-ffi-debug-v1-"), ["flutter-test"])
+        self.assertEqual(prefix_writers.get("bistre-ffi-debug-v2-"), ["flutter-test"])
         self.assertEqual(prefix_writers.get("mingw-debs-v1-"), ["rust-lint"])
         self.assertEqual(prefix_writers.get("mold-valgrind-debs-v1-"), ["rust-bench-stress"])
 
@@ -2257,29 +2257,152 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
                         f"Parallel jobs {first!r} and {second!r} both save actions/cache prefix {prefix!r}",
                     )
 
+    @staticmethod
+    def _default_linux_workspace_deps(root_crate: str) -> set[str]:
+        root_toml = tomllib.loads((REPO_ROOT / "Cargo.toml").read_text(encoding="utf-8"))
+        ws = root_toml["workspace"]
+        ws_deps = ws.get("dependencies", {})
+        manifests: dict[str, tuple[str, dict]] = {}
+        for member in ws["members"]:
+            manifest_path = REPO_ROOT / member / "Cargo.toml"
+            data = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
+            manifests[data["package"]["name"]] = (member.rstrip("/"), data)
+
+        def linux_dep_tables(data: dict) -> list[dict]:
+            tables = []
+            for section in ("dependencies", "build-dependencies"):
+                tbl = data.get(section)
+                if isinstance(tbl, dict):
+                    tables.append(tbl)
+            for cfg_expr, cfg_tbl in data.get("target", {}).items():
+                if not isinstance(cfg_tbl, dict):
+                    continue
+                is_linux = (
+                    "linux" in cfg_expr
+                    or "unix" in cfg_expr
+                    or not any(
+                        non_linux in cfg_expr
+                        for non_linux in ("windows", "android", "macos", "ios")
+                    )
+                )
+                if not is_linux:
+                    continue
+                for section in ("dependencies", "build-dependencies"):
+                    tbl = cfg_tbl.get(section)
+                    if isinstance(tbl, dict):
+                        tables.append(tbl)
+            return tables
+
+        def enabled_default_features(data: dict) -> set[str]:
+            features = data.get("features", {})
+            enabled: set[str] = set()
+            stack = list(features.get("default", []))
+            while stack:
+                feat = stack.pop()
+                if feat in enabled:
+                    continue
+                enabled.add(feat)
+                if feat.startswith("dep:"):
+                    enabled.add(feat[4:])
+                elif "/" in feat:
+                    enabled.add(feat.split("/", 1)[0].rstrip("?"))
+                for nested in features.get(feat, []):
+                    stack.append(nested)
+            return enabled
+
+        visited: set[str] = set()
+        stack = [root_crate]
+        while stack:
+            crate = stack.pop()
+            if crate in visited or crate not in manifests:
+                continue
+            visited.add(crate)
+            _, data = manifests[crate]
+            default_feats = enabled_default_features(data)
+            for tbl in linux_dep_tables(data):
+                for dep_key, dep_spec in tbl.items():
+                    if not isinstance(dep_spec, dict):
+                        continue
+                    if dep_spec.get("optional") is True and dep_key not in default_feats:
+                        continue
+                    dep_name = None
+                    if "path" in dep_spec:
+                        dep_name = dep_spec.get("package", dep_key)
+                    elif dep_spec.get("workspace") is True:
+                        ws_spec = ws_deps.get(dep_key)
+                        if isinstance(ws_spec, dict) and "path" in ws_spec:
+                            dep_name = ws_spec.get("package", dep_key)
+                    if dep_name in manifests:
+                        stack.append(dep_name)
+        return {f"{manifests[name][0]}/**" for name in visited}
+
     def test_flutter_jobs_provision_libbistre_ffi_for_markdown_parser(self) -> None:
         ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        expected_hash_inputs = self._default_linux_workspace_deps("bistre-ffi") | {
+            "Cargo.toml",
+            "Cargo.lock",
+        }
+        self.assertNotIn("crates/bistre-core/**", expected_hash_inputs)
+        self.assertNotIn("crates/bistre-storage/**", expected_hash_inputs)
+        self.assertNotIn("crates/bistre-daemon/**", expected_hash_inputs)
 
         flutter_test_job = ci_text.split("  flutter-test:\n", 1)[1].split("  flutter-goldens:\n", 1)[0]
         flutter_goldens_job = ci_text.split("  flutter-goldens:\n", 1)[1].split("  flutter-desktop:\n", 1)[0]
-        for job_name, job_text in (
-            ("flutter-test", flutter_test_job),
-            ("flutter-goldens", flutter_goldens_job),
+        for job_name, job_text, expected_key_count in (
+            ("flutter-test", flutter_test_job, 2),
+            ("flutter-goldens", flutter_goldens_job, 1),
         ):
             self.assertIn(
                 "path: target/debug/libbistre_ffi.so",
                 job_text,
                 f"{job_name} must provision target/debug/libbistre_ffi.so for parseMarkdownAstJsonOrNull",
             )
-            self.assertIn(
+            self.assertNotIn(
                 "bistre-ffi-debug-v1-",
                 job_text,
-                f"{job_name} must restore cached libbistre_ffi.so via bistre-ffi-debug-v1-",
+                f"{job_name} must retire broad bistre-ffi-debug-v1- cache key",
             )
+            key_matches = re.findall(
+                r"key:\s*bistre-ffi-debug-v2-\$\{\{\s*runner\.os\s*\}\}-\$\{\{\s*env\.RUST_VERSION\s*\}\}-\$\{\{\s*hashFiles\(([^)]+)\)\s*\}\}",
+                job_text,
+            )
+            self.assertEqual(
+                len(key_matches),
+                expected_key_count,
+                f"{job_name} must use bistre-ffi-debug-v2- in {expected_key_count} cache step(s)",
+            )
+            for raw_args in key_matches:
+                parsed_args = set(re.findall(r"'([^']+)'", raw_args))
+                self.assertNotIn("crates/**", parsed_args)
+                self.assertEqual(
+                    parsed_args,
+                    expected_hash_inputs,
+                    f"{job_name} bistre-ffi-debug-v2 hashFiles must match bistre-ffi default Linux workspace deps",
+                )
             self.assertIn(
                 "cargo build --locked -p bistre-ffi",
                 job_text,
                 f"{job_name} must build libbistre_ffi.so on cache miss",
+            )
+            self.assertIn(
+                "cache-shared-key: rust-fortress-v4-ubuntu-24.04",
+                job_text,
+                f"{job_name} must reuse rust-fortress-v4-ubuntu-24.04 read-only on cache miss",
+            )
+            self.assertIn(
+                'cache-save-if: "false"',
+                job_text,
+                f"{job_name} must keep fallback Rust cargo cache read-only",
+            )
+            self.assertIn(
+                'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"',
+                job_text,
+                f"{job_name} must align mold linker flags with rust-fortress-v4-ubuntu-24.04",
+            )
+            self.assertIn(
+                "key: mold-debs-v1-${{ runner.os }}-ubuntu-24.04",
+                job_text,
+                f"{job_name} must restore cached mold packages on cache miss",
             )
 
         self.assertIn('BISTRE_EXCLUDE_FFI: "1"', flutter_test_job)
