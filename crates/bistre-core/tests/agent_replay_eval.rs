@@ -20,8 +20,8 @@ use eval_support::{
     CrashPowerFixture, EvalResult, McpFailoverFixture, OverflowCompactionFixture, PlanModeFixture,
     PrefetchFixture, ReplayEngineSpec, ReplayEnv, RunFixture, ScriptedTransport, SteerFixture,
     ToolFailureBreakerFixture, WaitingApprovalFixture, build_replay_engine, build_turns,
-    latest_assistant_text, load_fixture, spawn_mcp_failover_server, wait_for_run_finished,
-    write_sandbox_file, write_workspace_files,
+    latest_assistant_text, load_fixture, spawn_blocking_mcp_server, spawn_mcp_failover_server,
+    wait_for_run_finished, write_sandbox_file, write_workspace_files,
 };
 
 async fn run_multistep_once(
@@ -231,9 +231,28 @@ async fn run_approval_case(
         }
         saw_waiting
     });
-    let (cancelled, failed, _) = env.run_prompt(case.user_prompt.clone()).await?;
+    let (cancelled, failed, events) = env.run_prompt(case.user_prompt.clone()).await?;
     let saw_waiting = responder.await?;
     assert!(!cancelled && !failed && saw_waiting);
+    let statuses: Vec<RunStatus> = events
+        .iter()
+        .filter_map(|ev| match ev {
+            EngineEvent::RunStateChanged { run } if run.thread_id == env.thread_id => {
+                Some(run.status)
+            }
+            _ => None,
+        })
+        .collect();
+    let wait_pos = statuses
+        .iter()
+        .position(|s| *s == RunStatus::WaitingApproval);
+    let resume_pos = wait_pos.and_then(|i| {
+        statuses
+            .get(i + 1..)
+            .and_then(|tail| tail.iter().position(|s| *s == RunStatus::Running))
+    });
+    assert!(wait_pos.is_some() && resume_pos.is_some());
+    assert_eq!(statuses.last().copied(), Some(RunStatus::Completed));
     assert_eq!(env.assistant_text()?, case.expected_assistant_text);
     assert_eq!(
         std::fs::read_to_string(env.ws_path()?.join("target.txt"))?,
@@ -482,6 +501,71 @@ async fn eval_overflow_compaction_recovery() -> EvalResult {
     env.shutdown().await
 }
 
+fn seed_indeterminate_tool_run(env: &ReplayEnv, call_id: &str) -> EvalResult<String> {
+    let st = env.engine.storage();
+    let root = st.append_node(
+        env.thread_id.clone(),
+        None,
+        NodeRole::User,
+        "Run the deploy command.".to_owned(),
+        None,
+    )?;
+    let asst_meta = serde_json::json!({
+        "tool_calls": [{
+            "call_id": call_id,
+            "name": "shell",
+            "arguments_json": "{\"command\":\"echo deployed\"}"
+        }]
+    })
+    .to_string();
+    st.append_node(
+        env.thread_id.clone(),
+        Some(root.id.clone()),
+        NodeRole::Assistant,
+        "Executing deploy.".to_owned(),
+        Some(asst_meta),
+    )?;
+    let run = st.create_agent_run(bistre_storage::CreateAgentRunParams {
+        thread_id: env.thread_id.clone(),
+        parent_run_id: None,
+        root_node_id: Some(root.id),
+        mode: ThreadMode::Act,
+        max_steps: 4,
+        unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
+        worktree_path: None,
+    })?;
+    let idem = format!("{}:tool:{call_id}", run.id);
+    st.record_run_step(
+        run.id.clone(),
+        1,
+        bistre_protocol::RunStepKind::ToolCall,
+        "shell".to_owned(),
+        bistre_protocol::ToolRiskTier::Tier2ExternalSideEffect,
+        idem.clone(),
+        "running".to_owned(),
+        "{\"command\":\"echo deployed\"}".to_owned(),
+        "{}".to_owned(),
+        0,
+        None,
+    )?;
+    st.upsert_tool_execution_intent(bistre_storage::ToolExecutionIntent {
+        run_id: run.id.clone(),
+        tool_call_id: call_id.to_owned(),
+        idempotency_key: idem,
+        replay_safe: false,
+        state: ToolIntentState::Indeterminate,
+        updated_at_ms: 1_700_009_000_000,
+    })?;
+    st.update_agent_run(
+        run.id.clone(),
+        AgentRunUpdate {
+            status: Some(RunStatus::IndeterminateHalt),
+            ..AgentRunUpdate::default()
+        },
+    )?;
+    Ok(run.id)
+}
+
 #[tokio::test]
 async fn eval_resolve_indeterminate_run_resumes_worker() -> EvalResult {
     let mut turn = StreamOutcome::default();
@@ -493,42 +577,264 @@ async fn eval_resolve_indeterminate_run_resumes_worker() -> EvalResult {
         &ReplayEngineSpec::new(1_700_009_000_000, "test-chat-model").without_ws(),
     )
     .await?;
-    let root = env.engine.storage().append_node(
-        env.thread_id.clone(),
-        None,
-        NodeRole::User,
-        "Resume the halted work.".to_owned(),
-        None,
-    )?;
-    let run = env
-        .engine
-        .storage()
-        .create_agent_run(bistre_storage::CreateAgentRunParams {
-            thread_id: env.thread_id.clone(),
-            parent_run_id: None,
-            root_node_id: Some(root.id),
-            mode: ThreadMode::Act,
-            max_steps: 4,
-            unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
-            worktree_path: None,
-        })?;
-    env.engine.storage().update_agent_run(
-        run.id.clone(),
-        AgentRunUpdate {
-            status: Some(RunStatus::IndeterminateHalt),
-            ..AgentRunUpdate::default()
-        },
-    )?;
+    let run_id = seed_indeterminate_tool_run(&env, "call_indet_1")?;
     let mut rx = env.engine.subscribe_events();
-    let resolved = env
-        .engine
-        .resolve_indeterminate_run(run.id.clone(), true)
-        .await?;
+    let resolved = env.engine.resolve_indeterminate_run(run_id, true).await?;
     assert_eq!(resolved.status, RunStatus::Running);
-    let (cancelled, failed, _) = wait_for_run_finished(&mut rx, &env.thread_id).await?;
+    let (cancelled, failed, events) = wait_for_run_finished(&mut rx, &env.thread_id).await?;
     assert!(!cancelled && !failed);
     assert_eq!(env.primary_run()?.status, RunStatus::Completed);
     assert_eq!(env.assistant_text()?, "Resumed after indeterminate halt.");
-    assert_eq!(env.transport.recorded_requests().await.len(), 1);
+    assert!(events.iter().any(|ev| matches!(
+        ev,
+        EngineEvent::NodeCommitted { node }
+            if node.role == NodeRole::Tool
+                && node.provider_meta_json.as_deref().is_some_and(|m| {
+                    m.contains("\"call_indet_1\"") && m.contains("\"is_error\":false")
+                })
+    )));
+    let reqs = env.transport.recorded_requests().await;
+    assert_eq!(reqs.len(), 1);
+    let req = reqs.first().ok_or("missing resumed LLM request")?;
+    assert!(req.history.iter().any(|n| {
+        n.role == NodeRole::Tool
+            && n.content.contains("confirmed")
+            && n.provider_meta_json
+                .as_deref()
+                .is_some_and(|m| m.contains("\"call_indet_1\"") && m.contains("\"is_error\":false"))
+    }));
+    assert!(
+        req.history
+            .iter()
+            .all(|n| !n.content.contains("did not run"))
+    );
+    env.shutdown().await
+}
+
+#[tokio::test]
+async fn eval_indeterminate_retry_keeps_dangling() -> EvalResult {
+    let mut turn = StreamOutcome::default();
+    turn.full_text = "Retrying after authorization.".to_owned();
+    turn.finish = Some(FinishKind::Stop);
+    turn.dispatched = true;
+    let env = ReplayEnv::open(
+        ScriptedTransport::primary_only(vec![Ok(turn)]),
+        &ReplayEngineSpec::new(1_700_009_100_000, "test-chat-model").without_ws(),
+    )
+    .await?;
+    let run_id = seed_indeterminate_tool_run(&env, "call_retry_1")?;
+    let mut rx = env.engine.subscribe_events();
+    let resolved = env.engine.resolve_indeterminate_run(run_id, false).await?;
+    assert_eq!(resolved.status, RunStatus::Running);
+    let (cancelled, failed, _) = wait_for_run_finished(&mut rx, &env.thread_id).await?;
+    assert!(!cancelled && !failed);
+    let stored_tools = env
+        .engine
+        .storage()
+        .list_nodes(&env.thread_id)?
+        .into_iter()
+        .filter(|n| n.role == NodeRole::Tool)
+        .count();
+    assert_eq!(stored_tools, 0);
+    env.shutdown().await
+}
+
+async fn open_mcp_power_env(
+    turns: Vec<bistre_protocol::BistreResult<StreamOutcome>>,
+    clock_ms: i64,
+    started_tx: tokio::sync::oneshot::Sender<()>,
+    release_rx: tokio::sync::oneshot::Receiver<()>,
+) -> EvalResult<(ReplayEnv, tokio::task::JoinHandle<()>)> {
+    let (mcp_url, server_handle) = spawn_blocking_mcp_server(
+        "deploy_release".to_owned(),
+        "deploy ok".to_owned(),
+        started_tx,
+        release_rx,
+    )
+    .await?;
+    let env = ReplayEnv::open(
+        ScriptedTransport::primary_only(turns),
+        &ReplayEngineSpec::new(clock_ms, "test-chat-model").without_ws(),
+    )
+    .await?;
+    let server_cfg = bistre_core::mcp::McpServerConfig {
+        id: "srv".to_owned(),
+        name: "DeploySrv".to_owned(),
+        transport: "http".to_owned(),
+        command: String::new(),
+        args: Vec::new(),
+        url: mcp_url,
+        enabled: true,
+        env: std::collections::BTreeMap::new(),
+        env_secret_keys: Vec::new(),
+        auth_mode: String::new(),
+    };
+    env.engine.storage().set_kv_meta(
+        "agent.mcp_servers".to_owned(),
+        serde_json::to_string(&vec![server_cfg.clone()])?,
+    )?;
+    env.engine.discover_mcp_server(server_cfg).await?;
+    Ok((env, server_handle))
+}
+
+#[tokio::test]
+async fn eval_power_suspend_resume_tool() -> EvalResult {
+    let make_turns = || {
+        let mut t1 = StreamOutcome::default();
+        t1.full_text = "Deploying now.".to_owned();
+        t1.finish = Some(FinishKind::ToolUse);
+        t1.dispatched = true;
+        t1.tool_calls = vec![StoredToolCall {
+            call_id: "call_mcp_1".to_owned(),
+            name: "mcp__srv__deploy_release".to_owned(),
+            arguments_json: "{}".to_owned(),
+            thought_signature: None,
+        }];
+        let mut t2 = StreamOutcome::default();
+        t2.full_text = "Deploy finished cleanly.".to_owned();
+        t2.finish = Some(FinishKind::Stop);
+        t2.dispatched = true;
+        vec![Ok(t1), Ok(t2)]
+    };
+
+    // Case A: DidResume while a live worker still holds an in-flight non-replay-safe tool skips
+    // IndeterminateHalt so the worker completes cleanly with zero illegal transitions.
+    let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = tokio::sync::oneshot::channel();
+    let (env_a, srv_a) =
+        open_mcp_power_env(make_turns(), 1_700_009_200_000, started_tx, release_rx).await?;
+    let mut rx_a = env_a.engine.subscribe_events();
+    env_a
+        .engine
+        .send_and_stream_reply(env_a.thread_id.clone(), None, "Deploy A".to_owned())
+        .await?;
+    tokio::time::timeout(Duration::from_secs(5), started_rx).await??;
+    assert_eq!(
+        env_a
+            .engine
+            .reconcile_power_event(SystemPowerEvent::DidResume)?,
+        0
+    );
+    assert_ne!(env_a.primary_run()?.status, RunStatus::IndeterminateHalt);
+    assert!(release_tx.send(()).is_ok());
+    let (c_a, f_a, events_a) = wait_for_run_finished(&mut rx_a, &env_a.thread_id).await?;
+    assert!(!c_a && !f_a);
+    assert_eq!(env_a.primary_run()?.status, RunStatus::Completed);
+    assert!(!events_a.iter().any(|ev| matches!(
+        ev,
+        EngineEvent::DiagnosticRaised { detail_code: Some(code), .. }
+            if code.contains("indeterminate_halt->completed")
+    )));
+    srv_a.abort();
+    env_a.shutdown().await?;
+
+    // Case B: WillSuspend quiesces the active worker before checkpointing; DidResume follows with
+    // zero illegal transition diagnostics.
+    let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = tokio::sync::oneshot::channel();
+    let (env_b, srv_b) =
+        open_mcp_power_env(make_turns(), 1_700_009_300_000, started_tx, release_rx).await?;
+    let mut rx_b = env_b.engine.subscribe_events();
+    env_b
+        .engine
+        .send_and_stream_reply(env_b.thread_id.clone(), None, "Deploy B".to_owned())
+        .await?;
+    tokio::time::timeout(Duration::from_secs(5), started_rx).await??;
+    env_b
+        .engine
+        .notify_power_event(SystemPowerEvent::WillSuspend)
+        .await?;
+    if release_tx.send(()).is_err() {
+        tracing::debug!("case B blocking mcp server closed before release");
+    }
+    env_b
+        .engine
+        .notify_power_event(SystemPowerEvent::DidResume)
+        .await?;
+    let (_c_b, f_b, events_b) = wait_for_run_finished(&mut rx_b, &env_b.thread_id).await?;
+    assert!(!f_b);
+    assert_eq!(env_b.primary_run()?.status, RunStatus::Cancelled);
+    assert!(!events_b.iter().any(|ev| matches!(
+        ev,
+        EngineEvent::DiagnosticRaised { detail_code: Some(code), .. }
+            if code.contains("indeterminate_halt->completed")
+    )));
+    srv_b.abort();
+    env_b.shutdown().await
+}
+
+#[tokio::test]
+async fn eval_waiting_tasks_state_ownership() -> EvalResult {
+    let mut t1 = StreamOutcome::default();
+    t1.full_text = "Starting background task.".to_owned();
+    t1.finish = Some(FinishKind::ToolUse);
+    t1.dispatched = true;
+    t1.tool_calls = vec![StoredToolCall {
+        call_id: "call_bg_1".to_owned(),
+        name: "shell".to_owned(),
+        arguments_json: serde_json::json!({
+            "command": "sleep 30",
+            "background": true
+        })
+        .to_string(),
+        thought_signature: None,
+    }];
+    let mut t2 = StreamOutcome::default();
+    t2.full_text = "Waiting for background task.".to_owned();
+    t2.finish = Some(FinishKind::Stop);
+    t2.dispatched = true;
+    let mut t3 = StreamOutcome::default();
+    t3.full_text = "Background task settled.".to_owned();
+    t3.finish = Some(FinishKind::Stop);
+    t3.dispatched = true;
+
+    let env = ReplayEnv::open(
+        ScriptedTransport::primary_only(vec![Ok(t1), Ok(t2), Ok(t3)]),
+        &ReplayEngineSpec::new(1_700_009_400_000, "test-chat-model"),
+    )
+    .await?;
+    let mut watch_rx = env.engine.subscribe_events();
+    let (eng_clone, tid) = (Arc::clone(&env.engine), env.thread_id.clone());
+    let killer = tokio::spawn(async move {
+        let mut saw_wait = false;
+        while let Ok(ev) = watch_rx.recv().await {
+            if let EngineEvent::RunStateChanged { run } = &ev
+                && run.thread_id == tid
+                && run.status == RunStatus::WaitingForTasks
+            {
+                saw_wait = true;
+                if let Ok(tasks) = eng_clone.list_background_tasks(Some(tid.clone()), 10).await {
+                    for task in tasks {
+                        drop(eng_clone.kill_background_task(task.id).await);
+                    }
+                }
+            } else if matches!(ev, EngineEvent::RunFinished { thread_id, .. } if thread_id == tid) {
+                break;
+            }
+        }
+        saw_wait
+    });
+    let (cancelled, failed, events) = env.run_prompt("Run bg task".to_owned()).await?;
+    let saw_wait = killer.await?;
+    assert!(!cancelled && !failed && saw_wait);
+    let statuses: Vec<RunStatus> = events
+        .iter()
+        .filter_map(|ev| match ev {
+            EngineEvent::RunStateChanged { run } if run.thread_id == env.thread_id => {
+                Some(run.status)
+            }
+            _ => None,
+        })
+        .collect();
+    let wait_pos = statuses
+        .iter()
+        .position(|s| *s == RunStatus::WaitingForTasks);
+    let resume_pos = wait_pos.and_then(|i| {
+        statuses
+            .get(i + 1..)
+            .and_then(|tail| tail.iter().position(|s| *s == RunStatus::Running))
+    });
+    assert!(wait_pos.is_some() && resume_pos.is_some());
+    assert_eq!(statuses.last().copied(), Some(RunStatus::Completed));
     env.shutdown().await
 }

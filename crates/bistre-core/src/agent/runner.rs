@@ -3,16 +3,23 @@
 //! Guarantees zero lost state across forced sleep, lid-close, Wi-Fi->5G handoff, app crash,
 //! or Android OEM kills while strictly enforcing Wallet Shield precedence and idempotency.
 
+use std::collections::HashSet;
+
+use crate::durability::build_tool_result_meta;
+use crate::engine::engine_impl_agent::resolve_latest_branch_node;
 use crate::engine::run_machine::recovery::{
     collect_replayable_intents, find_indeterminate_tool_evidence, is_indeterminate_tool_step,
 };
 use crate::engine::run_machine::transitions::transition_agent_run_emitting;
-use crate::events::emit_logged;
+use crate::events::{emit, emit_logged};
+use crate::replay_policy::{StoredToolCall, parse_turn_wire_meta};
 use bistre_protocol::{
-    AgentRunRecord, AppSettings, BistreResult, DiagnosticKey, EngineEvent, MoneyMicros, RunStatus,
-    SystemPowerEvent, UnattendedPolicy,
+    AgentRunRecord, AppSettings, BistreResult, DiagnosticKey, EngineEvent, MoneyMicros, NodeRecord,
+    NodeRole, RunStatus, SystemPowerEvent, ToolRiskTier, UnattendedPolicy,
 };
-use bistre_storage::{AgentRunUpdate, StorageHandle, ToolIntentState};
+use bistre_storage::{
+    AgentRunUpdate, AtomicToolPostDispatch, StorageHandle, ToolIntentState, ToolStepSettlement,
+};
 use tokio::sync::broadcast;
 
 /// Outcome of reconciling an interrupted durable run after wake, reconnect, or cold launch.
@@ -176,6 +183,7 @@ pub(crate) fn handle_power_event(
     events_tx: &broadcast::Sender<EngineEvent>,
     event: SystemPowerEvent,
     spent_today: MoneyMicros,
+    live_worker_threads: &HashSet<String>,
 ) -> BistreResult<Vec<RecoveryAction>> {
     match event {
         SystemPowerEvent::WillSuspend | SystemPowerEvent::OsTimeoutImminent => {
@@ -210,6 +218,7 @@ pub(crate) fn handle_power_event(
                 events_tx,
                 spent_today,
                 ReconcileScope::LiveWake,
+                live_worker_threads,
             )
         }
         SystemPowerEvent::NetworkRestored => {
@@ -220,6 +229,7 @@ pub(crate) fn handle_power_event(
                 events_tx,
                 spent_today,
                 ReconcileScope::NetworkRestore,
+                live_worker_threads,
             )
         }
         SystemPowerEvent::AppResumed => {
@@ -270,6 +280,7 @@ pub(crate) fn reconcile_interrupted_runs(
         events_tx,
         spent_today,
         ReconcileScope::ColdBoot,
+        &HashSet::new(),
     )
 }
 
@@ -279,6 +290,7 @@ fn reconcile_runs_filtered(
     events_tx: &broadcast::Sender<EngineEvent>,
     spent_today: MoneyMicros,
     scope: ReconcileScope,
+    live_worker_threads: &HashSet<String>,
 ) -> BistreResult<Vec<RecoveryAction>> {
     let active_runs = storage.list_agent_runs(None, true, 100)?;
     let now_ms = crate::turn_context::utc_now_unix_ms();
@@ -303,6 +315,7 @@ fn reconcile_runs_filtered(
             RunStatus::WaitingApproval | RunStatus::IndeterminateHalt
         ) || (scope == ReconcileScope::NetworkRestore && run.status == RunStatus::Running)
             || (scope.skip_waiting_for_tasks() && run.status == RunStatus::WaitingForTasks)
+            || (scope == ReconcileScope::LiveWake && live_worker_threads.contains(&run.thread_id))
         {
             continue;
         }
@@ -433,26 +446,106 @@ pub(crate) fn resolve_indeterminate_run(
             ToolIntentState::Pending,
         )
     };
-    for step in steps.iter().filter(|s| is_indeterminate_tool_step(s)) {
+    let mut settled_step_ids = HashSet::new();
+    let indeterminate_intents: Vec<_> = intents
+        .iter()
+        .filter(|intent| {
+            !intent.replay_safe
+                && matches!(
+                    intent.state,
+                    ToolIntentState::Executing | ToolIntentState::Indeterminate
+                )
+        })
+        .collect();
+    if confirm_completed && !indeterminate_intents.is_empty() {
+        let nodes = storage.list_nodes(&run.thread_id)?;
+        let existing_results: HashSet<String> = nodes
+            .iter()
+            .filter(|n| n.role == NodeRole::Tool)
+            .filter_map(|n| {
+                parse_turn_wire_meta(n.provider_meta_json.as_deref())
+                    .tool_result
+                    .map(|r| r.call_id)
+            })
+            .collect();
+        let mut parent_id = resolve_latest_branch_node(&nodes, run.root_node_id.as_deref());
+        for intent in indeterminate_intents {
+            if existing_results.contains(&intent.tool_call_id) {
+                storage.transition_tool_execution_intent(
+                    intent.run_id.clone(),
+                    intent.tool_call_id.clone(),
+                    ToolIntentState::Completed,
+                    now_ms,
+                )?;
+                continue;
+            }
+            let matched_step = steps.iter().rev().find(|s| {
+                s.idempotency_key == intent.idempotency_key && is_indeterminate_tool_step(s)
+            });
+            let (tool_name, risk_tier) =
+                resolve_confirmed_tool_info(matched_step, &nodes, &intent.tool_call_id);
+            let step = matched_step.map_or(ToolStepSettlement::Skip, |s| {
+                settled_step_ids.insert(s.id.clone());
+                ToolStepSettlement::UpdateExisting {
+                    step_id: s.id.clone(),
+                    status: next_step_status.to_owned(),
+                    output_json: reconciled_json.to_owned(),
+                    duration_ms: 0,
+                }
+            });
+            let call = StoredToolCall {
+                call_id: intent.tool_call_id.clone(),
+                name: tool_name.clone(),
+                arguments_json: String::new(),
+                thought_signature: None,
+            };
+            let meta = build_tool_result_meta(
+                run_id,
+                &call,
+                risk_tier,
+                false,
+                Vec::new(),
+                None,
+                None,
+                0,
+                now_ms,
+            );
+            let content = format!(
+                "User confirmed tool `{tool_name}` already completed before interruption; do not re-run this side effect."
+            );
+            let node = storage.commit_tool_post_dispatch(AtomicToolPostDispatch {
+                run_id: run_id.to_owned(),
+                thread_id: run.thread_id.clone(),
+                parent_id: parent_id.clone(),
+                tool_call_id: intent.tool_call_id.clone(),
+                intent_state: Some(ToolIntentState::Completed),
+                step,
+                node_content: content,
+                provider_meta_json: Some(meta),
+                now_ms,
+            })?;
+            parent_id = Some(node.id.clone());
+            emit(events_tx, EngineEvent::NodeCommitted { node });
+        }
+    } else {
+        for intent in indeterminate_intents {
+            storage.transition_tool_execution_intent(
+                intent.run_id.clone(),
+                intent.tool_call_id.clone(),
+                next_intent_state,
+                now_ms,
+            )?;
+        }
+    }
+    for step in steps
+        .iter()
+        .filter(|s| is_indeterminate_tool_step(s) && !settled_step_ids.contains(&s.id))
+    {
         storage.complete_run_step(
             step.id.clone(),
             next_step_status.to_owned(),
             reconciled_json.to_owned(),
             0,
-        )?;
-    }
-    for intent in intents.iter().filter(|intent| {
-        !intent.replay_safe
-            && matches!(
-                intent.state,
-                ToolIntentState::Executing | ToolIntentState::Indeterminate
-            )
-    }) {
-        storage.transition_tool_execution_intent(
-            intent.run_id.clone(),
-            intent.tool_call_id.clone(),
-            next_intent_state,
-            now_ms,
         )?;
     }
 
@@ -462,4 +555,29 @@ pub(crate) fn resolve_indeterminate_run(
         ..AgentRunUpdate::default()
     };
     transition_agent_run_emitting(storage, events_tx, Some(run.thread_id), run_id, patch, true)
+}
+
+fn resolve_confirmed_tool_info(
+    matched_step: Option<&bistre_protocol::RunStepRecord>,
+    nodes: &[NodeRecord],
+    call_id: &str,
+) -> (String, ToolRiskTier) {
+    if let Some(step) = matched_step {
+        return (step.tool_name.clone(), step.risk_tier);
+    }
+    let from_node = nodes
+        .iter()
+        .rev()
+        .filter(|n| n.role == NodeRole::Assistant)
+        .find_map(|n| {
+            parse_turn_wire_meta(n.provider_meta_json.as_deref())
+                .tool_calls
+                .into_iter()
+                .find(|c| c.call_id == call_id)
+                .map(|c| c.name)
+        });
+    (
+        from_node.unwrap_or_else(|| call_id.to_owned()),
+        ToolRiskTier::Tier2ExternalSideEffect,
+    )
 }
