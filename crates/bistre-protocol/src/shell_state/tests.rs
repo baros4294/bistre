@@ -230,3 +230,79 @@ fn diagnostic_parsing_and_run_streaming_projection() {
     assert!(delta.snapshot.composer.can_submit);
     assert_eq!(delta.snapshot.composer.pending_steering_count, 2);
 }
+
+#[test]
+fn diagnostic_lifecycle_appearance_diff_and_unicode_sidebar_filter() {
+    let mut r = ShellReducer::new();
+    r.dispatch(ShellCommand::SyncThreads {
+        threads: vec![ShellThreadInput {
+            id: "t1".to_owned(),
+            title: "Café Notes".to_owned(),
+            topic: "Rust".to_owned(),
+            mode: "act".to_owned(),
+            is_pinned: false,
+            updated_at_ms: 10,
+            assistant_id: "asst_default".to_owned(),
+            provider_id_override: String::new(),
+            model_id_override: String::new(),
+        }],
+        active_thread_id: Some("t1".to_owned()),
+        pinned_nodes: Vec::new(),
+        partial_thread_spend_micros: None,
+        loaded_nodes_spend_micros: 0,
+    });
+
+    let matched = r.dispatch(ShellCommand::SetSidebarFilter {
+        query: "CAFÉ".to_owned(),
+    });
+    assert_eq!(
+        matched.snapshot.sidebar.filtered_thread_ids,
+        Vec::<String>::new()
+    );
+
+    let matched_utf8 = r.dispatch(ShellCommand::SetSidebarFilter {
+        query: "café".to_owned(),
+    });
+    assert_eq!(
+        matched_utf8.snapshot.sidebar.filtered_thread_ids,
+        vec!["t1"]
+    );
+
+    let too_long = r.dispatch(ShellCommand::SetSidebarFilter {
+        query: "café notes extended query".to_owned(),
+    });
+    assert_eq!(
+        too_long.snapshot.sidebar.filtered_thread_ids,
+        Vec::<String>::new()
+    );
+
+    let set_diag = r.dispatch(ShellCommand::SetDiagnostic {
+        scope: ShellDiagnosticScope::Thread,
+        thread_id: None,
+        raw_error: "diag.provider.timeout".to_owned(),
+        explicit_detail: Some("attempt=2;reason=deadline".to_owned()),
+        explicit_reason: None,
+    });
+    let diag = set_diag.snapshot.banner.active_diagnostic.as_ref();
+    assert_eq!(
+        diag.map(|d| d.diagnostic_key.as_str()),
+        Some("diag.provider.timeout")
+    );
+    assert_eq!(diag.and_then(|d| d.reason.as_deref()), Some("deadline"));
+
+    let cleared = r.dispatch(ShellCommand::ClearDiagnostic {
+        scope: ShellDiagnosticScope::Thread,
+        thread_id: None,
+    });
+    assert!(cleared.snapshot.banner.active_diagnostic.is_none());
+
+    let theme_delta = r.dispatch(ShellCommand::SyncSettings {
+        settings: ShellSettingsInput {
+            theme: "night".to_owned(),
+            sidebar_open: true,
+            ..ShellSettingsInput::default()
+        },
+        system_is_dark: true,
+    });
+    assert_ne!(theme_delta.changed_slices & SLICE_APPEARANCE, 0);
+}
