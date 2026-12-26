@@ -512,9 +512,31 @@ void main() {
         expect((created.name, created.temperatureMilli), ('Editor Bot', 400));
 
         // Edit the created assistant and duplicate it.
+        final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer();
+        Future<void> openAssistantMenu(String name) async {
+          await mouse.moveTo(
+            t.getCenter(
+              find.descendant(
+                of: find.byType(FolioSidebar),
+                matching: _txt(name),
+              ),
+            ),
+          );
+          await t.pumpAndSettle();
+          await tapSettled(
+            t,
+            iconButtonByLabel(
+              joinSemanticsLabel(name, s.t(L10nKey.chatActionMore)),
+            ),
+          );
+        }
+
+        await openAssistantMenu('Editor Bot');
         await tapSettled(
           t,
-          iconButtonByLabel(
+          _txt(
             s.t(L10nKey.settingsAssistantsEditNamed, {'name': 'Editor Bot'}),
           ),
         );
@@ -528,9 +550,10 @@ void main() {
         await tapSettled(t, find.byKey(const Key('assistant_editor_save_btn')));
         expect(s.controller.assistants.last.name, 'Copy Editor');
 
+        await openAssistantMenu('Copy Editor');
         await tapSettled(
           t,
-          iconButtonByLabel(
+          _txt(
             s.t(L10nKey.settingsAssistantsEditNamed, {'name': 'Copy Editor'}),
           ),
         );
@@ -540,22 +563,11 @@ void main() {
         );
         expect(s.controller.assistants.length, 3);
 
-        // Hover row to reveal hover-gated actions, then delete via confirmation dialog.
-        final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
-        addTearDown(mouse.removePointer);
-        await mouse.addPointer();
-        await mouse.moveTo(
-          t.getCenter(
-            find.descendant(
-              of: find.byType(FolioSidebar),
-              matching: _txt('Copy Editor'),
-            ),
-          ),
-        );
-        await t.pumpAndSettle();
+        // Hover row to reveal hover-gated overflow trigger, then delete via confirmation dialog.
+        await openAssistantMenu('Copy Editor');
         await tapSettled(
           t,
-          iconButtonByLabel(
+          _txt(
             s.t(L10nKey.settingsAssistantsDeleteNamed, {'name': 'Copy Editor'}),
           ),
         );
@@ -566,20 +578,10 @@ void main() {
         final copyName = s.t(L10nKey.settingsAssistantsCopyName, {
           'name': 'Copy Editor',
         });
-        await mouse.moveTo(
-          t.getCenter(
-            find.descendant(
-              of: find.byType(FolioSidebar),
-              matching: _txt(copyName),
-            ),
-          ),
-        );
-        await t.pumpAndSettle();
+        await openAssistantMenu(copyName);
         await tapSettled(
           t,
-          iconButtonByLabel(
-            s.t(L10nKey.settingsAssistantsEditNamed, {'name': copyName}),
-          ),
+          _txt(s.t(L10nKey.settingsAssistantsEditNamed, {'name': copyName})),
         );
         await tapSettled(
           t,
@@ -587,10 +589,9 @@ void main() {
         );
         await tapSettled(t, find.byKey(const Key('bistre_confirm_accept')));
         expect(s.controller.assistants.length, 1);
+        await openAssistantMenu('Default');
         expect(
-          iconButtonByLabel(
-            s.t(L10nKey.settingsAssistantsDeleteNamed, {'name': 'Default'}),
-          ),
+          _txt(s.t(L10nKey.settingsAssistantsDeleteNamed, {'name': 'Default'})),
           findsNothing,
         );
       });
@@ -737,8 +738,12 @@ void main() {
         await tapSettled(
           t,
           iconButtonByLabel(
-            s.t(L10nKey.settingsAssistantsEditNamed, {'name': 'Stale Bot'}),
+            joinSemanticsLabel('Stale Bot', s.t(L10nKey.chatActionMore)),
           ),
+        );
+        await tapSettled(
+          t,
+          _txt(s.t(L10nKey.settingsAssistantsEditNamed, {'name': 'Stale Bot'})),
         );
         final stalePicker = t.widget<ModelPickerField>(
           find.byType(ModelPickerField),

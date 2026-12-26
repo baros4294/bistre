@@ -187,13 +187,23 @@ abstract class FolioControllerBase extends ChangeNotifier {
     notify(StoreMask.session);
   }
 
-  /// Whether async work bound to `(threadId, threadGen, branchGen)` may still mutate
+  /// Current monotonic thread transition epoch.
+  int get threadEpoch => threadStore.transitions.epoch;
+
+  /// Current thread and branch state token for guarding async branch mutations.
+  BranchStateToken get branchToken => threadStore.transitions.branchToken;
+
+  /// Whether [epoch] still matches the current transition epoch and the
+  /// controller is not disposed.
+  bool isCurrentEpoch(int epoch) =>
+      !session.disposed && threadStore.transitions.isCurrentEpoch(epoch);
+
+  /// Whether async work bound to `(threadId, token)` may still mutate
   /// the open thread's DAG/branch state.
-  bool isSameBranchState(String threadId, int threadGen, int branchGen) =>
+  bool isSameBranchState(String threadId, BranchStateToken token) =>
       !session.disposed &&
       threadStore.activeThread?.id == threadId &&
-      threadStore.threadGeneration == threadGen &&
-      threadStore.branchGeneration == branchGen;
+      threadStore.transitions.isCurrentBranch(token);
 
   /// Returns the subset of [candidateIds] with an active/pending run or running background task.
   List<String> activeThreadIdsIn(Iterable<String> candidateIds) =>
@@ -266,7 +276,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
   bool get isStreaming =>
       activeThread != null && isThreadStreaming(activeThread!.id);
 
-  bool get isSwitchingThread => threadStore.switchingToThreadId != null;
+  bool get isSwitchingThread => threadStore.transitions.isSwitching;
 
   List<EngineNode> get visibleBranchNodes => threadStore.visibleBranchNodes;
 

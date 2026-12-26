@@ -149,6 +149,15 @@ impl ToolApprovalBroker {
         verified
             .check_tool(tool_name, permission_key(tool_name), risk)
             .map_err(BistreError::from)?;
+        if crate::agent_tools::resolve_compound_permission(&catalog.permissions, tool_name, args)
+            == Some(ToolPermission::Off)
+        {
+            return Err(BistreError::from(
+                bistre_protocol::CapabilityError::ToolDenied {
+                    tool: tool_name.to_owned(),
+                },
+            ));
+        }
         verify_tool_paths(verified, tool_name, args)?;
         verify_tool_network(verified, catalog, tool_name, args)?;
         Ok(verified)
@@ -196,20 +205,69 @@ impl ToolApprovalBroker {
     }
 }
 
+/// Internal and frozen-manifest turn utility tools that may execute without appearing in
+/// `catalog.canonical_schemas` (all workspace/side-effect tools remain fail-closed unless advertised).
+const INTERNAL_UTILITY_TOOLS: &[&str] = &[
+    "diff",
+    "history_search",
+    "history_open",
+    "goal_complete",
+    "task_control",
+    "context_prune",
+];
+
 fn build_tool_scope(catalog: &ActiveToolCatalog) -> ToolScope {
     if catalog.trust_preset == TrustPreset::Off {
         return ToolScope::DenyAll;
     }
-    let mut denied = BTreeSet::new();
-    for (k, perm) in &catalog.permissions {
-        if *perm == ToolPermission::Off {
-            denied.insert(k.clone());
+    let disabled_mcp: BTreeSet<String> = catalog
+        .disabled_mcp_tools
+        .iter()
+        .map(|(srv, remote)| crate::mcp::sanitize::exposed_mcp_tool_name(&srv.id, remote))
+        .collect();
+    let is_enabled = |name: &str| {
+        crate::agent_tools::resolve_compound_permission(&catalog.permissions, name, &Value::Null)
+            != Some(ToolPermission::Off)
+    };
+    let mut allowed = BTreeSet::new();
+    for schema in &catalog.canonical_schemas {
+        let name = crate::context_breakdown::schema_name(schema);
+        if !name.is_empty() && !disabled_mcp.contains(name) && is_enabled(name) {
+            allowed.insert(name.to_owned());
         }
     }
-    for (srv, remote) in &catalog.disabled_mcp_tools {
-        denied.insert(crate::mcp::sanitize::exposed_mcp_tool_name(&srv.id, remote));
+    for exposed in catalog.mcp_dispatch.keys() {
+        if !disabled_mcp.contains(exposed) {
+            allowed.insert(exposed.clone());
+        }
     }
-    ToolScope::AllExceptDenied(denied)
+    if !catalog.deferred_mcp_schemas.is_empty() {
+        for meta in ["mcp_search", "mcp_schema", "mcp_call"] {
+            if is_enabled(meta) {
+                allowed.insert(meta.to_owned());
+            }
+        }
+    }
+    if (allowed.contains("read") || allowed.contains("glob")) && is_enabled("fs_list") {
+        allowed.insert("fs_list".to_owned());
+    }
+    if (allowed.contains("write") || allowed.contains("edit")) && is_enabled("edit") {
+        for legacy in ["fs_write", "fs_multi_edit", "fs_move", "fs_delete"] {
+            if is_enabled(legacy) {
+                allowed.insert(legacy.to_owned());
+            }
+        }
+    }
+    for &util in INTERNAL_UTILITY_TOOLS {
+        if is_enabled(util) {
+            allowed.insert(util.to_owned());
+        }
+    }
+    if allowed.is_empty() {
+        ToolScope::DenyAll
+    } else {
+        ToolScope::AllowList(allowed)
+    }
 }
 
 fn build_network_hosts(catalog: &ActiveToolCatalog) -> NetworkHostScope {
@@ -454,6 +512,7 @@ mod tests {
         let ws = dir.path().join("ws");
         std::fs::create_dir_all(&ws)?;
         let mut catalog = ActiveToolCatalog {
+            canonical_schemas: vec![json!({"name": "read"}), json!({"name": "speculative_edit"})],
             trust_preset: TrustPreset::GuidedCraft,
             workspace_root: Some(ws.clone()),
             workspace_roots: vec![ws],

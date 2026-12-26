@@ -129,10 +129,11 @@ pub(crate) fn resolve_call_permission(
         return resolve_mcp_tool_permission(&catalog.permissions, &srv.id, remote, tool_name);
     }
     if tool_name != "mcp_call" {
-        return catalog
-            .permissions
-            .get(crate::agent_tools::permission_key(tool_name))
-            .copied();
+        return crate::agent_tools::resolve_compound_permission(
+            &catalog.permissions,
+            tool_name,
+            parsed_args,
+        );
     }
     if let Ok((exposed, srv, remote)) = resolve_mcp_call_target(catalog, parsed_args) {
         return resolve_mcp_tool_permission(&catalog.permissions, &srv.id, remote, exposed);

@@ -267,7 +267,7 @@ class FolioController extends FolioControllerBase {
           : 1;
     }
     threadStore.branchSelectionVersion++;
-    threadStore.branchGeneration++;
+    threadStore.transitions.invalidateBranch();
     notify(StoreMask.thread);
     unawaited(threadController.refreshTodos());
   }
@@ -355,7 +355,7 @@ class FolioController extends FolioControllerBase {
     if (idx < 0) return;
     threadStore.selectedChildIndex[parentKey] = idx;
     threadStore.branchSelectionVersion++;
-    threadStore.branchGeneration++;
+    threadStore.transitions.invalidateBranch();
     notify(StoreMask.threadCtx);
     unawaited(threadController.refreshTodos());
   }
@@ -546,7 +546,7 @@ class FolioController extends FolioControllerBase {
   }) async {
     final tid = threadStore.activeThread?.id;
     if (tid == null) return 0;
-    final gen = threadStore.threadGeneration;
+    final gen = threadEpoch;
     return runNonFatal(tag, () async {
       if (!await loader(tid, () => isStillOn(tid, gen))) return 0;
       if (notifyOnComplete) notify(mask);
