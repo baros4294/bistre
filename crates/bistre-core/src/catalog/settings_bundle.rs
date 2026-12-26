@@ -54,7 +54,7 @@ pub(crate) struct SettingsBundleV2 {
     pub(crate) schedules: Vec<CronJobRecord>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 pub(crate) struct ExportedAssistant {
     #[serde(flatten)]
     pub(crate) record: AssistantRecord,
@@ -62,6 +62,26 @@ pub(crate) struct ExportedAssistant {
     pub(crate) opening_message: String,
     #[serde(default)]
     pub(crate) tool_overrides: Option<AssistantToolOverrides>,
+}
+
+impl<'de> Deserialize<'de> for ExportedAssistant {
+    fn deserialize<D: serde::Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Extra {
+            #[serde(default)]
+            opening_message: String,
+            #[serde(default)]
+            tool_overrides: Option<AssistantToolOverrides>,
+        }
+        let raw = Box::<serde_json::value::RawValue>::deserialize(de)?;
+        let record = serde_json::from_str(raw.get()).map_err(serde::de::Error::custom)?;
+        let extra: Extra = serde_json::from_str(raw.get()).map_err(serde::de::Error::custom)?;
+        Ok(Self {
+            record,
+            opening_message: extra.opening_message,
+            tool_overrides: extra.tool_overrides,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

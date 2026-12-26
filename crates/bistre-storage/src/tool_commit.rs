@@ -94,16 +94,14 @@ pub(crate) fn publish_cursor_event(
     event_ring: &crate::harness_recovery::EventReplayRing,
     cursor: u64,
     thread_id: Option<String>,
-    event: EngineEvent,
+    event: &EngineEvent,
     created_at_ms: i64,
 ) {
     latest_cursor.fetch_max(cursor, Ordering::Release);
-    event_ring.push(CursorEventRecord {
-        cursor,
-        thread_id,
-        event,
-        created_at_ms,
-    });
+    match CursorEventRecord::from_event(cursor, thread_id, event, created_at_ms) {
+        Ok(record) => event_ring.push(record),
+        Err(err) => tracing::warn!(cursor, key = err.key.as_key(), "skip ring event serialize"),
+    }
 }
 
 fn apply_step_settlement(
@@ -253,7 +251,7 @@ impl StorageHandle {
                 &event_ring,
                 cursor,
                 Some(persisted.thread_id.clone()),
-                full_event,
+                &full_event,
                 commit.now_ms,
             );
             Ok(persisted)

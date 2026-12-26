@@ -20,6 +20,7 @@ mod fork_plan;
 mod grounding_queries;
 pub mod harness;
 mod harness_recovery;
+mod hybrid_search;
 mod maintenance;
 mod node_lookup;
 mod prompt_repo;
@@ -41,6 +42,7 @@ mod thread_batch_repo;
 mod thread_commit;
 mod thread_queries;
 mod thread_repo;
+mod thread_snapshot;
 mod todo_repo;
 mod tool_commit;
 mod tool_intents;
@@ -77,6 +79,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
 pub use batch_import::{ImportedNodeInput, ImportedThreadInput, SettingsBundleTxInput};
+pub use dag::STORAGE_DETAIL_HEAD_CONFLICT;
 pub use durability::{
     BackgroundIntegrityOutcome, ConnectionRole, FULL_INTEGRITY_CHECK_MAX_BYTES,
     STORAGE_DETAIL_CORRUPT, STORAGE_DETAIL_DOWNGRADE_UNSUPPORTED, STORAGE_DETAIL_READONLY,
@@ -84,6 +87,7 @@ pub use durability::{
 };
 pub use harness::{AgentRunUpdate, AttachmentRef, CreateAgentRunParams};
 pub use harness_recovery::InterruptedRecoveryBatch;
+pub use hybrid_search::HybridSearchQuery;
 pub use maintenance::restore::StagedDatabaseRestore;
 pub use node_lookup::{LiveAttachmentRefs, MAX_NODE_ROLE_LOOKUP_IDS, RenderProjectionSnapshot};
 pub use read_pool::ReadPoolQuiesceGuard;
@@ -97,6 +101,7 @@ pub use thread_commit::{
 pub use thread_queries::{
     CheckpointMetadata, LiveStorageRefSnapshot, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry,
 };
+pub use thread_snapshot::StorageThreadSnapshot;
 pub use tool_commit::{AtomicToolPostDispatch, AtomicToolPreDispatch, ToolStepSettlement};
 pub use tool_intents::{ToolExecutionIntent, ToolIntentState};
 
@@ -121,14 +126,15 @@ const KV_OPENROUTER_SEEDED_KEY: &str = "providers_seeded_openrouter";
 
 pub use bistre_protocol::{CheckpointStats, StorageHealth};
 
-pub(crate) type WriteTask = Box<dyn FnOnce(&mut Option<Connection>) + Send + 'static>;
+pub(crate) type WriteTask = Box<dyn FnOnce(BistreResult<&mut Option<Connection>>) + Send + 'static>;
 
 pub(crate) enum WriterMessage {
     Execute(WriteTask),
+    ShrinkMemory {
+        reply: mpsc::SyncSender<BistreResult<()>>,
+    },
     Shutdown {
         mark_clean: bool,
-        latest_cursor: u64,
-        fts_stale: bool,
         reply: mpsc::SyncSender<BistreResult<CheckpointStats>>,
     },
 }
@@ -144,8 +150,7 @@ fn shutdown_writer_conn(
     read_pool: &ReadPool,
     has_written: bool,
     mark_clean: bool,
-    latest_cursor: u64,
-    fts_stale: bool,
+    baseline_meta: (u64, bool),
 ) -> BistreResult<CheckpointStats> {
     let stats = if !has_written && durability::wal_is_absent_or_empty(db_path) {
         CheckpointStats {
@@ -157,6 +162,11 @@ fn shutdown_writer_conn(
         durability::checkpoint_truncate_checked_with_pool(conn, 8, Some(read_pool))?
     };
     if mark_clean {
+        let (fts_stale, latest_cursor) = if has_written {
+            boot_snapshot::load_boot_readonly_meta(conn)?
+        } else {
+            (baseline_meta.1, baseline_meta.0)
+        };
         durability::write_clean_shutdown_sentinel(db_path, latest_cursor, fts_stale)?;
     } else {
         durability::remove_clean_shutdown_sentinel(db_path);
@@ -169,10 +179,14 @@ fn spawn_writer_thread(
     db_path: PathBuf,
     read_pool: ReadPool,
     boot_state: boot_snapshot::WriterBootState,
+    baseline_meta: (u64, bool),
 ) -> BistreResult<(mpsc::SyncSender<WriterMessage>, JoinHandle<()>)> {
     let (tx, rx) = mpsc::sync_channel::<WriterMessage>(WRITER_QUEUE_CAPACITY);
-    let handle = std::thread::Builder::new()
-        .name("bistre-sqlite-writer".to_owned())
+    let mut thread_builder = std::thread::Builder::new().name("bistre-sqlite-writer".to_owned());
+    if cfg!(target_os = "android") {
+        thread_builder = thread_builder.stack_size(512 * 1024);
+    }
+    let handle = thread_builder
         .spawn(move || {
             let mut slot = Some(conn);
             let mut has_written = boot_state == boot_snapshot::WriterBootState::DirtyReady;
@@ -183,21 +197,29 @@ fn spawn_writer_thread(
                         if deferred_pragmas && let Some(c) = slot.as_ref() {
                             match durability::apply_deferred_writer_pragmas(c) {
                                 Ok(()) => deferred_pragmas = false,
-                                Err(err) => tracing::warn!(
-                                    key = err.key.as_key(),
-                                    "deferred writer pragma setup failed"
-                                ),
+                                Err(err) => {
+                                    tracing::warn!(
+                                        key = err.key.as_key(),
+                                        "deferred writer pragma setup failed"
+                                    );
+                                    task(Err(err));
+                                    continue;
+                                }
                             }
                         }
                         has_written = true;
-                        task(&mut slot);
+                        task(Ok(&mut slot));
                     }
-                    WriterMessage::Shutdown {
-                        mark_clean,
-                        latest_cursor,
-                        fts_stale,
-                        reply,
-                    } => {
+                    WriterMessage::ShrinkMemory { reply } => {
+                        let outcome = match slot.as_ref() {
+                            Some(c) => durability::exec_batch(c, "PRAGMA shrink_memory;"),
+                            None => Err(writer_poisoned_error()),
+                        };
+                        if reply.send(outcome).is_err() {
+                            tracing::debug!("storage shrink_memory reply receiver dropped");
+                        }
+                    }
+                    WriterMessage::Shutdown { mark_clean, reply } => {
                         let stats = match slot.as_ref() {
                             Some(c) => shutdown_writer_conn(
                                 c,
@@ -205,8 +227,7 @@ fn spawn_writer_thread(
                                 &read_pool,
                                 has_written,
                                 mark_clean,
-                                latest_cursor,
-                                fts_stale,
+                                baseline_meta,
                             ),
                             None => Err(writer_poisoned_error()),
                         };
@@ -273,6 +294,7 @@ impl StorageHandle {
             db_path.clone(),
             read_pool.clone(),
             opened.boot_state,
+            (opened.latest_cursor, opened.fts_stale),
         )?;
         Ok(Arc::new(Self {
             db_path,
@@ -302,6 +324,24 @@ impl StorageHandle {
     #[must_use]
     pub fn is_shutting_down(&self) -> bool {
         self.shutting_down.load(Ordering::Acquire)
+    }
+
+    /// Reclaims idle SQLite memory without triggering deferred writer pragmas or WAL writes:
+    /// drains idle pooled readers and runs `PRAGMA shrink_memory` on the writer connection.
+    pub fn reclaim_idle_memory(&self) -> BistreResult<()> {
+        self.read_pool.drain_idle();
+        if !self.writer_poisoned.load(Ordering::Acquire) && !self.is_shutting_down() {
+            let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+            if self
+                .writer_tx
+                .send(WriterMessage::ShrinkMemory { reply: reply_tx })
+                .is_ok()
+                && let Ok(res) = reply_rx.recv()
+            {
+                res?;
+            }
+        }
+        Ok(())
     }
 
     /// Runs full integrity verification on an interruptible pooled read-only connection,
@@ -335,16 +375,31 @@ impl StorageHandle {
         &self,
         f: impl FnOnce(&mut Option<Connection>) -> BistreResult<T> + Send + 'static,
     ) -> BistreResult<T> {
+        let raw = self
+            .write_conn_slot_erased(Box::new(move |slot| Ok(Box::new(f(slot)?) as ErasedValue)))?;
+        downcast_erased(raw)
+    }
+
+    fn write_conn_slot_erased(&self, f: ConnSlotOp) -> BistreResult<ErasedValue> {
         if self.writer_poisoned.load(Ordering::Acquire) {
             return Err(writer_poisoned_error());
         }
+        if self.shutting_down.load(Ordering::Acquire) {
+            return Err(BistreError::new(DiagnosticKey::RuntimeNotInitialized));
+        }
         let (reply_tx, reply_rx) = mpsc::sync_channel(1);
         let poisoned = Arc::clone(&self.writer_poisoned);
-        let task: WriteTask = Box::new(move |slot| {
-            let outcome = f(slot);
-            if slot.is_none() {
-                poisoned.store(true, Ordering::Release);
-            }
+        let task: WriteTask = Box::new(move |slot_res| {
+            let outcome = match slot_res {
+                Ok(slot) => {
+                    let outcome = f(slot);
+                    if slot.is_none() {
+                        poisoned.store(true, Ordering::Release);
+                    }
+                    outcome
+                }
+                Err(err) => Err(err),
+            };
             if reply_tx.send(outcome).is_err() {
                 tracing::debug!("storage write reply receiver dropped");
             }
@@ -362,7 +417,14 @@ impl StorageHandle {
         &self,
         f: impl FnOnce(&rusqlite::Transaction<'_>) -> BistreResult<T> + Send + 'static,
     ) -> BistreResult<T> {
-        self.write(move |conn| run_tx(conn, f))
+        let mut f = Some(f);
+        let raw = self.write_erased(Box::new(move |conn| {
+            run_tx_mut_erased(conn, &mut |tx| {
+                let op = f.take().ok_or_else(writer_downcast_error)?;
+                Ok(Box::new(op(tx)?) as ErasedValue)
+            })
+        }))?;
+        downcast_erased(raw)
     }
 
     pub(crate) fn write_exec<P: rusqlite::Params + Send + 'static>(
@@ -378,9 +440,14 @@ impl StorageHandle {
         &self,
         f: F,
     ) -> BistreResult<T> {
+        let raw = self.write_erased(Box::new(move |conn| Ok(Box::new(f(conn)?) as ErasedValue)))?;
+        downcast_erased(raw)
+    }
+
+    pub(crate) fn write_erased(&self, f: ConnWriteOp) -> BistreResult<ErasedValue> {
         let db_path = self.db_path.clone();
         let write_commits = Arc::clone(&self.write_commits);
-        self.write_conn_slot(move |conn_slot| {
+        self.write_conn_slot_erased(Box::new(move |conn_slot| {
             let conn = conn_slot.as_mut().ok_or_else(writer_poisoned_error)?;
             let outcome = f(conn);
             if outcome.is_ok() {
@@ -389,7 +456,7 @@ impl StorageHandle {
                 maybe_reopen_writer(conn, err, &db_path);
             }
             outcome
-        })
+        }))
     }
 
     /// Enqueues a write closure onto the single-writer actor without blocking the caller.
@@ -401,8 +468,22 @@ impl StorageHandle {
         if self.writer_poisoned.load(Ordering::Acquire) {
             return Err(writer_poisoned_error());
         }
+        if self.shutting_down.load(Ordering::Acquire) {
+            return Err(BistreError::new(DiagnosticKey::RuntimeNotInitialized));
+        }
         let db_path = self.db_path.clone();
-        let task: WriteTask = Box::new(move |conn_slot| {
+        let task: WriteTask = Box::new(move |slot_res| {
+            let conn_slot = match slot_res {
+                Ok(slot) => slot,
+                Err(err) => {
+                    tracing::warn!(
+                        op = label,
+                        key = err.key.as_key(),
+                        "dropping queued sqlite write after deferred pragma setup failed"
+                    );
+                    return;
+                }
+            };
             let Some(conn) = conn_slot.as_mut() else {
                 tracing::warn!(
                     op = label,
@@ -557,16 +638,9 @@ impl StorageHandle {
 
     fn send_shutdown(&self, mark_clean: bool) -> mpsc::Receiver<BistreResult<CheckpointStats>> {
         let (reply, reply_rx) = mpsc::sync_channel(1);
-        let latest_cursor = self.latest_cursor.load(Ordering::Acquire);
-        let fts_stale = self.fts_stale.load(Ordering::Acquire);
         if self
             .writer_tx
-            .send(WriterMessage::Shutdown {
-                mark_clean,
-                latest_cursor,
-                fts_stale,
-                reply,
-            })
+            .send(WriterMessage::Shutdown { mark_clean, reply })
             .is_err()
         {
             tracing::debug!("storage writer already stopped");
@@ -598,6 +672,32 @@ pub(crate) fn clamp_settings(settings: &mut AppSettings) {
 
 fn clean_opt_string(opt: Option<String>) -> Option<String> {
     opt.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
+}
+
+pub(crate) type ErasedValue = Box<dyn std::any::Any + Send>;
+type ConnSlotOp = Box<dyn FnOnce(&mut Option<Connection>) -> BistreResult<ErasedValue> + Send>;
+pub(crate) type ConnWriteOp = Box<dyn FnOnce(&mut Connection) -> BistreResult<ErasedValue> + Send>;
+
+#[cold]
+#[inline(never)]
+fn writer_downcast_error() -> BistreError {
+    BistreError::with_detail(DiagnosticKey::StorageIoError, "storage_writer_downcast")
+}
+
+pub(crate) fn downcast_erased<T: Send + 'static>(raw: ErasedValue) -> BistreResult<T> {
+    raw.downcast::<T>()
+        .map(|boxed| *boxed)
+        .map_err(|_| writer_downcast_error())
+}
+
+pub(crate) fn run_tx_mut_erased(
+    conn: &mut Connection,
+    op: &mut dyn FnMut(&rusqlite::Transaction<'_>) -> BistreResult<ErasedValue>,
+) -> BistreResult<ErasedValue> {
+    let tx = immediate_tx(conn)?;
+    let out = op(&tx)?;
+    tx.commit().map_err(map_sqlite_err)?;
+    Ok(out)
 }
 
 pub(crate) fn run_tx<T>(

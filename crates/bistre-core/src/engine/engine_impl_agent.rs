@@ -138,10 +138,7 @@ impl InProcessEngine {
     }
 
     fn live_worker_threads(&self) -> std::collections::HashSet<String> {
-        lock_or_recover(&self.cancellations, "cancellations")
-            .keys()
-            .cloned()
-            .collect()
+        self.run_registry.live_thread_ids()
     }
 
     fn suspendable_live_threads(&self) -> Vec<String> {
@@ -169,29 +166,7 @@ impl InProcessEngine {
         &self,
         threads: &[String],
     ) -> Vec<tokio::sync::watch::Receiver<bool>> {
-        if threads.is_empty() {
-            return Vec::new();
-        }
-        let cancels = lock_or_recover(&self.cancellations, "cancellations");
-        for tid in threads {
-            if let Some(flag) = cancels.get(tid) {
-                crate::providers::trigger_cancel(flag);
-            }
-        }
-        drop(cancels);
-        let wakers = lock_or_recover(&self.wakers, "wakers");
-        for tid in threads {
-            if let Some(wake) = wakers.get(tid) {
-                wake.notify_one();
-            }
-        }
-        drop(wakers);
-        let done_map = lock_or_recover(&self.run_done, "run_done");
-        threads
-            .iter()
-            .filter_map(|tid| done_map.get(tid).cloned())
-            .filter(|done| !*done.borrow())
-            .collect()
+        self.run_registry.signal_suspend_workers(threads)
     }
 
     async fn quiesce_workers_for_suspend_async(&self) {
@@ -274,12 +249,7 @@ impl InProcessEngine {
         stdio_grace: Option<std::time::Duration>,
     ) -> BistreResult<()> {
         self.live_voice.stop_all();
-        for flag in lock_or_recover(&self.cancellations, "cancellations").values() {
-            crate::providers::trigger_cancel(flag);
-        }
-        for wake in lock_or_recover(&self.wakers, "wakers").values() {
-            wake.notify_one();
-        }
+        self.run_registry.cancel_and_wake_all();
         let mut runs = std::mem::take(&mut *lock_or_recover(&self.run_tasks, "run_tasks"));
         #[cfg(feature = "desktop-host")]
         let (runs_clean, bg_clean, stdio_clean) = {
@@ -347,7 +317,7 @@ impl InProcessEngine {
     }
 
     pub(crate) fn resume_auto_resumed_run(&self, run_id: &str, thread_id: &str) {
-        if lock_or_recover(&self.cancellations, "cancellations").contains_key(thread_id) {
+        if self.run_registry.is_active(thread_id) {
             return;
         }
         if tokio::runtime::Handle::try_current().is_err() {
@@ -400,27 +370,15 @@ impl InProcessEngine {
     /// (send, edit, regenerate) never overlaps it or commits after it.
     pub(crate) async fn stop_previous_run(&self, thread_id: &str) {
         self.bg_tasks.kill_thread_tasks(thread_id);
-        let done = lock_or_recover(&self.run_done, "run_done")
-            .get(thread_id)
-            .cloned();
-        if let Some(mut done) = done
-            && !*done.borrow()
-        {
-            if let Some(flag) = lock_or_recover(&self.cancellations, "cancellations").get(thread_id)
-            {
-                crate::providers::trigger_cancel(flag);
-            }
-            self.wake_run(thread_id);
-            // Finished, or its task is gone (the sender dropped): either way it is over.
-            if tokio::time::timeout(crate::PREVIOUS_RUN_STOP_TIMEOUT, done.wait_for(|d| *d))
+        if let Some(mut done) = self.run_registry.cancel_wake_and_waiter(thread_id)
+            && tokio::time::timeout(crate::PREVIOUS_RUN_STOP_TIMEOUT, done.wait_for(|d| *d))
                 .await
                 .is_err()
-            {
-                tracing::warn!(
-                    thread_id,
-                    "previous run did not stop in time; starting the new run anyway"
-                );
-            }
+        {
+            tracing::warn!(
+                thread_id,
+                "previous run did not stop in time; starting the new run anyway"
+            );
         }
     }
 }
@@ -553,31 +511,18 @@ impl InProcessEngine {
         parent_user_node_id: String,
         maintenance_permit: tokio::sync::OwnedRwLockReadGuard<()>,
     ) -> BistreResult<String> {
-        use std::sync::Arc;
         let pending_id = Uuid::now_v7().to_string();
-        let run_id = durable_run.id.clone();
         let max_steps = durable_run.max_steps;
-        let wake = Arc::new(tokio::sync::Notify::new());
         let hydration = crate::run_machine::interpreter::RunMachineHydration::from_run(
             &self.storage,
             &durable_run,
         )?;
-        let services = self.stream_services(&wake)?;
-        let (done_tx, cancel_flag, power_lease) = self.register_run_handles(
-            &turn.thread.id,
-            &turn.thread.title,
+        let guard = self.acquire_active_run_guard(
+            (&turn.thread.id, &turn.thread.title),
             durable_run,
-            &pending_id,
-            &wake,
-        );
-        let handle_guard = RunHandleRollbackGuard::new(
-            self,
-            turn.thread.id.clone(),
-            done_tx,
-            cancel_flag,
-            Arc::clone(&wake),
-            power_lease,
-        );
+            pending_id.clone(),
+            maintenance_permit,
+        )?;
         let input = Box::new(RunWorkerInput {
             provider: turn.provider,
             api_key: turn.api_key,
@@ -586,7 +531,6 @@ impl InProcessEngine {
             gen_params: turn.gen_params,
             stateless_default: turn.stateless_default,
             parent_user_node_id,
-            stream_node_id: pending_id.clone(),
             max_steps,
             hydration,
         });
@@ -594,50 +538,201 @@ impl InProcessEngine {
         let mut tasks = lock_or_recover(&self.run_tasks, "run_tasks");
         // Reap finished runs so the set stays bounded by the number of live runs.
         while tasks.try_join_next().is_some() {}
-        let (done_tx, cancel_flag, power_lease) = handle_guard.disarm();
-        let cleanup = Box::new(RunWorkerCleanup {
-            storage: Arc::clone(&self.storage),
+        tasks.spawn(run_worker_task(guard, input));
+
+        Ok(pending_id)
+    }
+
+    fn acquire_active_run_guard(
+        &self,
+        thread: (&str, &str),
+        durable_run: AgentRunRecord,
+        stream_node_id: String,
+        maintenance_permit: tokio::sync::OwnedRwLockReadGuard<()>,
+    ) -> BistreResult<Box<ActiveRunGuard>> {
+        use std::sync::Arc;
+        let (thread_id, title) = thread;
+        let run_id = durable_run.id.clone();
+        let wake = Arc::new(tokio::sync::Notify::new());
+        let services = self.stream_services(&wake)?;
+        let (done_tx, cancel_flag, power_lease) =
+            self.register_run_handles(thread_id, title, durable_run, &stream_node_id, &wake);
+        Ok(Box::new(ActiveRunGuard {
+            state: Some(ActiveRunState {
+                run_registry: Arc::clone(&self.run_registry),
+                active_runs: Arc::clone(&self.active_runs),
+                services,
+                storage: Arc::clone(&self.storage),
+                events_tx: self.events_tx.clone(),
+                power: Arc::clone(&self.power),
+                cancel_flag,
+                thread_id: thread_id.to_owned(),
+                run_id,
+                stream_node_id,
+                maintenance_permit,
+                power_lease,
+                done_tx,
+            }),
+        }))
+    }
+}
+
+/// Owned runtime handles for an active run, consumed once during commit-first teardown.
+struct ActiveRunState {
+    run_registry: std::sync::Arc<super::thread_run_registry::ThreadRunRegistry>,
+    active_runs: std::sync::Arc<std::sync::atomic::AtomicU32>,
+    services: crate::engine_runs::StreamServices,
+    storage: std::sync::Arc<bistre_storage::StorageHandle>,
+    events_tx: broadcast::Sender<EngineEvent>,
+    power: std::sync::Arc<crate::PowerCoordinator>,
+    cancel_flag: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    thread_id: String,
+    run_id: String,
+    stream_node_id: String,
+    maintenance_permit: tokio::sync::OwnedRwLockReadGuard<()>,
+    power_lease: crate::power::PowerRunLease,
+    done_tx: std::sync::Arc<tokio::sync::watch::Sender<bool>>,
+}
+
+impl ActiveRunState {
+    fn teardown(self, final_node_id: (String, bool, bool), finalize_abandoned: bool) {
+        use std::sync::atomic::Ordering;
+        let Self {
+            run_registry,
+            active_runs,
             services,
-            events_tx: self.events_tx.clone(),
-            power: Arc::clone(&self.power),
-            wakers: Arc::clone(&self.wakers),
-            cancellations: Arc::clone(&self.cancellations),
-            active_runs: Arc::clone(&self.active_runs),
-            cancel_flag,
-            wake,
-            thread_id: turn.thread.id,
+            storage,
+            events_tx,
+            power,
+            thread_id,
             run_id,
             maintenance_permit,
             power_lease,
             done_tx,
-        });
-        tasks.spawn(run_worker_task(cleanup, input));
+            ..
+        } = self;
 
-        Ok(pending_id)
+        let (node_id, mut cancelled, mut failed) = final_node_id;
+        if finalize_abandoned {
+            (cancelled, failed) =
+                finalize_abandoned_run(&storage, &events_tx, &thread_id, &run_id, cancelled);
+        }
+
+        let fin = EngineEvent::RunFinished {
+            thread_id: thread_id.clone(),
+            node_id,
+            cancelled,
+            failed,
+        };
+        emit_logged(&storage, &events_tx, Some(thread_id.clone()), fin);
+
+        lock_or_recover(&services.thread_auto_approvals, "approval_memory").end_run(&run_id);
+        lock_or_recover(&services.unpriced_allowed, "unpriced_allowed").remove(&thread_id);
+        services.host_actions.clear_run(&run_id);
+        active_runs.fetch_sub(1, Ordering::SeqCst);
+
+        run_registry.complete_and_remove(&thread_id, &run_id, &done_tx);
+
+        drop(maintenance_permit);
+        drop(power_lease);
+        let status = power.status();
+        emit(&events_tx, EngineEvent::PowerStatusChanged { status });
     }
 }
 
-struct RunWorkerCleanup {
-    storage: std::sync::Arc<bistre_storage::StorageHandle>,
-    services: crate::engine_runs::StreamServices,
-    events_tx: broadcast::Sender<EngineEvent>,
-    power: std::sync::Arc<crate::PowerCoordinator>,
-    wakers: std::sync::Arc<
-        std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<tokio::sync::Notify>>>,
-    >,
-    cancellations: std::sync::Arc<
-        std::sync::Mutex<
-            std::collections::HashMap<String, std::sync::Arc<std::sync::atomic::AtomicBool>>,
-        >,
-    >,
-    active_runs: std::sync::Arc<std::sync::atomic::AtomicU32>,
-    cancel_flag: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    wake: std::sync::Arc<tokio::sync::Notify>,
-    thread_id: String,
-    run_id: String,
-    maintenance_permit: tokio::sync::OwnedRwLockReadGuard<()>,
-    power_lease: crate::power::PowerRunLease,
-    done_tx: tokio::sync::watch::Sender<bool>,
+/// Owns all registered handles for an active run from registration through worker completion.
+/// Normal exit calls [`ActiveRunGuard::finish`]; any early return, panic, or task abort runs
+/// commit-first fallback teardown in [`Drop`] (offloaded via `spawn_blocking` inside Tokio).
+struct ActiveRunGuard {
+    state: Option<ActiveRunState>,
+}
+
+impl ActiveRunGuard {
+    #[inline(never)]
+    fn finish(mut self, final_node_id: (String, bool, bool)) {
+        if let Some(state) = self.state.take() {
+            state.teardown(final_node_id, false);
+        }
+    }
+}
+
+impl Drop for ActiveRunGuard {
+    fn drop(&mut self) {
+        let Some(state) = self.state.take() else {
+            return;
+        };
+        let cancelled = state.cancel_flag.load(std::sync::atomic::Ordering::SeqCst);
+        let stream_node_id = state.stream_node_id.clone();
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            drop(handle.spawn_blocking(move || {
+                state.teardown((stream_node_id, cancelled, !cancelled), true);
+            }));
+        } else {
+            state.teardown((stream_node_id, cancelled, !cancelled), true);
+        }
+    }
+}
+
+fn finalize_abandoned_run(
+    storage: &bistre_storage::StorageHandle,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    thread_id: &str,
+    run_id: &str,
+    cancelled: bool,
+) -> (bool, bool) {
+    let run = match storage.get_agent_run(run_id) {
+        Ok(Some(run)) => run,
+        Ok(None) => return (cancelled, !cancelled),
+        Err(err) => {
+            crate::events::warn_err(
+                &err,
+                "failed to inspect agent_run during ActiveRunGuard drop",
+            );
+            return (cancelled, !cancelled);
+        }
+    };
+    if is_terminal_run_status(run.status) {
+        return match run.status {
+            bistre_protocol::RunStatus::Cancelled => (true, false),
+            bistre_protocol::RunStatus::Failed => (false, true),
+            _ => (false, false),
+        };
+    }
+    if is_resumable_parked_status(run.status) {
+        return (cancelled, false);
+    }
+    let (target_status, error_key, label) = if cancelled {
+        (
+            bistre_protocol::RunStatus::Cancelled,
+            None,
+            "failed to transition cancelled agent_run to Cancelled",
+        )
+    } else {
+        let error_key = run
+            .error_key
+            .is_none()
+            .then(|| Some(crate::DiagnosticKey::RunInterrupted.as_key().to_owned()));
+        (
+            bistre_protocol::RunStatus::Failed,
+            error_key,
+            "failed to transition abnormally terminated agent_run to Failed",
+        )
+    };
+    if let Err(err) = crate::run_machine::transitions::transition_agent_run_emitting(
+        storage,
+        events_tx,
+        Some(thread_id.to_owned()),
+        run_id,
+        crate::AgentRunUpdate {
+            status: Some(target_status),
+            error_key,
+            ..crate::AgentRunUpdate::default()
+        },
+        true,
+    ) {
+        crate::events::warn_err(&err, label);
+    }
+    (cancelled, !cancelled)
 }
 
 struct RunWorkerInput {
@@ -648,12 +743,11 @@ struct RunWorkerInput {
     gen_params: crate::GenerationParams,
     stateless_default: bool,
     parent_user_node_id: String,
-    stream_node_id: String,
     max_steps: u32,
     hydration: crate::run_machine::interpreter::RunMachineHydration,
 }
 
-async fn run_worker_task(cleanup: Box<RunWorkerCleanup>, input: Box<RunWorkerInput>) {
+async fn run_worker_task(guard: Box<ActiveRunGuard>, input: Box<RunWorkerInput>) {
     let RunWorkerInput {
         provider,
         api_key,
@@ -662,86 +756,53 @@ async fn run_worker_task(cleanup: Box<RunWorkerCleanup>, input: Box<RunWorkerInp
         gen_params,
         stateless_default,
         parent_user_node_id,
-        stream_node_id,
         max_steps,
         hydration,
     } = *input;
-    let final_node_id = Box::pin(execute_durable_stream_loop(
-        &cleanup.storage,
-        &cleanup.services,
-        &cleanup.events_tx,
-        &cleanup.cancel_flag,
-        &cleanup.thread_id,
-        &cleanup.run_id,
-        parent_user_node_id,
-        stream_node_id,
-        &provider,
-        &api_key,
-        &model,
-        &system_prompt,
-        gen_params,
-        stateless_default,
-        max_steps,
-        hydration,
-    ))
-    .await;
-    finish_run_worker(*cleanup, final_node_id);
-}
-
-#[inline(never)]
-fn finish_run_worker(cleanup: RunWorkerCleanup, final_node_id: (String, bool, bool)) {
-    use std::sync::atomic::Ordering;
-    let RunWorkerCleanup {
-        storage,
-        services,
-        events_tx,
-        power,
-        wakers,
-        cancellations,
-        active_runs,
-        cancel_flag,
-        wake,
-        thread_id,
-        run_id,
-        maintenance_permit,
-        power_lease,
-        done_tx,
-    } = cleanup;
-    lock_or_recover(&services.thread_auto_approvals, "approval_memory").end_run(&run_id);
-    lock_or_recover(&services.unpriced_allowed, "unpriced_allowed").remove(&thread_id);
-    services.host_actions.clear_run(&run_id);
-    remove_if_same_arc(&cancellations, "cancellations", &thread_id, &cancel_flag);
-    remove_if_same_arc(&wakers, "wakers", &thread_id, &wake);
-    active_runs.fetch_sub(1, Ordering::SeqCst);
-    drop(power_lease);
-    let status = power.status();
-    emit(&events_tx, EngineEvent::PowerStatusChanged { status });
-    let (node_id, cancelled, failed) = final_node_id;
-    let fin = EngineEvent::RunFinished {
-        thread_id: thread_id.clone(),
-        node_id,
-        cancelled,
-        failed,
+    let final_node_id = {
+        let Some(state) = guard.state.as_ref() else {
+            return;
+        };
+        Box::pin(execute_durable_stream_loop(
+            &state.storage,
+            &state.services,
+            &state.events_tx,
+            &state.cancel_flag,
+            &state.thread_id,
+            &state.run_id,
+            parent_user_node_id,
+            state.stream_node_id.clone(),
+            &provider,
+            &api_key,
+            &model,
+            &system_prompt,
+            gen_params,
+            stateless_default,
+            max_steps,
+            hydration,
+        ))
+        .await
     };
-    emit_logged(&storage, &events_tx, Some(thread_id), fin);
-    drop(maintenance_permit);
-    // Signal completion only after all cleanup and RunFinished are committed.
-    done_tx.send_replace(true);
+    (*guard).finish(final_node_id);
 }
 
-fn remove_if_same_arc<T>(
-    map: &std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<T>>>,
-    label: &'static str,
-    key: &str,
-    expected: &std::sync::Arc<T>,
-) {
-    let mut guard = lock_or_recover(map, label);
-    if guard
-        .get(key)
-        .is_some_and(|cur| std::sync::Arc::ptr_eq(cur, expected))
-    {
-        guard.remove(key);
-    }
+const fn is_terminal_run_status(status: bistre_protocol::RunStatus) -> bool {
+    matches!(
+        status,
+        bistre_protocol::RunStatus::Completed
+            | bistre_protocol::RunStatus::Incomplete
+            | bistre_protocol::RunStatus::Failed
+            | bistre_protocol::RunStatus::Cancelled
+    )
+}
+
+const fn is_resumable_parked_status(status: bistre_protocol::RunStatus) -> bool {
+    matches!(
+        status,
+        bistre_protocol::RunStatus::SleepPaused
+            | bistre_protocol::RunStatus::WaitingApproval
+            | bistre_protocol::RunStatus::BackoffWait
+    )
 }
 
 /// Transitions a newly created `agent_runs` row to `Failed` if worker spawn fails or unwinds.
@@ -783,99 +844,6 @@ impl Drop for PendingRunRollbackGuard<'_> {
         ) {
             crate::events::warn_err(&tx_err, "failed to roll back unspawned agent_run to Failed");
         }
-    }
-}
-
-/// Unregisters run handles and decrements `active_runs` if handoff to `tasks.spawn` does not finish.
-struct RunHandleRollbackGuard<'a> {
-    engine: &'a InProcessEngine,
-    thread_id: String,
-    done_tx: Option<tokio::sync::watch::Sender<bool>>,
-    cancel_flag: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
-    wake: std::sync::Arc<tokio::sync::Notify>,
-    power_lease: Option<crate::power::PowerRunLease>,
-    armed: bool,
-}
-
-impl<'a> RunHandleRollbackGuard<'a> {
-    fn new(
-        engine: &'a InProcessEngine,
-        thread_id: String,
-        done_tx: tokio::sync::watch::Sender<bool>,
-        cancel_flag: std::sync::Arc<std::sync::atomic::AtomicBool>,
-        wake: std::sync::Arc<tokio::sync::Notify>,
-        power_lease: crate::power::PowerRunLease,
-    ) -> Self {
-        Self {
-            engine,
-            thread_id,
-            done_tx: Some(done_tx),
-            cancel_flag: Some(cancel_flag),
-            wake,
-            power_lease: Some(power_lease),
-            armed: true,
-        }
-    }
-
-    fn disarm(
-        mut self,
-    ) -> (
-        tokio::sync::watch::Sender<bool>,
-        std::sync::Arc<std::sync::atomic::AtomicBool>,
-        crate::power::PowerRunLease,
-    ) {
-        self.armed = false;
-        let done_tx = self
-            .done_tx
-            .take()
-            .unwrap_or_else(|| tokio::sync::watch::channel(false).0);
-        let cancel_flag = self
-            .cancel_flag
-            .take()
-            .unwrap_or_else(|| std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)));
-        let power_lease = self.power_lease.take().unwrap_or_else(|| {
-            self.engine
-                .power
-                .acquire_run_lease("disarm_fallback".to_owned())
-        });
-        (done_tx, cancel_flag, power_lease)
-    }
-}
-
-impl Drop for RunHandleRollbackGuard<'_> {
-    fn drop(&mut self) {
-        if !self.armed {
-            return;
-        }
-        if let Some(flag) = self.cancel_flag.take() {
-            remove_if_same_arc(
-                &self.engine.cancellations,
-                "cancellations",
-                &self.thread_id,
-                &flag,
-            );
-        }
-        remove_if_same_arc(&self.engine.wakers, "wakers", &self.thread_id, &self.wake);
-        if let Some(done_tx) = self.done_tx.take() {
-            let done_rx = done_tx.subscribe();
-            let mut guard = lock_or_recover(&self.engine.run_done, "run_done");
-            if guard
-                .get(&self.thread_id)
-                .is_some_and(|cur| cur.same_channel(&done_rx))
-            {
-                guard.remove(&self.thread_id);
-            }
-            done_tx.send_replace(true);
-        }
-        self.engine
-            .active_runs
-            .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
-        drop(self.power_lease.take());
-        let status = self.engine.power.status();
-        emit(
-            &self.engine.events_tx,
-            EngineEvent::PowerStatusChanged { status },
-        );
     }
 }
 
@@ -1002,9 +970,7 @@ mod tests {
             engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
             active_before
         );
-        assert!(lock_or_recover(&engine.cancellations, "cancellations").is_empty());
-        assert!(lock_or_recover(&engine.wakers, "wakers").is_empty());
-        assert!(lock_or_recover(&engine.run_done, "run_done").is_empty());
+        assert!(engine.run_registry.is_empty());
         let runs = engine
             .storage
             .list_agent_runs(Some(&thread.id), false, 10)?;
@@ -1015,14 +981,14 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
-    async fn run_handle_guard_unregisters_on_drop() -> Result<(), Box<dyn std::error::Error>> {
-        let data = tempfile::tempdir()?;
-        let engine =
-            InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    fn setup_guard_test_run(
+        engine: &InProcessEngine,
+        title: &str,
+        node_id: &str,
+    ) -> Result<(String, String, Box<ActiveRunGuard>), Box<dyn std::error::Error>> {
         let thread = engine.storage.create_thread(
             None,
-            "guard-drop",
+            title,
             bistre_protocol::ThreadMode::Act,
             None,
             None,
@@ -1038,30 +1004,470 @@ mod tests {
                 unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
                 worktree_path: None,
             })?;
-        let wake = std::sync::Arc::new(tokio::sync::Notify::new());
-        let (done_tx, cancel_flag, power_lease) =
-            engine.register_run_handles(&thread.id, &thread.title, run, "node-1", &wake);
+        let run_id = run.id.clone();
+        let permit = engine.try_acquire_maintenance_read("test_guard")?;
+        let guard = engine.acquire_active_run_guard(
+            (&thread.id, &thread.title),
+            run,
+            node_id.to_owned(),
+            permit,
+        )?;
+        Ok((thread.id, run_id, guard))
+    }
+
+    fn has_run_finished_event(
+        rx: &mut broadcast::Receiver<EngineEvent>,
+        thread_id: &str,
+        node_id: &str,
+        cancelled: bool,
+        failed: bool,
+    ) -> bool {
+        let mut matched = false;
+        while let Ok(ev) = rx.try_recv() {
+            if matches!(
+                ev,
+                EngineEvent::RunFinished {
+                    thread_id: ref tid,
+                    node_id: ref nid,
+                    cancelled: c,
+                    failed: f,
+                } if tid == thread_id && nid == node_id && c == cancelled && f == failed
+            ) {
+                matched = true;
+            }
+        }
+        matched
+    }
+
+    #[tokio::test]
+    async fn active_run_guard_unregisters_on_drop() -> Result<(), Box<dyn std::error::Error>> {
+        let data = tempfile::tempdir()?;
+        let engine =
+            InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+        let mut events_rx = engine.subscribe_events();
+        let (thread_id, run_id, guard) = setup_guard_test_run(&engine, "guard-drop", "node-drop")?;
+        let mut done_rx = engine
+            .run_registry
+            .done_receiver(&thread_id)
+            .ok_or("missing done_rx")?;
         assert_eq!(
             engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
             1
         );
-        {
-            let _guard = RunHandleRollbackGuard::new(
-                &engine,
-                thread.id.clone(),
-                done_tx,
-                cancel_flag,
-                std::sync::Arc::clone(&wake),
-                power_lease,
-            );
+        drop(guard);
+        done_rx.wait_for(|d| *d).await?;
+
+        assert_eq!(
+            engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+            0
+        );
+        assert!(engine.run_registry.is_empty());
+        assert!(engine.live_worker_threads().is_empty());
+        assert!(has_run_finished_event(
+            &mut events_rx,
+            &thread_id,
+            "node-drop",
+            false,
+            true
+        ));
+        let stored = engine
+            .storage
+            .get_agent_run(&run_id)?
+            .ok_or("missing agent_run row")?;
+        assert_eq!(stored.status, bistre_protocol::RunStatus::Failed);
+        assert_eq!(engine.clean_unused_storage_files().await?, 0);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn active_run_guard_finish_cleans_up() -> Result<(), Box<dyn std::error::Error>> {
+        let data = tempfile::tempdir()?;
+        let engine =
+            InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+        let mut events_rx = engine.subscribe_events();
+        let (thread_id, run_id, guard) = setup_guard_test_run(&engine, "guard-finish", "node-fin")?;
+        (*guard).finish(("node-final".to_owned(), false, false));
+
+        assert_eq!(
+            engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+            0
+        );
+        assert!(engine.run_registry.is_empty());
+        assert!(has_run_finished_event(
+            &mut events_rx,
+            &thread_id,
+            "node-final",
+            false,
+            false
+        ));
+        let stored = engine
+            .storage
+            .get_agent_run(&run_id)?
+            .ok_or("missing agent_run row")?;
+        assert_eq!(stored.status, bistre_protocol::RunStatus::Running);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn active_run_guard_panic_cleans_up() -> Result<(), Box<dyn std::error::Error>> {
+        let data = tempfile::tempdir()?;
+        let engine =
+            InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+        let mut events_rx = engine.subscribe_events();
+        let (thread_id, run_id, guard) =
+            setup_guard_test_run(&engine, "guard-panic", "node-panic")?;
+        let mut done_rx = engine
+            .run_registry
+            .done_receiver(&thread_id)
+            .ok_or("missing done_rx")?;
+        let handle = tokio::spawn(async move {
+            let _guard = guard;
+            std::panic::resume_unwind(Box::new("simulated worker panic"));
+        });
+        let join_err = handle.await.err().ok_or("expected panic join error")?;
+        assert!(join_err.is_panic());
+        done_rx.wait_for(|d| *d).await?;
+
+        assert_eq!(
+            engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+            0
+        );
+        assert!(engine.run_registry.is_empty());
+        assert!(engine.live_worker_threads().is_empty());
+        assert!(has_run_finished_event(
+            &mut events_rx,
+            &thread_id,
+            "node-panic",
+            false,
+            true
+        ));
+        let stored = engine
+            .storage
+            .get_agent_run(&run_id)?
+            .ok_or("missing agent_run row")?;
+        assert_eq!(stored.status, bistre_protocol::RunStatus::Failed);
+        assert_eq!(engine.clean_unused_storage_files().await?, 0);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn active_run_guard_abort_cleans_up() -> Result<(), Box<dyn std::error::Error>> {
+        let data = tempfile::tempdir()?;
+        let engine =
+            InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+        let mut events_rx = engine.subscribe_events();
+        let (thread_id, run_id, guard) =
+            setup_guard_test_run(&engine, "guard-abort", "node-abort")?;
+        let mut done_rx = engine
+            .run_registry
+            .done_receiver(&thread_id)
+            .ok_or("missing done_rx")?;
+        let started = std::sync::Arc::new(tokio::sync::Notify::new());
+        let started_tx = std::sync::Arc::clone(&started);
+        let mut set = tokio::task::JoinSet::new();
+        set.spawn(async move {
+            let _guard = guard;
+            started_tx.notify_one();
+            std::future::pending::<()>().await;
+        });
+        started.notified().await;
+        set.shutdown().await;
+        done_rx.wait_for(|d| *d).await?;
+
+        assert_eq!(
+            engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+            0
+        );
+        assert!(engine.run_registry.is_empty());
+        assert!(engine.live_worker_threads().is_empty());
+        assert!(has_run_finished_event(
+            &mut events_rx,
+            &thread_id,
+            "node-abort",
+            false,
+            true
+        ));
+        let stored = engine
+            .storage
+            .get_agent_run(&run_id)?
+            .ok_or("missing agent_run row")?;
+        assert_eq!(stored.status, bistre_protocol::RunStatus::Failed);
+        assert_eq!(engine.clean_unused_storage_files().await?, 0);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn active_run_guard_preserves_newer_run() -> Result<(), Box<dyn std::error::Error>> {
+        let data = tempfile::tempdir()?;
+        let engine =
+            InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+        let (thread_id, _run1_id, guard1) =
+            setup_guard_test_run(&engine, "guard-race", "node-old")?;
+        let mut done1_rx = engine
+            .run_registry
+            .done_receiver(&thread_id)
+            .ok_or("missing done1_rx")?;
+        let run2 = engine
+            .storage
+            .create_agent_run(crate::CreateAgentRunParams {
+                thread_id: thread_id.clone(),
+                parent_run_id: None,
+                root_node_id: None,
+                mode: bistre_protocol::ThreadMode::Act,
+                max_steps: 4,
+                unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
+                worktree_path: None,
+            })?;
+        let permit2 = engine.try_acquire_maintenance_read("test_guard_2")?;
+        let guard2 = engine.acquire_active_run_guard(
+            (&thread_id, "guard-race"),
+            run2,
+            "node-new".to_owned(),
+            permit2,
+        )?;
+        drop(guard1);
+        done1_rx.wait_for(|d| *d).await?;
+
+        assert_eq!(
+            engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+            1
+        );
+        assert!(engine.run_registry.is_active(&thread_id));
+
+        (*guard2).finish(("node-new".to_owned(), false, false));
+        assert_eq!(
+            engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+            0
+        );
+        assert!(engine.run_registry.is_empty());
+        Ok(())
+    }
+
+    struct SqliteWriteBarrier {
+        release_tx: std::sync::mpsc::Sender<()>,
+        thread: std::thread::JoinHandle<BistreResult<()>>,
+    }
+
+    impl SqliteWriteBarrier {
+        fn spawn(
+            storage: std::sync::Arc<bistre_storage::StorageHandle>,
+        ) -> Result<Self, Box<dyn std::error::Error>> {
+            let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+            let (release_tx, release_rx) = std::sync::mpsc::channel();
+            let thread = std::thread::spawn(move || {
+                storage.hold_write_barrier_for_test(
+                    move || {
+                        if entered_tx.send(()).is_err() {
+                            tracing::debug!("barrier test receiver dropped early");
+                        }
+                    },
+                    move || {
+                        if release_rx.recv().is_err() {
+                            tracing::debug!("barrier test sender dropped early");
+                        }
+                    },
+                )
+            });
+            entered_rx.recv()?;
+            Ok(Self { release_tx, thread })
+        }
+
+        fn release_and_join(self) -> Result<(), Box<dyn std::error::Error>> {
+            self.release_tx.send(())?;
+            self.thread
+                .join()
+                .map_err(|_| "barrier thread panicked")??;
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn teardown_sqlite_write_barrier_blocks_overlapping_workers()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let data = tempfile::tempdir()?;
+        let engine =
+            InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+        let mut events_rx = engine.subscribe_events();
+        let (thread_id, run_id, guard) =
+            setup_guard_test_run(&engine, "barrier-race", "node-barrier")?;
+        let done_rx = engine
+            .run_registry
+            .done_receiver(&thread_id)
+            .ok_or("missing done_rx")?;
+
+        let barrier = SqliteWriteBarrier::spawn(std::sync::Arc::clone(&engine.storage))?;
+        drop(guard);
+
+        let engine_for_stop = std::sync::Arc::clone(&engine);
+        let tid_for_stop = thread_id.clone();
+        let stop_task = tokio::spawn(async move {
+            engine_for_stop.stop_previous_run(&tid_for_stop).await;
+        });
+        tokio::task::yield_now().await;
+
+        assert!(engine.run_registry.is_active(&thread_id));
+        assert!(!*done_rx.borrow());
+        assert!(!stop_task.is_finished());
+        engine.resume_auto_resumed_run(&run_id, &thread_id);
+        assert_eq!(
+            engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+            1
+        );
+
+        barrier.release_and_join()?;
+        stop_task.await?;
+
+        assert!(engine.run_registry.is_empty());
+        assert_eq!(
+            engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+            0
+        );
+        assert!(has_run_finished_event(
+            &mut events_rx,
+            &thread_id,
+            "node-barrier",
+            false,
+            true
+        ));
+        let stored = engine
+            .storage
+            .get_agent_run(&run_id)?
+            .ok_or("missing agent_run row")?;
+        assert_eq!(stored.status, bistre_protocol::RunStatus::Failed);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn abort_preserves_resumable_parked_statuses() -> Result<(), Box<dyn std::error::Error>> {
+        let data = tempfile::tempdir()?;
+        let engine =
+            InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+        let parked_statuses = [
+            bistre_protocol::RunStatus::SleepPaused,
+            bistre_protocol::RunStatus::WaitingApproval,
+            bistre_protocol::RunStatus::BackoffWait,
+        ];
+        for parked in parked_statuses {
+            let label = format!("parked-{}", parked.as_str());
+            let (thread_id, run_id, guard) = setup_guard_test_run(&engine, &label, &label)?;
+            let mut done_rx = engine
+                .run_registry
+                .done_receiver(&thread_id)
+                .ok_or("missing done_rx")?;
+            crate::run_machine::transitions::transition_agent_run(
+                &engine.storage,
+                &run_id,
+                crate::AgentRunUpdate {
+                    status: Some(parked),
+                    ..crate::AgentRunUpdate::default()
+                },
+            )?;
+            let started = std::sync::Arc::new(tokio::sync::Notify::new());
+            let started_tx = std::sync::Arc::clone(&started);
+            let mut set = tokio::task::JoinSet::new();
+            set.spawn(async move {
+                let _guard = guard;
+                started_tx.notify_one();
+                std::future::pending::<()>().await;
+            });
+            started.notified().await;
+            set.shutdown().await;
+            done_rx.wait_for(|d| *d).await?;
+
+            let stored = engine
+                .storage
+                .get_agent_run(&run_id)?
+                .ok_or("missing agent_run row")?;
+            assert_eq!(stored.status, parked);
+            assert!(engine.run_registry.is_empty());
         }
         assert_eq!(
             engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
             0
         );
-        assert!(lock_or_recover(&engine.cancellations, "cancellations").is_empty());
-        assert!(lock_or_recover(&engine.wakers, "wakers").is_empty());
-        assert!(lock_or_recover(&engine.run_done, "run_done").is_empty());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn cancel_flag_drop_records_cancelled() -> Result<(), Box<dyn std::error::Error>> {
+        let data = tempfile::tempdir()?;
+        let engine =
+            InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+        let mut events_rx = engine.subscribe_events();
+        let (thread_id, run_id, guard) =
+            setup_guard_test_run(&engine, "guard-cancel", "node-cancel")?;
+        let mut done_rx = engine
+            .run_registry
+            .done_receiver(&thread_id)
+            .ok_or("missing done_rx")?;
+
+        assert!(engine.cancel_active_run(thread_id.clone()).await?);
+        drop(guard);
+        done_rx.wait_for(|d| *d).await?;
+
+        let stored = engine
+            .storage
+            .get_agent_run(&run_id)?
+            .ok_or("missing agent_run row")?;
+        assert_eq!(stored.status, bistre_protocol::RunStatus::Cancelled);
+        assert_eq!(stored.error_key, None);
+        assert!(has_run_finished_event(
+            &mut events_rx,
+            &thread_id,
+            "node-cancel",
+            true,
+            false
+        ));
+        assert!(engine.run_registry.is_empty());
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn abnormal_drop_runs_off_tokio_worker_and_signals_after_commit()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let data = tempfile::tempdir()?;
+        let engine =
+            InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+        let mut events_rx = engine.subscribe_events();
+        let (thread_id, run_id, guard) =
+            setup_guard_test_run(&engine, "guard-offload", "node-offload")?;
+        let mut done_rx = engine
+            .run_registry
+            .done_receiver(&thread_id)
+            .ok_or("missing done_rx")?;
+
+        let barrier = SqliteWriteBarrier::spawn(std::sync::Arc::clone(&engine.storage))?;
+
+        // On a current_thread runtime, synchronous SQLite I/O inside Drop would deadlock here.
+        drop(guard);
+
+        assert!(engine.run_registry.is_active(&thread_id));
+        assert!(!*done_rx.borrow());
+        assert_eq!(
+            engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+            1
+        );
+
+        barrier.release_and_join()?;
+        done_rx.wait_for(|d| *d).await?;
+
+        assert!(engine.run_registry.is_empty());
+        assert_eq!(
+            engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+            0
+        );
+        assert!(has_run_finished_event(
+            &mut events_rx,
+            &thread_id,
+            "node-offload",
+            false,
+            true
+        ));
+        let stored = engine
+            .storage
+            .get_agent_run(&run_id)?
+            .ok_or("missing agent_run row")?;
+        assert_eq!(stored.status, bistre_protocol::RunStatus::Failed);
         Ok(())
     }
 }

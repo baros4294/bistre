@@ -1,5 +1,6 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/overlays/bistre_modal_dialog.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dart';
@@ -549,7 +550,7 @@ void main() {
           find.byKey(const ValueKey<String>('agent_subtab_segmented')),
           findsNothing,
         );
-        await _tapSubTab(t, f(L10nKey.settingsSubtabAgentMcpRuntime));
+        await _tapSubTab(t, f(L10nKey.settingsSubtabAgentMcp));
         await t.enterText(
           _inputPlaceholder(s.t(L10nKey.settingsAgentMcpServerPlaceholder)),
           'Draft MCP',
@@ -567,7 +568,7 @@ void main() {
         await t.sendKeyEvent(LogicalKeyboardKey.escape);
         await t.pumpAndSettle();
         expect(c.settingsOpen, isTrue);
-        await _tapSubTab(t, f(L10nKey.settingsSubtabAgentMcpRuntime));
+        await _tapSubTab(t, f(L10nKey.settingsSubtabAgentMcp));
         expect(
           t
               .state<ScrollableState>(
@@ -753,6 +754,92 @@ void main() {
 
       await tapVisible(t, saveBtn);
       expect(gw.callsTo('saveProviderOverrides'), hasLength(1));
+    },
+  );
+
+  testWidgets(
+    'ProviderApiKeyVaultCard guards stored key remove and single key clear with inline two-press confirmation',
+    (t) async {
+      final gw = wireShareCodeGateway()
+        ..on<String?>('getProviderApiKey', (_) => 'sk-primary-123456');
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      final apiKeyCtrl = TextEditingController();
+      final apiKeyFocus = FocusNode();
+      var reloaded = 0;
+      addTearDown(() async {
+        apiKeyCtrl.dispose();
+        apiKeyFocus.dispose();
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_key_two_press');
+
+      Future<BistreLocalizationController> mountCard(
+        List<String> keys, {
+        double scale = 1.0,
+        String locale = 'en',
+        BistreThemeData? theme,
+      }) => pumpFresh(
+        t,
+        SingleChildScrollView(
+          child: ProviderApiKeyVaultCard(
+            controller: ctrl,
+            provider: _syntheticProvider(id: 'openai'),
+            storedKeys: keys,
+            revealedIndices: const <int>{},
+            apiKeyCtrl: apiKeyCtrl,
+            apiKeyFocus: apiKeyFocus,
+            showKey: false,
+            autoFetchModels: false,
+            onToggleShowKey: () {},
+            onToggleRevealIndex: (_) {},
+            onFlushUnsavedConfig: () async {},
+            onReloadStoredKeys: () async => reloaded++,
+            onClearRevealed: () {},
+          ),
+        ),
+        size: const Size(390, 640),
+        textScale: scale,
+        locale: locale,
+        theme: theme ?? BistreThemeData.warmSepia,
+      );
+
+      final l10n = await mountCard(const <String>['sk-primary-123456']);
+      final rmBtn = find.byKey(const ValueKey<String>('provider_key_remove_0'));
+      await t.tap(rmBtn);
+      await t.pump();
+      expect(find.byType(BistreModalDialog), findsNothing);
+      expect(find.text(l10n.t(L10nKey.skillsRemoveConfirm)), findsOneWidget);
+      expect(gw.callsTo('clearProviderApiKey'), isEmpty);
+      expect(t.takeException(), isNull);
+
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await t.pump();
+      expect(find.text(l10n.t(L10nKey.skillsRemoveConfirm)), findsNothing);
+
+      await t.tap(rmBtn);
+      await t.pump();
+      await t.tap(rmBtn);
+      await t.pumpAndSettle();
+      expect(gw.callsTo('clearProviderApiKey'), hasLength(1));
+
+      await mountCard(
+        const <String>[],
+        scale: 2.0,
+        locale: 'ar',
+        theme: BistreThemeData.warmDark,
+      );
+      final clearBtn = find.byKey(const Key('provider_api_key_clear'));
+      await t.tap(clearBtn);
+      await t.pump();
+      expect(find.byType(BistreModalDialog), findsNothing);
+      expect(gw.callsTo('clearProviderApiKey'), hasLength(1));
+      expect(t.takeException(), isNull);
+
+      await t.tap(clearBtn);
+      await t.pumpAndSettle();
+      expect(gw.callsTo('clearProviderApiKey'), hasLength(2));
+      expect(reloaded, 2);
     },
   );
 

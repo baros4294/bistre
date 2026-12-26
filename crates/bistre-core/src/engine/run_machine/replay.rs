@@ -2,15 +2,17 @@
 //! offline replay through production [`crate::InProcessEngine`].
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use bistre_crypto::VaultKey;
+use bistre_protocol::replay::ReplayRecorder;
 pub use bistre_protocol::run_machine::{
     ManualClock, ProviderStreamRequest, RuntimeClock, continuation_tier_label,
 };
 use bistre_protocol::{BistreResult, ProviderProfile};
 
 use crate::engine::engine_runs::PreparedStep;
+use crate::engine::run_machine::wire_replay::{ToolExecutionTransport, WireReplayDriver};
 use crate::power::NoopPowerGuardBackend;
 use crate::wire_stream::StreamOutcome;
 use crate::{BoxFuture, InProcessEngine};
@@ -23,10 +25,12 @@ pub trait ProviderStreamTransport: Send + Sync {
     ) -> BoxFuture<'a, BistreResult<StreamOutcome>>;
 }
 
-/// Optional replay overrides stored on `InProcessEngine` (both `None` in production builds).
+/// Optional replay overrides stored on `InProcessEngine` (all `None` in production builds).
 #[derive(Clone, Default)]
 pub(crate) struct ReplayConfig {
     pub(crate) transport: Option<Arc<dyn ProviderStreamTransport>>,
+    pub(crate) tool_transport: Option<Arc<dyn ToolExecutionTransport>>,
+    pub(crate) recorder: Option<Arc<Mutex<ReplayRecorder>>>,
     pub(crate) clock: Option<Arc<dyn RuntimeClock>>,
 }
 
@@ -94,6 +98,26 @@ impl ReplayEngineBuilder {
     #[must_use]
     pub fn with_transport(mut self, transport: Arc<dyn ProviderStreamTransport>) -> Self {
         self.replay.transport = Some(transport);
+        self
+    }
+
+    #[must_use]
+    pub fn with_tool_transport(mut self, transport: Arc<dyn ToolExecutionTransport>) -> Self {
+        self.replay.tool_transport = Some(transport);
+        self
+    }
+
+    /// Attaches one [`WireReplayDriver`] as both the provider stream and tool execution seam.
+    #[must_use]
+    pub fn with_wire_replay(mut self, driver: Arc<WireReplayDriver>) -> Self {
+        self.replay.transport = Some(Arc::clone(&driver) as Arc<dyn ProviderStreamTransport>);
+        self.replay.tool_transport = Some(driver as Arc<dyn ToolExecutionTransport>);
+        self
+    }
+
+    #[must_use]
+    pub fn with_recorder(mut self, recorder: Arc<Mutex<ReplayRecorder>>) -> Self {
+        self.replay.recorder = Some(recorder);
         self
     }
 

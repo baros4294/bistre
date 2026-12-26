@@ -10,6 +10,7 @@
 
 mod housekeeping;
 mod ipc_server;
+mod log_init;
 #[cfg(any(target_os = "linux", test))]
 mod power_linux;
 #[cfg(any(windows, test))]
@@ -307,10 +308,7 @@ fn main() -> ExitCode {
 async fn run_main() -> Result<ExitCode, ExitCode> {
     bistre_core::install_redacted_panic_hook();
     let cli = parse_cli()?;
-    tracing_subscriber::fmt()
-        .with_max_level(bistre_protocol::rust_log_level_from_env())
-        .with_target(false)
-        .init();
+    log_init::init_stderr_tracing(bistre_protocol::rust_log_level_from_env());
     if cli.stop {
         return Ok(stop_running_daemon(&cli.data_dir).await);
     }

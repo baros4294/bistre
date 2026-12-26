@@ -81,6 +81,8 @@ pub struct ActiveToolCatalog {
     /// When `true`, `canonical_schemas` is frozen for the run epoch and mid-run dynamic tool
     /// offers emit trailing availability notices instead of mutating the prefix tool array.
     pub manifest_frozen: bool,
+    /// Short-lived, unforgeable per-turn capability token verified at the tool execution boundary.
+    pub capability_token: Option<bistre_protocol::CapabilityToken>,
 }
 
 impl ActiveToolCatalog {
@@ -167,10 +169,65 @@ pub(crate) fn permission_key(tool_name: &str) -> &str {
     }
 }
 
+/// Combines optional permissions by returning the strictest setting:
+/// `Off` > `Ask` > `None` (unspecified default) > `Allow`.
+pub(crate) fn strictest_permission(
+    a: Option<ToolPermission>,
+    b: Option<ToolPermission>,
+) -> Option<ToolPermission> {
+    match (a, b) {
+        (Some(ToolPermission::Off), _) | (_, Some(ToolPermission::Off)) => {
+            Some(ToolPermission::Off)
+        }
+        (Some(ToolPermission::Ask), _) | (_, Some(ToolPermission::Ask)) => {
+            Some(ToolPermission::Ask)
+        }
+        (None, _) | (_, None) => None,
+        (Some(ToolPermission::Allow), Some(ToolPermission::Allow)) => Some(ToolPermission::Allow),
+    }
+}
+
+/// Resolves the strictest effective permission across every capability required by `tool_name`.
+/// Compound tools (`speculative_edit`) require `speculative_edit`, `edit`, and `shell`
+/// (whenever `verify` commands are present or cannot be parsed cleanly).
+pub(crate) fn resolve_compound_permission<S: std::hash::BuildHasher>(
+    permissions: &HashMap<String, ToolPermission, S>,
+    tool_name: &str,
+    parsed_args: &Value,
+) -> Option<ToolPermission> {
+    if tool_name == "speculative_edit" {
+        let mut perm = strictest_permission(
+            permissions.get("speculative_edit").copied(),
+            permissions.get("edit").copied(),
+        );
+        let needs_shell = match parsed_args.get("verify") {
+            Some(Value::Array(checks)) => !checks.is_empty(),
+            _ => true,
+        };
+        if needs_shell {
+            perm = strictest_permission(perm, permissions.get("shell").copied());
+        }
+        return perm;
+    }
+    permissions.get(permission_key(tool_name)).copied()
+}
+
 /// Moving or deleting a file always asks (or uses this chat's grant), even when Edit files is
 /// set to Allow; only the Unchained sandbox preset runs it unasked.
-pub(crate) fn always_asks(tool_name: &str) -> bool {
-    matches!(tool_name, "fs_move" | "fs_delete")
+/// Fails closed if `speculative_edit` `operations` cannot be parsed cleanly.
+pub(crate) fn always_asks(tool_name: &str, parsed_args: &Value) -> bool {
+    if matches!(tool_name, "fs_move" | "fs_delete") {
+        return true;
+    }
+    if tool_name == "speculative_edit" {
+        return match parsed_args.get("operations").and_then(Value::as_array) {
+            Some(ops) if !ops.is_empty() => ops
+                .iter()
+                .any(|op| matches!(op.get("op").and_then(Value::as_str), Some("delete") | None)),
+            _ => true,
+        };
+    }
+    false
 }
 
 fn insert_tool_permission(out: &mut HashMap<String, ToolPermission>, key: &str, raw: &str) {
@@ -351,7 +408,7 @@ pub(crate) fn resolve_active_tool_catalog(
     if workspace_root.is_some() && permissions.get("blob_grep") != Some(&ToolPermission::Off) {
         schemas.push(crate::tool_spill::blob_grep_schema());
     }
-    schemas.sort_by(|a, b| schema_name(a).cmp(schema_name(b)));
+    bistre_protocol::sort_by_thin(&mut schemas, &mut |a, b| schema_name(a).cmp(schema_name(b)));
 
     Ok(ActiveToolCatalog {
         canonical_schemas: schemas,
@@ -390,47 +447,74 @@ pub(crate) async fn dispatch_with_progress(
     risk: ToolRiskTier,
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
-    match call.name.as_str() {
-        "computer_use" => {
-            services
-                .host_actions
-                .execute(events_tx, helper.cancel_flag, thread_id, run_id, args)
-                .await
-        }
-        "spawn_subagent" => {
-            Box::pin(crate::agent::spawn_subagent::dispatch_spawn_subagent(
-                storage, services, catalog, helper, events_tx, thread_id, run_id, args,
-            ))
+    let (policy_tool, _) =
+        crate::mcp::agent_dispatch::effective_policy_tool(catalog, &call.name, args);
+    let _verified = services.broker.verify_tool_capability(
+        catalog,
+        thread_id,
+        run_id,
+        policy_tool,
+        risk,
+        args,
+        services.now_unix_ms(),
+    )?;
+    let result = if let Some(transport) = &services.tool_transport {
+        transport
+            .execute_tool(call, args, risk, helper.cancel_flag)
             .await
-        }
-        "todo" => crate::tools::todo_tools::execute_todo_tool(storage, thread_id, node_id, args),
-        "task_control" => {
-            crate::reactive_wakeup::dispatch_task_control(&services.bg_tasks, thread_id, args).await
-        }
-        crate::goal::GOAL_COMPLETE => {
-            let out = crate::goal::dispatch(storage, thread_id, args)?;
-            if let Ok(goal) = crate::goal::load(storage, thread_id) {
-                crate::goal::emit_goal_updated(events_tx, thread_id, goal.as_ref());
+    } else {
+        match call.name.as_str() {
+            "computer_use" => {
+                services
+                    .host_actions
+                    .execute(events_tx, helper.cancel_flag, thread_id, run_id, args)
+                    .await
             }
-            Ok(out)
+            "spawn_subagent" => {
+                Box::pin(crate::agent::spawn_subagent::dispatch_spawn_subagent(
+                    storage, services, catalog, helper, events_tx, thread_id, run_id, args,
+                ))
+                .await
+            }
+            "todo" => {
+                crate::tools::todo_tools::execute_todo_tool(storage, thread_id, node_id, args)
+            }
+            "task_control" => {
+                crate::reactive_wakeup::dispatch_task_control(&services.bg_tasks, thread_id, args)
+                    .await
+            }
+            crate::goal::GOAL_COMPLETE => {
+                let out = crate::goal::dispatch(storage, thread_id, args)?;
+                if let Ok(goal) = crate::goal::load(storage, thread_id) {
+                    crate::goal::emit_goal_updated(events_tx, thread_id, goal.as_ref());
+                }
+                Ok(out)
+            }
+            "shell" => {
+                super::shell_launch::dispatch_shell_tool(
+                    storage, services, catalog, helper, events_tx, thread_id, run_id, node_id,
+                    call, risk, args,
+                )
+                .await
+            }
+            _ => {
+                let (cancel, _guard) =
+                    crate::mcp::mcp_cancel::CancellationToken::from_cancel_flag(helper.cancel_flag);
+                dispatch_single_tool(
+                    storage, services, catalog, thread_id, run_id, node_id, &call.name, args, None,
+                    &cancel,
+                )
+                .await
+            }
         }
-        "shell" => {
-            super::shell_launch::dispatch_shell_tool(
-                storage, services, catalog, helper, events_tx, thread_id, run_id, node_id, call,
-                risk, args,
-            )
-            .await
-        }
-        _ => {
-            let (cancel, _guard) =
-                crate::mcp::mcp_cancel::CancellationToken::from_cancel_flag(helper.cancel_flag);
-            dispatch_single_tool(
-                storage, services, catalog, thread_id, run_id, node_id, &call.name, args, None,
-                &cancel,
-            )
-            .await
-        }
+    };
+    if let Some(rec) = &services.replay_recorder {
+        let cancelled = helper.cancel_flag.load(std::sync::atomic::Ordering::SeqCst);
+        crate::run_machine::wire_replay::record_tool_outcome(
+            rec, call, args, risk, &result, cancelled,
+        );
     }
+    result
 }
 
 #[expect(
@@ -454,6 +538,22 @@ pub(crate) async fn dispatch_single_tool(
     cancel: &crate::mcp::mcp_cancel::CancellationToken,
 ) -> BistreResult<ToolExecutionOutput> {
     use crate::{agent_context as ac, tool_spill};
+    let (policy_tool, _) =
+        crate::mcp::agent_dispatch::effective_policy_tool(catalog, tool_name, args);
+    let risk = if tool_name == "mcp_schema" {
+        ToolRiskTier::Tier0ReadOnly
+    } else {
+        crate::tools::classify_tool_risk(tool_name, args)
+    };
+    let verified = services.broker.verify_tool_capability(
+        catalog,
+        thread_id,
+        run_id,
+        policy_tool,
+        risk,
+        args,
+        services.now_unix_ms(),
+    )?;
     if let Some((srv, remote)) = catalog.mcp_dispatch.get(tool_name) {
         return crate::mcp::agent_dispatch::invoke_mcp_tool(
             services, tool_name, srv, remote, args, cancel,
@@ -468,7 +568,12 @@ pub(crate) async fn dispatch_single_tool(
             crate::mcp::agent_dispatch::dispatch_mcp_call(services, catalog, args, cancel).await
         }
         "web_fetch" => {
-            tool_web_fetch(&services.web, req_str_arg(args, "url", "missing_url")?).await
+            tool_web_fetch(
+                &services.web,
+                req_str_arg(args, "url", "missing_url")?,
+                &verified.claims().network_hosts,
+            )
+            .await
         }
         "web_search" => {
             let q = req_str_arg(args, "query", "missing_query")?;
@@ -477,11 +582,18 @@ pub(crate) async fn dispatch_single_tool(
                 .web_search_endpoint
                 .as_deref()
                 .ok_or_else(|| err_invalid("web_search_off"))?;
-            crate::web_tools::tool_web_search_with_endpoint(&services.web, q, max, ep).await
+            crate::web_tools::tool_web_search_with_endpoint(
+                &services.web,
+                q,
+                max,
+                ep,
+                &verified.claims().network_hosts,
+            )
+            .await
         }
         "skill_load" => crate::tools::skills::dispatch_skill_load(
             storage,
-            &catalog.workspace_roots,
+            &verified.claims().workspace_roots,
             Some(thread_id),
             args,
         ),
@@ -514,6 +626,17 @@ pub(crate) async fn dispatch_single_tool(
         "task_control" => {
             crate::reactive_wakeup::dispatch_task_control(&services.bg_tasks, thread_id, args).await
         }
+        "speculative_edit" => {
+            crate::tools::speculative_edit::run_speculative_edit(
+                storage,
+                &services.read_ledger,
+                &verified.claims().workspace_roots,
+                (thread_id, Some(run_id), node_id),
+                args,
+                cancel,
+            )
+            .await
+        }
         "read" | "edit" | "write" | "grep" | "glob" | "shell" | "fs_list" | "fs_write"
         | "fs_multi_edit" | "fs_move" | "fs_delete" => {
             if tool_name == "read"
@@ -536,7 +659,7 @@ pub(crate) async fn dispatch_single_tool(
             dispatch_workspace_builtin(
                 storage,
                 services,
-                catalog,
+                &verified.claims().workspace_roots,
                 (thread_id, Some(run_id), node_id),
                 (tool_name, args),
                 progress,
@@ -599,24 +722,20 @@ pub(crate) async fn run_workspace_file_tool_blocking(
 async fn dispatch_workspace_builtin(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
-    catalog: &ActiveToolCatalog,
+    verified_roots: &[PathBuf],
     ids: (&str, Option<&str>, Option<&str>),
     (tool_name, args): (&str, &Value),
     progress: Option<tokio::sync::mpsc::Sender<Vec<u8>>>,
 ) -> BistreResult<ToolExecutionOutput> {
-    let root_path = catalog
-        .workspace_root
-        .as_deref()
+    let root_path = verified_roots
+        .first()
+        .map(PathBuf::as_path)
         .ok_or_else(|| err_not_found("no_workspace"))?;
     if tool_name == "shell" {
         let (cmd, timeout) = parse_shell_args(args)?;
         return crate::tools::tool_shell_with_progress(root_path, cmd, timeout, progress).await;
     }
-    let roots = if catalog.workspace_roots.is_empty() {
-        vec![root_path.to_path_buf()]
-    } else {
-        catalog.workspace_roots.clone()
-    };
+    let roots = verified_roots.to_vec();
     run_workspace_file_tool_blocking(
         storage,
         &services.read_ledger,

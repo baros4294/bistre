@@ -29,12 +29,16 @@ class SubagentConflictSheet extends StatefulWidget {
     required this.onContinueToResolve,
     required this.onDiscardAndGc,
     required this.onClose,
+    this.onReload,
+    this.reduceMotionOverride = false,
   });
 
   final SubagentConflictDetails details;
   final Future<EngineWorktreeConflictResult> Function() onApply;
   final Future<void> Function() onContinueToResolve, onDiscardAndGc;
+  final Future<void> Function()? onReload;
   final VoidCallback onInspect, onClose;
+  final bool reduceMotionOverride;
 
   @override
   State<SubagentConflictSheet> createState() => _SubagentConflictSheetState();
@@ -44,6 +48,26 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
   bool _busy = false;
   String? _errorKeyOrMessage, _overrideDiff;
   Future<void> Function()? _retryAction;
+
+  void _syncPreviewError() {
+    _errorKeyOrMessage = widget.details.previewErrorKey;
+    _retryAction = widget.details.previewErrorKey != null
+        ? widget.onReload
+        : null;
+    _overrideDiff = null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _syncPreviewError();
+  }
+
+  @override
+  void didUpdateWidget(SubagentConflictSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.details != widget.details) _syncPreviewError();
+  }
 
   Future<void> _runAction(
     Future<void> Function() action, {
@@ -99,6 +123,7 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
       closeLabel: l.t(L10nKey.shellClose),
       debugLabel: 'subagent_conflict_sheet',
       registerInPopoverRegistry: true,
+      reduceMotionOverride: widget.reduceMotionOverride,
       onClose: widget.onClose,
       maxWidth: 720,
       maxHeight: 620,
@@ -109,17 +134,17 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
           padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
           child: bistreColumn([
             _metaBlock(t, l, files),
-            if (diff.isEmpty)
-              InkText.compact(
-                l.t(L10nKey.subagentConflictNoDiff),
-                color: t.inkMuted,
-              )
-            else
+            if (diff.isNotEmpty)
               ToolDiffViewer(
                 diffText: diff,
                 callId: 'wt_${widget.details.subRunId}',
                 maxHeight: 340,
                 horizontalScroll: true,
+              )
+            else if (widget.details.previewErrorKey == null)
+              InkText.compact(
+                l.t(L10nKey.subagentConflictNoDiff),
+                color: t.inkMuted,
               ),
           ], spacing: 12),
         ).flexible,
@@ -133,6 +158,7 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
         if (_busy)
           FolioProgressBar(
             progress: null,
+            reduceMotionOverride: widget.reduceMotionOverride,
             semanticsLabel: l.t(L10nKey.asyncPanelLoading),
           ),
         const FolioDivider(),
@@ -192,8 +218,14 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
     final status = localizeSubagentCheckStatus(l, widget.details.testStatus);
     final rawStatus = widget.details.testStatus.trim().toLowerCase();
     final badgeStatus = switch (rawStatus) {
-      'passed' || 'ok' => WaxSealStatus.ok,
-      'failed' || 'error' => WaxSealStatus.error,
+      'passed' || 'ok' || 'completed' => WaxSealStatus.ok,
+      'failed' ||
+      'error' ||
+      'timed_out' ||
+      'indeterminate_halt' ||
+      'daemon_restart' => WaxSealStatus.error,
+      final s when s.startsWith('failed') || s.startsWith('diag.') =>
+        WaxSealStatus.error,
       _ =>
         widget.details.isReviewPending
             ? WaxSealStatus.neutral

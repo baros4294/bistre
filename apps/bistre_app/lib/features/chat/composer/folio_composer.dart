@@ -21,10 +21,12 @@ import 'composer_model_pill.dart';
 import 'composer_notice.dart';
 import 'composer_phone_controls.dart';
 import 'composer_prompt_session.dart';
+import 'composer_slash_commands.dart' show canApplyAsyncComposerInsert;
 import 'composer_tools_control.dart';
 import 'composer_trigger_menu.dart';
 import 'draft_breakdown_debouncer.dart';
 import 'folio_composer_parts.dart';
+import 'prompt_library_ops.dart';
 import 'shared_todo_ledger_bar.dart';
 import 'thinking_control.dart' show isExplicitThinkingValue;
 
@@ -53,6 +55,7 @@ class _FolioComposerState extends State<FolioComposer> {
 
   final _textController = TextEditingController();
   final _promptHostKey = GlobalKey<ComposerPromptHostState>();
+  final _compactFieldKey = GlobalKey();
   late final _contentInsertion = ContentInsertionConfiguration(
     allowedMimeTypes: kComposerInsertedImageMimeTypes,
     onContentInserted: (c) {
@@ -114,6 +117,7 @@ class _FolioComposerState extends State<FolioComposer> {
       unawaited(widget.controller.loadWorkspaceEntries());
     } else if (nextTrigger == '/' && _triggerPrefix != '/') {
       unawaited(widget.controller.refreshDiscoveredSkills());
+      unawaited(widget.controller.ensurePromptsLoaded());
     }
     if (nextTrigger == _triggerPrefix && nextQuery == _triggerQuery) return;
     setState(() {
@@ -219,8 +223,24 @@ class _FolioComposerState extends State<FolioComposer> {
   }
 
   /// Speech to text once; the words join the draft (never while an IME composes).
-  Future<void> _dictate() async =>
-      _appendDraft(await widget.controller.dictateVoiceOnce(), ' ');
+  Future<void> _dictate() async {
+    final ctrl = widget.controller;
+    final targetThreadId = ctrl.activeThread?.id;
+    final targetEpoch = ctrl.draftEpoch;
+    final text = await ctrl.dictateVoiceOnce();
+    if (text == null ||
+        !canApplyAsyncComposerInsert(
+          ctrl,
+          _textController,
+          () => mounted,
+          targetThreadId,
+          targetEpoch,
+          requireEmpty: false,
+        )) {
+      return;
+    }
+    _appendDraft(text, ' ');
+  }
 
   Future<void> _pullQueuedToComposer({String? steeringId}) async {
     final msg = await widget.controller.pullSteeringMessageToComposer(
@@ -419,47 +439,71 @@ class _FolioComposerState extends State<FolioComposer> {
         limit != null &&
         (limit > 0 ? bd.totalSent >= limit * 0.75 : bd.totalSent > limit);
     final rowH = 36 * iconScaleOf(context);
-    return bistreRow(
-      [
-        ComposerTrayToggle(
-          open: _trayOpen,
-          marked:
-              ctrl.activeThreadMode == 'plan' ||
-              isExplicitThinkingValue(ctrl.settings.reasoningEffort) ||
-              !ctrl.isPersistentMode ||
-              (info != null && ctrl.mediaOptions.hasActiveFor(info)),
-          onToggle: () => setState(() => _trayOpen = !_trayOpen),
-        ),
-        if (showGauge)
-          BistreSpacing.only(s: 8)
-              .pad(SizedBox(height: rowH, child: _gauge(true).centered)),
-        BistreSpacing.only(s: 8, e: 4)
-            .pad(
-              composerField
-                  .align(AlignmentDirectional.centerStart)
-                  .constrain(minHeight: rowH),
-            )
-            .exp,
-        ListenableBuilder(
-          listenable: Listenable.merge([
-            _textController,
-            ctrl.voiceControlsState,
-          ]),
-          builder: (context, _) => buildComposerSendActions(
-            context,
-            ctrl,
-            hasText:
-                _textController.text.trim().isNotEmpty ||
-                ctrl.attachments.isNotEmpty,
-            onSend: () => unawaited(_submit(fromSendButton: true)),
-            onSteerNow: () =>
-                unawaited(_submit(fromSendButton: true, steeringLane: 'steer')),
-            onDictate: () => unawaited(_dictate()),
-          ),
-        ),
-      ],
-      max: true,
-      crossAxisAlignment: CrossAxisAlignment.end,
+    final trayToggle = ComposerTrayToggle(
+      open: _trayOpen,
+      marked:
+          ctrl.activeThreadMode == 'plan' ||
+          isExplicitThinkingValue(ctrl.settings.reasoningEffort) ||
+          !ctrl.isPersistentMode ||
+          (info != null && ctrl.mediaOptions.hasActiveFor(info)),
+      onToggle: () => setState(() => _trayOpen = !_trayOpen),
+    );
+    final keyedField = KeyedSubtree(
+      key: _compactFieldKey,
+      child: composerField,
+    ).align(AlignmentDirectional.centerStart).constrain(minHeight: rowH);
+    return ListenableBuilder(
+      listenable: Listenable.merge([_textController, ctrl.voiceControlsState]),
+      builder: (context, _) {
+        final hasText =
+            _textController.text.trim().isNotEmpty ||
+            ctrl.attachments.isNotEmpty;
+        final actions = buildComposerSendActions(
+          context,
+          ctrl,
+          hasText: hasText,
+          onSend: () => unawaited(_submit(fromSendButton: true)),
+          onSteerNow: () =>
+              unawaited(_submit(fromSendButton: true, steeringLane: 'steer')),
+          onDictate: () => unawaited(_dictate()),
+        );
+        final stacked =
+            ctrl.isStreaming &&
+            (hasText || textScaleOf(context) > kHeaderStackTextScale);
+        if (stacked) {
+          return bistreColumn([
+            keyedField,
+            SizedBox(
+              width: double.infinity,
+              child: bistreWrap(
+                [
+                  bistreRow([
+                    trayToggle,
+                    if (showGauge)
+                      SizedBox(height: rowH, child: _gauge(true).centered),
+                  ], spacing: 8),
+                  actions,
+                ],
+                spacing: 6,
+                alignment: WrapAlignment.spaceBetween,
+                center: true,
+              ),
+            ),
+          ], spacing: 6);
+        }
+        return bistreRow(
+          [
+            trayToggle,
+            if (showGauge)
+              BistreSpacing.only(s: 8)
+                  .pad(SizedBox(height: rowH, child: _gauge(true).centered)),
+            BistreSpacing.only(s: 8, e: 4).pad(keyedField).exp,
+            actions,
+          ],
+          max: true,
+          crossAxisAlignment: CrossAxisAlignment.end,
+        );
+      },
     );
   }
 

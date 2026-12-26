@@ -267,7 +267,7 @@ pub struct SettingsProjection {
 }
 
 /// Typed mutation payload shared identically by UI clicks and `/` settings verbs.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum SettingValue {
     Bool(bool),
@@ -297,56 +297,32 @@ pub struct SettingMutationResult {
     clippy::struct_excessive_bools,
     reason = "Flat persisted UI preference record mirroring settings.ui_prefs JSON."
 )]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiPrefsRecord {
-    #[serde(default = "default_chat_density")]
     pub chat_density: String,
-    #[serde(default = "default_message_nav")]
     pub message_nav_visibility: String,
-    #[serde(default = "default_true")]
     pub show_user_avatar: bool,
-    #[serde(default = "default_true")]
     pub render_user_markdown: bool,
-    #[serde(default = "default_true")]
     pub render_math_formulas: bool,
-    #[serde(default)]
     pub auto_collapse_code_blocks: bool,
-    #[serde(default = "default_true")]
     pub auto_collapse_thinking: bool,
-    #[serde(default)]
     pub collapse_long_messages: bool,
-    #[serde(default)]
     pub confirm_before_deleting_chat: bool,
-    #[serde(default)]
     pub confirm_before_regenerating: bool,
-    #[serde(default)]
     pub code_syntax_theme_light: String,
-    #[serde(default)]
     pub code_syntax_theme_dark: String,
-    #[serde(default = "default_true")]
     pub syntax_theme_auto_migrated: bool,
-    #[serde(default = "default_true")]
     pub desktop_notify_on_complete: bool,
-    #[serde(default = "default_true")]
     pub desktop_notify_on_approval: bool,
-    #[serde(default = "default_true")]
     pub desktop_notify_on_failure: bool,
-    #[serde(default = "default_true")]
     pub desktop_notify_sound: bool,
-    #[serde(default)]
     pub run_on_startup: bool,
-    #[serde(default)]
     pub system_tray_enabled: bool,
-    #[serde(default)]
     pub computer_use_enabled: bool,
-    #[serde(default)]
     pub new_chat_on_launch: bool,
-    #[serde(default)]
     pub new_chat_on_assistant_switch: bool,
-    #[serde(default)]
     pub new_chat_after_delete: bool,
-    #[serde(default = "default_true")]
     pub follow_while_streaming: bool,
     /// Preserves auxiliary UI keys (`customTheme`, `quickEntryShortcut`, etc.) losslessly.
     #[serde(flatten)]
@@ -358,9 +334,6 @@ fn default_chat_density() -> String {
 }
 fn default_message_nav() -> String {
     "while_scrolling".to_owned()
-}
-const fn default_true() -> bool {
-    true
 }
 
 impl Default for UiPrefsRecord {
@@ -406,7 +379,7 @@ impl UiPrefsRecord {
             return Self::default();
         };
         migrate_legacy_ui_prefs_map(&mut obj);
-        let Ok(record) = serde_json::from_value(Value::Object(obj)) else {
+        let Ok(record) = crate::from_json_value(&Value::Object(obj)) else {
             return Self::default();
         };
         record

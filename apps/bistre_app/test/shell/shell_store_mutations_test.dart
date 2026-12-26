@@ -19,6 +19,7 @@ import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 import 'onboarding_verify_picker_cases.dart';
 import 'shell_nav_notice_cases.dart';
+import 'thread_transition_coordinator_cases.dart';
 
 Future<void> _drainMicrotasks() async {
   for (var i = 0; i < 8; i++) {
@@ -291,7 +292,7 @@ void main() {
 
     wsPending.clear();
     gw.calls.clear();
-    final gen = c.threadStore.threadGeneration;
+    final gen = c.threadEpoch;
     final emptyExtras = c.loadThreadKvExtras(t1.id, gen);
     await _drainMicrotasks();
     expect(wsPending.keys.toSet(), <String>{
@@ -325,7 +326,7 @@ void main() {
     wsPending.clear();
     final staleExtras = c.loadThreadKvExtras(t1.id, gen);
     await _drainMicrotasks();
-    c.threadStore.threadGeneration++;
+    c.threadStore.transitions.cancelAll();
     wsPending['thread_pinned_nodes:${t1.id}']!.complete('[]');
     wsPending['thread_spend_limit:${t1.id}']!.complete('999');
     wsPending['thread_reply_prefill:${t1.id}']!.complete('stale');
@@ -347,7 +348,7 @@ void main() {
       gw.calls.clear();
 
       gw
-        ..gate('listNodesWindow')
+        ..gate('loadThreadSnapshot')
         ..gate('getHealth')
         ..gate('getStorageStats');
       final createFuture = c.createNewFolio(title: 'Fresh folio');
@@ -355,14 +356,14 @@ void main() {
       expect(gw.callsTo('listThreads'), isEmpty);
       expect(
         (
-          gw.callsTo('listNodesWindow').length,
+          gw.callsTo('loadThreadSnapshot').length,
           gw.callsTo('getHealth').length,
           gw.callsTo('getStorageStats').length,
         ),
         (1, 1, 1),
       );
       gw
-        ..release('listNodesWindow')
+        ..release('loadThreadSnapshot')
         ..release('getHealth')
         ..release('getStorageStats');
       await createFuture;
@@ -764,6 +765,7 @@ void main() {
   );
   registerOnboardingVerifyAndPickerTests();
   registerShellNoticeActionTests();
+  registerThreadTransitionCoordinatorTests();
 }
 
 class _CountingFolioController extends FolioController {

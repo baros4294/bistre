@@ -126,12 +126,15 @@ void main() {
     expect(ctrl.renderProjection.rows, hasLength(kFeedPage));
     expect(ctrl.renderProjection.hasEarlier, isTrue);
 
-    final initCalls = gw.callsTo('getThreadRenderProjection');
-    expect(initCalls, isNotEmpty);
-    final initReq = initCalls.last.arg(0)! as EngineRenderProjectionRequest;
-    expect(initReq.beforeNodeId, isNull);
-    expect(initReq.fromNodeId, isNull);
-    expect(initReq.limit, kFeedPage);
+    expect(gw.callsTo('getThreadRenderProjection'), isEmpty);
+    final initSnapReq =
+        gw.callsTo('loadThreadSnapshot').last.arg(0)!
+            as EngineThreadSnapshotRequest;
+    expect(initSnapReq.nodeWindowLimit, kFeedPage);
+    expect(ctrl.renderProjection.rows, hasLength(kFeedPage));
+    expect(ctrl.renderProjection.hasEarlier, isTrue);
+    final firstOldest = ctrl.renderProjection.oldestNodeId;
+    expect(firstOldest, isNotNull);
 
     await ctrl.loadEarlierNodes();
     await pumpEventQueue();
@@ -176,9 +179,6 @@ void main() {
     // Stale projection with mismatched threadId is rejected by ThreadStore invariant.
     ctrl.threadStore.renderProjection = const EngineRenderProjection(
       threadId: 'other-thread',
-      rows: <EngineRenderRow>[],
-      visibleNodeCount: 0,
-      navTurnCount: 0,
     );
     expect(ctrl.renderProjection.threadId, tid);
     expect(ctrl.renderProjection.rows, hasLength(561));
@@ -674,9 +674,7 @@ void main() {
         size: const Size(1000, 1200),
         settle: true,
       );
-      await tester.tap(
-        find.text(l10n.t(L10nKey.settingsSubtabAgentMcpRuntime)),
-      );
+      await tester.tap(find.text(l10n.t(L10nKey.settingsSubtabAgentMcp)));
       await tester.pumpAndSettle();
       final mcp = ink(l10n.t(L10nKey.settingsAgentMcpTitle));
       await tester.ensureVisible(mcp);

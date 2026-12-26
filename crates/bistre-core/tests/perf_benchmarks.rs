@@ -1058,3 +1058,60 @@ fn cold_start_clean_shutdown_scaling_ratchet() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "benchmark; run explicitly with --ignored"]
+fn bench_hybrid_search_dag_memory() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("hybrid_bench.sqlite"))?;
+    let mut batch = Vec::with_capacity(12);
+    for t in 0..12_usize {
+        batch.push(build_imported_thread(
+            &format!("HybridBench {t}"),
+            40,
+            &format!("hb{t}"),
+        ));
+    }
+    storage.import_threads_atomic(batch)?;
+    let threads = storage.list_threads(None)?;
+    let active_tid = threads.first().ok_or("missing thread")?.id.clone();
+    for i in 0..24_usize {
+        storage.upsert_memory_entry(
+            None,
+            if i % 2 == 0 { "thread" } else { "global" }.to_owned(),
+            if i % 2 == 0 {
+                active_tid.clone()
+            } else {
+                "default".to_owned()
+            },
+            format!("mem_key_{i}"),
+            format!("Persistent note {i}: wal_checkpoint sepia folio 日本語インデックス"),
+            Some(active_tid.clone()),
+            i % 4 == 0,
+        )?;
+    }
+
+    let n = iters(40, 5);
+    let mut en_us = Vec::with_capacity(n);
+    let mut cjk_us = Vec::with_capacity(n);
+    let mut en_q = bistre_storage::HybridSearchQuery::new("wal_checkpoint sepia", &active_tid);
+    en_q.allow_cross_thread = true;
+    en_q.limit = 20;
+    let mut cjk_q = bistre_storage::HybridSearchQuery::new("日本語インデックス", &active_tid);
+    cjk_q.allow_cross_thread = true;
+    cjk_q.limit = 20;
+    for _ in 0..n {
+        let t0 = Instant::now();
+        let hits = storage.hybrid_search(&en_q)?;
+        en_us.push(t0.elapsed().as_micros());
+        assert_ne!(hits.len(), 0);
+
+        let t1 = Instant::now();
+        let cjk_hits = storage.hybrid_search(&cjk_q)?;
+        cjk_us.push(t1.elapsed().as_micros());
+        assert_ne!(cjk_hits.len(), 0);
+    }
+    report_ms("hybrid_search_en", &en_us);
+    report_ms("hybrid_search_cjk", &cjk_us);
+    Ok(())
+}

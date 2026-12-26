@@ -236,7 +236,9 @@ pub(crate) fn append_agent_prompt_context_with_home(
     }
 
     let project_id = resolve_thread_project(storage, thread_id);
-    let access = MemoryAccessScope::new(thread_id, project_id.as_deref());
+    let workspace_id = resolve_thread_workspace(storage, thread_id);
+    let access = MemoryAccessScope::new(thread_id, project_id.as_deref())
+        .with_workspace(workspace_id.as_deref());
     if let Some(entries) = crate::events::ok_or_warn(
         storage.list_memory_entries_scoped(None, &access),
         "saved memory entries unavailable for prompt context",
@@ -311,6 +313,15 @@ fn format_memory_entries(
 pub(crate) fn resolve_thread_project(_storage: &StorageHandle, _thread_id: &str) -> Option<String> {
     None
 }
+
+pub(crate) fn resolve_thread_workspace(storage: &StorageHandle, thread_id: &str) -> Option<String> {
+    crate::events::ok_or_warn(
+        storage.get_thread(thread_id),
+        "thread workspace unavailable for memory scope",
+    )
+    .flatten()
+    .map(|t| t.workspace_id)
+}
 /// Executes `agent_memory` (`list`, `search`, `save`, or `delete`) against SQLite `memory_entries`.
 pub(crate) fn run_agent_memory(
     storage: &StorageHandle,
@@ -326,9 +337,11 @@ pub(crate) fn run_agent_memory(
         .get("scope")
         .and_then(Value::as_str)
         .map(str::trim)
-        .filter(|s| matches!(*s, "thread" | "project" | "global"));
+        .filter(|s| matches!(*s, "thread" | "workspace" | "project" | "global"));
     let project_id = resolve_thread_project(storage, thread_id);
-    let access = MemoryAccessScope::new(thread_id, project_id.as_deref());
+    let workspace_id = resolve_thread_workspace(storage, thread_id);
+    let access = MemoryAccessScope::new(thread_id, project_id.as_deref())
+        .with_workspace(workspace_id.as_deref());
     match action {
         "list" => Ok(format_memory_entries(
             &storage.list_memory_entries_scoped(scope_opt, &access)?,

@@ -33,6 +33,30 @@ typedef _SyncBuf0Native = BistreBuf Function();
 typedef _SyncBuf0Dart = BistreBuf Function();
 typedef _SyncBuf1Native = BistreBuf Function(Pointer<Uint8> p, IntPtr len);
 typedef _SyncBuf1Dart = BistreBuf Function(Pointer<Uint8> p, int len);
+typedef _SyncBuf1FlagNative = BistreBuf Function(
+  Pointer<Uint8> p,
+  IntPtr len,
+  Uint8 flag,
+);
+typedef _SyncBuf1FlagDart = BistreBuf Function(
+  Pointer<Uint8> p,
+  int len,
+  int flag,
+);
+typedef _SyncU64VoidNative = Uint64 Function();
+typedef _SyncU64VoidDart = int Function();
+typedef _SyncVoidU64Native = Void Function(Uint64 handle);
+typedef _SyncVoidU64Dart = void Function(int handle);
+typedef _SyncBufU64SliceNative = BistreBuf Function(
+  Uint64 handle,
+  Pointer<Uint8> p,
+  IntPtr len,
+);
+typedef _SyncBufU64SliceDart = BistreBuf Function(
+  int handle,
+  Pointer<Uint8> p,
+  int len,
+);
 typedef _SyncBuf2Native = BistreBuf Function(
   Pointer<Uint8> p1,
   IntPtr len1,
@@ -207,10 +231,52 @@ class BistreNativeBridge {
       .lookupFunction<_SyncBuf1Native, _SyncBuf1Dart>(
         'bistre_parse_markdown_ast_json',
       );
+  late final _SyncBuf1FlagDart _projectDisplayFrameJson = _lib
+      .lookupFunction<_SyncBuf1FlagNative, _SyncBuf1FlagDart>(
+        'bistre_project_display_frame_json',
+      );
+  late final _SyncBuf1Dart _projectDiffFrameJson = _lib
+      .lookupFunction<_SyncBuf1Native, _SyncBuf1Dart>(
+        'bistre_project_diff_frame_json',
+      );
+  late final _SyncBuf1Dart _projectMarkdownPlainText = _lib
+      .lookupFunction<_SyncBuf1Native, _SyncBuf1Dart>(
+        'bistre_project_markdown_plain_text',
+      );
+  late final _SyncU64VoidDart _streamProjectorCreate = _lib
+      .lookupFunction<_SyncU64VoidNative, _SyncU64VoidDart>(
+        'bistre_stream_projector_create',
+      );
+  late final _SyncBufU64SliceDart _streamProjectorPushJson = _lib
+      .lookupFunction<_SyncBufU64SliceNative, _SyncBufU64SliceDart>(
+        'bistre_stream_projector_push_json',
+      );
+  late final _SyncVoidU64Dart _streamProjectorReset = _lib
+      .lookupFunction<_SyncVoidU64Native, _SyncVoidU64Dart>(
+        'bistre_stream_projector_reset',
+      );
+  late final _SyncVoidU64Dart _streamProjectorDestroy = _lib
+      .lookupFunction<_SyncVoidU64Native, _SyncVoidU64Dart>(
+        'bistre_stream_projector_destroy',
+      );
+  late final _SyncBuf1Dart _parseActionTriggerJson = _lib
+      .lookupFunction<_SyncBuf1Native, _SyncBuf1Dart>(
+        'bistre_parse_action_trigger_json',
+      );
+  late final _SyncBuf1Dart _queryActionStreamJson = _lib
+      .lookupFunction<_SyncBuf1Native, _SyncBuf1Dart>(
+        'bistre_query_action_stream_json',
+      );
+  late final _SyncBuf1Dart _projectBranchCompareJson = _lib
+      .lookupFunction<_SyncBuf1Native, _SyncBuf1Dart>(
+        'bistre_project_branch_compare_json',
+      );
   late final _Async2Dart _initRuntime = _lib
       .lookupFunction<_Async2Native, _Async2Dart>('bistre_init_runtime');
   late final _Async0Dart _shutdownRuntime = _lib
       .lookupFunction<_Async0Native, _Async0Dart>('bistre_shutdown_runtime');
+  late final _Async0Dart _reclaimIdleMemory = _lib
+      .lookupFunction<_Async0Native, _Async0Dart>('bistre_reclaim_idle_memory');
   late final _Async2Dart _rpcCall = _lib
       .lookupFunction<_Async2Native, _Async2Dart>('bistre_rpc_call');
   late final _Async4Dart _synthesizeSpeech = _lib
@@ -411,6 +477,68 @@ class BistreNativeBridge {
     }
   }
 
+  String projectDisplayFrameJson(String markdown, {bool isStreaming = false}) {
+    final m = _copyUtf8(markdown);
+    try {
+      return _takeString(
+        _projectDisplayFrameJson(m.$1, m.$2, isStreaming ? 1 : 0),
+      );
+    } finally {
+      _release(m);
+    }
+  }
+
+  String projectDiffFrameJson(String diffText) {
+    final d = _copyUtf8(diffText);
+    try {
+      return _takeString(_projectDiffFrameJson(d.$1, d.$2));
+    } finally {
+      _release(d);
+    }
+  }
+
+  String projectMarkdownPlainText(String markdown) {
+    final m = _copyUtf8(markdown);
+    try {
+      return _takeString(_projectMarkdownPlainText(m.$1, m.$2));
+    } finally {
+      _release(m);
+    }
+  }
+
+  int streamProjectorCreate() => _streamProjectorCreate();
+
+  String streamProjectorPushJson(int handle, String delta) {
+    final d = _copyUtf8(delta);
+    try {
+      return _takeString(_streamProjectorPushJson(handle, d.$1, d.$2));
+    } finally {
+      _release(d);
+    }
+  }
+
+  void streamProjectorReset(int handle) => _streamProjectorReset(handle);
+
+  void streamProjectorDestroy(int handle) => _streamProjectorDestroy(handle);
+
+  String _callSyncJson(_SyncBuf1Dart fn, String input) {
+    final buf = _copyUtf8(input);
+    try {
+      return _takeString(fn(buf.$1, buf.$2));
+    } finally {
+      _release(buf);
+    }
+  }
+
+  String parseActionTriggerJson(String rawInput) =>
+      _callSyncJson(_parseActionTriggerJson, rawInput);
+
+  String queryActionStreamJson(String requestJson) =>
+      _callSyncJson(_queryActionStreamJson, requestJson);
+
+  String projectBranchCompareJson(String requestJson) =>
+      _callSyncJson(_projectBranchCompareJson, requestJson);
+
   Future<String> initRuntime({required String dataDir, Uint8List? vaultKey}) {
     final d = _copyUtf8(dataDir);
     final k = vaultKey == null ? (nullptr, 0) : _copyBytes(vaultKey);
@@ -503,6 +631,9 @@ class BistreNativeBridge {
 
   Future<void> reconnectEventStream() =>
       _expectVoid(_invokeAsync(_reconnectEvents));
+
+  Future<void> reclaimIdleMemory() =>
+      _expectVoid(_invokeAsync(_reclaimIdleMemory));
 
   Future<void> unsubscribeEvents() =>
       _expectVoid(_invokeAsync(_unsubscribeEvents));
@@ -631,6 +762,15 @@ Future<void> shutdownRuntime() async {
   await BistreNativeBridge.ensureInitialized().shutdownRuntime();
 }
 
+/// Reclaims idle SQLite caches and returns freed native heap pages to the OS allocator.
+/// Safe no-op in pure-Dart test environments or before runtime initialization.
+Future<void> reclaimIdleMemoryIfAvailable() async {
+  if (!BistreNativeBridge.isRuntimeInitialized) return;
+  final bridge = BistreNativeBridge.tryInstance();
+  if (bridge == null) return;
+  await bridge.reclaimIdleMemory();
+}
+
 Future<String> rpcCall({required String method, required String paramsJson}) =>
     BistreNativeBridge.ensureInitialized().rpcCall(
       method: method,
@@ -687,6 +827,41 @@ String defaultTitlePrompt() =>
 
 String? parseMarkdownAstJsonOrNull(String markdown) =>
     BistreNativeBridge.tryInstance()?.parseMarkdownAstJson(markdown);
+
+String? projectDisplayFrameJsonOrNull(
+  String markdown, {
+  bool isStreaming = false,
+}) => BistreNativeBridge.tryInstance()?.projectDisplayFrameJson(
+  markdown,
+  isStreaming: isStreaming,
+);
+
+String? projectDiffFrameJsonOrNull(String diffText) =>
+    BistreNativeBridge.tryInstance()?.projectDiffFrameJson(diffText);
+
+String? projectMarkdownPlainTextOrNull(String markdown) =>
+    BistreNativeBridge.tryInstance()?.projectMarkdownPlainText(markdown);
+
+int? streamProjectorCreateOrNull() =>
+    BistreNativeBridge.tryInstance()?.streamProjectorCreate();
+
+String? streamProjectorPushJsonOrNull(int handle, String delta) =>
+    BistreNativeBridge.tryInstance()?.streamProjectorPushJson(handle, delta);
+
+void streamProjectorResetIfAvailable(int handle) =>
+    BistreNativeBridge.tryInstance()?.streamProjectorReset(handle);
+
+void streamProjectorDestroyIfAvailable(int handle) =>
+    BistreNativeBridge.tryInstance()?.streamProjectorDestroy(handle);
+
+String? parseActionTriggerJsonOrNull(String rawInput) =>
+    BistreNativeBridge.tryInstance()?.parseActionTriggerJson(rawInput);
+
+String? queryActionStreamJsonOrNull(String requestJson) =>
+    BistreNativeBridge.tryInstance()?.queryActionStreamJson(requestJson);
+
+String? projectBranchCompareJsonOrNull(String requestJson) =>
+    BistreNativeBridge.tryInstance()?.projectBranchCompareJson(requestJson);
 
 Future<String> linuxHostCall({
   required String action,

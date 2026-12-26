@@ -1,13 +1,13 @@
 //! Lightweight read-only query projections and single-pass UI node metadata projection
 //! shared across `bistre-storage`, `bistre-core`, `bistre-ipc-client`, and `bistre-ffi`.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AppHealthSnapshot, AppSettings, AssistantRecord, MoneyMicros, NodeRecord, NodeRole,
-    ProviderProfile, StoredAttachment, ThreadSummary,
+    AppHealthSnapshot, AppSettings, AssistantRecord, BackgroundTaskRecord, MoneyMicros, NodeRecord,
+    NodeRole, ProviderProfile, RenderProjection, StoredAttachment, ThreadSummary, TodoItemRecord,
 };
 
 /// Delivery lane for a queued message on an active run (`steer` at next tool boundary vs
@@ -53,8 +53,58 @@ pub struct SteeringMessage {
     pub created_at_ms: i64,
 }
 
+const fn default_thread_snapshot_window() -> usize {
+    80
+}
+
+const fn default_snapshot_card_flag() -> bool {
+    true
+}
+
+/// Request parameters for the single-transaction `load_thread_snapshot` RPC.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "Wire DTO carries independent UI display and optional panel flags for load_thread_snapshot"
+)]
+pub struct ThreadSnapshotRequest {
+    pub thread_id: String,
+    #[serde(default = "default_thread_snapshot_window")]
+    pub node_window_limit: usize,
+    #[serde(default)]
+    pub selected_children: BTreeMap<String, usize>,
+    #[serde(default = "default_snapshot_card_flag")]
+    pub show_thinking_cards: bool,
+    #[serde(default = "default_snapshot_card_flag")]
+    pub show_tool_cards: bool,
+    #[serde(default)]
+    pub is_streaming: bool,
+    #[serde(default)]
+    pub include_thread_summary: bool,
+    #[serde(default)]
+    pub include_tree_outline: bool,
+    #[serde(default)]
+    pub search_query: Option<String>,
+}
+
+impl Default for ThreadSnapshotRequest {
+    fn default() -> Self {
+        Self {
+            thread_id: String::new(),
+            node_window_limit: default_thread_snapshot_window(),
+            selected_children: BTreeMap::new(),
+            show_thinking_cards: true,
+            show_tool_cards: true,
+            is_streaming: false,
+            include_thread_summary: false,
+            include_tree_outline: false,
+            search_query: None,
+        }
+    }
+}
+
 /// Single-RPC boot payload combining health, settings, catalog, thread list, active thread
-/// window, metadata, and consistent event cursor.
+/// window, render projection, metadata, and consistent event cursor.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BootSnapshot {
     pub health: AppHealthSnapshot,
@@ -72,8 +122,28 @@ pub struct BootSnapshot {
     pub active_context_start_pin: Option<String>,
     pub active_checkpoints: Vec<CheckpointMetadata>,
     pub active_draft: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub active_render_projection: Option<crate::RenderProjection>,
+    #[serde(default)]
+    pub active_render_projection: Option<RenderProjection>,
+    #[serde(default)]
+    pub active_history_rev: i64,
+    #[serde(default)]
+    pub active_pinned_node_ids: Vec<String>,
+    #[serde(default)]
+    pub active_pinned_nodes: Vec<NodeRecord>,
+    #[serde(default)]
+    pub active_reply_prefill: Option<String>,
+    #[serde(default)]
+    pub active_spend_limit_micros: Option<i64>,
+    #[serde(default)]
+    pub active_excluded_node_ids: Vec<String>,
+    #[serde(default)]
+    pub active_persistent_override: Option<bool>,
+    #[serde(default)]
+    pub active_todos: Vec<TodoItemRecord>,
+    #[serde(default)]
+    pub active_background_tasks: Vec<BackgroundTaskRecord>,
+    #[serde(default)]
+    pub active_goal_json: Option<String>,
     pub event_cursor: i64,
 }
 

@@ -74,7 +74,8 @@ fn load_toposorted_descendants(
     thread_id: &str,
     descendant_ids: &[String],
 ) -> BistreResult<Vec<DagNode>> {
-    let mut edges = load_thread_edges_map(tx, thread_id)?;
+    let mut edges =
+        load_thread_edges_map(crate::node_lookup::SnapshotConn::from_tx(tx), thread_id)?;
     let desc_set: HashSet<&str> = descendant_ids.iter().map(String::as_str).collect();
     let mut nodes_by_id: HashMap<String, DagNode> = HashMap::with_capacity(descendant_ids.len());
     let select_sql = format!("{SELECT_DAG_NODE} WHERE thread_id = ?1 AND id = ?2");
@@ -366,6 +367,82 @@ pub(crate) fn remap_fold_tail_side_tables_in_tx(
         )?;
     }
     remap_kv_context_start_in_tx(tx, thread_id, &empty_removed, &id_map)
+}
+
+fn check_no_lingering_old_side_rows(
+    tx: &Transaction<'_>,
+    thread_id: &str,
+    old_hex: &str,
+) -> BistreResult<()> {
+    const QUERIES: [&str; 4] = [
+        "SELECT 1 FROM attachments WHERE thread_id = ?1 AND node_id = ?2 LIMIT 1",
+        "SELECT 1 FROM todo_items WHERE thread_id = ?1 AND created_at_node_id = ?2 LIMIT 1",
+        "SELECT 1 FROM todo_items WHERE thread_id = ?1 AND completed_at_node_id = ?2 LIMIT 1",
+        "SELECT 1 FROM workspace_checkpoints WHERE thread_id = ?1 AND node_id = ?2 LIMIT 1",
+    ];
+    for sql in QUERIES {
+        if query_opt(tx, sql, params![thread_id, old_hex], |_| Ok(()))?.is_some() {
+            return Err(err_detail(
+                DiagnosticKey::InvalidInput,
+                "branch_fold_remap_off_lineage",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Verifies inside the fold commit transaction that every remapped target in `tail_id_map`
+/// resolves on the unfolded lineage of `head_hex` (`threads.active_head_node_id`) and that no
+/// remapped `attachments`, `todo_items`, `workspace_checkpoints`, `thread_pinned_nodes`, or
+/// `thread_context_start` entry was left pointing at a superseded pre-fold tail node.
+pub(crate) fn verify_fold_remap_lineage_in_tx(
+    tx: &Transaction<'_>,
+    thread_id: &str,
+    head_hex: &str,
+    tail_id_map: &[(NodeId, NodeId)],
+) -> BistreResult<()> {
+    if tail_id_map.is_empty() {
+        return Ok(());
+    }
+    let lineage = crate::thread_queries::list_branch_node_ids_on(tx, thread_id, head_hex)?;
+    let mut moved_old: HashSet<String> = HashSet::new();
+    for (old_id, new_id) in tail_id_map {
+        let new_hex = new_id.to_hex();
+        if !lineage.contains(new_hex.as_str()) {
+            return Err(err_detail(
+                DiagnosticKey::InvalidInput,
+                "branch_fold_remap_off_lineage",
+            ));
+        }
+        if old_id != new_id {
+            let old_hex = old_id.to_hex();
+            check_no_lingering_old_side_rows(tx, thread_id, old_hex.as_str())?;
+            moved_old.insert(old_hex.as_str().to_owned());
+        }
+    }
+    if moved_old.is_empty() {
+        return Ok(());
+    }
+    let pin_key = format!("thread_pinned_nodes:{thread_id}");
+    if let Some(raw) = crate::boot_snapshot::get_kv_meta_on(tx, &pin_key)?
+        && let Ok(ids) = serde_json::from_str::<Vec<String>>(&raw)
+        && ids.iter().any(|id| moved_old.contains(id.as_str()))
+    {
+        return Err(err_detail(
+            DiagnosticKey::InvalidInput,
+            "branch_fold_remap_off_lineage",
+        ));
+    }
+    let start_key = format!("thread_context_start:{thread_id}");
+    if let Some(raw) = crate::boot_snapshot::get_kv_meta_on(tx, &start_key)?
+        && moved_old.contains(raw.trim())
+    {
+        return Err(err_detail(
+            DiagnosticKey::InvalidInput,
+            "branch_fold_remap_off_lineage",
+        ));
+    }
+    Ok(())
 }
 
 /// Prunes `thread_context_start`, `thread_pinned_nodes`, `thread_excluded`, and

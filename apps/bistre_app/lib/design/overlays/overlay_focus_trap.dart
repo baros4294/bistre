@@ -54,6 +54,7 @@ class BistreOverlayFocusTrap extends StatefulWidget {
     this.onDismiss,
     this.focusScopeNode,
     this.debugLabel,
+    this.active = true,
     this.autofocus = true,
     this.restoreFocus = true,
     this.registerInPopoverRegistry = false,
@@ -63,7 +64,7 @@ class BistreOverlayFocusTrap extends StatefulWidget {
   final VoidCallback? onDismiss;
   final FocusScopeNode? focusScopeNode;
   final String? debugLabel;
-  final bool autofocus, restoreFocus, registerInPopoverRegistry;
+  final bool active, autofocus, restoreFocus, registerInPopoverRegistry;
 
   @override
   State<BistreOverlayFocusTrap> createState() => _BistreOverlayFocusTrapState();
@@ -96,9 +97,9 @@ class _BistreOverlayFocusTrapState extends State<BistreOverlayFocusTrap> {
     if (widget.registerInPopoverRegistry && widget.onDismiss != null) {
       AnchoredPopoverRegistry.register(_dismiss);
     }
-    if (widget.autofocus) {
+    if (widget.active && widget.autofocus) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || _scope.hasFocus) return;
+        if (!mounted || !widget.active || _scope.hasFocus) return;
         _scope.requestFocus();
       });
     }
@@ -146,7 +147,9 @@ class _BistreOverlayFocusTrapState extends State<BistreOverlayFocusTrap> {
   }
 
   KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent || isPrimaryFocusImeComposing()) {
+    if (!widget.active ||
+        event is! KeyDownEvent ||
+        isPrimaryFocusImeComposing()) {
       return KeyEventResult.ignored;
     }
     if (event.logicalKey == LogicalKeyboardKey.escape &&
@@ -165,7 +168,7 @@ class _BistreOverlayFocusTrapState extends State<BistreOverlayFocusTrap> {
   @override
   Widget build(BuildContext context) => FocusScope(
     node: _scope,
-    autofocus: widget.autofocus,
+    autofocus: widget.active && widget.autofocus,
     onKeyEvent: _handleKey,
     child: FocusTraversalGroup(
       policy: OrderedTraversalPolicy(),

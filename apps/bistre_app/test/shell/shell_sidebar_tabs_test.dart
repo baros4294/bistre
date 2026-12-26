@@ -512,9 +512,31 @@ void main() {
         expect((created.name, created.temperatureMilli), ('Editor Bot', 400));
 
         // Edit the created assistant and duplicate it.
+        final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer();
+        Future<void> openAssistantMenu(String name) async {
+          await mouse.moveTo(
+            t.getCenter(
+              find.descendant(
+                of: find.byType(FolioSidebar),
+                matching: _txt(name),
+              ),
+            ),
+          );
+          await t.pumpAndSettle();
+          await tapSettled(
+            t,
+            iconButtonByLabel(
+              joinSemanticsLabel(name, s.t(L10nKey.chatActionMore)),
+            ),
+          );
+        }
+
+        await openAssistantMenu('Editor Bot');
         await tapSettled(
           t,
-          iconButtonByLabel(
+          _txt(
             s.t(L10nKey.settingsAssistantsEditNamed, {'name': 'Editor Bot'}),
           ),
         );
@@ -528,9 +550,10 @@ void main() {
         await tapSettled(t, find.byKey(const Key('assistant_editor_save_btn')));
         expect(s.controller.assistants.last.name, 'Copy Editor');
 
+        await openAssistantMenu('Copy Editor');
         await tapSettled(
           t,
-          iconButtonByLabel(
+          _txt(
             s.t(L10nKey.settingsAssistantsEditNamed, {'name': 'Copy Editor'}),
           ),
         );
@@ -540,22 +563,11 @@ void main() {
         );
         expect(s.controller.assistants.length, 3);
 
-        // Hover row to reveal hover-gated actions, then delete via confirmation dialog.
-        final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
-        addTearDown(mouse.removePointer);
-        await mouse.addPointer();
-        await mouse.moveTo(
-          t.getCenter(
-            find.descendant(
-              of: find.byType(FolioSidebar),
-              matching: _txt('Copy Editor'),
-            ),
-          ),
-        );
-        await t.pumpAndSettle();
+        // Hover row to reveal hover-gated overflow trigger, then delete via confirmation dialog.
+        await openAssistantMenu('Copy Editor');
         await tapSettled(
           t,
-          iconButtonByLabel(
+          _txt(
             s.t(L10nKey.settingsAssistantsDeleteNamed, {'name': 'Copy Editor'}),
           ),
         );
@@ -566,20 +578,10 @@ void main() {
         final copyName = s.t(L10nKey.settingsAssistantsCopyName, {
           'name': 'Copy Editor',
         });
-        await mouse.moveTo(
-          t.getCenter(
-            find.descendant(
-              of: find.byType(FolioSidebar),
-              matching: _txt(copyName),
-            ),
-          ),
-        );
-        await t.pumpAndSettle();
+        await openAssistantMenu(copyName);
         await tapSettled(
           t,
-          iconButtonByLabel(
-            s.t(L10nKey.settingsAssistantsEditNamed, {'name': copyName}),
-          ),
+          _txt(s.t(L10nKey.settingsAssistantsEditNamed, {'name': copyName})),
         );
         await tapSettled(
           t,
@@ -587,10 +589,9 @@ void main() {
         );
         await tapSettled(t, find.byKey(const Key('bistre_confirm_accept')));
         expect(s.controller.assistants.length, 1);
+        await openAssistantMenu('Default');
         expect(
-          iconButtonByLabel(
-            s.t(L10nKey.settingsAssistantsDeleteNamed, {'name': 'Default'}),
-          ),
+          _txt(s.t(L10nKey.settingsAssistantsDeleteNamed, {'name': 'Default'})),
           findsNothing,
         );
       });
@@ -737,8 +738,12 @@ void main() {
         await tapSettled(
           t,
           iconButtonByLabel(
-            s.t(L10nKey.settingsAssistantsEditNamed, {'name': 'Stale Bot'}),
+            joinSemanticsLabel('Stale Bot', s.t(L10nKey.chatActionMore)),
           ),
+        );
+        await tapSettled(
+          t,
+          _txt(s.t(L10nKey.settingsAssistantsEditNamed, {'name': 'Stale Bot'})),
         );
         final stalePicker = t.widget<ModelPickerField>(
           find.byType(ModelPickerField),
@@ -977,6 +982,73 @@ void main() {
                 .dy;
             expect(tempTop, lessThan(maxTop));
             expect(maxTop, lessThan(topPTop));
+            expect(t.takeException(), isNull);
+          },
+        );
+      }
+    },
+  );
+
+  testWidgets(
+    'FolioSidebar inline rename focuses post-frame with full selection and Escape cancels without bubbling',
+    (t) async {
+      for (final scenario in const [
+        (locale: 'en', scale: 1.0, theme: 'light'),
+        (locale: 'en', scale: 2.0, theme: 'light'),
+        (locale: 'ar', scale: 2.0, theme: 'dark'),
+      ]) {
+        final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+        final th = gw.seedThread(title: 'Quarterly Notes', updatedAtMs: 2000);
+        await withShell(
+          t,
+          gw: gw,
+          locale: scenario.locale,
+          scale: scenario.scale,
+          (s) async {
+            if (scenario.theme == 'dark') {
+              await s.controller.updateSettings(
+                s.controller.settings.copyWith(theme: 'dark'),
+              );
+              await t.pumpAndSettle();
+            }
+            gw.emit(RunStartedEvent(threadId: th.id, nodeId: 'live-1'));
+            await pumpFrames(t, 4);
+
+            final sidebar = find.byType(FolioSidebar);
+            final tile = find.descendant(
+              of: sidebar,
+              matching: find.byType(ThreadListTile),
+            );
+            await t.tap(
+              find.descendant(
+                of: tile.first,
+                matching: iconButtonByLabel(
+                  s.t(L10nKey.shellHeaderChatActions),
+                ),
+              ),
+            );
+            await pumpFrames(t, 4);
+            await t.tap(find.text(s.t(L10nKey.threadRename)));
+            await pumpFrames(t, 4);
+
+            final renameField = find
+                .descendant(of: sidebar, matching: find.byType(EditableText))
+                .last;
+            final editable = t.widget<EditableText>(renameField);
+            expect(editable.focusNode.hasFocus, isTrue);
+            expect(
+              editable.controller.selection,
+              const TextSelection(baseOffset: 0, extentOffset: 15),
+            );
+
+            await t.sendKeyEvent(LogicalKeyboardKey.escape);
+            await pumpFrames(t, 4);
+            expect(s.controller.activeThread?.title, 'Quarterly Notes');
+            expect(
+              t.widget<ThreadListTile>(tile.first).focusNode?.hasFocus,
+              isTrue,
+            );
+            expect(gw.callsTo('cancelRun'), isEmpty);
             expect(t.takeException(), isNull);
           },
         );

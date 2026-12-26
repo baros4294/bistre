@@ -318,3 +318,27 @@ pub struct RenderProjectionInput<'a> {
     pub pinned_reply_ids: &'a [String],
     pub has_earlier: bool,
 }
+
+/// RPC request payload for `unfold_branch`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnfoldBranchRequest {
+    pub thread_id: String,
+    pub folded_branch_head: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fold_node_id: Option<String>,
+    #[serde(default = "default_true")]
+    pub show_thinking_cards: bool,
+    #[serde(default = "default_true")]
+    pub show_tool_cards: bool,
+}
+
+/// Losslessly replayed turns and projected [`RenderRow`]s returned by `unfold_branch`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnfoldBranchResponse {
+    pub thread_id: String,
+    pub folded_branch_head: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fold_node_id: Option<String>,
+    pub nodes: Vec<NodeRecord>,
+    pub rows: Vec<RenderRow>,
+}

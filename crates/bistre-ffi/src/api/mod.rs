@@ -13,15 +13,32 @@ use crate::state::{
     ffi_err, install_engine, open_engine, retire_engine,
 };
 
+mod action_stream;
+mod display_frame;
 mod projection;
 pub mod runtime_handler;
 mod stream;
+pub use action_stream::{
+    parse_action_trigger_json, project_branch_compare_json, query_action_stream_json,
+};
+pub use display_frame::{
+    project_diff_frame_json, project_display_frame_json, project_markdown_plain_text,
+    stream_projector_create, stream_projector_destroy, stream_projector_push_json,
+    stream_projector_reset,
+};
+#[cfg(any(
+    all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")),
+    test
+))]
+pub(crate) use projection::project_nodes_to_json;
 pub(crate) use projection::{
     needs_ui_projection, project_agent_run_json, project_node_json, project_ui_response,
 };
 pub(crate) use stream::pump_event_stream;
 #[cfg(test)]
-pub(crate) use stream::{buffer_deltas_with, encode_event_frame, flush_pending_with};
+pub(crate) use stream::{
+    buffer_deltas_with, buffer_thinking_with, encode_event_frame, flush_pending_with,
+};
 
 /// Event frame pushed to Flutter: hot 16 ms text/thinking deltas bypass JSON encoding.
 /// `kind`: `0` = delta, `1` = thinking, `2` = json (`text` holds serialized `EngineEvent`), `3` = lagged.
@@ -109,8 +126,24 @@ where
 /// Initializes the local Rust engine or connects to `bistre-daemon`, returning `AppHealthSnapshot` JSON.
 pub async fn init_runtime(data_dir: String, vault_key: Option<Vec<u8>>) -> Result<String, String> {
     let health = init_runtime_with(|| open_engine(&data_dir, vault_key)).await?;
-    crate::purge_android_allocator_caches();
+    crate::reclaim_allocator_memory();
     Ok(health)
+}
+
+/// Reclaims idle SQLite page/reader caches (in-process engine) and returns freed native heap
+/// pages to the OS allocator (`mallopt(M_PURGE)` on Android, `malloc_trim(0)` on glibc Linux).
+pub async fn reclaim_idle_memory() -> Result<(), String> {
+    #[cfg(feature = "in-process-engine")]
+    if let Some(engine) = crate::state::current_in_process_direct() {
+        tokio::task::spawn_blocking(move || engine.storage().reclaim_idle_memory())
+            .await
+            .map_err(|_| DiagnosticKey::InternalError.as_key().to_owned())?
+            .map_err(ffi_err)?;
+    }
+    #[cfg(not(feature = "in-process-engine"))]
+    std::future::ready(()).await;
+    crate::reclaim_allocator_memory();
+    Ok(())
 }
 
 /// Shuts down the active engine (checkpoints SQLite WAL in-process; detaches from daemon).
@@ -126,8 +159,10 @@ pub async fn rpc_call(method: String, params_json: String) -> Result<String, Str
         .call_rpc_json(&method, &params_json)
         .await
         .map_err(ffi_err)?;
-    if method == "boot_snapshot" {
-        crate::purge_android_allocator_caches();
+    if method == "boot_snapshot"
+        && let Err(err) = reclaim_idle_memory().await
+    {
+        tracing::warn!(error = %err, "post-boot_snapshot memory reclaim skipped");
     }
     Ok(encoded)
 }

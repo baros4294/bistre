@@ -219,6 +219,7 @@ class EngineRenderRow {
     this.contextChips = const <EngineContextChip>[],
     this.attachments = const <EngineNodeAttachment>[],
     this.providerMetaJson,
+    this.actions = const <String>[],
     this.style = const EngineRenderRowStyle(),
     this.branchPager,
     this.turn,
@@ -235,7 +236,7 @@ class EngineRenderRow {
   final String? askQuestion, planTitle, planSummary;
   final int? nodeIndex;
   final int createdAtMs;
-  final List<String> coveredNodeIds, askOptions;
+  final List<String> coveredNodeIds, askOptions, actions;
   final List<EngineContextChip> contextChips;
   final List<EngineNodeAttachment> attachments;
   final EngineRenderRowStyle style;
@@ -291,6 +292,10 @@ class EngineRenderRow {
           EngineNodeAttachment.fromJson(_map(a)),
       ],
       providerMetaJson: j['provider_meta_json'] as String?,
+      actions: [
+        for (final a in j['actions'] as List? ?? const [])
+          if (a is String) a,
+      ],
       style: EngineRenderRowStyle.fromJson(_map(j['style'])),
       branchPager: pager == null
           ? null
@@ -357,5 +362,58 @@ class EngineRenderProjection {
     trailingHasSignature: _bool(j, 'trailing_has_signature'),
     hasEarlier: _bool(j, 'has_earlier'),
     oldestNodeId: j['oldest_node_id'] as String?,
+  );
+}
+
+/// RPC request for `unfold_branch`.
+class EngineUnfoldBranchRequest {
+  const EngineUnfoldBranchRequest({
+    required this.threadId,
+    required this.foldedBranchHead,
+    this.foldNodeId,
+    this.showThinkingCards = true,
+    this.showToolCards = true,
+  });
+
+  final String threadId, foldedBranchHead;
+  final String? foldNodeId;
+  final bool showThinkingCards, showToolCards;
+
+  _J toJson() => <String, Object?>{
+    'thread_id': threadId,
+    'folded_branch_head': foldedBranchHead,
+    if (foldNodeId != null) 'fold_node_id': foldNodeId,
+    'show_thinking_cards': showThinkingCards,
+    'show_tool_cards': showToolCards,
+  };
+}
+
+/// Losslessly replayed turns and projected rows returned by `unfold_branch`.
+class EngineUnfoldBranchResult {
+  const EngineUnfoldBranchResult({
+    this.threadId = '',
+    this.foldedBranchHead = '',
+    this.foldNodeId,
+    this.nodes = const <EngineNode>[],
+    this.rows = const <EngineRenderRow>[],
+  });
+
+  final String threadId, foldedBranchHead;
+  final String? foldNodeId;
+  final List<EngineNode> nodes;
+  final List<EngineRenderRow> rows;
+
+  factory EngineUnfoldBranchResult.fromJson(_J j) => EngineUnfoldBranchResult(
+    threadId: _str(j, 'thread_id'),
+    foldedBranchHead: _str(j, 'folded_branch_head'),
+    foldNodeId: j['fold_node_id'] as String?,
+    nodes: [
+      for (final n in j['nodes'] as List? ?? const [])
+        EngineNode.fromJson(_map(n)),
+    ],
+    rows: [
+      for (final r in j['rows'] as List? ?? const [])
+        EngineRenderRow.fromJson(_map(r)),
+    ],
   );
 }

@@ -4,7 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
-import '../../../design/overlays/bistre_modal_dialog.dart';
+import '../../../design/layout/label_control_layout.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -73,70 +73,82 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
         ),
       ),
       child: BistreSpacing.steb(10, 7, 6, 7).pad(
-        bistreRow([
-          WaxSealBadge(
-            label: keyLabel,
-            status: index == 0 ? WaxSealStatus.ok : WaxSealStatus.neutral,
-            tabularFigures: true,
-          ),
-          const SizedBox(width: 8),
-          InkText(
-            revealed ? storedKeys[index] : _maskKey(storedKeys[index]),
-            role: InkTextRole.codeBlock,
-            singleLine: true,
-            tabularFigures: true,
-          ).exp,
-          const SizedBox(width: 4),
-          BistreIconButton(
-            icon: revealed ? BistreUiIcon.eyeOff : BistreUiIcon.eye,
-            size: 13,
-            dimension: 28,
-            semanticsLabel: l10n.t(
-              revealed
-                  ? L10nKey.providerKeyHideItem
-                  : L10nKey.providerKeyShowItem,
-              keyArgs,
+        LabelControlLayout(
+          gap: 4,
+          stackGap: 6,
+          label: bistreRow([
+            WaxSealBadge(
+              label: keyLabel,
+              status: index == 0 ? WaxSealStatus.ok : WaxSealStatus.neutral,
+              tabularFigures: true,
             ),
-            onPressed: () => onToggleRevealIndex(index),
+            const SizedBox(width: 8),
+            InkText(
+              revealed ? storedKeys[index] : _maskKey(storedKeys[index]),
+              role: InkTextRole.codeBlock,
+              singleLine: true,
+              tabularFigures: true,
+            ).exp,
+          ], max: true),
+          control: bistreWrap(
+            [
+              BistreIconButton(
+                icon: revealed ? BistreUiIcon.eyeOff : BistreUiIcon.eye,
+                size: 13,
+                dimension: 28,
+                semanticsLabel: l10n.t(
+                  revealed
+                      ? L10nKey.providerKeyHideItem
+                      : L10nKey.providerKeyShowItem,
+                  keyArgs,
+                ),
+                onPressed: () => onToggleRevealIndex(index),
+              ),
+              if (index > 0)
+                const EdgeInsetsDirectional.only(start: 2).pad(
+                  EngravedButton(
+                    label: l10n.t(L10nKey.providerKeyMakePrimary),
+                    compact: true,
+                    onPressed: () async {
+                      onClearRevealed();
+                      await controller.promoteProviderApiKey(
+                        provider.id,
+                        index,
+                      );
+                      await onReloadStoredKeys();
+                    },
+                  ),
+                ),
+              BistreTwoPressConfirmButton.icon(
+                key: ValueKey('provider_key_remove_$index'),
+                iconSize: 13,
+                semanticsLabel: l10n.t(L10nKey.providerKeyRemove, keyArgs),
+                confirmLabel: l10n.t(L10nKey.skillsRemoveConfirm),
+                confirmSemanticsLabel: l10n.t(
+                  L10nKey.providerKeyRemoveConfirm,
+                  {'provider': provider.name},
+                ),
+                onConfirmed: () => unawaited(_removeStoredKey(index)),
+              ),
+            ],
+            runSpacing: 4,
+            center: true,
           ),
-          if (index > 0) ...[
-            const SizedBox(width: 2),
-            EngravedButton(
-              label: l10n.t(L10nKey.providerKeyMakePrimary),
-              compact: true,
-              onPressed: () async {
-                onClearRevealed();
-                await controller.promoteProviderApiKey(provider.id, index);
-                await onReloadStoredKeys();
-              },
-            ),
-          ],
-          BistreIconButton(
-            key: ValueKey('provider_key_remove_$index'),
-            icon: BistreUiIcon.trash,
-            size: 13,
-            dimension: 28,
-            semanticsLabel: l10n.t(L10nKey.providerKeyRemove, keyArgs),
-            onPressed: () async {
-              final ok = await showBistreConfirmDialog(
-                context,
-                title: l10n.t(L10nKey.providerKeyRemove, keyArgs),
-                message: l10n.t(L10nKey.providerKeyRemoveConfirm, {
-                  'provider': provider.name,
-                }),
-                confirmLabel: l10n.t(L10nKey.providerKeyRemove, keyArgs),
-                cancelLabel: l10n.t(L10nKey.threadCancel),
-                reduceMotionOverride: controller.reduceMotionOverride,
-              );
-              if (!ok) return;
-              onClearRevealed();
-              await controller.removeProviderApiKeyAt(provider.id, index);
-              await onReloadStoredKeys();
-            },
-          ),
-        ], max: true),
+        ),
       ),
     );
+  }
+
+  Future<void> _removeStoredKey(int index) async {
+    onClearRevealed();
+    await controller.removeProviderApiKeyAt(provider.id, index);
+    await onReloadStoredKeys();
+  }
+
+  Future<void> _clearApiKey() async {
+    onClearRevealed();
+    await controller.clearProviderApiKey(provider.id);
+    await onReloadStoredKeys();
   }
 
   Future<void> _saveOrAddKey() async {
@@ -170,26 +182,14 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
       onPressed: () => unawaited(_saveOrAddKey()),
     ),
     if (provider.hasApiKey && storedKeys.isEmpty)
-      EngravedButton(
+      BistreTwoPressConfirmButton.labeled(
         key: const Key('provider_api_key_clear'),
         label: l10n.t(L10nKey.providerActionClearKey),
-        compact: true,
-        onPressed: () async {
-          final ok = await showBistreConfirmDialog(
-            context,
-            title: l10n.t(L10nKey.providerActionClearKey),
-            message: l10n.t(L10nKey.providerActionClearKeyConfirm, {
-              'provider': provider.name,
-            }),
-            confirmLabel: l10n.t(L10nKey.providerActionClearKey),
-            cancelLabel: l10n.t(L10nKey.threadCancel),
-            reduceMotionOverride: controller.reduceMotionOverride,
-          );
-          if (!ok) return;
-          onClearRevealed();
-          await controller.clearProviderApiKey(provider.id);
-          await onReloadStoredKeys();
-        },
+        confirmLabel: l10n.t(L10nKey.skillsRemoveConfirm),
+        confirmSemanticsLabel: l10n.t(L10nKey.providerActionClearKeyConfirm, {
+          'provider': provider.name,
+        }),
+        onConfirmed: () => unawaited(_clearApiKey()),
       ),
   ], spacing: 8);
 

@@ -284,22 +284,79 @@ BistreUiIcon attachmentIconFor(String mimeType, String name) {
 
 /// Stateless folded-branch summary banner projected from Stage 2 DAG `BranchFold` nodes.
 class BranchFoldBannerCard extends StatelessWidget {
-  const BranchFoldBannerCard({super.key, required this.fold});
+  const BranchFoldBannerCard({
+    super.key,
+    required this.fold,
+    this.onUnfold,
+    this.unfolding = false,
+  });
 
   final EngineRenderBranchFold fold;
+  final VoidCallback? onUnfold;
+  final bool unfolding;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
+    final countLabel = fold.foldedCount > 0
+        ? l10n.t(L10nKey.chatBranchFoldCount, <String, Object?>{
+            'count': fold.foldedCount,
+          })
+        : null;
+    final badge = countLabel == null
+        ? null
+        : bistrePanel(
+            theme.bgElevated,
+            radius: BistreRadius.full,
+            border: theme.borderHairline,
+            padding: BistreSpacing.sym(BistreSpacing.s8, 2),
+            child: InkText.caption(
+              countLabel,
+              color: theme.inkSecondary,
+              tabularFigures: true,
+            ),
+          );
+    final unfoldBtn = onUnfold == null
+        ? null
+        : EngravedButton(
+            label: l10n.t(L10nKey.chatBranchFoldUnfold),
+            icon: BistreUiIcon.chevronDown,
+            iconSize: 12,
+            compact: true,
+            onPressed: unfolding ? null : onUnfold,
+          );
+    final headerStart = bistreWrap(
+      [
+        bistreRow([
+          const BistreIcon.accent(BistreUiIcon.document, size: 14),
+          Flexible(
+            child: InkText.label(
+              l10n.t(L10nKey.chatCompactedTitle),
+              color: theme.accentBrass,
+              isHeader: true,
+            ),
+          ),
+        ], spacing: BistreSpacing.s8),
+        ?badge,
+      ],
+      spacing: BistreSpacing.s8,
+      runSpacing: BistreSpacing.s4,
+      center: true,
+    );
     return BistreSpacing.symV(10).pad(
       FolioSurface(
         padding: BistreSpacing.steb(14, 12, 14, 12),
         child: bistreColumn([
-          BistrePanelHeader(
-            title: l10n.t(L10nKey.chatCompactedTitle),
-            titleColor: theme.accentBrass,
-            leading: const BistreIcon.accent(BistreUiIcon.document, size: 14),
+          SizedBox(
+            width: double.infinity,
+            child: bistreWrap(
+              [headerStart, ?unfoldBtn],
+              spacing: BistreSpacing.s8,
+              runSpacing: BistreSpacing.s8,
+              alignment: WrapAlignment.spaceBetween,
+              center: true,
+            ),
           ),
           InkText.compact(fold.summary, color: theme.inkSecondary),
         ], spacing: 8),

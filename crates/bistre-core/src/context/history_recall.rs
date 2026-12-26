@@ -4,9 +4,10 @@
 //! (`history_open`), so nothing a summary left out is lost (Spec 04, ADR-0005).
 
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, NodeRecord, NodeRole, TrustPreset,
+    BistreError, BistreResult, DagBranchRelation, DiagnosticKey, HybridSourceKind, NodeRecord,
+    NodeRole, TrustPreset, classify_tool_outcome, scan_lexical_relevance, score_hybrid_candidate,
 };
-use bistre_storage::{ScopedHistoryQuery, StorageHandle};
+use bistre_storage::{HybridSearchQuery, StorageHandle};
 use serde_json::{Value, json};
 
 use crate::{
@@ -71,10 +72,10 @@ pub(crate) fn offer(catalog: &mut ActiveToolCatalog, history: &[NodeRecord]) {
 
 fn search_schema() -> Value {
     let desc = format!(
-        "Search the earlier messages of this chat that a summary condensed; their full text is still saved. Defaults strictly to this chat; set cross_thread=true to explicitly recall non-private chats in the same workspace. Returns up to {MAX_MATCHES} matches with message ids for {OPEN}."
+        "Search earlier messages of this chat and scoped saved memory notes via unified hybrid ranking. Defaults strictly to this chat and its scoped memory; set cross_thread=true to recall non-private chats in the same workspace, or include_memories=false to exclude memory notes. Returns up to {MAX_MATCHES} ranked matches with message ids for {OPEN}."
     );
     let params = crate::tools::parse_schema(
-        r#"{"type":"object","properties":{"query":{"type":"string","description":"Words to find."},"cross_thread":{"type":"boolean","description":"Optional explicit opt-in to search other non-private chats in the same workspace (default false)."}},"required":["query"]}"#,
+        r#"{"type":"object","properties":{"query":{"type":"string","description":"Words to find."},"cross_thread":{"type":"boolean","description":"Optional explicit opt-in to search other non-private chats in the same workspace (default false)."},"include_memories":{"type":"boolean","description":"Include scoped persistent memory notes in hybrid results (default true)."}},"required":["query"]}"#,
     );
     json!({ "name": SEARCH, "description": desc, "parameters": params })
 }
@@ -96,7 +97,7 @@ pub(crate) fn dispatch(
     tool_name: &str,
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
-    let (branch, pin, workspace_id) = active_branch(storage, thread_id)?;
+    let (branch, pin, workspace_id, excluded) = active_branch(storage, thread_id)?;
     let (summary, output_text) = match tool_name {
         SEARCH => search(
             storage,
@@ -104,6 +105,7 @@ pub(crate) fn dispatch(
             &workspace_id,
             &branch,
             pin.as_deref(),
+            &excluded,
             args,
         )?,
         OPEN => open(&branch, pin.as_deref(), args)?,
@@ -114,12 +116,16 @@ pub(crate) fn dispatch(
     Ok(ToolExecutionOutput::readonly(tool_name, summary, output_text).already_framed())
 }
 
+type ActiveBranchContext = (
+    Vec<NodeRecord>,
+    Option<String>,
+    String,
+    std::collections::HashSet<String>,
+);
+
 /// The branch ending at the chat's active head (a run's tool results extend it), filtered for
 /// user-excluded messages (fail closed), the context-start pin, and the thread workspace ID.
-fn active_branch(
-    storage: &StorageHandle,
-    thread_id: &str,
-) -> BistreResult<(Vec<NodeRecord>, Option<String>, String)> {
+fn active_branch(storage: &StorageHandle, thread_id: &str) -> BistreResult<ActiveBranchContext> {
     let thread = storage
         .get_thread(thread_id)?
         .ok_or_else(|| crate::tool_spill::err_not_found("no_messages"))?;
@@ -141,7 +147,7 @@ fn active_branch(
     };
     let branch = crate::context_exclusion::apply(raw_branch, &excluded);
     let pin = storage.get_kv_meta(&format!("thread_context_start:{thread_id}"))?;
-    Ok((branch, pin, workspace_id))
+    Ok((branch, pin, workspace_id, excluded.into_iter().collect()))
 }
 
 fn match_row(node: &NodeRecord, text: &str, summary_id: Option<&str>) -> Value {
@@ -150,48 +156,6 @@ fn match_row(node: &NodeRecord, text: &str, summary_id: Option<&str>) -> Value {
         obj.insert("summary_id".to_owned(), json!(sid));
     }
     row
-}
-
-fn sanitize_non_neg(v: f64) -> f64 {
-    if v.is_finite() && v > 0.0 { v } else { 0.0 }
-}
-
-/// Signal-density ranking formula for recalled history snippets:
-/// `(rel.powf(1.15) * (salience + 1.0)) / (tokens + 4.0).log2()`.
-#[must_use]
-pub(crate) fn recall_signal_density(rel: f64, salience: f64, tokens: f64) -> f64 {
-    let r = sanitize_non_neg(rel);
-    let s = sanitize_non_neg(salience);
-    let t = sanitize_non_neg(tokens);
-    (r.powf(1.15) * (s + 1.0)) / (t + 4.0).log2()
-}
-
-fn score_recalled_candidate(
-    node: &NodeRecord,
-    snip: &str,
-    query_lower: &str,
-    words: &[String],
-    fts_hit: bool,
-) -> f64 {
-    let snip_lower = snip.to_lowercase();
-    let matched = words
-        .iter()
-        .filter(|w| snip_lower.contains(w.as_str()))
-        .count();
-    let denom = u32::try_from(words.len().max(1)).map_or(1.0, f64::from);
-    let rel = 1.0
-        + u32::try_from(matched).map_or(0.0, f64::from) / denom
-        + if !query_lower.is_empty() && snip_lower.contains(query_lower) {
-            0.5
-        } else {
-            0.0
-        }
-        + if fts_hit { 0.25 } else { 0.0 };
-    let salience = 1.0;
-    let tokens = u32::try_from(crate::tokenizer::count_tokens(snip).min(u64::from(u32::MAX)))
-        .map_or(0.0, f64::from);
-    let len_hint = u32::try_from(node.content.chars().count().min(16_384)).map_or(0.0, f64::from);
-    recall_signal_density(rel, salience, tokens + (len_hint / 128.0))
 }
 
 fn unwrap_tool_content(node: &NodeRecord) -> (Option<String>, String) {
@@ -247,83 +211,150 @@ fn first_match_char_index(lower: &str, words: &[String]) -> usize {
         .map_or(0, |prefix| prefix.chars().count())
 }
 
+type RankedMatch = (f64, i64, String, Value);
+
+fn format_external_hit_text(role: Option<NodeRole>, snippet: &str) -> String {
+    if role == Some(NodeRole::Tool) {
+        crate::tools::untrusted::rewrap_untrusted_snippet(snippet, "history_tool")
+    } else {
+        snippet.to_owned()
+    }
+}
+
+fn push_hybrid_hit(
+    hit: bistre_protocol::HybridSearchHit,
+    hq: &HybridSearchQuery<'_>,
+    by_id: &std::collections::HashMap<&str, &NodeRecord>,
+    excluded: &std::collections::HashSet<String>,
+    words: &[String],
+    seen: &mut std::collections::HashSet<String>,
+    ranked: &mut Vec<RankedMatch>,
+) {
+    if hit.source_kind == HybridSourceKind::MemoryEntry {
+        if seen.insert(format!("mem:{}", hit.id)) {
+            let framed = crate::tools::untrusted::wrap_untrusted("saved_memory", &hit.snippet);
+            let row = json!({
+                "id": hit.id,
+                "kind": "memory",
+                "scope": hit.memory_scope.map_or("global", |s| s.as_str()),
+                "key": hit.memory_key.unwrap_or_default(),
+                "text": framed,
+            });
+            ranked.push((hit.score.total, hit.created_at_ms, hit.id, row));
+        }
+        return;
+    }
+    if hit.thread_id == hq.thread_id && excluded.contains(&hit.id) {
+        return;
+    }
+    if let Some(&node) = by_id.get(hit.id.as_str()) {
+        let (source, text) = bounded_searchable_text(node);
+        let lower = text.to_lowercase();
+        if words.iter().any(|w| lower.contains(w.as_str())) && seen.insert(node.id.clone()) {
+            let plain_snip = if node.role == NodeRole::Tool {
+                snippet(&text, first_match_char_index(&lower, words))
+            } else if text.len() == node.content.len() {
+                hit.snippet
+            } else {
+                text
+            };
+            let framed = format_recalled_snippet(source.as_deref(), &plain_snip);
+            ranked.push((
+                hit.score.total,
+                node.created_at_ms,
+                node.id.clone(),
+                match_row(node, &framed, None),
+            ));
+        }
+    } else if hit.thread_id == hq.thread_id
+        && hit.branch_relation == DagBranchRelation::SiblingBranch
+        && seen.insert(hit.id.clone())
+    {
+        let text = format_external_hit_text(hit.role, &hit.snippet);
+        let row = json!({
+            "id": hit.id,
+            "role": hit.role.map_or("assistant", NodeRole::as_str),
+            "text": text,
+        });
+        ranked.push((hit.score.total, hit.created_at_ms, hit.id, row));
+    } else if hq.allow_cross_thread && hit.thread_id != hq.thread_id && seen.insert(hit.id.clone())
+    {
+        let text = format_external_hit_text(hit.role, &hit.snippet);
+        let row = json!({
+            "id": hit.id,
+            "thread_id": hit.thread_id,
+            "role": hit.role.map_or("assistant", NodeRole::as_str),
+            "text": text,
+        });
+        ranked.push((hit.score.total, hit.created_at_ms, hit.id, row));
+    }
+}
+
 fn collect_ranked_matches(
     storage: &StorageHandle,
-    scope: &ScopedHistoryQuery<'_>,
+    hq: &HybridSearchQuery<'_>,
     condensed: &[NodeRecord],
-    query: &str,
+    pin: Option<&str>,
+    excluded: &std::collections::HashSet<String>,
     words: &[String],
-) -> Vec<(f64, usize, Value)> {
-    let query_lower = query.trim().to_lowercase();
-    let by_id: std::collections::HashMap<&str, (usize, &NodeRecord)> = condensed
-        .iter()
-        .enumerate()
-        .map(|(i, n)| (n.id.as_str(), (i, n)))
-        .collect();
-    let mut ranked = Vec::new();
+) -> Vec<RankedMatch> {
+    let query_lower = hq.query.trim().to_lowercase();
+    let by_id: std::collections::HashMap<&str, &NodeRecord> =
+        condensed.iter().map(|n| (n.id.as_str(), n)).collect();
+    let mut ranked: Vec<RankedMatch> = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    let fts_limit = u32::try_from(MAX_MATCHES * 4).unwrap_or(80);
-    match storage.search_nodes_scoped(query.trim(), scope, fts_limit) {
-        Ok(fts_hits) => {
-            for (hit_idx, hit) in fts_hits.into_iter().enumerate() {
-                if let Some(&(pos, node)) = by_id.get(hit.node_id.as_str()) {
-                    let (source, text) = bounded_searchable_text(node);
-                    let lower = text.to_lowercase();
-                    if words.iter().any(|w| lower.contains(w.as_str()))
-                        && seen.insert(node.id.clone())
-                    {
-                        let plain_snip = if node.role == NodeRole::Tool {
-                            snippet(&text, first_match_char_index(&lower, words))
-                        } else if text.len() == node.content.len() {
-                            hit.snippet
-                        } else {
-                            text
-                        };
-                        let rank_score =
-                            score_recalled_candidate(node, &plain_snip, &query_lower, words, true);
-                        let framed = format_recalled_snippet(source.as_deref(), &plain_snip);
-                        ranked.push((rank_score, pos, match_row(node, &framed, None)));
-                    }
-                } else if scope.allow_cross_thread
-                    && hit.thread_id != scope.thread_id
-                    && seen.insert(hit.node_id.clone())
-                {
-                    let text = if hit.role == NodeRole::Tool {
-                        crate::tools::untrusted::rewrap_untrusted_snippet(
-                            &hit.snippet,
-                            "history_tool",
-                        )
-                    } else {
-                        hit.snippet
-                    };
-                    let row = json!({
-                        "id": hit.node_id,
-                        "thread_id": hit.thread_id,
-                        "role": hit.role.as_str(),
-                        "text": text,
-                    });
-                    let rank_idx = f64::from(u32::try_from(hit_idx).unwrap_or(u32::MAX));
-                    ranked.push((1.0 / (1.0 + rank_idx), 0, row));
-                }
+    match storage.hybrid_search(hq) {
+        Ok(hits) => {
+            for hit in hits {
+                push_hybrid_hit(hit, hq, &by_id, excluded, words, &mut seen, &mut ranked);
             }
         }
         Err(err) => crate::events::warn_err(
             &err,
-            "history_search scoped FTS lookup failed; scanning branch",
+            "history_search hybrid lookup failed; scanning active branch",
         ),
     }
-    for (pos, node) in condensed.iter().enumerate() {
+    let ref_ms = condensed.iter().map(|n| n.created_at_ms).max().unwrap_or(0);
+    for node in condensed {
+        if seen.contains(node.id.as_str()) {
+            continue;
+        }
         let (source, text) = bounded_searchable_text(node);
         let lower = text.to_lowercase();
-        if seen.contains(node.id.as_str()) || !words.iter().all(|w| lower.contains(w.as_str())) {
+        if !words.iter().all(|w| lower.contains(w.as_str())) {
             continue;
         }
         let plain_snip = snippet(&text, first_match_char_index(&lower, words));
-        let rank_score = score_recalled_candidate(node, &plain_snip, &query_lower, words, false);
+        let rel = scan_lexical_relevance(&plain_snip, &query_lower, words);
+        let outcome = classify_tool_outcome(
+            node.role,
+            node.provider_meta_json.as_deref(),
+            None,
+            &node.content,
+            false,
+        );
+        let is_pinned = pin.is_some_and(|p| p == node.id.as_str());
+        let score = score_hybrid_candidate(
+            rel,
+            DagBranchRelation::ActiveBranchAncestor,
+            outcome,
+            is_pinned,
+            node.created_at_ms,
+            ref_ms,
+        );
         let framed = format_recalled_snippet(source.as_deref(), &plain_snip);
-        ranked.push((rank_score, pos, match_row(node, &framed, None)));
+        ranked.push((
+            score.total,
+            node.created_at_ms,
+            node.id.clone(),
+            match_row(node, &framed, None),
+        ));
     }
-    ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+    bistre_protocol::sort_by_thin(&mut ranked, &mut |a, b| {
+        b.0.total_cmp(&a.0)
+            .then_with(|| b.1.cmp(&a.1))
+            .then_with(|| a.2.cmp(&b.2))
+    });
     ranked
 }
 
@@ -333,6 +364,7 @@ fn search(
     workspace_id: &str,
     branch: &[NodeRecord],
     pin: Option<&str>,
+    excluded: &std::collections::HashSet<String>,
     args: &Value,
 ) -> BistreResult<(String, String)> {
     let query: String = args
@@ -346,6 +378,10 @@ fn search(
         .get("cross_thread")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    let include_memories = args
+        .get("include_memories")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
     let words: Vec<String> = query
         .trim()
         .to_lowercase()
@@ -356,17 +392,19 @@ fn search(
         return Err(crate::tool_spill::err_invalid("empty_query"));
     }
     let condensed = crate::compaction::from_pin(branch, pin);
-    let scope = ScopedHistoryQuery {
-        thread_id,
-        allow_cross_thread,
-        workspace_id: allow_cross_thread.then_some(workspace_id),
-    };
-    let ranked = collect_ranked_matches(storage, &scope, condensed, &query, &words);
+    let project_id = crate::agent_context::resolve_thread_project(storage, thread_id);
+    let mut hq = HybridSearchQuery::new(query.trim(), thread_id);
+    hq.workspace_id = Some(workspace_id);
+    hq.project_id = project_id.as_deref();
+    hq.allow_cross_thread = allow_cross_thread;
+    hq.include_memories = include_memories;
+    hq.limit = u32::try_from(MAX_MATCHES * 4).unwrap_or(80);
+    let ranked = collect_ranked_matches(storage, &hq, condensed, pin, excluded, &words);
     let more = ranked.len() > MAX_MATCHES;
     let matches: Vec<Value> = ranked
         .into_iter()
         .take(MAX_MATCHES)
-        .map(|(_, _, row)| row)
+        .map(|(_, _, _, row)| row)
         .collect();
     let label = query.trim().chars().take(MAX_STEP_LABEL_CHARS).collect();
     Ok((

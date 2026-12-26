@@ -263,34 +263,31 @@ fn compute_fold_budget(ctx_window: Option<u64>, base_tokens: u64, active_len: us
     FoldBudget::for_window(target_tokens)
 }
 
-/// Checks token pressure and branch depth for `current_parent_id` and persists a deterministic
-/// `BranchFold` node when the threshold is crossed, advancing `current_parent_id` to the folded head.
+/// Checks token pressure and branch depth for `expected_head_id` and persists a deterministic
+/// `BranchFold` node when the threshold is crossed, returning the committed active head.
 pub(crate) fn maybe_fold_active_branch(
     storage: &StorageHandle,
     thread_id: &str,
-    current_parent_id: &mut String,
+    expected_head_id: &str,
     ctx_window: Option<u64>,
     base_tokens: u64,
     now_ms: i64,
 ) -> BistreResult<Option<NodeId>> {
-    fold_active_branch_with_budget(
-        storage,
-        thread_id,
-        current_parent_id,
-        now_ms,
-        |active_len| compute_fold_budget(ctx_window, base_tokens, active_len),
-    )
+    fold_active_branch_with_budget(storage, thread_id, expected_head_id, now_ms, |active_len| {
+        compute_fold_budget(ctx_window, base_tokens, active_len)
+    })
 }
 
-/// Forces a deterministic `BranchFold` on `current_parent_id` after a mid-turn provider context
-/// overflow, keeping the most recent two atomic turn groups verbatim.
+/// Forces a deterministic `BranchFold` on `expected_head_id` after a mid-turn provider context
+/// overflow, keeping the most recent two atomic turn groups verbatim and returning the committed
+/// active head.
 pub(crate) fn force_fold_active_branch(
     storage: &StorageHandle,
     thread_id: &str,
-    current_parent_id: &mut String,
+    expected_head_id: &str,
     now_ms: i64,
 ) -> BistreResult<Option<NodeId>> {
-    fold_active_branch_with_budget(storage, thread_id, current_parent_id, now_ms, |_| {
+    fold_active_branch_with_budget(storage, thread_id, expected_head_id, now_ms, |_| {
         FoldBudget::with_recent(0, 1, 2)
     })
 }
@@ -298,11 +295,11 @@ pub(crate) fn force_fold_active_branch(
 fn fold_active_branch_with_budget(
     storage: &StorageHandle,
     thread_id: &str,
-    current_parent_id: &mut String,
+    expected_head_id: &str,
     now_ms: i64,
     budget_for_len: impl FnOnce(usize) -> FoldBudget,
 ) -> BistreResult<Option<NodeId>> {
-    let Ok(head_id) = NodeId::parse(current_parent_id) else {
+    let Ok(head_id) = NodeId::parse(expected_head_id) else {
         return Ok(None);
     };
     let mut dag = storage.load_thread_dag(thread_id)?;
@@ -333,7 +330,7 @@ fn fold_active_branch_with_budget(
         head_id: &head_id,
         budget,
         pinned_start: pinned_node.as_ref(),
-        ref_name: Some("folded"),
+        ref_name: None,
         created_at_ms: now_ms,
     };
     let FoldOutcome::Folded {
@@ -356,11 +353,7 @@ fn fold_active_branch_with_budget(
         .map(|(&old_id, new_node)| (old_id, new_node.id))
         .collect();
     let persisted_head =
-        storage.persist_branch_fold(&fold_node, &reanchored_tail, &tail_id_map, Some("folded"))?;
-    persisted_head
-        .to_hex()
-        .as_str()
-        .clone_into(current_parent_id);
+        storage.persist_branch_fold(&head_id, &fold_node, &reanchored_tail, &tail_id_map)?;
     Ok(Some(persisted_head))
 }
 

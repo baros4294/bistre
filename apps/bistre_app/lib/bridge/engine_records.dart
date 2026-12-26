@@ -1,7 +1,10 @@
+import 'dart:convert' show jsonDecode;
+
 import 'engine_harness_records.dart';
 import 'engine_render_projection.dart';
 import 'engine_settings_record.dart';
 import 'engine_thread_records.dart';
+import 'engine_todo_context_records.dart';
 
 export 'engine_prompt_record.dart'
     show EnginePromptGateway, EnginePromptTemplate, FrbPromptRpcMixin;
@@ -335,6 +338,16 @@ class EngineBootSnapshot {
     this.activeCheckpoints = const [],
     this.activeDraft,
     this.activeRenderProjection,
+    this.activeHistoryRev = 0,
+    this.activePinnedNodeIds = const [],
+    this.activePinnedNodes = const [],
+    this.activeReplyPrefill,
+    this.activeSpendLimitMicros,
+    this.activeExcludedNodeIds = const [],
+    this.activePersistentOverride,
+    this.activeTodos = const [],
+    this.activeBackgroundTasks = const [],
+    this.activeGoal,
     this.eventCursor = 0,
   });
 
@@ -351,7 +364,29 @@ class EngineBootSnapshot {
   final String? activeContextStartPin, activeDraft;
   final List<EngineCheckpoint> activeCheckpoints;
   final EngineRenderProjection? activeRenderProjection;
+  final int activeHistoryRev;
+  final List<String> activePinnedNodeIds;
+  final List<EngineNode> activePinnedNodes;
+  final String? activeReplyPrefill;
+  final int? activeSpendLimitMicros;
+  final List<String> activeExcludedNodeIds;
+  final bool? activePersistentOverride;
+  final List<EngineTodoItemRecord> activeTodos;
+  final List<EngineBackgroundTask> activeBackgroundTasks;
+  final EngineThreadGoal? activeGoal;
   final int eventCursor;
+
+  static EngineThreadGoal? _decodeGoalJson(Object? raw) {
+    if (raw is! String || raw.trim().isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      return decoded is Map<String, Object?>
+          ? EngineThreadGoal.fromJson(decoded)
+          : null;
+    } on FormatException {
+      return null;
+    }
+  }
 
   static EngineBootSnapshot fromJson(Map<String, Object?> m) =>
       EngineBootSnapshot(
@@ -387,6 +422,25 @@ class EngineBootSnapshot {
                 (m['active_render_projection']! as Map).cast<String, Object?>(),
               )
             : null,
+        activeHistoryRev: jsonInt(m, 'active_history_rev'),
+        activePinnedNodeIds: jsonStrList(m, 'active_pinned_node_ids'),
+        activePinnedNodes: jsonMapList(
+          m['active_pinned_nodes'],
+          EngineNode.fromJson,
+        ),
+        activeReplyPrefill: m['active_reply_prefill'] as String?,
+        activeSpendLimitMicros: jsonOptInt(m, 'active_spend_limit_micros'),
+        activeExcludedNodeIds: jsonStrList(m, 'active_excluded_node_ids'),
+        activePersistentOverride: m['active_persistent_override'] as bool?,
+        activeTodos: jsonMapList(
+          m['active_todos'],
+          EngineTodoItemRecord.fromJson,
+        ),
+        activeBackgroundTasks: jsonMapList(
+          m['active_background_tasks'],
+          EngineBackgroundTask.fromJson,
+        ),
+        activeGoal: _decodeGoalJson(m['active_goal_json']),
         eventCursor: jsonInt(m, 'event_cursor'),
       );
 }

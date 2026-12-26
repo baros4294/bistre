@@ -70,6 +70,8 @@ class PassageItem extends StatefulWidget {
     this.onContinue,
     required this.onDelete,
     required this.onBranchDelta,
+    this.isComparingBranch = false,
+    this.onToggleBranchCompare,
     this.isPinnedReply = false,
     this.onTogglePinReply,
     this.onInspectTurnDetails,
@@ -99,7 +101,7 @@ class PassageItem extends StatefulWidget {
   final BranchSlotInfo? branchInfo;
   final bool showTokenMetrics, isPinnedContextStart, isPinnedReply;
   final bool showBottomDivider, reduceMotionOverride, showActionsAtRest;
-  final bool isSpeaking, isExcluded;
+  final bool isSpeaking, isExcluded, isComparingBranch;
   final ValueNotifier<String?>? speakingNodeIdListenable;
   final VoidCallback onCopy, onReply;
   final VoidCallback? onCopyPlain, onBranchNewChat, onSaveAsSkill;
@@ -115,6 +117,7 @@ class PassageItem extends StatefulWidget {
   final List<EngineGroundingSource> sources;
   final EngineRenderTurn? renderTurn;
   final ValueChanged<int>? onBranchDelta;
+  final VoidCallback? onToggleBranchCompare;
 
   @override
   State<PassageItem> createState() => _PassageItemState();
@@ -722,6 +725,8 @@ class _PassageItemState extends State<PassageItem>
             index: branch.index,
             total: branch.total,
             onDelta: widget.onBranchDelta!,
+            comparing: widget.isComparingBranch,
+            onToggleCompare: widget.onToggleBranchCompare,
           ),
           const SizedBox(width: 6),
         ],
@@ -779,7 +784,6 @@ class _PassageItemState extends State<PassageItem>
             theme: theme,
             editing: editing,
             onStartEdit: _startEdit,
-            onRegenerateWithModel: _openModelPicker(phone),
           ),
         ?btn(
           _moreActionsOpen ? BistreUiIcon.chevronEnd : BistreUiIcon.sliders,

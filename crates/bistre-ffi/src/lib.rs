@@ -17,9 +17,28 @@ pub mod api;
 pub mod c_abi;
 mod state;
 
-/// Returns freed native heap pages back to Android via Bionic Scudo `mallopt`.
-/// No-op on non-Android platforms.
-pub(crate) fn purge_android_allocator_caches() {
+/// Releases non-essential SQLite page-cache memory (when `in-process-engine` is linked)
+/// and returns freed native heap pages back to the OS via Android Bionic Scudo `mallopt`
+/// or glibc Linux `malloc_trim(0)`. No-op on other platforms.
+pub(crate) fn reclaim_allocator_memory() {
+    #[cfg(feature = "in-process-engine")]
+    {
+        #[expect(
+            unsafe_code,
+            reason = "sqlite3_release_memory is a thread-safe SQLite C API linked via bundled rusqlite in in-process-engine builds."
+        )]
+        unsafe extern "C" {
+            fn sqlite3_release_memory(bytes: core::ffi::c_int) -> core::ffi::c_int;
+        }
+        #[expect(
+            unsafe_code,
+            reason = "sqlite3_release_memory(i32::MAX) is a thread-safe SQLite C API that frees non-essential cached pages."
+        )]
+        // SAFETY: `sqlite3_release_memory` takes a signed byte count and is safe to call from any thread.
+        unsafe {
+            let _released = sqlite3_release_memory(core::ffi::c_int::MAX);
+        }
+    }
     #[cfg(target_os = "android")]
     {
         const M_DECAY_TIME: core::ffi::c_int = -100;
@@ -39,6 +58,24 @@ pub(crate) fn purge_android_allocator_caches() {
         unsafe {
             let _decay_rc = mallopt(M_DECAY_TIME, 1);
             let _purge_rc = mallopt(M_PURGE, 0);
+        }
+    }
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        #[expect(
+            unsafe_code,
+            reason = "Standard glibc malloc_trim(0) returns freed native heap pages back to Linux."
+        )]
+        unsafe extern "C" {
+            fn malloc_trim(pad: usize) -> core::ffi::c_int;
+        }
+        #[expect(
+            unsafe_code,
+            reason = "malloc_trim(0) is a thread-safe glibc function that releases free heap pages to the OS."
+        )]
+        // SAFETY: `malloc_trim(0)` takes a byte padding count and is safe to call from any thread.
+        unsafe {
+            let _trimmed = malloc_trim(0);
         }
     }
 }
@@ -152,5 +189,62 @@ pub extern "system" fn Java_dev_bistre_bistre_1app_SafWorkspaceMirror_nativeIsFo
     } else {
         tracing::error!("panic caught at Android JNI secret-path boundary; failing closed");
         true
+    }
+}
+
+#[cfg(test)]
+#[path = "../build_linker.rs"]
+mod build_linker;
+
+#[cfg(test)]
+mod build_linker_tests {
+    use super::build_linker;
+
+    #[test]
+    fn detects_mold_in_encoded_rustflags() {
+        assert!(build_linker::uses_mold_linker(
+            Some("--remap-path-prefix=/work=/bistre\x1f-C\x1flink-arg=-fuse-ld=mold"),
+            None,
+            None,
+        ));
+        assert!(build_linker::uses_mold_linker(
+            Some("-Clink-arg=-fuse-ld=/usr/bin/mold"),
+            None,
+            None,
+        ));
+        assert!(build_linker::uses_mold_linker(
+            Some("-C\x1flinker=/usr/local/bin/ld.mold"),
+            None,
+            None,
+        ));
+        assert!(!build_linker::uses_mold_linker(
+            Some("--remap-path-prefix=/home/mold/repo=/bistre\x1f-C\x1flink-arg=-fuse-ld=lld"),
+            None,
+            None,
+        ));
+        assert!(!build_linker::uses_mold_linker(None, None, None));
+    }
+
+    #[test]
+    fn detects_mold_in_rustflags_and_target_linker() {
+        assert_eq!(
+            build_linker::target_linker_env_var("x86_64-unknown-linux-gnu"),
+            "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER"
+        );
+        assert!(build_linker::uses_mold_linker(
+            None,
+            Some("-C link-arg=-fuse-ld=mold -C force-unwind-tables=no"),
+            None,
+        ));
+        assert!(!build_linker::uses_mold_linker(
+            None,
+            Some("-C link-arg=-fuse-ld=lld"),
+            Some("clang"),
+        ));
+        assert!(build_linker::uses_mold_linker(
+            None,
+            None,
+            Some("/usr/bin/mold"),
+        ));
     }
 }

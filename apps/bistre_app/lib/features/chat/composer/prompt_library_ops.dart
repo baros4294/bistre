@@ -1,4 +1,5 @@
 import '../../../app/shell_notifiers.dart';
+import '../../../bridge/action_stream.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -19,42 +20,50 @@ bool promptMatchesQuery(EnginePromptTemplate prompt, String query) {
       prompt.body.toLowerCase().contains(q);
 }
 
-int _promptMatchScore(EnginePromptTemplate p, String q) {
-  if (q.isEmpty) return 0;
-  final title = p.title.toLowerCase();
-  if (title == q) return 0;
-  if (title.startsWith(q)) return 1;
-  if (p.tags.any((t) => t.toLowerCase() == q)) return 2;
-  if (title.contains(q)) return 3;
-  return p.tags.any((t) => t.toLowerCase().contains(q)) ? 4 : 5;
+/// Converts visible user prompt templates into unified Rust [ActionItemInput] candidates.
+List<ActionItemInput> buildPromptActionInputs({
+  required BistreLocalizationController l10n,
+  required List<EnginePromptTemplate> prompts,
+}) {
+  final defaultBadge = l10n.t(L10nKey.composerPromptsBadge);
+  return <ActionItemInput>[
+    for (final p in prompts)
+      if (p.isUserScope && !p.isHidden)
+        ActionItemInput(
+          id: '$kPromptTriggerTokenPrefix${p.id}',
+          trigger: 'slash',
+          source: 'prompt_template',
+          token: '$kPromptTriggerTokenPrefix${p.id}',
+          label: p.title,
+          description: _previewLine(p),
+          badge: p.tags.isNotEmpty ? p.tags.first : defaultBadge,
+          keywords: p.tags,
+          usageCount: p.usageCount,
+          recencyMs: p.updatedAtMs,
+        ),
+  ];
 }
 
-/// Builds ranked [ComposerTriggerItem] entries for visible user prompt templates matching [query].
+/// Builds ranked [ComposerTriggerItem] entries for visible user prompt templates via Rust.
 List<ComposerTriggerItem> buildPromptTriggerItems({
   required String query,
   required BistreLocalizationController l10n,
   required List<EnginePromptTemplate> prompts,
 }) {
-  final q = query.trim().toLowerCase();
-  final matched =
-      [
-        for (final p in prompts)
-          if (p.isUserScope && !p.isHidden && promptMatchesQuery(p, q)) p,
-      ]..sort((a, b) {
-        final s = _promptMatchScore(a, q).compareTo(_promptMatchScore(b, q));
-        if (s != 0) return s;
-        final u = b.usageCount.compareTo(a.usageCount);
-        return u != 0 ? u : b.updatedAtMs.compareTo(a.updatedAtMs);
-      });
-  final defaultBadge = l10n.t(L10nKey.composerPromptsBadge);
-  return [
-    for (final p in matched.take(_kMaxPromptSlashResults))
+  final proj = queryActionStream(
+    trigger: 'slash',
+    query: query,
+    limit: _kMaxPromptSlashResults,
+    items: buildPromptActionInputs(l10n: l10n, prompts: prompts),
+  );
+  return <ComposerTriggerItem>[
+    for (final item in proj.items)
       ComposerTriggerItem(
-        token: '$kPromptTriggerTokenPrefix${p.id}',
-        label: p.title,
-        description: _previewLine(p),
+        token: item.token,
+        label: item.label,
+        description: item.description,
         icon: BistreUiIcon.bookOpen,
-        badge: p.tags.isNotEmpty ? p.tags.first : defaultBadge,
+        badge: item.badge.isEmpty ? null : item.badge,
       ),
   ];
 }
@@ -88,7 +97,7 @@ extension FolioPromptLibraryOps on FolioControllerBase {
         catalog.library
           ..promptsLoaded = true
           ..promptTemplates = List<EnginePromptTemplate>.unmodifiable(items);
-        notify(StoreMask.catalog);
+        notify(StoreMask.catalogComposer);
       });
 
   Future<T?> _runPromptOp<T>(
@@ -151,7 +160,7 @@ extension FolioPromptLibraryOps on FolioControllerBase {
               for (final p in catalog.library.promptTemplates)
                 p.id == id ? p.copyWith(usageCount: p.usageCount + 1) : p,
             ]);
-        notify(StoreMask.catalog);
+        notify(StoreMask.catalogComposer);
       });
 
   Future<String?> exportPromptTemplatesJson() =>

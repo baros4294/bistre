@@ -11,7 +11,7 @@ use crate::{ProviderDialect, StoredAttachment};
 pub const GEMINI_THOUGHT_SIGNATURE_BYPASS: &str = "skip_thought_signature_validator";
 
 /// Versioned typed reasoning/thinking block stored inside `NodeRecord.provider_meta_json`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ReasoningBlock {
     /// `OpenAI` Responses API encrypted reasoning item (`include: ["reasoning.encrypted_content"]`).
@@ -45,6 +45,46 @@ pub enum ReasoningBlock {
     /// `OpenRouter` `reasoning_details` entries of one reply, raw and in order.
     OpenRouterDetails { details: Vec<Value> },
 }
+
+crate::impl_tagged_deserialize!(
+    ReasoningBlock,
+    tag = "kind",
+    variants = {
+        OpenAiReasoning => "open_ai_reasoning" {
+            id: String,
+            #[default]
+            summary: Vec<Value>,
+            encrypted_content: String,
+        },
+        AnthropicThinking => "anthropic_thinking" {
+            thinking: String,
+            signature: String,
+        },
+        AnthropicRedactedThinking => "anthropic_redacted_thinking" {
+            data: String,
+        },
+        AnthropicCompaction => "anthropic_compaction" {
+            content: String,
+        },
+        GeminiThought => "gemini_thought" {
+            text: String,
+            #[default]
+            signature: Option<String>,
+        },
+        PlainReasoning => "plain_reasoning" {
+            text: String,
+        },
+        GeminiTextSignature => "gemini_text_signature" {
+            signature: String,
+        },
+        GeminiPictureSignatures => "gemini_picture_signatures" {
+            signatures: Vec<String>,
+        },
+        OpenRouterDetails => "open_router_details" {
+            details: Vec<Value>,
+        },
+    }
+);
 
 /// Canonical persisted tool call attached to an `Assistant` turn.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

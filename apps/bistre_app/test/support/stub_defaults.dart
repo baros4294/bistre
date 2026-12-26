@@ -102,6 +102,19 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
         c.arg(0)! as EngineRenderProjectionRequest,
       ),
     ),
+    'loadThreadSnapshot' => gw.gated<EngineThreadSnapshot>(
+      name,
+      () =>
+          buildStubThreadSnapshot(gw, c.arg(0)! as EngineThreadSnapshotRequest),
+    ),
+    'unfoldBranch' => g(() {
+      final req = c.arg(0)! as EngineUnfoldBranchRequest;
+      return EngineUnfoldBranchResult(
+        threadId: req.threadId,
+        foldedBranchHead: req.foldedBranchHead,
+        foldNodeId: req.foldNodeId,
+      );
+    }),
     'applySettingMutation' => g(
       () => applyStubSettingMutation(gw, c.arg(0)! as EngineSettingMutation),
     ),
@@ -611,4 +624,193 @@ int _importPrompts(_Gw gw, String raw) {
     for (final e in items.whereType<Map<String, Object?>>())
       _savePrompt(gw, _Pt.fromJson(e)),
   ].length;
+}
+
+Future<T> _peekStub<T>(
+  RecordingStubGateway gw,
+  String method,
+  List<Object?> pos,
+  Map<String, Object?> named,
+  T fallback,
+) async {
+  final fn = gw.rawHandlers[method];
+  if (fn == null) return fallback;
+  final result = fn(StubCall(method, pos, named));
+  return result is Future<T> ? await result : result as T;
+}
+
+Future<EngineThreadSnapshot> buildStubThreadSnapshot(
+  RecordingStubGateway gw,
+  EngineThreadSnapshotRequest req,
+) async {
+  final tid = req.threadId;
+  final all = gw.nodesOf(tid);
+  final limit = req.nodeWindowLimit > 0 ? req.nodeWindowLimit : 80;
+  final page = windowNodes(all, null, limit + 1);
+  final hasEarlier = page.length > limit;
+  final nodes = hasEarlier ? page.sublist(1) : page;
+  final spend = hasEarlier
+      ? await _peekStub<int>(
+          gw,
+          'getThreadSpendMicros',
+          <Object?>[tid],
+          const <String, Object?>{},
+          all.fold<int>(0, (sum, n) => sum + (n.usageMeta?.costMicros ?? 0)),
+        )
+      : null;
+  final rawPins = gw.kvMeta['thread_pinned_nodes:$tid'];
+  final pinnedIds = <String>[];
+  if (rawPins != null && rawPins.trim().isNotEmpty) {
+    final decoded = jsonDecode(rawPins);
+    if (decoded is List) {
+      for (final item in decoded) {
+        if (item is String) pinnedIds.add(item);
+      }
+    }
+  }
+  final pinnedSet = pinnedIds.toSet();
+  final pinnedNodes = [
+    for (final n in all)
+      if (pinnedSet.contains(n.id)) n,
+  ];
+  final rawLimit = gw.kvMeta['thread_spend_limit:$tid'];
+  final rawPersistent = gw.kvMeta['thread_persistent:$tid']?.trim();
+  final persistentOverride = switch (rawPersistent) {
+    '1' || 'true' => true,
+    '0' || 'false' => false,
+    _ => null,
+  };
+  final projReq = EngineRenderProjectionRequest(
+    threadId: tid,
+    selectedChildren: req.selectedChildren,
+    showThinkingCards: req.showThinkingCards,
+    showToolCards: req.showToolCards,
+    isStreaming: req.isStreaming,
+    limit: limit,
+  );
+  final renderProjection = await _peekStub<EngineRenderProjection>(
+    gw,
+    'getThreadRenderProjection',
+    <Object?>[projReq],
+    const <String, Object?>{},
+    buildStubRenderProjection(gw, projReq),
+  );
+  final query = req.searchQuery?.trim();
+  final hits = query != null && query.isNotEmpty
+      ? stubSearchNodes(
+          gw,
+          StubCall(
+            'searchNodes',
+            <Object?>[query],
+            <String, Object?>{'threadId': tid, 'limit': 200},
+          ),
+        )
+      : null;
+  final steering = await _peekStub<List<EngineSteeringMessage>>(
+    gw,
+    'listPendingSteering',
+    <Object?>[tid],
+    const <String, Object?>{},
+    const <EngineSteeringMessage>[],
+  );
+  final pin = await _peekStub<String?>(
+    gw,
+    'getContextStartPin',
+    <Object?>[tid],
+    const <String, Object?>{},
+    null,
+  );
+  final checkpoints = await _peekStub<List<EngineCheckpoint>>(
+    gw,
+    'listCheckpoints',
+    <Object?>[tid],
+    const <String, Object?>{},
+    const <EngineCheckpoint>[],
+  );
+  final grounding = await _peekStub<List<EngineGroundingSource>>(
+    gw,
+    'listThreadGrounding',
+    <Object?>[tid],
+    const <String, Object?>{},
+    const <EngineGroundingSource>[],
+  );
+  final todos = await _peekStub<List<EngineTodoItemRecord>>(
+    gw,
+    'listTodosForBranch',
+    <Object?>[tid],
+    <String, Object?>{'headNodeId': nodes.lastOrNull?.id},
+    const <EngineTodoItemRecord>[],
+  );
+  final excluded = await _peekStub<List<String>>(
+    gw,
+    'listExcludedNodes',
+    <Object?>[tid],
+    const <String, Object?>{},
+    const <String>[],
+  );
+  final goal = await _peekStub<EngineThreadGoal?>(
+    gw,
+    'getThreadGoal',
+    <Object?>[tid],
+    const <String, Object?>{},
+    null,
+  );
+  final chatFiles = await _peekStub<List<EngineChatFile>>(
+    gw,
+    'listChatFiles',
+    <Object?>[tid],
+    const <String, Object?>{},
+    const <EngineChatFile>[],
+  );
+  final backgroundTasks = await _peekStub<List<EngineBackgroundTask>>(
+    gw,
+    'listBackgroundTasks',
+    const <Object?>[],
+    <String, Object?>{'threadId': tid},
+    const <EngineBackgroundTask>[],
+  );
+  final threadSummary = req.includeThreadSummary
+      ? await _peekStub<EngineThreadSummary?>(
+          gw,
+          'listThreadSummary',
+          <Object?>[tid],
+          const <String, Object?>{},
+          null,
+        )
+      : null;
+  final treeOutline = req.includeTreeOutline
+      ? await _peekStub<List<EngineTreeOutlineNode>?>(
+          gw,
+          'listTreeOutline',
+          <Object?>[tid],
+          const <String, Object?>{},
+          null,
+        )
+      : null;
+  return EngineThreadSnapshot(
+    threadId: tid,
+    nodes: nodes,
+    hasEarlierNodes: hasEarlier,
+    threadSpendMicros: spend,
+    pendingSteering: steering,
+    contextStartPin: pin,
+    checkpoints: checkpoints,
+    draft: gw.drafts[tid],
+    pinnedNodeIds: pinnedIds,
+    pinnedNodes: pinnedNodes,
+    replyPrefill: gw.kvMeta['thread_reply_prefill:$tid'] ?? '',
+    spendLimitMicros: int.tryParse((rawLimit ?? '').trim()),
+    grounding: grounding,
+    todos: todos,
+    excludedNodeIds: excluded,
+    goal: goal,
+    persistentOverride: persistentOverride,
+    chatFiles: chatFiles,
+    backgroundTasks: backgroundTasks,
+    threadSummary: threadSummary,
+    treeOutline: treeOutline,
+    renderProjection: renderProjection,
+    historyRev: all.length,
+    searchHits: hits,
+  );
 }

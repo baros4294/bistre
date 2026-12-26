@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
@@ -49,6 +50,9 @@ class _FolioSidebarState extends State<FolioSidebar> {
   bool _filterFocused = false, _hasFilter = false;
   String? _renamingThreadId, _pendingDeleteThreadId;
   final KeyedFocusNodes _threadFocusNodes = KeyedFocusNodes('sidebar_thread');
+  List<SidebarChatEntry> _dateEntries = const <SidebarChatEntry>[];
+  SidebarTab? _lastTab;
+  bool? _lastShowDates;
 
   @override
   void initState() {
@@ -57,12 +61,37 @@ class _FolioSidebarState extends State<FolioSidebar> {
     // A filter that is on shows its words in the field (a reopened drawer included).
     _filterController.text = widget.controller.sidebarFilter;
     _hasFilter = _filterController.text.isNotEmpty;
-    widget.controller.sidebarFilterQuery.addListener(_onFilterQuery);
+    _attachControllerListeners(widget.controller);
+    _recomputeSidebarState();
+  }
+
+  void _attachControllerListeners(FolioController ctrl) {
+    ctrl.sidebarFilterQuery.addListener(_onFilterQuery);
+    ctrl.threadStore.addListener(_onSidebarThreadsChanged);
+    ctrl.prefs.addListener(_onSidebarPrefsChanged);
+  }
+
+  void _detachControllerListeners(FolioController ctrl) {
+    ctrl.sidebarFilterQuery.removeListener(_onFilterQuery);
+    ctrl.threadStore.removeListener(_onSidebarThreadsChanged);
+    ctrl.prefs.removeListener(_onSidebarPrefsChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant FolioSidebar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      _detachControllerListeners(oldWidget.controller);
+      _attachControllerListeners(widget.controller);
+      _filterController.text = widget.controller.sidebarFilter;
+      _hasFilter = _filterController.text.isNotEmpty;
+      _recomputeSidebarState();
+    }
   }
 
   @override
   void dispose() {
-    widget.controller.sidebarFilterQuery.removeListener(_onFilterQuery);
+    _detachControllerListeners(widget.controller);
     _filterFocus.removeListener(_onFilterFocus);
     _filterController.dispose();
     _filterFocus.dispose();
@@ -72,12 +101,38 @@ class _FolioSidebarState extends State<FolioSidebar> {
     super.dispose();
   }
 
+  void _recomputeSidebarState() {
+    final ctrl = widget.controller;
+    _lastTab = ctrl.sidebarTab;
+    _lastShowDates = ctrl.uiPrefs.showChatListDates;
+    final visibleIds = {for (final t in _visibleThreadsForTab(ctrl)) t.id};
+    _threadFocusNodes.prune(visibleIds);
+    _dateEntries = ctrl.sidebarTab == SidebarTab.chat
+        ? buildSidebarDateEntries(
+            ctrl.filteredThreads,
+            now: ctrl.now(),
+            showDates: ctrl.uiPrefs.showChatListDates,
+          )
+        : const <SidebarChatEntry>[];
+  }
+
+  void _onSidebarThreadsChanged() => _recomputeSidebarState();
+
+  void _onSidebarPrefsChanged() {
+    final ctrl = widget.controller;
+    if (ctrl.sidebarTab != _lastTab ||
+        ctrl.uiPrefs.showChatListDates != _lastShowDates) {
+      _recomputeSidebarState();
+    }
+  }
+
   /// A filter set or cleared elsewhere reaches the field; typing in it is never overwritten.
   void _onFilterQuery() {
     final q = widget.controller.sidebarFilter;
     if (!_filterFocus.hasFocus && _filterController.text != q) {
       _filterController.text = q;
     }
+    _recomputeSidebarState();
     // Only the clear button depends on it: rebuild when it appears or goes, not per key.
     if (_hasFilter != q.isNotEmpty) setState(() => _hasFilter = q.isNotEmpty);
   }
@@ -94,12 +149,22 @@ class _FolioSidebarState extends State<FolioSidebar> {
   }
 
   void _beginRename(EngineThread thread) {
+    _renameController.value = TextEditingValue(
+      text: thread.title,
+      selection: TextSelection(
+        baseOffset: 0,
+        extentOffset: thread.title.length,
+      ),
+    );
     setState(() {
       _pendingDeleteThreadId = null;
       _renamingThreadId = thread.id;
-      _renameController.text = thread.title;
     });
-    _renameFocus.requestFocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _renamingThreadId == thread.id) {
+        _renameFocus.requestFocus();
+      }
+    });
   }
 
   void _finishRename(String threadId, {required bool commit}) {
@@ -160,8 +225,6 @@ class _FolioSidebarState extends State<FolioSidebar> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
-    final visibleIds = {for (final t in _visibleThreadsForTab(ctrl)) t.id};
-    _threadFocusNodes.prune(visibleIds);
 
     return SizedBox(
       width:
@@ -320,6 +383,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
           assistant: assistant,
           isSelected: ctrl.activeAssistantId == assistant.id,
           canDelete: canDelete,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
           onTap: () {
             unawaited(ctrl.selectAssistant(assistant.id));
             widget.onSelectThreadComplete();
@@ -337,11 +401,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
-    final entries = buildSidebarDateEntries(
-      ctrl.filteredThreads,
-      now: ctrl.now(),
-      showDates: ctrl.uiPrefs.showChatListDates,
-    );
+    final entries = _dateEntries;
     if (entries.isEmpty) {
       return SidebarEmptyListState(
         icon: BistreUiIcon.chat,
@@ -386,31 +446,44 @@ class _FolioSidebarState extends State<FolioSidebar> {
     final isSelected = ctrl.activeThread?.id == thread.id;
     if (_renamingThreadId == thread.id) {
       return BistreSpacing.only(b: 4).pad(
-        bistreRow([
-          QuillInput(
-            controller: _renameController,
-            focusNode: _renameFocus,
-            placeholder: l10n.t(L10nKey.threadRenamePlaceholder),
-            semanticsLabel: l10n.t(L10nKey.threadRenamePlaceholder),
-            maxLines: 1,
-            compact: true,
-            onSubmitted: () => _finishRename(thread.id, commit: true),
-          ).exp,
-          const SizedBox(width: 4),
-          BistreIconButton(
-            icon: BistreUiIcon.check,
-            size: 14,
-            dimension: 28,
-            color: theme.statusOk,
-            semanticsLabel: l10n.t(L10nKey.threadSave),
-            onPressed: () => _finishRename(thread.id, commit: true),
-          ),
-          bistreCloseButton(
-            l10n.t(L10nKey.threadCancel),
-            () => _finishRename(thread.id, commit: false),
-            size: 14,
-          ),
-        ], max: true),
+        Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          onKeyEvent: (_, event) {
+            if (event is KeyDownEvent &&
+                event.logicalKey == LogicalKeyboardKey.escape &&
+                !isImeComposing(_renameController.value)) {
+              _finishRename(thread.id, commit: false);
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          },
+          child: bistreRow([
+            QuillInput(
+              controller: _renameController,
+              focusNode: _renameFocus,
+              placeholder: l10n.t(L10nKey.threadRenamePlaceholder),
+              semanticsLabel: l10n.t(L10nKey.threadRenamePlaceholder),
+              maxLines: 1,
+              compact: true,
+              onSubmitted: () => _finishRename(thread.id, commit: true),
+            ).exp,
+            const SizedBox(width: 4),
+            BistreIconButton(
+              icon: BistreUiIcon.check,
+              size: 14,
+              dimension: 28,
+              color: theme.statusOk,
+              semanticsLabel: l10n.t(L10nKey.threadSave),
+              onPressed: () => _finishRename(thread.id, commit: true),
+            ),
+            bistreCloseButton(
+              l10n.t(L10nKey.threadCancel),
+              () => _finishRename(thread.id, commit: false),
+              size: 14,
+            ),
+          ], max: true),
+        ),
       );
     }
 

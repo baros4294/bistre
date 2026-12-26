@@ -497,9 +497,14 @@ async fn eval_overflow_compaction_recovery() -> EvalResult {
             .is_some_and(|(second, first)| second.history.len() < first.history.len())
     );
     let dag = env.engine.storage().load_thread_dag(&env.thread_id)?;
-    assert!(
-        bistre_protocol::dag::project_dag_ref_records(&dag, &env.thread_id, "folded")?.is_some()
-    );
+    assert!(dag.get_ref(&env.thread_id, "folded").is_none());
+    let main_records = bistre_protocol::dag::project_dag_ref_records(&dag, &env.thread_id, "main")?
+        .ok_or("missing main ref")?;
+    assert!(main_records.iter().any(|r| {
+        r.provider_meta_json
+            .as_deref()
+            .is_some_and(|m| m.contains("\"branch_fold\":true"))
+    }));
     env.shutdown().await
 }
 

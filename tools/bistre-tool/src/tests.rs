@@ -551,6 +551,8 @@ fn perf_parses_linux_proc_status_and_windows_cim_json() {
 Name:\tbistre_app
 VmRSS:\t   92160 kB
 RssAnon:\t   40960 kB
+RssFile:\t   49152 kB
+RssShmem:\t   2048 kB
 Threads:\t18
 ";
     let linux_mem = parse_linux_proc_status(status);
@@ -558,6 +560,9 @@ Threads:\t18
     if let Some(m) = linux_mem {
         assert_eq!(m.working_set_bytes, 92_160 * 1024);
         assert_eq!(m.private_bytes, Some(40_960 * 1024));
+        assert_eq!(m.rss_anon_bytes, Some(40_960 * 1024));
+        assert_eq!(m.rss_file_bytes, Some(49_152 * 1024));
+        assert_eq!(m.rss_shmem_bytes, Some(2_048 * 1024));
         assert_eq!(m.thread_count, Some(18));
     }
 
@@ -795,6 +800,84 @@ fn size_check_formats_top_files_breakdown_on_bundle_failure() -> Result<(), Stri
     assert!(formatted.contains("flutter_windows.dll"));
     assert!(formatted.contains("data/app.so"));
     assert!(formatted.contains("size-check: FAIL (1 budget violation(s))"));
+    Ok(())
+}
+
+#[test]
+fn size_check_emits_top_files_on_over_budget_and_omits_on_ok() -> Result<(), String> {
+    use crate::size_check::{
+        DESKTOP_BUNDLE_BUDGET_BYTES, FileSizeEntry, SizeStatus, TargetPlatform, format_size_report,
+        run_size_check,
+    };
+
+    let root = crate::io_util::create_scratch_dir("bistre_tool_over_budget_test")?;
+    crate::io_util::write_string(&root.join("target/release/bistre-daemon"), "ok-daemon")?;
+    crate::io_util::write_string(&root.join("target/release/libbistre_ffi.so"), "ok-ffi")?;
+
+    let bundle_dir = root.join("apps/bistre_app/build/linux/x64/release/bundle");
+    let libapp_path = bundle_dir.join("lib/libapp.so");
+    crate::io_util::write_string(&libapp_path, "")?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&libapp_path)
+        .and_then(|file| file.set_len(DESKTOP_BUNDLE_BUDGET_BYTES))
+        .map_err(|err| format!("failed to size libapp.so: {err}"))?;
+    let runner_path = bundle_dir.join("bistre_app");
+    crate::io_util::write_string(&runner_path, "")?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&runner_path)
+        .and_then(|file| file.set_len(4096))
+        .map_err(|err| format!("failed to size bistre_app: {err}"))?;
+
+    let over_report = run_size_check(&root, TargetPlatform::Linux)?;
+    let bundle = over_report
+        .measurements
+        .iter()
+        .find(|m| m.name == "release_bundle_linux")
+        .ok_or_else(|| "missing release_bundle_linux measurement".to_owned())?;
+    assert_eq!(over_report.failures, 0);
+    assert_eq!(bundle.status, SizeStatus::Over);
+    assert_eq!(
+        bundle.top_files,
+        vec![
+            FileSizeEntry {
+                path: "lib/libapp.so".to_owned(),
+                bytes: DESKTOP_BUNDLE_BUDGET_BYTES,
+            },
+            FileSizeEntry {
+                path: "bistre_app".to_owned(),
+                bytes: 4096,
+            },
+        ]
+    );
+    let over_formatted = format_size_report(&over_report);
+    assert!(over_formatted.contains("OVER release_bundle_linux"));
+    assert!(
+        over_formatted.contains("top 2 files in apps/bistre_app/build/linux/x64/release/bundle:")
+    );
+    assert!(over_formatted.contains("lib/libapp.so"));
+    assert!(over_formatted.contains("bistre_app"));
+    assert!(over_formatted.contains("size-check: PASS"));
+
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&libapp_path)
+        .and_then(|file| file.set_len(1024))
+        .map_err(|err| format!("failed to shrink libapp.so: {err}"))?;
+    let ok_report = run_size_check(&root, TargetPlatform::Linux)?;
+    std::fs::remove_dir_all(&root).map_err(|err| format!("failed to clean scratch dir: {err}"))?;
+
+    let ok_bundle = ok_report
+        .measurements
+        .iter()
+        .find(|m| m.name == "release_bundle_linux")
+        .ok_or_else(|| "missing release_bundle_linux measurement".to_owned())?;
+    assert_eq!(ok_bundle.status, SizeStatus::Ok);
+    assert_eq!(ok_bundle.top_files, Vec::<FileSizeEntry>::new());
+    let ok_formatted = format_size_report(&ok_report);
+    assert!(!ok_formatted.contains("top "));
+    assert!(ok_formatted.contains("size-check: PASS"));
     Ok(())
 }
 
@@ -1820,11 +1903,13 @@ fn perf_parses_chat_ready_markers_and_emits_private_memory_metrics() -> Result<(
         working_set_bytes: 90 * 1024 * 1024,
         private_bytes: Some(54 * 1024 * 1024),
         thread_count: Some(16),
+        ..ProcessMemory::default()
     };
     let daemon_mem = ProcessMemory {
         working_set_bytes: 18 * 1024 * 1024,
         private_bytes: Some(10 * 1024 * 1024),
         thread_count: Some(6),
+        ..ProcessMemory::default()
     };
     let metrics = evaluate_release_metrics(
         TargetPlatform::Linux,
@@ -1842,16 +1927,18 @@ fn perf_parses_chat_ready_markers_and_emits_private_memory_metrics() -> Result<(
     assert_eq!(by_name("desktop_first_frame_ms")?.value, 115);
     assert_eq!(by_name("desktop_chat_ready_ms")?.value, 250);
     assert_eq!(by_name("desktop_idle_rss_mib")?.value, 90);
+    assert_eq!(by_name("desktop_idle_rss_mib")?.hard_fail, None);
     assert_eq!(by_name("desktop_idle_private_mib")?.value, 54);
+    assert!(by_name("desktop_idle_private_mib")?.hard_fail.is_some());
     assert_eq!(by_name("daemon_idle_rss_mib")?.value, 18);
     assert_eq!(by_name("daemon_idle_private_mib")?.value, 10);
-    assert!(metrics.iter().all(|m| m.hard_fail.is_some()));
     assert!(metrics.iter().all(|m| m.status == MetricStatus::Ok));
 
     let over_priv = ProcessMemory {
         working_set_bytes: 40 * 1024 * 1024,
         private_bytes: Some(130 * 1024 * 1024),
         thread_count: Some(12),
+        ..ProcessMemory::default()
     };
     let win_metrics = evaluate_release_metrics(
         TargetPlatform::Windows,
@@ -1860,11 +1947,141 @@ fn perf_parses_chat_ready_markers_and_emits_private_memory_metrics() -> Result<(
         Some(over_priv),
         Some(daemon_mem),
     )?;
+    let win_rss = win_metrics
+        .iter()
+        .find(|m| m.name == "desktop_idle_rss_mib")
+        .ok_or_else(|| "missing desktop_idle_rss_mib".to_owned())?;
+    assert!(win_rss.hard_fail.is_some());
     let win_priv = win_metrics
         .iter()
         .find(|m| m.name == "desktop_idle_private_mib")
         .ok_or_else(|| "missing desktop_idle_private_mib".to_owned())?;
     assert_eq!(win_priv.status, MetricStatus::Fail);
+    Ok(())
+}
+
+#[test]
+fn perf_parses_linux_smaps_rollup_breakdown() -> Result<(), String> {
+    use crate::perf::{parse_linux_proc_memory, parse_linux_smaps_rollup};
+
+    let status = "\
+Name:\tbistre_app
+VmRSS:\t  175104 kB
+RssAnon:\t   86016 kB
+RssFile:\t   87040 kB
+RssShmem:\t   2048 kB
+Threads:\t18
+";
+    let smaps = "\
+555555554000-7ffffffff000 ---p 00000000 00:00 0 [rollup]
+Rss:              175104 kB
+Pss:              112640 kB
+Pss_Dirty:         81920 kB
+Shared_Clean:      84992 kB
+Private_Clean:      4096 kB
+Private_Dirty:     81920 kB
+";
+    let rollup =
+        parse_linux_smaps_rollup(smaps).ok_or_else(|| "expected valid smaps_rollup".to_owned())?;
+    assert_eq!(rollup.pss_bytes, 112_640 * 1024);
+    assert_eq!(rollup.private_clean_bytes, 4_096 * 1024);
+    assert_eq!(rollup.private_dirty_bytes, 81_920 * 1024);
+    assert_eq!(rollup.private_bytes(), 86_016 * 1024);
+    assert_eq!(parse_linux_smaps_rollup("Pss: 100 kB\n"), None);
+
+    let combined = parse_linux_proc_memory(status, Some(smaps))
+        .ok_or_else(|| "expected combined linux memory".to_owned())?;
+    assert_eq!(combined.working_set_bytes, 175_104 * 1024);
+    assert_eq!(combined.private_bytes, Some(86_016 * 1024));
+    assert_eq!(combined.rss_anon_bytes, Some(86_016 * 1024));
+    assert_eq!(combined.rss_file_bytes, Some(87_040 * 1024));
+    assert_eq!(combined.rss_shmem_bytes, Some(2_048 * 1024));
+    assert_eq!(combined.pss_bytes, Some(112_640 * 1024));
+    assert_eq!(combined.private_clean_bytes, Some(4_096 * 1024));
+    assert_eq!(combined.private_dirty_bytes, Some(81_920 * 1024));
+
+    let fallback = parse_linux_proc_memory(status, None)
+        .ok_or_else(|| "expected RssAnon fallback".to_owned())?;
+    assert_eq!(fallback.private_bytes, Some(86_016 * 1024));
+    assert_eq!(fallback.pss_bytes, None);
+    Ok(())
+}
+
+#[test]
+fn perf_gates_linux_private_memory_strictly() -> Result<(), String> {
+    use crate::perf::{
+        LINUX_IDLE_PRIVATE_HARD_FAIL_MIB, MetricStatus, ProcessMemory, evaluate_release_metrics,
+    };
+    use crate::size_check::TargetPlatform;
+
+    let mib = 1024 * 1024;
+    let app_ok = ProcessMemory {
+        working_set_bytes: 171 * mib,
+        private_bytes: Some(84 * mib),
+        thread_count: Some(16),
+        rss_anon_bytes: Some(84 * mib),
+        rss_file_bytes: Some(85 * mib),
+        rss_shmem_bytes: Some(2 * mib),
+        pss_bytes: Some(110 * mib),
+        private_clean_bytes: Some(4 * mib),
+        private_dirty_bytes: Some(80 * mib),
+    };
+    let daemon_mem = ProcessMemory {
+        working_set_bytes: 14 * mib,
+        private_bytes: Some(4 * mib),
+        thread_count: Some(6),
+        ..ProcessMemory::default()
+    };
+
+    let metrics = evaluate_release_metrics(
+        TargetPlatform::Linux,
+        &[100],
+        &[63],
+        Some(app_ok),
+        Some(daemon_mem),
+    )?;
+    let find_metric = |name: &str| {
+        metrics
+            .iter()
+            .find(|m| m.name == name)
+            .ok_or_else(|| format!("missing metric {name}"))
+    };
+    assert_eq!(find_metric("desktop_idle_rss_mib")?.value, 171);
+    assert_eq!(
+        find_metric("desktop_idle_rss_mib")?.status,
+        MetricStatus::Ok
+    );
+    assert_eq!(find_metric("desktop_idle_rss_mib")?.budget, None);
+    assert_eq!(find_metric("desktop_idle_rss_mib")?.hard_fail, None);
+    assert_eq!(find_metric("desktop_idle_private_mib")?.value, 84);
+    assert_eq!(
+        find_metric("desktop_idle_private_mib")?.status,
+        MetricStatus::Ok
+    );
+    assert_eq!(find_metric("desktop_idle_rss_anon_mib")?.value, 84);
+    assert_eq!(find_metric("desktop_idle_rss_file_mib")?.value, 85);
+    assert_eq!(find_metric("desktop_idle_rss_shmem_mib")?.value, 2);
+    assert_eq!(find_metric("desktop_idle_pss_mib")?.value, 110);
+    assert_eq!(find_metric("desktop_idle_private_dirty_mib")?.value, 80);
+    assert_eq!(find_metric("desktop_idle_private_clean_mib")?.value, 4);
+
+    let app_leak = ProcessMemory {
+        working_set_bytes: 210 * mib,
+        private_bytes: Some((LINUX_IDLE_PRIVATE_HARD_FAIL_MIB + 1) * mib),
+        ..app_ok
+    };
+    let fail_metrics = evaluate_release_metrics(
+        TargetPlatform::Linux,
+        &[100],
+        &[63],
+        Some(app_leak),
+        Some(daemon_mem),
+    )?;
+    let priv_metric = fail_metrics
+        .iter()
+        .find(|m| m.name == "desktop_idle_private_mib")
+        .ok_or_else(|| "missing desktop_idle_private_mib".to_owned())?;
+    assert_eq!(priv_metric.status, MetricStatus::Fail);
     Ok(())
 }
 
@@ -1879,11 +2096,13 @@ fn perf_hard_fails_when_daemon_memory_or_chat_ready_is_missing() {
         working_set_bytes: 64 * 1024 * 1024,
         private_bytes: Some(40 * 1024 * 1024),
         thread_count: Some(12),
+        ..ProcessMemory::default()
     };
     let daemon_mem = ProcessMemory {
         working_set_bytes: 16 * 1024 * 1024,
         private_bytes: Some(9 * 1024 * 1024),
         thread_count: Some(4),
+        ..ProcessMemory::default()
     };
 
     let missing_chat_ready = evaluate_release_metrics(
@@ -1907,6 +2126,7 @@ fn perf_hard_fails_when_daemon_memory_or_chat_ready_is_missing() {
             working_set_bytes: 64 * 1024 * 1024,
             private_bytes: None,
             thread_count: Some(12),
+            ..ProcessMemory::default()
         }),
         Some(daemon_mem),
     );
@@ -1927,7 +2147,7 @@ fn perf_headless_linux_env_isolates_llvmpipe_without_affecting_gpu_hosts() -> Re
     use std::fs;
 
     use crate::io_util::create_scratch_dir;
-    use crate::perf::{build_release_app_env, linux_has_drm_render_node};
+    use crate::perf::{build_desktop_app_env, linux_has_drm_render_node};
     use crate::size_check::TargetPlatform;
 
     let root = create_scratch_dir("perf_drm_test")?;
@@ -1945,30 +2165,129 @@ fn perf_headless_linux_env_isolates_llvmpipe_without_affecting_gpu_hosts() -> Re
         fs::File::create(with_render.join("renderD128")).map_err(|e| e.to_string())?;
     assert!(linux_has_drm_render_node(&with_render));
 
-    let headless = build_release_app_env(TargetPlatform::Linux, "/d", "/p", false, None, None);
+    let headless = build_desktop_app_env(TargetPlatform::Linux, "/d", "/p", false, None, None);
     assert!(
         headless
             .iter()
             .any(|(k, v)| *k == "GALLIUM_NOOP" && v == "1")
     );
 
-    let gpu_linux = build_release_app_env(TargetPlatform::Linux, "/d", "/p", true, None, None);
+    let gpu_linux = build_desktop_app_env(TargetPlatform::Linux, "/d", "/p", true, None, None);
     assert!(!gpu_linux.iter().any(|(k, _)| *k == "GALLIUM_NOOP"));
 
     let explicit_noop =
-        build_release_app_env(TargetPlatform::Linux, "/d", "/p", false, Some("0"), None);
+        build_desktop_app_env(TargetPlatform::Linux, "/d", "/p", false, Some("0"), None);
     assert!(!explicit_noop.iter().any(|(k, _)| *k == "GALLIUM_NOOP"));
 
     let explicit_impeller =
-        build_release_app_env(TargetPlatform::Linux, "/d", "/p", false, None, Some("on"));
+        build_desktop_app_env(TargetPlatform::Linux, "/d", "/p", false, None, Some("on"));
     assert!(!explicit_impeller.iter().any(|(k, _)| *k == "GALLIUM_NOOP"));
 
     let windows =
-        build_release_app_env(TargetPlatform::Windows, "C:\\d", "C:\\p", false, None, None);
+        build_desktop_app_env(TargetPlatform::Windows, "C:\\d", "C:\\p", false, None, None);
     assert!(!windows.iter().any(|(k, _)| *k == "GALLIUM_NOOP"));
 
     fs::remove_dir_all(&root).map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[test]
+fn perf_parses_and_logs_linux_smaps_rollup_breakdown_when_rss_exceeds_budget() {
+    use crate::perf::{
+        LinuxRssBreakdown, MetricStatus, PerfReport, ProcessMemory, collect_release_diagnostics,
+        evaluate_release_metrics, format_linux_rss_breakdown, format_perf_report,
+        parse_linux_proc_memory,
+    };
+    use crate::size_check::TargetPlatform;
+
+    let status = "VmRSS:\t  175104 kB\nRssAnon:\t   86016 kB\nRssFile:\t   85504 kB\nRssShmem:\t    3584 kB\n";
+    let smaps_rollup = "\
+Rss:              175104 kB
+Pss:              122880 kB
+Private_Clean:      4096 kB
+Private_Dirty:     81920 kB
+";
+    let mem = parse_linux_proc_memory(status, Some(smaps_rollup));
+    assert!(mem.is_some());
+    let Some(parsed_mem) = mem else {
+        return;
+    };
+    let breakdown = LinuxRssBreakdown::from_process_memory(parsed_mem);
+    assert!(breakdown.is_some());
+    let Some(b) = breakdown else {
+        return;
+    };
+    assert_eq!(b.rss_anon_bytes, Some(86_016 * 1024));
+    assert_eq!(b.rss_file_bytes, Some(85_504 * 1024));
+    assert_eq!(b.rss_shmem_bytes, Some(3_584 * 1024));
+    assert_eq!(b.pss_bytes, Some(122_880 * 1024));
+
+    let formatted = format_linux_rss_breakdown(&b);
+    assert!(formatted.contains("RssAnon=84MiB"));
+    assert!(formatted.contains("RssFile=83MiB"));
+    assert!(formatted.contains("RssShmem=3MiB"));
+    assert!(formatted.contains("Pss=120MiB"));
+
+    assert!(LinuxRssBreakdown::from_process_memory(ProcessMemory::default()).is_none());
+
+    let daemon_mem = ProcessMemory {
+        working_set_bytes: 12 * 1024 * 1024,
+        private_bytes: Some(4 * 1024 * 1024),
+        thread_count: Some(4),
+        ..ProcessMemory::default()
+    };
+    let ok_app = ProcessMemory {
+        working_set_bytes: 76 * 1024 * 1024,
+        private_bytes: Some(41 * 1024 * 1024),
+        thread_count: Some(12),
+        ..ProcessMemory::default()
+    };
+    let ok_metrics = evaluate_release_metrics(
+        TargetPlatform::Linux,
+        &[2],
+        &[150],
+        Some(ok_app),
+        Some(daemon_mem),
+    );
+    assert!(ok_metrics.is_ok());
+    if let Ok(metrics) = ok_metrics {
+        assert_eq!(
+            collect_release_diagnostics(&metrics, Some(b)),
+            Vec::<String>::new()
+        );
+    }
+
+    let over_app = ProcessMemory {
+        working_set_bytes: 210 * 1024 * 1024,
+        private_bytes: Some(171 * 1024 * 1024),
+        thread_count: Some(18),
+        ..ProcessMemory::default()
+    };
+    let over_metrics = evaluate_release_metrics(
+        TargetPlatform::Linux,
+        &[2],
+        &[150],
+        Some(over_app),
+        Some(daemon_mem),
+    );
+    assert!(over_metrics.is_ok());
+    if let Ok(metrics) = over_metrics {
+        let diagnostics = collect_release_diagnostics(&metrics, Some(b));
+        assert_eq!(diagnostics.len(), 1);
+        let failures = metrics
+            .iter()
+            .filter(|m| m.status == MetricStatus::Fail)
+            .count();
+        let report = PerfReport {
+            platform: TargetPlatform::Linux,
+            metrics,
+            failures,
+            diagnostics,
+        };
+        let rendered = format_perf_report(&report);
+        assert!(rendered.contains("DIAG desktop_idle_rss_mib smaps_rollup breakdown:"));
+        assert!(rendered.contains("RssAnon=84MiB RssFile=83MiB RssShmem=3MiB Pss=120MiB"));
+    }
 }
 
 #[test]
@@ -2325,6 +2644,7 @@ fn perf_matches_windows_daemon_cim_json() {
             working_set_bytes: 18_874_368,
             private_bytes: Some(10_485_760),
             thread_count: Some(6),
+            ..ProcessMemory::default()
         })
     );
 
@@ -2341,6 +2661,7 @@ fn perf_matches_windows_daemon_cim_json() {
             working_set_bytes: 16_777_216,
             private_bytes: Some(8_192 * 1024),
             thread_count: Some(5),
+            ..ProcessMemory::default()
         })
     );
     assert_eq!(
@@ -2351,6 +2672,92 @@ fn perf_matches_windows_daemon_cim_json() {
         parse_windows_daemon_cim_json("", &[r"C:\Users\runneradmin\Temp\run0\data"]),
         None
     );
+}
+
+#[test]
+fn perf_windows_cim_prefers_resident_private_working_set_over_commit() -> Result<(), String> {
+    use crate::perf::{
+        MetricStatus, ProcessMemory, evaluate_release_metrics, parse_windows_cim_memory_json,
+        parse_windows_daemon_cim_json,
+    };
+    use crate::size_check::TargetPlatform;
+
+    // Headless windows-2025 after post-boot working-set trim: 2 MiB resident WS,
+    // 1 MiB resident private WS, 161 MiB virtual commit charge (PrivatePageCount).
+    let trimmed_app_json = r#"{
+        "WorkingSetSize": 2097152,
+        "WorkingSetPrivate": 1048576,
+        "PrivatePageCount": 168820736,
+        "PageFileUsage": 164864,
+        "ThreadCount": 14
+    }"#;
+    let app_mem = parse_windows_cim_memory_json(trimmed_app_json)
+        .ok_or_else(|| "expected Windows app memory parse".to_owned())?;
+    assert_eq!(
+        app_mem,
+        ProcessMemory {
+            working_set_bytes: 2 * 1024 * 1024,
+            private_bytes: Some(1024 * 1024),
+            thread_count: Some(14),
+            ..ProcessMemory::default()
+        }
+    );
+
+    let daemon_json = r#"{
+        "ProcessId": 4004,
+        "CommandLine": "C:\\bistre\\bistre-daemon.exe --active-scoped --data-dir C:\\Temp\\run0\\data",
+        "WorkingSetSize": 12582912,
+        "WorkingSetPrivate": 6291456,
+        "PrivatePageCount": 25165824,
+        "ThreadCount": 5
+    }"#;
+    let daemon_mem = parse_windows_daemon_cim_json(daemon_json, &[r"C:\Temp\run0\data"])
+        .ok_or_else(|| "expected Windows daemon memory parse".to_owned())?;
+    assert_eq!(daemon_mem.private_bytes, Some(6 * 1024 * 1024));
+
+    let ok_metrics = evaluate_release_metrics(
+        TargetPlatform::Windows,
+        &[80],
+        &[90],
+        Some(app_mem),
+        Some(daemon_mem),
+    )?;
+    assert!(ok_metrics.iter().all(|m| m.status == MetricStatus::Ok));
+
+    // When WorkingSetPrivate is null, fallback still reads PrivatePageCount.
+    let null_ws_priv = r#"{
+        "WorkingSetSize": 41943040,
+        "WorkingSetPrivate": null,
+        "PrivatePageCount": 31457280,
+        "ThreadCount": 10
+    }"#;
+    let fallback_mem = parse_windows_cim_memory_json(null_ws_priv)
+        .ok_or_else(|| "expected fallback parse".to_owned())?;
+    assert_eq!(fallback_mem.private_bytes, Some(30 * 1024 * 1024));
+
+    // Resident private working set over 120 MiB hard-fail still fails.
+    let bloated_json = r#"{
+        "WorkingSet": 146800640,
+        "WorkingSetPrivate": 136314880,
+        "PrivatePageCount": 168820736,
+        "ThreadCount": 18
+    }"#;
+    let bloated_mem = parse_windows_cim_memory_json(bloated_json)
+        .ok_or_else(|| "expected bloated parse".to_owned())?;
+    let fail_metrics = evaluate_release_metrics(
+        TargetPlatform::Windows,
+        &[80],
+        &[90],
+        Some(bloated_mem),
+        Some(daemon_mem),
+    )?;
+    let priv_metric = fail_metrics
+        .iter()
+        .find(|m| m.name == "desktop_idle_private_mib")
+        .ok_or_else(|| "missing desktop_idle_private_mib".to_owned())?;
+    assert_eq!(priv_metric.value, 130);
+    assert_eq!(priv_metric.status, MetricStatus::Fail);
+    Ok(())
 }
 
 #[test]
@@ -2377,4 +2784,144 @@ fn perf_reads_daemon_pid_canonical_scratch() -> Result<(), String> {
 
     let _cleanup = std::fs::remove_dir_all(&root);
     Ok(())
+}
+
+#[test]
+fn catches_ffi_calls_inside_debug_assert_macros_and_allows_safe_assertions() {
+    let bad = r"
+pub fn bad_unix(pid: i32) {
+    let mut status = 0;
+    debug_assert_eq!(libc::posix_spawnattr_setpgroup(core::ptr::null_mut(), 0), 0);
+    debug_assert!(matches!(libc::waitpid(pid, &raw mut status, 0), r if r == pid));
+    let _expr = if true {
+        debug_assert_ne!(windows_sys::Win32::Foundation::CloseHandle(core::ptr::null_mut()), 0)
+    } else {
+        ()
+    };
+}
+";
+    let findings = lint_one("crates/bistre-crypto/src/containment.rs", bad);
+    let hits: Vec<&Finding> = findings
+        .iter()
+        .filter(|f| f.rule == "rust-debug-assert-ffi")
+        .collect();
+    assert_eq!(
+        hits.len(),
+        3,
+        "expected 3 rust-debug-assert-ffi hits: {hits:?}"
+    );
+
+    let good = r#"
+pub fn good_assertions(rc: i32, closed: i32) {
+    debug_assert_eq!(rc, 0, "libc::posix_spawnattr_destroy failed");
+    debug_assert_ne!(closed, 0, "windows_sys::Win32::Foundation::CloseHandle failed");
+    debug_assert!(rc == 0);
+}
+"#;
+    let ok = lint_one("crates/bistre-crypto/src/containment.rs", good);
+    assert!(
+        !ok.iter().any(|f| f.rule == "rust-debug-assert-ffi"),
+        "unexpected findings for safe debug_asserts: {ok:?}"
+    );
+}
+
+#[test]
+fn minimal_markdown_flags_all_forbidden_constructs_on_scoped_docs() {
+    let em = '\u{2014}';
+    let bad_doc = format!(
+        concat!(
+            "# Title\n",
+            "Bold with **stars** here.\n",
+            "Bold with __underscores__ here.\n",
+            "Italic with *stars* here.\n",
+            "Italic with _underscores_ here.\n",
+            "| Col A | Col B |\n",
+            "|---|---|\n",
+            "> A blockquote line.\n",
+            "#### Level 4 Heading\n",
+            "##### Level 5 Heading\n",
+            "Em dash {em} forbidden.\n",
+            "Bold wrapping **`code`** here.\n",
+        ),
+        em = em
+    );
+
+    for rel in [
+        "AGENTS.md",
+        "CONTRIBUTING.md",
+        "SOUL.md",
+        "docs/ARCHITECTURE.md",
+        "docs/UI_DESIGN.md",
+    ] {
+        let mut findings = Vec::new();
+        crate::text_checks::scan_text_file(rel, &bad_doc, &mut findings);
+        let md_lines: Vec<usize> = findings
+            .iter()
+            .filter(|f| f.rule == "doc-minimal-markdown")
+            .map(|f| f.line)
+            .collect();
+        assert_eq!(
+            md_lines,
+            vec![2, 3, 4, 5, 6, 7, 8, 9, 10, 12],
+            "expected all forbidden markdown lines in {rel}, got: {findings:?}"
+        );
+        assert!(
+            findings
+                .iter()
+                .any(|f| f.rule == "no-em-dash" && f.line == 11),
+            "expected no-em-dash on line 11 in {rel}, got: {findings:?}"
+        );
+    }
+
+    for out_of_scope in ["README.md", "CHANGELOG.md"] {
+        let mut findings = Vec::new();
+        crate::text_checks::scan_text_file(out_of_scope, &bad_doc, &mut findings);
+        assert!(
+            !findings.iter().any(|f| f.rule == "doc-minimal-markdown"),
+            "out-of-scope doc {out_of_scope} must not trigger doc-minimal-markdown: {findings:?}"
+        );
+    }
+}
+
+#[test]
+fn minimal_markdown_allows_valid_docs_inline_code_and_fences() {
+    let valid_doc = concat!(
+        "# Top Heading\n",
+        "## Section Heading\n",
+        "### Subsection Heading\n",
+        "\n",
+        "Plain paragraph with `snake_case_ident`, `*const u8`, `*mut c_void`, `a | b`, and `> quote`.\n",
+        "Double backticks ``**bold** and _italic_`` stay ignored.\n",
+        "Comparison >= 4.5:1 and intraword foo_bar_baz are allowed.\n",
+        "\n",
+        "- Dash bullet with `docs/*.md` and `cargo clippy`.\n",
+        "* Star bullet with 2 * 3 = 6 and `*ptr`.\n",
+        "  * Nested star bullet with `my_var_name`.\n",
+        "1. Numbered item with `bistre_app`.\n",
+        "\n",
+        "```markdown\n",
+        "#### Heading inside fence\n",
+        "**bold** and *italic* and _italic_ and __bold__\n",
+        "| Col A | Col B |\n",
+        "> Blockquote inside fence\n",
+        "```\n",
+        "\n",
+        "~~~\n",
+        "**bold inside tilde fence**\n",
+        "~~~\n",
+    );
+
+    for rel in [
+        "AGENTS.md",
+        "CONTRIBUTING.md",
+        "SOUL.md",
+        "docs/CI_AND_RELEASE.md",
+    ] {
+        let mut findings = Vec::new();
+        crate::text_checks::scan_text_file(rel, valid_doc, &mut findings);
+        assert!(
+            findings.is_empty(),
+            "expected valid minimal markdown in {rel} to pass, got: {findings:?}"
+        );
+    }
 }

@@ -38,21 +38,28 @@ pub(crate) fn check_schema_version(conn: &Connection) -> BistreResult<Option<u32
     Ok((v < CURRENT_SCHEMA_VERSION).then_some(v))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MigrationOutcome {
+    AlreadyCurrent,
+    FreshSeeded,
+    MigratedNonEmpty,
+}
+
 /// Initializes a fresh (`user_version = 0`) database to canonical Schema v1 in one atomic
-/// `BEGIN IMMEDIATE` transaction with `PRAGMA integrity_check` before committing `user_version = 1`.
+/// `BEGIN IMMEDIATE` transaction before committing `user_version = 1`.
 pub(crate) fn run_migrations(
     conn: &mut Connection,
     db_path: &Path,
     staged: bool,
-) -> BistreResult<bool> {
+) -> BistreResult<MigrationOutcome> {
     if check_schema_version(conn)?.is_none() {
-        return Ok(false);
+        return Ok(MigrationOutcome::AlreadyCurrent);
     }
     let _mig_lock = (!staged)
         .then(|| crate::backup::acquire_migration_lock(db_path))
         .transpose()?;
     if check_schema_version(conn)?.is_none() {
-        return Ok(false);
+        return Ok(MigrationOutcome::AlreadyCurrent);
     }
 
     let tx = durability::immediate_tx(conn)?;
@@ -60,15 +67,58 @@ pub(crate) fn run_migrations(
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .map_err(map_sqlite_err)?;
     if tx_v >= CURRENT_SCHEMA_VERSION {
-        return Ok(false);
+        return Ok(MigrationOutcome::AlreadyCurrent);
     }
     crate::fail_point_bail!("migration_between_steps");
+    let is_empty_db =
+        !query_one::<bool, _, _>(&tx, "SELECT EXISTS(SELECT 1 FROM sqlite_master)", [], |r| {
+            r.get(0)
+        })?;
+    if is_empty_db {
+        tx.pragma_update(None, "secure_delete", "OFF")
+            .map_err(map_sqlite_err)?;
+    }
     apply_batch_tx(&tx, "v0_to_v1", SCHEMA_V1_SQL)?;
-    durability::verify_db_integrity(&tx, db_path)?;
+    if is_empty_db {
+        tx.pragma_update(None, "secure_delete", "ON")
+            .map_err(map_sqlite_err)?;
+    } else {
+        durability::verify_db_integrity(&tx, db_path)?;
+    }
+    let fresh_seeded = is_empty_db && !staged;
+    if fresh_seeded {
+        seed_fresh_db_in_tx(&tx)?;
+    }
     tx.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION)
         .map_err(map_sqlite_err)?;
     tx.commit().map_err(map_sqlite_err)?;
-    Ok(true)
+    Ok(if fresh_seeded {
+        MigrationOutcome::FreshSeeded
+    } else {
+        MigrationOutcome::MigratedNonEmpty
+    })
+}
+
+/// Seeds default assistant, starter providers, and FTS5 `secure-delete = 1` in one batched SQL
+/// pass inside the initial fresh-database transaction.
+fn seed_fresh_db_in_tx(tx: &Transaction<'_>) -> BistreResult<()> {
+    const FRESH_SEED_SQL: &str = "\
+INSERT INTO providers (id, name, dialect, base_url, default_model, key_hint, is_enabled, is_builtin, use_server_state_cache, icon_slug, custom_icon_path, created_at_ms, updated_at_ms) VALUES \
+('openai', 'OpenAI', 'openai', 'https://api.openai.com/v1', '', '', 1, 1, 0, 'openai', '', 1, 1), \
+('google_gemini', 'Google Gemini', 'google_gemini', 'https://generativelanguage.googleapis.com/v1beta', '', '', 1, 1, 0, 'google_gemini', '', 2, 2), \
+('anthropic', 'Anthropic', 'anthropic', 'https://api.anthropic.com/v1', '', '', 1, 1, 0, 'anthropic', '', 3, 3), \
+('openrouter', 'OpenRouter', 'custom_openai', 'https://openrouter.ai/api/v1', '', '', 1, 1, 0, 'openrouter', '', 4, 4); \
+INSERT INTO kv_meta (key, value) VALUES ('providers_seeded_v1', '1'), ('providers_seeded_openrouter', '1'); \
+INSERT INTO nodes_fts(nodes_fts, rank) VALUES('secure-delete', 1), ('pgsz', 512), ('automerge', 2); \
+INSERT INTO nodes_fts_cjk(nodes_fts_cjk, rank) VALUES('secure-delete', 1), ('pgsz', 512), ('automerge', 2); \
+INSERT INTO memory_entries_fts(memory_entries_fts, rank) VALUES('secure-delete', 1);";
+    let now = now_unix_ms();
+    exec_cached(
+        tx,
+        "INSERT INTO assistants (id, name, role_subtitle, system_prompt, default_mode, badge_code, is_builtin, created_at_ms) VALUES (?1, 'Default', '', '', 'chat', 'DF', 1, ?2)",
+        params![DEFAULT_ASSISTANT_ID, now],
+    )?;
+    tx.execute_batch(FRESH_SEED_SQL).map_err(map_sqlite_err)
 }
 
 /// Seeds a single neutral Default assistant strictly when a fresh install has zero assistants.
@@ -141,6 +191,10 @@ pub(crate) const CREATE_SEARCH_TRIGGERS_SQL: &str = "CREATE TRIGGER IF NOT EXIST
 
 /// Unified, single-table scrubbable Schema v1 DDL.
 pub(crate) const SCHEMA_V1_SQL: &str = r#"
+CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts USING fts5(content, content='nodes', content_rowid='rowid', tokenize='unicode61 tokenchars ''_''');
+CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts_cjk USING fts5(content, content='', contentless_delete=1, tokenize='ascii', detail=none);
+CREATE VIRTUAL TABLE IF NOT EXISTS memory_entries_fts USING fts5(key, content, content='memory_entries', content_rowid='rowid', tokenize='unicode61');
+
 CREATE TABLE IF NOT EXISTS threads (
     id TEXT PRIMARY KEY,
     workspace_id TEXT NOT NULL DEFAULT '00000000-0000-7000-8000-000000000001',
@@ -159,9 +213,7 @@ CREATE TABLE IF NOT EXISTS threads (
     created_at_ms INTEGER NOT NULL,
     updated_at_ms INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_threads_workspace_updated ON threads (workspace_id, updated_at_ms DESC);
 CREATE INDEX IF NOT EXISTS idx_threads_pinned_updated ON threads (is_pinned DESC, updated_at_ms DESC);
-CREATE INDEX IF NOT EXISTS idx_threads_pinned_recent ON threads (updated_at_ms DESC) WHERE is_pinned = 1;
 CREATE INDEX IF NOT EXISTS idx_threads_ws_pinned_updated ON threads (workspace_id, is_pinned DESC, updated_at_ms DESC);
 
 CREATE TABLE IF NOT EXISTS nodes (
@@ -180,7 +232,6 @@ CREATE TABLE IF NOT EXISTS nodes (
 );
 CREATE INDEX IF NOT EXISTS idx_nodes_thread_parent ON nodes (thread_id, parent_id);
 CREATE INDEX IF NOT EXISTS idx_nodes_thread_rowid ON nodes (thread_id, rowid);
-CREATE INDEX IF NOT EXISTS idx_nodes_parent ON nodes (parent_id);
 CREATE INDEX IF NOT EXISTS idx_nodes_thread_kind ON nodes (thread_id, kind, created_at_ms ASC);
 CREATE INDEX IF NOT EXISTS idx_nodes_created_at ON nodes (created_at_ms);
 CREATE INDEX IF NOT EXISTS idx_nodes_role_created_at ON nodes (role, created_at_ms);
@@ -522,15 +573,10 @@ CREATE TABLE IF NOT EXISTS prompt_templates (
 CREATE INDEX IF NOT EXISTS idx_prompt_templates_scope_updated ON prompt_templates (scope, is_hidden, updated_at_ms DESC);
 CREATE INDEX IF NOT EXISTS idx_prompt_templates_usage ON prompt_templates (scope, usage_count DESC, updated_at_ms DESC);
 
-CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts USING fts5(content, content='nodes', content_rowid='rowid', tokenize='unicode61');
 CREATE TRIGGER IF NOT EXISTS nodes_ai AFTER INSERT ON nodes BEGIN INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content); END;
 CREATE TRIGGER IF NOT EXISTS nodes_ad AFTER DELETE ON nodes BEGIN INSERT INTO nodes_fts(nodes_fts, rowid, content) VALUES('delete', old.rowid, old.content); END;
 CREATE TRIGGER IF NOT EXISTS nodes_au AFTER UPDATE OF content ON nodes WHEN OLD.content IS NOT NEW.content BEGIN INSERT INTO nodes_fts(nodes_fts, rowid, content) VALUES('delete', old.rowid, old.content); INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content); END;
-
-CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts_cjk USING fts5(content, tokenize='unicode61');
 CREATE TRIGGER IF NOT EXISTS nodes_cjk_ad AFTER DELETE ON nodes BEGIN DELETE FROM nodes_fts_cjk WHERE rowid = old.rowid; END;
-
-CREATE VIRTUAL TABLE IF NOT EXISTS memory_entries_fts USING fts5(key, content, content='memory_entries', content_rowid='rowid', tokenize='unicode61');
 CREATE TRIGGER IF NOT EXISTS memory_entries_ai AFTER INSERT ON memory_entries BEGIN INSERT INTO memory_entries_fts(rowid, key, content) VALUES (new.rowid, new.key, new.content); END;
 CREATE TRIGGER IF NOT EXISTS memory_entries_ad AFTER DELETE ON memory_entries BEGIN INSERT INTO memory_entries_fts(memory_entries_fts, rowid, key, content) VALUES('delete', old.rowid, old.key, old.content); END;
 CREATE TRIGGER IF NOT EXISTS memory_entries_au AFTER UPDATE OF key, content ON memory_entries WHEN OLD.key IS NOT NEW.key OR OLD.content IS NOT NEW.content BEGIN INSERT INTO memory_entries_fts(memory_entries_fts, rowid, key, content) VALUES('delete', old.rowid, old.key, old.content); INSERT INTO memory_entries_fts(rowid, key, content) VALUES (new.rowid, new.key, new.content); END;

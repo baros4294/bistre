@@ -163,12 +163,65 @@ pub struct BackgroundTaskRecord {
 }
 
 /// Monotonically ordered persisted event envelope enabling lossless IPC / FGS resume (`resume_after_cursor`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CursorEventRecord {
     pub cursor: u64,
     pub thread_id: Option<String>,
-    pub event: EngineEvent,
+    pub event: Box<serde_json::value::RawValue>,
     pub created_at_ms: i64,
+}
+
+impl PartialEq for CursorEventRecord {
+    fn eq(&self, other: &Self) -> bool {
+        self.cursor == other.cursor
+            && self.thread_id == other.thread_id
+            && self.event.get() == other.event.get()
+            && self.created_at_ms == other.created_at_ms
+    }
+}
+
+impl Eq for CursorEventRecord {}
+
+#[derive(Deserialize)]
+struct EventKindTag<'a> {
+    #[serde(default, borrow)]
+    kind: Option<std::borrow::Cow<'a, str>>,
+}
+
+impl CursorEventRecord {
+    /// Serializes `event` into a raw JSON envelope without deserializing it back.
+    pub fn from_event(
+        cursor: u64,
+        thread_id: Option<String>,
+        event: &EngineEvent,
+        created_at_ms: i64,
+    ) -> crate::BistreResult<Self> {
+        let raw = serde_json::value::to_raw_value(event).map_err(|_| {
+            BistreError::with_detail(DiagnosticKey::InternalError, "event_serialize")
+        })?;
+        Ok(Self {
+            cursor,
+            thread_id,
+            event: raw,
+            created_at_ms,
+        })
+    }
+
+    /// Extracts the top-level `"kind"` discriminator from the raw JSON event payload.
+    #[must_use]
+    pub fn event_kind(&self) -> Option<std::borrow::Cow<'_, str>> {
+        match serde_json::from_str::<EventKindTag<'_>>(self.event.get()) {
+            Ok(tag) => tag.kind,
+            Err(_) => None,
+        }
+    }
+
+    /// Parses the top-level `"kind"` discriminator from a JSON string, validating JSON syntax.
+    pub fn parse_event_kind(
+        raw_json: &str,
+    ) -> Result<Option<std::borrow::Cow<'_, str>>, serde_json::Error> {
+        serde_json::from_str::<EventKindTag<'_>>(raw_json).map(|tag| tag.kind)
+    }
 }
 
 /// Event-stream cursor paired with a monotonic epoch (`daemon_epoch + storage_epoch`).
@@ -182,8 +235,9 @@ pub struct EventStreamCursor {
 }
 
 /// Current local IPC wire protocol version exchanged in every daemon RPC and event frame.
-/// Legacy daemons that omit this field deserialize as `0`, causing immediate fail-fast mismatch handling.
-pub const IPC_PROTOCOL_VERSION: u32 = 2;
+/// Version 3 uses compact binary wire framing (`bistre_protocol::binary_ipc`).
+/// Older daemons fail closed with immediate protocol mismatch handling.
+pub const IPC_PROTOCOL_VERSION: u32 = 3;
 
 /// One call from `LocalIpcEngine` to `bistre-daemon`: an `EngineClient` method by name, with its
 /// arguments as a JSON array in parameter order.
@@ -208,7 +262,8 @@ impl PartialEq for DaemonRpcRequest {
 
 impl Eq for DaemonRpcRequest {}
 
-/// The daemon's answer to one [`DaemonRpcRequest`]: the method's value, or its error.
+/// The daemon's answer to one [`DaemonRpcRequest`]: the method's value, compact binary payload,
+/// or its error.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DaemonRpcResponse {
     #[serde(default)]
@@ -217,13 +272,55 @@ pub struct DaemonRpcResponse {
     #[serde(default)]
     pub payload: Box<serde_json::value::RawValue>,
     pub error: Option<BistreError>,
+    #[serde(skip)]
+    pub binary_payload: Option<crate::BinaryRpcPayload>,
 }
 
 impl DaemonRpcResponse {
-    /// Returns the raw JSON payload string, propagating any RPC error.
+    /// Constructs a successful response carrying a raw JSON payload.
+    #[must_use]
+    pub const fn ok_json(request_id: u64, payload: Box<serde_json::value::RawValue>) -> Self {
+        Self {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            request_id,
+            payload,
+            error: None,
+            binary_payload: None,
+        }
+    }
+
+    /// Constructs a successful response carrying a typed compact binary payload.
+    #[must_use]
+    pub fn ok_binary(request_id: u64, binary_payload: crate::BinaryRpcPayload) -> Self {
+        Self {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            request_id,
+            payload: Box::default(),
+            error: None,
+            binary_payload: Some(binary_payload),
+        }
+    }
+
+    /// Constructs an error response carrying a typed [`BistreError`].
+    #[must_use]
+    pub fn from_error(request_id: u64, error: BistreError) -> Self {
+        Self {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            request_id,
+            payload: Box::default(),
+            error: Some(error),
+            binary_payload: None,
+        }
+    }
+
+    /// Returns the raw JSON payload string, serializing binary payloads on demand and propagating
+    /// any RPC error.
     pub fn into_payload_json(self) -> crate::BistreResult<String> {
         if let Some(err) = self.error {
             return Err(err);
+        }
+        if let Some(bin) = self.binary_payload {
+            return bin.to_json_string();
         }
         Ok(self.payload.get().to_owned())
     }
@@ -235,6 +332,7 @@ impl PartialEq for DaemonRpcResponse {
             && self.request_id == other.request_id
             && self.payload.get() == other.payload.get()
             && self.error == other.error
+            && self.binary_payload == other.binary_payload
     }
 }
 
@@ -267,7 +365,7 @@ pub struct SequencedEngineEvent {
 }
 
 /// Batched event union streamed from Rust core to UI / IPC subscribers.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum EngineEvent {
     RunStarted {
@@ -411,11 +509,160 @@ pub enum EngineEvent {
         domain: String,
     },
     /// Forward-compatible fallback for unrecognized event variants from a newer release.
-    #[serde(other)]
     Unknown,
 }
 
+crate::impl_tagged_deserialize!(
+    EngineEvent,
+    tag = "kind",
+    unknown = Unknown,
+    variants = {
+        RunStarted => "run_started" { thread_id: String, node_id: String },
+        DeltaBatch => "delta_batch" { thread_id: String, chunks: Vec<StreamChunk> },
+        ThinkingDelta => "thinking_delta" { thread_id: String, node_id: String, delta: String },
+        RunFinished => "run_finished" {
+            thread_id: String,
+            node_id: String,
+            cancelled: bool,
+            #[default]
+            failed: bool,
+        },
+        RunStateChanged => "run_state_changed" { run: AgentRunRecord },
+        ToolApprovalRequested => "tool_approval_requested" {
+            thread_id: String,
+            run_id: String,
+            call_id: String,
+            tool_name: String,
+            arguments_json: String,
+            risk_tier: ToolRiskTier,
+            #[default]
+            allowlist_prefix: Option<String>,
+        },
+        ToolExecutionUpdated => "tool_execution_updated" {
+            thread_id: String,
+            run_id: String,
+            call_id: String,
+            tool_name: String,
+            #[default]
+            arguments_json: String,
+            risk_tier: ToolRiskTier,
+            status: String,
+            summary: String,
+            output_text: String,
+            #[default]
+            diff_text: Option<String>,
+            #[default]
+            checkpoint_id: Option<String>,
+            duration_ms: i64,
+        },
+        SteeringQueueChanged => "steering_queue_changed" { thread_id: String, pending_count: u32 },
+        PowerStatusChanged => "power_status_changed" { status: PowerGuardStatus },
+        NodeCommitted => "node_committed" { node: NodeRecord },
+        DraftSaved => "draft_saved" { thread_id: String, updated_at_ms: i64 },
+        DiagnosticRaised => "diagnostic_raised" {
+            key: DiagnosticKey,
+            #[default]
+            detail_code: Option<String>,
+        },
+        LiveVoiceState => "live_voice_state" {
+            session_id: String,
+            state: String,
+            #[default]
+            detail: Option<String>,
+        },
+        LiveVoiceTranscript => "live_voice_transcript" {
+            session_id: String,
+            role: String,
+            text: String,
+            is_final: bool,
+        },
+        LiveVoiceAudio => "live_voice_audio" { session_id: String, wav_base64: String },
+        HostActionRequested => "host_action_requested" {
+            request_id: String,
+            thread_id: String,
+            run_id: String,
+            action_json: String,
+        },
+        UpdateDownloadProgress => "update_download_progress" {
+            version: String,
+            downloaded_bytes: u64,
+            total_bytes: u64,
+            phase: String,
+        },
+        BackgroundTaskUpdated => "background_task_updated" { task: BackgroundTaskRecord },
+        GoalUpdated => "goal_updated" {
+            thread_id: String,
+            objective: String,
+            status: GoalStatus,
+            completed: bool,
+            summary: String,
+            verification: String,
+            check_count: u32,
+            max_checks: u32,
+        },
+        WindowActionRequested => "window_action_requested" {
+            action: String,
+            #[default]
+            activation_token: Option<String>,
+        },
+        EventStreamRestored => "event_stream_restored",
+        SubagentTranscriptUpdated => "subagent_transcript_updated" {
+            thread_id: String,
+            parent_run_id: String,
+            sub_run_id: String,
+            role: crate::NodeRole,
+            content: String,
+            step_index: u32,
+        },
+        SubagentMailboxUpdated => "subagent_mailbox_updated" {
+            thread_id: String,
+            sub_run_id: String,
+            seq: i64,
+            sender: String,
+            delivery_mode: String,
+            consumed: bool,
+        },
+        ContextStateInvalidated => "context_state_invalidated" {
+            #[default]
+            thread_id: Option<String>,
+            domain: String,
+        },
+    }
+);
+
 impl EngineEvent {
+    /// Returns `true` for every recognized `snake_case` wire `"kind"` tag (excluding `Unknown`).
+    #[must_use]
+    pub fn is_known_kind(kind: &str) -> bool {
+        matches!(
+            kind,
+            "run_started"
+                | "delta_batch"
+                | "thinking_delta"
+                | "run_finished"
+                | "run_state_changed"
+                | "tool_approval_requested"
+                | "tool_execution_updated"
+                | "steering_queue_changed"
+                | "power_status_changed"
+                | "node_committed"
+                | "draft_saved"
+                | "diagnostic_raised"
+                | "live_voice_state"
+                | "live_voice_transcript"
+                | "live_voice_audio"
+                | "host_action_requested"
+                | "update_download_progress"
+                | "background_task_updated"
+                | "goal_updated"
+                | "window_action_requested"
+                | "event_stream_restored"
+                | "subagent_transcript_updated"
+                | "subagent_mailbox_updated"
+                | "context_state_invalidated"
+        )
+    }
+
     /// Events whose stream is the content itself and that are never logged to `engine_events_log`:
     /// they never advance the durable cursor.
     #[must_use]

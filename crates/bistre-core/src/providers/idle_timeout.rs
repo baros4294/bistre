@@ -1,9 +1,10 @@
-//! Monotonic 3-state semantic-delta idle timeout tracker for provider SSE streams.
+//! Monotonic 4-state semantic-delta idle timeout tracker for provider SSE streams.
 //!
 //! Deadlines advance strictly from the last *semantic delta* (visible text, thinking delta,
-//! or tool-call delta), never on SSE `: ping` keepalives or non-content control frames
-//! (`message_start`, `response.created`). Supports bidirectional `InVisibleText <-> InThinking`
-//! transitions for interleaved thinking models.
+//! or tool-call delta) or bounded server-tool phase transition, never on SSE `: ping`
+//! keepalives or non-content control frames (`message_start`, `response.created`).
+//! Supports bidirectional `InVisibleText <-> InThinking` transitions for interleaved
+//! thinking models and restores the prior semantic phase after `InServerTool`.
 
 use std::time::Duration;
 
@@ -18,6 +19,8 @@ pub(crate) const IDLE_AWAITING_HIGH_EFFORT: Duration = Duration::from_secs(600);
 pub(crate) const IDLE_IN_THINKING: Duration = Duration::from_secs(240);
 /// Idle timeout while streaming visible text or tool-call arguments (120 s).
 pub(crate) const IDLE_IN_VISIBLE_TEXT: Duration = Duration::from_secs(120);
+/// Idle timeout while waiting on a provider-hosted server tool (600 s).
+pub(crate) const IDLE_IN_SERVER_TOOL: Duration = Duration::from_secs(600);
 
 /// Active semantic phase of an in-flight provider stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,17 +31,20 @@ pub(crate) enum IdlePhase {
     InThinking,
     /// Currently receiving visible text or tool-call argument deltas.
     InVisibleText,
+    /// Waiting for a provider-hosted server tool to complete.
+    InServerTool,
 }
 
 /// Monotonic deadline tracker keyed to semantic stream phases.
 #[derive(Debug, Clone)]
 pub(crate) struct StreamIdleTracker {
     phase: IdlePhase,
+    prior_phase: IdlePhase,
     awaiting_budget: Duration,
     thinking_budget: Duration,
     visible_budget: Duration,
+    server_tool_budget: Duration,
     last_semantic_at: Instant,
-    paused_at: Option<Instant>,
 }
 
 impl StreamIdleTracker {
@@ -59,15 +65,16 @@ impl StreamIdleTracker {
         };
         Self {
             phase: IdlePhase::AwaitingFirstDelta,
+            prior_phase: IdlePhase::AwaitingFirstDelta,
             awaiting_budget,
             thinking_budget: IDLE_IN_THINKING,
             visible_budget: IDLE_IN_VISIBLE_TEXT,
+            server_tool_budget: IDLE_IN_SERVER_TOOL,
             last_semantic_at: now,
-            paused_at: None,
         }
     }
 
-    /// Updates phase and server-tool pause state after processing one SSE frame.
+    /// Updates semantic phase and server-tool phase after processing one SSE frame.
     pub(crate) fn observe_frame(&mut self, state: &crate::wire_stream::StreamState, before: u64) {
         let now = Instant::now();
         if state.semantic_delta_count > before
@@ -75,49 +82,44 @@ impl StreamIdleTracker {
         {
             self.on_semantic_phase(phase, now);
         }
-        self.sync_server_tool_pause(state.server_tool_active, now);
+        self.observe_server_tool(state.has_active_server_tools(), now);
     }
 
-    /// Synchronizes pause state with `StreamState::server_tool_active`.
-    pub(crate) fn sync_server_tool_pause(&mut self, active: bool, now: Instant) {
+    /// Transitions into `InServerTool` or restores the prior semantic phase on completion.
+    pub(crate) fn observe_server_tool(&mut self, active: bool, now: Instant) {
         if active {
-            self.paused_at.get_or_insert(now);
-        } else if let Some(started) = self.paused_at.take() {
-            self.last_semantic_at += now.saturating_duration_since(started);
+            if self.phase != IdlePhase::InServerTool {
+                self.prior_phase = self.phase;
+                self.phase = IdlePhase::InServerTool;
+                self.last_semantic_at = now;
+            }
+        } else if self.phase == IdlePhase::InServerTool {
+            self.phase = self.prior_phase;
+            self.last_semantic_at = now;
         }
     }
 
-    /// Awaits a chunk future, suspending idle timeout while paused for a server-side tool.
+    /// Awaits a chunk future bounded by the current phase deadline.
     pub(crate) async fn next_chunk<T>(
         &self,
         fut: impl Future<Output = T>,
     ) -> Result<T, tokio::time::error::Elapsed> {
-        if self.paused_at.is_some() {
-            Ok(fut.await)
-        } else {
-            tokio::time::timeout_at(self.deadline(), fut).await
-        }
-    }
-
-    #[cfg(test)]
-    #[must_use]
-    pub(crate) const fn is_paused(&self) -> bool {
-        self.paused_at.is_some()
+        tokio::time::timeout_at(self.deadline(), fut).await
     }
 
     /// Records a thinking delta (supports `AwaitingFirstDelta -> InThinking` and
     /// interleaved `InVisibleText -> InThinking`).
     pub(crate) fn on_thinking_delta(&mut self, now: Instant) {
-        self.paused_at = None;
         self.phase = IdlePhase::InThinking;
+        self.prior_phase = IdlePhase::InThinking;
         self.last_semantic_at = now;
     }
 
     /// Records a visible text or tool-call argument delta (supports
     /// `AwaitingFirstDelta -> InVisibleText` and `InThinking -> InVisibleText`).
     pub(crate) fn on_visible_delta(&mut self, now: Instant) {
-        self.paused_at = None;
         self.phase = IdlePhase::InVisibleText;
+        self.prior_phase = IdlePhase::InVisibleText;
         self.last_semantic_at = now;
     }
 
@@ -126,7 +128,7 @@ impl StreamIdleTracker {
         match phase {
             IdlePhase::InThinking => self.on_thinking_delta(now),
             IdlePhase::InVisibleText => self.on_visible_delta(now),
-            IdlePhase::AwaitingFirstDelta => {}
+            IdlePhase::AwaitingFirstDelta | IdlePhase::InServerTool => {}
         }
     }
 
@@ -142,6 +144,7 @@ impl StreamIdleTracker {
             IdlePhase::AwaitingFirstDelta => self.awaiting_budget,
             IdlePhase::InThinking => self.thinking_budget,
             IdlePhase::InVisibleText => self.visible_budget,
+            IdlePhase::InServerTool => self.server_tool_budget,
         }
     }
 
@@ -155,15 +158,14 @@ impl StreamIdleTracker {
     #[cfg(test)]
     #[must_use]
     pub(crate) fn remaining(&self, now: Instant) -> Duration {
-        let effective_now = self.paused_at.unwrap_or(now);
-        self.deadline().saturating_duration_since(effective_now)
+        self.deadline().saturating_duration_since(now)
     }
 
     /// Returns `true` when `now` has reached or passed the current semantic deadline.
     #[cfg(test)]
     #[must_use]
     pub(crate) fn is_expired(&self, now: Instant) -> bool {
-        self.paused_at.is_none() && now >= self.deadline()
+        now >= self.deadline()
     }
 }
 
@@ -209,25 +211,50 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn server_tool_pause_freezes_expiration_and_resumes_budget() {
+    async fn server_tool_phase_bounds_wait() {
         let t0 = Instant::now();
         let mut tracker = StreamIdleTracker::for_effort(&ReasoningEffort::Medium, t0);
         tracker.on_visible_delta(t0);
         assert_eq!(tracker.current_budget(), IDLE_IN_VISIBLE_TEXT);
 
         let t1 = t0 + Duration::from_secs(50);
-        tracker.sync_server_tool_pause(true, t1);
-        assert!(tracker.is_paused());
+        tracker.observe_server_tool(true, t1);
+        assert_eq!(tracker.phase(), IdlePhase::InServerTool);
+        assert_eq!(tracker.current_budget(), IDLE_IN_SERVER_TOOL);
+        assert_eq!(tracker.deadline(), t1 + IDLE_IN_SERVER_TOOL);
 
-        // Long server-side tool execution exceeds the 120 s visible-text budget without expiring.
-        let t2 = t1 + Duration::from_secs(400);
-        assert!(!tracker.is_expired(t2));
-        assert_eq!(tracker.remaining(t2), Duration::from_secs(70));
+        // Repeated keepalive frames while active must not extend the server-tool deadline.
+        tracker.observe_server_tool(true, t1 + Duration::from_secs(200));
+        assert_eq!(tracker.deadline(), t1 + IDLE_IN_SERVER_TOOL);
+        assert!(!tracker.is_expired(t1 + Duration::from_secs(599)));
+        assert!(tracker.is_expired(t1 + IDLE_IN_SERVER_TOOL));
+    }
 
-        // After completion, counting resumes with the remaining 70 s.
-        tracker.sync_server_tool_pause(false, t2);
-        assert!(!tracker.is_paused());
-        assert!(!tracker.is_expired(t2 + Duration::from_secs(69)));
-        assert!(tracker.is_expired(t2 + Duration::from_secs(70)));
+    #[tokio::test(start_paused = true)]
+    async fn server_tool_restores_prior_phase() {
+        let t0 = Instant::now();
+        let mut tracker = StreamIdleTracker::for_effort(&ReasoningEffort::Medium, t0);
+        tracker.on_thinking_delta(t0);
+
+        let t1 = t0 + Duration::from_secs(30);
+        tracker.observe_server_tool(true, t1);
+        assert_eq!(tracker.phase(), IdlePhase::InServerTool);
+
+        // Non-semantic completion restores the prior semantic phase with a fresh deadline.
+        let t2 = t1 + Duration::from_secs(250);
+        tracker.observe_server_tool(false, t2);
+        assert_eq!(tracker.phase(), IdlePhase::InThinking);
+        assert_eq!(tracker.deadline(), t2 + IDLE_IN_THINKING);
+        assert!(!tracker.is_expired(t2 + Duration::from_secs(239)));
+        assert!(tracker.is_expired(t2 + IDLE_IN_THINKING));
+
+        // Semantic delta during InServerTool transitions directly to the new semantic phase.
+        let t3 = t2 + Duration::from_secs(10);
+        tracker.observe_server_tool(true, t3);
+        assert_eq!(tracker.phase(), IdlePhase::InServerTool);
+        let t4 = t3 + Duration::from_secs(180);
+        tracker.on_visible_delta(t4);
+        assert_eq!(tracker.phase(), IdlePhase::InVisibleText);
+        assert_eq!(tracker.deadline(), t4 + IDLE_IN_VISIBLE_TEXT);
     }
 }

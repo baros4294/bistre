@@ -27,4 +27,6 @@ mod render_projection_tests;
 pub(crate) mod run_commit;
 pub mod run_machine;
 pub(crate) use bistre_protocol::stream_stitch;
+pub(crate) mod thread_run_registry;
+pub(crate) mod thread_snapshot;
 pub(crate) mod wallet;

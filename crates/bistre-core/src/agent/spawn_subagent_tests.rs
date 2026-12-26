@@ -131,19 +131,31 @@ impl SubagentFixture {
     ) -> bistre_protocol::BistreResult<crate::tools::ToolExecutionOutput> {
         let wake = Arc::new(Notify::new());
         let services = self.engine.stream_services(&wake)?;
+        let mut minted_catalog = catalog.clone();
+        if minted_catalog.capability_token.is_none() {
+            minted_catalog.capability_token = Some(services.broker.mint_turn_capability(
+                &self.engine.storage,
+                &minted_catalog,
+                &self.thread_id,
+                &self.run_id,
+                "turn:subagent".to_owned(),
+                services.now_unix_ms(),
+            )?);
+        }
         let keys = KeyRing::new(vec![zeroize::Zeroizing::new("sk-test".to_owned())]);
         let helper = HelperContext {
             provider: &self.provider,
             keys: &keys,
             model: TEST_MODEL,
             cancel_flag,
+            approval_stop_flag: cancel_flag,
             run_policy,
             run_stepper: None,
         };
         dispatch_spawn_subagent(
             &self.engine.storage,
             &services,
-            catalog,
+            &minted_catalog,
             &helper,
             &self.engine.events_tx,
             &self.thread_id,
@@ -151,6 +163,22 @@ impl SubagentFixture {
             &json!({ "task": "apply requested change", "mode": "worker" }),
         )
         .await
+    }
+
+    fn executing_state(&self) -> crate::engine::run_machine::RunMachineState {
+        let mut state = crate::engine::run_machine::RunMachineState::new(
+            crate::engine::run_machine::RunMachineConfig {
+                run_id: self.run_id.clone(),
+                thread_id: self.thread_id.clone(),
+                kind: crate::engine::run_machine::RunKind::Primary,
+                max_steps: 12,
+                max_transport_retries: 2,
+                max_consecutive_tool_failures: 3,
+            },
+        );
+        state.phase = crate::engine::run_machine::RunPhase::ExecutingTools;
+        state.status = bistre_protocol::RunStatus::Running;
+        state
     }
 }
 
@@ -417,16 +445,25 @@ async fn approval_wait_timeout_cleans_up_pending_approval_and_restores_running()
         trust_preset: TrustPreset::Strict,
         ..AppSettings::default()
     })?;
-    let catalog = resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
+    let mut catalog = resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
     let cancel_flag = Arc::new(AtomicBool::new(false));
     let wake = Arc::new(Notify::new());
     let services = fx.engine.stream_services(&wake)?;
+    catalog.capability_token = Some(services.broker.mint_turn_capability(
+        &fx.engine.storage,
+        &catalog,
+        &fx.thread_id,
+        &fx.run_id,
+        "turn:subagent-approval-timeout".to_owned(),
+        services.now_unix_ms(),
+    )?);
     let keys = KeyRing::new(vec![zeroize::Zeroizing::new("sk-test".to_owned())]);
     let helper = HelperContext {
         provider: &fx.provider,
         keys: &keys,
         model: TEST_MODEL,
         cancel_flag: &cancel_flag,
+        approval_stop_flag: &cancel_flag,
         run_policy: &RunApprovalPolicy::INTERACTIVE,
         run_stepper: None,
     };
@@ -543,16 +580,25 @@ async fn subagent_shell_timeout_kills_child() -> TestResult {
         trust_preset: TrustPreset::UnchainedSandbox,
         ..AppSettings::default()
     })?;
-    let catalog = resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
+    let mut catalog = resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
     let parent_cancel = Arc::new(AtomicBool::new(false));
     let wake = Arc::new(Notify::new());
     let services = fx.engine.stream_services(&wake)?;
+    catalog.capability_token = Some(services.broker.mint_turn_capability(
+        &fx.engine.storage,
+        &catalog,
+        &fx.thread_id,
+        &fx.run_id,
+        "turn:subagent-shell-timeout".to_owned(),
+        services.now_unix_ms(),
+    )?);
     let keys = KeyRing::new(vec![zeroize::Zeroizing::new("sk-test".to_owned())]);
     let helper = HelperContext {
         provider: &fx.provider,
         keys: &keys,
         model: TEST_MODEL,
         cancel_flag: &parent_cancel,
+        approval_stop_flag: &parent_cancel,
         run_policy: &RunApprovalPolicy::INTERACTIVE,
         run_stepper: None,
     };
@@ -579,6 +625,691 @@ async fn subagent_shell_timeout_kills_child() -> TestResult {
             .await
     );
     assert_eq!(fx.engine.bg_tasks.active_task_count(), 0);
+    assert_eq!(server.finish().await.len(), 1);
+    Ok(())
+}
+
+fn spawn_stop_on_child_tool(
+    engine: Arc<crate::InProcessEngine>,
+    stop_tool: &'static str,
+) -> tokio::task::JoinHandle<bool> {
+    let mut rx = engine.subscribe_events();
+    tokio::spawn(async move {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        while let Ok(Ok(ev)) = tokio::time::timeout_at(deadline, rx.recv()).await {
+            if let EngineEvent::ToolApprovalRequested {
+                thread_id,
+                run_id,
+                call_id,
+                tool_name,
+                ..
+            } = ev
+            {
+                let decision = if tool_name == stop_tool {
+                    ToolApprovalDecision::Stop
+                } else {
+                    ToolApprovalDecision::ApproveOnce
+                };
+                let sent = engine
+                    .respond_tool_approval(thread_id, run_id, call_id, decision.into())
+                    .await;
+                if tool_name == stop_tool {
+                    return sent.is_ok_and(|ok| ok);
+                }
+            }
+        }
+        false
+    })
+}
+
+fn batch_call(
+    call_id: &str,
+    name: &str,
+    args: &serde_json::Value,
+) -> crate::replay_policy::StoredToolCall {
+    crate::replay_policy::StoredToolCall {
+        call_id: call_id.to_owned(),
+        name: name.to_owned(),
+        arguments_json: args.to_string(),
+        thought_signature: None,
+    }
+}
+
+#[tokio::test]
+async fn worker_approval_stop_halts_parent_batch() -> TestResult {
+    let server = MockServer::start(vec![
+        tool_turn(
+            "sub_stop_1",
+            "write",
+            &json!({ "path": "stopped.txt", "content": "nope\n" }),
+        ),
+        text_turn("unreachable"),
+    ])
+    .await?;
+    let fx = SubagentFixture::open(&server, None).await?;
+    fx.engine.storage.save_settings(AppSettings {
+        trust_preset: TrustPreset::Strict,
+        ..AppSettings::default()
+    })?;
+    let assistant = fx.engine.storage.append_node(
+        fx.thread_id.clone(),
+        None,
+        NodeRole::Assistant,
+        "running tools".to_owned(),
+        None,
+    )?;
+    let mut catalog = resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
+    let parent_cancel = Arc::new(AtomicBool::new(false));
+    let wake = Arc::new(Notify::new());
+    let services = fx.engine.stream_services(&wake)?;
+    catalog.capability_token = Some(services.broker.mint_turn_capability(
+        &fx.engine.storage,
+        &catalog,
+        &fx.thread_id,
+        &fx.run_id,
+        "turn:worker-approval-stop".to_owned(),
+        services.now_unix_ms(),
+    )?);
+    let keys = KeyRing::new(vec![zeroize::Zeroizing::new("sk-test".to_owned())]);
+    let approver = spawn_stop_on_child_tool(Arc::clone(&fx.engine), "write");
+    let calls = vec![
+        batch_call(
+            "parent_sub",
+            "spawn_subagent",
+            &json!({ "task": "write file", "mode": "worker" }),
+        ),
+        batch_call("parent_read", "read", &json!({ "path": "note.txt" })),
+    ];
+    let mut state = fx.executing_state();
+    let mut step_seq = 0_u32;
+    let (batch, deferred) = {
+        let stepper = crate::engine::run_machine::interpreter::LiveRunStepper::new(
+            &fx.engine.storage,
+            &fx.engine.events_tx,
+            &fx.thread_id,
+            &fx.run_id,
+            &mut state,
+        );
+        let helper = HelperContext {
+            provider: &fx.provider,
+            keys: &keys,
+            model: TEST_MODEL,
+            cancel_flag: &parent_cancel,
+            approval_stop_flag: &parent_cancel,
+            run_policy: &RunApprovalPolicy::INTERACTIVE,
+            run_stepper: Some(&stepper),
+        };
+        let batch = crate::agent_tools::execute_tool_batch(
+            &fx.engine.storage,
+            &services,
+            &fx.engine.events_tx,
+            &parent_cancel,
+            &catalog,
+            &fx.thread_id,
+            &fx.run_id,
+            &assistant.id,
+            &mut step_seq,
+            &calls,
+            &helper,
+            &RunApprovalPolicy::INTERACTIVE,
+            None,
+        )
+        .await;
+        (batch, stepper.take_deferred_finalize())
+    };
+    assert!(approver.await?);
+    assert!(parent_cancel.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(batch.cancelled);
+    assert_eq!(
+        state.phase,
+        crate::engine::run_machine::RunPhase::Finalizing
+    );
+    let Some(crate::engine::run_machine::RunEffect::FinalizeRun {
+        final_status,
+        error_key,
+        step_index,
+        total_cost,
+    }) = deferred
+    else {
+        return Err("expected deferred FinalizeRun".into());
+    };
+    assert_eq!(final_status, bistre_protocol::RunStatus::Cancelled);
+    crate::turn_context::finish_run(
+        &fx.engine.storage,
+        &fx.engine.events_tx,
+        &fx.thread_id,
+        &fx.run_id,
+        final_status,
+        error_key,
+        step_index,
+        total_cost,
+    );
+    let run = fx
+        .engine
+        .storage
+        .get_agent_run(&fx.run_id)?
+        .ok_or("missing agent run")?;
+    assert_eq!(run.status, bistre_protocol::RunStatus::Cancelled);
+    let steps = fx.engine.storage.list_run_steps(&fx.run_id)?;
+    assert_eq!(steps.len(), 1);
+    assert_eq!(
+        steps.first().map(|s| s.tool_name.as_str()),
+        Some("spawn_subagent")
+    );
+    let nodes = fx.engine.storage.list_nodes(&fx.thread_id)?;
+    let tool_nodes: Vec<&str> = nodes
+        .iter()
+        .filter(|n| n.role == NodeRole::Tool)
+        .map(|n| n.content.as_str())
+        .collect();
+    assert_eq!(tool_nodes.len(), 2);
+    assert!(
+        tool_nodes
+            .get(1)
+            .is_some_and(|c| c.contains("Cancelled by user before tool execution."))
+    );
+    assert!(std::fs::symlink_metadata(fx.ws.join("stopped.txt")).is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn subagent_approval_timeout_keeps_parent_running() -> TestResult {
+    let server = MockServer::start(vec![
+        tool_turn(
+            "sub_to_live",
+            "write",
+            &json!({ "path": "never_live.txt", "content": "nope\n" }),
+        ),
+        text_turn("unreachable"),
+    ])
+    .await?;
+    let fx = SubagentFixture::open(&server, None).await?;
+    fx.engine.storage.save_settings(AppSettings {
+        trust_preset: TrustPreset::Strict,
+        ..AppSettings::default()
+    })?;
+    let mut catalog = resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
+    let parent_cancel = Arc::new(AtomicBool::new(false));
+    let wake = Arc::new(Notify::new());
+    let services = fx.engine.stream_services(&wake)?;
+    catalog.capability_token = Some(services.broker.mint_turn_capability(
+        &fx.engine.storage,
+        &catalog,
+        &fx.thread_id,
+        &fx.run_id,
+        "turn:subagent-approval-timeout".to_owned(),
+        services.now_unix_ms(),
+    )?);
+    let keys = KeyRing::new(vec![zeroize::Zeroizing::new("sk-test".to_owned())]);
+    let mut state = fx.executing_state();
+    let (res, deferred) = {
+        let stepper = crate::engine::run_machine::interpreter::LiveRunStepper::new(
+            &fx.engine.storage,
+            &fx.engine.events_tx,
+            &fx.thread_id,
+            &fx.run_id,
+            &mut state,
+        );
+        let helper = HelperContext {
+            provider: &fx.provider,
+            keys: &keys,
+            model: TEST_MODEL,
+            cancel_flag: &parent_cancel,
+            approval_stop_flag: &parent_cancel,
+            run_policy: &RunApprovalPolicy::INTERACTIVE,
+            run_stepper: Some(&stepper),
+        };
+        let res = super::dispatch_spawn_subagent_with_timeout(
+            &fx.engine.storage,
+            &services,
+            &catalog,
+            &helper,
+            &fx.engine.events_tx,
+            &fx.thread_id,
+            &fx.run_id,
+            &json!({ "task": "write file", "mode": "worker" }),
+            Duration::from_millis(150),
+        )
+        .await;
+        (res, stepper.take_deferred_finalize())
+    };
+    let err = res.err().ok_or("expected subagent timeout")?;
+    assert_eq!(err.detail_code.as_deref(), Some("subagent_timeout"));
+    assert!(!parent_cancel.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(deferred.is_none());
+    assert_eq!(
+        state.phase,
+        crate::engine::run_machine::RunPhase::ExecutingTools
+    );
+    assert_eq!(state.status, bistre_protocol::RunStatus::Running);
+    assert_eq!(fx.engine.pending_tool_approvals().await?.len(), 0);
+    let run = fx
+        .engine
+        .storage
+        .get_agent_run(&fx.run_id)?
+        .ok_or("missing agent run")?;
+    assert_eq!(run.status, bistre_protocol::RunStatus::Running);
+    Ok(())
+}
+
+#[tokio::test]
+async fn subagent_capability_narrowing_blocks_widening_and_rejects_missing_parent_token()
+-> TestResult {
+    let server = MockServer::start(vec![text_turn("never called")]).await?;
+    let fx = SubagentFixture::open(&server, None).await?;
+    fx.engine.storage.save_settings(AppSettings {
+        wallet_daily_ceiling_micros: Some(MoneyMicros::from_micros(5_000)),
+        ..AppSettings::default()
+    })?;
+    let sub_dir = fx.ws.join("sub");
+    std::fs::create_dir_all(&sub_dir)?;
+    let wake = Arc::new(Notify::new());
+    let services = fx.engine.stream_services(&wake)?;
+    let mut parent_catalog =
+        resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
+    let parent_token = services.broker.mint_turn_capability(
+        &fx.engine.storage,
+        &parent_catalog,
+        &fx.thread_id,
+        &fx.run_id,
+        "turn:parent".to_owned(),
+        services.now_unix_ms(),
+    )?;
+    parent_catalog.capability_token = Some(parent_token.clone());
+
+    let allowed =
+        allowed_tools_for_subagent(SubagentMode::Explore, ThreadMode::Act, &parent_catalog);
+    let child_token = super::narrow_subagent_capability(
+        &services,
+        &parent_catalog,
+        SubagentMode::Explore,
+        "sub-1",
+        &allowed,
+        &json!({ "workspace_subpath": "sub", "max_spend_micros": 2_000 }),
+        Duration::from_secs(30),
+    )?;
+    let child_verified = services
+        .broker
+        .authority()
+        .verify(&child_token, services.now_unix_ms())?;
+    assert!(child_verified.claims().read_only);
+    assert_eq!(
+        child_verified.claims().network_hosts,
+        bistre_protocol::NetworkHostScope::DenyAll
+    );
+    assert_eq!(
+        child_verified.claims().spend_budget_micros,
+        Some(MoneyMicros::from_micros(2_000))
+    );
+    assert!(child_verified.claims().expires_at_ms <= parent_token.claims().expires_at_ms);
+    assert!(
+        child_verified
+            .check_workspace_path(&sub_dir, "a.txt")
+            .is_ok()
+    );
+    assert!(
+        child_verified
+            .check_workspace_path(&fx.ws, "root.txt")
+            .is_err()
+    );
+
+    // Attempting to escape parent workspace root or widen spend budget must fail closed.
+    let escape_err = super::narrow_subagent_capability(
+        &services,
+        &parent_catalog,
+        SubagentMode::Explore,
+        "sub-2",
+        &allowed,
+        &json!({ "workspace_subpath": "../outside" }),
+        Duration::from_secs(30),
+    );
+    assert!(escape_err.is_err());
+    let budget_err = super::narrow_subagent_capability(
+        &services,
+        &parent_catalog,
+        SubagentMode::Explore,
+        "sub-3",
+        &allowed,
+        &json!({ "max_spend_micros": 9_999 }),
+        Duration::from_secs(30),
+    );
+    assert!(budget_err.is_err());
+
+    // Missing parent capability token rejects spawn_subagent before contacting the provider.
+    let mut no_token_catalog = parent_catalog.clone();
+    no_token_catalog.capability_token = None;
+    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let keys = KeyRing::new(vec![zeroize::Zeroizing::new("sk-test".to_owned())]);
+    let helper = HelperContext {
+        provider: &fx.provider,
+        keys: &keys,
+        model: TEST_MODEL,
+        cancel_flag: &cancel_flag,
+        approval_stop_flag: &cancel_flag,
+        run_policy: &RunApprovalPolicy::INTERACTIVE,
+        run_stepper: None,
+    };
+    let err = dispatch_spawn_subagent(
+        &fx.engine.storage,
+        &services,
+        &no_token_catalog,
+        &helper,
+        &fx.engine.events_tx,
+        &fx.thread_id,
+        &fx.run_id,
+        &json!({ "task": "explore", "mode": "explore" }),
+    )
+    .await
+    .err()
+    .ok_or("expected missing capability token error")?;
+    assert_eq!(err.detail_code.as_deref(), Some("capability_token_missing"));
+    assert_eq!(server.finish().await.len(), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn dispatch_spawn_subagent_rejects_symlink_workspace_subpath_escape() -> TestResult {
+    let server = MockServer::start(vec![text_turn("never called")]).await?;
+    let fx = SubagentFixture::open(&server, None).await?;
+    let outside = tempdir()?;
+    let escape_link = fx.ws.join("escape_sub");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(outside.path(), &escape_link)?;
+    #[cfg(windows)]
+    if let Err(err) = std::os::windows::fs::symlink_dir(outside.path(), &escape_link) {
+        if err.raw_os_error() == Some(1314) {
+            return Ok(());
+        }
+        return Err(err.into());
+    }
+
+    let wake = Arc::new(Notify::new());
+    let services = fx.engine.stream_services(&wake)?;
+    let mut catalog = resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
+    catalog.capability_token = Some(services.broker.mint_turn_capability(
+        &fx.engine.storage,
+        &catalog,
+        &fx.thread_id,
+        &fx.run_id,
+        "turn:symlink-parent".to_owned(),
+        services.now_unix_ms(),
+    )?);
+    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let keys = KeyRing::new(vec![zeroize::Zeroizing::new("sk-test".to_owned())]);
+    let helper = HelperContext {
+        provider: &fx.provider,
+        keys: &keys,
+        model: TEST_MODEL,
+        cancel_flag: &cancel_flag,
+        approval_stop_flag: &cancel_flag,
+        run_policy: &RunApprovalPolicy::INTERACTIVE,
+        run_stepper: None,
+    };
+
+    let err = dispatch_spawn_subagent(
+        &fx.engine.storage,
+        &services,
+        &catalog,
+        &helper,
+        &fx.engine.events_tx,
+        &fx.thread_id,
+        &fx.run_id,
+        &json!({
+            "task": "read outside files",
+            "mode": "explore",
+            "workspace_subpath": "escape_sub"
+        }),
+    )
+    .await
+    .err()
+    .ok_or("expected symlink subpath rejection")?;
+    assert_eq!(err.key, DiagnosticKey::ToolPathDenied);
+    assert_eq!(server.finish().await.len(), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn subagent_interactive_approval_reissues_monotonically_without_widening() -> TestResult {
+    let server = MockServer::start(vec![
+        tool_turn(
+            "sub_w1",
+            "write",
+            &json!({ "path": "inside.txt", "content": "ok-once\n" }),
+        ),
+        text_turn("wrote inside"),
+        tool_turn(
+            "sub_w2",
+            "write",
+            &json!({ "path": "inside_thread.txt", "content": "ok-thread\n" }),
+        ),
+        text_turn("wrote inside thread"),
+    ])
+    .await?;
+    let fx = SubagentFixture::open(&server, None).await?;
+    let sub_dir = fx.ws.join("pkg");
+    std::fs::create_dir_all(&sub_dir)?;
+    fx.engine.storage.save_settings(AppSettings {
+        trust_preset: TrustPreset::Strict,
+        wallet_daily_ceiling_micros: Some(MoneyMicros::from_micros(50_000)),
+        ..AppSettings::default()
+    })?;
+    fx.engine
+        .set_kv_meta(
+            "agent.tool_permissions".to_owned(),
+            r#"{"edit":"ask","web_fetch":"allow"}"#.to_owned(),
+        )
+        .await?;
+
+    let wake = Arc::new(Notify::new());
+    let services = fx.engine.stream_services(&wake)?;
+    let mut parent_catalog =
+        resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
+    let now_ms = services.now_unix_ms();
+    let parent_token = services.broker.mint_turn_capability(
+        &fx.engine.storage,
+        &parent_catalog,
+        &fx.thread_id,
+        &fx.run_id,
+        "turn:parent-mono".to_owned(),
+        now_ms,
+    )?;
+    parent_catalog.capability_token = Some(parent_token);
+
+    let allowed =
+        allowed_tools_for_subagent(SubagentMode::Worker, ThreadMode::Act, &parent_catalog);
+    let child_token = super::narrow_subagent_capability(
+        &services,
+        &parent_catalog,
+        SubagentMode::Worker,
+        "sub-mono",
+        &allowed,
+        &json!({ "workspace_subpath": "pkg", "max_spend_micros": 2_000 }),
+        Duration::from_secs(30),
+    )?;
+    let child_exp = child_token.claims().expires_at_ms;
+    let child_scope = child_token.claims().tool_scope.clone();
+    let child_roots = child_token.claims().workspace_roots.clone();
+
+    services.broker.invalidate();
+    let fresh_parent = resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
+    let reissued = services.broker.reissue_approved_capability(
+        &fx.engine.storage,
+        &fresh_parent,
+        &child_token,
+        &fx.thread_id,
+        &fx.run_id,
+        "turn:approved:sub_w1".to_owned(),
+        now_ms + 500,
+    )?;
+    assert_eq!(
+        reissued.claims().network_hosts,
+        bistre_protocol::NetworkHostScope::DenyAll
+    );
+    assert_eq!(reissued.claims().tool_scope, child_scope);
+    assert_eq!(reissued.claims().expires_at_ms, child_exp);
+    assert_eq!(
+        reissued.claims().spend_budget_micros,
+        Some(MoneyMicros::from_micros(2_000))
+    );
+    assert_eq!(reissued.claims().workspace_roots, child_roots);
+
+    for (decision, file_name, expected_body) in [
+        (ToolApprovalDecision::ApproveOnce, "inside.txt", "ok-once\n"),
+        (
+            ToolApprovalDecision::ApproveForThread,
+            "inside_thread.txt",
+            "ok-thread\n",
+        ),
+    ] {
+        let mut rx = fx.engine.subscribe_events();
+        let eng = Arc::clone(&fx.engine);
+        let approver = tokio::spawn(async move {
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+            while let Ok(Ok(ev)) = tokio::time::timeout_at(deadline, rx.recv()).await {
+                if let EngineEvent::ToolApprovalRequested {
+                    thread_id,
+                    run_id,
+                    call_id,
+                    ..
+                } = ev
+                {
+                    return eng
+                        .respond_tool_approval(thread_id, run_id, call_id, decision.into())
+                        .await
+                        .is_ok_and(|ok| ok);
+                }
+            }
+            false
+        });
+        let cancel_flag = Arc::new(AtomicBool::new(false));
+        let keys = KeyRing::new(vec![zeroize::Zeroizing::new("sk-test".to_owned())]);
+        let helper = HelperContext {
+            provider: &fx.provider,
+            keys: &keys,
+            model: TEST_MODEL,
+            cancel_flag: &cancel_flag,
+            approval_stop_flag: &cancel_flag,
+            run_policy: &RunApprovalPolicy::INTERACTIVE,
+            run_stepper: None,
+        };
+        let mut fresh_parent_cat =
+            resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
+        fresh_parent_cat.capability_token = Some(services.broker.mint_turn_capability(
+            &fx.engine.storage,
+            &fresh_parent_cat,
+            &fx.thread_id,
+            &fx.run_id,
+            format!("turn:parent-{file_name}"),
+            services.now_unix_ms(),
+        )?);
+        let out = dispatch_spawn_subagent(
+            &fx.engine.storage,
+            &services,
+            &fresh_parent_cat,
+            &helper,
+            &fx.engine.events_tx,
+            &fx.thread_id,
+            &fx.run_id,
+            &json!({
+                "task": "write inside pkg",
+                "mode": "worker",
+                "workspace_subpath": "pkg",
+                "max_spend_micros": 2_000
+            }),
+        )
+        .await?;
+        assert!(approver.await?);
+        assert!(out.ok);
+        assert_eq!(
+            std::fs::read_to_string(sub_dir.join(file_name))?,
+            expected_body
+        );
+    }
+    assert_eq!(server.finish().await.len(), 4);
+    Ok(())
+}
+
+#[tokio::test]
+async fn subagent_multi_step_max_spend_micros_halts_before_second_step() -> TestResult {
+    let step1_sse = concat!(
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_s1\",",
+        "\"type\":\"function\",\"function\":{\"name\":\"read\",",
+        "\"arguments\":\"{\\\"path\\\":\\\"note.txt\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}],",
+        "\"usage\":{\"prompt_tokens\":1000,\"completion_tokens\":500}}\n\n",
+        "data: [DONE]\n\n",
+    );
+    let server = MockServer::start(vec![
+        Scripted::sse(step1_sse),
+        text_turn("step 2 must never be called"),
+    ])
+    .await?;
+    let fx = SubagentFixture::open(&server, Some("paid.test")).await?;
+    std::io::Write::write_all(
+        &mut std::fs::File::create(fx.ws.join("note.txt"))?,
+        b"hello spend cap\n",
+    )?;
+    fx.engine.pricing.publish(vec![CatalogEntry {
+        namespace: None,
+        id: TEST_MODEL.to_owned(),
+        rates: ModelRates {
+            input_per_mtok: 1_000_000,
+            output_per_mtok: 2_000_000,
+            ..ModelRates::default()
+        },
+        extras: ModelExtras::default(),
+    }]);
+    fx.engine.storage.save_settings(AppSettings {
+        trust_preset: TrustPreset::UnchainedSandbox,
+        wallet_daily_ceiling_micros: Some(MoneyMicros::from_micros(50_000)),
+        ..AppSettings::default()
+    })?;
+    let wake = Arc::new(Notify::new());
+    let services = fx.engine.stream_services(&wake)?;
+    let mut catalog = resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
+    catalog.capability_token = Some(services.broker.mint_turn_capability(
+        &fx.engine.storage,
+        &catalog,
+        &fx.thread_id,
+        &fx.run_id,
+        "turn:subagent-spend-cap".to_owned(),
+        services.now_unix_ms(),
+    )?);
+    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let keys = KeyRing::new(vec![zeroize::Zeroizing::new("sk-test".to_owned())]);
+    let helper = HelperContext {
+        provider: &fx.provider,
+        keys: &keys,
+        model: TEST_MODEL,
+        cancel_flag: &cancel_flag,
+        approval_stop_flag: &cancel_flag,
+        run_policy: &RunApprovalPolicy::INTERACTIVE,
+        run_stepper: None,
+    };
+
+    // Step 1 settles at 1000 * 1 + 500 * 2 = 2000 micros; step 2 preflight pushes cumulative > 2010.
+    let err = dispatch_spawn_subagent(
+        &fx.engine.storage,
+        &services,
+        &catalog,
+        &helper,
+        &fx.engine.events_tx,
+        &fx.thread_id,
+        &fx.run_id,
+        &json!({
+            "task": "read note.txt and summarize",
+            "mode": "explore",
+            "max_steps": 4,
+            "max_spend_micros": 2_010
+        }),
+    )
+    .await
+    .err()
+    .ok_or("expected WalletCeilingExceeded before step 2")?;
+    assert_eq!(err.key, DiagnosticKey::WalletCeilingExceeded);
+    assert_eq!(
+        err.detail_code.as_deref(),
+        Some("capability_budget_exceeded")
+    );
     assert_eq!(server.finish().await.len(), 1);
     Ok(())
 }

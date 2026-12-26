@@ -352,13 +352,109 @@ async fn sse_drop_resumes_last_event_id() -> TestResult {
 }
 
 #[tokio::test]
+async fn sse_mismatched_response_id_resumes_or_fails_empty() -> TestResult {
+    let resume_mock = MockServer::start(vec![
+        modern_discover(),
+        Scripted::sse("id: evt-77\ndata: {\"jsonrpc\":\"2.0\",\"id\":999,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"wrong-id\"}]}}\n\n"),
+        Scripted::sse("id: evt-78\ndata: {\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"matched-after-resume\"}]}}\n\n"),
+    ])
+    .await?;
+    let resume_cfg = http_server("sse-mismatch-resume", resume_mock.base());
+    let out = call_mcp_tool_rich(
+        &McpHttpTransport::new(),
+        &resume_cfg,
+        None,
+        "stream",
+        &json!({}),
+        None,
+    )
+    .await?;
+    assert_eq!(out.text, "matched-after-resume");
+    let seen = resume_mock.finish().await;
+    let resume_req = seen.get(2).ok_or("missing GET resume request")?;
+    assert_eq!(resume_req.method, "GET");
+    assert_eq!(resume_req.header("last-event-id"), Some("evt-77"));
+
+    let empty_mock = MockServer::start(vec![
+        modern_discover(),
+        Scripted::sse("data: {\"jsonrpc\":\"2.0\",\"id\":999,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"wrong-id\"}]}}\n\n"),
+    ])
+    .await?;
+    let empty_cfg = http_server("sse-mismatch-empty", empty_mock.base());
+    let err = call_mcp_tool_rich(
+        &McpHttpTransport::new(),
+        &empty_cfg,
+        None,
+        "stream",
+        &json!({}),
+        None,
+    )
+    .await
+    .err()
+    .ok_or("mismatched SSE response without Last-Event-ID must fail")?;
+    assert_eq!(err.detail_code.as_deref(), Some("mcp_sse_empty"));
+    assert_eq!(empty_mock.finish().await.len(), 2);
+    Ok(())
+}
+
+#[tokio::test]
+async fn plain_json_mismatched_or_missing_id_fails_closed() -> TestResult {
+    let wrong_id_mock = MockServer::start(vec![
+        modern_discover(),
+        Scripted::json(
+            200,
+            &json!({"jsonrpc":"2.0","id":999,"result":{"content":[{"type":"text","text":"wrong"}]}}),
+        ),
+    ])
+    .await?;
+    let wrong_cfg = http_server("json-wrong-id", wrong_id_mock.base());
+    let wrong_err = call_mcp_tool_rich(
+        &McpHttpTransport::new(),
+        &wrong_cfg,
+        None,
+        "echo",
+        &json!({}),
+        None,
+    )
+    .await
+    .err()
+    .ok_or("plain JSON response with wrong id must fail")?;
+    assert_eq!(wrong_err.detail_code.as_deref(), Some("mcp_id_mismatch"));
+    drop(wrong_id_mock.finish().await);
+
+    let missing_id_mock = MockServer::start(vec![
+        modern_discover(),
+        Scripted::json(
+            200,
+            &json!({"jsonrpc":"2.0","result":{"content":[{"type":"text","text":"missing"}]}}),
+        ),
+    ])
+    .await?;
+    let missing_cfg = http_server("json-missing-id", missing_id_mock.base());
+    let missing_err = call_mcp_tool_rich(
+        &McpHttpTransport::new(),
+        &missing_cfg,
+        None,
+        "echo",
+        &json!({}),
+        None,
+    )
+    .await
+    .err()
+    .ok_or("plain JSON response without id must fail")?;
+    assert_eq!(missing_err.detail_code.as_deref(), Some("mcp_id_mismatch"));
+    drop(missing_id_mock.finish().await);
+    Ok(())
+}
+
+#[tokio::test]
 async fn single_cancel_keeps_shared_legacy_session() -> TestResult {
     let _shared = HTTP_ERAS_TEST_LOCK.read().await;
     let init_ok = json!({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":MCP_PROTOCOL_2025}});
     let warm_ok =
-        json!({"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"warm"}]}});
+        json!({"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"warm"}]}});
     let call_ok =
-        json!({"jsonrpc":"2.0","id":4,"result":{"content":[{"type":"text","text":"still-alive"}]}});
+        json!({"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"still-alive"}]}});
     let mock = MockServer::start(vec![
         Scripted::status(404),
         Scripted::json(200, &init_ok).with_header("Mcp-Session-Id", "shared-sess-1"),

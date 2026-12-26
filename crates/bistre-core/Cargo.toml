@@ -60,19 +60,21 @@ http-body-util.workspace = true
 hyper.workspace = true
 hyper-rustls.workspace = true
 hyper-util.workspace = true
-imara-diff.workspace = true
 regex-lite.workspace = true
 rustls.workspace = true
 tokio-rustls.workspace = true
 rustls-platform-verifier.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util", "fs"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
 tower-service.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 zeroize.workspace = true
 zip.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+tokio = { workspace = true, features = ["fs"] }
 
 [dev-dependencies]
 bistre-storage = { workspace = true, features = ["test-support", "failpoints"] }
