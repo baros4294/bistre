@@ -476,17 +476,18 @@ pub(crate) const WALK_DAG_BRANCH_SQL: &str = "WITH RECURSIVE branch(id, depth) A
 
 const WALK_DAG_BRANCH_EDGES_SQL: &str = "WITH RECURSIVE branch(id, depth) AS ( SELECT id, 0 FROM nodes WHERE thread_id = ?1 AND id = ?2 AND payload_json IS NOT NULL UNION ALL SELECT e.parent_id, b.depth + 1 FROM branch b CROSS JOIN dag_edges e ON e.thread_id = ?1 AND e.child_id = b.id AND e.ord = 0 WHERE b.depth < ?3 ) SELECT e.child_id, e.parent_id FROM branch b CROSS JOIN dag_edges e ON e.thread_id = ?1 AND e.child_id = b.id ORDER BY e.child_id, e.ord ASC";
 
+pub(crate) const LIST_DAG_NODES_SQL: &str = "SELECT id, kind, payload_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND payload_json IS NOT NULL ORDER BY created_at_ms ASC, rowid ASC";
+pub(crate) const LIST_DAG_NODES_BY_KIND_SQL: &str = "SELECT id, kind, payload_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND kind = ?2 AND payload_json IS NOT NULL ORDER BY created_at_ms ASC, rowid ASC";
+
 pub(crate) fn list_dag_nodes_on(
     snap: SnapshotConn<'_>,
     thread_id: &str,
     kind: Option<NodeKind>,
 ) -> BistreResult<Vec<DagNode>> {
     let sql = if kind.is_some() {
-        const FILTERED_SQL: &str = "SELECT id, kind, payload_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND payload_json IS NOT NULL AND kind = ?2 ORDER BY created_at_ms ASC, rowid ASC";
-        FILTERED_SQL
+        LIST_DAG_NODES_BY_KIND_SQL
     } else {
-        const ALL_SQL: &str = "SELECT id, kind, payload_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND payload_json IS NOT NULL ORDER BY created_at_ms ASC, rowid ASC";
-        ALL_SQL
+        LIST_DAG_NODES_SQL
     };
     let mut stmt = snap
         .prepare_cached(sql)

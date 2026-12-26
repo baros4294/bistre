@@ -296,7 +296,7 @@ pub fn extract_from_summary_node(node: &NodeRecord) -> StageHandoffLedgers {
     let Some(handoff_val) = val.get(STAGE_HANDOFF_META_KEY) else {
         return StageHandoffLedgers::default();
     };
-    let Ok(parsed) = serde_json::from_value::<StageHandoffLedgers>(handoff_val.clone()) else {
+    let Ok(parsed) = crate::from_json_value::<StageHandoffLedgers>(handoff_val) else {
         return StageHandoffLedgers::default();
     };
     let mut normalized = StageHandoffLedgers::default();

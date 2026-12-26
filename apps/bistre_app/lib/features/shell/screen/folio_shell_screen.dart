@@ -240,17 +240,26 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     super.dispose();
   }
 
-  void _toggleSidebarAdaptive() => _isWideViewport
-      ? widget.controller.toggleSidebar()
-      : _mobileSidebarCtrl.toggle();
+  void _toggleSidebarAdaptive() {
+    if (_isWideViewport) {
+      widget.controller.toggleSidebar();
+      return;
+    }
+    widget.controller.closeSettings();
+    _mobileSidebarCtrl.toggle();
+  }
 
   void _focusSearchNextFrame() => WidgetsBinding.instance.addPostFrameCallback(
     (_) => mounted ? _searchFocus.requestFocus() : null,
   );
 
   void _openSearchAndFocus() {
-    if (!widget.controller.searchPanelOpen)
-      widget.controller.toggleSearchPanel();
+    final ctrl = widget.controller;
+    if (!ctrl.searchPanelOpen) {
+      ctrl.toggleSearchPanel();
+    } else {
+      ctrl.closeSettings();
+    }
     _focusSearchNextFrame();
   }
 
