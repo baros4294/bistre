@@ -54,6 +54,8 @@ pub(crate) async fn prefetch_parallel_reads(
 ) -> HashMap<usize, PrefetchedToolCall> {
     let out = HashMap::new();
     if calls.len() < 2
+        || services.tool_transport.is_some()
+        || services.replay_recorder.is_some()
         || catalog.policy_unreadable
         || catalog.trust_preset == TrustPreset::Off
         || catalog.trust_preset == TrustPreset::Strict
