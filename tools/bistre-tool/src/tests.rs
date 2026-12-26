@@ -1502,3 +1502,93 @@ fn orphaned_rust_file_check_accepts_reachable_and_flags_unreferenced_files() -> 
     );
     Ok(())
 }
+
+#[test]
+fn text_checks_scans_bridge_dart_files_for_em_dash_and_secrets() {
+    let em = '\u{2014}';
+    let fake_key = format!(
+        "const token = '{}{}';",
+        ["sk-", "proj-"].concat(),
+        "b".repeat(24)
+    );
+    let src = format!("// Bridge comment {em} forbidden\n{fake_key}\n");
+    let mut findings = Vec::new();
+    crate::text_checks::scan_text_file("apps/bistre_app/lib/bridge/api.dart", &src, &mut findings);
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.file == "apps/bistre_app/lib/bridge/api.dart" && f.rule == "no-em-dash"),
+        "expected no-em-dash finding in bridge/api.dart, got: {findings:?}"
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.file == "apps/bistre_app/lib/bridge/api.dart" && f.rule == "secret-leak"),
+        "expected secret-leak finding in bridge/api.dart, got: {findings:?}"
+    );
+}
+
+#[test]
+fn analysis_options_guard_catches_stale_concrete_excludes_and_allows_globs_and_existing()
+-> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_analysis_options_exclude_test")?;
+    crate::io_util::write_string(
+        &root.join("apps/bistre_app/lib/l10n/l10n_keys.g.dart"),
+        "// generated\n",
+    )?;
+    std::fs::create_dir_all(root.join("apps/bistre_app/generated_dir"))
+        .map_err(|e| e.to_string())?;
+    crate::io_util::write_string(
+        &root.join("analysis_options.yaml"),
+        concat!(
+            "analyzer:\n",
+            "  exclude:\n",
+            "    - apps/bistre_app/lib/l10n/l10n_keys.g.dart\n",
+            "    - apps/bistre_app/lib/bridge/frb_generated.dart\n",
+            "    - \"**/build/**\"\n",
+            "    - 'apps/bistre_app/lib/gen_?.dart'\n",
+            "    - apps/bistre_app/lib/[a-z].dart\n",
+            "linter:\n",
+            "  rules:\n",
+            "    - prefer_single_quotes\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join("apps/bistre_app/analysis_options.yaml"),
+        concat!(
+            "analyzer:\n",
+            "  exclude:\n",
+            "    - build/**\n",
+            "    - lib/l10n/l10n_keys.g.dart\n",
+            "    - generated_dir\n",
+            "    - lib/bridge/missing_generated.dart # stale comment\n",
+            "include: ../../analysis_options.yaml\n",
+        ),
+    )?;
+
+    let mut findings = Vec::new();
+    crate::text_checks::check_analysis_options_excludes(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(findings.len(), 2, "expected 2 findings, got: {findings:?}");
+    assert!(
+        findings.iter().any(|f| {
+            f.file == "analysis_options.yaml"
+                && f.line == 4
+                && f.rule == "analysis-options-stale-exclude"
+                && f.message
+                    .contains("apps/bistre_app/lib/bridge/frb_generated.dart")
+        }),
+        "expected stale root exclude finding, got: {findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| {
+            f.file == "apps/bistre_app/analysis_options.yaml"
+                && f.line == 6
+                && f.rule == "analysis-options-stale-exclude"
+                && f.message.contains("lib/bridge/missing_generated.dart")
+        }),
+        "expected stale app exclude finding, got: {findings:?}"
+    );
+    Ok(())
+}

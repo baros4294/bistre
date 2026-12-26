@@ -11,7 +11,7 @@ Bistre enforces static guards, lints, dependency audits, and cross-platform test
   - `cargo deny --locked check`
 - **Repository guards and FFI isolation**:
   - `cargo build --locked --release -p bistre-tool`
-  - `./target/release/bistre-tool check --with-fmt` (validates Rust AST/text hygiene, version sync, i18n, Flutter test shard registration, and doc links/`just` recipes/repo paths across `AGENTS.md`, `SOUL.md`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `THIRD_PARTY_NOTICES.md`, `docs/*.md`, and `.agents/skills/*/SKILL.md`)
+  - `./target/release/bistre-tool check --with-fmt` (validates Rust AST/text hygiene, version sync, `analysis_options.yaml` excludes, i18n, Flutter test shard registration, and doc links/`just` recipes/repo paths across `AGENTS.md`, `SOUL.md`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `THIRD_PARTY_NOTICES.md`, `docs/*.md`, and `.agents/skills/*/SKILL.md`)
   - `./target/release/bistre-tool ffi-isolation`
   - `just check`, `just i18n-check`, `just lint-rust`
 - **Rust tests**:

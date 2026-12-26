@@ -92,13 +92,13 @@ impl AstLinter<'_> {
 
 impl<'ast> Visit<'ast> for AstLinter<'_> {
     fn visit_attribute(&mut self, node: &'ast Attribute) {
-        check_attribute(self.rel, node, false, self.findings);
+        check_attribute(self.rel, node, self.findings);
         visit::visit_attribute(self, node);
     }
 
     fn visit_item_mod(&mut self, node: &'ast ItemMod) {
         for attr in &node.attrs {
-            check_attribute(self.rel, attr, false, self.findings);
+            check_attribute(self.rel, attr, self.findings);
         }
 
         let prev_scope = self.scope;
