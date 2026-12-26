@@ -363,12 +363,13 @@ class SessionStore extends ChangeNotifier {
   EngineAgentRun? activeRunForThread(String threadId) =>
       selectActiveRunForThread(agentRuns, threadId);
 
-  bool hasActiveRunForThread(String threadId) =>
-      agentRuns.any((r) => r.threadId == threadId && r.isActive);
+  bool hasActiveRunForThread(String threadId) => agentRuns.any(
+    (r) => r.threadId == threadId && r.isActive && !r.isSubagent,
+  );
 
   Set<String> activeRunThreadIds() => <String>{
     for (final r in agentRuns)
-      if (r.isActive) r.threadId,
+      if (r.isActive && !r.isSubagent) r.threadId,
   };
 
   bool isThreadActiveOrPending(String threadId, DateTime now) =>
@@ -396,7 +397,7 @@ class SessionStore extends ChangeNotifier {
     if (preserveStarted) {
       final mergedActiveThreads = <String>{
         for (final r in merged)
-          if (r.isActive) r.threadId,
+          if (r.isActive && !r.isSubagent) r.threadId,
       };
       for (final r in agentRuns) {
         if (r.isActive &&
@@ -506,7 +507,7 @@ class SessionStore extends ChangeNotifier {
     _pendingRunStarts.remove(threadId);
     agentRuns = <EngineAgentRun>[
       for (final r in agentRuns)
-        if (!(r.threadId == threadId && r.isActive)) r,
+        if (!(r.threadId == threadId && r.isActive && !r.isSubagent)) r,
     ];
     _cleanupEndedRun(threadId, now: now);
   }

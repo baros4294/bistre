@@ -42,17 +42,15 @@ List<EngineAgentRun> mergeAgentRuns(
     ..sort((a, b) => b.updatedAtMs.compareTo(a.updatedAtMs));
 }
 
-/// Selects the primary active run for [threadId], preferring non-subagent runs.
+/// Selects the newest active primary (non-subagent) run for [threadId].
 EngineAgentRun? selectActiveRunForThread(
   List<EngineAgentRun> runs,
   String threadId,
 ) {
   EngineAgentRun? best;
   for (final r in runs) {
-    if (r.threadId != threadId || !r.isActive) continue;
-    if (best == null ||
-        (best.isSubagent && !r.isSubagent) ||
-        (best.isSubagent == r.isSubagent && r.updatedAtMs > best.updatedAtMs)) {
+    if (r.threadId != threadId || !r.isActive || r.isSubagent) continue;
+    if (best == null || r.updatedAtMs > best.updatedAtMs) {
       best = r;
     }
   }

@@ -321,4 +321,47 @@ void registerEventStreamReconnectTests() {
     expect(ctrl.isThreadStreaming(thread.id), isFalse);
     expect(ctrl.hasAnyActiveRun, isFalse);
   });
+
+  test(
+    'active subagent run alone does not stream main thread or hydrate liveTurn',
+    () async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'Subagent');
+      gw.agentRuns.add(
+        EngineAgentRun(
+          id: 'sub-1',
+          threadId: thread.id,
+          parentRunId: 'run-parent',
+          subRunId: 'sub-1',
+          mode: 'worker',
+          status: 'running',
+          stepIndex: 1,
+          maxSteps: 5,
+          unattendedPolicy: 'ask',
+          lastHeartbeatMs: 2000,
+          costMicros: 0,
+          spawnDepth: 1,
+          createdAtMs: 1000,
+          updatedAtMs: 2000,
+        ),
+      );
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/test');
+      await ctrl.refreshAgentRuns();
+
+      expect(ctrl.isThreadStreaming(thread.id), isFalse);
+      expect(ctrl.liveTurn.value, isNull);
+      expect(ctrl.hasAnyActiveRun, isTrue);
+
+      ctrl.session.upsertStartedRun(thread.id, 'root-node', 3000);
+      expect(ctrl.isThreadStreaming(thread.id), isTrue);
+      ctrl.session.endLiveRun(thread.id);
+      expect(ctrl.isThreadStreaming(thread.id), isFalse);
+      expect(ctrl.session.agentRuns.any((r) => r.id == 'sub-1'), isTrue);
+    },
+  );
 }
