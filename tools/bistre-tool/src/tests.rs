@@ -1165,3 +1165,89 @@ fn doc_checks_guard_soul_and_skill_markdown_files() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn doc_checks_guard_notices_and_security_md() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_doc_notices_security_test")?;
+    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
+    crate::io_util::write_string(&root.join("docs/UI_DESIGN.md"), "# UI Design\n")?;
+    crate::io_util::write_string(
+        &root.join("THIRD_PARTY_NOTICES.md"),
+        concat!(
+            "Valid: `docs/UI_DESIGN.md` and [ui](docs/UI_DESIGN.md).\n",
+            "Broken path: `docs/DESIGN.md`.\n",
+            "Broken link: [old](docs/OLD_NOTICES.md).\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join("SECURITY.md"),
+        concat!(
+            "Valid: `docs/UI_DESIGN.md` and [ui](docs/UI_DESIGN.md).\n",
+            "Broken path: `crates/bistre-missing/src/lib.rs`.\n",
+            "Broken link: [policy](docs/MISSING_POLICY.md).\n",
+        ),
+    )?;
+
+    let collected = crate::doc_checks::collect_doc_files(&root);
+    let mut link_findings = Vec::new();
+    crate::doc_checks::check_doc_links(&root, &mut link_findings);
+    let mut ref_findings = Vec::new();
+    crate::doc_checks::check_doc_refs(&root, &mut ref_findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert!(
+        collected.iter().any(|p| p == "THIRD_PARTY_NOTICES.md"),
+        "expected THIRD_PARTY_NOTICES.md in collect_doc_files, got: {collected:?}"
+    );
+    assert!(
+        collected.iter().any(|p| p == "SECURITY.md"),
+        "expected SECURITY.md in collect_doc_files, got: {collected:?}"
+    );
+    assert_eq!(
+        link_findings.len(),
+        2,
+        "expected 2 broken link findings, got: {link_findings:?}"
+    );
+    assert!(
+        link_findings.iter().any(|f| {
+            f.file == "THIRD_PARTY_NOTICES.md"
+                && f.line == 3
+                && f.rule == "doc-link"
+                && f.message.contains("docs/OLD_NOTICES.md")
+        }),
+        "expected THIRD_PARTY_NOTICES.md doc-link finding, got: {link_findings:?}"
+    );
+    assert!(
+        link_findings.iter().any(|f| {
+            f.file == "SECURITY.md"
+                && f.line == 3
+                && f.rule == "doc-link"
+                && f.message.contains("docs/MISSING_POLICY.md")
+        }),
+        "expected SECURITY.md doc-link finding, got: {link_findings:?}"
+    );
+    assert_eq!(
+        ref_findings.len(),
+        2,
+        "expected 2 doc-path findings, got: {ref_findings:?}"
+    );
+    assert!(
+        ref_findings.iter().any(|f| {
+            f.file == "THIRD_PARTY_NOTICES.md"
+                && f.line == 2
+                && f.rule == "doc-path"
+                && f.message.contains("docs/DESIGN.md")
+        }),
+        "expected THIRD_PARTY_NOTICES.md doc-path finding, got: {ref_findings:?}"
+    );
+    assert!(
+        ref_findings.iter().any(|f| {
+            f.file == "SECURITY.md"
+                && f.line == 2
+                && f.rule == "doc-path"
+                && f.message.contains("crates/bistre-missing/src/lib.rs")
+        }),
+        "expected SECURITY.md doc-path finding, got: {ref_findings:?}"
+    );
+    Ok(())
+}
