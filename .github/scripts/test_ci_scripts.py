@@ -1026,7 +1026,7 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
         manifest_xml = (
             REPO_ROOT / "apps/bistre_app/android/app/src/main/AndroidManifest.xml"
         ).read_text(encoding="utf-8")
-        self.assertIn("ImpellerLazyShaderInitialization", manifest_xml)
+        self.assertNotIn("ImpellerLazyShaderInitialization", manifest_xml)
 
         with tempfile.TemporaryDirectory() as td:
             root = pathlib.Path(td)

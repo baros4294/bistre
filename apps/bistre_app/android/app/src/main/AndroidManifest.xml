@@ -100,11 +100,6 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
-        <!-- Defer non-Frame-1 Impeller shader compilation off the cold-start critical path
-             so Impeller OpenGLES does not compile ~45 shaders before onFlutterUiDisplayed(). -->
-        <meta-data
-            android:name="io.flutter.embedding.android.ImpellerLazyShaderInitialization"
-            android:value="true" />
     </application>
     <queries>
         <intent>

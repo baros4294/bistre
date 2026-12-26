@@ -495,9 +495,9 @@ class MainActivityTest {
             "Deprecated EnableImpeller opt-out must not be declared; keep Impeller enabled",
             metaData!!.containsKey("io.flutter.embedding.android.EnableImpeller"),
         )
-        assertTrue(
-            "ImpellerLazyShaderInitialization must be true to avoid eager pre-Frame-1 shader compilation",
-            metaData.getBoolean("io.flutter.embedding.android.ImpellerLazyShaderInitialization", false),
+        assertFalse(
+            "No-op ImpellerLazyShaderInitialization must not be declared in AndroidManifest.xml",
+            metaData.containsKey("io.flutter.embedding.android.ImpellerLazyShaderInitialization"),
         )
         assertFalse(
             "MergedPlatformUIThread must not be overridden; keep Flutter's default merged platform/UI thread",
