@@ -39,11 +39,22 @@ fn flatten_into(
     runs: &mut Vec<DisplayRun>,
     plain: &mut String,
 ) {
-    for node in inlines {
+    let mut i = 0;
+    while let Some(node) = inlines.get(i) {
         match node {
             MarkdownInline::Text { text } => {
-                plain.push_str(text);
-                push_text_with_bare_urls(text, style, runs);
+                if matches!(inlines.get(i + 1), Some(MarkdownInline::Text { .. })) {
+                    let mut combined = String::from(text.as_str());
+                    while let Some(MarkdownInline::Text { text: next }) = inlines.get(i + 1) {
+                        i += 1;
+                        combined.push_str(next);
+                    }
+                    plain.push_str(&combined);
+                    push_text_with_bare_urls(&combined, style, runs);
+                } else {
+                    plain.push_str(text);
+                    push_text_with_bare_urls(text, style, runs);
+                }
             }
             MarkdownInline::Code { code } => {
                 plain.push_str(code);
@@ -105,6 +116,7 @@ fn flatten_into(
             }
             MarkdownInline::Unknown => {}
         }
+        i += 1;
     }
 }
 
@@ -192,20 +204,30 @@ fn push_text_with_bare_urls(text: &str, style: u8, runs: &mut Vec<DisplayRun>) {
         let Some(after) = rest.get(rel_idx..) else {
             break;
         };
-        let url_len = after.find(char::is_whitespace).unwrap_or(after.len());
-        let Some(url) = after.get(..url_len) else {
+        let token_len = after.find(char::is_whitespace).unwrap_or(after.len());
+        let Some(raw_token) = after.get(..token_len) else {
             break;
         };
-        if !url.is_empty() {
+        let trimmed = trim_bare_url(raw_token);
+        if trimmed.is_empty() {
             runs.push(DisplayRun {
-                kind: DisplayRunKind::Link,
-                text: url.to_owned(),
+                kind: DisplayRunKind::Text,
+                text: raw_token.to_owned(),
                 style,
-                url: Some(url.to_owned()),
+                url: None,
                 title: None,
             });
+            rest = after.get(token_len..).unwrap_or("");
+        } else {
+            runs.push(DisplayRun {
+                kind: DisplayRunKind::Link,
+                text: trimmed.to_owned(),
+                style,
+                url: Some(trimmed.to_owned()),
+                title: None,
+            });
+            rest = after.get(trimmed.len()..).unwrap_or("");
         }
-        rest = after.get(url_len..).unwrap_or("");
     }
     if !rest.is_empty() {
         runs.push(DisplayRun {
@@ -216,6 +238,68 @@ fn push_text_with_bare_urls(text: &str, style: u8, runs: &mut Vec<DisplayRun>) {
             title: None,
         });
     }
+}
+
+/// Trims trailing sentence punctuation and unmatched closing delimiters from a
+/// bare URL candidate while preserving balanced parentheses, brackets, and
+/// braces inside the URL.
+///
+/// Returns an empty slice if trimming leaves only the `http://` or `https://`
+/// scheme with no authority/path.
+pub(super) fn trim_bare_url(candidate: &str) -> &str {
+    let mut open_paren: usize = 0;
+    let mut close_paren: usize = 0;
+    let mut open_bracket: usize = 0;
+    let mut close_bracket: usize = 0;
+    let mut open_brace: usize = 0;
+    let mut close_brace: usize = 0;
+
+    for ch in candidate.chars() {
+        match ch {
+            '(' => open_paren += 1,
+            ')' => close_paren += 1,
+            '[' => open_bracket += 1,
+            ']' => close_bracket += 1,
+            '{' => open_brace += 1,
+            '}' => close_brace += 1,
+            _ => {}
+        }
+    }
+
+    let mut end = candidate.len();
+    while let Some(last) = candidate.get(..end).and_then(|s| s.chars().next_back()) {
+        if is_trailing_sentence_punctuation(last) {
+            end -= last.len_utf8();
+        } else if last == ')' && close_paren > open_paren {
+            close_paren -= 1;
+            end -= 1;
+        } else if last == ']' && close_bracket > open_bracket {
+            close_bracket -= 1;
+            end -= 1;
+        } else if last == '}' && close_brace > open_brace {
+            close_brace -= 1;
+            end -= 1;
+        } else {
+            break;
+        }
+    }
+
+    let min_len = if candidate.starts_with("https://") {
+        8
+    } else {
+        7
+    };
+    if end <= min_len {
+        return "";
+    }
+    candidate.get(..end).unwrap_or("")
+}
+
+const fn is_trailing_sentence_punctuation(ch: char) -> bool {
+    matches!(
+        ch,
+        '.' | ',' | ':' | ';' | '!' | '?' | '"' | '\'' | '\u{201D}' | '\u{2019}'
+    )
 }
 
 fn find_http_start(text: &str) -> Option<usize> {

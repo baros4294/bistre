@@ -108,6 +108,14 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
       () =>
           buildStubThreadSnapshot(gw, c.arg(0)! as EngineThreadSnapshotRequest),
     ),
+    'unfoldBranch' => g(() {
+      final req = c.arg(0)! as EngineUnfoldBranchRequest;
+      return EngineUnfoldBranchResult(
+        threadId: req.threadId,
+        foldedBranchHead: req.foldedBranchHead,
+        foldNodeId: req.foldNodeId,
+      );
+    }),
     'applySettingMutation' => g(
       () => applyStubSettingMutation(gw, c.arg(0)! as EngineSettingMutation),
     ),
@@ -654,16 +662,20 @@ Future<EngineThreadSnapshot> buildStubThreadSnapshot(
     '0' || 'false' => false,
     _ => null,
   };
-  final renderProjection = buildStubRenderProjection(
+  final projReq = EngineRenderProjectionRequest(
+    threadId: tid,
+    selectedChildren: req.selectedChildren,
+    showThinkingCards: req.showThinkingCards,
+    showToolCards: req.showToolCards,
+    isStreaming: req.isStreaming,
+    limit: limit,
+  );
+  final renderProjection = await _peekStub<EngineRenderProjection>(
     gw,
-    EngineRenderProjectionRequest(
-      threadId: tid,
-      selectedChildren: req.selectedChildren,
-      showThinkingCards: req.showThinkingCards,
-      showToolCards: req.showToolCards,
-      isStreaming: req.isStreaming,
-      limit: limit,
-    ),
+    'getThreadRenderProjection',
+    <Object?>[projReq],
+    const <String, Object?>{},
+    buildStubRenderProjection(gw, projReq),
   );
   final query = req.searchQuery?.trim();
   final hits = query != null && query.isNotEmpty

@@ -29,6 +29,7 @@ import '../support/studio_fixtures.dart' show tapSettled;
 import '../support/test_helpers.dart';
 import 'composer_notice_fixes_test_cases.dart';
 import 'composer_notice_test_cases.dart';
+import 'composer_responsive_cases.dart';
 
 Finder _formatChip(String val) => find.descendant(
   of: find.descendant(
@@ -716,4 +717,6 @@ void main() {
       });
     },
   );
+
+  registerComposerResponsiveCases();
 }

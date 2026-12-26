@@ -52,15 +52,35 @@ pub(crate) fn node_roles_lookup_sql(id_count: usize) -> String {
     format!("SELECT id, role FROM nodes WHERE thread_id = ?1 AND id IN ({placeholders})")
 }
 
+/// Read-consistent SQLite connection borrow active inside a `BEGIN DEFERRED` read snapshot or
+/// a `rusqlite::Transaction`. Private construction ensures multi-query DAG helpers cannot be
+/// called with a raw autocommit `&Connection`.
+#[derive(Clone, Copy)]
+pub(crate) struct SnapshotConn<'a>(&'a Connection);
+
+impl<'a> SnapshotConn<'a> {
+    pub(crate) fn from_tx(tx: &'a rusqlite::Transaction<'_>) -> Self {
+        Self(tx)
+    }
+}
+
+impl std::ops::Deref for SnapshotConn<'_> {
+    type Target = Connection;
+
+    fn deref(&self) -> &Self::Target {
+        self.0
+    }
+}
+
 pub(crate) fn with_deferred_snapshot<T>(
     storage: &StorageHandle,
     label: &str,
-    f: impl FnOnce(&Connection) -> BistreResult<T>,
+    f: impl FnOnce(SnapshotConn<'_>) -> BistreResult<T>,
 ) -> BistreResult<T> {
     let conn = storage.open_reader()?;
     conn.execute_batch("BEGIN DEFERRED;")
         .map_err(map_sqlite_err)?;
-    let result = f(&conn);
+    let result = f(SnapshotConn(&conn));
     let end_sql = match (cfg!(target_os = "android"), label) {
         (true, "boot_snapshot") => "COMMIT; PRAGMA shrink_memory;",
         _ => "COMMIT;",
@@ -157,12 +177,12 @@ pub(crate) fn align_turn_boundary_on(
 }
 
 pub(crate) fn load_active_branch_folds_on(
-    conn: &Connection,
+    snap: SnapshotConn<'_>,
     thread_id: &str,
     before_node_id: Option<&str>,
     nodes: &[NodeRecord],
 ) -> BistreResult<Vec<DagNode>> {
-    let all_folds = crate::dag::list_dag_nodes_on(conn, thread_id, Some(NodeKind::BranchFold))?;
+    let all_folds = crate::dag::list_dag_nodes_on(snap, thread_id, Some(NodeKind::BranchFold))?;
     if all_folds.is_empty() {
         return Ok(Vec::new());
     }
@@ -170,7 +190,7 @@ pub(crate) fn load_active_branch_folds_on(
         all_folds.iter().map(|f| (f.id, f)).collect();
     let branch_head: Option<String> = if before_node_id.is_none() {
         crate::query_opt(
-            conn,
+            &snap,
             "SELECT active_head_node_id FROM threads WHERE id = ?1",
             [thread_id],
             |row| row.get::<_, Option<String>>(0),
@@ -184,7 +204,7 @@ pub(crate) fn load_active_branch_folds_on(
     let mut out = Vec::new();
     if let Some(ref head) = branch_head {
         let branch_ids =
-            crate::thread_queries::list_branch_node_ids_ordered_on(conn, thread_id, head)?;
+            crate::thread_queries::list_branch_node_ids_ordered_on(&snap, thread_id, head)?;
         for id in &branch_ids {
             if let Ok(nid) = bistre_protocol::NodeId::parse(id)
                 && let Some(&fold) = fold_map.get(&nid)
@@ -218,20 +238,20 @@ pub(crate) fn load_active_branch_folds_on(
 }
 
 fn load_render_projection_snapshot_on(
-    conn: &Connection,
+    snap: SnapshotConn<'_>,
     thread_id: &str,
     before_node_id: Option<&str>,
     limit: usize,
 ) -> BistreResult<RenderProjectionSnapshot> {
     let (mut nodes, mut has_earlier) =
-        crate::thread_queries::list_nodes_window_on(conn, thread_id, before_node_id, limit)?;
-    align_turn_boundary_on(conn, thread_id, &mut nodes, &mut has_earlier)?;
-    let branch_folds = load_active_branch_folds_on(conn, thread_id, before_node_id, &nodes)?;
+        crate::thread_queries::list_nodes_window_on(&snap, thread_id, before_node_id, limit)?;
+    align_turn_boundary_on(&snap, thread_id, &mut nodes, &mut has_earlier)?;
+    let branch_folds = load_active_branch_folds_on(snap, thread_id, before_node_id, &nodes)?;
     let excluded_key = format!("thread_excluded:{thread_id}");
     let context_pin_key = format!("thread_context_start:{thread_id}");
     let pinned_nodes_key = format!("thread_pinned_nodes:{thread_id}");
     let kv_rows = crate::query_all(
-        conn,
+        &snap,
         "SELECT key, value FROM kv_meta WHERE key IN (?1, ?2, ?3)",
         params![&excluded_key, &context_pin_key, &pinned_nodes_key],
         |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
@@ -315,11 +335,9 @@ impl StorageHandle {
     /// Collects live attachment relative paths and attachment-bearing node metadata JSON across
     /// the database inside a single consistent `BEGIN DEFERRED` snapshot.
     pub fn collect_live_attachment_refs(&self) -> BistreResult<LiveAttachmentRefs> {
-        with_deferred_snapshot(
-            self,
-            "live_attachment_refs",
-            collect_live_attachment_refs_on,
-        )
+        with_deferred_snapshot(self, "live_attachment_refs", |snap| {
+            collect_live_attachment_refs_on(&snap)
+        })
     }
 
     /// Loads a bounded node window plus branch folds, context exclusions, and pinned metadata
@@ -330,8 +348,8 @@ impl StorageHandle {
         before_node_id: Option<&str>,
         limit: usize,
     ) -> BistreResult<RenderProjectionSnapshot> {
-        with_deferred_snapshot(self, "render_projection", |conn| {
-            load_render_projection_snapshot_on(conn, thread_id, before_node_id, limit)
+        with_deferred_snapshot(self, "render_projection", |snap| {
+            load_render_projection_snapshot_on(snap, thread_id, before_node_id, limit)
         })
     }
 }

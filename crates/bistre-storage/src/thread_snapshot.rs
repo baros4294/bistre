@@ -18,7 +18,7 @@ use crate::bg_tasks::list_background_tasks_on;
 use crate::boot_snapshot::load_draft_on;
 use crate::grounding_queries::list_grounding_candidate_nodes_on;
 use crate::node_lookup::{
-    align_turn_boundary_on, load_active_branch_folds_on, with_deferred_snapshot,
+    SnapshotConn, align_turn_boundary_on, load_active_branch_folds_on, with_deferred_snapshot,
 };
 use crate::steering_repo::pending_steering_on;
 use crate::thread_queries::{
@@ -140,44 +140,44 @@ pub(crate) fn load_thread_kv_extras_on(
 
 pub(crate) fn load_thread_snapshot_on(
     storage: &StorageHandle,
-    conn: &Connection,
+    conn: SnapshotConn<'_>,
     req: &ThreadSnapshotRequest,
 ) -> BistreResult<StorageThreadSnapshot> {
     let tid = req.thread_id.as_str();
     let (mut nodes, mut has_earlier) =
-        list_nodes_window_on(conn, tid, None, req.node_window_limit)?;
-    align_turn_boundary_on(conn, tid, &mut nodes, &mut has_earlier)?;
+        list_nodes_window_on(&conn, tid, None, req.node_window_limit)?;
+    align_turn_boundary_on(&conn, tid, &mut nodes, &mut has_earlier)?;
     let branch_folds = load_active_branch_folds_on(conn, tid, None, &nodes)?;
     let thread_spend_micros = if has_earlier {
-        Some(thread_spend_micros_on(conn, tid)?.as_micros())
+        Some(thread_spend_micros_on(&conn, tid)?.as_micros())
     } else {
         None
     };
-    let history_rev = thread_history_rev_on(conn, tid)?;
-    let pending_steering = pending_steering_on(conn, tid, None)?;
-    let checkpoints = list_checkpoints_metadata_on(conn, tid, DEFAULT_SNAPSHOT_CHECKPOINT_LIMIT)?;
-    let draft = load_draft_on(conn, tid)?.map(|d| d.text);
-    let kv = load_thread_kv_extras_on(conn, tid)?;
-    let pinned_nodes = list_pinned_nodes_by_ids_on(conn, tid, &kv.pinned_node_ids)?;
-    let grounding_candidate_nodes = list_grounding_candidate_nodes_on(conn, tid)?;
+    let history_rev = thread_history_rev_on(&conn, tid)?;
+    let pending_steering = pending_steering_on(&conn, tid, None)?;
+    let checkpoints = list_checkpoints_metadata_on(&conn, tid, DEFAULT_SNAPSHOT_CHECKPOINT_LIMIT)?;
+    let draft = load_draft_on(&conn, tid)?.map(|d| d.text);
+    let kv = load_thread_kv_extras_on(&conn, tid)?;
+    let pinned_nodes = list_pinned_nodes_by_ids_on(&conn, tid, &kv.pinned_node_ids)?;
+    let grounding_candidate_nodes = list_grounding_candidate_nodes_on(&conn, tid)?;
     let branch_head = nodes.last().map(|n| n.id.as_str());
-    let todos = list_todos_for_branch_on(conn, tid, branch_head)?;
-    let chat_file_nodes = list_nodes_with_files_on(conn, tid, DEFAULT_SNAPSHOT_FILE_NODE_LIMIT)?;
+    let todos = list_todos_for_branch_on(&conn, tid, branch_head)?;
+    let chat_file_nodes = list_nodes_with_files_on(&conn, tid, DEFAULT_SNAPSHOT_FILE_NODE_LIMIT)?;
     let background_tasks =
-        list_background_tasks_on(conn, Some(tid), DEFAULT_SNAPSHOT_BG_TASK_LIMIT)?;
+        list_background_tasks_on(&conn, Some(tid), DEFAULT_SNAPSHOT_BG_TASK_LIMIT)?;
     let thread_summary = if req.include_thread_summary {
-        Some(list_thread_summary_on(conn, tid)?)
+        Some(list_thread_summary_on(&conn, tid)?)
     } else {
         None
     };
     let tree_outline = if req.include_tree_outline {
-        Some(list_tree_outline_on(conn, tid)?)
+        Some(list_tree_outline_on(&conn, tid)?)
     } else {
         None
     };
     let search_hits = match req.search_query.as_deref().map(str::trim) {
         Some(q) if !q.is_empty() => Some(storage.search_nodes_filtered_on(
-            conn,
+            &conn,
             q,
             Some(tid),
             DEFAULT_SNAPSHOT_SEARCH_LIMIT,

@@ -13,10 +13,10 @@ use rusqlite::Connection;
 use crate::bg_tasks::list_background_tasks_on;
 use crate::catalog_repo::{list_assistants_on, list_providers_on};
 use crate::durability::{
-    consume_clean_shutdown_sentinel, enable_fts5_secure_delete, exec_batch, harden_sqlite_sidecars,
-    map_sqlite_err, open_configured_writer, open_configured_writer_clean,
+    consume_clean_shutdown_sentinel, enable_fts5_secure_delete, harden_sqlite_sidecars,
+    map_sqlite_err, open_configured_writer_clean, open_configured_writer_with_sync,
 };
-use crate::node_lookup::{align_turn_boundary_on, load_active_branch_folds_on};
+use crate::node_lookup::{SnapshotConn, align_turn_boundary_on, load_active_branch_folds_on};
 use crate::schema::{ensure_default_assistant_if_empty, seed_builtin_providers_once};
 use crate::steering_repo::pending_steering_on;
 use crate::thread_queries::{
@@ -80,23 +80,23 @@ fn decode_boot_excluded_ids(raw: Option<&str>) -> Vec<String> {
 }
 
 fn hydrate_boot_active_thread(
-    conn: &Connection,
+    conn: SnapshotConn<'_>,
     snap: &mut BootSnapshot,
     tid: &str,
     node_window_limit: usize,
 ) -> BistreResult<()> {
-    let (mut nodes, mut has_earlier) = list_nodes_window_on(conn, tid, None, node_window_limit)?;
-    align_turn_boundary_on(conn, tid, &mut nodes, &mut has_earlier)?;
+    let (mut nodes, mut has_earlier) = list_nodes_window_on(&conn, tid, None, node_window_limit)?;
+    align_turn_boundary_on(&conn, tid, &mut nodes, &mut has_earlier)?;
     let branch_folds = load_active_branch_folds_on(conn, tid, None, &nodes)?;
     if has_earlier {
-        snap.active_thread_spend_micros = Some(thread_spend_micros_on(conn, tid)?.as_micros());
+        snap.active_thread_spend_micros = Some(thread_spend_micros_on(&conn, tid)?.as_micros());
     }
-    snap.active_history_rev = thread_history_rev_on(conn, tid)?;
-    snap.active_pending_steering = pending_steering_on(conn, tid, None)?;
+    snap.active_history_rev = thread_history_rev_on(&conn, tid)?;
+    snap.active_pending_steering = pending_steering_on(&conn, tid, None)?;
     snap.active_checkpoints =
-        list_checkpoints_metadata_on(conn, tid, DEFAULT_BOOT_CHECKPOINT_LIMIT)?;
-    snap.active_draft = load_draft_on(conn, tid)?.map(|d| d.text);
-    let kv = load_thread_kv_extras_on(conn, tid)?;
+        list_checkpoints_metadata_on(&conn, tid, DEFAULT_BOOT_CHECKPOINT_LIMIT)?;
+    snap.active_draft = load_draft_on(&conn, tid)?.map(|d| d.text);
+    let kv = load_thread_kv_extras_on(&conn, tid)?;
     let excluded = decode_boot_excluded_ids(kv.excluded_json.as_deref());
     let (show_thinking_cards, show_tool_cards) =
         boot_card_flags_from_ui_prefs(snap.ui_prefs_json.as_deref());
@@ -127,10 +127,10 @@ fn hydrate_boot_active_thread(
     };
     snap.active_render_projection = Some(project_thread_render_rows(&input));
     let branch_head = nodes.last().map(|n| n.id.as_str());
-    snap.active_pinned_nodes = list_pinned_nodes_by_ids_on(conn, tid, &kv.pinned_node_ids)?;
-    snap.active_todos = list_todos_for_branch_on(conn, tid, branch_head)?;
+    snap.active_pinned_nodes = list_pinned_nodes_by_ids_on(&conn, tid, &kv.pinned_node_ids)?;
+    snap.active_todos = list_todos_for_branch_on(&conn, tid, branch_head)?;
     snap.active_background_tasks =
-        list_background_tasks_on(conn, Some(tid), DEFAULT_BOOT_BG_TASK_LIMIT)?;
+        list_background_tasks_on(&conn, Some(tid), DEFAULT_BOOT_BG_TASK_LIMIT)?;
     snap.active_context_start_pin = kv.context_start_pin;
     snap.active_pinned_node_ids = kv.pinned_node_ids;
     snap.active_reply_prefill = kv.reply_prefill;
@@ -149,21 +149,21 @@ impl StorageHandle {
     /// On mobile targets, releases transient pager memory via `PRAGMA shrink_memory` once the
     /// read snapshot ends so temporary boot pages return to the allocator.
     pub fn load_boot_snapshot(&self, node_window_limit: usize) -> BistreResult<BootSnapshot> {
-        crate::node_lookup::with_deferred_snapshot(self, "boot_snapshot", |conn| {
-            load_boot_snapshot_in_tx(conn, node_window_limit)
+        crate::node_lookup::with_deferred_snapshot(self, "boot_snapshot", |snap| {
+            load_boot_snapshot_in_tx(snap, node_window_limit)
         })
     }
 }
 
 fn load_boot_snapshot_in_tx(
-    conn: &Connection,
+    conn: SnapshotConn<'_>,
     node_window_limit: usize,
 ) -> BistreResult<BootSnapshot> {
-    let sh = health_on(conn)?;
-    let threads = list_threads_on(conn, None)?;
-    let ui_prefs_json = match get_kv_meta_on(conn, "settings.ui_prefs")? {
+    let sh = health_on(&conn)?;
+    let threads = list_threads_on(&conn, None)?;
+    let ui_prefs_json = match get_kv_meta_on(&conn, "settings.ui_prefs")? {
         Some(v) => Some(v),
-        None => get_kv_meta_on(conn, "ui.display_prefs")?,
+        None => get_kv_meta_on(&conn, "ui.display_prefs")?,
     };
     let mut snap = BootSnapshot {
         health: AppHealthSnapshot {
@@ -177,13 +177,13 @@ fn load_boot_snapshot_in_tx(
             vault_state: bistre_protocol::VaultState::Unlocked,
             vault_detail: None,
         },
-        settings: load_settings_on(conn)?,
-        providers: list_providers_on(conn)?,
-        assistants: list_assistants_on(conn)?,
+        settings: load_settings_on(&conn)?,
+        providers: list_providers_on(&conn)?,
+        assistants: list_assistants_on(&conn)?,
         active_thread_id: threads.first().map(|t| t.id.clone()),
         threads,
         ui_prefs_json,
-        default_models_json: get_kv_meta_on(conn, "settings.default_models")?,
+        default_models_json: get_kv_meta_on(&conn, "settings.default_models")?,
         active_nodes: Vec::new(),
         active_has_earlier_nodes: false,
         active_thread_spend_micros: None,
@@ -202,7 +202,7 @@ fn load_boot_snapshot_in_tx(
         active_todos: Vec::new(),
         active_background_tasks: Vec::new(),
         active_goal_json: None,
-        event_cursor: i64::try_from(crate::harness_recovery::seed_latest_cursor(conn)?)
+        event_cursor: i64::try_from(crate::harness_recovery::seed_latest_cursor(&conn)?)
             .unwrap_or(i64::MAX),
     };
     if let Some(tid) = snap.active_thread_id.clone() {
@@ -309,7 +309,7 @@ pub(crate) struct OpenedWriter {
     pub(crate) boot_state: WriterBootState,
 }
 
-fn load_boot_readonly_meta(conn: &Connection) -> BistreResult<(bool, u64)> {
+pub(crate) fn load_boot_readonly_meta(conn: &Connection) -> BistreResult<(bool, u64)> {
     const SQL: &str = "SELECT \
         COALESCE((SELECT value FROM kv_meta WHERE key = 'search.fts_stale'), ''), \
         COALESCE((SELECT MAX(cursor) FROM engine_events_log), 0)";
@@ -347,38 +347,49 @@ pub(crate) fn open_and_init_writer(db_path: &Path, fast_sync: bool) -> BistreRes
         });
     }
     let clean_shutdown = clean_sentinel.is_some();
-    let mut conn = open_configured_writer(db_path, true)?;
-    if fast_sync {
-        exec_batch(
-            &conn,
-            "PRAGMA synchronous = OFF; PRAGMA temp_store = MEMORY;",
-        )?;
-    }
-    let initialized = crate::schema::run_migrations(&mut conn, db_path, false)?;
-    let (fts_stale, latest_cursor, boot_integrity_skipped, boot_state) = if initialized {
-        crate::run_tx(&mut conn, |tx| {
-            ensure_default_assistant_if_empty(tx)?;
-            seed_builtin_providers_once(tx)?;
-            let _fts_secure_delete = enable_fts5_secure_delete(tx)?;
-            Ok(())
-        })?;
-        harden_sqlite_sidecars(db_path);
-        (false, 0, false, WriterBootState::DirtyReady)
+    let is_fresh_file = std::fs::metadata(db_path).map_or(true, |m| m.len() == 0);
+    let mut conn = if is_fresh_file {
+        crate::durability::open_fresh_writer_pre_wal(db_path)?
     } else {
-        let skipped = !fast_sync && clean_shutdown;
-        if !fast_sync && !clean_shutdown {
-            crate::durability::verify_db_integrity(&conn, db_path)?;
+        open_configured_writer_with_sync(db_path, true, fast_sync)?
+    };
+    let outcome = crate::schema::run_migrations(&mut conn, db_path, false)?;
+    if is_fresh_file {
+        crate::durability::finalize_fresh_writer_wal(&conn, fast_sync)?;
+    }
+    let (fts_stale, latest_cursor, boot_integrity_skipped, boot_state) = match outcome {
+        crate::schema::MigrationOutcome::FreshSeeded => {
+            harden_sqlite_sidecars(db_path);
+            (false, 0, false, WriterBootState::DirtyReady)
         }
-        let (stale_flag, cursor) = load_boot_readonly_meta(&conn)?;
-        let (stale, writer_mode) = if stale_flag {
-            (
-                crate::search::rebuild_stale_search_index(&mut conn),
-                WriterBootState::DirtyReady,
-            )
-        } else {
-            (false, WriterBootState::CleanReady)
-        };
-        (stale, cursor, skipped, writer_mode)
+        crate::schema::MigrationOutcome::MigratedNonEmpty => {
+            if get_kv_meta_on(&conn, crate::KV_PROVIDERS_SEEDED_KEY)?.is_none() {
+                crate::run_tx(&mut conn, |tx| {
+                    ensure_default_assistant_if_empty(tx)?;
+                    seed_builtin_providers_once(tx)?;
+                    let _fts_secure_delete = enable_fts5_secure_delete(tx)?;
+                    Ok(())
+                })?;
+            }
+            harden_sqlite_sidecars(db_path);
+            (false, 0, false, WriterBootState::DirtyReady)
+        }
+        crate::schema::MigrationOutcome::AlreadyCurrent => {
+            let skipped = !fast_sync && clean_shutdown;
+            if !fast_sync && !clean_shutdown {
+                crate::durability::verify_db_integrity(&conn, db_path)?;
+            }
+            let (stale_flag, cursor) = load_boot_readonly_meta(&conn)?;
+            let (stale, writer_mode) = if stale_flag {
+                (
+                    crate::search::rebuild_stale_search_index(&mut conn),
+                    WriterBootState::DirtyReady,
+                )
+            } else {
+                (false, WriterBootState::CleanReady)
+            };
+            (stale, cursor, skipped, writer_mode)
+        }
     };
     Ok(OpenedWriter {
         conn,

@@ -98,16 +98,12 @@ fn hot_queries_use_indexes_bounded_vm() -> TestResult {
     seed_searchable_corpus(&storage, 12, 40)?;
     let conn = storage.open_reader()?;
 
-    let list_threads_sql = "SELECT id, workspace_id, title, mode, topic, assistant_id, is_pinned,
-        active_head_node_id, provider_id_override, model_id_override, system_prompt_override,
-        temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms
-        FROM threads ORDER BY is_pinned DESC, updated_at_ms DESC";
-    let threads_plan = explain_plan(&conn, list_threads_sql, &[])?;
+    let threads_plan = explain_plan(&conn, thread_queries::LIST_THREADS_ALL_SQL, &[])?;
     assert!(
         !has_full_table_scan(&threads_plan, "threads"),
         "list_threads scanned threads: {threads_plan:?}"
     );
-    let mut threads_stmt = conn.prepare(list_threads_sql)?;
+    let mut threads_stmt = conn.prepare(thread_queries::LIST_THREADS_ALL_SQL)?;
     let count = threads_stmt.query_map([], map_thread_row)?.count();
     assert_eq!(count, 12);
     assert_eq!(threads_stmt.get_status(StatementStatus::Sort), 0);
@@ -885,5 +881,193 @@ fn redundant_prefix_indexes_removed_and_queries_stay_indexed() -> TestResult {
         "steering_queue query missed composite index: {steer_plan:?}"
     );
     assert!(!has_full_table_scan(&steer_plan, "steering_queue"));
+    Ok(())
+}
+
+#[test]
+fn dag_threads_split_queries_use_composite_indexes() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("split_dag.sqlite"))?;
+    seed_searchable_corpus(&storage, 6, 30)?;
+    let conn = storage.open_reader()?;
+
+    let dag_kind_plan = explain_plan(
+        &conn,
+        dag::LIST_DAG_NODES_BY_KIND_SQL,
+        params!["t-plan-000", "branch_fold"],
+    )?;
+    assert!(
+        dag_kind_plan
+            .iter()
+            .any(|l| l.contains("SEARCH nodes USING INDEX idx_nodes_thread_kind"))
+            && !dag_kind_plan.iter().any(|l| l.contains("TEMP B-TREE")),
+        "filtered list_dag_nodes plan: {dag_kind_plan:?}"
+    );
+    let mut dag_stmt = conn.prepare(dag::LIST_DAG_NODES_BY_KIND_SQL)?;
+    assert_eq!(
+        dag_stmt
+            .query_map(params!["t-plan-000", "branch_fold"], |_| Ok(()))?
+            .count(),
+        0
+    );
+    assert_eq!(dag_stmt.get_status(StatementStatus::Sort), 0);
+    assert_eq!(dag_stmt.get_status(StatementStatus::FullscanStep), 0);
+
+    let dag_all_plan = explain_plan(&conn, dag::LIST_DAG_NODES_SQL, params!["t-plan-000"])?;
+    assert!(!has_full_table_scan(&dag_all_plan, "nodes"));
+
+    let ws_plan = explain_plan(
+        &conn,
+        thread_queries::LIST_THREADS_BY_WORKSPACE_SQL,
+        params![DEFAULT_WORKSPACE_ID],
+    )?;
+    assert!(
+        ws_plan
+            .iter()
+            .any(|l| l.contains("SEARCH threads USING INDEX idx_threads_ws_pinned_updated"))
+            && !ws_plan.iter().any(|l| l.contains("TEMP B-TREE")),
+        "workspace list_threads plan: {ws_plan:?}"
+    );
+    let mut ws_stmt = conn.prepare(thread_queries::LIST_THREADS_BY_WORKSPACE_SQL)?;
+    assert_eq!(
+        ws_stmt
+            .query_map(params![DEFAULT_WORKSPACE_ID], map_thread_row)?
+            .count(),
+        6
+    );
+    assert_eq!(ws_stmt.get_status(StatementStatus::Sort), 0);
+    assert_eq!(ws_stmt.get_status(StatementStatus::FullscanStep), 0);
+
+    let all_plan = explain_plan(&conn, thread_queries::LIST_THREADS_ALL_SQL, &[])?;
+    assert!(
+        all_plan
+            .iter()
+            .any(|l| l.contains("idx_threads_pinned_updated"))
+            && !all_plan.iter().any(|l| l.contains("TEMP B-TREE")),
+        "all-workspace list_threads plan: {all_plan:?}"
+    );
+    let mut all_stmt = conn.prepare(thread_queries::LIST_THREADS_ALL_SQL)?;
+    assert_eq!(all_stmt.query_map([], map_thread_row)?.count(), 6);
+    assert_eq!(all_stmt.get_status(StatementStatus::Sort), 0);
+    Ok(())
+}
+
+#[test]
+fn steering_split_queries_use_composite_indexes() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("split_steer.sqlite"))?;
+    seed_searchable_corpus(&storage, 3, 5)?;
+    let conn = storage.open_reader()?;
+
+    let lane_plan = explain_plan(
+        &conn,
+        steering_repo::PENDING_STEERING_BY_LANE_SQL,
+        params!["t-plan-000", "steer"],
+    )?;
+    assert!(
+        lane_plan.iter().any(|l| {
+            l.contains("SEARCH steering_queue USING INDEX idx_steering_queue_thread_status_lane")
+        }) && !lane_plan.iter().any(|l| l.contains("TEMP B-TREE")),
+        "lane pending_steering plan: {lane_plan:?}"
+    );
+    let mut stmt = conn.prepare(steering_repo::PENDING_STEERING_BY_LANE_SQL)?;
+    assert_eq!(
+        stmt.query_map(params!["t-plan-000", "steer"], |_| Ok(()))?
+            .count(),
+        0
+    );
+    assert_eq!(stmt.get_status(StatementStatus::Sort), 0);
+
+    let all_plan = explain_plan(
+        &conn,
+        steering_repo::PENDING_STEERING_ALL_SQL,
+        params!["t-plan-000"],
+    )?;
+    assert!(!has_full_table_scan(&all_plan, "steering_queue"));
+    drop(stmt);
+    drop(conn);
+
+    let rw = Connection::open(storage.db_path())?;
+    for (sql, args) in [
+        (
+            steering_repo::DRAIN_STEERING_BY_LANE_SQL,
+            params!["t-plan-000", "steer"],
+        ),
+        (steering_repo::DRAIN_STEERING_ALL_SQL, params!["t-plan-000"]),
+        (
+            steering_repo::TAKE_PENDING_STEERING_BY_ID_SQL,
+            params!["t-plan-000", "s-1"],
+        ),
+        (
+            steering_repo::TAKE_PENDING_STEERING_LATEST_SQL,
+            params!["t-plan-000"],
+        ),
+    ] {
+        let plan = explain_plan(&rw, sql, args)?;
+        assert!(
+            !has_full_table_scan(&plan, "steering_queue"),
+            "steering write scanned table ({sql}): {plan:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn harness_prompt_split_queries_use_indexes() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("split_hp.sqlite"))?;
+    seed_searchable_corpus(&storage, 3, 5)?;
+    let conn = storage.open_reader()?;
+
+    for (label, sql) in [
+        ("by_thread", harness::LIST_AGENT_RUNS_BY_THREAD_SQL),
+        (
+            "active_by_thread",
+            harness::LIST_AGENT_RUNS_ACTIVE_BY_THREAD_SQL,
+        ),
+    ] {
+        let plan = explain_plan(&conn, sql, params!["t-plan-000", 20_i64])?;
+        assert!(
+            plan.iter().any(|l| {
+                l.contains("SEARCH agent_runs USING INDEX idx_agent_runs_thread_updated")
+            }) && !plan.iter().any(|l| l.contains("TEMP B-TREE")),
+            "list_agent_runs({label}) plan: {plan:?}"
+        );
+        let mut stmt = conn.prepare(sql)?;
+        assert_eq!(
+            stmt.query_map(params!["t-plan-000", 20_i64], |_| Ok(()))?
+                .count(),
+            0
+        );
+        assert_eq!(stmt.get_status(StatementStatus::Sort), 0);
+    }
+
+    let all_plan = explain_plan(&conn, harness::LIST_AGENT_RUNS_ALL_SQL, params![20_i64])?;
+    assert!(
+        all_plan
+            .iter()
+            .any(|l| l.contains("idx_agent_runs_updated"))
+            && !all_plan.iter().any(|l| l.contains("TEMP B-TREE")),
+        "list_agent_runs(all) plan: {all_plan:?}"
+    );
+    let mut all_stmt = conn.prepare(harness::LIST_AGENT_RUNS_ALL_SQL)?;
+    assert_eq!(all_stmt.query_map(params![20_i64], |_| Ok(()))?.count(), 0);
+    assert_eq!(all_stmt.get_status(StatementStatus::Sort), 0);
+
+    let active_plan = explain_plan(&conn, harness::LIST_AGENT_RUNS_ACTIVE_SQL, params![20_i64])?;
+    assert!(!has_full_table_scan(&active_plan, "agent_runs"));
+
+    for sql in [
+        prompt_repo::LIST_PROMPTS_BY_SCOPE_VISIBLE_SQL,
+        prompt_repo::LIST_PROMPTS_BY_SCOPE_ALL_SQL,
+    ] {
+        let plan = explain_plan(&conn, sql, params!["user"])?;
+        assert!(
+            plan.iter()
+                .any(|l| l.contains("SEARCH prompt_templates USING INDEX idx_prompt_templates_")),
+            "scoped list_prompt_templates plan: {plan:?}"
+        );
+        assert!(!has_full_table_scan(&plan, "prompt_templates"));
+    }
     Ok(())
 }

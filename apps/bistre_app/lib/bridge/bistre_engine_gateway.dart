@@ -123,6 +123,9 @@ abstract interface class EngineThreadGateway {
   Future<EngineThreadSnapshot> loadThreadSnapshot(
     EngineThreadSnapshotRequest request,
   );
+  Future<EngineUnfoldBranchResult> unfoldBranch(
+    EngineUnfoldBranchRequest request,
+  );
   Future<List<EngineNode>> listNodesWindow({
     required String threadId,
     String? beforeNodeId,

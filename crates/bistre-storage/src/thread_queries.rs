@@ -1,4 +1,4 @@
-//! Lightweight read-only SQLite query projections, fork precomputation, and GC reference snapshots.
+//! Lightweight read-only SQLite query projections and GC reference snapshots.
 //!
 //! Covers:
 //! - Lazy workspace checkpoints (`list_checkpoints_metadata`, `get_checkpoint_blob`)
@@ -6,7 +6,6 @@
 //! - lightweight projections (`list_thread_summary`, `list_pinned_nodes`,
 //!   `list_tree_outline`, `list_nodes_window_around`)
 //! - single-snapshot live storage reference collection (`collect_live_storage_refs`)
-//! - precomputed fork plan outside `BEGIN IMMEDIATE` (`prepare_fork_plan`)
 
 use std::collections::HashSet;
 
@@ -19,7 +18,7 @@ pub use bistre_protocol::{
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 
 use crate::durability::{err_detail, map_sqlite_err, not_found};
-use crate::thread_repo::{THREAD_SELECT, map_node_row};
+use crate::thread_repo::map_node_row;
 use crate::{MAX_BRANCH_DEPTH, StorageHandle, map_thread_row};
 
 const MAX_PINNED_NODES: usize = 512;
@@ -109,7 +108,9 @@ impl StorageHandle {
     /// Reads every live storage reference across `attachments`, `nodes`, `steering_queue`, and
     /// `background_tasks` inside a single consistent SQLite read snapshot.
     pub fn collect_live_storage_refs(&self) -> BistreResult<LiveStorageRefSnapshot> {
-        crate::node_lookup::with_deferred_snapshot(self, "live_refs", collect_live_refs_in_snapshot)
+        crate::node_lookup::with_deferred_snapshot(self, "live_refs", |snap| {
+            collect_live_refs_in_snapshot(&snap)
+        })
     }
 
     /// Walks the active branch ancestry from `leaf_id` back to the root node (chronological order).
@@ -134,8 +135,8 @@ impl StorageHandle {
         thread_id: &str,
         leaf_id: &str,
     ) -> BistreResult<Vec<NodeRecord>> {
-        crate::node_lookup::with_deferred_snapshot(self, "export_branch", |conn| {
-            list_unfolded_branch_records_on(conn, thread_id, leaf_id)
+        crate::node_lookup::with_deferred_snapshot(self, "export_branch", |snap| {
+            list_unfolded_branch_records_on(&snap, thread_id, leaf_id)
         })
     }
 
@@ -156,14 +157,17 @@ impl StorageHandle {
     }
 }
 
+pub(crate) const LIST_THREADS_ALL_SQL: &str = "SELECT id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms FROM threads ORDER BY is_pinned DESC, updated_at_ms DESC";
+pub(crate) const LIST_THREADS_BY_WORKSPACE_SQL: &str = "SELECT id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms FROM threads WHERE workspace_id = ?1 ORDER BY is_pinned DESC, updated_at_ms DESC";
+
 pub(crate) fn list_threads_on(
     conn: &Connection,
     workspace_id: Option<&str>,
 ) -> BistreResult<Vec<ThreadSummary>> {
-    let sql = format!(
-        "{THREAD_SELECT} WHERE (?1 IS NULL OR workspace_id = ?1) ORDER BY is_pinned DESC, updated_at_ms DESC"
-    );
-    crate::query_all(conn, &sql, [workspace_id], map_thread_row)
+    match workspace_id {
+        Some(ws) => crate::query_all(conn, LIST_THREADS_BY_WORKSPACE_SQL, [ws], map_thread_row),
+        None => crate::query_all(conn, LIST_THREADS_ALL_SQL, [], map_thread_row),
+    }
 }
 
 pub(crate) fn list_nodes_window_on(

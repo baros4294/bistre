@@ -94,11 +94,13 @@ impl StorageHandle {
         let needle = terms.first().map_or_else(String::new, |t| t.to_lowercase());
         if !trimmed.chars().any(is_cjk_char) {
             let sq = sanitize_fts_query(&trimmed);
-            let ctx = (thread_id, filter, &[][..]);
-            match run_fts_query(conn, FtsIndex::Word, &sq, ctx, capped_limit, &needle) {
-                Ok(words) if !words.is_empty() => return Ok(words),
-                Ok(_) => {}
-                Err(e) => return self.or_scan_on_fts_corrupt(Err(e), scan),
+            if !sq.is_empty() {
+                let ctx = (thread_id, filter, &[][..]);
+                match run_fts_query(conn, FtsIndex::Word, &sq, ctx, capped_limit, &needle) {
+                    Ok(words) if !words.is_empty() => return Ok(words),
+                    Ok(_) => {}
+                    Err(e) => return self.or_scan_on_fts_corrupt(Err(e), scan),
+                }
             }
         }
         self.or_scan_on_fts_corrupt(
@@ -147,15 +149,28 @@ pub(crate) fn is_cjk_char(ch: char) -> bool {
 
 #[inline]
 pub(crate) fn is_cjk_indexable_char(ch: char) -> bool {
-    is_cjk_char(ch) && ch.is_alphanumeric()
+    matches!(
+        ch,
+        '\u{3041}'..='\u{3096}'
+            | '\u{30A1}'..='\u{30FA}'
+            | '\u{3400}'..='\u{4DBF}'
+            | '\u{4E00}'..='\u{9FFF}'
+            | '\u{AC00}'..='\u{D7AF}'
+            | '\u{F900}'..='\u{FAFF}'
+            | '\u{20000}'..='\u{2FA1F}'
+    ) || (is_cjk_char(ch) && ch.is_alphanumeric())
 }
 
 /// Extracts deduplicated CJK unigrams and adjacent bigrams from `text`, separated by spaces.
 pub(crate) fn extract_cjk_tokens(text: &str) -> String {
-    if text.is_ascii() {
+    let Some(first_non_ascii) = text.bytes().position(|b| b >= 0x80) else {
         return String::new();
-    }
-    let mut small_seen: Vec<u64> = Vec::new();
+    };
+    let Some(tail) = text.get(first_non_ascii..) else {
+        return String::new();
+    };
+    let mut small_seen = [0_u64; 64];
+    let mut small_len = 0_usize;
     let mut large_seen: Option<HashSet<u64>> = None;
     let mut out = String::new();
     let mut prev: Option<char> = None;
@@ -163,22 +178,26 @@ pub(crate) fn extract_cjk_tokens(text: &str) -> String {
         if let Some(ref mut set) = large_seen {
             return set.insert(key);
         }
-        if small_seen.contains(&key) {
+        if small_seen
+            .get(..small_len)
+            .is_some_and(|slice| slice.contains(&key))
+        {
             return false;
         }
-        if small_seen.len() < 64 {
-            small_seen.push(key);
+        if let Some(slot) = small_seen.get_mut(small_len) {
+            *slot = key;
+            small_len += 1;
             true
         } else {
-            let mut set: HashSet<u64> = small_seen.iter().copied().collect();
-            small_seen.clear();
+            let mut set: HashSet<u64> = HashSet::with_capacity(128);
+            set.extend(small_seen);
             let inserted = set.insert(key);
             large_seen = Some(set);
             inserted
         }
     };
-    for ch in text.chars() {
-        if !is_cjk_indexable_char(ch) {
+    for ch in tail.chars() {
+        if ch.is_ascii() || !is_cjk_indexable_char(ch) {
             prev = None;
             continue;
         }
@@ -440,12 +459,25 @@ pub fn strip_nul_bytes(raw: &str) -> std::borrow::Cow<'_, str> {
 }
 
 fn join_fts_tokens(raw: &str, sep: &str) -> String {
-    strip_nul_bytes(raw)
-        .split_whitespace()
-        .take(MAX_SEARCH_TERMS)
-        .map(|token| format!("\"{}\"*", token.replace('"', "\"\"")))
-        .collect::<Vec<_>>()
-        .join(sep)
+    let cleaned = strip_nul_bytes(raw);
+    let mut out = Vec::new();
+    for word in cleaned.split_whitespace() {
+        let mut parts = word
+            .split(|c: char| !c.is_alphanumeric() && c != '_')
+            .filter(|t| !t.is_empty())
+            .peekable();
+        while let Some(part) = parts.next() {
+            if parts.peek().is_none() {
+                out.push(format!("\"{part}\"*"));
+            } else {
+                out.push(format!("\"{part}\""));
+            }
+            if out.len() >= MAX_SEARCH_TERMS {
+                return out.join(sep);
+            }
+        }
+    }
+    out.join(sep)
 }
 
 /// Quotes user terms safely for FTS5 MATCH so punctuation/operators never cause SQL errors.
@@ -516,7 +548,7 @@ pub(crate) fn map_search_hit(
 fn rebuild_cjk_index_tx(tx: &Transaction<'_>) -> BistreResult<()> {
     exec_batch(
         tx,
-        "DROP TABLE IF EXISTS nodes_fts_cjk; CREATE VIRTUAL TABLE nodes_fts_cjk USING fts5(content, tokenize='unicode61');",
+        "DROP TABLE IF EXISTS nodes_fts_cjk; CREATE VIRTUAL TABLE nodes_fts_cjk USING fts5(content, content='', contentless_delete=1, tokenize='unicode61', detail=none); INSERT INTO nodes_fts_cjk(nodes_fts_cjk, rank) VALUES('secure-delete', 1), ('pgsz', 512), ('automerge', 2);",
     )?;
     let mut select = tx
         .prepare("SELECT rowid, content FROM nodes")
@@ -552,7 +584,7 @@ pub(crate) fn rebuild_stale_search_index(conn: &mut Connection) -> bool {
         exec_batch(&tx, crate::schema::DROP_SEARCH_TRIGGERS_SQL)?;
         exec_batch(
             &tx,
-            "DROP TABLE IF EXISTS nodes_fts; CREATE VIRTUAL TABLE nodes_fts USING fts5(content, content='nodes', content_rowid='rowid', tokenize='unicode61'); INSERT INTO nodes_fts(nodes_fts) VALUES('rebuild');",
+            "DROP TABLE IF EXISTS nodes_fts; CREATE VIRTUAL TABLE nodes_fts USING fts5(content, content='nodes', content_rowid='rowid', tokenize='unicode61 tokenchars ''_'''); INSERT INTO nodes_fts(nodes_fts, rank) VALUES('secure-delete', 1), ('pgsz', 512), ('automerge', 2); INSERT INTO nodes_fts(nodes_fts) VALUES('rebuild');",
         )?;
         rebuild_cjk_index_tx(&tx)?;
         exec_batch(
