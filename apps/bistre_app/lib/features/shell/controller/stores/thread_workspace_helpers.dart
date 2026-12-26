@@ -243,7 +243,7 @@ Future<void> persistWebSearchEndpoint(
     clean,
     savedToastKey: L10nKey.toastSettingsSaved,
   )) {
-    ctrl.notify(StoreMask.catalog | StoreMask.composerCatalog);
+    ctrl.notify(StoreMask.catalogComposer);
   }
 }
 
@@ -261,7 +261,7 @@ void runRefreshSkillsState(FolioControllerBase ctrl) {
       ctrl.catalog
         ..skillsState = res.$1
         ..discoveredSkills = res.$2;
-      ctrl.notify(StoreMask.catalog);
+      ctrl.notify(StoreMask.catalogComposer);
     }, onError: (Object e) => ctrl.noteNonFatal('skills_state', e)),
   );
 }
@@ -281,7 +281,7 @@ Future<void> refreshAgentWorkspace(FolioControllerBase ctrl) async {
     ctrl.catalog.cronJobs = jobs;
     ctrl.catalog.skillsState = skillsState;
     ctrl.catalog.discoveredSkills = skills;
-    ctrl.notify(StoreMask.catalog);
+    ctrl.notify(StoreMask.catalogComposer);
   } catch (e) {
     ctrl.noteNonFatal('memory_cron_skills_refresh', e);
   }
@@ -303,7 +303,7 @@ Future<void> runSetSkillEnabled(
     threadId: threadId ?? ctrl.threadStore.activeThread?.id,
   );
   ctrl.invalidateContextUsage();
-  ctrl.notify(StoreMask.catalog | StoreMask.threadCtx);
+  ctrl.notify(StoreMask.catalogComposer | StoreMask.threadCtx);
 });
 
 ToolActivityEntry? _findToolActivity(

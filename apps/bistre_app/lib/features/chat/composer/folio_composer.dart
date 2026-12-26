@@ -25,6 +25,7 @@ import 'composer_tools_control.dart';
 import 'composer_trigger_menu.dart';
 import 'draft_breakdown_debouncer.dart';
 import 'folio_composer_parts.dart';
+import 'prompt_library_ops.dart';
 import 'shared_todo_ledger_bar.dart';
 import 'thinking_control.dart' show isExplicitThinkingValue;
 
@@ -114,6 +115,7 @@ class _FolioComposerState extends State<FolioComposer> {
       unawaited(widget.controller.loadWorkspaceEntries());
     } else if (nextTrigger == '/' && _triggerPrefix != '/') {
       unawaited(widget.controller.refreshDiscoveredSkills());
+      unawaited(widget.controller.ensurePromptsLoaded());
     }
     if (nextTrigger == _triggerPrefix && nextQuery == _triggerQuery) return;
     setState(() {

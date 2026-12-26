@@ -12,6 +12,7 @@ import '../settings/settings_providers_test.dart' as s06;
 import '../settings/settings_search_focus_test.dart' as s11;
 import '../shell/pasted_attachment_privacy_test.dart' as s03;
 import '../shell/shell_mobile_nav_test.dart' as s09;
+import '../shell/shell_settings_chat_nav_test.dart' as s15;
 import 'shard_harness.dart';
 
 /// Balanced Flutter test shard 3 (14 suites, lightweight warmup first).
@@ -30,6 +31,7 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('chat/context_breakdown_skills_suite.dart', s12.main),
   ShardSuite('chat/living_folio_context_todo_test.dart', s13.main),
   ShardSuite('chat/ui_rework_part2_test.dart', s14.main),
+  ShardSuite('shell/shell_settings_chat_nav_test.dart', s15.main),
 ];
 
 void main() => runShard(shard3Suites);
