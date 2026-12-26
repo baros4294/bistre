@@ -40,7 +40,7 @@ impl TrustPreset {
 pub(crate) fn default_theme() -> String {
     "system".to_owned()
 }
-/// Messenger bubbles by default; the document/page view stays one tap away.
+/// Legacy persisted layout field retained for backward-compatible config deserialization.
 pub(crate) fn default_layout_mode() -> String {
     "bubbles".to_owned()
 }

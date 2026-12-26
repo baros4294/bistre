@@ -167,6 +167,59 @@ class FrbBistreEngineGateway
   Future<List<EngineAssistant>> listAssistants() =>
       _list('list_assistants', EngineAssistant.fromJson);
   @override
+  Future<EngineAssistant> createAssistant({
+    required String name,
+    required String roleSubtitle,
+    required String systemPrompt,
+    required String defaultMode,
+    required String badgeCode,
+  }) => _obj('create_assistant', EngineAssistant.fromJson, [
+    name,
+    roleSubtitle,
+    systemPrompt,
+    _mode(defaultMode),
+    badgeCode,
+  ]);
+  @override
+  Future<EngineAssistant> updateAssistant({
+    required String assistantId,
+    String? name,
+    String? roleSubtitle,
+    String? systemPrompt,
+    String? defaultMode,
+    String? badgeCode,
+    String? iconSlug,
+    String? defaultProviderId,
+    String? defaultModelId,
+    int? temperatureMilli,
+    bool clearTemperature = false,
+    int? maxOutputTokens,
+    bool clearMaxOutputTokens = false,
+    int? topPMilli,
+    bool clearTopP = false,
+  }) => _obj('update_assistant', EngineAssistant.fromJson, [
+    assistantId,
+    _withClearables(
+      {
+        'name': name,
+        'role_subtitle': roleSubtitle,
+        'system_prompt': systemPrompt,
+        'default_mode': defaultMode == null ? null : _mode(defaultMode),
+        'badge_code': badgeCode,
+        'icon_slug': iconSlug,
+        'default_provider_id': defaultProviderId,
+        'default_model_id': defaultModelId,
+      },
+      [
+        ('temperature_milli', clearTemperature, temperatureMilli),
+        ('max_output_tokens', clearMaxOutputTokens, maxOutputTokens),
+        ('top_p_milli', clearTopP, topPMilli),
+      ],
+    ),
+  ]);
+  @override
+  Future<void> deleteAssistant(String id) => _void('delete_assistant', [id]);
+  @override
   Future<void> backupDatabase(String destPath) =>
       _void('backup_database', [destPath]);
   @override

@@ -92,26 +92,6 @@ pub(super) fn appearance_layout_section(s: &AppSettings, u: &UiPrefsRecord) -> S
         rows: vec![
             make_row(
                 RowMeta {
-                    id: SettingId::LayoutMode,
-                    anchor: "appearance.layout",
-                    tab: a,
-                    sec,
-                    label: "settings.appearance.layout",
-                    desc: None,
-                    platform: SettingPlatform::All,
-                    verb: Some("/layout"),
-                },
-                ControlSpec::SegmentedChoice {
-                    value: s.layout_mode.clone(),
-                    choices: vec![
-                        choice("open_folio", "shell.layout.folio", Some("document")),
-                        choice("bubbles", "shell.layout.bubbles", Some("bubbles")),
-                    ],
-                    presentation: ChoicePresentation::Dropdown,
-                },
-            ),
-            make_row(
-                RowMeta {
                     id: SettingId::ChatDensity,
                     anchor: "appearance.chat_density",
                     tab: a,

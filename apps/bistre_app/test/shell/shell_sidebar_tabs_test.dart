@@ -432,21 +432,167 @@ void main() {
   );
 
   testWidgets(
-    'legacy persisted assistant sidebarTab falls back to chat and sidebar shows two tabs',
+    'persisted assistant sidebarTab restores Assistant tab and sidebar shows three tabs',
     (t) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       gw.kvMeta['settings.ui_prefs'] = '{"sidebarTab":"assistant"}';
       await withShell(t, gw: gw, (s) async {
         expect(SidebarTab.values, <SidebarTab>[
+          SidebarTab.assistant,
           SidebarTab.chat,
           SidebarTab.pinned,
         ]);
-        expect(s.controller.sidebarTab, SidebarTab.chat);
-        expect(SidebarTab.fromStorage('assistant'), SidebarTab.chat);
+        expect(s.controller.sidebarTab, SidebarTab.assistant);
+        expect(SidebarTab.fromStorage('assistant'), SidebarTab.assistant);
         expect(SidebarTab.fromStorage('pinned'), SidebarTab.pinned);
+        expect(SidebarTab.fromStorage('unknown'), SidebarTab.chat);
         expect(find.byType(FolioSidebar), findsOneWidget);
+        expect(_txt(s.t(L10nKey.sidebarTabAssistant)), findsOne);
         expect(_txt(s.t(L10nKey.sidebarTabChat)), findsOne);
         expect(_txt(s.t(L10nKey.sidebarTabPinned)), findsOne);
+        expect(
+          find.byKey(const Key('sidebar_add_assistant_btn')),
+          findsOneWidget,
+        );
+        expect(find.byType(AssistantListTile), findsWidgets);
+      });
+    },
+  );
+
+  testWidgets(
+    'Assistant tab supports create, edit, duplicate, and confirmed delete with last-assistant guard',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      await withShell(t, gw: gw, (s) async {
+        await tapSettled(t, _txt(s.t(L10nKey.sidebarTabAssistant)));
+        expect(s.controller.sidebarTab, SidebarTab.assistant);
+        expect(s.controller.assistants.length, 1);
+
+        // Create a custom assistant via the modal editor.
+        await tapSettled(t, find.byKey(const Key('sidebar_add_assistant_btn')));
+        expect(
+          find.byKey(const Key('assistant_editor_dialog')),
+          findsOneWidget,
+        );
+        await t.enterText(
+          find.descendant(
+            of: find.byKey(const Key('assistant_editor_name_input')),
+            matching: find.byType(EditableText),
+          ),
+          'Editor Bot',
+        );
+        await t.enterText(
+          find.descendant(
+            of: find.byKey(const Key('assistant_editor_subtitle_input')),
+            matching: find.byType(EditableText),
+          ),
+          'Tight prose reviewer',
+        );
+        await t.enterText(
+          find.descendant(
+            of: find.byKey(const Key('assistant_editor_prompt_input')),
+            matching: find.byType(EditableText),
+          ),
+          'Keep replies concise and concrete.',
+        );
+        await t.enterText(
+          find.descendant(
+            of: find.byKey(const Key('assistant_editor_temp_input')),
+            matching: find.byType(EditableText),
+          ),
+          '0.4',
+        );
+        await tapSettled(t, find.byKey(const Key('assistant_editor_save_btn')));
+        expect(find.byKey(const Key('assistant_editor_dialog')), findsNothing);
+        expect(s.controller.assistants.length, 2);
+        final created = s.controller.assistants.last;
+        expect((created.name, created.temperatureMilli), ('Editor Bot', 400));
+
+        // Edit the created assistant and duplicate it.
+        await tapSettled(
+          t,
+          iconButtonByLabel(
+            s.t(L10nKey.settingsAssistantsEditNamed, {'name': 'Editor Bot'}),
+          ),
+        );
+        await t.enterText(
+          find.descendant(
+            of: find.byKey(const Key('assistant_editor_name_input')),
+            matching: find.byType(EditableText),
+          ),
+          'Copy Editor',
+        );
+        await tapSettled(t, find.byKey(const Key('assistant_editor_save_btn')));
+        expect(s.controller.assistants.last.name, 'Copy Editor');
+
+        await tapSettled(
+          t,
+          iconButtonByLabel(
+            s.t(L10nKey.settingsAssistantsEditNamed, {'name': 'Copy Editor'}),
+          ),
+        );
+        await tapSettled(
+          t,
+          find.byKey(const Key('assistant_editor_duplicate_btn')),
+        );
+        expect(s.controller.assistants.length, 3);
+
+        // Hover row to reveal hover-gated actions, then delete via confirmation dialog.
+        final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer();
+        await mouse.moveTo(
+          t.getCenter(
+            find.descendant(
+              of: find.byType(FolioSidebar),
+              matching: _txt('Copy Editor'),
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+        await tapSettled(
+          t,
+          iconButtonByLabel(
+            s.t(L10nKey.settingsAssistantsDeleteNamed, {'name': 'Copy Editor'}),
+          ),
+        );
+        await tapSettled(t, find.byKey(const Key('bistre_confirm_accept')));
+        expect(s.controller.assistants.length, 2);
+
+        // Delete the duplicated copy via the editor dialog two-press confirm.
+        final copyName = s.t(L10nKey.settingsAssistantsCopyName, {
+          'name': 'Copy Editor',
+        });
+        await mouse.moveTo(
+          t.getCenter(
+            find.descendant(
+              of: find.byType(FolioSidebar),
+              matching: _txt(copyName),
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+        await tapSettled(
+          t,
+          iconButtonByLabel(
+            s.t(L10nKey.settingsAssistantsEditNamed, {'name': copyName}),
+          ),
+        );
+        await tapSettled(
+          t,
+          find.byKey(const Key('assistant_editor_delete_btn')),
+        );
+        await tapSettled(
+          t,
+          find.byKey(const Key('assistant_editor_delete_btn')),
+        );
+        expect(s.controller.assistants.length, 1);
+        expect(
+          iconButtonByLabel(
+            s.t(L10nKey.settingsAssistantsDeleteNamed, {'name': 'Default'}),
+          ),
+          findsNothing,
+        );
       });
     },
   );

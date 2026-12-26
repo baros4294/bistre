@@ -102,6 +102,10 @@ class CiPlannerTests(unittest.TestCase):
         )
         self.assertTrue(pr_android_app["dart_guard"])
 
+        pr_ci_workflow = ci_planner.plan_single_pr([".github/workflows/ci.yml"], NO_FLAGS)
+        self.assertIn("android-arm64-16kb", pr_ci_workflow["selected_jobs"])
+        self.assertEqual(ci_planner.format_outputs(pr_ci_workflow)["android"], "true")
+
         ffi_flags = {**NO_FLAGS, "touches_ffi_abi": True}
         pr_ffi = ci_planner.plan_single_pr(["crates/bistre-ffi/src/lib.rs"], ffi_flags)
         self.assertNotIn("android-arm64-16kb", pr_ffi["selected_jobs"])
@@ -873,6 +877,94 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             self.assertTrue((avd_home / "bistre_ci_perf.ini").is_file())
             self.assertEqual(calls_log.read_text(encoding="utf-8").splitlines(), ["avdmanager"])
 
+    def test_emulator_perf_reports_startup_trace_and_enforces_thresholds(self) -> None:
+        import zipfile
+
+        script = SCRIPTS_DIR / "run-android-emulator-perf.sh"
+        script_text = script.read_text(encoding="utf-8")
+        self.assertIn('cold_start_budget_ms="${ANDROID_COLD_START_BUDGET_MS:-650}"', script_text)
+        self.assertIn('cold_start_hard_fail_ms="${ANDROID_COLD_START_HARD_FAIL_MS:-900}"', script_text)
+        self.assertIn('idle_pss_budget_mib="${ANDROID_IDLE_PSS_BUDGET_MIB:-65}"', script_text)
+        self.assertIn('idle_pss_hard_fail_mib="${ANDROID_IDLE_PSS_HARD_FAIL_MIB:-85}"', script_text)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            sdk_root = root / "android-sdk"
+            avd_home = root / "avd"
+            emu_args_log = root / "emu_args.txt"
+            apk_path = root / "app-release.apk"
+
+            with zipfile.ZipFile(apk_path, "w") as zf:
+                zf.writestr("assets/dexopt/baseline.prof", b"stub-prof")
+
+            (sdk_root / "system-images/android-35/default/x86_64").mkdir(parents=True)
+            sdkmanager = sdk_root / "cmdline-tools/latest/bin/sdkmanager"
+            avdmanager = sdk_root / "cmdline-tools/latest/bin/avdmanager"
+            emulator = sdk_root / "emulator/emulator"
+            adb = sdk_root / "platform-tools/adb"
+            for tool in (sdkmanager, avdmanager, emulator, adb):
+                tool.parent.mkdir(parents=True, exist_ok=True)
+
+            sdkmanager.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+            avdmanager.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                "mkdir -p \"${ANDROID_AVD_HOME}\"\n"
+                "printf 'avd.ini.encoding=UTF-8\\n' > \"${ANDROID_AVD_HOME}/bistre_ci_perf.ini\"\n",
+                encoding="utf-8",
+            )
+            emulator.write_text(
+                "#!/usr/bin/env bash\n"
+                f"printf '%s\\n' \"$*\" > {str(emu_args_log)!r}\n"
+                "exec sleep 30\n",
+                encoding="utf-8",
+            )
+            adb.write_text(
+                "#!/usr/bin/env python3\n"
+                "import sys\n"
+                "args = sys.argv[1:]\n"
+                "if args[:3] == ['shell', 'getprop', 'sys.boot_completed']:\n"
+                "    print('1')\n"
+                "elif args[:3] == ['shell', 'getprop', 'dev.bootcomplete']:\n"
+                "    print('1')\n"
+                "elif args[:3] == ['shell', 'am', 'start']:\n"
+                "    print('Status: ok')\n"
+                "    print('LaunchState: COLD')\n"
+                "    print('TotalTime: 510')\n"
+                "elif args == ['logcat', '-d']:\n"
+                "    print('I/flutter : [BISTRE_PERF] first_frame_ms=42 rss_bytes=10485760')\n"
+                "    print('I/ActivityTaskManager: Displayed dev.bistre.app/dev.bistre.bistre_app.MainActivity: +510ms')\n"
+                "elif args[:3] == ['shell', 'dumpsys', 'meminfo']:\n"
+                "    print('TOTAL PSS:   61440')\n",
+                encoding="utf-8",
+            )
+            for tool in (sdkmanager, avdmanager, emulator, adb):
+                os.chmod(tool, stat.S_IRWXU)
+
+            env = {
+                **os.environ,
+                "ANDROID_HOME": str(sdk_root),
+                "ANDROID_SDK_ROOT": str(sdk_root),
+                "ANDROID_USER_HOME": str(root / "dot-android"),
+                "ANDROID_AVD_HOME": str(avd_home),
+                "ANDROID_EMU_CORES": "4",
+                "ANDROID_PERF_RUNS": "1",
+                "ANDROID_PERF_SETTLE_S": "0",
+            }
+            proc = subprocess.run(
+                ["bash", str(script), str(apk_path)],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("-cores 4", emu_args_log.read_text(encoding="utf-8"))
+            self.assertIn("first_frame_ms=42", proc.stdout)
+            self.assertIn("Displayed dev.bistre.app/", proc.stdout)
+            self.assertIn("cold_start=510ms", proc.stdout)
+
     def test_android_proguard_rules_preserve_jni_and_flutter_entrypoints(self) -> None:
         rules = (
             REPO_ROOT / "apps/bistre_app/android/app/proguard-rules.pro"
@@ -1048,10 +1140,42 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         apk_job = ci_text.split("  android-apk-verify:\n", 1)[1].split("  android-emulator-perf:\n", 1)[0]
         self.assertIn("bistre-tool-bin-v1-", apk_job)
         self.assertIn("-x compileFlutterBuildDebug", apk_job)
+        self.assertIn("-x copyFlutterAssetsDebug", apk_job)
 
         emu_job = ci_text.split("  android-emulator-perf:\n", 1)[1].split("  packaging-validate:\n", 1)[0]
         self.assertIn("run-android-emulator-perf.sh --prepare-only", emu_job)
         self.assertIn("run-android-emulator-perf.sh \"${ci_dir}/app-x86_64-release.apk\"", emu_job)
+
+    def test_gradlew_compile_flutter_debug_exclusion_also_excludes_copy_assets(self) -> None:
+        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        joined_lines: list[str] = []
+        buf = ""
+        for raw_line in ci_text.splitlines():
+            stripped = raw_line.strip()
+            if stripped.endswith("\\"):
+                buf += stripped[:-1] + " "
+            else:
+                joined_lines.append(buf + stripped)
+                buf = ""
+        if buf:
+            joined_lines.append(buf)
+
+        gradle_compile_exclusions = [
+            line
+            for line in joined_lines
+            if "gradlew" in line and "-x compileFlutterBuildDebug" in line
+        ]
+        self.assertGreaterEqual(
+            len(gradle_compile_exclusions),
+            2,
+            "Expected offline and online gradlew invocations with -x compileFlutterBuildDebug",
+        )
+        for cmd in gradle_compile_exclusions:
+            self.assertIn(
+                "-x copyFlutterAssetsDebug",
+                cmd,
+                f"gradlew excludes compileFlutterBuildDebug without copyFlutterAssetsDebug: {cmd}",
+            )
 
 
 class SqliteFlagsConfigTests(unittest.TestCase):

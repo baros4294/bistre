@@ -85,6 +85,21 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
     },
   );
   await g.shoot(
+    'surface-sidebar-assistant-tab',
+    theme: 'day',
+    prepare: (s) async {
+      await s.tap(find.text(s.t(L10nKey.sidebarTabAssistant)));
+    },
+  );
+  await g.shoot(
+    'surface-assistant-editor-dialog',
+    theme: 'day',
+    prepare: (s) async {
+      await s.tap(find.text(s.t(L10nKey.sidebarTabAssistant)));
+      await s.tap(find.byKey(const Key('sidebar_add_assistant_btn')));
+    },
+  );
+  await g.shoot(
     'surface-prompt-editor-dialog',
     fixtures: _seedPromptTemplates,
     prepare: (s) async {

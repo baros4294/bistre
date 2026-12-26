@@ -142,7 +142,7 @@ List<Widget> buildSettingsEntityList<T>(
   ];
 }
 
-/// Shared master-list tile for Providers, Assistants, and Projects Settings views.
+/// Shared master-list tile for Settings master-detail views (such as Providers).
 class SettingsEntityTile extends StatelessWidget {
   const SettingsEntityTile({
     super.key,

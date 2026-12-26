@@ -215,13 +215,6 @@ fn apply_typography_layout_mutation(
             s.reading_width_px =
                 u32::try_from(v).map_err(|_| invalid("setting_reading_width_range"))?;
         }
-        SettingId::LayoutMode => {
-            let v = expect_text(&m.value)?.trim();
-            if !matches!(v, "open_folio" | "bubbles") {
-                return Err(invalid("setting_invalid_layout"));
-            }
-            v.clone_into(&mut s.layout_mode);
-        }
         SettingId::CodeWrapMode => {
             let v = expect_text(&m.value)?.trim();
             if !matches!(v, "auto" | "on" | "off") {
@@ -402,11 +395,6 @@ pub fn parse_slash_setting(input: &str) -> Option<BistreResult<SettingMutation>>
                 id: SettingId::FontSizePx,
                 value: SettingValue::Int(n),
             }),
-        "layout" => match arg.to_ascii_lowercase().as_str() {
-            "document" | "folio" | "open_folio" => text(SettingId::LayoutMode, "open_folio"),
-            "bubbles" => text(SettingId::LayoutMode, "bubbles"),
-            _ => Err(invalid("setting_invalid_layout")),
-        },
         "density" => text(SettingId::ChatDensity, &arg.to_ascii_lowercase()),
         "code-wrap" => text(SettingId::CodeWrapMode, &arg.to_ascii_lowercase()),
         "locale" => text(SettingId::Locale, &arg.to_ascii_lowercase()),

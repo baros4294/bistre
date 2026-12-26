@@ -139,12 +139,16 @@ Future<void> main(List<String> args) async {
     debugPrint(
       '[BISTRE_PERF] first_frame_ms=${bootClock.elapsedMilliseconds} rss_bytes=${ProcessInfo.currentRss}',
     );
-    unawaited(
-      _bootstrapAfterFirstFrame(
-        l10nController: l10nController,
-        folioController: folioController,
-      ),
-    );
+    // Yield one event-loop turn so Android ViewRootImpl finishes Frame 1 window draw
+    // before l10n JSON decode and FFI loading run on the merged Platform/UI thread.
+    Timer.run(() {
+      unawaited(
+        _bootstrapAfterFirstFrame(
+          l10nController: l10nController,
+          folioController: folioController,
+        ),
+      );
+    });
   });
 
   runApp(
