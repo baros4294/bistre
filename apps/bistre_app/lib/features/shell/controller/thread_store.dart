@@ -27,12 +27,21 @@ class ThreadStore extends ChangeNotifier {
   /// Node window requested in the pipelined `boot_snapshot` RPC.
   static const int kInitialNodesPageSize = 80;
 
+  /// Initial sidebar thread page hydrated at boot; older threads paginate on scroll/search.
+  static const int kBootThreadsPageSize = 20;
+
+  /// Incremental page size when paginating older sidebar threads.
+  static const int kThreadsPageSize = 40;
+
   Future<void> overrideSaveChain = Future<void>.value();
 
   String defaultThreadTitle;
   final Set<String> defaultTitles;
 
   List<EngineThread> threads = const [];
+  int totalThreadCount = 0;
+  bool loadingMoreThreads = false;
+  bool get hasMoreThreads => threads.length < totalThreadCount;
 
   EngineThread? activeThread;
   List<EngineTodoItemRecord> activeTodos = const <EngineTodoItemRecord>[];
@@ -219,6 +228,9 @@ class ThreadStore extends ChangeNotifier {
         : <EngineThread>[...threads, updated];
     if (reorder) next.sort(compareThreads);
     threads = next.toList(growable: false);
+    if (idx < 0 && totalThreadCount < threads.length) {
+      totalThreadCount = threads.length;
+    }
   }
 
   void commitSnapshot(

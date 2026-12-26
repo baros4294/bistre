@@ -519,45 +519,62 @@ class _FolioSidebarState extends State<FolioSidebar> {
         4.0 + (bodyLine + 18.0 > 36.0 ? bodyLine + 18.0 : 36.0);
     final activeThreadId = ctrl.activeThread?.id;
 
-    return ListView.builder(
-      padding: kSidebarListPadding,
-      scrollCacheExtent: const ScrollCacheExtent.pixels(160),
-      addAutomaticKeepAlives: false,
-      itemCount: entries.length,
-      itemExtentBuilder: (index, _) {
-        if (index >= entries.length) return null;
-        return switch (entries[index]) {
-          ChatListHeader(:final labelKey, :final isFirst) =>
-            (isFirst ? 11.0 : 19.0) + (headerHeights[labelKey] ?? captionLine),
-          ChatListThread(:final thread) => _threadRowExtent(
-            ctrl,
-            thread,
-            isSelected: activeThreadId == thread.id,
-            bodyLine: bodyLine,
-            strongLine: strongLine,
-            captionLine: captionLine,
-            renameExtent: renameExtent,
-          ),
-        };
+    return NotificationListener<ScrollNotification>(
+      onNotification: (notification) {
+        if (notification.metrics.extentAfter < 240 &&
+            ctrl.hasMoreThreads &&
+            !ctrl.loadingMoreThreads) {
+          unawaited(ctrl.threadController.loadMoreThreads());
+        }
+        return false;
       },
-      itemBuilder: (context, index) {
-        final entry = entries[index];
-        return switch (entry) {
-          ChatListHeader(:final labelKey, :final isFirst) => BistreSpacing.steb(
-            10,
-            isFirst ? 6 : 14,
-            10,
-            5,
-          ).pad(sidebarSectionHeader(theme, l10n.t(labelKey))),
-          ChatListThread(:final thread) => _buildThreadRow(
-            theme,
-            l10n,
-            ctrl,
-            thread,
-            subtitle: sidebarAssistantSubtitle(ctrl, thread),
-          ),
-        };
-      },
+      child: ListView.builder(
+        padding: kSidebarListPadding,
+        scrollCacheExtent: const ScrollCacheExtent.pixels(160),
+        addAutomaticKeepAlives: false,
+        itemCount: entries.length,
+        itemExtentBuilder: (index, _) {
+          if (index >= entries.length) return null;
+          return switch (entries[index]) {
+            ChatListHeader(:final labelKey, :final isFirst) =>
+              (isFirst ? 11.0 : 19.0) +
+                  (headerHeights[labelKey] ?? captionLine),
+            ChatListThread(:final thread) => _threadRowExtent(
+              ctrl,
+              thread,
+              isSelected: activeThreadId == thread.id,
+              bodyLine: bodyLine,
+              strongLine: strongLine,
+              captionLine: captionLine,
+              renameExtent: renameExtent,
+            ),
+          };
+        },
+        itemBuilder: (context, index) {
+          if (index >= entries.length - 4 &&
+              ctrl.hasMoreThreads &&
+              !ctrl.loadingMoreThreads) {
+            unawaited(ctrl.threadController.loadMoreThreads());
+          }
+          final entry = entries[index];
+          return switch (entry) {
+            ChatListHeader(:final labelKey, :final isFirst) =>
+              BistreSpacing.steb(
+                10,
+                isFirst ? 6 : 14,
+                10,
+                5,
+              ).pad(sidebarSectionHeader(theme, l10n.t(labelKey))),
+            ChatListThread(:final thread) => _buildThreadRow(
+              theme,
+              l10n,
+              ctrl,
+              thread,
+              subtitle: sidebarAssistantSubtitle(ctrl, thread),
+            ),
+          };
+        },
+      ),
     );
   }
 

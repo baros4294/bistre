@@ -768,7 +768,7 @@ async fn a_thinking_level_the_model_lacks_steps_down_to_one_it_has() -> TestResu
     let server = MockServer::start(vec![chat_reply("ok")]).await?;
     let chat = local_chat(&server).await?;
     chat.engine
-        .pricing
+        .pricing()
         .publish(vec![crate::registry::CatalogEntry {
             namespace: None,
             id: "m".to_owned(),

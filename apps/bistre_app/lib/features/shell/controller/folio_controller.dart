@@ -119,52 +119,106 @@ class FolioController extends FolioControllerBase {
     super.pendingCrashReport,
   });
 
-  late final ThreadController threadController = ThreadController(this);
-  late final ComposerDraftController composerDraftController =
-      ComposerDraftController(this);
-  late final MessageMutationController messageMutationController =
-      MessageMutationController(this);
-  late final ThreadBranchController threadBranchController =
-      ThreadBranchController(this);
-  late final ThreadWorkspaceController threadWorkspaceController =
-      ThreadWorkspaceController(this);
-  late final ThreadSearchController threadSearchController =
-      ThreadSearchController(this);
-  late final ThreadTransferController threadTransferController =
-      ThreadTransferController(this);
-  late final ProviderCatalogController providerCatalogController =
-      ProviderCatalogController(this);
-  late final ModelCatalogController modelCatalogController =
-      ModelCatalogController(this);
-  late final AssistantCatalogController assistantCatalogController =
-      AssistantCatalogController(this);
-  late final LibraryController libraryController = LibraryController(this);
-  late final McpController mcpController = McpController(this);
-  late final MemoryCronController memoryCronController = MemoryCronController(
-    this,
-  );
-  late final OtaStorageController otaStorageController = OtaStorageController(
-    this,
-  );
-  late final SettingsController settingsController = SettingsController(this);
-  late final SessionLifecycleController lifecycleController =
-      SessionLifecycleController(this);
-  late final HostHandoffController hostHandoffController =
-      HostHandoffController(this);
-  late final EngineEventController engineEventController =
-      EngineEventController(this);
-  late final ThreadActivationController threadActivationController =
-      ThreadActivationController(this);
-  late final AgentRunController agentRunController = AgentRunController(this);
-  late final ToolApprovalController toolApprovalController =
-      ToolApprovalController(this);
-  late final SessionOpsController sessionOpsController = SessionOpsController(
-    this,
-  );
-  late final AttachmentController attachmentController = AttachmentController(
-    this,
-  );
-  late final VoiceController voiceController = VoiceController(this);
+  ThreadController? _threadController;
+  ComposerDraftController? _composerDraftController;
+  MessageMutationController? _messageMutationController;
+  ThreadBranchController? _threadBranchController;
+  ThreadWorkspaceController? _threadWorkspaceController;
+  ThreadSearchController? _threadSearchController;
+  ThreadTransferController? _threadTransferController;
+  ProviderCatalogController? _providerCatalogController;
+  ModelCatalogController? _modelCatalogController;
+  AssistantCatalogController? _assistantCatalogController;
+  LibraryController? _libraryController;
+  McpController? _mcpController;
+  MemoryCronController? _memoryCronController;
+  OtaStorageController? _otaStorageController;
+  SettingsController? _settingsController;
+  SessionLifecycleController? _lifecycleController;
+  HostHandoffController? _hostHandoffController;
+  EngineEventController? _engineEventController;
+  ThreadActivationController? _threadActivationController;
+  AgentRunController? _agentRunController;
+  ToolApprovalController? _toolApprovalController;
+  SessionOpsController? _sessionOpsController;
+  AttachmentController? _attachmentController;
+  VoiceController? _voiceController;
+
+  ThreadController get threadController =>
+      _threadController ??= ThreadController(this);
+  ComposerDraftController get composerDraftController =>
+      _composerDraftController ??= ComposerDraftController(this);
+  MessageMutationController get messageMutationController =>
+      _messageMutationController ??= MessageMutationController(this);
+  ThreadBranchController get threadBranchController =>
+      _threadBranchController ??= ThreadBranchController(this);
+  ThreadWorkspaceController get threadWorkspaceController =>
+      _threadWorkspaceController ??= ThreadWorkspaceController(this);
+  ThreadSearchController get threadSearchController =>
+      _threadSearchController ??= ThreadSearchController(this);
+  ThreadTransferController get threadTransferController =>
+      _threadTransferController ??= ThreadTransferController(this);
+  ProviderCatalogController get providerCatalogController =>
+      _providerCatalogController ??= ProviderCatalogController(this);
+  ModelCatalogController get modelCatalogController =>
+      _modelCatalogController ??= ModelCatalogController(this);
+  AssistantCatalogController get assistantCatalogController =>
+      _assistantCatalogController ??= AssistantCatalogController(this);
+  LibraryController get libraryController =>
+      _libraryController ??= LibraryController(this);
+  McpController get mcpController => _mcpController ??= McpController(this);
+  MemoryCronController get memoryCronController =>
+      _memoryCronController ??= MemoryCronController(this);
+  OtaStorageController get otaStorageController =>
+      _otaStorageController ??= OtaStorageController(this);
+  SettingsController get settingsController =>
+      _settingsController ??= SettingsController(this);
+  SessionLifecycleController get lifecycleController =>
+      _lifecycleController ??= SessionLifecycleController(this);
+  HostHandoffController get hostHandoffController =>
+      _hostHandoffController ??= HostHandoffController(this);
+  EngineEventController get engineEventController =>
+      _engineEventController ??= EngineEventController(this);
+  ThreadActivationController get threadActivationController =>
+      _threadActivationController ??= ThreadActivationController(this);
+  AgentRunController get agentRunController =>
+      _agentRunController ??= AgentRunController(this);
+  ToolApprovalController get toolApprovalController =>
+      _toolApprovalController ??= ToolApprovalController(this);
+  SessionOpsController get sessionOpsController =>
+      _sessionOpsController ??= SessionOpsController(this);
+  AttachmentController get attachmentController =>
+      _attachmentController ??= AttachmentController(this);
+  VoiceController get voiceController =>
+      _voiceController ??= VoiceController(this);
+
+  @visibleForTesting
+  Set<String> get instantiatedControllers => <String>{
+    if (_threadController != null) 'threadController',
+    if (_composerDraftController != null) 'composerDraftController',
+    if (_messageMutationController != null) 'messageMutationController',
+    if (_threadBranchController != null) 'threadBranchController',
+    if (_threadWorkspaceController != null) 'threadWorkspaceController',
+    if (_threadSearchController != null) 'threadSearchController',
+    if (_threadTransferController != null) 'threadTransferController',
+    if (_providerCatalogController != null) 'providerCatalogController',
+    if (_modelCatalogController != null) 'modelCatalogController',
+    if (_assistantCatalogController != null) 'assistantCatalogController',
+    if (_libraryController != null) 'libraryController',
+    if (_mcpController != null) 'mcpController',
+    if (_memoryCronController != null) 'memoryCronController',
+    if (_otaStorageController != null) 'otaStorageController',
+    if (_settingsController != null) 'settingsController',
+    if (_lifecycleController != null) 'lifecycleController',
+    if (_hostHandoffController != null) 'hostHandoffController',
+    if (_engineEventController != null) 'engineEventController',
+    if (_threadActivationController != null) 'threadActivationController',
+    if (_agentRunController != null) 'agentRunController',
+    if (_toolApprovalController != null) 'toolApprovalController',
+    if (_sessionOpsController != null) 'sessionOpsController',
+    if (_attachmentController != null) 'attachmentController',
+    if (_voiceController != null) 'voiceController',
+  };
 
   static const Duration searchDebounce = ThreadStore.searchDebounce;
 
@@ -203,6 +257,12 @@ class FolioController extends FolioControllerBase {
   bool get stagingUpdate => catalog.stagingUpdate;
   bool get installingUpdate => catalog.installingUpdate;
   String? get pendingUpdateVersion => catalog.pendingUpdateVersion;
+  bool get showUpdateBanner =>
+      ((catalog.updateCheck?.updateAvailable ?? false) ||
+          catalog.stagingUpdate ||
+          catalog.installingUpdate ||
+          catalog.pendingUpdateVersion != null) &&
+      !catalog.updateBannerDismissed;
   int get readyProviderCount {
     ensureShellStateSynced();
     return shellState.current.readyProviderCount;
@@ -241,6 +301,8 @@ class FolioController extends FolioControllerBase {
   List<EngineTreeOutlineNode> get treeOutline => threadStore.treeOutline;
   List<EngineNode> get pinnedNodes => threadStore.pinnedNodes;
   EngineRenderProjection get renderProjection => threadStore.renderProjection;
+  bool get hasMoreThreads => threadStore.hasMoreThreads;
+  bool get loadingMoreThreads => threadStore.loadingMoreThreads;
 
   bool get hasAnyActiveRun {
     ensureShellStateSynced();

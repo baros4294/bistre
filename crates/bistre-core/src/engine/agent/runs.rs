@@ -17,7 +17,9 @@ impl InProcessEngine {
         run_drain_timeout: Duration,
         stdio_grace: Option<Duration>,
     ) -> BistreResult<()> {
-        self.live_voice.stop_all();
+        if let Some(live_voice) = self.live_voice.get() {
+            live_voice.stop_all();
+        }
         self.run_registry.cancel_and_wake_all();
         let mut runs = std::mem::take(&mut *lock_or_recover(&self.run_tasks, "run_tasks"));
         #[cfg(feature = "desktop-host")]
@@ -43,7 +45,9 @@ impl InProcessEngine {
         };
         let tail_bg_clean = self.bg_tasks.terminate_all_tasks(run_drain_timeout).await;
         crate::mcp_listen::stop_all();
-        self.pricing.stop_sync().await;
+        if let Some(pricing) = self.pricing.get() {
+            pricing.stop_sync().await;
+        }
         let clean_teardown = runs_clean && bg_clean && stdio_clean && tail_bg_clean;
         self.storage.shutdown_with_clean_marker(clean_teardown)?;
         Ok(())

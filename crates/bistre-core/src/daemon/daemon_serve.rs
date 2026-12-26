@@ -203,6 +203,19 @@ async fn try_dispatch_binary_rpc(
                     .map(BinaryRpcPayload::Threads),
             )
         }
+        "list_threads_page" => {
+            let Ok((workspace_id, limit, offset)) =
+                serde_json::from_str::<(Option<String>, usize, usize)>(params.get())
+            else {
+                return Some(Err(parse_err()));
+            };
+            Some(
+                engine
+                    .list_threads_page(workspace_id, limit, offset)
+                    .await
+                    .map(BinaryRpcPayload::Threads),
+            )
+        }
         "list_nodes" => {
             let Ok((thread_id,)) = serde_json::from_str::<(String,)>(params.get()) else {
                 return Some(Err(parse_err()));

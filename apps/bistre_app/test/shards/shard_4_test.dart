@@ -13,6 +13,7 @@ import '../platform/host_action_l10n_suite.dart' as s16;
 import '../platform/windows_audio_contract_test.dart' as s18;
 import '../settings/settings_display_prefs_test.dart' as s04;
 import '../settings/settings_shortcuts_models_test.dart' as s10;
+import '../shell/lazy_boot_idle_eviction_test.dart' as s22;
 import '../shell/shell_sidebar_tabs_test.dart' as s07;
 import '../shell/shell_state_reducer_test.dart' as s20;
 import '../shell/shell_store_mutations_test.dart' as s12;
@@ -40,6 +41,7 @@ const List<ShardSuite> shard4Suites = <ShardSuite>[
   ShardSuite('shell/thread_snapshot_and_cache_test.dart', s19.main),
   ShardSuite('shell/shell_state_reducer_test.dart', s20.main),
   ShardSuite('bridge/engine_event_bin_test.dart', s21.main),
+  ShardSuite('shell/lazy_boot_idle_eviction_test.dart', s22.main),
 ];
 
 void main() => runShard(shard4Suites);

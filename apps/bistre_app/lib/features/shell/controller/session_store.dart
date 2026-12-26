@@ -164,7 +164,7 @@ class SessionStore extends ChangeNotifier {
       gateway.loadSettings(),
       gateway.listProviders(),
       gateway.listAssistants(),
-      gateway.listThreads(),
+      gateway.listThreadsPage(limit: 20, offset: 0),
       gateway.getKvMeta(kUiPrefsKvKey),
       gateway.getKvMeta('settings.default_models'),
     ).wait;

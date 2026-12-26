@@ -41,8 +41,12 @@ class EngravedIcon extends StatefulWidget {
   final double size;
   final Color? color;
 
-  /// Releases cached exact-DPR tinted icon textures (called on OS memory pressure).
+  /// Releases cached exact-DPR tinted icon textures (called on idle or OS memory pressure).
   static void clearRasterCache() => _VectorPicturePainter.clearRasterCache();
+
+  @visibleForTesting
+  static int get rasterCacheLengthForTest =>
+      _VectorPicturePainter.rasterCacheLength;
 
   @override
   State<EngravedIcon> createState() => _EngravedIconState();
@@ -149,11 +153,22 @@ class _VectorPicturePainter extends CustomPainter {
   static const int _kMaxRasterEntries = 96;
   static final Map<String, ui.Image> _rasterCache = <String, ui.Image>{};
 
-  /// Releases all cached exact-DPR tinted icon textures safely after the current frame.
+  static int get rasterCacheLength => _rasterCache.length;
+
+  /// Releases all cached exact-DPR tinted icon textures. Disposes immediately
+  /// when idle (no active paint frame) or after the current frame finishes.
   static void clearRasterCache() {
     if (_rasterCache.isEmpty) return;
     final doomed = _rasterCache.values.toList(growable: false);
     _rasterCache.clear();
+    final phase = SchedulerBinding.instance.schedulerPhase;
+    if (phase == SchedulerPhase.idle ||
+        phase == SchedulerPhase.postFrameCallbacks) {
+      for (final img in doomed) {
+        img.dispose();
+      }
+      return;
+    }
     SchedulerBinding.instance.addPostFrameCallback((_) {
       for (final img in doomed) {
         img.dispose();

@@ -18,6 +18,7 @@ pub(super) fn is_rpc_bin_method(method: &str) -> bool {
             | "boot_snapshot"
             | "load_thread_snapshot"
             | "list_threads"
+            | "list_threads_page"
             | "list_tree_outline"
             | "list_nodes"
             | "list_nodes_window"
@@ -52,7 +53,7 @@ pub(super) fn extract_rpc_bin_payload(
         | ("apply_setting_mutation", Some(BinaryRpcPayload::SettingMutationResultBytes(bytes)))
         | ("boot_snapshot", Some(BinaryRpcPayload::BootSnapshotBytes(bytes)))
         | ("load_thread_snapshot", Some(BinaryRpcPayload::ThreadSnapshotBytes(bytes))) => Ok(bytes),
-        ("list_threads", Some(BinaryRpcPayload::Threads(threads))) => {
+        ("list_threads" | "list_threads_page", Some(BinaryRpcPayload::Threads(threads))) => {
             encode_bin_slice(&threads, bistre_protocol::encode_thread_summaries)
         }
         ("list_tree_outline", Some(BinaryRpcPayload::TreeOutline(outline))) => {
@@ -117,6 +118,14 @@ pub(super) async fn dispatch_in_process_rpc_bin(
             let (workspace_id,): (Option<String>,) =
                 serde_json::from_str(params_json).map_err(rpc_params_err)?;
             let threads = client.list_threads(workspace_id).await?;
+            encode_bin_slice(&threads, bistre_protocol::encode_thread_summaries)
+        }
+        "list_threads_page" => {
+            let (workspace_id, limit, offset): (Option<String>, usize, usize) =
+                serde_json::from_str(params_json).map_err(rpc_params_err)?;
+            let threads = client
+                .list_threads_page(workspace_id, limit, offset)
+                .await?;
             encode_bin_slice(&threads, bistre_protocol::encode_thread_summaries)
         }
         "list_tree_outline" => {

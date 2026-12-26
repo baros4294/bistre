@@ -605,11 +605,19 @@ class SettingsController {
     );
   }
 
-  void setSidebarTab(SidebarTab tab) =>
-      _setBoolFlag(_prefs.sidebarTab != tab, () => _prefs.sidebarTab = tab);
+  void setSidebarTab(SidebarTab tab) {
+    _setBoolFlag(_prefs.sidebarTab != tab, () => _prefs.sidebarTab = tab);
+    if (tab == SidebarTab.pinned && _folio.hasMoreThreads) {
+      unawaited(_folio.threadController.ensureAllThreadsLoaded());
+    }
+  }
 
-  void setSidebarFilter(String query) =>
-      _folio.sidebarFilterQuery.value = query;
+  void setSidebarFilter(String query) {
+    _folio.sidebarFilterQuery.value = query;
+    if (query.trim().isNotEmpty && _folio.hasMoreThreads) {
+      unawaited(_folio.threadController.ensureAllThreadsLoaded());
+    }
+  }
 
   void toggleSearchPanel() {
     _prefs.searchPanelOpen = !_prefs.searchPanelOpen;

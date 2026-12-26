@@ -126,15 +126,15 @@ Future<void> main(List<String> args) async {
   // Bound decoded image memory (4 MiB on Android, 8 MiB on desktop; halved on < 4 GB).
   configureImageCacheCap(lowMemory: false);
 
-  // Mount immediately with zero pre-runApp I/O while inferring initial platform locale & RTL.
-  final l10nController = BistreLocalizationController.deferred();
+  // Mount immediately with zero pre-runApp I/O using compile-time const localization catalogs.
+  final l10nController = BistreLocalizationController.fromPlatformLocale();
   late final FolioController folioController;
   folioController = FolioController(
     gateway: FrbBistreEngineGateway(),
-    defaultThreadTitle: '',
+    defaultThreadTitle: l10nController.t(L10nKey.sidebarNewFolio),
     translateKey: l10nController.t,
-    onLocaleSynced: (locale) async {
-      await l10nController.setLocaleAndLoad(locale);
+    onLocaleSynced: (locale) {
+      l10nController.setLocale(locale);
       if (l10nController.hasKey(L10nKey.sidebarNewFolio.key)) {
         folioController.defaultThreadTitle = l10nController.t(
           L10nKey.sidebarNewFolio,
@@ -222,7 +222,6 @@ Future<void> _bootstrapAfterFirstFrame({
   required FolioController folioController,
 }) async {
   unawaited(configureGpuResourceCacheCap(lowMemory: false));
-  final l10nFuture = l10nController.hydrateBundled();
   final prewarm = BistreAndroidHostCallbacks.takeBootstrapPrewarm();
   primePrewarmedAndroidVaultKey(prewarm?.vaultKey);
   final (dataDir, isDevEnv) = await resolveBistreDataDir(
@@ -254,7 +253,6 @@ Future<void> _bootstrapAfterFirstFrame({
   await folioController.lifecycleController.bootstrap(
     dataDir.path,
     deferPostBoot: true,
-    l10nReady: l10nFuture,
     onReadyPainted: () {
       debugPrint(
         '[BISTRE_PERF] chat_ready_ms=${bootClock.elapsedMilliseconds} threads=${folioController.threads.length}',
@@ -315,9 +313,11 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
     BistreDesktopHost.attachMediaPlaybackFailedListener(_onMediaPlaybackFailed);
     final ctrl = widget.folioController;
     _detachAndroidHost = BistreAndroidHostCallbacks.attachAll(
-      onSharedText: ctrl.hostHandoffController.handleSharedText,
-      onWorkspaceSync: ctrl.hostHandoffController.handleWorkspaceSyncResult,
-      onPendingPicker: ctrl.hostHandoffController.handlePendingPickerResult,
+      onSharedText: (t) => ctrl.hostHandoffController.handleSharedText(t),
+      onWorkspaceSync: (r) =>
+          ctrl.hostHandoffController.handleWorkspaceSyncResult(r),
+      onPendingPicker: (r) =>
+          ctrl.hostHandoffController.handlePendingPickerResult(r),
       ensureHandler: BistreDesktopHost.ensureChannelHandler,
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -393,6 +393,7 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
       MarkdownFolioView.evictForIdle();
+      EngravedIcon.clearRasterCache();
       PaintingBinding.instance.imageCache.clear();
       PaintingBinding.instance.imageCache.clearLiveImages();
       unawaited(reclaimIdleMemoryIfAvailable());

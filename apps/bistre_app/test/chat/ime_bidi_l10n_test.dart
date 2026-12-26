@@ -474,9 +474,7 @@ void main() {
       expect(l10n.activeLocale, 'vi');
       expect(l10n.textDirection, TextDirection.ltr);
 
-      final coldRtl = BistreLocalizationController.deferred(
-        initialLocale: 'ar_EG',
-      );
+      final coldRtl = BistreLocalizationController(initialLocale: 'ar_EG');
       addTearDown(coldRtl.dispose);
       expect(coldRtl.textDirection, TextDirection.rtl);
 

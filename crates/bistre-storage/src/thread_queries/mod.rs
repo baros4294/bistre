@@ -153,6 +153,10 @@ impl StorageHandle {
 
 pub(crate) const LIST_THREADS_ALL_SQL: &str = "SELECT id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms FROM threads ORDER BY is_pinned DESC, updated_at_ms DESC";
 pub(crate) const LIST_THREADS_BY_WORKSPACE_SQL: &str = "SELECT id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms FROM threads WHERE workspace_id = ?1 ORDER BY is_pinned DESC, updated_at_ms DESC";
+const LIST_THREADS_ALL_PAGE_SQL: &str = "SELECT id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms FROM threads ORDER BY is_pinned DESC, updated_at_ms DESC LIMIT ?1 OFFSET ?2";
+const LIST_THREADS_BY_WORKSPACE_PAGE_SQL: &str = "SELECT id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms FROM threads WHERE workspace_id = ?1 ORDER BY is_pinned DESC, updated_at_ms DESC LIMIT ?2 OFFSET ?3";
+
+const MAX_THREADS_PAGE_LIMIT: usize = 500;
 
 pub(crate) fn list_threads_on(
     conn: &Connection,
@@ -161,6 +165,30 @@ pub(crate) fn list_threads_on(
     match workspace_id {
         Some(ws) => crate::query_all(conn, LIST_THREADS_BY_WORKSPACE_SQL, [ws], map_thread_row),
         None => crate::query_all(conn, LIST_THREADS_ALL_SQL, [], map_thread_row),
+    }
+}
+
+pub(crate) fn list_threads_page_on(
+    conn: &Connection,
+    workspace_id: Option<&str>,
+    limit: usize,
+    offset: usize,
+) -> BistreResult<Vec<ThreadSummary>> {
+    let cap = i64::try_from(limit.clamp(1, MAX_THREADS_PAGE_LIMIT)).unwrap_or(500);
+    let skip = i64::try_from(offset).unwrap_or(i64::MAX);
+    match workspace_id {
+        Some(ws) => crate::query_all(
+            conn,
+            LIST_THREADS_BY_WORKSPACE_PAGE_SQL,
+            params![ws, cap, skip],
+            map_thread_row,
+        ),
+        None => crate::query_all(
+            conn,
+            LIST_THREADS_ALL_PAGE_SQL,
+            params![cap, skip],
+            map_thread_row,
+        ),
     }
 }
 

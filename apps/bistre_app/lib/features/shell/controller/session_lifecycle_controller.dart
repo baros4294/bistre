@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/api.dart' show reclaimIdleMemoryIfAvailable;
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/primitives/engraved_icon.dart';
 import '../../../platform/crash_recorder.dart';
 import '../../../platform/desktop_host.dart';
 import '../../../platform/host_memory.dart';
@@ -143,6 +144,9 @@ class SessionLifecycleController {
     _cat.providers = snap.providers;
     _cat.assistants = snap.assistants;
     _ts.threads = snap.threads;
+    _ts.totalThreadCount = snap.health.threadCount > snap.threads.length
+        ? snap.health.threadCount
+        : snap.threads.length;
     final freshAtLaunch =
         _prefs.uiPrefs.newChatOnLaunch &&
         _ts.threads.firstOrNull?.activeHeadNodeId != null;
@@ -154,6 +158,7 @@ class SessionLifecycleController {
         assistantId: _cat.assistants.firstOrNull?.id ?? 'default_assistant',
       );
       _ts.threads = <EngineThread>[created, ..._ts.threads];
+      _ts.totalThreadCount += 1;
     }
     _ses.postBootDeferred = deferPostBoot;
     _ses.contextUsageDeferred = deferPostBoot;
@@ -286,9 +291,8 @@ class SessionLifecycleController {
                 (fontsChanged ? StoreMask.prefsAppearance : 0),
           );
         }
-        if (!_ses.disposed && BistrePowerGuardHost.isAndroid) {
-          MarkdownFolioView.evictForIdle();
-          unawaited(reclaimIdleMemoryIfAvailable());
+        if (!_ses.disposed) {
+          _evictIdleCaches();
         }
       } catch (e) {
         debugPrint('Bistre: deferred secondary metadata hydration skipped: $e');
@@ -384,8 +388,9 @@ class SessionLifecycleController {
       BistrePowerGuardHost.attachPowerEventListener(
         (k) => unawaited(_gw.notifyPowerEvent(k)),
       );
-      MarkdownFolioView.evictForIdle();
-      unawaited(reclaimIdleMemoryIfAvailable());
+    }
+    if (!_ses.disposed) {
+      _evictIdleCaches();
     }
     if (!_ses.disposed && (changed || activeChanged)) {
       _folio.notify(
@@ -393,6 +398,12 @@ class SessionLifecycleController {
             (activeChanged ? StoreMask.run : (changed ? StoreMask.session : 0)),
       );
     }
+  }
+
+  void _evictIdleCaches() {
+    MarkdownFolioView.evictForIdle();
+    EngravedIcon.clearRasterCache();
+    unawaited(reclaimIdleMemoryIfAvailable());
   }
 
   Future<void> onAppResumed() async {

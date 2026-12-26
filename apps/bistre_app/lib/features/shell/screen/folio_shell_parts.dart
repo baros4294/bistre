@@ -99,7 +99,7 @@ Widget _buildUpdateTopBanner(
         ViewportLayoutScope.keyboardOpenOf(context) && isCompactHeight(context);
     final visible =
         !suppressed &&
-        ctrl.otaStorageController.showUpdateBanner &&
+        ctrl.showUpdateBanner &&
         (!deferNonUrgent || ctrl.installingUpdate || isStaging);
     String message = '';
     String? actionLabel;
@@ -146,7 +146,7 @@ Widget _buildUpdateTopBanner(
       dismissLabel: l10n.t(L10nKey.shellDismiss),
       onDismiss: ctrl.stagingUpdate || ctrl.installingUpdate
           ? null
-          : ctrl.otaStorageController.dismissUpdateBanner,
+          : () => ctrl.otaStorageController.dismissUpdateBanner(),
       progress: barProgress,
       reduceMotionOverride: ctrl.settings.reduceMotionOverride,
     );
