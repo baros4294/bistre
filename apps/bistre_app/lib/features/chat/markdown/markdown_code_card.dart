@@ -127,7 +127,8 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
     final rope = widget.sourceRope;
     final int fenceKey;
     final bool wrap, isSvg;
-    final overrides = CodeWrapScope.maybeOf(context)?.notifier;
+    final wrapScope = CodeWrapScope.maybeOf(context);
+    final overrides = wrapScope?.notifier;
     (int, bool) metaForHead(String head) => (
       Object.hash(widget.language, head),
       widget.language.trim().toLowerCase() == 'svg' ||
@@ -149,7 +150,8 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
           _cachedRopeHead = (rope, base, widget.language, fenceKey, isSvg);
         }
       }
-      wrap = CodeWrapScope.wrapFor(context, fenceKey);
+      wrap =
+          overrides?.overrideFor(fenceKey) ?? wrapScope?.wrapByDefault ?? false;
       _chunks.syncFromRope(
         rope,
         base,
@@ -166,7 +168,8 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
       (fenceKey, isSvg) = metaForHead(
         buf.substring(base, math.min(end, base + 64)),
       );
-      wrap = CodeWrapScope.wrapFor(context, fenceKey);
+      wrap =
+          overrides?.overrideFor(fenceKey) ?? wrapScope?.wrapByDefault ?? false;
       _chunks.syncFromString(
         buf,
         base,

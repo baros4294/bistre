@@ -5,13 +5,38 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/api.dart' show reclaimIdleMemoryIfAvailable;
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/primitives/engraved_icon.dart'
+    show clearEngravedVectorRasterCache;
 import '../../../platform/crash_recorder.dart';
 import '../../../platform/desktop_host.dart';
 import '../../../platform/host_memory.dart';
 import '../../../platform/power_guard_host.dart';
+import '../../chat/feed/plain_preview.dart' show clearPlainPreviewCache;
+import '../../chat/markdown/code_syntax_highlighter.dart'
+    show clearSyntaxHighlightCaches;
 import '../../chat/markdown/markdown_folio_view.dart';
+import '../../chat/timeline/tool_timeline_view.dart'
+    show clearTimelineMemoCaches;
 import 'folio_controller.dart';
 import 'folio_controller_base.dart';
+
+/// Evicts transient Dart-side and raster caches on idle, background, or OS memory pressure.
+void evictTransientCachesForIdle({
+  bool clearImageCache = false,
+  bool clearLiveImages = false,
+}) {
+  MarkdownFolioView.evictForIdle();
+  clearSyntaxHighlightCaches();
+  clearTimelineMemoCaches();
+  clearPlainPreviewCache();
+  clearEngravedVectorRasterCache();
+  if (clearImageCache) {
+    PaintingBinding.instance.imageCache.clear();
+    if (clearLiveImages) {
+      PaintingBinding.instance.imageCache.clearLiveImages();
+    }
+  }
+}
 
 /// Manages boot, event-stream reconnect, safe mode, post-boot metadata
 /// hydration, app resume, and engine shutdown.
@@ -240,10 +265,7 @@ class SessionLifecycleController {
       () {
         _ses.postBootIdleReclaimTimer = null;
         if (_inactive) return;
-        MarkdownFolioView.evictForIdle();
-        unawaited(
-          _folio.nonFatalVoid('post_boot_idle_reclaim', _reclaimIdleMemory),
-        );
+        evictIdleCaches();
       },
     );
   }
@@ -303,9 +325,8 @@ class SessionLifecycleController {
                 (fontsChanged ? StoreMask.prefsAppearance : 0),
           );
         }
-        if (!_ses.disposed && BistrePowerGuardHost.isAndroid) {
-          MarkdownFolioView.evictForIdle();
-          unawaited(reclaimIdleMemoryIfAvailable());
+        if (!_ses.disposed) {
+          evictIdleCaches();
         }
       } catch (e) {
         debugPrint('Bistre: deferred secondary metadata hydration skipped: $e');
@@ -401,12 +422,9 @@ class SessionLifecycleController {
       BistrePowerGuardHost.attachPowerEventListener(
         (k) => unawaited(_gw.notifyPowerEvent(k)),
       );
-      if (!deferSecondary) {
-        MarkdownFolioView.evictForIdle();
-        unawaited(
-          _folio.nonFatalVoid('post_boot_idle_reclaim', _reclaimIdleMemory),
-        );
-      }
+    }
+    if (!deferSecondary && !_ses.disposed) {
+      evictIdleCaches();
     }
     if (!_ses.disposed && (changed || activeChanged)) {
       _folio.notify(
@@ -414,6 +432,21 @@ class SessionLifecycleController {
             (activeChanged ? StoreMask.run : (changed ? StoreMask.session : 0)),
       );
     }
+  }
+
+  /// Evicts transient controller and rendering caches and requests idle allocator trim.
+  void evictIdleCaches({
+    bool clearImageCache = false,
+    bool clearLiveImages = false,
+  }) {
+    _ts.clearTransientCaches();
+    evictTransientCachesForIdle(
+      clearImageCache: clearImageCache,
+      clearLiveImages: clearLiveImages,
+    );
+    unawaited(
+      _folio.nonFatalVoid('post_boot_idle_reclaim', _reclaimIdleMemory),
+    );
   }
 
   Future<void> onAppResumed() async {

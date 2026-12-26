@@ -1,6 +1,7 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/bridge/display_frame.dart';
 import 'package:bistre_app/design/layout/formatters.dart' show bidiIsolateRtl;
+import 'package:bistre_app/design/motion/scroll_edge_fade.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
@@ -934,4 +935,42 @@ fn main() {
       expect(tables.single.defaultColumnWidth, isA<FixedColumnWidth>());
     },
   );
+
+  testWidgets(
+    'FencedCodeCard skips horizontal scrollbar and focus detector until content overflows',
+    (tester) async {
+      await tester.pumpWidget(host('```rust\nlet x = 1;\n```\n'));
+      await tester.pumpAndSettle();
+      expect(find.byType(RawScrollbar), findsNothing);
+      expect(find.byType(FocusableActionDetector), findsNothing);
+      expect(find.byType(ScrollEdgeFade), findsNothing);
+
+      final wideLine = 'let wide = "${'x' * 240}";';
+      await tester.pumpWidget(host('```rust\n$wideLine\n```\n'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<RawScrollbar>(find.byType(RawScrollbar)).thumbVisibility,
+        isTrue,
+      );
+      expect(find.byType(FocusableActionDetector), findsOneWidget);
+      expect(find.byType(ScrollEdgeFade), findsOneWidget);
+    },
+  );
+
+  test('OpenTailHighlightCache reuses incremental spans when streaming fence closes', () {
+    const theme = BistreThemeData.warmSepia;
+    final cache = OpenTailHighlightCache();
+    const tail = 'let a = 1;\nlet b = 2;\nlet c = 3;';
+    final openSpan = cache.build(tail, theme, language: 'rust', isOpen: true);
+    final closedSpan = cache.build(
+      tail,
+      theme,
+      language: 'rust',
+      isOpen: false,
+    );
+    expect(openSpan.toPlainText(), tail);
+    expect(closedSpan.toPlainText(), tail);
+    expect(openSpan.children!.first, equals(closedSpan.children!.first));
+    expect(openSpan.children!.length, equals(closedSpan.children!.length));
+  });
 }

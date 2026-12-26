@@ -49,19 +49,27 @@ class _FocusableHorizontalScrollerState
     SingleActivator(LogicalKeyboardKey.end): _HScrollIntent(double.infinity),
   };
 
+  final GlobalKey _scrollViewKey = GlobalKey();
   ScrollController? _owned;
-  late final FocusNode _focusNode = FocusNode(
-    canRequestFocus: false,
+  FocusNode? _focusNode;
+  Map<Type, Action<Intent>>? _actions;
+  bool _canScroll = false,
+      _everOverflowed = false,
+      _focused = false,
+      _scheduled = false;
+
+  ScrollController get _ctrl => widget.controller ?? _owned!;
+
+  FocusNode _ensureFocusNode() => _focusNode ??= FocusNode(
+    canRequestFocus: _canScroll,
     debugLabel: 'FocusableHorizontalScroller',
   );
-  late final Map<Type, Action<Intent>> _actions = {
+
+  Map<Type, Action<Intent>> _ensureActions() => _actions ??= {
     _HScrollIntent: CallbackAction<_HScrollIntent>(
       onInvoke: (i) => _scroll(i.delta),
     ),
   };
-  bool _canScroll = false, _focused = false, _scheduled = false;
-
-  ScrollController get _ctrl => widget.controller ?? _owned!;
 
   @override
   void initState() {
@@ -86,7 +94,7 @@ class _FocusableHorizontalScrollerState
 
   @override
   void dispose() {
-    _focusNode.dispose();
+    _focusNode?.dispose();
     _owned?.dispose();
     super.dispose();
   }
@@ -104,10 +112,14 @@ class _FocusableHorizontalScrollerState
 
   void _setCanScroll(bool next) {
     if (next == _canScroll) return;
-    _focusNode.canRequestFocus = next;
-    if (!next && _focusNode.hasFocus) _focusNode.unfocus();
+    final node = _focusNode;
+    if (node != null) {
+      node.canRequestFocus = next;
+      if (!next && node.hasFocus) node.unfocus();
+    }
     setState(() {
       _canScroll = next;
+      if (next) _everOverflowed = true;
       if (!next) _focused = false;
     });
   }
@@ -148,8 +160,8 @@ class _FocusableHorizontalScrollerState
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
     Widget scrollView = NotificationListener<ScrollMetricsNotification>(
+      key: _scrollViewKey,
       onNotification: (n) => n.depth == 0 && _onMetrics(n.metrics),
       child: NotificationListener<ScrollNotification>(
         onNotification: (n) => n.depth == 0 && _onMetrics(n.metrics),
@@ -161,35 +173,45 @@ class _FocusableHorizontalScrollerState
         ),
       ),
     );
-    if (widget.fadeColor != null) {
-      scrollView = ScrollEdgeFade(
-        axis: Axis.horizontal,
-        fadeColor: widget.fadeColor,
-        child: RawScrollbar(
-          controller: _ctrl,
-          thumbVisibility: _canScroll,
-          thumbColor: theme.inkMuted.withValues(alpha: 0.28),
-          radius: const Radius.circular(999),
-          thickness: 4,
-          scrollbarOrientation: ScrollbarOrientation.bottom,
-          child: scrollView,
-        ),
+    if (widget.fadeColor != null && _everOverflowed) {
+      final theme = BistreTheme.of(context);
+      scrollView = RawScrollbar(
+        controller: _ctrl,
+        thumbVisibility: _canScroll,
+        fadeDuration: const Duration(milliseconds: 200),
+        thumbColor: theme.inkMuted.withValues(alpha: 0.28),
+        radius: const Radius.circular(999),
+        thickness: 4,
+        scrollbarOrientation: ScrollbarOrientation.bottom,
+        child: scrollView,
       );
+      if (_canScroll) {
+        scrollView = ScrollEdgeFade(
+          axis: Axis.horizontal,
+          fadeColor: widget.fadeColor,
+          child: scrollView,
+        );
+      }
     }
+    if (!_canScroll) {
+      return widget.semanticsLabel != null
+          ? Semantics(label: widget.semanticsLabel, child: scrollView)
+          : scrollView;
+    }
+    final theme = BistreTheme.of(context);
     return Semantics(
       label: widget.semanticsLabel,
-      focusable: _canScroll,
+      focusable: true,
       child: FocusableActionDetector(
-        enabled: _canScroll,
-        focusNode: _focusNode,
+        focusNode: _ensureFocusNode(),
         onShowFocusHighlight: (v) {
           if (_focused != v) setState(() => _focused = v);
         },
         shortcuts: _shortcuts,
-        actions: _actions,
+        actions: _ensureActions(),
         child: DecoratedBox(
           position: DecorationPosition.foreground,
-          decoration: _focused && _canScroll
+          decoration: _focused
               ? bistreBox(
                   radius: widget.borderRadius,
                   borderColor: theme.accentBrass,

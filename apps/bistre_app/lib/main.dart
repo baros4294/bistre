@@ -8,13 +8,7 @@ import 'package:flutter/services.dart'
 import 'package:flutter/widgets.dart';
 
 import 'app/bistre_root_app_shell.dart';
-import 'bridge/api.dart' show reclaimIdleMemoryIfAvailable;
 import 'bridge/bistre_engine.dart';
-import 'design/primitives/ink_primitives.dart';
-import 'features/chat/markdown/code_syntax_highlighter.dart';
-import 'features/chat/markdown/markdown_folio_view.dart';
-import 'features/chat/timeline/tool_timeline_view.dart'
-    show clearTimelineMemoCaches;
 import 'features/shell/controller/folio_controller.dart';
 import 'features/shell/screen/folio_shell_screen.dart';
 import 'l10n/bistre_localizations.dart';
@@ -358,12 +352,10 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
 
   @override
   void didHaveMemoryPressure() {
-    PaintingBinding.instance.imageCache.clear();
-    PaintingBinding.instance.imageCache.clearLiveImages();
-    MarkdownFolioView.clearParseCache();
-    clearSyntaxHighlightCaches();
-    clearTimelineMemoCaches();
-    EngravedIcon.clearRasterCache();
+    widget.folioController.lifecycleController.evictIdleCaches(
+      clearImageCache: true,
+      clearLiveImages: true,
+    );
   }
 
   void _onMediaPlaybackFailed() =>
@@ -392,10 +384,10 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
     }
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
-      MarkdownFolioView.evictForIdle();
-      PaintingBinding.instance.imageCache.clear();
-      PaintingBinding.instance.imageCache.clearLiveImages();
-      unawaited(reclaimIdleMemoryIfAvailable());
+      widget.folioController.lifecycleController.evictIdleCaches(
+        clearImageCache: true,
+        clearLiveImages: true,
+      );
     }
     // Back from the background: core ends streams that died meanwhile, and the
     // chats' live state is rechecked against core's run list.
