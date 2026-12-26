@@ -31,7 +31,7 @@ pub use fold::{
 pub use graph::InMemoryDag;
 pub use replay::{
     dag_node_to_record, project_dag_nodes_to_records, project_dag_ref_records,
-    project_folded_context, unfold_branch,
+    project_folded_context, unfold_branch, unfold_branch_until,
 };
 
 const HEX_LUT: &[u8; 16] = b"0123456789abcdef";
