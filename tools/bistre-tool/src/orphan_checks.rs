@@ -76,7 +76,7 @@ fn check_crate_src(repo_root: &Path, src_rel: &str, findings: &mut Vec<Finding>)
                 format!(
                     "Rust source file `{rel}` is not reachable from any crate root (`lib.rs`, `main.rs`, or `bin/*.rs`)."
                 ),
-                "Wire this file with `mod <name>;`, `#[path = \"...\"]`, or `include!(...)`, or delete it if unused.",
+                "Delete unused files to remove complexity, or wire this file with `mod <name>;`, `#[path = \"...\"]`, or `include!(...)` (see `AGENTS.md` invariant 3).",
             ));
         }
     }
