@@ -301,6 +301,7 @@ void main() {
         }
 
         final missing = <String>[];
+        final duplicates = <String>[];
         for (final entry in settingsSearchEntries(
           s.controller.settingsProjection,
         )) {
@@ -315,11 +316,15 @@ void main() {
             );
             await t.pumpAndSettle();
           }
-          if (_anchorFinder(entry.anchorKey).evaluate().isEmpty) {
+          final count = _anchorFinder(entry.anchorKey).evaluate().length;
+          if (count == 0) {
             missing.add('${entry.tab.name}:${entry.anchorKey}');
+          } else if (count > 1) {
+            duplicates.add('${entry.tab.name}:${entry.anchorKey} (x$count)');
           }
         }
         expect(missing, isEmpty, reason: 'Unmounted anchors: $missing');
+        expect(duplicates, isEmpty, reason: 'Duplicate anchors: $duplicates');
       });
 
       await withShell(t, layout: ShellLayout.phone, (s) async {
