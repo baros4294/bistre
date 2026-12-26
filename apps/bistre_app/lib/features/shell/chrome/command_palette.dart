@@ -20,12 +20,14 @@ class CommandPalette extends StatefulWidget {
     required this.controller,
     required this.onTriggerFindInChat,
     required this.onTriggerSearch,
+    required this.onToggleSidebar,
     this.onTriggerExport,
   });
 
   final FolioController controller;
   final VoidCallback onTriggerFindInChat;
   final VoidCallback onTriggerSearch;
+  final VoidCallback onToggleSidebar;
   final VoidCallback? onTriggerExport;
 
   @override
@@ -83,7 +85,7 @@ class _CommandPaletteState extends State<CommandPalette>
       act(
         BistreUiIcon.sidebar,
         L10nKey.shortcutSidebar,
-        ctrl.toggleSidebar,
+        widget.onToggleSidebar,
         'sidebar',
       ),
       if (ctrl.activeThread != null && widget.onTriggerExport != null)

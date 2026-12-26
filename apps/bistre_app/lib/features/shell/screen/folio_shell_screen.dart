@@ -472,10 +472,10 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
         ),
         buildFolioModalOverlays(
           controller: ctrl,
-          isWide: isWide,
           canDockInspector: canDockInspector,
           onTriggerFindInChat: _openSearchAndFocus,
           onTriggerSearch: _toggleGlobalSearch,
+          onToggleSidebar: _toggleSidebarAdaptive,
           onSelectGlobalSearchHit: _handleSelectGlobalSearchHit,
           globalSearchInitialQuery: _globalSearchInitialQuery,
         ),
