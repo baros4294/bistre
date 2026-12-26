@@ -995,11 +995,12 @@ jobs:
 
           run_nextest "$nextest_label" "just test-rust" "junit-workspace.xml" "${partition_args[@]}" "${heavy_feature_args[@]}" "${nextest_args[@]}"
 
+          # Compile-check heavy-tests targets on PR/fast Linux runs so feature-gated tests never rot silently.
           if [ "$nextest_profile" != "ci" ] && [ "$RUNNER_OS_NAME" = "Linux" ] && [ "${SHARD_INDEX:-1}" -eq 1 ] && [ "${#heavy_guard_pkgs[@]}" -gt 0 ]; then
             IFS=, heavy_guard_joined="${heavy_guard_feats[*]}"
-            run_gate "Heavy Tests Compile Guard" \
+            run_gate "Compile Heavy Tests" \
               "cargo test --locked --no-run -p bistre-core -p bistre-storage --features bistre-core/heavy-tests,bistre-storage/heavy-tests" \
-              "Compile-check heavy-tests targets on PR CI" \
+              "Compile-check heavy-tests integration targets" \
               cargo test --locked --no-run "${heavy_guard_pkgs[@]}" --features "$heavy_guard_joined"
           fi
 
@@ -1448,8 +1449,14 @@ jobs:
             target/release/libbistre_ffi.so
             target/release/bistre_ffi.dll
           key: bistre-desktop-rust-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock') }}
+      - name: Restore cached bistre-tool binary
+        id: bistre-tool-bin-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/release/bistre-tool*
+          key: bistre-tool-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
       - name: Setup Rust toolchain (desktop release fallback)
-        if: steps.desktop-rust-bin-cache.outputs.cache-hit != 'true'
+        if: steps.desktop-rust-bin-cache.outputs.cache-hit != 'true' || steps.bistre-tool-bin-cache.outputs.cache-hit != 'true'
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
       - name: Build release daemon & FFI library and smoke-test daemon
         shell: bash
@@ -1618,12 +1625,37 @@ jobs:
           }
 
           if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+            tool_bin="./target/release/bistre-tool"
+          else
+            tool_bin="./target/release/bistre-tool.exe"
+          fi
+          if [ ! -f "$tool_bin" ]; then
+            run_gate "Build bistre-tool (release)" "cargo build --locked --release -p bistre-tool" \
+              "Build bistre-tool release binary" no \
+              cargo build --locked --release -p bistre-tool
+          fi
+          if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+            chmod 0755 "$tool_bin"
+          fi
+
+          if [ "$RUNNER_OS_NAME" = "Linux" ]; then
             run_gate "Flutter Linux Release Build" "cd apps/bistre_app && flutter build linux --release --no-pub" \
               "Build Linux release bundle" no \
               bash -c 'cd apps/bistre_app && flutter build linux --release --no-pub && mkdir -p build/linux/x64/release/bundle/lib && cp -f ../../target/release/libbistre_ffi.so build/linux/x64/release/bundle/lib/libbistre_ffi.so'
+            run_gate "Desktop Binary Size Ratchet" "just perf" \
+              "Enforce Linux binary and bundle size budgets" yes \
+              "$tool_bin" size-check
+            run_gate "Desktop Cold-Start & Idle RSS" "just perf" \
+              "Measure Linux cold-start & idle RSS (release)" yes \
+              xvfb-run -a "$tool_bin" perf --mode release --rss-report-only
+            # Measure Dart VM idle heap on the real `lib/main.dart` profile bundle before
+            # `flutter drive` overwrites `build/linux/x64/profile/bundle` with its test entrypoint.
             run_gate "Flutter Linux Profile Build" "cd apps/bistre_app && flutter build linux --profile --no-pub" \
               "Build Linux profile bundle" no \
               bash -c 'cd apps/bistre_app && flutter build linux --profile --no-pub && mkdir -p build/linux/x64/profile/bundle/lib && cp -f ../../target/release/libbistre_ffi.so build/linux/x64/profile/bundle/lib/libbistre_ffi.so'
+            run_gate "Dart VM Idle Heap (profile)" "just perf" \
+              "Verify Linux Dart VM idle heap budget (profile)" yes \
+              xvfb-run -a "$tool_bin" perf --mode profile
             run_gate "Streaming Frame Perf (profile)" "cd apps/bistre_app && flutter drive --profile -d linux --driver=test_driver/integration_test.dart --target=integration_test/streaming_perf_test.dart" \
               "Run Linux streaming frame probe (profile)" yes \
               bash -c 'cd apps/bistre_app && xvfb-run -a flutter drive --profile --no-pub -d linux --driver=test_driver/integration_test.dart --target=integration_test/streaming_perf_test.dart'
@@ -1631,6 +1663,18 @@ jobs:
             run_gate "Flutter Windows Release Build" "cd apps/bistre_app && flutter build windows --release --no-pub" \
               "Build Windows release bundle" no \
               bash -c 'cd apps/bistre_app && flutter build windows --release --no-pub && cp -f ../../target/release/bistre_ffi.dll build/windows/x64/runner/Release/bistre_ffi.dll'
+            run_gate "Desktop Binary Size Ratchet" "just perf" \
+              "Enforce Windows binary and bundle size budgets" yes \
+              "$tool_bin" size-check
+            run_gate "Desktop Cold-Start & Idle RSS" "just perf" \
+              "Measure Windows cold-start & idle RSS (release)" yes \
+              "$tool_bin" perf --mode release --rss-report-only
+            run_gate "Flutter Windows Profile Build" "cd apps/bistre_app && flutter build windows --profile --no-pub" \
+              "Build Windows profile bundle" no \
+              bash -c 'cd apps/bistre_app && flutter build windows --profile --no-pub && cp -f ../../target/release/bistre_ffi.dll build/windows/x64/runner/Profile/bistre_ffi.dll'
+            run_gate "Dart VM Idle Heap (profile)" "just perf" \
+              "Verify Windows Dart VM idle heap budget (profile)" yes \
+              "$tool_bin" perf --mode profile
             run_gate "Windows Native HostAudio Tests" "cmake --build apps/bistre_app/build/windows/x64 --config Release --target bistre_host_audio_test && apps/bistre_app/build/windows/x64/runner/Release/bistre_host_audio_test.exe" \
               "Build and run Windows native HostAudio tests" no \
               bash -c 'cmake --build apps/bistre_app/build/windows/x64 --config Release --target bistre_host_audio_test && apps/bistre_app/build/windows/x64/runner/Release/bistre_host_audio_test.exe'
@@ -2194,7 +2238,7 @@ jobs:
             t0="$(date +%s)"
             echo "::group::Build and run valgrind --tool=callgrind harness"
             cg_bin="$(cargo test --locked --profile bench-callgrind -p bistre-core --features heavy-tests --test callgrind_harness --no-run --message-format=json \
-              | jq -r 'select(.executable != null) | .executable' | tail -n 1)"
+              | jq -r 'select(.target.name == "callgrind_harness" and .executable != null) | .executable' | tail -n 1)"
             if [ -z "$cg_bin" ] || [ ! -x "$cg_bin" ]; then
               echo "ERROR: failed to resolve callgrind_harness test executable" >&2
               exit 1
@@ -2215,18 +2259,34 @@ jobs:
               sys.exit(1)
           ir = int(m.group(1))
           baseline_path = pathlib.Path(".guard/callgrind_baseline.json")
-          baseline_ir = None
-          delta_pct = None
           cap_pct = 3.0
-          status = "ok"
-          if baseline_path.is_file():
-              data = json.loads(baseline_path.read_text(encoding="utf-8"))
-              raw_base = data.get("ir")
-              if isinstance(raw_base, int) and raw_base > 0:
-                  baseline_ir = raw_base
-                  delta_pct = ((ir - baseline_ir) * 100.0) / baseline_ir
-                  if delta_pct > cap_pct:
-                      status = "exceeded"
+          if not baseline_path.is_file():
+              payload = {
+                  "ir": ir,
+                  "baseline_ir": None,
+                  "delta_pct": None,
+                  "cap_pct": cap_pct,
+                  "status": "missing_baseline",
+              }
+              pathlib.Path(sys.argv[2]).write_text(json.dumps(payload) + "\n", encoding="utf-8")
+              print(f"ERROR: missing Callgrind baseline file `{baseline_path}` (measured Ir: {ir:,})", file=sys.stderr)
+              sys.exit(1)
+          data = json.loads(baseline_path.read_text(encoding="utf-8"))
+          raw_base = data.get("ir")
+          if not isinstance(raw_base, int) or raw_base <= 0:
+              payload = {
+                  "ir": ir,
+                  "baseline_ir": None,
+                  "delta_pct": None,
+                  "cap_pct": cap_pct,
+                  "status": "invalid_baseline",
+              }
+              pathlib.Path(sys.argv[2]).write_text(json.dumps(payload) + "\n", encoding="utf-8")
+              print(f"ERROR: invalid `ir` in `{baseline_path}`: {raw_base!r}", file=sys.stderr)
+              sys.exit(1)
+          baseline_ir = raw_base
+          delta_pct = ((ir - baseline_ir) * 100.0) / baseline_ir
+          status = "exceeded" if delta_pct > cap_pct else "ok"
           payload = {
               "ir": ir,
               "baseline_ir": baseline_ir,
@@ -2235,8 +2295,8 @@ jobs:
               "status": status,
           }
           pathlib.Path(sys.argv[2]).write_text(json.dumps(payload) + "\n", encoding="utf-8")
-          print(f"Callgrind Ir: {ir:,}" + (f" (delta {delta_pct:+.2f}% vs baseline {baseline_ir:,}, cap +{cap_pct:.1f}%)" if delta_pct is not None else " (no baseline yet)"))
-          if status == "exceeded":
+          print(f"Callgrind Ir: {ir:,} (delta {delta_pct:+.2f}% vs baseline {baseline_ir:,}, cap +{cap_pct:.1f}%)")
+          if status != "ok":
               sys.exit(1)
           PY
             rc=$?
@@ -2257,7 +2317,9 @@ jobs:
 
           t0="$(date +%s)"
           stress_archive="${ci_dir}/stress-tests.tar.zst"
-          echo "::group::Build bistre-daemon and archive stress test binaries outside cgroup"
+          echo "::group::Build perf benchmarks, bistre-daemon, and archive stress test binaries outside cgroup"
+          cargo test --locked -p bistre-core --features heavy-tests --test perf_benchmarks --no-run
+          cargo test --locked -p bistre-ipc-client --features heavy-tests --test ipc_pool_bench --no-run
           cargo build --locked -p bistre-daemon
           cargo nextest archive --locked -p bistre-core --features heavy-tests --test stress_contention --test office_text_alloc \
             --archive-file "$stress_archive"
