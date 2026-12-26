@@ -26,11 +26,11 @@ use crate::agent_tools::{ActiveToolCatalog, ToolPermission, permission_key};
 use crate::credentials::KeyRing;
 use crate::engine_runs::StreamServices;
 use crate::providers::{StreamCompletionRequest, StreamRequestOptions, stream_completion};
-use crate::replay_policy::StoredToolCall;
-use crate::tool_batch::execute_subagent_tool_batch;
+use crate::replay_policy::{StoredToolCall, StoredToolResult};
+use crate::tool_batch::{SubagentToolCallOutcome, execute_subagent_tool_batch};
 use crate::tools::ToolExecutionOutput;
 use crate::tools::untrusted::wrap_untrusted;
-use crate::turn_context::{PromptBudget, reserve_paid_request};
+use crate::turn_context::{PromptBudget, normalize_sendable_history, reserve_paid_request};
 
 /// Hard ceiling on steps a stateless subagent may execute.
 const MAX_SUBAGENT_STEPS: u32 = 12;
@@ -400,7 +400,12 @@ pub(crate) async fn dispatch_spawn_subagent_with_timeout(
     let tools_wire = sub_catalog.wire_tools_for_dialect(helper.provider.dialect);
     let is_local = crate::net::is_loopback_url(&helper.provider.base_url);
 
-    let mut history = vec![synthetic_node(thread_id, NodeRole::User, task.to_owned())];
+    let mut history = vec![synthetic_node(
+        thread_id,
+        NodeRole::User,
+        task.to_owned(),
+        None,
+    )];
     let system_prompt = mode.system_prompt().to_owned();
     let prov_adv = crate::provider_prefs::load_provider_advanced(storage, &helper.provider.id);
     let cancel_guard = SubagentCancelGuard::new(helper.cancel_flag);
@@ -434,6 +439,7 @@ pub(crate) async fn dispatch_spawn_subagent_with_timeout(
                 .authority()
                 .verify(step_token, services.now_unix_ms())
                 .map_err(BistreError::from)?;
+            history = normalize_sendable_history(history, false);
             let reservation = if is_local {
                 None
             } else {
@@ -530,12 +536,6 @@ pub(crate) async fn dispatch_spawn_subagent_with_timeout(
             if outcome.tool_calls.is_empty() {
                 break;
             }
-            history.push(synthetic_node(
-                thread_id,
-                NodeRole::Assistant,
-                outcome.full_text,
-            ));
-
             let stored_calls: Vec<StoredToolCall> = outcome
                 .tool_calls
                 .into_iter()
@@ -574,11 +574,13 @@ pub(crate) async fn dispatch_spawn_subagent_with_timeout(
                     "subagent_cancelled",
                 ));
             }
-            history.push(synthetic_node(
+            append_subagent_tool_turn(
+                &mut history,
                 thread_id,
-                NodeRole::User,
-                batch.outputs.join("\n\n"),
-            ));
+                outcome.full_text,
+                &stored_calls,
+                batch.outcomes,
+            );
         }
         Ok(final_text)
     };
@@ -608,14 +610,50 @@ pub(crate) async fn dispatch_spawn_subagent_with_timeout(
     ))
 }
 
-fn synthetic_node(thread_id: &str, role: NodeRole, content: String) -> NodeRecord {
+pub(crate) fn append_subagent_tool_turn(
+    history: &mut Vec<NodeRecord>,
+    thread_id: &str,
+    assistant_text: String,
+    stored_calls: &[StoredToolCall],
+    outcomes: Vec<SubagentToolCallOutcome>,
+) {
+    let assistant_meta = json!({ "tool_calls": stored_calls }).to_string();
+    history.push(synthetic_node(
+        thread_id,
+        NodeRole::Assistant,
+        assistant_text,
+        Some(assistant_meta),
+    ));
+    for item in outcomes {
+        let tool_result = StoredToolResult {
+            call_id: item.call_id,
+            name: item.tool_name,
+            is_error: item.is_error,
+            media_attachments: Vec::new(),
+        };
+        let tool_meta = json!({ "tool_result": &tool_result }).to_string();
+        history.push(synthetic_node(
+            thread_id,
+            NodeRole::Tool,
+            item.output_text,
+            Some(tool_meta),
+        ));
+    }
+}
+
+fn synthetic_node(
+    thread_id: &str,
+    role: NodeRole,
+    content: String,
+    provider_meta_json: Option<String>,
+) -> NodeRecord {
     NodeRecord {
         id: Uuid::now_v7().to_string(),
         thread_id: thread_id.to_owned(),
         parent_id: None,
         role,
         content,
-        provider_meta_json: None,
+        provider_meta_json,
         created_at_ms: crate::turn_context::utc_now_unix_ms(),
     }
 }
