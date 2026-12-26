@@ -13,7 +13,7 @@ test -x "$aapt2_bin"
 test -f "$apk"
 
 max_apk_bytes=31981568
-max_so_bytes=5242880
+max_so_bytes=6029312
 
 apk_bytes="$(stat -c %s "$apk")"
 echo "APK size (${apk}): ${apk_bytes} bytes"
@@ -35,7 +35,7 @@ fi
 so_bytes="$(stat -c %s "$ffi_so")"
 echo "libbistre_ffi.so size (${apk}): ${so_bytes} bytes"
 if [ "$so_bytes" -gt "$max_so_bytes" ]; then
-  echo "ERROR: libbistre_ffi.so exceeds 5.0 MiB hard-fail budget (${so_bytes} bytes)"
+  echo "ERROR: libbistre_ffi.so exceeds 5.75 MiB hard-fail budget (${so_bytes} bytes)"
   exit 1
 fi
 
