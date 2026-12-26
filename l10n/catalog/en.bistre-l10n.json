@@ -3281,6 +3281,29 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "chat.table.dimensions": {
+      "message": "{rows, plural, one{1 row} other{{rows} rows}} × {cols, plural, one{1 col} other{{cols} cols}}",
+      "context": "Rendered Markdown table header dimensions metadata showing row and column counts",
+      "tone": "diagnostic",
+      "max_chars": 36,
+      "placeholders": {
+        "rows": {
+          "type": "int",
+          "example": "3"
+        },
+        "cols": {
+          "type": "int",
+          "example": "4"
+        }
+      }
+    },
+    "chat.table.title": {
+      "message": "Table",
+      "context": "Header label on a rendered Markdown table card",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
     "chat.thinking.custom_apply": {
       "placeholders": {},
       "message": "Apply",
@@ -9109,6 +9132,13 @@
       "context": "Row label for the redacted copyable app log in Settings > Updates & Storage",
       "tone": "calm_editorial",
       "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.storage.active_runs_notice": {
+      "message": "Unavailable while active chats are replying.",
+      "context": "Inline notice below Storage database actions explaining why Restore and Clean unused are disabled during active runs",
+      "tone": "diagnostic",
+      "max_chars": 100,
       "placeholders": {}
     },
     "settings.storage.backup_db": {

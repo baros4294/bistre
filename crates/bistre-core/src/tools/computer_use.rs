@@ -174,24 +174,10 @@ pub(crate) fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
 /// Returns `true` only when `kv_meta["settings.ui_prefs"]` explicitly enables `computerUseEnabled`.
 /// Fails closed (`false`) on missing or unreadable preferences.
 pub(crate) fn is_computer_use_enabled(storage: &StorageHandle) -> bool {
-    let raw = match storage.get_kv_meta("settings.ui_prefs") {
-        Ok(Some(raw)) if !raw.trim().is_empty() => raw,
-        Ok(_) => return false,
-        Err(err) => {
-            crate::events::warn_err(&err, "ui_prefs unreadable; computer_use stays disabled");
-            return false;
-        }
-    };
-    match serde_json::from_str::<Value>(&raw) {
-        Ok(v) => v
-            .get("computerUseEnabled")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
-        Err(err) => {
-            tracing::warn!(%err, "ui_prefs json unreadable; computer_use stays disabled");
-            false
-        }
-    }
+    crate::catalog::settings_import_guard::read_ui_pref_bool(
+        storage,
+        crate::catalog::settings_import_guard::UI_PREF_COMPUTER_USE_ENABLED,
+    )
 }
 
 /// Canonical JSON schema for `computer_use` (adapts wording for Android Phone use).

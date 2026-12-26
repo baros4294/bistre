@@ -98,8 +98,16 @@ fn rpc_classification_meta_projection_and_search_snippets_enforce_contracts() {
     assert!(!projected.truncated);
     assert!(projected.slim_meta_json.is_some());
 
-    let snippet = build_search_snippet("prefix İstanbul target suffix", "target", true);
-    assert!(snippet.contains("[target]"));
+    let snippet = build_search_snippet(
+        "prefix İstanbul $\\Delta t = 16\\text{ms}$ price $10 target suffix",
+        &["target"],
+    );
+    assert!(snippet.text.contains("\u{0394} t = 16ms"));
+    assert!(snippet.text.contains("$10"));
+    assert!(!snippet.text.contains('['));
+    assert_eq!(snippet.highlight_ranges.len(), 1);
+    let r = snippet.highlight_ranges.first().copied();
+    assert!(r.is_some_and(|range| range.end > range.start));
 }
 
 fn collect_rs_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) -> std::io::Result<()> {

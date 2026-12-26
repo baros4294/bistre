@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../layout/label_control_layout.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
+import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'bistre_motion_widgets.dart';
 import 'disclosure_reveal.dart';
@@ -54,15 +55,19 @@ class FolioTopBanner extends StatelessWidget {
             accent.withValues(alpha: theme.isDark ? 0.065 : 0.038),
             theme.bgCanvas,
           );
+    final hasAction =
+        actionLabel != null && (onAction != null || !actionEnabled);
+    final compactLargeAction =
+        hasAction &&
+        isCompactViewport(context) &&
+        textScaleOf(context) >= kHeaderStackTextScale;
     final msg = InkText.caption(
       message,
       color: theme.inkSecondary,
       fontWeight: FontWeight.w400,
-      maxLines: 2,
+      maxLines: compactLargeAction ? 1 : 2,
       overflow: TextOverflow.ellipsis,
     );
-    final hasAction =
-        actionLabel != null && (onAction != null || !actionEnabled);
     return DisclosureReveal(
       open: visible,
       reduceMotionOverride: reduceMotionOverride,
@@ -79,7 +84,8 @@ class FolioTopBanner extends StatelessWidget {
                         ? LabelControlLayout(
                             gap: 10,
                             stackGap: 4,
-                            minLabelWidth: 120,
+                            minLabelWidth: 80,
+                            scaleMinLabelWidth: false,
                             label: msg,
                             control: _buildAction(),
                           )

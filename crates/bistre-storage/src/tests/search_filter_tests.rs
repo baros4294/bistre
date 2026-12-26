@@ -350,7 +350,9 @@ fn cjk_unigram_bigram_lifecycle_uses_index() -> BistreResult<()> {
     let hits_2 = store.search_nodes("設計", None, 10)?;
     assert_eq!(hits_2.len(), 1);
     assert_eq!(first_hit(&hits_2)?.node_id, n_cjk.id);
-    assert!(first_hit(&hits_2)?.snippet.contains("[設計]"));
+    assert!(first_hit(&hits_2)?.snippet.contains("設計"));
+    assert!(!first_hit(&hits_2)?.snippet.contains('['));
+    assert_eq!(first_hit(&hits_2)?.highlight_ranges.len(), 2);
     assert_eq!(store.search_nodes("AI設計", None, 10)?.len(), 1);
     assert_eq!(store.search_nodes("「設計", None, 10)?.len(), 1);
     assert_eq!(store.search_nodes("XY設計", None, 10)?.len(), 0);
@@ -679,5 +681,30 @@ fn scoped_search_routes_cjk_mixed_queries() -> BistreResult<()> {
     let punct_hits = store.search_nodes_scoped("「", &scope, 10)?;
     assert_eq!(punct_hits.len(), 1);
     assert_eq!(first_hit(&punct_hits)?.thread_id, alpha_two.id);
+    Ok(())
+}
+
+#[test]
+fn multi_term_fts_and_scan_center_and_emit_highlight_ranges_without_brackets() -> BistreResult<()> {
+    let (_dir, store) = open_temp_store("multi_term_snippets.db")?;
+    let t = seed_project_thread(&store, "proj-wal", "WAL", "Benchmark Report")?;
+    let body = format!(
+        "Intro $\\Delta t = 16\\text{{ms}}$ {} SQLite checkpoint WAL tuning {}",
+        "filler ".repeat(14),
+        "tail ".repeat(14),
+    );
+    add_node(&store, &t.id, NodeRole::Assistant, &body)?;
+
+    for stale in [false, true] {
+        store.fts_stale.store(stale, Ordering::Release);
+        let hits = store.search_nodes("checkpoint SQLite", Some(&t.id), 10)?;
+        let hit = first_hit(&hits)?;
+        assert!(!hit.snippet.contains('['));
+        assert!(!hit.snippet.contains("\\text"));
+        assert!(hit.snippet.contains("SQLite"));
+        assert!(hit.snippet.contains("checkpoint"));
+        assert_eq!(hit.highlight_ranges.len(), 2);
+    }
+    store.fts_stale.store(false, Ordering::Release);
     Ok(())
 }

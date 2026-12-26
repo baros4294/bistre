@@ -151,17 +151,35 @@ class CiPlannerTests(unittest.TestCase):
             "apps/bistre_app/lib/bridge/bistre_engine.dart",
             "apps/bistre_app/lib/platform/android_host_contract.dart",
             "Cargo.lock",
-            "crates/bistre-core/src/lib.rs",
-            "crates/bistre-protocol/src/lib.rs",
-            "crates/bistre-storage/src/lib.rs",
+            "Cargo.toml",
+            "rust-toolchain.toml",
+            ".github/scripts/build-android-ffi.sh",
             ".github/scripts/run-android-emulator-perf.sh",
             ".github/scripts/android_meminfo_parser.py",
         ]
         for path in trigger_paths:
-            flags = {**NO_FLAGS, "touches_lockfile": path == "Cargo.lock"}
+            flags = {**NO_FLAGS, "touches_lockfile": path in ("Cargo.lock", "Cargo.toml", "rust-toolchain.toml")}
             pr_plan = ci_planner.plan_single_pr([path], flags)
             self.assertTrue(pr_plan["android_perf"], f"Expected android_perf for {path}")
             self.assertEqual(ci_planner.format_outputs(pr_plan)["android_perf"], "true")
+
+        transitive_clippy_only_paths = [
+            "crates/bistre-storage/src/lib.rs",
+            "crates/bistre-core/src/lib.rs",
+            "crates/bistre-crypto/src/lib.rs",
+            "crates/bistre-protocol/src/lib.rs",
+            "crates/bistre-protocol-macros/src/lib.rs",
+        ]
+        for path in transitive_clippy_only_paths:
+            pr_plan = ci_planner.plan_single_pr([path], NO_FLAGS)
+            self.assertFalse(pr_plan["android_perf"], f"Did not expect PR android_perf for {path}")
+            self.assertEqual(ci_planner.format_outputs(pr_plan)["android_perf"], "false")
+            self.assertTrue(pr_plan["android_clippy"], f"Expected PR android_clippy for {path}")
+            self.assertEqual(ci_planner.format_outputs(pr_plan)["android_clippy"], "true")
+
+            main_plan = ci_planner.plan_single_pr([path], NO_FLAGS, is_main_commit=True)
+            self.assertTrue(main_plan["android_perf"], f"Expected main android_perf for {path}")
+            self.assertTrue(main_plan["android_clippy"], f"Expected main android_clippy for {path}")
 
         skip_paths = [
             "docs/NOTES.md",
@@ -179,6 +197,8 @@ class CiPlannerTests(unittest.TestCase):
             pr_plan = ci_planner.plan_single_pr([path], NO_FLAGS)
             self.assertFalse(pr_plan["android_perf"], f"Did not expect android_perf for {path}")
             self.assertEqual(ci_planner.format_outputs(pr_plan)["android_perf"], "false")
+            self.assertFalse(pr_plan["android_clippy"], f"Did not expect android_clippy for {path}")
+            self.assertEqual(ci_planner.format_outputs(pr_plan)["android_clippy"], "false")
 
     def test_plan_single_pr_desktop_ipc_crate_skips_android_perf(self) -> None:
         discovered = ci_planner.discover_workspace_crates(REPO_ROOT)
@@ -192,20 +212,35 @@ class CiPlannerTests(unittest.TestCase):
                 ["crates/bistre-ipc-client/src/client.rs"], NO_FLAGS, rust_crates=crates_graph
             )
             self.assertFalse(ipc_plan["android_perf"])
+            self.assertFalse(ipc_plan["android_clippy"])
             self.assertEqual(ci_planner.format_outputs(ipc_plan)["android_perf"], "false")
+            self.assertEqual(ci_planner.format_outputs(ipc_plan)["android_clippy"], "false")
             self.assertIn("rust-linux", ipc_plan["selected_jobs"])
             self.assertIn("bistre-ipc-client", ipc_plan["impacted_crates"])
             self.assertIn("bistre-core", ipc_plan["impacted_crates"])
 
-            for android_path in (
+            for transitive_path in (
                 "crates/bistre-core/src/lib.rs",
-                "crates/bistre-ffi/src/lib.rs",
+                "crates/bistre-storage/src/lib.rs",
                 "crates/bistre-protocol-macros/src/lib.rs",
             ):
-                android_plan = ci_planner.plan_single_pr(
-                    [android_path], NO_FLAGS, rust_crates=crates_graph
+                transitive_plan = ci_planner.plan_single_pr(
+                    [transitive_path], NO_FLAGS, rust_crates=crates_graph
                 )
-                self.assertTrue(android_plan["android_perf"], f"Expected android_perf for {android_path}")
+                self.assertFalse(
+                    transitive_plan["android_perf"],
+                    f"Did not expect PR android_perf for {transitive_path}",
+                )
+                self.assertTrue(
+                    transitive_plan["android_clippy"],
+                    f"Expected PR android_clippy for {transitive_path}",
+                )
+
+            ffi_plan = ci_planner.plan_single_pr(
+                ["crates/bistre-ffi/src/lib.rs"], NO_FLAGS, rust_crates=crates_graph
+            )
+            self.assertTrue(ffi_plan["android_perf"])
+            self.assertTrue(ffi_plan["android_clippy"])
 
     def test_cfg_matches_android_target_filtering(self) -> None:
         non_android = (
@@ -266,38 +301,71 @@ class CiPlannerTests(unittest.TestCase):
     def test_ci_workflow_runs_android_rust_clippy_on_rust_prs(self) -> None:
         for path in (
             "crates/bistre-core/src/lib.rs",
-            "crates/bistre-ffi/src/lib.rs",
             "crates/bistre-crypto/src/lib.rs",
             "crates/bistre-storage/src/lib.rs",
             "crates/bistre-protocol/src/lib.rs",
         ):
             pr_plan = ci_planner.plan_single_pr([path], NO_FLAGS)
+            outputs = ci_planner.format_outputs(pr_plan)
             self.assertEqual(
-                ci_planner.format_outputs(pr_plan)["android_perf"],
+                outputs["android_clippy"],
                 "true",
-                f"Expected android_perf=true on PR touching {path}",
+                f"Expected android_clippy=true on PR touching {path}",
             )
+            self.assertEqual(
+                outputs["android_perf"],
+                "false",
+                f"Expected android_perf=false on PR touching {path}",
+            )
+            self.assertEqual(outputs["rust_linux"], "true")
+
+        ffi_plan = ci_planner.plan_single_pr(["crates/bistre-ffi/src/lib.rs"], NO_FLAGS)
+        ffi_outputs = ci_planner.format_outputs(ffi_plan)
+        self.assertEqual(ffi_outputs["android_clippy"], "true")
+        self.assertEqual(ffi_outputs["android_perf"], "true")
 
         ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        emu_job = ci_text.split("  android-emulator-perf:\n", 1)[1].split("  packaging-validate:\n", 1)[0]
-        self.assertIn("components: clippy", emu_job)
-        self.assertIn("target: x86_64-linux-android", emu_job)
-        self.assertIn("x86_64-linux-android29-clang", emu_job)
-        self.assertIn("AR_x86_64_linux_android", emu_job)
-        self.assertIn("CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER", emu_job)
+        plan_job = ci_text.split("  plan:\n", 1)[1].split("  guard-and-lint:\n", 1)[0]
+        self.assertIn("android_clippy: ${{ steps.plan.outputs.android_clippy }}", plan_job)
 
-        normalized_emu = re.sub(r"\\\n\s*", " ", emu_job)
+        rust_lint_job = ci_text.split("  rust-lint:\n", 1)[1].split("  rust-test:\n", 1)[0]
+        self.assertIn("needs.plan.outputs.android_clippy == 'true'", rust_lint_job)
+        self.assertIn("x86_64-linux-android", rust_lint_job)
+        self.assertIn("x86_64-linux-android29-clang", rust_lint_job)
+        self.assertIn("AR_x86_64_linux_android", rust_lint_job)
+        self.assertIn("CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER", rust_lint_job)
+        self.assertIn("provision-android-sdk.sh", rust_lint_job)
         self.assertIn(
             "cargo clippy --locked --target x86_64-linux-android -p bistre-crypto -p bistre-core -p bistre-ffi --features bistre-ffi/in-process-engine -- -D warnings",
-            normalized_emu,
+            rust_lint_job,
         )
-        self.assertIn("Android Rust Clippy (x86_64)", emu_job)
-        clippy_step_idx = emu_job.index("Run Clippy for Android code paths (x86_64)")
+        self.assertIn('run_par_gate "clippy_android" "Android Rust Clippy (x86_64)"', rust_lint_job)
+        self.assertIn('emit_par "clippy_android"', rust_lint_job)
+
+        emu_job = ci_text.split("  android-emulator-perf:\n", 1)[1].split("  packaging-validate:\n", 1)[0]
+        self.assertNotIn("Run Clippy for Android code paths (x86_64)", emu_job)
+        self.assertIn("components: rust-src", emu_job)
+        self.assertIn("cache-shared-key: android-x64-v1", emu_job)
+        save_if_line = next(line for line in emu_job.splitlines() if "cache-save-if:" in line)
+        self.assertIn("github.ref == 'refs/heads/main'", save_if_line)
+        self.assertIn("github.event_name == 'push'", save_if_line)
+        self.assertIn("github.event_name == 'schedule'", save_if_line)
+        self.assertIn("github.event_name == 'workflow_dispatch'", save_if_line)
+
+        expected_floor_key = (
+            "coloredbox-floor-apk-v1-${{ runner.os }}-flutter${{ env.FLUTTER_VERSION }}"
+            "-api${{ env.ANDROID_COMPILE_SDK }}-ndk${{ env.ANDROID_NDK_VERSION }}"
+            "-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties') }}"
+        )
+        self.assertEqual(emu_job.count(expected_floor_key), 2)
+        self.assertIn("id: coloredbox-floor-cache", emu_job)
+        self.assertIn("COLOREDBOX_FLOOR_CACHE_HIT: ${{ steps.coloredbox-floor-cache.outputs.cache-hit }}", emu_job)
+        self.assertIn('Using cached ColoredBox floor APK:', emu_job)
+        self.assertIn("Save cached ColoredBox floor APK on main", emu_job)
         build_step_idx = emu_job.index("Build Android x86_64 emulator release APK")
-        self.assertLess(clippy_step_idx, build_step_idx)
-        build_step = emu_job[build_step_idx:].split("      - name: Restore Android perf", 1)[0]
-        self.assertNotIn(': > "$gates_tsv"', build_step)
-        self.assertNotIn(': > "$fail_log"', build_step)
+        build_step = emu_job[build_step_idx:].split("      - name: Save cached ColoredBox floor APK on main", 1)[0]
+        self.assertIn(': > "$gates_tsv"', build_step)
+        self.assertIn(': > "$fail_log"', build_step)
 
     def test_plan_single_pr_callgrind_core_crate_routing(self) -> None:
         trigger_paths = [
@@ -2173,7 +2241,8 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
                 prefix_writers.setdefault(prefix, []).append(job)
 
         self.assertEqual(prefix_writers.get("bistre-tool-bin-v1-"), ["guard-and-lint"])
-        self.assertEqual(prefix_writers.get("bistre-ffi-debug-v1-"), ["flutter-test"])
+        self.assertEqual(prefix_writers.get("bistre-ffi-debug-v2-"), ["flutter-test"])
+        self.assertEqual(prefix_writers.get("mingw-debs-v1-"), ["rust-lint"])
         self.assertEqual(prefix_writers.get("mold-valgrind-debs-v1-"), ["rust-bench-stress"])
 
         for prefix, writers in prefix_writers.items():
@@ -2188,29 +2257,152 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
                         f"Parallel jobs {first!r} and {second!r} both save actions/cache prefix {prefix!r}",
                     )
 
+    @staticmethod
+    def _default_linux_workspace_deps(root_crate: str) -> set[str]:
+        root_toml = tomllib.loads((REPO_ROOT / "Cargo.toml").read_text(encoding="utf-8"))
+        ws = root_toml["workspace"]
+        ws_deps = ws.get("dependencies", {})
+        manifests: dict[str, tuple[str, dict]] = {}
+        for member in ws["members"]:
+            manifest_path = REPO_ROOT / member / "Cargo.toml"
+            data = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
+            manifests[data["package"]["name"]] = (member.rstrip("/"), data)
+
+        def linux_dep_tables(data: dict) -> list[dict]:
+            tables = []
+            for section in ("dependencies", "build-dependencies"):
+                tbl = data.get(section)
+                if isinstance(tbl, dict):
+                    tables.append(tbl)
+            for cfg_expr, cfg_tbl in data.get("target", {}).items():
+                if not isinstance(cfg_tbl, dict):
+                    continue
+                is_linux = (
+                    "linux" in cfg_expr
+                    or "unix" in cfg_expr
+                    or not any(
+                        non_linux in cfg_expr
+                        for non_linux in ("windows", "android", "macos", "ios")
+                    )
+                )
+                if not is_linux:
+                    continue
+                for section in ("dependencies", "build-dependencies"):
+                    tbl = cfg_tbl.get(section)
+                    if isinstance(tbl, dict):
+                        tables.append(tbl)
+            return tables
+
+        def enabled_default_features(data: dict) -> set[str]:
+            features = data.get("features", {})
+            enabled: set[str] = set()
+            stack = list(features.get("default", []))
+            while stack:
+                feat = stack.pop()
+                if feat in enabled:
+                    continue
+                enabled.add(feat)
+                if feat.startswith("dep:"):
+                    enabled.add(feat[4:])
+                elif "/" in feat:
+                    enabled.add(feat.split("/", 1)[0].rstrip("?"))
+                for nested in features.get(feat, []):
+                    stack.append(nested)
+            return enabled
+
+        visited: set[str] = set()
+        stack = [root_crate]
+        while stack:
+            crate = stack.pop()
+            if crate in visited or crate not in manifests:
+                continue
+            visited.add(crate)
+            _, data = manifests[crate]
+            default_feats = enabled_default_features(data)
+            for tbl in linux_dep_tables(data):
+                for dep_key, dep_spec in tbl.items():
+                    if not isinstance(dep_spec, dict):
+                        continue
+                    if dep_spec.get("optional") is True and dep_key not in default_feats:
+                        continue
+                    dep_name = None
+                    if "path" in dep_spec:
+                        dep_name = dep_spec.get("package", dep_key)
+                    elif dep_spec.get("workspace") is True:
+                        ws_spec = ws_deps.get(dep_key)
+                        if isinstance(ws_spec, dict) and "path" in ws_spec:
+                            dep_name = ws_spec.get("package", dep_key)
+                    if dep_name in manifests:
+                        stack.append(dep_name)
+        return {f"{manifests[name][0]}/**" for name in visited}
+
     def test_flutter_jobs_provision_libbistre_ffi_for_markdown_parser(self) -> None:
         ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        expected_hash_inputs = self._default_linux_workspace_deps("bistre-ffi") | {
+            "Cargo.toml",
+            "Cargo.lock",
+        }
+        self.assertNotIn("crates/bistre-core/**", expected_hash_inputs)
+        self.assertNotIn("crates/bistre-storage/**", expected_hash_inputs)
+        self.assertNotIn("crates/bistre-daemon/**", expected_hash_inputs)
 
         flutter_test_job = ci_text.split("  flutter-test:\n", 1)[1].split("  flutter-goldens:\n", 1)[0]
         flutter_goldens_job = ci_text.split("  flutter-goldens:\n", 1)[1].split("  flutter-desktop:\n", 1)[0]
-        for job_name, job_text in (
-            ("flutter-test", flutter_test_job),
-            ("flutter-goldens", flutter_goldens_job),
+        for job_name, job_text, expected_key_count in (
+            ("flutter-test", flutter_test_job, 2),
+            ("flutter-goldens", flutter_goldens_job, 1),
         ):
             self.assertIn(
                 "path: target/debug/libbistre_ffi.so",
                 job_text,
                 f"{job_name} must provision target/debug/libbistre_ffi.so for parseMarkdownAstJsonOrNull",
             )
-            self.assertIn(
+            self.assertNotIn(
                 "bistre-ffi-debug-v1-",
                 job_text,
-                f"{job_name} must restore cached libbistre_ffi.so via bistre-ffi-debug-v1-",
+                f"{job_name} must retire broad bistre-ffi-debug-v1- cache key",
             )
+            key_matches = re.findall(
+                r"key:\s*bistre-ffi-debug-v2-\$\{\{\s*runner\.os\s*\}\}-\$\{\{\s*env\.RUST_VERSION\s*\}\}-\$\{\{\s*hashFiles\(([^)]+)\)\s*\}\}",
+                job_text,
+            )
+            self.assertEqual(
+                len(key_matches),
+                expected_key_count,
+                f"{job_name} must use bistre-ffi-debug-v2- in {expected_key_count} cache step(s)",
+            )
+            for raw_args in key_matches:
+                parsed_args = set(re.findall(r"'([^']+)'", raw_args))
+                self.assertNotIn("crates/**", parsed_args)
+                self.assertEqual(
+                    parsed_args,
+                    expected_hash_inputs,
+                    f"{job_name} bistre-ffi-debug-v2 hashFiles must match bistre-ffi default Linux workspace deps",
+                )
             self.assertIn(
                 "cargo build --locked -p bistre-ffi",
                 job_text,
                 f"{job_name} must build libbistre_ffi.so on cache miss",
+            )
+            self.assertIn(
+                "cache-shared-key: rust-fortress-v4-ubuntu-24.04",
+                job_text,
+                f"{job_name} must reuse rust-fortress-v4-ubuntu-24.04 read-only on cache miss",
+            )
+            self.assertIn(
+                'cache-save-if: "false"',
+                job_text,
+                f"{job_name} must keep fallback Rust cargo cache read-only",
+            )
+            self.assertIn(
+                'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"',
+                job_text,
+                f"{job_name} must align mold linker flags with rust-fortress-v4-ubuntu-24.04",
+            )
+            self.assertIn(
+                "key: mold-debs-v1-${{ runner.os }}-ubuntu-24.04",
+                job_text,
+                f"{job_name} must restore cached mold packages on cache miss",
             )
 
         self.assertIn('BISTRE_EXCLUDE_FFI: "1"', flutter_test_job)
@@ -2255,8 +2447,20 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         rust_lint_job = ci_text.split("  rust-lint:\n", 1)[1].split("  rust-test:\n", 1)[0]
         self.assertIn("components: ${{ runner.os == 'Linux' && 'rustfmt,clippy' || 'clippy' }}", rust_lint_job)
         self.assertIn("if: runner.os == 'Linux'", rust_lint_job)
-        self.assertIn("cache-shared-key: rust-lint-v2-${{ matrix.os }}", rust_lint_job)
+        self.assertIn("cache-shared-key: rust-lint-v3-${{ matrix.os }}", rust_lint_job)
         self.assertIn('cache-workspace-crates: "false"', rust_lint_job)
+        self.assertIn("key: mingw-debs-v1-${{ runner.os }}-ubuntu-24.04", rust_lint_job)
+        self.assertIn("path: ~/.cache/bistre-mingw-debs", rust_lint_job)
+        self.assertIn('sudo dpkg -i "${mingw_dir}/"*.deb', rust_lint_job)
+        self.assertIn("WARM_WINDOWS_CROSS_CACHE:", rust_lint_job)
+        self.assertIn(
+            "cargo check --locked --target x86_64-pc-windows-gnu --workspace --all-targets",
+            rust_lint_job,
+        )
+        self.assertIn(
+            "cargo check --locked --target x86_64-pc-windows-gnu -p bistre-ffi --all-targets --features in-process-engine",
+            rust_lint_job,
+        )
         self.assertIn('run_par_gate "heavy_tests_check" "Heavy Tests Check"', rust_lint_job)
         self.assertIn("cargo check --locked --tests", rust_lint_job)
         self.assertIn('emit_par "heavy_tests_check"', rust_lint_job)
