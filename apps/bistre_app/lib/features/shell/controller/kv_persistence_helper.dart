@@ -46,20 +46,19 @@ Future<void> cancelActiveRunsBounded(
   (id) => ctrl.nonFatalVoid(logKey, () => ctrl.gateway.cancelActiveRun(id)),
 );
 
-/// Bumps revision and reloads the open branch when `(tid, gen, bGen)` still matches.
+/// Bumps revision and reloads the open branch when `(tid, branch)` still matches.
 Future<void> reloadBranchAfterMutation(
   FolioControllerBase ctrl,
   String tid,
-  int gen,
-  int bGen,
+  BranchStateToken branch,
 ) async {
   ctrl.threadStore.bumpThreadRevision(tid);
-  if (!ctrl.isSameBranchState(tid, gen, bGen)) return;
+  if (!ctrl.isSameBranchState(tid, branch)) return;
   await ctrl.reloadActiveNodes(tid);
-  if (!ctrl.isSameBranchState(tid, gen, bGen)) return;
+  if (!ctrl.isSameBranchState(tid, branch)) return;
   ctrl.threadStore.selectedChildIndex.clear();
   ctrl.threadStore.branchSelectionVersion++;
-  ctrl.threadStore.branchGeneration++;
+  ctrl.threadStore.transitions.invalidateBranch();
 }
 
 /// Refreshes engine health and storage stats concurrently unless disposed.
