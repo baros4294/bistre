@@ -1,8 +1,10 @@
-//! Provider `/models` catalog parsing and SSE/plain-JSON delta, thinking, usage, and terminal
-//! frame extraction across all 4 wire dialects (`OpenAI`, Gemini, Anthropic, Custom `OpenAI`).
+//! Provider `/models` catalog parsing, shared JSON/usage helpers, and thin stateless frame
+//! inspection entry points backed by the single-pass dialect decoders.
 
 use bistre_protocol::{ProviderDialect, ProviderModelInfo, UsageMetrics};
 use serde_json::Value;
+
+use crate::wire_stream::StreamState;
 
 /// Parses live `/models` JSON across Big 3 + `OpenAI`-compatible/Ollama endpoints.
 pub(crate) fn parse_models_payload(
@@ -10,19 +12,15 @@ pub(crate) fn parse_models_payload(
     body: &Value,
 ) -> Vec<ProviderModelInfo> {
     let mut out = Vec::new();
-
     match dialect {
         ProviderDialect::GoogleGemini => {
             if let Some(items) = body.get("models").and_then(Value::as_array) {
                 for item in items {
-                    let Some(raw_name) = item.get("name").and_then(Value::as_str) else {
+                    let Some(raw_name) = opt_str(item, "name") else {
                         continue;
                     };
                     let id = raw_name.strip_prefix("models/").unwrap_or(raw_name);
-                    let display = item
-                        .get("displayName")
-                        .and_then(Value::as_str)
-                        .unwrap_or(id);
+                    let display = opt_str(item, "displayName").unwrap_or(id);
                     out.push(ProviderModelInfo::basic(id.to_owned(), display.to_owned()));
                 }
             }
@@ -30,13 +28,10 @@ pub(crate) fn parse_models_payload(
         ProviderDialect::OpenAi | ProviderDialect::Anthropic | ProviderDialect::CustomOpenAi => {
             if let Some(items) = body.get("data").and_then(Value::as_array) {
                 for item in items {
-                    let Some(id) = item.get("id").and_then(Value::as_str) else {
+                    let Some(id) = opt_str(item, "id") else {
                         continue;
                     };
-                    let display = item
-                        .get("display_name")
-                        .and_then(Value::as_str)
-                        .unwrap_or(id);
+                    let display = opt_str(item, "display_name").unwrap_or(id);
                     out.push(ProviderModelInfo::basic(id.to_owned(), display.to_owned()));
                 }
             } else if let Some(items) = body.get("models").and_then(Value::as_array) {
@@ -54,379 +49,40 @@ pub(crate) fn parse_models_payload(
         }
         ProviderDialect::Unknown => {}
     }
-
     bistre_protocol::sort_by_thin(&mut out, &mut |a, b| a.id.cmp(&b.id));
     out.dedup_by(|a, b| a.id == b.id);
     out
 }
 
-/// Extracts incremental text delta (or non-streaming plain-JSON reply text) across all 4 dialects.
-#[cfg(test)]
-pub(crate) fn extract_sse_delta(dialect: ProviderDialect, json_str: &str) -> Option<String> {
-    serde_json::from_str::<Value>(json_str).map_or(None, |val| delta_of_frame(dialect, &val))
+pub(super) fn opt_str<'a>(val: &'a Value, key: &str) -> Option<&'a str> {
+    val.get(key).and_then(Value::as_str)
 }
 
-/// The same, on a frame already parsed once.
-pub(crate) fn delta_of_frame(dialect: ProviderDialect, val: &Value) -> Option<String> {
-    match dialect {
-        ProviderDialect::OpenAi => {
-            if val.get("type").and_then(Value::as_str) == Some("response.output_text.delta")
-                && let Some(delta) = val.get("delta").and_then(Value::as_str)
-            {
-                return Some(delta.to_owned());
-            }
-            if let Some(chat) = extract_openai_chat_delta(val) {
-                return Some(chat);
-            }
-            // Plain-JSON fallback (non-streaming Responses API body).
-            if let Some(output) = val.get("output").and_then(Value::as_array) {
-                let mut combined = String::new();
-                for item in output {
-                    if item.get("type").and_then(Value::as_str) != Some("message") {
-                        continue;
-                    }
-                    if let Some(parts) = item.get("content").and_then(Value::as_array) {
-                        for p in parts {
-                            if p.get("type").and_then(Value::as_str) == Some("output_text")
-                                && let Some(t) = p.get("text").and_then(Value::as_str)
-                            {
-                                combined.push_str(t);
-                            }
-                        }
-                    }
-                }
-                if !combined.is_empty() {
-                    return Some(combined);
-                }
-            }
-            None
-        }
-        ProviderDialect::GoogleGemini => extract_gemini_delta(val),
-        ProviderDialect::Anthropic => extract_anthropic_frame_content(val, "text_delta", "text"),
-        ProviderDialect::CustomOpenAi => extract_openai_chat_delta(val),
-        ProviderDialect::Unknown => None,
+pub(super) fn push_opt(dst: &mut String, val: &Value, key: &str) {
+    if let Some(s) = opt_str(val, key) {
+        dst.push_str(s);
     }
 }
 
-/// Returns `true` when `val` is a Gemini Interactions summary/terminal frame carrying full
-/// `steps` or `outputs` (which may duplicate text already streamed via `step.delta`).
-pub(crate) fn is_gemini_interaction_summary_frame(val: &Value) -> bool {
-    let is_delta_ev = matches!(
-        val.get("event_type").and_then(Value::as_str),
-        Some("step.start" | "step.delta" | "content.start" | "content.delta")
-    );
-    !is_delta_ev
-        && (val.pointer("/interaction/steps").is_some()
-            || val.pointer("/interaction/outputs").is_some()
-            || val.get("steps").is_some()
-            || val.get("outputs").is_some())
+pub(super) fn first_non_empty_str<'a>(val: &'a Value, keys: &[&str]) -> Option<&'a str> {
+    keys.iter()
+        .find_map(|k| opt_str(val, k).filter(|s| !s.is_empty()))
 }
 
-fn extract_gemini_delta(val: &Value) -> Option<String> {
-    if val.get("event_type").and_then(Value::as_str) == Some("step.start")
-        && let Some(step) = val.get("step")
-        && step.get("type").and_then(Value::as_str) == Some("model_output")
-    {
-        if let Some(parts) = step.get("content").and_then(Value::as_array) {
-            let mut combined = String::new();
-            for p in parts {
-                if p.get("type").and_then(Value::as_str) == Some("text")
-                    && let Some(t) = p.get("text").and_then(Value::as_str)
-                {
-                    combined.push_str(t);
-                }
-            }
-            if !combined.is_empty() {
-                return Some(combined);
-            }
-        } else if let Some(t) = step.get("text").and_then(Value::as_str)
-            && !t.is_empty()
-        {
-            return Some(t.to_owned());
-        }
-    }
-    if matches!(
-        val.get("event_type").and_then(Value::as_str),
-        Some("step.delta" | "content.delta")
-    ) && val
-        .get("delta")
-        .and_then(|d| d.get("type"))
-        .and_then(Value::as_str)
-        == Some("text")
-        && let Some(text) = val
-            .get("delta")
-            .and_then(|d| d.get("text"))
-            .and_then(Value::as_str)
-    {
-        return Some(text.to_owned());
-    }
-    if let Some(steps) = gemini_interaction_steps(val) {
-        let mut combined = String::new();
-        for step in steps {
-            let kind = step.get("type").and_then(Value::as_str);
-            if kind == Some("text") {
-                if let Some(t) = step.get("text").and_then(Value::as_str) {
-                    combined.push_str(t);
-                }
-                continue;
-            }
-            if kind != Some("model_output") {
-                continue;
-            }
-            if let Some(parts) = step.get("content").and_then(Value::as_array) {
-                for p in parts {
-                    if p.get("type").and_then(Value::as_str) == Some("text")
-                        && let Some(t) = p.get("text").and_then(Value::as_str)
-                    {
-                        combined.push_str(t);
-                    }
-                }
-            } else if let Some(t) = step.get("text").and_then(Value::as_str) {
-                combined.push_str(t);
-            }
-        }
-        if !combined.is_empty() {
-            return Some(combined);
-        }
-    }
-    // Transparent legacy generateContent SSE & plain-JSON format.
-    // Strictly skip `"thought": true` parts so internal thoughts never leak into `full_text`.
-    gemini_candidate_parts_text(val, false)
-}
-
-fn gemini_interaction_steps(val: &Value) -> Option<&Vec<Value>> {
-    val.pointer("/interaction/steps")
-        .or_else(|| val.get("steps"))
-        .or_else(|| val.pointer("/interaction/outputs"))
-        .or_else(|| val.get("outputs"))
-        .and_then(Value::as_array)
-}
-
-fn gemini_candidate_parts_text(val: &Value, want_thought: bool) -> Option<String> {
-    let parts = val
-        .get("candidates")?
-        .get(0)?
-        .get("content")?
-        .get("parts")?
-        .as_array()?;
-    let mut combined = String::new();
-    for p in parts {
-        let is_thought = p.get("thought").and_then(Value::as_bool) == Some(true);
-        if is_thought == want_thought
-            && let Some(t) = p.get("text").and_then(Value::as_str)
-        {
-            combined.push_str(t);
-        }
-    }
-    (!combined.is_empty()).then_some(combined)
-}
-
-fn extract_openai_chat_delta(val: &Value) -> Option<String> {
-    let choice = val.get("choices")?.get(0)?;
-    choice
-        .get("delta")
-        .and_then(|d| d.get("content"))
-        .or_else(|| choice.get("message").and_then(|m| m.get("content")))
-        .and_then(Value::as_str)
-        .map(ToOwned::to_owned)
-}
-
-fn extract_anthropic_frame_content(val: &Value, delta_type: &str, key: &str) -> Option<String> {
-    if val.get("type").and_then(Value::as_str) == Some("content_block_delta")
-        && val
-            .get("delta")
-            .and_then(|d| d.get("type"))
-            .and_then(Value::as_str)
-            == Some(delta_type)
-    {
-        return val
-            .get("delta")
-            .and_then(|d| d.get(key))
-            .and_then(Value::as_str)
-            .map(ToOwned::to_owned);
-    }
-    // Plain-JSON fallback (non-streaming Messages API body).
-    if val.get("type").and_then(Value::as_str) == Some("message")
-        && let Some(blocks) = val.get("content").and_then(Value::as_array)
-    {
-        let mut combined = String::new();
-        for b in blocks {
-            if b.get("type").and_then(Value::as_str) == Some(key)
-                && let Some(t) = b.get(key).and_then(Value::as_str)
-            {
-                combined.push_str(t);
-            }
-        }
-        if !combined.is_empty() {
-            return Some(combined);
-        }
-    }
-    None
-}
-
-/// Extracts incremental reasoning/thinking deltas across `OpenAI` Responses, Anthropic, Gemini,
-/// and `OpenAI`-compatible reasoning models.
-#[cfg(test)]
-pub(crate) fn extract_sse_thinking_delta(
-    dialect: ProviderDialect,
-    json_str: &str,
-) -> Option<String> {
-    serde_json::from_str::<Value>(json_str)
-        .map_or(None, |val| thinking_delta_of_frame(dialect, &val))
-}
-
-/// The same, on a frame already parsed once.
-pub(crate) fn thinking_delta_of_frame(dialect: ProviderDialect, val: &Value) -> Option<String> {
-    match dialect {
-        ProviderDialect::OpenAi => {
-            let kind = val.get("type").and_then(Value::as_str);
-            if matches!(
-                kind,
-                Some("response.reasoning_summary_text.delta" | "response.reasoning_text.delta")
-            ) {
-                return val
-                    .get("delta")
-                    .and_then(Value::as_str)
-                    .map(ToOwned::to_owned);
-            }
-            if let Some(plain) = extract_openai_plain_reasoning(val) {
-                return Some(plain);
-            }
-            extract_openai_chat_reasoning_delta(val)
-        }
-        ProviderDialect::Anthropic => {
-            extract_anthropic_frame_content(val, "thinking_delta", "thinking")
-        }
-        ProviderDialect::GoogleGemini => extract_gemini_thinking_delta(val),
-        ProviderDialect::CustomOpenAi => extract_openai_chat_reasoning_delta(val),
-        ProviderDialect::Unknown => None,
-    }
-}
-
-fn extract_openai_plain_reasoning(val: &Value) -> Option<String> {
-    let outputs = val.get("output").and_then(Value::as_array)?;
-    let mut combined = String::new();
-    for item in outputs {
-        if item.get("type").and_then(Value::as_str) != Some("reasoning") {
-            continue;
-        }
-        for key in ["summary", "content"] {
-            if let Some(parts) = item.get(key).and_then(Value::as_array) {
-                for p in parts {
-                    if let Some(t) = p.get("text").and_then(Value::as_str) {
-                        combined.push_str(t);
-                    }
-                }
-            }
-        }
-    }
-    (!combined.is_empty()).then_some(combined)
-}
-
-fn extract_gemini_thinking_delta(val: &Value) -> Option<String> {
-    if val.get("event_type").and_then(Value::as_str) == Some("step.start")
-        && let Some(step) = val.get("step")
-        && step.get("type").and_then(Value::as_str) == Some("thought")
-        && let Some(summary) = step.get("summary")
-    {
-        let text = crate::wire_stream_gemini::extract_gemini_thought_summary(summary);
-        if !text.is_empty() {
-            return Some(text);
-        }
-    }
-    if matches!(
-        val.get("event_type").and_then(Value::as_str),
-        Some("step.delta" | "content.delta")
-    ) && matches!(
-        val.get("delta")
-            .and_then(|d| d.get("type"))
-            .and_then(Value::as_str),
-        Some("thought_summary" | "thought")
-    ) {
-        return val
-            .pointer("/delta/content/text")
-            .or_else(|| val.pointer("/delta/text"))
-            .or_else(|| val.pointer("/delta/thought"))
-            .and_then(Value::as_str)
-            .map(ToOwned::to_owned);
-    }
-    if let Some(steps) = gemini_interaction_steps(val) {
-        let mut combined = String::new();
-        for step in steps {
-            if step.get("type").and_then(Value::as_str) != Some("thought") {
-                continue;
-            }
-            if let Some(summary) = step.get("summary") {
-                combined.push_str(&crate::wire_stream_gemini::extract_gemini_thought_summary(
-                    summary,
-                ));
-            } else if let Some(t) = step.get("text").and_then(Value::as_str) {
-                combined.push_str(t);
-            }
-        }
-        if !combined.is_empty() {
-            return Some(combined);
-        }
-    }
-    gemini_candidate_parts_text(val, true)
-}
-
-/// A delta's (or plain-JSON message's) reasoning text: the plain `reasoning_content` or
-/// `reasoning` string, else the readable `OpenRouter` `reasoning_details` entries, so one thought
-/// is never shown twice. The redaction placeholder `OpenRouter` streams for encrypted reasoning is
-/// never shown.
-fn extract_openai_chat_reasoning_delta(val: &Value) -> Option<String> {
-    let choice = val.get("choices")?.get(0)?;
-    let holder = choice.get("delta").or_else(|| choice.get("message"))?;
-    let text = match holder
-        .get("reasoning_content")
-        .or_else(|| holder.get("reasoning"))
-        .and_then(Value::as_str)
-    {
-        Some(plain) => plain.to_owned(),
-        None => crate::reasoning_details::readable_text(
-            holder
-                .get("reasoning_details")
-                .and_then(Value::as_array)
-                .map_or(&[][..], Vec::as_slice),
-        ),
-    };
-    (!text.is_empty() && !crate::reasoning_details::is_placeholder(&text)).then_some(text)
-}
-
-fn merge_anthropic_usage_block(u: &Value, usage: &mut UsageMetrics) {
-    if let Some(v) = u.get("input_tokens").and_then(Value::as_u64) {
-        usage.input_tokens = v;
-    }
-    if let Some(v) = u.get("output_tokens").and_then(Value::as_u64) {
-        usage.output_tokens = v;
-    }
-    if let Some(v) = u.get("cache_read_input_tokens").and_then(Value::as_u64) {
-        usage.cached_input_tokens = v;
-    }
-    if let Some(v) = u.get("cache_creation_input_tokens").and_then(Value::as_u64) {
-        usage.cache_creation_input_tokens = v;
-    }
-    if let Some(v) = u
-        .get("cache_creation")
-        .and_then(|c| c.get("ephemeral_1h_input_tokens"))
+pub(super) fn json_index(val: &Value, default: usize) -> usize {
+    val.get("index")
         .and_then(Value::as_u64)
-    {
-        usage.cache_creation_1h_input_tokens = v;
-    }
-    if let Some(v) = u
-        .pointer("/server_tool_use/web_search_requests")
-        .and_then(Value::as_u64)
-    {
-        usage.web_searches = v;
-    }
-    if u.get("speed")
-        .and_then(Value::as_str)
-        .is_some_and(|s| s.eq_ignore_ascii_case("fast"))
-    {
-        usage.fast_speed = true;
-    }
-    if let Some(tier) = u.get("service_tier").and_then(Value::as_str) {
+        .and_then(|v| crate::ok_opt(usize::try_from(v)))
+        .unwrap_or(default)
+}
+
+pub(super) fn is_generic_error_frame(val: &Value) -> bool {
+    val.get("error").is_some_and(Value::is_object)
+        && opt_str(val, "type").is_none_or(|t| t == "error")
+}
+
+pub(super) fn merge_service_tier(val: Option<&Value>, usage: &mut UsageMetrics) {
+    if let Some(tier) = val.and_then(Value::as_str) {
         if tier.eq_ignore_ascii_case("priority") {
             usage.priority_tier = true;
         } else if tier.eq_ignore_ascii_case("flex") {
@@ -435,10 +91,7 @@ fn merge_anthropic_usage_block(u: &Value, usage: &mut UsageMetrics) {
     }
 }
 
-/// A reply's picture and sound tokens: `OpenAI` `completion_tokens_details` or
-/// `output_tokens_details` (`image_tokens`, `audio_tokens`), Gemini `candidatesTokensDetails`
-/// (`modality` `IMAGE` and `AUDIO`).
-fn merge_media_output_tokens(u: &Value, usage: &mut UsageMetrics) {
+pub(super) fn merge_media_output_tokens(u: &Value, usage: &mut UsageMetrics) {
     if let Some(d) = u
         .get("completion_tokens_details")
         .or_else(|| u.get("output_tokens_details"))
@@ -470,59 +123,145 @@ fn merge_media_output_tokens(u: &Value, usage: &mut UsageMetrics) {
     }
 }
 
-/// The per-call provider tools of a finished `OpenAI` Responses reply: its `web_search_call`
-/// items, and its code interpreter containers (each one session).
-fn merge_openai_paid_calls(output: &[Value], usage: &mut UsageMetrics) {
-    let of_type = |ty: &'static str| output.iter().filter(move |i| i["type"] == ty);
-    usage.web_searches = u64::try_from(of_type("web_search_call").count()).unwrap_or(u64::MAX);
-    let containers: std::collections::BTreeSet<&str> = of_type("code_interpreter_call")
-        .map(|i| i["container_id"].as_str().unwrap_or_default())
-        .collect();
-    usage.code_sessions = u64::try_from(containers.len()).unwrap_or(u64::MAX);
+fn set_u64(dst: &mut u64, val: &Value, keys: &[&str]) {
+    if let Some(v) = keys
+        .iter()
+        .find_map(|k| val.get(*k).and_then(Value::as_u64))
+    {
+        *dst = v;
+    }
 }
 
-fn merge_openai_usage_block(u: &Value, usage: &mut UsageMetrics) {
+pub(super) fn merge_openai_usage_block(u: &Value, usage: &mut UsageMetrics) {
     merge_media_output_tokens(u, usage);
-    if let Some(v) = u
-        .get("input_tokens")
-        .or_else(|| u.get("prompt_tokens"))
-        .and_then(Value::as_u64)
-    {
-        usage.input_tokens = v;
-    }
-    if let Some(v) = u
-        .get("output_tokens")
-        .or_else(|| u.get("completion_tokens"))
-        .and_then(Value::as_u64)
-    {
-        usage.output_tokens = v;
-    }
+    set_u64(
+        &mut usage.input_tokens,
+        u,
+        &["input_tokens", "prompt_tokens"],
+    );
+    set_u64(
+        &mut usage.output_tokens,
+        u,
+        &["output_tokens", "completion_tokens"],
+    );
     if let Some(d) = u
         .get("input_tokens_details")
         .or_else(|| u.get("prompt_tokens_details"))
     {
-        if let Some(v) = d.get("cached_tokens").and_then(Value::as_u64) {
-            usage.cached_input_tokens = v;
-        }
-        if let Some(v) = d.get("cache_write_tokens").and_then(Value::as_u64) {
-            usage.cache_creation_input_tokens = v;
-        }
-        if let Some(v) = d
-            .get("cache_write_tokens_details")
-            .and_then(|w| w.get("ttl_12h_tokens"))
-            .and_then(Value::as_u64)
-        {
-            usage.cache_creation_1h_input_tokens = v;
+        set_u64(&mut usage.cached_input_tokens, d, &["cached_tokens"]);
+        set_u64(
+            &mut usage.cache_creation_input_tokens,
+            d,
+            &["cache_write_tokens"],
+        );
+        if let Some(w) = d.get("cache_write_tokens_details") {
+            set_u64(
+                &mut usage.cache_creation_1h_input_tokens,
+                w,
+                &["ttl_12h_tokens"],
+            );
         }
     }
-    if let Some(v) = u
+    if let Some(d) = u
         .get("output_tokens_details")
         .or_else(|| u.get("completion_tokens_details"))
-        .and_then(|d| d.get("reasoning_tokens"))
+    {
+        set_u64(&mut usage.reasoning_tokens, d, &["reasoning_tokens"]);
+    }
+}
+
+pub(super) fn merge_anthropic_usage_block(u: &Value, usage: &mut UsageMetrics) {
+    set_u64(&mut usage.input_tokens, u, &["input_tokens"]);
+    set_u64(&mut usage.output_tokens, u, &["output_tokens"]);
+    set_u64(
+        &mut usage.cached_input_tokens,
+        u,
+        &["cache_read_input_tokens"],
+    );
+    set_u64(
+        &mut usage.cache_creation_input_tokens,
+        u,
+        &["cache_creation_input_tokens"],
+    );
+    if let Some(c) = u.get("cache_creation") {
+        set_u64(
+            &mut usage.cache_creation_1h_input_tokens,
+            c,
+            &["ephemeral_1h_input_tokens"],
+        );
+    }
+    if let Some(v) = u
+        .pointer("/server_tool_use/web_search_requests")
         .and_then(Value::as_u64)
     {
-        usage.reasoning_tokens = v;
+        usage.web_searches = v;
     }
+    if opt_str(u, "speed").is_some_and(|s| s.eq_ignore_ascii_case("fast")) {
+        usage.fast_speed = true;
+    }
+    merge_service_tier(u.get("service_tier"), usage);
+}
+
+pub(super) fn merge_gemini_usage_block(u: &Value, usage: &mut UsageMetrics) {
+    merge_media_output_tokens(u, usage);
+    set_u64(
+        &mut usage.input_tokens,
+        u,
+        &["promptTokenCount", "total_input_tokens", "input_tokens"],
+    );
+    set_u64(
+        &mut usage.output_tokens,
+        u,
+        &[
+            "candidatesTokenCount",
+            "total_output_tokens",
+            "output_tokens",
+        ],
+    );
+    set_u64(
+        &mut usage.cached_input_tokens,
+        u,
+        &["cachedContentTokenCount", "total_cached_tokens"],
+    );
+    set_u64(
+        &mut usage.reasoning_tokens,
+        u,
+        &["thoughtsTokenCount", "total_thought_tokens"],
+    );
+    set_u64(
+        &mut usage.initial_input_tokens,
+        u,
+        &["initial_input_tokens"],
+    );
+}
+
+/// Extracts incremental text delta (or non-streaming plain-JSON reply text) across all 4 dialects.
+#[cfg(test)]
+pub(crate) fn extract_sse_delta(dialect: ProviderDialect, json_str: &str) -> Option<String> {
+    serde_json::from_str::<Value>(json_str).map_or(None, |val| delta_of_frame(dialect, &val))
+}
+
+/// Extracts incremental text delta on a frame already parsed once.
+pub(crate) fn delta_of_frame(dialect: ProviderDialect, val: &Value) -> Option<String> {
+    let mut state = StreamState::default();
+    state.decode_frame_once(dialect, val).text
+}
+
+/// Extracts incremental reasoning/thinking deltas across all 4 dialects.
+#[cfg(test)]
+pub(crate) fn extract_sse_thinking_delta(
+    dialect: ProviderDialect,
+    json_str: &str,
+) -> Option<String> {
+    serde_json::from_str::<Value>(json_str)
+        .map_or(None, |val| thinking_delta_of_frame(dialect, &val))
+}
+
+/// Extracts incremental reasoning/thinking delta on a frame already parsed once.
+#[cfg(test)]
+pub(crate) fn thinking_delta_of_frame(dialect: ProviderDialect, val: &Value) -> Option<String> {
+    let mut state = StreamState::default();
+    state.decode_frame_once(dialect, val).thinking
 }
 
 /// Extracts exact integer token counts from SSE lifecycle frames across all 4 supported dialects.
@@ -533,158 +272,17 @@ pub(crate) fn merge_sse_usage(dialect: ProviderDialect, json_str: &str, usage: &
     }
 }
 
-/// The same, on a frame already parsed once.
+/// Merges usage metrics on a frame already parsed once.
+#[cfg(test)]
 pub(crate) fn merge_usage_of_frame(
     dialect: ProviderDialect,
     val: &Value,
     usage: &mut UsageMetrics,
 ) {
-    match dialect {
-        ProviderDialect::OpenAi => {
-            if let Some(tier) = val
-                .pointer("/response/service_tier")
-                .or_else(|| val.get("service_tier"))
-                .and_then(Value::as_str)
-            {
-                if tier.eq_ignore_ascii_case("priority") {
-                    usage.priority_tier = true;
-                } else if tier.eq_ignore_ascii_case("flex") {
-                    usage.flex_tier = true;
-                }
-            }
-            if let Some(output) = val
-                .pointer("/response/output")
-                .or_else(|| val.get("output"))
-                .and_then(Value::as_array)
-            {
-                merge_openai_paid_calls(output, usage);
-            }
-            let u = val
-                .get("response")
-                .and_then(|r| r.get("usage"))
-                .or_else(|| val.get("usage"));
-            if let Some(u) = u {
-                merge_openai_usage_block(u, usage);
-            }
-        }
-        ProviderDialect::Anthropic => {
-            if val
-                .pointer("/message/speed")
-                .or_else(|| val.get("speed"))
-                .and_then(Value::as_str)
-                .is_some_and(|s| s.eq_ignore_ascii_case("fast"))
-            {
-                usage.fast_speed = true;
-            }
-            if let Some(u) = val.get("message").and_then(|m| m.get("usage")) {
-                merge_anthropic_usage_block(u, usage);
-            }
-            if let Some(u) = val.get("usage") {
-                merge_anthropic_usage_block(u, usage);
-            }
-        }
-        ProviderDialect::GoogleGemini => merge_gemini_usage_frame(val, usage),
-        ProviderDialect::CustomOpenAi => {
-            if let Some(u) = val.get("usage") {
-                merge_openai_usage_block(u, usage);
-            }
-        }
-        ProviderDialect::Unknown => {}
-    }
-}
-
-fn merge_gemini_usage_frame(val: &Value, usage: &mut UsageMetrics) {
-    if let Some(tier) = val
-        .pointer("/interaction/service_tier")
-        .or_else(|| val.get("service_tier"))
-        .and_then(Value::as_str)
-    {
-        if tier.eq_ignore_ascii_case("priority") {
-            usage.priority_tier = true;
-        } else if tier.eq_ignore_ascii_case("flex") {
-            usage.flex_tier = true;
-        }
-    }
-    if let Some(queries) = val
-        .pointer("/candidates/0/groundingMetadata/webSearchQueries")
-        .or_else(|| val.pointer("/candidates/0/grounding_metadata/web_search_queries"))
-        .and_then(Value::as_array)
-    {
-        let count = u64::try_from(queries.len()).unwrap_or(u64::MAX);
-        usage.web_searches = usage.web_searches.max(count);
-    }
-    if let Some(steps) = val
-        .pointer("/interaction/steps")
-        .or_else(|| val.pointer("/interaction/outputs"))
-        .or_else(|| val.get("steps"))
-        .or_else(|| val.get("outputs"))
-        .and_then(Value::as_array)
-    {
-        // Count `google_search_call` / `google_search` steps once (never double-count paired
-        // `google_search_call` + `google_search_result` steps for the same search).
-        let call_steps = steps
-            .iter()
-            .filter(|s| {
-                matches!(
-                    s.get("type").and_then(Value::as_str),
-                    Some("google_search_call" | "google_search")
-                )
-            })
-            .count();
-        let search_steps = if call_steps > 0 {
-            call_steps
-        } else {
-            steps
-                .iter()
-                .filter(|s| s.get("type").and_then(Value::as_str) == Some("google_search_result"))
-                .count()
-        };
-        if search_steps > 0 {
-            let count = u64::try_from(search_steps).unwrap_or(u64::MAX);
-            usage.web_searches = usage.web_searches.max(count);
-        }
-    }
-    let u = val
-        .get("usageMetadata")
-        .or_else(|| val.get("usage_metadata"))
-        .or_else(|| val.get("interaction").and_then(|i| i.get("usage")))
-        .or_else(|| val.get("usage"));
-    if let Some(u) = u {
-        merge_media_output_tokens(u, usage);
-        if let Some(v) = u
-            .get("promptTokenCount")
-            .or_else(|| u.get("total_input_tokens"))
-            .or_else(|| u.get("input_tokens"))
-            .and_then(Value::as_u64)
-        {
-            usage.input_tokens = v;
-        }
-        if let Some(v) = u
-            .get("candidatesTokenCount")
-            .or_else(|| u.get("total_output_tokens"))
-            .or_else(|| u.get("output_tokens"))
-            .and_then(Value::as_u64)
-        {
-            usage.output_tokens = v;
-        }
-        if let Some(v) = u
-            .get("cachedContentTokenCount")
-            .or_else(|| u.get("total_cached_tokens"))
-            .and_then(Value::as_u64)
-        {
-            usage.cached_input_tokens = v;
-        }
-        if let Some(v) = u
-            .get("thoughtsTokenCount")
-            .or_else(|| u.get("total_thought_tokens"))
-            .and_then(Value::as_u64)
-        {
-            usage.reasoning_tokens = v;
-        }
-        if let Some(v) = u.get("initial_input_tokens").and_then(Value::as_u64) {
-            usage.initial_input_tokens = v;
-        }
-    }
+    let mut state = StreamState::default();
+    core::mem::swap(&mut state.out.usage, usage);
+    let _decoded = state.decode_frame_once(dialect, val);
+    core::mem::swap(&mut state.out.usage, usage);
 }
 
 /// Returns `true` when `payload` is the dialect's end-of-reply marker.
@@ -696,99 +294,17 @@ pub(crate) fn is_terminal_event(dialect: ProviderDialect, payload: &str) -> bool
     serde_json::from_str::<Value>(payload).is_ok_and(|val| is_terminal_frame(dialect, &val))
 }
 
-/// The same, on a frame already parsed once.
+/// Returns `true` when a parsed frame is a soft or hard terminal frame for `dialect`.
+#[cfg(test)]
 pub(crate) fn is_terminal_frame(dialect: ProviderDialect, val: &Value) -> bool {
-    let chat_finished = || {
-        val.get("choices")
-            .and_then(|c| c.get(0))
-            .and_then(|c| c.get("finish_reason"))
-            .is_some_and(|f| !f.is_null())
-    };
-    if is_provider_terminal_event(dialect, val) {
-        return true;
-    }
-    match dialect {
-        ProviderDialect::OpenAi => {
-            let openai_plain = matches!(
-                val.get("status").and_then(Value::as_str),
-                Some("completed" | "incomplete" | "failed")
-            ) && (val.get("type").is_none()
-                || val.get("output").is_some()
-                || val.get("object").and_then(Value::as_str) == Some("response"));
-            openai_plain || chat_finished()
-        }
-        ProviderDialect::CustomOpenAi => chat_finished(),
-        ProviderDialect::Anthropic => {
-            val.get("type").and_then(Value::as_str) == Some("message")
-                && val.get("stop_reason").is_some_and(|s| !s.is_null())
-        }
-        ProviderDialect::GoogleGemini => {
-            let gemini_plain = val.get("event_type").is_none()
-                && matches!(
-                    val.get("status").and_then(Value::as_str),
-                    Some("completed" | "requires_action" | "incomplete" | "failed")
-                );
-            gemini_plain
-                || val
-                    .get("candidates")
-                    .and_then(|c| c.get(0))
-                    .and_then(|c| c.get("finishReason"))
-                    .is_some_and(|f| !f.is_null())
-        }
-        ProviderDialect::Unknown => false,
-    }
-}
-
-fn is_provider_terminal_event(dialect: ProviderDialect, val: &Value) -> bool {
-    match dialect {
-        ProviderDialect::OpenAi => matches!(
-            val.get("type").and_then(Value::as_str),
-            Some("response.completed" | "response.incomplete" | "response.failed" | "error")
-        ),
-        ProviderDialect::Anthropic => matches!(
-            val.get("type").and_then(Value::as_str),
-            Some("message_stop" | "error")
-        ),
-        ProviderDialect::GoogleGemini => {
-            matches!(
-                val.get("event_type").and_then(Value::as_str),
-                Some(
-                    "interaction.completed"
-                        | "interaction.complete"
-                        | "interaction.requires_action"
-                        | "interaction.failed"
-                        | "interaction.incomplete"
-                        | "interaction.requires_continuation"
-                        | "error"
-                )
-            )
-        }
-        ProviderDialect::CustomOpenAi | ProviderDialect::Unknown => false,
-    }
+    let mut state = StreamState::default();
+    state.decode_frame_once(dialect, val).soft_terminal
 }
 
 /// Returns `true` for unambiguous end-of-stream frames after which no further SSE frames
 /// (including trailing usage frames) can arrive, so keep-alive proxies cannot stall EOF reads.
+#[cfg(test)]
 pub(crate) fn is_hard_terminal_frame(dialect: ProviderDialect, val: &Value) -> bool {
-    if val.get("error").is_some_and(Value::is_object)
-        && val
-            .get("type")
-            .and_then(Value::as_str)
-            .is_none_or(|t| t == "error")
-    {
-        return true;
-    }
-    if is_provider_terminal_event(dialect, val) {
-        return true;
-    }
-    dialect == ProviderDialect::GoogleGemini
-        && val
-            .pointer("/candidates/0/finishReason")
-            .and_then(Value::as_str)
-            .is_some_and(|r| {
-                !r.is_empty()
-                    && !r.eq_ignore_ascii_case("FINISH_REASON_UNSPECIFIED")
-                    && !r.eq_ignore_ascii_case("CONTINUATION")
-            })
-        && (val.get("usageMetadata").is_some() || val.get("usage_metadata").is_some())
+    let mut state = StreamState::default();
+    state.decode_frame_once(dialect, val).hard_terminal
 }
