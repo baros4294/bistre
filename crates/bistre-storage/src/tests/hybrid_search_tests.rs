@@ -320,7 +320,7 @@ fn hybrid_search_recognizes_folded_branch_ancestors() -> BistreResult<()> {
         },
         100,
     )?;
-    let fold_head = store.persist_branch_fold(&fold, &[], &[], Some("main"))?;
+    let fold_head = store.persist_branch_fold(&hidden_id, &fold, &[], &[])?;
     let tail = store.append_node(
         t.id.clone(),
         Some(fold_head.to_hex().as_str().to_owned()),

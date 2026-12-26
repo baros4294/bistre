@@ -239,12 +239,17 @@ impl DurableRun<'_> {
         let fold_res = maybe_fold_active_branch(
             st,
             tid,
-            &mut self.current_parent_id,
+            &self.current_parent_id,
             ctx_window,
             base_tokens,
             self.services.now_unix_ms(),
         );
-        self.map_fatal(fold_res, false)?;
+        if let Some(committed_head) = self.map_fatal(fold_res, false)? {
+            committed_head
+                .to_hex()
+                .as_str()
+                .clone_into(&mut self.current_parent_id);
+        }
         let opts = TurnHistoryOptions {
             keep_assistant_tail: core::mem::take(&mut self.resume_paused),
             history_open_available: None,

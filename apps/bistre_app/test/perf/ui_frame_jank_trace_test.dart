@@ -130,6 +130,9 @@ void main() {
       expect(report.uiFrameJankPct, greaterThanOrEqualTo(0.0));
       expect(report.uiFrameJankPct, lessThanOrEqualTo(100.0));
       expect(report.worstScenarioP99Ms, greaterThan(0.0));
+      final resizeSummary = report.scenario('viewport_resize_sweep');
+      expect(resizeSummary.p99Ms, lessThan(160.0));
+      expect(resizeSummary.jankPct, lessThan(85.0));
     },
     tags: const <String>['perf'],
   );
