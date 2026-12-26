@@ -1,0 +1,369 @@
+use bistre_protocol::{BackgroundTaskStatus, DiagnosticKey};
+
+use super::lifecycle::{
+    CancelReason, TaskLifecycleEvent, TaskLifecycleMachine, TaskLifecycleState, TransitionEffect,
+};
+use super::*;
+use crate::agent::bg_task_io::{MAX_TAIL_BYTES, OutputAccumulator};
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+fn long_sleep_cmd() -> &'static str {
+    if cfg!(windows) {
+        "ping -n 30 127.0.0.1"
+    } else {
+        "sleep 30"
+    }
+}
+
+#[test]
+fn lifecycle_replay_covers_normal_completion_and_promotion() -> TestResult {
+    let completed = TaskLifecycleMachine::replay(&[
+        TaskLifecycleEvent::Start { promoted: false },
+        TaskLifecycleEvent::Promote,
+        TaskLifecycleEvent::ChildExited { exit_code: Some(0) },
+        TaskLifecycleEvent::PipesDrained,
+    ])?;
+    assert!(completed.is_terminal());
+    assert!(completed.is_promoted());
+    assert_eq!(
+        completed.state(),
+        TaskLifecycleState::Terminal {
+            status: BackgroundTaskStatus::Completed,
+            exit_code: Some(0),
+            promoted: true,
+        }
+    );
+
+    let failed = TaskLifecycleMachine::replay(&[
+        TaskLifecycleEvent::Start { promoted: false },
+        TaskLifecycleEvent::ChildExited { exit_code: Some(9) },
+        TaskLifecycleEvent::PipesDrained,
+    ])?;
+    assert_eq!(
+        failed.state(),
+        TaskLifecycleState::Terminal {
+            status: BackgroundTaskStatus::Failed,
+            exit_code: Some(9),
+            promoted: false,
+        }
+    );
+    Ok(())
+}
+
+#[test]
+fn lifecycle_replay_enforces_cancellation_and_rejects_invalid_transitions() -> TestResult {
+    let mut machine = TaskLifecycleMachine::new();
+    assert!(machine.apply(TaskLifecycleEvent::Promote).is_err());
+    assert!(machine.apply(TaskLifecycleEvent::PipesDrained).is_err());
+
+    assert_eq!(
+        machine.apply(TaskLifecycleEvent::Start { promoted: false })?,
+        TransitionEffect::Started { promoted: false }
+    );
+    assert_eq!(
+        machine.apply(TaskLifecycleEvent::RequestCancel {
+            reason: CancelReason::SyncCancel,
+        })?,
+        TransitionEffect::CancelRequested
+    );
+    assert_eq!(
+        machine.apply(TaskLifecycleEvent::RequestCancel {
+            reason: CancelReason::UserKill,
+        })?,
+        TransitionEffect::Noop
+    );
+    assert!(machine.apply(TaskLifecycleEvent::Promote).is_err());
+    assert_eq!(
+        machine.apply(TaskLifecycleEvent::ChildExited { exit_code: None })?,
+        TransitionEffect::Draining
+    );
+    assert_eq!(
+        machine.apply(TaskLifecycleEvent::PipesDrained)?,
+        TransitionEffect::Finalized {
+            status: BackgroundTaskStatus::Killed,
+            exit_code: None,
+            promoted: false,
+        }
+    );
+    assert_eq!(
+        machine.apply(TaskLifecycleEvent::AbortCleanup)?,
+        TransitionEffect::Noop
+    );
+    Ok(())
+}
+
+#[test]
+fn lifecycle_rejects_promotion_after_child_exit_and_supports_abort_cleanup() -> TestResult {
+    let mut completing = TaskLifecycleMachine::replay(&[
+        TaskLifecycleEvent::Start { promoted: false },
+        TaskLifecycleEvent::ChildExited { exit_code: Some(0) },
+    ])?;
+    assert!(completing.apply(TaskLifecycleEvent::Promote).is_err());
+    assert_eq!(
+        completing.apply(TaskLifecycleEvent::AbortCleanup)?,
+        TransitionEffect::Finalized {
+            status: BackgroundTaskStatus::Killed,
+            exit_code: None,
+            promoted: false,
+        }
+    );
+    assert!(completing.is_terminal());
+    Ok(())
+}
+
+#[test]
+fn output_accumulator_bounds_tail_ring_and_full_log() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("bg_bound.sqlite"))?;
+    let (tx, _rx) = broadcast::channel(8);
+    let snap = Arc::new(Mutex::new(BackgroundTaskRecord {
+        id: "task_bound".to_owned(),
+        thread_id: "t1".to_owned(),
+        run_id: None,
+        label: "bound".to_owned(),
+        command: "yes".to_owned(),
+        status: BackgroundTaskStatus::Running,
+        is_daemon: false,
+        exit_code: None,
+        output_tail: String::new(),
+        output_overflow_path: None,
+        started_at_ms: 0,
+        finished_at_ms: None,
+    }));
+    let promoted = Arc::new(AtomicBool::new(false));
+    let mut acc = OutputAccumulator::new();
+    let chunk = vec![b'x'; 8 * 1024];
+    for _ in 0..4 {
+        acc.ingest(&chunk, &snap, &promoted, &storage, &tx);
+    }
+    assert_eq!(acc.full_log.len(), 32 * 1024);
+    assert!(acc.ring.len() <= MAX_TAIL_BYTES);
+    storage.shutdown()?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn short_shell_command_completes_synchronously_without_backgrounding() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("bg.sqlite"))?;
+    let thread = storage.create_thread(None, "bg", bistre_protocol::ThreadMode::Act, None, None)?;
+    let (tx, _rx) = broadcast::channel(32);
+    let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
+    let cancel = Arc::new(AtomicBool::new(false));
+    let out = mgr
+        .run_or_background_shell(
+            dir.path(),
+            &thread.id,
+            "run-1",
+            "echo hello_sync",
+            Some("Echo test"),
+            10_000,
+            false,
+            false,
+            &cancel,
+        )
+        .await?;
+    assert!(out.ok);
+    assert!(out.output_text.contains("hello_sync"));
+    assert!(!mgr.has_active_non_daemon_tasks(&thread.id));
+    assert_eq!(mgr.list_tasks(Some(&thread.id), 10)?.len(), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn background_shell_task_persists_and_delivers_reactive_wakeup() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("bg2.sqlite"))?;
+    let thread =
+        storage.create_thread(None, "bg2", bistre_protocol::ThreadMode::Act, None, None)?;
+    let (tx, _rx) = broadcast::channel(32);
+    let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
+    let cancel = Arc::new(AtomicBool::new(false));
+    let notifier = mgr.wakeup_notifier(&thread.id);
+
+    let out = mgr
+        .run_or_background_shell(
+            dir.path(),
+            &thread.id,
+            "run-2",
+            "echo wake_payload",
+            Some("Background echo"),
+            0,
+            true,
+            false,
+            &cancel,
+        )
+        .await?;
+    assert!(out.ok);
+    assert!(out.output_text.contains("Background task started:"));
+
+    let mut wakeups = mgr.drain_wakeups(&thread.id);
+    if wakeups.is_empty() {
+        tokio::time::timeout(Duration::from_secs(5), notifier.notified()).await?;
+        wakeups = mgr.drain_wakeups(&thread.id);
+    }
+    let [wakeup] = wakeups.as_slice() else {
+        return Err(format!("expected 1 wakeup, got {}", wakeups.len()).into());
+    };
+    assert_eq!(wakeup.status, BackgroundTaskStatus::Completed);
+    assert!(wakeup.output_tail.contains("wake_payload"));
+
+    let listed = mgr.list_tasks(Some(&thread.id), 10)?;
+    let [item] = listed.as_slice() else {
+        return Err(format!("expected 1 listed task, got {}", listed.len()).into());
+    };
+    assert_eq!(item.status, BackgroundTaskStatus::Completed);
+    Ok(())
+}
+
+#[tokio::test]
+async fn sync_wait_cancellation_kills_child_and_leaves_zero_active_tasks() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("bg_cancel.sqlite"))?;
+    let thread = storage.create_thread(
+        None,
+        "bg_cancel",
+        bistre_protocol::ThreadMode::Act,
+        None,
+        None,
+    )?;
+    let (tx, _rx) = broadcast::channel(16);
+    let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
+    let cancel = Arc::new(AtomicBool::new(false));
+    let cancel_clone = Arc::clone(&cancel);
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        cancel_clone.store(true, std::sync::atomic::Ordering::SeqCst);
+    });
+
+    let err = mgr
+        .run_or_background_shell(
+            dir.path(),
+            &thread.id,
+            "run-cancel",
+            long_sleep_cmd(),
+            Some("Cancel sleep"),
+            10_000,
+            false,
+            false,
+            &cancel,
+        )
+        .await;
+    let Err(err) = err else {
+        return Err("expected RunInterrupted error on sync cancel".into());
+    };
+    assert_eq!(err.key, DiagnosticKey::RunInterrupted);
+    assert!(mgr.wait_supervisors_idle(Duration::from_secs(5)).await);
+    assert_eq!(mgr.active_task_count(), 0);
+    storage.shutdown()?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn sync_wait_timeout_auto_promotes_and_delivers_wakeup() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("bg_promote.sqlite"))?;
+    let thread = storage.create_thread(
+        None,
+        "bg_promote",
+        bistre_protocol::ThreadMode::Act,
+        None,
+        None,
+    )?;
+    let (tx, _rx) = broadcast::channel(16);
+    let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
+    let cancel = Arc::new(AtomicBool::new(false));
+    let notifier = mgr.wakeup_notifier(&thread.id);
+    let cmd = if cfg!(windows) {
+        "ping -n 2 127.0.0.1 > NUL && echo promoted_ok"
+    } else {
+        "sleep 0.25 && echo promoted_ok"
+    };
+
+    let out = mgr
+        .run_or_background_shell(
+            dir.path(),
+            &thread.id,
+            "run-promote",
+            cmd,
+            Some("Auto promote"),
+            40,
+            false,
+            false,
+            &cancel,
+        )
+        .await?;
+    assert!(out.ok);
+    assert!(out.output_text.contains("Background task started:"));
+
+    let mut wakeups = mgr.drain_wakeups(&thread.id);
+    if wakeups.is_empty() {
+        tokio::time::timeout(Duration::from_secs(5), notifier.notified()).await?;
+        wakeups = mgr.drain_wakeups(&thread.id);
+    }
+    let [wakeup] = wakeups.as_slice() else {
+        return Err(format!("expected 1 wakeup, got {}", wakeups.len()).into());
+    };
+    assert_eq!(wakeup.status, BackgroundTaskStatus::Completed);
+    assert!(wakeup.output_tail.contains("promoted_ok"));
+    assert!(mgr.wait_supervisors_idle(Duration::from_secs(5)).await);
+    assert_eq!(mgr.active_task_count(), 0);
+    storage.shutdown()?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn kill_all_and_drain_flushes_final_killed_record_before_returning() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("bg_drain.sqlite"))?;
+    let thread = storage.create_thread(
+        None,
+        "bg_drain",
+        bistre_protocol::ThreadMode::Act,
+        None,
+        None,
+    )?;
+    let (tx, _rx) = broadcast::channel(32);
+    let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
+    let cancel = Arc::new(AtomicBool::new(false));
+    let out = mgr
+        .run_or_background_shell(
+            dir.path(),
+            &thread.id,
+            "run-drain",
+            long_sleep_cmd(),
+            Some("Long sleep"),
+            0,
+            true,
+            false,
+            &cancel,
+        )
+        .await?;
+    assert!(out.ok);
+
+    assert!(mgr.terminate_all_tasks(Duration::from_secs(5)).await);
+
+    let listed = storage.list_background_tasks(Some(&thread.id), 10)?;
+    let [item] = listed.as_slice() else {
+        return Err(format!("expected 1 listed task, got {}", listed.len()).into());
+    };
+    assert_eq!(item.status, BackgroundTaskStatus::Killed);
+    assert!(item.finished_at_ms.is_some());
+    storage.shutdown()?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn kill_all_and_drain_returns_false_when_supervisor_times_out() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("bg_timeout.sqlite"))?;
+    let (tx, _rx) = broadcast::channel(8);
+    let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
+    lock_or_recover(&mgr.supervisors, "bg_task_supervisors").spawn(std::future::pending());
+
+    let drained = mgr.terminate_all_tasks(Duration::from_millis(40)).await;
+    assert!(!drained);
+    storage.shutdown()?;
+    Ok(())
+}
