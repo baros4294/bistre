@@ -9,6 +9,7 @@ import '../../../design/motion/sidebar_drawer_host.dart';
 import '../../../design/overlays/hover_hint.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -82,6 +83,60 @@ class HeaderPressable extends StatelessWidget {
   }
 }
 
+/// Action descriptor for a non-urgent OTA update deferred out of the top banner.
+typedef DeferredOtaAction = ({
+  BistreUiIcon icon,
+  String label,
+  VoidCallback? onPressed,
+});
+
+/// Whether non-urgent OTA notices should defer out of the top banner strip.
+bool shouldDeferNonUrgentOtaBanner(BuildContext context) =>
+    (ViewportLayoutScope.keyboardOpenOf(context) && isCompactHeight(context)) ||
+    (isCompactViewport(context) &&
+        textScaleOf(context) >= kHeaderStackTextScale);
+
+/// Returns the deferred non-urgent OTA update action when hidden from the top banner.
+DeferredOtaAction? deferredOtaBannerAction(
+  BuildContext context,
+  BistreLocalizationController l10n,
+  FolioController ctrl,
+) {
+  if (ctrl.safeMode ||
+      ctrl.pendingCrashReport != null ||
+      !shouldDeferNonUrgentOtaBanner(context) ||
+      !ctrl.showUpdateBanner) {
+    return null;
+  }
+  final progress = ctrl.updateDownloadProgress.value;
+  final isStaging =
+      ctrl.stagingUpdate ||
+      (progress != null && (progress.isDownloading || progress.isVerifying));
+  if (ctrl.installingUpdate || isStaging) return null;
+  final pending = ctrl.pendingUpdateVersion;
+  if (pending != null) {
+    return (
+      icon: BistreUiIcon.check,
+      label: l10n.t(L10nKey.settingsOtaInstall),
+      onPressed: ctrl.hasAnyActiveRun
+          ? null
+          : () => unawaited(ctrl.otaStorageController.installUpdate()),
+    );
+  }
+  final check = ctrl.updateCheck;
+  if (check != null && check.updateAvailable) {
+    return (
+      icon: BistreUiIcon.download,
+      label: l10n.t(L10nKey.settingsUpdatesAvailable, {
+        'version': check.latestVersion,
+      }),
+      onPressed: () =>
+          unawaited(ctrl.otaStorageController.stageAvailableUpdate()),
+    );
+  }
+  return null;
+}
+
 /// Top OTA banner covering all lifecycle phases: available, downloading (with live progress bar),
 /// verifying, ready to install (one-click Install button), and installing.
 Widget _buildUpdateTopBanner(
@@ -95,8 +150,7 @@ Widget _buildUpdateTopBanner(
     final isStaging =
         ctrl.stagingUpdate ||
         (progress != null && (progress.isDownloading || progress.isVerifying));
-    final deferNonUrgent =
-        ViewportLayoutScope.keyboardOpenOf(context) && isCompactHeight(context);
+    final deferNonUrgent = shouldDeferNonUrgentOtaBanner(context);
     final visible =
         !suppressed &&
         ctrl.showUpdateBanner &&

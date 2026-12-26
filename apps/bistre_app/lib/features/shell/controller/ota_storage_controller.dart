@@ -26,12 +26,7 @@ class OtaStorageController {
   String? get lastOtaDetail => _cat.lastOtaDetail;
   List<EngineStorageFileEntry> get storageFiles => _cat.storageFiles;
 
-  bool get showUpdateBanner =>
-      ((_cat.updateCheck?.updateAvailable ?? false) ||
-          _cat.stagingUpdate ||
-          _cat.installingUpdate ||
-          _cat.pendingUpdateVersion != null) &&
-      !_cat.updateBannerDismissed;
+  bool get showUpdateBanner => _cat.showUpdateBanner;
 
   void dismissUpdateBanner() {
     if (_cat.updateBannerDismissed) return;

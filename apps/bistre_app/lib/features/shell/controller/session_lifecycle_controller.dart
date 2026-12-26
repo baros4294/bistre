@@ -22,6 +22,12 @@ class SessionLifecycleController {
 
   final FolioController _folio;
 
+  @visibleForTesting
+  Future<void> Function()? reclaimIdleMemoryOverride;
+
+  Future<void> _reclaimIdleMemory() =>
+      (reclaimIdleMemoryOverride ?? reclaimIdleMemoryIfAvailable)();
+
   BistreEngineGateway get _gw => _folio.gateway;
   SessionStore get _ses => _folio.session;
   ThreadStore get _ts => _folio.threadStore;
@@ -231,9 +237,22 @@ class SessionLifecycleController {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_ses.disposed) {
         onReadyPainted?.call();
+        _schedulePostBootIdleReclaim();
         Timer(Duration.zero, run);
       }
     });
+  }
+
+  void _schedulePostBootIdleReclaim() {
+    _ses.postBootIdleReclaimTimer?.cancel();
+    _ses.postBootIdleReclaimTimer = Timer(
+      SessionStore.kPostBootIdleReclaimDelay,
+      () {
+        _ses.postBootIdleReclaimTimer = null;
+        if (_inactive) return;
+        _evictIdleCaches();
+      },
+    );
   }
 
   /// Hydrates non-visible secondary metadata (power status, background tasks,
@@ -389,7 +408,7 @@ class SessionLifecycleController {
         (k) => unawaited(_gw.notifyPowerEvent(k)),
       );
     }
-    if (!_ses.disposed) {
+    if (!_ses.disposed && !deferSecondary) {
       _evictIdleCaches();
     }
     if (!_ses.disposed && (changed || activeChanged)) {
@@ -403,7 +422,9 @@ class SessionLifecycleController {
   void _evictIdleCaches() {
     MarkdownFolioView.evictForIdle();
     EngravedIcon.clearRasterCache();
-    unawaited(reclaimIdleMemoryIfAvailable());
+    unawaited(
+      _folio.nonFatalVoid('post_boot_idle_reclaim', _reclaimIdleMemory),
+    );
   }
 
   Future<void> onAppResumed() async {
@@ -431,6 +452,8 @@ class SessionLifecycleController {
     _ses.otaAutoCheckTimer = null;
     _ses.secondaryMetadataTimer?.cancel();
     _ses.secondaryMetadataTimer = null;
+    _ses.postBootIdleReclaimTimer?.cancel();
+    _ses.postBootIdleReclaimTimer = null;
     await _folio.nonFatalVoid('shutdown_flush', () async {
       await _folio.composerDraftController.flushPendingDraft();
       await _ts.transitions.awaitAllDraftSaves();

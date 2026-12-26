@@ -103,7 +103,6 @@ impl StorageHandle {
         let candidate_lim = lim.saturating_mul(4).clamp(40, 400);
         let query_lower = trimmed.to_lowercase();
         let terms_lower: Vec<String> = terms.iter().map(|t| t.to_lowercase()).collect();
-        let needle = terms_lower.first().map_or("", String::as_str);
         let is_cjk = trimmed.chars().any(is_cjk_char);
         let mut candidates = Vec::new();
 
@@ -120,7 +119,6 @@ impl StorageHandle {
                     row,
                     req.thread_id,
                     &ctx,
-                    needle,
                     &query_lower,
                     &terms_lower,
                 ));
@@ -142,7 +140,6 @@ impl StorageHandle {
                 candidates.push(build_memory_candidate(
                     row,
                     ws_fallback,
-                    needle,
                     &query_lower,
                     &terms_lower,
                 ));
@@ -389,7 +386,6 @@ fn build_node_candidate(
     row: RawNodeCandidate,
     active_thread_id: &str,
     ctx: &ThreadAncestryContext,
-    needle: &str,
     query_lower: &str,
     terms_lower: &[String],
 ) -> HybridCandidate {
@@ -418,7 +414,7 @@ fn build_node_candidate(
         Some(raw) => normalize_fts5_bm25(raw),
         None => scan_lexical_relevance(&row.content, query_lower, terms_lower),
     };
-    let snippet = build_search_snippet(&row.content, needle, row.bm25_raw.is_some());
+    let snippet = build_search_snippet(&row.content, terms_lower).text;
     HybridCandidate {
         id: row.id,
         source_kind: HybridSourceKind::DagNode,
@@ -440,7 +436,6 @@ fn build_node_candidate(
 fn build_memory_candidate(
     row: RawMemoryCandidate,
     ws_fallback: &str,
-    needle: &str,
     query_lower: &str,
     terms_lower: &[String],
 ) -> HybridCandidate {
@@ -452,7 +447,7 @@ fn build_memory_candidate(
         },
         normalize_fts5_bm25,
     );
-    let snippet = build_search_snippet(&row.content, needle, row.bm25_raw.is_some());
+    let snippet = build_search_snippet(&row.content, terms_lower).text;
     HybridCandidate {
         id: row.id,
         source_kind: HybridSourceKind::MemoryEntry,

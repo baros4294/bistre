@@ -198,6 +198,25 @@ class EngineNodeAttachment {
       blobRelPath = jsonStr(m, 'blob_rel_path');
 }
 
+typedef EngineSearchHighlightRange = ({int start, int end});
+
+List<EngineSearchHighlightRange> _parseHighlightRanges(Object? raw) {
+  if (raw is! List<Object?> || raw.isEmpty) {
+    return const <EngineSearchHighlightRange>[];
+  }
+  final out = <EngineSearchHighlightRange>[];
+  for (final item in raw) {
+    if (item is Map<Object?, Object?>) {
+      final start = item['start'];
+      final end = item['end'];
+      if (start is num && end is num) {
+        out.add((start: start.toInt(), end: end.toInt()));
+      }
+    }
+  }
+  return out;
+}
+
 class EngineSearchHit {
   const EngineSearchHit({
     required this.nodeId,
@@ -206,10 +225,12 @@ class EngineSearchHit {
     this.workspaceId = '',
     required this.role,
     required this.snippet,
+    this.highlightRanges = const <EngineSearchHighlightRange>[],
     required this.createdAtMs,
   });
 
   final String nodeId, threadId, threadTitle, workspaceId, role, snippet;
+  final List<EngineSearchHighlightRange> highlightRanges;
   final int createdAtMs;
 
   EngineSearchHit.fromJson(Map<String, Object?> m)
@@ -219,6 +240,7 @@ class EngineSearchHit {
       workspaceId = jsonStr(m, 'workspace_id'),
       role = jsonStr(m, 'role', 'user'),
       snippet = jsonStr(m, 'snippet'),
+      highlightRanges = _parseHighlightRanges(m['highlight_ranges']),
       createdAtMs = jsonInt(m, 'created_at_ms');
 }
 

@@ -147,9 +147,7 @@ where
 
 /// Initializes the local Rust engine or connects to `bistre-daemon`, returning `AppHealthSnapshot` JSON.
 pub async fn init_runtime(data_dir: String, vault_key: Option<Vec<u8>>) -> Result<String, String> {
-    let health = init_runtime_with(|| open_engine(&data_dir, vault_key)).await?;
-    crate::reclaim_allocator_memory();
-    Ok(health)
+    init_runtime_with(|| open_engine(&data_dir, vault_key)).await
 }
 
 /// Reclaims idle SQLite page/reader caches (in-process engine) and returns freed native heap
@@ -176,31 +174,18 @@ pub async fn shutdown_runtime() -> Result<(), String> {
 
 /// Dispatches any `EngineClient` RPC method by name with positional JSON array arguments.
 pub async fn rpc_call(method: String, params_json: String) -> Result<String, String> {
-    let engine = current_engine()?;
-    let encoded = engine
+    current_engine()?
         .call_rpc_json(&method, &params_json)
         .await
-        .map_err(ffi_err)?;
-    if method == "boot_snapshot"
-        && let Err(err) = reclaim_idle_memory().await
-    {
-        tracing::warn!(error = %err, "post-boot_snapshot memory reclaim skipped");
-    }
-    Ok(encoded)
+        .map_err(ffi_err)
 }
 
 /// Dispatches hot-path projection and snapshot RPCs returning compact little-endian binary payloads.
 pub async fn rpc_call_bin(method: String, params_json: String) -> Result<Vec<u8>, String> {
-    let encoded = current_engine()?
+    current_engine()?
         .call_rpc_bin(&method, &params_json)
         .await
-        .map_err(ffi_err)?;
-    if method == "boot_snapshot"
-        && let Err(err) = reclaim_idle_memory().await
-    {
-        tracing::warn!(error = %err, "post-boot_snapshot memory reclaim skipped");
-    }
-    Ok(encoded)
+        .map_err(ffi_err)
 }
 
 /// Synthesizes text to raw audio bytes without base64 round-trip across FFI.
