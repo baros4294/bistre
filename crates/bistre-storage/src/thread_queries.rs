@@ -1,4 +1,4 @@
-//! Lightweight read-only SQLite query projections, fork precomputation, and GC reference snapshots.
+//! Lightweight read-only SQLite query projections and GC reference snapshots.
 //!
 //! Covers:
 //! - Lazy workspace checkpoints (`list_checkpoints_metadata`, `get_checkpoint_blob`)
@@ -6,7 +6,6 @@
 //! - lightweight projections (`list_thread_summary`, `list_pinned_nodes`,
 //!   `list_tree_outline`, `list_nodes_window_around`)
 //! - single-snapshot live storage reference collection (`collect_live_storage_refs`)
-//! - precomputed fork plan outside `BEGIN IMMEDIATE` (`prepare_fork_plan`)
 
 use std::collections::HashSet;
 
@@ -152,7 +151,9 @@ impl StorageHandle {
     /// Reads every live storage reference across `attachments`, `nodes`, `steering_queue`, and
     /// `background_tasks` inside a single consistent SQLite read snapshot.
     pub fn collect_live_storage_refs(&self) -> BistreResult<LiveStorageRefSnapshot> {
-        crate::node_lookup::with_deferred_snapshot(self, "live_refs", collect_live_refs_in_snapshot)
+        crate::node_lookup::with_deferred_snapshot(self, "live_refs", |snap| {
+            collect_live_refs_in_snapshot(&snap)
+        })
     }
 
     /// Walks the active branch ancestry from `leaf_id` back to the root node (chronological order).
@@ -177,8 +178,8 @@ impl StorageHandle {
         thread_id: &str,
         leaf_id: &str,
     ) -> BistreResult<Vec<NodeRecord>> {
-        crate::node_lookup::with_deferred_snapshot(self, "export_branch", |conn| {
-            list_unfolded_branch_records_on(conn, thread_id, leaf_id)
+        crate::node_lookup::with_deferred_snapshot(self, "export_branch", |snap| {
+            list_unfolded_branch_records_on(&snap, thread_id, leaf_id)
         })
     }
 

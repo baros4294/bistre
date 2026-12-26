@@ -16,6 +16,7 @@ use bistre_protocol::{
 use rusqlite::{Connection, Transaction, params};
 
 use crate::durability::{err_detail, query_exists};
+use crate::node_lookup::{SnapshotConn, with_deferred_snapshot};
 use crate::thread_repo::exec_cached;
 use crate::{StorageHandle, now_unix_ms, query_all, query_opt};
 
@@ -377,12 +378,12 @@ const SELECT_DAG_REF: &str =
     "SELECT thread_id, ref_name, head_node_id, updated_at_ms FROM dag_refs";
 
 pub(super) fn load_thread_edges_map(
-    conn: &Connection,
+    snap: SnapshotConn<'_>,
     thread_id: &str,
 ) -> BistreResult<HashMap<String, Vec<NodeId>>> {
     let sql =
         "SELECT child_id, parent_id FROM dag_edges WHERE thread_id = ?1 ORDER BY child_id, ord ASC";
-    let rows = query_all(conn, sql, [thread_id], |r| {
+    let rows = query_all(&snap, sql, [thread_id], |r| {
         Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
     })?;
     let mut map: HashMap<String, Vec<NodeId>> = HashMap::new();
@@ -447,23 +448,23 @@ pub(crate) const LIST_DAG_NODES_SQL: &str = "SELECT thread_id, id, kind, role, c
 pub(crate) const LIST_DAG_NODES_BY_KIND_SQL: &str = "SELECT thread_id, id, kind, role, content, provider_meta_json, payload_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND kind = ?2 AND payload_json IS NOT NULL ORDER BY created_at_ms ASC, rowid ASC";
 
 pub(crate) fn list_dag_nodes_on(
-    conn: &Connection,
+    snap: SnapshotConn<'_>,
     thread_id: &str,
     kind: Option<NodeKind>,
 ) -> BistreResult<Vec<DagNode>> {
     let rows = match kind {
         Some(k) => query_all(
-            conn,
+            &snap,
             LIST_DAG_NODES_BY_KIND_SQL,
             params![thread_id, k.as_str()],
             map_raw_node_row,
         )?,
-        None => query_all(conn, LIST_DAG_NODES_SQL, [thread_id], map_raw_node_row)?,
+        None => query_all(&snap, LIST_DAG_NODES_SQL, [thread_id], map_raw_node_row)?,
     };
     if rows.is_empty() {
         return Ok(Vec::new());
     }
-    let mut edges = load_thread_edges_map(conn, thread_id)?;
+    let mut edges = load_thread_edges_map(snap, thread_id)?;
     rows.into_iter()
         .map(|r| {
             let parents = edges.remove(&r.1).unwrap_or_default();
@@ -473,14 +474,14 @@ pub(crate) fn list_dag_nodes_on(
 }
 
 fn walk_dag_branch_on(
-    conn: &Connection,
+    snap: SnapshotConn<'_>,
     thread_id: &str,
     head_id: &NodeId,
 ) -> BistreResult<Vec<DagNode>> {
     let probe_depth = crate::MAX_BRANCH_DEPTH;
     let head_hex = head_id.to_hex();
     let rows = query_all(
-        conn,
+        &snap,
         WALK_DAG_BRANCH_SQL,
         params![thread_id, head_hex.as_str(), probe_depth],
         map_raw_node_row,
@@ -495,7 +496,7 @@ fn walk_dag_branch_on(
         ));
     }
     let edge_rows = query_all(
-        conn,
+        &snap,
         WALK_DAG_BRANCH_EDGES_SQL,
         params![thread_id, head_hex.as_str(), probe_depth],
         |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
@@ -533,26 +534,27 @@ impl StorageHandle {
 
     /// Fetches a single [`DagNode`] by `(thread_id, id)`.
     pub fn get_dag_node(&self, thread_id: &str, id: &NodeId) -> BistreResult<Option<DagNode>> {
-        let conn = self.open_reader()?;
-        let sql = format!("{SELECT_DAG_NODE} WHERE thread_id = ?1 AND id = ?2");
-        let id_hex = id.to_hex();
-        let Some(row) = query_opt(
-            &conn,
-            &sql,
-            params![thread_id, id_hex.as_str()],
-            map_raw_node_row,
-        )?
-        else {
-            return Ok(None);
-        };
-        let edge_sql = "SELECT parent_id FROM dag_edges WHERE thread_id = ?1 AND child_id = ?2 ORDER BY ord ASC";
-        let parents = query_all(&conn, edge_sql, params![thread_id, id_hex.as_str()], |r| {
-            r.get::<_, String>(0)
-        })?
-        .into_iter()
-        .map(|s| NodeId::parse(&s))
-        .collect::<BistreResult<Vec<_>>>()?;
-        Ok(Some(decode_dag_node_with_parents(row, parents)?))
+        with_deferred_snapshot(self, "get_dag_node", |snap| {
+            let sql = format!("{SELECT_DAG_NODE} WHERE thread_id = ?1 AND id = ?2");
+            let id_hex = id.to_hex();
+            let Some(row) = query_opt(
+                &snap,
+                &sql,
+                params![thread_id, id_hex.as_str()],
+                map_raw_node_row,
+            )?
+            else {
+                return Ok(None);
+            };
+            let edge_sql = "SELECT parent_id FROM dag_edges WHERE thread_id = ?1 AND child_id = ?2 ORDER BY ord ASC";
+            let parents = query_all(&snap, edge_sql, params![thread_id, id_hex.as_str()], |r| {
+                r.get::<_, String>(0)
+            })?
+            .into_iter()
+            .map(|s| NodeId::parse(&s))
+            .collect::<BistreResult<Vec<_>>>()?;
+            Ok(Some(decode_dag_node_with_parents(row, parents)?))
+        })
     }
 
     /// Lists DAG nodes for `thread_id`, optionally filtered by [`NodeKind`], oldest first.
@@ -562,13 +564,15 @@ impl StorageHandle {
         thread_id: &str,
         kind: Option<NodeKind>,
     ) -> BistreResult<Vec<DagNode>> {
-        list_dag_nodes_on(&*self.open_reader()?, thread_id, kind)
+        with_deferred_snapshot(self, "list_dag_nodes", |snap| {
+            list_dag_nodes_on(snap, thread_id, kind)
+        })
     }
 
     /// Walks primary-parent links from `head_id` back to root, returning root-to-head order.
     pub fn walk_dag_branch(&self, thread_id: &str, head_id: &NodeId) -> BistreResult<Vec<DagNode>> {
-        crate::node_lookup::with_deferred_snapshot(self, "walk_dag_branch", |conn| {
-            walk_dag_branch_on(conn, thread_id, head_id)
+        with_deferred_snapshot(self, "walk_dag_branch", |snap| {
+            walk_dag_branch_on(snap, thread_id, head_id)
         })
     }
 
@@ -646,25 +650,26 @@ impl StorageHandle {
     /// Loads all DAG nodes and refs for `thread_id` into an [`InMemoryDag`] in insertion order,
     /// using a single batched edge query instead of per-node edge lookups.
     pub fn load_thread_dag(&self, thread_id: &str) -> BistreResult<InMemoryDag> {
-        let conn = self.open_reader()?;
-        let sql = format!(
-            "{SELECT_DAG_NODE} WHERE thread_id = ?1 AND payload_json IS NOT NULL ORDER BY rowid ASC"
-        );
-        let rows = query_all(&conn, &sql, [thread_id], map_raw_node_row)?;
-        let mut edges = if rows.is_empty() {
-            HashMap::new()
-        } else {
-            load_thread_edges_map(&conn, thread_id)?
-        };
-        let mut dag = InMemoryDag::new();
-        for row in rows {
-            let parents = edges.remove(&row.1).unwrap_or_default();
-            dag.insert(decode_dag_node_with_parents(row, parents)?)?;
-        }
-        for r in list_dag_refs_on(&conn, thread_id)? {
-            dag.set_ref(r.thread_id, &r.ref_name, r.head_node_id, r.updated_at_ms)?;
-        }
-        Ok(dag)
+        with_deferred_snapshot(self, "load_thread_dag", |snap| {
+            let sql = format!(
+                "{SELECT_DAG_NODE} WHERE thread_id = ?1 AND payload_json IS NOT NULL ORDER BY rowid ASC"
+            );
+            let rows = query_all(&snap, &sql, [thread_id], map_raw_node_row)?;
+            let mut edges = if rows.is_empty() {
+                HashMap::new()
+            } else {
+                load_thread_edges_map(snap, thread_id)?
+            };
+            let mut dag = InMemoryDag::new();
+            for row in rows {
+                let parents = edges.remove(&row.1).unwrap_or_default();
+                dag.insert(decode_dag_node_with_parents(row, parents)?)?;
+            }
+            for r in list_dag_refs_on(&snap, thread_id)? {
+                dag.set_ref(r.thread_id, &r.ref_name, r.head_node_id, r.updated_at_ms)?;
+            }
+            Ok(dag)
+        })
     }
 
     /// Deletes a named head reference in `dag_refs` without modifying immutable DAG nodes.
