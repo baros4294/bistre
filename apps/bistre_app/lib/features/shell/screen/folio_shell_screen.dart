@@ -114,7 +114,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       'toggle_plan_mode': () => unawaited(
         c.setActiveThreadMode(c.activeThreadMode == 'plan' ? 'act' : 'plan'),
       ),
-      'jump_prompt': () => c.openSessionTree(onlyUserPrompts: true),
+      'jump_prompt': c.jumpToPreviousUserPrompt,
     })[action]?.call();
     return null;
   }

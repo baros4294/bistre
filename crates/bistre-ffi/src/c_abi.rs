@@ -706,6 +706,75 @@ pub extern "C" fn bistre_stream_projector_destroy(handle: u64) {
     }
 }
 
+/// Parses raw composer or palette input into a serialized `ActionTriggerRoute` JSON payload.
+///
+/// # Safety
+/// `input_ptr` must be valid for `input_len` bytes for the duration of the call.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bistre_parse_action_trigger_json(
+    input_ptr: *const u8,
+    input_len: usize,
+) -> BistreBuf {
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: Caller upholds valid slice bounds for the call duration.
+        let input = unsafe { borrow_utf8_lossy(input_ptr, input_len) };
+        string_to_buf(api::parse_action_trigger_json(&input))
+    }))
+    .unwrap_or_else(|_| {
+        string_to_buf(
+            r#"{"trigger":"palette","prefix":"","query":"","replace_start":0,"replace_end":0}"#
+                .to_owned(),
+        )
+    })
+}
+
+/// Queries and ranks candidate actions from a JSON-serialized `ActionQueryRequest`.
+///
+/// # Safety
+/// `req_ptr` must be valid for `req_len` bytes for the duration of the call.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bistre_query_action_stream_json(
+    req_ptr: *const u8,
+    req_len: usize,
+) -> BistreBuf {
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: Caller upholds valid slice bounds for the call duration.
+        let req = unsafe { borrow_utf8_lossy(req_ptr, req_len) };
+        string_to_buf(api::query_action_stream_json(&req))
+    }))
+    .unwrap_or_else(|_| {
+        string_to_buf(
+            r#"{"schema_version":1,"route":{"trigger":"palette","prefix":"","query":"","replace_start":0,"replace_end":0},"total_matches":0,"items":[]}"#
+                .to_owned(),
+        )
+    })
+}
+
+/// Projects inline DAG branch comparison metadata from a JSON-serialized `BranchCompareRequest`.
+///
+/// # Safety
+/// `req_ptr` must be valid for `req_len` bytes for the duration of the call.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bistre_project_branch_compare_json(
+    req_ptr: *const u8,
+    req_len: usize,
+) -> BistreBuf {
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: Caller upholds valid slice bounds for the call duration.
+        let req = unsafe { borrow_utf8_lossy(req_ptr, req_len) };
+        string_to_buf(api::project_branch_compare_json(&req))
+    }))
+    .unwrap_or_else(|_| {
+        string_to_buf(
+            r#"{"schema_version":1,"parent_key":"","active_index":0,"compare_index":0,"siblings":[],"added_lines":0,"removed_lines":0,"unchanged_lines":0,"word_delta":0}"#
+                .to_owned(),
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

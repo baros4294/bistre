@@ -14,12 +14,24 @@
 use core::fmt;
 use serde::{Deserialize, Serialize};
 
+pub mod action_stream;
+pub use action_stream::{
+    ACTION_STREAM_SCHEMA_VERSION, ActionItemInput, ActionQueryRequest, ActionSourceKind,
+    ActionStreamItem, ActionStreamProjection, ActionTriggerKind, ActionTriggerRoute,
+    DEFAULT_ACTION_STREAM_LIMIT, MAX_ACTION_STREAM_LIMIT, parse_action_trigger,
+    query_action_stream,
+};
 pub mod atomic_io;
 pub use atomic_io::{
     TempDirGuard, TempFileGuard, atomic_write_bytes, atomic_write_bytes_private,
     ensure_private_dir, is_transient_sharing_error, open_private_new_file,
     rename_with_sharing_retry_sync, restrict_file_permissions, sync_file, sync_parent_dir,
     unique_sibling_tmp,
+};
+pub mod branch_compare;
+pub use branch_compare::{
+    BRANCH_COMPARE_SCHEMA_VERSION, BranchCompareFrame, BranchCompareRequest, BranchSiblingInput,
+    BranchSiblingSummary, project_branch_compare,
 };
 pub mod capability;
 pub use capability::{

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../bridge/action_stream.dart';
 import '../../../design/controls/bistre_keyboard_listbox.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -136,12 +137,38 @@ class _CommandPaletteState extends State<CommandPalette>
         ),
     ];
 
-    final q = _query.trim().toLowerCase();
-    if (q.isEmpty) return all;
-    bool hit(String s) => s.toLowerCase().contains(q);
-    return all
-        .where((e) => hit(e.label) || hit(e.section) || hit(e.shortcut))
-        .toList(growable: false);
+    final byId = <String, _PaletteEntry>{};
+    final inputs = <ActionItemInput>[];
+    for (var i = 0; i < all.length; i++) {
+      final e = all[i];
+      final id = 'p:$i';
+      byId[id] = e;
+      inputs.add(
+        ActionItemInput(
+          id: id,
+          trigger: 'palette',
+          source: e.section == actionsSection
+              ? 'builtin_command'
+              : e.section == chatsSection
+              ? 'thread'
+              : 'assistant',
+          label: e.label,
+          section: e.section,
+          shortcut: e.shortcut,
+          isKeyCombo: e.isKeyCombo,
+        ),
+      );
+    }
+    final proj = queryActionStream(
+      trigger: 'palette',
+      query: _query,
+      limit: all.length.clamp(1, 256),
+      items: inputs,
+    );
+    return <_PaletteEntry>[
+      for (final item in proj.items)
+        if (byId[item.id] case final entry?) entry,
+    ];
   }
 
   void _runEntry(_PaletteEntry entry) {

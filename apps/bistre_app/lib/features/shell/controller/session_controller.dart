@@ -1051,8 +1051,6 @@ class SessionController {
       refreshBackgroundTasks(notifyOnComplete: false, generation: generation),
       if (_prefs.workbenchOpen)
         _folio.refreshThreadSummary(notifyOnComplete: false),
-      if (_prefs.sessionTreeOpen)
-        _folio.refreshTreeOutline(notifyOnComplete: false),
     ]);
     if (!isStillOn(threadId, generation)) return;
     _folio.notify(masks.fold(0, (acc, m) => acc | m));

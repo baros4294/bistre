@@ -13,10 +13,14 @@ use crate::state::{
     ffi_err, install_engine, open_engine, retire_engine,
 };
 
+mod action_stream;
 mod display_frame;
 mod projection;
 pub mod runtime_handler;
 mod stream;
+pub use action_stream::{
+    parse_action_trigger_json, project_branch_compare_json, query_action_stream_json,
+};
 pub use display_frame::{
     project_diff_frame_json, project_display_frame_json, project_markdown_plain_text,
     stream_projector_create, stream_projector_destroy, stream_projector_push_json,
