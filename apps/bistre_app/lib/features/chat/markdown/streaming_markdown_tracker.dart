@@ -12,7 +12,6 @@ import '../../../bridge/api.dart'
 import '../../../bridge/display_frame.dart';
 import '../feed/content_direction.dart';
 import '../feed/streaming_frame_scheduler.dart' show LiveTextRope;
-import 'streaming_markdown_fallback.dart';
 
 /// Thin Dart consumer of Rust's `bistre_protocol::StreamFrameProjector`.
 ///
@@ -31,7 +30,6 @@ final class StreamingMarkdownTracker {
   TextDirection? _contentDir;
 
   final List<DisplayBlock> _blocks = <DisplayBlock>[];
-  final DartStreamFallback _fallback = DartStreamFallback();
 
   @visibleForTesting
   static int debugLastTailSliceLength = 0;
@@ -65,7 +63,6 @@ final class StreamingMarkdownTracker {
     _committedCount = 0;
     _contentDir = null;
     _blocks.clear();
-    _fallback.reset();
     final handle = _handle;
     if (handle != null) {
       streamProjectorResetIfAvailable(handle);
@@ -79,7 +76,6 @@ final class StreamingMarkdownTracker {
       streamProjectorDestroyIfAvailable(handle);
     }
     _blocks.clear();
-    _fallback.reset();
   }
 
   /// Synchronizes with the latest streaming snapshot and returns whether the
@@ -109,24 +105,19 @@ final class StreamingMarkdownTracker {
     }
 
     final handle = _handle ??= streamProjectorCreateOrNull();
-    if (handle != null) {
-      if (delta.isEmpty && !didReset) return false;
-      final rawBytes = streamProjectorPushBinOrNull(handle, delta);
-      if (rawBytes != null && rawBytes.isNotEmpty) {
-        _applyRustDeltaBin(rawBytes);
-        return didReset;
-      }
+    if (handle == null) {
+      throw StateError(
+        'Rust StreamFrameProjector is unavailable (libbistre_ffi not loaded)',
+      );
     }
-
     if (delta.isEmpty && !didReset) return false;
-    final tailLen = _fallback.pushDelta(delta, _blocks);
-    _committedCount = _fallback.committedCount;
-    _committedOffset = _fallback.committedUtf16;
-    _contentDir ??= _fallback.contentDir;
-    debugLastTailSliceLength = tailLen;
-    if (tailLen > debugMaxTailSliceLength) {
-      debugMaxTailSliceLength = tailLen;
+    final rawBytes = streamProjectorPushBinOrNull(handle, delta);
+    if (rawBytes == null || rawBytes.isEmpty) {
+      throw StateError(
+        'Rust StreamFrameProjector push failed for handle $handle',
+      );
     }
+    _applyRustDeltaBin(rawBytes);
     return didReset;
   }
 
