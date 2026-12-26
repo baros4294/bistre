@@ -1923,6 +1923,55 @@ fn perf_hard_fails_when_daemon_memory_or_chat_ready_is_missing() {
 }
 
 #[test]
+fn perf_headless_linux_env_isolates_llvmpipe_without_affecting_gpu_hosts() -> Result<(), String> {
+    use std::fs;
+
+    use crate::io_util::create_scratch_dir;
+    use crate::perf::{build_release_app_env, linux_has_drm_render_node};
+    use crate::size_check::TargetPlatform;
+
+    let root = create_scratch_dir("perf_drm_test")?;
+    let missing = root.join("no_dri");
+    assert!(!linux_has_drm_render_node(&missing));
+
+    let card_only = root.join("dri_card_only");
+    fs::create_dir_all(&card_only).map_err(|e| e.to_string())?;
+    let _card_file = fs::File::create(card_only.join("card0")).map_err(|e| e.to_string())?;
+    assert!(!linux_has_drm_render_node(&card_only));
+
+    let with_render = root.join("dri_gpu");
+    fs::create_dir_all(&with_render).map_err(|e| e.to_string())?;
+    let _render_file =
+        fs::File::create(with_render.join("renderD128")).map_err(|e| e.to_string())?;
+    assert!(linux_has_drm_render_node(&with_render));
+
+    let headless = build_release_app_env(TargetPlatform::Linux, "/d", "/p", false, None, None);
+    assert!(
+        headless
+            .iter()
+            .any(|(k, v)| *k == "GALLIUM_NOOP" && v == "1")
+    );
+
+    let gpu_linux = build_release_app_env(TargetPlatform::Linux, "/d", "/p", true, None, None);
+    assert!(!gpu_linux.iter().any(|(k, _)| *k == "GALLIUM_NOOP"));
+
+    let explicit_noop =
+        build_release_app_env(TargetPlatform::Linux, "/d", "/p", false, Some("0"), None);
+    assert!(!explicit_noop.iter().any(|(k, _)| *k == "GALLIUM_NOOP"));
+
+    let explicit_impeller =
+        build_release_app_env(TargetPlatform::Linux, "/d", "/p", false, None, Some("on"));
+    assert!(!explicit_impeller.iter().any(|(k, _)| *k == "GALLIUM_NOOP"));
+
+    let windows =
+        build_release_app_env(TargetPlatform::Windows, "C:\\d", "C:\\p", false, None, None);
+    assert!(!windows.iter().any(|(k, _)| *k == "GALLIUM_NOOP"));
+
+    fs::remove_dir_all(&root).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[test]
 fn text_checks_bans_vague_approximation_phrasing_and_em_dashes_in_docs() {
     let spaced = ["good", " ", "enough"].concat();
     let hyphenated = ["Good", "-", "Enough"].concat();
@@ -2231,5 +2280,101 @@ fn settings_ui_parity_requires_explicit_classification_on_every_field() -> Resul
             .iter()
             .any(|f| f.message.contains("theme") || f.message.contains("window_bounds_json"))
     );
+    Ok(())
+}
+
+#[test]
+fn perf_matches_windows_daemon_cim_json() {
+    use crate::perf::{ProcessMemory, normalize_windows_match_path, parse_windows_daemon_cim_json};
+
+    assert_eq!(
+        normalize_windows_match_path(r"\\?\C:\Users\runneradmin\AppData\Local\Temp\bistre\data\"),
+        "c:/users/runneradmin/appdata/local/temp/bistre/data"
+    );
+    assert_eq!(
+        normalize_windows_match_path(r"\\?\UNC\server\share\bistre\data"),
+        "//server/share/bistre/data"
+    );
+
+    let cim_array = r#"[
+        {
+            "ProcessId": 1001,
+            "CommandLine": "\"C:\\bistre\\bistre-daemon.exe\" --active-scoped --data-dir C:\\Users\\runneradmin\\AppData\\Local\\Temp\\other\\data",
+            "WorkingSetSize": 99000000,
+            "PrivatePageCount": 55000000,
+            "ThreadCount": 9
+        },
+        {
+            "ProcessId": 2002,
+            "CommandLine": "\"C:\\bistre\\bistre-daemon.exe\" --active-scoped --data-dir \"\\\\?\\C:\\Users\\runneradmin\\AppData\\Local\\Temp\\bistre_perf_rel_[1]\\data\"",
+            "WorkingSetSize": 18874368,
+            "PrivatePageCount": 10485760,
+            "ThreadCount": 6
+        }
+    ]"#;
+    let matched = parse_windows_daemon_cim_json(
+        cim_array,
+        &[
+            r"C:\Users\runneradmin\AppData\Local\Temp\bistre_perf_rel_[1]\data",
+            r"C:\Users\RUNNER~1\AppData\Local\Temp\bistre_perf_rel_[1]\data",
+        ],
+    );
+    assert_eq!(
+        matched,
+        Some(ProcessMemory {
+            working_set_bytes: 18_874_368,
+            private_bytes: Some(10_485_760),
+            thread_count: Some(6),
+        })
+    );
+
+    let single_obj = r#"{
+        "ProcessId": 3003,
+        "CommandLine": "C:\\bistre\\bistre-daemon.exe --active-scoped --data-dir C:\\Users\\runneradmin\\Temp\\run0\\data",
+        "WorkingSetSize": 16777216,
+        "PageFileUsage": 8192,
+        "ThreadCount": 5
+    }"#;
+    assert_eq!(
+        parse_windows_daemon_cim_json(single_obj, &[r"C:\Users\runneradmin\Temp\run0\data"]),
+        Some(ProcessMemory {
+            working_set_bytes: 16_777_216,
+            private_bytes: Some(8_192 * 1024),
+            thread_count: Some(5),
+        })
+    );
+    assert_eq!(
+        parse_windows_daemon_cim_json(single_obj, &[r"C:\Users\RUNNER~1\Temp\run0\data"]),
+        None
+    );
+    assert_eq!(
+        parse_windows_daemon_cim_json("", &[r"C:\Users\runneradmin\Temp\run0\data"]),
+        None
+    );
+}
+
+#[test]
+fn perf_reads_daemon_pid_canonical_scratch() -> Result<(), String> {
+    use crate::perf::parse_daemon_pid_file;
+
+    let root = crate::io_util::create_scratch_dir("bistre_perf_pid_test")?;
+    let canon =
+        std::fs::canonicalize(&root).map_err(|err| format!("canonicalize failed: {err}"))?;
+    let expected = crate::io_util::strip_windows_verbatim_str(&canon.to_string_lossy());
+    assert_eq!(root.to_string_lossy(), expected);
+
+    let pid_file = root.join("daemon.pid");
+    assert_eq!(parse_daemon_pid_file(&pid_file), None);
+
+    crate::io_util::write_string(&pid_file, "4242\n")?;
+    assert_eq!(parse_daemon_pid_file(&pid_file), Some(4242));
+
+    crate::io_util::write_string(&pid_file, "0\n")?;
+    assert_eq!(parse_daemon_pid_file(&pid_file), None);
+
+    crate::io_util::write_string(&pid_file, "not-a-pid")?;
+    assert_eq!(parse_daemon_pid_file(&pid_file), None);
+
+    let _cleanup = std::fs::remove_dir_all(&root);
     Ok(())
 }
