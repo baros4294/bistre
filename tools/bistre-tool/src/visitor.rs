@@ -13,8 +13,9 @@ use syn::{
 use crate::Finding;
 use crate::attr_checks::{check_attribute, collect_lazylock_only_helpers};
 use crate::checks::{
-    derives_debug, find_banned_brand, has_cfg_test, has_literal_store_true,
+    derives_debug, find_banned_brand, has_cfg_test, has_literal_store_true, is_debug_assert_macro,
     is_hardcoded_model_literal, is_secret_field, is_without_rowid_large_table, path_to_string,
+    tokens_contain_ffi_path,
 };
 
 const HINT_FILE_NAME: u8 = 1 << 0;
@@ -87,6 +88,20 @@ impl AstLinter<'_> {
     ) {
         self.findings
             .push(Finding::error(self.rel, line, rule, message, fix_hint));
+    }
+
+    fn check_debug_assert_ffi(&mut self, mac: &syn::Macro) {
+        if is_debug_assert_macro(&mac.path) && tokens_contain_ffi_path(mac.tokens.clone()) {
+            let mac_name = path_to_string(&mac.path);
+            self.push(
+                mac.span().start().line,
+                "rust-debug-assert-ffi",
+                format!(
+                    "`{mac_name}!` invokes an FFI call (`libc::`/`windows_sys::`) that is stripped in release builds."
+                ),
+                "Execute the FFI call unconditionally, bind its return value, and propagate or handle errors explicitly.",
+            );
+        }
     }
 }
 
@@ -350,6 +365,7 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
     }
 
     fn visit_expr_macro(&mut self, node: &'ast ExprMacro) {
+        self.check_debug_assert_ffi(&node.mac);
         if self.is_prod() && (self.file_hints & HINT_STORE) != 0 {
             let tokens = node.mac.tokens.to_string();
             if has_literal_store_true(&tokens) {
@@ -362,6 +378,11 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
             }
         }
         visit::visit_expr_macro(self, node);
+    }
+
+    fn visit_stmt_macro(&mut self, node: &'ast syn::StmtMacro) {
+        self.check_debug_assert_ffi(&node.mac);
+        visit::visit_stmt_macro(self, node);
     }
 
     fn visit_lit_str(&mut self, node: &'ast syn::LitStr) {

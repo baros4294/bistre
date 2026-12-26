@@ -28,8 +28,8 @@ impl StorageHandle {
     /// On mobile targets, releases transient pager memory via `PRAGMA shrink_memory` once the
     /// read snapshot ends so temporary boot pages return to the allocator.
     pub fn load_boot_snapshot(&self, node_window_limit: usize) -> BistreResult<BootSnapshot> {
-        crate::node_lookup::with_deferred_snapshot(self, "boot_snapshot", |conn| {
-            load_boot_snapshot_in_tx(conn, node_window_limit)
+        crate::node_lookup::with_deferred_snapshot(self, "boot_snapshot", |snap| {
+            load_boot_snapshot_in_tx(&snap, node_window_limit)
         })
     }
 }
@@ -187,7 +187,7 @@ pub(crate) struct OpenedWriter {
     pub(crate) boot_state: WriterBootState,
 }
 
-fn load_boot_readonly_meta(conn: &Connection) -> BistreResult<(bool, u64)> {
+pub(crate) fn load_boot_readonly_meta(conn: &Connection) -> BistreResult<(bool, u64)> {
     const SQL: &str = "SELECT \
         COALESCE((SELECT value FROM kv_meta WHERE key = 'search.fts_stale'), ''), \
         COALESCE((SELECT MAX(cursor) FROM engine_events_log), 0)";

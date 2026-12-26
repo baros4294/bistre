@@ -2378,3 +2378,42 @@ fn perf_reads_daemon_pid_canonical_scratch() -> Result<(), String> {
     let _cleanup = std::fs::remove_dir_all(&root);
     Ok(())
 }
+
+#[test]
+fn catches_ffi_calls_inside_debug_assert_macros_and_allows_safe_assertions() {
+    let bad = r"
+pub fn bad_unix(pid: i32) {
+    let mut status = 0;
+    debug_assert_eq!(libc::posix_spawnattr_setpgroup(core::ptr::null_mut(), 0), 0);
+    debug_assert!(matches!(libc::waitpid(pid, &raw mut status, 0), r if r == pid));
+    let _expr = if true {
+        debug_assert_ne!(windows_sys::Win32::Foundation::CloseHandle(core::ptr::null_mut()), 0)
+    } else {
+        ()
+    };
+}
+";
+    let findings = lint_one("crates/bistre-crypto/src/containment.rs", bad);
+    let hits: Vec<&Finding> = findings
+        .iter()
+        .filter(|f| f.rule == "rust-debug-assert-ffi")
+        .collect();
+    assert_eq!(
+        hits.len(),
+        3,
+        "expected 3 rust-debug-assert-ffi hits: {hits:?}"
+    );
+
+    let good = r#"
+pub fn good_assertions(rc: i32, closed: i32) {
+    debug_assert_eq!(rc, 0, "libc::posix_spawnattr_destroy failed");
+    debug_assert_ne!(closed, 0, "windows_sys::Win32::Foundation::CloseHandle failed");
+    debug_assert!(rc == 0);
+}
+"#;
+    let ok = lint_one("crates/bistre-crypto/src/containment.rs", good);
+    assert!(
+        !ok.iter().any(|f| f.rule == "rust-debug-assert-ffi"),
+        "unexpected findings for safe debug_asserts: {ok:?}"
+    );
+}
