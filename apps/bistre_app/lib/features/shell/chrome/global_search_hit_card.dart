@@ -10,6 +10,7 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../chat/feed/search_highlight_spans.dart';
 import '../controller/folio_controller.dart';
 
 /// Shared top-aligned keyboard-navigable modal frame used by `CommandPalette` and
@@ -200,12 +201,8 @@ class GlobalSearchHitCard extends StatelessWidget {
   final String query;
 
   Widget _buildSnippet(BistreThemeData theme) {
-    final base = BistreTypography.bodyCompact(
-      theme.inkSecondary,
-      config: theme.typography,
-    );
-    final q = query.trim();
-    if (q.isEmpty) {
+    final ranges = findSearchMatchRanges(hit.snippet, query);
+    if (ranges.isEmpty) {
       return InkText.compact(
         hit.snippet,
         color: theme.inkSecondary,
@@ -213,34 +210,72 @@ class GlobalSearchHitCard extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
       );
     }
-    final lower = hit.snippet.toLowerCase(), needle = q.toLowerCase();
-    final spans = <InlineSpan>[];
-    var start = 0;
-    while (start < hit.snippet.length) {
-      final idx = lower.indexOf(needle, start);
-      if (idx < 0) {
-        spans.add(TextSpan(text: hit.snippet.substring(start)));
-        break;
-      }
-      if (idx > start) {
-        spans.add(TextSpan(text: hit.snippet.substring(start, idx)));
-      }
-      spans.add(
-        TextSpan(
-          text: hit.snippet.substring(idx, idx + needle.length),
-          style: base.copyWith(
-            color: theme.inkPrimary,
-            fontWeight: FontWeight.w600,
-            backgroundColor: theme.selectionFill,
-          ),
-        ),
-      );
-      start = idx + needle.length;
-    }
+    final base = BistreTypography.bodyCompact(
+      theme.inkSecondary,
+      config: theme.typography,
+    );
+    final matchStyle = base.copyWith(
+      color: theme.inkPrimary,
+      fontWeight: FontWeight.w600,
+      backgroundColor: theme.selectionFill,
+    );
     return Text.rich(
-      TextSpan(style: base, children: spans),
+      TextSpan(
+        style: base,
+        children: buildSearchMatchSpans(
+          hit.snippet,
+          ranges: ranges,
+          baseStyle: base,
+          matchStyleFor: (_) => matchStyle,
+        ),
+      ),
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
+    );
+  }
+
+  Widget _buildHeader(
+    BuildContext context,
+    BistreThemeData theme,
+    String title,
+    String roleLabel,
+    String timestamp,
+  ) {
+    final icon = BistreUiIcon.chat.glyph(
+      13,
+      isSelected ? theme.accentBrass : theme.inkSecondary,
+    );
+    final titleText = InkText(
+      title,
+      role: isSelected ? InkTextRole.labelStrong : InkTextRole.bodyCompact,
+      color: theme.inkPrimary,
+      singleLine: true,
+    ).exp;
+    final meta = <Widget>[
+      InkText.caption(
+        roleLabel,
+        color: theme.accentBrass,
+        fontWeight: FontWeight.w600,
+      ),
+      if (timestamp.isNotEmpty)
+        InkText.caption(timestamp, color: theme.inkMuted, tabularFigures: true),
+    ];
+    final rawScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final scale = rawScale > 0 ? rawScale : 1.0;
+    return LayoutBuilder(
+      builder: (_, constraints) {
+        if (constraints.maxWidth >= 420 * scale) {
+          return bistreRow([icon, titleText, ...meta], spacing: 8, max: true);
+        }
+        return bistreColumn(
+          [
+            bistreRow([icon, titleText], spacing: 8, max: true),
+            Wrap(spacing: 8, runSpacing: 2, children: meta),
+          ],
+          spacing: 2,
+          start: true,
+        );
+      },
     );
   }
 
@@ -282,35 +317,7 @@ class GlobalSearchHitCard extends StatelessWidget {
         padding: BistreSpacing.xy(12, 9),
         child: bistreColumn(
           [
-            bistreRow(
-              [
-                BistreUiIcon.chat.glyph(
-                  13,
-                  isSelected ? theme.accentBrass : theme.inkSecondary,
-                ),
-                InkText(
-                  title,
-                  role: isSelected
-                      ? InkTextRole.labelStrong
-                      : InkTextRole.bodyCompact,
-                  color: theme.inkPrimary,
-                  singleLine: true,
-                ).exp,
-                InkText.caption(
-                  roleLabel,
-                  color: theme.accentBrass,
-                  fontWeight: FontWeight.w600,
-                ),
-                if (timestamp.isNotEmpty)
-                  InkText.caption(
-                    timestamp,
-                    color: theme.inkMuted,
-                    tabularFigures: true,
-                  ),
-              ],
-              spacing: 8,
-              max: true,
-            ),
+            _buildHeader(context, theme, title, roleLabel, timestamp),
             _buildSnippet(theme),
           ],
           spacing: 4,

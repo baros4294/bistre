@@ -192,7 +192,7 @@ pub(crate) const CREATE_SEARCH_TRIGGERS_SQL: &str = "CREATE TRIGGER IF NOT EXIST
 /// Unified, single-table scrubbable Schema v1 DDL.
 pub(crate) const SCHEMA_V1_SQL: &str = r#"
 CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts USING fts5(content, content='nodes', content_rowid='rowid', tokenize='unicode61 tokenchars ''_''');
-CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts_cjk USING fts5(content, content='', contentless_delete=1, tokenize='unicode61', detail=none);
+CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts_cjk USING fts5(content, content='', contentless_delete=1, tokenize='ascii', detail=none);
 CREATE VIRTUAL TABLE IF NOT EXISTS memory_entries_fts USING fts5(key, content, content='memory_entries', content_rowid='rowid', tokenize='unicode61');
 
 CREATE TABLE IF NOT EXISTS threads (
@@ -213,7 +213,6 @@ CREATE TABLE IF NOT EXISTS threads (
     created_at_ms INTEGER NOT NULL,
     updated_at_ms INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_threads_workspace_updated ON threads (workspace_id, updated_at_ms DESC);
 CREATE INDEX IF NOT EXISTS idx_threads_pinned_updated ON threads (is_pinned DESC, updated_at_ms DESC);
 CREATE INDEX IF NOT EXISTS idx_threads_ws_pinned_updated ON threads (workspace_id, is_pinned DESC, updated_at_ms DESC);
 

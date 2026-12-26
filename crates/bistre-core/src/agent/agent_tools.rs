@@ -164,16 +164,70 @@ pub(crate) fn permission_key(tool_name: &str) -> &str {
     match tool_name {
         "fs_list" => "glob",
         "write" | "fs_write" | "fs_multi_edit" | "fs_move" | "fs_delete" => "edit",
-        "speculative_edit" => "shell",
         "mcp_call" => "mcp",
         other => other,
     }
 }
 
+/// Combines optional permissions by returning the strictest setting:
+/// `Off` > `Ask` > `None` (unspecified default) > `Allow`.
+pub(crate) fn strictest_permission(
+    a: Option<ToolPermission>,
+    b: Option<ToolPermission>,
+) -> Option<ToolPermission> {
+    match (a, b) {
+        (Some(ToolPermission::Off), _) | (_, Some(ToolPermission::Off)) => {
+            Some(ToolPermission::Off)
+        }
+        (Some(ToolPermission::Ask), _) | (_, Some(ToolPermission::Ask)) => {
+            Some(ToolPermission::Ask)
+        }
+        (None, _) | (_, None) => None,
+        (Some(ToolPermission::Allow), Some(ToolPermission::Allow)) => Some(ToolPermission::Allow),
+    }
+}
+
+/// Resolves the strictest effective permission across every capability required by `tool_name`.
+/// Compound tools (`speculative_edit`) require `speculative_edit`, `edit`, and `shell`
+/// (whenever `verify` commands are present or cannot be parsed cleanly).
+pub(crate) fn resolve_compound_permission<S: std::hash::BuildHasher>(
+    permissions: &HashMap<String, ToolPermission, S>,
+    tool_name: &str,
+    parsed_args: &Value,
+) -> Option<ToolPermission> {
+    if tool_name == "speculative_edit" {
+        let mut perm = strictest_permission(
+            permissions.get("speculative_edit").copied(),
+            permissions.get("edit").copied(),
+        );
+        let needs_shell = match parsed_args.get("verify") {
+            Some(Value::Array(checks)) => !checks.is_empty(),
+            _ => true,
+        };
+        if needs_shell {
+            perm = strictest_permission(perm, permissions.get("shell").copied());
+        }
+        return perm;
+    }
+    permissions.get(permission_key(tool_name)).copied()
+}
+
 /// Moving or deleting a file always asks (or uses this chat's grant), even when Edit files is
 /// set to Allow; only the Unchained sandbox preset runs it unasked.
-pub(crate) fn always_asks(tool_name: &str) -> bool {
-    matches!(tool_name, "fs_move" | "fs_delete")
+/// Fails closed if `speculative_edit` `operations` cannot be parsed cleanly.
+pub(crate) fn always_asks(tool_name: &str, parsed_args: &Value) -> bool {
+    if matches!(tool_name, "fs_move" | "fs_delete") {
+        return true;
+    }
+    if tool_name == "speculative_edit" {
+        return match parsed_args.get("operations").and_then(Value::as_array) {
+            Some(ops) if !ops.is_empty() => ops
+                .iter()
+                .any(|op| matches!(op.get("op").and_then(Value::as_str), Some("delete") | None)),
+            _ => true,
+        };
+    }
+    false
 }
 
 fn insert_tool_permission(out: &mut HashMap<String, ToolPermission>, key: &str, raw: &str) {
@@ -521,7 +575,12 @@ pub(crate) async fn dispatch_single_tool(
             crate::mcp::agent_dispatch::dispatch_mcp_call(services, catalog, args, cancel).await
         }
         "web_fetch" => {
-            tool_web_fetch(&services.web, req_str_arg(args, "url", "missing_url")?).await
+            tool_web_fetch(
+                &services.web,
+                req_str_arg(args, "url", "missing_url")?,
+                &verified.claims().network_hosts,
+            )
+            .await
         }
         "web_search" => {
             let q = req_str_arg(args, "query", "missing_query")?;
@@ -530,7 +589,14 @@ pub(crate) async fn dispatch_single_tool(
                 .web_search_endpoint
                 .as_deref()
                 .ok_or_else(|| err_invalid("web_search_off"))?;
-            crate::web_tools::tool_web_search_with_endpoint(&services.web, q, max, ep).await
+            crate::web_tools::tool_web_search_with_endpoint(
+                &services.web,
+                q,
+                max,
+                ep,
+                &verified.claims().network_hosts,
+            )
+            .await
         }
         "skill_load" => crate::tools::skills::dispatch_skill_load(
             storage,
@@ -568,18 +634,10 @@ pub(crate) async fn dispatch_single_tool(
             crate::reactive_wakeup::dispatch_task_control(&services.bg_tasks, thread_id, args).await
         }
         "speculative_edit" => {
-            let roots = if catalog.workspace_roots.is_empty() {
-                catalog
-                    .workspace_root
-                    .as_ref()
-                    .map_or_default(|p| vec![p.clone()])
-            } else {
-                catalog.workspace_roots.clone()
-            };
             crate::tools::speculative_edit::run_speculative_edit(
                 storage,
                 &services.read_ledger,
-                &roots,
+                &verified.claims().workspace_roots,
                 (thread_id, Some(run_id), node_id),
                 args,
                 cancel,

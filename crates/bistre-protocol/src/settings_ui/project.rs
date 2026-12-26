@@ -4,8 +4,9 @@ use super::project_extra::{
     appearance_layout_section, appearance_typography_section, default_models_section,
 };
 use super::project_safety::{
-    agent_sleep_section, agent_workspace_section, data_storage_section, data_updates_section,
-    trust_budget_section, trust_preset_section, trust_prices_section, trust_privacy_section,
+    agent_device_section, agent_sleep_section, agent_workspace_section, data_storage_section,
+    data_updates_section, trust_budget_section, trust_preset_section, trust_prices_section,
+    trust_privacy_section,
 };
 use super::schema::{
     ACCENT_PRESET_CHOICES, ChoicePresentation, ControlChoice, ControlSpec,
@@ -103,7 +104,8 @@ pub fn project_settings(s: &AppSettings, u: &UiPrefsRecord) -> SettingsProjectio
         trust_privacy_section(s),
         trust_preset_section(s),
         agent_workspace_section(s),
-        agent_sleep_section(s, u),
+        agent_sleep_section(s),
+        agent_device_section(s, u),
         data_updates_section(s),
         data_storage_section(),
     ];

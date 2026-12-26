@@ -6,33 +6,31 @@
 
 Canonical presets live in `docs/tokens/sepia_palettes.json` and mirror `BistreThemePreset.presets` (`Warm Sepia`, `Deep Sepia`, `Warm Dark`, `Pure Black`). Surface separation uses 1px translucent hairline borders and stepped warm tonal layers (`bgCanvas` -> `bgSurface` -> `bgElevated`).
 
-| Token | Warm Sepia | Warm Dark | Role |
-|---|---|---|---|
-| `bgCanvas` | `#F6EFE2` | `#19120D` | Primary reading sheet / app backdrop |
-| `bgSurface` | `#EFE3CF` | `#231912` | Sidebar, message container, code frame |
-| `bgElevated` | `#FFFDF8` | `#2E2118` | Composer sheet (`QuillInput`), popovers, overlays |
-| `inkPrimary` | `#24160E` | `#F2E6D3` | Primary reading prose and headings |
-| `inkSecondary` | `#594030` | `#C9B69E` | Secondary labels, speaker names, subtle prose |
-| `inkMuted` | `#674D3C` | `#B5A087` | Timestamps, token counts, hints |
-| `accentWax` | `#7C4300` | `#E5A44D` | Default primary CTA and emphasis |
-| `onAccentWax` | `#FFFDF8` | `#19120D` | High-contrast ink atop `accentWax` fills |
-| `accentBrass` | `#7E4B10` | `#F0BE73` | Focus rings, active tabs, interactive highlights |
-| `statusOk` | `#235739` | `#74B88E` | Verified status (paired with icon + text) |
-| `statusWarn` | `#7A4809` | `#E6A856` | Budget warning, degraded fallback |
-| `statusErr` | `#942316` | `#F07D6D` | Hard block, signature failure, storage error |
-| `borderHairline` | `#6B4B32` @ 18% | `#E8D7BC` @ 16% | 1px translucent ink dividers and outlines |
-| `borderControl` | `#836F5B` | `#887663` | Interactive control outlines (>= 3.0:1) |
-| `selectionFill` | `#DA8F3D` @ 26% | `#E8A955` @ 28% | Text selection highlight |
-| `hoverTint` | `#6B4B32` @ 8% | `#E8D7BC` @ 8% | Subtle hover highlight on rows and buttons |
-| `scrim` | `#24160E` @ 32% | `#0D0906` @ 56% | Modal backdrop and mobile drawer scrim |
+- `bgCanvas`: Warm Sepia `#F6EFE2`, Warm Dark `#19120D` - Primary reading sheet / app backdrop
+- `bgSurface`: Warm Sepia `#EFE3CF`, Warm Dark `#231912` - Sidebar, message container, code frame
+- `bgElevated`: Warm Sepia `#FFFDF8`, Warm Dark `#2E2118` - Composer sheet (`QuillInput`), popovers, overlays
+- `inkPrimary`: Warm Sepia `#24160E`, Warm Dark `#F2E6D3` - Primary reading prose and headings
+- `inkSecondary`: Warm Sepia `#594030`, Warm Dark `#C9B69E` - Secondary labels, speaker names, subtle prose
+- `inkMuted`: Warm Sepia `#674D3C`, Warm Dark `#B5A087` - Timestamps, token counts, hints
+- `accentWax`: Warm Sepia `#7C4300`, Warm Dark `#E5A44D` - Default primary CTA and emphasis
+- `onAccentWax`: Warm Sepia `#FFFDF8`, Warm Dark `#19120D` - High-contrast ink atop `accentWax` fills
+- `accentBrass`: Warm Sepia `#7E4B10`, Warm Dark `#F0BE73` - Focus rings, active tabs, interactive highlights
+- `statusOk`: Warm Sepia `#235739`, Warm Dark `#74B88E` - Verified status (paired with icon + text)
+- `statusWarn`: Warm Sepia `#7A4809`, Warm Dark `#E6A856` - Budget warning, degraded fallback
+- `statusErr`: Warm Sepia `#942316`, Warm Dark `#F07D6D` - Hard block, signature failure, storage error
+- `borderHairline`: Warm Sepia `#6B4B32` @ 18%, Warm Dark `#E8D7BC` @ 16% - 1px translucent ink dividers and outlines
+- `borderControl`: Warm Sepia `#836F5B`, Warm Dark `#887663` - Interactive control outlines (>= 3.0:1)
+- `selectionFill`: Warm Sepia `#DA8F3D` @ 26%, Warm Dark `#E8A955` @ 28% - Text selection highlight
+- `hoverTint`: Warm Sepia `#6B4B32` @ 8%, Warm Dark `#E8D7BC` @ 8% - Subtle hover highlight on rows and buttons
+- `scrim`: Warm Sepia `#24160E` @ 32%, Warm Dark `#0D0906` @ 56% - Modal backdrop and mobile drawer scrim
 
 `readableInk` enforces `>= 4.5:1` WCAG AA contrast for muted, accent, and status inks across all four reading surfaces (`bgCanvas`, `bgSurface`, `bgElevated`, and `hoverTint`).
 
 ## Typography and Vector Icons
 
-- **Bundled OFL fonts** (offline, zero network fetches, total <= 2.0 MiB): `Inter` (variable 400-700) for prose/UI, `BistreArabicFallback` (`Noto Sans Arabic`) for RTL prose, `JetBrainsMono` (400/500) for code/diffs, and lazy-loaded `NotoSansMath` for math blocks.
-- **User controls**: Local OS or `.ttf`/`.otf` font loading, base font size (`12-28 px`, default `14 px`), line height (`1.30-2.00`), reading column width (`600-1120 px`), and accent customization.
-- **Icons**: Pre-compiled `.vec` assets (`vector_graphics`) under `assets/icons/ui/` and `assets/icons/labs/`.
+- Bundled OFL fonts (offline, zero network fetches, total <= 2.0 MiB): `Inter` (variable 400-700) for prose/UI, `BistreArabicFallback` (`Noto Sans Arabic`) for RTL prose, `JetBrainsMono` (400/500) for code/diffs, and lazy-loaded `NotoSansMath` for math blocks.
+- User controls: Local OS or `.ttf`/`.otf` font loading, base font size (`12-28 px`, default `14 px`), line height (`1.30-2.00`), reading column width (`600-1120 px`), and accent customization.
+- Icons: Pre-compiled `.vec` assets (`vector_graphics`) under `assets/icons/ui/` and `assets/icons/labs/`.
 
 ## Spacing, Radii, Breakpoints, and Shell
 
@@ -49,6 +47,6 @@ All screens compose from 10 primitives in `apps/bistre_app/lib/design/primitives
 
 ## Motion, Accessibility, and Localization
 
-- **Motion**: Vsync-only (`TickerProvider` / `AnimationController`), zero fixed-Hz polling, instant under Reduce Motion. Actions fire immediately (`0 ms`); `BistreMotion.arriving` is 150 ms, `leaving` 110 ms, `travelling` 180 ms.
-- **Accessibility (WCAG 2.2 AA)**: Keyboard-focusable controls (`>= 40 px` desktop / `48 dp` touch), keyboard-only focus rings, modal focus traps (`BistreOverlayFocusTrap`) with `ExcludeSemantics`/`ExcludeFocus` on background, `BistreLiveStatus` live regions, full RTL mirroring, and zero overflow at 200% text scale down to 320 dp.
-- **Localization**: Runtime ICU-style catalogs under `l10n/catalog/*.bistre-l10n.json` (`en`, `vi`, `ar`) compiled to `apps/bistre_app/lib/l10n/l10n_keys.g.dart` via `just i18n-gen` and validated by `just i18n-check` (including `i18n-unused-key` dead-key enforcement against production Dart, Rust, and Android sources).
+- Motion: Vsync-only (`TickerProvider` / `AnimationController`), zero fixed-Hz polling, instant under Reduce Motion. Actions fire immediately (`0 ms`); `BistreMotion.arriving` is 150 ms, `leaving` 110 ms, `travelling` 180 ms.
+- Accessibility (WCAG 2.2 AA): Keyboard-focusable controls (`>= 40 px` desktop / `48 dp` touch), keyboard-only focus rings, modal focus traps (`BistreOverlayFocusTrap`) with `ExcludeSemantics`/`ExcludeFocus` on background, `BistreLiveStatus` live regions, full RTL mirroring, and zero overflow at 200% text scale down to 320 dp.
+- Localization: Runtime ICU-style catalogs under `l10n/catalog/*.bistre-l10n.json` (`en`, `vi`, `ar`) compiled to `apps/bistre_app/lib/l10n/l10n_keys.g.dart` via `just i18n-gen` and validated by `just i18n-check` (including `i18n-unused-key` dead-key enforcement against production Dart, Rust, and Android sources).

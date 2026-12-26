@@ -2,19 +2,26 @@
 
 use bistre_protocol::{
     BistreError, BistreResult, DaemonEventFrame, DiagnosticKey, EngineEvent, EventStreamCursor,
+    StreamingEventRing, shrink_scratch_if_idle,
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
 use tokio::sync::{broadcast, watch};
 
 use super::daemon_serve::{AttachedApps, wait_shutdown_signal};
 use crate::EngineClient;
-use crate::ipc_client::{IPC_FRAME_TIMEOUT, IPC_HEARTBEAT_INTERVAL, write_ipc_frame};
+use crate::ipc_client::{IPC_FRAME_TIMEOUT, IPC_HEARTBEAT_INTERVAL, write_ipc_frame_with_buf};
 
 /// Logged events replayed per request to the engine.
 const REPLAY_PAGE: u32 = 200;
 /// Most logged events one replay sends; older ones are skipped, since the newest say where
 /// runs stand now (the app reloads its chats from storage anyway).
 pub(crate) const MAX_REPLAY_EVENTS: u64 = 2_000;
+/// Bounded per-subscriber streaming ring slot cap for coalescing live delta bursts.
+const STREAM_RING_SLOTS: usize = 256;
+/// Bounded per-subscriber streaming ring byte cap (`2 MiB`).
+const STREAM_RING_BYTES: usize = 2 * 1024 * 1024;
+/// Maximum queued broadcast events drained into one burst before flushing to the socket.
+const MAX_BURST_DRAIN: usize = 64;
 
 pub(crate) async fn handle_subscribe_rpc<S: AsyncRead + AsyncWrite + Unpin + Send>(
     engine: &dyn EngineClient,
@@ -45,9 +52,10 @@ async fn deliver_live_logged_event<W: AsyncWrite + Unpin + Send>(
     base_epoch: u64,
     state: &mut EventStreamCursor,
     event: EngineEvent,
+    scratch: &mut Vec<u8>,
 ) -> BistreResult<()> {
     if state.reconcile_live(active_cursor(engine, base_epoch).await?, MAX_REPLAY_EVENTS) {
-        return send(writer, *state, Some(event)).await;
+        return send(writer, *state, Some(event), scratch).await;
     }
     let logged = engine
         .replay_events_after(state.cursor, REPLAY_PAGE)
@@ -57,13 +65,89 @@ async fn deliver_live_logged_event<W: AsyncWrite + Unpin + Send>(
     for record in logged {
         state.cursor = record.cursor;
         if live_event.is_some() && record.event.without_content() == stripped {
-            send(writer, *state, live_event.take()).await?;
+            send(writer, *state, live_event.take(), scratch).await?;
         } else if !matches!(record.event, EngineEvent::Unknown) {
-            send(writer, *state, Some(record.event)).await?;
+            send(writer, *state, Some(record.event), scratch).await?;
         }
     }
     if let Some(unmatched) = live_event {
-        send(writer, *state, Some(unmatched)).await?;
+        send(writer, *state, Some(unmatched), scratch).await?;
+    }
+    Ok(())
+}
+
+async fn flush_streaming_ring<W: AsyncWrite + Unpin + Send>(
+    ring: &mut StreamingEventRing,
+    writer: &mut W,
+    state: EventStreamCursor,
+    scratch: &mut Vec<u8>,
+) -> BistreResult<()> {
+    while let Some(event) = ring.pop_front() {
+        send(writer, state, Some(event), scratch).await?;
+    }
+    Ok(())
+}
+
+fn push_to_ring(ring: &mut StreamingEventRing, event: EngineEvent) {
+    if let bistre_protocol::RingPushOutcome::EvictedStreamed(evicted) = ring.push(event) {
+        tracing::debug!(
+            evicted,
+            "streaming event ring evicted oldest delta under backpressure"
+        );
+    }
+}
+
+async fn handle_live_burst<W: AsyncWrite + Unpin + Send>(
+    engine: &dyn EngineClient,
+    rx: &mut broadcast::Receiver<EngineEvent>,
+    ring: &mut StreamingEventRing,
+    writer: &mut W,
+    base_epoch: u64,
+    state: &mut EventStreamCursor,
+    first: EngineEvent,
+    scratch: &mut Vec<u8>,
+) -> BistreResult<()> {
+    let mut deferred_durable = None;
+    let mut lagged = false;
+    push_to_ring(ring, first);
+    for _ in 0..MAX_BURST_DRAIN {
+        match rx.try_recv() {
+            Ok(ev) if !ev.may_be_persisted() && !matches!(ev, EngineEvent::EventStreamRestored) => {
+                push_to_ring(ring, ev);
+            }
+            Ok(ev) => {
+                deferred_durable = Some(ev);
+                break;
+            }
+            Err(broadcast::error::TryRecvError::Lagged(skipped)) => {
+                tracing::warn!(skipped, "event stream fell behind during burst; replaying");
+                lagged = true;
+                break;
+            }
+            Err(broadcast::error::TryRecvError::Empty | broadcast::error::TryRecvError::Closed) => {
+                break;
+            }
+        }
+    }
+    flush_streaming_ring(ring, writer, *state, scratch).await?;
+    if lagged {
+        *state = replay(engine, *state, base_epoch, writer, scratch).await?;
+    }
+    match deferred_durable {
+        Some(EngineEvent::EventStreamRestored) => {
+            *state = active_cursor(engine, base_epoch).await?;
+            send(
+                writer,
+                *state,
+                Some(EngineEvent::EventStreamRestored),
+                scratch,
+            )
+            .await?;
+        }
+        Some(ev) => {
+            deliver_live_logged_event(engine, writer, base_epoch, state, ev, scratch).await?;
+        }
+        None => {}
     }
     Ok(())
 }
@@ -81,11 +165,13 @@ async fn stream_events<S: AsyncRead + AsyncWrite + Unpin + Send>(
     let _attached = apps.attach();
     let base_epoch = apps.daemon_epoch();
     let (mut reader, mut writer) = tokio::io::split(stream);
+    let mut scratch = Vec::new();
+    let mut ring = StreamingEventRing::new(STREAM_RING_SLOTS, STREAM_RING_BYTES);
     let mut state = match after {
-        Some(after) => replay(engine, after, base_epoch, &mut writer).await?,
+        Some(after) => replay(engine, after, base_epoch, &mut writer, &mut scratch).await?,
         None => active_cursor(engine, base_epoch).await?,
     };
-    send(&mut writer, state, None).await?;
+    send(&mut writer, state, None, &mut scratch).await?;
     let mut probe = [0_u8; 1];
     let mut heartbeat = tokio::time::interval(IPC_HEARTBEAT_INTERVAL);
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -95,22 +181,42 @@ async fn stream_events<S: AsyncRead + AsyncWrite + Unpin + Send>(
             recv = rx.recv() => match recv {
                 Ok(EngineEvent::EventStreamRestored) => {
                     state = active_cursor(engine, base_epoch).await?;
-                    send(&mut writer, state, Some(EngineEvent::EventStreamRestored)).await?;
+                    send(&mut writer, state, Some(EngineEvent::EventStreamRestored), &mut scratch).await?;
                 }
                 Ok(event) if !event.may_be_persisted() => {
-                    send(&mut writer, state, Some(event)).await?;
+                    handle_live_burst(
+                        engine,
+                        &mut rx,
+                        &mut ring,
+                        &mut writer,
+                        base_epoch,
+                        &mut state,
+                        event,
+                        &mut scratch,
+                    ).await?;
                 }
                 Ok(event) => {
-                    deliver_live_logged_event(engine, &mut writer, base_epoch, &mut state, event)
-                        .await?;
+                    deliver_live_logged_event(
+                        engine,
+                        &mut writer,
+                        base_epoch,
+                        &mut state,
+                        event,
+                        &mut scratch,
+                    )
+                    .await?;
                 }
                 Err(broadcast::error::RecvError::Lagged(skipped)) => {
                     tracing::warn!(skipped, "event stream fell behind; replaying the log");
-                    state = replay(engine, state, base_epoch, &mut writer).await?;
+                    state = replay(engine, state, base_epoch, &mut writer, &mut scratch).await?;
                 }
                 Err(broadcast::error::RecvError::Closed) => return Ok(()),
             },
-            _ = heartbeat.tick() => send(&mut writer, state, None).await?,
+            _ = heartbeat.tick() => {
+                ring.shrink_if_idle();
+                shrink_scratch_if_idle(&mut scratch);
+                send(&mut writer, state, None, &mut scratch).await?;
+            }
             () = wait_shutdown_signal(&mut shutdown_rx) => return Ok(()),
             _ = reader.read(&mut probe) => return Ok(()),
         }
@@ -125,6 +231,7 @@ async fn replay<W: AsyncWrite + Unpin + Send>(
     after: EventStreamCursor,
     base_epoch: u64,
     writer: &mut W,
+    scratch: &mut Vec<u8>,
 ) -> BistreResult<EventStreamCursor> {
     let latest = active_cursor(engine, base_epoch).await?;
     let (mut state, skipped) = after.replay_plan(latest, MAX_REPLAY_EVENTS);
@@ -143,7 +250,7 @@ async fn replay<W: AsyncWrite + Unpin + Send>(
         for record in page {
             state.cursor = record.cursor;
             if !matches!(record.event, EngineEvent::Unknown) {
-                send(writer, state, Some(record.event)).await?;
+                send(writer, state, Some(record.event), scratch).await?;
             }
             sent = sent.saturating_add(1);
         }
@@ -157,15 +264,19 @@ async fn replay<W: AsyncWrite + Unpin + Send>(
     }
 }
 
-/// Writes one frame, giving up after [`IPC_FRAME_TIMEOUT`] so an app that stopped reading
-/// cannot hold the stream.
+/// Writes one frame reusing `scratch`, giving up after [`IPC_FRAME_TIMEOUT`] so an app that
+/// stopped reading cannot hold the stream.
 async fn send<W: AsyncWrite + Unpin + Send>(
     writer: &mut W,
     state: EventStreamCursor,
     event: Option<EngineEvent>,
+    scratch: &mut Vec<u8>,
 ) -> BistreResult<()> {
     let frame = DaemonEventFrame::from_cursor(state, event);
-    tokio::time::timeout(IPC_FRAME_TIMEOUT, write_ipc_frame(writer, &frame))
-        .await
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::DaemonUnavailable, "ipc_timeout"))?
+    tokio::time::timeout(
+        IPC_FRAME_TIMEOUT,
+        write_ipc_frame_with_buf(writer, &frame, scratch),
+    )
+    .await
+    .map_err(|_| BistreError::with_detail(DiagnosticKey::DaemonUnavailable, "ipc_timeout"))?
 }

@@ -491,6 +491,10 @@ mod tests {
         let wake = Arc::new(tokio::sync::Notify::new());
         let services = engine.stream_services(&wake)?;
         let mut catalog = ActiveToolCatalog {
+            canonical_schemas: vec![
+                serde_json::json!({"name": "read"}),
+                serde_json::json!({"name": "glob"}),
+            ],
             trust_preset: TrustPreset::GuidedCraft,
             workspace_roots: vec![PathBuf::from(dir.path())],
             ..ActiveToolCatalog::default()
@@ -569,6 +573,7 @@ mod tests {
         ];
 
         let mut hooked_catalog = ActiveToolCatalog {
+            canonical_schemas: vec![serde_json::json!({"name": "read"})],
             trust_preset: TrustPreset::GuidedCraft,
             workspace_root: Some(ws.clone()),
             workspace_roots: vec![ws.clone()],
@@ -598,6 +603,7 @@ mod tests {
         assert!(skipped.is_empty());
 
         let mut clean_catalog = ActiveToolCatalog {
+            canonical_schemas: vec![serde_json::json!({"name": "read"})],
             trust_preset: TrustPreset::GuidedCraft,
             workspace_root: Some(ws.clone()),
             workspace_roots: vec![ws],
@@ -679,6 +685,7 @@ mod tests {
         let wake = Arc::new(tokio::sync::Notify::new());
         let services = engine.stream_services(&wake)?;
         let mut catalog = ActiveToolCatalog {
+            canonical_schemas: vec![serde_json::json!({"name": "read"})],
             trust_preset: TrustPreset::GuidedCraft,
             workspace_root: Some(ws.clone()),
             workspace_roots: vec![ws],
@@ -761,6 +768,7 @@ mod tests {
         let wake = Arc::new(tokio::sync::Notify::new());
         let services = engine.stream_services(&wake)?;
         let mut catalog = ActiveToolCatalog {
+            canonical_schemas: vec![serde_json::json!({"name": "read"})],
             trust_preset: TrustPreset::GuidedCraft,
             workspace_root: Some(ws.clone()),
             workspace_roots: vec![ws],
@@ -867,6 +875,7 @@ mod tests {
         let wake = Arc::new(tokio::sync::Notify::new());
         let services = engine.stream_services(&wake)?;
         let mut catalog = ActiveToolCatalog {
+            canonical_schemas: vec![serde_json::json!({"name": "read"})],
             trust_preset: TrustPreset::GuidedCraft,
             workspace_root: Some(ws.clone()),
             workspace_roots: vec![ws],

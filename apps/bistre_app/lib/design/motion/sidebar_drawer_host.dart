@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import '../overlays/popover_placement.dart';
@@ -33,17 +34,240 @@ class SidebarDock extends StatefulWidget {
   State<SidebarDock> createState() => _SidebarDockState();
 }
 
+enum _SidebarDockSlot { content, scrim, panel }
+
+class _SidebarDockParentData extends ContainerBoxParentData<RenderBox> {
+  _SidebarDockSlot? slot;
+}
+
+class _SidebarDockSlotWidget extends ParentDataWidget<_SidebarDockParentData> {
+  const _SidebarDockSlotWidget({required this.slot, required super.child});
+
+  final _SidebarDockSlot slot;
+
+  @override
+  void applyParentData(RenderObject renderObject) {
+    final data = renderObject.parentData! as _SidebarDockParentData;
+    if (data.slot != slot) {
+      data.slot = slot;
+      renderObject.parent?.markNeedsLayout();
+    }
+  }
+
+  @override
+  Type get debugTypicalAncestorWidgetClass => _SidebarDockHost;
+}
+
+class _SidebarDockHost extends MultiChildRenderObjectWidget {
+  const _SidebarDockHost({
+    required this.open,
+    required this.trailing,
+    required this.isRtl,
+    required this.minDockedContentWidth,
+    required this.onLayoutWidth,
+    required super.children,
+  });
+
+  final bool open;
+  final bool trailing;
+  final bool isRtl;
+  final double minDockedContentWidth;
+  final ValueChanged<double> onLayoutWidth;
+
+  @override
+  _RenderSidebarDock createRenderObject(BuildContext context) =>
+      _RenderSidebarDock(
+        open: open,
+        trailing: trailing,
+        isRtl: isRtl,
+        minDockedContentWidth: minDockedContentWidth,
+        onLayoutWidth: onLayoutWidth,
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderSidebarDock renderObject,
+  ) {
+    renderObject
+      ..open = open
+      ..trailing = trailing
+      ..isRtl = isRtl
+      ..minDockedContentWidth = minDockedContentWidth
+      ..onLayoutWidth = onLayoutWidth;
+  }
+}
+
+class _RenderSidebarDock extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _SidebarDockParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _SidebarDockParentData> {
+  _RenderSidebarDock({
+    required bool open,
+    required bool trailing,
+    required bool isRtl,
+    required double minDockedContentWidth,
+    required this.onLayoutWidth,
+  }) : _open = open,
+       _trailing = trailing,
+       _isRtl = isRtl,
+       _minDockedContentWidth = minDockedContentWidth;
+
+  bool _open;
+  bool _trailing;
+  bool _isRtl;
+  double _minDockedContentWidth;
+  ValueChanged<double> onLayoutWidth;
+  bool _lastOverlay = false;
+
+  set open(bool value) {
+    if (_open == value) return;
+    _open = value;
+    markNeedsLayout();
+  }
+
+  set trailing(bool value) {
+    if (_trailing == value) return;
+    _trailing = value;
+    markNeedsLayout();
+  }
+
+  set isRtl(bool value) {
+    if (_isRtl == value) return;
+    _isRtl = value;
+    markNeedsLayout();
+  }
+
+  set minDockedContentWidth(double value) {
+    if (_minDockedContentWidth == value) return;
+    _minDockedContentWidth = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _SidebarDockParentData) {
+      child.parentData = _SidebarDockParentData();
+    }
+  }
+
+  RenderBox? _childFor(_SidebarDockSlot slot) {
+    var child = firstChild;
+    while (child != null) {
+      final data = child.parentData! as _SidebarDockParentData;
+      if (data.slot == slot) return child;
+      child = data.nextSibling;
+    }
+    return null;
+  }
+
+  void _layoutBox(RenderBox? box, BoxConstraints c, Offset offset) {
+    if (box == null) return;
+    box.layout(c, parentUsesSize: true);
+    (box.parentData! as _SidebarDockParentData).offset = offset;
+  }
+
+  @override
+  void performLayout() {
+    size = constraints.biggest;
+    onLayoutWidth(size.width);
+    final content = _childFor(_SidebarDockSlot.content);
+    final scrim = _childFor(_SidebarDockSlot.scrim);
+    final panel = _childFor(_SidebarDockSlot.panel);
+    final shouldOverlay = _open && size.width < _minDockedContentWidth + 240.0;
+    _lastOverlay = shouldOverlay;
+
+    if (!_open || panel == null) {
+      _layoutBox(content, BoxConstraints.tight(size), Offset.zero);
+      _layoutBox(scrim, BoxConstraints.tight(Size.zero), Offset.zero);
+      return;
+    }
+
+    panel.layout(
+      BoxConstraints(
+        maxWidth: size.width,
+        minHeight: size.height,
+        maxHeight: size.height,
+      ),
+      parentUsesSize: true,
+    );
+    final panelOnRight = _trailing != _isRtl;
+    final panelData = panel.parentData! as _SidebarDockParentData;
+
+    if (shouldOverlay) {
+      _layoutBox(content, BoxConstraints.tight(size), Offset.zero);
+      _layoutBox(scrim, BoxConstraints.tight(size), Offset.zero);
+      panelData.offset = Offset(
+        panelOnRight ? size.width - panel.size.width : 0.0,
+        0.0,
+      );
+      return;
+    }
+
+    _layoutBox(scrim, BoxConstraints.tight(Size.zero), Offset.zero);
+    final contentWidth = math.max(0.0, size.width - panel.size.width);
+    _layoutBox(
+      content,
+      BoxConstraints.tight(Size(contentWidth, size.height)),
+      Offset(panelOnRight ? 0.0 : panel.size.width, 0.0),
+    );
+    panelData.offset = Offset(panelOnRight ? contentWidth : 0.0, 0.0);
+  }
+
+  void _paintBox(PaintingContext context, Offset offset, RenderBox? box) {
+    if (box == null) return;
+    final data = box.parentData! as _SidebarDockParentData;
+    context.paintChild(box, data.offset + offset);
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (!_lastOverlay) {
+      defaultPaint(context, offset);
+      return;
+    }
+    _paintBox(context, offset, _childFor(_SidebarDockSlot.content));
+    _paintBox(context, offset, _childFor(_SidebarDockSlot.scrim));
+    _paintBox(context, offset, _childFor(_SidebarDockSlot.panel));
+  }
+
+  bool _hitTestBox(BoxHitTestResult result, Offset position, RenderBox? box) {
+    if (box == null) return false;
+    final data = box.parentData! as _SidebarDockParentData;
+    return result.addWithPaintOffset(
+      offset: data.offset,
+      position: position,
+      hitTest: (res, transformed) => box.hitTest(res, position: transformed),
+    );
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    if (!_lastOverlay) {
+      return defaultHitTestChildren(result, position: position);
+    }
+    return _hitTestBox(result, position, _childFor(_SidebarDockSlot.panel)) ||
+        _hitTestBox(result, position, _childFor(_SidebarDockSlot.scrim)) ||
+        _hitTestBox(result, position, _childFor(_SidebarDockSlot.content));
+  }
+}
+
 class _SidebarDockState extends State<SidebarDock> {
-  static const ValueKey<String> _contentSlotKey = ValueKey<String>(
-    'sidebar_dock_content',
-  );
   final GlobalKey _childBoundaryKey = GlobalKey(
     debugLabel: 'sidebar_dock_child',
+  );
+  final GlobalKey _panelBoundaryKey = GlobalKey(
+    debugLabel: 'sidebar_dock_panel',
   );
   final _DrawerFocusTrap _overlayTrap = _DrawerFocusTrap(
     'sidebar_dock_overlay',
   );
   bool _overlayActive = false;
+  bool _overlaySyncScheduled = false;
+  double? _lastLayoutWidth;
+
+  bool _shouldOverlayForWidth(double width) =>
+      widget.open && width < widget.minDockedContentWidth + 240.0;
 
   void _syncOverlayTrap(bool active) {
     if (_overlayActive == active) return;
@@ -51,11 +275,29 @@ class _SidebarDockState extends State<SidebarDock> {
     _overlayTrap.sync(active: active, onDismiss: widget.onDismissOverlay);
   }
 
+  void _handleLayoutWidth(double width) {
+    _lastLayoutWidth = width;
+    final nextOverlay = _shouldOverlayForWidth(width);
+    if (nextOverlay == _overlayActive || _overlaySyncScheduled) return;
+    _overlaySyncScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _overlaySyncScheduled = false;
+      if (!mounted) return;
+      final latestWidth = _lastLayoutWidth;
+      final active = latestWidth != null && _shouldOverlayForWidth(latestWidth);
+      if (active != _overlayActive) {
+        setState(() => _syncOverlayTrap(active));
+      }
+    });
+  }
+
   @override
   void didUpdateWidget(covariant SidebarDock oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!widget.open && _overlayActive) {
       _syncOverlayTrap(false);
+    } else if (widget.open && _lastLayoutWidth != null) {
+      _syncOverlayTrap(_shouldOverlayForWidth(_lastLayoutWidth!));
     }
   }
 
@@ -67,54 +309,66 @@ class _SidebarDockState extends State<SidebarDock> {
 
   @override
   Widget build(BuildContext context) {
+    final initialWidth =
+        _lastLayoutWidth ??
+        context.getInheritedWidgetOfExactType<MediaQuery>()?.data.size.width;
+    final shouldOverlay =
+        initialWidth != null && _shouldOverlayForWidth(initialWidth);
+    _syncOverlayTrap(shouldOverlay);
+
+    final theme = BistreTheme.of(context);
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
     final boundedChild = RepaintBoundary(
       key: _childBoundaryKey,
       child: widget.child,
     );
-    if (!widget.open) {
-      _syncOverlayTrap(false);
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [Expanded(key: _contentSlotKey, child: boundedChild)],
-      );
-    }
-    final theme = BistreTheme.of(context);
-    final panel = widget.sidebar ?? widget.sidebarBuilder!(context);
-    final availableWidth = MediaQuery.sizeOf(context).width;
-    final shouldOverlay = availableWidth < widget.minDockedContentWidth + 240.0;
-    _syncOverlayTrap(shouldOverlay);
-    final boundedPanel = RepaintBoundary(child: panel);
-    if (shouldOverlay) {
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          excludeInertSubtree(excluding: true, child: boundedChild),
-          if (widget.onDismissOverlay case final dismiss?)
-            overlayDismissBackdrop(
-              context,
-              onDismiss: dismiss,
-              color: theme.scrim,
-            ),
-          PositionedDirectional(
-            top: 0,
-            bottom: 0,
-            start: widget.trailing ? null : 0,
-            end: widget.trailing ? 0 : null,
+    final panel = widget.open
+        ? (widget.sidebar ?? widget.sidebarBuilder!(context))
+        : null;
+    final boundedPanel = panel == null
+        ? null
+        : RepaintBoundary(key: _panelBoundaryKey, child: panel);
+    final panelSlot = boundedPanel == null
+        ? null
+        : _SidebarDockSlotWidget(
+            slot: _SidebarDockSlot.panel,
             child: _overlayTrap.wrapPanel(
-              active: true,
+              active: _overlayActive,
               onDismiss: widget.onDismissOverlay,
               child: boundedPanel,
             ),
-          ),
-        ],
-      );
-    }
-    final contentSlot = Expanded(key: _contentSlotKey, child: boundedChild);
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: widget.trailing
-          ? [contentSlot, boundedPanel]
-          : [boundedPanel, contentSlot],
+          );
+    final contentSlot = _SidebarDockSlotWidget(
+      slot: _SidebarDockSlot.content,
+      child: excludeInertSubtree(
+        excluding: _overlayActive,
+        child: boundedChild,
+      ),
+    );
+    final dismissOverlay = widget.onDismissOverlay;
+    final scrimSlot = _overlayActive && dismissOverlay != null
+        ? _SidebarDockSlotWidget(
+            slot: _SidebarDockSlot.scrim,
+            child: overlayDismissBackdrop(
+              context,
+              onDismiss: dismissOverlay,
+              color: theme.scrim,
+            ),
+          )
+        : null;
+
+    return _SidebarDockHost(
+      open: widget.open,
+      trailing: widget.trailing,
+      isRtl: isRtl,
+      minDockedContentWidth: widget.minDockedContentWidth,
+      onLayoutWidth: _handleLayoutWidth,
+      children: [
+        if (!widget.trailing && panelSlot != null) panelSlot,
+        contentSlot,
+        if (widget.trailing && panelSlot != null) panelSlot,
+        ?scrimSlot,
+      ],
     );
   }
 }
@@ -178,18 +432,17 @@ class _DrawerFocusTrap {
     required bool active,
     required VoidCallback? onDismiss,
     required Widget child,
-  }) => !active
-      ? child
-      : Semantics(
-          scopesRoute: true,
-          explicitChildNodes: true,
-          child: BistreOverlayFocusTrap(
-            focusScopeNode: _scope,
-            onDismiss: onDismiss,
-            restoreFocus: false,
-            child: child,
-          ),
-        );
+  }) => Semantics(
+    scopesRoute: active,
+    explicitChildNodes: true,
+    child: BistreOverlayFocusTrap(
+      active: active,
+      focusScopeNode: _scope,
+      onDismiss: onDismiss,
+      restoreFocus: false,
+      child: child,
+    ),
+  );
 
   void dispose() {
     _unregisterDismiss();

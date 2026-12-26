@@ -117,12 +117,15 @@ fn rollback_plan_handles_modified_deleted_created_and_repeated_edits()
     assert_eq!(s0.file_path, "src/old.rs");
     assert_eq!(s0.action, RollbackAction::RestoreContent);
     assert_eq!(s0.expected_pre_blake3, "orig_old");
+    assert_eq!(s0.expected_after_blake3, SPECULATIVE_ABSENT_DIGEST);
     assert_eq!(s1.file_path, "src/new.rs");
     assert_eq!(s1.action, RollbackAction::DeleteCreatedFile);
     assert_eq!(s1.expected_pre_blake3, SPECULATIVE_ABSENT_DIGEST);
+    assert_eq!(s1.expected_after_blake3, "new_hash_2");
     assert_eq!(s1.checkpoint_ids, vec!["cp_2", "cp_4"]);
     assert_eq!(s2.file_path, "src/lib.rs");
     assert_eq!(s2.action, RollbackAction::RestoreContent);
+    assert_eq!(s2.expected_after_blake3, "mod_lib_1");
     assert_eq!(
         plan.all_checkpoint_ids(),
         vec!["cp_3", "cp_2", "cp_4", "cp_1"]
@@ -177,8 +180,10 @@ fn state_machine_blocks_commit_after_failed_check_and_tracks_rollback_status()
     let report = RollbackReport {
         restored_files: vec![],
         deleted_files: vec!["a.txt".to_owned()],
+        conflicted_files: vec![],
         failed_files: vec![],
         pruned_checkpoint_ids: vec!["cp_a".to_owned()],
+        unpruned_checkpoint_ids: vec![],
     };
     m.finish_rollback(&report)?;
     assert!(matches!(m.phase(), SpeculativeEditPhase::RolledBack { .. }));
@@ -186,6 +191,20 @@ fn state_machine_blocks_commit_after_failed_check_and_tracks_rollback_status()
     assert!(confirm.contains("rollback_status: clean"));
     assert!(confirm.contains("deleted_created_files: a.txt"));
     assert!(confirm.contains("pruned_checkpoints: 1"));
+
+    let conflicted = RollbackReport {
+        conflicted_files: vec!["a.txt".to_owned()],
+        ..RollbackReport::default()
+    };
+    assert!(!conflicted.is_clean());
+    assert!(format_rollback_confirmation(&conflicted).contains("rollback_conflicted_files: a.txt"));
+
+    let unpruned = RollbackReport {
+        unpruned_checkpoint_ids: vec!["cp_a".to_owned()],
+        ..RollbackReport::default()
+    };
+    assert!(!unpruned.is_clean());
+    assert!(format_rollback_confirmation(&unpruned).contains("unpruned_checkpoints: 1"));
     Ok(())
 }
 

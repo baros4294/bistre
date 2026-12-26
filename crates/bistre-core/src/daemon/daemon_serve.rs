@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicI64, AtomicU64, AtomicUsize, Ordering};
 use std::task::Poll;
 
 use bistre_protocol::{
-    BistreError, DaemonRpcRequest, DaemonRpcResponse, DiagnosticKey, IPC_PROTOCOL_VERSION,
+    BinaryRpcPayload, BistreError, BistreResult, DaemonRpcRequest, DaemonRpcResponse,
+    DiagnosticKey, IPC_PROTOCOL_VERSION, shrink_scratch_if_idle,
 };
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{Notify, watch};
@@ -19,6 +20,7 @@ use crate::EngineClient;
 use crate::engine_rpc::{SUBSCRIBE_EVENTS, dispatch_engine_rpc};
 use crate::ipc_client::{
     DAEMON_SHUTDOWN, DAEMON_VERSION_PROBE, IPC_MUX_OPEN, read_ipc_frame, write_ipc_frame,
+    write_ipc_frame_with_buf,
 };
 use crate::ipc_pool::PersistentFrameReader;
 use crate::tool_spill::err_invalid;
@@ -176,10 +178,93 @@ pub async fn serve_ipc_connection_with_shutdown<S>(
     }
     // Single-shot unary RPC path (100% backward-compatible with legacy callers).
     let (resp_id, response) = spawn_unary_future(engine, request, apps).await;
-    write_unary_response(&mut stream, resp_id, response).await;
+    let mut scratch = Vec::new();
+    write_unary_response(&mut stream, resp_id, response, &mut scratch).await;
 }
 
 type InflightRpc<'a> = Pin<Box<dyn Future<Output = (u64, DaemonRpcResponse)> + Send + 'a>>;
+
+async fn try_dispatch_binary_rpc(
+    engine: &dyn EngineClient,
+    method: &str,
+    params: &serde_json::value::RawValue,
+) -> Option<BistreResult<BinaryRpcPayload>> {
+    let parse_err = || err_invalid("rpc_params");
+    match method {
+        "list_threads" => {
+            let Ok((workspace_id,)) = serde_json::from_str::<(Option<String>,)>(params.get())
+            else {
+                return Some(Err(parse_err()));
+            };
+            Some(
+                engine
+                    .list_threads(workspace_id)
+                    .await
+                    .map(BinaryRpcPayload::Threads),
+            )
+        }
+        "list_nodes" => {
+            let Ok((thread_id,)) = serde_json::from_str::<(String,)>(params.get()) else {
+                return Some(Err(parse_err()));
+            };
+            Some(
+                engine
+                    .list_nodes(thread_id)
+                    .await
+                    .map(BinaryRpcPayload::Nodes),
+            )
+        }
+        "list_nodes_window" => {
+            let Ok((thread_id, before_node_id, limit)) =
+                serde_json::from_str::<(String, Option<String>, usize)>(params.get())
+            else {
+                return Some(Err(parse_err()));
+            };
+            Some(
+                engine
+                    .list_nodes_window(thread_id, before_node_id, limit)
+                    .await
+                    .map(BinaryRpcPayload::Nodes),
+            )
+        }
+        "list_nodes_window_around" => {
+            let Ok((thread_id, anchor_node_id, before, after)) =
+                serde_json::from_str::<(String, String, u32, u32)>(params.get())
+            else {
+                return Some(Err(parse_err()));
+            };
+            Some(
+                engine
+                    .list_nodes_window_around(thread_id, anchor_node_id, before, after)
+                    .await
+                    .map(BinaryRpcPayload::Nodes),
+            )
+        }
+        "list_pinned_nodes" => {
+            let Ok((thread_id,)) = serde_json::from_str::<(String,)>(params.get()) else {
+                return Some(Err(parse_err()));
+            };
+            Some(
+                engine
+                    .list_pinned_nodes(thread_id)
+                    .await
+                    .map(BinaryRpcPayload::Nodes),
+            )
+        }
+        "list_tree_outline" => {
+            let Ok((thread_id,)) = serde_json::from_str::<(String,)>(params.get()) else {
+                return Some(Err(parse_err()));
+            };
+            Some(
+                engine
+                    .list_tree_outline(thread_id)
+                    .await
+                    .map(BinaryRpcPayload::TreeOutline),
+            )
+        }
+        _ => None,
+    }
+}
 
 fn spawn_unary_future<'a>(
     engine: &'a dyn EngineClient,
@@ -193,6 +278,13 @@ fn spawn_unary_future<'a>(
     }
     let request_id = request.request_id;
     Box::pin(async move {
+        if let Some(res) = try_dispatch_binary_rpc(engine, &request.method, &request.params).await {
+            let response = match res {
+                Ok(payload) => DaemonRpcResponse::ok_binary(request_id, payload),
+                Err(err) => error_response(request_id, err),
+            };
+            return (request_id, response);
+        }
         let dispatched =
             match crate::daemon::host_rpc::try_dispatch_host_rpc(&request.method, &request.params)
                 .await
@@ -245,6 +337,7 @@ async fn serve_multiplexed_unary<S>(
 {
     let (mut reader, mut writer) = tokio::io::split(stream);
     let mut frame_reader = PersistentFrameReader::default();
+    let mut write_scratch = Vec::new();
     let mut inflight: Vec<InflightRpc<'_>> = Vec::with_capacity(MAX_INFLIGHT_PER_CONN);
     let mut reader_eof = false;
 
@@ -256,8 +349,12 @@ async fn serve_multiplexed_unary<S>(
         tokio::select! {
             done = poll_next_completed(&mut inflight), if !inflight.is_empty() => {
                 let (request_id, response) = done;
-                if !write_unary_response(&mut writer, request_id, response).await {
+                if !write_unary_response(&mut writer, request_id, response, &mut write_scratch).await {
                     break;
+                }
+                if inflight.is_empty() {
+                    shrink_scratch_if_idle(&mut write_scratch);
+                    frame_reader.shrink_idle();
                 }
             }
             next = frame_reader.read_next::<_, DaemonRpcRequest>(&mut reader), if can_read => {
@@ -271,7 +368,7 @@ async fn serve_multiplexed_unary<S>(
                             reader_eof = true;
                         } else if req.method == SUBSCRIBE_EVENTS {
                             let err = err_invalid("subscribe_on_unary_conn");
-                            if !write_unary_response(&mut writer, req.request_id, error_response(req.request_id, err)).await {
+                            if !write_unary_response(&mut writer, req.request_id, error_response(req.request_id, err), &mut write_scratch).await {
                                 break;
                             }
                             reader_eof = true;
@@ -312,12 +409,7 @@ where
         health,
     })
     .unwrap_or_else(|_| Box::default());
-    let resp = DaemonRpcResponse {
-        protocol_version: IPC_PROTOCOL_VERSION,
-        request_id,
-        payload,
-        error: None,
-    };
+    let resp = DaemonRpcResponse::ok_json(request_id, payload);
     if let Err(err) = write_ipc_frame(stream, &resp).await {
         crate::events::debug_err(&err, "version probe client disconnected early");
     }
@@ -374,14 +466,15 @@ async fn write_unary_response<S>(
     stream: &mut S,
     request_id: u64,
     response: DaemonRpcResponse,
+    scratch: &mut Vec<u8>,
 ) -> bool
 where
     S: AsyncWrite + Unpin + Send,
 {
-    if let Err(err) = write_ipc_frame(stream, &response).await {
+    if let Err(err) = write_ipc_frame_with_buf(stream, &response, scratch).await {
         // A reply too large for one frame still gets an answer, so the app never waits it out.
         let answered = if err.detail_code.as_deref() == Some("ipc_frame_too_large") {
-            write_ipc_frame(stream, &error_response(request_id, err)).await
+            write_ipc_frame_with_buf(stream, &error_response(request_id, err), scratch).await
         } else {
             Err(err)
         };
@@ -394,19 +487,9 @@ where
 }
 
 fn ok_response(request_id: u64, payload: Box<serde_json::value::RawValue>) -> DaemonRpcResponse {
-    DaemonRpcResponse {
-        protocol_version: IPC_PROTOCOL_VERSION,
-        request_id,
-        payload,
-        error: None,
-    }
+    DaemonRpcResponse::ok_json(request_id, payload)
 }
 
 fn error_response(request_id: u64, err: BistreError) -> DaemonRpcResponse {
-    DaemonRpcResponse {
-        protocol_version: IPC_PROTOCOL_VERSION,
-        request_id,
-        payload: Box::default(),
-        error: Some(err),
-    }
+    DaemonRpcResponse::from_error(request_id, err)
 }

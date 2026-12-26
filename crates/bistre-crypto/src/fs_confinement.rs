@@ -153,6 +153,55 @@ pub fn open_file_nofollow(path: &Path, write: bool) -> io::Result<File> {
     }
 }
 
+/// Resolves `child` strictly inside `parent_root`, rejecting any symlink or Windows reparse
+/// point on every path segment between the canonical parent root and the child directory.
+/// Returns the canonical child directory path guaranteed to be equal to or inside `canon_parent`.
+pub fn resolve_confined_dir(parent_root: &Path, child: &Path) -> io::Result<PathBuf> {
+    let canon_parent = normalize_windows_verbatim(std::fs::canonicalize(parent_root)?);
+    if !std::fs::metadata(&canon_parent)?.is_dir() {
+        return Err(invalid("parent_not_a_directory"));
+    }
+    let rel = if child.is_absolute() {
+        let norm_parent = normalize_windows_verbatim(parent_root.to_path_buf());
+        let norm_child = normalize_windows_verbatim(child.to_path_buf());
+        norm_child
+            .strip_prefix(&canon_parent)
+            .or_else(|_| norm_child.strip_prefix(&norm_parent))
+            .map_err(|_| denied("path_outside_root"))?
+            .to_path_buf()
+    } else {
+        child.to_path_buf()
+    };
+    let mut parts = Vec::new();
+    for comp in rel.components() {
+        match comp {
+            Component::Normal(seg) => {
+                if seg.is_empty() || seg.to_string_lossy().contains('\0') {
+                    return Err(invalid("invalid_path_component"));
+                }
+                parts.push(seg.to_os_string());
+            }
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Err(denied("path_traversal_rejected"));
+            }
+        }
+    }
+    if parts.is_empty() {
+        return Ok(canon_parent);
+    }
+    reject_reparse_segments(&canon_parent, &parts, false)?;
+    let joined = join_parts(&canon_parent, &parts);
+    let canon_child = normalize_windows_verbatim(std::fs::canonicalize(&joined)?);
+    if !std::fs::metadata(&canon_child)?.is_dir() {
+        return Err(invalid("child_not_a_directory"));
+    }
+    if canon_child != canon_parent {
+        strip_confined_prefix(&canon_parent, &canon_child)?;
+    }
+    Ok(canon_child)
+}
+
 /// Opens or creates `rel` strictly inside `root` without following any symlink or Windows
 /// junction/reparse point in any component, returning `(File, handle_verified_relative_path)`.
 pub fn open_confined(root: &Path, rel: &Path, mode: ConfinedOpen) -> io::Result<(File, PathBuf)> {

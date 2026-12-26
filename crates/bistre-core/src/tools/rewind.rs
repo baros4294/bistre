@@ -198,7 +198,12 @@ fn preflight_workspace_rewind<'a>(
             continue;
         }
         let (disk_bytes, digest) = read_disk_state(workspace_root, &plan.file_path)?;
-        if has_external_conflict(&digest, plan) && !overwrite_conflicts.contains(&plan.file_path) {
+        if has_external_conflict(
+            &digest,
+            &plan.earliest.before_blake3,
+            &plan.latest_agent_after,
+        ) && !overwrite_conflicts.contains(&plan.file_path)
+        {
             return Err(crate::tool_spill::err_stale_read("file_changed_since_tool"));
         }
         if digest == plan.earliest.before_blake3 {
@@ -381,10 +386,83 @@ fn read_disk_state(
     }
 }
 
-fn has_external_conflict(current: &str, plan: &FilePlan) -> bool {
-    current != plan.earliest.before_blake3
-        && !plan.latest_agent_after.is_empty()
-        && current != plan.latest_agent_after
+/// Result of a conflict-checked workspace file restore shared by `rewind` and `speculative_edit`.
+#[cfg(feature = "desktop-host")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ConflictedRestoreOutcome {
+    AlreadyRestored,
+    Restored,
+    Deleted,
+    Conflict,
+}
+
+/// Returns `true` when the current on-disk BLAKE3 digest matches neither the pre-edit state nor
+/// the expected post-edit state, indicating a concurrent external edit.
+#[must_use]
+pub(crate) fn has_external_conflict(
+    current: &str,
+    expected_pre: &str,
+    expected_after: &str,
+) -> bool {
+    current != expected_pre && !expected_after.is_empty() && current != expected_after
+}
+
+/// Checks current disk digest against `(expected_pre_blake3, expected_after_blake3)` and, when
+/// no external conflict exists, restores `pre_bytes` or removes a newly created file.
+#[cfg(feature = "desktop-host")]
+pub(crate) fn restore_file_checked(
+    workspace_root: &Path,
+    rel_path: &str,
+    expected_pre_blake3: &str,
+    expected_after_blake3: &str,
+    pre_bytes: Option<&[u8]>,
+) -> BistreResult<ConflictedRestoreOutcome> {
+    let (disk_bytes, current_digest) = read_disk_state(workspace_root, rel_path)?;
+    if has_external_conflict(&current_digest, expected_pre_blake3, expected_after_blake3) {
+        return Ok(ConflictedRestoreOutcome::Conflict);
+    }
+    if current_digest == expected_pre_blake3 {
+        return Ok(ConflictedRestoreOutcome::AlreadyRestored);
+    }
+    if expected_pre_blake3 == ABSENT_FILE_DIGEST {
+        if disk_bytes.is_some() {
+            unlink_confined_file(workspace_root, Path::new(rel_path))
+                .map_err(|_| crate::tool_spill::err_internal("restore_remove_failed"))?;
+        }
+        return Ok(ConflictedRestoreOutcome::Deleted);
+    }
+    let bytes = pre_bytes.ok_or_else(|| crate::tool_spill::err_internal("missing_pre_image"))?;
+    let dir = crate::fs_tools::open_root(workspace_root)?;
+    write_or_unlink_confined(
+        workspace_root,
+        &dir,
+        rel_path,
+        expected_pre_blake3,
+        bytes,
+        false,
+    )?;
+    Ok(ConflictedRestoreOutcome::Restored)
+}
+
+fn write_or_unlink_confined(
+    workspace_root: &Path,
+    dir: &Dir,
+    rel_path: &str,
+    target_blake3: &str,
+    target_bytes: &[u8],
+    has_current_file: bool,
+) -> BistreResult<()> {
+    if target_blake3 == ABSENT_FILE_DIGEST {
+        if has_current_file {
+            unlink_confined_file(workspace_root, Path::new(rel_path))
+                .map_err(|_| crate::tool_spill::err_internal("rewind_remove_failed"))?;
+        }
+        return Ok(());
+    }
+    let _canon = verify_no_reparse_ancestors(workspace_root, rel_path)?;
+    crate::fs_tools::create_parent(dir, rel_path)?;
+    atomic_write_in_workspace(workspace_root, dir, rel_path, target_bytes)?;
+    Ok(())
 }
 
 fn load_target_bytes(
@@ -429,7 +507,11 @@ fn build_file_preview(
         action,
         diff_text,
         is_binary,
-        has_external_conflict: has_external_conflict(&digest, plan),
+        has_external_conflict: has_external_conflict(
+            &digest,
+            &plan.earliest.before_blake3,
+            &plan.latest_agent_after,
+        ),
         current_blake3: digest,
         expected_blake3: plan.latest_agent_after.clone(),
         target_blake3: plan.earliest.before_blake3.clone(),
@@ -446,17 +528,14 @@ fn apply_prepared_file(
     let target_blake3 = &entry.plan.earliest.before_blake3;
     bistre_storage::fail_point_bail!("rewind_apply_file");
     bistre_storage::fail_point_bail!(&format!("rewind_apply_file:{rel_path}"));
-    if target_blake3 == ABSENT_FILE_DIGEST {
-        if entry.current_bytes.is_some() {
-            unlink_confined_file(workspace_root, Path::new(rel_path))
-                .map_err(|_| crate::tool_spill::err_internal("rewind_remove_failed"))?;
-        }
-        return Ok(());
-    }
-    let _canon = verify_no_reparse_ancestors(workspace_root, rel_path)?;
-    crate::fs_tools::create_parent(dir, rel_path)?;
-    atomic_write_in_workspace(workspace_root, dir, rel_path, &entry.target_bytes)?;
-    Ok(())
+    write_or_unlink_confined(
+        workspace_root,
+        dir,
+        rel_path,
+        target_blake3,
+        &entry.target_bytes,
+        entry.current_bytes.is_some(),
+    )
 }
 
 fn rollback_applied_files(

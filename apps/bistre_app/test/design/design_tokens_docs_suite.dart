@@ -120,41 +120,45 @@ void main() {
       },
     );
 
-    test('docs/UI_DESIGN.md Warm Sepia and Warm Dark table matches BistreThemeData', () {
-      final md = File('${repoRoot.path}/docs/UI_DESIGN.md').readAsStringSync();
-      final rowRe = RegExp(
-        r'^\|\s*`([^`]+)`\s*\|\s*`([^`]+)`\s*\|\s*`([^`]+)`\s*\|',
-        multiLine: true,
-      );
-      final rows = <String, (String, String)>{
-        for (final m in rowRe.allMatches(md))
-          m.group(1)!: (m.group(2)!.toUpperCase(), m.group(3)!.toUpperCase()),
-      };
+    test(
+      'docs/UI_DESIGN.md Warm Sepia and Warm Dark tokens match BistreThemeData',
+      () {
+        final md = File('${repoRoot.path}/docs/UI_DESIGN.md')
+            .readAsStringSync();
+        final rowRe = RegExp(
+          r'^- `([^`]+)`: Warm Sepia `([^`]+)`[^,]*, Warm Dark `([^`]+)`',
+          multiLine: true,
+        );
+        final rows = <String, (String, String)>{
+          for (final m in rowRe.allMatches(md))
+            m.group(1)!: (m.group(2)!.toUpperCase(), m.group(3)!.toUpperCase()),
+        };
 
-      final lightMap = _designTableTokenMap(BistreThemeData.warmSepia);
-      final darkMap = _designTableTokenMap(BistreThemeData.warmDark);
-      final mismatches = <String>[];
-      for (final key in lightMap.keys) {
-        final docPair = rows[key];
-        if (docPair == null) {
-          mismatches.add('DESIGN.md missing token row `$key`');
-          continue;
+        final lightMap = _designTableTokenMap(BistreThemeData.warmSepia);
+        final darkMap = _designTableTokenMap(BistreThemeData.warmDark);
+        final mismatches = <String>[];
+        for (final key in lightMap.keys) {
+          final docPair = rows[key];
+          if (docPair == null) {
+            mismatches.add('DESIGN.md missing token row `$key`');
+            continue;
+          }
+          final liveLight = _hexForColor(lightMap[key]!);
+          final liveDark = _hexForColor(darkMap[key]!);
+          if (docPair.$1 != liveLight) {
+            mismatches.add(
+              'DESIGN.md $key Warm Sepia: doc=${docPair.$1} live=$liveLight',
+            );
+          }
+          if (docPair.$2 != liveDark) {
+            mismatches.add(
+              'DESIGN.md $key Warm Dark: doc=${docPair.$2} live=$liveDark',
+            );
+          }
         }
-        final liveLight = _hexForColor(lightMap[key]!);
-        final liveDark = _hexForColor(darkMap[key]!);
-        if (docPair.$1 != liveLight) {
-          mismatches.add(
-            'DESIGN.md $key Warm Sepia: doc=${docPair.$1} live=$liveLight',
-          );
-        }
-        if (docPair.$2 != liveDark) {
-          mismatches.add(
-            'DESIGN.md $key Warm Dark: doc=${docPair.$2} live=$liveDark',
-          );
-        }
-      }
-      expect(mismatches, isEmpty, reason: mismatches.join('\n'));
-    });
+        expect(mismatches, isEmpty, reason: mismatches.join('\n'));
+      },
+    );
 
     test('docs/UI_DESIGN.md radii and breakpoints match BistreRadius and BistreBreakpoints', () {
       final md = File('${repoRoot.path}/docs/UI_DESIGN.md').readAsStringSync();
