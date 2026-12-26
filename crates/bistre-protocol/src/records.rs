@@ -554,7 +554,7 @@ impl Default for PowerGuardStatus {
 }
 
 /// OS lifecycle and connectivity transition delivered from platform guards into `bistre-core`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum SystemPowerEvent {
     WillSuspend,
@@ -568,3 +568,17 @@ pub enum SystemPowerEvent {
     /// The app came back to the foreground: stalled streams end; runs are not touched.
     AppResumed,
 }
+
+crate::impl_tagged_deserialize!(
+    SystemPowerEvent,
+    tag = "event",
+    variants = {
+        WillSuspend => "will_suspend",
+        DidResume => "did_resume",
+        NetworkLost => "network_lost",
+        NetworkRestored => "network_restored",
+        OsTimeoutImminent => "os_timeout_imminent",
+        PowerSourceChanged => "power_source_changed" { on_ac: bool },
+        AppResumed => "app_resumed",
+    }
+);

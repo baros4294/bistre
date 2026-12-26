@@ -59,7 +59,7 @@ pub struct PromptTemplateRecord {
 }
 
 /// Typed command envelope for prompt library mutations and bundle transfer over RPC.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum PromptLibraryCommand {
     Save { prompt: PromptTemplateRecord },
@@ -70,8 +70,21 @@ pub enum PromptLibraryCommand {
     ImportJson { raw_json: String },
 }
 
+crate::impl_tagged_deserialize!(
+    PromptLibraryCommand,
+    tag = "op",
+    variants = {
+        Save => "save" { prompt: PromptTemplateRecord },
+        Delete => "delete" { id: String },
+        SetHidden => "set_hidden" { id: String, is_hidden: bool },
+        IncrementUsage => "increment_usage" { id: String },
+        ExportJson => "export_json",
+        ImportJson => "import_json" { raw_json: String },
+    }
+);
+
 /// Typed result envelope returned by `prompt_library_command`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PromptLibraryResult {
     Saved { prompt: PromptTemplateRecord },
@@ -79,3 +92,14 @@ pub enum PromptLibraryResult {
     Exported { json: String },
     Imported { count: u32 },
 }
+
+crate::impl_tagged_deserialize!(
+    PromptLibraryResult,
+    tag = "kind",
+    variants = {
+        Saved => "saved" { prompt: PromptTemplateRecord },
+        Ok => "ok",
+        Exported => "exported" { json: String },
+        Imported => "imported" { count: u32 },
+    }
+);

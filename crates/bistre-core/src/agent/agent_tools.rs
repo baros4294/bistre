@@ -353,7 +353,7 @@ pub(crate) fn resolve_active_tool_catalog(
     if workspace_root.is_some() && permissions.get("blob_grep") != Some(&ToolPermission::Off) {
         schemas.push(crate::tool_spill::blob_grep_schema());
     }
-    schemas.sort_by(|a, b| schema_name(a).cmp(schema_name(b)));
+    bistre_protocol::sort_by_thin(&mut schemas, &mut |a, b| schema_name(a).cmp(schema_name(b)));
 
     Ok(ActiveToolCatalog {
         canonical_schemas: schemas,
