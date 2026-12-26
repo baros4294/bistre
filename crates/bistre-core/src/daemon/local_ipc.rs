@@ -191,47 +191,7 @@ impl LocalIpcEngine {
             return Err(RpcCallError::Remote(err));
         }
         if let Some(binary) = response.binary_payload {
-            let boxed: Box<dyn std::any::Any> = match binary {
-                bistre_protocol::BinaryRpcPayload::Nodes(nodes) => Box::new(nodes),
-                bistre_protocol::BinaryRpcPayload::Threads(threads) => Box::new(threads),
-                bistre_protocol::BinaryRpcPayload::TreeOutline(outline) => Box::new(outline),
-                bistre_protocol::BinaryRpcPayload::RenderProjectionBytes(bytes) => {
-                    let proj = bistre_protocol::decode_render_projection(&bytes)
-                        .map_err(|_| RpcCallError::Remote(err_internal("rpc_decode")))?;
-                    Box::new(proj)
-                }
-                bistre_protocol::BinaryRpcPayload::SettingsProjectionBytes(bytes) => {
-                    let proj = bistre_protocol::decode_settings_projection(&bytes)
-                        .map_err(|_| RpcCallError::Remote(err_internal("rpc_decode")))?;
-                    Box::new(proj)
-                }
-                bistre_protocol::BinaryRpcPayload::SettingMutationResultBytes(bytes) => {
-                    let res = bistre_protocol::decode_setting_mutation_result(&bytes)
-                        .map_err(|_| RpcCallError::Remote(err_internal("rpc_decode")))?;
-                    Box::new(res)
-                }
-                bistre_protocol::BinaryRpcPayload::BootSnapshotBytes(bytes) => {
-                    let snap = bistre_protocol::decode_boot_snapshot_ui(&bytes)
-                        .map_err(|_| RpcCallError::Remote(err_internal("rpc_decode")))?
-                        .into_boot_snapshot();
-                    Box::new(snap)
-                }
-                bistre_protocol::BinaryRpcPayload::ThreadSnapshotBytes(bytes) => {
-                    let snap = bistre_protocol::decode_thread_snapshot_ui(&bytes)
-                        .map_err(|_| RpcCallError::Remote(err_internal("rpc_decode")))?
-                        .into_thread_snapshot();
-                    Box::new(snap)
-                }
-                bistre_protocol::BinaryRpcPayload::UnfoldBranchBytes(bytes) => {
-                    let res = bistre_protocol::decode_unfold_branch_response(&bytes)
-                        .map_err(|_| RpcCallError::Remote(err_internal("rpc_decode")))?;
-                    Box::new(res)
-                }
-            };
-            return boxed
-                .downcast::<R>()
-                .map(|val| *val)
-                .map_err(|_| RpcCallError::Remote(err_internal("rpc_decode")));
+            return decode_binary_rpc_payload(binary);
         }
         serde_json::from_str(response.payload.get())
             .map_err(|_| RpcCallError::Remote(err_internal("rpc_decode")))
@@ -386,4 +346,52 @@ impl EngineClient for LocalIpcEngine {
             Ok(())
         })
     }
+}
+
+fn decode_binary_rpc_payload<R: 'static>(
+    binary: bistre_protocol::BinaryRpcPayload,
+) -> Result<R, RpcCallError> {
+    let decode_err = |_| RpcCallError::Remote(err_internal("rpc_decode"));
+    let boxed: Box<dyn std::any::Any> = match binary {
+        bistre_protocol::BinaryRpcPayload::ProjectedNodesBytes(bytes) => {
+            let nodes: Vec<NodeRecord> = bistre_protocol::decode_projected_nodes(&bytes)
+                .map_err(decode_err)?
+                .into_iter()
+                .map(bistre_protocol::ProjectedNodeRecord::into_node_record)
+                .collect();
+            Box::new(nodes)
+        }
+        bistre_protocol::BinaryRpcPayload::ThreadsBytes(bytes) => {
+            Box::new(bistre_protocol::decode_thread_summaries(&bytes).map_err(decode_err)?)
+        }
+        bistre_protocol::BinaryRpcPayload::TreeOutlineBytes(bytes) => {
+            Box::new(bistre_protocol::decode_tree_outline(&bytes).map_err(decode_err)?)
+        }
+        bistre_protocol::BinaryRpcPayload::RenderProjectionBytes(bytes) => {
+            Box::new(bistre_protocol::decode_render_projection(&bytes).map_err(decode_err)?)
+        }
+        bistre_protocol::BinaryRpcPayload::SettingsProjectionBytes(bytes) => {
+            Box::new(bistre_protocol::decode_settings_projection(&bytes).map_err(decode_err)?)
+        }
+        bistre_protocol::BinaryRpcPayload::SettingMutationResultBytes(bytes) => {
+            Box::new(bistre_protocol::decode_setting_mutation_result(&bytes).map_err(decode_err)?)
+        }
+        bistre_protocol::BinaryRpcPayload::BootSnapshotBytes(bytes) => Box::new(
+            bistre_protocol::decode_boot_snapshot_ui(&bytes)
+                .map_err(decode_err)?
+                .into_boot_snapshot(),
+        ),
+        bistre_protocol::BinaryRpcPayload::ThreadSnapshotBytes(bytes) => Box::new(
+            bistre_protocol::decode_thread_snapshot_ui(&bytes)
+                .map_err(decode_err)?
+                .into_thread_snapshot(),
+        ),
+        bistre_protocol::BinaryRpcPayload::UnfoldBranchBytes(bytes) => {
+            Box::new(bistre_protocol::decode_unfold_branch_response(&bytes).map_err(decode_err)?)
+        }
+    };
+    boxed
+        .downcast::<R>()
+        .map(|val| *val)
+        .map_err(|_| RpcCallError::Remote(err_internal("rpc_decode")))
 }

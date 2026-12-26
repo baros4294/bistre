@@ -204,12 +204,20 @@ async fn calls_cross_the_connection_with_their_values_and_errors() -> TestResult
             None,
             bistre_protocol::NodeRole::User,
             "hello".to_owned(),
-            None,
+            Some(r#"{"model_id":"test-chat-model","interrupted":false}"#.to_owned()),
         )
         .await?;
     let window = ipc.list_nodes_window(thread.id.clone(), None, 10).await?;
     assert_eq!(window, engine.list_nodes(thread.id.clone()).await?);
     assert_eq!(window.first().map(|n| n.id.clone()), Some(node.id));
+    assert_eq!(
+        ipc.list_threads(None).await?,
+        engine.list_threads(None).await?
+    );
+    assert_eq!(
+        ipc.list_tree_outline(thread.id.clone()).await?,
+        engine.list_tree_outline(thread.id.clone()).await?
+    );
 
     // Errors keep their key and detail.
     let via_pipe = ipc

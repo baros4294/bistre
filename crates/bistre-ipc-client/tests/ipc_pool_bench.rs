@@ -426,7 +426,10 @@ mod unix_bench {
             })
             .collect();
         let json_threads_bytes = serde_json::to_vec(&threads)?.len();
-        let bin_resp = DaemonRpcResponse::ok_binary(1, BinaryRpcPayload::Threads(threads));
+        let mut threads_bytes = Vec::new();
+        bistre_protocol::encode_thread_summaries(&threads, &mut threads_bytes)?;
+        let bin_resp =
+            DaemonRpcResponse::ok_binary(1, BinaryRpcPayload::ThreadsBytes(threads_bytes));
         scratch.clear();
         bin_resp.encode_binary(&mut scratch)?;
         let bin_threads_bytes = scratch.len();

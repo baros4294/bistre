@@ -14,10 +14,7 @@ mod tests;
 
 use serde::Deserialize;
 
-use crate::{
-    BistreError, BistreResult, DaemonRpcRequest, DaemonRpcResponse, DiagnosticKey, NodeRecord,
-    ThreadSummary, TreeOutlineNode,
-};
+use crate::{BistreError, BistreResult, DaemonRpcRequest, DaemonRpcResponse, DiagnosticKey};
 
 pub use events::RawDaemonEventFrame;
 pub use history::{
@@ -102,9 +99,9 @@ const RESP_STATUS_OK_UNFOLD_BRANCH: u8 = 10;
 /// snapshot, and projection reads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BinaryRpcPayload {
-    Nodes(Vec<NodeRecord>),
-    Threads(Vec<ThreadSummary>),
-    TreeOutline(Vec<TreeOutlineNode>),
+    ProjectedNodesBytes(Vec<u8>),
+    ThreadsBytes(Vec<u8>),
+    TreeOutlineBytes(Vec<u8>),
     RenderProjectionBytes(Vec<u8>),
     SettingsProjectionBytes(Vec<u8>),
     SettingMutationResultBytes(Vec<u8>),
@@ -117,9 +114,18 @@ impl BinaryRpcPayload {
     /// Serializes this binary payload to JSON when a raw-JSON boundary requires JSON output.
     pub fn to_json_string(&self) -> BistreResult<String> {
         let encoded = match self {
-            Self::Nodes(nodes) => serde_json::to_string(nodes),
-            Self::Threads(threads) => serde_json::to_string(threads),
-            Self::TreeOutline(outline) => serde_json::to_string(outline),
+            Self::ProjectedNodesBytes(bytes) => {
+                let nodes = decode_projected_nodes(bytes)?;
+                serde_json::to_string(&nodes)
+            }
+            Self::ThreadsBytes(bytes) => {
+                let threads = decode_thread_summaries(bytes)?;
+                serde_json::to_string(&threads)
+            }
+            Self::TreeOutlineBytes(bytes) => {
+                let outline = decode_tree_outline(bytes)?;
+                serde_json::to_string(&outline)
+            }
             Self::RenderProjectionBytes(bytes) => {
                 let proj = crate::decode_render_projection(bytes)?;
                 serde_json::to_string(&proj)
@@ -416,17 +422,17 @@ impl BinaryIpcFrame for DaemonRpcResponse {
             return w.write_opt_str(err.detail_code.as_deref());
         }
         match &self.binary_payload {
-            Some(BinaryRpcPayload::Nodes(nodes)) => {
+            Some(BinaryRpcPayload::ProjectedNodesBytes(bytes)) => {
                 w.write_u8(RESP_STATUS_OK_NODES);
-                history::write_node_records(&mut w, nodes)
+                w.write_bytes(bytes)
             }
-            Some(BinaryRpcPayload::Threads(threads)) => {
+            Some(BinaryRpcPayload::ThreadsBytes(bytes)) => {
                 w.write_u8(RESP_STATUS_OK_THREADS);
-                history::write_thread_summaries(&mut w, threads)
+                w.write_bytes(bytes)
             }
-            Some(BinaryRpcPayload::TreeOutline(outline)) => {
+            Some(BinaryRpcPayload::TreeOutlineBytes(bytes)) => {
                 w.write_u8(RESP_STATUS_OK_TREE_OUTLINE);
-                history::write_tree_outline(&mut w, outline)
+                w.write_bytes(bytes)
             }
             Some(BinaryRpcPayload::RenderProjectionBytes(bytes)) => {
                 w.write_u8(RESP_STATUS_OK_RENDER_PROJECTION);
@@ -498,15 +504,15 @@ impl BinaryIpcFrame for DaemonRpcResponse {
                     binary_payload: None,
                 }
             }
-            RESP_STATUS_OK_NODES => {
-                mk_bin(BinaryRpcPayload::Nodes(history::read_node_records(&mut r)?))
+            RESP_STATUS_OK_NODES => mk_bin(BinaryRpcPayload::ProjectedNodesBytes(
+                r.read_bytes()?.to_vec(),
+            )),
+            RESP_STATUS_OK_THREADS => {
+                mk_bin(BinaryRpcPayload::ThreadsBytes(r.read_bytes()?.to_vec()))
             }
-            RESP_STATUS_OK_THREADS => mk_bin(BinaryRpcPayload::Threads(
-                history::read_thread_summaries(&mut r)?,
-            )),
-            RESP_STATUS_OK_TREE_OUTLINE => mk_bin(BinaryRpcPayload::TreeOutline(
-                history::read_tree_outline(&mut r)?,
-            )),
+            RESP_STATUS_OK_TREE_OUTLINE => {
+                mk_bin(BinaryRpcPayload::TreeOutlineBytes(r.read_bytes()?.to_vec()))
+            }
             RESP_STATUS_OK_RENDER_PROJECTION => mk_bin(BinaryRpcPayload::RenderProjectionBytes(
                 r.read_bytes()?.to_vec(),
             )),

@@ -1,12 +1,15 @@
 //! Pure unit tests for FFI error formatting, UI metadata projection, `DeltaBatch` coalescing,
 //! and pre-attached startup event buffering.
 
-use bistre_protocol::{BistreError, DiagnosticKey, NodeRecord, NodeRole, StreamChunk};
+use bistre_protocol::{
+    BinaryRpcPayload, BistreError, DiagnosticKey, NodeRecord, NodeRole, StreamChunk,
+    encode_projected_nodes,
+};
 use serde_json::{Value, json};
 
 use crate::api::{
     EventFrame, buffer_deltas_with, buffer_thinking_with, flush_pending_with, project_node_json,
-    project_nodes_to_json, project_ui_response, provider_presets_json,
+    project_ui_response, provider_presets_json,
 };
 use crate::state::ffi_err;
 
@@ -383,7 +386,8 @@ fn thinking_deltas_coalesce_and_flush_on_kind_switch() {
 }
 
 #[test]
-fn project_nodes_to_json_matches_value_dom_projection() -> Result<(), Box<dyn std::error::Error>> {
+fn projected_nodes_bytes_to_json_matches_value_dom_projection()
+-> Result<(), Box<dyn std::error::Error>> {
     let nodes = vec![NodeRecord {
         id: "n-1".to_owned(),
         thread_id: "t-1".to_owned(),
@@ -395,7 +399,9 @@ fn project_nodes_to_json_matches_value_dom_projection() -> Result<(), Box<dyn st
         ),
         created_at_ms: 1_700_000_000_000,
     }];
-    let direct_json = project_nodes_to_json(&nodes)?;
+    let mut bytes = Vec::new();
+    encode_projected_nodes(&nodes, &mut bytes)?;
+    let direct_json = BinaryRpcPayload::ProjectedNodesBytes(bytes).to_json_string()?;
     let direct_val: Value = serde_json::from_str(&direct_json)?;
 
     let mut dom_val = serde_json::to_value(&nodes)?;
