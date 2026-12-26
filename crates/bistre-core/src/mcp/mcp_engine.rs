@@ -126,7 +126,7 @@ pub(crate) fn scrub_mcp_server_for_export(srv: McpServerConfig) -> McpServerConf
     clean
 }
 
-fn read_stored_servers(storage: &StorageHandle) -> Vec<McpServerConfig> {
+pub(crate) fn read_stored_servers(storage: &StorageHandle) -> Vec<McpServerConfig> {
     match storage.get_kv_meta("agent.mcp_servers") {
         Ok(Some(raw)) => serde_json::from_str(&raw).unwrap_or_else(|err| {
             tracing::warn!(%err, "stored mcp server list unreadable");
@@ -267,6 +267,32 @@ fn forget_dropped_server_tokens(
             tracing::warn!(key = err.key.as_key(), server = %server.id, "mcp token not removed");
         }
     }
+}
+
+/// Closes all cached legacy HTTP sessions for `previous` servers (used on live database restore).
+pub(crate) fn close_all_http_sessions(
+    previous: &[McpServerConfig],
+    vault: &LocalSecretVault,
+    transport: &McpHttpTransport,
+) {
+    close_dropped_eras(previous, None, vault, transport);
+}
+
+/// Reconciles live MCP sessions, vault bearer tokens, and stdio env secrets after `import_settings_json`
+/// changes `agent.mcp_servers`.
+pub(crate) fn reconcile_mcp_servers_after_import(
+    previous: &[McpServerConfig],
+    next: &[McpServerConfig],
+    vault: &LocalSecretVault,
+    transport: &McpHttpTransport,
+) -> BistreResult<()> {
+    drop(crate::mcp_stdio::start_close_all_stdio_sessions());
+    crate::mcp_listen::stop_all();
+    let kept_eras: HashSet<String> = next.iter().map(http_era_key).collect();
+    close_dropped_eras(previous, Some(&kept_eras), vault, transport);
+    forget_dropped_server_tokens(previous, next, vault);
+    let mut sanitized = next.to_vec();
+    seal_mcp_server_envs(&mut sanitized, previous, vault)
 }
 
 /// Prepares an `agent.mcp_servers` write: stops stdio/listen sessions, closes dropped HTTP

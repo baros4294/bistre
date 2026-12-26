@@ -305,3 +305,104 @@ async fn backup_gc_serialize_on_engine() -> TestResult {
     assert_eq!(freed, 0);
     Ok(())
 }
+
+#[tokio::test]
+async fn live_restore_database_reconciles_runs_intents_tasks_and_crons() -> TestResult {
+    use bistre_protocol::{
+        BackgroundTaskRecord, BackgroundTaskStatus, CronJobRecord, ThreadMode, UnattendedPolicy,
+    };
+    use bistre_storage::{CreateAgentRunParams, ToolExecutionIntent, ToolIntentState};
+
+    let dir = tempfile::tempdir()?;
+    let backup_dir = tempfile::tempdir()?;
+    let engine: Arc<InProcessEngine> = open_test_engine(dir.path())?;
+    let thread =
+        engine
+            .storage
+            .create_thread(None, "restore-reconcile", ThreadMode::Act, None, None)?;
+    let run = engine.storage.create_agent_run(CreateAgentRunParams {
+        thread_id: thread.id.clone(),
+        parent_run_id: None,
+        root_node_id: None,
+        mode: ThreadMode::Act,
+        max_steps: 8,
+        unattended_policy: UnattendedPolicy::PauseAndNotify,
+        worktree_path: None,
+    })?;
+    let now_ms = crate::turn_context::utc_now_unix_ms();
+    engine
+        .storage
+        .upsert_tool_execution_intent(ToolExecutionIntent {
+            run_id: run.id.clone(),
+            tool_call_id: "call-restore-1".to_owned(),
+            idempotency_key: format!("{}:tool:call-restore-1", run.id),
+            replay_safe: false,
+            state: ToolIntentState::Executing,
+            updated_at_ms: now_ms,
+        })?;
+    engine
+        .storage
+        .upsert_background_task(BackgroundTaskRecord {
+            id: "bg-restore-1".to_owned(),
+            thread_id: thread.id.clone(),
+            run_id: Some(run.id.clone()),
+            label: "long build".to_owned(),
+            command: "cargo build".to_owned(),
+            status: BackgroundTaskStatus::Running,
+            is_daemon: false,
+            exit_code: None,
+            output_tail: String::new(),
+            output_overflow_path: None,
+            started_at_ms: now_ms,
+            finished_at_ms: None,
+        })?;
+    let cron = engine.storage.upsert_cron_job(CronJobRecord {
+        id: "cron-restore-1".to_owned(),
+        name: "nightly".to_owned(),
+        workspace_id: String::new(),
+        assistant_id: String::new(),
+        schedule_expr: "0 * * * *".to_owned(),
+        prompt: "check".to_owned(),
+        mode: ThreadMode::Act,
+        unattended_policy: UnattendedPolicy::PauseAndNotify,
+        use_worktree: false,
+        enabled: true,
+        next_run_ms: now_ms + 60_000,
+        last_run_id: Some(run.id.clone()),
+        last_status: "started".to_owned(),
+    })?;
+
+    let backup_path = backup_dir.path().join("active_state.sqlite3");
+    engine
+        .backup_database(backup_path.display().to_string())
+        .await?;
+    let _restored = engine
+        .restore_database(backup_path.display().to_string())
+        .await?;
+
+    let active_runs = engine.storage.list_agent_runs(None, true, 10)?;
+    assert!(
+        active_runs.is_empty(),
+        "restored active runs must reconcile"
+    );
+
+    let intents = engine.storage.list_tool_execution_intents(&run.id)?;
+    assert_eq!(
+        intents.first().map(|i| i.state),
+        Some(ToolIntentState::Indeterminate)
+    );
+
+    let bg = engine
+        .storage
+        .get_background_task("bg-restore-1")?
+        .ok_or("missing restored background task")?;
+    assert_eq!(bg.status, BackgroundTaskStatus::Interrupted);
+
+    let crons = engine.storage.list_cron_jobs()?;
+    let restored_cron = crons
+        .iter()
+        .find(|c| c.id == cron.id)
+        .ok_or("missing restored cron job")?;
+    assert_eq!(restored_cron.last_status, "interrupted");
+    Ok(())
+}
