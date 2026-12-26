@@ -45,13 +45,6 @@ class ForbidPerfSlopWidgetsRule extends AnalysisRule {
     'onOpenLink',
   };
 
-  /// Monotonically shrinking pre-2E allowlist for untouched legacy Markdown inline closures.
-  static const Set<String> _pre2eMarkdownClosureAllowlist = <String>{
-    'apps/bistre_app/lib/features/chat/composer/composer_asides.dart',
-    'apps/bistre_app/lib/features/chat/feed/folio_passage_item.dart',
-    'apps/bistre_app/lib/features/chat/markdown/markdown_folio_view.dart',
-  };
-
   ForbidPerfSlopWidgetsRule()
     : super(
         name: 'bistre_forbid_perf_slop_widgets',
@@ -67,7 +60,7 @@ class ForbidPerfSlopWidgetsRule extends AnalysisRule {
     RuleContext context,
   ) {
     if (!isBistreAppLib(context)) return;
-    final visitor = _PerfSlopVisitor(this, context);
+    final visitor = _PerfSlopVisitor(this);
     registry.addInstanceCreationExpression(this, visitor);
     registry.addMethodInvocation(this, visitor);
   }
@@ -77,7 +70,6 @@ class ForbidPerfSlopWidgetsRule extends AnalysisRule {
     AstNode node,
     ArgumentList args, {
     Set<String>? importPrefixes,
-    String? repoRelPath,
   }) {
     final prefixes = importPrefixes ?? collectImportPrefixes(node);
     final target = extractCallTarget(node, prefixes);
@@ -97,10 +89,6 @@ class ForbidPerfSlopWidgetsRule extends AnalysisRule {
 
     if (_cachedMarkdownWidgets.contains(target.typeName) &&
         _hasInlineCallbackClosure(args)) {
-      if (repoRelPath != null &&
-          _pre2eMarkdownClosureAllowlist.contains(repoRelPath)) {
-        return false;
-      }
       return true;
     }
 
@@ -189,31 +177,20 @@ class _ClassCallFinder extends RecursiveAstVisitor<void> {
 }
 
 class _PerfSlopVisitor extends SimpleAstVisitor<void> {
-  _PerfSlopVisitor(this.rule, this.context);
+  _PerfSlopVisitor(this.rule);
 
   final AnalysisRule rule;
-  final RuleContext context;
 
   @override
   void visitInstanceCreationExpression(InstanceCreationExpression node) {
-    final rel = repoRelativePath(normalizedRulePath(context));
-    if (ForbidPerfSlopWidgetsRule.isViolation(
-      node,
-      node.argumentList,
-      repoRelPath: rel,
-    )) {
+    if (ForbidPerfSlopWidgetsRule.isViolation(node, node.argumentList)) {
       rule.reportAtNode(node);
     }
   }
 
   @override
   void visitMethodInvocation(MethodInvocation node) {
-    final rel = repoRelativePath(normalizedRulePath(context));
-    if (ForbidPerfSlopWidgetsRule.isViolation(
-      node,
-      node.argumentList,
-      repoRelPath: rel,
-    )) {
+    if (ForbidPerfSlopWidgetsRule.isViolation(node, node.argumentList)) {
       rule.reportAtNode(node);
     }
   }
