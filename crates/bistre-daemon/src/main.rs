@@ -281,12 +281,15 @@ async fn wait_for_os_shutdown_signal() {
 // `(worker_threads, max_blocking_threads, blocking_keep_alive)`: 2 workers, capped blocking pool,
 // and 2 s idle reclaim so startup bursts exit before 10 s idle.
 const DAEMON_RUNTIME_LIMITS: (usize, usize, Duration) = (2, 8, Duration::from_secs(2));
+// Match Android's proven 1 MiB stack cap for InProcessEngine + SQLite instead of Linux's 2 MiB default.
+const DAEMON_THREAD_STACK_BYTES: usize = 1024 * 1024;
 
 fn build_daemon_runtime() -> std::io::Result<tokio::runtime::Runtime> {
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(DAEMON_RUNTIME_LIMITS.0)
         .max_blocking_threads(DAEMON_RUNTIME_LIMITS.1)
         .thread_keep_alive(DAEMON_RUNTIME_LIMITS.2)
+        .thread_stack_size(DAEMON_THREAD_STACK_BYTES)
         .thread_name("bistre-daemon-rt")
         .enable_all()
         .build()

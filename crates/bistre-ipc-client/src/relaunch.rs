@@ -280,15 +280,31 @@ fn emit_both(
     event_seq: Option<u64>,
     event: EngineEvent,
 ) {
-    if let Some(seq_tx) = sequenced_tx {
-        let sequenced = SequencedEngineEvent {
-            daemon_epoch,
-            event_seq,
-            event: event.clone(),
-        };
-        emit_sequenced_event(Some(seq_tx), sequenced);
+    let has_plain = tx.receiver_count() > 0;
+    if let Some(seq_tx) = sequenced_tx
+        && seq_tx.receiver_count() > 0
+    {
+        if has_plain {
+            let sequenced = SequencedEngineEvent {
+                daemon_epoch,
+                event_seq,
+                event: event.clone(),
+            };
+            emit_sequenced_event(Some(seq_tx), sequenced);
+            emit_event(tx, event);
+        } else {
+            let sequenced = SequencedEngineEvent {
+                daemon_epoch,
+                event_seq,
+                event,
+            };
+            emit_sequenced_event(Some(seq_tx), sequenced);
+        }
+        return;
     }
-    emit_event(tx, event);
+    if has_plain {
+        emit_event(tx, event);
+    }
 }
 
 fn emit_disconnected(

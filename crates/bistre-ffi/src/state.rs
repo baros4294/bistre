@@ -124,16 +124,45 @@ impl ActiveEngine {
         }
     }
 
-    pub(crate) async fn call_raw(&self, method: &str, params: Value) -> BistreResult<Value> {
+    pub(crate) async fn call_rpc_json(
+        &self,
+        method: &str,
+        params_json: &str,
+    ) -> BistreResult<String> {
         match self {
             #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
-            Self::Ipc(client) => client.call_raw(method, params).await,
+            Self::Ipc(client) => {
+                let raw = client.call_raw_json(method, params_json).await?;
+                if !crate::api::needs_ui_projection(method) {
+                    return Ok(raw);
+                }
+                let mut result: Value = serde_json::from_str(&raw)
+                    .map_err(|_| BistreError::new(DiagnosticKey::InternalError))?;
+                crate::api::project_ui_response(method, &mut result);
+                serde_json::to_string(&result)
+                    .map_err(|_| BistreError::new(DiagnosticKey::InternalError))
+            }
             #[cfg(feature = "in-process-engine")]
             Self::InProcess { client, .. } => {
-                bistre_core::dispatch_engine_rpc(client.as_ref(), method, params).await
+                let params: Value = serde_json::from_str(params_json).map_err(|_| {
+                    BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_params")
+                })?;
+                let mut result =
+                    bistre_core::dispatch_engine_rpc(client.as_ref(), method, params).await?;
+                if crate::api::needs_ui_projection(method) {
+                    crate::api::project_ui_response(method, &mut result);
+                }
+                serde_json::to_string(&result)
+                    .map_err(|_| BistreError::new(DiagnosticKey::InternalError))
             }
             #[cfg(test)]
-            Self::TestStub(_) => Err(BistreError::new(DiagnosticKey::InvalidInput)),
+            Self::TestStub(_) => {
+                let _parsed: &serde_json::value::RawValue = serde_json::from_str(params_json)
+                    .map_err(|_| {
+                        BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_params")
+                    })?;
+                Err(BistreError::new(DiagnosticKey::InvalidInput))
+            }
         }
     }
 

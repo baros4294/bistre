@@ -197,4 +197,117 @@ mod unix_bench {
     async fn bench_ipc_mux_8mib_chunked_rpc() -> TestResult {
         run_pool_bench("ipc_mux_8mib", 8 * 1024 * 1024, iters(20, 2)).await
     }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "benchmark; run explicitly with --ignored"]
+    async fn bench_ipc_mux_raw_json_vs_value_300_threads() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let endpoint = format!("{}/raw_vs_val.sock", dir.path().display());
+        prepare_unix_socket_dir(&endpoint)?;
+        let listener = UnixListener::bind(&endpoint)?;
+
+        let threads: Vec<serde_json::Value> = (0..300_u32)
+            .map(|i| {
+                serde_json::json!({
+                    "id": format!("thread-{i:04}"),
+                    "title": format!("Synthetic conversation title {i:03}"),
+                    "mode": "act",
+                    "updated_at_ms": 1_700_000_000_000_i64 + i64::from(i),
+                    "pinned": i % 10 == 0,
+                })
+            })
+            .collect();
+        let resp_payload = serde_json::Value::Array(threads);
+        let server_payload = resp_payload.clone();
+        let server = tokio::spawn(async move {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                return;
+            };
+            let Ok(open_req) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await else {
+                return;
+            };
+            let ack = DaemonRpcResponse {
+                protocol_version: IPC_PROTOCOL_VERSION,
+                request_id: open_req.request_id,
+                payload: serde_json::Value::Null,
+                error: None,
+            };
+            if write_ipc_frame(&mut stream, &ack).await.is_err() {
+                return;
+            }
+            let mut next_id = 1_u64;
+            while drain_one_raw_frame(&mut stream).await.is_ok() {
+                let resp = DaemonRpcResponse {
+                    protocol_version: IPC_PROTOCOL_VERSION,
+                    request_id: next_id,
+                    payload: server_payload.clone(),
+                    error: None,
+                };
+                if write_ipc_frame(&mut stream, &resp).await.is_err() {
+                    break;
+                }
+                next_id = next_id.saturating_add(1);
+            }
+        });
+
+        let pool = IpcMuxPool::new(endpoint);
+        let coordinator = RelaunchCoordinator::default();
+        let count = iters(200, 10);
+        let mut next_id = 1_u64;
+
+        let mut value_us = Vec::with_capacity(count);
+        for _ in 0..count {
+            let id = next_id;
+            next_id += 1;
+            let t0 = Instant::now();
+            let params: serde_json::Value = serde_json::from_str("[]")?;
+            let req = DaemonRpcRequest {
+                protocol_version: IPC_PROTOCOL_VERSION,
+                request_id: id,
+                method: "list_threads".to_owned(),
+                params,
+            };
+            let resp = pool
+                .call(req, Duration::from_secs(10), &coordinator, None, None)
+                .await
+                .map_err(|e| format!("value call failed: {e:?}"))?;
+            let encoded = serde_json::to_string(&resp.payload)?;
+            value_us.push(t0.elapsed().as_micros());
+            assert!(encoded.len() > 10_000);
+        }
+
+        let mut raw_us = Vec::with_capacity(count);
+        for _ in 0..count {
+            let id = next_id;
+            next_id += 1;
+            let t0 = Instant::now();
+            let resp = pool
+                .call_raw_json(
+                    id,
+                    "list_threads",
+                    "[]",
+                    Duration::from_secs(10),
+                    &coordinator,
+                    None,
+                    None,
+                )
+                .await
+                .map_err(|e| format!("raw_json call failed: {e:?}"))?;
+            let encoded = resp.into_payload_json()?;
+            raw_us.push(t0.elapsed().as_micros());
+            assert!(encoded.len() > 10_000);
+        }
+
+        emit_line(&format!(
+            "[IPC_BENCH] 300_threads value_dom: p50={:.3}ms p95={:.3}ms | raw_json: p50={:.3}ms p95={:.3}ms (n={count})",
+            percentile_us(&value_us, 50),
+            percentile_us(&value_us, 95),
+            percentile_us(&raw_us, 50),
+            percentile_us(&raw_us, 95),
+        ));
+
+        pool.close_now();
+        server.abort();
+        Ok(())
+    }
 }

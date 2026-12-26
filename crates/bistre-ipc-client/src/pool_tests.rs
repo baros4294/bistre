@@ -530,4 +530,42 @@ mod unix_roundtrip_tests {
         server.abort();
         Ok(())
     }
+
+    #[tokio::test]
+    async fn call_raw_json_roundtrips_verbatim_and_rejects_bad_params() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let canon = crate::client::canonical_data_dir(dir.path());
+        let endpoint = crate::client::daemon_ipc_endpoint(&canon);
+        let mux_opens = Arc::new(AtomicUsize::new(0));
+        let server = spawn_warm_desktop_daemon(&endpoint, Arc::clone(&mux_opens))?;
+
+        let client = crate::raw_client::IpcRawClient::open_desktop(dir.path(), None).await?;
+        let raw = client.call_raw_json("list_threads", "[]").await?;
+        let parsed: serde_json::Value = serde_json::from_str(&raw)?;
+        assert_eq!(
+            parsed.get("ok").and_then(serde_json::Value::as_bool),
+            Some(true)
+        );
+        assert_eq!(
+            parsed.get("method").and_then(serde_json::Value::as_str),
+            Some("list_threads")
+        );
+
+        let err = client
+            .call_raw_json("list_threads", "{not-json")
+            .await
+            .err()
+            .ok_or("malformed params_json must fail closed")?;
+        assert_eq!(err.key, DiagnosticKey::InvalidInput);
+        assert_eq!(err.detail_code.as_deref(), Some("rpc_params"));
+        assert_eq!(
+            mux_opens.load(Ordering::SeqCst),
+            1,
+            "raw_json calls and local validation errors must preserve the warm mux connection"
+        );
+
+        client.shutdown().await;
+        server.abort();
+        Ok(())
+    }
 }

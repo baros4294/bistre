@@ -18,8 +18,9 @@ pub struct PersistentFrameReader {
     chunk_is_final: bool,
     chunks_seen: usize,
     body: Vec<u8>,
-    scratch: Vec<u8>,
 }
+
+const MAX_READ_AHEAD_RESERVE: usize = 64 * 1024;
 
 impl PersistentFrameReader {
     fn reset_after_frame(&mut self) {
@@ -75,25 +76,26 @@ impl PersistentFrameReader {
         Ok(true)
     }
 
-    /// Reads the next complete frame (inline or chunked) without losing buffered bytes if
-    /// cancelled mid-poll. Returns `Ok(None)` on clean EOF between frames.
-    pub async fn read_next<R, T>(&mut self, reader: &mut R) -> BistreResult<Option<T>>
-    where
-        R: AsyncRead + Unpin,
-        T: DeserializeOwned,
-    {
+    async fn read_next_frame_bytes<R: AsyncRead + Unpin>(
+        &mut self,
+        reader: &mut R,
+    ) -> BistreResult<bool> {
         let unavail = || BistreError::new(DiagnosticKey::DaemonUnavailable);
         loop {
             if self.chunk_target == 0 && !self.read_next_header(reader).await? {
-                return Ok(None);
-            }
-            if self.scratch.is_empty() {
-                self.scratch.resize(8 * 1024, 0);
+                return Ok(false);
             }
             while self.body.len() < self.chunk_target {
-                let want = (self.chunk_target - self.body.len()).min(self.scratch.len());
-                let n = reader
-                    .read(self.scratch.get_mut(..want).unwrap_or(&mut []))
+                let left = self.chunk_target - self.body.len();
+                if self.body.capacity() == self.body.len() {
+                    self.body.reserve(left.min(MAX_READ_AHEAD_RESERVE));
+                }
+                let remaining = u64::try_from(left).map_err(|_| {
+                    BistreError::with_detail(DiagnosticKey::InternalError, "ipc_len_cast")
+                })?;
+                let n = (&mut *reader)
+                    .take(remaining)
+                    .read_buf(&mut self.body)
                     .await
                     .map_err(|_| unavail())?;
                 if n == 0 {
@@ -102,17 +104,27 @@ impl PersistentFrameReader {
                         "ipc_short_frame",
                     ));
                 }
-                self.body
-                    .extend_from_slice(self.scratch.get(..n).unwrap_or(&[]));
             }
             self.chunk_target = 0;
             if self.chunk_is_final {
-                let decoded = serde_json::from_slice::<T>(&self.body).map_err(|_| {
-                    BistreError::with_detail(DiagnosticKey::InternalError, "ipc_decode")
-                });
-                self.reset_after_frame();
-                return decoded.map(Some);
+                return Ok(true);
             }
         }
+    }
+
+    /// Reads the next complete frame (inline or chunked) without losing buffered bytes if
+    /// cancelled mid-poll. Returns `Ok(None)` on clean EOF between frames.
+    pub async fn read_next<R, T>(&mut self, reader: &mut R) -> BistreResult<Option<T>>
+    where
+        R: AsyncRead + Unpin,
+        T: DeserializeOwned,
+    {
+        if !self.read_next_frame_bytes(reader).await? {
+            return Ok(None);
+        }
+        let decoded = serde_json::from_slice::<T>(&self.body)
+            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_decode"));
+        self.reset_after_frame();
+        decoded.map(Some)
     }
 }

@@ -113,14 +113,35 @@ async fn write_raw_chunk<W: AsyncWrite + Unpin>(
     header: u32,
     bytes: &[u8],
 ) -> BistreResult<()> {
-    writer
-        .write_all(&header.to_be_bytes())
-        .await
-        .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
-    writer
-        .write_all(bytes)
-        .await
-        .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
+    let hdr = header.to_be_bytes();
+    let mut hdr_off = 0_usize;
+    let mut body_off = 0_usize;
+    while hdr_off < hdr.len() {
+        let bufs = [
+            std::io::IoSlice::new(hdr.get(hdr_off..).unwrap_or(&[])),
+            std::io::IoSlice::new(bytes.get(body_off..).unwrap_or(&[])),
+        ];
+        let written = writer
+            .write_vectored(&bufs)
+            .await
+            .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
+        if written == 0 {
+            return Err(BistreError::new(DiagnosticKey::DaemonUnavailable));
+        }
+        let hdr_rem = hdr.len() - hdr_off;
+        if written >= hdr_rem {
+            hdr_off = hdr.len();
+            body_off = body_off.saturating_add(written - hdr_rem);
+        } else {
+            hdr_off = hdr_off.saturating_add(written);
+        }
+    }
+    if body_off < bytes.len() {
+        writer
+            .write_all(bytes.get(body_off..).unwrap_or(&[]))
+            .await
+            .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
+    }
     writer
         .flush()
         .await

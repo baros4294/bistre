@@ -282,3 +282,34 @@ fn encode_event_frame_emits_envelope_fields_distinct_from_subagent_mailbox_seq()
     assert_eq!(parsed.get("daemon_epoch").and_then(Value::as_u64), Some(99));
     Ok(())
 }
+
+#[test]
+fn needs_ui_projection_partitions_projected_and_passthrough_methods() {
+    for projected in [
+        "boot_snapshot",
+        "append_node",
+        "list_nodes",
+        "list_providers",
+        "create_provider",
+        "list_agent_runs",
+        "resolve_indeterminate_run",
+    ] {
+        assert!(
+            crate::api::needs_ui_projection(projected),
+            "{projected} must require UI projection"
+        );
+    }
+    for passthrough in [
+        "health",
+        "list_threads",
+        "load_settings",
+        "get_draft",
+        "get_wallet_summary",
+        "list_assistants",
+    ] {
+        assert!(
+            !crate::api::needs_ui_projection(passthrough),
+            "{passthrough} must bypass Value DOM projection"
+        );
+    }
+}
