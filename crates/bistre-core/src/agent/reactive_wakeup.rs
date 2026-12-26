@@ -1,9 +1,6 @@
 //! `task_control` tool dispatch and reactive end-of-turn wakeup / goal-check coordination.
 
-use std::{
-    sync::Arc,
-    sync::atomic::{AtomicBool, Ordering},
-};
+use std::sync::Arc;
 
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, EngineEvent, GoalStatus, MoneyMicros, ToolRiskTier,
@@ -15,7 +12,7 @@ use tokio::sync::broadcast;
 use crate::{
     bg_tasks::{BackgroundTaskManager, MAX_REACTIVE_WAKEUPS},
     engine::run_machine::{RunEvent, interpreter::LiveRunStepper},
-    providers::until_cancelled,
+    providers::{AtomicStopSignal, until_cancelled},
     tools::ToolExecutionOutput,
     turn_context::{RunTurn, Steering, StreamServices, take_steering},
 };
@@ -108,7 +105,7 @@ pub(crate) async fn resolve_turn_continuation(
     storage: &StorageHandle,
     services: &StreamServices,
     events_tx: &broadcast::Sender<EngineEvent>,
-    cancel_flag: &Arc<AtomicBool>,
+    cancel_flag: &Arc<AtomicStopSignal>,
     thread_id: &str,
     run_id: &str,
     parent_id: String,
@@ -155,7 +152,7 @@ pub(crate) async fn resolve_turn_continuation(
         );
         let notifier = services.bg_tasks.wakeup_notifier(thread_id);
         loop {
-            if cancel_flag.load(Ordering::SeqCst) {
+            if cancel_flag.is_stopped() {
                 return (Steering::Done, true, true);
             }
             if has_pending_steering(storage, thread_id) {
@@ -172,7 +169,7 @@ pub(crate) async fn resolve_turn_continuation(
                 () = services.wake.notified() => {}
             }
         }
-        if cancel_flag.load(Ordering::SeqCst) {
+        if cancel_flag.is_stopped() {
             return (Steering::Done, true, true);
         }
         if wakeups.is_empty() {

@@ -1,12 +1,15 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_interactive.dart';
 import 'package:bistre_app/design/layout/formatters.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
+import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/feed/folio_passage_item.dart';
 import 'package:bistre_app/features/chat/feed/usage_details_pill.dart';
+import 'package:bistre_app/features/chat/markdown/code_chunk_controller.dart';
 import 'package:bistre_app/features/chat/markdown/code_wrap_scope.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_code_card.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
@@ -188,9 +191,9 @@ void main() {
             ),
           )
           .data;
-      expect(pillText, contains('\u2066↑418\u2069'));
-      expect(pillText, contains('\u2066↓246\u2069'));
-      expect(pillText, contains('\u2066\$0.0031\u2069'));
+      expect(pillText, '\u2066↑418 ↓246 \$0.0031\u2069');
+      expect(isolateUsageLtrTokens(''), '');
+      expect(isolateUsageLtrTokens(pillText), pillText);
       await tester.tap(find.byType(UsageDetailsPill));
       await pumpFrames(tester);
       expect(find.text('\u2066\$0.0031\u2069'), findsOneWidget);
@@ -214,7 +217,10 @@ void main() {
             ),
           )
           .data;
-      expect(headerLabel, contains(l10n.isolateLtr('rust')));
+      expect(
+        headerLabel,
+        '${l10n.isolateLtr('rust')} (${bidiIsolateRtl('3 أسطر')})',
+      );
       final bodyText = tester.widget<RichText>(
         find.descendant(
           of: find.byType(CodeChunkRichText),
@@ -246,6 +252,120 @@ void main() {
       expect(plain, contains('\u2066src/main.rs\u2069'));
       expect(plain, contains('\u2068وصف الصورة\u2069'));
       expect(plain, contains('\u2066https://example.test/b.png\u2069'));
+    },
+  );
+
+  testWidgets(
+    'CodeLangLabelCache isolates Arabic line counts across LTR/RTL Directionality, plurals, and cache invalidation',
+    (tester) async {
+      final l10n = loadShellCatalogs()..setLocale('ar');
+      final cache = CodeLangLabelCache();
+      const pluralCases = <int, String>{
+        0: '0 أسطر',
+        1: 'سطر واحد',
+        2: 'سطران',
+        3: '3 أسطر',
+        11: '11 سطرًا',
+        100: '100 سطر',
+      };
+      await tester.pumpWidget(
+        Builder(
+          builder: (_) {
+            for (final entry in pluralCases.entries) {
+              final ltrHost = cache.resolve(
+                l10n,
+                language: 'rust',
+                lineCount: entry.key,
+                isOpen: false,
+              );
+              expect(
+                ltrHost,
+                '${bidiIsolateLtr('rust')} (${bidiIsolateRtl(entry.value)})',
+              );
+              final rtlHost = cache.resolve(
+                l10n,
+                language: 'rust',
+                lineCount: entry.key,
+                isOpen: false,
+                isRtl: true,
+              );
+              expect(rtlHost, ltrHost);
+            }
+
+            expect(
+              cache.resolve(l10n, language: '', lineCount: 3, isOpen: false),
+              '${l10n.t(L10nKey.modeCode)} (${bidiIsolateRtl('3 أسطر')})',
+            );
+
+            // Locale and Directionality changes invalidate cached header strings.
+            l10n.setLocale('en');
+            expect(
+              cache.resolve(
+                l10n,
+                language: 'rust',
+                lineCount: 3,
+                isOpen: false,
+              ),
+              'rust (3 lines)',
+            );
+            expect(
+              cache.resolve(
+                l10n,
+                language: 'rust',
+                lineCount: 3,
+                isOpen: false,
+                isRtl: true,
+              ),
+              '${bidiIsolateLtr('rust')} (3 lines)',
+            );
+            l10n.setLocale('vi');
+            expect(
+              cache.resolve(
+                l10n,
+                language: 'rust',
+                lineCount: 3,
+                isOpen: false,
+              ),
+              'rust (3 dòng)',
+            );
+            return const SizedBox();
+          },
+        ),
+      );
+    },
+  );
+
+  testWidgets(
+    'ContextGaugeRing isolates Arabic ratio runs visually while keeping semanticsLabel clean',
+    (tester) async {
+      await pumpFresh(
+        tester,
+        const Center(
+          child: ContextGaugeRing(
+            usage: EngineContextBreakdown(totalSent: 170, limitTokens: 128000),
+          ),
+        ),
+        locale: 'ar',
+      );
+      final visible = tester
+          .widget<InkText>(
+            find.descendant(
+              of: find.byType(ContextGaugeRing),
+              matching: find.byType(InkText),
+            ),
+          )
+          .data;
+      expect(visible, '\u2068170\u2069/\u2068128 ألف\u2069 (\u2066<1%\u2069)');
+      final interactive = tester.widget<BistreInteractive>(
+        find.descendant(
+          of: find.byType(ContextGaugeRing),
+          matching: find.byType(BistreInteractive),
+        ),
+      );
+      expect(
+        interactive.semanticsLabel,
+        isNot(matches(RegExp(r'[\u2066-\u2069]'))),
+      );
     },
   );
 

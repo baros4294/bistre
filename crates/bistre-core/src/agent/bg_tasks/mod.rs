@@ -14,7 +14,7 @@ mod supervisor;
 use std::{
     collections::{HashMap, VecDeque},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, atomic::AtomicBool},
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -31,6 +31,7 @@ use self::lifecycle::{CancelReason, TaskLifecycleMachine};
 use crate::{
     agent::bg_task_io::{MAX_TAIL_BYTES, drain_join_set, read_confined_task_log, tail_utf8},
     events::note_write,
+    providers::AtomicStopSignal,
     tools::ToolExecutionOutput,
     turn_context::utc_now_unix_ms,
 };
@@ -231,7 +232,7 @@ impl BackgroundTaskManager {
         wait_ms: u64,
         force_background: bool,
         is_daemon: bool,
-        cancel_flag: &Arc<AtomicBool>,
+        cancel_flag: &Arc<AtomicStopSignal>,
     ) -> BistreResult<ToolExecutionOutput> {
         launch::run_or_background_shell_impl(
             self,
@@ -263,7 +264,7 @@ impl BackgroundTaskManager {
         _wait_ms: u64,
         _force_background: bool,
         _is_daemon: bool,
-        _cancel_flag: &Arc<AtomicBool>,
+        _cancel_flag: &Arc<AtomicStopSignal>,
     ) -> BistreResult<ToolExecutionOutput> {
         std::future::ready(Err(crate::tool_spill::err_invalid("desktop_host_required"))).await
     }

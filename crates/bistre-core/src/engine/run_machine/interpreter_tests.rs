@@ -2,7 +2,6 @@
 //! persisted `BackoffWait`, auto-resume branch/counter hydration, and boot recovery intents.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use bistre_protocol::{
@@ -60,7 +59,7 @@ async fn persisted_backoff_reconciles_wait_until() -> TestRes {
     let run = engine
         .storage
         .create_agent_run(primary_run_params(&thread.id, Some(root.id), 8))?;
-    let cancel = Arc::new(AtomicBool::new(false));
+    let cancel = Arc::new(crate::providers::AtomicStopSignal::new());
     let err = BistreError {
         key: DiagnosticKey::ProviderRateLimited,
         detail_code: Some("retry_after_ms=60000".to_owned()),
@@ -112,7 +111,7 @@ async fn persisted_backoff_reconciles_wait_until() -> TestRes {
             retry_after_ms,
         }]
     );
-    cancel.store(true, Ordering::SeqCst);
+    cancel.request_user_cancel();
     services.wake.notify_waiters();
     let ev = handle.await?;
     assert!(matches!(ev, RunEvent::CancelRequested));
@@ -435,7 +434,7 @@ async fn reply_commit_waits_for_background_task_before_finalizing() -> TestRes {
     *bistre_protocol::lock_or_recover(&transport.on_first_turn, "on_first_turn") =
         Some(Box::new(move || {
             Box::pin(async move {
-                let cancel = Arc::new(AtomicBool::new(false));
+                let cancel = Arc::new(crate::providers::AtomicStopSignal::new());
                 let cmd = match crate::process_util::preferred_shell() {
                     crate::process_util::ShellKind::Pwsh
                     | crate::process_util::ShellKind::PowerShell => {

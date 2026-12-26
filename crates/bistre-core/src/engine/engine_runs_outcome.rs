@@ -243,6 +243,9 @@ impl DurableRun<'_> {
         step_index: u32,
         total_cost: MoneyMicros,
     ) {
+        if self.stop_signal.is_suspend_paused() && final_status != RunStatus::Completed {
+            return;
+        }
         crate::turn_context::finish_run(
             self.storage,
             self.events_tx,

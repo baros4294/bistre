@@ -43,10 +43,10 @@ pub use platform::desktop_helpers;
 #[doc(hidden)]
 pub use platform::mini_zip;
 pub use platform::{data_wipe, net, process_util, url_parse, vault_key};
-pub use providers::{credentials, privacy_policy};
+pub use providers::{AtomicStopSignal, credentials, privacy_policy};
 pub use tools::{
-    ToolExecutionOutput, classify_tool_risk, rules, secret_paths, skills, tool_glob, tool_grep,
-    tool_read_with_media,
+    OutputTrustPolicy, ToolExecutionOutput, classify_tool_risk, rules, secret_paths, skills,
+    tool_glob, tool_grep, tool_read_with_media,
 };
 
 pub(crate) use agent::{
@@ -642,10 +642,10 @@ impl InProcessEngine {
         wake: &Arc<Notify>,
     ) -> (
         Arc<tokio::sync::watch::Sender<bool>>,
-        Arc<AtomicBool>,
+        Arc<AtomicStopSignal>,
         power::PowerRunLease,
     ) {
-        let (cancel_flag, done_tx) =
+        let (stop_signal, done_tx) =
             self.run_registry
                 .register(thread_id, durable_run.id.clone(), Arc::clone(wake));
         self.active_runs.fetch_add(1, Ordering::SeqCst);
@@ -671,7 +671,7 @@ impl InProcessEngine {
                 status: self.power.status(),
             },
         );
-        (done_tx, cancel_flag, power_lease)
+        (done_tx, stop_signal, power_lease)
     }
 
     #[cfg(feature = "desktop-host")]

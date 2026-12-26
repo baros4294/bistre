@@ -576,9 +576,8 @@ async fn run_gemini_stream(
     model: &str,
     prompt: &str,
 ) -> Result<crate::providers::StreamOutcome, Box<dyn std::error::Error>> {
-    use std::sync::atomic::AtomicBool;
     let http = crate::providers::build_http_client()?;
-    let cancel = AtomicBool::new(false);
+    let cancel = crate::providers::AtomicStopSignal::new();
     let profile = crate::test_support::provider(ProviderDialect::GoogleGemini, base);
     let keys = crate::test_support::keys(&["test-key"]);
     let turn = crate::test_support::user_turn(prompt);

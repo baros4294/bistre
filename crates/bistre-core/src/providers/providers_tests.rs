@@ -6,7 +6,6 @@ use bistre_protocol::{
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 pub(crate) type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -187,7 +186,7 @@ async fn dispatch_fails_over_keys_then_heals_http_400_once_per_step() -> TestRes
         &format!("{}/v1", server.base()),
     );
     let ring = keys(&["key-a", "key-b"]);
-    let cancel = AtomicBool::new(false);
+    let cancel = AtomicStopSignal::new();
     let opts = StreamRequestOptions {
         private_requests: true,
         ..StreamRequestOptions::default()
@@ -249,7 +248,7 @@ async fn a_stream_that_breaks_after_output_is_kept_not_retried() -> TestResult {
         ProviderDialect::CustomOpenAi,
         &format!("{}/v1", server.base()),
     );
-    let cancel = AtomicBool::new(false);
+    let cancel = AtomicStopSignal::new();
     let opts = StreamRequestOptions {
         private_requests: true,
         ..StreamRequestOptions::default()
@@ -292,7 +291,7 @@ async fn stop_interrupts_a_request_waiting_for_its_first_token() -> TestResult {
         ProviderDialect::CustomOpenAi,
         &format!("{}/v1", server.base()),
     );
-    let cancel = Arc::new(AtomicBool::new(false));
+    let cancel = Arc::new(AtomicStopSignal::new());
     let stopper = Arc::clone(&cancel);
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(150)).await;
@@ -454,7 +453,7 @@ async fn a_cross_host_redirect_never_forwards_the_key_or_the_body() -> TestResul
     .await?;
     let http = build_http_client()?;
     let profile = provider(ProviderDialect::Anthropic, &format!("{}/v1", origin.base()));
-    let cancel = AtomicBool::new(false);
+    let cancel = AtomicStopSignal::new();
     let opts = StreamRequestOptions {
         private_requests: true,
         ..StreamRequestOptions::default()
@@ -501,7 +500,7 @@ async fn a_buffer_cap_after_output_marks_the_reply_interrupted_instead_of_retryi
         ProviderDialect::CustomOpenAi,
         &format!("{}/v1", server.base()),
     );
-    let cancel = AtomicBool::new(false);
+    let cancel = AtomicStopSignal::new();
     let opts = StreamRequestOptions {
         private_requests: true,
         ..StreamRequestOptions::default()
@@ -565,7 +564,7 @@ async fn an_ephemeral_upload_is_deleted_when_the_stream_fails() -> TestResult {
     .await?;
     let http = build_http_client()?;
     let profile = provider(ProviderDialect::OpenAi, &format!("{}/v1", server.base()));
-    let cancel = AtomicBool::new(false);
+    let cancel = AtomicStopSignal::new();
     let opts = StreamRequestOptions {
         private_requests: true,
         ..StreamRequestOptions::default()
@@ -932,7 +931,7 @@ async fn stream_dialect_bg(
     let server = MockServer::start(script).await?;
     let http = build_http_client()?;
     let profile = provider(dialect, &format!("{}{base_suffix}", server.base()));
-    let cancel = AtomicBool::new(false);
+    let cancel = AtomicStopSignal::new();
     let opts = StreamRequestOptions {
         store: true,
         background_long_decode: true,
@@ -1117,7 +1116,7 @@ async fn high_effort_stream_survives_300s() -> TestResult {
         ..GenerationParams::default()
     };
     let history = user_turn("think");
-    let cancel = AtomicBool::new(false);
+    let cancel = AtomicStopSignal::new();
     let opts = StreamRequestOptions {
         private_requests: true,
         ..StreamRequestOptions::default()
@@ -1185,7 +1184,7 @@ async fn assert_server_tool_stall_timeout(
     let profile = provider(dialect, &format!("{base}{path_suffix}"));
     let http = crate::http_clients::provider_client()?;
     let history = user_turn("search");
-    let cancel = AtomicBool::new(false);
+    let cancel = AtomicStopSignal::new();
     let start = tokio::time::Instant::now();
     let opts = StreamRequestOptions {
         private_requests: true,
@@ -1251,7 +1250,7 @@ async fn anthropic_server_tool_survives_post_stop() -> TestResult {
     let profile = provider(ProviderDialect::Anthropic, &format!("{base}/v1"));
     let http = crate::http_clients::provider_client()?;
     let history = user_turn("search");
-    let cancel = AtomicBool::new(false);
+    let cancel = AtomicStopSignal::new();
     let opts = StreamRequestOptions {
         private_requests: true,
         ..StreamRequestOptions::default()

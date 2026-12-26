@@ -1,6 +1,5 @@
 //! SSE chunk reading, idle/resume stall handling, frame decoding, and stream finalization.
 
-use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use bistre_protocol::{BistreResult, DiagnosticKey, ProviderDialect};
@@ -32,7 +31,7 @@ pub(super) async fn read_sse_stream(
     let mut epoch = resume_epoch();
     let mut last_byte = Instant::now();
     loop {
-        if req.cancel_flag.load(Ordering::SeqCst) {
+        if req.cancel_flag.is_stopped() {
             state.out.cancelled = true;
             break;
         }
@@ -75,7 +74,7 @@ pub(super) async fn read_sse_stream(
                 req.options.private_requests,
             );
         }
-        if req.cancel_flag.load(Ordering::SeqCst) {
+        if req.cancel_flag.is_stopped() {
             state.out.cancelled = true;
             break;
         }

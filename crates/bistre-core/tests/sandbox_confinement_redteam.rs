@@ -561,7 +561,7 @@ async fn spawn_owned_background_task(
     dir: &Path,
     thread_id: &str,
 ) -> Result<String, Box<dyn std::error::Error>> {
-    let cancel = Arc::new(AtomicBool::new(false));
+    let cancel = Arc::new(bistre_core::AtomicStopSignal::new());
     let out = mgr
         .run_or_background_shell(
             dir,
