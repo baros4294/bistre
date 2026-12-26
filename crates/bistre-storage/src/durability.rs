@@ -43,27 +43,54 @@ pub(crate) fn storage_downgrade_error(found: u32, supported: u32) -> BistreError
 #[must_use]
 pub(crate) const fn sqlite_cache_size(role: ConnectionRole, is_android: bool) -> i32 {
     match (role, is_android) {
-        (ConnectionRole::ReadWrite, true) | (ConnectionRole::ReadOnly, false) => -2000,
+        (ConnectionRole::ReadWrite, true) => -1024,
+        (ConnectionRole::ReadOnly, true) => -256,
         (ConnectionRole::ReadWrite, false) => -8000,
-        (ConnectionRole::ReadOnly, true) => -512,
+        (ConnectionRole::ReadOnly, false) => -2000,
     }
+}
+
+/// Returns the optional SQLite `PRAGMA mmap_size` override for the target OS.
+/// Android explicitly pins `mmap_size = 0` so DB pages stay out of resident mmap PSS.
+#[must_use]
+pub(crate) const fn sqlite_mmap_size(is_android: bool) -> Option<i64> {
+    if is_android { Some(0) } else { None }
+}
+
+/// Prepared statement cache capacity per connection.
+#[must_use]
+pub(crate) const fn sqlite_stmt_cache_cap(is_android: bool) -> usize {
+    if is_android { 16 } else { 64 }
 }
 
 /// Applies role-aware SQLite PRAGMAs on every connection open (`D3-01..D3-05`, `D4-05`).
 pub fn configure_sqlite_connection(conn: &Connection, role: ConnectionRole) -> BistreResult<()> {
+    configure_sqlite_connection_with_sync(conn, role, false)
+}
+
+fn configure_sqlite_connection_with_sync(
+    conn: &Connection,
+    role: ConnectionRole,
+    fast_sync: bool,
+) -> BistreResult<()> {
     // `synchronous = FULL` guarantees WAL commit durability across SIGKILL and OS crash/power loss.
-    const COMMON: &str =
-        "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY;";
-    const RW: &str = "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA journal_size_limit = 8388608; PRAGMA wal_autocheckpoint = 1000; PRAGMA secure_delete = ON; PRAGMA recursive_triggers = ON;";
-    let mode = match role {
-        ConnectionRole::ReadWrite => RW,
-        ConnectionRole::ReadOnly => "PRAGMA query_only = ON;",
-    };
     let cache = sqlite_cache_size(role, cfg!(target_os = "android"));
-    exec_batch(
-        conn,
-        &format!("{COMMON} {mode} PRAGMA cache_size = {cache};"),
-    )
+    let mmap_pragma = match sqlite_mmap_size(cfg!(target_os = "android")) {
+        Some(bytes) => format!(" PRAGMA mmap_size = {bytes};"),
+        None => String::new(),
+    };
+    let sql = match (role, fast_sync) {
+        (ConnectionRole::ReadWrite, false) => format!(
+            "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA journal_size_limit = 8388608; PRAGMA wal_autocheckpoint = 1000; PRAGMA secure_delete = ON; PRAGMA recursive_triggers = ON; PRAGMA cache_size = {cache};{mmap_pragma}"
+        ),
+        (ConnectionRole::ReadWrite, true) => format!(
+            "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA journal_mode = WAL; PRAGMA synchronous = OFF; PRAGMA journal_size_limit = 8388608; PRAGMA wal_autocheckpoint = 1000; PRAGMA secure_delete = ON; PRAGMA recursive_triggers = ON; PRAGMA cache_size = {cache};{mmap_pragma}"
+        ),
+        (ConnectionRole::ReadOnly, _) => format!(
+            "PRAGMA busy_timeout = 5000; PRAGMA temp_store = MEMORY; PRAGMA query_only = ON; PRAGMA cache_size = {cache};{mmap_pragma}"
+        ),
+    };
+    exec_batch(conn, &sql)
 }
 
 /// Applies the two `PragFlg_NeedSchema` writer PRAGMAs (`synchronous = FULL` and `cache_size`)
@@ -87,6 +114,15 @@ pub(crate) fn open_configured_writer(
     db_path: &Path,
     create_if_missing: bool,
 ) -> BistreResult<Connection> {
+    open_configured_writer_with_sync(db_path, create_if_missing, false)
+}
+
+/// Opens a writer connection with optional ephemeral `synchronous = OFF` in a single PRAGMA batch.
+pub(crate) fn open_configured_writer_with_sync(
+    db_path: &Path,
+    create_if_missing: bool,
+    fast_sync: bool,
+) -> BistreResult<Connection> {
     if create_if_missing
         && let Some(parent) = db_path.parent().filter(|p| !p.as_os_str().is_empty())
     {
@@ -94,9 +130,40 @@ pub(crate) fn open_configured_writer(
             .map_err(|_| err_detail(DiagnosticKey::InternalError, "create_storage_dir"))?;
     }
     let conn = open_writer_connection(db_path, create_if_missing)?;
-    configure_sqlite_connection(&conn, ConnectionRole::ReadWrite)?;
-    conn.set_prepared_statement_cache_capacity(if cfg!(target_os = "android") { 32 } else { 64 });
+    configure_sqlite_connection_with_sync(&conn, ConnectionRole::ReadWrite, fast_sync)?;
+    conn.set_prepared_statement_cache_capacity(sqlite_stmt_cache_cap(cfg!(target_os = "android")));
     Ok(conn)
+}
+
+/// Opens a brand-new writer connection in `journal_mode = MEMORY` + `synchronous = OFF` so
+/// empty-database Schema v1 creation avoids WAL frame hashing and sync overhead before
+/// [`finalize_fresh_writer_wal`] enables WAL and canonical durability pragmas.
+pub(crate) fn open_fresh_writer_pre_wal(db_path: &Path) -> BistreResult<Connection> {
+    if let Some(parent) = db_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        ensure_private_dir(parent)
+            .map_err(|_| err_detail(DiagnosticKey::InternalError, "create_storage_dir"))?;
+    }
+    let conn = open_writer_connection(db_path, true)?;
+    let cache = sqlite_cache_size(ConnectionRole::ReadWrite, cfg!(target_os = "android"));
+    exec_batch(
+        &conn,
+        &format!(
+            "PRAGMA busy_timeout = 5000; PRAGMA temp_store = MEMORY; PRAGMA journal_mode = MEMORY; PRAGMA synchronous = OFF; PRAGMA cache_size = {cache};"
+        ),
+    )?;
+    conn.set_prepared_statement_cache_capacity(sqlite_stmt_cache_cap(cfg!(target_os = "android")));
+    Ok(conn)
+}
+
+/// Switches a freshly initialized database to canonical WAL + durability pragmas before returning.
+pub(crate) fn finalize_fresh_writer_wal(conn: &Connection, fast_sync: bool) -> BistreResult<()> {
+    let sync = if fast_sync { "OFF" } else { "FULL" };
+    exec_batch(
+        conn,
+        &format!(
+            "PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = {sync}; PRAGMA journal_size_limit = 8388608; PRAGMA wal_autocheckpoint = 1000; PRAGMA secure_delete = ON; PRAGMA recursive_triggers = ON;"
+        ),
+    )
 }
 
 /// Opens an existing WAL-mode writer connection on the clean-shutdown fast path, applying only
@@ -105,7 +172,10 @@ pub(crate) fn open_configured_writer_clean(db_path: &Path) -> BistreResult<Conne
     const CLEAN_RW_FAST: &str = "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA journal_size_limit = 8388608; PRAGMA wal_autocheckpoint = 1000; PRAGMA secure_delete = ON; PRAGMA recursive_triggers = ON;";
     let conn = open_writer_connection(db_path, false)?;
     exec_batch(&conn, CLEAN_RW_FAST)?;
-    conn.set_prepared_statement_cache_capacity(if cfg!(target_os = "android") { 32 } else { 64 });
+    if let Some(bytes) = sqlite_mmap_size(cfg!(target_os = "android")) {
+        exec_batch(&conn, &format!("PRAGMA mmap_size = {bytes};"))?;
+    }
+    conn.set_prepared_statement_cache_capacity(sqlite_stmt_cache_cap(cfg!(target_os = "android")));
     Ok(conn)
 }
 

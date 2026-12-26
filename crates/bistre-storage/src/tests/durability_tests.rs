@@ -7,8 +7,9 @@ use tempfile::tempdir;
 use crate::durability::{
     StorageErrorKind, append_os_suffix, checkpoint_truncate_checked_with_pool,
     classify_storage_error, clean_shutdown_sentinel_path, map_sqlite_err, open_writer_connection,
-    read_sqlite_change_counter, sqlite_cache_size,
+    read_sqlite_change_counter, sqlite_cache_size, sqlite_mmap_size, sqlite_stmt_cache_cap,
 };
+use crate::read_pool::max_read_pool_size;
 use crate::schema::SCHEMA_V1_SQL;
 use crate::{
     BackgroundIntegrityOutcome, CURRENT_SCHEMA_VERSION, ConnectionRole, StorageHandle,
@@ -144,10 +145,16 @@ fn role_pragmas_enforce_durability_readonly() -> TestResult {
     let db_path = dir.path().join("roles.sqlite");
     let storage = StorageHandle::open(&db_path)?;
 
-    assert_eq!(sqlite_cache_size(ConnectionRole::ReadWrite, true), -2000);
+    assert_eq!(sqlite_cache_size(ConnectionRole::ReadWrite, true), -1024);
     assert_eq!(sqlite_cache_size(ConnectionRole::ReadWrite, false), -8000);
-    assert_eq!(sqlite_cache_size(ConnectionRole::ReadOnly, true), -512);
+    assert_eq!(sqlite_cache_size(ConnectionRole::ReadOnly, true), -256);
     assert_eq!(sqlite_cache_size(ConnectionRole::ReadOnly, false), -2000);
+    assert_eq!(sqlite_mmap_size(true), Some(0));
+    assert_eq!(sqlite_mmap_size(false), None);
+    assert_eq!(sqlite_stmt_cache_cap(true), 16);
+    assert_eq!(sqlite_stmt_cache_cap(false), 64);
+    assert_eq!(max_read_pool_size(true), 2);
+    assert_eq!(max_read_pool_size(false), 4);
 
     let rw = open_writer_connection(&db_path, false)?;
     configure_sqlite_connection(&rw, ConnectionRole::ReadWrite)?;
@@ -960,5 +967,35 @@ fn deferred_writer_pragmas_failure_fails_closed() -> TestResult {
         assert_eq!(sync_mode, 2);
         storage.shutdown()?;
     }
+    Ok(())
+}
+
+/// `reclaim_idle_memory` drains idle pooled readers and shrinks writer memory without
+/// triggering writes or breaking clean-boot zero-write state.
+#[test]
+fn reclaim_idle_memory_drains_readers_and_preserves_clean_boot() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("reclaim_idle.sqlite");
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        storage.create_thread(None, "Warm", ThreadMode::Act, None, None)?;
+        storage.shutdown()?;
+    }
+    let storage = StorageHandle::open(&db_path)?;
+    assert!(storage.boot_integrity_skipped());
+    // Perform a read so at least one pooled reader is opened and parked idle.
+    let threads = storage.list_threads(None)?;
+    assert_eq!(threads.len(), 1);
+    assert!(storage.read_pool.counts().0 >= 1);
+
+    storage.reclaim_idle_memory()?;
+    assert_eq!(storage.read_pool.counts(), (0, 0));
+    assert_eq!(storage.write_commit_count(), 0);
+
+    // Subsequent reads re-open lazily and clean shutdown still reports zero WAL frames.
+    assert_eq!(storage.list_threads(None)?.len(), 1);
+    let stats = storage.shutdown()?;
+    assert_eq!(stats.log_frames, 0);
+    assert_eq!(stats.checkpointed_frames, 0);
     Ok(())
 }

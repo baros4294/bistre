@@ -27,6 +27,7 @@ import 'earlier_messages_button.dart';
 import 'feed_welcome_desk.dart';
 import 'folio_message_cards.dart';
 import 'folio_passage_item.dart';
+import 'inline_branch_compare.dart';
 import 'plain_preview.dart';
 import 'search_highlight_spans.dart';
 
@@ -623,6 +624,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     final proj = ctrl.renderProjection;
     final rows = proj.rows;
     final nodesById = <String, EngineNode>{
+      ...ctrl.unfoldedNodesById,
       for (final n in visibleNodes) n.id: n,
     };
     final hasStreamingRow = rows.any((r) => r.kind == 'streaming_turn');
@@ -714,7 +716,27 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     Widget col(Widget child) => ReadingColumn(key: revealKey, child: child);
 
     if (row.kind == 'branch_fold_banner' && row.branchFold != null) {
-      return col(BranchFoldBannerCard(fold: row.branchFold!));
+      final fold = row.branchFold!;
+      final head = fold.foldedBranchHead;
+      final canUnfold =
+          row.actions.contains('unfold_branch') &&
+          head != null &&
+          head.isNotEmpty;
+      return col(
+        BranchFoldBannerCard(
+          fold: fold,
+          unfolding: ctrl.isUnfoldingBranch(row.key),
+          onUnfold: canUnfold
+              ? () => unawaited(
+                  ctrl.unfoldBranch(
+                    rowKey: row.key,
+                    foldedBranchHead: head,
+                    foldNodeId: row.nodeId,
+                  ),
+                )
+              : null,
+        ),
+      );
     }
     if (row.kind == 'ask_user_prompt' && row.askQuestion != null) {
       return col(
@@ -875,8 +897,27 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             onBranchDelta: branchInfo == null
                 ? null
                 : (d) => _selectBranchAndClamp(ctrl, branchInfo.parentKey, d),
+            isComparingBranch:
+                branchInfo != null &&
+                ctrl.isComparingBranch(branchInfo.parentKey),
+            onToggleBranchCompare: branchInfo == null
+                ? null
+                : () => ctrl.toggleBranchCompare(branchInfo.parentKey),
           ),
         ),
+        if (branchInfo != null && ctrl.isComparingBranch(branchInfo.parentKey))
+          InlineBranchCompareCard(
+            controller: ctrl,
+            parentKey: branchInfo.parentKey,
+            activeIndex: branchInfo.index,
+            onSelectBranch: (idx) {
+              ctrl.selectSiblingBranchIndex(branchInfo.parentKey, idx);
+              _onScrollFrame((pos) {
+                if (pos.pixels > pos.maxScrollExtent) _jumpToLatest();
+              });
+            },
+            onClose: () => ctrl.toggleBranchCompare(branchInfo.parentKey),
+          ),
       ]),
     );
   }

@@ -102,8 +102,8 @@ pub(crate) use tools::{
 };
 
 pub use bistre_crypto::VaultKey;
-pub use bistre_protocol::BootSnapshot;
 use bistre_protocol::lock_or_recover;
+pub use bistre_protocol::{BootSnapshot, ThreadSnapshotRequest};
 #[doc(hidden)]
 pub use context::context_prune::apply_masked_tools as bench_apply_masked_tools;
 #[doc(hidden)]
@@ -119,6 +119,7 @@ pub use engine::engine_queries::{
     CheckpointMetadata, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry,
 };
 pub use engine::run_machine;
+pub use engine::thread_snapshot::ThreadSnapshot;
 pub use engine_client::EngineClient;
 pub use engine_grounding::NodeGrounding;
 pub use engine_rpc::dispatch_engine_rpc;

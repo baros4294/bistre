@@ -16,6 +16,7 @@ import '../chrome/shell_search_coordinator.dart';
 import 'folio_controller.dart';
 import 'folio_controller_base.dart';
 import 'kv_persistence_helper.dart';
+import 'stores/render_projection_sync.dart';
 import 'stores/thread_workspace_helpers.dart';
 
 const Duration _kInlineScanDebounce = Duration(milliseconds: 50);
@@ -916,14 +917,18 @@ class ThreadController {
   Future<void> loadAgentWorkspaceConfig() =>
       loadAgentWorkspaceConfigIntoStore(_folio);
 
+  int _kvExtrasSeq = 0;
+
   Future<int> loadThreadKvExtras(
     String threadId,
     int generation, {
     bool notifyOnComplete = true,
   }) {
-    final startVersion = ++_ts.threadExtrasVersion;
+    final startSeq = ++_kvExtrasSeq;
+    final startVersion = _ts.threadExtrasVersion;
     bool isStale() =>
         generation != _ts.threadGeneration ||
+        startSeq != _kvExtrasSeq ||
         startVersion != _ts.threadExtrasVersion ||
         _ses.disposed;
     return _folio.runNonFatal('thread_kv_extras_load', () async {
@@ -938,6 +943,10 @@ class ThreadController {
           ? const <EngineNode>[]
           : await _gw.listPinnedNodes(threadId);
       if (isStale()) return 0;
+      final pinsChanged =
+          _ts.pinnedNodeIds.length != pins.length ||
+          !_ts.pinnedNodeIds.containsAll(pins);
+      if (pinsChanged) _ts.threadExtrasVersion++;
       _ts
         ..pinnedNodeIds = pins
         ..pinnedNodesCache = pinnedNodes
@@ -1280,6 +1289,22 @@ class ThreadController {
         ),
         EngineRenderProjection.empty,
       );
+
+  Map<String, EngineNode> get unfoldedNodesById => _ts.unfoldedNodesById;
+
+  bool isUnfoldingBranch(String rowKey) =>
+      _ts.unfoldingBranchKeys.contains(rowKey);
+
+  Future<bool> unfoldBranch({
+    required String rowKey,
+    required String foldedBranchHead,
+    String? foldNodeId,
+  }) => unfoldThreadBranch(
+    _folio,
+    rowKey: rowKey,
+    foldedBranchHead: foldedBranchHead,
+    foldNodeId: foldNodeId,
+  );
 
   Future<EngineContextBreakdown> contextBreakdownWithDraft(String draft) async {
     _ses.contextUsageDeferred = false;
@@ -2056,6 +2081,19 @@ extension ThreadControllerFacade on FolioController {
   Future<void> refreshGitBranch() => threadController.refreshGitBranch();
   Future<EngineRenderProjection> loadThreadRenderProjection(String threadId) =>
       threadController.loadThreadRenderProjection(threadId);
+  Map<String, EngineNode> get unfoldedNodesById =>
+      threadController.unfoldedNodesById;
+  bool isUnfoldingBranch(String rowKey) =>
+      threadController.isUnfoldingBranch(rowKey);
+  Future<bool> unfoldBranch({
+    required String rowKey,
+    required String foldedBranchHead,
+    String? foldNodeId,
+  }) => threadController.unfoldBranch(
+    rowKey: rowKey,
+    foldedBranchHead: foldedBranchHead,
+    foldNodeId: foldNodeId,
+  );
   Future<EngineContextBreakdown> contextBreakdownWithDraft(String draft) =>
       threadController.contextBreakdownWithDraft(draft);
   Future<bool> compactActiveThread({

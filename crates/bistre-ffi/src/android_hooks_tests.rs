@@ -9,7 +9,7 @@ use super::{
     MAX_ANDROID_HOOK_TIMEOUT_MS, build_cancel_runtime, cancel_active_runs_bounded,
     flush_wal_checkpoint_bounded, is_forbidden_secret_path_ffi,
 };
-use crate::api::{init_runtime, rpc_call, shutdown_runtime};
+use crate::api::{init_runtime, reclaim_idle_memory, rpc_call, shutdown_runtime};
 use crate::state::TEST_ENGINE_SERIAL_LOCK;
 
 const TEST_ANDROID_HOOK_TIMEOUT_MS: u64 = 1_500;
@@ -160,5 +160,20 @@ fn cancel_runtime_enables_tokio_io_and_time_drivers() -> TestResult {
         Ok::<u16, std::io::Error>(port)
     })?;
     assert!(bound_port > 0);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn reclaim_idle_memory_succeeds_uninitialized_and_with_live_engine() -> TestResult {
+    let _lock = TEST_ENGINE_SERIAL_LOCK.lock().await;
+    shutdown_runtime().await?;
+    reclaim_idle_memory().await?;
+
+    let dir = tempfile::tempdir()?;
+    let data_dir = dir_string(&dir)?;
+    let key = vec![17_u8; 32];
+    init_runtime(data_dir, Some(key)).await?;
+    reclaim_idle_memory().await?;
+    shutdown_runtime().await?;
     Ok(())
 }

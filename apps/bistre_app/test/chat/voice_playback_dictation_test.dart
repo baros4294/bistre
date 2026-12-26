@@ -780,7 +780,148 @@ void main() {
       });
     },
   );
+
+  testWidgets(
+    'composer dictation guards against thread switches and draft epoch changes',
+    (tester) async {
+      if (!BistreDesktopHost.canDictateOrCaptureMic) return;
+      _mockFallbackDictationHost(tester);
+      final pendingStt = <Completer<String>>[];
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      gw.on<String>('transcribeDictationAudio', (_) {
+        final c = Completer<String>();
+        pendingStt.add(c);
+        return c.future;
+      });
+      await withShell(tester, gw: gw, (s) async {
+        final input = find.descendant(
+          of: find.byKey(const Key('composer_input')),
+          matching: find.byType(EditableText),
+        );
+        final mic = iconButtonByLabel(s.t(L10nKey.composerVoiceDictate));
+        String composerText() =>
+            tester.widget<EditableText>(input).controller.text;
+
+        await tester.enterText(input, 'Existing');
+        await tester.pump();
+        await tester.tap(mic);
+        await tester.pump();
+        await _sendFallbackPcmChunk(tester);
+        await tester.tap(mic);
+        await tester.pump();
+        pendingStt.removeAt(0).complete('spoken words');
+        await tester.pumpAndSettle();
+        expect(composerText(), 'Existing spoken words');
+
+        await tester.tap(mic);
+        await tester.pump();
+        await _sendFallbackPcmChunk(tester);
+        await tester.tap(mic);
+        await tester.pump();
+        await s.controller.createNewFolio();
+        await tester.pumpAndSettle();
+        final threadBId = s.controller.activeThread!.id;
+        await tester.enterText(input, 'Thread B draft');
+        await tester.pump();
+        pendingStt.removeAt(0).complete('stale from A');
+        await tester.pumpAndSettle();
+        expect(composerText(), 'Thread B draft');
+        await s.controller.flushPendingDraft();
+        expect(gw.drafts[threadBId], 'Thread B draft');
+
+        await tester.tap(mic);
+        await tester.pump();
+        await _sendFallbackPcmChunk(tester);
+        await tester.tap(mic);
+        await tester.pump();
+        s.controller.threadStore.draftEpoch++;
+        pendingStt.removeAt(0).complete('stale epoch');
+        await tester.pumpAndSettle();
+        expect(composerText(), 'Thread B draft');
+      });
+    },
+  );
+
+  testWidgets(
+    'continueDictationIntoComposer guards against thread switches and draft epoch changes',
+    (tester) async {
+      if (!BistreDesktopHost.canDictateOrCaptureMic) return;
+      _mockFallbackDictationHost(tester);
+      final pendingStt = <Completer<String>>[];
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      gw.on<String>('transcribeDictationAudio', (_) {
+        final c = Completer<String>();
+        pendingStt.add(c);
+        return c.future;
+      });
+      await withShell(tester, gw: gw, (s) async {
+        final input = find.descendant(
+          of: find.byKey(const Key('composer_input')),
+          matching: find.byType(EditableText),
+        );
+        String composerText() =>
+            tester.widget<EditableText>(input).controller.text;
+
+        final sameThreadFuture = s.controller.continueDictationIntoComposer();
+        await tester.pump();
+        await _sendFallbackPcmChunk(tester);
+        await s.controller.stopDictation();
+        await tester.pump();
+        pendingStt.removeAt(0).complete('resumed note');
+        await tester.runAsync(() => sameThreadFuture);
+        await tester.pumpAndSettle();
+        expect(s.controller.draftInsert?.text, 'resumed note');
+        expect(composerText(), 'resumed note');
+
+        final crossThreadFuture = s.controller.continueDictationIntoComposer();
+        await tester.pump();
+        await _sendFallbackPcmChunk(tester);
+        await s.controller.stopDictation();
+        await tester.pump();
+        await s.controller.createNewFolio();
+        await tester.pumpAndSettle();
+        pendingStt.removeAt(0).complete('cross-thread resumed');
+        await tester.runAsync(() => crossThreadFuture);
+        await tester.pumpAndSettle();
+        expect(s.controller.draftInsert?.text, isNot('cross-thread resumed'));
+        expect(composerText(), isEmpty);
+
+        final staleEpochFuture = s.controller.continueDictationIntoComposer();
+        await tester.pump();
+        await _sendFallbackPcmChunk(tester);
+        await s.controller.stopDictation();
+        await tester.pump();
+        s.controller.threadStore.draftEpoch++;
+        pendingStt.removeAt(0).complete('stale epoch resumed');
+        await tester.runAsync(() => staleEpochFuture);
+        await tester.pumpAndSettle();
+        expect(s.controller.draftInsert?.text, isNot('stale epoch resumed'));
+        expect(composerText(), isEmpty);
+      });
+    },
+  );
 }
+
+void _mockFallbackDictationHost(WidgetTester tester) {
+  mockHostChannel(tester, (call) {
+    if (call.method == 'dictateVoiceOnce') {
+      return '__bistre_status:mic_unavailable';
+    }
+    if (call.method == 'startMicCapture' || call.method == 'stopMicCapture') {
+      return true;
+    }
+    return null;
+  });
+}
+
+Future<void> _sendFallbackPcmChunk(WidgetTester tester) =>
+    tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'bistre/desktop_host',
+      const StandardMethodCodec().encodeMethodCall(
+        MethodCall('onMicPcmChunk', base64Encode(Uint8List(16000))),
+      ),
+      (_) {},
+    );
 
 Future<void> _pump50(WidgetTester t) async {
   await t.pump();

@@ -43,8 +43,7 @@ class UiPrefsStore extends ChangeNotifier {
   SettingsTab settingsTab = SettingsTab.providers;
 
   bool commandPaletteOpen = false;
-  bool pinnedPanelOpen = false, sessionTreeOpen = false;
-  bool sessionTreePromptsOnly = false, rewindMenuOpen = false;
+  bool pinnedPanelOpen = false, rewindMenuOpen = false;
   String? rewindCheckpointId;
 
   String profileAvatarPath = '';

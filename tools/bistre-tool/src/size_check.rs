@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::io_util::{dir_file_sizes, file_size_bytes};
 
-/// Maximum number of largest files reported when a directory budget fails.
+/// Maximum number of largest files reported when a directory is over budget or fails.
 pub const TOP_FILES_LIMIT: usize = 15;
 
 /// Committed Spec 11 desktop artifact budgets (bytes).
@@ -75,7 +75,7 @@ pub enum SizeStatus {
     Fail,
 }
 
-/// Largest individual file entry reported when a directory size check fails.
+/// Largest individual file entry reported when a directory size check is over budget or fails.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileSizeEntry {
     pub path: String,
@@ -201,7 +201,7 @@ pub fn run_size_check(repo_root: &Path, platform: TargetPlatform) -> Result<Size
         let m = if budget.is_dir {
             let (bytes, mut entries) = dir_file_sizes(&full_path)?;
             let mut m = evaluate_size(budget, bytes);
-            if m.status == SizeStatus::Fail {
+            if matches!(m.status, SizeStatus::Over | SizeStatus::Fail) {
                 m.top_files = select_top_files(&mut entries, TOP_FILES_LIMIT);
             }
             m
@@ -245,7 +245,7 @@ pub fn format_size_report(report: &SizeReport) -> String {
             fail_kib,
             m.path
         );
-        if m.status == SizeStatus::Fail && !m.top_files.is_empty() {
+        if matches!(m.status, SizeStatus::Over | SizeStatus::Fail) && !m.top_files.is_empty() {
             let _ = writeln!(out, "    top {} files in {}:", m.top_files.len(), m.path);
             for entry in &m.top_files {
                 let _ = writeln!(

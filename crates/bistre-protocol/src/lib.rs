@@ -14,6 +14,13 @@
 use core::fmt;
 use serde::{Deserialize, Serialize};
 
+pub mod action_stream;
+pub use action_stream::{
+    ACTION_STREAM_SCHEMA_VERSION, ActionItemInput, ActionQueryRequest, ActionSourceKind,
+    ActionStreamItem, ActionStreamProjection, ActionTriggerKind, ActionTriggerRoute,
+    DEFAULT_ACTION_STREAM_LIMIT, MAX_ACTION_STREAM_LIMIT, parse_action_trigger,
+    query_action_stream,
+};
 pub mod atomic_io;
 pub use atomic_io::{
     TempDirGuard, TempFileGuard, atomic_write_bytes, atomic_write_bytes_private,
@@ -27,6 +34,11 @@ pub use binary_ipc::{
     MAX_RETAINED_SCRATCH_BYTES, decode_node_records, decode_thread_summaries, decode_tree_outline,
     encode_node_records, encode_rpc_request_parts, encode_thread_summaries, encode_tree_outline,
     reset_scratch_after_frame, shrink_scratch_if_idle,
+};
+pub mod branch_compare;
+pub use branch_compare::{
+    BRANCH_COMPARE_SCHEMA_VERSION, BranchCompareFrame, BranchCompareRequest, BranchSiblingInput,
+    BranchSiblingSummary, project_branch_compare,
 };
 pub mod streaming_ring;
 pub use streaming_ring::{
@@ -151,8 +163,8 @@ pub mod token_estimate;
 pub use queries::{
     AttachmentRef, BootSnapshot, CheckpointMetadata, CheckpointStats, LiveAttachmentRefs,
     LiveStorageRefSnapshot, MAX_NODE_ROLE_LOOKUP_IDS, ProjectedNodeMeta, SteeringLane,
-    SteeringMessage, StorageHealth, ThreadNodeSummary, TreeOutlineNode, UI_HIDDEN_META_KEYS,
-    UnreadDoneEntry, project_node_meta_single_pass, ui_node_meta,
+    SteeringMessage, StorageHealth, ThreadNodeSummary, ThreadSnapshotRequest, TreeOutlineNode,
+    UI_HIDDEN_META_KEYS, UnreadDoneEntry, project_node_meta_single_pass, ui_node_meta,
 };
 pub use records::{
     AssistantPatch, AssistantRecord, AttachmentInput, CronJobRecord, DraftRecord,
@@ -166,7 +178,8 @@ pub use render_row::{
     RenderBranchFoldPayload, RenderBranchPager, RenderPlanApprovalPayload, RenderProjection,
     RenderProjectionInput, RenderProjectionRequest, RenderRow, RenderRowAction, RenderRowBadge,
     RenderRowKind, RenderRowRole, RenderRowStyle, RenderStepKind, RenderTimelineStep, RenderTone,
-    RenderTurnPayload, RenderTurnUsage, project_thread_render_rows,
+    RenderTurnPayload, RenderTurnUsage, UnfoldBranchRequest, UnfoldBranchResponse,
+    project_thread_render_rows,
 };
 pub use rewind::{
     RewindExecutionResult, RewindFileAction, RewindFilePreview, RewindMode, RewindPreview,

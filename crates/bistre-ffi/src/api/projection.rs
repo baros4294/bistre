@@ -95,6 +95,7 @@ pub(crate) fn needs_ui_projection(method: &str) -> bool {
     matches!(
         method,
         "boot_snapshot"
+            | "load_thread_snapshot"
             | "append_node"
             | "send_and_stream_reply"
             | "send_and_stream_reply_with_attachments"
@@ -125,6 +126,17 @@ pub(crate) fn project_ui_response(method: &str, value: &mut Value) {
             }
             if let Some(nodes) = value.get_mut("active_nodes") {
                 project_array(nodes, project_node_json);
+            }
+            if let Some(pinned) = value.get_mut("active_pinned_nodes") {
+                project_array(pinned, project_node_json);
+            }
+        }
+        "load_thread_snapshot" => {
+            if let Some(nodes) = value.get_mut("nodes") {
+                project_array(nodes, project_node_json);
+            }
+            if let Some(pinned) = value.get_mut("pinned_nodes") {
+                project_array(pinned, project_node_json);
             }
         }
         "append_node"

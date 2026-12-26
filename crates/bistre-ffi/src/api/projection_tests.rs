@@ -145,6 +145,24 @@ fn project_ui_response_projects_nodes_and_boot_snapshot_without_leaking_hidden_k
         .and_then(Value::as_str)
         .unwrap_or_default();
     assert!(!boot_slim.contains("reasoning_blocks"));
+
+    let mut thread_snap = json!({
+        "nodes": [single.clone()],
+        "pinned_nodes": [{
+            "id": "n-2",
+            "provider_meta_json": json!({
+                "model_id": "test-chat-model",
+                "reasoning_blocks": [{"kind": "plain_reasoning", "text": "secret"}]
+            }).to_string()
+        }]
+    });
+    assert!(crate::api::needs_ui_projection("load_thread_snapshot"));
+    project_ui_response("load_thread_snapshot", &mut thread_snap);
+    let pinned_slim = thread_snap
+        .pointer("/pinned_nodes/0/provider_meta_json")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    assert!(pinned_slim.contains("test-chat-model") && !pinned_slim.contains("reasoning_blocks"));
 }
 
 #[test]
