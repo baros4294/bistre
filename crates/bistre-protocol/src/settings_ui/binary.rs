@@ -108,6 +108,7 @@ const fn pres_to_u8(p: ChoicePresentation) -> u8 {
         ChoicePresentation::Segmented => 0,
         ChoicePresentation::OptionList => 1,
         ChoicePresentation::Dropdown => 2,
+        ChoicePresentation::SearchableDropdown => 3,
     }
 }
 
@@ -115,6 +116,7 @@ const fn pres_from_u8(v: u8) -> ChoicePresentation {
     match v {
         0 => ChoicePresentation::Segmented,
         1 => ChoicePresentation::OptionList,
+        3 => ChoicePresentation::SearchableDropdown,
         _ => ChoicePresentation::Dropdown,
     }
 }
@@ -157,6 +159,10 @@ fn write_control(w: &mut BinWriter<'_>, ctrl: &ControlSpec) -> BistreResult<()> 
                 w.write_str(&c.label_key)?;
                 w.write_opt_str(c.literal_label.as_deref())?;
                 w.write_opt_str(c.icon.as_deref())?;
+                write_len(w, c.search_terms.len())?;
+                for term in &c.search_terms {
+                    w.write_str(term)?;
+                }
             }
         }
         ControlSpec::Slider {
@@ -214,11 +220,21 @@ fn read_control(r: &mut BinReader<'_>) -> BistreResult<ControlSpec> {
             let n = read_len(r)?;
             let mut choices = Vec::with_capacity(n.min(32));
             for _ in 0..n {
+                let value = r.read_string()?;
+                let label_key = r.read_string()?;
+                let literal_label = r.read_opt_string()?;
+                let icon = r.read_opt_string()?;
+                let m = read_len(r)?;
+                let mut search_terms = Vec::with_capacity(m.min(16));
+                for _ in 0..m {
+                    search_terms.push(r.read_string()?);
+                }
                 choices.push(ControlChoice {
-                    value: r.read_string()?,
-                    label_key: r.read_string()?,
-                    literal_label: r.read_opt_string()?,
-                    icon: r.read_opt_string()?,
+                    value,
+                    label_key,
+                    literal_label,
+                    icon,
+                    search_terms,
                 });
             }
             Ok(ControlSpec::SegmentedChoice {

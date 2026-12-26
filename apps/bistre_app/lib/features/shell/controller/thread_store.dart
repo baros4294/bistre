@@ -50,6 +50,8 @@ class ThreadStore extends ChangeNotifier {
       _renderProjection = EngineRenderProjection.empty;
       _visibleNodesCacheFor = null;
       _visibleNodesCache = const <EngineNode>[];
+      _loadedSpendFor = null;
+      _loadedSpendMicros = 0;
       return;
     }
     if (activeThread?.id != proj.threadId) return;
@@ -132,6 +134,52 @@ class ThreadStore extends ChangeNotifier {
   void bumpThreadRevision(String threadId) {
     if (_disposed || threadId.isEmpty) return;
     threadLiveRevision.value = (threadId: threadId, rev: ++_liveRevSeq);
+  }
+
+  EngineRenderProjection? _loadedSpendFor;
+  int _loadedSpendMicros = 0;
+
+  /// Sums loaded node spend directly from [renderProjection] without materializing
+  /// [_visibleNodesCache].
+  int computeLoadedNodesSpendMicros() {
+    final proj = renderProjection;
+    if (proj.rows.isEmpty) return 0;
+    if (identical(_loadedSpendFor, proj)) return _loadedSpendMicros;
+    var total = 0;
+    for (final r in proj.rows) {
+      if (r.kind != 'tool_activity_group' &&
+          r.kind != 'streaming_turn' &&
+          r.kind != 'branch_fold_banner') {
+        final raw = r.providerMetaJson;
+        if (raw != null && raw.isNotEmpty) {
+          total += NodeUsageMeta.tryParse(raw)?.costMicros ?? 0;
+        }
+      }
+    }
+    _loadedSpendFor = proj;
+    return _loadedSpendMicros = total;
+  }
+
+  /// Last visible committed node ID without materializing [_visibleNodesCache].
+  String? get lastVisibleNodeId {
+    final rows = renderProjection.rows;
+    for (var i = rows.length - 1; i >= 0; i--) {
+      final r = rows[i];
+      if (r.kind != 'tool_activity_group' &&
+          r.kind != 'streaming_turn' &&
+          r.kind != 'branch_fold_banner') {
+        return r.nodeId;
+      }
+    }
+    return null;
+  }
+
+  /// Drops derived caches that can be rebuilt on demand from [renderProjection].
+  void clearTransientCaches() {
+    _visibleNodesCacheFor = null;
+    _visibleNodesCache = const <EngineNode>[];
+    _loadedSpendFor = null;
+    _loadedSpendMicros = 0;
   }
 
   /// Active visible branch projected directly from Rust [renderProjection].

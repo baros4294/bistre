@@ -114,7 +114,11 @@ export 'voice_controller.dart';
 /// All persistence, OS secret vault operations, HTTP streaming, FTS5 search,
 /// OTA, and settings delegate directly to [BistreEngineGateway] with zero undo queues.
 class FolioController extends FolioControllerBase
-    with BranchCompareFacade, HistoryWindowFacade, FolioDiagnosticsFacade {
+    with
+        BranchCompareFacade,
+        HistoryWindowFacade,
+        FolioDiagnosticsFacade,
+        SettingsControllerFacade {
   FolioController({
     required super.gateway,
     required super.defaultThreadTitle,

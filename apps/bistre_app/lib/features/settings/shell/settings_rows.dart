@@ -108,6 +108,9 @@ Widget settingsDropdownRow<T>({
   String? description,
   Widget? bottom,
   String? anchorKey,
+  bool searchable = false,
+  String? searchPlaceholder,
+  Key? searchFieldKey,
 }) => BistreSettingRow(
   key: key,
   label: label,
@@ -120,6 +123,9 @@ Widget settingsDropdownRow<T>({
     selected: selected,
     onSelected: onSelected,
     options: options,
+    searchable: searchable,
+    searchPlaceholder: searchPlaceholder,
+    searchFieldKey: searchFieldKey,
   ),
 );
 

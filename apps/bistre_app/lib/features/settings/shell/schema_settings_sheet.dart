@@ -50,6 +50,7 @@ class SchemaSettingsSheet extends StatefulWidget {
 
 class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
   static const Map<String, String> _kDropdownKeys = {
+    'locale': 'general_language_dropdown',
     'theme': 'appearance_theme_dropdown',
     'message_nav_visibility': 'prefs_message_nav_dropdown',
     'chat_density': 'appearance_chat_density_dropdown',
@@ -233,6 +234,10 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
       );
     }
     final theme = BistreTheme.of(context);
+    final isSearchable = c.presentation == 'searchable_dropdown';
+    final searchPlaceholder = row.id == 'locale'
+        ? l10n.t(L10nKey.settingsLanguageSearch)
+        : l10n.t(L10nKey.settingsSearchPlaceholder);
     return settingsDropdownRow<String>(
       key: rowKey,
       anchorKey: row.anchorKey,
@@ -244,12 +249,16 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
       selected: c.textValue,
       bottom: bottom,
       onSelected: onSelect,
+      searchable: isSearchable,
+      searchPlaceholder: isSearchable ? searchPlaceholder : null,
       options: [
         for (final opt in c.choices)
           BistreDropdownOption(
             value: opt.value,
             label: _choiceLabel(l10n, opt),
             leading: _kIcons[opt.icon]?.glyph(14, theme.inkSecondary),
+            badge: isSearchable ? opt.value.toUpperCase() : null,
+            searchTerms: opt.searchTerms,
           ),
       ],
     );
@@ -282,11 +291,14 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
           ];
           if (items.isEmpty) continue;
           if (widget.wrapInSection) {
+            final pres = sec.rows.length == 1
+                ? sec.rows.first.control.presentation
+                : '';
             final omitHeading =
                 items.length == 1 &&
                 sec.rows.length == 1 &&
                 sec.rows.first.labelKey == sec.titleKey &&
-                sec.rows.first.control.presentation == 'segmented';
+                (pres == 'segmented' || pres == 'searchable_dropdown');
             widgets.add(
               BistreSettingsSection(
                 anchorKey: sec.id == 'trust.prices' ? 'trust.prices' : null,

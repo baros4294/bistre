@@ -21,15 +21,21 @@ pub(super) fn choice(value: &str, label_key: &str, icon: Option<&str>) -> Contro
         label_key: label_key.to_owned(),
         literal_label: None,
         icon: icon.map(str::to_owned),
+        search_terms: Vec::new(),
     }
 }
 
-pub(super) fn literal_choice(value: &str, literal: &str) -> ControlChoice {
+pub(super) fn searchable_choice(
+    value: &str,
+    literal: &str,
+    search_terms: &[&str],
+) -> ControlChoice {
     ControlChoice {
         value: value.to_owned(),
         label_key: String::new(),
         literal_label: Some(literal.to_owned()),
         icon: None,
+        search_terms: search_terms.iter().map(|term| (*term).to_owned()).collect(),
     }
 }
 
@@ -163,11 +169,11 @@ fn general_language_section(s: &AppSettings) -> SettingSection {
             ControlSpec::SegmentedChoice {
                 value: s.locale.clone(),
                 choices: vec![
-                    literal_choice("en", "English"),
-                    literal_choice("vi", "Tiếng Việt"),
-                    literal_choice("ar", "العربية"),
+                    searchable_choice("en", "English", &["English", "en"]),
+                    searchable_choice("vi", "Tiếng Việt", &["Vietnamese", "Tiếng Việt", "vi"]),
+                    searchable_choice("ar", "العربية", &["Arabic", "العربية", "ar"]),
                 ],
-                presentation: ChoicePresentation::Segmented,
+                presentation: ChoicePresentation::SearchableDropdown,
             },
         )],
     }

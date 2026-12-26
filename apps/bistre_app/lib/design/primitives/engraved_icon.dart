@@ -24,6 +24,10 @@ class BistreIconTintScope extends InheritedWidget {
       color != oldWidget.color;
 }
 
+/// Releases cached exact-DPR tinted icon textures (called on idle / OS memory pressure).
+void clearEngravedVectorRasterCache() =>
+    _VectorPicturePainter.clearRasterCache();
+
 /// 10. `EngravedIcon`: Resolution-independent GPU `ui.Picture` renderer for pre-compiled
 /// `.vec` (`vector_graphics`) icons. Draws crisp mathematical vector paths directly at
 /// native display DPR (avoiding `VectorGraphic`'s default low-res raster cache & bilinear blur)
@@ -49,9 +53,32 @@ class EngravedIcon extends StatefulWidget {
 }
 
 class _EngravedIconState extends State<EngravedIcon> {
+  static const int _kMaxPictureEntries = 64;
   static final Map<String, PictureInfo> _pictureCache = {};
   static final Map<String, Future<PictureInfo>> _inFlight =
       <String, Future<PictureInfo>>{};
+
+  static void _putPicture(String path, PictureInfo loaded) {
+    final prev = _pictureCache.remove(path);
+    _pictureCache[path] = loaded;
+    if (prev != null && !identical(prev, loaded)) {
+      _disposePictureSafely(prev);
+    }
+    while (_pictureCache.length > _kMaxPictureEntries) {
+      final evicted = _pictureCache.remove(_pictureCache.keys.first);
+      if (evicted != null) _disposePictureSafely(evicted);
+    }
+  }
+
+  static void _disposePictureSafely(PictureInfo info) {
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.idle) {
+      info.picture.dispose();
+    } else {
+      SchedulerBinding.instance.addPostFrameCallback(
+        (_) => info.picture.dispose(),
+      );
+    }
+  }
 
   PictureInfo? _pictureInfo;
   String? _picturePath, _loadedPath;
@@ -74,8 +101,9 @@ class _EngravedIconState extends State<EngravedIcon> {
       return;
     }
     _loadedPath = path;
-    final cached = _pictureCache[path];
+    final cached = _pictureCache.remove(path);
     if (cached != null) {
+      _pictureCache[path] = cached;
       _pictureInfo = cached;
       _picturePath = path;
       return;
@@ -91,7 +119,7 @@ class _EngravedIconState extends State<EngravedIcon> {
       final info = await _inFlight.putIfAbsent(path, () async {
         try {
           final loaded = await vg.loadPicture(AssetBytesLoader(path), context);
-          _pictureCache[path] = loaded;
+          _putPicture(path, loaded);
           return loaded;
         } finally {
           final _ = _inFlight.remove(path);
@@ -149,16 +177,22 @@ class _VectorPicturePainter extends CustomPainter {
   static const int _kMaxRasterEntries = 96;
   static final Map<String, ui.Image> _rasterCache = <String, ui.Image>{};
 
-  /// Releases all cached exact-DPR tinted icon textures safely after the current frame.
+  /// Releases all cached exact-DPR tinted icon textures safely.
   static void clearRasterCache() {
     if (_rasterCache.isEmpty) return;
     final doomed = _rasterCache.values.toList(growable: false);
     _rasterCache.clear();
-    SchedulerBinding.instance.addPostFrameCallback((_) {
+    void disposeAll() {
       for (final img in doomed) {
         img.dispose();
       }
-    });
+    }
+
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.idle) {
+      disposeAll();
+    } else {
+      SchedulerBinding.instance.addPostFrameCallback((_) => disposeAll());
+    }
   }
 
   static ui.Image _rasterizeForDpr(
