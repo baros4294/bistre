@@ -275,6 +275,7 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
               semanticsLabel: widget.semanticsLabel ?? widget.placeholder,
               tapRegionGroupId: _tapGroup,
               maxLines: 1,
+              inset: true,
               textDirection: TextDirection.ltr,
               onSubmitted: _submit,
               trailing: BistreIconButton(

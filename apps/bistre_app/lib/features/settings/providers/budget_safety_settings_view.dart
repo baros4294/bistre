@@ -106,6 +106,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
               ? l10n.t(L10nKey.settingsBudgetInvalidAmount)
               : null,
           maxLines: 1,
+          inset: true,
           submitOnEnter: false,
           onChanged: (_) {
             if (_customAmountInvalid) {
