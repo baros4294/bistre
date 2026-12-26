@@ -660,7 +660,7 @@ fn speculative_edit_compound_policy_and_advertised_schema_gate_fail_closed()
     let storage = StorageHandle::open(dir.path().join("policy.sqlite3"))?;
     let ws = dir.path().join("ws");
     std::fs::create_dir_all(&ws)?;
-    let broker = crate::agent::approval::ToolApprovalBroker::new();
+    let broker = crate::agent::approval::ToolApprovalBroker::try_new()?;
     let now_ms = 1_700_000_000_000;
     let edit_args = json!({
         "operations": [{"op": "edit", "path": "a.txt", "target": "a", "replacement": "b"}],

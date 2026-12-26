@@ -1,4 +1,4 @@
-//! Multi-file turn and checkpoint rewind preview and execution (`imara-diff`, chain-aware
+//! Multi-file turn and checkpoint rewind preview and execution (pure-Rust unified diffs, chain-aware
 //! external-edit conflict detection, reverse chronological restore, and pre-rewind safety
 //! snapshots).
 

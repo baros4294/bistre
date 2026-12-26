@@ -22,9 +22,11 @@ export 'fake_context.dart'
     show
         kTestChatModel,
         kTestChatModelName,
+        kTestCoreVersion,
         kTestLocalModel,
         kTestMiniModel,
         kTestMiniModelName,
+        kTestNextVersion,
         kTestProModel,
         kTestReasoningModel,
         kTestTtsModel;

@@ -78,7 +78,7 @@ class GalleryGateway extends RecordingStubGateway {
         throw StateError('diag.storage.unavailable');
       }
       return EngineHealth(
-        coreVersion: '0.1.0',
+        coreVersion: kTestCoreVersion,
         schemaVersion: 5,
         walModeActive: true,
         threadCount: threads.length,
@@ -122,7 +122,7 @@ class GalleryGateway extends RecordingStubGateway {
       (_) => EngineStorageStats(
         dataDir: r'c:\baros4294\bistre\.bistre-dev',
         dbSizeBytes: 348160,
-        coreVersion: '0.1.0',
+        coreVersion: kTestCoreVersion,
         schemaVersion: 6,
         walModeActive: true,
         threadCount: threads.length,

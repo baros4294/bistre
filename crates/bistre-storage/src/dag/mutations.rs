@@ -10,12 +10,65 @@ use bistre_protocol::{BistreResult, DagNode, DagRef, DiagnosticKey, NodeId, Node
 use rusqlite::{Transaction, params};
 
 use super::{
-    SELECT_DAG_NODE, decode_dag_node_with_parents, insert_dag_node_in_tx, list_dag_refs_on,
-    load_thread_edges_map, map_raw_node_row, upsert_dag_ref_in_tx,
+    SELECT_DAG_NODE, build_multi_values_sql, decode_dag_node_with_parents, insert_dag_node_in_tx,
+    list_dag_refs_on, load_thread_edges_map, map_raw_node_row, upsert_dag_ref_in_tx,
 };
-use crate::durability::{err_detail, exec_batch, not_found, query_exists};
+use crate::durability::{err_detail, exec_batch, map_sqlite_err, not_found, query_exists};
 use crate::thread_repo::exec_cached;
-use crate::{MAX_BRANCH_DEPTH, query_all, query_opt};
+use crate::{MAX_BRANCH_DEPTH, query_all, query_one, query_opt};
+
+const TEMP_ID_CHUNK: usize = 256;
+const TEMP_REMAP_CHUNK: usize = 128;
+
+fn populate_temp_ids<'a>(
+    tx: &Transaction<'_>,
+    table: &str,
+    ids: impl IntoIterator<Item = &'a str>,
+) -> BistreResult<()> {
+    exec_batch(
+        tx,
+        &format!(
+            "CREATE TEMP TABLE IF NOT EXISTS {table} (id TEXT PRIMARY KEY); DELETE FROM {table};"
+        ),
+    )?;
+    let items: Vec<&str> = ids.into_iter().collect();
+    let prefix = format!("INSERT OR IGNORE INTO {table} (id) VALUES ");
+    for chunk in items.chunks(TEMP_ID_CHUNK) {
+        let sql = build_multi_values_sql(&prefix, 1, chunk.len(), "");
+        let mut stmt = tx.prepare_cached(&sql).map_err(map_sqlite_err)?;
+        for (i, id) in chunk.iter().enumerate() {
+            stmt.raw_bind_parameter(i + 1, *id)
+                .map_err(map_sqlite_err)?;
+        }
+        stmt.raw_execute().map_err(map_sqlite_err)?;
+    }
+    Ok(())
+}
+
+fn populate_temp_remap(tx: &Transaction<'_>, pairs: &[(&str, String)]) -> BistreResult<()> {
+    exec_batch(
+        tx,
+        "CREATE TEMP TABLE IF NOT EXISTS remap_node_ids (old_id TEXT PRIMARY KEY, new_id TEXT NOT NULL); DELETE FROM remap_node_ids;",
+    )?;
+    for chunk in pairs.chunks(TEMP_REMAP_CHUNK) {
+        let sql = build_multi_values_sql(
+            "INSERT OR REPLACE INTO remap_node_ids (old_id, new_id) VALUES ",
+            2,
+            chunk.len(),
+            "",
+        );
+        let mut stmt = tx.prepare_cached(&sql).map_err(map_sqlite_err)?;
+        for (i, (old_id, new_id)) in chunk.iter().enumerate() {
+            let base = i * 2 + 1;
+            stmt.raw_bind_parameter(base, *old_id)
+                .map_err(map_sqlite_err)?;
+            stmt.raw_bind_parameter(base + 1, new_id.as_str())
+                .map_err(map_sqlite_err)?;
+        }
+        stmt.raw_execute().map_err(map_sqlite_err)?;
+    }
+    Ok(())
+}
 
 fn fetch_node_parents_in_tx(
     tx: &Transaction<'_>,
@@ -77,14 +130,21 @@ fn load_toposorted_descendants(
     let mut edges =
         load_thread_edges_map(crate::node_lookup::SnapshotConn::from_tx(tx), thread_id)?;
     let desc_set: HashSet<&str> = descendant_ids.iter().map(String::as_str).collect();
-    let mut nodes_by_id: HashMap<String, DagNode> = HashMap::with_capacity(descendant_ids.len());
-    let select_sql = format!("{SELECT_DAG_NODE} WHERE thread_id = ?1 AND id = ?2");
-    for id in descendant_ids {
-        if let Some(row) = query_opt(tx, &select_sql, params![thread_id, id], map_raw_node_row)? {
-            let parents = edges.remove(id).unwrap_or_default();
-            let node = decode_dag_node_with_parents(row, parents)?;
-            nodes_by_id.insert(id.clone(), node);
-        }
+    populate_temp_ids(
+        tx,
+        "desc_node_ids",
+        descendant_ids.iter().map(String::as_str),
+    )?;
+    let select_sql =
+        format!("{SELECT_DAG_NODE} WHERE thread_id = ?1 AND id IN (SELECT id FROM desc_node_ids)");
+    let rows = query_all(tx, &select_sql, [thread_id], map_raw_node_row)?;
+    exec_cached(tx, "DELETE FROM desc_node_ids", [])?;
+    let mut nodes_by_id: HashMap<String, DagNode> = HashMap::with_capacity(rows.len());
+    for row in rows {
+        let id = row.1.clone();
+        let parents = edges.remove(&id).unwrap_or_default();
+        let node = decode_dag_node_with_parents(row, parents)?;
+        nodes_by_id.insert(id, node);
     }
     toposort_subset(nodes_by_id, &desc_set)
 }
@@ -312,30 +372,23 @@ fn remap_node_side_table_rows(
     thread_id: &str,
     id_map: &HashMap<String, NodeId>,
 ) -> BistreResult<()> {
-    for (old_id, new_id) in id_map {
-        let new_hex = new_id.to_hex();
-        let new_str = new_hex.as_str();
-        exec_cached(
-            tx,
-            "UPDATE attachments SET node_id = ?1 WHERE thread_id = ?2 AND node_id = ?3",
-            params![new_str, thread_id, old_id],
-        )?;
-        exec_cached(
-            tx,
-            "UPDATE todo_items SET created_at_node_id = ?1 WHERE thread_id = ?2 AND created_at_node_id = ?3",
-            params![new_str, thread_id, old_id],
-        )?;
-        exec_cached(
-            tx,
-            "UPDATE todo_items SET completed_at_node_id = ?1 WHERE thread_id = ?2 AND completed_at_node_id = ?3",
-            params![new_str, thread_id, old_id],
-        )?;
-        exec_cached(
-            tx,
-            "UPDATE workspace_checkpoints SET node_id = ?1 WHERE thread_id = ?2 AND node_id = ?3",
-            params![new_str, thread_id, old_id],
-        )?;
+    if id_map.is_empty() {
+        return Ok(());
     }
+    let pairs: Vec<(&str, String)> = id_map
+        .iter()
+        .map(|(old_id, new_id)| (old_id.as_str(), new_id.to_hex().as_str().to_owned()))
+        .collect();
+    populate_temp_remap(tx, &pairs)?;
+    for sql in [
+        "UPDATE attachments SET node_id = r.new_id FROM remap_node_ids r WHERE attachments.thread_id = ?1 AND attachments.node_id = r.old_id",
+        "UPDATE todo_items SET created_at_node_id = r.new_id FROM remap_node_ids r WHERE todo_items.thread_id = ?1 AND todo_items.created_at_node_id = r.old_id",
+        "UPDATE todo_items SET completed_at_node_id = r.new_id FROM remap_node_ids r WHERE todo_items.thread_id = ?1 AND todo_items.completed_at_node_id = r.old_id",
+        "UPDATE workspace_checkpoints SET node_id = r.new_id FROM remap_node_ids r WHERE workspace_checkpoints.thread_id = ?1 AND workspace_checkpoints.node_id = r.old_id",
+    ] {
+        exec_cached(tx, sql, [thread_id])?;
+    }
+    exec_cached(tx, "DELETE FROM remap_node_ids", [])?;
     Ok(())
 }
 
@@ -369,24 +422,28 @@ pub(crate) fn remap_fold_tail_side_tables_in_tx(
     remap_kv_context_start_in_tx(tx, thread_id, &empty_removed, &id_map)
 }
 
-fn check_no_lingering_old_side_rows(
+fn check_no_lingering_old_side_rows_set(
     tx: &Transaction<'_>,
     thread_id: &str,
-    old_hex: &str,
+    moved_old: &HashSet<String>,
 ) -> BistreResult<()> {
-    const QUERIES: [&str; 4] = [
-        "SELECT 1 FROM attachments WHERE thread_id = ?1 AND node_id = ?2 LIMIT 1",
-        "SELECT 1 FROM todo_items WHERE thread_id = ?1 AND created_at_node_id = ?2 LIMIT 1",
-        "SELECT 1 FROM todo_items WHERE thread_id = ?1 AND completed_at_node_id = ?2 LIMIT 1",
-        "SELECT 1 FROM workspace_checkpoints WHERE thread_id = ?1 AND node_id = ?2 LIMIT 1",
-    ];
-    for sql in QUERIES {
-        if query_opt(tx, sql, params![thread_id, old_hex], |_| Ok(()))?.is_some() {
-            return Err(err_detail(
-                DiagnosticKey::InvalidInput,
-                "branch_fold_remap_off_lineage",
-            ));
-        }
+    const SQL: &str = "SELECT EXISTS(
+        SELECT 1 FROM attachments a JOIN moved_old_ids m ON a.node_id = m.id WHERE a.thread_id = ?1
+        UNION ALL
+        SELECT 1 FROM todo_items t JOIN moved_old_ids m ON t.created_at_node_id = m.id WHERE t.thread_id = ?1
+        UNION ALL
+        SELECT 1 FROM todo_items t JOIN moved_old_ids m ON t.completed_at_node_id = m.id WHERE t.thread_id = ?1
+        UNION ALL
+        SELECT 1 FROM workspace_checkpoints w JOIN moved_old_ids m ON w.node_id = m.id WHERE w.thread_id = ?1
+    )";
+    populate_temp_ids(tx, "moved_old_ids", moved_old.iter().map(String::as_str))?;
+    let has_lingering: bool = query_one(tx, SQL, [thread_id], |r| r.get(0))?;
+    exec_cached(tx, "DELETE FROM moved_old_ids", [])?;
+    if has_lingering {
+        return Err(err_detail(
+            DiagnosticKey::InvalidInput,
+            "branch_fold_remap_off_lineage",
+        ));
     }
     Ok(())
 }
@@ -415,14 +472,13 @@ pub(crate) fn verify_fold_remap_lineage_in_tx(
             ));
         }
         if old_id != new_id {
-            let old_hex = old_id.to_hex();
-            check_no_lingering_old_side_rows(tx, thread_id, old_hex.as_str())?;
-            moved_old.insert(old_hex.as_str().to_owned());
+            moved_old.insert(old_id.to_hex().as_str().to_owned());
         }
     }
     if moved_old.is_empty() {
         return Ok(());
     }
+    check_no_lingering_old_side_rows_set(tx, thread_id, &moved_old)?;
     let pin_key = format!("thread_pinned_nodes:{thread_id}");
     if let Some(raw) = crate::boot_snapshot::get_kv_meta_on(tx, &pin_key)?
         && let Ok(ids) = serde_json::from_str::<Vec<String>>(&raw)
@@ -474,12 +530,14 @@ fn cleanup_deleted_node_refs_in_tx(
         )?;
         return Ok(());
     };
-    for &removed_id in removed {
+    if !removed.is_empty() {
+        populate_temp_ids(tx, "removed_node_ids", removed.iter().copied())?;
         exec_cached(
             tx,
-            "DELETE FROM workspace_checkpoints WHERE thread_id = ?1 AND node_id = ?2",
-            params![thread_id, removed_id],
+            "DELETE FROM workspace_checkpoints WHERE thread_id = ?1 AND node_id IN (SELECT id FROM removed_node_ids)",
+            [thread_id],
         )?;
+        exec_cached(tx, "DELETE FROM removed_node_ids", [])?;
     }
     for prefix in KV_NODE_ID_LIST_PREFIXES {
         remap_kv_id_list_in_tx(tx, &format!("{prefix}{thread_id}"), removed, id_map, false)?;
@@ -494,22 +552,16 @@ fn remap_node_side_tables(
     id_map: &HashMap<String, NodeId>,
 ) -> BistreResult<()> {
     remap_node_side_table_rows(tx, thread_id, id_map)?;
-    for &removed_id in removed_ids {
-        exec_cached(
-            tx,
-            "DELETE FROM attachments WHERE thread_id = ?1 AND node_id = ?2",
-            params![thread_id, removed_id],
-        )?;
-        exec_cached(
-            tx,
-            "UPDATE todo_items SET created_at_node_id = NULL WHERE thread_id = ?1 AND created_at_node_id = ?2",
-            params![thread_id, removed_id],
-        )?;
-        exec_cached(
-            tx,
-            "UPDATE todo_items SET completed_at_node_id = NULL WHERE thread_id = ?1 AND completed_at_node_id = ?2",
-            params![thread_id, removed_id],
-        )?;
+    if !removed_ids.is_empty() {
+        populate_temp_ids(tx, "removed_node_ids", removed_ids.iter().copied())?;
+        for sql in [
+            "DELETE FROM attachments WHERE thread_id = ?1 AND node_id IN (SELECT id FROM removed_node_ids)",
+            "UPDATE todo_items SET created_at_node_id = NULL WHERE thread_id = ?1 AND created_at_node_id IN (SELECT id FROM removed_node_ids)",
+            "UPDATE todo_items SET completed_at_node_id = NULL WHERE thread_id = ?1 AND completed_at_node_id IN (SELECT id FROM removed_node_ids)",
+        ] {
+            exec_cached(tx, sql, [thread_id])?;
+        }
+        exec_cached(tx, "DELETE FROM removed_node_ids", [])?;
     }
     Ok(())
 }
@@ -574,6 +626,8 @@ pub(crate) fn delete_node_in_tx(
     thread_id: &str,
     node_id: &str,
     now: i64,
+    fts_active: bool,
+    cjk_active: bool,
 ) -> BistreResult<()> {
     let deleted_parents = fetch_node_parents_in_tx(tx, thread_id, node_id)?;
     let primary_parent = deleted_parents.first();
@@ -616,18 +670,42 @@ pub(crate) fn delete_node_in_tx(
     let main_ref_removed =
         update_refs_before_node_delete(tx, thread_id, node_id, primary_parent, &outcome, now)?;
 
-    for old_id in old_ordered_ids.iter().rev() {
+    if old_ordered_ids.is_empty() {
+        crate::search::delete_fts_for_single_node_in_tx(
+            tx, thread_id, node_id, fts_active, cjk_active,
+        )?;
         exec_cached(
             tx,
             "DELETE FROM nodes WHERE thread_id = ?1 AND id = ?2",
-            params![thread_id, old_id],
+            params![thread_id, node_id],
         )?;
+    } else {
+        populate_temp_ids(
+            tx,
+            "doomed_nodes",
+            old_ordered_ids
+                .iter()
+                .map(String::as_str)
+                .chain(std::iter::once(node_id)),
+        )?;
+        exec_cached(
+            tx,
+            "DELETE FROM dag_edges WHERE thread_id = ?1 AND (child_id IN (SELECT id FROM doomed_nodes) OR parent_id IN (SELECT id FROM doomed_nodes))",
+            [thread_id],
+        )?;
+        exec_cached(
+            tx,
+            "UPDATE nodes SET parent_id = NULL WHERE thread_id = ?1 AND id IN (SELECT id FROM doomed_nodes)",
+            [thread_id],
+        )?;
+        crate::search::delete_fts_for_doomed_nodes_in_tx(tx, thread_id, fts_active, cjk_active)?;
+        exec_cached(
+            tx,
+            "DELETE FROM nodes WHERE thread_id = ?1 AND id IN (SELECT id FROM doomed_nodes)",
+            [thread_id],
+        )?;
+        exec_cached(tx, "DELETE FROM doomed_nodes", [])?;
     }
-    exec_cached(
-        tx,
-        "DELETE FROM nodes WHERE thread_id = ?1 AND id = ?2",
-        params![thread_id, node_id],
-    )?;
 
     let next_head = match current_head.as_deref() {
         Some(head) if outcome.id_map.contains_key(head) => outcome
@@ -681,6 +759,8 @@ pub(crate) fn delete_from_node_in_tx(
     thread_id: &str,
     node_id: &str,
     now: i64,
+    fts_active: bool,
+    cjk_active: bool,
 ) -> BistreResult<()> {
     let parent_id: Option<String> = query_opt(
         tx,
@@ -762,6 +842,7 @@ pub(crate) fn delete_from_node_in_tx(
         "UPDATE nodes SET parent_id = NULL WHERE thread_id = ?1 AND id IN (SELECT id FROM doomed_nodes)",
         [thread_id],
     )?;
+    crate::search::delete_fts_for_doomed_nodes_in_tx(tx, thread_id, fts_active, cjk_active)?;
     exec_cached(
         tx,
         "DELETE FROM nodes WHERE thread_id = ?1 AND id IN (SELECT id FROM doomed_nodes)",
@@ -781,6 +862,8 @@ pub(crate) fn clear_thread_messages_in_tx(
     tx: &Transaction<'_>,
     thread_id: &str,
     now: i64,
+    fts_active: bool,
+    cjk_active: bool,
 ) -> BistreResult<bool> {
     let upd = "UPDATE threads SET active_head_node_id = NULL, updated_at_ms = ?1 WHERE id = ?2";
     if exec_cached(tx, upd, params![now, thread_id])? == 0 {
@@ -813,5 +896,6 @@ pub(crate) fn clear_thread_messages_in_tx(
         "UPDATE nodes SET parent_id = NULL WHERE thread_id = ?1 AND parent_id IS NOT NULL",
         [thread_id],
     )?;
+    crate::search::delete_fts_for_thread_in_tx(tx, thread_id, fts_active, cjk_active)?;
     Ok(exec_cached(tx, "DELETE FROM nodes WHERE thread_id = ?1", [thread_id])? != 0)
 }

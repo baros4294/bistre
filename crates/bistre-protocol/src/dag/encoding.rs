@@ -3,14 +3,105 @@
 //! Serializes `NodePayload` directly in lexicographic key order without building intermediate
 //! `serde_json::Value` DOM trees or `BTreeMap`s, eliminating 3x DOM canonicalization overhead.
 
+use std::cell::RefCell;
+
 use serde::ser::{SerializeMap, Serializer};
 use serde_json::Serializer as JsonSerializer;
 
-use crate::{BistreError, BistreResult, DiagnosticKey};
+use crate::{BistreError, BistreResult, DiagnosticKey, NodeRole};
 
 use super::{NodeId, NodeKind, NodePayload};
 
 const DOMAIN_TAG: &[u8] = b"bistre.dag.node.v1\0";
+const MAX_RETAINED_SCRATCH_CAP: usize = 64 * 1024;
+
+thread_local! {
+    static ENCODE_SCRATCH: RefCell<Vec<u8>> = RefCell::new(Vec::with_capacity(512));
+}
+
+fn encode_err<E>(_: E) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::InternalError, "dag_payload_encode")
+}
+
+fn push_json_str(buf: &mut Vec<u8>, s: &str) -> BistreResult<()> {
+    if s.bytes().all(|b| b >= 0x20 && b != b'"' && b != b'\\') {
+        buf.reserve(s.len().saturating_add(2));
+        buf.push(b'"');
+        buf.extend_from_slice(s.as_bytes());
+        buf.push(b'"');
+        return Ok(());
+    }
+    serde_json::to_writer(buf, s).map_err(encode_err)
+}
+
+fn push_u32_decimal(buf: &mut Vec<u8>, mut n: u32) {
+    if n == 0 {
+        buf.push(b'0');
+        return;
+    }
+    let mut digits = [0_u8; 10];
+    let mut idx = digits.len();
+    while n > 0 {
+        idx -= 1;
+        let rem = u8::try_from(n % 10).unwrap_or(0);
+        if let Some(slot) = digits.get_mut(idx) {
+            *slot = b'0' + rem;
+        }
+        n /= 10;
+    }
+    if let Some(slice) = digits.get(idx..) {
+        buf.extend_from_slice(slice);
+    }
+}
+
+fn serialize_message_canonical(
+    buf: &mut Vec<u8>,
+    role: NodeRole,
+    content: &str,
+    provider_meta_json: Option<&str>,
+    sub_run_id: Option<&str>,
+    legacy_node_id: Option<&str>,
+) -> BistreResult<()> {
+    // Lexicographic order: content, kind, legacy_node_id, provider_meta_json, role, sub_run_id
+    buf.extend_from_slice(br#"{"content":"#);
+    push_json_str(buf, content)?;
+    buf.extend_from_slice(br#","kind":"message""#);
+    if let Some(v) = legacy_node_id {
+        buf.extend_from_slice(br#","legacy_node_id":"#);
+        push_json_str(buf, v)?;
+    }
+    if let Some(v) = provider_meta_json {
+        buf.extend_from_slice(br#","provider_meta_json":"#);
+        push_json_str(buf, v)?;
+    }
+    buf.extend_from_slice(br#","role":""#);
+    buf.extend_from_slice(role.as_str().as_bytes());
+    buf.push(b'"');
+    if let Some(v) = sub_run_id {
+        buf.extend_from_slice(br#","sub_run_id":"#);
+        push_json_str(buf, v)?;
+    }
+    buf.push(b'}');
+    Ok(())
+}
+
+fn serialize_branch_fold_canonical(
+    buf: &mut Vec<u8>,
+    summary: &str,
+    folded_branch_head: NodeId,
+    folded_count: u32,
+) -> BistreResult<()> {
+    // Lexicographic order: folded_branch_head, folded_count, kind, summary
+    let head_hex = folded_branch_head.to_hex();
+    buf.extend_from_slice(br#"{"folded_branch_head":""#);
+    buf.extend_from_slice(head_hex.as_bytes());
+    buf.extend_from_slice(br#"","folded_count":"#);
+    push_u32_decimal(buf, folded_count);
+    buf.extend_from_slice(br#","kind":"branch_fold","summary":"#);
+    push_json_str(buf, summary)?;
+    buf.push(b'}');
+    Ok(())
+}
 
 fn hash_len_prefixed(hasher: &mut blake3::Hasher, bytes: &[u8]) {
     let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
@@ -18,10 +109,7 @@ fn hash_len_prefixed(hasher: &mut blake3::Hasher, bytes: &[u8]) {
     hasher.update(bytes);
 }
 
-fn serialize_canonical_payload(payload: &NodePayload) -> BistreResult<Vec<u8>> {
-    let mut buf = Vec::with_capacity(256);
-    let mut ser = JsonSerializer::new(&mut buf);
-    let map_err = |_| BistreError::with_detail(DiagnosticKey::InternalError, "dag_payload_encode");
+fn serialize_canonical_payload_into(payload: &NodePayload, buf: &mut Vec<u8>) -> BistreResult<()> {
     match payload {
         NodePayload::Message {
             role,
@@ -29,24 +117,28 @@ fn serialize_canonical_payload(payload: &NodePayload) -> BistreResult<Vec<u8>> {
             provider_meta_json,
             sub_run_id,
             legacy_node_id,
-        } => {
-            // Lexicographic order: content, kind, legacy_node_id, provider_meta_json, role, sub_run_id
-            let mut map = ser.serialize_map(None).map_err(map_err)?;
-            map.serialize_entry("content", content).map_err(map_err)?;
-            map.serialize_entry("kind", "message").map_err(map_err)?;
-            if let Some(v) = legacy_node_id {
-                map.serialize_entry("legacy_node_id", v).map_err(map_err)?;
-            }
-            if let Some(v) = provider_meta_json {
-                map.serialize_entry("provider_meta_json", v)
-                    .map_err(map_err)?;
-            }
-            map.serialize_entry("role", role).map_err(map_err)?;
-            if let Some(v) = sub_run_id {
-                map.serialize_entry("sub_run_id", v).map_err(map_err)?;
-            }
-            map.end().map_err(map_err)?;
-        }
+        } => serialize_message_canonical(
+            buf,
+            *role,
+            content,
+            provider_meta_json.as_deref(),
+            sub_run_id.as_deref(),
+            legacy_node_id.as_deref(),
+        ),
+        NodePayload::BranchFold {
+            summary,
+            folded_branch_head,
+            folded_count,
+        } => serialize_branch_fold_canonical(buf, summary, *folded_branch_head, *folded_count),
+        other => serialize_other_payload_canonical(other, buf),
+    }
+}
+
+fn serialize_other_payload_canonical(payload: &NodePayload, buf: &mut Vec<u8>) -> BistreResult<()> {
+    let mut ser = JsonSerializer::new(buf);
+    let map_err = encode_err;
+    match payload {
+        NodePayload::Message { .. } | NodePayload::BranchFold { .. } => {}
         NodePayload::Plan {
             scope,
             title,
@@ -173,23 +265,13 @@ fn serialize_canonical_payload(payload: &NodePayload) -> BistreResult<Vec<u8>> {
             map.serialize_entry("value", value).map_err(map_err)?;
             map.end().map_err(map_err)?;
         }
-        NodePayload::BranchFold {
-            summary,
-            folded_branch_head,
-            folded_count,
-        } => {
-            // Lexicographic order: folded_branch_head, folded_count, kind, summary
-            let mut map = ser.serialize_map(Some(4)).map_err(map_err)?;
-            map.serialize_entry("folded_branch_head", folded_branch_head)
-                .map_err(map_err)?;
-            map.serialize_entry("folded_count", folded_count)
-                .map_err(map_err)?;
-            map.serialize_entry("kind", "branch_fold")
-                .map_err(map_err)?;
-            map.serialize_entry("summary", summary).map_err(map_err)?;
-            map.end().map_err(map_err)?;
-        }
     }
+    Ok(())
+}
+
+fn serialize_canonical_payload(payload: &NodePayload) -> BistreResult<Vec<u8>> {
+    let mut buf = Vec::with_capacity(256);
+    serialize_canonical_payload_into(payload, &mut buf)?;
     Ok(buf)
 }
 
@@ -247,8 +329,21 @@ pub fn compute_node_id(
     parents: &[NodeId],
     payload: &NodePayload,
 ) -> BistreResult<NodeId> {
-    let bytes = serialize_canonical_payload(payload)?;
-    Ok(hash_node_id(thread_id, kind, parents, &bytes))
+    ENCODE_SCRATCH.with(|cell| {
+        if let Ok(mut buf) = cell.try_borrow_mut() {
+            buf.clear();
+            let res = serialize_canonical_payload_into(payload, &mut buf)
+                .map(|()| hash_node_id(thread_id, kind, parents, &buf));
+            if buf.capacity() > MAX_RETAINED_SCRATCH_CAP {
+                buf.clear();
+                buf.shrink_to(512);
+            }
+            res
+        } else {
+            let bytes = serialize_canonical_payload(payload)?;
+            Ok(hash_node_id(thread_id, kind, parents, &bytes))
+        }
+    })
 }
 
 /// Encodes raw bytes as lowercase hex without extra crate dependencies.

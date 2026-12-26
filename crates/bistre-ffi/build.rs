@@ -7,8 +7,8 @@ mod build_linker;
 use std::io::Write as _;
 use std::path::PathBuf;
 
-const DISCARD_EH_FRAME_LD: &str =
-    "SECTIONS { /DISCARD/ : { *(.eh_frame) *(.eh_frame_hdr) } }\nINSERT AFTER .text;\n";
+const DISCARD_EH_FRAME_LD: &str = "SECTIONS { /DISCARD/ : { *(.eh_frame) *(.eh_frame_hdr) *(.gcc_except_table) *(.gcc_except_table.*) } }\nINSERT AFTER .text;\n";
+const FFI_VERSION_SCRIPT: &str = "{\n  global:\n    bistre_*;\n    Java_*;\n  local:\n    *;\n};\n";
 
 fn optional_env(key: &str) -> Option<String> {
     match std::env::var(key) {
@@ -24,6 +24,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed=RUSTFLAGS");
     println!("cargo:rerun-if-env-changed=CARGO_PROFILE_RELEASE_PANIC");
     println!("cargo:rerun-if-env-changed=CARGO_PROFILE_RELEASE_FFI_PANIC");
+    println!("cargo:rerun-if-env-changed=CARGO_PROFILE_RELEASE_DAEMON_PANIC");
     let target_linker_var = optional_env("TARGET").map(|t| build_linker::target_linker_env_var(&t));
     if let Some(ref key) = target_linker_var {
         println!("cargo:rerun-if-env-changed={key}");
@@ -44,21 +45,46 @@ fn main() {
         return;
     }
     println!("cargo:rustc-cdylib-link-arg=-Wl,-Bsymbolic");
+    let out_dir = optional_env("OUT_DIR");
+    if let Some(ref dir) = out_dir {
+        let ver_script = PathBuf::from(dir).join("bistre_ffi.ver");
+        if let Ok(mut file) = std::fs::File::create(&ver_script)
+            && file.write_all(FFI_VERSION_SCRIPT.as_bytes()).is_ok()
+        {
+            println!(
+                "cargo:rustc-cdylib-link-arg=-Wl,--version-script={}",
+                ver_script.display()
+            );
+        }
+    }
+    let profile = optional_env("PROFILE");
+    let in_release_daemon_dir = out_dir.as_deref().is_some_and(|dir| {
+        PathBuf::from(dir)
+            .components()
+            .any(|c| c.as_os_str() == "release-daemon")
+    });
+    let is_release_daemon_abort = (profile.as_deref() == Some("release-daemon")
+        || in_release_daemon_dir)
+        && std::env::var("CARGO_PROFILE_RELEASE_DAEMON_PANIC").as_deref() != Ok("unwind");
     let is_abort = is_android
+        || is_release_daemon_abort
+        || std::env::var("CARGO_CFG_PANIC").as_deref() == Ok("abort")
         || std::env::var("CARGO_PROFILE_RELEASE_PANIC").as_deref() == Ok("abort")
         || std::env::var("CARGO_PROFILE_RELEASE_FFI_PANIC").as_deref() == Ok("abort");
     let is_size_or_release = std::env::var("OPT_LEVEL").as_deref() == Ok("z")
-        || std::env::var("PROFILE").as_deref() == Ok("release");
-    if is_abort
-        && is_size_or_release
-        && !uses_mold
-        && let Ok(out_dir) = std::env::var("OUT_DIR")
-    {
-        let script = PathBuf::from(out_dir).join("discard-eh-frame.ld");
-        if let Ok(mut file) = std::fs::File::create(&script)
-            && file.write_all(DISCARD_EH_FRAME_LD.as_bytes()).is_ok()
-        {
-            println!("cargo:rustc-cdylib-link-arg=-Wl,-T,{}", script.display());
+        || matches!(
+            profile.as_deref(),
+            Some("release" | "release-daemon" | "release-ffi")
+        );
+    if is_abort && is_size_or_release {
+        println!("cargo:rustc-cdylib-link-arg=-Wl,--no-eh-frame-hdr");
+        if !uses_mold && let Some(ref dir) = out_dir {
+            let script = PathBuf::from(dir).join("discard-eh-frame.ld");
+            if let Ok(mut file) = std::fs::File::create(&script)
+                && file.write_all(DISCARD_EH_FRAME_LD.as_bytes()).is_ok()
+            {
+                println!("cargo:rustc-cdylib-link-arg=-Wl,-T,{}", script.display());
+            }
         }
     }
 }

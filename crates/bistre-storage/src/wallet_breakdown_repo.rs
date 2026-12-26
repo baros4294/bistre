@@ -47,7 +47,7 @@ impl StorageHandle {
         let conn = self.open_reader()?;
         // Tie-break on canonical `SpendPurpose::ALL` order so `sort_unstable_by` is deterministic.
         let mut by_purpose = wallet_usage_by_purpose_on(&conn, since_unix_ms)?;
-        by_purpose.sort_unstable_by(|a, b| {
+        bistre_protocol::sort_by_thin(&mut by_purpose, &mut |a, b| {
             b.cost
                 .cmp(&a.cost)
                 .then_with(|| b.requests.cmp(&a.requests))
@@ -204,7 +204,9 @@ fn wallet_usage_by_purpose_on(
             })
         })
         .collect::<BistreResult<_>>()?;
-    usage.sort_unstable_by_key(|a| purpose_rank(a.purpose));
+    bistre_protocol::sort_by_thin(&mut usage, &mut |a, b| {
+        purpose_rank(a.purpose).cmp(&purpose_rank(b.purpose))
+    });
     Ok(usage)
 }
 

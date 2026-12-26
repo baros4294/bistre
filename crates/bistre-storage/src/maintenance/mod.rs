@@ -116,6 +116,8 @@ impl StorageHandle {
         self.event_ring.clear();
         self.storage_epoch.fetch_add(1, Ordering::AcqRel);
         self.fts_stale.store(swapped.fts_stale, Ordering::Release);
+        self.cjk_index_active
+            .store(!swapped.fts_stale, Ordering::Release);
         self.write_commits.fetch_add(1, Ordering::Release);
         Ok(restore::build_restore_result(&swapped))
     }
