@@ -117,7 +117,17 @@ pub fn scan_text_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
     }
 }
 
+fn is_buzzword_scoped_file(rel: &str) -> bool {
+    matches!(rel, "SOUL.md" | "AGENTS.md")
+        || rel.starts_with("docs/")
+        || rel.starts_with(".agents/skills/")
+        || rel.starts_with(".github/PULL_REQUEST_TEMPLATE")
+}
+
 fn scan_banned_phrasing(rel: &str, text: &str, findings: &mut Vec<Finding>) {
+    if !is_buzzword_scoped_file(rel) {
+        return;
+    }
     let Some(re) = BANNED_PHRASING_RE.as_ref() else {
         return;
     };
@@ -130,7 +140,7 @@ fn scan_banned_phrasing(rel: &str, text: &str, findings: &mut Vec<Finding>) {
             line_no,
             "no-buzzword-phrasing",
             "Forbidden vague approximation phrasing found.",
-            "Replace with concrete engineering language naming exact ground-truth metrics or sources (see `SOUL.md` and `AGENTS.md` invariant 3).",
+            "Replace with concrete engineering language naming exact ground-truth metrics or sources (see `SOUL.md`).",
         ));
     }
 }
@@ -267,7 +277,9 @@ pub(crate) fn parse_analyzer_exclude_entries(text: &str) -> Vec<(usize, String)>
     entries
 }
 
-/// Verifies desktop `bistre-ffi` (default IPC-only features) does not pull in heavy core crates.
+/// Verifies desktop `bistre-ffi` (default IPC-only features) does not pull in heavy core crates,
+/// and Android `bistre-ffi --no-default-features --features in-process-engine` excludes
+/// desktop-only `minisign-verify` and `tokio`'s `process` feature.
 pub fn check_ffi_isolation(repo_root: &Path) -> Result<(), String> {
     let out = run_cmd(
         "cargo",
@@ -292,6 +304,51 @@ pub fn check_ffi_isolation(repo_root: &Path) -> Result<(), String> {
         return Err(format!(
             "desktop bistre-ffi (default features) leaked forbidden dependencies: {}",
             leaked.join(", ")
+        ));
+    }
+
+    let android_out = run_cmd(
+        "cargo",
+        &[
+            "tree",
+            "--locked",
+            "-p",
+            "bistre-ffi",
+            "--no-default-features",
+            "--features",
+            "in-process-engine",
+            "-f",
+            "{p} [{f}]",
+        ],
+        repo_root,
+    )?;
+    if !android_out.status.success() {
+        return Err(format!(
+            "cargo tree -p bistre-ffi (in-process-engine) failed: {}",
+            String::from_utf8_lossy(&android_out.stderr)
+        ));
+    }
+    let android_tree = String::from_utf8_lossy(&android_out.stdout);
+    let mut android_leaked = Vec::new();
+    if android_tree.contains("minisign-verify v") {
+        android_leaked.push("minisign-verify");
+    }
+    let tokio_has_process = android_tree.lines().any(|line| {
+        if let Some((_, rest)) = line.split_once("tokio v")
+            && let Some((_, feats)) = rest.split_once('[')
+        {
+            let feat_list = feats.split(']').next().unwrap_or(feats);
+            return feat_list.split(',').any(|f| f.trim() == "process");
+        }
+        false
+    });
+    if tokio_has_process {
+        android_leaked.push("tokio/process");
+    }
+    if !android_leaked.is_empty() {
+        return Err(format!(
+            "android bistre-ffi (in-process-engine) leaked desktop-only dependencies: {}",
+            android_leaked.join(", ")
         ));
     }
     Ok(())

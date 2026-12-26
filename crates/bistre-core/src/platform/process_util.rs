@@ -13,23 +13,33 @@
 //! The Windows shell prefers `pwsh -NoLogo -NoProfile -NonInteractive -OutputFormat Text`
 //! (falling back to `cmd /C`), with `#< CLIXML` stderr decoded back into plain text.
 
+#[cfg(feature = "desktop-host")]
 use std::ffi::OsStr;
+#[cfg(feature = "desktop-host")]
 use std::path::{Path, PathBuf};
+#[cfg(feature = "desktop-host")]
 use std::process::{Output, Stdio};
+#[cfg(feature = "desktop-host")]
 use std::time::Duration;
 
-use crate::tool_spill::{err_internal, err_invalid, err_provider};
+use crate::tool_spill::err_invalid;
+#[cfg(feature = "desktop-host")]
+use crate::tool_spill::{err_internal, err_provider};
 use bistre_protocol::BistreResult;
+#[cfg(feature = "desktop-host")]
 use tokio::process::Command;
 
+#[cfg(feature = "desktop-host")]
 pub use crate::platform::contained_child::{
     ChildContainment, ContainedChild, ContainedStderr, ContainedStdin, ContainedStdioConfig,
     ContainedStdout, spawn_contained, spawn_contained_with_stdio,
 };
+#[cfg(feature = "desktop-host")]
+pub use crate::platform::path_policy::apply_user_env_overlay;
 pub use crate::platform::path_policy::{
-    apply_user_env_overlay, build_desktop_host_env_map, build_untrusted_env_map,
-    is_blocked_overlay_env_key, is_untrusted_baseline_env_key, is_windows_app_exec_alias,
-    resolve_trusted_system_exe, resolve_trusted_system_exe as find_on_path,
+    build_desktop_host_env_map, build_untrusted_env_map, is_blocked_overlay_env_key,
+    is_untrusted_baseline_env_key, is_windows_app_exec_alias, resolve_trusted_system_exe,
+    resolve_trusted_system_exe as find_on_path,
 };
 use crate::platform::path_policy::{containable_powershell_path, containable_pwsh_path};
 
@@ -48,6 +58,7 @@ const SCRUBBED_ENV_VARS_ARRAY: [&str; 1 + bistre_crypto::env_scrub::SCRUBBED_EXA
 /// Environment variables never inherited by tool, hook, MCP, or subagent children.
 pub const SCRUBBED_ENV_VARS: &[&str] = &SCRUBBED_ENV_VARS_ARRAY;
 
+#[cfg(feature = "desktop-host")]
 fn should_scrub_child_env_key(key: &OsStr) -> bool {
     let u = key.to_string_lossy().to_ascii_uppercase();
     let s = bistre_crypto::env_scrub::SCRUBBED_ENV_SUFFIXES;
@@ -55,6 +66,7 @@ fn should_scrub_child_env_key(key: &OsStr) -> bool {
 }
 
 /// Removes sensitive Bistre, provider, cloud, and dynamic-linker variables from `cmd`.
+#[cfg(feature = "desktop-host")]
 pub(crate) fn scrub_child_env(cmd: &mut Command) {
     for var in SCRUBBED_ENV_VARS {
         cmd.env_remove(var);
@@ -92,6 +104,7 @@ impl ShellKind {
     }
 }
 
+#[cfg(feature = "desktop-host")]
 fn build_contained_command(program: impl AsRef<OsStr>, desktop_host_env: bool) -> Command {
     #[expect(
         clippy::disallowed_methods,
@@ -115,12 +128,14 @@ fn build_contained_command(program: impl AsRef<OsStr>, desktop_host_env: bool) -
 /// The ONLY constructor for untrusted child processes (agent shell, hooks, MCP, subagents):
 /// clears inherited env to the minimal OS baseline allowlist and starts suspended on
 /// Windows so [`spawn_contained`] assigns the Job Object before child code runs.
+#[cfg(feature = "desktop-host")]
 pub fn no_window_command(program: impl AsRef<OsStr>) -> Command {
     build_contained_command(program, false)
 }
 
 /// Constructor for OS desktop-host helpers (`xdg-open`, `zenity`, `notify-send`, `pkexec`, audio
 /// players): retains GUI/session variables while scrubbing Bistre and provider secrets.
+#[cfg(feature = "desktop-host")]
 pub fn desktop_host_command(program: impl AsRef<OsStr>) -> Command {
     build_contained_command(program, true)
 }
@@ -142,12 +157,14 @@ pub use bistre_crypto::containment::spawn_detached_daemon;
 /// The only children that are NOT contained, because they must outlive the window: the daemon
 /// and an update's installer or relaunched app (Spec 10). Each gets no window, its own process
 /// group, no parent-death signal, no kill-on-close job, and no provider keys.
+#[cfg(feature = "desktop-host")]
 pub fn spawn_detached(exe: &Path, args: &[&OsStr]) -> std::io::Result<()> {
     spawn_detached_with_env(exe, args, &[])
 }
 
 /// Like [`spawn_detached`], also passing non-secret `extra_env` variables (for example a Linux
 /// Wayland `XDG_ACTIVATION_TOKEN` when relaunching the UI from the system tray).
+#[cfg(feature = "desktop-host")]
 pub fn spawn_detached_with_env(
     exe: &Path,
     args: &[&OsStr],
@@ -177,6 +194,7 @@ pub fn spawn_detached_with_env(
     spawn_detached_platform(build)
 }
 
+#[cfg(feature = "desktop-host")]
 pub(crate) fn spawn_detached_cmd(mut cmd: Command) -> std::io::Result<()> {
     #[expect(
         clippy::disallowed_methods,
@@ -185,10 +203,10 @@ pub(crate) fn spawn_detached_cmd(mut cmd: Command) -> std::io::Result<()> {
     cmd.spawn().map(drop)
 }
 
-#[cfg(windows)]
+#[cfg(all(windows, feature = "desktop-host"))]
 use crate::platform::process_win32::spawn_detached_platform;
 
-#[cfg(not(windows))]
+#[cfg(all(not(windows), feature = "desktop-host"))]
 fn spawn_detached_platform(build: impl Fn() -> Command) -> std::io::Result<()> {
     spawn_detached_cmd(build())
 }
@@ -207,6 +225,7 @@ pub fn preferred_shell() -> ShellKind {
 }
 
 /// Builds a no-window shell command for `script` using `kind`, rooted at `cwd`.
+#[cfg(feature = "desktop-host")]
 pub fn shell_command(kind: ShellKind, script: &str, cwd: &Path) -> Command {
     const PWSH: &[&str] = &[
         "-NoLogo",
@@ -276,6 +295,7 @@ pub fn decode_clixml(stderr: &str) -> String {
 /// chatty child can never block on a full pipe or grow Bistre's memory without bound.
 pub const MAX_CAPTURE_BYTES: u64 = 8 * 1024 * 1024;
 
+#[cfg(feature = "desktop-host")]
 async fn capture_pipe<R: tokio::io::AsyncRead + Unpin>(
     pipe: Option<R>,
     progress: Option<tokio::sync::mpsc::Sender<Vec<u8>>>,
@@ -308,6 +328,7 @@ async fn capture_pipe<R: tokio::io::AsyncRead + Unpin>(
 
 /// Spawns `cmd`, waits up to `timeout`, and on expiry kills the whole process tree while the root
 /// is still alive (so the tree walk can find every descendant) before reaping it.
+#[cfg(feature = "desktop-host")]
 pub async fn run_bounded(cmd: Command, timeout: Duration) -> BistreResult<Output> {
     run_bounded_with_progress(cmd, timeout, None).await
 }
@@ -315,6 +336,7 @@ pub async fn run_bounded(cmd: Command, timeout: Duration) -> BistreResult<Output
 /// [`run_bounded`], also sending each piece of stdout and stderr to `progress` as it arrives
 /// (a long shell command shows its output while it runs). A slow reader loses progress
 /// copies, never output.
+#[cfg(feature = "desktop-host")]
 pub async fn run_bounded_with_progress(
     cmd: Command,
     timeout: Duration,
@@ -325,6 +347,7 @@ pub async fn run_bounded_with_progress(
 
 /// [`run_bounded_with_progress`], additionally killing the contained process tree immediately
 /// when `cancel` is triggered.
+#[cfg(feature = "desktop-host")]
 pub(crate) async fn run_bounded_cancellable_progress(
     mut cmd: Command,
     timeout: Duration,
@@ -378,7 +401,7 @@ pub(crate) async fn run_bounded_cancellable_progress(
     }
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, feature = "desktop-host"))]
 fn terminate_timed_out_tree(containment: &ChildContainment) {
     let _killed = containment.kill_tree();
 }
@@ -410,6 +433,6 @@ pub fn validate_web_link(url: &str) -> BistreResult<crate::url_parse::Url> {
     ok.then_some(link).ok_or_else(refused)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "desktop-host"))]
 #[path = "process_util_tests.rs"]
 mod tests;

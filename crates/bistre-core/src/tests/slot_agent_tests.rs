@@ -220,8 +220,7 @@ pub(crate) async fn title_generation_disables_reasoning_uses_1024_tokens_and_rej
 
     let recorded = srv.finish().await;
     assert_eq!(recorded.len(), 2);
-    let body: serde_json::Value =
-        serde_json::from_slice(&recorded.first().ok_or("first request")?.body)?;
+    let body: serde_json::Value = recorded.first().ok_or("first request")?.body_json()?;
     assert_eq!(body.get("model"), Some(&serde_json::json!("override-m")));
     assert_eq!(body.get("max_tokens"), Some(&serde_json::json!(1_024)));
     assert!(body.get("reasoning_effort").is_none());

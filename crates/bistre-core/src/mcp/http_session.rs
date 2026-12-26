@@ -320,7 +320,8 @@ impl<'a> McpSession<'a> {
         let bytes =
             read_http_body_bounded(resp, MAX_MCP_HTTP_RESPONSE_BYTES, MCP_CALL_TIMEOUT, cancel)
                 .await?;
-        serde_json::from_slice::<Value>(&bytes).map_err(|_| mcp_err("mcp_json"))
+        let text = std::str::from_utf8(&bytes).map_err(|_| mcp_err("mcp_json"))?;
+        serde_json::from_str::<Value>(text).map_err(|_| mcp_err("mcp_json"))
     }
 
     async fn stream_sse_with_resume(

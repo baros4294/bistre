@@ -221,7 +221,10 @@ impl OtaManifestV2 {
     /// Parses manifest bytes (after their signature verified). Another `format` is
     /// `diag.ota.manifest_unsupported`; anything malformed is `diag.ota.check_failed`.
     pub(crate) fn parse(bytes: &[u8]) -> BistreResult<Self> {
-        let probe: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| {
+        let text = std::str::from_utf8(bytes).map_err(|_| {
+            BistreError::with_detail(DiagnosticKey::OtaCheckFailed, "manifest_json")
+        })?;
+        let probe: serde_json::Value = serde_json::from_str(text).map_err(|_| {
             BistreError::with_detail(DiagnosticKey::OtaCheckFailed, "manifest_json")
         })?;
         let format = probe.get("format").and_then(serde_json::Value::as_u64);

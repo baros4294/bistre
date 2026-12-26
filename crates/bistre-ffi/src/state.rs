@@ -100,9 +100,7 @@ impl ActiveEngine {
                     return serde_json::to_string(&cached)
                         .map_err(|_| BistreError::new(DiagnosticKey::InternalError));
                 }
-                let payload = client.call_raw("health", Value::Null).await?;
-                serde_json::to_string(&payload)
-                    .map_err(|_| BistreError::new(DiagnosticKey::InternalError))
+                client.call_raw_json("health", "null").await
             }
             #[cfg(feature = "in-process-engine")]
             Self::InProcess { client, .. } => {
@@ -144,14 +142,17 @@ impl ActiveEngine {
             }
             #[cfg(feature = "in-process-engine")]
             Self::InProcess { client, .. } => {
-                let params: Value = serde_json::from_str(params_json).map_err(|_| {
-                    BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_params")
-                })?;
-                let mut result =
-                    bistre_core::dispatch_engine_rpc(client.as_ref(), method, params).await?;
-                if crate::api::needs_ui_projection(method) {
-                    crate::api::project_ui_response(method, &mut result);
+                let params: &serde_json::value::RawValue = serde_json::from_str(params_json)
+                    .map_err(|_| {
+                        BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_params")
+                    })?;
+                let raw = bistre_core::dispatch_engine_rpc(client.as_ref(), method, params).await?;
+                if !crate::api::needs_ui_projection(method) {
+                    return Ok(raw.get().to_owned());
                 }
+                let mut result: Value = serde_json::from_str(raw.get())
+                    .map_err(|_| BistreError::new(DiagnosticKey::InternalError))?;
+                crate::api::project_ui_response(method, &mut result);
                 serde_json::to_string(&result)
                     .map_err(|_| BistreError::new(DiagnosticKey::InternalError))
             }

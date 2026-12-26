@@ -12,13 +12,13 @@ test -x "$zipalign_bin"
 test -x "$aapt2_bin"
 test -f "$apk"
 
-max_apk_bytes=$((31 * 1024 * 1024))
-max_so_bytes=9961472
+max_apk_bytes=31981568
+max_so_bytes=9437184
 
 apk_bytes="$(stat -c %s "$apk")"
 echo "APK size (${apk}): ${apk_bytes} bytes"
 if [ "$apk_bytes" -gt "$max_apk_bytes" ]; then
-  echo "ERROR: ${apk} exceeds 31 MiB hard-fail budget (${apk_bytes} bytes)"
+  echo "ERROR: ${apk} exceeds 30.5 MiB hard-fail budget (${apk_bytes} bytes)"
   exit 1
 fi
 
@@ -35,7 +35,7 @@ fi
 so_bytes="$(stat -c %s "$ffi_so")"
 echo "libbistre_ffi.so size (${apk}): ${so_bytes} bytes"
 if [ "$so_bytes" -gt "$max_so_bytes" ]; then
-  echo "ERROR: libbistre_ffi.so exceeds 9.5 MiB hard-fail budget (${so_bytes} bytes)"
+  echo "ERROR: libbistre_ffi.so exceeds 9.0 MiB hard-fail budget (${so_bytes} bytes)"
   exit 1
 fi
 

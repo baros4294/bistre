@@ -18,6 +18,7 @@ pub mod size_check;
 pub mod text_checks;
 pub mod version;
 mod visitor;
+pub mod workflow_checks;
 
 #[cfg(test)]
 mod tests;
@@ -112,10 +113,12 @@ pub fn run_check(repo_root: &Path, staged: bool, with_fmt: bool) -> Result<Vec<F
         text_checks::check_analysis_options_excludes(repo_root, &mut findings);
         doc_checks::check_doc_links(repo_root, &mut findings);
         doc_checks::check_doc_refs(repo_root, &mut findings);
+        workflow_checks::check_workflow_doc_sync(repo_root, &mut findings);
         asset_checks::check_flutter_assets(repo_root, &mut findings);
         check_flutter_test_shards(repo_root, &mut findings);
         orphan_checks::check_orphaned_rust_files(repo_root, &mut findings);
         settings_checks::check_dead_app_settings_fields(repo_root, &mut findings);
+        settings_checks::check_settings_ui_parity(repo_root, &mut findings);
         findings.extend(i18n::check_i18n(repo_root));
     }
 

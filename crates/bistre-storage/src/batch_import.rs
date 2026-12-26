@@ -102,7 +102,7 @@ fn insert_imported_thread(
             .parent_old_id
             .as_deref()
             .and_then(|old| id_map.get(old))
-            .cloned()
+            .copied()
             .into_iter()
             .collect();
         let payload = NodePayload::Message {
@@ -115,16 +115,16 @@ fn insert_imported_thread(
         let (dag_node, payload_json) =
             DagNode::new_with_payload_json(thread_id.clone(), mapped_parent, payload, now)?;
         if !node.old_id.is_empty() {
-            id_map.insert(node.old_id.as_str(), dag_node.id.clone());
+            id_map.insert(node.old_id.as_str(), dag_node.id);
         }
-        last_inserted_id = Some(dag_node.id.clone());
+        last_inserted_id = Some(dag_node.id);
         prepared.push((dag_node, payload_json));
     }
     crate::dag::insert_verified_dag_nodes_batch_in_tx(tx, &prepared)?;
     let head_id = bundle
         .active_head_old_id
         .as_deref()
-        .and_then(|old| id_map.get(old).cloned())
+        .and_then(|old| id_map.get(old).copied())
         .or(last_inserted_id);
     if let Some(head) = head_id {
         crate::dag::upsert_dag_ref_in_tx(
@@ -132,14 +132,14 @@ fn insert_imported_thread(
             &DagRef {
                 thread_id: thread_id.clone(),
                 ref_name: "main".to_owned(),
-                head_node_id: head.clone(),
+                head_node_id: head,
                 updated_at_ms: now,
             },
         )?;
         exec_cached(
             tx,
             "UPDATE threads SET active_head_node_id = ?1, updated_at_ms = ?2 WHERE id = ?3",
-            params![head.as_str(), now, &thread_id],
+            params![head.to_hex().as_str(), now, &thread_id],
         )?;
     }
     Ok(())

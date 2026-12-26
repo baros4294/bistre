@@ -61,6 +61,7 @@ jobs:
       desktop_windows: ${{ steps.plan.outputs.desktop_windows }}
       desktop_os_matrix: ${{ steps.plan.outputs.desktop_os_matrix }}
       android: ${{ steps.plan.outputs.android }}
+      android_perf: ${{ steps.plan.outputs.android_perf }}
       dart_guard: ${{ steps.plan.outputs.dart_guard }}
       rust_full_workspace: ${{ steps.plan.outputs.rust_full_workspace }}
       rust_callgrind: ${{ steps.plan.outputs.rust_callgrind }}
@@ -158,13 +159,14 @@ jobs:
                 echo "desktop_windows=false"
                 echo 'desktop_os_matrix=[]'
                 echo "android=false"
+                echo "android_perf=true"
                 echo "dart_guard=true"
                 echo "rust_full_workspace=true"
                 echo "rust_callgrind=true"
                 echo 'impacted_crates=[]'
                 echo "pr_scoped_dispatch=${pr_scoped_dispatch:-false}"
               } >> "$GITHUB_OUTPUT"
-              printf '{"plan":{"selected_jobs":["guard-and-lint","workflow-security","rust-linux","flutter-test-linux"],"impacted_crates":[],"dart_guard":true,"rust_full_workspace":true,"rust_callgrind":true},"outputs":{"security":"true","packaging":"false","rust_linux":"true","rust_windows":"false","rust_test":"true","ffi_roundtrip":"false","flutter":"true","desktop_linux":"false","desktop_windows":"false","android":"false","dart_guard":"true","rust_full_workspace":"true","rust_callgrind":"true","impacted_crates":"[]"}}\n' > "$plan_json"
+              printf '{"plan":{"selected_jobs":["guard-and-lint","workflow-security","rust-linux","flutter-test-linux"],"impacted_crates":[],"dart_guard":true,"rust_full_workspace":true,"rust_callgrind":true,"android_perf":true},"outputs":{"security":"true","packaging":"false","rust_linux":"true","rust_windows":"false","rust_test":"true","ffi_roundtrip":"false","flutter":"true","desktop_linux":"false","desktop_windows":"false","android":"false","android_perf":"true","dart_guard":"true","rust_full_workspace":"true","rust_callgrind":"true","impacted_crates":"[]"}}\n' > "$plan_json"
               exit 0
             fi
             local fallback_rust_test_matrix='[{"os":"ubuntu-24.04","shard":1,"shards":2,"label":"ubuntu-24.04, shard 1/2"},{"os":"ubuntu-24.04","shard":2,"shards":2,"label":"ubuntu-24.04, shard 2/2"},{"os":"windows-2025","shard":1,"shards":4,"label":"windows-2025, shard 1/4"},{"os":"windows-2025","shard":2,"shards":4,"label":"windows-2025, shard 2/4"},{"os":"windows-2025","shard":3,"shards":4,"label":"windows-2025, shard 3/4"},{"os":"windows-2025","shard":4,"shards":4,"label":"windows-2025, shard 4/4"}]'
@@ -182,13 +184,14 @@ jobs:
               echo "desktop_windows=true"
               echo 'desktop_os_matrix=["ubuntu-24.04","windows-2025"]'
               echo "android=true"
+              echo "android_perf=true"
               echo "dart_guard=true"
               echo "rust_full_workspace=true"
               echo "rust_callgrind=true"
               echo 'impacted_crates=[]'
               echo "pr_scoped_dispatch=false"
             } >> "$GITHUB_OUTPUT"
-            printf '{"plan":{"selected_jobs":["guard-and-lint","workflow-security","packaging-validate","rust-linux","rust-windows","ffi-roundtrip","flutter-test-linux","flutter-desktop-linux","flutter-desktop-windows","android-arm64-16kb"],"impacted_crates":[],"dart_guard":true,"rust_full_workspace":true,"rust_callgrind":true},"outputs":{"security":"true","packaging":"true","rust_linux":"true","rust_windows":"true","rust_test":"true","ffi_roundtrip":"true","flutter":"true","desktop_linux":"true","desktop_windows":"true","android":"true","dart_guard":"true","rust_full_workspace":"true","rust_callgrind":"true","impacted_crates":"[]"}}\n' > "$plan_json"
+            printf '{"plan":{"selected_jobs":["guard-and-lint","workflow-security","packaging-validate","rust-linux","rust-windows","ffi-roundtrip","flutter-test-linux","flutter-desktop-linux","flutter-desktop-windows","android-arm64-16kb"],"impacted_crates":[],"dart_guard":true,"rust_full_workspace":true,"rust_callgrind":true,"android_perf":true},"outputs":{"security":"true","packaging":"true","rust_linux":"true","rust_windows":"true","rust_test":"true","ffi_roundtrip":"true","flutter":"true","desktop_linux":"true","desktop_windows":"true","android":"true","android_perf":"true","dart_guard":"true","rust_full_workspace":"true","rust_callgrind":"true","impacted_crates":"[]"}}\n' > "$plan_json"
             exit 0
           }
           if [ "${INPUT_FULL:-false}" = "true" ]; then
@@ -1509,7 +1512,8 @@ jobs:
                 RUSTFLAGS="${RUSTFLAGS} -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs" \
                   cargo build --locked --profile release-daemon -p bistre-daemon
               else
-                CFLAGS="/O1 ${CFLAGS:-}" \
+                CFLAGS="/O1 /Gy /Gw ${CFLAGS:-}" \
+                RUSTFLAGS="${RUSTFLAGS} -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
                   cargo build --locked --profile release-daemon -p bistre-daemon
               fi
               mkdir -p target/release
@@ -1521,7 +1525,9 @@ jobs:
                 cp -f target/release-ffi/libbistre_ffi.so target/release/libbistre_ffi.so
               else
                 cp -f target/release-daemon/bistre-daemon.exe target/release/bistre-daemon.exe
-                cargo build --locked --profile release-ffi -p bistre-ffi
+                CFLAGS="/O1 /Gy /Gw ${CFLAGS:-}" \
+                RUSTFLAGS="${RUSTFLAGS} -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
+                  cargo build --locked --profile release-ffi -p bistre-ffi
                 cp -f target/release-ffi/bistre_ffi.dll target/release/bistre_ffi.dll
               fi
             fi
@@ -1539,9 +1545,9 @@ jobs:
             set -euo pipefail
             cd apps/bistre_app
             if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-              flutter build linux --release --no-pub
+              flutter build linux --release --no-pub --split-debug-info=build/debug-info
             else
-              flutter build windows --release --no-pub
+              flutter build windows --release --no-pub --split-debug-info=build/debug-info
             fi
           ) >"$flutter_log" 2>&1 &
           pid_flutter=$!
@@ -2088,7 +2094,9 @@ jobs:
   android-emulator-perf:
     name: Android x86_64 Emulator Perf
     needs: [plan]
-    if: needs.plan.outputs.android == 'true' && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    if: >-
+      (needs.plan.outputs.android_perf == 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))) ||
+      ((needs.plan.outputs.android == 'true' || needs.plan.outputs.android_perf == 'true') && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -2209,8 +2217,21 @@ jobs:
             tail -n 60 "$emu_prep_log" > "$fail_log"
             exit "$rc_emu_prep"
           fi
+      - name: Restore Android perf main_best baseline cache
+        id: android-perf-baseline-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/bistre-ci/android-perf-baseline.json
+          key: android-perf-baseline-v1-${{ github.sha }}
+          restore-keys: |
+            android-perf-baseline-v1-
       - name: Measure Android cold start and TOTAL PSS on headless x86_64 emulator
+        id: android-perf-measure
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_SCOPED_DISPATCH: ${{ needs.plan.outputs.pr_scoped_dispatch }}
+          GITHUB_REF_NAME_FULL: ${{ github.ref }}
         run: |
           set -euo pipefail
           ci_dir="${RUNNER_TEMP}/bistre-ci"
@@ -2218,14 +2239,39 @@ jobs:
           gates_tsv="${ci_dir}/gates.tsv"
           fail_log="${ci_dir}/failure.log"
           perf_log="${ci_dir}/android-perf.log"
+          perf_json="${ci_dir}/android-perf.json"
+          baseline_json="${ci_dir}/android-perf-baseline.json"
           : > "$perf_log"
+          is_pr_mode="false"
+          if [ "$EVENT_NAME" = "pull_request" ] || [ "${PR_SCOPED_DISPATCH:-false}" = "true" ]; then
+            is_pr_mode="true"
+          fi
+          perf_mode="strict"
+          update_baseline=""
+          if [ "$is_pr_mode" = "true" ]; then
+            perf_mode="pr_ratchet"
+          elif [ "${GITHUB_REF_NAME_FULL:-}" = "refs/heads/main" ]; then
+            update_baseline="$baseline_json"
+          fi
           t0="$(date +%s)"
-          echo "::group::Boot x86_64 Android emulator and run perf probe"
+          echo "::group::Boot x86_64 Android emulator and run perf probe (${perf_mode})"
           set +e
+          ANDROID_PERF_MODE="$perf_mode" \
+          ANDROID_PERF_RUNS="5" \
+          ANDROID_COLD_START_HARD_FAIL_MS="1250" \
+          ANDROID_PERF_BASELINE_FILE="$baseline_json" \
+          ANDROID_PERF_UPDATE_BASELINE_FILE="$update_baseline" \
+          ANDROID_PERF_JSON_OUT="$perf_json" \
+          ANDROID_PERF_SUMMARY_OUT="$GITHUB_STEP_SUMMARY" \
           bash .github/scripts/run-android-emulator-perf.sh "${ci_dir}/app-x86_64-release.apk" 2>&1 | tee "$perf_log"
           rc="${PIPESTATUS[0]}"
           set -e
           echo "::endgroup::"
+          if [ -n "$update_baseline" ] && [ -s "$baseline_json" ]; then
+            echo "baseline_updated=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "baseline_updated=false" >> "$GITHUB_OUTPUT"
+          fi
           t1="$(date +%s)"
           dur=$((t1 - t0))
           if [ "$rc" -eq 0 ]; then
@@ -2235,12 +2281,20 @@ jobs:
             tail -n 60 "$perf_log" > "$fail_log"
             exit "$rc"
           fi
+      - name: Save Android perf main_best baseline cache on main
+        if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.android-perf-baseline-cache.outputs.cache-hit != 'true' && steps.android-perf-measure.outputs.baseline_updated == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/bistre-ci/android-perf-baseline.json
+          key: android-perf-baseline-v1-${{ github.sha }}
       - name: Upload Android emulator perf measurements
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: android-perf-measurements
-          path: ${{ runner.temp }}/bistre-ci/android-perf.log
+          path: |
+            ${{ runner.temp }}/bistre-ci/android-perf.log
+            ${{ runner.temp }}/bistre-ci/android-perf.json
           if-no-files-found: ignore
           retention-days: 14
 
@@ -2551,7 +2605,7 @@ jobs:
       PLAN_FLUTTER: ${{ needs.plan.outputs.flutter }}
       PLAN_DESKTOP: ${{ (needs.plan.outputs.desktop_linux == 'true' || needs.plan.outputs.desktop_windows == 'true') && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
       PLAN_ANDROID: ${{ needs.plan.outputs.android == 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true' || github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
-      PLAN_ANDROID_PERF: ${{ needs.plan.outputs.android == 'true' && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
+      PLAN_ANDROID_PERF: ${{ (needs.plan.outputs.android_perf == 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))) || ((needs.plan.outputs.android == 'true' || needs.plan.outputs.android_perf == 'true') && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))) }}
       RES_GUARD: ${{ needs.guard-and-lint.result }}
       RES_DART_LINT: ${{ needs.dart-lint.result }}
       RES_WORKFLOW_SECURITY: ${{ needs.workflow-security.result }}

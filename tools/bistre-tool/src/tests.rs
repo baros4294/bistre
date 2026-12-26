@@ -739,8 +739,62 @@ fn size_check_enforces_budgets_and_fails_on_oversized_artifacts() -> Result<(), 
         report
             .measurements
             .iter()
-            .all(|m| m.status == SizeStatus::Ok)
+            .all(|m| m.status == SizeStatus::Ok && m.top_files.is_empty())
     );
+    Ok(())
+}
+
+#[test]
+fn size_check_formats_top_files_breakdown_on_bundle_failure() -> Result<(), String> {
+    use crate::size_check::{
+        DESKTOP_BUNDLE_BUDGET_BYTES, DESKTOP_BUNDLE_HARD_FAIL_BYTES, FileSizeEntry,
+        SizeMeasurement, SizeReport, SizeStatus, TargetPlatform, format_size_report,
+        top_directory_files,
+    };
+
+    assert_eq!(DESKTOP_BUNDLE_BUDGET_BYTES, 33 * 1024 * 1024);
+    assert_eq!(DESKTOP_BUNDLE_HARD_FAIL_BYTES, 38 * 1024 * 1024);
+
+    let root = crate::io_util::create_scratch_dir("bistre_tool_top_files_test")?;
+    crate::io_util::write_string(&root.join("data/app.so"), &"a".repeat(4096))?;
+    crate::io_util::write_string(&root.join("flutter_windows.dll"), &"b".repeat(8192))?;
+    crate::io_util::write_string(&root.join("bistre_app.exe"), &"c".repeat(1024))?;
+    crate::io_util::write_string(&root.join("data/tiny.txt"), "x")?;
+    let top = top_directory_files(&root, 2)?;
+    let _ = std::fs::remove_dir_all(&root);
+
+    assert_eq!(
+        top,
+        vec![
+            FileSizeEntry {
+                path: "flutter_windows.dll".to_owned(),
+                bytes: 8192,
+            },
+            FileSizeEntry {
+                path: "data/app.so".to_owned(),
+                bytes: 4096,
+            },
+        ]
+    );
+
+    let report = SizeReport {
+        platform: TargetPlatform::Windows,
+        measurements: vec![SizeMeasurement {
+            name: "release_bundle_windows".to_owned(),
+            path: "apps/bistre_app/build/windows/x64/runner/Release".to_owned(),
+            bytes: DESKTOP_BUNDLE_HARD_FAIL_BYTES + 1024,
+            budget_bytes: DESKTOP_BUNDLE_BUDGET_BYTES,
+            hard_fail_bytes: DESKTOP_BUNDLE_HARD_FAIL_BYTES,
+            status: SizeStatus::Fail,
+            top_files: top,
+        }],
+        failures: 1,
+    };
+    let formatted = format_size_report(&report);
+    assert!(formatted.contains("top 2 files in apps/bistre_app/build/windows/x64/runner/Release:"));
+    assert!(formatted.contains("flutter_windows.dll"));
+    assert!(formatted.contains("data/app.so"));
+    assert!(formatted.contains("size-check: FAIL (1 budget violation(s))"));
     Ok(())
 }
 
@@ -1938,10 +1992,10 @@ fn text_checks_bans_vague_approximation_phrasing_and_em_dashes_in_docs() {
     for path in [
         "SOUL.md",
         "AGENTS.md",
-        "README.md",
-        "CONTRIBUTING.md",
         "docs/ARCHITECTURE.md",
         ".agents/skills/plan/SKILL.md",
+        ".github/PULL_REQUEST_TEMPLATE.md",
+        ".github/PULL_REQUEST_TEMPLATE/feature.md",
     ] {
         let mut findings = Vec::new();
         crate::text_checks::scan_text_file(path, &doc, &mut findings);
@@ -1956,16 +2010,34 @@ fn text_checks_bans_vague_approximation_phrasing_and_em_dashes_in_docs() {
             "unexpected no-buzzword-phrasing lines in {path}: {findings:?}"
         );
         assert!(
-            findings.iter().any(|f| f.rule == "no-buzzword-phrasing"
-                && f.fix_hint.contains("SOUL.md")
-                && f.fix_hint.contains("AGENTS.md")),
-            "expected no-buzzword-phrasing fix hint to point to SOUL.md/AGENTS.md: {findings:?}"
+            findings
+                .iter()
+                .all(|f| f.rule != "no-buzzword-phrasing" || f.fix_hint.contains("SOUL.md")),
+            "expected no-buzzword-phrasing fix hint to point to SOUL.md: {findings:?}"
         );
         assert!(
             findings
                 .iter()
                 .any(|f| f.rule == "no-em-dash" && f.line == 7 && f.fix_hint.contains("SOUL.md")),
             "expected no-em-dash on line 7 with SOUL.md pointer in {path}: {findings:?}"
+        );
+    }
+
+    for out_of_scope in [
+        "README.md",
+        "CONTRIBUTING.md",
+        "crates/bistre-core/src/lib.rs",
+        "apps/bistre_app/lib/main.dart",
+    ] {
+        let mut findings = Vec::new();
+        crate::text_checks::scan_text_file(out_of_scope, &doc, &mut findings);
+        assert!(
+            !findings.iter().any(|f| f.rule == "no-buzzword-phrasing"),
+            "out-of-scope file {out_of_scope} must not trigger no-buzzword-phrasing: {findings:?}"
+        );
+        assert!(
+            findings.iter().any(|f| f.rule == "no-em-dash"),
+            "out-of-scope file {out_of_scope} should still check em dashes: {findings:?}"
         );
     }
 
@@ -2046,5 +2118,167 @@ fn doc_checks_flag_retired_legacy_refs_and_agents_md_budget() -> Result<(), Stri
     assert!(findings.iter().any(|f| {
         f.file == "AGENTS.md" && f.rule == "agents-md-budget" && f.fix_hint.contains("docs/*.md")
     }));
+    Ok(())
+}
+
+#[test]
+fn workflow_doc_sync_flags_non_pr_jobs_in_pull_request_sections() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_workflow_doc_sync_test")?;
+    std::fs::create_dir_all(root.join(".github/workflows")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
+
+    crate::io_util::write_string(
+        &root.join(".github/workflows/ci.yml"),
+        concat!(
+            "name: CI\n",
+            "on:\n",
+            "  push:\n",
+            "    branches: [\"main\"]\n",
+            "  pull_request:\n",
+            "    branches: [\"main\"]\n",
+            "  schedule:\n",
+            "    - cron: \"0 4 * * *\"\n",
+            "jobs:\n",
+            "  guard-and-lint:\n",
+            "    name: Guard & Static Analysis\n",
+            "  workflow-security:\n",
+            "    name: Workflow & CI Script Checks\n",
+            "    if: needs.plan.outputs.security == 'true' || github.ref == 'refs/heads/main'\n",
+            "  packaging-validate:\n",
+            "    name: Packaging Validation\n",
+            "    if: needs.plan.outputs.packaging == 'true' && github.event_name != 'pull_request'\n",
+            "  flutter-desktop:\n",
+            "    name: Desktop Release & Perf (${{ matrix.os }})\n",
+            "    if: needs.plan.outputs.desktop == 'true' && (github.event_name == 'schedule' || github.event_name == 'merge_group')\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join(".github/workflows/codeql.yml"),
+        concat!(
+            "name: CodeQL\n",
+            "on:\n",
+            "  push:\n",
+            "    branches: [\"main\"]\n",
+            "  schedule:\n",
+            "    - cron: \"0 3 * * 1\"\n",
+            "jobs:\n",
+            "  analyze:\n",
+            "    name: CodeQL\n",
+        ),
+    )?;
+
+    // Negative case: main-only and nightly-only jobs listed under Pull requests.
+    crate::io_util::write_string(
+        &root.join("docs/CI_AND_RELEASE.md"),
+        concat!(
+            "# CI\n\n",
+            "## CI Tiers\n\n",
+            "1. **Pull requests (fast Linux gates)**: `guard-and-lint`, `workflow-security`, `packaging-validate`, `flutter-desktop`, CodeQL, and Mutation Testing.\n",
+            "2. **Push to `main`**: adds `packaging-validate` and CodeQL.\n",
+            "3. **Nightly schedule**: adds `flutter-desktop` and Mutation Testing.\n",
+        ),
+    )?;
+
+    let mut bad_findings = Vec::new();
+    crate::workflow_checks::check_workflow_doc_sync(&root, &mut bad_findings);
+
+    let rules: Vec<&str> = bad_findings.iter().map(|f| f.rule.as_str()).collect();
+    assert!(
+        rules.iter().all(|&r| r == "workflow-doc-sync"),
+        "unexpected rules: {bad_findings:?}"
+    );
+    assert!(
+        bad_findings.iter().all(|f| f.line == 5),
+        "only the Pull requests line should fail, got: {bad_findings:?}"
+    );
+    for expected in [
+        "packaging-validate",
+        "flutter-desktop",
+        "codeql",
+        "mutation testing",
+    ] {
+        assert!(
+            bad_findings
+                .iter()
+                .any(|f| f.message.to_ascii_lowercase().contains(expected)),
+            "expected workflow-doc-sync finding for `{expected}`, got: {bad_findings:?}"
+        );
+    }
+
+    // Positive case: PR tier lists only PR jobs; main/nightly tiers list non-PR jobs.
+    crate::io_util::write_string(
+        &root.join("docs/CI_AND_RELEASE.md"),
+        concat!(
+            "# CI\n\n",
+            "## CI Tiers\n\n",
+            "1. **Pull requests (fast Linux gates)**: `guard-and-lint` and `workflow-security`.\n",
+            "2. **Push to `main`**: adds `packaging-validate` and CodeQL.\n",
+            "3. **Nightly schedule**: adds `flutter-desktop` and Mutation Testing.\n",
+        ),
+    )?;
+
+    let mut ok_findings = Vec::new();
+    crate::workflow_checks::check_workflow_doc_sync(&root, &mut ok_findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+    assert!(
+        ok_findings.is_empty(),
+        "expected clean docs/CI_AND_RELEASE.md to pass workflow-doc-sync, got: {ok_findings:?}"
+    );
+    assert!(!crate::workflow_checks::expr_allows_pull_request(
+        "${{ github.event_name == 'push' }}"
+    ));
+    assert!(!crate::workflow_checks::expr_allows_pull_request(
+        "'refs/heads/main' == github.ref"
+    ));
+    assert!(!crate::workflow_checks::expr_allows_pull_request(
+        "!(github.event_name == 'pull_request')"
+    ));
+    assert!(!crate::workflow_checks::expr_allows_pull_request(
+        "github.event_name == 'schedule'"
+    ));
+    assert!(crate::workflow_checks::expr_allows_pull_request(
+        "${{ github.event_name == 'pull_request' || github.event_name == 'push' }}"
+    ));
+    Ok(())
+}
+
+#[test]
+fn settings_ui_parity_requires_explicit_classification_on_every_field() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_settings_ui_parity_test")?;
+    crate::io_util::write_string(
+        &root.join("crates/bistre-protocol/src/settings.rs"),
+        concat!(
+            "pub struct AppSettings {\n",
+            "    #[setting(ui_key = \"appearance.theme\")]\n",
+            "    pub theme: String,\n",
+            "    #[setting(internal = \"Window geometry persisted automatically\")]\n",
+            "    pub window_bounds_json: String,\n",
+            "    pub unannotated_field: bool,\n",
+            "    #[setting(ui_key = \"\")]\n",
+            "    pub empty_ui_key: String,\n",
+            "    #[setting(ui_key = \"a.b\", internal = \"conflict\")]\n",
+            "    pub both_classified: bool,\n",
+            "}\n",
+        ),
+    )?;
+
+    let mut findings = Vec::new();
+    crate::settings_checks::check_settings_ui_parity(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(findings.len(), 3, "expected 3 findings, got: {findings:?}");
+    assert!(findings.iter().all(|f| f.rule == "settings-ui-parity"));
+    assert!(findings.iter().all(|f| f.fix_hint.contains("AGENTS.md")));
+    for bad in ["unannotated_field", "empty_ui_key", "both_classified"] {
+        assert!(
+            findings.iter().any(|f| f.message.contains(bad)),
+            "expected finding for `{bad}`, got: {findings:?}"
+        );
+    }
+    assert!(
+        !findings
+            .iter()
+            .any(|f| f.message.contains("theme") || f.message.contains("window_bounds_json"))
+    );
     Ok(())
 }

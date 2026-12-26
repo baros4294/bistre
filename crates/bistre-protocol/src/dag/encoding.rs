@@ -213,7 +213,8 @@ fn hash_node_id(
     let parent_count = u64::try_from(parents.len()).unwrap_or(u64::MAX);
     hasher.update(&parent_count.to_le_bytes());
     for parent in parents {
-        hash_len_prefixed(&mut hasher, parent.as_str().as_bytes());
+        let hex = parent.to_hex();
+        hash_len_prefixed(&mut hasher, hex.as_bytes());
     }
     hash_len_prefixed(&mut hasher, canonical_payload);
     NodeId::from_hash(hasher.finalize())

@@ -30,13 +30,14 @@ pub(crate) fn file_size_bytes(path: &Path) -> Result<u64, String> {
     Ok(meta.len())
 }
 
-pub(crate) fn dir_size_bytes(path: &Path) -> Result<u64, String> {
+pub(crate) fn dir_file_sizes(path: &Path) -> Result<(u64, Vec<(String, u64)>), String> {
     let meta = fs::metadata(path)
         .map_err(|err| format!("missing or unreadable directory {}: {err}", path.display()))?;
     if !meta.is_dir() {
         return Err(format!("expected directory at {}", path.display()));
     }
     let mut total = 0_u64;
+    let mut files = Vec::new();
     let mut stack = vec![path.to_path_buf()];
     while let Some(dir) = stack.pop() {
         let entries = fs::read_dir(&dir)
@@ -50,11 +51,17 @@ pub(crate) fn dir_size_bytes(path: &Path) -> Result<u64, String> {
             if entry_meta.is_dir() {
                 stack.push(entry_path);
             } else if entry_meta.is_file() {
-                total = total.saturating_add(entry_meta.len());
+                let len = entry_meta.len();
+                total = total.saturating_add(len);
+                let rel = match entry_path.strip_prefix(path) {
+                    Ok(stripped) => stripped.to_string_lossy().replace('\\', "/"),
+                    Err(_) => entry_path.to_string_lossy().replace('\\', "/"),
+                };
+                files.push((rel, len));
             }
         }
     }
-    Ok(total)
+    Ok((total, files))
 }
 
 pub(crate) fn read_string_opt(path: &Path) -> Option<String> {

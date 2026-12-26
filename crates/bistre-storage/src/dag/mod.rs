@@ -58,7 +58,8 @@ pub(crate) fn insert_dag_node_in_tx(tx: &Transaction<'_>, node: &DagNode) -> Bis
             "dag_node_id_mismatch",
         ));
     }
-    if node_exists_on(tx, &node.thread_id, node.id.as_str())? {
+    let id_hex = node.id.to_hex();
+    if node_exists_on(tx, &node.thread_id, id_hex.as_str())? {
         return Ok(false);
     }
     if node.parents.len() > 1 {
@@ -78,9 +79,10 @@ pub(crate) fn insert_dag_node_in_tx(tx: &Transaction<'_>, node: &DagNode) -> Bis
         ));
     }
     for parent in &node.parents {
-        if !node_exists_on(tx, &node.thread_id, parent.as_str())? {
+        let p_hex = parent.to_hex();
+        if !node_exists_on(tx, &node.thread_id, p_hex.as_str())? {
             let exists_sql = "SELECT EXISTS(SELECT 1 FROM nodes WHERE id = ?1)";
-            let other = query_exists(tx, exists_sql, parent.as_str())?;
+            let other = query_exists(tx, exists_sql, p_hex.as_str())?;
             return Err(if other {
                 BistreError::new(DiagnosticKey::StorageParentThreadMismatch)
             } else {
@@ -88,15 +90,15 @@ pub(crate) fn insert_dag_node_in_tx(tx: &Transaction<'_>, node: &DagNode) -> Bis
             });
         }
     }
-    let primary_parent = node.parents.first().map(NodeId::as_str);
+    let primary_parent = node.parents.first().map(NodeId::to_hex);
     let (role, content, provider_meta_json) = extract_node_columns(&node.payload);
     exec_cached(
         tx,
         INSERT_NODE_SQL,
         params![
-            node.id.as_str(),
+            id_hex.as_str(),
             &node.thread_id,
-            primary_parent,
+            primary_parent.as_deref(),
             node.kind.as_str(),
             role,
             content,
@@ -113,7 +115,12 @@ pub(crate) fn insert_dag_node_in_tx(tx: &Transaction<'_>, node: &DagNode) -> Bis
         exec_cached(
             tx,
             INSERT_DAG_EDGE_SQL,
-            params![&node.thread_id, node.id.as_str(), parent.as_str(), ord],
+            params![
+                &node.thread_id,
+                id_hex.as_str(),
+                parent.to_hex().as_str(),
+                ord
+            ],
         )?;
     }
     Ok(true)
@@ -165,13 +172,14 @@ fn insert_nodes_chunk(
         .map_err(crate::durability::map_sqlite_err)?;
     let mut idx = 1_usize;
     for (node, payload_json) in chunk {
-        let primary_parent = node.parents.first().map(NodeId::as_str);
+        let id_hex = node.id.to_hex();
+        let primary_parent = node.parents.first().map(NodeId::to_hex);
         let (role, content, provider_meta_json) = extract_node_columns(&node.payload);
-        stmt.raw_bind_parameter(idx, node.id.as_str())
+        stmt.raw_bind_parameter(idx, id_hex.as_str())
             .map_err(crate::durability::map_sqlite_err)?;
         stmt.raw_bind_parameter(idx + 1, node.thread_id.as_str())
             .map_err(crate::durability::map_sqlite_err)?;
-        stmt.raw_bind_parameter(idx + 2, primary_parent)
+        stmt.raw_bind_parameter(idx + 2, primary_parent.as_deref())
             .map_err(crate::durability::map_sqlite_err)?;
         stmt.raw_bind_parameter(idx + 3, node.kind.as_str())
             .map_err(crate::durability::map_sqlite_err)?;
@@ -199,7 +207,10 @@ fn insert_nodes_chunk(
     Ok(())
 }
 
-fn insert_edges_chunk(tx: &Transaction<'_>, chunk: &[(&str, &str, &str, i64)]) -> BistreResult<()> {
+fn insert_edges_chunk(
+    tx: &Transaction<'_>,
+    chunk: &[(&str, NodeId, NodeId, i64)],
+) -> BistreResult<()> {
     let sql = build_multi_values_sql(
         "INSERT INTO dag_edges (thread_id, child_id, parent_id, ord) VALUES ",
         4,
@@ -211,11 +222,13 @@ fn insert_edges_chunk(tx: &Transaction<'_>, chunk: &[(&str, &str, &str, i64)]) -
         .map_err(crate::durability::map_sqlite_err)?;
     let mut idx = 1_usize;
     for &(thread_id, child_id, parent_id, ord) in chunk {
+        let child_hex = child_id.to_hex();
+        let parent_hex = parent_id.to_hex();
         stmt.raw_bind_parameter(idx, thread_id)
             .map_err(crate::durability::map_sqlite_err)?;
-        stmt.raw_bind_parameter(idx + 1, child_id)
+        stmt.raw_bind_parameter(idx + 1, child_hex.as_str())
             .map_err(crate::durability::map_sqlite_err)?;
-        stmt.raw_bind_parameter(idx + 2, parent_id)
+        stmt.raw_bind_parameter(idx + 2, parent_hex.as_str())
             .map_err(crate::durability::map_sqlite_err)?;
         stmt.raw_bind_parameter(idx + 3, ord)
             .map_err(crate::durability::map_sqlite_err)?;
@@ -269,16 +282,11 @@ pub(crate) fn insert_verified_dag_nodes_batch_in_tx(
         insert_nodes_chunk(tx, chunk, cjk_active, &mut rowids)?;
     }
 
-    let mut edges: Vec<(&str, &str, &str, i64)> = Vec::with_capacity(nodes.len());
+    let mut edges: Vec<(&str, NodeId, NodeId, i64)> = Vec::with_capacity(nodes.len());
     for (node, _) in nodes {
-        for (idx, parent) in node.parents.iter().enumerate() {
+        for (idx, &parent) in node.parents.iter().enumerate() {
             let ord = i64::try_from(idx).unwrap_or(i64::MAX);
-            edges.push((
-                node.thread_id.as_str(),
-                node.id.as_str(),
-                parent.as_str(),
-                ord,
-            ));
+            edges.push((node.thread_id.as_str(), node.id, parent, ord));
         }
     }
     for chunk in edges.chunks(EDGE_BATCH_CHUNK) {
@@ -318,7 +326,7 @@ pub(crate) fn upsert_dag_ref_in_tx(tx: &Transaction<'_>, dag_ref: &DagRef) -> Bi
         params![
             &dag_ref.thread_id,
             name,
-            dag_ref.head_node_id.as_str(),
+            dag_ref.head_node_id.to_hex().as_str(),
             dag_ref.updated_at_ms
         ],
     )?;
@@ -467,10 +475,11 @@ fn walk_dag_branch_on(
     head_id: &NodeId,
 ) -> BistreResult<Vec<DagNode>> {
     let probe_depth = crate::MAX_BRANCH_DEPTH;
+    let head_hex = head_id.to_hex();
     let rows = query_all(
         conn,
         WALK_DAG_BRANCH_SQL,
-        params![thread_id, head_id.as_str(), probe_depth],
+        params![thread_id, head_hex.as_str(), probe_depth],
         map_raw_node_row,
     )?;
     if rows.is_empty() {
@@ -485,7 +494,7 @@ fn walk_dag_branch_on(
     let edge_rows = query_all(
         conn,
         WALK_DAG_BRANCH_EDGES_SQL,
-        params![thread_id, head_id.as_str(), probe_depth],
+        params![thread_id, head_hex.as_str(), probe_depth],
         |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
     )?;
     let mut edges: HashMap<String, Vec<NodeId>> = HashMap::with_capacity(rows.len());
@@ -523,17 +532,18 @@ impl StorageHandle {
     pub fn get_dag_node(&self, thread_id: &str, id: &NodeId) -> BistreResult<Option<DagNode>> {
         let conn = self.open_reader()?;
         let sql = format!("{SELECT_DAG_NODE} WHERE thread_id = ?1 AND id = ?2");
+        let id_hex = id.to_hex();
         let Some(row) = query_opt(
             &conn,
             &sql,
-            params![thread_id, id.as_str()],
+            params![thread_id, id_hex.as_str()],
             map_raw_node_row,
         )?
         else {
             return Ok(None);
         };
         let edge_sql = "SELECT parent_id FROM dag_edges WHERE thread_id = ?1 AND child_id = ?2 ORDER BY ord ASC";
-        let parents = query_all(&conn, edge_sql, params![thread_id, id.as_str()], |r| {
+        let parents = query_all(&conn, edge_sql, params![thread_id, id_hex.as_str()], |r| {
             r.get::<_, String>(0)
         })?
         .into_iter()
@@ -615,13 +625,13 @@ impl StorageHandle {
             for node in std::iter::once(&fold).chain(&tail) {
                 insert_dag_node_in_tx(tx, node)?;
             }
-            let head_id = tail.last().unwrap_or(&fold).id.clone();
+            let head_id = tail.last().unwrap_or(&fold).id;
             mutations::remap_fold_tail_side_tables_in_tx(tx, &fold.thread_id, &remap)?;
             if let Some(ref ref_name) = rname {
                 let dag_ref = DagRef {
                     thread_id: fold.thread_id.clone(),
                     ref_name: ref_name.clone(),
-                    head_node_id: head_id.clone(),
+                    head_node_id: head_id,
                     updated_at_ms: fold.created_at_ms,
                 };
                 upsert_dag_ref_in_tx(tx, &dag_ref)?;

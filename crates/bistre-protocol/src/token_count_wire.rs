@@ -211,7 +211,7 @@ fn hash_canonical_json(hasher: &mut blake3::Hasher, val: &Value) {
         }
         Value::Object(map) => {
             let mut entries: Vec<(&String, &Value)> = map.iter().collect();
-            entries.sort_by(|a, b| a.0.cmp(b.0));
+            entries.sort_unstable_by(cmp_str_key_value_ref);
             hasher.update(b"O");
             hasher.update(&(entries.len() as u64).to_le_bytes());
             for (k, v) in entries {
@@ -221,6 +221,13 @@ fn hash_canonical_json(hasher: &mut blake3::Hasher, val: &Value) {
             }
         }
     }
+}
+
+/// Shared non-generic comparator for sorting `(&String, &Value)` pairs by key without
+/// duplicating closure-monomorphized sort implementations across crates.
+#[must_use]
+pub fn cmp_str_key_value_ref(a: &(&String, &Value), b: &(&String, &Value)) -> std::cmp::Ordering {
+    a.0.cmp(b.0)
 }
 
 #[derive(Debug, Clone, Copy)]

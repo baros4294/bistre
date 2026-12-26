@@ -1,6 +1,8 @@
 //! The engine calls for agent runs, tools, MCP, memory, skills, and schedules
 //! (split out of `engine_impl.rs`; `EngineClient` delegates to them).
 
+#[cfg(feature = "desktop-host")]
+use crate::cron;
 use crate::engine_runs::{execute_durable_stream_loop, utc_day_start_unix_ms, utc_now_unix_ms};
 use crate::events::{emit, emit_logged};
 use crate::off_worker::{in_place, off_worker};
@@ -8,7 +10,7 @@ use crate::{
     AgentRunRecord, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord, CursorEventRecord,
     EngineEvent, InProcessEngine, MemoryEntryRecord, NodeRecord, Path, PowerGuardStatus,
     RunStepRecord, SteeringLane, SteeringMessage, SystemPowerEvent, ThreadSummary, Uuid, agent,
-    broadcast, cron, hooks, mcp, skills,
+    broadcast, hooks, mcp, skills,
 };
 use bistre_protocol::lock_or_recover;
 
@@ -54,8 +56,8 @@ impl InProcessEngine {
         self.set_context_start_pin(thread_id: String, node_id: Option<String>) -> Option<String> => { let key = format!("thread_context_start:{thread_id}"); if let Some(id) = node_id.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()) { self.storage.set_kv_meta(key, id.clone())?; Ok(Some(id)) } else { self.storage.delete_kv_meta(key)?; Ok(None) } };
         self.upsert_memory_entry(id: Option<String>, scope: String, scope_id: String, key: String, content: String, pinned: bool) -> MemoryEntryRecord => self.storage.upsert_memory_entry(id, scope, scope_id, key, content, None, pinned);
         self.list_thread_grounding(thread_id: String) -> Vec<crate::engine_grounding::NodeGrounding> => self.list_thread_grounding_inner(thread_id).await;
-        self.upsert_cron_job(job: CronJobRecord) -> CronJobRecord => { let mut job = job; if job.next_run_ms <= 0 { job.next_run_ms = cron::compute_next_run_unix_ms(&job.schedule_expr, utc_now_unix_ms())?; } let saved = self.storage.upsert_cron_job(job)?; cron::notify_cron_scheduler(); Ok(saved) };
-        self.delete_cron_job(job_id: String) -> () => { self.storage.delete_cron_job(job_id)?; cron::notify_cron_scheduler(); Ok(()) };
+        self.upsert_cron_job(job: CronJobRecord) -> CronJobRecord => upsert_cron_job_impl(&self.storage, job);
+        self.delete_cron_job(job_id: String) -> () => delete_cron_job_impl(&self.storage, job_id);
         self.set_mcp_token(server_id: String, token: String) -> () => { let (s, v, t) = (std::sync::Arc::clone(&self.storage), std::sync::Arc::clone(&self.vault), self.mcp_http.clone()); crate::off_worker::blocking(move || mcp::mcp_engine::rotate_mcp_token(&s, &v, &t, &server_id, &token)).await };
         self.has_mcp_token(server_id: String) -> bool => { let v = std::sync::Arc::clone(&self.vault); crate::off_worker::blocking(move || v.contains(&mcp::bearer_vault_key(&server_id))).await };
         self.set_mcp_env_var(server_id: String, key: String, value: String) -> Vec<String> => { let (s, v) = (std::sync::Arc::clone(&self.storage), std::sync::Arc::clone(&self.vault)); crate::off_worker::blocking(move || mcp::mcp_engine::set_mcp_env_var(&s, &v, &server_id, &key, &value)).await };
@@ -66,6 +68,11 @@ impl InProcessEngine {
         self.notify_power_event(event: SystemPowerEvent) -> u32 => self.notify_power_event_inner(event).await;
         self.context_breakdown(thread_id: String, leaf_node_id: String, draft: String) -> crate::ContextBreakdown => self.context_breakdown_inner(thread_id, leaf_node_id, draft).await;
         self.prune_thread_context(thread_id: String, keep_recent_turns: u32, target_tokens: Option<u64>) -> crate::PruneThreadContextResult => { let prices = self.pricing.snapshot(); let dir = self.data_dir.clone(); off_worker(&self.storage, move |s| { let rates = |m: &str| prices.lookup(&crate::registry::CatalogScope::ANY, m); crate::context_prune::prune_thread_context(s, Some(&dir), &thread_id, keep_recent_turns, target_tokens, &rates) }).await };
+    }
+
+    #[cfg(not(feature = "desktop-host"))]
+    pub fn start_scheduled_run(&self, _job: CronJobRecord) -> BoxFuture<'_, BistreResult<String>> {
+        Box::pin(async { Err(crate::tool_spill::err_invalid("cron_unavailable")) })
     }
 
     pub(crate) fn emit_steering_queue_changed(
@@ -274,12 +281,27 @@ impl InProcessEngine {
             wake.notify_one();
         }
         let mut runs = std::mem::take(&mut *lock_or_recover(&self.run_tasks, "run_tasks"));
-        let grace = stdio_grace.unwrap_or(crate::mcp_stdio::STDIO_SHUTDOWN_GRACE);
-        let (runs_clean, bg_clean, stdio_clean) = tokio::join!(
-            agent::bg_task_io::drain_join_set(&mut runs, run_drain_timeout, "runs"),
-            self.bg_tasks.terminate_all_tasks(run_drain_timeout),
-            crate::mcp_stdio::close_all_stdio_sessions_within(grace),
-        );
+        #[cfg(feature = "desktop-host")]
+        let (runs_clean, bg_clean, stdio_clean) = {
+            let grace = stdio_grace.unwrap_or(crate::mcp_stdio::STDIO_SHUTDOWN_GRACE);
+            tokio::join!(
+                agent::bg_task_io::drain_join_set(&mut runs, run_drain_timeout, "runs"),
+                self.bg_tasks.terminate_all_tasks(run_drain_timeout),
+                crate::mcp_stdio::close_all_stdio_sessions_within(grace),
+            )
+        };
+        #[cfg(not(feature = "desktop-host"))]
+        let (runs_clean, bg_clean, stdio_clean) = {
+            let (runs_clean, bg_clean) = tokio::join!(
+                agent::bg_task_io::drain_join_set(&mut runs, run_drain_timeout, "runs"),
+                self.bg_tasks.terminate_all_tasks(run_drain_timeout),
+            );
+            (
+                runs_clean,
+                bg_clean,
+                stdio_grace.is_none() || stdio_grace.is_some(),
+            )
+        };
         let tail_bg_clean = self.bg_tasks.terminate_all_tasks(run_drain_timeout).await;
         crate::mcp_listen::stop_all();
         self.pricing.stop_sync().await;
@@ -403,6 +425,45 @@ impl InProcessEngine {
     }
 }
 
+#[cfg(feature = "desktop-host")]
+fn upsert_cron_job_impl(
+    storage: &bistre_storage::StorageHandle,
+    mut job: CronJobRecord,
+) -> BistreResult<CronJobRecord> {
+    if job.next_run_ms <= 0 {
+        job.next_run_ms = cron::compute_next_run_unix_ms(&job.schedule_expr, utc_now_unix_ms())?;
+    }
+    let saved = storage.upsert_cron_job(job)?;
+    cron::notify_cron_scheduler();
+    Ok(saved)
+}
+
+#[cfg(not(feature = "desktop-host"))]
+fn upsert_cron_job_impl(
+    _storage: &bistre_storage::StorageHandle,
+    _job: CronJobRecord,
+) -> BistreResult<CronJobRecord> {
+    Err(crate::tool_spill::err_invalid("cron_unavailable"))
+}
+
+#[cfg(feature = "desktop-host")]
+fn delete_cron_job_impl(
+    storage: &bistre_storage::StorageHandle,
+    job_id: String,
+) -> BistreResult<()> {
+    storage.delete_cron_job(job_id)?;
+    cron::notify_cron_scheduler();
+    Ok(())
+}
+
+#[cfg(not(feature = "desktop-host"))]
+fn delete_cron_job_impl(
+    _storage: &bistre_storage::StorageHandle,
+    _job_id: String,
+) -> BistreResult<()> {
+    Err(crate::tool_spill::err_invalid("cron_unavailable"))
+}
+
 pub(crate) fn resolve_latest_branch_node(
     nodes: &[NodeRecord],
     root_id: Option<&str>,
@@ -492,99 +553,180 @@ impl InProcessEngine {
         parent_user_node_id: String,
         maintenance_permit: tokio::sync::OwnedRwLockReadGuard<()>,
     ) -> BistreResult<String> {
-        use std::sync::{Arc, atomic::Ordering};
-        let crate::engine::engine_queries::PreparedTurn {
-            thread,
-            provider,
-            api_key,
-            model,
-            system_prompt,
-            gen_params,
-            stateless_default,
-        } = turn;
-        let (pending_id, run_id, max_steps) = (
-            Uuid::now_v7().to_string(),
-            durable_run.id.clone(),
-            durable_run.max_steps,
-        );
+        use std::sync::Arc;
+        let pending_id = Uuid::now_v7().to_string();
+        let run_id = durable_run.id.clone();
+        let max_steps = durable_run.max_steps;
         let wake = Arc::new(tokio::sync::Notify::new());
         let hydration = crate::run_machine::interpreter::RunMachineHydration::from_run(
             &self.storage,
             &durable_run,
         )?;
         let services = self.stream_services(&wake)?;
-        let (done_tx, cancel_flag, power_lease) =
-            self.register_run_handles(&thread.id, &thread.title, durable_run, &pending_id, &wake);
+        let (done_tx, cancel_flag, power_lease) = self.register_run_handles(
+            &turn.thread.id,
+            &turn.thread.title,
+            durable_run,
+            &pending_id,
+            &wake,
+        );
         let handle_guard = RunHandleRollbackGuard::new(
             self,
-            thread.id.clone(),
+            turn.thread.id.clone(),
             done_tx,
             cancel_flag,
             Arc::clone(&wake),
             power_lease,
         );
-        let (storage, power, wakers) = (
-            Arc::clone(&self.storage),
-            Arc::clone(&self.power),
-            Arc::clone(&self.wakers),
-        );
-        let (events_tx, active_runs, cancellations) = (
-            self.events_tx.clone(),
-            Arc::clone(&self.active_runs),
-            Arc::clone(&self.cancellations),
-        );
-        let (thread_id, stream_node_id) = (thread.id, pending_id.clone());
+        let input = Box::new(RunWorkerInput {
+            provider: turn.provider,
+            api_key: turn.api_key,
+            model: turn.model,
+            system_prompt: turn.system_prompt,
+            gen_params: turn.gen_params,
+            stateless_default: turn.stateless_default,
+            parent_user_node_id,
+            stream_node_id: pending_id.clone(),
+            max_steps,
+            hydration,
+        });
 
         let mut tasks = lock_or_recover(&self.run_tasks, "run_tasks");
         // Reap finished runs so the set stays bounded by the number of live runs.
         while tasks.try_join_next().is_some() {}
         let (done_tx, cancel_flag, power_lease) = handle_guard.disarm();
-        tasks.spawn(async move {
-            let permit_guard = maintenance_permit;
-            let lease_guard = power_lease;
-            let final_node_id = Box::pin(execute_durable_stream_loop(
-                &storage,
-                &services,
-                &events_tx,
-                &cancel_flag,
-                &thread_id,
-                &run_id,
-                parent_user_node_id,
-                stream_node_id,
-                &provider,
-                &api_key,
-                &model,
-                &system_prompt,
-                gen_params,
-                stateless_default,
-                max_steps,
-                hydration,
-            ))
-            .await;
-            lock_or_recover(&services.thread_auto_approvals, "approval_memory").end_run(&run_id);
-            lock_or_recover(&services.unpriced_allowed, "unpriced_allowed").remove(&thread_id);
-            services.host_actions.clear_run(&run_id);
-            remove_if_same_arc(&cancellations, "cancellations", &thread_id, &cancel_flag);
-            remove_if_same_arc(&wakers, "wakers", &thread_id, &wake);
-            active_runs.fetch_sub(1, Ordering::SeqCst);
-            drop(lease_guard);
-            let status = power.status();
-            emit(&events_tx, EngineEvent::PowerStatusChanged { status });
-            let (node_id, cancelled, failed) = final_node_id;
-            let fin = EngineEvent::RunFinished {
-                thread_id: thread_id.clone(),
-                node_id,
-                cancelled,
-                failed,
-            };
-            emit_logged(&storage, &events_tx, Some(thread_id), fin);
-            drop(permit_guard);
-            // Signal completion only after all cleanup and RunFinished are committed.
-            done_tx.send_replace(true);
+        let cleanup = Box::new(RunWorkerCleanup {
+            storage: Arc::clone(&self.storage),
+            services,
+            events_tx: self.events_tx.clone(),
+            power: Arc::clone(&self.power),
+            wakers: Arc::clone(&self.wakers),
+            cancellations: Arc::clone(&self.cancellations),
+            active_runs: Arc::clone(&self.active_runs),
+            cancel_flag,
+            wake,
+            thread_id: turn.thread.id,
+            run_id,
+            maintenance_permit,
+            power_lease,
+            done_tx,
         });
+        tasks.spawn(run_worker_task(cleanup, input));
 
         Ok(pending_id)
     }
+}
+
+struct RunWorkerCleanup {
+    storage: std::sync::Arc<bistre_storage::StorageHandle>,
+    services: crate::engine_runs::StreamServices,
+    events_tx: broadcast::Sender<EngineEvent>,
+    power: std::sync::Arc<crate::PowerCoordinator>,
+    wakers: std::sync::Arc<
+        std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<tokio::sync::Notify>>>,
+    >,
+    cancellations: std::sync::Arc<
+        std::sync::Mutex<
+            std::collections::HashMap<String, std::sync::Arc<std::sync::atomic::AtomicBool>>,
+        >,
+    >,
+    active_runs: std::sync::Arc<std::sync::atomic::AtomicU32>,
+    cancel_flag: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    wake: std::sync::Arc<tokio::sync::Notify>,
+    thread_id: String,
+    run_id: String,
+    maintenance_permit: tokio::sync::OwnedRwLockReadGuard<()>,
+    power_lease: crate::power::PowerRunLease,
+    done_tx: tokio::sync::watch::Sender<bool>,
+}
+
+struct RunWorkerInput {
+    provider: crate::ProviderProfile,
+    api_key: crate::KeyRing,
+    model: String,
+    system_prompt: String,
+    gen_params: crate::GenerationParams,
+    stateless_default: bool,
+    parent_user_node_id: String,
+    stream_node_id: String,
+    max_steps: u32,
+    hydration: crate::run_machine::interpreter::RunMachineHydration,
+}
+
+async fn run_worker_task(cleanup: Box<RunWorkerCleanup>, input: Box<RunWorkerInput>) {
+    let RunWorkerInput {
+        provider,
+        api_key,
+        model,
+        system_prompt,
+        gen_params,
+        stateless_default,
+        parent_user_node_id,
+        stream_node_id,
+        max_steps,
+        hydration,
+    } = *input;
+    let final_node_id = Box::pin(execute_durable_stream_loop(
+        &cleanup.storage,
+        &cleanup.services,
+        &cleanup.events_tx,
+        &cleanup.cancel_flag,
+        &cleanup.thread_id,
+        &cleanup.run_id,
+        parent_user_node_id,
+        stream_node_id,
+        &provider,
+        &api_key,
+        &model,
+        &system_prompt,
+        gen_params,
+        stateless_default,
+        max_steps,
+        hydration,
+    ))
+    .await;
+    finish_run_worker(*cleanup, final_node_id);
+}
+
+#[inline(never)]
+fn finish_run_worker(cleanup: RunWorkerCleanup, final_node_id: (String, bool, bool)) {
+    use std::sync::atomic::Ordering;
+    let RunWorkerCleanup {
+        storage,
+        services,
+        events_tx,
+        power,
+        wakers,
+        cancellations,
+        active_runs,
+        cancel_flag,
+        wake,
+        thread_id,
+        run_id,
+        maintenance_permit,
+        power_lease,
+        done_tx,
+    } = cleanup;
+    lock_or_recover(&services.thread_auto_approvals, "approval_memory").end_run(&run_id);
+    lock_or_recover(&services.unpriced_allowed, "unpriced_allowed").remove(&thread_id);
+    services.host_actions.clear_run(&run_id);
+    remove_if_same_arc(&cancellations, "cancellations", &thread_id, &cancel_flag);
+    remove_if_same_arc(&wakers, "wakers", &thread_id, &wake);
+    active_runs.fetch_sub(1, Ordering::SeqCst);
+    drop(power_lease);
+    let status = power.status();
+    emit(&events_tx, EngineEvent::PowerStatusChanged { status });
+    let (node_id, cancelled, failed) = final_node_id;
+    let fin = EngineEvent::RunFinished {
+        thread_id: thread_id.clone(),
+        node_id,
+        cancelled,
+        failed,
+    };
+    emit_logged(&storage, &events_tx, Some(thread_id), fin);
+    drop(maintenance_permit);
+    // Signal completion only after all cleanup and RunFinished are committed.
+    done_tx.send_replace(true);
 }
 
 fn remove_if_same_arc<T>(

@@ -153,21 +153,19 @@ async fn every_engine_method_has_a_daemon_route() -> TestResult {
             "bistre_protocol::classify_rpc_method drifted for {method}"
         );
     }
+    let bad_params = serde_json::value::to_raw_value("not arguments")?;
     for method in ENGINE_RPC_METHODS {
-        let err = dispatch_engine_rpc(
-            engine.as_ref(),
-            method,
-            serde_json::Value::String("not arguments".to_owned()),
-        )
-        .await
-        .err();
+        let err = dispatch_engine_rpc(engine.as_ref(), method, &bad_params)
+            .await
+            .err();
         assert_eq!(
             err.and_then(|e| e.detail_code).as_deref(),
             Some("rpc_params"),
             "{method}"
         );
     }
-    let unknown = dispatch_engine_rpc(engine.as_ref(), "no_such_method", serde_json::Value::Null)
+    let null_params = Box::<serde_json::value::RawValue>::default();
+    let unknown = dispatch_engine_rpc(engine.as_ref(), "no_such_method", &null_params)
         .await
         .err();
     assert_eq!(
@@ -381,7 +379,8 @@ async fn transcribe_dictation_audio_decodes_base64_and_rejects_bad_params() -> T
         (serde_json::json!(["not!valid!base64"]), "rpc_base64"),
         (serde_json::json!([[82, 73, 70, 70]]), "rpc_params"),
     ] {
-        let err = dispatch_engine_rpc(engine.as_ref(), "transcribe_dictation_audio", params)
+        let raw_params = serde_json::value::to_raw_value(&params)?;
+        let err = dispatch_engine_rpc(engine.as_ref(), "transcribe_dictation_audio", &raw_params)
             .await
             .err();
         assert_eq!(
@@ -396,10 +395,11 @@ async fn transcribe_dictation_audio_decodes_base64_and_rejects_bad_params() -> T
 
     let sample_wav = b"RIFFtest-wav-payload".to_vec();
     let encoded = base64::engine::general_purpose::STANDARD.encode(&sample_wav);
+    let encoded_params = serde_json::value::to_raw_value(&serde_json::json!([encoded]))?;
     let via_rpc = dispatch_engine_rpc(
         engine.as_ref(),
         "transcribe_dictation_audio",
-        serde_json::json!([encoded]),
+        &encoded_params,
     )
     .await
     .err();
@@ -432,10 +432,13 @@ fn serve_capture_one_rpc(
             let Ok(first) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await else {
                 return;
             };
+            let Ok(ack_payload) = serde_json::value::to_raw_value(&true) else {
+                return;
+            };
             let ack = DaemonRpcResponse {
                 protocol_version: IPC_PROTOCOL_VERSION,
                 request_id: first.request_id,
-                payload: serde_json::Value::Bool(true),
+                payload: ack_payload,
                 error: None,
             };
             if write_ipc_frame(&mut stream, &ack).await.is_err() {
@@ -453,10 +456,13 @@ fn serve_capture_one_rpc(
             let Ok(serialized) = serde_json::to_vec(&req) else {
                 return;
             };
+            let Ok(reply_raw) = serde_json::value::to_raw_value(&reply_payload) else {
+                return;
+            };
             let resp = DaemonRpcResponse {
                 protocol_version: IPC_PROTOCOL_VERSION,
                 request_id: req.request_id,
-                payload: reply_payload,
+                payload: reply_raw,
                 error: None,
             };
             if let Some(tx) = req_tx.lock().await.take()
@@ -502,13 +508,8 @@ async fn transcribe_dictation_audio_ipc_uses_compact_base64_wire_payload() -> Te
         serialized_len < MAX_SERIALIZED_JSON_BYTES,
         "expected serialized IPC request < {MAX_SERIALIZED_JSON_BYTES} bytes, got {serialized_len}"
     );
-    let encoded = captured
-        .params
-        .as_array()
-        .and_then(|arr| arr.first())
-        .and_then(serde_json::Value::as_str)
-        .ok_or("expected single base64 string parameter")?;
-    let decoded = base64::engine::general_purpose::STANDARD.decode(encoded)?;
+    let (encoded,): (String,) = serde_json::from_str(captured.params.get())?;
+    let decoded = base64::engine::general_purpose::STANDARD.decode(&encoded)?;
     assert_eq!(decoded, wav);
 
     ipc.shutdown().await?;
@@ -538,7 +539,7 @@ async fn open_raw_event_stream(
         protocol_version: IPC_PROTOCOL_VERSION,
         request_id: 1,
         method: SUBSCRIBE_EVENTS.to_owned(),
-        params: serde_json::json!([null]),
+        params: serde_json::value::to_raw_value(&serde_json::json!([null]))?,
     };
     write_ipc_frame(&mut client, &req).await?;
     let initial: DaemonEventFrame = read_ipc_frame(&mut client).await?;

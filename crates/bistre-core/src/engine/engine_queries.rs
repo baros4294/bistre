@@ -25,10 +25,12 @@ use crate::credentials::KeyRing;
 use crate::engine::engine_impl::MAX_REPLY_GUIDANCE_CHARS;
 use crate::engine_runs::StreamServices;
 use crate::off_worker::{blocking, off_worker};
+#[cfg(feature = "desktop-host")]
+use crate::ota_install;
 use crate::power::{PowerCoordinator, PowerLeasePolicy};
 use crate::{
-    BoxFuture, CORE_VERSION, InProcessEngine, diag_log, http_clients, media_jobs, ota_install,
-    providers, registry, ssrf, turn_context,
+    BoxFuture, CORE_VERSION, InProcessEngine, diag_log, http_clients, media_jobs, providers,
+    registry, ssrf, turn_context,
 };
 
 pub(crate) fn find_assistant(
@@ -77,6 +79,7 @@ pub(crate) fn run_boot_housekeeping(
         });
         settings.pricing_auto_refresh
     });
+    #[cfg(feature = "desktop-host")]
     crate::events::note_write(
         "clear_finished_updates",
         ota_install::clear_finished_updates(dir, CORE_VERSION),
@@ -234,6 +237,7 @@ impl InProcessEngine {
     }
 
     /// Lazily builds the credential-free OTA HTTP client on first use and evicts across OS wakes.
+    #[cfg(feature = "desktop-host")]
     pub(crate) fn ota_http_client(&self) -> BistreResult<http_clients::HttpClient> {
         self.ota_http.get()
     }

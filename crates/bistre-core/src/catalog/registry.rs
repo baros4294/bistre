@@ -823,7 +823,10 @@ impl PricingRegistry {
         let cache = std::fs::read(&path)
             .map_err(|err| tracing::debug!(%err, "no price cache yet"))
             .and_then(|bytes| {
-                serde_json::from_slice::<PriceCache>(&bytes)
+                let text = std::str::from_utf8(&bytes).map_err(
+                    |err| tracing::debug!(%err, "price cache unreadable; rebuilt on sync"),
+                )?;
+                serde_json::from_str::<PriceCache>(text)
                     .map_err(|err| tracing::debug!(%err, "price cache unreadable; rebuilt on sync"))
             });
         if let Ok(cache) = cache

@@ -11,7 +11,8 @@ async fn oversized_frame_fails_locally_without_dialing() {
         protocol_version: IPC_PROTOCOL_VERSION,
         request_id: 1,
         method: "get_kv_meta".to_owned(),
-        params: serde_json::json!({ "key": huge }),
+        params: serde_json::value::to_raw_value(&serde_json::json!({ "key": huge }))
+            .unwrap_or_else(|_| Box::default()),
     };
     let res = pool
         .call(req, Duration::from_secs(1), &coordinator, None, None)
@@ -61,7 +62,7 @@ async fn serve_unknown_diag_then_ok(listener: tokio::net::UnixListener) {
     let ack = DaemonRpcResponse {
         protocol_version: IPC_PROTOCOL_VERSION,
         request_id: open_req.request_id,
-        payload: serde_json::Value::Bool(true),
+        payload: serde_json::value::to_raw_value(&true).unwrap_or_else(|_| Box::default()),
         error: None,
     };
     if write_ipc_frame(&mut stream, &ack).await.is_err() {
@@ -88,7 +89,8 @@ async fn serve_unknown_diag_then_ok(listener: tokio::net::UnixListener) {
     let ok_resp = DaemonRpcResponse {
         protocol_version: IPC_PROTOCOL_VERSION,
         request_id: req2.request_id,
-        payload: serde_json::json!({ "ok": true }),
+        payload: serde_json::value::to_raw_value(&serde_json::json!({ "ok": true }))
+            .unwrap_or_else(|_| Box::default()),
         error: None,
     };
     if write_ipc_frame(&mut stream, &ok_resp).await.is_err() {
@@ -110,7 +112,7 @@ async fn mux_conn_survives_unknown_diagnostic_key() -> Result<(), Box<dyn std::e
         protocol_version: IPC_PROTOCOL_VERSION,
         request_id,
         method: "health".to_owned(),
-        params: serde_json::Value::Null,
+        params: Box::default(),
     };
     let resp1 = pool
         .call(
@@ -142,7 +144,8 @@ async fn mux_conn_survives_unknown_diagnostic_key() -> Result<(), Box<dyn std::e
         .await
         .map_err(|e| format!("second mux call failed: {e:?}"))?;
     assert!(resp2.error.is_none());
-    assert_eq!(resp2.payload, serde_json::json!({ "ok": true }));
+    let resp2_val: serde_json::Value = serde_json::from_str(resp2.payload.get())?;
+    assert_eq!(resp2_val, serde_json::json!({ "ok": true }));
 
     pool.close_now();
     server.abort();
@@ -178,25 +181,28 @@ mod unix_roundtrip_tests {
                     let ack = DaemonRpcResponse {
                         protocol_version: IPC_PROTOCOL_VERSION,
                         request_id: open_req.request_id,
-                        payload: serde_json::Value::Null,
+                        payload: Box::default(),
                         error: None,
                     };
                     if write_ipc_frame(&mut stream, &ack).await.is_err() {
                         return;
                     }
                     while let Ok(req) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await {
-                        let blob_len = req
-                            .params
+                        let params_val =
+                            serde_json::from_str::<serde_json::Value>(req.params.get())
+                                .unwrap_or(serde_json::Value::Null);
+                        let blob_len = params_val
                             .get("blob")
                             .and_then(serde_json::Value::as_str)
                             .map_or(0, str::len);
                         let resp = DaemonRpcResponse {
                             protocol_version: IPC_PROTOCOL_VERSION,
                             request_id: req.request_id,
-                            payload: serde_json::json!({
+                            payload: serde_json::value::to_raw_value(&serde_json::json!({
                                 "method": req.method,
                                 "blob_len": blob_len,
-                            }),
+                            }))
+                            .unwrap_or_else(|_| Box::default()),
                             error: None,
                         };
                         if write_ipc_frame(&mut stream, &resp).await.is_err() {
@@ -223,7 +229,7 @@ mod unix_roundtrip_tests {
                         DaemonRpcResponse {
                             protocol_version: IPC_PROTOCOL_VERSION,
                             request_id: req.request_id,
-                            payload: serde_json::Value::Null,
+                            payload: Box::default(),
                             error: Some(BistreError::with_detail(
                                 DiagnosticKey::InvalidInput,
                                 "unknown_rpc_method",
@@ -233,10 +239,11 @@ mod unix_roundtrip_tests {
                         DaemonRpcResponse {
                             protocol_version: IPC_PROTOCOL_VERSION,
                             request_id: req.request_id,
-                            payload: serde_json::json!({
+                            payload: serde_json::value::to_raw_value(&serde_json::json!({
                                 "method": req.method,
                                 "params": req.params,
-                            }),
+                            }))
+                            .unwrap_or_else(|_| Box::default()),
                             error: None,
                         }
                     };
@@ -248,12 +255,12 @@ mod unix_roundtrip_tests {
         }))
     }
 
-    fn rpc_req(request_id: u64, method: &str, params: serde_json::Value) -> DaemonRpcRequest {
+    fn rpc_req(request_id: u64, method: &str, params: &serde_json::Value) -> DaemonRpcRequest {
         DaemonRpcRequest {
             protocol_version: IPC_PROTOCOL_VERSION,
             request_id,
             method: method.to_owned(),
-            params,
+            params: serde_json::value::to_raw_value(params).unwrap_or_else(|_| Box::default()),
         }
     }
 
@@ -269,7 +276,7 @@ mod unix_roundtrip_tests {
 
         let inline_resp = pool
             .call(
-                rpc_req(10, "inline_ping", serde_json::json!({ "blob": "hello" })),
+                rpc_req(10, "inline_ping", &serde_json::json!({ "blob": "hello" })),
                 timeout,
                 &coordinator,
                 None,
@@ -278,16 +285,15 @@ mod unix_roundtrip_tests {
             .await
             .map_err(|e| format!("inline mux call failed: {e:?}"))?;
         assert_eq!(inline_resp.request_id, 10);
+        let inline_payload: serde_json::Value = serde_json::from_str(inline_resp.payload.get())?;
         assert_eq!(
-            inline_resp
-                .payload
+            inline_payload
                 .get("method")
                 .and_then(serde_json::Value::as_str),
             Some("inline_ping")
         );
         assert_eq!(
-            inline_resp
-                .payload
+            inline_payload
                 .get("blob_len")
                 .and_then(serde_json::Value::as_u64),
             Some(5)
@@ -297,16 +303,16 @@ mod unix_roundtrip_tests {
         let chunked_req = rpc_req(
             11,
             "chunked_upload",
-            serde_json::json!({ "blob": "c".repeat(chunked_len) }),
+            &serde_json::json!({ "blob": "c".repeat(chunked_len) }),
         );
         let chunked_resp = pool
             .call(chunked_req, timeout, &coordinator, None, None)
             .await
             .map_err(|e| format!("chunked mux call failed: {e:?}"))?;
         assert_eq!(chunked_resp.request_id, 11);
+        let chunked_payload: serde_json::Value = serde_json::from_str(chunked_resp.payload.get())?;
         assert_eq!(
-            chunked_resp
-                .payload
+            chunked_payload
                 .get("blob_len")
                 .and_then(serde_json::Value::as_u64),
             Some(u64::try_from(chunked_len)?)
@@ -330,7 +336,7 @@ mod unix_roundtrip_tests {
 
         let first = pool
             .call(
-                rpc_req(1, "warmup", serde_json::json!({ "blob": "hi" })),
+                rpc_req(1, "warmup", &serde_json::json!({ "blob": "hi" })),
                 timeout,
                 &coordinator,
                 None,
@@ -343,7 +349,7 @@ mod unix_roundtrip_tests {
         let oversized_req = rpc_req(
             2,
             "too_big",
-            serde_json::json!({ "blob": "x".repeat(MAX_IPC_FRAME_BYTES + 64) }),
+            &serde_json::json!({ "blob": "x".repeat(MAX_IPC_FRAME_BYTES + 64) }),
         );
         let oversized_outcome = pool
             .call(oversized_req, timeout, &coordinator, None, None)
@@ -356,7 +362,7 @@ mod unix_roundtrip_tests {
 
         let follow_up = pool
             .call(
-                rpc_req(3, "still_alive", serde_json::json!({ "blob": "ok" })),
+                rpc_req(3, "still_alive", &serde_json::json!({ "blob": "ok" })),
                 timeout,
                 &coordinator,
                 None,
@@ -365,9 +371,9 @@ mod unix_roundtrip_tests {
             .await
             .map_err(|e| format!("follow-up mux call failed: {e:?}"))?;
         assert_eq!(follow_up.request_id, 3);
+        let follow_up_payload: serde_json::Value = serde_json::from_str(follow_up.payload.get())?;
         assert_eq!(
-            follow_up
-                .payload
+            follow_up_payload
                 .get("method")
                 .and_then(serde_json::Value::as_str),
             Some("still_alive")
@@ -389,7 +395,7 @@ mod unix_roundtrip_tests {
 
         let resp = pool
             .call(
-                rpc_req(42, "legacy_ping", serde_json::json!({ "k": "v" })),
+                rpc_req(42, "legacy_ping", &serde_json::json!({ "k": "v" })),
                 Duration::from_secs(5),
                 &coordinator,
                 None,
@@ -399,14 +405,15 @@ mod unix_roundtrip_tests {
             .map_err(|e| format!("single-shot fallback call failed: {e:?}"))?;
         assert_eq!(resp.request_id, 42);
         assert!(resp.error.is_none());
+        let resp_payload: serde_json::Value = serde_json::from_str(resp.payload.get())?;
         assert_eq!(
-            resp.payload
+            resp_payload
                 .get("method")
                 .and_then(serde_json::Value::as_str),
             Some("legacy_ping")
         );
         assert_eq!(
-            resp.payload
+            resp_payload
                 .get("params")
                 .and_then(|p| p.get("k"))
                 .and_then(serde_json::Value::as_str),
@@ -449,11 +456,12 @@ mod unix_roundtrip_tests {
                         let resp = DaemonRpcResponse {
                             protocol_version: IPC_PROTOCOL_VERSION,
                             request_id: req.request_id,
-                            payload: serde_json::json!({
+                            payload: serde_json::value::to_raw_value(&serde_json::json!({
                                 "protocol_version": IPC_PROTOCOL_VERSION,
                                 "core_version": crate::CORE_VERSION,
                                 "health": health,
-                            }),
+                            }))
+                            .unwrap_or_else(|_| Box::default()),
                             error: None,
                         };
                         if let Err(err) = write_ipc_frame(&mut stream, &resp).await {
@@ -470,7 +478,8 @@ mod unix_roundtrip_tests {
                         let ack = DaemonRpcResponse {
                             protocol_version: IPC_PROTOCOL_VERSION,
                             request_id: req.request_id,
-                            payload: serde_json::Value::Bool(true),
+                            payload: serde_json::value::to_raw_value(&true)
+                                .unwrap_or_else(|_| Box::default()),
                             error: None,
                         };
                         if write_ipc_frame(&mut stream, &ack).await.is_err() {
@@ -481,7 +490,10 @@ mod unix_roundtrip_tests {
                             let resp = DaemonRpcResponse {
                                 protocol_version: IPC_PROTOCOL_VERSION,
                                 request_id: rpc.request_id,
-                                payload: serde_json::json!({ "ok": true, "method": rpc.method }),
+                                payload: serde_json::value::to_raw_value(
+                                    &serde_json::json!({ "ok": true, "method": rpc.method }),
+                                )
+                                .unwrap_or_else(|_| Box::default()),
                                 error: None,
                             };
                             if write_ipc_frame(&mut stream, &resp).await.is_err() {
