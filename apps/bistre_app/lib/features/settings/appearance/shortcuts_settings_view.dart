@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/label_control_layout.dart';
-import '../../../design/overlays/bistre_modal_dialog.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -262,21 +261,18 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
               ),
             ],
           ),
-          EngravedButton(
+          BistreTwoPressConfirmButton.labeled(
             key: const Key('shortcuts_reset_defaults'),
             label: l10n.t(L10nKey.shortcutsResetDefaults),
-            onPressed: () async {
+            confirmLabel: l10n.t(L10nKey.settingsStorageResetSettingsConfirm),
+            confirmSemanticsLabel: l10n.t(
+              L10nKey.shortcutsResetDefaultsConfirm,
+            ),
+            compact: false,
+            onArmed: _cancelRecording,
+            onConfirmed: () {
               _cancelRecording();
-              final ok = await showBistreConfirmDialog(
-                context,
-                title: l10n.t(L10nKey.shortcutsResetDefaults),
-                message: l10n.t(L10nKey.shortcutsResetDefaultsConfirm),
-                confirmLabel: l10n.t(L10nKey.shortcutsResetDefaults),
-                cancelLabel: l10n.t(L10nKey.threadCancel),
-                reduceMotionOverride: ctrl.reduceMotionOverride,
-              );
-              if (!ok) return;
-              await ctrl.resetShortcuts();
+              unawaited(ctrl.resetShortcuts());
             },
           ).align(AlignmentDirectional.centerStart),
         ], spacing: BistreSpacing.s16);

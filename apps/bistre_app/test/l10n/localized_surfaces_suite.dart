@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/overlays/bistre_modal_dialog.dart';
+import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/features/chat/composer/composer_prompts_control.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer_parts.dart';
 import 'package:bistre_app/features/chat/composer/prompt_library_ops.dart';
@@ -492,7 +493,7 @@ void main() {
       });
 
       testWidgets(
-        'settings confirmation dialogs render localized Arabic body copy',
+        'settings inline two-press confirmations render localized Arabic labels and live announcements',
         (t) async {
           final gw = RecordingStubGateway(seedConnectedOpenAi: true);
           final ctrl = FolioController(
@@ -505,20 +506,12 @@ void main() {
           });
           await ctrl.bootstrap('memory');
 
-          Widget withNav(Widget child) => Navigator(
-            key: UniqueKey(),
-            onGenerateRoute: (_) =>
-                PageRouteBuilder<void>(pageBuilder: (_, _, _) => child),
-          );
-
           final l10n = await pumpThemed(
             t,
-            withNav(
-              SizedBox(
-                width: 680,
-                height: 600,
-                child: ShortcutsSettingsView(controller: ctrl),
-              ),
+            SizedBox(
+              width: 680,
+              height: 600,
+              child: ShortcutsSettingsView(controller: ctrl),
             ),
             locale: 'ar',
             size: const Size(720, 640),
@@ -531,35 +524,52 @@ void main() {
           await t.ensureVisible(resetBtn);
           await t.tap(resetBtn);
           await pumpFrames(t, 4);
-          expect(find.byType(BistreModalDialog), findsOneWidget);
+          expect(find.byType(BistreModalDialog), findsNothing);
           expect(
-            find.text(l10n.t(L10nKey.shortcutsResetDefaultsConfirm)),
+            find.text(l10n.t(L10nKey.settingsStorageResetSettingsConfirm)),
             findsOneWidget,
           );
-          await t.tap(
-            find.byKey(const ValueKey<String>('bistre_confirm_cancel')),
+          final resetLive = t.widget<BistreLiveStatus>(
+            find.descendant(
+              of: resetBtn,
+              matching: find.byType(BistreLiveStatus),
+            ),
           );
-          await pumpFrames(t, 4);
+          expect(
+            resetLive.announcement,
+            l10n.t(L10nKey.shortcutsResetDefaultsConfirm),
+          );
 
           final logL10n = await pumpThemed(
             t,
-            withNav(
-              SizedBox(width: 520, child: DiagnosticLogCard(controller: ctrl)),
-            ),
+            SizedBox(width: 520, child: DiagnosticLogCard(controller: ctrl)),
             locale: 'ar',
             size: const Size(640, 480),
-            withOverlay: false,
           );
           await t.pumpAndSettle();
           await t.tap(find.text(logL10n.t(L10nKey.settingsStorageAppLogShow)));
           await t.pumpAndSettle();
-          await t.tap(
-            find.byKey(const ValueKey<String>('diagnostic_log_clear_btn')),
+          final clearLogBtn = find.byKey(
+            const ValueKey<String>('diagnostic_log_clear_btn'),
           );
+          await t.tap(clearLogBtn);
           await t.pumpAndSettle();
+          expect(find.byType(BistreModalDialog), findsNothing);
           expect(
-            find.text(logL10n.t(L10nKey.settingsStorageAppLogClearConfirm)),
+            find.text(
+              logL10n.t(L10nKey.settingsAgentShellAllowlistClearConfirm),
+            ),
             findsOneWidget,
+          );
+          final logLive = t.widget<BistreLiveStatus>(
+            find.descendant(
+              of: clearLogBtn,
+              matching: find.byType(BistreLiveStatus),
+            ),
+          );
+          expect(
+            logLive.announcement,
+            logL10n.t(L10nKey.settingsStorageAppLogClearConfirm),
           );
         },
       );

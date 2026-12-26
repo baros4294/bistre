@@ -191,3 +191,60 @@ pub extern "system" fn Java_dev_bistre_bistre_1app_SafWorkspaceMirror_nativeIsFo
         true
     }
 }
+
+#[cfg(test)]
+#[path = "../build_linker.rs"]
+mod build_linker;
+
+#[cfg(test)]
+mod build_linker_tests {
+    use super::build_linker;
+
+    #[test]
+    fn detects_mold_in_encoded_rustflags() {
+        assert!(build_linker::uses_mold_linker(
+            Some("--remap-path-prefix=/work=/bistre\x1f-C\x1flink-arg=-fuse-ld=mold"),
+            None,
+            None,
+        ));
+        assert!(build_linker::uses_mold_linker(
+            Some("-Clink-arg=-fuse-ld=/usr/bin/mold"),
+            None,
+            None,
+        ));
+        assert!(build_linker::uses_mold_linker(
+            Some("-C\x1flinker=/usr/local/bin/ld.mold"),
+            None,
+            None,
+        ));
+        assert!(!build_linker::uses_mold_linker(
+            Some("--remap-path-prefix=/home/mold/repo=/bistre\x1f-C\x1flink-arg=-fuse-ld=lld"),
+            None,
+            None,
+        ));
+        assert!(!build_linker::uses_mold_linker(None, None, None));
+    }
+
+    #[test]
+    fn detects_mold_in_rustflags_and_target_linker() {
+        assert_eq!(
+            build_linker::target_linker_env_var("x86_64-unknown-linux-gnu"),
+            "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER"
+        );
+        assert!(build_linker::uses_mold_linker(
+            None,
+            Some("-C link-arg=-fuse-ld=mold -C force-unwind-tables=no"),
+            None,
+        ));
+        assert!(!build_linker::uses_mold_linker(
+            None,
+            Some("-C link-arg=-fuse-ld=lld"),
+            Some("clang"),
+        ));
+        assert!(build_linker::uses_mold_linker(
+            None,
+            None,
+            Some("/usr/bin/mold"),
+        ));
+    }
+}

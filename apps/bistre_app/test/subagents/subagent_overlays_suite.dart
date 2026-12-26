@@ -4,6 +4,7 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/focusable_horizontal_scroller.dart';
 import 'package:bistre_app/design/overlays/hover_hint.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/subagents/chat_inline_helper_strip.dart';
@@ -13,6 +14,7 @@ import 'package:bistre_app/features/subagents/subagent_live_drawer_parts.dart';
 import 'package:bistre_app/features/subagents/subagent_overlay_coordinator.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -22,6 +24,7 @@ EngineAgentRun _overlaySubRun({
   required String id,
   String threadId = 'thread-1',
   String status = 'running',
+  String? stopReason,
   String? worktreePath,
   String? heldBy,
 }) => EngineAgentRun(
@@ -32,6 +35,7 @@ EngineAgentRun _overlaySubRun({
   subRunId: id,
   mode: 'worker',
   status: status,
+  stopReason: stopReason,
   stepIndex: 2,
   maxSteps: 10,
   unattendedPolicy: 'ask',
@@ -438,6 +442,189 @@ void registerSubagentOverlayTests() {
       expect(calls.single.named['decision'], 'approve_once');
       expect(calls.single.named['feedback'], 'Run unit tests only');
       expect(calls.single.named['saveAllowlist'], true);
+    },
+  );
+
+  testWidgets(
+    'SubagentConflictSheet surfaces preview load failures with Retry recovery instead of empty diff',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'PreviewErr', updatedAtMs: 2000);
+      final run = _overlaySubRun(
+        id: 'sub-prev-err',
+        threadId: thread.id,
+        status: 'conflict_preserved',
+        worktreePath: '/tmp/wt-prev-err',
+      );
+      var diffCalls = 0;
+      gw.on<String>('getSubagentConflictDiff', (_) {
+        diffCalls++;
+        if (diffCalls == 1) throw Exception('diag.storage.io_error');
+        return '+++ b/lib/recovered.dart\n@@ -1 +1 @@\n-old\n+new\n';
+      });
+      final ctrl = await _bootOverlayController(gw, [run]);
+      addTearDown(ctrl.dispose);
+
+      final l10n = await pumpThemed(
+        t,
+        SubagentOverlayHost(
+          controller: ctrl,
+          child: SingleChildScrollView(
+            child: ChatInlineHelperStrip(controller: ctrl),
+          ),
+        ),
+        size: const Size(760, 760),
+      );
+      await pumpFrames(t, 4);
+
+      await t.tap(find.text(l10n.t(L10nKey.subagentConflictOpen)));
+      await pumpFrames(t, 6);
+
+      expect(diffCalls, 1);
+      expect(find.byType(SubagentInlineErrorBanner), findsOneWidget);
+      expect(find.text(l10n.t(L10nKey.diagStorageIoError)), findsOneWidget);
+      expect(find.text(l10n.t(L10nKey.subagentConflictNoDiff)), findsNothing);
+      expect(find.byType(ToolDiffViewer), findsNothing);
+
+      await t.tap(find.text(l10n.t(L10nKey.commonRetry)));
+      await pumpFrames(t, 6);
+
+      expect(diffCalls, 2);
+      expect(find.byType(SubagentInlineErrorBanner), findsNothing);
+      expect(find.byType(ToolDiffViewer), findsOneWidget);
+      expect(find.textContaining('lib/recovered.dart'), findsWidgets);
+    },
+  );
+
+  testWidgets(
+    'SubagentOverlayHost cancels stale out-of-order and closed-in-flight conflict preview responses',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'ConflictSeq', updatedAtMs: 2000);
+      final runA = _overlaySubRun(
+        id: 'sub-seq-a',
+        threadId: thread.id,
+        status: 'conflict_preserved',
+        worktreePath: '/tmp/wt-a',
+      );
+      final runB = _overlaySubRun(
+        id: 'sub-seq-b',
+        threadId: thread.id,
+        status: 'conflict_preserved',
+        worktreePath: '/tmp/wt-b',
+      );
+      final pending = <Completer<String>>[];
+      gw.on<String>('getSubagentConflictDiff', (_) {
+        final c = Completer<String>();
+        pending.add(c);
+        return c.future;
+      });
+      final ctrl = await _bootOverlayController(gw, [runA, runB]);
+      addTearDown(ctrl.dispose);
+
+      late BuildContext hostCtx;
+      await pumpThemed(
+        t,
+        SubagentOverlayHost(
+          controller: ctrl,
+          child: Builder(
+            builder: (ctx) {
+              hostCtx = ctx;
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+        size: const Size(760, 760),
+      );
+      await pumpFrames(t, 2);
+
+      unawaited(SubagentOverlayCoordinator.openConflictSheet(hostCtx, runA));
+      unawaited(SubagentOverlayCoordinator.openConflictSheet(hostCtx, runB));
+      await pumpFrames(t, 2);
+      expect(pending.length, 2);
+
+      pending[1].complete('+++ b/lib/fresh_b.dart\n@@ -1 +1 @@\n-a\n+b\n');
+      await pumpFrames(t, 4);
+      expect(find.textContaining('lib/fresh_b.dart'), findsWidgets);
+
+      pending[0].complete('+++ b/lib/stale_a.dart\n@@ -1 +1 @@\n-x\n+y\n');
+      await pumpFrames(t, 4);
+      expect(find.textContaining('lib/fresh_b.dart'), findsWidgets);
+      expect(find.textContaining('lib/stale_a.dart'), findsNothing);
+
+      unawaited(SubagentOverlayCoordinator.openConflictSheet(hostCtx, runA));
+      await pumpFrames(t, 2);
+      expect(pending.length, 3);
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await pumpFrames(t, 4);
+      expect(find.byType(SubagentConflictSheet), findsNothing);
+
+      pending[2].complete('+++ b/lib/reopened.dart\n@@ -1 +1 @@\n-m\n+n\n');
+      await pumpFrames(t, 4);
+      expect(find.byType(SubagentConflictSheet), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'SubagentConflictSheet maps raw failed status to WaxSealStatus.error under Arabic RTL 200% in light and dark sepia',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'LocaleBadge', updatedAtMs: 2000);
+      final run = _overlaySubRun(
+        id: 'sub-ar-fail',
+        threadId: thread.id,
+        status: 'conflict_preserved',
+        stopReason: 'failed',
+        worktreePath: '/tmp/wt-ar',
+      );
+      gw.on<String>(
+        'getSubagentConflictDiff',
+        (_) => '+++ b/lib/ar.dart\n@@ -1 +1 @@\n-old\n+new\n',
+      );
+      final ctrl = await _bootOverlayController(gw, [run]);
+      addTearDown(ctrl.dispose);
+
+      for (final theme in [
+        BistreThemeData.warmSepia,
+        BistreThemeData.warmDark,
+      ]) {
+        await t.pumpWidget(const SizedBox.shrink());
+        late BuildContext hostCtx;
+        final l10n = await pumpThemed(
+          t,
+          SubagentOverlayHost(
+            controller: ctrl,
+            child: Builder(
+              builder: (ctx) {
+                hostCtx = ctx;
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+          locale: 'ar',
+          textScale: 2.0,
+          theme: theme,
+          size: const Size(760, 760),
+        );
+        await pumpFrames(t, 2);
+
+        unawaited(SubagentOverlayCoordinator.openConflictSheet(hostCtx, run));
+        await pumpFrames(t, 6);
+        expect(t.takeException(), isNull);
+
+        final badge = t.widget<WaxSealBadge>(
+          find.descendant(
+            of: find.byType(SubagentConflictSheet),
+            matching: find.byType(WaxSealBadge),
+          ),
+        );
+        expect(badge.status, WaxSealStatus.error);
+        expect(badge.label, contains(l10n.t(L10nKey.subagentStatusFailed)));
+        expect(
+          badge.label,
+          isNot(contains(l10n.t(L10nKey.subagentStopReasonUnknown))),
+        );
+      }
     },
   );
 }
