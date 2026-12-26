@@ -7,6 +7,8 @@
 //! builds via `bistre-ffi`.
 
 pub mod binary;
+pub mod diag;
+mod projection;
 pub mod reducer;
 #[cfg(test)]
 mod tests;
@@ -16,7 +18,8 @@ pub use binary::{
     decode_shell_state_delta, decode_shell_state_snapshot, encode_shell_state_delta,
     encode_shell_state_snapshot,
 };
-pub use reducer::{ShellReducer, extract_diagnostic_fields};
+pub use diag::extract_diagnostic_fields;
+pub use reducer::ShellReducer;
 pub use types::{
     SHELL_STATE_SCHEMA_VERSION, SLICE_ALL, SLICE_APPEARANCE, SLICE_COMPOSER, SLICE_CONTEXT_USAGE,
     SLICE_FEED, SLICE_HEADER, SLICE_MODAL, SLICE_MODEL_PICKER, SLICE_PANES, SLICE_SETTINGS,
