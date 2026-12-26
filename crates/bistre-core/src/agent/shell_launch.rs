@@ -210,11 +210,11 @@ pub fn should_auto_approve_tool(
         prefix_allowlisted && tool_name == "shell" && !shell_needs_interpreter && !strict;
     let effective_grant = (chat_granted || effective_prefix_allow) && !strict;
     match explicit_perm {
-        Some(ToolPermission::Allow) if always_asks_tool => {
-            effective_grant || trust_preset == TrustPreset::UnchainedSandbox
-        }
         Some(ToolPermission::Allow) if shell_needs_interpreter => {
             trust_preset == TrustPreset::UnchainedSandbox
+        }
+        Some(ToolPermission::Allow) if always_asks_tool => {
+            effective_grant || trust_preset == TrustPreset::UnchainedSandbox
         }
         Some(ToolPermission::Allow) => !strict,
         Some(ToolPermission::Ask) => effective_grant,
