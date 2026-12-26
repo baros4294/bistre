@@ -1363,3 +1363,69 @@ fn doc_checks_guard_notices_and_security_md() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn doc_checks_flag_deleted_spec_and_adr_citations() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_doc_stale_spec_ref_test")?;
+    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
+    crate::io_util::write_string(
+        &root.join("SECURITY.md"),
+        concat!(
+            "Clean prose: canonical Schema v1, specification 2, address-10, docs/ARCHITECTURE.md.\n",
+            "Containment shim (Spec 04 / ADR-0010).\n",
+            "Legacy path in prose: see docs/specs/04-security.md for details.\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join("docs/ARCHITECTURE.md"),
+        concat!(
+            "# Architecture\n",
+            "```text\n",
+            "See spec 12 and adr-0003 under docs/specs.\n",
+            "```\n",
+        ),
+    )?;
+
+    let mut findings = Vec::new();
+    crate::doc_checks::check_doc_refs(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    let stale: Vec<&Finding> = findings
+        .iter()
+        .filter(|f| f.rule == "doc-stale-spec-ref")
+        .collect();
+    assert_eq!(
+        stale.len(),
+        6,
+        "expected 6 doc-stale-spec-ref findings, got: {stale:?}"
+    );
+    assert!(
+        stale
+            .iter()
+            .any(|f| { f.file == "SECURITY.md" && f.line == 2 && f.message.contains("Spec 04") })
+    );
+    assert!(
+        stale
+            .iter()
+            .any(|f| { f.file == "SECURITY.md" && f.line == 2 && f.message.contains("ADR-0010") })
+    );
+    assert!(
+        stale.iter().any(|f| {
+            f.file == "SECURITY.md" && f.line == 3 && f.message.contains("docs/specs")
+        })
+    );
+    assert!(stale.iter().any(|f| {
+        f.file == "docs/ARCHITECTURE.md" && f.line == 3 && f.message.contains("spec 12")
+    }));
+    assert!(stale.iter().any(|f| {
+        f.file == "docs/ARCHITECTURE.md" && f.line == 3 && f.message.contains("adr-0003")
+    }));
+    assert!(stale.iter().any(|f| {
+        f.file == "docs/ARCHITECTURE.md" && f.line == 3 && f.message.contains("docs/specs")
+    }));
+    assert!(
+        !stale.iter().any(|f| f.file == "SECURITY.md" && f.line == 1),
+        "expected clean prose line to produce no stale spec findings, got: {stale:?}"
+    );
+    Ok(())
+}

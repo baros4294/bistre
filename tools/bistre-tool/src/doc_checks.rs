@@ -2,9 +2,20 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::LazyLock;
+
+use regex_lite::Regex;
 
 use crate::Finding;
 use crate::io_util::read_string_opt;
+
+static STALE_SPEC_REF_RE: LazyLock<Option<Regex>> =
+    LazyLock::new(
+        || match Regex::new(r"(?i)\b(?:spec\s+\d+|adr-\d+|docs/specs)\b") {
+            Ok(re) => Some(re),
+            Err(_) => None,
+        },
+    );
 
 const REPO_PATH_PREFIXES: &[&str] = &[
     "apps/",
@@ -394,9 +405,25 @@ fn scan_repo_paths(
     }
 }
 
-/// Verifies `just <recipe>` commands and explicit repo-relative paths in backticks across
-/// `AGENTS.md`, `SOUL.md`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`,
-/// `THIRD_PARTY_NOTICES.md`, `docs/*.md`, and `.agents/skills/*/SKILL.md`.
+fn scan_stale_spec_refs(rel: &str, line_no: usize, line: &str, findings: &mut Vec<Finding>) {
+    let Some(re) = STALE_SPEC_REF_RE.as_ref() else {
+        return;
+    };
+    for m in re.find_iter(line) {
+        findings.push(Finding::error(
+            rel,
+            line_no,
+            "doc-stale-spec-ref",
+            format!("Deleted internal spec/ADR citation `{}`.", m.as_str()),
+            "Remove deleted Spec/ADR or `docs/specs` citations and link canonical docs instead.",
+        ));
+    }
+}
+
+/// Verifies `just <recipe>` commands, explicit repo-relative paths in backticks, and
+/// absence of deleted internal spec/ADR citations across `AGENTS.md`, `SOUL.md`,
+/// `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `THIRD_PARTY_NOTICES.md`,
+/// `docs/*.md`, and `.agents/skills/*/SKILL.md`.
 pub fn check_doc_refs(repo_root: &Path, findings: &mut Vec<Finding>) {
     let recipes = read_string_opt(&repo_root.join("justfile")).map(|t| parse_justfile_recipes(&t));
     for rel in collect_doc_files(repo_root) {
@@ -407,6 +434,7 @@ pub fn check_doc_refs(repo_root: &Path, findings: &mut Vec<Finding>) {
         let mut fence_shell = false;
         for (idx, line) in text.lines().enumerate() {
             let line_no = idx + 1;
+            scan_stale_spec_refs(&rel, line_no, line, findings);
             let trimmed = line.trim_start();
             if trimmed.starts_with("```") {
                 if in_fence {
