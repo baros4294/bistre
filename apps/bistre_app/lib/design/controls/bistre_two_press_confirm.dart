@@ -26,7 +26,8 @@ class BistreTwoPressConfirmButton extends StatefulWidget {
     this.armTimeout = defaultArmTimeout,
     this.enabled = true,
   }) : idleLabel = null,
-       compact = true;
+       compact = true,
+       dangerHint = false;
 
   const BistreTwoPressConfirmButton.labeled({
     super.key,
@@ -39,6 +40,7 @@ class BistreTwoPressConfirmButton extends StatefulWidget {
     this.confirmSemanticsLabel,
     this.iconSize = 12,
     this.compact = true,
+    this.dangerHint = false,
     this.armTimeout = defaultArmTimeout,
     this.enabled = true,
   }) : idleLabel = label,
@@ -50,7 +52,7 @@ class BistreTwoPressConfirmButton extends StatefulWidget {
   final String? idleLabel, semanticsLabel, confirmSemanticsLabel;
   final String confirmLabel;
   final double iconSize, dimension;
-  final bool compact, enabled;
+  final bool compact, enabled, dangerHint;
   final Duration armTimeout;
   final VoidCallback onConfirmed;
   final VoidCallback? onArmed;
@@ -182,12 +184,15 @@ class _BistreTwoPressConfirmButtonState
                 : widget.semanticsLabel,
             compact: widget.compact,
             destructive: _armed,
+            dangerHint: widget.dangerHint,
             focusNode: _buttonFocusNode,
             leading: widget.icon == null
                 ? null
                 : widget.icon!.glyph(
                     widget.iconSize,
-                    _armed ? theme.statusErr : theme.inkSecondary,
+                    _armed || widget.dangerHint
+                        ? theme.statusErr
+                        : theme.inkSecondary,
                   ),
             onPressed: onPressed,
           );

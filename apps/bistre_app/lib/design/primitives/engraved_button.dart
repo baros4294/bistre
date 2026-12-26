@@ -17,6 +17,7 @@ class EngravedButton extends StatefulWidget {
     required this.onPressed,
     this.primary = false,
     this.destructive = false,
+    this.dangerHint = false,
     this.tonal = false,
     this.leading,
     this.icon,
@@ -36,7 +37,7 @@ class EngravedButton extends StatefulWidget {
   final String? semanticsLabel;
   final Widget? leading, trailing;
   final VoidCallback? onPressed;
-  final bool primary, destructive, tonal, compact, pill;
+  final bool primary, destructive, dangerHint, tonal, compact, pill;
   final BistreUiIcon? icon;
   final double? iconSize;
   final Color? iconColor;
@@ -71,9 +72,25 @@ class _EngravedButtonState extends State<EngravedButton> {
       theme.bgElevated,
     );
     final disabledSecondaryBg = BistreHsv.blendOver(
-      theme.bgCanvas.withValues(alpha: theme.isDark ? 0.45 : 0.55),
-      theme.bgSurface,
+      theme.bgSurface.withValues(alpha: theme.isDark ? 0.55 : 0.65),
+      theme.bgElevated,
     );
+    final dangerHintBg = hovered || _pressed
+        ? BistreHsv.blendOver(
+            theme.statusErr.withValues(
+              alpha: _pressed
+                  ? (theme.isDark ? 0.16 : 0.10)
+                  : (theme.isDark ? 0.10 : 0.05),
+            ),
+            theme.bgElevated,
+          )
+        : theme.bgElevated;
+    final dangerHintOutline = theme.reducedEffects || hovered || _pressed
+        ? theme.statusErr
+        : BistreHsv.blendOver(
+            theme.statusErr.withValues(alpha: theme.isDark ? 0.42 : 0.34),
+            theme.bgElevated,
+          );
     final destructiveTint = BistreHsv.blendOver(
       theme.statusErr.withValues(
         alpha: _pressed
@@ -96,6 +113,8 @@ class _EngravedButtonState extends State<EngravedButton> {
               : theme.accentWax)
         : widget.destructive
         ? destructiveTint
+        : widget.dangerHint
+        ? dangerHintBg
         : widget.tonal
         ? (hovered || _pressed
               ? theme.bgElevated
@@ -112,7 +131,7 @@ class _EngravedButtonState extends State<EngravedButton> {
               : theme.inkMuted)
         : widget.primary
         ? theme.onAccentWax
-        : widget.destructive
+        : widget.destructive || (widget.dangerHint && (hovered || _pressed))
         ? theme.statusErr
         : theme.inkPrimary;
     final fg = !enabled || widget.primary || (!_pressed && !hovered)
@@ -128,6 +147,8 @@ class _EngravedButtonState extends State<EngravedButton> {
         ? bg
         : widget.destructive
         ? theme.statusErr
+        : widget.dangerHint
+        ? dangerHintOutline
         : (widget.tonal || widget.pill) && !theme.reducedEffects
         ? (hovered || _pressed ? theme.borderControl : theme.borderHairline)
         : theme.borderControl;

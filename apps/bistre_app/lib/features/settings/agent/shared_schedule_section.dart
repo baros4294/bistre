@@ -58,10 +58,6 @@ class _SharedScheduleListState extends State<SharedScheduleList> {
     _errors[1] = prompt;
   });
 
-  void _clearErr(int i) {
-    if (_errors[i] != null) setState(() => _errors[i] = null);
-  }
-
   Future<void> _addSchedule() async {
     final expr = _fields.ctrls[1].text.trim();
     final prompt = _fields.ctrls[2].text.trim();
@@ -100,7 +96,48 @@ class _SharedScheduleListState extends State<SharedScheduleList> {
     }
   }
 
+  static const _kPresets = <(L10nKey, String)>[
+    (L10nKey.automationsPresetHourly, 'every 1h'),
+    (L10nKey.automationsPresetDaily, '0 9 * * *'),
+    (L10nKey.automationsPresetWeekdays, '0 9 * * 1-5'),
+    (L10nKey.automationsPresetWeekly, '0 9 * * 1'),
+  ];
+
+  void _applyPreset(String expr) {
+    _fields.ctrls[1].text = expr;
+    _fields.ctrls[1].selection = TextSelection.collapsed(offset: expr.length);
+    _errors[0] = null;
+    setState(() {});
+  }
+
+  Widget _buildSchedulePresets(
+    BistreThemeData t,
+    BistreLocalizationController l,
+  ) {
+    final current = _fields.ctrls[1].text.trim();
+    return bistreColumn([
+      bistreWrap(
+        [
+          for (final (labelKey, expr) in _kPresets)
+            EngravedButton(
+              key: ValueKey<String>('schedule_preset_$expr'),
+              label: l.t(labelKey),
+              pill: true,
+              tonal: current != expr,
+              primary: current == expr,
+              selected: current == expr,
+              onPressed: () => _applyPreset(expr),
+            ),
+        ],
+        spacing: BistreSpacing.s8,
+        runSpacing: BistreSpacing.s4,
+      ),
+      InkText.caption(l.t(L10nKey.automationsScheduleHint), color: t.inkMuted),
+    ], spacing: 6);
+  }
+
   Widget _buildForm(BistreLocalizationController l) {
+    final t = BistreTheme.of(context);
     void submit() => unawaited(_addSchedule());
     SettingsLabeledInput field(
       int i,
@@ -109,6 +146,7 @@ class _SharedScheduleListState extends State<SharedScheduleList> {
       int? errIdx,
       int maxLines = 1,
       bool technical = false,
+      bool refreshOnEdit = false,
     }) => SettingsLabeledInput(
       label: l.t(label),
       controller: _fields.ctrls[i],
@@ -119,7 +157,12 @@ class _SharedScheduleListState extends State<SharedScheduleList> {
       errorText: errIdx != null && _errors[errIdx] != null
           ? l.t(_errors[errIdx]!)
           : null,
-      onChanged: errIdx != null ? (_) => _clearErr(errIdx) : null,
+      onChanged: errIdx != null || refreshOnEdit
+          ? (_) {
+              if (errIdx != null) _errors[errIdx] = null;
+              if (refreshOnEdit || errIdx != null) setState(() {});
+            }
+          : null,
       onSubmitted: submit,
     );
     final nameField = field(
@@ -133,6 +176,7 @@ class _SharedScheduleListState extends State<SharedScheduleList> {
       L10nKey.automationsSchedulePlaceholder,
       errIdx: 0,
       technical: true,
+      refreshOnEdit: true,
     );
     return widget.formPadding.pad(
       LayoutBuilder(
@@ -147,6 +191,7 @@ class _SharedScheduleListState extends State<SharedScheduleList> {
               max: true,
               crossAxisAlignment: CrossAxisAlignment.start,
             ),
+          _buildSchedulePresets(t, l),
           field(
             2,
             L10nKey.automationsPromptLabel,
@@ -154,14 +199,13 @@ class _SharedScheduleListState extends State<SharedScheduleList> {
             errIdx: 1,
             maxLines: 3,
           ),
-          BistreActionBar(
-            primary: EngravedButton(
-              label: l.t(L10nKey.automationsAddAction),
-              primary: true,
-              compact: true,
-              onPressed: submit,
-            ),
-          ),
+          EngravedButton(
+            key: const Key('schedule_add_btn'),
+            label: l.t(L10nKey.automationsAddAction),
+            primary: true,
+            compact: true,
+            onPressed: submit,
+          ).align(AlignmentDirectional.centerEnd),
         ], spacing: BistreSpacing.s12),
       ),
     );

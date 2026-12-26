@@ -3,17 +3,17 @@ import 'package:flutter/widgets.dart';
 import '../layout/bistre_safe_area.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
-import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
-import 'bistre_motion_widgets.dart';
 
-/// Centered top floating notification pill (`• <plain sentence> [Action] [+20s] ×`)
-/// with spring pop-in, hover/focus/accessible-navigation pause, `liveRegion` semantics,
-/// and accessible dismiss/extend controls.
+/// Centered bottom floating notification pill (`• <plain sentence> [Action] [+20s] ×`)
+/// anchored cleanly above the composer dock with GPU-composited Slide + Fade entrance/exit,
+/// hover/focus/accessible-navigation pause, `liveRegion` semantics, and accessible controls.
 class FolioToastBanner extends StatefulWidget {
   const FolioToastBanner({
     super.key,
     required this.message,
+    this.visible = true,
+    this.onExitComplete,
     this.reduceMotionOverride = false,
     this.clearHeader = true,
     this.dotColor,
@@ -31,7 +31,8 @@ class FolioToastBanner extends StatefulWidget {
   });
 
   final String message;
-  final bool reduceMotionOverride,
+  final bool visible,
+      reduceMotionOverride,
       clearHeader,
       pauseForAccessibleNavigation,
       expiryWarning;
@@ -41,24 +42,47 @@ class FolioToastBanner extends StatefulWidget {
       extendSemanticsLabel,
       dismissLabel,
       expiryWarningLabel;
-  final VoidCallback? onAction, onExtend, onDismiss;
+  final VoidCallback? onAction, onExtend, onDismiss, onExitComplete;
   final ValueChanged<bool>? onPauseChanged;
 
   @override
   State<FolioToastBanner> createState() => _FolioToastBannerState();
 }
 
-class _FolioToastBannerState extends State<FolioToastBanner> {
+class _FolioToastBannerState extends State<FolioToastBanner>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _motion =
+      AnimationController(
+        vsync: this,
+        duration: BistreMotion.arriving,
+        reverseDuration: BistreMotion.leaving,
+      )..addStatusListener((status) {
+        if (status == AnimationStatus.dismissed && !widget.visible) {
+          widget.onExitComplete?.call();
+        }
+      });
+  late final Animation<double> _opacity = CurvedAnimation(
+    parent: _motion,
+    curve: Curves.easeOutCubic,
+    reverseCurve: Curves.easeInCubic,
+  );
+  late final Animation<Offset> _slide = Tween<Offset>(
+    begin: const Offset(0, 0.35),
+    end: Offset.zero,
+  ).animate(_opacity);
+
   bool _hovered = false,
       _focused = false,
       _accessibleNav = false,
-      _lastPaused = false;
+      _lastPaused = false,
+      _exitScheduled = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _accessibleNav = MediaQuery.accessibleNavigationOf(context);
     _syncPaused();
+    _syncMotion();
   }
 
   @override
@@ -67,6 +91,48 @@ class _FolioToastBannerState extends State<FolioToastBanner> {
     if (oldWidget.pauseForAccessibleNavigation !=
         widget.pauseForAccessibleNavigation) {
       _syncPaused();
+    }
+    if (oldWidget.visible != widget.visible ||
+        oldWidget.reduceMotionOverride != widget.reduceMotionOverride) {
+      _syncMotion();
+    }
+  }
+
+  @override
+  void dispose() {
+    _motion.dispose();
+    super.dispose();
+  }
+
+  void _syncMotion() {
+    final reduced = BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    );
+    if (widget.visible) {
+      _exitScheduled = false;
+      if (reduced) {
+        if (_motion.isAnimating) _motion.stop();
+        _motion.value = 1.0;
+      } else if (_motion.status != AnimationStatus.forward &&
+          _motion.value < 1.0) {
+        _motion.forward().ignore();
+      }
+      return;
+    }
+    if (reduced) {
+      if (_motion.isAnimating) _motion.stop();
+      _motion.value = 0.0;
+      if (!_exitScheduled && widget.onExitComplete != null) {
+        _exitScheduled = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && !widget.visible) widget.onExitComplete?.call();
+        });
+      }
+      return;
+    }
+    if (_motion.status != AnimationStatus.reverse && _motion.value > 0.0) {
+      _motion.reverse().ignore();
     }
   }
 
@@ -141,56 +207,55 @@ class _FolioToastBannerState extends State<FolioToastBanner> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final hasExtend = widget.extendLabel != null && widget.onExtend != null;
-    final safe = bistreDirectionalSafePadding(context, bottom: false);
-    final scale = textScaleOf(context).clamp(1.0, 2.0);
-    final stacked =
-        scale >= kHeaderStackTextScale &&
-        MediaQuery.sizeOf(context).width / scale < 600;
-    final topInset = widget.clearHeader || isPhoneWidth(context)
-        ? 16.0 +
-              44.0 * scale +
-              (stacked ? 4.0 + 36.0 * iconScaleOf(context) : 0.0) +
-              BistreSpacing.s8
-        : BistreSpacing.s12;
+    final safe = bistreDirectionalSafePadding(context, top: false);
+    final bottomInset = widget.clearHeader
+        ? (isPhoneWidth(context) ? 132.0 : 148.0)
+        : 20.0;
     final warningLabel =
         widget.expiryWarning && widget.expiryWarningLabel != null
         ? '${widget.message}. ${widget.expiryWarningLabel!}'
         : null;
     return BistreSpacing.only(
-          t: safe.top + topInset,
+          b: safe.bottom + bottomInset,
           s: safe.start + BistreSpacing.s16,
           e: safe.end + BistreSpacing.s16,
         )
         .pad(
-          FolioFadeSlide(
-            beginOffset: const Offset(0, -0.45),
-            beginScale: 0.9,
-            reduceMotionOverride: widget.reduceMotionOverride,
-            child: Semantics(
-              liveRegion: true,
-              label: warningLabel,
-              child: MouseRegion(
-                onEnter: (_) => _setHover(true),
-                onExit: (_) => _setHover(false),
-                child: Focus(
-                  canRequestFocus: false,
-                  skipTraversal: true,
-                  onFocusChange: (focused) {
-                    _focused = focused;
-                    _syncPaused();
-                  },
-                  child: FolioSurface(
-                    tone: FolioTone.elevated,
-                    padding: BistreSpacing.steb(14, 8, 10, 8),
-                    borderRadius: hasExtend ? 24 : 999,
-                    boxShadow: theme.floatingShadow,
-                    child: _buildBody(theme, hasExtend: hasExtend),
-                  ).constrain(maxWidth: 560),
+          IgnorePointer(
+            ignoring: !widget.visible,
+            child: FadeTransition(
+              opacity: _opacity,
+              alwaysIncludeSemantics: true,
+              child: SlideTransition(
+                position: _slide,
+                child: Semantics(
+                  liveRegion: true,
+                  label: warningLabel,
+                  child: MouseRegion(
+                    onEnter: (_) => _setHover(true),
+                    onExit: (_) => _setHover(false),
+                    child: Focus(
+                      canRequestFocus: false,
+                      skipTraversal: true,
+                      onFocusChange: (focused) {
+                        _focused = focused;
+                        _syncPaused();
+                      },
+                      child: FolioSurface(
+                        key: const Key('folio_toast_surface'),
+                        tone: FolioTone.elevated,
+                        padding: BistreSpacing.steb(14, 8, 10, 8),
+                        borderRadius: hasExtend ? 24 : 999,
+                        boxShadow: theme.floatingShadow,
+                        child: _buildBody(theme, hasExtend: hasExtend),
+                      ).constrain(maxWidth: 560),
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
         )
-        .align(AlignmentDirectional.topCenter);
+        .align(AlignmentDirectional.bottomCenter);
   }
 }

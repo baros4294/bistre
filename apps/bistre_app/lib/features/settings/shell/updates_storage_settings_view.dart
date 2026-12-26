@@ -11,6 +11,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/power_guard_host.dart';
+import '../../chat/feed/content_direction.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../../shell/screen/folio_shell_parts.dart' show updateProgressLabel;
 import 'diagnostic_log_card.dart';
@@ -196,15 +197,69 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
     L10nKey labelKey,
     L10nKey confirmKey,
     BistreUiIcon icon,
-    Future<void> Function() action, [
+    Future<void> Function() action, {
     Map<String, Object?> confirmArgs = const {},
-  ]) => BistreTwoPressConfirmButton.labeled(
+    bool dangerHint = false,
+  }) => BistreTwoPressConfirmButton.labeled(
     label: BistreLocalizations.of(context).t(labelKey),
     confirmLabel: BistreLocalizations.of(context).t(confirmKey, confirmArgs),
     icon: icon,
     iconSize: 13,
+    dangerHint: dangerHint,
     onConfirmed: () => unawaited(action()),
   );
+
+  Widget? _buildDataDirBottom(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+    String dataDir,
+  ) {
+    if (dataDir.isEmpty && !ctrl.isDevEnvironment) return null;
+    return bistreColumn(
+      [
+        if (dataDir.isNotEmpty)
+          bistrePanel(
+            theme.bgSurface,
+            key: const Key('storage_data_dir_pill'),
+            radius: BistreRadius.control,
+            border: theme.reducedEffects
+                ? theme.borderControl
+                : theme.borderHairline,
+            padding: BistreSpacing.steb(10, 4, 4, 4),
+            child: bistreRow([
+              OwnDirection(
+                text: dataDir,
+                child: InkText(
+                  dataDir,
+                  role: InkTextRole.codeBlock,
+                  color: theme.inkPrimary,
+                  singleLine: true,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ).exp,
+              const SizedBox(width: 6),
+              BistreIconButton(
+                key: const Key('storage_data_dir_copy'),
+                icon: BistreUiIcon.copy,
+                size: 13,
+                dimension: 28,
+                color: theme.inkSecondary,
+                semanticsLabel: l10n.t(L10nKey.chatActionCopy),
+                onPressed: () => unawaited(ctrl.copyText(dataDir)),
+              ),
+            ], max: true),
+          ),
+        if (ctrl.isDevEnvironment)
+          WaxSealBadge(
+            label: l10n.t(L10nKey.settingsStorageDevBadge),
+            status: WaxSealStatus.warn,
+          ),
+      ],
+      spacing: 8,
+      start: true,
+    );
+  }
 
   static const _kHubItems = [
     (
@@ -481,19 +536,18 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
           BistreSettingRow(
             anchorKey: 'updates.data_dir',
             label: tr(L10nKey.settingsStorageDataDir),
-            description: stats?.dataDir ?? '',
             trailing: _compactBtn(
               L10nKey.settingsStorageOpenFolder,
               () => unawaited(ctrl.threadTransferController.openDataFolder()),
               icon: BistreUiIcon.folder,
               iconColor: theme.accentBrass,
             ),
-            bottom: ctrl.isDevEnvironment
-                ? WaxSealBadge(
-                    label: tr(L10nKey.settingsStorageDevBadge),
-                    status: WaxSealStatus.warn,
-                  ).align(AlignmentDirectional.centerStart)
-                : null,
+            bottom: _buildDataDirBottom(
+              theme,
+              l10n,
+              ctrl,
+              stats?.dataDir ?? '',
+            ),
           ),
           BistreSettingRow(
             anchorKey: 'updates.db_size',
@@ -536,7 +590,8 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                 L10nKey.sidebarClearAllConfirm,
                 BistreUiIcon.trash,
                 ctrl.threadController.clearAllThreads,
-                {'count': ctrl.threads.length},
+                confirmArgs: {'count': ctrl.threads.length},
+                dangerHint: true,
               ),
             ),
           BistreSettingRow(
@@ -548,6 +603,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
               L10nKey.settingsStorageResetSettingsConfirm,
               BistreUiIcon.refresh,
               ctrl.resetUserSettings,
+              dangerHint: true,
             ),
           ),
           BistreSettingRow(
@@ -568,6 +624,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                     L10nKey.settingsStorageEraseConfirm,
                     BistreUiIcon.trash,
                     ctrl.libraryController.requestDataWipe,
+                    dangerHint: true,
                   ),
           ),
           DiagnosticLogCard(controller: ctrl),

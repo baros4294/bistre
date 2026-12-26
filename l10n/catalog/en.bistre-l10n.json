@@ -313,6 +313,34 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "automations.preset_daily": {
+      "message": "Daily 9:00",
+      "context": "Quick-pick schedule preset chip for daily at 09:00",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "automations.preset_hourly": {
+      "message": "Hourly",
+      "context": "Quick-pick schedule preset chip for every hour",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "automations.preset_weekdays": {
+      "message": "Weekdays 9:00",
+      "context": "Quick-pick schedule preset chip for weekdays at 09:00",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "automations.preset_weekly": {
+      "message": "Weekly",
+      "context": "Quick-pick schedule preset chip for weekly schedule",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "automations.prompt_label": {
       "message": "Instructions",
       "context": "Field label above the prompt input in Scheduled tasks.",
@@ -332,6 +360,13 @@
       "context": "Inline validation error when the scheduled task prompt field is empty in Settings > Agent",
       "tone": "diagnostic",
       "max_chars": 72,
+      "placeholders": {}
+    },
+    "automations.schedule_hint": {
+      "message": "Use intervals like every 30m or 5-field cron (min hour day month weekday).",
+      "context": "Quiet inline cron syntax hint below schedule quick-pick chips",
+      "tone": "calm_editorial",
+      "max_chars": 110,
       "placeholders": {}
     },
     "automations.schedule_label": {
@@ -4749,6 +4784,13 @@
       "max_chars": 110,
       "placeholders": {}
     },
+    "memory.empty_hint": {
+      "message": "Save preferences, conventions, or project facts to carry across chats.",
+      "context": "Secondary guidance line in the crafted saved-memory empty state",
+      "tone": "calm_editorial",
+      "max_chars": 110,
+      "placeholders": {}
+    },
     "memory.pin": {
       "message": "Pin memory: {content}",
       "context": "Accessible label for pinning a specific saved memory row in Settings > Agent",
@@ -4758,6 +4800,25 @@
         "content": {
           "type": "string",
           "example": "Prefers concise summaries"
+        }
+      }
+    },
+    "memory.pinned_badge": {
+      "message": "Pinned",
+      "context": "Quiet status pill shown on pinned memory rows",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "memory.saved_count": {
+      "message": "{count, plural, one{1 saved memory} other{{count} saved memories}}",
+      "context": "Header count showing how many memories are saved",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "3"
         }
       }
     },
@@ -6010,6 +6071,20 @@
       "context": "Button on an MCP server row to connect and refresh its tool list.",
       "tone": "concise_action",
       "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_empty_hint": {
+      "message": "Add an HTTP or local command server above, browse the registry, or import JSON.",
+      "context": "Guidance text in the MCP settings empty state when no servers are configured",
+      "tone": "calm_editorial",
+      "max_chars": 110,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_empty_title": {
+      "message": "No MCP servers configured",
+      "context": "Title for the MCP settings empty state when no servers are configured",
+      "tone": "calm_editorial",
+      "max_chars": 48,
       "placeholders": {}
     },
     "settings.agent.mcp_env_add": {
