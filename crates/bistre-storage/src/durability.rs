@@ -167,14 +167,18 @@ pub(crate) fn finalize_fresh_writer_wal(conn: &Connection, fast_sync: bool) -> B
 }
 
 /// Opens an existing WAL-mode writer connection on the clean-shutdown fast path, applying only
-/// zero-schema-load PRAGMAs now and deferring `synchronous`/`cache_size` until the first write.
+/// zero-schema-load PRAGMAs now in a single `execute_batch` and deferring `synchronous`/`cache_size`
+/// until the first write.
 pub(crate) fn open_configured_writer_clean(db_path: &Path) -> BistreResult<Connection> {
-    const CLEAN_RW_FAST: &str = "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA journal_size_limit = 8388608; PRAGMA wal_autocheckpoint = 1000; PRAGMA secure_delete = ON; PRAGMA recursive_triggers = ON;";
+    const CLEAN_RW_FAST_DESKTOP: &str = "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA journal_size_limit = 8388608; PRAGMA wal_autocheckpoint = 1000; PRAGMA secure_delete = ON; PRAGMA recursive_triggers = ON;";
+    const CLEAN_RW_FAST_ANDROID: &str = "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA journal_size_limit = 8388608; PRAGMA wal_autocheckpoint = 1000; PRAGMA secure_delete = ON; PRAGMA recursive_triggers = ON; PRAGMA mmap_size = 0;";
     let conn = open_writer_connection(db_path, false)?;
-    exec_batch(&conn, CLEAN_RW_FAST)?;
-    if let Some(bytes) = sqlite_mmap_size(cfg!(target_os = "android")) {
-        exec_batch(&conn, &format!("PRAGMA mmap_size = {bytes};"))?;
-    }
+    let sql = if cfg!(target_os = "android") {
+        CLEAN_RW_FAST_ANDROID
+    } else {
+        CLEAN_RW_FAST_DESKTOP
+    };
+    exec_batch(&conn, sql)?;
     conn.set_prepared_statement_cache_capacity(sqlite_stmt_cache_cap(cfg!(target_os = "android")));
     Ok(conn)
 }
@@ -531,39 +535,42 @@ impl FtsSecureDeleteStatus {
     }
 }
 
-/// Enables FTS5 `secure-delete = 1` on `nodes_fts`, `nodes_fts_cjk`, and `memory_entries_fts` so
-/// word/CJK postings are overwritten directly on commit.
+/// Configures FTS5 `pgsz = 4096` (non-secure-delete) on `nodes_fts` and `nodes_fts_cjk`, and
+/// `secure-delete = 1` on `memory_entries_fts`.
 pub(crate) fn enable_fts5_secure_delete(conn: &Connection) -> BistreResult<FtsSecureDeleteStatus> {
-    const SPECS: [(&str, &str, &str, u8); 3] = [
+    const SPECS: [(&str, &str, i64, &str, u8); 3] = [
         (
             "nodes_fts",
-            "SELECT v FROM nodes_fts_config WHERE k = 'secure-delete'",
-            "INSERT INTO nodes_fts(nodes_fts, rank) VALUES('secure-delete', 1)",
+            "SELECT v FROM nodes_fts_config WHERE k = 'pgsz'",
+            4096,
+            "INSERT INTO nodes_fts(nodes_fts, rank) VALUES('pgsz', 4096)",
             1,
         ),
         (
             "nodes_fts_cjk",
-            "SELECT v FROM nodes_fts_cjk_config WHERE k = 'secure-delete'",
-            "INSERT INTO nodes_fts_cjk(nodes_fts_cjk, rank) VALUES('secure-delete', 1)",
+            "SELECT v FROM nodes_fts_cjk_config WHERE k = 'pgsz'",
+            4096,
+            "INSERT INTO nodes_fts_cjk(nodes_fts_cjk, rank) VALUES('pgsz', 4096)",
             4,
         ),
         (
             "memory_entries_fts",
             "SELECT v FROM memory_entries_fts_config WHERE k = 'secure-delete'",
+            1,
             "INSERT INTO memory_entries_fts(memory_entries_fts, rank) VALUES('secure-delete', 1)",
             2,
         ),
     ];
     let mut bits = 7_u8;
-    for (table, select_sql, insert_sql, mask) in SPECS {
-        if fts5_secure_delete_matches(conn, select_sql, 1) {
+    for (table, select_sql, expected, insert_sql, mask) in SPECS {
+        if fts5_secure_delete_matches(conn, select_sql, expected) {
             continue;
         }
         if fts_table_exists(conn, table)?
             && let Err(err) = conn.execute(insert_sql, [])
         {
             bits &= !mask;
-            tracing::warn!(table, error = %err, "FTS5 secure-delete pragma update failed");
+            tracing::warn!(table, error = %err, "FTS5 config pragma update failed");
         }
     }
     Ok(FtsSecureDeleteStatus::from_bits(bits))

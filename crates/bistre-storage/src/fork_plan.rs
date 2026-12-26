@@ -312,8 +312,9 @@ pub(crate) fn insert_fork_plan_rows(
     tx: &rusqlite::Transaction<'_>,
     plan: &PreparedForkPlan,
     now: i64,
+    cjk_active: bool,
 ) -> BistreResult<()> {
-    crate::dag::insert_verified_dag_nodes_batch_in_tx(tx, &plan.dag_nodes)?;
+    crate::dag::insert_verified_dag_nodes_batch_in_tx(tx, &plan.dag_nodes, cjk_active)?;
     if let Some(head_id) = plan.head_id {
         crate::dag::upsert_dag_ref_in_tx(
             tx,

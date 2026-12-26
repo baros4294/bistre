@@ -6,24 +6,19 @@ use serde_json::json;
 use crate::{BistreError, BistreResult, DiagnosticKey, NodeRecord, NodeRole};
 
 use super::graph::MAX_DAG_TRAVERSAL_NODES;
-use super::{DagNode, InMemoryDag, NodeId, NodeIdBuildHasher, NodeIdRefSet, NodePayload};
+use super::{DagNode, InMemoryDag, NodeId, NodeIdRefSet, NodePayload};
 
-const MAX_PREALLOC_PROJECTION: usize = 128;
+const MAX_PREALLOC_PROJECTION: usize = 32;
 
-/// Projects the active context window ending at `head` in chronological (root-to-head) order.
-///
-/// Follows primary-parent links (`parents[0]`). When a `NodePayload::BranchFold` node is
-/// encountered:
-/// - If `parents[0] == folded_branch_head` (root fold), traversal stops at the fold node.
-/// - Otherwise `parents[0]` is the preserved `fold_ancestor` (e.g. pinned prefix) and traversal
-///   continues through it while skipping the folded branch behind `folded_branch_head`.
-pub fn project_folded_context<'a>(
+/// Projects the active context window ending at `head` in chronological (root-to-head) order
+/// into caller-provided scratch buffer `out`.
+pub fn project_folded_context_into<'a>(
     dag: &'a InMemoryDag,
     head: &NodeId,
-) -> BistreResult<Vec<&'a DagNode>> {
-    let cap = dag.len().min(MAX_PREALLOC_PROJECTION);
-    let mut out = Vec::with_capacity(cap);
-    let mut visited = NodeIdRefSet::with_capacity_and_hasher(cap, NodeIdBuildHasher::default());
+    out: &mut Vec<&'a DagNode>,
+) -> BistreResult<()> {
+    out.clear();
+    let max_nodes = dag.len().min(MAX_DAG_TRAVERSAL_NODES);
     let mut cursor = Some(head);
     while let Some(id) = cursor {
         if out.len() >= MAX_DAG_TRAVERSAL_NODES {
@@ -32,7 +27,7 @@ pub fn project_folded_context<'a>(
                 "dag_traversal_limit",
             ));
         }
-        if !visited.insert(id) {
+        if out.len() >= max_nodes {
             return Err(BistreError::with_detail(
                 DiagnosticKey::InvalidInput,
                 "dag_cycle_detected",
@@ -50,6 +45,22 @@ pub fn project_folded_context<'a>(
         };
     }
     out.reverse();
+    Ok(())
+}
+
+/// Projects the active context window ending at `head` in chronological (root-to-head) order.
+///
+/// Follows primary-parent links (`parents[0]`). When a `NodePayload::BranchFold` node is
+/// encountered:
+/// - If `parents[0] == folded_branch_head` (root fold), traversal stops at the fold node.
+/// - Otherwise `parents[0]` is the preserved `fold_ancestor` (e.g. pinned prefix) and traversal
+///   continues through it while skipping the folded branch behind `folded_branch_head`.
+pub fn project_folded_context<'a>(
+    dag: &'a InMemoryDag,
+    head: &NodeId,
+) -> BistreResult<Vec<&'a DagNode>> {
+    let mut out = Vec::with_capacity(dag.len().min(MAX_PREALLOC_PROJECTION));
+    project_folded_context_into(dag, head, &mut out)?;
     Ok(out)
 }
 

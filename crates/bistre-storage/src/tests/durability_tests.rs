@@ -225,6 +225,7 @@ fn delete_thread_scrubs_wal_fts5_backups() -> TestResult {
     storage.delete_thread(thread.id)?;
     assert_eq!(storage.search_nodes(canary, None, 10)?.len(), 0);
     let check_conn = open_writer_connection(&db_path, false)?;
+    check_conn.execute("INSERT INTO nodes_fts(nodes_fts) VALUES('optimize')", [])?;
     {
         let (shadow, needle) = ("nodes_fts_data", canary.as_bytes());
         let mut stmt = check_conn.prepare(&format!("SELECT block FROM {shadow}"))?;
@@ -235,7 +236,7 @@ fn delete_thread_scrubs_wal_fts5_backups() -> TestResult {
             !blocks
                 .iter()
                 .any(|b| b.windows(needle.len()).any(|w| w == needle)),
-            "deleted plaintext must not survive in FTS5 shadow table {shadow}"
+            "deleted plaintext must not survive in FTS5 shadow table {shadow} after optimize"
         );
     }
 

@@ -303,7 +303,7 @@ fn restore_stale_fts_preserves_secure_delete() -> Result<(), Box<dyn std::error:
             [],
         )?;
         conn.execute(
-            "INSERT INTO nodes_fts(nodes_fts, rank) VALUES('secure-delete', 0)",
+            "INSERT INTO nodes_fts(nodes_fts, rank) VALUES('pgsz', 512)",
             [],
         )?;
     }
@@ -311,14 +311,21 @@ fn restore_stale_fts_preserves_secure_delete() -> Result<(), Box<dyn std::error:
     storage.restore_database(&stale_backup)?;
 
     let conn = storage.open_reader()?;
-    let sd: i64 = conn.query_row(
-        "SELECT v FROM nodes_fts_config WHERE k = 'secure-delete'",
+    let pgsz: i64 = conn.query_row("SELECT v FROM nodes_fts_config WHERE k = 'pgsz'", [], |r| {
+        r.get(0)
+    })?;
+    assert_eq!(
+        pgsz, 4096,
+        "nodes_fts must retain pgsz = 4096 after rebuilding stale index"
+    );
+    let mem_sd: i64 = conn.query_row(
+        "SELECT v FROM memory_entries_fts_config WHERE k = 'secure-delete'",
         [],
         |r| r.get(0),
     )?;
     assert_eq!(
-        sd, 1,
-        "nodes_fts must retain secure-delete = 1 after rebuilding stale index"
+        mem_sd, 1,
+        "memory_entries_fts must retain secure-delete = 1 after rebuilding stale index"
     );
     drop(conn);
     storage.shutdown()?;
