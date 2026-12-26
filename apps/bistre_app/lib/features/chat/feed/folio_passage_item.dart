@@ -698,8 +698,7 @@ class _PassageItemState extends State<PassageItem>
   Widget _phoneBar(
     Widget bar, {
     EdgeInsetsGeometry pad = const EdgeInsetsDirectional.only(top: 6),
-    bool alignStart = false,
-  }) => pad.pad(alignStart ? bar.align(AlignmentDirectional.centerStart) : bar);
+  }) => pad.pad(bar);
 
   Widget _buildActionBar(
     BistreThemeData theme,
@@ -817,12 +816,15 @@ class _PassageItemState extends State<PassageItem>
     final bar = branchPager == null
         ? hiddenActions
         : bistreWrap(
-            [branchPager, hiddenActions],
+            [hiddenActions, branchPager],
             spacing: 6,
             runSpacing: 4,
             alignment: WrapAlignment.end,
             center: true,
           );
+    final alignedBar = phone && branchPager != null
+        ? bar.align(AlignmentDirectional.centerEnd)
+        : bar;
     return BistreLiveStatus(
       excludeSemantics: false,
       announcement: copiedFeedback
@@ -830,7 +832,7 @@ class _PassageItemState extends State<PassageItem>
           : _regenerateArmed
           ? l10n.t(L10nKey.chatActionRegenerateConfirm)
           : '',
-      child: bar,
+      child: alignedBar,
     );
   }
 
