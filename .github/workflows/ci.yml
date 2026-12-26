@@ -1763,9 +1763,9 @@ jobs:
             run_gate "Dart VM Idle Heap (profile)" "just perf" \
               "Verify Linux Dart VM idle heap budget (profile)" yes \
               xvfb-run -a "$tool_bin" perf --mode profile
-            run_gate "Streaming Frame Perf (profile)" "cd apps/bistre_app && flutter drive --profile -d linux --driver=test_driver/integration_test.dart --target=integration_test/streaming_perf_test.dart" \
-              "Run Linux streaming frame probe (profile)" yes \
-              bash -c 'cd apps/bistre_app && xvfb-run -a flutter drive --profile --no-pub -d linux --driver=test_driver/integration_test.dart --target=integration_test/streaming_perf_test.dart'
+            run_gate "UI Frame Jank Trace (profile)" "cd apps/bistre_app && flutter drive --profile -d linux --dart-define=BISTRE_PERF_TIMING_MODE=build --driver=test_driver/integration_test.dart --target=integration_test/ui_frame_jank_trace_test.dart" \
+              "Run Linux 3-scenario UI frame-jank trace (profile)" yes \
+              bash -c 'cd apps/bistre_app && xvfb-run -a flutter drive --profile --no-pub -d linux --dart-define=BISTRE_PERF_TIMING_MODE=build --driver=test_driver/integration_test.dart --target=integration_test/ui_frame_jank_trace_test.dart'
           else
             run_gate "Desktop Binary Size Ratchet" "just perf" \
               "Enforce Windows binary and bundle size budgets" yes \
@@ -2190,7 +2190,6 @@ jobs:
             set -euo pipefail
             bash ../../.github/scripts/build-android-ffi.sh x86_64
             bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-x64 --split-debug-info=build/debug-info-x64
-
             # Build bare ColoredBox x86_64 release APK for same-runner SwiftShader floor calibration.
             floor_dir="${ci_dir}/coloredbox-floor"
             rm -rf "$floor_dir"
@@ -2229,7 +2228,7 @@ jobs:
           rc_apk=0; wait "$pid_apk" || rc_apk=$?
           rc_emu_prep=0; wait "$pid_emu_prep" || rc_emu_prep=$?
 
-          echo "::group::build-android-ffi.sh x86_64 + flutter build apk --release --target-platform android-x64"
+          echo "::group::build-android-ffi.sh x86_64 + flutter build apk --release --target-platform android-x64 (Bistre + ColoredBox baseline)"
           cat "$apk_log"
           echo "::endgroup::"
           echo "::group::Prepare x86_64 Android emulator image and AVD"
