@@ -16,10 +16,11 @@ use bistre_protocol::{BistreResult, UsageMetrics};
 pub(crate) use history_projection::project_turn_history_with_options;
 pub(crate) use history_projection::{
     TurnHistoryOptions, append_ephemeral_goal_reminder, append_ephemeral_trailing_context,
-    build_frozen_system_prompt, has_goal_chain_drift, history_has_client_filter,
-    history_open_permitted, is_ephemeral_trailing_context, is_human_user_turn, load_thread_mode,
-    load_turn_context, maybe_fold_active_branch, project_turn_history,
-    project_turn_history_with_mode, resolve_turn_tool_catalog_strict, tools_wire_has_tool,
+    build_frozen_system_prompt, force_fold_active_branch, has_goal_chain_drift,
+    history_has_client_filter, history_open_permitted, is_ephemeral_trailing_context,
+    is_human_user_turn, load_thread_mode, load_turn_context, maybe_fold_active_branch,
+    project_turn_history, project_turn_history_with_mode, resolve_turn_tool_catalog_strict,
+    tools_wire_has_tool,
 };
 
 /// System prompt input for [`reserve_paid_request`]: either raw text to count or a precomputed
@@ -358,10 +359,17 @@ pub(crate) async fn reserve_paid_request(
             .snapshot()
             .lookup(&crate::registry::CatalogScope::of(provider), model),
     );
+    let tier_bps = i128::from(rates.as_ref().map_or_else(
+        || {
+            u64::try_from(prov_adv.service_tier.cost_multiplier_permille().max(0))
+                .unwrap_or(1_000)
+                .saturating_mul(10)
+        },
+        |r| r.tier_reserve_bps(prov_adv.service_tier),
+    ));
     let estimate = providers::estimate_cost_micros(provider, rates, &estimate_usage).map(|cost| {
-        let mult = prov_adv.service_tier.cost_multiplier_permille();
-        let scaled = cost.as_micros().saturating_mul(mult).saturating_add(999) / 1_000;
-        MoneyMicros::from_micros(scaled)
+        let scaled = (i128::from(cost.as_micros()).saturating_mul(tier_bps) + 9_999) / 10_000;
+        MoneyMicros::from_micros(i64::try_from(scaled).unwrap_or(i64::MAX))
     });
     let estimate =
         estimate.or_else(|| unpriced_allowed(services, thread_id).then_some(MoneyMicros::ZERO));

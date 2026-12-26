@@ -233,8 +233,7 @@ pub(crate) fn estimate_preflight_surcharge(
     {
         extra = extra.saturating_add(search_fee);
     }
-    if paid_tools.any()
-        && !paid_tools.search
+    if paid_tools.code
         && let Some(code_fee) = rates.per_code_session_micros.filter(|&v| v > 0)
     {
         extra = extra.saturating_add(code_fee);

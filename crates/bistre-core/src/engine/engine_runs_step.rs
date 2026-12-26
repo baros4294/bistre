@@ -12,7 +12,7 @@ use crate::replay_policy::{ChainPlan, ReplayContext};
 use crate::turn_context::{
     PromptBudget, TurnHistoryOptions, apply_media_fallbacks, history_open_permitted,
     load_thread_mode, maybe_fold_active_branch, project_turn_history_with_mode,
-    reserve_paid_request, resolve_turn_tool_catalog_strict, utc_day_start_unix_ms,
+    reserve_paid_request, resolve_turn_tool_catalog_strict,
 };
 use crate::wallet::{SpendReservation, estimate_preflight_surcharge};
 
@@ -347,7 +347,7 @@ impl DurableRun<'_> {
         )
     }
 
-    async fn reserve_step_budget(
+    pub(super) async fn reserve_step_budget(
         &self,
         prov_adv: &ProviderAdvancedPrefs,
         history: &[NodeRecord],
@@ -371,8 +371,7 @@ impl DurableRun<'_> {
         )
         .await;
         let (base_res, base_est) = self.map_fatal(res, true)?;
-        let extra =
-            self.reserve_preflight_surcharge(prov_adv, tool_catalog, base_est, schema_tokens)?;
+        let extra = self.reserve_preflight_surcharge(prov_adv, tool_catalog, schema_tokens)?;
         Ok((
             Some(base_res),
             extra,
@@ -384,7 +383,6 @@ impl DurableRun<'_> {
         &self,
         prov_adv: &ProviderAdvancedPrefs,
         tool_catalog: &ActiveToolCatalog,
-        base_est: u64,
         schema_tokens: u64,
     ) -> Result<Vec<SpendReservation>, (BistreError, Option<String>)> {
         let Some(rates) = self.model_rates.as_ref() else {
@@ -397,9 +395,10 @@ impl DurableRun<'_> {
             tool_catalog.trust_preset != TrustPreset::Off,
             crate::turn_context::spending_capped(self.storage, self.thread_id),
         );
+        // `reserve_paid_request` already applied `tier_reserve_bps(service_tier)` to base input tokens.
         let surcharge = estimate_preflight_surcharge(
             rates,
-            base_est,
+            0,
             schema_tokens,
             paid_tools,
             prov_adv.service_tier,
@@ -407,18 +406,14 @@ impl DurableRun<'_> {
         if surcharge <= MoneyMicros::ZERO {
             return Ok(Vec::new());
         }
-        let ceiling = self
-            .map_fatal(self.storage.load_settings(), true)?
-            .wallet_daily_ceiling_micros;
         let extra = self.map_fatal(
-            SpendReservation::reserve(
+            SpendReservation::reserve_capped(
                 self.storage,
-                Some(self.thread_id.to_owned()),
+                Some(self.thread_id),
                 self.provider.id.clone(),
                 self.model.to_owned(),
-                surcharge,
-                ceiling,
-                utc_day_start_unix_ms(),
+                Some(surcharge),
+                SpendPurpose::Chat,
             ),
             true,
         )?;
