@@ -98,12 +98,12 @@ jobs:
           echo "::group::Install Rust toolchain"
           bash .github/scripts/install-rust.sh
           echo "::endgroup::"
-      # Windows reuses the exact main-scoped cache from ci.yml flutter-desktop (same OS, profile,
-      # and RUSTFLAGS). Linux builds clean inside the glibc 2.31 container (never mixing glibc 2.39).
+      # Windows reuses the active main-scoped Rust cache from ci.yml (same OS, --locked build).
+      # Linux builds clean inside the glibc 2.31 container (never mixing glibc 2.39).
       - if: runner.os == 'Windows'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped flutter-desktop-v5-windows-2025 cache; --locked build
-          shared-key: flutter-desktop-v5-windows-2025
+        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped rust-fortress-v4-windows-2025 cache; --locked build
+          shared-key: rust-fortress-v4-windows-2025
           cache-workspace-crates: false
           save-if: false
           cache-bin: false

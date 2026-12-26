@@ -768,12 +768,6 @@ jobs:
           if [ "$first_fail" -ne 0 ]; then
             exit "$first_fail"
           fi
-      - name: Save cached bistre-tool binary on main
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.tool-bin-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target/release/bistre-tool*
-          key: bistre-tool-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
 
   rust-test:
     name: Rust Fast Tests (${{ matrix.label }})
@@ -1334,12 +1328,6 @@ jobs:
         run: |
           set -euo pipefail
           cargo build --locked -p bistre-ffi
-      - name: Save cached libbistre_ffi library on main
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.ffi-lib-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target/debug/libbistre_ffi.so
-          key: bistre-ffi-debug-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock') }}
       - name: Restore cached Arabic fallback font
         id: arabic-font-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -2533,14 +2521,16 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: write # prune superseded GitHub Actions caches after main CI finishes
-      contents: read # sparse checkout .github/scripts/prune_caches.py
+      contents: read # sparse checkout .github/scripts and .github/workflows for cache allowlist
     steps:
-      - name: Checkout CI scripts
+      - name: Checkout CI scripts and workflows
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 1
           persist-credentials: false
-          sparse-checkout: .github/scripts
+          sparse-checkout: |
+            .github/scripts
+            .github/workflows
       - name: Prune superseded and excess CI caches
         shell: bash
         env:
