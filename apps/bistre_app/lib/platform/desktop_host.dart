@@ -749,6 +749,9 @@ class BistreDesktopHost {
   /// Desktop (Windows and Linux) routes dictation through shared mic capture + STT transcription.
   static bool get canDictate => Platform.isAndroid;
 
+  /// Whether the host can dictate via native OS dictation or shared mic capture + STT fallback.
+  static bool get canDictateOrCaptureMic => canDictate || canCaptureMic;
+
   static Future<bool> startMicCapture() async =>
       canCaptureMic && await _invokeBool('startMicCapture');
 

@@ -143,17 +143,14 @@ pub(crate) async fn tool_web_search(
     };
 
     let formatted = format_hits(clean_query, &hits);
-    Ok(ToolExecutionOutput {
-        tool_name: "web_search".to_owned(),
-        risk_tier: ToolRiskTier::Tier2ExternalSideEffect,
-        ok: true,
-        summary: format!("{} search result(s) for '{}'", hits.len(), clean_query),
-        output_text: wrap_untrusted("web_search", &formatted),
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: 0,
-        media_attachments: Vec::new(),
-    })
+    Ok(ToolExecutionOutput::simple(
+        "web_search",
+        ToolRiskTier::Tier2ExternalSideEffect,
+        true,
+        format!("{} search result(s) for '{}'", hits.len(), clean_query),
+        wrap_untrusted("web_search", &formatted),
+    )
+    .already_framed())
 }
 
 fn check_search_status(status: u16) -> BistreResult<()> {
