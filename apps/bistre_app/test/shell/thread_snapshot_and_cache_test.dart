@@ -140,7 +140,7 @@ void main() {
     await ctrl.bootstrap('/tmp/test');
     await _drainMicrotasks();
 
-    ctrl.session.liveRuns[t1.id] = a1.id;
+    ctrl.session.upsertStartedRun(t1.id, a1.id, 100);
     gw.calls.clear();
     gw.emit(RunFinishedEvent(threadId: t1.id, nodeId: a1.id, cancelled: false));
     await _drainMicrotasks();

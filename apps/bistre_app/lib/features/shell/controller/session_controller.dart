@@ -344,6 +344,7 @@ class SessionController {
   Future<void> _hydratePostBootMetadata({bool deferSecondary = false}) async {
     try {
       final activeTid = _ts.activeThread?.id;
+      final snapshotSeq = _ses.nextRunSnapshotSeq();
       final (active, threadRun, power, bg) = await (
         _gw.listAgentRuns(onlyActive: true, limit: 8),
         activeTid == null
@@ -353,12 +354,16 @@ class SessionController {
         _gw.listBackgroundTasks(threadId: activeTid),
       ).wait;
       if (_ses.disposed) return;
-      final runs = SessionStore.mergeActiveAndRecentRuns(active, threadRun);
-      final changed = runs.isNotEmpty || bg.isNotEmpty;
-      _ses.agentRuns = runs;
+      final activeChanged = applyRunsSnapshot(
+        active,
+        threadRun,
+        snapshotSeq: snapshotSeq,
+      );
+      final changed = _ses.agentRuns.isNotEmpty || bg.isNotEmpty;
       _ses.fullAgentRunsLoaded = false;
       _ses.powerStatus = power;
       _ses.chatState.backgroundTasks = bg;
+      if (activeChanged) _folio.notify(StoreMask.run);
       maybeEnsureSubagentRunsLoaded();
       await Future.wait([
         restoreUnreadDone(),
@@ -400,7 +405,8 @@ class SessionController {
         _ses.chatState.androidKeepReadyInBackground =
             _prefs.settings.androidKeepReady;
         await refreshAndroidHostStates();
-        if (_ses.chatState.androidKeepReadyInBackground) {
+        if (_ses.chatState.androidKeepReadyInBackground ||
+            _folio.hasAnyActiveRun) {
           await syncAndroidService();
         }
         BistrePowerGuardHost.attachPowerEventListener(
@@ -408,10 +414,12 @@ class SessionController {
         );
         unawaited(reclaimIdleMemoryIfAvailable());
       }
-      if (!_ses.disposed && changed) {
+      if (!_ses.disposed && (changed || activeChanged)) {
         _folio.notify(
           StoreMask.catalog |
-              (runs.isNotEmpty || bg.isNotEmpty ? StoreMask.session : 0),
+              (activeChanged
+                  ? StoreMask.run
+                  : (changed ? StoreMask.session : 0)),
         );
       }
     } catch (e) {
@@ -681,17 +689,22 @@ class SessionController {
 
   Future<void> syncAndroidService() async {
     if (!BistrePowerGuardHost.isAndroid) return;
-    final waiting = _ses.liveRuns.keys
+    final activeThreads = _ses.activeRunThreadIds();
+    final pendingOnly = _ses
+        .pendingStartThreadIds(_folio.now())
+        .where((t) => !activeThreads.contains(t))
+        .length;
+    final waiting = activeThreads
         .where((t) => threadRunState(t) == ThreadRunState.awaitingApproval)
         .length;
     final activeBg = _ses.chatState.backgroundTasks
         .where((t) => t.status == 'running')
         .length;
     final plan = androidServicePlan(
-      liveRuns: _ses.liveRuns.length,
+      liveRuns: activeThreads.length,
       waitingForApproval: waiting,
       keepAwake: _prefs.settings.keepAwakeWhileRunning,
-      startingRuns: _ses.startingRuns.length,
+      startingRuns: pendingOnly,
       activeBackgroundTasks: activeBg,
       keepReadyInBackground: _ses.chatState.androidKeepReadyInBackground,
       dictatingActive: _med.dictatingActive,
@@ -767,7 +780,7 @@ class SessionController {
           unawaited(_refreshAfterRun(event.threadId));
         }
         unawaited(syncAndroidService());
-        unawaited(refreshRunsAndPower());
+        unawaited(refreshRunsAndPower(preserveStarted: true));
         _folio.notify(StoreMask.run);
       case DeltaBatchEvent():
         if (_ses.backoffFor(event.threadId) != null) {
@@ -927,6 +940,7 @@ class SessionController {
   Future<void> _refreshAfterRun(String threadId) => _folio.guardVoid(() async {
     final active = _ts.activeThread?.id == threadId;
     final generation = _folio.threadEpoch;
+    final snapshotSeq = _ses.nextRunSnapshotSeq();
     final (
       threads,
       spend,
@@ -967,7 +981,12 @@ class SessionController {
     _cat.walletDailySpendMicros = spend;
     _ses.health = health;
     _cat.storageStats = stats;
-    _ses.updateAgentRuns(activeRuns, recentRuns);
+    final activeChanged = applyRunsSnapshot(
+      activeRuns,
+      recentRuns,
+      snapshotSeq: snapshotSeq,
+      preserveStarted: true,
+    );
     _ses.powerStatus = power;
     if (snap != null && isStillOn(threadId, generation)) {
       final activeThread = _ts.activeThread;
@@ -992,7 +1011,9 @@ class SessionController {
     _folio.notify(
       StoreMask.thread |
           StoreMask.catalog |
-          (snap != null ? StoreMask.sessionComposer : StoreMask.session),
+          (activeChanged
+              ? StoreMask.run
+              : (snap != null ? StoreMask.sessionComposer : StoreMask.session)),
     );
   }, threadId: threadId);
 
@@ -1134,18 +1155,90 @@ class SessionController {
       _ses.toolActivitiesByThread[_ts.activeThread?.id] ??
       const <ToolActivityEntry>[];
 
-  Future<void> refreshRunsAndPower() =>
+  bool applyRunsSnapshot(
+    List<EngineAgentRun> active,
+    List<EngineAgentRun> recent, {
+    required int snapshotSeq,
+    bool preserveStarted = false,
+  }) {
+    final activeChanged = _ses.applyAgentRunsSnapshot(
+      active,
+      recent,
+      snapshotSeq: snapshotSeq,
+      now: _folio.now(),
+      preserveStarted: preserveStarted,
+    );
+    final activeTid = _ts.activeThread?.id;
+    for (final tid in _ses.activeRunThreadIds()) {
+      final run = _ses.activeRunForThread(tid);
+      if (run != null) {
+        _seedTurnBufferForRun(run, isActiveThread: tid == activeTid);
+      }
+    }
+    return activeChanged;
+  }
+
+  void _seedTurnBufferForRun(
+    EngineAgentRun run, {
+    required bool isActiveThread,
+    String? nodeIdOverride,
+  }) {
+    final tid = run.threadId;
+    final nodeId = (nodeIdOverride != null && nodeIdOverride.isNotEmpty)
+        ? nodeIdOverride
+        : (run.rootNodeId ?? '');
+    final startedAtMs = run.createdAtMs > 0
+        ? run.createdAtMs
+        : _folio.now().millisecondsSinceEpoch;
+    if (isActiveThread) {
+      final current = _folio.liveTurn.value;
+      if (current != null && current.threadId == tid) return;
+      final stored = _ses.backgroundTurns.remove(tid);
+      _folio.liveTurn
+        ..start(
+          tid,
+          stored != null && stored.nodeId.isNotEmpty ? stored.nodeId : nodeId,
+          runStartedAtMs: stored?.runStartedAtMs ?? startedAtMs,
+        )
+        ..seed(
+          text: stored != null && stored.text.isNotEmpty
+              ? stored.text
+              : run.partialTextBuffer,
+          thinking: stored != null && stored.thinking.isNotEmpty
+              ? stored.thinking
+              : run.partialThinkingBuffer,
+          thinkingStartedAtMs: stored?.thinkingStartedAtMs,
+        );
+      return;
+    }
+    if (_ses.backgroundTurns.containsKey(tid)) return;
+    _ses.backgroundTurns[tid] = BackgroundTurnBuffer(
+      threadId: tid,
+      nodeId: nodeId,
+      runStartedAtMs: startedAtMs,
+      initialText: run.partialTextBuffer,
+      initialThinking: run.partialThinkingBuffer,
+    );
+  }
+
+  Future<void> refreshRunsAndPower({bool preserveStarted = false}) =>
       _folio.nonFatalVoid('runs_power_refresh', () async {
+        final snapshotSeq = _ses.nextRunSnapshotSeq();
         final (activeRuns, recentRuns, power) = await (
           _gw.listAgentRuns(onlyActive: true),
           _gw.listAgentRuns(limit: SessionStore.kAgentRunsPageLimit),
           _gw.powerGuardStatus(),
         ).wait;
         if (_ses.disposed) return;
-        _ses.updateAgentRuns(activeRuns, recentRuns);
+        final activeChanged = applyRunsSnapshot(
+          activeRuns,
+          recentRuns,
+          snapshotSeq: snapshotSeq,
+          preserveStarted: preserveStarted,
+        );
         _ses.fullAgentRunsLoaded = true;
         _ses.powerStatus = power;
-        _folio.notify(StoreMask.session);
+        _folio.notify(activeChanged ? StoreMask.run : StoreMask.session);
       });
 
   Future<void> resolveIndeterminateRun(
@@ -1160,14 +1253,18 @@ class SessionController {
   });
 
   ThreadRunState threadRunState(String threadId) {
-    if (_ses.liveRuns.containsKey(threadId)) {
+    final activeRun = _ses.activeRunForThread(threadId);
+    if (activeRun != null) {
       final waiting =
           (_ses.toolActivitiesByThread[threadId]?.any(
                 (e) => e.status == 'awaiting_approval',
               ) ??
               false) ||
-          _latestRunOf(threadId)?.status == 'waiting_approval';
+          activeRun.status == 'waiting_approval';
       return waiting ? ThreadRunState.awaitingApproval : ThreadRunState.running;
+    }
+    if (_ses.hasPendingRunStart(threadId, _folio.now())) {
+      return ThreadRunState.running;
     }
     if (_ses.unreadDone.contains(threadId)) {
       return _latestRunOf(threadId)?.status == 'failed'
@@ -1188,7 +1285,7 @@ class SessionController {
 
   EngineAgentRun? get interruptedRun {
     final tid = _ts.activeThread?.id;
-    if (tid == null || _ses.liveRuns.containsKey(tid)) return null;
+    if (tid == null || _folio.isThreadStreaming(tid)) return null;
     final run = _latestRunOf(tid);
     if (run == null ||
         run.errorKey != 'diag.run.interrupted' ||
@@ -1216,9 +1313,10 @@ class SessionController {
   }
 
   void onRunStarted(String threadId, String nodeId) {
-    final isNewRun = !_ses.liveRuns.containsKey(threadId);
-    _ses.startingRuns.remove(threadId);
-    _ses.liveRuns[threadId] = nodeId;
+    final nowMs = _folio.now().millisecondsSinceEpoch;
+    final isNewRun = !_ses.hasActiveRunForThread(threadId);
+    _ses.clearPendingRunStart(threadId);
+    _ses.upsertStartedRun(threadId, nodeId, nowMs);
     _ses.unreadDone.remove(threadId);
     if (isNewRun) _ses.toolActivitiesByThread.remove(threadId);
     if (threadId == _ts.activeThread?.id) {
@@ -1227,13 +1325,14 @@ class SessionController {
       _ses.backgroundTurns[threadId] = BackgroundTurnBuffer(
         threadId: threadId,
         nodeId: nodeId,
-        runStartedAtMs: DateTime.now().millisecondsSinceEpoch,
+        runStartedAtMs: nowMs,
       );
     }
   }
 
   void onStepCommitted(EngineNode node) {
-    if (node.role != 'assistant' || !_ses.liveRuns.containsKey(node.threadId)) {
+    if (node.role != 'assistant' ||
+        !_ses.hasActiveRunForThread(node.threadId)) {
       return;
     }
     final live = _folio.liveTurn.value;
@@ -1253,6 +1352,17 @@ class SessionController {
     String nodeId, {
     required bool thinking,
   }) {
+    final isActive = _ts.activeThread?.id == threadId;
+    if (_folio.liveTurn.value?.threadId != threadId &&
+        !_ses.backgroundTurns.containsKey(threadId)) {
+      final run = _ses.activeRunForThread(threadId);
+      if (run == null) return;
+      _seedTurnBufferForRun(
+        run,
+        isActiveThread: isActive,
+        nodeIdOverride: nodeId,
+      );
+    }
     if (_folio.liveTurn.value?.threadId == threadId) {
       thinking
           ? _folio.liveTurn.appendThinking(threadId, delta, nodeId: nodeId)
@@ -1260,7 +1370,12 @@ class SessionController {
       return;
     }
     final turn = _ses.backgroundTurns[threadId];
-    if (turn == null || (nodeId.isNotEmpty && turn.nodeId != nodeId)) return;
+    if (turn == null ||
+        (nodeId.isNotEmpty &&
+            turn.nodeId.isNotEmpty &&
+            turn.nodeId != nodeId)) {
+      return;
+    }
     thinking ? turn.appendThinking(delta) : turn.appendText(delta);
   }
 
@@ -1300,9 +1415,25 @@ class SessionController {
     String nodeId, {
     required bool cancelled,
   }) {
-    final live = _ses.liveRuns[threadId];
-    if (live == null || (nodeId.isNotEmpty && live != nodeId)) return false;
-    _ses.endLiveRun(threadId);
+    final now = _folio.now();
+    final activeRun = _ses.activeRunForThread(threadId);
+    final hadPending = _ses.hasPendingRunStart(threadId, now);
+    final hadBuffer =
+        _folio.liveTurn.value?.threadId == threadId ||
+        _ses.backgroundTurns.containsKey(threadId);
+    if (activeRun == null && !hadPending && !hadBuffer) return false;
+    final expectedNodeId =
+        activeRun?.rootNodeId ??
+        (_folio.liveTurn.value?.threadId == threadId
+            ? _folio.liveTurn.value?.nodeId
+            : _ses.backgroundTurns[threadId]?.nodeId) ??
+        '';
+    if (nodeId.isNotEmpty &&
+        expectedNodeId.isNotEmpty &&
+        expectedNodeId != nodeId) {
+      return false;
+    }
+    _ses.endLiveRun(threadId, now: now);
     if (threadId == _ts.activeThread?.id) {
       unawaited(markThreadViewed(threadId));
     } else if (!cancelled) {
@@ -1397,7 +1528,6 @@ class SessionController {
     if (_ses.disposed || _ses.engineShutDown) return;
     final activeTid = _ts.activeThread?.id;
     await Future.wait<void>(<Future<void>>[
-      reconcileLiveRuns(),
       restorePendingApprovals(),
       refreshRunsAndPower(),
       if (activeTid != null) _folio.reloadActiveNodes(activeTid),
@@ -1411,15 +1541,7 @@ class SessionController {
   }
 
   Future<void> reconcileLiveRuns() async {
-    if (_ses.liveRuns.isEmpty) return;
-    if (!await _folio.refreshAgentRuns()) return;
-    final stale = <String>[
-      for (final threadId in _ses.liveRuns.keys)
-        if (!_ses.agentRuns.any((r) => r.threadId == threadId && r.isActive))
-          threadId,
-    ];
-    stale.forEach(_ses.endLiveRun);
-    if (stale.isNotEmpty) _folio.notify(StoreMask.run);
+    await _folio.refreshAgentRuns();
   }
 
   Future<void> restorePendingApprovals() async {
@@ -1459,7 +1581,7 @@ class SessionController {
     if (previousThreadId != null &&
         current != null &&
         current.threadId == previousThreadId &&
-        _ses.liveRuns.containsKey(previousThreadId)) {
+        _ses.hasActiveRunForThread(previousThreadId)) {
       _ses.backgroundTurns[previousThreadId] = BackgroundTurnBuffer(
         threadId: current.threadId,
         nodeId: current.nodeId,
@@ -1469,21 +1591,14 @@ class SessionController {
         initialThinking: current.thinking,
       );
     }
-    final nodeId = _ses.liveRuns[nextThreadId];
-    if (nodeId == null) {
+    final activeRun = _ses.activeRunForThread(nextThreadId);
+    if (activeRun == null) {
       if (current != null && current.threadId != nextThreadId) {
         _folio.liveTurn.clear();
       }
       return;
     }
-    final stored = _ses.backgroundTurns.remove(nextThreadId);
-    _folio.liveTurn
-      ..start(nextThreadId, nodeId, runStartedAtMs: stored?.runStartedAtMs)
-      ..seed(
-        text: stored?.text ?? '',
-        thinking: stored?.thinking ?? '',
-        thinkingStartedAtMs: stored?.thinkingStartedAtMs,
-      );
+    _seedTurnBufferForRun(activeRun, isActiveThread: true);
   }
 
   static String _clipPayload(String text, int max) =>
