@@ -1741,6 +1741,124 @@ fn dead_settings_field_guard_flags_unused_and_allows_prod_rust_or_dart_refs() ->
 }
 
 #[test]
+fn perf_parses_chat_ready_markers_and_emits_private_memory_metrics() -> Result<(), String> {
+    use crate::perf::{MetricStatus, ProcessMemory, evaluate_release_metrics, parse_perf_markers};
+    use crate::size_check::TargetPlatform;
+
+    let log = "[BISTRE_PERF] first_frame_ms=112 rss_bytes=62914560\n\
+               [BISTRE_PERF] chat_ready_ms=245 threads=300\n";
+    let markers = parse_perf_markers(log);
+    assert_eq!(markers.first_frame_ms, Some(112));
+    assert_eq!(markers.chat_ready_ms, Some(245));
+    assert_eq!(markers.threads, Some(300));
+
+    let app_mem = ProcessMemory {
+        working_set_bytes: 90 * 1024 * 1024,
+        private_bytes: Some(54 * 1024 * 1024),
+        thread_count: Some(16),
+    };
+    let daemon_mem = ProcessMemory {
+        working_set_bytes: 18 * 1024 * 1024,
+        private_bytes: Some(10 * 1024 * 1024),
+        thread_count: Some(6),
+    };
+    let metrics = evaluate_release_metrics(
+        TargetPlatform::Linux,
+        &[120, 110, 115],
+        &[260, 240, 250],
+        Some(app_mem),
+        Some(daemon_mem),
+    )?;
+    let by_name = |name: &str| {
+        metrics
+            .iter()
+            .find(|m| m.name == name)
+            .ok_or_else(|| format!("missing metric {name}"))
+    };
+    assert_eq!(by_name("desktop_first_frame_ms")?.value, 115);
+    assert_eq!(by_name("desktop_chat_ready_ms")?.value, 250);
+    assert_eq!(by_name("desktop_idle_rss_mib")?.value, 90);
+    assert_eq!(by_name("desktop_idle_private_mib")?.value, 54);
+    assert_eq!(by_name("daemon_idle_rss_mib")?.value, 18);
+    assert_eq!(by_name("daemon_idle_private_mib")?.value, 10);
+    assert!(metrics.iter().all(|m| m.hard_fail.is_some()));
+    assert!(metrics.iter().all(|m| m.status == MetricStatus::Ok));
+
+    let over_priv = ProcessMemory {
+        working_set_bytes: 40 * 1024 * 1024,
+        private_bytes: Some(130 * 1024 * 1024),
+        thread_count: Some(12),
+    };
+    let win_metrics = evaluate_release_metrics(
+        TargetPlatform::Windows,
+        &[90],
+        &[180],
+        Some(over_priv),
+        Some(daemon_mem),
+    )?;
+    let win_priv = win_metrics
+        .iter()
+        .find(|m| m.name == "desktop_idle_private_mib")
+        .ok_or_else(|| "missing desktop_idle_private_mib".to_owned())?;
+    assert_eq!(win_priv.status, MetricStatus::Fail);
+    Ok(())
+}
+
+#[test]
+fn perf_hard_fails_when_daemon_memory_or_chat_ready_is_missing() {
+    use crate::perf::{
+        IsolateMemory, ProcessMemory, evaluate_profile_metrics, evaluate_release_metrics,
+    };
+    use crate::size_check::TargetPlatform;
+
+    let app_mem = ProcessMemory {
+        working_set_bytes: 64 * 1024 * 1024,
+        private_bytes: Some(40 * 1024 * 1024),
+        thread_count: Some(12),
+    };
+    let daemon_mem = ProcessMemory {
+        working_set_bytes: 16 * 1024 * 1024,
+        private_bytes: Some(9 * 1024 * 1024),
+        thread_count: Some(4),
+    };
+
+    let missing_chat_ready = evaluate_release_metrics(
+        TargetPlatform::Linux,
+        &[100],
+        &[],
+        Some(app_mem),
+        Some(daemon_mem),
+    );
+    assert!(missing_chat_ready.is_err());
+
+    let missing_daemon =
+        evaluate_release_metrics(TargetPlatform::Linux, &[100], &[200], Some(app_mem), None);
+    assert!(missing_daemon.is_err());
+
+    let missing_priv = evaluate_release_metrics(
+        TargetPlatform::Windows,
+        &[100],
+        &[200],
+        Some(ProcessMemory {
+            working_set_bytes: 64 * 1024 * 1024,
+            private_bytes: None,
+            thread_count: Some(12),
+        }),
+        Some(daemon_mem),
+    );
+    assert!(missing_priv.is_err());
+
+    let iso = IsolateMemory {
+        heap_usage_bytes: 10 * 1024 * 1024,
+        heap_capacity_bytes: 20 * 1024 * 1024,
+        external_usage_bytes: 4 * 1024 * 1024,
+    };
+    assert!(evaluate_profile_metrics(None, Some(daemon_mem), iso).is_err());
+    assert!(evaluate_profile_metrics(Some(210), None, iso).is_err());
+    assert!(evaluate_profile_metrics(Some(210), Some(daemon_mem), iso).is_ok());
+}
+
+#[test]
 fn text_checks_bans_vague_approximation_phrasing_and_em_dashes_in_docs() {
     let spaced = ["good", " ", "enough"].concat();
     let hyphenated = ["Good", "-", "Enough"].concat();

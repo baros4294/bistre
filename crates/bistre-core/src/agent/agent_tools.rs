@@ -381,7 +381,7 @@ pub(crate) async fn dispatch_with_progress(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
     catalog: &ActiveToolCatalog,
-    helper: &crate::agent::spawn_subagent::HelperContext<'_>,
+    helper: &crate::agent::spawn_subagent::HelperContext<'_, '_>,
     events_tx: &broadcast::Sender<EngineEvent>,
     thread_id: &str,
     run_id: &str,

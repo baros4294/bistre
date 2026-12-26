@@ -21,12 +21,20 @@ use crate::size_check::TargetPlatform;
 /// Committed Spec 11 desktop performance and memory budgets.
 pub const DESKTOP_FIRST_FRAME_BUDGET_MS: u64 = 400;
 pub const DESKTOP_FIRST_FRAME_HARD_FAIL_MS: u64 = 600;
+pub const DESKTOP_CHAT_READY_BUDGET_MS: u64 = 600;
+pub const DESKTOP_CHAT_READY_HARD_FAIL_MS: u64 = 1000;
 pub const LINUX_IDLE_RSS_BUDGET_MIB: u64 = 120;
 pub const LINUX_IDLE_RSS_HARD_FAIL_MIB: u64 = 160;
+pub const LINUX_IDLE_PRIVATE_BUDGET_MIB: u64 = 120;
+pub const LINUX_IDLE_PRIVATE_HARD_FAIL_MIB: u64 = 160;
 pub const WINDOWS_IDLE_RSS_BUDGET_MIB: u64 = 75;
 pub const WINDOWS_IDLE_RSS_HARD_FAIL_MIB: u64 = 120;
+pub const WINDOWS_IDLE_PRIVATE_BUDGET_MIB: u64 = 75;
+pub const WINDOWS_IDLE_PRIVATE_HARD_FAIL_MIB: u64 = 120;
 pub const DAEMON_IDLE_RSS_BUDGET_MIB: u64 = 24;
 pub const DAEMON_IDLE_RSS_HARD_FAIL_MIB: u64 = 32;
+pub const DAEMON_IDLE_PRIVATE_BUDGET_MIB: u64 = 12;
+pub const DAEMON_IDLE_PRIVATE_HARD_FAIL_MIB: u64 = 24;
 pub const DART_VM_IDLE_HEAP_BUDGET_MIB: u64 = 35;
 pub const DART_VM_IDLE_HEAP_HARD_FAIL_MIB: u64 = 50;
 pub const PERF_SYNTHETIC_CHATS: usize = 300;
@@ -62,7 +70,6 @@ pub struct PerfOptions {
     pub mode: PerfMode,
     pub runs: usize,
     pub settle_secs: u64,
-    pub rss_report_only: bool,
 }
 
 impl Default for PerfOptions {
@@ -71,7 +78,6 @@ impl Default for PerfOptions {
             mode: PerfMode::All,
             runs: 3,
             settle_secs: 10,
-            rss_report_only: false,
         }
     }
 }
@@ -185,6 +191,31 @@ pub fn parse_probe_kv(text: &str) -> BTreeMap<String, String> {
         }
     }
     out
+}
+
+/// Parsed `[BISTRE_PERF]` startup readiness markers.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PerfMarkers {
+    pub first_frame_ms: Option<u64>,
+    pub chat_ready_ms: Option<u64>,
+    pub threads: Option<u64>,
+}
+
+/// Parses `first_frame_ms`, `chat_ready_ms`, and `threads` from `[BISTRE_PERF]` output.
+pub fn parse_perf_markers(text: &str) -> PerfMarkers {
+    let kv = parse_probe_kv(text);
+    PerfMarkers {
+        first_frame_ms: kv.get("first_frame_ms").and_then(|v| parse_u64_str(v)),
+        chat_ready_ms: kv.get("chat_ready_ms").and_then(|v| parse_u64_str(v)),
+        threads: kv.get("threads").and_then(|v| parse_u64_str(v)),
+    }
+}
+
+fn parse_u64_str(raw: &str) -> Option<u64> {
+    match raw.parse::<u64>() {
+        Ok(n) => Some(n),
+        Err(_) => None,
+    }
 }
 
 /// Parses Linux `/proc/<pid>/status` into a [`ProcessMemory`] snapshot.
@@ -654,6 +685,137 @@ fn seed_scratch_data(daemon_path: &Path, data_dir: &Path) -> Result<(), String> 
     Ok(())
 }
 
+/// Evaluates release startup, chat-ready, and 10s idle app/daemon memory budgets.
+pub fn evaluate_release_metrics(
+    platform: TargetPlatform,
+    first_frames: &[u64],
+    chat_readies: &[u64],
+    idle_app_mem: Option<ProcessMemory>,
+    idle_daemon_mem: Option<ProcessMemory>,
+) -> Result<Vec<PerfMetric>, String> {
+    let median_ff = median_u64(first_frames)
+        .ok_or_else(|| "no cold-start first_frame_ms samples collected".to_owned())?;
+    let median_chat_ready =
+        median_u64(chat_readies).ok_or_else(|| "no chat_ready_ms samples collected".to_owned())?;
+    let app_mem =
+        idle_app_mem.ok_or_else(|| "desktop app idle memory sample is missing".to_owned())?;
+    let daemon_mem = idle_daemon_mem
+        .ok_or_else(|| "bistre-daemon was not running at idle sample time".to_owned())?;
+    let app_priv = app_mem
+        .private_bytes
+        .ok_or_else(|| "desktop app idle private memory sample is missing".to_owned())?;
+    let daemon_priv = daemon_mem
+        .private_bytes
+        .ok_or_else(|| "bistre-daemon idle private memory sample is missing".to_owned())?;
+
+    let (rss_budget, rss_hard_fail, priv_budget, priv_hard_fail) = match platform {
+        TargetPlatform::Linux => (
+            LINUX_IDLE_RSS_BUDGET_MIB,
+            LINUX_IDLE_RSS_HARD_FAIL_MIB,
+            LINUX_IDLE_PRIVATE_BUDGET_MIB,
+            LINUX_IDLE_PRIVATE_HARD_FAIL_MIB,
+        ),
+        TargetPlatform::Windows => (
+            WINDOWS_IDLE_RSS_BUDGET_MIB,
+            WINDOWS_IDLE_RSS_HARD_FAIL_MIB,
+            WINDOWS_IDLE_PRIVATE_BUDGET_MIB,
+            WINDOWS_IDLE_PRIVATE_HARD_FAIL_MIB,
+        ),
+    };
+
+    Ok(vec![
+        evaluate_metric(
+            "desktop_first_frame_ms",
+            "release",
+            median_ff,
+            "ms",
+            Some(DESKTOP_FIRST_FRAME_BUDGET_MS),
+            Some(DESKTOP_FIRST_FRAME_HARD_FAIL_MS),
+        ),
+        evaluate_metric(
+            "desktop_chat_ready_ms",
+            "release",
+            median_chat_ready,
+            "ms",
+            Some(DESKTOP_CHAT_READY_BUDGET_MS),
+            Some(DESKTOP_CHAT_READY_HARD_FAIL_MS),
+        ),
+        evaluate_metric(
+            "desktop_idle_rss_mib",
+            "release",
+            app_mem.working_set_bytes / (1024 * 1024),
+            "MiB",
+            Some(rss_budget),
+            Some(rss_hard_fail),
+        ),
+        evaluate_metric(
+            "desktop_idle_private_mib",
+            "release",
+            app_priv / (1024 * 1024),
+            "MiB",
+            Some(priv_budget),
+            Some(priv_hard_fail),
+        ),
+        evaluate_metric(
+            "daemon_idle_rss_mib",
+            "release",
+            daemon_mem.working_set_bytes / (1024 * 1024),
+            "MiB",
+            Some(DAEMON_IDLE_RSS_BUDGET_MIB),
+            Some(DAEMON_IDLE_RSS_HARD_FAIL_MIB),
+        ),
+        evaluate_metric(
+            "daemon_idle_private_mib",
+            "release",
+            daemon_priv / (1024 * 1024),
+            "MiB",
+            Some(DAEMON_IDLE_PRIVATE_BUDGET_MIB),
+            Some(DAEMON_IDLE_PRIVATE_HARD_FAIL_MIB),
+        ),
+    ])
+}
+
+/// Evaluates profile Dart VM idle heap budgets after verifying `chat_ready_ms` and daemon liveness.
+pub fn evaluate_profile_metrics(
+    chat_ready_ms: Option<u64>,
+    idle_daemon_mem: Option<ProcessMemory>,
+    iso: IsolateMemory,
+) -> Result<Vec<PerfMetric>, String> {
+    let _ready_ms = chat_ready_ms
+        .ok_or_else(|| "profile app did not emit chat_ready_ms before idle sampling".to_owned())?;
+    let _daemon_mem = idle_daemon_mem
+        .ok_or_else(|| "bistre-daemon was not running at profile idle sample time".to_owned())?;
+    let owned_mib = iso.owned_bytes() / (1024 * 1024);
+    let heap_mib = iso.heap_usage_bytes / (1024 * 1024);
+    let ext_mib = iso.external_usage_bytes / (1024 * 1024);
+    Ok(vec![
+        evaluate_metric(
+            "dart_vm_idle_heap_mib",
+            "profile",
+            owned_mib,
+            "MiB",
+            Some(DART_VM_IDLE_HEAP_BUDGET_MIB),
+            Some(DART_VM_IDLE_HEAP_HARD_FAIL_MIB),
+        ),
+        evaluate_metric(
+            "dart_vm_heap_usage_mib",
+            "profile",
+            heap_mib,
+            "MiB",
+            None,
+            None,
+        ),
+        evaluate_metric(
+            "dart_vm_external_usage_mib",
+            "profile",
+            ext_mib,
+            "MiB",
+            None,
+            None,
+        ),
+    ])
+}
+
 fn run_release_perf(
     repo_root: &Path,
     platform: TargetPlatform,
@@ -685,6 +847,7 @@ fn run_release_perf(
 
     let run_count = opts.runs.max(1);
     let mut first_frames = Vec::with_capacity(run_count);
+    let mut chat_readies = Vec::with_capacity(run_count);
     let mut idle_app_mem: Option<ProcessMemory> = None;
     let mut idle_daemon_mem: Option<ProcessMemory> = None;
 
@@ -702,60 +865,24 @@ fn run_release_perf(
         let ff = pass
             .first_frame_ms
             .ok_or_else(|| format!("release run {run_idx} did not emit first_frame_ms"))?;
+        let cr = pass
+            .chat_ready_ms
+            .ok_or_else(|| format!("release run {run_idx} did not emit chat_ready_ms"))?;
         first_frames.push(ff);
+        chat_readies.push(cr);
         if capture_idle {
             idle_app_mem = pass.idle_app_mem;
             idle_daemon_mem = pass.idle_daemon_mem;
         }
     }
 
-    let median_ff = median_u64(&first_frames)
-        .ok_or_else(|| "no cold-start first_frame_ms samples collected".to_owned())?;
-    let mut metrics = vec![evaluate_metric(
-        "desktop_first_frame_ms",
-        "release",
-        median_ff,
-        "ms",
-        Some(DESKTOP_FIRST_FRAME_BUDGET_MS),
-        Some(DESKTOP_FIRST_FRAME_HARD_FAIL_MS),
-    )];
-
-    let (rss_budget, rss_hard_fail) = match platform {
-        TargetPlatform::Linux => (LINUX_IDLE_RSS_BUDGET_MIB, LINUX_IDLE_RSS_HARD_FAIL_MIB),
-        TargetPlatform::Windows => (WINDOWS_IDLE_RSS_BUDGET_MIB, WINDOWS_IDLE_RSS_HARD_FAIL_MIB),
-    };
-    if let Some(app_mem) = idle_app_mem {
-        let mib = app_mem.working_set_bytes / (1024 * 1024);
-        metrics.push(evaluate_metric(
-            "desktop_idle_rss_mib",
-            "release",
-            mib,
-            "MiB",
-            Some(rss_budget),
-            if opts.rss_report_only {
-                None
-            } else {
-                Some(rss_hard_fail)
-            },
-        ));
-    }
-    if let Some(daemon_mem) = idle_daemon_mem {
-        let mib = daemon_mem.working_set_bytes / (1024 * 1024);
-        metrics.push(evaluate_metric(
-            "daemon_idle_rss_mib",
-            "release",
-            mib,
-            "MiB",
-            Some(DAEMON_IDLE_RSS_BUDGET_MIB),
-            if opts.rss_report_only {
-                None
-            } else {
-                Some(DAEMON_IDLE_RSS_HARD_FAIL_MIB)
-            },
-        ));
-    }
-
-    Ok(metrics)
+    evaluate_release_metrics(
+        platform,
+        &first_frames,
+        &chat_readies,
+        idle_app_mem,
+        idle_daemon_mem,
+    )
 }
 
 fn run_profile_perf(
@@ -802,61 +929,37 @@ fn run_profile_perf(
     let rx = spawn_pipe_collectors(&mut child);
     let deadline = Instant::now() + Duration::from_secs(PROBE_TIMEOUT_SECS);
     let mut vm_uri: Option<String> = None;
-    let mut first_frame_seen = false;
+    let mut chat_ready_ms: Option<u64> = None;
     let mut log_tail = String::new();
 
     while Instant::now() < deadline {
-        drain_lines(&rx, &mut log_tail, &mut vm_uri, &mut first_frame_seen);
-        if !first_frame_seen
+        drain_lines(&rx, &mut log_tail, &mut vm_uri, &mut chat_ready_ms);
+        if chat_ready_ms.is_none()
             && let Some(text) = read_string_opt(&probe_file)
-            && parse_probe_kv(&text).contains_key("first_frame_ms")
         {
-            first_frame_seen = true;
+            chat_ready_ms = parse_perf_markers(&text).chat_ready_ms;
         }
-        if vm_uri.is_some() && first_frame_seen {
+        if vm_uri.is_some() && chat_ready_ms.is_some() {
             break;
         }
         sleep_ms(100);
     }
 
-    let result = if let Some(uri) = vm_uri {
-        if opts.settle_secs > 0 {
-            sleep_ms(opts.settle_secs.saturating_mul(1000));
+    let result = match (vm_uri, chat_ready_ms) {
+        (Some(uri), Some(ready_ms)) => {
+            if opts.settle_secs > 0 {
+                sleep_ms(opts.settle_secs.saturating_mul(1000));
+            }
+            let idle_daemon_mem = capture_daemon_memory(&data_str, platform);
+            let iso = query_dart_vm_memory(&uri)?;
+            evaluate_profile_metrics(Some(ready_ms), idle_daemon_mem, iso)
         }
-        let iso = query_dart_vm_memory(&uri)?;
-        let owned_mib = iso.owned_bytes() / (1024 * 1024);
-        let heap_mib = iso.heap_usage_bytes / (1024 * 1024);
-        let ext_mib = iso.external_usage_bytes / (1024 * 1024);
-        Ok(vec![
-            evaluate_metric(
-                "dart_vm_idle_heap_mib",
-                "profile",
-                owned_mib,
-                "MiB",
-                Some(DART_VM_IDLE_HEAP_BUDGET_MIB),
-                Some(DART_VM_IDLE_HEAP_HARD_FAIL_MIB),
-            ),
-            evaluate_metric(
-                "dart_vm_heap_usage_mib",
-                "profile",
-                heap_mib,
-                "MiB",
-                None,
-                None,
-            ),
-            evaluate_metric(
-                "dart_vm_external_usage_mib",
-                "profile",
-                ext_mib,
-                "MiB",
-                None,
-                None,
-            ),
-        ])
-    } else {
-        Err(format!(
+        (None, _) => Err(format!(
             "profile app did not print a Dart VM service URI within {PROBE_TIMEOUT_SECS}s"
-        ))
+        )),
+        (Some(_), None) => Err(format!(
+            "profile app did not emit chat_ready_ms within {PROBE_TIMEOUT_SECS}s"
+        )),
     };
 
     let _ = child.kill();
@@ -866,6 +969,7 @@ fn run_profile_perf(
 
 struct AppPassResult {
     first_frame_ms: Option<u64>,
+    chat_ready_ms: Option<u64>,
     idle_app_mem: Option<ProcessMemory>,
     idle_daemon_mem: Option<ProcessMemory>,
 }
@@ -893,23 +997,24 @@ fn run_app_pass(
     let deadline = Instant::now() + Duration::from_secs(PROBE_TIMEOUT_SECS);
     let mut combined = String::new();
     let mut first_frame_ms: Option<u64> = None;
+    let mut chat_ready_ms: Option<u64> = None;
 
     while Instant::now() < deadline {
         while let Ok(line) = rx.try_recv() {
             combined.push_str(&line);
             combined.push('\n');
         }
-        if let Some(kv) = parse_probe_kv(&combined).get("first_frame_ms")
-            && let Ok(ms) = kv.parse::<u64>()
+        let log_markers = parse_perf_markers(&combined);
+        first_frame_ms = first_frame_ms.or(log_markers.first_frame_ms);
+        chat_ready_ms = chat_ready_ms.or(log_markers.chat_ready_ms);
+        if (first_frame_ms.is_none() || chat_ready_ms.is_none())
+            && let Some(text) = read_string_opt(probe_file)
         {
-            first_frame_ms = Some(ms);
-            break;
+            let file_markers = parse_perf_markers(&text);
+            first_frame_ms = first_frame_ms.or(file_markers.first_frame_ms);
+            chat_ready_ms = chat_ready_ms.or(file_markers.chat_ready_ms);
         }
-        if let Some(text) = read_string_opt(probe_file)
-            && let Some(kv) = parse_probe_kv(&text).get("first_frame_ms")
-            && let Ok(ms) = kv.parse::<u64>()
-        {
-            first_frame_ms = Some(ms);
+        if first_frame_ms.is_some() && chat_ready_ms.is_some() {
             break;
         }
         sleep_ms(100);
@@ -917,7 +1022,7 @@ fn run_app_pass(
 
     let mut idle_app_mem = None;
     let mut idle_daemon_mem = None;
-    if capture_idle && first_frame_ms.is_some() {
+    if capture_idle && first_frame_ms.is_some() && chat_ready_ms.is_some() {
         if settle_secs > 0 {
             sleep_ms(settle_secs.saturating_mul(1000));
         }
@@ -928,8 +1033,13 @@ fn run_app_pass(
     let _ = child.kill();
     let _ = child.wait();
 
+    if capture_idle && chat_ready_ms.is_some() && idle_daemon_mem.is_none() {
+        return Err("bistre-daemon was not running at idle sample time".to_owned());
+    }
+
     Ok(AppPassResult {
         first_frame_ms,
+        chat_ready_ms,
         idle_app_mem,
         idle_daemon_mem,
     })
@@ -971,7 +1081,7 @@ fn drain_lines(
     rx: &mpsc::Receiver<String>,
     buf: &mut String,
     vm_uri: &mut Option<String>,
-    first_frame_seen: &mut bool,
+    chat_ready_ms: &mut Option<u64>,
 ) {
     while let Ok(line) = rx.try_recv() {
         if vm_uri.is_none()
@@ -979,8 +1089,10 @@ fn drain_lines(
         {
             *vm_uri = Some(found);
         }
-        if !*first_frame_seen && parse_probe_kv(&line).contains_key("first_frame_ms") {
-            *first_frame_seen = true;
+        if chat_ready_ms.is_none()
+            && let Some(ms) = parse_perf_markers(&line).chat_ready_ms
+        {
+            *chat_ready_ms = Some(ms);
         }
         buf.push_str(&line);
         buf.push('\n');
