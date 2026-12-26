@@ -4,6 +4,7 @@
 //! phrasing, credential scan), FFI isolation checks, i18n catalog validation/generation,
 //! Android 16 KiB ELF alignment verification, and unified app version management.
 
+mod apk_zip;
 pub mod asset_checks;
 mod attr_checks;
 mod checks;
