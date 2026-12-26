@@ -179,8 +179,9 @@ for ((run = 1; run <= perf_runs; run++)); do
   echo "[run ${run}/${perf_runs}] ${launch_out}"
   total_ms="$(printf '%s\n' "$launch_out" | sed -nE 's/^TotalTime:[[:space:]]*([0-9]+).*/\1/p' | head -n 1)"
   if [ "$launch_rc" -ne 0 ] || [ -z "$total_ms" ]; then
-    echo "ERROR: Android launch ${run}/${perf_runs} failed (exit=${launch_rc}, total_ms=${total_ms:-missing}); recent logcat tail:" >&2
-    "$adb_bin" logcat -d -t 80 >&2 || true
+    echo "ERROR: Android launch ${run}/${perf_runs} failed (exit=${launch_rc}, total_ms=${total_ms:-missing}); recent crash and main logcat:" >&2
+    "$adb_bin" logcat -b crash -d -t 80 >&2 || true
+    "$adb_bin" logcat -d -t 120 >&2 || true
     exit 1
   fi
   cold_start_samples+=("$total_ms")
@@ -191,6 +192,10 @@ for ((run = 1; run <= perf_runs; run++)); do
   if [ -z "$pss_kb" ] || ! [[ "$pss_kb" =~ ^[0-9]+$ ]] || [ "$pss_kb" -le 0 ]; then
     echo "ERROR: Android run ${run}/${perf_runs} did not report valid TOTAL PSS" >&2
     printf '%s\n' "$mem_out" | tail -n 40 >&2 || true
+    echo "Recent Android crash logcat (logcat -b crash -d -t 80):" >&2
+    "$adb_bin" logcat -b crash -d -t 80 >&2 || true
+    echo "Recent Android main logcat (logcat -d -t 120):" >&2
+    "$adb_bin" logcat -d -t 120 >&2 || true
     exit 1
   fi
   pss_kb_samples+=("$pss_kb")

@@ -574,5 +574,125 @@ class AutomergeWorkflowTests(unittest.TestCase):
         self.assertEqual(sum(1 for c in unprocessable_calls if c["args"][:2] == ["pr", "merge"]), 1)
 
 
+class AndroidEmulatorPerfTests(unittest.TestCase):
+    def test_emulator_perf_dumps_crash_and_main_logcat_on_missing_process(self) -> None:
+        import zipfile
+
+        script = SCRIPTS_DIR / "run-android-emulator-perf.sh"
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            sdk_root = root / "android-sdk"
+            avd_home = root / "avd"
+            adb_log = root / "adb_calls.jsonl"
+            apk_path = root / "app-release.apk"
+
+            with zipfile.ZipFile(apk_path, "w") as zf:
+                zf.writestr("assets/dexopt/baseline.prof", b"stub-prof")
+
+            (sdk_root / "system-images/android-35/default/x86_64").mkdir(parents=True)
+            sdkmanager = sdk_root / "cmdline-tools/latest/bin/sdkmanager"
+            avdmanager = sdk_root / "cmdline-tools/latest/bin/avdmanager"
+            emulator = sdk_root / "emulator/emulator"
+            adb = sdk_root / "platform-tools/adb"
+            for tool in (sdkmanager, avdmanager, emulator, adb):
+                tool.parent.mkdir(parents=True, exist_ok=True)
+
+            sdkmanager.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+            avdmanager.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                "mkdir -p \"${ANDROID_AVD_HOME}\"\n"
+                "printf 'avd.ini.encoding=UTF-8\\n' > \"${ANDROID_AVD_HOME}/bistre_ci_perf.ini\"\n",
+                encoding="utf-8",
+            )
+            emulator.write_text(
+                "#!/usr/bin/env bash\n"
+                "exec sleep 30\n",
+                encoding="utf-8",
+            )
+            adb.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json, pathlib, sys\n"
+                f"log = pathlib.Path({str(adb_log)!r})\n"
+                "args = sys.argv[1:]\n"
+                "with log.open('a', encoding='utf-8') as f:\n"
+                "    f.write(json.dumps(args) + '\\n')\n"
+                "if args[:3] == ['shell', 'getprop', 'sys.boot_completed']:\n"
+                "    print('1')\n"
+                "elif args[:3] == ['shell', 'getprop', 'dev.bootcomplete']:\n"
+                "    print('1')\n"
+                "elif args[:3] == ['shell', 'am', 'start']:\n"
+                "    print('Starting: Intent { cmp=dev.bistre.app/dev.bistre.bistre_app.MainActivity }')\n"
+                "    print('Status: ok')\n"
+                "    print('LaunchState: COLD')\n"
+                "    print('TotalTime: 420')\n"
+                "    print('Complete')\n"
+                "elif args[:3] == ['shell', 'dumpsys', 'meminfo']:\n"
+                "    print('No process found for: dev.bistre.app')\n"
+                "elif args == ['logcat', '-b', 'crash', '-d', '-t', '80']:\n"
+                "    print('FATAL EXCEPTION: main (Process: dev.bistre.app)')\n"
+                "elif args == ['logcat', '-d', '-t', '120']:\n"
+                "    print('E/AndroidRuntime: java.lang.NoSuchMethodError: asyncWaitForVsync')\n",
+                encoding="utf-8",
+            )
+            for tool in (sdkmanager, avdmanager, emulator, adb):
+                os.chmod(tool, stat.S_IRWXU)
+
+            env = {
+                **os.environ,
+                "ANDROID_HOME": str(sdk_root),
+                "ANDROID_SDK_ROOT": str(sdk_root),
+                "ANDROID_USER_HOME": str(root / "dot-android"),
+                "ANDROID_AVD_HOME": str(avd_home),
+                "ANDROID_PERF_RUNS": "1",
+                "ANDROID_PERF_SETTLE_S": "0",
+            }
+            proc = subprocess.run(
+                ["bash", str(script), str(apk_path)],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("did not report valid TOTAL PSS", proc.stderr)
+            self.assertIn("No process found for: dev.bistre.app", proc.stderr)
+            self.assertIn("FATAL EXCEPTION: main (Process: dev.bistre.app)", proc.stderr)
+            self.assertIn("java.lang.NoSuchMethodError: asyncWaitForVsync", proc.stderr)
+
+            adb_calls = [
+                json.loads(line)
+                for line in adb_log.read_text(encoding="utf-8").splitlines()
+            ]
+            self.assertIn(["logcat", "-b", "crash", "-d", "-t", "80"], adb_calls)
+            self.assertIn(["logcat", "-d", "-t", "120"], adb_calls)
+
+    def test_android_proguard_rules_preserve_jni_and_flutter_entrypoints(self) -> None:
+        rules = (
+            REPO_ROOT / "apps/bistre_app/android/app/proguard-rules.pro"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("\u2014", rules)
+        required_snippets = [
+            "-keepclassmembers class dev.bistre.bistre_app.MainActivity",
+            "private static native boolean nativeInitTlsVerifier(android.content.Context);",
+            "-keepclassmembers class dev.bistre.bistre_app.BistreAgentService",
+            "private static native boolean nativeFlushWalCheckpoint(long);",
+            "private static native int nativeCancelActiveRuns(long);",
+            "-keep class dev.bistre.bistre_app.SafWorkspaceMirror",
+            "private static native boolean nativeIsForbiddenSecretPath(java.lang.String);",
+            "-keep class io.flutter.embedding.engine.FlutterJNI { *; }",
+            "-keep class io.flutter.embedding.engine.FlutterOverlaySurface { *; }",
+            "-keep class io.flutter.embedding.engine.mutatorsstack.FlutterMutatorsStack { *; }",
+            "-keep class io.flutter.embedding.engine.renderer.SurfaceTextureWrapper { *; }",
+            "-keep class io.flutter.view.FlutterCallbackInformation { *; }",
+            "-keep class io.flutter.view.TextureRegistry$ImageConsumer { *; }",
+            "-keep class io.flutter.plugins.GeneratedPluginRegistrant",
+            "-keep class org.rustls.platformverifier.** { *; }",
+        ]
+        for snippet in required_snippets:
+            self.assertIn(snippet, rules, f"Missing required ProGuard rule: {snippet}")
+
+
 if __name__ == "__main__":
     unittest.main()
