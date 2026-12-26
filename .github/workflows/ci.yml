@@ -1533,6 +1533,16 @@ jobs:
           fi
 
           t0="$(date +%s)"
+          forbidden_deps="$(cargo tree --locked -p bistre-daemon -e normal | grep -E '\b(globset|ignore|aho-corasick)\b' || true)"
+          if [ -n "$forbidden_deps" ]; then
+            t1="$(date +%s)"
+            printf 'Daemon Dependency Guard\tfail\t%s\tcargo tree --locked -p bistre-daemon -e normal\tforbidden deps present\n' "$((t1 - t0))" >> "$gates_tsv"
+            printf 'Forbidden dependencies detected in bistre-daemon normal tree:\n%s\n' "$forbidden_deps" > "$fail_log"
+            exit 1
+          fi
+          printf 'Daemon Dependency Guard\tpass\t%s\tcargo tree --locked -p bistre-daemon -e normal\tno globset/ignore/aho-corasick\n' "$(($(date +%s) - t0))" >> "$gates_tsv"
+
+          t0="$(date +%s)"
           tmp_dir="${RUNNER_TEMP}/bistre-daemon-smoke"
           rm -rf "$tmp_dir"
           mkdir -p "$tmp_dir"
@@ -1553,7 +1563,7 @@ jobs:
 
           t0="$(date +%s)"
           if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-            max_daemon_bytes=10700000
+            max_daemon_bytes=10200000
             max_ffi_bytes=2621440
           else
             max_daemon_bytes=11534336
