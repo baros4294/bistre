@@ -243,16 +243,35 @@ class MarkdownTableCard extends StatelessWidget {
     };
   }
 
+  String _headerMetadata(BistreLocalizationController? l10n) {
+    final rows = block.rows.length;
+    final cols = block.header.length;
+    if (l10n != null) {
+      return l10n.joinMeta([
+        l10n.t(L10nKey.chatTableTitle),
+        l10n.t(L10nKey.chatTableDimensions, {'rows': rows, 'cols': cols}),
+      ]);
+    }
+    final rowLabel = rows == 1 ? '1 row' : '$rows rows';
+    final colLabel = cols == 1 ? '1 col' : '$cols cols';
+    return 'Table · $rowLabel × $colLabel';
+  }
+
   Widget _buildHeaderBar(
     BistreThemeData theme,
     BistreLocalizationController? l10n,
   ) => SelectionContainer.disabled(
     child: bistrePanel(
       theme.bgSurface,
-      padding: BistreSpacing.steb(12, 5, 8, 5),
+      padding: BistreSpacing.steb(12, 6, 8, 6),
       child: bistreRow([
         const BistreIcon.accent(BistreUiIcon.tableGrid, size: 13),
-        const Spacer(),
+        const SizedBox(width: 7),
+        InkText.caption(
+          _headerMetadata(l10n),
+          color: theme.inkSecondary,
+          tabularFigures: true,
+        ).exp,
         BistreCopyIconButton(
           icon: BistreUiIcon.exportIcon,
           semanticsLabel: l10n?.t(L10nKey.chatTableCopyCsv) ?? 'Copy CSV',
