@@ -118,7 +118,10 @@ fn shell_check_helpers_match_each_shell_kind() {
                 "test helper flagged as secret path for {shell:?}: {cmd}"
             );
         }
-        assert!(fail.contains("exit 7"), "missing exit 7 for {shell:?}: {fail}");
+        assert!(
+            fail.contains("exit 7"),
+            "missing exit 7 for {shell:?}: {fail}"
+        );
         assert!(
             fail.contains("VERIFY_FAIL_DETAIL"),
             "missing failure marker for {shell:?}: {fail}"
