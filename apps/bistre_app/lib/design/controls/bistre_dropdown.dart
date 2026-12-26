@@ -43,6 +43,7 @@ class BistreDropdown<T> extends StatefulWidget {
     this.preferAbove = false,
     this.expand = false,
     this.reduceMotionOverride = false,
+    this.restoreFocusOnlyIfUnclaimed = false,
   });
 
   final List<BistreDropdownOption<T>> options;
@@ -51,7 +52,11 @@ class BistreDropdown<T> extends StatefulWidget {
   final String? semanticsLabel;
   final double minMenuWidth;
 
-  final bool alignStart, preferAbove, expand, reduceMotionOverride;
+  final bool alignStart,
+      preferAbove,
+      expand,
+      reduceMotionOverride,
+      restoreFocusOnlyIfUnclaimed;
 
   @override
   State<BistreDropdown<T>> createState() => _BistreDropdownState<T>();
@@ -271,7 +276,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
       preferAbove: widget.preferAbove,
       preferBelow: !widget.preferAbove,
       reduceMotionOverride: widget.reduceMotionOverride,
-      restoreFocusOnlyIfUnclaimed: true,
+      restoreFocusOnlyIfUnclaimed: widget.restoreFocusOnlyIfUnclaimed,
       surfaceKey: const ValueKey<String>('bistre_dropdown_menu'),
       padding: const EdgeInsetsDirectional.all(5),
       borderRadius: BistreRadius.r10,

@@ -142,6 +142,7 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
                 key: const ValueKey('web_search_provider_dropdown'),
                 semanticsLabel: l10n.t(L10nKey.settingsAgentWebSearch),
                 selected: _selectedMode,
+                restoreFocusOnlyIfUnclaimed: true,
                 onSelected: _onModeSelected,
                 options: settingsDropdownOptions(l10n, const [
                   ('off', L10nKey.settingsAppearanceOff),
