@@ -141,7 +141,6 @@ class UiDisplayPrefs {
     'confirmBeforeRegenerating': confirmBeforeRegenerating,
     'codeSyntaxThemeLight': codeSyntaxThemeLight,
     'codeSyntaxThemeDark': codeSyntaxThemeDark,
-    'syntaxThemeAutoMigrated': true,
     'desktopNotifyOnComplete': desktopNotifyOnComplete,
     'desktopNotifyOnApproval': desktopNotifyOnApproval,
     'desktopNotifyOnFailure': desktopNotifyOnFailure,
@@ -157,32 +156,11 @@ class UiDisplayPrefs {
       'customTheme': customTheme.toJson(),
   };
 
-  /// Deterministic migration from legacy 9-boolean `settings.ui_prefs` JSON.
-  static ChatDensity _migrateLegacyDensity(Map<String, Object?> m) {
-    if (ChatDensity.tryParse(m['chatDensity']) case final d?) return d;
-    if (m['showUserTimestamp'] == true) return ChatDensity.detailed;
-    return const [
-          'showModelIcon',
-          'showProviderAfterModel',
-          'showThinkingCards',
-          'showToolCards',
-          'showChatListDates',
-          'showUserName',
-        ].any((k) => m[k] == false)
-        ? ChatDensity.compact
-        : ChatDensity.balanced;
-  }
-
   static UiDisplayPrefs fromJson(Map<String, Object?> m) {
     bool b(String k, bool d) => m[k] as bool? ?? d;
-    final light = m['codeSyntaxThemeLight'] as String? ?? '';
-    final dark = m['codeSyntaxThemeDark'] as String? ?? '';
-    final legacy =
-        m['syntaxThemeAutoMigrated'] != true &&
-        light == 'sepia_warm' &&
-        dark == 'espresso_amber';
     return UiDisplayPrefs(
-      chatDensity: _migrateLegacyDensity(m),
+      chatDensity:
+          ChatDensity.tryParse(m['chatDensity']) ?? ChatDensity.balanced,
       messageNavVisibility:
           m['messageNavVisibility'] as String? ?? 'while_scrolling',
       showUserAvatar: b('showUserAvatar', true),
@@ -193,8 +171,8 @@ class UiDisplayPrefs {
       collapseLongMessages: b('collapseLongMessages', false),
       confirmBeforeDeletingChat: b('confirmBeforeDeletingChat', false),
       confirmBeforeRegenerating: b('confirmBeforeRegenerating', false),
-      codeSyntaxThemeLight: legacy ? '' : light,
-      codeSyntaxThemeDark: legacy ? '' : dark,
+      codeSyntaxThemeLight: m['codeSyntaxThemeLight'] as String? ?? '',
+      codeSyntaxThemeDark: m['codeSyntaxThemeDark'] as String? ?? '',
       desktopNotifyOnComplete: b('desktopNotifyOnComplete', true),
       desktopNotifyOnApproval: b('desktopNotifyOnApproval', true),
       desktopNotifyOnFailure: b('desktopNotifyOnFailure', true),

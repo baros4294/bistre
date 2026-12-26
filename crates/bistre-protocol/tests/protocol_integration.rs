@@ -303,7 +303,7 @@ fn default_enums_decode_unknown_safely() -> TestResult {
     );
 
     assert_eq!(
-        serde_json::from_str::<TrustPreset>("\"parchment\"")?,
+        serde_json::from_str::<TrustPreset>("\"unknown_preset\"")?,
         TrustPreset::Strict
     );
     assert_eq!(

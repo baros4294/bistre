@@ -1,5 +1,5 @@
 //! Zero-fork in-process Rust workspace tools, capability-scoped edits with `blake3` hash anchors,
-//! `imara-diff` unified diffs, pre-image SQLite checkpoints for 1-click Rewind, guarded shell
+//! pure-Rust unified diffs, pre-image SQLite checkpoints for 1-click Rewind, guarded shell
 //! execution, web fetch/search, and malformed tool-call self-healing (Spec 04 & 06).
 
 use bistre_protocol::lock_or_recover;

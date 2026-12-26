@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use crate::{DagNode, NodePayload, NodeRecord, NodeRole, split_legacy_context_blocks};
+use crate::{DagNode, NodePayload, NodeRecord, NodeRole};
 
 use super::meta::{
     ParsedNodeMeta, ask_user_of, is_tool_step_node, parse_node_meta, plan_approval_of,
@@ -427,12 +427,7 @@ fn build_basic_node_row(
             .is_some(),
     );
     let (context_chips, body) = if node.role == NodeRole::User {
-        if meta.context_chips.is_empty() {
-            let (legacy_chips, clean_body) = split_legacy_context_blocks(&node.content);
-            (legacy_chips, clean_body.to_owned())
-        } else {
-            (meta.context_chips.clone(), node.content.clone())
-        }
+        (meta.context_chips.clone(), node.content.clone())
     } else {
         (Vec::new(), node.content.clone())
     };

@@ -872,12 +872,8 @@ class CatalogController {
   bool get activeAssistantHasToolOverrides =>
       activeAssistantTools.hasCustomOverrides;
 
-  String _normalizePreset(String raw) =>
-      (raw == 'parchment' || raw == 'parchment_safe') ? 'strict' : raw;
-
-  String get effectiveTrustPreset => _normalizePreset(
-    activeAssistantTools.trustPreset ?? _prefs.settings.trustPreset,
-  );
+  String get effectiveTrustPreset =>
+      activeAssistantTools.trustPreset ?? _prefs.settings.trustPreset;
 
   String get effectiveWebSearchEndpoint =>
       activeAssistantTools.webSearchEndpoint ?? _cat.webSearchEndpoint;
@@ -927,15 +923,14 @@ class CatalogController {
   }
 
   Future<void> setEffectiveTrustPreset(String preset) {
-    final normalized = _normalizePreset(preset);
     final asst = _folio.activeAssistant;
     return asst != null && activeAssistantHasToolOverrides
         ? saveAssistantTools(
             asst.id,
-            activeAssistantTools.copyWith(trustPreset: normalized),
+            activeAssistantTools.copyWith(trustPreset: preset),
           )
         : _folio.applySettingMutation(
-            EngineSettingMutation.textValue('trust_preset', normalized),
+            EngineSettingMutation.textValue('trust_preset', preset),
             quiet: true,
           );
   }

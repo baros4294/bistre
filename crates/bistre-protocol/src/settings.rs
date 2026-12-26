@@ -50,8 +50,7 @@ impl TrustPreset {
             "off" => Self::Off,
             "unchained_sandbox" | "sandbox" => Self::UnchainedSandbox,
             "guided_craft" | "guided" => Self::GuidedCraft,
-            // "strict", "parchment", "parchment_safe", and any unknown text: unknown text
-            // never loosens trust.
+            // "strict" and any unknown text: unknown text never loosens trust.
             _ => Self::Strict,
         }
     }
