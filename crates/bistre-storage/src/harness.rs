@@ -152,9 +152,10 @@ impl StorageHandle {
         Ok(runs)
     }
 
-    /// Marks all `running` or `backoff_wait` runs as `sleep_paused` prior to OS suspend/timeout.
+    /// Marks `running` runs and expired `backoff_wait` runs as `sleep_paused` prior to OS suspend/timeout,
+    /// preserving active `backoff_wait` cooldown windows (`retry_after_ms > now`).
     pub fn mark_active_runs_sleep_paused(&self) -> BistreResult<u32> {
-        let sql = "UPDATE agent_runs SET status = 'sleep_paused', last_heartbeat_ms = ?1, updated_at_ms = ?1 WHERE status IN ('running', 'backoff_wait')";
+        let sql = "UPDATE agent_runs SET status = 'sleep_paused', last_heartbeat_ms = ?1, updated_at_ms = ?1 WHERE status = 'running' OR (status = 'backoff_wait' AND (retry_after_ms IS NULL OR retry_after_ms <= ?1))";
         Ok(u32::try_from(self.write_exec(sql, [now_unix_ms()])?).unwrap_or(u32::MAX))
     }
 
