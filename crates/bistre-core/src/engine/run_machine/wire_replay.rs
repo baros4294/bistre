@@ -1,27 +1,31 @@
 //! Thin wire-level record-and-replay driver bridging `bistre-protocol::replay` into
-//! `bistre-core`'s real SSE framer, dialect wire parser, and tool dispatch boundary.
+//! `bistre-core`'s real SSE framer, dialect wire parser, idle tracker, and tool dispatch boundary.
 
+use std::collections::HashSet;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 use bistre_protocol::replay::{
-    ExchangeTerminal, ProviderExchangeQuery, RecordedProviderExchange, RecordedToolExecution,
-    RecordedToolOutcome, RecordedWireFrame, ReplayBundle, ReplayCursor, ReplayRecorder,
-    ReplayedProviderTurn, RequestFingerprint, ToolExecutionQuery, digest_canonical_json,
-    fingerprint_request,
+    ExchangeTerminal, ProviderExchangeQuery, RecordedToolOutcome, RecordedWireFrame, ReplayBundle,
+    ReplayCursor, ReplayedProviderTurn, RequestFingerprint, ToolExecutionQuery,
+    digest_canonical_json, fingerprint_request,
 };
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, NodeRecord, ProviderDialect, ToolRiskTier,
-    lock_or_recover,
+    BistreError, BistreResult, DiagnosticKey, NodeRecord, ProviderDialect, ReasoningEffort,
+    ToolRiskTier, lock_or_recover,
 };
 use serde_json::Value;
 
 use crate::BoxFuture;
+use crate::engine::run_machine::wire_tap::hash_tools_wire;
 use crate::engine::run_machine::{ProviderStreamRequest, ProviderStreamTransport};
+use crate::providers::idle_timeout::StreamIdleTracker;
 use crate::replay_policy::StoredToolCall;
-use crate::sse::{SseFrame, SseFramer};
+use crate::sse::SseFramer;
 use crate::tools::{OutputTrustPolicy, ToolExecutionOutput};
 use crate::wire_stream::{StreamOutcome, StreamState};
+
+pub(crate) use super::wire_tap::record_tool_outcome;
 
 /// Injectable tool execution seam for deterministic offline replay.
 pub trait ToolExecutionTransport: Send + Sync {
@@ -34,13 +38,15 @@ pub trait ToolExecutionTransport: Send + Sync {
     ) -> BoxFuture<'a, BistreResult<ToolExecutionOutput>>;
 }
 
-/// Computes the canonical [`RequestFingerprint`] for a [`NodeRecord`] history slice.
+/// Computes the canonical [`RequestFingerprint`] for a [`NodeRecord`] history slice and
+/// canonical `tools_hash`.
 #[must_use]
 pub fn fingerprint_history_request(
     dialect: ProviderDialect,
     model: &str,
     system_prompt: &str,
     history: &[NodeRecord],
+    tools_hash: &str,
     previous_server_id: Option<&str>,
 ) -> RequestFingerprint {
     let pairs: Vec<(bistre_protocol::NodeRole, &str)> = history
@@ -52,7 +58,7 @@ pub fn fingerprint_history_request(
         model,
         system_prompt,
         &pairs,
-        "",
+        tools_hash,
         previous_server_id,
     )
 }
@@ -62,6 +68,7 @@ pub fn fingerprint_history_request(
 #[derive(Clone)]
 pub struct WireReplayDriver {
     cursor: Arc<Mutex<ReplayCursor>>,
+    observed_idle_phases: Arc<Mutex<Vec<&'static str>>>,
 }
 
 impl std::fmt::Debug for WireReplayDriver {
@@ -82,6 +89,7 @@ impl WireReplayDriver {
     pub fn from_cursor(cursor: ReplayCursor) -> Self {
         Self {
             cursor: Arc::new(Mutex::new(cursor)),
+            observed_idle_phases: Arc::new(Mutex::new(Vec::new())),
         }
     }
 
@@ -95,6 +103,12 @@ impl WireReplayDriver {
         lock_or_recover(&self.cursor, "wire_replay_cursor").remaining_tools()
     }
 
+    /// Returns the distinct [`StreamIdleTracker`] phases observed across replayed frames.
+    #[must_use]
+    pub fn observed_idle_phases(&self) -> Vec<&'static str> {
+        lock_or_recover(&self.observed_idle_phases, "wire_replay_idle_phases").clone()
+    }
+
     /// Fails loudly if any recorded provider exchanges or tool executions were not consumed.
     pub fn assert_exhausted(&self) -> BistreResult<()> {
         lock_or_recover(&self.cursor, "wire_replay_cursor")
@@ -103,9 +117,57 @@ impl WireReplayDriver {
     }
 }
 
-/// Feeds a [`ReplayedProviderTurn`] through Bistre's real `SseFramer`, `StreamState`, and
-/// `long_decode::finish_stream` with zero network I/O.
+fn encode_sse_frame_bytes(frame: &RecordedWireFrame) -> Vec<u8> {
+    let mut buf = Vec::with_capacity(frame.data.len().saturating_add(64));
+    if let Some(ref ev) = frame.event {
+        buf.extend_from_slice(b"event: ");
+        buf.extend_from_slice(ev.as_bytes());
+        buf.push(b'\n');
+    }
+    if let Some(ref id) = frame.id {
+        buf.extend_from_slice(b"id: ");
+        buf.extend_from_slice(id.as_bytes());
+        buf.push(b'\n');
+    }
+    for line in frame.data.split('\n') {
+        buf.extend_from_slice(b"data: ");
+        buf.extend_from_slice(line.as_bytes());
+        buf.push(b'\n');
+    }
+    buf.push(b'\n');
+    buf
+}
+
+fn record_phase_transition(phases: &mut Vec<&'static str>, phase: &'static str) {
+    if phases.last().copied() != Some(phase) {
+        phases.push(phase);
+    }
+}
+
+/// Feeds a [`ReplayedProviderTurn`] through Bistre's real `SseFramer`, `StreamIdleTracker`,
+/// `StreamState`, and `long_decode::finish_stream` with zero network I/O.
 pub fn replay_turn_through_wire_parser(turn: &ReplayedProviderTurn) -> BistreResult<StreamOutcome> {
+    let mut noop_delta = |_: &str| {};
+    let mut noop_thinking = |_: &str| {};
+    let mut phases = Vec::new();
+    replay_turn_with_pipeline(
+        turn,
+        None,
+        &ReasoningEffort::default(),
+        &mut noop_delta,
+        &mut noop_thinking,
+        &mut phases,
+    )
+}
+
+fn replay_turn_with_pipeline(
+    turn: &ReplayedProviderTurn,
+    allowed_tool_names: Option<HashSet<String>>,
+    effort: &ReasoningEffort,
+    mut on_delta: &mut (dyn FnMut(&str) + Send),
+    mut on_thinking: &mut (dyn FnMut(&str) + Send),
+    observed_phases: &mut Vec<&'static str>,
+) -> BistreResult<StreamOutcome> {
     if let ExchangeTerminal::HttpError {
         status,
         diagnostic_key,
@@ -123,40 +185,40 @@ pub fn replay_turn_through_wire_parser(turn: &ReplayedProviderTurn) -> BistreRes
 
     let mut state = StreamState::default();
     state.out.dispatched = true;
-    let mut noop_delta = |_: &str| {};
-    let mut noop_thinking = |_: &str| {};
+    state.allowed_tool_names = allowed_tool_names;
+    let mut idle_tracker = StreamIdleTracker::for_effort(effort, tokio::time::Instant::now());
+    record_phase_transition(observed_phases, idle_tracker.phase().as_str());
+    let mut framer = SseFramer::new();
 
     for frame in &turn.frames {
-        if frame.is_plain_json {
+        let wire_bytes = if frame.is_plain_json {
             state.out.plain_json_response = true;
-            let mut framer = SseFramer::new();
-            for parsed in framer.push_frames(frame.data.as_bytes())? {
-                state.handle_frame(turn.dialect, &parsed, &mut noop_delta, &mut noop_thinking);
-            }
-            for parsed in framer.finish_frames() {
-                state.handle_frame(turn.dialect, &parsed, &mut noop_delta, &mut noop_thinking);
-            }
+            frame.data.as_bytes().to_vec()
         } else {
-            let sse_frame = SseFrame {
-                event: frame.event.clone(),
-                id: frame.id.clone(),
-                data: frame.data.clone(),
-            };
-            state.handle_frame(
-                turn.dialect,
-                &sse_frame,
-                &mut noop_delta,
-                &mut noop_thinking,
-            );
+            encode_sse_frame_bytes(frame)
+        };
+        for parsed in framer.push_frames(&wire_bytes)? {
+            let before = state.semantic_delta_count;
+            state.handle_frame(turn.dialect, &parsed, &mut on_delta, &mut on_thinking);
+            idle_tracker.observe_frame(&state, before);
+            record_phase_transition(observed_phases, idle_tracker.phase().as_str());
         }
         if state.terminal.is_hard() {
             break;
         }
     }
 
+    for parsed in framer.finish_frames() {
+        let before = state.semantic_delta_count;
+        state.handle_frame(turn.dialect, &parsed, &mut on_delta, &mut on_thinking);
+        idle_tracker.observe_frame(&state, before);
+        record_phase_transition(observed_phases, idle_tracker.phase().as_str());
+    }
+
     let tail = state.text_norm.finish();
     if !tail.is_empty() {
         state.out.full_text.push_str(&tail);
+        on_delta(&tail);
     }
 
     apply_turn_terminal(turn, &mut state)?;
@@ -208,6 +270,24 @@ impl ProviderStreamTransport for WireReplayDriver {
         request: &'a ProviderStreamRequest,
     ) -> BoxFuture<'a, BistreResult<StreamOutcome>> {
         Box::pin(async move {
+            let mut noop_delta = |_: &str| {};
+            let mut noop_thinking = |_: &str| {};
+            self.stream_turn_with_callbacks(request, &mut noop_delta, &mut noop_thinking)
+                .await
+        })
+    }
+
+    fn stream_turn_with_callbacks<'a>(
+        &'a self,
+        request: &'a ProviderStreamRequest,
+        on_delta: &'a mut (dyn FnMut(&str) + Send),
+        on_thinking: &'a mut (dyn FnMut(&str) + Send),
+    ) -> BoxFuture<'a, BistreResult<StreamOutcome>> {
+        Box::pin(async move {
+            let tools_opt =
+                (!request.tools_wire.is_empty()).then_some(request.tools_wire.as_slice());
+            let tools_hash = hash_tools_wire(tools_opt);
+            let allowed_tool_names = crate::long_decode::extract_allowed_tool_names(tools_opt);
             let query = ProviderExchangeQuery {
                 dialect: request.dialect,
                 model: request.model.clone(),
@@ -216,13 +296,28 @@ impl ProviderStreamTransport for WireReplayDriver {
                     &request.model,
                     &request.system_prompt,
                     &request.history,
+                    &tools_hash,
                     request.previous_server_id.as_deref(),
                 ),
             };
             let turn = lock_or_recover(&self.cursor, "wire_replay_cursor")
                 .next_provider_exchange(&query)
                 .map_err(BistreError::from)?;
-            replay_turn_through_wire_parser(&turn)
+            let mut phases = Vec::new();
+            let result = replay_turn_with_pipeline(
+                &turn,
+                allowed_tool_names,
+                &request.reasoning_effort,
+                on_delta,
+                on_thinking,
+                &mut phases,
+            );
+            let mut recorded =
+                lock_or_recover(&self.observed_idle_phases, "wire_replay_idle_phases");
+            for phase in phases {
+                record_phase_transition(&mut recorded, phase);
+            }
+            result
         })
     }
 }
@@ -327,88 +422,4 @@ impl ToolExecutionTransport for WireReplayDriver {
             }
         })
     }
-}
-
-/// Records one completed tool dispatch into `recorder`.
-pub(crate) fn record_tool_outcome(
-    recorder: &Arc<Mutex<ReplayRecorder>>,
-    call: &StoredToolCall,
-    args: &Value,
-    risk: ToolRiskTier,
-    result: &BistreResult<ToolExecutionOutput>,
-    cancelled: bool,
-) {
-    let outcome = match result {
-        Ok(out) => {
-            let (untrusted_source, untrusted_max_bytes, already_framed) = match &out.trust_policy {
-                OutputTrustPolicy::TrustedControl => (None, None, false),
-                OutputTrustPolicy::AlreadyFramed => (None, None, true),
-                OutputTrustPolicy::Untrusted { source, max_bytes } => {
-                    (Some(source.clone()), *max_bytes, false)
-                }
-            };
-            if out.ok {
-                RecordedToolOutcome::Succeeded {
-                    summary: out.summary.clone(),
-                    output_text: out.output_text.clone(),
-                    diff_text: out.diff_text.clone(),
-                    checkpoint_id: out.checkpoint_id.clone(),
-                    duration_ms: out.duration_ms,
-                    media_attachments: out.media_attachments.clone(),
-                    untrusted_source,
-                    untrusted_max_bytes,
-                    already_framed,
-                }
-            } else {
-                RecordedToolOutcome::FailedOutput {
-                    summary: out.summary.clone(),
-                    output_text: out.output_text.clone(),
-                    duration_ms: out.duration_ms,
-                    untrusted_source,
-                    untrusted_max_bytes,
-                    already_framed,
-                }
-            }
-        }
-        Err(err) if cancelled => RecordedToolOutcome::Cancelled {
-            indeterminate: !matches!(risk, ToolRiskTier::Tier0ReadOnly),
-            detail: err.detail_code.clone(),
-        },
-        Err(err) => RecordedToolOutcome::Error {
-            diagnostic_key: err.key,
-            detail_code: err.detail_code.clone(),
-        },
-    };
-    lock_or_recover(recorder, "replay_recorder").push_tool_execution(RecordedToolExecution {
-        execution_index: 0,
-        tool_name: call.name.clone(),
-        call_id: call.call_id.clone(),
-        arguments_digest: digest_canonical_json(args),
-        risk_tier: risk,
-        outcome,
-    });
-}
-
-/// Records one live provider wire exchange into `recorder`.
-pub(crate) fn record_wire_exchange(
-    recorder: &Arc<Mutex<ReplayRecorder>>,
-    request_id: &str,
-    fingerprint: RequestFingerprint,
-    http_status: u16,
-    frames: Vec<RecordedWireFrame>,
-    terminal: ExchangeTerminal,
-) {
-    let dialect = fingerprint.dialect;
-    let model = fingerprint.model.clone();
-    lock_or_recover(recorder, "replay_recorder").push_exchange(RecordedProviderExchange {
-        exchange_index: 0,
-        request_id: request_id.to_owned(),
-        dialect,
-        model,
-        request_fingerprint: fingerprint,
-        http_status,
-        response_headers: Vec::new(),
-        frames,
-        terminal,
-    });
 }
