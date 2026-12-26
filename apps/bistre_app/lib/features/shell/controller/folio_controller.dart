@@ -232,6 +232,9 @@ class FolioController extends FolioControllerBase {
   List<EngineThread> get pinnedThreads =>
       threadStore.pinnedThreadsFor(prefs.sidebarFilterQuery.value);
 
+  List<EngineNode> get filteredPinnedNodes =>
+      threadStore.pinnedNodesFor(prefs.sidebarFilterQuery.value);
+
   BranchSlotInfo? branchInfoFor(EngineNode node) {
     final pk = threadStore.parentKeyOf(node);
     if (pk == '__root__' && threadStore.hasEarlierNodes) return null;
