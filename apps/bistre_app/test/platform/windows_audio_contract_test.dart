@@ -241,12 +241,19 @@ void main() {
 
   test('Linux runner falls back to Skia when no hardware DRM render node is present', () {
     final linuxApp = File('linux/runner/my_application.cc').readAsStringSync();
+    final linuxMain = File('linux/runner/main.cc').readAsStringSync();
+    expect(linuxMain, contains('my_application_configure_renderer()'));
     expect(linuxApp, contains('has_hardware_drm_render_node()'));
     expect(linuxApp, contains('should_enable_impeller()'));
+    expect(linuxApp, contains('should_use_software_renderer()'));
+    expect(linuxApp, contains('my_application_configure_renderer()'));
     expect(linuxApp, contains('g_dir_open("/dev/dri", 0, nullptr)'));
     expect(linuxApp, contains('g_str_has_prefix(entry, "renderD")'));
     expect(linuxApp, contains('LIBGL_ALWAYS_SOFTWARE'));
     expect(linuxApp, contains('BISTRE_IMPELLER'));
+    expect(linuxApp, contains('FLUTTER_LINUX_RENDERER'));
+    expect(linuxApp, contains('GDK_GL'));
+    expect(linuxApp, contains('epoxy_eglGetPlatformDisplayEXT'));
     expect(
       linuxApp,
       contains(
