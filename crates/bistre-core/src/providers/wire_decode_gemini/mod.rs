@@ -92,6 +92,7 @@ impl StreamState {
             out.soft_terminal = true;
         }
         let event_type = event_type_opt.unwrap_or("");
+        let mut drain_pending_calls = false;
         match event_type {
             "step.start" | "content.start" => {
                 self.decode_gemini_step_start(val, event_type == "step.start", &mut out);
@@ -102,10 +103,7 @@ impl StreamState {
                 out.mark_hard();
                 self.clear_server_tools();
                 self.flush_gemini_thought_block();
-                let pending = core::mem::take(&mut self.gemini_calls_by_slot);
-                for (_, acc) in pending {
-                    self.promote_gemini_call_acc(acc);
-                }
+                drain_pending_calls = true;
             }
             "interaction.failed"
             | "interaction.incomplete"
@@ -114,6 +112,12 @@ impl StreamState {
             _ => {}
         }
         self.decode_gemini_summary_and_classic(val, event_type, &mut out);
+        if drain_pending_calls {
+            let pending = core::mem::take(&mut self.gemini_calls_by_slot);
+            for (_, acc) in pending {
+                self.promote_gemini_call_acc(acc);
+            }
+        }
         out
     }
 

@@ -139,6 +139,7 @@ struct ManagerState {
     wakeups: HashMap<String, Vec<CompletedWakeup>>,
     notifiers: HashMap<String, Arc<Notify>>,
     active_subagents: HashMap<String, usize>,
+    thread_epochs: HashMap<String, u64>,
 }
 
 impl ManagerState {
@@ -148,6 +149,32 @@ impl ManagerState {
                 .entry(thread_id.to_owned())
                 .or_insert_with(|| Arc::new(Notify::new())),
         )
+    }
+
+    #[cfg(feature = "desktop-host")]
+    fn ensure_thread_epoch(&mut self, thread_id: &str) -> u64 {
+        *self.thread_epochs.entry(thread_id.to_owned()).or_insert(0)
+    }
+
+    #[cfg(feature = "desktop-host")]
+    fn current_thread_epoch(&self, thread_id: &str) -> u64 {
+        self.thread_epochs.get(thread_id).copied().unwrap_or(0)
+    }
+
+    fn advance_thread_epoch(&mut self, thread_id: &str) {
+        let entry = self.thread_epochs.entry(thread_id.to_owned()).or_insert(0);
+        *entry = entry.saturating_add(1);
+    }
+
+    fn advance_all_thread_epochs(&mut self) {
+        for epoch in self.thread_epochs.values_mut() {
+            *epoch = epoch.saturating_add(1);
+        }
+        for task in self.tasks.values() {
+            self.thread_epochs
+                .entry(task.thread_id.clone())
+                .or_insert(1);
+        }
     }
 
     #[cfg(feature = "desktop-host")]
@@ -298,17 +325,18 @@ impl BackgroundTaskManager {
             let child_stdout = child.stdout.take();
             let child_stderr = child.stderr.take();
 
-            let (snapshot, promoted, kill_rx, done_tx, done_rx) = self.register_live_task(
-                &task_id,
-                thread_id,
-                run_id,
-                &clean_label,
-                command,
-                is_daemon,
-                force_background,
-                started_at_ms,
-                child_stdin,
-            );
+            let (snapshot, promoted, thread_epoch, kill_rx, done_tx, done_rx) = self
+                .register_live_task(
+                    &task_id,
+                    thread_id,
+                    run_id,
+                    &clean_label,
+                    command,
+                    is_daemon,
+                    force_background,
+                    started_at_ms,
+                    child_stdin,
+                );
 
             let sup_ctx = SupervisorContext {
                 storage: Arc::clone(&self.storage),
@@ -316,6 +344,7 @@ impl BackgroundTaskManager {
                 state: Arc::clone(&self.state),
                 task_id: task_id.clone(),
                 thread_id: thread_id.to_owned(),
+                thread_epoch,
                 is_daemon,
                 started,
                 snapshot: Arc::clone(&snapshot),
@@ -404,6 +433,7 @@ impl BackgroundTaskManager {
     ) -> (
         Arc<Mutex<BackgroundTaskRecord>>,
         Arc<AtomicBool>,
+        u64,
         oneshot::Receiver<()>,
         watch::Sender<bool>,
         watch::Receiver<bool>,
@@ -428,10 +458,11 @@ impl BackgroundTaskManager {
         let (stdin_tx, mut stdin_rx) = mpsc::channel::<Vec<u8>>(STDIN_QUEUE_CAP);
         let (done_tx, done_rx) = watch::channel(false);
 
-        {
+        let thread_epoch = {
             let mut guard = lock_or_recover(&self.state, "bg_tasks_insert");
-            // register wakeup notifier BEFORE persisting task state or spawning supervisor.
+            // register wakeup notifier and capture epoch BEFORE persisting task state or spawning supervisor.
             guard.ensure_notifier(thread_id);
+            let epoch = guard.ensure_thread_epoch(thread_id);
             guard.tasks.insert(
                 task_id.to_owned(),
                 LiveTaskEntry {
@@ -442,7 +473,8 @@ impl BackgroundTaskManager {
                     snapshot: Arc::clone(&snapshot),
                 },
             );
-        }
+            epoch
+        };
 
         if force_background {
             persist_and_emit(
@@ -462,7 +494,7 @@ impl BackgroundTaskManager {
                 }
             });
         }
-        (snapshot, promoted, kill_rx, done_tx, done_rx)
+        (snapshot, promoted, thread_epoch, kill_rx, done_tx, done_rx)
     }
 
     #[cfg(feature = "desktop-host")]
@@ -566,11 +598,15 @@ impl BackgroundTaskManager {
         let killers: Vec<oneshot::Sender<()>> = {
             let mut guard = lock_or_recover(&self.state, "bg_task_kill_batch");
             if let Some(tid) = thread_id {
+                guard.advance_thread_epoch(tid);
                 guard.wakeups.remove(tid);
                 guard.notifiers.remove(tid);
                 guard.active_subagents.remove(tid);
             } else {
+                guard.advance_all_thread_epochs();
                 guard.wakeups.clear();
+                guard.notifiers.clear();
+                guard.active_subagents.clear();
             }
             guard
                 .tasks
@@ -696,6 +732,71 @@ impl BackgroundTaskManager {
         ));
         drain_join_set(&mut supervisors, timeout, "background task supervisors").await
     }
+
+    #[cfg(all(test, feature = "desktop-host"))]
+    pub(crate) fn register_test_supervisor(
+        &self,
+        task_id: &str,
+        thread_id: &str,
+        run_id: &str,
+        is_daemon: bool,
+    ) -> DelayedSupervisorHandle {
+        let (snapshot, promoted, thread_epoch, kill_rx, done_tx, _done_rx) = self
+            .register_live_task(
+                task_id,
+                thread_id,
+                run_id,
+                "Test task",
+                "echo test",
+                is_daemon,
+                true,
+                utc_now_unix_ms(),
+                None,
+            );
+        DelayedSupervisorHandle {
+            ctx: SupervisorContext {
+                storage: Arc::clone(&self.storage),
+                events_tx: self.events_tx.clone(),
+                state: Arc::clone(&self.state),
+                task_id: task_id.to_owned(),
+                thread_id: thread_id.to_owned(),
+                thread_epoch,
+                is_daemon,
+                started: Instant::now(),
+                snapshot,
+                promoted,
+                log_dir: self.data_dir.join("task_logs"),
+                done_tx,
+            },
+            kill_rx,
+        }
+    }
+}
+
+#[cfg(all(test, feature = "desktop-host"))]
+pub(crate) struct DelayedSupervisorHandle {
+    ctx: SupervisorContext,
+    pub(crate) kill_rx: oneshot::Receiver<()>,
+}
+
+#[cfg(all(test, feature = "desktop-host"))]
+impl DelayedSupervisorHandle {
+    pub(crate) fn finalize_with(
+        self,
+        status: BackgroundTaskStatus,
+        exit_code: Option<i32>,
+        tail: &str,
+    ) {
+        finalize_supervised_task(
+            &self.ctx,
+            SupervisedResult {
+                status,
+                exit_code,
+                tail: tail.to_owned(),
+                overflow_path: None,
+            },
+        );
+    }
 }
 
 /// Kill-on-drop guard for synchronous shell waits; disarms on normal completion or promotion.
@@ -748,6 +849,7 @@ struct SupervisorContext {
     state: Arc<Mutex<ManagerState>>,
     task_id: String,
     thread_id: String,
+    thread_epoch: u64,
     is_daemon: bool,
     started: Instant,
     snapshot: Arc<Mutex<BackgroundTaskRecord>>,
@@ -775,7 +877,8 @@ fn finalize_supervised_task(ctx: &SupervisorContext, result: SupervisedResult) {
         };
         let was_promoted = ctx.promoted.load(Ordering::SeqCst);
         guard.tasks.remove(&ctx.task_id);
-        let notify = (was_promoted && !ctx.is_daemon)
+        let epoch_matches = guard.current_thread_epoch(&ctx.thread_id) == ctx.thread_epoch;
+        let notify = (was_promoted && !ctx.is_daemon && epoch_matches)
             .then(|| {
                 guard.push_wakeup(
                     &ctx.thread_id,
