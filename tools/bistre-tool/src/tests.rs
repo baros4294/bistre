@@ -3091,3 +3091,69 @@ fn minimal_markdown_allows_valid_docs_inline_code_and_fences() {
         );
     }
 }
+
+#[test]
+fn dead_c_abi_export_flags_unreferenced_safe_and_unsafe_exports() -> Result<(), String> {
+    let dir = crate::io_util::create_scratch_dir("bistre_dead_c_abi_test")?;
+    let c_abi_src = r#"
+pub extern "C" fn bistre_live_sync() -> u64 { 0 }
+pub unsafe extern "C" fn bistre_live_unsafe(_p: *const u8) {}
+pub extern "C" fn bistre_dead_sync() -> u64 { 0 }
+pub unsafe extern "C" fn bistre_dead_unsafe(_p: *const u8) {}
+fn bistre_private_helper() {}
+pub extern "C" fn other_prefix_fn() {}
+"#;
+    let api_dart_src = r#"
+final _a = _lib.lookupFunction('bistre_live_sync');
+final _b = _lib.lookupFunction("bistre_live_unsafe");
+"#;
+    crate::io_util::write_string(&dir.join("crates/bistre-ffi/src/c_abi.rs"), c_abi_src)?;
+    crate::io_util::write_string(
+        &dir.join("apps/bistre_app/lib/bridge/api.dart"),
+        api_dart_src,
+    )?;
+
+    let mut findings = Vec::new();
+    crate::orphan_checks::check_dead_c_abi_exports(&dir, &mut findings);
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let rules: Vec<&str> = findings.iter().map(|f| f.rule.as_str()).collect();
+    assert_eq!(rules, vec!["dead-c-abi-export", "dead-c-abi-export"]);
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.message.contains("bistre_dead_sync"))
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.message.contains("bistre_dead_unsafe"))
+    );
+    Ok(())
+}
+
+#[test]
+fn dead_c_abi_export_passes_when_all_exports_are_bound() -> Result<(), String> {
+    let dir = crate::io_util::create_scratch_dir("bistre_live_c_abi_test")?;
+    crate::io_util::write_string(
+        &dir.join("crates/bistre-ffi/src/c_abi.rs"),
+        r#"
+pub extern "C" fn bistre_ok_one() {}
+pub unsafe extern "C" fn bistre_ok_two() {}
+"#,
+    )?;
+    crate::io_util::write_string(
+        &dir.join("apps/bistre_app/lib/bridge/api.dart"),
+        r#"
+const a = 'bistre_ok_one';
+const b = "bistre_ok_two";
+"#,
+    )?;
+
+    let mut findings = Vec::new();
+    crate::orphan_checks::check_dead_c_abi_exports(&dir, &mut findings);
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert!(findings.is_empty(), "unexpected findings: {findings:?}");
+    Ok(())
+}

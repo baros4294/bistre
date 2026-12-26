@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 pub const MARKDOWN_AST_SCHEMA_VERSION: u32 = 1;
 
 /// Top-level projected Markdown document.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct MarkdownDocument {
     pub schema_version: u32,
     pub blocks: Vec<MarkdownBlock>,
@@ -30,22 +30,20 @@ pub enum MarkdownTableAlignment {
 }
 
 /// A single table row consisting of cells of inline nodes.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct MarkdownTableRow {
     pub cells: Vec<Vec<MarkdownInline>>,
 }
 
 /// A single list item containing block children and an optional task checkbox state.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct MarkdownListItem {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checked: Option<bool>,
     pub blocks: Vec<MarkdownBlock>,
 }
 
 /// Typed block-level Markdown AST node.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MarkdownBlock {
     Heading {
         level: u8,
@@ -55,7 +53,6 @@ pub enum MarkdownBlock {
         inlines: Vec<MarkdownInline>,
     },
     CodeBlock {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         language: Option<String>,
         code: String,
     },
@@ -73,7 +70,6 @@ pub enum MarkdownBlock {
     },
     List {
         ordered: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         start: Option<u64>,
         items: Vec<MarkdownListItem>,
     },
@@ -83,13 +79,11 @@ pub enum MarkdownBlock {
         rows: Vec<MarkdownTableRow>,
     },
     ThematicBreak,
-    #[serde(other)]
     Unknown,
 }
 
 /// Typed inline-level Markdown AST node.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MarkdownInline {
     Text {
         text: String,
@@ -111,19 +105,16 @@ pub enum MarkdownInline {
     },
     Link {
         url: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
         children: Vec<MarkdownInline>,
     },
     Image {
         url: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
         alt: String,
     },
     SoftBreak,
     HardBreak,
-    #[serde(other)]
     Unknown,
 }
 
@@ -696,7 +687,7 @@ mod tests {
     }
 
     #[test]
-    fn projects_tables_and_task_lists() -> Result<(), Box<dyn std::error::Error>> {
+    fn projects_tables_and_task_lists() {
         let md = "| A | B |\n| :--- | ---: |\n| 1 | 2 |\n\n- [x] Done\n- [ ] Todo\n";
         let doc = parse_markdown_ast(md);
         assert!(doc.blocks.iter().any(|b| matches!(
@@ -711,9 +702,6 @@ mod tests {
                 && items.first().and_then(|i| i.checked) == Some(true)
                 && items.get(1).and_then(|i| i.checked) == Some(false)
         )));
-        let json = serde_json::to_string(&doc)?;
-        let decoded: MarkdownDocument = serde_json::from_str(&json)?;
-        assert_eq!(decoded, doc);
-        Ok(())
+        assert_eq!(parse_markdown_ast(md), doc);
     }
 }

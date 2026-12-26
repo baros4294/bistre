@@ -15,6 +15,7 @@ void main() {
     'hot-path thin shell files contain zero jsonDecode or fromJson calls',
     () {
       const files = <String>[
+        'lib/bridge/shell_state.dart',
         'lib/features/chat/markdown/streaming_markdown_tracker.dart',
         'lib/features/shell/controller/thread_store.dart',
         'lib/features/shell/controller/ui_prefs_store.dart',
@@ -64,6 +65,26 @@ void main() {
       Uint8List.fromList(const <int>[5, 0, 0, 0, 65]),
     );
     expect(badLenStr.readString, throwsFormatException);
+  });
+
+  test('EngineSettings equality and hashCode compare fields directly', () {
+    final a = const EngineSettings().copyWith(
+      theme: 'night',
+      disabledThinkingLevels: const <String>['low', 'medium'],
+      maskWindowTitleAndNotifications: true,
+    );
+    final b = const EngineSettings().copyWith(
+      theme: 'night',
+      disabledThinkingLevels: <String>['low', 'medium'],
+      maskWindowTitleAndNotifications: true,
+    );
+    final c = a.copyWith(disabledThinkingLevels: const <String>['low']);
+    final d = a.copyWith(maskWindowTitleAndNotifications: false);
+
+    expect(a, equals(b));
+    expect(a.hashCode, equals(b.hashCode));
+    expect(a, isNot(equals(c)));
+    expect(a, isNot(equals(d)));
   });
 
   testWidgets(

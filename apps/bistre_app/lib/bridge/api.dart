@@ -261,13 +261,13 @@ class BistreNativeBridge {
       .lookupFunction<_SyncU64VoidNative, _SyncU64VoidDart>(
         'bistre_shell_reducer_create',
       );
-  late final _SyncBufU64SliceDart _shellReducerDispatchJson = _lib
+  late final _SyncBufU64SliceDart _shellReducerDispatchBin = _lib
       .lookupFunction<_SyncBufU64SliceNative, _SyncBufU64SliceDart>(
-        'bistre_shell_reducer_dispatch_json',
+        'bistre_shell_reducer_dispatch_bin',
       );
-  late final _SyncBufU64Dart _shellReducerSnapshotJson = _lib
+  late final _SyncBufU64Dart _shellReducerSnapshotBin = _lib
       .lookupFunction<_SyncBufU64Native, _SyncBufU64Dart>(
-        'bistre_shell_reducer_snapshot_json',
+        'bistre_shell_reducer_snapshot_bin',
       );
   late final _SyncVoidU64Dart _shellReducerDestroy = _lib
       .lookupFunction<_SyncVoidU64Native, _SyncVoidU64Dart>(
@@ -534,17 +534,17 @@ class BistreNativeBridge {
 
   int shellReducerCreate() => _shellReducerCreate();
 
-  String shellReducerDispatchJson(int handle, String commandJson) {
+  Uint8List shellReducerDispatchBin(int handle, String commandJson) {
     final c = _copyUtf8(commandJson);
     try {
-      return _takeString(_shellReducerDispatchJson(handle, c.$1, c.$2));
+      return _takeBufBytes(_shellReducerDispatchBin(handle, c.$1, c.$2));
     } finally {
       _release(c);
     }
   }
 
-  String shellReducerSnapshotJson(int handle) =>
-      _takeString(_shellReducerSnapshotJson(handle));
+  Uint8List shellReducerSnapshotBin(int handle) =>
+      _takeBufBytes(_shellReducerSnapshotBin(handle));
 
   void shellReducerDestroy(int handle) => _shellReducerDestroy(handle);
 
@@ -905,14 +905,14 @@ void streamProjectorDestroyIfAvailable(int handle) =>
 int? shellReducerCreateOrNull() =>
     BistreNativeBridge.tryInstance()?.shellReducerCreate();
 
-String? shellReducerDispatchJsonOrNull(int handle, String commandJson) =>
-    BistreNativeBridge.tryInstance()?.shellReducerDispatchJson(
+Uint8List? shellReducerDispatchBinOrNull(int handle, String commandJson) =>
+    BistreNativeBridge.tryInstance()?.shellReducerDispatchBin(
       handle,
       commandJson,
     );
 
-String? shellReducerSnapshotJsonOrNull(int handle) =>
-    BistreNativeBridge.tryInstance()?.shellReducerSnapshotJson(handle);
+Uint8List? shellReducerSnapshotBinOrNull(int handle) =>
+    BistreNativeBridge.tryInstance()?.shellReducerSnapshotBin(handle);
 
 void shellReducerDestroyIfAvailable(int handle) =>
     BistreNativeBridge.tryInstance()?.shellReducerDestroy(handle);

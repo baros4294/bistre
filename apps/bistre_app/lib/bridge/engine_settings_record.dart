@@ -345,23 +345,94 @@ class EngineSettings {
   );
 
   @override
-  bool operator ==(Object other) {
-    if (identical(this, other)) return true;
-    if (other is! EngineSettings) return false;
-    final a = toJson(), b = other.toJson();
-    for (final k in a.keys) {
-      final av = a[k], bv = b[k];
-      if (av is List<String> && bv is List<String>) {
-        if (!listEquals(av, bv)) return false;
-      } else if (av != bv) {
-        return false;
-      }
-    }
-    return true;
-  }
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EngineSettings &&
+          theme == other.theme &&
+          locale == other.locale &&
+          trustPreset == other.trustPreset &&
+          walletDailyCeilingMicros == other.walletDailyCeilingMicros &&
+          providerStatelessDefault == other.providerStatelessDefault &&
+          fontSizePx == other.fontSizePx &&
+          lineHeightBps == other.lineHeightBps &&
+          readingWidthPx == other.readingWidthPx &&
+          proseFontFamily == other.proseFontFamily &&
+          proseFontPath == other.proseFontPath &&
+          monoFontFamily == other.monoFontFamily &&
+          monoFontPath == other.monoFontPath &&
+          accentPreset == other.accentPreset &&
+          customAccentHex == other.customAccentHex &&
+          sidebarOpen == other.sidebarOpen &&
+          sendOnEnter == other.sendOnEnter &&
+          reduceMotionOverride == other.reduceMotionOverride &&
+          showTokenMetrics == other.showTokenMetrics &&
+          activeProviderId == other.activeProviderId &&
+          activeModelId == other.activeModelId &&
+          otaFeedUrl == other.otaFeedUrl &&
+          otaChannel == other.otaChannel &&
+          otaAutoCheck == other.otaAutoCheck &&
+          windowBoundsJson == other.windowBoundsJson &&
+          customShortcutsJson == other.customShortcutsJson &&
+          keepAwakeWhileRunning == other.keepAwakeWhileRunning &&
+          windowsKeepAwakeOnBattery == other.windowsKeepAwakeOnBattery &&
+          daemonKeepAliveWhenActive == other.daemonKeepAliveWhenActive &&
+          unattendedPolicy == other.unattendedPolicy &&
+          reasoningEffort == other.reasoningEffort &&
+          termuxBridgeEnabled == other.termuxBridgeEnabled &&
+          codeWrapMode == other.codeWrapMode &&
+          pricingAutoRefresh == other.pricingAutoRefresh &&
+          userDisplayName == other.userDisplayName &&
+          autoCompactAtPercent == other.autoCompactAtPercent &&
+          persistentMode == other.persistentMode &&
+          userAvatarPath == other.userAvatarPath &&
+          androidKeepReady == other.androidKeepReady &&
+          listEquals(disabledThinkingLevels, other.disabledThinkingLevels) &&
+          promptPresetsJson == other.promptPresetsJson &&
+          maskWindowTitleAndNotifications ==
+              other.maskWindowTitleAndNotifications;
 
   @override
   int get hashCode => Object.hashAll(<Object?>[
-    for (final v in toJson().values) v is List<String> ? Object.hashAll(v) : v,
+    theme,
+    locale,
+    trustPreset,
+    walletDailyCeilingMicros,
+    providerStatelessDefault,
+    fontSizePx,
+    lineHeightBps,
+    readingWidthPx,
+    proseFontFamily,
+    proseFontPath,
+    monoFontFamily,
+    monoFontPath,
+    accentPreset,
+    customAccentHex,
+    sidebarOpen,
+    sendOnEnter,
+    reduceMotionOverride,
+    showTokenMetrics,
+    activeProviderId,
+    activeModelId,
+    otaFeedUrl,
+    otaChannel,
+    otaAutoCheck,
+    windowBoundsJson,
+    customShortcutsJson,
+    keepAwakeWhileRunning,
+    windowsKeepAwakeOnBattery,
+    daemonKeepAliveWhenActive,
+    unattendedPolicy,
+    reasoningEffort,
+    termuxBridgeEnabled,
+    codeWrapMode,
+    pricingAutoRefresh,
+    userDisplayName,
+    autoCompactAtPercent,
+    persistentMode,
+    userAvatarPath,
+    androidKeepReady,
+    Object.hashAll(disabledThinkingLevels),
+    promptPresetsJson,
+    maskWindowTitleAndNotifications,
   ]);
 }
