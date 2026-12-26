@@ -6,12 +6,17 @@ import 'package:bistre_app/design/layout/bistre_safe_area.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/feed/folio_message_cards.dart'
+    show ReadingColumn;
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/shell/screen/folio_shell_screen.dart';
+import 'package:bistre_app/features/studio/runs_dock_panel.dart';
 import 'package:bistre_app/features/subagents/chat_inline_helper_strip.dart';
 import 'package:bistre_app/features/subagents/subagent_conflict_sheet.dart';
 import 'package:bistre_app/features/subagents/subagent_live_drawer.dart';
 import 'package:bistre_app/features/subagents/subagent_live_drawer_parts.dart';
 import 'package:bistre_app/features/subagents/subagent_overlay_coordinator.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart' show bidiIsolateLtr;
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -715,6 +720,149 @@ void registerSubagentLiveDrawerTests() {
       );
       expect(conflictDialog.reduceMotionOverride, isTrue);
       expect(conflictBackdrop.reduceMotionOverride, isTrue);
+    },
+  );
+
+  test('EngineSubagentTranscriptIndexRow.fromJson parses optional target_summary cleanly', () {
+    final withTarget = EngineSubagentTranscriptIndexRow.fromJson({
+      'step': 1,
+      'event_type': 'tool_call',
+      'tool_name': 'read',
+      'status': 'completed',
+      'char_len': 120,
+      'error_flag': false,
+      'target_summary': 'crates/bistre-storage/src/wal.rs',
+    });
+    final omitted = EngineSubagentTranscriptIndexRow.fromJson({
+      'step': 2,
+      'event_type': 'tool_call',
+      'tool_name': 'edit',
+      'status': 'completed',
+      'char_len': 260,
+      'error_flag': false,
+    });
+    final explicitNull = EngineSubagentTranscriptIndexRow.fromJson({
+      'step': 3,
+      'event_type': 'tool_call',
+      'tool_name': null,
+      'status': 'ok',
+      'char_len': 10,
+      'error_flag': false,
+      'target_summary': null,
+    });
+    expect(withTarget.targetSummary, 'crates/bistre-storage/src/wal.rs');
+    expect(omitted.targetSummary, isNull);
+    expect(explicitNull.targetSummary, isNull);
+  });
+
+  testWidgets(
+    'SubagentStepRow renders targetSummary with bidiIsolateLtr and semantics at RTL 200%',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final run = _drawerSubRun(
+        id: 'sub-target',
+        threadId: gw.seedThread(title: 'Target', updatedAtMs: 2000).id,
+      );
+      gw.on<EngineSubagentTranscriptSlice>(
+        'listSubagentTranscript',
+        (_) => const EngineSubagentTranscriptSlice(
+          subRunId: 'sub-target',
+          mode: 'index',
+          totalEntries: 1,
+          indexRows: [
+            EngineSubagentTranscriptIndexRow(
+              step: 1,
+              eventType: 'tool_call',
+              toolName: 'read',
+              status: 'completed',
+              charLen: 120,
+              errorFlag: false,
+              targetSummary: 'crates/bistre-storage/src/wal.rs',
+            ),
+          ],
+        ),
+      );
+      final ctrl = await _bootDrawerController(gw, [run]);
+      addTearDown(ctrl.dispose);
+
+      await pumpThemed(
+        t,
+        SubagentLiveDrawer(controller: ctrl, run: run, onClose: () {}),
+        locale: 'ar',
+        textScale: 2.0,
+        size: const Size(390, 844),
+      );
+      await pumpFrames(t, 6);
+      expect(t.takeException(), isNull);
+      final isolated = bidiIsolateLtr('crates/bistre-storage/src/wal.rs');
+      expect(find.text(isolated), findsOneWidget);
+      final area = t.widget<PressableArea>(find.byType(PressableArea).first);
+      expect(area.label, contains(isolated));
+    },
+  );
+
+  testWidgets(
+    'FolioShellScreen docks SubagentLiveDrawer on wide viewports, switches with RunsDockPanel, and uses modal on narrow viewports',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'Docking', updatedAtMs: 2000);
+      final run = _drawerSubRun(id: 'sub-dock', threadId: thread.id);
+      gw.on<EngineSubagentTranscriptSlice>(
+        'listSubagentTranscript',
+        (_) => _singleStepSlice('sub-dock', 1, 'read'),
+      );
+      final ctrl = await _bootDrawerController(gw, [run]);
+      addTearDown(ctrl.dispose);
+      await ctrl.agentRunController.ensureAgentRunsLoaded();
+
+      final l10n = await pumpThemed(
+        t,
+        FolioShellScreen(controller: ctrl),
+        size: const Size(1440, 900),
+      );
+      await pumpFrames(t, 6);
+
+      await t.tap(find.text(l10n.t(L10nKey.subagentActionInspect)));
+      await pumpFrames(t, 6);
+      expect(find.byType(SubagentLiveDrawer), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(SubagentLiveDrawer),
+          matching: find.byType(FolioModalBackdrop),
+        ),
+        findsNothing,
+      );
+      final drawerRect = t.getRect(find.byType(SubagentLiveDrawer));
+      final readingRect = t.getRect(find.byType(ReadingColumn).first);
+      expect(readingRect.right, lessThanOrEqualTo(drawerRect.left));
+
+      ctrl.openStudioPane();
+      await pumpFrames(t, 6);
+      expect(find.byType(RunsDockPanel), findsOneWidget);
+      expect(find.byType(SubagentLiveDrawer), findsNothing);
+
+      ctrl.openSubagentDrawer(run);
+      await pumpFrames(t, 6);
+      expect(find.byType(SubagentLiveDrawer), findsOneWidget);
+      expect(find.byType(RunsDockPanel), findsNothing);
+
+      await pumpThemed(
+        t,
+        FolioShellScreen(controller: ctrl),
+        size: const Size(760, 844),
+      );
+      await pumpFrames(t, 6);
+      expect(
+        find.descendant(
+          of: find.byType(SubagentLiveDrawer),
+          matching: find.byType(FolioModalBackdrop),
+        ),
+        findsOneWidget,
+      );
+
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await pumpFrames(t, 6);
+      expect(find.byType(SubagentLiveDrawer), findsNothing);
     },
   );
 }
