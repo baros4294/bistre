@@ -1,173 +1,331 @@
-//! Flat inline run projection from `MarkdownInline` trees with bare-URL autolinking
-//! and safe URL scheme filtering.
-
-use crate::MarkdownInline;
+//! Direct single-pass inline run accumulator from `pulldown-cmark` events with
+//! bare-URL autolinking and safe URL scheme filtering.
 
 use super::{DisplayRun, DisplayRunKind, RUN_STYLE_BOLD, RUN_STYLE_ITALIC, RUN_STYLE_STRIKE};
 
-/// Flattens a slice of [`MarkdownInline`] nodes into compact [`DisplayRun`] slices
-/// and accumulates the corresponding plain text in a single pass.
-pub(super) fn flatten_inlines(inlines: &[MarkdownInline]) -> (Vec<DisplayRun>, String) {
-    let mut runs = Vec::new();
-    let mut plain = String::new();
-    flatten_into(inlines, 0, &mut runs, &mut plain);
-    (runs, plain)
+struct LinkFrame {
+    url: String,
+    title: Option<String>,
+    outer_style: u8,
+    runs: Vec<DisplayRun>,
+    label: String,
 }
 
-/// Collects plain text from `inlines` without allocating runs.
-pub(super) fn collect_plain_inlines(inlines: &[MarkdownInline], out: &mut String) {
-    for node in inlines {
-        match node {
-            MarkdownInline::Text { text } => out.push_str(text),
-            MarkdownInline::Code { code } => out.push_str(code),
-            MarkdownInline::Latex { expression } => out.push_str(expression),
-            MarkdownInline::Emphasis { children }
-            | MarkdownInline::Strong { children }
-            | MarkdownInline::Strikethrough { children }
-            | MarkdownInline::Link { children, .. } => collect_plain_inlines(children, out),
-            MarkdownInline::Image { alt, .. } => out.push_str(alt),
-            MarkdownInline::SoftBreak => out.push(' '),
-            MarkdownInline::HardBreak => out.push('\n'),
-            MarkdownInline::Unknown => {}
+struct ImageFrame {
+    url: String,
+    title: Option<String>,
+    alt: String,
+}
+
+/// Accumulates `pulldown-cmark` inline events directly into flat [`DisplayRun`]
+/// lists and plain text without constructing an intermediate inline AST.
+#[derive(Default)]
+pub(super) struct InlineAccumulator {
+    runs: Vec<DisplayRun>,
+    plain: String,
+    bold_depth: u16,
+    italic_depth: u16,
+    strike_depth: u16,
+    pending_text: String,
+    pending_text_style: u8,
+    link_stack: Vec<LinkFrame>,
+    image_stack: Vec<ImageFrame>,
+}
+
+impl InlineAccumulator {
+    pub(super) fn new() -> Self {
+        Self::default()
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.runs.is_empty()
+            && self.pending_text.is_empty()
+            && self.link_stack.is_empty()
+            && self.image_stack.is_empty()
+    }
+
+    pub(super) fn has_open_inline(&self) -> bool {
+        self.bold_depth > 0
+            || self.italic_depth > 0
+            || self.strike_depth > 0
+            || !self.link_stack.is_empty()
+            || !self.image_stack.is_empty()
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.runs.clear();
+        self.plain.clear();
+        self.bold_depth = 0;
+        self.italic_depth = 0;
+        self.strike_depth = 0;
+        self.pending_text.clear();
+        self.pending_text_style = 0;
+        self.link_stack.clear();
+        self.image_stack.clear();
+    }
+
+    pub(super) fn finish(&mut self) -> (Vec<DisplayRun>, String) {
+        self.flush_pending_text();
+        while !self.image_stack.is_empty() {
+            self.end_image();
+        }
+        while !self.link_stack.is_empty() {
+            self.end_link();
+        }
+        self.bold_depth = 0;
+        self.italic_depth = 0;
+        self.strike_depth = 0;
+        self.pending_text_style = 0;
+        (
+            std::mem::take(&mut self.runs),
+            std::mem::take(&mut self.plain),
+        )
+    }
+
+    fn current_style(&self) -> u8 {
+        let mut style = 0;
+        if self.bold_depth > 0 {
+            style |= RUN_STYLE_BOLD;
+        }
+        if self.italic_depth > 0 {
+            style |= RUN_STYLE_ITALIC;
+        }
+        if self.strike_depth > 0 {
+            style |= RUN_STYLE_STRIKE;
+        }
+        style
+    }
+
+    fn target_mut(&mut self) -> (&mut Vec<DisplayRun>, &mut String) {
+        if let Some(link) = self.link_stack.last_mut() {
+            (&mut link.runs, &mut link.label)
+        } else {
+            (&mut self.runs, &mut self.plain)
         }
     }
-}
 
-fn flatten_into(
-    inlines: &[MarkdownInline],
-    style: u8,
-    runs: &mut Vec<DisplayRun>,
-    plain: &mut String,
-) {
-    let mut i = 0;
-    while let Some(node) = inlines.get(i) {
-        match node {
-            MarkdownInline::Text { text } => {
-                if matches!(inlines.get(i + 1), Some(MarkdownInline::Text { .. })) {
-                    let mut combined = String::from(text.as_str());
-                    while let Some(MarkdownInline::Text { text: next }) = inlines.get(i + 1) {
-                        i += 1;
-                        combined.push_str(next);
-                    }
-                    plain.push_str(&combined);
-                    push_text_with_bare_urls(&combined, style, runs);
-                } else {
-                    plain.push_str(text);
-                    push_text_with_bare_urls(text, style, runs);
-                }
-            }
-            MarkdownInline::Code { code } => {
-                plain.push_str(code);
-                runs.push(DisplayRun {
-                    kind: DisplayRunKind::Code,
-                    text: code.clone(),
-                    style,
-                    url: None,
-                    title: None,
-                });
-            }
-            MarkdownInline::Latex { expression } => {
-                plain.push_str(expression);
-                runs.push(DisplayRun {
-                    kind: DisplayRunKind::Latex,
-                    text: expression.clone(),
-                    style,
-                    url: None,
-                    title: None,
-                });
-            }
-            MarkdownInline::Emphasis { children } => {
-                flatten_into(children, style | RUN_STYLE_ITALIC, runs, plain);
-            }
-            MarkdownInline::Strong { children } => {
-                flatten_into(children, style | RUN_STYLE_BOLD, runs, plain);
-            }
-            MarkdownInline::Strikethrough { children } => {
-                flatten_into(children, style | RUN_STYLE_STRIKE, runs, plain);
-            }
-            MarkdownInline::Link {
-                url,
-                title,
-                children,
-            } => push_link_run(url, title.as_deref(), children, style, runs, plain),
-            MarkdownInline::Image { url, title, alt } => {
-                plain.push_str(alt);
-                runs.push(DisplayRun {
-                    kind: DisplayRunKind::Image,
-                    text: alt.clone(),
-                    style,
-                    url: Some(url.clone()),
-                    title: title.clone(),
-                });
-            }
-            MarkdownInline::SoftBreak => {
-                plain.push(' ');
-                runs.push(DisplayRun {
-                    kind: DisplayRunKind::SoftBreak,
-                    ..DisplayRun::default()
-                });
-            }
-            MarkdownInline::HardBreak => {
-                plain.push('\n');
-                runs.push(DisplayRun {
-                    kind: DisplayRunKind::HardBreak,
-                    ..DisplayRun::default()
-                });
-            }
-            MarkdownInline::Unknown => {}
+    fn flush_pending_text(&mut self) {
+        if self.pending_text.is_empty() {
+            return;
         }
-        i += 1;
+        let text = std::mem::take(&mut self.pending_text);
+        let style = self.pending_text_style;
+        let (runs, plain) = self.target_mut();
+        plain.push_str(&text);
+        push_text_with_bare_urls(&text, style, runs);
     }
-}
 
-fn push_link_run(
-    url: &str,
-    title: Option<&str>,
-    children: &[MarkdownInline],
-    style: u8,
-    runs: &mut Vec<DisplayRun>,
-    plain: &mut String,
-) {
-    let mut label = String::new();
-    collect_plain_inlines(children, &mut label);
-    if !is_allowed_link_scheme(url) {
-        let literal = format!("[{label}]({url})");
-        plain.push_str(&literal);
+    pub(super) fn push_text(&mut self, text: &str) {
+        if let Some(image) = self.image_stack.last_mut() {
+            image.alt.push_str(text);
+            return;
+        }
+        let style = self.current_style();
+        if !self.pending_text.is_empty() && self.pending_text_style != style {
+            self.flush_pending_text();
+        }
+        self.pending_text_style = style;
+        self.pending_text.push_str(text);
+    }
+
+    pub(super) fn push_code(&mut self, code: String) {
+        if !self.image_stack.is_empty() {
+            return;
+        }
+        self.flush_pending_text();
+        let style = self.current_style();
+        let (runs, plain) = self.target_mut();
+        plain.push_str(&code);
         runs.push(DisplayRun {
-            kind: DisplayRunKind::Text,
-            text: literal,
+            kind: DisplayRunKind::Code,
+            text: code,
             style,
             url: None,
             title: None,
         });
-        return;
     }
-    plain.push_str(&label);
-    let mut child_runs = Vec::new();
-    let mut discard = String::new();
-    flatten_into(children, style, &mut child_runs, &mut discard);
-    if child_runs.is_empty() {
-        runs.push(DisplayRun {
-            kind: DisplayRunKind::Link,
-            text: if label.is_empty() {
-                url.to_owned()
-            } else {
-                label
-            },
-            style,
-            url: Some(url.to_owned()),
-            title: title.map(str::to_owned),
-        });
-        return;
-    }
-    for mut r in child_runs {
-        r.kind = DisplayRunKind::Link;
-        r.url = Some(url.to_owned());
-        if r.title.is_none() {
-            r.title = title.map(str::to_owned);
+
+    pub(super) fn push_latex(&mut self, expression: String) {
+        if !self.image_stack.is_empty() {
+            return;
         }
-        runs.push(r);
+        self.flush_pending_text();
+        let style = self.current_style();
+        let (runs, plain) = self.target_mut();
+        plain.push_str(&expression);
+        runs.push(DisplayRun {
+            kind: DisplayRunKind::Latex,
+            text: expression,
+            style,
+            url: None,
+            title: None,
+        });
     }
+
+    pub(super) fn push_soft_break(&mut self) {
+        if !self.image_stack.is_empty() {
+            return;
+        }
+        self.flush_pending_text();
+        let (runs, plain) = self.target_mut();
+        plain.push(' ');
+        runs.push(DisplayRun {
+            kind: DisplayRunKind::SoftBreak,
+            ..DisplayRun::default()
+        });
+    }
+
+    pub(super) fn push_hard_break(&mut self) {
+        if !self.image_stack.is_empty() {
+            return;
+        }
+        self.flush_pending_text();
+        let (runs, plain) = self.target_mut();
+        plain.push('\n');
+        runs.push(DisplayRun {
+            kind: DisplayRunKind::HardBreak,
+            ..DisplayRun::default()
+        });
+    }
+
+    pub(super) fn start_tag(&mut self, tag: pulldown_cmark::Tag<'_>) {
+        match tag {
+            pulldown_cmark::Tag::Emphasis => {
+                self.flush_pending_text();
+                self.italic_depth = self.italic_depth.saturating_add(1);
+            }
+            pulldown_cmark::Tag::Strong => {
+                self.flush_pending_text();
+                self.bold_depth = self.bold_depth.saturating_add(1);
+            }
+            pulldown_cmark::Tag::Strikethrough => {
+                self.flush_pending_text();
+                self.strike_depth = self.strike_depth.saturating_add(1);
+            }
+            pulldown_cmark::Tag::Link {
+                dest_url, title, ..
+            } => {
+                self.flush_pending_text();
+                let outer_style = self.current_style();
+                self.link_stack.push(LinkFrame {
+                    url: dest_url.into_string(),
+                    title: non_empty_title(title.as_ref()),
+                    outer_style,
+                    runs: Vec::new(),
+                    label: String::new(),
+                });
+            }
+            pulldown_cmark::Tag::Image {
+                dest_url, title, ..
+            } => {
+                self.flush_pending_text();
+                self.image_stack.push(ImageFrame {
+                    url: dest_url.into_string(),
+                    title: non_empty_title(title.as_ref()),
+                    alt: String::new(),
+                });
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn end_tag(&mut self, tag_end: pulldown_cmark::TagEnd) {
+        match tag_end {
+            pulldown_cmark::TagEnd::Emphasis => {
+                self.flush_pending_text();
+                self.italic_depth = self.italic_depth.saturating_sub(1);
+            }
+            pulldown_cmark::TagEnd::Strong => {
+                self.flush_pending_text();
+                self.bold_depth = self.bold_depth.saturating_sub(1);
+            }
+            pulldown_cmark::TagEnd::Strikethrough => {
+                self.flush_pending_text();
+                self.strike_depth = self.strike_depth.saturating_sub(1);
+            }
+            pulldown_cmark::TagEnd::Link => self.end_link(),
+            pulldown_cmark::TagEnd::Image => self.end_image(),
+            _ => {}
+        }
+    }
+
+    fn end_link(&mut self) {
+        self.flush_pending_text();
+        let Some(frame) = self.link_stack.pop() else {
+            return;
+        };
+        if !self.image_stack.is_empty() {
+            return;
+        }
+        let (runs, plain) = self.target_mut();
+        if !is_allowed_link_scheme(&frame.url) {
+            let literal = format!("[{}]({})", frame.label, frame.url);
+            plain.push_str(&literal);
+            runs.push(DisplayRun {
+                kind: DisplayRunKind::Text,
+                text: literal,
+                style: frame.outer_style,
+                url: None,
+                title: None,
+            });
+            return;
+        }
+        plain.push_str(&frame.label);
+        if frame.runs.is_empty() {
+            runs.push(DisplayRun {
+                kind: DisplayRunKind::Link,
+                text: if frame.label.is_empty() {
+                    frame.url.clone()
+                } else {
+                    frame.label
+                },
+                style: frame.outer_style,
+                url: Some(frame.url),
+                title: frame.title,
+            });
+            return;
+        }
+        for mut run in frame.runs {
+            run.kind = DisplayRunKind::Link;
+            run.url = Some(frame.url.clone());
+            if run.title.is_none() {
+                run.title.clone_from(&frame.title);
+            }
+            runs.push(run);
+        }
+    }
+
+    fn end_image(&mut self) {
+        let Some(frame) = self.image_stack.pop() else {
+            return;
+        };
+        if let Some(parent_img) = self.image_stack.last_mut() {
+            parent_img.alt.push_str(&frame.alt);
+            return;
+        }
+        let style = self.current_style();
+        let (runs, plain) = self.target_mut();
+        plain.push_str(&frame.alt);
+        runs.push(DisplayRun {
+            kind: DisplayRunKind::Image,
+            text: frame.alt,
+            style,
+            url: Some(frame.url),
+            title: frame.title,
+        });
+    }
+}
+
+/// Flattens a single plain text string into runs with bare-URL autolinking.
+pub(super) fn flatten_plain_text(text: &str) -> (Vec<DisplayRun>, String) {
+    let mut runs = Vec::new();
+    push_text_with_bare_urls(text, 0, &mut runs);
+    (runs, text.to_owned())
+}
+
+fn non_empty_title(s: &str) -> Option<String> {
+    let trimmed = s.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
 }
 
 /// Returns `true` when `url` uses an allowed link scheme (`http`, `https`, `mailto`, or relative).

@@ -14,7 +14,7 @@ mod tests;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{MarkdownTableAlignment, RenderRow};
+use crate::RenderRow;
 
 pub use binary::{
     decode_diff_display_frame, decode_display_frame, decode_display_frame_delta,
@@ -113,6 +113,19 @@ const fn is_false(v: &bool) -> bool {
 )]
 const fn is_zero_usize(v: &usize) -> bool {
     *v == 0
+}
+
+/// Column alignment in a Markdown table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MarkdownTableAlignment {
+    #[default]
+    None,
+    Left,
+    Center,
+    Right,
+    #[serde(other)]
+    Unknown,
 }
 
 /// One table cell with flat runs, plain text for accessibility/export, and direction.
