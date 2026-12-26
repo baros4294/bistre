@@ -353,6 +353,7 @@ fn sample_thread_snapshot() -> ThreadSnapshot {
             workspace_id: "w-1".into(),
             role: NodeRole::Assistant,
             snippet: "Reply body".into(),
+            highlight_ranges: vec![crate::SearchHighlightRange { start: 0, end: 5 }],
             created_at_ms: 1_700_000_000_002,
         }]),
     }

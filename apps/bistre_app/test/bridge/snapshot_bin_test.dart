@@ -350,6 +350,9 @@ Uint8List _sampleThreadSnapshotBin() {
     ..writeString('w-1')
     ..writeU8(2)
     ..writeString('Hello')
+    ..writeU32(1)
+    ..writeU32(0)
+    ..writeU32(5)
     ..writeI64(1700000000001);
   return w.takeBytes();
 }
@@ -418,6 +421,9 @@ void main() {
       expect(snap.threadSummary?.totalNodes, 1);
       expect(snap.treeOutline?.single.id, 'n-1');
       expect(snap.searchHits?.single.threadTitle, 'Boot Chat');
+      expect(snap.searchHits?.single.highlightRanges, const [
+        (start: 0, end: 5),
+      ]);
     },
   );
 

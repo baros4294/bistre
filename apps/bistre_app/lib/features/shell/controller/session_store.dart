@@ -191,6 +191,7 @@ class SessionStore extends ChangeNotifier {
   static const int kMaxResolvedApprovals = 512;
   static const Duration kDeferredOtaCheckDelay = Duration(seconds: 15);
   static const Duration kDeferredSecondaryMetadataDelay = Duration(seconds: 12);
+  static const Duration kPostBootIdleReclaimDelay = Duration(seconds: 3);
   static const Duration kPendingRunStartTimeout = Duration(seconds: 15);
 
   static final RegExp _reRetryMs = RegExp(r'retry_in_ms=(\d+)');
@@ -215,7 +216,10 @@ class SessionStore extends ChangeNotifier {
   Future<void>? engineShutdownFuture, secondaryMetadataFuture;
   int eventResubscribesLeft = kMaxEventResubscribes;
   StreamSubscription<BistreEvent>? eventSub;
-  Timer? eventReconnectTimer, otaAutoCheckTimer, secondaryMetadataTimer;
+  Timer? eventReconnectTimer,
+      otaAutoCheckTimer,
+      secondaryMetadataTimer,
+      postBootIdleReclaimTimer;
 
   /// Monotonic IPC event watermark per daemon epoch.
   int? daemonEpoch;
@@ -792,6 +796,7 @@ class SessionStore extends ChangeNotifier {
     eventReconnectTimer?.cancel();
     otaAutoCheckTimer?.cancel();
     secondaryMetadataTimer?.cancel();
+    postBootIdleReclaimTimer?.cancel();
     unawaited(eventSub?.cancel());
     if (_ownsShellState) shellState.dispose();
     super.dispose();

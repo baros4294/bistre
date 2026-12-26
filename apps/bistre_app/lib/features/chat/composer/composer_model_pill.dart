@@ -12,6 +12,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/chrome/model_picker_popover.dart';
 import '../../shell/controller/folio_controller.dart';
 import 'composer_phone_controls.dart' show ComposerTrayPillScope;
+import 'composer_popover_anchor.dart';
 
 /// Ergonomic model switcher pill placed directly inside the composer control bar.
 /// Shows the clean model name (without `"model on provider"` clutter) and opens
@@ -56,6 +57,7 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
         controller: ctrl,
         link: _link,
         anchorKey: _anchorKey,
+        verticalAnchorContext: ComposerPopoverAnchorScope.maybeOf(context),
         preferBelow: false,
         onDismiss: _popoverCtrl.hide,
       ),

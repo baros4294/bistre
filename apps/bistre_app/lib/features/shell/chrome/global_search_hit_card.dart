@@ -11,6 +11,7 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../chat/feed/content_direction.dart';
 import '../../chat/feed/search_highlight_spans.dart';
 import '../controller/folio_controller.dart';
 
@@ -181,28 +182,6 @@ class PaletteModalFrame extends StatelessWidget {
   }
 }
 
-/// Renders a `+`-separated keyboard shortcut combo as compact keycap pills.
-Widget buildPaletteKeycaps(BistreThemeData theme, String combo) =>
-    Directionality(
-      textDirection: TextDirection.ltr,
-      child: bistreRow([
-        for (final k in combo.split('+'))
-          bistrePanel(
-            theme.bgElevated,
-            radius: BistreRadius.chip,
-            border: theme.reducedEffects
-                ? theme.borderControl
-                : theme.borderHairline,
-            padding: BistreSpacing.xy(7, 2.5),
-            child: InkText(
-              k,
-              role: InkTextRole.kbdKey,
-              color: theme.inkSecondary,
-            ),
-          ),
-      ], spacing: 3),
-    );
-
 /// Shared selectable row/card tile used by `CommandPalette` and `GlobalSearchHitCard`.
 Widget buildPaletteTile({
   required BistreThemeData theme,
@@ -269,23 +248,44 @@ class GlobalSearchHitCard extends StatelessWidget {
     required this.use24Hour,
     required this.onHoverEnter,
     required this.onTap,
-    this.query = '',
   });
 
   final FolioController controller;
   final EngineSearchHit hit;
   final bool isSelected, use24Hour;
   final VoidCallback onHoverEnter, onTap;
-  final String query;
 
-  Widget _buildSnippet(BistreThemeData theme, String snippet) {
-    final ranges = findSearchMatchRanges(snippet, query);
+  static List<SearchMatchRange> _safeRanges(
+    String snippet,
+    List<EngineSearchHighlightRange> raw,
+  ) {
+    if (raw.isEmpty || snippet.isEmpty) return const <SearchMatchRange>[];
+    final len = snippet.length;
+    final out = <SearchMatchRange>[];
+    var pos = 0;
+    for (final r in raw) {
+      if (r.start >= pos && r.start < r.end && r.end <= len) {
+        out.add((start: r.start, end: r.end));
+        pos = r.end;
+      }
+    }
+    return out;
+  }
+
+  Widget _buildSnippet(
+    BuildContext context,
+    BistreThemeData theme,
+    String snippet,
+  ) {
+    final dir = contentDirection(snippet) ?? Directionality.of(context);
+    final ranges = _safeRanges(snippet, hit.highlightRanges);
     if (ranges.isEmpty) {
       return InkText.compact(
         snippet,
         color: theme.inkSecondary,
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
+        textDirection: dir,
       );
     }
     final base = BistreTypography.bodyCompact(
@@ -309,6 +309,7 @@ class GlobalSearchHitCard extends StatelessWidget {
       ),
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
+      textDirection: dir,
     );
   }
 
@@ -392,7 +393,7 @@ class GlobalSearchHitCard extends StatelessWidget {
       child: bistreColumn(
         [
           _buildHeader(context, theme, title, roleLabel, timestamp),
-          _buildSnippet(theme, snippet),
+          _buildSnippet(context, theme, snippet),
         ],
         spacing: 5,
         start: true,

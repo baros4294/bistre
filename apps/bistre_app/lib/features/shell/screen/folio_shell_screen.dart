@@ -688,11 +688,16 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
           controller: ctrl,
           isWide: isWide,
           sidebarOpen: sidebarOpen,
-          stacked: stack,
           onToggleSearch: _toggleSearch,
         );
         return stack
-            ? bistreColumn([leadingRow, trailing], spacing: 4)
+            ? bistreColumn([
+                leadingRow,
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: trailing,
+                ),
+              ], spacing: 4)
             : Row(spacing: 8, children: [leadingRow.exp, trailing]);
       },
     );
@@ -700,7 +705,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
 
     return BistreSpacing.xy(16, 7).pad(
       bistreColumn([
-        if (scale >= kHeaderStackTextScale)
+        if (isWide && scale >= kHeaderStackTextScale)
           LayoutBuilder(
             builder: (_, c) => buildHeaderRow(c.maxWidth / scale < 600),
           )
