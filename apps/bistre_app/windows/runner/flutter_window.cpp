@@ -253,7 +253,6 @@ bool FlutterWindow::OnCreate() {
       }
     }
   });
-  flutter_controller_->ForceRedraw();
   return true;
 }
 

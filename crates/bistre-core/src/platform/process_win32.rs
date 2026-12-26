@@ -2,6 +2,8 @@
 
 #![cfg(windows)]
 
+use std::os::windows::io::OwnedHandle;
+use std::process::{ChildStderr, ChildStdin, ChildStdout};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,7 +11,8 @@ use bistre_crypto::containment::{KillOnCloseJob, spawn_contained_windows_process
 use tokio::process::Command;
 
 use crate::platform::contained_child::{
-    ChildContainment, ContainedChild, ContainedStdioConfig, spawn_contained,
+    ChildContainment, ContainedChild, ContainedStderr, ContainedStdin, ContainedStdioConfig,
+    ContainedStdout, spawn_contained,
 };
 use crate::platform::process_util::{
     CREATE_NO_WINDOW, no_window_command, resolve_trusted_system_exe, spawn_detached_cmd,
@@ -26,10 +29,25 @@ pub fn spawn_contained_with_stdio(
     if !assigned {
         tracing::warn!("child process could not join a kill-on-close job object");
     }
+    let stdin = spawned
+        .stdin
+        .take()
+        .map(|f| ContainedStdin::from_std(ChildStdin::from(OwnedHandle::from(f))))
+        .transpose()?;
+    let stdout = spawned
+        .stdout
+        .take()
+        .map(|f| ContainedStdout::from_std(ChildStdout::from(OwnedHandle::from(f))))
+        .transpose()?;
+    let stderr = spawned
+        .stderr
+        .take()
+        .map(|f| ContainedStderr::from_std(ChildStderr::from(OwnedHandle::from(f))))
+        .transpose()?;
     let child = ContainedChild {
-        stdin: spawned.stdin.take().map(tokio::fs::File::from_std),
-        stdout: spawned.stdout.take().map(tokio::fs::File::from_std),
-        stderr: spawned.stderr.take().map(tokio::fs::File::from_std),
+        stdin,
+        stdout,
+        stderr,
         inner: Arc::new(spawned),
     };
     Ok((

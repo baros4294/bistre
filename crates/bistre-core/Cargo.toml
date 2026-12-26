@@ -72,9 +72,6 @@ tracing.workspace = true
 uuid.workspace = true
 zeroize.workspace = true
 
-[target.'cfg(windows)'.dependencies]
-tokio = { workspace = true, features = ["fs"] }
-
 [dev-dependencies]
 bistre-storage = { workspace = true, features = ["test-support", "failpoints"] }
 tempfile.workspace = true
