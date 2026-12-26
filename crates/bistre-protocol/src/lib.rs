@@ -129,9 +129,10 @@ pub use rpc_meta::{RpcMutabilityKind, RpcWaitKind, classify_rpc_method};
 pub use search_filter::{SearchHit, SearchNodesFilter};
 pub use settings::{
     AppSettings, DEFAULT_OTA_MANIFEST_URL, HtmlExportLocale, ServiceTier, UnattendedPolicy,
+    normalize_ota_feed_url,
 };
 pub use settings_ui::{
-    ChoicePresentation, ControlChoice, ControlSpec, KV_UI_PREFS_KEY,
+    ACCENT_PRESET_CHOICES, ChoicePresentation, ControlChoice, ControlSpec, KV_UI_PREFS_KEY,
     SETTINGS_PROJECTION_SCHEMA_VERSION, SettingId, SettingMutation, SettingMutationResult,
     SettingPlatform, SettingRow, SettingSection, SettingTabId, SettingValue, SettingsProjection,
     UiPrefsRecord, apply_setting_mutation_in_memory, normalize_theme_id, parse_slash_setting,

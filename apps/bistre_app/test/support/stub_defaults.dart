@@ -106,7 +106,6 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
     'applySettingMutation' => g(
       () => applyStubSettingMutation(gw, c.arg(0)! as EngineSettingMutation),
     ),
-    'applySlashSetting' => g(() => applyStubSlashSetting(gw, s(0))),
     'getKvMeta' => g<String?>(() => gw.kvMeta[s(0)]),
     'setKvMeta' => g<void>(() => gw.kvMeta[s(0)] = s(1)),
     'listProviders' => g(() => List<EngineProvider>.unmodifiable(gw.providers)),

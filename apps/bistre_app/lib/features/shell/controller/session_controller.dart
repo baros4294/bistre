@@ -355,14 +355,10 @@ class SessionController {
     _ses.eventReconnectTimer?.cancel();
     _ses.otaAutoCheckTimer?.cancel();
     _ses.otaAutoCheckTimer = null;
-    _prefs.settingsSaveTimer?.cancel();
     await _folio.nonFatalVoid('shutdown_flush', () async {
       await _folio.threadController.flushPendingDraft();
       await _folio.settingsController.persistCurrentWindowBounds();
-      final unsaved = _prefs.pendingQuietSettings;
-      _prefs.pendingQuietSettings = null;
       await _prefs.settingsSaveChain;
-      if (unsaved != null) await _gw.saveSettings(unsaved);
     });
     await _folio.nonFatalVoid('engine_shutdown', _gw.shutdown);
   }();

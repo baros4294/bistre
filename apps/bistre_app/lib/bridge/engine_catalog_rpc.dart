@@ -88,11 +88,6 @@ mixin FrbModelCatalogRpcMixin {
     await _settingsRpc('apply_setting_mutation', [mutation.toJson()]),
   );
 
-  Future<EngineSettingMutationResult> applySlashSetting(String input) async =>
-      EngineSettingMutationResult.fromJson(
-        await _settingsRpc('apply_slash_setting', [input]),
-      );
-
   Future<EngineRenderProjection> getThreadRenderProjection(
     EngineRenderProjectionRequest request,
   ) async => EngineRenderProjection.fromJson(
