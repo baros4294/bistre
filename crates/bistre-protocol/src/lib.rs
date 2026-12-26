@@ -55,7 +55,7 @@ pub mod civil_date;
 pub mod context_resolve;
 pub use context_resolve::{
     ContextAttachmentChip, ContextMentionKind, ContextMentionRequest, ResolveContextResponse,
-    ResolvedContextItem, format_context_attachment_blocks, split_legacy_context_blocks,
+    ResolvedContextItem, format_context_attachment_blocks,
 };
 pub mod dag;
 pub use dag::{

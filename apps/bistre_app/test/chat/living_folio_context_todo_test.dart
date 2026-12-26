@@ -192,19 +192,21 @@ void registerLivingFolioContextTodoTests() {
   );
 
   testWidgets(
-    'PassageItem renders compact context chips with clean prose and clean inline edit for structured and legacy nodes',
+    'PassageItem renders compact context chips with clean prose and clean inline edit for structured nodes',
     (tester) async {
-      const legacyRaw =
-          '<context kind="file" target="src/app.rs" label="src/app.rs">\n'
-          'fn main() {}\n'
-          '</context>\n\n'
-          'Explain @file:src/app.rs';
-      const legacyNode = EngineNode(
-        id: 'n-legacy',
+      const structuredNode = EngineNode(
+        id: 'n-structured',
         threadId: 'th-1',
         role: 'user',
-        content: legacyRaw,
+        content: 'Explain @file:src/app.rs',
         createdAtMs: 1000,
+        contextChips: <EngineContextChip>[
+          EngineContextChip(
+            kind: 'file',
+            target: 'src/app.rs',
+            label: 'src/app.rs',
+          ),
+        ],
       );
       String? editedSent;
       await pumpFresh(
@@ -212,7 +214,7 @@ void registerLivingFolioContextTodoTests() {
         SizedBox(
           width: 680,
           child: PassageItem(
-            node: legacyNode,
+            node: structuredNode,
             assistantName: 'Assistant',
             activeProvider: null,
             showTokenMetrics: false,

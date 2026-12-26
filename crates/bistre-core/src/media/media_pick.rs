@@ -2,8 +2,7 @@
 //! field mapping for image, video, and audio providers (ADR-0019, Spec 02 §7).
 //!
 //! Each modality holds its own typed struct so settings chosen for one modality never leak into
-//! requests for another. Legacy flat JSON (`{ "aspect_ratio", "resolution", "duration_s" }`)
-//! deserializes cleanly into the scoped buckets for backward compatibility.
+//! requests for another.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -297,11 +296,11 @@ impl<'de> Deserialize<'de> for MediaPick {
         let Some(m) = val.as_object() else {
             return Err(serde::de::Error::custom("expected media_options object"));
         };
-        let mut image = m
+        let image = m
             .get("image")
             .and_then(Value::as_object)
             .map_or_else(ImagePick::default, ImagePick::from_obj);
-        let mut video = m
+        let video = m
             .get("video")
             .and_then(Value::as_object)
             .map_or_else(VideoPick::default, VideoPick::from_obj);
@@ -309,24 +308,6 @@ impl<'de> Deserialize<'de> for MediaPick {
             .get("audio")
             .and_then(Value::as_object)
             .map_or_else(AudioPick::default, AudioPick::from_obj);
-        let legacy_ratio = obj_str(m, "aspect_ratio");
-        let legacy_res = obj_str(m, "resolution");
-        let legacy_dur = obj_u32(m, "duration_s");
-        if image.aspect_ratio.is_none() {
-            image.aspect_ratio.clone_from(&legacy_ratio);
-        }
-        if image.resolution.is_none() {
-            image.resolution.clone_from(&legacy_res);
-        }
-        if video.aspect_ratio.is_none() {
-            video.aspect_ratio = legacy_ratio;
-        }
-        if video.resolution.is_none() {
-            video.resolution = legacy_res;
-        }
-        if video.duration_s.is_none() {
-            video.duration_s = legacy_dur;
-        }
         Ok(Self {
             image: image.sanitized(),
             video: video.sanitized(),

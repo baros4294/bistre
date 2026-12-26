@@ -404,13 +404,18 @@ fn media_pick_applies_image_wires_and_edits_multipart() {
 }
 
 #[test]
-fn media_pick_applies_video_wires_and_migrates_legacy_json()
--> Result<(), Box<dyn std::error::Error>> {
-    let legacy: MediaPick =
+fn media_pick_applies_video_wires_and_ignores_flat_keys() -> Result<(), Box<dyn std::error::Error>>
+{
+    let flat: MediaPick =
         serde_json::from_str(r#"{"aspect_ratio":"9:19.5","resolution":"2K","duration_s":8}"#)?;
-    assert_eq!(legacy.image.aspect_ratio.as_deref(), Some("9:19.5"));
-    assert_eq!(legacy.image.resolution.as_deref(), Some("2K"));
-    assert_eq!(legacy.video.duration_s, Some(8));
+    assert_eq!(flat, MediaPick::default());
+
+    let scoped: MediaPick = serde_json::from_str(
+        r#"{"image":{"aspect_ratio":"9:19.5","resolution":"2K"},"video":{"duration_s":8}}"#,
+    )?;
+    assert_eq!(scoped.image.aspect_ratio.as_deref(), Some("9:19.5"));
+    assert_eq!(scoped.image.resolution.as_deref(), Some("2K"));
+    assert_eq!(scoped.video.duration_s, Some(8));
 
     let pick = sample_scoped_pick();
     let applied = |wire| {
