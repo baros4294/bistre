@@ -183,6 +183,11 @@ impl MediaCollector {
         }
     }
 
+    /// Returns `true` when any inline image or audio chunk has been collected.
+    pub(crate) fn has_items(&self) -> bool {
+        !self.items.is_empty() || !self.pcm.is_empty()
+    }
+
     /// The reply's files; streamed PCM becomes one WAV file.
     pub(crate) fn finish(mut self) -> Vec<GeneratedMedia> {
         if !self.pcm.is_empty() {

@@ -630,3 +630,16 @@ fn files_api_header_heal_and_toggle_max_tokens_direction_never_poison_cache() {
         Some(CachedCapability::UseMaxCompletionTokens)
     );
 }
+
+#[test]
+fn failure_error_redacts_echoed_openai_api_key() {
+    let secret = ["sk-", "proj-TestSecretKey1234567890"].concat();
+    let body = format!(
+        r#"{{"error":{{"message":"Incorrect API key provided: {secret}. You can find your API key in the dashboard."}}}}"#
+    );
+    let reason = crate::finish::provider_reason(&body);
+    let err = failure_error(FailureKind::Auth, 401, None, reason.as_deref());
+    let detail = err.detail_code.as_deref().unwrap_or("");
+    assert!(detail.contains("[REDACTED]"), "{detail}");
+    assert!(!detail.contains(&secret), "{detail}");
+}

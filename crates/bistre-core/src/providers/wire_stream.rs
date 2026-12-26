@@ -170,6 +170,10 @@ pub struct StreamState {
 }
 
 impl StreamState {
+    pub(crate) fn has_media(&self) -> bool {
+        !self.out.media.is_empty() || self.media.has_items()
+    }
+
     pub(crate) fn pause_server_tool(&mut self) {
         self.server_tool_active = true;
         if self.first_token_at.is_some() && self.server_tool_pause_started.is_none() {
@@ -388,10 +392,11 @@ impl StreamState {
         }
         let Ok(val) = serde_json::from_str::<Value>(payload) else {
             if is_sse_error {
-                let clean = crate::finish::sanitize_reason(payload);
+                let redacted = crate::diag_log::redact_secrets(payload);
+                let clean = crate::finish::sanitize_reason(&redacted);
                 self.out.error_reason = (!clean.is_empty()).then_some(clean);
                 self.terminal.mark_soft();
-                self.set_finish(crate::finish::error_from_raw_text(payload));
+                self.set_finish(crate::finish::error_from_raw_text(&redacted));
             }
             return;
         };
@@ -414,7 +419,9 @@ impl StreamState {
         }
         if let Some(finish) = crate::finish::finish_of_frame_with_event(dialect, sse_event, &val) {
             if matches!(finish, FinishKind::Error { .. }) {
-                self.out.error_reason = crate::finish::provider_reason(payload);
+                self.out.error_reason = crate::finish::provider_reason(payload)
+                    .map(|r| crate::finish::sanitize_reason(&crate::diag_log::redact_secrets(&r)))
+                    .filter(|r| !r.is_empty());
                 self.terminal.mark_soft();
             }
             self.set_finish(finish);
@@ -674,6 +681,8 @@ impl StreamState {
                     } else if serde_json::from_str::<Value>(acc.arguments.trim()).is_ok() {
                         self.out.dropped_incomplete_tool_calls = true;
                     } else {
+                        // Preserve unparseable arguments on a completed turn so tool_batch
+                        // rejects the call fail-closed with a model-visible JSON error.
                         self.push_tool_call_ex(&acc.call_id, acc.name, acc.arguments, None, false);
                     }
                 }

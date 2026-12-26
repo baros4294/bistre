@@ -123,10 +123,13 @@ pub(crate) fn failure_error(
         detail.push_str(";retry_after_ms=");
         detail.push_str(&ms.to_string());
     }
-    // The provider's own words (bounded, separators removed), shown with the error.
+    // The provider's own words (bounded, separators removed, secrets redacted), shown with the error.
     if let Some(reason) = reason.filter(|r| !r.is_empty()) {
-        detail.push_str(";reason=");
-        detail.push_str(reason);
+        let clean = crate::finish::sanitize_reason(&crate::diag_log::redact_secrets(reason));
+        if !clean.is_empty() {
+            detail.push_str(";reason=");
+            detail.push_str(&clean);
+        }
     }
     BistreError::with_detail(kind.diagnostic(), detail)
 }
