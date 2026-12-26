@@ -672,24 +672,6 @@ fn streaming_error_frame_redacts_provider_api_key() {
 }
 
 #[test]
-fn openai_completed_drops_unrepairable_pending_tool_json() {
-    let mut st = StreamState::default();
-    let frames = [
-        r#"{"type":"response.output_item.added","output_index":0,"item":{"id":"fc_1","type":"function_call","call_id":"call_bad","name":"shell"}}"#,
-        r#"{"type":"response.function_call_arguments.delta","output_index":0,"item_id":"fc_1","delta":"{\"cmd\": [1, 2}"}"#,
-        r#"{"type":"response.output_item.added","output_index":1,"item":{"id":"fc_2","type":"function_call","call_id":"call_str","name":"read"}}"#,
-        r#"{"type":"response.function_call_arguments.delta","output_index":1,"item_id":"fc_2","delta":"{\"path\": \"unterminated"}"#,
-        r#"{"type":"response.completed","response":{"id":"resp_bad","output":[]}}"#,
-    ];
-    for f in frames {
-        st.handle_payload(ProviderDialect::OpenAi, f, &mut |_| {}, &mut |_| {});
-    }
-    st.finalize(ProviderDialect::OpenAi);
-    assert_eq!(st.out.tool_calls.len(), 0);
-    assert!(st.out.dropped_incomplete_tool_calls);
-}
-
-#[test]
 fn gemini_media_only_eof_preserves_image_as_interrupted() -> Result<(), Box<dyn std::error::Error>>
 {
     let mut st = StreamState::default();

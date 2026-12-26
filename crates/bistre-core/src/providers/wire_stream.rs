@@ -643,14 +643,14 @@ impl StreamState {
                 for (_, acc) in pending {
                     if acc.name.trim().is_empty() {
                         self.out.dropped_incomplete_tool_calls = true;
+                    } else if let Some(valid) = normalize_tool_args(&acc.arguments) {
+                        self.push_tool_call_ex(&acc.call_id, acc.name, valid, None, false);
+                    } else if serde_json::from_str::<Value>(acc.arguments.trim()).is_ok() {
+                        self.out.dropped_incomplete_tool_calls = true;
                     } else {
-                        self.push_validated_tool_call(
-                            &acc.call_id,
-                            acc.name,
-                            &acc.arguments,
-                            None,
-                            false,
-                        );
+                        // Preserve unparseable arguments on a completed turn so tool_batch
+                        // rejects the call fail-closed with a model-visible JSON error.
+                        self.push_tool_call_ex(&acc.call_id, acc.name, acc.arguments, None, false);
                     }
                 }
             }
