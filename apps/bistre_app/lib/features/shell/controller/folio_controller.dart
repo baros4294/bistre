@@ -248,14 +248,98 @@ class FolioController extends FolioControllerBase {
     if (siblings == null || siblings.length <= 1) return;
     final cur =
         threadStore.selectedChildIndex[parentKey] ?? (siblings.length - 1);
-    threadStore.selectedChildIndex[parentKey] = (cur + delta).clamp(
-      0,
-      siblings.length - 1,
-    );
+    selectSiblingBranchIndex(parentKey, cur + delta);
+  }
+
+  void selectSiblingBranchIndex(String parentKey, int index) {
+    final siblings = threadStore.childrenByParent[parentKey];
+    if (siblings == null || siblings.length <= 1) return;
+    final clamped = index.clamp(0, siblings.length - 1);
+    threadStore.selectedChildIndex[parentKey] = clamped;
+    if (threadStore.compareSiblingIndex[parentKey] == clamped) {
+      threadStore.compareSiblingIndex[parentKey] = clamped > 0
+          ? clamped - 1
+          : 1;
+    }
     threadStore.branchSelectionVersion++;
     threadStore.branchGeneration++;
     notify(StoreMask.thread);
     unawaited(threadController.refreshTodos());
+  }
+
+  List<EngineNode> siblingNodesFor(String parentKey) =>
+      threadStore.childrenByParent[parentKey] ?? const <EngineNode>[];
+
+  int descendantCountFor(String rootNodeId) {
+    final children = threadStore.childrenByParent;
+    var count = 0;
+    final stack = <String>[rootNodeId];
+    final visited = <String>{};
+    while (stack.isNotEmpty && count < 512) {
+      final id = stack.removeLast();
+      if (!visited.add(id)) continue;
+      count++;
+      for (final child in children[id] ?? const <EngineNode>[]) {
+        stack.add(child.id);
+      }
+    }
+    return count;
+  }
+
+  bool isComparingBranch(String parentKey) =>
+      threadStore.comparingBranchParents.contains(parentKey);
+
+  int? compareSiblingIndexFor(String parentKey) =>
+      threadStore.compareSiblingIndex[parentKey];
+
+  void toggleBranchCompare(String parentKey) {
+    final siblings = threadStore.childrenByParent[parentKey];
+    if (siblings == null || siblings.length <= 1) return;
+    if (!threadStore.comparingBranchParents.remove(parentKey)) {
+      threadStore.comparingBranchParents.add(parentKey);
+    }
+    notify(StoreMask.thread);
+  }
+
+  void setCompareBranchIndex(String parentKey, int index) {
+    final siblings = threadStore.childrenByParent[parentKey];
+    if (siblings == null || siblings.length <= 1) return;
+    threadStore.compareSiblingIndex[parentKey] = index.clamp(
+      0,
+      siblings.length - 1,
+    );
+    threadStore.comparingBranchParents.add(parentKey);
+    notify(StoreMask.thread);
+  }
+
+  void toggleLatestForkCompare() {
+    for (final node in visibleBranchNodes.reversed) {
+      final info = branchInfoFor(node);
+      if (info != null) {
+        toggleBranchCompare(info.parentKey);
+        revealRequest
+          ..value = null
+          ..value = node.id;
+        return;
+      }
+    }
+  }
+
+  void jumpToPreviousUserPrompt() {
+    final prompts = visibleBranchNodes
+        .where((n) => n.role == 'user')
+        .toList(growable: false);
+    if (prompts.isEmpty) return;
+    final lastId = threadStore.lastJumpedPromptNodeId;
+    final idx = lastId == null
+        ? prompts.length - 1
+        : prompts.indexWhere((n) => n.id == lastId);
+    final nextIdx = idx <= 0 ? prompts.length - 1 : idx - 1;
+    final target = prompts[nextIdx];
+    threadStore.lastJumpedPromptNodeId = target.id;
+    revealRequest
+      ..value = null
+      ..value = target.id;
   }
 
   @override
@@ -562,9 +646,6 @@ class FolioController extends FolioControllerBase {
     snapshot: snapshot,
   );
   @override
-  void flushDeferredThreadExtras(String threadId, int generation) =>
-      sessionController.flushDeferredThreadExtras(threadId, generation);
-  @override
   void handleEngineEvent(BistreEvent event) =>
       sessionController.handleEngineEvent(event);
   @override
@@ -604,8 +685,8 @@ class FolioController extends FolioControllerBase {
   Future<void> reloadSteering(String tid, {L10nKey? toast}) =>
       sessionController.reloadSteering(tid, toast: toast);
   @override
-  Future<void> markThreadViewed(String threadId) =>
-      sessionController.markThreadViewed(threadId);
+  Future<void> markThreadViewed(String threadId, {int? historyRev}) =>
+      sessionController.markThreadViewed(threadId, historyRev: historyRev);
   @override
   Future<void> restoreUnreadDone() => sessionController.restoreUnreadDone();
   @override
@@ -840,8 +921,6 @@ class FolioController extends FolioControllerBase {
   @override
   void focusBranchNode(String targetNodeId) =>
       threadController.focusBranchNode(targetNodeId);
-  @override
-  void closeSessionTree() => settingsController.closeSessionTree();
   @override
   void recordToolActivity(ToolActivityEntry entry) =>
       sessionController.recordToolActivity(entry);

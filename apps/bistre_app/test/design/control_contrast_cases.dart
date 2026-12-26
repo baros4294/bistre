@@ -4,7 +4,7 @@ import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
-import 'package:bistre_app/features/chat/overlays/session_tree_overlay.dart';
+import 'package:bistre_app/features/chat/feed/inline_branch_compare.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:flutter/widgets.dart';
@@ -236,7 +236,7 @@ void registerControlContrastCases() {
     );
 
     testWidgets(
-      'FolioComposer, SessionTreeOverlay, and FolioSidebar filter meet 3:1 across all presets',
+      'FolioComposer, InlineBranchCompareCard, and FolioSidebar filter meet 3:1 across all presets',
       (tester) async {
         final gw = RecordingStubGateway(seedConnectedOpenAi: true);
         final th = gw.seedThread(title: 'Branch Chat', updatedAtMs: 2000);
@@ -277,9 +277,14 @@ void registerControlContrastCases() {
                   child: Column(
                     children: [
                       Expanded(
-                        child: SessionTreeOverlay(
-                          controller: ctrl,
-                          onClose: () {},
+                        child: SingleChildScrollView(
+                          child: InlineBranchCompareCard(
+                            controller: ctrl,
+                            parentKey: root.id,
+                            activeIndex: 1,
+                            onSelectBranch: (_) {},
+                            onClose: () {},
+                          ),
                         ),
                       ),
                       FolioComposer(controller: ctrl, focusNode: composerFocus),
@@ -303,31 +308,33 @@ void registerControlContrastCases() {
             theme.bgCanvas,
             'unfocused FolioComposer border',
           );
+          final compareFrame = find.descendant(
+            of: find.byType(InlineBranchCompareCard),
+            matching: _boxMatching(
+              (b) => b.borderRadius == BistreRadius.surface && b.border != null,
+            ),
+          );
           _expectTokenContrast(
-            _borderOfAncestor(tester, find.text('Active branch')),
+            (_boxOf(tester, compareFrame).border! as Border).top.color,
+            theme.borderControl,
+            theme.bgCanvas,
+            'InlineBranchCompareCard border',
+          );
+          _expectTokenContrast(
+            _borderOfAncestor(tester, find.text('Branch 2 · Active')),
             theme.accentBrass,
             theme.bgElevated,
-            'active tree row border',
+            'active branch compare pill border',
+          );
+          final comparedPill = find.descendant(
+            of: find.byType(InlineBranchCompareCard),
+            matching: find.text('Branch 1'),
           );
           _expectTokenContrast(
-            _borderOfAncestor(tester, find.text('Inactive fork')),
+            _borderOfAncestor(tester, comparedPill.first),
             theme.borderControl,
             theme.bgElevated,
-            'inactive tree row border',
-          );
-          final inactiveRow = find.ancestor(
-            of: find.text('Inactive fork'),
-            matching: find.byType(Row),
-          );
-          final dotBox = find.descendant(
-            of: inactiveRow.first,
-            matching: _boxMatching((b) => b.shape == BoxShape.circle),
-          );
-          _expectTokenContrast(
-            _boxOf(tester, dotBox).color!,
-            theme.inkMuted,
-            theme.bgElevated,
-            'inactive tree node dot',
+            'compared branch pill border',
           );
           final filterFrame = find.descendant(
             of: find.byType(FolioSidebar),

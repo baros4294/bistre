@@ -71,11 +71,22 @@ impl StorageHandle {
         limit: u32,
         filter: &SearchNodesFilter,
     ) -> BistreResult<Vec<SearchHit>> {
+        let conn = self.open_reader()?;
+        self.search_nodes_filtered_on(&conn, query, thread_id, limit, filter)
+    }
+
+    pub(crate) fn search_nodes_filtered_on(
+        &self,
+        conn: &Connection,
+        query: &str,
+        thread_id: Option<&str>,
+        limit: u32,
+        filter: &SearchNodesFilter,
+    ) -> BistreResult<Vec<SearchHit>> {
         let Some((trimmed, terms, capped_limit)) = prepare_query(query, limit, 200) else {
             return Ok(Vec::new());
         };
-        let conn = self.open_reader()?;
-        let scan = || search_nodes_by_scan(&conn, &terms, thread_id, filter, capped_limit);
+        let scan = || search_nodes_by_scan(conn, &terms, thread_id, filter, capped_limit);
         if self.fts_stale.load(Ordering::Acquire) {
             return scan();
         }
@@ -85,7 +96,7 @@ impl StorageHandle {
             let sq = sanitize_fts_query(&trimmed);
             if !sq.is_empty() {
                 let ctx = (thread_id, filter, &[][..]);
-                match run_fts_query(&conn, FtsIndex::Word, &sq, ctx, capped_limit, &needle) {
+                match run_fts_query(conn, FtsIndex::Word, &sq, ctx, capped_limit, &needle) {
                     Ok(words) if !words.is_empty() => return Ok(words),
                     Ok(_) => {}
                     Err(e) => return self.or_scan_on_fts_corrupt(Err(e), scan),
@@ -93,7 +104,7 @@ impl StorageHandle {
             }
         }
         self.or_scan_on_fts_corrupt(
-            search_nodes_cjk_or_scan(&conn, &terms, thread_id, filter, capped_limit, &needle),
+            search_nodes_cjk_or_scan(conn, &terms, thread_id, filter, capped_limit, &needle),
             scan,
         )
     }

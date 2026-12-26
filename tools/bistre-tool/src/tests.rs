@@ -804,6 +804,84 @@ fn size_check_formats_top_files_breakdown_on_bundle_failure() -> Result<(), Stri
 }
 
 #[test]
+fn size_check_emits_top_files_on_over_budget_and_omits_on_ok() -> Result<(), String> {
+    use crate::size_check::{
+        DESKTOP_BUNDLE_BUDGET_BYTES, FileSizeEntry, SizeStatus, TargetPlatform, format_size_report,
+        run_size_check,
+    };
+
+    let root = crate::io_util::create_scratch_dir("bistre_tool_over_budget_test")?;
+    crate::io_util::write_string(&root.join("target/release/bistre-daemon"), "ok-daemon")?;
+    crate::io_util::write_string(&root.join("target/release/libbistre_ffi.so"), "ok-ffi")?;
+
+    let bundle_dir = root.join("apps/bistre_app/build/linux/x64/release/bundle");
+    let libapp_path = bundle_dir.join("lib/libapp.so");
+    crate::io_util::write_string(&libapp_path, "")?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&libapp_path)
+        .and_then(|file| file.set_len(DESKTOP_BUNDLE_BUDGET_BYTES))
+        .map_err(|err| format!("failed to size libapp.so: {err}"))?;
+    let runner_path = bundle_dir.join("bistre_app");
+    crate::io_util::write_string(&runner_path, "")?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&runner_path)
+        .and_then(|file| file.set_len(4096))
+        .map_err(|err| format!("failed to size bistre_app: {err}"))?;
+
+    let over_report = run_size_check(&root, TargetPlatform::Linux)?;
+    let bundle = over_report
+        .measurements
+        .iter()
+        .find(|m| m.name == "release_bundle_linux")
+        .ok_or_else(|| "missing release_bundle_linux measurement".to_owned())?;
+    assert_eq!(over_report.failures, 0);
+    assert_eq!(bundle.status, SizeStatus::Over);
+    assert_eq!(
+        bundle.top_files,
+        vec![
+            FileSizeEntry {
+                path: "lib/libapp.so".to_owned(),
+                bytes: DESKTOP_BUNDLE_BUDGET_BYTES,
+            },
+            FileSizeEntry {
+                path: "bistre_app".to_owned(),
+                bytes: 4096,
+            },
+        ]
+    );
+    let over_formatted = format_size_report(&over_report);
+    assert!(over_formatted.contains("OVER release_bundle_linux"));
+    assert!(
+        over_formatted.contains("top 2 files in apps/bistre_app/build/linux/x64/release/bundle:")
+    );
+    assert!(over_formatted.contains("lib/libapp.so"));
+    assert!(over_formatted.contains("bistre_app"));
+    assert!(over_formatted.contains("size-check: PASS"));
+
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&libapp_path)
+        .and_then(|file| file.set_len(1024))
+        .map_err(|err| format!("failed to shrink libapp.so: {err}"))?;
+    let ok_report = run_size_check(&root, TargetPlatform::Linux)?;
+    std::fs::remove_dir_all(&root).map_err(|err| format!("failed to clean scratch dir: {err}"))?;
+
+    let ok_bundle = ok_report
+        .measurements
+        .iter()
+        .find(|m| m.name == "release_bundle_linux")
+        .ok_or_else(|| "missing release_bundle_linux measurement".to_owned())?;
+    assert_eq!(ok_bundle.status, SizeStatus::Ok);
+    assert_eq!(ok_bundle.top_files, Vec::<FileSizeEntry>::new());
+    let ok_formatted = format_size_report(&ok_report);
+    assert!(!ok_formatted.contains("top "));
+    assert!(ok_formatted.contains("size-check: PASS"));
+    Ok(())
+}
+
+#[test]
 fn rejects_literal_choice_outside_language_autonyms() {
     let bad_extra = r#"
 fn default_models_section() {
@@ -2594,6 +2672,92 @@ fn perf_matches_windows_daemon_cim_json() {
         parse_windows_daemon_cim_json("", &[r"C:\Users\runneradmin\Temp\run0\data"]),
         None
     );
+}
+
+#[test]
+fn perf_windows_cim_prefers_resident_private_working_set_over_commit() -> Result<(), String> {
+    use crate::perf::{
+        MetricStatus, ProcessMemory, evaluate_release_metrics, parse_windows_cim_memory_json,
+        parse_windows_daemon_cim_json,
+    };
+    use crate::size_check::TargetPlatform;
+
+    // Headless windows-2025 after post-boot working-set trim: 2 MiB resident WS,
+    // 1 MiB resident private WS, 161 MiB virtual commit charge (PrivatePageCount).
+    let trimmed_app_json = r#"{
+        "WorkingSetSize": 2097152,
+        "WorkingSetPrivate": 1048576,
+        "PrivatePageCount": 168820736,
+        "PageFileUsage": 164864,
+        "ThreadCount": 14
+    }"#;
+    let app_mem = parse_windows_cim_memory_json(trimmed_app_json)
+        .ok_or_else(|| "expected Windows app memory parse".to_owned())?;
+    assert_eq!(
+        app_mem,
+        ProcessMemory {
+            working_set_bytes: 2 * 1024 * 1024,
+            private_bytes: Some(1024 * 1024),
+            thread_count: Some(14),
+            ..ProcessMemory::default()
+        }
+    );
+
+    let daemon_json = r#"{
+        "ProcessId": 4004,
+        "CommandLine": "C:\\bistre\\bistre-daemon.exe --active-scoped --data-dir C:\\Temp\\run0\\data",
+        "WorkingSetSize": 12582912,
+        "WorkingSetPrivate": 6291456,
+        "PrivatePageCount": 25165824,
+        "ThreadCount": 5
+    }"#;
+    let daemon_mem = parse_windows_daemon_cim_json(daemon_json, &[r"C:\Temp\run0\data"])
+        .ok_or_else(|| "expected Windows daemon memory parse".to_owned())?;
+    assert_eq!(daemon_mem.private_bytes, Some(6 * 1024 * 1024));
+
+    let ok_metrics = evaluate_release_metrics(
+        TargetPlatform::Windows,
+        &[80],
+        &[90],
+        Some(app_mem),
+        Some(daemon_mem),
+    )?;
+    assert!(ok_metrics.iter().all(|m| m.status == MetricStatus::Ok));
+
+    // When WorkingSetPrivate is null, fallback still reads PrivatePageCount.
+    let null_ws_priv = r#"{
+        "WorkingSetSize": 41943040,
+        "WorkingSetPrivate": null,
+        "PrivatePageCount": 31457280,
+        "ThreadCount": 10
+    }"#;
+    let fallback_mem = parse_windows_cim_memory_json(null_ws_priv)
+        .ok_or_else(|| "expected fallback parse".to_owned())?;
+    assert_eq!(fallback_mem.private_bytes, Some(30 * 1024 * 1024));
+
+    // Resident private working set over 120 MiB hard-fail still fails.
+    let bloated_json = r#"{
+        "WorkingSet": 146800640,
+        "WorkingSetPrivate": 136314880,
+        "PrivatePageCount": 168820736,
+        "ThreadCount": 18
+    }"#;
+    let bloated_mem = parse_windows_cim_memory_json(bloated_json)
+        .ok_or_else(|| "expected bloated parse".to_owned())?;
+    let fail_metrics = evaluate_release_metrics(
+        TargetPlatform::Windows,
+        &[80],
+        &[90],
+        Some(bloated_mem),
+        Some(daemon_mem),
+    )?;
+    let priv_metric = fail_metrics
+        .iter()
+        .find(|m| m.name == "desktop_idle_private_mib")
+        .ok_or_else(|| "missing desktop_idle_private_mib".to_owned())?;
+    assert_eq!(priv_metric.value, 130);
+    assert_eq!(priv_metric.status, MetricStatus::Fail);
+    Ok(())
 }
 
 #[test]

@@ -48,6 +48,7 @@ pub(crate) struct HelperContext<'a, 's> {
     pub(crate) keys: &'a KeyRing,
     pub(crate) model: &'a str,
     pub(crate) cancel_flag: &'a Arc<AtomicBool>,
+    pub(crate) approval_stop_flag: &'a Arc<AtomicBool>,
     pub(crate) run_policy: &'a RunApprovalPolicy,
     pub(crate) run_stepper: Option<&'a crate::engine::run_machine::interpreter::LiveRunStepper<'s>>,
 }
@@ -399,6 +400,7 @@ pub(crate) async fn dispatch_spawn_subagent_with_timeout(
         keys: helper.keys,
         model: helper.model,
         cancel_flag: &sub_cancel,
+        approval_stop_flag: helper.approval_stop_flag,
         run_policy: helper.run_policy,
         run_stepper: helper.run_stepper,
     };

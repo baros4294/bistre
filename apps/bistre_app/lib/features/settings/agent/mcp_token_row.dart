@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/bistre_two_press_confirm.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -149,10 +150,11 @@ class _McpTokenRowState extends State<McpTokenRow> {
           onPressed: () => unawaited(_save(_field.text)),
         ),
         if (_saved)
-          EngravedButton(
+          BistreTwoPressConfirmButton.labeled(
+            key: ValueKey<String>('mcp_token_remove_${widget.serverId}'),
             label: l10n.t(L10nKey.shellRemove),
-            compact: true,
-            onPressed: () => unawaited(_save('')),
+            confirmLabel: l10n.t(L10nKey.settingsAgentMcpEnvRemoveConfirm),
+            onConfirmed: () => unawaited(_save('')),
           ),
         EngravedButton(
           label: l10n.t(L10nKey.threadCancel),

@@ -60,10 +60,10 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
     },
   );
   await g.shoot(
-    'surface-session-tree-overlay',
+    'surface-inline-branch-compare',
     theme: 'day',
     prepare: (s) async {
-      s.ctrl.openSessionTree();
+      s.ctrl.toggleLatestForkCompare();
       await s.tester.pumpAndSettle();
     },
   );

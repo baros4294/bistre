@@ -5,6 +5,7 @@ import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dart';
+import 'package:bistre_app/features/settings/agent/mcp_token_row.dart';
 import 'package:bistre_app/features/settings/agent/memory_skills_settings_view.dart';
 import 'package:bistre_app/features/settings/agent/schedule_words.dart';
 import 'package:bistre_app/features/settings/agent/web_search_settings_card.dart';
@@ -552,6 +553,96 @@ void main() {
         expect(err(schIn), s.t(L10nKey.automationsInvalidSchedule));
         expect(foc(schIn), isTrue);
       });
+    },
+  );
+
+  testWidgets(
+    'WebSearchSettingsCard keeps unsaved mode across unrelated rebuilds, focuses URL, and syncs external endpoint updates',
+    (t) async {
+      await withShell(t, (s) async {
+        final c = s.controller;
+        await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'agent');
+        final card = find.byType(WebSearchSettingsCard);
+        final dd = _k('web_search_provider_dropdown');
+        await scrollSettingsTo(t, dd);
+        await pickDropdownOption(t, dd, s.t(L10nKey.settingsAgentWebSearxng));
+
+        final urlInput = _in(card, find.byType(QuillInput));
+        expect(urlInput, findsOneWidget);
+        expect(t.widget<QuillInput>(urlInput).focusNode.hasFocus, isTrue);
+
+        // Even after losing focus, an unrelated controller notify must not snap back to off/auto.
+        FocusManager.instance.primaryFocus?.unfocus();
+        await t.pump();
+        c.notify();
+        await t.pumpAndSettle();
+        expect(urlInput, findsOneWidget);
+
+        // External persisted endpoint update still syncs when unfocused.
+        await c.setWebSearchEndpoint('https://search.example.org');
+        await t.pumpAndSettle();
+        expect(
+          t.widget<QuillInput>(urlInput).controller.text,
+          'https://search.example.org',
+        );
+
+        // Switching back to off persists, and selecting custom focuses the URL input.
+        await pickDropdownOption(t, dd, s.t(L10nKey.settingsAppearanceOff));
+        expect(c.webSearchEndpoint, isEmpty);
+        expect(urlInput, findsNothing);
+        await pickDropdownOption(t, dd, s.t(L10nKey.settingsAgentWebCustom));
+        await t.pump();
+        expect(urlInput, findsOneWidget);
+        expect(
+          FocusManager.instance.primaryFocus,
+          t.widget<QuillInput>(urlInput).focusNode,
+        );
+        await pickDropdownOption(t, dd, s.t(L10nKey.settingsAgentWebFree));
+        expect(c.webSearchEndpoint, 'auto');
+        expect(urlInput, findsNothing);
+      });
+    },
+  );
+
+  testWidgets(
+    'McpTokenRow Remove arms on first click without wiping secret and removes on second click',
+    (t) async {
+      var hasToken = true;
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<bool>('hasMcpToken', (_) => hasToken)
+        ..on<void>('setMcpToken', (c) {
+          hasToken = (c.named['token']! as String).trim().isNotEmpty;
+        });
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_mcp_token_two_press');
+
+      final l10n = await pumpFresh(
+        t,
+        McpTokenRow(controller: ctrl, serverId: 'srv-http'),
+        size: const Size(520, 320),
+        settle: true,
+      );
+      await tapSettled(t, _btn(l10n.t(L10nKey.settingsAgentMcpTokenChange)));
+      final rmBtn = _k('mcp_token_remove_srv-http');
+      expect(rmBtn, findsOneWidget);
+
+      await t.tap(rmBtn);
+      await t.pump();
+      expect(gw.callsTo('setMcpToken'), isEmpty);
+      expect(
+        find.text(l10n.t(L10nKey.settingsAgentMcpEnvRemoveConfirm)),
+        findsOneWidget,
+      );
+
+      await t.tap(rmBtn);
+      await t.pumpAndSettle();
+      expect(gw.callsTo('setMcpToken'), hasLength(1));
+      expect(gw.callsTo('setMcpToken').single.named['token'], '');
+      expect(hasToken, isFalse);
     },
   );
 

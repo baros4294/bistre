@@ -27,6 +27,7 @@ import 'earlier_messages_button.dart';
 import 'feed_welcome_desk.dart';
 import 'folio_message_cards.dart';
 import 'folio_passage_item.dart';
+import 'inline_branch_compare.dart';
 import 'plain_preview.dart';
 import 'search_highlight_spans.dart';
 
@@ -896,8 +897,27 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             onBranchDelta: branchInfo == null
                 ? null
                 : (d) => _selectBranchAndClamp(ctrl, branchInfo.parentKey, d),
+            isComparingBranch:
+                branchInfo != null &&
+                ctrl.isComparingBranch(branchInfo.parentKey),
+            onToggleBranchCompare: branchInfo == null
+                ? null
+                : () => ctrl.toggleBranchCompare(branchInfo.parentKey),
           ),
         ),
+        if (branchInfo != null && ctrl.isComparingBranch(branchInfo.parentKey))
+          InlineBranchCompareCard(
+            controller: ctrl,
+            parentKey: branchInfo.parentKey,
+            activeIndex: branchInfo.index,
+            onSelectBranch: (idx) {
+              ctrl.selectSiblingBranchIndex(branchInfo.parentKey, idx);
+              _onScrollFrame((pos) {
+                if (pos.pixels > pos.maxScrollExtent) _jumpToLatest();
+              });
+            },
+            onClose: () => ctrl.toggleBranchCompare(branchInfo.parentKey),
+          ),
       ]),
     );
   }

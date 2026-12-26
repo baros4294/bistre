@@ -8,6 +8,7 @@ import 'package:flutter/services.dart'
 import 'package:flutter/widgets.dart';
 
 import 'app/bistre_root_app_shell.dart';
+import 'bridge/api.dart' show reclaimIdleMemoryIfAvailable;
 import 'bridge/bistre_engine.dart';
 import 'design/primitives/ink_primitives.dart';
 import 'features/chat/markdown/code_syntax_highlighter.dart';
@@ -115,10 +116,8 @@ Future<void> main(List<String> args) async {
     '[BISTRE_PERF] phase=dart_isolate_ready epoch_ms=${DateTime.now().millisecondsSinceEpoch}',
   );
   WidgetsFlutterBinding.ensureInitialized();
-  // Bound decoded image memory (8 MiB normal on 8 GB hosts; lowered to 4 MiB on < 4 GB).
-  PaintingBinding.instance.imageCache
-    ..maximumSize = 32
-    ..maximumSizeBytes = 8 << 20;
+  // Bound decoded image memory (4 MiB on Android, 8 MiB on desktop; halved on < 4 GB).
+  configureImageCacheCap(lowMemory: false);
 
   // Mount immediately with zero pre-runApp I/O while inferring initial platform locale & RTL.
   final l10nController = BistreLocalizationController.deferred();
@@ -373,10 +372,17 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
     }
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
       unawaited(widget.folioController.persistCurrentWindowBounds());
       // A phone may kill the app once it is in the background.
       unawaited(widget.folioController.flushPendingDraft());
+    }
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+      unawaited(reclaimIdleMemoryIfAvailable());
     }
     // Back from the background: core ends streams that died meanwhile, and the
     // chats' live state is rechecked against core's run list.

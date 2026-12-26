@@ -308,6 +308,21 @@ pub extern "C" fn bistre_shutdown_runtime(req_id: u64, cb: BistreAsyncCallback) 
     }
 }
 
+/// Reclaims idle SQLite caches and returns freed native heap pages to the OS allocator.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub extern "C" fn bistre_reclaim_idle_memory(req_id: u64, cb: BistreAsyncCallback) {
+    if catch_unwind(AssertUnwindSafe(|| {
+        spawn_async(req_id, cb, async move {
+            result_unit(api::reclaim_idle_memory().await)
+        });
+    }))
+    .is_err()
+    {
+        report_panic(req_id, cb);
+    }
+}
+
 /// Dispatches an engine RPC method by name with positional JSON array arguments.
 ///
 /// # Safety
@@ -704,6 +719,75 @@ pub extern "C" fn bistre_stream_projector_destroy(handle: u64) {
     if catch_unwind(AssertUnwindSafe(|| api::stream_projector_destroy(handle))).is_err() {
         tracing::error!("panic caught in bistre_stream_projector_destroy");
     }
+}
+
+/// Parses raw composer or palette input into a serialized `ActionTriggerRoute` JSON payload.
+///
+/// # Safety
+/// `input_ptr` must be valid for `input_len` bytes for the duration of the call.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bistre_parse_action_trigger_json(
+    input_ptr: *const u8,
+    input_len: usize,
+) -> BistreBuf {
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: Caller upholds valid slice bounds for the call duration.
+        let input = unsafe { borrow_utf8_lossy(input_ptr, input_len) };
+        string_to_buf(api::parse_action_trigger_json(&input))
+    }))
+    .unwrap_or_else(|_| {
+        string_to_buf(
+            r#"{"trigger":"palette","prefix":"","query":"","replace_start":0,"replace_end":0}"#
+                .to_owned(),
+        )
+    })
+}
+
+/// Queries and ranks candidate actions from a JSON-serialized `ActionQueryRequest`.
+///
+/// # Safety
+/// `req_ptr` must be valid for `req_len` bytes for the duration of the call.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bistre_query_action_stream_json(
+    req_ptr: *const u8,
+    req_len: usize,
+) -> BistreBuf {
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: Caller upholds valid slice bounds for the call duration.
+        let req = unsafe { borrow_utf8_lossy(req_ptr, req_len) };
+        string_to_buf(api::query_action_stream_json(&req))
+    }))
+    .unwrap_or_else(|_| {
+        string_to_buf(
+            r#"{"schema_version":1,"route":{"trigger":"palette","prefix":"","query":"","replace_start":0,"replace_end":0},"total_matches":0,"items":[]}"#
+                .to_owned(),
+        )
+    })
+}
+
+/// Projects inline DAG branch comparison metadata from a JSON-serialized `BranchCompareRequest`.
+///
+/// # Safety
+/// `req_ptr` must be valid for `req_len` bytes for the duration of the call.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bistre_project_branch_compare_json(
+    req_ptr: *const u8,
+    req_len: usize,
+) -> BistreBuf {
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: Caller upholds valid slice bounds for the call duration.
+        let req = unsafe { borrow_utf8_lossy(req_ptr, req_len) };
+        string_to_buf(api::project_branch_compare_json(&req))
+    }))
+    .unwrap_or_else(|_| {
+        string_to_buf(
+            r#"{"schema_version":1,"parent_key":"","active_index":0,"compare_index":0,"siblings":[],"added_lines":0,"removed_lines":0,"unchanged_lines":0,"word_delta":0}"#
+                .to_owned(),
+        )
+    })
 }
 
 #[cfg(test)]
