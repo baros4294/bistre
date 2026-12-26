@@ -653,6 +653,7 @@ jobs:
             else
               printf '%s\tfail\t%s\t%s\texit %s\n' "$name" "$dur" "$repro" "$rc" > "${par_dir}/${id}.tsv"
             fi
+            printf '%s\n' "$rc" > "${par_dir}/${id}.rc"
             return "$rc"
           }
 
@@ -686,13 +687,20 @@ jobs:
 
           clippy_pkg_args=(--workspace)
           run_ffi_inproc="true"
+          heavy_check_pkgs=(-p bistre-core -p bistre-storage)
+          heavy_check_feats=("bistre-core/heavy-tests" "bistre-storage/heavy-tests")
           if [ "${#impacted_list[@]}" -gt 0 ]; then
             clippy_pkg_args=()
             run_ffi_inproc="false"
+            heavy_check_pkgs=()
+            heavy_check_feats=()
             for crate in "${impacted_list[@]}"; do
               clippy_pkg_args+=(-p "$crate")
               if [ "$crate" = "bistre-ffi" ]; then
                 run_ffi_inproc="true"
+              elif [ "$crate" = "bistre-core" ] || [ "$crate" = "bistre-storage" ]; then
+                heavy_check_pkgs+=(-p "$crate")
+                heavy_check_feats+=("${crate}/heavy-tests")
               fi
             done
           fi
@@ -739,6 +747,23 @@ jobs:
             else
               printf 'Clippy (FFI In-Process)\tskip\t0\tjust lint-rust\tnot impacted\n' > "${par_dir}/clippy_ffi.tsv"
             fi
+            if [ "$rc_clippy" -ne 0 ]; then
+              exit "$rc_clippy"
+            fi
+            # rust-lint owns PR compile verification for heavy-tests via .rmeta metadata checks
+            # after Clippy finishes so Cargo reuses .rmeta artifacts without target/ lock contention.
+            if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+              if [ "${#heavy_check_pkgs[@]}" -gt 0 ]; then
+                heavy_check_joined="$(IFS=,; printf '%s' "${heavy_check_feats[*]}")"
+                heavy_check_repro="cargo check --locked --tests ${heavy_check_pkgs[*]} --features ${heavy_check_joined}"
+                run_par_gate "heavy_tests_check" "Heavy Tests Check" "$heavy_check_repro" \
+                  cargo check --locked --tests "${heavy_check_pkgs[@]}" --features "$heavy_check_joined" || rc_clippy=$?
+              else
+                printf 'Heavy Tests Check\tskip\t0\tcargo check --locked --tests -p bistre-core -p bistre-storage --features bistre-core/heavy-tests,bistre-storage/heavy-tests\tnot impacted\n' > "${par_dir}/heavy_tests_check.tsv"
+              fi
+            else
+              printf 'Heavy Tests Check\tskip\t0\tcargo check --locked --tests -p bistre-core -p bistre-storage --features bistre-core/heavy-tests,bistre-storage/heavy-tests\tLinux only\n' > "${par_dir}/heavy_tests_check.tsv"
+            fi
             exit "$rc_clippy"
           ) &
           pid_clippy=$!
@@ -751,6 +776,11 @@ jobs:
 
           emit_par() {
             local id="$1" title="$2" rc="$3"
+            if [ -f "${par_dir}/${id}.rc" ]; then
+              rc="$(cat "${par_dir}/${id}.rc")"
+            elif [ -f "${par_dir}/${id}.tsv" ]; then
+              rc=0
+            fi
             if [ -f "${par_dir}/${id}.log" ]; then
               echo "::group::${title}"
               cat "${par_dir}/${id}.log"
@@ -771,6 +801,7 @@ jobs:
           emit_par "rust_fmt" "Check Rust formatting (rustfmt)" "$rc_fmt"
           emit_par "clippy_ws" "Clippy workspace warnings" "$rc_clippy"
           emit_par "clippy_ffi" "Clippy bistre-ffi (in-process-engine)" "$rc_clippy"
+          emit_par "heavy_tests_check" "Check heavy-tests compilation (cargo check --tests)" "$rc_clippy"
           emit_par "cargo_deny" "Supply-chain audit (cargo deny)" "$rc_deny"
           emit_par "crate_bounds" "Check forbidden dependency leaks (cargo tree)" "$rc_bounds"
           emit_par "ffi_iso" "Verify desktop IPC-only FFI isolation" "$rc_ffi_iso"
@@ -938,8 +969,6 @@ jobs:
           doctest_args=(--workspace)
           run_doctests="true"
           heavy_feature_args=()
-          heavy_guard_pkgs=()
-          heavy_guard_feats=()
           need_daemon_before_nextest="false"
 
           if [ "${#impacted_list[@]}" -gt 0 ]; then
@@ -958,13 +987,8 @@ jobs:
               elif [ "$crate" = "bistre-ffi" ]; then
                 has_ffi="true"
               fi
-              if [ "$crate" = "bistre-core" ] || [ "$crate" = "bistre-storage" ]; then
-                if [ "$nextest_profile" = "ci" ]; then
-                  heavy_feats+=("${crate}?/heavy-tests")
-                else
-                  heavy_guard_pkgs+=(-p "$crate")
-                  heavy_guard_feats+=("${crate}/heavy-tests")
-                fi
+              if [ "$nextest_profile" = "ci" ] && { [ "$crate" = "bistre-core" ] || [ "$crate" = "bistre-storage" ]; }; then
+                heavy_feats+=("${crate}?/heavy-tests")
               fi
             done
             if [ "${#doctest_args[@]}" -eq 0 ]; then
@@ -979,9 +1003,6 @@ jobs:
             fi
           elif [ "$nextest_profile" = "ci" ]; then
             heavy_feature_args=(--features "bistre-core?/heavy-tests,bistre-storage?/heavy-tests")
-          else
-            heavy_guard_pkgs=(-p bistre-core -p bistre-storage)
-            heavy_guard_feats=("bistre-core/heavy-tests" "bistre-storage/heavy-tests")
           fi
 
           partition_args=()
@@ -999,14 +1020,9 @@ jobs:
 
           run_nextest "$nextest_label" "just test-rust" "junit-workspace.xml" "${partition_args[@]}" "${heavy_feature_args[@]}" "${nextest_args[@]}"
 
-          # Compile-check heavy-tests targets on PR/fast Linux runs so feature-gated tests never rot silently.
-          if [ "$nextest_profile" != "ci" ] && [ "$RUNNER_OS_NAME" = "Linux" ] && [ "${SHARD_INDEX:-1}" -eq 1 ] && [ "${#heavy_guard_pkgs[@]}" -gt 0 ]; then
-            IFS=, heavy_guard_joined="${heavy_guard_feats[*]}"
-            run_gate "Compile Heavy Tests" \
-              "cargo test --locked --no-run -p bistre-core -p bistre-storage --features bistre-core/heavy-tests,bistre-storage/heavy-tests" \
-              "Compile-check heavy-tests integration targets" \
-              cargo test --locked --no-run "${heavy_guard_pkgs[@]}" --features "$heavy_guard_joined"
-          fi
+          # PR/fast Linux compile verification for heavy-tests runs in rust-lint via .rmeta metadata checks
+          # (`cargo check --tests`); merge_group, schedule, and main workflow_dispatch run heavy-tests here
+          # via nextest_profile="ci".
 
           # Run doctests on main/nightly/merge_group/main-dispatch only, on the final Linux shard
           # where .rlib artifacts are already compiled (never inside rust-lint's .rmeta-only cache).
