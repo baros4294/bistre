@@ -1,6 +1,6 @@
 # Bistre Architecture
 
-Bistre is a local-first AI client with a pure-Rust engine and a pure-widgets Flutter UI (`package:flutter/widgets.dart` only, zero Material or Cupertino). Domain rules, provider wire dialects, cryptographic vaulting, SQLite persistence, and the agent harness live exclusively in Rust under `crates/`. The Flutter app under `apps/bistre_app/` is a reactive view and host-service shell.
+Bistre is a local-first AI client with a pure-Rust engine and a thin Flutter glass shell (`Semantics`, IME, GPU canvas on `package:flutter/widgets.dart` only, zero Material or Cupertino). State, projection, domain rules, provider wire dialects, cryptographic vaulting, SQLite persistence, and the agent harness live exclusively in Rust under `crates/`. Keeping Flutter as thin glass gives desktop (daemon IPC) and Android (in-process) one source of truth, prevents split-brain state, and isolates untrusted I/O and persistence in Rust.
 
 ## Workspace Crates
 
@@ -22,7 +22,7 @@ The Cargo workspace (Rust edition 2024, MSRV 1.100, version `2.8.0`) contains se
 
 ## Storage and Schema v1
 
-`crates/bistre-storage/src/schema.rs` initializes fresh databases (`user_version = 0`) to canonical Schema v1 in a single `BEGIN IMMEDIATE` transaction verified by `PRAGMA integrity_check`. Downgrades (`user_version > 1`) fail closed.
+`crates/bistre-storage/src/schema.rs` initializes fresh databases (`user_version = 0`) to canonical Schema v1 in a single `BEGIN IMMEDIATE` transaction verified by `PRAGMA integrity_check`, with zero backward-compatibility or legacy migration shims (Bistre has no legacy schema revisions to preserve, so migration shims only add dead branches and corruption risk). Downgrades (`user_version > 1`) fail closed.
 
 - **Core tables**: `threads`, `nodes` (unique on `(thread_id, id)` with thread-scoped BLAKE3 content-addressed IDs), `dag_edges` (canonical ancestry without parent cascade deletes), `dag_refs` (canonical head pointers without target cascade deletes), `drafts`, `assistants`, `providers`, `kv_meta`, `prompt_templates`, `attachments`.
 - **Agent and harness tables**: `agent_runs`, `agent_run_chunks`, `run_steps`, `steering_queue`, `todo_items`, `workspace_checkpoints`, `memory_entries`, `cron_jobs`, `background_tasks`, `tool_execution_intents`, `subagent_transcript_nodes`, `subagent_mailbox`.
@@ -35,4 +35,4 @@ The Cargo workspace (Rust edition 2024, MSRV 1.100, version `2.8.0`) contains se
 - **Secret vault**: Provider API keys, MCP tokens, and sync passphrases are encrypted at rest via `bistre-crypto` (`XChaCha20-Poly1305`) using keys derived or unwrapped from the OS keystore. Plaintext keys never enter SQLite, logs, or Flutter state.
 - **Error boundary**: All Rust boundaries return `BistreResult<T>` carrying a typed `DiagnosticKey` and structured `detail_code`. UI layers localize keys through `l10n/catalog/` without parsing English error strings.
 - **Fail-closed safety**: Spend caps (Wallet Shield fixed-point micro-USD ledger), OTA Ed25519/minisign signature checks, tool approval permits, workspace path canonicalization (`cap-std`), and SSRF/redirect egress policies fail closed on any ambiguity.
-- **Turn execution**: `TurnStepSnapshot` captures provider advanced settings, context window, mode, overrides, and canonical tool catalogs once per turn in `engine_runs.rs` / `engine_runs_step.rs`, avoiding repeated per-step storage lookups. History compaction relies on provider server-side compaction rather than local summary rewriting.
+- **Turn execution and ground truth**: `TurnStepSnapshot` captures provider advanced settings, context window, mode, overrides, and canonical tool catalogs once per turn in `engine_runs.rs` / `engine_runs_step.rs`, avoiding repeated per-step storage lookups. Engine decisions use exact ground-truth sources rather than silent heuristics, coarse approximations, or arbitrary fallback defaults so broken invariants fail visibly instead of drifting across runs or platforms. History compaction relies on provider server-side compaction rather than local summary rewriting.

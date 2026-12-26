@@ -269,7 +269,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
       title: _l.t(
         _isCheckpointMode ? L10nKey.rewindCheckpointTitle : L10nKey.rewindTitle,
       ),
-      closeLabel: _l.t(L10nKey.settingsClose),
+      closeLabel: _l.t(L10nKey.shellClose),
       onClose: widget.onClose,
       showDivider: true,
       maxWidth: split ? 960 : 720,
@@ -454,7 +454,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
         bistreWrap(
           _isCheckpointMode
               ? [
-                  _btn(L10nKey.settingsClose, widget.onClose),
+                  _btn(L10nKey.shellClose, widget.onClose),
                   act(
                     EngineRewindMode.codeOnly,
                     'rewind_confirm_code_only',

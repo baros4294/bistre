@@ -5,8 +5,8 @@ import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 
 import 'recording_stub_gateway.dart';
 
-/// Pure-Dart test stub mirroring Rust's `project_settings` / `apply_setting_mutation` /
-/// `apply_slash_setting` for `BISTRE_SKIP_NATIVE_HOOK=1` widget tests.
+/// Pure-Dart test stub mirroring Rust's `project_settings` / `apply_setting_mutation`
+/// for `BISTRE_SKIP_NATIVE_HOOK=1` widget tests.
 EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
   final s = gw.settings;
   final rawUi = gw.kvMeta[kUiPrefsKvKey];
@@ -476,7 +476,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
             'providers.reasoning_effort',
             'default_models',
             'default_models.behavior',
-            'settings.default_models.thinking_levels_heading',
+            'chat.reasoning_effort',
             s.reasoningEffort,
             const [
               EngineSettingChoice(
@@ -785,6 +785,34 @@ EngineSettingMutationResult applyStubSettingMutation(
       s = s.copyWith(sendOnEnter: raw! as bool);
     case 'theme':
       s = s.copyWith(theme: raw! as String);
+    case 'accent_preset':
+      final preset = (raw! as String).trim();
+      const valid = {
+        'brass',
+        'wax',
+        'pine',
+        'cobalt',
+        'plum',
+        'custom',
+        'preset',
+      };
+      if (!valid.contains(preset)) {
+        throw StateError(
+          'diag.validation.invalid_input:setting_invalid_accent',
+        );
+      }
+      s = s.copyWith(accentPreset: preset);
+    case 'custom_accent_hex':
+      final clean = (raw! as String).trim().replaceFirst('#', '');
+      if (!RegExp(r'^[0-9a-fA-F]{6}$').hasMatch(clean)) {
+        throw StateError(
+          'diag.validation.invalid_input:setting_invalid_hex_color',
+        );
+      }
+      s = s.copyWith(
+        accentPreset: 'custom',
+        customAccentHex: '#${clean.toUpperCase()}',
+      );
     case 'font_size_px':
       final n = raw! as int;
       if (n < 12 || n > 28)
@@ -802,6 +830,34 @@ EngineSettingMutationResult applyStubSettingMutation(
       s = s.copyWith(reduceMotionOverride: raw == true || raw == 'reduced');
     case 'auto_compact_at_percent':
       s = s.copyWith(autoCompactAtPercent: raw! as int);
+    case 'reasoning_effort':
+      s = s.copyWith(reasoningEffort: (raw! as String).trim().toLowerCase());
+    case 'wallet_unlimited':
+      final unlimited = raw! as bool;
+      s = unlimited
+          ? s.copyWith(setWalletUnlimited: true)
+          : s.copyWith(
+              walletDailyCeilingMicros: s.walletDailyCeilingMicros ?? 10000000,
+            );
+    case 'wallet_daily_ceiling_micros':
+      if (raw == null) {
+        s = s.copyWith(setWalletUnlimited: true);
+      } else if (raw is int) {
+        if (raw <= 0) {
+          throw StateError(
+            'diag.validation.invalid_input:setting_budget_non_positive',
+          );
+        }
+        s = s.copyWith(walletDailyCeilingMicros: raw);
+      } else if (raw is String) {
+        final parsed = FolioController.parseUsdToMicros(raw);
+        if (parsed == null || parsed <= 0) {
+          throw StateError(
+            'diag.validation.invalid_input:setting_budget_invalid',
+          );
+        }
+        s = s.copyWith(walletDailyCeilingMicros: parsed);
+      }
     case 'pricing_auto_refresh':
       s = s.copyWith(pricingAutoRefresh: raw! as bool);
     case 'provider_stateless_default':
@@ -828,6 +884,20 @@ EngineSettingMutationResult applyStubSettingMutation(
       s = s.copyWith(otaAutoCheck: raw! as bool);
     case 'ota_channel':
       s = s.copyWith(otaChannel: raw! as String);
+    case 'ota_feed_url':
+      final feed = (raw! as String).trim();
+      final slugOk = RegExp(r'^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$')
+          .hasMatch(feed);
+      final httpsOk =
+          feed.startsWith('https://') &&
+          feed.length > 8 &&
+          !feed.startsWith('https:///');
+      if (feed.isNotEmpty && !slugOk && !httpsOk) {
+        throw StateError(
+          'diag.validation.invalid_input:setting_invalid_ota_feed_url',
+        );
+      }
+      s = s.copyWith(otaFeedUrl: feed);
     case 'reset_user_settings':
       s = const EngineSettings();
     default:
@@ -843,45 +913,6 @@ EngineSettingMutationResult applyStubSettingMutation(
     uiPrefsJson: uiJson,
     projection: buildStubSettingsProjection(gw),
   );
-}
-
-EngineSettingMutationResult applyStubSlashSetting(
-  RecordingStubGateway gw,
-  String input,
-) {
-  final parts = input.trim().split(RegExp(r'\s+'));
-  if (parts.length < 2)
-    throw StateError('diag.validation.invalid_input:slash_setting');
-  final verb = parts[0].toLowerCase(), arg = parts.sublist(1).join(' ');
-  final mut = switch (verb) {
-    '/theme' => EngineSettingMutation.textValue('theme', arg),
-    '/font-size' => EngineSettingMutation.intValue(
-      'font_size_px',
-      int.parse(arg),
-    ),
-    '/density' => EngineSettingMutation.textValue('chat_density', arg),
-    '/trust' => EngineSettingMutation.textValue('trust_preset', arg),
-    '/private' => EngineSettingMutation.boolValue(
-      'provider_stateless_default',
-      arg == 'on' || arg == 'true',
-    ),
-    '/enter-sends' => EngineSettingMutation.boolValue(
-      'send_on_enter',
-      arg == 'on' || arg == 'true',
-    ),
-    '/motion' => EngineSettingMutation.boolValue(
-      'reduce_motion_override',
-      arg == 'reduced' || arg == 'true',
-    ),
-    '/compact-at' => EngineSettingMutation.intValue(
-      'auto_compact_at_percent',
-      int.parse(arg),
-    ),
-    '/code-wrap' => EngineSettingMutation.textValue('code_wrap_mode', arg),
-    '/locale' => EngineSettingMutation.textValue('locale', arg),
-    _ => throw StateError('diag.validation.invalid_input:slash_setting'),
-  };
-  return applyStubSettingMutation(gw, mut);
 }
 
 const Map<String, String> _kStubUiPrefKeys = <String, String>{

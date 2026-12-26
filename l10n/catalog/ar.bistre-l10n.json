@@ -7208,13 +7208,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "settings.assistants.delete_confirm": {
-      "message": "اضغط مرة أخرى للحذف",
-      "context": "Settings > Assistants: delete button label after first press while awaiting confirmation",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
     "settings.assistants.delete_named": {
       "message": "حذف {name}",
       "context": "Accessible label for deleting a specific assistant row in the sidebar",
@@ -7267,6 +7260,20 @@
       "max_chars": 44,
       "placeholders": {}
     },
+    "settings.assistants.max_tokens_hint": {
+      "message": "> 0",
+      "context": "Range hint placeholder for assistant max output tokens",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.assistants.max_tokens_invalid": {
+      "message": "أدخل عددًا صحيحًا أكبر من 0.",
+      "context": "Inline validation error for assistant max output tokens",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
     "settings.assistants.name_label": {
       "message": "الاسم",
       "context": "Settings > Assistants > editor: label of the name field",
@@ -7281,11 +7288,11 @@
       "max_chars": 48,
       "placeholders": {}
     },
-    "settings.assistants.params_default": {
-      "message": "افتراضي",
-      "context": "Value label when numeric generation parameter is unset",
-      "tone": "concise_action",
-      "max_chars": 24,
+    "settings.assistants.name_required": {
+      "message": "أدخل اسمًا لهذا المساعد.",
+      "context": "Inline validation error when assistant name is empty",
+      "tone": "calm_editorial",
+      "max_chars": 64,
       "placeholders": {}
     },
     "settings.assistants.prompt_placeholder": {
@@ -7323,11 +7330,39 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "settings.assistants.temperature_hint": {
+      "message": "0 إلى 2",
+      "context": "Range hint placeholder for assistant temperature",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.assistants.temperature_invalid": {
+      "message": "أدخل رقمًا من 0 إلى 2.",
+      "context": "Inline validation error for assistant temperature",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
     "settings.assistants.top_p": {
       "message": "Top P",
       "context": "Nucleus sampling top-p parameter label",
       "tone": "calm_editorial",
       "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.assistants.top_p_hint": {
+      "message": "0 إلى 1",
+      "context": "Range hint placeholder for assistant top P",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.assistants.top_p_invalid": {
+      "message": "أدخل رقمًا من 0 إلى 1.",
+      "context": "Inline validation error for assistant top P",
+      "tone": "calm_editorial",
+      "max_chars": 64,
       "placeholders": {}
     },
     "settings.assistants.use_global_default": {
@@ -7417,13 +7452,6 @@
       "context": "Phone settings: clears the settings search",
       "tone": "concise_action",
       "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.close": {
-      "message": "إغلاق الإعدادات",
-      "context": "Accessibility label on close settings button",
-      "tone": "concise_action",
-      "max_chars": 28,
       "placeholders": {}
     },
     "settings.data.storage_hub_hint": {
@@ -9622,6 +9650,13 @@
     "shell.role.assistant": {
       "message": "Bistre",
       "context": "Speaker label for assistant replies",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "shell.role.tool": {
+      "message": "أداة",
+      "context": "Speaker label for tool output rows in conversation history",
       "tone": "calm_editorial",
       "max_chars": 20,
       "placeholders": {}

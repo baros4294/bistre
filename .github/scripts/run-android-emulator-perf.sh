@@ -164,14 +164,10 @@ fi
 "$adb_bin" shell settings put global animator_duration_scale 0 >/dev/null 2>&1 || true
 
 if command -v unzip >/dev/null 2>&1; then
-  apk_entries="$(unzip -l "$apk")"
-  case "$apk_entries" in
-    *assets/dexopt/baseline.prof*) ;;
-    *)
-      echo "ERROR: APK '${apk}' is missing assets/dexopt/baseline.prof" >&2
-      exit 1
-      ;;
-  esac
+  if ! apk_entries="$(unzip -l "$apk")" || [[ "$apk_entries" != *'assets/dexopt/baseline.prof'* ]]; then
+    echo "ERROR: APK '${apk}' is missing assets/dexopt/baseline.prof" >&2
+    exit 1
+  fi
 fi
 
 "$adb_bin" install -r -g "$apk"

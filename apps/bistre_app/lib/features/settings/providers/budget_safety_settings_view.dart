@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/formatters.dart';
 import '../../../design/motion/folio_activity_indicators.dart';
@@ -72,8 +73,8 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
     setState(() => _customAmountInvalid = false);
     _customAmountCtrl.text = formatMicrosUsd(micros, includeSymbol: false);
     unawaited(
-      widget.controller.updateSettings(
-        widget.controller.settings.copyWith(walletDailyCeilingMicros: micros),
+      widget.controller.applySettingMutation(
+        EngineSettingMutation.intValue('wallet_daily_ceiling_micros', micros),
       ),
     );
   }
@@ -192,7 +193,12 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                   if (unlimited) {
                     setState(() => _customAmountInvalid = false);
                     unawaited(
-                      ctrl.updateSettings(s.copyWith(setWalletUnlimited: true)),
+                      ctrl.applySettingMutation(
+                        const EngineSettingMutation.boolValue(
+                          'wallet_unlimited',
+                          true,
+                        ),
+                      ),
                     );
                   } else {
                     final parsed =
