@@ -10,6 +10,7 @@ pub mod rules;
 pub mod secret_paths;
 pub(crate) mod shell_progress;
 pub mod skills;
+pub(crate) mod speculative_edit;
 pub(crate) mod todo_tools;
 pub(crate) mod tool_call_ids;
 pub(crate) mod tool_spill;
