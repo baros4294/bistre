@@ -184,8 +184,19 @@ impl ActiveEngine {
         match self {
             #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
             Self::Ipc(client) => {
+                if !matches!(
+                    method,
+                    "get_thread_render_projection"
+                        | "get_settings_projection"
+                        | "apply_setting_mutation"
+                ) {
+                    return Err(BistreError::with_detail(
+                        DiagnosticKey::InvalidInput,
+                        "rpc_bin_method",
+                    ));
+                }
                 let resp = client.call_raw_response(method, params_json).await?;
-                encode_rpc_json_to_bin(method, resp.payload.get())
+                extract_rpc_bin_payload(method, resp.binary_payload)
             }
             #[cfg(feature = "in-process-engine")]
             Self::InProcess { client, .. } => {
@@ -566,23 +577,30 @@ pub(crate) async fn wait_subscriber_cancelled(rx: &mut watch::Receiver<u64>, gen
 }
 
 #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
-fn encode_rpc_json_to_bin(method: &str, raw_json: &str) -> BistreResult<Vec<u8>> {
-    match method {
-        "get_thread_render_projection" => {
-            let proj: bistre_protocol::RenderProjection = serde_json::from_str(raw_json)
-                .map_err(|_| BistreError::new(DiagnosticKey::InternalError))?;
-            bistre_protocol::encode_render_projection(&proj)
-        }
-        "get_settings_projection" => {
-            let proj: bistre_protocol::SettingsProjection = serde_json::from_str(raw_json)
-                .map_err(|_| BistreError::new(DiagnosticKey::InternalError))?;
-            bistre_protocol::encode_settings_projection(&proj)
-        }
-        "apply_setting_mutation" => {
-            let res: bistre_protocol::SettingMutationResult = serde_json::from_str(raw_json)
-                .map_err(|_| BistreError::new(DiagnosticKey::InternalError))?;
-            bistre_protocol::encode_setting_mutation_result(&res)
-        }
+pub(crate) fn extract_rpc_bin_payload(
+    method: &str,
+    payload: Option<bistre_protocol::BinaryRpcPayload>,
+) -> BistreResult<Vec<u8>> {
+    match (method, payload) {
+        (
+            "get_thread_render_projection",
+            Some(bistre_protocol::BinaryRpcPayload::RenderProjectionBytes(bytes)),
+        )
+        | (
+            "get_settings_projection",
+            Some(bistre_protocol::BinaryRpcPayload::SettingsProjectionBytes(bytes)),
+        )
+        | (
+            "apply_setting_mutation",
+            Some(bistre_protocol::BinaryRpcPayload::SettingMutationResultBytes(bytes)),
+        ) => Ok(bytes),
+        (
+            "get_thread_render_projection" | "get_settings_projection" | "apply_setting_mutation",
+            _,
+        ) => Err(BistreError::with_detail(
+            DiagnosticKey::InternalError,
+            "rpc_bin_payload_mismatch",
+        )),
         _ => Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
             "rpc_bin_method",
@@ -621,5 +639,87 @@ async fn dispatch_in_process_rpc_bin(
             DiagnosticKey::InvalidInput,
             "rpc_bin_method",
         )),
+    }
+}
+
+#[cfg(all(
+    test,
+    any(windows, target_os = "linux"),
+    not(feature = "desktop-in-process")
+))]
+mod rpc_bin_passthrough_tests {
+    use bistre_protocol::{BinaryRpcPayload, DiagnosticKey};
+
+    use super::extract_rpc_bin_payload;
+
+    #[test]
+    fn passes_through_matching_projection_bytes_and_fails_closed_otherwise() {
+        let render_bytes = vec![1_u8, 2, 3, 4];
+        let settings_bytes = vec![5_u8, 6, 7];
+        let mutation_bytes = vec![8_u8, 9];
+
+        assert_eq!(
+            extract_rpc_bin_payload(
+                "get_thread_render_projection",
+                Some(BinaryRpcPayload::RenderProjectionBytes(
+                    render_bytes.clone(),
+                )),
+            ),
+            Ok(render_bytes)
+        );
+        assert_eq!(
+            extract_rpc_bin_payload(
+                "get_settings_projection",
+                Some(BinaryRpcPayload::SettingsProjectionBytes(
+                    settings_bytes.clone(),
+                )),
+            ),
+            Ok(settings_bytes)
+        );
+        assert_eq!(
+            extract_rpc_bin_payload(
+                "apply_setting_mutation",
+                Some(BinaryRpcPayload::SettingMutationResultBytes(
+                    mutation_bytes.clone(),
+                )),
+            ),
+            Ok(mutation_bytes)
+        );
+
+        let mismatch = extract_rpc_bin_payload(
+            "get_thread_render_projection",
+            Some(BinaryRpcPayload::SettingsProjectionBytes(vec![1])),
+        );
+        assert_eq!(
+            mismatch
+                .as_ref()
+                .err()
+                .map(|e| (e.key, e.detail_code.as_deref())),
+            Some((
+                DiagnosticKey::InternalError,
+                Some("rpc_bin_payload_mismatch"),
+            ))
+        );
+
+        let missing = extract_rpc_bin_payload("get_settings_projection", None);
+        assert_eq!(
+            missing
+                .as_ref()
+                .err()
+                .map(|e| (e.key, e.detail_code.as_deref())),
+            Some((
+                DiagnosticKey::InternalError,
+                Some("rpc_bin_payload_mismatch"),
+            ))
+        );
+
+        let unknown = extract_rpc_bin_payload("list_threads", None);
+        assert_eq!(
+            unknown
+                .as_ref()
+                .err()
+                .map(|e| (e.key, e.detail_code.as_deref())),
+            Some((DiagnosticKey::InvalidInput, Some("rpc_bin_method")))
+        );
     }
 }

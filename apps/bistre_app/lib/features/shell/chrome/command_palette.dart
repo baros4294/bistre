@@ -89,7 +89,9 @@ class _CommandPaletteState extends State<CommandPalette>
         widget.onToggleSidebar,
         'sidebar',
       ),
-      if (ctrl.activeThread != null && widget.onTriggerExport != null)
+      if (ctrl.activeThread != null &&
+          ctrl.visibleBranchNodes.isNotEmpty &&
+          widget.onTriggerExport != null)
         act(
           BistreUiIcon.exportIcon,
           L10nKey.paletteExportChat,

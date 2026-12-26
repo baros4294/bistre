@@ -306,9 +306,14 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
     return fitScale >= 1.0
         ? inner
         : MediaQuery(
-            data: MediaQuery.of(context).copyWith(
-              textScaler: TextScaler.linear(textScaleOf(context) * fitScale),
-            ),
+            data:
+                (context.getInheritedWidgetOfExactType<MediaQuery>()?.data ??
+                        const MediaQueryData())
+                    .copyWith(
+                      textScaler: TextScaler.linear(
+                        textScaleOf(context) * fitScale,
+                      ),
+                    ),
             child: inner,
           );
   }
