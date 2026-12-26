@@ -620,7 +620,7 @@ async fn current_thread_media_gen_reads_and_stores_attachments_off_worker() -> T
         json!({"data": [{"b64_json": base64::engine::general_purpose::STANDARD.encode(PNG)}]});
     let server = MockServer::start(vec![Scripted::json(200, &reply)]).await?;
     let chat = paid_chat(&server, "image-editor").await?;
-    chat.engine.pricing.publish(catalog(
+    chat.engine.pricing().publish(catalog(
         "image-editor",
         ModelRates {
             input_modalities: Some(writes(&[Modality::Text, Modality::Image])),
