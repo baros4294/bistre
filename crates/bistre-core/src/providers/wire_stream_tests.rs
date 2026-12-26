@@ -818,3 +818,380 @@ fn gemini_partial_args_array_paths_bounded() {
         })
     );
 }
+
+fn feed_tracked_frame(
+    dialect: ProviderDialect,
+    state: &mut StreamState,
+    tracker: &mut crate::providers::idle_timeout::StreamIdleTracker,
+    payload: &str,
+) {
+    let before = state.semantic_delta_count;
+    state.handle_payload(dialect, payload, &mut |_| {}, &mut |_| {});
+    tracker.observe_frame(state, before);
+}
+
+#[tokio::test(start_paused = true)]
+async fn parallel_openai_server_tools_hold_phase_until_last_completes() {
+    use crate::providers::idle_timeout::{IdlePhase, StreamIdleTracker};
+    use bistre_protocol::ReasoningEffort;
+    use std::time::Duration;
+    use tokio::time::{Instant, advance};
+
+    let mut state = StreamState::default();
+    let mut tracker = StreamIdleTracker::for_effort(&ReasoningEffort::Medium, Instant::now());
+    feed_tracked_frame(
+        ProviderDialect::OpenAi,
+        &mut state,
+        &mut tracker,
+        r#"{"type":"response.output_text.delta","delta":"Working..."}"#,
+    );
+    assert_eq!(tracker.phase(), IdlePhase::InVisibleText);
+
+    feed_tracked_frame(
+        ProviderDialect::OpenAi,
+        &mut state,
+        &mut tracker,
+        r#"{"type":"response.output_item.added","output_index":0,"item":{"type":"web_search_call","id":"ws_1"}}"#,
+    );
+    feed_tracked_frame(
+        ProviderDialect::OpenAi,
+        &mut state,
+        &mut tracker,
+        r#"{"type":"response.output_item.added","output_index":1,"item":{"type":"code_interpreter_call","id":"ci_1"}}"#,
+    );
+    assert_eq!(tracker.phase(), IdlePhase::InServerTool);
+
+    // First hosted tool completes while second is still running.
+    feed_tracked_frame(
+        ProviderDialect::OpenAi,
+        &mut state,
+        &mut tracker,
+        r#"{"type":"response.output_item.done","output_index":0,"item":{"type":"web_search_call","id":"ws_1","status":"completed"}}"#,
+    );
+    advance(Duration::from_secs(300)).await;
+    assert_eq!(tracker.phase(), IdlePhase::InServerTool);
+    assert!(!tracker.is_expired(Instant::now()));
+
+    // Second hosted tool completes and restores the 120s visible-text budget.
+    feed_tracked_frame(
+        ProviderDialect::OpenAi,
+        &mut state,
+        &mut tracker,
+        r#"{"type":"response.output_item.done","output_index":1,"item":{"type":"code_interpreter_call","id":"ci_1","status":"completed"}}"#,
+    );
+    assert_eq!(tracker.phase(), IdlePhase::InVisibleText);
+    advance(Duration::from_secs(119)).await;
+    assert!(!tracker.is_expired(Instant::now()));
+    advance(Duration::from_secs(1)).await;
+    assert!(tracker.is_expired(Instant::now()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn parallel_anthropic_server_tools_hold_phase_until_last_completes() {
+    use crate::providers::idle_timeout::{IdlePhase, StreamIdleTracker};
+    use bistre_protocol::ReasoningEffort;
+    use std::time::Duration;
+    use tokio::time::{Instant, advance};
+
+    let mut state = StreamState::default();
+    let mut tracker = StreamIdleTracker::for_effort(&ReasoningEffort::Medium, Instant::now());
+    feed_tracked_frame(
+        ProviderDialect::Anthropic,
+        &mut state,
+        &mut tracker,
+        r#"{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}"#,
+    );
+    feed_tracked_frame(
+        ProviderDialect::Anthropic,
+        &mut state,
+        &mut tracker,
+        r#"{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"plan"}}"#,
+    );
+    assert_eq!(tracker.phase(), IdlePhase::InThinking);
+
+    for (idx, id, name) in [(1, "srv_1", "web_search"), (2, "srv_2", "code_execution")] {
+        feed_tracked_frame(
+            ProviderDialect::Anthropic,
+            &mut state,
+            &mut tracker,
+            &format!(
+                r#"{{"type":"content_block_start","index":{idx},"content_block":{{"type":"server_tool_use","id":"{id}","name":"{name}"}}}}"#
+            ),
+        );
+        feed_tracked_frame(
+            ProviderDialect::Anthropic,
+            &mut state,
+            &mut tracker,
+            &format!(r#"{{"type":"content_block_stop","index":{idx}}}"#),
+        );
+    }
+    assert_eq!(tracker.phase(), IdlePhase::InServerTool);
+
+    // First result arrives; second hosted tool must keep InServerTool active.
+    feed_tracked_frame(
+        ProviderDialect::Anthropic,
+        &mut state,
+        &mut tracker,
+        r#"{"type":"content_block_start","index":3,"content_block":{"type":"web_search_tool_result","tool_use_id":"srv_1","content":[]}}"#,
+    );
+    advance(Duration::from_secs(300)).await;
+    assert_eq!(tracker.phase(), IdlePhase::InServerTool);
+    assert!(!tracker.is_expired(Instant::now()));
+
+    // Second result arrives and restores the 240s thinking budget.
+    feed_tracked_frame(
+        ProviderDialect::Anthropic,
+        &mut state,
+        &mut tracker,
+        r#"{"type":"content_block_start","index":4,"content_block":{"type":"code_execution_tool_result","tool_use_id":"srv_2","content":[]}}"#,
+    );
+    assert_eq!(tracker.phase(), IdlePhase::InThinking);
+    advance(Duration::from_secs(239)).await;
+    assert!(!tracker.is_expired(Instant::now()));
+    advance(Duration::from_secs(1)).await;
+    assert!(tracker.is_expired(Instant::now()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn openai_additional_hosted_tools_enter_and_exit_server_tool_phase() {
+    use crate::providers::idle_timeout::{IdlePhase, StreamIdleTracker};
+    use bistre_protocol::ReasoningEffort;
+    use std::time::Duration;
+    use tokio::time::{Instant, advance};
+
+    for (idx, tool_type) in [
+        (0, "file_search_call"),
+        (1, "image_generation_call"),
+        (2, "mcp_call"),
+    ] {
+        let mut state = StreamState::default();
+        let mut tracker = StreamIdleTracker::for_effort(&ReasoningEffort::Medium, Instant::now());
+        feed_tracked_frame(
+            ProviderDialect::OpenAi,
+            &mut state,
+            &mut tracker,
+            r#"{"type":"response.output_text.delta","delta":"start"}"#,
+        );
+        let added = format!(
+            r#"{{"type":"response.output_item.added","output_index":{idx},"item":{{"type":"{tool_type}","id":"item_{idx}"}}}}"#
+        );
+        let done = format!(
+            r#"{{"type":"response.output_item.done","output_index":{idx},"item":{{"type":"{tool_type}","id":"item_{idx}","status":"completed"}}}}"#
+        );
+        // Duplicate start frames are idempotent.
+        feed_tracked_frame(ProviderDialect::OpenAi, &mut state, &mut tracker, &added);
+        feed_tracked_frame(ProviderDialect::OpenAi, &mut state, &mut tracker, &added);
+        assert_eq!(tracker.phase(), IdlePhase::InServerTool, "{tool_type}");
+
+        advance(Duration::from_secs(300)).await;
+        assert!(!tracker.is_expired(Instant::now()), "{tool_type}");
+
+        // Duplicate done frames are idempotent and restore prior phase.
+        feed_tracked_frame(ProviderDialect::OpenAi, &mut state, &mut tracker, &done);
+        feed_tracked_frame(ProviderDialect::OpenAi, &mut state, &mut tracker, &done);
+        assert_eq!(tracker.phase(), IdlePhase::InVisibleText, "{tool_type}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn anthropic_server_tool_use_enters_at_block_start_and_survives_input_delta_pause() {
+    use crate::providers::idle_timeout::{IdlePhase, StreamIdleTracker};
+    use bistre_protocol::ReasoningEffort;
+    use std::time::Duration;
+    use tokio::time::{Instant, advance};
+
+    let mut state = StreamState::default();
+    let mut tracker = StreamIdleTracker::for_effort(&ReasoningEffort::Medium, Instant::now());
+    feed_tracked_frame(
+        ProviderDialect::Anthropic,
+        &mut state,
+        &mut tracker,
+        r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hi"}}"#,
+    );
+    assert_eq!(tracker.phase(), IdlePhase::InVisibleText);
+
+    feed_tracked_frame(
+        ProviderDialect::Anthropic,
+        &mut state,
+        &mut tracker,
+        r#"{"type":"content_block_start","index":1,"content_block":{"type":"server_tool_use","id":"srv_big","name":"code_execution"}}"#,
+    );
+    assert_eq!(tracker.phase(), IdlePhase::InServerTool);
+
+    feed_tracked_frame(
+        ProviderDialect::Anthropic,
+        &mut state,
+        &mut tracker,
+        r#"{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"code\":\"print(1)\"}"}}"#,
+    );
+    advance(Duration::from_secs(300)).await;
+    assert_eq!(tracker.phase(), IdlePhase::InServerTool);
+    assert!(!tracker.is_expired(Instant::now()));
+
+    feed_tracked_frame(
+        ProviderDialect::Anthropic,
+        &mut state,
+        &mut tracker,
+        r#"{"type":"content_block_stop","index":1}"#,
+    );
+    assert_eq!(tracker.phase(), IdlePhase::InServerTool);
+
+    feed_tracked_frame(
+        ProviderDialect::Anthropic,
+        &mut state,
+        &mut tracker,
+        r#"{"type":"content_block_start","index":2,"content_block":{"type":"code_execution_tool_result","tool_use_id":"srv_big","content":[]}}"#,
+    );
+    assert_eq!(tracker.phase(), IdlePhase::InVisibleText);
+}
+
+#[tokio::test(start_paused = true)]
+async fn gemini_hosted_tools_survive_arguments_delta_and_step_stop() {
+    use crate::providers::idle_timeout::{IdlePhase, StreamIdleTracker};
+    use bistre_protocol::ReasoningEffort;
+    use std::time::Duration;
+    use tokio::time::{Instant, advance};
+
+    for (call_type, result_type, id) in [
+        ("google_search_call", "google_search_result", "gs_1"),
+        ("url_context_call", "url_context_result", "uc_1"),
+        ("code_execution_call", "code_execution_result", "ce_1"),
+    ] {
+        let mut state = StreamState::default();
+        let mut tracker = StreamIdleTracker::for_effort(&ReasoningEffort::Medium, Instant::now());
+        feed_tracked_frame(
+            ProviderDialect::GoogleGemini,
+            &mut state,
+            &mut tracker,
+            r#"{"event_type":"step.delta","index":0,"delta":{"type":"text","text":"checking"}}"#,
+        );
+        assert_eq!(tracker.phase(), IdlePhase::InVisibleText);
+
+        feed_tracked_frame(
+            ProviderDialect::GoogleGemini,
+            &mut state,
+            &mut tracker,
+            &format!(
+                r#"{{"event_type":"step.start","index":1,"step":{{"type":"{call_type}","id":"{id}"}}}}"#
+            ),
+        );
+        feed_tracked_frame(
+            ProviderDialect::GoogleGemini,
+            &mut state,
+            &mut tracker,
+            r#"{"event_type":"step.delta","index":1,"delta":{"type":"arguments_delta","arguments":"{\"q\":\"rust\"}"}}"#,
+        );
+        feed_tracked_frame(
+            ProviderDialect::GoogleGemini,
+            &mut state,
+            &mut tracker,
+            r#"{"event_type":"step.stop","index":1}"#,
+        );
+        advance(Duration::from_secs(300)).await;
+        assert_eq!(tracker.phase(), IdlePhase::InServerTool, "{call_type}");
+        assert!(!tracker.is_expired(Instant::now()), "{call_type}");
+        assert!(!state.out.dropped_incomplete_tool_calls, "{call_type}");
+
+        feed_tracked_frame(
+            ProviderDialect::GoogleGemini,
+            &mut state,
+            &mut tracker,
+            &format!(
+                r#"{{"event_type":"step.start","index":2,"step":{{"type":"{result_type}","call_id":"{id}"}}}}"#
+            ),
+        );
+        assert_eq!(tracker.phase(), IdlePhase::InVisibleText, "{call_type}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn gemini_hosted_tool_exits_on_subsequent_model_text_thought_or_client_tool() {
+    use crate::providers::idle_timeout::{IdlePhase, StreamIdleTracker};
+    use bistre_protocol::ReasoningEffort;
+    use tokio::time::Instant;
+
+    let exits = [
+        (
+            r#"{"event_type":"step.delta","index":2,"delta":{"type":"text","text":"done"}}"#,
+            IdlePhase::InVisibleText,
+        ),
+        (
+            r#"{"event_type":"step.delta","index":2,"delta":{"type":"thought_summary","content":{"type":"text","text":"next"}}}"#,
+            IdlePhase::InThinking,
+        ),
+        (
+            r#"{"event_type":"step.start","index":2,"step":{"type":"function_call","id":"fc_1","name":"read","arguments":{}}}"#,
+            IdlePhase::AwaitingFirstDelta,
+        ),
+    ];
+    for (exit_frame, expected_phase) in exits {
+        let mut state = StreamState::default();
+        let mut tracker = StreamIdleTracker::for_effort(&ReasoningEffort::Medium, Instant::now());
+        feed_tracked_frame(
+            ProviderDialect::GoogleGemini,
+            &mut state,
+            &mut tracker,
+            r#"{"event_type":"step.start","index":1,"step":{"type":"google_search","id":"gs_2"}}"#,
+        );
+        assert_eq!(tracker.phase(), IdlePhase::InServerTool);
+        feed_tracked_frame(
+            ProviderDialect::GoogleGemini,
+            &mut state,
+            &mut tracker,
+            exit_frame,
+        );
+        assert!(!state.has_active_server_tools());
+        assert_eq!(tracker.phase(), expected_phase);
+    }
+}
+
+#[test]
+fn server_tool_ledger_structural_guard() {
+    let forbidden = concat!("server_tool", "_active");
+    let sources = [
+        ("wire_stream.rs", include_str!("wire_stream.rs")),
+        (
+            "wire_stream_blocks.rs",
+            include_str!("wire_stream_blocks.rs"),
+        ),
+        (
+            "wire_stream_gemini.rs",
+            include_str!("wire_stream_gemini.rs"),
+        ),
+        ("idle_timeout.rs", include_str!("idle_timeout.rs")),
+    ];
+    for (name, src) in sources {
+        assert!(
+            !src.contains(forbidden),
+            "{name} must not reintroduce boolean {forbidden}"
+        );
+    }
+    let expected = [
+        "web_search_call",
+        "code_interpreter_call",
+        "file_search_call",
+        "image_generation_call",
+        "mcp_call",
+    ];
+    assert_eq!(OPENAI_HOSTED_TOOL_TYPES, expected);
+    for (idx, tool_type) in expected.iter().enumerate() {
+        assert!(is_openai_hosted_tool_type(tool_type), "{tool_type}");
+        let mut st = StreamState::default();
+        let added = format!(
+            r#"{{"type":"response.output_item.added","output_index":{idx},"item":{{"type":"{tool_type}","id":"id_{idx}"}}}}"#
+        );
+        let done = format!(
+            r#"{{"type":"response.output_item.done","output_index":{idx},"item":{{"type":"{tool_type}","id":"id_{idx}"}}}}"#
+        );
+        st.handle_payload(ProviderDialect::OpenAi, &added, &mut |_| {}, &mut |_| {});
+        assert!(
+            st.has_active_server_tools(),
+            "{tool_type} must enter ledger"
+        );
+        st.handle_payload(ProviderDialect::OpenAi, &done, &mut |_| {}, &mut |_| {});
+        assert!(
+            !st.has_active_server_tools(),
+            "{tool_type} must exit ledger"
+        );
+    }
+}

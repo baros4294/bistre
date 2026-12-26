@@ -473,3 +473,246 @@ fn mcp_headers_blocks_bearer_tokens_on_backslash_authority_http_urls() {
     assert!(mcp_headers("https://mcp.example.invalid/mcp", Some("tok-secret"), &spec).is_ok());
     assert!(mcp_headers("http://127.0.0.1:8080/mcp", Some("tok-secret"), &spec).is_ok());
 }
+
+async fn spawn_slow_sse_server(
+    attempts: usize,
+    ticks_per_attempt: usize,
+    tick_interval: Duration,
+) -> std::io::Result<(String, tokio::task::JoinHandle<()>)> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    let handle = tokio::spawn(async move {
+        // First connection answers modern server/discover.
+        if let Ok((mut sock, _)) = listener.accept().await {
+            let mut buf = [0_u8; 2048];
+            if sock.read(&mut buf).await.is_err() {
+                return;
+            }
+            let body = json!({
+                "jsonrpc": "2.0", "id": 1,
+                "result": {
+                    "resultType": "complete",
+                    "supportedVersions": [MCP_PROTOCOL_2026],
+                    "capabilities": { "tools": {} }
+                }
+            })
+            .to_string();
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            if sock.write_all(resp.as_bytes()).await.is_err() || sock.shutdown().await.is_err() {
+                return;
+            }
+        }
+        for attempt in 0..attempts {
+            let Ok((mut sock, _)) = listener.accept().await else {
+                break;
+            };
+            let mut buf = [0_u8; 2048];
+            if sock.read(&mut buf).await.is_err() {
+                break;
+            }
+            let hdr =
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+            if sock.write_all(hdr.as_bytes()).await.is_err() {
+                break;
+            }
+            for tick in 0..ticks_per_attempt {
+                tokio::time::sleep(tick_interval).await;
+                let frame = format!(
+                    "id: a{attempt}-t{tick}\ndata: {{\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}}\n\n"
+                );
+                if sock.write_all(frame.as_bytes()).await.is_err() || sock.flush().await.is_err() {
+                    return;
+                }
+            }
+            if sock.shutdown().await.is_err() {
+                break;
+            }
+        }
+    });
+    Ok((format!("http://{addr}"), handle))
+}
+
+#[tokio::test(start_paused = true)]
+async fn http_rpc_budgets_fail_fast_for_discover_initialize_and_tools_list() -> TestResult {
+    let transport = McpHttpTransport::new();
+
+    // 1. Blackholed server/discover fails at 10s (MCP_DISCOVER_PROBE_TIMEOUT).
+    let srv_disc = MockServer::start(vec![Scripted::hang()]).await?;
+    let cfg_disc = http_cfg("budget-discover", srv_disc.base());
+    let t0 = tokio::time::Instant::now();
+    let disc_err = discover_http_mcp_server_with_auth(&transport, &cfg_disc, None)
+        .await
+        .err()
+        .ok_or("hung server/discover must time out")?;
+    let disc_elapsed = t0.elapsed();
+    assert_eq!(disc_err.detail_code.as_deref(), Some("mcp_timeout"));
+    assert!(disc_elapsed >= Duration::from_secs(10));
+    assert!(disc_elapsed < Duration::from_secs(15));
+    drop(srv_disc.finish().await);
+
+    // 2. Blackholed initialize fails within its short control timeout, not 10 minutes.
+    let srv_init = MockServer::start(vec![Scripted::status(404), Scripted::hang()]).await?;
+    let cfg_init = http_cfg("budget-init", srv_init.base());
+    let t1 = tokio::time::Instant::now();
+    let init_err = discover_http_mcp_server_with_auth(&transport, &cfg_init, None)
+        .await
+        .err()
+        .ok_or("hung initialize must time out")?;
+    let init_elapsed = t1.elapsed();
+    assert_eq!(init_err.detail_code.as_deref(), Some("mcp_timeout"));
+    assert!(init_elapsed >= Duration::from_secs(30));
+    assert!(init_elapsed < Duration::from_secs(40));
+    drop(srv_init.finish().await);
+
+    // 3. Blackholed tools/list fails within its short control timeout, not 10 minutes.
+    let srv_list = MockServer::start(vec![modern_discover_resp(), Scripted::hang()]).await?;
+    let cfg_list = http_cfg("budget-list", srv_list.base());
+    let t2 = tokio::time::Instant::now();
+    let list_err = discover_http_mcp_server_with_auth(&transport, &cfg_list, None)
+        .await
+        .err()
+        .ok_or("hung tools/list must time out")?;
+    let list_elapsed = t2.elapsed();
+    assert_eq!(list_err.detail_code.as_deref(), Some("mcp_timeout"));
+    assert!(list_elapsed >= Duration::from_secs(30));
+    assert!(list_elapsed < Duration::from_secs(40));
+    drop(srv_list.finish().await);
+    Ok(())
+}
+
+#[tokio::test]
+async fn sse_resume_404_and_410_evict_session_and_reinitialize_cleanly() -> TestResult {
+    let transport = McpHttpTransport::new();
+    let init_ok = json!({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":MCP_PROTOCOL_2025}});
+    let call_ok =
+        json!({"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"fresh-ok"}]}});
+    let dropped_sse =
+        "id: evt-1\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}\n\n";
+
+    for (code, label) in [(404_u16, "resume-404"), (410_u16, "resume-410")] {
+        let srv = MockServer::start(vec![
+            Scripted::status(404),
+            Scripted::json(200, &init_ok).with_header("Mcp-Session-Id", "sess-stale"),
+            Scripted::status(202),
+            Scripted::sse(dropped_sse),
+            Scripted::status(code),
+            Scripted::status(204),
+            Scripted::status(404),
+            Scripted::json(200, &init_ok).with_header("Mcp-Session-Id", "sess-fresh"),
+            Scripted::status(202),
+            Scripted::json(200, &call_ok),
+        ])
+        .await?;
+        let cfg = http_cfg(label, srv.base());
+        let era_key = http_era_key(&cfg);
+        let err = call_mcp_tool_rich(&transport, &cfg, None, "stream", &json!({}), None)
+            .await
+            .err()
+            .ok_or("expired SSE resume must fail")?;
+        assert_eq!(err.detail_code.as_deref(), Some("mcp_session_expired"));
+        assert_eq!(cached_http_era(&era_key), None);
+
+        let out = call_mcp_tool_rich(&transport, &cfg, None, "stream", &json!({}), None).await?;
+        assert_eq!(out.text, "fresh-ok");
+        let seen = srv.finish().await;
+        let last_call = seen.last().ok_or("missing recovered call")?;
+        assert_eq!(last_call.header("mcp-session-id"), Some("sess-fresh"));
+    }
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn sse_resume_enforces_single_shared_deadline_and_byte_cap() -> TestResult {
+    let transport = McpHttpTransport::new();
+
+    // 1. Four sequential attempts totaling 12 min must fail at one 10-minute MCP_SSE_MAX_OPEN cap.
+    let (base, handle) = spawn_slow_sse_server(4, 6, Duration::from_secs(30)).await?;
+    let cfg_time = http_cfg("sse-shared-deadline", &base);
+    let t0 = tokio::time::Instant::now();
+    let time_err = call_mcp_tool_rich(&transport, &cfg_time, None, "stream", &json!({}), None)
+        .await
+        .err()
+        .ok_or("4 sequential SSE attempts must hit shared 10-min deadline")?;
+    let elapsed = t0.elapsed();
+    handle.abort();
+    assert_eq!(time_err.detail_code.as_deref(), Some("mcp_sse_timeout"));
+    assert!(elapsed >= Duration::from_mins(10));
+    assert!(elapsed < Duration::from_mins(11));
+
+    // 2. Four sequential attempts of ~300 KiB each exceed one MAX_MCP_HTTP_RESPONSE_BYTES (1 MiB) cap.
+    let pad = "a".repeat(300 * 1024);
+    let make_chunk = |i: usize| {
+        format!(
+            "id: b-{i}\ndata: {{\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{{\"p\":\"{pad}\"}}}}\n\n"
+        )
+    };
+    let srv_bytes = MockServer::start(vec![
+        modern_discover_resp(),
+        Scripted::sse(make_chunk(0)),
+        Scripted::sse(make_chunk(1)),
+        Scripted::sse(make_chunk(2)),
+        Scripted::sse(make_chunk(3)),
+    ])
+    .await?;
+    let cfg_bytes = http_cfg("sse-shared-bytes", srv_bytes.base());
+    let byte_err = call_mcp_tool_rich(&transport, &cfg_bytes, None, "stream", &json!({}), None)
+        .await
+        .err()
+        .ok_or("cumulative SSE bytes across resumes must fail closed")?;
+    assert_eq!(
+        byte_err.detail_code.as_deref(),
+        Some("mcp_response_too_large")
+    );
+    drop(srv_bytes.finish().await);
+    Ok(())
+}
+
+#[tokio::test]
+async fn sse_resume_200_application_json_decodes_and_validates_req_id() -> TestResult {
+    let transport = McpHttpTransport::new();
+    let dropped_sse =
+        "id: evt-9\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}\n\n";
+
+    // Matching req_id succeeds.
+    let ok_json = json!({
+        "jsonrpc": "2.0", "id": 3,
+        "result": { "content": [{ "type": "text", "text": "json-resumed" }] }
+    });
+    let srv_ok = MockServer::start(vec![
+        modern_discover_resp(),
+        Scripted::sse(dropped_sse),
+        Scripted::json(200, &ok_json),
+    ])
+    .await?;
+    let cfg_ok = http_cfg("sse-resume-json-ok", srv_ok.base());
+    let out = call_mcp_tool_rich(&transport, &cfg_ok, None, "stream", &json!({}), None).await?;
+    assert_eq!(out.text, "json-resumed");
+    let seen = srv_ok.finish().await;
+    let resumed = seen.get(2).ok_or("missing resumed GET")?;
+    assert_eq!(resumed.method, "GET");
+    assert_eq!(resumed.header("last-event-id"), Some("evt-9"));
+
+    // Mismatched req_id fails closed with mcp_id_mismatch.
+    let bad_json = json!({
+        "jsonrpc": "2.0", "id": 999,
+        "result": { "content": [{ "type": "text", "text": "wrong" }] }
+    });
+    let srv_bad = MockServer::start(vec![
+        modern_discover_resp(),
+        Scripted::sse(dropped_sse),
+        Scripted::json(200, &bad_json),
+    ])
+    .await?;
+    let cfg_bad = http_cfg("sse-resume-json-bad-id", srv_bad.base());
+    let err = call_mcp_tool_rich(&transport, &cfg_bad, None, "stream", &json!({}), None)
+        .await
+        .err()
+        .ok_or("mismatched req_id on resumed JSON must fail")?;
+    assert_eq!(err.detail_code.as_deref(), Some("mcp_id_mismatch"));
+    drop(srv_bad.finish().await);
+    Ok(())
+}

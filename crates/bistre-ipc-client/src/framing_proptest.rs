@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use bistre_protocol::{DaemonEventFrame, DaemonRpcRequest, EngineEvent, IPC_PROTOCOL_VERSION};
 use proptest::prelude::*;
 
 use super::{
@@ -32,7 +33,7 @@ proptest! {
         }
     }
 
-    /// Arbitrary JSON-serializable strings round-trip identically through `write_ipc_frame` and
+    /// Arbitrary streaming delta strings round-trip identically through `write_ipc_frame` and
     /// `read_ipc_frame_within`.
     #[test]
     fn inline_ipc_frame_roundtrips_arbitrary_strings(payload in ".*") {
@@ -40,17 +41,27 @@ proptest! {
             .enable_time()
             .build()
             .map_err(|e| TestCaseError::fail(e.to_string()))?;
+        let frame = DaemonEventFrame {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            daemon_epoch: 1,
+            cursor: 9,
+            event: Some(EngineEvent::ThinkingDelta {
+                thread_id: "t1".to_owned(),
+                node_id: "n1".to_owned(),
+                delta: payload.clone(),
+            }),
+        };
         let decoded = rt.block_on(async {
             let mut wire = Vec::new();
-            write_ipc_frame(&mut wire, &payload).await?;
+            write_ipc_frame(&mut wire, &frame).await?;
             let mut cursor = std::io::Cursor::new(wire);
-            read_ipc_frame_within::<_, String>(&mut cursor, Duration::from_secs(2)).await
+            read_ipc_frame_within::<_, DaemonEventFrame>(&mut cursor, Duration::from_secs(2)).await
         });
         let value = decoded.map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
-        prop_assert_eq!(value, payload);
+        prop_assert_eq!(value, frame);
     }
 
-    /// Arbitrary raw byte streams (truncated headers, bad lengths, malformed JSON) never panic
+    /// Arbitrary raw byte streams (truncated headers, bad lengths, malformed binary) never panic
     /// in `read_ipc_frame_within` and always terminate cleanly.
     #[test]
     fn read_ipc_frame_handles_arbitrary_untrusted_bytes(raw in prop::collection::vec(any::<u8>(), 0..512)) {
@@ -58,13 +69,13 @@ proptest! {
             .enable_time()
             .build()
             .map_err(|e| TestCaseError::fail(e.to_string()))?;
-        let res = rt.block_on(async {
-            let mut cursor = std::io::Cursor::new(raw);
-            read_ipc_frame_within::<_, serde_json::Value>(&mut cursor, Duration::from_millis(500)).await
+        let _req_res = rt.block_on(async {
+            let mut cursor = std::io::Cursor::new(&raw);
+            read_ipc_frame_within::<_, DaemonRpcRequest>(&mut cursor, Duration::from_millis(500)).await
         });
-        if let Ok(val) = res {
-            // If random bytes happened to form a valid framed JSON value, it must re-serialize cleanly.
-            prop_assert!(serde_json::to_vec(&val).is_ok());
-        }
+        let _ev_res = rt.block_on(async {
+            let mut cursor = std::io::Cursor::new(&raw);
+            read_ipc_frame_within::<_, DaemonEventFrame>(&mut cursor, Duration::from_millis(500)).await
+        });
     }
 }

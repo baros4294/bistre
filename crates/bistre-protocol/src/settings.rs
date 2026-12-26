@@ -26,6 +26,25 @@ impl TrustPreset {
         }
     }
 
+    /// Returns the stricter of `self` and `other` (`Off < Strict < GuidedCraft < UnchainedSandbox`).
+    #[must_use]
+    pub const fn strictest(self, other: Self) -> Self {
+        if self.rank() <= other.rank() {
+            self
+        } else {
+            other
+        }
+    }
+
+    const fn rank(self) -> u8 {
+        match self {
+            Self::Off => 0,
+            Self::Strict => 1,
+            Self::GuidedCraft => 2,
+            Self::UnchainedSandbox => 3,
+        }
+    }
+
     pub fn parse(raw: &str) -> Self {
         match raw.trim().to_ascii_lowercase().as_str() {
             "off" => Self::Off,

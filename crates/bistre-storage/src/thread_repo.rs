@@ -7,7 +7,6 @@ use super::{
 };
 use crate::durability::{err_detail, exec_batch, not_found};
 
-pub(crate) const THREAD_COLUMNS: &str = "id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms";
 pub(crate) const THREAD_SELECT: &str = "SELECT id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms FROM threads";
 
 /// Canonical per-thread `kv_meta` key prefixes removed via indexed PK lookups on `delete_thread`.
@@ -390,6 +389,8 @@ pub(crate) fn exec_cached<P: rusqlite::Params>(
         .map_err(map_sqlite_err)
 }
 
+const COPY_THREAD_ROW_RETURNING_SQL: &str = "INSERT INTO threads (id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms) SELECT ?1, workspace_id, title, mode, topic, assistant_id, 0, ?2, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, ?3, ?3 FROM threads WHERE id = ?4 RETURNING id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms";
+
 fn copy_thread_row_returning(
     tx: &rusqlite::Transaction<'_>,
     new_thread_id: &str,
@@ -397,12 +398,9 @@ fn copy_thread_row_returning(
     now: i64,
     source_id: &str,
 ) -> BistreResult<ThreadSummary> {
-    let sql = format!(
-        "INSERT INTO threads ({THREAD_COLUMNS}) SELECT ?1, workspace_id, title, mode, topic, assistant_id, 0, ?2, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, ?3, ?3 FROM threads WHERE id = ?4 RETURNING {THREAD_COLUMNS}"
-    );
     crate::query_opt(
         tx,
-        &sql,
+        COPY_THREAD_ROW_RETURNING_SQL,
         params![new_thread_id, head_id, now, source_id],
         map_thread_row,
     )?

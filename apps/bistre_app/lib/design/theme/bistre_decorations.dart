@@ -79,23 +79,269 @@ abstract final class BistreBreakpoints {
 /// Single canonical phone/narrow-window breakpoint across shell, feed, composer, and settings.
 const double kPhoneBreakpoint = BistreBreakpoints.phone;
 
+/// Discrete viewport breakpoint aspects published by [ViewportLayoutScope].
+enum ViewportLayoutAspect {
+  isWide,
+  canDockInspector,
+  isPhone,
+  isCompactHeight,
+  isCompactViewport,
+  keyboardOpen,
+  tallEnoughToCenterEmpty,
+  canShowNavRail,
+  isCompactCodeWrap,
+}
+
+/// Snapshot of discrete viewport breakpoint flags so resize ticks within a
+/// single breakpoint trigger zero descendant widget rebuilds.
+@immutable
+class ViewportLayoutData {
+  const ViewportLayoutData({
+    required this.isWide,
+    required this.canDockInspector,
+    required this.isPhone,
+    required this.isCompactHeight,
+    required this.isCompactViewport,
+    required this.keyboardOpen,
+    required this.tallEnoughToCenterEmpty,
+    required this.canShowNavRail,
+    required this.isCompactCodeWrap,
+  });
+
+  final bool isWide;
+  final bool canDockInspector;
+  final bool isPhone;
+  final bool isCompactHeight;
+  final bool isCompactViewport;
+  final bool keyboardOpen;
+  final bool tallEnoughToCenterEmpty;
+  final bool canShowNavRail;
+  final bool isCompactCodeWrap;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ViewportLayoutData &&
+          other.isWide == isWide &&
+          other.canDockInspector == canDockInspector &&
+          other.isPhone == isPhone &&
+          other.isCompactHeight == isCompactHeight &&
+          other.isCompactViewport == isCompactViewport &&
+          other.keyboardOpen == keyboardOpen &&
+          other.tallEnoughToCenterEmpty == tallEnoughToCenterEmpty &&
+          other.canShowNavRail == canShowNavRail &&
+          other.isCompactCodeWrap == isCompactCodeWrap);
+
+  @override
+  int get hashCode => Object.hash(
+    isWide,
+    canDockInspector,
+    isPhone,
+    isCompactHeight,
+    isCompactViewport,
+    keyboardOpen,
+    tallEnoughToCenterEmpty,
+    canShowNavRail,
+    isCompactCodeWrap,
+  );
+}
+
+class _ViewportLayoutModel extends InheritedModel<ViewportLayoutAspect> {
+  const _ViewportLayoutModel({required this.data, required super.child});
+
+  final ViewportLayoutData data;
+
+  @override
+  bool updateShouldNotify(covariant _ViewportLayoutModel oldWidget) =>
+      data != oldWidget.data;
+
+  @override
+  bool updateShouldNotifyDependent(
+    covariant _ViewportLayoutModel oldWidget,
+    Set<ViewportLayoutAspect> dependencies,
+  ) {
+    final prev = oldWidget.data;
+    for (final aspect in dependencies) {
+      final changed = switch (aspect) {
+        ViewportLayoutAspect.isWide => data.isWide != prev.isWide,
+        ViewportLayoutAspect.canDockInspector =>
+          data.canDockInspector != prev.canDockInspector,
+        ViewportLayoutAspect.isPhone => data.isPhone != prev.isPhone,
+        ViewportLayoutAspect.isCompactHeight =>
+          data.isCompactHeight != prev.isCompactHeight,
+        ViewportLayoutAspect.isCompactViewport =>
+          data.isCompactViewport != prev.isCompactViewport,
+        ViewportLayoutAspect.keyboardOpen =>
+          data.keyboardOpen != prev.keyboardOpen,
+        ViewportLayoutAspect.tallEnoughToCenterEmpty =>
+          data.tallEnoughToCenterEmpty != prev.tallEnoughToCenterEmpty,
+        ViewportLayoutAspect.canShowNavRail =>
+          data.canShowNavRail != prev.canShowNavRail,
+        ViewportLayoutAspect.isCompactCodeWrap =>
+          data.isCompactCodeWrap != prev.isCompactCodeWrap,
+      };
+      if (changed) return true;
+    }
+    return false;
+  }
+}
+
+/// Root viewport breakpoint publisher that absorbs per-pixel `MediaQuery`
+/// size and inset changes and notifies descendants only on discrete transitions.
+class ViewportLayoutScope extends StatefulWidget {
+  const ViewportLayoutScope({super.key, required this.child});
+
+  final Widget child;
+
+  static ViewportLayoutData? maybeOf(
+    BuildContext context, {
+    ViewportLayoutAspect? aspect,
+  }) => InheritedModel.inheritFrom<_ViewportLayoutModel>(
+    context,
+    aspect: aspect,
+  )?.data;
+
+  /// Non-subscribing read for imperative event handlers (Back, shortcuts).
+  static ViewportLayoutData? readOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_ViewportLayoutModel>()?.data;
+
+  static bool isWideOf(BuildContext context) {
+    final scoped = maybeOf(context, aspect: ViewportLayoutAspect.isWide);
+    if (scoped != null) return scoped.isWide;
+    final size = MediaQuery.sizeOf(context);
+    return size.width >= BistreBreakpoints.phone &&
+        size.height >= BistreBreakpoints.shortViewportHeight;
+  }
+
+  static bool canDockInspectorOf(BuildContext context) {
+    final scoped = maybeOf(
+      context,
+      aspect: ViewportLayoutAspect.canDockInspector,
+    );
+    if (scoped != null) return scoped.canDockInspector;
+    return MediaQuery.sizeOf(context).width >= BistreBreakpoints.inspectorDock;
+  }
+
+  static bool isPhoneOf(BuildContext context) {
+    final scoped = maybeOf(context, aspect: ViewportLayoutAspect.isPhone);
+    if (scoped != null) return scoped.isPhone;
+    return MediaQuery.sizeOf(context).width < BistreBreakpoints.phone;
+  }
+
+  static bool keyboardOpenOf(BuildContext context) {
+    final scoped = maybeOf(context, aspect: ViewportLayoutAspect.keyboardOpen);
+    if (scoped != null) return scoped.keyboardOpen;
+    return MediaQuery.viewInsetsOf(context).bottom > 0;
+  }
+
+  static bool tallEnoughToCenterEmptyOf(BuildContext context) {
+    final scoped = maybeOf(
+      context,
+      aspect: ViewportLayoutAspect.tallEnoughToCenterEmpty,
+    );
+    if (scoped != null) return scoped.tallEnoughToCenterEmpty;
+    return MediaQuery.sizeOf(context).height >= 520.0;
+  }
+
+  static bool canShowNavRailOf(BuildContext context) {
+    final scoped = maybeOf(
+      context,
+      aspect: ViewportLayoutAspect.canShowNavRail,
+    );
+    if (scoped != null) return scoped.canShowNavRail;
+    final width = MediaQuery.sizeOf(context).width;
+    final readingWidth = BistreTheme.of(context).typography.readingWidthPx
+        .clamp(BistreSpacing.readingWidthMin, BistreSpacing.readingWidthMax);
+    return width >= BistreBreakpoints.phone && width >= readingWidth + 88;
+  }
+
+  static bool isCompactCodeWrapOf(BuildContext context) {
+    final scoped = maybeOf(
+      context,
+      aspect: ViewportLayoutAspect.isCompactCodeWrap,
+    );
+    if (scoped != null) return scoped.isCompactCodeWrap;
+    final width = MediaQuery.sizeOf(context).width;
+    final scale = textScaleOf(context).clamp(0.1, 10.0);
+    return width / scale < BistreBreakpoints.compactPane;
+  }
+
+  @override
+  State<ViewportLayoutScope> createState() => _ViewportLayoutScopeState();
+}
+
+class _ViewportLayoutScopeState extends State<ViewportLayoutScope> {
+  bool _wasInspectorDocked = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final insetBottom = MediaQuery.viewInsetsOf(context).bottom;
+    final readingWidthPx = BistreTheme.of(context).typography.readingWidthPx
+        .clamp(BistreSpacing.readingWidthMin, BistreSpacing.readingWidthMax);
+    final textScale = textScaleOf(context).clamp(0.1, 10.0);
+    final isPhone = size.width < BistreBreakpoints.phone;
+    final isWide =
+        !isPhone && size.height >= BistreBreakpoints.shortViewportHeight;
+    final compactHeight =
+        size.height - insetBottom < BistreBreakpoints.compactHeight;
+    final compactViewport =
+        isPhone ||
+        size.height < BistreBreakpoints.shortViewportHeight ||
+        compactHeight;
+    const halfBand = BistreBreakpoints.dockHysteresis / 2;
+    final canDockInspector = _wasInspectorDocked
+        ? size.width >= BistreBreakpoints.inspectorDock - halfBand
+        : size.width >= BistreBreakpoints.inspectorDock + halfBand;
+    _wasInspectorDocked = canDockInspector;
+    return _ViewportLayoutModel(
+      data: ViewportLayoutData(
+        isWide: isWide,
+        canDockInspector: canDockInspector,
+        isPhone: isPhone,
+        isCompactHeight: compactHeight,
+        isCompactViewport: compactViewport,
+        keyboardOpen: insetBottom > 0,
+        tallEnoughToCenterEmpty: size.height >= 520.0,
+        canShowNavRail: !isPhone && size.width >= readingWidthPx + 88,
+        isCompactCodeWrap:
+            size.width / textScale < BistreBreakpoints.compactPane,
+      ),
+      child: widget.child,
+    );
+  }
+}
+
 /// Whether [context]'s window width is narrower than [kPhoneBreakpoint].
 bool isPhoneWidth(BuildContext context) =>
-    MediaQuery.sizeOf(context).width < BistreBreakpoints.phone;
+    ViewportLayoutScope.isPhoneOf(context);
 
 /// Whether usable height above [MediaQuery.viewInsetsOf] is below [BistreBreakpoints.compactHeight].
-bool isCompactHeight(BuildContext context) =>
-    MediaQuery.sizeOf(context).height -
-        MediaQuery.viewInsetsOf(context).bottom <
-    BistreBreakpoints.compactHeight;
+bool isCompactHeight(BuildContext context) {
+  final scoped = ViewportLayoutScope.maybeOf(
+    context,
+    aspect: ViewportLayoutAspect.isCompactHeight,
+  );
+  if (scoped != null) return scoped.isCompactHeight;
+  return MediaQuery.sizeOf(context).height -
+          MediaQuery.viewInsetsOf(context).bottom <
+      BistreBreakpoints.compactHeight;
+}
 
 /// Whether [context]'s viewport should use compact chrome (single-row composer, simplified header):
 /// true on phone widths, short landscape viewports (< 480 dp), or when usable height above the
 /// keyboard is below [BistreBreakpoints.compactHeight] (420 dp).
-bool isCompactViewport(BuildContext context) =>
-    MediaQuery.sizeOf(context).width < BistreBreakpoints.phone ||
-    MediaQuery.sizeOf(context).height < BistreBreakpoints.shortViewportHeight ||
-    isCompactHeight(context);
+bool isCompactViewport(BuildContext context) {
+  final scoped = ViewportLayoutScope.maybeOf(
+    context,
+    aspect: ViewportLayoutAspect.isCompactViewport,
+  );
+  if (scoped != null) return scoped.isCompactViewport;
+  return MediaQuery.sizeOf(context).width < BistreBreakpoints.phone ||
+      MediaQuery.sizeOf(context).height <
+          BistreBreakpoints.shortViewportHeight ||
+      isCompactHeight(context);
+}
 
 /// Maximum growth of fixed-width columns at large text scales (`docs/DESIGN.md` §7).
 const double kMaxTextScaledWidthFactor = 1.6;

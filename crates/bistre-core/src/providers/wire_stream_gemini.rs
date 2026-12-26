@@ -72,6 +72,36 @@ fn is_empty_args_json(raw: &str) -> bool {
     t.is_empty() || t == "{}"
 }
 
+fn gemini_server_tool_kind(step_type: &str) -> Option<&'static str> {
+    match step_type {
+        "google_search_call" | "google_search" => Some("google_search"),
+        "url_context_call" => Some("url_context"),
+        "code_execution_call" => Some("code_execution"),
+        _ => None,
+    }
+}
+
+fn gemini_server_tool_result_kind(step_type: &str) -> Option<&'static str> {
+    match step_type {
+        "google_search_result" => Some("google_search"),
+        "url_context_result" => Some("url_context"),
+        "code_execution_result" => Some("code_execution"),
+        _ => None,
+    }
+}
+
+fn gemini_server_tool_key(kind: &str, frame: &Value, step: &Value) -> String {
+    if let Some(id) = first_non_empty_str(step, &["id", "call_id"])
+        .or_else(|| first_non_empty_str(frame, &["step_id"]))
+    {
+        return format!("gemini:{kind}:{id}");
+    }
+    if let Some(idx) = frame.get("index").and_then(Value::as_u64) {
+        return format!("gemini:{kind}:idx:{idx}");
+    }
+    format!("gemini:{kind}:default")
+}
+
 impl StreamState {
     pub(super) fn record_gemini_event_id(&mut self, ev_id: &str) -> bool {
         if self.seen_gemini_event_ids.contains(ev_id) {
@@ -186,6 +216,7 @@ impl StreamState {
             "step.stop" | "content.stop" => self.capture_gemini_step_stop(val),
             "step.delta" | "content.delta" => self.capture_gemini_step_delta(val),
             "interaction.completed" | "interaction.complete" | "interaction.requires_action" => {
+                self.clear_server_tools();
                 self.flush_gemini_thought_block();
                 let pending = core::mem::take(&mut self.gemini_calls_by_slot);
                 for (_, acc) in pending {
@@ -223,7 +254,6 @@ impl StreamState {
     }
 
     fn capture_gemini_step_stop(&mut self, val: &Value) {
-        self.resume_server_tool();
         self.flush_gemini_thought_block();
         let inner = val.get("step").or_else(|| val.get("content"));
         let key = self.resolve_gemini_call_key(val, inner);
@@ -239,6 +269,7 @@ impl StreamState {
         let st = step.get("type").and_then(Value::as_str).unwrap_or("");
         match st {
             "thought" => {
+                self.clear_server_tools();
                 self.flush_gemini_thought_block();
                 if let Some(summary) = step.get("summary") {
                     let initial = extract_gemini_thought_summary(summary);
@@ -254,7 +285,11 @@ impl StreamState {
                     self.gemini_latest_thought_sig = Some(sig.to_owned());
                 }
             }
+            "text" => {
+                self.clear_server_tools();
+            }
             "function_call" => {
+                self.clear_server_tools();
                 let key = self.resolve_gemini_call_key(val, Some(step));
                 let entry = self.gemini_calls_by_slot.entry(key).or_default();
                 if let Some(cid) = step.get("id").and_then(Value::as_str) {
@@ -274,10 +309,18 @@ impl StreamState {
                 }
                 self.gemini_streamed_calls = true;
             }
-            "google_search_call" | "google_search" | "url_context_call" | "code_execution_call" => {
-                self.pause_server_tool();
+            _ => {
+                if let Some(kind) = gemini_server_tool_kind(st) {
+                    self.enter_server_tool(gemini_server_tool_key(kind, val, step));
+                } else if let Some(kind) = gemini_server_tool_result_kind(st) {
+                    let removed = first_non_empty_str(step, &["call_id", "tool_call_id", "id"])
+                        .or_else(|| first_non_empty_str(val, &["step_id"]))
+                        .is_some_and(|id| self.exit_server_tool(&format!("gemini:{kind}:{id}")));
+                    if !removed {
+                        self.exit_server_tool_with_prefix(&format!("gemini:{kind}:"));
+                    }
+                }
             }
-            _ => {}
         }
     }
 
@@ -305,21 +348,24 @@ impl StreamState {
                 }
             }
             "arguments_delta" | "arguments" => {
+                let key = self.resolve_gemini_call_key(val, Some(delta));
+                if !self.gemini_calls_by_slot.contains_key(&key) && self.has_active_server_tools() {
+                    return;
+                }
                 let raw_arg = delta
                     .get("arguments")
                     .or_else(|| delta.get("partial_arguments"))
                     .or_else(|| delta.get("delta"));
-                let key = self.resolve_gemini_call_key(val, Some(delta));
                 match raw_arg {
                     Some(Value::String(chunk)) if !chunk.is_empty() => {
-                        self.mark_visible_token(chunk);
+                        self.mark_tool_args_token(chunk);
                         let entry = self.gemini_calls_by_slot.entry(key).or_default();
                         entry.arguments.push_str(chunk);
                         self.gemini_streamed_calls = true;
                     }
                     Some(Value::Object(obj)) if !obj.is_empty() => {
                         let serialized = Value::Object(obj.clone()).to_string();
-                        self.mark_visible_token(&serialized);
+                        self.mark_tool_args_token(&serialized);
                         let entry = self.gemini_calls_by_slot.entry(key).or_default();
                         entry.arguments = serialized;
                         self.gemini_streamed_calls = true;
@@ -328,8 +374,9 @@ impl StreamState {
                 }
             }
             "function_call" => {
+                self.clear_server_tools();
                 let args = json_arguments_to_string(delta.get("arguments"));
-                self.mark_visible_token(&args);
+                self.mark_tool_args_token(&args);
                 self.gemini_streamed_calls = true;
                 let key = self.resolve_gemini_call_key(val, Some(delta));
                 let prior = self.gemini_calls_by_slot.remove(&key);

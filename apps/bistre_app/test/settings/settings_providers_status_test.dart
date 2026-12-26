@@ -550,7 +550,7 @@ void main() {
           find.byKey(const ValueKey<String>('agent_subtab_segmented')),
           findsNothing,
         );
-        await _tapSubTab(t, f(L10nKey.settingsSubtabAgentMcpRuntime));
+        await _tapSubTab(t, f(L10nKey.settingsSubtabAgentMcp));
         await t.enterText(
           _inputPlaceholder(s.t(L10nKey.settingsAgentMcpServerPlaceholder)),
           'Draft MCP',
@@ -568,7 +568,7 @@ void main() {
         await t.sendKeyEvent(LogicalKeyboardKey.escape);
         await t.pumpAndSettle();
         expect(c.settingsOpen, isTrue);
-        await _tapSubTab(t, f(L10nKey.settingsSubtabAgentMcpRuntime));
+        await _tapSubTab(t, f(L10nKey.settingsSubtabAgentMcp));
         expect(
           t
               .state<ScrollableState>(

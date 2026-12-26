@@ -422,7 +422,7 @@ fn serve_capture_one_rpc(
     reply_payload: serde_json::Value,
 ) -> std::io::Result<CaptureServer> {
     use bistre_ipc_client::framing::{read_ipc_frame, write_ipc_frame};
-    use bistre_protocol::{DaemonRpcRequest, DaemonRpcResponse, IPC_PROTOCOL_VERSION};
+    use bistre_protocol::{DaemonRpcRequest, DaemonRpcResponse};
 
     let (req_tx, req_rx) = tokio::sync::oneshot::channel();
     let req_tx = Arc::new(tokio::sync::Mutex::new(Some(req_tx)));
@@ -435,12 +435,7 @@ fn serve_capture_one_rpc(
             let Ok(ack_payload) = serde_json::value::to_raw_value(&true) else {
                 return;
             };
-            let ack = DaemonRpcResponse {
-                protocol_version: IPC_PROTOCOL_VERSION,
-                request_id: first.request_id,
-                payload: ack_payload,
-                error: None,
-            };
+            let ack = DaemonRpcResponse::ok_json(first.request_id, ack_payload);
             if write_ipc_frame(&mut stream, &ack).await.is_err() {
                 return;
             }
@@ -459,12 +454,7 @@ fn serve_capture_one_rpc(
             let Ok(reply_raw) = serde_json::value::to_raw_value(&reply_payload) else {
                 return;
             };
-            let resp = DaemonRpcResponse {
-                protocol_version: IPC_PROTOCOL_VERSION,
-                request_id: req.request_id,
-                payload: reply_raw,
-                error: None,
-            };
+            let resp = DaemonRpcResponse::ok_json(req.request_id, reply_raw);
             if let Some(tx) = req_tx.lock().await.take()
                 && tx.send((serialized.len(), req)).is_err()
             {

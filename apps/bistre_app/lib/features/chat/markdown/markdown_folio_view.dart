@@ -64,13 +64,100 @@ class MarkdownFolioView extends StatefulWidget {
 
   static const int _kMaxCacheEntries = 128;
   static const int kMaxCacheBytes = 4 * 1024 * 1024;
+  static const double _kTableCellHorizontalPad = 28.0;
   static final LinkedHashMap<String, _CachedDisplayFrame> _frameCache =
       LinkedHashMap<String, _CachedDisplayFrame>();
+  static final LinkedHashMap<
+    (TableDisplayBlock, double, double, String),
+    List<double>
+  >
+  _tableColumnWidthCache =
+      LinkedHashMap<
+        (TableDisplayBlock, double, double, String),
+        List<double>
+      >();
   static int _frameCacheBytes = 0;
 
   static void clearParseCache() {
     _frameCache.clear();
+    _tableColumnWidthCache.clear();
     _frameCacheBytes = 0;
+  }
+
+  static List<double> _resolveTableColumnWidths(
+    TableDisplayBlock block, {
+    required TextStyle headerStyle,
+    required TextStyle cellStyle,
+    required double textScale,
+    required double maxCellWidth,
+    required TextDirection textDirection,
+  }) {
+    final key = (
+      block,
+      textScale,
+      cellStyle.fontSize ?? 14.0,
+      cellStyle.fontFamily ?? '',
+    );
+    final cached = _tableColumnWidthCache.remove(key);
+    if (cached != null) {
+      _tableColumnWidthCache[key] = cached;
+      return cached;
+    }
+    final colCount = block.header.length;
+    final maxColWidth = maxCellWidth + _kTableCellHorizontalPad;
+    final painter = TextPainter(
+      textDirection: textDirection,
+      textScaler: TextScaler.linear(textScale),
+      maxLines: 1,
+    );
+    final widths = List<double>.filled(colCount, _kTableCellHorizontalPad);
+    try {
+      for (var col = 0; col < colCount; col++) {
+        var best = _measureSingleLine(
+          painter,
+          block.header[col].plain,
+          headerStyle,
+        );
+        String? longestA, longestB;
+        for (final row in block.rows) {
+          if (col >= row.length) continue;
+          final text = row[col].plain;
+          if (longestA == null || text.length > longestA.length) {
+            longestB = longestA;
+            longestA = text;
+          } else if (longestB == null || text.length > longestB.length) {
+            longestB = text;
+          }
+        }
+        for (final sample in [?longestA, ?longestB]) {
+          final w = _measureSingleLine(painter, sample, cellStyle);
+          if (w > best) best = w;
+        }
+        widths[col] = (best + _kTableCellHorizontalPad).clamp(
+          _kTableCellHorizontalPad,
+          maxColWidth,
+        );
+      }
+    } finally {
+      painter.dispose();
+    }
+    if (_tableColumnWidthCache.length >= _kMaxCacheEntries) {
+      _tableColumnWidthCache.remove(_tableColumnWidthCache.keys.first);
+    }
+    _tableColumnWidthCache[key] = widths;
+    return widths;
+  }
+
+  static double _measureSingleLine(
+    TextPainter painter,
+    String text,
+    TextStyle style,
+  ) {
+    if (text.isEmpty) return 0.0;
+    painter
+      ..text = TextSpan(text: text, style: style)
+      ..layout();
+    return painter.maxIntrinsicWidth;
   }
 
   @visibleForTesting
@@ -680,8 +767,38 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
       theme.inkPrimary,
       config: theme.typography,
     );
-    final maxCellWidth =
-        300.0 * MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 2.0);
+    final textScale = MediaQuery.textScalerOf(context)
+        .scale(1.0)
+        .clamp(1.0, 2.0);
+    final maxCellWidth = 300.0 * textScale;
+    final colWidths = MarkdownFolioView._resolveTableColumnWidths(
+      block,
+      headerStyle: headerStyle,
+      cellStyle: cellStyle,
+      textScale: textScale,
+      maxCellWidth: maxCellWidth,
+      textDirection: Directionality.of(context),
+    );
+    final readingWidth = theme.typography.readingWidthPx.clamp(
+      BistreSpacing.readingWidthMin,
+      BistreSpacing.readingWidthMax,
+    );
+    final minTableWidth = isPhoneWidth(context)
+        ? 0.0
+        : (readingWidth - 2 * BistreSpacing.s24);
+    var totalWidth = 0.0;
+    for (final w in colWidths) {
+      totalWidth += w;
+    }
+    final equalShare = totalWidth < minTableWidth
+        ? minTableWidth / colCount
+        : 0.0;
+    final columnWidths = <int, TableColumnWidth>{
+      for (var col = 0; col < colCount; col++)
+        col: FixedColumnWidth(
+          colWidths[col] < equalShare ? equalShare : colWidths[col],
+        ),
+    };
     final cardBg = theme.isDark ? theme.bgCanvas : theme.bgElevated;
     final altRowDec = BoxDecoration(
       color: theme.bgSurface.withValues(alpha: 0.25),
@@ -730,55 +847,54 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
           ),
         ),
         const FolioDivider(),
-        LayoutBuilder(
-          builder: (_, c) => FocusableHorizontalScroller(
-            fadeColor: cardBg,
-            borderRadius: BistreRadius.card,
-            child: Table(
-              defaultColumnWidth: const IntrinsicColumnWidth(flex: 1.0),
-              border: TableBorder(
-                horizontalInside: BorderSide(
-                  color: theme.borderHairline.withValues(alpha: 0.72),
-                ),
+        FocusableHorizontalScroller(
+          fadeColor: cardBg,
+          borderRadius: BistreRadius.card,
+          child: Table(
+            columnWidths: columnWidths,
+            defaultColumnWidth: FixedColumnWidth(120.0 * textScale),
+            border: TableBorder(
+              horizontalInside: BorderSide(
+                color: theme.borderHairline.withValues(alpha: 0.72),
               ),
-              children: [
+            ),
+            children: [
+              TableRow(
+                decoration: BoxDecoration(
+                  color: theme.bgSurface.withValues(alpha: 0.60),
+                ),
+                children: [
+                  for (var col = 0; col < colCount; col++)
+                    Semantics(
+                      header: true,
+                      child: cellWidget(block.header[col], headerStyle, col),
+                    ),
+                ],
+              ),
+              for (var r = 0; r < block.rows.length; r++)
                 TableRow(
-                  decoration: BoxDecoration(
-                    color: theme.bgSurface.withValues(alpha: 0.60),
-                  ),
+                  decoration: r.isOdd ? altRowDec : null,
                   children: [
                     for (var col = 0; col < colCount; col++)
                       Semantics(
-                        header: true,
-                        child: cellWidget(block.header[col], headerStyle, col),
+                        container: true,
+                        label: block.header[col].plain.isEmpty
+                            ? null
+                            : block.header[col].plain,
+                        child: cellWidget(
+                          col < block.rows[r].length
+                              ? block.rows[r][col]
+                              : const DisplayTableCell(
+                                  runs: <DisplayRun>[],
+                                  plain: '',
+                                ),
+                          cellStyle,
+                          col,
+                        ),
                       ),
                   ],
                 ),
-                for (var r = 0; r < block.rows.length; r++)
-                  TableRow(
-                    decoration: r.isOdd ? altRowDec : null,
-                    children: [
-                      for (var col = 0; col < colCount; col++)
-                        Semantics(
-                          container: true,
-                          label: block.header[col].plain.isEmpty
-                              ? null
-                              : block.header[col].plain,
-                          child: cellWidget(
-                            col < block.rows[r].length
-                                ? block.rows[r][col]
-                                : const DisplayTableCell(
-                                    runs: <DisplayRun>[],
-                                    plain: '',
-                                  ),
-                            cellStyle,
-                            col,
-                          ),
-                        ),
-                    ],
-                  ),
-              ],
-            ).constrain(minWidth: c.hasBoundedWidth ? c.maxWidth : 0.0),
+            ],
           ),
         ),
       ],

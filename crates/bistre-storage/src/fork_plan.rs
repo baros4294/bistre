@@ -70,45 +70,55 @@ fn collect_reachable_dag_subgraph(
 ) -> BistreResult<(NodeId, Vec<DagNode>)> {
     let leaf_node_id = NodeId::parse(leaf_id).map_err(|_| crate::durability::not_found())?;
     let all_vec = crate::dag::list_dag_nodes_on(snap, thread_id, None)?;
-    let mut all_nodes: HashMap<NodeId, (usize, DagNode)> = HashMap::with_capacity(all_vec.len());
-    for (ord, node) in all_vec.into_iter().enumerate() {
-        all_nodes.insert(node.id, (ord, node));
+    let mut index_by_id: HashMap<NodeId, usize> = HashMap::with_capacity(all_vec.len());
+    for (idx, node) in all_vec.iter().enumerate() {
+        index_by_id.insert(node.id, idx);
     }
-    let mut reachable: HashMap<NodeId, (usize, DagNode)> = HashMap::new();
-    let mut stack = vec![leaf_node_id];
-    while let Some(id) = stack.pop() {
-        if reachable.contains_key(&id) {
-            continue;
-        }
-        let Some((ord, node)) = all_nodes.remove(&id) else {
+    let Some(&leaf_idx) = index_by_id.get(&leaf_node_id) else {
+        return Err(crate::durability::not_found());
+    };
+    let mut visited = vec![false; all_vec.len()];
+    let mut stack = vec![leaf_idx];
+    let mut reachable_count = 0_usize;
+    while let Some(idx) = stack.pop() {
+        let Some(slot) = visited.get_mut(idx) else {
             continue;
         };
-        for &p in &node.parents {
-            stack.push(p);
+        if *slot {
+            continue;
+        }
+        *slot = true;
+        reachable_count += 1;
+        let Some(node) = all_vec.get(idx) else {
+            continue;
+        };
+        for p in &node.parents {
+            if let Some(&p_idx) = index_by_id.get(p) {
+                stack.push(p_idx);
+            }
         }
         if let NodePayload::BranchFold {
             folded_branch_head, ..
         } = node.payload
+            && let Some(&f_idx) = index_by_id.get(&folded_branch_head)
         {
-            stack.push(folded_branch_head);
+            stack.push(f_idx);
         }
-        reachable.insert(id, (ord, node));
     }
-    if !reachable.contains_key(&leaf_node_id) {
-        return Err(crate::durability::not_found());
+    let mut ordered = Vec::with_capacity(reachable_count);
+    for (keep, node) in visited.into_iter().zip(all_vec) {
+        if keep {
+            ordered.push(node);
+        }
     }
-    Ok((leaf_node_id, toposort_reachable_nodes(reachable)?))
+    Ok((leaf_node_id, toposort_reachable_nodes(ordered)?))
 }
 
-fn toposort_reachable_nodes(
-    mut reachable: HashMap<NodeId, (usize, DagNode)>,
-) -> BistreResult<Vec<DagNode>> {
-    let mut items: Vec<(usize, DagNode)> = reachable.drain().map(|(_, v)| v).collect();
-    items.sort_unstable_by_key(|(ord, _)| *ord);
-    // Fast path: rows in `rowid ASC` order are already topologically sorted for normal DAGs.
+fn toposort_reachable_nodes(items: Vec<DagNode>) -> BistreResult<Vec<DagNode>> {
+    // Fast path: rows in `created_at_ms ASC, rowid ASC` order are already topologically sorted for normal DAGs.
     let mut seen: HashSet<NodeId> = HashSet::with_capacity(items.len());
     let mut already_sorted = true;
-    for (_, node) in &items {
+    for node in &items {
         let deps_ready = node.parents.iter().all(|p| seen.contains(p))
             && match node.payload {
                 NodePayload::BranchFold {
@@ -123,10 +133,10 @@ fn toposort_reachable_nodes(
         seen.insert(node.id);
     }
     if already_sorted {
-        return Ok(items.into_iter().map(|(_, n)| n).collect());
+        return Ok(items);
     }
     let mut by_id: HashMap<String, DagNode> = HashMap::with_capacity(items.len());
-    for (_, node) in items {
+    for node in items {
         by_id.insert(node.id.to_hex().as_str().to_owned(), node);
     }
     let id_strings: Vec<String> = by_id.keys().cloned().collect();
