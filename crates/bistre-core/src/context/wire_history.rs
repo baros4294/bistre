@@ -377,15 +377,47 @@ fn encode_tool_media_output(
     Value::Array(parts)
 }
 
-fn append_anthropic_text_block(msg: &mut Value, text: &str) {
-    let Some(content) = msg.get_mut("content") else {
+fn anthropic_content_blocks(content: Value) -> Vec<Value> {
+    match content {
+        Value::Array(arr) => arr,
+        Value::String(s) if s.is_empty() => Vec::new(),
+        Value::String(s) => vec![json!({ "type": "text", "text": s })],
+        other => vec![other],
+    }
+}
+
+fn push_anthropic_message(out: &mut Vec<Value>, mut msg: Value) {
+    let role = msg.get("role").and_then(Value::as_str);
+    let same_role = role.is_some()
+        && out
+            .last()
+            .and_then(|p| p.get("role"))
+            .and_then(Value::as_str)
+            == role;
+    if !same_role {
+        out.push(msg);
+        return;
+    }
+    let is_assistant = role == Some("assistant");
+    let Some(next_content) = msg.as_object_mut().and_then(|o| o.remove("content")) else {
         return;
     };
-    let block = json!({ "type": "text", "text": text });
-    if let Some(arr) = content.as_array_mut() {
-        arr.push(block);
-    } else if let Some(prev_text) = content.as_str() {
-        *content = Value::Array(vec![json!({ "type": "text", "text": prev_text }), block]);
+    let mut next_blocks = anthropic_content_blocks(next_content);
+    if is_assistant {
+        next_blocks.retain(|b| {
+            !matches!(
+                b.get("type").and_then(Value::as_str),
+                Some("thinking" | "redacted_thinking")
+            )
+        });
+    }
+    if next_blocks.is_empty() {
+        return;
+    }
+    if let Some(prev_content) = out.last_mut().and_then(|p| p.get_mut("content")) {
+        let mut merged = anthropic_content_blocks(prev_content.take());
+        merged.extend(next_blocks);
+        *prev_content = Value::Array(merged);
     }
 }
 
@@ -454,31 +486,30 @@ pub(crate) fn build_anthropic_messages_with_opts<S: std::hash::BuildHasher>(
     while let Some(node) = history.get(i) {
         match node.role {
             NodeRole::System if crate::replay_policy::is_branch_fold_record(node) => {
-                out.push(json!({
-                    "role": "user",
-                    "content": [{ "type": "text", "text": node.content }],
-                }));
+                push_anthropic_message(
+                    &mut out,
+                    json!({
+                        "role": "user",
+                        "content": [{ "type": "text", "text": node.content }],
+                    }),
+                );
                 i += 1;
             }
             NodeRole::System | NodeRole::Unknown => {
                 i += 1;
             }
             NodeRole::User => {
-                if crate::turn_context::is_ephemeral_trailing_context(node)
-                    && let Some(prev) = out.last_mut()
-                    && prev.get("role").and_then(Value::as_str) == Some("user")
-                {
-                    append_anthropic_text_block(prev, &node.content);
-                } else {
-                    out.push(user_message_with_parts(
+                push_anthropic_message(
+                    &mut out,
+                    user_message_with_parts(
                         node,
                         &prep.retained_images,
                         reads,
                         data_dir,
                         "text",
                         |dir, atts| encode_anthropic_attachments_with_refs(dir, remote_refs, atts),
-                    ));
-                }
+                    ),
+                );
                 i += 1;
             }
             NodeRole::Assistant => {
@@ -521,7 +552,10 @@ pub(crate) fn build_anthropic_messages_with_opts<S: std::hash::BuildHasher>(
                     Vec::new()
                 };
                 if blocks.is_empty() && active_calls.is_empty() {
-                    out.push(json!({ "role": "assistant", "content": text }));
+                    push_anthropic_message(
+                        &mut out,
+                        json!({ "role": "assistant", "content": text }),
+                    );
                 } else {
                     if !text.is_empty() {
                         blocks.push(json!({ "type": "text", "text": text }));
@@ -530,7 +564,10 @@ pub(crate) fn build_anthropic_messages_with_opts<S: std::hash::BuildHasher>(
                         blocks.push(json!({ "type": "tool_use", "id": wire_id, "name": call.name, "input": replay_tool_input(&call.arguments_json) }));
                     }
                     if !blocks.is_empty() {
-                        out.push(json!({ "role": "assistant", "content": blocks }));
+                        push_anthropic_message(
+                            &mut out,
+                            json!({ "role": "assistant", "content": blocks }),
+                        );
                     }
                 }
                 i += 1;
@@ -545,7 +582,7 @@ pub(crate) fn build_anthropic_messages_with_opts<S: std::hash::BuildHasher>(
                     has_tools,
                 );
                 if let Some(val) = msg {
-                    out.push(val);
+                    push_anthropic_message(&mut out, val);
                 }
                 i = next_i;
             }

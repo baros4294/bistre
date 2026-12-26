@@ -95,7 +95,7 @@ pub struct PostDispatchCommit<'a> {
     clippy::too_many_arguments,
     reason = "Builds one structured paired NodeRole::Tool metadata payload with optional diff/checkpoint/media fields."
 )]
-fn build_tool_result_meta(
+pub(crate) fn build_tool_result_meta(
     run_id: &str,
     call: &StoredToolCall,
     risk_tier: ToolRiskTier,

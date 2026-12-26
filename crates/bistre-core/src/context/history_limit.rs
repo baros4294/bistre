@@ -47,11 +47,15 @@ pub(crate) fn apply(history: Vec<NodeRecord>, limit: Option<usize>) -> Vec<NodeR
             break;
         }
     }
-    let Some(cut) = cut.filter(|c| *c > 0) else {
+    let has_leading_fold = history
+        .first()
+        .is_some_and(crate::replay_policy::is_branch_fold_record);
+    let drain_start = usize::from(has_leading_fold);
+    let Some(cut) = cut.filter(|c| *c > drain_start) else {
         return history;
     };
     let mut kept = history;
-    kept.drain(0..cut);
+    kept.drain(drain_start..cut);
     kept
 }
 
@@ -108,5 +112,24 @@ mod tests {
             node("a2", NodeRole::Assistant),
         ];
         assert_eq!(ids(&apply(history, Some(1))), ["u1", "a1", "t1", "a2"]);
+    }
+
+    #[test]
+    fn leading_branch_fold_summary_is_preserved() {
+        let mut fold = node("fold0", NodeRole::System);
+        fold.provider_meta_json = Some(r#"{"branch_fold":true}"#.to_owned());
+        let history = vec![
+            fold,
+            node("u1", NodeRole::User),
+            node("a1", NodeRole::Assistant),
+            node("u2", NodeRole::User),
+            node("a2", NodeRole::Assistant),
+            node("u3", NodeRole::User),
+        ];
+        assert_eq!(
+            ids(&apply(history.clone(), Some(50))),
+            ["fold0", "u1", "a1", "u2", "a2", "u3"]
+        );
+        assert_eq!(ids(&apply(history, Some(2))), ["fold0", "u3"]);
     }
 }

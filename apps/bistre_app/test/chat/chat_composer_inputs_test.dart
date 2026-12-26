@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:bistre_app/app/shell_notifiers.dart';
@@ -91,7 +92,7 @@ void main() {
           iconButtonByLabel(s.t(L10nKey.composerToolsShow)),
         );
         final trailing = t.getRect(
-          BistreDesktopHost.canDictate
+          BistreDesktopHost.canDictateOrCaptureMic
               ? iconButtonByLabel(s.t(L10nKey.composerVoiceDictate))
               : find.byType(ComposerCircleAction),
         );
@@ -687,6 +688,186 @@ void main() {
     expect(promptMatchesQuery(sample, 'latency'), isTrue);
     expect(promptMatchesQuery(sample, 'python'), isFalse);
   });
+
+  testWidgets(
+    'mid-run attachment-only Queue and Steer Now work across desktop and phone',
+    (t) async {
+      for (final layout in const [ShellLayout.desktop, ShellLayout.phone]) {
+        final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+        final queue = <EngineSteeringMessage>[];
+        gw.on<EngineSteeringMessage>('enqueueSteering', (c) {
+          final atts =
+              c.named['attachments'] as List<EngineAttachmentInput>? ??
+              const <EngineAttachmentInput>[];
+          final payload = jsonEncode([
+            for (final a in atts)
+              {
+                'name': a.name,
+                'mime_type': a.mimeType,
+                'size_bytes': 12,
+                'blob_rel_path': 'attachments/${a.name}',
+              },
+          ]);
+          final msg = EngineSteeringMessage(
+            id: 'st-${++gw.clock}',
+            threadId: c.named['threadId']! as String,
+            content: c.named['content']! as String,
+            attachmentsJson: payload,
+            status: 'pending',
+            lane: c.named['lane'] as String? ?? 'steer',
+            createdAtMs: gw.clock,
+          );
+          queue.add(msg);
+          return msg;
+        });
+        gw.on<List<EngineSteeringMessage>>(
+          'listPendingSteering',
+          (c) => queue.where((m) => m.threadId == c.arg(0)).toList(),
+        );
+        gw.on<EngineSteeringMessage?>('takeSteeringMessage', (c) {
+          final sid = c.named['steeringId'] as String?;
+          final i = sid != null
+              ? queue.indexWhere((m) => m.id == sid)
+              : queue.length - 1;
+          return i < 0 ? null : queue.removeAt(i);
+        });
+        await withShell(t, gw: gw, layout: layout, (s) async {
+          final ctrl = s.controller;
+          final tid = ctrl.activeThread!.id;
+          gw.emit(RunStartedEvent(threadId: tid, nodeId: 'a-live'));
+          await t.pump(const Duration(milliseconds: 50));
+          ctrl.addAttachment(
+            const ComposerAttachment(
+              id: 'att-1',
+              name: 'crash.log',
+              mimeType: 'text/plain',
+              path: '/tmp/crash.log',
+            ),
+          );
+          await t.pump(const Duration(milliseconds: 50));
+          final queueKey = layout == ShellLayout.desktop
+              ? const ValueKey('composer_queue')
+              : const ValueKey('composer_queue_phone');
+          await t.tap(find.byKey(queueKey));
+          await t.pump(const Duration(milliseconds: 50));
+          final call = gw.callsTo('enqueueSteering').last;
+          expect(call.named['lane'], 'follow_up');
+          expect(call.named['content'], '');
+          expect(
+            (call.named['attachments'] as List<EngineAttachmentInput>)
+                .single
+                .name,
+            'crash.log',
+          );
+          expect(ctrl.attachments, isEmpty);
+          expect(find.text('crash.log'), findsOneWidget);
+
+          final queuedId = ctrl.pendingSteering.single.id;
+          await t.tap(find.byKey(ValueKey('steering_edit_$queuedId')));
+          await t.pump(const Duration(milliseconds: 50));
+          expect(ctrl.pendingSteering, isEmpty);
+          expect(ctrl.attachments.single.name, 'crash.log');
+        });
+      }
+    },
+  );
+
+  testWidgets(
+    'mid-run steering packages quote, inline ref, and @ mentions then clears state',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final queue = <EngineSteeringMessage>[];
+      gw.on<EngineResolveContextResponse>(
+        'resolveContextMentions',
+        (_) => const EngineResolveContextResponse(
+          items: [
+            EngineResolvedContextItem(
+              kind: 'file',
+              target: 'lib/app.dart',
+              label: 'lib/app.dart',
+              content: 'void main() {}',
+            ),
+            EngineResolvedContextItem(
+              kind: 'file',
+              target: 'missing.dart',
+              label: 'missing.dart',
+              content: '',
+              ok: false,
+              errorDetail: 'not found',
+            ),
+          ],
+        ),
+      );
+      gw.on<EngineSteeringMessage>('enqueueSteering', (c) {
+        final ctx =
+            c.named['contextItems'] as List<EngineResolvedContextItem>? ??
+            const <EngineResolvedContextItem>[];
+        final msg = EngineSteeringMessage(
+          id: 'st-${++gw.clock}',
+          threadId: c.named['threadId']! as String,
+          content: c.named['content']! as String,
+          attachmentsJson: jsonEncode({
+            'context_attachments': [for (final i in ctx) i.toJson()],
+          }),
+          status: 'pending',
+          lane: c.named['lane'] as String? ?? 'steer',
+          createdAtMs: gw.clock,
+        );
+        queue.add(msg);
+        return msg;
+      });
+      gw.on<List<EngineSteeringMessage>>(
+        'listPendingSteering',
+        (c) => queue.where((m) => m.threadId == c.arg(0)).toList(),
+      );
+      await withShell(t, gw: gw, (s) async {
+        final ctrl = s.controller;
+        final tid = ctrl.activeThread!.id;
+        gw.emit(RunStartedEvent(threadId: tid, nodeId: 'a-live'));
+        await t.pump(const Duration(milliseconds: 50));
+        ctrl.threadStore.quotedExcerpt = 'Earlier answer line';
+        ctrl.addAttachment(
+          const ComposerAttachment(
+            id: 'ref-1',
+            name: 'lib/app.dart:1-3',
+            mimeType: 'text/plain',
+            path: '',
+            inlineReference: '@lib/app.dart:1-3',
+          ),
+        );
+        await t.pump(const Duration(milliseconds: 50));
+        await t.enterText(
+          _composerInput(),
+          'Check @file:lib/app.dart and @file:missing.dart',
+        );
+        await t.pump(const Duration(milliseconds: 50));
+        await t.tap(find.byKey(const ValueKey('composer_steer_now')));
+        await t.pump(const Duration(milliseconds: 50));
+
+        final call = gw.callsTo('enqueueSteering').last;
+        final content = call.named['content'] as String;
+        expect(call.named['lane'], 'steer');
+        expect(content, contains('@lib/app.dart:1-3'));
+        expect(content, contains('> Earlier answer line'));
+        expect(
+          content,
+          contains('Check @file:lib/app.dart and @file:missing.dart'),
+        );
+        final ctxItems =
+            call.named['contextItems'] as List<EngineResolvedContextItem>;
+        expect(ctxItems.map((i) => i.target), ['lib/app.dart']);
+        expect(ctrl.quotedExcerpt, isNull);
+        expect(ctrl.attachments, isEmpty);
+        expect(ctrl.lastDiagnosticKey, 'diag.context.mention_failed');
+        expect(
+          find.byKey(
+            ValueKey('steering_ctx_${ctrl.pendingSteering.single.id}'),
+          ),
+          findsOneWidget,
+        );
+      });
+    },
+  );
 
   registerPlanModeTests();
   registerPromptLibraryGuardsTests();

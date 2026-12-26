@@ -1739,3 +1739,62 @@ fn dead_settings_field_guard_flags_unused_and_allows_prod_rust_or_dart_refs() ->
     assert!(hit.message.contains("`deadLegacyField`"));
     Ok(())
 }
+
+#[test]
+fn text_checks_bans_vague_approximation_phrasing_and_em_dashes_in_docs() {
+    let spaced = ["good", " ", "enough"].concat();
+    let hyphenated = ["Good", "-", "Enough"].concat();
+    let upper_hyphen = ["GOOD", "-", "ENOUGH"].concat();
+    let unicode_hyphen = ["good", "\u{2011}", "enough"].concat();
+    let wrapped = ["good", "\n", "enough"].concat();
+    let em = '\u{2014}';
+
+    let doc = format!(
+        "Clean prose: dark enough, goodness enough, good and exact enough.\n\
+         Reject {spaced} heuristics.\n\
+         Avoid {hyphenated} defaults and {upper_hyphen} fallbacks.\n\
+         No {unicode_hyphen} shortcuts.\n\
+         Avoid {wrapped} across lines.\n\
+         Never use em dashes {em} in docs.\n"
+    );
+
+    for path in [
+        "SOUL.md",
+        "AGENTS.md",
+        "README.md",
+        "CONTRIBUTING.md",
+        "docs/ARCHITECTURE.md",
+        ".agents/skills/plan/SKILL.md",
+    ] {
+        let mut findings = Vec::new();
+        crate::text_checks::scan_text_file(path, &doc, &mut findings);
+        let phrase_lines: Vec<usize> = findings
+            .iter()
+            .filter(|f| f.rule == "no-buzzword-phrasing")
+            .map(|f| f.line)
+            .collect();
+        assert_eq!(
+            phrase_lines,
+            vec![2, 3, 3, 4, 5],
+            "unexpected no-buzzword-phrasing lines in {path}: {findings:?}"
+        );
+        assert!(
+            findings
+                .iter()
+                .any(|f| f.rule == "no-em-dash" && f.line == 7),
+            "expected no-em-dash on line 7 in {path}: {findings:?}"
+        );
+    }
+
+    let mut self_findings = Vec::new();
+    crate::text_checks::scan_text_file(
+        "tools/bistre-tool/src/text_checks.rs",
+        &doc,
+        &mut self_findings,
+    );
+    crate::text_checks::scan_text_file("tools/bistre-tool/src/tests.rs", &doc, &mut self_findings);
+    assert!(
+        self_findings.is_empty(),
+        "self files must not self-trigger: {self_findings:?}"
+    );
+}

@@ -220,7 +220,7 @@ fn scoped_search_enforces_thread_workspace_errors() -> TestResult {
         "zephyr",
         &ScopedHistoryQuery {
             thread_id: &t_a.id,
-            workspace_root: None,
+            workspace_id: None,
             allow_cross_thread: false,
         },
         10,
@@ -237,7 +237,7 @@ fn scoped_search_enforces_thread_workspace_errors() -> TestResult {
         "zephyr",
         &ScopedHistoryQuery {
             thread_id: &t_a.id,
-            workspace_root: None,
+            workspace_id: None,
             allow_cross_thread: false,
         },
         10,
@@ -261,7 +261,7 @@ fn scoped_search_enforces_thread_workspace_errors() -> TestResult {
                 "zephyr",
                 &ScopedHistoryQuery {
                     thread_id: &t_a.id,
-                    workspace_root: None,
+                    workspace_id: None,
                     allow_cross_thread: false,
                 },
                 10,
@@ -328,7 +328,7 @@ fn scoped_search_corrupt_vtab_respects_scope() -> TestResult {
         "quasar_beacon",
         &ScopedHistoryQuery {
             thread_id: &t_a.id,
-            workspace_root: None,
+            workspace_id: None,
             allow_cross_thread: false,
         },
         10,

@@ -18,7 +18,7 @@ impl InProcessEngine {
         self.list_run_steps(run_id: String) -> Vec<RunStepRecord> => off_worker(&self.storage, move |s| s.list_run_steps(&run_id)).await;
         self.list_pending_steering(thread_id: String) -> Vec<SteeringMessage> => self.storage.list_pending_steering(&thread_id);
         self.delete_steering(steering_id: String) -> () => self.storage.delete_steering_message(steering_id);
-        self.enqueue_steering(thread_id: String, content: String, lane: SteeringLane) -> SteeringMessage => { let run_id = self.storage.list_agent_runs(Some(&thread_id), true, 1)?.into_iter().next().map(|r| r.id); let msg = self.storage.enqueue_steering_message(thread_id.clone(), run_id, &content, "[]".to_owned(), lane)?; self.emit_steering_queue_changed(&thread_id, lane == SteeringLane::Steer)?; Ok(msg) };
+        self.enqueue_steering(thread_id: String, content: String, lane: SteeringLane, attachments: Vec<crate::AttachmentInput>, context_items: Vec<bistre_protocol::ResolvedContextItem>) -> SteeringMessage => self.enqueue_steering_inner(&thread_id, &content, lane, &attachments, &context_items);
         self.promote_steering(steering_id: String) -> Option<SteeringMessage> => { let p = self.storage.promote_steering_lane(steering_id, SteeringLane::Steer)?; if let Some(ref m) = p { self.emit_steering_queue_changed(&m.thread_id, true)?; } Ok(p) };
         self.take_steering_message(thread_id: String, steering_id: Option<String>) -> Option<SteeringMessage> => { let p = self.storage.take_pending_steering_message(thread_id.clone(), steering_id)?; if p.is_some() { self.emit_steering_queue_changed(&thread_id, false)?; } Ok(p) };
         self.power_guard_status() -> PowerGuardStatus => Ok(self.power.status());
@@ -63,12 +63,16 @@ impl InProcessEngine {
         self.discover_mcp_server(server: mcp::McpServerConfig) -> mcp::McpDiscoveryReport => { let r = mcp::discover_mcp_server_with_vault(&self.mcp_http, &server, &self.vault).await?; let sb = self.load_mcp_bearer(&server.id); let eff = crate::mcp_refresh::effective_bearer_token(&self.vault, &server.id, sb.as_deref()); crate::mcp_refresh::store_tools(&self.storage, &server.id, &r.tools, utc_now_unix_ms(), &crate::mcp_refresh::auth_context(eff.as_deref())); Ok(r) };
         self.set_kv_meta(key: String, value: String) -> () => { self.revoke_approvals_for_key(&key); let v = if key == "agent.mcp_servers" { mcp::mcp_engine::prepare_mcp_servers_kv_write(&self.storage, &self.vault, &self.mcp_http, value)? } else { value }; let tray = matches!(key.as_str(), "settings.ui_prefs" | "settings.tray_labels"); self.storage.set_kv_meta(key, v)?; if tray { self.tray_config_changed.notify_waiters(); } Ok(()) };
         self.shutdown() -> () => self.shutdown_inner().await;
-        self.notify_power_event(event: SystemPowerEvent) -> u32 => { let (power, storage, events_tx) = (std::sync::Arc::clone(&self.power), std::sync::Arc::clone(&self.storage), self.events_tx.clone()); let actions = crate::off_worker::blocking(move || reconcile_power_event_parts(&power, &storage, &events_tx, event)).await?; Ok(self.finish_power_reconcile(&actions)) };
+        self.notify_power_event(event: SystemPowerEvent) -> u32 => self.notify_power_event_inner(event).await;
         self.context_breakdown(thread_id: String, leaf_node_id: String, draft: String) -> crate::ContextBreakdown => self.context_breakdown_inner(thread_id, leaf_node_id, draft).await;
         self.prune_thread_context(thread_id: String, keep_recent_turns: u32, target_tokens: Option<u64>) -> crate::PruneThreadContextResult => { let prices = self.pricing.snapshot(); let dir = self.data_dir.clone(); off_worker(&self.storage, move |s| { let rates = |m: &str| prices.lookup(&crate::registry::CatalogScope::ANY, m); crate::context_prune::prune_thread_context(s, Some(&dir), &thread_id, keep_recent_turns, target_tokens, &rates) }).await };
     }
 
-    fn emit_steering_queue_changed(&self, thread_id: &str, wake: bool) -> BistreResult<()> {
+    pub(crate) fn emit_steering_queue_changed(
+        &self,
+        thread_id: &str,
+        wake: bool,
+    ) -> BistreResult<()> {
         let pending_count =
             u32::try_from(self.storage.list_pending_steering(thread_id)?.len()).unwrap_or(u32::MAX);
         emit_logged(
@@ -86,12 +90,147 @@ impl InProcessEngine {
         Ok(())
     }
 
+    async fn notify_power_event_inner(&self, event: SystemPowerEvent) -> BistreResult<u32> {
+        if matches!(
+            event,
+            SystemPowerEvent::WillSuspend | SystemPowerEvent::OsTimeoutImminent
+        ) {
+            self.quiesce_workers_for_suspend_async().await;
+        }
+        let (power, storage, events_tx) = (
+            std::sync::Arc::clone(&self.power),
+            std::sync::Arc::clone(&self.storage),
+            self.events_tx.clone(),
+        );
+        let live_threads = self.live_worker_threads();
+        let actions = crate::off_worker::blocking(move || {
+            reconcile_power_event_parts(&power, &storage, &events_tx, event, &live_threads)
+        })
+        .await?;
+        Ok(self.finish_power_reconcile(&actions))
+    }
+
     /// Reconciles durable runs and publishes `PowerStatusChanged` without re-broadcasting to
     /// `PowerCoordinator::subscribe()` so OS watcher tasks never feed back into themselves.
     pub fn reconcile_power_event(&self, event: SystemPowerEvent) -> BistreResult<u32> {
-        let actions =
-            reconcile_power_event_parts(&self.power, &self.storage, &self.events_tx, event)?;
+        if matches!(
+            event,
+            SystemPowerEvent::WillSuspend | SystemPowerEvent::OsTimeoutImminent
+        ) {
+            self.quiesce_workers_for_suspend_sync();
+        }
+        let live_threads = self.live_worker_threads();
+        let actions = reconcile_power_event_parts(
+            &self.power,
+            &self.storage,
+            &self.events_tx,
+            event,
+            &live_threads,
+        )?;
         Ok(self.finish_power_reconcile(&actions))
+    }
+
+    fn live_worker_threads(&self) -> std::collections::HashSet<String> {
+        lock_or_recover(&self.cancellations, "cancellations")
+            .keys()
+            .cloned()
+            .collect()
+    }
+
+    fn suspendable_live_threads(&self) -> Vec<String> {
+        let live = self.live_worker_threads();
+        if live.is_empty() {
+            return Vec::new();
+        }
+        let now_ms = utc_now_unix_ms();
+        match self.storage.list_agent_runs(None, true, 100) {
+            Ok(runs) => runs
+                .into_iter()
+                .filter(|run| {
+                    live.contains(&run.thread_id)
+                        && (run.status == bistre_protocol::RunStatus::Running
+                            || (run.status == bistre_protocol::RunStatus::BackoffWait
+                                && run.retry_after_ms.is_none_or(|t| t <= now_ms)))
+                })
+                .map(|run| run.thread_id)
+                .collect(),
+            Err(_) => live.into_iter().collect(),
+        }
+    }
+
+    fn signal_suspend_workers(
+        &self,
+        threads: &[String],
+    ) -> Vec<tokio::sync::watch::Receiver<bool>> {
+        if threads.is_empty() {
+            return Vec::new();
+        }
+        let cancels = lock_or_recover(&self.cancellations, "cancellations");
+        for tid in threads {
+            if let Some(flag) = cancels.get(tid) {
+                crate::providers::trigger_cancel(flag);
+            }
+        }
+        drop(cancels);
+        let wakers = lock_or_recover(&self.wakers, "wakers");
+        for tid in threads {
+            if let Some(wake) = wakers.get(tid) {
+                wake.notify_one();
+            }
+        }
+        drop(wakers);
+        let done_map = lock_or_recover(&self.run_done, "run_done");
+        threads
+            .iter()
+            .filter_map(|tid| done_map.get(tid).cloned())
+            .filter(|done| !*done.borrow())
+            .collect()
+    }
+
+    async fn quiesce_workers_for_suspend_async(&self) {
+        let threads = self.suspendable_live_threads();
+        let waiters = self.signal_suspend_workers(&threads);
+        if waiters.is_empty() {
+            return;
+        }
+        let deadline = tokio::time::Instant::now() + SUSPEND_QUIESCE_TIMEOUT;
+        for mut done in waiters {
+            if tokio::time::timeout_at(deadline, done.wait_for(|d| *d))
+                .await
+                .is_err()
+            {
+                tracing::warn!("live run worker did not quiesce before suspend grace elapsed");
+                break;
+            }
+        }
+    }
+
+    fn quiesce_workers_for_suspend_sync(&self) {
+        let threads = self.suspendable_live_threads();
+        let waiters = self.signal_suspend_workers(&threads);
+        if waiters.is_empty() {
+            return;
+        }
+        if let Ok(handle) = tokio::runtime::Handle::try_current()
+            && handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread
+        {
+            tokio::task::block_in_place(|| {
+                handle.block_on(async {
+                    let deadline = tokio::time::Instant::now() + SUSPEND_QUIESCE_TIMEOUT;
+                    for mut done in waiters {
+                        if tokio::time::timeout_at(deadline, done.wait_for(|d| *d))
+                            .await
+                            .is_err()
+                        {
+                            tracing::warn!(
+                                "live run worker did not quiesce before suspend grace elapsed"
+                            );
+                            break;
+                        }
+                    }
+                });
+            });
+        }
     }
 
     fn finish_power_reconcile(&self, actions: &[agent::RecoveryAction]) -> u32 {
@@ -165,7 +304,24 @@ impl InProcessEngine {
             unattended_policy: origin.policy,
             worktree_path: origin.sandbox.map(|p| p.display().to_string()),
         })?;
-        self.spawn_run_worker_with_permit(turn, durable_run, parent_user_node_id, permit)
+        let mut run_guard = PendingRunRollbackGuard {
+            storage: &self.storage,
+            events_tx: &self.events_tx,
+            run_id: durable_run.id.clone(),
+            thread_id: turn.thread.id.clone(),
+            error_key: None,
+            armed: true,
+        };
+        match self.spawn_run_worker_with_permit(turn, durable_run, parent_user_node_id, permit) {
+            Ok(pending_id) => {
+                run_guard.disarm();
+                Ok(pending_id)
+            }
+            Err(err) => {
+                run_guard.error_key = Some(err.key.as_key().to_owned());
+                Err(err)
+            }
+        }
     }
 
     pub(crate) fn resume_auto_resumed_run(&self, run_id: &str, thread_id: &str) {
@@ -247,7 +403,10 @@ impl InProcessEngine {
     }
 }
 
-fn resolve_latest_branch_node(nodes: &[NodeRecord], root_id: Option<&str>) -> Option<String> {
+pub(crate) fn resolve_latest_branch_node(
+    nodes: &[NodeRecord],
+    root_id: Option<&str>,
+) -> Option<String> {
     let Some(root) = root_id else {
         return nodes.last().map(|n| n.id.clone());
     };
@@ -293,16 +452,26 @@ fn fail_auto_resume_with(
     }
 }
 
+const SUSPEND_QUIESCE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+
 fn reconcile_power_event_parts(
     power: &crate::PowerCoordinator,
     storage: &bistre_storage::StorageHandle,
     events_tx: &broadcast::Sender<EngineEvent>,
     event: SystemPowerEvent,
+    live_worker_threads: &std::collections::HashSet<String>,
 ) -> BistreResult<Vec<agent::RecoveryAction>> {
     power.record_system_event(event);
     let settings = storage.load_settings()?;
     let spent = storage.sum_wallet_spend_since_micros(utc_day_start_unix_ms())?;
-    agent::handle_power_event(storage, &settings, events_tx, event, spent)
+    agent::handle_power_event(
+        storage,
+        &settings,
+        events_tx,
+        event,
+        spent,
+        live_worker_threads,
+    )
 }
 
 impl InProcessEngine {
@@ -338,14 +507,22 @@ impl InProcessEngine {
             durable_run.id.clone(),
             durable_run.max_steps,
         );
+        let wake = Arc::new(tokio::sync::Notify::new());
         let hydration = crate::run_machine::interpreter::RunMachineHydration::from_run(
             &self.storage,
             &durable_run,
         )?;
-        let (done_tx, cancel_flag, wake, power_lease) =
-            self.register_run_handles(&thread.id, &thread.title, durable_run, &pending_id);
-
         let services = self.stream_services(&wake)?;
+        let (done_tx, cancel_flag, power_lease) =
+            self.register_run_handles(&thread.id, &thread.title, durable_run, &pending_id, &wake);
+        let handle_guard = RunHandleRollbackGuard::new(
+            self,
+            thread.id.clone(),
+            done_tx,
+            cancel_flag,
+            Arc::clone(&wake),
+            power_lease,
+        );
         let (storage, power, wakers) = (
             Arc::clone(&self.storage),
             Arc::clone(&self.power),
@@ -361,6 +538,7 @@ impl InProcessEngine {
         let mut tasks = lock_or_recover(&self.run_tasks, "run_tasks");
         // Reap finished runs so the set stays bounded by the number of live runs.
         while tasks.try_join_next().is_some() {}
+        let (done_tx, cancel_flag, power_lease) = handle_guard.disarm();
         tasks.spawn(async move {
             let permit_guard = maintenance_permit;
             let lease_guard = power_lease;
@@ -421,6 +599,141 @@ fn remove_if_same_arc<T>(
         .is_some_and(|cur| std::sync::Arc::ptr_eq(cur, expected))
     {
         guard.remove(key);
+    }
+}
+
+/// Transitions a newly created `agent_runs` row to `Failed` if worker spawn fails or unwinds.
+struct PendingRunRollbackGuard<'a> {
+    storage: &'a bistre_storage::StorageHandle,
+    events_tx: &'a broadcast::Sender<EngineEvent>,
+    run_id: String,
+    thread_id: String,
+    error_key: Option<String>,
+    armed: bool,
+}
+
+impl PendingRunRollbackGuard<'_> {
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for PendingRunRollbackGuard<'_> {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        let error_key = self
+            .error_key
+            .take()
+            .unwrap_or_else(|| crate::DiagnosticKey::RunInterrupted.as_key().to_owned());
+        if let Err(tx_err) = crate::run_machine::transitions::transition_agent_run_emitting(
+            self.storage,
+            self.events_tx,
+            Some(self.thread_id.clone()),
+            &self.run_id,
+            crate::AgentRunUpdate {
+                status: Some(bistre_protocol::RunStatus::Failed),
+                error_key: Some(Some(error_key)),
+                ..crate::AgentRunUpdate::default()
+            },
+            true,
+        ) {
+            crate::events::warn_err(&tx_err, "failed to roll back unspawned agent_run to Failed");
+        }
+    }
+}
+
+/// Unregisters run handles and decrements `active_runs` if handoff to `tasks.spawn` does not finish.
+struct RunHandleRollbackGuard<'a> {
+    engine: &'a InProcessEngine,
+    thread_id: String,
+    done_tx: Option<tokio::sync::watch::Sender<bool>>,
+    cancel_flag: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    wake: std::sync::Arc<tokio::sync::Notify>,
+    power_lease: Option<crate::power::PowerRunLease>,
+    armed: bool,
+}
+
+impl<'a> RunHandleRollbackGuard<'a> {
+    fn new(
+        engine: &'a InProcessEngine,
+        thread_id: String,
+        done_tx: tokio::sync::watch::Sender<bool>,
+        cancel_flag: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        wake: std::sync::Arc<tokio::sync::Notify>,
+        power_lease: crate::power::PowerRunLease,
+    ) -> Self {
+        Self {
+            engine,
+            thread_id,
+            done_tx: Some(done_tx),
+            cancel_flag: Some(cancel_flag),
+            wake,
+            power_lease: Some(power_lease),
+            armed: true,
+        }
+    }
+
+    fn disarm(
+        mut self,
+    ) -> (
+        tokio::sync::watch::Sender<bool>,
+        std::sync::Arc<std::sync::atomic::AtomicBool>,
+        crate::power::PowerRunLease,
+    ) {
+        self.armed = false;
+        let done_tx = self
+            .done_tx
+            .take()
+            .unwrap_or_else(|| tokio::sync::watch::channel(false).0);
+        let cancel_flag = self
+            .cancel_flag
+            .take()
+            .unwrap_or_else(|| std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)));
+        let power_lease = self.power_lease.take().unwrap_or_else(|| {
+            self.engine
+                .power
+                .acquire_run_lease("disarm_fallback".to_owned())
+        });
+        (done_tx, cancel_flag, power_lease)
+    }
+}
+
+impl Drop for RunHandleRollbackGuard<'_> {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        if let Some(flag) = self.cancel_flag.take() {
+            remove_if_same_arc(
+                &self.engine.cancellations,
+                "cancellations",
+                &self.thread_id,
+                &flag,
+            );
+        }
+        remove_if_same_arc(&self.engine.wakers, "wakers", &self.thread_id, &self.wake);
+        if let Some(done_tx) = self.done_tx.take() {
+            let done_rx = done_tx.subscribe();
+            let mut guard = lock_or_recover(&self.engine.run_done, "run_done");
+            if guard
+                .get(&self.thread_id)
+                .is_some_and(|cur| cur.same_channel(&done_rx))
+            {
+                guard.remove(&self.thread_id);
+            }
+            done_tx.send_replace(true);
+        }
+        self.engine
+            .active_runs
+            .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        drop(self.power_lease.take());
+        let status = self.engine.power.status();
+        emit(
+            &self.engine.events_tx,
+            EngineEvent::PowerStatusChanged { status },
+        );
     }
 }
 
@@ -502,6 +815,111 @@ mod tests {
                 .map_err(|e| e.key),
             Err(bistre_protocol::DiagnosticKey::ToolPathDenied)
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn spawn_stream_rolls_back_setup_error() -> Result<(), Box<dyn std::error::Error>> {
+        let data = tempfile::tempdir()?;
+        let engine =
+            InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+        let provider = engine
+            .create_provider(
+                "Mock".to_owned(),
+                bistre_protocol::ProviderDialect::OpenAi,
+                "http://127.0.0.1:1/v1".to_owned(),
+                "test-chat-model".to_owned(),
+                "openai".to_owned(),
+                String::new(),
+                Some("sk-test".to_owned()),
+            )
+            .await?;
+        let thread = engine.storage.create_thread(
+            None,
+            "spawn-rollback",
+            bistre_protocol::ThreadMode::Act,
+            Some(&provider.id),
+            Some("test-chat-model"),
+        )?;
+        let user_node = engine.storage.append_node(
+            thread.id.clone(),
+            None,
+            bistre_protocol::NodeRole::User,
+            "hello".to_owned(),
+            None,
+        )?;
+        let turn = engine.prepare_thread_turn(&thread.id, (None, None))?;
+        let active_before = engine.active_runs.load(std::sync::atomic::Ordering::SeqCst);
+
+        engine.http.set_fail_get_for_test(true);
+        let err = engine
+            .spawn_prepared_stream(turn, user_node.id, agent::RunApprovalPolicy::INTERACTIVE)
+            .err()
+            .ok_or("expected spawn_prepared_stream failure")?;
+        assert_eq!(
+            engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+            active_before
+        );
+        assert!(lock_or_recover(&engine.cancellations, "cancellations").is_empty());
+        assert!(lock_or_recover(&engine.wakers, "wakers").is_empty());
+        assert!(lock_or_recover(&engine.run_done, "run_done").is_empty());
+        let runs = engine
+            .storage
+            .list_agent_runs(Some(&thread.id), false, 10)?;
+        assert_eq!(runs.len(), 1);
+        let run = runs.first().ok_or("missing agent_runs row")?;
+        assert_eq!(run.status, bistre_protocol::RunStatus::Failed);
+        assert_eq!(run.error_key.as_deref(), Some(err.key.as_key()));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn run_handle_guard_unregisters_on_drop() -> Result<(), Box<dyn std::error::Error>> {
+        let data = tempfile::tempdir()?;
+        let engine =
+            InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+        let thread = engine.storage.create_thread(
+            None,
+            "guard-drop",
+            bistre_protocol::ThreadMode::Act,
+            None,
+            None,
+        )?;
+        let run = engine
+            .storage
+            .create_agent_run(crate::CreateAgentRunParams {
+                thread_id: thread.id.clone(),
+                parent_run_id: None,
+                root_node_id: None,
+                mode: bistre_protocol::ThreadMode::Act,
+                max_steps: 4,
+                unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
+                worktree_path: None,
+            })?;
+        let wake = std::sync::Arc::new(tokio::sync::Notify::new());
+        let (done_tx, cancel_flag, power_lease) =
+            engine.register_run_handles(&thread.id, &thread.title, run, "node-1", &wake);
+        assert_eq!(
+            engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+            1
+        );
+        {
+            let _guard = RunHandleRollbackGuard::new(
+                &engine,
+                thread.id.clone(),
+                done_tx,
+                cancel_flag,
+                std::sync::Arc::clone(&wake),
+                power_lease,
+            );
+        }
+        assert_eq!(
+            engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+            0
+        );
+        assert!(lock_or_recover(&engine.cancellations, "cancellations").is_empty());
+        assert!(lock_or_recover(&engine.wakers, "wakers").is_empty());
+        assert!(lock_or_recover(&engine.run_done, "run_done").is_empty());
         Ok(())
     }
 }
