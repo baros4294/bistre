@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use bistre_crypto::LocalSecretVault;
 use bistre_protocol::BistreResult;
-use reqwest::StatusCode;
-use reqwest::header::HeaderMap;
+use http::StatusCode;
+use http::header::HeaderMap;
 use serde_json::{Value, json};
 
 use super::client::{
@@ -306,7 +306,7 @@ impl<'a> McpSession<'a> {
 
     async fn decode_success_response(
         &self,
-        resp: reqwest::Response,
+        resp: crate::http_clients::HttpResponse,
         req_id: Option<u64>,
         method: &str,
         tool_name: Option<&str>,
@@ -325,7 +325,7 @@ impl<'a> McpSession<'a> {
 
     async fn stream_sse_with_resume(
         &self,
-        mut resp: reqwest::Response,
+        mut resp: crate::http_clients::HttpResponse,
         req_id: Option<u64>,
         method: &str,
         tool_name: Option<&str>,

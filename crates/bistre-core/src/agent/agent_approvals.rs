@@ -152,7 +152,7 @@ fn grant_scope(tool: &str, args: &Value, workspace_root: Option<&Path>) -> Optio
     match tool {
         "web_fetch" => {
             let raw = args.get("url").and_then(Value::as_str)?;
-            let Ok(parsed) = reqwest::Url::parse(raw.trim()) else {
+            let Ok(parsed) = crate::url_parse::Url::parse(raw.trim()) else {
                 return None;
             };
             let host = parsed.host_str()?.to_ascii_lowercase();

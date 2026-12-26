@@ -55,7 +55,7 @@ fn clip(text: &mut String, max: usize) -> bool {
 }
 
 fn scrub_url_for_log(raw: &str) -> String {
-    let Ok(mut parsed) = reqwest::Url::parse(raw) else {
+    let Ok(mut parsed) = crate::url_parse::Url::parse(raw) else {
         return raw.to_owned();
     };
     if (!parsed.username().is_empty() || parsed.password().is_some())

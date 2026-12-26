@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use bistre_protocol::{ProviderDialect, StoredAttachment};
-use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderValue};
+use http::header::{CONTENT_TYPE, HeaderMap, HeaderValue};
 use serde_json::json;
 use uuid::Uuid;
 
