@@ -362,16 +362,25 @@ def _extract_automerge_run_script(workflow_text: str) -> str:
 
 
 def _run_automerge_with_stub_gh(
-    script: str, stitch_token: str, fallback_token: str
-) -> list[dict[str, object]]:
+    script: str,
+    stitch_token: str,
+    fallback_token: str,
+    *,
+    merge_failures: list[tuple[int, str]] | None = None,
+    expect_success: bool = True,
+) -> tuple[subprocess.CompletedProcess[str], list[dict[str, object]]]:
     with tempfile.TemporaryDirectory() as td:
         root = pathlib.Path(td)
         log_path = root / "gh_calls.jsonl"
+        state_path = root / "merge_attempt.txt"
+        failures_json = json.dumps(merge_failures or [])
         stub_gh = root / "gh"
         stub_gh.write_text(
             "#!/usr/bin/env python3\n"
             "import json, os, pathlib, sys\n"
             f"log = pathlib.Path({str(log_path)!r})\n"
+            f"state = pathlib.Path({str(state_path)!r})\n"
+            f"failures = json.loads({failures_json!r})\n"
             "args = sys.argv[1:]\n"
             "with log.open('a', encoding='utf-8') as f:\n"
             "    f.write(json.dumps({\n"
@@ -388,7 +397,14 @@ def _run_automerge_with_stub_gh(
             "        'user': {'login': 'bot'},\n"
             "    }))\n"
             "elif args[:1] == ['api'] and '/check-runs' in args[1]:\n"
-            "    print('1')\n",
+            "    print('1')\n"
+            "elif args[:2] == ['pr', 'merge']:\n"
+            "    idx = int(state.read_text(encoding='utf-8')) if state.exists() else 0\n"
+            "    state.write_text(str(idx + 1), encoding='utf-8')\n"
+            "    if idx < len(failures):\n"
+            "        rc, err = failures[idx]\n"
+            "        sys.stderr.write(err + '\\n')\n"
+            "        sys.exit(rc)\n",
             encoding="utf-8",
         )
         os.chmod(stub_gh, stat.S_IRWXU)
@@ -397,14 +413,18 @@ def _run_automerge_with_stub_gh(
             "PATH": f"{root}{os.pathsep}{os.environ.get('PATH', '')}",
             "STITCH_AUTOMERGE_TOKEN": stitch_token,
             "GITHUB_FALLBACK_TOKEN": fallback_token,
+            "AUTOMERGE_RETRY_SLEEP_SECONDS": "0",
             "REPO": "baros4294/bistre",
             "EVENT_NAME": "workflow_dispatch",
             "INPUT_PR": "42",
             "RUN_SHA": "",
             "RUN_BRANCH": "",
         }
-        subprocess.run(["bash", "-c", script], env=env, check=True, capture_output=True, text=True)
-        return [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
+        proc = subprocess.run(
+            ["bash", "-c", script], env=env, check=expect_success, capture_output=True, text=True
+        )
+        calls = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
+        return proc, calls
 
 
 class AutomergeWorkflowTests(unittest.TestCase):
@@ -412,23 +432,50 @@ class AutomergeWorkflowTests(unittest.TestCase):
         workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
         self.assertIn("STITCH_AUTOMERGE_TOKEN: ${{ secrets.STITCH_AUTOMERGE_TOKEN }}", workflow_text)
         self.assertIn("GITHUB_FALLBACK_TOKEN: ${{ github.token }}", workflow_text)
+        self.assertIn("group: automerge-main", workflow_text)
+        self.assertIn("cancel-in-progress: false", workflow_text)
         self.assertNotIn("\u2014", workflow_text)
 
         script = _extract_automerge_run_script(workflow_text)
         self.assertLess(len(script.encode("utf-8")), 63 * 1024)
 
-        custom_calls = _run_automerge_with_stub_gh(script, "ghp_custom_token", "ghs_fallback_token")
+        _, custom_calls = _run_automerge_with_stub_gh(script, "ghp_custom_token", "ghs_fallback_token")
         self.assertTrue(all(c["gh_token"] == "ghp_custom_token" for c in custom_calls))
         self.assertTrue(all(c["stitch_token"] is None and c["fallback_token"] is None for c in custom_calls))
         custom_cmds = [c["args"] for c in custom_calls]
         self.assertIn(["pr", "merge", "42", "--repo", "baros4294/bistre", "--squash", "--delete-branch", "--match-head-commit", "abc1234"], custom_cmds)
         self.assertFalse(any(args[:2] == ["workflow", "run"] for args in custom_cmds))
 
-        fallback_calls = _run_automerge_with_stub_gh(script, "", "ghs_fallback_token")
+        _, fallback_calls = _run_automerge_with_stub_gh(script, "", "ghs_fallback_token")
         self.assertTrue(all(c["gh_token"] == "ghs_fallback_token" for c in fallback_calls))
         fallback_cmds = [c["args"] for c in fallback_calls]
         self.assertIn(["pr", "merge", "42", "--repo", "baros4294/bistre", "--squash", "--delete-branch", "--match-head-commit", "abc1234"], fallback_cmds)
         self.assertIn(["workflow", "run", "ci.yml", "--repo", "baros4294/bistre", "--ref", "main"], fallback_cmds)
+
+    def test_automerge_retries_base_branch_modified_only(self) -> None:
+        workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
+        script = _extract_automerge_run_script(workflow_text)
+        base_mod = (1, "GraphQL: Base branch was modified. Review and try the merge again. (mergePullRequest)")
+
+        _, retry_ok_calls = _run_automerge_with_stub_gh(
+            script, "ghp_custom_token", "", merge_failures=[base_mod, base_mod]
+        )
+        merge_cmds = [c["args"] for c in retry_ok_calls if c["args"][:2] == ["pr", "merge"]]
+        self.assertEqual(len(merge_cmds), 3)
+
+        proc_exhausted, exhausted_calls = _run_automerge_with_stub_gh(
+            script, "ghp_custom_token", "", merge_failures=[base_mod, base_mod, base_mod], expect_success=False
+        )
+        self.assertEqual(proc_exhausted.returncode, 1)
+        exhausted_merges = [c["args"] for c in exhausted_calls if c["args"][:2] == ["pr", "merge"]]
+        self.assertEqual(len(exhausted_merges), 3)
+
+        proc_other, other_calls = _run_automerge_with_stub_gh(
+            script, "ghp_custom_token", "", merge_failures=[(2, "GraphQL: Pull request is not mergeable")], expect_success=False
+        )
+        self.assertEqual(proc_other.returncode, 2)
+        other_merges = [c["args"] for c in other_calls if c["args"][:2] == ["pr", "merge"]]
+        self.assertEqual(len(other_merges), 1)
 
 
 if __name__ == "__main__":
