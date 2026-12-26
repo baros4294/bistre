@@ -21,7 +21,6 @@ import 'settings_controller.dart';
 import 'stores/render_projection_sync.dart';
 import 'thread_controller.dart';
 import 'thread_store.dart';
-import 'ui_prefs_store.dart';
 
 export '../chrome/shell_search_coordinator.dart' show InlineFindMatch;
 export '../chrome/shortcut_combo.dart' show ShortcutActionSpec;
@@ -67,8 +66,6 @@ class FolioController extends FolioControllerBase {
   late final SessionController sessionController = SessionController(this);
 
   static const Duration searchDebounce = ThreadStore.searchDebounce;
-  static const settingsSaveDebounce = UiPrefsStore.settingsSaveDebounce;
-  static const Duration sidebarSaveDebounce = UiPrefsStore.sidebarSaveDebounce;
 
   /// Parses user USD text (e.g. `"12.50"` or `"$0.75"`) into exact integer micro-USD (`<= 1e15`),
   /// rejecting negative, overflow, and ambiguous comma-decimal inputs.
@@ -231,6 +228,9 @@ class FolioController extends FolioControllerBase {
 
   List<EngineThread> get pinnedThreads =>
       threadStore.pinnedThreadsFor(prefs.sidebarFilterQuery.value);
+
+  List<EngineNode> get filteredPinnedNodes =>
+      threadStore.pinnedNodesFor(prefs.sidebarFilterQuery.value);
 
   BranchSlotInfo? branchInfoFor(EngineNode node) {
     final pk = threadStore.parentKeyOf(node);
@@ -694,13 +694,11 @@ class FolioController extends FolioControllerBase {
     bool quiet = false,
     bool notifyUi = true,
     bool? showSavedToast,
-    Duration? debounce,
   }) => settingsController.applySettingsPatch(
     patch,
     quiet: quiet,
     notifyUi: notifyUi,
     showSavedToast: showSavedToast,
-    debounce: debounce,
   );
   @override
   Future<bool> updateSettings(EngineSettings next, {bool quiet = false}) =>

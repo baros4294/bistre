@@ -40,13 +40,13 @@ const READ_ONLY_TOOLS: &[&str] = &["read", "grep", "glob", "diff"];
 const READ_WRITE_TOOLS: &[&str] = &["read", "grep", "glob", "diff", "edit", "write", "shell"];
 
 /// Shared parent-turn provider/cancellation/policy context passed through tool dispatch.
-pub(crate) struct HelperContext<'a, 'b> {
+pub(crate) struct HelperContext<'a, 's> {
     pub(crate) provider: &'a ProviderProfile,
     pub(crate) keys: &'a KeyRing,
     pub(crate) model: &'a str,
     pub(crate) cancel_flag: &'a Arc<AtomicBool>,
     pub(crate) run_policy: &'a RunApprovalPolicy,
-    pub(crate) run_stepper: Option<&'a crate::engine::run_machine::interpreter::LiveRunStepper<'b>>,
+    pub(crate) run_stepper: Option<&'a crate::engine::run_machine::interpreter::LiveRunStepper<'s>>,
 }
 
 /// Subagent capability profile.

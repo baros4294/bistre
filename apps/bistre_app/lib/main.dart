@@ -140,6 +140,7 @@ Future<void> main(List<String> args) async {
     onBootstrap: () {
       unawaited(
         _bootstrapAfterFirstFrame(
+          bootClock: bootClock,
           l10nController: l10nController,
           folioController: folioController,
         ),
@@ -204,6 +205,7 @@ VoidCallback scheduleBootstrapAfterFirstFrame({
 }
 
 Future<void> _bootstrapAfterFirstFrame({
+  required Stopwatch bootClock,
   required BistreLocalizationController l10nController,
   required FolioController folioController,
 }) async {
@@ -237,6 +239,11 @@ Future<void> _bootstrapAfterFirstFrame({
     dataDir.path,
     deferPostBoot: true,
     l10nReady: l10nFuture,
+    onReadyPainted: () {
+      debugPrint(
+        '[BISTRE_PERF] chat_ready_ms=${bootClock.elapsedMilliseconds} threads=${folioController.threads.length}',
+      );
+    },
   );
   if (Platform.isLinux) _syncTrayLabels(l10nController);
 }

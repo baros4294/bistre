@@ -8,6 +8,7 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../settings/providers/provider_verify_helper.dart';
 import '../../shell/controller/folio_controller.dart';
 import 'provider_quick_setup_parts.dart';
 
@@ -126,26 +127,13 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     });
   }
 
-  static bool _isValidServerUrl(String raw) {
-    final uri = Uri.tryParse(raw.trim());
-    final scheme = uri?.scheme.toLowerCase();
-    return (scheme == 'http' || scheme == 'https') &&
-        (uri?.host.isNotEmpty ?? false);
-  }
-
-  static String _displayHost(String url) {
-    final uri = Uri.tryParse(url.trim());
-    if (uri == null || uri.host.isEmpty) return url.trim();
-    return uri.hasPort ? '${uri.host}:${uri.port}' : uri.host;
-  }
-
   bool _failField(String message, int focusIndex) {
     setState(() {
       _fieldError = (focusIndex, message);
       _errorMessage = null;
       _verificationFailed = false;
     });
-    _focus[focusIndex].requestFocus();
+    focusProviderField(_focus, focusIndex);
     return true;
   }
 
@@ -168,8 +156,11 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       return;
     }
     final url = _ctrls[1].text.trim();
-    if (!_isValidServerUrl(url) &&
-        _failField(l10n.t(L10nKey.providerSetupErrorUrl), 1)) {
+    if (validateProviderSetupFields(l10n: l10n, baseUrl: url) case (
+      final idx,
+      final msg,
+    )) {
+      _failField(msg, idx);
       return;
     }
     final preset = _resolveLocalPreset(_localPresets());
@@ -182,7 +173,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       l10n,
       verify: verify,
       localName: isCustom ? null : preset.name,
-      localHost: _displayHost(url),
+      localHost: displayServerHost(url),
       action: () async {
         final create = verify
             ? widget.controller.verifyAndCreateCustomProvider
@@ -198,31 +189,6 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
             null;
       },
     );
-  }
-
-  String _errorFor(
-    BistreLocalizationController l10n,
-    bool verify,
-    String? localName,
-    String? localHost,
-  ) {
-    final diag = widget.controller.lastDiagnosticKey;
-    const connDiags = {
-      null,
-      'diag.provider.request_failed',
-      'diag.network.unreachable',
-      'diag.network.timeout',
-    };
-    if (verify &&
-        localName != null &&
-        localHost != null &&
-        connDiags.contains(diag)) {
-      return l10n.t(L10nKey.providerSetupErrorUnreachable, {
-        'provider': localName,
-        'host': l10n.isolateLtr(localHost),
-      });
-    }
-    return l10n.t(L10nKey.byKey[diag] ?? L10nKey.providerSetupErrorSave);
   }
 
   Future<void> _runSave(
@@ -241,7 +207,15 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     setState(() {
       _saving = false;
       _verificationFailed = !ok && verify;
-      if (!ok) _errorMessage = _errorFor(l10n, verify, localName, localHost);
+      if (!ok) {
+        _errorMessage = resolveProviderVerifyError(
+          l10n,
+          widget.controller.lastDiagnosticKey,
+          verify: verify,
+          providerName: localName,
+          serverHost: localHost,
+        );
+      }
     });
   }
 

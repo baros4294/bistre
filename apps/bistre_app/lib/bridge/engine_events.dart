@@ -11,7 +11,7 @@ export 'engine_records.dart' show DeltaChunk;
 /// IPC sequence and daemon epoch envelope attached to decoded [BistreEvent]s.
 typedef EventEnvelope = ({int? seq, int? epoch});
 
-/// Exhaustive Dart 3 sealed event hierarchy decoded from FRB event frames.
+/// Exhaustive Dart 3 sealed event hierarchy decoded from FFI event frames.
 sealed class BistreEvent {
   const BistreEvent({this.envelope, int? eventSeq, int? daemonEpoch})
     : _eventSeq = eventSeq,
@@ -330,14 +330,14 @@ final class ContextStateInvalidatedEvent extends BistreEvent {
 
 int _eventSubSeq = 0;
 
-/// Opens the FRB event stream and notifies Rust via `unsubscribeEvents` if the
+/// Opens the FFI event stream and notifies Rust via `unsubscribeEvents` if the
 /// latest active subscription is cancelled.
 Stream<BistreEvent> openCancelableFrbEventStream() => wrapCancelableEventStream(
   () => frb.subscribeEvents().map(BistreEvent.fromFrame),
   frb.unsubscribeEvents,
 );
 
-/// Wraps a raw FRB event stream so cancelling the latest subscription notifies
+/// Wraps a raw FFI event stream so cancelling the latest subscription notifies
 /// the Rust side via [onLatestCancel] without firing for superseded streams.
 Stream<BistreEvent> wrapCancelableEventStream(
   Stream<BistreEvent> Function() open,

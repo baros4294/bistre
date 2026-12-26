@@ -1404,6 +1404,35 @@ class JustfileAndDartTestConfigTests(unittest.TestCase):
             + "\n".join(violations),
         )
 
+    def test_desktop_perf_workflow_stages_daemon_and_enforces_memory_gates(self) -> None:
+        workflows_dir = REPO_ROOT / ".github/workflows"
+        for wf in sorted(p for p in workflows_dir.iterdir() if p.suffix in {".yml", ".yaml"}):
+            self.assertNotIn(
+                "--rss-report-only",
+                wf.read_text(encoding="utf-8"),
+                f"{wf.name} must not pass --rss-report-only",
+            )
+
+        ci_text = (workflows_dir / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn(
+            "cp -f target/release/bistre-daemon apps/bistre_app/build/linux/x64/release/bundle/bistre-daemon",
+            ci_text,
+        )
+        self.assertIn(
+            "cp -f target/release/bistre-daemon.exe apps/bistre_app/build/windows/x64/runner/Release/bistre-daemon.exe",
+            ci_text,
+        )
+        self.assertIn(
+            "cp -f ../../target/release/bistre-daemon build/linux/x64/profile/bundle/bistre-daemon",
+            ci_text,
+        )
+        self.assertIn(
+            "cp -f ../../target/release/bistre-daemon.exe build/windows/x64/runner/Profile/bistre-daemon.exe",
+            ci_text,
+        )
+        self.assertIn('xvfb-run -a "$tool_bin" perf --mode release\n', ci_text)
+        self.assertIn('"$tool_bin" perf --mode release\n', ci_text)
+
 
 class DenyTomlGuardTests(unittest.TestCase):
     def test_deny_toml_bans_frb_without_wrappers(self) -> None:

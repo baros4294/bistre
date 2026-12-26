@@ -5153,6 +5153,13 @@
       "max_chars": 56,
       "placeholders": {}
     },
+    "provider.headers_invalid_json": {
+      "message": "Custom headers must be a JSON object of text values.",
+      "context": "Inline validation error when custom HTTP headers are not valid JSON or not an object of string values",
+      "tone": "diagnostic",
+      "max_chars": 96,
+      "placeholders": {}
+    },
     "provider.headers_label": {
       "message": "Custom HTTP headers",
       "context": "Label for custom HTTP headers",
@@ -5318,6 +5325,13 @@
     "provider.setup.error_key": {
       "message": "Paste an API key to continue.",
       "context": "Inline validation error when saving a starter provider without an API key",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "provider.setup.error_name": {
+      "message": "Enter a name for this provider.",
+      "context": "Inline validation error when adding a provider without a name",
       "tone": "calm_editorial",
       "max_chars": 80,
       "placeholders": {}
@@ -7403,13 +7417,6 @@
       "context": "Phone settings: clears the settings search",
       "tone": "concise_action",
       "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.close": {
-      "message": "Close settings",
-      "context": "Accessibility label on close settings button",
-      "tone": "concise_action",
-      "max_chars": 28,
       "placeholders": {}
     },
     "settings.data.storage_hub_hint": {
@@ -9608,6 +9615,13 @@
     "shell.role.assistant": {
       "message": "Bistre",
       "context": "Speaker label for assistant replies",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "shell.role.tool": {
+      "message": "Tool",
+      "context": "Speaker label for tool output rows in conversation history",
       "tone": "calm_editorial",
       "max_chars": 20,
       "placeholders": {}

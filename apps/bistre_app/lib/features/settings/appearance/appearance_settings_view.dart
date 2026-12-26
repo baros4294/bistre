@@ -151,16 +151,13 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
     final normalized =
         '#${hexCtrl.text.trim().replaceFirst('#', '').toUpperCase()}';
     hexCtrl.text = _syncedHex = normalized;
-    _patchSettings(
-      widget.controller.settings.copyWith(
-        accentPreset: 'custom',
-        customAccentHex: normalized,
-      ),
+    _mutateSetting(
+      EngineSettingMutation.textValue('custom_accent_hex', normalized),
     );
   }
 
-  void _patchSettings(EngineSettings next) =>
-      unawaited(widget.controller.updateSettings(next, quiet: true));
+  void _mutateSetting(EngineSettingMutation mutation) =>
+      unawaited(widget.controller.applySettingMutation(mutation, quiet: true));
 
   @override
   Widget build(BuildContext context) {
@@ -213,8 +210,19 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
                 isDark: ctrl.isDark,
               ),
               l10n: l10n,
-              onSelectPreset: (id) =>
-                  _patchSettings(s.copyWith(theme: id, accentPreset: 'preset')),
+              onSelectPreset: (id) => unawaited(() async {
+                await ctrl.applySettingMutation(
+                  EngineSettingMutation.textValue('theme', id),
+                  quiet: true,
+                );
+                await ctrl.applySettingMutation(
+                  const EngineSettingMutation.textValue(
+                    'accent_preset',
+                    'preset',
+                  ),
+                  quiet: true,
+                );
+              }()),
             ),
           ),
           BistreSettingRow(
@@ -230,8 +238,12 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
                       label: appearanceAccentLabel(l10n, opt.id),
                       swatch: theme.isDark ? opt.nightPrimary : opt.dayPrimary,
                       selected: s.accentPreset == opt.id,
-                      onTap: () =>
-                          _patchSettings(s.copyWith(accentPreset: opt.id)),
+                      onTap: () => _mutateSetting(
+                        EngineSettingMutation.textValue(
+                          'accent_preset',
+                          opt.id,
+                        ),
+                      ),
                     ),
                 ],
               ),
@@ -261,10 +273,10 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
                             !isImeComposing(_fields.ctrls[0].value)) {
                           _fields.ctrls[0].text = hex;
                         }
-                        _patchSettings(
-                          s.copyWith(
-                            accentPreset: 'custom',
-                            customAccentHex: hex,
+                        _mutateSetting(
+                          EngineSettingMutation.textValue(
+                            'custom_accent_hex',
+                            hex,
                           ),
                         );
                       },
