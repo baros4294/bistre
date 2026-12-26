@@ -150,7 +150,8 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
         l10n,
         verify: verify,
         action: () => verify
-            ? widget.controller.verifyAndSaveProviderApiKey(selected.id, key)
+            ? widget.controller.providerCatalogController
+                  .verifyAndSaveProviderApiKey(selected.id, key)
             : widget.controller.saveProviderApiKey(selected.id, key),
       );
       return;
@@ -176,8 +177,11 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       localHost: displayServerHost(url),
       action: () async {
         final create = verify
-            ? widget.controller.verifyAndCreateCustomProvider
-            : widget.controller.createProvider;
+            ? widget
+                  .controller
+                  .providerCatalogController
+                  .verifyAndCreateCustomProvider
+            : widget.controller.providerCatalogController.createProvider;
         return (await create(
               name: name,
               baseUrl: url,

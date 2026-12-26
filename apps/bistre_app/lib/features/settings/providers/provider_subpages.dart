@@ -112,7 +112,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
       return;
     }
     unawaited(
-      widget.controller.saveProviderOverrides(
+      widget.controller.providerCatalogController.saveProviderOverrides(
         providerId: widget.provider.id,
         headersJson: widget.headersCtrl.text,
         bodyJson: widget.bodyCtrl.text,
@@ -126,7 +126,10 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
     if (!widget.configLoaded) return;
     final providerId = widget.provider.id;
     setState(() => _cfg = next);
-    await widget.controller.saveProviderAdvanced(providerId, next);
+    await widget.controller.providerCatalogController.saveProviderAdvanced(
+      providerId,
+      next,
+    );
     if (mounted && widget.provider.id == providerId) widget.onSaved(next);
   }
 
@@ -317,7 +320,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
               enabled: !ctrl.settings.providerStatelessDefault,
               reduceMotionOverride: ctrl.reduceMotionOverride,
               onChanged: (v) => unawaited(
-                ctrl.saveProviderConfig(
+                ctrl.providerCatalogController.saveProviderConfig(
                   providerId: p.id,
                   useServerStateCache: v,
                 ),
@@ -513,10 +516,8 @@ class _ProviderModelConfigSubpageState
     if (_fillingCatalog) return;
     setState(() => _fillingCatalog = true);
     try {
-      final info = await widget.controller.lookupModelCatalogInfo(
-        widget.provider.id,
-        widget.modelId,
-      );
+      final info = await widget.controller.modelCatalogController
+          .lookupModelCatalogInfo(widget.provider.id, widget.modelId);
       if (!mounted) return;
       if (info == null) {
         widget.controller.showToast(L10nKey.toastCatalogNotFound);

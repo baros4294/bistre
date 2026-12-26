@@ -172,8 +172,8 @@ void main() {
       final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Untitled');
       addTearDown(ctrl.dispose);
       await ctrl.lifecycleController.bootstrap('memory');
-      await ctrl.ensureLibraryLoaded();
-      await ctrl.refreshMemorySkillsAndCron();
+      await ctrl.libraryController.ensureLibraryLoaded();
+      await ctrl.memoryCronController.refreshMemorySkillsAndCron();
 
       expect(ctrl.catalog.isSkillEnabled('Code Review'), isTrue);
       expect(ctrl.catalog.isSkillEnabled('SQL Tune'), isFalse);

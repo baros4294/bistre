@@ -1,4 +1,3 @@
-import 'dart:convert' show jsonDecode;
 import 'dart:typed_data';
 
 import 'bin_reader.dart';
@@ -9,18 +8,6 @@ import 'history_bin.dart';
 import 'snapshot_bin_fields.dart';
 
 const int kSnapshotBinVersion = 1;
-
-EngineThreadGoal? _decodeGoalJson(String? raw) {
-  if (raw == null || raw.trim().isEmpty) return null;
-  try {
-    final decoded = jsonDecode(raw);
-    return decoded is Map<String, Object?>
-        ? EngineThreadGoal.fromJson(decoded)
-        : null;
-  } on FormatException {
-    return null;
-  }
-}
 
 /// Decodes a binary `boot_snapshot` payload produced by Rust `encode_boot_snapshot_ui`.
 EngineBootSnapshot decodeBootSnapshotBin(Uint8List bytes) {
@@ -55,7 +42,7 @@ EngineBootSnapshot decodeBootSnapshotBin(Uint8List bytes) {
   final activePersistentOverride = r.readOptBool();
   final activeTodos = readTodosBin(r);
   final activeBackgroundTasks = readBackgroundTasksBin(r);
-  final activeGoal = _decodeGoalJson(r.readOptString());
+  final activeGoal = readOptGoalBin(r);
   final eventCursor = r.readI64();
   r.finish();
   return EngineBootSnapshot(

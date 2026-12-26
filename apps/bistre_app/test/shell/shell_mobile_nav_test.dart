@@ -590,7 +590,7 @@ void main() {
 
         t.view.viewInsets = const FakeViewPadding(bottom: 140);
         await t.pumpAndSettle();
-        unawaited(s.controller.stageAvailableUpdate());
+        unawaited(s.controller.otaStorageController.stageAvailableUpdate());
         await t.pump();
         await t.pump(const Duration(milliseconds: 250));
         expect(find.textContaining(kTestNextVersion), findsOneWidget);

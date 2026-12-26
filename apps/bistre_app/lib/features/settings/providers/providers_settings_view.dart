@@ -262,7 +262,9 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
     _modelFilter = '';
     _storedKeys = const <String>[];
     _revealedKeyIndices.clear();
-    unawaited(widget.controller.ensureCachedModelsLoaded(p.id));
+    unawaited(
+      widget.controller.modelCatalogController.ensureCachedModelsLoaded(p.id),
+    );
     unawaited(_reloadStoredKeys(p.id, epoch: epoch));
     unawaited(
       widget.controller.loadProviderAdvanced(p.id).then((cfg) {
@@ -275,13 +277,16 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
       }),
     );
     unawaited(
-      widget.controller.loadProviderOverrides(p.id).then((pair) {
-        if (!mounted || _selectedId != p.id || _advLoadEpoch != epoch) return;
-        final headers = _ctrl(_ProviderField.headers);
-        final body = _ctrl(_ProviderField.body);
-        if (!isImeComposing(headers.value)) headers.text = pair.$1;
-        if (!isImeComposing(body.value)) body.text = pair.$2;
-      }),
+      widget.controller.providerCatalogController
+          .loadProviderOverrides(p.id)
+          .then((pair) {
+            if (!mounted || _selectedId != p.id || _advLoadEpoch != epoch)
+              return;
+            final headers = _ctrl(_ProviderField.headers);
+            final body = _ctrl(_ProviderField.body);
+            if (!isImeComposing(headers.value)) headers.text = pair.$1;
+            if (!isImeComposing(body.value)) body.text = pair.$2;
+          }),
     );
   }
 
@@ -295,12 +300,13 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
       return;
     }
     if (nextName.isEmpty || nextUrl.isEmpty) return;
-    final ok = await widget.controller.saveProviderConfig(
-      providerId: p.id,
-      name: nextName,
-      baseUrl: nextUrl,
-      defaultModel: nextModel,
-    );
+    final ok = await widget.controller.providerCatalogController
+        .saveProviderConfig(
+          providerId: p.id,
+          name: nextName,
+          baseUrl: nextUrl,
+          defaultModel: nextModel,
+        );
     if (ok && mounted && _selectedId == p.id) {
       setState(() {
         _syncedName = nextName;
@@ -311,7 +317,8 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
   }
 
   Future<void> _reloadStoredKeys(String providerId, {int? epoch}) async {
-    final keys = await widget.controller.loadProviderApiKeys(providerId);
+    final keys = await widget.controller.providerCatalogController
+        .loadProviderApiKeys(providerId);
     if (mounted &&
         _selectedId == providerId &&
         (epoch == null || _advLoadEpoch == epoch)) {
@@ -338,7 +345,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
       filterSpec: '*.png;*.webp;*.jpg;*.jpeg',
     );
     if (chosen == null || chosen.isEmpty) return;
-    await widget.controller.saveProviderConfig(
+    await widget.controller.providerCatalogController.saveProviderConfig(
       providerId: p.id,
       customIconPath: chosen,
     );
@@ -404,7 +411,12 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
               _advConfig = nextCfg;
               _subpage = 'main';
             });
-            unawaited(ctrl.saveProviderAdvanced(selected.id, nextCfg));
+            unawaited(
+              ctrl.providerCatalogController.saveProviderAdvanced(
+                selected.id,
+                nextCfg,
+              ),
+            );
           },
         );
       }
@@ -549,7 +561,8 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
                     ? null
                     : () async {
                         await _flushUnsavedConfig(p);
-                        await ctrl.testProviderConnection(p.id);
+                        await ctrl.providerCatalogController
+                            .testProviderConnection(p.id);
                       },
               ),
               EngravedButton(
@@ -565,7 +578,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
                   label: l10n.t(L10nKey.providerActionUseProvider),
                   compact: true,
                   onPressed: () => unawaited(
-                    ctrl.setActiveProviderAndModel(
+                    ctrl.providerCatalogController.setActiveProviderAndModel(
                       p.id,
                       _ctrl(_ProviderField.model).text,
                     ),
@@ -619,7 +632,10 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
             value: p.isEnabled,
             reduceMotionOverride: ctrl.reduceMotionOverride,
             onChanged: (v) => unawaited(
-              ctrl.saveProviderConfig(providerId: p.id, isEnabled: v),
+              ctrl.providerCatalogController.saveProviderConfig(
+                providerId: p.id,
+                isEnabled: v,
+              ),
             ),
           ),
           ProviderIconRow(
@@ -633,12 +649,15 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
             onToggle: () => setState(() => _iconPickerOpen = !_iconPickerOpen),
             onUploadCustom: () => unawaited(_pickCustomProviderIcon(p)),
             onClearCustom: () => unawaited(
-              ctrl.saveProviderConfig(providerId: p.id, customIconPath: ''),
+              ctrl.providerCatalogController.saveProviderConfig(
+                providerId: p.id,
+                customIconPath: '',
+              ),
             ),
             onSelected: (e) {
               setState(() => _iconPickerOpen = false);
               unawaited(
-                ctrl.saveProviderConfig(
+                ctrl.providerCatalogController.saveProviderConfig(
                   providerId: p.id,
                   iconSlug: e.slug,
                   customIconPath: '',
@@ -664,11 +683,17 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
             technical: true,
             trailing: buildProviderBaseUrlResetButton(l10n, () {
               final def =
-                  ctrl.dialectDescriptor(p.dialect)?.defaultBaseUrl ?? '';
+                  ctrl.providerCatalogController
+                      .dialectDescriptor(p.dialect)
+                      ?.defaultBaseUrl ??
+                  '';
               _ctrl(_ProviderField.baseUrl).text = _syncedBaseUrl = def;
               setState(() {});
               unawaited(
-                ctrl.saveProviderConfig(providerId: p.id, baseUrl: def),
+                ctrl.providerCatalogController.saveProviderConfig(
+                  providerId: p.id,
+                  baseUrl: def,
+                ),
               );
             }),
             onChanged: (_) => setState(() {}),
@@ -694,21 +719,27 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
                 setState(() => _modelFilter = q.trim().toLowerCase()),
             onSelectModel: (id) {
               setState(() => _ctrl(_ProviderField.model).text = id);
-              unawaited(ctrl.setActiveProviderAndModel(p.id, id));
+              unawaited(
+                ctrl.providerCatalogController.setActiveProviderAndModel(
+                  p.id,
+                  id,
+                ),
+              );
             },
             onConfigureModel: (id) => setState(() {
               _editingModelId = id;
               _subpage = 'model';
             }),
-            onHideModel: (id) =>
-                unawaited(ctrl.removeModelForProvider(p.id, id)),
+            onHideModel: (id) => unawaited(
+              ctrl.modelCatalogController.removeModelForProvider(p.id, id),
+            ),
           ),
           ...buildProviderFooterActions(
             l10n: l10n,
             provider: p,
             onSave: () => unawaited(_flushUnsavedConfig(p)),
             onDeleteConfirmed: () => unawaited(() async {
-              await ctrl.deleteProvider(p.id);
+              await ctrl.providerCatalogController.deleteProvider(p.id);
               if (!mounted) return;
               setState(() {
                 _selectedId = null;

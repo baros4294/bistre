@@ -115,7 +115,7 @@ void main() {
         expect(counter.sidebar, lessThanOrEqualTo(1));
         expect(counter.header, lessThanOrEqualTo(1));
         expect(ctrl.threadBranchController.groundingFor('n1'), hasLength(1));
-        expect(ctrl.chatFiles, hasLength(1));
+        expect(ctrl.libraryController.chatFiles, hasLength(1));
         expect(ctrl.backgroundTasks, hasLength(1));
         expect(ctrl.activeChatSpendLimitMicros, 2500000);
       });
@@ -152,7 +152,7 @@ void main() {
         await tester.pump();
 
         expect(ctrl.activeThread?.id, firstId);
-        expect(ctrl.chatFiles, isEmpty);
+        expect(ctrl.libraryController.chatFiles, isEmpty);
       });
     },
   );
@@ -467,7 +467,7 @@ void main() {
     );
     expect(c.activeThread?.modelIdOverride, kTestChatModel);
 
-    await c.selectAssistant('assistant-2');
+    await c.assistantCatalogController.selectAssistant('assistant-2');
     expect(c.activeThread?.assistantId, 'assistant-2');
 
     expect(await c.submitPassage('Hello world'), isTrue);
@@ -580,7 +580,7 @@ void main() {
 
     for (final (run, key) in <(Future<void> Function(), String)>[
       (
-        () => ctrl.createProvider(
+        () => ctrl.providerCatalogController.createProvider(
           name: 'Custom',
           dialect: 'openai',
           baseUrl: 'https://example.test/v1',
@@ -590,16 +590,24 @@ void main() {
         'diag.storage.io_error',
       ),
       (
-        () => ctrl.importProviderShareCode('bistre://bad-code'),
+        () => ctrl.providerCatalogController.importProviderShareCode(
+          'bistre://bad-code',
+        ),
         'diag.provider.body_invalid',
       ),
       (
         () => ctrl.saveProviderApiKey(pid, 'sk-test-secret-1234567890'),
         'diag.storage.io_error',
       ),
-      (() => ctrl.clearProviderApiKey(pid), 'diag.storage.io_error'),
       (
-        () => ctrl.saveProviderConfig(providerId: pid, name: 'Updated'),
+        () => ctrl.providerCatalogController.clearProviderApiKey(pid),
+        'diag.storage.io_error',
+      ),
+      (
+        () => ctrl.providerCatalogController.saveProviderConfig(
+          providerId: pid,
+          name: 'Updated',
+        ),
         'diag.storage.disk_full',
       ),
     ]) {

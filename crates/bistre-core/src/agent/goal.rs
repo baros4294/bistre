@@ -97,12 +97,7 @@ fn key(thread_id: &str) -> String {
 
 /// Decodes a raw `thread_goal:<id>` JSON payload, failing closed on malformed JSON.
 pub(crate) fn decode(raw: Option<&str>) -> BistreResult<Option<ThreadGoal>> {
-    let Some(raw) = raw else {
-        return Ok(None);
-    };
-    serde_json::from_str(raw)
-        .map(Some)
-        .map_err(|_| crate::tool_spill::err_invalid("goal_decode"))
+    ThreadGoal::decode_json(raw)
 }
 
 /// The chat's goal; `None` when none is set. A stored value that does not parse is an error.

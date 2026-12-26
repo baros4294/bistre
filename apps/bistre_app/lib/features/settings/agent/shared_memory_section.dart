@@ -62,7 +62,7 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
     final text = _addCtrl.text.trim();
     if (text.isEmpty) return;
     _addCtrl.clear();
-    await widget.controller.addMemoryEntry(
+    await widget.controller.memoryCronController.addMemoryEntry(
       content: text,
       scope: widget.scope,
       scopeId: widget.scopeId,
@@ -81,7 +81,7 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
     final next = _editCtrl.text.trim();
     if (next.isEmpty) return;
     setState(() => _editingId = null);
-    await widget.controller.updateMemoryEntry(mem, next);
+    await widget.controller.memoryCronController.updateMemoryEntry(mem, next);
   }
 
   @override
@@ -164,7 +164,9 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
             mem.pinned ? L10nKey.memoryUnpin : L10nKey.memoryPin,
             {'content': mem.content},
           ),
-          onPressed: () => unawaited(widget.controller.toggleMemoryPinned(mem)),
+          onPressed: () => unawaited(
+            widget.controller.memoryCronController.toggleMemoryPinned(mem),
+          ),
         ),
         BistreIconButton(
           key: ValueKey('memory_edit_${mem.id}'),
@@ -179,8 +181,9 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
           key: ValueKey('memory_delete_${mem.id}'),
           semanticsLabel: l.t(L10nKey.memoryDelete, {'content': mem.content}),
           confirmLabel: l.t(L10nKey.memoryDeleteConfirm),
-          onConfirmed: () =>
-              unawaited(widget.controller.deleteMemoryEntry(mem.id)),
+          onConfirmed: () => unawaited(
+            widget.controller.memoryCronController.deleteMemoryEntry(mem.id),
+          ),
         ),
       ], max: true),
     );

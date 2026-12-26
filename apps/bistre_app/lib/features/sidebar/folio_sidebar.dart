@@ -292,7 +292,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
       reduceMotionOverride: ctrl.reduceMotionOverride,
     );
     if (!mounted || !confirmed) return;
-    await ctrl.deleteAssistant(assistant.id);
+    await ctrl.assistantCatalogController.deleteAssistant(assistant.id);
   }
 
   @override
@@ -478,7 +478,9 @@ class _FolioSidebarState extends State<FolioSidebar> {
           canDelete: canDelete,
           reduceMotionOverride: ctrl.reduceMotionOverride,
           onTap: () {
-            unawaited(ctrl.selectAssistant(assistant.id));
+            unawaited(
+              ctrl.assistantCatalogController.selectAssistant(assistant.id),
+            );
             widget.onSelectThreadComplete();
           },
           onEdit: () => _openAssistantEditor(ctrl, initial: assistant),

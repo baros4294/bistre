@@ -67,11 +67,8 @@ class _ComposerNoticeState extends State<ComposerNotice> {
   }) async {
     final tid = ctrl.activeThread?.id;
     if (tid == null || ctrl.isThreadStreaming(tid)) return;
-    final updated = await ctrl.setActiveProviderAndModel(
-      providerId,
-      modelId,
-      forOpenChat: true,
-    );
+    final updated = await ctrl.providerCatalogController
+        .setActiveProviderAndModel(providerId, modelId, forOpenChat: true);
     if (!updated || !mounted || ctrl.activeThread?.id != tid) return;
     if (retryInterrupted && ctrl.agentRunController.interruptedRun != null) {
       await ctrl.agentRunController.retryInterruptedRun();

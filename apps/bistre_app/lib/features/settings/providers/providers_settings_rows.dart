@@ -304,7 +304,10 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
     final presetUrl = preset?.defaultBaseUrl ?? '';
     c[1].text = presetUrl.isNotEmpty
         ? presetUrl
-        : (widget.controller.dialectDescriptor(_dialect)?.defaultBaseUrl ?? '');
+        : (widget.controller.providerCatalogController
+                  .dialectDescriptor(_dialect)
+                  ?.defaultBaseUrl ??
+              '');
     c[2].clear();
     _iconSlug = preset?.iconSlug ?? 'server';
     c[3].clear();
@@ -337,7 +340,7 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
       _fieldError = _errorMessage = null;
     });
     final created = verify
-        ? await ctrl.verifyAndCreateCustomProvider(
+        ? await ctrl.providerCatalogController.verifyAndCreateCustomProvider(
             name: name,
             dialect: _dialect,
             baseUrl: baseUrl,
@@ -345,7 +348,7 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
             iconSlug: _iconSlug,
             apiKey: _fields.ctrls[3].text.trim(),
           )
-        : await ctrl.createProvider(
+        : await ctrl.providerCatalogController.createProvider(
             name: name,
             dialect: _dialect,
             baseUrl: baseUrl,

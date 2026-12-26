@@ -1,0 +1,370 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+
+import '../../../bridge/bistre_engine.dart';
+import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/theme/bistre_theme.dart';
+import '../../../l10n/bistre_localizations.dart';
+import '../../shell/controller/folio_controller.dart';
+import '../../shell/screen/folio_shell_overlays.dart' show ListenableSelector;
+import '../timeline/committed_tool_steps.dart';
+import '../timeline/turn_timeline.dart';
+import '../timeline/unified_thinking_tool_drawer.dart';
+import 'folio_message_cards.dart';
+import 'folio_passage_item.dart';
+import 'inline_branch_compare.dart';
+import 'plain_preview.dart';
+import 'search_highlight_spans.dart';
+
+/// Shared per-build values hoisted out of `SliverList.builder` so each feed row
+/// avoids repeating provider/l10n lookups, MediaQuery reads, and callback closures.
+class FolioFeedRowContext {
+  const FolioFeedRowContext({
+    required this.controller,
+    required this.l10n,
+    required this.projection,
+    required this.itemCount,
+    required this.activeProvider,
+    required this.assistantName,
+    required this.userName,
+    required this.isPhoneTouch,
+    required this.revealNodeId,
+    required this.revealKey,
+    required this.appendedRowKey,
+    required this.onReplyToPassage,
+    required this.onFocusComposer,
+    required this.onRewindCheckpoint,
+    required this.onSaveCode,
+    required this.onSelectBranch,
+    required this.onSelectBranchIndex,
+  });
+
+  final FolioController controller;
+  final BistreLocalizationController l10n;
+  final EngineRenderProjection projection;
+  final int itemCount;
+  final EngineProvider? activeProvider;
+  final String assistantName;
+  final String userName;
+  final bool isPhoneTouch;
+  final String? revealNodeId;
+  final GlobalKey revealKey;
+  final String? appendedRowKey;
+  final ValueChanged<String> onReplyToPassage;
+  final VoidCallback? onFocusComposer;
+  final ValueChanged<String> onRewindCheckpoint;
+  final Future<void> Function(String code, String language) onSaveCode;
+  final void Function(String parentKey, int delta) onSelectBranch;
+  final void Function(String parentKey, int index) onSelectBranchIndex;
+}
+
+void _noop() {}
+
+Widget _wrapSearchHighlight(
+  BuildContext _,
+  SearchHighlightSpec? spec,
+  Widget? child,
+) => SearchHighlightScope.maybeWrap(spec: spec, child: child!);
+
+VoidCallback? _asyncWhen(bool condition, Future<void> Function() action) =>
+    condition ? () => unawaited(action()) : null;
+
+/// Builds a single projected row for `FolioMessageFeed`.
+Widget buildFolioFeedRow(
+  BuildContext context,
+  FolioFeedRowContext rowCtx,
+  int index,
+) {
+  final rows = rowCtx.projection.rows;
+  final row = index < rows.length ? rows[index] : null;
+  if (row == null || row.kind == 'streaming_turn') {
+    return _buildStreamingRow(context, rowCtx);
+  }
+  final special = _buildSpecialRow(rowCtx, row);
+  if (special != null) return _wrapRowColumn(rowCtx, row, special);
+  return _wrapRowColumn(
+    rowCtx,
+    row,
+    _buildPassageRow(context, rowCtx, row, index),
+  );
+}
+
+Widget _wrapRowColumn(
+  FolioFeedRowContext rowCtx,
+  EngineRenderRow row,
+  Widget child,
+) {
+  final revealKey =
+      (rowCtx.revealNodeId != null && row.matchesNodeId(rowCtx.revealNodeId!))
+      ? rowCtx.revealKey
+      : null;
+  final wrapped = ReadingColumn(key: revealKey, child: child);
+  if (rowCtx.appendedRowKey != row.key) return wrapped;
+  return FolioFadeSlide(
+    key: ValueKey<String>('enter_${row.key}'),
+    beginOffset: const Offset(0, 0.025),
+    fade: true,
+    reduceMotionOverride: rowCtx.controller.reduceMotionOverride,
+    child: wrapped,
+  );
+}
+
+Widget _buildStreamingRow(BuildContext context, FolioFeedRowContext rowCtx) {
+  final ctrl = rowCtx.controller;
+  final proj = rowCtx.projection;
+  final tid = ctrl.activeThread?.id ?? proj.threadId;
+  // Leaf-isolated live reply: only this subtree rebuilds per 16 ms delta batch.
+  return ReadingColumn(
+    child: buildStreamingPassageCard(
+      context,
+      controller: ctrl,
+      assistantName: rowCtx.assistantName,
+      provider: rowCtx.activeProvider,
+      modelId: ctrl.activeModelId,
+      committedSteps: renderStepsToTimeline(proj.trailingLiveSteps, tid),
+      committedDurationMs: proj.trailingDurationMs,
+      hasSignature: proj.trailingHasSignature,
+      toolActivities: uncommittedToolRows(
+        ctrl.toolApprovalController.toolActivities,
+        proj.committedToolCallIds,
+      ),
+      prefs: ctrl.uiPrefs,
+      reduceMotionOverride: ctrl.reduceMotionOverride,
+      onCopyCode: ctrl.copyCode,
+      onOpenLink: ctrl.openLink,
+      onQuoteThinking: rowCtx.onReplyToPassage,
+      onToolApproval: ctrl.toolApprovalController.respondToolApproval,
+      onRewindCheckpoint: rowCtx.onRewindCheckpoint,
+    ),
+  );
+}
+
+Widget? _buildSpecialRow(FolioFeedRowContext rowCtx, EngineRenderRow row) {
+  final ctrl = rowCtx.controller;
+  if (row.kind == 'branch_fold_banner' && row.branchFold != null) {
+    final fold = row.branchFold!;
+    final head = fold.foldedBranchHead;
+    final canUnfold =
+        row.actions.contains('unfold_branch') &&
+        head != null &&
+        head.isNotEmpty;
+    return BranchFoldBannerCard(
+      fold: fold,
+      unfolding: ctrl.threadBranchController.isUnfoldingBranch(row.key),
+      onUnfold: canUnfold
+          ? () => unawaited(
+              ctrl.threadBranchController.unfoldBranch(
+                rowKey: row.key,
+                foldedBranchHead: head,
+                foldNodeId: row.nodeId,
+              ),
+            )
+          : null,
+    );
+  }
+  if (row.kind == 'ask_user_prompt' && row.askQuestion != null) {
+    return AskUserCard(
+      question: (question: row.askQuestion!, options: row.askOptions),
+      onAnswer: row.style.canAct
+          ? (o) => unawaited(ctrl.submitPassage(o))
+          : null,
+    );
+  }
+  if (row.kind == 'plan_approval' && row.planSummary != null) {
+    return PlanApprovalCard(
+      plan: (title: row.planTitle, summary: row.planSummary!),
+      onApprove: row.style.canAct
+          ? () => unawaited(approvePlanRun(ctrl, rowCtx.l10n))
+          : null,
+      onRevise: row.style.canAct ? (rowCtx.onFocusComposer ?? _noop) : null,
+    );
+  }
+  if (row.kind == 'tool_activity_group' && row.turn != null) {
+    return UnifiedThinkingToolDrawer(
+      steps: renderStepsToTimeline(row.turn!.steps, rowCtx.projection.threadId),
+      totalDurationMs: row.turn!.totalDurationMs,
+      hasSignature: row.turn!.hasSignature,
+      renderMath: ctrl.uiPrefs.renderMathFormulas,
+      foldCodeBlocks: ctrl.uiPrefs.autoCollapseCodeBlocks,
+      reduceMotionOverride: ctrl.reduceMotionOverride,
+      onCopyCode: ctrl.copyCode,
+      onQuoteThinking: rowCtx.onReplyToPassage,
+      onRewindCheckpoint: rowCtx.onRewindCheckpoint,
+      onOpenLink: ctrl.openLink,
+      onOpenAttachment: ctrl.threadTransferController.openSentAttachment,
+      attachmentPathResolver: ctrl.threadTransferController.sentAttachmentPath,
+    );
+  }
+  if (row.kind == 'compaction_summary') {
+    return CompactionSummaryCard(content: row.body);
+  }
+  if (row.kind == 'goal_check_note') return const GoalCheckNote();
+  if (row.kind == 'background_task_wakeup') {
+    return BackgroundTaskWakeupNote(
+      node: row.toEngineNode(rowCtx.projection.threadId),
+    );
+  }
+  return null;
+}
+
+Widget _buildPassageRow(
+  BuildContext context,
+  FolioFeedRowContext rowCtx,
+  EngineRenderRow row,
+  int index,
+) {
+  final ctrl = rowCtx.controller;
+  final node = row.toEngineNode(rowCtx.projection.threadId);
+  final id = node.id;
+  final pager = row.branchPager;
+  final branchInfo = pager == null
+      ? null
+      : BranchSlotInfo(
+          parentKey: pager.parentKey,
+          index: pager.index,
+          total: pager.total,
+        );
+  final isComparing =
+      branchInfo != null && ctrl.isComparingBranch(branchInfo.parentKey);
+  return bistreColumn([
+    if (row.style.isPinnedContextStart)
+      buildPinnedContextBanner(
+        context,
+        () => unawaited(ctrl.threadBranchController.toggleContextStartPin(id)),
+      ),
+    ListenableSelector<SearchHighlightSpec?>(
+      listenable: ctrl.search,
+      selector: () => ctrl.search.highlightForNode(id),
+      builder: _wrapSearchHighlight,
+      child: _buildPassageItem(
+        rowCtx,
+        row,
+        node,
+        branchInfo,
+        isComparing,
+        index,
+      ),
+    ),
+    if (isComparing)
+      FolioFadeSlide(
+        beginOffset: const Offset(0, -0.04),
+        fade: true,
+        reduceMotionOverride: ctrl.reduceMotionOverride,
+        child: InlineBranchCompareCard(
+          controller: ctrl,
+          parentKey: branchInfo.parentKey,
+          activeIndex: branchInfo.index,
+          onSelectBranch: (idx) =>
+              rowCtx.onSelectBranchIndex(branchInfo.parentKey, idx),
+          onClose: () => ctrl.toggleBranchCompare(branchInfo.parentKey),
+        ),
+      ),
+  ]);
+}
+
+Widget _buildPassageItem(
+  FolioFeedRowContext rowCtx,
+  EngineRenderRow row,
+  EngineNode node,
+  BranchSlotInfo? branchInfo,
+  bool isComparing,
+  int index,
+) {
+  final ctrl = rowCtx.controller;
+  final id = node.id;
+  final idle = !ctrl.isStreaming;
+  final isAst = row.kind == 'assistant_turn' || row.role == 'assistant';
+  final text = row.body;
+  final astIdle = isAst && idle;
+  final hasBody = text.trim().isNotEmpty;
+  final mutations = ctrl.messageMutationController;
+  final branches = ctrl.threadBranchController;
+  final transfers = ctrl.threadTransferController;
+
+  return PassageItem(
+    node: node,
+    displayContent: text,
+    contextChips: isAst ? const <EngineContextChip>[] : row.contextChips,
+    onOpenAttachment: transfers.openSentAttachment,
+    attachmentPath: transfers.sentAttachmentPath,
+    userName: rowCtx.userName,
+    userAvatarPath: ctrl.profileAvatarPath,
+    assistantName: rowCtx.assistantName,
+    activeProvider: rowCtx.activeProvider,
+    showTokenMetrics: ctrl.showTokenMetrics,
+    prefs: ctrl.uiPrefs,
+    isPinnedContextStart: row.style.isPinnedContextStart,
+    branchInfo: branchInfo,
+    showBottomDivider: row.style.showBottomDivider,
+    reduceMotionOverride: ctrl.reduceMotionOverride,
+    // No hover on touch phones: the newest turns show their actions; desktop uses hover/focus reveal.
+    showActionsAtRest: rowCtx.isPhoneTouch && index + 2 >= rowCtx.itemCount,
+    onCopy: () => unawaited(ctrl.copyText(text)),
+    onCopyPlain: _asyncWhen(
+      hasBody,
+      () => ctrl.copyText(markdownToPlainText(text)),
+    ),
+    onBranchNewChat: _asyncWhen(
+      idle,
+      () => ctrl.threadController.branchIntoNewChat(id),
+    ),
+    onSaveAsSkill: _asyncWhen(
+      isAst && hasBody,
+      () => ctrl.libraryController.saveReplyAsSkill(node),
+    ),
+    onCopyCode: ctrl.copyCode,
+    onSaveCode: rowCtx.onSaveCode,
+    onReply: () => rowCtx.onReplyToPassage(text),
+    onQuoteThinking: rowCtx.onReplyToPassage,
+    onToggleContextPin: _asyncWhen(
+      idle,
+      () => branches.toggleContextStartPin(id),
+    ),
+    isPinnedReply: row.style.isPinnedReply,
+    onTogglePinReply: () => unawaited(branches.togglePinNode(id)),
+    onInspectTurnDetails: () => transfers.openTurnDetails(node),
+    onTranslate: _asyncWhen(
+      hasBody && idle,
+      () => mutations.translateMessage(node),
+    ),
+    sources: isAst ? branches.groundingFor(id) : const [],
+    onOpenLink: ctrl.openLink,
+    renderTurn: row.turn,
+    onRewindCheckpoint: rowCtx.onRewindCheckpoint,
+    speakingNodeIdListenable: ctrl.speakingNodeIdNotifier,
+    onSpeak: _asyncWhen(
+      isAst,
+      () => ctrl.voiceController.speakAssistantMessage(id, text),
+    ),
+    onEditResend: row.role == 'user' && idle
+        ? (e) => mutations.editUserMessageAndResend(id, e)
+        : null,
+    onEditReply: astIdle ? (e) => mutations.editReplyAsNewVersion(id, e) : null,
+    isExcluded: row.style.isExcluded,
+    onToggleExcluded: _asyncWhen(idle, () => mutations.toggleNodeExcluded(id)),
+    controller: ctrl,
+    onRegenerate: _asyncWhen(
+      idle,
+      () => isAst
+          ? ctrl.regenerateFromAssistantNode(node)
+          : mutations.regenerateFromUserNode(node),
+    ),
+    onRegenerateWithModel: astIdle
+        ? (p, m) =>
+              ctrl.regenerateFromAssistantNode(node, providerId: p, modelId: m)
+        : null,
+    onContinue: _asyncWhen(
+      astIdle && row.style.isIncomplete,
+      () => mutations.continueTurn(node),
+    ),
+    onDelete: _asyncWhen(idle, () => mutations.deleteMessageNode(id)),
+    onBranchDelta: branchInfo == null
+        ? null
+        : (d) => rowCtx.onSelectBranch(branchInfo.parentKey, d),
+    isComparingBranch: isComparing,
+    onToggleBranchCompare: branchInfo == null
+        ? null
+        : () => ctrl.toggleBranchCompare(branchInfo.parentKey),
+  );
+}

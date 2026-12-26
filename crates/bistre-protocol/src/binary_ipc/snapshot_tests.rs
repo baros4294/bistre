@@ -237,7 +237,16 @@ fn sample_boot_snapshot() -> BootSnapshot {
             started_at_ms: 800,
             finished_at_ms: None,
         }],
-        active_goal_json: Some(r#"{"objective":"Ship v2","status":"active"}"#.into()),
+        active_goal: Some(ThreadGoal {
+            objective: "Ship v2".into(),
+            completed: false,
+            summary: "in progress".into(),
+            verification: "cargo test".into(),
+            status: GoalStatus::Active,
+            check_count: 1,
+            max_checks: 5,
+            updated_at_ms: 1500,
+        }),
         event_cursor: 42,
     }
 }
@@ -359,6 +368,7 @@ fn boot_snapshot_binary_roundtrip_and_projection_parity() -> Result<(), Box<dyn 
             .ok_or("missing render projection")?,
     )?)?;
     assert_eq!(decoded.active_render_projection, Some(expected_render));
+    assert_eq!(decoded.active_goal, boot.active_goal);
     assert_eq!(decoded.event_cursor, 42);
 
     let resp = DaemonRpcResponse::ok_binary(501, BinaryRpcPayload::BootSnapshotBytes(bytes));
@@ -387,6 +397,10 @@ fn boot_snapshot_binary_roundtrip_and_projection_parity() -> Result<(), Box<dyn 
     assert_eq!(
         json.pointer("/active_nodes/1/interrupted"),
         Some(&serde_json::json!(true))
+    );
+    assert_eq!(
+        json.pointer("/active_goal/objective"),
+        Some(&serde_json::json!("Ship v2"))
     );
     Ok(())
 }

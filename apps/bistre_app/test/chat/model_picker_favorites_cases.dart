@@ -172,7 +172,7 @@ void registerModelPickerCatalogFavoritesTests() {
       final reloaded = FolioController(gateway: gw, defaultThreadTitle: 'New');
       addTearDown(reloaded.dispose);
       await reloaded.lifecycleController.bootstrap('/tmp/test');
-      await reloaded.loadModelPickerPrefs(force: true);
+      await reloaded.modelCatalogController.loadModelPickerPrefs(force: true);
       expect(
         reloaded.catalog.isFavoriteModel('cloud', 'test-vision-model'),
         isTrue,
@@ -196,7 +196,10 @@ void registerModelPickerCatalogFavoritesTests() {
           ),
       ];
 
-      await c.toggleFavoriteModel('cloud', 'test-model-1');
+      await c.modelCatalogController.toggleFavoriteModel(
+        'cloud',
+        'test-model-1',
+      );
       for (final id in [
         'test-model-1',
         'test-model-2',
@@ -292,7 +295,7 @@ void registerModelPickerCatalogFavoritesTests() {
     expect(decoded['v'], kCachedModelsFormatVersion);
 
     c.catalog.modelsByProvider.remove('cloud');
-    await c.ensureCachedModelsLoaded('cloud');
+    await c.modelCatalogController.ensureCachedModelsLoaded('cloud');
     final restored = c.modelsForProvider('cloud').first;
     expect(restored.catalog?.contextWindow, 128000);
     expect(restored.catalog?.readsImages, isTrue);

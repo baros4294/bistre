@@ -120,7 +120,9 @@ class _FolioComposerState extends State<FolioComposer> {
         widget.controller.threadWorkspaceController.loadWorkspaceEntries(),
       );
     } else if (nextTrigger == '/' && _triggerPrefix != '/') {
-      unawaited(widget.controller.refreshDiscoveredSkills());
+      unawaited(
+        widget.controller.memoryCronController.refreshDiscoveredSkills(),
+      );
       unawaited(widget.controller.ensurePromptsLoaded());
     }
     if (nextTrigger == _triggerPrefix && nextQuery == _triggerQuery) return;
