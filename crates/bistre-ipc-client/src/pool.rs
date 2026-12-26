@@ -449,7 +449,13 @@ impl IpcMuxPool {
         {
             return Ok(ConnectOutcome::Mux(Arc::clone(existing)));
         }
-        *slot = None;
+        if let Some(dead) = slot.take() {
+            dead.close();
+            let mut active = self.active_conn.lock();
+            if active.as_ref().is_some_and(|cur| Arc::ptr_eq(cur, &dead)) {
+                *active = None;
+            }
+        }
         let mut stream = self
             .open_stream_or_relaunch(coordinator, data_dir, relaunch)
             .await?;

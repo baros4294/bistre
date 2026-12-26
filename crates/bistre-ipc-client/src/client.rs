@@ -198,23 +198,22 @@ async fn open_windows_pipe(endpoint: &str, retry_missing: bool) -> BistreResult<
     const ERROR_PIPE_BUSY: i32 = 231;
     const SECURITY_SQOS_PRESENT: u32 = 0x0010_0000;
     const SECURITY_IDENTIFICATION: u32 = 0x0001_0000;
-    let max_busy = if retry_missing { 40_u32 } else { 8_u32 };
+    const BUSY_WAIT_LIMIT: Duration = Duration::from_secs(1);
     let max_missing = if retry_missing { 4_u32 } else { 0_u32 };
-    let busy_pause = if retry_missing {
-        Duration::from_millis(25)
-    } else {
-        Duration::from_millis(5)
-    };
-    let mut busy_waits = 0_u32;
+    let busy_deadline = tokio::time::Instant::now() + BUSY_WAIT_LIMIT;
+    let mut busy_pause = Duration::from_millis(5);
     let mut missing_waits = 0_u32;
     let client = loop {
         let mut opts = ClientOptions::new();
         opts.security_qos_flags(SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION);
         match opts.open(endpoint) {
             Ok(client) => break client,
-            Err(err) if err.raw_os_error() == Some(ERROR_PIPE_BUSY) && busy_waits < max_busy => {
-                busy_waits += 1;
+            Err(err)
+                if err.raw_os_error() == Some(ERROR_PIPE_BUSY)
+                    && tokio::time::Instant::now() < busy_deadline =>
+            {
                 tokio::time::sleep(busy_pause).await;
+                busy_pause = (busy_pause * 2).min(Duration::from_millis(25));
             }
             Err(err)
                 if err.raw_os_error() == Some(ERROR_FILE_NOT_FOUND)
