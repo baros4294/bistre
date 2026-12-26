@@ -37,12 +37,34 @@ class SettingsDrilldownRow extends StatelessWidget {
         padding: BistreSpacing.xy(BistreSpacing.s16, 13),
         child: bistreRow(
           [
-            if (icon case final lead?) lead.glyph(16, theme.accentBrass),
+            if (icon case final lead?)
+              SizedBox.square(
+                dimension: 32,
+                child: bistrePanel(
+                  BistreHsv.blendOver(
+                    theme.accentBrass.withValues(
+                      alpha: theme.isDark ? 0.14 : 0.08,
+                    ),
+                    theme.bgSurface,
+                  ),
+                  radius: BistreRadius.control,
+                  border: theme.reducedEffects
+                      ? theme.borderControl
+                      : theme.accentBrass.withValues(
+                          alpha: theme.isDark ? 0.24 : 0.18,
+                        ),
+                  child: lead.glyph(15, theme.accentBrass).centered,
+                ),
+              ),
             bistreColumn(
               [
-                InkText.compact(label, color: theme.inkPrimary),
+                InkText.compact(
+                  label,
+                  color: theme.inkPrimary,
+                  fontWeight: FontWeight.w500,
+                ),
                 if (description != null && description!.isNotEmpty)
-                  InkText.caption(description!, color: theme.inkSecondary),
+                  InkText.caption(description!, color: theme.inkMuted),
               ],
               spacing: 2,
               start: true,
@@ -94,30 +116,46 @@ Widget buildSettingsOptionTile(
   bool highlighted = false,
   Widget? leading,
   bool compact = false,
+  bool cardRow = false,
   double? minHeight,
 }) {
   final theme = BistreTheme.of(context);
+  final selectedFill = cardRow
+      ? BistreHsv.blendOver(
+          theme.accentBrass.withValues(alpha: theme.isDark ? 0.12 : 0.07),
+          theme.bgElevated,
+        )
+      : theme.hoverTint;
+  final pad = cardRow
+      ? BistreSpacing.xy(BistreSpacing.s16, 11)
+      : (compact ? BistreSpacing.xy(8, 6) : BistreSpacing.xy(10, 7));
+  final targetH =
+      minHeight ?? (cardRow ? (isTouchPlatform ? 44.0 : 40.0) : minTapTarget);
   return buildSettingsHoverTile(
     label: label,
     selected: selected,
+    borderRadius: cardRow ? BorderRadius.zero : BistreRadius.control,
     onTap: onTap,
     builder: (_, hovered) => bistrePanel(
-      selected || highlighted || hovered ? theme.hoverTint : null,
-      radius: BistreRadius.control,
-      child: (compact ? BistreSpacing.xy(8, 6) : BistreSpacing.xy(10, 7)).pad(
+      selected
+          ? selectedFill
+          : (highlighted || hovered ? theme.hoverTint : null),
+      radius: cardRow ? BorderRadius.zero : BistreRadius.control,
+      child: pad.pad(
         bistreRow([
           if (leading case final lead?) ...[lead, const SizedBox(width: 8)],
           InkText(
             label,
             role: compact ? InkTextRole.captionMeta : InkTextRole.bodyCompact,
             color: selected ? theme.inkPrimary : theme.inkSecondary,
+            fontWeight: selected && cardRow ? FontWeight.w600 : null,
             maxLines: compact ? 1 : null,
             overflow: compact ? TextOverflow.ellipsis : null,
           ).exp,
           if (selected) const BistreIcon.accent(BistreUiIcon.check, size: 13),
         ], max: true),
       ),
-    ).constrain(minHeight: minHeight ?? minTapTarget),
+    ).constrain(minHeight: targetH),
   );
 }
 

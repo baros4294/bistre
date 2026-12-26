@@ -153,7 +153,7 @@ class BistreSegmentedControl<T> extends StatelessWidget {
                     ),
                     theme.bgSurface,
                   ),
-            radius: BistreRadius.control,
+            radius: BorderRadius.circular(11),
             border: theme.reducedEffects
                 ? theme.borderControl
                 : theme.borderHairline,
@@ -186,10 +186,9 @@ class BistreSegmentedControl<T> extends StatelessWidget {
       inMutuallyExclusiveGroup: true,
       semanticsLabel: option.label,
       pressScale: 1.0,
-      focusBorderRadius: BistreRadius.r6,
       builder: (context, hovered, _) => bistrePanel(
         isSelected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
-        radius: BistreRadius.chip,
+        radius: BistreRadius.control,
         border: isSelected && theme.cardShadow.isEmpty
             ? theme.borderControl
             : theme.borderControl.withValues(alpha: 0),

@@ -384,9 +384,18 @@ Widget buildSettingsSearchField(
   semanticsLabel: placeholder,
   maxLines: 1,
   compact: true,
+  tonal: true,
   submitOnEnter: false,
   onChanged: (_) => onChanged(),
   onSubmitted: onSubmitted ?? () {},
+  leading: Builder(
+    builder: (ctx) => BistreUiIcon.search.glyph(
+      13,
+      focusNode.hasFocus
+          ? BistreTheme.of(ctx).accentBrass
+          : BistreTheme.of(ctx).inkMuted,
+    ),
+  ),
   trailing: controller.text.isEmpty
       ? null
       : bistreCloseButton(l10n.t(L10nKey.settingsClearSearch), () {

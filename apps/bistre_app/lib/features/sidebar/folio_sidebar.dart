@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_controls.dart';
+import '../../design/controls/press_feedback.dart';
 import '../../design/layout/bistre_safe_area.dart';
 import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/overlays/bistre_modal_dialog.dart';
@@ -236,48 +237,65 @@ class _FolioSidebarState extends State<FolioSidebar> {
           includeKeyboard: widget.onCloseSidebar != null,
           child: bistreColumn([
             _buildBrandHeader(theme, l10n, ctrl),
-            BistreSpacing.steb(12, 0, 12, 12).pad(_buildTabSwitch(ctrl, l10n)),
+            BistreSpacing.steb(12, 0, 12, 10).pad(_buildTabSwitch(ctrl, l10n)),
             if (ctrl.sidebarTab != SidebarTab.assistant)
               BistreSpacing.steb(12, 0, 12, 10).pad(
-                bistrePanel(
-                  BistreHsv.blendOver(
-                    theme.bgCanvas.withValues(
-                      alpha: theme.isDark ? 0.72 : 0.80,
-                    ),
-                    theme.bgSurface,
+                EaseDecoration(
+                  decoration: bistreBox(
+                    color: _filterFocused
+                        ? theme.bgElevated
+                        : BistreHsv.blendOver(
+                            theme.bgCanvas.withValues(
+                              alpha: theme.isDark ? 0.68 : 0.78,
+                            ),
+                            theme.bgSurface,
+                          ),
+                    radius: BistreRadius.card,
+                    borderColor: _filterFocused
+                        ? theme.accentBrass
+                        : theme.borderControl,
+                    borderWidth: _filterFocused ? 1.5 : 1,
+                    boxShadow: _filterFocused && !theme.reducedEffects
+                        ? <BoxShadow>[
+                            BoxShadow(
+                              color: theme.accentBrass.withValues(
+                                alpha: theme.isDark ? 0.16 : 0.10,
+                              ),
+                              blurRadius: 6,
+                            ),
+                          ]
+                        : null,
                   ),
-                  radius: BistreRadius.card,
-                  border: _filterFocused
-                      ? theme.accentBrass
-                      : theme.borderControl,
-                  borderWidth: _filterFocused ? 1.5 : 1,
-                  padding: BistreSpacing.xy(10, 6),
-                  child: bistreRow([
-                    BistreUiIcon.search.glyph(
-                      13,
-                      _filterFocused ? theme.accentBrass : theme.inkMuted,
-                    ),
-                    const SizedBox(width: 8),
-                    QuillInput(
-                      controller: _filterController,
-                      focusNode: _filterFocus,
-                      placeholder: l10n.t(L10nKey.sidebarFilterPlaceholder),
-                      semanticsLabel: l10n.t(L10nKey.sidebarFilterPlaceholder),
-                      maxLines: 1,
-                      submitOnEnter: false,
-                      frameless: true,
-                      showFocusBorder: false,
-                      onSubmitted: () {},
-                      onChanged: ctrl.setSidebarFilter,
-                    ).exp,
-                    if (_hasFilter)
-                      bistreCloseButton(
-                        l10n.t(L10nKey.settingsClearSearch),
-                        _clearFilter,
-                        size: 12,
-                        dimension: 24,
+                  child: BistreSpacing.xy(10, 6).pad(
+                    bistreRow([
+                      BistreUiIcon.search.glyph(
+                        13,
+                        _filterFocused ? theme.accentBrass : theme.inkMuted,
                       ),
-                  ], max: true),
+                      const SizedBox(width: 8),
+                      QuillInput(
+                        controller: _filterController,
+                        focusNode: _filterFocus,
+                        placeholder: l10n.t(L10nKey.sidebarFilterPlaceholder),
+                        semanticsLabel: l10n.t(
+                          L10nKey.sidebarFilterPlaceholder,
+                        ),
+                        maxLines: 1,
+                        submitOnEnter: false,
+                        frameless: true,
+                        showFocusBorder: false,
+                        onSubmitted: () {},
+                        onChanged: ctrl.setSidebarFilter,
+                      ).exp,
+                      if (_hasFilter)
+                        bistreCloseButton(
+                          l10n.t(L10nKey.settingsClearSearch),
+                          _clearFilter,
+                          size: 12,
+                          dimension: 24,
+                        ),
+                    ], max: true),
+                  ),
                 ),
               ),
             // Filter keystrokes rebuild only this list.
@@ -373,6 +391,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
             key: const Key('sidebar_add_assistant_btn'),
             icon: BistreUiIcon.plus,
             label: l10n.t(L10nKey.settingsAssistantsCreateAction),
+            tonal: true,
             compact: true,
             onPressed: () => _openAssistantEditor(ctrl),
           ),
@@ -420,9 +439,9 @@ class _FolioSidebarState extends State<FolioSidebar> {
         return switch (entry) {
           ChatListHeader(:final labelKey, :final isFirst) => BistreSpacing.steb(
             10,
-            isFirst ? 4 : 12,
+            isFirst ? 6 : 14,
             10,
-            4,
+            5,
           ).pad(sidebarSectionHeader(theme, l10n.t(labelKey))),
           ChatListThread(:final thread) => _buildThreadRow(
             theme,

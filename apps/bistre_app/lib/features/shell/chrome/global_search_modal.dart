@@ -182,6 +182,8 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
   ) => BistreDropdown<T?>(
     key: ValueKey(key),
     alignStart: true,
+    pill: true,
+    active: selected != null,
     reduceMotionOverride: widget.controller.reduceMotionOverride,
     semanticsLabel: options.first.$2,
     selected: selected,
@@ -280,7 +282,9 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
           controller: scrollCtrl,
           padding: BistreSpacing.steb(8, 4, 8, 10),
           child: bistreColumn([
-            for (var i = 0; i < hits.length; i++)
+            for (var i = 0; i < hits.length; i++) ...[
+              if (i > 0 && i != clampedIndex && i - 1 != clampedIndex)
+                BistreSpacing.sym(12).pad(const FolioDivider()),
               GlobalSearchHitCard(
                 key: itemKeys.putIfAbsent(i, GlobalKey.new),
                 controller: widget.controller,
@@ -293,6 +297,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
                 },
                 onTap: () => _activateHit(hits[i]),
               ),
+            ],
           ]),
         ).flexible,
       ]),

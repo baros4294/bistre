@@ -42,6 +42,8 @@ class BistreDropdown<T> extends StatefulWidget {
     this.alignStart = false,
     this.preferAbove = false,
     this.expand = false,
+    this.pill = false,
+    this.active = false,
     this.reduceMotionOverride = false,
     this.restoreFocusOnlyIfUnclaimed = false,
   });
@@ -55,6 +57,8 @@ class BistreDropdown<T> extends StatefulWidget {
   final bool alignStart,
       preferAbove,
       expand,
+      pill,
+      active,
       reduceMotionOverride,
       restoreFocusOnlyIfUnclaimed;
 
@@ -222,40 +226,71 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
               SingleActivator(LogicalKeyboardKey.arrowDown): ActivateIntent(),
             },
             onTap: _toggleMenu,
-            builder: (context, hovered, focused) => EaseDecoration(
-              decoration: bistreBox(
-                color: _open || hovered ? theme.bgElevated : theme.bgSurface,
-                radius: BistreRadius.control,
-                borderColor: focused || _open
-                    ? theme.accentBrass
-                    : theme.borderControl,
-                borderWidth: focused ? 2 : 1,
-              ),
-              child: BistreSpacing.xy(10, 7).pad(
-                Row(
-                  mainAxisSize: widget.expand
-                      ? MainAxisSize.max
-                      : MainAxisSize.min,
-                  spacing: 6,
-                  children: [
-                    if (current?.leading != null) current!.leading!,
-                    Flexible(
-                      fit: widget.expand ? FlexFit.tight : FlexFit.loose,
-                      child: InkText.caption(
-                        currentLabel,
-                        color: theme.inkPrimary,
-                        singleLine: true,
+            builder: (context, hovered, focused) {
+              final radius = widget.pill
+                  ? BistreRadius.full
+                  : BistreRadius.control;
+              final fill = widget.active
+                  ? BistreHsv.blendOver(
+                      theme.accentBrass.withValues(
+                        alpha: theme.isDark ? 0.16 : 0.09,
+                      ),
+                      theme.bgElevated,
+                    )
+                  : (_open || hovered ? theme.bgElevated : theme.bgSurface);
+              final restBorder = widget.active
+                  ? theme.accentBrass
+                  : (widget.pill && !theme.reducedEffects
+                        ? theme.borderHairline
+                        : theme.borderControl);
+              return EaseDecoration(
+                decoration: bistreBox(
+                  color: fill,
+                  radius: radius,
+                  borderColor: focused || _open
+                      ? theme.accentBrass
+                      : restBorder,
+                  borderWidth: focused ? 2 : 1,
+                ),
+                child:
+                    BistreSpacing.xy(
+                      widget.pill ? 12 : 10,
+                      widget.pill ? 6 : 7,
+                    ).pad(
+                      Row(
+                        mainAxisSize: widget.expand
+                            ? MainAxisSize.max
+                            : MainAxisSize.min,
+                        spacing: 6,
+                        children: [
+                          if (current?.leading != null) current!.leading!,
+                          Flexible(
+                            fit: widget.expand ? FlexFit.tight : FlexFit.loose,
+                            child: InkText.caption(
+                              currentLabel,
+                              color: widget.active
+                                  ? theme.accentBrass
+                                  : theme.inkPrimary,
+                              fontWeight: widget.active
+                                  ? FontWeight.w600
+                                  : null,
+                              singleLine: true,
+                            ),
+                          ),
+                          BistreIcon(
+                            _open
+                                ? BistreUiIcon.chevronUp
+                                : BistreUiIcon.chevronDown,
+                            size: 11,
+                            color: widget.active
+                                ? theme.accentBrass
+                                : theme.inkSecondary,
+                          ),
+                        ],
                       ),
                     ),
-                    BistreIcon(
-                      _open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
-                      size: 11,
-                      color: theme.inkSecondary,
-                    ),
-                  ],
-                ),
-              ),
-            ),
+              );
+            },
           ),
         ),
       ),

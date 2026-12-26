@@ -6,6 +6,7 @@ import '../../design/controls/bistre_action_row.dart';
 import '../../design/controls/bistre_haptics.dart';
 import '../../design/controls/bistre_interactive.dart';
 import '../../design/controls/bistre_status_mark.dart';
+import '../../design/controls/press_feedback.dart';
 import '../../design/overlays/context_menu.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
@@ -103,33 +104,42 @@ Widget _sidebarRowFrame(
             hasFocusWithin ||
             forceShowActions ||
             (isTouchPlatform && isSelected));
-    return bistrePanel(
-      isSelected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
-      radius: BistreRadius.card,
-      border: hasFocusWithin
-          ? theme.accentBrass
-          : (isSelected ? theme.borderHairline : null),
-      borderWidth: hasFocusWithin ? 2 : 1,
-      boxShadow: isSelected ? theme.cardShadow : null,
-      padding: padding,
-      child: bistreRow([
-        BistreInteractive(
-          focusNode: focusNode,
-          selected: isSelected,
-          showDefaultFocusRing: false,
-          semanticsLabel: semanticsLabel,
-          shortcuts: _kEnterOnlyShortcut,
-          onTap: onTap,
-          builder: (_, _, _) => leading,
-        ).exp,
-        ?statusMark,
-        if (!hideActions)
-          RestAccessibleActions(
-            visible: showActions,
-            child: bistreRow(actions),
-          ),
-        if (!showActions && restBadge != null) restBadge,
-      ], max: true),
+    return EaseDecoration(
+      decoration: bistreBox(
+        color: isSelected
+            ? theme.bgElevated
+            : (hovered ? theme.hoverTint : null),
+        radius: BistreRadius.card,
+        borderColor: hasFocusWithin
+            ? theme.accentBrass
+            : (isSelected
+                  ? (theme.reducedEffects
+                        ? theme.borderControl
+                        : theme.borderHairline)
+                  : null),
+        borderWidth: hasFocusWithin ? 2 : 1,
+        boxShadow: isSelected ? theme.cardShadow : null,
+      ),
+      child: padding.pad(
+        bistreRow([
+          BistreInteractive(
+            focusNode: focusNode,
+            selected: isSelected,
+            showDefaultFocusRing: false,
+            semanticsLabel: semanticsLabel,
+            shortcuts: _kEnterOnlyShortcut,
+            onTap: onTap,
+            builder: (_, _, _) => leading,
+          ).exp,
+          ?statusMark,
+          if (!hideActions)
+            RestAccessibleActions(
+              visible: showActions,
+              child: bistreRow(actions),
+            ),
+          if (!showActions && restBadge != null) restBadge,
+        ], max: true),
+      ),
     );
   },
 );
@@ -177,9 +187,9 @@ class _AssistantListTileState extends State<AssistantListTile> {
         : widget.assistant.systemPrompt;
     return bistreRow(
       [
-        if (widget.isSelected) const RubricMark.bar(),
+        if (widget.isSelected) const RubricMark.bar(height: 16),
         SizedBox.square(
-          dimension: 28,
+          dimension: 30,
           child: bistrePanel(
             widget.isSelected
                 ? BistreHsv.blendOver(
@@ -188,10 +198,17 @@ class _AssistantListTileState extends State<AssistantListTile> {
                     ),
                     theme.bgElevated,
                   )
-                : theme.bgCanvas.withValues(alpha: 0.7),
+                : BistreHsv.blendOver(
+                    theme.bgCanvas.withValues(
+                      alpha: theme.isDark ? 0.55 : 0.72,
+                    ),
+                    theme.bgSurface,
+                  ),
             radius: BistreRadius.control,
             border: widget.isSelected
-                ? theme.accentBrass.withValues(alpha: 0.28)
+                ? (theme.reducedEffects
+                      ? theme.accentBrass
+                      : theme.accentBrass.withValues(alpha: 0.28))
                 : theme.borderHairline,
             child: _buildIcon(theme),
           ),
@@ -343,7 +360,7 @@ class _ThreadListTileState extends State<ThreadListTile> {
                 ? _runStateMark(theme, l10n, widget.runState)
                 : null,
             leading: bistreRow([
-              if (widget.isSelected) const RubricMark.bar(),
+              if (widget.isSelected) const RubricMark.bar(height: 16),
               bistreColumn([
                 OwnDirection(
                   text: widget.thread.title,
