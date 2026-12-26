@@ -354,6 +354,7 @@ for ((run = 1; run <= perf_runs; run++)); do
   diag_log_traces+=("$diag_trace")
 
   mem_out="$("$adb_bin" shell dumpsys meminfo dev.bistre.app 2>&1 || true)"
+  printf '%s\n' "$mem_out" > "${phase_dir}/meminfo_run_${run}.txt"
   pss_kb="$(printf '%s\n' "$mem_out" | awk '/TOTAL PSS:/ {print $3; exit} /TOTAL[[:space:]]+[0-9]+/ {print $2; exit}')"
   if [ -z "$pss_kb" ] || ! [[ "$pss_kb" =~ ^[0-9]+$ ]] || [ "$pss_kb" -le 0 ]; then
     echo "ERROR: Android run ${run}/${perf_runs} did not report valid TOTAL PSS" >&2
@@ -386,6 +387,7 @@ BASELINE_FILE="$baseline_file" \
 UPDATE_BASELINE_FILE="$update_baseline_file" \
 FALLBACK_MAIN_BEST_DELTA_MS="$fallback_main_best_delta_ms" \
 PHASE_DIR="$phase_dir" \
+SCRIPT_DIR="$script_dir" \
 JSON_OUT="$json_out" \
 SUMMARY_OUT="$summary_out" \
 python3 - <<'PY'
@@ -394,6 +396,14 @@ import os
 import pathlib
 import re
 import sys
+
+sys.path.insert(0, os.environ["SCRIPT_DIR"])
+from android_meminfo_parser import (
+    format_meminfo_markdown,
+    format_meminfo_stdout,
+    parse_meminfo_pss,
+    summarize_meminfo_runs,
+)
 
 
 def median_int(values: list[int]) -> int:
@@ -533,10 +543,18 @@ median_pss_kb = median_int(pss_kb_samples)
 median_pss_mib = (median_pss_kb + 512) // 1024
 
 phase_runs: list[dict[str, object]] = []
+meminfo_runs: list[dict[str, int | None]] = []
 for idx in range(1, perf_runs + 1):
     log_path = phase_dir / f"run_{idx}.log"
     text = log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
     phase_runs.append(parse_phase_log(text))
+    mem_path = phase_dir / f"meminfo_run_{idx}.txt"
+    mem_text = mem_path.read_text(encoding="utf-8", errors="replace") if mem_path.is_file() else ""
+    meminfo_runs.append(parse_meminfo_pss(mem_text))
+idle_pss_breakdown_median_kb = summarize_meminfo_runs(meminfo_runs)
+if idle_pss_breakdown_median_kb.get("total_pss_kb") is None:
+    idle_pss_breakdown_median_kb["total_pss_kb"] = median_pss_kb
+idle_pss_breakdown_line = format_meminfo_stdout(idle_pss_breakdown_median_kb)
 
 phase_keys = (
     "process_start_ms",
@@ -769,6 +787,7 @@ print(
     f"  coloredbox_delta_ms={coloredbox_delta_ms}ms "
     f"(coloredbox_floor={coloredbox_floor_ms}ms, hard-fail={coloredbox_delta_hard_fail_ms}ms)"
 )
+print(f"  idle_pss_breakdown: {idle_pss_breakdown_line}")
 print(f"  phases_median_ms: {phase_line}")
 print(f"  phase_deltas_median_ms: {delta_line}")
 print(f"  impeller_run1_vs_run2: {impeller_line}")
@@ -804,6 +823,8 @@ payload = {
     "median_pss_mib": median_pss_mib,
     "idle_pss_budget_mib": idle_pss_budget_mib,
     "idle_pss_hard_fail_mib": idle_pss_hard_fail_mib,
+    "idle_pss_breakdown_median_kb": idle_pss_breakdown_median_kb,
+    "idle_pss_breakdown_runs_kb": meminfo_runs,
     "phases_median_ms": phases_median,
     "phase_deltas_median_ms": phase_deltas_median,
     "bottleneck_phase": bottleneck_phase,
@@ -862,6 +883,9 @@ if summary_out_str:
         fh.write(f"| `ColoredBox` floor (`{coloredbox_floor_source}`) | `{coloredbox_floor_ms}ms` |\n")
         fh.write(f"| `TotalTime` (`am start -W`) | `{median_cold_start_ms}ms` |\n")
         fh.write(f"| `ColoredBox` delta (`TotalTime - floor`) | `{coloredbox_delta_ms}ms` |\n\n")
+        fh.write("#### Idle PSS Breakdown (Median)\n\n")
+        fh.write(format_meminfo_markdown(idle_pss_breakdown_median_kb))
+        fh.write("\n")
 
 failures = 0
 if not coloredbox_delta_passed:
