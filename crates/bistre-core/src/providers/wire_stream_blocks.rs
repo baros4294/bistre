@@ -308,7 +308,7 @@ impl StreamState {
 
     pub(super) fn finish_anthropic_block(&mut self, blk: AnthropicBlockAcc) {
         if blk.kind == "server_tool_use" {
-            self.resume_server_tool();
+            self.pause_server_tool();
         }
         self.commit_anthropic_block(blk);
     }
@@ -333,7 +333,7 @@ impl StreamState {
             }
             "redacted_thinking" => push_opt(&mut acc.redacted_data, cb, "data"),
             "compaction" => push_opt(&mut acc.text, cb, "content"),
-            "server_tool_use" => self.pause_server_tool(),
+            t if t.ends_with("_tool_result") => self.resume_server_tool(),
             "tool_use" => {
                 opt_str(cb, "id").unwrap_or("").clone_into(&mut acc.tool_id);
                 opt_str(cb, "name")
@@ -363,7 +363,7 @@ impl StreamState {
             "signature_delta" => push_opt(&mut entry.signature, delta, "signature"),
             "input_json_delta" => {
                 if let Some(j) = opt_str(delta, "partial_json") {
-                    saw_tool_delta = !j.is_empty();
+                    saw_tool_delta = !j.is_empty() && entry.kind != "server_tool_use";
                     entry.tool_json.push_str(j);
                 }
             }

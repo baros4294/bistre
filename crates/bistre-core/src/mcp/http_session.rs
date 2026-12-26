@@ -15,8 +15,8 @@ use super::client::{
     McpHttpTransport, McpServerConfig, json_rpc_result,
 };
 use super::http_transport::{
-    McpHeaderSpec, handle_http_error, header_str, is_content_type, mcp_headers,
-    read_http_body_bounded, stream_mcp_sse_response, text_signals_expired_session,
+    McpHeaderSpec, handle_http_error, header_str, is_content_type, matches_expected_id,
+    mcp_headers, read_http_body_bounded, stream_mcp_sse_response, text_signals_expired_session,
 };
 use super::mcp_support::{
     CancellationToken, is_expired_session_error, is_rpc_answer, is_transient_or_single_call_error,
@@ -321,7 +321,13 @@ impl<'a> McpSession<'a> {
             read_http_body_bounded(resp, MAX_MCP_HTTP_RESPONSE_BYTES, MCP_CALL_TIMEOUT, cancel)
                 .await?;
         let text = std::str::from_utf8(&bytes).map_err(|_| mcp_err("mcp_json"))?;
-        serde_json::from_str::<Value>(text).map_err(|_| mcp_err("mcp_json"))
+        let val = serde_json::from_str::<Value>(text).map_err(|_| mcp_err("mcp_json"))?;
+        if let Some(expected_id) = req_id
+            && !matches_expected_id(&val, expected_id)
+        {
+            return Err(mcp_err("mcp_id_mismatch"));
+        }
+        Ok(val)
     }
 
     async fn stream_sse_with_resume(
