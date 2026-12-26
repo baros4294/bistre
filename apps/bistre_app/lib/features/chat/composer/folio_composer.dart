@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_haptics.dart';
+import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -647,18 +648,37 @@ class _FolioComposerState extends State<FolioComposer> {
     final hPad = compact ? 10.0 : BistreSpacing.s16;
     final sheetBody = bistreColumn([
       if (ctrl.pendingSteering.isNotEmpty)
-        buildComposerSteeringBanner(
-          context,
-          ctrl,
-          (id) => unawaited(_pullQueuedToComposer(steeringId: id)),
+        FolioFadeSlide(
+          beginOffset: const Offset(0, 0.08),
+          fade: true,
+          duration: BistreMotion.micro,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+          child: buildComposerSteeringBanner(
+            context,
+            ctrl,
+            (id) => unawaited(_pullQueuedToComposer(steeringId: id)),
+          ),
         ),
       if (quote != null)
-        buildComposerQuoteBanner(
-          context,
-          quote: quote,
-          onClear: ctrl.clearQuote,
+        FolioFadeSlide(
+          beginOffset: const Offset(0, 0.08),
+          fade: true,
+          duration: BistreMotion.micro,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+          child: buildComposerQuoteBanner(
+            context,
+            quote: quote,
+            onClear: ctrl.clearQuote,
+          ),
         ),
-      if (ctrl.attachments.isNotEmpty) buildComposerAttachments(context, ctrl),
+      if (ctrl.attachments.isNotEmpty)
+        FolioFadeSlide(
+          beginOffset: const Offset(0, 0.08),
+          fade: true,
+          duration: BistreMotion.micro,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+          child: buildComposerAttachments(context, ctrl),
+        ),
       if (!compact && ctrl.hasConfiguredProvider && ctrl.activeProvider != null)
         BistreSpacing.steb(hPad - 4, 8, hPad, 0).pad(
           Align(
@@ -733,11 +753,17 @@ class _FolioComposerState extends State<FolioComposer> {
           .pad(
             bistreColumn([
               if (ctrl.backoffRetryAt != null)
-                ComposerBackoffNotice(
-                  retryAt: ctrl.backoffRetryAt!,
-                  attempt: ctrl.backoffAttempt,
-                  reasonDetail: ctrl.retryReasonDetail,
-                  onRetryNow: () => unawaited(ctrl.retryNow()),
+                FolioFadeSlide(
+                  beginOffset: const Offset(0, 0.08),
+                  fade: true,
+                  duration: BistreMotion.micro,
+                  reduceMotionOverride: ctrl.reduceMotionOverride,
+                  child: ComposerBackoffNotice(
+                    retryAt: ctrl.backoffRetryAt!,
+                    attempt: ctrl.backoffAttempt,
+                    reasonDetail: ctrl.retryReasonDetail,
+                    onRetryNow: () => unawaited(ctrl.retryNow()),
+                  ),
                 ),
               if (ComposerAsides.shows(ctrl)) ComposerAsides(controller: ctrl),
               if (ComposerNotice.shows(ctrl)) ComposerNotice(controller: ctrl),

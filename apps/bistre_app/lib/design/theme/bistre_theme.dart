@@ -668,6 +668,9 @@ class BistreTheme extends InheritedWidget {
 
   final BistreThemeData data;
 
+  static BistreThemeData? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<BistreTheme>()?.data;
+
   static BistreThemeData of(BuildContext context) {
     final inherited = context.dependOnInheritedWidgetOfExactType<BistreTheme>();
     assert(inherited != null, 'BistreTheme missing above context.');

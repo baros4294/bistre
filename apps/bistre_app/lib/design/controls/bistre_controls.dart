@@ -449,7 +449,7 @@ class _BistreSwitchState extends State<BistreSwitch>
   void didUpdateWidget(BistreSwitch oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.value == widget.value) return;
-    final dur = BistreMotion.overlayDuration(
+    final dur = BistreMotion.microDuration(
       context,
       reduceMotionOverride: widget.reduceMotionOverride,
     );
@@ -501,38 +501,40 @@ class _BistreSwitchState extends State<BistreSwitch>
         onTap: enabled ? _toggle : null,
         builder: (context, _, focused) {
           final offBorder = focused ? theme.accentBrass : theme.borderControl;
-          return SizedBox(
-            width: 42,
-            height: 24,
-            // Single controller drives both track color and thumb translation (zero EaseDecoration overhead).
-            child: AnimatedBuilder(
-              animation: _ctrl,
-              child: thumbChild,
-              builder: (context, child) {
-                final t = BistreMotion.easeOut.transform(_ctrl.value);
-                final dx = (isRtl ? -1.0 : 1.0) * (t * 18.0);
-                return DecoratedBox(
-                  decoration: bistreBox(
-                    color: BistreHsv.lerpColor(offTrack, onTrack, t),
-                    radius: BistreRadius.full,
-                    borderColor: BistreHsv.lerpColor(
-                      offBorder,
-                      theme.accentWax,
-                      t,
+          return RepaintBoundary(
+            child: SizedBox(
+              width: 42,
+              height: 24,
+              // Single controller drives both track color and thumb translation (zero EaseDecoration overhead).
+              child: AnimatedBuilder(
+                animation: _ctrl,
+                child: thumbChild,
+                builder: (context, child) {
+                  final t = BistreMotion.easeOut.transform(_ctrl.value);
+                  final dx = (isRtl ? -1.0 : 1.0) * (t * 18.0);
+                  return DecoratedBox(
+                    decoration: bistreBox(
+                      color: BistreHsv.lerpColor(offTrack, onTrack, t),
+                      radius: BistreRadius.full,
+                      borderColor: BistreHsv.lerpColor(
+                        offBorder,
+                        theme.accentWax,
+                        t,
+                      ),
+                      borderWidth: focused && !widget.value ? 2 : 1,
+                      boxShadow: focused && widget.value
+                          ? dualFocusRingShadows(theme)
+                          : null,
                     ),
-                    borderWidth: focused && !widget.value ? 2 : 1,
-                    boxShadow: focused && widget.value
-                        ? dualFocusRingShadows(theme)
-                        : null,
-                  ),
-                  child: (const EdgeInsetsDirectional.all(2)).pad(
-                    Transform.translate(
-                      offset: Offset(dx, 0),
-                      child: child,
-                    ).align(AlignmentDirectional.centerStart),
-                  ),
-                );
-              },
+                    child: (const EdgeInsetsDirectional.all(2)).pad(
+                      Transform.translate(
+                        offset: Offset(dx, 0),
+                        child: child,
+                      ).align(AlignmentDirectional.centerStart),
+                    ),
+                  );
+                },
+              ),
             ),
           );
         },

@@ -59,11 +59,12 @@ class _BistreActionRowState extends State<BistreActionRow> {
 }
 
 /// Keeps trailing row actions mounted in the semantics tree and Tab order at rest while
-/// collapsing their visual footprint until [visible] becomes true (on hover or focus-within).
+/// hiding their visual footprint until [visible] becomes true (on hover or focus-within).
 ///
-/// Uses `Visibility(..., maintainSemantics: true)` (zero `saveLayer`) paired with
-/// `IgnorePointer(ignoring: !visible)` so hidden actions never steal accidental pointer taps.
-class RestAccessibleActions extends StatelessWidget {
+/// When [collapseWhenHidden] is false (desktop passage actions), smoothly fades via
+/// GPU-composited [FadeTransition] + [RepaintBoundary] only while in flight (zero idle
+/// `OpacityLayer`), snapping immediately under reduced motion.
+class RestAccessibleActions extends StatefulWidget {
   const RestAccessibleActions({
     super.key,
     required this.visible,
@@ -77,26 +78,112 @@ class RestAccessibleActions extends StatelessWidget {
   final ValueChanged<bool>? onFocusWithinChanged;
 
   @override
-  Widget build(BuildContext context) {
-    Widget body = Visibility(
-      visible: visible,
-      maintainSize: true,
-      maintainAnimation: true,
-      maintainState: true,
-      maintainSemantics: true,
-      maintainFocusability: true,
-      child: child,
-    );
-    if (collapseWhenHidden) {
-      body = Align(
-        alignment: AlignmentDirectional.centerEnd,
-        widthFactor: visible ? 1.0 : 0.0,
-        heightFactor: visible ? 1.0 : 0.0,
-        child: body,
+  State<RestAccessibleActions> createState() => _RestAccessibleActionsState();
+}
+
+class _RestAccessibleActionsState extends State<RestAccessibleActions>
+    with SingleTickerProviderStateMixin {
+  AnimationController? _fade;
+  CurvedAnimation? _curved;
+
+  double get _target => widget.visible ? 1.0 : 0.0;
+
+  void _syncFade({required bool animate}) {
+    if (widget.collapseWhenHidden) return;
+    final reduced = BistreMotion.shouldReduceMotion(context);
+    if (!animate || reduced) {
+      if (_fade != null) {
+        _fade!.stop();
+        _fade!.value = _target;
+      }
+      return;
+    }
+    var ctrl = _fade;
+    if (ctrl == null) {
+      ctrl = _fade = AnimationController(
+        vsync: this,
+        value: widget.visible ? 0.0 : 1.0,
+      );
+      _curved = CurvedAnimation(
+        parent: ctrl,
+        curve: BistreMotion.easeOut,
+        reverseCurve: BistreMotion.easeIn,
       );
     }
-    body = IgnorePointer(ignoring: !visible, child: body);
-    if (onFocusWithinChanged case final onFocus?) {
+    ctrl
+      ..duration = BistreMotion.micro
+      ..reverseDuration = BistreMotion.leaving;
+    unawaited(widget.visible ? ctrl.forward() : ctrl.reverse());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_fade != null &&
+        _fade!.isAnimating &&
+        BistreMotion.shouldReduceMotion(context)) {
+      _fade!.value = _target;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant RestAccessibleActions oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.visible != widget.visible ||
+        oldWidget.collapseWhenHidden != widget.collapseWhenHidden) {
+      _syncFade(animate: oldWidget.visible != widget.visible);
+    }
+  }
+
+  @override
+  void dispose() {
+    _curved?.dispose();
+    _fade?.dispose();
+    super.dispose();
+  }
+
+  Widget _buildVisibility(Widget child, bool show) => Visibility(
+    visible: show,
+    maintainSize: true,
+    maintainAnimation: true,
+    maintainState: true,
+    maintainSemantics: true,
+    maintainFocusability: true,
+    child: child,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    Widget body;
+    if (widget.collapseWhenHidden) {
+      body = Align(
+        alignment: AlignmentDirectional.centerEnd,
+        widthFactor: widget.visible ? 1.0 : 0.0,
+        heightFactor: widget.visible ? 1.0 : 0.0,
+        child: _buildVisibility(widget.child, widget.visible),
+      );
+    } else {
+      final opacityAnim =
+          _curved ??
+          (widget.visible
+              ? kAlwaysCompleteAnimation
+              : kAlwaysDismissedAnimation);
+      body = AnimatedBuilder(
+        animation: _fade ?? kAlwaysCompleteAnimation,
+        child: widget.child,
+        builder: (_, child) {
+          final v = _fade?.value ?? (widget.visible ? 1.0 : 0.0);
+          final show = widget.visible || v > 0.0;
+          return FadeTransition(
+            opacity: opacityAnim,
+            alwaysIncludeSemantics: true,
+            child: _buildVisibility(child!, show),
+          );
+        },
+      );
+    }
+    body = IgnorePointer(ignoring: !widget.visible, child: body);
+    if (widget.onFocusWithinChanged case final onFocus?) {
       body = Focus(
         skipTraversal: true,
         canRequestFocus: false,

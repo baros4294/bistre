@@ -11,8 +11,8 @@ export 'folio_toast_banner.dart';
 export 'folio_top_banner.dart';
 
 /// Smooth GPU-composited entrance animation (transform + optional opacity, zero layout passes).
-/// Defaults to [fade] = `false` to avoid `OpacityLayer` `saveLayer` allocations.
-/// Automatically resolves to instant render when system reduced motion or user override is active.
+/// Isolates the animated layer in a [RepaintBoundary] only while in flight.
+/// Automatically resolves to instant render when reduced motion or reducedEffects is active.
 class FolioFadeSlide extends StatefulWidget {
   const FolioFadeSlide({
     super.key,
@@ -20,6 +20,8 @@ class FolioFadeSlide extends StatefulWidget {
     this.beginOffset = const Offset(0, 0.035),
     this.beginScale = 1.0,
     this.fade = false,
+    this.duration,
+    this.curve,
     this.reduceMotionOverride = false,
   });
 
@@ -29,6 +31,8 @@ class FolioFadeSlide extends StatefulWidget {
   /// Pop-in pills (toasts, Jump to latest) also grow from this scale (DESIGN §6: 0.90).
   final double beginScale;
   final bool fade, reduceMotionOverride;
+  final Duration? duration;
+  final Curve? curve;
 
   @override
   State<FolioFadeSlide> createState() => _FolioFadeSlideState();
@@ -86,38 +90,51 @@ mixin _OverlayMotionMixin<T extends StatefulWidget>
 
 class _FolioFadeSlideState extends State<FolioFadeSlide>
     with SingleTickerProviderStateMixin, _OverlayMotionMixin {
-  late final Animation<double> _opacity = CurvedAnimation(
+  late final Animation<double> _progress = CurvedAnimation(
     parent: _controller,
-    curve: BistreMotion.easeOut,
+    curve: widget.curve ?? BistreMotion.easeOut,
   );
   late final Animation<Offset> _slide = Tween<Offset>(
     begin: widget.beginOffset,
     end: Offset.zero,
-  ).animate(_opacity);
+  ).animate(_progress);
   late final Animation<double> _scale = Tween<double>(
     begin: widget.beginScale,
     end: 1,
-  ).animate(_opacity);
+  ).animate(_progress);
 
   @override
   bool get overlayReduceMotionOverride => widget.reduceMotionOverride;
 
   @override
+  Duration get overlayMotionDuration =>
+      widget.duration ?? BistreMotion.arriving;
+
+  @override
   Widget build(BuildContext context) {
-    final slid = SlideTransition(
-      position: _slide,
-      // A sideways start offset is measured from the reading start, so RTL mirrors it.
-      textDirection: Directionality.maybeOf(context),
-      child: widget.beginScale == 1.0
-          ? widget.child
-          : ScaleTransition(scale: _scale, child: widget.child),
+    final dir = Directionality.maybeOf(context);
+    Widget layer = widget.child;
+    if (widget.beginScale != 1.0) {
+      layer = ScaleTransition(scale: _scale, child: layer);
+    }
+    if (widget.beginOffset != Offset.zero) {
+      layer = SlideTransition(
+        position: _slide,
+        // A sideways start offset is measured from the reading start, so RTL mirrors it.
+        textDirection: dir,
+        child: layer,
+      );
+    }
+    if (!widget.fade) return layer;
+    return FadeTransition(
+      opacity: _progress,
+      alwaysIncludeSemantics: true,
+      child: layer,
     );
-    if (!widget.fade) return slid;
-    return FadeTransition(opacity: _opacity, child: slid);
   }
 }
 
-/// GPU-composited modal scrim + scale/slide sheet with Escape & backdrop dismissal.
+/// GPU-composited modal scrim + scale/slide/fade sheet with Escape & backdrop dismissal.
 /// Animates the backdrop scrim via direct color alpha (zero full-screen `saveLayer`).
 class FolioModalBackdrop extends StatefulWidget {
   const FolioModalBackdrop({
@@ -154,6 +171,10 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
     begin: 0.96,
     end: 1.0,
   ).animate(_fade);
+  late final Animation<Offset> _modalLift = Tween<Offset>(
+    begin: const Offset(0, 0.02),
+    end: Offset.zero,
+  ).animate(_fade);
   late final int _overlayDepth;
 
   @override
@@ -178,17 +199,39 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
+    final dir = Directionality.maybeOf(context);
     final slideBegin = widget.slideBeginOffset;
-    final motionChild = slideBegin != null
-        ? SlideTransition(
-            position: Tween<Offset>(
-              begin: slideBegin,
-              end: Offset.zero,
-            ).animate(_fade),
-            textDirection: Directionality.maybeOf(context),
-            child: widget.child,
-          )
-        : ScaleTransition(scale: _scale, child: widget.child);
+    final motionChild = FadeTransition(
+      opacity: _fade,
+      alwaysIncludeSemantics: true,
+      child: slideBegin != null
+          ? SlideTransition(
+              position: Tween<Offset>(
+                begin: slideBegin,
+                end: Offset.zero,
+              ).animate(_fade),
+              textDirection: dir,
+              child: widget.child,
+            )
+          : AnimatedBuilder(
+              animation: _fade,
+              child: widget.child,
+              builder: (_, child) {
+                final s = _scale.value;
+                final offset = _modalLift.value;
+                return FractionalTranslation(
+                  translation: offset,
+                  child: Transform(
+                    alignment: Alignment.center,
+                    transform: s == 1.0
+                        ? Matrix4.identity()
+                        : (Matrix4.identity()..scaleByDouble(s, s, 1, 1)),
+                    child: child,
+                  ),
+                );
+              },
+            ),
+    );
     return modalRouteSemantics(
       child: BistreOverlayFocusTrap(
         debugLabel: widget.debugLabel,

@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/press_feedback.dart';
+import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/overlays/hover_hint.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -327,14 +328,21 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
                 onPressed: onSteerNow,
               ),
             ],
-            ComposerCircleAction(
-              key: const ValueKey('composer_stop'),
-              icon: BistreUiIcon.stop,
-              danger: true,
-              size: 34,
-              iconSize: 13,
-              semanticsLabel: l10n.t(L10nKey.chatActionStop),
-              onPressed: onStop,
+            FolioFadeSlide(
+              key: const ValueKey('composer_stop_motion'),
+              beginOffset: Offset.zero,
+              beginScale: 0.90,
+              fade: true,
+              duration: BistreMotion.micro,
+              child: ComposerCircleAction(
+                key: const ValueKey('composer_stop'),
+                icon: BistreUiIcon.stop,
+                danger: true,
+                size: 34,
+                iconSize: 13,
+                semanticsLabel: l10n.t(L10nKey.chatActionStop),
+                onPressed: onStop,
+              ),
             ),
           ], spacing: 6);
         }
@@ -355,14 +363,21 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
               L10nKey.composerLiveVoicePill,
               onToggleLive,
             ),
-          ComposerCircleAction(
-            icon: BistreUiIcon.send,
-            primary: ready,
-            muted: !ready,
-            size: 34,
-            iconSize: 15,
-            semanticsLabel: l10n.t(L10nKey.shellComposerSend),
-            onPressed: onSend,
+          FolioFadeSlide(
+            key: const ValueKey('composer_send_motion'),
+            beginOffset: Offset.zero,
+            beginScale: 0.90,
+            fade: true,
+            duration: BistreMotion.micro,
+            child: ComposerCircleAction(
+              icon: BistreUiIcon.send,
+              primary: ready,
+              muted: !ready,
+              size: 34,
+              iconSize: 15,
+              semanticsLabel: l10n.t(L10nKey.shellComposerSend),
+              onPressed: onSend,
+            ),
           ),
         ], spacing: 4);
       },
