@@ -16,7 +16,9 @@ use crate::state::{
 mod projection;
 pub mod runtime_handler;
 mod stream;
-pub(crate) use projection::{project_agent_run_json, project_node_json, project_ui_response};
+pub(crate) use projection::{
+    needs_ui_projection, project_agent_run_json, project_node_json, project_ui_response,
+};
 pub(crate) use stream::pump_event_stream;
 #[cfg(test)]
 pub(crate) use stream::{buffer_deltas_with, encode_event_frame, flush_pending_with};
@@ -120,14 +122,11 @@ pub async fn shutdown_runtime() -> Result<(), String> {
 /// Dispatches any `EngineClient` RPC method by name with positional JSON array arguments.
 pub async fn rpc_call(method: String, params_json: String) -> Result<String, String> {
     let engine = current_engine()?;
-    let params: Value = serde_json::from_str(&params_json)
-        .map_err(|_| format!("{}:rpc_params", DiagnosticKey::InvalidInput.as_key()))?;
-    let mut result = engine.call_raw(&method, params).await.map_err(ffi_err)?;
-    project_ui_response(&method, &mut result);
-    let encoded = serde_json::to_string(&result)
-        .map_err(|_| DiagnosticKey::InternalError.as_key().to_owned())?;
+    let encoded = engine
+        .call_rpc_json(&method, &params_json)
+        .await
+        .map_err(ffi_err)?;
     if method == "boot_snapshot" {
-        drop(result);
         crate::purge_android_allocator_caches();
     }
     Ok(encoded)

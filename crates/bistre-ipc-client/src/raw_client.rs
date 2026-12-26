@@ -48,7 +48,6 @@ pub struct IpcRawClient {
     sequenced_tx: broadcast::Sender<SequencedEngineEvent>,
     /// Pre-attached receiver created before `follow_events` spawns so early events are never
     /// dropped before the UI attaches.
-    initial_rx: Mutex<Option<broadcast::Receiver<EngineEvent>>>,
     initial_sequenced_rx: Mutex<Option<broadcast::Receiver<SequencedEngineEvent>>>,
     /// Fresh health snapshot captured during the single startup handshake so `init_runtime`
     /// avoids a redundant mux `health` roundtrip.
@@ -83,7 +82,9 @@ impl IpcRawClient {
             ));
         };
 
-        let (events_tx, initial_rx) = broadcast::channel(EVENT_BUFFER);
+        // Plain `events_tx` starts with 0 receivers so desktop FFI (which only consumes
+        // `sequenced_tx`) never retains an unread 1024-slot ring buffer or clones every event.
+        let events_tx = broadcast::Sender::new(16);
         let (sequenced_tx, initial_sequenced_rx) = broadcast::channel(EVENT_BUFFER);
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let reconnect_wake = Arc::new(tokio::sync::Notify::new());
@@ -103,7 +104,6 @@ impl IpcRawClient {
             next_request_id: AtomicU64::new(1),
             events_tx: events_tx.clone(),
             sequenced_tx: sequenced_tx.clone(),
-            initial_rx: Mutex::new(Some(initial_rx)),
             initial_sequenced_rx: Mutex::new(Some(initial_sequenced_rx)),
             initial_health: Mutex::new(Some((health_snap, Instant::now()))),
             shutdown_tx,
@@ -127,6 +127,40 @@ impl IpcRawClient {
         ));
         *client.follower.lock() = Some(follower);
         Ok(client)
+    }
+
+    /// Dispatches one JSON RPC call to `bistre-daemon` using pre-serialized JSON parameters
+    /// and returning the raw JSON payload string without intermediate `serde_json::Value` trees.
+    pub async fn call_raw_json(&self, method: &str, params_json: &str) -> BistreResult<String> {
+        let (wait, mutability) = classify_rpc_method(method);
+        let limit = wait_duration(wait);
+        let request_id = self.next_request_id.fetch_add(1, Ordering::Relaxed);
+        let response = match self
+            .pool
+            .call_raw_json(
+                request_id,
+                method,
+                params_json,
+                limit,
+                &self.coordinator,
+                Some(&self.data_dir),
+                self.relaunch.as_ref(),
+            )
+            .await
+        {
+            Ok(resp) => resp,
+            Err(MuxCallError::NotSent(err)) => return Err(err),
+            Err(MuxCallError::Transport(err)) => {
+                if mutability == RpcMutabilityKind::Mutating {
+                    return Err(BistreError::with_detail(
+                        DiagnosticKey::RunInterrupted,
+                        "ipc_mutating_rpc_interrupted",
+                    ));
+                }
+                return Err(err);
+            }
+        };
+        response.into_payload_json()
     }
 
     /// Dispatches one JSON RPC call to `bistre-daemon`, enforcing `bistre-protocol` wait tiers
@@ -172,8 +206,10 @@ impl IpcRawClient {
 
     /// Calls a daemon RPC returning base64-encoded bytes and decodes them into raw `Vec<u8>`.
     pub async fn call_base64_bytes(&self, method: &str, params: Value) -> BistreResult<Vec<u8>> {
-        let payload = self.call_raw(method, params).await?;
-        let encoded: String = serde_json::from_value(payload)
+        let params_json = serde_json::to_string(&params)
+            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_encode"))?;
+        let raw = self.call_raw_json(method, &params_json).await?;
+        let encoded: String = serde_json::from_str(&raw)
             .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_decode"))?;
         decode_base64(&encoded)
     }
@@ -184,19 +220,23 @@ impl IpcRawClient {
         method: &str,
         params: Value,
     ) -> BistreResult<Option<Vec<u8>>> {
-        let payload = self.call_raw(method, params).await?;
-        let encoded: Option<String> = serde_json::from_value(payload)
+        let params_json = serde_json::to_string(&params)
+            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_encode"))?;
+        let raw = self.call_raw_json(method, &params_json).await?;
+        let encoded: Option<String> = serde_json::from_str(&raw)
             .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_decode"))?;
-        encoded.map(|raw| decode_base64(&raw)).transpose()
+        encoded.map(|s| decode_base64(&s)).transpose()
     }
 
     /// Sends a base64-encoded dictation WAV clip to `bistre-daemon` for transcription.
     pub async fn transcribe_dictation_audio(&self, wav_bytes: &[u8]) -> BistreResult<String> {
         let encoded = base64::engine::general_purpose::STANDARD.encode(wav_bytes);
-        let payload = self
-            .call_raw("transcribe_dictation_audio", serde_json::json!([encoded]))
+        let params_json = serde_json::to_string(&[encoded])
+            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_encode"))?;
+        let raw = self
+            .call_raw_json("transcribe_dictation_audio", &params_json)
             .await?;
-        serde_json::from_value(payload)
+        serde_json::from_str(&raw)
             .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_decode"))
     }
 
@@ -209,10 +249,12 @@ impl IpcRawClient {
     /// Forwards a short RIFF/WAVE clip to `bistre-daemon` for Linux playback.
     pub async fn linux_play_wav_bytes(&self, wav_bytes: &[u8]) -> BistreResult<bool> {
         let encoded = base64::engine::general_purpose::STANDARD.encode(wav_bytes);
-        let payload = self
-            .call_raw("_host_linux_play_wav", serde_json::json!([encoded]))
+        let params_json = serde_json::to_string(&[encoded])
+            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_encode"))?;
+        let raw = self
+            .call_raw_json("_host_linux_play_wav", &params_json)
             .await?;
-        serde_json::from_value(payload)
+        serde_json::from_str(&raw)
             .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_decode"))
     }
 
@@ -243,13 +285,9 @@ impl IpcRawClient {
         (captured_at.elapsed() <= INITIAL_HEALTH_CACHE_TTL).then_some(snap)
     }
 
-    /// Subscribes to live engine events forwarded from `bistre-daemon`, draining the pre-attached
-    /// startup receiver on the first call so no early events are lost.
+    /// Subscribes to live engine events forwarded from `bistre-daemon`.
     pub fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent> {
-        self.initial_rx
-            .lock()
-            .take()
-            .unwrap_or_else(|| self.events_tx.subscribe())
+        self.events_tx.subscribe()
     }
 
     /// Subscribes to sequenced engine events carrying daemon `(daemon_epoch, event_seq)` metadata,

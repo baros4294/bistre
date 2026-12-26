@@ -3,6 +3,35 @@
 use bistre_protocol::ProviderDialect;
 use serde_json::{Value, json};
 
+/// Returns `true` when `method` requires FFI-side UI JSON projection.
+/// Methods returning `false` can forward raw daemon JSON directly to Dart without
+/// parsing into `serde_json::Value` or re-serializing.
+pub(crate) fn needs_ui_projection(method: &str) -> bool {
+    matches!(
+        method,
+        "boot_snapshot"
+            | "append_node"
+            | "send_and_stream_reply"
+            | "send_and_stream_reply_with_attachments"
+            | "send_and_stream_reply_with_context"
+            | "edit_user_node_and_stream"
+            | "edit_reply"
+            | "translate_node"
+            | "list_nodes"
+            | "list_nodes_window"
+            | "list_nodes_window_around"
+            | "list_pinned_nodes"
+            | "update_provider"
+            | "set_provider_api_key"
+            | "clear_provider_api_key"
+            | "create_provider"
+            | "import_provider_share_code"
+            | "list_providers"
+            | "resolve_indeterminate_run"
+            | "list_agent_runs"
+    )
+}
+
 pub(crate) fn project_ui_response(method: &str, value: &mut Value) {
     match method {
         "boot_snapshot" => {

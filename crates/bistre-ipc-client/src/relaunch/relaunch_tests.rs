@@ -580,3 +580,30 @@ async fn forward_frames_resets_on_epoch() -> TestResult {
     server.abort();
     Ok(())
 }
+
+#[test]
+fn emit_both_delivers_sequenced_when_plain_has_no_receivers() -> TestResult {
+    let tx = broadcast::Sender::<EngineEvent>::new(4);
+    let (seq_tx, mut seq_rx) = broadcast::channel(4);
+    assert_eq!(tx.receiver_count(), 0);
+    assert_eq!(seq_tx.receiver_count(), 1);
+
+    super::emit_both(
+        &tx,
+        Some(&seq_tx),
+        Some(7),
+        Some(42),
+        EngineEvent::DraftSaved {
+            thread_id: "t-seq".to_owned(),
+            updated_at_ms: 123,
+        },
+    );
+    let got = seq_rx.try_recv()?;
+    assert_eq!(got.daemon_epoch, Some(7));
+    assert_eq!(got.event_seq, Some(42));
+    assert!(matches!(
+        got.event,
+        EngineEvent::DraftSaved { ref thread_id, .. } if thread_id == "t-seq"
+    ));
+    Ok(())
+}

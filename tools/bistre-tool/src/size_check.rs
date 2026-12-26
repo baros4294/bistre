@@ -8,10 +8,10 @@ use serde::{Deserialize, Serialize};
 use crate::io_util::{dir_size_bytes, file_size_bytes};
 
 /// Committed Spec 11 desktop artifact budgets (bytes).
-pub const DESKTOP_DAEMON_BUDGET_BYTES: u64 = 13_312 * 1024; // 13.0 MiB
-pub const DESKTOP_DAEMON_HARD_FAIL_BYTES: u64 = 14_848 * 1024; // 14.5 MiB
-pub const DESKTOP_FFI_BUDGET_BYTES: u64 = 2_048 * 1024; // 2.0 MiB
-pub const DESKTOP_FFI_HARD_FAIL_BYTES: u64 = 2_355 * 1024; // 2.3 MiB
+pub const DESKTOP_DAEMON_BUDGET_BYTES: u64 = 9_728 * 1024; // 9.5 MiB
+pub const DESKTOP_DAEMON_HARD_FAIL_BYTES: u64 = 10_752 * 1024; // 10.5 MiB
+pub const DESKTOP_FFI_BUDGET_BYTES: u64 = 1_945 * 1024; // 1.9 MiB
+pub const DESKTOP_FFI_HARD_FAIL_BYTES: u64 = 2_150 * 1024; // 2.1 MiB
 pub const DESKTOP_BUNDLE_BUDGET_BYTES: u64 = 33 * 1024 * 1024; // 33.0 MiB
 pub const DESKTOP_BUNDLE_HARD_FAIL_BYTES: u64 = 38 * 1024 * 1024; // 38.0 MiB
 

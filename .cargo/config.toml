@@ -10,14 +10,16 @@ global-min-publish-age = "3 days"
 # Strip unused bundled SQLite extensions (only FTS5 is used in bistre-storage);
 # libsqlite3-sys appends LIBSQLITE3_FLAGS after its default -DSQLITE_ENABLE_* defines.
 LIBSQLITE3_FLAGS = "-USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_RTREE -USQLITE_ENABLE_DBSTAT_VTAB -USQLITE_ENABLE_STAT4 -USQLITE_ENABLE_LOAD_EXTENSION -USQLITE_SOUNDEX -USQLITE_ENABLE_JSON1 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_DEPRECATED -DSQLITE_OMIT_UTF16 -DSQLITE_OMIT_TRACE -DSQLITE_OMIT_PROGRESS_CALLBACK -DSQLITE_OMIT_TCL_VARIABLE -DSQLITE_OMIT_JSON -DSQLITE_OMIT_COMPLETE -DSQLITE_OMIT_GET_TABLE -DSQLITE_OMIT_SHARED_CACHE -DSQLITE_OMIT_DESERIALIZE -DSQLITE_OMIT_AUTHORIZATION"
-# Strip C unwind tables (.eh_frame) from native C objects (libsqlite3.a, ring) on Linux x86_64.
-CFLAGS_x86_64_unknown_linux_gnu = "-fno-unwind-tables -fno-asynchronous-unwind-tables"
+# Strip C unwind tables (.eh_frame) and enable section GC on Linux x86_64.
+# Do not pass -Os here: optimizing sqlite3.c for size regresses Callgrind Ir by >7% on FTS5 queries.
+CFLAGS_x86_64_unknown_linux_gnu = "-ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables"
 
 [target.x86_64-unknown-linux-gnu]
 # Pack relative relocations (RELR, glibc 2.36+), GC unused sections, and hide static lib symbols.
 # Do not pass force-unwind-tables=no or --no-eh-frame-hdr here: bistre-ffi uses panic = "unwind".
 rustflags = [
   "-C", "link-arg=-Wl,--gc-sections",
+  "-C", "link-arg=-Wl,--as-needed",
   "-C", "link-arg=-Wl,--exclude-libs,ALL",
   "-C", "link-arg=-Wl,-z,pack-relative-relocs",
 ]
