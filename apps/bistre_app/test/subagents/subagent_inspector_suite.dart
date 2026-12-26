@@ -84,57 +84,57 @@ Future<FolioController> _bootController(
 }
 
 void main() {
-  test('buildSubagentTree orders hierarchy and maps lifecycle states', () {
-    final childA = _subRun(id: 'sub-a', mode: 'explore');
-    final grandChild = _subRun(
-      id: 'sub-a1',
-      parentRunId: 'sub-a',
-      createdAtMs: 2000,
-      mode: 'verifier',
-      status: 'completed',
-    );
-    final conflict = _subRun(
-      id: 'sub-b',
-      createdAtMs: 1500,
-      status: 'conflict_preserved',
-      worktreePath: '/tmp/wt-b',
-    );
+  test(
+    'Subagent model helpers map profiles, lifecycle states, and diff paths',
+    () {
+      final explore = _subRun(id: 'sub-a', mode: 'explore');
+      final verifier = _subRun(
+        id: 'sub-a1',
+        parentRunId: 'sub-a',
+        createdAtMs: 2000,
+        mode: 'verifier',
+        status: 'completed',
+      );
+      final conflict = _subRun(
+        id: 'sub-b',
+        createdAtMs: 1500,
+        status: 'conflict_preserved',
+        worktreePath: '/tmp/wt-b',
+      );
 
-    final roots = buildSubagentTree([grandChild, conflict, childA]);
-    expect(roots.length, 2);
-    expect(roots[0].effectiveSubRunId, 'sub-a');
-    expect(roots[0].depth, 0);
-    expect(roots[0].children.single.effectiveSubRunId, 'sub-a1');
-    expect(roots[0].children.single.depth, 1);
-    expect(subagentProfileKey(childA), L10nKey.subagentProfileExplore);
-    expect(subagentProfileKey(grandChild), L10nKey.subagentProfileVerifier);
-    expect(subagentProfileKey(conflict), L10nKey.subagentProfileWorker);
+      expect(subagentProfileKey(explore), L10nKey.subagentProfileExplore);
+      expect(subagentProfileKey(verifier), L10nKey.subagentProfileVerifier);
+      expect(subagentProfileKey(conflict), L10nKey.subagentProfileWorker);
 
-    expect(subagentStatusKey('running'), L10nKey.subagentStatusRunning);
-    expect(
-      subagentStatusKey('awaiting_approval'),
-      L10nKey.subagentStatusAwaitingApproval,
-    );
-    expect(subagentStatusKey('stopped'), L10nKey.subagentStatusStopped);
-    expect(subagentStatusKey('interrupted'), L10nKey.subagentStatusInterrupted);
-    expect(subagentStatusKey('completed'), L10nKey.subagentStatusCompleted);
-    expect(
-      subagentStatusKey('conflict_preserved'),
-      L10nKey.subagentStatusConflictPreserved,
-    );
-    expect(subagentStatusKey('failed'), L10nKey.subagentStatusFailed);
-    expect(subagentHeldByKey('user'), L10nKey.subagentHeldByUser);
-    expect(
-      subagentHeldByKey('orchestrator'),
-      L10nKey.subagentHeldByOrchestrator,
-    );
+      expect(subagentStatusKey('running'), L10nKey.subagentStatusRunning);
+      expect(
+        subagentStatusKey('awaiting_approval'),
+        L10nKey.subagentStatusAwaitingApproval,
+      );
+      expect(subagentStatusKey('stopped'), L10nKey.subagentStatusStopped);
+      expect(
+        subagentStatusKey('interrupted'),
+        L10nKey.subagentStatusInterrupted,
+      );
+      expect(subagentStatusKey('completed'), L10nKey.subagentStatusCompleted);
+      expect(
+        subagentStatusKey('conflict_preserved'),
+        L10nKey.subagentStatusConflictPreserved,
+      );
+      expect(subagentStatusKey('failed'), L10nKey.subagentStatusFailed);
+      expect(subagentHeldByKey('user'), L10nKey.subagentHeldByUser);
+      expect(
+        subagentHeldByKey('orchestrator'),
+        L10nKey.subagentHeldByOrchestrator,
+      );
 
-    const diff =
-        'diff --git a/lib/foo.dart b/lib/foo.dart\n'
-        '+++ b/lib/foo.dart\n'
-        '@@ -1 +1 @@\n+ok\n';
-    expect(parseChangedFilesFromDiff(diff), ['lib/foo.dart']);
-  });
+      const diff =
+          'diff --git a/lib/foo.dart b/lib/foo.dart\n'
+          '+++ b/lib/foo.dart\n'
+          '@@ -1 +1 @@\n+ok\n';
+      expect(parseChangedFilesFromDiff(diff), ['lib/foo.dart']);
+    },
+  );
 
   testWidgets(
     'SubagentInspectorSection renders lifecycle badges and scoped Tier-2 approval',

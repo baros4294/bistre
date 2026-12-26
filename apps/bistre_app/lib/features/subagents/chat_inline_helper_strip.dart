@@ -34,36 +34,39 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
   @override
   Widget build(BuildContext context) {
     final runs = inlineStripSubagents(widget.controller);
-    if (runs.isEmpty) return const SizedBox.shrink();
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
     return SubagentOverlayHost(
       controller: widget.controller,
-      child: Builder(
-        builder: (ctx) => BistreSpacing.only(t: 4, b: 6).pad(
-          ReadingColumn(
-            child: KeyedSubtree(
-              key: const ValueKey<String>('chat_inline_helper_strip'),
-              child: FolioSurface(
-                tone: FolioTone.elevated,
-                borderRadius: BistreRadius.r12,
-                boxShadow: theme.cardShadow,
-                padding: EdgeInsets.zero,
-                child: bistreColumn([
-                  _buildHeader(theme, l10n, runs.length),
-                  if (_open) ...[
-                    const FolioDivider(),
-                    for (var i = 0; i < runs.length; i++) ...[
-                      if (i > 0) const FolioDivider(),
-                      _buildHelperRow(ctx, theme, l10n, runs[i]),
-                    ],
-                  ],
-                ]),
-              ),
+      child: runs.isEmpty
+          ? const SizedBox.shrink()
+          : Builder(
+              builder: (ctx) {
+                final theme = BistreTheme.of(ctx);
+                final l10n = BistreLocalizations.of(ctx);
+                return BistreSpacing.only(t: 4, b: 6).pad(
+                  ReadingColumn(
+                    child: KeyedSubtree(
+                      key: const ValueKey<String>('chat_inline_helper_strip'),
+                      child: FolioSurface(
+                        tone: FolioTone.elevated,
+                        borderRadius: BistreRadius.r12,
+                        boxShadow: theme.cardShadow,
+                        padding: EdgeInsets.zero,
+                        child: bistreColumn([
+                          _buildHeader(theme, l10n, runs.length),
+                          if (_open) ...[
+                            const FolioDivider(),
+                            for (var i = 0; i < runs.length; i++) ...[
+                              if (i > 0) const FolioDivider(),
+                              _buildHelperRow(ctx, theme, l10n, runs[i]),
+                            ],
+                          ],
+                        ]),
+                      ),
+                    ),
+                  ),
+                );
+              },
             ),
-          ),
-        ),
-      ),
     );
   }
 

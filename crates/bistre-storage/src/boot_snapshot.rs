@@ -12,7 +12,7 @@ use rusqlite::Connection;
 use crate::catalog_repo::{list_assistants_on, list_providers_on};
 use crate::durability::{
     consume_clean_shutdown_sentinel, enable_fts5_secure_delete, exec_batch, harden_sqlite_sidecars,
-    map_sqlite_err, open_configured_writer,
+    map_sqlite_err, open_configured_writer, open_configured_writer_clean,
 };
 use crate::schema::{ensure_default_assistant_if_empty, seed_builtin_providers_once};
 use crate::steering_repo::pending_steering_on;
@@ -172,11 +172,19 @@ pub(crate) fn delete_thread_kv_meta_batched(
     .map(|_| ())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WriterBootState {
+    CleanDeferred,
+    CleanReady,
+    DirtyReady,
+}
+
 pub(crate) struct OpenedWriter {
     pub(crate) conn: Connection,
     pub(crate) fts_stale: bool,
     pub(crate) latest_cursor: u64,
     pub(crate) boot_integrity_skipped: bool,
+    pub(crate) boot_state: WriterBootState,
 }
 
 fn load_boot_readonly_meta(conn: &Connection) -> BistreResult<(bool, u64)> {
@@ -192,7 +200,31 @@ fn load_boot_readonly_meta(conn: &Connection) -> BistreResult<(bool, u64)> {
 /// `<db_path>.clean` sidecar sentinel before returning, and gates synchronous integrity
 /// verification on that sentinel.
 pub(crate) fn open_and_init_writer(db_path: &Path, fast_sync: bool) -> BistreResult<OpenedWriter> {
-    let clean_shutdown = consume_clean_shutdown_sentinel(db_path);
+    let clean_sentinel = consume_clean_shutdown_sentinel(db_path);
+    if !fast_sync
+        && let Some(sentinel) = clean_sentinel
+        && sentinel.wal_mode
+        && sentinel.user_version == crate::CURRENT_SCHEMA_VERSION
+    {
+        let mut conn = open_configured_writer_clean(db_path)?;
+        let (fts_stale, boot_state) = if sentinel.fts_stale {
+            crate::durability::apply_deferred_writer_pragmas(&conn)?;
+            (
+                crate::search::rebuild_stale_search_index(&mut conn),
+                WriterBootState::DirtyReady,
+            )
+        } else {
+            (false, WriterBootState::CleanDeferred)
+        };
+        return Ok(OpenedWriter {
+            conn,
+            fts_stale,
+            latest_cursor: sentinel.latest_cursor,
+            boot_integrity_skipped: true,
+            boot_state,
+        });
+    }
+    let clean_shutdown = clean_sentinel.is_some();
     let mut conn = open_configured_writer(db_path, true)?;
     if fast_sync {
         exec_batch(
@@ -201,29 +233,36 @@ pub(crate) fn open_and_init_writer(db_path: &Path, fast_sync: bool) -> BistreRes
         )?;
     }
     let initialized = crate::schema::run_migrations(&mut conn, db_path, false)?;
-    let (fts_stale, latest_cursor, boot_integrity_skipped) = if initialized {
-        ensure_default_assistant_if_empty(&conn)?;
-        seed_builtin_providers_once(&conn)?;
-        let _fts_secure_delete = enable_fts5_secure_delete(&conn)?;
+    let (fts_stale, latest_cursor, boot_integrity_skipped, boot_state) = if initialized {
+        crate::run_tx(&mut conn, |tx| {
+            ensure_default_assistant_if_empty(tx)?;
+            seed_builtin_providers_once(tx)?;
+            let _fts_secure_delete = enable_fts5_secure_delete(tx)?;
+            Ok(())
+        })?;
         harden_sqlite_sidecars(db_path);
-        (false, 0, false)
+        (false, 0, false, WriterBootState::DirtyReady)
     } else {
         let skipped = !fast_sync && clean_shutdown;
         if !fast_sync && !clean_shutdown {
             crate::durability::verify_db_integrity(&conn, db_path)?;
         }
         let (stale_flag, cursor) = load_boot_readonly_meta(&conn)?;
-        let stale = if stale_flag {
-            crate::search::rebuild_stale_search_index(&mut conn)
+        let (stale, writer_mode) = if stale_flag {
+            (
+                crate::search::rebuild_stale_search_index(&mut conn),
+                WriterBootState::DirtyReady,
+            )
         } else {
-            false
+            (false, WriterBootState::CleanReady)
         };
-        (stale, cursor, skipped)
+        (stale, cursor, skipped, writer_mode)
     };
     Ok(OpenedWriter {
         conn,
         fts_stale,
         latest_cursor,
         boot_integrity_skipped,
+        boot_state,
     })
 }

@@ -26,6 +26,8 @@ EngineAgentRun _drawerSubRun({
   String status = 'running',
   String? heldBy,
   String? worktreePath,
+  String partialThinkingBuffer = '',
+  String partialTextBuffer = '',
 }) => EngineAgentRun(
   id: id,
   threadId: threadId,
@@ -42,6 +44,8 @@ EngineAgentRun _drawerSubRun({
   spawnDepth: 1,
   heldBy: heldBy,
   worktreePath: worktreePath,
+  partialThinkingBuffer: partialThinkingBuffer,
+  partialTextBuffer: partialTextBuffer,
   createdAtMs: 1000,
   updatedAtMs: 16000,
 );
@@ -471,6 +475,186 @@ void registerSubagentLiveDrawerTests() {
         ),
       );
       expect(conflictSafe.includeKeyboard, isTrue);
+    },
+  );
+
+  testWidgets(
+    'SubagentLiveDrawer stays open when the only active helper completes and hides the strip',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'Complete', updatedAtMs: 2000);
+      final run = _drawerSubRun(id: 'sub-complete', threadId: thread.id);
+      final ctrl = await _bootDrawerController(gw, [run]);
+      addTearDown(ctrl.dispose);
+      await ctrl.ensureAgentRunsLoaded();
+
+      final l10n = await pumpThemed(
+        t,
+        ListenableBuilder(
+          listenable: ctrl,
+          builder: (_, _) => ChatInlineHelperStrip(controller: ctrl),
+        ),
+        size: const Size(760, 760),
+      );
+      await pumpFrames(t, 4);
+
+      await t.tap(find.text(l10n.t(L10nKey.subagentActionInspect)));
+      await pumpFrames(t, 4);
+      expect(find.byType(SubagentLiveDrawer), findsOneWidget);
+
+      ctrl.session.agentRuns = [
+        _drawerSubRun(
+          id: 'sub-complete',
+          threadId: thread.id,
+          status: 'completed',
+        ),
+      ];
+      ctrl.notify(StoreMask.session);
+      await pumpFrames(t, 4);
+
+      expect(
+        find.byKey(const ValueKey('chat_inline_helper_strip')),
+        findsNothing,
+      );
+      expect(find.byType(SubagentLiveDrawer), findsOneWidget);
+      expect(find.text(l10n.t(L10nKey.subagentActionContinue)), findsOneWidget);
+      expect(find.text(l10n.t(L10nKey.subagentActionRedirect)), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'SubagentLiveDrawer reveals Review and Conflict actions live and opens SubagentConflictSheet with live run state',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'LiveConflict', updatedAtMs: 2000);
+      final run = _drawerSubRun(id: 'sub-live-wt', threadId: thread.id);
+      gw.on<EngineWorktreePreviewResult>(
+        'previewSubagentWorktree',
+        (_) => const EngineWorktreePreviewResult(
+          subRunId: 'sub-live-wt',
+          status: 'review_pending',
+          unifiedDiff:
+              '--- a/lib/x.dart\n+++ b/lib/x.dart\n@@ -1 +1 @@\n-a\n+b\n',
+          filesChanged: <String>['lib/x.dart'],
+          worktreePath: '/tmp/wt-live',
+        ),
+      );
+      gw.on<String>(
+        'getSubagentConflictDiff',
+        (_) => '--- a/lib/y.dart\n+++ b/lib/y.dart\n@@ -1 +1 @@\n-c\n+d\n',
+      );
+      final ctrl = await _bootDrawerController(gw, [run]);
+      addTearDown(ctrl.dispose);
+      await ctrl.ensureAgentRunsLoaded();
+
+      final l10n = await pumpThemed(
+        t,
+        ListenableBuilder(
+          listenable: ctrl,
+          builder: (_, _) => ChatInlineHelperStrip(controller: ctrl),
+        ),
+        size: const Size(800, 760),
+      );
+      await pumpFrames(t, 4);
+
+      await t.tap(find.text(l10n.t(L10nKey.subagentActionInspect)));
+      await pumpFrames(t, 4);
+      final drawer = find.byType(SubagentLiveDrawer);
+      expect(
+        find.descendant(
+          of: drawer,
+          matching: find.text(l10n.t(L10nKey.subagentReviewOpen)),
+        ),
+        findsNothing,
+      );
+
+      ctrl.session.agentRuns = [
+        _drawerSubRun(
+          id: 'sub-live-wt',
+          threadId: thread.id,
+          status: 'review_pending',
+          worktreePath: '/tmp/wt-live',
+        ),
+      ];
+      ctrl.notify(StoreMask.session);
+      await pumpFrames(t, 4);
+
+      final reviewBtn = find.descendant(
+        of: drawer,
+        matching: find.text(l10n.t(L10nKey.subagentReviewOpen)),
+      );
+      expect(reviewBtn, findsOneWidget);
+      await t.tap(reviewBtn);
+      await pumpFrames(t, 6);
+      expect(find.byType(SubagentConflictSheet), findsOneWidget);
+      expect(find.text(l10n.t(L10nKey.subagentReviewTitle)), findsOneWidget);
+      expect(gw.callsTo('previewSubagentWorktree').length, 1);
+
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await pumpFrames(t, 4);
+
+      ctrl.session.agentRuns = [
+        _drawerSubRun(
+          id: 'sub-live-wt',
+          threadId: thread.id,
+          status: 'conflict_preserved',
+          worktreePath: '/tmp/wt-live',
+        ),
+      ];
+      ctrl.notify(StoreMask.session);
+      await pumpFrames(t, 4);
+
+      final conflictBtn = find.descendant(
+        of: drawer,
+        matching: find.text(l10n.t(L10nKey.subagentConflictOpen)),
+      );
+      expect(conflictBtn, findsOneWidget);
+      await t.tap(conflictBtn);
+      await pumpFrames(t, 6);
+      expect(find.byType(SubagentConflictSheet), findsOneWidget);
+      expect(gw.callsTo('getSubagentConflictDiff').length, 1);
+    },
+  );
+
+  testWidgets(
+    'SubagentLiveDrawer scrolls long streaming thinking and text buffers without overflow',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'Stream', updatedAtMs: 2000);
+      final longThinking = List<String>.generate(
+        24,
+        (i) => 'Thinking paragraph $i inspecting workspace dependencies.',
+      ).join('\n\n');
+      final longText = List<String>.generate(
+        24,
+        (i) => 'Draft output paragraph $i summarizing verification checks.',
+      ).join('\n\n');
+      final run = _drawerSubRun(
+        id: 'sub-stream',
+        threadId: thread.id,
+        partialThinkingBuffer: longThinking,
+        partialTextBuffer: longText,
+      );
+      gw.on<EngineSubagentTranscriptSlice>(
+        'listSubagentTranscript',
+        (_) => _singleStepSlice('sub-stream', 1, 'read_file'),
+      );
+      final ctrl = await _bootDrawerController(gw, [run]);
+      addTearDown(ctrl.dispose);
+
+      await pumpThemed(
+        t,
+        SubagentLiveDrawer(controller: ctrl, run: run, onClose: () {}),
+        size: const Size(460, 320),
+      );
+      await pumpFrames(t, 6);
+      expect(t.takeException(), isNull);
+      expect(find.byType(ListView), findsOneWidget);
+      expect(find.textContaining('Thinking paragraph 0'), findsOneWidget);
+
+      await t.drag(find.byType(ListView), const Offset(0, -1200));
+      await pumpFrames(t, 4);
+      expect(t.takeException(), isNull);
     },
   );
 }

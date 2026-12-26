@@ -817,18 +817,27 @@ class CatalogController {
         null => false,
       };
 
-  Future<bool> deleteAssistant(String assistantId) =>
-      _folio.guardBool(() async {
-        await _gw.deleteAssistant(assistantId);
-        _cat.assistantTools.remove(assistantId);
-        await _reloadAssistants();
-        if (_cat.activeAssistantId == assistantId) {
-          _cat.activeAssistantId =
-              _cat.assistants.firstOrNull?.id ?? 'default_assistant';
-        }
-        _folio.showToast(L10nKey.toastAssistantDeleted);
-        _folio.notify(StoreMask.provider | StoreMask.thread);
-      });
+  Future<bool> deleteAssistant(String assistantId) => _folio.guardBool(
+    () async {
+      await _gw.deleteAssistant(assistantId);
+      _cat.assistantTools.remove(assistantId);
+      await _reloadAssistants();
+      _ts.threads = await _gw.listThreads();
+      _ts.syncActiveThreadFromList();
+      final fallbackId = _cat.assistants.firstOrNull?.id ?? 'default_assistant';
+      final activeThreadAssistant = _ts.activeThread?.assistantId;
+      if (_cat.activeAssistantId == assistantId ||
+          !_cat.assistants.any((a) => a.id == _cat.activeAssistantId)) {
+        _cat.activeAssistantId =
+            (activeThreadAssistant != null &&
+                _cat.assistants.any((a) => a.id == activeThreadAssistant))
+            ? activeThreadAssistant
+            : fallbackId;
+      }
+      _folio.showToast(L10nKey.toastAssistantDeleted);
+      _folio.notify(StoreMask.provider | StoreMask.thread);
+    },
+  );
 
   Future<String> assistantGreeting(String assistantId) => _folio.runNonFatal(
     'assistant_greeting_load',

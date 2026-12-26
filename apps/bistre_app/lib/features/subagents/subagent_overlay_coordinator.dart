@@ -337,9 +337,7 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
       controller: widget.controller,
       run: run,
       onClose: () => _close(_drawerCtrl, () => _drawerRun = null),
-      onOpenConflict: run.hasPendingWorktreeReview
-          ? () => unawaited(openConflictSheet(run))
-          : null,
+      onOpenConflict: (liveRun) => unawaited(openConflictSheet(liveRun)),
     ),
     null => const SizedBox.shrink(),
   };
