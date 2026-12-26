@@ -122,10 +122,10 @@ Future<void> _shootRtlPopoversModalsSettings(GalleryShooter g) async {
     },
   );
   await g.shoot(
-    'rtl-modal-session-tree-ar',
+    'rtl-inline-branch-compare-ar',
     locale: 'ar',
     prepare: (s) async {
-      s.ctrl.openSessionTree();
+      s.ctrl.toggleLatestForkCompare();
       await s.tester.pumpAndSettle();
     },
   );

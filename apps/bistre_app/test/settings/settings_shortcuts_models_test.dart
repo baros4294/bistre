@@ -680,10 +680,10 @@ void main() {
             c.sidebarOpen,
             c.searchPanelOpen,
             c.globalSearchOpen,
-            c.sessionTreeOpen,
+            c.threadStore.lastJumpedPromptNodeId,
             c.activeThreadMode,
           ),
-          (initialThreads, initialSidebar, false, false, false, 'act'),
+          (initialThreads, initialSidebar, false, false, null, 'act'),
         );
 
         await t.sendKeyEvent(LogicalKeyboardKey.escape);

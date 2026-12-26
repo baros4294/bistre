@@ -82,7 +82,14 @@ class ThreadStore extends ChangeNotifier {
     unfoldedThreadId = threadId;
     unfoldedBranches.clear();
     unfoldingBranchKeys.clear();
+    comparingBranchParents.clear();
+    compareSiblingIndex.clear();
+    lastJumpedPromptNodeId = null;
   }
+
+  final Set<String> comparingBranchParents = <String>{};
+  final Map<String, int> compareSiblingIndex = <String, int>{};
+  String? lastJumpedPromptNodeId;
 
   Map<String, EngineNode> get unfoldedNodesById => <String, EngineNode>{
     for (final res in unfoldedBranches.values)
