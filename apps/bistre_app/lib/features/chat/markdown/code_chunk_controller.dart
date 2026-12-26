@@ -148,7 +148,6 @@ final class CodeLangLabelCache {
         _label.isEmpty;
     final due =
         !isOpen ||
-        lineCount <= 20 ||
         _lastStamp == null ||
         now < _lastStamp! ||
         now - _lastStamp! >= const Duration(milliseconds: 120);
@@ -376,9 +375,11 @@ final class CodeChunkController {
     final painted = text.endsWith('\n')
         ? text.substring(0, text.length - 1)
         : text;
-    final reused = isOpen
-        ? _openTailCache.takeChunkSpan(painted, theme, language: language)
-        : null;
+    final reused = _openTailCache.takeChunkSpan(
+      painted,
+      theme,
+      language: language,
+    );
     return CodeChunkRichText(
       span:
           reused ??

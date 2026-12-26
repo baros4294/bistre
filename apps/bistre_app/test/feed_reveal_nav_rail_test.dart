@@ -13,8 +13,10 @@ import 'package:bistre_app/features/chat/composer/media_options_popover.dart';
 import 'package:bistre_app/features/chat/feed/cost_unavailable_button.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_cards.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
+import 'package:bistre_app/features/chat/feed/inline_branch_compare.dart';
 import 'package:bistre_app/features/chat/feed/usage_details_pill.dart';
 import 'package:bistre_app/features/chat/overlays/chat_overlays.dart';
+import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
 import 'package:bistre_app/features/chat/overlays/message_nav_rail.dart';
 import 'package:bistre_app/features/chat/timeline/committed_tool_steps.dart';
 import 'package:bistre_app/features/chat/timeline/inline_sources_drawer.dart';
@@ -30,7 +32,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/chat_fixtures.dart' show kSampleRawExchange;
-import 'support/shell_fixtures.dart' show buildNavRail;
+import 'support/shell_fixtures.dart' show buildNavRail, isNavRailVisible;
 import 'support/shell_harness.dart';
 import 'support/studio_fixtures.dart' show tapVisible;
 import 'support/test_helpers.dart';
@@ -168,6 +170,144 @@ void main() {
       expect(find.byType(UnifiedThinkingToolDrawer), findsWidgets);
       expect(tester.takeException(), isNull);
       await shell.dispose();
+    },
+  );
+
+  testWidgets(
+    'InlineBranchCompareCard reveal clears composer dock via toggleLatestForkCompare and toggleBranchCompare',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final chat = gw.seedThread(title: 'Compare Reveal', updatedAtMs: 2000);
+      final u1 = gw.seedNode(
+        threadId: chat.id,
+        role: 'user',
+        content: 'Explain WAL checkpointing.',
+      );
+      final a1 = gw.seedNode(
+        threadId: chat.id,
+        parentId: u1.id,
+        role: 'assistant',
+        content: List.generate(
+          10,
+          (i) => 'Earlier turn paragraph $i.',
+        ).join('\n\n'),
+      );
+      final u2 = gw.seedNode(
+        threadId: chat.id,
+        parentId: a1.id,
+        role: 'user',
+        content: 'Compare the two actor designs.',
+      );
+      gw.seedNode(
+        threadId: chat.id,
+        parentId: u2.id,
+        role: 'assistant',
+        content: 'Branch one keeps one writer thread with bounded channel.',
+      );
+      gw.seedNode(
+        threadId: chat.id,
+        parentId: u2.id,
+        role: 'assistant',
+        content:
+            '## Clean Single-Writer WAL\n\n'
+            'Isolating writes eliminates SQLITE_BUSY.\n\n'
+            '```rust\npub fn checkpoint() {}\n```\n\n'
+            'Final summary line must remain unclipped above composer.',
+      );
+      await withShell(tester, gw: gw, (shell) async {
+        final ctrl = shell.controller;
+        await ctrl.selectThread(chat.id);
+        await tester.pumpAndSettle();
+
+        final feedRect = tester.getRect(find.byType(FolioMessageFeed));
+        ctrl.toggleLatestForkCompare();
+        await tester.pumpAndSettle();
+
+        final card = find.byType(InlineBranchCompareCard);
+        expect(card, findsOneWidget);
+        final rectViaSlash = tester.getRect(card);
+        expect(rectViaSlash.top, greaterThanOrEqualTo(feedRect.top - 1));
+        expect(rectViaSlash.bottom, lessThanOrEqualTo(feedRect.bottom + 1));
+
+        ctrl.toggleBranchCompare(u2.id);
+        await tester.pumpAndSettle();
+        expect(card, findsNothing);
+
+        ctrl.toggleBranchCompare(u2.id);
+        await tester.pumpAndSettle();
+        final rectViaButton = tester.getRect(card);
+        expect(rectViaButton.top, greaterThanOrEqualTo(feedRect.top - 1));
+        expect(rectViaButton.bottom, lessThanOrEqualTo(feedRect.bottom + 1));
+        expect(tester.takeException(), isNull);
+      });
+    },
+  );
+
+  testWidgets(
+    'JumpToLatestPill suppresses while MessageNavRail is visible and shares trailing inset when rail hides',
+    (tester) async {
+      final (gw, chatId) = _longChat(16);
+      await withShell(tester, gw: gw, (shell) async {
+        final ctrl = shell.controller;
+        await ctrl.selectThread(chatId);
+        await tester.pumpAndSettle();
+
+        final feed = find.byType(FolioMessageFeed);
+        final feedRect = tester.getRect(feed);
+        final pos = tester
+            .state<ScrollableState>(
+              find
+                  .descendant(of: feed, matching: find.byType(Scrollable))
+                  .first,
+            )
+            .position;
+
+        await ctrl.applySettingMutation(
+          const EngineSettingMutation.textValue(
+            'message_nav_visibility',
+            'always',
+          ),
+        );
+        pos.jumpTo(0);
+        await tester.pumpAndSettle();
+        expect(isNavRailVisible(tester), isTrue);
+        expect(find.byType(JumpToLatestPill), findsNothing);
+        final railInset =
+            feedRect.right - tester.getRect(find.byType(MessageNavRail)).right;
+
+        await ctrl.applySettingMutation(
+          const EngineSettingMutation.textValue(
+            'message_nav_visibility',
+            'while_scrolling',
+          ),
+        );
+        await tester.drag(
+          find.byType(CustomScrollView).last,
+          const Offset(0, 120),
+        );
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(isNavRailVisible(tester), isTrue);
+        expect(find.byType(JumpToLatestPill), findsNothing);
+
+        await tester.pump(const Duration(milliseconds: 5600));
+        await tester.pumpAndSettle();
+        expect(isNavRailVisible(tester), isFalse);
+        expect(find.byType(JumpToLatestPill), findsOneWidget);
+        final pillInset =
+            feedRect.right -
+            tester.getRect(find.byType(JumpToLatestPill)).right;
+        expect(pillInset, closeTo(railInset, 0.5));
+
+        await ctrl.applySettingMutation(
+          const EngineSettingMutation.textValue(
+            'message_nav_visibility',
+            'hidden',
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(JumpToLatestPill), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
     },
   );
 
