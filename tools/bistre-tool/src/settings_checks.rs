@@ -13,7 +13,109 @@ use crate::checks;
 use crate::io_util::{path_is_dir, read_string_opt};
 
 const SETTINGS_RS_REL: &str = "crates/bistre-protocol/src/settings.rs";
+const SETTINGS_SCHEMA_RS_REL: &str = "crates/bistre-protocol/src/settings_ui/schema.rs";
 const ENGINE_SETTINGS_DART_REL: &str = "apps/bistre_app/lib/bridge/engine_settings_record.dart";
+
+const CANONICAL_SETTINGS_STRUCTS: &[(&str, &str)] = &[
+    (SETTINGS_RS_REL, "AppSettings"),
+    (SETTINGS_SCHEMA_RS_REL, "UiPrefsRecord"),
+];
+
+/// Verifies every `pub` field on canonical Rust settings structs (`AppSettings`, `UiPrefsRecord`)
+/// carries exactly one `#[setting(ui_key = "...")]` or `#[setting(internal = "<reason>")]`
+/// classification attribute with a non-empty string value.
+pub fn check_settings_ui_parity(repo_root: &Path, findings: &mut Vec<Finding>) {
+    for &(rel, struct_name) in CANONICAL_SETTINGS_STRUCTS {
+        let Some(src) = read_string_opt(&repo_root.join(rel)) else {
+            continue;
+        };
+        let Ok(ast) = syn::parse_file(&src) else {
+            continue;
+        };
+        check_struct_setting_attrs(rel, struct_name, &ast, findings);
+    }
+}
+
+fn check_struct_setting_attrs(
+    rel: &str,
+    struct_name: &str,
+    ast: &syn::File,
+    findings: &mut Vec<Finding>,
+) {
+    for item in &ast.items {
+        let syn::Item::Struct(item_struct) = item else {
+            continue;
+        };
+        if item_struct.ident != struct_name {
+            continue;
+        }
+        let syn::Fields::Named(named) = &item_struct.fields else {
+            continue;
+        };
+        for field in &named.named {
+            if !matches!(field.vis, syn::Visibility::Public(_)) {
+                continue;
+            }
+            let Some(ident) = &field.ident else {
+                continue;
+            };
+            let raw = ident.to_string();
+            let name = raw.strip_prefix("r#").unwrap_or(&raw);
+            let line = ident.span().start().line;
+            if let Err(reason) = validate_setting_attrs(&field.attrs) {
+                findings.push(Finding::error(
+                    rel,
+                    line,
+                    "settings-ui-parity",
+                    format!("{struct_name} field `{name}` {reason}"),
+                    "Annotate the field with `#[setting(ui_key = \"<widget_key>\")]` (and mount a matching tappable widget in Settings UI) or `#[setting(internal = \"<reason>\")]` (see `AGENTS.md` invariant 4).",
+                ));
+            }
+        }
+    }
+}
+
+fn validate_setting_attrs(attrs: &[syn::Attribute]) -> Result<(), &'static str> {
+    let setting_attrs: Vec<&syn::Attribute> = attrs
+        .iter()
+        .filter(|a| a.path().is_ident("setting"))
+        .collect();
+    if setting_attrs.is_empty() {
+        return Err(
+            "is missing a `#[setting(ui_key = \"...\")]` or `#[setting(internal = \"...\")]` attribute.",
+        );
+    }
+    if setting_attrs.len() > 1 {
+        return Err("has multiple `#[setting(...)]` attributes; specify exactly one.");
+    }
+    let Some(attr) = setting_attrs.first() else {
+        return Err("is missing a `#[setting(...)]` attribute.");
+    };
+    let mut entries: Vec<(String, String)> = Vec::new();
+    let mut invalid = false;
+    let parse_res = attr.parse_nested_meta(|meta| {
+        let key = meta.path.get_ident().map_or_default(ToString::to_string);
+        if !matches!(key.as_str(), "ui_key" | "internal") {
+            invalid = true;
+            return Err(meta.error("expected `ui_key` or `internal`"));
+        }
+        let value = meta.value()?;
+        let lit: syn::LitStr = value.parse()?;
+        entries.push((key, lit.value()));
+        Ok(())
+    });
+    if parse_res.is_err() || invalid || entries.len() != 1 {
+        return Err(
+            "must specify exactly one of `#[setting(ui_key = \"...\")]` or `#[setting(internal = \"...\")]`.",
+        );
+    }
+    if entries.first().is_none_or(|(_, v)| v.trim().is_empty()) {
+        return Err(
+            "has an empty `#[setting(...)]` value; provide a non-empty UI key or internal reason.",
+        );
+    }
+    Ok(())
+}
 
 /// Parses `pub struct AppSettings` in `crates/bistre-protocol/src/settings.rs` and reports any
 /// `pub` field with zero references across production Rust (`crates/` excluding `settings.rs` and

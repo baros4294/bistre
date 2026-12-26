@@ -12,6 +12,7 @@ import '../platform/host_action_l10n_suite.dart' as s16;
 import '../platform/windows_audio_contract_test.dart' as s18;
 import '../settings/settings_display_prefs_test.dart' as s04;
 import '../settings/settings_shortcuts_models_test.dart' as s10;
+import '../settings/settings_ui_parity_test.dart' as s19;
 import '../shell/shell_sidebar_tabs_test.dart' as s07;
 import '../shell/shell_store_mutations_test.dart' as s12;
 import 'shard_harness.dart';
@@ -34,6 +35,7 @@ const List<ShardSuite> shard4Suites = <ShardSuite>[
   ShardSuite('platform/host_action_l10n_suite.dart', s16.main),
   ShardSuite('l10n/localized_surfaces_suite.dart', s17.main),
   ShardSuite('platform/windows_audio_contract_test.dart', s18.main),
+  ShardSuite('settings/settings_ui_parity_test.dart', s19.main),
 ];
 
 void main() => runShard(shard4Suites);

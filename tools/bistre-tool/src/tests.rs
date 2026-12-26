@@ -1751,6 +1751,65 @@ fn dead_settings_field_guard_flags_unused_and_allows_prod_rust_or_dart_refs() ->
 }
 
 #[test]
+fn settings_ui_parity_guard_requires_explicit_ui_key_or_internal_attr() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_settings_ui_parity_test")?;
+    crate::io_util::write_string(
+        &root.join("crates/bistre-protocol/src/settings.rs"),
+        concat!(
+            "pub struct AppSettings {\n",
+            "    #[setting(ui_key = \"setting_row_theme\")]\n",
+            "    pub theme: String,\n",
+            "    #[setting(internal = \"Shell layout state\")]\n",
+            "    pub sidebar_open: bool,\n",
+            "    pub unannotated_field: String,\n",
+            "    #[setting(ui_key = \"\")]\n",
+            "    pub empty_key_field: String,\n",
+            "    #[setting(unknown = \"bad\")]\n",
+            "    pub bad_attr_field: String,\n",
+            "}\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join("crates/bistre-protocol/src/settings_ui/schema.rs"),
+        concat!(
+            "pub struct UiPrefsRecord {\n",
+            "    #[setting(ui_key = \"setting_row_chat_density\")]\n",
+            "    pub chat_density: String,\n",
+            "    pub missing_ui_pref: bool,\n",
+            "}\n",
+        ),
+    )?;
+
+    let mut findings = Vec::new();
+    crate::settings_checks::check_settings_ui_parity(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(findings.len(), 4, "expected 4 findings, got: {findings:?}");
+    assert!(findings.iter().all(|f| f.rule == "settings-ui-parity"));
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.message.contains("`unannotated_field`"))
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.message.contains("`empty_key_field`"))
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.message.contains("`bad_attr_field`"))
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.message.contains("`missing_ui_pref`"))
+    );
+    Ok(())
+}
+
+#[test]
 fn perf_parses_chat_ready_markers_and_emits_private_memory_metrics() -> Result<(), String> {
     use crate::perf::{MetricStatus, ProcessMemory, evaluate_release_metrics, parse_perf_markers};
     use crate::size_check::TargetPlatform;
@@ -1889,10 +1948,10 @@ fn text_checks_bans_vague_approximation_phrasing_and_em_dashes_in_docs() {
     for path in [
         "SOUL.md",
         "AGENTS.md",
-        "README.md",
-        "CONTRIBUTING.md",
         "docs/ARCHITECTURE.md",
         ".agents/skills/plan/SKILL.md",
+        ".github/PULL_REQUEST_TEMPLATE.md",
+        ".github/PULL_REQUEST_TEMPLATE/feature.md",
     ] {
         let mut findings = Vec::new();
         crate::text_checks::scan_text_file(path, &doc, &mut findings);
@@ -1907,16 +1966,36 @@ fn text_checks_bans_vague_approximation_phrasing_and_em_dashes_in_docs() {
             "unexpected no-buzzword-phrasing lines in {path}: {findings:?}"
         );
         assert!(
-            findings.iter().any(|f| f.rule == "no-buzzword-phrasing"
-                && f.fix_hint.contains("SOUL.md")
-                && f.fix_hint.contains("AGENTS.md")),
-            "expected no-buzzword-phrasing fix hint to point to SOUL.md/AGENTS.md: {findings:?}"
+            findings
+                .iter()
+                .any(|f| f.rule == "no-buzzword-phrasing" && f.fix_hint.contains("SOUL.md")),
+            "expected no-buzzword-phrasing fix hint to point to SOUL.md: {findings:?}"
         );
         assert!(
             findings
                 .iter()
                 .any(|f| f.rule == "no-em-dash" && f.line == 7 && f.fix_hint.contains("SOUL.md")),
             "expected no-em-dash on line 7 with SOUL.md pointer in {path}: {findings:?}"
+        );
+    }
+
+    for non_doc_path in [
+        "crates/bistre-core/src/sample.rs",
+        "apps/bistre_app/lib/main.dart",
+        "README.md",
+        "CONTRIBUTING.md",
+    ] {
+        let mut findings = Vec::new();
+        crate::text_checks::scan_text_file(non_doc_path, &doc, &mut findings);
+        assert!(
+            !findings.iter().any(|f| f.rule == "no-buzzword-phrasing"),
+            "non-scoped path {non_doc_path} must not trigger no-buzzword-phrasing: {findings:?}"
+        );
+        assert!(
+            findings
+                .iter()
+                .any(|f| f.rule == "no-em-dash" && f.line == 7),
+            "non-scoped path {non_doc_path} must still trigger no-em-dash: {findings:?}"
         );
     }
 

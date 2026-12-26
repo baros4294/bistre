@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -36,13 +38,17 @@ class SettingsPlatformEnv {
         (Platform.environment['WAYLAND_DISPLAY'] ?? '').isNotEmpty,
   );
 
+  @visibleForTesting
+  static SettingsPlatformEnv? testOverride;
+
   final bool isWindows, isLinux, isMacOS, isAndroid, isWayland;
   bool get isDesktop => isWindows || isLinux || isMacOS;
 }
 
 /// Canonical platform visibility matcher shared by [SchemaSettingsSheet] and search.
 bool settingsPlatformMatches(String platform, {SettingsPlatformEnv? env}) {
-  final e = env ?? SettingsPlatformEnv.current();
+  final e =
+      env ?? SettingsPlatformEnv.testOverride ?? SettingsPlatformEnv.current();
   return switch (platform) {
     'desktop' => e.isDesktop,
     'windows' => e.isWindows,

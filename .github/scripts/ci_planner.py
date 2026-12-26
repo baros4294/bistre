@@ -25,9 +25,14 @@ except ImportError:  # pragma: no cover - Python 3.11+ provides tomllib in stdli
     tomllib = None  # type: ignore[assignment]
 
 DEFAULT_RUST_CRATES: Dict[str, Dict[str, Any]] = {
+    "bistre-settings-meta": {
+        "rel_dir": "crates/bistre-settings-meta",
+        "workspace_deps": [],
+        "platform_cfg_files": [],
+    },
     "bistre-protocol": {
         "rel_dir": "crates/bistre-protocol",
-        "workspace_deps": [],
+        "workspace_deps": ["bistre-settings-meta"],
         "platform_cfg_files": [],
     },
     "bistre-crypto": {
@@ -369,6 +374,10 @@ def is_guarded_doc(path: str) -> bool:
     )
 
 
+def is_golden_path(path: str) -> bool:
+    return path.startswith("test/goldens/") or "/test/goldens/" in path
+
+
 def is_non_guarded_doc(path: str) -> bool:
     return (
         (
@@ -377,6 +386,7 @@ def is_non_guarded_doc(path: str) -> bool:
             or path in ("LICENSE", "NOTICE", "AUTHORS")
         )
         and not is_guarded_doc(path)
+        and not is_golden_path(path)
         and not path.startswith((".github/", ".config/"))
     )
 
@@ -601,7 +611,7 @@ def plan_single_pr(
             has_dart_guard = True
         if f.endswith(".dart"):
             has_dart_guard = True
-        if f.startswith("l10n/") or f == "docs/UI_DESIGN.md" or "/features/" in f:
+        if f.startswith("l10n/") or f == "docs/UI_DESIGN.md" or "/features/" in f or is_golden_path(f):
             has_flutter_ui = True
             has_guard_lint = True
             has_dart_guard = True

@@ -77,6 +77,7 @@ class AndroidTermuxBridgeCard extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     return BistreSettingAnchor(
+      key: const ValueKey<String>('setting_row_termux_bridge_enabled'),
       anchorKey: 'agent.termux',
       borderRadius: BistreRadius.surface,
       child: FolioSurface(
@@ -118,6 +119,7 @@ List<Widget> buildAndroidPowerSettingsRows(
   BistreLocalizationController l10n,
 ) => <Widget>[
   settingsToggleRow(
+    key: const ValueKey<String>('setting_row_android_keep_ready'),
     anchorKey: 'agent.android_keep_ready',
     label: l10n.t(L10nKey.settingsSleepAndroidKeepReady),
     description: l10n.t(L10nKey.settingsSleepAndroidKeepReadyDesc),

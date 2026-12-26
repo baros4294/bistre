@@ -58,13 +58,23 @@ fn is_scannable_text(rel: &str) -> bool {
         .any(|ext| rel.to_ascii_lowercase().ends_with(ext))
 }
 
+fn is_buzzword_scoped_path(rel: &str) -> bool {
+    rel == "SOUL.md"
+        || rel == "AGENTS.md"
+        || rel.starts_with("docs/")
+        || rel.starts_with(".agents/skills/")
+        || rel.starts_with(".github/PULL_REQUEST_TEMPLATE")
+}
+
 /// Scans a single file's UTF-8 content for em dashes (`U+2014`), banned vague
-/// approximation phrasing, and hardcoded secrets.
+/// approximation phrasing (scoped to docs/policy/skills/PR templates), and hardcoded secrets.
 pub fn scan_text_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
     if !is_scannable_text(rel) {
         return;
     }
-    scan_banned_phrasing(rel, text, findings);
+    if is_buzzword_scoped_path(rel) {
+        scan_banned_phrasing(rel, text, findings);
+    }
     let cred_prefixes: [(String, usize); 5] = [
         (["sk-", "proj-"].concat(), 20),
         (["sk-", "ant-"].concat(), 20),

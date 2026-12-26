@@ -243,6 +243,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
                     ),
             ),
             BistreSettingRow(
+              key: const ValueKey<String>('setting_row_active_model_id'),
               anchorKey: 'providers.default_model',
               label: t(L10nKey.settingsAssistantsDefaultModel),
               bottom: ModelPickerField(
@@ -256,6 +257,9 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
               ),
             ),
             BistreSettingRow(
+              key: const ValueKey<String>(
+                'setting_row_disabled_thinking_levels',
+              ),
               anchorKey: 'providers.disabled_thinking_levels',
               label: t(L10nKey.settingsDefaultModelsThinkingLevelsHeading),
               description: t(L10nKey.settingsDefaultModelsThinkingLevelsHint),

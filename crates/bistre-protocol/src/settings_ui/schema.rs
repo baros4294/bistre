@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 
+use bistre_settings_meta::SettingsMeta;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -297,59 +298,84 @@ pub struct SettingMutationResult {
     clippy::struct_excessive_bools,
     reason = "Flat persisted UI preference record mirroring settings.ui_prefs JSON."
 )]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, SettingsMeta)]
 #[serde(rename_all = "camelCase")]
 pub struct UiPrefsRecord {
     #[serde(default = "default_chat_density")]
+    #[setting(ui_key = "setting_row_chat_density")]
     pub chat_density: String,
     #[serde(default = "default_message_nav")]
+    #[setting(ui_key = "setting_row_message_nav_visibility")]
     pub message_nav_visibility: String,
     #[serde(default = "default_true")]
+    #[setting(internal = "Display flag governed by user_avatar_path presence")]
     pub show_user_avatar: bool,
     #[serde(default = "default_true")]
+    #[setting(ui_key = "setting_row_render_user_markdown")]
     pub render_user_markdown: bool,
     #[serde(default = "default_true")]
+    #[setting(ui_key = "setting_row_render_math_formulas")]
     pub render_math_formulas: bool,
     #[serde(default)]
+    #[setting(ui_key = "setting_row_auto_collapse_code_blocks")]
     pub auto_collapse_code_blocks: bool,
     #[serde(default = "default_true")]
+    #[setting(ui_key = "setting_row_auto_collapse_thinking")]
     pub auto_collapse_thinking: bool,
     #[serde(default)]
+    #[setting(ui_key = "setting_row_collapse_long_messages")]
     pub collapse_long_messages: bool,
     #[serde(default)]
+    #[setting(ui_key = "setting_row_confirm_before_deleting_chat")]
     pub confirm_before_deleting_chat: bool,
     #[serde(default)]
+    #[setting(ui_key = "setting_row_confirm_before_regenerating")]
     pub confirm_before_regenerating: bool,
     #[serde(default)]
+    #[setting(ui_key = "prefs_syntax_theme_dropdown")]
     pub code_syntax_theme_light: String,
     #[serde(default)]
+    #[setting(ui_key = "prefs_syntax_theme_dropdown")]
     pub code_syntax_theme_dark: String,
     #[serde(default = "default_true")]
+    #[setting(internal = "One-time legacy syntax theme migration marker")]
     pub syntax_theme_auto_migrated: bool,
     #[serde(default = "default_true")]
+    #[setting(ui_key = "setting_row_desktop_notify_on_complete")]
     pub desktop_notify_on_complete: bool,
     #[serde(default = "default_true")]
+    #[setting(ui_key = "setting_row_desktop_notify_on_approval")]
     pub desktop_notify_on_approval: bool,
     #[serde(default = "default_true")]
+    #[setting(ui_key = "setting_row_desktop_notify_on_failure")]
     pub desktop_notify_on_failure: bool,
     #[serde(default = "default_true")]
+    #[setting(ui_key = "setting_row_desktop_notify_sound")]
     pub desktop_notify_sound: bool,
     #[serde(default)]
+    #[setting(ui_key = "setting_row_run_on_startup")]
     pub run_on_startup: bool,
     #[serde(default)]
+    #[setting(ui_key = "setting_row_system_tray_enabled")]
     pub system_tray_enabled: bool,
     #[serde(default)]
+    #[setting(ui_key = "agent_phone_use_row")]
     pub computer_use_enabled: bool,
     #[serde(default)]
+    #[setting(ui_key = "setting_row_new_chat_on_launch")]
     pub new_chat_on_launch: bool,
     #[serde(default)]
+    #[setting(ui_key = "setting_row_new_chat_on_assistant_switch")]
     pub new_chat_on_assistant_switch: bool,
     #[serde(default)]
+    #[setting(ui_key = "setting_row_new_chat_after_delete")]
     pub new_chat_after_delete: bool,
     #[serde(default = "default_true")]
+    #[setting(ui_key = "setting_row_follow_while_streaming")]
     pub follow_while_streaming: bool,
     /// Preserves auxiliary UI keys (`customTheme`, `quickEntryShortcut`, etc.) losslessly.
     #[serde(flatten)]
+    #[setting(internal = "Lossless serde flatten bag preserving auxiliary UI preference keys")]
     pub extra: BTreeMap<String, Value>,
 }
 

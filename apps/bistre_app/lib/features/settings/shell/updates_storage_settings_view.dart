@@ -437,6 +437,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
           wrapInSection: false,
         ),
         SettingsInputRow(
+          key: const ValueKey<String>('setting_row_ota_feed_url'),
           anchorKey: 'updates.feed_url',
           label: tr(L10nKey.settingsOtaFeedUrl),
           description: tr(L10nKey.settingsOtaRepoHint),

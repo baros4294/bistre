@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+  "crates/bistre-settings-meta",
   "crates/bistre-protocol",
   "crates/bistre-crypto",
   "crates/bistre-ipc-client",
@@ -18,6 +19,7 @@ rust-version = "1.100"
 license = "MIT"
 
 [workspace.dependencies]
+bistre-settings-meta = { path = "crates/bistre-settings-meta" }
 bistre-protocol = { path = "crates/bistre-protocol" }
 bistre-crypto = { path = "crates/bistre-crypto" }
 bistre-ipc-client = { path = "crates/bistre-ipc-client" }

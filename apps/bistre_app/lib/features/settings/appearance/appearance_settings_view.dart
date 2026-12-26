@@ -226,6 +226,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
             ),
           ),
           BistreSettingRow(
+            key: const ValueKey<String>('setting_row_accent_preset'),
             anchorKey: 'appearance.accent',
             label: tr(L10nKey.settingsAppearanceAccent),
             bottom: bistreColumn([
@@ -337,6 +338,11 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
 
   Widget _buildFontRow(FolioController ctrl, {required bool isMono}) =>
       AppearanceFontPickerRow(
+        key: ValueKey<String>(
+          isMono
+              ? 'setting_row_mono_font_family'
+              : 'setting_row_prose_font_family',
+        ),
         controller: ctrl,
         isMono: isMono,
         open: isMono ? _monoPickerOpen : _prosePickerOpen,

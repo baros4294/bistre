@@ -114,6 +114,26 @@ class CiPlannerTests(unittest.TestCase):
         self.assertIn("android-arm64-16kb", main_kt["selected_jobs"])
         self.assertIn("flutter-test-linux", main_kt["selected_jobs"])
 
+    def test_ui_golden_gate_triggers_flutter_goldens_without_bypass(self) -> None:
+        for path in (
+            "apps/bistre_app/test/goldens/linux/chat_day.png",
+            "test/goldens/sample.png",
+            "apps/bistre_app/test/goldens/README.md",
+            "test/goldens/manifest.txt",
+        ):
+            plan = ci_planner.plan_single_pr([path], NO_FLAGS)
+            self.assertIn("flutter-test-linux", plan["selected_jobs"], f"Expected flutter job for {path}")
+            self.assertEqual(ci_planner.format_outputs(plan)["flutter"], "true", f"Expected flutter output for {path}")
+
+        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        planner_text = (SCRIPTS_DIR / "ci_planner.py").read_text(encoding="utf-8")
+        self.assertNotIn("[no-visual-change]", ci_text)
+        self.assertNotIn("[no-visual-change]", planner_text)
+        golden_job = ci_text.split("  flutter-goldens:\n", 1)[1].split("  flutter-desktop:\n", 1)[0]
+        self.assertIn("if: needs.plan.outputs.flutter == 'true'", golden_job)
+        gate_job = ci_text.split("  ci-gate:\n", 1)[1]
+        self.assertIn('optional flutter-goldens "$PLAN_FLUTTER" "$RES_FLUTTER_GOLDENS"', gate_job)
+
     def test_ci_workflow_gates_android_apk_verify_on_pull_requests(self) -> None:
         ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         apk_job = ci_text.split("  android-apk-verify:\n", 1)[1].split("  android-emulator-perf:\n", 1)[0]

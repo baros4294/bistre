@@ -14,6 +14,7 @@ failpoints = []
 markdown = ["dep:pulldown-cmark"]
 
 [dependencies]
+bistre-settings-meta.workspace = true
 blake3.workspace = true
 pulldown-cmark = { workspace = true, optional = true }
 serde.workspace = true

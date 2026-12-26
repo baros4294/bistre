@@ -159,6 +159,7 @@ class _GeneralSettingsViewState extends State<GeneralSettingsView>
   ) {
     final tr = l10n.t, avatar = ctrl.profileAvatarPath;
     return BistreSettingRow(
+      key: const ValueKey<String>('setting_row_user_avatar_path'),
       anchorKey: 'appearance.profile_avatar',
       label: tr(L10nKey.settingsProfileAvatar),
       description: avatar.isNotEmpty ? avatar : null,
