@@ -53,10 +53,20 @@ pub(crate) async fn prefetch_parallel_reads(
     calls: &[StoredToolCall],
 ) -> HashMap<usize, PrefetchedToolCall> {
     let out = HashMap::new();
+    let Some(token) = catalog.capability_token.as_ref() else {
+        return out;
+    };
+    let Ok(verified) = services
+        .broker
+        .authority()
+        .verify(token, services.now_unix_ms())
+    else {
+        return out;
+    };
     if calls.len() < 2
         || catalog.policy_unreadable
-        || catalog.trust_preset == TrustPreset::Off
-        || catalog.trust_preset == TrustPreset::Strict
+        || verified.claims().trust_preset == TrustPreset::Off
+        || verified.claims().trust_preset == TrustPreset::Strict
         || cancel_flag.load(Ordering::SeqCst)
         || crate::turn_context::has_pending_steer_lane(storage, thread_id)
         || crate::agent_approvals::has_any_workspace_hooks(catalog.effective_hook_roots())
@@ -284,6 +294,7 @@ fn collect_prefetch_candidates(
     run_policy: &RunApprovalPolicy,
     calls: &[StoredToolCall],
 ) -> Vec<(usize, StoredToolCall, Value, u32, ToolPreDispatchOutcome)> {
+    let now_ms = services.now_unix_ms();
     let mut eligible = Vec::new();
     for (idx, call) in calls.iter().enumerate() {
         if classify_tool_replay_safety(&call.name) != ToolReplaySafety::ReplaySafe
@@ -296,7 +307,18 @@ fn collect_prefetch_candidates(
             break;
         };
         if classify_tool_risk(&call.name, &args) != ToolRiskTier::Tier0ReadOnly
-            || !prefetch_path_allowed(catalog, &call.name, &args)
+            || services
+                .broker
+                .verify_tool_capability(
+                    catalog,
+                    thread_id,
+                    run_id,
+                    &call.name,
+                    ToolRiskTier::Tier0ReadOnly,
+                    &args,
+                    now_ms,
+                )
+                .is_err()
         {
             break;
         }
@@ -317,7 +339,6 @@ fn collect_prefetch_candidates(
     if eligible.len() < 2 {
         return Vec::new();
     }
-    let now_ms = crate::turn_context::utc_now_unix_ms();
     let mut ready = Vec::with_capacity(eligible.len());
     for (idx, call, args) in eligible {
         let permit = services.broker.issue(thread_id, &call.name, &args);
@@ -348,29 +369,6 @@ fn collect_prefetch_candidates(
     ready
 }
 
-fn prefetch_path_allowed(catalog: &ActiveToolCatalog, tool_name: &str, args: &Value) -> bool {
-    if !matches!(tool_name, "read" | "grep") {
-        return true;
-    }
-    let key = if tool_name == "read" {
-        "path"
-    } else {
-        "subpath"
-    };
-    let Some(raw_path) = args.get(key).and_then(Value::as_str) else {
-        return true;
-    };
-    if raw_path.trim().is_empty() {
-        return true;
-    }
-    let Some((_, rel)) =
-        crate::agent_context::resolve_workspace_path(&catalog.workspace_roots, raw_path)
-    else {
-        return false;
-    };
-    !crate::tools::is_forbidden_secret_path(rel)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -394,11 +392,19 @@ mod tests {
         let engine = crate::InProcessEngine::open_for_test(dir.path(), client)?;
         let wake = Arc::new(tokio::sync::Notify::new());
         let services = engine.stream_services(&wake)?;
-        let catalog = ActiveToolCatalog {
+        let mut catalog = ActiveToolCatalog {
             trust_preset: TrustPreset::GuidedCraft,
             workspace_roots: vec![PathBuf::from(dir.path())],
             ..ActiveToolCatalog::default()
         };
+        catalog.capability_token = Some(services.broker.mint_turn_capability(
+            &engine.storage,
+            &catalog,
+            "t1",
+            "r1",
+            "turn:test".to_owned(),
+            services.now_unix_ms(),
+        )?);
         let policy = RunApprovalPolicy::load(&engine.storage, "r1");
 
         let web_calls = vec![
@@ -464,13 +470,21 @@ mod tests {
             test_call("c2", "read", r#"{"path":"b.txt"}"#),
         ];
 
-        let hooked_catalog = ActiveToolCatalog {
+        let mut hooked_catalog = ActiveToolCatalog {
             trust_preset: TrustPreset::GuidedCraft,
             workspace_root: Some(ws.clone()),
             workspace_roots: vec![ws.clone()],
             hook_roots: vec![hook_root],
             ..ActiveToolCatalog::default()
         };
+        hooked_catalog.capability_token = Some(services.broker.mint_turn_capability(
+            &engine.storage,
+            &hooked_catalog,
+            "t1",
+            "r1",
+            "turn:test".to_owned(),
+            services.now_unix_ms(),
+        )?);
         let skipped = prefetch_parallel_reads(
             &engine.storage,
             &services,
@@ -485,12 +499,20 @@ mod tests {
         .await;
         assert!(skipped.is_empty());
 
-        let clean_catalog = ActiveToolCatalog {
+        let mut clean_catalog = ActiveToolCatalog {
             trust_preset: TrustPreset::GuidedCraft,
             workspace_root: Some(ws.clone()),
             workspace_roots: vec![ws],
             ..ActiveToolCatalog::default()
         };
+        clean_catalog.capability_token = Some(services.broker.mint_turn_capability(
+            &engine.storage,
+            &clean_catalog,
+            "t1",
+            "r1",
+            "turn:test".to_owned(),
+            services.now_unix_ms(),
+        )?);
         let mut ready = collect_prefetch_candidates(
             &engine.storage,
             &services,
@@ -558,12 +580,20 @@ mod tests {
             })?;
         let wake = Arc::new(tokio::sync::Notify::new());
         let services = engine.stream_services(&wake)?;
-        let catalog = ActiveToolCatalog {
+        let mut catalog = ActiveToolCatalog {
             trust_preset: TrustPreset::GuidedCraft,
             workspace_root: Some(ws.clone()),
             workspace_roots: vec![ws],
             ..ActiveToolCatalog::default()
         };
+        catalog.capability_token = Some(services.broker.mint_turn_capability(
+            &engine.storage,
+            &catalog,
+            &thread.id,
+            &run.id,
+            "turn:cancel".to_owned(),
+            services.now_unix_ms(),
+        )?);
         let policy = RunApprovalPolicy::load(&engine.storage, &run.id);
         let calls = vec![
             test_call("c1", "read", r#"{"path":"a.txt"}"#),
@@ -632,12 +662,20 @@ mod tests {
             })?;
         let wake = Arc::new(tokio::sync::Notify::new());
         let services = engine.stream_services(&wake)?;
-        let catalog = ActiveToolCatalog {
+        let mut catalog = ActiveToolCatalog {
             trust_preset: TrustPreset::GuidedCraft,
             workspace_root: Some(ws.clone()),
             workspace_roots: vec![ws],
             ..ActiveToolCatalog::default()
         };
+        catalog.capability_token = Some(services.broker.mint_turn_capability(
+            &engine.storage,
+            &catalog,
+            &thread.id,
+            &run.id,
+            "turn:drop".to_owned(),
+            services.now_unix_ms(),
+        )?);
         let policy = RunApprovalPolicy::load(&engine.storage, &run.id);
         let calls = vec![
             test_call("c_drop_1", "read", r#"{"path":"a.txt"}"#),
@@ -730,12 +768,20 @@ mod tests {
             })?;
         let wake = Arc::new(tokio::sync::Notify::new());
         let services = engine.stream_services(&wake)?;
-        let catalog = ActiveToolCatalog {
+        let mut catalog = ActiveToolCatalog {
             trust_preset: TrustPreset::GuidedCraft,
             workspace_root: Some(ws.clone()),
             workspace_roots: vec![ws],
             ..ActiveToolCatalog::default()
         };
+        catalog.capability_token = Some(services.broker.mint_turn_capability(
+            &engine.storage,
+            &catalog,
+            &thread.id,
+            &run.id,
+            "turn:panic".to_owned(),
+            services.now_unix_ms(),
+        )?);
         let policy = RunApprovalPolicy::load(&engine.storage, &run.id);
         let calls = vec![
             test_call("c_panic_1", "read", r#"{"path":"a.txt"}"#),
