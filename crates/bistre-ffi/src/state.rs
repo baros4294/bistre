@@ -176,6 +176,26 @@ impl ActiveEngine {
         }
     }
 
+    pub(crate) async fn call_rpc_bin(
+        &self,
+        method: &str,
+        params_json: &str,
+    ) -> BistreResult<Vec<u8>> {
+        match self {
+            #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
+            Self::Ipc(client) => {
+                let resp = client.call_raw_response(method, params_json).await?;
+                encode_rpc_json_to_bin(method, resp.payload.get())
+            }
+            #[cfg(feature = "in-process-engine")]
+            Self::InProcess { client, .. } => {
+                dispatch_in_process_rpc_bin(client.as_ref(), method, params_json).await
+            }
+            #[cfg(test)]
+            Self::TestStub(_) => Err(BistreError::new(DiagnosticKey::InvalidInput)),
+        }
+    }
+
     pub(crate) async fn synthesize_speech(
         &self,
         provider_id: String,
@@ -542,5 +562,64 @@ pub(crate) async fn wait_subscriber_cancelled(rx: &mut watch::Receiver<u64>, gen
         if *rx.borrow() != generation {
             return;
         }
+    }
+}
+
+#[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
+fn encode_rpc_json_to_bin(method: &str, raw_json: &str) -> BistreResult<Vec<u8>> {
+    match method {
+        "get_thread_render_projection" => {
+            let proj: bistre_protocol::RenderProjection = serde_json::from_str(raw_json)
+                .map_err(|_| BistreError::new(DiagnosticKey::InternalError))?;
+            bistre_protocol::encode_render_projection(&proj)
+        }
+        "get_settings_projection" => {
+            let proj: bistre_protocol::SettingsProjection = serde_json::from_str(raw_json)
+                .map_err(|_| BistreError::new(DiagnosticKey::InternalError))?;
+            bistre_protocol::encode_settings_projection(&proj)
+        }
+        "apply_setting_mutation" => {
+            let res: bistre_protocol::SettingMutationResult = serde_json::from_str(raw_json)
+                .map_err(|_| BistreError::new(DiagnosticKey::InternalError))?;
+            bistre_protocol::encode_setting_mutation_result(&res)
+        }
+        _ => Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "rpc_bin_method",
+        )),
+    }
+}
+
+#[cfg(feature = "in-process-engine")]
+async fn dispatch_in_process_rpc_bin(
+    client: &dyn EngineClient,
+    method: &str,
+    params_json: &str,
+) -> BistreResult<Vec<u8>> {
+    match method {
+        "get_thread_render_projection" => {
+            let (req,): (bistre_protocol::RenderProjectionRequest,) =
+                serde_json::from_str(params_json).map_err(|_| {
+                    BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_params")
+                })?;
+            let proj = client.get_thread_render_projection(req).await?;
+            bistre_protocol::encode_render_projection(&proj)
+        }
+        "get_settings_projection" => {
+            let proj = client.get_settings_projection().await?;
+            bistre_protocol::encode_settings_projection(&proj)
+        }
+        "apply_setting_mutation" => {
+            let (mutation,): (bistre_protocol::SettingMutation,) =
+                serde_json::from_str(params_json).map_err(|_| {
+                    BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_params")
+                })?;
+            let res = client.apply_setting_mutation(mutation).await?;
+            bistre_protocol::encode_setting_mutation_result(&res)
+        }
+        _ => Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "rpc_bin_method",
+        )),
     }
 }

@@ -4,12 +4,13 @@ import 'package:flutter/foundation.dart' show ChangeNotifier, ValueNotifier;
 
 import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
+import '../../chat/markdown/markdown_folio_view.dart';
 import 'stores/thread_transition_coordinator.dart';
 
 export 'stores/thread_transition_coordinator.dart'
     show BranchStateToken, ThreadTransitionCoordinator, ThreadTransitionToken;
 
-/// Standalone store for threads, DAG nodes, branch selection cache, windowed paging,
+/// Standalone store for threads, Rust-projected transcript rows, windowed paging,
 /// open tabs, drafts, search, workspace context, grounding, and pins.
 class ThreadStore extends ChangeNotifier {
   ThreadStore({required this.defaultThreadTitle})
@@ -34,7 +35,6 @@ class ThreadStore extends ChangeNotifier {
   List<EngineThread> threads = const [];
 
   EngineThread? activeThread;
-  List<EngineNode> nodes = const <EngineNode>[];
   List<EngineTodoItemRecord> activeTodos = const <EngineTodoItemRecord>[];
   EngineRenderProjection _renderProjection = EngineRenderProjection.empty;
   EngineRenderProjection get renderProjection {
@@ -48,19 +48,31 @@ class ThreadStore extends ChangeNotifier {
   set renderProjection(EngineRenderProjection proj) {
     if (proj.threadId.isEmpty && proj.rows.isEmpty) {
       _renderProjection = EngineRenderProjection.empty;
+      _visibleNodesCacheFor = null;
+      _visibleNodesCache = const <EngineNode>[];
       return;
     }
     if (activeThread?.id != proj.threadId) return;
     _renderProjection = proj;
+    _visibleNodesCacheFor = null;
   }
+
+  EngineRenderProjection? _visibleNodesCacheFor;
+  List<EngineNode> _visibleNodesCache = const <EngineNode>[];
 
   String? renderProjectionKey;
   int renderProjectionSeq = 0;
+  int activeWindowLimit = kFeedPage;
   String? unfoldedThreadId;
   final Map<String, EngineUnfoldBranchResult> unfoldedBranches =
       <String, EngineUnfoldBranchResult>{};
   final Set<String> unfoldingBranchKeys = <String>{};
-  bool hasEarlierNodes = false, loadingEarlierNodes = false;
+  bool loadingEarlierNodes = false;
+
+  bool get hasEarlierNodes => renderProjection.hasEarlier;
+  String? get oldestLoadedNodeId =>
+      renderProjection.oldestNodeId ??
+      renderProjection.rows.firstOrNull?.nodeId;
 
   void resetUnfoldedBranches([String? threadId]) {
     unfoldedThreadId = threadId;
@@ -68,11 +80,16 @@ class ThreadStore extends ChangeNotifier {
     unfoldingBranchKeys.clear();
     comparingBranchParents.clear();
     compareSiblingIndex.clear();
+    compareSiblingsByParent.clear();
+    compareDescendantsById.clear();
     lastJumpedPromptNodeId = null;
   }
 
   final Set<String> comparingBranchParents = <String>{};
   final Map<String, int> compareSiblingIndex = <String, int>{};
+  final Map<String, List<EngineNode>> compareSiblingsByParent =
+      <String, List<EngineNode>>{};
+  final Map<String, int> compareDescendantsById = <String, int>{};
   String? lastJumpedPromptNodeId;
 
   Map<String, EngineNode> get unfoldedNodesById => <String, EngineNode>{
@@ -83,15 +100,7 @@ class ThreadStore extends ChangeNotifier {
 
   final Map<String, int> selectedChildIndex = {};
   int branchSelectionVersion = 0;
-  List<EngineNode>? visibleBranchForNodes;
-  int visibleBranchForVersion = -1;
-  List<EngineNode> visibleBranchCache = const [];
-  List<EngineNode>? branchIndexFor;
-  Map<String, List<EngineNode>> branchIndex =
-      const <String, List<EngineNode>>{};
-  int branchIndexBuilds = 0;
-  Set<String> loadedIds = const <String>{};
-  String? newestBranchTopId;
+  int lastProjectedBranchVersion = -1;
 
   final List<String> openTabIds = [];
   final Set<String> manuallyRenamedThreads = {};
@@ -99,7 +108,7 @@ class ThreadStore extends ChangeNotifier {
   final ThreadTransitionCoordinator transitions = ThreadTransitionCoordinator();
   int threadExtrasVersion = 0;
 
-  /// Bumped whenever a thread's committed nodes or branch changes ( split pane sync).
+  /// Bumped whenever a thread's committed nodes or branch changes (split pane sync).
   final ValueNotifier<({String threadId, int rev})> threadLiveRevision =
       ValueNotifier<({String threadId, int rev})>((threadId: '', rev: 0));
   int _liveRevSeq = 0;
@@ -125,35 +134,54 @@ class ThreadStore extends ChangeNotifier {
     threadLiveRevision.value = (threadId: threadId, rev: ++_liveRevSeq);
   }
 
-  /// Active visible branch from root to leaf based on [selectedChildIndex].
+  /// Active visible branch projected directly from Rust [renderProjection].
   List<EngineNode> get visibleBranchNodes {
-    if (nodes.isEmpty) return const [];
-    if (identical(visibleBranchForNodes, nodes) &&
-        visibleBranchForVersion == branchSelectionVersion) {
-      return visibleBranchCache;
-    }
-    final byParent = childrenByParent;
-    final result = <EngineNode>[];
-    String? currentParent;
-    final visited = <String>{};
-    while (true) {
-      final parentKey = currentParent ?? '__root__';
-      final siblings = byParent[parentKey];
-      if (siblings == null || siblings.isEmpty) break;
-      final selected =
-          (selectedChildIndex[parentKey] ?? defaultChildIndex(parentKey)).clamp(
-            0,
-            siblings.length - 1,
-          );
-      final chosen = siblings[selected];
-      if (!visited.add(chosen.id)) break;
-      result.add(chosen);
-      currentParent = chosen.id;
-    }
-    visibleBranchForNodes = nodes;
-    visibleBranchForVersion = branchSelectionVersion;
-    return visibleBranchCache = List<EngineNode>.unmodifiable(result);
+    final proj = renderProjection;
+    if (proj.rows.isEmpty) return const <EngineNode>[];
+    if (identical(_visibleNodesCacheFor, proj)) return _visibleNodesCache;
+    final tid = proj.threadId.isNotEmpty
+        ? proj.threadId
+        : (activeThread?.id ?? '');
+    final out = <EngineNode>[
+      for (final r in proj.rows)
+        if (r.kind != 'tool_activity_group' &&
+            r.kind != 'streaming_turn' &&
+            r.kind != 'branch_fold_banner')
+          r.toEngineNode(tid),
+    ];
+    _visibleNodesCacheFor = proj;
+    return _visibleNodesCache = List<EngineNode>.unmodifiable(out);
   }
+
+  EngineRenderBranchPager? branchPagerForParent(String parentKey) {
+    for (final row in renderProjection.rows) {
+      final pager = row.branchPager;
+      if (pager != null && pager.parentKey == parentKey) return pager;
+    }
+    return null;
+  }
+
+  EngineRenderBranchPager? branchPagerForNode(String nodeId) {
+    for (final row in renderProjection.rows) {
+      if (row.matchesNodeId(nodeId)) return row.branchPager;
+    }
+    return null;
+  }
+
+  EngineNode? nodeById(String nodeId) {
+    final proj = renderProjection;
+    final tid = proj.threadId.isNotEmpty
+        ? proj.threadId
+        : (activeThread?.id ?? '');
+    for (final row in proj.rows) {
+      if (row.matchesNodeId(nodeId)) return row.toEngineNode(tid);
+    }
+    return unfoldedNodesById[nodeId];
+  }
+
+  bool hasNodeId(String nodeId) =>
+      renderProjection.rows.any((r) => r.matchesNodeId(nodeId)) ||
+      unfoldedNodesById.containsKey(nodeId);
 
   void syncActiveThreadFromList() {
     final activeId = activeThread?.id;
@@ -199,15 +227,24 @@ class ThreadStore extends ChangeNotifier {
     EngineRenderProjection? renderProjection,
     String? renderProjectionKey,
   }) {
+    final effectiveProjection =
+        renderProjection ??
+        snap.activeRenderProjection ??
+        _projectionFromBootNodes(
+          thread.id,
+          snap.activeNodes,
+          hasEarlier: snap.activeHasEarlierNodes,
+        );
     commitActiveThread(
       thread: thread,
-      nodes: snap.activeNodes,
-      hasEarlierNodes: snap.activeHasEarlierNodes,
-      partialSpendMicros: snap.activeThreadSpendMicros,
+      partialSpendMicros: _snapshotSpendMicros(
+        snap.activeThreadSpendMicros,
+        snap.activeNodes,
+      ),
       pinnedContextNodeId: snap.activeContextStartPin,
       checkpoints: snap.activeCheckpoints,
       draft: snap.activeDraft,
-      renderProjection: renderProjection ?? snap.activeRenderProjection,
+      renderProjection: effectiveProjection,
       renderProjectionKey: renderProjectionKey,
     );
     _applyThreadExtras(
@@ -220,25 +257,97 @@ class ThreadStore extends ChangeNotifier {
     );
   }
 
+  static EngineRenderProjection? _projectionFromBootNodes(
+    String threadId,
+    List<EngineNode> bootNodes, {
+    required bool hasEarlier,
+  }) {
+    if (bootNodes.isEmpty) return null;
+    final rows = [
+      for (var i = 0; i < bootNodes.length; i++)
+        _optimisticRowForNode(bootNodes[i], i),
+    ];
+    return EngineRenderProjection(
+      threadId: threadId,
+      rows: rows,
+      visibleNodeCount: rows.length,
+      navTurnCount: rows.length,
+      hasEarlier: hasEarlier,
+      oldestNodeId: bootNodes.first.id,
+    );
+  }
+
+  static EngineRenderRow _optimisticRowForNode(EngineNode node, int index) =>
+      EngineRenderRow(
+        key: 'node:${node.id}',
+        kind: node.role == 'user' ? 'user_message' : 'assistant_turn',
+        nodeId: node.id,
+        parentId: node.parentId,
+        nodeIndex: index,
+        coveredNodeIds: <String>[node.id],
+        role: node.role,
+        createdAtMs: node.createdAtMs,
+        body: node.content,
+        contextChips: node.contextChips,
+        attachments: node.attachments,
+        providerMetaJson: node.providerMetaJson,
+      );
+
+  /// Appends a single optimistic row for a freshly submitted node until Rust's
+  /// next `get_thread_render_projection` response arrives.
+  void appendOptimisticNode(EngineNode node) {
+    final tid = activeThread?.id;
+    if (tid == null || tid != node.threadId || hasNodeId(node.id)) return;
+    final cur = renderProjection;
+    final nextRows = <EngineRenderRow>[
+      ...cur.rows,
+      _optimisticRowForNode(node, cur.rows.length),
+    ];
+    renderProjection = EngineRenderProjection(
+      schemaVersion: cur.schemaVersion,
+      threadId: tid,
+      rows: nextRows,
+      visibleNodeCount: cur.visibleNodeCount + 1,
+      navTurnCount: cur.navTurnCount + 1,
+      committedToolCallIds: cur.committedToolCallIds,
+      trailingLiveSteps: cur.trailingLiveSteps,
+      trailingDurationMs: cur.trailingDurationMs,
+      trailingHasSignature: cur.trailingHasSignature,
+      hasEarlier: cur.hasEarlier,
+      oldestNodeId: cur.oldestNodeId ?? node.id,
+    );
+    renderProjectionKey = null;
+  }
+
+  static int? _snapshotSpendMicros(int? explicitSpend, List<EngineNode> nodes) {
+    if (explicitSpend != null) return explicitSpend;
+    if (nodes.isEmpty) return null;
+    var total = 0;
+    for (final n in nodes) {
+      total += n.usageMeta?.costMicros ?? 0;
+    }
+    return total > 0 ? total : null;
+  }
+
   /// Atomically commits a single-transaction [EngineThreadSnapshot] on switch or post-run refresh.
   void commitThreadSnapshot(
     EngineThread thread,
     EngineThreadSnapshot snap, {
     bool preserveBranchSelection = false,
   }) {
+    final spend = _snapshotSpendMicros(snap.threadSpendMicros, snap.nodes);
     if (preserveBranchSelection) {
       activeThread = thread;
-      nodes = visibleNodesFor(thread.id, snap.nodes);
-      hasEarlierNodes = snap.hasEarlierNodes;
-      partialThreadSpendMicros = snap.threadSpendMicros;
+      if (snap.renderProjection.threadId == thread.id) {
+        renderProjection = snap.renderProjection;
+      }
+      partialThreadSpendMicros = spend;
       pinnedContextNodeId = snap.contextStartPin;
       checkpoints = snap.checkpoints;
     } else {
       commitActiveThread(
         thread: thread,
-        nodes: snap.nodes,
-        hasEarlierNodes: snap.hasEarlierNodes,
-        partialSpendMicros: snap.threadSpendMicros,
+        partialSpendMicros: spend,
         pinnedContextNodeId: snap.contextStartPin,
         checkpoints: snap.checkpoints,
         draft: snap.draft,
@@ -288,11 +397,9 @@ class ThreadStore extends ChangeNotifier {
     }
   }
 
-  /// Atomically commits active-thread nodes, projection, draft, pins, and checkpoints.
+  /// Atomically commits active-thread projection, draft, pins, and checkpoints.
   void commitActiveThread({
     required EngineThread thread,
-    required List<EngineNode> nodes,
-    required bool hasEarlierNodes,
     required int? partialSpendMicros,
     required String? pinnedContextNodeId,
     required List<EngineCheckpoint> checkpoints,
@@ -300,20 +407,24 @@ class ThreadStore extends ChangeNotifier {
     EngineRenderProjection? renderProjection,
     String? renderProjectionKey,
   }) {
+    final switchedThread = activeThread?.id != thread.id;
+    if (switchedThread) {
+      MarkdownFolioView.clearParseCache();
+      activeWindowLimit = kFeedPage;
+    }
     ensureOpenTab(thread.id);
     activeThread = thread;
     renderProjectionSeq++;
     this.renderProjectionKey = renderProjectionKey;
-    _renderProjection =
+    this.renderProjection =
         renderProjection != null && renderProjection.threadId == thread.id
         ? renderProjection
         : EngineRenderProjection.empty;
     selectedChildIndex.clear();
     branchSelectionVersion++;
+    lastProjectedBranchVersion = branchSelectionVersion;
     transitions.invalidateBranch();
     quotedExcerpt = null;
-    this.nodes = visibleNodesFor(thread.id, nodes);
-    this.hasEarlierNodes = hasEarlierNodes;
     partialThreadSpendMicros = partialSpendMicros;
     this.pinnedContextNodeId = pinnedContextNodeId;
     pinnedNodesCache = const <EngineNode>[];
@@ -375,119 +486,14 @@ class ThreadStore extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  /// Rebuilds the cached parent->children index whenever [nodes] changes identity.
-  Map<String, List<EngineNode>> get childrenByParent {
-    if (!identical(branchIndexFor, nodes)) {
-      loadedIds = <String>{for (final n in nodes) n.id};
-      branchIndex = groupNodesByParent(nodes, loadedIds);
-      newestBranchTopId = topLoadedAncestor(nodes, nodes.lastOrNull);
-      branchIndexFor = nodes;
-      branchIndexBuilds++;
-    }
-    return branchIndex;
-  }
-
-  /// A message whose parent is not loaded (an earlier page) groups with the roots.
-  String parentKeyOf(EngineNode node) {
-    childrenByParent;
-    final parent = node.parentId;
-    return parent != null && loadedIds.contains(parent) ? parent : '__root__';
-  }
-
-  int defaultChildIndex(String parentKey) {
-    final siblings = childrenByParent[parentKey] ?? const [];
-    if (parentKey != '__root__' || !hasEarlierNodes) return siblings.length - 1;
-    childrenByParent;
-    final at = siblings.indexWhere((n) => n.id == newestBranchTopId);
-    return at < 0 ? siblings.length - 1 : at;
-  }
-
-  List<EngineNode> visibleNodesFor(
-    String threadId,
-    List<EngineNode> allNodes,
-  ) => allNodes;
-
-  static Map<String, List<EngineNode>> groupNodesByParent(
-    List<EngineNode> allNodes,
-    Set<String> loaded,
-  ) {
-    final map = <String, List<EngineNode>>{};
-    for (final node in allNodes) {
-      final parent = node.parentId;
-      final key = parent != null && loaded.contains(parent)
-          ? parent
-          : '__root__';
-      map.putIfAbsent(key, () => <EngineNode>[]).add(node);
-    }
-    return map;
-  }
-
-  static String? topLoadedAncestor(
-    List<EngineNode> allNodes,
-    EngineNode? node,
-  ) {
-    if (node == null) return null;
-    final byId = <String, EngineNode>{for (final n in allNodes) n.id: n};
-    var current = node;
-    for (var i = 0; i < allNodes.length; i++) {
-      final parent = byId[current.parentId];
-      if (parent == null) break;
-      current = parent;
-    }
-    return current.id;
-  }
-
-  /// Walks the active (latest) linear branch of [allNodes] without mixing sibling branches.
-  static List<EngineNode> activeBranchOf(
-    List<EngineNode> allNodes, {
-    bool hasEarlier = false,
-  }) {
-    if (allNodes.isEmpty) return const [];
-    final loaded = <String>{for (final n in allNodes) n.id};
-    final byParent = groupNodesByParent(allNodes, loaded);
-    final newestTop = hasEarlier
-        ? topLoadedAncestor(allNodes, allNodes.lastOrNull)
-        : null;
-    final out = <EngineNode>[];
-    var parentKey = '__root__';
-    for (var depth = 0; depth < allNodes.length; depth++) {
-      final siblings = byParent[parentKey];
-      if (siblings == null || siblings.isEmpty) break;
-      final idx = parentKey == '__root__' && newestTop != null
-          ? siblings.indexWhere((n) => n.id == newestTop)
-          : siblings.length - 1;
-      final chosen = siblings[idx < 0 ? siblings.length - 1 : idx];
-      out.add(chosen);
-      parentKey = chosen.id;
-    }
-    return out;
-  }
-
   List<EngineNode> get pinnedNodes {
     if (pinnedNodeIds.isEmpty) return const [];
     final seen = <String>{};
     return [
       for (final n in pinnedNodesCache)
         if (pinnedNodeIds.contains(n.id) && seen.add(n.id)) n,
-      for (final n in nodes)
+      for (final n in visibleBranchNodes)
         if (pinnedNodeIds.contains(n.id) && seen.add(n.id)) n,
-    ];
-  }
-
-  /// Merges a centered target window [trimmed] with [existing] nodes when their ranges overlap.
-  static List<EngineNode> mergeNodeWindow(
-    List<EngineNode> existing,
-    List<EngineNode> trimmed,
-  ) {
-    final existingIds = <String>{for (final n in existing) n.id};
-    if (!trimmed.any((n) => existingIds.contains(n.id))) return trimmed;
-    final existingFirst = existingIds.contains(trimmed.first.id);
-    final seen = <String>{};
-    return [
-      for (final n in existingFirst ? existing : trimmed)
-        if (seen.add(n.id)) n,
-      for (final n in existingFirst ? trimmed : existing)
-        if (seen.add(n.id)) n,
     ];
   }
 

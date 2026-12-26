@@ -358,6 +358,41 @@ pub unsafe extern "C" fn bistre_rpc_call(
     }
 }
 
+/// Dispatches a hot-path projection RPC returning compact binary bytes.
+///
+/// # Safety
+/// Pointer/length pairs must reference valid readable memory for the duration of the call.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bistre_rpc_call_bin(
+    req_id: u64,
+    method_ptr: *const u8,
+    method_len: usize,
+    params_ptr: *const u8,
+    params_len: usize,
+    cb: BistreAsyncCallback,
+) {
+    if catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: Caller upholds valid slice bounds for the call duration.
+        let method = unsafe { read_utf8(method_ptr, method_len) };
+        // SAFETY: Caller upholds valid slice bounds for the call duration.
+        let params = unsafe { read_utf8(params_ptr, params_len) };
+        match (method, params) {
+            (Ok(m), Ok(p)) => spawn_async(req_id, cb, async move {
+                result_bytes(api::rpc_call_bin(m, p).await)
+            }),
+            (Err(err), _) | (_, Err(err)) => {
+                let buf = string_to_buf(err);
+                cb(req_id, STATUS_ERR, buf.ptr, buf.len);
+            }
+        }
+    }))
+    .is_err()
+    {
+        report_panic(req_id, cb);
+    }
+}
+
 /// Synthesizes text to raw audio bytes.
 ///
 /// # Safety
@@ -615,13 +650,13 @@ pub extern "C" fn bistre_linux_clipboard_attachments(req_id: u64, cb: BistreAsyn
     }
 }
 
-/// Projects Markdown into a serialized `DisplayFrame` JSON payload synchronously.
+/// Projects Markdown into a compact binary `DisplayFrame` payload synchronously.
 ///
 /// # Safety
 /// `md_ptr` must be valid for `md_len` bytes for the duration of the call.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bistre_project_display_frame_json(
+pub unsafe extern "C" fn bistre_project_display_frame_bin(
     md_ptr: *const u8,
     md_len: usize,
     is_streaming: u8,
@@ -629,33 +664,27 @@ pub unsafe extern "C" fn bistre_project_display_frame_json(
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: Caller upholds valid slice bounds for the call duration.
         let md = unsafe { borrow_utf8_lossy(md_ptr, md_len) };
-        string_to_buf(api::project_display_frame_json(&md, is_streaming != 0))
+        into_raw_buf(api::project_display_frame_bin(&md, is_streaming != 0))
     }))
-    .unwrap_or_else(|_| {
-        string_to_buf(r#"{"schema_version":1,"frame_seq":0,"blocks":[]}"#.to_owned())
-    })
+    .unwrap_or_else(|_| into_raw_buf(Vec::new()))
 }
 
-/// Projects unified diff text into a serialized `DiffDisplayFrame` JSON payload synchronously.
+/// Projects unified diff text into a compact binary `DiffDisplayFrame` payload synchronously.
 ///
 /// # Safety
 /// `diff_ptr` must be valid for `diff_len` bytes for the duration of the call.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bistre_project_diff_frame_json(
+pub unsafe extern "C" fn bistre_project_diff_frame_bin(
     diff_ptr: *const u8,
     diff_len: usize,
 ) -> BistreBuf {
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: Caller upholds valid slice bounds for the call duration.
         let diff = unsafe { borrow_utf8_lossy(diff_ptr, diff_len) };
-        string_to_buf(api::project_diff_frame_json(&diff))
+        into_raw_buf(api::project_diff_frame_bin(&diff))
     }))
-    .unwrap_or_else(|_| {
-        string_to_buf(
-            r#"{"schema_version":1,"added":0,"removed":0,"lines":[],"split_rows":[]}"#.to_owned(),
-        )
-    })
+    .unwrap_or_else(|_| into_raw_buf(Vec::new()))
 }
 
 /// Flattens Markdown to clean plain text synchronously.
@@ -683,14 +712,14 @@ pub extern "C" fn bistre_stream_projector_create() -> u64 {
     catch_unwind(api::stream_projector_create).unwrap_or(0)
 }
 
-/// Pushes a UTF-8 delta chunk into a streaming projector and returns a serialized
-/// `DisplayFrameDelta` JSON payload.
+/// Pushes a UTF-8 delta chunk into a streaming projector and returns a compact binary
+/// `DisplayFrameDelta` payload.
 ///
 /// # Safety
 /// `delta_ptr` must be valid for `delta_len` bytes for the duration of the call.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bistre_stream_projector_push_json(
+pub unsafe extern "C" fn bistre_stream_projector_push_bin(
     handle: u64,
     delta_ptr: *const u8,
     delta_len: usize,
@@ -698,9 +727,9 @@ pub unsafe extern "C" fn bistre_stream_projector_push_json(
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: Caller upholds valid slice bounds for the call duration.
         let delta = unsafe { borrow_utf8_lossy(delta_ptr, delta_len) };
-        string_to_buf(api::stream_projector_push_json(handle, &delta))
+        into_raw_buf(api::stream_projector_push_bin(handle, &delta))
     }))
-    .unwrap_or_else(|_| string_to_buf(r#"{"schema_version":1,"frame_seq":0,"ops":[]}"#.to_owned()))
+    .unwrap_or_else(|_| into_raw_buf(Vec::new()))
 }
 
 /// Resets an existing streaming projector handle.

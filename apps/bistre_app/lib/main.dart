@@ -391,6 +391,7 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
     }
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
+      MarkdownFolioView.evictForIdle();
       PaintingBinding.instance.imageCache.clear();
       PaintingBinding.instance.imageCache.clearLiveImages();
       unawaited(reclaimIdleMemoryIfAvailable());

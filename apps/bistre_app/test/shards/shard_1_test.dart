@@ -12,11 +12,12 @@ import '../markdown/markdown_math_rich_test.dart' as s08;
 import '../markdown/markdown_streaming_test.dart' as s07;
 import '../settings/settings_agent_ota_test.dart' as s03;
 import '../settings/settings_ui_parity_test.dart' as s16;
+import '../shell/binary_thin_shell_test.dart' as s18;
 import '../shell/shell_resize_and_table_layout_test.dart' as s17;
 import '../shell/shell_threads_titles_test.dart' as s04;
 import 'shard_harness.dart';
 
-/// Balanced Flutter test shard 1 (16 suites, lightweight warmup first).
+/// Balanced Flutter test shard 1 (17 suites, lightweight warmup first).
 const List<ShardSuite> shard1Suites = <ShardSuite>[
   ShardSuite('design/design_theme_motion_test.dart', s01.main),
   ShardSuite('chat/chat_actions_compaction_test.dart', s02.main),
@@ -34,6 +35,7 @@ const List<ShardSuite> shard1Suites = <ShardSuite>[
   ShardSuite('chat/turn_rewind_test.dart', s15.main),
   ShardSuite('settings/settings_ui_parity_test.dart', s16.main),
   ShardSuite('shell/shell_resize_and_table_layout_test.dart', s17.main),
+  ShardSuite('shell/binary_thin_shell_test.dart', s18.main),
 ];
 
 void main() => runShard(shard1Suites);

@@ -68,7 +68,9 @@ pub use display_frame::{
     DiffSummary, DisplayBlock, DisplayBlockKind, DisplayFrame, DisplayFrameDelta, DisplayFrameOp,
     DisplayListItem, DisplayRun, DisplayRunKind, DisplayTableCell, RUN_STYLE_BOLD,
     RUN_STYLE_ITALIC, RUN_STYLE_STRIKE, SplitDiffRow, TextDir, TimelineDeltaOp, TimelineFrameDelta,
-    detect_text_dir, diff_render_rows, project_diff_frame, project_diff_summary,
+    decode_diff_display_frame, decode_display_frame, decode_display_frame_delta, detect_text_dir,
+    diff_render_rows, encode_diff_display_frame, encode_display_frame, encode_display_frame_delta,
+    project_diff_frame, project_diff_summary,
 };
 #[cfg(feature = "markdown")]
 pub use display_frame::{
@@ -197,7 +199,7 @@ pub use render_row::{
     RenderProjectionInput, RenderProjectionRequest, RenderRow, RenderRowAction, RenderRowBadge,
     RenderRowKind, RenderRowRole, RenderRowStyle, RenderStepKind, RenderTimelineStep, RenderTone,
     RenderTurnPayload, RenderTurnUsage, UnfoldBranchRequest, UnfoldBranchResponse,
-    project_thread_render_rows,
+    decode_render_projection, encode_render_projection, project_thread_render_rows,
 };
 pub use rewind::{
     RewindExecutionResult, RewindFileAction, RewindFilePreview, RewindMode, RewindPreview,
@@ -213,8 +215,9 @@ pub use settings_ui::{
     ACCENT_PRESET_CHOICES, ChoicePresentation, ControlChoice, ControlSpec, KV_UI_PREFS_KEY,
     SETTINGS_PROJECTION_SCHEMA_VERSION, SettingId, SettingMutation, SettingMutationResult,
     SettingPlatform, SettingRow, SettingSection, SettingTabId, SettingValue, SettingsProjection,
-    UiPrefsRecord, apply_setting_mutation_in_memory, normalize_theme_id, parse_slash_setting,
-    parse_usd_micros, project_settings,
+    UiPrefsRecord, apply_setting_mutation_in_memory, decode_setting_mutation_result,
+    decode_settings_projection, encode_setting_mutation_result, encode_settings_projection,
+    normalize_theme_id, parse_slash_setting, parse_usd_micros, project_settings,
 };
 pub use spend::{
     DailySpendRow, PurposeUsage, SpendBreakdownRow, SpendPurpose, WalletSpendBreakdown,

@@ -40,7 +40,10 @@ class SettingsController {
       _folio.nonFatalVoid('settings_projection', () async {
         final proj = await _gw.getSettingsProjection();
         if (_ses.disposed) return;
-        _prefs.settingsProjection = proj;
+        _prefs.settingsProjection = proj.copyWith(
+          settings: _prefs.settings,
+          uiPrefs: _prefs.uiPrefs,
+        );
         if (notify) _folio.notify(StoreMask.prefs);
       });
 
@@ -74,19 +77,15 @@ class SettingsController {
         if (_ses.disposed || replaceEpoch != _prefs.settingsReplaceEpoch) {
           return false;
         }
-        _prefs.settings = result.settings;
+        _prefs.settingsProjection = result.projection.copyWith(
+          settings: result.settings,
+          uiPrefs: result.uiPrefs ?? _prefs.uiPrefs,
+        );
         _prefs.sidebarOpen = _folio.sidebarOpenNotifier.value =
             result.settings.sidebarOpen;
         _prefs.disabledThinkingLevels = result.settings.disabledThinkingLevels
             .toSet();
         _prefs.profileAvatarPath = result.settings.userAvatarPath;
-        _prefs.settingsProjection = result.projection;
-        final decoded = jsonDecode(result.uiPrefsJson);
-        if (decoded is Map<Object?, Object?>) {
-          _prefs.uiPrefs = UiDisplayPrefs.fromJson(
-            decoded.cast<String, Object?>(),
-          );
-        }
         if (result.settings.locale != prevSettings.locale) {
           await _folio.onLocaleSynced?.call(result.settings.locale);
         }
@@ -165,7 +164,8 @@ class SettingsController {
     _cat.projects = const [];
     _prefs.uiPrefs = const UiDisplayPrefs();
     if (rawUi != null && rawUi.trim().isNotEmpty) {
-      _prefs.applyUiPrefsJson(
+      applyUiPrefsKvBootstrap(
+        _prefs,
         rawUi,
         (e) => _folio.noteNonFatal('ui_prefs_reload', e),
       );
@@ -214,7 +214,7 @@ class SettingsController {
     if (snap.threads.isEmpty) {
       _ts
         ..activeThread = null
-        ..nodes = const <EngineNode>[]
+        ..renderProjection = EngineRenderProjection.empty
         ..activeTodos = const <EngineTodoItemRecord>[];
       _ts.transitions.cancelAll();
       _ses.activeThreadId = null;

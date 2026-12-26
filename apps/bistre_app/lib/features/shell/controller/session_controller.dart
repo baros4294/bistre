@@ -180,7 +180,8 @@ class SessionController {
       if (_ses.disposed) return;
       _ses.health = snap.health;
       _ses.bootEventCursor = snap.eventCursor;
-      _prefs.applyUiPrefsJson(
+      applyUiPrefsKvBootstrap(
+        _prefs,
         snap.uiPrefsJson,
         (e) => _folio.noteNonFatal('ui_prefs_at_launch', e),
       );
@@ -353,6 +354,7 @@ class SessionController {
           );
         }
         if (!_ses.disposed && BistrePowerGuardHost.isAndroid) {
+          MarkdownFolioView.evictForIdle();
           unawaited(reclaimIdleMemoryIfAvailable());
         }
       } catch (e) {
@@ -432,6 +434,7 @@ class SessionController {
         BistrePowerGuardHost.attachPowerEventListener(
           (k) => unawaited(_gw.notifyPowerEvent(k)),
         );
+        MarkdownFolioView.evictForIdle();
         unawaited(reclaimIdleMemoryIfAvailable());
       }
       if (!_ses.disposed && (changed || activeChanged)) {
@@ -829,19 +832,17 @@ class SessionController {
           unawaited(_refreshAfterRun(event.node.threadId));
         }
         if (_ts.activeThread?.id == event.node.threadId) {
-          final exists = _ts.nodes.any((n) => n.id == event.node.id);
-          if (!exists) {
-            _ts.nodes = <EngineNode>[..._ts.nodes, event.node];
-            final parentKey = _ts.parentKeyOf(event.node);
-            final siblings = _ts.childrenByParent[parentKey];
-            if (siblings != null && siblings.isNotEmpty) {
-              _ts.selectedChildIndex[parentKey] = siblings.length - 1;
-              _ts.branchSelectionVersion++;
-              _ts.transitions.invalidateBranch();
-              if (_folio.threadController.hasInFlightTodoRefresh) {
-                unawaited(_folio.threadController.refreshTodos());
-              }
-            }
+          final parentKey = event.node.parentId ?? '__root__';
+          _ts.selectedChildIndex.remove(parentKey);
+          _ts.branchSelectionVersion++;
+          if (!_ts.hasNodeId(event.node.id) &&
+              _ts.activeWindowLimit > ThreadStore.kFeedPage) {
+            _ts.activeWindowLimit += 1;
+          }
+          _ts.renderProjectionKey = null;
+          _ts.transitions.invalidateBranch();
+          if (_folio.threadController.hasInFlightTodoRefresh) {
+            unawaited(_folio.threadController.refreshTodos());
           }
           _folio.notify(StoreMask.threadCtx);
         }
@@ -981,9 +982,9 @@ class SessionController {
           ? _gw.loadThreadSnapshot(
               EngineThreadSnapshotRequest(
                 threadId: threadId,
-                nodeWindowLimit: _ts.nodes.length < ThreadStore.kFeedPage
+                nodeWindowLimit: _ts.activeWindowLimit < ThreadStore.kFeedPage
                     ? ThreadStore.kFeedPage
-                    : _ts.nodes.length,
+                    : _ts.activeWindowLimit,
                 selectedChildren: Map<String, int>.of(_ts.selectedChildIndex),
                 showThinkingCards: _prefs.uiPrefs.showThinkingCards,
                 showToolCards: _prefs.uiPrefs.showToolCards,
@@ -1060,7 +1061,11 @@ class SessionController {
                 : ThreadStore.kFeedPage,
           );
           if (!_ts.transitions.isCurrentToken(token) || _ses.disposed) return;
-          proj = fetched;
+          proj =
+              (fetched == null ||
+                  (fetched.rows.isEmpty && snapshot.activeNodes.isNotEmpty))
+              ? null
+              : fetched;
         }
         _finalizeThreadCommit(
           thread,
@@ -1911,7 +1916,7 @@ class SessionController {
 
   List<ComposerAttachment> get attachments =>
       _med.attachmentsFor(_ts.activeThread?.id);
-  List<EngineNode> get allThreadNodes => _ts.nodes;
+  List<EngineNode> get allThreadNodes => _ts.visibleBranchNodes;
 
   void addAttachment(ComposerAttachment item, {String? threadId}) {
     final tid = threadId ?? _ts.activeThread?.id;
