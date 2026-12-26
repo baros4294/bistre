@@ -481,3 +481,53 @@ fn prune_numbered_backups_isolates_tags() -> Result<(), Box<dyn std::error::Erro
     assert!(exists("bistre.sqlite.pre-restore-abc.bak"));
     Ok(())
 }
+
+#[test]
+fn failed_stage_backup_leaves_no_temp_or_sqlite_sidecar_files()
+-> Result<(), Box<dyn std::error::Error>> {
+    let src_dir = tempfile::tempdir()?;
+    let stage_dir = tempfile::tempdir()?;
+    let live_db = src_dir.path().join("live.sqlite");
+    let storage = StorageHandle::open(&live_db)?;
+    storage.create_thread(None, "Seed", ThreadMode::Act, None, None)?;
+
+    // 1. Future schema downgrade (fails after `open_configured_writer` enables WAL mode).
+    let future_backup = src_dir.path().join("future.sqlite3");
+    storage.backup_database(&future_backup)?;
+    let future_conn = Connection::open(&future_backup)?;
+    future_conn.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION + 5)?;
+    drop(future_conn);
+
+    // 2. Missing required Bistre tables with `user_version == 1`.
+    let missing_tables = src_dir.path().join("missing_tables.sqlite3");
+    let missing_conn = Connection::open(&missing_tables)?;
+    missing_conn.pragma_update(None, "user_version", 1_u32)?;
+    missing_conn.execute_batch("CREATE TABLE unrelated (id INTEGER PRIMARY KEY);")?;
+    drop(missing_conn);
+
+    // 3. Integrity check failure on a corrupted payload page.
+    let corrupt_backup = src_dir.path().join("corrupt.sqlite3");
+    storage.backup_database(&corrupt_backup)?;
+    let mut bytes = std::fs::read(&corrupt_backup)?;
+    for byte in bytes.iter_mut().skip(4096).take(256) {
+        *byte ^= 0xFF;
+    }
+    bistre_protocol::atomic_write_bytes(&corrupt_backup, &bytes)?;
+
+    let target_db = stage_dir.path().join("bistre.sqlite");
+    for candidate in [&future_backup, &missing_tables, &corrupt_backup] {
+        let res = restore::stage_backup_with_kv(candidate, &target_db, &[]);
+        assert!(res.is_err(), "candidate {candidate:?} must fail staging");
+        let leftovers: Vec<String> = std::fs::read_dir(stage_dir.path())?
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "failed stage_backup_with_kv for {candidate:?} leaked files: {leftovers:?}"
+        );
+    }
+
+    storage.shutdown()?;
+    Ok(())
+}
