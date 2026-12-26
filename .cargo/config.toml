@@ -9,7 +9,7 @@ global-min-publish-age = "3 days"
 [target.aarch64-linux-android]
 # 16 KiB ELF LOAD alignment for Android 15+ (ADR-0002) plus size and dlopen slimming:
 # no forced unwind tables, section GC, safe ICF, RELR relocation packing (API 28+), and hidden static libs.
-# Mirrored in apps/bistre_app/hook/build.dart.
+# Mirrored in .github/scripts/build-android-ffi.sh.
 rustflags = [
   "-C", "force-unwind-tables=no",
   "-C", "link-arg=-Wl,--gc-sections",

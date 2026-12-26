@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{DagNode, NodeRecord, StoredAttachment};
+use crate::{ContextAttachmentChip, DagNode, NodeRecord, StoredAttachment};
 
 pub use project::project_thread_render_rows;
 
@@ -236,6 +236,8 @@ pub struct RenderRow {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub badges: Vec<RenderRowBadge>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub context_chips: Vec<ContextAttachmentChip>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub actions: Vec<RenderRowAction>,
     #[serde(default)]
     pub style: RenderRowStyle,
@@ -271,6 +273,10 @@ pub struct RenderProjectionRequest {
     pub streaming_text: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub streaming_thinking: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_node_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
 }
 
 /// Complete flat transcript projection returned by Rust for one thread.
@@ -287,6 +293,10 @@ pub struct RenderProjection {
     pub trailing_live_steps: Vec<RenderTimelineStep>,
     pub trailing_duration_ms: u64,
     pub trailing_has_signature: bool,
+    #[serde(default)]
+    pub has_earlier: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oldest_node_id: Option<String>,
 }
 
 /// Storage-independent inputs passed into [`project_thread_render_rows`].
@@ -298,4 +308,5 @@ pub struct RenderProjectionInput<'a> {
     pub excluded_node_ids: &'a [String],
     pub pinned_context_node_id: Option<&'a str>,
     pub pinned_reply_ids: &'a [String],
+    pub has_earlier: bool,
 }

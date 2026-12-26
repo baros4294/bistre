@@ -89,7 +89,7 @@ async fn read_error_body(mut resp: HttpResponse) -> String {
 }
 
 /// Builds one authenticated [`HttpRequestBuilder`] without mutating `wire.url`.
-fn build_attempt_request(
+pub(crate) fn build_attempt_request(
     client: &HttpClient,
     wire: &WireRequest,
     key: Option<&str>,

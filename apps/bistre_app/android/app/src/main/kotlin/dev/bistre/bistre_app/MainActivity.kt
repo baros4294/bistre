@@ -37,6 +37,7 @@ import java.util.UUID
 import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Future
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Thrown when `rustls-platform-verifier` Android JNI initialization fails ( fail-closed). */
 class TlsVerifierInitException(
@@ -69,7 +70,9 @@ class MainActivity : FlutterActivity() {
     internal val lifecycleCoordinator = AndroidLifecycleCoordinator()
     private var audioPlayer: AndroidAudioPlayer? = null
     private var prewarmedVaultKey: Future<Result<ByteArray>>? = null
+    private var vaultKeyRequested: Boolean = false
     private var postFramePrewarmStarted: Boolean = false
+    internal val mirrorSyncScheduleCountForTest = AtomicInteger(0)
     internal val isAudioPlayerInitializedForTest: Boolean
         get() = audioPlayer != null
 
@@ -250,12 +253,14 @@ class MainActivity : FlutterActivity() {
         postFramePrewarmStarted = true
         listenForDrops()
         val appContext = applicationContext
-        prewarmedVaultKey = lifecycleCoordinator.submitIo(Callable {
-            runCatching {
-                ensureTlsVerifierInitialized(appContext)
-                VaultKeyStore.obtainDataKey(appContext)
-            }
-        })
+        if (!vaultKeyRequested && prewarmedVaultKey == null) {
+            prewarmedVaultKey = lifecycleCoordinator.submitIo(Callable {
+                runCatching {
+                    ensureTlsVerifierInitialized(appContext)
+                    VaultKeyStore.obtainDataKey(appContext)
+                }
+            })
+        }
         lifecycleCoordinator.executeIo {
             runCatching {
                 installBaselineProfileIfNeeded(appContext)
@@ -297,11 +302,6 @@ class MainActivity : FlutterActivity() {
         }
         outState.putStringArrayList(STATE_EXPORT_KEYS, keys)
         outState.putStringArrayList(STATE_EXPORT_URIS, uris)
-    }
-
-    override fun onPause() {
-        super.onPause()
-        scheduleMirrorSyncAll()
     }
 
     override fun onStop() {
@@ -457,6 +457,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun scheduleMirrorSyncAll() {
+        mirrorSyncScheduleCountForTest.incrementAndGet()
         val appContext = applicationContext
         lifecycleCoordinator.executeIo {
             val reports = SafWorkspaceMirror.syncAllMirrors(appContext)
@@ -634,6 +635,7 @@ class MainActivity : FlutterActivity() {
         ) { call, result ->
             when (call.method) {
                 "obtainDataKey" -> {
+                    vaultKeyRequested = true
                     val pending = prewarmedVaultKey
                     prewarmedVaultKey = null
                     val appContext = applicationContext
@@ -1363,7 +1365,7 @@ class MainActivity : FlutterActivity() {
 
         /**
          * Emits a power/lifecycle event to the attached Flutter channel. Returns `false` when no
-         * Flutter channel is attached so callers (such as [AgentRecoveryWorker]) can retry.
+         * Flutter channel is attached so callers (such as [AgentRecoveryJobService]) can retry.
          */
         fun emitPowerEvent(eventKind: String): Boolean {
             val ch = activePowerChannel ?: return false

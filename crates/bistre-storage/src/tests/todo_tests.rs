@@ -142,6 +142,53 @@ fn todo_rejects_cross_thread_anchor() -> TestResult {
 }
 
 #[test]
+fn list_todos_for_branch_short_circuits_unanchored_and_matches_branch_ids() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("todo_short.sqlite"))?;
+    let thread = storage.create_thread(None, "Short", ThreadMode::Act, None, None)?;
+    let n1 = storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "hi".to_owned(),
+        None,
+    )?;
+    let n2 = storage.append_node(
+        thread.id.clone(),
+        Some(n1.id.clone()),
+        NodeRole::Assistant,
+        "reply".to_owned(),
+        None,
+    )?;
+
+    // Empty todo list returns empty without error even for missing head.
+    assert_eq!(
+        storage.list_todos_for_branch(&thread.id, Some("nonexistent"))?,
+        Vec::new()
+    );
+
+    // Unanchored todos return immediately without requiring a valid head node.
+    let global = storage.create_todo(CreateTodoInput {
+        thread_id: thread.id.clone(),
+        title: "Global".into(),
+        ..Default::default()
+    })?;
+    let resolved = storage.list_todos_for_branch(&thread.id, Some("nonexistent"))?;
+    assert_eq!(resolved.len(), 1);
+    assert_eq!(
+        resolved.first().map(|t| t.id.as_str()),
+        Some(global.id.as_str())
+    );
+
+    // list_branch_node_ids matches list_branch node IDs.
+    let branch_ids = storage.list_branch_node_ids(&thread.id, &n2.id)?;
+    assert_eq!(branch_ids.len(), 2);
+    assert!(branch_ids.contains(&n1.id));
+    assert!(branch_ids.contains(&n2.id));
+    Ok(())
+}
+
+#[test]
 fn todo_mutations_scoped_by_thread() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("todo_scope.sqlite"))?;

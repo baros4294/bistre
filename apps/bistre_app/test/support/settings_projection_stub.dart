@@ -190,6 +190,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
           'general.desktop',
           'settings.desktop.notify',
           ui.desktopNotifyOnComplete,
+          platform: 'desktop_or_android',
         ),
         _toggleRow(
           'desktop_notify_on_approval',
@@ -198,6 +199,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
           'general.desktop',
           'settings.desktop.notify_approval',
           ui.desktopNotifyOnApproval,
+          platform: 'desktop_or_android',
         ),
         _toggleRow(
           'desktop_notify_on_failure',
@@ -206,6 +208,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
           'general.desktop',
           'settings.desktop.notify_failure',
           ui.desktopNotifyOnFailure,
+          platform: 'desktop_or_android',
         ),
         _toggleRow(
           'desktop_notify_sound',
@@ -214,6 +217,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
           'general.desktop',
           'settings.desktop.notify_sound',
           ui.desktopNotifySound,
+          platform: 'desktop_or_android',
         ),
         _toggleRow(
           'run_on_startup',
@@ -245,7 +249,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
             'appearance',
             'appearance.theme',
             'settings.appearance.theme',
-            s.theme,
+            _normalizeThemeId(s.theme),
             const [
               EngineSettingChoice(
                 value: 'system',
@@ -258,12 +262,65 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
                 icon: 'sun',
               ),
               EngineSettingChoice(
+                value: 'deep_sepia',
+                labelKey: 'settings.appearance.preset_deep_sepia',
+                icon: 'moon',
+              ),
+              EngineSettingChoice(
                 value: 'night',
                 labelKey: 'shell.theme.night',
                 icon: 'moon',
               ),
+              EngineSettingChoice(
+                value: 'pure_black',
+                labelKey: 'settings.appearance.preset_pure_black',
+                icon: 'moon',
+              ),
             ],
             slashVerb: '/theme',
+          ),
+          _choiceRow(
+            'accent_preset',
+            'appearance.accent',
+            'appearance',
+            'appearance.theme',
+            'settings.appearance.accent',
+            s.accentPreset,
+            const [
+              EngineSettingChoice(
+                value: 'brass',
+                labelKey: 'settings.appearance.accent_brass',
+              ),
+              EngineSettingChoice(
+                value: 'wax',
+                labelKey: 'settings.appearance.accent_wax',
+              ),
+              EngineSettingChoice(
+                value: 'pine',
+                labelKey: 'settings.appearance.accent_pine',
+              ),
+              EngineSettingChoice(
+                value: 'cobalt',
+                labelKey: 'settings.appearance.accent_cobalt',
+              ),
+              EngineSettingChoice(
+                value: 'plum',
+                labelKey: 'settings.appearance.accent_plum',
+              ),
+              EngineSettingChoice(
+                value: 'custom',
+                labelKey: 'settings.appearance.custom_accent_hex',
+              ),
+            ],
+          ),
+          _textRow(
+            'custom_accent_hex',
+            'appearance.custom_accent_hex',
+            'appearance',
+            'appearance.theme',
+            'settings.appearance.custom_accent_hex',
+            s.customAccentHex,
+            placeholder: 'placeholder.hex_color',
           ),
         ],
       ),
@@ -435,14 +492,86 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
             unitKey: 'settings.default_models.auto_compact_unit',
             slashVerb: '/compact-at',
           ),
+          _choiceRow(
+            'reasoning_effort',
+            'providers.reasoning_effort',
+            'default_models',
+            'default_models.behavior',
+            'settings.default_models.thinking_levels_heading',
+            s.reasoningEffort,
+            const [
+              EngineSettingChoice(
+                value: 'adaptive',
+                labelKey: '',
+                literalLabel: 'Adaptive',
+              ),
+              EngineSettingChoice(
+                value: 'off',
+                labelKey: '',
+                literalLabel: 'Off',
+              ),
+              EngineSettingChoice(
+                value: 'minimal',
+                labelKey: '',
+                literalLabel: 'Minimal',
+              ),
+              EngineSettingChoice(
+                value: 'low',
+                labelKey: '',
+                literalLabel: 'Low',
+              ),
+              EngineSettingChoice(
+                value: 'medium',
+                labelKey: '',
+                literalLabel: 'Medium',
+              ),
+              EngineSettingChoice(
+                value: 'high',
+                labelKey: '',
+                literalLabel: 'High',
+              ),
+              EngineSettingChoice(
+                value: 'xhigh',
+                labelKey: '',
+                literalLabel: 'Extra high',
+              ),
+              EngineSettingChoice(
+                value: 'max',
+                labelKey: '',
+                literalLabel: 'Max',
+              ),
+            ],
+            slashVerb: '/thinking',
+          ),
         ],
       ),
-      _sec('trust.budget', 'trust', 'settings.prices.heading', [
+      _sec('trust.budget', 'trust', 'settings.trust.ceiling_heading', [
+        _toggleRow(
+          'wallet_unlimited',
+          'trust.unlimited',
+          'trust',
+          'trust.budget',
+          'settings.budget.unlimited_toggle',
+          s.walletDailyCeilingMicros == null,
+        ),
+        _textRow(
+          'wallet_daily_ceiling_micros',
+          'trust.daily_limit',
+          'trust',
+          'trust.budget',
+          'settings.budget.custom_amount',
+          s.walletDailyCeilingMicros == null
+              ? '10.00'
+              : (s.walletDailyCeilingMicros! / 1000000).toStringAsFixed(2),
+          placeholder: 'placeholder.amount_usd',
+        ),
+      ]),
+      _sec('trust.prices', 'trust', 'settings.prices.heading', [
         _toggleRow(
           'pricing_auto_refresh',
           'trust.prices_auto_refresh',
           'trust',
-          'trust.budget',
+          'trust.prices',
           'settings.prices.auto_refresh',
           s.pricingAutoRefresh,
           desc: 'settings.prices.auto_refresh_hint',
@@ -498,30 +627,38 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
           slashVerb: '/trust',
         ),
       ]),
-      _sec('agent.behavior', 'agent', 'settings.sleep.section_title', [
-        _toggleRow(
-          'persistent_mode',
-          'agent.persistent_mode',
-          'agent',
-          'agent.behavior',
-          'settings.agent.persistent_mode',
-          s.persistentMode,
-          desc: 'settings.agent.persistent_mode_hint',
-          slashVerb: '/persistent',
-        ),
+      _sec(
+        'agent.workspace',
+        'agent',
+        'settings.subtab.agent.workspace_tools',
+        [
+          _toggleRow(
+            'persistent_mode',
+            'agent.persistent_mode',
+            'agent',
+            'agent.workspace',
+            'settings.agent.persistent_mode',
+            s.persistentMode,
+            desc: 'settings.agent.persistent_mode_hint',
+            slashVerb: '/persistent',
+          ),
+        ],
+      ),
+      _sec('agent.sleep', 'agent', 'settings.sleep.section_title', [
         _toggleRow(
           'keep_awake_while_running',
           'agent.keep_awake',
           'agent',
-          'agent.behavior',
+          'agent.sleep',
           'settings.sleep.keep_awake',
           s.keepAwakeWhileRunning,
+          desc: 'settings.sleep.section_subtitle',
         ),
         _toggleRow(
           'daemon_keep_alive_when_active',
           'agent.daemon_keep_alive',
           'agent',
-          'agent.behavior',
+          'agent.sleep',
           'settings.sleep.daemon_active',
           s.daemonKeepAliveWhenActive,
           desc: 'settings.sleep.daemon_active_desc',
@@ -531,7 +668,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
           'windows_keep_awake_on_battery',
           'agent.windows_battery',
           'agent',
-          'agent.behavior',
+          'agent.sleep',
           'settings.sleep.windows_battery',
           s.windowsKeepAwakeOnBattery,
           desc: 'settings.sleep.windows_battery_desc',
@@ -541,7 +678,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
           'unattended_policy',
           'agent.unattended_policy',
           'agent',
-          'agent.behavior',
+          'agent.sleep',
           'settings.sleep.unattended_policy',
           s.unattendedPolicy,
           const [
@@ -563,7 +700,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
           'computer_use_enabled',
           'agent.computer_use',
           'agent',
-          'agent.behavior',
+          'agent.sleep',
           'settings.agent.computer_use',
           ui.computerUseEnabled,
           desc: 'settings.agent.computer_use_hint',
@@ -573,7 +710,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
           'android_keep_ready',
           'agent.android_keep_ready',
           'agent',
-          'agent.behavior',
+          'agent.sleep',
           'settings.sleep.android_keep_ready',
           s.androidKeepReady,
           desc: 'settings.sleep.android_keep_ready_desc',
@@ -583,7 +720,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
           'termux_bridge_enabled',
           'agent.termux',
           'agent',
-          'agent.behavior',
+          'agent.sleep',
           'settings.agent.termux_title',
           s.termuxBridgeEnabled,
           platform: 'android',
@@ -615,6 +752,32 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
               labelKey: 'settings.ota.channel_beta',
             ),
           ],
+        ),
+        _textRow(
+          'ota_feed_url',
+          'updates.feed_url',
+          'data',
+          'data.updates',
+          'settings.ota.feed_url',
+          s.otaFeedUrl,
+          desc: 'settings.ota.repo_hint',
+        ),
+      ]),
+      _sec('data.storage', 'data', 'settings.storage.section_title', [
+        const EngineSettingRowSpec(
+          id: 'reset_user_settings',
+          anchorKey: 'updates.reset_settings',
+          tab: 'data',
+          sectionId: 'data.storage',
+          labelKey: 'settings.storage.reset_settings',
+          descriptionKey: 'settings.storage.reset_settings_hint',
+          platform: 'all',
+          control: EngineSettingControlSpec(
+            kind: 'action',
+            actionId: 'reset_user_settings',
+            labelKey: 'settings.storage.reset_settings_action',
+            destructive: true,
+          ),
         ),
       ]),
     ],
@@ -861,6 +1024,14 @@ EngineSettingRowSpec _sliderRow(
   ),
   slashVerb: slashVerb,
 );
+
+String _normalizeThemeId(String raw) => switch (raw.trim()) {
+  'system' => 'system',
+  'deep_sepia' => 'deep_sepia',
+  'night' || 'night_blue' || 'dark_slate' => 'night',
+  'pure_black' => 'pure_black',
+  _ => 'day',
+};
 
 EngineSettingRowSpec _textRow(
   String id,

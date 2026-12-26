@@ -16,11 +16,15 @@ class EngineRenderProjectionRequest {
     this.showThinkingCards = true,
     this.showToolCards = true,
     this.isStreaming = false,
+    this.beforeNodeId,
+    this.limit,
   });
 
   final String threadId;
   final Map<String, int> selectedChildren;
   final bool showThinkingCards, showToolCards, isStreaming;
+  final String? beforeNodeId;
+  final int? limit;
 
   _J toJson() => <String, Object?>{
     'thread_id': threadId,
@@ -28,6 +32,8 @@ class EngineRenderProjectionRequest {
     'show_thinking_cards': showThinkingCards,
     'show_tool_cards': showToolCards,
     'is_streaming': isStreaming,
+    if (beforeNodeId != null) 'before_node_id': beforeNodeId,
+    if (limit != null) 'limit': limit,
   };
 }
 
@@ -189,6 +195,7 @@ class EngineRenderRow {
     this.createdAtMs = 0,
     this.title,
     this.body = '',
+    this.contextChips = const <EngineContextChip>[],
     this.style = const EngineRenderRowStyle(),
     this.turn,
     this.askQuestion,
@@ -204,6 +211,7 @@ class EngineRenderRow {
   final int? nodeIndex;
   final int createdAtMs;
   final List<String> coveredNodeIds, askOptions;
+  final List<EngineContextChip> contextChips;
   final EngineRenderRowStyle style;
   final EngineRenderTurn? turn;
   final EngineRenderBranchFold? branchFold;
@@ -231,6 +239,10 @@ class EngineRenderRow {
       createdAtMs: _int(j, 'created_at_ms'),
       title: j['title'] as String?,
       body: _str(j, 'body'),
+      contextChips: [
+        for (final c in j['context_chips'] as List? ?? const [])
+          EngineContextChip.fromJson(_map(c)),
+      ],
       style: EngineRenderRowStyle.fromJson(_map(j['style'])),
       turn: j['turn'] is Map
           ? EngineRenderTurn.fromJson(_map(j['turn']))
@@ -259,6 +271,8 @@ class EngineRenderProjection {
     this.trailingLiveSteps = const <EngineRenderStep>[],
     this.trailingDurationMs = 0,
     this.trailingHasSignature = false,
+    this.hasEarlier = false,
+    this.oldestNodeId,
   });
 
   static const EngineRenderProjection empty = EngineRenderProjection();
@@ -268,7 +282,8 @@ class EngineRenderProjection {
   final List<EngineRenderRow> rows;
   final Set<String> committedToolCallIds;
   final List<EngineRenderStep> trailingLiveSteps;
-  final bool trailingHasSignature;
+  final bool trailingHasSignature, hasEarlier;
+  final String? oldestNodeId;
 
   factory EngineRenderProjection.fromJson(_J j) => EngineRenderProjection(
     schemaVersion: _int(j, 'schema_version', 1),
@@ -289,5 +304,7 @@ class EngineRenderProjection {
     ],
     trailingDurationMs: _int(j, 'trailing_duration_ms'),
     trailingHasSignature: _bool(j, 'trailing_has_signature'),
+    hasEarlier: _bool(j, 'has_earlier'),
+    oldestNodeId: j['oldest_node_id'] as String?,
   );
 }

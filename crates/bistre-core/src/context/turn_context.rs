@@ -79,6 +79,8 @@ pub(crate) struct StreamServices {
     pub(crate) host_actions: Arc<crate::computer_use::HostActionBroker>,
     /// Event-driven background shell coordinator.
     pub(crate) bg_tasks: Arc<crate::bg_tasks::BackgroundTaskManager>,
+    /// Bounded TTL/LRU cache for exact pre-send provider token counts.
+    pub(crate) exact_token_cache: bistre_protocol::token_count_wire::ExactTokenCountCache,
     /// Optional deterministic clock seam (`None` in production builds).
     pub(crate) clock: Option<Arc<dyn crate::run_machine::RuntimeClock>>,
     /// Optional scripted provider stream transport seam (`None` in production builds).
@@ -330,7 +332,13 @@ pub(crate) async fn reserve_paid_request(
             .flat_map(|n| {
                 crate::attachments::parse_node_attachments(n.provider_meta_json.as_deref())
             })
-            .map(|att| crate::attachments::estimate_attachment_tokens(&services.data_dir, &att))
+            .map(|att| {
+                crate::attachments::estimate_attachment_tokens_for_model(
+                    &services.data_dir,
+                    &att,
+                    Some(model),
+                )
+            })
             .fold(0_u64, u64::saturating_add)
     });
     let branch_tokens = match prompt {

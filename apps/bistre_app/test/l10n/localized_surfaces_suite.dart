@@ -2,13 +2,18 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/overlays/bistre_modal_dialog.dart';
 import 'package:bistre_app/features/chat/composer/composer_prompts_control.dart';
+import 'package:bistre_app/features/chat/composer/folio_composer_parts.dart';
 import 'package:bistre_app/features/chat/composer/prompt_library_ops.dart';
+import 'package:bistre_app/features/chat/composer/shared_todo_ledger_bar.dart';
 import 'package:bistre_app/features/chat/markdown/math_fraction_layout.dart';
 import 'package:bistre_app/features/chat/markdown/math_spoken_semantics.dart';
 import 'package:bistre_app/features/chat/timeline/activity_timeline_rows.dart';
 import 'package:bistre_app/features/settings/agent/mcp_json_import.dart';
 import 'package:bistre_app/features/settings/agent/workspace_hooks_card.dart';
+import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
+import 'package:bistre_app/features/settings/shell/diagnostic_log_card.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/subagents/subagent_models.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
@@ -388,6 +393,180 @@ void main() {
               isNot(l10n.t(L10nKey.toastExported)),
             );
           }
+        },
+      );
+
+      test('confirmation dialogs, todo ledger, mentions, and effort labels localize in en, ar, and vi', () {
+        final en = loadShellCatalogs()..setLocale('en');
+        final ar = loadShellCatalogs()..setLocale('ar');
+        final vi = loadShellCatalogs()..setLocale('vi');
+        final cases = <(L10nKey, Map<String, Object>)>[
+          (L10nKey.providerKeyRemoveConfirm, {'provider': 'OpenAI'}),
+          (L10nKey.providerActionClearKeyConfirm, {'provider': 'OpenAI'}),
+          (L10nKey.settingsAgentWorkspaceClearConfirm, {'count': 3}),
+          (L10nKey.settingsStorageAppLogClearConfirm, const {}),
+          (L10nKey.shortcutsResetDefaultsConfirm, const {}),
+          (L10nKey.chatTodoLedgerBadge, {'done': 1, 'total': 3}),
+          (L10nKey.chatTodoLedgerSemantics, {'done': 1, 'total': 3}),
+          (L10nKey.composerMentionFileDesc, const {}),
+          (L10nKey.composerMentionDiffDesc, const {}),
+          (L10nKey.composerMentionMemoryDesc, const {}),
+          (L10nKey.composerMentionThreadDesc, const {}),
+          (L10nKey.composerMentionMcpDesc, const {}),
+          (L10nKey.chatEffortAdaptive, const {}),
+          (L10nKey.chatEffortExtra, const {}),
+        ];
+        for (final (key, args) in cases) {
+          final enText = en.t(key, args);
+          final arText = ar.t(key, args);
+          final viText = vi.t(key, args);
+          expect(arText, isNot(enText), reason: 'ar ${key.name}');
+          expect(viText, isNot(enText), reason: 'vi ${key.name}');
+          expect(arText, isNot(contains('{')));
+          expect(viText, isNot(contains('{')));
+        }
+      });
+
+      testWidgets(
+        'SharedTodoLedgerBar renders localized badge and semanticsLabel in ar and vi',
+        (t) async {
+          const todos = <EngineTodoItemRecord>[
+            EngineTodoItemRecord(
+              id: 't1',
+              threadId: 'th-1',
+              title: 'Draft changelog',
+              status: 'completed',
+            ),
+            EngineTodoItemRecord(
+              id: 't2',
+              threadId: 'th-1',
+              title: 'Verify tests',
+              status: 'in_progress',
+            ),
+          ];
+          for (final locale in const ['ar', 'vi']) {
+            final l10n = await pumpThemed(
+              t,
+              const SizedBox(
+                width: 560,
+                child: SharedTodoLedgerBar(todos: todos),
+              ),
+              locale: locale,
+              size: const Size(640, 240),
+            );
+            await pumpFrames(t, 4);
+            final args = <String, Object>{'done': 1, 'total': 2};
+            expect(
+              find.text(l10n.t(L10nKey.chatTodoLedgerBadge, args)),
+              findsOneWidget,
+            );
+            expect(
+              find.bySemanticsLabel(
+                l10n.t(L10nKey.chatTodoLedgerSemantics, args),
+              ),
+              findsOneWidget,
+            );
+            expect(find.text('Work 1/2'), findsNothing);
+          }
+        },
+      );
+
+      test('composer @ mention items localize descriptions while keeping technical tokens', () async {
+        final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+        final ctrl = FolioController(
+          gateway: gw,
+          defaultThreadTitle: 'Untitled',
+        );
+        addTearDown(() async {
+          ctrl.dispose();
+          await gw.shutdown();
+        });
+        await ctrl.bootstrap('memory');
+
+        for (final locale in const ['ar', 'vi']) {
+          final l10n = loadShellCatalogs()..setLocale(locale);
+          final items = buildComposerTriggerItems('@', '', l10n, ctrl);
+          final byLabel = <String, String>{
+            for (final item in items) item.label: item.description,
+          };
+          expect(byLabel['@file'], l10n.t(L10nKey.composerMentionFileDesc));
+          expect(byLabel['@diff'], l10n.t(L10nKey.composerMentionDiffDesc));
+          expect(byLabel['@memory'], l10n.t(L10nKey.composerMentionMemoryDesc));
+          expect(byLabel['@thread'], l10n.t(L10nKey.composerMentionThreadDesc));
+          expect(byLabel['@mcp'], l10n.t(L10nKey.composerMentionMcpDesc));
+        }
+      });
+
+      testWidgets(
+        'settings confirmation dialogs render localized Arabic body copy',
+        (t) async {
+          final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+          final ctrl = FolioController(
+            gateway: gw,
+            defaultThreadTitle: 'Untitled',
+          );
+          addTearDown(() async {
+            ctrl.dispose();
+            await gw.shutdown();
+          });
+          await ctrl.bootstrap('memory');
+
+          Widget withNav(Widget child) => Navigator(
+            key: UniqueKey(),
+            onGenerateRoute: (_) =>
+                PageRouteBuilder<void>(pageBuilder: (_, _, _) => child),
+          );
+
+          final l10n = await pumpThemed(
+            t,
+            withNav(
+              SizedBox(
+                width: 680,
+                height: 600,
+                child: ShortcutsSettingsView(controller: ctrl),
+              ),
+            ),
+            locale: 'ar',
+            size: const Size(720, 640),
+            withOverlay: false,
+          );
+          await pumpFrames(t, 4);
+          final resetBtn = find.byKey(
+            const ValueKey<String>('shortcuts_reset_defaults'),
+          );
+          await t.ensureVisible(resetBtn);
+          await t.tap(resetBtn);
+          await pumpFrames(t, 4);
+          expect(find.byType(BistreModalDialog), findsOneWidget);
+          expect(
+            find.text(l10n.t(L10nKey.shortcutsResetDefaultsConfirm)),
+            findsOneWidget,
+          );
+          await t.tap(
+            find.byKey(const ValueKey<String>('bistre_confirm_cancel')),
+          );
+          await pumpFrames(t, 4);
+
+          final logL10n = await pumpThemed(
+            t,
+            withNav(
+              SizedBox(width: 520, child: DiagnosticLogCard(controller: ctrl)),
+            ),
+            locale: 'ar',
+            size: const Size(640, 480),
+            withOverlay: false,
+          );
+          await t.pumpAndSettle();
+          await t.tap(find.text(logL10n.t(L10nKey.settingsStorageAppLogShow)));
+          await t.pumpAndSettle();
+          await t.tap(
+            find.byKey(const ValueKey<String>('diagnostic_log_clear_btn')),
+          );
+          await t.pumpAndSettle();
+          expect(
+            find.text(logL10n.t(L10nKey.settingsStorageAppLogClearConfirm)),
+            findsOneWidget,
+          );
         },
       );
     },

@@ -6,7 +6,6 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 
 import 'gallery_sheets.dart' show seedMultiKeyProvider;
-import 'gallery_spend_fixture.dart';
 import 'support/gallery_gateway.dart';
 import 'support/gallery_scenes.dart';
 
@@ -37,10 +36,6 @@ Future<void> shootSettingsGalleryScenes(GalleryShooter g) async {
   );
   await g.shoot(
     'settings-trust-capped',
-    fixtures: (gw) => gw.on<EngineWalletSpendBreakdown>(
-      'getWalletSpendBreakdown',
-      (_) => kGalleryCappedSpendBreakdown,
-    ),
     prepare: (s) async {
       await s.ctrl.updateSettings(
         s.ctrl.settings.copyWith(walletDailyCeilingMicros: 5000000),

@@ -84,41 +84,44 @@ pub fn is_handle_reparse_point(_file: &File) -> io::Result<bool> {
 }
 
 /// Queries the kernel's normalized canonical path for an already-opened `File` handle.
+#[cfg(any(target_os = "linux", target_os = "android"))]
 pub fn final_path_for_file(file: &File) -> io::Result<PathBuf> {
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    {
-        use std::os::unix::io::AsRawFd;
-        match std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())) {
-            Ok(path) => Ok(path),
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied
-                ) =>
-            {
-                Err(io_err(io::ErrorKind::Unsupported, "proc_fd_unavailable"))
-            }
-            Err(err) => Err(err),
+    use std::os::unix::io::AsRawFd;
+    match std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())) {
+        Ok(path) => Ok(path),
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied
+            ) =>
+        {
+            Err(io_err(io::ErrorKind::Unsupported, "proc_fd_unavailable"))
         }
+        Err(err) => Err(err),
     }
-    #[cfg(target_os = "macos")]
-    {
-        macos_final_path(file)
-    }
-    #[cfg(windows)]
-    {
-        win_final_path(file)
-    }
-    #[cfg(not(any(
-        target_os = "linux",
-        target_os = "android",
-        target_os = "macos",
-        windows
-    )))]
-    {
-        let _unused = file;
-        Err(io_err(io::ErrorKind::Unsupported, "final_path_unsupported"))
-    }
+}
+
+/// Queries the kernel's normalized canonical path for an already-opened `File` handle.
+#[cfg(target_os = "macos")]
+pub fn final_path_for_file(file: &File) -> io::Result<PathBuf> {
+    macos_final_path(file)
+}
+
+/// Queries the kernel's normalized canonical path for an already-opened `File` handle.
+#[cfg(windows)]
+pub fn final_path_for_file(file: &File) -> io::Result<PathBuf> {
+    win_final_path(file)
+}
+
+/// Queries the kernel's normalized canonical path for an already-opened `File` handle.
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "android",
+    target_os = "macos",
+    windows
+)))]
+pub fn final_path_for_file(_file: &File) -> io::Result<PathBuf> {
+    Err(io_err(io::ErrorKind::Unsupported, "final_path_unsupported"))
 }
 
 /// Opens a single path without following a leaf symlink or Windows reparse point.
@@ -171,15 +174,15 @@ pub fn open_confined(root: &Path, rel: &Path, mode: ConfinedOpen) -> io::Result<
         ConfinedOpen::ReadWrite => {
             opts.read(true).write(true);
         }
+        #[cfg(unix)]
         ConfinedOpen::CreateNew { private } => {
+            use cap_std::fs::OpenOptionsExt;
             opts.write(true).create_new(true);
-            #[cfg(unix)]
-            {
-                use cap_std::fs::OpenOptionsExt;
-                opts.mode(if private { 0o600 } else { 0o644 });
-            }
-            #[cfg(not(unix))]
-            let _unused = private;
+            opts.mode(if private { 0o600 } else { 0o644 });
+        }
+        #[cfg(not(unix))]
+        ConfinedOpen::CreateNew { private: _ } => {
+            opts.write(true).create_new(true);
         }
     }
     #[cfg(unix)]
