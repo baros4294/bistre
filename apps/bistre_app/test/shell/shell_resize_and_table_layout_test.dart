@@ -1,9 +1,15 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_interactive.dart';
 import 'package:bistre_app/design/controls/focusable_horizontal_scroller.dart';
+import 'package:bistre_app/design/controls/press_feedback.dart';
+import 'package:bistre_app/design/motion/scroll_edge_fade.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
+import 'package:bistre_app/features/chat/feed/provider_quick_setup_card.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
+import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -176,6 +182,183 @@ void main() {
       expect(copied, hasLength(2));
       expect(copied[0], contains('Layer,Implementation,Budget'));
       expect(copied[1], contains('| Layer | Implementation | Budget |'));
+    },
+  );
+
+  testWidgets(
+    'CommandPalette rows never clip mid-row at rest across desktop, compact, and RTL Arabic',
+    (t) async {
+      for (final cfg in const [
+        (size: Size(1280, 800), locale: 'en'),
+        (size: Size(1280, 800), locale: 'ar'),
+        (size: Size(640, 520), locale: 'en'),
+      ]) {
+        await withShell(t, (s) async {
+          t.view.physicalSize = cfg.size;
+          t.view.devicePixelRatio = 1.0;
+          s.controller.toggleCommandPalette();
+          await t.pumpAndSettle();
+
+          final palette = find.byType(CommandPalette);
+          expect(palette, findsOneWidget);
+          final fade = find.descendant(
+            of: palette,
+            matching: find.byType(ScrollEdgeFade),
+          );
+          expect(fade, findsOneWidget);
+          final viewport = t.getRect(fade);
+          final rows = find.descendant(
+            of: fade,
+            matching: find.byType(BistreInteractive),
+          );
+          expect(rows, findsAtLeastNWidgets(3));
+
+          var fullyVisible = 0;
+          for (final el in rows.evaluate()) {
+            final box = el.renderObject! as RenderBox;
+            final rect = box.localToGlobal(Offset.zero) & box.size;
+            final straddlesBottom =
+                rect.top < viewport.bottom - 1.0 &&
+                rect.bottom > viewport.bottom + 1.0;
+            expect(
+              straddlesBottom,
+              isFalse,
+              reason:
+                  'Row $rect clipped mid-row against viewport $viewport '
+                  '(${cfg.locale} ${cfg.size})',
+            );
+            if (rect.top >= viewport.top - 1.0 &&
+                rect.bottom <= viewport.bottom + 1.0) {
+              fullyVisible++;
+            }
+          }
+          expect(fullyVisible, greaterThanOrEqualTo(3));
+          expect(t.takeException(), isNull);
+        }, locale: cfg.locale);
+      }
+    },
+  );
+
+  testWidgets(
+    'MarkdownTableCard renders localized Table title and dimensions in EN, VI, and RTL AR',
+    (t) async {
+      const tableMd =
+          '| Layer | Implementation | Budget |\n'
+          '| --- | --- | --- |\n'
+          '| UI | Pure Widgets | 10 primitives |\n'
+          '| Daemon | Rust Tokio | <= 30 MB |\n'
+          '| Storage | SQLite WAL | p95 <= 15 ms |\n';
+
+      for (final (locale, expectedTitle, expectedDims) in const [
+        ('en', 'Table', '3 rows × 3 cols'),
+        ('vi', 'Bảng', '3 hàng × 3 cột'),
+        ('ar', 'جدول', '3 صفوف × 3 أعمدة'),
+      ]) {
+        final l10n = await pumpFresh(
+          t,
+          SingleChildScrollView(
+            child: MarkdownFolioView(markdown: tableMd, onCopyCode: (_) {}),
+          ),
+          size: const Size(720, 480),
+          locale: locale,
+          settle: true,
+        );
+        final expected = l10n.joinMeta([expectedTitle, expectedDims]);
+        expect(find.text(expected), findsOneWidget);
+        expect(t.takeException(), isNull);
+      }
+    },
+  );
+
+  testWidgets(
+    'ProviderQuickSetupCard chips and full provider settings control meet contrast, reduced-effects, and touch-target contracts',
+    (t) async {
+      for (final theme in [
+        BistreThemeData.warmSepia,
+        BistreThemeData.resolve(isDark: false, highContrast: true),
+      ]) {
+        var openedProviders = false;
+        await withShell(t, (s) async {
+          await pumpFresh(
+            t,
+            Center(
+              child: SizedBox(
+                width: 620,
+                child: ProviderQuickSetupCard(
+                  controller: s.controller,
+                  onOpenProviders: () => openedProviders = true,
+                ),
+              ),
+            ),
+            size: const Size(960, 720),
+            theme: theme,
+            settle: true,
+          );
+
+          final openSettings = find.byKey(
+            const Key('quick_setup_open_settings'),
+          );
+          expect(openSettings, findsOneWidget);
+          final settingsExpander = t.widget<TapTargetExpander>(
+            find.ancestor(
+              of: openSettings,
+              matching: find.byType(TapTargetExpander),
+            ),
+          );
+          expect(settingsExpander.minSize, greaterThanOrEqualTo(44.0));
+          final settingsIcon = find.descendant(
+            of: openSettings,
+            matching: find.byType(BistreIcon),
+          );
+          expect(settingsIcon, findsOneWidget);
+          expect(
+            t.widget<BistreIcon>(settingsIcon).icon,
+            BistreUiIcon.chevronEnd,
+          );
+
+          final customChip = find.byKey(
+            const ValueKey('quick_setup_chip_custom'),
+          );
+          expect(customChip, findsOneWidget);
+          final chipExpander = t.widget<TapTargetExpander>(
+            find.descendant(
+              of: customChip,
+              matching: find.byType(TapTargetExpander),
+            ),
+          );
+          expect(chipExpander.minSize, greaterThanOrEqualTo(44.0));
+
+          final chipDec =
+              t
+                      .widget<EaseDecoration>(
+                        find.descendant(
+                          of: customChip,
+                          matching: find.byType(EaseDecoration),
+                        ),
+                      )
+                      .decoration
+                  as BoxDecoration;
+          final chipBg = chipDec.color!;
+          expect(
+            BistreContrast.contrastRatio(
+              theme.inkSecondary.toARGB32(),
+              chipBg.toARGB32(),
+            ),
+            greaterThanOrEqualTo(4.5),
+          );
+          if (theme.reducedEffects) {
+            expect(chipDec.boxShadow, isNull);
+            expect((chipDec.border! as Border).top.color, theme.borderControl);
+          } else {
+            expect(chipDec.boxShadow, isNotNull);
+          }
+
+          await t.tap(openSettings);
+          await t.pump();
+          expect(openedProviders, isTrue);
+          expect(t.takeException(), isNull);
+        });
+      }
     },
   );
 }

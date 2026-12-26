@@ -20,8 +20,8 @@ writes:
    - `R1 (Low)`: isolated local change with no schema, API, security, or data-loss impact.
    - `R2 (Production)`: multi-file change, public interface edit, state migration, or shared utility edit.
    - `R3 (High Assurance)`: auth/permissions, cryptography, Wallet Shield, concurrency, or process/safety paths.
-4. Follow `SOUL.md` (replace over patch, ground truth over heuristics, stop on flat value): delete unused paths before adding, evaluate a clean rewrite before patching a weak layer, and keep only changes that beat baseline metrics or remove net complexity while preserving layer boundaries.
-5. Decompose into an ordered sequence of atomic edits. List exact file paths, symbols to touch, what to delete or reuse, the owning doc update explaining the invariant and why it exists, the high-signal structural test or guard (with clear doc pointers, not brittle one-off regexes) that locks it permanently, and the verification command for each step. Stop scope the moment extra polish stops moving real user value.
+4. Follow `SOUL.md` (replace over patch, ground truth over heuristics): delete unused paths before adding, evaluate a clean rewrite before patching a weak layer, and keep only changes that beat baseline metrics or remove net complexity while preserving layer boundaries.
+5. Decompose into an ordered sequence of atomic edits. List exact file paths, symbols to touch, what to delete or reuse, the owning doc update explaining the invariant and why it exists, the high-signal structural test or guard (with clear doc pointers, not brittle one-off regexes) that locks it permanently, and the verification command for each step.
 6. Summarize scope, file map, abstention/repro status, decisions, rejected alternatives, and risk tier before editing.
 
 ## Guardrails

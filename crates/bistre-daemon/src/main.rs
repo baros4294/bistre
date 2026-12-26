@@ -8,6 +8,7 @@
 //! - Serves deterministic per-`data_dir` local IPC over Windows Named Pipe or Linux Unix Domain Socket
 //!   with lossless `resume_after_cursor` event replay.
 
+mod cli;
 #[cfg(target_os = "linux")]
 mod dbus_conn;
 #[cfg(target_os = "linux")]
@@ -27,32 +28,21 @@ mod tray_linux;
 #[cfg(target_os = "linux")]
 mod tray_sni_dbus;
 
-use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bistre_core::ipc_client::{canonical_data_dir, daemon_ipc_endpoint};
+use bistre_core::ipc_client::daemon_ipc_endpoint;
 use bistre_core::power::PowerGuardBackend;
 use bistre_core::{InProcessEngine, daemon_launch::WriterLock, daemon_serve::AttachedApps};
-use bistre_protocol::{BistreResult, NodeRole, SystemPowerEvent, ThreadMode, ensure_private_dir};
-use housekeeping::{default_data_dir, spawn_housekeeping_task};
+use bistre_protocol::{BistreResult, SystemPowerEvent, ensure_private_dir};
+use cli::{DaemonCli, cli_fail, cli_out, parse_cli, seed_synthetic_chats};
+use housekeeping::spawn_housekeeping_task;
 use ipc_server::{IPC_DRAIN_GRACE, spawn_ipc_server_task, stop_running_daemon};
 use tokio::sync::watch;
 use tokio::task::{JoinHandle, spawn_blocking};
 use tokio::time::timeout;
-
-#[derive(Debug, Default, PartialEq, Eq)]
-struct DaemonCli {
-    data_dir: PathBuf,
-    health_check: bool,
-    active_scoped: bool,
-    /// `--stop`: send an authenticated local IPC `daemon_shutdown` RPC and wait for clean exit (`D5-5`).
-    stop: bool,
-    /// `--seed-synthetic N`: seed N synthetic chats for `just perf` (temp data dirs only).
-    seed_synthetic: u32,
-}
 
 /// Shared deadline-aware shutdown budget distinguishing urgent Windows session logoff
 /// (`WM_ENDSESSION`, 4s) from normal `--stop` and OS signals.
@@ -92,109 +82,6 @@ impl ShutdownBudget {
         let pad = Duration::from_millis(250);
         self.ipc_drain_timeout().saturating_add(pad).min(cap)
     }
-}
-
-const CLI_HELP: &str = " - resident background engine for Bistre\n\nUsage: bistre-daemon [OPTIONS]\n\nOptions:\n  --data-dir <PATH>       Override daemon data directory\n  --active-scoped         Exit once idle with no active runs or cron jobs\n  --health-check          Print JSON health snapshot and exit\n  --stop                  Request graceful shutdown of a running daemon\n  --seed-synthetic <N>    Seed up to 1000 synthetic chats (perf harness)\n  -V, --version           Print version and exit\n  -h, --help              Print this help and exit\n\nEnv: RUST_LOG (log filter), BISTRE_DATA_DIR / LOCALAPPDATA / XDG_DATA_HOME (default data dir)\nExample: bistre-daemon --health-check --data-dir /tmp/bistre-data";
-
-#[expect(clippy::print_stdout, reason = "CLI help, version, and health.")]
-fn cli_out(text: &str) -> ExitCode {
-    println!("{text}");
-    ExitCode::SUCCESS
-}
-
-#[expect(clippy::print_stderr, reason = "CLI argument and startup errors.")]
-fn cli_fail(text: &str, code: u8) -> ExitCode {
-    eprintln!("{text}");
-    ExitCode::from(code)
-}
-
-#[derive(Debug, PartialEq, Eq)]
-enum CliOutcome {
-    Run(DaemonCli),
-    ExitOk(String),
-}
-
-fn bad_arg(flag: &str, raw: &OsString) -> String {
-    format!("invalid value '{}' for '{flag}'", raw.to_string_lossy())
-}
-
-fn parse_data_dir(val: Option<OsString>) -> Result<PathBuf, String> {
-    let raw = val.ok_or("option '--data-dir' requires a path value")?;
-    let b = raw.as_encoded_bytes();
-    let blank =
-        raw.to_str().is_some_and(|s| s.trim().is_empty()) || b.iter().all(u8::is_ascii_whitespace);
-    if blank || b.first() == Some(&b'-') {
-        return Err(bad_arg("--data-dir", &raw));
-    }
-    Ok(PathBuf::from(raw))
-}
-
-fn parse_seed_count(val: Option<OsString>) -> Result<u32, String> {
-    let raw = val.ok_or("option '--seed-synthetic' requires a count")?;
-    match raw.to_str().filter(|s| !s.starts_with('-')).map(str::parse) {
-        Some(Ok(n)) if n > 0 => Ok(u32::min(n, 1000)),
-        _ => Err(bad_arg("--seed-synthetic", &raw)),
-    }
-}
-
-fn parse_cli_args(args: impl IntoIterator<Item = OsString>) -> Result<CliOutcome, String> {
-    use CliOutcome::{ExitOk, Run};
-    let ver = env!("CARGO_PKG_VERSION");
-    let (mut cli, mut args) = (DaemonCli::default(), args.into_iter());
-    while let Some(arg) = args.next() {
-        match arg.to_str() {
-            Some("-h" | "--help") => return Ok(ExitOk(format!("bistre-daemon {ver}{CLI_HELP}"))),
-            Some("-V" | "--version") => return Ok(ExitOk(format!("bistre-daemon {ver}"))),
-            Some("--health-check") => cli.health_check = true,
-            Some("--active-scoped") => cli.active_scoped = true,
-            Some("--stop") => cli.stop = true,
-            Some("--seed-synthetic") => cli.seed_synthetic = parse_seed_count(args.next())?,
-            Some("--data-dir") => cli.data_dir = parse_data_dir(args.next())?,
-            _ => return Err(format!("unknown option '{}'", arg.to_string_lossy())),
-        }
-    }
-    Ok(Run(cli))
-}
-
-fn parse_cli() -> Result<DaemonCli, ExitCode> {
-    let mut cli = match parse_cli_args(std::env::args_os().skip(1)) {
-        Ok(CliOutcome::Run(cli)) => cli,
-        Ok(CliOutcome::ExitOk(text)) => return Err(cli_out(&text)),
-        Err(msg) => {
-            let text = format!("error: {msg}\nRun 'bistre-daemon --help' for usage.");
-            return Err(cli_fail(&text, 2));
-        }
-    };
-    if cli.data_dir.as_os_str().is_empty() {
-        cli.data_dir = default_data_dir()
-            .map_err(|err| cli_fail(&format!("error: data directory unresolved ({err})"), 1))?;
-    }
-    cli.data_dir = canonical_data_dir(&cli.data_dir);
-    Ok(cli)
-}
-
-fn seed_synthetic_chats(engine: &InProcessEngine, count: u32) -> BistreResult<()> {
-    let db = engine.storage();
-    for i in 0..count {
-        let title = format!("Synthetic chat {i:03}");
-        let tid = db
-            .create_thread(None, &title, ThreadMode::Act, None, None)?
-            .id;
-        let mut parent = None;
-        for turn in 0..6_u32 {
-            let (role, body) = if turn.is_multiple_of(2) {
-                let q = format!("Question {turn} for chat {i}: keep WAL small?");
-                (NodeRole::User, q)
-            } else {
-                let a = format!(
-                    "Answer {turn} for chat {i}.\n\n```rust\nfn checkpoint() -> u32 {{ {turn} }}\n```\n"
-                );
-                (NodeRole::Assistant, a)
-            };
-            parent = Some(db.append_node(tid.clone(), parent, role, body, None)?.id);
-        }
-    }
-    Ok(())
 }
 
 fn spawn_power_event_task(engine: Arc<InProcessEngine>) -> JoinHandle<()> {
@@ -511,87 +398,40 @@ fn platform_power_backend() -> Arc<dyn PowerGuardBackend> {
 pub(crate) use ipc_server::race_stop;
 
 #[cfg(test)]
-mod cli_tests {
+mod tests {
+    use std::path::PathBuf;
+
     use super::*;
 
-    fn os_args(items: &[&str]) -> Vec<OsString> {
-        items.iter().map(OsString::from).collect()
-    }
-
-    #[test]
-    fn parse_cli_accepts_valid_flags() {
-        let out = parse_cli_args(os_args(&[
-            "--data-dir",
-            "./-name",
-            "--active-scoped",
-            "--health-check",
-            "--seed-synthetic",
-            "1500",
-        ]));
-        assert_eq!(
-            out,
-            Ok(CliOutcome::Run(DaemonCli {
-                data_dir: PathBuf::from("./-name"),
-                health_check: true,
-                active_scoped: true,
-                stop: false,
-                seed_synthetic: 1000,
-            }))
-        );
-    }
-
-    #[test]
-    fn parse_cli_rejects_bad_data_dir() {
-        for bad in [
-            &["--data-dir"][..],
-            &["--data-dir", ""][..],
-            &["--data-dir", "   "][..],
-            &["--data-dir", "--health-check"][..],
-            &["--data-dir", "/tmp/valid", "--data-dir"][..],
-        ] {
-            assert!(
-                parse_cli_args(os_args(bad)).is_err(),
-                "expected error for {bad:?}"
-            );
+    fn count_prod_sloc(source: &str) -> usize {
+        let mut sloc = 0usize;
+        for line in source.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with("#[cfg(test)]") {
+                break;
+            }
+            if trimmed.is_empty() || trimmed.starts_with("//") {
+                continue;
+            }
+            sloc += 1;
         }
+        sloc
     }
 
-    #[test]
-    fn parse_cli_rejects_bad_seed_count() {
-        for bad in [
-            &["--seed-synthetic"][..],
-            &["--seed-synthetic", "0"][..],
-            &["--seed-synthetic", "-5"][..],
-            &["--seed-synthetic", "abc"][..],
-            &["--seed-synthetic", "--health-check"][..],
-        ] {
-            assert!(
-                parse_cli_args(os_args(bad)).is_err(),
-                "expected error for {bad:?}"
-            );
+    fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
+        for entry in std::fs::read_dir(dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            if entry.file_type()?.is_dir() {
+                collect_rs_files(&path, out)?;
+            } else if path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("rs"))
+            {
+                out.push(path);
+            }
         }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn parse_cli_handles_non_utf8_paths() {
-        use std::os::unix::ffi::OsStringExt;
-
-        let valid = OsString::from_vec(vec![b'/', b't', b'm', b'p', b'/', 0xff]);
-        let res = parse_cli_args([OsString::from("--data-dir"), valid.clone()]);
-        assert_eq!(
-            res,
-            Ok(CliOutcome::Run(DaemonCli {
-                data_dir: PathBuf::from(valid),
-                ..DaemonCli::default()
-            }))
-        );
-
-        let dash_prefixed = OsString::from_vec(vec![b'-', 0xff]);
-        assert!(parse_cli_args([OsString::from("--data-dir"), dash_prefixed]).is_err());
-
-        let non_utf8_seed = OsString::from_vec(vec![0xff]);
-        assert!(parse_cli_args([OsString::from("--seed-synthetic"), non_utf8_seed]).is_err());
+        Ok(())
     }
 
     #[test]
@@ -600,6 +440,53 @@ mod cli_tests {
         let rt = build_daemon_runtime()?;
         let val = rt.block_on(async { spawn_blocking(|| 42_u32).await });
         assert!(matches!(val, Ok(42)));
+        Ok(())
+    }
+
+    #[test]
+    fn bistre_daemon_prod_files_stay_within_sloc_budget() -> Result<(), Box<dyn std::error::Error>>
+    {
+        const MIN_PROD_SLOC: usize = 30;
+        const MAX_PROD_SLOC: usize = 450;
+
+        let src_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        collect_rs_files(&src_root, &mut files)?;
+        files.sort();
+
+        let mut checked = 0usize;
+        let mut violations = Vec::new();
+        for path in files {
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if name == "tests.rs" || name.ends_with("_tests.rs") {
+                continue;
+            }
+            let rel = path
+                .strip_prefix(&src_root)?
+                .to_string_lossy()
+                .replace('\\', "/");
+            let source = std::fs::read_to_string(&path)?;
+            let sloc = count_prod_sloc(&source);
+            checked += 1;
+            if sloc > MAX_PROD_SLOC {
+                violations.push(format!("{rel}: {sloc} prod SLOC (max {MAX_PROD_SLOC})"));
+            } else if name != "mod.rs" && sloc < MIN_PROD_SLOC {
+                violations.push(format!("{rel}: {sloc} prod SLOC (min {MIN_PROD_SLOC})"));
+            }
+        }
+
+        assert!(
+            checked >= 15,
+            "expected at least 15 production files under {}, found {checked}",
+            src_root.display()
+        );
+        assert!(
+            violations.is_empty(),
+            "bistre-daemon SLOC budget violations: {}",
+            violations.join("; ")
+        );
         Ok(())
     }
 }
