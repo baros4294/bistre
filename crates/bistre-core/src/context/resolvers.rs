@@ -4,7 +4,7 @@
 //! bounded git diff execution, SQLite memory/thread queries, and local-first MCP
 //! resource reads. Every untrusted resolved payload is wrapped with `wrap_untrusted`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use bistre_protocol::{
@@ -13,13 +13,13 @@ use bistre_protocol::{
 };
 use bistre_storage::StorageHandle;
 
-use crate::agent_context::workspace_roots_for;
+use crate::agent_context::{resolve_workspace_path, workspace_roots_for};
 use crate::process_util::{no_window_command, run_bounded};
 use crate::tools::secret_paths::{is_forbidden_secret_path, read_workspace_file_confined};
 use crate::tools::untrusted::wrap_untrusted;
 
-const MAX_RESOLVED_BYTES: usize = 32 * 1024;
-const MAX_MENTIONS_PER_CALL: usize = 16;
+pub(crate) const MAX_RESOLVED_BYTES: usize = 32 * 1024;
+pub(crate) const MAX_MENTIONS_PER_CALL: usize = 16;
 const DIFF_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Resolves a batch of `@` context mentions for `thread_id`.
@@ -48,139 +48,244 @@ pub(crate) async fn resolve_context_mentions(
     Ok(ResolveContextResponse { items })
 }
 
-fn candidate_root_paths<'a>(
-    roots: &'a [std::path::PathBuf],
-    rel: &'a str,
-) -> Vec<(&'a Path, &'a str)> {
-    let mut out = Vec::with_capacity(roots.len().saturating_mul(2));
-    if let Some((first, rest)) = rel.split_once('/')
-        && !rest.is_empty()
-    {
-        for root in roots {
-            if root.file_name().and_then(|n| n.to_str()) == Some(first) {
-                out.push((root.as_path(), rest));
-            }
-        }
-    }
-    for root in roots {
-        out.push((root.as_path(), rel));
-    }
-    out
-}
-
-fn resolve_file(workspace_roots: &[std::path::PathBuf], target: &str) -> ResolvedContextItem {
+fn resolve_file(roots: &[PathBuf], target: &str) -> ResolvedContextItem {
     let rel = target.trim();
     if rel.is_empty() {
         return error_item(ContextMentionKind::File, target, "empty_file_target");
     }
-    if workspace_roots.is_empty() {
+    if roots.is_empty() {
         return error_item(ContextMentionKind::File, rel, "no_workspace_root");
     }
     if is_forbidden_secret_path(rel) {
         return error_item(ContextMentionKind::File, rel, "forbidden_secret_path");
     }
-    let mut last_err: Option<String> = None;
-    for (root, candidate_rel) in candidate_root_paths(workspace_roots, rel) {
-        if is_forbidden_secret_path(candidate_rel) {
+    let mut first_err: Option<String> = None;
+    let routed = resolve_workspace_path(roots, rel);
+    if let Some((routed_root, routed_rel)) = routed {
+        if is_forbidden_secret_path(routed_rel) {
             return error_item(ContextMentionKind::File, rel, "forbidden_secret_path");
         }
-        match read_workspace_file_confined(
-            root,
-            candidate_rel,
-            MAX_RESOLVED_BYTES as u64,
-            "mention_file",
-        ) {
-            Ok(bytes) => {
-                let text = String::from_utf8_lossy(&bytes);
-                let (clipped, truncated) = clip_utf8(&text, MAX_RESOLVED_BYTES);
-                return ResolvedContextItem {
-                    kind: ContextMentionKind::File,
-                    target: rel.to_owned(),
-                    label: format!("@file:{rel}"),
-                    content: wrap_untrusted(&format!("file:{rel}"), clipped),
-                    truncated,
-                    ok: true,
-                    error_detail: None,
-                };
-            }
-            Err(err) => {
-                last_err = Some(
-                    err.detail_code
-                        .as_deref()
-                        .unwrap_or(err.key.as_key())
-                        .to_owned(),
-                );
+        match read_file_as_item(routed_root, routed_rel, rel) {
+            Ok(item) => return item,
+            Err(detail) => first_err = Some(detail),
+        }
+    }
+    for root in roots {
+        if routed.is_some_and(|(r, p)| r == root.as_path() && p == rel) {
+            continue;
+        }
+        match read_file_as_item(root, rel, rel) {
+            Ok(item) => return item,
+            Err(detail) => {
+                if first_err.is_none() {
+                    first_err = Some(detail);
+                }
             }
         }
     }
     error_item(
         ContextMentionKind::File,
         rel,
-        last_err.as_deref().unwrap_or("file_not_found"),
+        first_err.as_deref().unwrap_or("not_found"),
     )
 }
 
-async fn resolve_diff(workspace_roots: &[std::path::PathBuf], target: &str) -> ResolvedContextItem {
-    let Some(primary_root) = workspace_roots.first() else {
-        return error_item(ContextMentionKind::Diff, target, "no_workspace_root");
-    };
-    let clean = target.trim();
-    let is_staged = clean == "staged" || clean == "--staged" || clean == "--cached";
-    let has_path = !clean.is_empty() && !is_staged && !clean.starts_with('-');
-    if has_path && is_forbidden_secret_path(clean) {
-        return error_item(ContextMentionKind::Diff, clean, "forbidden_secret_path");
-    }
-    let (root, diff_path): (&Path, Option<&str>) = if has_path {
-        candidate_root_paths(workspace_roots, clean)
-            .into_iter()
-            .find(|(r, p)| std::fs::symlink_metadata(r.join(p)).is_ok())
-            .map_or((primary_root.as_path(), Some(clean)), |(r, p)| (r, Some(p)))
-    } else {
-        (primary_root.as_path(), None)
-    };
-    if let Some(p) = diff_path
-        && is_forbidden_secret_path(p)
-    {
-        return error_item(ContextMentionKind::Diff, clean, "forbidden_secret_path");
-    }
-    let mut cmd = no_window_command("git");
-    cmd.current_dir(root);
-    cmd.arg("diff");
-    cmd.arg("--no-color");
-    if is_staged {
-        cmd.arg("--cached");
-    } else if let Some(p) = diff_path {
-        cmd.arg("--");
-        cmd.arg(p);
-    }
-    match run_bounded(cmd, DIFF_TIMEOUT).await {
-        Ok(out) => {
-            let raw = String::from_utf8_lossy(&out.stdout);
-            let body = if raw.trim().is_empty() {
-                "(no uncommitted diff)".to_owned()
-            } else {
-                raw.into_owned()
-            };
-            let (clipped, truncated) = clip_utf8(&body, MAX_RESOLVED_BYTES);
+fn read_file_as_item(
+    root: &Path,
+    rel_in_root: &str,
+    display_target: &str,
+) -> Result<ResolvedContextItem, String> {
+    read_workspace_file_confined(root, rel_in_root, MAX_RESOLVED_BYTES as u64, "mention_file")
+        .map(|bytes| {
+            let text = String::from_utf8_lossy(&bytes);
+            let (clipped, truncated) = clip_utf8(&text, MAX_RESOLVED_BYTES);
             ResolvedContextItem {
-                kind: ContextMentionKind::Diff,
-                target: clean.to_owned(),
-                label: if clean.is_empty() {
-                    "@diff".to_owned()
-                } else {
-                    format!("@diff:{clean}")
-                },
-                content: wrap_untrusted("git_diff", clipped),
+                kind: ContextMentionKind::File,
+                target: display_target.to_owned(),
+                label: format!("@file:{display_target}"),
+                content: wrap_untrusted(&format!("file:{display_target}"), clipped),
                 truncated,
                 ok: true,
                 error_detail: None,
             }
+        })
+        .map_err(|err| {
+            err.detail_code
+                .unwrap_or_else(|| err.key.as_key().to_owned())
+        })
+}
+
+async fn resolve_diff(roots: &[PathBuf], target: &str) -> ResolvedContextItem {
+    if roots.is_empty() {
+        return error_item(ContextMentionKind::Diff, target, "no_workspace_root");
+    }
+    let clean = target.trim();
+    let is_staged = matches!(clean, "staged" | "--staged" | "--cached");
+    if clean.is_empty() || is_staged {
+        return resolve_workspace_diffs(roots, clean, is_staged).await;
+    }
+    if !clean.starts_with('-') && is_forbidden_secret_path(clean) {
+        return error_item(ContextMentionKind::Diff, clean, "forbidden_secret_path");
+    }
+    if let Some((root, sub)) = match_diff_root_target(roots, clean) {
+        if let Some(rel) = sub
+            && is_forbidden_secret_path(rel)
+        {
+            return error_item(ContextMentionKind::Diff, clean, "forbidden_secret_path");
         }
-        Err(err) => error_item(
+        return run_single_root_diff(root, clean, false, sub).await;
+    }
+    let mut first_ok: Option<ResolvedContextItem> = None;
+    let mut first_err: Option<ResolvedContextItem> = None;
+    for root in roots {
+        let item = run_single_root_diff(root, clean, false, Some(clean)).await;
+        if item.ok {
+            if !item.content.contains("(no uncommitted diff)") {
+                return item;
+            }
+            if first_ok.is_none() {
+                first_ok = Some(item);
+            }
+        } else if first_err.is_none() {
+            first_err = Some(item);
+        }
+    }
+    first_ok
+        .or(first_err)
+        .unwrap_or_else(|| error_item(ContextMentionKind::Diff, clean, "no_workspace_root"))
+}
+
+fn match_diff_root_target<'a>(
+    roots: &'a [PathBuf],
+    clean: &'a str,
+) -> Option<(&'a Path, Option<&'a str>)> {
+    if roots.len() <= 1 {
+        return None;
+    }
+    let trimmed = clean.trim_start_matches("./");
+    for root in roots {
+        let Some(name) = root.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if trimmed == name {
+            return Some((root.as_path(), None));
+        }
+        if let Some((head, tail)) = trimmed.split_once(['/', '\\'])
+            && head == name
+            && !tail.is_empty()
+        {
+            return Some((root.as_path(), Some(tail)));
+        }
+    }
+    None
+}
+
+async fn resolve_workspace_diffs(
+    roots: &[PathBuf],
+    clean: &str,
+    staged: bool,
+) -> ResolvedContextItem {
+    let mut sections = Vec::new();
+    let mut any_ok = false;
+    let mut first_err: Option<String> = None;
+    for root in roots {
+        match run_git_diff_stdout(root, staged, None).await {
+            Ok(stdout) => {
+                any_ok = true;
+                if !stdout.trim().is_empty() {
+                    if roots.len() > 1 {
+                        let name = root
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or("workspace");
+                        sections.push(format!("# {name}\n{stdout}"));
+                    } else {
+                        sections.push(stdout);
+                    }
+                }
+            }
+            Err(detail) => {
+                if first_err.is_none() {
+                    first_err = Some(detail);
+                }
+            }
+        }
+    }
+    if !any_ok {
+        return error_item(
             ContextMentionKind::Diff,
             clean,
-            err.detail_code.as_deref().unwrap_or(err.key.as_key()),
-        ),
+            first_err.as_deref().unwrap_or("git_diff_failed"),
+        );
+    }
+    let body = if sections.is_empty() {
+        "(no uncommitted diff)".to_owned()
+    } else {
+        sections.join("\n\n")
+    };
+    build_diff_item(clean, &body)
+}
+
+async fn run_single_root_diff(
+    root: &Path,
+    clean: &str,
+    staged: bool,
+    path_arg: Option<&str>,
+) -> ResolvedContextItem {
+    match run_git_diff_stdout(root, staged, path_arg).await {
+        Ok(raw) => {
+            let body = if raw.trim().is_empty() {
+                "(no uncommitted diff)".to_owned()
+            } else {
+                raw
+            };
+            build_diff_item(clean, &body)
+        }
+        Err(detail) => error_item(ContextMentionKind::Diff, clean, &detail),
+    }
+}
+
+async fn run_git_diff_stdout(
+    root: &Path,
+    staged: bool,
+    path_arg: Option<&str>,
+) -> Result<String, String> {
+    let mut cmd = no_window_command("git");
+    cmd.current_dir(root);
+    cmd.arg("diff");
+    cmd.arg("--no-color");
+    if staged {
+        cmd.arg("--cached");
+    } else if let Some(path) = path_arg
+        && !path.is_empty()
+        && !path.starts_with('-')
+    {
+        cmd.arg("--");
+        cmd.arg(path);
+    }
+    run_bounded(cmd, DIFF_TIMEOUT)
+        .await
+        .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
+        .map_err(|err| {
+            err.detail_code
+                .unwrap_or_else(|| err.key.as_key().to_owned())
+        })
+}
+
+fn build_diff_item(clean: &str, body: &str) -> ResolvedContextItem {
+    let (clipped, truncated) = clip_utf8(body, MAX_RESOLVED_BYTES);
+    ResolvedContextItem {
+        kind: ContextMentionKind::Diff,
+        target: clean.to_owned(),
+        label: if clean.is_empty() {
+            "@diff".to_owned()
+        } else {
+            format!("@diff:{clean}")
+        },
+        content: wrap_untrusted("git_diff", clipped),
+        truncated,
+        ok: true,
+        error_detail: None,
     }
 }
 
@@ -397,27 +502,44 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn resolves_nested_files_across_secondary_roots_and_rejects_secrets()
+    async fn resolves_files_and_diffs_across_secondary_roots_and_blocks_secrets()
     -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
-        let root_a = dir.path().join("primary");
-        let root_b = dir.path().join("secondary");
+        let root_a = dir.path().join("alpha");
+        let root_b = dir.path().join("beta");
         std::fs::create_dir_all(root_a.join("src"))?;
-        std::fs::create_dir_all(root_b.join("nested"))?;
-        bistre_protocol::atomic_write_bytes(&root_a.join("src/a.txt"), b"from primary")?;
-        bistre_protocol::atomic_write_bytes(&root_b.join("nested/b.txt"), b"from secondary")?;
-        bistre_protocol::atomic_write_bytes(&root_b.join(".env"), b"SECRET=1")?;
+        std::fs::create_dir_all(root_b.join("nested/sub"))?;
+        bistre_protocol::atomic_write_bytes(&root_a.join("src/a.rs"), b"fn alpha() {}")?;
+        bistre_protocol::atomic_write_bytes(
+            &root_b.join("nested/sub/b.rs"),
+            b"fn beta_nested() {}",
+        )?;
+        bistre_protocol::atomic_write_bytes(&root_b.join(".env"), b"SECRET=123")?;
 
-        let storage = StorageHandle::open(dir.path().join("multi_root.sqlite"))?;
+        // Initialize a git repo in secondary root `beta` with an uncommitted change.
+        for args in [
+            vec!["init", "-q"],
+            vec!["config", "user.email", "test@example.com"],
+            vec!["config", "user.name", "Test"],
+            vec!["add", "nested/sub/b.rs"],
+            vec!["commit", "-q", "-m", "init"],
+        ] {
+            let mut cmd = no_window_command("git");
+            cmd.current_dir(&root_b).args(args);
+            let out = run_bounded(cmd, Duration::from_secs(10)).await?;
+            assert!(out.status.success());
+        }
+        bistre_protocol::atomic_write_bytes(
+            &root_b.join("nested/sub/b.rs"),
+            b"fn beta_nested() { println!(\"changed\"); }",
+        )?;
+
+        let storage = StorageHandle::open(dir.path().join("multi.sqlite"))?;
         let thread = storage.create_thread(None, "multi", ThreadMode::Act, None, None)?;
         storage.set_kv_meta("agent.workspace_root".into(), root_a.display().to_string())?;
-        storage.set_kv_meta(
-            "agent.workspace_folders".into(),
-            serde_json::to_string(&vec![
-                root_a.display().to_string(),
-                root_b.display().to_string(),
-            ])?,
-        )?;
+        let folders =
+            serde_json::json!([root_a.display().to_string(), root_b.display().to_string()]);
+        storage.set_kv_meta("agent.workspace_folders".into(), folders.to_string())?;
 
         let resp = resolve_context_mentions(
             &storage,
@@ -425,43 +547,57 @@ mod tests {
             vec![
                 ContextMentionRequest {
                     kind: ContextMentionKind::File,
-                    target: "src/a.txt".into(),
+                    target: "beta/nested/sub/b.rs".into(),
                 },
                 ContextMentionRequest {
                     kind: ContextMentionKind::File,
-                    target: "nested/b.txt".into(),
+                    target: "nested/sub/b.rs".into(),
                 },
                 ContextMentionRequest {
                     kind: ContextMentionKind::File,
-                    target: "secondary/nested/b.txt".into(),
+                    target: "beta/.env".into(),
                 },
                 ContextMentionRequest {
-                    kind: ContextMentionKind::File,
-                    target: ".env".into(),
+                    kind: ContextMentionKind::Diff,
+                    target: String::new(),
+                },
+                ContextMentionRequest {
+                    kind: ContextMentionKind::Diff,
+                    target: "beta/nested/sub/b.rs".into(),
                 },
             ],
         )
         .await?;
-        assert_eq!(resp.items.len(), 4);
+
+        assert_eq!(resp.items.len(), 5);
+        assert_eq!(resp.items.first().map(|i| i.ok), Some(true));
         assert!(
             resp.items
                 .first()
-                .is_some_and(|i| i.ok && i.content.contains("from primary"))
+                .is_some_and(|i| i.content.contains("beta_nested"))
         );
+        assert_eq!(resp.items.get(1).map(|i| i.ok), Some(true));
         assert!(
             resp.items
                 .get(1)
-                .is_some_and(|i| i.ok && i.content.contains("from secondary"))
+                .is_some_and(|i| i.content.contains("beta_nested"))
         );
+        assert_eq!(resp.items.get(2).map(|i| i.ok), Some(false));
+        assert_eq!(
+            resp.items.get(2).and_then(|i| i.error_detail.as_deref()),
+            Some("forbidden_secret_path")
+        );
+        assert_eq!(resp.items.get(3).map(|i| i.ok), Some(true));
         assert!(
             resp.items
-                .get(2)
-                .is_some_and(|i| i.ok && i.content.contains("from secondary"))
+                .get(3)
+                .is_some_and(|i| i.content.contains("changed"))
         );
+        assert_eq!(resp.items.get(4).map(|i| i.ok), Some(true));
         assert!(
-            resp.items.get(3).is_some_and(
-                |i| !i.ok && i.error_detail.as_deref() == Some("forbidden_secret_path")
-            )
+            resp.items
+                .get(4)
+                .is_some_and(|i| i.content.contains("changed"))
         );
         Ok(())
     }

@@ -415,9 +415,9 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
       const SizedBox(height: BistreSpacing.s8),
       if (_openFilterMenu.isEmpty &&
           widget.onModelSelected == null &&
-          (ctrl.cachedActiveModelInfo == null ||
-              (ctrl.cachedActiveModelInfo!.writesText &&
-                  ctrl.cachedActiveModelInfo!.reasoning != false))) ...[
+          (ctrl.catalog.modelInfo == null ||
+              (ctrl.catalog.modelInfo!.writesText &&
+                  ctrl.catalog.modelInfo!.reasoning != false))) ...[
         const FolioDivider(),
         const SizedBox(height: 6),
         KeyedSubtree(

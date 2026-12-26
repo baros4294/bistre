@@ -111,6 +111,59 @@ void main() {
     },
   );
 
+  test('renderProjectionSync requests bounded windows and prepends earlier pages on demand', () async {
+    final (gw, tid) = _longChat(kFeedPage * 3);
+    final ctrl = FolioController(
+      gateway: gw,
+      defaultThreadTitle: 'New chat',
+      isDevEnvironment: true,
+    );
+    await ctrl.bootstrap('memory');
+    await ctrl.selectThread(tid);
+    await pumpEventQueue();
+
+    final initCalls = gw.callsTo('getThreadRenderProjection');
+    expect(initCalls, isNotEmpty);
+    final initReq = initCalls.last.arg(0)! as EngineRenderProjectionRequest;
+    expect(initReq.beforeNodeId, isNull);
+    expect(initReq.limit, kFeedPage);
+    expect(ctrl.renderProjection.rows, hasLength(kFeedPage));
+    expect(ctrl.renderProjection.hasEarlier, isTrue);
+    final firstOldest = ctrl.renderProjection.oldestNodeId;
+    expect(firstOldest, isNotNull);
+
+    await ctrl.loadEarlierNodes();
+    await pumpEventQueue();
+    final pageReq =
+        gw.callsTo('getThreadRenderProjection').last.arg(0)!
+            as EngineRenderProjectionRequest;
+    expect(pageReq.beforeNodeId, firstOldest);
+    expect(pageReq.limit, kFeedPage);
+    expect(ctrl.renderProjection.rows, hasLength(kFeedPage * 2));
+    expect(ctrl.renderProjection.hasEarlier, isTrue);
+    expect(
+      ctrl.renderProjection.rows.map((r) => r.key).toSet(),
+      hasLength(kFeedPage * 2),
+    );
+
+    final committed = gw.seedNode(
+      threadId: tid,
+      parentId: gw.nodesOf(tid).last.id,
+      role: 'assistant',
+      content: 'committed step',
+    );
+    gw.emit(NodeCommittedEvent(committed));
+    await pumpEventQueue();
+    final commitReq =
+        gw.callsTo('getThreadRenderProjection').last.arg(0)!
+            as EngineRenderProjectionRequest;
+    expect(commitReq.beforeNodeId, isNull);
+    expect(commitReq.limit, kFeedPage * 2 + 1);
+
+    ctrl.dispose();
+    await gw.shutdown();
+  });
+
   testWidgets(
     'a long chat pages in shell across desktop, phone 200%, and Arabic RTL',
     (tester) async {
@@ -329,19 +382,14 @@ void main() {
       );
       gw.on<List<EngineSkillIndex>>(
         'discoverSkills',
-        (c) => tracker.run(
-          () =>
-              c.named['threadId'] != null &&
-                  c.named['threadId'] != '' &&
-                  gw.kvMeta['workspace_root'] != ''
-              ? const <EngineSkillIndex>[
-                  EngineSkillIndex(
-                    name: 'lint',
-                    description: 'Run linter',
-                    path: 'skills/lint.md',
-                  ),
-                ]
-              : const <EngineSkillIndex>[],
+        (_) => tracker.run(
+          () => const <EngineSkillIndex>[
+            EngineSkillIndex(
+              name: 'lint',
+              description: 'Run linter',
+              path: 'skills/lint.md',
+            ),
+          ],
         ),
       );
       await withShell(t, gw: gw, (s) async {
@@ -363,13 +411,12 @@ void main() {
         expect(c.discoveredSkills.single.name, 'lint');
 
         c.threadStore.workspaceRootPath = '';
-        gw.kvMeta['workspace_root'] = '';
         final emptyFuture = c.refreshMemorySkillsAndCron();
         await t.pump();
         tracker.releaseAll();
         await emptyFuture;
         expect(gw.callsTo('discoverSkills'), hasLength(2));
-        expect(c.discoveredSkills, isEmpty);
+        expect(c.discoveredSkills.single.name, 'lint');
       });
     },
   );

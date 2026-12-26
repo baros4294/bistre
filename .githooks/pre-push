@@ -20,6 +20,6 @@ if printf '%s\n' "$changed" | grep -qE '^(crates/|tools/bistre-tool/|Cargo\.(tom
 fi
 
 if printf '%s\n' "$changed" | grep -qE '^(apps/bistre_app/|tools/bistre_lints/|pubspec\.(yaml|lock)$|analysis_options\.yaml$)'; then
-  dart format --output=none --set-exit-if-changed apps/bistre_app/lib apps/bistre_app/test apps/bistre_app/hook tools/bistre_lints
+  dart format --output=none --set-exit-if-changed apps/bistre_app/lib apps/bistre_app/test tools/bistre_lints
   dart analyze --fatal-infos --fatal-warnings apps/bistre_app tools/bistre_lints
 fi

@@ -245,7 +245,8 @@ pub struct DagNode {
 }
 
 impl DagNode {
-    /// Constructs a new [`DagNode`] with a deterministically computed content-addressed [`NodeId`].
+    /// Constructs a new [`DagNode`] with a deterministically computed thread-scoped
+    /// content-addressed [`NodeId`].
     pub fn new(
         thread_id: String,
         parents: Vec<NodeId>,
@@ -253,7 +254,7 @@ impl DagNode {
         created_at_ms: i64,
     ) -> BistreResult<Self> {
         let kind = payload.kind();
-        let id = compute_node_id(kind, &parents, &payload)?;
+        let id = compute_node_id(&thread_id, kind, &parents, &payload)?;
         Ok(Self {
             id,
             thread_id,
@@ -264,8 +265,8 @@ impl DagNode {
         })
     }
 
-    /// Verifies that `self.id` matches the canonical BLAKE3 digest of `(kind, parents, payload)`
-    /// and that `self.kind` matches `self.payload.kind()`.
+    /// Verifies that `self.id` matches the canonical BLAKE3 digest of
+    /// `(thread_id, kind, parents, payload)` and that `self.kind` matches `self.payload.kind()`.
     pub fn verify_id(&self) -> BistreResult<()> {
         if self.kind != self.payload.kind() {
             return Err(BistreError::with_detail(
@@ -273,7 +274,7 @@ impl DagNode {
                 "dag_kind_mismatch",
             ));
         }
-        let expected = compute_node_id(self.kind, &self.parents, &self.payload)?;
+        let expected = compute_node_id(&self.thread_id, self.kind, &self.parents, &self.payload)?;
         if self.id != expected {
             return Err(BistreError::with_detail(
                 DiagnosticKey::InvalidInput,

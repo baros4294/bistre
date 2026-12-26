@@ -4,6 +4,8 @@
 //! linked by `dag_edges` and lightweight named head pointers in `dag_refs`. Batch edge loading
 //! eliminates N+1 queries on `load_thread_dag` and `list_dag_nodes`.
 
+pub(crate) mod mutations;
+
 use std::collections::{HashMap, HashSet};
 
 use bistre_protocol::dag::compute_node_id_and_json;
@@ -45,7 +47,7 @@ fn extract_node_columns(payload: &NodePayload) -> (&'static str, &str, Option<&s
 
 pub(crate) fn insert_dag_node_in_tx(tx: &Transaction<'_>, node: &DagNode) -> BistreResult<bool> {
     let (expected_id, payload_json) =
-        compute_node_id_and_json(node.kind, &node.parents, &node.payload)?;
+        compute_node_id_and_json(&node.thread_id, node.kind, &node.parents, &node.payload)?;
     if expected_id != node.id {
         return Err(err_detail(
             DiagnosticKey::InvalidInput,
@@ -75,8 +77,8 @@ pub(crate) fn insert_dag_node_in_tx(tx: &Transaction<'_>, node: &DagNode) -> Bis
     }
     let primary_parent = node.parents.first().map(NodeId::as_str);
     let (role, content, provider_meta_json) = extract_node_columns(&node.payload);
-    let node_sql = "INSERT OR IGNORE INTO nodes (id, thread_id, parent_id, kind, role, content, provider_meta_json, payload_json, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)";
-    let changed = exec_cached(
+    let node_sql = "INSERT INTO nodes (id, thread_id, parent_id, kind, role, content, provider_meta_json, payload_json, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)";
+    exec_cached(
         tx,
         node_sql,
         params![
@@ -91,10 +93,11 @@ pub(crate) fn insert_dag_node_in_tx(tx: &Transaction<'_>, node: &DagNode) -> Bis
             node.created_at_ms
         ],
     )?;
-    if changed > 0 && !content.is_empty() {
+    if !content.is_empty() {
         crate::search::sync_node_cjk_insert(tx, tx.last_insert_rowid(), content)?;
     }
-    let edge_sql = "INSERT OR IGNORE INTO dag_edges (thread_id, child_id, parent_id, ord) VALUES (?1, ?2, ?3, ?4)";
+    let edge_sql =
+        "INSERT INTO dag_edges (thread_id, child_id, parent_id, ord) VALUES (?1, ?2, ?3, ?4)";
     for (idx, parent) in node.parents.iter().enumerate() {
         let ord = i64::try_from(idx).unwrap_or(i64::MAX);
         exec_cached(
@@ -103,7 +106,7 @@ pub(crate) fn insert_dag_node_in_tx(tx: &Transaction<'_>, node: &DagNode) -> Bis
             params![&node.thread_id, node.id.as_str(), parent.as_str(), ord],
         )?;
     }
-    Ok(changed > 0)
+    Ok(true)
 }
 
 pub(crate) fn upsert_dag_ref_in_tx(tx: &Transaction<'_>, dag_ref: &DagRef) -> BistreResult<()> {
@@ -140,7 +143,7 @@ type RawNodeRow = (
 );
 type RawRefRow = (String, String, String, i64);
 
-fn map_raw_node_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<RawNodeRow> {
+pub(super) fn map_raw_node_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<RawNodeRow> {
     Ok((
         r.get(0)?,
         r.get(1)?,
@@ -167,11 +170,11 @@ fn decode_dag_ref((thread_id, ref_name, head, updated_at_ms): RawRefRow) -> Bist
     })
 }
 
-const SELECT_DAG_NODE: &str = "SELECT thread_id, id, kind, role, content, provider_meta_json, payload_json, created_at_ms FROM nodes";
+pub(super) const SELECT_DAG_NODE: &str = "SELECT thread_id, id, kind, role, content, provider_meta_json, payload_json, created_at_ms FROM nodes";
 const SELECT_DAG_REF: &str =
     "SELECT thread_id, ref_name, head_node_id, updated_at_ms FROM dag_refs";
 
-fn load_thread_edges_map(
+pub(super) fn load_thread_edges_map(
     conn: &Connection,
     thread_id: &str,
 ) -> BistreResult<HashMap<String, Vec<NodeId>>> {
@@ -189,7 +192,10 @@ fn load_thread_edges_map(
     Ok(map)
 }
 
-fn decode_dag_node_with_parents(row: RawNodeRow, parents: Vec<NodeId>) -> BistreResult<DagNode> {
+pub(super) fn decode_dag_node_with_parents(
+    row: RawNodeRow,
+    parents: Vec<NodeId>,
+) -> BistreResult<DagNode> {
     let (
         thread_id,
         id_raw,
@@ -223,12 +229,91 @@ fn decode_dag_node_with_parents(row: RawNodeRow, parents: Vec<NodeId>) -> Bistre
     })
 }
 
-fn list_dag_refs_on(conn: &Connection, thread_id: &str) -> BistreResult<Vec<DagRef>> {
+pub(super) fn list_dag_refs_on(conn: &Connection, thread_id: &str) -> BistreResult<Vec<DagRef>> {
     let sql = format!("{SELECT_DAG_REF} WHERE thread_id = ?1 ORDER BY ref_name ASC");
     query_all(conn, &sql, [thread_id], map_dag_ref_row)?
         .into_iter()
         .map(decode_dag_ref)
         .collect()
+}
+
+pub(crate) const WALK_DAG_BRANCH_SQL: &str = "WITH RECURSIVE branch(id, depth) AS ( SELECT id, 0 FROM nodes WHERE thread_id = ?1 AND id = ?2 AND payload_json IS NOT NULL UNION ALL SELECT e.parent_id, b.depth + 1 FROM branch b CROSS JOIN dag_edges e ON e.thread_id = ?1 AND e.child_id = b.id AND e.ord = 0 CROSS JOIN nodes n ON n.thread_id = ?1 AND n.id = e.parent_id AND n.payload_json IS NOT NULL WHERE b.depth < ?3 ) SELECT n.thread_id, n.id, n.kind, n.role, n.content, n.provider_meta_json, n.payload_json, n.created_at_ms FROM branch b CROSS JOIN nodes n ON n.thread_id = ?1 AND n.id = b.id ORDER BY b.depth DESC";
+
+const WALK_DAG_BRANCH_EDGES_SQL: &str = "WITH RECURSIVE branch(id, depth) AS ( SELECT id, 0 FROM nodes WHERE thread_id = ?1 AND id = ?2 AND payload_json IS NOT NULL UNION ALL SELECT e.parent_id, b.depth + 1 FROM branch b CROSS JOIN dag_edges e ON e.thread_id = ?1 AND e.child_id = b.id AND e.ord = 0 WHERE b.depth < ?3 ) SELECT e.child_id, e.parent_id FROM branch b CROSS JOIN dag_edges e ON e.thread_id = ?1 AND e.child_id = b.id ORDER BY e.child_id, e.ord ASC";
+
+pub(crate) fn list_dag_nodes_on(
+    conn: &Connection,
+    thread_id: &str,
+    kind: Option<NodeKind>,
+) -> BistreResult<Vec<DagNode>> {
+    let sql = format!(
+        "{SELECT_DAG_NODE} WHERE thread_id = ?1 AND payload_json IS NOT NULL AND (?2 IS NULL OR kind = ?2) ORDER BY created_at_ms ASC, rowid ASC"
+    );
+    let rows = query_all(
+        conn,
+        &sql,
+        params![thread_id, kind.map(NodeKind::as_str)],
+        map_raw_node_row,
+    )?;
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut edges = load_thread_edges_map(conn, thread_id)?;
+    rows.into_iter()
+        .map(|r| {
+            let parents = edges.remove(&r.1).unwrap_or_default();
+            decode_dag_node_with_parents(r, parents)
+        })
+        .collect()
+}
+
+fn walk_dag_branch_on(
+    conn: &Connection,
+    thread_id: &str,
+    head_id: &NodeId,
+) -> BistreResult<Vec<DagNode>> {
+    let probe_depth = crate::MAX_BRANCH_DEPTH;
+    let rows = query_all(
+        conn,
+        WALK_DAG_BRANCH_SQL,
+        params![thread_id, head_id.as_str(), probe_depth],
+        map_raw_node_row,
+    )?;
+    if rows.is_empty() {
+        return Err(BistreError::new(DiagnosticKey::StorageNotFound));
+    }
+    if i64::try_from(rows.len()).unwrap_or(i64::MAX) > probe_depth {
+        return Err(err_detail(
+            DiagnosticKey::InvalidInput,
+            "dag_traversal_limit",
+        ));
+    }
+    let edge_rows = query_all(
+        conn,
+        WALK_DAG_BRANCH_EDGES_SQL,
+        params![thread_id, head_id.as_str(), probe_depth],
+        |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+    )?;
+    let mut edges: HashMap<String, Vec<NodeId>> = HashMap::with_capacity(rows.len());
+    for (child_id, parent_raw) in edge_rows {
+        edges
+            .entry(child_id)
+            .or_default()
+            .push(NodeId::parse(&parent_raw)?);
+    }
+    let mut seen = HashSet::with_capacity(rows.len());
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        if !seen.insert(row.1.clone()) {
+            return Err(err_detail(
+                DiagnosticKey::InvalidInput,
+                "dag_cycle_detected",
+            ));
+        }
+        let parents = edges.remove(&row.1).unwrap_or_default();
+        out.push(decode_dag_node_with_parents(row, parents)?);
+    }
+    Ok(out)
 }
 
 impl StorageHandle {
@@ -270,32 +355,14 @@ impl StorageHandle {
         thread_id: &str,
         kind: Option<NodeKind>,
     ) -> BistreResult<Vec<DagNode>> {
-        let conn = self.open_reader()?;
-        let sql = format!(
-            "{SELECT_DAG_NODE} WHERE thread_id = ?1 AND payload_json IS NOT NULL AND (?2 IS NULL OR kind = ?2) ORDER BY created_at_ms ASC, rowid ASC"
-        );
-        let rows = query_all(
-            &conn,
-            &sql,
-            params![thread_id, kind.map(NodeKind::as_str)],
-            map_raw_node_row,
-        )?;
-        if rows.is_empty() {
-            return Ok(Vec::new());
-        }
-        let mut edges = load_thread_edges_map(&conn, thread_id)?;
-        rows.into_iter()
-            .map(|r| {
-                let parents = edges.remove(&r.1).unwrap_or_default();
-                decode_dag_node_with_parents(r, parents)
-            })
-            .collect()
+        list_dag_nodes_on(&*self.open_reader()?, thread_id, kind)
     }
 
     /// Walks primary-parent links from `head_id` back to root, returning root-to-head order.
     pub fn walk_dag_branch(&self, thread_id: &str, head_id: &NodeId) -> BistreResult<Vec<DagNode>> {
-        let dag = self.load_thread_dag(thread_id)?;
-        Ok(dag.linear_branch(head_id)?.into_iter().cloned().collect())
+        crate::node_lookup::with_deferred_snapshot(self, "walk_dag_branch", |conn| {
+            walk_dag_branch_on(conn, thread_id, head_id)
+        })
     }
 
     /// Atomically updates or creates a lightweight named head reference in `dag_refs`.

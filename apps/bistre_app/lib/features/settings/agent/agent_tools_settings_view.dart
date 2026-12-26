@@ -15,12 +15,13 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../../platform/power_guard_host.dart';
+import '../../chat/feed/content_direction.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/android_setup_modals.dart';
 import '../shell/schema_settings_sheet.dart';
 import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart';
-import '../shell/settings_search_registry.dart' show SettingsDisclosureIds;
+import '../shell/settings_search.dart' show SettingsDisclosureIds;
 import 'agent_sleep_section.dart';
 import 'android_termux_bridge_card.dart';
 import 'mcp_import_dialog.dart';
@@ -84,6 +85,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
     'agent.mcp',
     'agent.keep_awake',
     'agent.windows_battery',
+    'agent.daemon_keep_alive',
     'agent.unattended_policy',
     'agent.computer_use',
     'agent.phone_use',
@@ -330,12 +332,50 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
     );
   }
 
+  Widget _buildWorkspaceFolderRow(String folder) {
+    final ctrl = widget.controller;
+    final active = ctrl.workspaceRootPath.trim() == folder.trim();
+    return (const EdgeInsetsDirectional.only(bottom: 6)).pad(
+      bistreRow([
+        PressableArea(
+          label: folder,
+          selected: active,
+          onPressed: () => unawaited(ctrl.setActiveWorkspaceFolder(folder)),
+          child: bistreRow([
+            active
+                ? const BistreIcon.accent(BistreUiIcon.folder, size: 13)
+                : BistreUiIcon.folder.glyph(13, _t.inkMuted),
+            const SizedBox(width: 8),
+            OwnDirection(
+              text: folder,
+              child: InkText(
+                folder,
+                role: InkTextRole.codeBlock,
+                color: active ? _t.inkPrimary : _t.inkSecondary,
+                singleLine: true,
+              ),
+            ).exp,
+            if (active) ...[
+              const SizedBox(width: 6),
+              const BistreIcon.accent(BistreUiIcon.check, size: 12),
+            ],
+          ], max: true),
+        ).exp,
+        bistreCloseButton(
+          _l.t(L10nKey.settingsAgentRemoveFolder, {'folder': folder}),
+          () => unawaited(ctrl.removeWorkspaceFolder(folder)),
+          size: 12,
+        ),
+      ], max: true),
+    );
+  }
+
   List<Widget> _buildWorkspaceTab() {
     final tr = _l.t, ctrl = widget.controller;
     return [
       SchemaSettingsSheet(
         controller: ctrl,
-        sectionIds: const ['agent.behavior'],
+        sectionIds: const ['agent.workspace'],
       ),
       BistreSettingsSection(
         anchorKey: 'agent.workspace_dir',
@@ -354,16 +394,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                 )
               else
                 for (final folder in ctrl.workspaceFolders)
-                  buildAgentRemovableListRow(
-                    _t,
-                    BistreUiIcon.folder,
-                    folder,
-                    removeLabel: tr(L10nKey.settingsAgentRemoveFolder, {
-                      'folder': folder,
-                    }),
-                    onRemove: () =>
-                        unawaited(ctrl.removeWorkspaceFolder(folder)),
-                  ),
+                  _buildWorkspaceFolderRow(folder),
               const SizedBox(height: 10),
               bistreWrap(
                 [
@@ -378,7 +409,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                         title: tr(L10nKey.settingsAgentWorkspaceDir),
                       );
                       if (picked != null && picked.isNotEmpty) {
-                        await ctrl.addWorkspaceFolder(picked);
+                        await ctrl.addAndActivateWorkspaceFolder(picked);
                       }
                     },
                   ),
@@ -391,8 +422,10 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                         final ok = await showBistreConfirmDialog(
                           context,
                           title: tr(L10nKey.settingsAgentWorkspaceDir),
-                          message:
-                              'Clear all ${ctrl.workspaceFolders.length} workspace folder(s)? File and git tools will lose access until you add a folder again.',
+                          message: tr(
+                            L10nKey.settingsAgentWorkspaceClearConfirm,
+                            {'count': ctrl.workspaceFolders.length},
+                          ),
                           confirmLabel: tr(L10nKey.settingsProfileAvatarClear),
                           cancelLabel: tr(L10nKey.threadCancel),
                           reduceMotionOverride: ctrl.reduceMotionOverride,

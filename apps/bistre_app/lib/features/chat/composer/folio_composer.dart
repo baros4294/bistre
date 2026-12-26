@@ -114,7 +114,7 @@ class _FolioComposerState extends State<FolioComposer> {
     if (nextTrigger == '@' && _triggerPrefix != '@') {
       unawaited(widget.controller.loadWorkspaceEntries());
     } else if (nextTrigger == '/' && _triggerPrefix != '/') {
-      unawaited(widget.controller.ensureLibraryLoaded());
+      unawaited(widget.controller.refreshDiscoveredSkills());
     }
     if (nextTrigger == _triggerPrefix && nextQuery == _triggerQuery) return;
     setState(() {
@@ -131,7 +131,7 @@ class _FolioComposerState extends State<FolioComposer> {
       _textController.setTextCollapsed(
         replaceComposerMentionToken(_textController.text, ''),
       );
-      unawaited(chooseChatFolder(ctrl, token, add: false));
+      unawaited(chooseChatFolder(ctrl, token));
       return;
     }
     if (tryApplyPromptTriggerToken(ctrl, token, _promptHostKey)) return;
@@ -146,12 +146,9 @@ class _FolioComposerState extends State<FolioComposer> {
       );
       return;
     }
-    _textController.setTextCollapsed(
-      replaceComposerMentionToken(_textController.text, token),
-    );
-    if (token.endsWith(':') || token.endsWith('/')) {
-      _handleTextChanged(_textController.text);
-    }
+    final next = replaceComposerMentionToken(_textController.text, token);
+    _textController.setTextCollapsed(next);
+    _handleTextChanged(next);
     widget.focusNode.requestFocus();
   }
 
@@ -354,7 +351,10 @@ class _FolioComposerState extends State<FolioComposer> {
 
   Widget _buildTriggerMenu(BistreLocalizationController l10n) =>
       ListenableBuilder(
-        listenable: widget.controller.catalog,
+        listenable: Listenable.merge([
+          widget.controller.catalog,
+          widget.controller.threadStore,
+        ]),
         builder: (context, _) {
           final items = _buildTriggerItems(l10n);
           if (items.isEmpty) return const SizedBox.shrink();

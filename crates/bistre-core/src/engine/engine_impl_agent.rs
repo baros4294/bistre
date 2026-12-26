@@ -33,12 +33,8 @@ impl InProcessEngine {
         self.get_kv_meta(key: String) -> Option<String> => self.storage.get_kv_meta(&key);
         self.list_memory_entries(scope: Option<String>) -> Vec<MemoryEntryRecord> => off_worker(&self.storage, move |s| s.list_memory_entries(scope.as_deref())).await;
         self.delete_memory_entry(entry_id: String) -> () => self.storage.delete_memory_entry(entry_id);
-        self.discover_skills(thread_id: Option<String>) -> Vec<skills::SkillIndexEntry> => { let (s, d) = (std::sync::Arc::clone(&self.storage), self.data_dir.clone()); crate::off_worker::blocking(move || Ok(skills::discover_thread_skills(&s, &d, thread_id.as_deref()))).await };
-        self.load_skill_body(thread_id: Option<String>, skill_path: String) -> String => in_place(|| skills::load_thread_skill_body(&self.storage, &self.data_dir, thread_id.as_deref(), Path::new(&skill_path)));
-        self.prune_thread_context(thread_id: String, keep_recent_turns: u32) -> bistre_protocol::PruneThreadResult => {
-            let win = self.resolve_thread_context_window(&thread_id);
-            off_worker(&self.storage, move |s| crate::context_prune::prune_thread_context(s, &thread_id, keep_recent_turns, win)).await
-        };
+        self.discover_skills(thread_id: Option<String>) -> Vec<skills::SkillIndexEntry> => { let dir = self.data_dir.clone(); off_worker(&self.storage, move |s| Ok(skills::discover_skills_for_thread(s, &dir, thread_id.as_deref()))).await };
+        self.load_skill_body(thread_id: Option<String>, skill_path: String) -> String => { let dir = self.data_dir.clone(); off_worker(&self.storage, move |s| skills::load_skill_body_for_thread(s, &dir, thread_id.as_deref(), Path::new(&skill_path))).await };
         self.workspace_hooks_status(workspace_root: String) -> Option<hooks::WorkspaceHooksStatus> => in_place(|| self.workspace_hooks_status_inner(Path::new(&workspace_root)));
         self.approve_workspace_hooks(workspace_root: String, digest: String) -> () => in_place(|| self.approve_workspace_hooks_inner(Path::new(&workspace_root), &digest));
         self.list_cron_jobs() -> Vec<CronJobRecord> => off_worker(&self.storage, bistre_storage::StorageHandle::list_cron_jobs).await;
@@ -68,48 +64,8 @@ impl InProcessEngine {
         self.set_kv_meta(key: String, value: String) -> () => { self.revoke_approvals_for_key(&key); let v = if key == "agent.mcp_servers" { mcp::mcp_engine::prepare_mcp_servers_kv_write(&self.storage, &self.vault, &self.mcp_http, value)? } else { value }; let tray = matches!(key.as_str(), "settings.ui_prefs" | "settings.tray_labels"); self.storage.set_kv_meta(key, v)?; if tray { self.tray_config_changed.notify_waiters(); } Ok(()) };
         self.shutdown() -> () => self.shutdown_inner().await;
         self.notify_power_event(event: SystemPowerEvent) -> u32 => { let (power, storage, events_tx) = (std::sync::Arc::clone(&self.power), std::sync::Arc::clone(&self.storage), self.events_tx.clone()); let actions = crate::off_worker::blocking(move || reconcile_power_event_parts(&power, &storage, &events_tx, event)).await?; Ok(self.finish_power_reconcile(&actions)) };
-        self.context_breakdown(thread_id: String, leaf_node_id: String, draft: String) -> crate::ContextBreakdown => { let prices = self.pricing.snapshot(); let key = (thread_id.clone(), leaf_node_id.clone(), self.storage.non_draft_revision()); if let Some(cached) = self.breakdown_cache.get(&key, &prices) { return Ok(cached.with_draft(&draft)); } let (dir, cache) = (self.data_dir.clone(), self.breakdown_cache.clone()); off_worker(&self.storage, move |s| { let rates = |m: &str| prices.lookup(&crate::registry::CatalogScope::ANY, m); let inv = std::sync::Arc::new(crate::context_breakdown::build_invariant_breakdown(s, Some(&dir), &thread_id, &leaf_node_id, &rates)?); let b = inv.with_draft(&draft); cache.insert(key, prices, inv); Ok(b) }).await };
-    }
-
-    fn resolve_thread_context_window(&self, thread_id: &str) -> Option<u64> {
-        let settings = match self.storage.load_settings() {
-            Ok(s) => s,
-            Err(err) => {
-                tracing::debug!(%err, "prune_context_window_settings_unavailable");
-                return None;
-            }
-        };
-        let thread = match self.storage.get_thread(thread_id) {
-            Ok(t) => t,
-            Err(err) => {
-                tracing::debug!(%err, thread_id, "prune_context_window_thread_unavailable");
-                return None;
-            }
-        };
-        let prov_id = thread
-            .as_ref()
-            .and_then(|t| t.provider_id_override.as_deref())
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or(settings.active_provider_id.as_str());
-        let model = thread
-            .as_ref()
-            .and_then(|t| t.model_id_override.as_deref())
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or(settings.active_model_id.as_str());
-        if prov_id.trim().is_empty() || model.trim().is_empty() {
-            return None;
-        }
-        let scope = match self.catalog_scope(prov_id) {
-            Ok(s) => s,
-            Err(err) => {
-                tracing::debug!(%err, prov_id, "prune_context_window_scope_unavailable");
-                return None;
-            }
-        };
-        let base = self.pricing.snapshot().lookup(&scope, model);
-        crate::provider_prefs::load_provider_advanced(&self.storage, prov_id)
-            .context_tokens(model, base)
-            .map(u64::from)
+        self.context_breakdown(thread_id: String, leaf_node_id: String, draft: String) -> crate::ContextBreakdown => self.context_breakdown_inner(thread_id, leaf_node_id, draft).await;
+        self.prune_thread_context(thread_id: String, keep_recent_turns: u32, target_tokens: Option<u64>) -> crate::PruneThreadContextResult => { let prices = self.pricing.snapshot(); let dir = self.data_dir.clone(); off_worker(&self.storage, move |s| { let rates = |m: &str| prices.lookup(&crate::registry::CatalogScope::ANY, m); crate::context_prune::prune_thread_context(s, Some(&dir), &thread_id, keep_recent_turns, target_tokens, &rates) }).await };
     }
 
     fn emit_steering_queue_changed(&self, thread_id: &str, wake: bool) -> BistreResult<()> {
@@ -180,15 +136,16 @@ impl InProcessEngine {
         }
         let mut runs = std::mem::take(&mut *lock_or_recover(&self.run_tasks, "run_tasks"));
         let grace = stdio_grace.unwrap_or(crate::mcp_stdio::STDIO_SHUTDOWN_GRACE);
-        let (_runs_clean, _bg_clean, _stdio_clean) = tokio::join!(
+        let (runs_clean, bg_clean, stdio_clean) = tokio::join!(
             agent::bg_task_io::drain_join_set(&mut runs, run_drain_timeout, "runs"),
             self.bg_tasks.terminate_all_tasks(run_drain_timeout),
             crate::mcp_stdio::close_all_stdio_sessions_within(grace),
         );
-        let _tail_bg_clean = self.bg_tasks.terminate_all_tasks(run_drain_timeout).await;
+        let tail_bg_clean = self.bg_tasks.terminate_all_tasks(run_drain_timeout).await;
         crate::mcp_listen::stop_all();
         self.pricing.stop_sync().await;
-        self.storage.shutdown()?;
+        let clean_teardown = runs_clean && bg_clean && stdio_clean && tail_bg_clean;
+        self.storage.shutdown_with_clean_marker(clean_teardown)?;
         Ok(())
     }
 
@@ -472,77 +429,77 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn discover_and_load_skills_across_workspace_and_app_roots()
+    async fn discover_and_load_skill_body_confines_thread_roots()
     -> Result<(), Box<dyn std::error::Error>> {
         let data = tempfile::tempdir()?;
-        let ws = tempfile::tempdir()?;
+        let ws1 = tempfile::tempdir()?;
+        let ws2 = tempfile::tempdir()?;
         let outside = tempfile::tempdir()?;
         let engine =
             InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
 
-        let app_skill_dir = data.path().join("skills").join("app-review");
+        let app_skill_dir = data.path().join("skills").join("app-notes");
         std::fs::create_dir_all(&app_skill_dir)?;
         let app_skill_file = app_skill_dir.join("SKILL.md");
         bistre_protocol::atomic_write_bytes(
             &app_skill_file,
-            b"---\nname: app-review\ndescription: App skill\n---\nCheck edge cases.",
-        )?;
-
-        let ws_skill_dir = ws
-            .path()
-            .join(".agents")
-            .join("skills")
-            .join("release-notes");
-        std::fs::create_dir_all(&ws_skill_dir)?;
-        let ws_skill_file = ws_skill_dir.join("SKILL.md");
-        bistre_protocol::atomic_write_bytes(
-            &ws_skill_file,
-            b"---\nname: release-notes\ndescription: Draft notes\n---\nSummarize the changelog.",
+            b"---\nname: app-notes\ndescription: App notes\n---\nApp changelog body.",
         )?;
 
         let outside_skill = outside.path().join("SKILL.md");
         bistre_protocol::atomic_write_bytes(&outside_skill, b"Should never load")?;
 
         let app_path = app_skill_file.to_string_lossy().into_owned();
-        let ws_path = ws.path().to_string_lossy().into_owned();
-        let ws_skill_path = ws_skill_file.to_string_lossy().into_owned();
         let outside_path = outside_skill.to_string_lossy().into_owned();
 
-        // App skill works even when no workspace root is configured.
+        // App skill discovers and loads even when no workspace root is mounted.
         let discovered_no_ws = engine.discover_skills(None).await?;
-        assert!(discovered_no_ws.iter().any(|s| s.name == "app-review"));
+        assert!(discovered_no_ws.iter().any(|s| s.name == "app-notes"));
         let app_body = engine.load_skill_body(None, app_path).await?;
-        assert!(app_body.contains("Check edge cases."));
+        assert!(app_body.contains("App changelog body."));
 
-        // Workspace skill loads once workspace root is mounted on the thread.
-        let thread = engine
-            .create_thread(
-                None,
-                "Skills test".to_owned(),
-                bistre_protocol::ThreadMode::Act,
-                None,
-                None,
-            )
-            .await?;
-        engine
-            .set_kv_meta("agent.workspace_root".to_owned(), ws_path)
-            .await?;
-        let discovered = engine.discover_skills(Some(thread.id.clone())).await?;
-        assert!(discovered.iter().any(|s| s.name == "release-notes"));
-        assert!(discovered.iter().any(|s| s.name == "app-review"));
-
-        let ws_body = engine
-            .load_skill_body(Some(thread.id.clone()), ws_skill_path)
-            .await?;
-        assert!(ws_body.contains("Summarize the changelog."));
-
-        // Outside paths are always rejected with ToolPathDenied.
+        // Outside path is rejected with ToolPathDenied even with no workspace root.
         let err_outside = engine
-            .load_skill_body(Some(thread.id), outside_path)
+            .load_skill_body(None, outside_path.clone())
             .await
             .map_err(|e| e.key);
         assert_eq!(
             err_outside,
+            Err(bistre_protocol::DiagnosticKey::ToolPathDenied)
+        );
+
+        // Mounting primary + secondary workspace roots discovers and loads both.
+        let ws2_skill_dir = ws2.path().join(".agents").join("skills").join("ws2-check");
+        std::fs::create_dir_all(&ws2_skill_dir)?;
+        let ws2_skill_file = ws2_skill_dir.join("SKILL.md");
+        bistre_protocol::atomic_write_bytes(
+            &ws2_skill_file,
+            b"---\nname: ws2-check\ndescription: Secondary\n---\nSecondary workspace body.",
+        )?;
+        engine
+            .set_kv_meta(
+                "agent.workspace_root".to_owned(),
+                ws1.path().display().to_string(),
+            )
+            .await?;
+        engine
+            .set_kv_meta(
+                "agent.workspace_folders".to_owned(),
+                serde_json::to_string(&[ws1.path(), ws2.path()])?,
+            )
+            .await?;
+
+        let discovered_ws = engine.discover_skills(None).await?;
+        assert!(discovered_ws.iter().any(|s| s.name == "ws2-check"));
+        let ws2_body = engine
+            .load_skill_body(None, ws2_skill_file.to_string_lossy().into_owned())
+            .await?;
+        assert!(ws2_body.contains("Secondary workspace body."));
+        assert_eq!(
+            engine
+                .load_skill_body(None, outside_path)
+                .await
+                .map_err(|e| e.key),
             Err(bistre_protocol::DiagnosticKey::ToolPathDenied)
         );
         Ok(())

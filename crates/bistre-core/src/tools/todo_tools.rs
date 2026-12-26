@@ -91,7 +91,8 @@ pub(crate) fn execute_todo_tool(
                 None
             };
             let proof_links = args.get("proof_links").map(|v| parse_proof_links(Some(v)));
-            let updated = storage.update_todo(
+            let updated = storage.update_todo_for_thread(
+                thread_id,
                 id,
                 UpdateTodoPatch {
                     title: opt_str(args, "title"),
@@ -110,14 +111,12 @@ pub(crate) fn execute_todo_tool(
         }
         "delete" => {
             let id = required_str(args, "id")?;
-            let removed = storage.delete_todo(id.clone())?;
+            if !storage.delete_todo_for_thread(thread_id, id.clone())? {
+                return Err(BistreError::new(DiagnosticKey::StorageNotFound));
+            }
             Ok(mutating_ok(
-                if removed {
-                    format!("Deleted todo {id}")
-                } else {
-                    format!("Todo {id} not found")
-                },
-                json!({ "id": id, "deleted": removed }).to_string(),
+                format!("Deleted todo {id}"),
+                json!({ "id": id, "deleted": true }).to_string(),
             ))
         }
         _ => Err(BistreError::with_detail(
@@ -270,6 +269,91 @@ mod tests {
             &json!({"action": "list"}),
         )?;
         assert!(listed.output_text.contains("[x] Ship Wave 3"));
+        Ok(())
+    }
+
+    #[test]
+    fn todo_tool_blocks_cross_thread_mutations() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let storage = StorageHandle::open(dir.path().join("todo_tool_iso.sqlite"))?;
+        let t_a = storage.create_thread(None, "Thread A", ThreadMode::Act, None, None)?;
+        let t_b = storage.create_thread(None, "Thread B", ThreadMode::Act, None, None)?;
+        let n_a = storage.append_node(t_a.id.clone(), None, NodeRole::User, "a".into(), None)?;
+        let n_b = storage.append_node(t_b.id.clone(), None, NodeRole::User, "b".into(), None)?;
+
+        let created = execute_todo_tool(
+            &storage,
+            &t_a.id,
+            Some(&n_a.id),
+            &json!({"action": "create", "title": "Thread A task"}),
+        )?;
+        let item: TodoItemRecord = serde_json::from_str(&created.output_text)?;
+
+        let upd = execute_todo_tool(
+            &storage,
+            &t_b.id,
+            Some(&n_b.id),
+            &json!({"action": "update", "id": item.id, "title": "Hijacked"}),
+        );
+        assert_eq!(
+            upd.err().map(|e| e.key),
+            Some(DiagnosticKey::StorageNotFound)
+        );
+
+        let comp = execute_todo_tool(
+            &storage,
+            &t_b.id,
+            Some(&n_b.id),
+            &json!({"action": "complete", "id": item.id}),
+        );
+        assert_eq!(
+            comp.err().map(|e| e.key),
+            Some(DiagnosticKey::StorageNotFound)
+        );
+
+        let del_foreign = execute_todo_tool(
+            &storage,
+            &t_b.id,
+            Some(&n_b.id),
+            &json!({"action": "delete", "id": item.id}),
+        );
+        let del_missing = execute_todo_tool(
+            &storage,
+            &t_b.id,
+            Some(&n_b.id),
+            &json!({"action": "delete", "id": "nonexistent-todo-id"}),
+        );
+        assert_eq!(
+            del_foreign.err().map(|e| e.key),
+            Some(DiagnosticKey::StorageNotFound)
+        );
+        assert_eq!(
+            del_missing.err().map(|e| e.key),
+            Some(DiagnosticKey::StorageNotFound)
+        );
+
+        let intact = storage
+            .get_todo(&item.id)?
+            .ok_or("thread A todo must remain intact")?;
+        assert_eq!(intact.title, "Thread A task");
+        assert_eq!(intact.status, TodoStatus::Pending);
+        assert!(intact.completed_at_node_id.is_none());
+
+        let same_upd = execute_todo_tool(
+            &storage,
+            &t_a.id,
+            Some(&n_a.id),
+            &json!({"action": "update", "id": item.id, "title": "Updated in A"}),
+        )?;
+        assert!(same_upd.ok);
+        let same_del = execute_todo_tool(
+            &storage,
+            &t_a.id,
+            Some(&n_a.id),
+            &json!({"action": "delete", "id": item.id}),
+        )?;
+        assert!(same_del.ok);
+        assert!(storage.get_todo(&item.id)?.is_none());
         Ok(())
     }
 }

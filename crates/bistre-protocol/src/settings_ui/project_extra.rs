@@ -1,6 +1,6 @@
 //! Additional settings projection section builders (appearance, models, trust, agent, data).
 
-use super::project::{RowMeta, choice, literal_choice, make_row, toggle};
+use super::project::{RowMeta, choice, make_row, toggle};
 use super::schema::{
     ChoicePresentation, ControlSpec, SettingId, SettingPlatform, SettingRow, SettingSection,
     SettingTabId, UiPrefsRecord,
@@ -236,14 +236,14 @@ pub(super) fn default_models_section(s: &AppSettings) -> SettingSection {
                 ControlSpec::SegmentedChoice {
                     value: s.reasoning_effort.clone(),
                     choices: vec![
-                        literal_choice("adaptive", "Adaptive"),
-                        literal_choice("off", "Off"),
-                        literal_choice("minimal", "Minimal"),
-                        literal_choice("low", "Low"),
-                        literal_choice("medium", "Medium"),
-                        literal_choice("high", "High"),
-                        literal_choice("xhigh", "Extra high"),
-                        literal_choice("max", "Max"),
+                        choice("adaptive", "chat.effort.adaptive", None),
+                        choice("off", "chat.effort_off", None),
+                        choice("minimal", "chat.effort_minimal", None),
+                        choice("low", "chat.effort_low", None),
+                        choice("medium", "chat.effort_medium", None),
+                        choice("high", "chat.effort_high", None),
+                        choice("xhigh", "chat.effort_extra", None),
+                        choice("max", "chat.effort_max", None),
                     ],
                     presentation: ChoicePresentation::Dropdown,
                 },

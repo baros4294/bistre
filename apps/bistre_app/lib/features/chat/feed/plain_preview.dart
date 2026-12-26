@@ -1,3 +1,4 @@
+import 'dart:collection' show LinkedHashMap;
 import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
@@ -135,16 +136,47 @@ String _fallbackStrip(String markdown) => markdown
     .replaceAll(RegExp(r'[*_`~]'), '')
     .trim();
 
+/// Maximum cached entries held by [plainPreview].
+const int kPlainPreviewCacheCapacity = 256;
+
+final LinkedHashMap<(String, int), String> _plainPreviewCache =
+    LinkedHashMap<(String, int), String>();
+int _plainPreviewComputeCount = 0;
+
+@visibleForTesting
+int get debugPlainPreviewCacheLength => _plainPreviewCache.length;
+
+@visibleForTesting
+int get debugPlainPreviewComputeCount => _plainPreviewComputeCount;
+
+@visibleForTesting
+void resetPlainPreviewCacheForTest() {
+  _plainPreviewCache.clear();
+  _plainPreviewComputeCount = 0;
+}
+
 /// One line of a message as plain words, for previews (the conversation tree).
 String plainPreview(String markdown, {int maxChars = 108}) {
   final source = markdown.length > 4096
       ? markdown.substring(0, 4096)
       : markdown;
+  final key = (source, maxChars);
+  final cached = _plainPreviewCache.remove(key);
+  if (cached != null) {
+    _plainPreviewCache[key] = cached;
+    return cached;
+  }
+  _plainPreviewComputeCount++;
   final single = markdownToPlainText(source)
       .split('\n')
       .map((l) => l.trim().replaceFirst(RegExp(r'^([-*+]|\d+[.)])\s+'), ''))
       .where((l) => l.isNotEmpty)
       .join(' ')
       .replaceAll(RegExp(r'\s+'), ' ');
-  return clipText(single, maxChars);
+  final preview = clipText(single, maxChars);
+  if (_plainPreviewCache.length >= kPlainPreviewCacheCapacity) {
+    _plainPreviewCache.remove(_plainPreviewCache.keys.first);
+  }
+  _plainPreviewCache[key] = preview;
+  return preview;
 }

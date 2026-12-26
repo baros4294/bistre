@@ -58,6 +58,40 @@ class EngineResolvedContextItem {
   };
 }
 
+/// Compact UI chip descriptor projected from a structured context attachment.
+class EngineContextChip {
+  const EngineContextChip({
+    required this.kind,
+    this.target = '',
+    required this.label,
+    this.truncated = false,
+  });
+
+  EngineContextChip.fromJson(Map<String, Object?> m)
+    : kind = jsonStr(m, 'kind', 'unknown'),
+      target = jsonStr(m, 'target'),
+      label = jsonStr(m, 'label'),
+      truncated = jsonBool(m, 'truncated');
+
+  final String kind, target, label;
+  final bool truncated;
+
+  String get displayLabel => label.trim().isNotEmpty
+      ? label.trim()
+      : (target.trim().isEmpty ? '@$kind' : '@$kind:${target.trim()}');
+
+  @override
+  bool operator ==(Object other) =>
+      other is EngineContextChip &&
+      other.kind == kind &&
+      other.target == target &&
+      other.label == label &&
+      other.truncated == truncated;
+
+  @override
+  int get hashCode => Object.hash(kind, target, label, truncated);
+}
+
 /// Batch resolution response for one composer turn.
 class EngineResolveContextResponse {
   const EngineResolveContextResponse({this.items = const []});
@@ -66,27 +100,6 @@ class EngineResolveContextResponse {
     : items = jsonMapList(m['items'], EngineResolvedContextItem.fromJson);
 
   final List<EngineResolvedContextItem> items;
-}
-
-/// Summary returned by `prune_thread_context` after masking oversized tool outputs.
-class EnginePruneThreadResult {
-  const EnginePruneThreadResult({
-    this.prunedNodes = 0,
-    this.freedTokens = 0,
-    this.tokensBefore = 0,
-    this.tokensAfter = 0,
-    this.withinBudget = false,
-  });
-
-  EnginePruneThreadResult.fromJson(Map<String, Object?> m)
-    : prunedNodes = jsonInt(m, 'pruned_nodes'),
-      freedTokens = jsonInt(m, 'freed_tokens'),
-      tokensBefore = jsonInt(m, 'tokens_before'),
-      tokensAfter = jsonInt(m, 'tokens_after'),
-      withinBudget = jsonBool(m, 'within_budget');
-
-  final int prunedNodes, freedTokens, tokensBefore, tokensAfter;
-  final bool withinBudget;
 }
 
 /// Structured proof-of-done evidence link attached to a DAG-anchored todo item.

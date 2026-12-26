@@ -363,8 +363,6 @@ impl DurableRun<'_> {
             reason.diagnostic_key(),
             reason.detail_code().map(ToOwned::to_owned),
         );
-        let completion =
-            Self::current_atomic_completion(state, false, Some(reason), crate::MoneyMicros::ZERO);
         drop(self.commit_reply_if_nonempty(
             Some(step),
             request_id,
@@ -372,7 +370,6 @@ impl DurableRun<'_> {
             self.any_cost_known,
             &mut partial,
             true,
-            Some(completion),
             None,
         ));
         self.reset_turn_wal();

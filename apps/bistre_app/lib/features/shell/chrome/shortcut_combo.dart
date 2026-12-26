@@ -3,11 +3,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../../l10n/l10n_keys.g.dart';
 
-/// The quick entry shortcut until the user changes or turns it off. It takes the keys from
-/// every app, so it uses three modifiers: Ctrl+Alt alone is AltGr on many layouts, and
-/// Alt+Space opens the Windows window menu.
-const String kDefaultQuickEntryShortcut = 'Ctrl+Alt+Shift+B';
-
 /// Canonical keyboard shortcut action identifiers and default combos.
 class ShortcutActionSpec {
   const ShortcutActionSpec({

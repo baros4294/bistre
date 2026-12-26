@@ -80,6 +80,19 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     if (lastUser != null) await ctrl.regenerateFromUserNode(lastUser);
   }
 
+  Future<void> _shortenContextOverflow(FolioController ctrl) async {
+    final recovered = await ctrl.compactActiveThread();
+    if (!mounted) return;
+    if (recovered) {
+      ctrl.clearDiagnostic();
+    } else {
+      ctrl.showToast(
+        L10nKey.diagProviderContextOverflow,
+        tone: ToastTone.error,
+      );
+    }
+  }
+
   Future<void> _copyFailureDiagnostic(FolioController ctrl) async {
     final key = ctrl.lastDiagnosticKey;
     if (key == null || key == 'diag.provider.request_healed') return;
@@ -143,6 +156,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
         diag == 'diag.provider.reply_truncated' ||
         diag == 'diag.provider.stream_interrupted';
     final isHealNotice = diag == 'diag.provider.request_healed';
+    final isMentionWarning = diag == 'diag.context.mention_failed';
     final isChatCapBlock =
         diag == 'diag.wallet.ceiling_exceeded' &&
         ctrl.lastDiagnosticDetail == 'thread_spend_limit';
@@ -152,17 +166,21 @@ class _ComposerNoticeState extends State<ComposerNotice> {
               ? l10n.t(L10nKey.chatNoticeChatLimitExceeded)
               : l10n.resolveDiagnosticText(diag));
     final hasInterrupted = interrupted != null;
+    final reasonText = ctrl.lastDiagnosticReason != null
+        ? (isMentionWarning
+              ? l10n.isolate(ctrl.lastDiagnosticReason!)
+              : l10n.formatDiagnosticReason(ctrl.lastDiagnosticReason!))
+        : null;
 
     return buildDiagnosticBannerSurface(
       theme,
       l10n,
-      dotColor: needsContinue || isHealNotice || hasInterrupted
+      dotColor:
+          needsContinue || isHealNotice || isMentionWarning || hasInterrupted
           ? theme.statusWarn
           : theme.statusErr,
       message: displayText,
-      reason: ctrl.lastDiagnosticReason != null
-          ? l10n.formatDiagnosticReason(ctrl.lastDiagnosticReason!)
-          : null,
+      reason: reasonText,
       reduceMotionOverride: ctrl.reduceMotionOverride,
       onDismiss: hasInterrupted
           ? ctrl.dismissInterruptedRun
@@ -170,6 +188,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
       onCopyDetails:
           ctrl.lastDiagnosticKey != null &&
               !isHealNotice &&
+              !isMentionWarning &&
               diag != 'diag.wallet.ceiling_exceeded'
           ? () => unawaited(_copyFailureDiagnostic(ctrl))
           : null,
@@ -267,19 +286,10 @@ class _ComposerNoticeState extends State<ComposerNotice> {
           );
         });
       }(),
-      'diag.provider.context_overflow' => button(L10nKey.chatFixShorten, () {
-        unawaited(() async {
-          final ok = await ctrl.compactActiveThread();
-          if (ok) {
-            ctrl.clearDiagnostic();
-          } else {
-            ctrl.showToast(
-              L10nKey.diagProviderContextOverflow,
-              tone: ToastTone.error,
-            );
-          }
-        }());
-      }),
+      'diag.provider.context_overflow' => button(
+        L10nKey.chatFixShorten,
+        () => unawaited(_shortenContextOverflow(ctrl)),
+      ),
       'diag.run.indeterminate_halt' => button(
         L10nKey.chatFixReviewRun,
         widget.onOpenMainWindow ?? ctrl.openStudioPane,

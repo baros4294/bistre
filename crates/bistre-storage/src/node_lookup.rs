@@ -5,7 +5,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NodeRecord, NodeRole};
+use bistre_protocol::{
+    BistreError, BistreResult, DagNode, DiagnosticKey, NodeKind, NodeRecord, NodeRole,
+};
 use rusqlite::{Connection, params, params_from_iter};
 
 use crate::StorageHandle;
@@ -47,7 +49,7 @@ pub(crate) fn node_roles_lookup_sql(id_count: usize) -> String {
         .map(|i| format!("?{i}"))
         .collect::<Vec<_>>()
         .join(", ");
-    format!("SELECT id, role FROM nodes WHERE id IN ({placeholders}) AND +thread_id = ?1")
+    format!("SELECT id, role FROM nodes WHERE thread_id = ?1 AND id IN ({placeholders})")
 }
 
 pub(crate) fn with_deferred_snapshot<T>(
@@ -77,6 +79,125 @@ pub(crate) fn dedup_node_ids<'a>(node_ids: &[&'a str]) -> Vec<&'a str> {
         .map(|s| s.trim())
         .filter(|s| !s.is_empty() && seen.insert(*s))
         .collect()
+}
+
+/// Bounded lookbehind cap used to align a paginated render window to the start of an assistant
+/// tool turn so split turns do not duplicate or drop tool steps across pages.
+const MAX_TURN_ALIGN_LOOKBEHIND: usize = 64;
+
+/// Consistent single-snapshot payload read by `get_thread_render_projection`.
+#[derive(Debug, Clone)]
+pub struct RenderProjectionSnapshot {
+    pub nodes: Vec<NodeRecord>,
+    pub has_earlier: bool,
+    pub branch_folds: Vec<DagNode>,
+    pub excluded_json: Option<String>,
+    pub pinned_context_node_id: Option<String>,
+    pub pinned_reply_ids_json: Option<String>,
+}
+
+fn is_mid_turn_predecessor(node: &NodeRecord) -> bool {
+    match node.role {
+        NodeRole::Tool => {
+            let Some(meta) = node.provider_meta_json.as_deref() else {
+                return true;
+            };
+            !meta.contains("\"ask_user\"") && !meta.contains("\"exit_plan_mode\"")
+        }
+        NodeRole::Assistant => {
+            node.content.trim().is_empty()
+                && node
+                    .provider_meta_json
+                    .as_deref()
+                    .is_some_and(|m| m.contains("\"tool_calls\""))
+        }
+        _ => false,
+    }
+}
+
+fn align_turn_boundary_on(
+    conn: &Connection,
+    thread_id: &str,
+    nodes: &mut Vec<NodeRecord>,
+    has_earlier: &mut bool,
+) -> BistreResult<()> {
+    if !*has_earlier {
+        return Ok(());
+    }
+    let Some(oldest) = nodes.first() else {
+        return Ok(());
+    };
+    if !matches!(oldest.role, NodeRole::Tool | NodeRole::Assistant) {
+        return Ok(());
+    }
+    let oldest_id = oldest.id.clone();
+    let (earlier, earlier_has_more) = crate::thread_queries::list_nodes_window_on(
+        conn,
+        thread_id,
+        Some(&oldest_id),
+        MAX_TURN_ALIGN_LOOKBEHIND,
+    )?;
+    let mut prepend_count = 0_usize;
+    for candidate in earlier.iter().rev() {
+        if is_mid_turn_predecessor(candidate) {
+            prepend_count += 1;
+        } else {
+            break;
+        }
+    }
+    if prepend_count > 0 {
+        let split_at = earlier.len().saturating_sub(prepend_count);
+        let mut aligned = Vec::with_capacity(prepend_count + nodes.len());
+        aligned.extend(earlier.into_iter().skip(split_at));
+        aligned.append(nodes);
+        *nodes = aligned;
+        *has_earlier = earlier_has_more || split_at > 0;
+    }
+    Ok(())
+}
+
+fn load_render_projection_snapshot_on(
+    conn: &Connection,
+    thread_id: &str,
+    before_node_id: Option<&str>,
+    limit: usize,
+) -> BistreResult<RenderProjectionSnapshot> {
+    let (mut nodes, mut has_earlier) =
+        crate::thread_queries::list_nodes_window_on(conn, thread_id, before_node_id, limit)?;
+    align_turn_boundary_on(conn, thread_id, &mut nodes, &mut has_earlier)?;
+    let branch_folds = if has_earlier {
+        Vec::new()
+    } else {
+        crate::dag::list_dag_nodes_on(conn, thread_id, Some(NodeKind::BranchFold))?
+    };
+    let excluded_key = format!("thread_excluded:{thread_id}");
+    let context_pin_key = format!("thread_context_start:{thread_id}");
+    let pinned_nodes_key = format!("thread_pinned_nodes:{thread_id}");
+    let kv_rows = crate::query_all(
+        conn,
+        "SELECT key, value FROM kv_meta WHERE key IN (?1, ?2, ?3)",
+        params![&excluded_key, &context_pin_key, &pinned_nodes_key],
+        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+    )?;
+    let (mut excluded_json, mut pinned_context_node_id, mut pinned_reply_ids_json) =
+        (None, None, None);
+    for (k, v) in kv_rows {
+        if k == excluded_key {
+            excluded_json = Some(v);
+        } else if k == context_pin_key {
+            pinned_context_node_id = Some(v);
+        } else if k == pinned_nodes_key {
+            pinned_reply_ids_json = Some(v);
+        }
+    }
+    Ok(RenderProjectionSnapshot {
+        nodes,
+        has_earlier,
+        branch_folds,
+        excluded_json,
+        pinned_context_node_id,
+        pinned_reply_ids_json,
+    })
 }
 
 impl StorageHandle {
@@ -142,5 +263,18 @@ impl StorageHandle {
             "live_attachment_refs",
             collect_live_attachment_refs_on,
         )
+    }
+
+    /// Loads a bounded node window plus branch folds, context exclusions, and pinned metadata
+    /// inside a single `BEGIN DEFERRED` SQLite read snapshot.
+    pub fn load_render_projection_snapshot(
+        &self,
+        thread_id: &str,
+        before_node_id: Option<&str>,
+        limit: usize,
+    ) -> BistreResult<RenderProjectionSnapshot> {
+        with_deferred_snapshot(self, "render_projection", |conn| {
+            load_render_projection_snapshot_on(conn, thread_id, before_node_id, limit)
+        })
     }
 }

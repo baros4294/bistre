@@ -105,20 +105,26 @@ Future<bool> runComposerArgumentCommand({
         .firstOrNull;
     if (skill != null) {
       final tid = ctrl.activeThread?.id, epoch = ctrl.draftEpoch;
-      final body = await ctrl.loadSkillBody(skill.path);
+      final initialText = textController.text;
+      final body = await ctrl.loadSkillBody(skill.path, threadId: tid);
       if (body.trim().isEmpty) {
-        if (tid != null) {
-          ctrl.session.setDiagnosticFor(
-            tid,
-            'diag.storage.io_error',
-            reason: 'Could not load skill /${skill.name}.',
-          );
-          ctrl.notify(StoreMask.session);
+        if (ctrl.activeThread?.id == tid && ctrl.lastDiagnosticKey == null) {
+          ctrl.fail('diag.storage.not_found', threadId: tid);
         }
         return true;
       }
-      clearSentText(text);
-      insert(tid, epoch, '$body\n');
+      if (canApplyAsyncComposerInsert(
+            ctrl,
+            textController,
+            isMounted,
+            tid,
+            epoch,
+            requireEmpty: false,
+          ) &&
+          textController.text == initialText) {
+        clearSentText(text);
+        textController.setTextCollapsed('$body\n');
+      }
       return true;
     }
   }

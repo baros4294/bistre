@@ -192,7 +192,6 @@ Future<void> _bootstrapAfterFirstFrame({
 
 void _syncTrayLabels(BistreLocalizationController l10n) => unawaited(
   BistreDesktopHost.setTrayLabels(
-    quickAsk: l10n.t(L10nKey.trayQuickAsk),
     open: l10n.t(L10nKey.trayOpen),
     quit: l10n.t(L10nKey.trayQuit),
   ),

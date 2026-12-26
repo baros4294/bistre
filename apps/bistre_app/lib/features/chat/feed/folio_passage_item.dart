@@ -16,8 +16,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../composer/composer_context_mentions.dart'
-    show extractTurnContextPresentation;
+import '../composer/composer_context_mentions.dart';
 import '../markdown/markdown_code_card.dart' show CopiedFeedbackMixin;
 import '../markdown/markdown_folio_view.dart';
 import '../timeline/inline_sources_drawer.dart';
@@ -40,6 +39,7 @@ class PassageItem extends StatefulWidget {
   const PassageItem({
     super.key,
     required this.node,
+    this.contextChips = const <EngineContextChip>[],
     required this.onOpenAttachment,
     this.attachmentPath,
     this.userName = '',
@@ -74,7 +74,6 @@ class PassageItem extends StatefulWidget {
     this.onInspectTurnDetails,
     this.onTranslate,
     this.sources = const [],
-    this.badges = const [],
     this.onOpenLink,
     this.renderTurn,
     this.onRewindCheckpoint,
@@ -87,6 +86,7 @@ class PassageItem extends StatefulWidget {
   });
 
   final EngineNode node;
+  final List<EngineContextChip> contextChips;
   final ValueChanged<EngineNodeAttachment> onOpenAttachment;
   final String Function(EngineNodeAttachment)? attachmentPath;
   final String userName, userAvatarPath, assistantName;
@@ -111,7 +111,6 @@ class PassageItem extends StatefulWidget {
   final Future<void> Function(String code, String language) onSaveCode;
   final Future<bool> Function(String edited)? onEditResend, onEditReply;
   final List<EngineGroundingSource> sources;
-  final List<EngineRenderBadge> badges;
   final EngineRenderTurn? renderTurn;
   final ValueChanged<int>? onBranchDelta;
 
@@ -178,16 +177,18 @@ class _PassageItemState extends State<PassageItem>
 
   static void _noopLink(String _) {}
 
-  void _startEdit() {
-    final isAssistant = widget.node.role == 'assistant';
-    final clean = isAssistant
-        ? widget.node.content
-        : extractTurnContextPresentation(
-            widget.node,
-            badges: widget.badges,
-          ).cleanProse;
-    beginEdit(clean);
+  String get _displayContent => widget.node.role == 'assistant'
+      ? widget.node.content
+      : splitLegacyContextPrefix(widget.node.content).cleanText;
+
+  List<EngineContextChip> get _effectiveContextChips {
+    if (widget.node.role == 'assistant') return const <EngineContextChip>[];
+    if (widget.contextChips.isNotEmpty) return widget.contextChips;
+    if (widget.node.contextChips.isNotEmpty) return widget.node.contextChips;
+    return splitLegacyContextPrefix(widget.node.content).chips;
   }
+
+  void _startEdit() => beginEdit(_displayContent);
 
   Future<void> _submitEdit() async {
     final cb = widget.node.role == 'assistant'
@@ -202,6 +203,8 @@ class _PassageItemState extends State<PassageItem>
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final isAssistant = widget.node.role == 'assistant';
+    final displayContent = _displayContent;
+    final contextChips = _effectiveContextChips;
     // With Show your name off, your messages keep their picture, time, and actions.
     final speaker = isAssistant
         ? widget.assistantName
@@ -214,42 +217,9 @@ class _PassageItemState extends State<PassageItem>
     final phone = isPhoneWidth(context);
     final actionBar = _buildActionBar(theme, l10n, isAssistant, phone);
 
-    final turnCtx = !isAssistant
-        ? extractTurnContextPresentation(widget.node, badges: widget.badges)
-        : null;
-    final displayText = turnCtx?.cleanProse ?? widget.node.content;
-    final mentionLabels = turnCtx?.labels ?? const <String>[];
-
     final readBody = editing
         ? _buildInlineEditor(theme, l10n, isAssistant)
         : bistreColumn([
-            if (mentionLabels.isNotEmpty)
-              BistreSpacing.only(b: 6).pad(
-                bistreWrap(
-                  [
-                    for (final label in mentionLabels)
-                      bistrePanel(
-                        theme.bgElevated.withValues(
-                          alpha: theme.isDark ? 0.85 : 0.92,
-                        ),
-                        radius: BorderRadius.circular(10),
-                        border: theme.borderHairline,
-                        padding: BistreSpacing.steb(7, 3, 7, 3),
-                        child: bistreRow([
-                          BistreUiIcon.document.glyph(11, theme.accentBrass),
-                          InkText.caption(
-                            label,
-                            color: theme.inkSecondary,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ], spacing: 4),
-                      ),
-                  ],
-                  spacing: 6,
-                  runSpacing: 4,
-                ),
-              ),
             if (widget.renderTurn case final rt?
                 when isAssistant && rt.hasSteps)
               UnifiedThinkingToolDrawer(
@@ -267,18 +237,29 @@ class _PassageItemState extends State<PassageItem>
                 onOpenAttachment: widget.onOpenAttachment,
                 attachmentPathResolver: widget.attachmentPath,
               ),
+            if (!isAssistant && contextChips.isNotEmpty)
+              BistreSpacing.only(b: 6).pad(
+                bistreWrap(
+                  [
+                    for (final chip in contextChips)
+                      _buildContextChip(theme, chip),
+                  ],
+                  spacing: BistreSpacing.s8,
+                  runSpacing: BistreSpacing.s4,
+                ),
+              ),
             if (!isAssistant && !widget.prefs.renderUserMarkdown)
               _collapsedIfLong(
-                buildHighlightedPlainText(context, displayText),
+                buildHighlightedPlainText(context, displayContent),
                 l10n,
                 isAssistant,
               )
-            else if (!isAssistant || displayText.trim().isNotEmpty)
+            else if (!isAssistant || displayContent.trim().isNotEmpty)
               _collapsedIfLong(
                 MarkdownFolioView(
                   onSaveCode: _handleSaveCode,
                   onOpenLink: widget.onOpenLink,
-                  markdown: displayText,
+                  markdown: displayContent,
                   onCopyCode: widget.onCopyCode,
                   renderMath: widget.prefs.renderMathFormulas,
                   foldCodeBlocks: widget.prefs.autoCollapseCodeBlocks,
@@ -443,6 +424,35 @@ class _PassageItemState extends State<PassageItem>
                 child: inner,
               )
             : inner,
+      ),
+    );
+  }
+
+  Widget _buildContextChip(BistreThemeData theme, EngineContextChip chip) {
+    final icon = switch (chip.kind) {
+      'file' => BistreUiIcon.document,
+      'diff' => BistreUiIcon.code,
+      'memory' => BistreUiIcon.bookOpen,
+      'thread' => BistreUiIcon.chat,
+      'mcp' => BistreUiIcon.server,
+      _ => BistreUiIcon.document,
+    };
+    return Semantics(
+      label: chip.displayLabel,
+      child: bistrePanel(
+        theme.bgElevated,
+        radius: BistreRadius.chip,
+        border: theme.borderHairline,
+        padding: BistreSpacing.xy(7, 3),
+        child: bistreRow([
+          icon.glyph(11, theme.accentBrass),
+          InkText.caption(
+            chip.displayLabel,
+            color: theme.inkSecondary,
+            singleLine: true,
+            textDirection: TextDirection.ltr,
+          ),
+        ], spacing: 4),
       ),
     );
   }

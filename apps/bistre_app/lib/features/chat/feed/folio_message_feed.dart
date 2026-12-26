@@ -16,8 +16,7 @@ import '../../shell/controller/folio_controller.dart';
 import '../../shell/screen/folio_shell_overlays.dart' show ListenableSelector;
 import '../../subagents/subagent_overlay_coordinator.dart'
     show SubagentActionsScope;
-import '../composer/composer_context_mentions.dart'
-    show extractTurnContextPresentation;
+import '../composer/composer_context_mentions.dart';
 import '../markdown/code_wrap_scope.dart';
 import '../overlays/floating_voice_pill.dart';
 import '../overlays/message_nav_rail.dart';
@@ -761,16 +760,26 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     final node = row.nodeId != null ? nodesById[row.nodeId!] : null;
     if (node == null) return const SizedBox.shrink();
     if (row.kind == 'compaction_summary') {
-      return col(CompactionSummaryCard(node: node, ctrl: ctrl));
+      return col(CompactionSummaryCard(node: node));
     }
     if (row.kind == 'goal_check_note') return col(const GoalCheckNote());
     if (row.kind == 'background_task_wakeup') {
       return col(BackgroundTaskWakeupNote(node: node));
     }
     final id = node.id,
-        text = node.content,
         idle = !ctrl.isStreaming,
         isAst = row.kind == 'assistant_turn' || node.role == 'assistant',
+        legacySplit = !isAst
+            ? splitLegacyContextPrefix(node.content)
+            : (chips: const <EngineContextChip>[], cleanText: node.content),
+        text = legacySplit.cleanText,
+        contextChips = !isAst
+            ? (row.contextChips.isNotEmpty
+                  ? row.contextChips
+                  : (node.contextChips.isNotEmpty
+                        ? node.contextChips
+                        : legacySplit.chips))
+            : const <EngineContextChip>[],
         astIdle = isAst && idle,
         hasBody = text.trim().isNotEmpty,
         branchInfo = ctrl.branchInfoFor(node),
@@ -779,9 +788,6 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     VoidCallback? when(bool c, Future<void> Function() fn) =>
         c ? () => unawaited(fn()) : null;
     VoidCallback? whenIdle(Future<void> Function() fn) => when(idle, fn);
-    final cleanText = isAst
-        ? text
-        : extractTurnContextPresentation(node, badges: row.badges).cleanProse;
     return col(
       bistreColumn([
         if (isPinnedStart)
@@ -796,7 +802,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
               SearchHighlightScope.maybeWrap(spec: spec, child: child!),
           child: PassageItem(
             node: node,
-            badges: row.badges,
+            contextChips: contextChips,
             onOpenAttachment: ctrl.openSentAttachment,
             attachmentPath: ctrl.sentAttachmentPath,
             userName: ctrl.settings.userDisplayName.trim(),
@@ -811,10 +817,10 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             reduceMotionOverride: ctrl.reduceMotionOverride,
             // No hover on touch: the newest turns show their actions.
             showActionsAtRest: isTouchPlatform && index + 2 >= itemCount,
-            onCopy: () => unawaited(ctrl.copyText(cleanText)),
+            onCopy: () => unawaited(ctrl.copyText(text)),
             onCopyPlain: when(
               hasBody,
-              () => ctrl.copyText(markdownToPlainText(cleanText)),
+              () => ctrl.copyText(markdownToPlainText(text)),
             ),
             onBranchNewChat: whenIdle(() => ctrl.branchIntoNewChat(id)),
             onSaveAsSkill: when(
@@ -824,7 +830,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             onCopyCode: ctrl.copyCode,
             onSaveCode: (c, l) =>
                 ctrl.saveCodeBlock(c, l, saveTitle: saveTitle),
-            onReply: () => widget.onReplyToPassage(cleanText),
+            onReply: () => widget.onReplyToPassage(text),
             onQuoteThinking: widget.onReplyToPassage,
             onToggleContextPin: whenIdle(() => ctrl.toggleContextStartPin(id)),
             isPinnedReply: ctrl.isNodePinned(id),

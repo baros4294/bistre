@@ -3,6 +3,7 @@ import 'package:bistre_app/design/controls/bistre_interactive.dart';
 import 'package:bistre_app/design/overlays/overlay_focus_trap.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/overlays/message_nav_rail.dart';
 import 'package:bistre_app/features/chat/overlays/session_tree_overlay.dart';
@@ -339,7 +340,7 @@ void registerSlashDispatchAndForkTests() {
     (t) async {
       final gw = seedTripGateway()
         ..on<List<EngineSkillIndex>>(
-          'listAppSkills',
+          'discoverSkills',
           (_) => const <EngineSkillIndex>[
             EngineSkillIndex(
               name: 'release-notes',
@@ -380,6 +381,7 @@ void registerSlashDispatchAndForkTests() {
 
         final loadCall = gw.callsTo('loadSkillBody').single;
         expect(loadCall.arg(0), '/data/skills/release-notes/SKILL.md');
+        expect(loadCall.named['threadId'], s.controller.activeThread?.id);
         expect(
           t.widget<EditableText>(_composerEditable()).controller.text,
           'Write concise release notes.\n',
@@ -401,11 +403,6 @@ void registerSlashDispatchAndForkTests() {
               description: 'Workspace review',
               path: '/ws/skills/review/SKILL.md',
             ),
-          ],
-        )
-        ..on<List<EngineSkillIndex>>(
-          'listAppSkills',
-          (_) => const <EngineSkillIndex>[
             EngineSkillIndex(
               name: 'review',
               description: 'App review',
@@ -449,7 +446,6 @@ void registerSlashDispatchAndForkTests() {
       await openChatShell(t, gw, layout: ShellLayout.desktop, (s) async {
         await s.controller.setWorkspaceRootPath('/ws');
         await s.controller.refreshMemorySkillsAndCron();
-        await s.controller.ensureLibraryLoaded();
 
         await t.tap(_composerEditable());
         await t.enterText(_composerEditable(), '/');
@@ -485,6 +481,50 @@ void registerSlashDispatchAndForkTests() {
           t.widget<EditableText>(_composerEditable()).controller.text,
           'Workspace review body\n',
         );
+      });
+    },
+  );
+
+  testWidgets(
+    'failed or empty skill load preserves composer draft and shows inline notice',
+    (t) async {
+      final gw = seedTripGateway()
+        ..on<List<EngineSkillIndex>>(
+          'discoverSkills',
+          (_) => const <EngineSkillIndex>[
+            EngineSkillIndex(
+              name: 'missing-skill',
+              description: 'Deleted from disk',
+              path: '/data/skills/missing-skill/SKILL.md',
+            ),
+          ],
+        )
+        ..on<String>(
+          'loadSkillBody',
+          (_) => throw StateError('diag.storage.not_found: skill_not_found'),
+        );
+      await openChatShell(t, gw, layout: ShellLayout.desktop, (s) async {
+        await t.tap(_composerEditable());
+        await t.enterText(_composerEditable(), '/');
+        await pumpFrames(t, 4);
+
+        final sendBtn = find.byWidgetPredicate(
+          (w) =>
+              w is BistreInteractive &&
+              w.semanticsLabel == s.t(L10nKey.shellComposerSend),
+        );
+        await t.enterText(_composerEditable(), '/missing-skill');
+        await t.pump();
+        await t.tap(sendBtn);
+        await pumpFrames(t, 4);
+
+        expect(
+          t.widget<EditableText>(_composerEditable()).controller.text,
+          '/missing-skill',
+        );
+        expect(s.controller.lastDiagnosticKey, 'diag.storage.not_found');
+        expect(find.byType(ComposerNotice), findsOneWidget);
+        expect(gw.callsTo('sendAndStreamReply'), isEmpty);
       });
     },
   );

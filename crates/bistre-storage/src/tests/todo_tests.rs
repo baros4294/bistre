@@ -140,3 +140,108 @@ fn todo_rejects_cross_thread_anchor() -> TestResult {
     assert_eq!(err.key, DiagnosticKey::StorageParentThreadMismatch);
     Ok(())
 }
+
+#[test]
+fn list_todos_for_branch_short_circuits_unanchored_and_matches_branch_ids() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("todo_short.sqlite"))?;
+    let thread = storage.create_thread(None, "Short", ThreadMode::Act, None, None)?;
+    let n1 = storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "hi".to_owned(),
+        None,
+    )?;
+    let n2 = storage.append_node(
+        thread.id.clone(),
+        Some(n1.id.clone()),
+        NodeRole::Assistant,
+        "reply".to_owned(),
+        None,
+    )?;
+
+    // Empty todo list returns empty without error even for missing head.
+    assert_eq!(
+        storage.list_todos_for_branch(&thread.id, Some("nonexistent"))?,
+        Vec::new()
+    );
+
+    // Unanchored todos return immediately without requiring a valid head node.
+    let global = storage.create_todo(CreateTodoInput {
+        thread_id: thread.id.clone(),
+        title: "Global".into(),
+        ..Default::default()
+    })?;
+    let resolved = storage.list_todos_for_branch(&thread.id, Some("nonexistent"))?;
+    assert_eq!(resolved.len(), 1);
+    assert_eq!(
+        resolved.first().map(|t| t.id.as_str()),
+        Some(global.id.as_str())
+    );
+
+    // list_branch_node_ids matches list_branch node IDs.
+    let branch_ids = storage.list_branch_node_ids(&thread.id, &n2.id)?;
+    assert_eq!(branch_ids.len(), 2);
+    assert!(branch_ids.contains(&n1.id));
+    assert!(branch_ids.contains(&n2.id));
+    Ok(())
+}
+
+#[test]
+fn todo_mutations_scoped_by_thread() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("todo_scope.sqlite"))?;
+    let t_a = storage.create_thread(None, "Thread A", ThreadMode::Act, None, None)?;
+    let t_b = storage.create_thread(None, "Thread B", ThreadMode::Act, None, None)?;
+    let n_a = storage.append_node(t_a.id.clone(), None, NodeRole::User, "a".into(), None)?;
+    let n_b = storage.append_node(t_b.id.clone(), None, NodeRole::User, "b".into(), None)?;
+
+    let item = storage.create_todo(CreateTodoInput {
+        thread_id: t_a.id.clone(),
+        title: "Thread A item".into(),
+        details: "original".into(),
+        created_at_node_id: Some(n_a.id.clone()),
+        ..Default::default()
+    })?;
+
+    let foreign_update = storage.update_todo_for_thread(
+        &t_b.id,
+        item.id.clone(),
+        UpdateTodoPatch {
+            title: Some("Mutated from B".into()),
+            status: Some(TodoStatus::Completed),
+            completed_at_node_id: Some(Some(n_b.id)),
+            ..Default::default()
+        },
+    );
+    assert_eq!(
+        foreign_update.err().map(|e| e.key),
+        Some(DiagnosticKey::StorageNotFound)
+    );
+    assert!(!storage.delete_todo_for_thread(&t_b.id, item.id.clone())?);
+    assert!(!storage.delete_todo_for_thread(&t_b.id, "missing-id".into())?);
+
+    let intact = storage
+        .get_todo(&item.id)?
+        .ok_or("thread A todo must remain intact")?;
+    assert_eq!(intact.title, "Thread A item");
+    assert_eq!(intact.status, TodoStatus::Pending);
+    assert!(intact.completed_at_node_id.is_none());
+
+    let updated = storage.update_todo_for_thread(
+        &t_a.id,
+        item.id.clone(),
+        UpdateTodoPatch {
+            title: Some("Updated in A".into()),
+            status: Some(TodoStatus::Completed),
+            completed_at_node_id: Some(Some(n_a.id)),
+            ..Default::default()
+        },
+    )?;
+    assert_eq!(updated.title, "Updated in A");
+    assert_eq!(updated.status, TodoStatus::Completed);
+    assert!(storage.delete_todo_for_thread(&t_a.id, item.id.clone())?);
+    assert!(storage.get_todo(&item.id)?.is_none());
+    Ok(())
+}

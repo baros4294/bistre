@@ -102,6 +102,7 @@ pub(crate) use context::history_helpers as compaction;
 pub use context::token_estimate::count_tokens as bench_count_tokens;
 pub use context::token_estimate::is_initialized as tokenizer_is_initialized;
 pub use context_breakdown::ContextBreakdown;
+pub use context_prune::PruneThreadContextResult;
 pub use engine::engine_queries::{
     CheckpointMetadata, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry,
 };
@@ -217,6 +218,8 @@ pub struct InProcessEngine {
     tray_config_changed: Arc<Notify>,
     /// Bounded TTL cache for draft-invariant composer context breakdowns.
     breakdown_cache: context_breakdown::InvariantBreakdownCache,
+    /// Bounded TTL/LRU cache for exact pre-send provider token counts.
+    exact_token_cache: bistre_protocol::token_count_wire::ExactTokenCountCache,
     /// Optional deterministic replay seams (`None` in production builds).
     replay: run_machine::replay::ReplayConfig,
 }
@@ -359,6 +362,7 @@ impl InProcessEngine {
             bg_tasks,
             tray_config_changed: Arc::new(Notify::new()),
             breakdown_cache: context_breakdown::InvariantBreakdownCache::default(),
+            exact_token_cache: bistre_protocol::token_count_wire::ExactTokenCountCache::default(),
             replay,
         }))
     }

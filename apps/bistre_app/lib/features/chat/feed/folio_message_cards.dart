@@ -55,16 +55,11 @@ Widget buildPinnedContextBanner(BuildContext context, VoidCallback onClear) {
   );
 }
 
-/// Read-only summary standing in for earlier compacted messages.
+/// A read-only summary standing in for earlier messages in the conversation history.
 class CompactionSummaryCard extends StatelessWidget {
-  const CompactionSummaryCard({
-    super.key,
-    required this.node,
-    required this.ctrl,
-  });
+  const CompactionSummaryCard({super.key, required this.node});
 
   final EngineNode node;
-  final FolioController ctrl;
 
   @override
   Widget build(BuildContext context) {
@@ -86,7 +81,7 @@ class CompactionSummaryCard extends StatelessWidget {
   }
 }
 
-/// Shared keep-alive inline-edit state for message and compaction summary cards.
+/// Shared keep-alive inline-edit state for message cards.
 mixin InlineEditCardMixin<T extends StatefulWidget>
     on State<T>, AutomaticKeepAliveClientMixin<T> {
   final TextEditingController editCtrl = TextEditingController();

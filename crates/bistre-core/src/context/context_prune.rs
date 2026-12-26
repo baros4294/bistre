@@ -7,13 +7,30 @@
 //!   subtask summary plus engine-enforced provenance pointers (0 extra LLM calls, 1-tap undo).
 
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 
 use bistre_protocol::{BistreResult, NodeRecord, NodeRole, ThreadMode, ToolRiskTier, TrustPreset};
 use bistre_storage::StorageHandle;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::agent_tools::{ActiveToolCatalog, ToolPermission};
+use crate::compaction;
 use crate::tools::ToolExecutionOutput;
+
+/// Result of a single-shot [`prune_thread_context`] recovery pass.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PruneThreadContextResult {
+    pub pruned: bool,
+    pub tokens_before: u64,
+    pub tokens_after: u64,
+    pub target_tokens: u64,
+    pub masked_tool_count: u32,
+    pub excluded_node_count: u32,
+    pub reached_target: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handoff_summary: Option<String>,
+}
 
 /// Tool name exposed conditionally once context fill reaches [`CONTEXT_PRUNE_OFFER_PERCENT`].
 pub(crate) const CONTEXT_PRUNE: &str = "context_prune";
@@ -237,13 +254,17 @@ fn prune_output(ok: bool, summary: String, output_text: String) -> ToolExecution
     )
 }
 
+/// Returns the starting index of the protected tail containing the most recent `keep_recent_turns`
+/// user turns. All nodes at or after this index are left untouched during single-shot pruning.
 fn protected_tail_start(history: &[NodeRecord], keep_recent_turns: u32) -> usize {
-    let keep = usize::try_from(keep_recent_turns).unwrap_or(4).max(1);
-    let mut user_turns = 0usize;
+    if keep_recent_turns == 0 {
+        return history.len();
+    }
+    let mut seen = 0_u32;
     for (idx, node) in history.iter().enumerate().rev() {
         if node.role == NodeRole::User {
-            user_turns += 1;
-            if user_turns >= keep {
+            seen = seen.saturating_add(1);
+            if seen >= keep_recent_turns {
                 return idx;
             }
         }
@@ -251,90 +272,267 @@ fn protected_tail_start(history: &[NodeRecord], keep_recent_turns: u32) -> usize
     0
 }
 
-fn effective_history_tokens(
-    history: &[NodeRecord],
-    masked_tools: &[String],
-    excluded: &HashSet<String>,
+fn resolve_target_tokens(
+    tokens_before: u64,
+    limit_tokens: Option<u64>,
+    reserve_tokens: u64,
+    explicit_target: Option<u64>,
 ) -> u64 {
-    let filtered: Vec<NodeRecord> = history
-        .iter()
-        .filter(|n| !excluded.contains(&n.id))
-        .cloned()
-        .collect();
-    let masked = apply_masked_tools(filtered, masked_tools, true);
-    crate::compaction::estimate_branch_tokens_for_model("", &masked, None)
+    if let Some(target) = explicit_target {
+        return target;
+    }
+    if let Some(limit) = limit_tokens {
+        let window_target = limit.saturating_sub(reserve_tokens).max(1);
+        if window_target < tokens_before {
+            return window_target;
+        }
+    }
+    tokens_before.saturating_mul(70).saturating_div(100).max(1)
 }
 
-/// Reversibly masks older tool outputs and excludes older turns on `thread_id`
-/// until estimated tokens drop below `target_tokens`, keeping the most recent
-/// `keep_recent_turns` turns intact and preserving 100% of SQLite DAG history.
-pub(crate) fn prune_thread_context(
+fn mask_older_tool_outputs(
     storage: &StorageHandle,
     thread_id: &str,
-    keep_recent_turns: u32,
-    model_context_window: Option<u64>,
-) -> BistreResult<bistre_protocol::PruneThreadResult> {
-    let thread = storage.get_thread(thread_id)?.ok_or_else(|| {
-        bistre_protocol::BistreError::new(bistre_protocol::DiagnosticKey::StorageNotFound)
-    })?;
-    let Some(head_id) = thread.active_head_node_id.as_deref() else {
-        return Ok(bistre_protocol::PruneThreadResult::default());
-    };
-    let history = storage.list_branch(thread_id, head_id)?;
+    eligible: &[NodeRecord],
+    model_ref: Option<&str>,
+    target_tokens: u64,
+    estimated: &mut u64,
+) -> BistreResult<u32> {
     let mut masked_tools = load_masked_tools(storage, thread_id)?;
-    let mut excluded: HashSet<String> = crate::context_exclusion::load(storage, thread_id)?
-        .into_iter()
-        .collect();
-    let tokens_before = effective_history_tokens(&history, &masked_tools, &excluded);
-    let target_tokens = model_context_window.filter(|&w| w > 0).map_or_else(
-        || tokens_before.saturating_mul(70) / 100,
-        |w| w.saturating_mul(70) / 100,
-    );
-    let mut tokens_after = tokens_before;
-    let cutoff = protected_tail_start(&history, keep_recent_turns);
-    let mut masked_count = 0u32;
-    let mut excluded_count = 0u32;
     let mut masked_dirty = false;
+    let mut masked_count = 0_u32;
 
-    for node in history.iter().take(cutoff) {
-        if tokens_after <= target_tokens {
+    for node in eligible {
+        if *estimated <= target_tokens {
             break;
         }
-        if node.role == NodeRole::Tool
-            && !masked_tools.iter().any(|id| id == &node.id)
-            && masked_tools.len() < MAX_MASKED_TOOLS
+        if node.role != NodeRole::Tool || masked_tools.iter().any(|id| id == &node.id) {
+            continue;
+        }
+        let before_tok = compaction::estimate_node_tokens_for_model(node, model_ref);
+        let placeholder_tok = compaction::estimate_tokens_for_model(
+            &format!("[tool output masked; node {}]", node.id),
+            model_ref,
+        );
+        if before_tok <= placeholder_tok {
+            continue;
+        }
+        if mask_single_node(
+            storage,
+            thread_id,
+            &node.id,
+            Some(NodeRole::Tool),
+            &mut masked_tools,
+            &mut masked_dirty,
+        )
+        .is_ok()
         {
-            masked_tools.push(node.id.clone());
-            masked_dirty = true;
+            *estimated = estimated.saturating_sub(before_tok.saturating_sub(placeholder_tok));
             masked_count = masked_count.saturating_add(1);
-            tokens_after = effective_history_tokens(&history, &masked_tools, &excluded);
         }
     }
     if masked_dirty {
         save_masked_tools(storage, thread_id, &masked_tools)?;
     }
+    Ok(masked_count)
+}
 
-    for node in history.iter().take(cutoff) {
-        if tokens_after <= target_tokens {
+fn exclude_older_turns(
+    storage: &StorageHandle,
+    thread_id: &str,
+    eligible: &[NodeRecord],
+    model_ref: Option<&str>,
+    target_tokens: u64,
+    estimated: &mut u64,
+) -> u32 {
+    let mut dummy_tools = Vec::new();
+    let mut dummy_dirty = false;
+    let mut excluded_count = 0_u32;
+    let mut idx = 0;
+
+    while idx < eligible.len() && *estimated > target_tokens {
+        let Some(node) = eligible.get(idx) else {
             break;
+        };
+        if !matches!(node.role, NodeRole::User | NodeRole::Assistant) {
+            idx += 1;
+            continue;
         }
-        if matches!(node.role, NodeRole::User | NodeRole::Assistant) && !excluded.contains(&node.id)
-        {
-            crate::context_exclusion::set(storage, thread_id, &node.id, true)?;
-            excluded.insert(node.id.clone());
-            excluded_count = excluded_count.saturating_add(1);
-            tokens_after = effective_history_tokens(&history, &masked_tools, &excluded);
+        let mut turn_end = idx + 1;
+        if node.role == NodeRole::User {
+            while let Some(next) = eligible.get(turn_end) {
+                if next.role == NodeRole::User {
+                    break;
+                }
+                turn_end += 1;
+            }
+        }
+        for turn_node in eligible.get(idx..turn_end).unwrap_or_default() {
+            let tok = compaction::estimate_node_tokens_for_model(turn_node, model_ref);
+            if matches!(turn_node.role, NodeRole::User | NodeRole::Assistant) {
+                if mask_single_node(
+                    storage,
+                    thread_id,
+                    &turn_node.id,
+                    Some(turn_node.role),
+                    &mut dummy_tools,
+                    &mut dummy_dirty,
+                )
+                .is_ok()
+                {
+                    excluded_count = excluded_count.saturating_add(1);
+                    *estimated = estimated.saturating_sub(tok);
+                }
+            } else if turn_node.role == NodeRole::Tool {
+                // Excluding an assistant node also drops its paired tool results on projection.
+                *estimated = estimated.saturating_sub(tok);
+            }
+        }
+        idx = turn_end;
+    }
+    excluded_count
+}
+
+fn build_handoff_summary(
+    storage: &StorageHandle,
+    thread_id: &str,
+    title: &str,
+    history: &[NodeRecord],
+) -> BistreResult<Option<String>> {
+    const MAX_HANDOFF_CHARS: usize = 3_600;
+    const MAX_SNIPPET_CHARS: usize = 480;
+    let mut sections: Vec<String> = Vec::new();
+    let trimmed_title = title.trim();
+    if !trimmed_title.is_empty() {
+        sections.push(format!("Continuation from: {trimmed_title}"));
+    }
+    if let Some(goal) = crate::goal::load(storage, thread_id)? {
+        let obj = goal.objective.trim();
+        if !obj.is_empty() {
+            sections.push(format!("Goal: {obj}"));
         }
     }
+    let mut recent: Vec<String> = Vec::new();
+    for node in history.iter().rev() {
+        if !matches!(node.role, NodeRole::User | NodeRole::Assistant) {
+            continue;
+        }
+        let text = node.content.trim();
+        if text.is_empty() {
+            continue;
+        }
+        let role = if node.role == NodeRole::User {
+            "User"
+        } else {
+            "Assistant"
+        };
+        let clipped: String = text.chars().take(MAX_SNIPPET_CHARS).collect();
+        let ellipsis = if text.chars().count() > MAX_SNIPPET_CHARS {
+            "..."
+        } else {
+            ""
+        };
+        recent.push(format!("{role}: {clipped}{ellipsis}"));
+        if recent.len() >= 6 {
+            break;
+        }
+    }
+    recent.reverse();
+    if recent.is_empty() {
+        return Ok(None);
+    }
+    sections.push(recent.join("\n\n"));
+    let joined = sections.join("\n\n");
+    let clipped: String = joined.chars().take(MAX_HANDOFF_CHARS).collect();
+    Ok(Some(clipped))
+}
 
-    Ok(bistre_protocol::PruneThreadResult {
-        pruned: masked_count > 0 || excluded_count > 0,
-        masked_tools: masked_count,
-        excluded_nodes: excluded_count,
+/// Reversibly prunes older tool outputs and turns on `thread_id` in one shot until estimated
+/// tokens drop to or below the target threshold, keeping the most recent `keep_recent_turns`
+/// turns intact and preserving 100% of immutable SQLite DAG history.
+pub(crate) fn prune_thread_context(
+    storage: &StorageHandle,
+    data_dir: Option<&Path>,
+    thread_id: &str,
+    keep_recent_turns: u32,
+    target_tokens: Option<u64>,
+    rates_for: &dyn Fn(&str) -> Option<crate::registry::ModelRates>,
+) -> BistreResult<PruneThreadContextResult> {
+    let thread = storage.get_thread(thread_id)?.ok_or_else(|| {
+        bistre_protocol::BistreError::new(bistre_protocol::DiagnosticKey::StorageNotFound)
+    })?;
+    let Some(leaf_id) = thread.active_head_node_id.as_deref() else {
+        return Ok(PruneThreadContextResult::default());
+    };
+    let before = crate::context_breakdown::build_invariant_breakdown(
+        storage, data_dir, thread_id, leaf_id, rates_for,
+    )?;
+    let tokens_before = before.base.total_sent();
+    let target = resolve_target_tokens(
+        tokens_before,
+        before.base.limit_tokens,
+        before.base.reserve_tokens,
+        target_tokens,
+    );
+    if target_tokens.is_some() && tokens_before <= target {
+        return Ok(PruneThreadContextResult {
+            pruned: false,
+            tokens_before,
+            tokens_after: tokens_before,
+            target_tokens: target,
+            masked_tool_count: 0,
+            excluded_node_count: 0,
+            reached_target: true,
+            handoff_summary: None,
+        });
+    }
+    let history = crate::turn_context::project_turn_history(storage, thread_id, leaf_id, true)?;
+    let protected_start = protected_tail_start(&history, keep_recent_turns);
+    let eligible = history.get(..protected_start).unwrap_or_default();
+    let model_ref = before.model.as_deref();
+    let mut estimated = tokens_before;
+
+    let masked_tool_count = mask_older_tool_outputs(
+        storage,
+        thread_id,
+        eligible,
+        model_ref,
+        target,
+        &mut estimated,
+    )?;
+    let excluded_node_count = if estimated > target {
+        exclude_older_turns(
+            storage,
+            thread_id,
+            eligible,
+            model_ref,
+            target,
+            &mut estimated,
+        )
+    } else {
+        0
+    };
+
+    let after = crate::context_breakdown::build_invariant_breakdown(
+        storage, data_dir, thread_id, leaf_id, rates_for,
+    )?;
+    let tokens_after = after.base.total_sent();
+    let pruned = tokens_after < tokens_before;
+    let reached_target = tokens_after <= target;
+    let handoff_summary = if reached_target {
+        None
+    } else {
+        build_handoff_summary(storage, thread_id, &thread.title, &history)?
+    };
+    Ok(PruneThreadContextResult {
+        pruned,
         tokens_before,
         tokens_after,
-        target_tokens,
-        below_target: tokens_after <= target_tokens,
+        target_tokens: target,
+        masked_tool_count,
+        excluded_node_count,
+        reached_target,
+        handoff_summary,
     })
 }
 
@@ -484,59 +682,159 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn prune_thread_context_masks_tools_preserves_pairing_and_stops_at_budget()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let dir = tempfile::tempdir()?;
-        let storage = StorageHandle::open(dir.path().join("prune_single_shot.sqlite"))?;
-        let thread = storage.create_thread(None, "prune", ThreadMode::Act, None, None)?;
-        let u1 = storage.append_node(thread.id.clone(), None, NodeRole::User, "u1".into(), None)?;
-        let a1 = storage.append_node(
-            thread.id.clone(),
-            Some(u1.id.clone()),
-            NodeRole::Assistant,
-            "a1".into(),
+    fn append_tool_turn(
+        storage: &StorageHandle,
+        tid: &str,
+        parent: Option<String>,
+        idx: u32,
+        tool_repeat: usize,
+    ) -> Result<(NodeRecord, NodeRecord), Box<dyn std::error::Error>> {
+        let u = storage.append_node(
+            tid.to_owned(),
+            parent,
+            NodeRole::User,
+            format!("Inspect file {idx}"),
             None,
         )?;
-        let t1 = storage.append_node(
-            thread.id.clone(),
-            Some(a1.id.clone()),
-            NodeRole::Tool,
-            "x".repeat(4000),
+        let call_id = format!("call-{idx}");
+        let a = storage.append_node(
+            tid.to_owned(),
+            Some(u.id),
+            NodeRole::Assistant,
+            String::new(),
             Some(
                 json!({
-                    "tool_result": { "call_id": "c1", "name": "read", "is_error": false }
+                    "tool_calls": [{ "call_id": call_id, "name": "read", "arguments_json": "{}" }]
                 })
                 .to_string(),
             ),
         )?;
+        let tool = storage.append_node(
+            tid.to_owned(),
+            Some(a.id),
+            NodeRole::Tool,
+            format!("chunk-{idx} ").repeat(tool_repeat),
+            Some(
+                json!({
+                    "tool_result": { "call_id": call_id, "name": "read", "is_error": false }
+                })
+                .to_string(),
+            ),
+        )?;
+        let reply = storage.append_node(
+            tid.to_owned(),
+            Some(tool.id.clone()),
+            NodeRole::Assistant,
+            format!("Finished turn {idx}"),
+            None,
+        )?;
+        Ok((tool, reply))
+    }
+
+    #[test]
+    fn single_shot_prune_preserves_tool_pairing_and_stops_at_target_budget()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let storage = StorageHandle::open(dir.path().join("prune_budget.sqlite"))?;
+        let thread = storage.create_thread(None, "Long chat", ThreadMode::Act, None, None)?;
+        let (tool1, r1) = append_tool_turn(&storage, &thread.id, None, 1, 250)?;
+        let (tool2, r2) = append_tool_turn(&storage, &thread.id, Some(r1.id), 2, 250)?;
+        let (tool3, r3) = append_tool_turn(&storage, &thread.id, Some(r2.id), 3, 250)?;
+
+        let before = crate::context_breakdown::branch_context_breakdown(
+            &storage,
+            None,
+            &thread.id,
+            &r3.id,
+            "",
+            &|_| None,
+        )?;
+        // Target budget allows masking only tool1 (not tool2), keeping turn 3 intact.
+        let target = before.total_sent().saturating_sub(200);
+        let res = prune_thread_context(&storage, None, &thread.id, 1, Some(target), &|_| None)?;
+
+        assert!(res.pruned);
+        assert!(res.reached_target);
+        assert!(res.tokens_after <= target);
+        assert_eq!(res.masked_tool_count, 1);
+        assert_eq!(res.excluded_node_count, 0);
+        assert_eq!(res.handoff_summary, None);
+
+        let masked = load_masked_tools(&storage, &thread.id)?;
+        assert_eq!(masked, vec![tool1.id.clone()]);
+        assert!(!masked.contains(&tool2.id));
+        assert!(!masked.contains(&tool3.id));
+
+        // Immutable SQLite DAG history stays 100% intact.
+        let raw_tool1 = storage
+            .get_node(&thread.id, &tool1.id)?
+            .ok_or("raw tool1")?;
+        assert!(raw_tool1.content.starts_with("chunk-1 "));
+
+        // Projected history preserves tool_result call_id/name/is_error pairing.
+        let projected =
+            crate::turn_context::project_turn_history(&storage, &thread.id, &r3.id, true)?;
+        let proj_tool1 = projected
+            .iter()
+            .find(|n| n.id == tool1.id)
+            .ok_or("projected tool1")?;
+        let meta =
+            crate::replay_policy::parse_turn_wire_meta(proj_tool1.provider_meta_json.as_deref());
+        let tr = meta.tool_result.ok_or("tool_result preserved")?;
+        assert_eq!(tr.call_id, "call-1");
+        assert_eq!(tr.name, "read");
+        assert!(!tr.is_error);
+        Ok(())
+    }
+
+    #[test]
+    fn single_shot_prune_excludes_older_turns_and_returns_handoff_when_over_budget()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let storage = StorageHandle::open(dir.path().join("prune_handoff.sqlite"))?;
+        let thread = storage.create_thread(None, "Deep dive", ThreadMode::Act, None, None)?;
+        let u1 = storage.append_node(
+            thread.id.clone(),
+            None,
+            NodeRole::User,
+            "older context ".repeat(180),
+            None,
+        )?;
+        let a1 = storage.append_node(
+            thread.id.clone(),
+            Some(u1.id.clone()),
+            NodeRole::Assistant,
+            "older answer ".repeat(180),
+            None,
+        )?;
         let u2 = storage.append_node(
             thread.id.clone(),
-            Some(t1.id.clone()),
+            Some(a1.id.clone()),
             NodeRole::User,
-            "recent prompt".into(),
+            "recent question ".repeat(120),
             None,
         )?;
         let _a2 = storage.append_node(
             thread.id.clone(),
             Some(u2.id),
             NodeRole::Assistant,
-            "recent reply".into(),
+            "recent answer ".repeat(120),
             None,
         )?;
 
-        let res = prune_thread_context(&storage, &thread.id, 1, Some(300))?;
-        assert!(res.pruned);
-        assert_eq!(res.masked_tools, 1);
-        assert!(res.tokens_after < res.tokens_before);
-        assert!(res.below_target);
+        // Impossibly tight budget forces turn exclusion AND handoff summary fallback.
+        let res = prune_thread_context(&storage, None, &thread.id, 1, Some(10), &|_| None)?;
 
-        let nodes = storage.list_nodes(&thread.id)?;
-        let masked = apply_masked_tools(nodes, &load_masked_tools(&storage, &thread.id)?, true);
-        let t1_after = masked.iter().find(|n| n.id == t1.id).ok_or("t1")?;
-        let meta =
-            crate::replay_policy::parse_turn_wire_meta(t1_after.provider_meta_json.as_deref());
-        assert_eq!(meta.tool_result.map(|r| r.call_id).as_deref(), Some("c1"));
+        assert!(res.pruned);
+        assert!(!res.reached_target);
+        assert!(res.tokens_after < res.tokens_before);
+        assert_eq!(res.excluded_node_count, 2);
+        let excluded = crate::context_exclusion::load(&storage, &thread.id)?;
+        assert!(excluded.contains(&u1.id));
+        assert!(excluded.contains(&a1.id));
+        let summary = res.handoff_summary.ok_or("handoff summary")?;
+        assert!(summary.contains("Deep dive"));
+        assert!(summary.contains("recent question"));
         Ok(())
     }
 }

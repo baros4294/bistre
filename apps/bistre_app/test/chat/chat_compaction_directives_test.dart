@@ -101,7 +101,7 @@ Future<FolioController> _bootTestController(
 }
 
 void main() {
-  testWidgets('/btw, retired /goal, goal-check note, and Turn details', (
+  testWidgets('/btw, goal-check note, Turn details, and retired /goal', (
     t,
   ) async {
     final gw = seedTripGateway(

@@ -1,24 +1,104 @@
 use std::collections::HashSet;
 
 use crate::{
-    AppSettings, MoneyMicros, SettingId, SettingMutation, SettingValue, TrustPreset, UiPrefsRecord,
-    apply_setting_mutation_in_memory, normalize_theme_id, parse_slash_setting, project_settings,
+    AppSettings, ControlSpec, MoneyMicros, SettingId, SettingMutation, SettingValue, TrustPreset,
+    UiPrefsRecord, apply_setting_mutation_in_memory, normalize_theme_id, parse_slash_setting,
+    project_settings,
 };
 
 #[test]
 fn projection_covers_every_setting_id_uniquely() {
     let proj = project_settings(&AppSettings::default(), &UiPrefsRecord::default());
     let mut seen = HashSet::new();
+    let mut anchors = HashSet::new();
     for section in &proj.sections {
         assert_ne!(section.id, "");
         assert_ne!(section.title_key, "");
         for row in &section.rows {
             assert!(seen.insert(row.id), "duplicate setting id: {:?}", row.id);
+            assert!(
+                anchors.insert(row.anchor_key.clone()),
+                "duplicate anchor key: {}",
+                row.anchor_key
+            );
             assert_ne!(row.anchor_key, "");
             assert_ne!(row.label_key, "");
         }
     }
     assert_eq!(seen.len(), SettingId::ALL.len());
+}
+
+#[test]
+fn projection_splits_subpage_sections_cleanly() -> Result<(), Box<dyn std::error::Error>> {
+    let proj = project_settings(&AppSettings::default(), &UiPrefsRecord::default());
+    let sec = |id: &str| {
+        proj.sections
+            .iter()
+            .find(|s| s.id == id)
+            .ok_or_else(|| format!("missing section {id}"))
+    };
+    let updates = sec("data.updates")?;
+    assert!(
+        !updates
+            .rows
+            .iter()
+            .any(|r| r.id == SettingId::ResetUserSettings)
+    );
+    let storage = sec("data.storage")?;
+    assert_eq!(
+        storage.rows.iter().map(|r| r.id).collect::<Vec<_>>(),
+        vec![SettingId::ResetUserSettings]
+    );
+    let workspace = sec("agent.workspace")?;
+    assert_eq!(
+        workspace.rows.iter().map(|r| r.id).collect::<Vec<_>>(),
+        vec![SettingId::PersistentMode]
+    );
+    let sleep = sec("agent.sleep")?;
+    assert!(!sleep.rows.iter().any(|r| r.id == SettingId::PersistentMode));
+    assert!(
+        sleep
+            .rows
+            .iter()
+            .any(|r| r.id == SettingId::DaemonKeepAliveWhenActive)
+    );
+    let budget = sec("trust.budget")?;
+    assert_eq!(
+        budget.rows.iter().map(|r| r.id).collect::<Vec<_>>(),
+        vec![
+            SettingId::WalletUnlimited,
+            SettingId::WalletDailyCeilingMicros
+        ]
+    );
+    let prices = sec("trust.prices")?;
+    assert_eq!(
+        prices.rows.iter().map(|r| r.id).collect::<Vec<_>>(),
+        vec![SettingId::PricingAutoRefresh]
+    );
+    Ok(())
+}
+
+#[test]
+fn theme_choices_cover_all_normalized_ids() -> Result<(), Box<dyn std::error::Error>> {
+    let expected = ["system", "day", "deep_sepia", "night", "pure_black"];
+    for raw in expected {
+        let mut s = AppSettings::default();
+        raw.clone_into(&mut s.theme);
+        let proj = project_settings(&s, &UiPrefsRecord::default());
+        let theme_row = proj
+            .sections
+            .iter()
+            .flat_map(|sec| sec.rows.iter())
+            .find(|r| r.id == SettingId::Theme)
+            .ok_or("missing Theme row")?;
+        let ControlSpec::SegmentedChoice { value, choices, .. } = &theme_row.control else {
+            return Err("Theme row must be SegmentedChoice".into());
+        };
+        assert_eq!(value, normalize_theme_id(raw));
+        let values: Vec<&str> = choices.iter().map(|c| c.value.as_str()).collect();
+        assert_eq!(values, expected);
+    }
+    Ok(())
 }
 
 #[test]
@@ -194,5 +274,47 @@ fn slash_verbs_match_ui_mutations_identically() -> Result<(), Box<dyn std::error
     assert_eq!(s_slash.trust_preset, TrustPreset::GuidedCraft);
     assert!(parse_slash_setting("/compact keep auth notes").is_none());
     assert!(parse_slash_setting("/goal ship feature").is_none());
+    Ok(())
+}
+
+#[test]
+fn reasoning_effort_uses_localized_keys_and_locale_keeps_autonyms()
+-> Result<(), Box<dyn std::error::Error>> {
+    let proj = project_settings(&AppSettings::default(), &UiPrefsRecord::default());
+    let find_choices = |id: SettingId| {
+        proj.sections
+            .iter()
+            .flat_map(|s| s.rows.iter())
+            .find(|r| r.id == id)
+            .and_then(|r| match &r.control {
+                ControlSpec::SegmentedChoice { choices, .. } => Some(choices.as_slice()),
+                _ => None,
+            })
+    };
+
+    let effort_choices = find_choices(SettingId::ReasoningEffort).ok_or("effort row")?;
+    assert_eq!(effort_choices.len(), 8);
+    for c in effort_choices {
+        assert!(
+            c.literal_label.is_none(),
+            "effort choice `{}` must use localized label_key",
+            c.value
+        );
+        assert!(
+            c.label_key.starts_with("chat.effort"),
+            "unexpected effort label_key: {}",
+            c.label_key
+        );
+    }
+
+    let locale_choices = find_choices(SettingId::Locale).ok_or("locale row")?;
+    let autonyms: Vec<Option<&str>> = locale_choices
+        .iter()
+        .map(|c| c.literal_label.as_deref())
+        .collect();
+    assert_eq!(
+        autonyms,
+        vec![Some("English"), Some("Tiếng Việt"), Some("العربية")]
+    );
     Ok(())
 }

@@ -13,7 +13,13 @@ import 'thread_store.dart' show ThreadStore;
 
 export 'folio_provider_configs.dart';
 
-enum SidebarTab { assistant, chat, pinned }
+enum SidebarTab {
+  chat,
+  pinned;
+
+  static SidebarTab fromStorage(Object? raw) =>
+      raw == 'pinned' ? SidebarTab.pinned : SidebarTab.chat;
+}
 
 /// Active tab inside the unified right-side Workbench dock.
 enum WorkbenchTab { work, files }
@@ -154,14 +160,23 @@ const Map<String, String> kImageMimeExt = <String, String>{
   'image/gif': 'gif',
 };
 
-/// Most workspace entries the `@` menu lists.
-const int kMaxWorkspaceEntries = 12;
+/// Most workspace entries the `@` menu indexes across mounted roots and subdirectories.
+const int kMaxWorkspaceEntries = 200;
 
 /// Longest tool output a timeline row keeps; the full output stays in the chat history.
 const int kMaxToolActivityOutputChars = 16 * 1024;
 
+/// Longest tool arguments JSON kept per timeline row.
+const int kMaxToolActivityArgsChars = 8 * 1024;
+
+/// Longest unified diff kept per timeline row.
+const int kMaxToolActivityDiffChars = 32 * 1024;
+
 /// Most tool rows kept per chat.
 const int kMaxToolActivitiesPerThread = 200;
+
+/// Most completed non-active chats whose tool timelines stay cached in memory.
+const int kMaxRetainedToolActivityThreads = 4;
 
 /// A saved system prompt, named by its first line.
 class PromptPreset {

@@ -16,8 +16,8 @@ import '../markdown/markdown_folio_view.dart';
 /// Tallest side answer above the composer before it scrolls, at 100% text.
 const double kSideAnswerMaxHeight = 280;
 
-/// What sits above the composer beside the chat: the side question (`/btw`) with its answer.
-/// It is not a message of the chat.
+/// What sits above the composer beside the chat: the side question (`/btw`)
+/// with its answer. It is not a message of the chat.
 class ComposerAsides extends StatelessWidget {
   const ComposerAsides({super.key, required this.controller});
 
@@ -29,9 +29,8 @@ class ComposerAsides extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ctrl = controller;
-    return bistreColumn([
-      if (ctrl.sideQuestion.isNotEmpty) _SideAnswerCard(ctrl: ctrl),
-    ], spacing: BistreSpacing.s8);
+    if (ctrl.sideQuestion.isEmpty) return const SizedBox.shrink();
+    return _SideAnswerCard(ctrl: ctrl);
   }
 }
 
