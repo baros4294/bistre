@@ -2863,6 +2863,57 @@ fn doc_checks_flag_retired_deleted_dependency_refs() -> Result<(), String> {
 }
 
 #[test]
+fn doc_checks_flag_retired_markdown_fallback_and_wire_stream_refs() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_doc_retired_fallback_wire_test")?;
+    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
+    crate::io_util::write_string(&root.join("justfile"), "check:\n    echo ok\n")?;
+    crate::io_util::write_string(
+        &root.join("docs/ARCHITECTURE.md"),
+        concat!(
+            "# Architecture\n",
+            "Streaming Markdown projection uses Rust StreamFrameProjector via StreamingMarkdownTracker.\n",
+            "Retired: DartStreamFallback, streaming_markdown_fallback, wire_stream_blocks, wire_stream_gemini.\n",
+        ),
+    )?;
+
+    let mut findings = Vec::new();
+    crate::doc_checks::check_doc_refs(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    let stale: Vec<&Finding> = findings
+        .iter()
+        .filter(|f| f.rule == "doc-stale-ref")
+        .collect();
+    assert_eq!(
+        stale.len(),
+        4,
+        "expected 4 retired markdown-fallback / wire-stream findings, got: {stale:?}"
+    );
+    assert!(
+        !stale
+            .iter()
+            .any(|f| f.file == "docs/ARCHITECTURE.md" && f.line == 2),
+        "clean prose must not trigger doc-stale-ref: {stale:?}"
+    );
+    assert!(stale.iter().any(|f| {
+        f.message.contains("DartStreamFallback") && f.fix_hint.contains("docs/ARCHITECTURE.md")
+    }));
+    assert!(stale.iter().any(|f| {
+        f.message.contains("streaming_markdown_fallback")
+            && f.fix_hint.contains("docs/ARCHITECTURE.md")
+    }));
+    assert!(stale.iter().any(|f| {
+        f.message.contains("wire_stream_blocks")
+            && f.fix_hint.contains("docs/PROVIDERS_AND_AGENT.md")
+    }));
+    assert!(stale.iter().any(|f| {
+        f.message.contains("wire_stream_gemini")
+            && f.fix_hint.contains("docs/PROVIDERS_AND_AGENT.md")
+    }));
+    Ok(())
+}
+
+#[test]
 fn workflow_doc_sync_flags_non_pr_jobs_in_pull_request_sections() -> Result<(), String> {
     let root = crate::io_util::create_scratch_dir("bistre_workflow_doc_sync_test")?;
     std::fs::create_dir_all(root.join(".github/workflows")).map_err(|e| e.to_string())?;

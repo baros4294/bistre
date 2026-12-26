@@ -78,7 +78,11 @@ impl RelaunchCoordinator {
         data_dir: Option<&Path>,
         relaunch: Option<&DaemonRelauncher>,
     ) -> BistreResult<bool> {
+        let observed_gen = self.daemon_generation();
         let _single_flight = self.spawn_lock.lock().await;
+        if self.daemon_generation() != observed_gen {
+            return Ok(true);
+        }
         if handshake_matches(endpoint).await {
             self.record_daemon_reconnect();
             return Ok(true);
@@ -225,6 +229,8 @@ pub async fn follow_events(first: DaemonStream, cfg: FollowConfig) {
             err = forward_frames(&mut stream, &cfg.tx, cfg.sequenced_tx.as_ref(), &mut cursor) => err,
             () = wait_shutdown(&mut shutdown_rx) => return,
         };
+        // Release the dead pipe/socket handle before reconnecting or relaunching.
+        drop(stream);
         tracing::info!(
             key = ended.key.as_key(),
             detail = ended.detail_code.as_deref().unwrap_or(""),
