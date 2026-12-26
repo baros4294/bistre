@@ -69,7 +69,7 @@ pub(crate) async fn prefetch_parallel_reads(
         || verified.claims().trust_preset == TrustPreset::Strict
         || cancel_flag.is_stopped()
         || crate::turn_context::has_pending_steer_lane(storage, thread_id)
-        || crate::agent_approvals::has_any_workspace_hooks(catalog.effective_hook_roots())
+        || crate::agent_approvals::has_any_workspace_hooks(catalog.effective_hook_roots()).await
     {
         return out;
     }

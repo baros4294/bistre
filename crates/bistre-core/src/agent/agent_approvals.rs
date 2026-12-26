@@ -67,10 +67,29 @@ pub(crate) fn invalidate_approvals(
 }
 
 /// Returns `true` when any configured workspace root has a `.bistre/hooks.json` file.
-pub(crate) fn has_any_workspace_hooks(roots: &[PathBuf]) -> bool {
-    roots
-        .iter()
-        .any(|ws| std::fs::symlink_metadata(ws.join(".bistre").join("hooks.json")).is_ok())
+/// Offloads filesystem metadata probes off Tokio async workers and fails closed (`true`)
+/// if the blocking task fails.
+pub(crate) async fn has_any_workspace_hooks(roots: &[PathBuf]) -> bool {
+    if roots.is_empty() {
+        return false;
+    }
+    let owned_roots = roots.to_vec();
+    match crate::off_worker::blocking(move || {
+        Ok(owned_roots
+            .iter()
+            .any(|ws| std::fs::symlink_metadata(ws.join(".bistre").join("hooks.json")).is_ok()))
+    })
+    .await
+    {
+        Ok(found) => found,
+        Err(err) => {
+            tracing::warn!(
+                key = err.key.as_key(),
+                "workspace hooks presence probe failed; failing closed"
+            );
+            true
+        }
+    }
 }
 
 /// Returns the ordered distinct workspace roots whose hooks apply to `(tool_name, args)`:
@@ -530,5 +549,38 @@ mod tests {
         memory.forget_thread("thread-1");
         assert!(!memory.is_granted("thread-1", "shell", &args, None));
         assert!(memory.is_granted("thread-2", "shell", &args, None));
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn has_any_workspace_hooks_offloads_probe_off_async_worker()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+        let dir = tempfile::tempdir()?;
+        let roots = vec![dir.path().to_path_buf()];
+
+        let done = Arc::new(AtomicBool::new(false));
+        let ticks = Arc::new(AtomicUsize::new(0));
+        let done_c = Arc::clone(&done);
+        let ticks_c = Arc::clone(&ticks);
+        let ticker = tokio::spawn(async move {
+            while !done_c.load(Ordering::Relaxed) {
+                tokio::task::yield_now().await;
+                ticks_c.fetch_add(1, Ordering::Relaxed);
+            }
+        });
+
+        let before = has_any_workspace_hooks(&roots).await;
+        std::fs::create_dir_all(dir.path().join(".bistre"))?;
+        bistre_protocol::atomic_write_bytes(&dir.path().join(".bistre").join("hooks.json"), b"[]")?;
+        let after = has_any_workspace_hooks(&roots).await;
+
+        done.store(true, Ordering::Relaxed);
+        ticker.await?;
+
+        assert!(!before);
+        assert!(after);
+        assert!(ticks.load(Ordering::Relaxed) >= 1);
+        Ok(())
     }
 }
