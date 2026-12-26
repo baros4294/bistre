@@ -16,6 +16,7 @@ import '../settings/settings_agent_ota_test.dart' as s03;
 import '../settings/settings_ui_parity_test.dart' as s16;
 import '../shell/binary_thin_shell_test.dart' as s18;
 import '../shell/catalog_controller_sloc_test.dart' as s22;
+import '../shell/folio_controller_sloc_test.dart' as s23;
 import '../shell/shell_resize_and_table_layout_test.dart' as s17;
 import '../shell/shell_threads_titles_test.dart' as s04;
 import '../shell/thread_controller_sloc_test.dart' as s21;
@@ -44,6 +45,7 @@ const List<ShardSuite> shard1Suites = <ShardSuite>[
   ShardSuite('shell/binary_thin_shell_test.dart', s18.main),
   ShardSuite('shell/thread_controller_sloc_test.dart', s21.main),
   ShardSuite('shell/catalog_controller_sloc_test.dart', s22.main),
+  ShardSuite('shell/folio_controller_sloc_test.dart', s23.main),
 ];
 
 void main() => runShard(shard1Suites);
