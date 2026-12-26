@@ -261,19 +261,29 @@ void _seedSharedTodoLedger(GalleryGateway gw) {
   );
 }
 
-/// Seeds global-search hits for both LTR and RTL GlobalSearchModal captures.
+/// Seeds pre-cleaned global-search hits (matching Rust's `strip_markdown_snippet`
+/// contract) for both LTR and RTL GlobalSearchModal captures.
 void seedGallerySearchHits(GalleryGateway gw) {
   final now = galleryClock().millisecondsSinceEpoch;
   gw.on<List<EngineSearchHit>>(
-    'searchMessages',
+    'searchNodes',
     (_) => <EngineSearchHit>[
+      EngineSearchHit(
+        nodeId: 'n-1',
+        threadId: 't-1',
+        threadTitle: 'Refactor SQLite WAL actor',
+        workspaceId: 'ws',
+        role: 'user',
+        snippet: 'How should we keep SQLite WAL checkpoints fast without blocking UI reads?',
+        createdAtMs: now - 500000,
+      ),
       EngineSearchHit(
         nodeId: 'n-2b',
         threadId: 't-1',
         threadTitle: 'Refactor SQLite WAL actor',
         workspaceId: 'ws',
         role: 'assistant',
-        snippet: 'Isolating writes on one actor thread eliminates SQLITE_BUSY during WAL checkpoints.',
+        snippet: 'Clean Single-Writer WAL Pattern \u00B7 Isolating writes on one actor thread eliminates write-write SQLITE_BUSY while readers run concurrently: Writer: One thread owning the READ_WRITE handle with PRAGMA synchronous = NORMAL.',
         createdAtMs: now - 300000,
       ),
       EngineSearchHit(
@@ -282,7 +292,10 @@ void seedGallerySearchHits(GalleryGateway gw) {
         threadTitle: 'Architecture & Benchmark Report',
         workspaceId: 'ws',
         role: 'assistant',
-        snippet: 'Storage | SQLite WAL | p95 <= 15 ms',
+        snippet:
+            'Pure-Widgets & Rust Core Budgets \u00B7 '
+            r'Frame budget scales cleanly with token throughput $\tau$ and batching interval $\Delta t = 16\text{ms}$: '
+            r'$$ T_{\text{frame}} = \frac{C_{\text{layout}} + C_{\text{paint}}}{\sqrt{N_{\text{slivers}}}} $$',
         createdAtMs: now - 430000000,
       ),
     ],

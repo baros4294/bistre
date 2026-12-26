@@ -2872,7 +2872,7 @@ fn doc_checks_flag_retired_markdown_fallback_and_wire_stream_refs() -> Result<()
         concat!(
             "# Architecture\n",
             "Streaming Markdown projection uses Rust StreamFrameProjector via StreamingMarkdownTracker.\n",
-            "Retired: DartStreamFallback, streaming_markdown_fallback, wire_stream_blocks, wire_stream_gemini.\n",
+            "Retired: DartStreamFallback, streaming_markdown_fallback, stripMarkdownSnippet, wire_stream_blocks, wire_stream_gemini.\n",
         ),
     )?;
 
@@ -2886,8 +2886,8 @@ fn doc_checks_flag_retired_markdown_fallback_and_wire_stream_refs() -> Result<()
         .collect();
     assert_eq!(
         stale.len(),
-        4,
-        "expected 4 retired markdown-fallback / wire-stream findings, got: {stale:?}"
+        5,
+        "expected 5 retired markdown-fallback / snippet / wire-stream findings, got: {stale:?}"
     );
     assert!(
         !stale
@@ -2903,6 +2903,9 @@ fn doc_checks_flag_retired_markdown_fallback_and_wire_stream_refs() -> Result<()
             && f.fix_hint.contains("docs/ARCHITECTURE.md")
     }));
     assert!(stale.iter().any(|f| {
+        f.message.contains("stripMarkdownSnippet") && f.fix_hint.contains("strip_markdown_snippet")
+    }));
+    assert!(stale.iter().any(|f| {
         f.message.contains("wire_stream_blocks")
             && f.fix_hint.contains("docs/PROVIDERS_AND_AGENT.md")
     }));
@@ -2910,6 +2913,21 @@ fn doc_checks_flag_retired_markdown_fallback_and_wire_stream_refs() -> Result<()
         f.message.contains("wire_stream_gemini")
             && f.fix_hint.contains("docs/PROVIDERS_AND_AGENT.md")
     }));
+
+    let mut dart_findings = Vec::new();
+    crate::text_checks::scan_text_file(
+        "apps/bistre_app/lib/features/shell/chrome/global_search_hit_card.dart",
+        "String stripMarkdownSnippet(String raw) => raw;\n",
+        &mut dart_findings,
+    );
+    assert!(
+        dart_findings.iter().any(|f| {
+            f.rule == "dart-retired-ref"
+                && f.message.contains("stripMarkdownSnippet")
+                && f.fix_hint.contains("strip_markdown_snippet")
+        }),
+        "expected dart-retired-ref for stripMarkdownSnippet, got: {dart_findings:?}"
+    );
     Ok(())
 }
 

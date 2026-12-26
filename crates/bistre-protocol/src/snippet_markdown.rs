@@ -1,0 +1,341 @@
+//! Single-pass, allocation-lean pure-Rust Markdown-to-prose stripper for search snippets.
+
+/// Strips raw Markdown syntax markers so search snippets read as clean prose.
+///
+/// Pure-Rust single-pass implementation (no regex crate) that strips fenced code markers, ATX
+/// headings, blockquotes, list markers, links/images (keeping labels), inline code backticks, and
+/// bold/italic/strikethrough while preserving `snake_case_id` underscores and Unicode/CJK, joining
+/// paragraphs with ` · ` when the preceding block lacks terminal punctuation.
+#[must_use]
+pub fn strip_markdown_snippet(raw: &str) -> String {
+    if raw.is_empty() {
+        return String::new();
+    }
+    let mut writer = SnippetWriter::with_capacity(raw.len());
+    for raw_line in raw.split('\n') {
+        let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+        let indent_trimmed = trim_up_to_3_indent(line);
+        if is_fence_line(indent_trimmed) || indent_trimmed.trim().is_empty() {
+            writer.mark_para_break();
+            continue;
+        }
+        let body = strip_line_block_markers(indent_trimmed);
+        if body.trim().is_empty() {
+            continue;
+        }
+        writer.begin_line();
+        strip_inline_markdown(body, 0, &mut writer);
+    }
+    writer.finish()
+}
+
+struct SnippetWriter {
+    out: String,
+    para_break: bool,
+    space_pending: bool,
+}
+
+impl SnippetWriter {
+    fn with_capacity(cap: usize) -> Self {
+        Self {
+            out: String::with_capacity(cap),
+            para_break: false,
+            space_pending: false,
+        }
+    }
+
+    fn mark_para_break(&mut self) {
+        if !self.out.is_empty() {
+            self.para_break = true;
+            self.space_pending = false;
+        }
+    }
+
+    fn begin_line(&mut self) {
+        if !self.out.is_empty() && !self.para_break {
+            self.space_pending = true;
+        }
+    }
+
+    fn push_space(&mut self) {
+        if !self.out.is_empty() && !self.para_break {
+            self.space_pending = true;
+        }
+    }
+
+    fn push_char(&mut self, ch: char) {
+        if ch.is_whitespace() {
+            self.push_space();
+            return;
+        }
+        if self.para_break {
+            let terminal = self
+                .out
+                .chars()
+                .next_back()
+                .is_some_and(|c| matches!(c, '.' | '!' | '?' | ':' | ';' | ','));
+            self.out.push_str(if terminal { " " } else { " \u{00B7} " });
+            self.para_break = false;
+            self.space_pending = false;
+        } else if self.space_pending {
+            self.out.push(' ');
+            self.space_pending = false;
+        }
+        self.out.push(ch);
+    }
+
+    fn push_str(&mut self, s: &str) {
+        for ch in s.chars() {
+            self.push_char(ch);
+        }
+    }
+
+    fn finish(self) -> String {
+        self.out
+    }
+}
+
+fn trim_up_to_3_indent(line: &str) -> &str {
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    while i < 3 && matches!(bytes.get(i), Some(b' ' | b'\t')) {
+        i += 1;
+    }
+    line.get(i..).unwrap_or(line)
+}
+
+fn is_fence_line(trimmed: &str) -> bool {
+    trimmed.starts_with("```") || trimmed.starts_with("~~~")
+}
+
+fn strip_line_block_markers(s: &str) -> &str {
+    let bytes = s.as_bytes();
+    // ATX heading: #{1,6} followed by space/tab, plus optional trailing ` #+`.
+    let hashes = bytes.iter().take_while(|&&b| b == b'#').count();
+    if (1..=6).contains(&hashes) && matches!(bytes.get(hashes), Some(b' ' | b'\t')) {
+        let rest = s
+            .get(hashes..)
+            .unwrap_or("")
+            .trim_start_matches([' ', '\t']);
+        return strip_heading_suffix(rest);
+    }
+    // Blockquote: `>` with optional space/tab.
+    if let Some(rest) = s.strip_prefix('>') {
+        return rest
+            .strip_prefix(' ')
+            .or_else(|| rest.strip_prefix('\t'))
+            .unwrap_or(rest);
+    }
+    // Unordered list bullet: `-`, `*`, or `+` followed by space/tab.
+    if matches!(bytes.first(), Some(b'-' | b'*' | b'+'))
+        && matches!(bytes.get(1), Some(b' ' | b'\t'))
+    {
+        return s.get(1..).unwrap_or("").trim_start_matches([' ', '\t']);
+    }
+    // Ordered list marker: `\d+[.)]` followed by space/tab.
+    let digits = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
+    if digits > 0
+        && matches!(bytes.get(digits), Some(b'.' | b')'))
+        && matches!(bytes.get(digits + 1), Some(b' ' | b'\t'))
+    {
+        return s
+            .get(digits + 1..)
+            .unwrap_or("")
+            .trim_start_matches([' ', '\t']);
+    }
+    s
+}
+
+fn strip_heading_suffix(s: &str) -> &str {
+    let trimmed = s.trim_end_matches([' ', '\t']);
+    let without_hashes = trimmed.trim_end_matches('#');
+    if without_hashes.len() < trimmed.len()
+        && without_hashes
+            .as_bytes()
+            .last()
+            .is_some_and(|&b| b == b' ' || b == b'\t')
+    {
+        without_hashes.trim_end_matches([' ', '\t'])
+    } else {
+        trimmed
+    }
+}
+
+fn strip_inline_markdown(s: &str, depth: u8, w: &mut SnippetWriter) {
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while let Some(&b) = bytes.get(i) {
+        if let Some((inner, next_i, recurse)) = try_match_inline(s, bytes, i, depth) {
+            if recurse && depth < 3 {
+                strip_inline_markdown(inner, depth + 1, w);
+            } else {
+                w.push_str(inner);
+            }
+            i = next_i;
+            continue;
+        }
+        if b < 0x80 {
+            w.push_char(char::from(b));
+            i += 1;
+        } else if let Some(ch) = s.get(i..).and_then(|tail| tail.chars().next()) {
+            w.push_char(ch);
+            i += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+}
+
+fn try_match_inline<'a>(
+    s: &'a str,
+    bytes: &[u8],
+    i: usize,
+    depth: u8,
+) -> Option<(&'a str, usize, bool)> {
+    match bytes.get(i).copied()? {
+        b'!' if bytes.get(i + 1) == Some(&b'[') => match_link(s, bytes, i + 1),
+        b'[' => match_link(s, bytes, i),
+        b'`' => match_inline_code(s, bytes, i),
+        b'*' if depth < 3 => {
+            match_double_delim(s, bytes, i, b'*', false).or_else(|| match_single_star(s, bytes, i))
+        }
+        b'~' if depth < 3 => match_double_delim(s, bytes, i, b'~', false),
+        b'_' if depth < 3 => match_double_delim(s, bytes, i, b'_', true)
+            .or_else(|| match_single_underscore(s, bytes, i)),
+        _ => None,
+    }
+}
+
+fn match_link<'a>(s: &'a str, bytes: &[u8], open_bracket: usize) -> Option<(&'a str, usize, bool)> {
+    let label_start = open_bracket + 1;
+    let rel_close = bytes.get(label_start..)?.iter().position(|&c| c == b']')?;
+    if rel_close == 0 {
+        return None;
+    }
+    let close_bracket = label_start + rel_close;
+    if bytes.get(close_bracket + 1) != Some(&b'(') {
+        return None;
+    }
+    let url_start = close_bracket + 2;
+    let rel_paren = bytes.get(url_start..)?.iter().position(|&c| c == b')')?;
+    let label = s.get(label_start..close_bracket)?;
+    Some((label, url_start + rel_paren + 1, true))
+}
+
+fn match_inline_code<'a>(s: &'a str, bytes: &[u8], i: usize) -> Option<(&'a str, usize, bool)> {
+    let mut open_end = i;
+    while bytes.get(open_end) == Some(&b'`') {
+        open_end += 1;
+    }
+    let rel_close = bytes.get(open_end..)?.iter().position(|&c| c == b'`')?;
+    if rel_close == 0 {
+        return None;
+    }
+    let close_start = open_end + rel_close;
+    let mut close_end = close_start;
+    while bytes.get(close_end) == Some(&b'`') {
+        close_end += 1;
+    }
+    let inner = s.get(open_end..close_start)?;
+    Some((inner, close_end, false))
+}
+
+fn match_double_delim<'a>(
+    s: &'a str,
+    bytes: &[u8],
+    i: usize,
+    delim: u8,
+    word_bounded: bool,
+) -> Option<(&'a str, usize, bool)> {
+    if bytes.get(i + 1) != Some(&delim) {
+        return None;
+    }
+    if word_bounded
+        && i.checked_sub(1)
+            .and_then(|p| bytes.get(p))
+            .is_some_and(u8::is_ascii_alphanumeric)
+    {
+        return None;
+    }
+    let inner_start = i + 2;
+    let first_inner = s.get(inner_start..)?.chars().next()?;
+    if first_inner.is_whitespace() {
+        return None;
+    }
+    let mut j = inner_start + first_inner.len_utf8();
+    while j + 1 < bytes.len() {
+        if bytes.get(j) == Some(&delim) && bytes.get(j + 1) == Some(&delim) {
+            let inner = s.get(inner_start..j)?;
+            let last_ok = inner
+                .chars()
+                .next_back()
+                .is_some_and(|c| !c.is_whitespace());
+            let right_ok =
+                !word_bounded || bytes.get(j + 2).is_none_or(|b| !b.is_ascii_alphanumeric());
+            if last_ok && right_ok {
+                return Some((inner, j + 2, true));
+            }
+        }
+        j += 1;
+    }
+    None
+}
+
+fn match_single_star<'a>(s: &'a str, bytes: &[u8], i: usize) -> Option<(&'a str, usize, bool)> {
+    let inner_start = i + 1;
+    let first_inner = s.get(inner_start..)?.chars().next()?;
+    if first_inner.is_whitespace() || first_inner == '*' {
+        return None;
+    }
+    let mut j = inner_start + first_inner.len_utf8();
+    while j < bytes.len() {
+        if bytes.get(j) == Some(&b'*') {
+            let inner = s.get(inner_start..j)?;
+            if inner
+                .chars()
+                .next_back()
+                .is_some_and(|c| !c.is_whitespace())
+            {
+                return Some((inner, j + 1, true));
+            }
+        }
+        j += 1;
+    }
+    None
+}
+
+fn match_single_underscore<'a>(
+    s: &'a str,
+    bytes: &[u8],
+    i: usize,
+) -> Option<(&'a str, usize, bool)> {
+    let left_ok = i == 0
+        || s.get(..i)
+            .and_then(|p| p.chars().next_back())
+            .is_some_and(|c| c.is_whitespace() || matches!(c, '(' | '[' | '{' | '"' | '\''));
+    if !left_ok {
+        return None;
+    }
+    let inner_start = i + 1;
+    let first_inner = s.get(inner_start..)?.chars().next()?;
+    if first_inner.is_whitespace() || first_inner == '_' {
+        return None;
+    }
+    let rel_close = bytes.get(inner_start..)?.iter().position(|&c| c == b'_')?;
+    let close = inner_start + rel_close;
+    let inner = s.get(inner_start..close)?;
+    if inner.chars().next_back().is_none_or(char::is_whitespace) {
+        return None;
+    }
+    let right_ok = s
+        .get(close + 1..)
+        .and_then(|tail| tail.chars().next())
+        .is_none_or(|c| {
+            c.is_whitespace()
+                || matches!(
+                    c,
+                    '.' | ',' | '!' | '?' | ';' | ':' | ')' | ']' | '}' | '"' | '\''
+                )
+        });
+    right_ok.then_some((inner, close + 1, true))
+}

@@ -183,14 +183,18 @@ impl<'a> IdRefRewriter<'a> {
     }
 }
 
-/// Extracts ~80 characters around the first case-insensitive match of `needle_lower`, immune to
-/// Unicode case-fold expansions, optionally bracketing the match with `[...]`.
+pub use crate::snippet_markdown::strip_markdown_snippet;
+
+/// Extracts ~80 characters of clean prose around the first case-insensitive match of
+/// `needle_lower`, immune to Unicode case-fold expansions, optionally bracketing the match with
+/// `[...]`.
 #[must_use]
 pub fn build_search_snippet(content: &str, needle_lower: &str, bracket_match: bool) -> String {
-    if content.is_empty() {
+    let cleaned = strip_markdown_snippet(content);
+    if cleaned.is_empty() {
         return String::new();
     }
-    let (match_start, match_end) = find_casefold_char_range(content, needle_lower);
+    let (match_start, match_end) = find_casefold_char_range(&cleaned, needle_lower);
     let start_char = match_start.saturating_sub(40);
     let end_char = match_end.saturating_add(40);
     let mut out = String::with_capacity(96);
@@ -198,7 +202,7 @@ pub fn build_search_snippet(content: &str, needle_lower: &str, bracket_match: bo
         out.push_str("...");
     }
     let mut has_more = false;
-    for (idx, ch) in content.chars().enumerate() {
+    for (idx, ch) in cleaned.chars().enumerate() {
         if idx < start_char {
             continue;
         }
@@ -351,5 +355,81 @@ mod tests {
         assert_eq!(relativize_under_data_dir(base_a, external), external);
         assert_eq!(resolve_under_data_dir(base_b, external), external);
         assert_eq!(resolve_under_data_dir(base_b, "${DATA_DIR}/../escape"), "");
+    }
+
+    #[test]
+    fn strip_markdown_snippet_strips_syntax_and_preserves_prose_snake_case_and_unicode() {
+        let raw = concat!(
+            "## Clean Single-Writer WAL Pattern\n\n",
+            "Isolating **writes** with `PRAGMA wal_checkpoint` and ",
+            "[SQLite docs](https://sqlite.org) keeps _fast_ reads.\n",
+            "- **Writer**: `READ_WRITE` handle\n",
+            "> Quoted ~~old~~ note with snake_case_id and İstanbul",
+        );
+        assert_eq!(
+            strip_markdown_snippet(raw),
+            concat!(
+                "Clean Single-Writer WAL Pattern \u{00B7} ",
+                "Isolating writes with PRAGMA wal_checkpoint and SQLite docs keeps fast reads. ",
+                "Writer: READ_WRITE handle ",
+                "Quoted old note with snake_case_id and İstanbul",
+            )
+        );
+        assert_eq!(
+            strip_markdown_snippet("```rust\nlet x = 1;\n```"),
+            "let x = 1;"
+        );
+        assert_eq!(strip_markdown_snippet("~~~py\nprint(1)\n~~~"), "print(1)");
+        assert_eq!(strip_markdown_snippet(""), "");
+        assert_eq!(
+            strip_markdown_snippet(
+                "### Title ###\n\n1. First *item*\n2) __Second__ ![logo](img.png)"
+            ),
+            "Title \u{00B7} First item Second logo"
+        );
+        assert_eq!(
+            strip_markdown_snippet("Sentence ends.\n\nNext paragraph."),
+            "Sentence ends. Next paragraph."
+        );
+        assert_eq!(
+            strip_markdown_snippet(
+                "## **設計**ガイド\n\n[API設計](https://example.com)と`code_id`"
+            ),
+            "設計ガイド \u{00B7} API設計とcode_id"
+        );
+    }
+
+    #[test]
+    fn build_search_snippet_strips_markdown_before_windowing_and_bracketing() {
+        let md = "## Clean **WAL** Pattern\n\nUse `wal_checkpoint`.";
+        assert_eq!(
+            build_search_snippet(md, "wal", true),
+            "Clean [WAL] Pattern \u{00B7} Use wal_checkpoint."
+        );
+        let turkish = "## **İstanbul** Notes\n\nCheck `snake_case_id` target.";
+        assert_eq!(
+            build_search_snippet(turkish, "target", true),
+            "İstanbul Notes \u{00B7} Check snake_case_id [target]."
+        );
+        assert_eq!(
+            build_search_snippet(turkish, "snake_case_id", false),
+            "İstanbul Notes \u{00B7} Check snake_case_id target."
+        );
+        let dense = concat!(
+            "```rust\nfn ignored_fence() {}\n```\n\n",
+            "## [Very Long Documentation Heading](https://example.com/very/long/url/path)\n\n",
+            "Opening prose sentence before the **target** keyword appears in clean text."
+        );
+        let snippet = build_search_snippet(dense, "target", true);
+        assert!(snippet.contains("[target]"));
+        assert!(!snippet.contains("https://"));
+        assert!(!snippet.contains("```"));
+        assert!(!snippet.contains("**"));
+        assert_eq!(
+            build_search_snippet("## 設計メモ\n\n**API設計**の詳細", "api設計", true),
+            "設計メモ \u{00B7} [API設計]の詳細"
+        );
+        assert_eq!(build_search_snippet("```\n```", "x", true), "");
+        assert_eq!(build_search_snippet("", "x", true), "");
     }
 }

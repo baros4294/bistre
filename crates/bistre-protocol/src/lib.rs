@@ -193,6 +193,7 @@ pub mod thin_serde;
 pub mod thin_sort;
 pub use thin_serde::{from_json_value, to_json_value};
 pub use thin_sort::{sort_by_thin, sort_stable_by_thin};
+mod snippet_markdown;
 mod text_utils;
 pub mod token_count_wire;
 pub mod token_estimate;
@@ -249,7 +250,7 @@ pub use sync::*;
 pub use text_utils::{
     DATA_DIR_PATH_PREFIX, IdRefRewriter, build_search_snippet, escape_html, parse_rust_log_level,
     relativize_under_data_dir, resolve_under_data_dir, rewrite_relocatable_kv,
-    rust_log_level_from_env,
+    rust_log_level_from_env, strip_markdown_snippet,
 };
 
 /// Exact fixed-point currency amount in micro-USD (`1 USD = 1_000_000` micros).

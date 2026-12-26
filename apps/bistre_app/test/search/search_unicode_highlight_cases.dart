@@ -239,26 +239,8 @@ void registerSearchUnicodeHighlightTests() {
         },
       );
 
-      test('stripMarkdownSnippet removes raw Markdown syntax while preserving prose, snake_case, and Unicode', () {
-        expect(
-          stripMarkdownSnippet(
-            '## Clean Single-Writer WAL Pattern\n\n'
-            'Isolating **writes** with `PRAGMA wal_checkpoint` and '
-            '[SQLite docs](https://sqlite.org) keeps _fast_ reads.\n'
-            '- **Writer**: `READ_WRITE` handle\n'
-            '> Quoted ~~old~~ note with snake_case_id and \u0130stanbul',
-          ),
-          'Clean Single-Writer WAL Pattern \u00B7 '
-          'Isolating writes with PRAGMA wal_checkpoint and SQLite docs keeps fast reads. '
-          'Writer: READ_WRITE handle '
-          'Quoted old note with snake_case_id and \u0130stanbul',
-        );
-        expect(stripMarkdownSnippet('```rust\nlet x = 1;\n```'), 'let x = 1;');
-        expect(stripMarkdownSnippet(''), '');
-      });
-
       testWidgets(
-        'GlobalSearchHitCard strips Markdown markers while highlighting matched terms',
+        'GlobalSearchHitCard renders and highlights pre-cleaned snippets directly',
         (t) async {
           final gw = RecordingStubGateway(seedConnectedOpenAi: true);
           final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Chat');
@@ -275,7 +257,7 @@ void registerSearchUnicodeHighlightTests() {
                 threadId: 't-md',
                 threadTitle: 'SQLite WAL',
                 role: 'assistant',
-                snippet: '## Clean **WAL** Pattern\n\nUse `wal_checkpoint`.',
+                snippet: 'Clean WAL Pattern \u00B7 Use wal_checkpoint.',
                 createdAtMs: 1710411660000,
               ),
               isSelected: true,
@@ -296,9 +278,6 @@ void registerSearchUnicodeHighlightTests() {
             renderedText,
             contains('Clean WAL Pattern \u00B7 Use wal_checkpoint.'),
           );
-          expect(renderedText, isNot(contains('##')));
-          expect(renderedText, isNot(contains('**')));
-          expect(renderedText, isNot(contains('`')));
           expect(
             _widgetHighlightedTexts(
               t,
