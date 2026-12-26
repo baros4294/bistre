@@ -21,6 +21,7 @@ import 'composer_model_pill.dart';
 import 'composer_notice.dart';
 import 'composer_phone_controls.dart';
 import 'composer_prompt_session.dart';
+import 'composer_slash_commands.dart' show canApplyAsyncComposerInsert;
 import 'composer_tools_control.dart';
 import 'composer_trigger_menu.dart';
 import 'draft_breakdown_debouncer.dart';
@@ -219,8 +220,24 @@ class _FolioComposerState extends State<FolioComposer> {
   }
 
   /// Speech to text once; the words join the draft (never while an IME composes).
-  Future<void> _dictate() async =>
-      _appendDraft(await widget.controller.dictateVoiceOnce(), ' ');
+  Future<void> _dictate() async {
+    final ctrl = widget.controller;
+    final targetThreadId = ctrl.activeThread?.id;
+    final targetEpoch = ctrl.draftEpoch;
+    final text = await ctrl.dictateVoiceOnce();
+    if (text == null ||
+        !canApplyAsyncComposerInsert(
+          ctrl,
+          _textController,
+          () => mounted,
+          targetThreadId,
+          targetEpoch,
+          requireEmpty: false,
+        )) {
+      return;
+    }
+    _appendDraft(text, ' ');
+  }
 
   Future<void> _pullQueuedToComposer({String? steeringId}) async {
     final msg = await widget.controller.pullSteeringMessageToComposer(
