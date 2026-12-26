@@ -505,6 +505,102 @@ async fn auto_branch_fold_projects_renders_unfolds() -> Result<(), Box<dyn std::
 }
 
 #[tokio::test]
+async fn folded_thread_paginated_keeps_banner_only() -> Result<(), Box<dyn std::error::Error>> {
+    use bistre_protocol::dag::NodeId;
+    use bistre_protocol::{DagNode, NodePayload, RenderProjectionRequest, RenderRowKind};
+
+    let dir = tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let storage = engine.storage();
+    let thread = storage.create_thread(None, "PagedFold", ThreadMode::Act, None, None)?;
+    let root = storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "r0".to_owned(),
+        None,
+    )?;
+    let root_id = NodeId::parse(&root.id)?;
+
+    // Sibling branch with its own fold that must not leak onto the active branch.
+    let sib_fold = DagNode::new(
+        thread.id.clone(),
+        vec![root_id.clone()],
+        NodePayload::BranchFold {
+            summary: "[Folded 99 sibling]".to_owned(),
+            folded_branch_head: root_id.clone(),
+            folded_count: 99,
+        },
+        10,
+    )?;
+    storage.persist_branch_fold(&sib_fold, &[], &[], Some("sibling"))?;
+
+    // Active branch fold followed by >80 nodes so default limit (80) has_earlier == true.
+    let active_fold = DagNode::new(
+        thread.id.clone(),
+        vec![root_id.clone()],
+        NodePayload::BranchFold {
+            summary: "[Folded 1 active]".to_owned(),
+            folded_branch_head: root_id,
+            folded_count: 1,
+        },
+        20,
+    )?;
+    let mut parent = storage
+        .persist_branch_fold(&active_fold, &[], &[], Some("folded"))?
+        .as_str()
+        .to_owned();
+    for i in 0..84 {
+        let role = if i % 2 == 0 {
+            NodeRole::User
+        } else {
+            NodeRole::Assistant
+        };
+        let n = storage.append_node(
+            thread.id.clone(),
+            Some(parent),
+            role,
+            format!("turn-{i}"),
+            None,
+        )?;
+        parent = n.id;
+    }
+
+    let proj = engine
+        .get_thread_render_projection(RenderProjectionRequest {
+            thread_id: thread.id,
+            selected_children: std::collections::BTreeMap::new(),
+            show_thinking_cards: true,
+            show_tool_cards: true,
+            is_streaming: false,
+            streaming_text: None,
+            streaming_thinking: None,
+            before_node_id: None,
+            limit: None,
+        })
+        .await?;
+    assert!(proj.has_earlier);
+    let banners: Vec<_> = proj
+        .rows
+        .iter()
+        .filter(|r| r.kind == RenderRowKind::BranchFoldBanner)
+        .collect();
+    assert_eq!(banners.len(), 1);
+    assert_eq!(
+        banners.first().map(|r| r.body.as_str()),
+        Some("[Folded 1 active]")
+    );
+    assert!(
+        proj.rows
+            .iter()
+            .filter(|r| r.kind == RenderRowKind::UserMessage)
+            .all(|r| !r.body.contains("[Folded "))
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn reserve_step_budget_enforces_thread_cap_priority_multiplier_and_code_fee()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::provider_prefs::ProviderAdvancedPrefs;
