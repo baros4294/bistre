@@ -9,8 +9,8 @@ use rusqlite::{Connection, types::Value};
 use crate::StorageHandle;
 use crate::harness::map_memory_row;
 use crate::search::{
-    NODE_HIT_SELECT, SqlQuery, append_like_terms, build_cjk_fts_query, escape_like_pattern,
-    is_cjk_char, map_search_hit, prepare_query, sanitize_fts_or_query, sanitize_fts_query,
+    NODE_HIT_SELECT, SqlQuery, append_like_terms, append_memory_like_terms, build_cjk_fts_query,
+    is_cjk_char, map_search_hit, prepare_query, sanitize_fts_or_query,
 };
 
 /// Scoped search predicate for `history_search`: defaults strictly to
@@ -105,20 +105,12 @@ impl StorageHandle {
             };
             return self.or_scan_on_fts_corrupt(res, scan);
         }
-        let sq = sanitize_fts_query(&trimmed);
-        if sq.is_empty() {
-            return scan();
-        }
-        let run_fts =
-            |fq: &str| run_scoped_fts_query(&conn, ("nodes_fts", fq, &[]), scope, lim, &needle);
-        let mut res = run_fts(&sq);
-        if res.as_ref().is_ok_and(Vec::is_empty) && terms.len() != 1 {
-            let or_sq = sanitize_fts_or_query(&trimmed);
-            if !or_sq.is_empty() {
-                res = run_fts(&or_sq);
-            }
-        }
-        self.or_scan_on_fts_corrupt(res, scan)
+        self.run_fts_and_or_fallback(
+            &trimmed,
+            terms.len(),
+            |fq| run_scoped_fts_query(&conn, ("nodes_fts", fq, &[]), scope, lim, &needle),
+            scan,
+        )
     }
 
     /// Searches `memory_entries` via `memory_entries_fts` BM25 with NUL stripping and
@@ -317,11 +309,7 @@ fn search_memory_entries_by_scan(
         "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms FROM memory_entries WHERE 1=1",
     );
     append_memory_filter(&mut q, "", filter);
-    for term in terms {
-        let pat = escape_like_pattern(term);
-        q.bind(" AND (key LIKE ?", Value::Text(pat.clone()), " ESCAPE '\\'");
-        q.bind(" OR content LIKE ?", Value::Text(pat), " ESCAPE '\\')");
-    }
+    append_memory_like_terms(&mut q, terms);
     q.int(" ORDER BY pinned DESC, updated_at_ms DESC LIMIT ?", limit);
     q.query(conn, map_memory_row)
 }

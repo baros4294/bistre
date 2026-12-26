@@ -1,0 +1,297 @@
+//! Role-aware SQLite connection setup, typed storage error classification,
+//! forensic FTS5/WAL scrubbing, and portable metadata sanitization.
+
+mod integrity;
+mod sentinel;
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ensure_private_dir};
+pub use bistre_protocol::{
+    STORAGE_DETAIL_CORRUPT, STORAGE_DETAIL_DOWNGRADE_UNSUPPORTED, STORAGE_DETAIL_READONLY,
+    StorageErrorKind, classify_storage_error, format_exported_thread_json, sanitize_portable_meta,
+};
+use rusqlite::{Connection, Error as SqlErr, ErrorCode, OpenFlags};
+
+pub use integrity::{
+    BackgroundIntegrityOutcome, FULL_INTEGRITY_CHECK_MAX_BYTES, verify_db_integrity,
+};
+pub(crate) use integrity::{
+    checkpoint_truncate_checked_with_pool, enable_fts5_secure_delete, fts_table_exists,
+    verify_db_integrity_interruptible,
+};
+#[cfg(any(test, feature = "test-support"))]
+pub use sentinel::inject_orphan_node_for_test;
+#[cfg(test)]
+pub(crate) use sentinel::read_sqlite_change_counter;
+pub use sentinel::{CLEAN_SHUTDOWN_SENTINEL_SUFFIX, clean_shutdown_sentinel_path};
+pub(crate) use sentinel::{
+    consume_clean_shutdown_sentinel, harden_sqlite_sidecars, remove_clean_shutdown_sentinel,
+    wal_is_absent_or_empty, write_clean_shutdown_sentinel,
+};
+
+/// Connection access mode governing which PRAGMAs may run on open (ready for pooled readers).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ConnectionRole {
+    /// Single-writer connection: enables WAL, `synchronous = FULL`, `secure_delete = ON`.
+    ReadWrite,
+    /// Reader connection: sets `query_only = ON` and never invokes write-mode WAL pragmas.
+    ReadOnly,
+}
+
+/// Builds a fail-closed typed error when an on-disk database has a newer `user_version`.
+#[must_use]
+pub(crate) fn storage_downgrade_error(found: u32, supported: u32) -> BistreError {
+    let detail = format!("{STORAGE_DETAIL_DOWNGRADE_UNSUPPORTED}:v{found}>v{supported}");
+    BistreError::with_detail(DiagnosticKey::StorageMigrationFailed, detail)
+}
+
+/// Returns the SQLite `PRAGMA cache_size` value (negative KiB) for `role` and target OS.
+#[must_use]
+pub(crate) const fn sqlite_cache_size(role: ConnectionRole, is_android: bool) -> i32 {
+    match (role, is_android) {
+        (ConnectionRole::ReadWrite, true) => -1024,
+        (ConnectionRole::ReadOnly, true) => -256,
+        (ConnectionRole::ReadWrite, false) => -8000,
+        (ConnectionRole::ReadOnly, false) => -2000,
+    }
+}
+
+/// Returns the optional SQLite `PRAGMA mmap_size` override for the target OS.
+/// Android explicitly pins `mmap_size = 0` so DB pages stay out of resident mmap PSS.
+#[must_use]
+pub(crate) const fn sqlite_mmap_size(is_android: bool) -> Option<i64> {
+    if is_android { Some(0) } else { None }
+}
+
+/// Prepared statement cache capacity per connection.
+#[must_use]
+pub(crate) const fn sqlite_stmt_cache_cap(is_android: bool) -> usize {
+    if is_android { 16 } else { 64 }
+}
+
+/// Applies role-aware SQLite PRAGMAs on every connection open (`D3-01..D3-05`, `D4-05`).
+pub fn configure_sqlite_connection(conn: &Connection, role: ConnectionRole) -> BistreResult<()> {
+    configure_sqlite_connection_with_sync(conn, role, false)
+}
+
+fn configure_sqlite_connection_with_sync(
+    conn: &Connection,
+    role: ConnectionRole,
+    fast_sync: bool,
+) -> BistreResult<()> {
+    // `synchronous = FULL` guarantees WAL commit durability across SIGKILL and OS crash/power loss.
+    let cache = sqlite_cache_size(role, cfg!(target_os = "android"));
+    let mmap_pragma = match sqlite_mmap_size(cfg!(target_os = "android")) {
+        Some(bytes) => format!(" PRAGMA mmap_size = {bytes};"),
+        None => String::new(),
+    };
+    let sql = match (role, fast_sync) {
+        (ConnectionRole::ReadWrite, false) => format!(
+            "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA journal_size_limit = 8388608; PRAGMA wal_autocheckpoint = 1000; PRAGMA secure_delete = ON; PRAGMA recursive_triggers = ON; PRAGMA cache_size = {cache};{mmap_pragma}"
+        ),
+        (ConnectionRole::ReadWrite, true) => format!(
+            "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA journal_mode = WAL; PRAGMA synchronous = OFF; PRAGMA journal_size_limit = 8388608; PRAGMA wal_autocheckpoint = 1000; PRAGMA secure_delete = ON; PRAGMA recursive_triggers = ON; PRAGMA cache_size = {cache};{mmap_pragma}"
+        ),
+        (ConnectionRole::ReadOnly, _) => format!(
+            "PRAGMA busy_timeout = 5000; PRAGMA temp_store = MEMORY; PRAGMA query_only = ON; PRAGMA cache_size = {cache};{mmap_pragma}"
+        ),
+    };
+    exec_batch(conn, &sql)
+}
+
+/// Applies the two `PragFlg_NeedSchema` writer PRAGMAs (`synchronous = FULL` and `cache_size`)
+/// deferred from clean-boot open so `StorageHandle::open` avoids synchronous `sqlite_master`
+/// parsing while still guaranteeing `synchronous = FULL` before the first write.
+pub(crate) fn apply_deferred_writer_pragmas(conn: &Connection) -> BistreResult<()> {
+    crate::fail_point_bail!("apply_deferred_writer_pragmas");
+    #[cfg(feature = "failpoints")]
+    if let Some(path) = conn.path() {
+        crate::fail_point_bail!(&format!("apply_deferred_writer_pragmas:{path}"));
+    }
+    let cache = sqlite_cache_size(ConnectionRole::ReadWrite, cfg!(target_os = "android"));
+    exec_batch(
+        conn,
+        &format!("PRAGMA synchronous = FULL; PRAGMA cache_size = {cache};"),
+    )
+}
+
+/// Opens a writer connection without `SQLITE_OPEN_URI`, configures RW PRAGMAs, and sets statement cache.
+pub(crate) fn open_configured_writer(
+    db_path: &Path,
+    create_if_missing: bool,
+) -> BistreResult<Connection> {
+    open_configured_writer_with_sync(db_path, create_if_missing, false)
+}
+
+/// Opens a writer connection with optional ephemeral `synchronous = OFF` in a single PRAGMA batch.
+pub(crate) fn open_configured_writer_with_sync(
+    db_path: &Path,
+    create_if_missing: bool,
+    fast_sync: bool,
+) -> BistreResult<Connection> {
+    if create_if_missing
+        && let Some(parent) = db_path.parent().filter(|p| !p.as_os_str().is_empty())
+    {
+        ensure_private_dir(parent)
+            .map_err(|_| err_detail(DiagnosticKey::InternalError, "create_storage_dir"))?;
+    }
+    let conn = open_writer_connection(db_path, create_if_missing)?;
+    configure_sqlite_connection_with_sync(&conn, ConnectionRole::ReadWrite, fast_sync)?;
+    conn.set_prepared_statement_cache_capacity(sqlite_stmt_cache_cap(cfg!(target_os = "android")));
+    Ok(conn)
+}
+
+/// Opens a brand-new writer connection in `journal_mode = MEMORY` + `synchronous = OFF` so
+/// empty-database Schema v1 creation avoids WAL frame hashing and sync overhead before
+/// [`finalize_fresh_writer_wal`] enables WAL and canonical durability pragmas.
+pub(crate) fn open_fresh_writer_pre_wal(db_path: &Path) -> BistreResult<Connection> {
+    if let Some(parent) = db_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        ensure_private_dir(parent)
+            .map_err(|_| err_detail(DiagnosticKey::InternalError, "create_storage_dir"))?;
+    }
+    let conn = open_writer_connection(db_path, true)?;
+    let cache = sqlite_cache_size(ConnectionRole::ReadWrite, cfg!(target_os = "android"));
+    exec_batch(
+        &conn,
+        &format!(
+            "PRAGMA busy_timeout = 5000; PRAGMA temp_store = MEMORY; PRAGMA journal_mode = MEMORY; PRAGMA synchronous = OFF; PRAGMA cache_size = {cache};"
+        ),
+    )?;
+    conn.set_prepared_statement_cache_capacity(sqlite_stmt_cache_cap(cfg!(target_os = "android")));
+    Ok(conn)
+}
+
+/// Switches a freshly initialized database to canonical WAL + durability pragmas before returning.
+pub(crate) fn finalize_fresh_writer_wal(conn: &Connection, fast_sync: bool) -> BistreResult<()> {
+    let sync = if fast_sync { "OFF" } else { "FULL" };
+    exec_batch(
+        conn,
+        &format!(
+            "PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = {sync}; PRAGMA journal_size_limit = 8388608; PRAGMA wal_autocheckpoint = 1000; PRAGMA secure_delete = ON; PRAGMA recursive_triggers = ON;"
+        ),
+    )
+}
+
+/// Opens an existing WAL-mode writer connection on the clean-shutdown fast path, applying only
+/// zero-schema-load PRAGMAs now in a single `execute_batch` and deferring `synchronous`/`cache_size`
+/// until the first write.
+pub(crate) fn open_configured_writer_clean(db_path: &Path) -> BistreResult<Connection> {
+    const CLEAN_RW_FAST_DESKTOP: &str = "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA journal_size_limit = 8388608; PRAGMA wal_autocheckpoint = 1000; PRAGMA secure_delete = ON; PRAGMA recursive_triggers = ON;";
+    const CLEAN_RW_FAST_ANDROID: &str = "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA journal_size_limit = 8388608; PRAGMA wal_autocheckpoint = 1000; PRAGMA secure_delete = ON; PRAGMA recursive_triggers = ON; PRAGMA mmap_size = 0;";
+    let conn = open_writer_connection(db_path, false)?;
+    let sql = if cfg!(target_os = "android") {
+        CLEAN_RW_FAST_ANDROID
+    } else {
+        CLEAN_RW_FAST_DESKTOP
+    };
+    exec_batch(&conn, sql)?;
+    conn.set_prepared_statement_cache_capacity(sqlite_stmt_cache_cap(cfg!(target_os = "android")));
+    Ok(conn)
+}
+
+/// Opens a writer connection without `SQLITE_OPEN_URI` so raw paths containing `?`/`#` work.
+pub(crate) fn open_writer_connection(
+    db_path: &Path,
+    create_if_missing: bool,
+) -> BistreResult<Connection> {
+    let mut flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    if create_if_missing {
+        flags |= OpenFlags::SQLITE_OPEN_CREATE;
+    }
+    Connection::open_with_flags(db_path, flags).map_err(map_sqlite_err)
+}
+
+/// Opens a read-only connection without `SQLITE_OPEN_URI` and configures read-only PRAGMAs.
+pub(crate) fn open_readonly_connection(db_path: &Path) -> BistreResult<Connection> {
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let conn = Connection::open_with_flags(db_path, flags).map_err(map_sqlite_err)?;
+    configure_sqlite_connection(&conn, ConnectionRole::ReadOnly)?;
+    Ok(conn)
+}
+
+/// Opens an `IMMEDIATE` SQLite transaction, mapping SQLite errors to `BistreError`.
+pub(crate) fn immediate_tx(conn: &mut Connection) -> BistreResult<rusqlite::Transaction<'_>> {
+    conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(map_sqlite_err)
+}
+
+/// Runs a multi-statement SQL batch, mapping SQLite errors to `BistreError`.
+pub(crate) fn exec_batch(conn: &Connection, sql: &str) -> BistreResult<()> {
+    conn.execute_batch(sql).map_err(map_sqlite_err)
+}
+
+/// Builds a typed `BistreError` with a detail code.
+pub(crate) fn err_detail(key: DiagnosticKey, detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(key, detail)
+}
+
+/// Builds a canonical `DiagnosticKey::StorageNotFound` error.
+pub(crate) fn not_found() -> BistreError {
+    BistreError::new(DiagnosticKey::StorageNotFound)
+}
+
+/// Runs a cached single-parameter `SELECT EXISTS(...)` query.
+pub(crate) fn query_exists(conn: &Connection, sql: &str, arg: &str) -> BistreResult<bool> {
+    conn.prepare_cached(sql)
+        .map_err(map_sqlite_err)?
+        .query_row([arg], |r| r.get(0))
+        .map_err(map_sqlite_err)
+}
+
+/// Maps `rusqlite::Error` to distinct typed storage errors without swallowing `SQLITE_FULL`,
+/// `SQLITE_READONLY`, or `SQLITE_CORRUPT` (`D3-04`).
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Passed directly as Result::map_err callback."
+)]
+pub fn map_sqlite_err(err: SqlErr) -> BistreError {
+    let corrupt = || err_detail(DiagnosticKey::StorageIoError, STORAGE_DETAIL_CORRUPT);
+    match err {
+        SqlErr::SqliteFailure(e, _) => {
+            let code = || format!("sqlite_{}", e.extended_code);
+            match e.code {
+                ErrorCode::DiskFull => err_detail(DiagnosticKey::StorageDiskFull, "sqlite_full"),
+                ErrorCode::ReadOnly => {
+                    err_detail(DiagnosticKey::StorageIoError, STORAGE_DETAIL_READONLY)
+                }
+                // SQLITE_CORRUPT_VTAB (267): FTS5 virtual table corruption, distinct from canonical DB.
+                ErrorCode::DatabaseCorrupt if e.extended_code == 267 => {
+                    BistreError::new(DiagnosticKey::StorageSearchIndexCorrupt)
+                }
+                ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase => corrupt(),
+                ErrorCode::SystemIoFailure => err_detail(DiagnosticKey::StorageIoError, code()),
+                ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked => {
+                    BistreError::new(DiagnosticKey::StorageBusy)
+                }
+                _ => err_detail(DiagnosticKey::InternalError, code()),
+            }
+        }
+        SqlErr::FromSqlConversionFailure(..)
+        | SqlErr::InvalidColumnType(..)
+        | SqlErr::IntegralValueOutOfRange(..)
+        | SqlErr::Utf8Error(..) => corrupt(),
+        _ => err_detail(DiagnosticKey::InternalError, "sqlite_error"),
+    }
+}
+
+/// Appends an ASCII `suffix` directly to an arbitrary `OsStr` path without lossy UTF-8.
+#[must_use]
+pub(crate) fn append_os_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut os = OsString::from(path.as_os_str());
+    os.push(suffix);
+    PathBuf::from(os)
+}
+
+/// Attempts to reopen the writer connection without `SQLITE_OPEN_CREATE`
+/// after a transient `SQLITE_IOERR`, preventing silent creation of an unmigrated DB.
+pub(crate) fn reopen_writer(conn: &mut Connection, db_path: &Path) {
+    match open_configured_writer(db_path, false) {
+        Ok(fresh) => {
+            *conn = fresh;
+            tracing::warn!("reopened sqlite writer connection after io error");
+        }
+        Err(err) => tracing::warn!(error = %err, "could not reopen sqlite writer connection"),
+    }
+}

@@ -151,17 +151,35 @@ class CiPlannerTests(unittest.TestCase):
             "apps/bistre_app/lib/bridge/bistre_engine.dart",
             "apps/bistre_app/lib/platform/android_host_contract.dart",
             "Cargo.lock",
-            "crates/bistre-core/src/lib.rs",
-            "crates/bistre-protocol/src/lib.rs",
-            "crates/bistre-storage/src/lib.rs",
+            "Cargo.toml",
+            "rust-toolchain.toml",
+            ".github/scripts/build-android-ffi.sh",
             ".github/scripts/run-android-emulator-perf.sh",
             ".github/scripts/android_meminfo_parser.py",
         ]
         for path in trigger_paths:
-            flags = {**NO_FLAGS, "touches_lockfile": path == "Cargo.lock"}
+            flags = {**NO_FLAGS, "touches_lockfile": path in ("Cargo.lock", "Cargo.toml", "rust-toolchain.toml")}
             pr_plan = ci_planner.plan_single_pr([path], flags)
             self.assertTrue(pr_plan["android_perf"], f"Expected android_perf for {path}")
             self.assertEqual(ci_planner.format_outputs(pr_plan)["android_perf"], "true")
+
+        transitive_clippy_only_paths = [
+            "crates/bistre-storage/src/lib.rs",
+            "crates/bistre-core/src/lib.rs",
+            "crates/bistre-crypto/src/lib.rs",
+            "crates/bistre-protocol/src/lib.rs",
+            "crates/bistre-protocol-macros/src/lib.rs",
+        ]
+        for path in transitive_clippy_only_paths:
+            pr_plan = ci_planner.plan_single_pr([path], NO_FLAGS)
+            self.assertFalse(pr_plan["android_perf"], f"Did not expect PR android_perf for {path}")
+            self.assertEqual(ci_planner.format_outputs(pr_plan)["android_perf"], "false")
+            self.assertTrue(pr_plan["android_clippy"], f"Expected PR android_clippy for {path}")
+            self.assertEqual(ci_planner.format_outputs(pr_plan)["android_clippy"], "true")
+
+            main_plan = ci_planner.plan_single_pr([path], NO_FLAGS, is_main_commit=True)
+            self.assertTrue(main_plan["android_perf"], f"Expected main android_perf for {path}")
+            self.assertTrue(main_plan["android_clippy"], f"Expected main android_clippy for {path}")
 
         skip_paths = [
             "docs/NOTES.md",
@@ -179,6 +197,8 @@ class CiPlannerTests(unittest.TestCase):
             pr_plan = ci_planner.plan_single_pr([path], NO_FLAGS)
             self.assertFalse(pr_plan["android_perf"], f"Did not expect android_perf for {path}")
             self.assertEqual(ci_planner.format_outputs(pr_plan)["android_perf"], "false")
+            self.assertFalse(pr_plan["android_clippy"], f"Did not expect android_clippy for {path}")
+            self.assertEqual(ci_planner.format_outputs(pr_plan)["android_clippy"], "false")
 
     def test_plan_single_pr_desktop_ipc_crate_skips_android_perf(self) -> None:
         discovered = ci_planner.discover_workspace_crates(REPO_ROOT)
@@ -192,20 +212,35 @@ class CiPlannerTests(unittest.TestCase):
                 ["crates/bistre-ipc-client/src/client.rs"], NO_FLAGS, rust_crates=crates_graph
             )
             self.assertFalse(ipc_plan["android_perf"])
+            self.assertFalse(ipc_plan["android_clippy"])
             self.assertEqual(ci_planner.format_outputs(ipc_plan)["android_perf"], "false")
+            self.assertEqual(ci_planner.format_outputs(ipc_plan)["android_clippy"], "false")
             self.assertIn("rust-linux", ipc_plan["selected_jobs"])
             self.assertIn("bistre-ipc-client", ipc_plan["impacted_crates"])
             self.assertIn("bistre-core", ipc_plan["impacted_crates"])
 
-            for android_path in (
+            for transitive_path in (
                 "crates/bistre-core/src/lib.rs",
-                "crates/bistre-ffi/src/lib.rs",
+                "crates/bistre-storage/src/lib.rs",
                 "crates/bistre-protocol-macros/src/lib.rs",
             ):
-                android_plan = ci_planner.plan_single_pr(
-                    [android_path], NO_FLAGS, rust_crates=crates_graph
+                transitive_plan = ci_planner.plan_single_pr(
+                    [transitive_path], NO_FLAGS, rust_crates=crates_graph
                 )
-                self.assertTrue(android_plan["android_perf"], f"Expected android_perf for {android_path}")
+                self.assertFalse(
+                    transitive_plan["android_perf"],
+                    f"Did not expect PR android_perf for {transitive_path}",
+                )
+                self.assertTrue(
+                    transitive_plan["android_clippy"],
+                    f"Expected PR android_clippy for {transitive_path}",
+                )
+
+            ffi_plan = ci_planner.plan_single_pr(
+                ["crates/bistre-ffi/src/lib.rs"], NO_FLAGS, rust_crates=crates_graph
+            )
+            self.assertTrue(ffi_plan["android_perf"])
+            self.assertTrue(ffi_plan["android_clippy"])
 
     def test_cfg_matches_android_target_filtering(self) -> None:
         non_android = (
@@ -266,38 +301,71 @@ class CiPlannerTests(unittest.TestCase):
     def test_ci_workflow_runs_android_rust_clippy_on_rust_prs(self) -> None:
         for path in (
             "crates/bistre-core/src/lib.rs",
-            "crates/bistre-ffi/src/lib.rs",
             "crates/bistre-crypto/src/lib.rs",
             "crates/bistre-storage/src/lib.rs",
             "crates/bistre-protocol/src/lib.rs",
         ):
             pr_plan = ci_planner.plan_single_pr([path], NO_FLAGS)
+            outputs = ci_planner.format_outputs(pr_plan)
             self.assertEqual(
-                ci_planner.format_outputs(pr_plan)["android_perf"],
+                outputs["android_clippy"],
                 "true",
-                f"Expected android_perf=true on PR touching {path}",
+                f"Expected android_clippy=true on PR touching {path}",
             )
+            self.assertEqual(
+                outputs["android_perf"],
+                "false",
+                f"Expected android_perf=false on PR touching {path}",
+            )
+            self.assertEqual(outputs["rust_linux"], "true")
+
+        ffi_plan = ci_planner.plan_single_pr(["crates/bistre-ffi/src/lib.rs"], NO_FLAGS)
+        ffi_outputs = ci_planner.format_outputs(ffi_plan)
+        self.assertEqual(ffi_outputs["android_clippy"], "true")
+        self.assertEqual(ffi_outputs["android_perf"], "true")
 
         ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        emu_job = ci_text.split("  android-emulator-perf:\n", 1)[1].split("  packaging-validate:\n", 1)[0]
-        self.assertIn("components: clippy", emu_job)
-        self.assertIn("target: x86_64-linux-android", emu_job)
-        self.assertIn("x86_64-linux-android29-clang", emu_job)
-        self.assertIn("AR_x86_64_linux_android", emu_job)
-        self.assertIn("CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER", emu_job)
+        plan_job = ci_text.split("  plan:\n", 1)[1].split("  guard-and-lint:\n", 1)[0]
+        self.assertIn("android_clippy: ${{ steps.plan.outputs.android_clippy }}", plan_job)
 
-        normalized_emu = re.sub(r"\\\n\s*", " ", emu_job)
+        rust_lint_job = ci_text.split("  rust-lint:\n", 1)[1].split("  rust-test:\n", 1)[0]
+        self.assertIn("needs.plan.outputs.android_clippy == 'true'", rust_lint_job)
+        self.assertIn("x86_64-linux-android", rust_lint_job)
+        self.assertIn("x86_64-linux-android29-clang", rust_lint_job)
+        self.assertIn("AR_x86_64_linux_android", rust_lint_job)
+        self.assertIn("CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER", rust_lint_job)
+        self.assertIn("provision-android-sdk.sh", rust_lint_job)
         self.assertIn(
             "cargo clippy --locked --target x86_64-linux-android -p bistre-crypto -p bistre-core -p bistre-ffi --features bistre-ffi/in-process-engine -- -D warnings",
-            normalized_emu,
+            rust_lint_job,
         )
-        self.assertIn("Android Rust Clippy (x86_64)", emu_job)
-        clippy_step_idx = emu_job.index("Run Clippy for Android code paths (x86_64)")
+        self.assertIn('run_par_gate "clippy_android" "Android Rust Clippy (x86_64)"', rust_lint_job)
+        self.assertIn('emit_par "clippy_android"', rust_lint_job)
+
+        emu_job = ci_text.split("  android-emulator-perf:\n", 1)[1].split("  packaging-validate:\n", 1)[0]
+        self.assertNotIn("Run Clippy for Android code paths (x86_64)", emu_job)
+        self.assertIn("components: rust-src", emu_job)
+        self.assertIn("cache-shared-key: android-x64-v1", emu_job)
+        save_if_line = next(line for line in emu_job.splitlines() if "cache-save-if:" in line)
+        self.assertIn("github.ref == 'refs/heads/main'", save_if_line)
+        self.assertIn("github.event_name == 'push'", save_if_line)
+        self.assertIn("github.event_name == 'schedule'", save_if_line)
+        self.assertIn("github.event_name == 'workflow_dispatch'", save_if_line)
+
+        expected_floor_key = (
+            "coloredbox-floor-apk-v1-${{ runner.os }}-flutter${{ env.FLUTTER_VERSION }}"
+            "-api${{ env.ANDROID_COMPILE_SDK }}-ndk${{ env.ANDROID_NDK_VERSION }}"
+            "-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties') }}"
+        )
+        self.assertEqual(emu_job.count(expected_floor_key), 2)
+        self.assertIn("id: coloredbox-floor-cache", emu_job)
+        self.assertIn("COLOREDBOX_FLOOR_CACHE_HIT: ${{ steps.coloredbox-floor-cache.outputs.cache-hit }}", emu_job)
+        self.assertIn('Using cached ColoredBox floor APK:', emu_job)
+        self.assertIn("Save cached ColoredBox floor APK on main", emu_job)
         build_step_idx = emu_job.index("Build Android x86_64 emulator release APK")
-        self.assertLess(clippy_step_idx, build_step_idx)
-        build_step = emu_job[build_step_idx:].split("      - name: Restore Android perf", 1)[0]
-        self.assertNotIn(': > "$gates_tsv"', build_step)
-        self.assertNotIn(': > "$fail_log"', build_step)
+        build_step = emu_job[build_step_idx:].split("      - name: Save cached ColoredBox floor APK on main", 1)[0]
+        self.assertIn(': > "$gates_tsv"', build_step)
+        self.assertIn(': > "$fail_log"', build_step)
 
     def test_plan_single_pr_callgrind_core_crate_routing(self) -> None:
         trigger_paths = [
