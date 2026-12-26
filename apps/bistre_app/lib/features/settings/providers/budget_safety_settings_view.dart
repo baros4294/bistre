@@ -179,10 +179,11 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
               'trust.privacy',
               'trust.preset',
             ],
-            excludeRowIds: {if (isUnlimited) 'wallet_daily_ceiling_micros'},
+            excludeRowIds: isUnlimited
+                ? const {'wallet_daily_ceiling_micros'}
+                : const <String>{},
             customRowBuilders: {
               'wallet_unlimited': (_) => settingsToggleRow(
-                key: const ValueKey('setting_row_wallet_unlimited'),
                 anchorKey: 'trust.unlimited',
                 label: l10n.t(L10nKey.settingsBudgetUnlimitedToggle),
                 value: isUnlimited,
@@ -204,7 +205,6 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                 },
               ),
               'wallet_daily_ceiling_micros': (ctx) => BistreSettingRow(
-                key: const ValueKey('setting_row_wallet_daily_ceiling_micros'),
                 anchorKey: 'trust.daily_limit',
                 label: l10n.t(L10nKey.settingsBudgetCustomAmount),
                 bottom: bistreColumn([

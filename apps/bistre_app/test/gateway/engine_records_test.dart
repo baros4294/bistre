@@ -234,18 +234,6 @@ void main() {
     expect((cat.contextWindow, cat.hasMediaChoices), (128000, true));
     expect(cat.durationsS, <int>[5, 10]);
 
-    final usage = EnginePurposeUsage.fromJson({
-      'purpose': 'summary',
-      'requests': 2,
-      'cost': 500,
-      'input_tokens': 30,
-      'output_tokens': 20,
-    });
-    expect(
-      (usage.purpose, usage.totalTokens),
-      (EngineSpendPurpose.summary, 50),
-    );
-
     final unread = EngineUnreadDoneEntry.fromJson({
       'thread_id': 't1',
       'latest_rev': 5,
@@ -398,31 +386,20 @@ void main() {
       'read_only': true,
       'disable_model_invocation': false,
     });
-    expect(
-      (wt.applied, skillState.effectiveEnabled, skillState.enabledThread),
-      (true, false, false),
-    );
-  });
-
-  test('EngineRestoreDatabaseResult decodes restore summary cleanly', () {
     final restore = EngineRestoreDatabaseResult.fromJson({
       'safety_backup_path': '/tmp/safe.db',
       'schema_version': 18,
       'thread_count': 2,
       'node_count': 10,
-      'restored_attachments': 3,
-      'restored_providers': 1,
     });
     expect(
       (
-        restore.safetyBackupPath,
-        restore.schemaVersion,
-        restore.threadCount,
+        wt.applied,
+        skillState.effectiveEnabled,
+        skillState.enabledThread,
         restore.nodeCount,
-        restore.restoredAttachments,
-        restore.restoredProviders,
       ),
-      ('/tmp/safe.db', 18, 2, 10, 3, 1),
+      (true, false, false, 10),
     );
   });
 

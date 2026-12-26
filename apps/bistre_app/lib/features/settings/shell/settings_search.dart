@@ -16,44 +16,17 @@ abstract final class SettingsDisclosureIds {
   static const String diagnosticLog = 'diagnostic_log';
 }
 
-/// Platform visibility filter for a searchable settings control.
-enum SettingsSearchPlatform {
-  all,
-  desktop,
-  desktopOrAndroid,
-  desktopNonWayland,
-  windows,
-  android;
+/// Platform environment snapshot for deterministic visibility checks and tests.
+class SettingsPlatformEnv {
+  const SettingsPlatformEnv({
+    this.isWindows = false,
+    this.isLinux = false,
+    this.isMacOS = false,
+    this.isAndroid = false,
+    this.isWayland = false,
+  });
 
-  static SettingsSearchPlatform fromWire(String raw) => switch (raw) {
-    'desktop' => SettingsSearchPlatform.desktop,
-    'desktop_or_android' => SettingsSearchPlatform.desktopOrAndroid,
-    'desktop_non_wayland' => SettingsSearchPlatform.desktopNonWayland,
-    'windows' => SettingsSearchPlatform.windows,
-    'android' => SettingsSearchPlatform.android,
-    _ => SettingsSearchPlatform.all,
-  };
-
-  bool isVisibleOn({
-    required bool isWindows,
-    required bool isLinux,
-    required bool isMacOS,
-    required bool isAndroid,
-    bool isWayland = false,
-  }) {
-    final isDesktop = isWindows || isLinux || isMacOS;
-    return switch (this) {
-      SettingsSearchPlatform.all => true,
-      SettingsSearchPlatform.desktop => isDesktop,
-      SettingsSearchPlatform.desktopOrAndroid => isDesktop || isAndroid,
-      SettingsSearchPlatform.desktopNonWayland =>
-        isDesktop && !isAndroid && !(isLinux && isWayland),
-      SettingsSearchPlatform.windows => isWindows,
-      SettingsSearchPlatform.android => isAndroid,
-    };
-  }
-
-  bool get isVisibleOnCurrentPlatform => isVisibleOn(
+  factory SettingsPlatformEnv.current() => SettingsPlatformEnv(
     isWindows: Platform.isWindows,
     isLinux: Platform.isLinux,
     isMacOS: Platform.isMacOS,
@@ -62,26 +35,39 @@ enum SettingsSearchPlatform {
         Platform.isLinux &&
         (Platform.environment['WAYLAND_DISPLAY'] ?? '').isNotEmpty,
   );
+
+  final bool isWindows, isLinux, isMacOS, isAndroid, isWayland;
+  bool get isDesktop => isWindows || isLinux || isMacOS;
 }
 
-/// Declarative descriptor for a single searchable control in Settings.
+/// Canonical platform visibility matcher shared by [SchemaSettingsSheet] and search.
+bool settingsPlatformMatches(String platform, {SettingsPlatformEnv? env}) {
+  final e = env ?? SettingsPlatformEnv.current();
+  return switch (platform) {
+    'desktop' => e.isDesktop,
+    'windows' => e.isWindows,
+    'android' => e.isAndroid,
+    'desktop_or_android' => e.isDesktop || e.isAndroid,
+    'desktop_non_wayland' => e.isDesktop && !e.isWayland,
+    _ => true,
+  };
+}
+
+/// Searchable settings control derived from Rust [EngineSettingsProjection] or UI-only anchors.
 class SettingsSearchEntry {
-  const SettingsSearchEntry(
-    this.tab,
-    this.sectionKey,
-    this.anchorKey,
-    this.labelKey, {
+  const SettingsSearchEntry({
+    required this.tab,
+    required this.sectionKey,
+    required this.anchorKey,
+    required this.labelKey,
     this.descriptionKey,
     this.disclosureId,
-    this.platform = SettingsSearchPlatform.all,
+    this.platform = 'all',
   });
 
   final SettingsTab tab;
-  final String sectionKey, anchorKey;
-  final L10nKey labelKey;
-  final L10nKey? descriptionKey;
-  final String? disclosureId;
-  final SettingsSearchPlatform platform;
+  final String sectionKey, anchorKey, labelKey, platform;
+  final String? descriptionKey, disclosureId;
 }
 
 /// A ranked search match pairing its [entry] with its localized display [label].
@@ -100,249 +86,220 @@ class SettingsSearchMatch {
 }
 
 const _gen = SettingsTab.general;
-const _u = SettingsTab.appearance;
-const _p = SettingsTab.providers;
+const _app = SettingsTab.appearance;
+const _prv = SettingsTab.providers;
 const _dm = SettingsTab.defaultModels;
-const _t = SettingsTab.trust;
-const _g = SettingsTab.agent;
-const _d = SettingsTab.data;
-const _and = SettingsSearchPlatform.android;
+const _tru = SettingsTab.trust;
+const _agt = SettingsTab.agent;
+const _dat = SettingsTab.data;
 
-/// Minimal non-schema UI-only anchors not projected by Rust `SettingsProjection`.
-const List<SettingsSearchEntry> _kUiOnlySearchEntries = <SettingsSearchEntry>[
-  SettingsSearchEntry(
+SettingsSearchEntry _ui(
+  SettingsTab tab,
+  String sec,
+  String anchor,
+  L10nKey label, {
+  L10nKey? desc,
+  String? disc,
+  String platform = 'all',
+}) => SettingsSearchEntry(
+  tab: tab,
+  sectionKey: sec,
+  anchorKey: anchor,
+  labelKey: label.key,
+  descriptionKey: desc?.key,
+  disclosureId: disc,
+  platform: platform,
+);
+
+/// Minimal list of non-schema UI-only controls not projected by Rust `SettingId`.
+final List<SettingsSearchEntry> _kUiOnlyEntries = List.unmodifiable([
+  _ui(
     _gen,
     'general',
     'appearance.profile_avatar',
     L10nKey.settingsProfileAvatar,
   ),
-  SettingsSearchEntry(
-    _gen,
-    'shortcuts',
-    'appearance.shortcuts',
-    L10nKey.settingsTabShortcuts,
-  ),
-  SettingsSearchEntry(
-    _u,
-    'appearance',
-    'appearance.prose_font',
-    L10nKey.settingsAppearanceProseFont,
-  ),
-  SettingsSearchEntry(
-    _u,
-    'appearance',
-    'appearance.mono_font',
-    L10nKey.settingsAppearanceMonoFont,
-  ),
-  SettingsSearchEntry(
-    _u,
+  _ui(_gen, 'shortcuts', 'appearance.shortcuts', L10nKey.settingsTabShortcuts),
+  _ui(
+    _app,
     'appearance',
     'appearance.theme_presets',
     L10nKey.settingsAppearanceThemePresets,
   ),
-  SettingsSearchEntry(
-    _u,
+  _ui(
+    _app,
+    'appearance',
+    'appearance.prose_font',
+    L10nKey.settingsAppearanceProseFont,
+  ),
+  _ui(
+    _app,
+    'appearance',
+    'appearance.mono_font',
+    L10nKey.settingsAppearanceMonoFont,
+  ),
+  _ui(
+    _app,
     'appearance',
     'appearance.custom_surfaces',
     L10nKey.settingsAppearanceCustomizeSurfaces,
   ),
-  SettingsSearchEntry(
-    _u,
+  _ui(
+    _app,
     'custom_surfaces',
     'appearance.prefs.syntax_theme',
     L10nKey.settingsPrefsSyntaxTheme,
   ),
-  SettingsSearchEntry(
-    _p,
-    'provider',
-    'providers.enabled',
-    L10nKey.providerEnabledToggle,
-  ),
-  SettingsSearchEntry(
-    _p,
-    'provider',
-    'providers.name',
-    L10nKey.providerFieldName,
-  ),
-  SettingsSearchEntry(
-    _p,
-    'provider',
-    'providers.base_url',
-    L10nKey.providerFieldBaseUrl,
-  ),
-  SettingsSearchEntry(
-    _p,
-    'provider',
-    'providers.model',
-    L10nKey.providerFieldModel,
-  ),
-  SettingsSearchEntry(
+  _ui(_prv, 'provider', 'providers.enabled', L10nKey.providerEnabledToggle),
+  _ui(_prv, 'provider', 'providers.name', L10nKey.providerFieldName),
+  _ui(_prv, 'provider', 'providers.base_url', L10nKey.providerFieldBaseUrl),
+  _ui(_prv, 'provider', 'providers.model', L10nKey.providerFieldModel),
+  _ui(
     _dm,
     'default_models',
     'providers.default_provider',
     L10nKey.settingsAssistantsDefaultProvider,
-    descriptionKey: L10nKey.settingsDefaultModelsGlobalHint,
+    desc: L10nKey.settingsDefaultModelsGlobalHint,
   ),
-  SettingsSearchEntry(
+  _ui(
     _dm,
     'default_models',
     'providers.default_model',
     L10nKey.settingsAssistantsDefaultModel,
   ),
-  SettingsSearchEntry(
+  _ui(
     _dm,
     'default_models',
-    'providers.thinking_levels',
-    L10nKey.settingsDefaultModelsThinkingLevelsHeading,
-    descriptionKey: L10nKey.settingsDefaultModelsThinkingLevelsHint,
+    'providers.title_prompt',
+    L10nKey.settingsDefaultModelsTitlePrompt,
   ),
-  SettingsSearchEntry(
+  _ui(
     _dm,
     'default_models',
     'providers.history_limit',
     L10nKey.settingsHistoryLimit,
-    descriptionKey: L10nKey.settingsHistoryLimitHint,
+    desc: L10nKey.settingsHistoryLimitHint,
   ),
-  SettingsSearchEntry(
+  _ui(
+    _dm,
+    'default_models',
+    'providers.target_lang',
+    L10nKey.settingsDefaultModelsTargetLang,
+  ),
+  _ui(
     _dm,
     'default_models',
     'providers.speech',
     L10nKey.settingsDefaultModelsSpeechHeading,
   ),
-  SettingsSearchEntry(
+  _ui(
     _dm,
     'default_models',
     'providers.stt',
     L10nKey.settingsDefaultModelsSttHeading,
-    descriptionKey: L10nKey.settingsDefaultModelsSttHint,
+    desc: L10nKey.settingsDefaultModelsSttHint,
   ),
-  SettingsSearchEntry(
-    _t,
-    'prices',
-    'trust.prices',
-    L10nKey.settingsPricesHeading,
-  ),
-  SettingsSearchEntry(
-    _g,
-    'agent',
+  _ui(_tru, 'prices', 'trust.prices', L10nKey.settingsPricesHeading),
+  _ui(
+    _agt,
+    'workspace',
     'agent.workspace_dir',
     L10nKey.settingsAgentWorkspaceDir,
   ),
-  SettingsSearchEntry(
-    _g,
-    'agent',
+  _ui(
+    _agt,
+    'workspace',
     'agent.permissions',
     L10nKey.settingsAgentPermissionsTitle,
   ),
-  SettingsSearchEntry(
-    _g,
-    'agent',
-    'agent.web_search',
-    L10nKey.settingsAgentWebSearch,
-  ),
-  SettingsSearchEntry(_g, 'mcp', 'agent.mcp', L10nKey.settingsAgentMcpTitle),
-  SettingsSearchEntry(
-    _g,
+  _ui(_agt, 'workspace', 'agent.web_search', L10nKey.settingsAgentWebSearch),
+  _ui(_agt, 'mcp', 'agent.mcp', L10nKey.settingsAgentMcpTitle),
+  _ui(
+    _agt,
     'mcp',
     'agent.mcp.registry',
     L10nKey.settingsAgentMcpRegistryOpen,
-    disclosureId: SettingsDisclosureIds.mcpRegistry,
+    disc: SettingsDisclosureIds.mcpRegistry,
   ),
-  SettingsSearchEntry(
-    _g,
+  _ui(
+    _agt,
     'sleep',
     'agent.phone_use',
     L10nKey.settingsAgentPhoneUse,
-    descriptionKey: L10nKey.settingsAgentPhoneUseHint,
-    platform: _and,
+    desc: L10nKey.settingsAgentPhoneUseHint,
+    platform: 'android',
   ),
-  SettingsSearchEntry(
-    _g,
+  _ui(
+    _agt,
     'sleep',
     'agent.android_battery',
     L10nKey.settingsSleepAndroidBattery,
-    platform: _and,
+    platform: 'android',
   ),
-  SettingsSearchEntry(_g, 'memory', 'agent.memory', L10nKey.memoryTitle),
-  SettingsSearchEntry(
-    _g,
-    'memory',
-    'agent.automations',
-    L10nKey.automationsTitle,
-  ),
-  SettingsSearchEntry(_g, 'skills', 'agent.skills', L10nKey.skillsTitle),
-  SettingsSearchEntry(
-    _g,
+  _ui(_agt, 'memory', 'agent.memory', L10nKey.memoryTitle),
+  _ui(_agt, 'memory', 'agent.automations', L10nKey.automationsTitle),
+  _ui(_agt, 'skills', 'agent.skills', L10nKey.skillsTitle),
+  _ui(
+    _agt,
     'skills',
     'agent.app_skills',
     L10nKey.skillsAppTitle,
-    descriptionKey: L10nKey.skillsAppHint,
+    desc: L10nKey.skillsAppHint,
   ),
-  SettingsSearchEntry(
-    _d,
+  _ui(
+    _dat,
     'updates',
     'updates.current_version',
     L10nKey.settingsOtaCurrentVersion,
-    descriptionKey: L10nKey.settingsOtaSectionSubtitle,
+    desc: L10nKey.settingsOtaSectionSubtitle,
   ),
-  SettingsSearchEntry(
-    _d,
+  _ui(
+    _dat,
     'storage',
     'updates.export_chats',
     L10nKey.settingsStorageChatsDataLabel,
-    descriptionKey: L10nKey.settingsStorageExportImportHint,
+    desc: L10nKey.settingsStorageExportImportHint,
   ),
-  SettingsSearchEntry(
-    _d,
+  _ui(
+    _dat,
     'storage',
     'updates.export_settings',
     L10nKey.settingsStorageSettingsDataLabel,
   ),
-  SettingsSearchEntry(
-    _d,
-    'storage',
-    'updates.data_dir',
-    L10nKey.settingsStorageDataDir,
-  ),
-  SettingsSearchEntry(
-    _d,
-    'storage',
-    'updates.db_size',
-    L10nKey.settingsStorageDbSize,
-  ),
-  SettingsSearchEntry(
-    _d,
+  _ui(_dat, 'storage', 'updates.data_dir', L10nKey.settingsStorageDataDir),
+  _ui(_dat, 'storage', 'updates.db_size', L10nKey.settingsStorageDbSize),
+  _ui(
+    _dat,
     'storage',
     'updates.erase_all',
     L10nKey.settingsStorageEraseAll,
-    descriptionKey: L10nKey.settingsStorageEraseHint,
+    desc: L10nKey.settingsStorageEraseHint,
   ),
-  SettingsSearchEntry(
-    _d,
+  _ui(
+    _dat,
     'storage',
     'updates.diagnostic_log',
     L10nKey.settingsStorageAppLogTitle,
-    descriptionKey: L10nKey.settingsStorageAppLogHint,
+    desc: L10nKey.settingsStorageAppLogHint,
   ),
-  SettingsSearchEntry(
-    _d,
+  _ui(
+    _dat,
     'storage',
     'updates.diagnostic_log_clear',
     L10nKey.settingsStorageAppLogClear,
-    disclosureId: SettingsDisclosureIds.diagnosticLog,
+    disc: SettingsDisclosureIds.diagnosticLog,
   ),
-  SettingsSearchEntry(
-    _d,
+  _ui(
+    _dat,
     'storage',
     'updates.file_manager',
     L10nKey.settingsStorageFileManagerTitle,
   ),
-];
+]);
 
-SettingsTab? _tabFromWire(String tab) => switch (tab) {
+SettingsTab? _tabFromProjection(String tab) => switch (tab) {
   'general' => SettingsTab.general,
   'appearance' => SettingsTab.appearance,
-  'providers' => SettingsTab.providers,
   'default_models' => SettingsTab.defaultModels,
   'trust' => SettingsTab.trust,
   'agent' => SettingsTab.agent,
@@ -350,46 +307,47 @@ SettingsTab? _tabFromWire(String tab) => switch (tab) {
   _ => null,
 };
 
-String _sectionKeyFromProjection(String tab, String sectionId) {
-  if (tab == 'general') return 'general';
-  if (tab == 'appearance') return 'appearance';
-  final dot = sectionId.indexOf('.');
-  return dot >= 0 ? sectionId.substring(dot + 1) : sectionId;
+String _sectionKeyFromProjection(String sectionId) => switch (sectionId) {
+  'agent.workspace' => 'workspace',
+  'agent.sleep' => 'sleep',
+  'data.updates' => 'updates',
+  'data.storage' => 'storage',
+  _ => sectionId,
+};
+
+String _trKey(BistreLocalizationController l10n, String key) {
+  final l10nKey = L10nKey.byKey[key];
+  return l10nKey == null ? key : l10n.t(l10nKey);
 }
 
-/// Derives searchable settings entries from Rust's [projection] plus UI-only anchors.
+/// Derives the complete searchable settings list from Rust [projection] plus UI-only controls.
 List<SettingsSearchEntry> settingsSearchEntries(
   EngineSettingsProjection projection,
 ) {
-  final out = <SettingsSearchEntry>[];
+  final entries = <SettingsSearchEntry>[];
   final seenAnchors = <String>{};
   for (final sec in projection.sections) {
+    final secKey = _sectionKeyFromProjection(sec.id);
     for (final row in sec.rows) {
       if (row.id == 'layout_mode') continue;
-      final tab = _tabFromWire(row.tab);
-      final labelKey = L10nKey.byKey[row.labelKey];
-      if (tab == null || labelKey == null) continue;
-      if (!seenAnchors.add(row.anchorKey)) continue;
-      out.add(
+      final tab = _tabFromProjection(row.tab);
+      if (tab == null || !seenAnchors.add(row.anchorKey)) continue;
+      entries.add(
         SettingsSearchEntry(
-          tab,
-          _sectionKeyFromProjection(row.tab, row.sectionId),
-          row.anchorKey,
-          labelKey,
-          descriptionKey: row.descriptionKey == null
-              ? null
-              : L10nKey.byKey[row.descriptionKey!],
-          platform: SettingsSearchPlatform.fromWire(row.platform),
+          tab: tab,
+          sectionKey: secKey,
+          anchorKey: row.anchorKey,
+          labelKey: row.labelKey,
+          descriptionKey: row.descriptionKey,
+          platform: row.platform,
         ),
       );
     }
   }
-  for (final entry in _kUiOnlySearchEntries) {
-    if (seenAnchors.add(entry.anchorKey)) {
-      out.add(entry);
-    }
+  for (final entry in _kUiOnlyEntries) {
+    if (seenAnchors.add(entry.anchorKey)) entries.add(entry);
   }
-  return out;
+  return entries;
 }
 
 /// Looks up a searchable control by its [anchorKey], or null if unregistered.
@@ -403,6 +361,12 @@ SettingsSearchEntry? settingsSearchEntryByAnchor(
   return null;
 }
 
+/// Localized display label for a [SettingsSearchEntry].
+String settingsSearchEntryLabel(
+  BistreLocalizationController l10n,
+  SettingsSearchEntry entry,
+) => _trKey(l10n, entry.labelKey);
+
 /// Returns all visible settings on [tab] matching [query], ranked by:
 /// 0 = exact label prefix, 1 = label substring, 2 = description substring.
 List<SettingsSearchMatch> settingsMatchingEntries(
@@ -410,7 +374,7 @@ List<SettingsSearchMatch> settingsMatchingEntries(
   EngineSettingsProjection projection,
   SettingsTab tab,
   String query, {
-  bool Function(SettingsSearchPlatform platform)? isPlatformVisible,
+  SettingsPlatformEnv? env,
 }) {
   final q = query.trim().toLowerCase();
   if (q.isEmpty) return const [];
@@ -418,18 +382,17 @@ List<SettingsSearchMatch> settingsMatchingEntries(
   final scored = <(int, int, SettingsSearchMatch)>[];
   for (var i = 0; i < entries.length; i++) {
     final e = entries[i];
-    final visible = isPlatformVisible != null
-        ? isPlatformVisible(e.platform)
-        : e.platform.isVisibleOnCurrentPlatform;
-    if (e.tab != tab || !visible) continue;
-    final label = l10n.t(e.labelKey);
+    if (e.tab != tab || !settingsPlatformMatches(e.platform, env: env)) {
+      continue;
+    }
+    final label = _trKey(l10n, e.labelKey);
     final low = label.toLowerCase();
     final rank = low.startsWith(q)
         ? 0
         : low.contains(q)
         ? 1
         : e.descriptionKey != null &&
-              l10n.t(e.descriptionKey!).toLowerCase().contains(q)
+              _trKey(l10n, e.descriptionKey!).toLowerCase().contains(q)
         ? 2
         : null;
     if (rank != null) {
@@ -452,7 +415,7 @@ bool settingsTabMatches(
   EngineSettingsProjection projection,
   (SettingsTab, L10nKey, BistreUiIcon) tab,
   String query, {
-  bool Function(SettingsSearchPlatform platform)? isPlatformVisible,
+  SettingsPlatformEnv? env,
 }) {
   final q = query.trim().toLowerCase();
   if (q.isEmpty || l10n.t(tab.$2).toLowerCase().contains(q)) return true;
@@ -461,7 +424,7 @@ bool settingsTabMatches(
     projection,
     tab.$1,
     q,
-    isPlatformVisible: isPlatformVisible,
+    env: env,
   ).isNotEmpty;
 }
 

@@ -231,7 +231,7 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
     final ok = await showBistreConfirmDialog(
       context,
       title: l10n.t(L10nKey.settingsStorageAppLogClear),
-      message: 'Clear the in-memory diagnostic log? Any uncopied entries will be permanently discarded.',
+      message: l10n.t(L10nKey.settingsStorageAppLogClearConfirm),
       confirmLabel: l10n.t(L10nKey.settingsStorageAppLogClear),
       cancelLabel: l10n.t(L10nKey.threadCancel),
       reduceMotionOverride: widget.controller.reduceMotionOverride,

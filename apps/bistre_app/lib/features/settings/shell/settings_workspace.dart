@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+
 import '../../../design/controls/bistre_settings_section.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/layout/bistre_safe_area.dart';
@@ -149,8 +150,8 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                         includeKeyboard: true,
                         child: _SearchableSettingsNav(
                           tabs: kSettingsTabs,
-                          projection: ctrl.settingsProjection,
                           selected: ctrl.settingsTab,
+                          projection: ctrl.settingsProjection,
                           highlightedAnchorKey: ctrl.highlightedSettingKey,
                           onSelected: (tab, [match]) {
                             ctrl.openSettingsAt(
@@ -242,15 +243,15 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
 class _SearchableSettingsNav extends StatefulWidget {
   const _SearchableSettingsNav({
     required this.tabs,
-    required this.projection,
     required this.selected,
+    required this.projection,
     required this.onSelected,
     this.highlightedAnchorKey,
   });
 
   final List<(SettingsTab, L10nKey, BistreUiIcon)> tabs;
-  final EngineSettingsProjection projection;
   final SettingsTab selected;
+  final EngineSettingsProjection projection;
   final String? highlightedAnchorKey;
   final void Function(SettingsTab tab, [SettingsSearchMatch? match]) onSelected;
 

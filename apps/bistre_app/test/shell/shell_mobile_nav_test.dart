@@ -623,13 +623,11 @@ void main() {
           final tabsRect = t.getRect(tabs);
           expect(tabsRect.left, greaterThanOrEqualTo(sbRect.left + 11.5));
           expect(tabsRect.right, lessThanOrEqualTo(sbRect.right - 11.5));
-          expect(
-            find.descendant(
-              of: tabs,
-              matching: find.text(s.t(L10nKey.sidebarTabAssistant)),
-            ),
-            findsNothing,
-          );
+          final tabControl = t.widget<BistreSegmentedControl<SidebarTab>>(tabs);
+          expect(tabControl.options.map((o) => o.value).toList(), <SidebarTab>[
+            SidebarTab.chat,
+            SidebarTab.pinned,
+          ]);
           expect(SidebarTab.fromStorage('assistant'), SidebarTab.chat);
           expect(SidebarTab.fromStorage('pinned'), SidebarTab.pinned);
           expect(SidebarTab.fromStorage('chat'), SidebarTab.chat);

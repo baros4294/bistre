@@ -287,7 +287,7 @@ void main() {
       for (final e in cases.entries) {
         expect(
           entries.any(
-            (entry) => entry.tab == e.value && entry.labelKey == e.key,
+            (entry) => entry.tab == e.value && entry.labelKey == e.key.key,
           ),
           isTrue,
           reason: e.key.key,

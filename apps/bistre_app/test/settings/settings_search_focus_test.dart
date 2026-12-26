@@ -38,10 +38,10 @@ Finder _searchInput() => find
     .first;
 
 void main() {
-  test('projection-derived settings search covers all 7 Settings tabs, platform filters, and excludes quick_entry', () {
+  test('settingsSearchEntries covers all 7 tabs, macOS desktop, DesktopOrAndroid, and canonical anchors', () {
     final l10n = loadShellCatalogs();
-    final projection = buildStubSettingsProjection(RecordingStubGateway());
-    final entries = settingsSearchEntries(projection);
+    final proj = buildStubSettingsProjection(RecordingStubGateway());
+    final allEntries = settingsSearchEntries(proj);
     expect(kSettingsTabs, hasLength(7));
     final probes = <SettingsTab, List<L10nKey>>{
       SettingsTab.general: [
@@ -75,92 +75,77 @@ void main() {
       ],
     };
     for (final entry in kSettingsTabs) {
-      expect(entries.where((e) => e.tab == entry.$1), isNotEmpty);
+      expect(allEntries.where((e) => e.tab == entry.$1), isNotEmpty);
       for (final key in probes[entry.$1]!) {
         final q = l10n.t(key).toLowerCase();
         expect(
-          settingsTabMatches(l10n, projection, entry, q),
+          settingsTabMatches(l10n, proj, entry, q),
           isTrue,
           reason: '${entry.$1.name} should match ${key.key}',
         );
       }
     }
-    expect(
-      entries.any((e) => e.anchorKey == 'agent.daemon_keep_alive'),
-      isTrue,
-    );
-    expect(entries.any((e) => e.anchorKey.contains('quick_entry')), isFalse);
+    const macEnv = SettingsPlatformEnv(isMacOS: true);
+    const androidEnv = SettingsPlatformEnv(isAndroid: true);
     expect(
       settingsMatchingEntries(
         l10n,
-        projection,
+        proj,
+        SettingsTab.agent,
+        l10n.t(L10nKey.settingsSleepDaemonActive),
+        env: macEnv,
+      ).map((m) => m.entry.anchorKey),
+      contains('agent.daemon_keep_alive'),
+    );
+    expect(
+      settingsMatchingEntries(
+        l10n,
+        proj,
         SettingsTab.general,
-        'quick entry',
-      ),
-      isEmpty,
+        l10n.t(L10nKey.settingsDesktopNotify),
+        env: androidEnv,
+      ).map((m) => m.entry.anchorKey),
+      contains('appearance.desktop.notify'),
     );
+    expect(settingsSearchEntryByAnchor(proj, 'trust.daily_limit'), isNotNull);
     expect(
-      SettingsSearchPlatform.desktop.isVisibleOn(
-        isWindows: false,
-        isLinux: false,
-        isMacOS: true,
-        isAndroid: false,
-      ),
-      isTrue,
-    );
-    expect(
-      SettingsSearchPlatform.desktopOrAndroid.isVisibleOn(
-        isWindows: false,
-        isLinux: false,
-        isMacOS: false,
-        isAndroid: true,
-      ),
-      isTrue,
-    );
-    expect(
-      SettingsSearchPlatform.desktopOrAndroid.isVisibleOn(
-        isWindows: false,
-        isLinux: false,
-        isMacOS: true,
-        isAndroid: false,
-      ),
-      isTrue,
-    );
-    expect(
-      SettingsSearchPlatform.desktopOrAndroid.isVisibleOn(
-        isWindows: false,
-        isLinux: false,
-        isMacOS: false,
-        isAndroid: false,
-      ),
-      isFalse,
+      settingsSearchEntryByAnchor(proj, 'providers.reasoning_effort'),
+      isNotNull,
     );
   });
 
   test('settingsMatchingEntries ranks prefix > substring > description and includes long labels', () {
     final l10n = loadShellCatalogs();
-    final projection = buildStubSettingsProjection(RecordingStubGateway());
-    final entries = settingsSearchEntries(projection);
+    final proj = buildStubSettingsProjection(RecordingStubGateway());
+    final allEntries = settingsSearchEntries(proj);
     final anchors = <String>{};
-    expect(entries.where((e) => !anchors.add(e.anchorKey)), isEmpty);
-    final longEntries = entries.where(
+    expect(allEntries.where((e) => !anchors.add(e.anchorKey)), isEmpty);
+    expect(
+      allEntries.where((e) => e.anchorKey.contains('quick_entry')),
+      isEmpty,
+    );
+    expect(
+      settingsMatchingEntries(l10n, proj, SettingsTab.general, 'quick entry'),
+      isEmpty,
+    );
+    final longEntries = allEntries.where(
       (e) =>
-          e.platform.isVisibleOnCurrentPlatform &&
-          l10n.t(e.labelKey).length > 36,
+          settingsPlatformMatches(e.platform) &&
+          settingsSearchEntryLabel(l10n, e).length > 36,
     );
     expect(longEntries, isNotEmpty);
     for (final entry in longEntries) {
       final matches = settingsMatchingEntries(
         l10n,
-        projection,
+        proj,
         entry.tab,
-        l10n.t(entry.labelKey),
+        settingsSearchEntryLabel(l10n, entry),
       );
       expect(matches.map((m) => m.entry.anchorKey), contains(entry.anchorKey));
     }
     final fontMatches = settingsMatchingEntries(
       l10n,
-      projection,
+      proj,
       SettingsTab.appearance,
       'font',
     );
@@ -182,7 +167,7 @@ void main() {
         .replaceAll(RegExp(r'[^a-zA-Z]'), '');
     final descMatches = settingsMatchingEntries(
       l10n,
-      projection,
+      proj,
       SettingsTab.appearance,
       descWord,
     );
@@ -263,7 +248,7 @@ void main() {
   testWidgets(
     'settings search reduced motion, disclosure auto-expand, mobile chips, and registry integrity',
     (t) async {
-      final gw = RecordingStubGateway()
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
         ..on<EnginePowerGuardStatus>(
           'powerGuardStatus',
           (_) => const EnginePowerGuardStatus(daemonConnected: true),
@@ -317,9 +302,10 @@ void main() {
 
         final missing = <String>[];
         final duplicates = <String>[];
-        final entries = settingsSearchEntries(s.controller.settingsProjection);
-        for (final entry in entries) {
-          if (!entry.platform.isVisibleOnCurrentPlatform) continue;
+        for (final entry in settingsSearchEntries(
+          s.controller.settingsProjection,
+        )) {
+          if (!settingsPlatformMatches(entry.platform)) continue;
           if (s.controller.settingsTab != entry.tab ||
               _anchorFinder(entry.anchorKey).evaluate().isEmpty) {
             s.controller.openSettingsAt(

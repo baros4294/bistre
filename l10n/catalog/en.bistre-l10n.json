@@ -3420,6 +3420,38 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "chat.todo_ledger.badge": {
+      "message": "Work {done}/{total}",
+      "context": "Compact badge on the shared todo ledger bar showing completed vs total tasks",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {
+        "done": {
+          "type": "int",
+          "example": "1"
+        },
+        "total": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
+    "chat.todo_ledger.semantics": {
+      "message": "Work tasks: {done} of {total} done",
+      "context": "Screen-reader label for the shared todo ledger bar toggle",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "done": {
+          "type": "int",
+          "example": "1"
+        },
+        "total": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
     "chat.tokens_meta": {
       "message": "↑{input} ↓{output}",
       "context": "Compact token count readout below assistant response",
@@ -3801,11 +3833,46 @@
       "max_chars": 16,
       "placeholders": {}
     },
+    "composer.mention.diff_desc": {
+      "message": "Include current git diff (or @diff:staged)",
+      "context": "Description for @diff mention in composer autocomplete",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "composer.mention.file_desc": {
+      "message": "Resolve workspace file into context",
+      "context": "Description for @file mention in composer autocomplete",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "composer.mention.mcp_desc": {
+      "message": "Reference an enabled MCP server toolset",
+      "context": "Description for @mcp mention in composer autocomplete",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "composer.mention.memory_desc": {
+      "message": "Include workspace memory & SOUL.md notes",
+      "context": "Description for @memory mention in composer autocomplete",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
     "composer.mention.mount_desc": {
       "message": "Choose a workspace folder",
       "context": "Description for @mount mention",
       "tone": "calm_editorial",
       "max_chars": 48,
+      "placeholders": {}
+    },
+    "composer.mention.thread_desc": {
+      "message": "Reference another chat thread summary",
+      "context": "Description for @thread mention in composer autocomplete",
+      "tone": "calm_editorial",
+      "max_chars": 80,
       "placeholders": {}
     },
     "composer.mention_title": {
@@ -4644,6 +4711,13 @@
       "max_chars": 80,
       "placeholders": {}
     },
+    "diag.context.mention_failed": {
+      "message": "Some @ mentions could not be attached.",
+      "context": "Inline composer warning when one or more @file/@diff/@thread/@mcp mentions failed to resolve or returned empty content",
+      "tone": "diagnostic",
+      "max_chars": 96,
+      "placeholders": {}
+    },
     "diag.tool.path_denied": {
       "message": "That file is outside the folders Bistre may use, so it was not opened.",
       "context": "Rust DiagnosticKey::ToolPathDenied: a file or path outside what the tool or import may use was refused (outside the workspace, or a path that tries to escape a folder)",
@@ -5247,6 +5321,18 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "provider.action.clear_key_confirm": {
+      "message": "Clear the stored API key for {provider}? You will need to enter a new key to send requests.",
+      "context": "Confirmation dialog body when clearing the stored API key for a provider",
+      "tone": "calm_editorial",
+      "max_chars": 160,
+      "placeholders": {
+        "provider": {
+          "type": "string",
+          "example": "OpenAI"
+        }
+      }
+    },
     "provider.action.hide_key": {
       "message": "Hide API key",
       "context": "Accessibility label to mask typed key",
@@ -5588,6 +5674,18 @@
       "placeholders": {
         "label": {
           "type": "string"
+        }
+      }
+    },
+    "provider.key.remove_confirm": {
+      "message": "Remove this API key from {provider}? Requests using this key will stop working until a replacement is saved.",
+      "context": "Confirmation dialog body when removing a stored API key from a provider",
+      "tone": "calm_editorial",
+      "max_chars": 180,
+      "placeholders": {
+        "provider": {
+          "type": "string",
+          "example": "OpenAI"
         }
       }
     },
@@ -6957,6 +7055,18 @@
       "tone": "calm_editorial",
       "max_chars": 64,
       "placeholders": {}
+    },
+    "settings.agent.workspace_clear_confirm": {
+      "message": "{count, plural, one{Clear 1 workspace folder? File and git tools will lose access until you add a folder again.} other{Clear all {count} workspace folders? File and git tools will lose access until you add a folder again.}}",
+      "context": "Confirmation dialog body when clearing configured workspace folders in Agent settings",
+      "tone": "calm_editorial",
+      "max_chars": 220,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "2"
+        }
+      }
     },
     "settings.agent.workspace_dir": {
       "message": "Workspace folder",
@@ -9760,6 +9870,13 @@
       "max_chars": 20,
       "placeholders": {}
     },
+    "settings.storage.app_log_clear_confirm": {
+      "message": "Clear the in-memory diagnostic log? Any uncopied entries will be permanently discarded.",
+      "context": "Confirmation dialog body when clearing the in-memory diagnostic log",
+      "tone": "calm_editorial",
+      "max_chars": 160,
+      "placeholders": {}
+    },
     "settings.storage.app_log_copy": {
       "message": "Copy log",
       "context": "Button copying the redacted app debug log to the clipboard",
@@ -11064,6 +11181,13 @@
       "context": "Button resetting custom keyboard shortcuts",
       "tone": "concise_action",
       "max_chars": 36,
+      "placeholders": {}
+    },
+    "shortcuts.reset_defaults_confirm": {
+      "message": "Reset all custom keyboard shortcuts back to their default bindings?",
+      "context": "Confirmation dialog body when resetting custom keyboard shortcuts to defaults",
+      "tone": "calm_editorial",
+      "max_chars": 140,
       "placeholders": {}
     },
     "shortcuts.taken": {

@@ -152,7 +152,7 @@ pub(super) fn agent_workspace_section(s: &AppSettings) -> SettingSection {
     SettingSection {
         id: sec.to_owned(),
         tab: g,
-        title_key: "settings.agent.workspace_dir".to_owned(),
+        title_key: "settings.subtab.agent.workspace_tools".to_owned(),
         rows: vec![toggle_ext(
             RowMeta {
                 id: SettingId::PersistentMode,

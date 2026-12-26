@@ -77,22 +77,23 @@ class FrbBistreEngineGateway
 
   @override
   Future<EngineHealth> init(String dataDir) async {
-    Future<AndroidVaultKeyResult>? preloadedKey;
+    AndroidVaultKeyResult? preloadedKey;
     if (!_libInitialized) {
-      preloadedKey = obtainAndroidVaultKey();
+      preloadedKey = await obtainAndroidVaultKey();
       try {
         ffi_api.BistreNativeBridge.ensureInitialized(libraryPath: _libraryPath);
       } catch (_) {
-        unawaited(
-          preloadedKey.then((r) {
-            if (r is AndroidVaultKeyReady) wipeVaultKeyBytes(r.bytes);
-          }, onError: (Object _) {}),
-        );
+        if (preloadedKey is AndroidVaultKeyReady) {
+          wipeVaultKeyBytes(preloadedKey.bytes);
+        }
         rethrow;
       }
       _libInitialized = true;
     }
-    return initRuntimeWithVaultKey(dataDir, preloadedKey: preloadedKey);
+    return initRuntimeWithVaultKey(
+      dataDir,
+      preloadedKey: preloadedKey == null ? null : Future.value(preloadedKey),
+    );
   }
 
   @override
@@ -105,14 +106,6 @@ class FrbBistreEngineGateway
   @override
   Future<EngineStorageStats> getStorageStats() =>
       _obj('storage_stats', EngineStorageStats.fromJson);
-  @override
-  Future<void> backupDatabase(String destPath) =>
-      _void('backup_database', [destPath]);
-  @override
-  Future<EngineRestoreDatabaseResult> restoreDatabase(String srcPath) =>
-      _obj('restore_database', EngineRestoreDatabaseResult.fromJson, [srcPath]);
-  @override
-  Future<int> getWalletDailySpendMicros() => _int('wallet_daily_spend_micros');
   @override
   Future<List<EngineProvider>> listProviders() =>
       _list('list_providers', EngineProvider.fromJson);
@@ -173,6 +166,14 @@ class FrbBistreEngineGateway
   @override
   Future<List<EngineAssistant>> listAssistants() =>
       _list('list_assistants', EngineAssistant.fromJson);
+  @override
+  Future<void> backupDatabase(String destPath) =>
+      _void('backup_database', [destPath]);
+  @override
+  Future<EngineRestoreDatabaseResult> restoreDatabase(String srcPath) =>
+      _obj('restore_database', EngineRestoreDatabaseResult.fromJson, [srcPath]);
+  @override
+  Future<int> getWalletDailySpendMicros() => _int('wallet_daily_spend_micros');
   @override
   Future<EngineThread> createThread(
     String title,
@@ -275,6 +276,20 @@ class FrbBistreEngineGateway
     parentId,
     userContent,
     [for (final a in attachments) a.toJson()],
+  ]);
+  @override
+  Future<EngineNode> sendAndStreamReplyWithContext({
+    required String threadId,
+    String? parentId,
+    required String userContent,
+    List<EngineAttachmentInput> attachments = const <EngineAttachmentInput>[],
+    required List<EngineResolvedContextItem> contextItems,
+  }) => _node('send_and_stream_reply_with_context', [
+    threadId,
+    parentId,
+    userContent,
+    [for (final a in attachments) a.toJson()],
+    [for (final c in contextItems) c.toJson()],
   ]);
   @override
   Future<int> importThreadsJson(String rawJson) =>

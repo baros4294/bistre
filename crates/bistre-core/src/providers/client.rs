@@ -88,7 +88,7 @@ async fn read_error_body(mut resp: reqwest::Response) -> String {
 }
 
 /// Builds one authenticated `reqwest::RequestBuilder` without mutating `wire.url`.
-fn build_attempt_request(
+pub(crate) fn build_attempt_request(
     client: &reqwest::Client,
     wire: &WireRequest,
     key: Option<&str>,

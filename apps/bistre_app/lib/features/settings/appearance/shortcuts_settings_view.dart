@@ -270,7 +270,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
               final ok = await showBistreConfirmDialog(
                 context,
                 title: l10n.t(L10nKey.shortcutsResetDefaults),
-                message: 'Reset all custom keyboard shortcuts back to their default bindings?',
+                message: l10n.t(L10nKey.shortcutsResetDefaultsConfirm),
                 confirmLabel: l10n.t(L10nKey.shortcutsResetDefaults),
                 cancelLabel: l10n.t(L10nKey.threadCancel),
                 reduceMotionOverride: ctrl.reduceMotionOverride,

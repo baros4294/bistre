@@ -84,8 +84,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
   static const _kMcpAnc = <String>[
     'agent.mcp',
     'agent.keep_awake',
-    'agent.daemon_keep_alive',
     'agent.windows_battery',
+    'agent.daemon_keep_alive',
     'agent.unattended_policy',
     'agent.computer_use',
     'agent.phone_use',
@@ -422,8 +422,10 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                         final ok = await showBistreConfirmDialog(
                           context,
                           title: tr(L10nKey.settingsAgentWorkspaceDir),
-                          message:
-                              'Clear all ${ctrl.workspaceFolders.length} workspace folder(s)? File and git tools will lose access until you add a folder again.',
+                          message: tr(
+                            L10nKey.settingsAgentWorkspaceClearConfirm,
+                            {'count': ctrl.workspaceFolders.length},
+                          ),
                           confirmLabel: tr(L10nKey.settingsProfileAvatarClear),
                           cancelLabel: tr(L10nKey.threadCancel),
                           reduceMotionOverride: ctrl.reduceMotionOverride,

@@ -374,7 +374,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
       return entry == null
           ? null
           : l10n.t(L10nKey.settingsSearchRevealed, {
-              'label': l10n.t(entry.labelKey),
+              'label': settingsSearchEntryLabel(l10n, entry),
             });
     },
     child: child,

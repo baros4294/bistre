@@ -27,27 +27,105 @@ List<EngineContextMentionRequest> parseComposerContextMentions(String text) {
   return List<EngineContextMentionRequest>.unmodifiable(out);
 }
 
-/// Formats successfully resolved `@` context items into structured context
-/// blocks prepended to the outgoing turn prompt.
-String formatResolvedContextBlocks(List<EngineResolvedContextItem> items) {
-  final blocks = <String>[];
+/// Separates resolved `@` context items into attachable payloads and failed/empty items.
+({
+  List<EngineResolvedContextItem> attached,
+  List<EngineResolvedContextItem> failed,
+})
+partitionResolvedContextItems(List<EngineResolvedContextItem> items) {
+  final attached = <EngineResolvedContextItem>[];
+  final failed = <EngineResolvedContextItem>[];
   for (final item in items) {
-    final content = item.content.trim();
-    if (!item.ok || content.isEmpty) continue;
-    final label = item.label.trim().isEmpty ? item.target : item.label.trim();
-    final targetAttr = item.target.trim().isEmpty
-        ? ''
-        : ' target="${_escapeAttr(item.target.trim())}"';
-    final labelAttr = label.isEmpty ? '' : ' label="${_escapeAttr(label)}"';
-    final truncAttr = item.truncated ? ' truncated="true"' : '';
-    blocks.add(
-      '<context kind="${_escapeAttr(item.kind)}"$targetAttr$labelAttr$truncAttr>\n'
-      '$content\n'
-      '</context>',
-    );
+    if (item.ok && item.content.trim().isNotEmpty) {
+      attached.add(item);
+    } else {
+      failed.add(item);
+    }
   }
-  return blocks.join('\n\n');
+  return (
+    attached: List<EngineResolvedContextItem>.unmodifiable(attached),
+    failed: List<EngineResolvedContextItem>.unmodifiable(failed),
+  );
 }
 
-String _escapeAttr(String raw) =>
-    raw.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
+/// Formats a concise inline warning listing every unresolved or empty `@` mention and reason.
+String formatFailedContextMentionsNotice(
+  List<EngineResolvedContextItem> failed,
+) {
+  final parts = <String>[];
+  for (final item in failed) {
+    final label = _mentionLabel(item);
+    final rawReason = (item.errorDetail ?? '').trim();
+    final reason = rawReason.isEmpty
+        ? (item.ok ? 'empty content' : 'unresolved')
+        : rawReason.replaceAll('_', ' ');
+    parts.add('$label ($reason)');
+  }
+  return parts.join(', ');
+}
+
+String _mentionLabel(EngineResolvedContextItem item) {
+  final target = item.target.trim();
+  if (target.isNotEmpty) return '@${item.kind}:$target';
+  final label = item.label.trim();
+  return label.isNotEmpty ? label : '@${item.kind}';
+}
+
+/// Splits legacy prepended `<context ...>...</context>` blocks from older stored user messages
+/// so feed rendering, inline editing, and copy actions stay limited to clean user prose.
+({List<EngineContextChip> chips, String cleanText}) splitLegacyContextPrefix(
+  String content,
+) {
+  var rest = content;
+  final chips = <EngineContextChip>[];
+  while (true) {
+    final trimmed = rest.trimLeft();
+    if (!trimmed.startsWith('<context ')) break;
+    final tagEnd = trimmed.indexOf('>');
+    if (tagEnd < 0) break;
+    final attrs = trimmed.substring('<context '.length, tagEnd);
+    final bodyStart = trimmed.substring(tagEnd + 1);
+    final closeIdx = bodyStart.indexOf('</context>');
+    if (closeIdx < 0) break;
+    final chip = _parseLegacyChip(attrs);
+    if (chip != null) chips.add(chip);
+    rest = bodyStart.substring(closeIdx + '</context>'.length);
+  }
+  if (chips.isEmpty) {
+    return (chips: const <EngineContextChip>[], cleanText: content);
+  }
+  return (
+    chips: List<EngineContextChip>.unmodifiable(chips),
+    cleanText: rest.replaceFirst(RegExp(r'^[\r\n]+'), ''),
+  );
+}
+
+EngineContextChip? _parseLegacyChip(String attrs) {
+  final kind = _extractXmlAttr(attrs, 'kind')?.trim().toLowerCase();
+  if (kind == null || kind.isEmpty) return null;
+  final target = _extractXmlAttr(attrs, 'target')?.trim() ?? '';
+  final rawLabel = _extractXmlAttr(attrs, 'label')?.trim() ?? '';
+  final label = rawLabel.isNotEmpty
+      ? rawLabel
+      : (target.isEmpty ? '@$kind' : '@$kind:$target');
+  final truncated = _extractXmlAttr(attrs, 'truncated') == 'true';
+  return EngineContextChip(
+    kind: kind,
+    target: target,
+    label: label,
+    truncated: truncated,
+  );
+}
+
+String? _extractXmlAttr(String attrs, String name) {
+  final needle = '$name="';
+  final start = attrs.indexOf(needle);
+  if (start < 0) return null;
+  final valStart = start + needle.length;
+  final end = attrs.indexOf('"', valStart);
+  if (end < 0) return null;
+  return attrs
+      .substring(valStart, end)
+      .replaceAll('&quot;', '"')
+      .replaceAll('&amp;', '&');
+}

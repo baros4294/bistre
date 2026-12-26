@@ -142,6 +142,13 @@ abstract interface class EngineThreadGateway {
     required String userContent,
     required List<EngineAttachmentInput> attachments,
   });
+  Future<EngineNode> sendAndStreamReplyWithContext({
+    required String threadId,
+    String? parentId,
+    required String userContent,
+    List<EngineAttachmentInput> attachments = const <EngineAttachmentInput>[],
+    required List<EngineResolvedContextItem> contextItems,
+  });
   Future<String> continueTurn({
     required String threadId,
     required String assistantNodeId,

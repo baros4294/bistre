@@ -99,6 +99,7 @@ class RecordingStubGateway implements BistreEngineGateway {
     required String content,
     Map<String, Object?>? meta,
     List<EngineNodeAttachment> attachments = const <EngineNodeAttachment>[],
+    List<EngineContextChip> contextChips = const <EngineContextChip>[],
     bool interrupted = false,
     bool truncated = false,
   }) {
@@ -111,6 +112,7 @@ class RecordingStubGateway implements BistreEngineGateway {
       createdAtMs: ++clock,
       providerMetaJson: meta == null ? null : jsonEncode(meta),
       attachments: attachments,
+      contextChips: contextChips,
       interrupted: interrupted,
       truncated: truncated,
     );

@@ -315,10 +315,10 @@ void registerToggleAndDisclosureSemanticsTests() {
           5,
           (i) => SettingsSearchMatch(
             entry: SettingsSearchEntry(
-              SettingsTab.appearance,
-              'sec',
-              'a$i',
-              L10nKey.settingsTabAppearance,
+              tab: SettingsTab.appearance,
+              sectionKey: 'sec',
+              anchorKey: 'a$i',
+              labelKey: L10nKey.settingsTabAppearance.key,
             ),
             label: 'Match $i',
             rank: 0,

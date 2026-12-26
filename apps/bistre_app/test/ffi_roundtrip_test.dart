@@ -11,7 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   final gateway = FrbBistreEngineGateway(libraryPath: _locateBuiltLibrary());
 
-  test('FRB round-trip: init, assistants CRUD, providers, OS vault key, and unconfigured send', () async {
+  test('FRB round-trip: init, assistants list, providers, OS vault key, and unconfigured send', () async {
     final tmpDir = _openIsolatedTempDir(gateway);
     final health = await gateway.init(tmpDir.path);
     final pubspecVersion = RegExp(

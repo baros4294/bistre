@@ -35,7 +35,7 @@ void main() {
         settingsSearchEntries(s.controller.settingsProjection).any(
           (e) =>
               e.tab == SettingsTab.data &&
-              e.labelKey == L10nKey.settingsStorageAppLogTitle,
+              e.labelKey == L10nKey.settingsStorageAppLogTitle.key,
         ),
         isTrue,
       );

@@ -100,6 +100,8 @@ final class ShellStoreBindings {
   final Listenable sidebarFilter, workspace, panes;
   final Listenable modal, settings, windowTitle;
 
+  Listenable get sidebarList => sidebarFilter;
+
   /// Dispatches [mask] notifications to only the owning domain stores and gated side-effects.
   void dispatch(
     int mask, {
