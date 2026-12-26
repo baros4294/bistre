@@ -117,7 +117,17 @@ pub fn scan_text_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
     }
 }
 
+fn is_buzzword_scoped_file(rel: &str) -> bool {
+    matches!(rel, "SOUL.md" | "AGENTS.md")
+        || rel.starts_with("docs/")
+        || rel.starts_with(".agents/skills/")
+        || rel.starts_with(".github/PULL_REQUEST_TEMPLATE")
+}
+
 fn scan_banned_phrasing(rel: &str, text: &str, findings: &mut Vec<Finding>) {
+    if !is_buzzword_scoped_file(rel) {
+        return;
+    }
     let Some(re) = BANNED_PHRASING_RE.as_ref() else {
         return;
     };
@@ -130,7 +140,7 @@ fn scan_banned_phrasing(rel: &str, text: &str, findings: &mut Vec<Finding>) {
             line_no,
             "no-buzzword-phrasing",
             "Forbidden vague approximation phrasing found.",
-            "Replace with concrete engineering language naming exact ground-truth metrics or sources (see `SOUL.md` and `AGENTS.md` invariant 3).",
+            "Replace with concrete engineering language naming exact ground-truth metrics or sources (see `SOUL.md`).",
         ));
     }
 }

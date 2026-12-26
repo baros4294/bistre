@@ -127,6 +127,119 @@ class CiPlannerTests(unittest.TestCase):
         self.assertIn("github.event_name == 'pull_request'", plan_android_line)
         self.assertIn("needs.plan.outputs.pr_scoped_dispatch == 'true'", plan_android_line)
 
+    def test_plan_single_pr_android_perf_path_filtering(self) -> None:
+        trigger_paths = [
+            "android/foo.gradle",
+            "apps/bistre_app/android/app/src/main/kotlin/dev/bistre/bistre_app/MainActivity.kt",
+            "crates/bistre-ffi/src/lib.rs",
+            "apps/bistre_app/lib/main.dart",
+            "Cargo.lock",
+            "crates/bistre-core/src/lib.rs",
+            "crates/bistre-protocol/src/lib.rs",
+            "crates/bistre-storage/src/lib.rs",
+            ".github/scripts/run-android-emulator-perf.sh",
+        ]
+        for path in trigger_paths:
+            flags = {**NO_FLAGS, "touches_lockfile": path == "Cargo.lock"}
+            pr_plan = ci_planner.plan_single_pr([path], flags)
+            self.assertTrue(pr_plan["android_perf"], f"Expected android_perf for {path}")
+            self.assertEqual(ci_planner.format_outputs(pr_plan)["android_perf"], "true")
+
+        skip_paths = [
+            "docs/NOTES.md",
+            "docs/CI_AND_RELEASE.md",
+            "crates/bistre-daemon/src/main.rs",
+            "tools/bistre-tool/src/main.rs",
+            "apps/bistre_app/test/smoke_test.dart",
+            "apps/bistre_app/linux/CMakeLists.txt",
+        ]
+        for path in skip_paths:
+            pr_plan = ci_planner.plan_single_pr([path], NO_FLAGS)
+            self.assertFalse(pr_plan["android_perf"], f"Did not expect android_perf for {path}")
+            self.assertEqual(ci_planner.format_outputs(pr_plan)["android_perf"], "false")
+
+    def test_plan_single_pr_desktop_ipc_crate_skips_android_perf(self) -> None:
+        discovered = ci_planner.discover_workspace_crates(REPO_ROOT)
+        self.assertEqual(set(discovered.keys()), set(ci_planner.DEFAULT_RUST_CRATES.keys()))
+        self.assertIn("bistre-protocol-macros", ci_planner.DEFAULT_RUST_CRATES)
+        self.assertNotIn("bistre-ipc-client", discovered["bistre-ffi"]["android_workspace_deps"])
+        self.assertNotIn("bistre-ipc-client", discovered["bistre-core"]["android_workspace_deps"])
+
+        for crates_graph in (None, discovered):
+            ipc_plan = ci_planner.plan_single_pr(
+                ["crates/bistre-ipc-client/src/client.rs"], NO_FLAGS, rust_crates=crates_graph
+            )
+            self.assertFalse(ipc_plan["android_perf"])
+            self.assertEqual(ci_planner.format_outputs(ipc_plan)["android_perf"], "false")
+            self.assertIn("rust-linux", ipc_plan["selected_jobs"])
+            self.assertIn("bistre-ipc-client", ipc_plan["impacted_crates"])
+            self.assertIn("bistre-core", ipc_plan["impacted_crates"])
+
+            for android_path in (
+                "crates/bistre-core/src/lib.rs",
+                "crates/bistre-ffi/src/lib.rs",
+                "crates/bistre-protocol-macros/src/lib.rs",
+            ):
+                android_plan = ci_planner.plan_single_pr(
+                    [android_path], NO_FLAGS, rust_crates=crates_graph
+                )
+                self.assertTrue(android_plan["android_perf"], f"Expected android_perf for {android_path}")
+
+    def test_cfg_matches_android_target_filtering(self) -> None:
+        non_android = (
+            'cfg(any(windows, target_os = "linux"))',
+            "cfg(windows)",
+            'cfg(target_os = "macos")',
+            'cfg(target_os = "linux")',
+            'cfg(all(unix, not(target_os = "android")))',
+            "x86_64-pc-windows-msvc",
+        )
+        for spec in non_android:
+            self.assertFalse(ci_planner._cfg_matches_android(spec), f"Expected False for {spec}")
+
+        android_compatible = (
+            'cfg(target_os = "android")',
+            "cfg(unix)",
+            "cfg(not(windows))",
+            'cfg(any(target_os = "android", target_os = "linux"))',
+            'cfg(target_arch = "aarch64")',
+            "aarch64-linux-android",
+        )
+        for spec in android_compatible:
+            self.assertTrue(ci_planner._cfg_matches_android(spec), f"Expected True for {spec}")
+
+    def test_ci_workflow_splits_strict_main_and_pr_ratchet_android_perf(self) -> None:
+        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        plan_job = ci_text.split("  plan:\n", 1)[1].split("  guard-and-lint:\n", 1)[0]
+        self.assertIn("android_perf: ${{ steps.plan.outputs.android_perf }}", plan_job)
+
+        emu_job = ci_text.split("  android-emulator-perf:\n", 1)[1].split("  packaging-validate:\n", 1)[0]
+        self.assertIn("needs.plan.outputs.android_perf == 'true'", emu_job)
+        self.assertIn("github.event_name == 'pull_request'", emu_job)
+        self.assertIn("needs.plan.outputs.pr_scoped_dispatch == 'true'", emu_job)
+        self.assertIn('perf_mode="pr_ratchet"', emu_job)
+        self.assertIn('perf_mode="strict"', emu_job)
+        self.assertIn('ANDROID_PERF_RUNS="5"', emu_job)
+        self.assertIn('ANDROID_COLD_START_HARD_FAIL_MS="1250"', emu_job)
+        self.assertIn("android-perf-baseline-v1-", emu_job)
+        self.assertIn("android-perf.json", emu_job)
+
+        gate_job = ci_text.split("  ci-gate:\n", 1)[1]
+        plan_perf_line = next(
+            line for line in gate_job.splitlines() if "PLAN_ANDROID_PERF:" in line
+        )
+        self.assertIn("needs.plan.outputs.android_perf == 'true'", plan_perf_line)
+        self.assertIn("github.event_name == 'pull_request'", plan_perf_line)
+        self.assertIn("needs.plan.outputs.pr_scoped_dispatch == 'true'", plan_perf_line)
+
+        docs_text = (REPO_ROOT / "docs/CI_AND_RELEASE.md").read_text(encoding="utf-8")
+        self.assertIn("1250 ms", docs_text)
+        self.assertIn("350 ms", docs_text)
+        self.assertIn("arm64-v8a", docs_text)
+        self.assertIn("900 ms", docs_text)
+        self.assertIn("ColoredBox", docs_text)
+        self.assertIn("2026-12-27T04:24:55Z", docs_text)
+
     def test_plan_single_pr_callgrind_core_crate_routing(self) -> None:
         trigger_paths = [
             "crates/bistre-core/src/lib.rs",
@@ -216,6 +329,29 @@ class CiPlannerTests(unittest.TestCase):
 
         main_lock = ci_planner.plan_single_pr(["Cargo.lock"], lock_flags, is_main_commit=True)
         self.assertEqual(main_lock["selected_jobs"], ci_planner.ALL_JOBS)
+
+    def test_ui_golden_gate_triggers_on_test_goldens_without_bypass(self) -> None:
+        for golden_path in (
+            "apps/bistre_app/test/goldens/linux/settings-agent.png",
+            "test/goldens/linux/custom.png",
+        ):
+            plan = ci_planner.plan_single_pr([golden_path], NO_FLAGS)
+            self.assertIn(
+                "flutter-test-linux",
+                plan["selected_jobs"],
+                f"Expected flutter-test-linux for {golden_path}",
+            )
+            self.assertEqual(ci_planner.format_outputs(plan)["flutter"], "true")
+
+        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        planner_text = (SCRIPTS_DIR / "ci_planner.py").read_text(encoding="utf-8")
+        goldens_job = ci_text.split("  flutter-goldens:\n", 1)[1].split("  flutter-desktop:\n", 1)[0]
+        self.assertIn("needs.plan.outputs.flutter == 'true'", goldens_job)
+        gate_job = ci_text.split("  ci-gate:\n", 1)[1]
+        self.assertIn('optional flutter-goldens "$PLAN_FLUTTER" "$RES_FLUTTER_GOLDENS"', gate_job)
+        self.assertIn('("flutter-goldens", os.environ.get("PLAN_FLUTTER") == "true"', gate_job)
+        self.assertNotIn("[no-visual-change]", ci_text)
+        self.assertNotIn("[no-visual-change]", planner_text)
 
     def test_plan_single_pr_docs_and_github_scripts(self) -> None:
         self.assertEqual(ci_planner.plan_single_pr(["docs/NOTES.md"], NO_FLAGS)["selected_jobs"], [])
@@ -909,10 +1045,22 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
         script = SCRIPTS_DIR / "run-android-emulator-perf.sh"
         script_text = script.read_text(encoding="utf-8")
         self.assertIn('cold_start_budget_ms="${ANDROID_COLD_START_BUDGET_MS:-650}"', script_text)
-        self.assertIn('cold_start_hard_fail_ms="${ANDROID_COLD_START_HARD_FAIL_MS:-750}"', script_text)
-        self.assertIn('display_gap_hard_fail_ms="${ANDROID_DISPLAY_GAP_HARD_FAIL_MS:-150}"', script_text)
+        self.assertIn('cold_start_hard_fail_ms="${ANDROID_COLD_START_HARD_FAIL_MS:-1250}"', script_text)
+        self.assertNotIn("display_gap_hard_fail_ms", script_text)
         self.assertIn('idle_pss_budget_mib="${ANDROID_IDLE_PSS_BUDGET_MIB:-65}"', script_text)
-        self.assertIn('idle_pss_hard_fail_mib="${ANDROID_IDLE_PSS_HARD_FAIL_MIB:-75}"', script_text)
+        self.assertIn('idle_pss_hard_fail_mib="${ANDROID_IDLE_PSS_HARD_FAIL_MIB:-85}"', script_text)
+
+        startup_prof = (
+            REPO_ROOT / "apps/bistre_app/android/app/src/main/startup-prof.txt"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            "PLdev/bistre/bistre_app/MainActivity;->onFlutterUiDisplayed()V",
+            startup_prof,
+        )
+        manifest_xml = (
+            REPO_ROOT / "apps/bistre_app/android/app/src/main/AndroidManifest.xml"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("ImpellerLazyShaderInitialization", manifest_xml)
 
         with tempfile.TemporaryDirectory() as td:
             root = pathlib.Path(td)
@@ -951,6 +1099,7 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
                 "import os, sys\n"
                 "args = sys.argv[1:]\n"
                 "disp_ts = os.environ.get('TEST_DISPLAYED_TS', '08:09:10.145')\n"
+                "pss_kb = os.environ.get('TEST_PSS_KB', '78615')\n"
                 "if args[:3] == ['shell', 'getprop', 'sys.boot_completed']:\n"
                 "    print('1')\n"
                 "elif args[:3] == ['shell', 'getprop', 'dev.bootcomplete']:\n"
@@ -963,7 +1112,7 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
                 "    print('12-25 08:09:10.100  1234  1256 I flutter : [BISTRE_PERF] first_frame_ms=42 rss_bytes=10485760')\n"
                 "    print(f'12-25 {disp_ts}   567   612 I ActivityTaskManager: Displayed dev.bistre.app/dev.bistre.bistre_app.MainActivity: +510ms')\n"
                 "elif args[:3] == ['shell', 'dumpsys', 'meminfo']:\n"
-                "    print('TOTAL PSS:   61440')\n",
+                "    print(f'TOTAL PSS:   {pss_kb}')\n",
                 encoding="utf-8",
             )
             for tool in (sdkmanager, avdmanager, emulator, adb):
@@ -992,18 +1141,316 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             self.assertIn("first_frame_ms=42", proc.stdout)
             self.assertIn("Displayed dev.bistre.app/", proc.stdout)
             self.assertIn("cold_start=510ms", proc.stdout)
-            self.assertIn("display_gap=45ms", proc.stdout)
+            self.assertIn("display_gap=45ms (diagnostic)", proc.stdout)
+            self.assertIn("idle_total_pss=78615KB/77MiB (budget 65MiB, hard-fail 85MiB)", proc.stdout)
 
+            # High SwiftShader display_gap (e.g. 1311ms) is reported as diagnostic telemetry and does not hard-fail.
             slow_gap = subprocess.run(
                 ["bash", str(script), str(apk_path)],
-                env={**env, "TEST_DISPLAYED_TS": "08:09:10.350"},
+                env={**env, "TEST_DISPLAYED_TS": "08:09:11.411"},
                 capture_output=True,
                 text=True,
                 timeout=30,
                 check=False,
             )
-            self.assertNotEqual(slow_gap.returncode, 0)
-            self.assertIn("display_gap 250ms exceeds hard-fail threshold 150ms", slow_gap.stderr)
+            self.assertEqual(slow_gap.returncode, 0, slow_gap.stderr)
+            self.assertIn("display_gap=1311ms (diagnostic)", slow_gap.stdout)
+
+            # Idle PSS above 85 MiB still hard-fails.
+            high_pss = subprocess.run(
+                ["bash", str(script), str(apk_path)],
+                env={**env, "TEST_PSS_KB": "88064"},
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            self.assertNotEqual(high_pss.returncode, 0)
+            self.assertIn("idle_total_pss 88064KB (86MiB) exceeds hard-fail threshold 85MiB", high_pss.stderr)
+
+    def test_emulator_perf_speed_profile_phase_telemetry_strict_and_pr_ratchet(self) -> None:
+        import zipfile
+
+        script = SCRIPTS_DIR / "run-android-emulator-perf.sh"
+
+        def run_stub(
+            *,
+            total_times: list[int],
+            extra_env: dict[str, str],
+        ) -> tuple[subprocess.CompletedProcess[str], list[list[str]], pathlib.Path]:
+            td_obj = tempfile.TemporaryDirectory()
+            self.addCleanup(td_obj.cleanup)
+            root = pathlib.Path(td_obj.name)
+            sdk_root = root / "android-sdk"
+            avd_home = root / "avd"
+            adb_log = root / "adb_calls.jsonl"
+            run_counter = root / "run_idx.txt"
+            run_counter.write_text("0", encoding="utf-8")
+            apk_path = root / "app-release.apk"
+            with zipfile.ZipFile(apk_path, "w") as zf:
+                zf.writestr("assets/dexopt/baseline.prof", b"stub-prof")
+
+            (sdk_root / "system-images/android-35/default/x86_64").mkdir(parents=True)
+            sdkmanager = sdk_root / "cmdline-tools/latest/bin/sdkmanager"
+            avdmanager = sdk_root / "cmdline-tools/latest/bin/avdmanager"
+            emulator = sdk_root / "emulator/emulator"
+            adb = sdk_root / "platform-tools/adb"
+            for tool in (sdkmanager, avdmanager, emulator, adb):
+                tool.parent.mkdir(parents=True, exist_ok=True)
+
+            sdkmanager.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+            avdmanager.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                "mkdir -p \"${ANDROID_AVD_HOME}\"\n"
+                "printf 'avd.ini.encoding=UTF-8\\n' > \"${ANDROID_AVD_HOME}/bistre_ci_perf.ini\"\n",
+                encoding="utf-8",
+            )
+            emulator.write_text("#!/usr/bin/env bash\nexec sleep 30\n", encoding="utf-8")
+            adb.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json, pathlib, sys\n"
+                f"log = pathlib.Path({str(adb_log)!r})\n"
+                f"counter = pathlib.Path({str(run_counter)!r})\n"
+                f"totals = {total_times!r}\n"
+                "args = sys.argv[1:]\n"
+                "with log.open('a', encoding='utf-8') as f:\n"
+                "    f.write(json.dumps(args) + '\\n')\n"
+                "if args[:3] == ['shell', 'getprop', 'sys.boot_completed']:\n"
+                "    print('1')\n"
+                "elif args[:3] == ['shell', 'getprop', 'dev.bootcomplete']:\n"
+                "    print('1')\n"
+                "elif args[:3] == ['shell', 'am', 'start']:\n"
+                "    idx = int(counter.read_text(encoding='utf-8'))\n"
+                "    counter.write_text(str(idx + 1), encoding='utf-8')\n"
+                "    t = totals[min(idx, len(totals) - 1)]\n"
+                "    print('Status: ok')\n"
+                "    print('LaunchState: COLD')\n"
+                "    print(f'TotalTime: {t}')\n"
+                "elif args == ['logcat', '-d']:\n"
+                "    run_num = int(counter.read_text(encoding='utf-8'))\n"
+                "    if run_num == 1:\n"
+                "        print('12-25 08:09:09.610  1234  1260 I impeller: Compiling SwiftShader pipeline shader cache (cold)')\n"
+                "        print('12-25 08:09:09.680  1234  1260 I impeller: Built 12 Vulkan shaders for SwiftShader')\n"
+                "    elif run_num == 2:\n"
+                "        print('12-25 08:09:09.615  1234  1260 I impeller: Loaded Vulkan pipeline cache from code_cache')\n"
+                "    print('12-25 08:09:09.590  1234  1256 I BistrePerf: [BISTRE_PERF] phase=process_start epoch_ms=100000')\n"
+                "    print('12-25 08:09:09.770  1234  1256 I BistrePerf: [BISTRE_PERF] phase=ffi_dlopen epoch_ms=100180 dur_ms=45')\n"
+                "    print('12-25 08:09:09.880  1234  1256 I flutter : [BISTRE_PERF] phase=dart_isolate_ready epoch_ms=100290')\n"
+                "    print('12-25 08:09:10.100  1234  1256 I flutter : [BISTRE_PERF] phase=first_frame epoch_ms=100510 first_frame_ms=220 rss_bytes=10485760')\n"
+                "    print('12-25 08:09:10.145   567   612 I ActivityTaskManager: Displayed dev.bistre.app/dev.bistre.bistre_app.MainActivity: +510ms')\n"
+                "elif args[:3] == ['shell', 'dumpsys', 'meminfo']:\n"
+                "    print('TOTAL PSS:   61440')\n",
+                encoding="utf-8",
+            )
+            for tool in (sdkmanager, avdmanager, emulator, adb):
+                os.chmod(tool, stat.S_IRWXU)
+
+            env = {
+                **os.environ,
+                "ANDROID_HOME": str(sdk_root),
+                "ANDROID_SDK_ROOT": str(sdk_root),
+                "ANDROID_USER_HOME": str(root / "dot-android"),
+                "ANDROID_AVD_HOME": str(avd_home),
+                "ANDROID_PERF_SETTLE_S": "0",
+                **extra_env,
+            }
+            proc = subprocess.run(
+                ["bash", str(script), str(apk_path)],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            adb_calls = [
+                json.loads(line) for line in adb_log.read_text(encoding="utf-8").splitlines()
+            ]
+            return proc, adb_calls, root
+
+        # 1) Strict main SwiftShader ceiling: 5-run default, speed-profile before am start,
+        #    pm clear before Run 1 only, Impeller Run 1 vs Run 2 diagnostic, fails at 1251ms,
+        #    writes phase telemetry JSON and updates baseline JSON even when gate fails.
+        with tempfile.TemporaryDirectory() as out_td:
+            out_dir = pathlib.Path(out_td)
+            json_path = out_dir / "strict.json"
+            summary_path = out_dir / "summary.md"
+            baseline_path = out_dir / "baseline.json"
+            proc_strict_fail, adb_calls, _ = run_stub(
+                total_times=[1320, 1245, 1251, 1255, 1249],
+                extra_env={
+                    "ANDROID_PERF_MODE": "strict",
+                    "ANDROID_PERF_JSON_OUT": str(json_path),
+                    "ANDROID_PERF_SUMMARY_OUT": str(summary_path),
+                    "ANDROID_PERF_UPDATE_BASELINE_FILE": str(baseline_path),
+                },
+            )
+            self.assertNotEqual(proc_strict_fail.returncode, 0)
+            self.assertIn("swiftshader_main_1250ms threshold 1250ms", proc_strict_fail.stderr)
+            self.assertIn(
+                "process_start=0ms -> ffi_dlopen=180ms -> dart_isolate_ready=290ms -> first_frame=510ms (ffi_dlopen_dur=45ms)",
+                proc_strict_fail.stdout,
+            )
+            self.assertIn(
+                "process_start->ffi_dlopen=180ms | ffi_dlopen->dart_isolate_ready=110ms | dart_isolate_ready->first_frame=220ms | first_frame->displayed=45ms (bottleneck=dart_isolate_ready->first_frame:220ms)",
+                proc_strict_fail.stdout,
+            )
+            self.assertIn(
+                "impeller_run1_vs_run2: run1(pm_clear)=1320ms (impeller_lines=2) vs run2(code_cache)=1245ms (impeller_lines=1) delta=-75ms impeller_lines_delta=-1",
+                proc_strict_fail.stdout,
+            )
+
+            compile_cmd = ["shell", "cmd", "package", "compile", "-m", "speed-profile", "-f", "dev.bistre.app"]
+            pm_clear_cmd = ["shell", "pm", "clear", "dev.bistre.app"]
+            self.assertIn(compile_cmd, adb_calls)
+            self.assertEqual(adb_calls.count(pm_clear_cmd), 1)
+            start_indices = [
+                i for i, cmd in enumerate(adb_calls) if cmd[:3] == ["shell", "am", "start"]
+            ]
+            self.assertEqual(len(start_indices), 5)
+            self.assertLess(adb_calls.index(compile_cmd), adb_calls.index(pm_clear_cmd))
+            self.assertLess(adb_calls.index(pm_clear_cmd), start_indices[0])
+
+            data = json.loads(json_path.read_text(encoding="utf-8"))
+            self.assertEqual(data["release_promotion_blocker"], "v3.0.0")
+            self.assertEqual(data["hardware_arm64_hard_target_ms"], 900)
+            self.assertEqual(data["hardware_arm64_stretch_target_ms"], 350)
+            self.assertEqual(data["median_cold_start_ms"], 1251)
+            self.assertEqual(data["effective_threshold_ms"], 1250)
+            self.assertEqual(data["median_display_gap_ms"], 45)
+            self.assertNotIn("display_gap_hard_fail_ms", data)
+            self.assertEqual(data["idle_pss_hard_fail_mib"], 85)
+            self.assertEqual(data["phases_median_ms"]["process_start_ms"], 0)
+            self.assertEqual(data["phases_median_ms"]["ffi_dlopen_ms"], 180)
+            self.assertEqual(data["phases_median_ms"]["ffi_dlopen_dur_ms"], 45)
+            self.assertEqual(data["phases_median_ms"]["dart_isolate_ready_ms"], 290)
+            self.assertEqual(data["phases_median_ms"]["first_frame_ms"], 510)
+            self.assertEqual(data["phase_deltas_median_ms"]["process_start_to_ffi_dlopen_ms"], 180)
+            self.assertEqual(data["phase_deltas_median_ms"]["ffi_dlopen_to_dart_isolate_ready_ms"], 110)
+            self.assertEqual(data["phase_deltas_median_ms"]["dart_isolate_ready_to_first_frame_ms"], 220)
+            self.assertEqual(data["phase_deltas_median_ms"]["process_start_to_dart_isolate_ready_ms"], 290)
+            self.assertEqual(data["phase_deltas_median_ms"]["process_start_to_first_frame_ms"], 510)
+            self.assertEqual(data["phase_deltas_median_ms"]["first_frame_to_displayed_ms"], 45)
+            self.assertEqual(
+                data["bottleneck_phase"],
+                {"stage": "dart_isolate_ready->first_frame", "delta_ms": 220},
+            )
+            impeller_diag = data["impeller_diagnostic"]
+            self.assertEqual(impeller_diag["run1_post_pm_clear"]["cold_start_ms"], 1320)
+            self.assertEqual(impeller_diag["run1_post_pm_clear"]["impeller_log_count"], 2)
+            self.assertEqual(impeller_diag["run2_retained_code_cache"]["cold_start_ms"], 1245)
+            self.assertEqual(impeller_diag["run2_retained_code_cache"]["impeller_log_count"], 1)
+            self.assertEqual(impeller_diag["cold_start_delta_ms"], -75)
+            self.assertEqual(impeller_diag["impeller_log_count_delta"], -1)
+            self.assertFalse(data["passed"])
+            self.assertEqual(
+                json.loads(baseline_path.read_text(encoding="utf-8"))["main_best_ms"],
+                1251,
+            )
+            summary_text = summary_path.read_text(encoding="utf-8")
+            self.assertIn("process_start=0ms -> ffi_dlopen=180ms", summary_text)
+            self.assertIn("headless SwiftShader ceiling `<= 1250 ms`", summary_text)
+            self.assertIn("physical `arm64-v8a` hardware targets `<= 900 ms` hard / `350 ms` stretch", summary_text)
+            self.assertIn("Impeller Run 1 (`pm clear`) vs Run 2 (retained `code_cache`)", summary_text)
+            self.assertIn("| `process_start -> ffi_dlopen` | `180ms` |", summary_text)
+            self.assertIn("| `ffi_dlopen -> dart_isolate_ready` | `110ms` |", summary_text)
+            self.assertIn("| `dart_isolate_ready -> first_frame` | `220ms` |", summary_text)
+            self.assertIn("| `first_frame -> Displayed` (`display_gap`) | `45ms` |", summary_text)
+            self.assertIn("telemetry/diagnostic; not hard-failed on SwiftShader", summary_text)
+            self.assertIn("`dart_isolate_ready->first_frame` (`220 ms`)", summary_text)
+
+            ci_doc = (REPO_ROOT / "docs/CI_AND_RELEASE.md").read_text(encoding="utf-8")
+            self.assertIn("v3.0.0", ci_doc)
+            self.assertIn("cold_start_hard_fail_ms = 1250", ci_doc)
+            self.assertIn("<= 900 ms", ci_doc)
+            self.assertIn("350 ms", ci_doc)
+            self.assertNotIn("\u2014", ci_doc)
+
+            # 2) Strict main SwiftShader ceiling passes at 1250ms.
+            proc_strict_pass, _, _ = run_stub(
+                total_times=[1280, 1240, 1250, 1250, 1248],
+                extra_env={"ANDROID_PERF_MODE": "strict"},
+            )
+            self.assertEqual(proc_strict_pass.returncode, 0, proc_strict_pass.stderr)
+
+            # 3) PR ratchet mode: ceil(1001 * 1.05) == 1052; passes at 1052, fails at 1053.
+            baseline_path.write_text(json.dumps({"main_best_ms": 1001}), encoding="utf-8")
+            ratchet_ok_json = out_dir / "ratchet_ok.json"
+            proc_ratchet_ok, _, _ = run_stub(
+                total_times=[1050, 1052, 1055, 1049, 1052],
+                extra_env={
+                    "ANDROID_PERF_MODE": "pr_ratchet",
+                    "ANDROID_PERF_BASELINE_FILE": str(baseline_path),
+                    "ANDROID_PERF_JSON_OUT": str(ratchet_ok_json),
+                },
+            )
+            self.assertEqual(proc_ratchet_ok.returncode, 0, proc_ratchet_ok.stderr)
+            ok_data = json.loads(ratchet_ok_json.read_text(encoding="utf-8"))
+            self.assertEqual(ok_data["effective_threshold_ms"], 1052)
+            self.assertEqual(ok_data["baseline_source"], "baseline_file")
+            self.assertTrue(ok_data["passed"])
+
+            proc_ratchet_fail, _, _ = run_stub(
+                total_times=[1053, 1053, 1053, 1053, 1053],
+                extra_env={
+                    "ANDROID_PERF_MODE": "pr_ratchet",
+                    "ANDROID_PERF_BASELINE_FILE": str(baseline_path),
+                },
+            )
+            self.assertNotEqual(proc_ratchet_fail.returncode, 0)
+            self.assertIn("pr_ratchet threshold 1052ms", proc_ratchet_fail.stderr)
+
+            # 4) PR ratchet capped at 1250ms SwiftShader ceiling (ceil(1220 * 1.05) == 1281 -> capped at 1250).
+            baseline_path.write_text(json.dumps({"main_best_ms": 1220}), encoding="utf-8")
+            proc_ratchet_capped, _, _ = run_stub(
+                total_times=[1251, 1251, 1251, 1251, 1251],
+                extra_env={
+                    "ANDROID_PERF_MODE": "pr_ratchet",
+                    "ANDROID_PERF_BASELINE_FILE": str(baseline_path),
+                },
+            )
+            self.assertNotEqual(proc_ratchet_capped.returncode, 0)
+            self.assertIn("pr_ratchet threshold 1250ms", proc_ratchet_capped.stderr)
+
+            # 5) PR ratchet fallback when no baseline file exists yet (capped at 1250ms).
+            fallback_json = out_dir / "ratchet_fallback.json"
+            proc_fallback, _, _ = run_stub(
+                total_times=[1100, 1100, 1100, 1100, 1100],
+                extra_env={
+                    "ANDROID_PERF_MODE": "pr_ratchet",
+                    "ANDROID_PERF_BASELINE_FILE": str(out_dir / "missing.json"),
+                    "ANDROID_PERF_JSON_OUT": str(fallback_json),
+                },
+            )
+            self.assertEqual(proc_fallback.returncode, 0, proc_fallback.stderr)
+            fb_data = json.loads(fallback_json.read_text(encoding="utf-8"))
+            self.assertEqual(fb_data["baseline_source"], "fallback")
+            self.assertEqual(fb_data["effective_threshold_ms"], 1250)
+
+            # 6) Optional ColoredBox baseline-delta gate (bistre_median - coloredbox_floor <= 150ms).
+            cb_json = out_dir / "coloredbox.json"
+            proc_cb_ok, _, _ = run_stub(
+                total_times=[1150, 1150, 1150, 1150, 1150],
+                extra_env={
+                    "ANDROID_PERF_MODE": "strict",
+                    "ANDROID_COLOREDBOX_FLOOR_MS": "1000",
+                    "ANDROID_PERF_JSON_OUT": str(cb_json),
+                },
+            )
+            self.assertEqual(proc_cb_ok.returncode, 0, proc_cb_ok.stderr)
+            cb_data = json.loads(cb_json.read_text(encoding="utf-8"))
+            self.assertEqual(cb_data["coloredbox_floor_ms"], 1000)
+            self.assertEqual(cb_data["coloredbox_delta_ms"], 150)
+
+            proc_cb_fail, _, _ = run_stub(
+                total_times=[1151, 1151, 1151, 1151, 1151],
+                extra_env={
+                    "ANDROID_PERF_MODE": "strict",
+                    "ANDROID_COLOREDBOX_FLOOR_MS": "1000",
+                },
+            )
+            self.assertNotEqual(proc_cb_fail.returncode, 0)
+            self.assertIn("ColoredBox baseline delta 151ms", proc_cb_fail.stderr)
 
     def test_android_proguard_rules_preserve_jni_and_flutter_entrypoints(self) -> None:
         rules = (

@@ -15,7 +15,6 @@ compile_error!(
 pub mod android_hooks;
 pub mod api;
 pub mod c_abi;
-pub mod c_abi_display;
 mod state;
 
 /// Returns freed native heap pages back to Android via Bionic Scudo `mallopt`.
