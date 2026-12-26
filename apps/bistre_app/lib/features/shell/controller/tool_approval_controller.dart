@@ -55,7 +55,7 @@ class ToolApprovalController {
         }
         if (event.threadId == _ts.activeThread?.id &&
             _isMutatingTodoToolEvent(event)) {
-          unawaited(_folio.threadController.refreshTodos());
+          unawaited(_folio.threadBranchController.refreshTodos());
         }
         return (
           event.threadId,

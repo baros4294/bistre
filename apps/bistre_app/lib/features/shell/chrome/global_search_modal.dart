@@ -101,14 +101,15 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
     if (!_canDispatch(q)) return _setPanel(const _SearchState.empty());
     _setPanel(_panelState.busy, reset: false);
     try {
-      final hits = await widget.controller.searchGlobalMessages(
-        q,
-        role: _selectedRole,
-        createdAfterMs: _selectedDays == null
-            ? null
-            : DateTime.now().millisecondsSinceEpoch -
-                  Duration(days: _selectedDays!).inMilliseconds,
-      );
+      final hits = await widget.controller.threadSearchController
+          .searchGlobalMessages(
+            q,
+            role: _selectedRole,
+            createdAfterMs: _selectedDays == null
+                ? null
+                : DateTime.now().millisecondsSinceEpoch -
+                      Duration(days: _selectedDays!).inMilliseconds,
+          );
       if (seq != _searchSeq) return;
       _setPanel(
         hits.isEmpty ? const _SearchState.empty() : _SearchState.ready(hits),

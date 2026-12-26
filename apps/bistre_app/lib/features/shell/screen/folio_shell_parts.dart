@@ -204,7 +204,9 @@ class HeaderTitleRow extends StatelessWidget {
           placeholder: l10n.t(L10nKey.threadRenamePlaceholder),
           onRename: (next) {
             if (thread != null) {
-              unawaited(controller.renameThread(thread.id, next));
+              unawaited(
+                controller.threadController.renameThread(thread.id, next),
+              );
             }
           },
           displayBuilder: (context, startEditing, focusNode) =>
@@ -244,7 +246,11 @@ class HeaderTitleRow extends StatelessWidget {
                 controller.isStreaming ||
                     controller.sessionOpsController.isGeneratingTitle(thread.id)
                 ? null
-                : () => unawaited(controller.regenerateThreadTitle(thread.id)),
+                : () => unawaited(
+                    controller.threadController.regenerateThreadTitle(
+                      thread.id,
+                    ),
+                  ),
           ),
         if (!compact && thread != null && (thread.isPinned || hasMessages))
           BistreIconButton(
@@ -254,7 +260,9 @@ class HeaderTitleRow extends StatelessWidget {
             semanticsLabel: thread.isPinned
                 ? l10n.t(L10nKey.threadUnpin)
                 : l10n.t(L10nKey.threadPin),
-            onPressed: () => unawaited(controller.togglePinThread(thread.id)),
+            onPressed: () => unawaited(
+              controller.threadController.togglePinThread(thread.id),
+            ),
           ),
       ],
       spacing: 2,

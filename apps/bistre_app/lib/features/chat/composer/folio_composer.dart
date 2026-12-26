@@ -80,7 +80,8 @@ class _FolioComposerState extends State<FolioComposer> {
   String? _sentWhileComposing;
   final ImeSubmitGuard _imeGuard = ImeSubmitGuard();
   int _syncedDraftEpoch = -1, _triggerSelectedIndex = 0;
-  late int _syncedInsertEpoch = widget.controller.draftInsert?.epoch ?? 0;
+  late int _syncedInsertEpoch =
+      widget.controller.composerDraftController.draftInsert?.epoch ?? 0;
   final EmptyComposerEscapeTracker _escTracker = EmptyComposerEscapeTracker();
 
   /// Every change to the text, typed or programmatic (a clear after sending, a slash command,
@@ -108,14 +109,16 @@ class _FolioComposerState extends State<FolioComposer> {
     final text = _textController.text;
     if (text == _lastDraftText) return;
     _lastDraftText = text;
-    widget.controller.scheduleDraftSave(text);
+    widget.controller.composerDraftController.scheduleDraftSave(text);
     _draftBreakdown.schedule(text, isMounted: () => mounted);
   }
 
   void _handleTextChanged(String text) {
     final (nextTrigger, nextQuery) = parseComposerTrigger(text);
     if (nextTrigger == '@' && _triggerPrefix != '@') {
-      unawaited(widget.controller.loadWorkspaceEntries());
+      unawaited(
+        widget.controller.threadWorkspaceController.loadWorkspaceEntries(),
+      );
     } else if (nextTrigger == '/' && _triggerPrefix != '/') {
       unawaited(widget.controller.refreshDiscoveredSkills());
       unawaited(widget.controller.ensurePromptsLoaded());
@@ -177,7 +180,7 @@ class _FolioComposerState extends State<FolioComposer> {
 
   void _syncDraftIfEpochChanged() {
     if (isImeComposing(_textController.value)) return;
-    final insert = widget.controller.draftInsert;
+    final insert = widget.controller.composerDraftController.draftInsert;
     if (insert != null && insert.epoch != _syncedInsertEpoch) {
       _syncedInsertEpoch = insert.epoch;
       _appendDraft(insert.text, '\n\n', focus: true);
@@ -600,7 +603,8 @@ class _FolioComposerState extends State<FolioComposer> {
           onSend: () => unawaited(_submit(fromSendButton: true)),
           onSteerNow: () =>
               unawaited(_submit(fromSendButton: true, steeringLane: 'steer')),
-          onStop: () => unawaited(ctrl.cancelStreaming()),
+          onStop: () =>
+              unawaited(ctrl.composerDraftController.cancelStreaming()),
           onDictate: () => unawaited(_dictate()),
           onToggleLive: () =>
               unawaited(ctrl.voiceController.toggleLiveVoiceSession()),
@@ -673,7 +677,7 @@ class _FolioComposerState extends State<FolioComposer> {
           child: buildComposerQuoteBanner(
             context,
             quote: quote,
-            onClear: ctrl.clearQuote,
+            onClear: ctrl.composerDraftController.clearQuote,
           ),
         ),
       if (ctrl.attachments.isNotEmpty)

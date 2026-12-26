@@ -142,7 +142,10 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(widget.controller.refreshWorkspaceHooks());
-      unawaited(widget.controller.refreshShellPrefixAllowlist());
+      unawaited(
+        widget.controller.threadWorkspaceController
+            .refreshShellPrefixAllowlist(),
+      );
       if (BistrePowerGuardHost.isAndroid) {
         unawaited(
           widget.controller.hostHandoffController.refreshAndroidHostStates(),
@@ -402,7 +405,9 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
         PressableArea(
           label: folder,
           selected: active,
-          onPressed: () => unawaited(ctrl.setActiveWorkspaceFolder(folder)),
+          onPressed: () => unawaited(
+            ctrl.threadWorkspaceController.setActiveWorkspaceFolder(folder),
+          ),
           child: bistreRow([
             active
                 ? const BistreIcon.accent(BistreUiIcon.folder, size: 13)
@@ -425,7 +430,9 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
         ).exp,
         bistreCloseButton(
           _l.t(L10nKey.settingsAgentRemoveFolder, {'folder': folder}),
-          () => unawaited(ctrl.removeWorkspaceFolder(folder)),
+          () => unawaited(
+            ctrl.threadWorkspaceController.removeWorkspaceFolder(folder),
+          ),
           size: 12,
         ),
       ], max: true),
@@ -445,23 +452,30 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
         children: [
           const EdgeInsetsDirectional.all(16).pad(
             bistreColumn([
-              if (ctrl.activeGitBranch.isNotEmpty) ...[
-                WaxSealBadge(label: ctrl.activeGitBranch),
+              if (ctrl
+                  .threadWorkspaceController
+                  .activeGitBranch
+                  .isNotEmpty) ...[
+                WaxSealBadge(
+                  label: ctrl.threadWorkspaceController.activeGitBranch,
+                ),
                 const SizedBox(height: 8),
               ],
-              if (ctrl.workspaceFolders.isEmpty)
+              if (ctrl.threadWorkspaceController.workspaceFolders.isEmpty)
                 InkText.compact(
                   tr(L10nKey.settingsAgentNoFolders),
                   color: _t.inkMuted,
                 )
               else
-                for (final folder in ctrl.workspaceFolders)
+                for (final folder
+                    in ctrl.threadWorkspaceController.workspaceFolders)
                   _buildWorkspaceFolderRow(folder),
               const SizedBox(height: 10),
               bistreWrap(
                 [
                   EngravedButton(
-                    label: ctrl.workspaceFolders.isEmpty
+                    label:
+                        ctrl.threadWorkspaceController.workspaceFolders.isEmpty
                         ? tr(L10nKey.settingsAgentChooseFolder)
                         : tr(L10nKey.settingsAgentAddFolder),
                     compact: true,
@@ -471,11 +485,15 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                         title: tr(L10nKey.settingsAgentWorkspaceDir),
                       );
                       if (picked != null && picked.isNotEmpty) {
-                        await ctrl.addAndActivateWorkspaceFolder(picked);
+                        await ctrl.threadWorkspaceController
+                            .addAndActivateWorkspaceFolder(picked);
                       }
                     },
                   ),
-                  if (ctrl.workspaceFolders.isNotEmpty)
+                  if (ctrl
+                      .threadWorkspaceController
+                      .workspaceFolders
+                      .isNotEmpty)
                     BistreTwoPressConfirmButton.labeled(
                       key: const Key('agent_workspace_folders_clear'),
                       label: tr(L10nKey.settingsProfileAvatarClear),
@@ -484,10 +502,16 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                       ),
                       confirmSemanticsLabel: tr(
                         L10nKey.settingsAgentWorkspaceClearConfirm,
-                        {'count': ctrl.workspaceFolders.length},
+                        {
+                          'count': ctrl
+                              .threadWorkspaceController
+                              .workspaceFolders
+                              .length,
+                        },
                       ),
-                      onConfirmed: () =>
-                          unawaited(ctrl.clearWorkspaceFolders()),
+                      onConfirmed: () => unawaited(
+                        ctrl.threadWorkspaceController.clearWorkspaceFolders(),
+                      ),
                     ),
                 ],
                 spacing: 8,
@@ -547,16 +571,26 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                       ? BistreDropdown<String>(
                           key: ValueKey('tool_perm_dropdown_$tool'),
                           semanticsLabel: tr(name),
-                          selected: ctrl.toolPermissionFor(tool),
-                          onSelected: (v) =>
-                              unawaited(ctrl.setToolPermission(tool, v)),
+                          selected: ctrl.threadWorkspaceController
+                              .toolPermissionFor(tool),
+                          onSelected: (v) => unawaited(
+                            ctrl.threadWorkspaceController.setToolPermission(
+                              tool,
+                              v,
+                            ),
+                          ),
                           options: settingsDropdownOptions(_l, permPairs),
                         )
                       : BistreSegmentedControl<String>(
                           semanticsLabel: tr(name),
-                          selected: ctrl.toolPermissionFor(tool),
-                          onSelected: (v) =>
-                              unawaited(ctrl.setToolPermission(tool, v)),
+                          selected: ctrl.threadWorkspaceController
+                              .toolPermissionFor(tool),
+                          onSelected: (v) => unawaited(
+                            ctrl.threadWorkspaceController.setToolPermission(
+                              tool,
+                              v,
+                            ),
+                          ),
                           options: settingsSegmentedOptions(_l, permPairs),
                         ),
                 ),
@@ -565,11 +599,12 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
         },
       ),
       ShellPrefixAllowlistCard(controller: ctrl),
-      if (ctrl.workspaceHooks case final hooks?)
+      if (ctrl.threadWorkspaceController.workspaceHooks case final hooks?)
         buildWorkspaceHooksCard(
           _l,
           hooks: hooks,
-          onAllow: () => unawaited(ctrl.approveWorkspaceHooks()),
+          onAllow: () =>
+              unawaited(ctrl.threadWorkspaceController.approveWorkspaceHooks()),
         ),
       WebSearchSettingsCard(controller: ctrl),
     ];

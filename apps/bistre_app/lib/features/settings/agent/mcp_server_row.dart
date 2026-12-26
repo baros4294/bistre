@@ -282,7 +282,7 @@ class _McpServerRowState extends State<McpServerRow> {
           'mcp_server_perm_${s.id}',
           l10n.t(L10nKey.settingsAgentMcpServerPerm),
           mcpServerPermissionKey(s.id),
-          ctrl.toolPermissionFor('mcp'),
+          ctrl.threadWorkspaceController.toolPermissionFor('mcp'),
         ),
         if (tools.isNotEmpty) _buildToolsSection(l10n, theme, tools),
         const SizedBox(height: 8),

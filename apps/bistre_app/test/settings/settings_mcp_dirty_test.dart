@@ -217,7 +217,7 @@ void main() {
       await withShell(t, gw: gw, (s) async {
         final c = s.controller;
         await c.fetchModelsForProvider('openai');
-        await c.addWorkspaceFolder('/work/notes');
+        await c.threadWorkspaceController.addWorkspaceFolder('/work/notes');
         await c.addMcpServer(
           const EngineMcpServerConfig(
             id: 'mcp_docs',

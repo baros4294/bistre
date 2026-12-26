@@ -82,7 +82,7 @@ class HostHandoffController {
       }
     }
     if (sharedTexts.isNotEmpty && !_ses.disposed) {
-      _folio.threadController.insertDraftText(sharedTexts.join('\n\n'));
+      _folio.composerDraftController.insertDraftText(sharedTexts.join('\n\n'));
     }
   }
 
@@ -93,7 +93,9 @@ class HostHandoffController {
         _folio.attachmentController.attachLocalFile(result.path);
       case AndroidHostContract.pickerKindFolder:
         unawaited(
-          _folio.threadController.addAndActivateWorkspaceFolder(result.path),
+          _folio.threadWorkspaceController.addAndActivateWorkspaceFolder(
+            result.path,
+          ),
         );
       default:
         _folio.notify(StoreMask.session);

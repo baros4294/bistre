@@ -56,13 +56,15 @@ FutureOr<void> Function()? _bareCommandAction(
     },
     '/fork' =>
       () => canAct
-          ? ctrl.branchIntoNewChat(ctrl.visibleBranchNodes.last.id)
+          ? ctrl.threadController.branchIntoNewChat(
+              ctrl.visibleBranchNodes.last.id,
+            )
           : null,
     '/continue' => () {
       if (!canAct) return null;
       final last = ctrl.lastVisibleByRole('assistant');
       return last != null
-          ? ctrl.continueTurn(last)
+          ? ctrl.messageMutationController.continueTurn(last)
           : ctrl.submitPassage(l10n.t(L10nKey.chatFixContinueMessage));
     },
     _ => null,
@@ -135,13 +137,13 @@ Future<bool> runComposerArgumentCommand({
   clearSentText(text);
   switch (name) {
     case 'guide':
-      await ctrl.guideLastReply(rest);
+      await ctrl.messageMutationController.guideLastReply(rest);
     case 'draft':
       final tid = ctrl.activeThread?.id, epoch = ctrl.draftEpoch;
-      final drafted = await ctrl.draftNextMessage(rest);
+      final drafted = await ctrl.composerDraftController.draftNextMessage(rest);
       if (drafted != null) insert(tid, epoch, drafted);
     case _:
-      await ctrl.askSideQuestion(rest);
+      await ctrl.messageMutationController.askSideQuestion(rest);
   }
   return true;
 }

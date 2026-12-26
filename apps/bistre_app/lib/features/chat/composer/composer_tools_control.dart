@@ -135,7 +135,8 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
             expand: true,
             semanticsLabel: tr(L10nKey.chatModeHeading),
             selected: ctrl.activeThreadMode == 'plan' ? 'plan' : 'act',
-            onSelected: (m) => unawaited(ctrl.setActiveThreadMode(m)),
+            onSelected: (m) =>
+                unawaited(ctrl.threadController.setActiveThreadMode(m)),
             options: [
               for (final (v, k) in const [
                 ('act', L10nKey.modeAct),

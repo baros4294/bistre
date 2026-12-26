@@ -127,7 +127,8 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                           title: l10n.t(L10nKey.settingsAgentWorkspaceDir),
                         );
                         if (picked != null && picked.isNotEmpty) {
-                          await ctrl.addAndActivateWorkspaceFolder(picked);
+                          await ctrl.threadWorkspaceController
+                              .addAndActivateWorkspaceFolder(picked);
                         }
                       },
                     ),

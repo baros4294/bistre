@@ -240,8 +240,8 @@ class EngineEventController {
     }
     _ts.renderProjectionKey = null;
     _ts.transitions.invalidateBranch();
-    if (_folio.threadController.hasInFlightTodoRefresh) {
-      unawaited(_folio.threadController.refreshTodos());
+    if (_folio.threadBranchController.hasInFlightTodoRefresh) {
+      unawaited(_folio.threadBranchController.refreshTodos());
     }
     _folio.notify(StoreMask.threadCtx);
   }
@@ -321,8 +321,10 @@ class EngineEventController {
         _folio.sessionOpsController.refreshChatActionState(
           notifyOnComplete: false,
         ),
-        _folio.threadController.refreshThreadGrounding(notifyOnComplete: false),
-        _folio.threadController.refreshTodos(notifyOnComplete: false),
+        _folio.threadBranchController.refreshThreadGrounding(
+          notifyOnComplete: false,
+        ),
+        _folio.threadBranchController.refreshTodos(notifyOnComplete: false),
         _folio.catalogController.refreshCheckpoints(),
         _folio.catalogController.refreshChatFiles(notifyOnComplete: false),
       ],

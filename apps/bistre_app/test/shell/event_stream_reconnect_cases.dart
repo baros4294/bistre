@@ -307,15 +307,15 @@ void registerEventStreamReconnectTests() {
     expect(ctrl.hasAnyActiveRun, isFalse);
 
     gw.calls.clear();
-    await ctrl.continueTurn(a1);
+    await ctrl.messageMutationController.continueTurn(a1);
     expect(gw.callsTo('continueTurn'), hasLength(1));
     await ctrl.lifecycleController.onAppResumed();
 
-    await ctrl.regenerateFromUserNode(u1);
+    await ctrl.messageMutationController.regenerateFromUserNode(u1);
     expect(gw.callsTo('regenerateReply'), hasLength(1));
     await ctrl.lifecycleController.onAppResumed();
 
-    await ctrl.compactActiveThread();
+    await ctrl.threadBranchController.compactActiveThread();
     expect(gw.callsTo('pruneThreadContext'), hasLength(1));
 
     ctrl.session.beginPendingRunStart(thread.id, fakeNow);

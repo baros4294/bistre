@@ -33,7 +33,7 @@ class InlineFindBar extends StatelessWidget {
         (event.logicalKey == LogicalKeyboardKey.enter ||
             event.logicalKey == LogicalKeyboardKey.numpadEnter)) {
       unawaited(
-        controller.stepInlineFind(
+        controller.threadSearchController.stepInlineFind(
           HardwareKeyboard.instance.isShiftPressed ? -1 : 1,
         ),
       );
@@ -59,10 +59,11 @@ class InlineFindBar extends StatelessWidget {
     return ListenableBuilder(
       listenable: controller.search,
       builder: (context, _) {
-        final total = controller.searchMatches.length;
+        final total = controller.threadSearchController.searchMatches.length;
         final hasMatches = total > 0;
-        final activeIdx = controller.activeSearchMatchIndex;
-        final statusText = controller.searchQuery.isEmpty
+        final activeIdx =
+            controller.threadSearchController.activeSearchMatchIndex;
+        final statusText = controller.threadSearchController.searchQuery.isEmpty
             ? ''
             : total == 0
             ? l10n.t(L10nKey.chatFindNoMatches)
@@ -94,7 +95,9 @@ class InlineFindBar extends StatelessWidget {
                     submitOnEnter: false,
                     frameless: true,
                     showFocusBorder: false,
-                    onSubmitted: () => unawaited(controller.stepInlineFind(1)),
+                    onSubmitted: () => unawaited(
+                      controller.threadSearchController.stepInlineFind(1),
+                    ),
                     onChanged: (q) => unawaited(controller.updateSearch(q)),
                   ).exp,
                 ], max: true).constrain(
@@ -124,7 +127,11 @@ class InlineFindBar extends StatelessWidget {
                     icon,
                     l10n.t(key),
                     hasMatches
-                        ? () => unawaited(controller.stepInlineFind(delta))
+                        ? () => unawaited(
+                            controller.threadSearchController.stepInlineFind(
+                              delta,
+                            ),
+                          )
                         : null,
                   ),
                 InkChip(

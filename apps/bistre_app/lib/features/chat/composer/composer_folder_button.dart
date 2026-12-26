@@ -12,7 +12,7 @@ import '../../shell/controller/folio_controller.dart';
 Future<void> chooseChatFolder(FolioController ctrl, String title) async {
   final picked = await BistreDesktopHost.pickLocalFolder(title: title);
   if (picked == null || picked.isEmpty) return;
-  await ctrl.addAndActivateWorkspaceFolder(picked);
+  await ctrl.threadWorkspaceController.addAndActivateWorkspaceFolder(picked);
 }
 
 /// The composer's folder button: lit while the chat can read a folder; opens the native

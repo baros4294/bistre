@@ -69,13 +69,13 @@ void main() {
         final c = s.controller;
         gw.emit(RunStartedEvent(threadId: chat.id, nodeId: 'live'));
         await t.pump();
-        await _do(t, () => c.deleteThread(chat.id), false);
+        await _do(t, () => c.threadController.deleteThread(chat.id), false);
         expect(args('cancelActiveRun'), contains(chat.id));
         expect(c.threads.any((x) => x.id == chat.id), isFalse);
         expect(args('deleteThread'), [chat.id]);
         await _do(t, () => life(AppLifecycleState.inactive), false);
         life(AppLifecycleState.resumed);
-        await c.deleteThread(other.id);
+        await c.threadController.deleteThread(other.id);
         expect(args('deleteThread'), [chat.id, other.id]);
       });
       await withShell(t, gw: await seedZaiDefaultModelGateway(), (s) async {
@@ -86,7 +86,7 @@ void main() {
           c.activeProviderModelDisplay,
         );
         expect(snap(), ('zai', 'alpha-pro', 'alpha-pro'));
-        await c.deleteThread(c.activeThread!.id);
+        await c.threadController.deleteThread(c.activeThread!.id);
         await pumpFrames(t);
         expect(snap(), ('zai', 'alpha-pro', 'alpha-pro'));
       });
@@ -99,13 +99,13 @@ void main() {
     await c.lifecycleController.bootstrap('/tmp/test');
     expect(c.threads.length, 1);
     final onlyId = c.threads.first.id;
-    await c.deleteThread(onlyId);
+    await c.threadController.deleteThread(onlyId);
     final t0 = c.threads.first.id;
     expect((c.threads.length, c.activeThread?.id), (1, t0));
     expect(t0, isNot(onlyId));
     await c.createNewFolio();
     expect(c.threads.length, 2);
-    await c.clearAllThreads();
+    await c.threadController.clearAllThreads();
     expect(c.threads.length, 1);
     c.dispose();
     await gw.shutdown();
@@ -177,18 +177,20 @@ void main() {
         expect(s.controller.activeThread?.id, b.id);
         expect(s.controller.nodes.where((n) => n.threadId == a.id), isEmpty);
       });
-      await gated('updateThread', (c) => c.setActiveThreadMode('plan'), (
-        s,
-        a,
-        b,
-      ) async {
-        final c = s.controller;
-        expect((c.activeThread?.id, c.activeThread?.mode), (b.id, b.mode));
-        expect(
-          (await s.gateway.listThreads()).firstWhere((x) => x.id == a.id).mode,
-          'plan',
-        );
-      });
+      await gated(
+        'updateThread',
+        (c) => c.threadController.setActiveThreadMode('plan'),
+        (s, a, b) async {
+          final c = s.controller;
+          expect((c.activeThread?.id, c.activeThread?.mode), (b.id, b.mode));
+          expect(
+            (await s.gateway.listThreads())
+                .firstWhere((x) => x.id == a.id)
+                .mode,
+            'plan',
+          );
+        },
+      );
       final (c4, gw4, slowId, fastId, gate) = await bootSlowFastController();
       final sw = c4.selectThread(slowId);
       await c4.selectThread(fastId);
@@ -450,7 +452,7 @@ void main() {
 
         ctrl.session.upsertStartedRun(thread.id, 'node-a', 200);
         ctrl.session.eventStreamDisconnected = true;
-        await ctrl.cancelStreamingFor(thread.id);
+        await ctrl.composerDraftController.cancelStreamingFor(thread.id);
         expect(ctrl.isThreadStreaming(thread.id), isFalse);
 
         ctrl.session.eventStreamDisconnected = false;
@@ -459,7 +461,7 @@ void main() {
           'cancelActiveRun',
           (_) => Future<bool>.error(StateError('diag.daemon.unavailable')),
         );
-        await ctrl.cancelStreamingFor(thread.id);
+        await ctrl.composerDraftController.cancelStreamingFor(thread.id);
         expect(ctrl.isThreadStreaming(thread.id), isFalse);
         expect(ctrl.lastDiagnosticKey, 'diag.daemon.unavailable');
       });

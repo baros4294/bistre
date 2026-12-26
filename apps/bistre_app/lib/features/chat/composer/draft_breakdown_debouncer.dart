@@ -21,7 +21,8 @@ class DraftBreakdownDebouncer {
       const Duration(milliseconds: 250),
       () => unawaited(
         _controller.nonFatalVoid('draft_context_breakdown', () async {
-          final breakdown = await _controller.contextBreakdownWithDraft(text);
+          final breakdown = await _controller.threadBranchController
+              .contextBreakdownWithDraft(text);
           if (_disposed ||
               !isMounted() ||
               seq != _seq ||

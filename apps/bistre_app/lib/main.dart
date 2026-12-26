@@ -367,7 +367,7 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
   }
 
   void _onMediaPlaybackFailed() =>
-      widget.folioController.onMediaPlaybackFailed();
+      widget.folioController.threadTransferController.onMediaPlaybackFailed();
 
   void _onFilesDropped(List<String> paths) => paths.forEach(
     widget.folioController.attachmentController.attachLocalFile,

@@ -120,9 +120,13 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       'sidebar': _toggleSidebarAdaptive,
       'find_in_chat': _openSearchAndFocus,
       'search': _toggleGlobalSearch,
-      'stop_reply': () => c.isStreaming ? unawaited(c.cancelStreaming()) : null,
+      'stop_reply': () => c.isStreaming
+          ? unawaited(c.composerDraftController.cancelStreaming())
+          : null,
       'toggle_plan_mode': () => unawaited(
-        c.setActiveThreadMode(c.activeThreadMode == 'plan' ? 'act' : 'plan'),
+        c.threadController.setActiveThreadMode(
+          c.activeThreadMode == 'plan' ? 'act' : 'plan',
+        ),
       ),
       'jump_prompt': c.jumpToPreviousUserPrompt,
     })[action]?.call();
@@ -338,15 +342,17 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     _composerFocus.requestFocus();
   }
 
-  void _handleQuoteSelection(String content) =>
-      _focusQuote(widget.controller.quoteSelectedText, content);
+  void _handleQuoteSelection(String content) => _focusQuote(
+    widget.controller.composerDraftController.quoteSelectedText,
+    content,
+  );
 
   void _handleSelectGlobalSearchHit(EngineSearchHit hit, String query) {
     _globalSearchInitialQuery = '';
     _searchController.text = query;
     _searchController.selection = TextSelection.collapsed(offset: query.length);
     unawaited(
-      widget.controller.seedInlineFindFromGlobalHit(
+      widget.controller.threadSearchController.seedInlineFindFromGlobalHit(
         query: query,
         threadId: hit.threadId,
         nodeId: hit.nodeId,
@@ -394,7 +400,8 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       listenable: ctrl.stores.feed,
       builder: (context, _) => FolioMessageFeed(
         controller: ctrl,
-        onReplyToPassage: (s) => _focusQuote(ctrl.replyToPassage, s),
+        onReplyToPassage: (s) =>
+            _focusQuote(ctrl.composerDraftController.replyToPassage, s),
         onQuoteSelection: _handleQuoteSelection,
         onFocusComposer: _composerFocus.requestFocus,
       ),

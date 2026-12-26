@@ -198,7 +198,7 @@ class VoiceController {
         _ts.draftEpoch != targetEpoch) {
       return;
     }
-    _folio.threadController.insertDraftText(heard);
+    _folio.composerDraftController.insertDraftText(heard);
   }
 
   Future<void> escalateDictationToLiveVoice() async {

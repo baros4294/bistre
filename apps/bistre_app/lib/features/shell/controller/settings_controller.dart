@@ -172,7 +172,7 @@ class SettingsController {
     }
     await loadExtendedKvPrefs();
     await _folio.catalogController.loadModelPickerPrefs(force: true);
-    await _folio.threadController.loadAgentWorkspaceConfig();
+    await _folio.threadWorkspaceController.loadAgentWorkspaceConfig();
     await _folio.catalogController.loadAllAssistantTools();
     await _folio.catalogController.refreshLibrary();
     await refreshSettingsProjection(notify: false);
@@ -325,8 +325,9 @@ class SettingsController {
           _ts.workspaceFolders = <String>[_ts.workspaceRootPath];
         }
         SchedulerBinding.instance.addPostFrameCallback((_) {
-          if (!_ses.disposed)
-            unawaited(_folio.threadController.refreshGitBranch());
+          if (!_ses.disposed) {
+            unawaited(_folio.threadWorkspaceController.refreshGitBranch());
+          }
         });
       });
 
@@ -797,7 +798,7 @@ class SettingsController {
       (_prefs.commandPaletteOpen, closeCommandPalette),
       if (includeWorkspace) ...[
         (_prefs.settingsOpen, closeSettings),
-        (_ts.quotedExcerpt != null, _folio.threadController.clearQuote),
+        (_ts.quotedExcerpt != null, _folio.composerDraftController.clearQuote),
         (_prefs.searchPanelOpen, toggleSearchPanel),
         (
           _prefs.workbenchOpen,

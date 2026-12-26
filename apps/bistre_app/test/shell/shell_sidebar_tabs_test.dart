@@ -153,18 +153,24 @@ void main() {
       await c.createNewFolio();
       final asst = ensureAssistantNode(s);
       await c.selectThread(c.activeThread!.id);
-      await c.togglePinNode(asst.id);
-      await c.setActiveChatSpendLimitMicros(2500000);
+      await c.threadBranchController.togglePinNode(asst.id);
+      await c.threadBranchController.setActiveChatSpendLimitMicros(2500000);
       expect(
         (c.isNodePinned(asst.id), c.activeChatSpendLimitMicros),
         (true, 2500000),
       );
       expect(
-        (c.toolPermissionFor('agent_delegate'), c.toolPermissionFor('shell')),
+        (
+          c.threadWorkspaceController.toolPermissionFor('agent_delegate'),
+          c.threadWorkspaceController.toolPermissionFor('shell'),
+        ),
         ('off', 'ask'),
       );
-      await _do(t, () => c.setToolPermission('shell', 'off'));
-      expect(c.toolPermissionFor('shell'), 'off');
+      await _do(
+        t,
+        () => c.threadWorkspaceController.setToolPermission('shell', 'off'),
+      );
+      expect(c.threadWorkspaceController.toolPermissionFor('shell'), 'off');
       await tapSettled(t, find.byType(ComposerToolsControl));
       expect(_txt(s.t(L10nKey.chatToolsTitle)), findsNWidgets(2));
       expect(_txt(s.t(L10nKey.chatToolsWebSearch)), findsOne);
@@ -257,11 +263,11 @@ void main() {
         }
         await t.pump(FolioController.searchDebounce);
         await t.pumpAndSettle();
-        expect(c.searchQuery, 'hel');
+        expect(c.threadSearchController.searchQuery, 'hel');
         await c.updateSearch('');
         expect(rootSig, 0);
         c.appearance.removeListener(onAppear);
-        c.scheduleDraftSave('a draft');
+        c.composerDraftController.scheduleDraftSave('a draft');
         await _do(t, c.flushPendingDraft, false);
         s.gateway.emit(
           DraftSavedEvent(threadId: c.activeThread!.id, updatedAtMs: 0),
@@ -320,10 +326,16 @@ void main() {
         await pumpFrames(t);
         await tapVisible(t, find.text(s.t(L10nKey.studioTabPrompt)));
         await pumpFrames(t);
-        expect(c.inspectedRequest?.bodyJson, '{"thread":"${a.id}"}');
+        expect(
+          c.threadWorkspaceController.inspectedRequest?.bodyJson,
+          '{"thread":"${a.id}"}',
+        );
         await c.selectThread(b.id);
         await pumpFrames(t);
-        expect(c.inspectedRequest?.bodyJson, '{"thread":"${b.id}"}');
+        expect(
+          c.threadWorkspaceController.inspectedRequest?.bodyJson,
+          '{"thread":"${b.id}"}',
+        );
 
         // ChatFilesTab resolves actual hunk/read bounds rather than hardcoding L1-L20.
         final cp = EngineCheckpoint(
@@ -880,8 +892,8 @@ void main() {
       );
       await withShell(t, gw: gw, (s) async {
         final c = s.controller;
-        await c.togglePinNode(n1.id);
-        await c.togglePinNode(n2.id);
+        await c.threadBranchController.togglePinNode(n1.id);
+        await c.threadBranchController.togglePinNode(n2.id);
         await t.pumpAndSettle();
 
         await tapSettled(t, _txt(s.t(L10nKey.sidebarTabPinned)));

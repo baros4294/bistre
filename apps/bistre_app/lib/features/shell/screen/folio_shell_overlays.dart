@@ -21,7 +21,7 @@ import 'folio_shell_parts.dart';
 /// True when any shell modal overlay (palette, session tree, rewind, pins, or previews) is open.
 bool hasFolioModalOverlayOpen(FolioController ctrl) =>
     ctrl.commandPaletteOpen ||
-    ctrl.globalSearchOpen ||
+    ctrl.threadSearchController.globalSearchOpen ||
     ctrl.rewindMenuOpen ||
     ctrl.pinnedPanelOpen ||
     ctrl.inspectingTurnNode != null ||
@@ -125,7 +125,7 @@ Widget buildFolioModalOverlays({
     controller.settingsOpen,
     controller.workbenchOpen,
     controller.commandPaletteOpen,
-    controller.globalSearchOpen,
+    controller.threadSearchController.globalSearchOpen,
     controller.rewindMenuOpen,
     controller.rewindCheckpointId,
     controller.pinnedPanelOpen,
@@ -191,7 +191,7 @@ List<Widget> _buildNavigationOverlays(
         ),
       ),
     ),
-  if (ctrl.globalSearchOpen)
+  if (ctrl.threadSearchController.globalSearchOpen)
     GlobalSearchModal(
       controller: ctrl,
       initialQuery: globalSearchInitialQuery,
@@ -228,23 +228,32 @@ Widget _buildAttachmentViewerModal(
 ) {
   VoidCallback? when(bool ok, Future<void> Function() fn) =>
       ok ? () => unawaited(fn()) : null;
-  final canPlay = ctrl.canPlayOf(att);
+  final canPlay = ctrl.threadTransferController.canPlayOf(att);
   return AttachmentViewerModal(
     attachment: att,
     reduceMotionOverride: ctrl.reduceMotionOverride,
     onClose: ctrl.closeAttachmentPreview,
-    onOpenFolder: when(ctrl.canOpenFolderOf(att), () => ctrl.openFolderOf(att)),
-    onOpenInApp: when(ctrl.canOpenInAppOf(att), () => ctrl.openInAppOf(att)),
+    onOpenFolder: when(
+      ctrl.threadTransferController.canOpenFolderOf(att),
+      () => ctrl.threadTransferController.openFolderOf(att),
+    ),
+    onOpenInApp: when(
+      ctrl.threadTransferController.canOpenInAppOf(att),
+      () => ctrl.threadTransferController.openInAppOf(att),
+    ),
     onSaveCopy: when(
-      ctrl.canSaveCopyOf(att),
-      () => ctrl.saveCopyOf(att, l10n.t(L10nKey.viewerSaveCopy)),
+      ctrl.threadTransferController.canSaveCopyOf(att),
+      () => ctrl.threadTransferController.saveCopyOf(
+        att,
+        l10n.t(L10nKey.viewerSaveCopy),
+      ),
     ),
     onCopyPicture: when(
-      ctrl.canCopyPictureOf(att),
-      () => ctrl.copyPictureOf(att),
+      ctrl.threadTransferController.canCopyPictureOf(att),
+      () => ctrl.threadTransferController.copyPictureOf(att),
     ),
-    onPlay: when(canPlay, () => ctrl.playOf(att)),
-    onStop: when(canPlay, ctrl.stopPlayback),
+    onPlay: when(canPlay, () => ctrl.threadTransferController.playOf(att)),
+    onStop: when(canPlay, ctrl.threadTransferController.stopPlayback),
     onCopied: () => ctrl.showToast(L10nKey.toastCopied),
   );
 }

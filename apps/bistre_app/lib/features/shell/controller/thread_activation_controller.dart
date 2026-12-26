@@ -120,7 +120,7 @@ class ThreadActivationController {
     _ts.ensureOpenTab(thread.id);
     if (snapshot == null) {
       if (!deferExtras) _ses.contextUsageDeferred = false;
-      unawaited(_folio.threadController.flushPendingDraft());
+      unawaited(_folio.composerDraftController.flushPendingDraft());
     }
     try {
       if (snapshot != null) {
@@ -215,7 +215,9 @@ class ThreadActivationController {
       commitStore: () => _ts.commitThreadSnapshot(thread, snap),
     );
     if (snap.searchHits != null && _folio.search.query == query) {
-      _folio.threadController.refreshInlineFindMatches(hits: snap.searchHits);
+      _folio.threadSearchController.refreshInlineFindMatches(
+        hits: snap.searchHits,
+      );
     }
   }
 

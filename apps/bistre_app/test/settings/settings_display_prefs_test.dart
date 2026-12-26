@@ -371,8 +371,8 @@ void main() {
 
     final providerId = ctrl.providers.first.id;
     final assistantId = ctrl.assistants.first.id;
-    await ctrl.setToolPermission('shell', 'allow');
-    await ctrl.setActiveChatSpendLimitMicros(1500000);
+    await ctrl.threadWorkspaceController.setToolPermission('shell', 'allow');
+    await ctrl.threadBranchController.setActiveChatSpendLimitMicros(1500000);
     await ctrl.saveAssistantTools(
       assistantId,
       const AssistantToolConfig(trustPreset: 'strict'),
@@ -400,13 +400,13 @@ void main() {
     expect(ctrl.toast.value?.key, L10nKey.diagStorageIoError);
 
     ctrl.dismissToast();
-    await ctrl.setActiveChatSpendLimitMicros(5000000);
+    await ctrl.threadBranchController.setActiveChatSpendLimitMicros(5000000);
     expect(ctrl.activeChatSpendLimitMicros, 1500000);
     expect(ctrl.toast.value?.key, L10nKey.diagStorageIoError);
 
     ctrl.dismissToast();
-    await ctrl.setToolPermission('shell', 'off');
-    expect(ctrl.toolPermissionFor('shell'), 'allow');
+    await ctrl.threadWorkspaceController.setToolPermission('shell', 'off');
+    expect(ctrl.threadWorkspaceController.toolPermissionFor('shell'), 'allow');
     expect(ctrl.toast.value?.key, L10nKey.diagStorageIoError);
   });
 

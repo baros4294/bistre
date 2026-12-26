@@ -106,7 +106,7 @@ class StorageExportImportSection extends StatelessWidget {
     String spec,
     Future<bool> Function(String) write,
   ) => unawaited(
-    controller.saveFileWithOutcome(
+    controller.threadTransferController.saveFileWithOutcome(
       title: l10n.t(titleKey),
       defaultName: name,
       filterLabel: l10n.t(filterKey),
@@ -146,7 +146,10 @@ class StorageExportImportSection extends StatelessWidget {
               'bistre-chats.zip',
               L10nKey.fileFilterZip,
               '*.zip',
-              (p) => c.exportChatsZip(p, notifySuccess: false),
+              (p) => c.threadTransferController.exportChatsZip(
+                p,
+                notifySuccess: false,
+              ),
             ),
           ),
           _btn(
@@ -157,8 +160,8 @@ class StorageExportImportSection extends StatelessWidget {
               L10nKey.fileFilterZip,
               '*.zip;*.json',
               (p) => p.toLowerCase().endsWith('.zip')
-                  ? c.importChatsZip(p)
-                  : c.importThreadsFromFile(p),
+                  ? c.threadTransferController.importChatsZip(p)
+                  : c.threadTransferController.importThreadsFromFile(p),
             ),
           ),
         ],

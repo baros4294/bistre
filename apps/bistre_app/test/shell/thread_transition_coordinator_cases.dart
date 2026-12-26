@@ -40,7 +40,7 @@ void registerThreadTransitionCoordinatorTests() {
     });
     gw.gate('saveDraft');
 
-    ctrl.scheduleDraftSave('draft from A');
+    ctrl.composerDraftController.scheduleDraftSave('draft from A');
     final switchB = ctrl.selectThread(threadB.id);
     await _drainMicrotasks();
     expect(ctrl.isSwitchingThread, isTrue);
@@ -84,7 +84,7 @@ void registerThreadTransitionCoordinatorTests() {
     await _drainMicrotasks();
     expect(ctrl.activeThread?.id, threadA.id);
 
-    ctrl.scheduleDraftSave('unsaved departing draft');
+    ctrl.composerDraftController.scheduleDraftSave('unsaved departing draft');
     gw
       ..gate('saveDraft')
       ..gate('loadThreadSnapshot');
@@ -125,7 +125,7 @@ void registerThreadTransitionCoordinatorTests() {
     await _drainMicrotasks();
     expect(ctrl.isSwitchingThread, isTrue);
 
-    await ctrl.deleteThread(threadB.id);
+    await ctrl.threadController.deleteThread(threadB.id);
     gw.release('loadThreadSnapshot');
     await switchB;
 
@@ -157,7 +157,7 @@ void registerThreadTransitionCoordinatorTests() {
     await _drainMicrotasks();
     expect(ctrl.isSwitchingThread, isTrue);
 
-    await ctrl.clearAllThreads();
+    await ctrl.threadController.clearAllThreads();
     final freshId = ctrl.activeThread?.id;
     expect(freshId, isNotNull);
     expect(freshId, isNot(threadB.id));
@@ -181,7 +181,7 @@ void registerThreadTransitionCoordinatorTests() {
     await _drainMicrotasks();
     gw.calls.clear();
 
-    ctrl.scheduleDraftSave('latest draft A');
+    ctrl.composerDraftController.scheduleDraftSave('latest draft A');
     gw.gate('saveDraft');
 
     final switchB = ctrl.selectThread(threadB.id);
@@ -230,7 +230,7 @@ void registerThreadTransitionCoordinatorTests() {
         timeline.add('shutdown');
       });
 
-    ctrl.scheduleDraftSave('background draft A');
+    ctrl.composerDraftController.scheduleDraftSave('background draft A');
     final switchB = ctrl.selectThread(threadB.id);
     await _drainMicrotasks();
 

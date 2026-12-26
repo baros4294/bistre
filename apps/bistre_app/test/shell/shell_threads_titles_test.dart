@@ -256,7 +256,10 @@ void main() {
 
         // Stale edit completing after switching to Beta must not overwrite Beta's nodes.
         gw.gate('editUserNodeAndStream');
-        final editFut = c.editUserMessageAndResend(uA.id, 'Edited Q-A');
+        final editFut = c.messageMutationController.editUserMessageAndResend(
+          uA.id,
+          'Edited Q-A',
+        );
         await c.selectThread(b.id);
         await pumpFrames(t);
         gw.release('editUserNodeAndStream');
@@ -289,7 +292,7 @@ void main() {
           '/tmp/alpha.txt',
           threadId: a.id,
         );
-        await c.deleteThread(a.id);
+        await c.threadController.deleteThread(a.id);
         await pumpFrames(t);
         expect(c.isThreadStreaming(a.id), isFalse);
       });

@@ -261,7 +261,7 @@ class SessionLifecycleController {
         _cat.storageStats = stats;
         await Future.wait([
           if (!_ses.workspaceConfigHydrated)
-            _folio.threadController.loadAgentWorkspaceConfig(),
+            _folio.threadWorkspaceController.loadAgentWorkspaceConfig(),
           _folio.settingsController.refreshSettingsProjection(notify: false),
           _folio.catalogController.loadAllAssistantTools(),
           _folio.catalogController.loadPendingUpdate(),
@@ -324,7 +324,7 @@ class SessionLifecycleController {
         _folio.agentRunController.restoreUnreadDone(),
         _folio.toolApprovalController.restorePendingApprovals(),
         if (hydrateWorkspaceNow)
-          _folio.threadController.loadAgentWorkspaceConfig(),
+          _folio.threadWorkspaceController.loadAgentWorkspaceConfig(),
       ]);
       if (_ses.disposed) return;
       if (hydrateWorkspaceNow) {
@@ -419,7 +419,7 @@ class SessionLifecycleController {
     _ses.secondaryMetadataTimer?.cancel();
     _ses.secondaryMetadataTimer = null;
     await _folio.nonFatalVoid('shutdown_flush', () async {
-      await _folio.threadController.flushPendingDraft();
+      await _folio.composerDraftController.flushPendingDraft();
       await _ts.transitions.awaitAllDraftSaves();
       await _folio.settingsController.persistCurrentWindowBounds();
       await _prefs.settingsSaveChain;

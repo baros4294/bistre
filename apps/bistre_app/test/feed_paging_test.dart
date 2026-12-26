@@ -538,7 +538,7 @@ void main() {
     });
 
     statsHookActive = true;
-    final clearFuture = c.clearAllThreads();
+    final clearFuture = c.threadController.clearAllThreads();
     await bothStarted.future.timeout(const Duration(seconds: 2));
     healthGate.complete(health);
     storageGate.complete(stats);
@@ -564,7 +564,7 @@ void main() {
     c.session.chatState.backgroundTasks = <EngineBackgroundTask>[
       _stubBgTask('bg-run', seeded[4].id, 'running'),
     ];
-    await c.clearAllThreads();
+    await c.threadController.clearAllThreads();
     expect(
       gw.callsTo('cancelActiveRun').map((call) => call.arg(0)).toSet(),
       <String>{seeded[0].id, seeded[1].id, seeded[3].id, seeded[4].id},

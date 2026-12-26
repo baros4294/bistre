@@ -877,7 +877,10 @@ void main() {
         pendingStt.removeAt(0).complete('resumed note');
         await tester.runAsync(() => sameThreadFuture);
         await tester.pumpAndSettle();
-        expect(s.controller.draftInsert?.text, 'resumed note');
+        expect(
+          s.controller.composerDraftController.draftInsert?.text,
+          'resumed note',
+        );
         expect(composerText(), 'resumed note');
 
         final crossThreadFuture = s.controller.voiceController
@@ -891,7 +894,10 @@ void main() {
         pendingStt.removeAt(0).complete('cross-thread resumed');
         await tester.runAsync(() => crossThreadFuture);
         await tester.pumpAndSettle();
-        expect(s.controller.draftInsert?.text, isNot('cross-thread resumed'));
+        expect(
+          s.controller.composerDraftController.draftInsert?.text,
+          isNot('cross-thread resumed'),
+        );
         expect(composerText(), isEmpty);
 
         final staleEpochFuture = s.controller.voiceController
@@ -904,7 +910,10 @@ void main() {
         pendingStt.removeAt(0).complete('stale epoch resumed');
         await tester.runAsync(() => staleEpochFuture);
         await tester.pumpAndSettle();
-        expect(s.controller.draftInsert?.text, isNot('stale epoch resumed'));
+        expect(
+          s.controller.composerDraftController.draftInsert?.text,
+          isNot('stale epoch resumed'),
+        );
         expect(composerText(), isEmpty);
       });
     },

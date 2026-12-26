@@ -180,7 +180,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
       _executeError = null;
     });
     try {
-      await _ctrl.applyRewindResult(
+      await _ctrl.threadWorkspaceController.applyRewindResult(
         await _ctrl.gateway.executeRewind(
           threadId: active.id,
           workspaceRoot: _ctrl.workspaceRootPath,
@@ -352,7 +352,11 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
                 _l.t(L10nKey.rewindActiveRunWarning),
                 color: _t.statusErr,
               ).exp,
-              _btn(L10nKey.toolStop, () => unawaited(_ctrl.cancelStreaming())),
+              _btn(
+                L10nKey.toolStop,
+                () =>
+                    unawaited(_ctrl.composerDraftController.cancelStreaming()),
+              ),
             ],
             spacing: 8,
             max: true,

@@ -422,7 +422,9 @@ void main() {
           expect(t.takeException(), isNull);
           await t.tap(btn);
           await t.pumpAndSettle();
-          expect(s.controller.workspaceFolders, [r'C:\work\notes']);
+          expect(s.controller.threadWorkspaceController.workspaceFolders, [
+            r'C:\work\notes',
+          ]);
           expect(s.controller.workspaceRootPath, r'C:\work\notes');
           expect(t.widget<BistreIconButton>(btn).active, isTrue);
         });

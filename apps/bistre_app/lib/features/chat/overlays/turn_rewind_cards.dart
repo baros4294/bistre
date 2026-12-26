@@ -30,7 +30,7 @@ final class EmptyComposerEscapeTracker {
     }
     if (ctrl.isStreaming) {
       _lastEmptyEscAt = null;
-      unawaited(ctrl.cancelStreaming());
+      unawaited(ctrl.composerDraftController.cancelStreaming());
       return true;
     }
     final now = DateTime.now();

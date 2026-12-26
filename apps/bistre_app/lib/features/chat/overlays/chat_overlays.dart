@@ -97,7 +97,9 @@ class PinnedRepliesModal extends StatelessWidget {
               ),
               (
                 L10nKey.chatUnpinReply,
-                () => unawaited(controller.togglePinNode(node.id)),
+                () => unawaited(
+                  controller.threadBranchController.togglePinNode(node.id),
+                ),
               ),
             ])
               EngravedButton(label: l10n.t(k), compact: true, onPressed: fn),
@@ -145,7 +147,7 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
   /// What was sent and what came back, while core keeps them (replies since it started).
   late final Future<EngineRawExchange?>? _exchange =
       widget.node.role == 'assistant'
-      ? widget.controller.rawExchangeFor(widget.node)
+      ? widget.controller.messageMutationController.rawExchangeFor(widget.node)
       : null;
 
   String _prettyMeta() {
@@ -164,7 +166,7 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
     _l = BistreLocalizations.of(context);
     final c = widget.controller;
     // The sources core parsed from the provider's response, not URLs scraped from text.
-    final sources = c.groundingFor(widget.node.id),
+    final sources = c.threadBranchController.groundingFor(widget.node.id),
         pretty = _prettyMeta(),
         media = MediaQuery.sizeOf(context);
     return BistreModalDialog(

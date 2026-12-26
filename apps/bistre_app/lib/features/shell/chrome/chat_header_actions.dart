@@ -34,7 +34,7 @@ enum ChatExportFormat {
     bool? includeThinking,
     bool? includeTools,
   }) => unawaited(
-    ctrl.exportActiveThreadToFileOrClipboard(
+    ctrl.threadTransferController.exportActiveThreadToFileOrClipboard(
       name,
       saveTitle: l10n.t(inspectorKey),
       filterLabel: l10n.t(filterKey),
@@ -150,7 +150,7 @@ class ChatHeaderActions extends StatelessWidget {
           ctx,
           thread.isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
           thread.isPinned ? L10nKey.threadUnpin : L10nKey.threadPin,
-          () => unawaited(ctrl.togglePinThread(thread.id)),
+          () => unawaited(ctrl.threadController.togglePinThread(thread.id)),
           active: thread.isPinned,
         ),
       ],
@@ -160,7 +160,9 @@ class ChatHeaderActions extends StatelessWidget {
           BistreUiIcon.refresh,
           L10nKey.threadRegenerateTitle,
           canRegen
-              ? () => unawaited(ctrl.regenerateThreadTitle(thread.id))
+              ? () => unawaited(
+                  ctrl.threadController.regenerateThreadTitle(thread.id),
+                )
               : null,
         ),
       if (hasMsg) ...[

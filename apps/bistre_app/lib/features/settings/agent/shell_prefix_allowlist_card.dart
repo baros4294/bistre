@@ -50,7 +50,7 @@ class ShellPrefixAllowlistCard extends StatelessWidget {
         l = BistreLocalizations.of(context),
         c = controller;
     final rows = [
-      for (final e in c.shellPrefixAllowlist.entries)
+      for (final e in c.threadWorkspaceController.shellPrefixAllowlist.entries)
         for (final p in e.value)
           buildAgentRemovableListRow(
             t,
@@ -60,8 +60,12 @@ class ShellPrefixAllowlistCard extends StatelessWidget {
             removeLabel: l.t(L10nKey.settingsAgentShellAllowlistRemove, {
               'prefix': p,
             }),
-            onRemove: () =>
-                unawaited(c.removeShellPrefixAllowlistEntry(e.key, p)),
+            onRemove: () => unawaited(
+              c.threadWorkspaceController.removeShellPrefixAllowlistEntry(
+                e.key,
+                p,
+              ),
+            ),
           ),
     ];
     return BistreSettingsSection(
@@ -84,7 +88,9 @@ class ShellPrefixAllowlistCard extends StatelessWidget {
                       L10nKey.settingsAgentShellAllowlistClearConfirm,
                     ),
                     icon: BistreUiIcon.trash,
-                    onConfirmed: () => unawaited(c.clearShellPrefixAllowlist()),
+                    onConfirmed: () => unawaited(
+                      c.threadWorkspaceController.clearShellPrefixAllowlist(),
+                    ),
                   ),
                 ], start: true),
         ),

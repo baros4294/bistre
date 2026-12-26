@@ -55,8 +55,8 @@ void registerTrayQuitTests() {
 
       final ctrl = harness.controller;
       await ctrl.selectThread(active.id);
-      ctrl.scheduleDraftSave('unsaved tray quit draft');
-      await ctrl.deleteThread(deleted.id);
+      ctrl.composerDraftController.scheduleDraftSave('unsaved tray quit draft');
+      await ctrl.threadController.deleteThread(deleted.id);
       ctrl.toggleTheme();
       await tester.pump();
 

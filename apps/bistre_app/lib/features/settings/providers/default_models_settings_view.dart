@@ -82,7 +82,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
           : widget.controller.activeModelId,
       dm.titleModelId,
       dm.titlePromptTemplate.isEmpty
-          ? widget.controller.builtInTitlePrompt
+          ? widget.controller.threadController.builtInTitlePrompt
           : dm.titlePromptTemplate,
       dm.summaryModelId,
       dm.translationModelId,
@@ -103,7 +103,9 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
   /// its current built-in prompt.
   String _ownTitlePrompt() {
     final text = _ctrl(_DmSlot.titlePrompt).text.trim();
-    return text == widget.controller.builtInTitlePrompt ? '' : text;
+    return text == widget.controller.threadController.builtInTitlePrompt
+        ? ''
+        : text;
   }
 
   @override
@@ -291,7 +293,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
                     compact: true,
                     onPressed: () {
                       _ctrl(_DmSlot.titlePrompt).text =
-                          widget.controller.builtInTitlePrompt;
+                          widget.controller.threadController.builtInTitlePrompt;
                       _patch(dm.copyWith(titlePromptTemplate: ''));
                     },
                   ),
