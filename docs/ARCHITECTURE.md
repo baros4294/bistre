@@ -23,7 +23,7 @@ The Cargo workspace (Rust edition 2024, MSRV 1.100) contains one proc-macro crat
 
 ## Storage and Schema v1
 
-`crates/bistre-storage/src/schema.rs` initializes fresh databases (`user_version = 0`) to canonical Schema v1 in a single `BEGIN IMMEDIATE` transaction verified by `PRAGMA integrity_check`, with zero backward-compatibility or legacy migration shims (Bistre has no legacy schema revisions to preserve, so migration shims only add dead branches and corruption risk). Downgrades (`user_version > 1`) fail closed.
+`crates/bistre-storage/src/schema/mod.rs` initializes fresh databases (`user_version = 0`) to canonical Schema v1 in a single `BEGIN IMMEDIATE` transaction verified by `PRAGMA integrity_check`, with zero backward-compatibility or legacy migration shims (Bistre has no legacy schema revisions to preserve, so migration shims only add dead branches and corruption risk). Downgrades (`user_version > 1`) fail closed.
 
 - Core tables: `threads`, `nodes` (unique on `(thread_id, id)` with thread-scoped BLAKE3 content-addressed IDs and `payload_json TEXT NOT NULL`), `dag_edges` (canonical ancestry without parent cascade deletes), `dag_refs` (canonical head pointers without target cascade deletes), `drafts`, `assistants`, `providers`, `kv_meta`, `prompt_templates`, `attachments`.
 - Agent and harness tables: `agent_runs`, `agent_run_chunks`, `run_steps`, `steering_queue`, `todo_items`, `workspace_checkpoints`, `memory_entries`, `cron_jobs`, `background_tasks`, `tool_execution_intents`, `subagent_transcript_nodes`, `subagent_mailbox`.
