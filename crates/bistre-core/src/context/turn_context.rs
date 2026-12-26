@@ -85,6 +85,11 @@ pub(crate) struct StreamServices {
     pub(crate) clock: Option<Arc<dyn crate::run_machine::RuntimeClock>>,
     /// Optional scripted provider stream transport seam (`None` in production builds).
     pub(crate) stream_transport: Option<Arc<dyn crate::run_machine::ProviderStreamTransport>>,
+    /// Optional offline tool execution replay seam (`None` in production builds).
+    pub(crate) tool_transport: Option<Arc<dyn crate::run_machine::ToolExecutionTransport>>,
+    /// Optional wire-level record observer capturing exchanges and tool outcomes.
+    pub(crate) replay_recorder:
+        Option<Arc<std::sync::Mutex<bistre_protocol::replay::ReplayRecorder>>>,
 }
 
 impl StreamServices {

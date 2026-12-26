@@ -265,6 +265,8 @@ impl InProcessEngine {
             exact_token_cache: self.exact_token_cache.clone(),
             clock: self.replay.clock.clone(),
             stream_transport: self.replay.transport.clone(),
+            tool_transport: self.replay.tool_transport.clone(),
+            replay_recorder: self.replay.recorder.clone(),
         })
     }
 

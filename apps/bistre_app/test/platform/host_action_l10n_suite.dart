@@ -487,6 +487,7 @@ void main() {
       AndroidHostContract.powerGuardChannel,
       AndroidHostContract.methodConsumePendingSharedText,
       AndroidHostContract.methodConsumePendingHandoffs,
+      AndroidHostContract.methodWaitForFirstFrameDisplayed,
       AndroidHostContract.methodStartAgentService,
       AndroidHostContract.callbackPowerEvent,
       ...AndroidHostContract.androidDesktopHostCallbacks,
@@ -803,7 +804,6 @@ void main() {
       expect(androidBootCount, 1);
     },
   );
-
   test('BistreNativeBridge resolves FFI symbols lazily on first call', () {
     final bridge = BistreNativeBridge.fromLibrary(DynamicLibrary.process());
     expect(

@@ -612,16 +612,29 @@ jobs:
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           components: ${{ runner.os == 'Linux' && 'rustfmt,clippy' || 'clippy' }}
+          target: ${{ runner.os == 'Linux' && needs.plan.outputs.rust_windows != 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true') && 'x86_64-pc-windows-gnu' || '' }}
           cache-shared-key: rust-lint-v2-${{ matrix.os }}
           cache-workspace-crates: "false"
           cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
           install-tools: ${{ runner.os == 'Linux' && 'cargo-deny@0.22.0' || '' }}
+      - name: Install MinGW C compiler for Windows target cross-check (Linux PR)
+        if: runner.os == 'Linux' && needs.plan.outputs.rust_windows != 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true')
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
+            echo "::group::Install gcc-mingw-w64-x86-64-win32"
+            sudo apt-get update -qq
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64-win32
+            echo "::endgroup::"
+          fi
       - name: Run Rust format, clippy, deny, and boundary checks
         shell: bash
         env:
           RUNNER_OS_NAME: ${{ runner.os }}
           RUST_FULL_WORKSPACE: ${{ needs.plan.outputs.rust_full_workspace }}
           IMPACTED_CRATES: ${{ needs.plan.outputs.impacted_crates }}
+          RUN_WINDOWS_CROSS_CHECK: ${{ runner.os == 'Linux' && needs.plan.outputs.rust_windows != 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true') }}
         run: |
           set -euo pipefail
           ci_dir="${RUNNER_TEMP}/bistre-ci"
@@ -648,6 +661,7 @@ jobs:
             "$@" >"${par_dir}/${id}.log" 2>&1 || rc=$?
             t1="$(date +%s)"
             dur=$((t1 - t0))
+            printf '%s\n' "$rc" > "${par_dir}/${id}.rc"
             if [ "$rc" -eq 0 ]; then
               printf '%s\tpass\t%s\t%s\tok\n' "$name" "$dur" "$repro" > "${par_dir}/${id}.tsv"
             else
@@ -739,6 +753,21 @@ jobs:
             else
               printf 'Clippy (FFI In-Process)\tskip\t0\tjust lint-rust\tnot impacted\n' > "${par_dir}/clippy_ffi.tsv"
             fi
+            if [ "$rc_clippy" -ne 0 ]; then
+              exit "$rc_clippy"
+            fi
+            if [ "${RUN_WINDOWS_CROSS_CHECK:-false}" = "true" ]; then
+              run_par_gate "clippy_win_ws" "Clippy (Windows Cross-Check)" "cargo clippy --locked --target x86_64-pc-windows-gnu --workspace --all-targets -- -D warnings" \
+                cargo clippy --locked --target x86_64-pc-windows-gnu "${clippy_pkg_args[@]}" --all-targets -- -D warnings || rc_clippy=$?
+              if [ "$rc_clippy" -eq 0 ] && [ "$run_ffi_inproc" = "true" ]; then
+                run_par_gate "clippy_win_ffi" "Clippy (Windows Cross-Check FFI In-Process)" "cargo clippy --locked --target x86_64-pc-windows-gnu -p bistre-ffi --all-targets --features in-process-engine -- -D warnings" \
+                  cargo clippy --locked --target x86_64-pc-windows-gnu -p bistre-ffi --all-targets --features in-process-engine -- -D warnings || rc_clippy=$?
+              elif [ "$rc_clippy" -eq 0 ]; then
+                printf 'Clippy (Windows Cross-Check FFI In-Process)\tskip\t0\tcargo clippy --locked --target x86_64-pc-windows-gnu -p bistre-ffi --all-targets --features in-process-engine -- -D warnings\tnot impacted\n' > "${par_dir}/clippy_win_ffi.tsv"
+              fi
+            elif [ "$RUNNER_OS_NAME" = "Linux" ]; then
+              printf 'Clippy (Windows Cross-Check)\tskip\t0\tcargo clippy --locked --target x86_64-pc-windows-gnu --workspace --all-targets -- -D warnings\tnative Windows lint runs\n' > "${par_dir}/clippy_win_ws.tsv"
+            fi
             exit "$rc_clippy"
           ) &
           pid_clippy=$!
@@ -751,6 +780,10 @@ jobs:
 
           emit_par() {
             local id="$1" title="$2" rc="$3"
+            local gate_rc="$rc"
+            if [ -f "${par_dir}/${id}.rc" ]; then
+              gate_rc="$(cat "${par_dir}/${id}.rc")"
+            fi
             if [ -f "${par_dir}/${id}.log" ]; then
               echo "::group::${title}"
               cat "${par_dir}/${id}.log"
@@ -759,8 +792,8 @@ jobs:
             if [ -f "${par_dir}/${id}.tsv" ]; then
               cat "${par_dir}/${id}.tsv" >> "$gates_tsv"
             fi
-            if [ "$rc" -ne 0 ] && [ "$first_fail" -eq 0 ]; then
-              first_fail="$rc"
+            if [ "$gate_rc" -ne 0 ] && [ "$first_fail" -eq 0 ]; then
+              first_fail="$gate_rc"
               if [ -f "${par_dir}/${id}.log" ]; then
                 tail -n 60 "${par_dir}/${id}.log" > "$fail_log"
               fi
@@ -771,6 +804,8 @@ jobs:
           emit_par "rust_fmt" "Check Rust formatting (rustfmt)" "$rc_fmt"
           emit_par "clippy_ws" "Clippy workspace warnings" "$rc_clippy"
           emit_par "clippy_ffi" "Clippy bistre-ffi (in-process-engine)" "$rc_clippy"
+          emit_par "clippy_win_ws" "Clippy Windows cross-check (x86_64-pc-windows-gnu)" "$rc_clippy"
+          emit_par "clippy_win_ffi" "Clippy Windows cross-check bistre-ffi (in-process-engine)" "$rc_clippy"
           emit_par "cargo_deny" "Supply-chain audit (cargo deny)" "$rc_deny"
           emit_par "crate_bounds" "Check forbidden dependency leaks (cargo tree)" "$rc_bounds"
           emit_par "ffi_iso" "Verify desktop IPC-only FFI isolation" "$rc_ffi_iso"
@@ -1763,9 +1798,9 @@ jobs:
             run_gate "Dart VM Idle Heap (profile)" "just perf" \
               "Verify Linux Dart VM idle heap budget (profile)" yes \
               xvfb-run -a "$tool_bin" perf --mode profile
-            run_gate "Streaming Frame Perf (profile)" "cd apps/bistre_app && flutter drive --profile -d linux --driver=test_driver/integration_test.dart --target=integration_test/streaming_perf_test.dart" \
-              "Run Linux streaming frame probe (profile)" yes \
-              bash -c 'cd apps/bistre_app && xvfb-run -a flutter drive --profile --no-pub -d linux --driver=test_driver/integration_test.dart --target=integration_test/streaming_perf_test.dart'
+            run_gate "UI Frame Jank Trace (profile)" "cd apps/bistre_app && flutter drive --profile -d linux --dart-define=BISTRE_PERF_TIMING_MODE=build --driver=test_driver/integration_test.dart --target=integration_test/ui_frame_jank_trace_test.dart" \
+              "Run Linux 3-scenario UI frame-jank trace (profile)" yes \
+              bash -c 'cd apps/bistre_app && xvfb-run -a flutter drive --profile --no-pub -d linux --dart-define=BISTRE_PERF_TIMING_MODE=build --driver=test_driver/integration_test.dart --target=integration_test/ui_frame_jank_trace_test.dart'
           else
             run_gate "Desktop Binary Size Ratchet" "just perf" \
               "Enforce Windows binary and bundle size budgets" yes \

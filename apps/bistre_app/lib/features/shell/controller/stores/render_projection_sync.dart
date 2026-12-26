@@ -214,6 +214,58 @@ Future<bool> loadEarlierRenderProjectionPage(FolioControllerBase ctrl) async {
   }
 }
 
+EngineRenderProjection _reconcileProjectionRows(
+  EngineRenderProjection prev,
+  EngineRenderProjection next,
+) {
+  if (prev.threadId != next.threadId ||
+      prev.rows.isEmpty ||
+      next.rows.isEmpty) {
+    return next;
+  }
+  final prevByKey = <String, EngineRenderRow>{
+    for (final row in prev.rows) row.key: row,
+  };
+  var reused = false;
+  final reconciled = List<EngineRenderRow>.generate(next.rows.length, (i) {
+    final incoming = next.rows[i];
+    final existing = prevByKey[incoming.key];
+    if (existing != null &&
+        existing.kind == incoming.kind &&
+        existing.body == incoming.body &&
+        existing.title == incoming.title &&
+        existing.createdAtMs == incoming.createdAtMs &&
+        existing.style.isExcluded == incoming.style.isExcluded &&
+        existing.style.isPinnedReply == incoming.style.isPinnedReply &&
+        existing.style.isPinnedContextStart ==
+            incoming.style.isPinnedContextStart &&
+        existing.style.isIncomplete == incoming.style.isIncomplete &&
+        existing.style.isTruncated == incoming.style.isTruncated &&
+        existing.style.showBottomDivider == incoming.style.showBottomDivider &&
+        existing.style.canAct == incoming.style.canAct &&
+        (existing.turn?.steps.length ?? -1) ==
+            (incoming.turn?.steps.length ?? -1)) {
+      reused = true;
+      return existing;
+    }
+    return incoming;
+  }, growable: false);
+  if (!reused) return next;
+  return EngineRenderProjection(
+    schemaVersion: next.schemaVersion,
+    threadId: next.threadId,
+    rows: reconciled,
+    visibleNodeCount: next.visibleNodeCount,
+    navTurnCount: next.navTurnCount,
+    committedToolCallIds: next.committedToolCallIds,
+    trailingLiveSteps: next.trailingLiveSteps,
+    trailingDurationMs: next.trailingDurationMs,
+    trailingHasSignature: next.trailingHasSignature,
+    hasEarlier: next.hasEarlier,
+    oldestNodeId: next.oldestNodeId,
+  );
+}
+
 /// Synchronizes [FolioControllerBase.threadStore.renderProjection] from Rust
 /// whenever the active thread, branch selection, or display flags change.
 void syncThreadRenderProjection(
@@ -258,9 +310,9 @@ void syncThreadRenderProjection(
             if (seq != store.renderProjectionSeq || ctrl.session.disposed) {
               return;
             }
-            store.renderProjection = _applyUnfoldedBranches(
-              proj,
-              store.unfoldedBranches,
+            store.renderProjection = _reconcileProjectionRows(
+              store.renderProjection,
+              _applyUnfoldedBranches(proj, store.unfoldedBranches),
             );
             store.notify();
           },
