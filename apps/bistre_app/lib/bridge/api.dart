@@ -273,17 +273,17 @@ class BistreNativeBridge {
       .lookupFunction<_SyncVoidU64Native, _SyncVoidU64Dart>(
         'bistre_shell_reducer_destroy',
       );
-  late final _SyncBuf1Dart _parseActionTriggerJson = _lib
+  late final _SyncBuf1Dart _parseActionTriggerBin = _lib
       .lookupFunction<_SyncBuf1Native, _SyncBuf1Dart>(
-        'bistre_parse_action_trigger_json',
+        'bistre_parse_action_trigger_bin',
       );
-  late final _SyncBuf1Dart _queryActionStreamJson = _lib
+  late final _SyncBuf1Dart _queryActionStreamBin = _lib
       .lookupFunction<_SyncBuf1Native, _SyncBuf1Dart>(
-        'bistre_query_action_stream_json',
+        'bistre_query_action_stream_bin',
       );
-  late final _SyncBuf1Dart _projectBranchCompareJson = _lib
+  late final _SyncBuf1Dart _projectBranchCompareBin = _lib
       .lookupFunction<_SyncBuf1Native, _SyncBuf1Dart>(
-        'bistre_project_branch_compare_json',
+        'bistre_project_branch_compare_bin',
       );
   late final _Async2Dart _initRuntime = _lib
       .lookupFunction<_Async2Native, _Async2Dart>('bistre_init_runtime');
@@ -548,23 +548,29 @@ class BistreNativeBridge {
 
   void shellReducerDestroy(int handle) => _shellReducerDestroy(handle);
 
-  String _callSyncJson(_SyncBuf1Dart fn, String input) {
-    final buf = _copyUtf8(input);
+  Uint8List _callSyncBinBytes(_SyncBuf1Dart fn, Uint8List input) {
+    final buf = _copyBytes(input);
     try {
-      return _takeString(fn(buf.$1, buf.$2));
+      return _takeBufBytes(fn(buf.$1, buf.$2));
     } finally {
       _release(buf);
     }
   }
 
-  String parseActionTriggerJson(String rawInput) =>
-      _callSyncJson(_parseActionTriggerJson, rawInput);
+  Uint8List parseActionTriggerBin(String rawInput) {
+    final buf = _copyUtf8(rawInput);
+    try {
+      return _takeBufBytes(_parseActionTriggerBin(buf.$1, buf.$2));
+    } finally {
+      _release(buf);
+    }
+  }
 
-  String queryActionStreamJson(String requestJson) =>
-      _callSyncJson(_queryActionStreamJson, requestJson);
+  Uint8List queryActionStreamBin(Uint8List requestBytes) =>
+      _callSyncBinBytes(_queryActionStreamBin, requestBytes);
 
-  String projectBranchCompareJson(String requestJson) =>
-      _callSyncJson(_projectBranchCompareJson, requestJson);
+  Uint8List projectBranchCompareBin(Uint8List requestBytes) =>
+      _callSyncBinBytes(_projectBranchCompareBin, requestBytes);
 
   Future<String> initRuntime({required String dataDir, Uint8List? vaultKey}) {
     final d = _copyUtf8(dataDir);
@@ -917,14 +923,14 @@ Uint8List? shellReducerSnapshotBinOrNull(int handle) =>
 void shellReducerDestroyIfAvailable(int handle) =>
     BistreNativeBridge.tryInstance()?.shellReducerDestroy(handle);
 
-String? parseActionTriggerJsonOrNull(String rawInput) =>
-    BistreNativeBridge.tryInstance()?.parseActionTriggerJson(rawInput);
+Uint8List? parseActionTriggerBinOrNull(String rawInput) =>
+    BistreNativeBridge.tryInstance()?.parseActionTriggerBin(rawInput);
 
-String? queryActionStreamJsonOrNull(String requestJson) =>
-    BistreNativeBridge.tryInstance()?.queryActionStreamJson(requestJson);
+Uint8List? queryActionStreamBinOrNull(Uint8List requestBytes) =>
+    BistreNativeBridge.tryInstance()?.queryActionStreamBin(requestBytes);
 
-String? projectBranchCompareJsonOrNull(String requestJson) =>
-    BistreNativeBridge.tryInstance()?.projectBranchCompareJson(requestJson);
+Uint8List? projectBranchCompareBinOrNull(Uint8List requestBytes) =>
+    BistreNativeBridge.tryInstance()?.projectBranchCompareBin(requestBytes);
 
 Future<String> linuxHostCall({
   required String action,

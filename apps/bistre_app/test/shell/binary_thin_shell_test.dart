@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:bistre_app/bridge/action_stream.dart';
+import 'package:bistre_app/bridge/api.dart' show BistreNativeBridge;
 import 'package:bistre_app/bridge/bin_reader.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
@@ -15,6 +17,7 @@ void main() {
     'hot-path thin shell files contain zero jsonDecode or fromJson calls',
     () {
       const files = <String>[
+        'lib/bridge/action_stream.dart',
         'lib/bridge/shell_state.dart',
         'lib/features/chat/markdown/streaming_markdown_tracker.dart',
         'lib/features/shell/controller/thread_store.dart',
@@ -25,6 +28,10 @@ void main() {
         expect(src.contains('jsonDecode'), isFalse, reason: rel);
         expect(src.contains('.fromJson'), isFalse, reason: rel);
       }
+      final actionStreamSrc = File('lib/bridge/action_stream.dart')
+          .readAsStringSync();
+      expect(actionStreamSrc.contains('jsonEncode'), isFalse);
+      expect(actionStreamSrc.contains('toJson'), isFalse);
     },
   );
 
@@ -65,6 +72,182 @@ void main() {
       Uint8List.fromList(const <int>[5, 0, 0, 0, 65]),
     );
     expect(badLenStr.readString, throwsFormatException);
+
+    final badBool = BinReader(Uint8List.fromList(const <int>[2]));
+    expect(badBool.readBool, throwsFormatException);
+  });
+
+  test(
+    'BinWriter and action/branch binary decoders roundtrip and fail closed',
+    () {
+      final routeWriter = BinWriter()
+        ..writeU8(1)
+        ..writeU8(1)
+        ..writeString('/')
+        ..writeString('comp')
+        ..writeU32(2)
+        ..writeU32(7);
+      final routeBytes = routeWriter.takeBytes();
+      final route = ActionTriggerRoute.decodeBytes(routeBytes);
+      expect(route.trigger, 'slash');
+      expect(route.query, 'comp');
+      expect(route.replaceStart, 2);
+      expect(route.replaceEnd, 7);
+
+      final projWriter = BinWriter()
+        ..writeU8(1)
+        ..writeU32(1)
+        ..writeU8(2)
+        ..writeString('@')
+        ..writeString('wal')
+        ..writeU32(6)
+        ..writeU32(10)
+        ..writeU32(1)
+        ..writeU32(1)
+        ..writeString('id-1')
+        ..writeU8(1)
+        ..writeString('/compare')
+        ..writeString('Compare')
+        ..writeString('Desc')
+        ..writeString('Sec')
+        ..writeString('DAG')
+        ..writeString('Ctrl+K')
+        ..writeBool(true)
+        ..writeString('icon')
+        ..writeI32(-12);
+      final proj = ActionStreamProjection.decodeBytes(projWriter.takeBytes());
+      expect(proj.route.trigger, 'mention');
+      expect(proj.items.single.source, 'slash_command');
+      expect(proj.items.single.score, -12);
+
+      final cmpWriter = BinWriter()
+        ..writeU8(1)
+        ..writeU32(1)
+        ..writeString('u1')
+        ..writeU32(1)
+        ..writeU32(0)
+        ..writeU32(1)
+        ..writeString('s1')
+        ..writeU32(0)
+        ..writeU32(2)
+        ..writeString('assistant')
+        ..writeString('test-chat-model')
+        ..writeString('Preview')
+        ..writeU32(3)
+        ..writeU64(150)
+        ..writeU32(12)
+        ..writeBool(false)
+        ..writeBool(true)
+        ..writeU32(1)
+        ..writeU32(2)
+        ..writeU32(3)
+        ..writeI64(-5);
+      final frame = BranchCompareFrame.decodeBytes(cmpWriter.takeBytes());
+      expect(frame.parentKey, 'u1');
+      expect(frame.wordDelta, -5);
+      expect(frame.siblings.single.isCompared, isTrue);
+
+      expect(
+        () =>
+            ActionTriggerRoute.decodeBytes(Uint8List.fromList(const <int>[2])),
+        throwsFormatException,
+      );
+      expect(
+        () => ActionTriggerRoute.decodeBytes(
+          Uint8List.fromList(<int>[...routeBytes, 0]),
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => ActionStreamProjection.decodeBytes(
+          Uint8List.fromList(const <int>[1, 1, 0, 0, 0, 99]),
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => BranchCompareFrame.decodeBytes(
+          Uint8List.fromList(const <int>[1, 1, 0, 0]),
+        ),
+        throwsFormatException,
+      );
+    },
+  );
+
+  test('live FFI binary roundtrip for action_stream and branch_compare', () {
+    final bridge = BistreNativeBridge.tryInstance();
+    if (bridge == null) {
+      expect(parseActionTrigger('/comp').trigger, 'palette');
+      return;
+    }
+    final trig = parseActionTrigger('  /comp');
+    expect(trig.trigger, 'slash');
+    expect(trig.query, 'comp');
+    expect(trig.replaceStart, 2);
+
+    final proj = queryActionStream(
+      trigger: 'slash',
+      query: 'comp',
+      items: const <ActionItemInput>[
+        ActionItemInput(
+          id: 'c1',
+          trigger: 'slash',
+          source: 'slash_command',
+          token: '/compare',
+          label: '/compare',
+          description: 'Compare branches',
+        ),
+        ActionItemInput(
+          id: 'c2',
+          trigger: 'slash',
+          source: 'slash_command',
+          token: '/clear',
+          label: '/clear',
+          description: 'New chat',
+        ),
+      ],
+    );
+    expect(proj.totalMatches, 1);
+    expect(proj.items.single.id, 'c1');
+    expect(proj.items.single.token, '/compare');
+
+    final cmp = projectBranchCompare(
+      parentKey: 'u1',
+      activeIndex: 1,
+      siblings: const <BranchSiblingInput>[
+        BranchSiblingInput(
+          id: 'a1',
+          role: 'assistant',
+          modelId: 'test-chat-model',
+          content: 'Line one\nLine two\n',
+          createdAtMs: 1000,
+          descendantCount: 2,
+          inputTokens: 100,
+          outputTokens: 50,
+        ),
+        BranchSiblingInput(
+          id: 'a2',
+          role: 'assistant',
+          modelId: 'test-chat-model',
+          content: 'Line one\nLine three\nLine four\n',
+          createdAtMs: 2000,
+          descendantCount: 4,
+          inputTokens: 120,
+          outputTokens: 80,
+        ),
+      ],
+    );
+    expect(cmp.parentKey, 'u1');
+    expect(cmp.compareIndex, 0);
+    expect(cmp.unchangedLines, 1);
+    expect(cmp.wordDelta, -2);
+    expect(
+      bridge.queryActionStreamBin(Uint8List.fromList(const <int>[99])),
+      isEmpty,
+    );
+    expect(
+      bridge.projectBranchCompareBin(Uint8List.fromList(const <int>[99])),
+      isEmpty,
+    );
   });
 
   test('EngineSettings equality and hashCode compare fields directly', () {

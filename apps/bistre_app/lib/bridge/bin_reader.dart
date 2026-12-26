@@ -29,11 +29,22 @@ final class BinReader {
     return _bytes[_offset++];
   }
 
-  bool readBool() => readU8() != 0;
+  bool readBool() => switch (readU8()) {
+    0 => false,
+    1 => true,
+    _ => throw const FormatException('binary_bool_tag'),
+  };
 
   int readU32() {
     _require(4);
     final v = _data.getUint32(_offset, Endian.little);
+    _offset += 4;
+    return v;
+  }
+
+  int readI32() {
+    _require(4);
+    final v = _data.getInt32(_offset, Endian.little);
     _offset += 4;
     return v;
   }
@@ -98,4 +109,75 @@ final class BinReader {
       throw const FormatException('binary_frame_trailing_bytes');
     }
   }
+}
+
+/// Little-endian binary writer matching Rust `bistre_protocol` `BinReader`
+/// frames. Writes directly into a flat growable byte buffer.
+final class BinWriter {
+  final BytesBuilder _buf = BytesBuilder();
+  final Uint8List _scratch = Uint8List(8);
+  late final ByteData _scratchData = ByteData.sublistView(_scratch);
+  late final Uint8List _u32View = Uint8List.sublistView(_scratch, 0, 4);
+
+  void writeU8(int v) => _buf.addByte(v & 0xFF);
+
+  void writeBool(bool v) => _buf.addByte(v ? 1 : 0);
+
+  void writeU32(int v) {
+    final clamped = v < 0 ? 0 : (v > 0xFFFFFFFF ? 0xFFFFFFFF : v);
+    _scratchData.setUint32(0, clamped, Endian.little);
+    _buf.add(_u32View);
+  }
+
+  void writeOptU32(int? v) {
+    if (v == null) {
+      writeU8(0);
+      return;
+    }
+    writeU8(1);
+    writeU32(v);
+  }
+
+  void writeI32(int v) {
+    _scratchData.setInt32(0, v, Endian.little);
+    _buf.add(_u32View);
+  }
+
+  void writeU64(int v) {
+    _scratchData.setUint64(0, v < 0 ? 0 : v, Endian.little);
+    _buf.add(_scratch);
+  }
+
+  void writeI64(int v) {
+    _scratchData.setInt64(0, v, Endian.little);
+    _buf.add(_scratch);
+  }
+
+  void writeString(String s) {
+    if (s.isEmpty) {
+      writeU32(0);
+      return;
+    }
+    final encoded = utf8.encode(s);
+    writeU32(encoded.length);
+    _buf.add(encoded);
+  }
+
+  void writeOptString(String? s) {
+    if (s == null) {
+      writeU8(0);
+      return;
+    }
+    writeU8(1);
+    writeString(s);
+  }
+
+  void writeStrings(List<String> items) {
+    writeU32(items.length);
+    for (final s in items) {
+      writeString(s);
+    }
+  }
+
+  Uint8List takeBytes() => _buf.takeBytes();
 }

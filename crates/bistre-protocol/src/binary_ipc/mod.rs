@@ -153,6 +153,10 @@ impl<'a> BinWriter<'a> {
         self.buf.extend_from_slice(&v.to_le_bytes());
     }
 
+    pub(crate) fn write_i32(&mut self, v: i32) {
+        self.buf.extend_from_slice(&v.to_le_bytes());
+    }
+
     pub(crate) fn write_u64(&mut self, v: u64) {
         self.buf.extend_from_slice(&v.to_le_bytes());
     }
@@ -237,6 +241,11 @@ impl<'a> BinReader<'a> {
     pub(crate) fn read_u32(&mut self) -> BistreResult<u32> {
         let raw: [u8; 4] = self.take(4)?.try_into().map_err(|_| decode_err())?;
         Ok(u32::from_le_bytes(raw))
+    }
+
+    pub(crate) fn read_i32(&mut self) -> BistreResult<i32> {
+        let raw: [u8; 4] = self.take(4)?.try_into().map_err(|_| decode_err())?;
+        Ok(i32::from_le_bytes(raw))
     }
 
     pub(crate) fn read_u64(&mut self) -> BistreResult<u64> {
