@@ -227,6 +227,7 @@ void main() {
       expect(identical(ctrl.appearance.value, initialAppearance), isTrue);
 
       ctrl.toggleTheme();
+      await _drainMicrotasks();
       expect(ctrl.appearanceBuildCount, 1);
       expect(ctrl.contextUsageSyncCount, 0);
       expect(ctrl.appearance.value, isNot(equals(initialAppearance)));

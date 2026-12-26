@@ -37,8 +37,11 @@ Future<void> shootSettingsGalleryScenes(GalleryShooter g) async {
   await g.shoot(
     'settings-trust-capped',
     prepare: (s) async {
-      await s.ctrl.updateSettings(
-        s.ctrl.settings.copyWith(walletDailyCeilingMicros: 5000000),
+      await s.ctrl.applySettingMutation(
+        const EngineSettingMutation.intValue(
+          'wallet_daily_ceiling_micros',
+          5000000,
+        ),
         quiet: true,
       );
       await _openTab(s, SettingsTab.trust);

@@ -231,8 +231,11 @@ void main() {
           skipOffstage: false,
         );
         expect(ana, findsNothing);
-        await c.updateSettings(
-          c.settings.copyWith(userDisplayName: 'Ana Lima'),
+        await c.applySettingMutation(
+          const EngineSettingMutation.textValue(
+            'user_display_name',
+            'Ana Lima',
+          ),
         );
         await t.pumpAndSettle();
         expect(ana, findsWidgets);
@@ -1006,8 +1009,9 @@ void main() {
           scale: scenario.scale,
           (s) async {
             if (scenario.theme == 'dark') {
-              await s.controller.updateSettings(
-                s.controller.settings.copyWith(theme: 'dark'),
+              await s.controller.applySettingMutation(
+                const EngineSettingMutation.textValue('theme', 'dark'),
+                quiet: true,
               );
               await t.pumpAndSettle();
             }

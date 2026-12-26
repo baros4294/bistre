@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/studio/chat_files_tab.dart';
@@ -46,13 +48,13 @@ Future<ShellHarness> pumpFilesChat(
     content: 'Here it is.',
     attachments: const [kMadeAttachment],
   );
+  gw.kvMeta[kUiPrefsKvKey] = jsonEncode(prefs.toJson());
   final s = await ShellHarness.pump(
     tester,
     gateway: gw,
     layout: layout,
     locale: locale,
   );
-  await s.controller.saveUiPrefs(prefs, quiet: true);
   await tester.pumpAndSettle();
   return s;
 }

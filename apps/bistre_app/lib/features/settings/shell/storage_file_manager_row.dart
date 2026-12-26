@@ -247,29 +247,8 @@ class _StorageDatabaseActionsState extends State<StorageDatabaseActions> {
     final ctrl = widget.controller;
     try {
       await ctrl.gateway.restoreDatabase(srcPath);
-      final health = await ctrl.gateway.getHealth();
-      final snap = await SessionStore.loadBootPayload(
-        gateway: ctrl.gateway,
-        initialHealth: health,
-        nodeWindowLimit: ThreadStore.kInitialNodesPageSize,
-        onSnapshotFallback: (e) =>
-            ctrl.noteNonFatal('restore_snapshot_fallback', e),
-      );
+      await ctrl.rehydrateAfterDatabaseRestore();
       if (ctrl.disposed) return;
-      ctrl.session.health = snap.health;
-      ctrl.replaceSettings(snap.settings);
-      await ctrl.onLocaleSynced?.call(ctrl.prefs.settings.locale);
-      ctrl.catalog
-        ..providers = snap.providers
-        ..assistants = snap.assistants;
-      final threads = snap.threads;
-      ctrl.threadStore.threads = threads;
-      if (threads.isNotEmpty) {
-        await ctrl.activateThread(
-          threads.first,
-          snapshot: snap.activeThreadId == threads.first.id ? snap : null,
-        );
-      }
       ctrl.showToast(L10nKey.toastDatabaseRestored, tone: ToastTone.ok);
     } catch (e) {
       ctrl.noteNonFatal('restore_database', e);

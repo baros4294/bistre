@@ -76,8 +76,9 @@ void main() {
 
     // Toggling display prefs still triggers a fresh render projection.
     gw.calls.clear();
-    await ctrl.saveUiPrefs(
-      ctrl.uiPrefs.copyWith(chatDensity: ChatDensity.compact),
+    await ctrl.applySettingMutation(
+      const EngineSettingMutation.textValue('chat_density', 'compact'),
+      quiet: true,
     );
     await _drainMicrotasks();
     expect(gw.callsTo('getThreadRenderProjection'), hasLength(1));

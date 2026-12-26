@@ -201,8 +201,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
 
   Future<void> _togglePhoneUse(bool enabled) async {
     final c = widget.controller;
-    await c.saveUiPrefs(
-      c.uiPrefs.copyWith(computerUseEnabled: enabled),
+    await c.applySettingMutation(
+      EngineSettingMutation.boolValue('computer_use_enabled', enabled),
       quiet: true,
     );
     if (!enabled || !BistrePowerGuardHost.isAndroid || !mounted) return;
