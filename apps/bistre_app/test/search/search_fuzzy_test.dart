@@ -11,7 +11,7 @@ import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart
 import 'package:bistre_app/features/chat/timeline/inline_sources_drawer.dart';
 import 'package:bistre_app/features/settings/agent/memory_skills_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
-import 'package:bistre_app/features/settings/shell/settings_search_registry.dart';
+import 'package:bistre_app/features/settings/shell/settings_search.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
@@ -21,6 +21,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/chat_fixtures.dart';
 import '../support/ota_fixtures.dart' show openSettingsTab;
 import '../support/settings_fixtures.dart' show exerciseEscapeAndConfirm;
+import '../support/settings_projection_stub.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
@@ -280,10 +281,13 @@ void main() {
         L10nKey.providerFieldBaseUrl: SettingsTab.providers,
         L10nKey.settingsHistoryLimit: SettingsTab.defaultModels,
       };
+      final entries = settingsSearchEntries(
+        buildStubSettingsProjection(RecordingStubGateway()),
+      );
       for (final e in cases.entries) {
         expect(
-          kSettingsSearchRegistry.any(
-            (entry) => entry.tab == e.value && entry.labelKey == e.key,
+          entries.any(
+            (entry) => entry.tab == e.value && entry.labelKey == e.key.key,
           ),
           isTrue,
           reason: e.key.key,
@@ -388,7 +392,7 @@ void main() {
         await ctrl.fetchModelsForProvider('extra_local');
         await tester.pumpAndSettle();
 
-        await _tap(tester, find.textContaining('OpenAI').first);
+        await _tap(tester, find.byKey(const Key('composer_model_switcher')));
         expect(find.text(kTestChatModel), findsWidgets);
         expect(find.text('Google Gemini'), findsNothing);
         expect(

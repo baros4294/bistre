@@ -16,6 +16,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../composer/composer_context_mentions.dart';
 import '../markdown/markdown_code_card.dart' show CopiedFeedbackMixin;
 import '../markdown/markdown_folio_view.dart';
 import '../timeline/inline_sources_drawer.dart';
@@ -38,6 +39,7 @@ class PassageItem extends StatefulWidget {
   const PassageItem({
     super.key,
     required this.node,
+    this.contextChips = const <EngineContextChip>[],
     required this.onOpenAttachment,
     this.attachmentPath,
     this.userName = '',
@@ -84,6 +86,7 @@ class PassageItem extends StatefulWidget {
   });
 
   final EngineNode node;
+  final List<EngineContextChip> contextChips;
   final ValueChanged<EngineNodeAttachment> onOpenAttachment;
   final String Function(EngineNodeAttachment)? attachmentPath;
   final String userName, userAvatarPath, assistantName;
@@ -174,7 +177,18 @@ class _PassageItemState extends State<PassageItem>
 
   static void _noopLink(String _) {}
 
-  void _startEdit() => beginEdit(widget.node.content);
+  String get _displayContent => widget.node.role == 'assistant'
+      ? widget.node.content
+      : splitLegacyContextPrefix(widget.node.content).cleanText;
+
+  List<EngineContextChip> get _effectiveContextChips {
+    if (widget.node.role == 'assistant') return const <EngineContextChip>[];
+    if (widget.contextChips.isNotEmpty) return widget.contextChips;
+    if (widget.node.contextChips.isNotEmpty) return widget.node.contextChips;
+    return splitLegacyContextPrefix(widget.node.content).chips;
+  }
+
+  void _startEdit() => beginEdit(_displayContent);
 
   Future<void> _submitEdit() async {
     final cb = widget.node.role == 'assistant'
@@ -189,6 +203,8 @@ class _PassageItemState extends State<PassageItem>
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final isAssistant = widget.node.role == 'assistant';
+    final displayContent = _displayContent;
+    final contextChips = _effectiveContextChips;
     // With Show your name off, your messages keep their picture, time, and actions.
     final speaker = isAssistant
         ? widget.assistantName
@@ -221,18 +237,29 @@ class _PassageItemState extends State<PassageItem>
                 onOpenAttachment: widget.onOpenAttachment,
                 attachmentPathResolver: widget.attachmentPath,
               ),
+            if (!isAssistant && contextChips.isNotEmpty)
+              BistreSpacing.only(b: 6).pad(
+                bistreWrap(
+                  [
+                    for (final chip in contextChips)
+                      _buildContextChip(theme, chip),
+                  ],
+                  spacing: BistreSpacing.s8,
+                  runSpacing: BistreSpacing.s4,
+                ),
+              ),
             if (!isAssistant && !widget.prefs.renderUserMarkdown)
               _collapsedIfLong(
-                buildHighlightedPlainText(context, widget.node.content),
+                buildHighlightedPlainText(context, displayContent),
                 l10n,
                 isAssistant,
               )
-            else if (!isAssistant || widget.node.content.trim().isNotEmpty)
+            else if (!isAssistant || displayContent.trim().isNotEmpty)
               _collapsedIfLong(
                 MarkdownFolioView(
                   onSaveCode: _handleSaveCode,
                   onOpenLink: widget.onOpenLink,
-                  markdown: widget.node.content,
+                  markdown: displayContent,
                   onCopyCode: widget.onCopyCode,
                   renderMath: widget.prefs.renderMathFormulas,
                   foldCodeBlocks: widget.prefs.autoCollapseCodeBlocks,
@@ -346,12 +373,13 @@ class _PassageItemState extends State<PassageItem>
     );
     final Widget inner;
     if (!isAssistant) {
-      inner = BistreSpacing.only(t: BistreSpacing.s8, b: BistreSpacing.s12).pad(
-        RubricMark(
-          fill: theme.bgSurface.withValues(alpha: theme.isDark ? 0.58 : 0.65),
+      inner = BistreSpacing.only(t: 10, b: BistreSpacing.s12).pad(
+        bistrePanel(
+          theme.bgSurface.withValues(alpha: theme.isDark ? 0.60 : 0.72),
+          radius: BorderRadius.circular(14),
           padding: phone
-              ? BistreSpacing.steb(12, 10, 12, 12)
-              : BistreSpacing.steb(16, 12, 14, 14),
+              ? BistreSpacing.steb(14, 10, 14, 12)
+              : BistreSpacing.steb(16, 12, 16, 14),
           child: bistreColumn(
             [
               speakerHeader,
@@ -364,7 +392,7 @@ class _PassageItemState extends State<PassageItem>
         ),
       );
     } else {
-      inner = BistreSpacing.only(t: BistreSpacing.s8, b: BistreSpacing.s16).pad(
+      inner = BistreSpacing.only(t: 10, b: BistreSpacing.s16).pad(
         bistreColumn([
           speakerHeader,
           const SizedBox(height: 10),
@@ -396,6 +424,35 @@ class _PassageItemState extends State<PassageItem>
                 child: inner,
               )
             : inner,
+      ),
+    );
+  }
+
+  Widget _buildContextChip(BistreThemeData theme, EngineContextChip chip) {
+    final icon = switch (chip.kind) {
+      'file' => BistreUiIcon.document,
+      'diff' => BistreUiIcon.code,
+      'memory' => BistreUiIcon.bookOpen,
+      'thread' => BistreUiIcon.chat,
+      'mcp' => BistreUiIcon.server,
+      _ => BistreUiIcon.document,
+    };
+    return Semantics(
+      label: chip.displayLabel,
+      child: bistrePanel(
+        theme.bgElevated,
+        radius: BistreRadius.chip,
+        border: theme.borderHairline,
+        padding: BistreSpacing.xy(7, 3),
+        child: bistreRow([
+          icon.glyph(11, theme.accentBrass),
+          InkText.caption(
+            chip.displayLabel,
+            color: theme.inkSecondary,
+            singleLine: true,
+            textDirection: TextDirection.ltr,
+          ),
+        ], spacing: 4),
       ),
     );
   }

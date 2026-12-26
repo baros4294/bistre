@@ -43,9 +43,6 @@ class CatalogController {
       ? _ses.clearSettingsDiagnostic()
       : _ses.lastDiagnosticKey = null;
 
-  Future<void> _reloadAssistants() async =>
-      _cat.assistants = await _gw.listAssistants();
-
   Future<void> _reloadProvidersAndNotify(
     L10nKey toast,
     int mask, {
@@ -464,15 +461,6 @@ class CatalogController {
     _folio.notify(StoreMask.catalog);
   });
 
-  Future<List<EnginePurposeUsage>?> loadUsageByPurpose({int days = 30}) =>
-      _folio.runNonFatal(
-        'wallet_usage_by_purpose',
-        () => _gw.getWalletUsageByPurpose(
-          _folio.clock().subtract(Duration(days: days)),
-        ),
-        null,
-      );
-
   // --- Model Catalog Cache & Preferences ---
 
   DefaultModelsConfig get defaultModels => _cat.defaultModels;
@@ -733,111 +721,6 @@ class CatalogController {
     }
     _folio.notify(StoreMask.provider | StoreMask.thread | StoreMask.session);
   }
-
-  Future<bool> createCustomAssistant({
-    required String name,
-    required String roleSubtitle,
-    required String systemPrompt,
-    String iconSlug = '',
-    String defaultProviderId = '',
-    String defaultModelId = '',
-    int? temperatureMilli,
-    int? maxOutputTokens,
-    int? topPMilli,
-  }) async {
-    if (name.trim().isEmpty) return false;
-    return _folio.guardBool(() async {
-      final created = await _gw.createAssistant(
-        name: name.trim(),
-        roleSubtitle: roleSubtitle.trim(),
-        systemPrompt: systemPrompt.trim(),
-        defaultMode: 'act',
-        badgeCode: '',
-      );
-      if ((iconSlug + defaultProviderId + defaultModelId).isNotEmpty ||
-          (temperatureMilli ?? maxOutputTokens ?? topPMilli) != null) {
-        await _gw.updateAssistant(
-          assistantId: created.id,
-          iconSlug: iconSlug,
-          defaultProviderId: defaultProviderId,
-          defaultModelId: defaultModelId,
-          temperatureMilli: temperatureMilli,
-          maxOutputTokens: maxOutputTokens,
-          topPMilli: topPMilli,
-        );
-      }
-      await _reloadAssistants();
-      await selectAssistant(created.id);
-      _folio.showToast(L10nKey.toastAssistantCreated);
-    });
-  }
-
-  Future<bool> updateAssistant({
-    required String assistantId,
-    required String name,
-    required String roleSubtitle,
-    required String systemPrompt,
-    String? iconSlug,
-    String? defaultProviderId,
-    String? defaultModelId,
-    int? temperatureMilli,
-    bool clearTemperature = false,
-    int? maxOutputTokens,
-    bool clearMaxOutputTokens = false,
-    int? topPMilli,
-    bool clearTopP = false,
-  }) async {
-    if (name.trim().isEmpty) return false;
-    return _folio.guardBool(() async {
-      await _gw.updateAssistant(
-        assistantId: assistantId,
-        name: name.trim(),
-        roleSubtitle: roleSubtitle.trim(),
-        systemPrompt: systemPrompt.trim(),
-        iconSlug: iconSlug,
-        defaultProviderId: defaultProviderId,
-        defaultModelId: defaultModelId,
-        temperatureMilli: temperatureMilli,
-        clearTemperature: clearTemperature,
-        maxOutputTokens: maxOutputTokens,
-        clearMaxOutputTokens: clearMaxOutputTokens,
-        topPMilli: topPMilli,
-        clearTopP: clearTopP,
-      );
-      await _reloadAssistants();
-      _folio.showToast(L10nKey.toastAssistantUpdated);
-      _folio.notify(StoreMask.provider);
-    });
-  }
-
-  Future<bool> duplicateAssistant(String assistantId, String name) async =>
-      switch (_assistantById(assistantId)) {
-        final s? => createCustomAssistant(
-          name: name,
-          roleSubtitle: s.roleSubtitle,
-          systemPrompt: s.systemPrompt,
-          iconSlug: s.iconSlug,
-          defaultProviderId: s.defaultProviderId,
-          defaultModelId: s.defaultModelId,
-          temperatureMilli: s.temperatureMilli,
-          maxOutputTokens: s.maxOutputTokens,
-          topPMilli: s.topPMilli,
-        ),
-        null => false,
-      };
-
-  Future<bool> deleteAssistant(String assistantId) =>
-      _folio.guardBool(() async {
-        await _gw.deleteAssistant(assistantId);
-        _cat.assistantTools.remove(assistantId);
-        await _reloadAssistants();
-        if (_cat.activeAssistantId == assistantId) {
-          _cat.activeAssistantId =
-              _cat.assistants.firstOrNull?.id ?? 'default_assistant';
-        }
-        _folio.showToast(L10nKey.toastDeleted);
-        _folio.notify(StoreMask.provider);
-      });
 
   Future<String> assistantGreeting(String assistantId) => _folio.runNonFatal(
     'assistant_greeting_load',
@@ -1103,6 +986,9 @@ class CatalogController {
   }) => _folio.guardBool(() async {
     await action();
     _cat.library.appSkills = await _gw.listAppSkills();
+    _cat.discoveredSkills = await _gw.discoverSkills(
+      threadId: _ts.activeThread?.id,
+    );
     _folio.showToast(toast, tone: tone);
     _folio.notify(StoreMask.catalog);
   });
@@ -1286,8 +1172,16 @@ class CatalogController {
   List<EngineSkillStateEntry> get skillsState => _cat.skillsState;
   List<EngineCronJob> get cronJobs => _cat.cronJobs;
 
-  Future<void> refreshMemorySkillsAndCron({String? workspaceRootPath}) =>
-      refreshAgentWorkspace(_folio, workspaceRootPath: workspaceRootPath);
+  Future<void> refreshMemorySkillsAndCron() => refreshAgentWorkspace(_folio);
+
+  Future<void> refreshDiscoveredSkills() =>
+      _folio.nonFatalVoid('skills_discover', () async {
+        final tid = _ts.activeThread?.id;
+        final skills = await _gw.discoverSkills(threadId: tid);
+        if (_ses.disposed || _ts.activeThread?.id != tid) return;
+        _cat.discoveredSkills = skills;
+        _folio.notify(StoreMask.catalog);
+      });
 
   Future<void> setSkillEnabled({
     required String slug,
@@ -1300,13 +1194,17 @@ class CatalogController {
     threadId: threadId,
   );
 
-  Future<String> loadSkillBody(String p) => p.isEmpty
-      ? Future<String>.value('')
-      : _folio.runNonFatal(
-          'skill_body',
-          () => _gw.loadSkillBody(_ts.workspaceRootPath, p),
-          '',
-        );
+  Future<String> loadSkillBody(String skillPath, {String? threadId}) async {
+    final clean = skillPath.trim();
+    if (clean.isEmpty) return '';
+    final tid = threadId ?? _ts.activeThread?.id;
+    try {
+      return await _gw.loadSkillBody(clean, threadId: tid);
+    } catch (e) {
+      _folio.fail(e, threadId: _prefs.settingsOpen ? null : tid);
+      return '';
+    }
+  }
 
   Future<void> _upsertMem(
     String scope,
@@ -1683,8 +1581,6 @@ extension CatalogControllerFacade on FolioController {
     headersJson: headersJson,
     bodyJson: bodyJson,
   );
-  Future<List<EnginePurposeUsage>?> loadUsageByPurpose({int days = 30}) =>
-      catalogController.loadUsageByPurpose(days: days);
   DefaultModelsConfig get defaultModels => catalogController.defaultModels;
   Future<void> saveDefaultModels(DefaultModelsConfig next) =>
       catalogController.saveDefaultModels(next);
@@ -1706,60 +1602,6 @@ extension CatalogControllerFacade on FolioController {
   ) => catalogController.lookupModelCatalogInfo(providerId, modelId);
   Future<void> selectAssistant(String assistantId) =>
       catalogController.selectAssistant(assistantId);
-  Future<bool> createCustomAssistant({
-    required String name,
-    required String roleSubtitle,
-    required String systemPrompt,
-    String iconSlug = '',
-    String defaultProviderId = '',
-    String defaultModelId = '',
-    int? temperatureMilli,
-    int? maxOutputTokens,
-    int? topPMilli,
-  }) => catalogController.createCustomAssistant(
-    name: name,
-    roleSubtitle: roleSubtitle,
-    systemPrompt: systemPrompt,
-    iconSlug: iconSlug,
-    defaultProviderId: defaultProviderId,
-    defaultModelId: defaultModelId,
-    temperatureMilli: temperatureMilli,
-    maxOutputTokens: maxOutputTokens,
-    topPMilli: topPMilli,
-  );
-  Future<bool> updateAssistant({
-    required String assistantId,
-    required String name,
-    required String roleSubtitle,
-    required String systemPrompt,
-    String? iconSlug,
-    String? defaultProviderId,
-    String? defaultModelId,
-    int? temperatureMilli,
-    bool clearTemperature = false,
-    int? maxOutputTokens,
-    bool clearMaxOutputTokens = false,
-    int? topPMilli,
-    bool clearTopP = false,
-  }) => catalogController.updateAssistant(
-    assistantId: assistantId,
-    name: name,
-    roleSubtitle: roleSubtitle,
-    systemPrompt: systemPrompt,
-    iconSlug: iconSlug,
-    defaultProviderId: defaultProviderId,
-    defaultModelId: defaultModelId,
-    temperatureMilli: temperatureMilli,
-    clearTemperature: clearTemperature,
-    maxOutputTokens: maxOutputTokens,
-    clearMaxOutputTokens: clearMaxOutputTokens,
-    topPMilli: topPMilli,
-    clearTopP: clearTopP,
-  );
-  Future<bool> duplicateAssistant(String assistantId, String name) =>
-      catalogController.duplicateAssistant(assistantId, name);
-  Future<bool> deleteAssistant(String assistantId) =>
-      catalogController.deleteAssistant(assistantId);
   Future<String> assistantGreeting(String assistantId) =>
       catalogController.assistantGreeting(assistantId);
   Future<void> setAssistantGreeting(String assistantId, String text) =>
@@ -1822,10 +1664,10 @@ extension CatalogControllerFacade on FolioController {
       catalogController.discoveredSkills;
   List<EngineSkillStateEntry> get skillsState => catalogController.skillsState;
   List<EngineCronJob> get cronJobs => catalogController.cronJobs;
-  Future<void> refreshMemorySkillsAndCron({String? workspaceRootPath}) =>
-      catalogController.refreshMemorySkillsAndCron(
-        workspaceRootPath: workspaceRootPath,
-      );
+  Future<void> refreshMemorySkillsAndCron() =>
+      catalogController.refreshMemorySkillsAndCron();
+  Future<void> refreshDiscoveredSkills() =>
+      catalogController.refreshDiscoveredSkills();
   Future<void> setSkillEnabled({
     required String slug,
     required bool enabled,
@@ -1835,7 +1677,8 @@ extension CatalogControllerFacade on FolioController {
     enabled: enabled,
     threadId: threadId,
   );
-  Future<String> loadSkillBody(String p) => catalogController.loadSkillBody(p);
+  Future<String> loadSkillBody(String skillPath, {String? threadId}) =>
+      catalogController.loadSkillBody(skillPath, threadId: threadId);
   Future<void> addMemoryEntry({
     required String content,
     String scope = 'global',

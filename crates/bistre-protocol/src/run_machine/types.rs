@@ -197,6 +197,7 @@ pub struct StreamHopResult {
     pub incomplete_reason: Option<IncompleteReason>,
     pub continuation_plan: Option<ContinuationPlan>,
     pub check_steering: bool,
+    pub commit_failed_key: Option<String>,
 }
 
 /// Summary of one completed tool batch fed into [`super::AgentRunMachine::step`].

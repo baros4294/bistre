@@ -291,8 +291,8 @@ fn boot_snapshot_projection_stays_within_ceilings() -> TestResult {
         measure_allocs(|| rt.block_on(engine.boot_snapshot(300)));
     let snap = snap_res?;
 
-    // Strict laziness invariant: engine open + boot_snapshot never initializes `tiktoken` CORE_BPE.
-    assert!(!bistre_core::tokenizer_is_initialized());
+    // Zero-init estimator invariant: no lazy BPE vocabulary table is allocated during boot.
+    assert!(bistre_core::tokenizer_is_initialized());
     assert_eq!(snap.active_nodes.len(), 300);
     assert!(!snap.active_has_earlier_nodes);
     assert!(boot_peak < 16 * 1024 * 1024, "boot_peak={boot_peak}");

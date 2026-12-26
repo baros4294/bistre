@@ -6,6 +6,10 @@ import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/folio_async_panel.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/chat/feed/streaming_frame_scheduler.dart'
+    show LiveTextRope;
+import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
+import 'package:bistre_app/features/chat/markdown/streaming_markdown_tracker.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/studio/chat_files_tab.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -30,6 +34,14 @@ void main() {
         final result = await _probe(tester, screenReader: screenReader);
         expect(result.frames, greaterThan(0));
         expect(result.streamedLen, result.expectedLen);
+        expect(result.flattensDuringStream, 0);
+        expect(result.fullSlicesDuringStream, 0);
+        expect(result.maxTailSlice, lessThan(2048));
+        expect(result.cacheAfterStream, result.cacheBefore);
+        expect(
+          result.lateP50Ms,
+          lessThanOrEqualTo(result.earlyP50Ms * 2.5 + 4.0),
+        );
       },
       semanticsEnabled: screenReader,
     );
@@ -38,10 +50,21 @@ void main() {
   _registerAsyncPanelTests();
 }
 
-Future<({int frames, int streamedLen, int expectedLen})> _probe(
-  WidgetTester tester, {
-  required bool screenReader,
-}) async {
+Future<
+  ({
+    int frames,
+    int streamedLen,
+    int expectedLen,
+    int flattensDuringStream,
+    int fullSlicesDuringStream,
+    int maxTailSlice,
+    int cacheBefore,
+    int cacheAfterStream,
+    double earlyP50Ms,
+    double lateP50Ms,
+  })
+>
+_probe(WidgetTester tester, {required bool screenReader}) async {
   tester.view.physicalSize = const Size(1320, 820);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
@@ -77,6 +100,9 @@ Future<({int frames, int streamedLen, int expectedLen})> _probe(
   const chunk = 480; // ~120 tok/s at 16 ms batches with ~4 chars per token
   final frameMicros = <int>[];
   final watch = Stopwatch();
+  LiveTextRope.debugTotalFlattenCount = 0;
+  StreamingMarkdownTracker.debugResetCounters();
+  final cacheBefore = MarkdownFolioView.debugParseCacheEntries;
   for (var i = 0; i < text.length; i += chunk) {
     final end = i + chunk > text.length ? text.length : i + chunk;
     gw.emit(
@@ -93,6 +119,16 @@ Future<({int frames, int streamedLen, int expectedLen})> _probe(
     watch.stop();
     frameMicros.add(watch.elapsedMicroseconds);
   }
+  final flattensDuringStream = LiveTextRope.debugTotalFlattenCount;
+  final fullSlicesDuringStream =
+      StreamingMarkdownTracker.debugFullRopeSliceCount;
+  final maxTailSlice = StreamingMarkdownTracker.debugMaxTailSliceLength;
+  final cacheAfterStream = MarkdownFolioView.debugParseCacheEntries;
+  final half = frameMicros.length ~/ 2;
+  final earlySorted = frameMicros.sublist(0, half)..sort();
+  final lateSorted = frameMicros.sublist(half)..sort();
+  final earlyP50Ms = earlySorted[earlySorted.length ~/ 2] / 1000;
+  final lateP50Ms = lateSorted[lateSorted.length ~/ 2] / 1000;
   frameMicros.sort();
   double pct(double p) =>
       frameMicros[((frameMicros.length - 1) * p).round()] / 1000;
@@ -123,6 +159,13 @@ Future<({int frames, int streamedLen, int expectedLen})> _probe(
     frames: frameMicros.length,
     streamedLen: streamedLen,
     expectedLen: text.length,
+    flattensDuringStream: flattensDuringStream,
+    fullSlicesDuringStream: fullSlicesDuringStream,
+    maxTailSlice: maxTailSlice,
+    cacheBefore: cacheBefore,
+    cacheAfterStream: cacheAfterStream,
+    earlyP50Ms: earlyP50Ms,
+    lateP50Ms: lateP50Ms,
   );
 }
 

@@ -218,7 +218,7 @@ void runComposerSlashCommand({
   required bool Function() isMounted,
 }) {
   // These take the rest of the line: the command waits in the field for it.
-  if (const {'/goal', '/btw', '/guide', '/draft'}.contains(token)) {
+  if (const {'/btw', '/guide', '/draft'}.contains(token)) {
     textController.setTextCollapsed('$token ');
   } else {
     unawaited(
@@ -295,7 +295,6 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
             ('/clear', L10nKey.composerSlashClearDesc, BistreUiIcon.newChat),
             if (idle && nodes.any((n) => n.role == 'user'))
               ('/rewind', L10nKey.composerSlashRewindDesc, BistreUiIcon.rewind),
-            ('/goal', L10nKey.composerSlashGoalDesc, BistreUiIcon.check),
             ('/draft', L10nKey.composerSlashDraftDesc, BistreUiIcon.edit),
             if (nodes.isNotEmpty) ...[
               ('/btw', L10nKey.composerSlashBtwDesc, BistreUiIcon.chat),
@@ -314,38 +313,38 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
             ),
         ]
       : <ComposerTriggerItem>[
-          const ComposerTriggerItem(
+          ComposerTriggerItem(
             token: '@file:',
             label: '@file',
-            description: 'Resolve workspace file into context',
+            description: l10n.t(L10nKey.composerMentionFileDesc),
             icon: BistreUiIcon.document,
             badge: 'file',
           ),
-          const ComposerTriggerItem(
+          ComposerTriggerItem(
             token: '@diff ',
             label: '@diff',
-            description: 'Include current git diff (or @diff:staged)',
+            description: l10n.t(L10nKey.composerMentionDiffDesc),
             icon: BistreUiIcon.code,
             badge: 'diff',
           ),
-          const ComposerTriggerItem(
+          ComposerTriggerItem(
             token: '@memory ',
             label: '@memory',
-            description: 'Include workspace memory & SOUL.md notes',
+            description: l10n.t(L10nKey.composerMentionMemoryDesc),
             icon: BistreUiIcon.bookOpen,
             badge: 'memory',
           ),
-          const ComposerTriggerItem(
+          ComposerTriggerItem(
             token: '@thread:',
             label: '@thread',
-            description: 'Reference another chat thread summary',
+            description: l10n.t(L10nKey.composerMentionThreadDesc),
             icon: BistreUiIcon.chat,
             badge: 'thread',
           ),
-          const ComposerTriggerItem(
+          ComposerTriggerItem(
             token: '@mcp:',
             label: '@mcp',
-            description: 'Reference an enabled MCP server toolset',
+            description: l10n.t(L10nKey.composerMentionMcpDesc),
             icon: BistreUiIcon.server,
             badge: 'mcp',
           ),

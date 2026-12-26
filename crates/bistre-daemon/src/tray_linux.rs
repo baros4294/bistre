@@ -138,17 +138,10 @@ impl ksni::Tray for BistreTray {
 
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
         vec![
-            standard_menu_item(&self.labels.quick_ask, |t| {
-                t.trigger_action("quick_ask", &["--quick-ask"]);
-            }),
             standard_menu_item(&self.labels.open, |t| t.trigger_action("open", &[])),
             standard_menu_item(&self.labels.quit, |t| t.trigger_quit()),
         ]
     }
-}
-
-pub(crate) fn dispatch_quick_ask(e: &InProcessEngine, a: &AttachedApps, tok: Option<String>) {
-    dispatch_window_action(e, a, "quick_ask", &["--quick-ask"], tok);
 }
 
 fn dispatch_window_action(
@@ -166,7 +159,7 @@ fn dispatch_window_action(
 }
 
 /// Launches the sibling `bistre_app` binary next to `bistre-daemon` when the user clicks Open
-/// or Quick Ask while no Flutter window is attached.
+/// while no Flutter window is attached.
 fn launch_sibling_ui(args: &[&str], activation_token: Option<&str>) {
     let Some(candidate) =
         std::env::current_exe().map_or(None, |exe| exe.parent().map(|dir| dir.join("bistre_app")))

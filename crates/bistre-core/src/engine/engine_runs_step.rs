@@ -11,8 +11,8 @@ use crate::provider_prefs::{ProviderAdvancedPrefs, load_provider_overrides};
 use crate::replay_policy::{ChainPlan, ReplayContext};
 use crate::turn_context::{
     PromptBudget, TurnHistoryOptions, apply_media_fallbacks, history_open_permitted,
-    load_thread_mode, project_turn_history_with_mode, reserve_paid_request,
-    resolve_turn_tool_catalog_strict, utc_day_start_unix_ms,
+    load_thread_mode, maybe_fold_active_branch, project_turn_history_with_mode,
+    reserve_paid_request, resolve_turn_tool_catalog_strict, utc_day_start_unix_ms,
 };
 use crate::wallet::{SpendReservation, estimate_preflight_surcharge};
 
@@ -94,7 +94,10 @@ impl DurableRun<'_> {
                 ),
                 Err((err, run_id)) => return StepPrep::Fatal(err, run_id),
             };
-        let mut loaded = match self.load_step_context(mode, overrides, &base_catalog).await {
+        let mut loaded = match self
+            .load_step_context(mode, overrides, &base_catalog, ctx_window)
+            .await
+        {
             Ok(v) => v,
             Err((err, run_id)) => return StepPrep::Fatal(err, run_id),
         };
@@ -118,13 +121,18 @@ impl DurableRun<'_> {
         );
         let chain =
             self.resolve_fresh_chain_plan(&prov_adv, &loaded.history, &replay_ctx, store_enabled);
-        let (reservation, extra_reservations, estimated_input_tokens) = match self
-            .reserve_step_budget(
+        let budget_tokens = self
+            .cached_exact_step_tokens(
                 &prov_adv,
-                &loaded.history,
+                &loaded,
                 &tool_catalog,
-                (branch_tokens, schema_tokens),
+                &tools_wire,
+                &replay_ctx,
+                store_enabled,
             )
+            .map_or((branch_tokens, schema_tokens), |exact| (exact, 0));
+        let (reservation, extra_reservations, estimated_input_tokens) = match self
+            .reserve_step_budget(&prov_adv, &loaded.history, &tool_catalog, budget_tokens)
             .await
         {
             Ok(v) => v,
@@ -222,11 +230,21 @@ impl DurableRun<'_> {
         mode: ThreadMode,
         overrides: crate::provider_prefs::ProviderRequestOverrides,
         catalog: &ActiveToolCatalog,
+        ctx_window: Option<u64>,
     ) -> Result<LoadedStep, (BistreError, Option<String>)> {
         let (st, tid) = (self.storage, self.thread_id);
         let (prompt, base_tokens) =
             self.frozen_prefix
-                .resolve_system_prompt(st, tid, mode, self.system_prompt);
+                .resolve_system_prompt(st, tid, self.model, mode, self.system_prompt);
+        let fold_res = maybe_fold_active_branch(
+            st,
+            tid,
+            &mut self.current_parent_id,
+            ctx_window,
+            base_tokens,
+            self.services.now_unix_ms(),
+        );
+        self.map_fatal(fold_res, false)?;
         let opts = TurnHistoryOptions {
             keep_assistant_tail: core::mem::take(&mut self.resume_paused),
             history_open_available: None,
@@ -271,6 +289,62 @@ impl DurableRun<'_> {
                 )
             })
             .flatten()
+    }
+
+    fn cached_exact_step_tokens(
+        &self,
+        prov_adv: &ProviderAdvancedPrefs,
+        loaded: &LoadedStep,
+        tool_catalog: &ActiveToolCatalog,
+        tools_wire: &[serde_json::Value],
+        replay_ctx: &ReplayContext,
+        store_enabled: bool,
+    ) -> Option<u64> {
+        if self.services.exact_token_cache.is_empty() {
+            return None;
+        }
+        let tools_on = tool_catalog.trust_preset != TrustPreset::Off;
+        let capped = crate::turn_context::spending_capped(self.storage, self.thread_id);
+        let opts = crate::providers::StreamRequestOptions {
+            replay_ctx: Some(replay_ctx),
+            tools_wire: (!tools_wire.is_empty()).then_some(tools_wire),
+            store: store_enabled,
+            private_requests: self.stateless_default,
+            allow_insecure_http: prov_adv.allow_insecure_http,
+            anthropic_cache_1h: prov_adv.anthropic_cache_1h,
+            anthropic_server_compaction: prov_adv.enable_server_compaction,
+            endpoint_path: prov_adv.endpoint_path.as_deref(),
+            auth_mode: prov_adv.auth_mode,
+            extra_headers: loaded.overrides.headers.clone(),
+            extra_body_fields: loaded.overrides.body_fields.clone(),
+            reads: self.reads,
+            provider_tools: crate::turn_context::provider_tools_on(
+                self.storage,
+                self.thread_id,
+                prov_adv,
+                tools_on,
+            ),
+            paid_tools: crate::paid_tools::paid_tools(
+                prov_adv,
+                self.provider.dialect,
+                self.model_rates.as_ref(),
+                tools_on,
+                capped,
+            ),
+            model_supports_reasoning: self.model_rates.as_ref().and_then(|r| r.reasoning),
+            model_max_output: self.model_rates.as_ref().and_then(|r| r.max_output_tokens),
+            ..crate::providers::StreamRequestOptions::default()
+        };
+        crate::providers::token_count::lookup_cached_input_tokens(
+            &self.services.exact_token_cache,
+            self.provider,
+            self.model,
+            &loaded.prompt,
+            &loaded.history,
+            &self.gen_params,
+            Some(&self.services.data_dir),
+            &opts,
+        )
     }
 
     async fn reserve_step_budget(

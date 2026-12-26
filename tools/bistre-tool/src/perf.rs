@@ -1,0 +1,1070 @@
+//! Desktop cold-start, idle RSS, and Dart VM profile heap probes (`bistre-tool perf`).
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write as _};
+use std::net::TcpStream;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+
+use crate::io_util::{
+    create_scratch_dir, path_is_file, read_string_opt, run_cmd, run_program, sleep_ms, spawn_piped,
+};
+use crate::size_check::TargetPlatform;
+
+/// Committed Spec 11 desktop performance and memory budgets.
+pub const DESKTOP_FIRST_FRAME_BUDGET_MS: u64 = 400;
+pub const DESKTOP_FIRST_FRAME_HARD_FAIL_MS: u64 = 600;
+pub const LINUX_IDLE_RSS_BUDGET_MIB: u64 = 120;
+pub const LINUX_IDLE_RSS_HARD_FAIL_MIB: u64 = 160;
+pub const WINDOWS_IDLE_RSS_BUDGET_MIB: u64 = 75;
+pub const WINDOWS_IDLE_RSS_HARD_FAIL_MIB: u64 = 120;
+pub const DAEMON_IDLE_RSS_BUDGET_MIB: u64 = 24;
+pub const DAEMON_IDLE_RSS_HARD_FAIL_MIB: u64 = 32;
+pub const DART_VM_IDLE_HEAP_BUDGET_MIB: u64 = 35;
+pub const DART_VM_IDLE_HEAP_HARD_FAIL_MIB: u64 = 50;
+pub const PERF_SYNTHETIC_CHATS: usize = 300;
+const PROBE_TIMEOUT_SECS: u64 = 40;
+const WS_TIMEOUT_SECS: u64 = 20;
+
+/// Which desktop build mode(s) `bistre-tool perf` should probe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PerfMode {
+    All,
+    Release,
+    Profile,
+}
+
+impl PerfMode {
+    /// Parses a CLI `--mode` flag (`all`, `release`, or `profile`).
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        match raw.to_ascii_lowercase().as_str() {
+            "all" => Ok(Self::All),
+            "release" => Ok(Self::Release),
+            "profile" => Ok(Self::Profile),
+            other => Err(format!(
+                "invalid perf mode `{other}` (expected `all`, `release`, or `profile`)"
+            )),
+        }
+    }
+}
+
+/// CLI options for `bistre-tool perf`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PerfOptions {
+    pub mode: PerfMode,
+    pub runs: usize,
+    pub settle_secs: u64,
+    pub rss_report_only: bool,
+}
+
+impl Default for PerfOptions {
+    fn default() -> Self {
+        Self {
+            mode: PerfMode::All,
+            runs: 3,
+            settle_secs: 10,
+            rss_report_only: false,
+        }
+    }
+}
+
+/// Threshold status for a single performance metric.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum MetricStatus {
+    Ok,
+    Over,
+    Fail,
+}
+
+/// One measured performance metric and its budget evaluation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PerfMetric {
+    pub name: String,
+    pub mode: String,
+    pub value: u64,
+    pub unit: String,
+    pub budget: Option<u64>,
+    pub hard_fail: Option<u64>,
+    pub status: MetricStatus,
+}
+
+/// Complete `bistre-tool perf` report.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PerfReport {
+    pub platform: TargetPlatform,
+    pub metrics: Vec<PerfMetric>,
+    pub failures: usize,
+}
+
+/// OS-level process memory snapshot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProcessMemory {
+    pub working_set_bytes: u64,
+    pub private_bytes: Option<u64>,
+    pub thread_count: Option<u32>,
+}
+
+/// Dart VM main-isolate memory usage snapshot from `getMemoryUsage`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IsolateMemory {
+    pub heap_usage_bytes: u64,
+    pub heap_capacity_bytes: u64,
+    pub external_usage_bytes: u64,
+}
+
+impl IsolateMemory {
+    /// Total Dart-owned bytes (`heapCapacity + externalUsage`), matching Spec 11.
+    pub const fn owned_bytes(self) -> u64 {
+        self.heap_capacity_bytes
+            .saturating_add(self.external_usage_bytes)
+    }
+}
+
+/// Evaluates one integer metric against optional budget and hard-fail thresholds.
+pub fn evaluate_metric(
+    name: &str,
+    mode: &str,
+    value: u64,
+    unit: &str,
+    budget: Option<u64>,
+    hard_fail: Option<u64>,
+) -> PerfMetric {
+    let status = if hard_fail.is_some_and(|cap| value > cap) {
+        MetricStatus::Fail
+    } else if budget.is_some_and(|cap| value > cap) {
+        MetricStatus::Over
+    } else {
+        MetricStatus::Ok
+    };
+    PerfMetric {
+        name: name.to_owned(),
+        mode: mode.to_owned(),
+        value,
+        unit: unit.to_owned(),
+        budget,
+        hard_fail,
+        status,
+    }
+}
+
+/// Computes the median of a slice of `u64` samples (average of two middle values when even).
+pub fn median_u64(samples: &[u64]) -> Option<u64> {
+    if samples.is_empty() {
+        return None;
+    }
+    let mut sorted = samples.to_vec();
+    sorted.sort_unstable();
+    let mid = sorted.len() / 2;
+    if sorted.len() % 2 == 1 {
+        sorted.get(mid).copied()
+    } else {
+        let lo = sorted.get(mid.saturating_sub(1)).copied()?;
+        let hi = sorted.get(mid).copied()?;
+        Some(lo.saturating_add(hi) / 2)
+    }
+}
+
+/// Parses `key=value` pairs from `[BISTRE_PERF]` output or probe files.
+pub fn parse_probe_kv(text: &str) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    let Ok(re) = Regex::new(r"([a-z0-9_]+)=([0-9.]+)") else {
+        return out;
+    };
+    for caps in re.captures_iter(text) {
+        if let (Some(k), Some(v)) = (caps.get(1), caps.get(2)) {
+            out.insert(k.as_str().to_owned(), v.as_str().to_owned());
+        }
+    }
+    out
+}
+
+/// Parses Linux `/proc/<pid>/status` into a [`ProcessMemory`] snapshot.
+pub fn parse_linux_proc_status(status_text: &str) -> Option<ProcessMemory> {
+    let mut vm_rss_kb: Option<u64> = None;
+    let mut rss_anon_kb: Option<u64> = None;
+    let mut threads: Option<u32> = None;
+
+    for line in status_text.lines() {
+        if let Some(rest) = line.strip_prefix("VmRSS:") {
+            vm_rss_kb = parse_first_u64(rest);
+        } else if let Some(rest) = line.strip_prefix("RssAnon:") {
+            rss_anon_kb = parse_first_u64(rest);
+        } else if let Some(rest) = line.strip_prefix("Threads:") {
+            threads = parse_first_u64(rest).and_then(|v| match u32::try_from(v) {
+                Ok(n) => Some(n),
+                Err(_) => None,
+            });
+        }
+    }
+
+    let ws_kb = vm_rss_kb?;
+    Some(ProcessMemory {
+        working_set_bytes: ws_kb.saturating_mul(1024),
+        private_bytes: rss_anon_kb.map(|kb| kb.saturating_mul(1024)),
+        thread_count: threads,
+    })
+}
+
+/// Parses Windows `Get-CimInstance Win32_Process | ConvertTo-Json` output into [`ProcessMemory`].
+pub fn parse_windows_cim_memory_json(json_text: &str) -> Option<ProcessMemory> {
+    let trimmed = json_text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let val: serde_json::Value = match serde_json::from_str(trimmed) {
+        Ok(v) => v,
+        Err(_) => return None,
+    };
+    let obj = val.as_object().or_else(|| {
+        val.as_array()
+            .and_then(|arr| arr.first())
+            .and_then(serde_json::Value::as_object)
+    })?;
+
+    let ws = obj
+        .get("WorkingSetSize")
+        .and_then(serde_json::Value::as_u64)?;
+    let priv_bytes = obj
+        .get("PrivatePageCount")
+        .and_then(serde_json::Value::as_u64)
+        .or_else(|| {
+            obj.get("PageFileUsage")
+                .and_then(serde_json::Value::as_u64)
+                .map(|kb| kb.saturating_mul(1024))
+        });
+    let thread_count = obj
+        .get("ThreadCount")
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|v| match u32::try_from(v) {
+            Ok(n) => Some(n),
+            Err(_) => None,
+        });
+    Some(ProcessMemory {
+        working_set_bytes: ws,
+        private_bytes: priv_bytes,
+        thread_count,
+    })
+}
+
+/// Extracts the Dart VM Service HTTP URI (`http://127.0.0.1:<port>/<token>/`) from process output.
+pub fn parse_vm_service_uri(text: &str) -> Option<String> {
+    let Ok(re) = Regex::new(r"(http://127\.0\.0\.1:\d+/[^\s/]+=/)") else {
+        return None;
+    };
+    re.captures(text)
+        .and_then(|c| c.get(1))
+        .map(|m| m.as_str().to_owned())
+}
+
+/// Parses a Dart VM Service `getMemoryUsage` JSON-RPC response object.
+pub fn parse_vm_memory_usage(val: &serde_json::Value) -> Option<IsolateMemory> {
+    let result = val.get("result").unwrap_or(val);
+    let heap_usage_bytes = result
+        .get("heapUsage")
+        .and_then(serde_json::Value::as_u64)?;
+    let heap_capacity_bytes = result
+        .get("heapCapacity")
+        .and_then(serde_json::Value::as_u64)?;
+    let external_usage_bytes = result
+        .get("externalUsage")
+        .and_then(serde_json::Value::as_u64)?;
+    Some(IsolateMemory {
+        heap_usage_bytes,
+        heap_capacity_bytes,
+        external_usage_bytes,
+    })
+}
+
+/// Parses `http://127.0.0.1:<port>/<path>/` into `(host, port, path)`.
+pub fn parse_http_host_port_path(http_uri: &str) -> Result<(String, u16, String), String> {
+    let without_scheme = http_uri
+        .strip_prefix("http://")
+        .or_else(|| http_uri.strip_prefix("ws://"))
+        .ok_or_else(|| format!("unsupported VM service URI scheme: {http_uri}"))?;
+    let (authority, rest) = match without_scheme.find('/') {
+        Some(idx) => {
+            let host_part = without_scheme.get(..idx).unwrap_or_default();
+            let path_part = without_scheme.get(idx..).unwrap_or("/");
+            (host_part, path_part)
+        }
+        None => (without_scheme, "/"),
+    };
+    let (host, port_str) = authority
+        .rsplit_once(':')
+        .ok_or_else(|| format!("missing port in VM service URI: {http_uri}"))?;
+    let port = port_str
+        .parse::<u16>()
+        .map_err(|err| format!("invalid port `{port_str}` in VM service URI: {err}"))?;
+    let path = if rest.ends_with('/') {
+        rest.to_owned()
+    } else {
+        format!("{rest}/")
+    };
+    Ok((host.to_owned(), port, path))
+}
+
+/// Connects to a Dart VM Service over RFC 6455 WebSocket and queries `main` isolate memory.
+pub fn query_dart_vm_memory(http_uri: &str) -> Result<IsolateMemory, String> {
+    let (host, port, path) = parse_http_host_port_path(http_uri)?;
+    let ws_path = format!("{path}ws");
+    let mut stream = TcpStream::connect((host.as_str(), port))
+        .map_err(|err| format!("failed to connect to Dart VM service {host}:{port}: {err}"))?;
+    let timeout = Some(Duration::from_secs(WS_TIMEOUT_SECS));
+    stream
+        .set_read_timeout(timeout)
+        .map_err(|err| format!("failed to set socket read timeout: {err}"))?;
+    stream
+        .set_write_timeout(timeout)
+        .map_err(|err| format!("failed to set socket write timeout: {err}"))?;
+
+    let handshake = format!(
+        "GET {ws_path} HTTP/1.1\r\n\
+         Host: {host}:{port}\r\n\
+         Upgrade: websocket\r\n\
+         Connection: Upgrade\r\n\
+         Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
+         Sec-WebSocket-Version: 13\r\n\r\n"
+    );
+    stream
+        .write_all(handshake.as_bytes())
+        .map_err(|err| format!("VM service handshake write failed: {err}"))?;
+    stream
+        .flush()
+        .map_err(|err| format!("VM service handshake flush failed: {err}"))?;
+
+    read_http_upgrade_response(&mut stream)?;
+
+    let vm_resp = ws_json_rpc(&mut stream, "1", "getVM", &serde_json::json!({}))?;
+    let isolates = vm_resp
+        .get("result")
+        .and_then(|r| r.get("isolates"))
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| format!("VM service getVM missing isolates: {vm_resp}"))?;
+    let isolate_id = isolates
+        .iter()
+        .find(|iso| iso.get("name").and_then(serde_json::Value::as_str) == Some("main"))
+        .or_else(|| isolates.first())
+        .and_then(|iso| iso.get("id"))
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| "VM service getVM returned no usable isolate id".to_owned())?;
+
+    let mem_resp = ws_json_rpc(
+        &mut stream,
+        "2",
+        "getMemoryUsage",
+        &serde_json::json!({ "isolateId": isolate_id }),
+    )?;
+    parse_vm_memory_usage(&mem_resp)
+        .ok_or_else(|| format!("VM service getMemoryUsage response incomplete: {mem_resp}"))
+}
+
+fn read_http_upgrade_response(stream: &mut TcpStream) -> Result<(), String> {
+    let mut header_buf = Vec::with_capacity(512);
+    let mut byte = [0_u8; 1];
+    while header_buf.len() < 16_384 {
+        stream
+            .read_exact(&mut byte)
+            .map_err(|err| format!("failed reading VM service HTTP upgrade response: {err}"))?;
+        header_buf.push(byte[0]);
+        if header_buf.ends_with(b"\r\n\r\n") {
+            break;
+        }
+    }
+    let header_str = String::from_utf8_lossy(&header_buf);
+    let status_line = header_str.lines().next().unwrap_or_default();
+    if !status_line.contains(" 101 ") {
+        return Err(format!(
+            "VM service WebSocket upgrade rejected: {status_line}"
+        ));
+    }
+    Ok(())
+}
+
+fn ws_json_rpc(
+    stream: &mut TcpStream,
+    id: &str,
+    method: &str,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let payload = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "method": method,
+        "params": params,
+    })
+    .to_string();
+    ws_send_text(stream, payload.as_bytes())?;
+
+    for _ in 0..32 {
+        let text = ws_read_text(stream)?;
+        let parsed: serde_json::Value = serde_json::from_str(&text)
+            .map_err(|err| format!("invalid JSON-RPC frame from VM service: {err}"))?;
+        if parsed.get("id").and_then(serde_json::Value::as_str) == Some(id) {
+            if let Some(rpc_err) = parsed.get("error") {
+                return Err(format!("VM service `{method}` error: {rpc_err}"));
+            }
+            return Ok(parsed);
+        }
+    }
+    Err(format!(
+        "VM service did not return matching response id `{id}` for `{method}`"
+    ))
+}
+
+fn ws_send_text(stream: &mut TcpStream, payload: &[u8]) -> Result<(), String> {
+    let mask = [0x37_u8, 0xfa, 0x21, 0x3d];
+    let mut frame = Vec::with_capacity(payload.len().saturating_add(14));
+    frame.push(0x81); // FIN | text opcode
+    let len = payload.len();
+    if len < 126 {
+        frame.push(0x80 | u8::try_from(len).unwrap_or(0));
+    } else if let Ok(len16) = u16::try_from(len) {
+        frame.push(0x80 | 0x7e);
+        frame.extend_from_slice(&len16.to_be_bytes());
+    } else {
+        frame.push(0x80 | 0x7f);
+        let len64 = u64::try_from(len).map_err(|err| format!("frame length overflow: {err}"))?;
+        frame.extend_from_slice(&len64.to_be_bytes());
+    }
+    frame.extend_from_slice(&mask);
+    for (idx, &b) in payload.iter().enumerate() {
+        let m = mask.get(idx % 4).copied().unwrap_or(0);
+        frame.push(b ^ m);
+    }
+    stream
+        .write_all(&frame)
+        .map_err(|err| format!("WebSocket write failed: {err}"))?;
+    stream
+        .flush()
+        .map_err(|err| format!("WebSocket flush failed: {err}"))
+}
+
+fn ws_read_text(stream: &mut TcpStream) -> Result<String, String> {
+    let mut assembled = Vec::new();
+    loop {
+        let mut head = [0_u8; 2];
+        stream
+            .read_exact(&mut head)
+            .map_err(|err| format!("WebSocket read header failed: {err}"))?;
+        let fin = (head[0] & 0x80) != 0;
+        let opcode = head[0] & 0x0f;
+        let masked = (head[1] & 0x80) != 0;
+        let len_code = head[1] & 0x7f;
+
+        let payload_len: usize = match len_code.cmp(&126) {
+            std::cmp::Ordering::Less => usize::from(len_code),
+            std::cmp::Ordering::Equal => {
+                let mut ext = [0_u8; 2];
+                stream
+                    .read_exact(&mut ext)
+                    .map_err(|err| format!("WebSocket read len16 failed: {err}"))?;
+                usize::from(u16::from_be_bytes(ext))
+            }
+            std::cmp::Ordering::Greater => {
+                let mut ext = [0_u8; 8];
+                stream
+                    .read_exact(&mut ext)
+                    .map_err(|err| format!("WebSocket read len64 failed: {err}"))?;
+                usize::try_from(u64::from_be_bytes(ext))
+                    .map_err(|err| format!("WebSocket frame too large: {err}"))?
+            }
+        };
+
+        let mask_key = if masked {
+            let mut k = [0_u8; 4];
+            stream
+                .read_exact(&mut k)
+                .map_err(|err| format!("WebSocket read mask failed: {err}"))?;
+            Some(k)
+        } else {
+            None
+        };
+
+        let mut payload = vec![0_u8; payload_len];
+        stream
+            .read_exact(&mut payload)
+            .map_err(|err| format!("WebSocket read payload failed: {err}"))?;
+        if let Some(k) = mask_key {
+            for (idx, b) in payload.iter_mut().enumerate() {
+                let m = k.get(idx % 4).copied().unwrap_or(0);
+                *b ^= m;
+            }
+        }
+
+        match opcode {
+            0x08 => return Err("VM service closed WebSocket connection".to_owned()),
+            0x09 => {
+                // Respond to Ping with masked Pong and keep reading.
+                ws_send_pong(stream, &payload)?;
+            }
+            0x0a => {
+                // Ignore Pong frames.
+            }
+            0x01 | 0x00 => {
+                assembled.extend_from_slice(&payload);
+                if fin {
+                    return String::from_utf8(assembled)
+                        .map_err(|err| format!("VM service sent non-UTF-8 text frame: {err}"));
+                }
+            }
+            other => {
+                return Err(format!("unexpected WebSocket opcode 0x{other:x}"));
+            }
+        }
+    }
+}
+
+fn ws_send_pong(stream: &mut TcpStream, payload: &[u8]) -> Result<(), String> {
+    let mask = [0x11_u8, 0x22, 0x33, 0x44];
+    let len = payload.len().min(125);
+    let mut frame = Vec::with_capacity(len.saturating_add(6));
+    frame.push(0x8a); // FIN | Pong
+    frame.push(0x80 | u8::try_from(len).unwrap_or(0));
+    frame.extend_from_slice(&mask);
+    for (idx, &b) in payload.iter().take(len).enumerate() {
+        let m = mask.get(idx % 4).copied().unwrap_or(0);
+        frame.push(b ^ m);
+    }
+    stream
+        .write_all(&frame)
+        .map_err(|err| format!("WebSocket pong write failed: {err}"))
+}
+
+/// Runs desktop release and/or profile performance probes and enforces Spec 11 budgets.
+pub fn run_perf(repo_root: &Path, opts: &PerfOptions) -> Result<PerfReport, String> {
+    let platform = TargetPlatform::current();
+    let mut metrics = Vec::new();
+
+    if matches!(opts.mode, PerfMode::All | PerfMode::Release) {
+        metrics.extend(run_release_perf(repo_root, platform, opts)?);
+    }
+    if matches!(opts.mode, PerfMode::All | PerfMode::Profile) {
+        metrics.extend(run_profile_perf(repo_root, platform, opts)?);
+    }
+
+    let failures = metrics
+        .iter()
+        .filter(|m| m.status == MetricStatus::Fail)
+        .count();
+
+    Ok(PerfReport {
+        platform,
+        metrics,
+        failures,
+    })
+}
+
+/// Formats a human-readable summary of `report`.
+pub fn format_perf_report(report: &PerfReport) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "bistre-tool perf ({})", report.platform.as_str());
+    for m in &report.metrics {
+        let tag = match m.status {
+            MetricStatus::Ok => "OK  ",
+            MetricStatus::Over => "OVER",
+            MetricStatus::Fail => "FAIL",
+        };
+        let budget_desc = match (m.budget, m.hard_fail) {
+            (Some(b), Some(hf)) => format!(" [budget {b}{}, hard-fail {hf}{}]", m.unit, m.unit),
+            (Some(b), None) => format!(" [budget {b}{}]", m.unit),
+            (None, Some(hf)) => format!(" [hard-fail {hf}{}]", m.unit),
+            (None, None) => String::new(),
+        };
+        let _ = writeln!(
+            out,
+            "  {tag} [{}] {:<32} {:>6}{}{}",
+            m.mode, m.name, m.value, m.unit, budget_desc
+        );
+    }
+    if report.failures == 0 {
+        let _ = writeln!(out, "perf: PASS");
+    } else {
+        let _ = writeln!(out, "perf: FAIL ({} budget violation(s))", report.failures);
+    }
+    out
+}
+
+struct ScratchCleanup {
+    daemon_path: PathBuf,
+    data_dir: PathBuf,
+    scratch_root: PathBuf,
+}
+
+impl Drop for ScratchCleanup {
+    fn drop(&mut self) {
+        let data_str = self.data_dir.to_string_lossy();
+        let _ = run_program(&self.daemon_path, &["--stop", "--data-dir", &data_str]);
+        let _ = fs::remove_dir_all(&self.scratch_root);
+    }
+}
+
+fn desktop_daemon_path(repo_root: &Path, platform: TargetPlatform) -> PathBuf {
+    match platform {
+        TargetPlatform::Linux => repo_root.join("target/release/bistre-daemon"),
+        TargetPlatform::Windows => repo_root.join("target/release/bistre-daemon.exe"),
+    }
+}
+
+fn desktop_release_app_path(repo_root: &Path, platform: TargetPlatform) -> PathBuf {
+    match platform {
+        TargetPlatform::Linux => {
+            repo_root.join("apps/bistre_app/build/linux/x64/release/bundle/bistre_app")
+        }
+        TargetPlatform::Windows => {
+            repo_root.join("apps/bistre_app/build/windows/x64/runner/Release/bistre_app.exe")
+        }
+    }
+}
+
+fn desktop_profile_app_path(repo_root: &Path, platform: TargetPlatform) -> PathBuf {
+    match platform {
+        TargetPlatform::Linux => {
+            repo_root.join("apps/bistre_app/build/linux/x64/profile/bundle/bistre_app")
+        }
+        TargetPlatform::Windows => {
+            repo_root.join("apps/bistre_app/build/windows/x64/runner/Profile/bistre_app.exe")
+        }
+    }
+}
+
+fn seed_scratch_data(daemon_path: &Path, data_dir: &Path) -> Result<(), String> {
+    fs::create_dir_all(data_dir)
+        .map_err(|err| format!("failed to create data dir {}: {err}", data_dir.display()))?;
+    let count = PERF_SYNTHETIC_CHATS.to_string();
+    let data_str = data_dir.to_string_lossy();
+    let out = run_program(
+        daemon_path,
+        &["--seed-synthetic", &count, "--data-dir", &data_str],
+    )?;
+    if !out.status.success() {
+        return Err(format!(
+            "bistre-daemon --seed-synthetic failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        ));
+    }
+    Ok(())
+}
+
+fn run_release_perf(
+    repo_root: &Path,
+    platform: TargetPlatform,
+    opts: &PerfOptions,
+) -> Result<Vec<PerfMetric>, String> {
+    let daemon_path = desktop_daemon_path(repo_root, platform);
+    let app_path = desktop_release_app_path(repo_root, platform);
+    if !path_is_file(&daemon_path) {
+        return Err(format!(
+            "missing release bistre-daemon binary at {}",
+            daemon_path.display()
+        ));
+    }
+    if !path_is_file(&app_path) {
+        return Err(format!(
+            "missing release desktop app binary at {}",
+            app_path.display()
+        ));
+    }
+
+    let scratch_root = create_scratch_dir("bistre_perf_rel")?;
+    let data_dir = scratch_root.join("data");
+    let _cleanup = ScratchCleanup {
+        daemon_path: daemon_path.clone(),
+        data_dir: data_dir.clone(),
+        scratch_root: scratch_root.clone(),
+    };
+    seed_scratch_data(&daemon_path, &data_dir)?;
+
+    let run_count = opts.runs.max(1);
+    let mut first_frames = Vec::with_capacity(run_count);
+    let mut idle_app_mem: Option<ProcessMemory> = None;
+    let mut idle_daemon_mem: Option<ProcessMemory> = None;
+
+    for run_idx in 0..run_count {
+        let probe_file = scratch_root.join(format!("probe_{run_idx}.txt"));
+        let capture_idle = run_idx == 0;
+        let pass = run_app_pass(
+            &app_path,
+            &data_dir,
+            &probe_file,
+            platform,
+            capture_idle,
+            opts.settle_secs,
+        )?;
+        let ff = pass
+            .first_frame_ms
+            .ok_or_else(|| format!("release run {run_idx} did not emit first_frame_ms"))?;
+        first_frames.push(ff);
+        if capture_idle {
+            idle_app_mem = pass.idle_app_mem;
+            idle_daemon_mem = pass.idle_daemon_mem;
+        }
+    }
+
+    let median_ff = median_u64(&first_frames)
+        .ok_or_else(|| "no cold-start first_frame_ms samples collected".to_owned())?;
+    let mut metrics = vec![evaluate_metric(
+        "desktop_first_frame_ms",
+        "release",
+        median_ff,
+        "ms",
+        Some(DESKTOP_FIRST_FRAME_BUDGET_MS),
+        Some(DESKTOP_FIRST_FRAME_HARD_FAIL_MS),
+    )];
+
+    let (rss_budget, rss_hard_fail) = match platform {
+        TargetPlatform::Linux => (LINUX_IDLE_RSS_BUDGET_MIB, LINUX_IDLE_RSS_HARD_FAIL_MIB),
+        TargetPlatform::Windows => (WINDOWS_IDLE_RSS_BUDGET_MIB, WINDOWS_IDLE_RSS_HARD_FAIL_MIB),
+    };
+    if let Some(app_mem) = idle_app_mem {
+        let mib = app_mem.working_set_bytes / (1024 * 1024);
+        metrics.push(evaluate_metric(
+            "desktop_idle_rss_mib",
+            "release",
+            mib,
+            "MiB",
+            Some(rss_budget),
+            if opts.rss_report_only {
+                None
+            } else {
+                Some(rss_hard_fail)
+            },
+        ));
+    }
+    if let Some(daemon_mem) = idle_daemon_mem {
+        let mib = daemon_mem.working_set_bytes / (1024 * 1024);
+        metrics.push(evaluate_metric(
+            "daemon_idle_rss_mib",
+            "release",
+            mib,
+            "MiB",
+            Some(DAEMON_IDLE_RSS_BUDGET_MIB),
+            if opts.rss_report_only {
+                None
+            } else {
+                Some(DAEMON_IDLE_RSS_HARD_FAIL_MIB)
+            },
+        ));
+    }
+
+    Ok(metrics)
+}
+
+fn run_profile_perf(
+    repo_root: &Path,
+    platform: TargetPlatform,
+    opts: &PerfOptions,
+) -> Result<Vec<PerfMetric>, String> {
+    let daemon_path = desktop_daemon_path(repo_root, platform);
+    let app_path = desktop_profile_app_path(repo_root, platform);
+    if !path_is_file(&daemon_path) {
+        return Err(format!(
+            "missing release bistre-daemon binary at {}",
+            daemon_path.display()
+        ));
+    }
+    if !path_is_file(&app_path) {
+        return Err(format!(
+            "missing profile desktop app binary at {}",
+            app_path.display()
+        ));
+    }
+
+    let scratch_root = create_scratch_dir("bistre_perf_prof")?;
+    let data_dir = scratch_root.join("data");
+    let _cleanup = ScratchCleanup {
+        daemon_path: daemon_path.clone(),
+        data_dir: data_dir.clone(),
+        scratch_root: scratch_root.clone(),
+    };
+    seed_scratch_data(&daemon_path, &data_dir)?;
+
+    let probe_file = scratch_root.join("profile_probe.txt");
+    let data_str = data_dir.to_string_lossy().into_owned();
+    let probe_str = probe_file.to_string_lossy().into_owned();
+    let mut child = spawn_piped(
+        &app_path,
+        &[],
+        &[
+            ("BISTRE_DATA_DIR", &data_str),
+            ("BISTRE_PERF_PROBE", &probe_str),
+        ],
+    )?;
+
+    let rx = spawn_pipe_collectors(&mut child);
+    let deadline = Instant::now() + Duration::from_secs(PROBE_TIMEOUT_SECS);
+    let mut vm_uri: Option<String> = None;
+    let mut first_frame_seen = false;
+    let mut log_tail = String::new();
+
+    while Instant::now() < deadline {
+        drain_lines(&rx, &mut log_tail, &mut vm_uri, &mut first_frame_seen);
+        if !first_frame_seen
+            && let Some(text) = read_string_opt(&probe_file)
+            && parse_probe_kv(&text).contains_key("first_frame_ms")
+        {
+            first_frame_seen = true;
+        }
+        if vm_uri.is_some() && first_frame_seen {
+            break;
+        }
+        sleep_ms(100);
+    }
+
+    let result = if let Some(uri) = vm_uri {
+        if opts.settle_secs > 0 {
+            sleep_ms(opts.settle_secs.saturating_mul(1000));
+        }
+        let iso = query_dart_vm_memory(&uri)?;
+        let owned_mib = iso.owned_bytes() / (1024 * 1024);
+        let heap_mib = iso.heap_usage_bytes / (1024 * 1024);
+        let ext_mib = iso.external_usage_bytes / (1024 * 1024);
+        Ok(vec![
+            evaluate_metric(
+                "dart_vm_idle_heap_mib",
+                "profile",
+                owned_mib,
+                "MiB",
+                Some(DART_VM_IDLE_HEAP_BUDGET_MIB),
+                Some(DART_VM_IDLE_HEAP_HARD_FAIL_MIB),
+            ),
+            evaluate_metric(
+                "dart_vm_heap_usage_mib",
+                "profile",
+                heap_mib,
+                "MiB",
+                None,
+                None,
+            ),
+            evaluate_metric(
+                "dart_vm_external_usage_mib",
+                "profile",
+                ext_mib,
+                "MiB",
+                None,
+                None,
+            ),
+        ])
+    } else {
+        Err(format!(
+            "profile app did not print a Dart VM service URI within {PROBE_TIMEOUT_SECS}s"
+        ))
+    };
+
+    let _ = child.kill();
+    let _ = child.wait();
+    result
+}
+
+struct AppPassResult {
+    first_frame_ms: Option<u64>,
+    idle_app_mem: Option<ProcessMemory>,
+    idle_daemon_mem: Option<ProcessMemory>,
+}
+
+fn run_app_pass(
+    app_path: &Path,
+    data_dir: &Path,
+    probe_file: &Path,
+    platform: TargetPlatform,
+    capture_idle: bool,
+    settle_secs: u64,
+) -> Result<AppPassResult, String> {
+    let data_str = data_dir.to_string_lossy().into_owned();
+    let probe_str = probe_file.to_string_lossy().into_owned();
+    let mut child = spawn_piped(
+        app_path,
+        &[],
+        &[
+            ("BISTRE_DATA_DIR", &data_str),
+            ("BISTRE_PERF_PROBE", &probe_str),
+        ],
+    )?;
+    let pid = child.id();
+    let rx = spawn_pipe_collectors(&mut child);
+    let deadline = Instant::now() + Duration::from_secs(PROBE_TIMEOUT_SECS);
+    let mut combined = String::new();
+    let mut first_frame_ms: Option<u64> = None;
+
+    while Instant::now() < deadline {
+        while let Ok(line) = rx.try_recv() {
+            combined.push_str(&line);
+            combined.push('\n');
+        }
+        if let Some(kv) = parse_probe_kv(&combined).get("first_frame_ms")
+            && let Ok(ms) = kv.parse::<u64>()
+        {
+            first_frame_ms = Some(ms);
+            break;
+        }
+        if let Some(text) = read_string_opt(probe_file)
+            && let Some(kv) = parse_probe_kv(&text).get("first_frame_ms")
+            && let Ok(ms) = kv.parse::<u64>()
+        {
+            first_frame_ms = Some(ms);
+            break;
+        }
+        sleep_ms(100);
+    }
+
+    let mut idle_app_mem = None;
+    let mut idle_daemon_mem = None;
+    if capture_idle && first_frame_ms.is_some() {
+        if settle_secs > 0 {
+            sleep_ms(settle_secs.saturating_mul(1000));
+        }
+        idle_app_mem = capture_process_memory(pid, platform);
+        idle_daemon_mem = capture_daemon_memory(&data_str, platform);
+    }
+
+    let _ = child.kill();
+    let _ = child.wait();
+
+    Ok(AppPassResult {
+        first_frame_ms,
+        idle_app_mem,
+        idle_daemon_mem,
+    })
+}
+
+fn spawn_pipe_collectors(child: &mut std::process::Child) -> mpsc::Receiver<String> {
+    let (tx, rx) = mpsc::channel();
+    if let Some(stdout) = child.stdout.take() {
+        let tx_out = tx.clone();
+        let _ = thread::spawn(move || {
+            let reader = BufReader::new(stdout);
+            for line in reader.lines().map_while(|l| match l {
+                Ok(s) => Some(s),
+                Err(_) => None,
+            }) {
+                if tx_out.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+    }
+    if let Some(stderr) = child.stderr.take() {
+        let _ = thread::spawn(move || {
+            let reader = BufReader::new(stderr);
+            for line in reader.lines().map_while(|l| match l {
+                Ok(s) => Some(s),
+                Err(_) => None,
+            }) {
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+    }
+    rx
+}
+
+fn drain_lines(
+    rx: &mpsc::Receiver<String>,
+    buf: &mut String,
+    vm_uri: &mut Option<String>,
+    first_frame_seen: &mut bool,
+) {
+    while let Ok(line) = rx.try_recv() {
+        if vm_uri.is_none()
+            && let Some(found) = parse_vm_service_uri(&line)
+        {
+            *vm_uri = Some(found);
+        }
+        if !*first_frame_seen && parse_probe_kv(&line).contains_key("first_frame_ms") {
+            *first_frame_seen = true;
+        }
+        buf.push_str(&line);
+        buf.push('\n');
+    }
+}
+
+fn capture_process_memory(pid: u32, platform: TargetPlatform) -> Option<ProcessMemory> {
+    match platform {
+        TargetPlatform::Linux => {
+            let status_path = PathBuf::from(format!("/proc/{pid}/status"));
+            let text = read_string_opt(&status_path)?;
+            parse_linux_proc_status(&text)
+        }
+        TargetPlatform::Windows => {
+            let cmd = format!(
+                "Get-CimInstance Win32_Process -Filter \"ProcessId={pid}\" | \
+                 Select-Object -First 1 WorkingSetSize,PrivatePageCount,PageFileUsage,ThreadCount | \
+                 ConvertTo-Json -Compress"
+            );
+            let out = run_powershell(&cmd)?;
+            parse_windows_cim_memory_json(&out)
+        }
+    }
+}
+
+fn capture_daemon_memory(data_dir: &str, platform: TargetPlatform) -> Option<ProcessMemory> {
+    let needle = data_dir.to_ascii_lowercase().replace('\\', "/");
+    match platform {
+        TargetPlatform::Linux => {
+            let Ok(entries) = fs::read_dir("/proc") else {
+                return None;
+            };
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                let name_str = name.to_string_lossy();
+                if !name_str.bytes().all(|b| b.is_ascii_digit()) {
+                    continue;
+                }
+                let Ok(cmdline_bytes) = fs::read(entry.path().join("cmdline")) else {
+                    continue;
+                };
+                let cmdline = String::from_utf8_lossy(&cmdline_bytes)
+                    .replace('\0', " ")
+                    .to_ascii_lowercase()
+                    .replace('\\', "/");
+                if !cmdline.contains("bistre-daemon") || !cmdline.contains(&needle) {
+                    continue;
+                }
+                if let Some(status) = read_string_opt(&entry.path().join("status")) {
+                    return parse_linux_proc_status(&status);
+                }
+            }
+            None
+        }
+        TargetPlatform::Windows => {
+            let escaped = data_dir.replace('/', "\\").replace('\'', "''");
+            let cmd = format!(
+                "Get-CimInstance Win32_Process -Filter \"Name='bistre-daemon.exe'\" | \
+                 Where-Object {{ $_.CommandLine -like '*{escaped}*' }} | \
+                 Select-Object -First 1 WorkingSetSize,PrivatePageCount,PageFileUsage,ThreadCount | \
+                 ConvertTo-Json -Compress"
+            );
+            let out = run_powershell(&cmd)?;
+            parse_windows_cim_memory_json(&out)
+        }
+    }
+}
+
+fn run_powershell(script: &str) -> Option<String> {
+    let cwd = Path::new(".");
+    for shell in ["pwsh", "powershell.exe"] {
+        if let Ok(out) = run_cmd(shell, &["-NoLogo", "-NoProfile", "-Command", script], cwd)
+            && out.status.success()
+        {
+            return Some(String::from_utf8_lossy(&out.stdout).into_owned());
+        }
+    }
+    None
+}
+
+fn parse_first_u64(s: &str) -> Option<u64> {
+    let token = s.split_whitespace().next()?;
+    match token.parse::<u64>() {
+        Ok(n) => Some(n),
+        Err(_) => None,
+    }
+}

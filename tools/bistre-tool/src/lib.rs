@@ -6,9 +6,12 @@
 
 mod attr_checks;
 mod checks;
+pub mod doc_checks;
 pub mod elf;
 pub mod i18n;
 pub mod io_util;
+pub mod perf;
+pub mod size_check;
 pub mod text_checks;
 pub mod version;
 mod visitor;
@@ -103,7 +106,9 @@ pub fn run_check(repo_root: &Path, staged: bool, with_fmt: bool) -> Result<Vec<F
 
     if !staged {
         text_checks::check_version_sync(repo_root, &mut findings);
-        text_checks::check_doc_links(repo_root, &mut findings);
+        doc_checks::check_doc_links(repo_root, &mut findings);
+        doc_checks::check_doc_refs(repo_root, &mut findings);
+        check_flutter_test_shards(repo_root, &mut findings);
         findings.extend(i18n::check_i18n(repo_root));
     }
 
@@ -335,4 +340,103 @@ fn normalize_rel_path(raw: &str) -> String {
 
 pub(crate) fn is_integration_test_path(rel: &str) -> bool {
     rel.contains("/tests/") || rel.starts_with("tests/")
+}
+
+/// Verifies every Flutter `*_test.dart` file under `apps/bistre_app/test/` (outside `shards/`,
+/// `gallery_test.dart`, and `ffi_roundtrip_test.dart`) is registered in at least one
+/// `apps/bistre_app/test/shards/shard_*_test.dart` file.
+pub fn check_flutter_test_shards(repo_root: &Path, findings: &mut Vec<Finding>) {
+    let test_root = repo_root.join("apps/bistre_app/test");
+    if !io_util::path_is_dir(&test_root) {
+        return;
+    }
+
+    let mut test_files = Vec::new();
+    collect_flutter_test_files(&test_root, &test_root, &mut test_files);
+    test_files.sort();
+
+    let shard_sources = read_flutter_shard_sources(&test_root.join("shards"));
+
+    for rel in test_files {
+        if is_excluded_flutter_test(&rel) {
+            continue;
+        }
+        if !is_registered_in_shards(&rel, &shard_sources) {
+            let repo_rel = format!("apps/bistre_app/test/{rel}");
+            findings.push(Finding::error(
+                &repo_rel,
+                1,
+                "flutter-test-shard-registration",
+                format!(
+                    "Flutter test file `{repo_rel}` is not registered in any shard under `apps/bistre_app/test/shards/`."
+                ),
+                "Import this suite and add a ShardSuite entry in one of `apps/bistre_app/test/shards/shard_*_test.dart`.",
+            ));
+        }
+    }
+}
+
+fn collect_flutter_test_files(root: &Path, dir: &Path, out: &mut Vec<String>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if entry.file_type().is_ok_and(|t| t.is_dir()) {
+            collect_flutter_test_files(root, &path, out);
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if !name.ends_with("_test.dart") {
+            continue;
+        }
+        if let Ok(rel) = path.strip_prefix(root) {
+            out.push(normalize_posix_rel(&rel.to_string_lossy()));
+        }
+    }
+}
+
+fn read_flutter_shard_sources(shards_dir: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(shards_dir) else {
+        return Vec::new();
+    };
+    let mut sources = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if name.starts_with("shard_")
+            && name.ends_with("_test.dart")
+            && let Some(text) = read_string_opt(&path)
+        {
+            sources.push(text.replace('\\', "/"));
+        }
+    }
+    sources
+}
+
+fn normalize_posix_rel(raw: &str) -> String {
+    normalize_rel_path(&raw.replace('\\', "/"))
+}
+
+fn is_excluded_flutter_test(test_rel: &str) -> bool {
+    test_rel.starts_with("shards/")
+        || test_rel == "gallery_test.dart"
+        || test_rel == "ffi_roundtrip_test.dart"
+}
+
+fn is_registered_in_shards(test_rel: &str, shard_sources: &[String]) -> bool {
+    let normalized = normalize_posix_rel(test_rel);
+    let patterns = [
+        format!("'{normalized}'"),
+        format!("\"{normalized}\""),
+        format!("'../{normalized}'"),
+        format!("\"../{normalized}\""),
+    ];
+    shard_sources
+        .iter()
+        .any(|src| patterns.iter().any(|pat| src.contains(pat.as_str())))
 }

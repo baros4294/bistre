@@ -432,5 +432,25 @@ void main() {
     },
   );
 
+  testWidgets(
+    'legacy persisted assistant sidebarTab falls back to chat and sidebar shows two tabs',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      gw.kvMeta['settings.ui_prefs'] = '{"sidebarTab":"assistant"}';
+      await withShell(t, gw: gw, (s) async {
+        expect(SidebarTab.values, <SidebarTab>[
+          SidebarTab.chat,
+          SidebarTab.pinned,
+        ]);
+        expect(s.controller.sidebarTab, SidebarTab.chat);
+        expect(SidebarTab.fromStorage('assistant'), SidebarTab.chat);
+        expect(SidebarTab.fromStorage('pinned'), SidebarTab.pinned);
+        expect(find.byType(FolioSidebar), findsOneWidget);
+        expect(_txt(s.t(L10nKey.sidebarTabChat)), findsOne);
+        expect(_txt(s.t(L10nKey.sidebarTabPinned)), findsOne);
+      });
+    },
+  );
+
   registerSidebarRowOverflowTests();
 }

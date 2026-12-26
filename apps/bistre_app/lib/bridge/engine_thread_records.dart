@@ -1,4 +1,5 @@
 import 'engine_settings_record.dart';
+import 'engine_todo_context_records.dart';
 import 'engine_usage.dart';
 
 class EngineThread {
@@ -128,6 +129,7 @@ class EngineNode {
     this.providerMetaJson,
     required this.createdAtMs,
     this.attachments = const [],
+    this.contextChips = const [],
     this.interrupted = false,
     this.truncated = false,
   });
@@ -136,6 +138,7 @@ class EngineNode {
   final String? parentId, providerMetaJson;
   final int createdAtMs;
   final List<EngineNodeAttachment> attachments;
+  final List<EngineContextChip> contextChips;
   final bool interrupted, truncated;
 
   bool get isIncomplete => interrupted || truncated;
@@ -161,6 +164,10 @@ class EngineNode {
       attachments = jsonMapList(
         m['attachments'],
         EngineNodeAttachment.fromJson,
+      ),
+      contextChips = jsonMapList(
+        m['context_chips'],
+        EngineContextChip.fromJson,
       ),
       interrupted = jsonBool(m, 'interrupted'),
       truncated = jsonBool(m, 'truncated');

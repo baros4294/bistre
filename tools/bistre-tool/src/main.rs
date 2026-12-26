@@ -7,6 +7,8 @@
 //! - `bistre-tool verify-elf <path>`
 //! - `bistre-tool version [show | bump <major|minor|patch|X.Y.Z[-pre]>]`
 //! - `bistre-tool ffi-isolation`
+//! - `bistre-tool perf [--mode all|release|profile] [--runs N] [--settle-secs N] [--rss-report-only] [--json]`
+//! - `bistre-tool size-check [--platform linux|windows] [--json]`
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -14,6 +16,8 @@ use std::process::ExitCode;
 
 use bistre_tool::elf::verify_elf_path;
 use bistre_tool::i18n::{check_i18n, gen_i18n};
+use bistre_tool::perf::{PerfMode, PerfOptions, format_perf_report, run_perf};
+use bistre_tool::size_check::{TargetPlatform, format_size_report, run_size_check};
 use bistre_tool::text_checks::check_ffi_isolation;
 use bistre_tool::version::{read_app_version, write_app_version};
 use bistre_tool::{Finding, run_check};
@@ -93,10 +97,105 @@ fn dispatch() -> Result<usize, String> {
             writeln!(out, "ffi-isolation: OK").map_err(|e| format!("stdout write failed: {e}"))?;
             Ok(0)
         }
+        "perf" => handle_perf(&root, rest),
+        "size-check" => handle_size_check(&root, rest),
         other => Err(format!(
             "unknown subcommand `{other}` (run `bistre-tool --help`)"
         )),
     }
+}
+
+fn handle_perf(root: &Path, args: &[String]) -> Result<usize, String> {
+    let mut opts = PerfOptions::default();
+    let mut json = false;
+    let mut idx = 0_usize;
+    while let Some(arg) = args.get(idx).map(String::as_str) {
+        match arg {
+            "--json" => json = true,
+            "--rss-report-only" => opts.rss_report_only = true,
+            "--release-only" => opts.mode = PerfMode::Release,
+            "--profile-only" => opts.mode = PerfMode::Profile,
+            "--mode" => {
+                idx += 1;
+                let val = args.get(idx).ok_or_else(|| {
+                    "option `--mode` requires a value (all|release|profile)".to_owned()
+                })?;
+                opts.mode = PerfMode::parse(val)?;
+            }
+            "--runs" => {
+                idx += 1;
+                let val = args
+                    .get(idx)
+                    .ok_or_else(|| "option `--runs` requires a positive integer".to_owned())?;
+                let runs = val
+                    .parse::<usize>()
+                    .map_err(|err| format!("invalid `--runs` value `{val}`: {err}"))?;
+                if runs == 0 {
+                    return Err("option `--runs` must be >= 1".to_owned());
+                }
+                opts.runs = runs;
+            }
+            "--settle-secs" => {
+                idx += 1;
+                let val = args.get(idx).ok_or_else(|| {
+                    "option `--settle-secs` requires a non-negative integer".to_owned()
+                })?;
+                opts.settle_secs = val
+                    .parse::<u64>()
+                    .map_err(|err| format!("invalid `--settle-secs` value `{val}`: {err}"))?;
+            }
+            other => {
+                return Err(format!("unknown perf option `{other}`"));
+            }
+        }
+        idx += 1;
+    }
+
+    let report = run_perf(root, &opts)?;
+    let mut out = io::stdout().lock();
+    if json {
+        let encoded = serde_json::to_string_pretty(&report)
+            .map_err(|e| format!("json encode failed: {e}"))?;
+        writeln!(out, "{encoded}").map_err(|e| format!("stdout write failed: {e}"))?;
+    } else {
+        write!(out, "{}", format_perf_report(&report))
+            .map_err(|e| format!("stdout write failed: {e}"))?;
+    }
+    Ok(report.failures)
+}
+
+fn handle_size_check(root: &Path, args: &[String]) -> Result<usize, String> {
+    let mut platform = TargetPlatform::current();
+    let mut json = false;
+    let mut idx = 0_usize;
+    while let Some(arg) = args.get(idx).map(String::as_str) {
+        match arg {
+            "--json" => json = true,
+            "--platform" => {
+                idx += 1;
+                let val = args.get(idx).ok_or_else(|| {
+                    "option `--platform` requires a value (linux|windows)".to_owned()
+                })?;
+                platform = TargetPlatform::parse(val)?;
+            }
+            other => {
+                return Err(format!("unknown size-check option `{other}`"));
+            }
+        }
+        idx += 1;
+    }
+
+    let report = run_size_check(root, platform)?;
+    let mut out = io::stdout().lock();
+    if json {
+        let encoded = serde_json::to_string_pretty(&report)
+            .map_err(|e| format!("json encode failed: {e}"))?;
+        writeln!(out, "{encoded}").map_err(|e| format!("stdout write failed: {e}"))?;
+    } else {
+        write!(out, "{}", format_size_report(&report))
+            .map_err(|e| format!("stdout write failed: {e}"))?;
+    }
+    Ok(report.failures)
 }
 
 fn handle_version(root: &Path, args: &[String]) -> Result<usize, String> {
@@ -162,7 +261,9 @@ fn print_usage() -> Result<(), String> {
            i18n-gen                                 Regenerate l10n Dart keys and compact assets\n\
            verify-elf <path>                        Verify Android 15+ 16 KiB ELF PT_LOAD alignment\n\
            version [show | bump <part>]             Show or bump unified app version\n\
-           ffi-isolation                            Verify bistre-ffi does not pull heavy crates"
+           ffi-isolation                            Verify bistre-ffi does not pull heavy crates\n\
+           perf [--mode all|release|profile] [...]  Measure desktop cold-start, idle RSS, and Dart heap\n\
+           size-check [--platform linux|windows]    Verify desktop binary and release bundle sizes"
     )
     .map_err(|e| format!("stdout write failed: {e}"))
 }

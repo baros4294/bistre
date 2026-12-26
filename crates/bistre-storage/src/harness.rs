@@ -20,7 +20,7 @@ use crate::{StorageHandle, now_unix_ms, thread_repo::exec_cached};
 pub(crate) const MAX_RETAINED_EVENT_LOG_ROWS: i64 = 4096;
 
 pub(crate) const AGENT_RUN_SELECT: &str = "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps, unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms, partial_text_buffer, partial_thinking_buffer, cost_micros, error_key, created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner, held_by, stop_reason, base_commit_sha, conflict_diff, profile_name FROM agent_runs";
-pub(crate) const ACTIVE_RUN_STATUS_SQL: &str = "status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')";
+pub(crate) const ACTIVE_RUN_STATUS_SQL: &str = "status IN ('running', 'waiting_approval', 'waiting_for_tasks', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')";
 
 pub use bistre_protocol::storage_dto::{
     AgentRunUpdate, CreateAgentRunParams, MAX_INLINE_STEP_OUTPUT_BYTES, spill_step_output,

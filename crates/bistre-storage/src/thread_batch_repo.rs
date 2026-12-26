@@ -41,6 +41,8 @@ pub(crate) fn delete_thread_rows_in_tx(
     for sql in [
         "DELETE FROM engine_events_log WHERE thread_id = ?1",
         "DELETE FROM memory_entries WHERE scope = 'thread' AND scope_id = ?1",
+        "DELETE FROM dag_refs WHERE thread_id = ?1",
+        "DELETE FROM dag_edges WHERE thread_id = ?1",
     ] {
         exec_cached(tx, sql, [thread_id])?;
     }

@@ -306,3 +306,115 @@ fn persist_branch_fold_roundtrip_unfolds_losslessly() -> TestResult {
     assert!(storage.get_dag_ref(&thread.id, "folded")?.is_none());
     Ok(())
 }
+
+#[test]
+fn walk_dag_branch_matches_in_memory_linear_branch_with_siblings() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("dag_walk.sqlite"))?;
+    let thread = storage.create_thread(None, "Walk", ThreadMode::Act, None, None)?;
+    let root = DagNode::new(
+        thread.id.clone(),
+        vec![],
+        msg_payload(NodeRole::User, "r"),
+        1,
+    )?;
+    storage.put_dag_node(root.clone())?;
+
+    let mut target_head = root.id.clone();
+    for i in 0..8_i64 {
+        let node = DagNode::new(
+            thread.id.clone(),
+            vec![target_head],
+            msg_payload(NodeRole::Assistant, &format!("main-{i}")),
+            10 + i,
+        )?;
+        target_head = node.id.clone();
+        storage.put_dag_node(node)?;
+    }
+    // Add unrelated sibling branches off root that walk_dag_branch must ignore.
+    let mut side_head = root.id.clone();
+    for i in 0..20_i64 {
+        let node = DagNode::new(
+            thread.id.clone(),
+            vec![side_head],
+            msg_payload(NodeRole::Assistant, &format!("side-{i}")),
+            100 + i,
+        )?;
+        side_head = node.id.clone();
+        storage.put_dag_node(node)?;
+    }
+    let fold = DagNode::new(
+        thread.id.clone(),
+        vec![target_head, side_head],
+        NodePayload::BranchFold {
+            summary: "folded side".to_owned(),
+            folded_branch_head: root.id.clone(),
+            folded_count: 20,
+        },
+        200,
+    )?;
+    storage.put_dag_node(fold.clone())?;
+
+    let walked = storage.walk_dag_branch(&thread.id, &fold.id)?;
+    let expected: Vec<DagNode> = storage
+        .load_thread_dag(&thread.id)?
+        .linear_branch(&fold.id)?
+        .into_iter()
+        .cloned()
+        .collect();
+    assert_eq!(walked, expected);
+    assert_eq!(walked.len(), 10);
+    assert_eq!(walked.last().map(|n| n.parents.len()), Some(2));
+
+    let missing = NodeId::parse(&"f".repeat(64))?;
+    assert_eq!(
+        storage
+            .walk_dag_branch(&thread.id, &missing)
+            .err()
+            .map(|e| e.key),
+        Some(DiagnosticKey::StorageNotFound)
+    );
+    Ok(())
+}
+
+#[test]
+fn tampered_branch_fold_hash_fails_load_closed() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("tampered_fold.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    let thread = storage.create_thread(None, "Tamper", ThreadMode::Act, None, None)?;
+    let u = storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "hello".to_owned(),
+        None,
+    )?;
+    let head = NodeId::parse(&u.id)?;
+    let fold = DagNode::new(
+        thread.id.clone(),
+        vec![head.clone()],
+        NodePayload::BranchFold {
+            summary: "[Folded 1 nodes]".to_owned(),
+            folded_branch_head: head,
+            folded_count: 1,
+        },
+        10,
+    )?;
+    let fold_id = fold.id.as_str().to_owned();
+    storage.persist_branch_fold(&fold, &[], Some("folded"))?;
+
+    let conn = rusqlite::Connection::open(&db_path)?;
+    conn.execute(
+        "UPDATE nodes SET payload_json = replace(payload_json, '[Folded', '[Tampered') WHERE id = ?1",
+        [&fold_id],
+    )?;
+
+    let err = storage
+        .load_thread_dag(&thread.id)
+        .err()
+        .ok_or("expected fail-closed hash mismatch")?;
+    assert_eq!(err.key, DiagnosticKey::InvalidInput);
+    assert_eq!(err.detail_code.as_deref(), Some("dag_node_id_mismatch"));
+    Ok(())
+}

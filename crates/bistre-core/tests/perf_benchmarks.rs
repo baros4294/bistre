@@ -634,15 +634,6 @@ fn seed_2000_node_attachment_thread(
         .ok_or("missing seeded thread")?
         .id
         .clone();
-    let big_text = "extracted document text ".repeat(10_922);
-    for idx in 0..3_usize {
-        storage.seed_legacy_attachment_for_test(
-            &tid,
-            &format!("{:016x}", idx + 100),
-            &format!("attachments/{:016x}.pdf", idx + 100),
-            &big_text,
-        )?;
-    }
     let all_nodes = storage.list_nodes(&tid)?;
     Ok((tid, all_nodes))
 }
@@ -652,7 +643,7 @@ fn measure_projection_bytes(
     tid: &str,
     target_id: &str,
     all_nodes: &[NodeRecord],
-) -> Result<[usize; 5], Box<dyn std::error::Error>> {
+) -> Result<[usize; 3], Box<dyn std::error::Error>> {
     let base_node_bytes: usize = all_nodes
         .iter()
         .map(|r| r.content.len() + r.provider_meta_json.as_deref().map_or(0, str::len))
@@ -662,24 +653,12 @@ fn measure_projection_bytes(
         .ok_or("missing get_node")?;
     let opt_node_bytes =
         single.content.len() + single.provider_meta_json.as_deref().map_or(0, str::len);
-    let (_, base_att_bytes) = storage.read_legacy_attachments_bytes_for_test(tid)?;
-    let opt_att_bytes: usize = storage
-        .list_attachment_refs(tid)?
-        .iter()
-        .map(|a| a.sha256.len() + a.storage_rel_path.len())
-        .sum();
     let opt_meta_bytes: usize = storage
         .list_thread_attachment_meta_jsons(tid)?
         .iter()
         .map(String::len)
         .sum();
-    Ok([
-        base_node_bytes,
-        opt_node_bytes,
-        base_att_bytes,
-        opt_att_bytes,
-        opt_meta_bytes,
-    ])
+    Ok([base_node_bytes, opt_node_bytes, opt_meta_bytes])
 }
 
 #[test]
@@ -700,16 +679,12 @@ fn bench_targeted_node_lookup_projections() -> TestResult {
         .map(|n| n.id.clone())
         .collect();
     let mask_refs: Vec<&str> = mask_ids.iter().map(String::as_str).collect();
-    let [base_node_b, opt_node_b, base_att_b, opt_att_b, opt_meta_b] =
+    let [base_node_b, opt_node_b, opt_meta_b] =
         measure_projection_bytes(&storage, &tid, &target_id, &all_nodes)?;
 
     let n = iters(30, 5);
     let (mut base_node_us, mut opt_node_us) = (Vec::with_capacity(n), Vec::with_capacity(n));
-    let (mut opt_roles_us, mut base_att_us, mut opt_att_us) = (
-        Vec::with_capacity(n),
-        Vec::with_capacity(n),
-        Vec::with_capacity(n),
-    );
+    let mut opt_roles_us = Vec::with_capacity(n);
     let (mut opt_meta_us, mut opt_live_us) = (Vec::with_capacity(n), Vec::with_capacity(n));
 
     for _ in 0..n {
@@ -725,12 +700,6 @@ fn bench_targeted_node_lookup_projections() -> TestResult {
             mask_refs.len()
         );
         opt_roles_us.push(t2.elapsed().as_micros());
-        let t3 = Instant::now();
-        assert_eq!(storage.read_legacy_attachments_bytes_for_test(&tid)?.0, 3);
-        base_att_us.push(t3.elapsed().as_micros());
-        let t4 = Instant::now();
-        assert_eq!(storage.list_attachment_refs(&tid)?.len(), 3);
-        opt_att_us.push(t4.elapsed().as_micros());
         let t5 = Instant::now();
         assert_eq!(storage.list_thread_attachment_meta_jsons(&tid)?.len(), 3);
         opt_meta_us.push(t5.elapsed().as_micros());
@@ -748,18 +717,15 @@ fn bench_targeted_node_lookup_projections() -> TestResult {
     report_ms("baseline_list_nodes_2000", &base_node_us);
     report_ms("targeted_get_node_2000", &opt_node_us);
     report_ms("targeted_get_node_roles_16_of_2000", &opt_roles_us);
-    report_ms("baseline_full_attachments_sql_3x256k", &base_att_us);
-    report_ms("targeted_list_attachment_refs_3", &opt_att_us);
     report_ms(
         "targeted_list_thread_attachment_meta_jsons_2000",
         &opt_meta_us,
     );
     report_ms("targeted_collect_live_attachment_refs_2000", &opt_live_us);
     emit_line(&format!(
-        "[PERF_BENCH] bytes_read: list_nodes={base_node_b}B get_node={opt_node_b}B full_attachments_sql={base_att_b}B list_attachment_refs={opt_att_b}B thread_att_meta={opt_meta_b}B"
+        "[PERF_BENCH] bytes_read: list_nodes={base_node_b}B get_node={opt_node_b}B thread_att_meta={opt_meta_b}B"
     ));
     assert!(opt_node_b * 100 < base_node_b);
-    assert!(opt_att_b * 100 < base_att_b);
     assert!(opt_meta_b * 100 < base_node_b);
     Ok(())
 }
@@ -800,5 +766,269 @@ fn bench_cold_start_shutdown_10k_nodes() -> TestResult {
     }
     report_ms("cold_start_clean_shutdown_10k_nodes_1k_logs", &open_us);
     assert_eq!(open_us.len(), n_open);
+    Ok(())
+}
+
+struct ScalingFixture {
+    tid: String,
+    head_id: String,
+    dag_head: NodeId,
+}
+
+fn seed_scaling_thread(
+    storage: &StorageHandle,
+    size: usize,
+    tag: &str,
+) -> Result<ScalingFixture, Box<dyn std::error::Error>> {
+    let pad = "p".repeat(1_024);
+    let mut nodes = Vec::with_capacity(size);
+    let mut prev: Option<String> = None;
+    for i in 0..size {
+        let oid = format!("{tag}-n-{i:04}");
+        nodes.push(ImportedNodeInput {
+            old_id: oid.clone(),
+            parent_old_id: prev,
+            role: if i % 2 == 0 {
+                NodeRole::User
+            } else {
+                NodeRole::Assistant
+            },
+            content: format!("Scale {tag} turn {i}: {pad}"),
+            provider_meta_json: None,
+        });
+        prev = Some(oid);
+    }
+    storage.import_threads_atomic(vec![ImportedThreadInput {
+        title: format!("Scale {size}"),
+        mode: ThreadMode::Act,
+        topic: "general".to_owned(),
+        is_pinned: false,
+        active_head_old_id: prev,
+        nodes,
+    }])?;
+    let tid = storage
+        .list_threads(None)?
+        .into_iter()
+        .find(|t| t.title == format!("Scale {size}"))
+        .ok_or("missing scaling thread")?
+        .id;
+    let all = storage.list_nodes(&tid)?;
+    let head_id = all.last().ok_or("missing head")?.id.clone();
+    let pinned: Vec<String> = all
+        .iter()
+        .step_by((size / 64).max(1))
+        .take(64)
+        .map(|n| n.id.clone())
+        .collect();
+    storage.set_kv_meta(
+        format!("thread_pinned_nodes:{tid}"),
+        serde_json::to_string(&pinned)?,
+    )?;
+
+    let root = DagNode::new(
+        tid.clone(),
+        Vec::new(),
+        NodePayload::Message {
+            role: NodeRole::User,
+            content: format!("dag-root-{tag}"),
+            provider_meta_json: None,
+            sub_run_id: None,
+            legacy_node_id: None,
+        },
+        1,
+    )?;
+    storage.put_dag_node(root.clone())?;
+    let mut dag_head = root.id.clone();
+    for i in 1..16_i64 {
+        let n = DagNode::new(
+            tid.clone(),
+            vec![dag_head],
+            NodePayload::Message {
+                role: NodeRole::Assistant,
+                content: format!("target-{tag}-{i}"),
+                provider_meta_json: None,
+                sub_run_id: None,
+                legacy_node_id: None,
+            },
+            10 + i,
+        )?;
+        dag_head = n.id.clone();
+        storage.put_dag_node(n)?;
+    }
+    let mut noise_head = root.id;
+    for i in 0..size {
+        let n = DagNode::new(
+            tid.clone(),
+            vec![noise_head],
+            NodePayload::Message {
+                role: NodeRole::Assistant,
+                content: format!("noise-{tag}-{i}: {pad}"),
+                provider_meta_json: None,
+                sub_run_id: None,
+                legacy_node_id: None,
+            },
+            1_000 + i64::try_from(i).unwrap_or(0),
+        )?;
+        noise_head = n.id.clone();
+        storage.put_dag_node(n)?;
+    }
+    Ok(ScalingFixture {
+        tid,
+        head_id,
+        dag_head,
+    })
+}
+
+async fn measure_scaling_tier(
+    engine: &InProcessEngine,
+    fix: &ScalingFixture,
+    size: usize,
+    n: usize,
+) -> Result<[f64; 4], Box<dyn std::error::Error>> {
+    let storage = engine.storage();
+    let (mut proj_us, mut todo_us, mut pin_us, mut dag_us) = (
+        Vec::with_capacity(n),
+        Vec::with_capacity(n),
+        Vec::with_capacity(n),
+        Vec::with_capacity(n),
+    );
+    for _ in 0..n {
+        let req = bistre_protocol::RenderProjectionRequest {
+            thread_id: fix.tid.clone(),
+            selected_children: std::collections::BTreeMap::new(),
+            show_thinking_cards: true,
+            show_tool_cards: true,
+            is_streaming: false,
+            streaming_text: None,
+            streaming_thinking: None,
+            before_node_id: None,
+            limit: Some(60),
+        };
+        let t0 = Instant::now();
+        let proj = engine.get_thread_render_projection(req).await?;
+        proj_us.push(t0.elapsed().as_micros());
+        assert!(proj.has_earlier && proj.rows.len() <= 60);
+
+        let t1 = Instant::now();
+        let todos = storage.list_todos_for_branch(&fix.tid, Some(&fix.head_id))?;
+        todo_us.push(t1.elapsed().as_micros());
+        assert_eq!(todos, Vec::new());
+
+        let t2 = Instant::now();
+        let pins = storage.list_pinned_nodes(&fix.tid)?;
+        pin_us.push(t2.elapsed().as_micros());
+        assert_eq!(pins.len(), 64);
+
+        let t3 = Instant::now();
+        let branch = storage.walk_dag_branch(&fix.tid, &fix.dag_head)?;
+        dag_us.push(t3.elapsed().as_micros());
+        assert_eq!(branch.len(), 16);
+    }
+    report_ms(&format!("render_projection_window_60_of_{size}"), &proj_us);
+    report_ms(&format!("list_todos_for_branch_empty_{size}"), &todo_us);
+    report_ms(&format!("list_pinned_nodes_64_of_{size}"), &pin_us);
+    report_ms(&format!("walk_dag_branch_16_of_{size}"), &dag_us);
+    Ok([
+        percentile_us(&proj_us, 50),
+        percentile_us(&todo_us, 50),
+        percentile_us(&pin_us, 50),
+        percentile_us(&dag_us, 50),
+    ])
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "benchmark; run explicitly with --ignored"]
+async fn bench_projection_todo_pin_dag_scaling() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let engine = InProcessEngine::open(dir.path(), None)?;
+    let n = iters(25, 5);
+    let mut tiers = Vec::with_capacity(3);
+    for size in [250_usize, 500, 1_000] {
+        let fix = seed_scaling_thread(&engine.storage(), size, &format!("s{size}"))?;
+        tiers.push(measure_scaling_tier(&engine, &fix, size, n).await?);
+    }
+    let [
+        [base_proj, base_todo, base_pin, base_dag],
+        _,
+        [quad_proj, quad_todo, quad_pin, quad_dag],
+    ] = tiers.as_slice()
+    else {
+        return Err("expected 3 scaling tiers".into());
+    };
+    let proj_ratio = *quad_proj / base_proj.max(0.1);
+    let todo_ratio = *quad_todo / base_todo.max(0.05);
+    let pin_ratio = *quad_pin / base_pin.max(0.05);
+    let dag_ratio = *quad_dag / base_dag.max(0.05);
+    emit_line(&format!(
+        "[PERF_BENCH] scaling_4n_vs_n: proj={proj_ratio:.2}x todo={todo_ratio:.2}x pin={pin_ratio:.2}x dag={dag_ratio:.2}x"
+    ));
+    assert!(
+        proj_ratio <= 2.5 || *quad_proj <= *base_proj + 1.0,
+        "proj_ratio={proj_ratio:.2}x"
+    );
+    assert!(
+        todo_ratio <= 2.5 || *quad_todo <= *base_todo + 0.5,
+        "todo_ratio={todo_ratio:.2}x"
+    );
+    assert!(
+        pin_ratio <= 2.5 || *quad_pin <= *base_pin + 0.5,
+        "pin_ratio={pin_ratio:.2}x"
+    );
+    assert!(
+        dag_ratio <= 2.5 || *quad_dag <= *base_dag + 0.5,
+        "dag_ratio={dag_ratio:.2}x"
+    );
+    Ok(())
+}
+
+fn measure_clean_cold_start_p50_us(
+    node_count: usize,
+    runs: usize,
+) -> Result<u128, Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let db_path = dir.path().join(format!("cold_start_{node_count}.sqlite"));
+    let per_thread = 100_usize;
+    let thread_count = node_count / per_thread;
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        let mut batch = Vec::with_capacity(thread_count);
+        for t in 0..thread_count {
+            batch.push(build_imported_thread(
+                &format!("Scale {node_count}-{t}"),
+                per_thread,
+                &format!("s{node_count}_{t}"),
+            ));
+        }
+        storage.import_threads_atomic(batch)?;
+        let _stats = storage.shutdown()?;
+    }
+    let mut samples = Vec::with_capacity(runs);
+    for _ in 0..runs {
+        let t0 = Instant::now();
+        let storage = StorageHandle::open(&db_path)?;
+        samples.push(t0.elapsed().as_micros());
+        assert!(storage.boot_integrity_skipped());
+        assert_eq!(storage.health()?.node_count, u64::try_from(node_count)?);
+        let _stats = storage.shutdown()?;
+    }
+    samples.sort_unstable();
+    Ok(samples.get(samples.len() / 2).copied().unwrap_or(0))
+}
+
+#[test]
+fn cold_start_clean_shutdown_scaling_ratchet() -> TestResult {
+    let base_nodes = if cfg!(debug_assertions) { 500 } else { 2_000 };
+    let runs = iters(7, 5);
+    let small_us = measure_clean_cold_start_p50_us(base_nodes, runs)?;
+    let medium_us = measure_clean_cold_start_p50_us(base_nodes * 2, runs)?;
+    let large_us = measure_clean_cold_start_p50_us(base_nodes * 4, runs)?;
+    emit_line(&format!(
+        "[PERF_BENCH] cold_start_clean_shutdown_scaling_ratchet: N({base_nodes})={small_us}us 2N={medium_us}us 4N={large_us}us"
+    ));
+    let ceiling_us = small_us.saturating_mul(3).saturating_add(25_000);
+    assert!(
+        large_us <= ceiling_us,
+        "4N clean cold-start exceeded sub-linear ceiling: N={small_us}us 2N={medium_us}us 4N={large_us}us ceiling={ceiling_us}us"
+    );
     Ok(())
 }

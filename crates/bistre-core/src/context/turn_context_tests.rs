@@ -271,3 +271,143 @@ fn export_thread_round_trips_multi_branch_dag_with_continuation_segments() -> Te
     assert!(crate::storage_files::import_threads_json(&storage, &cyclic.to_string()).is_err());
     Ok(())
 }
+
+struct FoldFilterFixture {
+    tid: String,
+    pin_id: String,
+    excl_id: String,
+    tool_id: String,
+    leaf_id: String,
+}
+
+fn seed_foldable_filter_thread(
+    storage: &StorageHandle,
+) -> Result<FoldFilterFixture, Box<dyn std::error::Error>> {
+    let thread = storage.create_thread(None, "Filters", ThreadMode::Act, None, None)?;
+    let pin = storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "Pinned root".to_owned(),
+        None,
+    )?;
+    let mut parent = Some(pin.id.clone());
+    for i in 0..10 {
+        let role = if i % 2 == 0 {
+            NodeRole::Assistant
+        } else {
+            NodeRole::User
+        };
+        let n = storage.append_node(
+            thread.id.clone(),
+            parent,
+            role,
+            format!("turn-{i}: {}", "context ".repeat(35)),
+            None,
+        )?;
+        parent = Some(n.id);
+    }
+    let excl = storage.append_node(
+        thread.id.clone(),
+        parent,
+        NodeRole::User,
+        "Exclude me".to_owned(),
+        None,
+    )?;
+    let a_tool = storage.append_node(
+        thread.id.clone(),
+        Some(excl.id.clone()),
+        NodeRole::Assistant,
+        String::new(),
+        Some(json!({ "tool_calls": [{ "call_id": "c-fold-1", "name": "read", "arguments_json": "{}" }] }).to_string()),
+    )?;
+    let t_tool = storage.append_node(
+        thread.id.clone(),
+        Some(a_tool.id),
+        NodeRole::Tool,
+        "big tool output ".repeat(40),
+        Some(
+            json!({ "tool_result": { "call_id": "c-fold-1", "name": "read", "is_error": false } })
+                .to_string(),
+        ),
+    )?;
+    let leaf = storage.append_node(
+        thread.id.clone(),
+        Some(t_tool.id.clone()),
+        NodeRole::User,
+        "Final question".to_owned(),
+        None,
+    )?;
+    Ok(FoldFilterFixture {
+        tid: thread.id,
+        pin_id: pin.id,
+        excl_id: excl.id,
+        tool_id: t_tool.id,
+        leaf_id: leaf.id,
+    })
+}
+
+#[test]
+fn dag_fold_preserves_pin_exclusions_masks_limits() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("dag_fold_filters.sqlite"))?;
+    let fx = seed_foldable_filter_thread(&storage)?;
+
+    storage.set_kv_meta(
+        format!("thread_context_start:{}", fx.tid),
+        fx.pin_id.clone(),
+    )?;
+    crate::context_exclusion::set(&storage, &fx.tid, &fx.excl_id, true)?;
+    crate::context_prune::dispatch(
+        &storage,
+        &fx.tid,
+        &json!({ "action": "mask", "node_ids": [fx.tool_id] }),
+    )?;
+
+    let mut head = fx.leaf_id.clone();
+    let folded = maybe_fold_active_branch(&storage, &fx.tid, &mut head, Some(600), 50, 999)?;
+    assert!(folded.is_some());
+    assert_ne!(head, fx.leaf_id);
+
+    let projected = project_turn_history(&storage, &fx.tid, &head, false)?;
+    assert_eq!(
+        projected.first().map(|n| n.id.as_str()),
+        Some(fx.pin_id.as_str())
+    );
+    assert!(
+        projected
+            .iter()
+            .any(crate::replay_policy::is_branch_fold_record)
+    );
+    assert!(projected.iter().all(|n| n.content != "Exclude me"));
+    let masked = projected
+        .iter()
+        .find(|n| n.role == NodeRole::Tool)
+        .ok_or("masked tool")?;
+    assert!(masked.content.contains("[tool output masked"));
+    assert_eq!(
+        projected.last().map(|n| n.content.as_str()),
+        Some("Final question")
+    );
+    Ok(())
+}
+
+#[test]
+fn dag_projection_fails_closed_for_missing_node_id() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("missing_dag.sqlite"))?;
+    let thread = storage.create_thread(None, "Missing", ThreadMode::Act, None, None)?;
+    storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "hi".to_owned(),
+        None,
+    )?;
+    let missing_id = "0".repeat(64);
+    let err = project_turn_history(&storage, &thread.id, &missing_id, false)
+        .err()
+        .ok_or("expected StorageNotFound")?;
+    assert_eq!(err.key, DiagnosticKey::StorageNotFound);
+    Ok(())
+}

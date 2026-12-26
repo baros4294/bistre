@@ -256,7 +256,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
               ),
             ),
             BistreSettingRow(
-              anchorKey: 'providers.thinking_levels',
+              anchorKey: 'providers.reasoning_effort',
               label: t(L10nKey.settingsDefaultModelsThinkingLevelsHeading),
               description: t(L10nKey.settingsDefaultModelsThinkingLevelsHint),
               bottom: ThinkingLevelsChecklist(controller: ctrl),

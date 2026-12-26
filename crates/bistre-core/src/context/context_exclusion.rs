@@ -13,13 +13,19 @@ pub(crate) const MAX_EXCLUDED_MESSAGES: usize = 512;
 /// The `kv_meta` key prefix; the chat id follows.
 pub(crate) const KEY_PREFIX: &str = "thread_excluded:";
 
+/// Decodes a raw `thread_excluded:<id>` JSON payload, failing closed on malformed JSON.
+pub(crate) fn decode(raw: Option<&str>) -> BistreResult<Vec<String>> {
+    let Some(raw) = raw else {
+        return Ok(Vec::new());
+    };
+    serde_json::from_str(raw).map_err(|_| crate::tool_spill::err_invalid("excluded_decode"))
+}
+
 /// The ids of the chat's left-out messages, in the order they were left out. A stored value
 /// that does not parse is an error: a run never sends a message the user left out.
 pub(crate) fn load(storage: &StorageHandle, thread_id: &str) -> BistreResult<Vec<String>> {
-    let Some(raw) = storage.get_kv_meta(&format!("{KEY_PREFIX}{thread_id}"))? else {
-        return Ok(Vec::new());
-    };
-    serde_json::from_str(&raw).map_err(|_| crate::tool_spill::err_invalid("excluded_decode"))
+    let raw = storage.get_kv_meta(&format!("{KEY_PREFIX}{thread_id}"))?;
+    decode(raw.as_deref())
 }
 
 /// Leaves `node_id` out of the context (`excluded`) or brings it back, and returns the new

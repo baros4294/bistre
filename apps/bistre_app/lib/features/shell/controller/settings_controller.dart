@@ -17,7 +17,6 @@ import '../../chat/composer/media_options_control.dart';
 import 'folio_controller.dart';
 import 'folio_controller_base.dart';
 import 'kv_persistence_helper.dart';
-import 'stores/thread_workspace_helpers.dart';
 
 /// Direct settings, appearance, fonts, shortcuts, tabs, navigation, workbench,
 /// split-view, and modal controller.
@@ -37,12 +36,12 @@ class SettingsController {
 
   EngineSettingsProjection get settingsProjection => _prefs.settingsProjection;
 
-  Future<void> refreshSettingsProjection() =>
+  Future<void> refreshSettingsProjection({bool notify = true}) =>
       _folio.nonFatalVoid('settings_projection', () async {
         final proj = await _gw.getSettingsProjection();
         if (_ses.disposed) return;
         _prefs.settingsProjection = proj;
-        _folio.notify(StoreMask.prefs);
+        if (notify) _folio.notify(StoreMask.prefs);
       });
 
   Future<bool> applySettingMutation(
@@ -165,8 +164,10 @@ class SettingsController {
       if (_ses.disposed || seq != _prefs.settingsSeq) return false;
       try {
         final saved = await _gw.saveSettings(next);
-        if (seq != _prefs.settingsSeq) return false;
+        if (_ses.disposed || seq != _prefs.settingsSeq) return false;
         _prefs.settings = saved;
+        await refreshSettingsProjection(notify: false);
+        if (_ses.disposed || seq != _prefs.settingsSeq) return false;
         if (_prefs.settingsOpen) _folio.clearSettingsDiagnostic();
         if (showSavedToast) _folio.showToast(L10nKey.toastSettingsSaved);
         if (notifyUi) _folio.notify(StoreMask.prefsAppearance);
@@ -228,6 +229,7 @@ class SettingsController {
     await _folio.threadController.loadAgentWorkspaceConfig();
     await _folio.catalogController.loadAllAssistantTools();
     await _folio.catalogController.refreshLibrary();
+    await refreshSettingsProjection(notify: false);
     if (_ses.disposed) return;
     _folio.appearance.value = _folio.currentAppearance();
     await _folio.onLocaleSynced?.call(_prefs.settings.locale);
@@ -291,12 +293,11 @@ class SettingsController {
 
   Future<void> loadExtendedKvPrefs() =>
       _folio.nonFatalVoid('load_extended_prefs', () async {
-        final (rawDm, rawLimit, rawMedia, rawFolders, _) = await (
+        final (rawDm, rawLimit, rawMedia, rawFolders) = await (
           _gw.getKvMeta('settings.default_models'),
           _gw.getKvMeta(kHistoryLimitKvKey),
           _gw.getKvMeta(MediaOptions.kvKey),
           _gw.getKvMeta('agent.workspace_folders'),
-          _folio.loadProjects(),
         ).wait;
         if (decodeKvJsonMap(rawDm) case final m?) {
           _cat.defaultModels = DefaultModelsConfig.fromJson(m);
@@ -309,18 +310,19 @@ class SettingsController {
         if (_prefs.uiPrefs.runOnStartup) {
           unawaited(BistreDesktopHost.setAutoStart(true));
         }
-        unawaited(
-          BistreDesktopHost.setQuickEntryHotkey(
-            _prefs.uiPrefs.quickEntryShortcut,
-          ),
-        );
         if (decodeKvJsonMap(rawMedia) case final m?) {
           _prefs.mediaOptions = MediaOptions.fromJson(m);
         }
         _prefs.disabledThinkingLevels = _prefs.settings.disabledThinkingLevels
             .toSet();
         if (decodeKvStringList(rawFolders) case final fs?) {
-          _ts.workspaceFolders = fs;
+          final root = _ts.workspaceRootPath.trim();
+          _ts.workspaceFolders = root.isNotEmpty && !fs.contains(root)
+              ? <String>[...fs, root]
+              : fs;
+          if (root.isEmpty && fs.isNotEmpty) {
+            _ts.workspaceRootPath = fs.first;
+          }
         } else if (_ts.workspaceRootPath.isNotEmpty) {
           _ts.workspaceFolders = <String>[_ts.workspaceRootPath];
         }
@@ -359,11 +361,15 @@ class SettingsController {
         next,
         () => _prefs.uiPrefs,
         (v) => _prefs.uiPrefs = v,
-        () => persistControllerKv(
-          _folio,
-          kUiPrefsKvKey,
-          jsonEncode(next.toJson()),
-        ),
+        () async {
+          final ok = await persistControllerKv(
+            _folio,
+            kUiPrefsKvKey,
+            jsonEncode(next.toJson()),
+          );
+          if (ok) await refreshSettingsProjection(notify: false);
+          return ok;
+        },
         savedToastKey: quiet ? null : L10nKey.toastSettingsSaved,
         notifyMask: StoreMask.prefsAppearance,
       );
@@ -560,8 +566,7 @@ class SettingsController {
 
   // --- Sidebar, Modals, Workbench & Navigation ---
 
-  Listenable get sidebarList =>
-      _folio.stores.sidebarList(_prefs.sidebarTab == SidebarTab.assistant);
+  Listenable get sidebarList => _folio.stores.sidebarList;
 
   void _setBoolFlag(bool current, void Function() update) {
     if (!current) return;
@@ -635,7 +640,7 @@ class SettingsController {
 
   void openAssistantEditor([String? assistantId]) {
     _cat.editingAssistantId = assistantId;
-    _prefs.openInlineEditor(project: false);
+    _prefs.openAssistantEditor();
     _folio.notify(StoreMask.catalog | StoreMask.prefs);
   }
 
@@ -665,53 +670,6 @@ class SettingsController {
     if (_prefs.highlightedSettingKey == null) return;
     _prefs.highlightedSettingKey = null;
     _folio.notify(StoreMask.prefs);
-  }
-
-  String? get activeProjectWorkspaceId => _prefs.activeProjectWorkspaceId;
-
-  EngineProject? get activeProjectWorkspace =>
-      _prefs.activeProjectWorkspaceId == null
-      ? null
-      : _cat.projects
-            .where((p) => p.id == _prefs.activeProjectWorkspaceId)
-            .firstOrNull;
-
-  void openProjectWorkspace(String projectId) {
-    final target = _cat.projects.where((p) => p.id == projectId).firstOrNull;
-    if (target == null) return;
-    _prefs
-      ..activeProjectWorkspaceId = projectId
-      ..commandPaletteOpen = false
-      ..settingsOpen = false
-      ..projectEditorOpen = false
-      ..assistantEditorOpen = false;
-    _folio.notify(StoreMask.prefs);
-    unawaited(
-      refreshAgentWorkspace(_folio, workspaceRootPath: target.folderPath),
-    );
-  }
-
-  void closeProjectWorkspace() {
-    if (_prefs.activeProjectWorkspaceId == null) return;
-    _prefs.activeProjectWorkspaceId = null;
-    _folio.notify(StoreMask.prefs);
-  }
-
-  Future<EngineWorkspaceHooksStatus?> projectHooks(String folder) async =>
-      folder.trim().isEmpty
-      ? null
-      : _folio.guardNullable(() => _gw.workspaceHooksStatus(folder.trim()));
-
-  Future<void> approveProjectHooks(String folder, String digest) =>
-      _folio.guardVoid(() async {
-        await _gw.approveWorkspaceHooks(folder.trim(), digest);
-        _folio.showToast(L10nKey.toastSettingsSaved);
-      });
-
-  void openProjectEditor(String projectId) {
-    _cat.editingProjectId = projectId;
-    _prefs.openInlineEditor(project: true);
-    _folio.notify(StoreMask.catalog | StoreMask.prefs);
   }
 
   void toggleCommandPalette() {
@@ -823,7 +781,6 @@ class SettingsController {
     for (final (open, dismiss) in <(bool, VoidCallback)>[
       (_med.previewingAttachment != null, _folio.closeAttachmentPreview),
       (_med.inspectingTurnNode != null, _folio.closeTurnDetails),
-      (_prefs.projectEditorOpen, _folio.dismissProjectEditor),
       (_prefs.assistantEditorOpen, _folio.dismissAssistantEditor),
       (_prefs.pinnedPanelOpen, closePinnedPanel),
       (_prefs.rewindMenuOpen, closeRewindMenu),
@@ -832,13 +789,6 @@ class SettingsController {
       (_prefs.commandPaletteOpen, closeCommandPalette),
       if (includeWorkspace) ...[
         (_prefs.settingsOpen, closeSettings),
-        (
-          _prefs.activeProjectWorkspaceId != null,
-          () {
-            _prefs.activeProjectWorkspaceId = null;
-            _folio.notify(StoreMask.prefs);
-          },
-        ),
         (_ts.quotedExcerpt != null, _folio.threadController.clearQuote),
         (_prefs.searchPanelOpen, toggleSearchPanel),
         (
@@ -999,19 +949,6 @@ extension SettingsControllerFacade on FolioController {
   void togglePinnedPanel() => settingsController.togglePinnedPanel();
   void clearHighlightedSetting() =>
       settingsController.clearHighlightedSetting();
-  String? get activeProjectWorkspaceId =>
-      settingsController.activeProjectWorkspaceId;
-  EngineProject? get activeProjectWorkspace =>
-      settingsController.activeProjectWorkspace;
-  void openProjectWorkspace(String projectId) =>
-      settingsController.openProjectWorkspace(projectId);
-  void closeProjectWorkspace() => settingsController.closeProjectWorkspace();
-  Future<EngineWorkspaceHooksStatus?> projectHooks(String folder) =>
-      settingsController.projectHooks(folder);
-  Future<void> approveProjectHooks(String folder, String digest) =>
-      settingsController.approveProjectHooks(folder, digest);
-  void openProjectEditor(String projectId) =>
-      settingsController.openProjectEditor(projectId);
   void toggleCommandPalette() => settingsController.toggleCommandPalette();
   void closeCommandPalette() => settingsController.closeCommandPalette();
   void closeRewindMenu() => settingsController.closeRewindMenu();

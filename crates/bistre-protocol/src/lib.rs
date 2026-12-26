@@ -24,7 +24,8 @@ pub use atomic_io::{
 pub mod civil_date;
 pub mod context_resolve;
 pub use context_resolve::{
-    ContextMentionKind, ContextMentionRequest, ResolveContextResponse, ResolvedContextItem,
+    ContextAttachmentChip, ContextMentionKind, ContextMentionRequest, ResolveContextResponse,
+    ResolvedContextItem, format_context_attachment_blocks, split_legacy_context_blocks,
 };
 pub mod dag;
 pub use dag::{
@@ -96,6 +97,8 @@ pub use storage_errors::{
 mod subagent;
 mod sync;
 mod text_utils;
+pub mod token_count_wire;
+pub mod token_estimate;
 pub use queries::{
     AttachmentRef, BootSnapshot, CheckpointMetadata, CheckpointStats, LiveAttachmentRefs,
     LiveStorageRefSnapshot, MAX_NODE_ROLE_LOOKUP_IDS, ProjectedNodeMeta, SteeringLane,

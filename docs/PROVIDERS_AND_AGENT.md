@@ -40,5 +40,5 @@ The agent loop (`crates/bistre-core/src/agent/` and `engine/engine_runs*.rs`) ru
 - **MCP (`crates/bistre-core/src/mcp/`)**: Native Streamable HTTP and stdio JSON-RPC client supporting protocol version negotiation, tool discovery, and encrypted per-server bearer tokens.
 - **Skills**: Markdown `SKILL.md` bundles loaded from app storage or the mounted workspace (workspace skills shadow same-named app skills; disabled skills are excluded from `/` completion and model invocation).
 - **Memory and Cron**: Scoped `memory_entries` persist user/agent notes; `cron_jobs` schedule recurring prompts with 5-field cron expressions.
-- **Subagents**: Isolated child runs with dedicated `subagent_transcript_nodes` and `subagent_mailbox` messaging, workspace conflict detection, and bounded concurrency.
+- **Subagents**: Stateless, bounded child turns (`spawn_subagent`) executing through the shared parent tool policy, approval broker, workspace hook, cancellation, and Wallet Shield spend-reservation pipeline without mutating the parent conversation node chain.
 - **Wallet Shield**: Fixed-point micro-USD accounting (`wallet_ledger`) enforces per-chat and daily spend limits fail-closed before dispatching billable requests.
