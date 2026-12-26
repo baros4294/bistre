@@ -21,12 +21,14 @@ class ContextMenuEntry {
     required this.icon,
     required this.onSelected,
     this.destructive = false,
+    this.dividerBefore = false,
   });
 
   final String label;
   final BistreUiIcon icon;
   final VoidCallback? onSelected;
   final bool destructive;
+  final bool dividerBefore;
 }
 
 /// Right-click menu for a region (touch keeps the visible action bar instead: a long-press is
@@ -328,7 +330,7 @@ class ContextMenuRow extends StatelessWidget {
           borderRadius: BistreRadius.chip,
           border: menuFocusBorder(theme, focused: focused),
         ),
-        child: BistreSpacing.xy(10, 4)
+        child: BistreSpacing.xy(10, isTouchPlatform ? 6 : 4)
             .pad(
               bistreRow([
                 BistreIcon(icon, size: 14, color: color),
@@ -352,7 +354,9 @@ class ContextMenuRow extends StatelessWidget {
                 ],
               ], max: true),
             )
-            .constrain(minHeight: minTapTarget),
+            .constrain(
+              minHeight: isTouchPlatform ? math.max(minTapTarget, 44.0) : 32.0,
+            ),
       ),
     );
   }
@@ -367,18 +371,23 @@ Widget contextMenuEntryList(
   var autofocused = false;
   return SingleChildScrollView(
     child: bistreColumn([
-      for (final e in entries)
+      for (var i = 0; i < entries.length; i++) ...[
+        if (i > 0 && entries[i].dividerBefore)
+          BistreSpacing.xy(8, 4).pad(const FolioDivider()),
         ContextMenuRow(
-          icon: e.icon,
-          label: e.label,
-          destructive: e.destructive,
+          icon: entries[i].icon,
+          label: entries[i].label,
+          destructive: entries[i].destructive,
           autofocus:
               autofocusFirst &&
               !autofocused &&
-              e.onSelected != null &&
+              entries[i].onSelected != null &&
               (autofocused = true),
-          onSelected: e.onSelected == null ? null : () => onSelect(e),
+          onSelected: entries[i].onSelected == null
+              ? null
+              : () => onSelect(entries[i]),
         ),
+      ],
     ]),
   );
 }
@@ -517,10 +526,13 @@ class _BistreOverflowMenuButtonState extends State<BistreOverflowMenuButton> {
         preferBelow: true,
         reduceMotionOverride: widget.reduceMotionOverride,
         padding: const EdgeInsetsDirectional.all(6),
-        child: widget.menuBuilder(
-          ctx,
-          ({bool immediate = false}) =>
-              immediate ? ctrl.hideNow() : ctrl.hide(),
+        child: ScrollEdgeFade(
+          fadeColor: BistreTheme.of(ctx).bgElevated,
+          child: widget.menuBuilder(
+            ctx,
+            ({bool immediate = false}) =>
+                immediate ? ctrl.hideNow() : ctrl.hide(),
+          ),
         ),
       ),
       builder: (ctx, open) =>

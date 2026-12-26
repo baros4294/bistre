@@ -378,17 +378,15 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     final selected = _resolveSelected(starters);
     final isPhone = isPhoneWidth(context);
     final hPad = isPhone ? BistreSpacing.s16 : BistreSpacing.s24;
-    final headerFill = theme.reducedEffects
-        ? theme.bgElevated
-        : BistreHsv.blendOver(
-            theme.bgSurface.withValues(alpha: theme.isDark ? 0.55 : 0.65),
-            theme.bgElevated,
-          );
-    final footerFill = theme.reducedEffects
-        ? theme.bgSurface
-        : theme.bgSurface.withValues(alpha: theme.isDark ? 0.36 : 0.44);
+    final bodyPad = BistreSpacing.steb(
+      hPad,
+      isPhone ? 18 : 24,
+      hPad,
+      isPhone ? 16 : 20,
+    );
 
     return FolioSurface(
+      key: const Key('quick_setup_card_surface'),
       tone: FolioTone.elevated,
       customBorderRadius: BistreRadius.sheet,
       boxShadow: theme.floatingShadow,
@@ -396,58 +394,51 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       child: ClipRRect(
         borderRadius: BistreRadius.concentric(BistreRadius.r16, 1),
         child: bistreColumn([
-          DecoratedBox(
-            decoration: BoxDecoration(color: headerFill),
-            child: BistreSpacing.xy(hPad, isPhone ? 16 : 20).pad(
-              bistreColumn([
-                bistreRow(
-                  [
-                    bistrePanel(
-                      theme.accentWax.withValues(
-                        alpha: theme.isDark ? 0.16 : 0.10,
-                      ),
-                      radius: BistreRadius.control,
-                      border: theme.reducedEffects
-                          ? theme.borderControl
-                          : theme.accentWax.withValues(
-                              alpha: theme.isDark ? 0.28 : 0.20,
-                            ),
-                      padding: const EdgeInsetsDirectional.all(6),
-                      child: EngravedIcon(
-                        assetPath: 'assets/icons/bistre_icon.vec',
-                        semanticsLabel: l10n.t(L10nKey.appTitle),
-                        size: 20,
-                      ),
-                    ),
-                    InkText(
-                      l10n.t(L10nKey.providerSetupTitle),
-                      role: InkTextRole.titleLarge,
-                      isHeader: true,
-                    ).exp,
-                  ],
-                  spacing: BistreSpacing.s12,
-                  max: true,
-                ),
-                const SizedBox(height: 10),
-                bistreRow(
-                  [
-                    BistreSpacing.only(t: 3)
-                        .pad(BistreUiIcon.shield.glyph(14, theme.accentBrass)),
-                    InkText.compact(
-                      l10n.t(L10nKey.providerSetupBody),
-                      color: theme.inkSecondary,
-                    ).exp,
-                  ],
-                  spacing: BistreSpacing.s8,
-                  max: true,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                ),
-              ]),
-            ),
-          ),
-          const FolioDivider(),
-          BistreSpacing.xy(hPad, isPhone ? 16 : 20).pad(
+          bodyPad.pad(
             bistreColumn([
+              bistreRow(
+                [
+                  bistrePanel(
+                    theme.accentWax.withValues(
+                      alpha: theme.isDark ? 0.16 : 0.10,
+                    ),
+                    radius: BistreRadius.control,
+                    border: theme.reducedEffects
+                        ? theme.borderControl
+                        : theme.accentWax.withValues(
+                            alpha: theme.isDark ? 0.28 : 0.20,
+                          ),
+                    padding: const EdgeInsetsDirectional.all(6),
+                    child: EngravedIcon(
+                      assetPath: 'assets/icons/bistre_icon.vec',
+                      semanticsLabel: l10n.t(L10nKey.appTitle),
+                      size: 20,
+                    ),
+                  ),
+                  InkText(
+                    l10n.t(L10nKey.providerSetupTitle),
+                    role: InkTextRole.titleLarge,
+                    isHeader: true,
+                  ).exp,
+                ],
+                spacing: BistreSpacing.s12,
+                max: true,
+              ),
+              const SizedBox(height: 10),
+              bistreRow(
+                [
+                  BistreSpacing.only(t: 3)
+                      .pad(BistreUiIcon.shield.glyph(14, theme.accentBrass)),
+                  InkText.compact(
+                    l10n.t(L10nKey.providerSetupBody),
+                    color: theme.inkSecondary,
+                  ).exp,
+                ],
+                spacing: BistreSpacing.s8,
+                max: true,
+                crossAxisAlignment: CrossAxisAlignment.start,
+              ),
+              const SizedBox(height: 20),
               buildQuickSetupProviderChips(
                 theme,
                 l10n,
@@ -456,7 +447,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
                 customId: _kCustomId,
                 onSelected: _selectOption,
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 16),
               ..._buildFields(theme, l10n, selected),
               if (_errorMessage != null) ...[
                 const SizedBox(height: 10),
@@ -465,13 +456,10 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
             ]),
           ),
           const FolioDivider(),
-          DecoratedBox(
-            decoration: BoxDecoration(color: footerFill),
-            child: BistreSpacing.xy(
-              hPad,
-              isPhone ? 12 : 14,
-            ).pad(_buildFooter(theme, l10n)),
-          ),
+          BistreSpacing.xy(
+            hPad,
+            isPhone ? 14 : 16,
+          ).pad(_buildFooter(theme, l10n)),
         ]),
       ),
     );
