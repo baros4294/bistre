@@ -123,6 +123,48 @@ class CiPlannerTests(unittest.TestCase):
         self.assertIn("github.event_name == 'pull_request'", plan_android_line)
         self.assertIn("needs.plan.outputs.pr_scoped_dispatch == 'true'", plan_android_line)
 
+    def test_plan_single_pr_callgrind_core_crate_routing(self) -> None:
+        trigger_paths = [
+            "crates/bistre-core/src/lib.rs",
+            "crates/bistre-storage/src/lib.rs",
+            "crates/bistre-protocol/src/lib.rs",
+            ".guard/callgrind_baseline.json",
+        ]
+        for path in trigger_paths:
+            pr_plan = ci_planner.plan_single_pr([path], NO_FLAGS)
+            self.assertTrue(pr_plan["rust_callgrind"], f"Expected rust_callgrind for {path}")
+            self.assertIn("rust-linux", pr_plan["selected_jobs"])
+            self.assertEqual(ci_planner.format_outputs(pr_plan)["rust_callgrind"], "true")
+
+        skip_paths = [
+            "docs/NOTES.md",
+            "apps/bistre_app/lib/main.dart",
+            "crates/bistre-daemon/src/main.rs",
+        ]
+        for path in skip_paths:
+            pr_plan = ci_planner.plan_single_pr([path], NO_FLAGS)
+            self.assertFalse(pr_plan["rust_callgrind"], f"Did not expect rust_callgrind for {path}")
+            self.assertEqual(ci_planner.format_outputs(pr_plan)["rust_callgrind"], "false")
+
+    def test_ci_workflow_gates_callgrind_on_core_crate_pull_requests(self) -> None:
+        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        plan_job = ci_text.split("  plan:\n", 1)[1].split("  guard-and-lint:\n", 1)[0]
+        self.assertIn("rust_callgrind: ${{ steps.plan.outputs.rust_callgrind }}", plan_job)
+
+        bench_job = ci_text.split("  rust-bench-stress:\n", 1)[1].split("  ci-gate:\n", 1)[0]
+        self.assertIn("needs.plan.outputs.rust_callgrind == 'true'", bench_job)
+        self.assertIn("github.event_name == 'pull_request'", bench_job)
+        self.assertIn("needs.plan.outputs.pr_scoped_dispatch == 'true'", bench_job)
+        self.assertIn('cache-save-if: "false"', bench_job)
+
+        gate_job = ci_text.split("  ci-gate:\n", 1)[1]
+        plan_bench_line = next(
+            line for line in gate_job.splitlines() if "PLAN_BENCH_STRESS:" in line
+        )
+        self.assertIn("needs.plan.outputs.rust_callgrind == 'true'", plan_bench_line)
+        self.assertIn("github.event_name == 'pull_request'", plan_bench_line)
+        self.assertIn("needs.plan.outputs.pr_scoped_dispatch == 'true'", plan_bench_line)
+
     def test_plan_single_pr_packaging_and_lockfiles(self) -> None:
         pkg_file = "packaging/linux/dev.bistre.bistre_app.metainfo.xml"
         self.assertEqual(

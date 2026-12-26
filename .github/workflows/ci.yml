@@ -63,6 +63,7 @@ jobs:
       android: ${{ steps.plan.outputs.android }}
       dart_guard: ${{ steps.plan.outputs.dart_guard }}
       rust_full_workspace: ${{ steps.plan.outputs.rust_full_workspace }}
+      rust_callgrind: ${{ steps.plan.outputs.rust_callgrind }}
       impacted_crates: ${{ steps.plan.outputs.impacted_crates }}
       pr_scoped_dispatch: ${{ steps.plan.outputs.pr_scoped_dispatch }}
     steps:
@@ -159,10 +160,11 @@ jobs:
                 echo "android=false"
                 echo "dart_guard=true"
                 echo "rust_full_workspace=true"
+                echo "rust_callgrind=true"
                 echo 'impacted_crates=[]'
                 echo "pr_scoped_dispatch=${pr_scoped_dispatch:-false}"
               } >> "$GITHUB_OUTPUT"
-              printf '{"plan":{"selected_jobs":["guard-and-lint","workflow-security","rust-linux","flutter-test-linux"],"impacted_crates":[],"dart_guard":true,"rust_full_workspace":true},"outputs":{"security":"true","packaging":"false","rust_linux":"true","rust_windows":"false","rust_test":"true","ffi_roundtrip":"false","flutter":"true","desktop_linux":"false","desktop_windows":"false","android":"false","dart_guard":"true","rust_full_workspace":"true","impacted_crates":"[]"}}\n' > "$plan_json"
+              printf '{"plan":{"selected_jobs":["guard-and-lint","workflow-security","rust-linux","flutter-test-linux"],"impacted_crates":[],"dart_guard":true,"rust_full_workspace":true,"rust_callgrind":true},"outputs":{"security":"true","packaging":"false","rust_linux":"true","rust_windows":"false","rust_test":"true","ffi_roundtrip":"false","flutter":"true","desktop_linux":"false","desktop_windows":"false","android":"false","dart_guard":"true","rust_full_workspace":"true","rust_callgrind":"true","impacted_crates":"[]"}}\n' > "$plan_json"
               exit 0
             fi
             local fallback_rust_test_matrix='[{"os":"ubuntu-24.04","shard":1,"shards":2,"label":"ubuntu-24.04, shard 1/2"},{"os":"ubuntu-24.04","shard":2,"shards":2,"label":"ubuntu-24.04, shard 2/2"},{"os":"windows-2025","shard":1,"shards":4,"label":"windows-2025, shard 1/4"},{"os":"windows-2025","shard":2,"shards":4,"label":"windows-2025, shard 2/4"},{"os":"windows-2025","shard":3,"shards":4,"label":"windows-2025, shard 3/4"},{"os":"windows-2025","shard":4,"shards":4,"label":"windows-2025, shard 4/4"}]'
@@ -182,10 +184,11 @@ jobs:
               echo "android=true"
               echo "dart_guard=true"
               echo "rust_full_workspace=true"
+              echo "rust_callgrind=true"
               echo 'impacted_crates=[]'
               echo "pr_scoped_dispatch=false"
             } >> "$GITHUB_OUTPUT"
-            printf '{"plan":{"selected_jobs":["guard-and-lint","workflow-security","packaging-validate","rust-linux","rust-windows","ffi-roundtrip","flutter-test-linux","flutter-desktop-linux","flutter-desktop-windows","android-arm64-16kb"],"impacted_crates":[],"dart_guard":true,"rust_full_workspace":true},"outputs":{"security":"true","packaging":"true","rust_linux":"true","rust_windows":"true","rust_test":"true","ffi_roundtrip":"true","flutter":"true","desktop_linux":"true","desktop_windows":"true","android":"true","dart_guard":"true","rust_full_workspace":"true","impacted_crates":"[]"}}\n' > "$plan_json"
+            printf '{"plan":{"selected_jobs":["guard-and-lint","workflow-security","packaging-validate","rust-linux","rust-windows","ffi-roundtrip","flutter-test-linux","flutter-desktop-linux","flutter-desktop-windows","android-arm64-16kb"],"impacted_crates":[],"dart_guard":true,"rust_full_workspace":true,"rust_callgrind":true},"outputs":{"security":"true","packaging":"true","rust_linux":"true","rust_windows":"true","rust_test":"true","ffi_roundtrip":"true","flutter":"true","desktop_linux":"true","desktop_windows":"true","android":"true","dart_guard":"true","rust_full_workspace":"true","rust_callgrind":"true","impacted_crates":"[]"}}\n' > "$plan_json"
             exit 0
           }
           if [ "${INPUT_FULL:-false}" = "true" ]; then
@@ -2224,7 +2227,7 @@ jobs:
   rust-bench-stress:
     name: Rust Callgrind & Stress (Linux)
     needs: [plan]
-    if: needs.plan.outputs.rust_linux == 'true' && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    if: (needs.plan.outputs.rust_callgrind == 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true')) || (needs.plan.outputs.rust_linux == 'true' && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')))
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -2418,7 +2421,7 @@ jobs:
       PLAN_RUST: ${{ needs.plan.outputs.rust_linux == 'true' || needs.plan.outputs.rust_windows == 'true' }}
       PLAN_RUST_TEST: ${{ needs.plan.outputs.rust_test }}
       PLAN_FFI_ROUNDTRIP: ${{ needs.plan.outputs.ffi_roundtrip }}
-      PLAN_BENCH_STRESS: ${{ needs.plan.outputs.rust_linux == 'true' && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
+      PLAN_BENCH_STRESS: ${{ (needs.plan.outputs.rust_callgrind == 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true')) || (needs.plan.outputs.rust_linux == 'true' && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))) }}
       PLAN_FLUTTER: ${{ needs.plan.outputs.flutter }}
       PLAN_DESKTOP: ${{ (needs.plan.outputs.desktop_linux == 'true' || needs.plan.outputs.desktop_windows == 'true') && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
       PLAN_ANDROID: ${{ needs.plan.outputs.android == 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true' || github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
