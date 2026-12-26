@@ -94,16 +94,7 @@ pub(crate) fn collect_lazylock_only_helpers(ast: &syn::File) -> BTreeSet<String>
 }
 
 /// Inspects any `#[...]` / `#![...]` attribute for banned lint suppressions.
-/// `allow_frb_mod_attr` is ONLY true on `pub mod frb_generated;` inside `crates/bistre-ffi/src/lib.rs`.
-pub(crate) fn check_attribute(
-    rel: &str,
-    attr: &Attribute,
-    allow_frb_mod_attr: bool,
-    findings: &mut Vec<Finding>,
-) {
-    if allow_frb_mod_attr {
-        return;
-    }
+pub(crate) fn check_attribute(rel: &str, attr: &Attribute, findings: &mut Vec<Finding>) {
     let line = attr.span().start().line;
     let path_str = path_to_string(attr.path());
 

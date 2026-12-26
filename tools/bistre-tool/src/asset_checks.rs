@@ -78,7 +78,7 @@ pub(crate) fn parse_pubspec_asset_entries(text: &str) -> Vec<(usize, String)> {
     entries
 }
 
-fn clean_yaml_scalar(raw: &str) -> String {
+pub(crate) fn clean_yaml_scalar(raw: &str) -> String {
     let trimmed = raw.trim();
     if let Some(inner) = trimmed.strip_prefix('\'')
         && let Some((val, _)) = inner.split_once('\'')
