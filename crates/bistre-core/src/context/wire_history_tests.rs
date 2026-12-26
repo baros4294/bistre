@@ -583,16 +583,25 @@ async fn run_gemini_stream(
     let keys = crate::test_support::keys(&["test-key"]);
     let turn = crate::test_support::user_turn(prompt);
     let params = bistre_protocol::GenerationParams::default();
+    let opts = StreamRequestOptions {
+        store: crate::provider_prefs::stores_on_server(false, profile.use_server_state_cache),
+        private_requests: false,
+        ..StreamRequestOptions::default()
+    };
     Ok(crate::providers::stream_completion(
-        &http,
-        &profile,
-        &keys,
-        model,
-        "",
-        &turn,
-        params,
-        false,
-        &cancel,
+        crate::providers::StreamCompletionRequest {
+            client: &http,
+            provider: &profile,
+            keys: &keys,
+            model,
+            system_prompt: "",
+            history: &turn,
+            gen_params: params,
+            data_dir: None,
+            options: &opts,
+            cancel_flag: &cancel,
+        },
+        |_| {},
         |_| {},
     )
     .await?)
