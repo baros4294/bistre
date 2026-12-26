@@ -335,3 +335,83 @@ fn unknown_settings_keys_deserialize_cleanly_without_ui_projection()
     );
     Ok(())
 }
+
+#[test]
+fn projected_choices_ota_slugs_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
+    let proj = project_settings(&AppSettings::default(), &UiPrefsRecord::default());
+    let mut choice_count = 0usize;
+    for section in &proj.sections {
+        for row in &section.rows {
+            if let ControlSpec::SegmentedChoice { choices, .. } = &row.control {
+                for opt in choices {
+                    let (mut s, mut u) = (AppSettings::default(), UiPrefsRecord::default());
+                    let mutation = SettingMutation {
+                        id: row.id,
+                        value: SettingValue::Text(opt.value.clone()),
+                    };
+                    apply_setting_mutation_in_memory(&mut s, &mut u, &mutation)?;
+                    choice_count += 1;
+                }
+            }
+        }
+    }
+    assert!(choice_count > 0);
+
+    let (mut s, mut u) = (AppSettings::default(), UiPrefsRecord::default());
+    apply_setting_mutation_in_memory(
+        &mut s,
+        &mut u,
+        &SettingMutation {
+            id: SettingId::AccentPreset,
+            value: SettingValue::Text("preset".to_owned()),
+        },
+    )?;
+    for deleted in ["forest", "indigo"] {
+        let res = apply_setting_mutation_in_memory(
+            &mut s,
+            &mut u,
+            &SettingMutation {
+                id: SettingId::AccentPreset,
+                value: SettingValue::Text(deleted.to_owned()),
+            },
+        );
+        assert!(res.is_err(), "deleted accent `{deleted}` must be rejected");
+    }
+
+    for valid_feed in [
+        "",
+        "baros4294/bistre",
+        "https://github.com/baros4294/bistre/releases/latest",
+        "https://example.com/custom/manifest.json",
+    ] {
+        apply_setting_mutation_in_memory(
+            &mut s,
+            &mut u,
+            &SettingMutation {
+                id: SettingId::OtaFeedUrl,
+                value: SettingValue::Text(valid_feed.to_owned()),
+            },
+        )?;
+        assert_eq!(s.ota_feed_url, valid_feed);
+    }
+    for bad_feed in [
+        "http://insecure.test",
+        "not a url",
+        "owner/repo/extra",
+        "https://",
+    ] {
+        let res = apply_setting_mutation_in_memory(
+            &mut s,
+            &mut u,
+            &SettingMutation {
+                id: SettingId::OtaFeedUrl,
+                value: SettingValue::Text(bad_feed.to_owned()),
+            },
+        );
+        assert!(
+            res.is_err(),
+            "invalid OTA feed `{bad_feed}` must be rejected"
+        );
+    }
+    Ok(())
+}

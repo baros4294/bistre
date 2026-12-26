@@ -256,7 +256,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
               ),
             ),
             BistreSettingRow(
-              anchorKey: 'providers.reasoning_effort',
+              anchorKey: 'providers.disabled_thinking_levels',
               label: t(L10nKey.settingsDefaultModelsThinkingLevelsHeading),
               description: t(L10nKey.settingsDefaultModelsThinkingLevelsHint),
               bottom: ThinkingLevelsChecklist(controller: ctrl),
@@ -319,7 +319,6 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
             SchemaSettingsSheet(
               controller: ctrl,
               sectionIds: const ['default_models.behavior'],
-              excludeRowIds: const {'reasoning_effort'},
               wrapInSection: false,
             ),
             HistoryLimitRow(controller: ctrl),

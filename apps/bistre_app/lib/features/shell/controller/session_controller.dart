@@ -155,6 +155,7 @@ class SessionController {
     bool deferPostBoot = false,
     bool restoreMainWindowBounds = true,
     Future<void>? l10nReady,
+    VoidCallback? onReadyPainted,
   }) async {
     _ses.bootDataDir = dataDir;
     _ses.workspaceConfigHydrated = false;
@@ -226,6 +227,7 @@ class SessionController {
         _ts.threadGeneration,
         deferPostBoot,
         restoreMainWindowBounds: restoreMainWindowBounds,
+        onReadyPainted: onReadyPainted,
       );
     } catch (e, stack) {
       debugPrint('[bistre] bootstrap failed: $e\n$stack');
@@ -249,6 +251,7 @@ class SessionController {
     int generation,
     bool defer, {
     bool restoreMainWindowBounds = true,
+    VoidCallback? onReadyPainted,
   }) {
     void run() {
       if (_ses.disposed) return;
@@ -269,11 +272,15 @@ class SessionController {
     }
 
     if (!defer) {
+      onReadyPainted?.call();
       run();
       return;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_ses.disposed) Timer(Duration.zero, run);
+      if (!_ses.disposed) {
+        onReadyPainted?.call();
+        Timer(Duration.zero, run);
+      }
     });
   }
 
@@ -355,14 +362,10 @@ class SessionController {
     _ses.eventReconnectTimer?.cancel();
     _ses.otaAutoCheckTimer?.cancel();
     _ses.otaAutoCheckTimer = null;
-    _prefs.settingsSaveTimer?.cancel();
     await _folio.nonFatalVoid('shutdown_flush', () async {
       await _folio.threadController.flushPendingDraft();
       await _folio.settingsController.persistCurrentWindowBounds();
-      final unsaved = _prefs.pendingQuietSettings;
-      _prefs.pendingQuietSettings = null;
       await _prefs.settingsSaveChain;
-      if (unsaved != null) await _gw.saveSettings(unsaved);
     });
     await _folio.nonFatalVoid('engine_shutdown', _gw.shutdown);
   }();
@@ -2244,11 +2247,13 @@ extension SessionControllerFacade on FolioController {
     bool deferPostBoot = false,
     bool restoreMainWindowBounds = true,
     Future<void>? l10nReady,
+    VoidCallback? onReadyPainted,
   }) => sessionController.bootstrap(
     dataDir,
     deferPostBoot: deferPostBoot,
     restoreMainWindowBounds: restoreMainWindowBounds,
     l10nReady: l10nReady,
+    onReadyPainted: onReadyPainted,
   );
   AndroidPendingPickerResult? get lastRecoveredPickerResult =>
       sessionController.lastRecoveredPickerResult;

@@ -16,11 +16,11 @@ writes:
 1. Audit `git diff` against task scope: verify every edit addresses a real, evidence-backed flaw or requirement, check all modified callers, error paths, and reversibility, and flag unnecessary churn or weak logic plainly without softening.
 2. Lock invariants permanently and reject weak tests:
    - Assert observable outputs, state transitions, and boundary/failure cases (empty, bounds, invalid input, permission/concurrency checks), never "runs without throwing".
-   - Prove every new or modified test locks its invariant by confirming it fails without the fix, on a negative case, or under targeted mutation so the same defect is never solved twice.
+   - Prefer high-signal structural tests and guards with actionable error messages pointing back to the owning doc over brittle one-off regex checks, and prove every new or modified check locks its invariant by confirming it fails without the fix, on a negative case, or under targeted mutation so the same defect is never solved twice.
 3. Run deterministic gates in order via `just check` / `just check-all`:
    - Static checks (format, `bistre-tool` (`check`, `i18n-check`, `ffi-isolation`), `cargo clippy -D warnings`, `dart analyze` + `bistre_lints`, `cargo-deny`).
    - Targeted unit and integration tests for modified modules.
-   - Full regression suite (`just check-all`) plus `just test-goldens` and PNG review when UI files changed.
+   - Full regression suite (`just check-all`) plus `just test-goldens`, PNG review, and actual screenshots + updated Linux gallery goldens on every UI/UX PR.
 4. For `R2`/`R3` changes, audit the final `git diff` against `AGENTS.md`. Stop once verification passes without extra polish.
 5. Report exact commands run, pass/fail outcomes, test-strength proof, and any `NOT RUN` gaps.
 
