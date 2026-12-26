@@ -96,10 +96,10 @@ class BistreTypography {
   }) => _style(
     color,
     config,
-    (config.baseFontSizePx * 1.46).clamp(18.0, 36.0),
-    1.32,
-    weight: FontWeight.w600,
-    letterSpacing: -0.35,
+    (config.baseFontSizePx * 1.54).clamp(18.0, 36.0),
+    1.28,
+    weight: FontWeight.w700,
+    letterSpacing: -0.45,
     tabularFigures: tabularFigures,
   );
 
@@ -110,10 +110,10 @@ class BistreTypography {
   }) => _style(
     color,
     config,
-    (config.baseFontSizePx * 1.08).clamp(14.0, 26.0),
-    1.36,
+    (config.baseFontSizePx * 1.14).clamp(14.5, 26.0),
+    1.34,
     weight: FontWeight.w600,
-    letterSpacing: -0.15,
+    letterSpacing: -0.22,
     tabularFigures: tabularFigures,
   );
 
@@ -126,6 +126,7 @@ class BistreTypography {
     config,
     config.baseFontSizePx,
     config.lineHeightFactor,
+    letterSpacing: -0.02,
     tabularFigures: tabularFigures,
   );
 
@@ -137,7 +138,7 @@ class BistreTypography {
     color,
     config,
     (config.baseFontSizePx - 1.0).clamp(12.0, 24.0),
-    1.44,
+    1.46,
     tabularFigures: tabularFigures,
   );
 
@@ -151,6 +152,7 @@ class BistreTypography {
     (config.baseFontSizePx - 1.5).clamp(12.0, 21.0),
     1.38,
     weight: FontWeight.w600,
+    letterSpacing: -0.06,
     tabularFigures: tabularFigures,
   );
 
@@ -162,8 +164,9 @@ class BistreTypography {
     color,
     config,
     (config.baseFontSizePx - 2.5).clamp(11.0, 18.0),
-    1.34,
+    1.36,
     weight: FontWeight.w500,
+    letterSpacing: 0.05,
     tabularFigures: tabularFigures,
   );
 

@@ -107,11 +107,17 @@ class FolioController extends FolioControllerBase {
   bool get hasConfiguredProvider => readyProviderCount > 0;
   @override
   bool isThreadStreaming(String threadId) =>
-      session.liveRuns.containsKey(threadId) ||
-      session.startingRuns.contains(threadId);
-  int get backgroundStreamingCount => session.liveRuns.keys
-      .where((t) => t != threadStore.activeThread?.id)
-      .length;
+      session.isThreadActiveOrPending(threadId, now());
+  int get backgroundStreamingCount {
+    final activeId = threadStore.activeThread?.id;
+    final ids = <String>{
+      ...session.activeRunThreadIds(),
+      ...session.pendingStartThreadIds(now()),
+    };
+    if (activeId != null) ids.remove(activeId);
+    return ids.length;
+  }
+
   int get activeThreadSpendMicros =>
       threadStore.partialThreadSpendMicros ??
       threadStore.nodes.fold<int>(
@@ -133,8 +139,7 @@ class FolioController extends FolioControllerBase {
   List<EngineTreeOutlineNode> get treeOutline => threadStore.treeOutline;
   List<EngineNode> get pinnedNodes => threadStore.pinnedNodes;
 
-  bool get hasAnyActiveRun =>
-      session.liveRuns.isNotEmpty || session.agentRuns.any((r) => r.isActive);
+  bool get hasAnyActiveRun => session.hasAnyActiveOrPendingRun(now());
   int get activeRunCount => session.agentRuns.where((r) => r.isActive).length;
   List<EngineAgentRun> get agentRuns => session.agentRuns;
   List<EngineSteeringMessage> get pendingSteering =>
@@ -211,7 +216,7 @@ class FolioController extends FolioControllerBase {
 
   Future<void> retryNow() async {
     final threadId = threadStore.activeThread?.id;
-    if (threadId == null || !session.liveRuns.containsKey(threadId)) return;
+    if (threadId == null || !session.hasActiveRunForThread(threadId)) return;
     session.clearBackoffFor(threadId);
     notify(StoreMask.sessionComposer);
     await guardVoid(() => gateway.retryRunNow(threadId));
@@ -408,12 +413,18 @@ class FolioController extends FolioControllerBase {
 
   @override
   Future<bool> refreshAgentRuns() => runNonFatal('list_agent_runs', () async {
+    final snapshotSeq = session.nextRunSnapshotSeq();
     final (active, recent) = await (
       gateway.listAgentRuns(onlyActive: true),
       gateway.listAgentRuns(limit: SessionStore.kAgentRunsPageLimit),
     ).wait;
-    session.updateAgentRuns(active, recent);
-    notify(StoreMask.session);
+    if (session.disposed) return false;
+    final activeChanged = sessionController.applyRunsSnapshot(
+      active,
+      recent,
+      snapshotSeq: snapshotSeq,
+    );
+    notify(activeChanged ? StoreMask.run : StoreMask.session);
     return true;
   }, false);
 

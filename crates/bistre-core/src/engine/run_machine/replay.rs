@@ -23,6 +23,25 @@ pub trait ProviderStreamTransport: Send + Sync {
         &'a self,
         request: &'a ProviderStreamRequest,
     ) -> BoxFuture<'a, BistreResult<StreamOutcome>>;
+
+    /// Streams a provider turn while delivering incremental text and thinking deltas per frame.
+    fn stream_turn_with_callbacks<'a>(
+        &'a self,
+        request: &'a ProviderStreamRequest,
+        on_delta: &'a mut (dyn FnMut(&str) + Send),
+        on_thinking: &'a mut (dyn FnMut(&str) + Send),
+    ) -> BoxFuture<'a, BistreResult<StreamOutcome>> {
+        Box::pin(async move {
+            let out = self.stream_turn(request).await?;
+            if !out.thinking_text.is_empty() {
+                on_thinking(&out.thinking_text);
+            }
+            if !out.full_text.is_empty() {
+                on_delta(&out.full_text);
+            }
+            Ok(out)
+        })
+    }
 }
 
 /// Optional replay overrides stored on `InProcessEngine` (all `None` in production builds).
@@ -39,7 +58,8 @@ pub(in crate::engine) async fn stream_durable_step(
     ids: (&str, &str, &str),
     target: (&ProviderProfile, &str),
     step: &PreparedStep,
-    cbs: (&(impl Fn(&str) + Sync), &(impl Fn(&str) + Sync)),
+    mut on_delta: impl FnMut(&str) + Send,
+    mut on_thinking: impl FnMut(&str) + Send,
 ) -> BistreResult<StreamOutcome> {
     let prev = step.chain.as_ref().map(|c| c.previous_id.clone());
     let req = ProviderStreamRequest {
@@ -52,20 +72,15 @@ pub(in crate::engine) async fn stream_durable_step(
         model: target.1.to_owned(),
         system_prompt: step.effective_system_prompt.clone(),
         history: step.history.clone(),
+        tools_wire: step.tools_wire.clone(),
+        reasoning_effort: step.step_gen_params.reasoning_effort.clone(),
         continuation_tier: None,
         continuation_token: None,
         previous_server_id: prev,
     };
-    let out = transport.stream_turn(&req).await;
-    if let Ok(ref res) = out {
-        if !res.thinking_text.is_empty() {
-            (cbs.1)(&res.thinking_text);
-        }
-        if !res.full_text.is_empty() {
-            (cbs.0)(&res.full_text);
-        }
-    }
-    out
+    transport
+        .stream_turn_with_callbacks(&req, &mut on_delta, &mut on_thinking)
+        .await
 }
 
 /// Deterministic offline replay builder for [`InProcessEngine`].

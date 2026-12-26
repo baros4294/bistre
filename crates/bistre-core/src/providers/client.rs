@@ -156,6 +156,36 @@ pub(crate) async fn dispatch(
     )
     .await
     .map(|(resp, _)| resp)
+    .map_err(DispatchFailure::into_error)
+}
+
+struct HttpFailureCapture {
+    dialect: ProviderDialect,
+    status: u16,
+    headers: HeaderMap,
+    body: String,
+    err: BistreError,
+}
+
+enum DispatchFailure {
+    Http(Box<HttpFailureCapture>),
+    Other(BistreError),
+}
+
+impl DispatchFailure {
+    fn error(&self) -> &BistreError {
+        match self {
+            Self::Http(cap) => &cap.err,
+            Self::Other(err) => err,
+        }
+    }
+
+    fn into_error(self) -> BistreError {
+        match self {
+            Self::Http(cap) => cap.err,
+            Self::Other(err) => err,
+        }
+    }
 }
 
 use crate::error_policy::{
@@ -176,7 +206,7 @@ async fn dispatch_with_context<S: std::hash::BuildHasher>(
     allow_heal_and_fallback: bool,
     extracted_files: &std::collections::HashMap<String, String, S>,
     started_at_out: &mut Option<std::time::Instant>,
-) -> BistreResult<(HttpResponse, WireRequest)> {
+) -> Result<(HttpResponse, WireRequest), DispatchFailure> {
     let order = keys.rotation();
     let mut key_idx = 0_usize;
     let mut heal_cursor = 0_usize;
@@ -186,7 +216,8 @@ async fn dispatch_with_context<S: std::hash::BuildHasher>(
         // Reset TTFT clock right before every actual outbound attempt so failed retries,
         // heals, failovers, and downgrades never inflate TTFT or elapsed_ms.
         *started_at_out = Some(std::time::Instant::now());
-        let mut req = build_attempt_request(client, &wire, order.get(key_idx).copied())?;
+        let mut req = build_attempt_request(client, &wire, order.get(key_idx).copied())
+            .map_err(DispatchFailure::Other)?;
         if let Some(limit) = request_timeout {
             req = req.timeout(limit);
         }
@@ -200,11 +231,11 @@ async fn dispatch_with_context<S: std::hash::BuildHasher>(
                     crate::diag_log::sanitize_url(&wire.url)
                 ),
             );
-            err_provider("connect")
+            DispatchFailure::Other(err_provider("connect"))
         })?;
         let status = resp.status().as_u16();
         if resp.status().is_success() {
-            check_captive_portal(&resp)?;
+            check_captive_portal(&resp).map_err(DispatchFailure::Other)?;
             if let Some(code) = pending_speculative_heal.take() {
                 applied_heals.push(code);
             }
@@ -267,12 +298,19 @@ async fn dispatch_with_context<S: std::hash::BuildHasher>(
             heals = 0;
             continue;
         }
-        return Err(failure_error(
+        let err = failure_error(
             kind,
             status,
             parse_retry_hint(&resp_headers, &body_text, SystemTime::now()),
             crate::finish::provider_reason(&body_text).as_deref(),
-        ));
+        );
+        return Err(DispatchFailure::Http(Box::new(HttpFailureCapture {
+            dialect: wire.dialect,
+            status,
+            headers: resp_headers,
+            body: body_text,
+            err,
+        })));
     }
 }
 
@@ -673,6 +711,19 @@ async fn stream_completion_inner(
         let is_chained = store_server_state && effective_opts.previous_server_id.is_some();
         // When chained, attempt once WITHOUT blind heals or dialect downgrade; if rejected with
         // 400/404/410/422, rebuild the full unchained request on the same dialect first.
+        let mut wire_tap = crate::run_machine::wire_tap::WireExchangeTap::new(
+            crate::run_machine::wire_tap::WireTapInit {
+                recorder: options.replay_recorder.clone(),
+                private_requests: options.private_requests,
+                request_id: options.raw_request_id.unwrap_or("live:llm"),
+                dialect: provider.dialect,
+                model: clean_model,
+                system_prompt,
+                history,
+                tools_wire: options.tools_wire,
+                previous_server_id: effective_opts.previous_server_id,
+            },
+        );
         let mut wire_to_send = build_wire(&effective_opts);
         let mut allow_heal = !is_chained;
         let mut idle_tracker = StreamIdleTracker::for_effort(&effort, tokio::time::Instant::now());
@@ -686,12 +737,12 @@ async fn stream_completion_inner(
                     &mut state.out.applied_heals, allow_heal, &extracted_files, &mut state.started_at,
                 ))) => Some(match r {
                     Ok(res) => res,
-                    Err(_) => Err(err_stream("idle_timeout")),
+                    Err(_) => Err(DispatchFailure::Other(err_stream("idle_timeout"))),
                 }),
             };
             if !allow_heal
-                && let Some(Err(ref err)) = dispatched
-                && err.detail_code.as_deref().is_some_and(|d| {
+                && let Some(Err(ref failure)) = dispatched
+                && failure.error().detail_code.as_deref().is_some_and(|d| {
                     ["http_400", "http_404", "http_410", "http_422"]
                         .iter()
                         .any(|p| d.starts_with(p))
@@ -699,6 +750,7 @@ async fn stream_completion_inner(
             {
                 effective_opts.previous_server_id = None;
                 effective_opts.chain_first_new_index = 0;
+                wire_tap.set_previous_server_id(None);
                 state.out.notices.push((
                     DiagnosticKey::ProviderRequestHealed,
                     "heal_drop_server_chain".to_owned(),
@@ -710,13 +762,31 @@ async fn stream_completion_inner(
             }
         }
         let Some(dispatched) = dispatched else {
+            wire_tap.finish_cancelled();
             state.finalize_timing_at(std::time::Instant::now());
             state.out.cancelled = true;
             return Ok(state.out);
         };
         let (mut resp, baseline_wire) = match dispatched {
             Ok(pair) => pair,
-            Err(err) => {
+            Err(failure) => {
+                let err = match failure {
+                    DispatchFailure::Http(cap) => {
+                        wire_tap.finish_http_error(
+                            cap.dialect,
+                            cap.status,
+                            &cap.headers,
+                            &cap.err,
+                            &cap.body,
+                        );
+                        cap.err
+                    }
+                    DispatchFailure::Other(err) => {
+                        let retryable = err.key == DiagnosticKey::ProviderStreamInterrupted;
+                        wire_tap.finish_stream_error(&err, retryable);
+                        err
+                    }
+                };
                 if !uploaded.refs.is_empty()
                     && matches!(
                         err.key,
@@ -736,7 +806,7 @@ async fn stream_completion_inner(
         state.out.dispatched = true;
 
         let wire_dialect = baseline_wire.dialect;
-        let mut recorded_frames: Vec<bistre_protocol::replay::RecordedWireFrame> = Vec::new();
+        wire_tap.set_response(wire_dialect, resp.status().as_u16(), resp.headers());
         let mut sse = SseFramer::new();
         let mut epoch = resume_epoch();
         let mut last_byte = std::time::Instant::now();
@@ -769,7 +839,9 @@ async fn stream_completion_inner(
                         _ => "stream_io",
                     };
                     if can_retry(&state) {
-                        return Err(err_stream(detail));
+                        let err = err_stream(detail);
+                        wire_tap.finish_stream_error(&err, true);
+                        return Err(err);
                     }
                     state.out.interrupted = true;
                     break;
@@ -791,6 +863,8 @@ async fn stream_completion_inner(
                 Ok(frames) => frames,
                 Err(err) => {
                     if can_retry(&state) {
+                        let retryable = err.key == DiagnosticKey::ProviderStreamInterrupted;
+                        wire_tap.finish_stream_error(&err, retryable);
                         return Err(err);
                     }
                     crate::events::warn_err(&err, "stream stopped after output; reply kept as interrupted");
@@ -799,15 +873,7 @@ async fn stream_completion_inner(
                 }
             };
             for frame in frames {
-                if options.replay_recorder.is_some() {
-                    recorded_frames.push(bistre_protocol::replay::RecordedWireFrame {
-                        index: u32::try_from(recorded_frames.len()).unwrap_or(u32::MAX),
-                        event: frame.event.clone(),
-                        id: frame.id.clone(),
-                        data: frame.data.clone(),
-                        is_plain_json: false,
-                    });
-                }
+                wire_tap.push_frame(&frame);
                 let before = state.semantic_delta_count;
                 state.handle_frame(wire_dialect, &frame, &mut on_delta, &mut on_thinking);
                 idle_tracker.observe_frame(&state, before);
@@ -817,16 +883,7 @@ async fn stream_completion_inner(
             }
         }
         for frame in sse.finish_frames() {
-            if options.replay_recorder.is_some() {
-                let is_plain = recorded_frames.is_empty() && frame.event.is_none() && frame.id.is_none();
-                recorded_frames.push(bistre_protocol::replay::RecordedWireFrame {
-                    index: u32::try_from(recorded_frames.len()).unwrap_or(u32::MAX),
-                    event: frame.event.clone(),
-                    id: frame.id.clone(),
-                    data: frame.data.clone(),
-                    is_plain_json: is_plain,
-                });
-            }
+            wire_tap.push_frame(&frame);
             state.handle_frame(wire_dialect, &frame, &mut on_delta, &mut on_thinking);
         }
         let tail = state.text_norm.finish();
@@ -835,41 +892,7 @@ async fn stream_completion_inner(
             on_delta(&tail);
         }
         let finish_res = crate::long_decode::finish_stream(wire_dialect, &mut state);
-        if let Some(rec) = &options.replay_recorder {
-            let terminal = if state.out.cancelled {
-                bistre_protocol::replay::ExchangeTerminal::Cancelled {
-                    at_frame: Some(u32::try_from(recorded_frames.len()).unwrap_or(u32::MAX)),
-                }
-            } else if let Err(ref err) = finish_res {
-                bistre_protocol::replay::ExchangeTerminal::StreamError {
-                    at_frame: Some(u32::try_from(recorded_frames.len()).unwrap_or(u32::MAX)),
-                    diagnostic_key: err.key,
-                    detail_code: err.detail_code.clone(),
-                    retryable: err.key == DiagnosticKey::ProviderStreamInterrupted,
-                }
-            } else if state.out.interrupted {
-                bistre_protocol::replay::ExchangeTerminal::MidStreamEof {
-                    at_frame: u32::try_from(recorded_frames.len()).unwrap_or(u32::MAX),
-                }
-            } else {
-                bistre_protocol::replay::ExchangeTerminal::Completed
-            };
-            let fp = crate::run_machine::fingerprint_history_request(
-                wire_dialect,
-                clean_model,
-                system_prompt,
-                history,
-                effective_opts.previous_server_id,
-            );
-            crate::run_machine::wire_replay::record_wire_exchange(
-                rec,
-                options.raw_request_id.unwrap_or("live:llm"),
-                fp,
-                200,
-                recorded_frames,
-                terminal,
-            );
-        }
+        wire_tap.finish_outcome(state.out.cancelled, state.out.interrupted, &finish_res);
         finish_res?;
 
         Ok(state.out)

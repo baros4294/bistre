@@ -114,16 +114,16 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar> {
                 spacing: BistreSpacing.s8,
                 max: true,
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 7),
               SizedBox(
-                height: 3,
+                height: 4,
                 child: ClipRRect(
                   borderRadius: BistreRadius.full,
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
                       ColoredBox(
-                        color: theme.borderHairline.withValues(alpha: 0.7),
+                        color: theme.borderHairline.withValues(alpha: 0.8),
                       ),
                       FractionallySizedBox(
                         alignment: AlignmentDirectional.centerStart,
@@ -177,7 +177,8 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar> {
       ),
     };
     final muted = todo.isCompleted || todo.isCancelled;
-    return bistreRow(
+    final active = todo.isInProgress;
+    final row = bistreRow(
       [
         BistreSpacing.only(t: 2).pad(glyph),
         bistreColumn(
@@ -186,6 +187,7 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar> {
               todo.title,
               maxLines: 2,
               color: muted ? theme.inkMuted : theme.inkPrimary,
+              fontWeight: active ? FontWeight.w500 : null,
             ),
             if (todo.details.trim().isNotEmpty)
               InkText.caption(
@@ -194,13 +196,13 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar> {
                 maxLines: 2,
               ),
             if (todo.proofLinks.isNotEmpty)
-              BistreSpacing.only(t: 2).pad(
+              BistreSpacing.only(t: 3).pad(
                 bistreWrap(
                   [
                     for (final link in todo.proofLinks)
                       bistrePanel(
                         theme.bgSurface,
-                        radius: BistreRadius.chip,
+                        radius: BistreRadius.full,
                         border: theme.borderHairline,
                         padding: BistreSpacing.xy(8, 2),
                         child: InkText.caption(
@@ -222,6 +224,18 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar> {
       spacing: BistreSpacing.s8,
       crossAxisAlignment: CrossAxisAlignment.start,
       max: true,
+    );
+    if (!active) return BistreSpacing.xy(8, 2).pad(row);
+    return bistrePanel(
+      theme.reducedEffects
+          ? theme.bgSurface
+          : theme.accentBrass.withValues(alpha: theme.isDark ? 0.12 : 0.07),
+      radius: BistreRadius.control,
+      border: theme.reducedEffects
+          ? theme.accentBrass
+          : theme.accentBrass.withValues(alpha: theme.isDark ? 0.28 : 0.22),
+      padding: BistreSpacing.xy(8, 6),
+      child: row,
     );
   }
 }

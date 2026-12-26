@@ -205,10 +205,9 @@ abstract class FolioControllerBase extends ChangeNotifier {
       threadStore.activeThread?.id == threadId &&
       threadStore.transitions.isCurrentBranch(token);
 
-  /// Returns the subset of [candidateIds] with an active/starting run, active
-  /// agent run, or running background task.
+  /// Returns the subset of [candidateIds] with an active/pending run or running background task.
   List<String> activeThreadIdsIn(Iterable<String> candidateIds) =>
-      session.activeThreadIdsIn(candidateIds);
+      session.activeThreadIdsIn(candidateIds, now());
 
   /// Clears all per-thread maps and attachments.
   void cleanupThreadState(String threadId) {

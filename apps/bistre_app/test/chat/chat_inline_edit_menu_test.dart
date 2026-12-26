@@ -145,6 +145,10 @@ void main() {
       content: 'Try again',
     );
     await _open(t, gw, layout: ShellLayout.desktop, (s) async {
+      final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      await mouse.moveTo(t.getCenter(find.text('Try again')));
+      await t.pumpAndSettle();
       gw.gate('regenerateReply');
       await t.tap(iconButtonByLabel(s.t(L10nKey.chatActionRegenerate)));
       await t.pump();
@@ -171,8 +175,11 @@ void main() {
         (before.id, null, th.id),
       );
 
+      await mouse.moveTo(t.getCenter(find.text('Try again')));
+      await t.pumpAndSettle();
       final copyBtn = iconButtonByLabel(s.t(L10nKey.chatActionCopy)).first;
       await t.tap(copyBtn);
+      await mouse.removePointer();
       await t.pump();
       final check = iconButtonByLabel(s.t(L10nKey.chatActionCopied));
       expect(check, findsOne);
@@ -181,7 +188,8 @@ void main() {
 
       final del = s.t(L10nKey.chatActionDelete);
       bool hasDel(Widget w) =>
-          w is ContextMenuRegion && w.entries.any((e) => e.label == del);
+          w is ContextMenuRegion &&
+          w.entriesBuilder().any((e) => e.label == del);
       final msg = find
           .descendant(
             of: find.byType(FolioMessageFeed),
@@ -431,7 +439,7 @@ void main() {
           OverlayEntry(
             builder: (_) => Center(
               child: ContextMenuRegion(
-                entries: [
+                entriesBuilder: () => [
                   ContextMenuEntry(
                     label: 'Copy',
                     icon: BistreUiIcon.copy,

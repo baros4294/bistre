@@ -269,7 +269,12 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
   void appendText(String threadId, String delta, {String? nodeId}) {
     final turn = value;
     if (turn == null || turn.threadId != threadId || delta.isEmpty) return;
-    if (nodeId != null && nodeId.isNotEmpty && turn.nodeId != nodeId) return;
+    if (nodeId != null &&
+        nodeId.isNotEmpty &&
+        turn.nodeId.isNotEmpty &&
+        turn.nodeId != nodeId) {
+      return;
+    }
     _pendingTextBuf.write(delta);
     _schedule();
   }
@@ -278,7 +283,12 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
   void appendThinking(String threadId, String delta, {String? nodeId}) {
     final turn = value;
     if (turn == null || turn.threadId != threadId || delta.isEmpty) return;
-    if (nodeId != null && nodeId.isNotEmpty && turn.nodeId != nodeId) return;
+    if (nodeId != null &&
+        nodeId.isNotEmpty &&
+        turn.nodeId.isNotEmpty &&
+        turn.nodeId != nodeId) {
+      return;
+    }
     _pendingThinkingBuf.write(delta);
     _schedule();
   }

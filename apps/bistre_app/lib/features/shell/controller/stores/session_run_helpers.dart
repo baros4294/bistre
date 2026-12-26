@@ -2,8 +2,6 @@ import '../../../../bridge/bistre_engine.dart';
 import '../../../chat/timeline/tool_timeline_view.dart';
 import '../folio_controller_models.dart';
 
-typedef LiveRunRecord = ({String threadId, String nodeId, String? parentRunId});
-
 /// Argument names that say what a tool acts on, in the order they are tried.
 const List<String> _approvalTargetKeys = <String>[
   'path',
@@ -44,56 +42,40 @@ List<EngineAgentRun> mergeAgentRuns(
     ..sort((a, b) => b.updatedAtMs.compareTo(a.updatedAtMs));
 }
 
-/// Synchronizes run-id-keyed live state and parent-child lineage from agent runs.
-void syncLiveRunMapsFromAgentRuns(
+/// Selects the newest active primary (non-subagent) run for [threadId].
+EngineAgentRun? selectActiveRunForThread(
   List<EngineAgentRun> runs,
-  Map<String, LiveRunRecord> liveRunsByRunId,
-  Map<String, String> parentRunIdByRunId,
+  String threadId,
 ) {
-  liveRunsByRunId.clear();
-  parentRunIdByRunId.clear();
+  EngineAgentRun? best;
   for (final r in runs) {
-    if (r.parentRunId case final parent? when parent.isNotEmpty) {
-      parentRunIdByRunId[r.id] = parent;
-    }
-    if (r.isActive) {
-      liveRunsByRunId[r.id] = (
-        threadId: r.threadId,
-        nodeId: r.rootNodeId ?? '',
-        parentRunId: r.parentRunId,
-      );
+    if (r.threadId != threadId || !r.isActive || r.isSubagent) continue;
+    if (best == null || r.updatedAtMs > best.updatedAtMs) {
+      best = r;
     }
   }
+  return best;
 }
 
-bool isSubagentRunId(
-  String runId,
-  Map<String, String> parentRunIdByRunId,
-  List<EngineAgentRun> agentRuns,
-) =>
+bool isSubagentRunId(String runId, List<EngineAgentRun> agentRuns) =>
     runId.isNotEmpty &&
-    (parentRunIdByRunId.containsKey(runId) ||
-        agentRuns.any(
-          (r) =>
-              (r.id == runId || r.subRunId == runId) &&
-              ((r.parentRunId?.isNotEmpty ?? false) || r.spawnDepth > 0),
-        ));
+    agentRuns.any(
+      (r) =>
+          (r.id == runId || r.subRunId == runId) &&
+          ((r.parentRunId?.isNotEmpty ?? false) || r.spawnDepth > 0),
+    );
 
-/// Returns the subset of [candidateIds] with an active/starting run, active
-/// agent run, or running background task.
+/// Returns the subset of [candidateIds] with an active/pending run or running background task.
 List<String> findActiveThreadIdsIn(
   Iterable<String> candidateIds,
-  Iterable<String> liveRunThreadIds,
-  Iterable<String> startingRuns,
+  Iterable<String> pendingStarts,
   List<EngineAgentRun> agentRuns,
   List<EngineBackgroundTask> backgroundTasks,
 ) {
   final c = candidateIds is Set<String> ? candidateIds : candidateIds.toSet();
   if (c.isEmpty) return const <String>[];
   return <String>{
-    for (final id in liveRunThreadIds)
-      if (c.contains(id)) id,
-    for (final id in startingRuns)
+    for (final id in pendingStarts)
       if (c.contains(id)) id,
     for (final r in agentRuns)
       if (r.isActive && c.contains(r.threadId)) r.threadId,

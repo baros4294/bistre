@@ -37,11 +37,11 @@ class ContextMenuEntry {
 class ContextMenuRegion extends StatefulWidget {
   const ContextMenuRegion({
     super.key,
-    required this.entries,
+    required this.entriesBuilder,
     required this.child,
   });
 
-  final List<ContextMenuEntry> entries;
+  final List<ContextMenuEntry> Function() entriesBuilder;
   final Widget child;
 
   @override
@@ -51,31 +51,36 @@ class ContextMenuRegion extends StatefulWidget {
 class _ContextMenuRegionState extends State<ContextMenuRegion> {
   static const double _menuMinWidth = 220, _menuMaxWidth = 320;
 
-  final FolioOverlayController _menu = FolioOverlayController();
-  final FocusScopeNode _menuScope = FocusScopeNode();
+  FolioOverlayController? _menu;
+  FocusScopeNode? _menuScope;
+  List<ContextMenuEntry> _activeEntries = const <ContextMenuEntry>[];
   Offset _at = Offset.zero;
   bool _openedByKeyboard = false;
   FocusNode? _returnFocus;
 
   void _open(Offset global, {bool byKeyboard = false}) {
-    if (widget.entries.isEmpty) return;
+    final entries = widget.entriesBuilder();
+    if (entries.isEmpty) return;
+    final menu = _menu ??= FolioOverlayController();
+    final scope = _menuScope ??= FocusScopeNode();
     _returnFocus = FocusManager.instance.primaryFocus;
     AnchoredPopoverRegistry.register(_dismiss);
     setState(() {
+      _activeEntries = entries;
       _at = global;
       _openedByKeyboard = byKeyboard;
     });
-    _menu.show();
+    menu.show();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _menu.isShowing && !_menuScope.hasFocus) {
-        _menuScope.requestFocus();
+      if (mounted && menu.isShowing && !scope.hasFocus) {
+        scope.requestFocus();
       }
     });
   }
 
   void _dismiss() {
     AnchoredPopoverRegistry.unregister(_dismiss);
-    _menu.hide();
+    _menu?.hide();
     final prev = _returnFocus;
     _returnFocus = null;
     restoreFocusNextFrame(prev);
@@ -83,8 +88,10 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
 
   @override
   void dispose() {
-    AnchoredPopoverRegistry.unregister(_dismiss);
-    _menuScope.dispose();
+    if (_menu != null) {
+      AnchoredPopoverRegistry.unregister(_dismiss);
+    }
+    _menuScope?.dispose();
     super.dispose();
   }
 
@@ -99,8 +106,7 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
 
   KeyEventResult _handleRegionKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent ||
-        _menu.isShowing ||
-        widget.entries.isEmpty ||
+        (_menu?.isShowing ?? false) ||
         isPrimaryFocusImeComposing()) {
       return KeyEventResult.ignored;
     }
@@ -115,14 +121,14 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
             !kb.isMetaPressed);
     if (!trigger) return KeyEventResult.ignored;
     _open(_keyboardAnchorOffset(), byKeyboard: true);
-    return KeyEventResult.handled;
+    return (_menu?.isShowing ?? false)
+        ? KeyEventResult.handled
+        : KeyEventResult.ignored;
   }
 
   @override
-  Widget build(BuildContext context) => FolioOverlay(
-    controller: _menu,
-    overlayBuilder: _buildMenu,
-    child: Focus(
+  Widget build(BuildContext context) {
+    final region = Focus(
       canRequestFocus: false,
       skipTraversal: true,
       onKeyEvent: _handleRegionKey,
@@ -131,8 +137,15 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
         onSecondaryTapUp: (d) => _open(d.globalPosition),
         child: widget.child,
       ),
-    ),
-  );
+    );
+    final menu = _menu;
+    if (menu == null) return region;
+    return FolioOverlay(
+      controller: menu,
+      overlayBuilder: _buildMenu,
+      child: region,
+    );
+  }
 
   void _chooseEntry(ContextMenuEntry entry) {
     final action = entry.onSelected;
@@ -141,16 +154,19 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
     AnchoredPopoverRegistry.unregister(_dismiss);
     final prev = _returnFocus;
     _returnFocus = null;
-    _menu.hideNow();
+    _menu?.hideNow();
     action();
     restoreFocusNextFrame(prev, onlyIfUnclaimed: true);
   }
 
   KeyEventResult _handleMenuArrowKey(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent || isPrimaryFocusImeComposing()) {
+    final scope = _menuScope;
+    if (scope == null ||
+        event is! KeyDownEvent ||
+        isPrimaryFocusImeComposing()) {
       return KeyEventResult.ignored;
     }
-    final items = _menuScope.traversalDescendants;
+    final items = scope.traversalDescendants;
     if (items.isEmpty) return KeyEventResult.ignored;
     final target = switch (event.logicalKey) {
       LogicalKeyboardKey.arrowDown => items.first,
@@ -182,7 +198,7 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
                 boxShadow: theme.floatingShadow,
                 child: ScrollEdgeFade(
                   child: contextMenuEntryList(
-                    widget.entries,
+                    _activeEntries,
                     _chooseEntry,
                     autofocusFirst: _openedByKeyboard,
                   ),
@@ -380,6 +396,7 @@ class BistreOverflowMenuButton extends StatefulWidget {
     this.reduceMotionOverride = false,
     this.controller,
     this.onDismiss,
+    this.onOpenChanged,
   });
 
   final String semanticsLabel;
@@ -395,6 +412,7 @@ class BistreOverflowMenuButton extends StatefulWidget {
   final bool reduceMotionOverride;
   final FolioOverlayController? controller;
   final VoidCallback? onDismiss;
+  final ValueChanged<bool>? onOpenChanged;
 
   @override
   State<BistreOverflowMenuButton> createState() =>
@@ -402,25 +420,93 @@ class BistreOverflowMenuButton extends StatefulWidget {
 }
 
 class _BistreOverflowMenuButtonState extends State<BistreOverflowMenuButton> {
+  final GlobalKey _triggerKey = GlobalKey();
   FolioOverlayController? _ownCtrl;
-  final LayerLink _link = LayerLink();
+  LayerLink? _link;
+  FolioOverlayController? _listenedCtrl;
 
-  FolioOverlayController get _ctrl =>
-      widget.controller ?? (_ownCtrl ??= FolioOverlayController());
+  FolioOverlayController? get _activeCtrl => widget.controller ?? _ownCtrl;
+
+  void _syncListener() {
+    final target = widget.onOpenChanged != null ? _activeCtrl : null;
+    if (_listenedCtrl == target) return;
+    _listenedCtrl?.openListenable.removeListener(_notifyOpenChanged);
+    _listenedCtrl = target;
+    _listenedCtrl?.openListenable.addListener(_notifyOpenChanged);
+  }
+
+  void _notifyOpenChanged() {
+    final ctrl = _listenedCtrl;
+    if (ctrl != null) {
+      widget.onOpenChanged?.call(ctrl.openListenable.value);
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _syncListener();
+  }
+
+  @override
+  void didUpdateWidget(BistreOverflowMenuButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncListener();
+  }
+
+  @override
+  void dispose() {
+    _listenedCtrl?.openListenable.removeListener(_notifyOpenChanged);
+    super.dispose();
+  }
+
+  void _openLazy() {
+    final ctrl = _ownCtrl ??= FolioOverlayController();
+    _link ??= LayerLink();
+    _syncListener();
+    setState(() {});
+    ctrl.show();
+  }
+
+  Widget _buildButton(
+    BuildContext context, {
+    required bool open,
+    required VoidCallback onPressed,
+  }) {
+    final scale = iconScaleOf(context);
+    final large = widget.dimension >= 30;
+    return BistreIconButton(
+      key: _triggerKey,
+      semanticsLabel: widget.semanticsLabel,
+      tooltip: widget.tooltip,
+      dimension: widget.dimension,
+      color: open ? null : widget.idleColor,
+      active: open,
+      expanded: open,
+      onPressed: onPressed,
+      iconBuilder: (fg) {
+        final dot = bistreDot(fg, (large ? 2.4 : 2.2) * scale);
+        return bistreRow([dot, dot, dot], spacing: (large ? 2.6 : 2.2) * scale);
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final scale = iconScaleOf(context);
-    final large = widget.dimension >= 30;
+    final ctrl = _activeCtrl;
+    if (ctrl == null) {
+      return _buildButton(context, open: false, onPressed: _openLazy);
+    }
+    final link = _link ??= LayerLink();
     return anchoredPopoverTrigger(
-      controller: _ctrl,
-      link: _link,
+      controller: ctrl,
+      link: link,
       overlayBuilder: (ctx) => BistreAnchoredPopover(
         anchorContext: context,
-        link: _link,
+        link: link,
         onDismiss: () {
           widget.onDismiss?.call();
-          _ctrl.hide();
+          ctrl.hide();
         },
         preferredWidth: widget.preferredWidth,
         alignStart: false,
@@ -430,26 +516,11 @@ class _BistreOverflowMenuButtonState extends State<BistreOverflowMenuButton> {
         child: widget.menuBuilder(
           ctx,
           ({bool immediate = false}) =>
-              immediate ? _ctrl.hideNow() : _ctrl.hide(),
+              immediate ? ctrl.hideNow() : ctrl.hide(),
         ),
       ),
-      builder: (_, open) => BistreIconButton(
-        semanticsLabel: widget.semanticsLabel,
-        tooltip: widget.tooltip,
-        dimension: widget.dimension,
-        color: open ? null : widget.idleColor,
-        active: open,
-        expanded: open,
-        onPressed: _ctrl.toggle,
-        iconBuilder: (fg) {
-          final dot = bistreDot(fg, (large ? 2.4 : 2.2) * scale);
-          return bistreRow([
-            dot,
-            dot,
-            dot,
-          ], spacing: (large ? 2.6 : 2.2) * scale);
-        },
-      ),
+      builder: (ctx, open) =>
+          _buildButton(ctx, open: open, onPressed: ctrl.toggle),
     );
   }
 }

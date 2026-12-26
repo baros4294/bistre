@@ -208,6 +208,8 @@ pub struct ProviderStreamRequest {
     pub model: String,
     pub system_prompt: String,
     pub history: Vec<crate::NodeRecord>,
+    pub tools_wire: Vec<Value>,
+    pub reasoning_effort: crate::ReasoningEffort,
     pub continuation_tier: Option<String>,
     pub continuation_token: Option<String>,
     pub previous_server_id: Option<String>,
