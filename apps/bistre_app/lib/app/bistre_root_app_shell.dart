@@ -54,12 +54,35 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
   BistreThemeData? _theme;
   bool _firstFrameDone = false;
   BistreThemeData? _pendingChromeTheme;
+  bool _bootReady = false;
+  bool _listeningBoot = false;
+
+  void _syncBootListener(FolioController ctrl) {
+    _bootReady = ctrl.bootState != BootState.loading;
+    if (!_bootReady && !_listeningBoot) {
+      ctrl.session.addListener(_onBootStateChanged);
+      _listeningBoot = true;
+    }
+  }
+
+  void _detachBootListener(FolioController ctrl) {
+    if (!_listeningBoot) return;
+    ctrl.session.removeListener(_onBootStateChanged);
+    _listeningBoot = false;
+  }
+
+  void _onBootStateChanged() {
+    if (widget.folioController.bootState == BootState.loading) return;
+    _detachBootListener(widget.folioController);
+    if (mounted && !_bootReady) setState(() => _bootReady = true);
+  }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _syncSystemBrightness();
+    _syncBootListener(widget.folioController);
     if (_isDesktop) {
       BistreDesktopHost.attachSystemThemeListener(_syncSystemBrightness);
       if (widget.windowTitleListenable != null) {
@@ -73,7 +96,9 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
   void didUpdateWidget(covariant BistreRootAppShell oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.folioController != widget.folioController) {
+      _detachBootListener(oldWidget.folioController);
       _syncSystemBrightness();
+      _syncBootListener(widget.folioController);
     }
     if (_isDesktop &&
         oldWidget.windowTitleListenable != widget.windowTitleListenable) {
@@ -85,6 +110,7 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
 
   @override
   void dispose() {
+    _detachBootListener(widget.folioController);
     WidgetsBinding.instance.removeObserver(this);
     if (_isDesktop) {
       BistreDesktopHost.detachSystemThemeListener(_syncSystemBrightness);
@@ -100,7 +126,10 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
   }
 
   @override
-  void didChangePlatformBrightness() => _syncSystemBrightness();
+  void didChangePlatformBrightness() {
+    _syncSystemBrightness();
+    if (!_bootReady && mounted) setState(() {});
+  }
 
   @override
   void didChangeAccessibilityFeatures() {
@@ -206,6 +235,14 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
 
   @override
   Widget build(BuildContext context) {
+    if (!_bootReady) {
+      final isDark = widget.folioController.appearance.value.isDark;
+      return ColoredBox(
+        color: isDark
+            ? BistreThemeData.warmDark.bgCanvas
+            : BistreThemeData.warmSepia.bgCanvas,
+      );
+    }
     return BistreLocalizations(
       controller: widget.l10nController,
       // Rebuild the app only for appearance or locale changes; screens listen to the

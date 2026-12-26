@@ -20,7 +20,7 @@
 
     <application
         android:label="Bistre"
-        android:name="${applicationName}"
+        android:name=".BistreApplication"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -100,6 +100,9 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <meta-data
+            android:name="io.flutter.embedding.android.ImpellerLazyShaderInitialization"
+            android:value="true" />
     </application>
     <queries>
         <intent>

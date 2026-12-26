@@ -1,3 +1,5 @@
+HSPLdev/bistre/bistre_app/BistreApplication;->**(**)**
+Ldev/bistre/bistre_app/BistreApplication;
 HSPLdev/bistre/bistre_app/MainActivity;->**(**)**
 Ldev/bistre/bistre_app/MainActivity;
 Ldev/bistre/bistre_app/MainActivity$*;
@@ -6,7 +8,6 @@ Ldev/bistre/bistre_app/AndroidLifecycleCoordinator;
 HSPLdev/bistre/bistre_app/AndroidHostContract;->**(**)**
 Ldev/bistre/bistre_app/AndroidHostContract;
 HSPLandroidx/core/view/WindowCompat;->**(**)**
-HSPLio/flutter/app/FlutterApplication;->**(**)**
 HSPLio/flutter/FlutterInjector;->**(**)**
 HSPLio/flutter/embedding/android/FlutterActivity;->**(**)**
 HSPLio/flutter/embedding/android/FlutterActivityAndFragmentDelegate;->**(**)**
@@ -30,7 +31,6 @@ HSPLio/flutter/plugin/localization/LocalizationPlugin;->**(**)**
 HSPLio/flutter/plugin/mouse/MouseCursorPlugin;->**(**)**
 HSPLio/flutter/plugin/platform/PlatformViewsController;->**(**)**
 HSPLio/flutter/plugin/platform/PlatformViewsController2;->**(**)**
-HSPLio/flutter/plugins/GeneratedPluginRegistrant;->**(**)**
 HSPLio/flutter/view/AccessibilityBridge;->**(**)**
 HSPLio/flutter/view/VsyncWaiter;->**(**)**
 HPLdev/bistre/bistre_app/BistreAgentService;->**(**)**

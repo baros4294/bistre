@@ -1,10 +1,10 @@
+PLdev/bistre/bistre_app/BistreApplication;->onCreate()V
 PLdev/bistre/bistre_app/MainActivity;->onCreate(Landroid/os/Bundle;)V
 PLdev/bistre/bistre_app/MainActivity;->configureFlutterEngine(Lio/flutter/embedding/engine/FlutterEngine;)V
 PLdev/bistre/bistre_app/MainActivity;->registerMethodChannels(**)**
 PLdev/bistre/bistre_app/AndroidLifecycleCoordinator;->**(**)**
 PLdev/bistre/bistre_app/AndroidHostContract;->**(**)**
 PLandroidx/core/view/WindowCompat;->**(**)**
-PLio/flutter/app/FlutterApplication;->onCreate()V
 PLio/flutter/FlutterInjector;->**(**)**
 PLio/flutter/embedding/android/FlutterActivity;->onCreate(Landroid/os/Bundle;)V
 PLio/flutter/embedding/android/FlutterActivityAndFragmentDelegate;->**(**)**
@@ -18,5 +18,4 @@ PLio/flutter/embedding/engine/dart/DartExecutor;->executeDartEntrypoint(**)**
 PLio/flutter/embedding/engine/dart/DartMessenger;->**(**)**
 PLio/flutter/embedding/engine/renderer/FlutterRenderer;->**(**)**
 PLio/flutter/embedding/engine/systemchannels/**;->**(**)**
-PLio/flutter/plugins/GeneratedPluginRegistrant;->registerWith(**)**
 PLio/flutter/view/VsyncWaiter;->**(**)**

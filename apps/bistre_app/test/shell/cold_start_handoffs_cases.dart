@@ -3,9 +3,11 @@ import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/shell/screen/folio_shell_screen.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/platform/android_host_contract.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
@@ -35,6 +37,10 @@ void registerColdStartHandoffsCases() {
       addTearDown(harness.dispose);
       final ctrl = harness.controller;
       expect(ctrl.bootState, BootState.loading);
+      // Frame 1 must paint only the boot canvas without mounting WidgetsApp or FolioShellScreen.
+      expect(find.byType(ColoredBox), findsOneWidget);
+      expect(find.byType(WidgetsApp), findsNothing);
+      expect(find.byType(FolioShellScreen), findsNothing);
 
       // Deliver picker file, picker folder, and Quick Ask openThread before bootstrap completes.
       BistreAndroidHostCallbacks.handleHostCall(
@@ -70,6 +76,8 @@ void registerColdStartHandoffsCases() {
       await tester.pumpAndSettle();
 
       expect(ctrl.bootState, BootState.ready);
+      expect(find.byType(WidgetsApp), findsOneWidget);
+      expect(find.byType(FolioShellScreen), findsOneWidget);
       expect(ctrl.media.attachmentsFor('__none__'), isEmpty);
       expect(
         ctrl.media
