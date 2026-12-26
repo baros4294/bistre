@@ -607,7 +607,8 @@ pub(crate) fn gemini_generate_content_body<S: std::hash::BuildHasher>(
     ) {
         GeminiThinking::Omit => {}
         mode => {
-            let mut tc = serde_json::Map::from_iter([("includeThoughts".to_owned(), json!(true))]);
+            let mut tc = serde_json::Map::new();
+            put(&mut tc, "includeThoughts", true);
             if let GeminiThinking::Level(level) = mode {
                 put(&mut tc, "thinkingLevel", level.to_ascii_uppercase());
             } else if let GeminiThinking::Budget(budget) = mode {

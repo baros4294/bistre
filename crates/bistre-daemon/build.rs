@@ -8,8 +8,7 @@ mod build_linker;
 use std::io::Write as _;
 use std::path::PathBuf;
 
-const DISCARD_EH_FRAME_LD: &str =
-    "SECTIONS { /DISCARD/ : { *(.eh_frame) *(.eh_frame_hdr) } }\nINSERT AFTER .text;\n";
+const DISCARD_EH_FRAME_LD: &str = "SECTIONS { /DISCARD/ : { *(.eh_frame) *(.eh_frame_hdr) *(.gcc_except_table) *(.gcc_except_table.*) } }\nINSERT AFTER .text;\n";
 
 fn optional_env(key: &str) -> Option<String> {
     match std::env::var(key) {

@@ -47,12 +47,16 @@ where
 /// multi-thread runtime, so a reply streaming on the same worker never waits behind it. A
 /// single-thread runtime (unit tests) runs it inline.
 pub(crate) fn in_place<T>(f: impl FnOnce() -> T) -> T {
-    match tokio::runtime::Handle::try_current() {
-        Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
-            tokio::task::block_in_place(f)
+    #[cfg(not(target_os = "android"))]
+    {
+        match tokio::runtime::Handle::try_current() {
+            Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
+                return tokio::task::block_in_place(f);
+            }
+            _ => {}
         }
-        _ => f(),
     }
+    f()
 }
 
 /// Runs blocking work (file walks, file reads and writes) on the blocking pool.

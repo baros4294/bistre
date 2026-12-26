@@ -189,7 +189,7 @@ pub fn compute_bundle_content_hash(bundle: &ReplayBundle) -> BistreResult<String
         exchanges: &bundle.exchanges,
         tool_executions: &bundle.tool_executions,
     };
-    let raw_val = serde_json::to_value(&envelope).map_err(|_| {
+    let raw_val = crate::to_json_value(&envelope).map_err(|_| {
         BistreError::with_detail(DiagnosticKey::InternalError, "replay_bundle_canonical")
     })?;
     let canonical = canonicalize_json_value(&raw_val);

@@ -32,11 +32,11 @@ pub(crate) fn encode_steering_payload(
     }
     let mut map = serde_json::Map::new();
     if !stored_attachments.is_empty()
-        && let Ok(val) = serde_json::to_value(stored_attachments)
+        && let Ok(val) = bistre_protocol::to_json_value(&stored_attachments)
     {
         map.insert("attachments".to_owned(), val);
     }
-    if let Ok(val) = serde_json::to_value(context_attachments) {
+    if let Ok(val) = bistre_protocol::to_json_value(&context_attachments) {
         map.insert("context_attachments".to_owned(), val);
     }
     Value::Object(map).to_string()
@@ -140,12 +140,12 @@ impl RunTurn<'_> {
         );
         meta.insert("run_id".to_owned(), Value::String(self.run_id.to_owned()));
         if !all_attachments.is_empty()
-            && let Ok(val) = serde_json::to_value(&all_attachments)
+            && let Ok(val) = bistre_protocol::to_json_value(&all_attachments)
         {
             meta.insert("attachments".to_owned(), val);
         }
         if !all_context.is_empty()
-            && let Ok(val) = serde_json::to_value(&all_context)
+            && let Ok(val) = bistre_protocol::to_json_value(&all_context)
         {
             meta.insert("context_attachments".to_owned(), val);
         }

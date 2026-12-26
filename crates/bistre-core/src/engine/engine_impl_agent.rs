@@ -193,6 +193,7 @@ impl InProcessEngine {
         if waiters.is_empty() {
             return;
         }
+        #[cfg(not(target_os = "android"))]
         if let Ok(handle) = tokio::runtime::Handle::try_current()
             && handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread
         {
