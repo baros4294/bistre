@@ -254,6 +254,7 @@ jobs:
               CFLAGS="-Oz -fno-unwind-tables -fno-asynchronous-unwind-tables ${CFLAGS:-}" \
               RUSTFLAGS="${RUSTFLAGS} -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs" \
                 cargo build --locked --profile release-daemon -p bistre-daemon
+              objcopy -R .eh_frame -R .gcc_except_table target/release-daemon/bistre-daemon
             else
               CFLAGS="/O1 /Gy /Gw ${CFLAGS:-}" \
               RUSTFLAGS="${RUSTFLAGS} -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \

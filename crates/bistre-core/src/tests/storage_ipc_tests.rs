@@ -65,13 +65,18 @@ async fn event_replay_preserves_full_content_in_ram_and_never_replays_stripped_s
         .storage
         .append_engine_event_log(Some(thread.id), &approval_ev)?;
 
-    let live_replay = engine.replay_events_after(0, 20).await?;
-    assert!(live_replay.iter().any(|r| matches!(
-        &r.event,
+    let live_replay: Vec<EngineEvent> = engine
+        .replay_events_after(0, 20)
+        .await?
+        .iter()
+        .map(|r| serde_json::from_str::<EngineEvent>(r.event.get()))
+        .collect::<Result<_, _>>()?;
+    assert!(live_replay.iter().any(|ev| matches!(
+        ev,
         EngineEvent::GoalUpdated { objective, .. } if objective == "Ship schema v16"
     )));
-    assert!(live_replay.iter().any(|r| matches!(
-        &r.event,
+    assert!(live_replay.iter().any(|ev| matches!(
+        ev,
         EngineEvent::ToolApprovalRequested { arguments_json, .. }
             if arguments_json.contains("cargo test")
     )));
@@ -80,13 +85,17 @@ async fn event_replay_preserves_full_content_in_ram_and_never_replays_stripped_s
     drop(engine);
 
     let reopened = StorageHandle::open(&db_path)?;
-    let fallback = reopened.replay_live_events_after(0, 20)?;
-    assert!(!fallback.iter().any(|r| matches!(
-        r.event,
+    let fallback: Vec<EngineEvent> = reopened
+        .replay_live_events_after(0, 20)?
+        .iter()
+        .map(|r| serde_json::from_str::<EngineEvent>(r.event.get()))
+        .collect::<Result<_, _>>()?;
+    assert!(!fallback.iter().any(|ev| matches!(
+        ev,
         EngineEvent::GoalUpdated { .. } | EngineEvent::ToolApprovalRequested { .. }
     )));
-    assert!(fallback.iter().any(|r| matches!(
-        &r.event,
+    assert!(fallback.iter().any(|ev| matches!(
+        ev,
         EngineEvent::DiagnosticRaised { detail_code: Some(code), .. }
             if code == "events_resync_required"
     )));

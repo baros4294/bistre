@@ -20,18 +20,14 @@ Follow `SOUL.md` for engineering principles and voice.
 
 Load at most 1-2 matching `SKILL.md` files on demand.
 
-| Task Type | Load File | Do Not Load When |
-|---|---|---|
-| Multi-file design, ambiguous scope, R2/R3 risk | `.agents/skills/plan/SKILL.md` | Single-file trivial edit with clear scope |
-| Bug diagnosis, test failure, perf regression | `.agents/skills/debug/SKILL.md` | Greenfield feature with no failing behavior |
-| Test authoring, assertion audit, pre-merge check | `.agents/skills/verify-test/SKILL.md` | Initial scoping before any code change |
-| UI layout, styling, full-stack architecture | `.agents/skills/fullstack-architect/SKILL.md` | Trivial single-file doc edit |
+- Multi-file design, ambiguous scope, R2/R3 risk: load `.agents/skills/plan/SKILL.md` (skip for single-file trivial edits with clear scope).
+- Bug diagnosis, test failure, perf regression: load `.agents/skills/debug/SKILL.md` (skip for greenfield features with no failing behavior).
+- Test authoring, assertion audit, pre-merge check: load `.agents/skills/verify-test/SKILL.md` (skip for initial scoping before any code change).
+- UI layout, styling, full-stack architecture: load `.agents/skills/fullstack-architect/SKILL.md` (skip for trivial single-file doc edits).
 
 ## Subsystem Pointers & Tooling
 
-| Subsystem | Owning Doc | Primary Checks / Tooling |
-|---|---|---|
-| Rust core, daemon/FFI, SQLite, vault, security | `docs/ARCHITECTURE.md` | `cargo check -p <crate>` (PowerShell on Windows), `just lint-rust`, `bistre-tool ffi-isolation` |
-| Providers, replay, agent loop, tools, MCP, skills | `docs/PROVIDERS_AND_AGENT.md` | `cargo nextest run -p <crate> <name>`, `just test-rust` |
-| Sepia Book tokens, Ink Primitives, a11y, l10n | `docs/UI_DESIGN.md` | `just lint-dart`, `just test-flutter`, `just test-goldens`, `bistre-tool i18n-check` / `i18n-gen` |
-| Local gates, CI tiers, workflows, release/OTA | `docs/CI_AND_RELEASE.md` | `just check`, `just check-all`, `just check-full`, `tools/bistre-tool` (`check`, `verify-elf`, `version`) |
+- Rust core, daemon/FFI, SQLite, vault, security (`docs/ARCHITECTURE.md`): `cargo check -p <crate>` (PowerShell on Windows), `just lint-rust`, `bistre-tool ffi-isolation`.
+- Providers, replay, agent loop, tools, MCP, skills (`docs/PROVIDERS_AND_AGENT.md`): `cargo nextest run -p <crate> <name>`, `just test-rust`.
+- Sepia Book tokens, Ink Primitives, a11y, l10n (`docs/UI_DESIGN.md`): `just lint-dart`, `just test-flutter`, `just test-goldens`, `bistre-tool i18n-check` / `i18n-gen`.
+- Local gates, CI tiers, workflows, release/OTA (`docs/CI_AND_RELEASE.md`): `just check`, `just check-all`, `just check-full`, `tools/bistre-tool` (`check`, `verify-elf`, `version`).

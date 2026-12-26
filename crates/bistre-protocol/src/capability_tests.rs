@@ -287,3 +287,125 @@ fn path_host_budget_and_diagnostic_mapping_enforce_fail_closed()
     );
     Ok(())
 }
+
+#[test]
+fn reissue_monotonic_intersects_claims_at_new_revision_and_fails_closed()
+-> Result<(), Box<dyn std::error::Error>> {
+    let authority = CapabilityAuthority::new([13_u8; 32]);
+    let other_authority = CapabilityAuthority::new([14_u8; 32]);
+    let now_ms = 1_700_000_000_000;
+    let parent = authority.mint(sample_claims(now_ms))?;
+    let child = authority.narrow(
+        &parent,
+        &CapabilityNarrowRequest {
+            turn_id: Some("turn-1:sub:1".to_owned()),
+            expires_at_ms: Some(now_ms + 30_000),
+            read_only: Some(false),
+            max_risk_tier: Some(ToolRiskTier::Tier2ExternalSideEffect),
+            workspace_roots: Some(vec![PathBuf::from("/workspace/project/crates")]),
+            network_hosts: Some(NetworkHostScope::DenyAll),
+            tool_scope: Some(ToolScope::AllowList(BTreeSet::from([
+                "read".to_owned(),
+                "write".to_owned(),
+            ]))),
+            spend_budget: SpendBudgetNarrow::Cap(MoneyMicros::from_micros(50_000)),
+        },
+        now_ms + 1_000,
+    )?;
+
+    authority.invalidate();
+    let mut fresh_parent = sample_claims(now_ms + 2_000);
+    fresh_parent.turn_id = "turn-1:approved:c1".to_owned();
+    fresh_parent.expires_at_ms = now_ms + 900_000;
+    fresh_parent.network_hosts = NetworkHostScope::AnyPublic;
+    fresh_parent.tool_scope = ToolScope::AllExceptDenied(BTreeSet::from(["write".to_owned()]));
+    fresh_parent.spend_budget_micros = Some(MoneyMicros::from_micros(900_000));
+
+    let reissued = authority.reissue_monotonic(&child, fresh_parent.clone(), now_ms + 2_000)?;
+    let verified = authority.verify(&reissued, now_ms + 2_000)?;
+    assert_eq!(
+        verified.claims().policy_revision,
+        authority.current_revision()
+    );
+    assert_eq!(verified.claims().expires_at_ms, now_ms + 30_000);
+    assert_eq!(verified.claims().network_hosts, NetworkHostScope::DenyAll);
+    assert_eq!(
+        verified.claims().tool_scope,
+        ToolScope::AllowList(BTreeSet::from(["read".to_owned()]))
+    );
+    assert_eq!(
+        verified.claims().workspace_roots,
+        vec![PathBuf::from("/workspace/project/crates")]
+    );
+    assert_eq!(
+        verified.claims().spend_budget_micros,
+        Some(MoneyMicros::from_micros(50_000))
+    );
+
+    assert_eq!(
+        other_authority
+            .reissue_monotonic(&child, fresh_parent.clone(), now_ms + 2_000)
+            .err(),
+        Some(CapabilityError::InvalidSignature)
+    );
+    assert!(matches!(
+        authority.reissue_monotonic(&child, fresh_parent, now_ms + 31_000),
+        Err(CapabilityError::Expired { .. })
+    ));
+    Ok(())
+}
+
+#[test]
+fn narrow_roots_rejects_workspace_symlink_pointing_outside_parent()
+-> Result<(), Box<dyn std::error::Error>> {
+    let authority = CapabilityAuthority::new([17_u8; 32]);
+    let now_ms = 1_700_000_000_000;
+    let ws_dir = tempfile::tempdir()?;
+    let outside_dir = tempfile::tempdir()?;
+    let real_sub = ws_dir.path().join("real_sub");
+    std::fs::create_dir_all(&real_sub)?;
+    let escape_link = ws_dir.path().join("escape_link");
+
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(outside_dir.path(), &escape_link)?;
+    #[cfg(windows)]
+    if let Err(err) = std::os::windows::fs::symlink_dir(outside_dir.path(), &escape_link) {
+        if err.raw_os_error() == Some(1314) {
+            return Ok(());
+        }
+        return Err(err.into());
+    }
+
+    let mut claims = sample_claims(now_ms);
+    claims.workspace_roots = vec![ws_dir.path().to_path_buf()];
+    let parent = authority.mint(claims)?;
+
+    let ok_child = authority.narrow(
+        &parent,
+        &CapabilityNarrowRequest {
+            workspace_roots: Some(vec![real_sub.clone()]),
+            ..Default::default()
+        },
+        now_ms + 100,
+    )?;
+    assert_eq!(
+        ok_child.claims().workspace_roots,
+        vec![normalize_root(&std::fs::canonicalize(&real_sub)?)]
+    );
+
+    let err = authority.narrow(
+        &parent,
+        &CapabilityNarrowRequest {
+            workspace_roots: Some(vec![escape_link]),
+            ..Default::default()
+        },
+        now_ms + 100,
+    );
+    assert_eq!(
+        err.err(),
+        Some(CapabilityError::WideningAttempt {
+            field: "workspace_roots"
+        })
+    );
+    Ok(())
+}

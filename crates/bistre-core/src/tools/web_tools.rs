@@ -6,7 +6,7 @@
 //! head + tail truncation.
 
 use crate::tools::ToolExecutionOutput;
-use bistre_protocol::{BistreResult, ToolRiskTier};
+use bistre_protocol::{BistreResult, NetworkHostScope, ToolRiskTier};
 use http::header::{ACCEPT, HeaderMap, HeaderValue};
 use regex_lite::Regex;
 use std::sync::LazyLock;
@@ -48,13 +48,19 @@ const MAX_ATTR_QUOTE_LOOKAHEAD: usize = 256;
 pub(crate) async fn tool_web_fetch(
     web: &crate::ssrf::PublicWebTransport,
     url: &str,
+    host_scope: &NetworkHostScope,
 ) -> BistreResult<ToolExecutionOutput> {
     let started = Instant::now();
     let mut headers = HeaderMap::new();
     let accept = "text/markdown, text/html;q=0.9, text/plain;q=0.8, application/json;q=0.7";
     headers.insert(ACCEPT, HeaderValue::from_static(accept));
     let fetched = web
-        .get_with_headers(url.trim(), &headers, MAX_WEB_FETCH_NETWORK_BYTES)
+        .get_with_headers(
+            url.trim(),
+            &headers,
+            MAX_WEB_FETCH_NETWORK_BYTES,
+            host_scope,
+        )
         .await?;
     let mime = fetched
         .content_type
@@ -142,8 +148,9 @@ pub(crate) async fn tool_web_search_with_endpoint(
     query: &str,
     max_results: usize,
     endpoint: &str,
+    host_scope: &NetworkHostScope,
 ) -> BistreResult<ToolExecutionOutput> {
-    crate::web_search::tool_web_search(web, endpoint, query, max_results).await
+    crate::web_search::tool_web_search(web, endpoint, query, max_results, host_scope).await
 }
 
 pub(crate) fn extract_html_title(raw: &str) -> Option<String> {

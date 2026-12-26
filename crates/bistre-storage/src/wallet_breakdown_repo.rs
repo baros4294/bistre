@@ -45,10 +45,14 @@ impl StorageHandle {
     /// reservations are excluded.
     pub fn wallet_spend_breakdown(&self, since_unix_ms: i64) -> BistreResult<WalletSpendBreakdown> {
         let conn = self.open_reader()?;
-        // `wallet_usage_by_purpose_on` already orders by `SpendPurpose::ALL`, and `sort_by` is
-        // stable, so ties on `(cost, requests)` preserve canonical `SpendPurpose::ALL` order.
+        // Tie-break on canonical `SpendPurpose::ALL` order so `sort_unstable_by` is deterministic.
         let mut by_purpose = wallet_usage_by_purpose_on(&conn, since_unix_ms)?;
-        by_purpose.sort_by_key(|a| std::cmp::Reverse((a.cost, a.requests)));
+        by_purpose.sort_unstable_by(|a, b| {
+            b.cost
+                .cmp(&a.cost)
+                .then_with(|| b.requests.cmp(&a.requests))
+                .then_with(|| purpose_rank(a.purpose).cmp(&purpose_rank(b.purpose)))
+        });
         let (total_requests, total_input_tokens, total_output_tokens, total_cost) = by_purpose
             .iter()
             .fold((0_u64, 0_u64, 0_u64, 0_i64), |(r, i, o, c), row| {
@@ -200,8 +204,15 @@ fn wallet_usage_by_purpose_on(
             })
         })
         .collect::<BistreResult<_>>()?;
-    usage.sort_by_key(|u| SpendPurpose::ALL.iter().position(|p| *p == u.purpose));
+    usage.sort_unstable_by_key(|a| purpose_rank(a.purpose));
     Ok(usage)
+}
+
+fn purpose_rank(purpose: SpendPurpose) -> usize {
+    SpendPurpose::ALL
+        .iter()
+        .position(|p| *p == purpose)
+        .unwrap_or(usize::MAX)
 }
 
 fn query_breakdown_by(

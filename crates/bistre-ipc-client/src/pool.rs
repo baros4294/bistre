@@ -11,8 +11,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use bistre_protocol::{
-    BistreError, BistreResult, DaemonRpcRequest, DaemonRpcResponse, DiagnosticKey,
-    IPC_PROTOCOL_VERSION,
+    BinaryIpcFrame, BistreError, BistreResult, DaemonRpcRequest, DaemonRpcResponse, DiagnosticKey,
+    IPC_PROTOCOL_VERSION, encode_rpc_request_parts,
 };
 use parking_lot::Mutex;
 use tokio::sync::{mpsc, oneshot};
@@ -39,14 +39,6 @@ pub enum MuxCallError {
 enum ConnectOutcome {
     Mux(Arc<MuxConnection>),
     SingleShot,
-}
-
-#[derive(serde::Serialize)]
-struct RawDaemonRpcRequest<'a> {
-    protocol_version: u32,
-    request_id: u64,
-    method: &'a str,
-    params: &'a serde_json::value::RawValue,
 }
 
 struct EncodedRequest {
@@ -110,7 +102,13 @@ impl MuxConnection {
                         "received forward-version unknown diagnostic key on multiplexed IPC stream"
                     );
                 }
-                let waiter = reader_pending.lock().remove(&resp.request_id);
+                let (waiter, idle) = {
+                    let mut map = reader_pending.lock();
+                    (map.remove(&resp.request_id), map.is_empty())
+                };
+                if idle {
+                    frame_reader.shrink_idle();
+                }
                 if let Some(tx) = waiter
                     && tx.send(Ok(resp)).is_err()
                 {
@@ -223,12 +221,10 @@ impl IpcMuxPool {
         relaunch: Option<&DaemonRelauncher>,
     ) -> Result<DaemonRpcResponse, MuxCallError> {
         let request_id = request.request_id;
-        let payload = serde_json::to_vec(&request).map_err(|_| {
-            MuxCallError::NotSent(BistreError::with_detail(
-                DiagnosticKey::InternalError,
-                "ipc_encode",
-            ))
-        })?;
+        let mut payload = Vec::new();
+        request
+            .encode_binary(&mut payload)
+            .map_err(MuxCallError::NotSent)?;
         drop(request);
         self.call_encoded(
             encode_checked(request_id, payload)?,
@@ -240,8 +236,8 @@ impl IpcMuxPool {
         .await
     }
 
-    /// Sends one pre-serialized JSON RPC without building intermediate `serde_json::Value` DOM
-    /// trees for either the request parameters or the response payload.
+    /// Sends one pre-serialized JSON RPC over binary IPC framing without building intermediate
+    /// `serde_json::Value` DOM trees or JSON envelopes.
     pub async fn call_raw_json(
         &self,
         request_id: u64,
@@ -259,18 +255,15 @@ impl IpcMuxPool {
                     "rpc_params",
                 ))
             })?;
-        let req = RawDaemonRpcRequest {
-            protocol_version: IPC_PROTOCOL_VERSION,
+        let mut payload = Vec::new();
+        encode_rpc_request_parts(
+            &mut payload,
+            IPC_PROTOCOL_VERSION,
             request_id,
             method,
-            params,
-        };
-        let payload = serde_json::to_vec(&req).map_err(|_| {
-            MuxCallError::NotSent(BistreError::with_detail(
-                DiagnosticKey::InternalError,
-                "ipc_encode",
-            ))
-        })?;
+            params.get(),
+        )
+        .map_err(MuxCallError::NotSent)?;
         self.call_encoded(
             encode_checked(request_id, payload)?,
             limit,

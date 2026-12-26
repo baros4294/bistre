@@ -2824,3 +2824,104 @@ pub fn good_assertions(rc: i32, closed: i32) {
         "unexpected findings for safe debug_asserts: {ok:?}"
     );
 }
+
+#[test]
+fn minimal_markdown_flags_all_forbidden_constructs_on_scoped_docs() {
+    let em = '\u{2014}';
+    let bad_doc = format!(
+        concat!(
+            "# Title\n",
+            "Bold with **stars** here.\n",
+            "Bold with __underscores__ here.\n",
+            "Italic with *stars* here.\n",
+            "Italic with _underscores_ here.\n",
+            "| Col A | Col B |\n",
+            "|---|---|\n",
+            "> A blockquote line.\n",
+            "#### Level 4 Heading\n",
+            "##### Level 5 Heading\n",
+            "Em dash {em} forbidden.\n",
+            "Bold wrapping **`code`** here.\n",
+        ),
+        em = em
+    );
+
+    for rel in [
+        "AGENTS.md",
+        "CONTRIBUTING.md",
+        "SOUL.md",
+        "docs/ARCHITECTURE.md",
+        "docs/UI_DESIGN.md",
+    ] {
+        let mut findings = Vec::new();
+        crate::text_checks::scan_text_file(rel, &bad_doc, &mut findings);
+        let md_lines: Vec<usize> = findings
+            .iter()
+            .filter(|f| f.rule == "doc-minimal-markdown")
+            .map(|f| f.line)
+            .collect();
+        assert_eq!(
+            md_lines,
+            vec![2, 3, 4, 5, 6, 7, 8, 9, 10, 12],
+            "expected all forbidden markdown lines in {rel}, got: {findings:?}"
+        );
+        assert!(
+            findings
+                .iter()
+                .any(|f| f.rule == "no-em-dash" && f.line == 11),
+            "expected no-em-dash on line 11 in {rel}, got: {findings:?}"
+        );
+    }
+
+    for out_of_scope in ["README.md", "CHANGELOG.md"] {
+        let mut findings = Vec::new();
+        crate::text_checks::scan_text_file(out_of_scope, &bad_doc, &mut findings);
+        assert!(
+            !findings.iter().any(|f| f.rule == "doc-minimal-markdown"),
+            "out-of-scope doc {out_of_scope} must not trigger doc-minimal-markdown: {findings:?}"
+        );
+    }
+}
+
+#[test]
+fn minimal_markdown_allows_valid_docs_inline_code_and_fences() {
+    let valid_doc = concat!(
+        "# Top Heading\n",
+        "## Section Heading\n",
+        "### Subsection Heading\n",
+        "\n",
+        "Plain paragraph with `snake_case_ident`, `*const u8`, `*mut c_void`, `a | b`, and `> quote`.\n",
+        "Double backticks ``**bold** and _italic_`` stay ignored.\n",
+        "Comparison >= 4.5:1 and intraword foo_bar_baz are allowed.\n",
+        "\n",
+        "- Dash bullet with `docs/*.md` and `cargo clippy`.\n",
+        "* Star bullet with 2 * 3 = 6 and `*ptr`.\n",
+        "  * Nested star bullet with `my_var_name`.\n",
+        "1. Numbered item with `bistre_app`.\n",
+        "\n",
+        "```markdown\n",
+        "#### Heading inside fence\n",
+        "**bold** and *italic* and _italic_ and __bold__\n",
+        "| Col A | Col B |\n",
+        "> Blockquote inside fence\n",
+        "```\n",
+        "\n",
+        "~~~\n",
+        "**bold inside tilde fence**\n",
+        "~~~\n",
+    );
+
+    for rel in [
+        "AGENTS.md",
+        "CONTRIBUTING.md",
+        "SOUL.md",
+        "docs/CI_AND_RELEASE.md",
+    ] {
+        let mut findings = Vec::new();
+        crate::text_checks::scan_text_file(rel, valid_doc, &mut findings);
+        assert!(
+            findings.is_empty(),
+            "expected valid minimal markdown in {rel} to pass, got: {findings:?}"
+        );
+    }
+}
