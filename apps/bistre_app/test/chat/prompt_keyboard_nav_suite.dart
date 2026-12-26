@@ -132,7 +132,9 @@ void main() {
         await t.pump();
         expect(_isRowSelected(t, 'Code review checklist'), isTrue);
 
-        await t.tap(find.text('writing'));
+        await t.tap(find.byKey(const Key('composer_prompts_tag_dropdown')));
+        await t.pumpAndSettle();
+        await t.tap(find.text('writing').last);
         await t.pumpAndSettle();
         expect(_isRowSelected(t, 'Summarize research'), isTrue);
       }, gw: gw);

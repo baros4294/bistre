@@ -235,6 +235,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
                       semanticsLabel: t(
                         L10nKey.settingsAssistantsDefaultProvider,
                       ),
+                      searchable: true,
                       selected: globalPid.isNotEmpty
                           ? globalPid
                           : providers.first.id,

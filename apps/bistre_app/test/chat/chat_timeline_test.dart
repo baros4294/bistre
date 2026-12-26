@@ -668,7 +668,9 @@ void main() {
       );
       await t.tap(find.byKey(const Key('composer_prompts_button')));
       await t.pumpAndSettle();
-      await t.tap(find.text('summary'));
+      await t.tap(find.byKey(const Key('composer_prompts_tag_dropdown')));
+      await t.pumpAndSettle();
+      await t.tap(find.text('summary').last);
       await t.pumpAndSettle();
       expect(find.text('Three Bullets'), findsOneWidget);
       final exported = await s.controller.exportPromptTemplatesJson();

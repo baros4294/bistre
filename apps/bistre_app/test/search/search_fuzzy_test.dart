@@ -331,8 +331,18 @@ void main() {
         final filtered = modelPickerMatches(models, const <String>{
           'model-14',
         }, 'model-14');
-        expect(filtered.map((m) => m.id), isNot(contains('model-14')));
-        expect(filtered.length, 10, reason: 'model-140 .. model-149');
+        final ids = filtered.map((m) => m.id).toList();
+        expect(ids, isNot(contains('model-14')));
+        expect(
+          ids.take(10),
+          containsAll(<String>[for (var i = 140; i < 150; i++) 'model-$i']),
+          reason: 'model-140 .. model-149 rank first',
+        );
+        expect(
+          ids,
+          contains('model-104'),
+          reason: 'fuzzy subsequence matches model-104',
+        );
       },
     );
 

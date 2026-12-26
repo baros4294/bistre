@@ -114,8 +114,19 @@ void registerOnboardingVerifyAndPickerTests() {
 
         await tapVisible(
           t,
-          find.byKey(const ValueKey('quick_setup_chip_custom')),
+          find.byKey(const Key('quick_setup_provider_dropdown')),
         );
+        await t.enterText(
+          find.descendant(
+            of: find.byKey(
+              const ValueKey<String>('bistre_dropdown_search_input'),
+            ),
+            matching: find.byType(EditableText),
+          ),
+          'local',
+        );
+        await t.pumpAndSettle();
+        await tapVisible(t, find.text('Local or custom server').last);
         expect(urlText(), 'http://127.0.0.1:11434/v1');
         expect(
           find.text(
@@ -126,20 +137,23 @@ void registerOnboardingVerifyAndPickerTests() {
 
         await tapVisible(
           t,
-          find.byKey(const ValueKey('quick_setup_preset_lmstudio')),
+          find.byKey(const Key('quick_setup_preset_dropdown')),
         );
+        await tapVisible(t, find.text('LM Studio').last);
         expect(urlText(), 'http://127.0.0.1:1234/v1');
 
         await tapVisible(
           t,
-          find.byKey(const ValueKey('quick_setup_preset_vllm')),
+          find.byKey(const Key('quick_setup_preset_dropdown')),
         );
+        await tapVisible(t, find.text('vLLM').last);
         expect(urlText(), 'http://127.0.0.1:8000/v1');
 
         await tapVisible(
           t,
-          find.byKey(const ValueKey('quick_setup_preset_ollama')),
+          find.byKey(const Key('quick_setup_preset_dropdown')),
         );
+        await tapVisible(t, find.text('Ollama').last);
         expect(urlText(), 'http://127.0.0.1:11434/v1');
 
         await tapVisible(t, find.byKey(const Key('quick_setup_submit')));

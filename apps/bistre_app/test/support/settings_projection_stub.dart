@@ -280,6 +280,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
                 icon: 'moon',
               ),
             ],
+            presentation: 'searchable_dropdown',
             slashVerb: '/theme',
           ),
           _choiceRow(
@@ -315,6 +316,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
                 labelKey: 'settings.appearance.custom_accent_hex',
               ),
             ],
+            presentation: 'searchable_dropdown',
           ),
           _textRow(
             'custom_accent_hex',
@@ -523,6 +525,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
                 literalLabel: 'Max',
               ),
             ],
+            presentation: 'searchable_dropdown',
             slashVerb: '/thinking',
           ),
         ],

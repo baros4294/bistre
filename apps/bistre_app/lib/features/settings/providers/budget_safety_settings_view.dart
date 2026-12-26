@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
+import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/layout/formatters.dart';
 import '../../../design/motion/folio_activity_indicators.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
@@ -220,25 +221,32 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                   'wallet_daily_ceiling_micros': (ctx) => BistreSettingRow(
                     anchorKey: 'trust.daily_limit',
                     label: l10n.t(L10nKey.settingsBudgetCustomAmount),
-                    bottom: bistreColumn([
-                      _buildDailyLimitInput(ctx, l10n),
-                      bistreWrap([
+                    trailing: BistreDropdown<int?>(
+                      key: const ValueKey('budget_quick_cap_dropdown'),
+                      semanticsLabel: l10n.t(
+                        L10nKey.settingsBudgetCustomAmount,
+                      ),
+                      searchable: true,
+                      reduceMotionOverride: ctrl.reduceMotionOverride,
+                      selected: _quickCaps.any((p) => p.$1 == capMicros)
+                          ? capMicros
+                          : null,
+                      onSelected: (micros) {
+                        if (micros != null) _applyCap(micros);
+                      },
+                      options: [
+                        BistreDropdownOption<int?>(
+                          value: null,
+                          label: l10n.t(L10nKey.settingsBudgetCustomAmount),
+                        ),
                         for (final preset in _quickCaps)
-                          InkChip(
+                          BistreDropdownOption<int?>(
+                            value: preset.$1,
                             label: rtl ? l10n.isolateLtr(preset.$2) : preset.$2,
-                            tooltip: l10n.t(
-                              L10nKey.settingsBudgetQuickCapHint,
-                              {
-                                'amount': rtl
-                                    ? l10n.isolateLtr(preset.$2)
-                                    : preset.$2,
-                              },
-                            ),
-                            selected: capMicros == preset.$1,
-                            onSelected: () => _applyCap(preset.$1),
                           ),
-                      ], spacing: 6),
-                    ], spacing: 10),
+                      ],
+                    ),
+                    bottom: _buildDailyLimitInput(ctx, l10n),
                   ),
                 },
                 rowBottomBuilders: {

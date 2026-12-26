@@ -659,10 +659,6 @@ void main() {
         (L10nKey.chatSearchAllScope, L10nKey.chatSearchAllScopeHint),
         (L10nKey.chatSvgPreview, L10nKey.chatSvgPreviewHint),
         (L10nKey.chatSvgSource, L10nKey.chatSvgSourceHint),
-        (
-          L10nKey.providerSetupLocalOption,
-          L10nKey.providerSetupLocalOptionHint,
-        ),
       ];
       for (final locale in const ['en', 'vi', 'ar']) {
         l10n.setLocale(locale);
@@ -675,19 +671,24 @@ void main() {
     });
   });
 
-  test('promptMatchesQuery matches title, tags, and body', () {
-    const sample = EnginePromptTemplate(
-      id: 'p1',
-      title: 'Architecture Review',
-      body: 'Audit lock contention and tail latency',
-      tags: <String>['rust', 'perf'],
-    );
-    expect(promptMatchesQuery(sample, ''), isTrue);
-    expect(promptMatchesQuery(sample, 'arch'), isTrue);
-    expect(promptMatchesQuery(sample, 'rust'), isTrue);
-    expect(promptMatchesQuery(sample, 'latency'), isTrue);
-    expect(promptMatchesQuery(sample, 'python'), isFalse);
-  });
+  test(
+    'promptMatchesQuery matches title, tags, body, and fuzzy subsequences',
+    () {
+      const sample = EnginePromptTemplate(
+        id: 'p1',
+        title: 'Architecture Review',
+        body: 'Audit lock contention and tail latency',
+        tags: <String>['rust', 'perf'],
+      );
+      expect(promptMatchesQuery(sample, ''), isTrue);
+      expect(promptMatchesQuery(sample, 'arch'), isTrue);
+      expect(promptMatchesQuery(sample, 'arcrv'), isTrue);
+      expect(promptMatchesQuery(sample, 'rust'), isTrue);
+      expect(promptMatchesQuery(sample, 'latency'), isTrue);
+      expect(promptMatchesQuery(sample, 'tltncy'), isTrue);
+      expect(promptMatchesQuery(sample, 'python'), isFalse);
+    },
+  );
 
   testWidgets(
     'mid-run attachment-only Queue and Steer Now work across desktop and phone',

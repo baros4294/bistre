@@ -262,13 +262,15 @@ void main() {
           SettingsTab.appearance,
           sectionKey: 'appearance',
         );
-        final pureBlack = f(L10nKey.settingsAppearancePresetPureBlack);
-        await scrollSettingsTo(t, pureBlack);
+        final themeDropdown = find.byKey(
+          const ValueKey('appearance_theme_presets_dropdown'),
+        );
+        await tapScrolled(t, themeDropdown);
         for (final k in kAllAppearancePresetKeys) {
-          expect(f(k), findsOneWidget);
+          expect(f(k), findsAtLeastNWidgets(1));
         }
         expect(f(L10nKey.settingsAppearanceThemeSection), findsOneWidget);
-        await tapSettled(t, pureBlack);
+        await tapSettled(t, f(L10nKey.settingsAppearancePresetPureBlack).last);
         expect(
           (c.settings.theme, c.settings.accentPreset, c.isDark),
           ('pure_black', 'preset', true),

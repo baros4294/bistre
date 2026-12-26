@@ -225,7 +225,7 @@ pub(super) fn default_models_section(s: &AppSettings) -> SettingSection {
                         choice("xhigh", "chat.effort_extra", None),
                         choice("max", "chat.effort_max", None),
                     ],
-                    presentation: ChoicePresentation::Dropdown,
+                    presentation: ChoicePresentation::SearchableDropdown,
                 },
             ),
         ],
