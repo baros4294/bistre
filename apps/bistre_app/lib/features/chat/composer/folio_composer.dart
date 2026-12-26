@@ -680,7 +680,7 @@ class _FolioComposerState extends State<FolioComposer> {
           child: buildComposerAttachments(context, ctrl),
         ),
       if (!compact && ctrl.hasConfiguredProvider && ctrl.activeProvider != null)
-        BistreSpacing.steb(hPad - 4, 8, hPad, 0).pad(
+        BistreSpacing.steb(hPad - 4, 10, hPad, 0).pad(
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: ComposerModelPill(controller: ctrl),
@@ -689,12 +689,12 @@ class _FolioComposerState extends State<FolioComposer> {
       BistreSpacing.steb(
         hPad,
         compact
-            ? 10
+            ? 9
             : (ctrl.hasConfiguredProvider && ctrl.activeProvider != null
-                  ? 6
-                  : 14),
+                  ? 7
+                  : 13),
         hPad,
-        compact ? 6 : 10,
+        compact ? 7 : 8,
       ).pad(
         compact
             ? _buildCompactRow(context, info, composerField)
@@ -702,7 +702,18 @@ class _FolioComposerState extends State<FolioComposer> {
       ),
       if (compact)
         _buildCompactTray(context, l10n, info)
-      else
+      else ...[
+        SizedBox(
+          height: 1,
+          width: double.infinity,
+          child: ColoredBox(
+            color: theme.reducedEffects
+                ? theme.borderHairline
+                : theme.borderHairline.withValues(
+                    alpha: theme.borderHairline.a * 0.55,
+                  ),
+          ),
+        ),
         DecoratedBox(
           decoration: BoxDecoration(
             color: theme.reducedEffects
@@ -712,7 +723,7 @@ class _FolioComposerState extends State<FolioComposer> {
               bottom: Radius.circular(BistreRadius.r16 - 1),
             ),
           ),
-          child: BistreSpacing.steb(10, 6, 10, 8).pad(
+          child: BistreSpacing.steb(12, 6, 12, 7).pad(
             ComposerToolbar(
               // The model decides which chips show (Model pill, Thinking, Format). Streaming
               // stays out of the key so starting a reply never bounces the toolbar
@@ -732,6 +743,7 @@ class _FolioComposerState extends State<FolioComposer> {
             ),
           ),
         ),
+      ],
     ]);
     final sheet = ListenableBuilder(
       listenable: widget.focusNode,
