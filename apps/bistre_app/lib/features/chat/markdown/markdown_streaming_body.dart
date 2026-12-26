@@ -236,19 +236,26 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
               didReset: didReset,
             );
             final blocks = _tracker.blocks;
-            final children = List<Widget>.of(_committedWidgets);
-            for (var i = _tracker.committedCount; i < blocks.length; i++) {
-              _appendStreamingBlockWidget(
-                children,
-                innerContext,
-                theme,
-                l10n,
-                blocks[i],
-                index: i,
-              );
+            final committedCount = _tracker.committedCount;
+            final List<Widget> children;
+            if (committedCount >= blocks.length) {
+              children = _committedWidgets;
+            } else {
+              children = List<Widget>.of(_committedWidgets);
+              for (var i = committedCount; i < blocks.length; i++) {
+                _appendStreamingBlockWidget(
+                  children,
+                  innerContext,
+                  theme,
+                  l10n,
+                  blocks[i],
+                  index: i,
+                );
+              }
             }
             return LineSelection(
               key: ValueKey<String?>(l10n?.activeLocale),
+              appendOrder: true,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,

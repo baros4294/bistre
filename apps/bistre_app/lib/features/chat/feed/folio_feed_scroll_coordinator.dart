@@ -284,6 +284,7 @@ class FolioFeedScrollCoordinator {
   }
 
   void _onScrollPositionChanged() {
+    if (_programmaticScroll && !showJumpToLatest.value) return;
     if (!scrollController.hasClients) return;
     final pos = scrollController.position;
     showJumpToLatest.value = pos.maxScrollExtent - pos.pixels > 120;
@@ -308,7 +309,10 @@ class FolioFeedScrollCoordinator {
     _lastMaxExtent = m.maxScrollExtent;
     if (shrank && _autoFollow) {
       _scheduleAutoFollowJump();
-    } else if (grew && _autoFollow && m.maxScrollExtent - m.pixels > 0.5) {
+    } else if (grew &&
+        _autoFollow &&
+        !_liveScrollScheduled &&
+        m.maxScrollExtent - m.pixels > 0.5) {
       _scheduleAutoFollowJump(onlyIfBelowMax: true);
     }
     return false;

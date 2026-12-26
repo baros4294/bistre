@@ -61,6 +61,8 @@ final class OpenTailHighlightCache {
         ? text.substring(0, text.length - 1)
         : text;
     if (!isOpen) {
+      final reused = takeChunkSpan(painted, theme, language: language);
+      if (reused != null) return reused;
       reset();
       return highlightCodeSpans(painted, theme, language: language);
     }
