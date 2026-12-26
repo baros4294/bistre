@@ -491,9 +491,13 @@ void main() {
       await scrollSettingsTo(tester, cu);
       expect(cu, findsOneWidget);
 
-      await tester.runAsync<void>(shell.controller.shutdownEngine);
+      await tester.runAsync<void>(
+        shell.controller.lifecycleController.shutdownEngine,
+      );
       expect(shell.gateway.callsTo('shutdown'), hasLength(1));
-      await tester.runAsync<void>(shell.controller.shutdownEngine);
+      await tester.runAsync<void>(
+        shell.controller.lifecycleController.shutdownEngine,
+      );
       expect(shell.gateway.callsTo('shutdown'), hasLength(1));
       await shell.dispose();
     },
@@ -521,7 +525,7 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 500));
       expect(preGw.callsTo('applySettingMutation'), isEmpty);
-      await preCtrl.bootstrap('memory');
+      await preCtrl.lifecycleController.bootstrap('memory');
       expect(
         (preCtrl.bootState, preCtrl.lastDiagnosticKey),
         (BootState.ready, null),
@@ -673,7 +677,7 @@ _pumpModelPickerHarness(WidgetTester tester) async {
     c.dispose();
     await gw.shutdown();
   });
-  await c.bootstrap('memory');
+  await c.lifecycleController.bootstrap('memory');
   await c.fetchModelsForProvider('openai');
   final l10n = await pumpFresh(
     tester,

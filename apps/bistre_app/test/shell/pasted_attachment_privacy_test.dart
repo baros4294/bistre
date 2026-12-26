@@ -105,7 +105,7 @@ void main() {
           defaultThreadTitle: 'New chat',
           isDevEnvironment: true,
         );
-        await ctrl.bootstrap(dataDir.path);
+        await ctrl.lifecycleController.bootstrap(dataDir.path);
         addTearDown(() async {
           if (!ctrl.disposed) {
             ctrl.dispose();
@@ -116,7 +116,7 @@ void main() {
 
         final png = Uint8List.fromList(<int>[0x89, 0x50, 0x4E, 0x47, 1, 2]);
         expect(
-          await ctrl.attachInsertedImage(
+          await ctrl.attachmentController.attachInsertedImage(
             mimeType: 'image/png',
             bytes: png,
             imageFileName: 'Clipboard shot',
@@ -127,12 +127,12 @@ void main() {
         expect(removedAtt.name, 'Clipboard shot.png');
         expect(File(removedAtt.path).existsSync(), isTrue);
 
-        ctrl.removeAttachment(removedAtt.id);
+        ctrl.attachmentController.removeAttachment(removedAtt.id);
         await PastedFileStaging.flushOwnerForTesting(ctrl);
         expect(File(removedAtt.path).existsSync(), isFalse);
 
         expect(
-          await ctrl.attachInsertedImage(
+          await ctrl.attachmentController.attachInsertedImage(
             mimeType: 'image/png',
             bytes: png,
             imageFileName: 'Send shot',
@@ -146,7 +146,7 @@ void main() {
         expect(File(sentPath).existsSync(), isFalse);
 
         expect(
-          await ctrl.attachInsertedImage(
+          await ctrl.attachmentController.attachInsertedImage(
             mimeType: 'image/png',
             bytes: png,
             imageFileName: 'Wipe shot',
@@ -293,7 +293,7 @@ void main() {
         defaultThreadTitle: 'New chat',
         isDevEnvironment: true,
       );
-      await ctrl.bootstrap('memory');
+      await ctrl.lifecycleController.bootstrap('memory');
       addTearDown(() async {
         ctrl.dispose();
         await gw.shutdown();
@@ -574,7 +574,7 @@ void main() {
       defaultThreadTitle: 'New chat',
       isDevEnvironment: true,
     );
-    await ctrl.bootstrap('memory');
+    await ctrl.lifecycleController.bootstrap('memory');
     addTearDown(() async {
       ctrl.dispose();
       await gw.shutdown();

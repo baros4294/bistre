@@ -456,7 +456,7 @@ void main() {
         expect(pickedHex, isNot(beforeHex));
 
         await withShell(tester, (shell) async {
-          shell.controller.addAttachment(
+          shell.controller.attachmentController.addAttachment(
             const ComposerAttachment(
               id: 'att-1',
               name: 'a.txt',

@@ -82,7 +82,7 @@ void main() {
     );
     final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
     addTearDown(ctrl.dispose);
-    await ctrl.bootstrap('memory');
+    await ctrl.lifecycleController.bootstrap('memory');
 
     expect(gw.callsTo('loadBootSnapshot').length, 1);
     expect(gw.callsTo('loadSettings'), isEmpty);
@@ -100,7 +100,7 @@ void main() {
     expect(ctrl.session.bootEventCursor, 77);
 
     gw.calls.clear();
-    ctrl.handleEngineEvent(const EventsLaggedEvent());
+    ctrl.engineEventController.handleEngineEvent(const EventsLaggedEvent());
     await Future<void>.delayed(Duration.zero);
     expect(gw.callsTo('listThreads'), isNotEmpty);
     expect(gw.callsTo('listBackgroundTasks'), isNotEmpty);
@@ -287,12 +287,12 @@ void main() {
       final thread = gw.seedThread(title: 'Batch');
       final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
       addTearDown(ctrl.dispose);
-      await ctrl.bootstrap('memory');
+      await ctrl.lifecycleController.bootstrap('memory');
       ctrl.liveTurn.shouldPace = () => false;
-      ctrl.handleEngineEvent(
+      ctrl.engineEventController.handleEngineEvent(
         RunStartedEvent(threadId: thread.id, nodeId: 'n1'),
       );
-      ctrl.handleEngineEvent(
+      ctrl.engineEventController.handleEngineEvent(
         DeltaBatchEvent(
           threadId: thread.id,
           nodeId: 'n1',
@@ -357,10 +357,10 @@ void main() {
     final gw = RecordingStubGateway(seedConnectedOpenAi: true);
     final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
     addTearDown(ctrl.dispose);
-    await ctrl.bootstrap(dir.path);
+    await ctrl.lifecycleController.bootstrap(dir.path);
     expect(ctrl.safeMode, isTrue);
     expect(ctrl.reduceMotionOverride, isTrue);
-    ctrl.exitSafeMode();
+    ctrl.lifecycleController.exitSafeMode();
     expect(ctrl.safeMode, isFalse);
     expect(CrashRecorder.isSafeModeActive(dir.path), isFalse);
   });

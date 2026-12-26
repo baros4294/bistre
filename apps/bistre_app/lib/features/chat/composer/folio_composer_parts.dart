@@ -260,7 +260,7 @@ Future<void> pasteIntoComposer(
   ValueChanged<String> onTextChanged,
 ) async {
   final targetThreadId = ctrl.activeThread?.id, targetEpoch = ctrl.draftEpoch;
-  final text = await ctrl.takeComposerPaste(
+  final text = await ctrl.attachmentController.takeComposerPaste(
     textFileName: l10n.t(L10nKey.composerPastedTextName),
     imageFileName: l10n.t(L10nKey.composerPastedImageName),
   );

@@ -220,7 +220,7 @@ class SettingsController {
       _ses.activeThreadId = null;
       _folio.liveTurn.clear();
     } else {
-      await _folio.activateThread(
+      await _folio.threadActivationController.activateThread(
         snap.threads.first,
         snapshot: snap.activeThreadId == snap.threads.first.id ? snap : null,
       );
@@ -631,7 +631,9 @@ class SettingsController {
 
   void openSettings([SettingsTab? tab]) {
     _prefs.openSettingsState(tab: tab, clearTarget: true);
-    unawaited(_folio.sessionController.ensureSecondaryPostBootMetadataLoaded());
+    unawaited(
+      _folio.lifecycleController.ensureSecondaryPostBootMetadataLoaded(),
+    );
     setSettingsTab(_prefs.settingsTab);
   }
 
@@ -651,7 +653,9 @@ class SettingsController {
       settingKey: settingKey,
       providerId: providerId,
     );
-    unawaited(_folio.sessionController.ensureSecondaryPostBootMetadataLoaded());
+    unawaited(
+      _folio.lifecycleController.ensureSecondaryPostBootMetadataLoaded(),
+    );
     setSettingsTab(tab);
   }
 
@@ -744,7 +748,8 @@ class SettingsController {
   bool get studioPaneOpen => _prefs.studioPaneOpen;
 
   void _refreshForWorkbenchTab(WorkbenchTab tab) {
-    if (tab == WorkbenchTab.work) unawaited(_folio.refreshRunsAndPower());
+    if (tab == WorkbenchTab.work)
+      unawaited(_folio.agentRunController.refreshRunsAndPower());
     if (tab == WorkbenchTab.files) {
       unawaited(_folio.refreshChatFiles());
       unawaited(_folio.refreshCheckpoints());

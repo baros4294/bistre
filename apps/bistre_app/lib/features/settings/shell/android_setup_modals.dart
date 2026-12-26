@@ -110,7 +110,7 @@ Widget _androidPhoneUseSetupModal(
   builder: (context, _) {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context);
-    final a11y = controller.androidAccessibilityStatus;
+    final a11y = controller.hostHandoffController.androidAccessibilityStatus;
     final restricted = a11y.hasRestrictedSettingsGate || a11y.sdkInt == 0;
     return buildSettingsModalDialog(
       context,
@@ -172,7 +172,8 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
   late bool _reinstallHint = widget.showReinstallHint;
 
   Future<void> _requestPermission() async {
-    final res = await widget.controller.requestAndroidTermuxPermission();
+    final res = await widget.controller.hostHandoffController
+        .requestAndroidTermuxPermission();
     if (mounted && res.status == 'settings_or_reinstall') {
       setState(() => _reinstallHint = true);
     }
@@ -185,7 +186,7 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
     return ListenableBuilder(
       listenable: widget.controller,
       builder: (context, _) {
-        final st = widget.controller.androidTermuxStatus;
+        final st = widget.controller.hostHandoffController.androidTermuxStatus;
         final badgeKey = !st.installed
             ? L10nKey.settingsAgentTermuxMissing
             : !st.permissionGranted

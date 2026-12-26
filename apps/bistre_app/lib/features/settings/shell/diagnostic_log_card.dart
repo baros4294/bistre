@@ -213,7 +213,8 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
     if (_loading) return;
     setState(() => _loading = true);
     try {
-      final report = await widget.controller.buildDebugLogReport();
+      final report = await widget.controller.sessionOpsController
+          .buildDebugLogReport();
       if (!mounted) return;
       setState(() => _logText = report);
     } finally {
@@ -228,12 +229,12 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
   }
 
   Future<void> _copy() async {
-    await widget.controller.copyDebugLog();
+    await widget.controller.sessionOpsController.copyDebugLog();
     if (_expanded && mounted) await _refresh();
   }
 
   Future<void> _clear() async {
-    await widget.controller.clearDebugLog();
+    await widget.controller.sessionOpsController.clearDebugLog();
     if (mounted) await _refresh();
   }
 

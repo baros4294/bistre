@@ -51,7 +51,7 @@ void main() {
         c.dispose();
         await gw.shutdown();
       });
-      await c.bootstrap('memory');
+      await c.lifecycleController.bootstrap('memory');
       await pumpFresh(
         t,
         ShortcutsSettingsView(controller: c),
@@ -357,7 +357,7 @@ void main() {
         c0.dispose();
         await gw0.shutdown();
       });
-      await c0.bootstrap('/tmp/bistre_test');
+      await c0.lifecycleController.bootstrap('/tmp/bistre_test');
       expect(c0.gateway.providerPresets(), hasLength(12));
       expect(
         c0.gateway.providerPresets().map((p) => p.name),
@@ -398,7 +398,7 @@ void main() {
         c.dispose();
         await gw.shutdown();
       });
-      await c.bootstrap('/tmp/bistre_test');
+      await c.lifecycleController.bootstrap('/tmp/bistre_test');
       var l2 = await pumpFresh(
         t,
         BudgetSafetySettingsView(controller: c),
@@ -451,7 +451,7 @@ void main() {
         c.dispose();
         await gw.shutdown();
       });
-      await c.bootstrap('memory');
+      await c.lifecycleController.bootstrap('memory');
       await c.fetchModelsForProvider('openai');
       await pumpFresh(
         t,
@@ -567,7 +567,7 @@ void main() {
         c.dispose();
         await gw.shutdown();
       });
-      await c.bootstrap('memory');
+      await c.lifecycleController.bootstrap('memory');
       final l = await pumpFresh(
         t,
         Shortcuts(
@@ -770,7 +770,7 @@ void main() {
         c.dispose();
         await gw.shutdown();
       });
-      await c.bootstrap('memory');
+      await c.lifecycleController.bootstrap('memory');
       await c.setShortcutBinding('new_chat', 'Ctrl+Alt+N');
 
       final l = await pumpFresh(

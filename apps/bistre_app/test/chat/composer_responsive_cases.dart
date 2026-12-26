@@ -34,7 +34,7 @@ void registerComposerResponsiveCases() {
           ctrl.dispose();
           await gw.shutdown();
         });
-        await ctrl.bootstrap('memory');
+        await ctrl.lifecycleController.bootstrap('memory');
         final tid = ctrl.activeThread!.id;
         gw.emit(RunStartedEvent(threadId: tid, nodeId: 'stream-node'));
         await pumpFresh(
@@ -159,11 +159,13 @@ void registerComposerResponsiveCases() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('memory');
+      await ctrl.lifecycleController.bootstrap('memory');
       gw.emit(
         RunStartedEvent(threadId: ctrl.activeThread!.id, nodeId: 'run-1'),
       );
-      await ctrl.enqueueSteeringMessage('Check attached file');
+      await ctrl.sessionOpsController.enqueueSteeringMessage(
+        'Check attached file',
+      );
 
       for (final scale in const [1.0, 2.0]) {
         await pumpFresh(
@@ -200,7 +202,7 @@ void registerComposerResponsiveCases() {
           ctrl.dispose();
           await gw.shutdown();
         });
-        await ctrl.bootstrap('memory');
+        await ctrl.lifecycleController.bootstrap('memory');
         final asst = ctrl.activeAssistant!;
         await ctrl.saveAssistantTools(
           asst.id,

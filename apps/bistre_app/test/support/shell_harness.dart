@@ -14,7 +14,6 @@ import 'recording_stub_gateway.dart';
 export 'package:bistre_app/features/shell/controller/folio_controller.dart'
     show
         CatalogControllerFacade,
-        SessionControllerFacade,
         SettingsControllerFacade,
         ThreadControllerFacade;
 
@@ -78,7 +77,7 @@ class ShellHarness {
       clock: clock ?? DateTime.now,
     );
     if (bootstrapBeforeMount) {
-      await controller.bootstrap('memory');
+      await controller.lifecycleController.bootstrap('memory');
     }
     l10n.setLocale(locale);
     await tester.pumpWidget(

@@ -64,7 +64,7 @@ void registerStreamingPanelIdlePerfTests() {
     final gw = RecordingStubGateway(seedConnectedOpenAi: true);
     final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
     addTearDown(ctrl.dispose);
-    await ctrl.bootstrap('memory');
+    await ctrl.lifecycleController.bootstrap('memory');
     await Future<void>.delayed(Duration.zero);
 
     var feedHits = 0;

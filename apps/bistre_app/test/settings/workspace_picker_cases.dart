@@ -76,7 +76,7 @@ void registerWorkspacePickerCases() {
     final gw = _wiredWorkspaceGateway({dirA.path: 'a', dirB.path: 'b'});
     final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
     addTearDown(ctrl.dispose);
-    await ctrl.bootstrap('/tmp/bistre_ws_sync');
+    await ctrl.lifecycleController.bootstrap('/tmp/bistre_ws_sync');
 
     await ctrl.addAndActivateWorkspaceFolder(dirA.path);
     await ctrl.loadWorkspaceEntries();
@@ -117,7 +117,7 @@ void registerWorkspacePickerCases() {
     final gw = _wiredWorkspaceGateway({dirA.path: 'a', dirB.path: 'b'});
     final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
     addTearDown(ctrl.dispose);
-    await ctrl.bootstrap('/tmp/bistre_ws_rm');
+    await ctrl.lifecycleController.bootstrap('/tmp/bistre_ws_rm');
 
     await ctrl.addAndActivateWorkspaceFolder(dirA.path);
     await ctrl.addAndActivateWorkspaceFolder(dirB.path);

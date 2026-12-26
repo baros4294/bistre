@@ -171,7 +171,7 @@ void main() {
     await withShell(t, (s) async {
       final ctrl = s.controller;
       Future<String?> paste(FolioController ctrl) => t.runAsync<String?>(
-        () => ctrl.takeComposerPaste(
+        () => ctrl.attachmentController.takeComposerPaste(
           textFileName: 'Pasted text',
           imageFileName: 'Pasted picture',
         ),
@@ -215,7 +215,7 @@ void main() {
       );
 
       Future<String?> paste2() => t.runAsync<String?>(
-        () => ctrl.takeComposerPaste(
+        () => ctrl.attachmentController.takeComposerPaste(
           textFileName: 'Pasted text',
           imageFileName: 'Pasted picture',
         ),
@@ -303,7 +303,7 @@ void main() {
       ]) {
         expect(
           await t.runAsync(
-            () => s.controller.attachInsertedImage(
+            () => s.controller.attachmentController.attachInsertedImage(
               mimeType: mime,
               bytes: Uint8List(len),
               imageFileName: 'Pasted picture',
@@ -488,7 +488,7 @@ void main() {
         expect(ctrl.toast.value?.tone, ToastTone.error);
 
         final unsupported = await t.runAsync(
-          () => ctrl.attachInsertedImage(
+          () => ctrl.attachmentController.attachInsertedImage(
             mimeType: 'image/bmp',
             bytes: Uint8List.fromList(const <int>[0x42, 0x4D, 1, 2]),
             imageFileName: 'Pasted picture',
@@ -508,7 +508,7 @@ void main() {
           ..writeAsStringSync('x');
         ctrl.session.bootDataDir = blocker.path;
         final staged = await t.runAsync(
-          () => ctrl.attachInsertedImage(
+          () => ctrl.attachmentController.attachInsertedImage(
             mimeType: 'image/png',
             bytes: Uint8List.fromList(const <int>[0x89, 0x50, 0x4E, 0x47]),
             imageFileName: 'Pasted picture',
@@ -736,7 +736,7 @@ void main() {
           final tid = ctrl.activeThread!.id;
           gw.emit(RunStartedEvent(threadId: tid, nodeId: 'a-live'));
           await t.pump(const Duration(milliseconds: 50));
-          ctrl.addAttachment(
+          ctrl.attachmentController.addAttachment(
             const ComposerAttachment(
               id: 'att-1',
               name: 'crash.log',
@@ -826,7 +826,7 @@ void main() {
         gw.emit(RunStartedEvent(threadId: tid, nodeId: 'a-live'));
         await t.pump(const Duration(milliseconds: 50));
         ctrl.threadStore.quotedExcerpt = 'Earlier answer line';
-        ctrl.addAttachment(
+        ctrl.attachmentController.addAttachment(
           const ComposerAttachment(
             id: 'ref-1',
             name: 'lib/app.dart:1-3',

@@ -34,7 +34,7 @@ void registerEventStreamReconnectTests() {
         expect(ctrl.lastDiagnosticKey, isNot('diag.runtime.not_initialized'));
         ctrl.session.upsertStartedRun(thread.id, 'stale-node', 100);
         final subsBefore = controllers.length;
-        await ctrl.reconnectEventStream();
+        await ctrl.engineEventController.reconnectEventStream();
         await t.pump();
         expect(gw.callsTo('reconnectEventStream'), hasLength(1));
         expect(controllers.length, greaterThan(subsBefore));
@@ -99,7 +99,7 @@ void registerEventStreamReconnectTests() {
         shutdownCtrls.last.addError(StateError('shutdown drop'));
         await shutdownCtrls.last.close();
         await t.pump();
-        await s.controller.shutdownEngine();
+        await s.controller.lifecycleController.shutdownEngine();
         await t.pump(const Duration(milliseconds: 500));
         expect(shutdownCtrls.length, subsOnShutdown);
       });
@@ -167,7 +167,10 @@ void registerEventStreamReconnectTests() {
         await t.pump();
         expect(ctrl.isThreadStreaming(thread.id), isTrue);
         expect(ctrl.hasAnyActiveRun, isTrue);
-        expect(ctrl.threadRunState(thread.id), ThreadRunState.running);
+        expect(
+          ctrl.agentRunController.threadRunState(thread.id),
+          ThreadRunState.running,
+        );
         expect(ctrl.liveTurn.value?.text, 'Hello ');
         expect(ctrl.liveTurn.value?.thinking, 'Plan: ');
 
@@ -207,7 +210,7 @@ void registerEventStreamReconnectTests() {
       ctrl.dispose();
       await gw.shutdown();
     });
-    await ctrl.bootstrap('/tmp/test');
+    await ctrl.lifecycleController.bootstrap('/tmp/test');
     expect(ctrl.isThreadStreaming(t1.id), isFalse);
     expect(ctrl.hasAnyActiveRun, isFalse);
 
@@ -228,7 +231,7 @@ void registerEventStreamReconnectTests() {
           partialText: 'Bg text',
         ),
       );
-    await ctrl.reconcileAfterReconnect();
+    await ctrl.engineEventController.reconcileAfterReconnect();
     expect(ctrl.isThreadStreaming(t1.id), isTrue);
     expect(ctrl.isThreadStreaming(t2.id), isTrue);
     expect(ctrl.hasAnyActiveRun, isTrue);
@@ -241,7 +244,7 @@ void registerEventStreamReconnectTests() {
     expect(ctrl.session.backgroundTurns[t1.id]?.text, 'Reconnected ');
 
     gw.agentRuns.clear();
-    await ctrl.onAppResumed();
+    await ctrl.lifecycleController.onAppResumed();
     expect(ctrl.isThreadStreaming(t1.id), isFalse);
     expect(ctrl.isThreadStreaming(t2.id), isFalse);
     expect(ctrl.hasAnyActiveRun, isFalse);
@@ -258,16 +261,16 @@ void registerEventStreamReconnectTests() {
       ctrl.dispose();
       await gw.shutdown();
     });
-    await ctrl.bootstrap('/tmp/test');
+    await ctrl.lifecycleController.bootstrap('/tmp/test');
 
     ctrl.session.agentRuns = <EngineAgentRun>[
       activeRun(id: 'ra', threadId: t1.id, rootNodeId: ''),
       activeRun(id: 'rb', threadId: t2.id, rootNodeId: 'nb'),
     ];
-    ctrl.onTextDelta(t1.id, 'chunk-a', 'na');
-    ctrl.onThinkingDelta(t1.id, 'think-a', 'na');
+    ctrl.agentRunController.onTextDelta(t1.id, 'chunk-a', 'na');
+    ctrl.agentRunController.onThinkingDelta(t1.id, 'think-a', 'na');
     ctrl.liveTurn.flush();
-    ctrl.onTextDelta(t2.id, 'chunk-b', 'nb');
+    ctrl.agentRunController.onTextDelta(t2.id, 'chunk-b', 'nb');
     expect(ctrl.liveTurn.value?.text, 'chunk-a');
     expect(ctrl.liveTurn.value?.thinking, 'think-a');
     expect(ctrl.session.backgroundTurns[t2.id]?.text, 'chunk-b');
@@ -293,24 +296,24 @@ void registerEventStreamReconnectTests() {
       ctrl.dispose();
       await gw.shutdown();
     });
-    await ctrl.bootstrap('/tmp/test');
+    await ctrl.lifecycleController.bootstrap('/tmp/test');
 
     await ctrl.submitPassage('follow up');
     expect(ctrl.isThreadStreaming(thread.id), isTrue);
     expect(ctrl.hasAnyActiveRun, isTrue);
 
-    await ctrl.onAppResumed();
+    await ctrl.lifecycleController.onAppResumed();
     expect(ctrl.isThreadStreaming(thread.id), isFalse);
     expect(ctrl.hasAnyActiveRun, isFalse);
 
     gw.calls.clear();
     await ctrl.continueTurn(a1);
     expect(gw.callsTo('continueTurn'), hasLength(1));
-    await ctrl.onAppResumed();
+    await ctrl.lifecycleController.onAppResumed();
 
     await ctrl.regenerateFromUserNode(u1);
     expect(gw.callsTo('regenerateReply'), hasLength(1));
-    await ctrl.onAppResumed();
+    await ctrl.lifecycleController.onAppResumed();
 
     await ctrl.compactActiveThread();
     expect(gw.callsTo('pruneThreadContext'), hasLength(1));
@@ -350,7 +353,7 @@ void registerEventStreamReconnectTests() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('/tmp/test');
+      await ctrl.lifecycleController.bootstrap('/tmp/test');
       await ctrl.refreshAgentRuns();
 
       expect(ctrl.isThreadStreaming(thread.id), isFalse);

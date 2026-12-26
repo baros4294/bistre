@@ -199,7 +199,7 @@ void registerSlashDispatchAndForkTests() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('memory');
+      await ctrl.lifecycleController.bootstrap('memory');
       await ctrl.selectThread(th.id);
 
       await pumpThemed(

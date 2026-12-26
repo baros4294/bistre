@@ -272,7 +272,7 @@ Future<void> handleKeyboardImageInsertion(
   bool Function() isMounted,
 ) async {
   try {
-    final attached = await controller.attachInsertedImage(
+    final attached = await controller.attachmentController.attachInsertedImage(
       mimeType: content.mimeType,
       bytes: content.data,
       imageFileName: imageFileName,

@@ -149,7 +149,7 @@ void registerSurfaceCraftGuards() {
         defaultThreadTitle: l10n.t(L10nKey.shellThreadDefaultTitle),
         isDevEnvironment: true,
       );
-      await ctrl.bootstrap('memory');
+      await ctrl.lifecycleController.bootstrap('memory');
       addTearDown(() async {
         ctrl.dispose();
         await gw.shutdown();

@@ -317,7 +317,7 @@ void main() {
             ctrl.dispose();
             await gw.shutdown();
           });
-          await ctrl.bootstrap('memory');
+          await ctrl.lifecycleController.bootstrap('memory');
           await ctrl.ensurePromptsLoaded();
 
           final l10n = await pumpThemed(
@@ -476,7 +476,7 @@ void main() {
           ctrl.dispose();
           await gw.shutdown();
         });
-        await ctrl.bootstrap('memory');
+        await ctrl.lifecycleController.bootstrap('memory');
 
         for (final locale in const ['ar', 'vi']) {
           final l10n = loadShellCatalogs()..setLocale(locale);
@@ -504,7 +504,7 @@ void main() {
             ctrl.dispose();
             await gw.shutdown();
           });
-          await ctrl.bootstrap('memory');
+          await ctrl.lifecycleController.bootstrap('memory');
 
           final l10n = await pumpThemed(
             t,

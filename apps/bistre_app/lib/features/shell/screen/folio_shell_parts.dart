@@ -236,13 +236,13 @@ class HeaderTitleRow extends StatelessWidget {
           BistreIconButton(
             icon: BistreUiIcon.refresh,
             size: 14,
-            color: controller.isGeneratingTitle(thread.id)
+            color: controller.sessionOpsController.isGeneratingTitle(thread.id)
                 ? theme.accentBrass
                 : theme.inkMuted,
             semanticsLabel: l10n.t(L10nKey.threadRegenerateTitle),
             onPressed:
                 controller.isStreaming ||
-                    controller.isGeneratingTitle(thread.id)
+                    controller.sessionOpsController.isGeneratingTitle(thread.id)
                 ? null
                 : () => unawaited(controller.regenerateThreadTitle(thread.id)),
           ),
@@ -395,7 +395,7 @@ Widget buildFolioShellBanners(
       message: l10n.t(L10nKey.shellSafeModeBanner),
       actionLabel: l10n.t(L10nKey.shellSafeModeExit),
       actionPrimary: true,
-      onAction: ctrl.exitSafeMode,
+      onAction: ctrl.lifecycleController.exitSafeMode,
       reduceMotionOverride: ctrl.reduceMotionOverride,
     ),
     FolioTopBanner(

@@ -316,7 +316,7 @@ Future<UiFrameJankTraceResult> runUiFrameJankTrace(
     onLocaleSynced: l10n.setLocale,
     isDevEnvironment: true,
   );
-  await ctrl.bootstrap('memory');
+  await ctrl.lifecycleController.bootstrap('memory');
   final viewportSize = ValueNotifier<Size>(_kWideViewport);
 
   await tester.pumpWidget(

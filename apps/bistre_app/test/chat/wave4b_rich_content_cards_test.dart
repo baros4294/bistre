@@ -191,7 +191,7 @@ void main() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('memory');
+      await ctrl.lifecycleController.bootstrap('memory');
       await ctrl.selectThread(th.id);
 
       for (final locale in const <String>['en', 'ar']) {

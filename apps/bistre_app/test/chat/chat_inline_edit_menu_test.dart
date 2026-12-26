@@ -271,21 +271,21 @@ void main() {
           ));
 
           // FloatingVoicePill announces paused status and immediate error.
-          await c.pauseDictation();
+          await c.voiceController.pauseDictation();
           await t.pump();
           final voiceLive = find.descendant(
             of: find.byType(FloatingVoicePill),
             matching: find.byType(BistreLiveStatus),
           );
           expect(liveState(voiceLive), (true, s.t(L10nKey.voicePillPaused)));
-          await c.escalateDictationToLiveVoice();
+          await c.voiceController.escalateDictationToLiveVoice();
           await t.pump();
           expect(liveState(voiceLive), (
             true,
             s.l10n.tRawKey('diag.voice.mic_unavailable'),
           ));
-          await c.stopLiveVoice();
-          await c.stopDictation();
+          await c.voiceController.stopLiveVoice();
+          await c.voiceController.stopDictation();
 
           // RunsDockPanel Next request error announces immediately.
           c.toggleStudioPane();
@@ -677,7 +677,7 @@ void main() {
       gw.on<void>('removeAppSkill', (_) {});
       gw.on<bool>('deleteStorageFile', (_) => true);
       final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-      await c.bootstrap('/tmp/bistre-test');
+      await c.lifecycleController.bootstrap('/tmp/bistre-test');
       addTearDown(c.dispose);
 
       c.catalog.library.appSkills = const <EngineSkillIndex>[
@@ -748,7 +748,7 @@ void main() {
       final gw = RecordingStubGateway();
       gw.on<String>('rewindCheckpoint', (_) => 'lib/app.dart');
       final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-      await c.bootstrap('/tmp/bistre-test');
+      await c.lifecycleController.bootstrap('/tmp/bistre-test');
       addTearDown(c.dispose);
 
       await c.setWorkspaceRootPath('/tmp/workspace');

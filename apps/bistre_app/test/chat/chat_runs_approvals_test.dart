@@ -89,28 +89,35 @@ void main() {
         ..emit(_done(b, 'b-1'));
       await _pump(t);
       expect(
-        (c.isThreadStreaming(a), c.isThreadStreaming(b), c.threadRunState(a)),
+        (
+          c.isThreadStreaming(a),
+          c.isThreadStreaming(b),
+          c.agentRunController.threadRunState(a),
+        ),
         (true, false, ThreadRunState.running),
       );
       expect(_sem(s, L10nKey.sidebarRunRunning), findsOne);
 
       gw.emit(_done(a, 'a-1'));
       await _pump(t);
-      expect(c.threadRunState(a), ThreadRunState.doneUnread);
+      expect(c.agentRunController.threadRunState(a), ThreadRunState.doneUnread);
       expect(_sem(s, L10nKey.sidebarRunDoneUnread), findsOne);
       await go(a);
-      expect(c.threadRunState(a), ThreadRunState.idle);
+      expect(c.agentRunController.threadRunState(a), ThreadRunState.idle);
 
       await go(b);
       gw
         ..emit(_start(a, 'a-2'))
         ..emit(_editReq(a));
       await _pump(t);
-      expect(c.threadRunState(a), ThreadRunState.awaitingApproval);
-      expect(c.toolActivities, isEmpty);
+      expect(
+        c.agentRunController.threadRunState(a),
+        ThreadRunState.awaitingApproval,
+      );
+      expect(c.toolApprovalController.toolActivities, isEmpty);
       await go(a);
       expect(
-        c.toolActivities.map((e) => e.status),
+        c.toolApprovalController.toolActivities.map((e) => e.status),
         contains('awaiting_approval'),
       );
     });
@@ -146,10 +153,16 @@ void main() {
       runs
         ..clear()
         ..add(makeAgentRun(a, 'waiting_approval'));
-      expect(c.threadRunState(a), isNot(ThreadRunState.awaitingApproval));
+      expect(
+        c.agentRunController.threadRunState(a),
+        isNot(ThreadRunState.awaitingApproval),
+      );
       gw.emit(const EventsLaggedEvent());
       await _pump(t);
-      expect(c.threadRunState(a), ThreadRunState.awaitingApproval);
+      expect(
+        c.agentRunController.threadRunState(a),
+        ThreadRunState.awaitingApproval,
+      );
 
       gw
         ..emit(_start(b, 'b-2'))
@@ -167,12 +180,15 @@ void main() {
           ),
         );
       await _pump(t);
-      expect(c.toolActivities.single.outputText.length, lessThan(200000));
+      expect(
+        c.toolApprovalController.toolActivities.single.outputText.length,
+        lessThan(200000),
+      );
       gw
         ..emit(_done(b, 'b-2'))
         ..emit(_start(b, 'b-3'));
       await _pump(t);
-      expect(c.toolActivities, isEmpty);
+      expect(c.toolApprovalController.toolActivities, isEmpty);
 
       gw
         ..on<List<BistreEvent>>('pendingToolApprovals', (_) => const [])
@@ -515,9 +531,18 @@ void main() {
           ),
         );
         await _pump(t);
-        expect(c.toolActivities.single.status, 'awaiting_approval');
-        await c.respondToolApproval('call-1', 'approve_once');
-        expect(c.toolActivities.single.status, 'running');
+        expect(
+          c.toolApprovalController.toolActivities.single.status,
+          'awaiting_approval',
+        );
+        await c.toolApprovalController.respondToolApproval(
+          'call-1',
+          'approve_once',
+        );
+        expect(
+          c.toolApprovalController.toolActivities.single.status,
+          'running',
+        );
 
         // Replayed seq <= 11 or dead approval in same epoch must not resurrect approval.
         sc1.add(
@@ -552,7 +577,10 @@ void main() {
         await _pump(t);
         expect(subCount, 2);
         expect(c.isThreadStreaming(chat.id), isFalse);
-        expect(c.toolActivities.single.status, 'running');
+        expect(
+          c.toolApprovalController.toolActivities.single.status,
+          'running',
+        );
 
         // New daemon epoch resets sequence watermark cleanly.
         sc2.add(
@@ -589,7 +617,7 @@ void main() {
       gw.on<String>('loadSkillBody', (_) => skillGate.future);
       await withShell(t, gw: gw, (s) async {
         final c = s.controller;
-        c.attachLocalFile('/tmp/a_only.txt');
+        c.attachmentController.attachLocalFile('/tmp/a_only.txt');
         gw.emit(
           DiagnosticRaisedEvent(
             key: 'diag.run.backoff_waiting',

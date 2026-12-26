@@ -228,7 +228,7 @@ class _FolioComposerState extends State<FolioComposer> {
     final ctrl = widget.controller;
     final targetThreadId = ctrl.activeThread?.id;
     final targetEpoch = ctrl.draftEpoch;
-    final text = await ctrl.dictateVoiceOnce();
+    final text = await ctrl.voiceController.dictateVoiceOnce();
     if (text == null ||
         !canApplyAsyncComposerInsert(
           ctrl,
@@ -244,9 +244,8 @@ class _FolioComposerState extends State<FolioComposer> {
   }
 
   Future<void> _pullQueuedToComposer({String? steeringId}) async {
-    final msg = await widget.controller.pullSteeringMessageToComposer(
-      steeringId: steeringId,
-    );
+    final msg = await widget.controller.sessionOpsController
+        .pullSteeringMessageToComposer(steeringId: steeringId);
     if (msg == null || !mounted) return;
     if (msg.attachments.isNotEmpty) {
       widget.controller.restoreSteeringAttachments(msg.attachments);
@@ -421,7 +420,10 @@ class _FolioComposerState extends State<FolioComposer> {
         dimension: 30,
         semanticsLabel: attach,
         onPressed: () => unawaited(
-          ctrl.pickComposerAttachment(title: attach, filterLabel: attach),
+          ctrl.attachmentController.pickComposerAttachment(
+            title: attach,
+            filterLabel: attach,
+          ),
         ),
       ),
       buildComposerPromptsButton(ctrl, _textController, _promptHostKey),
@@ -532,9 +534,11 @@ class _FolioComposerState extends State<FolioComposer> {
                         builder: (_, _, _) => composerVoiceIconButton(
                           context,
                           BistreUiIcon.audioLines,
-                          ctrl.liveVoiceActive,
+                          ctrl.voiceController.liveVoiceActive,
                           L10nKey.composerLiveVoicePill,
-                          () => unawaited(ctrl.toggleLiveVoiceSession()),
+                          () => unawaited(
+                            ctrl.voiceController.toggleLiveVoiceSession(),
+                          ),
                         ),
                       ),
                     BistreSpacing.sym(2).pad(
@@ -589,16 +593,17 @@ class _FolioComposerState extends State<FolioComposer> {
           textController: _textController,
           hasAttachments: ctrl.attachments.isNotEmpty,
           streaming: ctrl.isStreaming,
-          dictating: ctrl.dictatingActive,
+          dictating: ctrl.voiceController.dictatingActive,
           canDictate: BistreDesktopHost.canDictateOrCaptureMic,
           canCaptureMic: BistreDesktopHost.canCaptureMic,
-          liveVoiceActive: ctrl.liveVoiceActive,
+          liveVoiceActive: ctrl.voiceController.liveVoiceActive,
           onSend: () => unawaited(_submit(fromSendButton: true)),
           onSteerNow: () =>
               unawaited(_submit(fromSendButton: true, steeringLane: 'steer')),
           onStop: () => unawaited(ctrl.cancelStreaming()),
           onDictate: () => unawaited(_dictate()),
-          onToggleLive: () => unawaited(ctrl.toggleLiveVoiceSession()),
+          onToggleLive: () =>
+              unawaited(ctrl.voiceController.toggleLiveVoiceSession()),
         ),
       ),
     ];
@@ -772,8 +777,8 @@ class _FolioComposerState extends State<FolioComposer> {
                   reduceMotionOverride: ctrl.reduceMotionOverride,
                   child: ComposerBackoffNotice(
                     retryAt: ctrl.backoffRetryAt!,
-                    attempt: ctrl.backoffAttempt,
-                    reasonDetail: ctrl.retryReasonDetail,
+                    attempt: ctrl.sessionOpsController.backoffAttempt,
+                    reasonDetail: ctrl.sessionOpsController.retryReasonDetail,
                     onRetryNow: () => unawaited(ctrl.retryNow()),
                   ),
                 ),

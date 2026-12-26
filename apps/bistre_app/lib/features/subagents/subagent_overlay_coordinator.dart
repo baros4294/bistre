@@ -234,7 +234,7 @@ Widget buildSubagentApprovalCard(
             entry: ap,
             isActiveApproval: false,
             onToolApproval: (id, d, {feedback, saveAllowlist = false}) =>
-                ctrl.respondToolApproval(
+                ctrl.toolApprovalController.respondToolApproval(
                   id,
                   d,
                   threadId: ap.threadId,

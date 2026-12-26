@@ -55,7 +55,7 @@ Future<(FolioController, RecordingStubGateway)> _bootWithCatalogModels() async {
       _provider('local', 'Local Provider', isLocal: true),
     ]);
   final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-  await c.bootstrap('/tmp/test');
+  await c.lifecycleController.bootstrap('/tmp/test');
   c.catalog.modelsByProvider['cloud'] = const [
     EngineProviderModel(
       id: 'test-vision-model',
@@ -171,7 +171,7 @@ void registerModelPickerCatalogFavoritesTests() {
 
       final reloaded = FolioController(gateway: gw, defaultThreadTitle: 'New');
       addTearDown(reloaded.dispose);
-      await reloaded.bootstrap('/tmp/test');
+      await reloaded.lifecycleController.bootstrap('/tmp/test');
       await reloaded.loadModelPickerPrefs(force: true);
       expect(
         reloaded.catalog.isFavoriteModel('cloud', 'test-vision-model'),

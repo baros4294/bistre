@@ -92,12 +92,12 @@ void main() {
       final reply = s.controller.visibleBranchNodes.last;
       await _tap(t, iconButtonByLabel(s.t(L10nKey.chatActionMore)).last);
       await _tap(t, iconButtonByLabel(s.t(L10nKey.chatActionExcludeContext)));
-      expect(s.controller.isExcluded(reply.id), isTrue);
+      expect(s.controller.sessionOpsController.isExcluded(reply.id), isTrue);
       expect(find.text(s.t(L10nKey.chatExcludedNote)), findsOne);
       final left = gw.callsTo('setNodeExcluded').single;
       expect((left.args['nodeId'], left.args['excluded']), (reply.id, true));
       await _tap(t, iconButtonByLabel(s.t(L10nKey.chatActionIncludeContext)));
-      expect(s.controller.isExcluded(reply.id), isFalse);
+      expect(s.controller.sessionOpsController.isExcluded(reply.id), isFalse);
       expect(find.text(s.t(L10nKey.chatExcludedNote)), findsNothing);
 
       final editBtn = iconButtonByLabel(s.t(L10nKey.chatActionEditReply));
@@ -374,7 +374,7 @@ void main() {
           ctrl.dispose();
           await gw.shutdown();
         });
-        await ctrl.bootstrap('memory');
+        await ctrl.lifecycleController.bootstrap('memory');
         await ctrl.selectThread(thread.id);
 
         final l10n = await pumpFresh(

@@ -780,7 +780,7 @@ fn main() {
           ctrl.dispose();
           await gw.shutdown();
         });
-        await ctrl.bootstrap('memory');
+        await ctrl.lifecycleController.bootstrap('memory');
         await ctrl.selectThread(t2.id);
         await ctrl.selectThread(t1.id);
         gw.emit(RunStartedEvent(threadId: t2.id, nodeId: 'run-beta'));

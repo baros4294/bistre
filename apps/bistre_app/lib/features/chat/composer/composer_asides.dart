@@ -147,11 +147,15 @@ Widget _buildSteeringItemRow(
             key: ValueKey('steering_promote_${item.id}'),
             label: l.t(L10nKey.composerSteerNextAction),
             compact: true,
-            onPressed: () => unawaited(controller.promoteQueuedSteering(item)),
+            onPressed: () => unawaited(
+              controller.sessionOpsController.promoteQueuedSteering(item),
+            ),
           ),
         bistreCloseButton(
           l.t(L10nKey.shellRemove),
-          () => unawaited(controller.removeSteeringMessage(item.id)),
+          () => unawaited(
+            controller.sessionOpsController.removeSteeringMessage(item.id),
+          ),
           size: 12,
           dimension: 22,
         ),
@@ -339,7 +343,7 @@ Widget buildComposerAttachmentChip(
     ).flexible,
     bistreCloseButton(
       l10n.t(L10nKey.shellRemove),
-      () => ctrl.removeAttachment(att.id),
+      () => ctrl.attachmentController.removeAttachment(att.id),
       size: 10,
       dimension: 18,
     ),

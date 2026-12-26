@@ -21,7 +21,7 @@ void registerComposerNoticeFixTests() {
       gw.seedNode(threadId: thread.id, role: 'assistant', content: 'Partial');
       final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
       addTearDown(ctrl.dispose);
-      await ctrl.bootstrap('memory');
+      await ctrl.lifecycleController.bootstrap('memory');
       await ctrl.selectThread(thread.id);
       final l10n = await pumpFresh(
         t,

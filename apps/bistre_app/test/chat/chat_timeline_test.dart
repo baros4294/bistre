@@ -428,7 +428,7 @@ void main() {
         threadId: tid,
         runId: 'run-1',
       );
-      c.recordToolActivity(eRun);
+      c.toolApprovalController.recordToolActivity(eRun);
       await t.pump();
       expect(c.liveTurn.value?.thinking, isEmpty);
       final liveSteps = _drs(t, 'read live.txt').single;
@@ -437,7 +437,7 @@ void main() {
         'running',
       );
       commitLiveReadResult(gw, tid, stp.id);
-      c.recordToolActivity(eRun.withStatus('completed'));
+      c.toolApprovalController.recordToolActivity(eRun.withStatus('completed'));
       await t.pump();
       final done = _drs(t, 'read live.txt').single;
       expect(done.first, isA<ThoughtTimelineStep>());
@@ -491,7 +491,7 @@ void main() {
       await openChatShell(t, gw, layout: ShellLayout.desktop, (s) async {
         final c = s.controller;
         final tid = c.activeThread!.id;
-        c.recordToolActivity(
+        c.toolApprovalController.recordToolActivity(
           ToolActivityEntry(
             id: 'call-ipc',
             toolName: 'shell',
@@ -502,11 +502,16 @@ void main() {
             runId: 'run-ipc',
           ),
         );
-        await c.respondToolApproval('call-ipc', 'approve_once');
+        await c.toolApprovalController.respondToolApproval(
+          'call-ipc',
+          'approve_once',
+        );
         await t.pump();
         expect(c.lastDiagnosticKey, 'diag.daemon.unavailable');
         expect(
-          c.toolActivities.firstWhere((e) => e.id == 'call-ipc').status,
+          c.toolApprovalController.toolActivities
+              .firstWhere((e) => e.id == 'call-ipc')
+              .status,
           'awaiting_approval',
         );
       });

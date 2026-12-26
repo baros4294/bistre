@@ -51,7 +51,7 @@ _thinkingToolProbe(WidgetTester tester) async {
     onLocaleSynced: l10n.setLocale,
     isDevEnvironment: true,
   );
-  await ctrl.bootstrap('memory');
+  await ctrl.lifecycleController.bootstrap('memory');
   await tester.pumpWidget(
     BistreApp(l10nController: l10n, folioController: ctrl),
   );

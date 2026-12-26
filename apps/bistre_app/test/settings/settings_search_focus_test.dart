@@ -388,7 +388,7 @@ void main() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('/tmp/bistre_a11y_headers');
+      await ctrl.lifecycleController.bootstrap('/tmp/bistre_a11y_headers');
 
       for (final page in <Widget>[
         SingleChildScrollView(

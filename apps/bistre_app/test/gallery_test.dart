@@ -484,7 +484,7 @@ Future<void> _prepareSourcesAndAttachments(GalleryScene s, int now) async {
 }
 
 Future<void> _prepareStreamingQueue(GalleryScene s) async {
-  s.ctrl.addAttachment(
+  s.ctrl.attachmentController.addAttachment(
     const ComposerAttachment(
       id: 'a1',
       name: 'wal-bench.csv',

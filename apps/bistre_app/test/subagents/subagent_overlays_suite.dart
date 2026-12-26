@@ -57,7 +57,7 @@ Future<FolioController> _bootOverlayController(
     return onlyActive ? runs.where((r) => r.isActive).toList() : runs;
   });
   final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Untitled');
-  await ctrl.bootstrap('memory');
+  await ctrl.lifecycleController.bootstrap('memory');
   return ctrl;
 }
 
