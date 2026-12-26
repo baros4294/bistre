@@ -446,6 +446,13 @@ void main() {
         body: (i) => 'turn $i\n\n${'Paragraph text for scrolling. ' * 32}',
       );
       await withShell(tester, gw: gw, (shell) async {
+        await shell.controller.applySettingMutation(
+          const EngineSettingMutation.textValue(
+            'message_nav_visibility',
+            'hidden',
+          ),
+        );
+        await tester.pump();
         gw.emit(RunStartedEvent(threadId: chat.id, nodeId: 'live'));
         await tester.pump(const Duration(milliseconds: 50));
         final feed = find.byType(CustomScrollView).last;

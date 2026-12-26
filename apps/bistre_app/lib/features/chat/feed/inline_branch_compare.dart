@@ -311,45 +311,31 @@ class _BranchComparePaneHeader extends StatelessWidget {
         : null;
 
     if (inlineLayout) {
-      final leading = isActive
-          ? bistreRow(
-              [
-                bistreDot(theme.accentBrass, 6),
-                if (meta.isNotEmpty)
-                  InkText.caption(
-                    meta,
-                    color: theme.inkMuted,
-                    singleLine: true,
-                  ).exp,
-              ],
-              spacing: 6,
-              max: true,
-            )
-          : Text.rich(
-              TextSpan(
-                children: <InlineSpan>[
-                  TextSpan(
-                    text: title,
-                    style: BistreTypography.labelStrong(
-                      theme.inkPrimary,
-                      config: theme.typography,
-                    ),
-                  ),
-                  if (meta.isNotEmpty)
-                    TextSpan(
-                      text: '  $meta',
-                      style: BistreTypography.captionMeta(
-                        theme.inkMuted,
-                        config: theme.typography,
-                      ),
-                    ),
-                ],
+      final label = Text.rich(
+        TextSpan(
+          children: <InlineSpan>[
+            TextSpan(
+              text: title,
+              style: BistreTypography.labelStrong(
+                theme.inkPrimary,
+                config: theme.typography,
               ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            );
+            ),
+            if (meta.isNotEmpty)
+              TextSpan(
+                text: '  $meta',
+                style: BistreTypography.captionMeta(
+                  theme.inkMuted,
+                  config: theme.typography,
+                ),
+              ),
+          ],
+        ),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      );
       return bistreRow(
-        [leading.exp, ?switchBtn],
+        [if (isActive) bistreDot(theme.accentBrass, 6), label.exp, ?switchBtn],
         spacing: 6,
         max: true,
       ).constrain(minHeight: 32);
@@ -357,26 +343,16 @@ class _BranchComparePaneHeader extends StatelessWidget {
 
     return bistreWrap(
       [
-        if (isActive)
-          bistreWrap(
-            [
-              bistreDot(theme.accentBrass, 6),
-              if (meta.isNotEmpty) InkText.caption(meta, color: theme.inkMuted),
-            ],
-            spacing: 6,
-            runSpacing: 2,
-            center: true,
-          )
-        else
-          bistreWrap(
-            [
-              InkText.label(title, color: theme.inkPrimary),
-              if (meta.isNotEmpty) InkText.caption(meta, color: theme.inkMuted),
-            ],
-            spacing: 8,
-            runSpacing: 2,
-            center: true,
-          ),
+        bistreWrap(
+          [
+            if (isActive) bistreDot(theme.accentBrass, 6),
+            InkText.label(title, color: theme.inkPrimary),
+            if (meta.isNotEmpty) InkText.caption(meta, color: theme.inkMuted),
+          ],
+          spacing: 6,
+          runSpacing: 2,
+          center: true,
+        ),
         ?switchBtn,
       ],
       spacing: BistreSpacing.s8,

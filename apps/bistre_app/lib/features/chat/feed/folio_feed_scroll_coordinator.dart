@@ -10,6 +10,10 @@ import '../../shell/controller/folio_controller.dart';
 import '../markdown/code_wrap_scope.dart';
 import 'folio_feed_nav_rail.dart';
 
+/// Height of the cleared bottom slot below feed rows so floating controls and
+/// the composer dock never clip expanded cards or timelines.
+const double kFeedBottomOverlaySlot = 68.0;
+
 /// Manages scroll anchoring, streaming auto-follow, history-prepend delta
 /// preservation, reveal-node scrolling, and navigation jumps for `FolioMessageFeed`.
 class FolioFeedScrollCoordinator {
@@ -75,9 +79,11 @@ class FolioFeedScrollCoordinator {
   /// view once the lazy list has built it.
   GlobalKey _revealKey = GlobalKey();
   String? _revealNodeId;
+  bool _revealCompare = false;
 
   GlobalKey get revealKey => _revealKey;
   String? get revealNodeId => _revealNodeId;
+  bool get revealCompare => _revealCompare;
   String? get appendedRowKey => _appendedRowKey;
 
   EngineRenderProjection get matchingProjection {
@@ -447,14 +453,21 @@ class FolioFeedScrollCoordinator {
   }
 
   void _onRevealRequested() {
-    final nodeId = controller.revealRequest.value;
-    if (nodeId == null) return;
+    final raw = controller.revealRequest.value;
+    if (raw == null) return;
+    final isCompare = raw.startsWith(
+      BranchCompareController.compareRevealPrefix,
+    );
+    final nodeId = isCompare
+        ? raw.substring(BranchCompareController.compareRevealPrefix.length)
+        : raw;
     final rows = matchingProjection.rows;
     final rowIdx = rows.indexWhere((r) => r.matchesNodeId(nodeId));
     if (rowIdx < 0) return;
-    if (_revealNodeId != nodeId) {
+    if (_revealNodeId != nodeId || _revealCompare != isCompare) {
       _revealKey = GlobalKey();
       _revealNodeId = nodeId;
+      _revealCompare = isCompare;
       _onRevealTargetChanged();
     }
     _autoFollow = false;
@@ -466,7 +479,11 @@ class FolioFeedScrollCoordinator {
   void _revealIndex(int rowIndex, int attempts) => onScrollFrame((pos) {
     final target = _revealKey.currentContext;
     if (target != null) {
-      unawaited(Scrollable.ensureVisible(target, alignment: 0.1));
+      if (_revealCompare) {
+        _revealCompareTarget(target, pos);
+      } else {
+        unawaited(Scrollable.ensureVisible(target, alignment: 0.1));
+      }
       return;
     }
     final total = matchingProjection.rows.length;
@@ -474,6 +491,31 @@ class FolioFeedScrollCoordinator {
     _jumpProgrammatically(frac * pos.maxScrollExtent);
     if (attempts > 1) _revealIndex(rowIndex, attempts - 1);
   });
+
+  void _revealCompareTarget(BuildContext target, ScrollPosition pos) {
+    final ro = target.findRenderObject();
+    if (ro == null || !ro.attached) return;
+    final viewport = RenderAbstractViewport.maybeOf(ro);
+    if (viewport == null) {
+      unawaited(Scrollable.ensureVisible(target));
+      return;
+    }
+    final top = viewport
+        .getOffsetToReveal(ro, 0.0)
+        .offset
+        .clamp(0.0, pos.maxScrollExtent);
+    final bottom =
+        (viewport.getOffsetToReveal(ro, 1.0).offset + kFeedBottomOverlaySlot)
+            .clamp(0.0, pos.maxScrollExtent);
+    final desired = bottom > top
+        ? top
+        : pos.pixels < bottom
+        ? bottom
+        : pos.pixels > top
+        ? top
+        : null;
+    if (desired != null) scrollToOffset(desired);
+  }
 
   void _clampIfPastBottom() {
     // Smooth programmatic glide when switching sibling branch (DESIGN §6).
