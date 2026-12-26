@@ -180,6 +180,42 @@ pub fn check_version_sync(repo_root: &Path, findings: &mut Vec<Finding>) {
     }
 }
 
+/// Verifies `crates/bistre-ffi/rust-toolchain.toml` matches root `rust-toolchain.toml`.
+pub fn check_rust_toolchain_sync(repo_root: &Path, findings: &mut Vec<Finding>) {
+    const ROOT_REL: &str = "rust-toolchain.toml";
+    const FFI_REL: &str = "crates/bistre-ffi/rust-toolchain.toml";
+
+    let Some(root_toml) = read_string_opt(&repo_root.join(ROOT_REL)) else {
+        findings.push(Finding::error(
+            ROOT_REL,
+            1,
+            "rust-toolchain-sync",
+            "Missing root rust-toolchain.toml.",
+            "Restore root `rust-toolchain.toml`.",
+        ));
+        return;
+    };
+    let Some(ffi_toml) = read_string_opt(&repo_root.join(FFI_REL)) else {
+        findings.push(Finding::error(
+            FFI_REL,
+            1,
+            "rust-toolchain-sync",
+            "Missing `crates/bistre-ffi/rust-toolchain.toml`.",
+            "Copy root `rust-toolchain.toml` to `crates/bistre-ffi/rust-toolchain.toml` (see `CONTRIBUTING.md`).",
+        ));
+        return;
+    };
+    if root_toml.replace("\r\n", "\n") != ffi_toml.replace("\r\n", "\n") {
+        findings.push(Finding::error(
+            FFI_REL,
+            1,
+            "rust-toolchain-sync",
+            "`crates/bistre-ffi/rust-toolchain.toml` drifted from root `rust-toolchain.toml`.",
+            "Copy root `rust-toolchain.toml` to `crates/bistre-ffi/rust-toolchain.toml` so `native_toolchain_rust` uses the same pinned toolchain and components (see `CONTRIBUTING.md`).",
+        ));
+    }
+}
+
 pub use crate::doc_checks::{check_doc_links, check_doc_refs};
 
 const ANALYSIS_OPTIONS_FILES: &[&str] = &[

@@ -297,6 +297,74 @@ fn text_checks_catches_em_dash_and_secret_leaks() {
     );
 }
 
+#[test]
+fn rust_toolchain_sync_passes_when_files_match() -> Result<(), String> {
+    let dir = crate::io_util::create_scratch_dir("bistre_toolchain_sync_ok")?;
+    let root_toml = "[toolchain]\nchannel = \"1.100.0\"\ncomponents = [\"rustfmt\", \"clippy\", \"rust-src\"]\n";
+    let ffi_toml_crlf = root_toml.replace('\n', "\r\n");
+    crate::io_util::write_string(&dir.join("rust-toolchain.toml"), root_toml)?;
+    crate::io_util::write_string(
+        &dir.join("crates/bistre-ffi/rust-toolchain.toml"),
+        &ffi_toml_crlf,
+    )?;
+
+    let mut findings = Vec::new();
+    crate::text_checks::check_rust_toolchain_sync(&dir, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&dir);
+
+    assert!(findings.is_empty(), "unexpected findings: {findings:?}");
+    Ok(())
+}
+
+#[test]
+fn rust_toolchain_sync_catches_drift_and_missing_files() -> Result<(), String> {
+    let dir = crate::io_util::create_scratch_dir("bistre_toolchain_sync_drift")?;
+    let root_toml = "[toolchain]\nchannel = \"1.100.0\"\ncomponents = [\"rustfmt\", \"clippy\", \"rust-src\"]\n";
+    let drifted_toml =
+        "[toolchain]\nchannel = \"1.100.0\"\ncomponents = [\"rustfmt\", \"clippy\"]\n";
+    crate::io_util::write_string(&dir.join("rust-toolchain.toml"), root_toml)?;
+    crate::io_util::write_string(
+        &dir.join("crates/bistre-ffi/rust-toolchain.toml"),
+        drifted_toml,
+    )?;
+
+    let mut drift_findings = Vec::new();
+    crate::text_checks::check_rust_toolchain_sync(&dir, &mut drift_findings);
+    assert_eq!(drift_findings.len(), 1, "got: {drift_findings:?}");
+    let first = drift_findings.first().ok_or("missing drift finding")?;
+    assert_eq!(first.rule, "rust-toolchain-sync");
+    assert_eq!(first.file, "crates/bistre-ffi/rust-toolchain.toml");
+    assert!(first.message.contains("drifted"));
+
+    let _rm = std::fs::remove_file(dir.join("crates/bistre-ffi/rust-toolchain.toml"));
+    let mut missing_ffi_findings = Vec::new();
+    crate::text_checks::check_rust_toolchain_sync(&dir, &mut missing_ffi_findings);
+    assert_eq!(
+        missing_ffi_findings.len(),
+        1,
+        "got: {missing_ffi_findings:?}"
+    );
+    let missing_ffi = missing_ffi_findings.first().ok_or("missing ffi finding")?;
+    assert_eq!(missing_ffi.rule, "rust-toolchain-sync");
+    assert_eq!(missing_ffi.file, "crates/bistre-ffi/rust-toolchain.toml");
+
+    let _rm_root = std::fs::remove_file(dir.join("rust-toolchain.toml"));
+    let mut missing_root_findings = Vec::new();
+    crate::text_checks::check_rust_toolchain_sync(&dir, &mut missing_root_findings);
+    let _cleanup = std::fs::remove_dir_all(&dir);
+    assert_eq!(
+        missing_root_findings.len(),
+        1,
+        "got: {missing_root_findings:?}"
+    );
+    let missing_root = missing_root_findings
+        .first()
+        .ok_or("missing root finding")?;
+    assert_eq!(missing_root.rule, "rust-toolchain-sync");
+    assert_eq!(missing_root.file, "rust-toolchain.toml");
+    Ok(())
+}
+
 fn build_test_elf(p_align: u64, p_offset: u64, p_vaddr: u64) -> Vec<u8> {
     fn put(buf: &mut [u8], off: usize, src: &[u8]) {
         if let Some(dst) = buf.get_mut(off..off + src.len()) {
