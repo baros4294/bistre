@@ -101,12 +101,14 @@ impl CancellationToken {
         notified.await;
     }
 
-    /// Bridges a run-level `Arc<AtomicBool>` cancellation flag into a [`CancellationToken`]
+    /// Bridges a run-level `Arc<AtomicStopSignal>` stop signal into a [`CancellationToken`]
     /// using the event-driven `until_cancelled` watcher. Dropping the returned guard aborts
     /// the bridge task immediately.
-    pub(crate) fn from_cancel_flag(flag: &Arc<AtomicBool>) -> (Self, CancelBridgeGuard) {
+    pub(crate) fn from_cancel_flag(
+        flag: &Arc<crate::providers::AtomicStopSignal>,
+    ) -> (Self, CancelBridgeGuard) {
         let token = Self::new();
-        if flag.load(Ordering::SeqCst) {
+        if flag.is_stopped() {
             token.cancel();
             return (token, CancelBridgeGuard(None));
         }

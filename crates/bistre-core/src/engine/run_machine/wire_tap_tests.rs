@@ -1,7 +1,6 @@
 //! Unit regression tests for `WireExchangeTap` error capture (HTTP 429/500,
 //! `idle_timeout`, `stream_io`, SSE parse error) and `Content-Type`-based `is_plain_json`.
 
-use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 use bistre_protocol::replay::{ExchangeTerminal, ReplayLineage, ReplayRecorder};
@@ -113,7 +112,7 @@ async fn http_429_and_500_record_real_status_redacted_headers_and_replay_identic
             replay_recorder: Some(Arc::clone(&recorder)),
             ..StreamRequestOptions::default()
         };
-        let cancel = AtomicBool::new(false);
+        let cancel = crate::providers::AtomicStopSignal::new();
         let live_err = stream_completion(
             StreamCompletionRequest {
                 client: &build_http_client()?,
@@ -173,7 +172,7 @@ async fn pre_output_stream_io_records_and_replays_identically() -> TestResult {
         replay_recorder: Some(Arc::clone(&recorder)),
         ..StreamRequestOptions::default()
     };
-    let cancel = AtomicBool::new(false);
+    let cancel = crate::providers::AtomicStopSignal::new();
     let live_err = stream_completion(
         StreamCompletionRequest {
             client: &build_http_client()?,
@@ -249,7 +248,7 @@ async fn pre_output_idle_timeout_records_and_replays_identically() -> TestResult
         replay_recorder: Some(Arc::clone(&recorder)),
         ..StreamRequestOptions::default()
     };
-    let cancel = AtomicBool::new(false);
+    let cancel = crate::providers::AtomicStopSignal::new();
     let live_err = stream_completion(
         StreamCompletionRequest {
             client: &build_http_client()?,
@@ -324,7 +323,7 @@ async fn pre_output_sse_parse_error_records_and_replays_identically() -> TestRes
         replay_recorder: Some(Arc::clone(&recorder)),
         ..StreamRequestOptions::default()
     };
-    let cancel = AtomicBool::new(false);
+    let cancel = crate::providers::AtomicStopSignal::new();
     let live_err = stream_completion(
         StreamCompletionRequest {
             client: &build_http_client()?,
@@ -378,7 +377,7 @@ async fn single_frame_sse_without_trailing_blank_line_records_is_plain_json_fals
         replay_recorder: Some(Arc::clone(&recorder)),
         ..StreamRequestOptions::default()
     };
-    let cancel = AtomicBool::new(false);
+    let cancel = crate::providers::AtomicStopSignal::new();
     let live_out = stream_completion(
         StreamCompletionRequest {
             client: &build_http_client()?,

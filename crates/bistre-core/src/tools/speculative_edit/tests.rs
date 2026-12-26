@@ -1,6 +1,5 @@
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
 
 use bistre_protocol::{SPECULATIVE_ABSENT_DIGEST, ThreadMode, ToolRiskTier};
 use bistre_storage::StorageHandle;
@@ -146,7 +145,7 @@ fn shell_check_helpers_match_each_shell_kind() {
 async fn multi_file_speculative_edit_commits_and_retains_checkpoints_on_verify_pass() -> TestResult
 {
     let env = setup_env()?;
-    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
     let (cancel, _guard) = CancellationToken::from_cancel_flag(&cancel_flag);
     let args = json!({
         "operations": [
@@ -198,7 +197,7 @@ async fn multi_file_speculative_edit_commits_and_retains_checkpoints_on_verify_p
 async fn multi_file_speculative_edit_rolls_back_and_prunes_checkpoints_on_verify_failure()
 -> TestResult {
     let env = setup_env()?;
-    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
     let (cancel, _guard) = CancellationToken::from_cancel_flag(&cancel_flag);
     let args = json!({
         "operations": [
@@ -264,7 +263,7 @@ async fn multi_file_speculative_edit_rolls_back_and_prunes_checkpoints_on_verify
 async fn mid_batch_apply_failure_rolls_back_without_partial_edits_or_orphaned_checkpoints()
 -> TestResult {
     let env = setup_env()?;
-    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
     let (cancel, _guard) = CancellationToken::from_cancel_flag(&cancel_flag);
     let args = json!({
         "operations": [
@@ -358,7 +357,7 @@ async fn cancellation_during_verification_rolls_back_cleanly() -> TestResult {
 #[tokio::test]
 async fn confinement_blocks_traversal_secret_paths_and_secret_verify_commands() -> TestResult {
     let env = setup_env()?;
-    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
     let (cancel, _guard) = CancellationToken::from_cancel_flag(&cancel_flag);
 
     let traversal = json!({
@@ -420,7 +419,7 @@ async fn repeated_same_file_edits_with_recorded_ledger_commit_and_rollback_clean
     env_pass
         .ledger
         .record(&env_pass.thread_id, "src/a.txt", &initial_digest);
-    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
     let (cancel, _guard) = CancellationToken::from_cancel_flag(&cancel_flag);
     let pass_args = json!({
         "operations": [

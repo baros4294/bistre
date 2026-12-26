@@ -1,6 +1,5 @@
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use bistre_protocol::{
@@ -126,7 +125,7 @@ impl SubagentFixture {
     async fn run_worker(
         &self,
         catalog: &ActiveToolCatalog,
-        cancel_flag: &Arc<AtomicBool>,
+        cancel_flag: &Arc<crate::providers::AtomicStopSignal>,
         run_policy: &RunApprovalPolicy,
     ) -> bistre_protocol::BistreResult<crate::tools::ToolExecutionOutput> {
         let wake = Arc::new(Notify::new());
@@ -239,7 +238,7 @@ async fn worker_subagent_strict_ask_triggers_approval_and_unattended_skip_denies
         )
         .await?;
     let catalog = resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
-    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
     let mut rx = fx.engine.subscribe_events();
 
     let engine_for_approver = Arc::clone(&fx.engine);
@@ -338,7 +337,7 @@ async fn pre_tool_use_workspace_hook_blocks_subagent_tool_call() -> TestResult {
     })?;
     let mut catalog = resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
     catalog.hook_roots = vec![fx.ws.clone()];
-    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
     let out = fx
         .run_worker(&catalog, &cancel_flag, &RunApprovalPolicy::INTERACTIVE)
         .await?;
@@ -374,7 +373,7 @@ async fn daily_wallet_ceiling_zero_halts_subagent_before_llm_request() -> TestRe
         ..AppSettings::default()
     })?;
     let catalog = resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
-    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
     let err = fx
         .run_worker(&catalog, &cancel_flag, &RunApprovalPolicy::INTERACTIVE)
         .await
@@ -407,7 +406,7 @@ async fn cancelling_during_subagent_shell_sleep_aborts_promptly() -> TestResult 
         ..AppSettings::default()
     })?;
     let catalog = resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
-    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
     let cancel_clone = Arc::clone(&cancel_flag);
     let canceller = tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(250)).await;
@@ -446,7 +445,7 @@ async fn approval_wait_timeout_cleans_up_pending_approval_and_restores_running()
         ..AppSettings::default()
     })?;
     let mut catalog = resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
-    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
     let wake = Arc::new(Notify::new());
     let services = fx.engine.stream_services(&wake)?;
     catalog.capability_token = Some(services.broker.mint_turn_capability(
@@ -515,7 +514,7 @@ async fn subagent_spills_oversized_tool_output_before_appending_to_history() -> 
         ..AppSettings::default()
     })?;
     let catalog = resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
-    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
     let out = fx
         .run_worker(&catalog, &cancel_flag, &RunApprovalPolicy::INTERACTIVE)
         .await?;
@@ -543,7 +542,7 @@ async fn cancelled_subagent_stream_returns_cancelled_error() -> TestResult {
     .await?;
     let fx = SubagentFixture::open(&server, None).await?;
     let catalog = resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
-    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
     let cancel_clone = Arc::clone(&cancel_flag);
     let canceller = tokio::spawn(async move {
         sent.notified().await;
@@ -581,7 +580,7 @@ async fn subagent_shell_timeout_kills_child() -> TestResult {
         ..AppSettings::default()
     })?;
     let mut catalog = resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
-    let parent_cancel = Arc::new(AtomicBool::new(false));
+    let parent_cancel = Arc::new(crate::providers::AtomicStopSignal::new());
     let wake = Arc::new(Notify::new());
     let services = fx.engine.stream_services(&wake)?;
     catalog.capability_token = Some(services.broker.mint_turn_capability(
@@ -617,7 +616,7 @@ async fn subagent_shell_timeout_kills_child() -> TestResult {
     .await;
     let err = res.err().ok_or("expected subagent timeout error")?;
     assert_eq!(err.detail_code.as_deref(), Some("subagent_timeout"));
-    assert!(!parent_cancel.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(!parent_cancel.is_stopped());
     assert!(
         fx.engine
             .bg_tasks
@@ -699,7 +698,7 @@ async fn worker_approval_stop_halts_parent_batch() -> TestResult {
         None,
     )?;
     let mut catalog = resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
-    let parent_cancel = Arc::new(AtomicBool::new(false));
+    let parent_cancel = Arc::new(crate::providers::AtomicStopSignal::new());
     let wake = Arc::new(Notify::new());
     let services = fx.engine.stream_services(&wake)?;
     catalog.capability_token = Some(services.broker.mint_turn_capability(
@@ -758,7 +757,7 @@ async fn worker_approval_stop_halts_parent_batch() -> TestResult {
         (batch, stepper.take_deferred_finalize())
     };
     assert!(approver.await?);
-    assert!(parent_cancel.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(parent_cancel.is_stopped());
     assert!(batch.cancelled);
     assert_eq!(
         state.phase,
@@ -829,7 +828,7 @@ async fn subagent_approval_timeout_keeps_parent_running() -> TestResult {
         ..AppSettings::default()
     })?;
     let mut catalog = resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
-    let parent_cancel = Arc::new(AtomicBool::new(false));
+    let parent_cancel = Arc::new(crate::providers::AtomicStopSignal::new());
     let wake = Arc::new(Notify::new());
     let services = fx.engine.stream_services(&wake)?;
     catalog.capability_token = Some(services.broker.mint_turn_capability(
@@ -875,7 +874,7 @@ async fn subagent_approval_timeout_keeps_parent_running() -> TestResult {
     };
     let err = res.err().ok_or("expected subagent timeout")?;
     assert_eq!(err.detail_code.as_deref(), Some("subagent_timeout"));
-    assert!(!parent_cancel.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(!parent_cancel.is_stopped());
     assert!(deferred.is_none());
     assert_eq!(
         state.phase,
@@ -978,7 +977,7 @@ async fn subagent_capability_narrowing_blocks_widening_and_rejects_missing_paren
     // Missing parent capability token rejects spawn_subagent before contacting the provider.
     let mut no_token_catalog = parent_catalog.clone();
     no_token_catalog.capability_token = None;
-    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
     let keys = KeyRing::new(vec![zeroize::Zeroizing::new("sk-test".to_owned())]);
     let helper = HelperContext {
         provider: &fx.provider,
@@ -1034,7 +1033,7 @@ async fn dispatch_spawn_subagent_rejects_symlink_workspace_subpath_escape() -> T
         "turn:symlink-parent".to_owned(),
         services.now_unix_ms(),
     )?);
-    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
     let keys = KeyRing::new(vec![zeroize::Zeroizing::new("sk-test".to_owned())]);
     let helper = HelperContext {
         provider: &fx.provider,
@@ -1181,7 +1180,7 @@ async fn subagent_interactive_approval_reissues_monotonically_without_widening()
             }
             false
         });
-        let cancel_flag = Arc::new(AtomicBool::new(false));
+        let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
         let keys = KeyRing::new(vec![zeroize::Zeroizing::new("sk-test".to_owned())]);
         let helper = HelperContext {
             provider: &fx.provider,
@@ -1274,7 +1273,7 @@ async fn subagent_multi_step_max_spend_micros_halts_before_second_step() -> Test
         "turn:subagent-spend-cap".to_owned(),
         services.now_unix_ms(),
     )?);
-    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
     let keys = KeyRing::new(vec![zeroize::Zeroizing::new("sk-test".to_owned())]);
     let helper = HelperContext {
         provider: &fx.provider,
@@ -1511,7 +1510,7 @@ async fn anthropic_multi_step_subagent_without_preamble_text_sends_structured_to
     })?;
 
     let catalog = resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
-    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
     let out = fx
         .run_worker(&catalog, &cancel_flag, &RunApprovalPolicy::INTERACTIVE)
         .await?;

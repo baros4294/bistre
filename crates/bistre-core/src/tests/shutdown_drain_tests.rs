@@ -3,7 +3,6 @@
 //! and writing the `.clean` sidecar sentinel truthfully when runs time out.
 
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use bistre_protocol::{BackgroundTaskStatus, ThreadMode, lock_or_recover};
@@ -50,7 +49,7 @@ async fn shutdown_inner_persists_promoted_bg_task_and_marks_storage_clean() -> T
     let thread = engine
         .create_thread(None, "ShutdownBg".to_owned(), ThreadMode::Act, None, None)
         .await?;
-    let cancel = Arc::new(AtomicBool::new(false));
+    let cancel = Arc::new(crate::providers::AtomicStopSignal::new());
     let cmd = if cfg!(windows) {
         "ping -n 30 127.0.0.1"
     } else {

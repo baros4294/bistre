@@ -1,9 +1,10 @@
 //! RAII ownership and commit-first teardown for active agent runs.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::events::{emit, emit_logged};
+use crate::providers::{AtomicStopSignal, RunStopReason};
 use crate::{AgentRunRecord, BistreResult, EngineEvent, InProcessEngine, broadcast};
 use bistre_protocol::lock_or_recover;
 
@@ -19,7 +20,7 @@ impl InProcessEngine {
         let run_id = durable_run.id.clone();
         let wake = Arc::new(tokio::sync::Notify::new());
         let services = self.stream_services(&wake)?;
-        let (done_tx, cancel_flag, power_lease) =
+        let (done_tx, stop_signal, power_lease) =
             self.register_run_handles(thread_id, title, durable_run, &stream_node_id, &wake);
         Ok(Box::new(ActiveRunGuard {
             state: Some(ActiveRunState {
@@ -29,7 +30,7 @@ impl InProcessEngine {
                 storage: Arc::clone(&self.storage),
                 events_tx: self.events_tx.clone(),
                 power: Arc::clone(&self.power),
-                cancel_flag,
+                stop_signal,
                 thread_id: thread_id.to_owned(),
                 run_id,
                 stream_node_id,
@@ -49,7 +50,7 @@ pub(super) struct ActiveRunState {
     pub(super) storage: Arc<bistre_storage::StorageHandle>,
     pub(super) events_tx: broadcast::Sender<EngineEvent>,
     power: Arc<crate::PowerCoordinator>,
-    pub(super) cancel_flag: Arc<AtomicBool>,
+    pub(super) stop_signal: Arc<AtomicStopSignal>,
     pub(super) thread_id: String,
     pub(super) run_id: String,
     pub(super) stream_node_id: String,
@@ -59,7 +60,7 @@ pub(super) struct ActiveRunState {
 }
 
 impl ActiveRunState {
-    fn teardown(self, final_node_id: (String, bool, bool), finalize_abandoned: bool) {
+    fn teardown(self, final_node_id: (String, bool, bool), abandoned: Option<RunStopReason>) {
         let Self {
             run_registry,
             active_runs,
@@ -76,9 +77,9 @@ impl ActiveRunState {
         } = self;
 
         let (node_id, mut cancelled, mut failed) = final_node_id;
-        if finalize_abandoned {
+        if let Some(stop_reason) = abandoned {
             (cancelled, failed) =
-                finalize_abandoned_run(&storage, &events_tx, &thread_id, &run_id, cancelled);
+                finalize_abandoned_run(&storage, &events_tx, &thread_id, &run_id, stop_reason);
         }
 
         let fin = EngineEvent::RunFinished {
@@ -118,7 +119,7 @@ impl ActiveRunGuard {
     #[inline(never)]
     pub(super) fn finish(mut self, final_node_id: (String, bool, bool)) {
         if let Some(state) = self.state.take() {
-            state.teardown(final_node_id, false);
+            state.teardown(final_node_id, None);
         }
     }
 }
@@ -128,14 +129,19 @@ impl Drop for ActiveRunGuard {
         let Some(state) = self.state.take() else {
             return;
         };
-        let cancelled = state.cancel_flag.load(Ordering::SeqCst);
+        let stop_reason = state.stop_signal.load();
+        let (cancelled, failed) = match stop_reason {
+            RunStopReason::UserCancel => (true, false),
+            RunStopReason::SuspendPause => (false, false),
+            RunStopReason::None => (false, true),
+        };
         let stream_node_id = state.stream_node_id.clone();
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
             drop(handle.spawn_blocking(move || {
-                state.teardown((stream_node_id, cancelled, !cancelled), true);
+                state.teardown((stream_node_id, cancelled, failed), Some(stop_reason));
             }));
         } else {
-            state.teardown((stream_node_id, cancelled, !cancelled), true);
+            state.teardown((stream_node_id, cancelled, failed), Some(stop_reason));
         }
     }
 }
@@ -145,17 +151,22 @@ fn finalize_abandoned_run(
     events_tx: &broadcast::Sender<EngineEvent>,
     thread_id: &str,
     run_id: &str,
-    cancelled: bool,
+    stop_reason: RunStopReason,
 ) -> (bool, bool) {
+    let fallback = match stop_reason {
+        RunStopReason::UserCancel => (true, false),
+        RunStopReason::SuspendPause => (false, false),
+        RunStopReason::None => (false, true),
+    };
     let run = match storage.get_agent_run(run_id) {
         Ok(Some(run)) => run,
-        Ok(None) => return (cancelled, !cancelled),
+        Ok(None) => return fallback,
         Err(err) => {
             crate::events::warn_err(
                 &err,
                 "failed to inspect agent_run during ActiveRunGuard drop",
             );
-            return (cancelled, !cancelled);
+            return fallback;
         }
     };
     if is_terminal_run_status(run.status) {
@@ -165,25 +176,31 @@ fn finalize_abandoned_run(
             _ => (false, false),
         };
     }
-    if is_resumable_parked_status(run.status) {
-        return (cancelled, false);
+    if stop_reason != RunStopReason::UserCancel && is_resumable_parked_status(run.status) {
+        return (false, false);
     }
-    let (target_status, error_key, label) = if cancelled {
-        (
+    let (target_status, error_key, label) = match stop_reason {
+        RunStopReason::UserCancel => (
             bistre_protocol::RunStatus::Cancelled,
             None,
             "failed to transition cancelled agent_run to Cancelled",
-        )
-    } else {
-        let error_key = run
-            .error_key
-            .is_none()
-            .then(|| Some(crate::DiagnosticKey::RunInterrupted.as_key().to_owned()));
-        (
-            bistre_protocol::RunStatus::Failed,
-            error_key,
-            "failed to transition abnormally terminated agent_run to Failed",
-        )
+        ),
+        RunStopReason::SuspendPause => (
+            bistre_protocol::RunStatus::SleepPaused,
+            None,
+            "failed to transition suspend-paused agent_run to SleepPaused",
+        ),
+        RunStopReason::None => {
+            let error_key = run
+                .error_key
+                .is_none()
+                .then(|| Some(crate::DiagnosticKey::RunInterrupted.as_key().to_owned()));
+            (
+                bistre_protocol::RunStatus::Failed,
+                error_key,
+                "failed to transition abnormally terminated agent_run to Failed",
+            )
+        }
     };
     if let Err(err) = crate::run_machine::transitions::transition_agent_run_emitting(
         storage,
@@ -199,7 +216,7 @@ fn finalize_abandoned_run(
     ) {
         crate::events::warn_err(&err, label);
     }
-    (cancelled, !cancelled)
+    fallback
 }
 
 const fn is_terminal_run_status(status: bistre_protocol::RunStatus) -> bool {

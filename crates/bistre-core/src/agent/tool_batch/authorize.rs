@@ -1,9 +1,9 @@
 //! Fail-closed tool capability verification, interactive approval wait, monotonic capability
 //! reissue, and single-use broker permit claiming.
 
+use crate::providers::AtomicStopSignal;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use bistre_protocol::{
     CapabilityToken, EngineEvent, ToolApprovalDecision, ToolRiskTier, lock_or_recover,
@@ -34,7 +34,7 @@ struct PendingApprovalGuard<'a, 'b> {
     events_tx: &'a broadcast::Sender<EngineEvent>,
     power: &'a crate::power::PowerCoordinator,
     run_stepper: Option<&'a LiveRunStepper<'b>>,
-    approval_stop_flag: &'a Arc<AtomicBool>,
+    approval_stop_flag: &'a Arc<AtomicStopSignal>,
     key: Option<ApprovalKey>,
     entered_waiting: bool,
 }
@@ -61,7 +61,7 @@ impl PendingApprovalGuard<'_, '_> {
 
 impl Drop for PendingApprovalGuard<'_, '_> {
     fn drop(&mut self) {
-        let cancelled = self.approval_stop_flag.load(Ordering::SeqCst);
+        let cancelled = self.approval_stop_flag.is_stopped();
         self.cleanup(cancelled);
     }
 }
@@ -268,7 +268,7 @@ async fn request_interactive_approval(
         wait_for_decision(rx, ctx.cancel_flag, &ctx.services.wake).await
     };
     let resolved_cancelled = response.decision == ToolApprovalDecision::Stop
-        || ctx.helper.approval_stop_flag.load(Ordering::SeqCst);
+        || ctx.helper.approval_stop_flag.is_stopped();
     pending_guard.resolve(resolved_cancelled);
 
     match response.decision {

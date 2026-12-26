@@ -546,7 +546,7 @@ async fn a_run_stopped_by_the_step_limit_says_so() -> TestResult {
     let mut rx = engine.subscribe_events();
     let wake = std::sync::Arc::new(tokio::sync::Notify::new());
     let services = engine.stream_services(&wake)?;
-    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let cancel = std::sync::Arc::new(crate::providers::AtomicStopSignal::new());
     let keys = crate::credentials::KeyRing::from_vault_text("k");
     let (_, cancelled, _) = Box::pin(crate::engine_runs::execute_durable_stream_loop(
         &engine.storage,

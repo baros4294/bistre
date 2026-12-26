@@ -219,20 +219,56 @@ impl ReplayEnv {
         transport: Arc<ScriptedTransport>,
         spec: &ReplayEngineSpec<'_>,
     ) -> EvalResult<Self> {
+        Self::open_inner(transport, None, spec).await
+    }
+
+    pub(crate) async fn open_with_tools(
+        transport: Arc<ScriptedTransport>,
+        tool_transport: Arc<dyn bistre_core::run_machine::ToolExecutionTransport>,
+        spec: &ReplayEngineSpec<'_>,
+    ) -> EvalResult<Self> {
+        Self::open_inner(transport, Some(tool_transport), spec).await
+    }
+
+    async fn open_inner(
+        transport: Arc<ScriptedTransport>,
+        tool_transport: Option<Arc<dyn bistre_core::run_machine::ToolExecutionTransport>>,
+        spec: &ReplayEngineSpec<'_>,
+    ) -> EvalResult<Self> {
         let data_dir = tempfile::tempdir()?;
         let ws_dir = if spec.with_ws {
             Some(tempfile::tempdir()?)
         } else {
             None
         };
-        let (engine, _provider_id) = build_replay_engine(
-            data_dir.path(),
-            ws_dir.as_ref().map(tempfile::TempDir::path),
-            Arc::clone(&transport),
-            spec,
-            None,
-        )
-        .await?;
+        let mut builder = InProcessEngine::replay_builder(data_dir.path())
+            .with_transport(Arc::clone(&transport) as Arc<dyn ProviderStreamTransport>)
+            .with_clock(Arc::new(ManualClock::new(spec.clock_ms)));
+        if let Some(ws) = ws_dir.as_ref() {
+            builder = builder.with_workspace(ws.path());
+        }
+        if let Some(tools) = tool_transport {
+            builder = builder.with_tool_transport(tools);
+        }
+        let engine = builder.build()?;
+        let mut settings = engine.storage().load_settings()?;
+        settings.trust_preset = spec.trust;
+        engine.storage().save_settings(settings)?;
+        let provider = engine
+            .create_provider(
+                "Replay Provider".to_owned(),
+                spec.dialect,
+                "http://127.0.0.1:1".to_owned(),
+                spec.model.to_owned(),
+                "test".to_owned(),
+                String::new(),
+                Some("sk-replay-test".to_owned()),
+            )
+            .await?;
+        let mut settings = engine.storage().load_settings()?;
+        settings.active_provider_id.clone_from(&provider.id);
+        spec.model.clone_into(&mut settings.active_model_id);
+        engine.storage().save_settings(settings)?;
         let thread = engine
             .create_thread(None, "eval".to_owned(), spec.mode, None, None)
             .await?;

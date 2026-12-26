@@ -1,7 +1,6 @@
 //! Shared production `RunEffect` interpreter for primary and subagent [`AgentRunMachine`] runs.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -17,7 +16,7 @@ use crate::engine::run_machine::transitions::{
 };
 use crate::engine::run_machine::{AgentRunMachine, RunEffect, RunEvent, RunMachineState, RunPhase};
 use crate::events::emit_logged;
-use crate::providers::until_cancelled;
+use crate::providers::{AtomicStopSignal, until_cancelled};
 use crate::turn_context::{StreamServices, is_auto_retryable};
 
 /// Hydrated counters restored from SQLite when resuming an existing durable run.
@@ -208,7 +207,7 @@ impl<'a> LiveRunStepper<'a> {
 /// Waits reactively until `wait` elapses, `cancel` fires, or `svc.wake` is notified.
 pub(crate) async fn sleep_or_wake(
     svc: &StreamServices,
-    cancel: &Arc<AtomicBool>,
+    cancel: &Arc<AtomicStopSignal>,
     scope: &str,
     wait: Duration,
 ) -> bool {
@@ -216,11 +215,11 @@ pub(crate) async fn sleep_or_wake(
         biased;
         () = until_cancelled(cancel) => {}
         () = tokio::time::sleep(wait) => {}
-        () = svc.wake.notified() => if !cancel.load(Ordering::SeqCst) {
+        () = svc.wake.notified() => if !cancel.is_stopped() {
             svc.provider_backoff.clear(scope);
         }
     }
-    cancel.load(Ordering::SeqCst)
+    cancel.is_stopped()
 }
 
 /// Persists `RunStatus::BackoffWait` + `retry_after_ms`, emits `RunBackoffWaiting`, and waits.
@@ -228,7 +227,7 @@ pub(crate) async fn wait_persisted_backoff(
     st: &StorageHandle,
     svc: &StreamServices,
     tx: &broadcast::Sender<EngineEvent>,
-    cancel: &Arc<AtomicBool>,
+    cancel: &Arc<AtomicStopSignal>,
     target: (&str, Option<&str>, &str, bool),
     retry: (Option<&BistreError>, u64, u32),
 ) -> RunEvent {
@@ -256,7 +255,7 @@ pub(crate) async fn wait_persisted_backoff(
         emit_logged(st, tx, Some(tid.to_owned()), ev);
     }
     if svc.advance_replay_clock(i64::try_from(wait_ms).unwrap_or(0)) {
-        return if cancel.load(Ordering::SeqCst) {
+        return if cancel.is_stopped() {
             RunEvent::CancelRequested
         } else {
             RunEvent::BackoffElapsed
