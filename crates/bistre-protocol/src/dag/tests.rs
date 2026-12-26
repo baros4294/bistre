@@ -232,3 +232,38 @@ fn insert_verified_enforces_parent_invariants() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn canonical_encoding_matches_serde_json_and_single_shot_node_id() -> TestResult {
+    let mut tricky = String::from("line1\nline2\r\t\"quoted\"\\slash\x08\x0c日本語🚀");
+    for code in 0_u8..0x20_u8 {
+        tricky.push(char::from(code));
+    }
+    let parent = NodeId::parse(&"a".repeat(64))?;
+    let payloads = [
+        NodePayload::Message {
+            role: NodeRole::User,
+            content: tricky.clone(),
+            provider_meta_json: Some(r#"{"k":"v\n"}"#.to_owned()),
+            sub_run_id: Some("sub-1".to_owned()),
+            legacy_node_id: Some("leg-1".to_owned()),
+        },
+        NodePayload::BranchFold {
+            summary: tricky,
+            folded_branch_head: parent,
+            folded_count: 42,
+        },
+    ];
+    for payload in &payloads {
+        let canonical = super::encode_canonical_payload(payload)?;
+        let serde_val: serde_json::Value = serde_json::from_str(&canonical)?;
+        let expected_val = serde_json::to_value(payload)?;
+        assert_eq!(serde_val, expected_val);
+        let id_fast = compute_node_id("t-enc", payload.kind(), &[parent], payload)?;
+        let (id_and_json, json_str) =
+            super::compute_node_id_and_json("t-enc", payload.kind(), &[parent], payload)?;
+        assert_eq!(id_fast, id_and_json);
+        assert_eq!(canonical, json_str);
+    }
+    Ok(())
+}

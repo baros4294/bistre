@@ -490,7 +490,7 @@ fn run_dag_fold_step(
         dag,
         &req,
         deterministic_fold_summary,
-        &default_dag_node_tokens,
+        default_dag_node_tokens,
     )?;
     let FoldOutcome::Folded {
         fold_node,
@@ -588,8 +588,8 @@ fn bench_dag_fold_projection_scaling() -> TestResult {
     );
     if !cfg!(debug_assertions) {
         assert!(
-            us1600 <= 25,
-            "release dag fold+projection median exceeded 25us budget: 1600={us1600}us (200={us200}us)"
+            us1600 <= 15,
+            "release dag fold+projection median exceeded 15us budget: 1600={us1600}us (200={us200}us)"
         );
     }
     Ok(())
