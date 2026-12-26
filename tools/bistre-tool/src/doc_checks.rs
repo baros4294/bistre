@@ -279,7 +279,7 @@ fn is_shell_fence(trimmed: &str) -> bool {
     )
 }
 
-fn extract_inline_code_spans(line: &str) -> Vec<&str> {
+pub(crate) fn extract_inline_code_spans(line: &str) -> Vec<&str> {
     let mut spans = Vec::new();
     let bytes = line.as_bytes();
     let mut i = 0;

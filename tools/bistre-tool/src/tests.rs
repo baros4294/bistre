@@ -1999,3 +1999,109 @@ fn doc_checks_flag_retired_legacy_refs_and_agents_md_budget() -> Result<(), Stri
     }));
     Ok(())
 }
+
+#[test]
+fn workflow_doc_sync_flags_non_pr_jobs_in_pull_request_sections() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_workflow_doc_sync_test")?;
+    std::fs::create_dir_all(root.join(".github/workflows")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
+
+    crate::io_util::write_string(
+        &root.join(".github/workflows/ci.yml"),
+        concat!(
+            "name: CI\n",
+            "on:\n",
+            "  push:\n",
+            "    branches: [\"main\"]\n",
+            "  pull_request:\n",
+            "    branches: [\"main\"]\n",
+            "  schedule:\n",
+            "    - cron: \"0 4 * * *\"\n",
+            "jobs:\n",
+            "  guard-and-lint:\n",
+            "    name: Guard & Static Analysis\n",
+            "  workflow-security:\n",
+            "    name: Workflow & CI Script Checks\n",
+            "    if: needs.plan.outputs.security == 'true' || github.ref == 'refs/heads/main'\n",
+            "  packaging-validate:\n",
+            "    name: Packaging Validation\n",
+            "    if: needs.plan.outputs.packaging == 'true' && github.event_name != 'pull_request'\n",
+            "  flutter-desktop:\n",
+            "    name: Desktop Release & Perf (${{ matrix.os }})\n",
+            "    if: needs.plan.outputs.desktop == 'true' && (github.event_name == 'schedule' || github.event_name == 'merge_group')\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join(".github/workflows/codeql.yml"),
+        concat!(
+            "name: CodeQL\n",
+            "on:\n",
+            "  push:\n",
+            "    branches: [\"main\"]\n",
+            "  schedule:\n",
+            "    - cron: \"0 3 * * 1\"\n",
+            "jobs:\n",
+            "  analyze:\n",
+            "    name: CodeQL\n",
+        ),
+    )?;
+
+    // Negative case: main-only and nightly-only jobs listed under Pull requests.
+    crate::io_util::write_string(
+        &root.join("docs/CI_AND_RELEASE.md"),
+        concat!(
+            "# CI\n\n",
+            "## CI Tiers\n\n",
+            "1. **Pull requests (fast Linux gates)**: `guard-and-lint`, `workflow-security`, `packaging-validate`, `flutter-desktop`, CodeQL, and Mutation Testing.\n",
+            "2. **Push to `main`**: adds `packaging-validate` and CodeQL.\n",
+            "3. **Nightly schedule**: adds `flutter-desktop` and Mutation Testing.\n",
+        ),
+    )?;
+
+    let mut bad_findings = Vec::new();
+    crate::workflow_checks::check_workflow_doc_sync(&root, &mut bad_findings);
+
+    let rules: Vec<&str> = bad_findings.iter().map(|f| f.rule.as_str()).collect();
+    assert!(
+        rules.iter().all(|&r| r == "workflow-doc-sync"),
+        "unexpected rules: {bad_findings:?}"
+    );
+    assert!(
+        bad_findings.iter().all(|f| f.line == 5),
+        "only the Pull requests line should fail, got: {bad_findings:?}"
+    );
+    for expected in [
+        "packaging-validate",
+        "flutter-desktop",
+        "codeql",
+        "mutation testing",
+    ] {
+        assert!(
+            bad_findings
+                .iter()
+                .any(|f| f.message.to_ascii_lowercase().contains(expected)),
+            "expected workflow-doc-sync finding for `{expected}`, got: {bad_findings:?}"
+        );
+    }
+
+    // Positive case: PR tier lists only PR jobs; main/nightly tiers list non-PR jobs.
+    crate::io_util::write_string(
+        &root.join("docs/CI_AND_RELEASE.md"),
+        concat!(
+            "# CI\n\n",
+            "## CI Tiers\n\n",
+            "1. **Pull requests (fast Linux gates)**: `guard-and-lint` and `workflow-security`.\n",
+            "2. **Push to `main`**: adds `packaging-validate` and CodeQL.\n",
+            "3. **Nightly schedule**: adds `flutter-desktop` and Mutation Testing.\n",
+        ),
+    )?;
+
+    let mut ok_findings = Vec::new();
+    crate::workflow_checks::check_workflow_doc_sync(&root, &mut ok_findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+    assert!(
+        ok_findings.is_empty(),
+        "expected clean docs/CI_AND_RELEASE.md to pass workflow-doc-sync, got: {ok_findings:?}"
+    );
+    Ok(())
+}

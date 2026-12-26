@@ -76,14 +76,23 @@ pub(crate) fn evict_provider_http_pools() -> u64 {
     crate::http_clients::evict_idle_http_pools()
 }
 
+/// Per-request timeout for non-streaming provider control-plane calls (such as `/models`).
+const CONTROL_PLANE_TIMEOUT: Duration = Duration::from_secs(30);
+/// Upper bound for reading an HTTP error response body during dispatch.
+const ERROR_BODY_READ_TIMEOUT: Duration = Duration::from_secs(15);
+
 async fn read_error_body(mut resp: HttpResponse) -> String {
     let mut buf = Vec::new();
-    while buf.len() < MAX_ERROR_BODY_SCAN_BYTES {
-        match resp.chunk().await {
-            Ok(Some(chunk)) => buf.extend_from_slice(&chunk),
-            Ok(None) | Err(_) => break,
+    let _timed_out = tokio::time::timeout(ERROR_BODY_READ_TIMEOUT, async {
+        while buf.len() < MAX_ERROR_BODY_SCAN_BYTES {
+            match resp.chunk().await {
+                Ok(Some(chunk)) => buf.extend_from_slice(&chunk),
+                Ok(None) | Err(_) => break,
+            }
         }
-    }
+    })
+    .await
+    .is_err();
     buf.truncate(MAX_ERROR_BODY_SCAN_BYTES);
     String::from_utf8_lossy(&buf).into_owned()
 }
@@ -138,6 +147,7 @@ pub(crate) async fn dispatch(
         client,
         wire,
         keys,
+        Some(CONTROL_PLANE_TIMEOUT),
         notices,
         &mut Vec::new(),
         true,
@@ -160,6 +170,7 @@ async fn dispatch_with_context<S: std::hash::BuildHasher>(
     client: &HttpClient,
     mut wire: WireRequest,
     keys: &KeyRing,
+    request_timeout: Option<Duration>,
     notices: &mut Vec<(DiagnosticKey, String)>,
     applied_heals: &mut Vec<String>,
     allow_heal_and_fallback: bool,
@@ -175,7 +186,10 @@ async fn dispatch_with_context<S: std::hash::BuildHasher>(
         // Reset TTFT clock right before every actual outbound attempt so failed retries,
         // heals, failovers, and downgrades never inflate TTFT or elapsed_ms.
         *started_at_out = Some(std::time::Instant::now());
-        let req = build_attempt_request(client, &wire, order.get(key_idx).copied())?;
+        let mut req = build_attempt_request(client, &wire, order.get(key_idx).copied())?;
+        if let Some(limit) = request_timeout {
+            req = req.timeout(limit);
+        }
         let resp = req.send().await.map_err(|err| {
             crate::diag_log::record(
                 "warn",
@@ -307,13 +321,17 @@ pub(crate) async fn fetch_models_with_auth(
     };
     let mut notices = Vec::new();
     let resp = dispatch(client, wire, keys, &mut notices).await?;
-    let bytes = crate::http_clients::read_body_capped(
-        resp,
-        8 * 1024 * 1024,
-        err_provider("json_decode"),
-        err_provider("models_too_large"),
+    let bytes = tokio::time::timeout(
+        CONTROL_PLANE_TIMEOUT,
+        crate::http_clients::read_body_capped(
+            resp,
+            8 * 1024 * 1024,
+            err_provider("json_decode"),
+            err_provider("models_too_large"),
+        ),
     )
-    .await?;
+    .await
+    .map_err(|_| err_provider("connect"))??;
     let body: Value = serde_json::from_slice(&bytes).map_err(|_| err_provider("json_decode"))?;
     Ok(parse_models_payload(provider.dialect, &body))
 }
@@ -656,15 +674,19 @@ async fn stream_completion_inner(
         // 400/404/410/422, rebuild the full unchained request on the same dialect first.
         let mut wire_to_send = build_wire(&effective_opts);
         let mut allow_heal = !is_chained;
+        let mut idle_tracker = StreamIdleTracker::for_effort(&effort, tokio::time::Instant::now());
         let mut dispatched;
         loop {
             dispatched = tokio::select! {
                 biased;
                 () = until_cancelled(cancel_flag) => None,
-                r = dispatch_with_context(
-                    client, wire_to_send, request_keys, &mut state.out.notices,
+                r = idle_tracker.next_chunk(Box::pin(dispatch_with_context(
+                    client, wire_to_send, request_keys, None, &mut state.out.notices,
                     &mut state.out.applied_heals, allow_heal, &extracted_files, &mut state.started_at,
-                ) => Some(r),
+                ))) => Some(match r {
+                    Ok(res) => res,
+                    Err(_) => Err(err_stream("idle_timeout")),
+                }),
             };
             if !allow_heal
                 && let Some(Err(ref err)) = dispatched
@@ -714,7 +736,6 @@ async fn stream_completion_inner(
 
         let wire_dialect = baseline_wire.dialect;
         let mut sse = SseFramer::new();
-        let mut idle_tracker = StreamIdleTracker::for_effort(&effort, tokio::time::Instant::now());
         let mut epoch = resume_epoch();
         let mut last_byte = std::time::Instant::now();
         loop {
