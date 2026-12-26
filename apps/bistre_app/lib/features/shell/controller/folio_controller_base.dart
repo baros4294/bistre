@@ -166,16 +166,12 @@ abstract class FolioControllerBase extends ChangeNotifier {
 
   void _syncThreadsToRust() {
     _thrSig = _curThrSig();
-    var loadedSpend = 0;
-    for (final n in threadStore.visibleBranchNodes) {
-      loadedSpend += n.usageMeta?.costMicros ?? 0;
-    }
     shellState.syncThreads(
       threads: threadStore.threads,
       activeThreadId: threadStore.activeThread?.id,
       pinnedNodes: threadStore.pinnedNodes,
       partialThreadSpendMicros: threadStore.partialThreadSpendMicros,
-      loadedNodesSpendMicros: loadedSpend,
+      loadedNodesSpendMicros: threadStore.computeLoadedNodesSpendMicros(),
     );
   }
 
@@ -257,7 +253,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
         session.contextUsageDeferred)
       return;
     final thread = threadStore.activeThread?.id;
-    final leaf = visibleBranchNodes.lastOrNull?.id;
+    final leaf = threadStore.lastVisibleNodeId;
     final key = '$thread|$leaf|${threadStore.pinnedContextNodeId}';
     if (key == threadStore.contextUsageKey) return;
     threadStore.contextUsageKey = key;

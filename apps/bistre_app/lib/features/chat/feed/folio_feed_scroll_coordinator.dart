@@ -254,6 +254,7 @@ class FolioFeedScrollCoordinator {
   }
 
   void _onScrollPositionChanged() {
+    if (_programmaticScroll && !showJumpToLatest.value) return;
     if (!scrollController.hasClients) return;
     final pos = scrollController.position;
     showJumpToLatest.value = pos.maxScrollExtent - pos.pixels > 120;

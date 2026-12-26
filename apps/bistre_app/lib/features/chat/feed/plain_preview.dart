@@ -44,6 +44,9 @@ int get debugPlainPreviewCacheLength => _plainPreviewCache.length;
 @visibleForTesting
 int get debugPlainPreviewComputeCount => _plainPreviewComputeCount;
 
+/// Clears cached plain-text previews on idle or OS memory pressure.
+void clearPlainPreviewCache() => _plainPreviewCache.clear();
+
 @visibleForTesting
 void resetPlainPreviewCacheForTest() {
   _plainPreviewCache.clear();

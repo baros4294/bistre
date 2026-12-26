@@ -114,7 +114,11 @@ export 'voice_controller.dart';
 /// All persistence, OS secret vault operations, HTTP streaming, FTS5 search,
 /// OTA, and settings delegate directly to [BistreEngineGateway] with zero undo queues.
 class FolioController extends FolioControllerBase
-    with BranchCompareFacade, HistoryWindowFacade, FolioDiagnosticsFacade {
+    with
+        BranchCompareFacade,
+        HistoryWindowFacade,
+        FolioDiagnosticsFacade,
+        SettingsControllerFacade {
   FolioController({
     required super.gateway,
     required super.defaultThreadTitle,
@@ -387,25 +391,6 @@ class FolioController extends FolioControllerBase
   );
   void restoreSteeringAttachments(List<EngineNodeAttachment> items) =>
       composerDraftController.restoreSteeringAttachments(items);
-  void openSettings([SettingsTab? tab]) => settingsController.openSettings(tab);
-  void openSettingsAt(
-    SettingsTab tab, {
-    String? sectionKey,
-    String? anchorKey,
-    String? disclosureId,
-    String? settingKey,
-    String? providerId,
-  }) => settingsController.openSettingsAt(
-    tab,
-    sectionKey: sectionKey,
-    anchorKey: anchorKey,
-    disclosureId: disclosureId,
-    settingKey: settingKey,
-    providerId: providerId,
-  );
-  void closeSettings() => settingsController.closeSettings();
-  Future<void> persistCurrentWindowBounds() =>
-      settingsController.persistCurrentWindowBounds();
   Future<void> refreshPrices() => modelCatalogController.refreshPrices();
   Future<void> recordRecentModel(String providerId, String modelId) =>
       modelCatalogController.recordRecentModel(providerId, modelId);

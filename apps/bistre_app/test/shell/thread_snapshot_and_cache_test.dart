@@ -202,4 +202,43 @@ void main() {
     expect(MarkdownFolioView.debugParseCacheEntries, 0);
     expect(MarkdownFolioView.debugParseCacheBytes, 0);
   });
+
+  test('ThreadStore spend and leaf queries work without visibleNodes cache and idle eviction clears caches', () async {
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    final t1 = gw.seedThread(title: 'Budget', updatedAtMs: 50);
+    final u1 = gw.seedNode(threadId: t1.id, role: 'user', content: 'hi');
+    final a1 = gw.seedNode(
+      threadId: t1.id,
+      parentId: u1.id,
+      role: 'assistant',
+      content: 'reply',
+      meta: const <String, Object?>{
+        'input_tokens': 10,
+        'output_tokens': 20,
+        'cost_micros': 1250,
+      },
+    );
+
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(ctrl.dispose);
+    await ctrl.lifecycleController.bootstrap('/tmp/test');
+    await _drainMicrotasks();
+
+    expect(ctrl.threadStore.lastVisibleNodeId, a1.id);
+    expect(ctrl.threadStore.computeLoadedNodesSpendMicros(), 1250);
+
+    final materializedBefore = ctrl.threadStore.visibleBranchNodes;
+    expect(materializedBefore, hasLength(2));
+    MarkdownFolioView.parseBlocks('# Idle check\n\nCached markdown.');
+    expect(MarkdownFolioView.debugParseCacheEntries, greaterThan(0));
+
+    evictTransientCachesForIdle();
+    ctrl.threadStore.clearTransientCaches();
+    expect(MarkdownFolioView.debugParseCacheEntries, 0);
+    expect(
+      identical(ctrl.threadStore.visibleBranchNodes, materializedBefore),
+      isFalse,
+    );
+    expect(ctrl.threadStore.computeLoadedNodesSpendMicros(), 1250);
+  });
 }

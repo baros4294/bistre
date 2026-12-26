@@ -16,9 +16,9 @@ class HistoryWindowController {
   ThreadStore get _ts => _folio.threadStore;
   UiPrefsStore get _prefs => _folio.prefs;
 
-  (int, String, List<EngineThread>)? _filteredThreadsMemo;
-  (int, String, List<EngineThread>)? _pinnedThreadsMemo;
-  (int, String, List<EngineNode>)? _filteredPinnedNodesMemo;
+  (List<EngineThread>, List<String>, List<EngineThread>)? _filteredThreadsMemo;
+  (List<EngineThread>, List<String>, List<EngineThread>)? _pinnedThreadsMemo;
+  (int, List<String>, List<EngineNode>)? _filteredPinnedNodesMemo;
 
   static List<T> _selectById<T>(
     List<T> items,
@@ -33,46 +33,53 @@ class HistoryWindowController {
     ];
   }
 
+  static bool _sameStringList(List<String> a, List<String> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
   List<EngineThread> get filteredThreads {
     _folio.ensureShellStateSynced();
     final ids = _folio.shellState.current.sidebar.filteredThreadIds;
-    if (ids.length == _ts.threads.length) return _ts.threads;
-    final srcId = identityHashCode(_ts.threads);
-    final key = ids.join('\n');
+    final source = _ts.threads;
+    if (ids.length == source.length) return source;
     if (_filteredThreadsMemo case (final s, final k, final list)
-        when s == srcId && k == key) {
+        when identical(s, source) && _sameStringList(k, ids)) {
       return list;
     }
-    final list = _selectById(_ts.threads, ids, (t) => t.id);
-    _filteredThreadsMemo = (srcId, key, list);
+    final list = _selectById(source, ids, (t) => t.id);
+    _filteredThreadsMemo = (source, ids, list);
     return list;
   }
 
   List<EngineThread> get pinnedThreads {
     _folio.ensureShellStateSynced();
     final ids = _folio.shellState.current.sidebar.pinnedThreadIds;
-    final srcId = identityHashCode(_ts.threads);
-    final key = ids.join('\n');
+    final source = _ts.threads;
     if (_pinnedThreadsMemo case (final s, final k, final list)
-        when s == srcId && k == key) {
+        when identical(s, source) && _sameStringList(k, ids)) {
       return list;
     }
-    final list = _selectById(_ts.threads, ids, (t) => t.id);
-    _pinnedThreadsMemo = (srcId, key, list);
+    final list = _selectById(source, ids, (t) => t.id);
+    _pinnedThreadsMemo = (source, ids, list);
     return list;
   }
 
   List<EngineNode> get filteredPinnedNodes {
     _folio.ensureShellStateSynced();
     final ids = _folio.shellState.current.sidebar.filteredPinnedNodeIds;
-    final srcId = identityHashCode(_ts.pinnedNodes);
-    final key = ids.join('\n');
+    final pinned = _ts.pinnedNodes;
+    final srcSig = Object.hash(pinned.length, _ts.pinnedNodeIds.length);
     if (_filteredPinnedNodesMemo case (final s, final k, final list)
-        when s == srcId && k == key) {
+        when s == srcSig && _sameStringList(k, ids)) {
       return list;
     }
-    final list = _selectById(_ts.pinnedNodes, ids, (n) => n.id);
-    _filteredPinnedNodesMemo = (srcId, key, list);
+    final list = _selectById(pinned, ids, (n) => n.id);
+    _filteredPinnedNodesMemo = (srcSig, ids, list);
     return list;
   }
 
