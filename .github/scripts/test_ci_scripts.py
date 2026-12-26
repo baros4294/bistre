@@ -1673,31 +1673,41 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             )
             self.assertEqual(proc.returncode, 0, proc.stderr)
             data = json.loads(json_out.read_text(encoding="utf-8"))
+            self.assertEqual(data["idle_pss_breakdown_median_kb"]["native_heap_kb"], 16000)
+            self.assertEqual(data["idle_pss_breakdown_median_kb"]["dalvik_heap_kb"], 3600)
+            self.assertEqual(data["idle_pss_breakdown_median_kb"]["graphics_egl_gl_kb"], 18400)
+            self.assertEqual(data["idle_pss_breakdown_median_kb"]["so_mmap_kb"], 12000)
+            self.assertEqual(data["idle_pss_breakdown_median_kb"]["dex_oat_mmap_kb"], 3100)
+            self.assertEqual(data["idle_pss_breakdown_median_kb"]["stack_kb"], 512)
+            self.assertEqual(data["idle_pss_breakdown_median_kb"]["total_pss_kb"], 68000)
             self.assertEqual(
-                data["idle_pss_categories_median_kb"],
-                {
-                    "Native Heap": 16000,
-                    "Dalvik Heap": 3600,
-                    "Graphics": 18400,
-                    "EGL mtrack": 11200,
-                    "GL mtrack": 7200,
-                    ".so mmap": 12000,
-                    ".apk mmap": 5400,
-                    ".dex mmap": 3100,
-                    "Stack": 512,
-                    "TOTAL PSS": 68000,
-                },
+                data["coloredbox_idle_pss_breakdown_median_kb"]["native_heap_kb"], 9000
+            )
+            self.assertEqual(
+                data["coloredbox_idle_pss_breakdown_median_kb"]["graphics_egl_gl_kb"], 18000
             )
             self.assertEqual(data["coloredbox_idle_pss_floor_kb"], 52000)
             self.assertEqual(data["coloredbox_idle_pss_delta_kb"], 16000)
             self.assertEqual(data["coloredbox_idle_pss_runs_kb"], [52000, 52100, 51900])
-            self.assertIn("Native Heap=16000KB", proc.stdout)
-            self.assertIn("Graphics=18400KB", proc.stdout)
-            self.assertIn("coloredbox_idle_pss_floor=52000KB/51MiB bistre_over_floor_delta=+16000KB/+15.62MiB", proc.stdout)
+            self.assertIn("idle_pss_breakdown: Native Heap=16000KB (15.6MiB)", proc.stdout)
+            self.assertIn("Graphics/EGL/GL=18400KB (18.0MiB)", proc.stdout)
+            self.assertIn(
+                "coloredbox_idle_pss_floor=52000KB/51MiB bistre_over_floor_delta=+16000KB/+15.62MiB",
+                proc.stdout,
+            )
+            self.assertIn(
+                "coloredbox_idle_pss_breakdown: Native Heap=9000KB (8.8MiB)", proc.stdout
+            )
             summary_text = summary_out.read_text(encoding="utf-8")
-            self.assertIn("| `Native Heap` | `16000` | `9000` | `+7000` |", summary_text)
-            self.assertIn("| `Graphics` | `18400` | `18000` | `+400` |", summary_text)
-            self.assertIn("ColoredBox idle PSS floor (median of 3):** `52000 KB` / `51 MiB`", summary_text)
+            self.assertIn(
+                "| `Native Heap` | `16000` | `15.6` | `9000` | `+7000` |", summary_text
+            )
+            self.assertIn(
+                "| `Graphics/EGL/GL` | `18400` | `18.0` | `18000` | `+400` |", summary_text
+            )
+            self.assertIn(
+                "ColoredBox idle PSS floor (median of 3):** `52000 KB` / `51 MiB`", summary_text
+            )
 
     def test_android_meminfo_parser_extracts_categories_and_medians(self) -> None:
         if str(SCRIPTS_DIR) not in sys.path:

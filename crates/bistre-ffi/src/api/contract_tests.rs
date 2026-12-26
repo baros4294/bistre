@@ -171,8 +171,6 @@ async fn assert_boot_snapshot_contract(thread_id: &str) -> TestResult {
             .and_then(Value::as_array)
             .is_some_and(|list| list.iter().all(|p| p.get("requires_api_key").is_some()))
     );
-    let shrunk = parse_json(&rpc_call("shrink_memory".to_owned(), "null".to_owned()).await?)?;
-    assert!(shrunk.is_null());
     Ok(())
 }
 

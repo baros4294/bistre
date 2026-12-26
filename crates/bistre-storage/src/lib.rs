@@ -593,25 +593,6 @@ impl StorageHandle {
         Ok(())
     }
 
-    /// Executes `PRAGMA shrink_memory` across the single-writer connection and all idle pooled
-    /// read-only connections to release transient SQLite pager and statement memory.
-    pub fn shrink_memory(&self) -> BistreResult<()> {
-        if self.is_shutting_down() {
-            return Ok(());
-        }
-        if !self.writer_poisoned.load(Ordering::Acquire) {
-            let (reply, reply_rx) = mpsc::sync_channel(1);
-            self.writer_tx
-                .send(WriterMessage::ShrinkMemory { reply })
-                .map_err(|_| BistreError::new(DiagnosticKey::RuntimeNotInitialized))?;
-            reply_rx
-                .recv()
-                .unwrap_or_else(|_| Err(BistreError::new(DiagnosticKey::RuntimeNotInitialized)))?;
-        }
-        let _shrunk_readers = self.read_pool.shrink_memory();
-        Ok(())
-    }
-
     /// Drains pooled readers and the single-writer actor, truncates the WAL file, and writes
     /// the private `<db_path>.clean` sidecar sentinel on success.
     pub fn shutdown(&self) -> BistreResult<CheckpointStats> {

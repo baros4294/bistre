@@ -108,8 +108,6 @@ class FrbBistreEngineGateway
         nodeWindowLimit,
       ]);
   @override
-  Future<void> shrinkMemory() => _void('shrink_memory');
-  @override
   Future<EngineThreadSnapshot> loadThreadSnapshot(
     EngineThreadSnapshotRequest request,
   ) => _obj('load_thread_snapshot', EngineThreadSnapshot.fromJson, [

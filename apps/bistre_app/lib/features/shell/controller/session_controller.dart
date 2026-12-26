@@ -352,7 +352,9 @@ class SessionController {
                 (fontsChanged ? StoreMask.prefsAppearance : 0),
           );
         }
-        if (!_ses.disposed) await _gw.shrinkMemory();
+        if (!_ses.disposed && BistrePowerGuardHost.isAndroid) {
+          unawaited(reclaimIdleMemoryIfAvailable());
+        }
       } catch (e) {
         debugPrint('Bistre: deferred secondary metadata hydration skipped: $e');
       } finally {
@@ -424,9 +426,6 @@ class SessionController {
           (k) => unawaited(_gw.notifyPowerEvent(k)),
         );
         unawaited(reclaimIdleMemoryIfAvailable());
-      }
-      if (!_ses.disposed && deferSecondary) {
-        await _gw.shrinkMemory();
       }
       if (!_ses.disposed && runs.isNotEmpty) {
         _folio.notify(StoreMask.catalog | StoreMask.session);

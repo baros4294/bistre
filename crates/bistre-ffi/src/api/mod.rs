@@ -148,12 +148,10 @@ pub async fn rpc_call(method: String, params_json: String) -> Result<String, Str
         .call_rpc_json(&method, &params_json)
         .await
         .map_err(ffi_err)?;
-    if method == "boot_snapshot" {
-        if let Err(err) = reclaim_idle_memory().await {
-            tracing::warn!(error = %err, "post-boot_snapshot memory reclaim skipped");
-        }
-    } else if method == "shrink_memory" {
-        crate::reclaim_allocator_memory();
+    if method == "boot_snapshot"
+        && let Err(err) = reclaim_idle_memory().await
+    {
+        tracing::warn!(error = %err, "post-boot_snapshot memory reclaim skipped");
     }
     Ok(encoded)
 }

@@ -819,7 +819,7 @@ void main() {
   });
 
   testWidgets(
-    'deferPostBoot defers non-visible RPCs past settle and invokes shrinkMemory',
+    'deferPostBoot defers non-visible RPCs past settle window until needed',
     (tester) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
@@ -835,7 +835,6 @@ void main() {
       expect(gw.callsTo('listAgentRuns'), isNotEmpty);
       expect(gw.callsTo('pendingToolApprovals').length, 1);
       expect(gw.callsTo('listUnreadDoneSummary').length, 1);
-      expect(gw.callsTo('shrinkMemory').length, 1);
 
       expect(gw.callsTo('powerGuardStatus'), isEmpty);
       expect(gw.callsTo('listBackgroundTasks'), isEmpty);
@@ -853,7 +852,6 @@ void main() {
       expect(gw.callsTo('pendingUpdateVersion').length, 1);
       expect(gw.callsTo('getWalletDailySpendMicros').length, 1);
       expect(gw.callsTo('getStorageStats').length, 1);
-      expect(gw.callsTo('shrinkMemory').length, 2);
     },
   );
 

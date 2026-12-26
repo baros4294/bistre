@@ -101,7 +101,6 @@ const IDEMPOTENT_RPCS: &[&str] = &[
     "health",
     "daemon_version_probe",
     "boot_snapshot",
-    "shrink_memory",
     "load_thread_snapshot",
     "list_prompt_templates",
     "list_providers",
