@@ -1191,7 +1191,7 @@ async fn assert_server_tool_stall_timeout(
         private_requests: true,
         ..StreamRequestOptions::default()
     };
-    let err = stream_completion(
+    let out = stream_completion(
         StreamCompletionRequest {
             client: &http,
             provider: &profile,
@@ -1207,12 +1207,9 @@ async fn assert_server_tool_stall_timeout(
         |_| {},
         |_| {},
     )
-    .await
-    .err()
-    .ok_or("expected server-tool idle_timeout at 600s")?;
+    .await?;
     srv.abort();
-    assert_eq!(err.key, DiagnosticKey::ProviderStreamInterrupted);
-    assert_eq!(err.detail_code.as_deref(), Some("idle_timeout"));
+    assert!(out.interrupted);
     assert!(start.elapsed() >= Duration::from_secs(600));
     Ok(())
 }
@@ -1307,5 +1304,85 @@ async fn fetch_models_bounds_stalled_control_plane() -> TestResult {
     srv.abort();
     assert_eq!(err.key, DiagnosticKey::ProviderRequestFailed);
     assert!(start.elapsed() < Duration::from_secs(60));
+    Ok(())
+}
+
+#[tokio::test]
+async fn openai_hosted_tools_drop_marks_interrupted_instead_of_retrying() -> TestResult {
+    use crate::test_support::Scripted;
+    let search_eof = concat!(
+        "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_ws\",\"status\":\"in_progress\"}}\n\n",
+        "data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"web_search_call\",\"id\":\"ws_1\",\"status\":\"in_progress\"}}\n\n",
+    );
+    let (res, requests) = stream_dialect_bg(
+        ProviderDialect::OpenAi,
+        "/v1",
+        vec![Scripted::sse(search_eof)],
+    )
+    .await?;
+    let out = res?;
+    assert!(out.interrupted);
+    assert_eq!(requests, 1);
+
+    let code_io = concat!(
+        "data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"code_interpreter_call\",\"id\":\"ci_1\",\"status\":\"in_progress\"}}\n\n",
+        "data: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"code_interpreter_call\",\"id\":\"ci_1\",\"status\":\"completed\"}}\n\n",
+    );
+    let (res, requests) = stream_dialect_bg(
+        ProviderDialect::OpenAi,
+        "/v1",
+        vec![Scripted::sse(code_io).truncated(4096)],
+    )
+    .await?;
+    let out = res?;
+    assert!(out.interrupted);
+    assert_eq!(requests, 1);
+
+    let mcp_err = concat!(
+        "data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"mcp_call\",\"id\":\"mcp_1\",\"status\":\"in_progress\"}}\n\n",
+        "data: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"mcp_call\",\"id\":\"mcp_1\",\"status\":\"completed\"}}\n\n",
+        "data: {\"type\":\"error\",\"error\":{\"code\":\"server_error\",\"message\":\"upstream reset\"}}\n\n",
+    );
+    let (res, requests) =
+        stream_dialect_bg(ProviderDialect::OpenAi, "/v1", vec![Scripted::sse(mcp_err)]).await?;
+    let out = res?;
+    assert!(out.interrupted);
+    assert_eq!(requests, 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn anthropic_and_gemini_hosted_tools_drop_mark_interrupted_instead_of_retrying() -> TestResult
+{
+    use crate::test_support::Scripted;
+    let anth_eof = concat!(
+        "data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_ws\",\"usage\":{\"input_tokens\":10,\"output_tokens\":1}}}\n\n",
+        "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"server_tool_use\",\"id\":\"srv_1\",\"name\":\"web_search\"}}\n\n",
+        "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+        "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"web_search_tool_result\",\"tool_use_id\":\"srv_1\",\"content\":[]}}\n\n",
+        "data: {\"type\":\"content_block_stop\",\"index\":1}\n\n",
+    );
+    let (res, requests) = stream_dialect_bg(
+        ProviderDialect::Anthropic,
+        "/v1",
+        vec![Scripted::sse(anth_eof)],
+    )
+    .await?;
+    assert!(res?.interrupted);
+    assert_eq!(requests, 1);
+
+    let gem_io = concat!(
+        "data: {\"event_type\":\"interaction.created\",\"interaction\":{\"id\":\"int_code\",\"status\":\"in_progress\"}}\n\n",
+        "data: {\"event_type\":\"step.start\",\"step\":{\"type\":\"code_execution_call\",\"id\":\"ce_1\"}}\n\n",
+        "data: {\"event_type\":\"step.start\",\"step\":{\"type\":\"code_execution_result\",\"call_id\":\"ce_1\"}}\n\n",
+    );
+    let (res, requests) = stream_dialect_bg(
+        ProviderDialect::GoogleGemini,
+        "",
+        vec![Scripted::sse(gem_io).truncated(4096)],
+    )
+    .await?;
+    assert!(res?.interrupted);
+    assert_eq!(requests, 1);
     Ok(())
 }

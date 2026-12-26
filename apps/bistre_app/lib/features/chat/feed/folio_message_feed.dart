@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../../../bridge/bistre_engine.dart';
 import '../../../design/overlays/bistre_selection_controls.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
@@ -63,6 +64,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     _bottomOverlayListenable = Listenable.merge([
       widget.controller.voiceControlsState,
       _coordinator.showJumpToLatest,
+      _coordinator.navRailCooldown.scrollActive,
     ]);
   }
 
@@ -148,18 +150,30 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
               child: child!,
             ),
           ),
-          _buildBottomOverlays(ctrl, visibleNodes.isNotEmpty),
+          _buildBottomOverlays(ctrl, visibleNodes),
         ],
       ),
     );
   }
 
-  Widget _buildBottomOverlays(FolioController ctrl, bool hasVisibleNodes) {
+  Widget _buildBottomOverlays(
+    FolioController ctrl,
+    List<EngineNode> visibleNodes,
+  ) {
     return ListenableBuilder(
       listenable: _bottomOverlayListenable,
       builder: (context, _) {
         final voice = FloatingVoicePill.shows(ctrl);
-        final jump = _coordinator.showJumpToLatest.value && hasVisibleNodes;
+        final railVisible = FolioFeedNavRail.isVisible(
+          context,
+          controller: ctrl,
+          coordinator: _coordinator,
+          visibleNodes: visibleNodes,
+        );
+        final jump =
+            _coordinator.showJumpToLatest.value &&
+            visibleNodes.isNotEmpty &&
+            !railVisible;
         if (!jump && !voice) return const SizedBox.shrink();
         final col = Column(
           mainAxisSize: MainAxisSize.min,
@@ -177,7 +191,12 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             if (voice) FloatingVoicePill(controller: ctrl),
           ],
         );
-        return BistreSpacing.steb(16, 0, 16, BistreSpacing.s12)
+        return BistreSpacing.steb(
+              kFeedTrailingOverlayInset,
+              0,
+              kFeedTrailingOverlayInset,
+              BistreSpacing.s12,
+            )
             .pad(col)
             .align(
               voice
@@ -222,6 +241,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
       isPhoneTouch: isTouchPlatform && isPhoneWidth(context),
       revealNodeId: _coordinator.revealNodeId,
       revealKey: _coordinator.revealKey,
+      revealCompare: _coordinator.revealCompare,
       appendedRowKey: _coordinator.appendedRowKey,
       onReplyToPassage: widget.onReplyToPassage,
       onFocusComposer: widget.onFocusComposer,
@@ -258,7 +278,9 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
         ),
         // Cleared bottom slot so JumpToLatestPill / FloatingVoicePill never overlap
         // expanded activity timeline text or badges (ADR-0022).
-        const SliverToBoxAdapter(child: SizedBox(height: 68)),
+        const SliverToBoxAdapter(
+          child: SizedBox(height: kFeedBottomOverlaySlot),
+        ),
       ],
     );
   }

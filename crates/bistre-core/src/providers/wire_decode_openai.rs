@@ -10,8 +10,8 @@ use super::wire_parse::{
     merge_service_tier, opt_str,
 };
 use super::wire_stream::{
-    CallSlotKey, DecodedFrame, OpenAiToolAcc, StreamState, is_openai_hosted_tool_type,
-    normalize_tool_args,
+    CallSlotKey, DecodedFrame, OPENAI_HOSTED_TOOL_TYPES, OpenAiToolAcc, StreamState,
+    is_openai_hosted_tool_type, normalize_tool_args,
 };
 use crate::replay_policy::ReasoningBlock;
 
@@ -29,6 +29,9 @@ impl StreamState {
             out.hard_terminal = true;
         }
         let kind = opt_str(val, "type").unwrap_or("");
+        if is_openai_hosted_tool_event(kind) {
+            self.mark_server_tool_observed();
+        }
         if let Some(id) = val
             .pointer("/response/id")
             .or_else(|| {
@@ -71,6 +74,7 @@ impl StreamState {
             "response.incomplete" | "response.failed" | "error" => {
                 out.mark_hard();
                 if let Some(outputs) = val.pointer("/response/output").and_then(Value::as_array) {
+                    self.observe_openai_hosted_outputs(outputs);
                     count_openai_paid_calls(outputs, &mut self.out.usage);
                 }
             }
@@ -114,6 +118,9 @@ impl StreamState {
         let mut plain_text = String::new();
         let mut plain_thinking = String::new();
         for item in outputs {
+            if opt_str(item, "type").is_some_and(is_openai_hosted_tool_type) {
+                self.mark_server_tool_observed();
+            }
             if paid.observe(item) {
                 continue;
             }
@@ -210,6 +217,7 @@ impl StreamState {
         };
         let removed = match opt_str(item, "type") {
             Some(t) if is_openai_hosted_tool_type(t) => {
+                self.mark_server_tool_observed();
                 self.exit_server_tool(&openai_server_tool_key(val, item));
                 None
             }
@@ -227,6 +235,7 @@ impl StreamState {
         self.clear_server_tools();
         self.out.final_usage_seen = true;
         if let Some(outputs) = val.pointer("/response/output").and_then(Value::as_array) {
+            self.observe_openai_hosted_outputs(outputs);
             let mut paid = PaidCallCounter::default();
             for item in outputs {
                 if !paid.observe(item) {
@@ -392,6 +401,15 @@ impl StreamState {
         }
     }
 
+    fn observe_openai_hosted_outputs(&mut self, outputs: &[Value]) {
+        if outputs
+            .iter()
+            .any(|item| opt_str(item, "type").is_some_and(is_openai_hosted_tool_type))
+        {
+            self.mark_server_tool_observed();
+        }
+    }
+
     fn resolve_chat_tool_slot(
         &mut self,
         wire_idx: usize,
@@ -462,6 +480,11 @@ fn count_openai_paid_calls(output: &[Value], usage: &mut bistre_protocol::UsageM
         paid.observe(item);
     }
     paid.apply(usage);
+}
+
+fn is_openai_hosted_tool_event(kind: &str) -> bool {
+    kind.strip_prefix("response.")
+        .is_some_and(|rest| OPENAI_HOSTED_TOOL_TYPES.iter().any(|t| rest.starts_with(t)))
 }
 
 fn openai_server_tool_key(frame: &Value, item: &Value) -> String {
