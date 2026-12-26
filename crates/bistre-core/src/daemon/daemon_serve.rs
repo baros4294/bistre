@@ -347,6 +347,20 @@ async fn try_dispatch_binary_projection_rpc(
                     .map(BinaryRpcPayload::ThreadSnapshotBytes),
             )
         }
+        "unfold_branch" => {
+            let Ok((req,)) =
+                serde_json::from_str::<(bistre_protocol::UnfoldBranchRequest,)>(params.get())
+            else {
+                return Some(Err(parse_err()));
+            };
+            Some(
+                engine
+                    .unfold_branch(req)
+                    .await
+                    .and_then(|res| bistre_protocol::encode_unfold_branch_response(&res))
+                    .map(BinaryRpcPayload::UnfoldBranchBytes),
+            )
+        }
         _ => None,
     }
 }

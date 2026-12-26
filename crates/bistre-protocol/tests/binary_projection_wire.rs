@@ -377,3 +377,78 @@ fn action_stream_and_branch_compare_malformed_inputs_fail_closed()
     assert!(decode_branch_compare_frame(&[2, 1, 0, 0, 0]).is_err());
     Ok(())
 }
+
+#[test]
+fn unfold_branch_binary_roundtrip_and_malformed_fail_closed()
+-> Result<(), Box<dyn std::error::Error>> {
+    let nodes = vec![
+        NodeRecord {
+            id: "n-1".to_owned(),
+            thread_id: "t-unfold".to_owned(),
+            parent_id: None,
+            role: NodeRole::User,
+            content: "Earlier prompt".to_owned(),
+            provider_meta_json: None,
+            created_at_ms: 100,
+        },
+        NodeRecord {
+            id: "n-2".to_owned(),
+            thread_id: "t-unfold".to_owned(),
+            parent_id: Some("n-1".to_owned()),
+            role: NodeRole::Assistant,
+            content: "Earlier reply".to_owned(),
+            provider_meta_json: Some(r#"{"truncated":true}"#.to_owned()),
+            created_at_ms: 200,
+        },
+    ];
+    let req = RenderProjectionRequest {
+        thread_id: "t-unfold".to_owned(),
+        selected_children: BTreeMap::new(),
+        show_thinking_cards: true,
+        show_tool_cards: true,
+        is_streaming: false,
+        streaming_text: None,
+        streaming_thinking: None,
+        before_node_id: None,
+        from_node_id: None,
+        limit: None,
+    };
+    let proj = project_thread_render_rows(&RenderProjectionInput {
+        request: &req,
+        nodes: &nodes,
+        branch_folds: &[],
+        excluded_node_ids: &[],
+        pinned_context_node_id: None,
+        pinned_reply_ids: &[],
+        has_earlier: false,
+    });
+    let resp = bistre_protocol::UnfoldBranchResponse {
+        thread_id: "t-unfold".to_owned(),
+        folded_branch_head: "n-2".to_owned(),
+        fold_node_id: Some("fold-1".to_owned()),
+        nodes,
+        rows: proj.rows,
+    };
+    let encoded = bistre_protocol::encode_unfold_branch_response(&resp)?;
+    let decoded = bistre_protocol::decode_unfold_branch_response(&encoded)?;
+    let mut expected = resp;
+    for row in &mut expected.rows {
+        row.badges.clear();
+    }
+    assert_eq!(decoded, expected);
+
+    let mut bad_ver = encoded.clone();
+    if let Some(first) = bad_ver.first_mut() {
+        *first = 99;
+    }
+    let mut trailing = encoded.clone();
+    trailing.push(0xAA);
+    let trunc = encoded
+        .get(..encoded.len().saturating_sub(1))
+        .ok_or("encoded non-empty")?;
+    assert!(bistre_protocol::decode_unfold_branch_response(&[]).is_err());
+    assert!(bistre_protocol::decode_unfold_branch_response(&bad_ver).is_err());
+    assert!(bistre_protocol::decode_unfold_branch_response(trunc).is_err());
+    assert!(bistre_protocol::decode_unfold_branch_response(&trailing).is_err());
+    Ok(())
+}

@@ -1,17 +1,22 @@
 //! What each run step sends (history, system prompt, user name), clocks, the paid-request
 //! reservation, and the run loop bookkeeping: auto compaction, queued follow-ups, final state.
 
+mod billing;
 pub(crate) mod cache_metrics;
 mod history_projection;
+mod run_lifecycle;
 
-use crate::events::{emit, emit_logged, note_write};
-use crate::wallet;
+use crate::events::emit;
 use crate::{
-    AgentRunUpdate, Arc, BistreError, DiagnosticKey, EngineEvent, MoneyMicros, NodeRecord,
-    NodeRole, ProviderProfile, RunStepKind, StorageHandle, StreamChunk, SystemTime, ThreadMode,
-    ToolRiskTier, UNIX_EPOCH, Uuid, broadcast, compaction, providers,
+    Arc, BistreError, DiagnosticKey, EngineEvent, NodeRecord, NodeRole, ProviderProfile,
+    StorageHandle, StreamChunk, SystemTime, ThreadMode, UNIX_EPOCH, broadcast,
 };
-use bistre_protocol::{BistreResult, UsageMetrics};
+use bistre_protocol::BistreResult;
+
+pub(crate) use billing::{
+    PromptBudget, finalize_step_metrics, provider_tools_on, reserve_paid_request, spending_capped,
+    unpriced_allowed,
+};
 #[cfg(test)]
 pub(crate) use history_projection::project_turn_history_with_options;
 pub(crate) use history_projection::{
@@ -21,13 +26,8 @@ pub(crate) use history_projection::{
     load_turn_context, maybe_fold_active_branch, normalize_sendable_history, project_turn_history,
     project_turn_history_with_mode, resolve_turn_tool_catalog_strict, tools_wire_has_tool,
 };
-
-/// System prompt input for [`reserve_paid_request`]: either raw text to count or a precomputed
-/// branch token estimate (system prompt plus active branch history).
-pub(crate) enum PromptBudget<'a> {
-    Prompt(&'a str),
-    Tokens(u64),
-}
+use run_lifecycle::evaluate_goal_check_step;
+pub(crate) use run_lifecycle::{RunTurn, Steering, finish_run};
 
 fn emit_diag(tx: &broadcast::Sender<EngineEvent>, key: DiagnosticKey, detail: impl Into<String>) {
     crate::events::emit_diag(tx, key, Some(detail.into()));
@@ -120,8 +120,6 @@ pub(crate) fn utc_day_start_unix_ms() -> i64 {
     now_ms - now_ms.rem_euclid(MS_PER_DAY)
 }
 
-/// Walks parent pointers backward from `leaf_id` to root so branching threads send
-/// only the active conversation branch (never sibling branches) to the LLM provider.
 /// Sentinel `max_steps` value meaning a run has no artificial step-count cap.
 pub(crate) const UNLIMITED_RUN_STEPS: u32 = 0;
 
@@ -147,71 +145,6 @@ pub(crate) fn emit_delta(
             }],
         },
     );
-}
-
-/// Finalizes usage estimation and persists any applied HTTP 400 heals into the 24-hour
-/// negative capability cache.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit run step context avoids coupling turn_context to engine_runs locals."
-)]
-pub(crate) fn finalize_step_metrics(
-    storage: &StorageHandle,
-    services: &StreamServices,
-    events_tx: &broadcast::Sender<EngineEvent>,
-    provider: &ProviderProfile,
-    model: &str,
-    run_id: &str,
-    is_local: bool,
-    estimated_input_tokens: u64,
-    res: &mut crate::wire_stream::StreamOutcome,
-) {
-    let counted_output = [res.full_text.as_str(), res.thinking_text.as_str()]
-        .into_iter()
-        .chain(res.tool_calls.iter().map(|c| c.arguments_json.as_str()))
-        .map(|t| compaction::estimate_tokens_for_model(t, Some(model)))
-        .fold(0_u64, u64::saturating_add);
-    let (reconciled, reconciled_est) = crate::tps_metrics::reconcile_stream_usage(
-        provider.dialect,
-        &res.usage,
-        res.final_usage_seen,
-        is_local,
-        estimated_input_tokens,
-        counted_output,
-    );
-    res.usage = reconciled;
-    if !is_local {
-        let (mut billable, estimated) =
-            wallet::billable_usage(&res.usage, estimated_input_tokens, counted_output);
-        billable.usage_estimated |= estimated || reconciled_est;
-        if estimated {
-            emit_diag(events_tx, DiagnosticKey::WalletUsageEstimated, run_id);
-        }
-        res.usage = billable;
-    }
-    let now_cap = utc_now_unix_ms();
-    for heal_code in core::mem::take(&mut res.applied_heals) {
-        if let Some(cap) = crate::capability_cache::CachedCapability::from_heal_code(&heal_code) {
-            crate::capability_cache::record_capability(
-                storage,
-                provider.dialect,
-                &provider.base_url,
-                model,
-                cap,
-                now_cap,
-            );
-        }
-    }
-    for (key, detail) in core::mem::take(&mut res.notices) {
-        if key == DiagnosticKey::ProviderRequestHealed && detail == "heal_drop_reasoning" {
-            bistre_protocol::lock_or_recover(
-                &services.reasoning_unsupported,
-                "reasoning_unsupported",
-            )
-            .insert((provider.id.clone(), model.to_owned()));
-        }
-        emit_diag(events_tx, key, detail);
-    }
 }
 
 /// Runs non-native audio transcription and video keyframe extraction fallbacks on an
@@ -314,167 +247,6 @@ pub(crate) fn with_user_name(system_prompt: String, name: &str, _mode: ThreadMod
     }
 }
 
-/// Reserves Wallet Shield spend for one paid request using a precomputed `branch_tokens`
-/// estimate (system prompt plus active branch history).
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Reservation needs storage, services, thread, provider, advanced overrides, model, history, branch_tokens, and purpose."
-)]
-pub(crate) async fn reserve_paid_request(
-    storage: &Arc<StorageHandle>,
-    services: &StreamServices,
-    thread_id: &str,
-    provider: &ProviderProfile,
-    prov_adv: &crate::provider_prefs::ProviderAdvancedPrefs,
-    model: &str,
-    prompt: PromptBudget<'_>,
-    history: &[NodeRecord],
-    purpose: bistre_protocol::SpendPurpose,
-) -> BistreResult<(wallet::SpendReservation, u64)> {
-    let attachment_tokens = crate::off_worker::in_place(|| {
-        history
-            .iter()
-            .flat_map(|n| {
-                crate::attachments::parse_node_attachments(n.provider_meta_json.as_deref())
-            })
-            .map(|att| {
-                crate::attachments::estimate_attachment_tokens_for_model(
-                    &services.data_dir,
-                    &att,
-                    Some(model),
-                )
-            })
-            .fold(0_u64, u64::saturating_add)
-    });
-    let branch_tokens = match prompt {
-        PromptBudget::Prompt(p) => {
-            compaction::estimate_branch_tokens_for_model(p, history, Some(model))
-        }
-        PromptBudget::Tokens(tokens) => tokens,
-    };
-    let estimate_usage = UsageMetrics {
-        input_tokens: branch_tokens.saturating_add(attachment_tokens),
-        ..UsageMetrics::default()
-    };
-    let rates = prov_adv.resolve_rates(
-        model,
-        services
-            .pricing
-            .snapshot()
-            .lookup(&crate::registry::CatalogScope::of(provider), model),
-    );
-    let tier_bps = i128::from(rates.as_ref().map_or_else(
-        || {
-            u64::try_from(prov_adv.service_tier.cost_multiplier_permille().max(0))
-                .unwrap_or(1_000)
-                .saturating_mul(10)
-        },
-        |r| r.tier_reserve_bps(prov_adv.service_tier),
-    ));
-    let estimate = providers::estimate_cost_micros(provider, rates, &estimate_usage).map(|cost| {
-        let scaled = (i128::from(cost.as_micros()).saturating_mul(tier_bps) + 9_999) / 10_000;
-        MoneyMicros::from_micros(i64::try_from(scaled).unwrap_or(i64::MAX))
-    });
-    let estimate =
-        estimate.or_else(|| unpriced_allowed(services, thread_id).then_some(MoneyMicros::ZERO));
-    let reservation = wallet::SpendReservation::reserve_capped(
-        storage,
-        Some(thread_id),
-        provider.id.clone(),
-        model.to_owned(),
-        estimate,
-        purpose,
-    )?;
-    Ok((reservation, estimate_usage.input_tokens))
-}
-
-/// Whether a request sends the provider's own tools: turned on, beside Bistre's tools, and
-/// with no spending limit, since they pull pages into one request the reservation cannot
-/// foresee.
-pub(crate) fn provider_tools_on(
-    storage: &StorageHandle,
-    thread_id: &str,
-    prov_adv: &crate::provider_prefs::ProviderAdvancedPrefs,
-    bistre_tools_sent: bool,
-) -> bool {
-    prov_adv.provider_tools && bistre_tools_sent && !spending_capped(storage, thread_id)
-}
-
-/// Whether a spending limit (daily or this chat's) applies; one that cannot be read counts
-/// as set.
-pub(crate) fn spending_capped(storage: &StorageHandle, thread_id: &str) -> bool {
-    let daily = storage
-        .load_settings()
-        .map(|s| s.wallet_daily_ceiling_micros.is_some());
-    let chat =
-        crate::provider_prefs::load_thread_spend_limit(storage, thread_id).map(|c| c.is_some());
-    match (daily, chat) {
-        (Ok(daily), Ok(chat)) => daily || chat,
-        (Err(err), _) | (_, Err(err)) => {
-            crate::events::warn_err(&err, "spending limit unreadable; counted as set");
-            true
-        }
-    }
-}
-
-/// Whether the user allowed this chat's current run to send requests whose price is unknown.
-pub(crate) fn unpriced_allowed(services: &StreamServices, thread_id: &str) -> bool {
-    bistre_protocol::lock_or_recover(&services.unpriced_allowed, "unpriced_allowed")
-        .contains(thread_id)
-}
-
-/// What the run does after a reply: go on with the follow-up the user queued meanwhile, stop,
-/// or stop as failed (with the key, when one applies).
-pub(crate) enum Steering {
-    Continue {
-        parent_id: String,
-        stream_node_id: String,
-    },
-    Done,
-    Failed(Option<String>),
-}
-
-fn evaluate_goal_check_step(
-    run: &RunTurn<'_>,
-    parent_id: String,
-    step_index: &mut u32,
-    mut policy: crate::goal::GoalCheckPolicy,
-) -> Steering {
-    crate::goal::reconcile_live_persistent_mode(
-        run.storage,
-        run.events_tx,
-        run.thread_id,
-        &mut policy.persistent_mode,
-    );
-    match crate::goal::check_due_with_persistence(run.storage, run.thread_id, &parent_id, policy) {
-        Ok(crate::goal::CheckAction::GoalCheck(check_num)) => {
-            crate::goal::update_live_status(
-                run.storage,
-                run.events_tx,
-                run.thread_id,
-                bistre_protocol::GoalStatus::Checking,
-                Some(check_num),
-            );
-            run.continue_with(
-                parent_id,
-                crate::goal::GOAL_CHECK_PROMPT,
-                crate::goal::check_meta(run.run_id),
-                crate::goal::GOAL_CHECK_MARK,
-                step_index,
-            )
-        }
-        Ok(crate::goal::CheckAction::GoalExhausted) => {
-            crate::goal::mark_stopped_if_open(run.storage, run.events_tx, run.thread_id);
-            Steering::Done
-        }
-        Ok(crate::goal::CheckAction::None) => Steering::Done,
-        Err(err) => {
-            tracing::warn!(key = err.key.as_key(), "goal check skipped; the run ends");
-            Steering::Done
-        }
-    }
-}
-
 /// Saves the messages the user queued while the reply was written as the next user turn under
 /// `parent_id`, and starts the next streamed turn. With nothing queued, a chat with an open
 /// goal gets a work check instead (`goal::check_due_with_persistence`), unless the reply ended
@@ -486,142 +258,6 @@ pub(crate) use steering::{
     encode_steering_payload, fallback_attachment_text, format_turn_meter, has_pending_steer_lane,
     take_steering,
 };
-
-/// The run that goes on with a user turn it adds itself (queued steering or a work check).
-pub(crate) struct RunTurn<'a> {
-    pub(crate) storage: &'a StorageHandle,
-    pub(crate) events_tx: &'a broadcast::Sender<EngineEvent>,
-    pub(crate) thread_id: &'a str,
-    pub(crate) run_id: &'a str,
-    pub(crate) total_cost: MoneyMicros,
-}
-
-impl RunTurn<'_> {
-    /// Saves `text` as the next user turn under `parent_id` (its step named `step_name`) and
-    /// starts the next streamed turn.
-    pub(crate) fn continue_with(
-        &self,
-        parent_id: String,
-        text: &str,
-        meta: String,
-        step_name: &str,
-        step_index: &mut u32,
-    ) -> Steering {
-        let Self {
-            storage,
-            events_tx,
-            thread_id,
-            run_id,
-            total_cost,
-        } = *self;
-        let appended = storage.append_node(
-            thread_id.to_owned(),
-            Some(parent_id),
-            NodeRole::User,
-            text.to_owned(),
-            Some(meta),
-        );
-        let steer_user_node = match appended {
-            Ok(node) => node,
-            Err(err) => {
-                // The turn (a drained queue, or a work check) could not be saved: stop, say so.
-                let key = err.key.as_key().to_owned();
-                emit_diag(events_tx, err.key, "steering_append_failed");
-                return Steering::Failed(Some(key));
-            }
-        };
-        *step_index = step_index.saturating_add(1);
-        note_write(
-            "run_step_record",
-            storage.record_run_step(
-                run_id.to_owned(),
-                *step_index,
-                RunStepKind::SteeringInjected,
-                step_name.to_owned(),
-                ToolRiskTier::Tier0ReadOnly,
-                format!("{run_id}:steer:{step_index}"),
-                "completed".to_owned(),
-                serde_json::json!({ "content": text }).to_string(),
-                "{}".to_owned(),
-                0,
-                Some(utc_now_unix_ms()),
-            ),
-        );
-        let parent_id = steer_user_node.id.clone();
-        let stream_node_id = Uuid::now_v7().to_string();
-        let ev = EngineEvent::NodeCommitted {
-            node: steer_user_node,
-        };
-        emit_logged(storage, events_tx, Some(thread_id.to_owned()), ev);
-        // Reset the app's streaming buffer for the new turn so its deltas never join the
-        // previous, already committed reply.
-        let next_start = EngineEvent::RunStarted {
-            thread_id: thread_id.to_owned(),
-            node_id: stream_node_id.clone(),
-        };
-        emit_logged(storage, events_tx, Some(thread_id.to_owned()), next_start);
-        note_write(
-            "agent_run_update",
-            crate::engine::run_machine::transitions::record_step_advance_metadata(
-                storage,
-                run_id,
-                *step_index,
-                total_cost,
-            ),
-        );
-        Steering::Continue {
-            parent_id,
-            stream_node_id,
-        }
-    }
-}
-
-/// Saves the run's final status and updates any open goal to `Stopped` when the
-/// run did not complete cleanly.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit persistence parameters from AgentRunMachine::FinalizeRun."
-)]
-pub(crate) fn finish_run(
-    storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
-    thread_id: &str,
-    run_id: &str,
-    final_status: bistre_protocol::RunStatus,
-    error_key: Option<String>,
-    step_index: u32,
-    total_cost: MoneyMicros,
-) {
-    if final_status != bistre_protocol::RunStatus::Completed {
-        crate::goal::mark_stopped_if_open(storage, events_tx, thread_id);
-    }
-    crate::diag_log::record(
-        if error_key.is_some() { "warn" } else { "info" },
-        "run",
-        &format!(
-            "finished status={final_status:?} steps={step_index} failed_key={}",
-            error_key.as_deref().unwrap_or("none")
-        ),
-    );
-    let patch = AgentRunUpdate {
-        status: Some(final_status),
-        step_index: Some(step_index),
-        partial_text_buffer: Some(String::new()),
-        cost_micros: Some(total_cost),
-        error_key: Some(error_key),
-        ..AgentRunUpdate::default()
-    };
-    if let Err(err) = crate::engine::run_machine::transitions::transition_agent_run_emitting(
-        storage,
-        events_tx,
-        Some(thread_id.to_owned()),
-        run_id,
-        patch,
-        true,
-    ) {
-        tracing::error!(key = err.key.as_key(), "final run state write failed");
-    }
-}
 
 #[cfg(test)]
 #[path = "turn_context_tests.rs"]

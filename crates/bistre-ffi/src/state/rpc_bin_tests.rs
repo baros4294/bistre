@@ -10,6 +10,7 @@ use super::rpc_bin::{extract_rpc_bin_payload, is_rpc_bin_method};
 #[test]
 fn passes_through_matching_projection_bytes_and_fails_closed_otherwise() {
     let render_bytes = vec![1_u8, 2, 3, 4];
+    let unfold_bytes = vec![4_u8, 3, 2, 1];
     let settings_bytes = vec![5_u8, 6, 7];
     let mutation_bytes = vec![8_u8, 9];
 
@@ -21,6 +22,21 @@ fn passes_through_matching_projection_bytes_and_fails_closed_otherwise() {
             )),
         ),
         Ok(render_bytes)
+    );
+    assert_eq!(
+        extract_rpc_bin_payload(
+            "unfold_branch",
+            Some(BinaryRpcPayload::UnfoldBranchBytes(unfold_bytes.clone())),
+        ),
+        Ok(unfold_bytes)
+    );
+    assert!(is_rpc_bin_method("unfold_branch"));
+    assert!(
+        extract_rpc_bin_payload(
+            "unfold_branch",
+            Some(BinaryRpcPayload::RenderProjectionBytes(vec![1])),
+        )
+        .is_err()
     );
     assert_eq!(
         extract_rpc_bin_payload(

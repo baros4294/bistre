@@ -138,6 +138,30 @@ Widget buildPassageBranchPager(
     ? (BistreUiIcon.pinFilled, L10nKey.chatUnpinReply)
     : (BistreUiIcon.pin, L10nKey.chatPinReply);
 
+List<ContextMenuEntry> _joinEntryGroups(List<List<ContextMenuEntry?>> groups) {
+  final out = <ContextMenuEntry>[];
+  for (final group in groups) {
+    final present = [for (final e in group) ?e];
+    if (present.isEmpty) continue;
+    final needsDivider = out.isNotEmpty;
+    for (var i = 0; i < present.length; i++) {
+      final e = present[i];
+      out.add(
+        i == 0 && needsDivider
+            ? ContextMenuEntry(
+                label: e.label,
+                icon: e.icon,
+                onSelected: e.onSelected,
+                destructive: e.destructive,
+                dividerBefore: true,
+              )
+            : e,
+      );
+    }
+  }
+  return out;
+}
+
 /// Builds the right-click / long-press context menu entries for a [PassageItem].
 List<ContextMenuEntry> buildPassageMenuEntries({
   required PassageItem w,
@@ -161,49 +185,55 @@ List<ContextMenuEntry> buildPassageMenuEntries({
           onSelected: onSelected,
           destructive: destructive,
         );
-  return <ContextMenuEntry>[
-    if (isAssistant)
-      ?entry(L10nKey.chatActionReply, BistreUiIcon.reply, w.onReply),
-    if (!isAssistant && w.onEditResend != null)
-      ?entry(L10nKey.chatActionEdit, BistreUiIcon.edit, onStartEdit),
-    if (isAssistant && w.onEditReply != null)
-      ?entry(L10nKey.chatActionEditReply, BistreUiIcon.edit, onStartEdit),
-    ?entry(exKey, exIcon, w.onToggleExcluded),
-    ?entry(L10nKey.chatActionCopy, BistreUiIcon.copy, w.onCopy),
-    ?entry(L10nKey.chatActionCopyPlain, BistreUiIcon.document, w.onCopyPlain),
-    ?entry(L10nKey.chatActionRegenerate, BistreUiIcon.refresh, w.onRegenerate),
-    if (isAssistant)
-      ?entry(
-        L10nKey.chatActionRegenerateWithModel,
-        BistreUiIcon.server,
-        onRegenerateWithModel,
+  return _joinEntryGroups([
+    [
+      if (isAssistant)
+        entry(L10nKey.chatActionReply, BistreUiIcon.reply, w.onReply),
+      if (!isAssistant && w.onEditResend != null)
+        entry(L10nKey.chatActionEdit, BistreUiIcon.edit, onStartEdit),
+      if (isAssistant && w.onEditReply != null)
+        entry(L10nKey.chatActionEditReply, BistreUiIcon.edit, onStartEdit),
+      entry(exKey, exIcon, w.onToggleExcluded),
+    ],
+    [
+      entry(L10nKey.chatActionCopy, BistreUiIcon.copy, w.onCopy),
+      entry(L10nKey.chatActionCopyPlain, BistreUiIcon.document, w.onCopyPlain),
+      entry(L10nKey.chatActionRegenerate, BistreUiIcon.refresh, w.onRegenerate),
+      if (isAssistant)
+        entry(
+          L10nKey.chatActionRegenerateWithModel,
+          BistreUiIcon.server,
+          onRegenerateWithModel,
+        ),
+      entry(L10nKey.chatActionTranslate, BistreUiIcon.globe, w.onTranslate),
+    ],
+    [
+      entry(pinKey, pinIcon, w.onTogglePinReply),
+      if (isAssistant)
+        entry(
+          L10nKey.chatActionSaveSkill,
+          BistreUiIcon.bookOpen,
+          w.onSaveAsSkill,
+        ),
+      entry(
+        L10nKey.chatActionBranchNewChat,
+        BistreUiIcon.newChat,
+        w.onBranchNewChat,
       ),
-    ?entry(L10nKey.chatActionTranslate, BistreUiIcon.globe, w.onTranslate),
-    ?entry(pinKey, pinIcon, w.onTogglePinReply),
-    if (isAssistant)
-      ?entry(
-        L10nKey.chatActionSaveSkill,
-        BistreUiIcon.bookOpen,
-        w.onSaveAsSkill,
+      entry(L10nKey.chatTurnDetails, BistreUiIcon.info, w.onInspectTurnDetails),
+      entry(
+        L10nKey.chatPinContextStart,
+        BistreUiIcon.branchTree,
+        w.onToggleContextPin,
       ),
-    ?entry(
-      L10nKey.chatActionBranchNewChat,
-      BistreUiIcon.newChat,
-      w.onBranchNewChat,
-    ),
-    ?entry(L10nKey.chatTurnDetails, BistreUiIcon.info, w.onInspectTurnDetails),
-    ?entry(
-      L10nKey.chatPinContextStart,
-      BistreUiIcon.branchTree,
-      w.onToggleContextPin,
-    ),
-    ?entry(
-      L10nKey.chatActionDelete,
-      BistreUiIcon.trash,
-      w.onDelete,
-      destructive: true,
-    ),
-  ];
+      entry(
+        L10nKey.chatActionDelete,
+        BistreUiIcon.trash,
+        w.onDelete,
+        destructive: true,
+      ),
+    ],
+  ]);
 }
 
 /// Top of a partly loaded chat: loads the page before the first message shown, then keeps

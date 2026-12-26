@@ -281,3 +281,28 @@ EngineRenderProjection _decodeRenderProjectionBin(Uint8List bytes) {
     oldestNodeId: oldestNodeId,
   );
 }
+
+EngineUnfoldBranchResult _decodeUnfoldBranchBin(Uint8List bytes) {
+  final r = BinReader(bytes);
+  r.expectVersion(_kRenderBinVersion);
+  final threadId = r.readString();
+  final foldedBranchHead = r.readString();
+  final foldNodeId = r.readOptString();
+  final nodes = readProjectedNodes(r);
+  final rowLen = r.readLen();
+  final rows = rowLen == 0
+      ? const <EngineRenderRow>[]
+      : List<EngineRenderRow>.generate(
+          rowLen,
+          (_) => _readRow(r),
+          growable: false,
+        );
+  r.finish();
+  return EngineUnfoldBranchResult(
+    threadId: threadId,
+    foldedBranchHead: foldedBranchHead,
+    foldNodeId: foldNodeId,
+    nodes: nodes,
+    rows: rows,
+  );
+}

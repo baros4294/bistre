@@ -124,7 +124,7 @@ fn scan_helper_map_calls(
             i = ident_end;
             continue;
         };
-        if ident == "byKey" {
+        if matches!(ident, "tryFromKey" | "values") {
             i = ident_end;
             continue;
         }
@@ -376,7 +376,7 @@ fn collect_key_expr_idents(expr: &str, out: &mut Vec<String>) -> bool {
     let trimmed = strip_outer_parens(expr.trim());
     if let Some(ident) = trimmed.strip_prefix("L10nKey.")
         && !ident.is_empty()
-        && ident != "byKey"
+        && !matches!(ident, "tryFromKey" | "values")
         && ident.bytes().all(is_ident_byte)
     {
         out.push(ident.to_owned());

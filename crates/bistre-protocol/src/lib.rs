@@ -80,23 +80,16 @@ pub mod display_frame;
 pub use display_frame::{
     CalloutKind, DISPLAY_FRAME_SCHEMA_VERSION, DiffDisplayFrame, DiffLine, DiffLineKind,
     DiffSummary, DisplayBlock, DisplayBlockKind, DisplayFrame, DisplayFrameDelta, DisplayFrameOp,
-    DisplayListItem, DisplayRun, DisplayRunKind, DisplayTableCell, RUN_STYLE_BOLD,
-    RUN_STYLE_ITALIC, RUN_STYLE_STRIKE, SplitDiffRow, TextDir, TimelineDeltaOp, TimelineFrameDelta,
-    decode_diff_display_frame, decode_display_frame, decode_display_frame_delta, detect_text_dir,
-    diff_render_rows, encode_diff_display_frame, encode_display_frame, encode_display_frame_delta,
-    project_diff_frame, project_diff_summary,
+    DisplayListItem, DisplayRun, DisplayRunKind, DisplayTableCell, MarkdownTableAlignment,
+    RUN_STYLE_BOLD, RUN_STYLE_ITALIC, RUN_STYLE_STRIKE, SplitDiffRow, TextDir, TimelineDeltaOp,
+    TimelineFrameDelta, decode_diff_display_frame, decode_display_frame,
+    decode_display_frame_delta, detect_text_dir, diff_render_rows, encode_diff_display_frame,
+    encode_display_frame, encode_display_frame_delta, project_diff_frame, project_diff_summary,
 };
 #[cfg(feature = "markdown")]
 pub use display_frame::{
     StreamFrameProjector, diff_display_frames, project_markdown_display_frame,
     project_markdown_plain_text,
-};
-pub mod markdown_ast;
-#[cfg(feature = "markdown")]
-pub use markdown_ast::parse_markdown_ast;
-pub use markdown_ast::{
-    MARKDOWN_AST_SCHEMA_VERSION, MarkdownBlock, MarkdownDocument, MarkdownInline, MarkdownListItem,
-    MarkdownTableAlignment, MarkdownTableRow,
 };
 pub mod todo;
 pub use todo::{
@@ -219,7 +212,8 @@ pub use render_row::{
     RenderProjectionInput, RenderProjectionRequest, RenderRow, RenderRowAction, RenderRowBadge,
     RenderRowKind, RenderRowRole, RenderRowStyle, RenderStepKind, RenderTimelineStep, RenderTone,
     RenderTurnPayload, RenderTurnUsage, UnfoldBranchRequest, UnfoldBranchResponse,
-    decode_render_projection, encode_render_projection, project_thread_render_rows,
+    decode_render_projection, decode_unfold_branch_response, encode_render_projection,
+    encode_unfold_branch_response, project_thread_render_rows,
 };
 pub use rewind::{
     RewindExecutionResult, RewindFileAction, RewindFilePreview, RewindMode, RewindPreview,

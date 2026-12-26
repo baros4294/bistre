@@ -314,8 +314,14 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     return bistreWrap(
       [
         btn('save_draft', L10nKey.composerPromptsSaveDraft, saveFn),
-        btn('import', L10nKey.composerPromptsImport, impFn),
-        btn('export', L10nKey.composerPromptsExport, expFn),
+        bistreWrap(
+          [
+            btn('import', L10nKey.composerPromptsImport, impFn),
+            btn('export', L10nKey.composerPromptsExport, expFn),
+          ],
+          spacing: BistreSpacing.s8,
+          center: true,
+        ),
       ],
       spacing: BistreSpacing.s8,
       alignment: WrapAlignment.spaceBetween,
@@ -363,42 +369,13 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     EnginePromptTemplate p,
     int index,
     bool highlighted,
-  ) {
-    final theme = BistreTheme.of(context), muted = theme.inkMuted;
-    final sub = p.body.replaceAll(RegExp(r'\s+'), ' ').trim();
-    final tc = p.isHidden ? muted : theme.inkPrimary;
-    final bar = BorderSide(color: theme.accentBrass, width: 3);
-    return LabelControlLayout(
-      key: _rowKeys.putIfAbsent(index, GlobalKey.new),
-      gap: 4,
-      stackGap: 4,
-      minLabelWidth: 100,
-      label: BistreInteractive(
-        onTap: () => _selectPrompt(p),
-        selected: highlighted,
-        semanticsLabel: joinSemanticsLabel(p.title, sub),
-        builder: (_, hovered, _) => ClipRRect(
-          borderRadius: BistreRadius.control,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: highlighted
-                  ? theme.selectionFill
-                  : (hovered ? theme.hoverTint : null),
-              border: highlighted ? BorderDirectional(start: bar) : null,
-            ),
-            child: BistreSpacing.sym(8, 6).pad(
-              bistreColumn([
-                InkText.label(p.title, color: tc, singleLine: true),
-                if (sub.isNotEmpty)
-                  InkText.caption(sub, color: muted, singleLine: true),
-              ], start: true),
-            ),
-          ),
-        ),
-      ),
-      control: bistreWrap(_rowActions(l10n, p), center: true),
-    );
-  }
+  ) => _PromptLibraryRow(
+    key: _rowKeys.putIfAbsent(index, GlobalKey.new),
+    prompt: p,
+    highlighted: highlighted,
+    onSelect: () => _selectPrompt(p),
+    actions: _rowActions(l10n, p),
+  );
 
   List<Widget> _rowActions(
     BistreLocalizationController l10n,
@@ -440,5 +417,71 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
         ),
       ],
     ];
+  }
+}
+
+class _PromptLibraryRow extends StatefulWidget {
+  const _PromptLibraryRow({
+    super.key,
+    required this.prompt,
+    required this.highlighted,
+    required this.onSelect,
+    required this.actions,
+  });
+
+  final EnginePromptTemplate prompt;
+  final bool highlighted;
+  final VoidCallback onSelect;
+  final List<Widget> actions;
+
+  @override
+  State<_PromptLibraryRow> createState() => _PromptLibraryRowState();
+}
+
+class _PromptLibraryRowState extends State<_PromptLibraryRow> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context), muted = theme.inkMuted;
+    final p = widget.prompt;
+    final sub = p.body.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final tc = p.isHidden ? muted : theme.inkPrimary;
+    final bar = BorderSide(color: theme.accentBrass, width: 3);
+    final active = widget.highlighted;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: ClipRRect(
+        borderRadius: BistreRadius.control,
+        child: DecoratedBox(
+          key: active ? const Key('composer_prompt_active_row') : null,
+          decoration: BoxDecoration(
+            color: active
+                ? theme.selectionFill
+                : (_hovered ? theme.hoverTint : null),
+            border: active ? BorderDirectional(start: bar) : null,
+          ),
+          child: BistreSpacing.steb(8, 6, 6, 6).pad(
+            LabelControlLayout(
+              gap: 6,
+              stackGap: 4,
+              minLabelWidth: 100,
+              label: BistreInteractive(
+                onTap: widget.onSelect,
+                selected: active,
+                semanticsLabel: joinSemanticsLabel(p.title, sub),
+                builder: (_, _, _) => bistreColumn([
+                  InkText.label(p.title, color: tc, singleLine: true),
+                  if (sub.isNotEmpty)
+                    InkText.caption(sub, color: muted, singleLine: true),
+                ], start: true),
+              ),
+              control: bistreWrap(widget.actions, center: true),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }

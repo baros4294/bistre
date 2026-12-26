@@ -324,7 +324,7 @@ String _sectionKeyFromProjection(String sectionId) => switch (sectionId) {
 };
 
 String _trKey(BistreLocalizationController l10n, String key) {
-  final l10nKey = L10nKey.byKey[key];
+  final l10nKey = L10nKey.tryFromKey(key);
   return l10nKey == null ? key : l10n.t(l10nKey);
 }
 

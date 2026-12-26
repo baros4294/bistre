@@ -65,7 +65,7 @@ void registerWave8SettingsConflictToastCraftCases() {
   );
 
   testWidgets(
-    'Wave 8 Schedules quick-pick presets populate schedule field and align Add schedule to trailing end',
+    'Wave 8 Schedules searchable vertical preset dropdown filters with fuzzy search, populates schedule field, and aligns Add schedule to trailing end',
     (tester) async {
       for (final locale in const <String>['en', 'ar']) {
         final shell = await ShellHarness.pump(tester, locale: locale);
@@ -80,10 +80,21 @@ void registerWave8SettingsConflictToastCraftCases() {
           find.text(shell.t(L10nKey.automationsScheduleHint)),
           findsOneWidget,
         );
-
-        await tester.tap(
-          find.byKey(const ValueKey<String>('schedule_preset_0 9 * * 1-5')),
+        expect(
+          find.byKey(const Key('schedule_preset_dropdown')),
+          findsOneWidget,
         );
+
+        await tester.tap(find.byKey(const Key('schedule_preset_dropdown')));
+        await tester.pumpAndSettle();
+
+        final searchInput = find.byKey(
+          const Key('schedule_preset_search_input'),
+        );
+        expect(searchInput, findsOneWidget);
+        await tester.enterText(searchInput, '1-5');
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(shell.t(L10nKey.automationsPresetWeekdays)));
         await tester.pumpAndSettle();
         expect(find.text('0 9 * * 1-5'), findsOneWidget);
 

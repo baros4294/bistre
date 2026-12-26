@@ -11,6 +11,8 @@ import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
+import '../../../l10n/bistre_localizations.dart';
+import '../../../l10n/l10n_keys.g.dart';
 
 /// Extracts the active `/` slash or `@` mention trigger prefix and query from composer [text]
 /// via the single Rust trigger-prefix router (`bistre_protocol::parse_action_trigger`).
@@ -103,7 +105,22 @@ class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
     final height = MediaQuery.sizeOf(context).height;
     final insetB = MediaQuery.viewInsetsOf(context).bottom;
     final padV = MediaQuery.paddingOf(context).vertical;
-    final maxH = math.min(272.0, math.max(0.0, height - insetB - padV) * 0.38);
+    final scale = math.max(1.0, textScaleOf(context));
+    final availH = math.max(0.0, height - insetB - padV) * 0.44;
+    final rowH = 33.0 * scale + 15.5;
+    final chromeH = 64.0 * scale;
+    final availListH = math.max(rowH + 12.0, availH - chromeH);
+    final visibleRows = (math.max(0.0, availListH - 12.0) / rowH).floor().clamp(
+      2,
+      5,
+    );
+    final listMaxH = visibleRows * rowH + 8.0;
+    final navHint =
+        context
+            .dependOnInheritedWidgetOfExactType<BistreLocalizations>()
+            ?.notifier
+            ?.t(L10nKey.composerPromptsNavHint) ??
+        'Up/Down navigate · Enter select · Esc close';
 
     return FolioFadeSlide(
       beginOffset: const Offset(0, 0.05),
@@ -137,12 +154,11 @@ class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
               BistreListboxLiveAnnouncement(
                 announcement: items[safeIdx].semanticLabel,
               ),
-              // A row cut at the bottom fades out: the list scrolls.
               ScrollEdgeFade(
                 fadeColor: theme.bgElevated,
                 child: ListView.builder(
                   controller: _scrollCtrl,
-                  shrinkWrap: items.length <= 6,
+                  shrinkWrap: items.length <= visibleRows,
                   padding: BistreSpacing.xy(6, 6),
                   itemCount: items.length,
                   itemBuilder: (_, index) {
@@ -156,8 +172,30 @@ class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
                     );
                   },
                 ),
-              ).flexible,
-            ]).constrain(maxHeight: maxH),
+              ).constrain(maxHeight: listMaxH).flexible,
+              const FolioDivider(),
+              Semantics(
+                key: const Key('composer_trigger_nav_hint'),
+                container: true,
+                label: navHint,
+                excludeSemantics: true,
+                child: BistreSpacing.steb(12, 6, 12, 7).pad(
+                  bistreWrap(
+                    [
+                      bistreRow([
+                        buildPaletteKeycaps(theme, '↑+↓'),
+                        buildPaletteKeycaps(theme, 'Enter'),
+                      ], spacing: 10),
+                      buildPaletteKeycaps(theme, 'Esc'),
+                    ],
+                    spacing: 10,
+                    runSpacing: 4,
+                    alignment: WrapAlignment.spaceBetween,
+                    center: true,
+                  ),
+                ),
+              ),
+            ]),
           ),
         ),
       ),

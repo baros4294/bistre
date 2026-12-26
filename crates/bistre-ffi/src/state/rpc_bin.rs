@@ -13,6 +13,7 @@ pub(super) fn is_rpc_bin_method(method: &str) -> bool {
     matches!(
         method,
         "get_thread_render_projection"
+            | "unfold_branch"
             | "get_settings_projection"
             | "apply_setting_mutation"
             | "boot_snapshot"
@@ -49,6 +50,7 @@ pub(super) fn extract_rpc_bin_payload(
 
     match (method, payload) {
         ("get_thread_render_projection", Some(BinaryRpcPayload::RenderProjectionBytes(bytes)))
+        | ("unfold_branch", Some(BinaryRpcPayload::UnfoldBranchBytes(bytes)))
         | ("get_settings_projection", Some(BinaryRpcPayload::SettingsProjectionBytes(bytes)))
         | ("apply_setting_mutation", Some(BinaryRpcPayload::SettingMutationResultBytes(bytes)))
         | ("boot_snapshot", Some(BinaryRpcPayload::BootSnapshotBytes(bytes)))
@@ -91,6 +93,12 @@ pub(super) async fn dispatch_in_process_rpc_bin(
                 serde_json::from_str(params_json).map_err(rpc_params_err)?;
             let proj = client.get_thread_render_projection(req).await?;
             bistre_protocol::encode_render_projection(&proj)
+        }
+        "unfold_branch" => {
+            let (req,): (bistre_protocol::UnfoldBranchRequest,) =
+                serde_json::from_str(params_json).map_err(rpc_params_err)?;
+            let res = client.unfold_branch(req).await?;
+            bistre_protocol::encode_unfold_branch_response(&res)
         }
         "get_settings_projection" => {
             let proj = client.get_settings_projection().await?;

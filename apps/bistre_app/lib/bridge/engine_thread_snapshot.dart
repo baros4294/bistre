@@ -39,21 +39,6 @@ class EngineThreadSnapshotRequest {
   };
 }
 
-List<EngineGroundingSource> _decodeGrounding(Object? raw) {
-  if (raw is! List<Object?>) return const <EngineGroundingSource>[];
-  return <EngineGroundingSource>[
-    for (final r in raw.whereType<_J>())
-      for (final s
-          in (r['sources'] as List? ?? const <Object?>[]).whereType<_J>())
-        EngineGroundingSource(
-          nodeId: r['node_id'] as String? ?? '',
-          url: s['url'] as String? ?? '',
-          title: s['title'] as String? ?? '',
-          citedText: s['cited_text'] as String?,
-        ),
-  ];
-}
-
 /// Single-RPC thread switch and post-run refresh payload returned by Rust.
 class EngineThreadSnapshot {
   const EngineThreadSnapshot({
@@ -106,45 +91,4 @@ class EngineThreadSnapshot {
   final EngineThreadSummary? threadSummary;
   final List<EngineTreeOutlineNode>? treeOutline;
   final List<EngineSearchHit>? searchHits;
-
-  static EngineThreadSnapshot fromJson(_J m) => EngineThreadSnapshot(
-    threadId: jsonStr(m, 'thread_id'),
-    nodes: jsonMapList(m['nodes'], EngineNode.fromJson),
-    hasEarlierNodes: jsonBool(m, 'has_earlier_nodes'),
-    threadSpendMicros: jsonOptInt(m, 'thread_spend_micros'),
-    historyRev: jsonInt(m, 'history_rev'),
-    pendingSteering: jsonMapList(
-      m['pending_steering'],
-      EngineSteeringMessage.fromJson,
-    ),
-    contextStartPin: m['context_start_pin'] as String?,
-    checkpoints: jsonMapList(m['checkpoints'], EngineCheckpoint.fromJson),
-    draft: m['draft'] as String?,
-    pinnedNodeIds: jsonStrList(m, 'pinned_node_ids'),
-    pinnedNodes: jsonMapList(m['pinned_nodes'], EngineNode.fromJson),
-    replyPrefill: jsonStr(m, 'reply_prefill'),
-    spendLimitMicros: jsonOptInt(m, 'spend_limit_micros'),
-    excludedNodeIds: jsonStrList(m, 'excluded_node_ids'),
-    goal: m['goal'] is _J ? EngineThreadGoal.fromJson(m['goal']! as _J) : null,
-    persistentOverride: m['persistent_override'] as bool?,
-    grounding: _decodeGrounding(m['grounding']),
-    todos: jsonMapList(m['todos'], EngineTodoItemRecord.fromJson),
-    chatFiles: jsonMapList(m['chat_files'], EngineChatFile.fromJson),
-    backgroundTasks: jsonMapList(
-      m['background_tasks'],
-      EngineBackgroundTask.fromJson,
-    ),
-    renderProjection: m['render_projection'] is _J
-        ? EngineRenderProjection.fromJson(m['render_projection']! as _J)
-        : EngineRenderProjection.empty,
-    threadSummary: m['thread_summary'] is _J
-        ? EngineThreadSummary.fromJson(m['thread_summary']! as _J)
-        : null,
-    treeOutline: m['tree_outline'] is List<Object?>
-        ? jsonMapList(m['tree_outline'], EngineTreeOutlineNode.fromJson)
-        : null,
-    searchHits: m['search_hits'] is List<Object?>
-        ? jsonMapList(m['search_hits'], EngineSearchHit.fromJson)
-        : null,
-  );
 }

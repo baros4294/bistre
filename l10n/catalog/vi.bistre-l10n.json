@@ -313,30 +313,51 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "automations.preset_custom": {
+      "message": "Tùy chỉnh",
+      "context": "Default option in the searchable schedule preset dropdown when using a custom expression",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "automations.preset_daily": {
       "message": "Hàng ngày 9:00",
-      "context": "Quick-pick schedule preset chip for daily at 09:00",
+      "context": "Schedule preset dropdown option for daily at 09:00",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "automations.preset_hourly": {
       "message": "Hàng giờ",
-      "context": "Quick-pick schedule preset chip for every hour",
+      "context": "Schedule preset dropdown option for every hour",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
+    "automations.preset_label": {
+      "message": "Mẫu sẵn",
+      "context": "Field label above the searchable schedule preset dropdown in Scheduled tasks.",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "automations.preset_search_placeholder": {
+      "message": "Tìm mẫu lịch...",
+      "context": "Placeholder for the fuzzy search input inside the schedule preset dropdown.",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "automations.preset_weekdays": {
       "message": "Ngày làm việc 9:00",
-      "context": "Quick-pick schedule preset chip for weekdays at 09:00",
+      "context": "Schedule preset dropdown option for weekdays at 09:00",
       "tone": "concise_action",
       "max_chars": 32,
       "placeholders": {}
     },
     "automations.preset_weekly": {
       "message": "Hàng tuần",
-      "context": "Quick-pick schedule preset chip for weekly schedule",
+      "context": "Schedule preset dropdown option for weekly schedule",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}

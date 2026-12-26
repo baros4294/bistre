@@ -1,0 +1,176 @@
+//! Streaming HTTP response with bounded RFC 1952 gzip decompression and capped body reader.
+
+use std::fmt;
+use std::time::Duration;
+
+use bistre_protocol::{BistreError, BistreResult};
+use bytes::Bytes;
+use http::StatusCode;
+use http::header::{CONTENT_ENCODING, CONTENT_LENGTH, HeaderMap};
+use http_body_util::BodyExt;
+use hyper::body::Incoming;
+
+use crate::platform::http_gzip::GzipStreamDecoder;
+
+use super::client::HttpError;
+
+/// Hard global ceiling on bodies read through [`read_body_capped`].
+pub(crate) const MAX_CAPPED_BODY_BYTES: usize = 256 * 1024 * 1024;
+
+/// Streaming HTTP response with transparent bounded RFC 1952 gzip decompression.
+pub struct HttpResponse {
+    status: StatusCode,
+    headers: HeaderMap,
+    body: Incoming,
+    read_timeout: Option<Duration>,
+    gzip: Option<GzipStreamDecoder>,
+    eof: bool,
+}
+
+impl fmt::Debug for HttpResponse {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HttpResponse")
+            .field("status", &self.status)
+            .field("gzip", &self.gzip.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl HttpResponse {
+    pub(super) fn new(
+        status: StatusCode,
+        headers: HeaderMap,
+        body: Incoming,
+        read_timeout: Option<Duration>,
+        is_gzip: bool,
+    ) -> Self {
+        Self {
+            status,
+            headers,
+            body,
+            read_timeout,
+            gzip: if is_gzip {
+                Some(GzipStreamDecoder::new())
+            } else {
+                None
+            },
+            eof: false,
+        }
+    }
+
+    pub fn status(&self) -> StatusCode {
+        self.status
+    }
+
+    pub fn headers(&self) -> &HeaderMap {
+        &self.headers
+    }
+
+    pub fn content_length(&self) -> Option<u64> {
+        if self.gzip.is_some() {
+            return None;
+        }
+        let val = self.headers.get(CONTENT_LENGTH)?;
+        match val.to_str() {
+            Ok(s) => match s.trim().parse::<u64>() {
+                Ok(n) => Some(n),
+                Err(_) => None,
+            },
+            Err(_) => None,
+        }
+    }
+
+    /// Reads the next chunk of response bytes (decompressed in bounded chunks if gzipped).
+    pub async fn chunk(&mut self) -> Result<Option<Bytes>, HttpError> {
+        if self.gzip.is_some() {
+            return self.next_gzip_chunk().await;
+        }
+        self.next_raw_chunk().await
+    }
+
+    async fn next_raw_chunk(&mut self) -> Result<Option<Bytes>, HttpError> {
+        loop {
+            let next_fut = self.body.frame();
+            let frame_opt = match self.read_timeout {
+                Some(limit) => tokio::time::timeout(limit, next_fut)
+                    .await
+                    .map_err(|_| HttpError::timeout("read_timeout"))?,
+                None => next_fut.await,
+            };
+            let Some(frame_res) = frame_opt else {
+                self.eof = true;
+                return Ok(None);
+            };
+            let frame = frame_res.map_err(|e| HttpError::msg(e.to_string()))?;
+            if let Ok(data) = frame.into_data()
+                && !data.is_empty()
+            {
+                return Ok(Some(data));
+            }
+        }
+    }
+
+    async fn next_gzip_chunk(&mut self) -> Result<Option<Bytes>, HttpError> {
+        loop {
+            if let Some(dec) = self.gzip.as_mut() {
+                if let Some(chunk) = dec.next_output_chunk(self.eof).map_err(HttpError::msg)? {
+                    return Ok(Some(chunk));
+                }
+                if dec.is_done() || self.eof {
+                    return Ok(None);
+                }
+            } else {
+                return Ok(None);
+            }
+            match self.next_raw_chunk().await? {
+                Some(raw) => {
+                    if let Some(dec) = self.gzip.as_mut() {
+                        dec.push_input(&raw);
+                    }
+                }
+                None => {
+                    self.eof = true;
+                }
+            }
+        }
+    }
+}
+
+/// Reads the post-decompression body of `resp` up to `min(max_bytes, MAX_CAPPED_BODY_BYTES)`:
+/// returns `broken` on I/O error and `too_large` as soon as the decompressed stream exceeds cap.
+pub(crate) async fn read_body_capped(
+    mut resp: HttpResponse,
+    max_bytes: usize,
+    broken: BistreError,
+    too_large: BistreError,
+) -> BistreResult<Vec<u8>> {
+    let cap = max_bytes.min(MAX_CAPPED_BODY_BYTES);
+    let encoded = resp.headers().contains_key(CONTENT_ENCODING);
+    if !encoded
+        && resp
+            .content_length()
+            .is_some_and(|len| len > u64::try_from(cap).unwrap_or(u64::MAX))
+    {
+        return Err(too_large);
+    }
+    let prealloc = match resp.content_length().map(usize::try_from) {
+        Some(Ok(len)) => len.min(cap).min(64 * 1024),
+        Some(Err(_)) | None => 0,
+    };
+    let mut body = Vec::with_capacity(prealloc);
+    loop {
+        match resp.chunk().await {
+            Ok(Some(chunk)) => {
+                if body.len().saturating_add(chunk.len()) > cap {
+                    return Err(too_large);
+                }
+                body.extend_from_slice(&chunk);
+            }
+            Ok(None) => return Ok(body),
+            Err(err) => {
+                tracing::debug!(%err, "response body broke off");
+                return Err(broken);
+            }
+        }
+    }
+}

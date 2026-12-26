@@ -1,14 +1,14 @@
 //! Provider file uploads for attachments (split out of `attachments.rs`).
 
 use crate::attachments::{
-    GEMINI_POLL_MAX_WAIT, GEMINI_URI_TTL_MS, REMOTE_FILE_TTL_MS, gemini_needs_files_api,
-    inline_byte_limit_for_attachment, lookup_remote_cache, parse_node_attachments,
+    GEMINI_URI_TTL_MS, REMOTE_FILE_TTL_MS, gemini_needs_files_api,
+    inline_byte_limit_for_attachment, lookup_remote_cache_async, parse_node_attachments,
     read_attachment_base64_for_dialect, remote_file_cache_key, resolve_blob_path,
-    store_remote_cache,
+    store_remote_cache_async,
 };
-use crate::credentials::apply_auth_header;
 use crate::media::attachment_multipart::{
-    build_gemini_multipart_upload, build_provider_files_multipart_upload,
+    build_gemini_multipart_upload, build_provider_files_multipart_upload, gemini_field,
+    poll_gemini_file_active, post_multipart_json,
 };
 pub(crate) use crate::remote_cleanup::DurablePreuploadCtx;
 use crate::remote_cleanup::track_ephemeral_upload;
@@ -19,7 +19,6 @@ use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
 use std::task::Poll;
-use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
 
 const MAX_CONCURRENT_UPLOADS: usize = 4;
@@ -69,63 +68,6 @@ pub struct UploadedAttachmentRefs {
     pub ephemeral_ids: Vec<(ProviderDialect, String)>,
 }
 
-const FILES_API_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
-const FILES_API_POLL_TIMEOUT: Duration = Duration::from_secs(15);
-
-async fn post_multipart_json(
-    client: &crate::http_clients::HttpClient,
-    url: &str,
-    headers: http::HeaderMap,
-    body: Vec<u8>,
-    label: &str,
-) -> Option<Value> {
-    let resp = match client
-        .post(url)
-        .headers(headers)
-        .body(body)
-        .timeout(FILES_API_REQUEST_TIMEOUT)
-        .send()
-        .await
-    {
-        Ok(r) if r.status().is_success() => r,
-        Ok(r) => {
-            tracing::warn!(
-                status = r.status().as_u16(),
-                label,
-                "files api upload failed"
-            );
-            return None;
-        }
-        Err(err) => {
-            tracing::warn!(%err, label, "files api upload not sent");
-            return None;
-        }
-    };
-    let read_res = match tokio::time::timeout(
-        FILES_API_REQUEST_TIMEOUT,
-        crate::http_clients::read_body_capped(
-            resp,
-            4 * 1024 * 1024,
-            crate::tool_spill::err_provider("files_api_read"),
-            crate::tool_spill::err_provider("files_api_too_large"),
-        ),
-    )
-    .await
-    {
-        Ok(res) => res,
-        Err(_) => Err(crate::tool_spill::err_provider("files_api_timeout")),
-    };
-    let bytes = crate::events::ok_or_log(read_res, |err| {
-        tracing::warn!(%err, label, "files api reply unreadable");
-    })?;
-    let text = crate::events::ok_or_log(std::str::from_utf8(&bytes), |err| {
-        tracing::warn!(%err, label, "files api reply unreadable");
-    })?;
-    crate::events::ok_or_log(serde_json::from_str::<Value>(text), |err| {
-        tracing::warn!(%err, label, "files api reply unreadable");
-    })
-}
-
 /// Uploads a file via the Google Gemini Files API, polls until `ACTIVE`, and caches `file.uri`.
 pub async fn gemini_upload_file(
     client: &crate::http_clients::HttpClient,
@@ -147,7 +89,7 @@ pub async fn gemini_upload_file(
         .map(|(uri, _)| uri)
 }
 
-fn check_upload_cache(
+async fn check_upload_cache(
     ctx: &DurablePreuploadCtx<'_>,
     dialect: ProviderDialect,
     data_dir: &Path,
@@ -158,10 +100,11 @@ fn check_upload_cache(
         "upload blocked by HTTPS",
     )?;
     let cache_key = remote_file_cache_key(dialect, ctx.base, ctx.api_key, &att.blake3_hex);
-    let cached = ctx
-        .store_server_state
-        .then(|| lookup_remote_cache(data_dir, &cache_key))
-        .flatten();
+    let cached = if ctx.store_server_state {
+        lookup_remote_cache_async(data_dir, &cache_key).await
+    } else {
+        None
+    };
     Some((cache_key, cached))
 }
 
@@ -172,26 +115,19 @@ pub(crate) async fn gemini_upload_file_durable(
     att: &StoredAttachment,
 ) -> Option<(String, Option<String>)> {
     let (cache_key, cached) =
-        check_upload_cache(ctx, ProviderDialect::GoogleGemini, data_dir, att)?;
+        check_upload_cache(ctx, ProviderDialect::GoogleGemini, data_dir, att).await?;
     if let Some(uri) = cached {
         return Some((uri, None));
     }
-    let (headers, body) = build_gemini_multipart_upload(data_dir, att, ctx.api_key)?;
+    let (headers, body) = build_gemini_multipart_upload(data_dir, att, ctx.api_key).await?;
     let clean_base = ProviderDialect::GoogleGemini.api_root(ctx.base);
     let url = format!("{clean_base}/upload/v1beta/files?uploadType=multipart");
     let parsed = post_multipart_json(ctx.client, &url, headers, body, "gemini").await?;
     let (uri, file_name) = finalize_gemini_upload(ctx, clean_base, &parsed).await?;
     if ctx.store_server_state {
-        store_remote_cache(data_dir, cache_key, uri.clone(), GEMINI_URI_TTL_MS);
+        store_remote_cache_async(data_dir, cache_key, uri.clone(), GEMINI_URI_TTL_MS).await;
     }
     Some((uri, file_name))
-}
-
-fn gemini_field<'a>(parsed: &'a Value, key: &str) -> Option<&'a str> {
-    parsed
-        .pointer(&format!("/file/{key}"))
-        .or_else(|| parsed.get(key))
-        .and_then(Value::as_str)
 }
 
 async fn finalize_gemini_upload(
@@ -231,64 +167,6 @@ async fn finalize_gemini_upload(
     Some((uri, file_name))
 }
 
-pub(crate) async fn poll_gemini_file_active(
-    client: &crate::http_clients::HttpClient,
-    clean_base: &str,
-    api_key: &str,
-    file_name: &str,
-) -> bool {
-    let poll_url = format!("{clean_base}/v1beta/{}", file_name.trim_start_matches('/'));
-    let deadline = Instant::now() + GEMINI_POLL_MAX_WAIT;
-    let mut delay = Duration::from_millis(250);
-    while Instant::now() < deadline {
-        tokio::time::sleep(delay).await;
-        let mut headers = http::header::HeaderMap::new();
-        if apply_auth_header(ProviderDialect::GoogleGemini, api_key, &mut headers).is_err() {
-            return false;
-        }
-        let Ok(resp) = client
-            .get(&poll_url)
-            .headers(headers)
-            .timeout(FILES_API_POLL_TIMEOUT)
-            .send()
-            .await
-        else {
-            return false;
-        };
-        if !resp.status().is_success() {
-            return false;
-        }
-        let Ok(Ok(bytes)) = tokio::time::timeout(
-            FILES_API_POLL_TIMEOUT,
-            crate::http_clients::read_body_capped(
-                resp,
-                1024 * 1024,
-                crate::tool_spill::err_provider("files_api_read"),
-                crate::tool_spill::err_provider("files_api_too_large"),
-            ),
-        )
-        .await
-        else {
-            return false;
-        };
-        let Ok(text) = std::str::from_utf8(&bytes) else {
-            return false;
-        };
-        let Ok(val) = serde_json::from_str::<Value>(text) else {
-            return false;
-        };
-        let state = gemini_field(&val, "state").unwrap_or("ACTIVE");
-        if state.eq_ignore_ascii_case("ACTIVE") {
-            return true;
-        }
-        if state.eq_ignore_ascii_case("FAILED") {
-            return false;
-        }
-        delay = (delay * 2).min(Duration::from_secs(2));
-    }
-    false
-}
-
 /// Uploads an oversized attachment to `OpenAI` or Anthropic `/v1/files`, returning its `file_id`.
 #[expect(
     clippy::too_many_arguments,
@@ -319,12 +197,12 @@ async fn upload_provider_file_api_with_policy(
     ) {
         return None;
     }
-    let (cache_key, cached) = check_upload_cache(ctx, ctx.dialect, data_dir, att)?;
+    let (cache_key, cached) = check_upload_cache(ctx, ctx.dialect, data_dir, att).await?;
     if let Some(id) = cached {
         return Some(id);
     }
     let (headers, body) =
-        build_provider_files_multipart_upload(ctx.dialect, data_dir, att, ctx.api_key)?;
+        build_provider_files_multipart_upload(ctx.dialect, data_dir, att, ctx.api_key).await?;
     let url = format!("{}/files", ctx.base.trim_end_matches('/'));
     let parsed = post_multipart_json(ctx.client, &url, headers, body, ctx.dialect.as_str()).await?;
     let id = parsed
@@ -332,7 +210,7 @@ async fn upload_provider_file_api_with_policy(
         .and_then(Value::as_str)
         .map(str::to_owned)?;
     if ctx.store_server_state {
-        store_remote_cache(data_dir, cache_key, id.clone(), REMOTE_FILE_TTL_MS);
+        store_remote_cache_async(data_dir, cache_key, id.clone(), REMOTE_FILE_TTL_MS).await;
     }
     Some(id)
 }
@@ -364,7 +242,13 @@ pub async fn prepare_anthropic_image_delivery(
     att: &StoredAttachment,
     files_api_cache: Option<bool>,
 ) -> BistreResult<AnthropicImageDelivery> {
-    match read_attachment_base64_for_dialect(data_dir, att, ProviderDialect::Anthropic) {
+    let dir = data_dir.to_path_buf();
+    let att_owned = att.clone();
+    let inline_res = crate::off_worker::blocking(move || {
+        read_attachment_base64_for_dialect(&dir, &att_owned, ProviderDialect::Anthropic)
+    })
+    .await;
+    match inline_res {
         Ok(b64) => Ok(AnthropicImageDelivery::InlineBase64(b64)),
         Err(err) if err.detail_code.as_deref() == Some("anthropic_inline_image_exceeds_5mb") => {
             if let Some(use_cache) = files_api_cache

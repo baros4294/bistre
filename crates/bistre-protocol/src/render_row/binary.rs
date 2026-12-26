@@ -1,7 +1,10 @@
 //! Compact little-endian binary wire codec for [`RenderProjection`].
 //! Eliminates UI-isolate JSON map decoding for transcript projections.
 
-use crate::binary_ipc::{BinReader, BinWriter, MAX_BINARY_ARRAY_ITEMS};
+use crate::binary_ipc::{
+    BinReader, BinWriter, MAX_BINARY_ARRAY_ITEMS, ProjectedNodeRecord, read_projected_nodes,
+    write_projected_nodes,
+};
 use crate::{
     BistreError, BistreResult, ContextAttachmentChip, ContextMentionKind, DiagnosticKey,
     StoredAttachment,
@@ -10,7 +13,7 @@ use crate::{
 use super::{
     RenderAskUserPayload, RenderBranchFoldPayload, RenderBranchPager, RenderPlanApprovalPayload,
     RenderProjection, RenderRow, RenderRowAction, RenderRowKind, RenderRowRole, RenderRowStyle,
-    RenderStepKind, RenderTimelineStep, RenderTurnPayload, RenderTurnUsage,
+    RenderStepKind, RenderTimelineStep, RenderTurnPayload, RenderTurnUsage, UnfoldBranchResponse,
 };
 
 const BIN_WIRE_VERSION: u8 = 1;
@@ -563,5 +566,49 @@ pub fn decode_render_projection(bytes: &[u8]) -> BistreResult<RenderProjection> 
         trailing_has_signature,
         has_earlier,
         oldest_node_id,
+    })
+}
+
+/// Encodes an [`UnfoldBranchResponse`] into compact little-endian binary bytes.
+pub fn encode_unfold_branch_response(resp: &UnfoldBranchResponse) -> BistreResult<Vec<u8>> {
+    let mut out = Vec::with_capacity(256);
+    let mut w = BinWriter::new(&mut out);
+    w.write_u8(BIN_WIRE_VERSION);
+    w.write_str(&resp.thread_id)?;
+    w.write_str(&resp.folded_branch_head)?;
+    w.write_opt_str(resp.fold_node_id.as_deref())?;
+    write_projected_nodes(&mut w, &resp.nodes)?;
+    write_len(&mut w, resp.rows.len())?;
+    for row in &resp.rows {
+        write_row(&mut w, row)?;
+    }
+    Ok(out)
+}
+
+/// Decodes an [`UnfoldBranchResponse`] from compact little-endian binary bytes.
+pub fn decode_unfold_branch_response(bytes: &[u8]) -> BistreResult<UnfoldBranchResponse> {
+    let mut r = BinReader::new(bytes);
+    if r.read_u8()? != BIN_WIRE_VERSION {
+        return Err(decode_err());
+    }
+    let thread_id = r.read_string()?;
+    let folded_branch_head = r.read_string()?;
+    let fold_node_id = r.read_opt_string()?;
+    let nodes = read_projected_nodes(&mut r)?
+        .into_iter()
+        .map(ProjectedNodeRecord::into_node_record)
+        .collect();
+    let row_len = read_len(&mut r)?;
+    let mut rows = Vec::with_capacity(row_len.min(128));
+    for _ in 0..row_len {
+        rows.push(read_row(&mut r)?);
+    }
+    r.finish()?;
+    Ok(UnfoldBranchResponse {
+        thread_id,
+        folded_branch_head,
+        fold_node_id,
+        nodes,
+        rows,
     })
 }
