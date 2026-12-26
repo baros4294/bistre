@@ -80,6 +80,7 @@ pub use prompts::{PromptLibraryCommand, PromptLibraryResult, PromptScope, Prompt
 mod queries;
 mod records;
 pub mod render_row;
+pub mod replay;
 mod rewind;
 mod rpc_meta;
 pub mod run_machine;
