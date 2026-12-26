@@ -6,6 +6,23 @@ jobs = 4
 [registry]
 global-min-publish-age = "3 days"
 
+[env]
+# Strip unused bundled SQLite extensions (only FTS5 is used in bistre-storage);
+# libsqlite3-sys appends LIBSQLITE3_FLAGS after its default -DSQLITE_ENABLE_* defines.
+# Windows CI/release workflows override this with MSVC /U syntax.
+LIBSQLITE3_FLAGS = "-USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_RTREE -USQLITE_ENABLE_DBSTAT_VTAB -USQLITE_ENABLE_STAT4 -USQLITE_ENABLE_LOAD_EXTENSION -USQLITE_SOUNDEX -USQLITE_ENABLE_JSON1 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_DEPRECATED -DSQLITE_OMIT_UTF16 -DSQLITE_OMIT_TRACE -DSQLITE_OMIT_PROGRESS_CALLBACK -DSQLITE_OMIT_TCL_VARIABLE -DSQLITE_OMIT_JSON -DSQLITE_OMIT_COMPLETE -DSQLITE_OMIT_GET_TABLE -DSQLITE_OMIT_SHARED_CACHE -DSQLITE_OMIT_DESERIALIZE -DSQLITE_OMIT_AUTHORIZATION"
+# Strip C unwind tables (.eh_frame) from native C objects (libsqlite3.a, ring) on Linux x86_64.
+CFLAGS_x86_64_unknown_linux_gnu = "-fno-unwind-tables -fno-asynchronous-unwind-tables"
+
+[target.x86_64-unknown-linux-gnu]
+# Pack relative relocations (RELR, glibc 2.36+), GC unused sections, and hide static lib symbols.
+# Do not pass force-unwind-tables=no or --no-eh-frame-hdr here: bistre-ffi uses panic = "unwind".
+rustflags = [
+  "-C", "link-arg=-Wl,--gc-sections",
+  "-C", "link-arg=-Wl,--exclude-libs,ALL",
+  "-C", "link-arg=-Wl,-z,pack-relative-relocs",
+]
+
 [target.aarch64-linux-android]
 # 16 KiB ELF LOAD alignment for Android 15+ (ADR-0002) plus size and dlopen slimming:
 # no forced unwind tables, section GC, safe ICF, RELR relocation packing (API 28+), and hidden static libs.

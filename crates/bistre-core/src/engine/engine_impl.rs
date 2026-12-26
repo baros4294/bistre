@@ -25,10 +25,10 @@ use crate::{
     storage_files,
 };
 use bistre_protocol::{
-    BackgroundTaskRecord, BootSnapshot, ContextMentionRequest, CreateTodoInput, MarkdownDocument,
-    PurposeUsage, ResolveContextResponse, RestoreDatabaseResult, SkillStateEntry,
-    SubagentControlRequest, SubagentControlResult, SubagentInspectMode, SubagentTranscriptSlice,
-    TodoItemRecord, ToolApprovalResponse, UpdateTodoPatch, WalletSpendBreakdown, lock_or_recover,
+    BackgroundTaskRecord, BootSnapshot, ContextMentionRequest, CreateTodoInput, PurposeUsage,
+    ResolveContextResponse, RestoreDatabaseResult, SkillStateEntry, SubagentControlRequest,
+    SubagentControlResult, SubagentInspectMode, SubagentTranscriptSlice, TodoItemRecord,
+    ToolApprovalResponse, UpdateTodoPatch, WalletSpendBreakdown, lock_or_recover,
 };
 
 /// Longest direction a guided Regenerate sends, in characters.
@@ -210,7 +210,6 @@ impl InProcessEngine {
         self.continue_turn(thread_id: String, assistant_node_id: String) -> String => { let turn = self.prepare_thread_turn(&thread_id, (None, None))?; let target = self.storage.get_node(&thread_id, &assistant_node_id)?.filter(|n| n.role == NodeRole::Assistant).ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?; let parent_id = target.parent_id.unwrap_or(target.id); self.stop_previous_run(&thread_id).await; self.spawn_prepared_stream(turn, parent_id, crate::agent::RunApprovalPolicy::INTERACTIVE) };
         self.edit_user_node_and_stream(thread_id: String, node_id: String, new_content: String) -> NodeRecord => { let original = self.storage.get_node(&thread_id, &node_id)?.ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?; let preserved = crate::attachments::parse_node_attachments(original.provider_meta_json.as_deref()); self.stop_previous_run(&thread_id).await; self.send_with_stored_attachments_inner(thread_id, original.parent_id, &new_content, &preserved, crate::agent::RunApprovalPolicy::INTERACTIVE) };
         self.resolve_context_mentions(thread_id: String, mentions: Vec<ContextMentionRequest>) -> ResolveContextResponse => crate::context::resolvers::resolve_context_mentions(&self.storage, &thread_id, mentions).await;
-        self.project_markdown_ast(markdown: String) -> MarkdownDocument => Ok(bistre_protocol::markdown_ast::parse_markdown_ast(&markdown));
         self.list_todos_for_branch(thread_id: String, head_node_id: Option<String>) -> Vec<TodoItemRecord> => off_worker(&self.storage, move |s| s.list_todos_for_branch(&thread_id, head_node_id.as_deref())).await;
         self.create_todo(input: CreateTodoInput) -> TodoItemRecord => off_worker(&self.storage, move |s| s.create_todo(input)).await;
         self.update_todo(id: String, patch: UpdateTodoPatch) -> TodoItemRecord => off_worker(&self.storage, move |s| s.update_todo(id, patch)).await;
