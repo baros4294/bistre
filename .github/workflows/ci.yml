@@ -727,6 +727,12 @@ jobs:
             fi
           }
 
+          run_warm_win_cross() {
+            rustup target add x86_64-pc-windows-gnu
+            cargo check --locked --target x86_64-pc-windows-gnu --workspace --all-targets
+            cargo check --locked --target x86_64-pc-windows-gnu -p bistre-ffi --all-targets --features in-process-engine
+          }
+
           impacted_list=()
           if [ "${RUST_FULL_WORKSPACE:-true}" != "true" ] && [ -n "${IMPACTED_CRATES:-}" ] && [ "$IMPACTED_CRATES" != "[]" ]; then
             while IFS= read -r crate; do
@@ -827,11 +833,6 @@ jobs:
                 printf 'Clippy (Windows Cross-Check FFI In-Process)\tskip\t0\tcargo clippy --locked --target x86_64-pc-windows-gnu -p bistre-ffi --all-targets --features in-process-engine -- -D warnings\tnot impacted\n' > "${par_dir}/clippy_win_ffi.tsv"
               fi
             elif [ "${WARM_WINDOWS_CROSS_CACHE:-false}" = "true" ]; then
-              run_warm_win_cross() {
-                rustup target add x86_64-pc-windows-gnu
-                cargo check --locked --target x86_64-pc-windows-gnu --workspace --all-targets
-                cargo check --locked --target x86_64-pc-windows-gnu -p bistre-ffi --all-targets --features in-process-engine
-              }
               run_par_gate "clippy_win_ws" "Warm Windows Cross-Check Cache" "cargo check --locked --target x86_64-pc-windows-gnu --workspace --all-targets" \
                 run_warm_win_cross || rc_clippy=$?
             elif [ "$RUNNER_OS_NAME" = "Linux" ]; then
