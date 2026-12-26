@@ -553,31 +553,18 @@ impl InProcessEngine {
         parent_user_node_id: String,
         maintenance_permit: tokio::sync::OwnedRwLockReadGuard<()>,
     ) -> BistreResult<String> {
-        use std::sync::Arc;
         let pending_id = Uuid::now_v7().to_string();
-        let run_id = durable_run.id.clone();
         let max_steps = durable_run.max_steps;
-        let wake = Arc::new(tokio::sync::Notify::new());
         let hydration = crate::run_machine::interpreter::RunMachineHydration::from_run(
             &self.storage,
             &durable_run,
         )?;
-        let services = self.stream_services(&wake)?;
-        let (done_tx, cancel_flag, power_lease) = self.register_run_handles(
-            &turn.thread.id,
-            &turn.thread.title,
+        let guard = self.acquire_active_run_guard(
+            (&turn.thread.id, &turn.thread.title),
             durable_run,
-            &pending_id,
-            &wake,
-        );
-        let handle_guard = RunHandleRollbackGuard::new(
-            self,
-            turn.thread.id.clone(),
-            done_tx,
-            cancel_flag,
-            Arc::clone(&wake),
-            power_lease,
-        );
+            pending_id.clone(),
+            maintenance_permit,
+        )?;
         let input = Box::new(RunWorkerInput {
             provider: turn.provider,
             api_key: turn.api_key,
@@ -586,7 +573,6 @@ impl InProcessEngine {
             gen_params: turn.gen_params,
             stateless_default: turn.stateless_default,
             parent_user_node_id,
-            stream_node_id: pending_id.clone(),
             max_steps,
             hydration,
         });
@@ -594,50 +580,173 @@ impl InProcessEngine {
         let mut tasks = lock_or_recover(&self.run_tasks, "run_tasks");
         // Reap finished runs so the set stays bounded by the number of live runs.
         while tasks.try_join_next().is_some() {}
-        let (done_tx, cancel_flag, power_lease) = handle_guard.disarm();
-        let cleanup = Box::new(RunWorkerCleanup {
-            storage: Arc::clone(&self.storage),
-            services,
-            events_tx: self.events_tx.clone(),
-            power: Arc::clone(&self.power),
-            wakers: Arc::clone(&self.wakers),
-            cancellations: Arc::clone(&self.cancellations),
-            active_runs: Arc::clone(&self.active_runs),
-            cancel_flag,
-            wake,
-            thread_id: turn.thread.id,
-            run_id,
-            maintenance_permit,
-            power_lease,
-            done_tx,
-        });
-        tasks.spawn(run_worker_task(cleanup, input));
+        tasks.spawn(run_worker_task(guard, input));
 
         Ok(pending_id)
     }
+
+    fn acquire_active_run_guard(
+        &self,
+        thread: (&str, &str),
+        durable_run: AgentRunRecord,
+        stream_node_id: String,
+        maintenance_permit: tokio::sync::OwnedRwLockReadGuard<()>,
+    ) -> BistreResult<Box<ActiveRunGuard>> {
+        use std::sync::Arc;
+        let (thread_id, title) = thread;
+        let run_id = durable_run.id.clone();
+        let wake = Arc::new(tokio::sync::Notify::new());
+        let services = self.stream_services(&wake)?;
+        let (done_tx, cancel_flag, power_lease) =
+            self.register_run_handles(thread_id, title, durable_run, &stream_node_id, &wake);
+        Ok(Box::new(ActiveRunGuard {
+            run_done: Arc::clone(&self.run_done),
+            cancellations: Arc::clone(&self.cancellations),
+            wakers: Arc::clone(&self.wakers),
+            active_runs: Arc::clone(&self.active_runs),
+            services,
+            storage: Arc::clone(&self.storage),
+            events_tx: self.events_tx.clone(),
+            power: Arc::clone(&self.power),
+            cancel_flag,
+            wake,
+            thread_id: thread_id.to_owned(),
+            run_id,
+            stream_node_id,
+            maintenance_permit: Some(maintenance_permit),
+            power_lease: Some(power_lease),
+            done_tx,
+            completed: false,
+        }))
+    }
 }
 
-struct RunWorkerCleanup {
-    storage: std::sync::Arc<bistre_storage::StorageHandle>,
-    services: crate::engine_runs::StreamServices,
-    events_tx: broadcast::Sender<EngineEvent>,
-    power: std::sync::Arc<crate::PowerCoordinator>,
-    wakers: std::sync::Arc<
-        std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<tokio::sync::Notify>>>,
+/// Owns all registered handles for an active run from registration through worker completion.
+/// Normal exit calls [`ActiveRunGuard::finish`]; any early return, panic, or task abort runs
+/// fallback teardown in [`Drop`] so counters, maps, leases, and SQLite state always settle.
+struct ActiveRunGuard {
+    run_done: std::sync::Arc<
+        std::sync::Mutex<std::collections::HashMap<String, tokio::sync::watch::Receiver<bool>>>,
     >,
     cancellations: std::sync::Arc<
         std::sync::Mutex<
             std::collections::HashMap<String, std::sync::Arc<std::sync::atomic::AtomicBool>>,
         >,
     >,
+    wakers: std::sync::Arc<
+        std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<tokio::sync::Notify>>>,
+    >,
     active_runs: std::sync::Arc<std::sync::atomic::AtomicU32>,
+    services: crate::engine_runs::StreamServices,
+    storage: std::sync::Arc<bistre_storage::StorageHandle>,
+    events_tx: broadcast::Sender<EngineEvent>,
+    power: std::sync::Arc<crate::PowerCoordinator>,
     cancel_flag: std::sync::Arc<std::sync::atomic::AtomicBool>,
     wake: std::sync::Arc<tokio::sync::Notify>,
     thread_id: String,
     run_id: String,
-    maintenance_permit: tokio::sync::OwnedRwLockReadGuard<()>,
-    power_lease: crate::power::PowerRunLease,
+    stream_node_id: String,
+    maintenance_permit: Option<tokio::sync::OwnedRwLockReadGuard<()>>,
+    power_lease: Option<crate::power::PowerRunLease>,
     done_tx: tokio::sync::watch::Sender<bool>,
+    completed: bool,
+}
+
+impl ActiveRunGuard {
+    #[inline(never)]
+    fn finish(mut self, final_node_id: (String, bool, bool)) {
+        self.completed = true;
+        self.teardown(final_node_id, false);
+    }
+
+    fn teardown(&mut self, final_node_id: (String, bool, bool), fail_non_terminal: bool) {
+        use std::sync::atomic::Ordering;
+        lock_or_recover(&self.services.thread_auto_approvals, "approval_memory")
+            .end_run(&self.run_id);
+        lock_or_recover(&self.services.unpriced_allowed, "unpriced_allowed")
+            .remove(&self.thread_id);
+        self.services.host_actions.clear_run(&self.run_id);
+        remove_if_same_arc(
+            &self.cancellations,
+            "cancellations",
+            &self.thread_id,
+            &self.cancel_flag,
+        );
+        remove_if_same_arc(&self.wakers, "wakers", &self.thread_id, &self.wake);
+        remove_if_same_channel(&self.run_done, &self.thread_id, &self.done_tx);
+        self.active_runs.fetch_sub(1, Ordering::SeqCst);
+        drop(self.power_lease.take());
+        let status = self.power.status();
+        emit(&self.events_tx, EngineEvent::PowerStatusChanged { status });
+        if fail_non_terminal {
+            self.fail_non_terminal_run();
+        }
+        let (node_id, cancelled, failed) = final_node_id;
+        let fin = EngineEvent::RunFinished {
+            thread_id: self.thread_id.clone(),
+            node_id,
+            cancelled,
+            failed,
+        };
+        emit_logged(
+            &self.storage,
+            &self.events_tx,
+            Some(self.thread_id.clone()),
+            fin,
+        );
+        drop(self.maintenance_permit.take());
+        // Signal completion only after all cleanup, storage update, and RunFinished are committed.
+        self.done_tx.send_replace(true);
+    }
+
+    fn fail_non_terminal_run(&self) {
+        let run = match self.storage.get_agent_run(&self.run_id) {
+            Ok(Some(run)) => run,
+            Ok(None) => return,
+            Err(err) => {
+                crate::events::warn_err(
+                    &err,
+                    "failed to inspect agent_run during ActiveRunGuard drop",
+                );
+                return;
+            }
+        };
+        if is_terminal_run_status(run.status) {
+            return;
+        }
+        let error_key = run
+            .error_key
+            .is_none()
+            .then(|| Some(crate::DiagnosticKey::RunInterrupted.as_key().to_owned()));
+        if let Err(err) = crate::run_machine::transitions::transition_agent_run_emitting(
+            &self.storage,
+            &self.events_tx,
+            Some(self.thread_id.clone()),
+            &self.run_id,
+            crate::AgentRunUpdate {
+                status: Some(bistre_protocol::RunStatus::Failed),
+                error_key,
+                ..crate::AgentRunUpdate::default()
+            },
+            true,
+        ) {
+            crate::events::warn_err(
+                &err,
+                "failed to transition abnormally terminated agent_run to Failed",
+            );
+        }
+    }
+}
+
+impl Drop for ActiveRunGuard {
+    fn drop(&mut self) {
+        if self.completed {
+            return;
+        }
+        self.completed = true;
+        let stream_node_id = std::mem::take(&mut self.stream_node_id);
+        self.teardown((stream_node_id, false, true), true);
+    }
 }
 
 struct RunWorkerInput {
@@ -648,12 +757,11 @@ struct RunWorkerInput {
     gen_params: crate::GenerationParams,
     stateless_default: bool,
     parent_user_node_id: String,
-    stream_node_id: String,
     max_steps: u32,
     hydration: crate::run_machine::interpreter::RunMachineHydration,
 }
 
-async fn run_worker_task(cleanup: Box<RunWorkerCleanup>, input: Box<RunWorkerInput>) {
+async fn run_worker_task(guard: Box<ActiveRunGuard>, input: Box<RunWorkerInput>) {
     let RunWorkerInput {
         provider,
         api_key,
@@ -662,19 +770,18 @@ async fn run_worker_task(cleanup: Box<RunWorkerCleanup>, input: Box<RunWorkerInp
         gen_params,
         stateless_default,
         parent_user_node_id,
-        stream_node_id,
         max_steps,
         hydration,
     } = *input;
     let final_node_id = Box::pin(execute_durable_stream_loop(
-        &cleanup.storage,
-        &cleanup.services,
-        &cleanup.events_tx,
-        &cleanup.cancel_flag,
-        &cleanup.thread_id,
-        &cleanup.run_id,
+        &guard.storage,
+        &guard.services,
+        &guard.events_tx,
+        &guard.cancel_flag,
+        &guard.thread_id,
+        &guard.run_id,
         parent_user_node_id,
-        stream_node_id,
+        guard.stream_node_id.clone(),
         &provider,
         &api_key,
         &model,
@@ -685,48 +792,29 @@ async fn run_worker_task(cleanup: Box<RunWorkerCleanup>, input: Box<RunWorkerInp
         hydration,
     ))
     .await;
-    finish_run_worker(*cleanup, final_node_id);
+    (*guard).finish(final_node_id);
 }
 
-#[inline(never)]
-fn finish_run_worker(cleanup: RunWorkerCleanup, final_node_id: (String, bool, bool)) {
-    use std::sync::atomic::Ordering;
-    let RunWorkerCleanup {
-        storage,
-        services,
-        events_tx,
-        power,
-        wakers,
-        cancellations,
-        active_runs,
-        cancel_flag,
-        wake,
-        thread_id,
-        run_id,
-        maintenance_permit,
-        power_lease,
-        done_tx,
-    } = cleanup;
-    lock_or_recover(&services.thread_auto_approvals, "approval_memory").end_run(&run_id);
-    lock_or_recover(&services.unpriced_allowed, "unpriced_allowed").remove(&thread_id);
-    services.host_actions.clear_run(&run_id);
-    remove_if_same_arc(&cancellations, "cancellations", &thread_id, &cancel_flag);
-    remove_if_same_arc(&wakers, "wakers", &thread_id, &wake);
-    active_runs.fetch_sub(1, Ordering::SeqCst);
-    drop(power_lease);
-    let status = power.status();
-    emit(&events_tx, EngineEvent::PowerStatusChanged { status });
-    let (node_id, cancelled, failed) = final_node_id;
-    let fin = EngineEvent::RunFinished {
-        thread_id: thread_id.clone(),
-        node_id,
-        cancelled,
-        failed,
-    };
-    emit_logged(&storage, &events_tx, Some(thread_id), fin);
-    drop(maintenance_permit);
-    // Signal completion only after all cleanup and RunFinished are committed.
-    done_tx.send_replace(true);
+const fn is_terminal_run_status(status: bistre_protocol::RunStatus) -> bool {
+    matches!(
+        status,
+        bistre_protocol::RunStatus::Completed
+            | bistre_protocol::RunStatus::Incomplete
+            | bistre_protocol::RunStatus::Failed
+            | bistre_protocol::RunStatus::Cancelled
+    )
+}
+
+fn remove_if_same_channel(
+    map: &std::sync::Mutex<std::collections::HashMap<String, tokio::sync::watch::Receiver<bool>>>,
+    key: &str,
+    done_tx: &tokio::sync::watch::Sender<bool>,
+) {
+    let done_rx = done_tx.subscribe();
+    let mut guard = lock_or_recover(map, "run_done");
+    if guard.get(key).is_some_and(|cur| cur.same_channel(&done_rx)) {
+        guard.remove(key);
+    }
 }
 
 fn remove_if_same_arc<T>(
@@ -783,99 +871,6 @@ impl Drop for PendingRunRollbackGuard<'_> {
         ) {
             crate::events::warn_err(&tx_err, "failed to roll back unspawned agent_run to Failed");
         }
-    }
-}
-
-/// Unregisters run handles and decrements `active_runs` if handoff to `tasks.spawn` does not finish.
-struct RunHandleRollbackGuard<'a> {
-    engine: &'a InProcessEngine,
-    thread_id: String,
-    done_tx: Option<tokio::sync::watch::Sender<bool>>,
-    cancel_flag: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
-    wake: std::sync::Arc<tokio::sync::Notify>,
-    power_lease: Option<crate::power::PowerRunLease>,
-    armed: bool,
-}
-
-impl<'a> RunHandleRollbackGuard<'a> {
-    fn new(
-        engine: &'a InProcessEngine,
-        thread_id: String,
-        done_tx: tokio::sync::watch::Sender<bool>,
-        cancel_flag: std::sync::Arc<std::sync::atomic::AtomicBool>,
-        wake: std::sync::Arc<tokio::sync::Notify>,
-        power_lease: crate::power::PowerRunLease,
-    ) -> Self {
-        Self {
-            engine,
-            thread_id,
-            done_tx: Some(done_tx),
-            cancel_flag: Some(cancel_flag),
-            wake,
-            power_lease: Some(power_lease),
-            armed: true,
-        }
-    }
-
-    fn disarm(
-        mut self,
-    ) -> (
-        tokio::sync::watch::Sender<bool>,
-        std::sync::Arc<std::sync::atomic::AtomicBool>,
-        crate::power::PowerRunLease,
-    ) {
-        self.armed = false;
-        let done_tx = self
-            .done_tx
-            .take()
-            .unwrap_or_else(|| tokio::sync::watch::channel(false).0);
-        let cancel_flag = self
-            .cancel_flag
-            .take()
-            .unwrap_or_else(|| std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)));
-        let power_lease = self.power_lease.take().unwrap_or_else(|| {
-            self.engine
-                .power
-                .acquire_run_lease("disarm_fallback".to_owned())
-        });
-        (done_tx, cancel_flag, power_lease)
-    }
-}
-
-impl Drop for RunHandleRollbackGuard<'_> {
-    fn drop(&mut self) {
-        if !self.armed {
-            return;
-        }
-        if let Some(flag) = self.cancel_flag.take() {
-            remove_if_same_arc(
-                &self.engine.cancellations,
-                "cancellations",
-                &self.thread_id,
-                &flag,
-            );
-        }
-        remove_if_same_arc(&self.engine.wakers, "wakers", &self.thread_id, &self.wake);
-        if let Some(done_tx) = self.done_tx.take() {
-            let done_rx = done_tx.subscribe();
-            let mut guard = lock_or_recover(&self.engine.run_done, "run_done");
-            if guard
-                .get(&self.thread_id)
-                .is_some_and(|cur| cur.same_channel(&done_rx))
-            {
-                guard.remove(&self.thread_id);
-            }
-            done_tx.send_replace(true);
-        }
-        self.engine
-            .active_runs
-            .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
-        drop(self.power_lease.take());
-        let status = self.engine.power.status();
-        emit(
-            &self.engine.events_tx,
-            EngineEvent::PowerStatusChanged { status },
-        );
     }
 }
 
@@ -1015,14 +1010,14 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
-    async fn run_handle_guard_unregisters_on_drop() -> Result<(), Box<dyn std::error::Error>> {
-        let data = tempfile::tempdir()?;
-        let engine =
-            InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    fn setup_guard_test_run(
+        engine: &InProcessEngine,
+        title: &str,
+        node_id: &str,
+    ) -> Result<(String, String, Box<ActiveRunGuard>), Box<dyn std::error::Error>> {
         let thread = engine.storage.create_thread(
             None,
-            "guard-drop",
+            title,
             bistre_protocol::ThreadMode::Act,
             None,
             None,
@@ -1038,23 +1033,227 @@ mod tests {
                 unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
                 worktree_path: None,
             })?;
-        let wake = std::sync::Arc::new(tokio::sync::Notify::new());
-        let (done_tx, cancel_flag, power_lease) =
-            engine.register_run_handles(&thread.id, &thread.title, run, "node-1", &wake);
+        let run_id = run.id.clone();
+        let permit = engine.try_acquire_maintenance_read("test_guard")?;
+        let guard = engine.acquire_active_run_guard(
+            (&thread.id, &thread.title),
+            run,
+            node_id.to_owned(),
+            permit,
+        )?;
+        Ok((thread.id, run_id, guard))
+    }
+
+    fn has_run_finished_event(
+        rx: &mut broadcast::Receiver<EngineEvent>,
+        thread_id: &str,
+        node_id: &str,
+        cancelled: bool,
+        failed: bool,
+    ) -> bool {
+        let mut matched = false;
+        while let Ok(ev) = rx.try_recv() {
+            if matches!(
+                ev,
+                EngineEvent::RunFinished {
+                    thread_id: ref tid,
+                    node_id: ref nid,
+                    cancelled: c,
+                    failed: f,
+                } if tid == thread_id && nid == node_id && c == cancelled && f == failed
+            ) {
+                matched = true;
+            }
+        }
+        matched
+    }
+
+    #[tokio::test]
+    async fn active_run_guard_unregisters_on_drop() -> Result<(), Box<dyn std::error::Error>> {
+        let data = tempfile::tempdir()?;
+        let engine =
+            InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+        let mut events_rx = engine.subscribe_events();
+        let (thread_id, run_id, guard) = setup_guard_test_run(&engine, "guard-drop", "node-drop")?;
         assert_eq!(
             engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
             1
         );
-        {
-            let _guard = RunHandleRollbackGuard::new(
-                &engine,
-                thread.id.clone(),
-                done_tx,
-                cancel_flag,
-                std::sync::Arc::clone(&wake),
-                power_lease,
-            );
-        }
+        drop(guard);
+
+        assert_eq!(
+            engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+            0
+        );
+        assert!(lock_or_recover(&engine.cancellations, "cancellations").is_empty());
+        assert!(lock_or_recover(&engine.wakers, "wakers").is_empty());
+        assert!(lock_or_recover(&engine.run_done, "run_done").is_empty());
+        assert!(engine.live_worker_threads().is_empty());
+        assert!(has_run_finished_event(
+            &mut events_rx,
+            &thread_id,
+            "node-drop",
+            false,
+            true
+        ));
+        let stored = engine
+            .storage
+            .get_agent_run(&run_id)?
+            .ok_or("missing agent_run row")?;
+        assert_eq!(stored.status, bistre_protocol::RunStatus::Failed);
+        assert_eq!(engine.clean_unused_storage_files().await?, 0);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn active_run_guard_finish_cleans_up() -> Result<(), Box<dyn std::error::Error>> {
+        let data = tempfile::tempdir()?;
+        let engine =
+            InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+        let mut events_rx = engine.subscribe_events();
+        let (thread_id, run_id, guard) = setup_guard_test_run(&engine, "guard-finish", "node-fin")?;
+        (*guard).finish(("node-final".to_owned(), false, false));
+
+        assert_eq!(
+            engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+            0
+        );
+        assert!(lock_or_recover(&engine.cancellations, "cancellations").is_empty());
+        assert!(lock_or_recover(&engine.wakers, "wakers").is_empty());
+        assert!(lock_or_recover(&engine.run_done, "run_done").is_empty());
+        assert!(has_run_finished_event(
+            &mut events_rx,
+            &thread_id,
+            "node-final",
+            false,
+            false
+        ));
+        let stored = engine
+            .storage
+            .get_agent_run(&run_id)?
+            .ok_or("missing agent_run row")?;
+        assert_eq!(stored.status, bistre_protocol::RunStatus::Running);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn active_run_guard_panic_cleans_up() -> Result<(), Box<dyn std::error::Error>> {
+        let data = tempfile::tempdir()?;
+        let engine =
+            InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+        let mut events_rx = engine.subscribe_events();
+        let (thread_id, run_id, guard) =
+            setup_guard_test_run(&engine, "guard-panic", "node-panic")?;
+        let handle = tokio::spawn(async move {
+            let _guard = guard;
+            std::panic::resume_unwind(Box::new("simulated worker panic"));
+        });
+        let join_err = handle.await.err().ok_or("expected panic join error")?;
+        assert!(join_err.is_panic());
+
+        assert_eq!(
+            engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+            0
+        );
+        assert!(lock_or_recover(&engine.cancellations, "cancellations").is_empty());
+        assert!(lock_or_recover(&engine.wakers, "wakers").is_empty());
+        assert!(lock_or_recover(&engine.run_done, "run_done").is_empty());
+        assert!(engine.live_worker_threads().is_empty());
+        assert!(has_run_finished_event(
+            &mut events_rx,
+            &thread_id,
+            "node-panic",
+            false,
+            true
+        ));
+        let stored = engine
+            .storage
+            .get_agent_run(&run_id)?
+            .ok_or("missing agent_run row")?;
+        assert_eq!(stored.status, bistre_protocol::RunStatus::Failed);
+        assert_eq!(engine.clean_unused_storage_files().await?, 0);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn active_run_guard_abort_cleans_up() -> Result<(), Box<dyn std::error::Error>> {
+        let data = tempfile::tempdir()?;
+        let engine =
+            InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+        let mut events_rx = engine.subscribe_events();
+        let (thread_id, run_id, guard) =
+            setup_guard_test_run(&engine, "guard-abort", "node-abort")?;
+        let started = std::sync::Arc::new(tokio::sync::Notify::new());
+        let started_tx = std::sync::Arc::clone(&started);
+        let mut set = tokio::task::JoinSet::new();
+        set.spawn(async move {
+            let _guard = guard;
+            started_tx.notify_one();
+            std::future::pending::<()>().await;
+        });
+        started.notified().await;
+        set.shutdown().await;
+
+        assert_eq!(
+            engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+            0
+        );
+        assert!(lock_or_recover(&engine.cancellations, "cancellations").is_empty());
+        assert!(lock_or_recover(&engine.wakers, "wakers").is_empty());
+        assert!(lock_or_recover(&engine.run_done, "run_done").is_empty());
+        assert!(engine.live_worker_threads().is_empty());
+        assert!(has_run_finished_event(
+            &mut events_rx,
+            &thread_id,
+            "node-abort",
+            false,
+            true
+        ));
+        let stored = engine
+            .storage
+            .get_agent_run(&run_id)?
+            .ok_or("missing agent_run row")?;
+        assert_eq!(stored.status, bistre_protocol::RunStatus::Failed);
+        assert_eq!(engine.clean_unused_storage_files().await?, 0);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn active_run_guard_preserves_newer_run() -> Result<(), Box<dyn std::error::Error>> {
+        let data = tempfile::tempdir()?;
+        let engine =
+            InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+        let (thread_id, _run1_id, guard1) =
+            setup_guard_test_run(&engine, "guard-race", "node-old")?;
+        let run2 = engine
+            .storage
+            .create_agent_run(crate::CreateAgentRunParams {
+                thread_id: thread_id.clone(),
+                parent_run_id: None,
+                root_node_id: None,
+                mode: bistre_protocol::ThreadMode::Act,
+                max_steps: 4,
+                unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
+                worktree_path: None,
+            })?;
+        let permit2 = engine.try_acquire_maintenance_read("test_guard_2")?;
+        let guard2 = engine.acquire_active_run_guard(
+            (&thread_id, "guard-race"),
+            run2,
+            "node-new".to_owned(),
+            permit2,
+        )?;
+        drop(guard1);
+
+        assert_eq!(
+            engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+            1
+        );
+        assert!(lock_or_recover(&engine.cancellations, "cancellations").contains_key(&thread_id));
+        assert!(lock_or_recover(&engine.wakers, "wakers").contains_key(&thread_id));
+        assert!(lock_or_recover(&engine.run_done, "run_done").contains_key(&thread_id));
+
+        (*guard2).finish(("node-new".to_owned(), false, false));
         assert_eq!(
             engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
             0

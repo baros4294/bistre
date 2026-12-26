@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/layout/formatters.dart';
+import '../../../design/layout/label_control_layout.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -100,7 +101,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
     final maxH = (MediaQuery.sizeOf(context).height * 0.72).clamp(240.0, 560.0);
     const div = [SizedBox(height: 8), FolioDivider(), SizedBox(height: 8)];
     Widget row(Widget a, Widget b, {double gap = 8}) =>
-        Row(spacing: gap, children: [a.exp, b]);
+        LabelControlLayout(label: a, control: b, gap: gap, stackGap: 6);
     Widget cap(L10nKey k, {Color? color, bool header = false}) =>
         InkText.caption(tr(k), color: color, isHeader: header);
     return BistreAnchoredPopover(

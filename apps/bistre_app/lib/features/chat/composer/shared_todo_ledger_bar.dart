@@ -1,8 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/motion/disclosure_reveal.dart';
+import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -54,6 +57,14 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar> {
             theme.bgSurface,
           )
         : theme.bgSurface;
+
+    final availHeight = math.max(
+      0.0,
+      MediaQuery.sizeOf(context).height -
+          MediaQuery.viewInsetsOf(context).bottom -
+          MediaQuery.paddingOf(context).vertical,
+    );
+    final listMaxHeight = (availHeight * 0.34).clamp(96.0, 320.0);
 
     return FolioSurface(
       key: const Key('shared_todo_ledger_bar'),
@@ -131,10 +142,18 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar> {
           reduceMotionOverride: widget.reduceMotionOverride,
           child: bistreColumn([
             const FolioDivider(),
-            BistreSpacing.xy(BistreSpacing.s12, 10).pad(
-              bistreColumn([
-                for (final todo in todos) _buildTodoRow(theme, todo),
-              ], spacing: BistreSpacing.s8),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: listMaxHeight),
+              child: ClipRRect(
+                borderRadius: BistreRadius.card,
+                child: ScrollEdgeFade.singleChild(
+                  fadeColor: theme.bgElevated,
+                  padding: BistreSpacing.xy(BistreSpacing.s12, 10),
+                  child: bistreColumn([
+                    for (final todo in todos) _buildTodoRow(theme, todo),
+                  ], spacing: BistreSpacing.s8),
+                ),
+              ),
             ),
           ]),
         ),

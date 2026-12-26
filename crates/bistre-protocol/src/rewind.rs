@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 /// What scope a rewind preview or execution targets.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum RewindTarget {
     /// Rewind all workspace edits at or after `node_id` (and optionally conversation from `node_id`).
@@ -11,6 +11,15 @@ pub enum RewindTarget {
     /// Rewind a single checkpoint and any subsequent agent edits to that file.
     Checkpoint { checkpoint_id: String },
 }
+
+crate::impl_tagged_deserialize!(
+    RewindTarget,
+    tag = "kind",
+    variants = {
+        Turn => "turn" { node_id: String },
+        Checkpoint => "checkpoint" { checkpoint_id: String },
+    }
+);
 
 /// Which state domains a rewind restores.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

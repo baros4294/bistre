@@ -25,6 +25,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -212,12 +213,34 @@ class MainActivityTest {
         activity.onFlutterUiDisplayed()
         activity.lifecycleCoordinator.submitIo(Callable { true })?.get(3, TimeUnit.SECONDS)
 
-        assertEquals("TLS verifier must init once after onFlutterUiDisplayed", 1, tlsInitCalls.get())
-        assertTrue("Vault key must be prewarmed after onFlutterUiDisplayed", wrappedFile.exists())
-        assertEquals("Baseline profile write must defer until post-display idle", 0, profileInstallCalls.get())
-        assertTrue("Stale cache pruning must defer until post-display idle", staleFile.exists())
+        assertEquals(
+            "onFlutterUiDisplayed callback must defer until after Choreographer frame and main-looper post",
+            0,
+            messenger.outgoingCalls.count { (ch, call) ->
+                ch == AndroidHostContract.DESKTOP_HOST_CHANNEL &&
+                    call.method == AndroidHostContract.CALLBACK_FLUTTER_UI_DISPLAYED
+            },
+        )
+        assertEquals(
+            "TLS verifier must stay deferred until firstFrameDrawCompleted",
+            0,
+            tlsInitCalls.get(),
+        )
+        assertEquals(
+            "Baseline profile write must stay deferred until firstFrameDrawCompleted",
+            0,
+            profileInstallCalls.get(),
+        )
+        assertFalse(
+            "Vault key must stay deferred until firstFrameDrawCompleted",
+            wrappedFile.exists(),
+        )
+        assertTrue(
+            "Stale cache pruning must stay deferred until firstFrameDrawCompleted",
+            staleFile.exists(),
+        )
 
-        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(100, TimeUnit.MILLISECONDS)
         activity.lifecycleCoordinator.submitIo(Callable { true })?.get(3, TimeUnit.SECONDS)
 
         assertEquals(
@@ -228,13 +251,64 @@ class MainActivityTest {
                     call.method == AndroidHostContract.CALLBACK_FLUTTER_UI_DISPLAYED
             },
         )
-        assertEquals("Baseline profile write must run once after post-display idle", 1, profileInstallCalls.get())
-        assertFalse("Stale cache must be pruned after post-display idle", staleFile.exists())
+        assertEquals("TLS verifier must init once after firstFrameDrawCompleted", 1, tlsInitCalls.get())
+        assertEquals("Baseline profile write must run once after firstFrameDrawCompleted", 1, profileInstallCalls.get())
+        assertTrue("Vault key must be prewarmed after firstFrameDrawCompleted", wrappedFile.exists())
+        assertFalse("Stale cache must be pruned after firstFrameDrawCompleted", staleFile.exists())
 
         val keyOutcome = messenger.invokeAsync("dev.bistre.app/vault_key", "obtainDataKey")
         assertTrue("Expected prewarmed vault key success, got $keyOutcome", keyOutcome is ChannelOutcome.Success)
         val keyBytes = (keyOutcome as ChannelOutcome.Success).value as ByteArray
         assertEquals(VaultKeyStore.DATA_KEY_LEN, keyBytes.size)
+    }
+
+    @Test
+    fun onDestroyBeforeDeferredPostDisplayCallbackCancelsCleanly() {
+        val tlsInitCalls = AtomicInteger(0)
+        val profileInstallCalls = AtomicInteger(0)
+        MainActivity.tlsVerifierInitHook = {
+            tlsInitCalls.incrementAndGet()
+            true
+        }
+        MainActivity.profileInstallHook = {
+            profileInstallCalls.incrementAndGet()
+        }
+        VaultKeyStore.backendOverride = InMemoryAesKeyBackend()
+        val wrappedFile = File(app.noBackupFilesDir, VaultKeyStore.WRAPPED_FILE)
+
+        val ctrl = Robolectric.buildActivity(MainActivity::class.java).create()
+        controller = ctrl
+        val activity = ctrl.get()
+        val messenger = FakeBinaryMessenger()
+        activity.registerMethodChannels(messenger)
+
+        activity.onFlutterUiDisplayed()
+        assertEquals("TLS verifier must not run synchronously", 0, tlsInitCalls.get())
+        assertFalse("Vault key must not prewarm synchronously", wrappedFile.exists())
+        assertEquals(
+            "onFlutterUiDisplayed callback must not emit synchronously",
+            0,
+            messenger.outgoingCalls.count { (ch, call) ->
+                ch == AndroidHostContract.DESKTOP_HOST_CHANNEL &&
+                    call.method == AndroidHostContract.CALLBACK_FLUTTER_UI_DISPLAYED
+            },
+        )
+
+        ctrl.destroy()
+        controller = null
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(100, TimeUnit.MILLISECONDS)
+
+        assertEquals(
+            "Destroyed activity must not emit onFlutterUiDisplayed callback",
+            0,
+            messenger.outgoingCalls.count { (ch, call) ->
+                ch == AndroidHostContract.DESKTOP_HOST_CHANNEL &&
+                    call.method == AndroidHostContract.CALLBACK_FLUTTER_UI_DISPLAYED
+            },
+        )
+        assertEquals("Destroyed activity must not init TLS verifier", 0, tlsInitCalls.get())
+        assertFalse("Destroyed activity must not prewarm vault key", wrappedFile.exists())
+        assertEquals("Destroyed activity must not write baseline profile", 0, profileInstallCalls.get())
     }
 
     @Test
@@ -271,6 +345,7 @@ class MainActivityTest {
         assertEquals(1, tlsInitCalls.get())
 
         activity.onFlutterUiDisplayed()
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(100, TimeUnit.MILLISECONDS)
         activity.lifecycleCoordinator.submitIo(Callable { true })?.get(3, TimeUnit.SECONDS)
         assertEquals("onFlutterUiDisplayed must not re-init TLS verifier", 1, tlsInitCalls.get())
     }
@@ -474,12 +549,16 @@ class MainActivityTest {
         val metaData = appInfo.metaData
         assertNotNull("Application manifest metadata must be present", metaData)
         assertFalse(
-            "No-op ImpellerLazyShaderInitialization must not be declared in AndroidManifest.xml",
-            metaData!!.containsKey("io.flutter.embedding.android.ImpellerLazyShaderInitialization"),
+            "Deprecated EnableImpeller opt-out must not be declared; keep Impeller enabled",
+            metaData!!.containsKey("io.flutter.embedding.android.EnableImpeller"),
         )
         assertFalse(
-            "EnableImpeller must not be forced off (Skia OpenGL ES regressed Android cold start and PSS)",
-            metaData.containsKey("io.flutter.embedding.android.EnableImpeller"),
+            "No-op ImpellerLazyShaderInitialization must not be declared in AndroidManifest.xml",
+            metaData.containsKey("io.flutter.embedding.android.ImpellerLazyShaderInitialization"),
+        )
+        assertFalse(
+            "MergedPlatformUIThread must not be overridden; keep Flutter's default merged platform/UI thread",
+            metaData.containsKey("io.flutter.embedding.android.MergedPlatformUIThread"),
         )
 
         val initCalls = AtomicInteger(0)
@@ -515,6 +594,30 @@ class MainActivityTest {
             bareActivity.lifecycleCoordinator.channel(AndroidHostContract.DESKTOP_HOST_CHANNEL),
         )
         engine.destroy()
+    }
+
+    @Test
+    fun waitForFirstFrameDisplayedHoldsBootstrapUntilOnFlutterUiDisplayed() {
+        val (activity, messenger) = createActivityWithChannels()
+        val pending = messenger.invokeDeferred(
+            AndroidHostContract.DESKTOP_HOST_CHANNEL,
+            AndroidHostContract.METHOD_WAIT_FOR_FIRST_FRAME_DISPLAYED,
+        )
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertNull(
+            "waitForFirstFrameDisplayed must stay pending until onFlutterUiDisplayed completes Frame 1",
+            pending.get(),
+        )
+
+        activity.onFlutterUiDisplayed()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(ChannelOutcome.Success(true), pending.get())
+
+        val immediate = messenger.invokeSync(
+            AndroidHostContract.DESKTOP_HOST_CHANNEL,
+            AndroidHostContract.METHOD_WAIT_FOR_FIRST_FRAME_DISPLAYED,
+        )
+        assertEquals(true, immediate)
     }
 
     private sealed interface ChannelOutcome {
@@ -573,6 +676,22 @@ class MainActivityTest {
                 ref.set(decodeReply(reply))
             }
             return ref.get() ?: throw AssertionError("Handler for $channel/$method did not reply synchronously")
+        }
+
+        fun invokeDeferred(
+            channel: String,
+            method: String,
+            args: Any? = null,
+        ): AtomicReference<ChannelOutcome> {
+            val handler = handlers[channel]
+                ?: throw AssertionError("No handler registered for channel $channel")
+            val encoded = StandardMethodCodec.INSTANCE.encodeMethodCall(MethodCall(method, args))
+            encoded.rewind()
+            val ref = AtomicReference<ChannelOutcome>()
+            handler.onMessage(encoded) { reply ->
+                ref.set(decodeReply(reply))
+            }
+            return ref
         }
 
         fun invokeAsync(channel: String, method: String, args: Any? = null): ChannelOutcome {

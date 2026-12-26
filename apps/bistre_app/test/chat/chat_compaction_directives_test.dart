@@ -633,40 +633,146 @@ void main() {
     },
   );
 
-  testWidgets('context menu and More actions open regenerate model picker', (
-    t,
-  ) async {
-    final gw = seedMultiProviderTripGateway();
-    await openChatShell(t, gw, (s) async {
-      await t.tapAt(
-        t.getCenter(find.text('Porto.')),
-        buttons: kSecondaryMouseButton,
+  testWidgets(
+    'context menu opens regenerate model picker and More has no duplicate',
+    (t) async {
+      final gw = seedMultiProviderTripGateway();
+      await openChatShell(t, gw, (s) async {
+        await t.tapAt(
+          t.getCenter(find.text('Porto.')),
+          buttons: kSecondaryMouseButton,
+        );
+        await pumpFrames(t, 2);
+        await tapVisible(
+          t,
+          find.text(s.t(L10nKey.chatActionRegenerateWithModel)),
+        );
+        expect(find.byType(ModelPickerPopover), findsOneWidget);
+        await t.tapAt(const Offset(4, 4));
+        await pumpFrames(t, 2);
+        await tapVisible(
+          t,
+          iconButtonByLabel(s.t(L10nKey.chatActionMore)).last,
+        );
+        final pickerBtns = iconButtonByLabel(
+          s.t(L10nKey.chatActionRegenerateWithModel),
+        );
+        expect(pickerBtns, findsOneWidget);
+        await tapVisible(t, pickerBtns);
+        expect(find.byType(ModelPickerPopover), findsOneWidget);
+        await t.tapAt(const Offset(4, 4));
+        await pumpFrames(t, 2);
+        await tapVisible(
+          t,
+          iconButtonByLabel(s.t(L10nKey.chatActionRegenerate)).last,
+        );
+        expect(gw.callsTo('regenerateReply'), hasLength(1));
+        expect(gw.callsTo('regenerateReplyGuided'), isEmpty);
+      });
+    },
+  );
+
+  testWidgets(
+    'BranchFoldBannerCard renders foldedCount and unfolds turns into feed',
+    (t) async {
+      final gw = seedMultiProviderTripGateway();
+      final thread = gw.threads.single;
+      final visibleNodes = gw.nodesOf(thread.id);
+      final foldHead = 'a' * 64;
+      final foldId = 'f' * 64;
+      final oldUser = EngineNode(
+        id: 'u-old-1',
+        threadId: thread.id,
+        role: 'user',
+        content: 'Earlier folded question',
+        createdAtMs: 1,
       );
-      await pumpFrames(t, 2);
-      await tapVisible(
-        t,
-        find.text(s.t(L10nKey.chatActionRegenerateWithModel)),
+      final oldReply = EngineNode(
+        id: 'a-old-1',
+        threadId: thread.id,
+        parentId: oldUser.id,
+        role: 'assistant',
+        content: 'Earlier folded answer',
+        createdAtMs: 2,
       );
-      expect(find.byType(ModelPickerPopover), findsOneWidget);
-      await t.tapAt(const Offset(4, 4));
-      await pumpFrames(t, 2);
-      await tapVisible(t, iconButtonByLabel(s.t(L10nKey.chatActionMore)).last);
-      final pickerBtns = iconButtonByLabel(
-        s.t(L10nKey.chatActionRegenerateWithModel),
-      );
-      expect(pickerBtns, findsNWidgets(2));
-      await tapVisible(t, pickerBtns.last);
-      expect(find.byType(ModelPickerPopover), findsOneWidget);
-      await t.tapAt(const Offset(4, 4));
-      await pumpFrames(t, 2);
-      await tapVisible(
-        t,
-        iconButtonByLabel(s.t(L10nKey.chatActionRegenerate)).last,
-      );
-      expect(gw.callsTo('regenerateReply'), hasLength(1));
-      expect(gw.callsTo('regenerateReplyGuided'), isEmpty);
-    });
-  });
+      gw.on<EngineRenderProjection>('getThreadRenderProjection', (_) {
+        return EngineRenderProjection(
+          threadId: thread.id,
+          rows: <EngineRenderRow>[
+            EngineRenderRow(
+              key: 'row:fold:$foldId',
+              kind: 'branch_fold_banner',
+              nodeId: foldId,
+              role: 'branch_fold',
+              body: 'Earlier trip brainstorming summary.',
+              actions: const <String>['unfold_branch'],
+              branchFold: EngineRenderBranchFold(
+                foldedBranchHead: foldHead,
+                foldedCount: 2,
+                summary: 'Earlier trip brainstorming summary.',
+              ),
+            ),
+            for (final n in visibleNodes)
+              EngineRenderRow(
+                key: 'row:${n.id}',
+                kind: n.role == 'user' ? 'user_message' : 'assistant_turn',
+                nodeId: n.id,
+                role: n.role,
+                body: n.content,
+              ),
+          ],
+          visibleNodeCount: visibleNodes.length,
+          navTurnCount: visibleNodes.length + 1,
+        );
+      });
+      gw.on<EngineUnfoldBranchResult>('unfoldBranch', (call) {
+        final req = call.arg(0)! as EngineUnfoldBranchRequest;
+        return EngineUnfoldBranchResult(
+          threadId: req.threadId,
+          foldedBranchHead: req.foldedBranchHead,
+          foldNodeId: req.foldNodeId,
+          nodes: <EngineNode>[oldUser, oldReply],
+          rows: <EngineRenderRow>[
+            EngineRenderRow(
+              key: 'row:${oldUser.id}',
+              kind: 'user_message',
+              nodeId: oldUser.id,
+              body: oldUser.content,
+            ),
+            EngineRenderRow(
+              key: 'row:${oldReply.id}',
+              kind: 'assistant_turn',
+              nodeId: oldReply.id,
+              role: 'assistant',
+              body: oldReply.content,
+            ),
+          ],
+        );
+      });
+
+      await openChatShell(t, gw, (s) async {
+        final countLabel = s.t(L10nKey.chatBranchFoldCount, const {'count': 2});
+        final unfoldLabel = s.t(L10nKey.chatBranchFoldUnfold);
+        expect(find.text(countLabel), findsOneWidget);
+        expect(
+          find.text('Earlier trip brainstorming summary.'),
+          findsOneWidget,
+        );
+        expect(find.text(unfoldLabel), findsOneWidget);
+
+        await tapVisible(t, find.text(unfoldLabel));
+        final call = gw.callsTo('unfoldBranch').single;
+        final req = call.arg(0)! as EngineUnfoldBranchRequest;
+        expect(
+          (req.threadId, req.foldedBranchHead, req.foldNodeId),
+          (thread.id, foldHead, foldId),
+        );
+        expect(find.text('Earlier folded question'), findsOneWidget);
+        expect(find.text('Earlier folded answer'), findsOneWidget);
+        expect(find.text('Earlier trip brainstorming summary.'), findsNothing);
+      });
+    },
+  );
 
   registerSlashDispatchAndForkTests();
 }

@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use bistre_protocol::{
-    DagNode, NodePayload, NodeRole, RenderProjectionRequest, RenderRowKind, RenderStepKind,
-    ThreadMode,
+    DagNode, DiagnosticKey, NodeId, NodePayload, NodeRole, RenderProjectionRequest, RenderRowKind,
+    RenderStepKind, ThreadMode, UnfoldBranchRequest,
 };
 use serde_json::json;
 
@@ -222,6 +222,202 @@ async fn render_projection_paginates_and_preserves_split_tool_turns()
     assert_eq!(
         page2.rows.first().map(|r| r.kind),
         Some(RenderRowKind::UserMessage)
+    );
+    Ok(())
+}
+
+fn make_dag_msg(
+    thread_id: &str,
+    parents: Vec<NodeId>,
+    role: NodeRole,
+    content: &str,
+    created_at_ms: i64,
+) -> Result<DagNode, Box<dyn std::error::Error>> {
+    Ok(DagNode::new(
+        thread_id.to_owned(),
+        parents,
+        NodePayload::Message {
+            role,
+            content: content.to_owned(),
+            provider_meta_json: None,
+            sub_run_id: None,
+            legacy_node_id: None,
+        },
+        created_at_ms,
+    )?)
+}
+
+#[tokio::test]
+async fn unfold_branch_replays_nested_folds_in_order() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let engine = crate::InProcessEngine::open(dir.path(), None)?;
+    let th = engine
+        .create_thread(
+            None,
+            "Unfold Nested".to_owned(),
+            ThreadMode::Act,
+            None,
+            None,
+        )
+        .await?;
+
+    let m1 = engine
+        .storage
+        .put_dag_node(make_dag_msg(
+            &th.id,
+            Vec::new(),
+            NodeRole::User,
+            "Turn 1",
+            10,
+        )?)?
+        .id;
+    let m2 = engine
+        .storage
+        .put_dag_node(make_dag_msg(
+            &th.id,
+            vec![m1],
+            NodeRole::Assistant,
+            "Reply 1",
+            20,
+        )?)?
+        .id;
+    let inner_fold = engine
+        .storage
+        .put_dag_node(DagNode::new(
+            th.id.clone(),
+            vec![m2],
+            NodePayload::BranchFold {
+                summary: "Inner summary".to_owned(),
+                folded_branch_head: m2,
+                folded_count: 2,
+            },
+            25,
+        )?)?
+        .id;
+    let m3 = engine
+        .storage
+        .put_dag_node(make_dag_msg(
+            &th.id,
+            vec![inner_fold],
+            NodeRole::User,
+            "Turn 2",
+            30,
+        )?)?
+        .id;
+    let m4 = engine
+        .storage
+        .put_dag_node(make_dag_msg(
+            &th.id,
+            vec![m3],
+            NodeRole::Assistant,
+            "Reply 2",
+            40,
+        )?)?
+        .id;
+    let outer_fold = engine
+        .storage
+        .put_dag_node(DagNode::new(
+            th.id.clone(),
+            vec![m4],
+            NodePayload::BranchFold {
+                summary: "Outer summary".to_owned(),
+                folded_branch_head: m4,
+                folded_count: 4,
+            },
+            45,
+        )?)?
+        .id;
+
+    let resp = engine
+        .unfold_branch(UnfoldBranchRequest {
+            thread_id: th.id.clone(),
+            folded_branch_head: m4.to_hex().as_str().to_owned(),
+            fold_node_id: Some(outer_fold.to_hex().as_str().to_owned()),
+            show_thinking_cards: true,
+            show_tool_cards: true,
+        })
+        .await?;
+
+    let contents: Vec<&str> = resp.nodes.iter().map(|n| n.content.as_str()).collect();
+    assert_eq!(contents, vec!["Turn 1", "Reply 1", "Turn 2", "Reply 2"]);
+    let kinds: Vec<RenderRowKind> = resp.rows.iter().map(|r| r.kind).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            RenderRowKind::UserMessage,
+            RenderRowKind::AssistantTurn,
+            RenderRowKind::UserMessage,
+            RenderRowKind::AssistantTurn,
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn unfold_branch_rejects_invalid_and_mismatched_ids() -> Result<(), Box<dyn std::error::Error>>
+{
+    let dir = tempfile::tempdir()?;
+    let engine = crate::InProcessEngine::open(dir.path(), None)?;
+    let th = engine
+        .create_thread(
+            None,
+            "Unfold Errors".to_owned(),
+            ThreadMode::Act,
+            None,
+            None,
+        )
+        .await?;
+
+    let bad_hex = engine
+        .unfold_branch(UnfoldBranchRequest {
+            thread_id: th.id.clone(),
+            folded_branch_head: "not-hex".to_owned(),
+            fold_node_id: None,
+            show_thinking_cards: true,
+            show_tool_cards: true,
+        })
+        .await;
+    assert_eq!(
+        bad_hex.as_ref().err().map(|e| e.key),
+        Some(DiagnosticKey::InvalidInput)
+    );
+
+    let missing_head = engine
+        .unfold_branch(UnfoldBranchRequest {
+            thread_id: th.id.clone(),
+            folded_branch_head: "b".repeat(64),
+            fold_node_id: None,
+            show_thinking_cards: true,
+            show_tool_cards: true,
+        })
+        .await;
+    assert_eq!(
+        missing_head.as_ref().err().map(|e| e.key),
+        Some(DiagnosticKey::StorageNotFound)
+    );
+
+    let m1 = engine
+        .storage
+        .put_dag_node(make_dag_msg(
+            &th.id,
+            Vec::new(),
+            NodeRole::User,
+            "Only",
+            10,
+        )?)?
+        .id;
+    let mismatch = engine
+        .unfold_branch(UnfoldBranchRequest {
+            thread_id: th.id.clone(),
+            folded_branch_head: m1.to_hex().as_str().to_owned(),
+            fold_node_id: Some(m1.to_hex().as_str().to_owned()),
+            show_thinking_cards: true,
+            show_tool_cards: true,
+        })
+        .await;
+    assert_eq!(
+        mismatch.as_ref().err().map(|e| e.key),
+        Some(DiagnosticKey::InvalidInput)
     );
     Ok(())
 }
