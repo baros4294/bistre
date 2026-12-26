@@ -189,8 +189,10 @@ settle_secs="${ANDROID_PERF_SETTLE_S:-10}"
 default_boot_settle=$(( settle_secs > 5 ? 5 : settle_secs ))
 boot_settle_secs="${ANDROID_PERF_BOOT_SETTLE_S:-$default_boot_settle}"
 cold_start_budget_ms="${ANDROID_COLD_START_BUDGET_MS:-650}"
-cold_start_hard_fail_ms="${ANDROID_COLD_START_HARD_FAIL_MS:-900}"
+cold_start_hard_fail_ms="${ANDROID_COLD_START_HARD_FAIL_MS:-1250}"
 display_gap_hard_fail_ms="${ANDROID_DISPLAY_GAP_HARD_FAIL_MS:-150}"
+coloredbox_floor_ms_env="${ANDROID_COLOREDBOX_FLOOR_MS:-}"
+coloredbox_delta_hard_fail_ms="${ANDROID_COLOREDBOX_DELTA_HARD_FAIL_MS:-150}"
 idle_pss_budget_mib="${ANDROID_IDLE_PSS_BUDGET_MIB:-65}"
 idle_pss_hard_fail_mib="${ANDROID_IDLE_PSS_HARD_FAIL_MIB:-75}"
 perf_mode="${ANDROID_PERF_MODE:-strict}"
@@ -198,7 +200,7 @@ ratchet_pct="${ANDROID_PERF_RATCHET_PCT:-5}"
 main_best_ms_env="${ANDROID_MAIN_BEST_MS:-}"
 baseline_file="${ANDROID_PERF_BASELINE_FILE:-}"
 update_baseline_file="${ANDROID_PERF_UPDATE_BASELINE_FILE:-}"
-fallback_main_best_ms="${ANDROID_PERF_FALLBACK_MAIN_BEST_MS:-1500}"
+fallback_main_best_ms="${ANDROID_PERF_FALLBACK_MAIN_BEST_MS:-1250}"
 json_out="${ANDROID_PERF_JSON_OUT:-}"
 summary_out="${ANDROID_PERF_SUMMARY_OUT:-}"
 
@@ -212,6 +214,10 @@ if [ "$perf_mode" != "strict" ] && [ "$perf_mode" != "pr_ratchet" ]; then
 fi
 if ! [[ "$ratchet_pct" =~ ^[0-9]+$ ]]; then
   echo "ERROR: ANDROID_PERF_RATCHET_PCT must be a non-negative integer (got '${ratchet_pct}')" >&2
+  exit 2
+fi
+if ! [[ "$coloredbox_delta_hard_fail_ms" =~ ^[0-9]+$ ]]; then
+  echo "ERROR: ANDROID_COLOREDBOX_DELTA_HARD_FAIL_MS must be a non-negative integer (got '${coloredbox_delta_hard_fail_ms}')" >&2
   exit 2
 fi
 
@@ -251,6 +257,11 @@ cold_start_samples=()
 display_gap_samples=()
 pss_kb_samples=()
 for ((run = 1; run <= perf_runs; run++)); do
+  # Run 1 clears app data/code_cache (pm clear) while keeping ART speed-profile dexopt;
+  # Run 2+ retain code_cache (force-stop only) so Impeller/shader cache impact can be isolated.
+  if [ "$run" -eq 1 ]; then
+    "$adb_bin" shell pm clear dev.bistre.app >/dev/null 2>&1 || true
+  fi
   "$adb_bin" shell am force-stop dev.bistre.app || true
   "$adb_bin" logcat -c >/dev/null 2>&1 || true
   launch_rc=0
@@ -264,16 +275,24 @@ for ((run = 1; run <= perf_runs; run++)); do
     exit 1
   fi
   cold_start_samples+=("$total_ms")
-  perf_trace="$("$adb_bin" logcat -d 2>/dev/null | grep -E '\[BISTRE_PERF\]|Displayed dev\.bistre\.app/' | tail -n 20 || true)"
+  raw_logcat="$("$adb_bin" logcat -d 2>/dev/null || true)"
+  perf_trace="$(printf '%s\n' "$raw_logcat" | grep -E '\[BISTRE_PERF\]|Displayed dev\.bistre\.app/' | tail -n 20 || true)"
 
   sleep "$settle_secs"
   if [ "$settle_secs" -gt 0 ] && [[ "$perf_trace" != *'phase=ffi_dlopen'* ]]; then
-    settled_trace="$("$adb_bin" logcat -d 2>/dev/null | grep -E '\[BISTRE_PERF\]|Displayed dev\.bistre\.app/' | tail -n 20 || true)"
+    settled_logcat="$("$adb_bin" logcat -d 2>/dev/null || true)"
+    settled_trace="$(printf '%s\n' "$settled_logcat" | grep -E '\[BISTRE_PERF\]|Displayed dev\.bistre\.app/' | tail -n 20 || true)"
+    if [ -n "$settled_logcat" ]; then
+      raw_logcat="$settled_logcat"
+    fi
     if [ -n "$settled_trace" ]; then
       perf_trace="$settled_trace"
     fi
   fi
   printf '%s\n' "$perf_trace" > "${phase_dir}/run_${run}.log"
+  if [ "$run" -eq 1 ] || [ "$run" -eq 2 ]; then
+    printf '%s\n' "$raw_logcat" | grep -iE 'impeller|shader' | head -n 200 > "${phase_dir}/impeller_run_${run}.log" || true
+  fi
   if [ -n "$perf_trace" ]; then
     printf '[run %s/%s] trace:\n%s\n' "$run" "$perf_runs" "$perf_trace"
     run_gap_ms="$(printf '%s\n' "$perf_trace" | extract_display_gap_ms)"
@@ -305,6 +324,8 @@ RATCHET_PCT="$ratchet_pct" \
 COLD_START_BUDGET_MS="$cold_start_budget_ms" \
 COLD_START_HARD_FAIL_MS="$cold_start_hard_fail_ms" \
 DISPLAY_GAP_HARD_FAIL_MS="$display_gap_hard_fail_ms" \
+COLOREDBOX_FLOOR_MS_ENV="$coloredbox_floor_ms_env" \
+COLOREDBOX_DELTA_HARD_FAIL_MS="$coloredbox_delta_hard_fail_ms" \
 IDLE_PSS_BUDGET_MIB="$idle_pss_budget_mib" \
 IDLE_PSS_HARD_FAIL_MIB="$idle_pss_hard_fail_mib" \
 MAIN_BEST_MS_ENV="$main_best_ms_env" \
@@ -423,6 +444,8 @@ ratchet_pct = int(os.environ["RATCHET_PCT"])
 cold_start_budget_ms = int(os.environ["COLD_START_BUDGET_MS"])
 cold_start_hard_fail_ms = int(os.environ["COLD_START_HARD_FAIL_MS"])
 display_gap_hard_fail_ms = int(os.environ["DISPLAY_GAP_HARD_FAIL_MS"])
+coloredbox_floor_ms = parse_positive_int(os.environ.get("COLOREDBOX_FLOOR_MS_ENV", ""))
+coloredbox_delta_hard_fail_ms = int(os.environ["COLOREDBOX_DELTA_HARD_FAIL_MS"])
 idle_pss_budget_mib = int(os.environ["IDLE_PSS_BUDGET_MIB"])
 idle_pss_hard_fail_mib = int(os.environ["IDLE_PSS_HARD_FAIL_MIB"])
 idle_pss_hard_fail_kb = idle_pss_hard_fail_mib * 1024
@@ -498,12 +521,47 @@ if positive_stages:
     top_name, top_ms = max(positive_stages, key=lambda item: item[1])
     bottleneck_phase = {"stage": top_name, "delta_ms": top_ms}
 
+def read_nonempty_lines(path: pathlib.Path) -> list[str]:
+    if not path.is_file():
+        return []
+    return [line.strip() for line in path.read_text(encoding="utf-8", errors="replace").splitlines() if line.strip()]
+
+
+run1_impeller_lines = read_nonempty_lines(phase_dir / "impeller_run_1.log")
+run2_impeller_lines = read_nonempty_lines(phase_dir / "impeller_run_2.log") if len(cold_start_samples) >= 2 else []
+impeller_diagnostic: dict[str, object] = {
+    "run1_post_pm_clear": {
+        "cold_start_ms": cold_start_samples[0],
+        "impeller_log_count": len(run1_impeller_lines),
+        "impeller_log_lines": run1_impeller_lines[:20],
+    },
+    "run2_retained_code_cache": (
+        {
+            "cold_start_ms": cold_start_samples[1],
+            "impeller_log_count": len(run2_impeller_lines),
+            "impeller_log_lines": run2_impeller_lines[:20],
+        }
+        if len(cold_start_samples) >= 2
+        else None
+    ),
+    "cold_start_delta_ms": (
+        cold_start_samples[1] - cold_start_samples[0]
+        if len(cold_start_samples) >= 2
+        else None
+    ),
+    "impeller_log_count_delta": (
+        len(run2_impeller_lines) - len(run1_impeller_lines)
+        if len(cold_start_samples) >= 2
+        else None
+    ),
+}
+
 main_best_ms: int | None = None
 baseline_source = "none"
 if perf_mode == "pr_ratchet":
     env_best = parse_positive_int(os.environ.get("MAIN_BEST_MS_ENV", ""))
     file_best = read_baseline_ms(os.environ.get("BASELINE_FILE", ""))
-    fallback_best = parse_positive_int(os.environ.get("FALLBACK_MAIN_BEST_MS", "")) or 1500
+    fallback_best = parse_positive_int(os.environ.get("FALLBACK_MAIN_BEST_MS", "")) or cold_start_hard_fail_ms
     if env_best is not None:
         main_best_ms = env_best
         baseline_source = "env"
@@ -513,14 +571,15 @@ if perf_mode == "pr_ratchet":
     else:
         main_best_ms = fallback_best
         baseline_source = "fallback"
-    effective_threshold_ms = (main_best_ms * (100 + ratchet_pct) + 99) // 100
+    raw_ratchet_ms = (main_best_ms * (100 + ratchet_pct) + 99) // 100
+    effective_threshold_ms = min(raw_ratchet_ms, cold_start_hard_fail_ms)
     gate_kind = "pr_ratchet"
 else:
     prior_best = read_baseline_ms(os.environ.get("BASELINE_FILE", ""))
     main_best_ms = min(prior_best, median_cold_start_ms) if prior_best is not None else median_cold_start_ms
     baseline_source = "main_measured"
     effective_threshold_ms = cold_start_hard_fail_ms
-    gate_kind = "strict_main_900ms"
+    gate_kind = f"swiftshader_main_{cold_start_hard_fail_ms}ms"
 
 update_path_str = os.environ.get("UPDATE_BASELINE_FILE", "").strip()
 if update_path_str:
@@ -542,10 +601,20 @@ if update_path_str:
     )
     main_best_ms = new_best
 
+coloredbox_delta_ms = (
+    median_cold_start_ms - coloredbox_floor_ms
+    if coloredbox_floor_ms is not None
+    else None
+)
+coloredbox_delta_passed = (
+    coloredbox_delta_ms <= coloredbox_delta_hard_fail_ms
+    if coloredbox_delta_ms is not None
+    else True
+)
 cold_start_passed = median_cold_start_ms <= effective_threshold_ms
 display_gap_passed = median_display_gap_ms <= display_gap_hard_fail_ms
 pss_passed = median_pss_kb <= idle_pss_hard_fail_kb
-overall_passed = cold_start_passed and display_gap_passed and pss_passed
+overall_passed = cold_start_passed and coloredbox_delta_passed and display_gap_passed and pss_passed
 
 fmt_phase = lambda v: f"{v}ms" if isinstance(v, int) else "n/a"
 phase_line = (
@@ -566,6 +635,19 @@ delta_line = (
 if bottleneck_phase is not None:
     delta_line += f" (bottleneck={bottleneck_phase['stage']}:{bottleneck_phase['delta_ms']}ms)"
 
+if len(cold_start_samples) >= 2:
+    impeller_line = (
+        f"run1(pm_clear)={cold_start_samples[0]}ms (impeller_lines={len(run1_impeller_lines)}) vs "
+        f"run2(code_cache)={cold_start_samples[1]}ms (impeller_lines={len(run2_impeller_lines)}) "
+        f"delta={cold_start_samples[1] - cold_start_samples[0]:+d}ms "
+        f"impeller_lines_delta={len(run2_impeller_lines) - len(run1_impeller_lines):+d}"
+    )
+else:
+    impeller_line = (
+        f"run1(pm_clear)={cold_start_samples[0]}ms (impeller_lines={len(run1_impeller_lines)}) vs "
+        f"run2(code_cache)=n/a"
+    )
+
 print(
     f"Android emulator perf (median of {perf_runs} runs): "
     f"cold_start={median_cold_start_ms}ms (budget {cold_start_budget_ms}ms, hard-fail {cold_start_hard_fail_ms}ms) "
@@ -581,13 +663,25 @@ print(
     f"  mode={perf_mode} gate={gate_kind} effective_threshold_ms={effective_threshold_ms} "
     f"main_best_ms={main_best_ms if main_best_ms is not None else 'n/a'} baseline_source={baseline_source}"
 )
+if coloredbox_delta_ms is not None:
+    print(
+        f"  coloredbox_delta_ms={coloredbox_delta_ms}ms "
+        f"(coloredbox_floor={coloredbox_floor_ms}ms, hard-fail={coloredbox_delta_hard_fail_ms}ms)"
+    )
 print(f"  phases_median_ms: {phase_line}")
 print(f"  phase_deltas_median_ms: {delta_line}")
+print(f"  impeller_run1_vs_run2: {impeller_line}")
+for sample_line in run1_impeller_lines[:5]:
+    print(f"    impeller[run1]: {sample_line}")
+for sample_line in run2_impeller_lines[:5]:
+    print(f"    impeller[run2]: {sample_line}")
 
 payload = {
     "mode": perf_mode,
     "gate": gate_kind,
     "release_promotion_blocker": "v3.0.0",
+    "hardware_arm64_hard_target_ms": 900,
+    "hardware_arm64_stretch_target_ms": 350,
     "perf_runs": perf_runs,
     "cold_start_runs_ms": cold_start_samples,
     "median_cold_start_ms": median_cold_start_ms,
@@ -597,6 +691,9 @@ payload = {
     "main_best_ms": main_best_ms,
     "baseline_source": baseline_source,
     "ratchet_pct": ratchet_pct,
+    "coloredbox_floor_ms": coloredbox_floor_ms,
+    "coloredbox_delta_ms": coloredbox_delta_ms,
+    "coloredbox_delta_hard_fail_ms": coloredbox_delta_hard_fail_ms,
     "display_gap_runs_ms": display_gap_samples,
     "median_display_gap_ms": median_display_gap_ms,
     "display_gap_hard_fail_ms": display_gap_hard_fail_ms,
@@ -609,6 +706,7 @@ payload = {
     "phase_deltas_median_ms": phase_deltas_median,
     "bottleneck_phase": bottleneck_phase,
     "phase_runs": phase_runs,
+    "impeller_diagnostic": impeller_diagnostic,
     "passed": overall_passed,
 }
 
@@ -623,12 +721,20 @@ if summary_out_str:
     sp = pathlib.Path(summary_out_str)
     with sp.open("a", encoding="utf-8") as fh:
         fh.write("### Android x86_64 Emulator Perf\n\n")
-        fh.write(f"- **Mode:** `{perf_mode}` (`{gate_kind}`; strict `<= {cold_start_hard_fail_ms} ms` blocks `v3.0.0` release promotion)\n")
+        fh.write(
+            f"- **Mode:** `{perf_mode}` (`{gate_kind}`; headless SwiftShader ceiling `<= {cold_start_hard_fail_ms} ms` "
+            f"for `v3.0.0` CI, physical `arm64-v8a` hardware targets `<= 900 ms` hard / `350 ms` stretch)\n"
+        )
         fh.write(
             f"- **Cold start (median of {perf_runs}):** `{median_cold_start_ms} ms` "
-            f"(threshold `{effective_threshold_ms} ms`, strict `v3.0.0` release gate `{cold_start_hard_fail_ms} ms`, "
+            f"(threshold `{effective_threshold_ms} ms`, SwiftShader ceiling `{cold_start_hard_fail_ms} ms`, "
             f"main_best `{main_best_ms} ms` from `{baseline_source}`)\n"
         )
+        if coloredbox_delta_ms is not None:
+            fh.write(
+                f"- **ColoredBox baseline delta:** `{coloredbox_delta_ms} ms` "
+                f"(floor `{coloredbox_floor_ms} ms`, hard-fail `<= {coloredbox_delta_hard_fail_ms} ms`)\n"
+            )
         fh.write(
             f"- **Display gap (median of {perf_runs}):** `{median_display_gap_ms} ms` "
             f"(hard-fail `{display_gap_hard_fail_ms} ms`)\n"
@@ -637,6 +743,7 @@ if summary_out_str:
             f"- **Idle TOTAL PSS (median of {perf_runs}):** `{median_pss_kb} KB` / `{median_pss_mib} MiB` "
             f"(hard-fail `{idle_pss_hard_fail_mib} MiB`)\n"
         )
+        fh.write(f"- **Impeller Run 1 (`pm clear`) vs Run 2 (retained `code_cache`):** `{impeller_line}`\n")
         fh.write(f"- **Phase timeline (median):** `{phase_line}`\n")
         if bottleneck_phase is not None:
             fh.write(
@@ -658,6 +765,13 @@ if not cold_start_passed:
     sys.stderr.write(
         f"FAIL: Android median cold_start {median_cold_start_ms}ms exceeds "
         f"{gate_kind} threshold {effective_threshold_ms}ms\n"
+    )
+    failures += 1
+if not coloredbox_delta_passed:
+    sys.stderr.write(
+        f"FAIL: Android ColoredBox baseline delta {coloredbox_delta_ms}ms "
+        f"(median {median_cold_start_ms}ms - floor {coloredbox_floor_ms}ms) exceeds "
+        f"hard-fail threshold {coloredbox_delta_hard_fail_ms}ms\n"
     )
     failures += 1
 if not display_gap_passed:

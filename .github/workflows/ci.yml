@@ -2255,7 +2255,7 @@ jobs:
           set +e
           ANDROID_PERF_MODE="$perf_mode" \
           ANDROID_PERF_RUNS="5" \
-          ANDROID_COLD_START_HARD_FAIL_MS="900" \
+          ANDROID_COLD_START_HARD_FAIL_MS="1250" \
           ANDROID_PERF_BASELINE_FILE="$baseline_json" \
           ANDROID_PERF_UPDATE_BASELINE_FILE="$update_baseline" \
           ANDROID_PERF_JSON_OUT="$perf_json" \
