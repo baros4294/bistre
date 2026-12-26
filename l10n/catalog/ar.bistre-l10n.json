@@ -6794,13 +6794,6 @@
       "max_chars": 72,
       "placeholders": {}
     },
-    "settings.appearance.layout": {
-      "message": "تخطيط المحادثة",
-      "context": "Setting row label for Document vs Bubbles",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {}
-    },
     "settings.appearance.layout_section": {
       "message": "تخطيط المحادثة",
       "context": "Section heading in Appearance settings for message style, density, code wrapping, and motion",
@@ -9369,20 +9362,6 @@
       "context": "Chat header and overflow menu action to search messages in the conversation",
       "tone": "concise_action",
       "max_chars": 32,
-      "placeholders": {}
-    },
-    "shell.layout.bubbles": {
-      "message": "فقاعات",
-      "context": "Chat bubble message layout option",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "shell.layout.folio": {
-      "message": "مستند",
-      "context": "Clean document-style reading layout option",
-      "tone": "concise_action",
-      "max_chars": 24,
       "placeholders": {}
     },
     "shell.model_on_provider": {

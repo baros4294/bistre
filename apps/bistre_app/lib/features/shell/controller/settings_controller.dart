@@ -638,12 +638,6 @@ class SettingsController {
     setSettingsTab(tab);
   }
 
-  void openAssistantEditor([String? assistantId]) {
-    _cat.editingAssistantId = assistantId;
-    _prefs.openAssistantEditor();
-    _folio.notify(StoreMask.catalog | StoreMask.prefs);
-  }
-
   void closeSettings() {
     if (!_prefs.settingsOpen) return;
     _prefs.settingsOpen = false;
@@ -781,7 +775,6 @@ class SettingsController {
     for (final (open, dismiss) in <(bool, VoidCallback)>[
       (_med.previewingAttachment != null, _folio.closeAttachmentPreview),
       (_med.inspectingTurnNode != null, _folio.closeTurnDetails),
-      (_prefs.assistantEditorOpen, _folio.dismissAssistantEditor),
       (_prefs.pinnedPanelOpen, closePinnedPanel),
       (_prefs.rewindMenuOpen, closeRewindMenu),
       (_prefs.sessionTreeOpen, closeSessionTree),
@@ -942,8 +935,6 @@ extension SettingsControllerFacade on FolioController {
       settingsController.pendingSettingsSectionKey;
   void clearPendingSettingsSectionKey() =>
       settingsController.clearPendingSettingsSectionKey();
-  void openAssistantEditor([String? assistantId]) =>
-      settingsController.openAssistantEditor(assistantId);
   void setSettingsTab(SettingsTab tab) =>
       settingsController.setSettingsTab(tab);
   void togglePinnedPanel() => settingsController.togglePinnedPanel();

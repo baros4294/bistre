@@ -45,7 +45,7 @@ const List<(SettingsTab, L10nKey, BistreUiIcon)> kSettingsTabs =
     ];
 
 /// Full-window Studio Atelier Settings Workspace replacing the cramped modal popup.
-/// Provides generous breathing room for Providers, Assistants, Appearance/Fonts,
+/// Provides generous breathing room for Providers, Appearance/Fonts,
 /// Safety & Unlimited Budget, Updates & Local Storage, Language, and Custom Shortcuts.
 ///
 /// At 720 px and wider the page list sits beside the page. Narrower windows (phones, large

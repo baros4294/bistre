@@ -19,23 +19,23 @@ const EngineSettingSectionSpec _kSyntheticSection = EngineSettingSectionSpec(
   titleKey: 'settings.profile_section',
   rows: [
     EngineSettingRowSpec(
-      id: 'layout_mode',
+      id: 'code_wrap_mode',
       anchorKey: 'test.segmented',
       tab: 'general',
       sectionId: 'test.synthetic',
-      labelKey: 'settings.appearance.layout',
+      labelKey: 'settings.appearance.code_wrap',
       platform: 'all',
       control: EngineSettingControlSpec(
         kind: 'segmented_choice',
-        textValue: 'open_folio',
+        textValue: 'auto',
         choices: [
           EngineSettingChoice(
-            value: 'open_folio',
-            labelKey: 'shell.layout.folio',
+            value: 'auto',
+            labelKey: 'settings.appearance.code_wrap_auto',
           ),
           EngineSettingChoice(
-            value: 'bubbles',
-            labelKey: 'shell.layout.bubbles',
+            value: 'on',
+            labelKey: 'settings.appearance.code_wrap_on',
           ),
         ],
         presentation: 'segmented',
@@ -117,9 +117,9 @@ void main() {
       await tester.pumpAndSettle(const Duration(milliseconds: 200));
       expect(actions, ['reset_all']);
 
-      await tester.tap(find.text(l10n.t(L10nKey.shellLayoutBubbles)));
+      await tester.tap(find.text(l10n.t(L10nKey.settingsAppearanceCodeWrapOn)));
       await tester.pumpAndSettle(const Duration(milliseconds: 200));
-      expect(ctrl.settings.layoutMode, 'bubbles');
+      expect(ctrl.settings.codeWrapMode, 'on');
       expect(tester.takeException(), isNull);
     },
   );
