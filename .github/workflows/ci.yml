@@ -1512,6 +1512,7 @@ jobs:
         if: steps.desktop-rust-bin-cache.outputs.cache-hit != 'true' || (runner.os == 'Linux' && steps.bistre-tool-bin-cache.outputs.cache-hit != 'true') || (runner.os == 'Windows' && steps.bistre-tool-win-bin-cache.outputs.cache-hit != 'true')
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
+          components: rust-src
           cache-shared-key: rust-desktop-release-v1-${{ matrix.os }} # shared read-only with release.yml on Windows (identical release-daemon/release-ffi flags)
           cache-workspace-crates: "false"
           cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
@@ -1556,9 +1557,13 @@ jobs:
               echo "Using cached release daemon and FFI binaries."
             else
               if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+                RUSTC_BOOTSTRAP=1 \
+                CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
                 CFLAGS="-Oz -fno-unwind-tables -fno-asynchronous-unwind-tables ${CFLAGS:-}" \
                 RUSTFLAGS="${RUSTFLAGS} -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs -C link-arg=-Wl,-O2" \
-                  cargo build --locked --profile release-daemon -p bistre-daemon
+                  cargo build --locked --profile release-daemon --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -p bistre-daemon
+                mkdir -p target/release-daemon
+                cp -f target/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon target/release-daemon/bistre-daemon
                 objcopy -R .eh_frame -R .gcc_except_table target/release-daemon/bistre-daemon
               else
                 CFLAGS="/O1 /Gy /Gw ${CFLAGS:-}" \
@@ -1892,7 +1897,7 @@ jobs:
       - name: Setup Rust toolchain and Android arm64 cache
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
-          components: clippy
+          components: clippy,rust-src
           target: aarch64-linux-android
           cache-shared-key: android-arm64-v3
           cache-workspace-crates: "false"
@@ -2191,6 +2196,7 @@ jobs:
       - name: Setup Rust toolchain and Android x86_64 cache
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
+          components: rust-src
           target: x86_64-linux-android
           cache-shared-key: android-x64-v1
           cache-workspace-crates: "false"

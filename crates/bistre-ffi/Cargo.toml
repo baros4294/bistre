@@ -15,8 +15,8 @@ workspace = true
 
 [features]
 default = []
-in-process-engine = ["dep:bistre-core", "tokio/rt-multi-thread"]
-desktop-in-process = ["in-process-engine", "bistre-core/desktop-ipc", "bistre-core/desktop-host"]
+in-process-engine = ["dep:bistre-core"]
+desktop-in-process = ["in-process-engine", "bistre-core/desktop-ipc", "bistre-core/desktop-host", "tokio/rt-multi-thread"]
 
 [dependencies]
 bistre-core = { workspace = true, optional = true, default-features = false }

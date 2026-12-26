@@ -190,10 +190,9 @@ impl InProcessEngine {
     fn quiesce_workers_for_suspend_sync(&self) {
         let threads = self.suspendable_live_threads();
         let waiters = self.signal_suspend_workers(&threads);
-        if waiters.is_empty() {
-            return;
-        }
-        if let Ok(handle) = tokio::runtime::Handle::try_current()
+        #[cfg(feature = "desktop-host")]
+        if !waiters.is_empty()
+            && let Ok(handle) = tokio::runtime::Handle::try_current()
             && handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread
         {
             tokio::task::block_in_place(|| {
@@ -213,6 +212,8 @@ impl InProcessEngine {
                 });
             });
         }
+        #[cfg(not(feature = "desktop-host"))]
+        drop(waiters);
     }
 
     fn finish_power_reconcile(&self, actions: &[agent::RecoveryAction]) -> u32 {
