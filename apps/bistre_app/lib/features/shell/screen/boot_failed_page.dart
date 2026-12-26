@@ -117,45 +117,68 @@ class _BootFailedPageState extends State<BootFailedPage> {
 
     return ColoredBox(
       color: theme.bgCanvas,
-      child: const EdgeInsetsDirectional.all(BistreSpacing.s24)
-          .pad(
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Semantics(
-                  liveRegion: true,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: BistreSpacing.s8,
-                    children: [
-                      InkText.title(
-                        l10n.t(L10nKey.bootFailed),
-                        textAlign: TextAlign.center,
+      child: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) => SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: constraints.hasBoundedHeight
+                    ? constraints.maxHeight
+                    : 0,
+              ),
+              child: Center(
+                child: const EdgeInsetsDirectional.all(BistreSpacing.s24)
+                    .pad(
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Semantics(
+                            liveRegion: true,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              spacing: BistreSpacing.s8,
+                              children: [
+                                InkText.title(
+                                  l10n.t(L10nKey.bootFailed),
+                                  textAlign: TextAlign.center,
+                                ),
+                                if (detail != null) cap(detail),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: BistreSpacing.s16),
+                          _buildActions(l10n, dataDir),
+                          const SizedBox(height: BistreSpacing.s16),
+                          cap(
+                            l10n.t(L10nKey.bootSupportHint),
+                            theme.inkSecondary,
+                          ),
+                          const SizedBox(height: 4),
+                          BistreInteractive(
+                            link: true,
+                            semanticsLabel: l10n.t(L10nKey.bootSupportLink),
+                            onTap: () => unawaited(
+                              BistreDesktopHost.openWebLink(
+                                BootFailedPage.supportUrl,
+                              ),
+                            ),
+                            builder: (_, _, _) =>
+                                const EdgeInsetsDirectional.all(4).pad(
+                                  cap(
+                                    l10n.t(L10nKey.bootSupportLink),
+                                    theme.accentBrass,
+                                  ),
+                                ),
+                          ),
+                        ],
                       ),
-                      if (detail != null) cap(detail),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: BistreSpacing.s16),
-                _buildActions(l10n, dataDir),
-                const SizedBox(height: BistreSpacing.s16),
-                cap(l10n.t(L10nKey.bootSupportHint), theme.inkSecondary),
-                const SizedBox(height: 4),
-                BistreInteractive(
-                  link: true,
-                  semanticsLabel: l10n.t(L10nKey.bootSupportLink),
-                  onTap: () => unawaited(
-                    BistreDesktopHost.openWebLink(BootFailedPage.supportUrl),
-                  ),
-                  builder: (_, _, _) => const EdgeInsetsDirectional.all(4).pad(
-                    cap(l10n.t(L10nKey.bootSupportLink), theme.accentBrass),
-                  ),
-                ),
-              ],
+                    )
+                    .constrain(maxWidth: 460),
+              ),
             ),
-          )
-          .constrain(maxWidth: 460)
-          .centered,
+          ),
+        ),
+      ),
     );
   }
 }
