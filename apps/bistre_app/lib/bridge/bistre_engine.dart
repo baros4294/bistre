@@ -77,22 +77,23 @@ class FrbBistreEngineGateway
 
   @override
   Future<EngineHealth> init(String dataDir) async {
-    Future<AndroidVaultKeyResult>? preloadedKey;
+    AndroidVaultKeyResult? preloadedKey;
     if (!_libInitialized) {
-      preloadedKey = obtainAndroidVaultKey();
+      preloadedKey = await obtainAndroidVaultKey();
       try {
         ffi_api.BistreNativeBridge.ensureInitialized(libraryPath: _libraryPath);
       } catch (_) {
-        unawaited(
-          preloadedKey.then((r) {
-            if (r is AndroidVaultKeyReady) wipeVaultKeyBytes(r.bytes);
-          }, onError: (Object _) {}),
-        );
+        if (preloadedKey is AndroidVaultKeyReady) {
+          wipeVaultKeyBytes(preloadedKey.bytes);
+        }
         rethrow;
       }
       _libInitialized = true;
     }
-    return initRuntimeWithVaultKey(dataDir, preloadedKey: preloadedKey);
+    return initRuntimeWithVaultKey(
+      dataDir,
+      preloadedKey: preloadedKey == null ? null : Future.value(preloadedKey),
+    );
   }
 
   @override
