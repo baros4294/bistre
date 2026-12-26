@@ -281,23 +281,24 @@ pub(super) fn is_rpc_answer(err: &BistreError) -> bool {
 }
 
 pub(super) fn is_expired_session_error(err: &BistreError) -> bool {
-    err.detail_code
-        .as_deref()
-        .is_some_and(text_signals_expired_session)
+    err.detail_code.as_deref().is_some_and(|detail| {
+        detail == "mcp_session_expired" || text_signals_expired_session(detail)
+    })
 }
 
 pub(super) fn is_transient_or_single_call_error(err: &BistreError) -> bool {
-    matches!(
-        err.detail_code.as_deref(),
-        Some(
-            "mcp_timeout"
-                | "mcp_sse_timeout"
-                | "mcp_cancelled"
-                | "mcp_read"
-                | "mcp_sse_read"
-                | "mcp_sse_empty"
+    !is_expired_session_error(err)
+        && matches!(
+            err.detail_code.as_deref(),
+            Some(
+                "mcp_timeout"
+                    | "mcp_sse_timeout"
+                    | "mcp_cancelled"
+                    | "mcp_read"
+                    | "mcp_sse_read"
+                    | "mcp_sse_empty"
+            )
         )
-    )
 }
 
 #[cfg(feature = "desktop-host")]

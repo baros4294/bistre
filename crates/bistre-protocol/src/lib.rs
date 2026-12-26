@@ -14,12 +14,36 @@
 use core::fmt;
 use serde::{Deserialize, Serialize};
 
+pub mod action_stream;
+pub use action_stream::{
+    ACTION_STREAM_SCHEMA_VERSION, ActionItemInput, ActionQueryRequest, ActionSourceKind,
+    ActionStreamItem, ActionStreamProjection, ActionTriggerKind, ActionTriggerRoute,
+    DEFAULT_ACTION_STREAM_LIMIT, MAX_ACTION_STREAM_LIMIT, parse_action_trigger,
+    query_action_stream,
+};
 pub mod atomic_io;
 pub use atomic_io::{
     TempDirGuard, TempFileGuard, atomic_write_bytes, atomic_write_bytes_private,
     ensure_private_dir, is_transient_sharing_error, open_private_new_file,
     rename_with_sharing_retry_sync, restrict_file_permissions, sync_file, sync_parent_dir,
     unique_sibling_tmp,
+};
+pub mod binary_ipc;
+pub use binary_ipc::{
+    BinaryIpcFrame, BinaryRpcPayload, FrameKind, IDLE_SCRATCH_SHRINK_BYTES,
+    MAX_RETAINED_SCRATCH_BYTES, decode_node_records, decode_thread_summaries, decode_tree_outline,
+    encode_node_records, encode_rpc_request_parts, encode_thread_summaries, encode_tree_outline,
+    reset_scratch_after_frame, shrink_scratch_if_idle,
+};
+pub mod branch_compare;
+pub use branch_compare::{
+    BRANCH_COMPARE_SCHEMA_VERSION, BranchCompareFrame, BranchCompareRequest, BranchSiblingInput,
+    BranchSiblingSummary, project_branch_compare,
+};
+pub mod streaming_ring;
+pub use streaming_ring::{
+    DEFAULT_STREAM_RING_BYTES, DEFAULT_STREAM_RING_SLOTS, MAX_COALESCED_CHUNK_BYTES,
+    RingPushOutcome, StreamingEventRing,
 };
 pub mod capability;
 pub use capability::{
@@ -104,6 +128,13 @@ mod rewind;
 mod rpc_meta;
 pub mod run_machine;
 pub use run_machine::{replay_types, stream_stitch};
+pub mod hybrid_search;
+pub use hybrid_search::{
+    DagBranchRelation, HybridCandidate, HybridScoreBreakdown, HybridSearchHit, HybridSourceKind,
+    MemoryScopeKind, RECENCY_HALF_LIFE_DAYS, ToolOutcomeSignal, WEIGHT_ANCESTRY, WEIGHT_BM25,
+    WEIGHT_PINNED, WEIGHT_RECENCY, WEIGHT_TOOL_OUTCOME, classify_tool_outcome, normalize_fts5_bm25,
+    rank_hybrid_candidates, recency_decay, scan_lexical_relevance, score_hybrid_candidate,
+};
 mod search_filter;
 pub mod semver;
 mod settings;

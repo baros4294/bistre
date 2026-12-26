@@ -15,38 +15,66 @@ import '../shell/schema_settings_sheet.dart';
 import '../shell/settings_rows.dart';
 import 'android_termux_bridge_card.dart';
 
-/// Sleep, keep-awake, unattended policy, and computer/phone use section for Agent > MCP & Runtime.
+/// Background survival, keep-awake, and unattended approval policy section for Agent > Background.
 Widget buildAgentSleepSection(
   BuildContext context, {
   required FolioController ctrl,
   required BistreLocalizationController l10n,
-  required ValueChanged<bool> onTogglePhoneUse,
 }) {
   final isAndroid = BistrePowerGuardHost.isAndroid;
   final exclude = <String>{
     if (!ctrl.powerStatus.daemonConnected) 'daemon_keep_alive_when_active',
-    if (isAndroid) ...const ['android_keep_ready', 'termux_bridge_enabled'],
+    if (isAndroid) 'android_keep_ready',
   };
-  final hideComputerUse =
-      Platform.isLinux &&
-      (Platform.environment['WAYLAND_DISPLAY'] ?? '').isNotEmpty;
   return SchemaSettingsSheet(
     controller: ctrl,
     sectionIds: const ['agent.sleep'],
     excludeRowIds: exclude,
-    customRowBuilders: {
-      if (!hideComputerUse)
-        'computer_use_enabled': (ctx) =>
-            _phoneUseRow(ctx, ctrl, l10n, isAndroid, onTogglePhoneUse),
-    },
     sectionExtraChildren: {
-      if (isAndroid)
-        'agent.sleep': [
-          _phoneUseRow(context, ctrl, l10n, true, onTogglePhoneUse),
-          ...buildAndroidPowerSettingsRows(ctrl, l10n),
-        ],
+      if (isAndroid) 'agent.sleep': buildAndroidPowerSettingsRows(ctrl, l10n),
     },
   );
+}
+
+/// Computer Use, Phone Use, and Android Termux bridge controls for Agent > Device Control.
+List<Widget> buildAgentDeviceSection(
+  BuildContext context, {
+  required FolioController ctrl,
+  required BistreLocalizationController l10n,
+  required ValueChanged<bool> onTogglePhoneUse,
+  required ValueChanged<bool> onToggleTermux,
+  required VoidCallback onRequestTermuxGrant,
+}) {
+  final isAndroid = BistrePowerGuardHost.isAndroid;
+  final hideComputerUse =
+      Platform.isLinux &&
+      (Platform.environment['WAYLAND_DISPLAY'] ?? '').isNotEmpty;
+  return [
+    SchemaSettingsSheet(
+      controller: ctrl,
+      sectionIds: const ['agent.device'],
+      excludeRowIds: isAndroid
+          ? const {'termux_bridge_enabled'}
+          : const <String>{},
+      customRowBuilders: {
+        if (!hideComputerUse)
+          'computer_use_enabled': (ctx) =>
+              _phoneUseRow(ctx, ctrl, l10n, isAndroid, onTogglePhoneUse),
+      },
+      sectionExtraChildren: {
+        if (isAndroid)
+          'agent.device': [
+            _phoneUseRow(context, ctrl, l10n, true, onTogglePhoneUse),
+          ],
+      },
+    ),
+    if (isAndroid)
+      AndroidTermuxBridgeCard(
+        controller: ctrl,
+        onToggle: onToggleTermux,
+        onRequestGrant: onRequestTermuxGrant,
+      ),
+  ];
 }
 
 Widget _phoneUseRow(

@@ -66,10 +66,20 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   final _mobileSidebarCtrl = InteractiveSidebarController();
   bool Function()? _settingsBackHandler;
   DateTime? _lastRootBackAt;
-  bool _isWideViewport = true,
-      _wasInspectorDocked = false,
-      _hadConfiguredProvider = false,
-      _wasSettingsOpen = false;
+  BuildContext? _scopedContext;
+  bool _hadConfiguredProvider = false, _wasSettingsOpen = false;
+
+  bool get _isWideViewport =>
+      (_scopedContext != null && _scopedContext!.mounted
+          ? ViewportLayoutScope.readOf(_scopedContext!)?.isWide
+          : null) ??
+      true;
+
+  bool get _canDockInspectorNow =>
+      (_scopedContext != null && _scopedContext!.mounted
+          ? ViewportLayoutScope.readOf(_scopedContext!)?.canDockInspector
+          : null) ??
+      false;
   String _globalSearchInitialQuery = '';
   String? _cachedShortcutJson;
   ({
@@ -114,7 +124,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       'toggle_plan_mode': () => unawaited(
         c.setActiveThreadMode(c.activeThreadMode == 'plan' ? 'act' : 'plan'),
       ),
-      'jump_prompt': () => c.openSessionTree(onlyUserPrompts: true),
+      'jump_prompt': c.jumpToPreviousUserPrompt,
     })[action]?.call();
     return null;
   }
@@ -362,7 +372,14 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       },
       child: buildBootStateGate(
         ctrl,
-        readyBuilder: (context) => _buildReadyShell(context, theme, l10n, ctrl),
+        readyBuilder: (context) => ViewportLayoutScope(
+          child: Builder(
+            builder: (scopedContext) {
+              _scopedContext = scopedContext;
+              return _buildReadyShell(scopedContext, theme, l10n, ctrl);
+            },
+          ),
+        ),
       ),
     );
   }
@@ -373,16 +390,6 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
-    final size = MediaQuery.sizeOf(context);
-    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
-    final isWide = size.width >= kPhoneBreakpoint && size.height >= 480;
-    const halfBand = BistreBreakpoints.dockHysteresis / 2;
-    final canDockInspector = _wasInspectorDocked
-        ? size.width >= BistreBreakpoints.inspectorDock - halfBand
-        : size.width >= BistreBreakpoints.inspectorDock + halfBand;
-    _wasInspectorDocked = canDockInspector;
-    _isWideViewport = isWide;
-
     final feedLeaf = ListenableBuilder(
       listenable: ctrl.stores.feed,
       builder: (context, _) => FolioMessageFeed(
@@ -399,35 +406,52 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
             FolioComposer(controller: ctrl, focusNode: _composerFocus),
       ),
     );
-    final workspace = ListenableSelector<(bool, bool)>(
-      listenable: ctrl.stores.workspace,
-      selector: () {
-        final empty = ctrl.visibleBranchNodes.isEmpty && !ctrl.isStreaming;
-        final hide = !ctrl.hasConfiguredProvider && empty;
-        return (empty && !hide && !keyboardOpen && size.height >= 520, hide);
+    final workspace = Builder(
+      builder: (context) {
+        final keyboardOpen = ViewportLayoutScope.keyboardOpenOf(context);
+        final tallEnough = ViewportLayoutScope.tallEnoughToCenterEmptyOf(
+          context,
+        );
+        return ListenableSelector<(bool, bool)>(
+          listenable: ctrl.stores.workspace,
+          selector: () {
+            final empty = ctrl.visibleBranchNodes.isEmpty && !ctrl.isStreaming;
+            final hide = !ctrl.hasConfiguredProvider && empty;
+            return (empty && !hide && !keyboardOpen && tallEnough, hide);
+          },
+          builder: (context, state, _) => buildShellChatColumn(
+            centerEmpty: state.$1,
+            hideComposer: state.$2,
+            feed: feedLeaf,
+            composer: composerLeaf,
+            controller: ctrl,
+          ),
+        );
       },
-      builder: (context, state, _) => buildShellChatColumn(
-        centerEmpty: state.$1,
-        hideComposer: state.$2,
-        feed: feedLeaf,
-        composer: composerLeaf,
-        controller: ctrl,
-      ),
     );
 
-    final panes = ListenableSelector<(bool, bool)>(
-      listenable: ctrl.stores.panes,
-      selector: () => (ctrl.workbenchOpen, ctrl.reduceMotionOverride),
-      child: workspace,
-      builder: (context, d, ws) {
-        final (workbenchOpen, reduceMotion) = d;
-        if (!canDockInspector) return ws!;
-        return _trailingDock(
-          workbenchOpen,
-          reduceMotion,
-          (_) => RunsDockPanel(controller: ctrl),
-          ctrl.closeWorkbench,
-          ws!,
+    final panes = Builder(
+      builder: (context) {
+        final canDockInspector = ViewportLayoutScope.canDockInspectorOf(
+          context,
+        );
+        return ListenableSelector<(bool, bool)>(
+          listenable: ctrl.stores.panes,
+          selector: () => (
+            canDockInspector && ctrl.workbenchOpen,
+            ctrl.reduceMotionOverride,
+          ),
+          child: workspace,
+          builder: (context, d, ws) {
+            final (dockedWorkbenchOpen, reduceMotion) = d;
+            return _trailingDock(
+              dockedWorkbenchOpen,
+              reduceMotion,
+              (_) => RunsDockPanel(controller: ctrl),
+              ctrl.closeWorkbench,
+              ws!,
+            );
+          },
         );
       },
     );
@@ -436,7 +460,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       header: ListenableBuilder(
         listenable: ctrl.stores.header,
         builder: (context, _) => bistreColumn([
-          _buildHeader(theme, l10n, ctrl, isWide, canDockInspector),
+          _buildHeader(context, theme, l10n, ctrl),
           buildFolioShellBanners(theme, l10n, ctrl),
         ]),
       ),
@@ -454,8 +478,11 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     ], crossAxisAlignment: CrossAxisAlignment.stretch);
     final baseLayout = ColoredBox(
       color: theme.bgCanvas,
-      child: isWide
-          ? ValueListenableBuilder(
+      child: Builder(
+        builder: (context) {
+          final isWide = ViewportLayoutScope.isWideOf(context);
+          if (isWide) {
+            return ValueListenableBuilder(
               valueListenable: ctrl.sidebarOpenNotifier,
               child: mainArea,
               builder: (context, open, child) => SidebarDock(
@@ -466,30 +493,40 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                 sidebar: desktopSidebar,
                 child: child!,
               ),
-            )
-          : ListenableSelector<(bool, bool)>(
-              listenable: ctrl.stores.modal,
-              selector: () => (
-                !ctrl.settingsOpen && !_isModalOpen(ctrl, canDockInspector),
-                ctrl.reduceMotionOverride,
-              ),
-              child: ColoredBox(color: theme.bgCanvas, child: mainArea),
-              builder: (context, m, body) => InteractiveSidebarHost(
-                controller: _mobileSidebarCtrl,
-                gestureEnabled: m.$1,
-                reduceMotionOverride: m.$2,
-                sidebar: ListenableBuilder(
-                  listenable: ctrl.stores.sidebar,
-                  builder: (context, _) => FolioSidebar(
-                    controller: ctrl,
-                    width: double.infinity,
-                    onSelectThreadComplete: _mobileSidebarCtrl.close,
-                    onCloseSidebar: _mobileSidebarCtrl.close,
-                  ),
+            );
+          }
+          return Builder(
+            builder: (context) {
+              final canDockInspector = ViewportLayoutScope.canDockInspectorOf(
+                context,
+              );
+              return ListenableSelector<(bool, bool)>(
+                listenable: ctrl.stores.modal,
+                selector: () => (
+                  !ctrl.settingsOpen && !_isModalOpen(ctrl, canDockInspector),
+                  ctrl.reduceMotionOverride,
                 ),
-                child: body!,
-              ),
-            ),
+                child: ColoredBox(color: theme.bgCanvas, child: mainArea),
+                builder: (context, m, body) => InteractiveSidebarHost(
+                  controller: _mobileSidebarCtrl,
+                  gestureEnabled: m.$1,
+                  reduceMotionOverride: m.$2,
+                  sidebar: ListenableBuilder(
+                    listenable: ctrl.stores.sidebar,
+                    builder: (context, _) => FolioSidebar(
+                      controller: ctrl,
+                      width: double.infinity,
+                      onSelectThreadComplete: _mobileSidebarCtrl.close,
+                      onCloseSidebar: _mobileSidebarCtrl.close,
+                    ),
+                  ),
+                  child: body!,
+                ),
+              );
+            },
+          );
+        },
+      ),
     );
 
     final chatScoped = ListenableSelector<String>(
@@ -510,56 +547,69 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     final shellStack = Stack(
       fit: StackFit.expand,
       children: [
-        ListenableSelector<(bool, bool)>(
-          listenable: ctrl.stores.modal,
-          selector: () =>
-              (ctrl.settingsOpen, _isModalOpen(ctrl, canDockInspector)),
-          child: chatScoped,
-          builder: (context, s, base) {
-            if (_wasSettingsOpen && !s.$1 && !s.$2) {
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted &&
-                    !widget.controller.settingsOpen &&
-                    !_isModalOpen(widget.controller, _wasInspectorDocked) &&
-                    !_chatFocusScope.hasFocus) {
-                  _chatFocusScope.requestFocus();
+        Builder(
+          builder: (context) {
+            final canDockInspector = ViewportLayoutScope.canDockInspectorOf(
+              context,
+            );
+            return ListenableSelector<(bool, bool)>(
+              listenable: ctrl.stores.modal,
+              selector: () =>
+                  (ctrl.settingsOpen, _isModalOpen(ctrl, canDockInspector)),
+              child: chatScoped,
+              builder: (context, s, base) {
+                if (_wasSettingsOpen && !s.$1 && !s.$2) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted &&
+                        !widget.controller.settingsOpen &&
+                        !_isModalOpen(
+                          widget.controller,
+                          _canDockInspectorNow,
+                        ) &&
+                        !_chatFocusScope.hasFocus) {
+                      _chatFocusScope.requestFocus();
+                    }
+                  });
                 }
-              });
-            }
-            _wasSettingsOpen = s.$1;
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                Offstage(
-                  offstage: s.$1,
-                  child: TickerMode(
-                    enabled: !s.$1,
-                    child: excludeInertSubtree(
-                      excluding: s.$1 || s.$2,
-                      child: base!,
+                _wasSettingsOpen = s.$1;
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Offstage(
+                      offstage: s.$1,
+                      child: TickerMode(
+                        enabled: !s.$1,
+                        child: excludeInertSubtree(
+                          excluding: s.$1 || s.$2,
+                          child: base!,
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-                if (s.$1)
-                  ListenableBuilder(
-                    listenable: ctrl.stores.settings,
-                    builder: (context, _) => SettingsWorkspace(
-                      controller: ctrl,
-                      onRegisterBackHandler: (h) => _settingsBackHandler = h,
-                    ),
-                  ),
-              ],
+                    if (s.$1)
+                      ListenableBuilder(
+                        listenable: ctrl.stores.settings,
+                        builder: (context, _) => SettingsWorkspace(
+                          controller: ctrl,
+                          onRegisterBackHandler: (h) =>
+                              _settingsBackHandler = h,
+                        ),
+                      ),
+                  ],
+                );
+              },
             );
           },
         ),
-        buildFolioModalOverlays(
-          controller: ctrl,
-          canDockInspector: canDockInspector,
-          onTriggerFindInChat: _openSearchAndFocus,
-          onTriggerSearch: _toggleGlobalSearch,
-          onToggleSidebar: _toggleSidebarAdaptive,
-          onSelectGlobalSearchHit: _handleSelectGlobalSearchHit,
-          globalSearchInitialQuery: _globalSearchInitialQuery,
+        Builder(
+          builder: (context) => buildFolioModalOverlays(
+            controller: ctrl,
+            canDockInspector: ViewportLayoutScope.canDockInspectorOf(context),
+            onTriggerFindInChat: _openSearchAndFocus,
+            onTriggerSearch: _toggleGlobalSearch,
+            onToggleSidebar: _toggleSidebarAdaptive,
+            onSelectGlobalSearchHit: _handleSelectGlobalSearchHit,
+            globalSearchInitialQuery: _globalSearchInitialQuery,
+          ),
         ),
         buildFolioToastOverlay(theme, l10n, ctrl),
       ],
@@ -597,12 +647,12 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   );
 
   Widget _buildHeader(
+    BuildContext context,
     BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
-    bool isWide,
-    bool canDockInspector,
   ) {
+    final isWide = ViewportLayoutScope.isWideOf(context);
     final active = ctrl.activeThread;
     final sidebarBtn = ValueListenableBuilder<bool>(
       valueListenable: isWide
@@ -616,42 +666,39 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
         onPressed: _toggleSidebarAdaptive,
       ),
     );
+    final leadingRow = SidebarDockSlideFollower(
+      leadingFactor: 1.0,
+      child: bistreRow(
+        [sidebarBtn, HeaderTitleRow(active: active, controller: ctrl).exp],
+        spacing: 8,
+        max: true,
+      ),
+    );
+    Widget buildHeaderRow(bool stack) => ValueListenableBuilder(
+      valueListenable: ctrl.sidebarOpenNotifier,
+      builder: (_, sidebarOpen, _) {
+        final trailing = ChatHeaderActions(
+          controller: ctrl,
+          isWide: isWide,
+          sidebarOpen: sidebarOpen,
+          stacked: stack,
+          onToggleSearch: _toggleSearch,
+        );
+        return stack
+            ? bistreColumn([leadingRow, trailing], spacing: 4)
+            : Row(spacing: 8, children: [leadingRow.exp, trailing]);
+      },
+    );
+    final scale = textScaleOf(context);
 
     return BistreSpacing.xy(14, 8).pad(
       bistreColumn([
-        LayoutBuilder(
-          builder: (context, c) {
-            final scale = textScaleOf(context),
-                stack =
-                    scale >= kHeaderStackTextScale && c.maxWidth / scale < 600;
-            final leadingRow = SidebarDockSlideFollower(
-              leadingFactor: 1.0,
-              child: bistreRow(
-                [
-                  sidebarBtn,
-                  HeaderTitleRow(active: active, controller: ctrl).exp,
-                ],
-                spacing: 8,
-                max: true,
-              ),
-            );
-            return ValueListenableBuilder(
-              valueListenable: ctrl.sidebarOpenNotifier,
-              builder: (_, sidebarOpen, _) {
-                final trailing = ChatHeaderActions(
-                  controller: ctrl,
-                  isWide: isWide,
-                  sidebarOpen: sidebarOpen,
-                  stacked: stack,
-                  onToggleSearch: _toggleSearch,
-                );
-                return stack
-                    ? bistreColumn([leadingRow, trailing], spacing: 4)
-                    : Row(spacing: 8, children: [leadingRow.exp, trailing]);
-              },
-            );
-          },
-        ),
+        if (scale >= kHeaderStackTextScale)
+          LayoutBuilder(
+            builder: (_, c) => buildHeaderRow(c.maxWidth / scale < 600),
+          )
+        else
+          buildHeaderRow(false),
         if (ctrl.searchPanelOpen)
           BistreSpacing.only(t: 8).pad(
             FolioFadeSlide(

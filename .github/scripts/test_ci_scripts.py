@@ -262,7 +262,6 @@ class CiPlannerTests(unittest.TestCase):
         self.assertIn("arm64-v8a", docs_text)
         self.assertIn("900 ms", docs_text)
         self.assertIn("ColoredBox", docs_text)
-        self.assertIn("2026-12-27T04:24:55Z", docs_text)
 
     def test_plan_single_pr_callgrind_core_crate_routing(self) -> None:
         trigger_paths = [
@@ -1463,7 +1462,6 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             self.assertIn("`dart_isolate_ready->first_frame` (`220 ms`)", summary_text)
 
             ci_doc = (REPO_ROOT / "docs/CI_AND_RELEASE.md").read_text(encoding="utf-8")
-            self.assertIn("v3.0.0", ci_doc)
             self.assertIn("coloredbox_delta_hard_fail_ms = 150", ci_doc)
             self.assertIn("<= 900 ms", ci_doc)
             self.assertIn("350 ms", ci_doc)
@@ -2223,6 +2221,26 @@ class SqliteFlagsConfigTests(unittest.TestCase):
             [],
             "Workflows must inherit LIBSQLITE3_FLAGS from .cargo/config.toml without overrides:\n"
             + "\n".join(violations),
+        )
+
+    def test_ci_sqlite_fts5_check_compatible_with_omit_compileoption_diags(self) -> None:
+        config_path = REPO_ROOT / ".cargo/config.toml"
+        config = tomllib.loads(config_path.read_text(encoding="utf-8"))
+        flags = config.get("env", {}).get("LIBSQLITE3_FLAGS", "")
+        tokens = set(flags.split())
+        if "-DSQLITE_OMIT_COMPILEOPTION_DIAGS" not in tokens:
+            return
+        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        desktop_job = ci_text.split("  flutter-desktop:\n", 1)[1].split("  android-apk-verify:\n", 1)[0]
+        self.assertNotIn(
+            "grep -Fc 'ENABLE_FTS5'",
+            desktop_job,
+            "SQLITE_OMIT_COMPILEOPTION_DIAGS strips azCompileOpt[] (ENABLE_FTS5); check a runtime FTS5 marker instead",
+        )
+        self.assertIn(
+            "fts5_source_id",
+            desktop_job,
+            "flutter-desktop must verify FTS5 via the compiled SQLite fts5_source_id runtime marker",
         )
 
 

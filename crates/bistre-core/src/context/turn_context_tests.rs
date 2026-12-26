@@ -364,9 +364,9 @@ fn dag_fold_preserves_pin_exclusions_masks_limits() -> TestResult {
         &json!({ "action": "mask", "node_ids": [fx.tool_id] }),
     )?;
 
-    let mut head = fx.leaf_id.clone();
-    let folded = maybe_fold_active_branch(&storage, &fx.tid, &mut head, Some(600), 50, 999)?;
-    assert!(folded.is_some());
+    let folded = maybe_fold_active_branch(&storage, &fx.tid, &fx.leaf_id, Some(600), 50, 999)?
+        .ok_or("expected branch fold")?;
+    let head = folded.to_hex().as_str().to_owned();
     assert_ne!(head, fx.leaf_id);
 
     let projected = project_turn_history(&storage, &fx.tid, &head, false)?;
@@ -461,9 +461,9 @@ fn maybe_fold_active_branch_remaps_pins_todos() -> TestResult {
         ..CreateTodoInput::default()
     })?;
 
-    let mut head = fx.leaf_id.clone();
-    let folded = maybe_fold_active_branch(&storage, &fx.tid, &mut head, Some(600), 50, 999)?;
-    assert!(folded.is_some());
+    let folded = maybe_fold_active_branch(&storage, &fx.tid, &fx.leaf_id, Some(600), 50, 999)?
+        .ok_or("expected branch fold")?;
+    let head = folded.to_hex().as_str().to_owned();
     assert_ne!(head, fx.leaf_id);
 
     let pinned = storage.list_pinned_nodes(&fx.tid)?;
@@ -610,5 +610,98 @@ fn context_exclusion_preserves_leading_user_and_strict_alternation() -> TestResu
             );
         }
     }
+    Ok(())
+}
+
+#[test]
+fn history_projection_retry_after_failed_turn_orphans_zero_rows() -> TestResult {
+    use bistre_protocol::CreateTodoInput;
+
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("fold_retry.sqlite"))?;
+    let fx = seed_foldable_filter_thread(&storage)?;
+    let todo = storage.create_todo(CreateTodoInput {
+        thread_id: fx.tid.clone(),
+        title: "Survive retry".to_owned(),
+        created_at_node_id: Some(fx.leaf_id.clone()),
+        completed_at_node_id: Some(fx.leaf_id.clone()),
+        ..CreateTodoInput::default()
+    })?;
+    storage.save_workspace_checkpoint(
+        fx.tid.clone(),
+        None,
+        Some(fx.leaf_id.clone()),
+        "src/main.rs".to_owned(),
+        "h0".to_owned(),
+        "h1".to_owned(),
+        b"before".to_vec(),
+    )?;
+    storage.set_kv_meta(
+        format!("thread_pinned_nodes:{}", fx.tid),
+        json!([fx.leaf_id]).to_string(),
+    )?;
+    storage.set_kv_meta(
+        format!("thread_context_start:{}", fx.tid),
+        fx.pin_id.clone(),
+    )?;
+
+    // First turn compacts, then fails before thread_commit.
+    let first_head = maybe_fold_active_branch(&storage, &fx.tid, &fx.leaf_id, Some(600), 50, 999)?
+        .ok_or("expected first fold")?;
+    let first_hex = first_head.to_hex();
+    assert_ne!(first_hex.as_str(), fx.leaf_id.as_str());
+    assert_eq!(
+        storage
+            .get_thread(&fx.tid)?
+            .and_then(|t| t.active_head_node_id)
+            .as_deref(),
+        Some(first_hex.as_str())
+    );
+    assert!(storage.get_dag_ref(&fx.tid, "folded")?.is_none());
+
+    // Retry loads committed active_head_node_id from storage and invokes maybe_fold_active_branch.
+    let reloaded_head = storage
+        .get_thread(&fx.tid)?
+        .and_then(|t| t.active_head_node_id)
+        .ok_or("missing committed active head")?;
+    let second_fold =
+        maybe_fold_active_branch(&storage, &fx.tid, &reloaded_head, Some(600), 50, 1000)?;
+    assert!(second_fold.is_none());
+
+    // A stale retry with the pre-fold head fails closed with a head conflict.
+    let stale_err = maybe_fold_active_branch(&storage, &fx.tid, &fx.leaf_id, Some(600), 50, 1001)
+        .err()
+        .ok_or("expected stale head conflict")?;
+    assert_eq!(stale_err.key, DiagnosticKey::InvalidInput);
+    assert_eq!(
+        stale_err.detail_code.as_deref(),
+        Some(bistre_storage::STORAGE_DETAIL_HEAD_CONFLICT)
+    );
+
+    // Every side-table row stays attached to the active branch head with zero orphans.
+    let todos = storage.list_todos_for_branch(&fx.tid, Some(first_hex.as_str()))?;
+    assert_eq!(
+        todos
+            .iter()
+            .find(|t| t.id == todo.id)
+            .and_then(|t| t.created_at_node_id.as_deref()),
+        Some(first_hex.as_str())
+    );
+    let cps = storage.list_checkpoints_metadata(&fx.tid, 10)?;
+    assert_eq!(
+        cps.first().and_then(|c| c.node_id.as_deref()),
+        Some(first_hex.as_str())
+    );
+    let pinned = storage.list_pinned_nodes(&fx.tid)?;
+    assert_eq!(
+        pinned.first().map(|n| n.id.as_str()),
+        Some(first_hex.as_str())
+    );
+    assert_eq!(
+        storage
+            .get_kv_meta(&format!("thread_context_start:{}", fx.tid))?
+            .as_deref(),
+        Some(fx.pin_id.as_str())
+    );
     Ok(())
 }

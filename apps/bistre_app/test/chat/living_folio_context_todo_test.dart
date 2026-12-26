@@ -270,7 +270,7 @@ void registerLivingFolioContextTodoTests() {
       final triggers = items.map((e) => e.token.trim()).toSet();
       expect(
         triggers,
-        containsAll(<String>['/tree', '/diff', '/clear', '/draft']),
+        containsAll(<String>['/compare', '/diff', '/clear', '/draft']),
       );
       expect(triggers, isNot(contains('/goal')));
       expect(triggers, isNot(contains('/compact')));

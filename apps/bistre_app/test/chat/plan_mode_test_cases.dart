@@ -118,7 +118,7 @@ void registerPlanModeTests() {
           matching: find.byType(EditableText),
         );
         await t.tap(input);
-        await t.enterText(input, '/tre');
+        await t.enterText(input, '/comp');
         await t.pumpAndSettle();
         expect(find.byType(ComposerTriggerMenu), findsOneWidget);
         await t.sendKeyEvent(LogicalKeyboardKey.tab);

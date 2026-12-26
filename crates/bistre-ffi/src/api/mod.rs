@@ -13,21 +13,32 @@ use crate::state::{
     ffi_err, install_engine, open_engine, retire_engine,
 };
 
+mod action_stream;
 mod display_frame;
 mod projection;
 pub mod runtime_handler;
 mod stream;
+pub use action_stream::{
+    parse_action_trigger_json, project_branch_compare_json, query_action_stream_json,
+};
 pub use display_frame::{
     project_diff_frame_json, project_display_frame_json, project_markdown_plain_text,
     stream_projector_create, stream_projector_destroy, stream_projector_push_json,
     stream_projector_reset,
 };
+#[cfg(any(
+    all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")),
+    test
+))]
+pub(crate) use projection::project_nodes_to_json;
 pub(crate) use projection::{
     needs_ui_projection, project_agent_run_json, project_node_json, project_ui_response,
 };
 pub(crate) use stream::pump_event_stream;
 #[cfg(test)]
-pub(crate) use stream::{buffer_deltas_with, encode_event_frame, flush_pending_with};
+pub(crate) use stream::{
+    buffer_deltas_with, buffer_thinking_with, encode_event_frame, flush_pending_with,
+};
 
 /// Event frame pushed to Flutter: hot 16 ms text/thinking deltas bypass JSON encoding.
 /// `kind`: `0` = delta, `1` = thinking, `2` = json (`text` holds serialized `EngineEvent`), `3` = lagged.

@@ -65,12 +65,29 @@ Future<void> shootSettingsGalleryScenes(GalleryShooter g) async {
     },
   );
   await g.shoot(
+    'settings-agent-background',
+    prepare: (s) => _openSubTab(s, SettingsTab.agent, 'sleep'),
+  );
+  await g.shoot(
+    'settings-agent-device',
+    prepare: (s) => _openSubTab(s, SettingsTab.agent, 'device'),
+  );
+  await g.shoot(
     'settings-agent-memory',
     fixtures: seedContextAndSkills,
     prepare: (s) async {
       await s.ctrl.ensureLibraryLoaded();
       await s.ctrl.refreshMemorySkillsAndCron();
       await _openSubTab(s, SettingsTab.agent, 'memory');
+    },
+  );
+  await g.shoot(
+    'settings-agent-schedules',
+    fixtures: seedContextAndSkills,
+    prepare: (s) async {
+      await s.ctrl.ensureLibraryLoaded();
+      await s.ctrl.refreshMemorySkillsAndCron();
+      await _openSubTab(s, SettingsTab.agent, 'schedules');
     },
   );
   await g.shoot(

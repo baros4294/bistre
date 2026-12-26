@@ -142,13 +142,16 @@ void main() {
         _assertNoNestedButtons(threadNode);
         _assertNoNestedButtons(asstNode);
 
-        String aL(L10nKey k) => l10n.t(k, {'name': 'Writer'});
         final threadLabels = _collectSemanticsLabels(threadNode);
         expect(threadLabels, contains(l10n.t(L10nKey.shellHeaderChatActions)));
 
         final asstLabels = _collectSemanticsLabels(asstNode);
-        expect(asstLabels, contains(aL(L10nKey.settingsAssistantsEditNamed)));
-        expect(asstLabels, contains(aL(L10nKey.settingsAssistantsDeleteNamed)));
+        expect(
+          asstLabels,
+          contains(
+            joinSemanticsLabel('Writer', l10n.t(L10nKey.chatActionMore)),
+          ),
+        );
 
         final threadActions = find.descendant(
           of: find.byType(ThreadListTile),

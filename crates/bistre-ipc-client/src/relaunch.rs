@@ -16,10 +16,11 @@ use bistre_protocol::{
 use parking_lot::Mutex;
 use tokio::sync::{broadcast, watch};
 
-use crate::client::{DaemonStream, open_daemon_stream, read_ipc_frame_when_ready, write_ipc_frame};
+use crate::client::{DaemonStream, open_daemon_stream, write_ipc_frame};
 use crate::handshake::handshake_matches;
 pub use crate::handshake::{DaemonHandshake, probe_handshake};
 use crate::locks::{DAEMON_START_WAIT, StartupLock, emit_sequenced_event, probe_daemon_health_opt};
+use crate::pool::PersistentFrameReader;
 use crate::{DaemonRelauncher, SUBSCRIBE_EVENTS, emit_event};
 
 /// Daemon restarts allowed within [`RELAUNCH_WINDOW`] before tripping the circuit breaker.
@@ -348,8 +349,12 @@ async fn forward_frames(
     sequenced_tx: Option<&broadcast::Sender<SequencedEngineEvent>>,
     cursor: &mut Option<EventStreamCursor>,
 ) -> BistreError {
+    let mut frame_reader = PersistentFrameReader::default();
     loop {
-        match read_ipc_frame_when_ready::<_, DaemonEventFrame>(stream).await {
+        match frame_reader
+            .read_next_when_ready::<_, DaemonEventFrame>(stream)
+            .await
+        {
             Ok(frame) => {
                 if frame.protocol_version != IPC_PROTOCOL_VERSION {
                     return BistreError::with_detail(
@@ -374,6 +379,8 @@ async fn forward_frames(
                     let event_seq =
                         (!event.is_streamed_only() && frame.cursor > 0).then_some(frame.cursor);
                     emit_both(tx, sequenced_tx, daemon_epoch, event_seq, event);
+                } else {
+                    frame_reader.shrink_idle();
                 }
             }
             Err(err) => return err,

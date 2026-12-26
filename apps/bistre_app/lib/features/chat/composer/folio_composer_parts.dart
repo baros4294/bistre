@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../bridge/action_stream.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/layout/label_control_layout.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -286,14 +287,13 @@ const _idleSpecs = [
   ('/fork', L10nKey.chatActionBranchNewChat, BistreUiIcon.branchTree),
 ];
 
-/// The slash and mention suggestions the composer offers for the text typed so far.
+/// The slash and mention suggestions the composer offers, ranked by the unified Rust action stream.
 List<ComposerTriggerItem> buildComposerTriggerItems(
   String prefix,
   String query,
   BistreLocalizationController l10n,
   FolioController ctrl,
 ) {
-  final q = query.toLowerCase();
   ComposerTriggerItem entry(String t, L10nKey d, BistreUiIcon i) =>
       ComposerTriggerItem(
         token: t,
@@ -302,10 +302,15 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
         icon: i,
       );
   final nodes = ctrl.visibleBranchNodes, idle = !ctrl.isStreaming;
-  final items = prefix == '/'
+  final isSlash = prefix == '/';
+  final candidates = isSlash
       ? <ComposerTriggerItem>[
           for (final (t, d, i) in [
-            ('/tree', L10nKey.composerSlashTreeDesc, BistreUiIcon.branchTree),
+            (
+              '/compare',
+              L10nKey.composerSlashCompareDesc,
+              BistreUiIcon.branchTree,
+            ),
             ('/diff', L10nKey.composerSlashDiffDesc, BistreUiIcon.code),
             ('/clear', L10nKey.composerSlashClearDesc, BistreUiIcon.newChat),
             if (idle && nodes.any((n) => n.role == 'user'))
@@ -396,30 +401,47 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
               badge: 'mcp',
             ),
         ];
-  final filtered = q.isEmpty
-      ? items
-      : [
-          for (final i in items)
-            if (i.label.toLowerCase().contains(q) ||
-                i.description.toLowerCase().contains(q))
-              i,
-        ];
-  if (prefix != '/') return filtered;
-  if (q.isNotEmpty) {
-    final exact = '/$q';
-    filtered.sort(
-      (a, b) => (a.token.toLowerCase() == exact ? 0 : 1).compareTo(
-        b.token.toLowerCase() == exact ? 0 : 1,
+
+  final byId = <String, ComposerTriggerItem>{};
+  final inputs = <ActionItemInput>[];
+  for (var i = 0; i < candidates.length; i++) {
+    final c = candidates[i];
+    final id = 'c:$i';
+    byId[id] = c;
+    inputs.add(
+      ActionItemInput(
+        id: id,
+        trigger: isSlash ? 'slash' : 'mention',
+        source: isSlash
+            ? (c.badge != null ? 'skill' : 'slash_command')
+            : (c.badge != null ? 'mention_kind' : 'workspace_file'),
+        token: c.token,
+        label: c.label,
+        description: c.description,
+        badge: c.badge ?? '',
       ),
     );
   }
-  return [
-    ...filtered,
-    ...buildPromptTriggerItems(
-      query: query,
-      l10n: l10n,
-      prompts: ctrl.userPromptTemplates,
-    ),
+  if (isSlash) {
+    inputs.addAll(
+      buildPromptActionInputs(l10n: l10n, prompts: ctrl.userPromptTemplates),
+    );
+  }
+  final proj = queryActionStream(
+    trigger: isSlash ? 'slash' : 'mention',
+    query: query,
+    items: inputs,
+  );
+  return <ComposerTriggerItem>[
+    for (final item in proj.items)
+      byId[item.id] ??
+          ComposerTriggerItem(
+            token: item.token,
+            label: item.label,
+            description: item.description,
+            icon: BistreUiIcon.bookOpen,
+            badge: item.badge.isEmpty ? null : item.badge,
+          ),
   ];
 }
 

@@ -667,6 +667,7 @@ void main() {
           () => expect(c.memoryEntries.length, 1),
         );
         expect((r, c.memoryEntries.length), ((true, false), 0));
+        await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'schedules');
         final cronDel = ico(L10nKey.automationsDelete, {
           'name': 'Morning digest',
         });

@@ -479,12 +479,49 @@ async fn process_inbound_ws_msg<W: AsyncWrite + Unpin>(
     }
 }
 
+trait LiveTransport: AsyncRead + AsyncWrite + Unpin + Send {}
+impl<T: AsyncRead + AsyncWrite + Unpin + Send> LiveTransport for T {}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "Explicit protocol parameters avoid shared mutable session state."
 )]
 pub(crate) async fn drive_ws_protocol<S>(
-    mut stream: S,
+    stream: S,
+    target: &LiveTarget,
+    session_id: &str,
+    dialect: ProviderDialect,
+    model: &str,
+    voice: &str,
+    system_prompt: &str,
+    rx: &mut mpsc::Receiver<LiveOutbound>,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    billing: Option<&mut LiveVoiceBilling>,
+) -> BistreResult<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    drive_ws_protocol_erased(
+        Box::new(stream),
+        target,
+        session_id,
+        dialect,
+        model,
+        voice,
+        system_prompt,
+        rx,
+        events_tx,
+        billing,
+    )
+    .await
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit protocol parameters avoid shared mutable session state."
+)]
+async fn drive_ws_protocol_erased(
+    mut stream: Box<dyn LiveTransport>,
     target: &LiveTarget,
     session_id: &str,
     dialect: ProviderDialect,
@@ -494,10 +531,7 @@ pub(crate) async fn drive_ws_protocol<S>(
     rx: &mut mpsc::Receiver<LiveOutbound>,
     events_tx: &broadcast::Sender<EngineEvent>,
     mut billing: Option<&mut LiveVoiceBilling>,
-) -> BistreResult<()>
-where
-    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
-{
+) -> BistreResult<()> {
     tokio::time::timeout(
         LIVE_CONNECT_TIMEOUT,
         ws_handshake(

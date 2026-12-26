@@ -7,7 +7,6 @@ use super::{
 };
 use crate::durability::{err_detail, exec_batch, not_found};
 
-pub(crate) const THREAD_COLUMNS: &str = "id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms";
 pub(crate) const THREAD_SELECT: &str = "SELECT id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms FROM threads";
 
 /// Canonical per-thread `kv_meta` key prefixes removed via indexed PK lookups on `delete_thread`.
@@ -181,29 +180,37 @@ impl StorageHandle {
         T: Send + 'static,
         F: FnMut(&mut Connection) -> BistreResult<T> + Send + 'static,
     {
-        let fts_stale = std::sync::Arc::clone(&self.fts_stale);
-        self.write(move |conn| match op(conn) {
-            Err(err) if err.key == DiagnosticKey::StorageSearchIndexCorrupt => {
-                tracing::error!(
-                    key = err.key.as_key(),
-                    "search index corrupt: search triggers dropped and index marked stale"
-                );
-                crate::run_tx(conn, |tx| {
-                    exec_batch(tx, schema::DROP_SEARCH_TRIGGERS_SQL)?;
-                    crate::boot_snapshot::set_kv_meta_on(tx, "search.fts_stale", "1")
-                })?;
-                fts_stale.store(true, std::sync::atomic::Ordering::Release);
-                op(conn)
-            }
-            other => other,
-        })
+        let raw = self.write_node_change_erased(Box::new(move |conn| {
+            Ok(Box::new(op(conn)?) as crate::ErasedValue)
+        }))?;
+        crate::downcast_erased(raw)
     }
+
+    fn write_node_change_erased(&self, mut op: NodeChangeOp) -> BistreResult<crate::ErasedValue> {
+        let fts_stale = std::sync::Arc::clone(&self.fts_stale);
+        self.write_erased(Box::new(move |conn| {
+            let mut retried = false;
+            loop {
+                match op(conn) {
+                    Err(err) if !retried && err.key == DiagnosticKey::StorageSearchIndexCorrupt => {
+                        retried = true;
+                        recover_corrupt_search_index(conn, &fts_stale, &err)?;
+                    }
+                    other => return other,
+                }
+            }
+        }))
+    }
+
     pub(crate) fn write_node_change_tx<T, F>(&self, mut op: F) -> BistreResult<T>
     where
         T: Send + 'static,
         F: FnMut(&rusqlite::Transaction<'_>) -> BistreResult<T> + Send + 'static,
     {
-        self.write_node_change(move |conn| crate::run_tx(conn, |tx| op(tx)))
+        let raw = self.write_node_change_erased(Box::new(move |conn| {
+            crate::run_tx_mut_erased(conn, &mut |tx| Ok(Box::new(op(tx)?) as crate::ErasedValue))
+        }))?;
+        crate::downcast_erased(raw)
     }
 
     /// Deletes a chat and everything derived from it in one transaction.
@@ -382,6 +389,8 @@ pub(crate) fn exec_cached<P: rusqlite::Params>(
         .map_err(map_sqlite_err)
 }
 
+const COPY_THREAD_ROW_RETURNING_SQL: &str = "INSERT INTO threads (id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms) SELECT ?1, workspace_id, title, mode, topic, assistant_id, 0, ?2, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, ?3, ?3 FROM threads WHERE id = ?4 RETURNING id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms";
+
 fn copy_thread_row_returning(
     tx: &rusqlite::Transaction<'_>,
     new_thread_id: &str,
@@ -389,16 +398,34 @@ fn copy_thread_row_returning(
     now: i64,
     source_id: &str,
 ) -> BistreResult<ThreadSummary> {
-    let sql = format!(
-        "INSERT INTO threads ({THREAD_COLUMNS}) SELECT ?1, workspace_id, title, mode, topic, assistant_id, 0, ?2, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, ?3, ?3 FROM threads WHERE id = ?4 RETURNING {THREAD_COLUMNS}"
-    );
     crate::query_opt(
         tx,
-        &sql,
+        COPY_THREAD_ROW_RETURNING_SQL,
         params![new_thread_id, head_id, now, source_id],
         map_thread_row,
     )?
     .ok_or_else(not_found)
+}
+
+type NodeChangeOp = Box<dyn FnMut(&mut Connection) -> BistreResult<crate::ErasedValue> + Send>;
+
+#[cold]
+#[inline(never)]
+fn recover_corrupt_search_index(
+    conn: &mut Connection,
+    fts_stale: &std::sync::atomic::AtomicBool,
+    err: &bistre_protocol::BistreError,
+) -> BistreResult<()> {
+    tracing::error!(
+        key = err.key.as_key(),
+        "search index corrupt: search triggers dropped and index marked stale"
+    );
+    crate::run_tx(conn, |tx| {
+        exec_batch(tx, schema::DROP_SEARCH_TRIGGERS_SQL)?;
+        crate::boot_snapshot::set_kv_meta_on(tx, "search.fts_stale", "1")
+    })?;
+    fts_stale.store(true, std::sync::atomic::Ordering::Release);
+    Ok(())
 }
 
 pub(crate) fn map_node_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<NodeRecord> {

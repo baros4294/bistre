@@ -7,7 +7,7 @@ use bistre_ipc_client::framing::{
 };
 use bistre_ipc_client::locks::{StartupLock, WriterLock};
 use bistre_ipc_client::pool::PersistentFrameReader;
-use serde_json::{Value, json};
+use bistre_protocol::{DaemonEventFrame, DaemonRpcRequest, EngineEvent, IPC_PROTOCOL_VERSION};
 use tempfile::tempdir;
 use tokio::io::AsyncWriteExt as _;
 
@@ -15,8 +15,22 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[tokio::test]
 async fn inline_chunked_frames_roundtrip_persistent() -> TestResult {
-    let small = json!({"method": "ping", "seq": 1});
-    let large = "a".repeat(MAX_INLINE_IPC_FRAME_BYTES + 32 * 1024);
+    let small = DaemonRpcRequest {
+        protocol_version: IPC_PROTOCOL_VERSION,
+        request_id: 1,
+        method: "ping".to_owned(),
+        params: Box::default(),
+    };
+    let large = DaemonEventFrame {
+        protocol_version: IPC_PROTOCOL_VERSION,
+        daemon_epoch: 1,
+        cursor: 2,
+        event: Some(EngineEvent::ThinkingDelta {
+            thread_id: "t1".to_owned(),
+            node_id: "n1".to_owned(),
+            delta: "a".repeat(MAX_INLINE_IPC_FRAME_BYTES + 32 * 1024),
+        }),
+    };
 
     let (mut tx, mut rx) = tokio::io::duplex(256 * 1024);
     let large_clone = large.clone();
@@ -28,13 +42,13 @@ async fn inline_chunked_frames_roundtrip_persistent() -> TestResult {
     });
 
     let mut reader = PersistentFrameReader::default();
-    let first: Option<Value> = reader.read_next(&mut rx).await?;
+    let first: Option<DaemonRpcRequest> = reader.read_next(&mut rx).await?;
     assert_eq!(first, Some(small.clone()));
 
-    let second: Option<String> = reader.read_next(&mut rx).await?;
-    assert_eq!(second.as_deref().map(str::len), Some(large.len()));
+    let second: Option<DaemonEventFrame> = reader.read_next(&mut rx).await?;
+    assert_eq!(second, Some(large));
 
-    let third: Option<Value> = reader.read_next(&mut rx).await?;
+    let third: Option<DaemonRpcRequest> = reader.read_next(&mut rx).await?;
     assert_eq!(third, Some(small));
     writer.await??;
     Ok(())
@@ -44,20 +58,22 @@ async fn inline_chunked_frames_roundtrip_persistent() -> TestResult {
 async fn truncated_frame_timeout_fail_closed() -> TestResult {
     let mut short_wire = Vec::new();
     short_wire.extend_from_slice(&16_u32.to_be_bytes());
-    short_wire.extend_from_slice(b"{\"a\":1}");
+    short_wire.extend_from_slice(&[0x01, 0x00, 0x00, 0x00, 0x03]);
     let mut cursor = std::io::Cursor::new(short_wire);
-    let short_err = read_ipc_frame_within::<_, Value>(&mut cursor, Duration::from_secs(1))
-        .await
-        .err()
-        .ok_or("truncated frame must fail")?;
+    let short_err =
+        read_ipc_frame_within::<_, DaemonRpcRequest>(&mut cursor, Duration::from_secs(1))
+            .await
+            .err()
+            .ok_or("truncated frame must fail")?;
     assert_eq!(short_err.detail_code.as_deref(), Some("ipc_short_frame"));
 
     let (mut tx, mut rx) = tokio::io::duplex(64);
     tx.write_all(&32_u32.to_be_bytes()).await?;
-    let timeout_err = read_ipc_frame_within::<_, Value>(&mut rx, Duration::from_millis(80))
-        .await
-        .err()
-        .ok_or("stalled frame must time out")?;
+    let timeout_err =
+        read_ipc_frame_within::<_, DaemonRpcRequest>(&mut rx, Duration::from_millis(80))
+            .await
+            .err()
+            .ok_or("stalled frame must time out")?;
     assert_eq!(timeout_err.detail_code.as_deref(), Some("ipc_timeout"));
     drop(tx);
     Ok(())

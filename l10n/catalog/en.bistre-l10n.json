@@ -820,6 +820,74 @@
       "max_chars": 72,
       "placeholders": {}
     },
+    "chat.branch.compare": {
+      "message": "Compare",
+      "context": "Inline button to compare sibling branches side by side inside the chat",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "chat.branch.compare_active": {
+      "message": "Active",
+      "context": "Badge marking the currently selected branch in inline branch comparison",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "chat.branch.compare_close": {
+      "message": "Close comparison",
+      "context": "Button to close the inline side-by-side branch comparison view",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "chat.branch.compare_diff_summary": {
+      "message": "+{added} / -{removed} lines",
+      "context": "Line difference summary between two compared sibling branches",
+      "tone": "diagnostic",
+      "max_chars": 28,
+      "placeholders": {
+        "added": {
+          "type": "int",
+          "example": "4"
+        },
+        "removed": {
+          "type": "int",
+          "example": "2"
+        }
+      }
+    },
+    "chat.branch.compare_sibling": {
+      "message": "Branch {index}",
+      "context": "Label for one numbered sibling branch pill inside the chat feed",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {
+        "index": {
+          "type": "int",
+          "example": "2"
+        }
+      }
+    },
+    "chat.branch.compare_switch": {
+      "message": "Switch to branch",
+      "context": "Button inside inline branch comparison to make the compared sibling active",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "chat.branch.compare_turns": {
+      "message": "{count} turns",
+      "context": "Turn count badge on a sibling branch pill in inline comparison",
+      "tone": "diagnostic",
+      "max_chars": 20,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
     "chat.branch_fold.count": {
       "message": "{count, plural, =1{1 folded turn} other{{count} folded turns}}",
       "context": "Badge showing how many earlier conversation turns are folded inside a summary banner",
@@ -3437,27 +3505,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "chat.tree.empty": {
-      "message": "No messages in this chat yet.",
-      "context": "Empty state inside session tree overlay",
-      "tone": "calm_editorial",
-      "max_chars": 56,
-      "placeholders": {}
-    },
-    "chat.tree.jump_prompt": {
-      "message": "Jump to prompt",
-      "context": "Action / shortcut to jump directly to an earlier prompt",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "chat.tree.title": {
-      "message": "Conversation tree",
-      "context": "Title of the visual branching session tree overlay",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
     "chat.truncated_reply": {
       "message": "Response reached output limit",
       "context": "Inline status label when a reply stopped at max_tokens",
@@ -3951,6 +3998,13 @@
       "max_chars": 48,
       "placeholders": {}
     },
+    "composer.slash.compare_desc": {
+      "message": "Compare sibling branches inline",
+      "context": "Description for /compare slash command in the composer action stream",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
     "composer.slash.continue_desc": {
       "message": "Continue the last reply",
       "context": "Slash command menu: /continue asks the model to go on from its last reply",
@@ -3982,13 +4036,6 @@
     "composer.slash.rewind_desc": {
       "message": "Remove your last message and its reply",
       "context": "Description for /rewind slash command: removes the last message you sent and everything after it",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "composer.slash.tree_desc": {
-      "message": "View conversation branches",
-      "context": "Description for /tree slash command",
       "tone": "calm_editorial",
       "max_chars": 48,
       "placeholders": {}
@@ -5746,6 +5793,13 @@
       "max_chars": 22,
       "placeholders": {}
     },
+    "settings.agent.background_hub_hint": {
+      "message": "Sleep survival, unattended policy",
+      "context": "Subtitle on the Background hub row in Agent settings",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
     "settings.agent.choose_folder": {
       "message": "Choose folder...",
       "context": "Choose workspace folder button",
@@ -5765,6 +5819,13 @@
       "context": "Safety description for opt-in computer use",
       "tone": "calm_editorial",
       "max_chars": 120,
+      "placeholders": {}
+    },
+    "settings.agent.device_hub_hint": {
+      "message": "Computer Use, Phone Use, Termux",
+      "context": "Subtitle on the Device Control hub row in Agent settings",
+      "tone": "calm_editorial",
+      "max_chars": 48,
       "placeholders": {}
     },
     "settings.agent.hooks_allow": {
@@ -6002,10 +6063,10 @@
       "placeholders": {}
     },
     "settings.agent.mcp_hub_hint": {
-      "message": "MCP servers, sleep policy, device controls",
+      "message": "MCP servers, JSON import, registry",
       "context": "Subtitle on the MCP hub row in Agent settings",
       "tone": "calm_editorial",
-      "max_chars": 72,
+      "max_chars": 48,
       "placeholders": {}
     },
     "settings.agent.mcp_import_action": {
@@ -6250,10 +6311,10 @@
       "placeholders": {}
     },
     "settings.agent.memory_hub_hint": {
-      "message": "Saved memory and scheduled tasks",
+      "message": "Saved memory across chats",
       "context": "Subtitle on the Memory hub row in Agent settings",
       "tone": "calm_editorial",
-      "max_chars": 72,
+      "max_chars": 48,
       "placeholders": {}
     },
     "settings.agent.no_folders": {
@@ -6384,6 +6445,13 @@
           "example": "/workspace/docs"
         }
       }
+    },
+    "settings.agent.schedules_hub_hint": {
+      "message": "Recurring background tasks",
+      "context": "Subtitle on the Schedules hub row in Agent settings",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
     },
     "settings.agent.shell_allowlist_clear": {
       "message": "Clear all",
@@ -9350,16 +9418,37 @@
       "max_chars": 64,
       "placeholders": {}
     },
-    "settings.subtab.agent.mcp_runtime": {
-      "message": "MCP",
-      "context": "Sub-tab label in Agent, Tools & Schedules settings for MCP servers, sleep survival, and unattended runtime policies",
+    "settings.subtab.agent.background": {
+      "message": "Background",
+      "context": "Hub row title in Agent settings for sleep survival and unattended policy",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
-    "settings.subtab.agent.memory_schedules": {
+    "settings.subtab.agent.device": {
+      "message": "Device Control",
+      "context": "Hub row and section title in Agent settings for Computer Use, Phone Use, and Termux",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.subtab.agent.mcp": {
+      "message": "MCP",
+      "context": "Hub row title in Agent settings for MCP servers and registry",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.subtab.agent.memory": {
       "message": "Memory",
-      "context": "Sub-tab label in Agent, Tools & Schedules settings for saved memory, scheduled tasks, and skills",
+      "context": "Hub row title in Agent settings for cross-chat saved memory",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.subtab.agent.schedules": {
+      "message": "Schedules",
+      "context": "Hub row title in Agent settings for recurring scheduled tasks",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
@@ -9679,13 +9768,6 @@
       "max_chars": 20,
       "placeholders": {}
     },
-    "shell.role.tool": {
-      "message": "Tool",
-      "context": "Speaker label for tool output rows in conversation history",
-      "tone": "calm_editorial",
-      "max_chars": 20,
-      "placeholders": {}
-    },
     "shell.role.user": {
       "message": "You",
       "context": "Speaker label for user messages",
@@ -9705,13 +9787,6 @@
       "context": "Button in the safe-mode top banner that exits safe mode and clears startup crash history",
       "tone": "concise_action",
       "max_chars": 28,
-      "placeholders": {}
-    },
-    "shell.search.placeholder": {
-      "message": "Search messages...",
-      "context": "Inline chat history search input placeholder",
-      "tone": "calm_editorial",
-      "max_chars": 48,
       "placeholders": {}
     },
     "shell.search.results": {

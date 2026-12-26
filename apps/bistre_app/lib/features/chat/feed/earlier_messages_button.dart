@@ -73,17 +73,19 @@ Widget regenerateWithModelTrigger({
   ),
 );
 
-/// Compact branch sibling pager (`< 1 / 2 >`) inside a message action bar.
+/// Compact inline branch switcher (`< 1 / 2 >`) with optional side-by-side compare toggle.
 Widget buildPassageBranchPager(
   BistreThemeData theme,
   BistreLocalizationController l10n, {
   required int index,
   required int total,
   required ValueChanged<int> onDelta,
+  bool comparing = false,
+  VoidCallback? onToggleCompare,
 }) => bistrePanel(
   theme.bgSurface,
   radius: BistreRadius.full,
-  border: theme.borderHairline,
+  border: comparing ? theme.accentBrass : theme.borderHairline,
   padding: BistreSpacing.xy(3, 1),
   child: bistreRow([
     BistreIconButton(
@@ -109,6 +111,21 @@ Widget buildPassageBranchPager(
       semanticsLabel: l10n.t(L10nKey.chatBranchNext),
       onPressed: index + 1 < total ? () => onDelta(1) : null,
     ),
+    if (onToggleCompare != null)
+      BistreIconButton(
+        icon: BistreUiIcon.branchTree,
+        size: 12,
+        dimension: 22,
+        active: comparing,
+        toggled: comparing,
+        color: comparing ? theme.accentBrass : theme.inkSecondary,
+        semanticsLabel: l10n.t(
+          comparing
+              ? L10nKey.chatBranchCompareClose
+              : L10nKey.chatBranchCompare,
+        ),
+        onPressed: onToggleCompare,
+      ),
   ]),
 );
 
