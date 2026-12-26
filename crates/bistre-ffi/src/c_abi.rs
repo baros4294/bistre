@@ -50,7 +50,7 @@ fn into_raw_buf(bytes: Vec<u8>) -> BistreBuf {
     BistreBuf { ptr, len }
 }
 
-fn string_to_buf(s: String) -> BistreBuf {
+pub(crate) fn string_to_buf(s: String) -> BistreBuf {
     into_raw_buf(s.into_bytes())
 }
 
@@ -80,7 +80,7 @@ unsafe fn read_utf8(ptr: *const u8, len: usize) -> Result<String, String> {
     unsafe_code,
     reason = "Audited C-ABI boundary borrowing caller-owned UTF-8 slices without copying."
 )]
-unsafe fn borrow_utf8_lossy<'a>(ptr: *const u8, len: usize) -> Cow<'a, str> {
+pub(crate) unsafe fn borrow_utf8_lossy<'a>(ptr: *const u8, len: usize) -> Cow<'a, str> {
     if ptr.is_null() || len == 0 {
         return Cow::Borrowed("");
     }
