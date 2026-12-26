@@ -1463,6 +1463,7 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
 
             ci_doc = (REPO_ROOT / "docs/CI_AND_RELEASE.md").read_text(encoding="utf-8")
             self.assertIn("coloredbox_delta_hard_fail_ms = 150", ci_doc)
+            self.assertIn("max(ceil(main_best_delta_ms * 1.05), 75 ms)", ci_doc)
             self.assertIn("<= 900 ms", ci_doc)
             self.assertIn("350 ms", ci_doc)
             self.assertNotIn("\u2014", ci_doc)
@@ -1560,6 +1561,113 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             self.assertEqual(fb_data["baseline_source"], "fallback")
             self.assertEqual(fb_data["effective_delta_threshold_ms"], 150)
             self.assertEqual(fb_data["coloredbox_delta_ms"], 150)
+            self.assertEqual(fb_data["ratchet_min_threshold_ms"], 75)
+
+            # 6) PR delta ratchet noise floor when main_best_delta_ms == 0:
+            #    default 75ms floor passes +32ms and +75ms, fails +76ms, applies to env
+            #    baselines too, respects explicit ANDROID_PERF_RATCHET_MIN_THRESHOLD_MS
+            #    overrides, and rejects invalid non-integer values.
+            baseline_path.write_text(json.dumps({"main_best_delta_ms": 0}), encoding="utf-8")
+            zero_32_json = out_dir / "ratchet_zero_32.json"
+            proc_zero_32, _, _ = run_stub(
+                total_times=[1632, 1632, 1632, 1632, 1632],
+                extra_env={
+                    "ANDROID_PERF_MODE": "pr_ratchet",
+                    "ANDROID_COLOREDBOX_FLOOR_MS": "1600",
+                    "ANDROID_PERF_BASELINE_FILE": str(baseline_path),
+                    "ANDROID_PERF_JSON_OUT": str(zero_32_json),
+                },
+            )
+            self.assertEqual(proc_zero_32.returncode, 0, proc_zero_32.stderr)
+            self.assertIn("effective_delta_threshold_ms=75", proc_zero_32.stdout)
+            self.assertIn("ratchet_min_threshold_ms=75", proc_zero_32.stdout)
+            zero_32_data = json.loads(zero_32_json.read_text(encoding="utf-8"))
+            self.assertEqual(zero_32_data["main_best_delta_ms"], 0)
+            self.assertEqual(zero_32_data["baseline_source"], "baseline_file")
+            self.assertEqual(zero_32_data["effective_delta_threshold_ms"], 75)
+            self.assertEqual(zero_32_data["ratchet_min_threshold_ms"], 75)
+            self.assertEqual(zero_32_data["coloredbox_delta_ms"], 32)
+            self.assertTrue(zero_32_data["passed"])
+
+            proc_zero_75, _, _ = run_stub(
+                total_times=[1675, 1675, 1675, 1675, 1675],
+                extra_env={
+                    "ANDROID_PERF_MODE": "pr_ratchet",
+                    "ANDROID_COLOREDBOX_FLOOR_MS": "1600",
+                    "ANDROID_PERF_BASELINE_FILE": str(baseline_path),
+                },
+            )
+            self.assertEqual(proc_zero_75.returncode, 0, proc_zero_75.stderr)
+
+            proc_zero_76, _, _ = run_stub(
+                total_times=[1676, 1676, 1676, 1676, 1676],
+                extra_env={
+                    "ANDROID_PERF_MODE": "pr_ratchet",
+                    "ANDROID_COLOREDBOX_FLOOR_MS": "1600",
+                    "ANDROID_PERF_BASELINE_FILE": str(baseline_path),
+                },
+            )
+            self.assertNotEqual(proc_zero_76.returncode, 0)
+            self.assertIn("ColoredBox baseline delta 76ms", proc_zero_76.stderr)
+            self.assertIn("pr_ratchet threshold 75ms", proc_zero_76.stderr)
+
+            zero_env_json = out_dir / "ratchet_zero_env.json"
+            proc_zero_env, _, _ = run_stub(
+                total_times=[1632, 1632, 1632, 1632, 1632],
+                extra_env={
+                    "ANDROID_PERF_MODE": "pr_ratchet",
+                    "ANDROID_COLOREDBOX_FLOOR_MS": "1600",
+                    "ANDROID_MAIN_BEST_DELTA_MS": "0",
+                    "ANDROID_PERF_JSON_OUT": str(zero_env_json),
+                },
+            )
+            self.assertEqual(proc_zero_env.returncode, 0, proc_zero_env.stderr)
+            zero_env_data = json.loads(zero_env_json.read_text(encoding="utf-8"))
+            self.assertEqual(zero_env_data["baseline_source"], "env")
+            self.assertEqual(zero_env_data["effective_delta_threshold_ms"], 75)
+            self.assertEqual(zero_env_data["ratchet_min_threshold_ms"], 75)
+
+            override_ok_json = out_dir / "ratchet_override_ok.json"
+            proc_override_ok, _, _ = run_stub(
+                total_times=[1640, 1640, 1640, 1640, 1640],
+                extra_env={
+                    "ANDROID_PERF_MODE": "pr_ratchet",
+                    "ANDROID_COLOREDBOX_FLOOR_MS": "1600",
+                    "ANDROID_PERF_BASELINE_FILE": str(baseline_path),
+                    "ANDROID_PERF_RATCHET_MIN_THRESHOLD_MS": "40",
+                    "ANDROID_PERF_JSON_OUT": str(override_ok_json),
+                },
+            )
+            self.assertEqual(proc_override_ok.returncode, 0, proc_override_ok.stderr)
+            self.assertIn("ratchet_min_threshold_ms=40", proc_override_ok.stdout)
+            override_data = json.loads(override_ok_json.read_text(encoding="utf-8"))
+            self.assertEqual(override_data["effective_delta_threshold_ms"], 40)
+            self.assertEqual(override_data["ratchet_min_threshold_ms"], 40)
+
+            proc_override_fail, _, _ = run_stub(
+                total_times=[1641, 1641, 1641, 1641, 1641],
+                extra_env={
+                    "ANDROID_PERF_MODE": "pr_ratchet",
+                    "ANDROID_COLOREDBOX_FLOOR_MS": "1600",
+                    "ANDROID_PERF_BASELINE_FILE": str(baseline_path),
+                    "ANDROID_PERF_RATCHET_MIN_THRESHOLD_MS": "40",
+                },
+            )
+            self.assertNotEqual(proc_override_fail.returncode, 0)
+            self.assertIn("ColoredBox baseline delta 41ms", proc_override_fail.stderr)
+            self.assertIn("pr_ratchet threshold 40ms", proc_override_fail.stderr)
+
+            proc_invalid_floor, adb_invalid_floor, _ = run_stub(
+                total_times=[1600, 1600, 1600, 1600, 1600],
+                extra_env={
+                    "ANDROID_PERF_MODE": "pr_ratchet",
+                    "ANDROID_COLOREDBOX_FLOOR_MS": "1600",
+                    "ANDROID_PERF_RATCHET_MIN_THRESHOLD_MS": "-5",
+                },
+            )
+            self.assertEqual(proc_invalid_floor.returncode, 2)
+            self.assertIn("ANDROID_PERF_RATCHET_MIN_THRESHOLD_MS must be a non-negative integer", proc_invalid_floor.stderr)
+            self.assertEqual(adb_invalid_floor, [])
 
     def test_emulator_perf_parses_meminfo_categories_and_coloredbox_idle_pss_delta(self) -> None:
         import zipfile
