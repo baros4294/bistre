@@ -193,11 +193,13 @@ pub mod thin_serde;
 pub mod thin_sort;
 pub use thin_serde::{from_json_value, to_json_value};
 pub use thin_sort::{sort_by_thin, sort_stable_by_thin};
+mod default_models;
 mod snippet_latex;
 mod snippet_markdown;
 mod text_utils;
 pub mod token_count_wire;
 pub mod token_estimate;
+pub use default_models::DefaultModelsPrefs;
 pub use queries::{
     AttachmentRef, BootSnapshot, CheckpointMetadata, CheckpointStats, LiveAttachmentRefs,
     LiveStorageRefSnapshot, MAX_NODE_ROLE_LOOKUP_IDS, ProjectedNodeMeta, SteeringLane,

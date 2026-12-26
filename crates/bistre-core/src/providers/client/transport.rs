@@ -18,12 +18,6 @@ pub(super) struct StreamCallbacks<'a> {
     pub(super) on_thinking: &'a mut (dyn FnMut(&str) + Send),
 }
 
-fn can_retry_stream(state: &StreamState) -> bool {
-    crate::error_policy::may_retry_stream(&state.out.full_text, state.out.tool_calls.len())
-        && state.out.thinking_text.is_empty()
-        && !state.has_media()
-}
-
 pub(super) async fn read_sse_stream(
     req: &StreamCompletionRequest<'_, '_>,
     mut resp: HttpResponse,
@@ -59,7 +53,7 @@ pub(super) async fn read_sse_stream(
                     Ok(Err(None)) => "resume_stall",
                     _ => "stream_io",
                 };
-                if can_retry_stream(state) {
+                if state.can_safely_retry() {
                     let err = err_stream(detail);
                     wire_tap.finish_stream_error(&err, true);
                     return Err(err);
@@ -111,7 +105,7 @@ fn process_sse_bytes(
     let frames = match sse.push_frames(bytes) {
         Ok(frames) => frames,
         Err(err) => {
-            if can_retry_stream(state) {
+            if state.can_safely_retry() {
                 let retryable = err.key == DiagnosticKey::ProviderStreamInterrupted;
                 wire_tap.finish_stream_error(&err, retryable);
                 return Err(err);

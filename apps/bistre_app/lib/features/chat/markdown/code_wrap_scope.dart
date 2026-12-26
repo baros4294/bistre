@@ -164,16 +164,21 @@ class CodeChunkColumn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => LineSelection(
+    appendOrder: true,
     child: bistreColumn([
       Semantics(
         container: true,
         child: const LineSelection(
           appendOrder: true,
+          slotOrder: 0,
           child: _CompletedCodeChunks(),
         ),
       ),
       RepaintBoundary(
-        child: Semantics(container: true, child: const _LiveTailCodeChunk()),
+        child: Semantics(
+          container: true,
+          child: const LineSelection(slotOrder: 1, child: _LiveTailCodeChunk()),
+        ),
       ),
     ], start: true),
   );

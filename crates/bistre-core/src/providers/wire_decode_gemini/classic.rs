@@ -30,6 +30,9 @@ impl StreamState {
             .and_then(Value::as_array)
         {
             let count = u64::try_from(queries.len()).unwrap_or(u64::MAX);
+            if count > 0 {
+                self.mark_server_tool_observed();
+            }
             self.out.usage.web_searches = self.out.usage.web_searches.max(count);
         }
         if let Some(parts) = cand.pointer("/content/parts").and_then(Value::as_array) {
@@ -40,6 +43,13 @@ impl StreamState {
     fn decode_gemini_classic_parts(&mut self, parts: &[Value], out: &mut DecodedFrame) {
         let (mut combined_text, mut combined_thought) = (String::new(), String::new());
         for part in parts {
+            if part.get("executableCode").is_some()
+                || part.get("codeExecutionResult").is_some()
+                || part.get("executable_code").is_some()
+                || part.get("code_execution_result").is_some()
+            {
+                self.mark_server_tool_observed();
+            }
             let part_sig = first_non_empty_str(part, &["thoughtSignature", "thought_signature"])
                 .map(ToOwned::to_owned);
             let is_thought = part.get("thought").and_then(Value::as_bool) == Some(true);

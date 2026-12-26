@@ -1312,3 +1312,249 @@ async fn subagent_multi_step_max_spend_micros_halts_before_second_step() -> Test
     assert_eq!(server.finish().await.len(), 1);
     Ok(())
 }
+
+fn build_text_free_subagent_history() -> Vec<bistre_protocol::NodeRecord> {
+    let mut history = vec![super::synthetic_node(
+        "t-sub",
+        NodeRole::User,
+        "inspect workspace".to_owned(),
+        None,
+    )];
+    // An empty assistant node without tool_calls must be stripped by normalize_sendable_history.
+    history.push(super::synthetic_node(
+        "t-sub",
+        NodeRole::Assistant,
+        String::new(),
+        None,
+    ));
+    let calls = vec![
+        batch_call(
+            "subagent:01900000-0000-7000-8000-000000000001:s0:tu_1",
+            "read",
+            &json!({ "path": "note.txt" }),
+        ),
+        batch_call(
+            "subagent:01900000-0000-7000-8000-000000000001:s0:tu_2",
+            "grep",
+            &json!({ "pattern": "hello" }),
+        ),
+    ];
+    let outcomes = vec![
+        crate::tool_batch::SubagentToolCallOutcome {
+            call_id: "subagent:01900000-0000-7000-8000-000000000001:s0:tu_1".to_owned(),
+            tool_name: "read".to_owned(),
+            output_text: "hello world\n".to_owned(),
+            is_error: false,
+        },
+        crate::tool_batch::SubagentToolCallOutcome {
+            call_id: "subagent:01900000-0000-7000-8000-000000000001:s0:tu_2".to_owned(),
+            tool_name: "grep".to_owned(),
+            output_text: "[grep error]: no matches".to_owned(),
+            is_error: true,
+        },
+    ];
+    super::append_subagent_tool_turn(&mut history, "t-sub", String::new(), &calls, outcomes);
+    crate::turn_context::normalize_sendable_history(history, false)
+}
+
+#[test]
+fn text_free_subagent_tool_turn_replays_valid_anthropic_openai_and_gemini_wire_history()
+-> TestResult {
+    let normalized = build_text_free_subagent_history();
+    assert_eq!(normalized.len(), 4);
+    assert_eq!(normalized.first().map(|n| n.role), Some(NodeRole::User));
+    assert_eq!(normalized.get(1).map(|n| n.role), Some(NodeRole::Assistant));
+    assert_eq!(normalized.get(2).map(|n| n.role), Some(NodeRole::Tool));
+    assert_eq!(normalized.get(3).map(|n| n.role), Some(NodeRole::Tool));
+
+    let empty_refs: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let anth = crate::wire_history::build_anthropic_messages_with_opts(
+        &normalized,
+        None,
+        &empty_refs,
+        None,
+        None,
+        true,
+    );
+    assert_eq!(anth.len(), 3);
+    assert!(!anth.iter().any(|m| {
+        m.get("role").and_then(serde_json::Value::as_str) == Some("assistant")
+            && (m.get("content").and_then(serde_json::Value::as_str) == Some("")
+                || m.get("content")
+                    .and_then(serde_json::Value::as_array)
+                    .is_some_and(Vec::is_empty))
+    }));
+    let anth_uses = anth
+        .get(1)
+        .and_then(|m| m.get("content"))
+        .and_then(serde_json::Value::as_array)
+        .ok_or("missing anthropic assistant blocks")?;
+    let anth_results = anth
+        .get(2)
+        .and_then(|m| m.get("content"))
+        .and_then(serde_json::Value::as_array)
+        .ok_or("missing anthropic tool_result blocks")?;
+    assert_eq!(anth_uses.len(), 2);
+    assert_eq!(anth_results.len(), 2);
+    assert_eq!(
+        anth_uses.first().and_then(|b| b.get("id")),
+        anth_results.first().and_then(|b| b.get("tool_use_id"))
+    );
+    assert_eq!(
+        anth_uses.get(1).and_then(|b| b.get("id")),
+        anth_results.get(1).and_then(|b| b.get("tool_use_id"))
+    );
+    assert_eq!(
+        anth_results
+            .get(1)
+            .and_then(|b| b.get("is_error"))
+            .and_then(serde_json::Value::as_bool),
+        Some(true)
+    );
+
+    let oai = crate::wire_history::build_openai_responses_input_with_opts(
+        &normalized,
+        None,
+        &empty_refs,
+        None,
+        0,
+        None,
+        true,
+    );
+    assert_eq!(oai.len(), 5);
+    assert_eq!(
+        oai.get(1)
+            .and_then(|m| m.get("type"))
+            .and_then(serde_json::Value::as_str),
+        Some("function_call")
+    );
+    assert_eq!(
+        oai.get(1).and_then(|m| m.get("call_id")),
+        oai.get(3).and_then(|m| m.get("call_id"))
+    );
+    assert_eq!(
+        oai.get(2).and_then(|m| m.get("call_id")),
+        oai.get(4).and_then(|m| m.get("call_id"))
+    );
+
+    let gem = crate::wire_history_gemini::build_gemini_generate_contents_with_opts(
+        &normalized,
+        None,
+        &empty_refs,
+        None,
+        None,
+        true,
+    );
+    assert_eq!(gem.len(), 3);
+    assert_eq!(
+        gem.get(1)
+            .and_then(|t| t.get("parts"))
+            .and_then(serde_json::Value::as_array)
+            .map(Vec::len),
+        Some(2)
+    );
+    assert_eq!(
+        gem.get(2)
+            .and_then(|t| t.get("parts"))
+            .and_then(serde_json::Value::as_array)
+            .map(Vec::len),
+        Some(2)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn anthropic_multi_step_subagent_without_preamble_text_sends_structured_tool_turns()
+-> TestResult {
+    let step1_sse = concat!(
+        "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_1\",\"name\":\"read\",\"input\":{}}}\n\n",
+        "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"path\\\":\\\"note.txt\\\"}\"}}\n\n",
+        "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+        "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_2\",\"name\":\"glob\",\"input\":{}}}\n\n",
+        "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"pattern\\\":\\\"*.txt\\\"}\"}}\n\n",
+        "data: {\"type\":\"content_block_stop\",\"index\":1}\n\n",
+        "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"},\"usage\":{\"output_tokens\":12}}\n\n",
+        "data: {\"type\":\"message_stop\"}\n\n",
+    );
+    let step2_sse = concat!(
+        "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+        "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"verified note.txt\"}}\n\n",
+        "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+        "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":6}}\n\n",
+        "data: {\"type\":\"message_stop\"}\n\n",
+    );
+    let server =
+        MockServer::start(vec![Scripted::sse(step1_sse), Scripted::sse(step2_sse)]).await?;
+    let mut fx = SubagentFixture::open(&server, None).await?;
+    fx.provider = fx
+        .engine
+        .create_provider(
+            "AnthropicMock".to_owned(),
+            ProviderDialect::Anthropic,
+            format!("{}/v1", server.base()),
+            TEST_MODEL.to_owned(),
+            "anthropic".to_owned(),
+            String::new(),
+            Some("sk-ant-test".to_owned()),
+        )
+        .await?;
+    fx.engine
+        .set_kv_meta(
+            format!("provider.adv:{}", fx.provider.id),
+            r#"{"allowInsecureHttp":true}"#.to_owned(),
+        )
+        .await?;
+    fx.engine.storage.save_settings(AppSettings {
+        trust_preset: TrustPreset::UnchainedSandbox,
+        ..AppSettings::default()
+    })?;
+
+    let catalog = resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
+    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let out = fx
+        .run_worker(&catalog, &cancel_flag, &RunApprovalPolicy::INTERACTIVE)
+        .await?;
+    assert!(out.ok);
+    assert!(out.output_text.contains("verified note.txt"));
+    assert_eq!(fx.engine.storage.list_nodes(&fx.thread_id)?.len(), 0);
+
+    let requests = server.finish().await;
+    assert_eq!(requests.len(), 2);
+    let step2_body = requests
+        .get(1)
+        .ok_or("missing step 2 request")?
+        .body_json()?;
+    let messages = step2_body
+        .get("messages")
+        .and_then(serde_json::Value::as_array)
+        .ok_or("missing anthropic messages")?;
+    assert_eq!(messages.len(), 3);
+    let asst_blocks = messages
+        .get(1)
+        .and_then(|m| m.get("content"))
+        .and_then(serde_json::Value::as_array)
+        .ok_or("expected structured assistant tool_use array")?;
+    let result_blocks = messages
+        .get(2)
+        .and_then(|m| m.get("content"))
+        .and_then(serde_json::Value::as_array)
+        .ok_or("expected structured user tool_result array")?;
+    assert_eq!(asst_blocks.len(), 2);
+    assert_eq!(result_blocks.len(), 2);
+    assert_eq!(
+        asst_blocks
+            .first()
+            .and_then(|b| b.get("type"))
+            .and_then(serde_json::Value::as_str),
+        Some("tool_use")
+    );
+    assert_eq!(
+        asst_blocks.first().and_then(|b| b.get("id")),
+        result_blocks.first().and_then(|b| b.get("tool_use_id"))
+    );
+    assert_eq!(
+        asst_blocks.get(1).and_then(|b| b.get("id")),
+        result_blocks.get(1).and_then(|b| b.get("tool_use_id"))
+    );
+    Ok(())
+}

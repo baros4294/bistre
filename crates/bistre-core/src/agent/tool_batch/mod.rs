@@ -46,10 +46,19 @@ pub(crate) struct ToolBatchOutcome {
     pub steered: bool,
 }
 
+/// Structured per-call result collected during an ephemeral subagent step.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SubagentToolCallOutcome {
+    pub call_id: String,
+    pub tool_name: String,
+    pub output_text: String,
+    pub is_error: bool,
+}
+
 /// Outcome of executing all tool calls emitted in one ephemeral subagent step.
 #[derive(Debug)]
 pub(crate) struct SubagentToolBatchOutcome {
-    pub outputs: Vec<String>,
+    pub outcomes: Vec<SubagentToolCallOutcome>,
     pub cancelled: bool,
 }
 

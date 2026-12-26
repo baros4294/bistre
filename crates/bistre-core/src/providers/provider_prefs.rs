@@ -260,46 +260,7 @@ pub(crate) struct ProviderRequestOverrides {
 }
 
 /// Parsed `settings.default_models` slot routing configuration.
-#[derive(Debug, Clone)]
-pub(crate) struct DefaultModelsPrefs {
-    pub global_provider_id: String,
-    pub global_model_id: String,
-    pub title_follow_global: bool,
-    pub title_provider_id: String,
-    pub title_model_id: String,
-    pub title_prompt_template: String,
-    pub summary_follow_global: bool,
-    pub summary_provider_id: String,
-    pub summary_model_id: String,
-    pub translation_follow_global: bool,
-    pub translation_provider_id: String,
-    pub translation_model_id: String,
-    pub translation_target_language: String,
-    pub stt_provider_id: String,
-    pub stt_model_id: String,
-}
-
-impl Default for DefaultModelsPrefs {
-    fn default() -> Self {
-        Self {
-            global_provider_id: String::new(),
-            global_model_id: String::new(),
-            title_follow_global: true,
-            title_provider_id: String::new(),
-            title_model_id: String::new(),
-            title_prompt_template: String::new(),
-            summary_follow_global: true,
-            summary_provider_id: String::new(),
-            summary_model_id: String::new(),
-            translation_follow_global: true,
-            translation_provider_id: String::new(),
-            translation_model_id: String::new(),
-            translation_target_language: "English".to_owned(),
-            stt_provider_id: String::new(),
-            stt_model_id: String::new(),
-        }
-    }
-}
+pub(crate) use bistre_protocol::DefaultModelsPrefs;
 
 /// The API formats a Custom provider can speak, as saved under `customDialect` (any other value,
 /// including the default `openai_chat`, means Chat Completions).
@@ -451,42 +412,10 @@ pub(crate) fn drop_headers_if_origin_changed(
 }
 /// Loads `settings.default_models` from SQLite `kv_meta`.
 pub(crate) fn load_default_models(storage: &StorageHandle) -> DefaultModelsPrefs {
-    let Ok(Some(raw)) = storage.get_kv_meta("settings.default_models") else {
+    let Ok(raw) = storage.get_kv_meta("settings.default_models") else {
         return DefaultModelsPrefs::default();
     };
-    let Ok(val) = serde_json::from_str::<Value>(&raw) else {
-        return DefaultModelsPrefs::default();
-    };
-    let get_s = |k: &str| {
-        val.get(k)
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim()
-            .to_owned()
-    };
-    let get_b = |k: &str| val.get(k).and_then(Value::as_bool).unwrap_or(true);
-    let target_lang = get_s("translationTargetLanguage");
-    DefaultModelsPrefs {
-        global_provider_id: get_s("globalProviderId"),
-        global_model_id: get_s("globalModelId"),
-        title_follow_global: get_b("titleFollowGlobal"),
-        title_provider_id: get_s("titleProviderId"),
-        title_model_id: get_s("titleModelId"),
-        title_prompt_template: get_s("titlePromptTemplate"),
-        summary_follow_global: get_b("summaryFollowGlobal"),
-        summary_provider_id: get_s("summaryProviderId"),
-        summary_model_id: get_s("summaryModelId"),
-        translation_follow_global: get_b("translationFollowGlobal"),
-        translation_provider_id: get_s("translationProviderId"),
-        translation_model_id: get_s("translationModelId"),
-        translation_target_language: if target_lang.is_empty() {
-            "English".to_owned()
-        } else {
-            target_lang
-        },
-        stt_provider_id: get_s("sttProviderId"),
-        stt_model_id: get_s("sttModelId"),
-    }
+    DefaultModelsPrefs::from_json(raw.as_deref())
 }
 
 /// Loads the optional per-chat spend cap (`kv_meta["thread_spend_limit:<thread_id>"]`).

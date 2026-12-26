@@ -243,11 +243,7 @@ fn apply_turn_terminal(turn: &ReplayedProviderTurn, state: &mut StreamState) -> 
             retryable,
             ..
         } => {
-            let no_output = state.out.full_text.is_empty()
-                && state.out.thinking_text.is_empty()
-                && state.out.tool_calls.is_empty()
-                && !state.has_media();
-            if no_output {
+            if state.can_safely_retry() {
                 let key = if *retryable {
                     DiagnosticKey::ProviderStreamInterrupted
                 } else {

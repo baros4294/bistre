@@ -877,13 +877,13 @@
       "placeholders": {}
     },
     "chat.branch.compare_turns": {
-      "message": "{count} أدوار",
+      "message": "{count, plural, zero{0 أدوار} one{دور واحد} two{دوران} few{{count} أدوار} many{{count} دورًا} other{{count} دور}}",
       "context": "Turn count badge on a sibling branch pill in inline comparison",
       "tone": "diagnostic",
       "max_chars": 20,
       "placeholders": {
         "count": {
-          "type": "int",
+          "type": "plural",
           "example": "3"
         }
       }

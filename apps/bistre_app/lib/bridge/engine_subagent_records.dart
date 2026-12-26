@@ -151,11 +151,12 @@ class EngineSubagentTranscriptIndexRow {
     required this.status,
     required this.charLen,
     required this.errorFlag,
+    this.targetSummary,
   });
 
   final int step, charLen;
   final String eventType, status;
-  final String? toolName;
+  final String? toolName, targetSummary;
   final bool errorFlag;
 
   static EngineSubagentTranscriptIndexRow fromJson(Map<String, Object?> m) =>
@@ -166,6 +167,7 @@ class EngineSubagentTranscriptIndexRow {
         status: jsonStr(m, 'status'),
         charLen: jsonInt(m, 'char_len'),
         errorFlag: jsonBool(m, 'error_flag'),
+        targetSummary: m['target_summary'] as String?,
       );
 }
 

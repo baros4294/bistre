@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:bistre_app/bridge/bin_reader.dart';
 import 'package:bistre_app/bridge/snapshot_bin.dart';
+import 'package:bistre_app/features/shell/controller/ui_display_prefs.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Uint8List _minimalRenderProjectionBin(String threadId) {
@@ -147,9 +148,11 @@ Uint8List _sampleBootSnapshotBin() {
     ..writeOptU32(null)
     ..writeOptU32(null)
     ..writeI64(100)
-    ..writeI64(200)
-    ..writeOptString('{"compact":true}')
-    ..writeOptString(null)
+    ..writeI64(200);
+  _writeUiPrefs(w);
+  w.writeOptString('assistant');
+  _writeDefaultModels(w);
+  w
     ..writeOptString('t-1')
     ..writeU32(1);
   _writeProjectedNode(w, 'n-1', 't-1');
@@ -185,6 +188,59 @@ Uint8List _sampleBootSnapshotBin() {
     ..writeI64(1500)
     ..writeI64(42);
   return w.takeBytes();
+}
+
+void _writeUiPrefs(BinWriter w) {
+  w
+    ..writeString('compact')
+    ..writeString('always')
+    ..writeBool(false)
+    ..writeBool(true)
+    ..writeBool(true)
+    ..writeBool(true)
+    ..writeBool(false)
+    ..writeBool(true)
+    ..writeBool(true)
+    ..writeBool(false)
+    ..writeString('sepia_light')
+    ..writeString('sepia_dark')
+    ..writeBool(true)
+    ..writeBool(false)
+    ..writeBool(true)
+    ..writeBool(false)
+    ..writeBool(true)
+    ..writeBool(true)
+    ..writeBool(false)
+    ..writeBool(true)
+    ..writeBool(false)
+    ..writeBool(true)
+    ..writeBool(false)
+    ..writeOptString('#1A2B3C');
+  for (var i = 0; i < 11; i++) {
+    w.writeOptString(null);
+  }
+  w.writeBool(false);
+}
+
+void _writeDefaultModels(BinWriter w) {
+  w
+    ..writeString('openai')
+    ..writeString('test-chat-model')
+    ..writeBool(false)
+    ..writeString('anthropic')
+    ..writeString('test-title-model')
+    ..writeString('Short title')
+    ..writeBool(true)
+    ..writeString('')
+    ..writeString('')
+    ..writeBool(false)
+    ..writeString('gemini')
+    ..writeString('test-translate-model')
+    ..writeString('French')
+    ..writeString('openai')
+    ..writeString('test-tts-model')
+    ..writeString('openai')
+    ..writeString('test-stt-model');
 }
 
 Uint8List _sampleThreadSnapshotBin() {
@@ -325,6 +381,28 @@ void main() {
       expect(boot.eventCursor, 42);
     },
   );
+
+  test('decodeBootSnapshotBin decodes typed uiPrefs, sidebarTab, and defaultModels', () {
+    final boot = decodeBootSnapshotBin(_sampleBootSnapshotBin());
+    expect(boot.uiPrefs.chatDensity, ChatDensity.compact);
+    expect(boot.uiPrefs.messageNavVisibility, 'always');
+    expect(boot.uiPrefs.showUserAvatar, isFalse);
+    expect(boot.uiPrefs.codeSyntaxThemeLight, 'sepia_light');
+    expect(boot.uiPrefs.codeSyntaxThemeDark, 'sepia_dark');
+    expect(boot.uiPrefs.newChatOnLaunch, isTrue);
+    expect(boot.uiPrefs.customTheme.bgCanvas, '#1A2B3C');
+    expect(boot.uiPrefs.customTheme.autoContrast, isFalse);
+    expect(boot.uiSidebarTab, 'assistant');
+    expect(boot.defaultModels.globalProviderId, 'openai');
+    expect(boot.defaultModels.globalModelId, 'test-chat-model');
+    expect(boot.defaultModels.titleFollowGlobal, isFalse);
+    expect(boot.defaultModels.titleProviderId, 'anthropic');
+    expect(boot.defaultModels.titleModelId, 'test-title-model');
+    expect(boot.defaultModels.titlePromptTemplate, 'Short title');
+    expect(boot.defaultModels.translationTargetLanguage, 'French');
+    expect(boot.defaultModels.speechModelId, 'test-tts-model');
+    expect(boot.defaultModels.sttModelId, 'test-stt-model');
+  });
 
   test(
     'decodeThreadSnapshotBin decodes grounding, goal, outline, and hits',
