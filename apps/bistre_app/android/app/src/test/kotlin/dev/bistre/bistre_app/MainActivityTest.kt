@@ -223,7 +223,7 @@ class MainActivityTest {
         assertEquals(
             "onFlutterUiDisplayed callback must be emitted once to Dart",
             1,
-            messenger.sentCalls.count { (ch, call) ->
+            messenger.outgoingCalls.count { (ch, call) ->
                 ch == AndroidHostContract.DESKTOP_HOST_CHANNEL &&
                     call.method == AndroidHostContract.CALLBACK_FLUTTER_UI_DISPLAYED
             },
