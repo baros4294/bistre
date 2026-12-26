@@ -3,6 +3,7 @@ import '../bridge/snapshot_bin_test.dart' as s20;
 import '../chat/chat_actions_compaction_test.dart' as s02;
 import '../chat/chat_composer_options_test.dart' as s05;
 import '../chat/chat_inline_edit_menu_test.dart' as s10;
+import '../chat/composer_popover_anchor_test.dart' as s24;
 import '../chat/ime_bidi_l10n_test.dart' as s09;
 import '../chat/prompt_keyboard_nav_suite.dart' as s14;
 import '../chat/turn_rewind_test.dart' as s15;
@@ -17,7 +18,7 @@ import '../settings/settings_agent_ota_test.dart' as s03;
 import '../settings/settings_ui_parity_test.dart' as s16;
 import '../shell/binary_thin_shell_test.dart' as s18;
 import '../shell/catalog_controller_sloc_test.dart' as s22;
-import '../shell/folio_controller_sloc_test.dart' as s24;
+import '../shell/folio_controller_sloc_test.dart' as s25;
 import '../shell/shell_resize_and_table_layout_test.dart' as s17;
 import '../shell/shell_threads_titles_test.dart' as s04;
 import '../shell/thread_controller_sloc_test.dart' as s21;
@@ -47,7 +48,8 @@ const List<ShardSuite> shard1Suites = <ShardSuite>[
   ShardSuite('shell/thread_controller_sloc_test.dart', s21.main),
   ShardSuite('shell/catalog_controller_sloc_test.dart', s22.main),
   ShardSuite('design/ink_primitives_sloc_test.dart', s23.main),
-  ShardSuite('shell/folio_controller_sloc_test.dart', s24.main),
+  ShardSuite('chat/composer_popover_anchor_test.dart', s24.main),
+  ShardSuite('shell/folio_controller_sloc_test.dart', s25.main),
 ];
 
 void main() => runShard(shard1Suites);
