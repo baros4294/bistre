@@ -5,7 +5,7 @@ name: Sync Linux Goldens
 #   - Manual dispatch (`gh workflow run sync-goldens.yml --ref main`) for post-failure
 #     recovery (including after automated GITHUB_TOKEN merges, which suppress `push` triggers),
 #     or a human push to `main` whose HEAD commit message contains `Sync-Goldens: true`:
-#     pushes `chore/sync-linux-goldens-<short-sha>`, opens or updates a pull request against
+#     pushes `chore/sync-goldens-<short-sha>`, opens or updates a pull request against
 #     `main`, and dispatches PR-scoped `ci.yml` (`pr_number` + `base_ref=main`).
 #   - Non-`main` refs fail fast up front to prevent `github-actions[bot]` commits on feature
 #     branches from disqualifying Stitch pull requests from auto-merge.
@@ -152,7 +152,7 @@ jobs:
           git commit -m "$commit_title"
           auth_header="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)"
           short_sha="${SOURCE_SHA:0:7}"
-          SYNC_BRANCH="chore/sync-linux-goldens-${short_sha}"
+          SYNC_BRANCH="chore/sync-goldens-${short_sha}"
           GIT_CONFIG_COUNT=1 \
             GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
             GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_header}" \

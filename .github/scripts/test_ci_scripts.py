@@ -456,6 +456,7 @@ def _run_automerge_with_stub_gh(
     api_pull_outcomes: list[tuple[int, str]] | None = None,
     api_checks_outcomes: list[tuple[int, str]] | None = None,
     workflow_run_outcomes: list[tuple[int, str]] | None = None,
+    head_ref: str = "stitch/test-pr",
     check: bool = True,
 ) -> tuple[subprocess.CompletedProcess[str], list[dict[str, object]]]:
     with tempfile.TemporaryDirectory() as td:
@@ -502,7 +503,7 @@ def _run_automerge_with_stub_gh(
             "    print(json.dumps({\n"
             "        'number': 42, 'state': 'open', 'draft': False,\n"
             "        'base': {'ref': 'main'},\n"
-            "        'head': {'ref': 'stitch/test-pr', 'sha': 'abc1234', 'repo': {'full_name': 'baros4294/bistre'}},\n"
+            f"        'head': {{'ref': {head_ref!r}, 'sha': 'abc1234', 'repo': {{'full_name': 'baros4294/bistre'}}}},\n"
             "        'user': {'login': 'bot'},\n"
             "    }))\n"
             "elif args[:1] == ['api'] and '/check-runs' in args[1]:\n"
@@ -644,6 +645,36 @@ class AutomergeWorkflowTests(unittest.TestCase):
         )
         self.assertNotEqual(unprocessable_proc.returncode, 0)
         self.assertEqual(sum(1 for c in unprocessable_calls if c["args"][:2] == ["pr", "merge"]), 1)
+
+    def test_automerge_accepts_sync_goldens_branch_and_rejects_unlisted(self) -> None:
+        sync_workflow_text = (REPO_ROOT / ".github/workflows/sync-goldens.yml").read_text(encoding="utf-8")
+        self.assertNotIn("\u2014", sync_workflow_text)
+        match = re.search(r'^\s*SYNC_BRANCH="([^"]+)"\s*$', sync_workflow_text, re.MULTILINE)
+        self.assertIsNotNone(match, "Missing SYNC_BRANCH assignment in sync-goldens.yml")
+        assert match is not None
+        branch_template = match.group(1)
+        self.assertIn("${short_sha}", branch_template)
+        sync_branch = branch_template.replace("${short_sha}", "a1b2c3d")
+
+        workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
+        script = _extract_automerge_run_script(workflow_text)
+
+        accepted_proc, accepted_calls = _run_automerge_with_stub_gh(
+            script, "ghp_custom_token", "ghs_fallback_token", head_ref=sync_branch
+        )
+        self.assertEqual(accepted_proc.returncode, 0)
+        accepted_cmds = [c["args"] for c in accepted_calls]
+        self.assertIn(
+            ["pr", "merge", "42", "--repo", "baros4294/bistre", "--squash", "--delete-branch", "--match-head-commit", "abc1234"],
+            accepted_cmds,
+        )
+
+        rejected_proc, rejected_calls = _run_automerge_with_stub_gh(
+            script, "ghp_custom_token", "ghs_fallback_token", head_ref="feature/random"
+        )
+        self.assertEqual(rejected_proc.returncode, 0)
+        self.assertIn("is not in automerge allowlist; skipping.", rejected_proc.stdout)
+        self.assertFalse(any(c["args"][:2] == ["pr", "merge"] for c in rejected_calls))
 
 
 class AndroidEmulatorPerfTests(unittest.TestCase):
