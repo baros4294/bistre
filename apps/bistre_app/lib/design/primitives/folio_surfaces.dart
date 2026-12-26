@@ -1,0 +1,99 @@
+import 'package:flutter/widgets.dart';
+
+import '../theme/bistre_theme.dart';
+
+/// 1. `BistreScaffold`: Edge-to-edge inset-safe page shell (Android 15/16 compliant).
+class BistreScaffold extends StatelessWidget {
+  const BistreScaffold({
+    super.key,
+    required this.header,
+    required this.body,
+    required this.footer,
+  });
+
+  final Widget header, body, footer;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context),
+        pad = MediaQuery.paddingOf(context),
+        insets = MediaQuery.viewInsetsOf(context);
+    return ColoredBox(
+      color: theme.bgCanvas,
+      child: pad
+          .copyWith(
+            bottom: insets.bottom > pad.bottom ? insets.bottom : pad.bottom,
+          )
+          .pad(
+            bistreColumn([
+              header,
+              const FolioDivider(),
+              body.exp,
+              footer,
+            ], max: true),
+          ),
+    );
+  }
+}
+
+enum FolioTone { canvas, surface, elevated }
+
+/// 2. `FolioSurface`: Tonal paper container with subtle 1px hairline border.
+class FolioSurface extends StatelessWidget {
+  const FolioSurface({
+    super.key,
+    required this.child,
+    this.tone = FolioTone.surface,
+    this.padding = const EdgeInsetsDirectional.all(BistreSpacing.s12),
+    this.borderRadius = BistreRadius.r10,
+    this.customBorderRadius,
+    this.bordered = true,
+    this.boxShadow,
+  });
+
+  final Widget child;
+  final FolioTone tone;
+  final EdgeInsetsGeometry padding;
+  final double borderRadius;
+  final BorderRadiusGeometry? customBorderRadius;
+  final bool bordered;
+  final List<BoxShadow>? boxShadow;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: switch (tone) {
+          FolioTone.canvas => theme.bgCanvas,
+          FolioTone.surface => theme.bgSurface,
+          FolioTone.elevated => theme.bgElevated,
+        },
+        borderRadius: customBorderRadius ?? BistreRadius.circular(borderRadius),
+        border: bordered
+            ? Border.all(
+                color: tone == FolioTone.elevated && theme.reducedEffects
+                    ? theme.borderControl
+                    : theme.borderHairline,
+              )
+            : null,
+        boxShadow: boxShadow,
+      ),
+      child: padding.pad(child),
+    );
+  }
+}
+
+/// 7. `FolioDivider`: Subtle 1px translucent hairline divider.
+class FolioDivider extends StatelessWidget {
+  const FolioDivider({super.key, this.vertical = false});
+
+  final bool vertical;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: vertical ? 1 : double.infinity,
+    height: vertical ? double.infinity : 1,
+    child: ColoredBox(color: BistreTheme.of(context).borderHairline),
+  );
+}
