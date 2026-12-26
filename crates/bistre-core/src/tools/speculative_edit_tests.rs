@@ -14,6 +14,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 struct TestEnv {
     _tmp: tempfile::TempDir,
+    db_path: PathBuf,
     storage: Arc<StorageHandle>,
     ledger: Arc<ReadLedger>,
     ws: PathBuf,
@@ -22,7 +23,8 @@ struct TestEnv {
 
 fn setup_env() -> Result<TestEnv, Box<dyn std::error::Error>> {
     let tmp = tempfile::tempdir()?;
-    let storage = StorageHandle::open(tmp.path().join("spec.sqlite3"))?;
+    let db_path = tmp.path().join("spec.sqlite3");
+    let storage = StorageHandle::open(db_path.clone())?;
     let thread = storage.create_thread(None, "Speculative", ThreadMode::Act, None, None)?;
     let ws = tmp.path().join("ws");
     std::fs::create_dir_all(ws.join("src"))?;
@@ -32,6 +34,7 @@ fn setup_env() -> Result<TestEnv, Box<dyn std::error::Error>> {
     bistre_protocol::atomic_write_bytes(&ws.join(".env"), b"SECRET=1\n")?;
     Ok(TestEnv {
         _tmp: tmp,
+        db_path,
         storage,
         ledger: Arc::new(ReadLedger::default()),
         ws,
@@ -393,6 +396,231 @@ async fn repeated_same_file_edits_with_recorded_ledger_commit_and_rollback_clean
             .list_checkpoints_metadata(&env_fail.thread_id, 20)?
             .len(),
         0
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn overwrite_existing_file_without_prior_read_fails_with_read_before_overwrite() -> TestResult
+{
+    let env = setup_env()?;
+    let cancel = CancellationToken::new();
+    let args = json!({
+        "operations": [
+            { "op": "write", "path": "src/a.txt", "content": "overwritten\n" }
+        ],
+        "verify": [
+            { "command": "echo ok" }
+        ]
+    });
+    let out = run_speculative_edit(
+        &env.storage,
+        &env.ledger,
+        std::slice::from_ref(&env.ws),
+        (&env.thread_id, Some("run_unread"), None),
+        &args,
+        &cancel,
+    )
+    .await?;
+    assert!(!out.ok);
+    assert!(out.output_text.contains("read_before_overwrite"));
+    assert_eq!(std::fs::read(env.ws.join("src/a.txt"))?, b"alpha\nbeta\n");
+
+    env.ledger
+        .record(&env.thread_id, "src/a.txt", &bytes_blake3(b"alpha\nbeta\n"));
+    let out_read = run_speculative_edit(
+        &env.storage,
+        &env.ledger,
+        std::slice::from_ref(&env.ws),
+        (&env.thread_id, Some("run_read"), None),
+        &args,
+        &cancel,
+    )
+    .await?;
+    assert!(out_read.ok, "unexpected failure: {}", out_read.output_text);
+    assert_eq!(
+        std::fs::read_to_string(env.ws.join("src/a.txt"))?,
+        "overwritten\n"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn external_edit_during_verification_preserves_user_bytes_and_retains_checkpoint()
+-> TestResult {
+    let env = setup_env()?;
+    let cancel = CancellationToken::new();
+    // Simulate a concurrent user edit to src/a.txt while verification runs, then fail verification.
+    let conflict_cmd = if cfg!(windows) {
+        "cmd /C \"echo USER_EDIT> src\\a.txt & exit 9\""
+    } else {
+        "printf 'USER_EDIT\\n' > src/a.txt && exit 9"
+    };
+    let args = json!({
+        "operations": [
+            { "op": "edit", "path": "src/a.txt", "target": "beta", "replacement": "SPECULATIVE" },
+            { "op": "write", "path": "src/temp_new.txt", "content": "clean me\n" }
+        ],
+        "verify": [
+            { "command": conflict_cmd, "label": "conflict-check" }
+        ]
+    });
+    let out = run_speculative_edit(
+        &env.storage,
+        &env.ledger,
+        std::slice::from_ref(&env.ws),
+        (&env.thread_id, Some("run_conflict"), None),
+        &args,
+        &cancel,
+    )
+    .await?;
+    assert!(!out.ok);
+    assert!(out.output_text.contains("rollback_status: incomplete"));
+    assert!(
+        out.output_text
+            .contains("rollback_conflicted_files: src/a.txt")
+    );
+    assert!(
+        std::fs::read_to_string(env.ws.join("src/a.txt"))?.contains("USER_EDIT"),
+        "concurrent user bytes must be preserved on rollback conflict"
+    );
+    assert!(std::fs::symlink_metadata(env.ws.join("src/temp_new.txt")).is_err());
+    let cps = env.storage.list_checkpoints_metadata(&env.thread_id, 20)?;
+    assert_eq!(cps.len(), 1);
+    assert!(cps.iter().all(|c| c.file_path == "src/a.txt"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn tokio_abort_during_verification_triggers_drop_guard_rollback() -> TestResult {
+    let env = setup_env()?;
+    env.ledger
+        .record(&env.thread_id, "src/a.txt", &bytes_blake3(b"alpha\nbeta\n"));
+    let storage = Arc::clone(&env.storage);
+    let ledger = Arc::clone(&env.ledger);
+    let roots = vec![env.ws.clone()];
+    let tid = env.thread_id.clone();
+    let args = json!({
+        "operations": [
+            { "op": "edit", "path": "src/a.txt", "target": "alpha", "replacement": "ABORTED" },
+            { "op": "write", "path": "src/abort_new.txt", "content": "transient\n" }
+        ],
+        "verify": [
+            { "command": sleep_check_cmd(), "timeout_secs": 10 }
+        ]
+    });
+    let handle = tokio::spawn(async move {
+        let cancel = CancellationToken::new();
+        run_speculative_edit(
+            &storage,
+            &ledger,
+            &roots,
+            (&tid, Some("run_abort"), None),
+            &args,
+            &cancel,
+        )
+        .await
+    });
+    // Wait until apply_operations has mutated disk and verification is running.
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+    while std::fs::symlink_metadata(env.ws.join("src/abort_new.txt")).is_err() {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "timed out waiting for speculative apply before abort"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    handle.abort();
+    assert!(handle.await.is_err());
+
+    assert_eq!(std::fs::read(env.ws.join("src/a.txt"))?, b"alpha\nbeta\n");
+    assert!(std::fs::symlink_metadata(env.ws.join("src/abort_new.txt")).is_err());
+    assert_eq!(
+        env.storage
+            .list_checkpoints_metadata(&env.thread_id, 20)?
+            .len(),
+        0
+    );
+    assert!(!env.ledger.has_read(&env.thread_id, "src/a.txt"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn sqlite_checkpoint_prune_failure_marks_rollback_incomplete() -> TestResult {
+    let env = setup_env()?;
+    let mut fp = bistre_storage::failpoints::FailpointScope::new();
+    fp.arm_once(
+        &format!("delete_workspace_checkpoints:{}", env.db_path.display()),
+        bistre_storage::failpoints::FailAction::Error,
+        0,
+    );
+    let cancel = CancellationToken::new();
+    let args = json!({
+        "operations": [
+            { "op": "edit", "path": "src/a.txt", "target": "beta", "replacement": "BROKEN" }
+        ],
+        "verify": [
+            { "command": fail_check_cmd(), "label": "prune-fail" }
+        ]
+    });
+    let out = run_speculative_edit(
+        &env.storage,
+        &env.ledger,
+        std::slice::from_ref(&env.ws),
+        (&env.thread_id, Some("run_prune_fail"), None),
+        &args,
+        &cancel,
+    )
+    .await?;
+    assert!(!out.ok);
+    assert!(out.output_text.contains("rollback_status: incomplete"));
+    assert!(out.output_text.contains("unpruned_checkpoints: 1"));
+    assert_eq!(std::fs::read(env.ws.join("src/a.txt"))?, b"alpha\nbeta\n");
+    assert_eq!(
+        env.storage
+            .list_checkpoints_metadata(&env.thread_id, 20)?
+            .len(),
+        1
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn alias_path_spellings_record_only_final_digest_in_read_ledger() -> TestResult {
+    let env = setup_env()?;
+    let cancel = CancellationToken::new();
+    let args = json!({
+        "operations": [
+            { "op": "edit", "path": "src/a.txt", "target": "alpha", "replacement": "FIRST" },
+            { "op": "edit", "path": "./src/a.txt", "target": "beta", "replacement": "SECOND" }
+        ],
+        "verify": [
+            { "command": "echo ok", "label": "alias-check" }
+        ]
+    });
+    let out = run_speculative_edit(
+        &env.storage,
+        &env.ledger,
+        std::slice::from_ref(&env.ws),
+        (&env.thread_id, Some("run_alias"), None),
+        &args,
+        &cancel,
+    )
+    .await?;
+    assert!(out.ok, "unexpected failure: {}", out.output_text);
+    assert_eq!(
+        std::fs::read_to_string(env.ws.join("src/a.txt"))?,
+        "FIRST\nSECOND\n"
+    );
+    env.ledger.check_fresh(
+        &env.thread_id,
+        "src/a.txt",
+        &bytes_blake3(b"FIRST\nSECOND\n"),
+    )?;
+    assert!(
+        env.ledger
+            .check_fresh(&env.thread_id, "src/a.txt", &bytes_blake3(b"FIRST\nbeta\n"))
+            .is_err()
     );
     Ok(())
 }

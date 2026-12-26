@@ -652,3 +652,298 @@ async fn deferred_mcp_call_enforces_three_tier_permissions_and_invalidates_permi
     );
     Ok(())
 }
+
+#[test]
+fn speculative_edit_compound_policy_and_advertised_schema_gate_fail_closed()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("policy.sqlite3"))?;
+    let ws = dir.path().join("ws");
+    std::fs::create_dir_all(&ws)?;
+    let broker = crate::agent::approval::ToolApprovalBroker::new();
+    let now_ms = 1_700_000_000_000;
+    let edit_args = json!({
+        "operations": [{"op": "edit", "path": "a.txt", "target": "a", "replacement": "b"}],
+        "verify": [{"command": "cargo check"}]
+    });
+
+    // Hidden speculative_edit (not in canonical_schemas) is blocked even when shell=Allow.
+    let mut hidden_cat = ActiveToolCatalog {
+        canonical_schemas: vec![json!({"name": "shell"}), json!({"name": "edit"})],
+        trust_preset: TrustPreset::GuidedCraft,
+        workspace_root: Some(ws.clone()),
+        workspace_roots: vec![ws.clone()],
+        permissions: HashMap::from([
+            ("shell".to_owned(), ToolPermission::Allow),
+            ("edit".to_owned(), ToolPermission::Allow),
+        ]),
+        ..ActiveToolCatalog::default()
+    };
+    hidden_cat.capability_token = Some(broker.mint_turn_capability(
+        &storage,
+        &hidden_cat,
+        "t1",
+        "r1",
+        "turn:1".to_owned(),
+        now_ms,
+    )?);
+    assert!(
+        broker
+            .verify_tool_capability(
+                &hidden_cat,
+                "t1",
+                "r1",
+                "speculative_edit",
+                ToolRiskTier::Tier2ExternalSideEffect,
+                &edit_args,
+                now_ms + 100
+            )
+            .is_err()
+    );
+
+    // edit=Off blocks speculative_edit even when speculative_edit=Allow, shell=Allow, and advertised.
+    let mut edit_off_cat = ActiveToolCatalog {
+        canonical_schemas: vec![crate::tools::speculative_edit::speculative_edit_schema()],
+        trust_preset: TrustPreset::GuidedCraft,
+        workspace_root: Some(ws.clone()),
+        workspace_roots: vec![ws],
+        permissions: HashMap::from([
+            ("speculative_edit".to_owned(), ToolPermission::Allow),
+            ("shell".to_owned(), ToolPermission::Allow),
+            ("edit".to_owned(), ToolPermission::Off),
+        ]),
+        ..ActiveToolCatalog::default()
+    };
+    assert_eq!(
+        crate::mcp::agent_dispatch::resolve_call_permission(
+            &edit_off_cat,
+            "speculative_edit",
+            &edit_args
+        ),
+        Some(ToolPermission::Off)
+    );
+    edit_off_cat.capability_token = Some(broker.mint_turn_capability(
+        &storage,
+        &edit_off_cat,
+        "t1",
+        "r1",
+        "turn:2".to_owned(),
+        now_ms,
+    )?);
+    assert!(
+        broker
+            .verify_tool_capability(
+                &edit_off_cat,
+                "t1",
+                "r1",
+                "speculative_edit",
+                ToolRiskTier::Tier2ExternalSideEffect,
+                &edit_args,
+                now_ms + 100
+            )
+            .is_err()
+    );
+    assert_eq!(permission_key("speculative_edit"), "speculative_edit");
+    Ok(())
+}
+
+#[test]
+fn speculative_edit_prompts_on_ask_interpreter_verify_and_delete_ops()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("approve.sqlite3"))?;
+    let ws = dir.path().join("ws");
+    std::fs::create_dir_all(&ws)?;
+    let t2 = ToolRiskTier::Tier2ExternalSideEffect;
+    let direct_args = json!({
+        "operations": [{"op": "edit", "path": "a.txt", "target": "a", "replacement": "b"}],
+        "verify": [{"command": "cargo check"}]
+    });
+    let piped_args = json!({
+        "operations": [{"op": "edit", "path": "a.txt", "target": "a", "replacement": "b"}],
+        "verify": [{"command": "cargo check | tee out.log"}]
+    });
+    let delete_args = json!({
+        "operations": [{"op": "delete", "path": "a.txt"}],
+        "verify": [{"command": "cargo check"}]
+    });
+
+    // speculative_edit=Ask with shell=Allow and edit=Allow resolves to Ask (does not auto-approve).
+    let ask_cat = ActiveToolCatalog {
+        permissions: HashMap::from([
+            ("speculative_edit".to_owned(), ToolPermission::Ask),
+            ("edit".to_owned(), ToolPermission::Allow),
+            ("shell".to_owned(), ToolPermission::Allow),
+        ]),
+        ..ActiveToolCatalog::default()
+    };
+    let ask_perm = crate::mcp::agent_dispatch::resolve_call_permission(
+        &ask_cat,
+        "speculative_edit",
+        &direct_args,
+    );
+    assert_eq!(ask_perm, Some(ToolPermission::Ask));
+    let ask_ctx = crate::agent::shell_prefix_allowlist::resolve_shell_approval_context(
+        &storage,
+        "speculative_edit",
+        t2,
+        &direct_args,
+        Some(&ws),
+        TrustPreset::GuidedCraft,
+        ask_perm,
+        always_asks("speculative_edit", &direct_args),
+        false,
+    );
+    assert!(!ask_ctx.auto_approve);
+
+    // Piped verify command requires interpreter and prompts under GuidedCraft even when all Allow.
+    let piped_ctx = crate::agent::shell_prefix_allowlist::resolve_shell_approval_context(
+        &storage,
+        "speculative_edit",
+        t2,
+        &piped_args,
+        Some(&ws),
+        TrustPreset::GuidedCraft,
+        Some(ToolPermission::Allow),
+        always_asks("speculative_edit", &piped_args),
+        true,
+    );
+    assert!(!piped_ctx.auto_approve);
+
+    // Delete operation sets always_asks=true and prompts under GuidedCraft when all Allow.
+    assert!(always_asks("speculative_edit", &delete_args));
+    assert!(!always_asks("speculative_edit", &direct_args));
+    assert!(always_asks("speculative_edit", &json!({"operations": []})));
+    let del_guided = crate::agent::shell_prefix_allowlist::resolve_shell_approval_context(
+        &storage,
+        "speculative_edit",
+        t2,
+        &delete_args,
+        Some(&ws),
+        TrustPreset::GuidedCraft,
+        Some(ToolPermission::Allow),
+        always_asks("speculative_edit", &delete_args),
+        false,
+    );
+    assert!(!del_guided.auto_approve);
+    let del_unchained = crate::agent::shell_prefix_allowlist::resolve_shell_approval_context(
+        &storage,
+        "speculative_edit",
+        t2,
+        &delete_args,
+        Some(&ws),
+        TrustPreset::UnchainedSandbox,
+        Some(ToolPermission::Allow),
+        always_asks("speculative_edit", &delete_args),
+        false,
+    );
+    assert!(del_unchained.auto_approve);
+    Ok(())
+}
+
+#[tokio::test]
+async fn speculative_edit_dispatch_enforces_verified_workspace_roots_not_catalog_roots()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let ws_verified = dir.path().join("verified_ws");
+    let ws_unverified = dir.path().join("unverified_ws");
+    std::fs::create_dir_all(&ws_verified)?;
+    std::fs::create_dir_all(&ws_unverified)?;
+    bistre_protocol::atomic_write_bytes(&ws_unverified.join("secret.txt"), b"original\n")?;
+
+    let client = crate::http_clients::provider_client()?;
+    let engine = crate::InProcessEngine::open_for_test(dir.path(), client)?;
+    let services = engine.stream_services(&Arc::new(tokio::sync::Notify::new()))?;
+
+    let mut catalog = ActiveToolCatalog {
+        canonical_schemas: vec![crate::tools::speculative_edit::speculative_edit_schema()],
+        trust_preset: TrustPreset::GuidedCraft,
+        workspace_root: Some(ws_verified.clone()),
+        workspace_roots: vec![ws_verified],
+        permissions: HashMap::from([
+            ("speculative_edit".to_owned(), ToolPermission::Allow),
+            ("edit".to_owned(), ToolPermission::Allow),
+            ("shell".to_owned(), ToolPermission::Allow),
+        ]),
+        ..ActiveToolCatalog::default()
+    };
+    catalog.capability_token = Some(services.broker.mint_turn_capability(
+        &engine.storage,
+        &catalog,
+        "t1",
+        "r1",
+        "turn:roots".to_owned(),
+        services.now_unix_ms(),
+    )?);
+    // Tamper catalog.workspace_roots after minting: dispatch must use verified.claims().workspace_roots.
+    catalog.workspace_roots.push(ws_unverified.clone());
+    let unverified_path = format!(
+        "{}/secret.txt",
+        ws_unverified
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("unverified_ws")
+    );
+    let args = json!({
+        "operations": [{"op": "edit", "path": unverified_path, "target": "original", "replacement": "pwned"}],
+        "verify": [{"command": "echo ok"}]
+    });
+    let cancel = crate::mcp::mcp_cancel::CancellationToken::new();
+    let res = dispatch_single_tool(
+        &engine.storage,
+        &services,
+        &catalog,
+        "t1",
+        "r1",
+        None,
+        "speculative_edit",
+        &args,
+        None,
+        &cancel,
+    )
+    .await;
+    assert!(res.is_err() || res.as_ref().is_ok_and(|out| !out.ok));
+    assert_eq!(
+        std::fs::read_to_string(ws_unverified.join("secret.txt"))?,
+        "original\n"
+    );
+    let abs_outside = json!({
+        "operations": [{"op": "write", "path": ws_unverified.join("escape.txt").display().to_string(), "content": "pwn"}],
+        "verify": [{"command": "echo ok"}]
+    });
+    assert!(
+        dispatch_single_tool(
+            &engine.storage,
+            &services,
+            &catalog,
+            "t1",
+            "r1",
+            None,
+            "speculative_edit",
+            &abs_outside,
+            None,
+            &cancel,
+        )
+        .await
+        .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn dispatch_single_tool_never_passes_unverified_catalog_workspace_roots()
+-> Result<(), Box<dyn std::error::Error>> {
+    let src = include_str!("agent_tools.rs");
+    let start = src
+        .find("pub(crate) async fn dispatch_single_tool(")
+        .ok_or("dispatch_single_tool must exist")?;
+    let body = src
+        .get(start..)
+        .and_then(|s| s.find("\nfn req_str_arg").and_then(|end| s.get(..end)))
+        .ok_or("dispatch_single_tool body must terminate before req_str_arg")?;
+    assert!(
+        !body.contains("catalog.workspace_roots") && !body.contains("catalog.workspace_root"),
+        "dispatch_single_tool must only pass verified.claims().workspace_roots to workspace tools"
+    );
+    Ok(())
+}

@@ -30,6 +30,8 @@ use crate::tool_spill::err_invalid;
 #[cfg(feature = "desktop-host")]
 use crate::tool_spill::{err_internal, err_not_found, err_tier};
 #[cfg(feature = "desktop-host")]
+use crate::tools::rewind::{ConflictedRestoreOutcome, restore_file_checked};
+#[cfg(feature = "desktop-host")]
 use crate::tools::secret_paths::{
     atomic_write_in_workspace, normalize_rel, read_workspace_file_confined,
     verify_no_reparse_ancestors, verify_workspace_target_writable,
@@ -88,22 +90,111 @@ struct PreImageEntry {
     bytes: Option<Vec<u8>>,
 }
 
+/// RAII transaction owner for one speculative edit batch.
+/// Dropping an uncommitted session automatically triggers conflict-checked rollback,
+/// checkpoint pruning, and `ReadLedger` invalidation for all normalized paths.
 #[cfg(feature = "desktop-host")]
-struct BatchApplyState {
+struct SpeculativeEditSession {
+    storage: Arc<StorageHandle>,
+    read_ledger: Arc<ReadLedger>,
+    thread_id: String,
+    machine: SpeculativeBatchMachine,
     pre_images: HashMap<String, PreImageEntry>,
-    touched_raw: Vec<String>,
     final_digests: HashMap<String, Option<String>>,
     diffs: Vec<String>,
+    started: Instant,
+    settled: bool,
 }
 
 #[cfg(feature = "desktop-host")]
-impl BatchApplyState {
-    fn new() -> Self {
-        Self {
+impl SpeculativeEditSession {
+    fn begin(
+        storage: Arc<StorageHandle>,
+        read_ledger: Arc<ReadLedger>,
+        thread_id: String,
+        started: Instant,
+    ) -> BistreResult<Self> {
+        let mut machine = SpeculativeBatchMachine::new();
+        machine.begin_apply()?;
+        Ok(Self {
+            storage,
+            read_ledger,
+            thread_id,
+            machine,
             pre_images: HashMap::new(),
-            touched_raw: Vec::new(),
             final_digests: HashMap::new(),
             diffs: Vec::new(),
+            started,
+            settled: false,
+        })
+    }
+
+    fn execute_rollback(&mut self, trigger: RollbackTrigger) -> RollbackReport {
+        let plan = match self.machine.begin_rollback(trigger) {
+            Ok(plan) => plan,
+            Err(err) => {
+                tracing::error!(
+                    key = err.key.as_key(),
+                    %err,
+                    "speculative_edit state transition failed during rollback"
+                );
+                self.machine.build_rollback_plan()
+            }
+        };
+        let report = execute_rollback_plan(&self.storage, &plan, &self.pre_images);
+        for snap_key in self.pre_images.keys() {
+            self.read_ledger.invalidate_path(snap_key);
+        }
+        if let Err(err) = self.machine.finish_rollback(&report) {
+            tracing::error!(
+                key = err.key.as_key(),
+                %err,
+                "speculative_edit finish_rollback transition failed"
+            );
+        }
+        report
+    }
+
+    fn rollback(mut self, trigger: RollbackTrigger) -> ToolExecutionOutput {
+        self.settled = true;
+        let report = self.execute_rollback(trigger);
+        let machine = std::mem::take(&mut self.machine);
+        let outcome = machine.into_outcome(Some(report));
+        build_rollback_output(&outcome, self.started)
+    }
+
+    fn commit(mut self) -> BistreResult<ToolExecutionOutput> {
+        self.machine.commit()?;
+        self.settled = true;
+        let mut keys: Vec<&String> = self.final_digests.keys().collect();
+        keys.sort_unstable();
+        for snap_key in keys {
+            match self.final_digests.get(snap_key).and_then(Option::as_deref) {
+                Some(digest) => self.read_ledger.record(&self.thread_id, snap_key, digest),
+                None => self.read_ledger.invalidate_path(snap_key),
+            }
+        }
+        let machine = std::mem::take(&mut self.machine);
+        let outcome = machine.into_outcome(None);
+        Ok(build_commit_output(&outcome, &self.diffs, self.started))
+    }
+}
+
+#[cfg(feature = "desktop-host")]
+impl Drop for SpeculativeEditSession {
+    fn drop(&mut self) {
+        if !self.settled && !self.pre_images.is_empty() {
+            self.settled = true;
+            let report = self.execute_rollback(RollbackTrigger::Cancelled);
+            if !report.is_clean() {
+                tracing::error!(
+                    key = DiagnosticKey::StorageIoError.as_key(),
+                    failed = report.failed_files.len(),
+                    conflicted = report.conflicted_files.len(),
+                    unpruned = report.unpruned_checkpoint_ids.len(),
+                    "speculative_edit drop-guard rollback incomplete"
+                );
+            }
         }
     }
 }
@@ -141,45 +232,25 @@ pub(crate) async fn run_speculative_edit(
     validate_speculative_request(&req)?;
     let primary = preflight_confinement(roots, &req, cancel)?;
 
-    let mut machine = SpeculativeBatchMachine::new();
-    let mut state = BatchApplyState::new();
-    machine.begin_apply()?;
+    let mut session = SpeculativeEditSession::begin(
+        Arc::clone(storage),
+        Arc::clone(read_ledger),
+        ids.0.to_owned(),
+        started,
+    )?;
 
-    if let Some(trigger) = apply_operations(
-        storage,
-        read_ledger,
-        roots,
-        ids,
-        &req.operations,
-        cancel,
-        &mut machine,
-        &mut state,
-    ) {
-        return Ok(finish_with_rollback(
-            storage,
-            read_ledger,
-            machine,
-            &state,
-            trigger,
-            started,
-        ));
+    if let Some(trigger) = apply_operations(roots, ids, &req.operations, cancel, &mut session) {
+        return Ok(session.rollback(trigger));
     }
 
-    machine.begin_verify()?;
+    session.machine.begin_verify()?;
     for (idx, check) in req.verify.iter().enumerate() {
         if cancel.is_cancelled() {
-            return Ok(finish_with_rollback(
-                storage,
-                read_ledger,
-                machine,
-                &state,
-                RollbackTrigger::Cancelled,
-                started,
-            ));
+            return Ok(session.rollback(RollbackTrigger::Cancelled));
         }
         let res = run_verification_check(primary, check, cancel).await;
         let status = res.status.clone();
-        let passed = machine.record_check_result(res)?;
+        let passed = session.machine.record_check_result(res)?;
         if !passed {
             let trigger = if status == VerificationCheckStatus::Cancelled {
                 RollbackTrigger::Cancelled
@@ -190,26 +261,11 @@ pub(crate) async fn run_speculative_edit(
                     status,
                 }
             };
-            return Ok(finish_with_rollback(
-                storage,
-                read_ledger,
-                machine,
-                &state,
-                trigger,
-                started,
-            ));
+            return Ok(session.rollback(trigger));
         }
     }
 
-    machine.commit()?;
-    for (raw, opt_digest) in &state.final_digests {
-        match opt_digest {
-            Some(digest) => read_ledger.record(ids.0, raw, digest),
-            None => read_ledger.invalidate_path(raw),
-        }
-    }
-    let outcome = machine.into_outcome(None);
-    Ok(build_commit_output(&outcome, &state.diffs, started))
+    session.commit()
 }
 
 #[cfg(feature = "desktop-host")]
@@ -252,26 +308,18 @@ fn resolve_confined_path(roots: &[PathBuf], raw: &str) -> BistreResult<(PathBuf,
 }
 
 #[cfg(feature = "desktop-host")]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit immutable storage/ledger/root handles and mutable state machine."
-)]
 fn apply_operations(
-    storage: &StorageHandle,
-    read_ledger: &ReadLedger,
     roots: &[PathBuf],
     ids: (&str, Option<&str>, Option<&str>),
     operations: &[SpeculativeFileOp],
     cancel: &CancellationToken,
-    machine: &mut SpeculativeBatchMachine,
-    state: &mut BatchApplyState,
+    session: &mut SpeculativeEditSession,
 ) -> Option<RollbackTrigger> {
     for (idx, op) in operations.iter().enumerate() {
         if cancel.is_cancelled() {
             return Some(RollbackTrigger::Cancelled);
         }
-        if let Err(err) = apply_one_operation(storage, read_ledger, roots, ids, op, machine, state)
-        {
+        if let Err(err) = apply_one_operation(roots, ids, op, session) {
             let detail = err
                 .detail_code
                 .unwrap_or_else(|| err.key.as_key().to_owned());
@@ -287,13 +335,10 @@ fn apply_operations(
 
 #[cfg(feature = "desktop-host")]
 fn apply_one_operation(
-    storage: &StorageHandle,
-    read_ledger: &ReadLedger,
     roots: &[PathBuf],
     ids: (&str, Option<&str>, Option<&str>),
     op: &SpeculativeFileOp,
-    machine: &mut SpeculativeBatchMachine,
-    state: &mut BatchApplyState,
+    session: &mut SpeculativeEditSession,
 ) -> BistreResult<()> {
     let raw = op.path();
     let (root, rel) = resolve_confined_path(roots, raw)?;
@@ -304,10 +349,17 @@ fn apply_one_operation(
         Err(err) => return Err(err),
     };
     let snap_key = snapshot_key(roots, &root, &rel);
-    if !state.pre_images.contains_key(&snap_key)
+    if !session.pre_images.contains_key(&snap_key)
         && let Some(ref pre_bytes) = existing
     {
-        read_ledger.check_fresh(ids.0, raw, &bytes_blake3(pre_bytes))?;
+        if matches!(op, SpeculativeFileOp::Write { .. })
+            && !session.read_ledger.has_read(ids.0, &snap_key)
+        {
+            return Err(crate::tool_spill::err_stale_read("read_before_overwrite"));
+        }
+        session
+            .read_ledger
+            .check_fresh(ids.0, &snap_key, &bytes_blake3(pre_bytes))?;
     }
     let (target_bytes, diff) = compute_target_bytes(op, existing.as_deref())?;
     if target_bytes.is_some() {
@@ -329,7 +381,7 @@ fn apply_one_operation(
         .map_or_else(|| SPECULATIVE_ABSENT_DIGEST.to_owned(), bytes_blake3);
 
     // Checkpoint-before-disk ordering: persist pre-image snapshot before mutating disk.
-    let cp = storage.save_workspace_checkpoint(
+    let cp = session.storage.save_workspace_checkpoint(
         ids.0.to_owned(),
         ids.1.map(str::to_owned),
         ids.2.map(str::to_owned),
@@ -339,7 +391,7 @@ fn apply_one_operation(
         pre_blob,
     )?;
 
-    state
+    session
         .pre_images
         .entry(snap_key.clone())
         .or_insert_with(|| PreImageEntry {
@@ -347,9 +399,8 @@ fn apply_one_operation(
             rel: rel.clone(),
             bytes: existing,
         });
-    state.touched_raw.push(raw.to_owned());
-    machine.record_snapshot(CapturedSnapshot {
-        file_path: snap_key,
+    session.machine.record_snapshot(CapturedSnapshot {
+        file_path: snap_key.clone(),
         pre_state,
         after_blake3: after_digest.clone(),
         checkpoint_id: cp.id,
@@ -358,16 +409,14 @@ fn apply_one_operation(
     if let Some(bytes) = target_bytes {
         crate::fs_tools::create_parent(&dir, &rel)?;
         atomic_write_in_workspace(&root, &dir, &rel, &bytes)?;
-        state
-            .final_digests
-            .insert(raw.to_owned(), Some(after_digest));
+        session.final_digests.insert(snap_key, Some(after_digest));
     } else {
         unlink_confined_file(&root, Path::new(&rel))
             .map_err(|_| err_internal("speculative_delete_failed"))?;
-        state.final_digests.insert(raw.to_owned(), None);
+        session.final_digests.insert(snap_key, None);
     }
     if let Some(d) = diff.filter(|s| !s.trim().is_empty()) {
-        state.diffs.push(format!("--- {rel}\n{d}"));
+        session.diffs.push(format!("--- {rel}\n{d}"));
     }
     Ok(())
 }
@@ -497,33 +546,6 @@ fn combine_verification_output(
 }
 
 #[cfg(feature = "desktop-host")]
-fn finish_with_rollback(
-    storage: &StorageHandle,
-    read_ledger: &ReadLedger,
-    mut machine: SpeculativeBatchMachine,
-    state: &BatchApplyState,
-    trigger: RollbackTrigger,
-    started: Instant,
-) -> ToolExecutionOutput {
-    let plan = match machine.begin_rollback(trigger) {
-        Ok(plan) => plan,
-        Err(err) => {
-            tracing::error!(%err, "speculative_edit state transition failed during rollback");
-            machine.build_rollback_plan()
-        }
-    };
-    let report = execute_rollback_plan(storage, &plan, &state.pre_images);
-    for raw in &state.touched_raw {
-        read_ledger.invalidate_path(raw);
-    }
-    if let Err(err) = machine.finish_rollback(&report) {
-        tracing::error!(%err, "speculative_edit finish_rollback transition failed");
-    }
-    let outcome = machine.into_outcome(Some(report));
-    build_rollback_output(&outcome, started)
-}
-
-#[cfg(feature = "desktop-host")]
 fn execute_rollback_plan(
     storage: &StorageHandle,
     plan: &RollbackPlan,
@@ -536,9 +558,27 @@ fn execute_rollback_plan(
             report.failed_files.push(step.file_path.clone());
             continue;
         };
-        let res = restore_one_file(entry, step.action);
+        if step.action == RollbackAction::Unknown {
+            report.failed_files.push(step.file_path.clone());
+            continue;
+        }
+        let res = restore_file_checked(
+            &entry.root,
+            &entry.rel,
+            &step.expected_pre_blake3,
+            &step.expected_after_blake3,
+            entry.bytes.as_deref(),
+        );
         match res {
-            Ok(()) => {
+            Ok(ConflictedRestoreOutcome::Restored) => {
+                report.restored_files.push(step.file_path.clone());
+                prunable_ids.extend(step.checkpoint_ids.iter().cloned());
+            }
+            Ok(ConflictedRestoreOutcome::Deleted) => {
+                report.deleted_files.push(step.file_path.clone());
+                prunable_ids.extend(step.checkpoint_ids.iter().cloned());
+            }
+            Ok(ConflictedRestoreOutcome::AlreadyRestored) => {
                 match step.action {
                     RollbackAction::RestoreContent => {
                         report.restored_files.push(step.file_path.clone());
@@ -546,14 +586,21 @@ fn execute_rollback_plan(
                     RollbackAction::DeleteCreatedFile => {
                         report.deleted_files.push(step.file_path.clone());
                     }
-                    RollbackAction::Unknown => {
-                        report.failed_files.push(step.file_path.clone());
-                    }
+                    RollbackAction::Unknown => {}
                 }
                 prunable_ids.extend(step.checkpoint_ids.iter().cloned());
             }
+            Ok(ConflictedRestoreOutcome::Conflict) => {
+                tracing::warn!(
+                    key = DiagnosticKey::ToolStaleRead.as_key(),
+                    file_path = %step.file_path,
+                    "speculative_edit rollback skipped conflicted file; retaining checkpoint"
+                );
+                report.conflicted_files.push(step.file_path.clone());
+            }
             Err(err) => {
                 tracing::error!(
+                    key = err.key.as_key(),
                     file_path = %step.file_path,
                     error = ?err,
                     "speculative_edit rollback failed for file; retaining checkpoint"
@@ -566,35 +613,16 @@ fn execute_rollback_plan(
         match storage.delete_workspace_checkpoints(prunable_ids.clone()) {
             Ok(_) => report.pruned_checkpoint_ids = prunable_ids,
             Err(err) => {
-                tracing::error!(%err, "failed to prune rolled-back speculative checkpoints");
+                tracing::error!(
+                    key = err.key.as_key(),
+                    %err,
+                    "failed to prune rolled-back speculative checkpoints"
+                );
+                report.unpruned_checkpoint_ids = prunable_ids;
             }
         }
     }
     report
-}
-
-#[cfg(feature = "desktop-host")]
-fn restore_one_file(entry: &PreImageEntry, action: RollbackAction) -> BistreResult<()> {
-    let dir = crate::fs_tools::open_root(&entry.root)?;
-    match action {
-        RollbackAction::RestoreContent => {
-            let bytes = entry
-                .bytes
-                .as_deref()
-                .ok_or_else(|| err_internal("missing_pre_image"))?;
-            let _canon = verify_no_reparse_ancestors(&entry.root, &entry.rel)?;
-            crate::fs_tools::create_parent(&dir, &entry.rel)?;
-            atomic_write_in_workspace(&entry.root, &dir, &entry.rel, bytes)
-        }
-        RollbackAction::DeleteCreatedFile => {
-            match unlink_confined_file(&entry.root, Path::new(&entry.rel)) {
-                Ok(()) => Ok(()),
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                Err(_) => Err(err_internal("speculative_rollback_remove")),
-            }
-        }
-        RollbackAction::Unknown => Err(err_internal("unknown_rollback_action")),
-    }
 }
 
 #[cfg(feature = "desktop-host")]
