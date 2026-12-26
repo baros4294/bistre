@@ -468,6 +468,8 @@ async fn mid_stream_steering_queue_drives_follow_up_turn_without_cancel() -> Tes
                 thread.id.clone(),
                 "Also make it concise".to_owned(),
                 SteeringLane::FollowUp,
+                Vec::new(),
+                Vec::new(),
             )
             .await
             .is_ok()

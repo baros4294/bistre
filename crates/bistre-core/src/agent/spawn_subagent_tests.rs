@@ -138,6 +138,7 @@ impl SubagentFixture {
             model: TEST_MODEL,
             cancel_flag,
             run_policy,
+            run_stepper: None,
         };
         dispatch_spawn_subagent(
             &self.engine.storage,
@@ -427,6 +428,7 @@ async fn approval_wait_timeout_cleans_up_pending_approval_and_restores_running()
         model: TEST_MODEL,
         cancel_flag: &cancel_flag,
         run_policy: &RunApprovalPolicy::INTERACTIVE,
+        run_stepper: None,
     };
 
     let res = super::dispatch_spawn_subagent_with_timeout(

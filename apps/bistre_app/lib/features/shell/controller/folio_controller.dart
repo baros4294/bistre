@@ -586,8 +586,20 @@ class FolioController extends FolioControllerBase {
     projectId: projectId,
   );
   @override
-  Future<bool> enqueueSteeringMessage(String text, {String lane = 'steer'}) =>
-      sessionController.enqueueSteeringMessage(text, lane: lane);
+  Future<bool> enqueueSteeringMessage(
+    String text, {
+    String lane = 'steer',
+    List<EngineAttachmentInput> attachments = const <EngineAttachmentInput>[],
+    List<EngineResolvedContextItem> contextItems =
+        const <EngineResolvedContextItem>[],
+  }) => sessionController.enqueueSteeringMessage(
+    text,
+    lane: lane,
+    attachments: attachments,
+    contextItems: contextItems,
+  );
+  void restoreSteeringAttachments(List<EngineNodeAttachment> items) =>
+      threadController.restoreSteeringAttachments(items);
   @override
   Future<void> reloadSteering(String tid, {L10nKey? toast}) =>
       sessionController.reloadSteering(tid, toast: toast);
