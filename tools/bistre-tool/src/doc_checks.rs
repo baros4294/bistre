@@ -24,10 +24,12 @@ const REPO_PATH_PREFIXES: &[&str] = &[
 const EPHEMERAL_BUILD_PATHS: &[&str] = &["apps/bistre_app/build"];
 
 /// Returns the sorted list of tracked markdown docs checked by `bistre-tool`:
-/// `AGENTS.md`, `README.md`, `CONTRIBUTING.md`, and `docs/*.md`.
+/// `AGENTS.md`, `SOUL.md`, `README.md`, `CONTRIBUTING.md`, `docs/*.md`,
+/// and `.agents/skills/*/SKILL.md`.
 pub(crate) fn collect_doc_files(repo_root: &Path) -> Vec<String> {
     let mut files = vec![
         "AGENTS.md".to_owned(),
+        "SOUL.md".to_owned(),
         "README.md".to_owned(),
         "CONTRIBUTING.md".to_owned(),
     ];
@@ -46,6 +48,20 @@ pub(crate) fn collect_doc_files(repo_root: &Path) -> Vec<String> {
             .collect();
         docs.sort();
         files.extend(docs);
+    }
+    if let Ok(entries) = std::fs::read_dir(repo_root.join(".agents/skills")) {
+        let mut skills: Vec<String> = entries
+            .flatten()
+            .filter(|e| {
+                std::fs::symlink_metadata(e.path().join("SKILL.md")).is_ok_and(|m| m.is_file())
+            })
+            .filter_map(|e| match e.file_name().into_string() {
+                Ok(n) => Some(format!(".agents/skills/{n}/SKILL.md")),
+                Err(_) => None,
+            })
+            .collect();
+        skills.sort();
+        files.extend(skills);
     }
     files
 }
@@ -155,7 +171,8 @@ fn html_link_attr_len(bytes: &[u8], i: usize) -> usize {
 }
 
 /// Verifies relative markdown links and HTML `src`/`href` attributes in `AGENTS.md`,
-/// `CHANGELOG.md`, `README.md`, `CONTRIBUTING.md`, and `docs/*.md`.
+/// `SOUL.md`, `CHANGELOG.md`, `README.md`, `CONTRIBUTING.md`, `docs/*.md`,
+/// and `.agents/skills/*/SKILL.md`.
 pub fn check_doc_links(repo_root: &Path, findings: &mut Vec<Finding>) {
     let mut files = collect_doc_files(repo_root);
     files.push("CHANGELOG.md".to_owned());
@@ -376,7 +393,8 @@ fn scan_repo_paths(
 }
 
 /// Verifies `just <recipe>` commands and explicit repo-relative paths in backticks across
-/// `AGENTS.md`, `README.md`, `CONTRIBUTING.md`, and `docs/*.md`.
+/// `AGENTS.md`, `SOUL.md`, `README.md`, `CONTRIBUTING.md`, `docs/*.md`,
+/// and `.agents/skills/*/SKILL.md`.
 pub fn check_doc_refs(repo_root: &Path, findings: &mut Vec<Finding>) {
     let recipes = read_string_opt(&repo_root.join("justfile")).map(|t| parse_justfile_recipes(&t));
     for rel in collect_doc_files(repo_root) {

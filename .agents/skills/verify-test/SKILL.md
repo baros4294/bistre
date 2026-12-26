@@ -17,10 +17,10 @@ writes:
 2. Lock invariants permanently and reject weak tests:
    - Assert observable outputs, state transitions, and boundary/failure cases (empty, bounds, invalid input, permission/concurrency checks), never "runs without throwing".
    - Prove every new or modified test locks its invariant by confirming it fails without the fix, on a negative case, or under targeted mutation so the same defect is never solved twice.
-3. Run deterministic gates in order via `just check-fast` / `just check-all`:
-   - Static checks (format, `bistre_guard`, `bistre_i18n`, `dead-code --strict`, `cargo clippy -D warnings`, `flutter analyze` + `bistre_lints`, `cargo-deny`).
+3. Run deterministic gates in order via `just check` / `just check-all`:
+   - Static checks (format, `bistre-tool` (`check`, `i18n-check`, `ffi-isolation`), `cargo clippy -D warnings`, `dart analyze` + `bistre_lints`, `cargo-deny`).
    - Targeted unit and integration tests for modified modules.
-   - Full regression suite (`just check-all`) plus `just ui-gallery` and PNG review when UI files changed.
+   - Full regression suite (`just check-all`) plus `just test-goldens` and PNG review when UI files changed.
 4. For `R2`/`R3` changes, audit the final `git diff` against `AGENTS.md`. Stop once verification passes without extra polish.
 5. Report exact commands run, pass/fail outcomes, test-strength proof, and any `NOT RUN` gaps.
 

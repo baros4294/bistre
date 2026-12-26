@@ -70,9 +70,9 @@ pub struct UploadedAttachmentRefs {
 }
 
 async fn post_multipart_json(
-    client: &reqwest::Client,
+    client: &crate::http_clients::HttpClient,
     url: &str,
-    headers: reqwest::header::HeaderMap,
+    headers: http::HeaderMap,
     body: Vec<u8>,
     label: &str,
 ) -> Option<Value> {
@@ -91,14 +91,26 @@ async fn post_multipart_json(
             return None;
         }
     };
-    crate::events::ok_or_log(resp.json().await, |err| {
+    let bytes = crate::events::ok_or_log(
+        crate::http_clients::read_body_capped(
+            resp,
+            4 * 1024 * 1024,
+            crate::tool_spill::err_provider("files_api_read"),
+            crate::tool_spill::err_provider("files_api_too_large"),
+        )
+        .await,
+        |err| {
+            tracing::warn!(%err, label, "files api reply unreadable");
+        },
+    )?;
+    crate::events::ok_or_log(serde_json::from_slice::<Value>(&bytes), |err| {
         tracing::warn!(%err, label, "files api reply unreadable");
     })
 }
 
 /// Uploads a file via the Google Gemini Files API, polls until `ACTIVE`, and caches `file.uri`.
 pub async fn gemini_upload_file(
-    client: &reqwest::Client,
+    client: &crate::http_clients::HttpClient,
     base: &str,
     api_key: &str,
     data_dir: &Path,
@@ -202,7 +214,7 @@ async fn finalize_gemini_upload(
 }
 
 pub(crate) async fn poll_gemini_file_active(
-    client: &reqwest::Client,
+    client: &crate::http_clients::HttpClient,
     clean_base: &str,
     api_key: &str,
     file_name: &str,
@@ -212,7 +224,7 @@ pub(crate) async fn poll_gemini_file_active(
     let mut delay = Duration::from_millis(250);
     while Instant::now() < deadline {
         tokio::time::sleep(delay).await;
-        let mut headers = reqwest::header::HeaderMap::new();
+        let mut headers = http::header::HeaderMap::new();
         if apply_auth_header(ProviderDialect::GoogleGemini, api_key, &mut headers).is_err() {
             return false;
         }
@@ -222,7 +234,17 @@ pub(crate) async fn poll_gemini_file_active(
         if !resp.status().is_success() {
             return false;
         }
-        let Ok(val) = resp.json::<Value>().await else {
+        let Ok(bytes) = crate::http_clients::read_body_capped(
+            resp,
+            1024 * 1024,
+            crate::tool_spill::err_provider("files_api_read"),
+            crate::tool_spill::err_provider("files_api_too_large"),
+        )
+        .await
+        else {
+            return false;
+        };
+        let Ok(val) = serde_json::from_slice::<Value>(&bytes) else {
             return false;
         };
         let state = gemini_field(&val, "state").unwrap_or("ACTIVE");
@@ -243,7 +265,7 @@ pub(crate) async fn poll_gemini_file_active(
     reason = "Public upload entrypoint preserving explicit transport, key, path, and cache inputs."
 )]
 pub async fn upload_provider_file_api(
-    client: &reqwest::Client,
+    client: &crate::http_clients::HttpClient,
     dialect: ProviderDialect,
     base: &str,
     api_key: &str,
@@ -287,7 +309,7 @@ async fn upload_provider_file_api_with_policy(
 
 /// Best-effort deletion of an ephemeral remote file uploaded under `store: false`.
 pub async fn delete_remote_file(
-    client: &reqwest::Client,
+    client: &crate::http_clients::HttpClient,
     dialect: ProviderDialect,
     base: &str,
     api_key: &str,
@@ -305,7 +327,7 @@ pub async fn delete_remote_file(
 
 /// Resolves an Anthropic image attachment under Anthropic's `5 MiB` base64 inline ceiling.
 pub async fn prepare_anthropic_image_delivery(
-    client: &reqwest::Client,
+    client: &crate::http_clients::HttpClient,
     base: &str,
     api_key: &str,
     data_dir: &Path,
@@ -343,7 +365,7 @@ pub async fn prepare_anthropic_image_delivery(
     reason = "Public pre-upload entrypoint preserving explicit transport, history, and storage inputs."
 )]
 pub async fn preupload_attachments_for_dialect(
-    client: &reqwest::Client,
+    client: &crate::http_clients::HttpClient,
     dialect: ProviderDialect,
     base: &str,
     api_key: &str,

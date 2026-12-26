@@ -989,3 +989,101 @@ fn flutter_test_shards_normalizes_windows_separators() {
         &shards
     ));
 }
+
+#[test]
+fn doc_checks_guard_soul_and_skill_markdown_files() -> Result<(), String> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "../../target/bistre-doc-skills-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(root.join(".agents/skills/zeta")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(root.join(".agents/skills/alpha")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(root.join(".agents/skills/empty")).map_err(|e| e.to_string())?;
+    crate::io_util::write_string(&root.join("justfile"), "check:\n    echo ok\n")?;
+    crate::io_util::write_string(&root.join("docs/OK.md"), "# Ok\n")?;
+    crate::io_util::write_string(
+        &root.join("SOUL.md"),
+        "[ok](docs/OK.md)\n[broken](docs/MISSING.md)\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join(".agents/skills/zeta/SKILL.md"),
+        "Run `just check` and `just ui-gallery`.\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join(".agents/skills/alpha/SKILL.md"),
+        "See `docs/OK.md` and `tools/bistre_guard/**`.\n[broken](../../../docs/NO_SUCH.md)\n",
+    )?;
+
+    let collected = crate::doc_checks::collect_doc_files(&root);
+    let mut link_findings = Vec::new();
+    crate::doc_checks::check_doc_links(&root, &mut link_findings);
+    let mut ref_findings = Vec::new();
+    crate::doc_checks::check_doc_refs(&root, &mut ref_findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    let alpha_pos = collected
+        .iter()
+        .position(|p| p == ".agents/skills/alpha/SKILL.md");
+    let zeta_pos = collected
+        .iter()
+        .position(|p| p == ".agents/skills/zeta/SKILL.md");
+    assert!(
+        collected.iter().any(|p| p == "SOUL.md"),
+        "expected SOUL.md in collect_doc_files, got: {collected:?}"
+    );
+    assert!(
+        matches!((alpha_pos, zeta_pos), (Some(a), Some(z)) if a < z),
+        "expected sorted skill files in collect_doc_files, got: {collected:?}"
+    );
+    assert_eq!(
+        link_findings.len(),
+        2,
+        "expected 2 broken link findings, got: {link_findings:?}"
+    );
+    assert!(
+        link_findings.iter().any(|f| {
+            f.file == "SOUL.md"
+                && f.line == 2
+                && f.rule == "doc-link"
+                && f.message.contains("docs/MISSING.md")
+        }),
+        "expected SOUL.md broken link finding, got: {link_findings:?}"
+    );
+    assert!(
+        link_findings.iter().any(|f| {
+            f.file == ".agents/skills/alpha/SKILL.md"
+                && f.line == 2
+                && f.rule == "doc-link"
+                && f.message.contains("docs/NO_SUCH.md")
+        }),
+        "expected alpha SKILL.md broken link finding, got: {link_findings:?}"
+    );
+    assert_eq!(
+        ref_findings.len(),
+        2,
+        "expected 2 doc ref findings, got: {ref_findings:?}"
+    );
+    assert!(
+        ref_findings.iter().any(|f| {
+            f.file == ".agents/skills/zeta/SKILL.md"
+                && f.line == 1
+                && f.rule == "doc-just-recipe"
+                && f.message.contains("ui-gallery")
+        }),
+        "expected zeta SKILL.md doc-just-recipe finding, got: {ref_findings:?}"
+    );
+    assert!(
+        ref_findings.iter().any(|f| {
+            f.file == ".agents/skills/alpha/SKILL.md"
+                && f.line == 1
+                && f.rule == "doc-path"
+                && f.message.contains("tools/bistre_guard/**")
+        }),
+        "expected alpha SKILL.md doc-path finding, got: {ref_findings:?}"
+    );
+    Ok(())
+}

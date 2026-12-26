@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use bistre_protocol::{BistreResult, ProviderDialect};
 use bistre_storage::StorageHandle;
-use reqwest::header::HeaderMap;
+use http::header::HeaderMap;
 use serde_json::{Map, Value};
 
 use crate::replay_policy::ReplayContext;
@@ -41,7 +41,7 @@ pub enum AuthMode {
 #[derive(Debug, Clone)]
 pub(crate) struct WireRequest {
     pub dialect: ProviderDialect,
-    pub method: reqwest::Method,
+    pub method: http::Method,
     pub url: String,
     pub headers: HeaderMap,
     pub body: Option<Value>,
@@ -163,7 +163,7 @@ impl Default for StreamRequestOptions<'_> {
 /// Plain `http://` is permitted strictly for loopback (`127.0.0.1`, `::1`, `localhost`) or when
 /// the explicit per-provider `allow_insecure_http` flag is enabled.
 pub fn require_secure_provider_url(url: &str, allow_insecure_http: bool) -> BistreResult<()> {
-    let parsed = reqwest::Url::parse(url.trim())
+    let parsed = crate::url_parse::Url::parse(url.trim())
         .map_err(|_| crate::tool_spill::err_invalid("provider_url"))?;
     match parsed.scheme() {
         "https" => Ok(()),
@@ -270,7 +270,7 @@ pub(crate) fn finalize_wire_body(
 }
 
 fn is_canonical_openrouter_url(raw: &str) -> bool {
-    reqwest::Url::parse(raw.trim())
+    crate::url_parse::Url::parse(raw.trim())
         .is_ok_and(|parsed| bistre_protocol::dialect::is_openrouter_base(parsed.as_str()))
 }
 

@@ -400,9 +400,9 @@ pub fn is_blocked_open_path(path: &str) -> bool {
 /// Validates a link before handing it to the OS browser: only an `http` or `https` URL with a
 /// host and no user name or password. Any other scheme would hand the opener a local file or
 /// another app's handler.
-pub fn validate_web_link(url: &str) -> BistreResult<reqwest::Url> {
+pub fn validate_web_link(url: &str) -> BistreResult<crate::url_parse::Url> {
     let refused = || err_invalid("web_link_refused");
-    let link = reqwest::Url::parse(url.trim()).map_err(|_| refused())?;
+    let link = crate::url_parse::Url::parse(url.trim()).map_err(|_| refused())?;
     let ok = matches!(link.scheme(), "http" | "https")
         && link.host_str().is_some_and(|h| !h.is_empty())
         && link.username().is_empty()

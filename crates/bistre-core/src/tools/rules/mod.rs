@@ -8,9 +8,9 @@ use bistre_crypto::fs_confinement::{is_path_reparse_or_symlink, normalize_window
 use bistre_storage::StorageHandle;
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
-use globset::GlobBuilder;
 use serde_json::Value;
 
+use crate::tools::glob::GlobMatcher;
 use crate::tools::secret_paths::is_forbidden_secret_path;
 use crate::tools::skills::{
     MAX_INSTRUCTION_READ_BYTES, has_reparse_component, read_confined_utf8_capped,
@@ -173,13 +173,12 @@ pub fn rule_matches_any_path(patterns: &[String], touched_paths: &[String]) -> b
         if pat.is_empty() {
             return false;
         }
-        let Ok(glob) = GlobBuilder::new(&pat).literal_separator(false).build() else {
+        let Ok(matcher) = GlobMatcher::new(&pat, false) else {
             return false;
         };
-        let matcher = glob.compile_matcher();
         clean_touched
             .iter()
-            .any(|p| matcher.is_match(p) || matcher.is_match(format!("{p}/")))
+            .any(|p| matcher.is_match(p) || matcher.is_match(&format!("{p}/")))
     })
 }
 

@@ -32,7 +32,7 @@ Work as Bistre's principal engineer and design lead. `AGENTS.md` and `docs/ARCHI
 3. Plan: pick tokens, type roles, spacing, and 10 Ink Primitives (`apps/bistre_app/lib/design/primitives/ink_primitives.dart`) from `docs/UI_DESIGN.md`, including the RTL mirror.
 4. Review against the brief: before adding a control, ask what can be deleted; if the inherited layout fights the task, replace the whole screen cleanly from first principles.
 5. Build one semantic block at a time without reskinning untouched surfaces.
-6. Critique with pixels: run `just ui-gallery` and inspect PNGs across light, dark, phone, desktop, 200% text, and RTL against `docs/UI_DESIGN.md`, removing unnecessary borders, labels, icons, or tints, and stop once extra polish stops moving real user value. Mark unrendered checks `NOT RUN`.
+6. Critique with pixels: run `just test-goldens` and inspect PNGs across light, dark, phone, desktop, 200% text, and RTL against `docs/UI_DESIGN.md`, removing unnecessary borders, labels, icons, or tints, and stop once extra polish stops moving real user value. Mark unrendered checks `NOT RUN`.
 7. Update `docs/UI_DESIGN.md` and `l10n/catalog/*.bistre-l10n.json` (`en`, `vi`, `ar` via `just i18n-gen`) in the same change.
 
 ### 3.2 Visual Craft
@@ -53,7 +53,7 @@ Work as Bistre's principal engineer and design lead. `AGENTS.md` and `docs/ARCHI
 1. Contracts first: types, `DiagnosticKey`s, DTOs, schema, and tokens.
 2. Delete obsolete paths, replace broken layers cleanly, and reuse existing code before adding new code.
 3. Ship thin vertical slices (UI -> FFI -> core -> storage) with automated checks that fail without the fix.
-4. Verify with `just check-all`, `just dead-code --strict`, and `just ui-gallery` (for UI edits), sync owning docs under `docs/`, and stop once user value is delivered.
+4. Verify with `just check` / `just check-all` and `just test-goldens` (for UI edits), sync owning docs under `docs/`, and stop once user value is delivered.
 
 ## 5. Audit Output
 

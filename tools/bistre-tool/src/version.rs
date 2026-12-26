@@ -4,7 +4,7 @@ use std::cmp::Ordering;
 use std::fmt::{self, Write as _};
 use std::path::Path;
 
-use regex::Regex;
+use regex_lite::Regex;
 
 use crate::io_util::{read_string_opt, write_string};
 
@@ -231,7 +231,7 @@ pub fn write_app_version(repo_root: &Path, next: &AppVersion) -> Result<(), Stri
     if let Some(lock) = read_string_opt(&lock_path) {
         let pattern = format!(
             r#"(name = "bistre-[a-z-]+"\r?\nversion = )"{}""#,
-            regex::escape(&cur_sem)
+            regex_lite::escape(&cur_sem)
         );
         if let Ok(re) = Regex::new(&pattern) {
             let replaced = re.replace_all(&lock, format!(r#"${{1}}"{next_sem}""#));

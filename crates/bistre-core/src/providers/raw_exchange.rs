@@ -33,7 +33,7 @@ struct RawLog(Mutex<VecDeque<RawExchange>>);
 
 static LOG: LazyLock<RawLog> = LazyLock::new(RawLog::default);
 
-static SHARE_CODE_RE: LazyLock<Option<regex::Regex>> = LazyLock::new(|| {
+static SHARE_CODE_RE: LazyLock<Option<regex_lite::Regex>> = LazyLock::new(|| {
     crate::compile_static_regex!(r"ai-provider:v1:[A-Za-z0-9+/=_-]+", "raw_exchange")
 });
 
@@ -55,7 +55,7 @@ fn clip(text: &mut String, max: usize) -> bool {
 }
 
 fn scrub_url_for_log(raw: &str) -> String {
-    let Ok(mut parsed) = reqwest::Url::parse(raw) else {
+    let Ok(mut parsed) = crate::url_parse::Url::parse(raw) else {
         return raw.to_owned();
     };
     if (!parsed.username().is_empty() || parsed.password().is_some())

@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicI64, AtomicU32, AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 use bistre_protocol::lock_or_recover;
-use regex::Regex;
+use regex_lite::Regex;
 
 /// Maximum entries retained in memory before oldest entries are evicted.
 pub(crate) const MAX_DIAG_LOG_ENTRIES: usize = 256;
@@ -112,7 +112,7 @@ pub fn redact_secrets(raw: &str) -> String {
 
 /// Returns `scheme://host[:port]/path` without query strings or embedded credentials.
 pub(crate) fn sanitize_url(raw: &str) -> String {
-    match reqwest::Url::parse(raw.trim()) {
+    match crate::url_parse::Url::parse(raw.trim()) {
         Ok(url) => {
             let host = url.host_str().unwrap_or("unknown");
             match url.port() {

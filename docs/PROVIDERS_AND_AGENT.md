@@ -4,7 +4,7 @@ Bistre speaks directly to AI providers and local tools from `crates/bistre-core`
 
 ## Provider Wire Dialects
 
-`ProviderDialect` supports four native HTTP/SSE wire protocols over `reqwest` + `rustls` with `rustls-platform-verifier`:
+`ProviderDialect` supports four native HTTP/SSE wire protocols over `hyper` + `rustls` with `rustls-platform-verifier`:
 
 1. **OpenAI Responses (`openai`)**: `/v1/responses` streaming SSE, reasoning summaries, server-side compaction, image/audio/video generation, and built-in web search.
 2. **OpenAI Chat Completions (`openai_compatible`)**: `/v1/chat/completions` for OpenRouter, Ollama, LM Studio, vLLM, and custom compatible gateways, with streaming tool calls and reasoning delta extraction.
@@ -26,12 +26,12 @@ The agent loop (`crates/bistre-core/src/agent/` and `engine/engine_runs*.rs`) ru
 ### Modes and Continuation
 
 - **Chat / Act / Plan**: Threads run in `chat`, `act`, or `plan` mode. Plan mode restricts mutations to read-only inspection and planning tools.
-- **Persistent continuation and goals**: Threads can track an explicit `/goal` objective; background tasks (`background_tasks`) wake the agent when long-running commands finish.
+- **Persistent continuation and background tasks**: Long-running commands tracked in `background_tasks` wake the agent when they finish so threads can continue work across turns without polling.
 - **Steering queue**: Mid-run user messages enqueue into `steering_queue` and inject cleanly between tool steps without aborting in-flight tool execution.
 
 ### Tool Runtime and Trust Presets
 
-- **Built-in tools**: Workspace-scoped file read/write/patch (`imara-diff`), glob/ripgrep search (`ignore`, `globset`, `regex`), shell execution (with process job-object / process-group cleanup), web search/fetch (with SSRF and redirect validation), memory read/write, and checkpoint/rewind.
+- **Built-in tools**: Workspace-scoped file read/write/patch (`imara-diff`), glob/grep search (internal `.gitignore`-aware walker, DP glob matcher, `regex-lite`), shell execution (with process job-object / process-group cleanup), web search/fetch (with SSRF and redirect validation), memory read/write, and checkpoint/rewind.
 - **Trust presets and approvals**: Tool invocations pass through policy evaluation (`deny`, `ask`, or `allow`) governed by the active trust preset and per-run approval permits. Approvals can be revoked at runtime via `revoke_approvals` / `revoke_approvals_for_key`.
 - **Workspace hooks**: Project hooks are hashed and must be explicitly approved (`approve_workspace_hooks`) before execution; any digest change invalidates approval.
 

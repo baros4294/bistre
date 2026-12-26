@@ -616,7 +616,7 @@ impl CatalogScope {
                 label: Some("gemini".to_owned()),
             };
         }
-        let host = reqwest::Url::parse(provider.base_url.trim()).map_or(None, |u| {
+        let host = crate::url_parse::Url::parse(provider.base_url.trim()).map_or(None, |u| {
             u.host_str()
                 .map(str::to_ascii_lowercase)
                 .filter(|h| h.parse::<std::net::IpAddr>().is_err() && !h.starts_with('['))
