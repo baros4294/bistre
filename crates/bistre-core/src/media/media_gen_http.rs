@@ -8,14 +8,16 @@ use std::time::Duration;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ProviderDialect, ProviderProfile};
 use bistre_storage::StorageHandle;
-use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderValue};
+use http::header::{CONTENT_TYPE, HeaderMap, HeaderValue};
 use serde_json::Value;
 
 use super::media_gen::{MEDIA_REQUEST_TIMEOUT, MediaTurn};
 use crate::credentials::{KeyRing, apply_auth_header, is_key_failover_status};
 use crate::custom_headers::CustomHeader;
+use crate::http_clients::HttpResponse;
 use crate::media_wire::{GeneratedMedia, MAX_MEDIA_BYTES, MediaRef};
 use crate::providers::AuthMode;
+use crate::url_parse::Url;
 
 /// Validated transport preferences loaded from `ProviderAdvancedPrefs` and custom overrides.
 #[derive(Debug, Clone)]
@@ -45,7 +47,7 @@ pub(super) fn fail(key: DiagnosticKey, detail: impl Into<String>) -> BistreError
 }
 
 pub(super) fn is_official_openai_base(base: &str) -> bool {
-    reqwest::Url::parse(base).is_ok_and(|u| {
+    Url::parse(base).is_ok_and(|u| {
         u.host_str()
             .is_some_and(|h| h.eq_ignore_ascii_case("api.openai.com"))
     })
@@ -58,7 +60,7 @@ pub(crate) fn build_media_request(
     cfg: &MediaHttpConfig,
     api_key: Option<&str>,
     headers: &mut HeaderMap,
-) -> BistreResult<reqwest::Url> {
+) -> BistreResult<Url> {
     crate::privacy_policy::require_secure_provider_url(url, cfg.allow_insecure_http)?;
     for custom in &cfg.extra_headers {
         headers.insert(custom.name().clone(), custom.value().clone());
@@ -72,7 +74,7 @@ pub(crate) fn build_media_request(
         (AuthMode::Query, _) | (_, None) => {}
     }
     let mut parsed =
-        reqwest::Url::parse(url).map_err(|_| fail(DiagnosticKey::InvalidInput, "provider_url"))?;
+        Url::parse(url).map_err(|_| fail(DiagnosticKey::InvalidInput, "provider_url"))?;
     if let (AuthMode::Query, Some(k)) = (cfg.auth_mode, clean_key) {
         parsed.query_pairs_mut().append_pair("key", k);
     }
@@ -94,7 +96,7 @@ pub(crate) fn key_attempt_slots<'a>(
     Ok(order.into_iter().map(Some).collect())
 }
 
-async fn parse_json_response(resp: reqwest::Response) -> BistreResult<Value> {
+async fn parse_json_response(resp: HttpResponse) -> BistreResult<Value> {
     let status = resp.status().as_u16();
     let bytes = read_bounded(resp).await?;
     if !(200..300).contains(&status) {
@@ -131,14 +133,21 @@ async fn send_media_response(
     body: MediaReqBody<'_>,
     timeout: Duration,
     err_tag: &'static str,
-) -> BistreResult<reqwest::Response> {
+) -> BistreResult<HttpResponse> {
     let slots = key_attempt_slots(turn.keys, &turn.provider.base_url)?;
     for (idx, key) in slots.iter().enumerate() {
         let mut headers = HeaderMap::new();
         let target = build_media_request(url, cfg, *key, &mut headers)?;
         let builder = match &body {
             MediaReqBody::Get => turn.services.http.get(target),
-            MediaReqBody::Json(b) => turn.services.http.post(target).json(b),
+            MediaReqBody::Json(b) => {
+                let payload = serde_json::to_vec(b)
+                    .map_err(|_| fail(DiagnosticKey::InvalidInput, "json_encode"))?;
+                if !headers.contains_key(CONTENT_TYPE) {
+                    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+                }
+                turn.services.http.post(target).body(payload)
+            }
             MediaReqBody::Multipart(ct, bytes) => {
                 headers.insert(CONTENT_TYPE, ct.clone());
                 turn.services.http.post(target).body(bytes.to_vec())
@@ -196,7 +205,7 @@ pub(super) async fn send_json(
     send_media_request(turn, url, req, timeout).await
 }
 
-async fn read_bounded(resp: reqwest::Response) -> BistreResult<Vec<u8>> {
+async fn read_bounded(resp: HttpResponse) -> BistreResult<Vec<u8>> {
     crate::http_clients::read_body_capped(
         resp,
         MAX_MEDIA_BYTES,
@@ -208,7 +217,7 @@ async fn read_bounded(resp: reqwest::Response) -> BistreResult<Vec<u8>> {
 
 fn same_origin(a: &str, b: &str) -> bool {
     let origin = |u: &str| {
-        let Ok(parsed) = reqwest::Url::parse(u) else {
+        let Ok(parsed) = Url::parse(u) else {
             return None;
         };
         let host = parsed.host_str()?.to_ascii_lowercase();

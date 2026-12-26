@@ -14,7 +14,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: automerge-${{ github.event.workflow_run.head_sha || github.event.inputs.pr_number || github.run_id }}
+  group: automerge-main
   cancel-in-progress: false
 
 jobs:
@@ -120,7 +120,29 @@ jobs:
             gh pr review "$pr_num" --repo "$REPO" --approve || true
           fi
 
-          gh pr merge "$pr_num" --repo "$REPO" --squash --delete-branch --match-head-commit "$head_sha"
+          merge_max_attempts=3
+          merge_retry_delay="${AUTOMERGE_RETRY_DELAY_SECONDS:-5}"
+          merge_attempt=1
+          while true; do
+            merge_err=""
+            if merge_err="$(gh pr merge "$pr_num" --repo "$REPO" --squash --delete-branch --match-head-commit "$head_sha" 2>&1)"; then
+              if [ -n "$merge_err" ]; then
+                echo "$merge_err"
+              fi
+              break
+            else
+              merge_rc=$?
+            fi
+            echo "$merge_err" >&2
+            merge_err_lc="${merge_err,,}"
+            if [ "$merge_attempt" -lt "$merge_max_attempts" ] && [[ "$merge_err_lc" == *"base branch was modified"* || "$merge_err_lc" == *"try the merge again"* || "$merge_err_lc" == *"mergeability"* || "$merge_err_lc" == *"still being computed"* ]]; then
+              echo "Transient merge error on attempt ${merge_attempt}/${merge_max_attempts}; retrying in ${merge_retry_delay}s..." >&2
+              sleep "$merge_retry_delay"
+              merge_attempt=$((merge_attempt + 1))
+              continue
+            fi
+            exit "$merge_rc"
+          done
           echo "Squash-merged PR #${pr_num} (${head_ref} @ ${head_sha})."
 
           if [ "$used_custom_token" = "true" ]; then
