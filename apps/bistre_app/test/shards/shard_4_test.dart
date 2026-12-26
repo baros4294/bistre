@@ -1,3 +1,4 @@
+import '../bridge/engine_event_bin_test.dart' as s21;
 import '../chat/chat_runs_approvals_test.dart' as s05;
 import '../chat/voice_playback_dictation_test.dart' as s13;
 import '../ffi_roundtrip_test.dart' as s03;
@@ -38,6 +39,7 @@ const List<ShardSuite> shard4Suites = <ShardSuite>[
   ShardSuite('platform/windows_audio_contract_test.dart', s18.main),
   ShardSuite('shell/thread_snapshot_and_cache_test.dart', s19.main),
   ShardSuite('shell/shell_state_reducer_test.dart', s20.main),
+  ShardSuite('bridge/engine_event_bin_test.dart', s21.main),
 ];
 
 void main() => runShard(shard4Suites);
