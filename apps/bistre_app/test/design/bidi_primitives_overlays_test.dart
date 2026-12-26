@@ -14,6 +14,8 @@ import 'package:bistre_app/features/chat/timeline/activity_timeline_helpers.dart
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
 import 'package:bistre_app/features/settings/shell/settings_rows.dart';
+import 'package:bistre_app/features/shell/chrome/global_search_hit_card.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/gestures.dart';
@@ -263,6 +265,99 @@ void main() {
       );
       expect(richInLtr.textSpan, isNotNull);
       expect(richInLtr.textDirection, TextDirection.rtl);
+    },
+  );
+
+  testWidgets(
+    'GlobalSearchHitCard applies contentDirection in RTL mode with and without highlights',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Chat');
+      addTearDown(ctrl.dispose);
+      await ctrl.lifecycleController.bootstrap('memory');
+      await pumpFresh(
+        tester,
+        Column(
+          children: [
+            GlobalSearchHitCard(
+              key: const Key('hit_en_plain'),
+              controller: ctrl,
+              hit: const EngineSearchHit(
+                nodeId: 'n1',
+                threadId: 't1',
+                threadTitle: 'WAL',
+                role: 'user',
+                snippet: 'How should we keep WAL fast?',
+                createdAtMs: 1710411660000,
+              ),
+              isSelected: false,
+              use24Hour: false,
+              onHoverEnter: () {},
+              onTap: () {},
+            ),
+            GlobalSearchHitCard(
+              key: const Key('hit_en_hl'),
+              controller: ctrl,
+              hit: const EngineSearchHit(
+                nodeId: 'n2',
+                threadId: 't1',
+                threadTitle: 'WAL',
+                role: 'user',
+                snippet: 'How should we keep WAL fast?',
+                highlightRanges: [(start: 19, end: 22)],
+                createdAtMs: 1710411660000,
+              ),
+              isSelected: true,
+              use24Hour: false,
+              onHoverEnter: () {},
+              onTap: () {},
+            ),
+            GlobalSearchHitCard(
+              key: const Key('hit_ar_hl'),
+              controller: ctrl,
+              hit: const EngineSearchHit(
+                nodeId: 'n3',
+                threadId: 't1',
+                threadTitle: 'محادثة',
+                role: 'user',
+                snippet: 'ملخص نتائج البحث في النظام؟',
+                highlightRanges: [(start: 11, end: 16)],
+                createdAtMs: 1710411660000,
+              ),
+              isSelected: false,
+              use24Hour: false,
+              onHoverEnter: () {},
+              onTap: () {},
+            ),
+          ],
+        ),
+        locale: 'ar',
+      );
+      final enPlain = tester.widget<Text>(
+        find.descendant(
+          of: find.byKey(const Key('hit_en_plain')),
+          matching: find.text('How should we keep WAL fast?'),
+        ),
+      );
+      expect(enPlain.textDirection, TextDirection.ltr);
+      final enHl = tester.widget<Text>(
+        find.descendant(
+          of: find.byKey(const Key('hit_en_hl')),
+          matching: find.byWidgetPredicate(
+            (w) => w is Text && w.textSpan != null,
+          ),
+        ),
+      );
+      expect(enHl.textDirection, TextDirection.ltr);
+      final arHl = tester.widget<Text>(
+        find.descendant(
+          of: find.byKey(const Key('hit_ar_hl')),
+          matching: find.byWidgetPredicate(
+            (w) => w is Text && w.textSpan != null,
+          ),
+        ),
+      );
+      expect(arHl.textDirection, TextDirection.rtl);
     },
   );
 

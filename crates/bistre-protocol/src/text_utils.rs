@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::path::{Component, Path};
 
 use crate::path_utils::{canonicalize_existing_ancestor, normalize_windows_verbatim};
+use crate::search_filter::SearchHighlightRange;
 
 /// Sentinel prefix marking paths stored relative to the active `data_dir` so moving `data_dir`
 /// preserves workspace and project bindings.
@@ -185,22 +186,36 @@ impl<'a> IdRefRewriter<'a> {
 
 pub use crate::snippet_markdown::strip_markdown_snippet;
 
-/// Extracts ~80 characters of clean prose around the first case-insensitive match of
-/// `needle_lower`, immune to Unicode case-fold expansions, optionally bracketing the match with
-/// `[...]`.
+/// Plain-text search excerpt and UTF-16 code-unit highlight ranges for every matched query term.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchSnippet {
+    pub text: String,
+    pub highlight_ranges: Vec<SearchHighlightRange>,
+}
+
+/// Extracts ~80 characters of clean prose centered around the earliest case-insensitive match
+/// among `terms_lower`, adding `...` only when trimmed, and returns non-overlapping UTF-16
+/// code-unit highlight ranges for every matched term inside the excerpt.
 #[must_use]
-pub fn build_search_snippet(content: &str, needle_lower: &str, bracket_match: bool) -> String {
+pub fn build_search_snippet<S: AsRef<str>>(content: &str, terms_lower: &[S]) -> SearchSnippet {
     let cleaned = strip_markdown_snippet(content);
     if cleaned.is_empty() {
-        return String::new();
+        return SearchSnippet {
+            text: String::new(),
+            highlight_ranges: Vec::new(),
+        };
     }
-    let (match_start, match_end) = find_casefold_char_range(&cleaned, needle_lower);
+    let folded_terms: Vec<String> = terms_lower
+        .iter()
+        .map(|t| fold_search_str(t.as_ref()))
+        .filter(|t| !t.is_empty())
+        .collect();
+    let (match_start, match_end) = find_earliest_char_range(&cleaned, &folded_terms);
     let start_char = match_start.saturating_sub(40);
-    let end_char = match_end.saturating_add(40);
-    let mut out = String::with_capacity(96);
-    if bracket_match && start_char > 0 {
-        out.push_str("...");
-    }
+    let end_char = match_end
+        .saturating_add(40)
+        .max(start_char.saturating_add(80));
+    let mut window = String::with_capacity(96);
     let mut has_more = false;
     for (idx, ch) in cleaned.chars().enumerate() {
         if idx < start_char {
@@ -210,49 +225,170 @@ pub fn build_search_snippet(content: &str, needle_lower: &str, bracket_match: bo
             has_more = true;
             break;
         }
-        if bracket_match && match_end > match_start && idx == match_start {
-            out.push('[');
-        }
-        out.push(ch);
-        if bracket_match && match_end > match_start && idx + 1 == match_end {
-            out.push(']');
-        }
+        window.push(ch);
     }
-    if bracket_match && has_more {
-        out.push_str("...");
+    let prefix_utf16 = if start_char > 0 { 3_usize } else { 0_usize };
+    let highlight_ranges = find_utf16_highlight_ranges(&window, &folded_terms, prefix_utf16);
+    let mut text = String::with_capacity(window.len() + 6);
+    if start_char > 0 {
+        text.push_str("...");
+    }
+    text.push_str(&window);
+    if has_more {
+        text.push_str("...");
+    }
+    SearchSnippet {
+        text,
+        highlight_ranges,
+    }
+}
+
+fn fold_search_str(input: &str) -> String {
+    if input.is_ascii() {
+        return input.to_ascii_lowercase();
+    }
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        push_folded_char(ch, &mut out);
     }
     out
 }
 
-fn find_casefold_char_range(content: &str, needle_lower: &str) -> (usize, usize) {
-    if needle_lower.is_empty() {
+fn push_folded_char(ch: char, out: &mut String) {
+    match ch {
+        '\u{00DF}' | '\u{1E9E}' => out.push_str("ss"),
+        '\u{03C2}' => out.push('\u{03C3}'),
+        _ => {
+            for low in ch.to_lowercase() {
+                out.push(low);
+            }
+        }
+    }
+}
+
+fn find_earliest_char_range(content: &str, terms: &[String]) -> (usize, usize) {
+    if terms.is_empty() {
         return (0, 0);
     }
-    if content.is_ascii() && needle_lower.is_ascii() {
-        return content
-            .to_ascii_lowercase()
-            .find(needle_lower)
-            .map_or((0, 0), |at| (at, at.saturating_add(needle_lower.len())));
+    if content.is_ascii() && terms.iter().all(|t| t.is_ascii()) {
+        let lowered = content.to_ascii_lowercase();
+        let mut best: Option<(usize, usize)> = None;
+        for term in terms {
+            if let Some(at) = lowered.find(term.as_str()) {
+                let cand = (at, at.saturating_add(term.len()));
+                if is_better_earliest(cand, best) {
+                    best = Some(cand);
+                }
+            }
+        }
+        return best.unwrap_or((0, 0));
     }
     let mut lowered = String::with_capacity(content.len());
     let mut orig_char_for_lower_byte: Vec<usize> = Vec::with_capacity(content.len());
     for (orig_char_idx, ch) in content.chars().enumerate() {
-        for low_ch in ch.to_lowercase() {
-            lowered.push(low_ch);
-            orig_char_for_lower_byte.resize(lowered.len(), orig_char_idx);
+        push_folded_char(ch, &mut lowered);
+        orig_char_for_lower_byte.resize(lowered.len(), orig_char_idx);
+    }
+    let mut best: Option<(usize, usize)> = None;
+    for term in terms {
+        if let Some(at_byte) = lowered.find(term.as_str()) {
+            let start = orig_char_for_lower_byte.get(at_byte).copied().unwrap_or(0);
+            let end_byte = at_byte.saturating_add(term.len());
+            let end = end_byte
+                .checked_sub(1)
+                .and_then(|last| orig_char_for_lower_byte.get(last).copied())
+                .map_or(start, |idx| idx.saturating_add(1));
+            if is_better_earliest((start, end), best) {
+                best = Some((start, end));
+            }
         }
     }
-    if let Some(at_byte) = lowered.find(needle_lower) {
-        let start = orig_char_for_lower_byte.get(at_byte).copied().unwrap_or(0);
-        let end_byte = at_byte.saturating_add(needle_lower.len());
-        let end = end_byte
-            .checked_sub(1)
-            .and_then(|last| orig_char_for_lower_byte.get(last).copied())
-            .map_or(start, |idx| idx.saturating_add(1));
-        (start, end)
-    } else {
-        (0, 0)
+    best.unwrap_or((0, 0))
+}
+
+fn is_better_earliest(cand: (usize, usize), best: Option<(usize, usize)>) -> bool {
+    match best {
+        None => true,
+        Some(prev) => {
+            cand.0 < prev.0
+                || (cand.0 == prev.0
+                    && cand.1.saturating_sub(cand.0) > prev.1.saturating_sub(prev.0))
+        }
     }
+}
+
+fn find_utf16_highlight_ranges(
+    window: &str,
+    terms: &[String],
+    offset_utf16: usize,
+) -> Vec<SearchHighlightRange> {
+    if window.is_empty() || terms.is_empty() {
+        return Vec::new();
+    }
+    let mut lowered = String::with_capacity(window.len());
+    let mut orig_start_cu: Vec<usize> = Vec::with_capacity(window.len());
+    let mut orig_end_cu: Vec<usize> = Vec::with_capacity(window.len());
+    let mut cu_pos = 0_usize;
+    for ch in window.chars() {
+        let cu_next = cu_pos.saturating_add(ch.len_utf16());
+        push_folded_char(ch, &mut lowered);
+        orig_start_cu.resize(lowered.len(), cu_pos);
+        orig_end_cu.resize(lowered.len(), cu_next);
+        cu_pos = cu_next;
+    }
+    let mut ranges = Vec::new();
+    let mut cursor = 0_usize;
+    let mut last_orig_end = 0_usize;
+    while let Some(tail) = lowered.get(cursor..) {
+        if tail.is_empty() {
+            break;
+        }
+        let Some((rel, best_len)) = find_next_term(tail, terms) else {
+            break;
+        };
+        let f_start = cursor.saturating_add(rel);
+        let f_end = f_start.saturating_add(best_len);
+        let o_start = orig_start_cu.get(f_start).copied().unwrap_or(0);
+        let o_end = f_end
+            .checked_sub(1)
+            .and_then(|last| orig_end_cu.get(last).copied())
+            .unwrap_or(o_start);
+        if o_end > o_start && o_start >= last_orig_end {
+            ranges.push(SearchHighlightRange {
+                start: u32::try_from(offset_utf16.saturating_add(o_start)).unwrap_or(u32::MAX),
+                end: u32::try_from(offset_utf16.saturating_add(o_end)).unwrap_or(u32::MAX),
+            });
+            last_orig_end = o_end;
+        }
+        cursor = f_end;
+        while orig_start_cu
+            .get(cursor)
+            .is_some_and(|&start| start < last_orig_end)
+        {
+            cursor += 1;
+        }
+        while cursor < lowered.len() && !lowered.is_char_boundary(cursor) {
+            cursor += 1;
+        }
+    }
+    ranges
+}
+
+fn find_next_term(tail: &str, terms: &[String]) -> Option<(usize, usize)> {
+    let mut best: Option<(usize, usize)> = None;
+    for term in terms {
+        if let Some(rel) = tail.find(term.as_str()) {
+            let len = term.len();
+            let better = match best {
+                None => true,
+                Some((prev_rel, prev_len)) => rel < prev_rel || (rel == prev_rel && len > prev_len),
+            };
+            if better {
+                best = Some((rel, len));
+            }
+        }
+    }
+    best
 }
 
 /// Escapes HTML special characters (`&`, `<`, `>`, `"`, `'`) for safe text and attribute interpolation.
@@ -399,37 +535,99 @@ mod tests {
         );
     }
 
+    fn utf16_slice(s: &str, range: SearchHighlightRange) -> String {
+        let units: Vec<u16> = s.encode_utf16().collect();
+        let start = usize::try_from(range.start).unwrap_or(0);
+        let end = usize::try_from(range.end).unwrap_or(0);
+        String::from_utf16_lossy(units.get(start..end).unwrap_or_default())
+    }
+
     #[test]
-    fn build_search_snippet_strips_markdown_before_windowing_and_bracketing() {
+    fn strip_markdown_snippet_normalizes_latex_and_preserves_currency() {
+        let math = concat!(
+            "Throughput $\\tau$ and $\\Delta t = 16\\text{ms}$:\n\n",
+            "$$\nT_{\\text{frame}} = \\frac{C_{\\text{layout}} + C_{\\text{paint}}}{\\sqrt{N_{\\text{slivers}}}}\n$$\n\n",
+            "Inline \\(\\alpha + \\mathrm{beta}\\) and \\[\\sqrt{x} \\le \\infty\\]. ",
+            "Price is $10 to $20 for snake_case_id."
+        );
+        let stripped = strip_markdown_snippet(math);
+        assert_eq!(
+            stripped,
+            concat!(
+                "Throughput \u{03C4} and \u{0394} t = 16ms: ",
+                "T_frame = C_layout + C_paint / sqrt(N_slivers) \u{00B7} ",
+                "Inline \u{03B1} + beta and sqrt(x) \u{2264} \u{221E}. ",
+                "Price is $10 to $20 for snake_case_id."
+            )
+        );
+        assert!(!stripped.contains("\\text"));
+        assert!(!stripped.contains("\\frac"));
+        assert!(!stripped.contains("$$"));
+    }
+
+    #[test]
+    fn build_search_snippet_centers_multi_term_and_emits_utf16_ranges() {
         let md = "## Clean **WAL** Pattern\n\nUse `wal_checkpoint`.";
-        assert_eq!(
-            build_search_snippet(md, "wal", true),
-            "Clean [WAL] Pattern \u{00B7} Use wal_checkpoint."
-        );
+        let s1 = build_search_snippet(md, &["wal"]);
+        assert_eq!(s1.text, "Clean WAL Pattern \u{00B7} Use wal_checkpoint.");
+        assert!(!s1.text.contains('['));
+        let matched1: Vec<String> = s1
+            .highlight_ranges
+            .iter()
+            .map(|&r| utf16_slice(&s1.text, r))
+            .collect();
+        assert_eq!(matched1, vec!["WAL", "wal"]);
+
         let turkish = "## **İstanbul** Notes\n\nCheck `snake_case_id` target.";
+        let s2 = build_search_snippet(turkish, &["target"]);
         assert_eq!(
-            build_search_snippet(turkish, "target", true),
-            "İstanbul Notes \u{00B7} Check snake_case_id [target]."
-        );
-        assert_eq!(
-            build_search_snippet(turkish, "snake_case_id", false),
+            s2.text,
             "İstanbul Notes \u{00B7} Check snake_case_id target."
         );
-        let dense = concat!(
-            "```rust\nfn ignored_fence() {}\n```\n\n",
-            "## [Very Long Documentation Heading](https://example.com/very/long/url/path)\n\n",
-            "Opening prose sentence before the **target** keyword appears in clean text."
-        );
-        let snippet = build_search_snippet(dense, "target", true);
-        assert!(snippet.contains("[target]"));
-        assert!(!snippet.contains("https://"));
-        assert!(!snippet.contains("```"));
-        assert!(!snippet.contains("**"));
         assert_eq!(
-            build_search_snippet("## 設計メモ\n\n**API設計**の詳細", "api設計", true),
-            "設計メモ \u{00B7} [API設計]の詳細"
+            s2.highlight_ranges
+                .iter()
+                .map(|&r| utf16_slice(&s2.text, r))
+                .collect::<Vec<_>>(),
+            vec!["target"]
         );
-        assert_eq!(build_search_snippet("```\n```", "x", true), "");
-        assert_eq!(build_search_snippet("", "x", true), "");
+
+        let emoji = "Prefix \u{1F525} \u{0130}stanbul \u{1F680} launch";
+        let s3 = build_search_snippet(emoji, &["\u{1F680}", "\u{0130}stanbul"]);
+        assert_eq!(
+            s3.highlight_ranges
+                .iter()
+                .map(|&r| utf16_slice(&s3.text, r))
+                .collect::<Vec<_>>(),
+            vec!["\u{0130}stanbul", "\u{1F680}"]
+        );
+
+        let long_doc = format!(
+            "{}SQLite checkpoint tuning{}",
+            "a ".repeat(40),
+            " b".repeat(40)
+        );
+        let s4 = build_search_snippet(&long_doc, &["missing", "checkpoint"]);
+        assert!(s4.text.starts_with("..."));
+        assert!(s4.text.ends_with("..."));
+        assert_eq!(
+            s4.highlight_ranges
+                .iter()
+                .map(|&r| utf16_slice(&s4.text, r))
+                .collect::<Vec<_>>(),
+            vec!["checkpoint"]
+        );
+
+        let cjk = build_search_snippet("## 設計メモ\n\n**API設計**の詳細", &["api設計"]);
+        assert_eq!(cjk.text, "設計メモ \u{00B7} API設計の詳細");
+        assert_eq!(
+            cjk.highlight_ranges
+                .iter()
+                .map(|&r| utf16_slice(&cjk.text, r))
+                .collect::<Vec<_>>(),
+            vec!["API設計"]
+        );
+        assert_eq!(build_search_snippet("```\n```", &["x"]).text, "");
+        assert_eq!(build_search_snippet("", &["x"]).text, "");
     }
 }
