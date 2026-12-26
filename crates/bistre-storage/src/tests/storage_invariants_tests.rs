@@ -160,23 +160,19 @@ fn search_nodes_exercises_fts_trigram_errors() -> TestResult {
         None,
     )?;
 
-    // Multi-short-token word FTS match (chars == 5 >= 3, must return bracketed FTS hit, not scan).
+    // Multi-short-token word FTS match returns clean snippet with highlight ranges (no brackets).
     let word_hits = storage.search_nodes("xy zw", Some(&thread.id), 10)?;
     assert_eq!(word_hits.len(), 1);
-    assert!(
-        word_hits
-            .first()
-            .is_some_and(|h| h.snippet.contains("[xy]"))
-    );
+    assert!(word_hits.first().is_some_and(|h| h.snippet.contains("xy")
+        && !h.snippet.contains('[')
+        && h.highlight_ranges.len() == 2));
 
-    // 2-char substring (< 3): word FTS misses, falls back to LIKE scan (no brackets).
+    // 2-char substring (< 3): word FTS misses, falls back to LIKE scan (no brackets, with highlight range).
     let short_hits = storage.search_nodes("qz", Some(&thread.id), 10)?;
     assert_eq!(short_hits.len(), 1);
-    assert!(
-        !short_hits
-            .first()
-            .is_some_and(|h| h.snippet.contains("[qz]"))
-    );
+    assert!(short_hits.first().is_some_and(|h| h.snippet.contains("qz")
+        && !h.snippet.contains('[')
+        && h.highlight_ranges.len() == 1));
 
     // Substrings fall back to bounded LIKE scan (no FTS brackets).
     let sub_hits = storage.search_nodes("def", Some(&thread.id), 10)?;

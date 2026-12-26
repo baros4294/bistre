@@ -2,6 +2,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::NodeRole;
 
+/// UTF-16 code-unit highlight range `[start, end)` within a [`SearchHit::snippet`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchHighlightRange {
+    pub start: u32,
+    pub end: u32,
+}
+
 /// Full-text search match returned by `search_nodes` and `search_nodes_filtered`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SearchHit {
@@ -13,6 +20,8 @@ pub struct SearchHit {
     pub workspace_id: String,
     pub role: NodeRole,
     pub snippet: String,
+    #[serde(default)]
+    pub highlight_ranges: Vec<SearchHighlightRange>,
     pub created_at_ms: i64,
 }
 
