@@ -1889,10 +1889,10 @@ fn text_checks_bans_vague_approximation_phrasing_and_em_dashes_in_docs() {
     for path in [
         "SOUL.md",
         "AGENTS.md",
-        "README.md",
-        "CONTRIBUTING.md",
         "docs/ARCHITECTURE.md",
         ".agents/skills/plan/SKILL.md",
+        ".github/PULL_REQUEST_TEMPLATE.md",
+        ".github/PULL_REQUEST_TEMPLATE/feature.md",
     ] {
         let mut findings = Vec::new();
         crate::text_checks::scan_text_file(path, &doc, &mut findings);
@@ -1907,16 +1907,34 @@ fn text_checks_bans_vague_approximation_phrasing_and_em_dashes_in_docs() {
             "unexpected no-buzzword-phrasing lines in {path}: {findings:?}"
         );
         assert!(
-            findings.iter().any(|f| f.rule == "no-buzzword-phrasing"
-                && f.fix_hint.contains("SOUL.md")
-                && f.fix_hint.contains("AGENTS.md")),
-            "expected no-buzzword-phrasing fix hint to point to SOUL.md/AGENTS.md: {findings:?}"
+            findings
+                .iter()
+                .all(|f| f.rule != "no-buzzword-phrasing" || f.fix_hint.contains("SOUL.md")),
+            "expected no-buzzword-phrasing fix hint to point to SOUL.md: {findings:?}"
         );
         assert!(
             findings
                 .iter()
                 .any(|f| f.rule == "no-em-dash" && f.line == 7 && f.fix_hint.contains("SOUL.md")),
             "expected no-em-dash on line 7 with SOUL.md pointer in {path}: {findings:?}"
+        );
+    }
+
+    for out_of_scope in [
+        "README.md",
+        "CONTRIBUTING.md",
+        "crates/bistre-core/src/lib.rs",
+        "apps/bistre_app/lib/main.dart",
+    ] {
+        let mut findings = Vec::new();
+        crate::text_checks::scan_text_file(out_of_scope, &doc, &mut findings);
+        assert!(
+            !findings.iter().any(|f| f.rule == "no-buzzword-phrasing"),
+            "out-of-scope file {out_of_scope} must not trigger no-buzzword-phrasing: {findings:?}"
+        );
+        assert!(
+            findings.iter().any(|f| f.rule == "no-em-dash"),
+            "out-of-scope file {out_of_scope} should still check em dashes: {findings:?}"
         );
     }
 
@@ -2102,6 +2120,62 @@ fn workflow_doc_sync_flags_non_pr_jobs_in_pull_request_sections() -> Result<(), 
     assert!(
         ok_findings.is_empty(),
         "expected clean docs/CI_AND_RELEASE.md to pass workflow-doc-sync, got: {ok_findings:?}"
+    );
+    assert!(!crate::workflow_checks::expr_allows_pull_request(
+        "${{ github.event_name == 'push' }}"
+    ));
+    assert!(!crate::workflow_checks::expr_allows_pull_request(
+        "'refs/heads/main' == github.ref"
+    ));
+    assert!(!crate::workflow_checks::expr_allows_pull_request(
+        "!(github.event_name == 'pull_request')"
+    ));
+    assert!(!crate::workflow_checks::expr_allows_pull_request(
+        "github.event_name == 'schedule'"
+    ));
+    assert!(crate::workflow_checks::expr_allows_pull_request(
+        "${{ github.event_name == 'pull_request' || github.event_name == 'push' }}"
+    ));
+    Ok(())
+}
+
+#[test]
+fn settings_ui_parity_requires_explicit_classification_on_every_field() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_settings_ui_parity_test")?;
+    crate::io_util::write_string(
+        &root.join("crates/bistre-protocol/src/settings.rs"),
+        concat!(
+            "pub struct AppSettings {\n",
+            "    #[setting(ui_key = \"appearance.theme\")]\n",
+            "    pub theme: String,\n",
+            "    #[setting(internal = \"Window geometry persisted automatically\")]\n",
+            "    pub window_bounds_json: String,\n",
+            "    pub unannotated_field: bool,\n",
+            "    #[setting(ui_key = \"\")]\n",
+            "    pub empty_ui_key: String,\n",
+            "    #[setting(ui_key = \"a.b\", internal = \"conflict\")]\n",
+            "    pub both_classified: bool,\n",
+            "}\n",
+        ),
+    )?;
+
+    let mut findings = Vec::new();
+    crate::settings_checks::check_settings_ui_parity(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(findings.len(), 3, "expected 3 findings, got: {findings:?}");
+    assert!(findings.iter().all(|f| f.rule == "settings-ui-parity"));
+    assert!(findings.iter().all(|f| f.fix_hint.contains("AGENTS.md")));
+    for bad in ["unannotated_field", "empty_ui_key", "both_classified"] {
+        assert!(
+            findings.iter().any(|f| f.message.contains(bad)),
+            "expected finding for `{bad}`, got: {findings:?}"
+        );
+    }
+    assert!(
+        !findings
+            .iter()
+            .any(|f| f.message.contains("theme") || f.message.contains("window_bounds_json"))
     );
     Ok(())
 }
