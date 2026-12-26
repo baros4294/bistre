@@ -5,12 +5,12 @@ use std::collections::BTreeMap;
 
 use crate::{
     AppHealthSnapshot, AppSettings, AssistantRecord, BackgroundTaskRecord, BackgroundTaskStatus,
-    BootSnapshot, ChatFile, CheckpointMetadata, DaemonRpcResponse, DiagnosticKey, GoalStatus,
-    GroundingSource, MoneyMicros, NodeGrounding, NodeRecord, NodeRole, ProviderDialect,
-    ProviderProfile, RenderProjectionInput, RenderProjectionRequest, SearchHit, SteeringLane,
-    SteeringMessage, ThreadGoal, ThreadMode, ThreadNodeSummary, ThreadSnapshot, ThreadSummary,
-    TodoItemRecord, TodoProofKind, TodoProofLink, TodoStatus, TreeOutlineNode, VaultState,
-    project_thread_render_rows,
+    BootSnapshot, ChatFile, CheckpointMetadata, DaemonRpcResponse, DefaultModelsPrefs,
+    DiagnosticKey, GoalStatus, GroundingSource, MoneyMicros, NodeGrounding, NodeRecord, NodeRole,
+    ProviderDialect, ProviderProfile, RenderProjectionInput, RenderProjectionRequest, SearchHit,
+    SteeringLane, SteeringMessage, ThreadGoal, ThreadMode, ThreadNodeSummary, ThreadSnapshot,
+    ThreadSummary, TodoItemRecord, TodoProofKind, TodoProofLink, TodoStatus, TreeOutlineNode,
+    UiPrefsRecord, VaultState, project_thread_render_rows,
 };
 
 use super::{
@@ -168,8 +168,27 @@ fn sample_boot_snapshot() -> BootSnapshot {
             created_at_ms: 100,
             updated_at_ms: 200,
         }],
-        ui_prefs_json: Some(r#"{"compact":true}"#.into()),
-        default_models_json: Some(r#"{"openai":"gpt-4o"}"#.into()),
+        ui_prefs: UiPrefsRecord::from_json(Some(
+            r##"{"chatDensity":"compact","sidebarTab":"assistant","customTheme":{"bgCanvas":"#1A2B3C","autoContrast":false}}"##,
+        )),
+        default_models: DefaultModelsPrefs {
+            global_provider_id: "openai".into(),
+            global_model_id: "test-chat-model".into(),
+            title_follow_global: false,
+            title_provider_id: "anthropic".into(),
+            title_model_id: "test-title-model".into(),
+            title_prompt_template: "Summarize in 4 words".into(),
+            summary_follow_global: true,
+            translation_follow_global: false,
+            translation_provider_id: "gemini".into(),
+            translation_model_id: "test-translate-model".into(),
+            translation_target_language: "French".into(),
+            speech_provider_id: "openai".into(),
+            speech_model_id: "test-tts-model".into(),
+            stt_provider_id: "openai".into(),
+            stt_model_id: "test-stt-model".into(),
+            ..DefaultModelsPrefs::default()
+        },
         active_thread_id: Some("t-1".into()),
         active_nodes: nodes.clone(),
         active_has_earlier_nodes: true,
@@ -371,6 +390,8 @@ fn boot_snapshot_binary_roundtrip_and_projection_parity() -> Result<(), Box<dyn 
     assert_eq!(decoded.active_render_projection, Some(expected_render));
     assert_eq!(decoded.active_goal, boot.active_goal);
     assert_eq!(decoded.event_cursor, 42);
+    assert_eq!(decoded.ui_prefs, boot.ui_prefs);
+    assert_eq!(decoded.default_models, boot.default_models);
 
     let resp = DaemonRpcResponse::ok_binary(501, BinaryRpcPayload::BootSnapshotBytes(bytes));
     let mut wire = Vec::new();

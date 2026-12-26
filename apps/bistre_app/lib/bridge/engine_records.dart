@@ -1,9 +1,12 @@
+import '../features/shell/controller/ui_display_prefs.dart';
+import 'default_models_config.dart';
 import 'engine_harness_records.dart';
 import 'engine_render_projection.dart';
 import 'engine_settings_record.dart';
 import 'engine_thread_records.dart';
 import 'engine_todo_context_records.dart';
 
+export 'default_models_config.dart';
 export 'engine_prompt_record.dart'
     show EnginePromptGateway, EnginePromptTemplate, FrbPromptRpcMixin;
 export 'engine_settings_record.dart';
@@ -325,8 +328,9 @@ class EngineBootSnapshot {
     required this.providers,
     required this.assistants,
     required this.threads,
-    this.uiPrefsJson,
-    this.defaultModelsJson,
+    this.uiPrefs = const UiDisplayPrefs(),
+    this.uiSidebarTab,
+    this.defaultModels = const DefaultModelsConfig(),
     this.activeThreadId,
     this.activeNodes = const [],
     this.activeHasEarlierNodes = false,
@@ -354,7 +358,9 @@ class EngineBootSnapshot {
   final List<EngineProvider> providers;
   final List<EngineAssistant> assistants;
   final List<EngineThread> threads;
-  final String? uiPrefsJson, defaultModelsJson, activeThreadId;
+  final UiDisplayPrefs uiPrefs;
+  final String? uiSidebarTab, activeThreadId;
+  final DefaultModelsConfig defaultModels;
   final List<EngineNode> activeNodes;
   final bool activeHasEarlierNodes;
   final int? activeThreadSpendMicros;
@@ -373,62 +379,6 @@ class EngineBootSnapshot {
   final List<EngineBackgroundTask> activeBackgroundTasks;
   final EngineThreadGoal? activeGoal;
   final int eventCursor;
-
-  static EngineBootSnapshot fromJson(
-    Map<String, Object?> m,
-  ) => EngineBootSnapshot(
-    health: EngineHealth.fromJson(
-      m['health'] is Map<String, Object?>
-          ? m['health']! as Map<String, Object?>
-          : const {'wal_mode_active': true, 'status_key': 'ok'},
-    ),
-    settings: m['settings'] is Map<String, Object?>
-        ? EngineSettings.fromJson(m['settings']! as Map<String, Object?>)
-        : const EngineSettings(),
-    providers: jsonMapList(m['providers'], EngineProvider.fromJson),
-    assistants: jsonMapList(m['assistants'], EngineAssistant.fromJson),
-    threads: jsonMapList(m['threads'], EngineThread.fromJson),
-    uiPrefsJson: m['ui_prefs_json'] as String?,
-    defaultModelsJson: m['default_models_json'] as String?,
-    activeThreadId: m['active_thread_id'] as String?,
-    activeNodes: jsonMapList(m['active_nodes'], EngineNode.fromJson),
-    activeHasEarlierNodes: jsonBool(m, 'active_has_earlier_nodes'),
-    activeThreadSpendMicros: jsonOptInt(m, 'active_thread_spend_micros'),
-    activePendingSteering: jsonMapList(
-      m['active_pending_steering'],
-      EngineSteeringMessage.fromJson,
-    ),
-    activeContextStartPin: m['active_context_start_pin'] as String?,
-    activeCheckpoints: jsonMapList(
-      m['active_checkpoints'],
-      EngineCheckpoint.fromJson,
-    ),
-    activeDraft: m['active_draft'] as String?,
-    activeRenderProjection: m['active_render_projection'] is Map
-        ? EngineRenderProjection.fromJson(
-            (m['active_render_projection']! as Map).cast<String, Object?>(),
-          )
-        : null,
-    activeHistoryRev: jsonInt(m, 'active_history_rev'),
-    activePinnedNodeIds: jsonStrList(m, 'active_pinned_node_ids'),
-    activePinnedNodes: jsonMapList(
-      m['active_pinned_nodes'],
-      EngineNode.fromJson,
-    ),
-    activeReplyPrefill: m['active_reply_prefill'] as String?,
-    activeSpendLimitMicros: jsonOptInt(m, 'active_spend_limit_micros'),
-    activeExcludedNodeIds: jsonStrList(m, 'active_excluded_node_ids'),
-    activePersistentOverride: m['active_persistent_override'] as bool?,
-    activeTodos: jsonMapList(m['active_todos'], EngineTodoItemRecord.fromJson),
-    activeBackgroundTasks: jsonMapList(
-      m['active_background_tasks'],
-      EngineBackgroundTask.fromJson,
-    ),
-    activeGoal: m['active_goal'] is Map<String, Object?>
-        ? EngineThreadGoal.fromJson(m['active_goal']! as Map<String, Object?>)
-        : null,
-    eventCursor: jsonInt(m, 'event_cursor'),
-  );
 }
 
 /// Coalesced text delta slice targeting one assistant node inside a `delta_batch` event.

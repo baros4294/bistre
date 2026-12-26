@@ -4,8 +4,8 @@
 use serde::Serialize;
 
 use crate::{
-    AppHealthSnapshot, AppSettings, AssistantRecord, BistreResult, MoneyMicros, ProviderDialect,
-    ProviderProfile, is_loopback_url, requires_api_key_for_endpoint,
+    AppHealthSnapshot, AppSettings, AssistantRecord, BistreResult, DefaultModelsPrefs, MoneyMicros,
+    ProviderDialect, ProviderProfile, is_loopback_url, requires_api_key_for_endpoint,
 };
 
 use super::super::history::{decode_thread_mode, encode_thread_mode};
@@ -290,4 +290,50 @@ pub(crate) fn read_assistants(r: &mut BinReader<'_>) -> BistreResult<Vec<Assista
         });
     }
     Ok(out)
+}
+
+pub(crate) fn write_default_models(
+    w: &mut BinWriter<'_>,
+    m: &DefaultModelsPrefs,
+) -> BistreResult<()> {
+    w.write_str(&m.global_provider_id)?;
+    w.write_str(&m.global_model_id)?;
+    w.write_bool(m.title_follow_global);
+    w.write_str(&m.title_provider_id)?;
+    w.write_str(&m.title_model_id)?;
+    w.write_str(&m.title_prompt_template)?;
+    w.write_bool(m.summary_follow_global);
+    w.write_str(&m.summary_provider_id)?;
+    w.write_str(&m.summary_model_id)?;
+    w.write_bool(m.translation_follow_global);
+    w.write_str(&m.translation_provider_id)?;
+    w.write_str(&m.translation_model_id)?;
+    w.write_str(&m.translation_target_language)?;
+    w.write_str(&m.speech_provider_id)?;
+    w.write_str(&m.speech_model_id)?;
+    w.write_str(&m.stt_provider_id)?;
+    w.write_str(&m.stt_model_id)?;
+    Ok(())
+}
+
+pub(crate) fn read_default_models(r: &mut BinReader<'_>) -> BistreResult<DefaultModelsPrefs> {
+    Ok(DefaultModelsPrefs {
+        global_provider_id: r.read_string()?,
+        global_model_id: r.read_string()?,
+        title_follow_global: r.read_bool()?,
+        title_provider_id: r.read_string()?,
+        title_model_id: r.read_string()?,
+        title_prompt_template: r.read_string()?,
+        summary_follow_global: r.read_bool()?,
+        summary_provider_id: r.read_string()?,
+        summary_model_id: r.read_string()?,
+        translation_follow_global: r.read_bool()?,
+        translation_provider_id: r.read_string()?,
+        translation_model_id: r.read_string()?,
+        translation_target_language: r.read_string()?,
+        speech_provider_id: r.read_string()?,
+        speech_model_id: r.read_string()?,
+        stt_provider_id: r.read_string()?,
+        stt_model_id: r.read_string()?,
+    })
 }

@@ -220,17 +220,27 @@ pub(crate) fn project_turn_history_with_mode(
         crate::context_prune::apply_masked_tools(projected, &masked_tools, history_open_available),
         history_limit,
     );
-    let parsed = crate::context::parsed_history::ParsedHistory::from_vec(effective);
+    Ok(normalize_sendable_history(
+        effective,
+        opts.keep_assistant_tail,
+    ))
+}
+
+/// Normalizes a history into provider-sendable turns: answers dangling tool calls, strips empty
+/// assistant turns (no text and no tool calls), and enforces role alternation.
+#[must_use]
+pub(crate) fn normalize_sendable_history(
+    history: Vec<NodeRecord>,
+    keep_assistant_tail: bool,
+) -> Vec<NodeRecord> {
+    let parsed = crate::context::parsed_history::ParsedHistory::from_vec(history);
     // An assistant turn with no text and no tool call (a stopped reply that only
     // thought) is never sent back: providers reject an empty assistant message.
     let mut sendable = crate::context::parsed_history::answer_dangling_tool_calls_parsed(parsed);
     sendable.retain_with_meta(|n, meta| {
         n.role != NodeRole::Assistant || !n.content.trim().is_empty() || !meta.tool_calls.is_empty()
     });
-    Ok(compaction::enforce_role_alternation_parsed(
-        sendable,
-        opts.keep_assistant_tail,
-    ))
+    compaction::enforce_role_alternation_parsed(sendable, keep_assistant_tail)
 }
 
 /// Default active context token threshold when a model's context window is unknown.

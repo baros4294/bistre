@@ -8,11 +8,11 @@ use bistre_protocol::{
     ProviderDialect, RenderBadgeKind, RenderRowAction, RenderRowKind, RenderRowRole,
     RenderStepKind, RenderTone, RewindFileAction, RewindMode, RpcMutabilityKind, RunStatus,
     RunStepKind, ServiceTier, SettingId, SettingPlatform, SettingTabId, SpendPurpose, SteeringLane,
-    SubagentControlAction, SubagentInspectMode, ThreadMode, ToolApprovalDecision, ToolRiskTier,
-    TrustPreset, UnattendedPolicy, VaultState, atomic_write_bytes, build_search_snippet,
-    classify_rpc_method, is_loopback_url, normalize_path_lexical, project_node_meta_single_pass,
-    relativize_under_data_dir, resolve_base_url, resolve_endpoint, resolve_under_data_dir,
-    run_machine::RunKind,
+    SubagentControlAction, SubagentInspectMode, SubagentTranscriptIndexRow, ThreadMode,
+    ToolApprovalDecision, ToolRiskTier, TrustPreset, UnattendedPolicy, VaultState,
+    atomic_write_bytes, build_search_snippet, classify_rpc_method, is_loopback_url,
+    normalize_path_lexical, project_node_meta_single_pass, relativize_under_data_dir,
+    resolve_base_url, resolve_endpoint, resolve_under_data_dir, run_machine::RunKind,
 };
 use serde::de::DeserializeOwned;
 use serde_json::json;
@@ -657,5 +657,32 @@ fn custom_deserialize_protocol_types_round_trip() -> TestResult {
         assert_rt(&ev)?;
     }
 
+    Ok(())
+}
+
+#[test]
+fn subagent_transcript_index_row_target_summary_round_trip() -> TestResult {
+    let with_target = SubagentTranscriptIndexRow {
+        step: 1,
+        event_type: "tool_call".to_owned(),
+        tool_name: Some("read".to_owned()),
+        status: "completed".to_owned(),
+        char_len: 120,
+        error_flag: false,
+        target_summary: Some("crates/bistre-storage/src/wal.rs".to_owned()),
+    };
+    let encoded = serde_json::to_string(&with_target)?;
+    let decoded: SubagentTranscriptIndexRow = serde_json::from_str(&encoded)?;
+    assert_eq!(decoded, with_target);
+
+    let omitted: SubagentTranscriptIndexRow = serde_json::from_str(
+        r#"{"step":2,"event_type":"tool_call","tool_name":"edit","status":"completed","char_len":260,"error_flag":false}"#,
+    )?;
+    assert_eq!(omitted.target_summary, None);
+
+    let explicit_null: SubagentTranscriptIndexRow = serde_json::from_str(
+        r#"{"step":3,"event_type":"tool_call","tool_name":null,"status":"ok","char_len":10,"error_flag":false,"target_summary":null}"#,
+    )?;
+    assert_eq!(explicit_null.target_summary, None);
     Ok(())
 }

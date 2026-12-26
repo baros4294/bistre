@@ -3,7 +3,8 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import '../../../bridge/bistre_engine.dart' show EngineSearchHit;
+import '../../../bridge/bistre_engine.dart'
+    show EngineAgentRun, EngineSearchHit;
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/sidebar_drawer_host.dart';
 import '../../../design/overlays/popover_placement.dart';
@@ -18,6 +19,8 @@ import '../../chat/feed/folio_message_feed.dart';
 import '../../settings/shell/settings_workspace.dart';
 import '../../sidebar/folio_sidebar.dart';
 import '../../studio/runs_dock_panel.dart';
+import '../../subagents/subagent_live_drawer.dart';
+import '../../subagents/subagent_overlay_coordinator.dart';
 import '../chrome/chat_header_actions.dart';
 import '../chrome/inline_find_bar.dart';
 import '../chrome/shortcut_combo.dart';
@@ -214,6 +217,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       }
       if (ctrl.dismissActiveModal()) return true;
       for (final (open, dismiss) in [
+        (ctrl.inspectedSubagentRun != null, ctrl.closeSubagentDrawer),
         (ctrl.workbenchOpen, ctrl.closeWorkbench),
         (ctrl.searchPanelOpen, _toggleSearch),
         if (!_isWideViewport && _mobileSidebarCtrl.isOpenOrOpening)
@@ -362,7 +366,8 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
 
   bool _isModalOpen(FolioController ctrl, bool canDockInspector) =>
       !ctrl.settingsOpen &&
-      ((!canDockInspector && ctrl.workbenchOpen) ||
+      ((!canDockInspector &&
+              (ctrl.workbenchOpen || ctrl.inspectedSubagentRun != null)) ||
           hasFolioModalOverlayOpen(ctrl));
 
   @override
@@ -442,20 +447,38 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
         final canDockInspector = ViewportLayoutScope.canDockInspectorOf(
           context,
         );
-        return ListenableSelector<(bool, bool)>(
+        return ListenableSelector<(bool, EngineAgentRun?, bool)>(
           listenable: ctrl.stores.panes,
           selector: () => (
             canDockInspector && ctrl.workbenchOpen,
+            canDockInspector ? ctrl.inspectedSubagentRun : null,
             ctrl.reduceMotionOverride,
           ),
           child: workspace,
           builder: (context, d, ws) {
-            final (dockedWorkbenchOpen, reduceMotion) = d;
+            final (dockedWorkbenchOpen, dockedSubagent, reduceMotion) = d;
+            final open = dockedSubagent != null || dockedWorkbenchOpen;
             return _trailingDock(
-              dockedWorkbenchOpen,
+              open,
               reduceMotion,
-              (_) => RunsDockPanel(controller: ctrl),
-              ctrl.closeWorkbench,
+              dockedSubagent != null
+                  ? (ctx) => SubagentLiveDrawer(
+                      key: ValueKey<String>(effectiveSubRunId(dockedSubagent)),
+                      controller: ctrl,
+                      run: dockedSubagent,
+                      docked: true,
+                      onClose: ctrl.closeSubagentDrawer,
+                      onOpenConflict: (liveRun) => unawaited(
+                        SubagentOverlayCoordinator.openConflictSheet(
+                          ctx,
+                          liveRun,
+                        ),
+                      ),
+                    )
+                  : (_) => RunsDockPanel(controller: ctrl),
+              dockedSubagent != null
+                  ? ctrl.closeSubagentDrawer
+                  : ctrl.closeWorkbench,
               ws!,
             );
           },
@@ -625,9 +648,13 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     return ListenableSelector<String>(
       listenable: ctrl.prefs,
       selector: () => ctrl.settings.customShortcutsJson,
-      child: Actions(
-        actions: _shellActions,
-        child: FocusScope(autofocus: true, child: shellStack),
+      child: SubagentOverlayHost(
+        controller: ctrl,
+        hostDrawerFallback: false,
+        child: Actions(
+          actions: _shellActions,
+          child: FocusScope(autofocus: true, child: shellStack),
+        ),
       ),
       builder: (context, _, child) =>
           Shortcuts(shortcuts: _shortcutMapsFor(ctrl).global, child: child!),

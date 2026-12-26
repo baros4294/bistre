@@ -39,12 +39,11 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
       controller: widget.controller,
       child: runs.isEmpty
           ? const SizedBox.shrink()
-          : ValueListenableBuilder<int>(
-              valueListenable: SubagentOverlayCoordinator.openDrawerCount,
-              builder: (ctx, openDrawers, _) {
+          : Builder(
+              builder: (ctx) {
                 final theme = BistreTheme.of(ctx);
                 final l10n = BistreLocalizations.of(ctx);
-                final card = BistreSpacing.only(t: 4, b: 6).pad(
+                return BistreSpacing.only(t: 4, b: 6).pad(
                   ReadingColumn(
                     child: KeyedSubtree(
                       key: const ValueKey<String>('chat_inline_helper_strip'),
@@ -73,17 +72,6 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
                       ),
                     ),
                   ),
-                );
-                if (openDrawers <= 0) return card;
-                return LayoutBuilder(
-                  builder: (_, c) {
-                    const drawerWidth = 460.0;
-                    if (c.maxWidth - drawerWidth < 280.0) {
-                      return const SizedBox.shrink();
-                    }
-                    return const EdgeInsetsDirectional.only(end: drawerWidth)
-                        .pad(card);
-                  },
                 );
               },
             ),

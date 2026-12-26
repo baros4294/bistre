@@ -87,11 +87,14 @@ class MarkdownStreamingBody extends StatefulWidget {
 class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
   final StreamingMarkdownTracker _tracker = StreamingMarkdownTracker();
   final List<Widget> _committedWidgets = <Widget>[];
+  final Map<int, GlobalKey> _codeBlockKeys = <int, GlobalKey>{};
+  Widget _committedSubtree = const SizedBox.shrink();
   int _builtCommittedCount = 0;
   Object? _committedVisualKey;
 
   @override
   void dispose() {
+    _codeBlockKeys.clear();
     _tracker.dispose();
     super.dispose();
   }
@@ -163,6 +166,10 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
       widget.onSaveCode != null,
     );
     final committedCount = _tracker.committedCount;
+    var committedChanged = false;
+    if (didReset || committedCount < _builtCommittedCount) {
+      _codeBlockKeys.clear();
+    }
     if (didReset ||
         hasSearch ||
         _committedVisualKey != visualKey ||
@@ -170,6 +177,7 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
       _committedWidgets.clear();
       _builtCommittedCount = 0;
       _committedVisualKey = hasSearch ? null : visualKey;
+      committedChanged = true;
     }
     final blocks = _tracker.blocks;
     for (var i = _builtCommittedCount; i < committedCount; i++) {
@@ -181,8 +189,20 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
         blocks[i],
         index: i,
       );
+      committedChanged = true;
     }
     _builtCommittedCount = committedCount;
+    if (committedChanged) {
+      _committedSubtree = _committedWidgets.isEmpty
+          ? const SizedBox.shrink()
+          : RepaintBoundary(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: List<Widget>.unmodifiable(_committedWidgets),
+              ),
+            );
+    }
   }
 
   void _appendStreamingBlockWidget(
@@ -192,10 +212,11 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
     BistreLocalizationController? l10n,
     DisplayBlock block, {
     required int index,
+    bool leadingGap = false,
   }) {
-    final blockKey = ValueKey<String>(
-      'streaming_block:$index:${block.runtimeType}',
-    );
+    final Key blockKey = block is CodeDisplayBlock
+        ? _codeBlockKeys.putIfAbsent(index, GlobalKey.new)
+        : ValueKey<String>('streaming_block:$index:${block.runtimeType}');
     final w = _buildStreamingBlock(
       innerContext,
       theme,
@@ -204,7 +225,7 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
       key: blockKey,
     );
     if (w == null) return;
-    if (target.isNotEmpty) {
+    if (leadingGap || target.isNotEmpty) {
       target.add(
         SizedBox(key: ValueKey<String>('gap:$index'), height: widget.gap),
       );
@@ -236,23 +257,41 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
               didReset: didReset,
             );
             final blocks = _tracker.blocks;
-            final children = List<Widget>.of(_committedWidgets);
+            final tailChildren = <Widget>[];
             for (var i = _tracker.committedCount; i < blocks.length; i++) {
               _appendStreamingBlockWidget(
-                children,
+                tailChildren,
                 innerContext,
                 theme,
                 l10n,
                 blocks[i],
                 index: i,
+                leadingGap:
+                    tailChildren.isEmpty && _committedWidgets.isNotEmpty,
               );
             }
             return LineSelection(
               key: ValueKey<String?>(l10n?.activeLocale),
+              appendOrder: true,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
-                children: children,
+                children: [
+                  LineSelection(
+                    appendOrder: true,
+                    slotOrder: 0,
+                    child: _committedSubtree,
+                  ),
+                  if (tailChildren.isNotEmpty)
+                    LineSelection(
+                      slotOrder: 1,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: tailChildren,
+                      ),
+                    ),
+                ],
               ),
             );
           },

@@ -85,6 +85,10 @@ class FolioNavRailCooldown {
   }
 }
 
+/// Shared trailing inset for `MessageNavRail` and the fallback bottom overlay
+/// slot (`JumpToLatestPill`) so trailing feed controls align on one vertical axis.
+const double kFeedTrailingOverlayInset = BistreSpacing.s12;
+
 /// Positioned message navigation rail overlay for `FolioMessageFeed`.
 class FolioFeedNavRail extends StatelessWidget {
   const FolioFeedNavRail({
@@ -93,6 +97,28 @@ class FolioFeedNavRail extends StatelessWidget {
     required this.coordinator,
     required this.visibleNodes,
   });
+
+  /// Whether `MessageNavRail` is currently visible on screen (including
+  /// `while_scrolling` cooldown state), used to suppress duplicate jump-to-latest
+  /// chrome in `FolioMessageFeed`.
+  static bool isVisible(
+    BuildContext context, {
+    required FolioController controller,
+    required FolioFeedScrollCoordinator coordinator,
+    required List<EngineNode> visibleNodes,
+  }) {
+    if (visibleNodes.length < 2) return false;
+    final rows = coordinator.matchingProjection.rows;
+    final hasTwoTurns = rows.isNotEmpty
+        ? rows.where((r) => r.isNavigableTurn).take(2).length == 2
+        : visibleNodes.where((n) => n.role != 'tool').take(2).length == 2;
+    if (!hasTwoTurns) return false;
+    final vis = controller.messageNavVisibility;
+    if (vis == 'always') return true;
+    return vis == 'while_scrolling' &&
+        ViewportLayoutScope.canShowNavRailOf(context) &&
+        coordinator.navRailCooldown.scrollActive.value;
+  }
 
   final FolioController controller;
   final FolioFeedScrollCoordinator coordinator;
@@ -166,7 +192,7 @@ class FolioFeedNavRail extends StatelessWidget {
         );
       },
     );
-    return BistreSpacing.only(e: 10)
+    return BistreSpacing.only(e: kFeedTrailingOverlayInset)
         .pad(rail)
         .align(AlignmentDirectional.centerEnd);
   }

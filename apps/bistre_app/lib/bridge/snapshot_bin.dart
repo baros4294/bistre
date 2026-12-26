@@ -3,11 +3,12 @@ import 'dart:typed_data';
 import 'bin_reader.dart';
 import 'engine_records.dart';
 import 'engine_render_projection.dart';
+import 'engine_settings_projection.dart';
 import 'engine_thread_snapshot.dart';
 import 'history_bin.dart';
 import 'snapshot_bin_fields.dart';
 
-const int kSnapshotBinVersion = 2;
+const int kSnapshotBinVersion = 3;
 
 /// Decodes a binary `boot_snapshot` payload produced by Rust `encode_boot_snapshot_ui`.
 EngineBootSnapshot decodeBootSnapshotBin(Uint8List bytes) {
@@ -18,8 +19,9 @@ EngineBootSnapshot decodeBootSnapshotBin(Uint8List bytes) {
   final providers = readProvidersBin(r);
   final assistants = readAssistantsBin(r);
   final threads = readThreadSummaries(r);
-  final uiPrefsJson = r.readOptString();
-  final defaultModelsJson = r.readOptString();
+  final uiPrefs = readUiPrefsBin(r);
+  final uiSidebarTab = r.readOptString();
+  final defaultModels = readDefaultModelsBin(r);
   final activeThreadId = r.readOptString();
   final activeNodes = readProjectedNodes(r);
   final activeHasEarlierNodes = r.readBool();
@@ -51,8 +53,9 @@ EngineBootSnapshot decodeBootSnapshotBin(Uint8List bytes) {
     providers: providers,
     assistants: assistants,
     threads: threads,
-    uiPrefsJson: uiPrefsJson,
-    defaultModelsJson: defaultModelsJson,
+    uiPrefs: uiPrefs,
+    uiSidebarTab: uiSidebarTab,
+    defaultModels: defaultModels,
     activeThreadId: activeThreadId,
     activeNodes: activeNodes,
     activeHasEarlierNodes: activeHasEarlierNodes,
