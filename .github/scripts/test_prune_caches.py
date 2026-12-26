@@ -245,17 +245,33 @@ class TestPruneCaches(unittest.TestCase):
         for expected in (
             "v0-rust-rust-fortress-v4-",
             "v0-rust-rust-lint-v2-",
+            "v0-rust-rust-callgrind-v1-ubuntu-24.04",
             "v0-rust-rust-desktop-release-v1-",
             "v0-rust-release-linux-glibc231-v1",
             "bistre-tool-bin-v1-",
             "bistre-tool-win-bin-v1-",
-            "bistre-ffi-debug-v1-",
+            "mold-valgrind-debs-v1-",
             "bistre-desktop-rust-bin-v2-",
             "flutter-",
             "setup-java-",
             "android-sdk-v3-",
         ):
             self.assertIn(expected, prefixes)
+        self.assertTrue(
+            prune_caches.is_active_key(
+                "v0-rust-rust-callgrind-v1-ubuntu-24.04-deadbeef-12345678", prefixes
+            )
+        )
+        self.assertTrue(
+            prune_caches.is_active_key(
+                "mold-valgrind-debs-v1-Linux-ubuntu-24.04", prefixes
+            )
+        )
+        self.assertFalse(
+            prune_caches.is_active_key(
+                "bistre-ffi-debug-v1-Linux-1.100.0-" + "a" * 64, prefixes
+            )
+        )
         self.assertFalse(
             prune_caches.is_active_key(
                 "v0-rust-rust-ffi-v1-ubuntu-24.04-aaaaaaaa-bbbbbbbb", prefixes
@@ -287,11 +303,23 @@ class TestPruneCaches(unittest.TestCase):
                 500 * MIB,
                 created_at="2026-12-25T13:00:00Z",
             ),
+            make_cache(
+                104,
+                "bistre-ffi-debug-v1-Linux-1.100.0-" + "a" * 64,
+                120 * MIB,
+                created_at="2026-12-25T14:00:00Z",
+            ),
+            make_cache(
+                105,
+                "v0-rust-rust-callgrind-v1-ubuntu-24.04-deadbeef-12345678",
+                450 * MIB,
+                created_at="2026-12-25T15:00:00Z",
+            ),
         ]
         plan = prune_caches.plan_prune(caches)
-        self.assertEqual(plan["delete_ids"], [102, 103])
-        self.assertEqual(plan["deleted_count"], 2)
-        self.assertEqual(plan["total_after"], 800 * MIB)
+        self.assertEqual(plan["delete_ids"], [102, 103, 104])
+        self.assertEqual(plan["deleted_count"], 3)
+        self.assertEqual(plan["total_after"], (800 + 450) * MIB)
 
     def test_non_main_pr_refs_evicted_first(self) -> None:
         caches = [
