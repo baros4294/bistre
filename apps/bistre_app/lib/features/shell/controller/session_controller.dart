@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../app/shell_notifiers.dart';
+import '../../../bridge/api.dart' show reclaimIdleMemoryIfAvailable;
 import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/android_host_contract.dart';
@@ -135,9 +136,7 @@ class SessionController {
     final low = await detectLowMemoryHost();
     if (!low || _ses.disposed) return;
     _folio.setLowMemoryMode(true);
-    PaintingBinding.instance.imageCache
-      ..maximumSize = 16
-      ..maximumSizeBytes = 4 << 20;
+    configureImageCacheCap(lowMemory: true);
     unawaited(configureGpuResourceCacheCap(lowMemory: true));
   }
 
@@ -393,6 +392,7 @@ class SessionController {
         BistrePowerGuardHost.attachPowerEventListener(
           (k) => unawaited(_gw.notifyPowerEvent(k)),
         );
+        unawaited(reclaimIdleMemoryIfAvailable());
       }
       if (!_ses.disposed && changed) {
         _folio.notify(

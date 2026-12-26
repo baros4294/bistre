@@ -308,6 +308,21 @@ pub extern "C" fn bistre_shutdown_runtime(req_id: u64, cb: BistreAsyncCallback) 
     }
 }
 
+/// Reclaims idle SQLite caches and returns freed native heap pages to the OS allocator.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub extern "C" fn bistre_reclaim_idle_memory(req_id: u64, cb: BistreAsyncCallback) {
+    if catch_unwind(AssertUnwindSafe(|| {
+        spawn_async(req_id, cb, async move {
+            result_unit(api::reclaim_idle_memory().await)
+        });
+    }))
+    .is_err()
+    {
+        report_panic(req_id, cb);
+    }
+}
+
 /// Dispatches an engine RPC method by name with positional JSON array arguments.
 ///
 /// # Safety

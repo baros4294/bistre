@@ -125,6 +125,9 @@ pub(crate) type WriteTask = Box<dyn FnOnce(BistreResult<&mut Option<Connection>>
 
 pub(crate) enum WriterMessage {
     Execute(WriteTask),
+    ShrinkMemory {
+        reply: mpsc::SyncSender<BistreResult<()>>,
+    },
     Shutdown {
         mark_clean: bool,
         reply: mpsc::SyncSender<BistreResult<CheckpointStats>>,
@@ -174,8 +177,11 @@ fn spawn_writer_thread(
     baseline_meta: (u64, bool),
 ) -> BistreResult<(mpsc::SyncSender<WriterMessage>, JoinHandle<()>)> {
     let (tx, rx) = mpsc::sync_channel::<WriterMessage>(WRITER_QUEUE_CAPACITY);
-    let handle = std::thread::Builder::new()
-        .name("bistre-sqlite-writer".to_owned())
+    let mut thread_builder = std::thread::Builder::new().name("bistre-sqlite-writer".to_owned());
+    if cfg!(target_os = "android") {
+        thread_builder = thread_builder.stack_size(512 * 1024);
+    }
+    let handle = thread_builder
         .spawn(move || {
             let mut slot = Some(conn);
             let mut has_written = boot_state == boot_snapshot::WriterBootState::DirtyReady;
@@ -198,6 +204,15 @@ fn spawn_writer_thread(
                         }
                         has_written = true;
                         task(Ok(&mut slot));
+                    }
+                    WriterMessage::ShrinkMemory { reply } => {
+                        let outcome = match slot.as_ref() {
+                            Some(c) => durability::exec_batch(c, "PRAGMA shrink_memory;"),
+                            None => Err(writer_poisoned_error()),
+                        };
+                        if reply.send(outcome).is_err() {
+                            tracing::debug!("storage shrink_memory reply receiver dropped");
+                        }
                     }
                     WriterMessage::Shutdown { mark_clean, reply } => {
                         let stats = match slot.as_ref() {
@@ -304,6 +319,24 @@ impl StorageHandle {
     #[must_use]
     pub fn is_shutting_down(&self) -> bool {
         self.shutting_down.load(Ordering::Acquire)
+    }
+
+    /// Reclaims idle SQLite memory without triggering deferred writer pragmas or WAL writes:
+    /// drains idle pooled readers and runs `PRAGMA shrink_memory` on the writer connection.
+    pub fn reclaim_idle_memory(&self) -> BistreResult<()> {
+        self.read_pool.drain_idle();
+        if !self.writer_poisoned.load(Ordering::Acquire) && !self.is_shutting_down() {
+            let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+            if self
+                .writer_tx
+                .send(WriterMessage::ShrinkMemory { reply: reply_tx })
+                .is_ok()
+                && let Ok(res) = reply_rx.recv()
+            {
+                res?;
+            }
+        }
+        Ok(())
     }
 
     /// Runs full integrity verification on an interruptible pooled read-only connection,

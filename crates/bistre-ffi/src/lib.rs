@@ -17,9 +17,28 @@ pub mod api;
 pub mod c_abi;
 mod state;
 
-/// Returns freed native heap pages back to Android via Bionic Scudo `mallopt`.
-/// No-op on non-Android platforms.
-pub(crate) fn purge_android_allocator_caches() {
+/// Releases non-essential SQLite page-cache memory (when `in-process-engine` is linked)
+/// and returns freed native heap pages back to the OS via Android Bionic Scudo `mallopt`
+/// or glibc Linux `malloc_trim(0)`. No-op on other platforms.
+pub(crate) fn reclaim_allocator_memory() {
+    #[cfg(feature = "in-process-engine")]
+    {
+        #[expect(
+            unsafe_code,
+            reason = "sqlite3_release_memory is a thread-safe SQLite C API linked via bundled rusqlite in in-process-engine builds."
+        )]
+        unsafe extern "C" {
+            fn sqlite3_release_memory(bytes: core::ffi::c_int) -> core::ffi::c_int;
+        }
+        #[expect(
+            unsafe_code,
+            reason = "sqlite3_release_memory(i32::MAX) is a thread-safe SQLite C API that frees non-essential cached pages."
+        )]
+        // SAFETY: `sqlite3_release_memory` takes a signed byte count and is safe to call from any thread.
+        unsafe {
+            let _released = sqlite3_release_memory(core::ffi::c_int::MAX);
+        }
+    }
     #[cfg(target_os = "android")]
     {
         const M_DECAY_TIME: core::ffi::c_int = -100;
@@ -39,6 +58,24 @@ pub(crate) fn purge_android_allocator_caches() {
         unsafe {
             let _decay_rc = mallopt(M_DECAY_TIME, 1);
             let _purge_rc = mallopt(M_PURGE, 0);
+        }
+    }
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        #[expect(
+            unsafe_code,
+            reason = "Standard glibc malloc_trim(0) returns freed native heap pages back to Linux."
+        )]
+        unsafe extern "C" {
+            fn malloc_trim(pad: usize) -> core::ffi::c_int;
+        }
+        #[expect(
+            unsafe_code,
+            reason = "malloc_trim(0) is a thread-safe glibc function that releases free heap pages to the OS."
+        )]
+        // SAFETY: `malloc_trim(0)` takes a byte padding count and is safe to call from any thread.
+        unsafe {
+            let _trimmed = malloc_trim(0);
         }
     }
 }
