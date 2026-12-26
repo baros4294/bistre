@@ -142,8 +142,10 @@ mixin _DisclosureSpringStateMixin<T extends _DisclosureWidget>
   double _currentFactor(bool reduced) =>
       reduced ? _target : _progress.value.clamp(0.0, 1.0);
 
-  bool _reduceMotion() =>
-      MediaQuery.disableAnimationsOf(context) || widget.reduceMotionOverride;
+  bool _reduceMotion() => BistreMotion.shouldReduceMotion(
+    context,
+    reduceMotionOverride: widget.reduceMotionOverride,
+  );
 
   bool _snapIfReduced() {
     if (!_progress.isAnimating || !_reduceMotion()) return false;

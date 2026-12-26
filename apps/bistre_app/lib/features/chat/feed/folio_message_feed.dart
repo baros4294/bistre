@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/overlays/bistre_selection_controls.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
@@ -84,7 +85,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   Duration _navRailRemaining = Duration.zero;
   double? _lastViewport, _lastMaxExtent;
   late int _lastRowCount, _lastStreamLen;
-  String? _lastHeadKey, _lastTailKey, _lastThreadId;
+  String? _lastHeadKey, _lastTailKey, _lastThreadId, _appendedRowKey;
 
   EngineRenderProjection _matchingProjection(FolioController ctrl) {
     final tid = ctrl.activeThread?.id;
@@ -282,6 +283,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
 
     if (threadId != _lastThreadId) {
       _lastThreadId = threadId;
+      _appendedRowKey = null;
       _syncPosition(rows, streamLen);
       _autoFollow = true;
       _completionNotice.value = _navRailScrollActive.value = false;
@@ -308,6 +310,12 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
         _lastRowCount > 0 &&
         tailKey == _lastTailKey &&
         headKey != _lastHeadKey;
+    final appendedTail =
+        rowCount > _lastRowCount &&
+        tailKey != null &&
+        tailKey != _lastTailKey &&
+        !prepended;
+    if (appendedTail) _appendedRowKey = tailKey;
     final grew =
         (rowCount > _lastRowCount && tailKey != _lastTailKey) ||
         (streamLen > _lastStreamLen && ctrl.uiPrefs.followWhileStreaming);
@@ -769,7 +777,17 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
         (_revealNodeId != null && row.matchesNodeId(_revealNodeId!))
         ? _revealKey
         : null;
-    Widget col(Widget child) => ReadingColumn(key: revealKey, child: child);
+    Widget col(Widget child) {
+      final wrapped = ReadingColumn(key: revealKey, child: child);
+      if (_appendedRowKey != row.key) return wrapped;
+      return FolioFadeSlide(
+        key: ValueKey<String>('enter_${row.key}'),
+        beginOffset: const Offset(0, 0.025),
+        fade: true,
+        reduceMotionOverride: ctrl.reduceMotionOverride,
+        child: wrapped,
+      );
+    }
 
     if (row.kind == 'branch_fold_banner' && row.branchFold != null) {
       final fold = row.branchFold!;
@@ -963,17 +981,22 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
           ),
         ),
         if (branchInfo != null && ctrl.isComparingBranch(branchInfo.parentKey))
-          InlineBranchCompareCard(
-            controller: ctrl,
-            parentKey: branchInfo.parentKey,
-            activeIndex: branchInfo.index,
-            onSelectBranch: (idx) {
-              ctrl.selectSiblingBranchIndex(branchInfo.parentKey, idx);
-              _onScrollFrame((pos) {
-                if (pos.pixels > pos.maxScrollExtent) _jumpToLatest();
-              });
-            },
-            onClose: () => ctrl.toggleBranchCompare(branchInfo.parentKey),
+          FolioFadeSlide(
+            beginOffset: const Offset(0, -0.04),
+            fade: true,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
+            child: InlineBranchCompareCard(
+              controller: ctrl,
+              parentKey: branchInfo.parentKey,
+              activeIndex: branchInfo.index,
+              onSelectBranch: (idx) {
+                ctrl.selectSiblingBranchIndex(branchInfo.parentKey, idx);
+                _onScrollFrame((pos) {
+                  if (pos.pixels > pos.maxScrollExtent) _jumpToLatest();
+                });
+              },
+              onClose: () => ctrl.toggleBranchCompare(branchInfo.parentKey),
+            ),
           ),
       ]),
     );

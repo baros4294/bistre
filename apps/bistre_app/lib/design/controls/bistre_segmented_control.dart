@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
@@ -24,7 +26,7 @@ class BistreSegmentedOption<T> {
   final Widget? leading;
 }
 
-class BistreSegmentedControl<T> extends StatelessWidget {
+class BistreSegmentedControl<T> extends StatefulWidget {
   const BistreSegmentedControl({
     super.key,
     required this.options,
@@ -46,6 +48,117 @@ class BistreSegmentedControl<T> extends StatelessWidget {
   /// Clears cached segment widths (e.g. after dynamic font loading in tests).
   static void debugClearWidthCache() => _widthCache.clear();
 
+  @override
+  State<BistreSegmentedControl<T>> createState() =>
+      _BistreSegmentedControlState<T>();
+}
+
+class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
+    with SingleTickerProviderStateMixin {
+  final GlobalKey _rowKey = GlobalKey();
+  final List<GlobalKey> _tileKeys = <GlobalKey>[];
+  AnimationController? _pillAnim;
+  Rect? _fromRect, _toRect;
+  bool _gliding = false;
+
+  void _syncTileKeys() {
+    while (_tileKeys.length < widget.options.length) {
+      _tileKeys.add(GlobalKey());
+    }
+    if (_tileKeys.length > widget.options.length) {
+      _tileKeys.removeRange(widget.options.length, _tileKeys.length);
+    }
+  }
+
+  Rect? _measureRect(int index) {
+    if (index < 0 || index >= _tileKeys.length) return null;
+    final rowObj = _rowKey.currentContext?.findRenderObject();
+    final tileObj = _tileKeys[index].currentContext?.findRenderObject();
+    if (rowObj is! RenderBox ||
+        tileObj is! RenderBox ||
+        !rowObj.hasSize ||
+        !tileObj.hasSize ||
+        !rowObj.attached ||
+        !tileObj.attached) {
+      return null;
+    }
+    final origin = tileObj.localToGlobal(Offset.zero, ancestor: rowObj);
+    return origin & tileObj.size;
+  }
+
+  Rect? _currentPillRect() {
+    final from = _fromRect, to = _toRect, anim = _pillAnim;
+    if (from == null || to == null || anim == null) return null;
+    return Rect.lerp(from, to, anim.value.clamp(0.0, 1.0));
+  }
+
+  void _stopGlide() {
+    _pillAnim?.stop();
+    if (_gliding) {
+      _gliding = false;
+      _fromRect = _toRect = null;
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _syncTileKeys();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_gliding && BistreMotion.shouldReduceMotion(context)) {
+      setState(_stopGlide);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant BistreSegmentedControl<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncTileKeys();
+    if (oldWidget.selected == widget.selected) return;
+    if (BistreMotion.shouldReduceMotion(context)) {
+      _stopGlide();
+      return;
+    }
+    final oldIdx = oldWidget.options.indexWhere(
+      (o) => o.value == oldWidget.selected,
+    );
+    final newIdx = widget.options.indexWhere((o) => o.value == widget.selected);
+    final startRect = _gliding ? _currentPillRect() : _measureRect(oldIdx);
+    final endRect = _measureRect(newIdx);
+    if (startRect == null || endRect == null || startRect == endRect) {
+      _stopGlide();
+      return;
+    }
+    final ctrl = _pillAnim ??= AnimationController.unbounded(vsync: this);
+    _fromRect = startRect;
+    _toRect = endRect;
+    _gliding = true;
+    ctrl.value = 0.0;
+    final sim = SpringSimulation(
+      BistreMotion.segmentedPillSpring,
+      0.0,
+      1.0,
+      0.0,
+      tolerance: BistreMotion.springTolerance,
+    );
+    unawaited(
+      ctrl.animateWith(sim).then((_) {
+        if (!mounted || !_gliding) return;
+        setState(_stopGlide);
+      }),
+    );
+  }
+
+  @override
+  void dispose() {
+    _pillAnim?.dispose();
+    super.dispose();
+  }
+
   double _measureContentWidth(
     BistreSegmentedOption<T> opt,
     TextStyle style,
@@ -61,7 +174,9 @@ class BistreSegmentedControl<T> extends StatelessWidget {
       dir,
       hasLeading,
     );
-    if (_widthCache[key] case final cached?) return cached;
+    if (BistreSegmentedControl._widthCache[key] case final cached?) {
+      return cached;
+    }
     final width =
         measureSingleLineWidth(
           opt.label,
@@ -70,14 +185,92 @@ class BistreSegmentedControl<T> extends StatelessWidget {
           textScaler: scaler,
         ) +
         (hasLeading ? 20.0 : 0.0);
-    if (_widthCache.length >= 64) _widthCache.remove(_widthCache.keys.first);
-    return _widthCache[key] = width;
+    if (BistreSegmentedControl._widthCache.length >= 64) {
+      BistreSegmentedControl._widthCache.remove(
+        BistreSegmentedControl._widthCache.keys.first,
+      );
+    }
+    return BistreSegmentedControl._widthCache[key] = width;
   }
 
   double _chromeFor(double padH, double extra) =>
-      options.length * (padH * 2 + extra) +
-      math.max(0, options.length - 1) * _tileGap +
+      widget.options.length * (padH * 2 + extra) +
+      math.max(0, widget.options.length - 1) * BistreSegmentedControl._tileGap +
       8.0;
+
+  Widget _buildTrackRow(
+    BistreThemeData theme,
+    List<double> contentW,
+    double padH,
+    bool fitsFull,
+    bool useExpand,
+  ) {
+    final row = KeyedSubtree(
+      key: _rowKey,
+      child: bistreRow(
+        [
+          for (var i = 0; i < widget.options.length; i++)
+            useExpand
+                ? Expanded(
+                    flex: (contentW[i] + padH * 2 + (fitsFull ? 4.0 : 0.0))
+                        .ceil()
+                        .clamp(1, 10000),
+                    child: _tile(theme, widget.options[i], padH, _tileKeys[i]),
+                  )
+                : _tile(theme, widget.options[i], padH, _tileKeys[i]),
+        ],
+        spacing: BistreSegmentedControl._tileGap,
+        max: useExpand,
+      ),
+    );
+    final anim = _pillAnim;
+    if (!_gliding || anim == null) return row;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned.fill(
+          child: IgnorePointer(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final rtl = Directionality.of(context) == TextDirection.rtl;
+                return RepaintBoundary(
+                  child: AnimatedBuilder(
+                    animation: anim,
+                    builder: (_, _) {
+                      final rect = _currentPillRect();
+                      if (rect == null) return const SizedBox.shrink();
+                      final dx = rtl
+                          ? rect.right - constraints.maxWidth
+                          : rect.left;
+                      return Align(
+                        alignment: AlignmentDirectional.topStart,
+                        child: Transform.translate(
+                          offset: Offset(dx, rect.top),
+                          child: SizedBox(
+                            width: rect.width,
+                            height: rect.height,
+                            child: bistrePanel(
+                              theme.bgElevated,
+                              radius: BistreRadius.control,
+                              border: theme.cardShadow.isEmpty
+                                  ? theme.borderControl
+                                  : theme.borderControl.withValues(alpha: 0),
+                              boxShadow: theme.cardShadow,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+        row,
+      ],
+    );
+  }
 
   Widget _buildContent(
     BuildContext context,
@@ -86,35 +279,30 @@ class BistreSegmentedControl<T> extends StatelessWidget {
     double totalContentW,
     double avail,
   ) {
-    final fitsFull = totalContentW + _chromeFor(_tilePadH, 4.0) <= avail;
-    final compactChrome = _chromeFor(_compactPadH, 2.0);
+    final fitsFull =
+        totalContentW + _chromeFor(BistreSegmentedControl._tilePadH, 4.0) <=
+        avail;
+    final compactChrome = _chromeFor(BistreSegmentedControl._compactPadH, 2.0);
     final fitScale =
         !fitsFull && totalContentW + compactChrome > avail && totalContentW > 0
-        ? (expand ? (avail - compactChrome) / totalContentW : 0.0)
+        ? (widget.expand ? (avail - compactChrome) / totalContentW : 0.0)
         : 1.0;
-    final padH = fitsFull ? _tilePadH : _compactPadH;
-    Widget row(bool useExpand) => bistreRow(
-      [
-        for (var i = 0; i < options.length; i++)
-          useExpand
-              ? Expanded(
-                  flex: (contentW[i] + padH * 2 + (fitsFull ? 4.0 : 0.0))
-                      .ceil()
-                      .clamp(1, 10000),
-                  child: _tile(theme, options[i], padH),
-                )
-              : _tile(theme, options[i], padH),
-      ],
-      spacing: _tileGap,
-      max: useExpand,
-    );
+    final padH = fitsFull
+        ? BistreSegmentedControl._tilePadH
+        : BistreSegmentedControl._compactPadH;
     if (fitScale < 0.70) {
       return ScrollEdgeFade.singleChild(
         axis: Axis.horizontal,
-        child: row(false),
+        child: _buildTrackRow(theme, contentW, padH, fitsFull, false),
       );
     }
-    final inner = row(expand);
+    final inner = _buildTrackRow(
+      theme,
+      contentW,
+      padH,
+      fitsFull,
+      widget.expand,
+    );
     return fitScale >= 1.0
         ? inner
         : MediaQuery(
@@ -135,14 +323,18 @@ class BistreSegmentedControl<T> extends StatelessWidget {
       config: theme.typography,
     ).copyWith(fontWeight: FontWeight.w600);
     final contentW = <double>[
-      for (final opt in options) _measureContentWidth(opt, style, scaler, dir),
+      for (final opt in widget.options)
+        _measureContentWidth(opt, style, scaler, dir),
     ];
     final totalContentW = contentW.fold<double>(0.0, (a, b) => a + b);
     return Semantics(
       container: true,
-      label: semanticsLabel,
+      label: widget.semanticsLabel,
       child: _IntrinsicHintBox(
-        intrinsicSize: Size(totalContentW + _chromeFor(_tilePadH, 4.0), 38.0),
+        intrinsicSize: Size(
+          totalContentW + _chromeFor(BistreSegmentedControl._tilePadH, 4.0),
+          38.0,
+        ),
         child: LayoutBuilder(
           builder: (context, constraints) => bistrePanel(
             theme.reducedEffects
@@ -175,40 +367,47 @@ class BistreSegmentedControl<T> extends StatelessWidget {
     BistreThemeData theme,
     BistreSegmentedOption<T> option,
     double padH,
+    Key tileKey,
   ) {
-    final isSelected = option.value == selected;
-    return BistreInteractive(
-      onTap: () {
-        BistreHaptics.selection();
-        onSelected(option.value);
-      },
-      selected: isSelected,
-      inMutuallyExclusiveGroup: true,
-      semanticsLabel: option.label,
-      pressScale: 1.0,
-      builder: (context, hovered, _) => bistrePanel(
-        isSelected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
-        radius: BistreRadius.control,
-        border: isSelected && theme.cardShadow.isEmpty
-            ? theme.borderControl
-            : theme.borderControl.withValues(alpha: 0),
-        boxShadow: isSelected ? theme.cardShadow : null,
-        padding: BistreSpacing.xy(padH, 6),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          spacing: 5,
-          children: [
-            if (option.leading != null) option.leading!,
-            InkText.caption(
-              option.label,
-              color: isSelected ? theme.inkPrimary : theme.inkSecondary,
-              fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-              singleLine: true,
-            ).flexible,
-          ],
-        ),
-      ).constrain(minHeight: 32),
+    final isSelected = option.value == widget.selected;
+    final showRestingPill = isSelected && !_gliding;
+    return KeyedSubtree(
+      key: tileKey,
+      child: BistreInteractive(
+        onTap: () {
+          BistreHaptics.selection();
+          widget.onSelected(option.value);
+        },
+        selected: isSelected,
+        inMutuallyExclusiveGroup: true,
+        semanticsLabel: option.label,
+        pressScale: 1.0,
+        builder: (context, hovered, _) => bistrePanel(
+          showRestingPill
+              ? theme.bgElevated
+              : (hovered && !isSelected ? theme.hoverTint : null),
+          radius: BistreRadius.control,
+          border: showRestingPill && theme.cardShadow.isEmpty
+              ? theme.borderControl
+              : theme.borderControl.withValues(alpha: 0),
+          boxShadow: showRestingPill ? theme.cardShadow : null,
+          padding: BistreSpacing.xy(padH, 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            spacing: 5,
+            children: [
+              if (option.leading != null) option.leading!,
+              InkText.caption(
+                option.label,
+                color: isSelected ? theme.inkPrimary : theme.inkSecondary,
+                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                singleLine: true,
+              ).flexible,
+            ],
+          ),
+        ).constrain(minHeight: 32),
+      ),
     );
   }
 }

@@ -2,10 +2,14 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_action_row.dart';
+import 'package:bistre_app/design/controls/bistre_segmented_control.dart';
 import 'package:bistre_app/design/controls/press_feedback.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/motion/disclosure_reveal.dart';
+import 'package:bistre_app/design/motion/sidebar_drawer_host.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/ink_primitive_painters.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_decorations.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
@@ -689,6 +693,253 @@ void main() {
           await tester.pumpWidget(buildLazy(false));
           await tester.pump(const Duration(milliseconds: 16));
           expect(revealBoundary(), findsOneWidget);
+        },
+      );
+
+      testWidgets(
+        'BistreThemeData.reducedEffects snaps BistreMotion durations and widgets with zero active tickers',
+        (tester) async {
+          final hcTheme = BistreThemeData.resolve(
+            isDark: false,
+            highContrast: true,
+          );
+          late BuildContext captured;
+          await tester.pumpWidget(
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: MediaQuery(
+                data: const MediaQueryData(size: Size(600, 600)),
+                child: BistreTheme(
+                  data: hcTheme,
+                  child: Builder(
+                    builder: (ctx) {
+                      captured = ctx;
+                      return Stack(
+                        children: [
+                          const DisclosureReveal(
+                            open: true,
+                            child: SizedBox(height: 80),
+                          ),
+                          FolioModalBackdrop(
+                            onDismiss: () {},
+                            child: const SizedBox(width: 120, height: 80),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(BistreMotion.shouldReduceMotion(captured), isTrue);
+          expect(
+            (
+              BistreMotion.microDuration(captured),
+              BistreMotion.overlayDuration(captured),
+              BistreMotion.travellingDuration(captured),
+              BistreMotion.panelDuration(captured),
+            ),
+            (Duration.zero, Duration.zero, Duration.zero, Duration.zero),
+          );
+          expect(tester.binding.hasScheduledFrame, isFalse);
+        },
+      );
+
+      testWidgets(
+        'BistreSegmentedControl glides pill across intermediate VSYNC ticks and snaps under reducedEffects',
+        (tester) async {
+          const opts = [
+            BistreSegmentedOption(value: 'a', label: 'Alpha'),
+            BistreSegmentedOption(value: 'b', label: 'Beta'),
+            BistreSegmentedOption(value: 'c', label: 'Gamma'),
+          ];
+          Widget host(String value, {required BistreThemeData theme}) =>
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: MediaQuery(
+                  data: const MediaQueryData(size: Size(600, 400)),
+                  child: BistreTheme(
+                    data: theme,
+                    child: Center(
+                      child: SizedBox(
+                        width: 360,
+                        child: BistreSegmentedControl<String>(
+                          selected: value,
+                          options: opts,
+                          onSelected: (_) {},
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+
+          await tester.pumpWidget(host('a', theme: BistreThemeData.warmSepia));
+          await tester.pumpAndSettle();
+
+          await tester.pumpWidget(host('c', theme: BistreThemeData.warmSepia));
+          await tester.pump(const Duration(milliseconds: 24));
+          final glideTransforms = find.descendant(
+            of: find.byType(BistreSegmentedControl<String>),
+            matching: find.byType(Transform),
+          );
+          expect(glideTransforms, findsWidgets);
+          final dxMid = tester
+              .widget<Transform>(glideTransforms.first)
+              .transform
+              .getTranslation()
+              .x;
+          expect(dxMid, greaterThan(0.0));
+          expect(dxMid, lessThan(240.0));
+
+          await tester.pumpAndSettle();
+          expect(tester.binding.hasScheduledFrame, isFalse);
+
+          final hc = BistreThemeData.resolve(isDark: false, highContrast: true);
+          await tester.pumpWidget(host('c', theme: hc));
+          await tester.pump();
+          await tester.pumpWidget(host('a', theme: hc));
+          await tester.pump();
+          expect(tester.binding.hasScheduledFrame, isFalse);
+        },
+      );
+
+      testWidgets(
+        'RestAccessibleActions, FolioModalBackdrop, and FolioOverlayFade animate across VSYNC ticks and dispose cleanly',
+        (tester) async {
+          Widget actionHost(bool visible, {required BistreThemeData theme}) =>
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: MediaQuery(
+                  data: const MediaQueryData(size: Size(600, 400)),
+                  child: BistreTheme(
+                    data: theme,
+                    child: Center(
+                      child: RestAccessibleActions(
+                        visible: visible,
+                        collapseWhenHidden: false,
+                        child: const SizedBox(width: 80, height: 24),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+
+          await tester.pumpWidget(
+            actionHost(false, theme: BistreThemeData.warmSepia),
+          );
+          await tester.pumpWidget(
+            actionHost(true, theme: BistreThemeData.warmSepia),
+          );
+          await tester.pump(const Duration(milliseconds: 40));
+          final fade = tester.widget<FadeTransition>(
+            find.descendant(
+              of: find.byType(RestAccessibleActions),
+              matching: find.byType(FadeTransition),
+            ),
+          );
+          expect(fade.opacity.value, greaterThan(0.0));
+          expect(fade.opacity.value, lessThan(1.0));
+          await tester.pumpAndSettle();
+          expect(tester.binding.hasScheduledFrame, isFalse);
+
+          final overlayCtrl = FolioOverlayController();
+          await tester.pumpWidget(
+            motionHost(
+              Stack(
+                children: [
+                  FolioModalBackdrop(
+                    onDismiss: () {},
+                    child: const SizedBox(width: 200, height: 120),
+                  ),
+                  FolioOverlayFade(
+                    controller: overlayCtrl,
+                    child: const SizedBox(width: 100, height: 60),
+                  ),
+                ],
+              ),
+            ),
+          );
+          await tester.pump(const Duration(milliseconds: 40));
+          final modalScale = tester
+              .widget<Transform>(
+                find
+                    .descendant(
+                      of: find.byType(FolioModalBackdrop),
+                      matching: find.byType(Transform),
+                    )
+                    .first,
+              )
+              .transform
+              .storage[0];
+          final popoverScale = tester
+              .widget<Transform>(
+                find
+                    .descendant(
+                      of: find.byType(FolioOverlayFade),
+                      matching: find.byType(Transform),
+                    )
+                    .first,
+              )
+              .transform
+              .storage[0];
+          expect(modalScale, greaterThan(0.96));
+          expect(modalScale, lessThan(1.0));
+          expect(popoverScale, greaterThan(0.97));
+          expect(popoverScale, lessThan(1.0));
+
+          await tester.pumpAndSettle();
+          await tester.pumpWidget(const SizedBox.shrink());
+          expect(tester.takeException(), isNull);
+        },
+      );
+
+      testWidgets(
+        'SidebarDock slides in via FractionalTranslation across VSYNC ticks and snaps under reducedEffects',
+        (tester) async {
+          Widget dockHost(bool open, {required BistreThemeData theme}) =>
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: MediaQuery(
+                  data: const MediaQueryData(size: Size(1000, 600)),
+                  child: BistreTheme(
+                    data: theme,
+                    child: SidebarDock(
+                      open: open,
+                      sidebar: const SizedBox(width: 240, height: 600),
+                      child: const SizedBox.expand(),
+                    ),
+                  ),
+                ),
+              );
+
+          await tester.pumpWidget(
+            dockHost(false, theme: BistreThemeData.warmSepia),
+          );
+          await tester.pumpWidget(
+            dockHost(true, theme: BistreThemeData.warmSepia),
+          );
+          await tester.pump(const Duration(milliseconds: 32));
+          final slide = tester.widget<FractionalTranslation>(
+            find.descendant(
+              of: find.byType(SidebarDock),
+              matching: find.byType(FractionalTranslation),
+            ),
+          );
+          expect(slide.translation.dx, lessThan(0.0));
+          expect(slide.translation.dx, greaterThan(-1.0));
+
+          await tester.pumpAndSettle();
+          expect(tester.binding.hasScheduledFrame, isFalse);
+
+          final hc = BistreThemeData.resolve(isDark: false, highContrast: true);
+          await tester.pumpWidget(dockHost(false, theme: hc));
+          await tester.pump();
+          await tester.pumpWidget(dockHost(true, theme: hc));
+          await tester.pump();
+          expect(tester.binding.hasScheduledFrame, isFalse);
         },
       );
     },

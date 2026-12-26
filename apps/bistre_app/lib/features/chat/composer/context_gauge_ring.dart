@@ -149,10 +149,8 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
       // The fill eases to a new value (DESIGN §6: counters ease, never snap).
       child: TweenAnimationBuilder<double>(
         tween: Tween<double>(end: fraction),
-        duration: BistreMotion.shouldReduceMotion(context)
-            ? Duration.zero
-            : BistreMotion.travelling,
-        curve: Curves.easeOut,
+        duration: BistreMotion.travellingDuration(context),
+        curve: BistreMotion.easeOut,
         builder: (context, value, _) => CustomPaint(
           size: Size.square(widget.size),
           painter: ContextGaugePainter(

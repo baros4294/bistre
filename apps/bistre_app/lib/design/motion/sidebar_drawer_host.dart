@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 
 import '../overlays/popover_placement.dart';
 import '../theme/bistre_theme.dart';
+import 'disclosure_reveal.dart' show CriticallyDampedSpringSimulation;
 
 /// Standard Flutter desktop sidebar dock (zero custom spring physics or layout animations).
 class SidebarDock extends StatefulWidget {
@@ -252,7 +253,8 @@ class _RenderSidebarDock extends RenderBox
   }
 }
 
-class _SidebarDockState extends State<SidebarDock> {
+class _SidebarDockState extends State<SidebarDock>
+    with SingleTickerProviderStateMixin {
   final GlobalKey _childBoundaryKey = GlobalKey(
     debugLabel: 'sidebar_dock_child',
   );
@@ -262,9 +264,42 @@ class _SidebarDockState extends State<SidebarDock> {
   final _DrawerFocusTrap _overlayTrap = _DrawerFocusTrap(
     'sidebar_dock_overlay',
   );
+  late final AnimationController _slideAnim = AnimationController.unbounded(
+    vsync: this,
+    value: widget.open ? 1.0 : 0.0,
+  );
   bool _overlayActive = false;
   bool _overlaySyncScheduled = false;
   double? _lastLayoutWidth;
+
+  bool get _reduceMotion => BistreMotion.shouldReduceMotion(
+    context,
+    reduceMotionOverride: widget.reduceMotionOverride,
+  );
+
+  void _driveOpenSlide() {
+    if (_reduceMotion) {
+      _slideAnim
+        ..stop()
+        ..value = 1.0;
+      return;
+    }
+    _slideAnim.value = 0.0;
+    const desc = BistreMotion.drawerSettleSpring;
+    final sim = CriticallyDampedSpringSimulation(
+      stiffness: desc.stiffness,
+      mass: desc.mass,
+      start: 0.0,
+      end: 1.0,
+      velocity: 0.0,
+      tolerance: BistreMotion.springTolerance,
+    );
+    unawaited(
+      _slideAnim.animateWith(sim).then((_) {
+        if (mounted && widget.open) _slideAnim.value = 1.0;
+      }),
+    );
+  }
 
   bool _shouldOverlayForWidth(double width) =>
       widget.open && width < widget.minDockedContentWidth + 240.0;
@@ -292,6 +327,16 @@ class _SidebarDockState extends State<SidebarDock> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_slideAnim.isAnimating && _reduceMotion) {
+      _slideAnim
+        ..stop()
+        ..value = widget.open ? 1.0 : 0.0;
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant SidebarDock oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!widget.open && _overlayActive) {
@@ -299,10 +344,18 @@ class _SidebarDockState extends State<SidebarDock> {
     } else if (widget.open && _lastLayoutWidth != null) {
       _syncOverlayTrap(_shouldOverlayForWidth(_lastLayoutWidth!));
     }
+    if (!oldWidget.open && widget.open) {
+      _driveOpenSlide();
+    } else if (oldWidget.open && !widget.open) {
+      _slideAnim
+        ..stop()
+        ..value = 0.0;
+    }
   }
 
   @override
   void dispose() {
+    _slideAnim.dispose();
     _overlayTrap.dispose();
     super.dispose();
   }
@@ -318,6 +371,7 @@ class _SidebarDockState extends State<SidebarDock> {
 
     final theme = BistreTheme.of(context);
     final isRtl = Directionality.of(context) == TextDirection.rtl;
+    final panelOnRight = widget.trailing != isRtl;
     final boundedChild = RepaintBoundary(
       key: _childBoundaryKey,
       child: widget.child,
@@ -328,14 +382,30 @@ class _SidebarDockState extends State<SidebarDock> {
     final boundedPanel = panel == null
         ? null
         : RepaintBoundary(key: _panelBoundaryKey, child: panel);
-    final panelSlot = boundedPanel == null
+    final animatedPanel = boundedPanel == null
+        ? null
+        : AnimatedBuilder(
+            animation: _slideAnim,
+            child: boundedPanel,
+            builder: (_, child) {
+              final t = _slideAnim.value.clamp(0.0, 1.0);
+              final dx = t >= 1.0
+                  ? 0.0
+                  : (panelOnRight ? 1.0 : -1.0) * (1.0 - t);
+              return FractionalTranslation(
+                translation: Offset(dx, 0),
+                child: child,
+              );
+            },
+          );
+    final panelSlot = animatedPanel == null
         ? null
         : _SidebarDockSlotWidget(
             slot: _SidebarDockSlot.panel,
             child: _overlayTrap.wrapPanel(
               active: _overlayActive,
               onDismiss: widget.onDismissOverlay,
-              child: boundedPanel,
+              child: animatedPanel,
             ),
           );
     final contentSlot = _SidebarDockSlotWidget(
@@ -352,7 +422,15 @@ class _SidebarDockState extends State<SidebarDock> {
             child: overlayDismissBackdrop(
               context,
               onDismiss: dismissOverlay,
-              color: theme.scrim,
+              child: AnimatedBuilder(
+                animation: _slideAnim,
+                builder: (_, _) {
+                  final t = _slideAnim.value.clamp(0.0, 1.0);
+                  return ColoredBox(
+                    color: theme.scrim.withValues(alpha: theme.scrim.a * t),
+                  );
+                },
+              ),
             ),
           )
         : null;
@@ -583,7 +661,7 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
       ..value = 0.0;
   }
 
-  void _animateTo(double target) {
+  void _animateTo(double target, {double velocity = 0.0}) {
     if (!mounted) return;
     if (_reduced) {
       _anim
@@ -591,12 +669,19 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
         ..value = target;
       return;
     }
+    const desc = BistreMotion.drawerSettleSpring;
+    final sim = CriticallyDampedSpringSimulation(
+      stiffness: desc.stiffness,
+      mass: desc.mass,
+      start: _anim.value,
+      end: target,
+      velocity: velocity,
+      tolerance: BistreMotion.springTolerance,
+    );
     unawaited(
-      _anim.animateTo(
-        target,
-        duration: BistreMotion.travelling,
-        curve: Curves.easeOutCubic,
-      ),
+      _anim.animateWith(sim).then((_) {
+        if (mounted && !_dragging) _anim.value = target;
+      }),
     );
   }
 
@@ -655,7 +740,10 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
                       ? false
                       : _anim.value >=
                             InteractiveSidebarHost.settleOpenThreshold;
-                  _animateTo(open ? 1.0 : 0.0);
+                  _animateTo(
+                    open ? 1.0 : 0.0,
+                    velocity: drawerW > 0 ? vx / drawerW : 0.0,
+                  );
                 }
               : null,
           child: ClipRect(

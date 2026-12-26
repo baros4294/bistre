@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_interactive.dart';
 import '../../design/layout/formatters.dart';
+import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
@@ -53,14 +54,21 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
                         boxShadow: theme.cardShadow,
                         padding: EdgeInsets.zero,
                         child: bistreColumn([
-                          _buildHeader(theme, l10n, runs.length),
-                          if (_open) ...[
-                            const FolioDivider(),
-                            for (var i = 0; i < runs.length; i++) ...[
-                              if (i > 0) const FolioDivider(),
-                              _buildHelperRow(ctx, theme, l10n, runs[i]),
-                            ],
-                          ],
+                          _buildHeader(ctx, theme, l10n, runs.length),
+                          if (_open)
+                            FolioFadeSlide(
+                              beginOffset: const Offset(0, -0.04),
+                              fade: true,
+                              reduceMotionOverride:
+                                  widget.controller.reduceMotionOverride,
+                              child: bistreColumn([
+                                const FolioDivider(),
+                                for (var i = 0; i < runs.length; i++) ...[
+                                  if (i > 0) const FolioDivider(),
+                                  _buildHelperRow(ctx, theme, l10n, runs[i]),
+                                ],
+                              ]),
+                            ),
                         ]),
                       ),
                     ),
@@ -83,11 +91,13 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
   }
 
   Widget _buildHeader(
+    BuildContext context,
     BistreThemeData theme,
     BistreLocalizationController l10n,
     int count,
   ) {
     final label = l10n.t(L10nKey.subagentStripHeader, {'count': count});
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
     return BistreInteractive(
       semanticsLabel: label,
       expanded: _open,
@@ -106,9 +116,16 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
               singleLine: true,
               tabularFigures: true,
             ).exp,
-            (_open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd).glyph(
-              12,
-              theme.inkMuted,
+            RepaintBoundary(
+              child: AnimatedRotation(
+                turns: _open ? 0.0 : (isRtl ? 0.25 : -0.25),
+                duration: BistreMotion.microDuration(
+                  context,
+                  reduceMotionOverride: widget.controller.reduceMotionOverride,
+                ),
+                curve: BistreMotion.easeOut,
+                child: BistreUiIcon.chevronDown.glyph(12, theme.inkMuted),
+              ),
             ),
           ],
           spacing: 8,
