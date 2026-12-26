@@ -636,4 +636,33 @@ mod in_process_contract {
         );
         Ok(())
     }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn unfold_branch_rpc_rejects_invalid_node_id() -> TestResult {
+        let _lock = CONTRACT_LOCK.lock().await;
+        let dir = tempfile::tempdir()?;
+        init_runtime(dir_string(&dir)?, Some(vec![7_u8; 32])).await?;
+        let created = parse_json(
+            &rpc_call(
+                "create_thread".to_owned(),
+                json!([null, "FFI Unfold", "act", null, null]).to_string(),
+            )
+            .await?,
+        )?;
+        let tid = created
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or("missing thread id")?
+            .to_owned();
+        let err = rpc_call(
+            "unfold_branch".to_owned(),
+            json!([{"thread_id": tid, "folded_branch_head": "invalid"}]).to_string(),
+        )
+        .await
+        .err()
+        .ok_or("expected invalid node id error")?;
+        shutdown_runtime().await?;
+        assert!(err.contains("invalid_folded_branch_head") || err.contains("invalid_input"));
+        Ok(())
+    }
 }

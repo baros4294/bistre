@@ -72,7 +72,22 @@ class ThreadStore extends ChangeNotifier {
   EngineRenderProjection renderProjection = EngineRenderProjection.empty;
   String? renderProjectionKey;
   int renderProjectionSeq = 0;
+  String? unfoldedThreadId;
+  final Map<String, EngineUnfoldBranchResult> unfoldedBranches =
+      <String, EngineUnfoldBranchResult>{};
+  final Set<String> unfoldingBranchKeys = <String>{};
   bool hasEarlierNodes = false, loadingEarlierNodes = false;
+
+  void resetUnfoldedBranches([String? threadId]) {
+    unfoldedThreadId = threadId;
+    unfoldedBranches.clear();
+    unfoldingBranchKeys.clear();
+  }
+
+  Map<String, EngineNode> get unfoldedNodesById => <String, EngineNode>{
+    for (final res in unfoldedBranches.values)
+      for (final n in res.nodes) n.id: n,
+  };
   int? partialThreadSpendMicros;
 
   final Map<String, int> selectedChildIndex = {};

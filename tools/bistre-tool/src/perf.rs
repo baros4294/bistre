@@ -397,10 +397,15 @@ fn parse_windows_cim_memory_obj(
 ) -> Option<ProcessMemory> {
     let ws = obj
         .get("WorkingSetSize")
+        .or_else(|| obj.get("WorkingSet"))
         .and_then(serde_json::Value::as_u64)?;
     let priv_bytes = obj
-        .get("PrivatePageCount")
+        .get("WorkingSetPrivate")
         .and_then(serde_json::Value::as_u64)
+        .or_else(|| {
+            obj.get("PrivatePageCount")
+                .and_then(serde_json::Value::as_u64)
+        })
         .or_else(|| {
             obj.get("PageFileUsage")
                 .and_then(serde_json::Value::as_u64)
@@ -1431,6 +1436,22 @@ fn drain_lines(
     }
 }
 
+fn windows_pid_memory_ps_script(process_filter: &str, pid: u32) -> String {
+    format!(
+        "$p = Get-CimInstance Win32_Process -Filter \"{process_filter}\" | Select-Object -First 1; \
+         if ($p) {{ \
+           $perf = Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter \"IDProcess={pid}\" -ErrorAction SilentlyContinue | Select-Object -First 1; \
+           [pscustomobject]@{{ \
+             WorkingSetSize = if ($perf -and $null -ne $perf.WorkingSet) {{ $perf.WorkingSet }} else {{ $p.WorkingSetSize }}; \
+             WorkingSetPrivate = if ($perf) {{ $perf.WorkingSetPrivate }} else {{ $null }}; \
+             PrivatePageCount = $p.PrivatePageCount; \
+             PageFileUsage = $p.PageFileUsage; \
+             ThreadCount = $p.ThreadCount \
+           }} | ConvertTo-Json -Compress \
+         }}"
+    )
+}
+
 fn read_linux_proc_dir_memory(proc_dir: &Path) -> Option<ProcessMemory> {
     let status = read_string_opt(&proc_dir.join("status"))?;
     let smaps_rollup = read_string_opt(&proc_dir.join("smaps_rollup"));
@@ -1441,11 +1462,7 @@ fn capture_process_memory(pid: u32, platform: TargetPlatform) -> Option<ProcessM
     match platform {
         TargetPlatform::Linux => read_linux_proc_dir_memory(&PathBuf::from(format!("/proc/{pid}"))),
         TargetPlatform::Windows => {
-            let cmd = format!(
-                "Get-CimInstance Win32_Process -Filter \"ProcessId={pid}\" | \
-                 Select-Object -First 1 WorkingSetSize,PrivatePageCount,PageFileUsage,ThreadCount | \
-                 ConvertTo-Json -Compress"
-            );
+            let cmd = windows_pid_memory_ps_script(&format!("ProcessId={pid}"), pid);
             let out = run_powershell(&cmd)?;
             parse_windows_cim_memory_json(&out)
         }
@@ -1468,10 +1485,9 @@ fn capture_daemon_memory_by_pid(pid: u32, platform: TargetPlatform) -> Option<Pr
             read_linux_proc_dir_memory(&proc_dir)
         }
         TargetPlatform::Windows => {
-            let cmd = format!(
-                "Get-CimInstance Win32_Process -Filter \"ProcessId={pid} AND Name='bistre-daemon.exe'\" | \
-                 Select-Object -First 1 WorkingSetSize,PrivatePageCount,PageFileUsage,ThreadCount | \
-                 ConvertTo-Json -Compress"
+            let cmd = windows_pid_memory_ps_script(
+                &format!("ProcessId={pid} AND Name='bistre-daemon.exe'"),
+                pid,
             );
             let out = run_powershell(&cmd)?;
             parse_windows_cim_memory_json(&out)
@@ -1533,9 +1549,22 @@ fn capture_daemon_memory(data_dir: &Path, platform: TargetPlatform) -> Option<Pr
             None
         }
         TargetPlatform::Windows => {
-            let cmd = "Get-CimInstance Win32_Process -Filter \"Name='bistre-daemon.exe'\" | \
-                       Select-Object ProcessId,CommandLine,WorkingSetSize,PrivatePageCount,PageFileUsage,ThreadCount | \
-                       ConvertTo-Json -Compress";
+            let cmd = "$perfByPid = @{}; \
+                       Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter \"Name LIKE 'bistre-daemon%'\" -ErrorAction SilentlyContinue | \
+                       ForEach-Object { $perfByPid[[uint32]$_.IDProcess] = $_ }; \
+                       Get-CimInstance Win32_Process -Filter \"Name='bistre-daemon.exe'\" | \
+                       ForEach-Object { \
+                         $perf = $perfByPid[[uint32]$_.ProcessId]; \
+                         [pscustomobject]@{ \
+                           ProcessId = $_.ProcessId; \
+                           CommandLine = $_.CommandLine; \
+                           WorkingSetSize = if ($perf -and $null -ne $perf.WorkingSet) { $perf.WorkingSet } else { $_.WorkingSetSize }; \
+                           WorkingSetPrivate = if ($perf) { $perf.WorkingSetPrivate } else { $null }; \
+                           PrivatePageCount = $_.PrivatePageCount; \
+                           PageFileUsage = $_.PageFileUsage; \
+                           ThreadCount = $_.ThreadCount \
+                         } \
+                       } | ConvertTo-Json -Compress";
             let out = run_powershell(cmd)?;
             let refs: Vec<&str> = candidates.iter().map(String::as_str).collect();
             parse_windows_daemon_cim_json(&out, &refs)

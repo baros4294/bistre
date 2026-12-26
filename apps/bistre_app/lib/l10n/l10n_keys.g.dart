@@ -96,6 +96,8 @@ enum L10nKey {
   chatBackoffNotice('chat.backoff.notice'),
   chatBackoffNoticeAttempt('chat.backoff.notice_attempt'),
   chatBgTaskWakeupNote('chat.bg_task_wakeup_note'),
+  chatBranchFoldCount('chat.branch_fold.count'),
+  chatBranchFoldUnfold('chat.branch_fold.unfold'),
   chatBranchIndicator('chat.branch_indicator'),
   chatBranchNext('chat.branch_next'),
   chatBranchPrev('chat.branch_prev'),
