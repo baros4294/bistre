@@ -591,15 +591,31 @@ pub(crate) fn load_skill_body_for_thread(
     load_skill_body_for_thread_with_home(storage, data_dir, thread_id, skill_path, home.as_deref())
 }
 
+fn load_effective_disabled_skill_slugs(
+    storage: &bistre_storage::StorageHandle,
+    thread_id: Option<&str>,
+) -> std::collections::HashSet<String> {
+    let mut disabled = load_disabled_skill_slugs(storage, None);
+    if let Some(tid) = thread_id.map(str::trim).filter(|s| !s.is_empty()) {
+        disabled.extend(load_disabled_skill_slugs(storage, Some(tid)));
+    }
+    disabled
+}
+
+fn is_skill_disabled(disabled: &std::collections::HashSet<String>, name: &str) -> bool {
+    disabled.iter().any(|slug| slug.eq_ignore_ascii_case(name))
+}
+
 /// Builds the prompt index section listing discovered markdown skills across workspace + user folders.
 pub(crate) fn build_skills_index_section(
     storage: &bistre_storage::StorageHandle,
     workspace_roots: &[PathBuf],
+    thread_id: Option<&str>,
 ) -> String {
-    let disabled = load_disabled_skill_slugs(storage, None);
+    let disabled = load_effective_disabled_skill_slugs(storage, thread_id);
     let entries: Vec<_> = discover_all_skills_entries(storage, workspace_roots)
         .into_iter()
-        .filter(|e| !disabled.contains(&e.name))
+        .filter(|e| !is_skill_disabled(&disabled, &e.name))
         .collect();
     if entries.is_empty() {
         return String::new();
@@ -637,10 +653,12 @@ pub(crate) fn build_skills_index_section(
 pub(crate) fn dispatch_skill_load(
     storage: &bistre_storage::StorageHandle,
     workspace_roots: &[PathBuf],
+    thread_id: Option<&str>,
     args: &serde_json::Value,
 ) -> BistreResult<crate::ToolExecutionOutput> {
     let requested = args
-        .get("name")
+        .get("slug")
+        .or_else(|| args.get("name"))
         .or_else(|| args.get("skill"))
         .or_else(|| args.get("path"))
         .and_then(serde_json::Value::as_str)
@@ -653,6 +671,11 @@ pub(crate) fn dispatch_skill_load(
         .into_iter()
         .find(|e| e.name.eq_ignore_ascii_case(requested) || e.path == requested)
         .ok_or_else(|| crate::tool_spill::err_not_found("skill_not_found"))?;
+
+    let disabled = load_effective_disabled_skill_slugs(storage, thread_id);
+    if is_skill_disabled(&disabled, &found.name) {
+        return Err(crate::tool_spill::err_tier("skill_disabled"));
+    }
 
     let skill_path = PathBuf::from(&found.path);
     let body = workspace_roots
@@ -1042,6 +1065,75 @@ mod tests {
             assert_eq!(leaf_err, Err(DiagnosticKey::ToolPathDenied));
         }
 
+        Ok(())
+    }
+
+    #[test]
+    fn dispatch_skill_load_accepts_slug_and_enforces_global_and_thread_disabled() -> TestResult {
+        let data = tempdir()?;
+        let ws = tempdir()?;
+        let storage = bistre_storage::StorageHandle::open(data.path().join("db.sqlite"))?;
+        write_skill(
+            ws.path(),
+            ".agents/skills/review",
+            "review",
+            "Code review skill",
+            "Review body",
+        )?;
+        write_skill(
+            ws.path(),
+            ".agents/skills/audit",
+            "audit",
+            "Security audit skill",
+            "Audit body",
+        )?;
+        let roots = vec![ws.path().to_path_buf()];
+
+        let loaded = dispatch_skill_load(
+            &storage,
+            &roots,
+            Some("thread-1"),
+            &serde_json::json!({ "slug": "review" }),
+        )?;
+        assert!(loaded.ok);
+        assert!(loaded.output_text.contains("Review body"));
+
+        set_skill_enabled_state(&storage, "review", false, Some("thread-1"))?;
+        let idx_t1 = build_skills_index_section(&storage, &roots, Some("thread-1"));
+        assert!(!idx_t1.contains("- review:"));
+        assert!(idx_t1.contains("- audit:"));
+
+        let blocked_t1 = dispatch_skill_load(
+            &storage,
+            &roots,
+            Some("thread-1"),
+            &serde_json::json!({ "slug": "review" }),
+        )
+        .err()
+        .ok_or("thread-disabled skill must fail")?;
+        assert_eq!(blocked_t1.key, DiagnosticKey::ToolTierBlocked);
+        assert_eq!(blocked_t1.detail_code.as_deref(), Some("skill_disabled"));
+
+        let ok_t2 = dispatch_skill_load(
+            &storage,
+            &roots,
+            Some("thread-2"),
+            &serde_json::json!({ "slug": "review" }),
+        )?;
+        assert!(ok_t2.ok);
+
+        set_skill_enabled_state(&storage, "audit", false, None)?;
+        let idx_t2 = build_skills_index_section(&storage, &roots, Some("thread-2"));
+        assert!(!idx_t2.contains("- audit:"));
+        let blocked_global = dispatch_skill_load(
+            &storage,
+            &roots,
+            Some("thread-2"),
+            &serde_json::json!({ "name": "audit" }),
+        )
+        .err()
+        .ok_or("globally disabled skill must fail")?;
+        assert_eq!(blocked_global.key, DiagnosticKey::ToolTierBlocked);
         Ok(())
     }
 }
