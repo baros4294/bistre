@@ -696,6 +696,125 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             self.assertIn(snippet, rules, f"Missing required ProGuard rule: {snippet}")
 
 
+def _parse_ci_job_cache_saves(
+    workflow_text: str,
+) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
+    import re
+
+    job_needs: dict[str, set[str]] = {}
+    job_saves: dict[str, set[str]] = {}
+    in_jobs = False
+    current_job: str | None = None
+    in_needs_list = False
+    current_step_saves = False
+
+    for line in workflow_text.splitlines():
+        if line == "jobs:":
+            in_jobs = True
+            continue
+        if not in_jobs:
+            continue
+        if line and not line.startswith(" "):
+            break
+        job_match = re.match(r"^  ([A-Za-z0-9_-]+):\s*$", line)
+        if job_match:
+            current_job = job_match.group(1)
+            job_needs[current_job] = set()
+            job_saves[current_job] = set()
+            in_needs_list = False
+            current_step_saves = False
+            continue
+        if current_job is None:
+            continue
+        if in_needs_list:
+            item_match = re.match(r"^      -\s+([A-Za-z0-9_-]+)\s*$", line)
+            if item_match:
+                job_needs[current_job].add(item_match.group(1))
+                continue
+            if line.strip():
+                in_needs_list = False
+        needs_inline = re.match(r"^    needs:\s*\[([^\]]*)\]", line)
+        if needs_inline:
+            for item in needs_inline.group(1).split(","):
+                name = item.strip().strip("'\"")
+                if name:
+                    job_needs[current_job].add(name)
+            continue
+        needs_single = re.match(r"^    needs:\s*([A-Za-z0-9_-]+)\s*$", line)
+        if needs_single:
+            job_needs[current_job].add(needs_single.group(1))
+            continue
+        if re.match(r"^    needs:\s*$", line):
+            in_needs_list = True
+            continue
+        if re.match(r"^      -\s+", line):
+            current_step_saves = False
+        uses_match = re.match(r"^      (?:- )?\s*uses:\s*(\S+)", line)
+        if uses_match:
+            action = uses_match.group(1)
+            current_step_saves = action.startswith("actions/cache/save@") or action.startswith(
+                "actions/cache@"
+            )
+            continue
+        if current_step_saves:
+            key_match = re.match(r"^\s+key:\s*(.+?)\s*$", line)
+            if key_match:
+                cleaned = re.sub(r"\s+#.*$", "", key_match.group(1)).strip().strip("'\"")
+                prefix = cleaned.split("${{", 1)[0].strip().lower()
+                if prefix:
+                    job_saves[current_job].add(prefix)
+    return job_needs, job_saves
+
+
+def _ancestors(job: str, job_needs: dict[str, set[str]]) -> set[str]:
+    seen: set[str] = set()
+    stack = list(job_needs.get(job, ()))
+    while stack:
+        dep = stack.pop()
+        if dep not in seen:
+            seen.add(dep)
+            stack.extend(job_needs.get(dep, ()))
+    return seen
+
+
+class CiWorkflowCacheOwnershipTests(unittest.TestCase):
+    def test_no_parallel_jobs_save_duplicate_actions_cache_prefix(self) -> None:
+        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        job_needs, job_saves = _parse_ci_job_cache_saves(ci_text)
+        prefix_writers: dict[str, list[str]] = {}
+        for job, prefixes in job_saves.items():
+            for prefix in prefixes:
+                prefix_writers.setdefault(prefix, []).append(job)
+
+        self.assertEqual(prefix_writers.get("bistre-tool-bin-v1-"), ["guard-and-lint"])
+        self.assertEqual(prefix_writers.get("bistre-ffi-debug-v1-"), ["flutter-test"])
+
+        for prefix, writers in prefix_writers.items():
+            for idx, first in enumerate(writers):
+                for second in writers[idx + 1 :]:
+                    ordered = (
+                        first in _ancestors(second, job_needs)
+                        or second in _ancestors(first, job_needs)
+                    )
+                    self.assertTrue(
+                        ordered,
+                        f"Parallel jobs {first!r} and {second!r} both save actions/cache prefix {prefix!r}",
+                    )
+
+    def test_prune_caches_and_release_workflow_cache_hygiene(self) -> None:
+        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        pruner_text = (SCRIPTS_DIR / "prune_caches.py").read_text(encoding="utf-8")
+
+        prune_section = ci_text.split("  prune-caches:", 1)[1].split("  trigger-release-tag:", 1)[0]
+        self.assertIn(".github/scripts", prune_section)
+        self.assertIn(".github/workflows", prune_section)
+        self.assertNotIn("flutter-desktop-v5-windows-2025", release_text)
+        self.assertIn("rust-fortress-v4-windows-2025", release_text)
+        for text in (ci_text, release_text, pruner_text):
+            self.assertNotIn("\u2014", text)
+
+
 class SqliteFlagsConfigTests(unittest.TestCase):
     def test_cargo_config_libsqlite3_flags_uses_portable_dash_syntax(self) -> None:
         config_path = REPO_ROOT / ".cargo/config.toml"
