@@ -16,6 +16,7 @@ import '../chrome/shell_search_coordinator.dart';
 import 'folio_controller.dart';
 import 'folio_controller_base.dart';
 import 'kv_persistence_helper.dart';
+import 'stores/render_projection_sync.dart';
 import 'stores/thread_workspace_helpers.dart';
 
 const Duration _kInlineScanDebounce = Duration(milliseconds: 50);
@@ -589,7 +590,10 @@ class ThreadController {
     if (_ts.activeThread?.id != target.id) _ses.chatState.dictationSeq++;
     await _folio.guardVoid(() async {
       await _folio.sessionController.activateThread(target);
-      _folio.notify(StoreMask.threadSwitch);
+      _folio.notify(
+        StoreMask.threadSwitch |
+            _folio.settingsController.dismissSettingsForChatMask(),
+      );
     });
   }
 
@@ -622,7 +626,11 @@ class ThreadController {
     if (_ses.disposed) return;
     _ses.health = health;
     _cat.storageStats = stats;
-    _folio.notify(StoreMask.threadSwitch | StoreMask.catalog);
+    _folio.notify(
+      StoreMask.threadSwitch |
+          StoreMask.catalog |
+          _folio.settingsController.dismissSettingsForChatMask(),
+    );
   });
 
   Future<void> deleteThread(String threadId) async {
@@ -1274,6 +1282,22 @@ class ThreadController {
         EngineRenderProjection.empty,
       );
 
+  Map<String, EngineNode> get unfoldedNodesById => _ts.unfoldedNodesById;
+
+  bool isUnfoldingBranch(String rowKey) =>
+      _ts.unfoldingBranchKeys.contains(rowKey);
+
+  Future<bool> unfoldBranch({
+    required String rowKey,
+    required String foldedBranchHead,
+    String? foldNodeId,
+  }) => unfoldThreadBranch(
+    _folio,
+    rowKey: rowKey,
+    foldedBranchHead: foldedBranchHead,
+    foldNodeId: foldNodeId,
+  );
+
   Future<EngineContextBreakdown> contextBreakdownWithDraft(String draft) async {
     _ses.contextUsageDeferred = false;
     final thread = _ts.activeThread?.id;
@@ -1609,7 +1633,9 @@ class ThreadController {
     final trimmed = query.trim();
     _prefs.globalSearchOpen = false;
     if (trimmed.isNotEmpty) _prefs.searchPanelOpen = true;
-    _folio.notify(StoreMask.prefs);
+    _folio.notify(
+      StoreMask.prefs | _folio.settingsController.dismissSettingsForChatMask(),
+    );
     await revealNode(threadId, nodeId);
     if (_ses.disposed || trimmed.isEmpty) return;
     await updateSearch(trimmed, preferredNodeId: nodeId);
@@ -2047,6 +2073,19 @@ extension ThreadControllerFacade on FolioController {
   Future<void> refreshGitBranch() => threadController.refreshGitBranch();
   Future<EngineRenderProjection> loadThreadRenderProjection(String threadId) =>
       threadController.loadThreadRenderProjection(threadId);
+  Map<String, EngineNode> get unfoldedNodesById =>
+      threadController.unfoldedNodesById;
+  bool isUnfoldingBranch(String rowKey) =>
+      threadController.isUnfoldingBranch(rowKey);
+  Future<bool> unfoldBranch({
+    required String rowKey,
+    required String foldedBranchHead,
+    String? foldNodeId,
+  }) => threadController.unfoldBranch(
+    rowKey: rowKey,
+    foldedBranchHead: foldedBranchHead,
+    foldNodeId: foldNodeId,
+  );
   Future<EngineContextBreakdown> contextBreakdownWithDraft(String draft) =>
       threadController.contextBreakdownWithDraft(draft);
   Future<bool> compactActiveThread({

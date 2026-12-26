@@ -132,13 +132,21 @@ async fn mcp_call_dispatches_deferred_tool_without_mutating_canonical_schemas()
         )
         .await?;
 
-    let catalog = resolve_active_tool_catalog(&engine.storage, None, ThreadMode::Act)?;
+    let mut catalog = resolve_active_tool_catalog(&engine.storage, None, ThreadMode::Act)?;
     let before = catalog.canonical_json();
     let exposed_08 = crate::mcp::sanitize::exposed_mcp_tool_name("srv-defer", "tool_08");
     assert!(catalog.deferred_mcp_schemas.contains_key(&exposed_08));
     assert_eq!(permission_key("mcp_call"), "mcp");
 
     let services = engine.stream_services(&Arc::new(tokio::sync::Notify::new()))?;
+    catalog.capability_token = Some(services.broker.mint_turn_capability(
+        &engine.storage,
+        &catalog,
+        "t1",
+        "r1",
+        "turn:mcp-defer".to_owned(),
+        services.now_unix_ms(),
+    )?);
     let cancel = crate::mcp::mcp_cancel::CancellationToken::new();
     let run = |name, args| {
         dispatch_single_tool(

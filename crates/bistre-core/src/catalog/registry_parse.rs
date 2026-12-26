@@ -8,7 +8,6 @@ use std::collections::BTreeMap;
 
 use bistre_protocol::ReasoningEffort;
 use serde::Deserialize;
-use serde::de::IgnoredAny;
 
 use crate::effort_levels::EffortSet;
 use crate::registry::{
@@ -16,19 +15,21 @@ use crate::registry::{
     parse_decimal_scaled,
 };
 
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum Lenient<T> {
-    Parsed(T),
-    Skipped(IgnoredAny),
+struct Lenient<T>(Option<T>);
+
+impl<'de, T: serde::de::DeserializeOwned> Deserialize<'de> for Lenient<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = Box::<serde_json::value::RawValue>::deserialize(deserializer)?;
+        match serde_json::from_str::<T>(raw.get()) {
+            Ok(v) => Ok(Self(Some(v))),
+            Err(_) => Ok(Self(None)),
+        }
+    }
 }
 
 impl<T> Lenient<T> {
     fn get(self) -> Option<T> {
-        match self {
-            Self::Parsed(v) => Some(v),
-            Self::Skipped(_) => None,
-        }
+        self.0
     }
 }
 
@@ -38,20 +39,25 @@ fn field<T>(f: Field<T>) -> Option<T> {
     f.and_then(Lenient::get)
 }
 
-/// A price as JSON text or number; numbers are re-read from their shortest decimal text.
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum Decimal {
-    Text(String),
-    Number(serde_json::Number),
+/// A price as JSON text or number; numbers are kept as their shortest decimal text.
+struct Decimal(String);
+
+impl<'de> Deserialize<'de> for Decimal {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = Box::<serde_json::value::RawValue>::deserialize(deserializer)?;
+        let text = raw.get().trim();
+        if text.starts_with('"') {
+            let s: String = serde_json::from_str(text).map_err(serde::de::Error::custom)?;
+            return Ok(Self(s));
+        }
+        let n: serde_json::Number = serde_json::from_str(text).map_err(serde::de::Error::custom)?;
+        Ok(Self(n.to_string()))
+    }
 }
 
 impl Decimal {
     fn scaled(&self, scale: u32) -> Option<i64> {
-        match self {
-            Self::Text(s) => parse_decimal_scaled(s, scale),
-            Self::Number(n) => parse_decimal_scaled(&n.to_string(), scale),
-        }
+        parse_decimal_scaled(&self.0, scale)
     }
 }
 

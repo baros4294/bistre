@@ -218,9 +218,12 @@ fn unit_enums_declare_serde_other() -> TestResult {
     let names: Vec<&str> = enums.iter().map(|(name, _)| name.as_str()).collect();
     let expected = vec![
         "BackgroundTaskStatus",
+        "CalloutKind",
         "ChoicePresentation",
         "ContextMentionKind",
         "DiagnosticKey",
+        "DiffLineKind",
+        "DisplayRunKind",
         "GoalStatus",
         "MarkdownTableAlignment",
         "NodeKind",
@@ -236,6 +239,7 @@ fn unit_enums_declare_serde_other() -> TestResult {
         "RenderTone",
         "RewindFileAction",
         "RewindMode",
+        "RollbackAction",
         "RunKind",
         "RunStatus",
         "RunStepKind",
@@ -247,6 +251,7 @@ fn unit_enums_declare_serde_other() -> TestResult {
         "SteeringLane",
         "SubagentControlAction",
         "SubagentInspectMode",
+        "TextDir",
         "ThreadMode",
         "TodoProofKind",
         "TodoStatus",
@@ -325,6 +330,10 @@ fn unknown_variant_enums_decode_fallback() -> TestResult {
     assert_eq!(
         decode_unknown::<RewindFileAction>()?,
         RewindFileAction::Unknown
+    );
+    assert_eq!(
+        decode_unknown::<bistre_protocol::RollbackAction>()?,
+        bistre_protocol::RollbackAction::Unknown
     );
     assert_eq!(decode_unknown::<RunKind>()?, RunKind::Unknown);
     assert_eq!(

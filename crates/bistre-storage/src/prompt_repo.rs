@@ -7,6 +7,10 @@ use super::thread_repo::exec_cached;
 use super::{BistreError, BistreResult, DiagnosticKey, StorageHandle, Uuid, now_unix_ms};
 
 const PROMPT_SELECT_BY_ID: &str = "SELECT id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms FROM prompt_templates WHERE id = ?1";
+pub(crate) const LIST_PROMPTS_ALL_SQL: &str = "SELECT id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms FROM prompt_templates ORDER BY is_hidden ASC, usage_count DESC, updated_at_ms DESC, title ASC";
+pub(crate) const LIST_PROMPTS_VISIBLE_SQL: &str = "SELECT id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms FROM prompt_templates WHERE is_hidden = 0 ORDER BY is_hidden ASC, usage_count DESC, updated_at_ms DESC, title ASC";
+pub(crate) const LIST_PROMPTS_BY_SCOPE_ALL_SQL: &str = "SELECT id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms FROM prompt_templates WHERE scope = ?1 ORDER BY is_hidden ASC, usage_count DESC, updated_at_ms DESC, title ASC";
+pub(crate) const LIST_PROMPTS_BY_SCOPE_VISIBLE_SQL: &str = "SELECT id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms FROM prompt_templates WHERE scope = ?1 AND is_hidden = 0 ORDER BY is_hidden ASC, usage_count DESC, updated_at_ms DESC, title ASC";
 
 fn read_prompt_template(row: &rusqlite::Row<'_>) -> rusqlite::Result<PromptTemplateRecord> {
     let tags = serde_json::from_str::<Vec<String>>(&row.get::<_, String>(3)?).unwrap_or_else(|e| {
@@ -65,12 +69,25 @@ impl StorageHandle {
         scope: Option<PromptScope>,
         include_hidden: bool,
     ) -> BistreResult<Vec<PromptTemplateRecord>> {
-        crate::query_all(
-            &*self.open_reader()?,
-            "SELECT id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms FROM prompt_templates WHERE (?1 IS NULL OR scope = ?1) AND (?2 = 1 OR is_hidden = 0) ORDER BY is_hidden ASC, usage_count DESC, updated_at_ms DESC, title ASC",
-            params![scope.map(PromptScope::as_str), i64::from(include_hidden)],
-            read_prompt_template,
-        )
+        let conn = self.open_reader()?;
+        match (scope, include_hidden) {
+            (Some(s), true) => crate::query_all(
+                &conn,
+                LIST_PROMPTS_BY_SCOPE_ALL_SQL,
+                [s.as_str()],
+                read_prompt_template,
+            ),
+            (Some(s), false) => crate::query_all(
+                &conn,
+                LIST_PROMPTS_BY_SCOPE_VISIBLE_SQL,
+                [s.as_str()],
+                read_prompt_template,
+            ),
+            (None, true) => crate::query_all(&conn, LIST_PROMPTS_ALL_SQL, [], read_prompt_template),
+            (None, false) => {
+                crate::query_all(&conn, LIST_PROMPTS_VISIBLE_SQL, [], read_prompt_template)
+            }
+        }
     }
 
     /// Creates (empty `id`) or updates a custom prompt template. Built-in templates are read-only.

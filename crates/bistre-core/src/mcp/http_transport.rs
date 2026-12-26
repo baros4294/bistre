@@ -275,6 +275,11 @@ pub(super) async fn read_http_body_bounded(
     }
 }
 
+/// Returns `true` only when `val` carries a JSON-RPC integer `id` matching `expected_id`.
+pub(super) fn matches_expected_id(val: &Value, expected_id: u64) -> bool {
+    val.get("id").and_then(Value::as_u64) == Some(expected_id)
+}
+
 /// Streams a Streamable HTTP `text/event-stream` response incrementally (`D2-4`),
 /// returning as soon as `expected_id` arrives under per-chunk idle timeout, cancellation, and
 /// hard byte cap. Captures any SSE `id:` into `last_event_id` for `Last-Event-ID` resumption.
@@ -287,14 +292,13 @@ pub(super) async fn stream_mcp_sse_response(
 ) -> BistreResult<Value> {
     let mut framer = crate::sse::SseFramer::new();
     let mut read_bytes = 0_usize;
-    let mut fallback: Option<Value> = None;
     let mut check_batch = |framer: &crate::sse::SseFramer, payloads: &[String]| {
         if let Some(eid) = framer.last_event_id() {
             *last_event_id = Some(eid.to_owned());
         }
         payloads
             .iter()
-            .find_map(|p| inspect_sse_event(p, expected_id, server_id, &mut fallback))
+            .find_map(|p| inspect_sse_event(p, expected_id, server_id))
     };
     while let Some(chunk) = next_http_chunk(
         &mut resp,
@@ -318,15 +322,10 @@ pub(super) async fn stream_mcp_sse_response(
     if let Some(matched) = check_batch(&framer, &tail) {
         return Ok(matched);
     }
-    fallback.ok_or_else(|| mcp_err("mcp_sse_empty"))
+    Err(mcp_err("mcp_sse_empty"))
 }
 
-fn inspect_sse_event(
-    payload: &str,
-    expected_id: Option<u64>,
-    server_id: &str,
-    fallback: &mut Option<Value>,
-) -> Option<Value> {
+fn inspect_sse_event(payload: &str, expected_id: Option<u64>, server_id: &str) -> Option<Value> {
     let Ok(val) = serde_json::from_str::<Value>(payload) else {
         return None;
     };
@@ -337,15 +336,9 @@ fn inspect_sse_event(
     if val.get("method").is_some() {
         return None;
     }
-    if let Some(eid) = expected_id
-        && val.get("id").and_then(Value::as_u64) == Some(eid)
-    {
-        return Some(val);
-    }
-    if val.get("result").is_some() || val.get("error").is_some() {
-        *fallback = Some(val);
-    }
-    None
+    expected_id
+        .filter(|&eid| matches_expected_id(&val, eid))
+        .map(|_| val)
 }
 
 /// Validates an MCP HTTP URL: rejects embedded credentials, scoped zones, and private

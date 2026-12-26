@@ -136,7 +136,7 @@ impl EventStreamCursor {
             [first, second] if first.is_null() && second.is_null() => Ok(None),
             [first] => match first.as_u64() {
                 Some(cursor) => Ok(Some(Self::new(0, cursor))),
-                None => match serde_json::from_value::<Self>(first.clone()) {
+                None => match crate::from_json_value::<Self>(first) {
                     Ok(cursor) => Ok(Some(cursor)),
                     Err(_) => Err(invalid()),
                 },
