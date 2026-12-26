@@ -18,7 +18,7 @@ impl InProcessEngine {
         self.list_run_steps(run_id: String) -> Vec<RunStepRecord> => off_worker(&self.storage, move |s| s.list_run_steps(&run_id)).await;
         self.list_pending_steering(thread_id: String) -> Vec<SteeringMessage> => self.storage.list_pending_steering(&thread_id);
         self.delete_steering(steering_id: String) -> () => self.storage.delete_steering_message(steering_id);
-        self.enqueue_steering(thread_id: String, content: String, lane: SteeringLane) -> SteeringMessage => { let run_id = self.storage.list_agent_runs(Some(&thread_id), true, 1)?.into_iter().next().map(|r| r.id); let msg = self.storage.enqueue_steering_message(thread_id.clone(), run_id, &content, "[]".to_owned(), lane)?; self.emit_steering_queue_changed(&thread_id, lane == SteeringLane::Steer)?; Ok(msg) };
+        self.enqueue_steering(thread_id: String, content: String, lane: SteeringLane, attachments: Vec<crate::AttachmentInput>, context_items: Vec<bistre_protocol::ResolvedContextItem>) -> SteeringMessage => self.enqueue_steering_inner(&thread_id, &content, lane, &attachments, &context_items);
         self.promote_steering(steering_id: String) -> Option<SteeringMessage> => { let p = self.storage.promote_steering_lane(steering_id, SteeringLane::Steer)?; if let Some(ref m) = p { self.emit_steering_queue_changed(&m.thread_id, true)?; } Ok(p) };
         self.take_steering_message(thread_id: String, steering_id: Option<String>) -> Option<SteeringMessage> => { let p = self.storage.take_pending_steering_message(thread_id.clone(), steering_id)?; if p.is_some() { self.emit_steering_queue_changed(&thread_id, false)?; } Ok(p) };
         self.power_guard_status() -> PowerGuardStatus => Ok(self.power.status());
@@ -68,7 +68,11 @@ impl InProcessEngine {
         self.prune_thread_context(thread_id: String, keep_recent_turns: u32, target_tokens: Option<u64>) -> crate::PruneThreadContextResult => { let prices = self.pricing.snapshot(); let dir = self.data_dir.clone(); off_worker(&self.storage, move |s| { let rates = |m: &str| prices.lookup(&crate::registry::CatalogScope::ANY, m); crate::context_prune::prune_thread_context(s, Some(&dir), &thread_id, keep_recent_turns, target_tokens, &rates) }).await };
     }
 
-    fn emit_steering_queue_changed(&self, thread_id: &str, wake: bool) -> BistreResult<()> {
+    pub(crate) fn emit_steering_queue_changed(
+        &self,
+        thread_id: &str,
+        wake: bool,
+    ) -> BistreResult<()> {
         let pending_count =
             u32::try_from(self.storage.list_pending_steering(thread_id)?.len()).unwrap_or(u32::MAX);
         emit_logged(

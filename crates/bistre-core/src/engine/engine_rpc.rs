@@ -67,10 +67,12 @@ pub(crate) fn parse_params<T: DeserializeOwned>(params: serde_json::Value) -> Bi
 }
 
 fn normalize_legacy_rpc_params(method: &str, mut params: serde_json::Value) -> serde_json::Value {
-    if let ("export_thread", serde_json::Value::Array(arr)) = (method, &mut params)
-        && arr.len() == 2
-    {
-        arr.resize(5, serde_json::Value::Null);
+    if let serde_json::Value::Array(arr) = &mut params {
+        if method == "export_thread" && arr.len() == 2 {
+            arr.resize(5, serde_json::Value::Null);
+        } else if method == "enqueue_steering" && arr.len() == 3 {
+            arr.resize(5, serde_json::json!([]));
+        }
     }
     params
 }

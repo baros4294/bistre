@@ -55,7 +55,10 @@ fn collect_steering_attachment_refs(raw: &str, out: &mut HashSet<String>) {
     let Ok(val) = serde_json::from_str::<serde_json::Value>(raw) else {
         return;
     };
-    let Some(items) = val.as_array() else {
+    let Some(items) = val
+        .as_array()
+        .or_else(|| val.get("attachments").and_then(serde_json::Value::as_array))
+    else {
         return;
     };
     for item in items {

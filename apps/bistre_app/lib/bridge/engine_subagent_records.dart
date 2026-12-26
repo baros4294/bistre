@@ -1,3 +1,5 @@
+import 'engine_harness_records.dart' show EngineAttachmentInput;
+import 'engine_records.dart' show EngineResolvedContextItem;
 import 'engine_settings_record.dart';
 import 'engine_thread_records.dart' show EngineSteeringMessage, frbRpcOpt;
 
@@ -94,7 +96,16 @@ mixin FrbSubagentRpcMixin {
     required String threadId,
     required String content,
     String lane = 'steer',
-  }) => frbRpcObj('enqueue_steering', _steer, [threadId, content, lane]);
+    List<EngineAttachmentInput> attachments = const <EngineAttachmentInput>[],
+    List<EngineResolvedContextItem> contextItems =
+        const <EngineResolvedContextItem>[],
+  }) => frbRpcObj('enqueue_steering', _steer, [
+    threadId,
+    content,
+    lane,
+    [for (final a in attachments) a.toJson()],
+    [for (final c in contextItems) c.toJson()],
+  ]);
 
   Future<List<EngineSteeringMessage>> listPendingSteering(String id) =>
       frbRpcList('list_pending_steering', _steer, [id]);

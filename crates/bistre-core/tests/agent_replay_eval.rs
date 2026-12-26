@@ -167,6 +167,8 @@ async fn eval_steer_interruption_dual_lane() -> EvalResult {
             env.thread_id.clone(),
             fx.steer_message.clone(),
             SteeringLane::Steer,
+            Vec::new(),
+            Vec::new(),
         )
         .await?;
     let (cancelled, failed, _) = env.run_prompt(fx.user_prompt.clone()).await?;
