@@ -68,17 +68,17 @@ pub(crate) fn write_agent_run_update(
 }
 
 /// Returns `true` strictly for variants whose payload is NOT cleared by `EngineEvent::without_content()`.
-const fn is_unstripped_audit_event(ev: &EngineEvent) -> bool {
+fn is_unstripped_audit_kind(kind: &str) -> bool {
     matches!(
-        ev,
-        EngineEvent::RunStarted { .. }
-            | EngineEvent::RunFinished { .. }
-            | EngineEvent::SteeringQueueChanged { .. }
-            | EngineEvent::PowerStatusChanged { .. }
-            | EngineEvent::DraftSaved { .. }
-            | EngineEvent::DiagnosticRaised { .. }
-            | EngineEvent::LiveVoiceState { .. }
-            | EngineEvent::UpdateDownloadProgress { .. }
+        kind,
+        "run_started"
+            | "run_finished"
+            | "steering_queue_changed"
+            | "power_status_changed"
+            | "draft_saved"
+            | "diagnostic_raised"
+            | "live_voice_state"
+            | "update_download_progress"
     )
 }
 
@@ -182,22 +182,26 @@ impl StorageHandle {
         let mut out = Vec::with_capacity(persisted.len());
         let mut skipped_max = 0_u64;
         for rec in persisted {
-            if is_unstripped_audit_event(&rec.event) {
+            if rec
+                .event_kind()
+                .is_some_and(|kind| is_unstripped_audit_kind(&kind))
+            {
                 out.push(rec);
             } else {
                 skipped_max = skipped_max.max(rec.cursor);
             }
         }
         if skipped_max > 0 {
-            out.push(CursorEventRecord {
-                cursor: skipped_max,
-                thread_id: None,
-                event: EngineEvent::DiagnosticRaised {
-                    key: DiagnosticKey::RunInterrupted,
-                    detail_code: Some("events_resync_required".to_owned()),
-                },
-                created_at_ms: now_unix_ms(),
-            });
+            let resync = EngineEvent::DiagnosticRaised {
+                key: DiagnosticKey::RunInterrupted,
+                detail_code: Some("events_resync_required".to_owned()),
+            };
+            out.push(CursorEventRecord::from_event(
+                skipped_max,
+                None,
+                &resync,
+                now_unix_ms(),
+            )?);
         }
         Ok(out)
     }
@@ -298,12 +302,7 @@ fn append_recovery_event_logs(
                 &event_json,
                 now,
             )?;
-            Ok(CursorEventRecord {
-                cursor,
-                thread_id: Some(run.thread_id.clone()),
-                event: full_event,
-                created_at_ms: now,
-            })
+            CursorEventRecord::from_event(cursor, Some(run.thread_id.clone()), &full_event, now)
         })
         .collect()
 }

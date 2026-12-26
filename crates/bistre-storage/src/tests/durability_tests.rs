@@ -7,8 +7,9 @@ use tempfile::tempdir;
 use crate::durability::{
     StorageErrorKind, append_os_suffix, checkpoint_truncate_checked_with_pool,
     classify_storage_error, clean_shutdown_sentinel_path, map_sqlite_err, open_writer_connection,
-    read_sqlite_change_counter, sqlite_cache_size,
+    read_sqlite_change_counter, sqlite_cache_size, sqlite_mmap_size, sqlite_stmt_cache_cap,
 };
+use crate::read_pool::max_read_pool_size;
 use crate::schema::SCHEMA_V1_SQL;
 use crate::{
     BackgroundIntegrityOutcome, CURRENT_SCHEMA_VERSION, ConnectionRole, StorageHandle,
@@ -144,10 +145,16 @@ fn role_pragmas_enforce_durability_readonly() -> TestResult {
     let db_path = dir.path().join("roles.sqlite");
     let storage = StorageHandle::open(&db_path)?;
 
-    assert_eq!(sqlite_cache_size(ConnectionRole::ReadWrite, true), -2000);
+    assert_eq!(sqlite_cache_size(ConnectionRole::ReadWrite, true), -1024);
     assert_eq!(sqlite_cache_size(ConnectionRole::ReadWrite, false), -8000);
-    assert_eq!(sqlite_cache_size(ConnectionRole::ReadOnly, true), -512);
+    assert_eq!(sqlite_cache_size(ConnectionRole::ReadOnly, true), -256);
     assert_eq!(sqlite_cache_size(ConnectionRole::ReadOnly, false), -2000);
+    assert_eq!(sqlite_mmap_size(true), Some(0));
+    assert_eq!(sqlite_mmap_size(false), None);
+    assert_eq!(sqlite_stmt_cache_cap(true), 16);
+    assert_eq!(sqlite_stmt_cache_cap(false), 64);
+    assert_eq!(max_read_pool_size(true), 2);
+    assert_eq!(max_read_pool_size(false), 4);
 
     let rw = open_writer_connection(&db_path, false)?;
     configure_sqlite_connection(&rw, ConnectionRole::ReadWrite)?;
@@ -759,5 +766,236 @@ fn external_wal_write_forces_checkpoint_on_zero_write_shutdown() -> TestResult {
     assert!(reopened.boot_integrity_skipped());
     assert_eq!(reopened.get_kv_meta("ext_wal_key")?.as_deref(), Some("1"));
     reopened.shutdown()?;
+    Ok(())
+}
+
+/// Concurrent `engine_events_log` writes racing with `shutdown_with_clean_marker(true)` either
+/// commit ahead of shutdown or fail closed with `RuntimeNotInitialized`, and reopening cleanly
+/// restores `latest_event_cursor` matching `MAX(cursor)` in SQLite.
+#[test]
+fn concurrent_event_writes_and_shutdown_persist_authoritative_cursor() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("concurrent_cursor_shutdown.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    let thread = storage.create_thread(None, "Race", ThreadMode::Act, None, None)?;
+    let start = std::sync::Arc::new(std::sync::Barrier::new(5));
+    let mut workers = Vec::with_capacity(4);
+    for worker_idx in 0..4_i64 {
+        let storage = std::sync::Arc::clone(&storage);
+        let thread_id = thread.id.clone();
+        let start = std::sync::Arc::clone(&start);
+        workers.push(std::thread::spawn(move || -> Result<(), String> {
+            start.wait();
+            for seq in 0..12_i64 {
+                let ev = bistre_protocol::EngineEvent::DraftSaved {
+                    thread_id: thread_id.clone(),
+                    updated_at_ms: worker_idx * 100 + seq,
+                };
+                if let Err(err) = storage.append_engine_event_log(Some(thread_id.clone()), &ev)
+                    && err.key != DiagnosticKey::RuntimeNotInitialized
+                {
+                    return Err(format!("unexpected write error: {err}"));
+                }
+            }
+            Ok(())
+        }));
+    }
+    start.wait();
+    let stats = storage.shutdown_with_clean_marker(true)?;
+    assert_eq!(stats.busy, 0);
+    for worker in workers {
+        worker
+            .join()
+            .map_err(|_| "event writer thread panicked")?
+            .map_err(std::io::Error::other)?;
+    }
+    let post_sync = storage
+        .write_conn_slot(|_| Ok(()))
+        .err()
+        .ok_or("post-shutdown sync write must fail")?;
+    assert_eq!(post_sync.key, DiagnosticKey::RuntimeNotInitialized);
+    let post_queued = storage
+        .try_write_queued("post_shutdown", |_| Ok(()))
+        .err()
+        .ok_or("post-shutdown queued write must fail")?;
+    assert_eq!(post_queued.key, DiagnosticKey::RuntimeNotInitialized);
+    drop(storage);
+
+    let reopened = StorageHandle::open(&db_path)?;
+    assert!(reopened.boot_integrity_skipped());
+    let sqlite_max_cursor: u64 = {
+        let reader = reopened.open_reader()?;
+        let raw: i64 = reader.query_row(
+            "SELECT COALESCE(MAX(cursor), 0) FROM engine_events_log",
+            [],
+            |row| row.get(0),
+        )?;
+        u64::try_from(raw)?
+    };
+    assert_eq!(reopened.latest_event_cursor()?.cursor, sqlite_max_cursor);
+    reopened.shutdown()?;
+    Ok(())
+}
+
+/// Concurrent `set_kv_meta("search.fts_stale", "1")` committing ahead of
+/// `shutdown_with_clean_marker(true)` persists `fts_stale = true` in `.clean` so reopening
+/// triggers `rebuild_stale_search_index` instead of trusting a pre-drain `false` atomic.
+#[test]
+fn concurrent_fts_stale_and_shutdown_triggers_rebuild_on_reopen() -> TestResult {
+    let dir = tempdir()?;
+    let mut verified = false;
+    for attempt in 0..32_u32 {
+        let db_path = dir.path().join(format!("fts_stale_race_{attempt}.sqlite"));
+        let storage = StorageHandle::open(&db_path)?;
+        let thread = storage.create_thread(None, "SearchRace", ThreadMode::Act, None, None)?;
+        storage.append_node(
+            thread.id,
+            None,
+            NodeRole::User,
+            "sentinel_rebuild_probe".to_owned(),
+            None,
+        )?;
+        let (parked_tx, parked_rx) = std::sync::mpsc::sync_channel::<()>(1);
+        let (release_tx, release_rx) = std::sync::mpsc::sync_channel::<()>(1);
+        let blocker_storage = std::sync::Arc::clone(&storage);
+        let blocker = std::thread::spawn(move || {
+            blocker_storage.write_conn_slot(move |_| {
+                parked_tx
+                    .send(())
+                    .map_err(|_| crate::durability::not_found())?;
+                release_rx
+                    .recv()
+                    .map_err(|_| crate::durability::not_found())?;
+                Ok(())
+            })
+        });
+        parked_rx.recv()?;
+        let (started_tx, started_rx) = std::sync::mpsc::sync_channel::<()>(1);
+        let setter_storage = std::sync::Arc::clone(&storage);
+        let setter = std::thread::spawn(move || {
+            if started_tx.send(()).is_err() {
+                return Err(bistre_protocol::BistreError::new(
+                    DiagnosticKey::InternalError,
+                ));
+            }
+            setter_storage.set_kv_meta("search.fts_stale".to_owned(), "1".to_owned())
+        });
+        started_rx.recv()?;
+        for _ in 0..8 {
+            std::thread::yield_now();
+        }
+        let shutdown_storage = std::sync::Arc::clone(&storage);
+        let shutdown =
+            std::thread::spawn(move || shutdown_storage.shutdown_with_clean_marker(true));
+        release_tx.send(())?;
+        blocker.join().map_err(|_| "blocker panicked")??;
+        let set_res = setter.join().map_err(|_| "setter panicked")?;
+        shutdown.join().map_err(|_| "shutdown panicked")??;
+        drop(storage);
+        if let Err(err) = set_res {
+            assert_eq!(err.key, DiagnosticKey::RuntimeNotInitialized);
+            continue;
+        }
+        let reopened = StorageHandle::open(&db_path)?;
+        assert!(reopened.boot_integrity_skipped());
+        assert_eq!(reopened.get_kv_meta("search.fts_stale")?, None);
+        assert_eq!(
+            reopened
+                .search_nodes("sentinel_rebuild_probe", None, 5)?
+                .len(),
+            1
+        );
+        reopened.shutdown()?;
+        verified = true;
+        break;
+    }
+    assert!(verified, "expected set_kv_meta to commit ahead of shutdown");
+    Ok(())
+}
+
+/// If `apply_deferred_writer_pragmas` fails after a clean boot, the write fails closed without
+/// committing rows, leaving `deferred_pragmas` active and `has_written` false until it succeeds.
+#[test]
+fn deferred_writer_pragmas_failure_fails_closed() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("deferred_pragma_fail_closed.sqlite");
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        storage.shutdown()?;
+    }
+    let fp_name = format!("apply_deferred_writer_pragmas:{}", db_path.display());
+    let mut fp = crate::failpoints::FailpointScope::new();
+    fp.arm(&fp_name, crate::failpoints::FailAction::Error, 0, Some(2));
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        assert!(storage.boot_integrity_skipped());
+        let err1 = storage
+            .create_thread(None, "Blocked1", ThreadMode::Act, None, None)
+            .err()
+            .ok_or("first write must fail when deferred pragmas fail")?;
+        assert_eq!(err1.key, DiagnosticKey::InternalError);
+        let err2 = storage
+            .create_thread(None, "Blocked2", ThreadMode::Act, None, None)
+            .err()
+            .ok_or("second write must still fail while deferred_pragmas stays active")?;
+        assert_eq!(err2.key, DiagnosticKey::InternalError);
+        assert_eq!(fp.hit_count(&fp_name), 2);
+        assert_eq!(storage.write_commit_count(), 0);
+        assert_eq!(storage.list_threads(None)?.len(), 0);
+        let stats = storage.shutdown()?;
+        assert_eq!(stats.log_frames, 0);
+        assert_eq!(stats.checkpointed_frames, 0);
+    }
+
+    fp.arm(&fp_name, crate::failpoints::FailAction::Error, 0, Some(1));
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        assert!(storage.boot_integrity_skipped());
+        let err = storage
+            .create_thread(None, "Blocked3", ThreadMode::Act, None, None)
+            .err()
+            .ok_or("write must fail on armed deferred pragma failpoint")?;
+        assert_eq!(err.key, DiagnosticKey::InternalError);
+        let created = storage.create_thread(None, "Allowed", ThreadMode::Act, None, None)?;
+        assert_eq!(created.title, "Allowed");
+        assert_eq!(storage.list_threads(None)?.len(), 1);
+        let sync_mode: i64 = storage.write_conn_slot(|slot| {
+            let conn = slot.as_ref().ok_or_else(crate::durability::not_found)?;
+            conn.pragma_query_value(None, "synchronous", |r| r.get(0))
+                .map_err(map_sqlite_err)
+        })?;
+        assert_eq!(sync_mode, 2);
+        storage.shutdown()?;
+    }
+    Ok(())
+}
+
+/// `reclaim_idle_memory` drains idle pooled readers and shrinks writer memory without
+/// triggering writes or breaking clean-boot zero-write state.
+#[test]
+fn reclaim_idle_memory_drains_readers_and_preserves_clean_boot() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("reclaim_idle.sqlite");
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        storage.create_thread(None, "Warm", ThreadMode::Act, None, None)?;
+        storage.shutdown()?;
+    }
+    let storage = StorageHandle::open(&db_path)?;
+    assert!(storage.boot_integrity_skipped());
+    // Perform a read so at least one pooled reader is opened and parked idle.
+    let threads = storage.list_threads(None)?;
+    assert_eq!(threads.len(), 1);
+    assert!(storage.read_pool.counts().0 >= 1);
+
+    storage.reclaim_idle_memory()?;
+    assert_eq!(storage.read_pool.counts(), (0, 0));
+    assert_eq!(storage.write_commit_count(), 0);
+
+    // Subsequent reads re-open lazily and clean shutdown still reports zero WAL frames.
+    assert_eq!(storage.list_threads(None)?.len(), 1);
+    let stats = storage.shutdown()?;
+    assert_eq!(stats.log_frames, 0);
+    assert_eq!(stats.checkpointed_frames, 0);
     Ok(())
 }

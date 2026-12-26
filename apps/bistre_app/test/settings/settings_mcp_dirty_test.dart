@@ -243,7 +243,7 @@ void main() {
           ('memory', L10nKey.memoryPin, 'content', 'Unpinned note'),
           ('memory', L10nKey.memoryUnpin, 'content', 'Pinned note'),
           ('memory', L10nKey.memoryDelete, 'content', 'Unpinned note'),
-          ('memory', L10nKey.automationsDelete, 'name', 'Morning brief'),
+          ('schedules', L10nKey.automationsDelete, 'name', 'Morning brief'),
         ]) {
           await openSettingsTab(t, c, SettingsTab.agent, sectionKey: sec);
           final btn = iconButtonByLabel(lbl(k, p, v));

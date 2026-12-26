@@ -1,0 +1,346 @@
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
+use bistre_protocol::{
+    BistreResult, DagBranchRelation, DagNode, HybridSourceKind, MemoryScopeKind, NodeId,
+    NodePayload, NodeRole, ThreadMode, ToolOutcomeSignal,
+};
+use serde_json::json;
+
+use crate::{HybridSearchQuery, StorageHandle};
+
+fn open_temp_store(name: &str) -> BistreResult<(tempfile::TempDir, Arc<StorageHandle>)> {
+    let dir = tempfile::tempdir().map_err(|_| {
+        bistre_protocol::BistreError::new(bistre_protocol::DiagnosticKey::StorageIoError)
+    })?;
+    let store = StorageHandle::open_test_ephemeral(dir.path().join(name))?;
+    Ok((dir, store))
+}
+
+#[test]
+fn hybrid_search_unifies_dag_nodes_and_memories() -> BistreResult<()> {
+    let (_dir, store) = open_temp_store("hybrid_unified.db")?;
+    let t = store.create_thread(Some("ws-u".into()), "Main", ThreadMode::Act, None, None)?;
+    let n = store.append_node(
+        t.id.clone(),
+        None,
+        NodeRole::Assistant,
+        "zephyr_token verified architecture note".to_owned(),
+        None,
+    )?;
+    let m = store.upsert_memory_entry(
+        None,
+        "thread".to_owned(),
+        t.id.clone(),
+        "zephyr_rule".to_owned(),
+        "zephyr_token persistent rule".to_owned(),
+        Some(t.id.clone()),
+        true,
+    )?;
+
+    let mut q = HybridSearchQuery::new("zephyr_token", &t.id);
+    q.reference_time_ms = Some(n.created_at_ms.max(m.updated_at_ms) + 1_000);
+    let hits = store.hybrid_search(&q)?;
+    assert_eq!(hits.len(), 2);
+    assert!(
+        hits.iter()
+            .any(|h| h.source_kind == HybridSourceKind::DagNode && h.id == n.id)
+    );
+    assert!(hits.iter().any(|h| {
+        h.source_kind == HybridSourceKind::MemoryEntry
+            && h.id == m.id
+            && h.memory_scope == Some(MemoryScopeKind::Thread)
+            && h.is_pinned
+    }));
+    Ok(())
+}
+
+#[test]
+fn hybrid_search_ranks_active_branch_above_sibling_above_cross_thread() -> BistreResult<()> {
+    let (_dir, store) = open_temp_store("hybrid_ancestry.db")?;
+    let t1 = store.create_thread(Some("ws-dag".into()), "T1", ThreadMode::Act, None, None)?;
+    let t2 = store.create_thread(Some("ws-dag".into()), "T2", ThreadMode::Act, None, None)?;
+
+    let root = store.append_node(t1.id.clone(), None, NodeRole::User, "root".to_owned(), None)?;
+    let sibling = store.append_node(
+        t1.id.clone(),
+        Some(root.id.clone()),
+        NodeRole::Assistant,
+        "cobalt_lattice shared token".to_owned(),
+        None,
+    )?;
+    let active = store.append_node(
+        t1.id.clone(),
+        Some(root.id.clone()),
+        NodeRole::Assistant,
+        "cobalt_lattice shared token".to_owned(),
+        None,
+    )?;
+    let cross = store.append_node(
+        t2.id.clone(),
+        None,
+        NodeRole::Assistant,
+        "cobalt_lattice shared token".to_owned(),
+        None,
+    )?;
+
+    let ref_ms = active.created_at_ms.max(cross.created_at_ms) + 1_000;
+    let mut q = HybridSearchQuery::new("cobalt_lattice", &t1.id);
+    q.allow_cross_thread = true;
+    q.include_memories = false;
+    q.active_head_override = Some(&active.id);
+    q.reference_time_ms = Some(ref_ms);
+    let hits = store.hybrid_search(&q)?;
+    let ids: Vec<&str> = hits.iter().map(|h| h.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        vec![active.id.as_str(), sibling.id.as_str(), cross.id.as_str()]
+    );
+    assert_eq!(
+        hits.first().map(|h| h.branch_relation),
+        Some(DagBranchRelation::ActiveBranchAncestor)
+    );
+    assert_eq!(
+        hits.get(1).map(|h| h.branch_relation),
+        Some(DagBranchRelation::SiblingBranch)
+    );
+    assert_eq!(
+        hits.get(2).map(|h| h.branch_relation),
+        Some(DagBranchRelation::SameWorkspaceThread)
+    );
+    Ok(())
+}
+
+#[test]
+fn hybrid_search_weights_tool_outcomes_explicitly() -> BistreResult<()> {
+    let (_dir, store) = open_temp_store("hybrid_tools.db")?;
+    let t = store.create_thread(Some("ws-tool".into()), "Tools", ThreadMode::Act, None, None)?;
+    let err_n = store.append_node(
+        t.id.clone(),
+        None,
+        NodeRole::Tool,
+        "quartz_build output line".to_owned(),
+        Some(json!({"tool_result": {"name": "shell", "is_error": true}}).to_string()),
+    )?;
+    let masked_n = store.append_node(
+        t.id.clone(),
+        Some(err_n.id.clone()),
+        NodeRole::Tool,
+        "quartz_build output line".to_owned(),
+        Some(json!({"tool_result": {"name": "read", "is_error": false}}).to_string()),
+    )?;
+    let ok_n = store.append_node(
+        t.id.clone(),
+        Some(masked_n.id.clone()),
+        NodeRole::Tool,
+        "quartz_build output line".to_owned(),
+        Some(json!({"tool_result": {"name": "shell", "is_error": false}}).to_string()),
+    )?;
+    store.set_kv_meta(
+        format!("thread_masked_tools:{}", t.id),
+        json!([masked_n.id]).to_string(),
+    )?;
+
+    let mut q = HybridSearchQuery::new("quartz_build", &t.id);
+    q.include_memories = false;
+    q.reference_time_ms = Some(ok_n.created_at_ms + 1_000);
+    let hits = store.hybrid_search(&q)?;
+    let ids: Vec<&str> = hits.iter().map(|h| h.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        vec![ok_n.id.as_str(), masked_n.id.as_str(), err_n.id.as_str()]
+    );
+    assert_eq!(
+        hits.first().map(|h| h.tool_outcome),
+        Some(ToolOutcomeSignal::Success)
+    );
+    assert_eq!(
+        hits.get(1).map(|h| h.tool_outcome),
+        Some(ToolOutcomeSignal::Masked)
+    );
+    assert_eq!(
+        hits.get(2).map(|h| h.tool_outcome),
+        Some(ToolOutcomeSignal::Error)
+    );
+    Ok(())
+}
+
+#[test]
+fn hybrid_search_cjk_nodes_and_memories_with_corrupt_rebuild() -> BistreResult<()> {
+    let dir = tempfile::tempdir().map_err(|_| {
+        bistre_protocol::BistreError::new(bistre_protocol::DiagnosticKey::StorageIoError)
+    })?;
+    let db_path = dir.path().join("hybrid_cjk.db");
+    let store = StorageHandle::open(&db_path)?;
+    let t = store.create_thread(Some("ws-cjk".into()), "CJK", ThreadMode::Act, None, None)?;
+    let n = store.append_node(
+        t.id.clone(),
+        None,
+        NodeRole::User,
+        "新しいAPI設計ガイドを確認".to_owned(),
+        None,
+    )?;
+    let m = store.upsert_memory_entry(
+        None,
+        "thread".to_owned(),
+        t.id.clone(),
+        "設計メモ".to_owned(),
+        "日本語設計レビューの要点".to_owned(),
+        Some(t.id.clone()),
+        false,
+    )?;
+
+    let q = HybridSearchQuery::new("設計", &t.id);
+    let hits = store.hybrid_search(&q)?;
+    assert_eq!(hits.len(), 2);
+    assert!(
+        hits.iter()
+            .any(|h| h.source_kind == HybridSourceKind::DagNode && h.id == n.id)
+    );
+    assert!(
+        hits.iter()
+            .any(|h| h.source_kind == HybridSourceKind::MemoryEntry && h.id == m.id)
+    );
+
+    // Also verify scan fallback + FTS rebuild preserves CJK memory recall.
+    store.fts_stale.store(true, Ordering::Release);
+    let scan_hits = store.hybrid_search(&q)?;
+    assert_eq!(scan_hits.len(), 2);
+    store.set_kv_meta("search.fts_stale".to_owned(), "1".to_owned())?;
+    drop(store);
+
+    let reopened = StorageHandle::open(&db_path)?;
+    let rebuilt_hits = reopened.hybrid_search(&q)?;
+    assert_eq!(rebuilt_hits.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn hybrid_search_enforces_strict_workspace_isolation() -> BistreResult<()> {
+    let (_dir, store) = open_temp_store("hybrid_ws_iso.db")?;
+    let a1 = store.create_thread(Some("ws-a".into()), "A1", ThreadMode::Act, None, None)?;
+    let a2 = store.create_thread(Some("ws-a".into()), "A2", ThreadMode::Act, None, None)?;
+    let a_priv = store.create_thread(
+        Some("ws-a".into()),
+        "APriv",
+        ThreadMode::Act,
+        Some("private"),
+        None,
+    )?;
+    let b1 = store.create_thread(Some("ws-b".into()), "B1", ThreadMode::Act, None, None)?;
+
+    let na2 = store.append_node(
+        a2.id.clone(),
+        None,
+        NodeRole::User,
+        "prism_secret alpha".to_owned(),
+        None,
+    )?;
+    store.append_node(
+        a_priv.id.clone(),
+        None,
+        NodeRole::User,
+        "prism_secret private".to_owned(),
+        None,
+    )?;
+    store.append_node(
+        b1.id.clone(),
+        None,
+        NodeRole::User,
+        "prism_secret beta".to_owned(),
+        None,
+    )?;
+
+    let ma_ws = store.upsert_memory_entry(
+        None,
+        "workspace".to_owned(),
+        "ws-a".to_owned(),
+        "a_ws".to_owned(),
+        "prism_secret ws alpha".to_owned(),
+        Some(a1.id.clone()),
+        false,
+    )?;
+    store.upsert_memory_entry(
+        None,
+        "workspace".to_owned(),
+        "ws-b".to_owned(),
+        "b_ws".to_owned(),
+        "prism_secret ws beta".to_owned(),
+        Some(b1.id.clone()),
+        false,
+    )?;
+    store.upsert_memory_entry(
+        None,
+        "global".to_owned(),
+        "default".to_owned(),
+        "b_global".to_owned(),
+        "prism_secret global from beta".to_owned(),
+        Some(b1.id.clone()),
+        false,
+    )?;
+
+    for stale in [false, true] {
+        store.fts_stale.store(stale, Ordering::Release);
+        let mut q = HybridSearchQuery::new("prism_secret", &a1.id);
+        q.allow_cross_thread = true;
+        let hits = store.hybrid_search(&q)?;
+        assert_eq!(hits.len(), 2);
+        assert!(hits.iter().any(|h| h.id == na2.id));
+        assert!(hits.iter().any(|h| h.id == ma_ws.id));
+        assert!(
+            hits.iter()
+                .all(|h| h.thread_id != b1.id && h.thread_id != a_priv.id)
+        );
+    }
+    store.fts_stale.store(false, Ordering::Release);
+    Ok(())
+}
+
+#[test]
+fn hybrid_search_recognizes_folded_branch_ancestors() -> BistreResult<()> {
+    let (_dir, store) = open_temp_store("hybrid_fold.db")?;
+    let t = store.create_thread(Some("ws-fold".into()), "Fold", ThreadMode::Act, None, None)?;
+    let pin = store.append_node(t.id.clone(), None, NodeRole::User, "pin-0".to_owned(), None)?;
+    let hidden = store.append_node(
+        t.id.clone(),
+        Some(pin.id.clone()),
+        NodeRole::Assistant,
+        "opal_folded_marker inside fold".to_owned(),
+        None,
+    )?;
+    let pin_id = NodeId::parse(&pin.id)?;
+    let hidden_id = NodeId::parse(&hidden.id)?;
+    let fold = DagNode::new(
+        t.id.clone(),
+        vec![pin_id, hidden_id],
+        NodePayload::BranchFold {
+            summary: "[Folded 1 nodes]".to_owned(),
+            folded_branch_head: hidden_id,
+            folded_count: 1,
+        },
+        100,
+    )?;
+    let fold_head = store.persist_branch_fold(&hidden_id, &fold, &[], &[])?;
+    let tail = store.append_node(
+        t.id.clone(),
+        Some(fold_head.to_hex().as_str().to_owned()),
+        NodeRole::User,
+        "after fold".to_owned(),
+        None,
+    )?;
+
+    let mut q = HybridSearchQuery::new("opal_folded_marker", &t.id);
+    q.include_memories = false;
+    q.active_head_override = Some(&tail.id);
+    let hits = store.hybrid_search(&q)?;
+    assert_eq!(hits.len(), 1);
+    assert_eq!(
+        hits.first().map(|h| h.id.as_str()),
+        Some(hidden.id.as_str())
+    );
+    assert_eq!(
+        hits.first().map(|h| h.branch_relation),
+        Some(DagBranchRelation::ActiveBranchAncestor)
+    );
+    Ok(())
+}

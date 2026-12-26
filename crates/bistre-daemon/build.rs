@@ -1,13 +1,59 @@
-//! Build script for `bistre-daemon`: strips `.eh_frame_hdr` on Linux release/size builds
-//! where `[profile.release-daemon]` compiles with `panic = "abort"`, without affecting
-//! `bistre-ffi` (`panic = "unwind"`).
+//! Build script for `bistre-daemon`: strips `.eh_frame` and `.eh_frame_hdr` on Linux
+//! `panic = "abort"` builds (`[profile.release-daemon]`) without affecting `bistre-ffi`
+//! (`panic = "unwind"`).
+
+#[path = "../bistre-ffi/build_linker.rs"]
+mod build_linker;
+
+use std::io::Write as _;
+use std::path::PathBuf;
+
+const DISCARD_EH_FRAME_LD: &str =
+    "SECTIONS { /DISCARD/ : { *(.eh_frame) *(.eh_frame_hdr) } }\nINSERT AFTER .text;\n";
+
+fn optional_env(key: &str) -> Option<String> {
+    match std::env::var(key) {
+        Ok(val) => Some(val),
+        Err(_) => None,
+    }
+}
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=../bistre-ffi/build_linker.rs");
+    println!("cargo:rerun-if-env-changed=CARGO_ENCODED_RUSTFLAGS");
+    println!("cargo:rerun-if-env-changed=RUSTFLAGS");
+    let target_linker_var = optional_env("TARGET").map(|t| build_linker::target_linker_env_var(&t));
+    if let Some(ref key) = target_linker_var {
+        println!("cargo:rerun-if-env-changed={key}");
+    }
+    let encoded_rustflags = optional_env("CARGO_ENCODED_RUSTFLAGS");
+    let rustflags = optional_env("RUSTFLAGS");
+    let target_linker = target_linker_var.as_deref().and_then(optional_env);
+    let uses_mold = build_linker::uses_mold_linker(
+        encoded_rustflags.as_deref(),
+        rustflags.as_deref(),
+        target_linker.as_deref(),
+    );
+
     let is_linux = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux");
-    let is_size_or_release = std::env::var("OPT_LEVEL").as_deref() == Ok("z")
-        || std::env::var("PROFILE").as_deref() == Ok("release");
-    if is_linux && is_size_or_release {
+    let is_size_profile = std::env::var("OPT_LEVEL").as_deref() == Ok("z");
+    let is_release = std::env::var("PROFILE").as_deref() == Ok("release");
+    if is_linux && (is_size_profile || is_release) {
         println!("cargo:rustc-link-arg-bin=bistre-daemon=-Wl,--no-eh-frame-hdr");
+        if is_size_profile
+            && !uses_mold
+            && let Ok(out_dir) = std::env::var("OUT_DIR")
+        {
+            let script = PathBuf::from(out_dir).join("discard-eh-frame.ld");
+            if let Ok(mut file) = std::fs::File::create(&script)
+                && file.write_all(DISCARD_EH_FRAME_LD.as_bytes()).is_ok()
+            {
+                println!(
+                    "cargo:rustc-link-arg-bin=bistre-daemon=-Wl,-T,{}",
+                    script.display()
+                );
+            }
+        }
     }
 }

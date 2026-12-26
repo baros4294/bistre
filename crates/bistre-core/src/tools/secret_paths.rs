@@ -123,7 +123,10 @@ pub(crate) fn has_forbidden_tool_path(tool_name: &str, args: &serde_json::Value)
             Some((p, short)) => is_forbidden_secret_path(p) || is_forbidden_secret_path(short),
             None => is_forbidden_secret_path(s),
         });
+    let blocked_speculative = tool_name == "speculative_edit"
+        && crate::tools::speculative_edit::has_forbidden_speculative_args(args);
     blocked_slug
+        || blocked_speculative
         || (tool_name != "skill_load"
             && ["path", "file_path", "from", "to", "rel_path", "subpath"]
                 .into_iter()

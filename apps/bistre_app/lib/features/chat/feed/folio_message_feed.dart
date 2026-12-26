@@ -8,7 +8,6 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/overlays/bistre_selection_controls.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
-import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -27,6 +26,7 @@ import 'earlier_messages_button.dart';
 import 'feed_welcome_desk.dart';
 import 'folio_message_cards.dart';
 import 'folio_passage_item.dart';
+import 'inline_branch_compare.dart';
 import 'plain_preview.dart';
 import 'search_highlight_spans.dart';
 
@@ -478,18 +478,12 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context),
         ctrl = widget.controller,
-        visibleNodes = ctrl.visibleBranchNodes,
-        w = MediaQuery.sizeOf(context).width;
-    final showNavRail =
-        visibleNodes.length >= 2 &&
-        (ctrl.messageNavVisibility == 'always' ||
-            (!isPhoneWidth(context) &&
-                w >=
-                    theme.typography.readingWidthPx.clamp(
-                          BistreSpacing.readingWidthMin,
-                          BistreSpacing.readingWidthMax,
-                        ) +
-                        88));
+        visibleNodes = ctrl.visibleBranchNodes;
+    final wrapByDefault = switch (ctrl.settings.codeWrapMode) {
+      'on' => true,
+      'off' => false,
+      _ => ViewportLayoutScope.isCompactCodeWrapOf(context),
+    };
     final navRail = ValueListenableBuilder(
       valueListenable: _navRailScrollActive,
       builder: (context, railScrollActive, _) {
@@ -520,7 +514,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
         fit: StackFit.expand,
         children: [
           CodeWrapScope(
-            wrapByDefault: ctrl.codeWrapFor(w, textScale: textScaleOf(context)),
+            wrapByDefault: wrapByDefault,
             overrides: _codeWrapOverrides,
             child: BistreSelectableRegion(
               onQuoteSelection: widget.onQuoteSelection,
@@ -554,10 +548,18 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
               ),
             ),
           ),
-          if (showNavRail)
-            BistreSpacing.only(e: 10)
-                .pad(navRail)
-                .align(AlignmentDirectional.centerEnd),
+          if (visibleNodes.length >= 2)
+            Builder(
+              builder: (context) {
+                final showNavRail =
+                    ctrl.messageNavVisibility == 'always' ||
+                    ViewportLayoutScope.canShowNavRailOf(context);
+                if (!showNavRail) return const SizedBox.shrink();
+                return BistreSpacing.only(e: 10)
+                    .pad(navRail)
+                    .align(AlignmentDirectional.centerEnd);
+              },
+            ),
           ValueListenableBuilder(
             valueListenable: _completionNotice,
             builder: (_, done, _) => BistreLiveStatus(
@@ -623,6 +625,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     final proj = ctrl.renderProjection;
     final rows = proj.rows;
     final nodesById = <String, EngineNode>{
+      ...ctrl.unfoldedNodesById,
       for (final n in visibleNodes) n.id: n,
     };
     final hasStreamingRow = rows.any((r) => r.kind == 'streaming_turn');
@@ -714,7 +717,27 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     Widget col(Widget child) => ReadingColumn(key: revealKey, child: child);
 
     if (row.kind == 'branch_fold_banner' && row.branchFold != null) {
-      return col(BranchFoldBannerCard(fold: row.branchFold!));
+      final fold = row.branchFold!;
+      final head = fold.foldedBranchHead;
+      final canUnfold =
+          row.actions.contains('unfold_branch') &&
+          head != null &&
+          head.isNotEmpty;
+      return col(
+        BranchFoldBannerCard(
+          fold: fold,
+          unfolding: ctrl.isUnfoldingBranch(row.key),
+          onUnfold: canUnfold
+              ? () => unawaited(
+                  ctrl.unfoldBranch(
+                    rowKey: row.key,
+                    foldedBranchHead: head,
+                    foldNodeId: row.nodeId,
+                  ),
+                )
+              : null,
+        ),
+      );
     }
     if (row.kind == 'ask_user_prompt' && row.askQuestion != null) {
       return col(
@@ -815,8 +838,11 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             branchInfo: branchInfo,
             showBottomDivider: index + 1 < itemCount && isAst,
             reduceMotionOverride: ctrl.reduceMotionOverride,
-            // No hover on touch: the newest turns show their actions.
-            showActionsAtRest: isTouchPlatform && index + 2 >= itemCount,
+            // No hover on touch phones: the newest turns show their actions; desktop uses hover/focus reveal.
+            showActionsAtRest:
+                isTouchPlatform &&
+                isPhoneWidth(context) &&
+                index + 2 >= itemCount,
             onCopy: () => unawaited(ctrl.copyText(text)),
             onCopyPlain: when(
               hasBody,
@@ -875,8 +901,27 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             onBranchDelta: branchInfo == null
                 ? null
                 : (d) => _selectBranchAndClamp(ctrl, branchInfo.parentKey, d),
+            isComparingBranch:
+                branchInfo != null &&
+                ctrl.isComparingBranch(branchInfo.parentKey),
+            onToggleBranchCompare: branchInfo == null
+                ? null
+                : () => ctrl.toggleBranchCompare(branchInfo.parentKey),
           ),
         ),
+        if (branchInfo != null && ctrl.isComparingBranch(branchInfo.parentKey))
+          InlineBranchCompareCard(
+            controller: ctrl,
+            parentKey: branchInfo.parentKey,
+            activeIndex: branchInfo.index,
+            onSelectBranch: (idx) {
+              ctrl.selectSiblingBranchIndex(branchInfo.parentKey, idx);
+              _onScrollFrame((pos) {
+                if (pos.pixels > pos.maxScrollExtent) _jumpToLatest();
+              });
+            },
+            onClose: () => ctrl.toggleBranchCompare(branchInfo.parentKey),
+          ),
       ]),
     );
   }

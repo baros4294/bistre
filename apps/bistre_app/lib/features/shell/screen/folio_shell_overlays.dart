@@ -9,7 +9,6 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/overlays/chat_overlays.dart';
-import '../../chat/overlays/session_tree_overlay.dart';
 import '../../chat/overlays/turn_rewind_overlay.dart';
 import '../../settings/shell/settings_helpers.dart' show rebindListenable;
 import '../../studio/runs_dock_panel.dart';
@@ -23,7 +22,6 @@ import 'folio_shell_parts.dart';
 bool hasFolioModalOverlayOpen(FolioController ctrl) =>
     ctrl.commandPaletteOpen ||
     ctrl.globalSearchOpen ||
-    ctrl.sessionTreeOpen ||
     ctrl.rewindMenuOpen ||
     ctrl.pinnedPanelOpen ||
     ctrl.inspectingTurnNode != null ||
@@ -128,8 +126,6 @@ Widget buildFolioModalOverlays({
     controller.workbenchOpen,
     controller.commandPaletteOpen,
     controller.globalSearchOpen,
-    controller.sessionTreeOpen,
-    controller.sessionTreePromptsOnly,
     controller.rewindMenuOpen,
     controller.rewindCheckpointId,
     controller.pinnedPanelOpen,
@@ -201,12 +197,6 @@ List<Widget> _buildNavigationOverlays(
       initialQuery: globalSearchInitialQuery,
       onClose: ctrl.closeGlobalSearch,
       onSelectHit: onSelectGlobalSearchHit,
-    ),
-  if (ctrl.sessionTreeOpen)
-    SessionTreeOverlay(
-      controller: ctrl,
-      onlyUserPrompts: ctrl.sessionTreePromptsOnly,
-      onClose: ctrl.closeSessionTree,
     ),
   if (ctrl.rewindMenuOpen)
     TurnRewindOverlay(

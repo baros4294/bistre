@@ -820,6 +820,92 @@
       "max_chars": 72,
       "placeholders": {}
     },
+    "chat.branch.compare": {
+      "message": "مقارنة",
+      "context": "Inline button to compare sibling branches side by side inside the chat",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "chat.branch.compare_active": {
+      "message": "نشط",
+      "context": "Badge marking the currently selected branch in inline branch comparison",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "chat.branch.compare_close": {
+      "message": "إغلاق المقارنة",
+      "context": "Button to close the inline side-by-side branch comparison view",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "chat.branch.compare_diff_summary": {
+      "message": "+{added} / -{removed} سطر",
+      "context": "Line difference summary between two compared sibling branches",
+      "tone": "diagnostic",
+      "max_chars": 28,
+      "placeholders": {
+        "added": {
+          "type": "int",
+          "example": "4"
+        },
+        "removed": {
+          "type": "int",
+          "example": "2"
+        }
+      }
+    },
+    "chat.branch.compare_sibling": {
+      "message": "فرع {index}",
+      "context": "Label for one numbered sibling branch pill inside the chat feed",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {
+        "index": {
+          "type": "int",
+          "example": "2"
+        }
+      }
+    },
+    "chat.branch.compare_switch": {
+      "message": "التبديل إلى الفرع",
+      "context": "Button inside inline branch comparison to make the compared sibling active",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "chat.branch.compare_turns": {
+      "message": "{count} أدوار",
+      "context": "Turn count badge on a sibling branch pill in inline comparison",
+      "tone": "diagnostic",
+      "max_chars": 20,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
+    "chat.branch_fold.count": {
+      "message": "{count, plural, zero{0 أدوار مطوية} one{دور واحد مطوي} two{دوران مطويان} few{{count} أدوار مطوية} many{{count} دورًا مطويًا} other{{count} دور مطوي}}",
+      "context": "Badge showing how many earlier conversation turns are folded inside a summary banner",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {
+        "count": {
+          "type": "plural"
+        }
+      }
+    },
+    "chat.branch_fold.unfold": {
+      "message": "توسيع",
+      "context": "Action button on a folded-branch summary banner that replays the hidden earlier turns",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
     "chat.branch_indicator": {
       "message": "{current} / {total}",
       "context": "Version indicator on regenerated replies",
@@ -1353,6 +1439,13 @@
       "context": "Title of the small popup (and icon label) explaining that a reply has no known price",
       "tone": "diagnostic",
       "max_chars": 40,
+      "placeholders": {}
+    },
+    "chat.details.default_summary": {
+      "message": "التفاصيل",
+      "context": "Default toggle summary label for a collapsible HTML details block without a summary element",
+      "tone": "concise_action",
+      "max_chars": 24,
       "placeholders": {}
     },
     "chat.diag.provider_reason": {
@@ -3412,27 +3505,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "chat.tree.empty": {
-      "message": "لا توجد رسائل في هذه المحادثة بعد.",
-      "context": "Empty state inside session tree overlay",
-      "tone": "calm_editorial",
-      "max_chars": 56,
-      "placeholders": {}
-    },
-    "chat.tree.jump_prompt": {
-      "message": "الانتقال إلى رسالة",
-      "context": "Action / shortcut to jump directly to an earlier prompt",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "chat.tree.title": {
-      "message": "شجرة المحادثة",
-      "context": "Title of the visual branching session tree overlay",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
     "chat.truncated_reply": {
       "message": "وصل الرد إلى الحد الأقصى للطول",
       "context": "Inline status label when a reply stopped at max_tokens",
@@ -3926,6 +3998,13 @@
       "max_chars": 48,
       "placeholders": {}
     },
+    "composer.slash.compare_desc": {
+      "message": "مقارنة الفروع الشقيقة مباشرة",
+      "context": "Description for /compare slash command in the composer action stream",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
     "composer.slash.continue_desc": {
       "message": "متابعة آخر رد",
       "context": "Slash command menu: /continue asks the model to go on from its last reply",
@@ -3957,13 +4036,6 @@
     "composer.slash.rewind_desc": {
       "message": "حذف رسالتك الأخيرة وردّها",
       "context": "Description for /rewind slash command: removes the last message you sent and everything after it",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "composer.slash.tree_desc": {
-      "message": "عرض فروع المحادثة",
-      "context": "Description for /tree slash command",
       "tone": "calm_editorial",
       "max_chars": 48,
       "placeholders": {}
@@ -5721,6 +5793,13 @@
       "max_chars": 22,
       "placeholders": {}
     },
+    "settings.agent.background_hub_hint": {
+      "message": "منع السكون، سياسة التشغيل التلقائي",
+      "context": "Subtitle on the Background hub row in Agent settings",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
     "settings.agent.choose_folder": {
       "message": "اختر مجلداً...",
       "context": "Choose workspace folder button",
@@ -5740,6 +5819,13 @@
       "context": "Safety description for opt-in computer use",
       "tone": "calm_editorial",
       "max_chars": 120,
+      "placeholders": {}
+    },
+    "settings.agent.device_hub_hint": {
+      "message": "التحكم بالحاسوب، الهاتف، Termux",
+      "context": "Subtitle on the Device Control hub row in Agent settings",
+      "tone": "calm_editorial",
+      "max_chars": 48,
       "placeholders": {}
     },
     "settings.agent.hooks_allow": {
@@ -5977,10 +6063,10 @@
       "placeholders": {}
     },
     "settings.agent.mcp_hub_hint": {
-      "message": "خوادم MCP وسياسة السكون والتحكم بالجهاز",
+      "message": "خوادم MCP، استيراد JSON، السجل",
       "context": "Subtitle on the MCP hub row in Agent settings",
       "tone": "calm_editorial",
-      "max_chars": 72,
+      "max_chars": 48,
       "placeholders": {}
     },
     "settings.agent.mcp_import_action": {
@@ -6225,10 +6311,10 @@
       "placeholders": {}
     },
     "settings.agent.memory_hub_hint": {
-      "message": "الذاكرة المحفوظة والمهام المجدولة",
+      "message": "الذاكرة المحفوظة عبر المحادثات",
       "context": "Subtitle on the Memory hub row in Agent settings",
       "tone": "calm_editorial",
-      "max_chars": 72,
+      "max_chars": 48,
       "placeholders": {}
     },
     "settings.agent.no_folders": {
@@ -6359,6 +6445,13 @@
           "example": "/workspace/docs"
         }
       }
+    },
+    "settings.agent.schedules_hub_hint": {
+      "message": "مهام خلفية متكررة",
+      "context": "Subtitle on the Schedules hub row in Agent settings",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
     },
     "settings.agent.shell_allowlist_clear": {
       "message": "مسح الكل",
@@ -9325,16 +9418,37 @@
       "max_chars": 64,
       "placeholders": {}
     },
-    "settings.subtab.agent.mcp_runtime": {
-      "message": "MCP",
-      "context": "Sub-tab label in Agent, Tools & Schedules settings for MCP servers, sleep survival, and unattended runtime policies",
+    "settings.subtab.agent.background": {
+      "message": "الخلفية",
+      "context": "Hub row title in Agent settings for sleep survival and unattended policy",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
-    "settings.subtab.agent.memory_schedules": {
+    "settings.subtab.agent.device": {
+      "message": "التحكم بالجهاز",
+      "context": "Hub row and section title in Agent settings for Computer Use, Phone Use, and Termux",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.subtab.agent.mcp": {
+      "message": "MCP",
+      "context": "Hub row title in Agent settings for MCP servers and registry",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.subtab.agent.memory": {
       "message": "الذاكرة",
-      "context": "Sub-tab label in Agent, Tools & Schedules settings for saved memory, scheduled tasks, and skills",
+      "context": "Hub row title in Agent settings for cross-chat saved memory",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.subtab.agent.schedules": {
+      "message": "المهام المجدولة",
+      "context": "Hub row title in Agent settings for recurring scheduled tasks",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
@@ -9654,13 +9768,6 @@
       "max_chars": 20,
       "placeholders": {}
     },
-    "shell.role.tool": {
-      "message": "أداة",
-      "context": "Speaker label for tool output rows in conversation history",
-      "tone": "calm_editorial",
-      "max_chars": 20,
-      "placeholders": {}
-    },
     "shell.role.user": {
       "message": "أنت",
       "context": "Speaker label for user messages",
@@ -9680,13 +9787,6 @@
       "context": "Button in the safe-mode top banner that exits safe mode and clears startup crash history",
       "tone": "concise_action",
       "max_chars": 28,
-      "placeholders": {}
-    },
-    "shell.search.placeholder": {
-      "message": "ابحث في الرسائل...",
-      "context": "Inline chat history search input placeholder",
-      "tone": "calm_editorial",
-      "max_chars": 48,
       "placeholders": {}
     },
     "shell.search.results": {

@@ -1,12 +1,42 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show PaintingBinding;
 
 import 'android_host_contract.dart';
 import 'desktop_host.dart';
 
 /// Hosts with less physical memory than this run in low-memory mode (Spec 11 §3).
 const int kLowMemoryThresholdBytes = 4 * 1024 * 1024 * 1024;
+
+/// Decoded image cache bounds tuned per platform and host memory tier.
+const int kDesktopImageCacheMaxCount = 32;
+const int kDesktopImageCacheMaxBytes = 8 * 1024 * 1024;
+const int kAndroidImageCacheMaxCount = 16;
+const int kAndroidImageCacheMaxBytes = 4 * 1024 * 1024;
+const int kAndroidLowMemoryImageCacheMaxCount = 8;
+const int kAndroidLowMemoryImageCacheMaxBytes = 2 * 1024 * 1024;
+
+/// Configures `PaintingBinding.instance.imageCache` caps for the current host tier.
+/// Android uses tighter bounds (4 MiB normal, 2 MiB low-RAM) to keep idle PSS lean.
+void configureImageCacheCap({
+  required bool lowMemory,
+  bool? isAndroidOverride,
+}) {
+  final isAndroid = isAndroidOverride ?? Platform.isAndroid;
+  final (int maxCount, int maxBytes) = switch ((isAndroid, lowMemory)) {
+    (true, true) => (
+      kAndroidLowMemoryImageCacheMaxCount,
+      kAndroidLowMemoryImageCacheMaxBytes,
+    ),
+    (true, false) => (kAndroidImageCacheMaxCount, kAndroidImageCacheMaxBytes),
+    (false, true) => (kAndroidImageCacheMaxCount, kAndroidImageCacheMaxBytes),
+    (false, false) => (kDesktopImageCacheMaxCount, kDesktopImageCacheMaxBytes),
+  };
+  PaintingBinding.instance.imageCache
+    ..maximumSize = maxCount
+    ..maximumSizeBytes = maxBytes;
+}
 
 /// GPU resource cache cap tuned to host memory:
 /// 16 MiB on normal/8 GB hosts, 12 MiB on `< 4 GiB` hosts, preventing UMA RSS bloat.

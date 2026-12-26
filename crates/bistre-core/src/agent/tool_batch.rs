@@ -7,7 +7,7 @@ use crate::agent::shell_prefix_allowlist::{
 use crate::agent::tool_prefetch::prefetch_parallel_reads;
 use crate::agent::{RunApprovalPolicy, UnattendedApproval};
 use crate::agent_tools::{
-    ActiveToolCatalog, ToolPermission, always_asks, dispatch_with_progress, parse_tool_arguments,
+    ActiveToolCatalog, always_asks, dispatch_with_progress, parse_tool_arguments,
     pre_tool_hook_verdict, run_post_tool_hooks, wait_for_decision,
 };
 use crate::durability::{
@@ -21,9 +21,7 @@ use crate::replay_policy::StoredToolCall;
 use crate::tool_spill::err_stream;
 use crate::tool_spill::spill_off_worker;
 use crate::tools::classify_tool_risk;
-use bistre_protocol::{
-    EngineEvent, ToolApprovalDecision, ToolRiskTier, TrustPreset, lock_or_recover,
-};
+use bistre_protocol::{EngineEvent, ToolApprovalDecision, ToolRiskTier, lock_or_recover};
 use bistre_storage::{StorageHandle, ToolIntentState, ToolStepSettlement};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -94,6 +92,7 @@ struct PendingApprovalGuard<'a, 'b> {
     events_tx: &'a broadcast::Sender<EngineEvent>,
     power: &'a crate::power::PowerCoordinator,
     run_stepper: Option<&'a LiveRunStepper<'b>>,
+    approval_stop_flag: &'a Arc<AtomicBool>,
     key: Option<crate::agent_approvals::ApprovalKey>,
     entered_waiting: bool,
 }
@@ -122,7 +121,8 @@ impl Drop for PendingApprovalGuard<'_, '_> {
         if self.entered_waiting {
             self.entered_waiting = false;
             if let Some(stepper) = self.run_stepper {
-                stepper.step_event(RunEvent::ToolApprovalResolved { cancelled: false });
+                let cancelled = self.approval_stop_flag.load(Ordering::SeqCst);
+                stepper.step_event(RunEvent::ToolApprovalResolved { cancelled });
             }
             let status = self.power.status();
             emit(self.events_tx, EngineEvent::PowerStatusChanged { status });
@@ -134,6 +134,7 @@ enum ToolAuthOutcome<'a> {
     Authorized {
         tool_name: &'a str,
         approval_feedback: Option<String>,
+        refreshed_token: Option<Box<bistre_protocol::CapabilityToken>>,
         cancelled: bool,
     },
     Rejected {
@@ -157,6 +158,7 @@ async fn authorize_tool_call<'a>(
     services: &StreamServices,
     events_tx: &broadcast::Sender<EngineEvent>,
     cancel_flag: &Arc<AtomicBool>,
+    approval_stop_flag: &Arc<AtomicBool>,
     catalog: &'a ActiveToolCatalog,
     thread_id: &str,
     run_id: &str,
@@ -167,28 +169,38 @@ async fn authorize_tool_call<'a>(
     run_stepper: Option<&LiveRunStepper<'_>>,
     skip_approval_for_prefetch: bool,
 ) -> ToolAuthOutcome<'a> {
-    if catalog.read_only && risk != ToolRiskTier::Tier0ReadOnly {
-        return ToolAuthOutcome::Rejected {
-            message:
-                "Refused: this chat is in read-only Plan mode, so only tools that read may run."
-                    .to_owned(),
-            cancelled: false,
-        };
-    }
     let (tool_name, explicit_perm) =
         crate::mcp::agent_dispatch::effective_policy_tool(catalog, &call.name, parsed_args);
-    if risk == ToolRiskTier::Tier3Blocked
-        || catalog.trust_preset == TrustPreset::Off
-        || explicit_perm == Some(ToolPermission::Off)
-        || (catalog.policy_unreadable && risk != ToolRiskTier::Tier0ReadOnly)
-    {
-        return ToolAuthOutcome::Rejected {
-            message: "Tool execution blocked by security policy or trust preset.".to_owned(),
-            cancelled: false,
-        };
-    }
+    let verified = match services.broker.verify_tool_capability(
+        catalog,
+        thread_id,
+        run_id,
+        tool_name,
+        risk,
+        parsed_args,
+        services.now_unix_ms(),
+    ) {
+        Ok(v) => v,
+        Err(err) => {
+            let message = if catalog.read_only && risk != ToolRiskTier::Tier0ReadOnly {
+                "Refused: this chat is in read-only Plan mode, so only tools that read may run."
+                    .to_owned()
+            } else {
+                format!("Tool execution blocked by security policy (capability sandbox): {err}")
+            };
+            return ToolAuthOutcome::Rejected {
+                message,
+                cancelled: false,
+            };
+        }
+    };
 
-    let primary_ws = catalog.workspace_root.as_deref();
+    let primary_ws = verified
+        .claims()
+        .workspace_roots
+        .first()
+        .map(std::path::PathBuf::as_path);
+    let trust_preset = verified.claims().trust_preset;
     let (chat_granted, denied_earlier) = {
         let memory = lock_or_recover(&services.thread_auto_approvals, "approval_memory");
         (
@@ -208,9 +220,9 @@ async fn authorize_tool_call<'a>(
         risk,
         parsed_args,
         primary_ws,
-        catalog.trust_preset,
+        trust_preset,
         explicit_perm,
-        always_asks(tool_name),
+        always_asks(tool_name, parsed_args),
         chat_granted,
     );
     let unattended = (!shell_ctx.auto_approve).then(|| run_policy.decide(tool_name));
@@ -224,95 +236,150 @@ async fn authorize_tool_call<'a>(
         return ToolAuthOutcome::Authorized {
             tool_name,
             approval_feedback: None,
+            refreshed_token: None,
             cancelled: false,
         };
     }
 
     let mut cancelled = false;
-    let (permit, approval_feedback) =
-        if shell_ctx.auto_approve || unattended == Some(UnattendedApproval::RunInSandbox) {
+    let (permit, approval_feedback, refreshed_token) = if shell_ctx.auto_approve
+        || unattended == Some(UnattendedApproval::RunInSandbox)
+    {
+        (
+            services.broker.issue(thread_id, tool_name, parsed_args),
+            None,
+            None,
+        )
+    } else {
+        let (key, rx, request) = crate::agent::shell_prefix_allowlist::register_pending_approval(
+            &services.pending_approvals,
+            (thread_id, run_id, &call.call_id),
             (
-                services.broker.issue(thread_id, tool_name, parsed_args),
-                None,
-            )
-        } else {
-            let (key, rx, request) =
-                crate::agent::shell_prefix_allowlist::register_pending_approval(
-                    &services.pending_approvals,
-                    (thread_id, run_id, &call.call_id),
-                    (
-                        tool_name,
-                        &call.arguments_json,
-                        risk,
-                        shell_ctx.eligible_allowlist_prefix.clone(),
-                    ),
+                tool_name,
+                &call.arguments_json,
+                risk,
+                shell_ctx.eligible_allowlist_prefix.clone(),
+            ),
+        );
+        let mut pending_guard = PendingApprovalGuard {
+            pending: &services.pending_approvals,
+            events_tx,
+            power: &services.power,
+            run_stepper,
+            approval_stop_flag,
+            key: Some(key),
+            entered_waiting: false,
+        };
+        if let Some(stepper) = run_stepper {
+            stepper.step_event(RunEvent::ToolApprovalRequested);
+        }
+        pending_guard.entered_waiting = true;
+        emit_logged(storage, events_tx, Some(thread_id.to_owned()), request);
+        let (response, cancelled_while_waiting) = {
+            let _paused = services.power.pause_for_user();
+            let status = services.power.status();
+            emit(events_tx, EngineEvent::PowerStatusChanged { status });
+            wait_for_decision(rx, cancel_flag, &services.wake).await
+        };
+        cancelled |= cancelled_while_waiting;
+        let resolved_cancelled = response.decision == ToolApprovalDecision::Stop
+            || approval_stop_flag.load(Ordering::SeqCst);
+        pending_guard.resolve(resolved_cancelled);
+        match response.decision {
+            ToolApprovalDecision::ApproveOnce | ToolApprovalDecision::ApproveForThread => {
+                record_approval_grants(
+                    storage,
+                    &services.thread_auto_approvals,
+                    thread_id,
+                    tool_name,
+                    parsed_args,
+                    risk,
+                    primary_ws,
+                    shell_ctx.eligible_allowlist_prefix.as_deref(),
+                    &response,
                 );
-            let mut pending_guard = PendingApprovalGuard {
-                pending: &services.pending_approvals,
-                events_tx,
-                power: &services.power,
-                run_stepper,
-                key: Some(key),
-                entered_waiting: false,
-            };
-            if let Some(stepper) = run_stepper {
-                stepper.step_event(RunEvent::ToolApprovalRequested);
-            }
-            pending_guard.entered_waiting = true;
-            emit_logged(storage, events_tx, Some(thread_id.to_owned()), request);
-            let (response, cancelled_while_waiting) = {
-                let _paused = services.power.pause_for_user();
-                let status = services.power.status();
-                emit(events_tx, EngineEvent::PowerStatusChanged { status });
-                wait_for_decision(rx, cancel_flag, &services.wake).await
-            };
-            cancelled |= cancelled_while_waiting;
-            let resolved_cancelled = cancelled || response.decision == ToolApprovalDecision::Stop;
-            pending_guard.resolve(resolved_cancelled);
-            match response.decision {
-                ToolApprovalDecision::ApproveOnce | ToolApprovalDecision::ApproveForThread => {
-                    record_approval_grants(
-                        storage,
-                        &services.thread_auto_approvals,
-                        thread_id,
-                        tool_name,
-                        parsed_args,
-                        risk,
-                        primary_ws,
-                        shell_ctx.eligible_allowlist_prefix.as_deref(),
-                        &response,
-                    );
-                    (
-                        services.broker.issue(thread_id, tool_name, parsed_args),
-                        response.feedback,
-                    )
-                }
-                ToolApprovalDecision::Deny | ToolApprovalDecision::Stop => {
-                    let is_stop = response.decision == ToolApprovalDecision::Stop;
-                    let base =
-                        if is_stop {
-                            crate::providers::trigger_cancel(cancel_flag);
-                            cancelled = true;
-                            "Run stopped by user at this tool call."
-                        } else if cancelled {
-                            "Cancelled by user while awaiting approval."
-                        } else {
-                            lock_or_recover(&services.thread_auto_approvals, "approval_memory")
-                                .deny(run_id, tool_name, parsed_args);
-                            "Tool execution denied by user."
-                        };
-                    let msg = format_rejection_with_feedback(
-                        base,
-                        response.feedback.as_deref(),
-                        !cancelled || is_stop,
-                    );
+                let Some(existing_token) = catalog.capability_token.as_ref() else {
                     return ToolAuthOutcome::Rejected {
-                        message: msg,
+                        message: "Approved capability reissue failed: missing token.".to_owned(),
                         cancelled,
                     };
+                };
+                let mode = match crate::turn_context::load_thread_mode(storage, thread_id) {
+                    Ok(m) => m,
+                    Err(err) => {
+                        return ToolAuthOutcome::Rejected {
+                            message: format!("Approved capability reissue failed: {err}"),
+                            cancelled,
+                        };
+                    }
+                };
+                let mut fresh_catalog = match crate::turn_context::resolve_turn_tool_catalog_strict(
+                    storage, thread_id, mode,
+                ) {
+                    Ok(c) => c,
+                    Err(err) => {
+                        return ToolAuthOutcome::Rejected {
+                            message: format!("Approved capability reissue failed: {err}"),
+                            cancelled,
+                        };
+                    }
+                };
+                if let Some(root) = &run_policy.sandbox {
+                    fresh_catalog.workspace_root = Some(root.clone());
+                    fresh_catalog.workspace_roots = vec![root.clone()];
                 }
+                let refreshed = match services.broker.reissue_approved_capability(
+                    storage,
+                    &fresh_catalog,
+                    existing_token,
+                    thread_id,
+                    run_id,
+                    format!("{run_id}:approved:{}", call.call_id),
+                    services.now_unix_ms(),
+                ) {
+                    Ok(tok) => Some(Box::new(tok)),
+                    Err(err) => {
+                        return ToolAuthOutcome::Rejected {
+                            message: format!("Approved capability reissue failed: {err}"),
+                            cancelled,
+                        };
+                    }
+                };
+                (
+                    services.broker.issue(thread_id, tool_name, parsed_args),
+                    response.feedback,
+                    refreshed,
+                )
             }
-        };
+            ToolApprovalDecision::Deny | ToolApprovalDecision::Stop => {
+                let is_stop = response.decision == ToolApprovalDecision::Stop;
+                let base = if is_stop {
+                    crate::providers::trigger_cancel(cancel_flag);
+                    crate::providers::trigger_cancel(approval_stop_flag);
+                    cancelled = true;
+                    "Run stopped by user at this tool call."
+                } else if cancelled {
+                    "Cancelled by user while awaiting approval."
+                } else {
+                    lock_or_recover(&services.thread_auto_approvals, "approval_memory").deny(
+                        run_id,
+                        tool_name,
+                        parsed_args,
+                    );
+                    "Tool execution denied by user."
+                };
+                let msg = format_rejection_with_feedback(
+                    base,
+                    response.feedback.as_deref(),
+                    !cancelled || is_stop,
+                );
+                return ToolAuthOutcome::Rejected {
+                    message: msg,
+                    cancelled,
+                };
+            }
+        }
+    };
     if let Err(err) = services
         .broker
         .claim(&permit, thread_id, tool_name, parsed_args)
@@ -325,6 +392,7 @@ async fn authorize_tool_call<'a>(
     ToolAuthOutcome::Authorized {
         tool_name,
         approval_feedback,
+        refreshed_token,
         cancelled,
     }
 }
@@ -405,11 +473,12 @@ pub(crate) async fn execute_subagent_tool_batch(
             continue;
         };
         let risk = classify_tool_risk(&call.name, &parsed_args);
-        let (tool_name, approval_feedback) = match authorize_tool_call(
+        let (tool_name, approval_feedback, refreshed_token) = match authorize_tool_call(
             storage,
             services,
             events_tx,
             cancel_flag,
+            helper.approval_stop_flag,
             catalog,
             thread_id,
             run_id,
@@ -425,10 +494,11 @@ pub(crate) async fn execute_subagent_tool_batch(
             ToolAuthOutcome::Authorized {
                 tool_name,
                 approval_feedback,
+                refreshed_token,
                 cancelled: auth_cancelled,
             } => {
                 cancelled |= auth_cancelled;
-                (tool_name, approval_feedback)
+                (tool_name, approval_feedback, refreshed_token)
             }
             ToolAuthOutcome::Rejected {
                 message,
@@ -454,6 +524,12 @@ pub(crate) async fn execute_subagent_tool_batch(
             outputs.push(format!("[{} blocked]: {msg}", call.name));
             continue;
         }
+        let effective_catalog = refreshed_token.map(|tok| {
+            let mut c = catalog.clone();
+            c.capability_token = Some(*tok);
+            c
+        });
+        let dispatch_catalog = effective_catalog.as_ref().unwrap_or(catalog);
         let exec_res = tokio::select! {
             biased;
             () = crate::providers::until_cancelled(cancel_flag) => {
@@ -463,7 +539,7 @@ pub(crate) async fn execute_subagent_tool_batch(
             r = dispatch_with_progress(
                 storage,
                 services,
-                catalog,
+                dispatch_catalog,
                 helper,
                 events_tx,
                 thread_id,
@@ -641,11 +717,12 @@ pub(crate) async fn execute_tool_batch(
             };
             continue;
         }
-        let (tool_name, approval_feedback) = match authorize_tool_call(
+        let (tool_name, approval_feedback, refreshed_token) = match authorize_tool_call(
             storage,
             services,
             events_tx,
             cancel_flag,
+            helper.approval_stop_flag,
             catalog,
             thread_id,
             run_id,
@@ -661,10 +738,11 @@ pub(crate) async fn execute_tool_batch(
             ToolAuthOutcome::Authorized {
                 tool_name,
                 approval_feedback,
+                refreshed_token,
                 cancelled: auth_cancelled,
             } => {
                 cancelled |= auth_cancelled;
-                (tool_name, approval_feedback)
+                (tool_name, approval_feedback, refreshed_token)
             }
             ToolAuthOutcome::Rejected {
                 message,
@@ -803,6 +881,12 @@ pub(crate) async fn execute_tool_batch(
                     continue;
                 }
             };
+            let effective_catalog = refreshed_token.map(|tok| {
+                let mut c = catalog.clone();
+                c.capability_token = Some(*tok);
+                c
+            });
+            let dispatch_catalog = effective_catalog.as_ref().unwrap_or(catalog);
             let res = tokio::select! {
                 biased;
                 () = crate::providers::until_cancelled(cancel_flag) => {
@@ -812,7 +896,7 @@ pub(crate) async fn execute_tool_batch(
                 r = dispatch_with_progress(
                     storage,
                     services,
-                    catalog,
+                    dispatch_catalog,
                     helper,
                     events_tx,
                     thread_id,
@@ -829,6 +913,7 @@ pub(crate) async fn execute_tool_batch(
                 i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
             )
         };
+        cancelled |= cancel_flag.load(Ordering::SeqCst);
         let (step_id, replay_safe) = (pre_dispatch.step_id, pre_dispatch.replay_safe);
 
         let settle_step = |status: &str, output_json: Value| {

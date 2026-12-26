@@ -1108,18 +1108,76 @@ async fn high_effort_stream_survives_300s() -> TestResult {
     Ok(())
 }
 
-#[tokio::test(start_paused = true)]
-async fn server_tool_pause_survives_300s() -> TestResult {
+async fn assert_server_tool_stall_timeout(
+    dialect: ProviderDialect,
+    path_suffix: &str,
+    first_chunk: &'static str,
+) -> TestResult {
     use crate::test_support::{keys, provider, user_turn};
-    let first = "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"server_tool_use\",\"id\":\"srv_1\",\"name\":\"web_search\"}}\n\n";
-    let second = concat!(
+    let (base, srv) =
+        spawn_delayed_http_server(Duration::ZERO, first_chunk, Duration::from_secs(650), "")
+            .await?;
+    let profile = provider(dialect, &format!("{base}{path_suffix}"));
+    let http = crate::http_clients::provider_client()?;
+    let history = user_turn("search");
+    let cancel = AtomicBool::new(false);
+    let start = tokio::time::Instant::now();
+    let err = stream_completion(
+        &http,
+        &profile,
+        &keys(&["k"]),
+        "test-chat-model",
+        "",
+        &history,
+        GenerationParams::default(),
+        true,
+        &cancel,
+        |_| {},
+    )
+    .await
+    .err()
+    .ok_or("expected server-tool idle_timeout at 600s")?;
+    srv.abort();
+    assert_eq!(err.key, DiagnosticKey::ProviderStreamInterrupted);
+    assert_eq!(err.detail_code.as_deref(), Some("idle_timeout"));
+    assert!(start.elapsed() >= Duration::from_secs(600));
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn openai_server_tool_stall_times_out() -> TestResult {
+    let first = "data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"web_search_call\",\"id\":\"ws_1\",\"status\":\"in_progress\"}}\n\n";
+    assert_server_tool_stall_timeout(ProviderDialect::OpenAi, "/v1", first).await
+}
+
+#[tokio::test(start_paused = true)]
+async fn gemini_server_tool_stall_times_out() -> TestResult {
+    let first = "data: {\"event_type\":\"step.start\",\"step\":{\"type\":\"google_search_call\",\"id\":\"gs_1\"}}\n\n";
+    assert_server_tool_stall_timeout(ProviderDialect::GoogleGemini, "", first).await
+}
+
+#[tokio::test(start_paused = true)]
+async fn anthropic_server_tool_survives_post_stop() -> TestResult {
+    use crate::test_support::{keys, provider, user_turn};
+    let first = concat!(
+        "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+        "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"checking \"}}\n\n",
         "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
-        "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"found\"}}\n\n",
+        "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"server_tool_use\",\"id\":\"srv_1\",\"name\":\"web_search\"}}\n\n",
+        "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"query\\\":\\\"rust\\\"}\"}}\n\n",
+        "data: {\"type\":\"content_block_stop\",\"index\":1}\n\n",
+    );
+    let second = concat!(
+        "data: {\"type\":\"content_block_start\",\"index\":2,\"content_block\":{\"type\":\"web_search_tool_result\",\"tool_use_id\":\"srv_1\",\"content\":[]}}\n\n",
+        "data: {\"type\":\"content_block_stop\",\"index\":2}\n\n",
+        "data: {\"type\":\"content_block_start\",\"index\":3,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+        "data: {\"type\":\"content_block_delta\",\"index\":3,\"delta\":{\"type\":\"text_delta\",\"text\":\"found\"}}\n\n",
+        "data: {\"type\":\"content_block_stop\",\"index\":3}\n\n",
         "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\n\n",
         "data: {\"type\":\"message_stop\"}\n\n",
     );
     let (base, srv) =
-        spawn_delayed_http_server(Duration::ZERO, first, Duration::from_secs(350), second).await?;
+        spawn_delayed_http_server(Duration::ZERO, first, Duration::from_secs(200), second).await?;
     let profile = provider(ProviderDialect::Anthropic, &format!("{base}/v1"));
     let http = crate::http_clients::provider_client()?;
     let history = user_turn("search");
@@ -1138,9 +1196,19 @@ async fn server_tool_pause_survives_300s() -> TestResult {
     )
     .await?;
     srv.abort();
-    assert_eq!(out.full_text, "found");
+    assert_eq!(out.full_text, "checking found");
     assert!(!out.interrupted);
     Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn anthropic_server_tool_stall_times_out() -> TestResult {
+    let first = concat!(
+        "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"server_tool_use\",\"id\":\"srv_1\",\"name\":\"web_search\"}}\n\n",
+        "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"query\\\":\\\"rust\\\"}\"}}\n\n",
+        "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+    );
+    assert_server_tool_stall_timeout(ProviderDialect::Anthropic, "/v1", first).await
 }
 
 #[tokio::test(start_paused = true)]

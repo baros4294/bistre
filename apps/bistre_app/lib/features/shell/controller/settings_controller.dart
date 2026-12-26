@@ -215,9 +215,8 @@ class SettingsController {
       _ts
         ..activeThread = null
         ..nodes = const <EngineNode>[]
-        ..activeTodos = const <EngineTodoItemRecord>[]
-        ..threadGeneration += 1
-        ..branchGeneration += 1;
+        ..activeTodos = const <EngineTodoItemRecord>[];
+      _ts.transitions.cancelAll();
       _ses.activeThreadId = null;
       _folio.liveTurn.clear();
     } else {
@@ -590,6 +589,7 @@ class SettingsController {
     final nextOpen = !_prefs.sidebarOpen;
     _prefs.sidebarOpen = _folio.sidebarOpenNotifier.value = nextOpen;
     if (_ses.bootState != BootState.ready) return;
+    closeSettings();
     unawaited(
       applySettingMutation(
         EngineSettingMutation.boolValue('sidebar_open', nextOpen),
@@ -613,7 +613,7 @@ class SettingsController {
   void toggleSearchPanel() {
     _prefs.searchPanelOpen = !_prefs.searchPanelOpen;
     if (!_prefs.searchPanelOpen) _folio.search.clear();
-    _folio.notify(StoreMask.prefs);
+    _folio.notify(StoreMask.prefs | dismissSettingsForChatMask());
   }
 
   void _setGlobalSearch(bool open) => _setBoolFlag(
@@ -655,12 +655,22 @@ class SettingsController {
     setSettingsTab(tab);
   }
 
-  void closeSettings() {
-    if (!_prefs.settingsOpen) return;
+  int _clearOpenSettingsMask() {
+    if (!_prefs.settingsOpen) return 0;
     _prefs.settingsOpen = false;
     final hadDiag = _ses.settingsDiagnostic != null;
     _ses.clearSettingsDiagnostic();
-    _folio.notify(StoreMask.panel | (hadDiag ? StoreMask.session : 0));
+    return StoreMask.panel | (hadDiag ? StoreMask.session : 0);
+  }
+
+  /// Clears open Settings state during chat-surface navigation once booted,
+  /// returning the notification mask to merge or `0` when already closed/pre-boot.
+  int dismissSettingsForChatMask() =>
+      _ses.bootState == BootState.ready ? _clearOpenSettingsMask() : 0;
+
+  void closeSettings() {
+    final mask = _clearOpenSettingsMask();
+    if (mask != 0) _folio.notify(mask);
   }
 
   void setSettingsTab(SettingsTab tab) {
@@ -698,8 +708,6 @@ class SettingsController {
     _prefs.rewindCheckpointId = null;
   });
 
-  bool get sessionTreeOpen => _prefs.sessionTreeOpen;
-  bool get sessionTreePromptsOnly => _prefs.sessionTreePromptsOnly;
   bool get rewindMenuOpen => _prefs.rewindMenuOpen;
   String? get rewindCheckpointId => _prefs.rewindCheckpointId;
   String get studioFilesFilter => _prefs.studioFilesFilter;
@@ -718,20 +726,6 @@ class SettingsController {
     _prefs.workbenchOpen = true;
     _prefs.workbenchTab = WorkbenchTab.files;
     unawaited(_folio.refreshThreadSummary());
-    _folio.notify(StoreMask.prefs);
-  }
-
-  void openSessionTree({bool onlyUserPrompts = false}) {
-    unawaited(_folio.refreshTreeOutline());
-    _prefs.sessionTreeOpen = true;
-    _prefs.sessionTreePromptsOnly = onlyUserPrompts;
-    _prefs.commandPaletteOpen = false;
-    _folio.notify(StoreMask.prefs);
-  }
-
-  void closeSessionTree() {
-    if (!_prefs.sessionTreeOpen) return;
-    _prefs.sessionTreeOpen = false;
     _folio.notify(StoreMask.prefs);
   }
 
@@ -762,12 +756,12 @@ class SettingsController {
     if (_prefs.toggleWorkbenchState(tab: tab)) {
       _refreshForWorkbenchTab(_prefs.workbenchTab);
     }
-    _folio.notify(StoreMask.panel);
+    _folio.notify(StoreMask.panel | dismissSettingsForChatMask());
   }
 
   void openWorkbenchTab(WorkbenchTab tab) {
     if (_prefs.openWorkbenchState(tab)) _refreshForWorkbenchTab(tab);
-    _folio.notify(StoreMask.panel);
+    _folio.notify(StoreMask.panel | dismissSettingsForChatMask());
   }
 
   void setWorkbenchTab(WorkbenchTab tab) {
@@ -794,7 +788,6 @@ class SettingsController {
       (_med.inspectingTurnNode != null, _folio.closeTurnDetails),
       (_prefs.pinnedPanelOpen, closePinnedPanel),
       (_prefs.rewindMenuOpen, closeRewindMenu),
-      (_prefs.sessionTreeOpen, closeSessionTree),
       (_prefs.globalSearchOpen, closeGlobalSearch),
       (_prefs.commandPaletteOpen, closeCommandPalette),
       if (includeWorkspace) ...[
@@ -960,8 +953,6 @@ extension SettingsControllerFacade on FolioController {
   void toggleCommandPalette() => settingsController.toggleCommandPalette();
   void closeCommandPalette() => settingsController.closeCommandPalette();
   void closeRewindMenu() => settingsController.closeRewindMenu();
-  bool get sessionTreeOpen => settingsController.sessionTreeOpen;
-  bool get sessionTreePromptsOnly => settingsController.sessionTreePromptsOnly;
   bool get rewindMenuOpen => settingsController.rewindMenuOpen;
   String? get rewindCheckpointId => settingsController.rewindCheckpointId;
   String get studioFilesFilter => settingsController.studioFilesFilter;
@@ -970,8 +961,6 @@ extension SettingsControllerFacade on FolioController {
   void setStudioFilesFilter(String filter) =>
       settingsController.setStudioFilesFilter(filter);
   void openStudioDiff() => settingsController.openStudioDiff();
-  void openSessionTree({bool onlyUserPrompts = false}) =>
-      settingsController.openSessionTree(onlyUserPrompts: onlyUserPrompts);
   void openRewindMenu({String? checkpointId}) =>
       settingsController.openRewindMenu(checkpointId: checkpointId);
   bool get workbenchOpen => settingsController.workbenchOpen;

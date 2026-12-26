@@ -8,6 +8,8 @@ import 'dart:ui' as ui;
 import 'package:bistre_app/design/controls/bistre_segmented_control.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/design/theme/math_font_gate.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
+import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -82,6 +84,8 @@ Future<void> loadBundledFonts() async {
     throw StateError('no Arabic fallback font for the gallery goldens');
   }
   BistreSegmentedControl.debugClearWidthCache();
+  MarkdownFolioView.debugClearParseCache();
+  clearTimelineMemoCaches();
 }
 
 BistreLocalizationController loadDiskCatalogs() => loadShellCatalogs();

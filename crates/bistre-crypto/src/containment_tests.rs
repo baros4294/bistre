@@ -111,3 +111,73 @@ fn spawn_detached_daemon_rejects_missing_path() -> std::io::Result<()> {
     assert!(super::spawn_detached_daemon(&missing, dir.path()).is_err());
     Ok(())
 }
+
+#[cfg(all(unix, not(target_os = "android")))]
+#[test]
+fn spawn_detached_daemon_detaches_pgroup_redirects_stdio_and_reaps_child() -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, Instant};
+
+    let dir = tempfile::tempdir()?;
+    let script_path = dir.path().join("probe.sh");
+    let ready_path = dir.path().join("ready.txt");
+    let exit_fifo = dir.path().join("exit.fifo");
+    super::test_mkfifo(&exit_fifo)?;
+
+    let script = "#!/bin/sh\nset -eu\nprintf '%s\\n' \"$$\" > \"$3/ready.tmp\"\nmv \"$3/ready.tmp\" \"$3/ready.txt\"\nread _line < \"$3/exit.fifo\" || true\n";
+    let mut script_file = std::fs::File::create(&script_path)?;
+    script_file.write_all(script.as_bytes())?;
+    script_file.set_permissions(std::fs::Permissions::from_mode(0o755))?;
+    drop(script_file);
+
+    super::spawn_detached_daemon(&script_path, dir.path())?;
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let child_pid: libc::pid_t = loop {
+        match std::fs::read_to_string(&ready_path) {
+            Ok(text) => {
+                break text.trim().parse::<libc::pid_t>().map_err(|err| {
+                    std::io::Error::new(std::io::ErrorKind::InvalidData, err.to_string())
+                })?;
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound && Instant::now() < deadline => {
+                std::thread::yield_now();
+            }
+            Err(err) => return Err(err),
+        }
+    };
+
+    let pgid = super::test_getpgid(child_pid)?;
+    #[cfg(target_os = "linux")]
+    let stdio_targets = [0_u8, 1, 2].map(|fd| {
+        std::fs::read_link(format!("/proc/{child_pid}/fd/{fd}"))
+            .map(|p| p == std::path::Path::new("/dev/null"))
+    });
+
+    // Unblock child exit before asserting so a failed check never leaks a running probe process.
+    let mut gate = std::fs::OpenOptions::new().write(true).open(&exit_fifo)?;
+    gate.write_all(b"go\n")?;
+    drop(gate);
+
+    let reap_deadline = Instant::now() + Duration::from_secs(5);
+    let mut reaped = false;
+    while Instant::now() < reap_deadline {
+        if super::test_process_is_reaped(child_pid) {
+            reaped = true;
+            break;
+        }
+        std::thread::yield_now();
+    }
+
+    assert_eq!(pgid, child_pid, "child must lead its own process group");
+    #[cfg(target_os = "linux")]
+    for (fd, target) in stdio_targets.into_iter().enumerate() {
+        assert!(
+            target?,
+            "child fd {fd} must be redirected to /dev/null in both debug and release builds"
+        );
+    }
+    assert!(reaped, "bistre-daemon-reaper must reap detached child");
+    Ok(())
+}

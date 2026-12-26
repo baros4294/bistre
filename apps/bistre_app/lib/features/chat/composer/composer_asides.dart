@@ -105,14 +105,24 @@ Widget _buildSteeringItemRow(
       bistreWrap(
         [
           for (final a in atts)
-            bistreRow([
-              BistreIcon(
-                BistreUiIcon.paperclip,
-                size: 11,
-                color: t.inkSecondary,
-              ),
-              InkText.caption(a.name, color: t.inkSecondary, singleLine: true),
-            ], spacing: 3),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 220),
+              child: bistreRow([
+                BistreIcon(
+                  BistreUiIcon.paperclip,
+                  size: 11,
+                  color: t.inkSecondary,
+                ),
+                Flexible(
+                  child: InkText.caption(
+                    a.name,
+                    color: t.inkSecondary,
+                    singleLine: true,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ], spacing: 3),
+            ),
           if (ctxCount > 0)
             WaxSealBadge(
               key: ValueKey('steering_ctx_${item.id}'),
@@ -121,6 +131,7 @@ Widget _buildSteeringItemRow(
             ),
         ],
         spacing: 6,
+        runSpacing: 4,
         center: true,
       ),
     bistreWrap(
@@ -305,16 +316,16 @@ Widget buildComposerAttachmentChip(
   ComposerAttachment att,
 ) => bistrePanel(
   theme.bgSurface,
-  radius: BistreRadius.control,
+  radius: BistreRadius.full,
   border: theme.borderHairline,
-  padding: BistreSpacing.steb(0, 0, 4, 0),
+  padding: BistreSpacing.steb(0, 0, 5, 0),
   child: bistreRow([
     TapTargetExpander(
       minSize: minTapTarget,
       child: PressableArea(
         label: att.name,
         onPressed: () => ctrl.openAttachmentPreview(att),
-        child: BistreSpacing.steb(8, 3, 0, 3).pad(
+        child: BistreSpacing.steb(10, 4, 0, 4).pad(
           bistreRow([
             BistreUiIcon.paperclip.glyph(11, theme.accentBrass),
             InkText.caption(
@@ -322,7 +333,7 @@ Widget buildComposerAttachmentChip(
               color: theme.inkPrimary,
               singleLine: true,
             ).flexible,
-          ], spacing: 5),
+          ], spacing: 6),
         ),
       ).constrain(minWidth: 24, minHeight: 24),
     ).flexible,

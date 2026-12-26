@@ -36,6 +36,7 @@ pub(super) struct TurnStepSnapshot {
     pub(super) prov_adv: ProviderAdvancedPrefs,
     pub(super) ctx_window: Option<u64>,
     pub(super) mode: bistre_protocol::ThreadMode,
+    pub(super) policy_revision: u64,
     pub(super) overrides: ProviderRequestOverrides,
     pub(super) base_catalog: ActiveToolCatalog,
     pub(super) cached_tools_key: Vec<String>,
@@ -248,6 +249,7 @@ impl DurableRun<'_> {
                 keys: self.keys,
                 model: self.model,
                 cancel_flag: self.cancel_flag,
+                approval_stop_flag: self.cancel_flag,
                 run_policy: &self.run_policy,
                 run_stepper: Some(&stepper),
             };

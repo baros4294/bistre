@@ -316,9 +316,7 @@ impl InProcessEngine {
     }
 
     fn spawn_cron_completion_watcher(&self, job_id: String, thread_id: String) {
-        let done_rx = lock_or_recover(&self.run_done, "run_done")
-            .get(&thread_id)
-            .cloned();
+        let done_rx = self.run_registry.done_receiver(&thread_id);
         let storage = Arc::clone(&self.storage);
         let data_dir = self.data_dir.clone();
         tokio::spawn(async move {

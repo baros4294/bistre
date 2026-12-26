@@ -54,20 +54,33 @@ impl StorageHandle {
         thread_id: Option<&str>,
         limit: usize,
     ) -> BistreResult<Vec<BackgroundTaskRecord>> {
-        let conn = self.open_reader()?;
-        let capped = i64::try_from(limit.clamp(1, 200)).unwrap_or(50);
-        let mut q = crate::search::SqlQuery::new(format!("{BG_TASK_SELECT} WHERE 1=1"));
-        q.opt(
-            " AND thread_id = ?",
-            thread_id.map(|t| rusqlite::types::Value::Text(t.into())),
-        );
-        q.int(" ORDER BY started_at_ms DESC LIMIT ?", capped);
-        q.query(&conn, map_row)
+        list_background_tasks_on(&*self.open_reader()?, thread_id, limit)
     }
 
     /// Reconciles any `running` rows left behind by a prior crashed process as `interrupted`.
     pub fn reconcile_stale_background_tasks(&self, now_ms: i64) -> BistreResult<u64> {
         let sql = "UPDATE background_tasks SET status = 'interrupted', finished_at_ms = COALESCE(finished_at_ms, ?1) WHERE status = 'running'";
         Ok(u64::try_from(self.write_exec(sql, [now_ms])?).unwrap_or(0))
+    }
+}
+
+pub(crate) const LIST_BG_TASKS_ALL_SQL: &str = "SELECT id, thread_id, run_id, label, command, status, is_daemon, exit_code, output_tail, output_overflow_path, started_at_ms, finished_at_ms FROM background_tasks ORDER BY started_at_ms DESC LIMIT ?1";
+pub(crate) const LIST_BG_TASKS_BY_THREAD_SQL: &str = "SELECT id, thread_id, run_id, label, command, status, is_daemon, exit_code, output_tail, output_overflow_path, started_at_ms, finished_at_ms FROM background_tasks WHERE thread_id = ?1 ORDER BY started_at_ms DESC LIMIT ?2";
+
+pub(crate) fn list_background_tasks_on(
+    conn: &rusqlite::Connection,
+    thread_id: Option<&str>,
+    limit: usize,
+) -> BistreResult<Vec<BackgroundTaskRecord>> {
+    let capped = i64::try_from(limit.clamp(1, 200)).unwrap_or(50);
+    if let Some(tid) = thread_id {
+        crate::query_all(
+            conn,
+            LIST_BG_TASKS_BY_THREAD_SQL,
+            params![tid, capped],
+            map_row,
+        )
+    } else {
+        crate::query_all(conn, LIST_BG_TASKS_ALL_SQL, [capped], map_row)
     }
 }

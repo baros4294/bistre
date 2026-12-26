@@ -157,64 +157,66 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
     final kOk = hasNote ? L10nKey.toolApproveWithNote : L10nKey.toolApproveOnce;
     final kNo = hasNote ? L10nKey.toolDenyWithNote : L10nKey.toolDeny;
     final kSt = hasNote ? L10nKey.toolStopWithNote : L10nKey.toolStop;
-    return CallbackShortcuts(
-      bindings: _scopedBindings(),
-      child: bistreWrap(
-        [
-          if (_can('approve_once'))
-            b('approve_once', kOk, 'Ctrl+Enter', 1, BistreUiIcon.check),
-          if (_can('approve_for_thread'))
-            b(
-              'approve_for_thread',
-              L10nKey.toolApproveChat,
-              'Ctrl+Shift+Enter',
-            ),
-          if (px.isNotEmpty && _can('approve_once'))
-            _actionBtn(
-              l.t(L10nKey.toolAlwaysAllowPrefix, {'prefix': px}),
-              () => go('approve_once', true),
-            ),
+    return bistreWrap(
+      [
+        if (_can('approve_once'))
+          b('approve_once', kOk, 'Ctrl+Enter', 1, BistreUiIcon.check),
+        if (_can('approve_for_thread'))
+          b('approve_for_thread', L10nKey.toolApproveChat, 'Ctrl+Shift+Enter'),
+        if (px.isNotEmpty && _can('approve_once'))
           _actionBtn(
-            l.t(L10nKey.toolComment),
-            _toggleComment,
-            null,
-            0,
-            _commentOpen,
-            BistreUiIcon.edit,
+            l.t(L10nKey.toolAlwaysAllowPrefix, {'prefix': px}),
+            () => go('approve_once', true),
           ),
-          if (_can('deny')) b('deny', kNo, null, 0, BistreUiIcon.close),
-          if (_can('stop')) b('stop', kSt, null, 2, BistreUiIcon.stop),
-        ],
-        spacing: 8,
-        runSpacing: 8,
-      ),
+        _actionBtn(
+          l.t(L10nKey.toolComment),
+          _toggleComment,
+          null,
+          0,
+          _commentOpen,
+          BistreUiIcon.edit,
+        ),
+        if (_can('deny')) b('deny', kNo, null, 0, BistreUiIcon.close),
+        if (_can('stop')) b('stop', kSt, null, 2, BistreUiIcon.stop),
+      ],
+      spacing: 6,
+      runSpacing: 6,
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
-    return bistreColumn([
-      ValueListenableBuilder(
-        valueListenable: _fbCtrl,
-        builder: (_, v, _) => _buildActionBar(l, v.text.trim().isNotEmpty),
-      ),
-      if (_commentOpen) ...[
-        const SizedBox(height: 8),
-        QuillInput(
-          controller: _fbCtrl,
-          focusNode: _fbFocus,
-          placeholder: l.t(L10nKey.toolFeedbackPlaceholder),
-          semanticsLabel: l.t(L10nKey.toolFeedbackLabel),
-          minLines: 2,
-          maxLines: 3,
-          submitOnEnter: false,
-          onSubmitted: () {},
+    return CallbackShortcuts(
+      bindings: _scopedBindings(),
+      child: bistreColumn([
+        ValueListenableBuilder(
+          valueListenable: _fbCtrl,
+          builder: (_, v, _) => _buildActionBar(l, v.text.trim().isNotEmpty),
         ),
-        const SizedBox(height: 4),
-        InkText.caption(l.t(L10nKey.toolFeedbackHint), color: t.inkMuted),
-      ],
-    ]);
+        if (_commentOpen) ...[
+          const SizedBox(height: 8),
+          QuillInput(
+            controller: _fbCtrl,
+            focusNode: _fbFocus,
+            placeholder: l.t(L10nKey.toolFeedbackPlaceholder),
+            semanticsLabel: l.t(L10nKey.toolFeedbackLabel),
+            minLines: 2,
+            maxLines: 3,
+            submitOnEnter: false,
+            onSubmitted: () {
+              if (widget.isActiveApproval &&
+                  widget.entry.status == 'awaiting_approval' &&
+                  _can('approve_once')) {
+                unawaited(_send('approve_once', _fbCtrl.text));
+              }
+            },
+          ),
+          const SizedBox(height: 4),
+          InkText.caption(l.t(L10nKey.toolFeedbackHint), color: t.inkMuted),
+        ],
+      ]),
+    );
   }
 }
 
@@ -261,6 +263,8 @@ class ToolApprovalPreview extends StatelessWidget {
         diffText: diff,
         callId: entry.id,
         maxHeight: compact ? 140 : 210,
+        frameless: true,
+        showLineCounts: false,
       );
     if (d.shellCmd.isNotEmpty)
       return toolShellCommandBox(

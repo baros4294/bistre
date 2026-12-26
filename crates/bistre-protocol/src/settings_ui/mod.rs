@@ -6,6 +6,7 @@ pub mod project;
 mod project_extra;
 mod project_safety;
 pub mod schema;
+mod schema_de;
 #[cfg(test)]
 mod schema_tests;
 

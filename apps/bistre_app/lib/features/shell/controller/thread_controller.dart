@@ -16,6 +16,7 @@ import '../chrome/shell_search_coordinator.dart';
 import 'folio_controller.dart';
 import 'folio_controller_base.dart';
 import 'kv_persistence_helper.dart';
+import 'stores/render_projection_sync.dart';
 import 'stores/thread_workspace_helpers.dart';
 
 const Duration _kInlineScanDebounce = Duration(milliseconds: 50);
@@ -65,12 +66,15 @@ class ThreadController {
   }
 
   Future<void> _persistDraftNow(String threadId, String text) =>
-      _folio.guardVoid(() async {
-        await _gw.saveDraft(threadId, text);
-        if (!_ses.disposed && _ts.activeThread?.id == threadId) {
-          _folio.draftSavedState.value = text.isNotEmpty;
-        }
-      });
+      _ts.transitions.trackDraftSave(
+        threadId,
+        () => _folio.guardVoid(() async {
+          await _gw.saveDraft(threadId, text);
+          if (!_ses.disposed && _ts.activeThread?.id == threadId) {
+            _folio.draftSavedState.value = text.isNotEmpty;
+          }
+        }),
+      );
 
   void restoreSteeringAttachments(List<EngineNodeAttachment> items) {
     final tid = _ts.activeThread?.id;
@@ -147,7 +151,7 @@ class ThreadController {
     final threadAttachments = _med.attachmentsFor(active.id);
     if (body.isEmpty && threadAttachments.isEmpty) return false;
     if (_folio.isSwitchingThread) return false;
-    final generation = _ts.threadGeneration;
+    final generation = _folio.threadEpoch;
     final draft = await _packageDraft(
       active.id,
       generation,
@@ -295,8 +299,7 @@ class ThreadController {
     final clean = newText.trim();
     if (active == null || clean.isEmpty) return false;
     final tid = active.id;
-    final gen = _ts.threadGeneration;
-    final bGen = _ts.branchGeneration;
+    final branch = _folio.branchToken;
     return _startThreadRun<bool>(tid, false, () async {
       final committed = await _gw.editUserNodeAndStream(
         threadId: tid,
@@ -304,9 +307,9 @@ class ThreadController {
         newContent: clean,
       );
       _ts.bumpThreadRevision(tid);
-      if (!_folio.isSameBranchState(tid, gen, bGen)) return !_ses.disposed;
+      if (!_folio.isSameBranchState(tid, branch)) return !_ses.disposed;
       await _folio.reloadActiveNodes(tid);
-      if (!_folio.isSameBranchState(tid, gen, bGen)) return !_ses.disposed;
+      if (!_folio.isSameBranchState(tid, branch)) return !_ses.disposed;
       _selectBranchChild(committed, last: true);
       _folio.notify(StoreMask.threadCtx);
       return true;
@@ -351,8 +354,7 @@ class ThreadController {
   }) async {
     final tid = _ts.activeThread?.id;
     if (tid == null) return;
-    final gen = _ts.threadGeneration;
-    final bGen = _ts.branchGeneration;
+    final branch = _folio.branchToken;
     await _folio.guardVoid(() async {
       _ses.clearDiagnosticFor(tid);
       final created = await _gw.translateNode(
@@ -362,9 +364,9 @@ class ThreadController {
       );
       _ts.bumpThreadRevision(tid);
       if (_ses.disposed) return;
-      if (_folio.isSameBranchState(tid, gen, bGen)) {
+      if (_folio.isSameBranchState(tid, branch)) {
         await _folio.reloadActiveNodes(tid);
-        if (_folio.isSameBranchState(tid, gen, bGen)) {
+        if (_folio.isSameBranchState(tid, branch)) {
           _selectBranchChild(created);
         }
       }
@@ -401,7 +403,7 @@ class ThreadController {
     if (idx >= 0) {
       _ts.selectedChildIndex[parentKey] = idx;
       _ts.branchSelectionVersion++;
-      _ts.branchGeneration++;
+      _ts.transitions.invalidateBranch();
     }
   }
 
@@ -411,16 +413,15 @@ class ThreadController {
     required L10nKey toast,
     bool refreshStorage = false,
   }) {
-    final gen = _ts.threadGeneration;
-    final bGen = _ts.branchGeneration;
+    final branch = _folio.branchToken;
     return _folio.guardVoid(() async {
       await action();
-      await reloadBranchAfterMutation(_folio, tid, gen, bGen);
+      await reloadBranchAfterMutation(_folio, tid, branch);
       if (refreshStorage && !_ses.disposed) {
         _cat.storageStats = await _gw.getStorageStats();
       }
       if (_ses.disposed) return;
-      await refreshTodos(notifyOnComplete: false, generation: gen);
+      await refreshTodos(notifyOnComplete: false, generation: branch.epoch);
       if (_ses.disposed) return;
       _folio.showToast(toast);
       _folio.notify(
@@ -461,7 +462,7 @@ class ThreadController {
     final parentUserId = assistantNode.parentId;
     if (tid == null || parentUserId == null) return;
     final previousNodeId = assistantNode.id;
-    final gen = _ts.threadGeneration;
+    final gen = _folio.threadEpoch;
     final guided =
         guidance.isNotEmpty ||
         (providerId?.trim().isNotEmpty ?? false) ||
@@ -589,7 +590,10 @@ class ThreadController {
     if (_ts.activeThread?.id != target.id) _ses.chatState.dictationSeq++;
     await _folio.guardVoid(() async {
       await _folio.sessionController.activateThread(target);
-      _folio.notify(StoreMask.threadSwitch);
+      _folio.notify(
+        StoreMask.threadSwitch |
+            _folio.settingsController.dismissSettingsForChatMask(),
+      );
     });
   }
 
@@ -622,17 +626,25 @@ class ThreadController {
     if (_ses.disposed) return;
     _ses.health = health;
     _cat.storageStats = stats;
-    _folio.notify(StoreMask.threadSwitch | StoreMask.catalog);
+    _folio.notify(
+      StoreMask.threadSwitch |
+          StoreMask.catalog |
+          _folio.settingsController.dismissSettingsForChatMask(),
+    );
   });
 
   Future<void> deleteThread(String threadId) async {
+    if (_ts.pendingDraft?.threadId == threadId) {
+      _ts.draftDebounce?.cancel();
+      _ts.pendingDraft = null;
+    }
+    _ts.transitions.cancelForThread(threadId);
     await _folio.nonFatalVoid(
       'delete_cancel_run',
       () => _gw.cancelActiveRun(threadId),
     );
     _folio.cleanupThreadState(threadId);
     _ts.openTabIds.remove(threadId);
-    _ts.branchGeneration++;
     await _folio.guardVoid(() async {
       await _gw.deleteThread(threadId);
       if (_ses.disposed) return;
@@ -653,6 +665,9 @@ class ThreadController {
   }
 
   Future<void> clearAllThreads() async {
+    _ts.draftDebounce?.cancel();
+    _ts.pendingDraft = null;
+    _ts.transitions.cancelAll();
     final ids = <String>{for (final t in _ts.threads) t.id};
     final activeIds = _folio.activeThreadIdsIn(ids);
     ids.forEach(_folio.cleanupThreadState);
@@ -661,8 +676,7 @@ class ThreadController {
       ..threads = const <EngineThread>[]
       ..activeThread = null
       ..nodes = const <EngineNode>[]
-      ..activeTodos = const <EngineTodoItemRecord>[]
-      ..branchGeneration += 1;
+      ..activeTodos = const <EngineTodoItemRecord>[];
     _ses.activeThreadId = null;
     _folio.liveTurn.clear();
     await cancelActiveRunsBounded(_folio, activeIds, 'clear_all_cancel');
@@ -909,16 +923,19 @@ class ThreadController {
   Future<void> loadAgentWorkspaceConfig() =>
       loadAgentWorkspaceConfigIntoStore(_folio);
 
+  int _kvExtrasSeq = 0;
+
   Future<int> loadThreadKvExtras(
     String threadId,
     int generation, {
     bool notifyOnComplete = true,
   }) {
-    final startVersion = ++_ts.threadExtrasVersion;
+    final startSeq = ++_kvExtrasSeq;
+    final startVersion = _ts.threadExtrasVersion;
     bool isStale() =>
-        generation != _ts.threadGeneration ||
-        startVersion != _ts.threadExtrasVersion ||
-        _ses.disposed;
+        !_folio.isCurrentEpoch(generation) ||
+        startSeq != _kvExtrasSeq ||
+        startVersion != _ts.threadExtrasVersion;
     return _folio.runNonFatal('thread_kv_extras_load', () async {
       final (rawPins, rawLimit, rawPrefill) = await (
         _gw.getKvMeta('thread_pinned_nodes:$threadId'),
@@ -931,6 +948,10 @@ class ThreadController {
           ? const <EngineNode>[]
           : await _gw.listPinnedNodes(threadId);
       if (isStale()) return 0;
+      final pinsChanged =
+          _ts.pinnedNodeIds.length != pins.length ||
+          !_ts.pinnedNodeIds.containsAll(pins);
+      if (pinsChanged) _ts.threadExtrasVersion++;
       _ts
         ..pinnedNodeIds = pins
         ..pinnedNodesCache = pinnedNodes
@@ -1128,8 +1149,7 @@ class ThreadController {
       }
       return 0;
     }
-    final threadGen = generation ?? _ts.threadGeneration;
-    final branchGen = _ts.branchGeneration;
+    final branch = _ts.transitions.branchTokenFor(epoch: generation);
     final headNodeId = _folio.visibleBranchNodes.lastOrNull?.id;
     _todoRefreshInFlight = true;
     try {
@@ -1139,7 +1159,7 @@ class ThreadController {
           headNodeId: headNodeId,
         );
         if (seq != _todoRefreshSeq ||
-            !_folio.isSameBranchState(threadId, threadGen, branchGen)) {
+            !_folio.isSameBranchState(threadId, branch)) {
           return 0;
         }
         _ts.activeTodos = List<EngineTodoItemRecord>.unmodifiable(items);
@@ -1274,6 +1294,22 @@ class ThreadController {
         EngineRenderProjection.empty,
       );
 
+  Map<String, EngineNode> get unfoldedNodesById => _ts.unfoldedNodesById;
+
+  bool isUnfoldingBranch(String rowKey) =>
+      _ts.unfoldingBranchKeys.contains(rowKey);
+
+  Future<bool> unfoldBranch({
+    required String rowKey,
+    required String foldedBranchHead,
+    String? foldNodeId,
+  }) => unfoldThreadBranch(
+    _folio,
+    rowKey: rowKey,
+    foldedBranchHead: foldedBranchHead,
+    foldNodeId: foldNodeId,
+  );
+
   Future<EngineContextBreakdown> contextBreakdownWithDraft(String draft) async {
     _ses.contextUsageDeferred = false;
     final thread = _ts.activeThread?.id;
@@ -1372,7 +1408,7 @@ class ThreadController {
         if (idx >= 0) {
           _ts.selectedChildIndex[parentKey] = idx;
           _ts.branchSelectionVersion++;
-          _ts.branchGeneration++;
+          _ts.transitions.invalidateBranch();
         }
       }
       cursor = cursor.parentId != null ? byId[cursor.parentId!] : null;
@@ -1412,7 +1448,7 @@ class ThreadController {
     if (res.conversationRewound) {
       _ts.nodes = await _gw.listNodes(active.id);
       _ts.branchSelectionVersion++;
-      _ts.branchGeneration++;
+      _ts.transitions.invalidateBranch();
     }
     await refreshTodos(notifyOnComplete: false);
     if (_ses.disposed) return;
@@ -1609,7 +1645,9 @@ class ThreadController {
     final trimmed = query.trim();
     _prefs.globalSearchOpen = false;
     if (trimmed.isNotEmpty) _prefs.searchPanelOpen = true;
-    _folio.notify(StoreMask.prefs);
+    _folio.notify(
+      StoreMask.prefs | _folio.settingsController.dismissSettingsForChatMask(),
+    );
     await revealNode(threadId, nodeId);
     if (_ses.disposed || trimmed.isEmpty) return;
     await updateSearch(trimmed, preferredNodeId: nodeId);
@@ -2047,6 +2085,19 @@ extension ThreadControllerFacade on FolioController {
   Future<void> refreshGitBranch() => threadController.refreshGitBranch();
   Future<EngineRenderProjection> loadThreadRenderProjection(String threadId) =>
       threadController.loadThreadRenderProjection(threadId);
+  Map<String, EngineNode> get unfoldedNodesById =>
+      threadController.unfoldedNodesById;
+  bool isUnfoldingBranch(String rowKey) =>
+      threadController.isUnfoldingBranch(rowKey);
+  Future<bool> unfoldBranch({
+    required String rowKey,
+    required String foldedBranchHead,
+    String? foldNodeId,
+  }) => threadController.unfoldBranch(
+    rowKey: rowKey,
+    foldedBranchHead: foldedBranchHead,
+    foldNodeId: foldNodeId,
+  );
   Future<EngineContextBreakdown> contextBreakdownWithDraft(String draft) =>
       threadController.contextBreakdownWithDraft(draft);
   Future<bool> compactActiveThread({

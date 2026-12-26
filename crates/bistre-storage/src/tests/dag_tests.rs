@@ -269,7 +269,7 @@ fn persist_branch_fold_roundtrip_unfolds_losslessly() -> TestResult {
         head_id: &main_head,
         budget: FoldBudget::with_recent(220, 100, 2),
         pinned_start: None,
-        ref_name: Some("folded"),
+        ref_name: None,
         created_at_ms: 500,
     };
     let FoldOutcome::Folded {
@@ -286,13 +286,22 @@ fn persist_branch_fold_roundtrip_unfolds_losslessly() -> TestResult {
         return Err("expected branch fold".into());
     };
     let persisted_head =
-        storage.persist_branch_fold(&fold_node, &reanchored_tail, &[], Some("folded"))?;
+        storage.persist_branch_fold(&main_head, &fold_node, &reanchored_tail, &[])?;
 
     let reloaded = storage.load_thread_dag(&thread.id)?;
-    let folded_ref = reloaded
-        .get_ref(&thread.id, "folded")
-        .ok_or("missing folded ref")?;
-    assert_eq!(folded_ref.head_node_id, persisted_head);
+    let main_ref = reloaded
+        .get_ref(&thread.id, "main")
+        .ok_or("missing main ref")?;
+    assert_eq!(main_ref.head_node_id, persisted_head);
+    assert!(reloaded.get_ref(&thread.id, "folded").is_none());
+    let persisted_hex = persisted_head.to_hex();
+    assert_eq!(
+        storage
+            .get_thread(&thread.id)?
+            .and_then(|t| t.active_head_node_id)
+            .as_deref(),
+        Some(persisted_hex.as_str())
+    );
     let projected = project_folded_context(&reloaded, &persisted_head)?;
     assert_eq!(
         projected.first().map(|n| n.kind),
@@ -301,8 +310,9 @@ fn persist_branch_fold_roundtrip_unfolds_losslessly() -> TestResult {
     let unfolded = unfold_branch(&reloaded, &persisted_head)?;
     assert_eq!(unfolded.len(), 8);
 
-    storage.delete_dag_ref(&thread.id, "folded")?;
-    assert!(storage.get_dag_ref(&thread.id, "folded")?.is_none());
+    storage.set_dag_ref(thread.id.clone(), "temp".to_owned(), persisted_head)?;
+    storage.delete_dag_ref(&thread.id, "temp")?;
+    assert!(storage.get_dag_ref(&thread.id, "temp")?.is_none());
     Ok(())
 }
 
@@ -401,7 +411,7 @@ fn tampered_branch_fold_hash_fails_load_closed() -> TestResult {
         10,
     )?;
     let fold_id = fold.id.to_hex().as_str().to_owned();
-    storage.persist_branch_fold(&fold, &[], &[], Some("folded"))?;
+    storage.persist_branch_fold(&head, &fold, &[], &[])?;
 
     let conn = rusqlite::Connection::open(&db_path)?;
     conn.execute(
@@ -489,7 +499,7 @@ fn persist_branch_fold_remaps_side_tables_pins() -> TestResult {
     )?;
     let new_n2_id = new_n2.id;
     let new_n2_hex = new_n2_id.to_hex();
-    storage.persist_branch_fold(&fold, &[new_n2], &[(old_n2, new_n2_id)], Some("folded"))?;
+    storage.persist_branch_fold(&old_n2, &fold, &[new_n2], &[(old_n2, new_n2_id)])?;
 
     let atts = super::list_attachment_nodes(&storage, &thread.id)?;
     assert_eq!(
@@ -521,6 +531,442 @@ fn persist_branch_fold_remaps_side_tables_pins() -> TestResult {
     assert_eq!(
         pinned.first().map(|n| n.id.as_str()),
         Some(new_n2_hex.as_str())
+    );
+    Ok(())
+}
+
+fn verify_dag_read_snapshot(
+    storage: &StorageHandle,
+    thread_id: &str,
+) -> bistre_protocol::BistreResult<()> {
+    let _dag = storage.load_thread_dag(thread_id)?;
+    let listed = storage.list_dag_nodes(thread_id, None)?;
+    for node in &listed {
+        node.verify_id()?;
+    }
+    if let Some(last) = listed.last()
+        && let Some(fetched) = storage.get_dag_node(thread_id, &last.id)?
+    {
+        fetched.verify_id()?;
+    }
+    Ok(())
+}
+
+fn verify_fork_outcome(
+    storage: &StorageHandle,
+    outcome: bistre_protocol::BistreResult<bistre_protocol::ThreadSummary>,
+) -> bistre_protocol::BistreResult<bool> {
+    match outcome {
+        Ok(forked) => {
+            let dag = storage.load_thread_dag(&forked.id)?;
+            assert!(!dag.is_empty());
+            let listed = storage.list_dag_nodes(&forked.id, None)?;
+            for node in &listed {
+                node.verify_id()?;
+            }
+            Ok(true)
+        }
+        Err(err) if err.key == DiagnosticKey::StorageNotFound => Ok(false),
+        Err(err) => Err(err),
+    }
+}
+
+#[test]
+fn concurrent_wal_dag_reads_stay_consistent() -> TestResult {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    let dir = tempdir()?;
+    let storage = Arc::new(StorageHandle::open(
+        dir.path().join("wal_dag_stress.sqlite"),
+    )?);
+    let thread = storage.create_thread(None, "WalStress", ThreadMode::Act, None, None)?;
+    let root = storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "root".to_owned(),
+        None,
+    )?;
+    let latest_leaf = Arc::new(Mutex::new(root.id.clone()));
+    let done = Arc::new(AtomicBool::new(false));
+
+    let reader_handle = {
+        let s = Arc::clone(&storage);
+        let tid = thread.id.clone();
+        let d = Arc::clone(&done);
+        std::thread::spawn(move || -> bistre_protocol::BistreResult<usize> {
+            let mut reads = 0_usize;
+            while !d.load(Ordering::Acquire) || reads < 20 {
+                verify_dag_read_snapshot(&s, &tid)?;
+                reads += 1;
+            }
+            Ok(reads)
+        })
+    };
+
+    let forker_handle = {
+        let s = Arc::clone(&storage);
+        let tid = thread.id.clone();
+        let leaf_ref = Arc::clone(&latest_leaf);
+        let d = Arc::clone(&done);
+        std::thread::spawn(move || -> bistre_protocol::BistreResult<usize> {
+            let mut forks = 0_usize;
+            while !d.load(Ordering::Acquire) || forks < 10 {
+                let target = bistre_protocol::lock_or_recover(&leaf_ref, "latest_leaf").clone();
+                verify_fork_outcome(&s, s.fork_thread(&tid, &target, &[]))?;
+                forks += 1;
+            }
+            Ok(forks)
+        })
+    };
+
+    let mut head = root.id;
+    let mut deletable = Vec::new();
+    for step in 0..40_usize {
+        let u = storage.append_node(
+            thread.id.clone(),
+            Some(head),
+            NodeRole::User,
+            format!("u-{step}"),
+            None,
+        )?;
+        let a = storage.append_node(
+            thread.id.clone(),
+            Some(u.id.clone()),
+            NodeRole::Assistant,
+            format!("a-{step}"),
+            None,
+        )?;
+        deletable.push(u.id);
+        head = a.id.clone();
+        *bistre_protocol::lock_or_recover(&latest_leaf, "latest_leaf") = a.id;
+        if deletable.len() > 2 {
+            let victim = deletable.remove(0);
+            if let Err(err) = storage.delete_node(thread.id.clone(), victim) {
+                assert_eq!(err.key, DiagnosticKey::StorageNotFound);
+            }
+            if let Some(current_head) = storage.get_dag_ref(&thread.id, "main")? {
+                head = current_head.head_node_id.to_hex().as_str().to_owned();
+                *bistre_protocol::lock_or_recover(&latest_leaf, "latest_leaf") = head.clone();
+            }
+        }
+    }
+    done.store(true, Ordering::Release);
+
+    let read_count = reader_handle
+        .join()
+        .map_err(|_| "reader thread panicked")??;
+    let fork_count = forker_handle
+        .join()
+        .map_err(|_| "forker thread panicked")??;
+    assert!(read_count >= 20);
+    assert!(fork_count >= 10);
+    Ok(())
+}
+
+#[test]
+fn concurrent_fork_delete_never_resurrects_nodes() -> TestResult {
+    use std::sync::{Arc, Barrier};
+
+    let dir = tempdir()?;
+    let storage = Arc::new(StorageHandle::open(
+        dir.path().join("fork_delete_race.sqlite"),
+    )?);
+
+    for round in 0..25_usize {
+        let thread = storage.create_thread(None, "Race", ThreadMode::Act, None, None)?;
+        let n1 = storage.append_node(
+            thread.id.clone(),
+            None,
+            NodeRole::User,
+            format!("root-{round}"),
+            None,
+        )?;
+        let n2 = storage.append_node(
+            thread.id.clone(),
+            Some(n1.id),
+            NodeRole::Assistant,
+            format!("mid-{round}"),
+            None,
+        )?;
+        let n3 = storage.append_node(
+            thread.id.clone(),
+            Some(n2.id.clone()),
+            NodeRole::User,
+            format!("leaf-{round}"),
+            None,
+        )?;
+
+        let barrier = Arc::new(Barrier::new(2));
+        let deleter = {
+            let s = Arc::clone(&storage);
+            let tid = thread.id.clone();
+            let mid_id = n2.id.clone();
+            let b = Arc::clone(&barrier);
+            std::thread::spawn(move || {
+                b.wait();
+                s.delete_node(tid, mid_id)
+            })
+        };
+        barrier.wait();
+        let fork_res = storage.fork_thread(&thread.id, &n3.id, &[]);
+        deleter.join().map_err(|_| "deleter thread panicked")??;
+
+        match fork_res {
+            Ok(forked) => {
+                let dag = storage.load_thread_dag(&forked.id)?;
+                assert_eq!(dag.len(), 3);
+                for node in storage.list_dag_nodes(&forked.id, None)? {
+                    node.verify_id()?;
+                }
+            }
+            Err(err) => assert_eq!(err.key, DiagnosticKey::StorageNotFound),
+        }
+
+        let after_err = storage
+            .fork_thread(&thread.id, &n3.id, &[])
+            .err()
+            .ok_or("expected StorageNotFound after delete_node completed")?;
+        assert_eq!(after_err.key, DiagnosticKey::StorageNotFound);
+    }
+    Ok(())
+}
+
+struct FoldSideTableSeed {
+    tid: String,
+    old_n1: NodeId,
+    old_n2: NodeId,
+    att_id: String,
+    todo_id: String,
+    fold: DagNode,
+    new_n2: DagNode,
+}
+
+fn seed_fold_side_tables(
+    storage: &StorageHandle,
+) -> Result<FoldSideTableSeed, Box<dyn std::error::Error>> {
+    use bistre_protocol::CreateTodoInput;
+
+    let thread = storage.create_thread(None, "FoldCas", ThreadMode::Act, None, None)?;
+    let n1 = storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "old-1".into(),
+        None,
+    )?;
+    let n2 = storage.append_node(
+        thread.id.clone(),
+        Some(n1.id.clone()),
+        NodeRole::Assistant,
+        "tail-1".into(),
+        None,
+    )?;
+    let att_id = super::seed_attachment_row(
+        storage,
+        &thread.id,
+        Some(&n2.id),
+        "abc",
+        "blobs/note.txt",
+        "hello",
+    )?;
+    let todo = storage.create_todo(CreateTodoInput {
+        thread_id: thread.id.clone(),
+        title: "Track tail".to_owned(),
+        created_at_node_id: Some(n2.id.clone()),
+        completed_at_node_id: Some(n2.id.clone()),
+        ..CreateTodoInput::default()
+    })?;
+    storage.save_workspace_checkpoint(
+        thread.id.clone(),
+        None,
+        Some(n2.id.clone()),
+        "src/lib.rs".to_owned(),
+        "b0".to_owned(),
+        "b1".to_owned(),
+        b"old".to_vec(),
+    )?;
+    storage.set_kv_meta(
+        format!("thread_pinned_nodes:{}", thread.id),
+        serde_json::json!([n2.id]).to_string(),
+    )?;
+    storage.set_kv_meta(format!("thread_context_start:{}", thread.id), n2.id.clone())?;
+
+    let old_n1 = NodeId::parse(&n1.id)?;
+    let old_n2 = NodeId::parse(&n2.id)?;
+    let fold = DagNode::new(
+        thread.id.clone(),
+        vec![old_n1],
+        NodePayload::BranchFold {
+            summary: "[Folded 1 nodes]".to_owned(),
+            folded_branch_head: old_n1,
+            folded_count: 1,
+        },
+        100,
+    )?;
+    let new_n2 = DagNode::new(
+        thread.id.clone(),
+        vec![fold.id],
+        msg_payload(NodeRole::Assistant, "tail-1"),
+        200,
+    )?;
+    Ok(FoldSideTableSeed {
+        tid: thread.id,
+        old_n1,
+        old_n2,
+        att_id,
+        todo_id: todo.id,
+        fold,
+        new_n2,
+    })
+}
+
+#[test]
+fn persist_branch_fold_advances_head_before_commit_keeps_side_tables() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("fold_fail_turn.sqlite"))?;
+    let seed = seed_fold_side_tables(&storage)?;
+    let new_n2_id = seed.new_n2.id;
+    let new_hex = new_n2_id.to_hex();
+
+    // Persist fold, then simulate a provider error / cancellation before any thread_commit.
+    let head = storage.persist_branch_fold(
+        &seed.old_n2,
+        &seed.fold,
+        &[seed.new_n2],
+        &[(seed.old_n2, new_n2_id)],
+    )?;
+    assert_eq!(head, new_n2_id);
+    assert_eq!(
+        storage
+            .get_thread(&seed.tid)?
+            .and_then(|t| t.active_head_node_id)
+            .as_deref(),
+        Some(new_hex.as_str())
+    );
+    assert_eq!(
+        storage
+            .get_dag_ref(&seed.tid, "main")?
+            .map(|r| r.head_node_id),
+        Some(new_n2_id)
+    );
+    assert!(storage.get_dag_ref(&seed.tid, "folded")?.is_none());
+
+    let lineage = storage.list_branch_node_ids(&seed.tid, new_hex.as_str())?;
+    assert!(lineage.contains(new_hex.as_str()));
+    let atts = super::list_attachment_nodes(&storage, &seed.tid)?;
+    assert_eq!(
+        atts.iter()
+            .find(|(id, _)| id == &seed.att_id)
+            .and_then(|(_, nid)| nid.as_deref()),
+        Some(new_hex.as_str())
+    );
+    let branch_todos = storage.list_todos_for_branch(&seed.tid, Some(new_hex.as_str()))?;
+    let got_todo = branch_todos
+        .iter()
+        .find(|t| t.id == seed.todo_id)
+        .ok_or("missing todo on folded branch")?;
+    assert_eq!(
+        got_todo.created_at_node_id.as_deref(),
+        Some(new_hex.as_str())
+    );
+    assert_eq!(
+        got_todo.completed_at_node_id.as_deref(),
+        Some(new_hex.as_str())
+    );
+    let cps = storage.list_checkpoints_metadata(&seed.tid, 10)?;
+    assert_eq!(
+        cps.first().and_then(|c| c.node_id.as_deref()),
+        Some(new_hex.as_str())
+    );
+    let pinned = storage.list_pinned_nodes(&seed.tid)?;
+    assert_eq!(
+        pinned.first().map(|n| n.id.as_str()),
+        Some(new_hex.as_str())
+    );
+    assert_eq!(
+        storage
+            .get_kv_meta(&format!("thread_context_start:{}", seed.tid))?
+            .as_deref(),
+        Some(new_hex.as_str())
+    );
+    Ok(())
+}
+
+#[test]
+fn persist_branch_fold_stale_expected_head_rolls_back() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("fold_stale_cas.sqlite"))?;
+    let seed = seed_fold_side_tables(&storage)?;
+    let old_n2_hex = seed.old_n2.to_hex();
+    let new_n2_id = seed.new_n2.id;
+
+    // Pass stale expected_head_id (old_n1 while active_head_node_id is old_n2).
+    let err = storage
+        .persist_branch_fold(
+            &seed.old_n1,
+            &seed.fold,
+            &[seed.new_n2],
+            &[(seed.old_n2, new_n2_id)],
+        )
+        .err()
+        .ok_or("expected stale head conflict")?;
+    assert_eq!(err.key, DiagnosticKey::InvalidInput);
+    assert_eq!(
+        err.detail_code.as_deref(),
+        Some(crate::STORAGE_DETAIL_HEAD_CONFLICT)
+    );
+    assert_eq!(
+        storage
+            .get_thread(&seed.tid)?
+            .and_then(|t| t.active_head_node_id)
+            .as_deref(),
+        Some(old_n2_hex.as_str())
+    );
+    assert_eq!(
+        storage
+            .get_dag_ref(&seed.tid, "main")?
+            .map(|r| r.head_node_id),
+        Some(seed.old_n2)
+    );
+    assert_eq!(
+        storage
+            .list_dag_nodes(&seed.tid, Some(NodeKind::BranchFold))?
+            .len(),
+        0
+    );
+    let atts = super::list_attachment_nodes(&storage, &seed.tid)?;
+    assert_eq!(
+        atts.iter()
+            .find(|(id, _)| id == &seed.att_id)
+            .and_then(|(_, nid)| nid.as_deref()),
+        Some(old_n2_hex.as_str())
+    );
+    let todos = storage.list_todos(&seed.tid)?;
+    let got_todo = todos
+        .iter()
+        .find(|t| t.id == seed.todo_id)
+        .ok_or("missing todo")?;
+    assert_eq!(
+        got_todo.created_at_node_id.as_deref(),
+        Some(old_n2_hex.as_str())
+    );
+    let cps = storage.list_checkpoints_metadata(&seed.tid, 10)?;
+    assert_eq!(
+        cps.first().and_then(|c| c.node_id.as_deref()),
+        Some(old_n2_hex.as_str())
+    );
+    let pinned = storage.list_pinned_nodes(&seed.tid)?;
+    assert_eq!(
+        pinned.first().map(|n| n.id.as_str()),
+        Some(old_n2_hex.as_str())
+    );
+    assert_eq!(
+        storage
+            .get_kv_meta(&format!("thread_context_start:{}", seed.tid))?
+            .as_deref(),
+        Some(old_n2_hex.as_str())
     );
     Ok(())
 }

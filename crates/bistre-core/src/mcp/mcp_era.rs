@@ -8,7 +8,6 @@ use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::ops::RangeInclusive;
 use std::sync::{Arc, LazyLock, Mutex};
-#[cfg(feature = "desktop-host")]
 use std::time::Duration;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
@@ -17,8 +16,7 @@ use tokio::sync::Mutex as AsyncMutex;
 
 use crate::mcp::{MCP_PROTOCOL_2026, McpServerConfig};
 
-/// How long the stdio probe waits for `server/discover`; silence means a legacy server.
-#[cfg(feature = "desktop-host")]
+/// How long `server/discover` waits before failing fast; on stdio, silence means a legacy server.
 pub(crate) const MCP_DISCOVER_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 /// JSON-RPC error codes the MCP spec reserves for itself (`UnsupportedProtocolVersion` = `-32022`).
 const MCP_SPEC_ERROR_CODES: RangeInclusive<i64> = -32099..=-32020;
@@ -84,7 +82,7 @@ pub(crate) fn canonicalize_tools_bounded(
         .iter()
         .take(MAX_MCP_TOOLS_PER_SERVER.saturating_mul(2))
         .filter_map(|raw| {
-            let Ok(tool) = serde_json::from_value::<WireTool>(raw.clone()) else {
+            let Ok(tool) = bistre_protocol::from_json_value::<WireTool>(raw) else {
                 return None;
             };
             let (name, description, input_schema) =
@@ -99,7 +97,7 @@ pub(crate) fn canonicalize_tools_bounded(
             })
         })
         .collect();
-    out.sort_by(cmp_mcp_tool_by_name);
+    bistre_protocol::sort_by_thin(&mut out, &mut cmp_mcp_tool_by_name);
     out.dedup_by(|a, b| a.name == b.name);
     out.truncate(MAX_MCP_TOOLS_PER_SERVER);
     out

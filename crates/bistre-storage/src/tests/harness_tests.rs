@@ -377,18 +377,21 @@ fn memory_access_scope_permits_global_project() -> TestResult {
 #[test]
 fn replay_ring_purge_drops_matching_entries() {
     let ring = crate::harness_recovery::EventReplayRing::default();
-    let mk_record = |cursor: u64, thread_id: Option<&str>| CursorEventRecord {
-        cursor,
-        thread_id: thread_id.map(str::to_owned),
-        event: EngineEvent::DiagnosticRaised {
+    let mk_record = |cursor: u64, thread_id: Option<&str>| {
+        let ev = EngineEvent::DiagnosticRaised {
             key: DiagnosticKey::RunInterrupted,
             detail_code: Some(format!("ev_{cursor}")),
-        },
-        created_at_ms: i64::try_from(cursor).unwrap_or(0),
+        };
+        CursorEventRecord::from_event(
+            cursor,
+            thread_id.map(str::to_owned),
+            &ev,
+            i64::try_from(cursor).unwrap_or(0),
+        )
     };
-    ring.push(mk_record(1, Some("thread-a")));
-    ring.push(mk_record(2, Some("thread-b")));
-    ring.push(mk_record(3, None));
+    ring.push(mk_record(1, Some("thread-a")).unwrap_or_else(|_| unreachable!()));
+    ring.push(mk_record(2, Some("thread-b")).unwrap_or_else(|_| unreachable!()));
+    ring.push(mk_record(3, None).unwrap_or_else(|_| unreachable!()));
 
     ring.purge_thread("thread-a");
     assert!(ring.read_after(0, 10).is_none());
@@ -404,18 +407,21 @@ fn replay_ring_purge_drops_matching_entries() {
 #[test]
 fn replay_ring_read_excludes_cursor_boundary() {
     let ring = crate::harness_recovery::EventReplayRing::default();
-    let mk_record = |cursor: u64| CursorEventRecord {
-        cursor,
-        thread_id: Some("thread-a".to_owned()),
-        event: EngineEvent::DiagnosticRaised {
+    let mk_record = |cursor: u64| {
+        let ev = EngineEvent::DiagnosticRaised {
             key: DiagnosticKey::RunInterrupted,
             detail_code: Some(format!("ev_{cursor}")),
-        },
-        created_at_ms: i64::try_from(cursor).unwrap_or(0),
+        };
+        CursorEventRecord::from_event(
+            cursor,
+            Some("thread-a".to_owned()),
+            &ev,
+            i64::try_from(cursor).unwrap_or(0),
+        )
     };
-    ring.push(mk_record(1));
-    ring.push(mk_record(2));
-    ring.push(mk_record(3));
+    ring.push(mk_record(1).unwrap_or_else(|_| unreachable!()));
+    ring.push(mk_record(2).unwrap_or_else(|_| unreachable!()));
+    ring.push(mk_record(3).unwrap_or_else(|_| unreachable!()));
 
     let cursors = |after: u64| {
         ring.read_after(after, 10)
@@ -501,31 +507,35 @@ fn event_log_replays_unknown_nested_enums() -> TestResult {
 
     let replayed = storage.read_engine_events_after(0, 10)?;
     assert_eq!(replayed.len(), payloads.len());
+    let decoded: Vec<EngineEvent> = replayed
+        .iter()
+        .map(|r| serde_json::from_str::<EngineEvent>(r.event.get()))
+        .collect::<Result<_, _>>()?;
     assert!(matches!(
-        replayed.first().map(|r| &r.event),
+        decoded.first(),
         Some(EngineEvent::GoalUpdated {
             status: GoalStatus::Active,
             ..
         })
     ));
     assert!(matches!(
-        replayed.get(1).map(|r| &r.event),
+        decoded.get(1),
         Some(EngineEvent::BackgroundTaskUpdated { task })
             if task.status == BackgroundTaskStatus::Failed
     ));
     assert!(matches!(
-        replayed.get(2).map(|r| &r.event),
+        decoded.get(2),
         Some(EngineEvent::ToolApprovalRequested {
             risk_tier: ToolRiskTier::Tier3Blocked,
             ..
         })
     ));
     assert!(matches!(
-        replayed.get(3).map(|r| &r.event),
+        decoded.get(3),
         Some(EngineEvent::NodeCommitted { node }) if node.role == NodeRole::Unknown
     ));
     assert!(matches!(
-        replayed.get(4).map(|r| &r.event),
+        decoded.get(4),
         Some(EngineEvent::SubagentTranscriptUpdated {
             role: NodeRole::Unknown,
             ..

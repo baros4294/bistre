@@ -298,6 +298,34 @@ void main() {
       kGpuResourceCacheNormalBytes,
       kGpuResourceCacheLowMemoryBytes,
     ]);
+
+    configureImageCacheCap(lowMemory: false, isAndroidOverride: false);
+    expect(
+      PaintingBinding.instance.imageCache.maximumSize,
+      kDesktopImageCacheMaxCount,
+    );
+    expect(
+      PaintingBinding.instance.imageCache.maximumSizeBytes,
+      kDesktopImageCacheMaxBytes,
+    );
+    configureImageCacheCap(lowMemory: false, isAndroidOverride: true);
+    expect(
+      PaintingBinding.instance.imageCache.maximumSize,
+      kAndroidImageCacheMaxCount,
+    );
+    expect(
+      PaintingBinding.instance.imageCache.maximumSizeBytes,
+      kAndroidImageCacheMaxBytes,
+    );
+    configureImageCacheCap(lowMemory: true, isAndroidOverride: true);
+    expect(
+      PaintingBinding.instance.imageCache.maximumSize,
+      kAndroidLowMemoryImageCacheMaxCount,
+    );
+    expect(
+      PaintingBinding.instance.imageCache.maximumSizeBytes,
+      kAndroidLowMemoryImageCacheMaxBytes,
+    );
   });
 
   test(
@@ -460,7 +488,7 @@ void main() {
       expect(writes.last, contains('[REDACTED]'));
       expect(shell.controller.pendingCrashReport, isNull);
 
-      shell.controller.openSettingsAt(SettingsTab.agent, sectionKey: 'mcp');
+      shell.controller.openSettingsAt(SettingsTab.agent, sectionKey: 'device');
       await tester.pumpAndSettle();
       final cu = find.text(shell.t(L10nKey.settingsAgentComputerUse));
       await scrollSettingsTo(tester, cu);

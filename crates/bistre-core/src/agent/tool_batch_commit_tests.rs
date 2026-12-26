@@ -91,6 +91,17 @@ impl BatchFixture {
     ) -> Result<super::ToolBatchOutcome, Box<dyn std::error::Error>> {
         let wake = Arc::new(Notify::new());
         let services = self.engine.stream_services(&wake)?;
+        let mut catalog = self.catalog.clone();
+        if catalog.capability_token.is_none() {
+            catalog.capability_token = Some(services.broker.mint_turn_capability(
+                &self.engine.storage,
+                &catalog,
+                &self.thread_id,
+                run_id,
+                "turn:batch".to_owned(),
+                services.now_unix_ms(),
+            )?);
+        }
         let cancel_flag = Arc::new(AtomicBool::new(false));
         let keys = KeyRing::default();
         let mut step_seq = 0_u32;
@@ -99,7 +110,7 @@ impl BatchFixture {
             &services,
             &self.engine.events_tx,
             &cancel_flag,
-            &self.catalog,
+            &catalog,
             &self.thread_id,
             run_id,
             &self.assistant_node_id,
@@ -110,6 +121,7 @@ impl BatchFixture {
                 keys: &keys,
                 model: "test-chat-model",
                 cancel_flag: &cancel_flag,
+                approval_stop_flag: &cancel_flag,
                 run_policy: policy,
                 run_stepper: None,
             },
@@ -589,6 +601,15 @@ async fn cancelled_read_only_prefetch_settles_steps_and_intents()
     ];
     let wake = Arc::new(Notify::new());
     let services = fx.engine.stream_services(&wake)?;
+    let mut catalog = fx.catalog.clone();
+    catalog.capability_token = Some(services.broker.mint_turn_capability(
+        &fx.engine.storage,
+        &catalog,
+        &fx.thread_id,
+        &fx.run_id,
+        "turn:prefetch-cancel".to_owned(),
+        services.now_unix_ms(),
+    )?);
     let cancel_flag = Arc::new(AtomicBool::new(false));
     let policy = RunApprovalPolicy::INTERACTIVE;
 
@@ -616,7 +637,7 @@ async fn cancelled_read_only_prefetch_settles_steps_and_intents()
         &services,
         &fx.engine.events_tx,
         &cancel_flag,
-        &fx.catalog,
+        &catalog,
         &fx.thread_id,
         &fx.run_id,
         &fx.assistant_node_id,
@@ -627,6 +648,7 @@ async fn cancelled_read_only_prefetch_settles_steps_and_intents()
             keys: &keys,
             model: "test-chat-model",
             cancel_flag: &cancel_flag,
+            approval_stop_flag: &cancel_flag,
             run_policy: &policy,
             run_stepper: None,
         },
@@ -650,5 +672,105 @@ async fn cancelled_read_only_prefetch_settles_steps_and_intents()
             .all(|i| i.state != ToolIntentState::Executing),
         "no tool_execution_intents may remain executing after prefetch cancellation: {intents:?}"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn tool_batch_rejects_missing_forged_expired_revoked_and_out_of_scope_capabilities()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fx = BatchFixture::open()?;
+    let wake = Arc::new(Notify::new());
+    let services = fx.engine.stream_services(&wake)?;
+    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let keys = KeyRing::default();
+    let policy = RunApprovalPolicy::INTERACTIVE;
+    let helper = HelperContext {
+        provider: &fx.provider,
+        keys: &keys,
+        model: "test-chat-model",
+        cancel_flag: &cancel_flag,
+        approval_stop_flag: &cancel_flag,
+        run_policy: &policy,
+        run_stepper: None,
+    };
+    let read_call = vec![StoredToolCall {
+        call_id: "cap_1".to_owned(),
+        name: "read".to_owned(),
+        arguments_json: json!({ "path": "file_1.txt" }).to_string(),
+        thought_signature: None,
+    }];
+    let run_once = |catalog: ActiveToolCatalog, calls: Vec<StoredToolCall>| {
+        let storage = Arc::clone(&fx.engine.storage);
+        let events_tx = fx.engine.events_tx.clone();
+        let services = services.clone();
+        let cancel_flag = Arc::clone(&cancel_flag);
+        let thread_id = fx.thread_id.clone();
+        let run_id = fx.run_id.clone();
+        let assistant_node_id = fx.assistant_node_id.clone();
+        let helper = &helper;
+        let policy_ref = &policy;
+        async move {
+            let mut step_seq = 0_u32;
+            execute_tool_batch(
+                &storage,
+                &services,
+                &events_tx,
+                &cancel_flag,
+                &catalog,
+                &thread_id,
+                &run_id,
+                &assistant_node_id,
+                &mut step_seq,
+                &calls,
+                helper,
+                policy_ref,
+                None,
+            )
+            .await
+        }
+    };
+
+    // 1. Missing token fails closed.
+    let mut missing = fx.catalog.clone();
+    missing.capability_token = None;
+    assert!(!run_once(missing, read_call.clone()).await.any_succeeded);
+
+    // 2. Forged token from a different authority fails closed.
+    let valid_token = services.broker.mint_turn_capability(
+        &fx.engine.storage,
+        &fx.catalog,
+        &fx.thread_id,
+        &fx.run_id,
+        "turn:valid".to_owned(),
+        services.now_unix_ms(),
+    )?;
+    let foreign = bistre_protocol::CapabilityAuthority::new([0x5A_u8; 32]);
+    let forged_token = foreign.mint(valid_token.claims().clone())?;
+    let mut forged = fx.catalog.clone();
+    forged.capability_token = Some(forged_token);
+    assert!(!run_once(forged, read_call.clone()).await.any_succeeded);
+
+    // 3. Expired token fails closed.
+    let mut expired_claims = valid_token.claims().clone();
+    expired_claims.issued_at_ms = 1_000;
+    expired_claims.expires_at_ms = 2_000;
+    let mut expired = fx.catalog.clone();
+    expired.capability_token = Some(services.broker.authority().mint(expired_claims)?);
+    assert!(!run_once(expired, read_call.clone()).await.any_succeeded);
+
+    // 4. Out-of-scope workspace path fails closed even with a valid token.
+    let mut valid_cat = fx.catalog.clone();
+    valid_cat.capability_token = Some(valid_token);
+    let escape_call = vec![StoredToolCall {
+        call_id: "cap_escape".to_owned(),
+        name: "read".to_owned(),
+        arguments_json: json!({ "path": "../escape.txt" }).to_string(),
+        thought_signature: None,
+    }];
+    assert!(!run_once(valid_cat.clone(), escape_call).await.any_succeeded);
+
+    // 5. Revoking broker policy revision invalidates previously minted tokens.
+    services.broker.invalidate();
+    assert!(!run_once(valid_cat, read_call).await.any_succeeded);
     Ok(())
 }

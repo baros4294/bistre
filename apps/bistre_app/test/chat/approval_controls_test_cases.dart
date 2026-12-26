@@ -330,6 +330,92 @@ void registerApprovalControlsTests() {
   );
 
   testWidgets(
+    'Ctrl/Cmd+Enter and Ctrl/Cmd+Shift+Enter submit steering comments while plain Enter keeps editing',
+    (t) async {
+      final cases =
+          <(LogicalKeyboardKey, bool, String, String, double, String)>[
+            (
+              LogicalKeyboardKey.controlLeft,
+              false,
+              'approve_once',
+              'en',
+              1.0,
+              'light',
+            ),
+            (
+              LogicalKeyboardKey.metaLeft,
+              false,
+              'approve_once',
+              'en',
+              2.0,
+              'light',
+            ),
+            (
+              LogicalKeyboardKey.controlLeft,
+              true,
+              'approve_for_thread',
+              'ar',
+              2.0,
+              'dark',
+            ),
+            (
+              LogicalKeyboardKey.metaLeft,
+              true,
+              'approve_for_thread',
+              'en',
+              1.0,
+              'dark',
+            ),
+          ];
+      for (final (mod, shift, wantDecision, locale, scale, theme) in cases) {
+        await withShell(t, locale: locale, scale: scale, (s) async {
+          if (theme == 'dark') {
+            await s.controller.applySettingMutation(
+              const EngineSettingMutation.textValue('theme', 'dark'),
+              quiet: true,
+            );
+            await pumpFrames(t, 4);
+          }
+          final tid = await emitShell(s, prefix: 'cargo test');
+          await t.tap(buttonByLabel(s.t(L10nKey.toolComment)));
+          await pumpFrames(t, 4);
+          final input = find.byWidgetPredicate(
+            (w) =>
+                w is QuillInput &&
+                w.placeholder == s.t(L10nKey.toolFeedbackPlaceholder),
+          );
+          final editable = t.widget<EditableText>(
+            find.descendant(of: input, matching: find.byType(EditableText)),
+          );
+          expect(editable.focusNode.hasFocus, isTrue);
+
+          await t.enterText(input, '  Run unit tests only  ');
+          await pumpFrames(t, 4);
+          await t.sendKeyEvent(LogicalKeyboardKey.enter);
+          await pumpFrames(t, 4);
+          expect(s.gateway.callsTo('respondToolApproval'), isEmpty);
+
+          await t.sendKeyDownEvent(mod);
+          if (shift) await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+          await t.sendKeyEvent(LogicalKeyboardKey.enter);
+          if (shift) await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+          await t.sendKeyUpEvent(mod);
+          await pumpFrames(t, 4);
+          expect(s.gateway.callsTo('respondToolApproval').single.args, {
+            'threadId': tid,
+            'runId': 'run-9',
+            'callId': 'call_shell_1',
+            'decision': wantDecision,
+            'feedback': 'Run unit tests only',
+            'saveAllowlist': false,
+          });
+          expect(t.takeException(), isNull);
+        });
+      }
+    },
+  );
+
+  testWidgets(
     'ShellPrefixAllowlistCard lists, removes, and clears saved prefixes',
     (t) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true)

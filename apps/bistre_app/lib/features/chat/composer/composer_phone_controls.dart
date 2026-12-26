@@ -20,13 +20,28 @@ Widget bistreComposerSheet(
   Key? key,
   required bool focused,
   required Widget child,
-}) => bistrePanel(
-  theme.bgElevated,
+}) => EaseDecoration(
   key: key,
-  radius: BistreRadius.sheet,
-  border: focused ? theme.accentBrass : theme.borderControl,
-  borderWidth: focused ? 1.5 : 1,
-  boxShadow: theme.floatingShadow,
+  decoration: BoxDecoration(
+    color: theme.bgElevated,
+    borderRadius: BistreRadius.sheet,
+    border: Border.all(
+      color: focused ? theme.accentBrass : theme.borderControl,
+      width: focused ? (theme.reducedEffects ? 2.0 : 1.5) : 1.0,
+    ),
+    boxShadow: focused && !theme.reducedEffects
+        ? <BoxShadow>[
+            ...theme.floatingShadow,
+            BoxShadow(
+              color: theme.accentBrass.withValues(
+                alpha: theme.isDark ? 0.16 : 0.11,
+              ),
+              blurRadius: 14,
+              offset: const Offset(0, 2),
+            ),
+          ]
+        : theme.floatingShadow,
+  ),
   child: child,
 );
 
@@ -370,43 +385,48 @@ Widget buildComposerSendActions(
       l10n = BistreLocalizations.of(context),
       streaming = ctrl.isStreaming,
       dictating = ctrl.dictatingActive;
-  return bistreRow([
-    if (streaming && hasText)
-      EngravedButton(
-        label: l10n.t(L10nKey.composerSteerNowAction),
-        compact: true,
-        onPressed: onSteerNow,
-      ),
-    if (streaming)
-      ComposerCircleAction(
-        key: const ValueKey('composer_stop_phone'),
-        icon: BistreUiIcon.stop,
-        danger: true,
-        iconSize: 13,
-        semanticsLabel: l10n.t(L10nKey.chatActionStop),
-        onPressed: () => unawaited(ctrl.cancelStreaming()),
-      ),
-    if (hasText || (!streaming && !BistreDesktopHost.canDictateOrCaptureMic))
-      ComposerCircleAction(
-        key: ValueKey(
-          streaming ? 'composer_queue_phone' : 'composer_send_phone',
+  return bistreWrap(
+    [
+      if (streaming && hasText)
+        EngravedButton(
+          label: l10n.t(L10nKey.composerSteerNowAction),
+          compact: true,
+          onPressed: onSteerNow,
         ),
-        icon: streaming ? BistreUiIcon.queue : BistreUiIcon.send,
-        primary: hasText,
-        semanticsLabel: l10n.t(
-          streaming ? L10nKey.composerQueueAction : L10nKey.shellComposerSend,
+      if (streaming)
+        ComposerCircleAction(
+          key: const ValueKey('composer_stop_phone'),
+          icon: BistreUiIcon.stop,
+          danger: true,
+          iconSize: 13,
+          semanticsLabel: l10n.t(L10nKey.chatActionStop),
+          onPressed: () => unawaited(ctrl.cancelStreaming()),
         ),
-        onPressed: hasText ? onSend : null,
-      )
-    else if (!streaming)
-      BistreIconButton(
-        icon: BistreUiIcon.mic,
-        size: 16,
-        dimension: 36,
-        active: dictating,
-        color: dictating ? theme.accentWax : theme.inkSecondary,
-        semanticsLabel: l10n.t(L10nKey.composerVoiceDictate),
-        onPressed: onDictate,
-      ),
-  ], spacing: 6);
+      if (hasText || (!streaming && !BistreDesktopHost.canDictateOrCaptureMic))
+        ComposerCircleAction(
+          key: ValueKey(
+            streaming ? 'composer_queue_phone' : 'composer_send_phone',
+          ),
+          icon: streaming ? BistreUiIcon.queue : BistreUiIcon.send,
+          primary: hasText,
+          semanticsLabel: l10n.t(
+            streaming ? L10nKey.composerQueueAction : L10nKey.shellComposerSend,
+          ),
+          onPressed: hasText ? onSend : null,
+        )
+      else if (!streaming)
+        BistreIconButton(
+          icon: BistreUiIcon.mic,
+          size: 16,
+          dimension: 36,
+          active: dictating,
+          color: dictating ? theme.accentWax : theme.inkSecondary,
+          semanticsLabel: l10n.t(L10nKey.composerVoiceDictate),
+          onPressed: onDictate,
+        ),
+    ],
+    spacing: 6,
+    alignment: WrapAlignment.end,
+    center: true,
+  );
 }

@@ -3,11 +3,9 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
 
 use bistre_protocol::{
     DiagnosticKey, NodeRole, RewindFileAction, RewindMode, RewindTarget, ThreadMode,
-    lock_or_recover,
 };
 use bistre_storage::StorageHandle;
 use bistre_storage::failpoints::{FailAction, FailpointScope};
@@ -269,8 +267,11 @@ async fn engine_execute_rewind_blocks_active_run_invalidates_ledger_and_honors_m
         .read_ledger
         .record(&thread.id, "f.txt", &crate::tools::bytes_blake3(b"after\n"));
 
-    lock_or_recover(&engine.cancellations, "cancellations")
-        .insert(thread.id.clone(), Arc::new(AtomicBool::new(false)));
+    let (_cancel_flag, done_tx) = engine.run_registry.register(
+        &thread.id,
+        "rewind-test-run".to_owned(),
+        Arc::new(tokio::sync::Notify::new()),
+    );
     let ws_str = ws.to_string_lossy().into_owned();
     let target = RewindTarget::Turn { node_id: u1_id };
     let preview = engine
@@ -292,7 +293,9 @@ async fn engine_execute_rewind_blocks_active_run_invalidates_ledger_and_honors_m
         blocked.err().map(|e| e.key),
         Some(DiagnosticKey::RuntimeAlreadyRunning)
     );
-    lock_or_recover(&engine.cancellations, "cancellations").remove(&thread.id);
+    engine
+        .run_registry
+        .complete_and_remove(&thread.id, "rewind-test-run", &done_tx);
 
     let code_only = exec(RewindMode::CodeOnly).await?;
     assert_eq!(code_only.restored_files, vec!["f.txt".to_owned()]);

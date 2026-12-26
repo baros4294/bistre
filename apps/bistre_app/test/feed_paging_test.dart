@@ -122,11 +122,11 @@ void main() {
     await ctrl.selectThread(tid);
     await pumpEventQueue();
 
-    final initCalls = gw.callsTo('getThreadRenderProjection');
-    expect(initCalls, isNotEmpty);
-    final initReq = initCalls.last.arg(0)! as EngineRenderProjectionRequest;
-    expect(initReq.beforeNodeId, isNull);
-    expect(initReq.limit, kFeedPage);
+    expect(gw.callsTo('getThreadRenderProjection'), isEmpty);
+    final initSnapReq =
+        gw.callsTo('loadThreadSnapshot').last.arg(0)!
+            as EngineThreadSnapshotRequest;
+    expect(initSnapReq.nodeWindowLimit, kFeedPage);
     expect(ctrl.renderProjection.rows, hasLength(kFeedPage));
     expect(ctrl.renderProjection.hasEarlier, isTrue);
     final firstOldest = ctrl.renderProjection.oldestNodeId;
@@ -608,9 +608,7 @@ void main() {
         size: const Size(1000, 1200),
         settle: true,
       );
-      await tester.tap(
-        find.text(l10n.t(L10nKey.settingsSubtabAgentMcpRuntime)),
-      );
+      await tester.tap(find.text(l10n.t(L10nKey.settingsSubtabAgentMcp)));
       await tester.pumpAndSettle();
       final mcp = ink(l10n.t(L10nKey.settingsAgentMcpTitle));
       await tester.ensureVisible(mcp);

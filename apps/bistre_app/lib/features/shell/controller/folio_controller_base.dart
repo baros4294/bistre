@@ -187,13 +187,23 @@ abstract class FolioControllerBase extends ChangeNotifier {
     notify(StoreMask.session);
   }
 
-  /// Whether async work bound to `(threadId, threadGen, branchGen)` may still mutate
+  /// Current monotonic thread transition epoch.
+  int get threadEpoch => threadStore.transitions.epoch;
+
+  /// Current thread and branch state token for guarding async branch mutations.
+  BranchStateToken get branchToken => threadStore.transitions.branchToken;
+
+  /// Whether [epoch] still matches the current transition epoch and the
+  /// controller is not disposed.
+  bool isCurrentEpoch(int epoch) =>
+      !session.disposed && threadStore.transitions.isCurrentEpoch(epoch);
+
+  /// Whether async work bound to `(threadId, token)` may still mutate
   /// the open thread's DAG/branch state.
-  bool isSameBranchState(String threadId, int threadGen, int branchGen) =>
+  bool isSameBranchState(String threadId, BranchStateToken token) =>
       !session.disposed &&
       threadStore.activeThread?.id == threadId &&
-      threadStore.threadGeneration == threadGen &&
-      threadStore.branchGeneration == branchGen;
+      threadStore.transitions.isCurrentBranch(token);
 
   /// Returns the subset of [candidateIds] with an active/starting run, active
   /// agent run, or running background task.
@@ -269,7 +279,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
   bool get isStreaming =>
       activeThread != null && isThreadStreaming(activeThread!.id);
 
-  bool get isSwitchingThread => threadStore.switchingToThreadId != null;
+  bool get isSwitchingThread => threadStore.transitions.isSwitching;
 
   List<EngineNode> get visibleBranchNodes => threadStore.visibleBranchNodes;
 
@@ -333,7 +343,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
     bool deferExtras = false,
     EngineBootSnapshot? snapshot,
   });
-  void flushDeferredThreadExtras(String threadId, int generation);
   void handleEngineEvent(BistreEvent event);
   bool isStillOn(String threadId, int generation);
   Future<void> refreshRunsAndPower();
@@ -351,7 +360,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
         const <EngineResolvedContextItem>[],
   });
   Future<void> reloadSteering(String tid, {L10nKey? toast});
-  Future<void> markThreadViewed(String threadId);
+  Future<void> markThreadViewed(String threadId, {int? historyRev});
   Future<void> restoreUnreadDone();
   Future<void> restorePendingApprovals();
   Future<void> reconcileLiveRuns();
@@ -449,7 +458,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
   void recordUiLog(String level, String category, String message);
   void insertDraftText(String text);
   void focusBranchNode(String targetNodeId);
-  void closeSessionTree();
   void recordToolActivity(ToolActivityEntry entry);
   Future<int> refreshChatFiles({bool notifyOnComplete = true, int? generation});
   Future<void> refreshCheckpoints();

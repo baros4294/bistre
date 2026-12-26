@@ -14,12 +14,42 @@
 use core::fmt;
 use serde::{Deserialize, Serialize};
 
+pub mod action_stream;
+pub use action_stream::{
+    ACTION_STREAM_SCHEMA_VERSION, ActionItemInput, ActionQueryRequest, ActionSourceKind,
+    ActionStreamItem, ActionStreamProjection, ActionTriggerKind, ActionTriggerRoute,
+    DEFAULT_ACTION_STREAM_LIMIT, MAX_ACTION_STREAM_LIMIT, parse_action_trigger,
+    query_action_stream,
+};
 pub mod atomic_io;
 pub use atomic_io::{
     TempDirGuard, TempFileGuard, atomic_write_bytes, atomic_write_bytes_private,
     ensure_private_dir, is_transient_sharing_error, open_private_new_file,
     rename_with_sharing_retry_sync, restrict_file_permissions, sync_file, sync_parent_dir,
     unique_sibling_tmp,
+};
+pub mod binary_ipc;
+pub use binary_ipc::{
+    BinaryIpcFrame, BinaryRpcPayload, FrameKind, IDLE_SCRATCH_SHRINK_BYTES,
+    MAX_RETAINED_SCRATCH_BYTES, RawDaemonEventFrame, decode_node_records, decode_thread_summaries,
+    decode_tree_outline, encode_node_records, encode_rpc_request_parts, encode_thread_summaries,
+    encode_tree_outline, reset_scratch_after_frame, shrink_scratch_if_idle,
+};
+pub mod branch_compare;
+pub use branch_compare::{
+    BRANCH_COMPARE_SCHEMA_VERSION, BranchCompareFrame, BranchCompareRequest, BranchSiblingInput,
+    BranchSiblingSummary, project_branch_compare,
+};
+pub mod streaming_ring;
+pub use streaming_ring::{
+    DEFAULT_STREAM_RING_BYTES, DEFAULT_STREAM_RING_SLOTS, MAX_COALESCED_CHUNK_BYTES,
+    RingPushOutcome, StreamingEventRing,
+};
+pub mod capability;
+pub use capability::{
+    CapabilityAuthority, CapabilityClaims, CapabilityError, CapabilityNarrowRequest,
+    CapabilityToken, DEFAULT_TURN_CAPABILITY_TTL_MS, NetworkHostScope, SpendBudgetNarrow,
+    ToolScope, VerifiedCapability,
 };
 pub mod civil_date;
 pub mod context_resolve;
@@ -31,6 +61,19 @@ pub mod dag;
 pub use dag::{
     DagNode, DagRef, FoldBranchRequest, FoldBudget, FoldOutcome, FoldPlan, InMemoryDag, NodeId,
     NodeKind, NodePayload, PlanScope,
+};
+pub mod display_frame;
+pub use display_frame::{
+    CalloutKind, DISPLAY_FRAME_SCHEMA_VERSION, DiffDisplayFrame, DiffLine, DiffLineKind,
+    DiffSummary, DisplayBlock, DisplayBlockKind, DisplayFrame, DisplayFrameDelta, DisplayFrameOp,
+    DisplayListItem, DisplayRun, DisplayRunKind, DisplayTableCell, RUN_STYLE_BOLD,
+    RUN_STYLE_ITALIC, RUN_STYLE_STRIKE, SplitDiffRow, TextDir, TimelineDeltaOp, TimelineFrameDelta,
+    detect_text_dir, diff_render_rows, project_diff_frame, project_diff_summary,
+};
+#[cfg(feature = "markdown")]
+pub use display_frame::{
+    StreamFrameProjector, diff_display_frames, project_markdown_display_frame,
+    project_markdown_plain_text,
 };
 pub mod markdown_ast;
 #[cfg(feature = "markdown")]
@@ -80,14 +123,33 @@ pub use prompts::{PromptLibraryCommand, PromptLibraryResult, PromptScope, Prompt
 mod queries;
 mod records;
 pub mod render_row;
+pub mod replay;
 mod rewind;
 mod rpc_meta;
 pub mod run_machine;
 pub use run_machine::{replay_types, stream_stitch};
+pub mod hybrid_search;
+pub use hybrid_search::{
+    DagBranchRelation, HybridCandidate, HybridScoreBreakdown, HybridSearchHit, HybridSourceKind,
+    MemoryScopeKind, RECENCY_HALF_LIFE_DAYS, ToolOutcomeSignal, WEIGHT_ANCESTRY, WEIGHT_BM25,
+    WEIGHT_PINNED, WEIGHT_RECENCY, WEIGHT_TOOL_OUTCOME, classify_tool_outcome, normalize_fts5_bm25,
+    rank_hybrid_candidates, recency_decay, scan_lexical_relevance, score_hybrid_candidate,
+};
 mod search_filter;
 pub mod semver;
 mod settings;
 pub mod settings_ui;
+pub mod speculative_edit;
+pub use speculative_edit::{
+    CapturedSnapshot, DEFAULT_VERIFY_TIMEOUT_SECS, MAX_SPECULATIVE_OPERATIONS,
+    MAX_SPECULATIVE_VERIFICATION_CHECKS, MAX_VERIFICATION_OUTPUT_BYTES, MAX_VERIFY_TIMEOUT_SECS,
+    PreEditFileState, RollbackAction, RollbackPlan, RollbackReport, RollbackStep, RollbackTrigger,
+    SPECULATIVE_ABSENT_DIGEST, SpeculativeBatchMachine, SpeculativeEditOutcome,
+    SpeculativeEditPhase, SpeculativeEditRequest, SpeculativeFileOp, VerificationCheckResult,
+    VerificationCheckStatus, VerificationCommand, bound_verification_output,
+    classify_verification_outcome, format_rollback_confirmation, format_speculative_summary,
+    validate_speculative_request,
+};
 pub mod spend;
 pub mod stage_handoff;
 pub mod storage_dto;
@@ -98,14 +160,18 @@ pub use storage_errors::{
 };
 mod subagent;
 mod sync;
+pub mod thin_serde;
+pub mod thin_sort;
+pub use thin_serde::from_json_value;
+pub use thin_sort::{sort_by_thin, sort_stable_by_thin};
 mod text_utils;
 pub mod token_count_wire;
 pub mod token_estimate;
 pub use queries::{
     AttachmentRef, BootSnapshot, CheckpointMetadata, CheckpointStats, LiveAttachmentRefs,
     LiveStorageRefSnapshot, MAX_NODE_ROLE_LOOKUP_IDS, ProjectedNodeMeta, SteeringLane,
-    SteeringMessage, StorageHealth, ThreadNodeSummary, TreeOutlineNode, UI_HIDDEN_META_KEYS,
-    UnreadDoneEntry, project_node_meta_single_pass, ui_node_meta,
+    SteeringMessage, StorageHealth, ThreadNodeSummary, ThreadSnapshotRequest, TreeOutlineNode,
+    UI_HIDDEN_META_KEYS, UnreadDoneEntry, project_node_meta_single_pass, ui_node_meta,
 };
 pub use records::{
     AssistantPatch, AssistantRecord, AttachmentInput, CronJobRecord, DraftRecord,
@@ -119,7 +185,8 @@ pub use render_row::{
     RenderBranchFoldPayload, RenderBranchPager, RenderPlanApprovalPayload, RenderProjection,
     RenderProjectionInput, RenderProjectionRequest, RenderRow, RenderRowAction, RenderRowBadge,
     RenderRowKind, RenderRowRole, RenderRowStyle, RenderStepKind, RenderTimelineStep, RenderTone,
-    RenderTurnPayload, RenderTurnUsage, project_thread_render_rows,
+    RenderTurnPayload, RenderTurnUsage, UnfoldBranchRequest, UnfoldBranchResponse,
+    project_thread_render_rows,
 };
 pub use rewind::{
     RewindExecutionResult, RewindFileAction, RewindFilePreview, RewindMode, RewindPreview,

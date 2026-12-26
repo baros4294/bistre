@@ -86,6 +86,7 @@ impl DurableRun<'_> {
             model_max_output: self.model_rates.as_ref().and_then(|r| r.max_output_tokens),
             cached_caps,
             flatten_tool_history: step.tools_wire.is_empty() && step.chain.is_none(),
+            replay_recorder: self.services.replay_recorder.clone(),
             ..providers::StreamRequestOptions::default()
         }
     }
@@ -315,10 +316,14 @@ impl DurableRun<'_> {
             match crate::turn_context::force_fold_active_branch(
                 self.storage,
                 self.thread_id,
-                &mut self.current_parent_id,
+                &self.current_parent_id,
                 self.services.now_unix_ms(),
             ) {
-                Ok(Some(_)) => {
+                Ok(Some(committed_head)) => {
+                    committed_head
+                        .to_hex()
+                        .as_str()
+                        .clone_into(&mut self.current_parent_id);
                     self.disable_chain_next_step = true;
                     self.accumulated_res = None;
                     self.reset_turn_wal();

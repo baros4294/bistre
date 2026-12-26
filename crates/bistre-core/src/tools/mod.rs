@@ -1,5 +1,6 @@
 pub(crate) mod assistant_tools;
 pub(crate) mod computer_use;
+pub(crate) mod diff;
 mod dispatch;
 pub(crate) mod engine_ops;
 pub(crate) mod fs_tools;
@@ -10,6 +11,7 @@ pub mod rules;
 pub mod secret_paths;
 pub(crate) mod shell_progress;
 pub mod skills;
+pub(crate) mod speculative_edit;
 pub(crate) mod todo_tools;
 pub(crate) mod tool_call_ids;
 pub(crate) mod tool_spill;

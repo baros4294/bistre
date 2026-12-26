@@ -15,7 +15,6 @@ use crate::tools::walker::{WalkLimits, walk_workspace_files_with_limits};
 use bistre_crypto::fs_confinement::normalize_windows_verbatim;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ToolRiskTier};
 use bistre_storage::StorageHandle;
-use imara_diff::{Algorithm, BasicLineDiffPrinter, Diff, InternedInput, UnifiedDiffConfig};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -214,6 +213,12 @@ pub fn classify_tool_risk(tool_name: &str, args: &Value) -> ToolRiskTier {
             }
             ToolRiskTier::Tier2ExternalSideEffect
         }
+        "speculative_edit" => {
+            if crate::tools::speculative_edit::has_forbidden_speculative_args(args) {
+                return ToolRiskTier::Tier3Blocked;
+            }
+            ToolRiskTier::Tier2ExternalSideEffect
+        }
         // Includes web_fetch, web_search, spawn_subagent, mcp_*, and unknown tools.
         _ => ToolRiskTier::Tier2ExternalSideEffect,
     }
@@ -223,7 +228,14 @@ pub fn classify_tool_risk(tool_name: &str, args: &Value) -> ToolRiskTier {
 pub(crate) fn works_in_workspace(tool_name: &str) -> bool {
     matches!(
         tool_name,
-        "edit" | "write" | "fs_write" | "fs_multi_edit" | "fs_move" | "fs_delete" | "shell"
+        "edit"
+            | "write"
+            | "fs_write"
+            | "fs_multi_edit"
+            | "fs_move"
+            | "fs_delete"
+            | "shell"
+            | "speculative_edit"
     )
 }
 
@@ -268,7 +280,7 @@ pub(crate) fn builtin_tool_schemas(include_write_tools: bool) -> Vec<Value> {
     }
 
     tools.extend(crate::fs_tools::schemas(include_write_tools));
-    tools.sort_by(|a, b| {
+    bistre_protocol::sort_by_thin(&mut tools, &mut |a, b| {
         let an = a.get("name").and_then(Value::as_str).unwrap_or("");
         let bn = b.get("name").and_then(Value::as_str).unwrap_or("");
         an.cmp(bn)
@@ -834,15 +846,8 @@ pub fn tool_glob(workspace_root: &Path, pattern: &str) -> BistreResult<ToolExecu
     Ok(ToolExecutionOutput::readonly("glob", summary, wrapped).with_duration(started))
 }
 
-/// Computes a pure-Rust unified diff via `imara-diff 0.2`.
-pub(crate) fn compute_unified_diff(before: &str, after: &str) -> String {
-    let input = InternedInput::new(before, after);
-    let mut diff = Diff::compute(Algorithm::Histogram, &input);
-    diff.postprocess_lines(&input);
-    let printer = BasicLineDiffPrinter(&input.interner);
-    diff.unified_diff(&printer, UnifiedDiffConfig::default(), &input)
-        .to_string()
-}
+/// Computes a pure-Rust unified diff with 3 lines of context.
+pub(crate) use crate::tools::diff::compute_unified_diff;
 
 pub(crate) use crate::shell_progress::tool_shell_with_progress;
 

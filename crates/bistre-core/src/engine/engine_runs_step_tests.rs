@@ -436,7 +436,23 @@ async fn auto_branch_fold_projects_renders_unfolds() -> Result<(), Box<dyn std::
         harness
             .storage
             .get_dag_ref(&harness.thread_id, "folded")?
-            .is_some()
+            .is_none()
+    );
+    assert_eq!(
+        harness
+            .storage
+            .get_dag_ref(&harness.thread_id, "main")?
+            .map(|r| r.head_node_id.to_hex().as_str().to_owned())
+            .as_deref(),
+        Some(run.current_parent_id.as_str())
+    );
+    assert_eq!(
+        harness
+            .storage
+            .get_thread(&harness.thread_id)?
+            .and_then(|t| t.active_head_node_id)
+            .as_deref(),
+        Some(run.current_parent_id.as_str())
     );
 
     let a_next = harness.storage.append_node(
@@ -534,7 +550,8 @@ async fn folded_thread_paginated_keeps_banner_only() -> Result<(), Box<dyn std::
         },
         10,
     )?;
-    storage.persist_branch_fold(&sib_fold, &[], &[], Some("sibling"))?;
+    storage.put_dag_node(sib_fold.clone())?;
+    storage.set_dag_ref(thread.id.clone(), "sibling".to_owned(), sib_fold.id)?;
 
     // Active branch fold followed by >80 nodes so default limit (80) has_earlier == true.
     let active_fold = DagNode::new(
@@ -548,7 +565,7 @@ async fn folded_thread_paginated_keeps_banner_only() -> Result<(), Box<dyn std::
         20,
     )?;
     let mut parent = storage
-        .persist_branch_fold(&active_fold, &[], &[], Some("folded"))?
+        .persist_branch_fold(&root_id, &active_fold, &[], &[])?
         .to_hex()
         .as_str()
         .to_owned();
@@ -669,5 +686,160 @@ async fn reserve_step_budget_enforces_thread_cap_priority_multiplier_and_code_fe
         harness.storage.sum_wallet_spend_since_micros(0)?,
         MoneyMicros::ZERO
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn ensure_turn_snapshot_rebuilds_base_catalog_after_policy_invalidation()
+-> Result<(), Box<dyn std::error::Error>> {
+    let harness = StepTestHarness::new(2, 0)?;
+    harness.storage.save_settings(AppSettings {
+        trust_preset: TrustPreset::GuidedCraft,
+        wallet_daily_ceiling_micros: None,
+        ..AppSettings::default()
+    })?;
+    let mut run = harness.durable_run();
+    let run_id = run.run_id.to_owned();
+
+    let first = match run.prepare_step().await {
+        StepPrep::Ready(step) => step,
+        StepPrep::Cancelled => return Err("unexpected cancelled first step".into()),
+        StepPrep::Fatal(err, _) => return Err(format!("unexpected fatal first step: {err}").into()),
+    };
+    let read_args = json!({ "path": "AGENTS.md" });
+    assert!(
+        harness
+            .services
+            .broker
+            .verify_tool_capability(
+                &first.tool_catalog,
+                &harness.thread_id,
+                &run_id,
+                "read",
+                bistre_protocol::ToolRiskTier::Tier0ReadOnly,
+                &read_args,
+                harness.services.now_unix_ms(),
+            )
+            .is_ok()
+    );
+
+    // Mid-run policy change: turn read off and invalidate broker (same ThreadMode::Act).
+    harness.storage.set_kv_meta(
+        "agent.tool_permissions".to_owned(),
+        r#"{"read":"off"}"#.to_owned(),
+    )?;
+    harness.services.broker.invalidate();
+
+    let second = match run.prepare_step().await {
+        StepPrep::Ready(step) => step,
+        StepPrep::Cancelled => return Err("unexpected cancelled second step".into()),
+        StepPrep::Fatal(err, _) => {
+            return Err(format!("unexpected fatal second step: {err}").into());
+        }
+    };
+    let revoked_err = harness
+        .services
+        .broker
+        .verify_tool_capability(
+            &second.tool_catalog,
+            &harness.thread_id,
+            &run_id,
+            "read",
+            bistre_protocol::ToolRiskTier::Tier0ReadOnly,
+            &read_args,
+            harness.services.now_unix_ms(),
+        )
+        .err()
+        .ok_or("expected revoked read permission to be rejected on next step")?;
+    assert_eq!(
+        revoked_err.key,
+        bistre_protocol::DiagnosticKey::ToolTierBlocked
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn update_thread_mode_change_revokes_inflight_act_tokens()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let engine = InProcessEngine::open(dir.path(), None)?;
+    let ws = dir.path().join("ws");
+    std::fs::create_dir_all(&ws)?;
+    engine
+        .set_kv_meta(
+            "agent.workspace_root".to_owned(),
+            ws.to_string_lossy().into_owned(),
+        )
+        .await?;
+    engine
+        .save_settings(AppSettings {
+            trust_preset: TrustPreset::GuidedCraft,
+            ..AppSettings::default()
+        })
+        .await?;
+    let thread = engine
+        .create_thread(None, "mode-revoke".to_owned(), ThreadMode::Act, None, None)
+        .await?;
+
+    let wake = Arc::new(tokio::sync::Notify::new());
+    let services = engine.stream_services(&wake)?;
+    let mut catalog = crate::agent_tools::resolve_active_tool_catalog(
+        &engine.storage,
+        Some(&thread.id),
+        ThreadMode::Act,
+    )?;
+    let now_ms = services.now_unix_ms();
+    catalog.capability_token = Some(services.broker.mint_turn_capability(
+        &engine.storage,
+        &catalog,
+        &thread.id,
+        "run-mode",
+        "turn:act:1".to_owned(),
+        now_ms,
+    )?);
+    let write_args = json!({ "path": "a.txt", "content": "hi" });
+    assert!(
+        services
+            .broker
+            .verify_tool_capability(
+                &catalog,
+                &thread.id,
+                "run-mode",
+                "write",
+                bistre_protocol::ToolRiskTier::Tier1ReversibleEdit,
+                &write_args,
+                now_ms,
+            )
+            .is_ok()
+    );
+
+    engine
+        .update_thread(
+            thread.id.clone(),
+            ThreadPatch {
+                mode: Some(ThreadMode::Plan),
+                ..ThreadPatch::default()
+            },
+        )
+        .await?;
+
+    let err = services
+        .broker
+        .verify_tool_capability(
+            &catalog,
+            &thread.id,
+            "run-mode",
+            "write",
+            bistre_protocol::ToolRiskTier::Tier1ReversibleEdit,
+            &write_args,
+            now_ms + 100,
+        )
+        .err()
+        .ok_or("expected in-flight Act token to be revoked after switching to Plan")?;
+    assert_eq!(
+        err.key,
+        bistre_protocol::DiagnosticKey::ToolApprovalRequired
+    );
+    assert_eq!(err.detail_code.as_deref(), Some("capability_revoked"));
     Ok(())
 }

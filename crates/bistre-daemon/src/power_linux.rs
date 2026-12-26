@@ -57,8 +57,13 @@ pub(crate) fn spawn_linux_sleep_watcher(
     tokio::spawn(async move {
         let setup = async {
             let conn = zbus::Connection::system().await?;
-            let proxy =
-                zbus::Proxy::new(&conn, LOGIND_DEST, LOGIND_PATH, LOGIND_MANAGER_IFACE).await?;
+            let proxy: zbus::Proxy<'_> = zbus::proxy::Builder::new(&conn)
+                .destination(LOGIND_DEST)?
+                .path(LOGIND_PATH)?
+                .interface(LOGIND_MANAGER_IFACE)?
+                .cache_properties(zbus::proxy::CacheProperties::No)
+                .build()
+                .await?;
             proxy.receive_signal("PrepareForSleep").await
         };
         let Some(Ok(mut stream)) = crate::race_stop(&mut stop, setup).await else {
@@ -171,10 +176,16 @@ impl PowerGuardBackend for LinuxPowerGuard {
 async fn acquire_logind_inhibitor_async(reason: &str) -> BistreResult<OwnedFd> {
     let call = async {
         let conn = zbus::Connection::system().await?;
-        let proxy = zbus::Proxy::new(&conn, LOGIND_DEST, LOGIND_PATH, LOGIND_MANAGER_IFACE).await?;
-        proxy
-            .call::<_, _, OwnedFd>("Inhibit", &("sleep:idle", "Bistre", reason, "block"))
-            .await
+        let reply = conn
+            .call_method(
+                Some(LOGIND_DEST),
+                LOGIND_PATH,
+                Some(LOGIND_MANAGER_IFACE),
+                "Inhibit",
+                &("sleep:idle", "Bistre", reason, "block"),
+            )
+            .await?;
+        reply.body().deserialize::<OwnedFd>()
     };
     if let Ok(Ok(fd)) = tokio::time::timeout(LOGIND_INHIBIT_TIMEOUT, call).await {
         return Ok(fd);

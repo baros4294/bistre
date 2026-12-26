@@ -22,6 +22,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'chat_fixtures.dart' show makeAgentRun, makeTestProvider, wireAgentRuns;
 import 'fake_context.dart';
 import 'shell_harness.dart';
+import 'stub_defaults.dart' show buildStubThreadSnapshot;
 import 'test_helpers.dart';
 
 void _noop() {}
@@ -127,10 +128,10 @@ bootSlowFastController() async {
   final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
   await c.bootstrap('memory');
   final gate = Completer<void>();
-  gw.on<List<EngineNode>>('listNodesWindow', (call) async {
-    final tid = call.named['threadId']! as String;
-    if (tid == slow.id) await gate.future;
-    return gw.nodesOf(tid);
+  gw.on<EngineThreadSnapshot>('loadThreadSnapshot', (call) async {
+    final req = call.arg(0)! as EngineThreadSnapshotRequest;
+    if (req.threadId == slow.id) await gate.future;
+    return buildStubThreadSnapshot(gw, req);
   });
   return (c, gw, slow.id, fast.id, gate);
 }

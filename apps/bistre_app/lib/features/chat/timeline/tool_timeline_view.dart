@@ -4,6 +4,12 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart' show EngineNodeAttachment;
+import '../../../bridge/display_frame.dart'
+    show
+        DiffDisplayFrame,
+        ProjectedDiffLine,
+        ProjectedSplitDiffRow,
+        projectDiffFrameOrNull;
 import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -87,76 +93,69 @@ const double kSplitDiffMinWidth = BistreBreakpoints.splitDiffMin;
 /// (context or addition); file and hunk headers span both columns.
 typedef SplitDiffRow = ({String? left, String? right, bool header});
 
-/// Pairs a unified diff into side-by-side rows: each run of removals is aligned with the run of
-/// additions that follows it, and context lines appear on both sides. Every source line appears
-/// exactly once (context lines once per side).
-List<SplitDiffRow> pairSplitDiffRows(String diffText) {
-  final rows = <SplitDiffRow>[], removed = <String>[], added = <String>[];
-  void flush() {
-    final n = removed.length > added.length ? removed.length : added.length;
-    for (var i = 0; i < n; i++) {
-      rows.add((
-        left: i < removed.length ? removed[i] : null,
-        right: i < added.length ? added[i] : null,
-        header: false,
-      ));
-    }
-    removed.clear();
-    added.clear();
-  }
-
-  for (final line in diffText.split('\n')) {
-    const hdr = ['@@', '+++', '---', 'diff ', 'index '];
-    if (hdr.any(line.startsWith)) {
-      flush();
-      rows.add((left: line, right: null, header: true));
-    } else if (line.startsWith('-')) {
-      if (added.isNotEmpty) flush();
-      removed.add(line);
-    } else if (line.startsWith('+')) {
-      added.add(line);
-    } else {
-      flush();
-      rows.add((left: line, right: line, header: false));
-    }
-  }
-  flush();
-  return rows;
-}
-
-/// Counts added (`+`) and removed (`-`) content lines in a unified diff,
-/// ignoring file header markers (`+++` and `---`).
-({int added, int removed}) diffLineCounts(String diffText) {
+/// Projects unified diff text into a [DiffDisplayFrame] via Rust FFI, with a
+/// minimal line-split fallback only when the native library is unavailable.
+DiffDisplayFrame _projectDiffFrame(String diffText) {
+  final native = projectDiffFrameOrNull(diffText);
+  if (native != null) return native;
+  final rawLines = diffText.split('\n');
+  final lines = <ProjectedDiffLine>[
+    for (final l in rawLines)
+      ProjectedDiffLine(kind: _fallbackKind(l), text: l),
+  ];
+  final splitRows = <ProjectedSplitDiffRow>[
+    for (final l in lines)
+      ProjectedSplitDiffRow(
+        left: l.text,
+        right: l.kind == 'header' || l.kind == 'hunk' ? null : l.text,
+        leftKind: l.kind,
+        rightKind: l.kind,
+        isHeader: l.kind == 'header' || l.kind == 'hunk',
+      ),
+  ];
   var added = 0, removed = 0;
-  for (final line in diffText.split('\n')) {
-    if (line.startsWith('+') && !line.startsWith('+++')) {
-      added++;
-    } else if (line.startsWith('-') && !line.startsWith('---')) {
-      removed++;
-    }
+  for (final l in lines) {
+    if (l.kind == 'added') added++;
+    if (l.kind == 'removed') removed++;
   }
-  return (added: added, removed: removed);
+  return DiffDisplayFrame(
+    added: added,
+    removed: removed,
+    lines: lines,
+    splitRows: splitRows,
+  );
 }
 
-final RegExp _hunkHeaderRe = RegExp(r'^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@');
+String _fallbackKind(String line) {
+  if (line.startsWith('@@')) return 'hunk';
+  if (line.startsWith('+++') ||
+      line.startsWith('---') ||
+      line.startsWith('diff ') ||
+      line.startsWith('index ')) {
+    return 'header';
+  }
+  if (line.startsWith('+')) return 'added';
+  if (line.startsWith('-')) return 'removed';
+  return 'context';
+}
+
+/// Pairs a unified diff into side-by-side rows via Rust's diff projector.
+List<SplitDiffRow> pairSplitDiffRows(String diffText) => <SplitDiffRow>[
+  for (final r in _projectDiffFrame(diffText).splitRows)
+    (left: r.left, right: r.right, header: r.isHeader),
+];
+
+/// Counts added (`+`) and removed (`-`) content lines in a unified diff via Rust.
+({int added, int removed}) diffLineCounts(String diffText) {
+  final frame = _projectDiffFrame(diffText);
+  return (added: frame.added, removed: frame.removed);
+}
 
 /// Formats the new-file line span from unified diff hunk headers (e.g. `L120-128`),
 /// or `null` when no hunk header is present.
 String? diffLineRangeLabel(String? diffText) {
   if (diffText == null || diffText.isEmpty) return null;
-  int? minStart, maxEnd;
-  for (final line in diffText.split('\n')) {
-    final m = _hunkHeaderRe.firstMatch(line);
-    if (m == null) continue;
-    final start = int.tryParse(m.group(1) ?? '');
-    if (start == null) continue;
-    final count = int.tryParse(m.group(2) ?? '') ?? 1;
-    final end = count <= 1 ? start : start + count - 1;
-    if (minStart == null || start < minStart) minStart = start;
-    if (maxEnd == null || end > maxEnd) maxEnd = end;
-  }
-  if (minStart == null || maxEnd == null) return null;
-  return minStart == maxEnd ? 'L$minStart' : 'L$minStart-$maxEnd';
+  return _projectDiffFrame(diffText).lineRange;
 }
 
 /// Bounded 64-entry LRU cache keyed by `(callId, payloadHash, length)`.
@@ -182,15 +181,11 @@ final class _TimelineMemoLru<V> {
 }
 
 final _argsMemo = _TimelineMemoLru<Map<String, Object?>>();
-final _diffLinesMemo = _TimelineMemoLru<List<String>>();
-final _splitDiffMemo = _TimelineMemoLru<List<SplitDiffRow>>();
-final _diffCountsMemo = _TimelineMemoLru<({int added, int removed})>();
+final _diffFrameMemo = _TimelineMemoLru<DiffDisplayFrame>();
 final _outputMemo = _TimelineMemoLru<Object?>();
 final _allMemos = <_TimelineMemoLru<dynamic>>[
   _argsMemo,
-  _diffLinesMemo,
-  _splitDiffMemo,
-  _diffCountsMemo,
+  _diffFrameMemo,
   _outputMemo,
 ];
 
@@ -234,22 +229,30 @@ V memoizedToolOutput<V>(String callId, String raw, V Function(String) parse) {
   return _outputMemo.resolve(callId, raw, (s) => parse(s)) as V;
 }
 
-List<String> memoizedDiffLines(String callId, String diffText) =>
-    _diffLinesMemo.resolve(callId, diffText, (s) {
+/// Memoized Rust-projected [DiffDisplayFrame] keyed by `(callId, payloadHash)`.
+DiffDisplayFrame memoizedDiffFrame(String callId, String diffText) =>
+    _diffFrameMemo.resolve(callId, diffText, (s) {
       _debugDiffParseCount++;
-      return s.split('\n');
+      return _projectDiffFrame(s);
     });
 
+List<String> memoizedDiffLines(String callId, String diffText) => <String>[
+  for (final l in memoizedDiffFrame(callId, diffText).lines) l.text,
+];
+
 List<SplitDiffRow> memoizedSplitDiffRows(String callId, String diffText) =>
-    _splitDiffMemo.resolve(callId, diffText, (s) {
-      _debugDiffParseCount++;
-      return pairSplitDiffRows(s);
-    });
+    <SplitDiffRow>[
+      for (final r in memoizedDiffFrame(callId, diffText).splitRows)
+        (left: r.left, right: r.right, header: r.isHeader),
+    ];
 
 ({int added, int removed}) memoizedDiffLineCounts(
   String callId,
   String diffText,
-) => _diffCountsMemo.resolve(callId, diffText, diffLineCounts);
+) {
+  final frame = memoizedDiffFrame(callId, diffText);
+  return (added: frame.added, removed: frame.removed);
+}
 
 class ToolDiffViewer extends StatefulWidget {
   const ToolDiffViewer({
@@ -261,11 +264,17 @@ class ToolDiffViewer extends StatefulWidget {
     this.fillHeight = false,
     this.splitMode,
     this.showModeToggle = true,
+    this.frameless = false,
+    this.showLineCounts = true,
   });
 
   final String diffText, callId;
   final double maxHeight;
-  final bool horizontalScroll, fillHeight, showModeToggle;
+  final bool horizontalScroll,
+      fillHeight,
+      showModeToggle,
+      frameless,
+      showLineCounts;
   final bool? splitMode;
 
   @override
@@ -280,28 +289,35 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
     BistreLocalizationController l10n,
     bool split,
   ) {
-    final c = memoizedDiffLineCounts(widget.callId, widget.diffText);
+    final c = widget.showLineCounts
+        ? memoizedDiffLineCounts(widget.callId, widget.diffText)
+        : null;
     return DecoratedBox(
       key: const ValueKey('tool_diff_header'),
       decoration: BoxDecoration(
-        color: theme.bgSurface,
+        color: widget.frameless
+            ? theme.bgSurface.withValues(alpha: theme.isDark ? 0.50 : 0.42)
+            : theme.bgSurface,
         border: Border(bottom: BorderSide(color: theme.borderHairline)),
       ),
-      child: BistreSpacing.steb(10, 4, 6, 4).pad(
+      child: BistreSpacing.steb(10, 4, 8, 4).pad(
         bistreRow(
           [
-            bistreRow([
-              for (final (n, k, col) in [
-                (c.added, L10nKey.toolDiffAdded, theme.statusOk),
-                (c.removed, L10nKey.toolDiffRemoved, theme.statusErr),
-              ])
-                if (n > 0)
-                  InkText.caption(
-                    l10n.t(k, {'count': n}),
-                    color: col,
-                    tabularFigures: true,
-                  ),
-            ], spacing: 6).exp,
+            if (c != null)
+              bistreRow([
+                for (final (n, k, col) in [
+                  (c.added, L10nKey.toolDiffAdded, theme.statusOk),
+                  (c.removed, L10nKey.toolDiffRemoved, theme.statusErr),
+                ])
+                  if (n > 0)
+                    InkText.caption(
+                      l10n.t(k, {'count': n}),
+                      color: col,
+                      tabularFigures: true,
+                    ),
+              ], spacing: 6).exp
+            else
+              const Spacer(),
             EngravedButton(
               key: const ValueKey('tool_diff_mode_toggle'),
               label: l10n.t(
@@ -325,12 +341,9 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
     bool showHeader,
     double rowExtent,
   ) {
-    final splitRows = split
-        ? memoizedSplitDiffRows(widget.callId, widget.diffText)
-        : const <SplitDiffRow>[];
-    final unifiedLines = split
-        ? const <String>[]
-        : memoizedDiffLines(widget.callId, widget.diffText);
+    final frame = memoizedDiffFrame(widget.callId, widget.diffText);
+    final splitRows = split ? frame.splitRows : const <ProjectedSplitDiffRow>[];
+    final unifiedLines = split ? const <ProjectedDiffLine>[] : frame.lines;
     final itemCount = split ? splitRows.length : unifiedLines.length;
     final listBody = !split && widget.horizontalScroll
         ? SingleChildScrollView(
@@ -341,7 +354,7 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
               child: IntrinsicWidth(
                 child: bistreColumn([
                   for (final line in unifiedLines)
-                    _diffLine(line, theme, unwrapped: true),
+                    _diffLine(line.text, line.kind, theme, unwrapped: true),
                 ], max: true),
               ),
             ),
@@ -353,10 +366,13 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
             addRepaintBoundaries: false,
             itemCount: itemCount,
             itemBuilder: (_, index) {
-              if (!split) return _diffLine(unifiedLines[index], theme);
+              if (!split) {
+                final line = unifiedLines[index];
+                return _diffLine(line.text, line.kind, theme);
+              }
               final row = splitRows[index];
-              return row.header
-                  ? _diffLine(row.left ?? '', theme)
+              return row.isHeader
+                  ? _diffLine(row.left ?? '', row.leftKind, theme)
                   : _splitDiffRowView(row, theme);
             },
           );
@@ -377,9 +393,11 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
       itemCount * rowExtent + 16.0,
     );
     return bistrePanel(
-      theme.bgSurface.withValues(alpha: theme.isDark ? 0.55 : 0.42),
+      theme.bgSurface.withValues(alpha: theme.isDark ? 0.52 : 0.40),
       radius: BistreRadius.control,
-      border: theme.borderHairline,
+      border: widget.frameless && !theme.reducedEffects
+          ? null
+          : theme.borderHairline,
       child: ClipRRect(
         borderRadius: BistreRadius.control,
         child: bistreColumn([
@@ -443,39 +461,45 @@ Widget _splitDiffColumnHeader(
   );
 }
 
-Widget _splitDiffRowView(SplitDiffRow row, BistreThemeData theme) {
-  Widget cell(String? line) =>
-      (line == null ? const SizedBox.shrink() : _diffLine(line, theme)).exp;
+Widget _splitDiffRowView(ProjectedSplitDiffRow row, BistreThemeData theme) {
+  Widget cell(String? line, String kind) =>
+      (line == null ? const SizedBox.shrink() : _diffLine(line, kind, theme))
+          .exp;
   return bistreRow(
     [
-      cell(row.left),
+      cell(row.left, row.leftKind),
       SizedBox(width: 1, child: ColoredBox(color: theme.borderHairline)),
-      cell(row.right),
+      cell(row.right, row.rightKind),
     ],
     max: true,
     crossAxisAlignment: CrossAxisAlignment.stretch,
   );
 }
 
-Widget _diffLine(String line, BistreThemeData theme, {bool unwrapped = false}) {
-  final isAdd = line.startsWith('+') && !line.startsWith('+++');
-  final isDel = line.startsWith('-') && !line.startsWith('---');
-  final isHunk = line.startsWith('@@');
-  final (bg, fg, stripe) = isAdd
-      ? (theme.statusOk.withValues(alpha: 0.12), theme.statusOk, theme.statusOk)
-      : isDel
-      ? (
-          theme.statusErr.withValues(alpha: 0.12),
-          theme.statusErr,
-          theme.statusErr,
-        )
-      : isHunk
-      ? (
-          theme.accentBrass.withValues(alpha: theme.isDark ? 0.10 : 0.06),
-          theme.accentBrass,
-          theme.accentBrass.withValues(alpha: 0.45),
-        )
-      : (theme.bgCanvas.withValues(alpha: 0), theme.inkSecondary, null);
+Widget _diffLine(
+  String line,
+  String kind,
+  BistreThemeData theme, {
+  bool unwrapped = false,
+}) {
+  final (bg, fg, stripe) = switch (kind) {
+    'added' => (
+      theme.statusOk.withValues(alpha: 0.12),
+      theme.statusOk,
+      theme.statusOk,
+    ),
+    'removed' => (
+      theme.statusErr.withValues(alpha: 0.12),
+      theme.statusErr,
+      theme.statusErr,
+    ),
+    'hunk' => (
+      theme.accentBrass.withValues(alpha: theme.isDark ? 0.10 : 0.06),
+      theme.accentBrass,
+      theme.accentBrass.withValues(alpha: 0.45),
+    ),
+    _ => (theme.bgCanvas.withValues(alpha: 0), theme.inkSecondary, null),
+  };
   return DecoratedBox(
     decoration: BoxDecoration(
       color: bg,
@@ -483,7 +507,7 @@ Widget _diffLine(String line, BistreThemeData theme, {bool unwrapped = false}) {
           ? BorderDirectional(start: BorderSide(color: stripe, width: 2.5))
           : null,
     ),
-    child: BistreSpacing.steb(stripe != null ? 8 : 10, 1.5, 8, 1.5).pad(
+    child: BistreSpacing.steb(stripe != null ? 9 : 11, 2, 10, 2).pad(
       InkText(
         line,
         role: InkTextRole.codeBlock,

@@ -260,6 +260,13 @@ fn merge_gemini_partial_args(target: &mut String, partial_args: &Value) {
     *target = Value::Object(obj).to_string();
 }
 
+fn anthropic_server_tool_key(id: Option<&str>, idx: usize) -> String {
+    match id.filter(|s| !s.is_empty()) {
+        Some(id) => format!("anthropic:{id}"),
+        None => format!("anthropic:idx:{idx}"),
+    }
+}
+
 impl StreamState {
     pub(super) fn push_validated_tool_call(
         &mut self,
@@ -294,6 +301,7 @@ impl StreamState {
             }
             "message_stop" => {
                 self.anthropic_message_stop_seen = true;
+                self.clear_server_tools();
             }
             "content_block_stop" => {
                 let idx = json_index(val, 0);
@@ -307,9 +315,6 @@ impl StreamState {
     }
 
     pub(super) fn finish_anthropic_block(&mut self, blk: AnthropicBlockAcc) {
-        if blk.kind == "server_tool_use" {
-            self.resume_server_tool();
-        }
         self.commit_anthropic_block(blk);
     }
 
@@ -333,7 +338,16 @@ impl StreamState {
             }
             "redacted_thinking" => push_opt(&mut acc.redacted_data, cb, "data"),
             "compaction" => push_opt(&mut acc.text, cb, "content"),
-            "server_tool_use" => self.pause_server_tool(),
+            "server_tool_use" => {
+                self.enter_server_tool(anthropic_server_tool_key(opt_str(cb, "id"), idx));
+            }
+            t if t.ends_with("_tool_result") => {
+                if let Some(id) = opt_str(cb, "tool_use_id").filter(|s| !s.is_empty()) {
+                    self.exit_server_tool(&format!("anthropic:{id}"));
+                } else {
+                    self.clear_server_tools();
+                }
+            }
             "tool_use" => {
                 opt_str(cb, "id").unwrap_or("").clone_into(&mut acc.tool_id);
                 opt_str(cb, "name")
@@ -363,7 +377,7 @@ impl StreamState {
             "signature_delta" => push_opt(&mut entry.signature, delta, "signature"),
             "input_json_delta" => {
                 if let Some(j) = opt_str(delta, "partial_json") {
-                    saw_tool_delta = !j.is_empty();
+                    saw_tool_delta = !j.is_empty() && entry.kind != "server_tool_use";
                     entry.tool_json.push_str(j);
                 }
             }
@@ -371,7 +385,7 @@ impl StreamState {
             _ => {}
         }
         if saw_tool_delta && let Some(j) = opt_str(delta, "partial_json") {
-            self.mark_visible_token(j);
+            self.mark_tool_args_token(j);
         }
     }
 
@@ -483,6 +497,7 @@ impl StreamState {
     }
 
     fn capture_gemini_classic_function_call(&mut self, fc: &Value, part_sig: Option<String>) {
+        self.clear_server_tools();
         let will_continue = fc.get("willContinue").and_then(Value::as_bool) == Some(true);
         let partial_args = fc.get("partialArgs");
         if will_continue || partial_args.is_some() || self.gemini_classic_partial_call.is_some() {
@@ -505,7 +520,7 @@ impl StreamState {
             }
             let delta_preview = acc.arguments.clone();
             if !delta_preview.is_empty() {
-                self.mark_visible_token(&delta_preview);
+                self.mark_tool_args_token(&delta_preview);
             }
             if !will_continue && let Some(d) = self.gemini_classic_partial_call.take() {
                 let sig = d
@@ -518,7 +533,7 @@ impl StreamState {
         let args = fc
             .get("args")
             .map_or_else(|| "{}".to_owned(), Value::to_string);
-        self.mark_visible_token(&args);
+        self.mark_tool_args_token(&args);
         let name = first_non_empty_str(fc, &["name"]).unwrap_or("").to_owned();
         let cid = first_non_empty_str(fc, &["id"]).unwrap_or("").to_owned();
         let sig = part_sig.or_else(|| self.gemini_latest_thought_sig.clone());

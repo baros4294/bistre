@@ -5,15 +5,18 @@ library;
 
 import 'package:bistre_app/app/shell_notifiers.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/features/chat/composer/composer_prompts_control.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/gallery_gateway.dart';
 import 'support/gallery_scenes.dart';
+import 'support/render_projection_stub.dart';
 
 /// Captures full-app scenes for surviving interactive UI surfaces.
 Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
@@ -58,10 +61,10 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
     },
   );
   await g.shoot(
-    'surface-session-tree-overlay',
+    'surface-inline-branch-compare',
     theme: 'day',
     prepare: (s) async {
-      s.ctrl.openSessionTree();
+      s.ctrl.toggleLatestForkCompare();
       await s.tester.pumpAndSettle();
     },
   );
@@ -148,6 +151,82 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
       await s.tester.pump(const Duration(milliseconds: 200));
     },
   );
+  await g.shoot(
+    'surface-branch-fold-more-actions-day',
+    theme: 'day',
+    fixtures: _seedBranchFoldBanner,
+    prepare: (s) async {
+      final hover = await s.tester.createGesture(kind: PointerDeviceKind.mouse);
+      await hover.addPointer(location: Offset.zero);
+      await hover.moveTo(
+        s.tester.getCenter(find.text('Clean Single-Writer WAL Pattern')),
+      );
+      await s.tester.pumpAndSettle();
+      final moreBtn = find.byWidgetPredicate(
+        (w) =>
+            w is BistreIconButton &&
+            w.semanticsLabel == s.t(L10nKey.chatActionMore),
+      );
+      await s.tester.tap(moreBtn.last);
+      await hover.removePointer();
+      await s.tester.pumpAndSettle();
+      await _scrollFeedToTop(s);
+    },
+  );
+  await g.shoot(
+    'surface-branch-fold-night-200-ar',
+    theme: 'night',
+    textScale: 2.0,
+    locale: 'ar',
+    fixtures: _seedBranchFoldBanner,
+    prepare: _scrollFeedToTop,
+  );
+}
+
+Future<void> _scrollFeedToTop(GalleryScene s) async {
+  final feed = find.byType(CustomScrollView).first;
+  final scrollable = find.descendant(
+    of: feed,
+    matching: find.byType(Scrollable),
+  );
+  s.tester.state<ScrollableState>(scrollable.first).position.jumpTo(0);
+  await s.tester.pumpAndSettle();
+}
+
+void _seedBranchFoldBanner(GalleryGateway gw) {
+  gw.on<EngineRenderProjection>('getThreadRenderProjection', (call) {
+    final req = call.arg(0)! as EngineRenderProjectionRequest;
+    final base = buildStubRenderProjection(gw, req);
+    final foldId = 'f' * 64;
+    final headId = 'a' * 64;
+    final banner = EngineRenderRow(
+      key: 'row:fold:$foldId',
+      kind: 'branch_fold_banner',
+      nodeId: foldId,
+      role: 'branch_fold',
+      body: 'Summarized earlier WAL lock audit and schema migration notes.',
+      actions: const <String>['unfold_branch'],
+      branchFold: EngineRenderBranchFold(
+        foldedBranchHead: headId,
+        foldedCount: 4,
+        summary:
+            'Summarized earlier WAL lock audit and schema migration notes.',
+      ),
+    );
+    return EngineRenderProjection(
+      schemaVersion: base.schemaVersion,
+      threadId: base.threadId,
+      rows: <EngineRenderRow>[banner, ...base.rows],
+      visibleNodeCount: base.visibleNodeCount,
+      navTurnCount: base.navTurnCount + 1,
+      committedToolCallIds: base.committedToolCallIds,
+      trailingLiveSteps: base.trailingLiveSteps,
+      trailingDurationMs: base.trailingDurationMs,
+      trailingHasSignature: base.trailingHasSignature,
+      hasEarlier: base.hasEarlier,
+      oldestNodeId: base.oldestNodeId,
+    );
+  });
 }
 
 void _seedSharedTodoLedger(GalleryGateway gw) {

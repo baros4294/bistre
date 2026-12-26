@@ -29,6 +29,7 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
   final TextEditingController _urlCtrl = TextEditingController();
   final FocusNode _urlFocus = FocusNode();
   String _selectedMode = 'off';
+  String _lastSyncedEndpoint = '';
   bool _urlInvalid = false;
 
   @override
@@ -40,8 +41,11 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
   @override
   void didUpdateWidget(covariant WebSearchSettingsCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!_urlFocus.hasFocus && !isImeComposing(_urlCtrl.value)) {
-      _syncFromController(widget.controller.webSearchEndpoint);
+    final endpoint = widget.controller.webSearchEndpoint;
+    if (endpoint != _lastSyncedEndpoint &&
+        !_urlFocus.hasFocus &&
+        !isImeComposing(_urlCtrl.value)) {
+      _syncFromController(endpoint);
     }
   }
 
@@ -62,6 +66,7 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
   }
 
   void _syncFromController(String raw) {
+    _lastSyncedEndpoint = raw;
     final (mode, nextUrl) = _parse(raw);
     _selectedMode = mode;
     if (_urlCtrl.text != nextUrl) _urlCtrl.text = nextUrl;
@@ -80,6 +85,7 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
             ? 'searxng:$clean'
             : clean,
       );
+      if (mounted) _lastSyncedEndpoint = widget.controller.webSearchEndpoint;
     }
   }
 
@@ -102,6 +108,9 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
           ),
         );
       }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _urlFocus.requestFocus();
+      });
     }
   }
 
@@ -133,6 +142,7 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
                 key: const ValueKey('web_search_provider_dropdown'),
                 semanticsLabel: l10n.t(L10nKey.settingsAgentWebSearch),
                 selected: _selectedMode,
+                restoreFocusOnlyIfUnclaimed: true,
                 onSelected: _onModeSelected,
                 options: settingsDropdownOptions(l10n, const [
                   ('off', L10nKey.settingsAppearanceOff),

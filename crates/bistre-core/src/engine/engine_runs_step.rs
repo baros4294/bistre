@@ -29,7 +29,11 @@ impl DurableRun<'_> {
         &mut self,
     ) -> Result<&mut TurnStepSnapshot, (BistreError, Option<String>)> {
         let mode = self.map_fatal(load_thread_mode(self.storage, self.thread_id), false)?;
-        let needs_init = self.turn_snapshot.as_ref().is_none_or(|s| s.mode != mode);
+        let policy_revision = self.services.broker.current_revision();
+        let needs_init = self
+            .turn_snapshot
+            .as_ref()
+            .is_none_or(|s| s.mode != mode || s.policy_revision != policy_revision);
         if needs_init {
             let prov_adv =
                 crate::provider_prefs::load_provider_advanced(self.storage, &self.provider.id);
@@ -49,6 +53,7 @@ impl DurableRun<'_> {
                 prov_adv,
                 ctx_window,
                 mode,
+                policy_revision,
                 overrides,
                 base_catalog,
                 cached_tools_key: Vec::new(),
@@ -239,12 +244,17 @@ impl DurableRun<'_> {
         let fold_res = maybe_fold_active_branch(
             st,
             tid,
-            &mut self.current_parent_id,
+            &self.current_parent_id,
             ctx_window,
             base_tokens,
             self.services.now_unix_ms(),
         );
-        self.map_fatal(fold_res, false)?;
+        if let Some(committed_head) = self.map_fatal(fold_res, false)? {
+            committed_head
+                .to_hex()
+                .as_str()
+                .clone_into(&mut self.current_parent_id);
+        }
         let opts = TurnHistoryOptions {
             keep_assistant_tail: core::mem::take(&mut self.resume_paused),
             history_open_available: None,
@@ -434,7 +444,7 @@ impl DurableRun<'_> {
             self.last_workspace_root
                 .clone_from(&live_catalog.workspace_root);
         }
-        let (catalog, branch_tokens, schema_tokens, notices) =
+        let (mut catalog, branch_tokens, schema_tokens, notices) =
             self.frozen_prefix.build_step_tool_catalog(
                 self.storage,
                 &self.services.bg_tasks,
@@ -448,6 +458,24 @@ impl DurableRun<'_> {
                 &mut self.task_control_offered,
                 &mut self.prune_offered,
             );
+        let turn_id = format!("{}:turn:{}", self.run_id, self.last_ui_step_index);
+        match self.services.broker.mint_turn_capability(
+            self.storage,
+            &catalog,
+            self.thread_id,
+            self.run_id,
+            turn_id,
+            self.services.now_unix_ms(),
+        ) {
+            Ok(token) => catalog.capability_token = Some(token),
+            Err(err) => {
+                tracing::warn!(
+                    key = err.key.as_key(),
+                    "turn capability mint failed; tool execution will fail closed"
+                );
+                catalog.capability_token = None;
+            }
+        }
         (catalog, (branch_tokens, schema_tokens), notices)
     }
 }

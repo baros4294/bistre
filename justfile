@@ -67,6 +67,10 @@ perf *flags: tool-build
     ./target/release/bistre-tool size-check
     ./target/release/bistre-tool perf {{flags}}
 
+# Run the 3-scenario deterministic UI frame-jank trace (widget test).
+perf-ui:
+    cd apps/bistre_app && flutter test --no-pub -P perf test/perf/ui_frame_jank_trace_test.dart
+
 # Validate localization catalogs and generated assets.
 i18n: i18n-check
 

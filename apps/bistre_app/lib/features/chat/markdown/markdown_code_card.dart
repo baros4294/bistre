@@ -190,8 +190,10 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
     if (_cachedShell == null || _shellKey != shellKey) {
       _shellKey = shellKey;
       final codeSurface = theme.codeCardSurface;
-      final headerSurface = theme.bgSurface;
-      const codePad = EdgeInsetsDirectional.fromSTEB(14, 12, 18, 12);
+      final headerSurface = theme.bgSurface.withValues(
+        alpha: theme.isDark ? 0.72 : 0.85,
+      );
+      const codePad = EdgeInsetsDirectional.fromSTEB(16, 14, 18, 14);
       // Chunk rows paint without their newline; copying puts it back.
       const codeText = CodeChunkColumn();
       // Source code is always left-to-right even inside RTL Arabic conversations.
@@ -229,16 +231,16 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
         ],
         child: bistrePanel(
           codeSurface,
-          radius: BistreRadius.card,
+          radius: BistreRadius.surface,
           border: theme.borderHairline,
           child: bistreColumn([
             SelectionContainer.disabled(
               child: bistrePanel(
                 headerSurface,
                 radius: _folded
-                    ? BistreRadius.card
-                    : BorderRadius.vertical(top: BistreRadius.card.topLeft),
-                padding: const EdgeInsetsDirectional.fromSTEB(12, 5, 8, 5),
+                    ? BistreRadius.surface
+                    : BorderRadius.vertical(top: BistreRadius.surface.topLeft),
+                padding: const EdgeInsetsDirectional.fromSTEB(14, 6, 8, 6),
                 child: bistreRow([
                   const BistreIcon.accent(BistreUiIcon.code, size: 13),
                   const SizedBox(width: 7),

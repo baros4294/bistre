@@ -1,4 +1,4 @@
-//! Lightweight read-only SQLite query projections, fork precomputation, and GC reference snapshots.
+//! Lightweight read-only SQLite query projections and GC reference snapshots.
 //!
 //! Covers:
 //! - Lazy workspace checkpoints (`list_checkpoints_metadata`, `get_checkpoint_blob`)
@@ -6,7 +6,6 @@
 //! - lightweight projections (`list_thread_summary`, `list_pinned_nodes`,
 //!   `list_tree_outline`, `list_nodes_window_around`)
 //! - single-snapshot live storage reference collection (`collect_live_storage_refs`)
-//! - precomputed fork plan outside `BEGIN IMMEDIATE` (`prepare_fork_plan`)
 
 use std::collections::HashSet;
 
@@ -19,7 +18,7 @@ pub use bistre_protocol::{
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 
 use crate::durability::{err_detail, map_sqlite_err, not_found};
-use crate::thread_repo::{THREAD_SELECT, map_node_row};
+use crate::thread_repo::map_node_row;
 use crate::{MAX_BRANCH_DEPTH, StorageHandle, map_thread_row};
 
 const MAX_PINNED_NODES: usize = 512;
@@ -63,62 +62,19 @@ impl StorageHandle {
 
     /// Returns aggregated counts, token totals, and settled spend for one thread.
     pub fn list_thread_summary(&self, thread_id: &str) -> BistreResult<ThreadNodeSummary> {
-        let conn = self.open_reader()?;
-        let (total_nodes, user_turns, assistant_turns, history_rev): (i64, i64, i64, i64) =
-            crate::query_one(
-                &conn,
-                "SELECT COUNT(*), COALESCE(SUM(CASE WHEN role = 'user' THEN 1 ELSE 0 END), 0), COALESCE(SUM(CASE WHEN role = 'assistant' THEN 1 ELSE 0 END), 0), COALESCE(MAX(rowid), 0) FROM nodes WHERE thread_id = ?1",
-                [thread_id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-            )?;
-        let (input_tokens, output_tokens, settled_micros): (i64, i64, i64) = crate::query_one(
-            &conn,
-            "SELECT COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0), COALESCE(SUM(cost_micros), 0) FROM wallet_ledger WHERE thread_id = ?1 AND status != 'reserved'",
-            [thread_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )?;
-        let pinned_ids = load_pinned_ids(&conn, thread_id)?;
-        Ok(ThreadNodeSummary {
-            thread_id: thread_id.to_owned(),
-            total_nodes: u64::try_from(total_nodes).unwrap_or(0),
-            user_turns: u64::try_from(user_turns).unwrap_or(0),
-            assistant_turns: u64::try_from(assistant_turns).unwrap_or(0),
-            pinned_count: u64::try_from(pinned_ids.len()).unwrap_or(0),
-            total_input_tokens: u64::try_from(input_tokens).unwrap_or(0),
-            total_output_tokens: u64::try_from(output_tokens).unwrap_or(0),
-            settled_cost_micros: MoneyMicros::from_micros(settled_micros),
-            history_rev,
-        })
+        list_thread_summary_on(&*self.open_reader()?, thread_id)
     }
 
     /// Fetches only the pinned nodes of `thread_id` (chronological order) in one batched query.
     pub fn list_pinned_nodes(&self, thread_id: &str) -> BistreResult<Vec<NodeRecord>> {
         let conn = self.open_reader()?;
         let pinned_ids = load_pinned_ids(&conn, thread_id)?;
-        if pinned_ids.is_empty() {
-            return Ok(Vec::new());
-        }
-        let sql = pinned_nodes_lookup_sql(pinned_ids.len());
-        let bind_vals = std::iter::once(thread_id).chain(pinned_ids.iter().map(String::as_str));
-        crate::query_all(&conn, &sql, params_from_iter(bind_vals), map_node_row)
+        list_pinned_nodes_by_ids_on(&conn, thread_id, &pinned_ids)
     }
 
     /// Lists lightweight tree outline entries (omitting full content and metadata).
     pub fn list_tree_outline(&self, thread_id: &str) -> BistreResult<Vec<TreeOutlineNode>> {
-        crate::query_all(
-            &*self.open_reader()?,
-            "SELECT id, parent_id, role, substr(content, 1, 200), created_at_ms FROM nodes WHERE thread_id = ?1 ORDER BY rowid ASC",
-            [thread_id],
-            |row| {
-                Ok(TreeOutlineNode {
-                    id: row.get(0)?,
-                    parent_id: row.get(1)?,
-                    role: NodeRole::parse(&row.get::<_, String>(2)?),
-                    preview: row.get(3)?,
-                    created_at_ms: row.get(4)?,
-                })
-            },
-        )
+        list_tree_outline_on(&*self.open_reader()?, thread_id)
     }
 
     /// Loads a chronological window centered on `anchor_node_id` (`before` older + anchor + `after` newer).
@@ -152,7 +108,9 @@ impl StorageHandle {
     /// Reads every live storage reference across `attachments`, `nodes`, `steering_queue`, and
     /// `background_tasks` inside a single consistent SQLite read snapshot.
     pub fn collect_live_storage_refs(&self) -> BistreResult<LiveStorageRefSnapshot> {
-        crate::node_lookup::with_deferred_snapshot(self, "live_refs", collect_live_refs_in_snapshot)
+        crate::node_lookup::with_deferred_snapshot(self, "live_refs", |snap| {
+            collect_live_refs_in_snapshot(&snap)
+        })
     }
 
     /// Walks the active branch ancestry from `leaf_id` back to the root node (chronological order).
@@ -177,8 +135,8 @@ impl StorageHandle {
         thread_id: &str,
         leaf_id: &str,
     ) -> BistreResult<Vec<NodeRecord>> {
-        crate::node_lookup::with_deferred_snapshot(self, "export_branch", |conn| {
-            list_unfolded_branch_records_on(conn, thread_id, leaf_id)
+        crate::node_lookup::with_deferred_snapshot(self, "export_branch", |snap| {
+            list_unfolded_branch_records_on(&snap, thread_id, leaf_id)
         })
     }
 
@@ -199,14 +157,17 @@ impl StorageHandle {
     }
 }
 
+pub(crate) const LIST_THREADS_ALL_SQL: &str = "SELECT id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms FROM threads ORDER BY is_pinned DESC, updated_at_ms DESC";
+pub(crate) const LIST_THREADS_BY_WORKSPACE_SQL: &str = "SELECT id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms FROM threads WHERE workspace_id = ?1 ORDER BY is_pinned DESC, updated_at_ms DESC";
+
 pub(crate) fn list_threads_on(
     conn: &Connection,
     workspace_id: Option<&str>,
 ) -> BistreResult<Vec<ThreadSummary>> {
-    let sql = format!(
-        "{THREAD_SELECT} WHERE (?1 IS NULL OR workspace_id = ?1) ORDER BY is_pinned DESC, updated_at_ms DESC"
-    );
-    crate::query_all(conn, &sql, [workspace_id], map_thread_row)
+    match workspace_id {
+        Some(ws) => crate::query_all(conn, LIST_THREADS_BY_WORKSPACE_SQL, [ws], map_thread_row),
+        None => crate::query_all(conn, LIST_THREADS_ALL_SQL, [], map_thread_row),
+    }
 }
 
 pub(crate) fn list_nodes_window_on(
@@ -520,4 +481,68 @@ fn collect_live_refs_in_snapshot(conn: &Connection) -> BistreResult<LiveStorageR
             "SELECT output_overflow_path FROM background_tasks WHERE output_overflow_path IS NOT NULL AND output_overflow_path != ''",
         )?,
     })
+}
+
+pub(crate) fn list_thread_summary_on(
+    conn: &Connection,
+    thread_id: &str,
+) -> BistreResult<ThreadNodeSummary> {
+    let (total_nodes, user_turns, assistant_turns, history_rev): (i64, i64, i64, i64) =
+        crate::query_one(
+            conn,
+            "SELECT COUNT(*), COALESCE(SUM(CASE WHEN role = 'user' THEN 1 ELSE 0 END), 0), COALESCE(SUM(CASE WHEN role = 'assistant' THEN 1 ELSE 0 END), 0), COALESCE(MAX(rowid), 0) FROM nodes WHERE thread_id = ?1",
+            [thread_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )?;
+    let (input_tokens, output_tokens, settled_micros): (i64, i64, i64) = crate::query_one(
+        conn,
+        "SELECT COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0), COALESCE(SUM(cost_micros), 0) FROM wallet_ledger WHERE thread_id = ?1 AND status != 'reserved'",
+        [thread_id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    let pinned_ids = load_pinned_ids(conn, thread_id)?;
+    Ok(ThreadNodeSummary {
+        thread_id: thread_id.to_owned(),
+        total_nodes: u64::try_from(total_nodes).unwrap_or(0),
+        user_turns: u64::try_from(user_turns).unwrap_or(0),
+        assistant_turns: u64::try_from(assistant_turns).unwrap_or(0),
+        pinned_count: u64::try_from(pinned_ids.len()).unwrap_or(0),
+        total_input_tokens: u64::try_from(input_tokens).unwrap_or(0),
+        total_output_tokens: u64::try_from(output_tokens).unwrap_or(0),
+        settled_cost_micros: MoneyMicros::from_micros(settled_micros),
+        history_rev,
+    })
+}
+
+pub(crate) fn list_pinned_nodes_by_ids_on(
+    conn: &Connection,
+    thread_id: &str,
+    pinned_ids: &[String],
+) -> BistreResult<Vec<NodeRecord>> {
+    if pinned_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let sql = pinned_nodes_lookup_sql(pinned_ids.len());
+    let bind_vals = std::iter::once(thread_id).chain(pinned_ids.iter().map(String::as_str));
+    crate::query_all(conn, &sql, params_from_iter(bind_vals), map_node_row)
+}
+
+pub(crate) fn list_tree_outline_on(
+    conn: &Connection,
+    thread_id: &str,
+) -> BistreResult<Vec<TreeOutlineNode>> {
+    crate::query_all(
+        conn,
+        "SELECT id, parent_id, role, substr(content, 1, 200), created_at_ms FROM nodes WHERE thread_id = ?1 ORDER BY rowid ASC",
+        [thread_id],
+        |row| {
+            Ok(TreeOutlineNode {
+                id: row.get(0)?,
+                parent_id: row.get(1)?,
+                role: NodeRole::parse(&row.get::<_, String>(2)?),
+                preview: row.get(3)?,
+                created_at_ms: row.get(4)?,
+            })
+        },
+    )
 }
