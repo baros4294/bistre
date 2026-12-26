@@ -187,8 +187,8 @@ pub struct InProcessEngine {
     pricing: Arc<registry::PricingRegistry>,
     /// Per-`(provider_id, model_id)` runtime set of models that rejected reasoning fields with 400.
     reasoning_unsupported: Arc<Mutex<std::collections::HashSet<(String, String)>>>,
-    /// Per-thread backoff wakers (`Retry now` and cancel wake a waiting run instantly).
-    wakers: Arc<Mutex<HashMap<String, Arc<Notify>>>>,
+    /// Single-writer per-thread registry for active run cancellation, waking, and completion.
+    run_registry: Arc<engine::thread_run_registry::ThreadRunRegistry>,
     /// One backoff per provider shared by every run.
     provider_backoff: Arc<provider_backoff::ProviderBackoff>,
     /// Run-scoped stale-read guard for workspace edits.
@@ -209,9 +209,6 @@ pub struct InProcessEngine {
     maintenance_lock: Arc<tokio::sync::Mutex<()>>,
     /// Set once a desktop installer took over; the daemon then exits as the app leaves.
     update_handed_over: Arc<AtomicBool>,
-    cancellations: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
-    /// Per-chat completion signal of the latest run; a new run waits on it.
-    run_done: Arc<Mutex<HashMap<String, tokio::sync::watch::Receiver<bool>>>>,
     /// The last signature-verified OTA manifest; `stage_update` acts only on this, never on
     /// fields round-tripped through the UI.
     #[cfg(feature = "desktop-host")]
@@ -357,7 +354,7 @@ impl InProcessEngine {
             web,
             pricing,
             reasoning_unsupported: Arc::new(Mutex::new(std::collections::HashSet::new())),
-            wakers: Arc::new(Mutex::new(HashMap::new())),
+            run_registry: Arc::new(engine::thread_run_registry::ThreadRunRegistry::new()),
             provider_backoff: Arc::new(provider_backoff::ProviderBackoff::default()),
             read_ledger: Arc::new(tools::ReadLedger::default()),
             broker: Arc::new(approval::ToolApprovalBroker::new()),
@@ -370,8 +367,6 @@ impl InProcessEngine {
             maintenance_barrier: Arc::new(tokio::sync::RwLock::new(())),
             maintenance_lock: Arc::new(tokio::sync::Mutex::new(())),
             update_handed_over: Arc::new(AtomicBool::new(false)),
-            cancellations: Arc::new(Mutex::new(HashMap::new())),
-            run_done: Arc::new(Mutex::new(HashMap::new())),
             #[cfg(feature = "desktop-host")]
             verified_update: Arc::new(Mutex::new(None)),
             run_tasks: Arc::new(Mutex::new(tokio::task::JoinSet::new())),
@@ -430,13 +425,7 @@ impl InProcessEngine {
 
     /// Wakes a run waiting in backoff for `thread_id`.
     fn wake_run(&self, thread_id: &str) -> bool {
-        lock_or_recover(&self.wakers, "wakers")
-            .get(thread_id)
-            .cloned()
-            .is_some_and(|wake| {
-                wake.notify_one();
-                true
-            })
+        self.run_registry.wake(thread_id)
     }
 
     pub(crate) fn vault_key(provider_id: &str) -> String {
@@ -649,23 +638,13 @@ impl InProcessEngine {
         stream_node_id: &str,
         wake: &Arc<Notify>,
     ) -> (
-        tokio::sync::watch::Sender<bool>,
+        Arc<tokio::sync::watch::Sender<bool>>,
         Arc<AtomicBool>,
         power::PowerRunLease,
     ) {
-        let (done_tx, done_rx) = tokio::sync::watch::channel(false);
-        lock_or_recover(&self.run_done, "run_done").insert(thread_id.to_owned(), done_rx);
-        let cancel_flag = Arc::new(AtomicBool::new(false));
-        if let Some(prev) = lock_or_recover(&self.cancellations, "cancellations")
-            .insert(thread_id.to_owned(), Arc::clone(&cancel_flag))
-        {
-            providers::trigger_cancel(&prev);
-        }
-        if let Some(prev_wake) =
-            lock_or_recover(&self.wakers, "wakers").insert(thread_id.to_owned(), Arc::clone(wake))
-        {
-            prev_wake.notify_one();
-        }
+        let (cancel_flag, done_tx) =
+            self.run_registry
+                .register(thread_id, durable_run.id.clone(), Arc::clone(wake));
         self.active_runs.fetch_add(1, Ordering::SeqCst);
         let power_lease = self.power.acquire_run_lease(format!("Bistre run {title}"));
         let (started_ev, run_ev) = (

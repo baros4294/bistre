@@ -4,6 +4,10 @@ import 'package:flutter/foundation.dart' show ChangeNotifier, ValueNotifier;
 
 import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
+import 'stores/thread_transition_coordinator.dart';
+
+export 'stores/thread_transition_coordinator.dart'
+    show BranchStateToken, ThreadTransitionCoordinator, ThreadTransitionToken;
 
 /// Standalone store for threads, DAG nodes, branch selection cache, windowed paging,
 /// open tabs, drafts, search, workspace context, grounding, and pins.
@@ -112,8 +116,8 @@ class ThreadStore extends ChangeNotifier {
   final List<String> openTabIds = [];
   final Set<String> manuallyRenamedThreads = {};
 
-  int threadGeneration = 0, branchGeneration = 0, threadExtrasVersion = 0;
-  String? switchingToThreadId;
+  final ThreadTransitionCoordinator transitions = ThreadTransitionCoordinator();
+  int threadExtrasVersion = 0;
 
   /// Bumped whenever a thread's committed nodes or branch changes ( split pane sync).
   final ValueNotifier<({String threadId, int rev})> threadLiveRevision =
@@ -310,7 +314,7 @@ class ThreadStore extends ChangeNotifier {
     activeThread = thread;
     selectedChildIndex.clear();
     branchSelectionVersion++;
-    branchGeneration++;
+    transitions.invalidateBranch();
     quotedExcerpt = null;
     this.nodes = visibleNodesFor(thread.id, nodes);
     this.hasEarlierNodes = hasEarlierNodes;

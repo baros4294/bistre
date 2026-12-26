@@ -230,7 +230,7 @@ final List<SettingsSearchEntry> _kUiOnlyEntries = List.unmodifiable([
   ),
   _ui(
     _agt,
-    'sleep',
+    'device',
     'agent.phone_use',
     L10nKey.settingsAgentPhoneUse,
     desc: L10nKey.settingsAgentPhoneUseHint,
@@ -244,7 +244,7 @@ final List<SettingsSearchEntry> _kUiOnlyEntries = List.unmodifiable([
     platform: 'android',
   ),
   _ui(_agt, 'memory', 'agent.memory', L10nKey.memoryTitle),
-  _ui(_agt, 'memory', 'agent.automations', L10nKey.automationsTitle),
+  _ui(_agt, 'schedules', 'agent.automations', L10nKey.automationsTitle),
   _ui(_agt, 'skills', 'agent.skills', L10nKey.skillsTitle),
   _ui(
     _agt,
@@ -317,6 +317,7 @@ SettingsTab? _tabFromProjection(String tab) => switch (tab) {
 String _sectionKeyFromProjection(String sectionId) => switch (sectionId) {
   'agent.workspace' => 'workspace',
   'agent.sleep' => 'sleep',
+  'agent.device' => 'device',
   'data.updates' => 'updates',
   'data.storage' => 'storage',
   _ => sectionId,

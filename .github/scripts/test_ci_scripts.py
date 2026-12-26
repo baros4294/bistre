@@ -2079,6 +2079,26 @@ class SqliteFlagsConfigTests(unittest.TestCase):
             + "\n".join(violations),
         )
 
+    def test_ci_sqlite_fts5_check_compatible_with_omit_compileoption_diags(self) -> None:
+        config_path = REPO_ROOT / ".cargo/config.toml"
+        config = tomllib.loads(config_path.read_text(encoding="utf-8"))
+        flags = config.get("env", {}).get("LIBSQLITE3_FLAGS", "")
+        tokens = set(flags.split())
+        if "-DSQLITE_OMIT_COMPILEOPTION_DIAGS" not in tokens:
+            return
+        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        desktop_job = ci_text.split("  flutter-desktop:\n", 1)[1].split("  android-apk-verify:\n", 1)[0]
+        self.assertNotIn(
+            "grep -Fc 'ENABLE_FTS5'",
+            desktop_job,
+            "SQLITE_OMIT_COMPILEOPTION_DIAGS strips azCompileOpt[] (ENABLE_FTS5); check a runtime FTS5 marker instead",
+        )
+        self.assertIn(
+            "fts5_source_id",
+            desktop_job,
+            "flutter-desktop must verify FTS5 via the compiled SQLite fts5_source_id runtime marker",
+        )
+
 
 def _parse_dart_test_yaml(text: str) -> tuple[set[str], set[str]]:
     """Parse top-level `tags` and `presets` names from `dart_test.yaml`."""

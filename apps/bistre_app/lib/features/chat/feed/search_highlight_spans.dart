@@ -47,29 +47,138 @@ final RegExp _kSearchWhitespace = RegExp(r'\s+');
 
 typedef CompiledSearchQuery = ({List<String> exact, List<String> fallback});
 
+typedef _FoldedSearchText = ({
+  String folded,
+  List<int>? origStarts,
+  List<int>? origEnds,
+});
+
+bool _isAscii(String text) {
+  for (var i = 0; i < text.length; i++) {
+    if (text.codeUnitAt(i) >= 0x80) return false;
+  }
+  return true;
+}
+
+bool _isHighSurrogate(int cu) => cu >= 0xD800 && cu <= 0xDBFF;
+bool _isLowSurrogate(int cu) => cu >= 0xDC00 && cu <= 0xDFFF;
+
+bool _isCombiningMark(int cu) =>
+    (cu >= 0x0300 && cu <= 0x036F) ||
+    (cu >= 0x1AB0 && cu <= 0x1AFF) ||
+    (cu >= 0x1DC0 && cu <= 0x1DFF) ||
+    (cu >= 0x20D0 && cu <= 0x20FF) ||
+    (cu >= 0xFE20 && cu <= 0xFE2F);
+
+String _foldCodePoint(int cp) => switch (cp) {
+  0x00DF || 0x1E9E => 'ss',
+  0x03C2 => '\u03C3',
+  _ => String.fromCharCode(cp).toLowerCase(),
+};
+
+String _foldSearchString(String input) {
+  if (_isAscii(input)) return input.toLowerCase();
+  final buf = StringBuffer();
+  for (var i = 0; i < input.length;) {
+    final cu = input.codeUnitAt(i);
+    if (_isHighSurrogate(cu) &&
+        i + 1 < input.length &&
+        _isLowSurrogate(input.codeUnitAt(i + 1))) {
+      final cp =
+          0x10000 + ((cu - 0xD800) << 10) + (input.codeUnitAt(i + 1) - 0xDC00);
+      buf.write(_foldCodePoint(cp));
+      i += 2;
+    } else {
+      buf.write(_foldCodePoint(cu));
+      i += 1;
+    }
+  }
+  return buf.toString();
+}
+
+_FoldedSearchText _foldWithOffsetMap(String text) {
+  if (_isAscii(text)) {
+    return (folded: text.toLowerCase(), origStarts: null, origEnds: null);
+  }
+  final buf = StringBuffer();
+  final starts = <int>[];
+  final ends = <int>[];
+  for (var i = 0; i < text.length;) {
+    final cu = text.codeUnitAt(i);
+    final isPair =
+        _isHighSurrogate(cu) &&
+        i + 1 < text.length &&
+        _isLowSurrogate(text.codeUnitAt(i + 1));
+    final nextI = isPair ? i + 2 : i + 1;
+    final cp = isPair
+        ? 0x10000 + ((cu - 0xD800) << 10) + (text.codeUnitAt(i + 1) - 0xDC00)
+        : cu;
+    final piece = _foldCodePoint(cp);
+    buf.write(piece);
+    for (var j = 0; j < piece.length; j++) {
+      starts.add(i);
+      ends.add(nextI);
+    }
+    i = nextI;
+  }
+  return (folded: buf.toString(), origStarts: starts, origEnds: ends);
+}
+
+SearchMatchRange _mapFoldedRange(
+  String text,
+  _FoldedSearchText folded,
+  int fStart,
+  int fEnd,
+  int minStart,
+) {
+  final starts = folded.origStarts;
+  final ends = folded.origEnds;
+  if (starts == null || ends == null) return (start: fStart, end: fEnd);
+  var oStart = starts[fStart];
+  var oEnd = ends[fEnd - 1];
+  if (oStart > minStart && _isCombiningMark(text.codeUnitAt(oStart))) {
+    while (oStart > minStart && _isCombiningMark(text.codeUnitAt(oStart))) {
+      oStart--;
+    }
+    if (oStart > minStart &&
+        _isLowSurrogate(text.codeUnitAt(oStart)) &&
+        _isHighSurrogate(text.codeUnitAt(oStart - 1))) {
+      oStart--;
+    }
+  }
+  while (oEnd < text.length && _isCombiningMark(text.codeUnitAt(oEnd))) {
+    oEnd++;
+  }
+  return (start: oStart, end: oEnd);
+}
+
 CompiledSearchQuery? compileSearchQuery(String query) {
-  final lower = query.trim().toLowerCase();
-  if (lower.isEmpty) return null;
-  final terms = lower
+  final folded = _foldSearchString(query.trim());
+  if (folded.isEmpty) return null;
+  final terms = folded
       .split(_kSearchWhitespace)
       .where((t) => t.isNotEmpty)
       .toSet();
   return (
-    exact: <String>[lower],
+    exact: <String>[folded],
     fallback: terms.length <= 1 ? const [] : terms.toList(growable: false),
   );
 }
 
 int _countRanges(
-  String lowerText,
+  String text,
+  _FoldedSearchText folded,
   List<String> terms, [
   List<SearchMatchRange>? out,
 ]) {
+  final haystack = folded.folded;
+  final starts = folded.origStarts;
   var count = 0;
-  for (var cursor = 0; cursor < lowerText.length;) {
+  var lastOrigEnd = 0;
+  for (var cursor = 0; cursor < haystack.length;) {
     var bestStart = -1, bestLen = 0;
     for (final term in terms) {
-      final idx = lowerText.indexOf(term, cursor);
+      final idx = haystack.indexOf(term, cursor);
       if (idx >= 0 &&
           (bestStart < 0 ||
               idx < bestStart ||
@@ -79,37 +188,76 @@ int _countRanges(
       }
     }
     if (bestStart < 0) break;
-    out?.add((start: bestStart, end: bestStart + bestLen));
-    count++;
-    cursor = bestStart + bestLen;
+    final mapped = _mapFoldedRange(
+      text,
+      folded,
+      bestStart,
+      bestStart + bestLen,
+      lastOrigEnd,
+    );
+    if (mapped.start < mapped.end && mapped.start >= lastOrigEnd) {
+      out?.add(mapped);
+      count++;
+      lastOrigEnd = mapped.end;
+    }
+    var nextCursor = bestStart + bestLen;
+    if (starts != null) {
+      while (nextCursor < haystack.length && starts[nextCursor] < lastOrigEnd) {
+        nextCursor++;
+      }
+    }
+    cursor = nextCursor;
   }
   return count;
 }
 
-/// Finds non-overlapping case-insensitive match ranges of [query] in [text].
+/// Finds non-overlapping case-insensitive match ranges of [query] in [text],
+/// mapped back to valid UTF-16 code-unit offsets in [text].
 List<SearchMatchRange> findSearchMatchRanges(String text, String query) {
   final compiled = compileSearchQuery(query);
   if (compiled == null || text.isEmpty) return const [];
-  final lowerText = text.toLowerCase();
+  final folded = _foldWithOffsetMap(text);
   final ranges = <SearchMatchRange>[];
-  _countRanges(lowerText, compiled.exact, ranges);
+  _countRanges(text, folded, compiled.exact, ranges);
   if (ranges.isNotEmpty || compiled.fallback.isEmpty) return ranges;
-  _countRanges(lowerText, compiled.fallback, ranges);
+  _countRanges(text, folded, compiled.fallback, ranges);
   return ranges;
 }
 
 int countCompiledSearchMatches(String text, CompiledSearchQuery compiled) {
   if (text.isEmpty) return 0;
-  final lowerText = text.toLowerCase();
-  final exact = _countRanges(lowerText, compiled.exact);
+  final folded = _foldWithOffsetMap(text);
+  final exact = _countRanges(text, folded, compiled.exact);
   return exact > 0 || compiled.fallback.isEmpty
       ? exact
-      : _countRanges(lowerText, compiled.fallback);
+      : _countRanges(text, folded, compiled.fallback);
 }
 
 int countSearchMatches(String text, String query) {
   final compiled = compileSearchQuery(query);
   return compiled == null ? 0 : countCompiledSearchMatches(text, compiled);
+}
+
+/// Splits [text] into plain and highlighted [TextSpan]s for precomputed [ranges].
+List<InlineSpan> buildSearchMatchSpans(
+  String text, {
+  required List<SearchMatchRange> ranges,
+  required TextStyle baseStyle,
+  required TextStyle Function(int matchIndex) matchStyleFor,
+}) {
+  if (ranges.isEmpty) return [TextSpan(text: text, style: baseStyle)];
+  final spans = <InlineSpan>[];
+  void addSpan(int start, int end, TextStyle style) =>
+      spans.add(TextSpan(text: text.substring(start, end), style: style));
+  var pos = 0;
+  for (var i = 0; i < ranges.length; i++) {
+    final r = ranges[i];
+    if (r.start > pos) addSpan(pos, r.start, baseStyle);
+    addSpan(r.start, r.end, matchStyleFor(i));
+    pos = r.end;
+  }
+  if (pos < text.length) addSpan(pos, text.length, baseStyle);
+  return spans;
 }
 
 /// Splits [text] into plain and highlighted [InlineSpan]s using theme accent tokens.
@@ -137,19 +285,18 @@ int countSearchMatches(String text, String query) {
     color: theme.onAccentWax,
     fontWeight: FontWeight.w600,
   );
-  final spans = <InlineSpan>[];
-  void addSpan(int start, int end, TextStyle style) =>
-      spans.add(TextSpan(text: text.substring(start, end), style: style));
-  var pos = 0;
-  for (var i = 0; i < ranges.length; i++) {
-    final r = ranges[i];
-    if (r.start > pos) addSpan(pos, r.start, baseStyle);
-    final isFocused = highlight.focusedOccurrenceIndex == startOccurrence + i;
-    addSpan(r.start, r.end, isFocused ? focused : regular);
-    pos = r.end;
-  }
-  if (pos < text.length) addSpan(pos, text.length, baseStyle);
-  return (spans: spans, matchCount: ranges.length);
+  return (
+    spans: buildSearchMatchSpans(
+      text,
+      ranges: ranges,
+      baseStyle: baseStyle,
+      matchStyleFor: (i) =>
+          highlight.focusedOccurrenceIndex == startOccurrence + i
+          ? focused
+          : regular,
+    ),
+    matchCount: ranges.length,
+  );
 }
 
 /// Inherited scope carrying the active [SearchHighlightCursor] for a single message.

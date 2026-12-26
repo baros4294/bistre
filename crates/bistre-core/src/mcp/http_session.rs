@@ -23,15 +23,78 @@ use super::mcp_support::{
     mcp_err,
 };
 use crate::mcp_era::{
-    HttpEra, ProbeVerdict, cached_http_era, forget_http_era, http_init_lock, init_params,
-    parse_init_version, probe_verdict, remember_http_era, with_modern_meta,
+    HttpEra, MCP_DISCOVER_PROBE_TIMEOUT, ProbeVerdict, cached_http_era, forget_http_era,
+    http_init_lock, init_params, parse_init_version, probe_verdict, remember_http_era,
+    with_modern_meta,
 };
 
+/// Bounded non-streaming header/body timeout for `initialize` and `tools/list`.
+const MCP_CONTROL_TIMEOUT: Duration = Duration::from_secs(30);
 /// Maximum total duration for an active streaming SSE MCP tool call (`10 min`, `D2-4`).
 const MCP_SSE_MAX_OPEN: Duration = Duration::from_mins(10);
 /// Maximum `GET` `Last-Event-ID` reconnection attempts after an SSE mid-stream drop.
 const MAX_SSE_RESUME_ATTEMPTS: usize = 3;
 const MCP_SESSION_HEADER: &str = "Mcp-Session-Id";
+
+/// Per-method HTTP MCP timeout policy separating response-header waits from SSE lifetimes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct HttpRpcBudget {
+    pub(super) header_timeout: Duration,
+    pub(super) body_timeout: Duration,
+}
+
+impl HttpRpcBudget {
+    pub(super) fn for_method(method: &str) -> Self {
+        match method {
+            "server/discover" => Self {
+                header_timeout: MCP_DISCOVER_PROBE_TIMEOUT,
+                body_timeout: MCP_DISCOVER_PROBE_TIMEOUT,
+            },
+            "initialize" | "tools/list" => Self {
+                header_timeout: MCP_CONTROL_TIMEOUT,
+                body_timeout: MCP_CONTROL_TIMEOUT,
+            },
+            _ => Self {
+                header_timeout: MCP_CALL_TIMEOUT,
+                body_timeout: MCP_CALL_TIMEOUT,
+            },
+        }
+    }
+}
+
+/// Shared wall-clock deadline, cumulative byte cap, and resume cursor across an SSE stream
+/// and all `Last-Event-ID` reconnection attempts.
+pub(super) struct SseResumeState {
+    pub(super) deadline: tokio::time::Instant,
+    pub(super) remaining_bytes: usize,
+    pub(super) last_event_id: Option<String>,
+    attempt: usize,
+}
+
+impl SseResumeState {
+    fn new(now: tokio::time::Instant) -> Self {
+        Self {
+            deadline: now + MCP_SSE_MAX_OPEN,
+            remaining_bytes: MAX_MCP_HTTP_RESPONSE_BYTES,
+            last_event_id: None,
+            attempt: 0,
+        }
+    }
+
+    pub(super) fn remaining_time(&self) -> Duration {
+        self.deadline
+            .saturating_duration_since(tokio::time::Instant::now())
+    }
+
+    fn can_resume(&self, err: &bistre_protocol::BistreError) -> bool {
+        self.attempt < MAX_SSE_RESUME_ATTEMPTS
+            && matches!(
+                err.detail_code.as_deref(),
+                Some("mcp_sse_read" | "mcp_sse_empty")
+            )
+            && self.last_event_id.as_deref().is_some_and(|s| !s.is_empty())
+    }
+}
 
 pub(super) fn request(id: u64, method: &str, params: &Value) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
@@ -250,6 +313,7 @@ impl<'a> McpSession<'a> {
         cancel: &CancellationToken,
     ) -> BistreResult<Value> {
         let req_id = body.get("id").and_then(Value::as_u64);
+        let budget = HttpRpcBudget::for_method(method);
         let mut renewed = false;
         loop {
             if cancel.is_cancelled() {
@@ -262,7 +326,7 @@ impl<'a> McpSession<'a> {
             let resp = tokio::select! {
                 biased;
                 () = cancel.cancelled() => return Err(mcp_err("mcp_cancelled")),
-                res = self.transport.open_json_response(self.url, headers, Some(body), MCP_SSE_MAX_OPEN) => res?,
+                res = self.transport.open_json_response(self.url, headers, Some(body), budget.header_timeout) => res?,
             };
             let status = resp.status();
             let resp_headers = resp.headers().clone();
@@ -284,7 +348,7 @@ impl<'a> McpSession<'a> {
                 let bytes = read_http_body_bounded(
                     resp,
                     MAX_MCP_HTTP_RESPONSE_BYTES,
-                    MCP_CALL_TIMEOUT,
+                    budget.body_timeout,
                     cancel,
                 )
                 .await?;
@@ -298,28 +362,20 @@ impl<'a> McpSession<'a> {
                 return handle_http_error(status, &resp_headers, &bytes);
             }
             let val = self
-                .decode_success_response(resp, req_id, method, tool_name, cancel)
+                .decode_success_response(resp, req_id, method, tool_name, budget, cancel)
                 .await?;
             return json_rpc_result(val);
         }
     }
 
-    async fn decode_success_response(
-        &self,
+    async fn decode_json_response(
         resp: crate::http_clients::HttpResponse,
         req_id: Option<u64>,
-        method: &str,
-        tool_name: Option<&str>,
+        max_bytes: usize,
+        timeout: Duration,
         cancel: &CancellationToken,
     ) -> BistreResult<Value> {
-        if is_content_type(resp.headers(), "text/event-stream") {
-            return self
-                .stream_sse_with_resume(resp, req_id, method, tool_name, cancel)
-                .await;
-        }
-        let bytes =
-            read_http_body_bounded(resp, MAX_MCP_HTTP_RESPONSE_BYTES, MCP_CALL_TIMEOUT, cancel)
-                .await?;
+        let bytes = read_http_body_bounded(resp, max_bytes, timeout, cancel).await?;
         let text = std::str::from_utf8(&bytes).map_err(|_| mcp_err("mcp_json"))?;
         let val = serde_json::from_str::<Value>(text).map_err(|_| mcp_err("mcp_json"))?;
         if let Some(expected_id) = req_id
@@ -330,50 +386,112 @@ impl<'a> McpSession<'a> {
         Ok(val)
     }
 
+    async fn decode_success_response(
+        &self,
+        resp: crate::http_clients::HttpResponse,
+        req_id: Option<u64>,
+        method: &str,
+        tool_name: Option<&str>,
+        budget: HttpRpcBudget,
+        cancel: &CancellationToken,
+    ) -> BistreResult<Value> {
+        if is_content_type(resp.headers(), "text/event-stream") {
+            return self
+                .stream_sse_with_resume(resp, req_id, method, tool_name, budget, cancel)
+                .await;
+        }
+        Self::decode_json_response(
+            resp,
+            req_id,
+            MAX_MCP_HTTP_RESPONSE_BYTES,
+            budget.body_timeout,
+            cancel,
+        )
+        .await
+    }
+
+    async fn open_sse_resume(
+        &self,
+        method: &str,
+        tool_name: Option<&str>,
+        state: &SseResumeState,
+        budget: HttpRpcBudget,
+        cancel: &CancellationToken,
+    ) -> BistreResult<crate::http_clients::HttpResponse> {
+        let remaining = state.remaining_time();
+        if remaining.is_zero() {
+            return Err(mcp_err("mcp_sse_timeout"));
+        }
+        let bearer = self.resolve_bearer();
+        let headers = self.build_headers(
+            method,
+            tool_name,
+            bearer.as_deref(),
+            false,
+            state.last_event_id.as_deref(),
+        )?;
+        let open_timeout = remaining.min(budget.header_timeout);
+        let res = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err(mcp_err("mcp_cancelled")),
+            res = self.transport.open_json_response(self.url, headers, None, open_timeout) => res,
+        };
+        match res {
+            Ok(resp) => Ok(resp),
+            Err(err) if err.detail_code.as_deref() == Some("mcp_timeout") => {
+                Err(mcp_err("mcp_sse_timeout"))
+            }
+            Err(err) => Err(err),
+        }
+    }
+
     async fn stream_sse_with_resume(
         &self,
         mut resp: crate::http_clients::HttpResponse,
         req_id: Option<u64>,
         method: &str,
         tool_name: Option<&str>,
+        budget: HttpRpcBudget,
         cancel: &CancellationToken,
     ) -> BistreResult<Value> {
-        let mut last_event_id: Option<String> = None;
-        for attempt in 0..=MAX_SSE_RESUME_ATTEMPTS {
-            match stream_mcp_sse_response(resp, req_id, self.server_id, cancel, &mut last_event_id)
-                .await
-            {
+        let mut state = SseResumeState::new(tokio::time::Instant::now());
+        loop {
+            match stream_mcp_sse_response(resp, req_id, self.server_id, cancel, &mut state).await {
                 Ok(val) => return Ok(val),
-                Err(err)
-                    if attempt < MAX_SSE_RESUME_ATTEMPTS
-                        && matches!(
-                            err.detail_code.as_deref(),
-                            Some("mcp_sse_read" | "mcp_sse_empty")
-                        )
-                        && last_event_id.as_deref().is_some_and(|s| !s.is_empty()) =>
-                {
-                    let bearer = self.resolve_bearer();
-                    let headers = self.build_headers(
-                        method,
-                        tool_name,
-                        bearer.as_deref(),
-                        false,
-                        last_event_id.as_deref(),
-                    )?;
-                    let resumed = tokio::select! {
-                        biased;
-                        () = cancel.cancelled() => return Err(mcp_err("mcp_cancelled")),
-                        res = self.transport.open_json_response(self.url, headers, None, MCP_SSE_MAX_OPEN) => res?,
-                    };
-                    if !resumed.status().is_success() {
+                Err(err) if state.can_resume(&err) => {
+                    state.attempt = state.attempt.saturating_add(1);
+                    let resumed = self
+                        .open_sse_resume(method, tool_name, &state, budget, cancel)
+                        .await?;
+                    let status = resumed.status();
+                    if matches!(status, StatusCode::NOT_FOUND | StatusCode::GONE) {
+                        return Err(mcp_err("mcp_session_expired"));
+                    }
+                    if !status.is_success() {
                         return Err(err);
+                    }
+                    if is_content_type(resumed.headers(), "application/json") {
+                        let remaining = state.remaining_time();
+                        if remaining.is_zero() {
+                            return Err(mcp_err("mcp_sse_timeout"));
+                        }
+                        return Self::decode_json_response(
+                            resumed,
+                            req_id,
+                            state.remaining_bytes,
+                            remaining.min(budget.body_timeout),
+                            cancel,
+                        )
+                        .await;
+                    }
+                    if !is_content_type(resumed.headers(), "text/event-stream") {
+                        return Err(mcp_err("mcp_sse_content_type"));
                     }
                     resp = resumed;
                 }
                 Err(err) => return Err(err),
             }
         }
-        Err(mcp_err("mcp_sse_empty"))
     }
 
     async fn initialize(&mut self) -> BistreResult<Value> {
@@ -391,7 +509,7 @@ impl<'a> McpSession<'a> {
             None,
         ) && let Err(err) = self
             .transport
-            .open_json_response(self.url, headers, Some(&notif), MCP_CALL_TIMEOUT)
+            .open_json_response(self.url, headers, Some(&notif), MCP_CONTROL_TIMEOUT)
             .await
         {
             crate::events::debug_err(&err, "mcp notifications/initialized ignored");
@@ -416,7 +534,11 @@ impl<'a> McpSession<'a> {
     pub(super) async fn settle(&mut self, answer: BistreResult<Value>) -> BistreResult<Value> {
         match &answer {
             Ok(_) => remember_http_era(&self.era_key, self.server_id, self.era()),
-            Err(err) if is_rpc_answer(err) && !is_expired_session_error(err) => {
+            Err(err) if is_expired_session_error(err) => {
+                forget_http_era(&self.era_key);
+                self.close().await;
+            }
+            Err(err) if is_rpc_answer(err) => {
                 remember_http_era(&self.era_key, self.server_id, self.era());
             }
             Err(err) if is_transient_or_single_call_error(err) => {}

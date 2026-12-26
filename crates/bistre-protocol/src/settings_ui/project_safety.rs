@@ -169,7 +169,7 @@ pub(super) fn agent_workspace_section(s: &AppSettings) -> SettingSection {
     }
 }
 
-pub(super) fn agent_sleep_section(s: &AppSettings, u: &UiPrefsRecord) -> SettingSection {
+pub(super) fn agent_sleep_section(s: &AppSettings) -> SettingSection {
     let g = SettingTabId::Agent;
     let sec = "agent.sleep";
     let mut rows = vec![
@@ -213,7 +213,7 @@ pub(super) fn agent_sleep_section(s: &AppSettings, u: &UiPrefsRecord) -> Setting
             s.daemon_keep_alive_when_active,
         ),
     ];
-    rows.extend(agent_platform_rows(s, u, g, sec));
+    rows.extend(agent_sleep_policy_rows(s, g, sec));
     SettingSection {
         id: sec.to_owned(),
         tab: g,
@@ -222,12 +222,7 @@ pub(super) fn agent_sleep_section(s: &AppSettings, u: &UiPrefsRecord) -> Setting
     }
 }
 
-fn agent_platform_rows(
-    s: &AppSettings,
-    u: &UiPrefsRecord,
-    tab: SettingTabId,
-    sec: &str,
-) -> Vec<SettingRow> {
+fn agent_sleep_policy_rows(s: &AppSettings, tab: SettingTabId, sec: &str) -> Vec<SettingRow> {
     vec![
         make_row(
             RowMeta {
@@ -260,19 +255,6 @@ fn agent_platform_rows(
         ),
         toggle_ext(
             RowMeta {
-                id: SettingId::ComputerUseEnabled,
-                anchor: "agent.computer_use",
-                tab,
-                sec,
-                label: "settings.agent.computer_use",
-                desc: Some("settings.agent.computer_use_hint"),
-                platform: SettingPlatform::DesktopNonWayland,
-                verb: None,
-            },
-            u.computer_use_enabled,
-        ),
-        toggle_ext(
-            RowMeta {
                 id: SettingId::AndroidKeepReady,
                 anchor: "agent.android_keep_ready",
                 tab,
@@ -284,20 +266,45 @@ fn agent_platform_rows(
             },
             s.android_keep_ready,
         ),
-        toggle_ext(
-            RowMeta {
-                id: SettingId::TermuxBridgeEnabled,
-                anchor: "agent.termux",
-                tab,
-                sec,
-                label: "settings.agent.termux_title",
-                desc: None,
-                platform: SettingPlatform::Android,
-                verb: None,
-            },
-            s.termux_bridge_enabled,
-        ),
     ]
+}
+
+pub(super) fn agent_device_section(s: &AppSettings, u: &UiPrefsRecord) -> SettingSection {
+    let g = SettingTabId::Agent;
+    let sec = "agent.device";
+    SettingSection {
+        id: sec.to_owned(),
+        tab: g,
+        title_key: "settings.subtab.agent.device".to_owned(),
+        rows: vec![
+            toggle_ext(
+                RowMeta {
+                    id: SettingId::ComputerUseEnabled,
+                    anchor: "agent.computer_use",
+                    tab: g,
+                    sec,
+                    label: "settings.agent.computer_use",
+                    desc: Some("settings.agent.computer_use_hint"),
+                    platform: SettingPlatform::DesktopNonWayland,
+                    verb: None,
+                },
+                u.computer_use_enabled,
+            ),
+            toggle_ext(
+                RowMeta {
+                    id: SettingId::TermuxBridgeEnabled,
+                    anchor: "agent.termux",
+                    tab: g,
+                    sec,
+                    label: "settings.agent.termux_title",
+                    desc: None,
+                    platform: SettingPlatform::Android,
+                    verb: None,
+                },
+                s.termux_bridge_enabled,
+            ),
+        ],
+    }
 }
 
 pub(super) fn data_updates_section(s: &AppSettings) -> SettingSection {
