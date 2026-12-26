@@ -612,25 +612,61 @@ jobs:
           path: target/release/bistre-tool
           key: bistre-tool-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
       - name: Setup Rust toolchain, lint cache, and cargo-deny
+        id: setup-rust
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           components: ${{ runner.os == 'Linux' && 'rustfmt,clippy' || 'clippy' }}
           target: ${{ runner.os == 'Linux' && format('{0}{1}{2}', (needs.plan.outputs.rust_windows != 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true')) && 'x86_64-pc-windows-gnu' || '', (needs.plan.outputs.rust_windows != 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true') && needs.plan.outputs.android_clippy == 'true') && ',' || '', needs.plan.outputs.android_clippy == 'true' && 'x86_64-linux-android' || '') || '' }}
-          cache-shared-key: rust-lint-v2-${{ matrix.os }}
+          cache-shared-key: rust-lint-v3-${{ matrix.os }}
           cache-workspace-crates: "false"
-          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule') }}
           install-tools: ${{ runner.os == 'Linux' && 'cargo-deny@0.22.0' || '' }}
-      - name: Install MinGW C compiler for Windows target cross-check (Linux PR)
-        if: runner.os == 'Linux' && needs.plan.outputs.rust_windows != 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true')
+      - name: Restore cached MinGW packages (Linux)
+        id: mingw-cache
+        if: runner.os == 'Linux'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bistre-mingw-debs
+          key: mingw-debs-v1-${{ runner.os }}-ubuntu-24.04
+      - name: Install MinGW C compiler for Windows target cross-check (Linux)
+        if: >-
+          runner.os == 'Linux' && (
+            (needs.plan.outputs.rust_windows != 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true')) ||
+            (github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule') && (steps.mingw-cache.outputs.cache-hit != 'true' || steps.setup-rust.outputs.cache-hit != 'true'))
+          )
         shell: bash
+        env:
+          MINGW_CACHE_HIT: ${{ steps.mingw-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
-          if ! command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
-            echo "::group::Install gcc-mingw-w64-x86-64-win32"
-            sudo apt-get update -qq
-            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64-win32
-            echo "::endgroup::"
+          mingw_dir="${HOME}/.cache/bistre-mingw-debs"
+          if [ "${MINGW_CACHE_HIT:-}" = "true" ] && compgen -G "${mingw_dir}/*.deb" >/dev/null; then
+            if ! command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
+              echo "::group::Install gcc-mingw-w64-x86-64-win32 from cached .deb packages"
+              if sudo dpkg -i "${mingw_dir}/"*.deb; then
+                echo "::endgroup::"
+                exit 0
+              fi
+              echo "::warning::Cached MinGW .deb install failed; falling back to apt-get." >&2
+              echo "::endgroup::"
+            else
+              exit 0
+            fi
           fi
+          echo "::group::Install gcc-mingw-w64-x86-64-win32 via apt-get"
+          sudo apt-get update -qq
+          rm -rf "$mingw_dir"
+          mkdir -p "$mingw_dir"
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -f --no-install-recommends -o "Dir::Cache::archives=${mingw_dir}" gcc-mingw-w64-x86-64-win32
+          sudo rm -rf "${mingw_dir}/partial" "${mingw_dir}/lock"
+          sudo chown -R "$(id -u):$(id -g)" "$mingw_dir"
+          echo "::endgroup::"
+      - name: Save cached MinGW packages on main
+        if: runner.os == 'Linux' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule') && steps.mingw-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bistre-mingw-debs
+          key: mingw-debs-v1-${{ runner.os }}-ubuntu-24.04
       - name: Prepare writable Android SDK cache directories (Android Clippy)
         if: runner.os == 'Linux' && needs.plan.outputs.android_clippy == 'true'
         shell: bash
@@ -660,6 +696,7 @@ jobs:
           RUST_FULL_WORKSPACE: ${{ needs.plan.outputs.rust_full_workspace }}
           IMPACTED_CRATES: ${{ needs.plan.outputs.impacted_crates }}
           RUN_WINDOWS_CROSS_CHECK: ${{ runner.os == 'Linux' && needs.plan.outputs.rust_windows != 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true') }}
+          WARM_WINDOWS_CROSS_CACHE: ${{ runner.os == 'Linux' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule') && steps.setup-rust.outputs.cache-hit != 'true' }}
           RUN_ANDROID_CLIPPY: ${{ runner.os == 'Linux' && needs.plan.outputs.android_clippy == 'true' }}
         run: |
           set -euo pipefail
@@ -714,6 +751,12 @@ jobs:
               echo "ERROR: Forbidden HTTP/ICU4X dependency leaked into bistre-ffi (in-process-engine)"
               return 1
             fi
+          }
+
+          run_warm_win_cross() {
+            rustup target add x86_64-pc-windows-gnu
+            cargo check --locked --target x86_64-pc-windows-gnu --workspace --all-targets
+            cargo check --locked --target x86_64-pc-windows-gnu -p bistre-ffi --all-targets --features in-process-engine
           }
 
           impacted_list=()
@@ -815,6 +858,9 @@ jobs:
               elif [ "$rc_clippy" -eq 0 ]; then
                 printf 'Clippy (Windows Cross-Check FFI In-Process)\tskip\t0\tcargo clippy --locked --target x86_64-pc-windows-gnu -p bistre-ffi --all-targets --features in-process-engine -- -D warnings\tnot impacted\n' > "${par_dir}/clippy_win_ffi.tsv"
               fi
+            elif [ "${WARM_WINDOWS_CROSS_CACHE:-false}" = "true" ]; then
+              run_par_gate "clippy_win_ws" "Warm Windows Cross-Check Cache" "cargo check --locked --target x86_64-pc-windows-gnu --workspace --all-targets" \
+                run_warm_win_cross || rc_clippy=$?
             elif [ "$RUNNER_OS_NAME" = "Linux" ]; then
               printf 'Clippy (Windows Cross-Check)\tskip\t0\tcargo clippy --locked --target x86_64-pc-windows-gnu --workspace --all-targets -- -D warnings\tnative Windows lint runs\n' > "${par_dir}/clippy_win_ws.tsv"
             fi

@@ -2242,6 +2242,7 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
 
         self.assertEqual(prefix_writers.get("bistre-tool-bin-v1-"), ["guard-and-lint"])
         self.assertEqual(prefix_writers.get("bistre-ffi-debug-v2-"), ["flutter-test"])
+        self.assertEqual(prefix_writers.get("mingw-debs-v1-"), ["rust-lint"])
         self.assertEqual(prefix_writers.get("mold-valgrind-debs-v1-"), ["rust-bench-stress"])
 
         for prefix, writers in prefix_writers.items():
@@ -2446,8 +2447,20 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         rust_lint_job = ci_text.split("  rust-lint:\n", 1)[1].split("  rust-test:\n", 1)[0]
         self.assertIn("components: ${{ runner.os == 'Linux' && 'rustfmt,clippy' || 'clippy' }}", rust_lint_job)
         self.assertIn("if: runner.os == 'Linux'", rust_lint_job)
-        self.assertIn("cache-shared-key: rust-lint-v2-${{ matrix.os }}", rust_lint_job)
+        self.assertIn("cache-shared-key: rust-lint-v3-${{ matrix.os }}", rust_lint_job)
         self.assertIn('cache-workspace-crates: "false"', rust_lint_job)
+        self.assertIn("key: mingw-debs-v1-${{ runner.os }}-ubuntu-24.04", rust_lint_job)
+        self.assertIn("path: ~/.cache/bistre-mingw-debs", rust_lint_job)
+        self.assertIn('sudo dpkg -i "${mingw_dir}/"*.deb', rust_lint_job)
+        self.assertIn("WARM_WINDOWS_CROSS_CACHE:", rust_lint_job)
+        self.assertIn(
+            "cargo check --locked --target x86_64-pc-windows-gnu --workspace --all-targets",
+            rust_lint_job,
+        )
+        self.assertIn(
+            "cargo check --locked --target x86_64-pc-windows-gnu -p bistre-ffi --all-targets --features in-process-engine",
+            rust_lint_job,
+        )
         self.assertIn('run_par_gate "heavy_tests_check" "Heavy Tests Check"', rust_lint_job)
         self.assertIn("cargo check --locked --tests", rust_lint_job)
         self.assertIn('emit_par "heavy_tests_check"', rust_lint_job)
