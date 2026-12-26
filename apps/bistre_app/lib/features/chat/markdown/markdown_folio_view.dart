@@ -640,9 +640,10 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
                     children: [
                       for (var col = 0; col < colCount; col++)
                         Semantics(
-                          label:
-                              '${block.header[col].plain}: ${col < block.rows[r].length ? block.rows[r][col].plain : ''}',
-                          excludeSemantics: true,
+                          container: true,
+                          label: block.header[col].plain.isEmpty
+                              ? null
+                              : block.header[col].plain,
                           child: cellWidget(
                             col < block.rows[r].length
                                 ? block.rows[r][col]
@@ -875,13 +876,18 @@ class _MdDetailsBlockState extends State<_MdDetailsBlock> {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.maybeOf(context);
+    final summary = widget.summary.isEmpty
+        ? (l10n?.t(L10nKey.chatDetailsDefaultSummary) ??
+              L10nKey.chatDetailsDefaultSummary.key)
+        : widget.summary;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       spacing: 6,
       children: [
         PressableArea(
-          label: widget.summary,
+          label: summary,
           expanded: _open,
           onPressed: () => setState(() => _open = !_open),
           child: bistreRow(
@@ -889,7 +895,7 @@ class _MdDetailsBlockState extends State<_MdDetailsBlock> {
               (_open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd)
                   .glyph(12, theme.inkMuted),
               Text(
-                widget.summary,
+                summary,
                 style: widget.baseStyle.copyWith(fontWeight: FontWeight.w600),
               ).exp,
             ],

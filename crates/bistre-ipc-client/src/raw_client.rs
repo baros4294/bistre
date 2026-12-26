@@ -233,8 +233,7 @@ impl IpcRawClient {
         let payload = self.call_raw("_host_linux_clipboard", Value::Null).await?;
         let files: Vec<String> = payload
             .get("files")
-            .cloned()
-            .map(serde_json::from_value)
+            .map(bistre_protocol::from_json_value)
             .transpose()
             .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_decode"))?
             .unwrap_or_default();

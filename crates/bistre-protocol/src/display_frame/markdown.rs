@@ -74,25 +74,254 @@ fn prepare_markdown(markdown: &str, is_streaming: bool) -> String {
     }
 }
 
-/// Converts `\[...\]` and `\(...\)` TeX delimiters outside fenced code blocks into `$$...$$` / `$...$`.
+/// Converts `\[...\]` and `\(...\)` TeX delimiters in prose segments only into
+/// `$$...$$` / `$...$`, preserving backtick fences, tilde fences (`~~~`), and
+/// arbitrary-length inline backtick code spans verbatim in linear time.
 pub(super) fn normalize_tex_delimiters(source: &str) -> String {
     if !source.contains(r"\(") && !source.contains(r"\[") {
         return source.to_owned();
     }
+    if !source.contains('`') && !source.contains("~~~") {
+        return normalize_prose_tex(source);
+    }
+
     let mut out = String::with_capacity(source.len() + 16);
-    for (idx, part) in source.split("```").enumerate() {
-        if idx > 0 {
-            out.push_str("```");
-        }
-        if idx % 2 == 0 {
-            let step1 = replace_delimited(part, r"\[", r"\]", "\n\n$$", "$$\n\n", true);
-            let step2 = replace_delimited(&step1, r"\(", r"\)", "$", "$", false);
-            out.push_str(&step2);
+    let len = source.len();
+    let mut pos = 0;
+    let mut prose_start = 0;
+
+    while pos < len {
+        let line_end = find_line_end(source, pos);
+        if let Some((fence_char, fence_len)) = match_fence_open(source, pos, line_end) {
+            if pos > prose_start
+                && let Some(prose) = source.get(prose_start..pos)
+            {
+                normalize_prose_chunk(prose, &mut out);
+            }
+            let mut scan = if line_end < len { line_end + 1 } else { len };
+            while scan < len {
+                let next_end = find_line_end(source, scan);
+                let is_close = is_fence_close(source, scan, next_end, fence_char, fence_len);
+                scan = if next_end < len { next_end + 1 } else { len };
+                if is_close {
+                    break;
+                }
+            }
+            if let Some(fenced) = source.get(pos..scan) {
+                out.push_str(fenced);
+            }
+            pos = scan;
+            prose_start = scan;
         } else {
-            out.push_str(part);
+            pos = if line_end < len { line_end + 1 } else { len };
         }
     }
+
+    if prose_start < len
+        && let Some(tail) = source.get(prose_start..)
+    {
+        normalize_prose_chunk(tail, &mut out);
+    }
     out
+}
+
+fn find_line_end(source: &str, start: usize) -> usize {
+    source
+        .get(start..)
+        .and_then(|s| s.find('\n'))
+        .map_or(source.len(), |rel| start + rel)
+}
+
+fn match_fence_open(source: &str, line_start: usize, line_end: usize) -> Option<(u8, usize)> {
+    let bytes = source.as_bytes();
+    let mut i = line_start;
+    let mut spaces = 0;
+    while i < line_end && spaces < 3 && bytes.get(i) == Some(&b' ') {
+        i += 1;
+        spaces += 1;
+    }
+    let &ch = bytes.get(i).filter(|_| i < line_end)?;
+    if ch != b'`' && ch != b'~' {
+        return None;
+    }
+    let mut count = 0;
+    while i < line_end && bytes.get(i) == Some(&ch) {
+        i += 1;
+        count += 1;
+    }
+    if count < 3 {
+        return None;
+    }
+    // CommonMark: backtick fence info strings cannot contain backticks.
+    if ch == b'`'
+        && bytes
+            .get(i..line_end)
+            .is_some_and(|rest| rest.contains(&b'`'))
+    {
+        return None;
+    }
+    Some((ch, count))
+}
+
+fn is_fence_close(
+    source: &str,
+    line_start: usize,
+    line_end: usize,
+    fence_char: u8,
+    min_len: usize,
+) -> bool {
+    let bytes = source.as_bytes();
+    let mut i = line_start;
+    let mut spaces = 0;
+    while i < line_end && spaces < 3 && bytes.get(i) == Some(&b' ') {
+        i += 1;
+        spaces += 1;
+    }
+    let mut count = 0;
+    while i < line_end && bytes.get(i) == Some(&fence_char) {
+        i += 1;
+        count += 1;
+    }
+    if count < min_len {
+        return false;
+    }
+    bytes
+        .get(i..line_end)
+        .is_some_and(|rest| rest.iter().all(|b| matches!(b, b' ' | b'\t' | b'\r')))
+}
+
+fn normalize_prose_chunk(chunk: &str, out: &mut String) {
+    if !chunk.contains(r"\(") && !chunk.contains(r"\[") {
+        out.push_str(chunk);
+        return;
+    }
+    if !chunk.contains('`') {
+        out.push_str(&normalize_prose_tex(chunk));
+        return;
+    }
+
+    // Split on blank lines so an unclosed backtick in one paragraph cannot
+    // swallow TeX delimiters in a later paragraph.
+    let len = chunk.len();
+    let mut para_start = 0;
+    let mut pos = 0;
+    while pos < len {
+        let line_end = find_line_end(chunk, pos);
+        let next_pos = if line_end < len { line_end + 1 } else { len };
+        if is_blank_line(chunk, pos, line_end) {
+            if pos > para_start
+                && let Some(para) = chunk.get(para_start..pos)
+            {
+                normalize_paragraph(para, out);
+            }
+            if let Some(blank) = chunk.get(pos..next_pos) {
+                out.push_str(blank);
+            }
+            para_start = next_pos;
+        }
+        pos = next_pos;
+    }
+    if para_start < len
+        && let Some(tail) = chunk.get(para_start..)
+    {
+        normalize_paragraph(tail, out);
+    }
+}
+
+fn is_blank_line(source: &str, start: usize, end: usize) -> bool {
+    source.as_bytes().get(start..end).is_some_and(|line| {
+        line.iter()
+            .all(|b| matches!(b, b' ' | b'\t' | b'\r' | b'\n'))
+    })
+}
+
+fn normalize_paragraph(para: &str, out: &mut String) {
+    if !para.contains(r"\(") && !para.contains(r"\[") {
+        out.push_str(para);
+        return;
+    }
+    if !para.contains('`') {
+        out.push_str(&normalize_prose_tex(para));
+        return;
+    }
+
+    // Pre-index all backtick runs by length for amortized O(1) closer lookup.
+    let bytes = para.as_bytes();
+    let len = bytes.len();
+    let mut runs_by_len: std::collections::HashMap<usize, Vec<usize>> =
+        std::collections::HashMap::new();
+    let mut scan = 0;
+    while scan < len {
+        if bytes.get(scan) == Some(&b'`') {
+            let start = scan;
+            while scan < len && bytes.get(scan) == Some(&b'`') {
+                scan += 1;
+            }
+            runs_by_len.entry(scan - start).or_default().push(start);
+        } else {
+            scan += 1;
+        }
+    }
+
+    let mut cursors: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
+    let mut prose_start = 0;
+    let mut i = 0;
+    while i < len {
+        let Some(&b) = bytes.get(i) else {
+            break;
+        };
+        if b == b'\\' && bytes.get(i + 1) == Some(&b'`') {
+            i += 2;
+            continue;
+        }
+        if b == b'`' {
+            let open_start = i;
+            while i < len && bytes.get(i) == Some(&b'`') {
+                i += 1;
+            }
+            let tick_len = i - open_start;
+            if let Some(runs) = runs_by_len.get(&tick_len) {
+                let cursor = cursors.entry(tick_len).or_insert(0);
+                while let Some(&pos) = runs.get(*cursor) {
+                    if pos <= open_start {
+                        *cursor += 1;
+                    } else {
+                        break;
+                    }
+                }
+                if let Some(&close_start) = runs.get(*cursor) {
+                    let close_end = close_start + tick_len;
+                    if open_start > prose_start
+                        && let Some(prose) = para.get(prose_start..open_start)
+                    {
+                        out.push_str(&normalize_prose_tex(prose));
+                    }
+                    if let Some(code_span) = para.get(open_start..close_end) {
+                        out.push_str(code_span);
+                    }
+                    i = close_end;
+                    prose_start = close_end;
+                    continue;
+                }
+            }
+            continue;
+        }
+        i += 1;
+    }
+
+    if prose_start < len
+        && let Some(tail) = para.get(prose_start..)
+    {
+        out.push_str(&normalize_prose_tex(tail));
+    }
+}
+
+fn normalize_prose_tex(prose: &str) -> String {
+    if !prose.contains(r"\(") && !prose.contains(r"\[") {
+        return prose.to_owned();
+    }
+    let step1 = replace_delimited(prose, r"\[", r"\]", "\n\n$$", "$$\n\n", true);
+    replace_delimited(&step1, r"\(", r"\)", "$", "$", false)
 }
 
 fn replace_delimited(
@@ -211,16 +440,11 @@ fn try_group_details(
     let child_prefix = format!("{id}:d");
     let mut child_counter = 0;
     let body_blocks = project_blocks(&body_raw, &child_prefix, &mut child_counter);
-    let final_summary = if summary.is_empty() {
-        "Details".to_owned()
-    } else {
-        summary
-    };
     Some((
         DisplayBlock {
             id,
             kind: DisplayBlockKind::Details {
-                summary: final_summary,
+                summary,
                 blocks: body_blocks,
             },
         },

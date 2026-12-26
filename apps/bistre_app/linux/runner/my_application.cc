@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <dlfcn.h>
 #include <limits>
 #ifdef __GLIBC__
 #include <malloc.h>
@@ -521,6 +522,68 @@ static gboolean has_hardware_drm_render_node() {
   return found;
 }
 
+// Returns TRUE when running without a hardware GPU render node (headless Xvfb, VMs,
+// or LIBGL_ALWAYS_SOFTWARE=1) or when FLUTTER_LINUX_RENDERER=software is requested,
+// unless BISTRE_IMPELLER=on or a non-software FLUTTER_LINUX_RENDERER is explicitly set.
+static gboolean should_use_software_renderer() {
+  if (is_env_truthy(g_getenv("BISTRE_IMPELLER"))) {
+    return FALSE;
+  }
+  const gchar* renderer = g_getenv("FLUTTER_LINUX_RENDERER");
+  if (renderer != nullptr && *renderer != '\0') {
+    return g_ascii_strcasecmp(renderer, "software") == 0;
+  }
+  if (is_env_truthy(g_getenv("LIBGL_ALWAYS_SOFTWARE"))) {
+    return TRUE;
+  }
+  return !has_hardware_drm_render_node();
+}
+
+static void* stub_egl_get_platform_display(uint32_t platform,
+                                           void* native_display,
+                                           const int32_t* attrib_list) {
+  (void)platform;
+  (void)native_display;
+  (void)attrib_list;
+  return nullptr;
+}
+
+static uint32_t stub_egl_initialize(void* dpy, int32_t* major, int32_t* minor) {
+  (void)dpy;
+  (void)major;
+  (void)minor;
+  return 0;
+}
+
+// Even when FLUTTER_LINUX_RENDERER=software is set, Flutter's Linux embedder still
+// probes EGL via libepoxy before selecting FlCompositorSoftware, which causes glvnd
+// to dlopen libEGL_mesa -> libgallium -> libLLVM (~30+ MiB RSS) and discard it.
+// Redirecting libepoxy's writable EGL entry-point pointers avoids loading Mesa/LLVM
+// while leaving hardware-GPU sessions completely untouched.
+static void disable_epoxy_egl_probe() {
+  using GetPlatformDisplayFn = void* (*)(uint32_t, void*, const int32_t*);
+  using EglInitializeFn = uint32_t (*)(void*, int32_t*, int32_t*);
+  auto* get_display_slot = reinterpret_cast<GetPlatformDisplayFn*>(
+      dlsym(RTLD_DEFAULT, "epoxy_eglGetPlatformDisplayEXT"));
+  if (get_display_slot != nullptr) {
+    *get_display_slot = stub_egl_get_platform_display;
+  }
+  auto* init_slot = reinterpret_cast<EglInitializeFn*>(
+      dlsym(RTLD_DEFAULT, "epoxy_eglInitialize"));
+  if (init_slot != nullptr) {
+    *init_slot = stub_egl_initialize;
+  }
+}
+
+void my_application_configure_renderer() {
+  if (!should_use_software_renderer()) {
+    return;
+  }
+  g_setenv("FLUTTER_LINUX_RENDERER", "software", FALSE);
+  g_setenv("GDK_GL", "disable", FALSE);
+  disable_epoxy_egl_probe();
+}
+
 // Impeller by default on hardware GPUs; automatically falls back to Skia on software-GL
 // hosts (headless Xvfb, VMs, or LIBGL_ALWAYS_SOFTWARE=1) where Impeller OpenGLESSDF
 // compiles its shader bank via Mesa llvmpipe LLVM JIT and inflates idle RSS by ~80 MiB.
@@ -532,6 +595,10 @@ static gboolean should_enable_impeller() {
   }
   if (is_env_truthy(impeller)) {
     return TRUE;
+  }
+  const gchar* renderer = g_getenv("FLUTTER_LINUX_RENDERER");
+  if (renderer != nullptr && g_ascii_strcasecmp(renderer, "software") == 0) {
+    return FALSE;
   }
   if (is_env_truthy(g_getenv("LIBGL_ALWAYS_SOFTWARE"))) {
     return FALSE;

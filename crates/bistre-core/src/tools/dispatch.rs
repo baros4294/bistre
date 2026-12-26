@@ -214,6 +214,12 @@ pub fn classify_tool_risk(tool_name: &str, args: &Value) -> ToolRiskTier {
             }
             ToolRiskTier::Tier2ExternalSideEffect
         }
+        "speculative_edit" => {
+            if crate::tools::speculative_edit::has_forbidden_speculative_args(args) {
+                return ToolRiskTier::Tier3Blocked;
+            }
+            ToolRiskTier::Tier2ExternalSideEffect
+        }
         // Includes web_fetch, web_search, spawn_subagent, mcp_*, and unknown tools.
         _ => ToolRiskTier::Tier2ExternalSideEffect,
     }
@@ -223,7 +229,14 @@ pub fn classify_tool_risk(tool_name: &str, args: &Value) -> ToolRiskTier {
 pub(crate) fn works_in_workspace(tool_name: &str) -> bool {
     matches!(
         tool_name,
-        "edit" | "write" | "fs_write" | "fs_multi_edit" | "fs_move" | "fs_delete" | "shell"
+        "edit"
+            | "write"
+            | "fs_write"
+            | "fs_multi_edit"
+            | "fs_move"
+            | "fs_delete"
+            | "shell"
+            | "speculative_edit"
     )
 }
 
@@ -268,7 +281,7 @@ pub(crate) fn builtin_tool_schemas(include_write_tools: bool) -> Vec<Value> {
     }
 
     tools.extend(crate::fs_tools::schemas(include_write_tools));
-    tools.sort_by(|a, b| {
+    bistre_protocol::sort_by_thin(&mut tools, &mut |a, b| {
         let an = a.get("name").and_then(Value::as_str).unwrap_or("");
         let bn = b.get("name").and_then(Value::as_str).unwrap_or("");
         an.cmp(bn)

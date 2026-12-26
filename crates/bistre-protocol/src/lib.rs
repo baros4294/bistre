@@ -108,6 +108,17 @@ mod search_filter;
 pub mod semver;
 mod settings;
 pub mod settings_ui;
+pub mod speculative_edit;
+pub use speculative_edit::{
+    CapturedSnapshot, DEFAULT_VERIFY_TIMEOUT_SECS, MAX_SPECULATIVE_OPERATIONS,
+    MAX_SPECULATIVE_VERIFICATION_CHECKS, MAX_VERIFICATION_OUTPUT_BYTES, MAX_VERIFY_TIMEOUT_SECS,
+    PreEditFileState, RollbackAction, RollbackPlan, RollbackReport, RollbackStep, RollbackTrigger,
+    SPECULATIVE_ABSENT_DIGEST, SpeculativeBatchMachine, SpeculativeEditOutcome,
+    SpeculativeEditPhase, SpeculativeEditRequest, SpeculativeFileOp, VerificationCheckResult,
+    VerificationCheckStatus, VerificationCommand, bound_verification_output,
+    classify_verification_outcome, format_rollback_confirmation, format_speculative_summary,
+    validate_speculative_request,
+};
 pub mod spend;
 pub mod stage_handoff;
 pub mod storage_dto;
@@ -118,6 +129,10 @@ pub use storage_errors::{
 };
 mod subagent;
 mod sync;
+pub mod thin_serde;
+pub mod thin_sort;
+pub use thin_serde::from_json_value;
+pub use thin_sort::{sort_by_thin, sort_stable_by_thin};
 mod text_utils;
 pub mod token_count_wire;
 pub mod token_estimate;

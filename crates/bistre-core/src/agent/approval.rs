@@ -312,6 +312,29 @@ fn verify_tool_paths(
         }
         return Ok(());
     }
+    if tool_name == "speculative_edit" {
+        let Some(primary) = roots.first() else {
+            return Err(crate::tool_spill::err_path_denied("no_workspace_bound"));
+        };
+        verified
+            .check_workspace_root(primary)
+            .map_err(BistreError::from)?;
+        if let Some(ops) = args.get("operations").and_then(Value::as_array) {
+            for op in ops {
+                if let Some(raw) = op.get("path").and_then(Value::as_str) {
+                    let Some((root, rel)) =
+                        crate::agent_context::resolve_workspace_path(roots, raw)
+                    else {
+                        return Err(crate::tool_spill::err_path_denied("no_workspace_bound"));
+                    };
+                    verified
+                        .check_workspace_path(root, rel)
+                        .map_err(BistreError::from)?;
+                }
+            }
+        }
+        return Ok(());
+    }
     if !matches!(
         tool_name,
         "read"
@@ -487,6 +510,40 @@ mod tests {
                     "read",
                     ToolRiskTier::Tier0ReadOnly,
                     &json!({"path": "../outside.txt"}),
+                    now_ms + 1_000
+                )
+                .is_err()
+        );
+
+        // Speculative edit enforces capability path checks for every operation.
+        assert!(
+            broker
+                .verify_tool_capability(
+                    &catalog,
+                    "t1",
+                    "r1",
+                    "speculative_edit",
+                    ToolRiskTier::Tier2ExternalSideEffect,
+                    &json!({
+                        "operations": [{"op": "write", "path": "src/lib.rs", "content": "ok"}],
+                        "verify": [{"command": "cargo check"}]
+                    }),
+                    now_ms + 1_000
+                )
+                .is_ok()
+        );
+        assert!(
+            broker
+                .verify_tool_capability(
+                    &catalog,
+                    "t1",
+                    "r1",
+                    "speculative_edit",
+                    ToolRiskTier::Tier2ExternalSideEffect,
+                    &json!({
+                        "operations": [{"op": "write", "path": "../outside.rs", "content": "bad"}],
+                        "verify": [{"command": "cargo check"}]
+                    }),
                     now_ms + 1_000
                 )
                 .is_err()
