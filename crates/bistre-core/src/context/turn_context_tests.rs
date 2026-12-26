@@ -411,3 +411,95 @@ fn dag_projection_fails_closed_for_missing_node_id() -> TestResult {
     assert_eq!(err.key, DiagnosticKey::StorageNotFound);
     Ok(())
 }
+
+#[test]
+fn maybe_fold_active_branch_remaps_pins_todos() -> TestResult {
+    use bistre_protocol::CreateTodoInput;
+
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("fold_pins_todos.sqlite"))?;
+    let fx = seed_foldable_filter_thread(&storage)?;
+    storage.set_kv_meta(
+        format!("thread_pinned_nodes:{}", fx.tid),
+        json!([fx.leaf_id]).to_string(),
+    )?;
+    let todo = storage.create_todo(CreateTodoInput {
+        thread_id: fx.tid.clone(),
+        title: "Keep across fold".to_owned(),
+        created_at_node_id: Some(fx.leaf_id.clone()),
+        ..CreateTodoInput::default()
+    })?;
+
+    let mut head = fx.leaf_id.clone();
+    let folded = maybe_fold_active_branch(&storage, &fx.tid, &mut head, Some(600), 50, 999)?;
+    assert!(folded.is_some());
+    assert_ne!(head, fx.leaf_id);
+
+    let pinned = storage.list_pinned_nodes(&fx.tid)?;
+    assert_eq!(pinned.len(), 1);
+    assert_eq!(pinned.first().map(|n| n.id.as_str()), Some(head.as_str()));
+    let todos = storage.list_todos(&fx.tid)?;
+    assert_eq!(
+        todos
+            .iter()
+            .find(|t| t.id == todo.id)
+            .and_then(|t| t.created_at_node_id.as_deref()),
+        Some(head.as_str())
+    );
+    Ok(())
+}
+
+#[test]
+fn role_alternation_merges_user_attachments_chips() -> TestResult {
+    let u1 = NodeRecord {
+        id: "u1".to_owned(),
+        thread_id: "t1".to_owned(),
+        parent_id: None,
+        role: NodeRole::User,
+        content: "First".to_owned(),
+        provider_meta_json: Some(
+            json!({
+                "attachments": [{ "id": "a1", "filename": "f1.png", "mime_type": "image/png" }],
+                "context_attachments": [{ "kind": "file", "target": "src/a.rs", "label": "@file:src/a.rs", "content": "", "truncated": false, "ok": true }]
+            })
+            .to_string(),
+        ),
+        created_at_ms: 1,
+    };
+    let u2 = NodeRecord {
+        id: "u2".to_owned(),
+        thread_id: "t1".to_owned(),
+        parent_id: Some("u1".to_owned()),
+        role: NodeRole::User,
+        content: "Second".to_owned(),
+        provider_meta_json: Some(
+            json!({
+                "attachments": [{ "id": "a2", "filename": "f2.txt", "mime_type": "text/plain" }],
+                "context_attachments": [{ "kind": "file", "target": "src/b.rs", "label": "@file:src/b.rs", "content": "", "truncated": false, "ok": true }]
+            })
+            .to_string(),
+        ),
+        created_at_ms: 2,
+    };
+    let merged = compaction::enforce_role_alternation_with(vec![u1, u2], false);
+    assert_eq!(merged.len(), 1);
+    let meta: Value = serde_json::from_str(
+        merged
+            .first()
+            .and_then(|n| n.provider_meta_json.as_deref())
+            .ok_or("missing merged meta")?,
+    )?;
+    assert_eq!(
+        meta.get("attachments")
+            .and_then(Value::as_array)
+            .map(Vec::len),
+        Some(2)
+    );
+    assert_eq!(
+        meta.get("context_attachments")
+            .and_then(Value::as_array)
+            .map(Vec::len),
+        Some(2)
+    );
+    Ok(())
+}

@@ -1,6 +1,6 @@
 //! Pure deterministic projection from thread DAG / node records into flat `RenderRow`s.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::{DagNode, NodePayload, NodeRecord, NodeRole, split_legacy_context_blocks};
 
@@ -60,7 +60,15 @@ pub fn project_thread_render_rows(input: &RenderProjectionInput<'_>) -> RenderPr
         pinned_replies: &pinned_replies,
     };
 
-    let mut rows = project_branch_fold_banners(input.branch_folds);
+    let fold_by_id: HashMap<&str, &DagNode> = input
+        .branch_folds
+        .iter()
+        .filter(|n| matches!(n.payload, NodePayload::BranchFold { .. }))
+        .map(|n| (n.id.as_str(), n))
+        .collect();
+    let loaded_ids: HashSet<&str> = input.nodes.iter().map(|n| n.id.as_str()).collect();
+    let mut emitted_folds: HashSet<&str> = HashSet::new();
+    let mut node_rows = Vec::with_capacity(branch.nodes.len());
     let (mut trailing_steps, mut trailing_duration_ms, mut trailing_has_sig) =
         (Vec::new(), 0, false);
 
@@ -69,11 +77,19 @@ pub fn project_thread_render_rows(input: &RenderProjectionInput<'_>) -> RenderPr
         let Some(node) = branch.nodes.get(i).copied() else {
             break;
         };
+        if let Some(&fold_dag) = fold_by_id.get(node.id.as_str()) {
+            if let Some(banner) = build_branch_fold_banner(fold_dag) {
+                node_rows.push(banner);
+                emitted_folds.insert(fold_dag.id.as_str());
+            }
+            i += 1;
+            continue;
+        }
         let Some(meta) = metas.get(i) else {
             break;
         };
         if is_standalone_row(&branch.nodes, &metas, i, node) {
-            rows.push(build_standalone_row(&ctx, i, node, meta));
+            node_rows.push(build_standalone_row(&ctx, i, node, meta));
             i += 1;
             continue;
         }
@@ -81,7 +97,7 @@ pub fn project_thread_render_rows(input: &RenderProjectionInput<'_>) -> RenderPr
             let turn_out = collect_assistant_turn(&ctx, i);
             i = turn_out.next_index;
             if let Some(row) = turn_out.row {
-                rows.push(row);
+                node_rows.push(row);
             } else {
                 trailing_steps = turn_out.trailing_steps;
                 trailing_duration_ms = turn_out.trailing_duration_ms;
@@ -89,9 +105,12 @@ pub fn project_thread_render_rows(input: &RenderProjectionInput<'_>) -> RenderPr
             }
             continue;
         }
-        rows.push(build_standalone_row(&ctx, i, node, meta));
+        node_rows.push(build_standalone_row(&ctx, i, node, meta));
         i += 1;
     }
+
+    let mut rows = project_branch_fold_banners(input.branch_folds, &emitted_folds, &loaded_ids);
+    rows.extend(node_rows);
 
     if input.request.is_streaming && input.request.before_node_id.is_none() {
         rows.push(build_streaming_row(
@@ -213,52 +232,63 @@ fn resolve_visible_branch<'a>(
     }
 }
 
-fn project_branch_fold_banners(branch_folds: &[DagNode]) -> Vec<RenderRow> {
+fn build_branch_fold_banner(dag_node: &DagNode) -> Option<RenderRow> {
+    let NodePayload::BranchFold {
+        summary,
+        folded_branch_head,
+        folded_count,
+    } = &dag_node.payload
+    else {
+        return None;
+    };
+    Some(RenderRow {
+        key: format!("row:fold:{}", dag_node.id.as_str()),
+        kind: RenderRowKind::BranchFoldBanner,
+        node_id: Some(dag_node.id.as_str().to_owned()),
+        node_index: None,
+        covered_node_ids: vec![dag_node.id.as_str().to_owned()],
+        role: RenderRowRole::BranchFold,
+        created_at_ms: dag_node.created_at_ms,
+        title: None,
+        body: summary.clone(),
+        badges: vec![RenderRowBadge {
+            kind: RenderBadgeKind::BranchFold,
+            label: folded_count.to_string(),
+            tone: RenderTone::Accent,
+        }],
+        context_chips: Vec::new(),
+        actions: vec![RenderRowAction::UnfoldBranch],
+        style: RenderRowStyle::default(),
+        branch_pager: None,
+        turn: None,
+        ask_user: None,
+        plan_approval: None,
+        branch_fold: Some(RenderBranchFoldPayload {
+            folded_branch_head: Some(folded_branch_head.as_str().to_owned()),
+            folded_count: *folded_count,
+            summary: summary.clone(),
+        }),
+    })
+}
+
+fn project_branch_fold_banners(
+    branch_folds: &[DagNode],
+    emitted_folds: &HashSet<&str>,
+    loaded_ids: &HashSet<&str>,
+) -> Vec<RenderRow> {
     let mut folds: Vec<&DagNode> = branch_folds
         .iter()
-        .filter(|n| matches!(n.payload, NodePayload::BranchFold { .. }))
+        .filter(|n| {
+            matches!(n.payload, NodePayload::BranchFold { .. })
+                && !emitted_folds.contains(n.id.as_str())
+                && !loaded_ids.contains(n.id.as_str())
+        })
         .collect();
     folds.sort_by_key(|n| n.created_at_ms);
-    let mut out = Vec::new();
-    for dag_node in folds {
-        let NodePayload::BranchFold {
-            summary,
-            folded_branch_head,
-            folded_count,
-        } = &dag_node.payload
-        else {
-            continue;
-        };
-        out.push(RenderRow {
-            key: format!("row:fold:{}", dag_node.id.as_str()),
-            kind: RenderRowKind::BranchFoldBanner,
-            node_id: Some(dag_node.id.as_str().to_owned()),
-            node_index: None,
-            covered_node_ids: vec![dag_node.id.as_str().to_owned()],
-            role: RenderRowRole::BranchFold,
-            created_at_ms: dag_node.created_at_ms,
-            title: None,
-            body: summary.clone(),
-            badges: vec![RenderRowBadge {
-                kind: RenderBadgeKind::BranchFold,
-                label: folded_count.to_string(),
-                tone: RenderTone::Accent,
-            }],
-            context_chips: Vec::new(),
-            actions: vec![RenderRowAction::UnfoldBranch],
-            style: RenderRowStyle::default(),
-            branch_pager: None,
-            turn: None,
-            ask_user: None,
-            plan_approval: None,
-            branch_fold: Some(RenderBranchFoldPayload {
-                folded_branch_head: Some(folded_branch_head.as_str().to_owned()),
-                folded_count: *folded_count,
-                summary: summary.clone(),
-            }),
-        });
-    }
-    out
+    folds
+        .into_iter()
+        .filter_map(build_branch_fold_banner)
+        .collect()
 }
 
 pub(super) fn is_standalone_tool_card(

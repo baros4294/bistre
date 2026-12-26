@@ -369,3 +369,79 @@ fn compaction_summary_standalone_actions_are_empty() {
     assert_eq!(idle_actions, Vec::new());
     assert_eq!(busy_actions, Vec::new());
 }
+
+#[test]
+fn branch_fold_in_nodes_renders_banner_once() -> crate::BistreResult<()> {
+    let folded_head = NodeId::parse(&"a".repeat(64))?;
+    let active_fold = DagNode::new(
+        "t1".to_owned(),
+        vec![folded_head.clone()],
+        NodePayload::BranchFold {
+            summary: "[Folded 2 nodes]".to_owned(),
+            folded_branch_head: folded_head.clone(),
+            folded_count: 2,
+        },
+        500,
+    )?;
+    let sibling_fold = DagNode::new(
+        "t1".to_owned(),
+        vec![folded_head.clone()],
+        NodePayload::BranchFold {
+            summary: "[Folded 9 sibling]".to_owned(),
+            folded_branch_head: folded_head,
+            folded_count: 9,
+        },
+        400,
+    )?;
+    let root = make_node("r1", None, NodeRole::User, "Start", None);
+    let sib_rec = make_node(
+        sibling_fold.id.as_str(),
+        Some("r1"),
+        NodeRole::System,
+        "[Folded 9 sibling]",
+        None,
+    );
+    let active_rec = make_node(
+        active_fold.id.as_str(),
+        Some("r1"),
+        NodeRole::System,
+        "[Folded 2 nodes]",
+        None,
+    );
+    let tail = make_node(
+        "u2",
+        Some(active_fold.id.as_str()),
+        NodeRole::User,
+        "After fold",
+        None,
+    );
+    let req = default_request(false);
+    let input = RenderProjectionInput {
+        request: &req,
+        nodes: &[root, sib_rec, active_rec, tail],
+        branch_folds: &[sibling_fold, active_fold],
+        excluded_node_ids: &[],
+        pinned_context_node_id: None,
+        pinned_reply_ids: &[],
+        has_earlier: false,
+    };
+    let proj = project_thread_render_rows(&input);
+    let banners: Vec<_> = proj
+        .rows
+        .iter()
+        .filter(|r| r.kind == RenderRowKind::BranchFoldBanner)
+        .collect();
+    assert_eq!(banners.len(), 1);
+    assert_eq!(
+        banners.first().map(|r| r.body.as_str()),
+        Some("[Folded 2 nodes]")
+    );
+    assert!(banners.first().is_some_and(|r| r.branch_pager.is_none()));
+    assert!(
+        proj.rows
+            .iter()
+            .filter(|r| r.kind == RenderRowKind::UserMessage)
+            .all(|r| !r.body.contains("[Folded "))
+    );
+    Ok(())
+}
