@@ -105,14 +105,24 @@ Widget _buildSteeringItemRow(
       bistreWrap(
         [
           for (final a in atts)
-            bistreRow([
-              BistreIcon(
-                BistreUiIcon.paperclip,
-                size: 11,
-                color: t.inkSecondary,
-              ),
-              InkText.caption(a.name, color: t.inkSecondary, singleLine: true),
-            ], spacing: 3),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 220),
+              child: bistreRow([
+                BistreIcon(
+                  BistreUiIcon.paperclip,
+                  size: 11,
+                  color: t.inkSecondary,
+                ),
+                Flexible(
+                  child: InkText.caption(
+                    a.name,
+                    color: t.inkSecondary,
+                    singleLine: true,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ], spacing: 3),
+            ),
           if (ctxCount > 0)
             WaxSealBadge(
               key: ValueKey('steering_ctx_${item.id}'),
@@ -121,6 +131,7 @@ Widget _buildSteeringItemRow(
             ),
         ],
         spacing: 6,
+        runSpacing: 4,
         center: true,
       ),
     bistreWrap(

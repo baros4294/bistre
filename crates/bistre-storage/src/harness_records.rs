@@ -99,6 +99,22 @@ impl StorageHandle {
         )
     }
 
+    /// Deletes rolled-back speculative workspace checkpoints by ID in one transaction so no
+    /// orphaned checkpoint rows remain after a clean speculative rollback.
+    pub fn delete_workspace_checkpoints(&self, checkpoint_ids: Vec<String>) -> BistreResult<u64> {
+        if checkpoint_ids.is_empty() {
+            return Ok(0);
+        }
+        self.write_tx(move |tx| {
+            let mut deleted: u64 = 0;
+            for id in &checkpoint_ids {
+                let n = exec_cached(tx, "DELETE FROM workspace_checkpoints WHERE id = ?1", [id])?;
+                deleted = deleted.saturating_add(u64::try_from(n).unwrap_or(0));
+            }
+            Ok(deleted)
+        })
+    }
+
     /// Lists only `sha256` and `storage_rel_path` for attachments in `thread_id`, skipping
     /// `extracted_text`.
     pub fn list_attachment_refs(&self, thread_id: &str) -> BistreResult<Vec<AttachmentRef>> {

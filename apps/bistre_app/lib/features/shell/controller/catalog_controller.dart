@@ -904,7 +904,7 @@ class CatalogController {
     if (cleanId.isEmpty) return;
     final prev = _cat.assistantTools[cleanId];
     _setAssistantToolsEntry(cleanId, config);
-    _folio.notify(StoreMask.catalog);
+    _folio.notify(StoreMask.catalogComposer);
     final ok = await persistControllerKv(
       _folio,
       '${AssistantToolConfig.kvPrefix}$cleanId',
@@ -1068,7 +1068,7 @@ class CatalogController {
           ..promptTemplates = List<EnginePromptTemplate>.unmodifiable(prompts)
           ..presetsSourceJson = raw
           ..presets = _parsePresets(raw);
-        _folio.notify(StoreMask.catalog);
+        _folio.notify(StoreMask.catalogComposer);
       });
 
   List<PromptPreset> _parsePresets(String? raw) {
@@ -1112,7 +1112,7 @@ class CatalogController {
       threadId: _ts.activeThread?.id,
     );
     _folio.showToast(toast, tone: tone);
-    _folio.notify(StoreMask.catalog);
+    _folio.notify(StoreMask.catalogComposer);
   });
 
   Future<void> saveReplyAsSkill(EngineNode node) async {
@@ -1302,7 +1302,7 @@ class CatalogController {
         final skills = await _gw.discoverSkills(threadId: tid);
         if (_ses.disposed || _ts.activeThread?.id != tid) return;
         _cat.discoveredSkills = skills;
-        _folio.notify(StoreMask.catalog);
+        _folio.notify(StoreMask.catalogComposer);
       });
 
   Future<void> setSkillEnabled({

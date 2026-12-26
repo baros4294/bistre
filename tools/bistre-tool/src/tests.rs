@@ -2114,6 +2114,105 @@ fn perf_headless_linux_env_isolates_llvmpipe_without_affecting_gpu_hosts() -> Re
 }
 
 #[test]
+fn perf_parses_and_logs_linux_smaps_rollup_breakdown_when_rss_exceeds_budget() {
+    use crate::perf::{
+        LinuxRssBreakdown, MetricStatus, PerfReport, ProcessMemory, collect_release_diagnostics,
+        evaluate_release_metrics, format_linux_rss_breakdown, format_perf_report,
+        parse_linux_proc_memory,
+    };
+    use crate::size_check::TargetPlatform;
+
+    let status = "VmRSS:\t  175104 kB\nRssAnon:\t   86016 kB\nRssFile:\t   85504 kB\nRssShmem:\t    3584 kB\n";
+    let smaps_rollup = "\
+Rss:              175104 kB
+Pss:              122880 kB
+Private_Clean:      4096 kB
+Private_Dirty:     81920 kB
+";
+    let mem = parse_linux_proc_memory(status, Some(smaps_rollup));
+    assert!(mem.is_some());
+    let Some(parsed_mem) = mem else {
+        return;
+    };
+    let breakdown = LinuxRssBreakdown::from_process_memory(parsed_mem);
+    assert!(breakdown.is_some());
+    let Some(b) = breakdown else {
+        return;
+    };
+    assert_eq!(b.rss_anon_bytes, Some(86_016 * 1024));
+    assert_eq!(b.rss_file_bytes, Some(85_504 * 1024));
+    assert_eq!(b.rss_shmem_bytes, Some(3_584 * 1024));
+    assert_eq!(b.pss_bytes, Some(122_880 * 1024));
+
+    let formatted = format_linux_rss_breakdown(&b);
+    assert!(formatted.contains("RssAnon=84MiB"));
+    assert!(formatted.contains("RssFile=83MiB"));
+    assert!(formatted.contains("RssShmem=3MiB"));
+    assert!(formatted.contains("Pss=120MiB"));
+
+    assert!(LinuxRssBreakdown::from_process_memory(ProcessMemory::default()).is_none());
+
+    let daemon_mem = ProcessMemory {
+        working_set_bytes: 12 * 1024 * 1024,
+        private_bytes: Some(4 * 1024 * 1024),
+        thread_count: Some(4),
+        ..ProcessMemory::default()
+    };
+    let ok_app = ProcessMemory {
+        working_set_bytes: 76 * 1024 * 1024,
+        private_bytes: Some(41 * 1024 * 1024),
+        thread_count: Some(12),
+        ..ProcessMemory::default()
+    };
+    let ok_metrics = evaluate_release_metrics(
+        TargetPlatform::Linux,
+        &[2],
+        &[150],
+        Some(ok_app),
+        Some(daemon_mem),
+    );
+    assert!(ok_metrics.is_ok());
+    if let Ok(metrics) = ok_metrics {
+        assert_eq!(
+            collect_release_diagnostics(&metrics, Some(b)),
+            Vec::<String>::new()
+        );
+    }
+
+    let over_app = ProcessMemory {
+        working_set_bytes: 210 * 1024 * 1024,
+        private_bytes: Some(171 * 1024 * 1024),
+        thread_count: Some(18),
+        ..ProcessMemory::default()
+    };
+    let over_metrics = evaluate_release_metrics(
+        TargetPlatform::Linux,
+        &[2],
+        &[150],
+        Some(over_app),
+        Some(daemon_mem),
+    );
+    assert!(over_metrics.is_ok());
+    if let Ok(metrics) = over_metrics {
+        let diagnostics = collect_release_diagnostics(&metrics, Some(b));
+        assert_eq!(diagnostics.len(), 1);
+        let failures = metrics
+            .iter()
+            .filter(|m| m.status == MetricStatus::Fail)
+            .count();
+        let report = PerfReport {
+            platform: TargetPlatform::Linux,
+            metrics,
+            failures,
+            diagnostics,
+        };
+        let rendered = format_perf_report(&report);
+        assert!(rendered.contains("DIAG desktop_idle_rss_mib smaps_rollup breakdown:"));
+        assert!(rendered.contains("RssAnon=84MiB RssFile=83MiB RssShmem=3MiB Pss=120MiB"));
+    }
+}
+
+#[test]
 fn text_checks_bans_vague_approximation_phrasing_and_em_dashes_in_docs() {
     let spaced = ["good", " ", "enough"].concat();
     let hyphenated = ["Good", "-", "Enough"].concat();
