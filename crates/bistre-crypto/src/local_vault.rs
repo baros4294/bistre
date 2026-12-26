@@ -56,6 +56,24 @@ impl VaultProtection {
             }
         }
     }
+
+    pub(crate) fn ensure_writable(&self) -> BistreResult<()> {
+        match self {
+            #[cfg(windows)]
+            Self::Dpapi => Ok(()),
+            Self::Unlocked(_) => Ok(()),
+            Self::Locked { reason } => Err(BistreError::with_detail(
+                DiagnosticKey::CryptoVaultUnavailable,
+                reason.as_deref().unwrap_or("no_vault_key"),
+            )),
+            Self::KeyMismatch { reason } | Self::Corrupt { reason } => {
+                Err(BistreError::with_detail(
+                    DiagnosticKey::CryptoVaultUnavailable,
+                    reason.as_deref().unwrap_or("vault_unavailable"),
+                ))
+            }
+        }
+    }
 }
 
 /// Persistent node-local secret vault inside `<data_dir>` (ADR-0010).
@@ -411,18 +429,11 @@ impl LocalSecretVault {
     }
 
     /// Removes `key` from the local vault.
+    /// Fails closed whenever the vault is `Locked`, `KeyMismatch`, or `Corrupt`.
     pub fn delete(&self, key: &str) -> BistreResult<()> {
         reject_reserved(key)?;
         let guard = self.lock_state();
-        match &*guard {
-            VaultProtection::KeyMismatch { reason } | VaultProtection::Corrupt { reason } => {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::CryptoVaultUnavailable,
-                    reason.as_deref().unwrap_or("vault_unavailable"),
-                ));
-            }
-            _ => {}
-        }
+        guard.ensure_writable()?;
         let mut map = self.read_map()?;
         if map.remove(key).is_some() {
             self.write_map(&map)?;

@@ -77,7 +77,10 @@ pub const AUDITED_UNSAFE_FILES: &[&str] = &[
     "crates/bistre-core/tests/office_text_alloc.rs",
     "crates/bistre-daemon/src/main.rs",
     "crates/bistre-daemon/src/power_win32.rs",
-    "crates/bistre-ffi/src/c_abi.rs",
+    "crates/bistre-ffi/src/c_abi/linux_host.rs",
+    "crates/bistre-ffi/src/c_abi/mod.rs",
+    "crates/bistre-ffi/src/c_abi/projections.rs",
+    "crates/bistre-ffi/src/c_abi/runtime.rs",
     "crates/bistre-ffi/src/lib.rs",
 ];
 
