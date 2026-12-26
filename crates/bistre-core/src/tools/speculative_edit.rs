@@ -303,7 +303,10 @@ fn apply_one_operation(
         Err(err) if err.key == DiagnosticKey::StorageNotFound => None,
         Err(err) => return Err(err),
     };
-    if let Some(ref pre_bytes) = existing {
+    let snap_key = snapshot_key(roots, &root, &rel);
+    if !state.pre_images.contains_key(&snap_key)
+        && let Some(ref pre_bytes) = existing
+    {
         read_ledger.check_fresh(ids.0, raw, &bytes_blake3(pre_bytes))?;
     }
     let (target_bytes, diff) = compute_target_bytes(op, existing.as_deref())?;
@@ -336,7 +339,6 @@ fn apply_one_operation(
         pre_blob,
     )?;
 
-    let snap_key = snapshot_key(roots, &root, &rel);
     state
         .pre_images
         .entry(snap_key.clone())

@@ -8,7 +8,7 @@ use serde_json::json;
 
 use super::{has_forbidden_speculative_args, run_speculative_edit};
 use crate::mcp::mcp_cancel::CancellationToken;
-use crate::tools::{OutputTrustPolicy, ReadLedger, classify_tool_risk};
+use crate::tools::{OutputTrustPolicy, ReadLedger, bytes_blake3, classify_tool_risk};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -300,5 +300,99 @@ async fn confinement_blocks_traversal_secret_paths_and_secret_verify_commands() 
         .is_err()
     );
     assert!(std::fs::symlink_metadata(env.ws.join("src/ok.txt")).is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn repeated_same_file_edits_with_recorded_ledger_commit_and_rollback_cleanly() -> TestResult {
+    let pass_cmd = if cfg!(windows) {
+        "cmd /C \"findstr /C:ALPHA src\\a.txt >nul && findstr /C:BETA src\\a.txt >nul && echo VERIFY_OK\""
+    } else {
+        "grep -q ALPHA src/a.txt && grep -q BETA src/a.txt && echo VERIFY_OK"
+    };
+
+    // Case 1: two sequential edits to src/a.txt commit cleanly when verification passes.
+    let env_pass = setup_env()?;
+    let initial_digest = bytes_blake3(b"alpha\nbeta\n");
+    env_pass
+        .ledger
+        .record(&env_pass.thread_id, "src/a.txt", &initial_digest);
+    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let (cancel, _guard) = CancellationToken::from_cancel_flag(&cancel_flag);
+    let pass_args = json!({
+        "operations": [
+            { "op": "edit", "path": "src/a.txt", "target": "alpha", "replacement": "ALPHA" },
+            { "op": "edit", "path": "src/a.txt", "target": "beta", "replacement": "BETA" }
+        ],
+        "verify": [
+            { "command": pass_cmd, "label": "double-edit" }
+        ]
+    });
+    let out_pass = run_speculative_edit(
+        &env_pass.storage,
+        &env_pass.ledger,
+        std::slice::from_ref(&env_pass.ws),
+        (&env_pass.thread_id, Some("run_repeat_pass"), None),
+        &pass_args,
+        &cancel,
+    )
+    .await?;
+    assert!(out_pass.ok, "unexpected failure: {}", out_pass.output_text);
+    assert!(out_pass.output_text.contains("status: committed"));
+    assert_eq!(
+        std::fs::read_to_string(env_pass.ws.join("src/a.txt"))?,
+        "ALPHA\nBETA\n"
+    );
+    assert_eq!(
+        env_pass
+            .storage
+            .list_checkpoints_metadata(&env_pass.thread_id, 20)?
+            .len(),
+        2
+    );
+    env_pass.ledger.check_fresh(
+        &env_pass.thread_id,
+        "src/a.txt",
+        &bytes_blake3(b"ALPHA\nBETA\n"),
+    )?;
+
+    // Case 2: two sequential edits to src/a.txt roll back completely when verification fails.
+    let env_fail = setup_env()?;
+    env_fail
+        .ledger
+        .record(&env_fail.thread_id, "src/a.txt", &initial_digest);
+    let fail_args = json!({
+        "operations": [
+            { "op": "edit", "path": "src/a.txt", "target": "alpha", "replacement": "ALPHA" },
+            { "op": "edit", "path": "src/a.txt", "target": "beta", "replacement": "BETA" }
+        ],
+        "verify": [
+            { "command": fail_check_cmd(), "label": "double-edit-fail" }
+        ]
+    });
+    let out_fail = run_speculative_edit(
+        &env_fail.storage,
+        &env_fail.ledger,
+        std::slice::from_ref(&env_fail.ws),
+        (&env_fail.thread_id, Some("run_repeat_fail"), None),
+        &fail_args,
+        &cancel,
+    )
+    .await?;
+    assert!(!out_fail.ok);
+    assert!(out_fail.output_text.contains("failed (exit 7)"));
+    assert!(out_fail.output_text.contains("rollback_status: clean"));
+    assert!(out_fail.output_text.contains("pruned_checkpoints: 2"));
+    assert_eq!(
+        std::fs::read(env_fail.ws.join("src/a.txt"))?,
+        b"alpha\nbeta\n"
+    );
+    assert_eq!(
+        env_fail
+            .storage
+            .list_checkpoints_metadata(&env_fail.thread_id, 20)?
+            .len(),
+        0
+    );
     Ok(())
 }
