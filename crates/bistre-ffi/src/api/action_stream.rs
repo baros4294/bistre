@@ -1,61 +1,186 @@
-//! Thin FFI JSON wrappers for the unified Rust-indexed action stream
+//! Thin FFI binary wrappers for the unified Rust-indexed action stream
 //! (`@` mentions, `/` slash commands, Command Palette) and inline DAG branch comparison.
 
 use bistre_protocol::{
-    ActionQueryRequest, BranchCompareRequest, parse_action_trigger, project_branch_compare,
-    query_action_stream,
+    decode_action_query_request, decode_branch_compare_request, encode_action_stream_projection,
+    encode_action_trigger_route, encode_branch_compare_frame, parse_action_trigger,
+    project_branch_compare, query_action_stream,
 };
 
-const EMPTY_TRIGGER_JSON: &str =
-    r#"{"trigger":"palette","prefix":"","query":"","replace_start":0,"replace_end":0}"#;
-const EMPTY_ACTION_STREAM_JSON: &str = r#"{"schema_version":1,"route":{"trigger":"palette","prefix":"","query":"","replace_start":0,"replace_end":0},"total_matches":0,"items":[]}"#;
-const EMPTY_BRANCH_COMPARE_JSON: &str = r#"{"schema_version":1,"parent_key":"","active_index":0,"compare_index":0,"siblings":[],"added_lines":0,"removed_lines":0,"unchanged_lines":0,"word_delta":0}"#;
-
-/// Parses raw composer or palette input into a serialized `ActionTriggerRoute` JSON payload.
+/// Parses raw composer or palette input into a compact binary `ActionTriggerRoute` payload.
 #[must_use]
-pub fn parse_action_trigger_json(raw_input: &str) -> String {
+pub fn parse_action_trigger_bin(raw_input: &str) -> Vec<u8> {
     let route = parse_action_trigger(raw_input);
-    serde_json::to_string(&route).unwrap_or_else(|_| EMPTY_TRIGGER_JSON.to_owned())
+    match encode_action_trigger_route(&route) {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            tracing::warn!(
+                error = %err.key.as_key(),
+                detail = ?err.detail_code,
+                "action trigger binary encode failed"
+            );
+            Vec::new()
+        }
+    }
 }
 
-/// Queries and ranks candidate actions from a JSON-serialized `ActionQueryRequest`.
+/// Queries and ranks candidate actions from a compact binary `ActionQueryRequest` payload.
 #[must_use]
-pub fn query_action_stream_json(request_json: &str) -> String {
-    let Ok(req) = serde_json::from_str::<ActionQueryRequest>(request_json) else {
-        return EMPTY_ACTION_STREAM_JSON.to_owned();
+pub fn query_action_stream_bin(request_bytes: &[u8]) -> Vec<u8> {
+    let req = match decode_action_query_request(request_bytes) {
+        Ok(req) => req,
+        Err(err) => {
+            tracing::warn!(
+                error = %err.key.as_key(),
+                detail = ?err.detail_code,
+                "action stream request binary decode failed"
+            );
+            return Vec::new();
+        }
     };
     let proj = query_action_stream(&req);
-    serde_json::to_string(&proj).unwrap_or_else(|_| EMPTY_ACTION_STREAM_JSON.to_owned())
+    match encode_action_stream_projection(&proj) {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            tracing::warn!(
+                error = %err.key.as_key(),
+                detail = ?err.detail_code,
+                "action stream projection binary encode failed"
+            );
+            Vec::new()
+        }
+    }
 }
 
-/// Projects inline DAG branch comparison metadata from a JSON-serialized `BranchCompareRequest`.
+/// Projects inline DAG branch comparison metadata from a compact binary `BranchCompareRequest`.
 #[must_use]
-pub fn project_branch_compare_json(request_json: &str) -> String {
-    let Ok(req) = serde_json::from_str::<BranchCompareRequest>(request_json) else {
-        return EMPTY_BRANCH_COMPARE_JSON.to_owned();
+pub fn project_branch_compare_bin(request_bytes: &[u8]) -> Vec<u8> {
+    let req = match decode_branch_compare_request(request_bytes) {
+        Ok(req) => req,
+        Err(err) => {
+            tracing::warn!(
+                error = %err.key.as_key(),
+                detail = ?err.detail_code,
+                "branch compare request binary decode failed"
+            );
+            return Vec::new();
+        }
     };
     let frame = project_branch_compare(&req);
-    serde_json::to_string(&frame).unwrap_or_else(|_| EMPTY_BRANCH_COMPARE_JSON.to_owned())
+    match encode_branch_compare_frame(&frame) {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            tracing::warn!(
+                error = %err.key.as_key(),
+                detail = ?err.detail_code,
+                "branch compare frame binary encode failed"
+            );
+            Vec::new()
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use bistre_protocol::{
+        ActionItemInput, ActionQueryRequest, ActionSourceKind, ActionTriggerKind,
+        BranchCompareRequest, BranchSiblingInput, decode_action_stream_projection,
+        decode_action_trigger_route, decode_branch_compare_frame, encode_action_query_request,
+        encode_branch_compare_request,
+    };
+
     use super::*;
 
     #[test]
-    fn action_stream_and_branch_compare_json_roundtrip() {
-        let trig = parse_action_trigger_json("/comp");
-        assert!(trig.contains(r#""trigger":"slash""#));
-        assert!(trig.contains(r#""query":"comp""#));
+    fn action_stream_and_branch_compare_bin_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
+        let trig = decode_action_trigger_route(&parse_action_trigger_bin("/comp"))?;
+        assert_eq!(trig.trigger, ActionTriggerKind::Slash);
+        assert_eq!(trig.query, "comp");
 
-        let query_input = r#"{"trigger":"slash","query":"comp","items":[{"id":"1","source":"slash_command","token":"/compare","label":"/compare","description":"Compare branches"},{"id":"2","source":"slash_command","token":"/clear","label":"/clear","description":"New chat"}]}"#;
-        let query_output = query_action_stream_json(query_input);
-        assert!(query_output.contains(r#""total_matches":1"#));
-        assert!(query_output.contains(r#""token":"/compare""#));
+        let query_req = ActionQueryRequest {
+            trigger: ActionTriggerKind::Slash,
+            query: "comp".to_owned(),
+            raw_input: None,
+            limit: 64,
+            items: vec![
+                ActionItemInput {
+                    id: "1".to_owned(),
+                    trigger: ActionTriggerKind::Slash,
+                    source: ActionSourceKind::SlashCommand,
+                    command_text: "/compare".to_owned(),
+                    label: "/compare".to_owned(),
+                    description: "Compare branches".to_owned(),
+                    section: String::new(),
+                    badge: String::new(),
+                    shortcut: String::new(),
+                    keywords: Vec::new(),
+                    usage_count: 0,
+                    recency_ms: 0,
+                    is_key_combo: false,
+                    icon_key: String::new(),
+                },
+                ActionItemInput {
+                    id: "2".to_owned(),
+                    trigger: ActionTriggerKind::Slash,
+                    source: ActionSourceKind::SlashCommand,
+                    command_text: "/clear".to_owned(),
+                    label: "/clear".to_owned(),
+                    description: "New chat".to_owned(),
+                    section: String::new(),
+                    badge: String::new(),
+                    shortcut: String::new(),
+                    keywords: Vec::new(),
+                    usage_count: 0,
+                    recency_ms: 0,
+                    is_key_combo: false,
+                    icon_key: String::new(),
+                },
+            ],
+        };
+        let query_out = decode_action_stream_projection(&query_action_stream_bin(
+            &encode_action_query_request(&query_req)?,
+        ))?;
+        assert_eq!(query_out.total_matches, 1);
+        assert_eq!(
+            query_out.items.first().map(|i| i.command_text.as_str()),
+            Some("/compare")
+        );
 
-        let compare_input = r#"{"parent_key":"u1","active_index":1,"siblings":[{"id":"a1","role":"assistant","content":"Alpha\nBeta"},{"id":"a2","role":"assistant","content":"Alpha\nGamma"}]}"#;
-        let compare_output = project_branch_compare_json(compare_input);
-        assert!(compare_output.contains(r#""compare_index":0"#));
-        assert!(compare_output.contains(r#""unchanged_lines":1"#));
+        let compare_req = BranchCompareRequest {
+            parent_key: "u1".to_owned(),
+            active_index: 1,
+            compare_index: None,
+            siblings: vec![
+                BranchSiblingInput {
+                    id: "a1".to_owned(),
+                    role: "assistant".to_owned(),
+                    model_id: String::new(),
+                    content: "Alpha\nBeta".to_owned(),
+                    created_at_ms: 0,
+                    descendant_count: 1,
+                    input_tokens: 0,
+                    output_tokens: 0,
+                },
+                BranchSiblingInput {
+                    id: "a2".to_owned(),
+                    role: "assistant".to_owned(),
+                    model_id: String::new(),
+                    content: "Alpha\nGamma".to_owned(),
+                    created_at_ms: 0,
+                    descendant_count: 1,
+                    input_tokens: 0,
+                    output_tokens: 0,
+                },
+            ],
+        };
+        let compare_out = decode_branch_compare_frame(&project_branch_compare_bin(
+            &encode_branch_compare_request(&compare_req)?,
+        ))?;
+        assert_eq!(compare_out.compare_index, 0);
+        assert_eq!(compare_out.unchanged_lines, 1);
+
+        assert_eq!(query_action_stream_bin(&[99, 0, 1]), Vec::<u8>::new());
+        assert_eq!(project_branch_compare_bin(&[99, 0, 1]), Vec::<u8>::new());
+        Ok(())
     }
 }

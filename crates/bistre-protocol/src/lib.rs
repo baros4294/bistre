@@ -15,11 +15,16 @@ use core::fmt;
 use serde::{Deserialize, Serialize};
 
 pub mod action_stream;
+mod action_stream_bin;
 pub use action_stream::{
     ACTION_STREAM_SCHEMA_VERSION, ActionItemInput, ActionQueryRequest, ActionSourceKind,
     ActionStreamItem, ActionStreamProjection, ActionTriggerKind, ActionTriggerRoute,
     DEFAULT_ACTION_STREAM_LIMIT, MAX_ACTION_STREAM_LIMIT, parse_action_trigger,
     query_action_stream,
+};
+pub use action_stream_bin::{
+    decode_action_query_request, decode_action_stream_projection, decode_action_trigger_route,
+    encode_action_query_request, encode_action_stream_projection, encode_action_trigger_route,
 };
 pub mod atomic_io;
 pub use atomic_io::{
@@ -36,9 +41,14 @@ pub use binary_ipc::{
     encode_tree_outline, reset_scratch_after_frame, shrink_scratch_if_idle,
 };
 pub mod branch_compare;
+mod branch_compare_bin;
 pub use branch_compare::{
     BRANCH_COMPARE_SCHEMA_VERSION, BranchCompareFrame, BranchCompareRequest, BranchSiblingInput,
     BranchSiblingSummary, project_branch_compare,
+};
+pub use branch_compare_bin::{
+    decode_branch_compare_frame, decode_branch_compare_request, encode_branch_compare_frame,
+    encode_branch_compare_request,
 };
 pub mod streaming_ring;
 pub use streaming_ring::{
