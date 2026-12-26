@@ -15,13 +15,14 @@ class ComposerToolbarLayout extends MultiChildRenderObjectWidget {
     required Widget trailing,
     this.onMeasured,
     this.gap = 8,
+    this.trailingGap = 14,
     this.rowGap = 8,
   }) : super(children: [leading, gauge, trailing]);
 
   /// Reports the width one row needs and the width it had, after each layout (never during
   /// a dry layout).
   final void Function(double need, double width)? onMeasured;
-  final double gap, rowGap;
+  final double gap, trailingGap, rowGap;
 
   @override
   RenderComposerToolbarLayout createRenderObject(BuildContext context) =>
@@ -29,6 +30,7 @@ class ComposerToolbarLayout extends MultiChildRenderObjectWidget {
         textDirection: Directionality.of(context),
         onMeasured: onMeasured,
         gap: gap,
+        trailingGap: trailingGap,
         rowGap: rowGap,
       );
 
@@ -40,6 +42,7 @@ class ComposerToolbarLayout extends MultiChildRenderObjectWidget {
     textDirection: Directionality.of(context),
     onMeasured: onMeasured,
     gap: gap,
+    trailingGap: trailingGap,
     rowGap: rowGap,
   );
 }
@@ -50,27 +53,34 @@ class RenderComposerToolbarLayout extends BistreMultiChildRenderBox {
     required TextDirection textDirection,
     this.onMeasured,
     required double gap,
+    required double trailingGap,
     required double rowGap,
   }) : _textDirection = textDirection,
        _gap = gap,
+       _trailingGap = trailingGap,
        _rowGap = rowGap;
 
   TextDirection _textDirection;
-  double _gap, _rowGap;
+  double _gap, _trailingGap, _rowGap;
   void Function(double need, double width)? onMeasured;
 
   void update({
     required TextDirection textDirection,
     required void Function(double need, double width)? onMeasured,
     required double gap,
+    required double trailingGap,
     required double rowGap,
   }) {
     this.onMeasured = onMeasured;
-    if (textDirection == _textDirection && gap == _gap && rowGap == _rowGap) {
+    if (textDirection == _textDirection &&
+        gap == _gap &&
+        trailingGap == _trailingGap &&
+        rowGap == _rowGap) {
       return;
     }
     _textDirection = textDirection;
     _gap = gap;
+    _trailingGap = trailingGap;
     _rowGap = rowGap;
     markNeedsLayout();
   }
@@ -85,7 +95,7 @@ class RenderComposerToolbarLayout extends BistreMultiChildRenderBox {
         leading.getMaxIntrinsicWidth(double.infinity) +
         _gap +
         gauge.getMaxIntrinsicWidth(double.infinity) +
-        _gap +
+        _trailingGap +
         trailing.getMaxIntrinsicWidth(double.infinity);
     final oneRow = need <= maxW;
     final loose = BoxConstraints(maxWidth: maxW);
@@ -93,7 +103,7 @@ class RenderComposerToolbarLayout extends BistreMultiChildRenderBox {
     final gaugeSize = measureChild(gauge, loose, dry);
     final trailingSize = measureChild(trailing, loose, dry);
     final leadingMax = oneRow
-        ? maxW - _gap - gaugeSize.width - _gap - trailingSize.width
+        ? maxW - _gap - gaugeSize.width - _trailingGap - trailingSize.width
         : maxW - _gap - gaugeSize.width;
     final leadingSize = measureChild(
       leading,
@@ -124,7 +134,7 @@ class RenderComposerToolbarLayout extends BistreMultiChildRenderBox {
           x(trailingStart, trailingSize.width),
           (height - trailingSize.height) / 2,
         );
-        final gaugeStart = trailingStart - _gap - gaugeSize.width;
+        final gaugeStart = trailingStart - _trailingGap - gaugeSize.width;
         placeChild(
           gauge,
           x(gaugeStart, gaugeSize.width),
@@ -164,5 +174,6 @@ class RenderComposerToolbarLayout extends BistreMultiChildRenderBox {
         0.0,
         (w, c) => w + c.getMaxIntrinsicWidth(height),
       ) +
-      2 * _gap;
+      _gap +
+      _trailingGap;
 }

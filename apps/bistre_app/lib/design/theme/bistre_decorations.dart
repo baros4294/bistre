@@ -36,6 +36,40 @@ List<BoxShadow> dualFocusRingShadows(
   ),
 ];
 
+/// Multi-layer warm ambient elevation for the composer dock and anchored popovers.
+/// Returns empty in `reducedEffects` / High Contrast mode (zero shadows).
+List<BoxShadow> folioFloatingShadows(
+  BistreThemeData theme, {
+  bool focused = false,
+}) {
+  if (theme.reducedEffects) return const <BoxShadow>[];
+  final tint = theme.isDark ? theme.scrim : theme.inkPrimary;
+  return <BoxShadow>[
+    BoxShadow(
+      color: tint.withValues(alpha: theme.isDark ? 0.34 : 0.06),
+      blurRadius: 6,
+      offset: const Offset(0, 2),
+    ),
+    BoxShadow(
+      color: tint.withValues(alpha: theme.isDark ? 0.50 : 0.10),
+      blurRadius: 24,
+      spreadRadius: -2,
+      offset: const Offset(0, 10),
+    ),
+    if (focused) ...<BoxShadow>[
+      BoxShadow(
+        color: theme.accentBrass.withValues(alpha: theme.isDark ? 0.30 : 0.20),
+        spreadRadius: 2.0,
+      ),
+      BoxShadow(
+        color: theme.accentBrass.withValues(alpha: theme.isDark ? 0.18 : 0.12),
+        blurRadius: 16,
+        offset: const Offset(0, 2),
+      ),
+    ],
+  ];
+}
+
 /// Opaque pressed/hovered fill for primary controls meeting WCAG >= 4.5:1 (W3C G18).
 Color opaqueStateFill(
   Color fill, {
