@@ -1503,11 +1503,20 @@ class SessionController {
   Future<bool> enqueueSteeringMessage(
     String rawText, {
     String lane = 'steer',
+    List<EngineAttachmentInput> attachments = const <EngineAttachmentInput>[],
+    List<EngineResolvedContextItem> contextItems =
+        const <EngineResolvedContextItem>[],
   }) async {
     final clean = rawText.trim();
-    if (clean.isEmpty) return false;
+    if (clean.isEmpty && attachments.isEmpty) return false;
     Future<bool> send(String tid) async {
-      await _gw.enqueueSteering(threadId: tid, content: clean, lane: lane);
+      await _gw.enqueueSteering(
+        threadId: tid,
+        content: clean,
+        lane: lane,
+        attachments: attachments,
+        contextItems: contextItems,
+      );
       return true;
     }
 

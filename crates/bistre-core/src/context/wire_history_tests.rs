@@ -725,3 +725,124 @@ fn structured_context_attachments_inject_into_wire_messages_without_polluting_no
     assert!(sent.contains("pub fn answer() -> u32 { 42 }"));
     assert!(sent.ends_with("Explain @file:src/lib.rs"));
 }
+
+fn assert_strict_alternation(items: &[Value], user_role: &str, model_role: &str) {
+    assert_eq!(
+        items
+            .first()
+            .and_then(|v| v.get("role"))
+            .and_then(Value::as_str),
+        Some(user_role)
+    );
+    for pair in items.windows(2) {
+        let a = pair
+            .first()
+            .and_then(|v| v.get("role"))
+            .and_then(Value::as_str);
+        let b = pair
+            .get(1)
+            .and_then(|v| v.get("role"))
+            .and_then(Value::as_str);
+        assert!(matches!(a, Some(r) if r == user_role || r == model_role));
+        assert!(matches!(b, Some(r) if r == user_role || r == model_role));
+        assert_ne!(a, b, "adjacent identical roles: {items:?}");
+    }
+}
+
+#[test]
+fn consecutive_user_turns_merge_in_gemini_gc_and_anthropic() {
+    let fold = rec(
+        "f0",
+        NodeRole::System,
+        "Prior branch summary",
+        Some(json!({ "branch_fold": true })),
+        1,
+    );
+    let u1 = rec("u1", NodeRole::User, "Run both checks", None, 2);
+    let a1 = rec(
+        "a1",
+        NodeRole::Assistant,
+        "Running tools",
+        Some(json!({
+            "tool_calls": [
+                { "call_id": "c1", "name": "read", "arguments_json": "{\"p\":\"a\"}" },
+                { "call_id": "c2", "name": "read", "arguments_json": "{\"p\":\"b\"}" }
+            ]
+        })),
+        3,
+    );
+    let t1 = rec(
+        "t1",
+        NodeRole::Tool,
+        "out-a",
+        Some(json!({ "tool_result": { "call_id": "c1", "name": "read", "is_error": false } })),
+        4,
+    );
+    let t2 = rec(
+        "t2",
+        NodeRole::Tool,
+        "out-b",
+        Some(json!({ "tool_result": { "call_id": "c2", "name": "read", "is_error": false } })),
+        5,
+    );
+    let u2 = rec("u2", NodeRole::User, "Summarize both", None, 6);
+    let history = vec![fold, u1, a1, t1, t2, u2];
+    let empty: HashMap<String, String> = HashMap::new();
+
+    for has_tools in [true, false] {
+        let gc =
+            build_gemini_generate_contents_with_opts(&history, None, &empty, None, None, has_tools);
+        assert_strict_alternation(&gc, "user", "model");
+        assert_eq!(gc.len(), 3);
+        let serialized = Value::Array(gc).to_string();
+        assert!(serialized.contains("Prior branch summary"));
+        assert!(serialized.contains("Run both checks"));
+        assert!(serialized.contains("out-a"));
+        assert!(serialized.contains("out-b"));
+        assert!(serialized.contains("Summarize both"));
+    }
+
+    let anth = build_anthropic_messages_with_opts(&history, None, &empty, None, None, true);
+    assert_strict_alternation(&anth, "user", "assistant");
+    assert_eq!(anth.len(), 3);
+    assert_eq!(at(&anth, 2, "/content/0/type"), "tool_result");
+    assert_eq!(at(&anth, 2, "/content/1/type"), "tool_result");
+    assert_eq!(at(&anth, 2, "/content/2/text"), "Summarize both");
+}
+
+#[test]
+fn chained_requests_preserve_server_owned_reused_call_id() {
+    let call_meta = || {
+        json!({
+            "tool_calls": [
+                { "call_id": "call_0", "name": "read", "arguments_json": "{\"p\":\"x\"}" }
+            ]
+        })
+    };
+    let res_meta = || {
+        json!({
+            "tool_result": { "call_id": "call_0", "name": "read", "is_error": false }
+        })
+    };
+    let history = vec![
+        rec("u1", NodeRole::User, "First", None, 1),
+        rec("a1", NodeRole::Assistant, "", Some(call_meta()), 2),
+        rec("t1", NodeRole::Tool, "first-out", Some(res_meta()), 3),
+        rec("a2", NodeRole::Assistant, "", Some(call_meta()), 4),
+        rec("t2", NodeRole::Tool, "second-out", Some(res_meta()), 5),
+    ];
+    let empty: HashMap<String, String> = HashMap::new();
+    let chain_skip = 4;
+
+    let openai = build_openai_responses_input_with_opts(
+        &history, None, &empty, None, chain_skip, None, true,
+    );
+    assert_eq!(openai.len(), 1);
+    assert_eq!(at(&openai, 0, "/type"), "function_call_output");
+    assert_eq!(at(&openai, 0, "/call_id"), "call_0");
+
+    let gemini = build_gemini_interactions_input_with_ctx(&history, None, &empty, None, chain_skip);
+    assert_eq!(gemini.len(), 1);
+    assert_eq!(at(&gemini, 0, "/type"), "function_result");
+    assert_eq!(at(&gemini, 0, "/call_id"), "call_0");
+}

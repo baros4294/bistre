@@ -317,6 +317,7 @@ class SettingsInputRow extends StatelessWidget {
     this.maxLines = 1,
     this.minLines = 1,
     this.obscureText = false,
+    this.submitOnEnter = false,
     this.errorText,
     this.bottomExtra,
     this.onChanged,
@@ -332,7 +333,7 @@ class SettingsInputRow extends StatelessWidget {
   final TextEditingController controller;
   final FocusNode focusNode;
   final int maxLines, minLines;
-  final bool obscureText, technical;
+  final bool obscureText, submitOnEnter, technical;
   final ValueChanged<String>? onChanged;
   final VoidCallback? onSubmitted;
   final TextDirection? textDirection;
@@ -348,7 +349,7 @@ class SettingsInputRow extends StatelessWidget {
       maxLines: maxLines,
       minLines: minLines,
       obscureText: obscureText,
-      submitOnEnter: false,
+      submitOnEnter: submitOnEnter,
       textDirection: textDirection,
       technical: technical,
       onChanged: onChanged,

@@ -245,6 +245,42 @@ fn lazy_rules_trigger_on_write_grep_and_glob() -> TestResult {
 }
 
 #[test]
+fn budget_deferred_nested_rule_injects_on_later_read() -> TestResult {
+    let tmp = tempdir()?;
+    let ws = tmp.path().join("ws");
+    let oversized_a = format!("LARGE_A_RULE\n{}", "a".repeat(20 * 1024));
+    write_file(&ws.join("a/AGENTS.md"), &oversized_a)?;
+    write_file(&ws.join("a/file.rs"), "pub fn a() {}\n")?;
+    write_file(&ws.join("b/AGENTS.md"), "SMALL_B_RULE")?;
+    write_file(&ws.join("b/file.rs"), "pub fn b() {}\n")?;
+
+    let storage = StorageHandle::open_test_ephemeral(tmp.path().join("budget.sqlite"))?;
+    let thread = storage.create_thread(None, "budget", ThreadMode::Act, None, None)?;
+    let ledger = ReadLedger::default();
+    let roots = vec![ws];
+    let ctx = WorkspaceToolRun {
+        storage: &storage,
+        read_ledger: &ledger,
+        roots: &roots,
+        thread_id: &thread.id,
+        run_id: None,
+        node_id: None,
+        data_dir: None,
+    };
+
+    let glob_out = run_workspace_file_tool(&ctx, "glob", &json!({ "pattern": "**/*.rs" }))?;
+    assert!(glob_out.output_text.contains("LARGE_A_RULE"));
+    assert!(!glob_out.output_text.contains("SMALL_B_RULE"));
+
+    let read_b = run_workspace_file_tool(&ctx, "read", &json!({ "path": "b/file.rs" }))?;
+    assert!(read_b.output_text.contains("SMALL_B_RULE"));
+
+    let read_b_again = run_workspace_file_tool(&ctx, "read", &json!({ "path": "b/file.rs" }))?;
+    assert!(!read_b_again.output_text.contains("SMALL_B_RULE"));
+    Ok(())
+}
+
+#[test]
 fn layered_rules_and_cross_harness_skills_refuse_hardlinks_and_symlinks() -> TestResult {
     const CANARY: &str = "CANARY_OUTSIDE_SECRET";
     let tmp = tempdir()?;

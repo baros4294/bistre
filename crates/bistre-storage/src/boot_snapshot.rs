@@ -11,8 +11,8 @@ use rusqlite::Connection;
 
 use crate::catalog_repo::{list_assistants_on, list_providers_on};
 use crate::durability::{
-    enable_fts5_secure_delete, exec_batch, harden_sqlite_sidecars, map_sqlite_err,
-    open_configured_writer,
+    consume_clean_shutdown_sentinel, enable_fts5_secure_delete, exec_batch, harden_sqlite_sidecars,
+    map_sqlite_err, open_configured_writer,
 };
 use crate::schema::{ensure_default_assistant_if_empty, seed_builtin_providers_once};
 use crate::steering_repo::pending_steering_on;
@@ -179,68 +179,20 @@ pub(crate) struct OpenedWriter {
     pub(crate) boot_integrity_skipped: bool,
 }
 
-struct BootKvFlags {
-    providers_seeded: bool,
-    openrouter_seeded: bool,
-    fts_stale: bool,
-    clean_shutdown_raw: Option<String>,
+fn load_boot_readonly_meta(conn: &Connection) -> BistreResult<(bool, u64)> {
+    const SQL: &str = "SELECT \
+        COALESCE((SELECT value FROM kv_meta WHERE key = 'search.fts_stale'), ''), \
+        COALESCE((SELECT MAX(cursor) FROM engine_events_log), 0)";
+    let (fts_stale_raw, cursor_raw): (String, i64) =
+        crate::query_one(conn, SQL, [], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    Ok((fts_stale_raw == "1", u64::try_from(cursor_raw).unwrap_or(0)))
 }
 
-fn load_boot_kv_flags(conn: &Connection) -> BistreResult<BootKvFlags> {
-    let rows = crate::query_all(
-        conn,
-        "SELECT key, value FROM kv_meta WHERE key IN (?1, ?2, ?3, ?4)",
-        rusqlite::params![
-            crate::KV_PROVIDERS_SEEDED_KEY,
-            crate::KV_OPENROUTER_SEEDED_KEY,
-            "search.fts_stale",
-            crate::KV_CLEAN_SHUTDOWN_KEY
-        ],
-        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-    )?;
-    let mut flags = BootKvFlags {
-        providers_seeded: false,
-        openrouter_seeded: false,
-        fts_stale: false,
-        clean_shutdown_raw: None,
-    };
-    for (k, v) in rows {
-        match k.as_str() {
-            k if k == crate::KV_PROVIDERS_SEEDED_KEY => flags.providers_seeded = true,
-            k if k == crate::KV_OPENROUTER_SEEDED_KEY => flags.openrouter_seeded = true,
-            "search.fts_stale" => flags.fts_stale = v == "1",
-            k if k == crate::KV_CLEAN_SHUTDOWN_KEY => flags.clean_shutdown_raw = Some(v),
-            _ => {}
-        }
-    }
-    Ok(flags)
-}
-
-fn clear_clean_shutdown_marker_fast(conn: &mut Connection, fast_sync: bool) -> BistreResult<()> {
-    // Clearing the transient boot marker with `synchronous = NORMAL` writes the WAL frame into the
-    // OS page cache immediately (so forced drops / SIGKILL always see it absent) without blocking
-    // cold start on an `fdatasync`. If power fails before any user write, zero user data changed
-    // since the prior clean shutdown; the first real write runs under `synchronous = FULL` and
-    // fsyncs the WAL atomically.
-    if !fast_sync {
-        exec_batch(conn, "PRAGMA synchronous = NORMAL;")?;
-    }
-    let res = crate::run_tx(conn, |tx| {
-        delete_kv_meta_on(tx, crate::KV_CLEAN_SHUTDOWN_KEY)
-    });
-    if !fast_sync {
-        let restore = exec_batch(conn, "PRAGMA synchronous = FULL;");
-        res?;
-        restore?;
-        return Ok(());
-    }
-    res
-}
-
-/// Opens the canonical writer connection, initializes Schema v1 if new, seeds defaults,
-/// clears any prior `storage.clean_shutdown` marker atomically, gates synchronous integrity
-/// verification on that marker, and enables FTS5 `secure-delete = 1`.
+/// Opens the canonical writer connection, initializes Schema v1 if new, consumes any prior
+/// `<db_path>.clean` sidecar sentinel before returning, and gates synchronous integrity
+/// verification on that sentinel.
 pub(crate) fn open_and_init_writer(db_path: &Path, fast_sync: bool) -> BistreResult<OpenedWriter> {
+    let clean_shutdown = consume_clean_shutdown_sentinel(db_path);
     let mut conn = open_configured_writer(db_path, true)?;
     if fast_sync {
         exec_batch(
@@ -249,36 +201,25 @@ pub(crate) fn open_and_init_writer(db_path: &Path, fast_sync: bool) -> BistreRes
         )?;
     }
     let initialized = crate::schema::run_migrations(&mut conn, db_path, false)?;
-    ensure_default_assistant_if_empty(&conn)?;
-    let (fts_stale, clean_shutdown) = if initialized {
+    let (fts_stale, latest_cursor, boot_integrity_skipped) = if initialized {
+        ensure_default_assistant_if_empty(&conn)?;
         seed_builtin_providers_once(&conn)?;
-        (false, false)
+        let _fts_secure_delete = enable_fts5_secure_delete(&conn)?;
+        harden_sqlite_sidecars(db_path);
+        (false, 0, false)
     } else {
-        let flags = load_boot_kv_flags(&conn)?;
-        if !flags.providers_seeded || !flags.openrouter_seeded {
-            seed_builtin_providers_once(&conn)?;
+        let skipped = !fast_sync && clean_shutdown;
+        if !fast_sync && !clean_shutdown {
+            crate::durability::verify_db_integrity(&conn, db_path)?;
         }
-        let stale = if flags.fts_stale {
+        let (stale_flag, cursor) = load_boot_readonly_meta(&conn)?;
+        let stale = if stale_flag {
             crate::search::rebuild_stale_search_index(&mut conn)
         } else {
             false
         };
-        let is_clean =
-            flags.clean_shutdown_raw.as_deref() == Some(crate::CLEAN_SHUTDOWN_MARKER_VALUE);
-        if flags.clean_shutdown_raw.is_some() {
-            clear_clean_shutdown_marker_fast(&mut conn, fast_sync)?;
-        }
-        (stale, is_clean)
+        (stale, cursor, skipped)
     };
-    let boot_integrity_skipped = !initialized && !fast_sync && clean_shutdown;
-    if !initialized && !fast_sync && !clean_shutdown {
-        crate::durability::verify_db_integrity(&conn, db_path)?;
-    }
-    let _fts_secure_delete = enable_fts5_secure_delete(&conn)?;
-    if initialized {
-        harden_sqlite_sidecars(db_path);
-    }
-    let latest_cursor = crate::harness_recovery::seed_latest_cursor(&conn)?;
     Ok(OpenedWriter {
         conn,
         fts_stale,

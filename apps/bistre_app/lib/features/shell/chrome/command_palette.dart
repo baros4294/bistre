@@ -96,7 +96,7 @@ class _CommandPaletteState extends State<CommandPalette>
         ),
       act(
         BistreUiIcon.key,
-        L10nKey.settingsTabProviders,
+        L10nKey.shortcutSettings,
         ctrl.openSettings,
         'settings',
       ),
@@ -263,7 +263,11 @@ class _CommandPaletteState extends State<CommandPalette>
               else if (entry.isKeyCombo)
                 buildPaletteKeycaps(theme, entry.shortcut)
               else
-                InkText.caption(entry.shortcut),
+                InkText.caption(
+                  entry.shortcut,
+                  singleLine: true,
+                  textAlign: TextAlign.end,
+                ).align(AlignmentDirectional.centerEnd).flexible,
             ],
           ], max: true),
         ),

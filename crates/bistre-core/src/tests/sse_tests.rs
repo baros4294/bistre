@@ -156,9 +156,14 @@ fn typed_sse_frames_preserve_event_id_and_ignore_non_json_eof() -> BistreResult<
 #[test]
 fn streaming_text_buffer_holds_back_split_crlf() {
     let mut buf = StreamingTextBuffer::new();
+    let plain = buf.push("plain lf\nline");
+    assert!(matches!(plain, Cow::Borrowed("plain lf\nline")));
+
     let mut text = String::new();
     for d in ["line one\r", "\nline two\r", "line three\r"] {
-        text.push_str(&buf.push(d));
+        let chunk = buf.push(d);
+        assert!(matches!(chunk, Cow::Owned(_)));
+        text.push_str(&chunk);
     }
     text.push_str(&buf.finish());
     assert_eq!(text, "line one\nline two\nline three\n");

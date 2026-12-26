@@ -47,7 +47,7 @@ pub use todo::{
 pub mod dialect;
 pub mod failpoints;
 pub mod fast_delta;
-pub use fast_delta::{FastTextDelta, try_parse_fast_text_delta};
+pub use fast_delta::{FastDeltaKind, FastTextDelta, try_parse_fast_text_delta};
 pub mod mime_sniff;
 pub mod ota_handover;
 #[cfg(windows)]
