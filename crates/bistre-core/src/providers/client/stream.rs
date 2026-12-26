@@ -14,12 +14,12 @@ use bistre_protocol::{
 use super::dispatch::{DispatchContext, DispatchFailure, dispatch_with_context};
 use super::lifecycle::{AtomicStopSignal, until_cancelled};
 use super::transport::{StreamCallbacks, read_sse_stream};
+use super::wire_prep::{build_and_record_wire, prepare_attachment_metadata};
 use crate::attachment_upload::{DurablePreuploadCtx, UploadedAttachmentRefs};
 use crate::credentials::KeyRing;
 use crate::http_clients::{HttpClient, HttpResponse};
 use crate::privacy_policy::{StreamRequestOptions, WireRequest};
 use crate::providers::idle_timeout::StreamIdleTracker;
-use crate::request_body::build_stream_request_full;
 use crate::run_machine::wire_tap::{WireExchangeTap, WireTapInit};
 use crate::tool_spill::err_stream;
 use crate::wire_stream::{StreamOutcome, StreamState};
@@ -38,13 +38,13 @@ pub(crate) struct StreamCompletionRequest<'a, 'o> {
     pub(crate) cancel_flag: &'a AtomicStopSignal,
 }
 
-struct PreparedStream<'a> {
-    clean_model: &'a str,
-    base: &'a str,
-    primary_key: &'a str,
-    store_server_state: bool,
-    uploaded: UploadedAttachmentRefs,
-    extracted_files: HashMap<String, String>,
+pub(super) struct PreparedStream<'a> {
+    pub(super) clean_model: &'a str,
+    pub(super) base: &'a str,
+    pub(super) primary_key: &'a str,
+    pub(super) store_server_state: bool,
+    pub(super) uploaded: UploadedAttachmentRefs,
+    pub(super) extracted_files: HashMap<String, String>,
 }
 
 /// Streams a completion across all Big 3 + Custom dialects with native attachments,
@@ -89,21 +89,15 @@ async fn stream_completion_dyn(
         });
     };
     let openrouter = bistre_protocol::dialect::is_openrouter_base(base);
-    let unsent = req.data_dir.map_or_else(Vec::new, |dir| {
-        crate::attachments::unsent_attachment_names_for_target(
-            dir,
-            req.history,
-            &uploaded.refs,
-            req.provider.dialect,
-            openrouter,
-            req.options.reads,
-        )
-    });
-    let extracted_files = req.data_dir.map_or_else(HashMap::new, |dir| {
-        crate::off_worker::in_place(|| {
-            crate::attachments::extract_input_file_fallbacks(dir, req.history, &uploaded.refs)
-        })
-    });
+    let (unsent, extracted_files) = prepare_attachment_metadata(
+        req.data_dir,
+        req.history,
+        &uploaded.refs,
+        req.provider.dialect,
+        openrouter,
+        req.options.reads,
+    )
+    .await?;
     let prepared = PreparedStream {
         clean_model,
         base,
@@ -206,36 +200,6 @@ fn prepare_effective_options<'o>(
     effective
 }
 
-fn build_and_record_wire(
-    req: &StreamCompletionRequest<'_, '_>,
-    prepared: &PreparedStream<'_>,
-    effective_opts: &StreamRequestOptions<'_>,
-) -> WireRequest {
-    let wire = crate::off_worker::in_place(|| {
-        build_stream_request_full(
-            req.provider.dialect,
-            prepared.base,
-            prepared.clean_model,
-            req.system_prompt,
-            req.history,
-            req.gen_params.clone(),
-            prepared.store_server_state,
-            req.data_dir,
-            &prepared.uploaded.refs,
-            effective_opts,
-        )
-    });
-    if let (Some(id), Some(body)) = (req.options.raw_request_id, &wire.body) {
-        crate::raw_exchange::record_request_if_allowed(
-            id,
-            &wire.url,
-            body,
-            req.options.private_requests,
-        );
-    }
-    wire
-}
-
 async fn execute_stream_session(
     req: &StreamCompletionRequest<'_, '_>,
     prepared: &PreparedStream<'_>,
@@ -314,7 +278,7 @@ async fn dispatch_stream_with_chain_fallback(
     let is_chained = prepared.store_server_state && effective_opts.previous_server_id.is_some();
     // When chained, attempt once WITHOUT blind heals or dialect downgrade; if rejected with
     // 400/404/410/422, rebuild the full unchained request on the same dialect first.
-    let mut wire_to_send = build_and_record_wire(req, prepared, effective_opts);
+    let mut wire_to_send = build_and_record_wire(req, prepared, effective_opts).await?;
     let mut allow_heal = !is_chained;
     let dispatched = loop {
         let mut ctx = DispatchContext {
@@ -348,7 +312,7 @@ async fn dispatch_stream_with_chain_fallback(
                 DiagnosticKey::ProviderRequestHealed,
                 "heal_drop_server_chain".to_owned(),
             ));
-            wire_to_send = build_and_record_wire(req, prepared, effective_opts);
+            wire_to_send = build_and_record_wire(req, prepared, effective_opts).await?;
             allow_heal = true;
         } else {
             break attempt;
@@ -362,7 +326,7 @@ async fn dispatch_stream_with_chain_fallback(
     };
     match dispatched {
         Ok(pair) => Ok(Some(pair)),
-        Err(failure) => Err(finalize_dispatch_failure(req, prepared, wire_tap, failure)),
+        Err(failure) => Err(finalize_dispatch_failure(req, prepared, wire_tap, failure).await),
     }
 }
 
@@ -374,7 +338,7 @@ fn is_chain_rejection(err: &BistreError) -> bool {
     })
 }
 
-fn finalize_dispatch_failure(
+async fn finalize_dispatch_failure(
     req: &StreamCompletionRequest<'_, '_>,
     prepared: &PreparedStream<'_>,
     wire_tap: &mut WireExchangeTap<'_>,
@@ -397,12 +361,13 @@ fn finalize_dispatch_failure(
             DiagnosticKey::ProviderRequestFailed | DiagnosticKey::ProviderAuthFailed
         )
     {
-        crate::attachments::evict_remote_file_cache(
+        crate::attachments::evict_remote_file_cache_async(
             req.data_dir,
             req.provider.dialect,
             prepared.base,
             prepared.primary_key,
-        );
+        )
+        .await;
     }
     err
 }

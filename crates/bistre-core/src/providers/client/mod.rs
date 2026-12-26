@@ -14,6 +14,7 @@ mod dispatch;
 mod lifecycle;
 mod stream;
 mod transport;
+mod wire_prep;
 
 #[cfg(test)]
 mod guard_tests;
