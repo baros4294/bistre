@@ -25,9 +25,14 @@ except ImportError:  # pragma: no cover - Python 3.11+ provides tomllib in stdli
     tomllib = None  # type: ignore[assignment]
 
 DEFAULT_RUST_CRATES: Dict[str, Dict[str, Any]] = {
+    "bistre-protocol-macros": {
+        "rel_dir": "crates/bistre-protocol-macros",
+        "workspace_deps": [],
+        "platform_cfg_files": [],
+    },
     "bistre-protocol": {
         "rel_dir": "crates/bistre-protocol",
-        "workspace_deps": [],
+        "workspace_deps": ["bistre-protocol-macros"],
         "platform_cfg_files": [],
     },
     "bistre-crypto": {
@@ -62,6 +67,11 @@ DEFAULT_RUST_CRATES: Dict[str, Dict[str, Any]] = {
             "bistre-ipc-client",
             "bistre-storage",
         ],
+        "android_workspace_deps": [
+            "bistre-protocol",
+            "bistre-crypto",
+            "bistre-storage",
+        ],
         "platform_cfg_files": [
             "crates/bistre-core/src/platform/process_util.rs",
             "crates/bistre-core/src/platform/vault_key.rs",
@@ -76,6 +86,10 @@ DEFAULT_RUST_CRATES: Dict[str, Dict[str, Any]] = {
             "bistre-crypto",
             "bistre-ipc-client",
             "bistre-storage",
+            "bistre-core",
+        ],
+        "android_workspace_deps": [
+            "bistre-protocol",
             "bistre-core",
         ],
         "platform_cfg_files": [
@@ -246,18 +260,132 @@ def _expand_member_patterns(repo_root: pathlib.Path, patterns: List[str]) -> Lis
     return matched
 
 
-def _iter_dep_tables(manifest_data: Dict[str, Any]) -> List[Dict[str, Any]]:
+_CFG_TOKEN_RE = re.compile(r'\s*(?:([(),=])|"([^"]*)"|([A-Za-z_][A-Za-z0-9_]*)|(\S))')
+
+
+def _parse_android_cfg_expr(tokens: List[tuple[str, str]], pos: int) -> tuple[bool | None, int]:
+    if pos >= len(tokens):
+        raise ValueError("unexpected end of cfg expression")
+    kind, val = tokens[pos]
+    if kind != "ident":
+        raise ValueError(f"expected identifier, got {val!r}")
+    pos += 1
+    if pos < len(tokens) and tokens[pos] == ("punct", "("):
+        pos += 1
+        args: List[bool | None] = []
+        while pos < len(tokens) and tokens[pos] != ("punct", ")"):
+            arg_val, pos = _parse_android_cfg_expr(tokens, pos)
+            args.append(arg_val)
+            if pos < len(tokens) and tokens[pos] == ("punct", ","):
+                pos += 1
+        if pos >= len(tokens) or tokens[pos] != ("punct", ")"):
+            raise ValueError("unclosed parenthesis in cfg expression")
+        pos += 1
+        if val == "not" and len(args) == 1:
+            return (None if args[0] is None else not args[0]), pos
+        if val == "all":
+            if any(a is False for a in args):
+                return False, pos
+            return (True if all(a is True for a in args) else None), pos
+        if val == "any":
+            if any(a is True for a in args):
+                return True, pos
+            return (False if all(a is False for a in args) else None), pos
+        return None, pos
+    if pos < len(tokens) and tokens[pos] == ("punct", "="):
+        pos += 1
+        if pos >= len(tokens) or tokens[pos][0] != "str":
+            raise ValueError("expected string literal after '='")
+        rhs = tokens[pos][1]
+        pos += 1
+        if val == "target_os":
+            return rhs == "android", pos
+        if val == "target_family":
+            return rhs == "unix", pos
+        if val == "target_env":
+            return rhs == "", pos
+        return None, pos
+    if val in ("unix", "android"):
+        return True, pos
+    if val in ("windows", "macos", "ios", "linux", "wasm"):
+        return False, pos
+    return None, pos
+
+
+def _cfg_matches_android(target_spec: str) -> bool:
+    """Returns False only when a Cargo `[target.<spec>]` table provably cannot match Android."""
+    spec = target_spec.strip()
+    if not spec:
+        return True
+    if not spec.startswith("cfg("):
+        return "android" in spec.lower()
+    if not spec.endswith(")"):
+        return True
+    inner = spec[4:-1]
+    tokens: List[tuple[str, str]] = []
+    for match in _CFG_TOKEN_RE.finditer(inner):
+        punct, string_lit, ident, bad = match.groups()
+        if bad is not None:
+            return True
+        if punct is not None:
+            tokens.append(("punct", punct))
+        elif string_lit is not None:
+            tokens.append(("str", string_lit))
+        elif ident is not None:
+            tokens.append(("ident", ident))
+    if not tokens:
+        return True
+    try:
+        result, end_pos = _parse_android_cfg_expr(tokens, 0)
+    except ValueError:
+        return True
+    if end_pos != len(tokens):
+        return True
+    return result is not False
+
+
+def _is_desktop_only_optional_dep(manifest_data: Dict[str, Any], dep_key: str) -> bool:
+    features = manifest_data.get("features")
+    if not isinstance(features, dict):
+        return False
+    activating: List[str] = []
+    dep_prefix = f"{dep_key}/"
+    dep_explicit = f"dep:{dep_key}"
+    for feat_name, entries in features.items():
+        if feat_name == "default" or not isinstance(entries, list):
+            continue
+        if any(
+            isinstance(item, str)
+            and (item == dep_explicit or item == dep_key or item.startswith(dep_prefix))
+            for item in entries
+        ):
+            activating.append(feat_name)
+    return bool(activating) and all("desktop" in name.lower() for name in activating)
+
+
+def _iter_dep_tables(
+    manifest_data: Dict[str, Any],
+    *,
+    android_only: bool = False,
+) -> List[Dict[str, Any]]:
+    sections = ("dependencies", "build-dependencies") if android_only else (
+        "dependencies",
+        "dev-dependencies",
+        "build-dependencies",
+    )
     tables: List[Dict[str, Any]] = []
-    for section in ("dependencies", "dev-dependencies", "build-dependencies"):
+    for section in sections:
         tbl = manifest_data.get(section)
         if isinstance(tbl, dict):
             tables.append(tbl)
     targets = manifest_data.get("target")
     if isinstance(targets, dict):
-        for cfg_table in targets.values():
+        for target_spec, cfg_table in targets.items():
             if not isinstance(cfg_table, dict):
                 continue
-            for section in ("dependencies", "dev-dependencies", "build-dependencies"):
+            if android_only and isinstance(target_spec, str) and not _cfg_matches_android(target_spec):
+                continue
+            for section in sections:
                 tbl = cfg_table.get(section)
                 if isinstance(tbl, dict):
                     tables.append(tbl)
@@ -268,11 +396,19 @@ def _extract_workspace_deps(
     manifest_data: Dict[str, Any],
     ws_deps: Dict[str, Any],
     crate_names: Set[str],
+    *,
+    android_only: bool = False,
 ) -> List[str]:
     found: Set[str] = set()
-    for table in _iter_dep_tables(manifest_data):
+    for table in _iter_dep_tables(manifest_data, android_only=android_only):
         for dep_key, dep_spec in table.items():
             if not isinstance(dep_spec, dict):
+                continue
+            if (
+                android_only
+                and dep_spec.get("optional") is True
+                and _is_desktop_only_optional_dep(manifest_data, dep_key)
+            ):
                 continue
             target_name: str | None = None
             if "path" in dep_spec:
@@ -345,16 +481,26 @@ def discover_workspace_crates(repo_root: pathlib.Path) -> Dict[str, Dict[str, An
         name: {
             "rel_dir": rel_dir,
             "workspace_deps": _extract_workspace_deps(member_data, ws_deps_table, crate_names),
+            "android_workspace_deps": _extract_workspace_deps(
+                member_data, ws_deps_table, crate_names, android_only=True
+            ),
             "platform_cfg_files": [],
         }
         for name, (member_data, rel_dir) in sorted(crate_manifests.items())
     }
 
 
-def build_reverse_crate_graph(rust_crates: Dict[str, Dict[str, Any]]) -> Dict[str, Set[str]]:
+def build_reverse_crate_graph(
+    rust_crates: Dict[str, Dict[str, Any]],
+    *,
+    dep_key: str = "workspace_deps",
+) -> Dict[str, Set[str]]:
     rev: Dict[str, Set[str]] = {c: set() for c in rust_crates}
     for cname, cinfo in rust_crates.items():
-        for dep in cinfo.get("workspace_deps", []):
+        deps = cinfo.get(dep_key)
+        if deps is None:
+            deps = cinfo.get("workspace_deps", [])
+        for dep in deps:
             if dep in rev:
                 rev[dep].add(cname)
     return rev
@@ -496,6 +642,7 @@ def plan_single_pr(
         }
 
     rev = build_reverse_crate_graph(crates_graph)
+    android_rev = build_reverse_crate_graph(crates_graph, dep_key="android_workspace_deps")
 
     crate_dir_map = sorted(
         (
@@ -513,6 +660,7 @@ def plan_single_pr(
                 directly_touched_crates.add(cname)
                 break
     impacted_crates = transitive_reverse_crates(directly_touched_crates, rev)
+    android_impacted_crates = transitive_reverse_crates(directly_touched_crates, android_rev)
 
     has_github = False
     has_packaging = False
@@ -528,7 +676,7 @@ def plan_single_pr(
     has_dart_guard = False
     has_rust_full_workspace = flags["touches_lockfile"]
     has_rust_callgrind = False
-    has_android_perf = "bistre-ffi" in impacted_crates
+    has_android_perf = "bistre-ffi" in android_impacted_crates
     has_ffi_boundary = flags["touches_ffi_abi"]
     extra_jobs: Set[str] = set()
 

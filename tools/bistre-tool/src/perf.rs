@@ -14,7 +14,8 @@ use regex_lite::Regex;
 use serde::{Deserialize, Serialize};
 
 use crate::io_util::{
-    create_scratch_dir, path_is_file, read_string_opt, run_cmd, run_program, sleep_ms, spawn_piped,
+    canonicalize_existing_dir, create_scratch_dir, path_is_file, read_string_opt, run_cmd,
+    run_program, sleep_ms, spawn_piped, strip_windows_verbatim_str,
 };
 use crate::size_check::TargetPlatform;
 
@@ -245,22 +246,9 @@ pub fn parse_linux_proc_status(status_text: &str) -> Option<ProcessMemory> {
     })
 }
 
-/// Parses Windows `Get-CimInstance Win32_Process | ConvertTo-Json` output into [`ProcessMemory`].
-pub fn parse_windows_cim_memory_json(json_text: &str) -> Option<ProcessMemory> {
-    let trimmed = json_text.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    let val: serde_json::Value = match serde_json::from_str(trimmed) {
-        Ok(v) => v,
-        Err(_) => return None,
-    };
-    let obj = val.as_object().or_else(|| {
-        val.as_array()
-            .and_then(|arr| arr.first())
-            .and_then(serde_json::Value::as_object)
-    })?;
-
+fn parse_windows_cim_memory_obj(
+    obj: &serde_json::Map<String, serde_json::Value>,
+) -> Option<ProcessMemory> {
     let ws = obj
         .get("WorkingSetSize")
         .and_then(serde_json::Value::as_u64)?;
@@ -284,6 +272,90 @@ pub fn parse_windows_cim_memory_json(json_text: &str) -> Option<ProcessMemory> {
         private_bytes: priv_bytes,
         thread_count,
     })
+}
+
+/// Parses Windows `Get-CimInstance Win32_Process | ConvertTo-Json` output into [`ProcessMemory`].
+pub fn parse_windows_cim_memory_json(json_text: &str) -> Option<ProcessMemory> {
+    let trimmed = json_text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let val: serde_json::Value = match serde_json::from_str(trimmed) {
+        Ok(v) => v,
+        Err(_) => return None,
+    };
+    let obj = val.as_object().or_else(|| {
+        val.as_array()
+            .and_then(|arr| arr.first())
+            .and_then(serde_json::Value::as_object)
+    })?;
+    parse_windows_cim_memory_obj(obj)
+}
+
+/// Normalizes a Windows path for case-insensitive, slash-agnostic matching.
+pub fn normalize_windows_match_path(raw: &str) -> String {
+    let stripped = strip_windows_verbatim_str(raw.trim());
+    let mut s = stripped.replace('\\', "/").to_ascii_lowercase();
+    while s.len() > 1 && s.ends_with('/') {
+        s.pop();
+    }
+    s
+}
+
+fn normalize_windows_cmdline(cmdline: &str) -> String {
+    cmdline
+        .replace('\\', "/")
+        .to_ascii_lowercase()
+        .replace("//?/unc/", "//")
+        .replace("//?/", "")
+}
+
+/// Parses a `Win32_Process` JSON object or array for `bistre-daemon.exe` matching any `data_dirs`.
+pub fn parse_windows_daemon_cim_json(json_text: &str, data_dirs: &[&str]) -> Option<ProcessMemory> {
+    let trimmed = json_text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let val: serde_json::Value = match serde_json::from_str(trimmed) {
+        Ok(v) => v,
+        Err(_) => return None,
+    };
+    let needles: Vec<String> = data_dirs
+        .iter()
+        .map(|d| normalize_windows_match_path(d))
+        .filter(|d| !d.is_empty())
+        .collect();
+    if needles.is_empty() {
+        return None;
+    }
+    let candidates: Vec<&serde_json::Map<String, serde_json::Value>> =
+        if let Some(obj) = val.as_object() {
+            vec![obj]
+        } else {
+            let arr = val.as_array()?;
+            arr.iter()
+                .filter_map(serde_json::Value::as_object)
+                .collect()
+        };
+    for obj in candidates {
+        let Some(cmdline) = obj.get("CommandLine").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        let norm_cmd = normalize_windows_cmdline(cmdline);
+        if needles.iter().any(|needle| norm_cmd.contains(needle)) {
+            return parse_windows_cim_memory_obj(obj);
+        }
+    }
+    None
+}
+
+/// Reads a positive daemon PID from `<data_dir>/daemon.pid`.
+pub fn parse_daemon_pid_file(pid_path: &Path) -> Option<u32> {
+    let text = read_string_opt(pid_path)?;
+    match text.trim().parse::<u32>() {
+        Ok(pid) if pid > 0 => Some(pid),
+        _ => None,
+    }
 }
 
 /// Extracts the Dart VM Service HTTP URI (`http://127.0.0.1:<port>/<token>/`) from process output.
@@ -950,7 +1022,7 @@ fn run_profile_perf(
             if opts.settle_secs > 0 {
                 sleep_ms(opts.settle_secs.saturating_mul(1000));
             }
-            let idle_daemon_mem = capture_daemon_memory(&data_str, platform);
+            let idle_daemon_mem = capture_daemon_memory(&data_dir, platform);
             let iso = query_dart_vm_memory(&uri)?;
             evaluate_profile_metrics(Some(ready_ms), idle_daemon_mem, iso)
         }
@@ -974,6 +1046,61 @@ struct AppPassResult {
     idle_daemon_mem: Option<ProcessMemory>,
 }
 
+/// Returns `true` when `dri_dir` (normally `/dev/dri`) contains a hardware DRM render node
+/// (`renderD*`). Headless Linux CI runners under `xvfb-run` lack `/dev/dri/renderD*` and
+/// fall back to Mesa `llvmpipe` software GL.
+pub fn linux_has_drm_render_node(dri_dir: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(dri_dir) else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        if entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.starts_with("renderD"))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Builds child environment variables for launching the release desktop app in `bistre-tool perf`.
+///
+/// On headless Linux runners lacking a hardware DRM render node (`/dev/dri/renderD*`), Mesa
+/// `llvmpipe` compiles OpenGL shaders in-process via `libLLVM` and allocates CPU-side software
+/// framebuffers, inflating `VmRSS`/`RssAnon` by ~140-200 MiB that does not exist on hardware GPUs.
+/// Setting `GALLIUM_NOOP=1` (when neither `GALLIUM_NOOP` nor an explicit `BISTRE_IMPELLER=on`
+/// override is set) isolates real Flutter/Dart/Skia/GTK/FFI process memory from software-GL
+/// emulation while leaving hardware-GPU Linux desktops and Windows untouched.
+pub fn build_release_app_env(
+    platform: TargetPlatform,
+    data_dir: &str,
+    probe_file: &str,
+    has_drm_render_node: bool,
+    gallium_noop_override: Option<&str>,
+    impeller_override: Option<&str>,
+) -> Vec<(&'static str, String)> {
+    let mut env = vec![
+        ("BISTRE_DATA_DIR", data_dir.to_owned()),
+        ("BISTRE_PERF_PROBE", probe_file.to_owned()),
+    ];
+    let explicit_impeller_on = impeller_override.is_some_and(|v| {
+        matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "on" | "yes"
+        )
+    });
+    if platform == TargetPlatform::Linux
+        && !has_drm_render_node
+        && gallium_noop_override.is_none()
+        && !explicit_impeller_on
+    {
+        env.push(("GALLIUM_NOOP", "1".to_owned()));
+    }
+    env
+}
+
 fn run_app_pass(
     app_path: &Path,
     data_dir: &Path,
@@ -984,14 +1111,26 @@ fn run_app_pass(
 ) -> Result<AppPassResult, String> {
     let data_str = data_dir.to_string_lossy().into_owned();
     let probe_str = probe_file.to_string_lossy().into_owned();
-    let mut child = spawn_piped(
-        app_path,
-        &[],
-        &[
-            ("BISTRE_DATA_DIR", &data_str),
-            ("BISTRE_PERF_PROBE", &probe_str),
-        ],
-    )?;
+    let has_drm =
+        platform == TargetPlatform::Linux && linux_has_drm_render_node(Path::new("/dev/dri"));
+    let gallium_noop = match std::env::var("GALLIUM_NOOP") {
+        Ok(val) => Some(val),
+        Err(_) => None,
+    };
+    let impeller = match std::env::var("BISTRE_IMPELLER") {
+        Ok(val) => Some(val),
+        Err(_) => None,
+    };
+    let env_owned = build_release_app_env(
+        platform,
+        &data_str,
+        &probe_str,
+        has_drm,
+        gallium_noop.as_deref(),
+        impeller.as_deref(),
+    );
+    let env_refs: Vec<(&str, &str)> = env_owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let mut child = spawn_piped(app_path, &[], &env_refs)?;
     let pid = child.id();
     let rx = spawn_pipe_collectors(&mut child);
     let deadline = Instant::now() + Duration::from_secs(PROBE_TIMEOUT_SECS);
@@ -1027,7 +1166,7 @@ fn run_app_pass(
             sleep_ms(settle_secs.saturating_mul(1000));
         }
         idle_app_mem = capture_process_memory(pid, platform);
-        idle_daemon_mem = capture_daemon_memory(&data_str, platform);
+        idle_daemon_mem = capture_daemon_memory(data_dir, platform);
     }
 
     let _ = child.kill();
@@ -1118,10 +1257,60 @@ fn capture_process_memory(pid: u32, platform: TargetPlatform) -> Option<ProcessM
     }
 }
 
-fn capture_daemon_memory(data_dir: &str, platform: TargetPlatform) -> Option<ProcessMemory> {
-    let needle = data_dir.to_ascii_lowercase().replace('\\', "/");
+fn capture_daemon_memory_by_pid(pid: u32, platform: TargetPlatform) -> Option<ProcessMemory> {
     match platform {
         TargetPlatform::Linux => {
+            let proc_dir = PathBuf::from(format!("/proc/{pid}"));
+            let Ok(cmdline_bytes) = fs::read(proc_dir.join("cmdline")) else {
+                return None;
+            };
+            let cmdline = String::from_utf8_lossy(&cmdline_bytes)
+                .replace('\0', " ")
+                .to_ascii_lowercase();
+            if !cmdline.contains("bistre-daemon") {
+                return None;
+            }
+            let status = read_string_opt(&proc_dir.join("status"))?;
+            parse_linux_proc_status(&status)
+        }
+        TargetPlatform::Windows => {
+            let cmd = format!(
+                "Get-CimInstance Win32_Process -Filter \"ProcessId={pid} AND Name='bistre-daemon.exe'\" | \
+                 Select-Object -First 1 WorkingSetSize,PrivatePageCount,PageFileUsage,ThreadCount | \
+                 ConvertTo-Json -Compress"
+            );
+            let out = run_powershell(&cmd)?;
+            parse_windows_cim_memory_json(&out)
+        }
+    }
+}
+
+fn daemon_match_candidates(data_dir: &Path) -> Vec<String> {
+    let raw = data_dir.to_string_lossy().into_owned();
+    let canon = canonicalize_existing_dir(data_dir)
+        .to_string_lossy()
+        .into_owned();
+    if canon == raw {
+        vec![raw]
+    } else {
+        vec![canon, raw]
+    }
+}
+
+fn capture_daemon_memory(data_dir: &Path, platform: TargetPlatform) -> Option<ProcessMemory> {
+    if let Some(pid) = parse_daemon_pid_file(&data_dir.join("daemon.pid"))
+        && let Some(mem) = capture_daemon_memory_by_pid(pid, platform)
+    {
+        return Some(mem);
+    }
+
+    let candidates = daemon_match_candidates(data_dir);
+    match platform {
+        TargetPlatform::Linux => {
+            let needles: Vec<String> = candidates
+                .iter()
+                .map(|c| c.to_ascii_lowercase().replace('\\', "/"))
+                .collect();
             let Ok(entries) = fs::read_dir("/proc") else {
                 return None;
             };
@@ -1138,7 +1327,9 @@ fn capture_daemon_memory(data_dir: &str, platform: TargetPlatform) -> Option<Pro
                     .replace('\0', " ")
                     .to_ascii_lowercase()
                     .replace('\\', "/");
-                if !cmdline.contains("bistre-daemon") || !cmdline.contains(&needle) {
+                if !cmdline.contains("bistre-daemon")
+                    || !needles.iter().any(|needle| cmdline.contains(needle))
+                {
                     continue;
                 }
                 if let Some(status) = read_string_opt(&entry.path().join("status")) {
@@ -1148,15 +1339,12 @@ fn capture_daemon_memory(data_dir: &str, platform: TargetPlatform) -> Option<Pro
             None
         }
         TargetPlatform::Windows => {
-            let escaped = data_dir.replace('/', "\\").replace('\'', "''");
-            let cmd = format!(
-                "Get-CimInstance Win32_Process -Filter \"Name='bistre-daemon.exe'\" | \
-                 Where-Object {{ $_.CommandLine -like '*{escaped}*' }} | \
-                 Select-Object -First 1 WorkingSetSize,PrivatePageCount,PageFileUsage,ThreadCount | \
-                 ConvertTo-Json -Compress"
-            );
-            let out = run_powershell(&cmd)?;
-            parse_windows_cim_memory_json(&out)
+            let cmd = "Get-CimInstance Win32_Process -Filter \"Name='bistre-daemon.exe'\" | \
+                       Select-Object ProcessId,CommandLine,WorkingSetSize,PrivatePageCount,PageFileUsage,ThreadCount | \
+                       ConvertTo-Json -Compress";
+            let out = run_powershell(cmd)?;
+            let refs: Vec<&str> = candidates.iter().map(String::as_str).collect();
+            parse_windows_daemon_cim_json(&out, &refs)
         }
     }
 }
