@@ -114,6 +114,7 @@ pub fn run_check(repo_root: &Path, staged: bool, with_fmt: bool) -> Result<Vec<F
 
     if !staged {
         text_checks::check_version_sync(repo_root, &mut findings);
+        text_checks::check_rust_toolchain_sync(repo_root, &mut findings);
         text_checks::check_analysis_options_excludes(repo_root, &mut findings);
         doc_checks::check_doc_links(repo_root, &mut findings);
         doc_checks::check_doc_refs(repo_root, &mut findings);
