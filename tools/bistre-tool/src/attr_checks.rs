@@ -146,7 +146,7 @@ fn check_cfg_attr(rel: &str, attr: &Attribute, line: usize, findings: &mut Vec<F
             line,
             "rust-lint-bypass",
             "`cfg_attr(..., allow/expect(...))` conditional lint suppression is forbidden.",
-            "Fix the underlying lint instead of hiding it behind cfg_attr.",
+            "Fix the underlying lint instead of hiding it behind cfg_attr (see `AGENTS.md` invariant 6 and `CONTRIBUTING.md`).",
         ));
     }
 }
@@ -179,7 +179,7 @@ fn check_lint_meta_list(
                     line,
                     "rust-lint-bypass",
                     "Raw `allow(unsafe_code)` is forbidden; only audited shims may use `expect(unsafe_code, reason = ...)`.",
-                    "Remove unsafe code or isolate it to an audited shim with an audited expect reason.",
+                    "Remove unsafe code or isolate it to an audited shim with an audited expect reason (see `AGENTS.md` invariant 6 and `docs/ARCHITECTURE.md`).",
                 ));
             } else if !AUDITED_UNSAFE_FILES.contains(&rel) {
                 findings.push(Finding::error(
@@ -187,7 +187,7 @@ fn check_lint_meta_list(
                     line,
                     "rust-lint-bypass",
                     "`expect(unsafe_code)` is forbidden outside the audited unsafe shim allowlist.",
-                    "Move OS FFI shims into an audited unsafe module or use safe Rust.",
+                    "Move OS FFI shims into an audited unsafe module or use safe Rust (see `AGENTS.md` invariant 6 and `docs/ARCHITECTURE.md`).",
                 ));
             }
             continue;
@@ -208,7 +208,7 @@ fn check_lint_meta_list(
                 format!(
                     "`#[{kind}({lint})]` suppresses a mandatory Rust safety or anti-slop lint."
                 ),
-                format!("Remove `#[{kind}({lint})]` and fix the underlying issue."),
+                format!("Remove `#[{kind}({lint})]` and fix the underlying issue (see `AGENTS.md` invariants 3 and 6, and `CONTRIBUTING.md`)."),
             ));
         }
     }

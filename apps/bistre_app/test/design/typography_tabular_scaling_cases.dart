@@ -25,6 +25,17 @@ void _expectTabularText(WidgetTester tester, Finder finder) {
 }
 
 void registerTypographyTabularScalingTests() {
+  test(
+    'default font size is 14 across typography config and EngineSettings',
+    () {
+      const theme = BistreThemeData.warmSepia;
+      expect(BistreTypographyConfig.defaults.baseFontSizePx, 14.0);
+      expect(BistreTypography.bodyProse(theme.inkPrimary).fontSize, 14.0);
+      expect(const EngineSettings().fontSizePx, 14);
+      expect(EngineSettings.fromJson(const {}).fontSizePx, 14);
+    },
+  );
+
   testWidgets(
     'BistreTypography, resolveInkTextStyle, and InkText apply tabularFigures only when enabled',
     (tester) async {

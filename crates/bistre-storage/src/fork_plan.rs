@@ -70,7 +70,7 @@ fn collect_reachable_dag_subgraph(
     let mut all_nodes: HashMap<String, DagNode> =
         crate::dag::list_dag_nodes_on(conn, thread_id, None)?
             .into_iter()
-            .map(|n| (n.id.as_str().to_owned(), n))
+            .map(|n| (n.id.to_hex().as_str().to_owned(), n))
             .collect();
     let mut reachable: HashMap<String, DagNode> = HashMap::new();
     let mut stack = vec![leaf_id.to_owned()];
@@ -82,14 +82,13 @@ fn collect_reachable_dag_subgraph(
             continue;
         };
         for p in &node.parents {
-            stack.push(p.as_str().to_owned());
+            stack.push(p.to_hex().as_str().to_owned());
         }
         if let NodePayload::BranchFold {
-            ref folded_branch_head,
-            ..
+            folded_branch_head, ..
         } = node.payload
         {
-            stack.push(folded_branch_head.as_str().to_owned());
+            stack.push(folded_branch_head.to_hex().as_str().to_owned());
         }
         reachable.insert(id, node);
     }
@@ -109,7 +108,11 @@ fn prepare_dag_fork_plan_on(
 ) -> BistreResult<PreparedForkPlan> {
     let ordered = collect_reachable_dag_subgraph(conn, thread_id, leaf_id)?;
     let new_thread_id = Uuid::now_v7().to_string();
-    let branch_ids: HashSet<&str> = ordered.iter().map(|n| n.id.as_str()).collect();
+    let branch_hexes: Vec<_> = ordered.iter().map(|n| n.id.to_hex()).collect();
+    let branch_ids: HashSet<&str> = branch_hexes
+        .iter()
+        .map(bistre_protocol::dag::NodeIdHex::as_str)
+        .collect();
     let (mut attachments, att_replacements) = load_fork_attachments(conn, thread_id, &branch_ids)?;
 
     let mut replacements: Vec<(String, String)> =
@@ -123,7 +126,7 @@ fn prepare_dag_fork_plan_on(
         let new_parents: Vec<NodeId> = node
             .parents
             .iter()
-            .filter_map(|p| node_id_map.get(p.as_str()).cloned())
+            .filter_map(|p| node_id_map.get(p.to_hex().as_str()).copied())
             .collect();
         let new_payload = match node.payload {
             NodePayload::Message {
@@ -146,8 +149,8 @@ fn prepare_dag_fork_plan_on(
                 folded_count,
             } => {
                 let mapped_head = node_id_map
-                    .get(folded_branch_head.as_str())
-                    .cloned()
+                    .get(folded_branch_head.to_hex().as_str())
+                    .copied()
                     .ok_or_else(crate::durability::not_found)?;
                 NodePayload::BranchFold {
                     summary,
@@ -163,21 +166,21 @@ fn prepare_dag_fork_plan_on(
             new_payload,
             node.created_at_ms,
         )?;
-        let old_id = node.id.as_str().to_owned();
-        let new_id_str = new_node.id.as_str().to_owned();
+        let old_id = node.id.to_hex().as_str().to_owned();
+        let new_id_str = new_node.id.to_hex().as_str().to_owned();
         replacements.push((old_id.clone(), new_id_str));
-        node_id_map.insert(old_id, new_node.id.clone());
+        node_id_map.insert(old_id, new_node.id);
         dag_nodes.push((new_node, payload_json));
     }
 
     for att in &mut attachments {
         if let Some(new_node_id) = node_id_map.get(att.node_id.as_str()) {
-            new_node_id.as_str().clone_into(&mut att.node_id);
+            new_node_id.to_hex().as_str().clone_into(&mut att.node_id);
         }
     }
     let carried_kv_out =
         rewrite_carried_kv(conn, thread_id, &new_thread_id, carried_kv, &replacements)?;
-    let head_id = node_id_map.get(leaf_id).cloned();
+    let head_id = node_id_map.get(leaf_id).copied();
     Ok(PreparedForkPlan {
         new_thread_id,
         head_id,
@@ -248,10 +251,10 @@ pub(crate) fn prepare_fork_plan_on(
             payload,
             node.created_at_ms,
         )?;
-        let new_id_str = dag_node.id.as_str().to_owned();
+        let new_id_str = dag_node.id.to_hex().as_str().to_owned();
         replacements.push((node.id.clone(), new_id_str.clone()));
         node_id_map.insert(node.id, new_id_str);
-        prev_id = Some(dag_node.id.clone());
+        prev_id = Some(dag_node.id);
         dag_nodes.push((dag_node, payload_json));
     }
 
@@ -263,7 +266,7 @@ pub(crate) fn prepare_fork_plan_on(
 
     let carried_kv_out =
         rewrite_carried_kv(conn, thread_id, &new_thread_id, carried_kv, &replacements)?;
-    let head_id = dag_nodes.last().map(|(n, _)| n.id.clone());
+    let head_id = dag_nodes.last().map(|(n, _)| n.id);
     Ok(PreparedForkPlan {
         new_thread_id,
         head_id,
@@ -322,13 +325,13 @@ pub(crate) fn insert_fork_plan_rows(
     now: i64,
 ) -> BistreResult<()> {
     crate::dag::insert_verified_dag_nodes_batch_in_tx(tx, &plan.dag_nodes)?;
-    if let Some(ref head_id) = plan.head_id {
+    if let Some(head_id) = plan.head_id {
         crate::dag::upsert_dag_ref_in_tx(
             tx,
             &DagRef {
                 thread_id: plan.new_thread_id.clone(),
                 ref_name: "main".to_owned(),
-                head_node_id: head_id.clone(),
+                head_node_id: head_id,
                 updated_at_ms: now,
             },
         )?;

@@ -634,6 +634,13 @@ fn plain_json_fallbacks_mark_terminal_preserve_finish_usage()
             Ok(st)
         };
 
+    let anth_null =
+        serde_json::json!({"id":"msg_0","type":"message","stop_reason":null,"content":[]});
+    assert!(!crate::wire_parse::is_terminal_frame(
+        ProviderDialect::Anthropic,
+        &anth_null
+    ));
+
     let anth = run_plain(
         ProviderDialect::Anthropic,
         r#"{"id":"msg_1","type":"message","stop_reason":"max_tokens","content":[{"type":"text","text":"cut"}],"usage":{"input_tokens":10,"output_tokens":5}}"#,
@@ -653,11 +660,14 @@ fn plain_json_fallbacks_mark_terminal_preserve_finish_usage()
 
     let gem = run_plain(
         ProviderDialect::GoogleGemini,
-        r#"{"id":"int_1","status":"completed","outputs":[{"type":"text","text":"done"}],"usage":{"input_tokens":8,"output_tokens":4}}"#,
+        r#"{"id":"int_1","status":"completed","outputs":[{"type":"google_search_call","id":"gs_1"},{"type":"text","text":"done"}],"usage":{"input_tokens":8,"output_tokens":4}}"#,
     )?;
     assert!(gem.terminal.is_seen());
     assert!(!gem.out.interrupted);
     assert_eq!(gem.out.finish, Some(FinishKind::Stop));
+    assert_eq!(gem.out.usage.web_searches, 1);
+    assert_eq!(gem.out.provider_response_id.as_deref(), Some("int_1"));
+    assert_eq!(gem.out.full_text, "done");
     Ok(())
 }
 
@@ -743,5 +753,68 @@ fn gemini_step_delta_function_call_preserves_step_start_meta() {
             r#"{"path":"src/lib.rs"}"#,
             Some("sig_g1"),
         ))
+    );
+}
+
+#[test]
+fn gemini_partial_args_array_paths_bounded() {
+    use crate::providers::wire_stream_blocks::apply_gemini_partial_entry;
+    use serde_json::json;
+
+    let mut obj = serde_json::Map::new();
+    apply_gemini_partial_entry(
+        &mut obj,
+        &json!({"jsonPath": "$.edits[0].path", "stringValue": "src/"}),
+    );
+    apply_gemini_partial_entry(
+        &mut obj,
+        &json!({"jsonPath": "$.edits[0].path", "stringValue": "lib.rs"}),
+    );
+    apply_gemini_partial_entry(
+        &mut obj,
+        &json!({"jsonPath": "$.edits[0].line", "numberValue": 7}),
+    );
+    apply_gemini_partial_entry(
+        &mut obj,
+        &json!({"jsonPath": "$.tags[1]", "stringValue": "ru"}),
+    );
+    apply_gemini_partial_entry(
+        &mut obj,
+        &json!({"jsonPath": "$.tags[1]", "stringValue": "st"}),
+    );
+    apply_gemini_partial_entry(
+        &mut obj,
+        &json!({"jsonPath": "$.matrix[0][1]", "boolValue": true}),
+    );
+
+    // Out-of-bounds and malformed paths are rejected safely without mutating the map.
+    apply_gemini_partial_entry(
+        &mut obj,
+        &json!({"jsonPath": "$.edits[99999].path", "stringValue": "bad"}),
+    );
+    apply_gemini_partial_entry(
+        &mut obj,
+        &json!({"jsonPath": "$.edits[256].path", "stringValue": "bad"}),
+    );
+    apply_gemini_partial_entry(
+        &mut obj,
+        &json!({"jsonPath": "$.edits[abc].path", "stringValue": "bad"}),
+    );
+    apply_gemini_partial_entry(
+        &mut obj,
+        &json!({"jsonPath": "$.edits[0", "stringValue": "bad"}),
+    );
+    apply_gemini_partial_entry(
+        &mut obj,
+        &json!({"jsonPath": "$[0].root", "stringValue": "bad"}),
+    );
+
+    assert_eq!(
+        Value::Object(obj),
+        json!({
+            "edits": [{"path": "src/lib.rs", "line": 7}],
+            "tags": [null, "rust"],
+            "matrix": [[null, true]]
+        })
     );
 }

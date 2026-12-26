@@ -235,6 +235,14 @@ class MainActivityTest {
         Shadows.shadowOf(Looper.getMainLooper()).idle()
         activity.lifecycleCoordinator.submitIo(Callable { true })?.get(3, TimeUnit.SECONDS)
 
+        assertEquals(
+            "onFlutterUiDisplayed callback must be emitted once to Dart",
+            1,
+            messenger.outgoingCalls.count { (ch, call) ->
+                ch == AndroidHostContract.DESKTOP_HOST_CHANNEL &&
+                    call.method == AndroidHostContract.CALLBACK_FLUTTER_UI_DISPLAYED
+            },
+        )
         assertEquals("TLS verifier must init once after firstFrameDrawCompleted", 1, tlsInitCalls.get())
         assertEquals("Baseline profile write must run once after firstFrameDrawCompleted", 1, profileInstallCalls.get())
         assertTrue("Vault key must be prewarmed after firstFrameDrawCompleted", wrappedFile.exists())

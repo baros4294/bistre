@@ -31,7 +31,8 @@ class AndroidHostContract {
       powerGuardChannel = 'dev.bistre.app/power_guard';
 
   // Host-to-Dart callbacks emitted on `bistre/desktop_host`.
-  static const callbackSharedText = 'onSharedText',
+  static const callbackFlutterUiDisplayed = 'onFlutterUiDisplayed',
+      callbackSharedText = 'onSharedText',
       callbackWorkspaceSyncResult = 'onWorkspaceSyncResult',
       callbackPendingPickerResult = 'onPendingPickerResult',
       callbackFilesDropped = 'onFilesDropped',
@@ -39,6 +40,7 @@ class AndroidHostContract {
       callbackMediaPlaybackFailed = 'onMediaPlaybackFailed';
 
   static const androidDesktopHostCallbacks = <String>{
+    callbackFlutterUiDisplayed,
     callbackSharedText,
     callbackWorkspaceSyncResult,
     callbackPendingPickerResult,
@@ -273,6 +275,7 @@ class AndroidWorkspaceSyncReport {
 class BistreAndroidHostCallbacks {
   const BistreAndroidHostCallbacks._();
 
+  static final _flutterUiDisplayed = <VoidCallback>{};
   static final _sharedText = <void Function(String)>{};
   static final _workspaceSync =
       <void Function(List<AndroidWorkspaceSyncReport>)>{};
@@ -282,8 +285,14 @@ class BistreAndroidHostCallbacks {
     for (final cb in List<void Function(T)>.of(listeners)) cb(value);
   }
 
+  static void _notifyVoid(Set<VoidCallback> listeners) {
+    for (final cb in List<VoidCallback>.of(listeners)) cb();
+  }
+
   static bool handleHostCall(MethodCall call) {
     switch (call.method) {
+      case _C.callbackFlutterUiDisplayed:
+        _notifyVoid(_flutterUiDisplayed);
       case _C.callbackSharedText:
         if (call.arguments case final String t when t.trim().isNotEmpty) {
           _notify(_sharedText, t);
@@ -302,18 +311,24 @@ class BistreAndroidHostCallbacks {
   }
 
   static VoidCallback attachAll({
+    VoidCallback? onFlutterUiDisplayed,
     void Function(String)? onSharedText,
     void Function(List<AndroidWorkspaceSyncReport>)? onWorkspaceSync,
     void Function(AndroidPendingPickerResult)? onPendingPicker,
     VoidCallback? ensureHandler,
   }) {
+    if (onFlutterUiDisplayed != null) {
+      _flutterUiDisplayed.add(onFlutterUiDisplayed);
+    }
     if (onSharedText != null) _sharedText.add(onSharedText);
     if (onWorkspaceSync != null) _workspaceSync.add(onWorkspaceSync);
     if (onPendingPicker != null) _pendingPicker.add(onPendingPicker);
-    if ((onSharedText ?? onWorkspaceSync ?? onPendingPicker) != null) {
+    if (onFlutterUiDisplayed != null ||
+        (onSharedText ?? onWorkspaceSync ?? onPendingPicker) != null) {
       ensureHandler?.call();
     }
     return () {
+      _flutterUiDisplayed.remove(onFlutterUiDisplayed);
       _sharedText.remove(onSharedText);
       _workspaceSync.remove(onWorkspaceSync);
       _pendingPicker.remove(onPendingPicker);

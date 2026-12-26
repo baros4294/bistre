@@ -6,11 +6,13 @@ import 'package:bistre_app/bridge/api.dart' show BistreNativeBridge;
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:bistre_app/main.dart' show scheduleBootstrapAfterFirstFrame;
 import 'package:bistre_app/platform/android_host_contract.dart';
 import 'package:bistre_app/platform/desktop_host_helpers.dart';
 import 'package:bistre_app/platform/power_guard_host.dart';
 import 'package:bistre_app/platform/vault_key_host.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
@@ -761,6 +763,47 @@ void main() {
     expect(unsubCalls, 1);
   });
 
+  testWidgets(
+    'Android bootstrap waits for onFlutterUiDisplayed while desktop runs after Frame 1',
+    (tester) async {
+      var androidBootCount = 0;
+      var desktopBootCount = 0;
+      final cancelAndroid = scheduleBootstrapAfterFirstFrame(
+        isAndroidOverride: true,
+        onBootstrap: () => androidBootCount++,
+      );
+      final cancelDesktop = scheduleBootstrapAfterFirstFrame(
+        isAndroidOverride: false,
+        onBootstrap: () => desktopBootCount++,
+      );
+      addTearDown(() {
+        cancelAndroid();
+        cancelDesktop();
+      });
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(desktopBootCount, 1);
+      expect(androidBootCount, 0);
+
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final encoded = const StandardMethodCodec().encodeMethodCall(
+        const MethodCall(AndroidHostContract.callbackFlutterUiDisplayed),
+      );
+      await messenger.handlePlatformMessage(
+        AndroidHostContract.desktopHostChannel,
+        encoded,
+        (_) {},
+      );
+      await messenger.handlePlatformMessage(
+        AndroidHostContract.desktopHostChannel,
+        encoded,
+        (_) {},
+      );
+      expect(androidBootCount, 1);
+    },
+  );
   test('BistreNativeBridge resolves FFI symbols lazily on first call', () {
     final bridge = BistreNativeBridge.fromLibrary(DynamicLibrary.process());
     expect(
@@ -774,4 +817,29 @@ void main() {
       ),
     );
   });
+
+  testWidgets(
+    'deferPostBoot defers secondary metadata RPCs until Settings opens',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+
+      await ctrl.bootstrap('/tmp/bistre_defer_test', deferPostBoot: true);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(gw.callsTo('getWalletDailySpendMicros'), isEmpty);
+      expect(gw.callsTo('getStorageStats'), isEmpty);
+
+      ctrl.openSettings();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(gw.callsTo('getWalletDailySpendMicros').length, 1);
+      expect(gw.callsTo('getStorageStats').length, 1);
+    },
+  );
 }

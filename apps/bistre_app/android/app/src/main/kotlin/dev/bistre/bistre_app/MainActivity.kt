@@ -282,6 +282,10 @@ class MainActivity : FlutterActivity() {
         if (postFramePrewarmStarted || isDestroyed || isFinishing) return
         postFramePrewarmStarted = true
         listenForDrops()
+        lifecycleCoordinator.invokeChannelMethod(
+            HOST_CHANNEL,
+            AndroidHostContract.CALLBACK_FLUTTER_UI_DISPLAYED,
+        )
         val appContext = applicationContext
         if (!vaultKeyRequested && prewarmedVaultKey == null) {
             prewarmedVaultKey = lifecycleCoordinator.submitIo(Callable {

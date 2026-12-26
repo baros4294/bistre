@@ -135,40 +135,76 @@ Future<void> main(List<String> args) async {
     isDevEnvironment: kDebugMode,
   );
 
-  WidgetsBinding.instance.addPostFrameCallback((_) {
-    debugPrint(
-      '[BISTRE_PERF] first_frame_ms=${bootClock.elapsedMilliseconds} rss_bytes=${ProcessInfo.currentRss}',
-    );
-    unawaited(
-      _startBootstrapAfterDisplay(
-        bootClock: bootClock,
-        l10nController: l10nController,
-        folioController: folioController,
-      ),
-    );
-  });
+  scheduleBootstrapAfterFirstFrame(
+    bootClock: bootClock,
+    onBootstrap: () {
+      debugPrint(
+        '[BISTRE_PERF] bootstrap_start_ms=${bootClock.elapsedMilliseconds}',
+      );
+      unawaited(
+        _bootstrapAfterFirstFrame(
+          bootClock: bootClock,
+          l10nController: l10nController,
+          folioController: folioController,
+        ),
+      );
+    },
+  );
 
   runApp(
     BistreApp(l10nController: l10nController, folioController: folioController),
   );
 }
 
-Future<void> _startBootstrapAfterDisplay({
-  required Stopwatch bootClock,
-  required BistreLocalizationController l10nController,
-  required FolioController folioController,
-}) async {
-  // On Android, wait until MainActivity.onFlutterUiDisplayed() and ViewRootImpl
-  // finish Frame 1 draw so heavy FFI/l10n/SQLite bootstrap never stalls Displayed.
-  await BistreAndroidHostCallbacks.waitForFirstFrameDisplayed();
-  debugPrint(
-    '[BISTRE_PERF] bootstrap_start_ms=${bootClock.elapsedMilliseconds}',
-  );
-  await _bootstrapAfterFirstFrame(
-    bootClock: bootClock,
-    l10nController: l10nController,
-    folioController: folioController,
-  );
+/// Schedules post-first-frame bootstrap.
+///
+/// On Android, waits for the explicit `MainActivity.onFlutterUiDisplayed` host
+/// callback (posted after `finishDrawingWindow` completes) so Frame 1 presents
+/// before l10n/FFI bootstrap runs on the merged Platform/UI thread.
+/// On desktop hosts, runs after Frame 1 on the next event-loop turn.
+@visibleForTesting
+VoidCallback scheduleBootstrapAfterFirstFrame({
+  required VoidCallback onBootstrap,
+  Stopwatch? bootClock,
+  bool? isAndroidOverride,
+  VoidCallback? ensureChannelHandler,
+}) {
+  final isAndroid = isAndroidOverride ?? Platform.isAndroid;
+  var started = false;
+  VoidCallback? detach;
+
+  void runOnce() {
+    if (started) return;
+    started = true;
+    detach?.call();
+    detach = null;
+    onBootstrap();
+  }
+
+  if (isAndroid) {
+    detach = BistreAndroidHostCallbacks.attachAll(
+      onFlutterUiDisplayed: runOnce,
+      ensureHandler:
+          ensureChannelHandler ?? BistreDesktopHost.ensureChannelHandler,
+    );
+  }
+
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (bootClock != null) {
+      debugPrint(
+        '[BISTRE_PERF] first_frame_ms=${bootClock.elapsedMilliseconds} rss_bytes=${ProcessInfo.currentRss}',
+      );
+    }
+    if (!isAndroid) {
+      Timer.run(runOnce);
+    }
+  });
+
+  return () {
+    started = true;
+    detach?.call();
+    detach = null;
+  };
 }
 
 Future<void> _bootstrapAfterFirstFrame({

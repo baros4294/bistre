@@ -343,10 +343,11 @@ impl StorageHandle {
         let source_id = thread_id.to_owned();
         let now = now_unix_ms();
         self.write_node_change_tx(move |tx| {
+            let head_hex = plan.head_id.map(|id| id.to_hex());
             let summary = copy_thread_row_returning(
                 tx,
                 &plan.new_thread_id,
-                plan.head_id.as_ref().map(bistre_protocol::NodeId::as_str),
+                head_hex.as_deref(),
                 now,
                 &source_id,
             )?;

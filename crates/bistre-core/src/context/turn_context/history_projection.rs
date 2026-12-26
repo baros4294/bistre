@@ -353,11 +353,14 @@ fn fold_active_branch_with_budget(
         .kept_node_ids
         .iter()
         .zip(reanchored_tail.iter())
-        .map(|(old_id, new_node)| (old_id.clone(), new_node.id.clone()))
+        .map(|(&old_id, new_node)| (old_id, new_node.id))
         .collect();
     let persisted_head =
         storage.persist_branch_fold(&fold_node, &reanchored_tail, &tail_id_map, Some("folded"))?;
-    persisted_head.as_str().clone_into(current_parent_id);
+    persisted_head
+        .to_hex()
+        .as_str()
+        .clone_into(current_parent_id);
     Ok(Some(persisted_head))
 }
 

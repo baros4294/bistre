@@ -32,7 +32,7 @@ fn append_msg(
         legacy_node_id: None,
     };
     let node = DagNode::new(thread_id.to_owned(), parents, payload, ts)?;
-    let id = node.id.clone();
+    let id = node.id;
     dag.insert(node)?;
     Ok(id)
 }
@@ -53,7 +53,7 @@ fn seed_linear_chat(
         let body = format!("turn-{i}: {}", "payload ".repeat(body_repeat));
         let ts = i64::try_from(i).unwrap_or(0);
         let id = append_msg(&mut dag, "t-fold", parent, role, &body, (None, ts))?;
-        parent = Some(id.clone());
+        parent = Some(id);
         ids.push(id);
     }
     Ok((dag, ids))
@@ -120,8 +120,8 @@ fn deterministic_budget_produces_identical_folds() -> TestResult {
 #[test]
 fn lossless_replay_unfolds_nested_pinned_branches() -> TestResult {
     let (mut dag, ids) = seed_linear_chat(10, 20)?;
-    let pin = ids.first().ok_or("pin")?.clone();
-    let head1 = ids.last().ok_or("head1")?.clone();
+    let pin = *ids.first().ok_or("pin")?;
+    let head1 = *ids.last().ok_or("head1")?;
     let budget = FoldBudget::with_recent(260, 110, 2);
 
     let out1 = fold_branch_in_dag(
@@ -202,7 +202,7 @@ fn lossless_replay_unfolds_nested_pinned_branches() -> TestResult {
 #[test]
 fn repeated_folding_is_idempotent_bounded_growth() -> TestResult {
     let (mut dag, ids) = seed_linear_chat(10, 20)?;
-    let head = ids.last().ok_or("head")?.clone();
+    let head = *ids.last().ok_or("head")?;
     let budget = FoldBudget::with_recent(280, 120, 2);
 
     let first = fold_branch_in_dag(
@@ -293,7 +293,7 @@ fn fold_preserves_atomic_assistant_tool_pairs() -> TestResult {
     let t1 = append_msg(
         &mut dag,
         "t-tool",
-        Some(a1.clone()),
+        Some(a1),
         NodeRole::Tool,
         "file contents",
         (Some(result_meta), 5),
@@ -320,13 +320,13 @@ fn dag_node_to_record_uses_canonical_node_id() -> TestResult {
     };
     let node = DagNode::new("t1".to_owned(), Vec::new(), payload, 10)?;
     let rec = super::replay::dag_node_to_record(&node, None).ok_or("expected record")?;
-    assert_eq!(rec.id, node.id.as_str());
+    assert_eq!(rec.id, node.id.to_hex().as_str());
     assert_eq!(rec.role, NodeRole::User);
     assert_eq!(rec.content, "hello");
 
     let fold = DagNode::new(
         "t1".to_owned(),
-        vec![node.id.clone()],
+        vec![node.id],
         NodePayload::BranchFold {
             summary: "[Folded 1 nodes]".to_owned(),
             folded_branch_head: node.id,
@@ -335,7 +335,7 @@ fn dag_node_to_record_uses_canonical_node_id() -> TestResult {
         20,
     )?;
     let fold_rec = super::replay::dag_node_to_record(&fold, None).ok_or("expected fold record")?;
-    assert_eq!(fold_rec.id, fold.id.as_str());
+    assert_eq!(fold_rec.id, fold.id.to_hex().as_str());
     assert_eq!(fold_rec.role, NodeRole::System);
     assert!(
         fold_rec
@@ -363,5 +363,44 @@ fn late_pinned_start_excludes_pre_pin_budget() -> TestResult {
         .ok_or("expected fold plan")?;
     assert!(plan.kept_node_ids.len() >= 2);
     assert_eq!(plan.fold_ancestor.as_ref(), Some(pin));
+    Ok(())
+}
+
+#[test]
+fn streaming_fold_summary_respects_bounds_and_utf8() -> TestResult {
+    let n1 = DagNode::new(
+        "t1".to_owned(),
+        vec![],
+        NodePayload::Message {
+            role: NodeRole::User,
+            content: "  日本語テスト café résumé 🚀🔥  ".to_owned(),
+            provider_meta_json: None,
+            sub_run_id: None,
+            legacy_node_id: None,
+        },
+        1,
+    )?;
+    let n2 = DagNode::new(
+        "t1".to_owned(),
+        vec![n1.id],
+        NodePayload::Message {
+            role: NodeRole::Assistant,
+            content: "second turn with extra content ".repeat(10),
+            provider_meta_json: None,
+            sub_run_id: None,
+            legacy_node_id: None,
+        },
+        2,
+    )?;
+    let refs = [&n1, &n2];
+    let capped = deterministic_fold_summary(&refs, 40);
+    assert_eq!(capped.chars().count(), 40);
+    assert!(capped.ends_with("..."));
+    assert!(capped.starts_with("[Folded 2 nodes]\nuser: "));
+    assert_eq!(deterministic_fold_summary(&refs, 0), "");
+    assert_eq!(deterministic_fold_summary(&refs, 3), "[Fo");
+    let full = deterministic_fold_summary(&refs, 500);
+    assert!(full.contains("日本語テスト café résumé 🚀🔥"));
+    assert!(full.chars().count() <= 500);
     Ok(())
 }

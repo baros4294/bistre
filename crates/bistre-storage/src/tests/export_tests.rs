@@ -53,6 +53,7 @@ fn html_export_emits_default_en_metadata() -> TestResult {
     assert!(html.contains("<html lang=\"en\" dir=\"ltr\">"));
     assert!(html.contains("<title>Architecture notes</title>"));
     assert!(html.contains("<h1>Architecture notes</h1>"));
+    assert!(html.contains("font-size:14px;"));
     assert!(html.contains(".role{margin:0;font-size:inherit;"));
     assert!(html.contains("time{margin-inline-start:auto}"));
     assert!(!html.contains("<span class=\"role\">"));

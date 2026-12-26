@@ -10938,22 +10938,6 @@
         }
       }
     },
-    "subagent.studio.badge_label": {
-      "message": "{label} · {count} đang chạy",
-      "context": "Accessible label for the Studio header button when active or pending helpers exist",
-      "tone": "concise_action",
-      "max_chars": 40,
-      "placeholders": {
-        "label": {
-          "type": "string",
-          "example": "Studio"
-        },
-        "count": {
-          "type": "int",
-          "example": "2"
-        }
-      }
-    },
     "subagent.wakeup.finished": {
       "message": "Trợ lý đã xong · {name}",
       "context": "Quiet feed note when a delegated helper completes and wakes the main chat",

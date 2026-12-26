@@ -1495,7 +1495,6 @@ enum L10nKey {
     'subagent.stop_reason.worktree_discarded',
   ),
   subagentStripHeader('subagent.strip.header'),
-  subagentStudioBadgeLabel('subagent.studio.badge_label'),
   subagentWakeupFinished('subagent.wakeup.finished'),
   threadCancel('thread.cancel'),
   threadConfirmDelete('thread.confirm_delete'),
