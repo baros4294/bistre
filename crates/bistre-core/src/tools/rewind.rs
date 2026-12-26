@@ -25,6 +25,7 @@ use crate::{
 };
 
 const MAX_REWIND_CHECKPOINTS: u32 = 500;
+const REWIND_SAFETY_RUN_ID: &str = "__rewind_safety__";
 
 struct FilePlan {
     file_path: String,
@@ -157,16 +158,25 @@ pub(crate) fn execute_workspace_rewind_tracked(
         let mut applied: Vec<&PreparedRestore<'_>> = Vec::with_capacity(prepared.len());
         for entry in &prepared {
             touched_files.push(entry.plan.file_path.clone());
-            match apply_prepared_file(storage, workspace_root, &dir, thread_id, entry) {
-                Ok(id) => {
-                    applied.push(entry);
-                    res.safety_checkpoint_ids.push(id);
-                    res.restored_files.push(entry.plan.file_path.clone());
-                }
+            match apply_prepared_file(workspace_root, &dir, entry) {
+                Ok(()) => applied.push(entry),
                 Err(err) => {
                     return Err(rollback_applied_files(workspace_root, &dir, &applied, err));
                 }
             }
+        }
+        for entry in &applied {
+            let safety = storage.save_workspace_checkpoint(
+                thread_id.to_owned(),
+                Some(REWIND_SAFETY_RUN_ID.to_owned()),
+                None,
+                entry.plan.file_path.clone(),
+                entry.current_digest.clone(),
+                entry.plan.earliest.before_blake3.clone(),
+                entry.current_bytes.as_deref().unwrap_or(&[]).to_vec(),
+            )?;
+            res.safety_checkpoint_ids.push(safety.id);
+            res.restored_files.push(entry.plan.file_path.clone());
         }
         Ok(res)
     })();
@@ -426,24 +436,12 @@ fn build_file_preview(
 }
 
 fn apply_prepared_file(
-    storage: &StorageHandle,
     workspace_root: &Path,
     dir: &Dir,
-    thread_id: &str,
     entry: &PreparedRestore<'_>,
-) -> BistreResult<String> {
+) -> BistreResult<()> {
     let rel_path = &entry.plan.file_path;
     let target_blake3 = &entry.plan.earliest.before_blake3;
-    // Save pre-rewind safety snapshot BEFORE mutating disk so the user can undo this rewind.
-    let safety = storage.save_workspace_checkpoint(
-        thread_id.to_owned(),
-        None,
-        None,
-        rel_path.clone(),
-        entry.current_digest.clone(),
-        target_blake3.clone(),
-        entry.current_bytes.as_deref().unwrap_or(&[]).to_vec(),
-    )?;
     bistre_storage::fail_point_bail!("rewind_apply_file");
     bistre_storage::fail_point_bail!(&format!("rewind_apply_file:{rel_path}"));
     if target_blake3 == ABSENT_FILE_DIGEST {
@@ -451,12 +449,12 @@ fn apply_prepared_file(
             unlink_confined_file(workspace_root, Path::new(rel_path))
                 .map_err(|_| crate::tool_spill::err_internal("rewind_remove_failed"))?;
         }
-        return Ok(safety.id);
+        return Ok(());
     }
     let _canon = verify_no_reparse_ancestors(workspace_root, rel_path)?;
     crate::fs_tools::create_parent(dir, rel_path)?;
     atomic_write_in_workspace(workspace_root, dir, rel_path, &entry.target_bytes)?;
-    Ok(safety.id)
+    Ok(())
 }
 
 fn rollback_applied_files(

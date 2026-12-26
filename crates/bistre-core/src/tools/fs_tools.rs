@@ -390,8 +390,6 @@ fn write_with_checkpoint(
         || (ABSENT_FILE_DIGEST.to_owned(), ""),
         |text| (bytes_blake3(text.as_bytes()), text),
     );
-    create_parent(dir, rel)?;
-    atomic_write_in_workspace(root, dir, rel, after.as_bytes())?;
     bistre_storage::fail_point_bail!("fs_write_before_checkpoint");
     let cp = save_checkpoint(
         storage,
@@ -401,6 +399,8 @@ fn write_with_checkpoint(
         bytes_blake3(after.as_bytes()),
         before_text.as_bytes().to_vec(),
     )?;
+    create_parent(dir, rel)?;
+    atomic_write_in_workspace(root, dir, rel, after.as_bytes())?;
     let verb = if before.is_some() { "wrote" } else { "created" };
     Ok(output(
         tool_name,

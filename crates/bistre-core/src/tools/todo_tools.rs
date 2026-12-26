@@ -56,8 +56,10 @@ pub(crate) fn execute_todo_tool(
         "create" => {
             let title = required_str(args, "title")?;
             let details = opt_str(args, "details").unwrap_or_default();
-            let status =
-                opt_str(args, "status").map_or(TodoStatus::Pending, |s| TodoStatus::parse(&s));
+            let status = opt_str(args, "status")
+                .map(|s| parse_status(&s))
+                .transpose()?
+                .unwrap_or(TodoStatus::Pending);
             let priority = opt_u8(args, "priority").unwrap_or(0);
             let proof_links = parse_proof_links(args.get("proof_links"));
             let created = storage.create_todo(CreateTodoInput {
@@ -83,12 +85,14 @@ pub(crate) fn execute_todo_tool(
             let status = if action == "complete" {
                 Some(TodoStatus::Completed)
             } else {
-                opt_str(args, "status").map(|s| TodoStatus::parse(&s))
+                opt_str(args, "status")
+                    .map(|s| parse_status(&s))
+                    .transpose()?
             };
-            let completed_at_node_id = if status == Some(TodoStatus::Completed) {
-                Some(anchor_node_id.map(str::to_owned))
-            } else {
-                None
+            let completed_at_node_id = match status {
+                Some(TodoStatus::Completed) => Some(anchor_node_id.map(str::to_owned)),
+                Some(_) => Some(None),
+                None => None,
             };
             let proof_links = args.get("proof_links").map(|v| parse_proof_links(Some(v)));
             let updated = storage.update_todo_for_thread(
@@ -137,6 +141,16 @@ fn mutating_ok(summary: String, output_text: String) -> ToolExecutionOutput {
         checkpoint_id: None,
         duration_ms: 0,
         media_attachments: Vec::new(),
+    }
+}
+
+fn parse_status(raw: &str) -> BistreResult<TodoStatus> {
+    match TodoStatus::parse(raw) {
+        TodoStatus::Unknown => Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "invalid_todo_status",
+        )),
+        status => Ok(status),
     }
 }
 
@@ -354,6 +368,78 @@ mod tests {
         )?;
         assert!(same_del.ok);
         assert!(storage.get_todo(&item.id)?.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn todo_tool_rejects_unknown_status_and_clears_completed_anchor_on_reopen()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let storage = StorageHandle::open(dir.path().join("todo_status.sqlite"))?;
+        let thread = storage.create_thread(None, "Status", ThreadMode::Act, None, None)?;
+        let n1 = storage.append_node(
+            thread.id.clone(),
+            None,
+            NodeRole::User,
+            "start".into(),
+            None,
+        )?;
+
+        let bad_create = execute_todo_tool(
+            &storage,
+            &thread.id,
+            Some(&n1.id),
+            &json!({"action": "create", "title": "Bad", "status": "bogus"}),
+        );
+        assert_eq!(
+            bad_create.err().map(|e| e.key),
+            Some(DiagnosticKey::InvalidInput)
+        );
+
+        let created = execute_todo_tool(
+            &storage,
+            &thread.id,
+            Some(&n1.id),
+            &json!({"action": "create", "title": "Valid"}),
+        )?;
+        let item: TodoItemRecord = serde_json::from_str(&created.output_text)?;
+
+        let bad_update = execute_todo_tool(
+            &storage,
+            &thread.id,
+            Some(&n1.id),
+            &json!({"action": "update", "id": item.id, "status": "not_a_status"}),
+        );
+        assert_eq!(
+            bad_update.err().map(|e| e.key),
+            Some(DiagnosticKey::InvalidInput)
+        );
+
+        let completed = execute_todo_tool(
+            &storage,
+            &thread.id,
+            Some(&n1.id),
+            &json!({"action": "complete", "id": item.id}),
+        )?;
+        let completed_rec: TodoItemRecord = serde_json::from_str(&completed.output_text)?;
+        assert_eq!(
+            completed_rec.completed_at_node_id.as_deref(),
+            Some(n1.id.as_str())
+        );
+
+        let reopened = execute_todo_tool(
+            &storage,
+            &thread.id,
+            Some(&n1.id),
+            &json!({"action": "update", "id": item.id, "status": "in_progress"}),
+        )?;
+        let reopened_rec: TodoItemRecord = serde_json::from_str(&reopened.output_text)?;
+        assert_eq!(reopened_rec.status, TodoStatus::InProgress);
+        assert!(reopened_rec.completed_at_node_id.is_none());
+        let stored = storage
+            .get_todo(&item.id)?
+            .ok_or("reopened todo must exist")?;
+        assert!(stored.completed_at_node_id.is_none());
         Ok(())
     }
 }
