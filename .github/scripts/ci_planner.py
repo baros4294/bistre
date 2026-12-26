@@ -143,10 +143,13 @@ ANDROID_PERF_TRIGGER_PREFIXES = (
     "android/",
     "apps/bistre_app/android/",
     "crates/bistre-ffi/",
-    "apps/bistre_app/lib/",
+    "apps/bistre_app/lib/app/",
+    "apps/bistre_app/lib/bridge/",
 )
 
 ANDROID_PERF_TRIGGER_FILES: Set[str] = {
+    "apps/bistre_app/lib/main.dart",
+    "apps/bistre_app/lib/platform/android_host_contract.dart",
     "Cargo.lock",
     "Cargo.toml",
     "rust-toolchain.toml",
