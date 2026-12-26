@@ -290,16 +290,13 @@ void main() {
       (s) => s.copyWith(windowBoundsJson: '{"w":960}'),
       quiet: true,
     );
-    await c.applySettingsPatch((s) => s.copyWith(layoutMode: 'open_folio'));
+    await c.applySettingsPatch((s) => s.copyWith(codeWrapMode: 'on'));
     expect(
-      (c.settings.windowBoundsJson, c.settings.layoutMode),
-      ('{"w":960}', 'open_folio'),
+      (c.settings.windowBoundsJson, c.settings.codeWrapMode),
+      ('{"w":960}', 'on'),
     );
     final merged = gw.callsTo('saveSettings').last.arg(0)! as EngineSettings;
-    expect(
-      (merged.windowBoundsJson, merged.layoutMode),
-      ('{"w":960}', 'open_folio'),
-    );
+    expect((merged.windowBoundsJson, merged.codeWrapMode), ('{"w":960}', 'on'));
   });
 
   testWidgets(

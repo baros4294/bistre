@@ -1677,3 +1677,65 @@ fn analysis_options_guard_catches_stale_concrete_excludes_and_allows_globs_and_e
     );
     Ok(())
 }
+
+#[test]
+fn dead_settings_field_guard_flags_unused_and_allows_prod_rust_or_dart_refs() -> Result<(), String>
+{
+    assert_eq!(crate::settings_checks::snake_to_camel("theme"), "theme");
+    assert_eq!(
+        crate::settings_checks::snake_to_camel("wallet_daily_ceiling_micros"),
+        "walletDailyCeilingMicros"
+    );
+
+    let root = crate::io_util::create_scratch_dir("bistre_dead_settings_guard_test")?;
+    crate::io_util::write_string(
+        &root.join("crates/bistre-protocol/src/settings.rs"),
+        concat!(
+            "pub struct AppSettings {\n",
+            "    pub rust_only_field: String,\n",
+            "    pub dart_only_field: bool,\n",
+            "    pub dead_legacy_field: String,\n",
+            "}\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join("crates/bistre-core/src/lib.rs"),
+        concat!(
+            "pub fn use_setting(s: &AppSettings) -> &str {\n",
+            "    // dead_legacy_field in comment must not count\n",
+            "    &s.rust_only_field\n",
+            "}\n",
+            "#[cfg(test)]\n",
+            "mod tests {\n",
+            "    fn test_only(s: &AppSettings) { let _ = &s.dead_legacy_field; }\n",
+            "}\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join("crates/bistre-protocol/src/schema_tests.rs"),
+        "fn t(s: &AppSettings) { let _ = &s.dead_legacy_field; }\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join("apps/bistre_app/lib/bridge/engine_settings_record.dart"),
+        "class EngineSettings { final String deadLegacyField; final bool dartOnlyField; }\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join("apps/bistre_app/lib/ui/prefs.dart"),
+        "// deadLegacyField in comment must not count\nfinal x = settings.dartOnlyField;\n",
+    )?;
+
+    let mut findings = Vec::new();
+    crate::settings_checks::check_dead_app_settings_fields(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(findings.len(), 1, "expected 1 finding, got: {findings:?}");
+    let hit = findings
+        .first()
+        .ok_or_else(|| "missing expected finding".to_owned())?;
+    assert_eq!(hit.file, "crates/bistre-protocol/src/settings.rs");
+    assert_eq!(hit.line, 4);
+    assert_eq!(hit.rule, "dead-settings-field");
+    assert!(hit.message.contains("`dead_legacy_field`"));
+    assert!(hit.message.contains("`deadLegacyField`"));
+    Ok(())
+}
