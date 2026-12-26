@@ -7,7 +7,7 @@ import '../theme/bistre_theme.dart';
 import 'bistre_motion_widgets.dart';
 import 'disclosure_reveal.dart';
 
-/// Slim top notification bar tucked directly under the workspace header
+/// Compact tonal notification strip tucked directly under the workspace header
 /// (for OTA update notices and non-blocking workspace recovery banners).
 class FolioTopBanner extends StatelessWidget {
   const FolioTopBanner({
@@ -36,13 +36,27 @@ class FolioTopBanner extends StatelessWidget {
   /// Optional bottom progress bar: `0.0..1.0` determinate, `< 0` indeterminate, `null` hidden.
   final double? progress;
 
+  Widget _buildAction() => EngravedButton(
+    label: actionLabel!,
+    compact: true,
+    primary: actionPrimary,
+    onPressed: actionEnabled ? onAction : null,
+  );
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final accent = accentColor ?? theme.accentBrass;
-    final msg = InkText.compact(
+    final stripFill = theme.reducedEffects
+        ? theme.bgSurface
+        : BistreHsv.blendOver(
+            accent.withValues(alpha: theme.isDark ? 0.10 : 0.055),
+            theme.bgCanvas,
+          );
+    final msg = InkText.caption(
       message,
       color: theme.inkPrimary,
+      fontWeight: FontWeight.w500,
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
     );
@@ -54,30 +68,30 @@ class FolioTopBanner extends StatelessWidget {
       child: Semantics(
         liveRegion: true,
         child: ColoredBox(
-          color: theme.bgSurface,
+          color: stripFill,
           child: bistreColumn([
-            (const EdgeInsetsDirectional.fromSTEB(16, 6, 12, 6)).pad(
+            BistreSpacing.steb(16, 4, 10, 4).pad(
               bistreRow([
-                BistreIcon(icon, size: 15, color: accent),
-                const SizedBox(width: 10),
+                BistreIcon(icon, size: 13, color: accent),
+                const SizedBox(width: 8),
                 (hasAction
                         ? LabelControlLayout(
                             gap: 10,
-                            stackGap: 6,
-                            minLabelWidth: 140,
+                            stackGap: 4,
+                            minLabelWidth: 120,
                             label: msg,
-                            control: EngravedButton(
-                              label: actionLabel!,
-                              primary: actionPrimary,
-                              compact: true,
-                              onPressed: actionEnabled ? onAction : null,
-                            ),
+                            control: _buildAction(),
                           )
                         : msg)
                     .exp,
                 if (onDismiss != null) ...[
-                  const SizedBox(width: 6),
-                  bistreCloseButton(dismissLabel ?? message, onDismiss),
+                  const SizedBox(width: 4),
+                  bistreCloseButton(
+                    dismissLabel ?? message,
+                    onDismiss,
+                    size: 12,
+                    dimension: 26,
+                  ),
                 ],
               ], max: true),
             ),

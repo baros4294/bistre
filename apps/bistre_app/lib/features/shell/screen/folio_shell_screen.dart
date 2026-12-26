@@ -535,7 +535,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       ),
     );
 
-    return BistreSpacing.xy(16, 10).pad(
+    return BistreSpacing.xy(14, 8).pad(
       bistreColumn([
         LayoutBuilder(
           builder: (context, c) {

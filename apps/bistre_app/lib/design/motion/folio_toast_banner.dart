@@ -85,6 +85,7 @@ class _FolioToastBannerState extends State<FolioToastBanner> {
     final text = InkText.compact(
       widget.message,
       color: theme.inkPrimary,
+      fontWeight: FontWeight.w500,
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
     ).flexible;
@@ -180,7 +181,7 @@ class _FolioToastBannerState extends State<FolioToastBanner> {
                   },
                   child: FolioSurface(
                     tone: FolioTone.elevated,
-                    padding: BistreSpacing.steb(14, 7, 8, 7),
+                    padding: BistreSpacing.steb(14, 8, 10, 8),
                     borderRadius: hasExtend ? 24 : 999,
                     boxShadow: theme.floatingShadow,
                     child: _buildBody(theme, hasExtend: hasExtend),

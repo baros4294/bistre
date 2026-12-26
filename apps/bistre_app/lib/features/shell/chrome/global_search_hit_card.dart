@@ -56,6 +56,7 @@ class PaletteModalFrame extends StatelessWidget {
         maxLines: 1,
         submitOnEnter: false,
         frameless: true,
+        showFocusBorder: false,
         onSubmitted: onSubmitted,
         onChanged: onChanged,
       ).exp,
@@ -83,10 +84,10 @@ class PaletteModalFrame extends StatelessWidget {
               onKeyEvent: onKeyEvent,
               child: bistrePanel(
                 null,
-                radius: BistreRadius.surface,
+                radius: BistreRadius.modal,
                 boxShadow: theme.floatingShadow,
                 child: ClipRRect(
-                  borderRadius: BistreRadius.surface,
+                  borderRadius: BistreRadius.modal,
                   child: FolioSurface(
                     tone: FolioTone.elevated,
                     padding: EdgeInsetsDirectional.zero,
@@ -98,7 +99,9 @@ class PaletteModalFrame extends StatelessWidget {
                       if (!isTouchPlatform) ...[
                         const FolioDivider(),
                         ColoredBox(
-                          color: theme.bgSurface,
+                          color: theme.bgSurface.withValues(
+                            alpha: theme.isDark ? 0.65 : 0.75,
+                          ),
                           child: BistreSpacing.xy(14, 7).pad(
                             bistreRow(
                               [
@@ -130,11 +133,15 @@ Widget buildPaletteKeycaps(BistreThemeData theme, String combo) =>
       child: bistreRow([
         for (final k in combo.split('+'))
           bistrePanel(
-            theme.bgSurface,
+            theme.bgCanvas,
             radius: BistreRadius.chip,
             border: theme.borderHairline,
             padding: BistreSpacing.xy(6, 2),
-            child: InkText(k, role: InkTextRole.kbdKey, color: theme.inkMuted),
+            child: InkText(
+              k,
+              role: InkTextRole.kbdKey,
+              color: theme.inkSecondary,
+            ),
           ),
       ], spacing: 3),
     );
@@ -148,6 +155,8 @@ Widget buildPaletteTile({
   required VoidCallback onTap,
   required EdgeInsetsGeometry padding,
   required Widget child,
+  Color? restingFill,
+  Color? restingBorder,
 }) => BistreInteractive(
   semanticsLabel: semanticsLabel,
   selected: isSelected,
@@ -156,9 +165,16 @@ Widget buildPaletteTile({
   },
   onTap: onTap,
   builder: (_, _, _) => bistrePanel(
-    isSelected ? theme.bgSurface : null,
+    isSelected
+        ? BistreHsv.blendOver(
+            theme.accentBrass.withValues(alpha: theme.isDark ? 0.14 : 0.08),
+            theme.bgElevated,
+          )
+        : restingFill,
     radius: BistreRadius.control,
-    border: isSelected ? theme.borderControl : null,
+    border: isSelected
+        ? theme.accentBrass
+        : (restingBorder ?? theme.accentBrass.withValues(alpha: 0)),
     child: padding.pad(child),
   ),
 );
@@ -174,12 +190,59 @@ class GlobalSearchHitCard extends StatelessWidget {
     required this.use24Hour,
     required this.onHoverEnter,
     required this.onTap,
+    this.query = '',
   });
 
   final FolioController controller;
   final EngineSearchHit hit;
   final bool isSelected, use24Hour;
   final VoidCallback onHoverEnter, onTap;
+  final String query;
+
+  Widget _buildSnippet(BistreThemeData theme) {
+    final base = BistreTypography.bodyCompact(
+      theme.inkSecondary,
+      config: theme.typography,
+    );
+    final q = query.trim();
+    if (q.isEmpty) {
+      return InkText.compact(
+        hit.snippet,
+        color: theme.inkSecondary,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      );
+    }
+    final lower = hit.snippet.toLowerCase(), needle = q.toLowerCase();
+    final spans = <InlineSpan>[];
+    var start = 0;
+    while (start < hit.snippet.length) {
+      final idx = lower.indexOf(needle, start);
+      if (idx < 0) {
+        spans.add(TextSpan(text: hit.snippet.substring(start)));
+        break;
+      }
+      if (idx > start) {
+        spans.add(TextSpan(text: hit.snippet.substring(start, idx)));
+      }
+      spans.add(
+        TextSpan(
+          text: hit.snippet.substring(idx, idx + needle.length),
+          style: base.copyWith(
+            color: theme.inkPrimary,
+            fontWeight: FontWeight.w600,
+            backgroundColor: theme.selectionFill,
+          ),
+        ),
+      );
+      start = idx + needle.length;
+    }
+    return Text.rich(
+      TextSpan(style: base, children: spans),
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -205,14 +268,18 @@ class GlobalSearchHitCard extends StatelessWidget {
         ? ''
         : '${dt.year}-${pad2(dt.month)}-${pad2(dt.day)} · '
               '${l10n.formatClockTime(dt, use24Hour: use24Hour)}';
-    return BistreSpacing.only(b: 4).pad(
+    return BistreSpacing.only(b: 6).pad(
       buildPaletteTile(
         theme: theme,
         semanticsLabel: '$title, $roleLabel, $timestamp: ${hit.snippet}',
         isSelected: isSelected,
         onHoverEnter: onHoverEnter,
         onTap: onTap,
-        padding: BistreSpacing.xy(10, 8),
+        restingFill: theme.bgSurface.withValues(
+          alpha: theme.isDark ? 0.42 : 0.55,
+        ),
+        restingBorder: theme.borderHairline,
+        padding: BistreSpacing.xy(12, 9),
         child: bistreColumn(
           [
             bistreRow(
@@ -229,19 +296,22 @@ class GlobalSearchHitCard extends StatelessWidget {
                   color: theme.inkPrimary,
                   singleLine: true,
                 ).exp,
-                InkText.caption(roleLabel, color: theme.accentBrass),
+                InkText.caption(
+                  roleLabel,
+                  color: theme.accentBrass,
+                  fontWeight: FontWeight.w600,
+                ),
                 if (timestamp.isNotEmpty)
-                  InkText.caption(timestamp, color: theme.inkMuted),
+                  InkText.caption(
+                    timestamp,
+                    color: theme.inkMuted,
+                    tabularFigures: true,
+                  ),
               ],
               spacing: 8,
               max: true,
             ),
-            InkText.compact(
-              hit.snippet,
-              color: theme.inkSecondary,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
+            _buildSnippet(theme),
           ],
           spacing: 4,
           start: true,

@@ -287,6 +287,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
                 hit: hits[i],
                 isSelected: i == clampedIndex,
                 use24Hour: use24Hour,
+                query: trimmed,
                 onHoverEnter: () {
                   if (selectedIndex != i) setState(() => selectedIndex = i);
                 },

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/layout/label_control_layout.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -173,32 +174,46 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
         l10n = BistreLocalizations.of(context);
     final dur = l10n.formatDuration(_seconds * 1000);
     final detail = widget.reasonDetail?.trim() ?? '';
+    final bg = theme.reducedEffects
+        ? theme.bgElevated
+        : BistreHsv.blendOver(
+            theme.statusWarn.withValues(alpha: theme.isDark ? 0.10 : 0.05),
+            theme.bgElevated,
+          );
+    final border = theme.reducedEffects
+        ? theme.statusWarn
+        : theme.statusWarn.withValues(alpha: theme.isDark ? 0.45 : 0.35);
     return bistrePanel(
-      theme.bgElevated,
+      bg,
       radius: BistreRadius.surface,
-      border: theme.statusWarn.withValues(alpha: 0.5),
-      child: BistreSpacing.steb(12, 6, 6, 6).pad(
+      border: border,
+      boxShadow: theme.cardShadow,
+      child: BistreSpacing.steb(12, 8, 8, 8).pad(
         bistreRow(
           [
             BistreUiIcon.refresh.glyph(13, theme.statusWarn),
-            bistreColumn([
-              InkText.caption(
-                l10n.t(
-                  widget.attempt == null
-                      ? L10nKey.chatBackoffNotice
-                      : L10nKey.chatBackoffNoticeAttempt,
-                  {'duration': dur, 'attempt': ?widget.attempt},
+            LabelControlLayout(
+              gap: BistreSpacing.s8,
+              label: bistreColumn([
+                InkText.caption(
+                  l10n.t(
+                    widget.attempt == null
+                        ? L10nKey.chatBackoffNotice
+                        : L10nKey.chatBackoffNoticeAttempt,
+                    {'duration': dur, 'attempt': ?widget.attempt},
+                  ),
+                  color: theme.inkSecondary,
+                  tabularFigures: true,
                 ),
-                color: theme.inkSecondary,
+                if (detail.isNotEmpty)
+                  InkText.caption(l10n.tRawKey(detail), singleLine: true),
+              ], start: true),
+              control: EngravedButton(
+                label: l10n.t(L10nKey.chatActionRetryNow),
+                compact: true,
+                onPressed: widget.onRetryNow,
               ),
-              if (detail.isNotEmpty)
-                InkText.caption(l10n.tRawKey(detail), singleLine: true),
-            ], start: true).exp,
-            EngravedButton(
-              label: l10n.t(L10nKey.chatActionRetryNow),
-              compact: true,
-              onPressed: widget.onRetryNow,
-            ),
+            ).exp,
           ],
           spacing: 8,
           max: true,
