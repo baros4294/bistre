@@ -77,14 +77,15 @@ Bistre gives desktop and mobile users one fast, private AI workspace with zero c
 One pure-Rust core owns state, projection, protocols, storage, budgeting, tools, and cryptography. The Flutter shell is thin glass (`Semantics`, IME, GPU canvas) that renders projected state and forwards intents over a 16 ms delta-coalesced FFI bridge.
 
 ```text
-apps/bistre_app           Thin Flutter glass (Semantics, IME, GPU canvas; zero HTTP, SQL, or domain logic)
-crates/bistre-ffi         Direct dart:ffi C ABI bridge and 16 ms delta coalescing (IPC-only on desktop)
-crates/bistre-ipc-client  Desktop Named Pipe / Unix domain socket mux client and daemon relaunch
-crates/bistre-core        Providers, SSE, tokenizer, compaction, tools, MCP, Wallet Shield
-crates/bistre-storage     Single-writer SQLite WAL actor, canonical Schema v1, FTS5 search
-crates/bistre-crypto      Offline Ed25519 signature verification and OS secret vault traits
-crates/bistre-protocol    Shared domain types, MoneyMicros, and typed DiagnosticKey codes
-crates/bistre-daemon      Active-scoped desktop daemon (IPC, housekeeping, OS sleep guard)
+apps/bistre_app               Thin Flutter glass (Semantics, IME, GPU canvas; zero HTTP, SQL, or domain logic)
+crates/bistre-ffi             Direct dart:ffi C ABI bridge and 16 ms delta coalescing (IPC-only on desktop)
+crates/bistre-ipc-client      Desktop Named Pipe / Unix domain socket mux client and daemon relaunch
+crates/bistre-core            Providers, SSE, tokenizer, compaction, tools, MCP, Wallet Shield
+crates/bistre-storage         Single-writer SQLite WAL actor, canonical Schema v1, FTS5 search
+crates/bistre-crypto          Offline Ed25519 signature verification and OS secret vault traits
+crates/bistre-protocol        Shared domain types, MoneyMicros, and typed DiagnosticKey codes
+crates/bistre-protocol-macros Zero-dependency proc-macro crate for settings schema attributes
+crates/bistre-daemon          Active-scoped desktop daemon (IPC, housekeeping, OS sleep guard)
 ```
 
 - Architecture and crate topology: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)

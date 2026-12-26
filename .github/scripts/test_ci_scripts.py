@@ -158,6 +158,56 @@ class CiPlannerTests(unittest.TestCase):
             self.assertFalse(pr_plan["android_perf"], f"Did not expect android_perf for {path}")
             self.assertEqual(ci_planner.format_outputs(pr_plan)["android_perf"], "false")
 
+    def test_plan_single_pr_desktop_ipc_crate_skips_android_perf(self) -> None:
+        discovered = ci_planner.discover_workspace_crates(REPO_ROOT)
+        self.assertEqual(set(discovered.keys()), set(ci_planner.DEFAULT_RUST_CRATES.keys()))
+        self.assertIn("bistre-protocol-macros", ci_planner.DEFAULT_RUST_CRATES)
+        self.assertNotIn("bistre-ipc-client", discovered["bistre-ffi"]["android_workspace_deps"])
+        self.assertNotIn("bistre-ipc-client", discovered["bistre-core"]["android_workspace_deps"])
+
+        for crates_graph in (None, discovered):
+            ipc_plan = ci_planner.plan_single_pr(
+                ["crates/bistre-ipc-client/src/client.rs"], NO_FLAGS, rust_crates=crates_graph
+            )
+            self.assertFalse(ipc_plan["android_perf"])
+            self.assertEqual(ci_planner.format_outputs(ipc_plan)["android_perf"], "false")
+            self.assertIn("rust-linux", ipc_plan["selected_jobs"])
+            self.assertIn("bistre-ipc-client", ipc_plan["impacted_crates"])
+            self.assertIn("bistre-core", ipc_plan["impacted_crates"])
+
+            for android_path in (
+                "crates/bistre-core/src/lib.rs",
+                "crates/bistre-ffi/src/lib.rs",
+                "crates/bistre-protocol-macros/src/lib.rs",
+            ):
+                android_plan = ci_planner.plan_single_pr(
+                    [android_path], NO_FLAGS, rust_crates=crates_graph
+                )
+                self.assertTrue(android_plan["android_perf"], f"Expected android_perf for {android_path}")
+
+    def test_cfg_matches_android_target_filtering(self) -> None:
+        non_android = (
+            'cfg(any(windows, target_os = "linux"))',
+            "cfg(windows)",
+            'cfg(target_os = "macos")',
+            'cfg(target_os = "linux")',
+            'cfg(all(unix, not(target_os = "android")))',
+            "x86_64-pc-windows-msvc",
+        )
+        for spec in non_android:
+            self.assertFalse(ci_planner._cfg_matches_android(spec), f"Expected False for {spec}")
+
+        android_compatible = (
+            'cfg(target_os = "android")',
+            "cfg(unix)",
+            "cfg(not(windows))",
+            'cfg(any(target_os = "android", target_os = "linux"))',
+            'cfg(target_arch = "aarch64")',
+            "aarch64-linux-android",
+        )
+        for spec in android_compatible:
+            self.assertTrue(ci_planner._cfg_matches_android(spec), f"Expected True for {spec}")
+
     def test_ci_workflow_splits_strict_main_and_pr_ratchet_android_perf(self) -> None:
         ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         plan_job = ci_text.split("  plan:\n", 1)[1].split("  guard-and-lint:\n", 1)[0]
