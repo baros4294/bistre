@@ -482,9 +482,15 @@ mod ipc_contract {
             let mutation_res = decode_setting_mutation_result(&mutation_bin)?;
             assert_ne!(mutation_res.projection.sections.len(), 0);
 
-            let bad =
-                crate::api::rpc_call_bin("list_threads".to_owned(), "[null]".to_owned()).await;
+            let bad = crate::api::rpc_call_bin("health".to_owned(), "null".to_owned()).await;
             assert!(bad.err().is_some_and(|e| e.contains("rpc_bin_method")));
+
+            let node_id = s
+                .appended
+                .get("id")
+                .and_then(Value::as_str)
+                .ok_or("missing node id")?;
+            assert_history_rpc_bin_roundtrip(&s.thread_id, node_id).await?;
             Ok(())
         }
         .await;
@@ -738,4 +744,78 @@ mod in_process_contract {
         assert!(err.contains("invalid_folded_branch_head") || err.contains("invalid_input"));
         Ok(())
     }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn in_process_ffi_binary_history_roundtrip() -> TestResult {
+        let _lock = CONTRACT_LOCK.lock().await;
+        let dir = tempfile::tempdir()?;
+        let health_raw = init_runtime(dir_string(&dir)?, Some(vec![7_u8; 32])).await?;
+        let snap = run_schema_and_thread_roundtrip(
+            &health_raw,
+            "In-Process Binary History",
+            "stored for binary history",
+        )
+        .await;
+        let check: TestResult = async {
+            let s = snap?;
+            let node_id = s
+                .appended
+                .get("id")
+                .and_then(Value::as_str)
+                .ok_or("missing node id")?;
+            assert_history_rpc_bin_roundtrip(&s.thread_id, node_id).await?;
+            let bad = crate::api::rpc_call_bin("health".to_owned(), "null".to_owned()).await;
+            assert!(bad.err().is_some_and(|e| e.contains("rpc_bin_method")));
+            Ok(())
+        }
+        .await;
+        shutdown_runtime().await?;
+        check
+    }
+}
+
+async fn assert_history_rpc_bin_roundtrip(thread_id: &str, node_id: &str) -> TestResult {
+    use bistre_protocol::{decode_projected_nodes, decode_thread_summaries, decode_tree_outline};
+
+    let threads_bin =
+        crate::api::rpc_call_bin("list_threads".to_owned(), "[null]".to_owned()).await?;
+    let threads = decode_thread_summaries(&threads_bin)?;
+    assert!(threads.iter().any(|t| t.id == thread_id));
+
+    let outline_bin = crate::api::rpc_call_bin(
+        "list_tree_outline".to_owned(),
+        json!([thread_id]).to_string(),
+    )
+    .await?;
+    let outline = decode_tree_outline(&outline_bin)?;
+    assert_eq!(outline.len(), 1);
+    assert_eq!(outline.first().map(|n| n.id.as_str()), Some(node_id));
+
+    let nodes_bin =
+        crate::api::rpc_call_bin("list_nodes".to_owned(), json!([thread_id]).to_string()).await?;
+    let nodes = decode_projected_nodes(&nodes_bin)?;
+    assert_eq!(nodes.len(), 1);
+    assert_eq!(nodes.first().map(|n| n.id.as_str()), Some(node_id));
+
+    let win_bin = crate::api::rpc_call_bin(
+        "list_nodes_window".to_owned(),
+        json!([thread_id, Value::Null, 20]).to_string(),
+    )
+    .await?;
+    assert_eq!(decode_projected_nodes(&win_bin)?.len(), 1);
+
+    let around_bin = crate::api::rpc_call_bin(
+        "list_nodes_window_around".to_owned(),
+        json!([thread_id, node_id, 5, 5]).to_string(),
+    )
+    .await?;
+    assert_eq!(decode_projected_nodes(&around_bin)?.len(), 1);
+
+    let pinned_bin = crate::api::rpc_call_bin(
+        "list_pinned_nodes".to_owned(),
+        json!([thread_id]).to_string(),
+    )
+    .await?;
+    assert_eq!(decode_projected_nodes(&pinned_bin)?, Vec::new());
+    Ok(())
 }

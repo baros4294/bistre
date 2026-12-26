@@ -17,7 +17,8 @@ use crate::{
 
 pub use events::RawDaemonEventFrame;
 pub use history::{
-    decode_node_records, decode_thread_summaries, decode_tree_outline, encode_node_records,
+    ProjectedNodeAttachment, ProjectedNodeRecord, decode_node_records, decode_projected_nodes,
+    decode_thread_summaries, decode_tree_outline, encode_node_records, encode_projected_nodes,
     encode_thread_summaries, encode_tree_outline,
 };
 
