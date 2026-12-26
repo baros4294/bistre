@@ -581,7 +581,7 @@ pub fn parse_node_attachments(provider_meta_json: Option<&str>) -> Vec<StoredAtt
     }) else {
         return Vec::new();
     };
-    match serde_json::from_value::<Vec<StoredAttachment>>(atts) {
+    match bistre_protocol::from_json_value::<Vec<StoredAttachment>>(&atts) {
         Ok(v) => v,
         Err(err) => {
             tracing::debug!(error = %err, "parse node attachments failed");

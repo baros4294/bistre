@@ -287,7 +287,9 @@ fn project_branch_fold_banners(
                 && !loaded_ids.contains(n.id.to_hex().as_str())
         })
         .collect();
-    folds.sort_by_key(|n| n.created_at_ms);
+    crate::sort_stable_by_thin(&mut folds, &mut |a, b| {
+        a.created_at_ms.cmp(&b.created_at_ms)
+    });
     folds
         .into_iter()
         .filter_map(build_branch_fold_banner)

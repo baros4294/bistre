@@ -158,7 +158,7 @@ pub(crate) fn user_text_with_summary_prefix(node: &NodeRecord) -> String {
         return node.content.clone();
     };
     let Ok(items) =
-        serde_json::from_value::<Vec<bistre_protocol::ResolvedContextItem>>(raw_ctx.clone())
+        bistre_protocol::from_json_value::<Vec<bistre_protocol::ResolvedContextItem>>(raw_ctx)
     else {
         return node.content.clone();
     };
