@@ -646,6 +646,13 @@ void main() {
             : 'Turn $i\n\n${'Body paragraph content for vertical overflow. ' * 20}',
       );
       await withShell(tester, gw: gw, (shell) async {
+        await shell.controller.applySettingMutation(
+          const EngineSettingMutation.textValue(
+            'message_nav_visibility',
+            'hidden',
+          ),
+        );
+        await tester.pump();
         final feed = find.byType(CustomScrollView).last;
         final verticalScroll = tester.state<ScrollableState>(
           find.descendant(of: feed, matching: find.byType(Scrollable)).first,

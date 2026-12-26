@@ -208,11 +208,29 @@ void registerResponsivePrimitivesCases() {
   test('contextPercent and isolateRtlPercent isolate <1% in RTL', () {
     expect(contextPercent(170, 128000), '<1');
     expect(contextPercent(170, 128000, isolateLtr: true), '\u2066<1\u2069');
+    expect(bidiIsolateRtl('3 أسطر'), '\u20673 أسطر\u2069');
     final l10n = loadShellCatalogs();
     l10n.setLocale('en');
     expect(
       formatContextPercent(l10n, L10nKey.chatContextPercent, 170, 128000),
       '<1%',
+    );
+    expect(
+      formatContextGaugeShort(l10n, used: 170, limit: 128000),
+      '170/128k (<1%)',
+    );
+    expect(
+      formatBranchCompareDiffSummary(l10n, added: 1, removed: 10),
+      '+1 / -10 lines',
+    );
+    l10n.setLocale('vi');
+    expect(
+      formatContextGaugeShort(l10n, used: 170, limit: 128000),
+      '170/128 N (<1%)',
+    );
+    expect(
+      formatBranchCompareDiffSummary(l10n, added: 1, removed: 10),
+      '+1 / -10 dòng',
     );
     l10n.setLocale('ar');
     expect(
@@ -222,6 +240,16 @@ void registerResponsivePrimitivesCases() {
     expect(
       isolateRtlPercent(l10n, '170/128 ألف (<1%)', '<1'),
       '170/128 ألف (\u2066<1%\u2069)',
+    );
+    expect(
+      formatContextGaugeShort(l10n, used: 170, limit: 128000),
+      '\u2068170\u2069/\u2068128 ألف\u2069 (\u2066<1%\u2069)',
+    );
+    expect(formatContextGaugeShort(l10n, used: 0, limit: null), isNull);
+    expect(formatContextGaugeShort(l10n, used: 170, limit: null), '170');
+    expect(
+      formatBranchCompareDiffSummary(l10n, added: 1, removed: 10),
+      '\u2066+1 / -10\u2069 سطر',
     );
   });
 
