@@ -92,6 +92,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
   final CodeLangLabelCache _langLabelCache = CodeLangLabelCache();
   Object? _shellKey;
   Widget? _cachedShell;
+  int _fenceKey = 0;
   (LiveTextRope, int, String, int, bool)? _cachedRopeHead;
 
   void _toggleFolded() => setState(() {
@@ -184,6 +185,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
       isRtl: Directionality.of(context) == TextDirection.rtl,
     );
 
+    _fenceKey = fenceKey;
     final shellKey = (
       theme,
       l10n.currentCatalog,
@@ -194,7 +196,6 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
       _previewSvg,
       overrides,
       widget.onSave != null,
-      fenceKey,
     );
     if (_cachedShell == null || _shellKey != shellKey) {
       _shellKey = shellKey;
@@ -222,7 +223,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
                   ? l10n.t(L10nKey.chatCodeNoWrap)
                   : l10n.t(L10nKey.chatCodeWrap),
               icon: BistreUiIcon.wrap,
-              onSelected: () => overrides.set(fenceKey, !wrap),
+              onSelected: () => overrides.set(_fenceKey, !wrap),
             ),
           ContextMenuEntry(
             label: _folded
@@ -276,10 +277,11 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
                           size: 13,
                           dimension: 26,
                           active: wrap,
+                          deferChrome: true,
                           semanticsLabel: wrap
                               ? l10n.t(L10nKey.chatCodeNoWrap)
                               : l10n.t(L10nKey.chatCodeWrap),
-                          onPressed: () => overrides.set(fenceKey, !wrap),
+                          onPressed: () => overrides.set(_fenceKey, !wrap),
                         ),
                       BistreIconButton(
                         icon: _folded
@@ -288,6 +290,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
                         size: 13,
                         dimension: 26,
                         expanded: !_folded,
+                        deferChrome: true,
                         semanticsLabel: _folded
                             ? l10n.t(L10nKey.chatCodeUnfold)
                             : l10n.t(L10nKey.chatCodeFold),
@@ -298,6 +301,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
                           icon: BistreUiIcon.download,
                           size: 13,
                           dimension: 26,
+                          deferChrome: true,
                           semanticsLabel: l10n.t(L10nKey.chatCodeSave),
                           onPressed: () =>
                               widget.onSave!(_resolvedCode, widget.language),
@@ -306,6 +310,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
                         dimension: 26,
                         color: theme.inkSecondary,
                         copiedColor: theme.statusOk,
+                        deferChrome: true,
                         semanticsLabel: l10n.t(L10nKey.chatCodeCopy),
                         copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
                         onCopy: _handleCopy,

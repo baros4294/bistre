@@ -116,10 +116,10 @@ void main() {
         report.scenario('viewport_resize_sweep').activeFrames,
         greaterThan(20),
       );
-      expect(streaming.jankPct, lessThan(45.0));
-      expect(streaming.p99Ms, lessThan(95.0));
-      expect(fling.jankPct, lessThan(20.0));
-      expect(fling.p99Ms, lessThan(55.0));
+      expect(streaming.jankPct, lessThan(35.0));
+      expect(streaming.p99Ms, lessThan(72.0));
+      expect(fling.jankPct, lessThan(16.0));
+      expect(fling.p99Ms, lessThan(48.0));
       expect(report.warmupFrames, kWarmupFrameCount * 3);
       expect(result.streamedChars, result.expectedStreamChars);
       expect(result.threadCount, 300);
@@ -128,11 +128,11 @@ void main() {
       expect(result.minViewportWidth, 720.0);
       expect(result.finalViewportSize, const Size(1440, 900));
       expect(report.uiFrameJankPct, greaterThanOrEqualTo(0.0));
-      expect(report.uiFrameJankPct, lessThanOrEqualTo(100.0));
+      expect(report.uiFrameJankPct, lessThan(24.0));
       expect(report.worstScenarioP99Ms, greaterThan(0.0));
       final resizeSummary = report.scenario('viewport_resize_sweep');
-      expect(resizeSummary.p99Ms, lessThan(160.0));
-      expect(resizeSummary.jankPct, lessThan(85.0));
+      expect(resizeSummary.p99Ms, lessThan(40.0));
+      expect(resizeSummary.jankPct, lessThan(20.0));
     },
     tags: const <String>['perf'],
   );

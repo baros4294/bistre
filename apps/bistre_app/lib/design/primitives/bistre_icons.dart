@@ -155,6 +155,7 @@ class BistreIconButton extends StatefulWidget {
     this.expanded,
     this.selected,
     this.focusNode,
+    this.deferChrome = false,
   }) : assert(icon != null || iconBuilder != null);
 
   final BistreUiIcon? icon;
@@ -166,6 +167,7 @@ class BistreIconButton extends StatefulWidget {
   final Color? color;
   final bool? active, toggled, expanded, selected;
   final FocusNode? focusNode;
+  final bool deferChrome;
 
   @override
   State<BistreIconButton> createState() => _BistreIconButtonState();
@@ -173,9 +175,22 @@ class BistreIconButton extends StatefulWidget {
 
 class _BistreIconButtonState extends State<BistreIconButton> {
   bool _pressed = false;
+  late bool _chromePromoted = !widget.deferChrome;
 
   void _setPressed(bool v) {
     if (_pressed != v) setState(() => _pressed = v);
+  }
+
+  void _promoteChrome() {
+    if (!_chromePromoted) setState(() => _chromePromoted = true);
+  }
+
+  @override
+  void didUpdateWidget(covariant BistreIconButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.deferChrome && !_chromePromoted) {
+      _chromePromoted = true;
+    }
   }
 
   @override
@@ -188,6 +203,49 @@ class _BistreIconButtonState extends State<BistreIconButton> {
         (widget.expanded == null && widget.selected == null
             ? widget.active
             : null);
+
+    if (!_chromePromoted && !isActive) {
+      final baseFg = widget.color ?? theme.inkSecondary;
+      final fg = enabled ? baseFg : baseFg.withValues(alpha: baseFg.a * 0.40);
+      final glyph =
+          (widget.iconBuilder?.call(fg) ??
+                  BistreIcon(widget.icon!, size: widget.size, color: fg))
+              .centered;
+      return TapTargetExpander(
+        minSize: minTapTarget,
+        child: SizedBox.square(
+          dimension: widget.dimension * iconScaleOf(context),
+          child: MouseRegion(
+            cursor: enabled
+                ? SystemMouseCursors.click
+                : SystemMouseCursors.basic,
+            onEnter: (_) => _promoteChrome(),
+            child: Focus(
+              focusNode: widget.focusNode,
+              canRequestFocus: enabled,
+              onFocusChange: (hasFocus) {
+                if (hasFocus) _promoteChrome();
+              },
+              child: Semantics(
+                button: true,
+                enabled: enabled,
+                toggled: toggled,
+                expanded: widget.expanded,
+                selected: widget.selected,
+                excludeSemantics: true,
+                label: widget.semanticsLabel,
+                onTap: enabled ? widget.onPressed : null,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: enabled ? widget.onPressed : null,
+                  child: glyph,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
 
     // Taps up to the minimum target land on this button without changing layout (DESIGN §7).
     // Every icon button names itself on hover via `HoverHint`.
