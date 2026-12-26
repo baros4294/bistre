@@ -28,8 +28,8 @@ impl StorageHandle {
     /// On mobile targets, releases transient pager memory via `PRAGMA shrink_memory` once the
     /// read snapshot ends so temporary boot pages return to the allocator.
     pub fn load_boot_snapshot(&self, node_window_limit: usize) -> BistreResult<BootSnapshot> {
-        crate::node_lookup::with_deferred_snapshot(self, "boot_snapshot", |conn| {
-            load_boot_snapshot_in_tx(conn, node_window_limit)
+        crate::node_lookup::with_deferred_snapshot(self, "boot_snapshot", |snap| {
+            load_boot_snapshot_in_tx(&snap, node_window_limit)
         })
     }
 }
