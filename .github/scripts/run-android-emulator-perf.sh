@@ -134,6 +134,7 @@ idle_pss_budget_mib="${ANDROID_IDLE_PSS_BUDGET_MIB:-65}"
 idle_pss_hard_fail_mib="${ANDROID_IDLE_PSS_HARD_FAIL_MIB:-85}"
 perf_mode="${ANDROID_PERF_MODE:-strict}"
 ratchet_pct="${ANDROID_PERF_RATCHET_PCT:-5}"
+ratchet_min_threshold_ms="${ANDROID_PERF_RATCHET_MIN_THRESHOLD_MS:-75}"
 main_best_delta_ms_env="${ANDROID_MAIN_BEST_DELTA_MS:-}"
 baseline_file="${ANDROID_PERF_BASELINE_FILE:-}"
 update_baseline_file="${ANDROID_PERF_UPDATE_BASELINE_FILE:-}"
@@ -155,6 +156,10 @@ if [ "$perf_mode" != "strict" ] && [ "$perf_mode" != "pr_ratchet" ]; then
 fi
 if ! [[ "$ratchet_pct" =~ ^[0-9]+$ ]]; then
   echo "ERROR: ANDROID_PERF_RATCHET_PCT must be a non-negative integer (got '${ratchet_pct}')" >&2
+  exit 2
+fi
+if ! [[ "$ratchet_min_threshold_ms" =~ ^[0-9]+$ ]]; then
+  echo "ERROR: ANDROID_PERF_RATCHET_MIN_THRESHOLD_MS must be a non-negative integer (got '${ratchet_min_threshold_ms}')" >&2
   exit 2
 fi
 if ! [[ "$coloredbox_delta_hard_fail_ms" =~ ^[0-9]+$ ]]; then
@@ -386,6 +391,7 @@ PSS_KB_SAMPLES="${pss_kb_samples[*]}" \
 PERF_RUNS="$perf_runs" \
 PERF_MODE="$perf_mode" \
 RATCHET_PCT="$ratchet_pct" \
+RATCHET_MIN_THRESHOLD_MS="$ratchet_min_threshold_ms" \
 COLD_START_BUDGET_MS="$cold_start_budget_ms" \
 COLOREDBOX_FLOOR_MS_ENV="$coloredbox_floor_ms_env" \
 COLOREDBOX_DELTA_HARD_FAIL_MS="$coloredbox_delta_hard_fail_ms" \
@@ -527,6 +533,7 @@ pss_kb_samples = [int(x) for x in os.environ["PSS_KB_SAMPLES"].split()]
 perf_runs = int(os.environ["PERF_RUNS"])
 perf_mode = os.environ["PERF_MODE"]
 ratchet_pct = int(os.environ["RATCHET_PCT"])
+ratchet_min_threshold_ms = int(os.environ["RATCHET_MIN_THRESHOLD_MS"])
 cold_start_budget_ms = int(os.environ["COLD_START_BUDGET_MS"])
 coloredbox_floor_ms = parse_positive_int(os.environ.get("COLOREDBOX_FLOOR_MS_ENV", ""))
 coloredbox_floor_source = "env" if coloredbox_floor_ms is not None else "measured"
@@ -702,11 +709,17 @@ if perf_mode == "pr_ratchet":
     if env_best_delta is not None:
         main_best_delta_ms = env_best_delta
         baseline_source = "env"
-        effective_delta_threshold_ms = (main_best_delta_ms * (100 + ratchet_pct) + 99) // 100
+        effective_delta_threshold_ms = max(
+            (main_best_delta_ms * (100 + ratchet_pct) + 99) // 100,
+            ratchet_min_threshold_ms,
+        )
     elif file_best_delta is not None:
         main_best_delta_ms = file_best_delta
         baseline_source = "baseline_file"
-        effective_delta_threshold_ms = (main_best_delta_ms * (100 + ratchet_pct) + 99) // 100
+        effective_delta_threshold_ms = max(
+            (main_best_delta_ms * (100 + ratchet_pct) + 99) // 100,
+            ratchet_min_threshold_ms,
+        )
     else:
         main_best_delta_ms = fallback_best_delta
         baseline_source = "fallback"
@@ -821,6 +834,7 @@ print(
 )
 print(
     f"  mode={perf_mode} gate={gate_kind} effective_delta_threshold_ms={effective_delta_threshold_ms} "
+    f"ratchet_min_threshold_ms={ratchet_min_threshold_ms} "
     f"main_best_delta_ms={main_best_delta_ms if main_best_delta_ms is not None else 'n/a'} "
     f"baseline_source={baseline_source}"
 )
@@ -862,6 +876,7 @@ payload = {
     "main_best_ms": main_best_ms,
     "baseline_source": baseline_source,
     "ratchet_pct": ratchet_pct,
+    "ratchet_min_threshold_ms": ratchet_min_threshold_ms,
     "coloredbox_floor_runs_ms": coloredbox_floor_samples,
     "coloredbox_floor_source": coloredbox_floor_source,
     "coloredbox_floor_ms": coloredbox_floor_ms,
