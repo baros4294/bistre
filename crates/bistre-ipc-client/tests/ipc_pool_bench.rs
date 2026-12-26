@@ -106,24 +106,22 @@ mod unix_bench {
             if open_req.method != IPC_MUX_OPEN {
                 return;
             }
-            let ack = DaemonRpcResponse {
-                protocol_version: IPC_PROTOCOL_VERSION,
-                request_id: open_req.request_id,
-                payload: Box::default(),
-                error: None,
-            };
+            let ack = DaemonRpcResponse::ok_json(open_req.request_id, Box::default());
             if write_ipc_frame(&mut stream, &ack).await.is_err() {
                 return;
             }
             let mut next_id = 1_u64;
+            let mut scratch = Vec::new();
             while drain_one_raw_frame(&mut stream).await.is_ok() {
-                let resp = DaemonRpcResponse {
-                    protocol_version: IPC_PROTOCOL_VERSION,
-                    request_id: next_id,
-                    payload: Box::default(),
-                    error: None,
-                };
-                if write_ipc_frame(&mut stream, &resp).await.is_err() {
+                let resp = DaemonRpcResponse::ok_json(next_id, Box::default());
+                if bistre_ipc_client::client::write_ipc_frame_with_buf(
+                    &mut stream,
+                    &resp,
+                    &mut scratch,
+                )
+                .await
+                .is_err()
+                {
                     break;
                 }
                 next_id = next_id.saturating_add(1);
@@ -226,24 +224,22 @@ mod unix_bench {
             let Ok(open_req) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await else {
                 return;
             };
-            let ack = DaemonRpcResponse {
-                protocol_version: IPC_PROTOCOL_VERSION,
-                request_id: open_req.request_id,
-                payload: Box::default(),
-                error: None,
-            };
+            let ack = DaemonRpcResponse::ok_json(open_req.request_id, Box::default());
             if write_ipc_frame(&mut stream, &ack).await.is_err() {
                 return;
             }
             let mut next_id = 1_u64;
+            let mut scratch = Vec::new();
             while drain_one_raw_frame(&mut stream).await.is_ok() {
-                let resp = DaemonRpcResponse {
-                    protocol_version: IPC_PROTOCOL_VERSION,
-                    request_id: next_id,
-                    payload: server_payload.clone(),
-                    error: None,
-                };
-                if write_ipc_frame(&mut stream, &resp).await.is_err() {
+                let resp = DaemonRpcResponse::ok_json(next_id, server_payload.clone());
+                if bistre_ipc_client::client::write_ipc_frame_with_buf(
+                    &mut stream,
+                    &resp,
+                    &mut scratch,
+                )
+                .await
+                .is_err()
+                {
                     break;
                 }
                 next_id = next_id.saturating_add(1);
@@ -308,6 +304,136 @@ mod unix_bench {
 
         pool.close_now();
         server.abort();
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "benchmark; run explicitly with --ignored"]
+    async fn bench_binary_streaming_and_history_wire() -> TestResult {
+        use bistre_ipc_client::client::write_ipc_frame_with_buf;
+        use bistre_ipc_client::pool::PersistentFrameReader;
+        use bistre_protocol::{
+            BinaryIpcFrame, BinaryRpcPayload, DaemonEventFrame, EngineEvent, StreamChunk,
+            StreamingEventRing, ThreadMode, ThreadSummary,
+        };
+
+        let frame_count = iters(1_000, 50);
+        let mut json_wire_bytes = 0_usize;
+        let mut bin_wire_bytes = 0_usize;
+        let mut scratch = Vec::new();
+        for i in 0..frame_count {
+            let ev = if i % 2 == 0 {
+                EngineEvent::DeltaBatch {
+                    thread_id: "0194b3e0-1111-7000-8000-000000000001".to_owned(),
+                    chunks: vec![StreamChunk {
+                        node_id: "0194b3e0-2222-7000-8000-000000000002".to_owned(),
+                        text_delta: "token ".to_owned(),
+                    }],
+                }
+            } else {
+                EngineEvent::ThinkingDelta {
+                    thread_id: "0194b3e0-1111-7000-8000-000000000001".to_owned(),
+                    node_id: "0194b3e0-2222-7000-8000-000000000002".to_owned(),
+                    delta: "step ".to_owned(),
+                }
+            };
+            let frame = DaemonEventFrame {
+                protocol_version: IPC_PROTOCOL_VERSION,
+                daemon_epoch: 1,
+                cursor: u64::try_from(i + 1)?,
+                event: Some(ev),
+            };
+            json_wire_bytes += serde_json::to_vec(&frame)?.len();
+            scratch.clear();
+            frame.encode_binary(&mut scratch)?;
+            bin_wire_bytes += scratch.len();
+        }
+
+        // Measure end-to-end streaming over Unix socket with reusable writer + persistent reader.
+        let dir = tempfile::tempdir()?;
+        let endpoint = format!("{}/stream_bench.sock", dir.path().display());
+        prepare_unix_socket_dir(&endpoint)?;
+        let listener = UnixListener::bind(&endpoint)?;
+        let tx_count = frame_count;
+        let server = tokio::spawn(async move {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                return;
+            };
+            let mut ring = StreamingEventRing::new(256, 512 * 1024);
+            let mut write_buf = Vec::new();
+            for i in 0..tx_count {
+                let _outcome = ring.push(EngineEvent::DeltaBatch {
+                    thread_id: "0194b3e0-1111-7000-8000-000000000001".to_owned(),
+                    chunks: vec![StreamChunk {
+                        node_id: "0194b3e0-2222-7000-8000-000000000002".to_owned(),
+                        text_delta: "token ".to_owned(),
+                    }],
+                });
+                if (i + 1) % 8 == 0 || i + 1 == tx_count {
+                    while let Some(event) = ring.pop_front() {
+                        let frame = DaemonEventFrame {
+                            protocol_version: IPC_PROTOCOL_VERSION,
+                            daemon_epoch: 1,
+                            cursor: u64::try_from(i + 1).unwrap_or(1),
+                            event: Some(event),
+                        };
+                        if write_ipc_frame_with_buf(&mut stream, &frame, &mut write_buf)
+                            .await
+                            .is_err()
+                        {
+                            return;
+                        }
+                    }
+                }
+            }
+        });
+        let mut client = tokio::net::UnixStream::connect(&endpoint).await?;
+        let mut reader = PersistentFrameReader::default();
+        let t0 = Instant::now();
+        let mut recv_frames = 0_usize;
+        let mut recv_bytes = 0_usize;
+        while let Some(frame) = reader.read_next::<_, DaemonEventFrame>(&mut client).await? {
+            recv_frames += 1;
+            if let Some(EngineEvent::DeltaBatch { chunks, .. }) = frame.event {
+                for chunk in chunks {
+                    recv_bytes += chunk.text_delta.len();
+                }
+            }
+        }
+        let stream_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        server.await?;
+        assert_eq!(recv_bytes, frame_count * "token ".len());
+
+        // Compare binary vs JSON wire bytes for 300 ThreadSummary records.
+        let threads: Vec<ThreadSummary> = (0..300_u32)
+            .map(|i| ThreadSummary {
+                id: format!("thread-{i:04}"),
+                workspace_id: "ws-default".to_owned(),
+                title: format!("Synthetic conversation title {i:03}"),
+                mode: ThreadMode::Act,
+                topic: String::new(),
+                assistant_id: "assistant-default".to_owned(),
+                is_pinned: i % 10 == 0,
+                active_head_node_id: None,
+                provider_id_override: None,
+                model_id_override: None,
+                system_prompt_override: None,
+                temperature_milli: None,
+                max_output_tokens: None,
+                top_p_milli: None,
+                created_at_ms: 1_700_000_000_000_i64,
+                updated_at_ms: 1_700_000_000_000_i64 + i64::from(i),
+            })
+            .collect();
+        let json_threads_bytes = serde_json::to_vec(&threads)?.len();
+        let bin_resp = DaemonRpcResponse::ok_binary(1, BinaryRpcPayload::Threads(threads));
+        scratch.clear();
+        bin_resp.encode_binary(&mut scratch)?;
+        let bin_threads_bytes = scratch.len();
+
+        emit_line(&format!(
+            "[IPC_BENCH] binary_streaming: json_bytes={json_wire_bytes} bin_bytes={bin_wire_bytes} coalesced_frames={recv_frames}/{frame_count} stream_ms={stream_ms:.3}ms | threads_300: json_bytes={json_threads_bytes} bin_bytes={bin_threads_bytes}"
+        ));
         Ok(())
     }
 }

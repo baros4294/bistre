@@ -200,6 +200,7 @@ async fn handle_mock_mux(stream: &mut tokio::net::UnixStream, req_id: u64, ctx: 
                 DiagnosticKey::InvalidInput,
                 "unknown_rpc_method",
             )),
+            binary_payload: None,
         };
         write_mock_reply(stream, &resp).await;
         return;
@@ -210,6 +211,7 @@ async fn handle_mock_mux(stream: &mut tokio::net::UnixStream, req_id: u64, ctx: 
         request_id: req_id,
         payload: serde_json::value::to_raw_value(&true).unwrap_or_else(|_| Box::default()),
         error: None,
+        binary_payload: None,
     };
     if write_ipc_frame(stream, &ack).await.is_err() {
         return;
@@ -222,6 +224,7 @@ async fn handle_mock_mux(stream: &mut tokio::net::UnixStream, req_id: u64, ctx: 
             payload: serde_json::value::to_raw_value(&serde_json::json!({ "ok": true }))
                 .unwrap_or_else(|_| Box::default()),
             error: None,
+            binary_payload: None,
         };
         if write_ipc_frame(stream, &reply).await.is_err() {
             break;
@@ -242,6 +245,7 @@ async fn handle_mock_conn(stream: &mut tokio::net::UnixStream, ctx: &MockConnCtx
             payload: serde_json::value::to_raw_value(&serde_json::json!({ "shutting_down": true }))
                 .unwrap_or_else(|_| Box::default()),
             error: None,
+            binary_payload: None,
         };
         write_mock_reply(stream, &resp).await;
         ctx.stop.notify_waiters();
@@ -258,6 +262,7 @@ async fn handle_mock_conn(stream: &mut tokio::net::UnixStream, ctx: &MockConnCtx
             }))
             .unwrap_or_else(|_| Box::default()),
             error: None,
+            binary_payload: None,
         };
         write_mock_reply(stream, &resp).await;
         return;
@@ -275,6 +280,7 @@ async fn handle_mock_conn(stream: &mut tokio::net::UnixStream, ctx: &MockConnCtx
             request_id: req.request_id,
             payload: Box::default(),
             error: Some(err),
+            binary_payload: None,
         };
         write_mock_reply(stream, &resp).await;
         return;
@@ -295,6 +301,7 @@ async fn handle_mock_conn(stream: &mut tokio::net::UnixStream, ctx: &MockConnCtx
         request_id: req.request_id,
         payload,
         error: None,
+        binary_payload: None,
     };
     write_mock_reply(stream, &resp).await;
 }

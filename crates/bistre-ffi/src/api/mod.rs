@@ -26,12 +26,19 @@ pub use display_frame::{
     stream_projector_create, stream_projector_destroy, stream_projector_push_json,
     stream_projector_reset,
 };
+#[cfg(any(
+    all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")),
+    test
+))]
+pub(crate) use projection::project_nodes_to_json;
 pub(crate) use projection::{
     needs_ui_projection, project_agent_run_json, project_node_json, project_ui_response,
 };
 pub(crate) use stream::pump_event_stream;
 #[cfg(test)]
-pub(crate) use stream::{buffer_deltas_with, encode_event_frame, flush_pending_with};
+pub(crate) use stream::{
+    buffer_deltas_with, buffer_thinking_with, encode_event_frame, flush_pending_with,
+};
 
 /// Event frame pushed to Flutter: hot 16 ms text/thinking deltas bypass JSON encoding.
 /// `kind`: `0` = delta, `1` = thinking, `2` = json (`text` holds serialized `EngineEvent`), `3` = lagged.

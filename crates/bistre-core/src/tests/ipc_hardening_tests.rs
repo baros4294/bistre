@@ -210,18 +210,8 @@ async fn handle_drop_on_mutating<S>(
         match crate::engine_rpc::dispatch_engine_rpc(engine.as_ref(), &req.method, &req.params)
             .await
         {
-            Ok(payload) => DaemonRpcResponse {
-                protocol_version: IPC_PROTOCOL_VERSION,
-                request_id: req.request_id,
-                payload,
-                error: None,
-            },
-            Err(err) => DaemonRpcResponse {
-                protocol_version: IPC_PROTOCOL_VERSION,
-                request_id: req.request_id,
-                payload: Box::default(),
-                error: Some(err),
-            },
+            Ok(payload) => DaemonRpcResponse::ok_json(req.request_id, payload),
+            Err(err) => DaemonRpcResponse::from_error(req.request_id, err),
         };
     if write_ipc_frame(stream, &resp).await.is_err() {
         tracing::debug!("test server reply failed");

@@ -130,11 +130,20 @@ impl ActiveEngine {
         match self {
             #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
             Self::Ipc(client) => {
-                let raw = client.call_raw_json(method, params_json).await?;
-                if !crate::api::needs_ui_projection(method) {
-                    return Ok(raw);
+                let resp = client.call_raw_response(method, params_json).await?;
+                if let Some(binary) = resp.binary_payload {
+                    return match binary {
+                        bistre_protocol::BinaryRpcPayload::Nodes(nodes) => {
+                            crate::api::project_nodes_to_json(&nodes)
+                        }
+                        other => other.to_json_string(),
+                    };
                 }
-                let mut result: Value = serde_json::from_str(&raw)
+                let raw = resp.payload.get();
+                if !crate::api::needs_ui_projection(method) {
+                    return Ok(raw.to_owned());
+                }
+                let mut result: Value = serde_json::from_str(raw)
                     .map_err(|_| BistreError::new(DiagnosticKey::InternalError))?;
                 crate::api::project_ui_response(method, &mut result);
                 serde_json::to_string(&result)

@@ -182,8 +182,9 @@ pub struct EventStreamCursor {
 }
 
 /// Current local IPC wire protocol version exchanged in every daemon RPC and event frame.
-/// Legacy daemons that omit this field deserialize as `0`, causing immediate fail-fast mismatch handling.
-pub const IPC_PROTOCOL_VERSION: u32 = 2;
+/// Version 3 uses compact binary wire framing (`bistre_protocol::binary_ipc`).
+/// Older daemons fail closed with immediate protocol mismatch handling.
+pub const IPC_PROTOCOL_VERSION: u32 = 3;
 
 /// One call from `LocalIpcEngine` to `bistre-daemon`: an `EngineClient` method by name, with its
 /// arguments as a JSON array in parameter order.
@@ -208,7 +209,8 @@ impl PartialEq for DaemonRpcRequest {
 
 impl Eq for DaemonRpcRequest {}
 
-/// The daemon's answer to one [`DaemonRpcRequest`]: the method's value, or its error.
+/// The daemon's answer to one [`DaemonRpcRequest`]: the method's value, compact binary payload,
+/// or its error.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DaemonRpcResponse {
     #[serde(default)]
@@ -217,13 +219,55 @@ pub struct DaemonRpcResponse {
     #[serde(default)]
     pub payload: Box<serde_json::value::RawValue>,
     pub error: Option<BistreError>,
+    #[serde(skip)]
+    pub binary_payload: Option<crate::BinaryRpcPayload>,
 }
 
 impl DaemonRpcResponse {
-    /// Returns the raw JSON payload string, propagating any RPC error.
+    /// Constructs a successful response carrying a raw JSON payload.
+    #[must_use]
+    pub const fn ok_json(request_id: u64, payload: Box<serde_json::value::RawValue>) -> Self {
+        Self {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            request_id,
+            payload,
+            error: None,
+            binary_payload: None,
+        }
+    }
+
+    /// Constructs a successful response carrying a typed compact binary payload.
+    #[must_use]
+    pub fn ok_binary(request_id: u64, binary_payload: crate::BinaryRpcPayload) -> Self {
+        Self {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            request_id,
+            payload: Box::default(),
+            error: None,
+            binary_payload: Some(binary_payload),
+        }
+    }
+
+    /// Constructs an error response carrying a typed [`BistreError`].
+    #[must_use]
+    pub fn from_error(request_id: u64, error: BistreError) -> Self {
+        Self {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            request_id,
+            payload: Box::default(),
+            error: Some(error),
+            binary_payload: None,
+        }
+    }
+
+    /// Returns the raw JSON payload string, serializing binary payloads on demand and propagating
+    /// any RPC error.
     pub fn into_payload_json(self) -> crate::BistreResult<String> {
         if let Some(err) = self.error {
             return Err(err);
+        }
+        if let Some(bin) = self.binary_payload {
+            return bin.to_json_string();
         }
         Ok(self.payload.get().to_owned())
     }
@@ -235,6 +279,7 @@ impl PartialEq for DaemonRpcResponse {
             && self.request_id == other.request_id
             && self.payload.get() == other.payload.get()
             && self.error == other.error
+            && self.binary_payload == other.binary_payload
     }
 }
 
