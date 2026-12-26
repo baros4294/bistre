@@ -554,6 +554,7 @@ async fn subagent_shell_timeout_kills_child() -> TestResult {
         model: TEST_MODEL,
         cancel_flag: &parent_cancel,
         run_policy: &RunApprovalPolicy::INTERACTIVE,
+        run_stepper: None,
     };
 
     let res = super::dispatch_spawn_subagent_with_timeout(
