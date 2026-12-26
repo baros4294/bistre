@@ -106,7 +106,6 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
     'applySettingMutation' => g(
       () => applyStubSettingMutation(gw, c.arg(0)! as EngineSettingMutation),
     ),
-    'applySlashSetting' => g(() => applyStubSlashSetting(gw, s(0))),
     'getKvMeta' => g<String?>(() => gw.kvMeta[s(0)]),
     'setKvMeta' => g<void>(() => gw.kvMeta[s(0)] = s(1)),
     'listProviders' => g(() => List<EngineProvider>.unmodifiable(gw.providers)),
@@ -371,6 +370,35 @@ EngineAssistant _updateAssistant(_Gw gw, StubCall c) {
 void _deleteAssistant(_Gw gw, String id) {
   if (gw.assistants.length <= 1) {
     throw StateError('diag.invalid_input: cannot_delete_last_assistant');
+  }
+  final remaining = gw.assistants.where((a) => a.id != id).toList()
+    ..sort(
+      (a, b) => a.isBuiltin != b.isBuiltin
+          ? (a.isBuiltin ? -1 : 1)
+          : a.createdAtMs.compareTo(b.createdAtMs),
+    );
+  final fallbackId = remaining.first.id;
+  for (var i = 0; i < gw.threads.length; i++) {
+    final o = gw.threads[i];
+    if (o.assistantId != id) continue;
+    gw.threads[i] = EngineThread(
+      id: o.id,
+      workspaceId: o.workspaceId,
+      title: o.title,
+      mode: o.mode,
+      topic: o.topic,
+      assistantId: fallbackId,
+      isPinned: o.isPinned,
+      activeHeadNodeId: o.activeHeadNodeId,
+      providerIdOverride: o.providerIdOverride,
+      modelIdOverride: o.modelIdOverride,
+      systemPromptOverride: o.systemPromptOverride,
+      temperatureMilli: o.temperatureMilli,
+      maxOutputTokens: o.maxOutputTokens,
+      topPMilli: o.topPMilli,
+      createdAtMs: o.createdAtMs,
+      updatedAtMs: o.updatedAtMs,
+    );
   }
   gw.assistants.removeWhere((a) => a.id == id);
 }

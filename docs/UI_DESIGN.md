@@ -1,6 +1,6 @@
 # UI Design System (Sepia Book)
 
-`apps/bistre_app` is built strictly on `package:flutter/widgets.dart` with `uses-material-design: false`. Zero Material or Cupertino widgets, themes, or icons are imported. Every surface uses offline-bundled fonts, pre-compiled `.vec` icons, and warm Sepia Book color tokens.
+`apps/bistre_app` is thin Flutter glass (`Semantics`, IME, GPU canvas) built strictly on `package:flutter/widgets.dart` with `uses-material-design: false`, while Rust owns state, projection, and storage. Zero Material or Cupertino widgets, themes, or icons are imported, preventing framework theme leakage, binary bloat, and platform-divergent chrome. Every surface uses offline-bundled fonts, pre-compiled `.vec` icons, and warm Sepia Book color tokens.
 
 ## Palette Tokens
 
@@ -37,11 +37,11 @@ Canonical presets live in `docs/tokens/sepia_palettes.json` and mirror `BistreTh
 ## Spacing, Radii, Breakpoints, and Shell
 
 - Spacing (`BistreSpacing`): 4, 8, 12, 16, 24, 32, 48 logical px (`EdgeInsetsDirectional` only for RTL).
-- Radii (`BistreRadius`): 4 (tiny), 6 (chips), 8 (controls/inputs), 10 (cards/bubbles), 12 (surfaces), 16 (sheets/composer/modals), 999 (status pills).
+- Radii (`BistreRadius`): 4 (tiny), 6 (chips), 8 (controls/inputs), 10 (cards), 12 (surfaces), 14 (modals), 16 (sheets/composer), 999 (status pills).
 - Breakpoints (`BistreBreakpoints`): `phone` (`720 dp`, single-column layout vs desktop >= 720 dp docked sidebar), `compactPane` (`520 dp` for single-column form rows and auto-soft-wrap code blocks), `splitDiffMin` (`620 dp` minimum effective width for Split/Unified diff mode), and `inspectorDock` (`960 dp` for docked Studio/Inspector).
-- Code & diffs: wide layouts (≥ 620 px effective width, `BistreBreakpoints.splitDiffMin`) offer a `Split` / `Unified` diff toggle; code fences soft-wrap by default on phone widths.
-- Settings: 2-step List → Detail on phone (< 720 dp), vertical drill-down rows without nested bordered cards, and at most one primary CTA per section.
-- Chat layout: directional message bubbles in a centered reading column with configurable reading width and chat density.
+- Code and diffs: wide layouts (≥ 620 px effective width, `BistreBreakpoints.splitDiffMin`) offer a `Split` / `Unified` diff toggle; code fences soft-wrap by default on phone widths.
+- Settings: every user setting is clickable in the Settings UI (no manual config edits) so options stay discoverable on desktop and mobile, with 2-step List → Detail on phone (< 720 dp), vertical drill-down rows without nested bordered cards, and at most one primary CTA per section. Never bundle unrelated UI items, menus, or settings with `&` or `and` so every control keeps one unambiguous purpose for users and screen readers.
+- Chat layout: Living Folio single-pane reading stream in a centered reading column with configurable reading width and chat density. Every UI/UX PR must include actual screenshots and updated Linux gallery goldens (`just test-goldens`) because visual layout, contrast, RTL, and 200% text regressions cannot be verified by unit tests alone.
 
 ## 10 Ink Primitives
 

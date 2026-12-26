@@ -1,9 +1,8 @@
-//! Canonical settings projection, mutation persistence, and `/` verb dispatch on `InProcessEngine`.
+//! Canonical settings projection and mutation persistence on `InProcessEngine`.
 
 use bistre_protocol::{
     BistreResult, KV_UI_PREFS_KEY, SettingId, SettingMutation, SettingMutationResult,
-    SettingsProjection, UiPrefsRecord, apply_setting_mutation_in_memory, parse_slash_setting,
-    project_settings,
+    SettingsProjection, UiPrefsRecord, apply_setting_mutation_in_memory, project_settings,
 };
 
 use crate::{BoxFuture, InProcessEngine};
@@ -14,7 +13,6 @@ macro_rules! with_settings_rpc_table {
         $callback! {
             Reply Idempotent fn get_settings_projection() -> bistre_protocol::SettingsProjection;
             Reply Mutating fn apply_setting_mutation(mutation: bistre_protocol::SettingMutation) -> bistre_protocol::SettingMutationResult;
-            Reply Mutating fn apply_slash_setting(input: String) -> Option<bistre_protocol::SettingMutationResult>;
         }
     };
 }
@@ -82,11 +80,6 @@ impl InProcessEngine {
                 self.revoke_approvals();
             }
             Ok(res)
-        };
-        self.apply_slash_setting(input: String) -> Option<SettingMutationResult> => match parse_slash_setting(&input) {
-            None => Ok(None),
-            Some(Err(err)) => Err(err),
-            Some(Ok(mutation)) => self.apply_setting_mutation(mutation).await.map(Some),
         };
     }
 }

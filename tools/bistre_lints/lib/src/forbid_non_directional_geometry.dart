@@ -7,7 +7,7 @@ import 'package:analyzer/error/error.dart';
 import 'package:bistre_lints/src/ast_helpers.dart';
 import 'package:bistre_lints/src/target_path.dart';
 
-/// Mechanically enforces DESIGN.md Section 7 / AGENTS.md Section 8:
+/// Mechanically enforces `docs/UI_DESIGN.md` and `AGENTS.md`:
 /// All directional geometry must use RTL-safe `EdgeInsetsDirectional`, `AlignmentDirectional`,
 /// `PositionedDirectional`, `BorderDirectional`, `BorderRadiusDirectional`, and `TextAlign.start`/`end`.
 class ForbidNonDirectionalGeometryRule extends AnalysisRule {

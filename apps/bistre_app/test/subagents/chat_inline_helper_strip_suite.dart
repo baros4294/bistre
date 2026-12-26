@@ -261,7 +261,7 @@ void main() {
   );
 
   testWidgets(
-    'ChatHeaderActions badges Studio on wide and narrow layouts and auto-hydrates active-thread subagents',
+    'ChatHeaderActions omits Studio subagent badge on wide and narrow layouts while auto-hydrating subagents',
     (t) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       final thread = gw.seedThread(title: 'Hydrate', updatedAtMs: 2000);
@@ -305,14 +305,105 @@ void main() {
         ),
         size: const Size(390, 700),
       );
-      expect(find.text('2'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('chat_header_studio_btn')),
+        findsOneWidget,
+      );
+      expect(find.text('2'), findsNothing);
 
       wide.value = false;
       await pumpFrames(t, 4);
       await t.tap(find.byKey(const ValueKey<String>('chat_header_overflow')));
       await pumpFrames(t, 4);
       expect(find.text(l10n.t(L10nKey.studioTitle)), findsOneWidget);
-      expect(find.text('2'), findsOneWidget);
+      expect(find.text('2'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Stopping the only active helper hides ChatInlineHelperStrip while keeping SubagentLiveDrawer open and interactive',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'Stop', updatedAtMs: 2000);
+      var currentRuns = [_subRun(id: 'sub-stop', threadId: thread.id)];
+      gw.on<List<EngineAgentRun>>('listAgentRuns', (c) {
+        final onlyActive = c.named['onlyActive'] == true;
+        return onlyActive
+            ? currentRuns.where((r) => r.isActive).toList()
+            : currentRuns;
+      });
+      gw.on<EngineSubagentControlResult>('controlSubagent', (c) {
+        final req = c.arg(0)! as EngineSubagentControlRequest;
+        if (req.action == 'stop') {
+          currentRuns = [
+            _subRun(id: 'sub-stop', threadId: thread.id, status: 'stopped'),
+          ];
+          return const EngineSubagentControlResult(
+            subRunId: 'sub-stop',
+            action: 'stop',
+            status: 'stopped',
+            ok: true,
+            message: 'stopped_by_user',
+          );
+        }
+        return EngineSubagentControlResult(
+          subRunId: 'sub-stop',
+          action: req.action,
+          status: 'running',
+          ok: true,
+          message: 'continued',
+        );
+      });
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Untitled');
+      await ctrl.bootstrap('memory');
+      addTearDown(ctrl.dispose);
+      await ctrl.ensureAgentRunsLoaded();
+
+      final l10n = await pumpThemed(
+        t,
+        ListenableBuilder(
+          listenable: ctrl,
+          builder: (_, _) => ChatInlineHelperStrip(controller: ctrl),
+        ),
+        size: const Size(800, 700),
+      );
+      await pumpFrames(t, 4);
+
+      expect(
+        find.byKey(const ValueKey('chat_inline_helper_strip')),
+        findsOneWidget,
+      );
+      await t.tap(find.text(l10n.t(L10nKey.subagentActionInspect)));
+      await t.pumpAndSettle();
+      expect(find.byType(SubagentLiveDrawer), findsOneWidget);
+
+      await t.tap(
+        find.descendant(
+          of: find.byType(SubagentLiveDrawer),
+          matching: find.text(l10n.t(L10nKey.subagentActionStop)),
+        ),
+      );
+      await pumpFrames(t, 6);
+
+      expect(
+        find.byKey(const ValueKey('chat_inline_helper_strip')),
+        findsNothing,
+      );
+      expect(find.byType(SubagentLiveDrawer), findsOneWidget);
+      expect(find.text(l10n.t(L10nKey.subagentActionContinue)), findsOneWidget);
+      expect(find.text(l10n.t(L10nKey.subagentActionRedirect)), findsOneWidget);
+
+      await t.enterText(find.byType(EditableText), 'Check edge cases');
+      await t.tap(find.text(l10n.t(L10nKey.subagentActionRedirect)));
+      await pumpFrames(t, 4);
+      final reqs = gw
+          .callsTo('controlSubagent')
+          .map((c) => c.arg(0)! as EngineSubagentControlRequest)
+          .toList();
+      expect(reqs.length, 2);
+      expect(reqs[0].action, 'stop');
+      expect(reqs[1].action, 'continue');
+      expect(reqs[1].message, 'Check edge cases');
     },
   );
 }

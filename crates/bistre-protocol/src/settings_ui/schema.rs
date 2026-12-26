@@ -17,6 +17,16 @@ pub const SETTINGS_PROJECTION_SCHEMA_VERSION: u32 = 1;
 /// Canonical `kv_meta` key storing persisted UI display preferences.
 pub const KV_UI_PREFS_KEY: &str = "settings.ui_prefs";
 
+/// Canonical accent preset choices `(id, label_key)` shared by projection and mutation validation.
+pub const ACCENT_PRESET_CHOICES: &[(&str, &str)] = &[
+    ("brass", "settings.appearance.accent_brass"),
+    ("wax", "settings.appearance.accent_wax"),
+    ("pine", "settings.appearance.accent_pine"),
+    ("cobalt", "settings.appearance.accent_cobalt"),
+    ("plum", "settings.appearance.accent_plum"),
+    ("custom", "settings.appearance.custom_accent_hex"),
+];
+
 /// Stable identifier for every schema-projected user setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

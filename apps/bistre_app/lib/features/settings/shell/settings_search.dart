@@ -170,6 +170,13 @@ final List<SettingsSearchEntry> _kUiOnlyEntries = List.unmodifiable([
   _ui(
     _dm,
     'default_models',
+    'providers.disabled_thinking_levels',
+    L10nKey.settingsDefaultModelsThinkingLevelsHeading,
+    desc: L10nKey.settingsDefaultModelsThinkingLevelsHint,
+  ),
+  _ui(
+    _dm,
+    'default_models',
     'providers.title_prompt',
     L10nKey.settingsDefaultModelsTitlePrompt,
   ),

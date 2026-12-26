@@ -8,9 +8,9 @@ use super::project_safety::{
     trust_budget_section, trust_preset_section, trust_prices_section, trust_privacy_section,
 };
 use super::schema::{
-    ChoicePresentation, ControlChoice, ControlSpec, SETTINGS_PROJECTION_SCHEMA_VERSION, SettingId,
-    SettingPlatform, SettingRow, SettingSection, SettingTabId, SettingsProjection, UiPrefsRecord,
-    normalize_theme_id,
+    ACCENT_PRESET_CHOICES, ChoicePresentation, ControlChoice, ControlSpec,
+    SETTINGS_PROJECTION_SCHEMA_VERSION, SettingId, SettingPlatform, SettingRow, SettingSection,
+    SettingTabId, SettingsProjection, UiPrefsRecord, normalize_theme_id,
 };
 use crate::AppSettings;
 
@@ -432,14 +432,10 @@ fn appearance_theme_section(s: &AppSettings) -> SettingSection {
                 },
                 ControlSpec::SegmentedChoice {
                     value: s.accent_preset.clone(),
-                    choices: vec![
-                        choice("brass", "settings.appearance.accent_brass", None),
-                        choice("wax", "settings.appearance.accent_wax", None),
-                        choice("pine", "settings.appearance.accent_pine", None),
-                        choice("cobalt", "settings.appearance.accent_cobalt", None),
-                        choice("plum", "settings.appearance.accent_plum", None),
-                        choice("custom", "settings.appearance.custom_accent_hex", None),
-                    ],
+                    choices: ACCENT_PRESET_CHOICES
+                        .iter()
+                        .map(|(value, label_key)| choice(value, label_key, None))
+                        .collect(),
                     presentation: ChoicePresentation::Dropdown,
                 },
             ),

@@ -45,17 +45,6 @@ List<EngineAgentRun> inlineStripSubagents(FolioController ctrl) => [
       if (r.threadId == tid && isInlineStripSubagent(ctrl, r)) r,
 ];
 
-/// Active/attention subagent badge summary for the Studio header button and overflow menu.
-({int count, bool attention}) subagentStudioBadgeSummary(FolioController ctrl) {
-  var count = 0, attention = false;
-  for (final r in ctrl.agentRuns) {
-    if (!isInlineStripSubagent(ctrl, r)) continue;
-    count++;
-    attention = attention || _needsAttention(ctrl, r);
-  }
-  return (count: count, attention: attention);
-}
-
 /// Whether [s] names a subagent delegation or control tool.
 bool isSubagentToolRef(String s) =>
     s.contains('agent_delegate') || s.contains('subagent_control');
@@ -131,22 +120,6 @@ EngineAgentRun? resolveSubagentRunForWakeup(
       pick((r) => _textMentionsRun(node.content, r));
 }
 
-/// Tree node representing one subagent run and any nested child subagents.
-class SubagentTreeNode {
-  const SubagentTreeNode({
-    required this.run,
-    required this.depth,
-    this.children = const [],
-  });
-
-  final EngineAgentRun run;
-  final int depth;
-  final List<SubagentTreeNode> children;
-
-  String get effectiveSubRunId =>
-      (run.subRunId?.isNotEmpty ?? false) ? run.subRunId! : run.id;
-}
-
 /// Metadata displayed in the 3-Way Diff & Conflict Preview Sheet.
 class SubagentConflictDetails {
   const SubagentConflictDetails({
@@ -162,39 +135,6 @@ class SubagentConflictDetails {
   final List<String> filesChanged;
   final String? worktreePath;
   final bool isReviewPending;
-}
-
-/// Builds a forest of subagent runs keyed by `parentRunId`, preserving chronological order.
-List<SubagentTreeNode> buildSubagentTree(List<EngineAgentRun> subagents) {
-  final sorted = List.of(subagents)
-    ..sort((a, b) => a.createdAtMs.compareTo(b.createdAtMs));
-  final byId = {for (final r in sorted) r.id: r};
-  final children = <String, List<EngineAgentRun>>{};
-  final roots = <EngineAgentRun>[];
-  for (final r in sorted) {
-    final p = r.parentRunId;
-    (p != null && byId.containsKey(p)
-            ? children.putIfAbsent(p, () => [])
-            : roots)
-        .add(r);
-  }
-  final seen = <String>{};
-  SubagentTreeNode visit(EngineAgentRun r, int d) {
-    seen.add(r.id);
-    return SubagentTreeNode(
-      run: r,
-      depth: d,
-      children: [
-        for (final k in children[r.id] ?? const <EngineAgentRun>[])
-          if (!seen.contains(k.id)) visit(k, d + 1),
-      ],
-    );
-  }
-
-  return [
-    for (final r in roots)
-      if (!seen.contains(r.id)) visit(r, 0),
-  ];
 }
 
 /// Maps a subagent's mode / isolation fields to its plain-word profile label.

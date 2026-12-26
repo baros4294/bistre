@@ -37,6 +37,14 @@ void main() {
 
         expect(find.byType(TurnRewindOverlay), findsOneWidget);
         expect(
+          find.descendant(
+            of: find.byType(TurnRewindOverlay),
+            matching: iconButtonByLabel(s.t(L10nKey.shellClose)),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Close settings'), findsNothing);
+        expect(
           find.byType(ToolDiffViewer, skipOffstage: false),
           findsNWidgets(2),
         );
@@ -126,6 +134,14 @@ void main() {
         expect(gw.callsTo('executeRewind'), isEmpty);
         expect(find.byType(TurnRewindOverlay), findsOneWidget);
         expect(find.text(s.t(L10nKey.rewindCheckpointTitle)), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(TurnRewindOverlay),
+            matching: _btn(s.t(L10nKey.shellClose)),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Close settings'), findsNothing);
         await t.tap(
           find.byKey(const ValueKey<String>('rewind_confirm_code_only')),
         );

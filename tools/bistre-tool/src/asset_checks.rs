@@ -181,7 +181,7 @@ fn check_icon_vec_hygiene(repo_root: &Path, findings: &mut Vec<Finding>) {
                     1,
                     "flutter-icon-asset",
                     format!("Orphaned `.vec` icon asset `{rel}` has no live code reference."),
-                    "Delete the unused `.vec` file or reference it from `apps/bistre_app/lib/`.",
+                    "Delete the unused `.vec` file to remove complexity, or reference it from `apps/bistre_app/lib/` (see `AGENTS.md` invariant 3).",
                 ));
             }
         }
@@ -217,7 +217,7 @@ fn check_unused_ui_icons(repo_root: &Path, icons: &[UiIconDecl], findings: &mut 
                 "BistreUiIcon.{} (`assets/icons/ui/{}.vec`) is not referenced in production Dart or Rust settings_ui code.",
                 icon.variant, icon.stem
             ),
-            "Delete the unused enum variant and its `.vec` asset, or wire it into `apps/bistre_app/lib/`.",
+            "Delete the unused enum variant and its `.vec` asset to remove complexity, or wire it into `apps/bistre_app/lib/` (see `AGENTS.md` invariant 3).",
         ));
     }
 }
@@ -386,7 +386,7 @@ fn check_icon_subdir(
                     1,
                     "flutter-icon-asset",
                     format!("Orphaned `.vec` icon asset `{rel}` is not referenced in `bistre_icons.dart`."),
-                    "Delete the unused `.vec` file or register its stem in `bistre_icons.dart`.",
+                    "Delete the unused `.vec` file to remove complexity, or register its stem in `bistre_icons.dart` (see `AGENTS.md` invariant 3).",
                 ));
             }
         }
