@@ -18,7 +18,7 @@ The Cargo workspace (Rust edition 2024, MSRV 1.100, version `2.8.0`) contains se
 ## Runtime Topology
 
 1. **Desktop (Linux, Windows)**: `bistre_app` loads `bistre-ffi` (default features) and talks to `bistre-daemon` through `bistre-ipc-client`, sharing one daemon process, one SQLite writer, and one event bus (`engine_events_log`). `bistre-tool ffi-isolation` enforces that default `bistre-ffi` does not pull `bistre-core` or `bistre-storage` into desktop UI builds.
-2. **Android**: `bistre_app` compiles `bistre-ffi` with `--features in-process-engine`. The Kotlin `MainActivity` and run-scoped foreground service supply Android Keystore vault keys, wake locks, share intents, and host actions over platform method channels.
+2. **Android**: `bistre_app` compiles `bistre-ffi` with `--features in-process-engine`. `BistreApplication` kicks off `FlutterLoader.startInitialization` before `MainActivity` creation, `AndroidManifest.xml` selects Skia OpenGL ES (`EnableImpeller=false`) to avoid Impeller Vulkan/SwiftShader pipeline JIT overhead on cold start, `baseline-prof.txt`/`startup-prof.txt` pack cold-start embedding classes into primary DEX for ART `speed-profile` AOT compilation, and `MainActivity` plus the run-scoped foreground service supply Android Keystore vault keys, wake locks, share intents, and host actions over platform method channels.
 
 ## Storage and Schema v1
 
