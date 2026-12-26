@@ -566,7 +566,8 @@ class SettingsController {
 
   // --- Sidebar, Modals, Workbench & Navigation ---
 
-  Listenable get sidebarList => _folio.stores.sidebarList;
+  Listenable get sidebarList =>
+      _folio.stores.sidebarList(_prefs.sidebarTab == SidebarTab.assistant);
 
   void _setBoolFlag(bool current, void Function() update) {
     if (!current) return;
