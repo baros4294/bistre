@@ -18,7 +18,7 @@ pub use bistre_protocol::{
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 
 use crate::durability::{err_detail, map_sqlite_err, not_found};
-use crate::thread_repo::{THREAD_SELECT, map_node_row};
+use crate::thread_repo::map_node_row;
 use crate::{MAX_BRANCH_DEPTH, StorageHandle, map_thread_row};
 
 const MAX_PINNED_NODES: usize = 512;
@@ -200,14 +200,17 @@ impl StorageHandle {
     }
 }
 
+pub(crate) const LIST_THREADS_ALL_SQL: &str = "SELECT id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms FROM threads ORDER BY is_pinned DESC, updated_at_ms DESC";
+pub(crate) const LIST_THREADS_BY_WORKSPACE_SQL: &str = "SELECT id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms FROM threads WHERE workspace_id = ?1 ORDER BY is_pinned DESC, updated_at_ms DESC";
+
 pub(crate) fn list_threads_on(
     conn: &Connection,
     workspace_id: Option<&str>,
 ) -> BistreResult<Vec<ThreadSummary>> {
-    let sql = format!(
-        "{THREAD_SELECT} WHERE (?1 IS NULL OR workspace_id = ?1) ORDER BY is_pinned DESC, updated_at_ms DESC"
-    );
-    crate::query_all(conn, &sql, [workspace_id], map_thread_row)
+    match workspace_id {
+        Some(ws) => crate::query_all(conn, LIST_THREADS_BY_WORKSPACE_SQL, [ws], map_thread_row),
+        None => crate::query_all(conn, LIST_THREADS_ALL_SQL, [], map_thread_row),
+    }
 }
 
 pub(crate) fn list_nodes_window_on(

@@ -2114,6 +2114,105 @@ fn perf_headless_linux_env_isolates_llvmpipe_without_affecting_gpu_hosts() -> Re
 }
 
 #[test]
+fn perf_parses_and_logs_linux_smaps_rollup_breakdown_when_rss_exceeds_budget() {
+    use crate::perf::{
+        LinuxRssBreakdown, MetricStatus, PerfReport, ProcessMemory, collect_release_diagnostics,
+        evaluate_release_metrics, format_linux_rss_breakdown, format_perf_report,
+        parse_linux_proc_memory,
+    };
+    use crate::size_check::TargetPlatform;
+
+    let status = "VmRSS:\t  175104 kB\nRssAnon:\t   86016 kB\nRssFile:\t   85504 kB\nRssShmem:\t    3584 kB\n";
+    let smaps_rollup = "\
+Rss:              175104 kB
+Pss:              122880 kB
+Private_Clean:      4096 kB
+Private_Dirty:     81920 kB
+";
+    let mem = parse_linux_proc_memory(status, Some(smaps_rollup));
+    assert!(mem.is_some());
+    let Some(parsed_mem) = mem else {
+        return;
+    };
+    let breakdown = LinuxRssBreakdown::from_process_memory(parsed_mem);
+    assert!(breakdown.is_some());
+    let Some(b) = breakdown else {
+        return;
+    };
+    assert_eq!(b.rss_anon_bytes, Some(86_016 * 1024));
+    assert_eq!(b.rss_file_bytes, Some(85_504 * 1024));
+    assert_eq!(b.rss_shmem_bytes, Some(3_584 * 1024));
+    assert_eq!(b.pss_bytes, Some(122_880 * 1024));
+
+    let formatted = format_linux_rss_breakdown(&b);
+    assert!(formatted.contains("RssAnon=84MiB"));
+    assert!(formatted.contains("RssFile=83MiB"));
+    assert!(formatted.contains("RssShmem=3MiB"));
+    assert!(formatted.contains("Pss=120MiB"));
+
+    assert!(LinuxRssBreakdown::from_process_memory(ProcessMemory::default()).is_none());
+
+    let daemon_mem = ProcessMemory {
+        working_set_bytes: 12 * 1024 * 1024,
+        private_bytes: Some(4 * 1024 * 1024),
+        thread_count: Some(4),
+        ..ProcessMemory::default()
+    };
+    let ok_app = ProcessMemory {
+        working_set_bytes: 76 * 1024 * 1024,
+        private_bytes: Some(41 * 1024 * 1024),
+        thread_count: Some(12),
+        ..ProcessMemory::default()
+    };
+    let ok_metrics = evaluate_release_metrics(
+        TargetPlatform::Linux,
+        &[2],
+        &[150],
+        Some(ok_app),
+        Some(daemon_mem),
+    );
+    assert!(ok_metrics.is_ok());
+    if let Ok(metrics) = ok_metrics {
+        assert_eq!(
+            collect_release_diagnostics(&metrics, Some(b)),
+            Vec::<String>::new()
+        );
+    }
+
+    let over_app = ProcessMemory {
+        working_set_bytes: 210 * 1024 * 1024,
+        private_bytes: Some(171 * 1024 * 1024),
+        thread_count: Some(18),
+        ..ProcessMemory::default()
+    };
+    let over_metrics = evaluate_release_metrics(
+        TargetPlatform::Linux,
+        &[2],
+        &[150],
+        Some(over_app),
+        Some(daemon_mem),
+    );
+    assert!(over_metrics.is_ok());
+    if let Ok(metrics) = over_metrics {
+        let diagnostics = collect_release_diagnostics(&metrics, Some(b));
+        assert_eq!(diagnostics.len(), 1);
+        let failures = metrics
+            .iter()
+            .filter(|m| m.status == MetricStatus::Fail)
+            .count();
+        let report = PerfReport {
+            platform: TargetPlatform::Linux,
+            metrics,
+            failures,
+            diagnostics,
+        };
+        let rendered = format_perf_report(&report);
+        assert!(rendered.contains("DIAG desktop_idle_rss_mib smaps_rollup breakdown:"));
+        assert!(rendered.contains("RssAnon=84MiB RssFile=83MiB RssShmem=3MiB Pss=120MiB"));
+    }
+}
+
+#[test]
 fn text_checks_bans_vague_approximation_phrasing_and_em_dashes_in_docs() {
     let spaced = ["good", " ", "enough"].concat();
     let hyphenated = ["Good", "-", "Enough"].concat();
@@ -2495,6 +2594,92 @@ fn perf_matches_windows_daemon_cim_json() {
         parse_windows_daemon_cim_json("", &[r"C:\Users\runneradmin\Temp\run0\data"]),
         None
     );
+}
+
+#[test]
+fn perf_windows_cim_prefers_resident_private_working_set_over_commit() -> Result<(), String> {
+    use crate::perf::{
+        MetricStatus, ProcessMemory, evaluate_release_metrics, parse_windows_cim_memory_json,
+        parse_windows_daemon_cim_json,
+    };
+    use crate::size_check::TargetPlatform;
+
+    // Headless windows-2025 after post-boot working-set trim: 2 MiB resident WS,
+    // 1 MiB resident private WS, 161 MiB virtual commit charge (PrivatePageCount).
+    let trimmed_app_json = r#"{
+        "WorkingSetSize": 2097152,
+        "WorkingSetPrivate": 1048576,
+        "PrivatePageCount": 168820736,
+        "PageFileUsage": 164864,
+        "ThreadCount": 14
+    }"#;
+    let app_mem = parse_windows_cim_memory_json(trimmed_app_json)
+        .ok_or_else(|| "expected Windows app memory parse".to_owned())?;
+    assert_eq!(
+        app_mem,
+        ProcessMemory {
+            working_set_bytes: 2 * 1024 * 1024,
+            private_bytes: Some(1024 * 1024),
+            thread_count: Some(14),
+            ..ProcessMemory::default()
+        }
+    );
+
+    let daemon_json = r#"{
+        "ProcessId": 4004,
+        "CommandLine": "C:\\bistre\\bistre-daemon.exe --active-scoped --data-dir C:\\Temp\\run0\\data",
+        "WorkingSetSize": 12582912,
+        "WorkingSetPrivate": 6291456,
+        "PrivatePageCount": 25165824,
+        "ThreadCount": 5
+    }"#;
+    let daemon_mem = parse_windows_daemon_cim_json(daemon_json, &[r"C:\Temp\run0\data"])
+        .ok_or_else(|| "expected Windows daemon memory parse".to_owned())?;
+    assert_eq!(daemon_mem.private_bytes, Some(6 * 1024 * 1024));
+
+    let ok_metrics = evaluate_release_metrics(
+        TargetPlatform::Windows,
+        &[80],
+        &[90],
+        Some(app_mem),
+        Some(daemon_mem),
+    )?;
+    assert!(ok_metrics.iter().all(|m| m.status == MetricStatus::Ok));
+
+    // When WorkingSetPrivate is null, fallback still reads PrivatePageCount.
+    let null_ws_priv = r#"{
+        "WorkingSetSize": 41943040,
+        "WorkingSetPrivate": null,
+        "PrivatePageCount": 31457280,
+        "ThreadCount": 10
+    }"#;
+    let fallback_mem = parse_windows_cim_memory_json(null_ws_priv)
+        .ok_or_else(|| "expected fallback parse".to_owned())?;
+    assert_eq!(fallback_mem.private_bytes, Some(30 * 1024 * 1024));
+
+    // Resident private working set over 120 MiB hard-fail still fails.
+    let bloated_json = r#"{
+        "WorkingSet": 146800640,
+        "WorkingSetPrivate": 136314880,
+        "PrivatePageCount": 168820736,
+        "ThreadCount": 18
+    }"#;
+    let bloated_mem = parse_windows_cim_memory_json(bloated_json)
+        .ok_or_else(|| "expected bloated parse".to_owned())?;
+    let fail_metrics = evaluate_release_metrics(
+        TargetPlatform::Windows,
+        &[80],
+        &[90],
+        Some(bloated_mem),
+        Some(daemon_mem),
+    )?;
+    let priv_metric = fail_metrics
+        .iter()
+        .find(|m| m.name == "desktop_idle_private_mib")
+        .ok_or_else(|| "missing desktop_idle_private_mib".to_owned())?;
+    assert_eq!(priv_metric.value, 130);
+    assert_eq!(priv_metric.status, MetricStatus::Fail);
+    Ok(())
 }
 
 #[test]

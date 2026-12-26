@@ -661,12 +661,12 @@ jobs:
             "$@" >"${par_dir}/${id}.log" 2>&1 || rc=$?
             t1="$(date +%s)"
             dur=$((t1 - t0))
-            printf '%s\n' "$rc" > "${par_dir}/${id}.rc"
             if [ "$rc" -eq 0 ]; then
               printf '%s\tpass\t%s\t%s\tok\n' "$name" "$dur" "$repro" > "${par_dir}/${id}.tsv"
             else
               printf '%s\tfail\t%s\t%s\texit %s\n' "$name" "$dur" "$repro" "$rc" > "${par_dir}/${id}.tsv"
             fi
+            printf '%s\n' "$rc" > "${par_dir}/${id}.rc"
             return "$rc"
           }
 
@@ -700,13 +700,20 @@ jobs:
 
           clippy_pkg_args=(--workspace)
           run_ffi_inproc="true"
+          heavy_check_pkgs=(-p bistre-core -p bistre-storage)
+          heavy_check_feats=("bistre-core/heavy-tests" "bistre-storage/heavy-tests")
           if [ "${#impacted_list[@]}" -gt 0 ]; then
             clippy_pkg_args=()
             run_ffi_inproc="false"
+            heavy_check_pkgs=()
+            heavy_check_feats=()
             for crate in "${impacted_list[@]}"; do
               clippy_pkg_args+=(-p "$crate")
               if [ "$crate" = "bistre-ffi" ]; then
                 run_ffi_inproc="true"
+              elif [ "$crate" = "bistre-core" ] || [ "$crate" = "bistre-storage" ]; then
+                heavy_check_pkgs+=(-p "$crate")
+                heavy_check_feats+=("${crate}/heavy-tests")
               fi
             done
           fi
@@ -756,6 +763,23 @@ jobs:
             if [ "$rc_clippy" -ne 0 ]; then
               exit "$rc_clippy"
             fi
+            # rust-lint owns PR compile verification for heavy-tests via .rmeta metadata checks
+            # after Clippy finishes so Cargo reuses .rmeta artifacts without target/ lock contention.
+            if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+              if [ "${#heavy_check_pkgs[@]}" -gt 0 ]; then
+                heavy_check_joined="$(IFS=,; printf '%s' "${heavy_check_feats[*]}")"
+                heavy_check_repro="cargo check --locked --tests ${heavy_check_pkgs[*]} --features ${heavy_check_joined}"
+                run_par_gate "heavy_tests_check" "Heavy Tests Check" "$heavy_check_repro" \
+                  cargo check --locked --tests "${heavy_check_pkgs[@]}" --features "$heavy_check_joined" || rc_clippy=$?
+              else
+                printf 'Heavy Tests Check\tskip\t0\tcargo check --locked --tests -p bistre-core -p bistre-storage --features bistre-core/heavy-tests,bistre-storage/heavy-tests\tnot impacted\n' > "${par_dir}/heavy_tests_check.tsv"
+              fi
+            else
+              printf 'Heavy Tests Check\tskip\t0\tcargo check --locked --tests -p bistre-core -p bistre-storage --features bistre-core/heavy-tests,bistre-storage/heavy-tests\tLinux only\n' > "${par_dir}/heavy_tests_check.tsv"
+            fi
+            if [ "$rc_clippy" -ne 0 ]; then
+              exit "$rc_clippy"
+            fi
             if [ "${RUN_WINDOWS_CROSS_CHECK:-false}" = "true" ]; then
               run_par_gate "clippy_win_ws" "Clippy (Windows Cross-Check)" "cargo clippy --locked --target x86_64-pc-windows-gnu --workspace --all-targets -- -D warnings" \
                 cargo clippy --locked --target x86_64-pc-windows-gnu "${clippy_pkg_args[@]}" --all-targets -- -D warnings || rc_clippy=$?
@@ -783,6 +807,8 @@ jobs:
             local gate_rc="$rc"
             if [ -f "${par_dir}/${id}.rc" ]; then
               gate_rc="$(cat "${par_dir}/${id}.rc")"
+            elif [ -f "${par_dir}/${id}.tsv" ]; then
+              gate_rc=0
             fi
             if [ -f "${par_dir}/${id}.log" ]; then
               echo "::group::${title}"
@@ -804,6 +830,7 @@ jobs:
           emit_par "rust_fmt" "Check Rust formatting (rustfmt)" "$rc_fmt"
           emit_par "clippy_ws" "Clippy workspace warnings" "$rc_clippy"
           emit_par "clippy_ffi" "Clippy bistre-ffi (in-process-engine)" "$rc_clippy"
+          emit_par "heavy_tests_check" "Check heavy-tests compilation (cargo check --tests)" "$rc_clippy"
           emit_par "clippy_win_ws" "Clippy Windows cross-check (x86_64-pc-windows-gnu)" "$rc_clippy"
           emit_par "clippy_win_ffi" "Clippy Windows cross-check bistre-ffi (in-process-engine)" "$rc_clippy"
           emit_par "cargo_deny" "Supply-chain audit (cargo deny)" "$rc_deny"
@@ -973,8 +1000,6 @@ jobs:
           doctest_args=(--workspace)
           run_doctests="true"
           heavy_feature_args=()
-          heavy_guard_pkgs=()
-          heavy_guard_feats=()
           need_daemon_before_nextest="false"
 
           if [ "${#impacted_list[@]}" -gt 0 ]; then
@@ -993,13 +1018,8 @@ jobs:
               elif [ "$crate" = "bistre-ffi" ]; then
                 has_ffi="true"
               fi
-              if [ "$crate" = "bistre-core" ] || [ "$crate" = "bistre-storage" ]; then
-                if [ "$nextest_profile" = "ci" ]; then
-                  heavy_feats+=("${crate}?/heavy-tests")
-                else
-                  heavy_guard_pkgs+=(-p "$crate")
-                  heavy_guard_feats+=("${crate}/heavy-tests")
-                fi
+              if [ "$nextest_profile" = "ci" ] && { [ "$crate" = "bistre-core" ] || [ "$crate" = "bistre-storage" ]; }; then
+                heavy_feats+=("${crate}?/heavy-tests")
               fi
             done
             if [ "${#doctest_args[@]}" -eq 0 ]; then
@@ -1014,9 +1034,6 @@ jobs:
             fi
           elif [ "$nextest_profile" = "ci" ]; then
             heavy_feature_args=(--features "bistre-core?/heavy-tests,bistre-storage?/heavy-tests")
-          else
-            heavy_guard_pkgs=(-p bistre-core -p bistre-storage)
-            heavy_guard_feats=("bistre-core/heavy-tests" "bistre-storage/heavy-tests")
           fi
 
           partition_args=()
@@ -1034,14 +1051,9 @@ jobs:
 
           run_nextest "$nextest_label" "just test-rust" "junit-workspace.xml" "${partition_args[@]}" "${heavy_feature_args[@]}" "${nextest_args[@]}"
 
-          # Compile-check heavy-tests targets on PR/fast Linux runs so feature-gated tests never rot silently.
-          if [ "$nextest_profile" != "ci" ] && [ "$RUNNER_OS_NAME" = "Linux" ] && [ "${SHARD_INDEX:-1}" -eq 1 ] && [ "${#heavy_guard_pkgs[@]}" -gt 0 ]; then
-            IFS=, heavy_guard_joined="${heavy_guard_feats[*]}"
-            run_gate "Compile Heavy Tests" \
-              "cargo test --locked --no-run -p bistre-core -p bistre-storage --features bistre-core/heavy-tests,bistre-storage/heavy-tests" \
-              "Compile-check heavy-tests integration targets" \
-              cargo test --locked --no-run "${heavy_guard_pkgs[@]}" --features "$heavy_guard_joined"
-          fi
+          # PR/fast Linux compile verification for heavy-tests runs in rust-lint via .rmeta metadata checks
+          # (`cargo check --tests`); merge_group, schedule, and main workflow_dispatch run heavy-tests here
+          # via nextest_profile="ci".
 
           # Run doctests on main/nightly/merge_group/main-dispatch only, on the final Linux shard
           # where .rlib artifacts are already compiled (never inside rust-lint's .rmeta-only cache).
@@ -2225,18 +2237,38 @@ jobs:
             set -euo pipefail
             bash ../../.github/scripts/build-android-ffi.sh x86_64
             bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-x64 --split-debug-info=build/debug-info-x64
-            cp -f build/app/outputs/flutter-apk/app-release.apk "${ci_dir}/app-x86_64-release.apk"
-
-            mkdir -p build
-            cb_entry="build/coloredbox_main.dart"
+            # Build bare ColoredBox x86_64 release APK for same-runner SwiftShader floor calibration.
+            floor_dir="${ci_dir}/coloredbox-floor"
+            rm -rf "$floor_dir"
+            flutter create --no-pub --platforms=android --org dev.bistre --project-name coloredbox_floor "$floor_dir"
+            printf '%s\n' \
+              'name: coloredbox_floor' \
+              'description: Bare ColoredBox floor probe for Android emulator perf calibration.' \
+              'publish_to: none' \
+              'version: 1.0.0+1' \
+              'environment:' \
+              '  sdk: ">=3.0.0 <4.0.0"' \
+              'dependencies:' \
+              '  flutter:' \
+              '    sdk: flutter' \
+              > "${floor_dir}/pubspec.yaml"
             printf '%s\n' \
               "import 'package:flutter/widgets.dart';" \
-              "" \
-              "void main() {" \
-              "  runApp(const ColoredBox(color: Color(0xFF000000)));" \
-              "}" > "$cb_entry"
-            bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-x64 --split-debug-info=build/debug-info-x64-coloredbox -t "$cb_entry"
-            cp -f build/app/outputs/flutter-apk/app-release.apk "${ci_dir}/coloredbox-x86_64-release.apk"
+              '' \
+              'void main() => runApp(const ColoredBox(color: Color(0xFFFAF6EE)));' \
+              > "${floor_dir}/lib/main.dart"
+            cp -f android/gradle/wrapper/gradle-wrapper.properties "${floor_dir}/android/gradle/wrapper/gradle-wrapper.properties"
+            sed -i \
+              -e "s/compileSdk = flutter.compileSdkVersion/compileSdk = ${ANDROID_COMPILE_SDK}/" \
+              -e "s/ndkVersion = flutter.ndkVersion/ndkVersion = \"${ANDROID_NDK_VERSION}\"/" \
+              -e "s/minSdk = flutter.minSdkVersion/minSdk = 29/" \
+              -e "s/targetSdk = flutter.targetSdkVersion/targetSdk = ${ANDROID_COMPILE_SDK}/" \
+              "${floor_dir}/android/app/build.gradle.kts"
+            (
+              cd "$floor_dir"
+              flutter pub get --offline || bash "${GITHUB_WORKSPACE}/.github/scripts/with-download-retry.sh" flutter pub get
+              bash "${GITHUB_WORKSPACE}/.github/scripts/with-download-retry.sh" flutter build apk --release --target-platform android-x64
+            )
           ) >"$apk_log" 2>&1 &
           pid_apk=$!
 
@@ -2253,6 +2285,8 @@ jobs:
           t1="$(date +%s)"
           dur=$((t1 - t0))
           if [ "$rc_apk" -eq 0 ] && [ "$rc_emu_prep" -eq 0 ]; then
+            cp -f build/app/outputs/flutter-apk/app-release.apk "${ci_dir}/app-x86_64-release.apk"
+            cp -f "${ci_dir}/coloredbox-floor/build/app/outputs/flutter-apk/app-release.apk" "${ci_dir}/coloredbox-floor-x86_64-release.apk"
             printf 'Build x86_64 Emulator APK\tpass\t%s\tcd apps/bistre_app && flutter build apk --release --target-platform android-x64\tok\n' "$dur" >> "$gates_tsv"
           elif [ "$rc_apk" -ne 0 ]; then
             printf 'Build x86_64 Emulator APK\tfail\t%s\tcd apps/bistre_app && flutter build apk --release --target-platform android-x64\texit %s\n' "$dur" "$rc_apk" >> "$gates_tsv"
@@ -2263,14 +2297,14 @@ jobs:
             tail -n 60 "$emu_prep_log" > "$fail_log"
             exit "$rc_emu_prep"
           fi
-      - name: Restore Android perf main_best baseline cache
+      - name: Restore Android perf main_best_delta baseline cache
         id: android-perf-baseline-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/bistre-ci/android-perf-baseline.json
-          key: android-perf-baseline-v1-${{ github.sha }}
+          key: android-perf-baseline-v2-${{ github.sha }}
           restore-keys: |
-            android-perf-baseline-v1-
+            android-perf-baseline-v2-
       - name: Measure Android cold start and TOTAL PSS on headless x86_64 emulator
         id: android-perf-measure
         shell: bash
@@ -2304,9 +2338,7 @@ jobs:
           set +e
           ANDROID_PERF_MODE="$perf_mode" \
           ANDROID_PERF_RUNS="5" \
-          ANDROID_COLD_START_HARD_FAIL_MS="1250" \
-          ANDROID_COLOREDBOX_BASELINE_APK="${ci_dir}/coloredbox-x86_64-release.apk" \
-          ANDROID_COLOREDBOX_DELTA_HARD_FAIL_MS="150" \
+          ANDROID_COLOREDBOX_FLOOR_APK="${ci_dir}/coloredbox-floor-x86_64-release.apk" \
           ANDROID_PERF_BASELINE_FILE="$baseline_json" \
           ANDROID_PERF_UPDATE_BASELINE_FILE="$update_baseline" \
           ANDROID_PERF_JSON_OUT="$perf_json" \
@@ -2329,12 +2361,12 @@ jobs:
             tail -n 60 "$perf_log" > "$fail_log"
             exit "$rc"
           fi
-      - name: Save Android perf main_best baseline cache on main
+      - name: Save Android perf main_best_delta baseline cache on main
         if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.android-perf-baseline-cache.outputs.cache-hit != 'true' && steps.android-perf-measure.outputs.baseline_updated == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/bistre-ci/android-perf-baseline.json
-          key: android-perf-baseline-v1-${{ github.sha }}
+          key: android-perf-baseline-v2-${{ github.sha }}
       - name: Upload Android emulator perf measurements
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

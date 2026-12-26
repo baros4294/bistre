@@ -20,7 +20,8 @@ abstract final class StoreMask {
   static const int run = session | feed | sidebarRun | composerSession;
   static const int threadSwitch = thread | run;
   static const int threadCtx = thread | contextUsage;
-  static const int provider = catalog | composerCatalog;
+  static const int catalogComposer = catalog | composerCatalog;
+  static const int provider = catalogComposer;
   static const int providerSync = provider | session | composerSession;
   static const int providerSettings = providerSync | prefs;
   static const int sessionComposer = session | composerSession;
@@ -90,7 +91,8 @@ final class ShellStoreBindings {
         catalog,
         session.settingsDiagnosticRevision,
       ]),
-      windowTitle = Listenable.merge([thread, prefs, prefs.panelRevision]);
+      windowTitle = Listenable.merge([thread, prefs, prefs.panelRevision]),
+      modelPicker = Listenable.merge([catalog, prefs]);
 
   final SessionStore _session;
   final UiPrefsStore _prefs;
@@ -99,7 +101,7 @@ final class ShellStoreBindings {
 
   final Listenable feed, feedUpdates, composer, header, sidebar;
   final Listenable sidebarFilter, sidebarAssistants, workspace, panes;
-  final Listenable modal, settings, windowTitle;
+  final Listenable modal, settings, windowTitle, modelPicker;
 
   Listenable sidebarList(bool assistantTab) =>
       assistantTab ? sidebarAssistants : sidebarFilter;

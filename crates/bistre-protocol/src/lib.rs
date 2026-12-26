@@ -108,6 +108,17 @@ mod search_filter;
 pub mod semver;
 mod settings;
 pub mod settings_ui;
+pub mod speculative_edit;
+pub use speculative_edit::{
+    CapturedSnapshot, DEFAULT_VERIFY_TIMEOUT_SECS, MAX_SPECULATIVE_OPERATIONS,
+    MAX_SPECULATIVE_VERIFICATION_CHECKS, MAX_VERIFICATION_OUTPUT_BYTES, MAX_VERIFY_TIMEOUT_SECS,
+    PreEditFileState, RollbackAction, RollbackPlan, RollbackReport, RollbackStep, RollbackTrigger,
+    SPECULATIVE_ABSENT_DIGEST, SpeculativeBatchMachine, SpeculativeEditOutcome,
+    SpeculativeEditPhase, SpeculativeEditRequest, SpeculativeFileOp, VerificationCheckResult,
+    VerificationCheckStatus, VerificationCommand, bound_verification_output,
+    classify_verification_outcome, format_rollback_confirmation, format_speculative_summary,
+    validate_speculative_request,
+};
 pub mod spend;
 pub mod stage_handoff;
 pub mod storage_dto;
@@ -143,7 +154,8 @@ pub use render_row::{
     RenderBranchFoldPayload, RenderBranchPager, RenderPlanApprovalPayload, RenderProjection,
     RenderProjectionInput, RenderProjectionRequest, RenderRow, RenderRowAction, RenderRowBadge,
     RenderRowKind, RenderRowRole, RenderRowStyle, RenderStepKind, RenderTimelineStep, RenderTone,
-    RenderTurnPayload, RenderTurnUsage, project_thread_render_rows,
+    RenderTurnPayload, RenderTurnUsage, UnfoldBranchRequest, UnfoldBranchResponse,
+    project_thread_render_rows,
 };
 pub use rewind::{
     RewindExecutionResult, RewindFileAction, RewindFilePreview, RewindMode, RewindPreview,

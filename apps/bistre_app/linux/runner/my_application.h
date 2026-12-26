@@ -10,6 +10,15 @@ G_DECLARE_FINAL_TYPE(MyApplication,
                      GtkApplication)
 
 /**
+ * my_application_configure_renderer:
+ *
+ * Configures Flutter/GTK rendering before GTK initializes. On Linux hosts
+ * without a hardware DRM render node (`/dev/dri/renderD*`), switches to
+ * Flutter's Skia software compositor and skips unused Mesa/LLVM EGL probing.
+ */
+void my_application_configure_renderer();
+
+/**
  * my_application_new:
  *
  * Creates a new Flutter-based application.

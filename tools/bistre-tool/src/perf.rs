@@ -108,6 +108,36 @@ pub struct PerfReport {
     pub platform: TargetPlatform,
     pub metrics: Vec<PerfMetric>,
     pub failures: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub diagnostics: Vec<String>,
+}
+
+/// Linux RSS breakdown from `/proc/<pid>/status` and `/proc/<pid>/smaps_rollup`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinuxRssBreakdown {
+    pub rss_anon_bytes: Option<u64>,
+    pub rss_file_bytes: Option<u64>,
+    pub rss_shmem_bytes: Option<u64>,
+    pub pss_bytes: Option<u64>,
+}
+
+impl LinuxRssBreakdown {
+    /// Extracts the Linux RSS/PSS breakdown from an already-parsed [`ProcessMemory`] snapshot.
+    pub const fn from_process_memory(mem: ProcessMemory) -> Option<Self> {
+        if mem.rss_anon_bytes.is_none()
+            && mem.rss_file_bytes.is_none()
+            && mem.rss_shmem_bytes.is_none()
+            && mem.pss_bytes.is_none()
+        {
+            return None;
+        }
+        Some(Self {
+            rss_anon_bytes: mem.rss_anon_bytes,
+            rss_file_bytes: mem.rss_file_bytes,
+            rss_shmem_bytes: mem.rss_shmem_bytes,
+            pss_bytes: mem.pss_bytes,
+        })
+    }
 }
 
 /// OS-level process memory snapshot.
@@ -324,15 +354,58 @@ pub fn parse_linux_proc_memory(
     Some(mem)
 }
 
+/// Formats a concise `smaps_rollup` diagnostic line for Linux desktop memory metrics.
+pub fn format_linux_rss_breakdown(breakdown: &LinuxRssBreakdown) -> String {
+    let mut parts = Vec::new();
+    if let Some(bytes) = breakdown.rss_anon_bytes {
+        parts.push(format!("RssAnon={}MiB", bytes / (1024 * 1024)));
+    }
+    if let Some(bytes) = breakdown.rss_file_bytes {
+        parts.push(format!("RssFile={}MiB", bytes / (1024 * 1024)));
+    }
+    if let Some(bytes) = breakdown.rss_shmem_bytes {
+        parts.push(format!("RssShmem={}MiB", bytes / (1024 * 1024)));
+    }
+    if let Some(bytes) = breakdown.pss_bytes {
+        parts.push(format!("Pss={}MiB", bytes / (1024 * 1024)));
+    }
+    format!(
+        "desktop_idle_rss_mib smaps_rollup breakdown: {}",
+        parts.join(" ")
+    )
+}
+
+/// Returns diagnostic lines when a gated desktop idle memory metric exceeds its budget.
+pub fn collect_release_diagnostics(
+    metrics: &[PerfMetric],
+    idle_app_rss_breakdown: Option<LinuxRssBreakdown>,
+) -> Vec<String> {
+    let memory_over_budget = metrics.iter().any(|m| {
+        matches!(
+            m.name.as_str(),
+            "desktop_idle_rss_mib" | "desktop_idle_private_mib"
+        ) && m.status != MetricStatus::Ok
+    });
+    if memory_over_budget && let Some(breakdown) = idle_app_rss_breakdown {
+        return vec![format_linux_rss_breakdown(&breakdown)];
+    }
+    Vec::new()
+}
+
 fn parse_windows_cim_memory_obj(
     obj: &serde_json::Map<String, serde_json::Value>,
 ) -> Option<ProcessMemory> {
     let ws = obj
         .get("WorkingSetSize")
+        .or_else(|| obj.get("WorkingSet"))
         .and_then(serde_json::Value::as_u64)?;
     let priv_bytes = obj
-        .get("PrivatePageCount")
+        .get("WorkingSetPrivate")
         .and_then(serde_json::Value::as_u64)
+        .or_else(|| {
+            obj.get("PrivatePageCount")
+                .and_then(serde_json::Value::as_u64)
+        })
         .or_else(|| {
             obj.get("PageFileUsage")
                 .and_then(serde_json::Value::as_u64)
@@ -725,9 +798,12 @@ fn ws_send_pong(stream: &mut TcpStream, payload: &[u8]) -> Result<(), String> {
 pub fn run_perf(repo_root: &Path, opts: &PerfOptions) -> Result<PerfReport, String> {
     let platform = TargetPlatform::current();
     let mut metrics = Vec::new();
+    let mut diagnostics = Vec::new();
 
     if matches!(opts.mode, PerfMode::All | PerfMode::Release) {
-        metrics.extend(run_release_perf(repo_root, platform, opts)?);
+        let (release_metrics, release_diagnostics) = run_release_perf(repo_root, platform, opts)?;
+        metrics.extend(release_metrics);
+        diagnostics.extend(release_diagnostics);
     }
     if matches!(opts.mode, PerfMode::All | PerfMode::Profile) {
         metrics.extend(run_profile_perf(repo_root, platform, opts)?);
@@ -742,6 +818,7 @@ pub fn run_perf(repo_root: &Path, opts: &PerfOptions) -> Result<PerfReport, Stri
         platform,
         metrics,
         failures,
+        diagnostics,
     })
 }
 
@@ -766,6 +843,9 @@ pub fn format_perf_report(report: &PerfReport) -> String {
             "  {tag} [{}] {:<32} {:>6}{}{}",
             m.mode, m.name, m.value, m.unit, budget_desc
         );
+    }
+    for diag in &report.diagnostics {
+        let _ = writeln!(out, "  DIAG {diag}");
     }
     if report.failures == 0 {
         let _ = writeln!(out, "perf: PASS");
@@ -1006,7 +1086,7 @@ fn run_release_perf(
     repo_root: &Path,
     platform: TargetPlatform,
     opts: &PerfOptions,
-) -> Result<Vec<PerfMetric>, String> {
+) -> Result<(Vec<PerfMetric>, Vec<String>), String> {
     let daemon_path = desktop_daemon_path(repo_root, platform);
     let app_path = desktop_release_app_path(repo_root, platform);
     if !path_is_file(&daemon_path) {
@@ -1062,13 +1142,16 @@ fn run_release_perf(
         }
     }
 
-    evaluate_release_metrics(
+    let metrics = evaluate_release_metrics(
         platform,
         &first_frames,
         &chat_readies,
         idle_app_mem,
         idle_daemon_mem,
-    )
+    )?;
+    let idle_app_rss_breakdown = idle_app_mem.and_then(LinuxRssBreakdown::from_process_memory);
+    let diagnostics = collect_release_diagnostics(&metrics, idle_app_rss_breakdown);
+    Ok((metrics, diagnostics))
 }
 
 fn run_profile_perf(
@@ -1353,6 +1436,22 @@ fn drain_lines(
     }
 }
 
+fn windows_pid_memory_ps_script(process_filter: &str, pid: u32) -> String {
+    format!(
+        "$p = Get-CimInstance Win32_Process -Filter \"{process_filter}\" | Select-Object -First 1; \
+         if ($p) {{ \
+           $perf = Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter \"IDProcess={pid}\" -ErrorAction SilentlyContinue | Select-Object -First 1; \
+           [pscustomobject]@{{ \
+             WorkingSetSize = if ($perf -and $null -ne $perf.WorkingSet) {{ $perf.WorkingSet }} else {{ $p.WorkingSetSize }}; \
+             WorkingSetPrivate = if ($perf) {{ $perf.WorkingSetPrivate }} else {{ $null }}; \
+             PrivatePageCount = $p.PrivatePageCount; \
+             PageFileUsage = $p.PageFileUsage; \
+             ThreadCount = $p.ThreadCount \
+           }} | ConvertTo-Json -Compress \
+         }}"
+    )
+}
+
 fn read_linux_proc_dir_memory(proc_dir: &Path) -> Option<ProcessMemory> {
     let status = read_string_opt(&proc_dir.join("status"))?;
     let smaps_rollup = read_string_opt(&proc_dir.join("smaps_rollup"));
@@ -1363,11 +1462,7 @@ fn capture_process_memory(pid: u32, platform: TargetPlatform) -> Option<ProcessM
     match platform {
         TargetPlatform::Linux => read_linux_proc_dir_memory(&PathBuf::from(format!("/proc/{pid}"))),
         TargetPlatform::Windows => {
-            let cmd = format!(
-                "Get-CimInstance Win32_Process -Filter \"ProcessId={pid}\" | \
-                 Select-Object -First 1 WorkingSetSize,PrivatePageCount,PageFileUsage,ThreadCount | \
-                 ConvertTo-Json -Compress"
-            );
+            let cmd = windows_pid_memory_ps_script(&format!("ProcessId={pid}"), pid);
             let out = run_powershell(&cmd)?;
             parse_windows_cim_memory_json(&out)
         }
@@ -1390,10 +1485,9 @@ fn capture_daemon_memory_by_pid(pid: u32, platform: TargetPlatform) -> Option<Pr
             read_linux_proc_dir_memory(&proc_dir)
         }
         TargetPlatform::Windows => {
-            let cmd = format!(
-                "Get-CimInstance Win32_Process -Filter \"ProcessId={pid} AND Name='bistre-daemon.exe'\" | \
-                 Select-Object -First 1 WorkingSetSize,PrivatePageCount,PageFileUsage,ThreadCount | \
-                 ConvertTo-Json -Compress"
+            let cmd = windows_pid_memory_ps_script(
+                &format!("ProcessId={pid} AND Name='bistre-daemon.exe'"),
+                pid,
             );
             let out = run_powershell(&cmd)?;
             parse_windows_cim_memory_json(&out)
@@ -1455,9 +1549,22 @@ fn capture_daemon_memory(data_dir: &Path, platform: TargetPlatform) -> Option<Pr
             None
         }
         TargetPlatform::Windows => {
-            let cmd = "Get-CimInstance Win32_Process -Filter \"Name='bistre-daemon.exe'\" | \
-                       Select-Object ProcessId,CommandLine,WorkingSetSize,PrivatePageCount,PageFileUsage,ThreadCount | \
-                       ConvertTo-Json -Compress";
+            let cmd = "$perfByPid = @{}; \
+                       Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter \"Name LIKE 'bistre-daemon%'\" -ErrorAction SilentlyContinue | \
+                       ForEach-Object { $perfByPid[[uint32]$_.IDProcess] = $_ }; \
+                       Get-CimInstance Win32_Process -Filter \"Name='bistre-daemon.exe'\" | \
+                       ForEach-Object { \
+                         $perf = $perfByPid[[uint32]$_.ProcessId]; \
+                         [pscustomobject]@{ \
+                           ProcessId = $_.ProcessId; \
+                           CommandLine = $_.CommandLine; \
+                           WorkingSetSize = if ($perf -and $null -ne $perf.WorkingSet) { $perf.WorkingSet } else { $_.WorkingSetSize }; \
+                           WorkingSetPrivate = if ($perf) { $perf.WorkingSetPrivate } else { $null }; \
+                           PrivatePageCount = $_.PrivatePageCount; \
+                           PageFileUsage = $_.PageFileUsage; \
+                           ThreadCount = $_.ThreadCount \
+                         } \
+                       } | ConvertTo-Json -Compress";
             let out = run_powershell(cmd)?;
             let refs: Vec<&str> = candidates.iter().map(String::as_str).collect();
             parse_windows_daemon_cim_json(&out, &refs)
