@@ -57,7 +57,6 @@ jobs:
       rust_test_matrix: ${{ steps.plan.outputs.rust_test_matrix }}
       ffi_roundtrip: ${{ steps.plan.outputs.ffi_roundtrip }}
       flutter: ${{ steps.plan.outputs.flutter }}
-      flutter_goldens: ${{ steps.plan.outputs.flutter_goldens }}
       desktop_linux: ${{ steps.plan.outputs.desktop_linux }}
       desktop_windows: ${{ steps.plan.outputs.desktop_windows }}
       desktop_os_matrix: ${{ steps.plan.outputs.desktop_os_matrix }}
@@ -155,7 +154,6 @@ jobs:
                 echo 'rust_test_matrix=[{"os":"ubuntu-24.04","shard":1,"shards":2,"label":"ubuntu-24.04, shard 1/2"},{"os":"ubuntu-24.04","shard":2,"shards":2,"label":"ubuntu-24.04, shard 2/2"}]'
                 echo "ffi_roundtrip=false"
                 echo "flutter=true"
-                echo "flutter_goldens=true"
                 echo "desktop_linux=false"
                 echo "desktop_windows=false"
                 echo 'desktop_os_matrix=[]'
@@ -180,7 +178,6 @@ jobs:
               echo "rust_test_matrix=${fallback_rust_test_matrix}"
               echo "ffi_roundtrip=true"
               echo "flutter=true"
-              echo "flutter_goldens=true"
               echo "desktop_linux=true"
               echo "desktop_windows=true"
               echo 'desktop_os_matrix=["ubuntu-24.04","windows-2025"]'
@@ -1309,7 +1306,7 @@ jobs:
   flutter-goldens:
     name: Flutter Gallery Goldens (Linux)
     needs: [plan]
-    if: needs.plan.outputs.flutter == 'true' || needs.plan.outputs.flutter_goldens == 'true'
+    if: needs.plan.outputs.flutter == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -2552,7 +2549,6 @@ jobs:
       PLAN_FFI_ROUNDTRIP: ${{ needs.plan.outputs.ffi_roundtrip }}
       PLAN_BENCH_STRESS: ${{ (needs.plan.outputs.rust_callgrind == 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true')) || (needs.plan.outputs.rust_linux == 'true' && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))) }}
       PLAN_FLUTTER: ${{ needs.plan.outputs.flutter }}
-      PLAN_FLUTTER_GOLDENS: ${{ needs.plan.outputs.flutter == 'true' || needs.plan.outputs.flutter_goldens == 'true' }}
       PLAN_DESKTOP: ${{ (needs.plan.outputs.desktop_linux == 'true' || needs.plan.outputs.desktop_windows == 'true') && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
       PLAN_ANDROID: ${{ needs.plan.outputs.android == 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true' || github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
       PLAN_ANDROID_PERF: ${{ needs.plan.outputs.android == 'true' && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
@@ -2589,7 +2585,7 @@ jobs:
           optional ffi-roundtrip "$PLAN_FFI_ROUNDTRIP" "$RES_FFI_ROUNDTRIP"
           optional rust-bench-stress "$PLAN_BENCH_STRESS" "$RES_BENCH_STRESS"
           optional flutter-test "$PLAN_FLUTTER" "$RES_FLUTTER"
-          optional flutter-goldens "$PLAN_FLUTTER_GOLDENS" "$RES_FLUTTER_GOLDENS"
+          optional flutter-goldens "$PLAN_FLUTTER" "$RES_FLUTTER_GOLDENS"
           optional flutter-desktop "$PLAN_DESKTOP" "$RES_DESKTOP"
           optional android-apk-verify "$PLAN_ANDROID" "$RES_ANDROID_APK"
           optional android-emulator-perf "$PLAN_ANDROID_PERF" "$RES_ANDROID_PERF"
@@ -2613,7 +2609,7 @@ jobs:
               ("ffi-roundtrip", os.environ.get("PLAN_FFI_ROUNDTRIP") == "true", os.environ.get("RES_FFI_ROUNDTRIP", "")),
               ("rust-bench-stress", os.environ.get("PLAN_BENCH_STRESS") == "true", os.environ.get("RES_BENCH_STRESS", "")),
               ("flutter-test", os.environ.get("PLAN_FLUTTER") == "true", os.environ.get("RES_FLUTTER", "")),
-              ("flutter-goldens", os.environ.get("PLAN_FLUTTER_GOLDENS") == "true", os.environ.get("RES_FLUTTER_GOLDENS", "")),
+              ("flutter-goldens", os.environ.get("PLAN_FLUTTER") == "true", os.environ.get("RES_FLUTTER_GOLDENS", "")),
               ("flutter-desktop", os.environ.get("PLAN_DESKTOP") == "true", os.environ.get("RES_DESKTOP", "")),
               ("android-apk-verify", os.environ.get("PLAN_ANDROID") == "true", os.environ.get("RES_ANDROID_APK", "")),
               ("android-emulator-perf", os.environ.get("PLAN_ANDROID_PERF") == "true", os.environ.get("RES_ANDROID_PERF", "")),

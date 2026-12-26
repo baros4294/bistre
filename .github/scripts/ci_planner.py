@@ -465,7 +465,6 @@ def plan_single_pr(
             "selected_jobs": list(ALL_JOBS),
             "impacted_crates": sorted(crates_graph.keys()),
             "dart_guard": True,
-            "flutter_goldens": True,
             "rust_full_workspace": True,
             "rust_callgrind": True,
         }
@@ -475,7 +474,6 @@ def plan_single_pr(
             "selected_jobs": [],
             "impacted_crates": [],
             "dart_guard": False,
-            "flutter_goldens": False,
             "rust_full_workspace": False,
             "rust_callgrind": False,
         }
@@ -505,7 +503,6 @@ def plan_single_pr(
     has_rust_linux = False
     has_rust_windows = False
     has_flutter_ui = False
-    has_flutter_goldens = False
     has_desktop_linux = False
     has_desktop_windows = False
     has_android = False
@@ -587,7 +584,7 @@ def plan_single_pr(
             has_desktop_linux = True
             has_guard_lint = True
         if f.startswith("test/goldens/") or "/test/goldens/" in f:
-            has_flutter_goldens = True
+            has_flutter_ui = True
             has_guard_lint = True
             has_dart_guard = True
         if (
@@ -646,7 +643,6 @@ def plan_single_pr(
         selected_jobs_set.add("ffi-roundtrip")
     if has_flutter_ui or has_ffi_boundary:
         selected_jobs_set.add("flutter-test-linux")
-        has_flutter_goldens = True
         has_dart_guard = True
     if has_desktop_linux:
         selected_jobs_set.add("flutter-desktop-linux")
@@ -673,7 +669,6 @@ def plan_single_pr(
         "selected_jobs": selected_jobs,
         "impacted_crates": sorted(impacted_crates),
         "dart_guard": has_dart_guard,
-        "flutter_goldens": has_flutter_goldens,
         "rust_full_workspace": has_rust_full_workspace,
         "rust_callgrind": has_rust_callgrind,
     }
@@ -722,7 +717,6 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
         *(["windows-2025"] if desktop_windows else []),
     ]
     dart_guard = bool(plan.get("dart_guard", True))
-    flutter_goldens = bool(plan.get("flutter_goldens", "flutter-test-linux" in jobs))
     rust_full_workspace = bool(plan.get("rust_full_workspace", True))
     rust_callgrind = bool(plan.get("rust_callgrind", False))
     impacted = [] if rust_full_workspace else list(plan.get("impacted_crates", []))
@@ -736,7 +730,6 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
         "rust_test_matrix": json.dumps(rust_test_matrix, separators=(",", ":")),
         "ffi_roundtrip": str("ffi-roundtrip" in jobs).lower(),
         "flutter": str("flutter-test-linux" in jobs).lower(),
-        "flutter_goldens": str(flutter_goldens).lower(),
         "desktop_linux": str(desktop_linux).lower(),
         "desktop_windows": str(desktop_windows).lower(),
         "desktop_os_matrix": json.dumps(desktop_os, separators=(",", ":")),
@@ -808,7 +801,6 @@ def main() -> int:
             "selected_jobs": list(ALL_JOBS),
             "impacted_crates": sorted(rust_crates.keys()),
             "dart_guard": True,
-            "flutter_goldens": True,
             "rust_full_workspace": True,
             "rust_callgrind": True,
         }
