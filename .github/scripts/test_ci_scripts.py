@@ -106,6 +106,12 @@ class CiPlannerTests(unittest.TestCase):
         self.assertIn("android-arm64-16kb", pr_ci_workflow["selected_jobs"])
         self.assertEqual(ci_planner.format_outputs(pr_ci_workflow)["android"], "true")
 
+        pr_emu_script = ci_planner.plan_single_pr(
+            [".github/scripts/run-android-emulator-perf.sh"], NO_FLAGS
+        )
+        self.assertIn("android-arm64-16kb", pr_emu_script["selected_jobs"])
+        self.assertEqual(ci_planner.format_outputs(pr_emu_script)["android"], "true")
+
         ffi_flags = {**NO_FLAGS, "touches_ffi_abi": True}
         pr_ffi = ci_planner.plan_single_pr(["crates/bistre-ffi/src/lib.rs"], ffi_flags)
         self.assertNotIn("android-arm64-16kb", pr_ffi["selected_jobs"])
@@ -120,12 +126,21 @@ class CiPlannerTests(unittest.TestCase):
         self.assertIn("github.event_name == 'pull_request'", apk_job)
         self.assertIn("needs.plan.outputs.pr_scoped_dispatch == 'true'", apk_job)
 
+        emu_job = ci_text.split("  android-emulator-perf:\n", 1)[1].split("  packaging-validate:\n", 1)[0]
+        self.assertIn("github.event_name == 'pull_request'", emu_job)
+        self.assertIn("needs.plan.outputs.pr_scoped_dispatch == 'true'", emu_job)
+
         gate_job = ci_text.split("  ci-gate:\n", 1)[1]
         plan_android_line = next(
             line for line in gate_job.splitlines() if "PLAN_ANDROID:" in line
         )
         self.assertIn("github.event_name == 'pull_request'", plan_android_line)
         self.assertIn("needs.plan.outputs.pr_scoped_dispatch == 'true'", plan_android_line)
+        plan_android_perf_line = next(
+            line for line in gate_job.splitlines() if "PLAN_ANDROID_PERF:" in line
+        )
+        self.assertIn("github.event_name == 'pull_request'", plan_android_perf_line)
+        self.assertIn("needs.plan.outputs.pr_scoped_dispatch == 'true'", plan_android_perf_line)
 
     def test_plan_single_pr_android_perf_path_filtering(self) -> None:
         trigger_paths = [
@@ -1052,6 +1067,7 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
         self.assertNotIn("display_gap_hard_fail_ms", script_text)
         self.assertIn('idle_pss_budget_mib="${ANDROID_IDLE_PSS_BUDGET_MIB:-65}"', script_text)
         self.assertIn('idle_pss_hard_fail_mib="${ANDROID_IDLE_PSS_HARD_FAIL_MIB:-85}"', script_text)
+        self.assertNotIn('unzip -l "$apk" | grep', script_text)
 
         startup_prof = (
             REPO_ROOT / "apps/bistre_app/android/app/src/main/startup-prof.txt"
@@ -1112,6 +1128,8 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
                 "    print('LaunchState: COLD')\n"
                 "    print('TotalTime: 510')\n"
                 "elif args == ['logcat', '-d']:\n"
+                "    print('I/EGL     : eglInitialize complete')\n"
+                "    print('I/Impeller: Using the Impeller rendering backend (OpenGLES).')\n"
                 "    print('12-25 08:09:10.100  1234  1256 I flutter : [BISTRE_PERF] first_frame_ms=42 rss_bytes=10485760')\n"
                 "    print(f'12-25 {disp_ts}   567   612 I ActivityTaskManager: Displayed dev.bistre.app/dev.bistre.bistre_app.MainActivity: +510ms')\n"
                 "elif args[:3] == ['shell', 'dumpsys', 'meminfo']:\n"
@@ -1144,8 +1162,23 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             self.assertIn("first_frame_ms=42", proc.stdout)
             self.assertIn("Displayed dev.bistre.app/", proc.stdout)
             self.assertIn("cold_start=510ms", proc.stdout)
+            self.assertNotIn("Diagnostic Android logcat", proc.stderr)
             self.assertIn("display_gap=45ms (diagnostic)", proc.stdout)
             self.assertIn("idle_total_pss=78615KB/77MiB (budget 65MiB, hard-fail 85MiB)", proc.stdout)
+
+            fail_env = {**env, "ANDROID_COLD_START_HARD_FAIL_MS": "400"}
+            fail_proc = subprocess.run(
+                ["bash", str(script), str(apk_path)],
+                env=fail_env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            self.assertNotEqual(fail_proc.returncode, 0)
+            self.assertIn("Diagnostic Android logcat", fail_proc.stderr)
+            self.assertIn("eglInitialize complete", fail_proc.stderr)
+            self.assertIn("Impeller rendering backend", fail_proc.stderr)
 
             # High SwiftShader display_gap (e.g. 1311ms) is reported as diagnostic telemetry and does not hard-fail.
             slow_gap = subprocess.run(
