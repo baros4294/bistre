@@ -67,11 +67,6 @@ fn per_million(f: Field<Decimal>) -> Option<i64> {
     field(f).and_then(|d| d.scaled(12))
 }
 
-/// A USD price per unit (one image, one second) → micro-USD per unit (`× 10^6`).
-fn per_unit(f: Field<Decimal>) -> Option<i64> {
-    field(f).and_then(|d| d.scaled(6))
-}
-
 /// A non-negative JSON integer that fits `u32` (context limits).
 fn count(f: Field<u64>) -> Option<u32> {
     let Ok(v) = u32::try_from(field(f)?) else {
@@ -190,57 +185,57 @@ fn choices(values: Option<Vec<String>>, valid: fn(&str) -> bool) -> Vec<String> 
     out
 }
 
-#[derive(Deserialize)]
-struct LiteSpec {
-    litellm_provider: Field<String>,
-    mode: Field<String>,
-    input_cost_per_token: Field<Decimal>,
-    output_cost_per_token: Field<Decimal>,
-    cache_read_input_token_cost: Field<Decimal>,
-    cache_creation_input_token_cost: Field<Decimal>,
-    cache_creation_input_token_cost_above_1hr: Field<Decimal>,
-    input_cost_per_token_priority: Field<Decimal>,
-    output_cost_per_token_priority: Field<Decimal>,
-    input_cost_per_token_flex: Field<Decimal>,
-    output_cost_per_token_flex: Field<Decimal>,
-    input_cost_per_token_above_200k_tokens: Field<Decimal>,
-    output_cost_per_token_above_200k_tokens: Field<Decimal>,
-    cache_read_input_token_cost_above_200k_tokens: Field<Decimal>,
-    cache_creation_input_token_cost_above_200k_tokens: Field<Decimal>,
-    input_cost_per_character: Field<Decimal>,
-    /// USD per provider web search by search size (`search_context_size_low` and so on).
-    search_context_cost_per_query: Field<BTreeMap<String, Decimal>>,
-    code_interpreter_cost_per_session: Field<Decimal>,
-    output_cost_per_image_token: Field<Decimal>,
-    output_cost_per_audio_token: Field<Decimal>,
-    output_cost_per_image: Field<Decimal>,
-    output_cost_per_second: Field<Decimal>,
-    output_cost_per_video_per_second: Field<Decimal>,
-    #[serde(rename = "output_cost_per_second_480p")]
-    per_second_480p: Field<Decimal>,
-    #[serde(rename = "output_cost_per_second_720p")]
-    per_second_720p: Field<Decimal>,
-    #[serde(rename = "output_cost_per_second_1080p")]
-    per_second_1080p: Field<Decimal>,
-    #[serde(rename = "output_cost_per_second_2k")]
-    per_second_2k: Field<Decimal>,
-    #[serde(rename = "output_cost_per_second_4k")]
-    per_second_4k: Field<Decimal>,
-    max_input_tokens: Field<u64>,
-    max_tokens: Field<u64>,
-    max_output_tokens: Field<u64>,
-    supports_reasoning: Field<bool>,
-    reasoning_effort_levels: Field<Vec<String>>,
-    supports_none_reasoning_effort: Field<bool>,
-    supports_xhigh_reasoning_effort: Field<bool>,
-    supports_max_reasoning_effort: Field<bool>,
-    thinking_always_on: Field<bool>,
-    supports_vision: Field<bool>,
-    supports_audio_input: Field<bool>,
-    supports_audio_output: Field<bool>,
-    supports_pdf_input: Field<bool>,
-    supported_modalities: Field<Vec<String>>,
-    supported_output_modalities: Field<Vec<String>>,
+type JsonMap = serde_json::Map<String, serde_json::Value>;
+
+fn map_str<'a>(map: &'a JsonMap, key: &str) -> Option<&'a str> {
+    map.get(key)?.as_str()
+}
+
+fn map_bool(map: &JsonMap, key: &str) -> Option<bool> {
+    map.get(key)?.as_bool()
+}
+
+fn map_count(map: &JsonMap, key: &str) -> Option<u32> {
+    let v = map.get(key)?.as_u64()?;
+    match u32::try_from(v) {
+        Ok(n) => Some(n),
+        Err(_) => None,
+    }
+}
+
+fn map_strings(map: &JsonMap, key: &str) -> Option<Vec<String>> {
+    let arr = map.get(key)?.as_array()?;
+    let mut out = Vec::with_capacity(arr.len());
+    for item in arr {
+        out.push(item.as_str()?.to_owned());
+    }
+    Some(out)
+}
+
+fn value_decimal_scaled(val: &serde_json::Value, scale: u32) -> Option<i64> {
+    match val {
+        serde_json::Value::String(s) => parse_decimal_scaled(s, scale),
+        serde_json::Value::Number(n) => parse_decimal_scaled(&n.to_string(), scale),
+        _ => None,
+    }
+}
+
+fn map_per_million(map: &JsonMap, key: &str) -> Option<i64> {
+    value_decimal_scaled(map.get(key)?, 12)
+}
+
+fn map_per_unit(map: &JsonMap, key: &str) -> Option<i64> {
+    value_decimal_scaled(map.get(key)?, 6)
+}
+
+fn map_search_max(map: &JsonMap, key: &str) -> Option<i64> {
+    let obj = map.get(key)?.as_object()?;
+    let mut best: Option<i64> = None;
+    for val in obj.values() {
+        let scaled = value_decimal_scaled(val, 6)?;
+        best = Some(best.map_or(scaled, |cur| cur.max(scaled)));
+    }
+    best
 }
 
 /// Parses one source's raw JSON; an unreadable list yields none.
@@ -474,21 +469,18 @@ fn effort_levels(
     known.then_some(set)
 }
 
-fn litellm_entry(key: String, spec: LiteSpec) -> Option<CatalogEntry> {
+fn litellm_entry(key: String, spec: &JsonMap) -> Option<CatalogEntry> {
     use ReasoningEffort as E;
-    let flag = |f: Field<bool>| field(f) == Some(true);
-    let audio_out = flag(spec.supports_audio_output);
-    let output_mods = modalities(field(spec.supported_output_modalities)).or_else(|| {
-        field(spec.mode)
-            .as_deref()
-            .and_then(|m| litellm_mode_output(m, audio_out))
-    });
-    let input_mods = modalities(field(spec.supported_modalities)).or_else(|| {
+    let flag = |k: &str| map_bool(spec, k) == Some(true);
+    let audio_out = flag("supports_audio_output");
+    let output_mods = modalities(map_strings(spec, "supported_output_modalities"))
+        .or_else(|| map_str(spec, "mode").and_then(|m| litellm_mode_output(m, audio_out)));
+    let input_mods = modalities(map_strings(spec, "supported_modalities")).or_else(|| {
         let mut set = ModalitySet::of(&[Modality::Text]);
         for (on, m) in [
-            (flag(spec.supports_vision), Modality::Image),
-            (flag(spec.supports_audio_input), Modality::Audio),
-            (flag(spec.supports_pdf_input), Modality::File),
+            (flag("supports_vision"), Modality::Image),
+            (flag("supports_audio_input"), Modality::Audio),
+            (flag("supports_pdf_input"), Modality::File),
         ] {
             if on {
                 set.insert(m);
@@ -498,27 +490,27 @@ fn litellm_entry(key: String, spec: LiteSpec) -> Option<CatalogEntry> {
     });
     let (input, output) = token_rates(
         output_mods,
-        per_million(spec.input_cost_per_token),
-        per_million(spec.output_cost_per_token),
+        map_per_million(spec, "input_cost_per_token"),
+        map_per_million(spec, "output_cost_per_token"),
     )?;
     let per_second = [
-        spec.output_cost_per_second,
-        spec.output_cost_per_video_per_second,
-        spec.per_second_480p,
-        spec.per_second_720p,
-        spec.per_second_1080p,
-        spec.per_second_2k,
-        spec.per_second_4k,
+        "output_cost_per_second",
+        "output_cost_per_video_per_second",
+        "output_cost_per_second_480p",
+        "output_cost_per_second_720p",
+        "output_cost_per_second_1080p",
+        "output_cost_per_second_2k",
+        "output_cost_per_second_4k",
     ]
     .into_iter()
-    .filter_map(per_unit)
+    .filter_map(|k| map_per_unit(spec, k))
     .max();
     let video = output_mods.is_some_and(|m| m.contains(Modality::Video));
-    let namespace = field(spec.litellm_provider).map(|p| p.to_ascii_lowercase());
-    let lc_in = per_million(spec.input_cost_per_token_above_200k_tokens);
-    let lc_out = per_million(spec.output_cost_per_token_above_200k_tokens);
-    let lc_read = per_million(spec.cache_read_input_token_cost_above_200k_tokens);
-    let lc_write = per_million(spec.cache_creation_input_token_cost_above_200k_tokens);
+    let namespace = map_str(spec, "litellm_provider").map(str::to_ascii_lowercase);
+    let lc_in = map_per_million(spec, "input_cost_per_token_above_200k_tokens");
+    let lc_out = map_per_million(spec, "output_cost_per_token_above_200k_tokens");
+    let lc_read = map_per_million(spec, "cache_read_input_token_cost_above_200k_tokens");
+    let lc_write = map_per_million(spec, "cache_creation_input_token_cost_above_200k_tokens");
     let lc_threshold =
         (lc_in.is_some() || lc_out.is_some() || lc_read.is_some() || lc_write.is_some())
             .then_some(200_000_u64);
@@ -528,36 +520,42 @@ fn litellm_entry(key: String, spec: LiteSpec) -> Option<CatalogEntry> {
         rates: ModelRates {
             input_per_mtok: input,
             output_per_mtok: output,
-            cached_input_per_mtok: per_million(spec.cache_read_input_token_cost),
-            cache_write_per_mtok: per_million(spec.cache_creation_input_token_cost),
-            cache_write_1h_per_mtok: per_million(spec.cache_creation_input_token_cost_above_1hr),
-            context_tokens: count(spec.max_input_tokens).or(count(spec.max_tokens)),
-            reasoning: field(spec.supports_reasoning),
+            cached_input_per_mtok: map_per_million(spec, "cache_read_input_token_cost"),
+            cache_write_per_mtok: map_per_million(spec, "cache_creation_input_token_cost"),
+            cache_write_1h_per_mtok: map_per_million(
+                spec,
+                "cache_creation_input_token_cost_above_1hr",
+            ),
+            context_tokens: map_count(spec, "max_input_tokens")
+                .or_else(|| map_count(spec, "max_tokens")),
+            reasoning: map_bool(spec, "supports_reasoning"),
             effort_levels: effort_levels(
-                field(spec.reasoning_effort_levels),
+                map_strings(spec, "reasoning_effort_levels"),
                 [
-                    (field(spec.supports_none_reasoning_effort), E::Off),
-                    (field(spec.supports_xhigh_reasoning_effort), E::ExtraHigh),
-                    (field(spec.supports_max_reasoning_effort), E::Max),
-                    (field(spec.thinking_always_on).map(|on| !on), E::Off),
+                    (map_bool(spec, "supports_none_reasoning_effort"), E::Off),
+                    (
+                        map_bool(spec, "supports_xhigh_reasoning_effort"),
+                        E::ExtraHigh,
+                    ),
+                    (map_bool(spec, "supports_max_reasoning_effort"), E::Max),
+                    (map_bool(spec, "thinking_always_on").map(|on| !on), E::Off),
                 ],
             ),
-            max_output_tokens: count(spec.max_output_tokens),
+            max_output_tokens: map_count(spec, "max_output_tokens"),
             input_modalities: input_mods,
             output_modalities: output_mods,
-            per_image_micros: per_unit(spec.output_cost_per_image),
+            per_image_micros: map_per_unit(spec, "output_cost_per_image"),
             per_video_second_micros: per_second.filter(|_| video),
-            per_mchar_micros: per_million(spec.input_cost_per_character),
-            per_search_micros: field(spec.search_context_cost_per_query)
-                .and_then(|sizes| sizes.values().filter_map(|d| d.scaled(6)).max()),
-            per_code_session_micros: per_unit(spec.code_interpreter_cost_per_session),
-            image_output_per_mtok: per_million(spec.output_cost_per_image_token),
-            audio_output_per_mtok: per_million(spec.output_cost_per_audio_token),
+            per_mchar_micros: map_per_million(spec, "input_cost_per_character"),
+            per_search_micros: map_search_max(spec, "search_context_cost_per_query"),
+            per_code_session_micros: map_per_unit(spec, "code_interpreter_cost_per_session"),
+            image_output_per_mtok: map_per_million(spec, "output_cost_per_image_token"),
+            audio_output_per_mtok: map_per_million(spec, "output_cost_per_audio_token"),
             tiers: crate::registry::TierRates {
-                priority_input_per_mtok: per_million(spec.input_cost_per_token_priority),
-                priority_output_per_mtok: per_million(spec.output_cost_per_token_priority),
-                flex_input_per_mtok: per_million(spec.input_cost_per_token_flex),
-                flex_output_per_mtok: per_million(spec.output_cost_per_token_flex),
+                priority_input_per_mtok: map_per_million(spec, "input_cost_per_token_priority"),
+                priority_output_per_mtok: map_per_million(spec, "output_cost_per_token_priority"),
+                flex_input_per_mtok: map_per_million(spec, "input_cost_per_token_flex"),
+                flex_output_per_mtok: map_per_million(spec, "output_cost_per_token_flex"),
                 fast_speed_bps: None,
                 long_context_threshold_tokens: lc_threshold,
                 long_context_input_per_mtok: lc_in,
@@ -573,9 +571,9 @@ fn litellm_entry(key: String, spec: LiteSpec) -> Option<CatalogEntry> {
 }
 
 fn parse_litellm(body: &[u8]) -> serde_json::Result<Vec<CatalogEntry>> {
-    let doc: BTreeMap<String, Lenient<LiteSpec>> = serde_json::from_str(utf8_body(body)?)?;
+    let doc: BTreeMap<String, Lenient<JsonMap>> = serde_json::from_str(utf8_body(body)?)?;
     Ok(doc
         .into_iter()
-        .filter_map(|(id, spec)| litellm_entry(id, spec.get()?))
+        .filter_map(|(id, spec)| litellm_entry(id, &spec.get()?))
         .collect())
 }

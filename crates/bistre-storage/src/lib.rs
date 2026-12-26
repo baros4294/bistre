@@ -372,6 +372,12 @@ impl StorageHandle {
         &self,
         f: impl FnOnce(&mut Option<Connection>) -> BistreResult<T> + Send + 'static,
     ) -> BistreResult<T> {
+        let raw = self
+            .write_conn_slot_erased(Box::new(move |slot| Ok(Box::new(f(slot)?) as ErasedValue)))?;
+        downcast_erased(raw)
+    }
+
+    fn write_conn_slot_erased(&self, f: ConnSlotOp) -> BistreResult<ErasedValue> {
         if self.writer_poisoned.load(Ordering::Acquire) {
             return Err(writer_poisoned_error());
         }
@@ -408,7 +414,14 @@ impl StorageHandle {
         &self,
         f: impl FnOnce(&rusqlite::Transaction<'_>) -> BistreResult<T> + Send + 'static,
     ) -> BistreResult<T> {
-        self.write(move |conn| run_tx(conn, f))
+        let mut f = Some(f);
+        let raw = self.write_erased(Box::new(move |conn| {
+            run_tx_mut_erased(conn, &mut |tx| {
+                let op = f.take().ok_or_else(writer_downcast_error)?;
+                Ok(Box::new(op(tx)?) as ErasedValue)
+            })
+        }))?;
+        downcast_erased(raw)
     }
 
     pub(crate) fn write_exec<P: rusqlite::Params + Send + 'static>(
@@ -424,9 +437,14 @@ impl StorageHandle {
         &self,
         f: F,
     ) -> BistreResult<T> {
+        let raw = self.write_erased(Box::new(move |conn| Ok(Box::new(f(conn)?) as ErasedValue)))?;
+        downcast_erased(raw)
+    }
+
+    pub(crate) fn write_erased(&self, f: ConnWriteOp) -> BistreResult<ErasedValue> {
         let db_path = self.db_path.clone();
         let write_commits = Arc::clone(&self.write_commits);
-        self.write_conn_slot(move |conn_slot| {
+        self.write_conn_slot_erased(Box::new(move |conn_slot| {
             let conn = conn_slot.as_mut().ok_or_else(writer_poisoned_error)?;
             let outcome = f(conn);
             if outcome.is_ok() {
@@ -435,7 +453,7 @@ impl StorageHandle {
                 maybe_reopen_writer(conn, err, &db_path);
             }
             outcome
-        })
+        }))
     }
 
     /// Enqueues a write closure onto the single-writer actor without blocking the caller.
@@ -651,6 +669,32 @@ pub(crate) fn clamp_settings(settings: &mut AppSettings) {
 
 fn clean_opt_string(opt: Option<String>) -> Option<String> {
     opt.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
+}
+
+pub(crate) type ErasedValue = Box<dyn std::any::Any + Send>;
+type ConnSlotOp = Box<dyn FnOnce(&mut Option<Connection>) -> BistreResult<ErasedValue> + Send>;
+pub(crate) type ConnWriteOp = Box<dyn FnOnce(&mut Connection) -> BistreResult<ErasedValue> + Send>;
+
+#[cold]
+#[inline(never)]
+fn writer_downcast_error() -> BistreError {
+    BistreError::with_detail(DiagnosticKey::StorageIoError, "storage_writer_downcast")
+}
+
+pub(crate) fn downcast_erased<T: Send + 'static>(raw: ErasedValue) -> BistreResult<T> {
+    raw.downcast::<T>()
+        .map(|boxed| *boxed)
+        .map_err(|_| writer_downcast_error())
+}
+
+pub(crate) fn run_tx_mut_erased(
+    conn: &mut Connection,
+    op: &mut dyn FnMut(&rusqlite::Transaction<'_>) -> BistreResult<ErasedValue>,
+) -> BistreResult<ErasedValue> {
+    let tx = immediate_tx(conn)?;
+    let out = op(&tx)?;
+    tx.commit().map_err(map_sqlite_err)?;
+    Ok(out)
 }
 
 pub(crate) fn run_tx<T>(

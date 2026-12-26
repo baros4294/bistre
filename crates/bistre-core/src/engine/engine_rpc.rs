@@ -84,10 +84,24 @@ pub(crate) fn to_base64(bytes: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
-async fn finish_rpc<T: Serialize>(
-    fut: crate::BoxFuture<'_, BistreResult<T>>,
-) -> BistreResult<Box<RawValue>> {
-    to_payload(&fut.await?)
+struct FinishRpcFuture<'a, T>(crate::BoxFuture<'a, BistreResult<T>>);
+
+impl<T: Serialize> Future for FinishRpcFuture<'_, T> {
+    type Output = BistreResult<Box<RawValue>>;
+
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Self::Output> {
+        match self.0.as_mut().poll(cx) {
+            std::task::Poll::Pending => std::task::Poll::Pending,
+            std::task::Poll::Ready(res) => std::task::Poll::Ready(res.and_then(|v| to_payload(&v))),
+        }
+    }
+}
+
+fn finish_rpc<T: Serialize>(fut: crate::BoxFuture<'_, BistreResult<T>>) -> FinishRpcFuture<'_, T> {
+    FinishRpcFuture(fut)
 }
 
 async fn finish_rpc_base64(
@@ -106,7 +120,7 @@ async fn finish_rpc_opt_base64(
 fn finish_rpc_boxed<'a, T: Serialize + 'a>(
     fut: crate::BoxFuture<'a, BistreResult<T>>,
 ) -> RpcBoxFuture<'a> {
-    Box::pin(finish_rpc(fut))
+    Box::pin(FinishRpcFuture(fut))
 }
 
 type RpcBoxFuture<'a> = crate::BoxFuture<'a, BistreResult<Box<RawValue>>>;
