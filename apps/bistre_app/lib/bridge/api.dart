@@ -259,6 +259,18 @@ class BistreNativeBridge {
       .lookupFunction<_SyncVoidU64Native, _SyncVoidU64Dart>(
         'bistre_stream_projector_destroy',
       );
+  late final _SyncBuf1Dart _parseActionTriggerJson = _lib
+      .lookupFunction<_SyncBuf1Native, _SyncBuf1Dart>(
+        'bistre_parse_action_trigger_json',
+      );
+  late final _SyncBuf1Dart _queryActionStreamJson = _lib
+      .lookupFunction<_SyncBuf1Native, _SyncBuf1Dart>(
+        'bistre_query_action_stream_json',
+      );
+  late final _SyncBuf1Dart _projectBranchCompareJson = _lib
+      .lookupFunction<_SyncBuf1Native, _SyncBuf1Dart>(
+        'bistre_project_branch_compare_json',
+      );
   late final _Async2Dart _initRuntime = _lib
       .lookupFunction<_Async2Native, _Async2Dart>('bistre_init_runtime');
   late final _Async0Dart _shutdownRuntime = _lib
@@ -508,6 +520,24 @@ class BistreNativeBridge {
   void streamProjectorReset(int handle) => _streamProjectorReset(handle);
 
   void streamProjectorDestroy(int handle) => _streamProjectorDestroy(handle);
+
+  String _callSyncJson(_SyncBuf1Dart fn, String input) {
+    final buf = _copyUtf8(input);
+    try {
+      return _takeString(fn(buf.$1, buf.$2));
+    } finally {
+      _release(buf);
+    }
+  }
+
+  String parseActionTriggerJson(String rawInput) =>
+      _callSyncJson(_parseActionTriggerJson, rawInput);
+
+  String queryActionStreamJson(String requestJson) =>
+      _callSyncJson(_queryActionStreamJson, requestJson);
+
+  String projectBranchCompareJson(String requestJson) =>
+      _callSyncJson(_projectBranchCompareJson, requestJson);
 
   Future<String> initRuntime({required String dataDir, Uint8List? vaultKey}) {
     final d = _copyUtf8(dataDir);
@@ -823,6 +853,15 @@ void streamProjectorResetIfAvailable(int handle) =>
 
 void streamProjectorDestroyIfAvailable(int handle) =>
     BistreNativeBridge.tryInstance()?.streamProjectorDestroy(handle);
+
+String? parseActionTriggerJsonOrNull(String rawInput) =>
+    BistreNativeBridge.tryInstance()?.parseActionTriggerJson(rawInput);
+
+String? queryActionStreamJsonOrNull(String requestJson) =>
+    BistreNativeBridge.tryInstance()?.queryActionStreamJson(requestJson);
+
+String? projectBranchCompareJsonOrNull(String requestJson) =>
+    BistreNativeBridge.tryInstance()?.projectBranchCompareJson(requestJson);
 
 Future<String> linuxHostCall({
   required String action,

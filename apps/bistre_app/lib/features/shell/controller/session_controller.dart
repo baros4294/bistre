@@ -956,7 +956,6 @@ class SessionController {
                 showToolCards: _prefs.uiPrefs.showToolCards,
                 isStreaming: _folio.isThreadStreaming(threadId),
                 includeThreadSummary: _prefs.workbenchOpen,
-                includeTreeOutline: _prefs.sessionTreeOpen,
               ),
             )
           : Future<EngineThreadSnapshot?>.value(),
@@ -1038,7 +1037,6 @@ class SessionController {
             showToolCards: _prefs.uiPrefs.showToolCards,
             isStreaming: _folio.isThreadStreaming(thread.id),
             includeThreadSummary: _prefs.workbenchOpen,
-            includeTreeOutline: _prefs.sessionTreeOpen,
             searchQuery: query.isNotEmpty ? query : null,
           ),
         );

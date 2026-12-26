@@ -448,7 +448,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
   void recordUiLog(String level, String category, String message);
   void insertDraftText(String text);
   void focusBranchNode(String targetNodeId);
-  void closeSessionTree();
   void recordToolActivity(ToolActivityEntry entry);
   Future<int> refreshChatFiles({bool notifyOnComplete = true, int? generation});
   Future<void> refreshCheckpoints();
