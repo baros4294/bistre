@@ -138,6 +138,7 @@ impl SubagentFixture {
             model: TEST_MODEL,
             cancel_flag,
             run_policy,
+            run_stepper: None,
         };
         dispatch_spawn_subagent(
             &self.engine.storage,
@@ -427,6 +428,7 @@ async fn approval_wait_timeout_cleans_up_pending_approval_and_restores_running()
         model: TEST_MODEL,
         cancel_flag: &cancel_flag,
         run_policy: &RunApprovalPolicy::INTERACTIVE,
+        run_stepper: None,
     };
 
     let res = super::dispatch_spawn_subagent_with_timeout(
@@ -491,5 +493,91 @@ async fn subagent_spills_oversized_tool_output_before_appending_to_history() -> 
     assert!(second_body.contains("tool output spilled:"));
     assert!(second_body.contains("blob:"));
     assert!(second_body.len() < crate::agent_tools::TOOL_OUTPUT_SPILL_BYTES);
+    Ok(())
+}
+
+#[tokio::test]
+async fn cancelled_subagent_stream_returns_cancelled_error() -> TestResult {
+    let sent = Arc::new(Notify::new());
+    let delta = json!({ "type": "response.output_text.delta", "delta": "partial reply" });
+    let server = MockServer::start(vec![
+        Scripted::sse(format!("data: {delta}\n\n")).notify_on_sent(Arc::clone(&sent)),
+    ])
+    .await?;
+    let fx = SubagentFixture::open(&server, None).await?;
+    let catalog = resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
+    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let cancel_clone = Arc::clone(&cancel_flag);
+    let canceller = tokio::spawn(async move {
+        sent.notified().await;
+        crate::providers::trigger_cancel(&cancel_clone);
+    });
+    let res = fx
+        .run_worker(&catalog, &cancel_flag, &RunApprovalPolicy::INTERACTIVE)
+        .await;
+    canceller.await?;
+    let err = res.err().ok_or("expected cancelled subagent error")?;
+    assert_eq!(err.detail_code.as_deref(), Some("subagent_cancelled"));
+    assert_eq!(server.finish().await.len(), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn subagent_shell_timeout_kills_child() -> TestResult {
+    let sleep_cmd = if cfg!(windows) {
+        "ping -n 30 127.0.0.1 >nul"
+    } else {
+        "sleep 30"
+    };
+    let server = MockServer::start(vec![
+        tool_turn(
+            "sub_shell_to",
+            "shell",
+            &json!({ "command": sleep_cmd, "timeout_secs": 60 }),
+        ),
+        text_turn("unreachable"),
+    ])
+    .await?;
+    let fx = SubagentFixture::open(&server, None).await?;
+    fx.engine.storage.save_settings(AppSettings {
+        trust_preset: TrustPreset::UnchainedSandbox,
+        ..AppSettings::default()
+    })?;
+    let catalog = resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
+    let parent_cancel = Arc::new(AtomicBool::new(false));
+    let wake = Arc::new(Notify::new());
+    let services = fx.engine.stream_services(&wake)?;
+    let keys = KeyRing::new(vec![zeroize::Zeroizing::new("sk-test".to_owned())]);
+    let helper = HelperContext {
+        provider: &fx.provider,
+        keys: &keys,
+        model: TEST_MODEL,
+        cancel_flag: &parent_cancel,
+        run_policy: &RunApprovalPolicy::INTERACTIVE,
+    };
+
+    let res = super::dispatch_spawn_subagent_with_timeout(
+        &fx.engine.storage,
+        &services,
+        &catalog,
+        &helper,
+        &fx.engine.events_tx,
+        &fx.thread_id,
+        &fx.run_id,
+        &json!({ "task": "run sleep command", "mode": "worker" }),
+        Duration::from_millis(350),
+    )
+    .await;
+    let err = res.err().ok_or("expected subagent timeout error")?;
+    assert_eq!(err.detail_code.as_deref(), Some("subagent_timeout"));
+    assert!(!parent_cancel.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(
+        fx.engine
+            .bg_tasks
+            .wait_supervisors_idle(Duration::from_secs(5))
+            .await
+    );
+    assert_eq!(fx.engine.bg_tasks.active_task_count(), 0);
+    assert_eq!(server.finish().await.len(), 1);
     Ok(())
 }

@@ -386,7 +386,7 @@ Widget buildComposerSendActions(
         semanticsLabel: l10n.t(L10nKey.chatActionStop),
         onPressed: () => unawaited(ctrl.cancelStreaming()),
       ),
-    if (hasText || (!streaming && !BistreDesktopHost.canDictate))
+    if (hasText || (!streaming && !BistreDesktopHost.canDictateOrCaptureMic))
       ComposerCircleAction(
         key: ValueKey(
           streaming ? 'composer_queue_phone' : 'composer_send_phone',
