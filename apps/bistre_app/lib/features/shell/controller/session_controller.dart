@@ -299,8 +299,10 @@ class SessionController {
     });
   }
 
-  /// Hydrates non-visible secondary metadata (wallet spend, storage stats,
-  /// extended KV prefs, custom fonts) once, either after idle settle or on demand.
+  /// Hydrates non-visible secondary metadata (power status, background tasks,
+  /// workspace config, settings projection, assistant tools, pending update,
+  /// wallet spend, storage stats, extended KV prefs, custom fonts) once,
+  /// either after idle settle or on demand.
   Future<void> ensureSecondaryPostBootMetadataLoaded() {
     if (_inactive || _ses.secondaryMetadataLoaded) {
       return Future<void>.value();
@@ -309,29 +311,49 @@ class SessionController {
       _ses.secondaryMetadataTimer?.cancel();
       _ses.secondaryMetadataTimer = null;
       try {
+        final activeTid = _ts.activeThread?.id;
         final prevProse = _prefs.loadedProseFontFamily;
         final prevMono = _prefs.loadedMonoFontFamily;
-        final (spend, stats) = await (
+        final (power, bg, spend, stats) = await (
+          _gw.powerGuardStatus(),
+          _gw.listBackgroundTasks(threadId: activeTid),
           _gw.getWalletDailySpendMicros(),
           _gw.getStorageStats(),
         ).wait;
         if (_ses.disposed) return;
+        final bgChanged = bg.isNotEmpty;
         final spendChanged = spend != _cat.walletDailySpendMicros;
+        _ses.powerStatus = power;
+        _ses.chatState.backgroundTasks = bg;
         _cat.walletDailySpendMicros = spend;
         _cat.storageStats = stats;
         await Future.wait([
+          if (!_ses.workspaceConfigHydrated)
+            _folio.threadController.loadAgentWorkspaceConfig(),
+          _folio.settingsController.refreshSettingsProjection(notify: false),
+          _folio.catalogController.loadAllAssistantTools(),
+          _folio.catalogController.loadPendingUpdate(),
           _folio.settingsController.loadExtendedKvPrefs(),
           if (!_ses.safeMode) _prefs.hydrateCustomFonts(),
         ]);
         if (_ses.disposed) return;
+        if (!_ses.workspaceConfigHydrated) {
+          _ses.workspaceConfigHydrated = true;
+          _drainHostHandoffs(includeWorkspaceFolders: true);
+        }
         _ses.secondaryMetadataLoaded = true;
         final fontsChanged =
             prevProse != _prefs.loadedProseFontFamily ||
             prevMono != _prefs.loadedMonoFontFamily;
-        if (spendChanged || fontsChanged || _prefs.settingsOpen) {
+        if (bgChanged || spendChanged || fontsChanged || _prefs.settingsOpen) {
           _folio.notify(
-            StoreMask.catalog | (fontsChanged ? StoreMask.prefsAppearance : 0),
+            StoreMask.catalog |
+                (bgChanged ? StoreMask.session : 0) |
+                (fontsChanged ? StoreMask.prefsAppearance : 0),
           );
+        }
+        if (!_ses.disposed && BistrePowerGuardHost.isAndroid) {
+          unawaited(reclaimIdleMemoryIfAvailable());
         }
       } catch (e) {
         debugPrint('Bistre: deferred secondary metadata hydration skipped: $e');
@@ -345,13 +367,11 @@ class SessionController {
     try {
       final activeTid = _ts.activeThread?.id;
       final snapshotSeq = _ses.nextRunSnapshotSeq();
-      final (active, threadRun, power, bg) = await (
+      final (active, threadRun) = await (
         _gw.listAgentRuns(onlyActive: true, limit: 8),
         activeTid == null
             ? Future<List<EngineAgentRun>>.value(const <EngineAgentRun>[])
             : _gw.listAgentRuns(threadId: activeTid, limit: 1),
-        _gw.powerGuardStatus(),
-        _gw.listBackgroundTasks(threadId: activeTid),
       ).wait;
       if (_ses.disposed) return;
       final activeChanged = applyRunsSnapshot(
@@ -359,21 +379,23 @@ class SessionController {
         threadRun,
         snapshotSeq: snapshotSeq,
       );
-      final changed = _ses.agentRuns.isNotEmpty || bg.isNotEmpty;
+      final changed = _ses.agentRuns.isNotEmpty;
       _ses.fullAgentRunsLoaded = false;
-      _ses.powerStatus = power;
-      _ses.chatState.backgroundTasks = bg;
       if (activeChanged) _folio.notify(StoreMask.run);
       maybeEnsureSubagentRunsLoaded();
+      final hydrateWorkspaceNow =
+          !deferSecondary || _ses.pendingHostHandoffs.isNotEmpty;
       await Future.wait([
         restoreUnreadDone(),
-        _folio.threadController.loadAgentWorkspaceConfig(),
-        _folio.settingsController.refreshSettingsProjection(notify: false),
-        _folio.catalogController.loadAllAssistantTools(),
+        restorePendingApprovals(),
+        if (hydrateWorkspaceNow)
+          _folio.threadController.loadAgentWorkspaceConfig(),
       ]);
       if (_ses.disposed) return;
-      _ses.workspaceConfigHydrated = true;
-      _drainHostHandoffs(includeWorkspaceFolders: true);
+      if (hydrateWorkspaceNow) {
+        _ses.workspaceConfigHydrated = true;
+        _drainHostHandoffs(includeWorkspaceFolders: true);
+      }
       if (!deferSecondary) {
         await ensureSecondaryPostBootMetadataLoaded();
       } else if (!_ses.secondaryMetadataLoaded &&
@@ -388,8 +410,6 @@ class SessionController {
         );
       }
       if (_ses.disposed) return;
-      unawaited(_folio.catalogController.loadPendingUpdate());
-      unawaited(restorePendingApprovals());
       if (_prefs.settings.otaAutoCheck && !_ses.safeMode) {
         _ses.otaAutoCheckTimer?.cancel();
         _ses.otaAutoCheckTimer = Timer(SessionStore.kDeferredOtaCheckDelay, () {
