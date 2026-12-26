@@ -129,11 +129,12 @@ class SubagentConflictDetails {
     required this.testStatus,
     this.worktreePath,
     this.isReviewPending = false,
+    this.previewErrorKey,
   });
 
   final String subRunId, unifiedDiff, testStatus;
   final List<String> filesChanged;
-  final String? worktreePath;
+  final String? worktreePath, previewErrorKey;
   final bool isReviewPending;
 }
 

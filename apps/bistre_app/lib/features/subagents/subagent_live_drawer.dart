@@ -253,6 +253,7 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
     return FolioModalBackdrop(
       debugLabel: 'subagent_live_drawer',
       registerInPopoverRegistry: true,
+      reduceMotionOverride: widget.controller.reduceMotionOverride,
       alignment: AlignmentDirectional.centerEnd,
       duration: BistreMotion.travelling,
       slideBeginOffset: const Offset(1, 0),
