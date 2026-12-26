@@ -115,9 +115,11 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
     String? hint,
     int st = 0,
     bool? exp,
+    BistreUiIcon? icon,
   ]) {
     final btn = EngravedButton(
       label: lbl,
+      icon: icon,
       primary: st == 1,
       destructive: st == 2,
       compact: true,
@@ -153,32 +155,42 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
     final px = widget.entry.allowlistPrefix?.trim() ?? '';
     void go(String d, [bool save = false]) =>
         unawaited(_send(d, _fbCtrl.text, save));
-    Widget b(String d, L10nKey k, [String? h, int s = 0]) =>
-        _actionBtn(l.t(k), () => go(d), h, s);
+    Widget b(String d, L10nKey k, [String? h, int s = 0, BistreUiIcon? icon]) =>
+        _actionBtn(l.t(k), () => go(d), h, s, null, icon);
     final kOk = hasNote ? L10nKey.toolApproveWithNote : L10nKey.toolApproveOnce;
     final kNo = hasNote ? L10nKey.toolDenyWithNote : L10nKey.toolDeny;
     final kSt = hasNote ? L10nKey.toolStopWithNote : L10nKey.toolStop;
     return CallbackShortcuts(
       bindings: _scopedBindings(),
-      child: bistreWrap([
-        if (_can('approve_once')) b('approve_once', kOk, 'Ctrl+Enter', 1),
-        if (_can('approve_for_thread'))
-          b('approve_for_thread', L10nKey.toolApproveChat, 'Ctrl+Shift+Enter'),
-        if (px.isNotEmpty && _can('approve_once'))
+      child: bistreWrap(
+        [
+          if (_can('approve_once'))
+            b('approve_once', kOk, 'Ctrl+Enter', 1, BistreUiIcon.check),
+          if (_can('approve_for_thread'))
+            b(
+              'approve_for_thread',
+              L10nKey.toolApproveChat,
+              'Ctrl+Shift+Enter',
+            ),
+          if (px.isNotEmpty && _can('approve_once'))
+            _actionBtn(
+              l.t(L10nKey.toolAlwaysAllowPrefix, {'prefix': px}),
+              () => go('approve_once', true),
+            ),
           _actionBtn(
-            l.t(L10nKey.toolAlwaysAllowPrefix, {'prefix': px}),
-            () => go('approve_once', true),
+            l.t(L10nKey.toolComment),
+            _toggleComment,
+            null,
+            0,
+            _commentOpen,
+            BistreUiIcon.edit,
           ),
-        _actionBtn(
-          l.t(L10nKey.toolComment),
-          _toggleComment,
-          null,
-          0,
-          _commentOpen,
-        ),
-        if (_can('deny')) b('deny', kNo),
-        if (_can('stop')) b('stop', kSt, null, 2),
-      ], spacing: 6),
+          if (_can('deny')) b('deny', kNo, null, 0, BistreUiIcon.close),
+          if (_can('stop')) b('stop', kSt, null, 2, BistreUiIcon.stop),
+        ],
+        spacing: 8,
+        runSpacing: 8,
+      ),
     );
   }
 

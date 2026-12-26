@@ -80,11 +80,12 @@ class MathFolioView extends StatelessWidget {
 
         return bistrePanel(
           theme.isDark
-              ? theme.bgCanvas
-              : theme.bgSurface.withValues(alpha: 0.55),
+              ? theme.bgSurface.withValues(alpha: 0.65)
+              : theme.bgElevated,
           radius: BistreRadius.card,
           border: theme.borderHairline,
-          child: BistreSpacing.steb(14, 12, 10, 12).pad(
+          boxShadow: theme.cardShadow,
+          child: BistreSpacing.steb(16, 12, 10, 12).pad(
             bistreRow(
               [
                 FocusableHorizontalScroller(

@@ -582,12 +582,16 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
       L10nKey.chatCalloutCaution => theme.statusErr,
       _ => theme.accentBrass,
     };
+    final quoteFill = calloutKey != null
+        ? accent.withValues(alpha: theme.isDark ? 0.10 : 0.06)
+        : theme.bgSurface.withValues(alpha: theme.isDark ? 0.44 : 0.52);
     return DecoratedBox(
       decoration: BoxDecoration(
-        border: BorderDirectional(start: BorderSide(color: accent, width: 2.5)),
+        color: quoteFill,
+        border: BorderDirectional(start: BorderSide(color: accent, width: 3)),
       ),
       child: Padding(
-        padding: const EdgeInsetsDirectional.only(start: 12),
+        padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 14, 10),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
@@ -807,9 +811,9 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
             borderRadius: BistreRadius.card,
             child: Table(
               defaultColumnWidth: const IntrinsicColumnWidth(flex: 1.0),
-              border: TableBorder.symmetric(
-                inside: BorderSide(
-                  color: theme.borderHairline.withValues(alpha: 0.65),
+              border: TableBorder(
+                horizontalInside: BorderSide(
+                  color: theme.borderHairline.withValues(alpha: 0.72),
                 ),
               ),
               children: [
