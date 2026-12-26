@@ -73,7 +73,9 @@ pub(crate) fn run_migrations(
 
 /// Seeds a single neutral Default assistant strictly when a fresh install has zero assistants.
 pub(crate) fn ensure_default_assistant_if_empty(conn: &Connection) -> BistreResult<()> {
-    if query_one::<i64, _, _>(conn, "SELECT COUNT(*) FROM assistants", [], |r| r.get(0))? > 0 {
+    if query_one::<bool, _, _>(conn, "SELECT EXISTS(SELECT 1 FROM assistants)", [], |r| {
+        r.get(0)
+    })? {
         return Ok(());
     }
     exec_cached(

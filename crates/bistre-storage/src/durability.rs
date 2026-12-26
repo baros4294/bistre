@@ -197,13 +197,12 @@ pub(crate) fn reopen_writer(conn: &mut Connection, db_path: &Path) {
     }
 }
 
-fn fts5_secure_delete_matches(conn: &Connection, config_table: &str, expected: i64) -> bool {
-    let sql = format!("SELECT v FROM {config_table} WHERE k = 'secure-delete'");
-    conn.query_row(&sql, [], |r| r.get::<_, i64>(0))
-        .optional()
+fn fts5_secure_delete_matches(conn: &Connection, select_sql: &str, expected: i64) -> bool {
+    conn.prepare_cached(select_sql)
+        .and_then(|mut stmt| stmt.query_row([], |r| r.get::<_, i64>(0)).optional())
         .map_or_else(
             |err| {
-                tracing::debug!(table = config_table, error = %err, "FTS5 secure-delete read failed");
+                tracing::debug!(sql = select_sql, error = %err, "FTS5 secure-delete read failed");
                 false
             },
             |v| v == Some(expected),
@@ -231,21 +230,35 @@ impl FtsSecureDeleteStatus {
 /// Enables FTS5 `secure-delete = 1` on `nodes_fts`, `nodes_fts_cjk`, and `memory_entries_fts` so
 /// word/CJK postings are overwritten directly on commit.
 pub(crate) fn enable_fts5_secure_delete(conn: &Connection) -> BistreResult<FtsSecureDeleteStatus> {
+    const SPECS: [(&str, &str, &str, u8); 3] = [
+        (
+            "nodes_fts",
+            "SELECT v FROM nodes_fts_config WHERE k = 'secure-delete'",
+            "INSERT INTO nodes_fts(nodes_fts, rank) VALUES('secure-delete', 1)",
+            1,
+        ),
+        (
+            "nodes_fts_cjk",
+            "SELECT v FROM nodes_fts_cjk_config WHERE k = 'secure-delete'",
+            "INSERT INTO nodes_fts_cjk(nodes_fts_cjk, rank) VALUES('secure-delete', 1)",
+            4,
+        ),
+        (
+            "memory_entries_fts",
+            "SELECT v FROM memory_entries_fts_config WHERE k = 'secure-delete'",
+            "INSERT INTO memory_entries_fts(memory_entries_fts, rank) VALUES('secure-delete', 1)",
+            2,
+        ),
+    ];
     let mut bits = 7_u8;
-    for table in ["nodes_fts", "nodes_fts_cjk", "memory_entries_fts"] {
+    for (table, select_sql, insert_sql, mask) in SPECS {
+        if fts5_secure_delete_matches(conn, select_sql, 1) {
+            continue;
+        }
         if fts_table_exists(conn, table)?
-            && !fts5_secure_delete_matches(conn, &format!("{table}_config"), 1)
-            && let Err(err) = conn.execute(
-                &format!("INSERT INTO {table}({table}, rank) VALUES('secure-delete', 1)"),
-                [],
-            )
+            && let Err(err) = conn.execute(insert_sql, [])
         {
-            match table {
-                "nodes_fts" => bits &= !1,
-                "memory_entries_fts" => bits &= !2,
-                "nodes_fts_cjk" => bits &= !4,
-                _ => {}
-            }
+            bits &= !mask;
             tracing::warn!(table, error = %err, "FTS5 secure-delete pragma update failed");
         }
     }

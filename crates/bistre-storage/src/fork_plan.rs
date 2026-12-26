@@ -29,7 +29,7 @@ pub(crate) struct ForkAttachmentRow {
 pub(crate) struct PreparedForkPlan {
     pub(crate) new_thread_id: String,
     pub(crate) head_id: Option<NodeId>,
-    pub(crate) dag_nodes: Vec<DagNode>,
+    pub(crate) dag_nodes: Vec<(DagNode, String)>,
     pub(crate) attachments: Vec<ForkAttachmentRow>,
     pub(crate) carried_kv: Vec<(String, String)>,
 }
@@ -67,12 +67,17 @@ pub(crate) fn prepare_fork_plan_on(
             legacy_node_id: Some(Uuid::now_v7().to_string()),
         };
         let parents: Vec<NodeId> = prev_id.into_iter().collect();
-        let dag_node = DagNode::new(new_thread_id.clone(), parents, payload, node.created_at_ms)?;
+        let (dag_node, payload_json) = DagNode::new_with_payload_json(
+            new_thread_id.clone(),
+            parents,
+            payload,
+            node.created_at_ms,
+        )?;
         let new_id_str = dag_node.id.as_str().to_owned();
         replacements.push((node.id.clone(), new_id_str.clone()));
         node_id_map.insert(node.id, new_id_str);
         prev_id = Some(dag_node.id.clone());
-        dag_nodes.push(dag_node);
+        dag_nodes.push((dag_node, payload_json));
     }
 
     for att in &mut attachments {
@@ -81,16 +86,18 @@ pub(crate) fn prepare_fork_plan_on(
         }
     }
 
-    let rewriter = IdRefRewriter::new(&replacements);
     let mut carried_kv_out = Vec::new();
-    for prefix in carried_kv {
-        if let Some(val) =
-            crate::boot_snapshot::get_kv_meta_on(conn, &format!("{prefix}{thread_id}"))?
-        {
-            carried_kv_out.push((format!("{prefix}{new_thread_id}"), rewriter.rewrite(val)));
+    if !carried_kv.is_empty() {
+        let rewriter = IdRefRewriter::new(&replacements);
+        for prefix in carried_kv {
+            if let Some(val) =
+                crate::boot_snapshot::get_kv_meta_on(conn, &format!("{prefix}{thread_id}"))?
+            {
+                carried_kv_out.push((format!("{prefix}{new_thread_id}"), rewriter.rewrite(val)));
+            }
         }
     }
-    let head_id = dag_nodes.last().map(|n| n.id.clone());
+    let head_id = dag_nodes.last().map(|(n, _)| n.id.clone());
     Ok(PreparedForkPlan {
         new_thread_id,
         head_id,
@@ -148,9 +155,7 @@ pub(crate) fn insert_fork_plan_rows(
     plan: &PreparedForkPlan,
     now: i64,
 ) -> BistreResult<()> {
-    for node in &plan.dag_nodes {
-        crate::dag::insert_dag_node_in_tx(tx, node)?;
-    }
+    crate::dag::insert_verified_dag_nodes_batch_in_tx(tx, &plan.dag_nodes)?;
     if let Some(ref head_id) = plan.head_id {
         crate::dag::upsert_dag_ref_in_tx(
             tx,

@@ -35,10 +35,23 @@ pub struct GroundingSource {
     cited_text: Option<String>,
 }
 
+#[inline]
+fn trim_fast(s: &str) -> &str {
+    let bytes = s.as_bytes();
+    match (bytes.first(), bytes.last()) {
+        (Some(&first), Some(&last))
+            if first > b' ' && first < 0x80 && last > b' ' && last < 0x80 =>
+        {
+            s
+        }
+        _ => s.trim(),
+    }
+}
+
 impl GroundingSource {
     /// Parses one source; `None` for anything but a well-formed `http(s)` URL.
     pub fn parse(url: &str, title: &str, cited_text: Option<&str>) -> Option<Self> {
-        let url = url.trim();
+        let url = trim_fast(url);
         if url.is_empty() || url.len() > MAX_URL_BYTES {
             return None;
         }
@@ -129,7 +142,7 @@ fn is_canonical_simple_tail(after_slash: &str) -> bool {
 }
 
 fn bounded(text: &str, max_chars: usize) -> String {
-    let trimmed = text.trim();
+    let trimmed = trim_fast(text);
     if trimmed.len() <= max_chars && trimmed.bytes().all(|b| (0x20..0x7F).contains(&b)) {
         return trimmed.to_owned();
     }
@@ -278,7 +291,7 @@ pub fn extract_markdown_link_sources(reply_text: &str) -> Vec<GroundingSource> {
             && let Some(src) = GroundingSource::parse(url, label, None)
         {
             if out.is_empty() {
-                out.reserve(16);
+                out.reserve(if reply_text.len() >= 512 { 32 } else { 16 });
             }
             out.push(src);
         }

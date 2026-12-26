@@ -141,8 +141,20 @@ impl SseFramer {
 
     /// Feeds network bytes and returns every dispatchable typed SSE frame.
     pub fn push_frames(&mut self, bytes: &[u8]) -> BistreResult<Vec<SseFrame>> {
-        self.utf8_carry.extend_from_slice(bytes);
-        self.drain_valid_utf8();
+        if self.utf8_carry.is_empty()
+            && let Ok(valid) = core::str::from_utf8(bytes)
+        {
+            if !self.started && !valid.is_empty() {
+                self.started = true;
+                self.pending
+                    .push_str(valid.strip_prefix('\u{FEFF}').unwrap_or(valid));
+            } else {
+                self.pending.push_str(valid);
+            }
+        } else {
+            self.utf8_carry.extend_from_slice(bytes);
+            self.drain_valid_utf8();
+        }
         self.check_buffer_cap()?;
         let mut out = Vec::new();
         self.process_lines(false, &mut out);
@@ -231,9 +243,9 @@ impl SseFramer {
             self.scanned.min(bytes.len())
         };
         while cursor < bytes.len() {
-            let Some(rel_idx) = pending
+            let Some(rel_idx) = bytes
                 .get(search_from..)
-                .and_then(|s| s.find(['\n', '\r']))
+                .and_then(|s| s.iter().position(|&b| b == b'\n' || b == b'\r'))
             else {
                 break;
             };

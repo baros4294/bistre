@@ -421,11 +421,12 @@ fn copy_thread_row_returning(
 }
 
 pub(crate) fn map_node_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<NodeRecord> {
+    let role = NodeRole::parse(row.get_ref(3)?.as_str()?);
     Ok(NodeRecord {
         id: row.get(0)?,
         thread_id: row.get(1)?,
         parent_id: row.get(2)?,
-        role: NodeRole::parse(&row.get::<_, String>(3)?),
+        role,
         content: row.get(4)?,
         provider_meta_json: row.get(5)?,
         created_at_ms: row.get(6)?,

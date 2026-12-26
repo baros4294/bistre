@@ -45,6 +45,10 @@ fn extract_node_columns(payload: &NodePayload) -> (&'static str, &str, Option<&s
     }
 }
 
+const INSERT_NODE_SQL: &str = "INSERT INTO nodes (id, thread_id, parent_id, kind, role, content, provider_meta_json, payload_json, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)";
+const INSERT_DAG_EDGE_SQL: &str =
+    "INSERT INTO dag_edges (thread_id, child_id, parent_id, ord) VALUES (?1, ?2, ?3, ?4)";
+
 pub(crate) fn insert_dag_node_in_tx(tx: &Transaction<'_>, node: &DagNode) -> BistreResult<bool> {
     let (expected_id, payload_json) =
         compute_node_id_and_json(&node.thread_id, node.kind, &node.parents, &node.payload)?;
@@ -57,14 +61,23 @@ pub(crate) fn insert_dag_node_in_tx(tx: &Transaction<'_>, node: &DagNode) -> Bis
     if node_exists_on(tx, &node.thread_id, node.id.as_str())? {
         return Ok(false);
     }
-    let mut seen = HashSet::with_capacity(node.parents.len());
-    for parent in &node.parents {
-        if parent == &node.id || !seen.insert(parent) {
-            return Err(err_detail(
-                DiagnosticKey::InvalidInput,
-                "dag_invalid_parent",
-            ));
+    if node.parents.len() > 1 {
+        let mut seen = HashSet::with_capacity(node.parents.len());
+        for parent in &node.parents {
+            if parent == &node.id || !seen.insert(parent) {
+                return Err(err_detail(
+                    DiagnosticKey::InvalidInput,
+                    "dag_invalid_parent",
+                ));
+            }
         }
+    } else if node.parents.first() == Some(&node.id) {
+        return Err(err_detail(
+            DiagnosticKey::InvalidInput,
+            "dag_invalid_parent",
+        ));
+    }
+    for parent in &node.parents {
         if !node_exists_on(tx, &node.thread_id, parent.as_str())? {
             let exists_sql = "SELECT EXISTS(SELECT 1 FROM nodes WHERE id = ?1)";
             let other = query_exists(tx, exists_sql, parent.as_str())?;
@@ -77,10 +90,9 @@ pub(crate) fn insert_dag_node_in_tx(tx: &Transaction<'_>, node: &DagNode) -> Bis
     }
     let primary_parent = node.parents.first().map(NodeId::as_str);
     let (role, content, provider_meta_json) = extract_node_columns(&node.payload);
-    let node_sql = "INSERT INTO nodes (id, thread_id, parent_id, kind, role, content, provider_meta_json, payload_json, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)";
     exec_cached(
         tx,
-        node_sql,
+        INSERT_NODE_SQL,
         params![
             node.id.as_str(),
             &node.thread_id,
@@ -96,17 +108,81 @@ pub(crate) fn insert_dag_node_in_tx(tx: &Transaction<'_>, node: &DagNode) -> Bis
     if !content.is_empty() {
         crate::search::sync_node_cjk_insert(tx, tx.last_insert_rowid(), content)?;
     }
-    let edge_sql =
-        "INSERT INTO dag_edges (thread_id, child_id, parent_id, ord) VALUES (?1, ?2, ?3, ?4)";
     for (idx, parent) in node.parents.iter().enumerate() {
         let ord = i64::try_from(idx).unwrap_or(i64::MAX);
         exec_cached(
             tx,
-            edge_sql,
+            INSERT_DAG_EDGE_SQL,
             params![&node.thread_id, node.id.as_str(), parent.as_str(), ord],
         )?;
     }
     Ok(true)
+}
+
+/// Inserts a topologically ordered batch of freshly constructed `(DagNode, payload_json)` pairs
+/// into a brand-new thread inside `tx`, reusing hoisted prepared statements and checking the CJK
+/// FTS trigger once per batch instead of per node.
+pub(crate) fn insert_verified_dag_nodes_batch_in_tx(
+    tx: &Transaction<'_>,
+    nodes: &[(DagNode, String)],
+) -> BistreResult<()> {
+    if nodes.is_empty() {
+        return Ok(());
+    }
+    let cjk_active = crate::search::cjk_index_active(tx)?;
+    let mut node_stmt = tx
+        .prepare_cached(INSERT_NODE_SQL)
+        .map_err(crate::durability::map_sqlite_err)?;
+    let mut edge_stmt = tx
+        .prepare_cached(INSERT_DAG_EDGE_SQL)
+        .map_err(crate::durability::map_sqlite_err)?;
+    let mut cjk_stmt = if cjk_active {
+        Some(
+            tx.prepare_cached("INSERT INTO nodes_fts_cjk(rowid, content) VALUES (?1, ?2)")
+                .map_err(crate::durability::map_sqlite_err)?,
+        )
+    } else {
+        None
+    };
+
+    for (node, payload_json) in nodes {
+        let primary_parent = node.parents.first().map(NodeId::as_str);
+        let (role, content, provider_meta_json) = extract_node_columns(&node.payload);
+        node_stmt
+            .execute(params![
+                node.id.as_str(),
+                &node.thread_id,
+                primary_parent,
+                node.kind.as_str(),
+                role,
+                content,
+                provider_meta_json,
+                payload_json.as_str(),
+                node.created_at_ms
+            ])
+            .map_err(crate::durability::map_sqlite_err)?;
+        if let Some(ref mut stmt) = cjk_stmt
+            && !content.is_empty()
+        {
+            let tokens = crate::search::extract_cjk_tokens(content);
+            if !tokens.is_empty() {
+                stmt.execute(params![tx.last_insert_rowid(), tokens])
+                    .map_err(crate::durability::map_sqlite_err)?;
+            }
+        }
+        for (idx, parent) in node.parents.iter().enumerate() {
+            let ord = i64::try_from(idx).unwrap_or(i64::MAX);
+            edge_stmt
+                .execute(params![
+                    &node.thread_id,
+                    node.id.as_str(),
+                    parent.as_str(),
+                    ord
+                ])
+                .map_err(crate::durability::map_sqlite_err)?;
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn upsert_dag_ref_in_tx(tx: &Transaction<'_>, dag_ref: &DagRef) -> BistreResult<()> {

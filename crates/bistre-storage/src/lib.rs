@@ -144,19 +144,39 @@ fn shutdown_writer_conn(
     read_pool: &ReadPool,
     mark_clean: bool,
 ) -> BistreResult<CheckpointStats> {
-    let first = durability::checkpoint_truncate_checked_with_pool(conn, 8, Some(read_pool))?;
     if !mark_clean {
-        return Ok(first);
+        return durability::checkpoint_truncate_checked_with_pool(conn, 8, Some(read_pool));
     }
-    boot_snapshot::set_kv_meta_on(conn, KV_CLEAN_SHUTDOWN_KEY, CLEAN_SHUTDOWN_MARKER_VALUE)?;
-    let final_stats = durability::checkpoint_truncate_checked_with_pool(conn, 8, Some(read_pool))?;
-    Ok(CheckpointStats {
-        busy: final_stats.busy,
-        log_frames: first.log_frames.saturating_add(final_stats.log_frames),
-        checkpointed_frames: first
-            .checkpointed_frames
-            .saturating_add(final_stats.checkpointed_frames),
-    })
+    // Stage the clean-shutdown marker under `synchronous = NORMAL` so it joins the single
+    // `wal_checkpoint(TRUNCATE)` below (one durable fsync of the main DB instead of three).
+    // If the checkpoint fails, clear the marker before propagating the error.
+    let prior_sync: i64 = conn
+        .pragma_query_value(None, "synchronous", |r| r.get(0))
+        .unwrap_or(2);
+    if prior_sync > 1 {
+        durability::exec_batch(conn, "PRAGMA synchronous = NORMAL;")?;
+    }
+    let write_res =
+        boot_snapshot::set_kv_meta_on(conn, KV_CLEAN_SHUTDOWN_KEY, CLEAN_SHUTDOWN_MARKER_VALUE);
+    if prior_sync > 1 {
+        let restore_res = durability::exec_batch(conn, "PRAGMA synchronous = FULL;");
+        write_res?;
+        restore_res?;
+    } else {
+        write_res?;
+    }
+    match durability::checkpoint_truncate_checked_with_pool(conn, 8, Some(read_pool)) {
+        Ok(stats) => Ok(stats),
+        Err(err) => {
+            if let Err(clear_err) = boot_snapshot::delete_kv_meta_on(conn, KV_CLEAN_SHUTDOWN_KEY) {
+                tracing::debug!(
+                    error = %clear_err,
+                    "failed to clear clean_shutdown marker after checkpoint error"
+                );
+            }
+            Err(err)
+        }
+    }
 }
 
 fn spawn_writer_thread(

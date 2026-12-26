@@ -179,14 +179,62 @@ pub(crate) struct OpenedWriter {
     pub(crate) boot_integrity_skipped: bool,
 }
 
-fn consume_clean_shutdown_marker(conn: &mut Connection) -> BistreResult<bool> {
-    crate::run_tx(conn, |tx| {
-        let existing = get_kv_meta_on(tx, crate::KV_CLEAN_SHUTDOWN_KEY)?;
-        if existing.is_some() {
-            delete_kv_meta_on(tx, crate::KV_CLEAN_SHUTDOWN_KEY)?;
+struct BootKvFlags {
+    providers_seeded: bool,
+    openrouter_seeded: bool,
+    fts_stale: bool,
+    clean_shutdown_raw: Option<String>,
+}
+
+fn load_boot_kv_flags(conn: &Connection) -> BistreResult<BootKvFlags> {
+    let rows = crate::query_all(
+        conn,
+        "SELECT key, value FROM kv_meta WHERE key IN (?1, ?2, ?3, ?4)",
+        rusqlite::params![
+            crate::KV_PROVIDERS_SEEDED_KEY,
+            crate::KV_OPENROUTER_SEEDED_KEY,
+            "search.fts_stale",
+            crate::KV_CLEAN_SHUTDOWN_KEY
+        ],
+        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+    )?;
+    let mut flags = BootKvFlags {
+        providers_seeded: false,
+        openrouter_seeded: false,
+        fts_stale: false,
+        clean_shutdown_raw: None,
+    };
+    for (k, v) in rows {
+        match k.as_str() {
+            k if k == crate::KV_PROVIDERS_SEEDED_KEY => flags.providers_seeded = true,
+            k if k == crate::KV_OPENROUTER_SEEDED_KEY => flags.openrouter_seeded = true,
+            "search.fts_stale" => flags.fts_stale = v == "1",
+            k if k == crate::KV_CLEAN_SHUTDOWN_KEY => flags.clean_shutdown_raw = Some(v),
+            _ => {}
         }
-        Ok(existing.as_deref() == Some(crate::CLEAN_SHUTDOWN_MARKER_VALUE))
-    })
+    }
+    Ok(flags)
+}
+
+fn clear_clean_shutdown_marker_fast(conn: &mut Connection, fast_sync: bool) -> BistreResult<()> {
+    // Clearing the transient boot marker with `synchronous = NORMAL` writes the WAL frame into the
+    // OS page cache immediately (so forced drops / SIGKILL always see it absent) without blocking
+    // cold start on an `fdatasync`. If power fails before any user write, zero user data changed
+    // since the prior clean shutdown; the first real write runs under `synchronous = FULL` and
+    // fsyncs the WAL atomically.
+    if !fast_sync {
+        exec_batch(conn, "PRAGMA synchronous = NORMAL;")?;
+    }
+    let res = crate::run_tx(conn, |tx| {
+        delete_kv_meta_on(tx, crate::KV_CLEAN_SHUTDOWN_KEY)
+    });
+    if !fast_sync {
+        let restore = exec_batch(conn, "PRAGMA synchronous = FULL;");
+        res?;
+        restore?;
+        return Ok(());
+    }
+    res
 }
 
 /// Opens the canonical writer connection, initializes Schema v1 if new, seeds defaults,
@@ -202,9 +250,26 @@ pub(crate) fn open_and_init_writer(db_path: &Path, fast_sync: bool) -> BistreRes
     }
     let initialized = crate::schema::run_migrations(&mut conn, db_path, false)?;
     ensure_default_assistant_if_empty(&conn)?;
-    seed_builtin_providers_once(&conn)?;
-    let fts_stale = crate::search::rebuild_stale_search_index(&mut conn);
-    let clean_shutdown = consume_clean_shutdown_marker(&mut conn)?;
+    let (fts_stale, clean_shutdown) = if initialized {
+        seed_builtin_providers_once(&conn)?;
+        (false, false)
+    } else {
+        let flags = load_boot_kv_flags(&conn)?;
+        if !flags.providers_seeded || !flags.openrouter_seeded {
+            seed_builtin_providers_once(&conn)?;
+        }
+        let stale = if flags.fts_stale {
+            crate::search::rebuild_stale_search_index(&mut conn)
+        } else {
+            false
+        };
+        let is_clean =
+            flags.clean_shutdown_raw.as_deref() == Some(crate::CLEAN_SHUTDOWN_MARKER_VALUE);
+        if flags.clean_shutdown_raw.is_some() {
+            clear_clean_shutdown_marker_fast(&mut conn, fast_sync)?;
+        }
+        (stale, is_clean)
+    };
     let boot_integrity_skipped = !initialized && !fast_sync && clean_shutdown;
     if !initialized && !fast_sync && !clean_shutdown {
         crate::durability::verify_db_integrity(&conn, db_path)?;

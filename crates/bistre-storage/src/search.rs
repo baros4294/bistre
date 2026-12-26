@@ -141,7 +141,7 @@ pub(crate) fn is_cjk_indexable_char(ch: char) -> bool {
 
 /// Extracts deduplicated CJK unigrams and adjacent bigrams from `text`, separated by spaces.
 pub(crate) fn extract_cjk_tokens(text: &str) -> String {
-    if !text.chars().any(is_cjk_indexable_char) {
+    if text.is_ascii() || !text.chars().any(is_cjk_indexable_char) {
         return String::new();
     }
     let (mut seen, mut out, mut prev) = (HashSet::new(), String::new(), None);
@@ -198,7 +198,7 @@ pub(crate) fn build_cjk_fts_query(terms: &[String]) -> Option<(String, Vec<&str>
     (!tokens.is_empty()).then(|| (tokens.join(" "), verify))
 }
 
-fn cjk_index_active(conn: &Connection) -> BistreResult<bool> {
+pub(crate) fn cjk_index_active(conn: &Connection) -> BistreResult<bool> {
     query_exists(
         conn,
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = ?1)",

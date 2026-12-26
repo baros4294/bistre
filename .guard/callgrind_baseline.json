@@ -1,5 +1,5 @@
 {
-  "ir": 80445924,
+  "ir": 70899661,
   "cap_pct": 3.0,
   "harness": "crates/bistre-core/tests/callgrind_harness.rs",
   "profile": "bench-callgrind",
