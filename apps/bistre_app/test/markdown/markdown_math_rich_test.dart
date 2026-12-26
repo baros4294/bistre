@@ -669,4 +669,70 @@ flowchart LR
       expect(btn(L10nKey.bootOpenDataFolder), findsNothing);
     },
   );
+
+  testWidgets(
+    'BootFailedPage scrolls cleanly without overflow at 320x480, 200% text scale, and edge-to-edge insets',
+    (t) async {
+      final writes = mockClipboard(t);
+      final calls = <(String, Map<Object?, Object?>)>[];
+      mockHostChannel(t, (c) {
+        if (c.arguments is Map<Object?, Object?>) {
+          calls.add((c.method, c.arguments as Map<Object?, Object?>));
+        }
+        return true;
+      });
+      BistreDesktopHost.debugLinuxHostCallOverride = (a, args) async {
+        calls.add((a, args));
+        return true;
+      };
+      addTearDown(() => BistreDesktopHost.debugLinuxHostCallOverride = null);
+      var retried = false;
+      const insets = EdgeInsets.only(top: 44, bottom: 34);
+      final l10n = await pumpFresh(
+        t,
+        BootFailedPage(
+          diagnosticKey: 'diag.storage.migration_failed',
+          diagnosticDetail: 'schema_v18',
+          isDesktopOverride: false,
+          onRetry: () => retried = true,
+        ),
+        size: const Size(320, 480),
+        textScale: 2.0,
+        padding: insets,
+      );
+      expect(t.takeException(), isNull);
+      final scrollFinder = find.byType(SingleChildScrollView);
+      expect(scrollFinder, findsOneWidget);
+      final scrollRect = t.getRect(scrollFinder);
+      expect(scrollRect.top, greaterThanOrEqualTo(insets.top));
+      expect(scrollRect.bottom, lessThanOrEqualTo(480 - insets.bottom));
+
+      final retryBtn = find.widgetWithText(
+        EngravedButton,
+        l10n.t(L10nKey.bootTryAgain),
+      );
+      final copyBtn = find.widgetWithText(
+        EngravedButton,
+        l10n.t(L10nKey.bootCopyDetails),
+      );
+      final supportLink = find.text(l10n.t(L10nKey.bootSupportLink));
+      for (final target in [retryBtn, copyBtn, supportLink]) {
+        await t.ensureVisible(target);
+        await t.pump();
+        await t.tap(target);
+        await t.pump();
+      }
+      expect(t.takeException(), isNull);
+      expect(retried, isTrue);
+      expect(writes, isNotEmpty);
+      expect(
+        calls.any(
+          (c) =>
+              (c.$1 == 'openWebLink' || c.$1 == 'open_web_link') &&
+              c.$2['url'] == BootFailedPage.supportUrl,
+        ),
+        isTrue,
+      );
+    },
+  );
 }
