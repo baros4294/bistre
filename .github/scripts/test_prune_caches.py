@@ -245,7 +245,10 @@ class TestPruneCaches(unittest.TestCase):
         for expected in (
             "v0-rust-rust-fortress-v4-",
             "v0-rust-rust-lint-v2-",
+            "v0-rust-rust-desktop-release-v1-",
+            "v0-rust-release-linux-glibc231-v1",
             "bistre-tool-bin-v1-",
+            "bistre-tool-win-bin-v1-",
             "bistre-ffi-debug-v1-",
             "bistre-desktop-rust-bin-v2-",
             "flutter-",
