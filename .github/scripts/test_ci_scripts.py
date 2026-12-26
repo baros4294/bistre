@@ -909,9 +909,10 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
         script = SCRIPTS_DIR / "run-android-emulator-perf.sh"
         script_text = script.read_text(encoding="utf-8")
         self.assertIn('cold_start_budget_ms="${ANDROID_COLD_START_BUDGET_MS:-650}"', script_text)
-        self.assertIn('cold_start_hard_fail_ms="${ANDROID_COLD_START_HARD_FAIL_MS:-900}"', script_text)
+        self.assertIn('cold_start_hard_fail_ms="${ANDROID_COLD_START_HARD_FAIL_MS:-750}"', script_text)
+        self.assertIn('display_gap_hard_fail_ms="${ANDROID_DISPLAY_GAP_HARD_FAIL_MS:-150}"', script_text)
         self.assertIn('idle_pss_budget_mib="${ANDROID_IDLE_PSS_BUDGET_MIB:-65}"', script_text)
-        self.assertIn('idle_pss_hard_fail_mib="${ANDROID_IDLE_PSS_HARD_FAIL_MIB:-85}"', script_text)
+        self.assertIn('idle_pss_hard_fail_mib="${ANDROID_IDLE_PSS_HARD_FAIL_MIB:-75}"', script_text)
 
         with tempfile.TemporaryDirectory() as td:
             root = pathlib.Path(td)
@@ -947,8 +948,9 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             )
             adb.write_text(
                 "#!/usr/bin/env python3\n"
-                "import sys\n"
+                "import os, sys\n"
                 "args = sys.argv[1:]\n"
+                "disp_ts = os.environ.get('TEST_DISPLAYED_TS', '08:09:10.145')\n"
                 "if args[:3] == ['shell', 'getprop', 'sys.boot_completed']:\n"
                 "    print('1')\n"
                 "elif args[:3] == ['shell', 'getprop', 'dev.bootcomplete']:\n"
@@ -958,8 +960,8 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
                 "    print('LaunchState: COLD')\n"
                 "    print('TotalTime: 510')\n"
                 "elif args == ['logcat', '-d']:\n"
-                "    print('I/flutter : [BISTRE_PERF] first_frame_ms=42 rss_bytes=10485760')\n"
-                "    print('I/ActivityTaskManager: Displayed dev.bistre.app/dev.bistre.bistre_app.MainActivity: +510ms')\n"
+                "    print('12-25 08:09:10.100  1234  1256 I flutter : [BISTRE_PERF] first_frame_ms=42 rss_bytes=10485760')\n"
+                "    print(f'12-25 {disp_ts}   567   612 I ActivityTaskManager: Displayed dev.bistre.app/dev.bistre.bistre_app.MainActivity: +510ms')\n"
                 "elif args[:3] == ['shell', 'dumpsys', 'meminfo']:\n"
                 "    print('TOTAL PSS:   61440')\n",
                 encoding="utf-8",
@@ -990,6 +992,18 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             self.assertIn("first_frame_ms=42", proc.stdout)
             self.assertIn("Displayed dev.bistre.app/", proc.stdout)
             self.assertIn("cold_start=510ms", proc.stdout)
+            self.assertIn("display_gap=45ms", proc.stdout)
+
+            slow_gap = subprocess.run(
+                ["bash", str(script), str(apk_path)],
+                env={**env, "TEST_DISPLAYED_TS": "08:09:10.350"},
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            self.assertNotEqual(slow_gap.returncode, 0)
+            self.assertIn("display_gap 250ms exceeds hard-fail threshold 150ms", slow_gap.stderr)
 
     def test_android_proguard_rules_preserve_jni_and_flutter_entrypoints(self) -> None:
         rules = (

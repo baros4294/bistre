@@ -168,71 +168,10 @@ class EventFrame {
 
 /// Thin direct `dart:ffi` wrapper around `libbistre_ffi`.
 class BistreNativeBridge {
-  BistreNativeBridge._(DynamicLibrary lib)
-    : _alloc = lib.lookupFunction<_AllocNative, _AllocDart>(
-        'bistre_alloc_bytes',
-      ),
-      _free = lib.lookupFunction<_FreeNative, _FreeDart>('bistre_free_bytes'),
-      _dialectsJson = lib.lookupFunction<_SyncBuf0Native, _SyncBuf0Dart>(
-        'bistre_provider_dialect_descriptors_json',
-      ),
-      _presetsJson = lib.lookupFunction<_SyncBuf0Native, _SyncBuf0Dart>(
-        'bistre_provider_presets_json',
-      ),
-      _resolveEndpointJson = lib.lookupFunction<_SyncBuf2Native, _SyncBuf2Dart>(
-        'bistre_resolve_provider_endpoint_json',
-      ),
-      _defaultTitlePrompt = lib.lookupFunction<_SyncBuf0Native, _SyncBuf0Dart>(
-        'bistre_default_title_prompt',
-      ),
-      _parseMarkdownAstJson = lib
-          .lookupFunction<_SyncBuf1Native, _SyncBuf1Dart>(
-            'bistre_parse_markdown_ast_json',
-          ),
-      _initRuntime = lib.lookupFunction<_Async2Native, _Async2Dart>(
-        'bistre_init_runtime',
-      ),
-      _shutdownRuntime = lib.lookupFunction<_Async0Native, _Async0Dart>(
-        'bistre_shutdown_runtime',
-      ),
-      _rpcCall = lib.lookupFunction<_Async2Native, _Async2Dart>(
-        'bistre_rpc_call',
-      ),
-      _synthesizeSpeech = lib.lookupFunction<_Async4Native, _Async4Dart>(
-        'bistre_synthesize_speech',
-      ),
-      _getCheckpointBlob = lib.lookupFunction<_Async1Native, _Async1Dart>(
-        'bistre_get_checkpoint_blob',
-      ),
-      _transcribeDictation = lib.lookupFunction<_Async1Native, _Async1Dart>(
-        'bistre_transcribe_dictation_audio',
-      ),
-      _reconnectEvents = lib.lookupFunction<_Async0Native, _Async0Dart>(
-        'bistre_reconnect_event_stream',
-      ),
-      _unsubscribeEvents = lib.lookupFunction<_Async0Native, _Async0Dart>(
-        'bistre_unsubscribe_events',
-      ),
-      _subscribeEvents = lib.lookupFunction<_SubscribeNative, _SubscribeDart>(
-        'bistre_subscribe_events',
-      ),
-      _linuxHostCall = Platform.isLinux
-          ? lib.lookupFunction<_Async2Native, _Async2Dart>(
-              'bistre_linux_host_call',
-            )
-          : null,
-      _linuxPlayWav = Platform.isLinux
-          ? lib.lookupFunction<_Async1Native, _Async1Dart>(
-              'bistre_linux_play_wav_bytes',
-            )
-          : null,
-      _linuxClipboard = Platform.isLinux
-          ? lib.lookupFunction<_Async0Native, _Async0Dart>(
-              'bistre_linux_clipboard_attachments',
-            )
-          : null {
-    _asyncCallable = NativeCallable<_AsyncCbNative>.listener(_onAsyncResult);
-  }
+  BistreNativeBridge._(this._lib);
+
+  /// Creates a bridge bound to [lib] without eagerly resolving any FFI symbols.
+  BistreNativeBridge.fromLibrary(DynamicLibrary lib) : _lib = lib;
 
   static BistreNativeBridge? _instance;
   static bool _probeFailed = false;
@@ -240,27 +179,76 @@ class BistreNativeBridge {
 
   static bool get isRuntimeInitialized => _runtimeInitialized;
 
-  final _AllocDart _alloc;
-  final _FreeDart _free;
-  final _SyncBuf0Dart _dialectsJson;
-  final _SyncBuf0Dart _presetsJson;
-  final _SyncBuf2Dart _resolveEndpointJson;
-  final _SyncBuf0Dart _defaultTitlePrompt;
-  final _SyncBuf1Dart _parseMarkdownAstJson;
-  final _Async2Dart _initRuntime;
-  final _Async0Dart _shutdownRuntime;
-  final _Async2Dart _rpcCall;
-  final _Async4Dart _synthesizeSpeech;
-  final _Async1Dart _getCheckpointBlob;
-  final _Async1Dart _transcribeDictation;
-  final _Async0Dart _reconnectEvents;
-  final _Async0Dart _unsubscribeEvents;
-  final _SubscribeDart _subscribeEvents;
-  final _Async2Dart? _linuxHostCall;
-  final _Async1Dart? _linuxPlayWav;
-  final _Async0Dart? _linuxClipboard;
+  final DynamicLibrary _lib;
 
-  late final NativeCallable<_AsyncCbNative> _asyncCallable;
+  late final _AllocDart _alloc = _lib.lookupFunction<_AllocNative, _AllocDart>(
+    'bistre_alloc_bytes',
+  );
+  late final _FreeDart _free = _lib.lookupFunction<_FreeNative, _FreeDart>(
+    'bistre_free_bytes',
+  );
+  late final _SyncBuf0Dart _dialectsJson = _lib
+      .lookupFunction<_SyncBuf0Native, _SyncBuf0Dart>(
+        'bistre_provider_dialect_descriptors_json',
+      );
+  late final _SyncBuf0Dart _presetsJson = _lib
+      .lookupFunction<_SyncBuf0Native, _SyncBuf0Dart>(
+        'bistre_provider_presets_json',
+      );
+  late final _SyncBuf2Dart _resolveEndpointJson = _lib
+      .lookupFunction<_SyncBuf2Native, _SyncBuf2Dart>(
+        'bistre_resolve_provider_endpoint_json',
+      );
+  late final _SyncBuf0Dart _defaultTitlePrompt = _lib
+      .lookupFunction<_SyncBuf0Native, _SyncBuf0Dart>(
+        'bistre_default_title_prompt',
+      );
+  late final _SyncBuf1Dart _parseMarkdownAstJson = _lib
+      .lookupFunction<_SyncBuf1Native, _SyncBuf1Dart>(
+        'bistre_parse_markdown_ast_json',
+      );
+  late final _Async2Dart _initRuntime = _lib
+      .lookupFunction<_Async2Native, _Async2Dart>('bistre_init_runtime');
+  late final _Async0Dart _shutdownRuntime = _lib
+      .lookupFunction<_Async0Native, _Async0Dart>('bistre_shutdown_runtime');
+  late final _Async2Dart _rpcCall = _lib
+      .lookupFunction<_Async2Native, _Async2Dart>('bistre_rpc_call');
+  late final _Async4Dart _synthesizeSpeech = _lib
+      .lookupFunction<_Async4Native, _Async4Dart>('bistre_synthesize_speech');
+  late final _Async1Dart _getCheckpointBlob = _lib
+      .lookupFunction<_Async1Native, _Async1Dart>('bistre_get_checkpoint_blob');
+  late final _Async1Dart _transcribeDictation = _lib
+      .lookupFunction<_Async1Native, _Async1Dart>(
+        'bistre_transcribe_dictation_audio',
+      );
+  late final _Async0Dart _reconnectEvents = _lib
+      .lookupFunction<_Async0Native, _Async0Dart>(
+        'bistre_reconnect_event_stream',
+      );
+  late final _Async0Dart _unsubscribeEvents = _lib
+      .lookupFunction<_Async0Native, _Async0Dart>('bistre_unsubscribe_events');
+  late final _SubscribeDart _subscribeEvents = _lib
+      .lookupFunction<_SubscribeNative, _SubscribeDart>(
+        'bistre_subscribe_events',
+      );
+  late final _Async2Dart? _linuxHostCall = Platform.isLinux
+      ? _lib.lookupFunction<_Async2Native, _Async2Dart>(
+          'bistre_linux_host_call',
+        )
+      : null;
+  late final _Async1Dart? _linuxPlayWav = Platform.isLinux
+      ? _lib.lookupFunction<_Async1Native, _Async1Dart>(
+          'bistre_linux_play_wav_bytes',
+        )
+      : null;
+  late final _Async0Dart? _linuxClipboard = Platform.isLinux
+      ? _lib.lookupFunction<_Async0Native, _Async0Dart>(
+          'bistre_linux_clipboard_attachments',
+        )
+      : null;
+
+  late final NativeCallable<_AsyncCbNative> _asyncCallable =
+      NativeCallable<_AsyncCbNative>.listener(_onAsyncResult);
   int _nextReqId = 1;
   final Map<int, Completer<(int, Uint8List)>> _pending =
       <int, Completer<(int, Uint8List)>>{};
