@@ -4,8 +4,8 @@ use super::project_extra::{
     appearance_layout_section, appearance_typography_section, default_models_section,
 };
 use super::project_safety::{
-    agent_behavior_section, data_updates_section, trust_budget_section, trust_preset_section,
-    trust_privacy_section,
+    agent_sleep_section, agent_workspace_section, data_storage_section, data_updates_section,
+    trust_budget_section, trust_preset_section, trust_prices_section, trust_privacy_section,
 };
 use super::schema::{
     ChoicePresentation, ControlChoice, ControlSpec, SETTINGS_PROJECTION_SCHEMA_VERSION, SettingId,
@@ -99,10 +99,13 @@ pub fn project_settings(s: &AppSettings, u: &UiPrefsRecord) -> SettingsProjectio
         appearance_layout_section(s, u),
         default_models_section(s),
         trust_budget_section(s),
+        trust_prices_section(s),
         trust_privacy_section(s),
         trust_preset_section(s),
-        agent_behavior_section(s, u),
+        agent_workspace_section(s),
+        agent_sleep_section(s, u),
         data_updates_section(s),
+        data_storage_section(),
     ];
     sections.retain(|sec| !sec.rows.is_empty());
     SettingsProjection {
@@ -401,7 +404,17 @@ fn appearance_theme_section(s: &AppSettings) -> SettingSection {
                     choices: vec![
                         choice("system", "shell.theme.system", Some("system_theme")),
                         choice("day", "shell.theme.day", Some("sun")),
+                        choice(
+                            "deep_sepia",
+                            "settings.appearance.preset_deep_sepia",
+                            Some("moon"),
+                        ),
                         choice("night", "shell.theme.night", Some("moon")),
+                        choice(
+                            "pure_black",
+                            "settings.appearance.preset_pure_black",
+                            Some("moon"),
+                        ),
                     ],
                     presentation: ChoicePresentation::Dropdown,
                 },

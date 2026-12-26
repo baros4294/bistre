@@ -29,10 +29,10 @@ Bistre enforces static guards, lints, dependency audits, and cross-platform test
 
 `.github/scripts/ci_planner.py` scopes CI work by changed paths:
 
-1. **Pull requests (fast Linux gates)**: `guard-and-lint`, `dart-lint`, `workflow-security`, `rust-lint` + doctests, 2-shard `rust-test` (`--profile ci-fast`, `PROPTEST_CASES=8`), 2-shard `flutter-test`, `flutter-goldens`, and `ffi-roundtrip` when FFI/bridge files change.
+1. **Pull requests (fast Linux gates)**: `guard-and-lint`, `dart-lint`, `workflow-security`, `rust-lint` + doctests, 2-shard `rust-test` (`--profile ci-fast`, `PROPTEST_CASES=8`, plus a `heavy-tests` `--no-run` compile gate for `bistre-core` and `bistre-storage`), 2-shard `flutter-test`, `flutter-goldens`, and `ffi-roundtrip` when FFI/bridge files change.
 2. **Push to `main`**: Plans from `before..sha` and adds 4-shard Windows `rust-test`, Windows `rust-lint`, and `packaging-validate` (including AppStream metainfo validation via `appstreamcli validate --no-net packaging/linux/dev.bistre.bistre_app.metainfo.xml`).
 3. **Nightly schedule, `merge_group`, and `main` `workflow_dispatch`**: Full matrices (`--profile ci`, `flutter-desktop`, `android-apk-verify`, `android-emulator-perf`, `rust-bench-stress`) gated under `ci-gate`.
-4. **Automation**: `sync-goldens.yml` refreshes golden PNGs; `automerge.yml` squash-merges verified allowlisted bot PRs after `ci-gate` passes.
+4. **Automation**: `sync-goldens.yml` refreshes golden PNGs; `automerge.yml` squash-merges verified allowlisted bot PRs after `ci-gate` passes, preferring `secrets.STITCH_AUTOMERGE_TOKEN` (whose merge triggers `push` to `main` directly) and falling back to `github.token` with an explicit `ci.yml` dispatch on `main` when unset.
 
 ## FFI Bridge, Versioning, and Release Packaging
 

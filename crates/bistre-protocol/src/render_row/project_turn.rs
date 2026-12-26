@@ -193,6 +193,7 @@ fn finalize_collected_turn(
         title: None,
         body: anchor.content.clone(),
         badges,
+        context_chips: Vec::new(),
         actions,
         style,
         branch_pager: ctx.branch.pagers.get(anchor_idx).cloned().flatten(),
@@ -276,6 +277,7 @@ pub(super) fn build_streaming_row(
             label: "streaming".to_owned(),
             tone: RenderTone::Accent,
         }],
+        context_chips: Vec::new(),
         actions: Vec::new(),
         style: RenderRowStyle::default(),
         branch_pager: None,
@@ -354,9 +356,6 @@ pub(super) fn standalone_actions(
     has_pager: bool,
 ) -> Vec<RenderRowAction> {
     match kind {
-        RenderRowKind::CompactionSummary if idle => {
-            vec![RenderRowAction::Edit, RenderRowAction::UndoCompaction]
-        }
         RenderRowKind::UserMessage => {
             let mut a = vec![RenderRowAction::Copy, RenderRowAction::PinReply];
             if has_pager {

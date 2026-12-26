@@ -62,6 +62,11 @@ test-tools:
 test-goldens:
     cd apps/bistre_app && flutter test --no-pub --tags golden test/
 
+# Run desktop binary size and performance ratchets through bistre-tool.
+perf *flags: tool-build
+    ./target/release/bistre-tool size-check
+    ./target/release/bistre-tool perf {{flags}}
+
 # Validate localization catalogs and generated assets.
 i18n: i18n-check
 

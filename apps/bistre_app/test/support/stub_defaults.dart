@@ -36,14 +36,12 @@ final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'listExcludedNodes': _empty<String>,
   'listChatFiles': _empty<EngineChatFile>,
   'listAppSkills': _empty<EngineSkillIndex>,
-  'discoverWorkspaceSkills': _empty<EngineSkillIndex>,
+  'discoverSkills': _empty<EngineSkillIndex>,
   'listSkillsState': _empty<EngineSkillStateEntry>,
   'listStorageFiles': _empty<EngineStorageFileEntry>,
   'listMemoryEntries': _empty<EngineMemoryEntry>,
   'listCronJobs': _empty<EngineCronJob>,
   'pendingToolApprovals': _empty<BistreEvent>,
-  'getWalletUsageByPurpose': _empty<EnginePurposeUsage>,
-  'getWalletSpendBreakdown': _c(EngineWalletSpendBreakdown.empty),
   'synthesizeSpeech': _empty<int>,
   'fetchProviderModels': _c(kDefaultModels),
   'lookupModelCatalogInfo': _c<EngineModelCatalogInfo?>(kDefaultCatalogInfo),
@@ -69,7 +67,6 @@ final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'respondHostAction': _c(true),
   'deleteStorageFile': _c(true),
   'exportSettingsJson': _c('{}'),
-  'exportWalletLedger': _c('[]'),
   'getDiagnosticLog': _c(''),
   'loadSkillBody': _c(''),
   'installStagedUpdate': _c(''),
@@ -211,7 +208,8 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
       () => gw.nodes.removeWhere((n) => n.threadId == c.arg(0)),
     ),
     'sendAndStreamReply' ||
-    'sendAndStreamReplyWithAttachments' => g(() => _send(gw, c)),
+    'sendAndStreamReplyWithAttachments' ||
+    'sendAndStreamReplyWithContext' => g(() => _send(gw, c)),
     'steerActiveRunNow' => g(() => _send(gw, c, key: 'content')),
     'regenerateReply' || 'regenerateReplyGuided' => g(() => _regen(gw, c)),
     'continueTurn' => g(() => _continue(gw, c)),
@@ -225,6 +223,7 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
         c.named['draft'] as String? ?? '',
       ),
     ),
+    'pruneThreadContext' => g(() => EnginePruneThreadContextResult.empty),
     'getThreadSpendMicros' => g(
       () => gw
           .nodesOf(s(0))
@@ -379,11 +378,25 @@ void _requireReady(_Gw gw) {
 EngineNode _send(_Gw gw, StubCall c, {String key = 'userContent'}) {
   _requireReady(gw);
   final tid = c.named['threadId']! as String;
+  final rawContext =
+      c.named['contextItems'] as List<EngineResolvedContextItem>? ??
+      const <EngineResolvedContextItem>[];
+  final chips = <EngineContextChip>[
+    for (final item in rawContext)
+      if (item.ok && item.content.trim().isNotEmpty)
+        EngineContextChip(
+          kind: item.kind,
+          target: item.target,
+          label: item.label.trim().isNotEmpty ? item.label : item.target,
+          truncated: item.truncated,
+        ),
+  ];
   final user = gw.seedNode(
     threadId: tid,
     parentId: c.named['parentId'] as String?,
     role: 'user',
     content: c.named[key]! as String,
+    contextChips: chips,
   );
   gw
     ..emit(NodeCommittedEvent(user))

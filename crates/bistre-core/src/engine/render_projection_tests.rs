@@ -15,6 +15,8 @@ fn req(thread_id: &str, is_streaming: bool) -> RenderProjectionRequest {
         is_streaming,
         streaming_text: None,
         streaming_thinking: None,
+        before_node_id: None,
+        limit: None,
     }
 }
 
@@ -175,6 +177,55 @@ async fn render_projection_branch_fold_stream() -> Result<(), Box<dyn std::error
     assert_eq!(
         proj.rows.get(3).map(|r| r.kind),
         Some(RenderRowKind::StreamingTurn)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn render_projection_paginates_and_preserves_split_tool_turns()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let engine = crate::InProcessEngine::open(dir.path(), None)?;
+    let th = engine
+        .create_thread(
+            None,
+            "Paged Tool Turn".to_owned(),
+            ThreadMode::Act,
+            None,
+            None,
+        )
+        .await?;
+    seed_tool_turn(&engine, &th.id).await?;
+
+    // Window limit = 2 cuts right between tool_res and a_final, so backward turn alignment
+    // must pull a_call and tool_res into page 1 while leaving u1 for page 2.
+    let mut page1_req = req(&th.id, false);
+    page1_req.limit = Some(2);
+    let page1 = engine.get_thread_render_projection(page1_req).await?;
+    assert!(page1.has_earlier);
+    assert_eq!(page1.rows.len(), 1);
+    assert_eq!(
+        page1.rows.first().map(|r| r.kind),
+        Some(RenderRowKind::AssistantTurn)
+    );
+    assert_eq!(
+        page1
+            .rows
+            .first()
+            .and_then(|r| r.turn.as_ref())
+            .map(|t| t.steps.len()),
+        Some(2)
+    );
+
+    let mut page2_req = req(&th.id, false);
+    page2_req.before_node_id = page1.oldest_node_id.clone();
+    page2_req.limit = Some(2);
+    let page2 = engine.get_thread_render_projection(page2_req).await?;
+    assert!(!page2.has_earlier);
+    assert_eq!(page2.rows.len(), 1);
+    assert_eq!(
+        page2.rows.first().map(|r| r.kind),
+        Some(RenderRowKind::UserMessage)
     );
     Ok(())
 }

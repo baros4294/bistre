@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -12,7 +11,6 @@ import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/desktop_host.dart';
 import '../../shell/chrome/shortcut_combo.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/settings_helpers.dart'
@@ -20,19 +18,16 @@ import '../shell/settings_helpers.dart'
 
 /// Settings > Shortcuts: click a row and press a new shortcut. A press that would take a key
 /// away from typing or editing, or that another action already uses, is refused with the
-/// reason, and recording goes on. On Windows a second section holds the quick entry
-/// shortcut, which works from any app and can be turned off.
+/// reason, and recording goes on.
 class ShortcutsSettingsView extends StatefulWidget {
   const ShortcutsSettingsView({
     super.key,
     required this.controller,
     this.embedded = false,
-    @visibleForTesting this.showQuickEntry,
   });
 
   final FolioController controller;
   final bool embedded;
-  final bool? showQuickEntry;
 
   @override
   State<ShortcutsSettingsView> createState() => _ShortcutsSettingsViewState();
@@ -48,7 +43,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
 
   /// Cached widest keycap strip width so the shortcuts section decides inline vs stacked once.
   Object? _keycapMeasureKey;
-  double _cachedWidestKeycap = 0, _cachedQuickKeycap = 0;
+  double _cachedWidestKeycap = 0;
 
   double _measureKeycapStripWidth(
     String combo,
@@ -123,9 +118,6 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
       key == LogicalKeyboardKey.arrowLeft ||
       key == LogicalKeyboardKey.arrowRight;
 
-  bool get _showQuickEntry =>
-      widget.showQuickEntry ?? (Platform.isWindows || Platform.isLinux);
-
   KeyEventResult _handleKeyCapture(FocusNode node, KeyEvent event) {
     if (_recordingActionId == null || event is! KeyDownEvent) {
       return KeyEventResult.ignored;
@@ -146,7 +138,6 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
     }
     final ctrl = widget.controller;
     final targetId = _recordingActionId!;
-    final quickEntry = targetId == _kQuickEntryId;
     final pressed = ShortcutCombo.record(
       key,
       control: hw.isControlPressed,
@@ -157,26 +148,18 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
     if (pressed == null) return KeyEventResult.handled;
     final l10n = BistreLocalizations.of(context);
     final combo = pressed.combo;
-    // A function key alone is fine inside Bistre, but from any app it would take the key
-    // from every other program.
     final takenBy = combo == null
         ? null
         : ShortcutActionSpec.defaults
-                  .where(
-                    (s) =>
-                        s.id != targetId &&
-                        ShortcutCombo.same(ctrl.shortcutFor(s.id), combo),
-                  )
-                  .firstOrNull
-                  ?.labelKey ??
-              (!quickEntry &&
-                      _showQuickEntry &&
-                      ShortcutCombo.same(ctrl.uiPrefs.quickEntryShortcut, combo)
-                  ? L10nKey.shortcutsQuickEntry
-                  : null);
+              .where(
+                (s) =>
+                    s.id != targetId &&
+                    ShortcutCombo.same(ctrl.shortcutFor(s.id), combo),
+              )
+              .firstOrNull
+              ?.labelKey;
     final refusal = switch (pressed.refusal) {
       ShortcutRefusal.needsModifier => l10n.t(L10nKey.shortcutsNeedsModifier),
-      null when quickEntry && bareKey => l10n.t(L10nKey.shortcutsNeedsModifier),
       ShortcutRefusal.editing => l10n.t(L10nKey.shortcutsKeptForEditing),
       null when takenBy != null => l10n.t(L10nKey.shortcutsTaken, {
         'action': l10n.t(takenBy),
@@ -188,11 +171,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
       return KeyEventResult.handled;
     }
     _cancelRecording();
-    unawaited(
-      quickEntry
-          ? ctrl.setQuickEntryShortcut(combo)
-          : ctrl.setShortcutBinding(targetId, combo),
-    );
+    unawaited(ctrl.setShortcutBinding(targetId, combo));
     return KeyEventResult.handled;
   }
 
@@ -225,14 +204,10 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
             ctrl.shortcutFor(spec.id),
           _kEscCombo,
         ];
-        final quickCombo = _showQuickEntry
-            ? ctrl.uiPrefs.quickEntryShortcut
-            : '';
         final measureKey = Object.hash(
           textDirection,
           textScale,
           theme.typography,
-          quickCombo,
           Object.hashAll(combos),
         );
         if (_keycapMeasureKey != measureKey) {
@@ -245,7 +220,6 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
           _cachedWidestKeycap = combos
               .map(measure)
               .fold(0.0, (a, b) => a > b ? a : b);
-          _cachedQuickKeycap = measure(quickCombo);
           _keycapMeasureKey = measureKey;
         }
         final rowInnerWidth =
@@ -253,9 +227,6 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
         final minLabelWidth = 110.0 * textScale;
         final stackAll =
             rowInnerWidth - _cachedWidestKeycap - 12 < minLabelWidth;
-        final stackQuickEntry =
-            stackAll ||
-            (rowInnerWidth - _cachedQuickKeycap - 12 < minLabelWidth);
 
         return bistreColumn([
           BistreSettingsSection(
@@ -291,8 +262,6 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
               ),
             ],
           ),
-          if (_showQuickEntry)
-            _buildQuickEntry(theme, l10n, ctrl, stacked: stackQuickEntry),
           EngravedButton(
             key: const Key('shortcuts_reset_defaults'),
             label: l10n.t(L10nKey.shortcutsResetDefaults),
@@ -301,7 +270,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
               final ok = await showBistreConfirmDialog(
                 context,
                 title: l10n.t(L10nKey.shortcutsResetDefaults),
-                message: 'Reset all custom keyboard shortcuts back to their default bindings?',
+                message: l10n.t(L10nKey.shortcutsResetDefaultsConfirm),
                 confirmLabel: l10n.t(L10nKey.shortcutsResetDefaults),
                 cancelLabel: l10n.t(L10nKey.threadCancel),
                 reduceMotionOverride: ctrl.reduceMotionOverride,
@@ -325,53 +294,6 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
   }
 
   static const String _kEscCombo = 'Esc';
-
-  /// The recording id of the quick entry row; no in-app action uses it.
-  static const String _kQuickEntryId = 'quick_entry';
-
-  Widget _buildQuickEntry(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    FolioController ctrl, {
-    required bool stacked,
-  }) {
-    final combo = ctrl.uiPrefs.quickEntryShortcut;
-    return BistreSettingsSection(
-      anchorKey: 'appearance.shortcuts.quick_entry',
-      title: l10n.t(L10nKey.shortcutsQuickEntryTitle),
-      children: [
-        bistreColumn([
-          _shortcutRow(
-            theme,
-            label: l10n.t(L10nKey.shortcutsQuickEntry),
-            combo: combo,
-            emptyLabel: l10n.t(L10nKey.shortcutsOff),
-            recording: _recordingActionId == _kQuickEntryId,
-            recordHint: _refusal ?? l10n.t(L10nKey.shortcutsRecordHint),
-            stacked: stacked,
-            onTap: () => _startRecording(_kQuickEntryId),
-          ),
-          BistreSpacing.steb(BistreSpacing.s16, 0, BistreSpacing.s16, 14).pad(
-            bistreColumn([
-              InkText.caption(l10n.t(L10nKey.shortcutsQuickEntryHint)),
-              _buildQuickEntryNoticeText(theme, l10n, combo),
-              if (combo.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                EngravedButton(
-                  label: l10n.t(L10nKey.shortcutsTurnOff),
-                  compact: true,
-                  onPressed: () {
-                    _cancelRecording();
-                    unawaited(ctrl.setQuickEntryShortcut(''));
-                  },
-                ),
-              ],
-            ], start: true),
-          ),
-        ]),
-      ],
-    );
-  }
 }
 
 Widget _shortcutRow(
@@ -414,40 +336,6 @@ Widget _shortcutRow(
       ),
     ),
   ),
-);
-
-Widget _buildQuickEntryNoticeText(
-  BistreThemeData theme,
-  BistreLocalizationController l10n,
-  String combo,
-) => ListenableBuilder(
-  listenable: Listenable.merge([
-    BistreDesktopHost.quickEntryRefused,
-    BistreDesktopHost.quickEntryUnsupported,
-  ]),
-  builder: (_, _) {
-    if (combo.isEmpty) return const SizedBox.shrink();
-    if (BistreDesktopHost.quickEntryRefused.value) {
-      return Semantics(
-        liveRegion: true,
-        child: BistreSpacing.only(t: 6).pad(
-          InkText.caption(
-            l10n.t(L10nKey.shortcutsQuickEntryRefused),
-            color: theme.statusErr,
-          ),
-        ),
-      );
-    }
-    if (BistreDesktopHost.quickEntryUnsupported.value) {
-      return BistreSpacing.only(t: 6).pad(
-        InkText.caption(
-          l10n.t(L10nKey.shortcutsQuickEntryUnsupported),
-          color: theme.inkMuted,
-        ),
-      );
-    }
-    return const SizedBox.shrink();
-  },
 );
 
 Widget _keycapStrip(BistreThemeData theme, String combo) => Directionality(

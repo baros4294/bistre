@@ -60,6 +60,7 @@ plugins:
       bistre_require_finite_custom_painter: true
       bistre_forbid_perf_slop_widgets: true
       bistre_require_technical_input_ltr: true
+      bistre_forbid_hardcoded_ui_strings: true
 
 linter:
   rules:

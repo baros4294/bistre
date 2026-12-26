@@ -148,7 +148,29 @@ pub(crate) fn prepend_omitted_notes(notes: &[String], text: String) -> String {
 }
 
 pub(crate) fn user_text_with_summary_prefix(node: &NodeRecord) -> String {
-    node.content.clone()
+    let Some(raw_meta) = node.provider_meta_json.as_deref() else {
+        return node.content.clone();
+    };
+    let Ok(Value::Object(map)) = serde_json::from_str::<Value>(raw_meta) else {
+        return node.content.clone();
+    };
+    let Some(raw_ctx) = map.get("context_attachments") else {
+        return node.content.clone();
+    };
+    let Ok(items) =
+        serde_json::from_value::<Vec<bistre_protocol::ResolvedContextItem>>(raw_ctx.clone())
+    else {
+        return node.content.clone();
+    };
+    let formatted = bistre_protocol::format_context_attachment_blocks(&items);
+    if formatted.is_empty() {
+        return node.content.clone();
+    }
+    if node.content.is_empty() {
+        formatted
+    } else {
+        format!("{formatted}\n\n{}", node.content)
+    }
 }
 
 pub(crate) fn prepare_user_turn_attachments(
@@ -211,6 +233,12 @@ pub(crate) fn build_openai_responses_input_with_opts<S: std::hash::BuildHasher>(
         .skip(prep.chain_skip)
     {
         match node.role {
+            NodeRole::System if crate::replay_policy::is_branch_fold_record(node) => {
+                out.push(json!({
+                    "role": "user",
+                    "content": [{ "type": "input_text", "text": node.content }],
+                }));
+            }
             NodeRole::System | NodeRole::Unknown => {}
             NodeRole::User => {
                 out.push(user_message_with_parts(
@@ -425,6 +453,13 @@ pub(crate) fn build_anthropic_messages_with_opts<S: std::hash::BuildHasher>(
     let mut i = 0_usize;
     while let Some(node) = history.get(i) {
         match node.role {
+            NodeRole::System if crate::replay_policy::is_branch_fold_record(node) => {
+                out.push(json!({
+                    "role": "user",
+                    "content": [{ "type": "text", "text": node.content }],
+                }));
+                i += 1;
+            }
             NodeRole::System | NodeRole::Unknown => {
                 i += 1;
             }
@@ -567,6 +602,9 @@ pub(crate) fn build_openai_compat_messages_with_opts(
 
     for (idx, (node, meta)) in history.iter().zip(&prep.metas).enumerate() {
         match node.role {
+            NodeRole::System if crate::replay_policy::is_branch_fold_record(node) => {
+                out.push(json!({ "role": "user", "content": node.content }));
+            }
             NodeRole::System | NodeRole::Unknown => {}
             NodeRole::User => {
                 out.push(user_message_with_parts(

@@ -163,7 +163,7 @@ lto = "thin"
 codegen-units = 4
 # `panic = "unwind"` keeps `std::panic::catch_unwind` active at FFI boundaries (`A-084`).
 # Desktop `bistre-daemon` uses `[profile.release-daemon]` (`panic = "abort"`, `opt-level = "z"`),
-# and Android release builds override `CARGO_PROFILE_RELEASE_PANIC=abort` in `apps/bistre_app/hook/build.dart`
+# and Android release builds override `CARGO_PROFILE_RELEASE_PANIC=abort` in `.github/scripts/build-android-ffi.sh`
 # alongside workspace-wide static denial of `panic`/`unwrap_used`/`expect_used`/`indexing_slicing`.
 panic = "unwind"
 strip = "symbols"

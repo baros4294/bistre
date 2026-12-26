@@ -8,7 +8,6 @@ import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
-import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/crash_recorder.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
@@ -412,16 +411,16 @@ void main() {
 
     test('host listeners support multiple subscribers, unsubscribe handles, and snapshot safety', () async {
       final events = <String>[];
-      late VoidCallback offQuick1;
-      offQuick1 = BistreDesktopHost.attachQuickEntryListener(() {
-        events.add('quick1');
-        offQuick1();
+      late VoidCallback offPaste1;
+      offPaste1 = BistreDesktopHost.attachHostPasteListener(() {
+        events.add('paste1');
+        offPaste1();
       });
-      final offQuick2 = BistreDesktopHost.attachQuickEntryListener(
-        () => events.add('quick2'),
+      final offPaste2 = BistreDesktopHost.attachHostPasteListener(
+        () => events.add('paste2'),
       );
-      addTearDown(offQuick1);
-      addTearDown(offQuick2);
+      addTearDown(offPaste1);
+      addTearDown(offPaste2);
 
       final dropped = <List<String>>[];
       void onDropA(List<String> paths) => dropped.add(<String>['A', ...paths]);
@@ -449,9 +448,9 @@ void main() {
       BistreDesktopHost.attachMicPcmListener(onMicB);
       addTearDown(BistreDesktopHost.detachMicPcmListener);
 
-      await _sendFromHost('onQuickEntry');
-      await _sendFromHost('onQuickEntry');
-      expect(events, <String>['quick1', 'quick2', 'quick2']);
+      await _sendFromHost('onHostPaste');
+      await _sendFromHost('onHostPaste');
+      expect(events, <String>['paste1', 'paste2', 'paste2']);
 
       await _sendFromHost('onFilesDropped', <Object?>['a.png', '', 7, 'b.pdf']);
       BistreDesktopHost.detachFilesDroppedListener(onDropA);
@@ -679,7 +678,7 @@ void main() {
             Tristate.isFalse,
           );
 
-          final modelPicker = find.byType(HeaderPressable).last;
+          final modelPicker = find.byKey(const Key('composer_model_switcher'));
           expect(
             _buttonFlags(tester, modelPicker).isExpanded,
             Tristate.isFalse,

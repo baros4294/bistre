@@ -110,7 +110,7 @@ DEFAULT_RUST_CRATES: Dict[str, Dict[str, Any]] = {
 
 ANDROID_KOTLIN_SERVICE_FILES: Set[str] = {
     "apps/bistre_app/android/app/src/main/kotlin/dev/bistre/bistre_app/BistreAgentService.kt",
-    "apps/bistre_app/android/app/src/main/kotlin/dev/bistre/bistre_app/AgentRecoveryWorker.kt",
+    "apps/bistre_app/android/app/src/main/kotlin/dev/bistre/bistre_app/AgentRecoveryJobService.kt",
     "apps/bistre_app/android/app/src/main/kotlin/dev/bistre/bistre_app/MainActivity.kt",
     "apps/bistre_app/android/app/src/main/kotlin/dev/bistre/bistre_app/TermuxBridge.kt",
 }
@@ -138,6 +138,11 @@ PR_EXCLUDED_JOBS: Set[str] = {
 
 GITHUB_SCRIPT_JOBS: Dict[str, Set[str]] = {
     ".github/scripts/provision-android-sdk.sh": {
+        "android-arm64-16kb",
+        "guard-and-lint",
+        "workflow-security",
+    },
+    ".github/scripts/build-android-ffi.sh": {
         "android-arm64-16kb",
         "guard-and-lint",
         "workflow-security",

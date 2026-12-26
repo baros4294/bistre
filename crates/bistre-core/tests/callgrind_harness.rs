@@ -1,5 +1,5 @@
 //! Zero-dependency deterministic hotspots for Linux `valgrind --tool=callgrind` instruction-count
-//! gates (`<= 3%` Ir delta), plus the deterministic multi-hop prompt-cache prefix hit-rate test.
+//! gates (`<= 3%` Ir delta).
 //!
 //! Linux CI usage:
 //! `cargo test --release -p bistre-core --test callgrind_harness --no-run`
@@ -8,8 +8,7 @@
 use std::hint::black_box;
 
 use bistre_core::{
-    SseFramer, TurnToolCompactionPolicy, bench_count_tokens, compact_tool_outputs_for_turn,
-    compact_tool_outputs_with_policy, extract_markdown_link_sources, project_effective_history,
+    SseFramer, bench_apply_masked_tools, bench_count_tokens, extract_markdown_link_sources,
 };
 use bistre_protocol::{NodeRecord, NodeRole, ThreadMode, project_node_meta_single_pass};
 use bistre_storage::{ImportedNodeInput, ImportedThreadInput, StorageHandle};
@@ -71,8 +70,13 @@ fn callgrind_compaction() {
             created_at_ms: i64::try_from(i).unwrap_or(0),
         })
         .collect();
-    let effective = project_effective_history(black_box(&branch), None);
-    let compacted = compact_tool_outputs_with_policy(black_box(&effective), 256, 100, true, false);
+    let masked_ids: Vec<String> = branch
+        .iter()
+        .filter(|n| n.role == NodeRole::Tool)
+        .take(40)
+        .map(|n| n.id.clone())
+        .collect();
+    let compacted = bench_apply_masked_tools(black_box(branch), black_box(&masked_ids), true);
     assert_eq!(black_box(compacted.len()), 240);
 }
 
@@ -145,23 +149,15 @@ fn callgrind_fork_fts5() -> TestResult {
     assert_ne!(hits.len(), 0);
     Ok(())
 }
-
 /// Deterministic multi-hop/tool-turn replay asserting `>= 85%` aggregate prompt-cache prefix read
-/// hit rate across 24 consecutive turns under threshold-gated, 16-step quantized tool compaction.
+/// hit rate across 24 consecutive turns under monotonic reversible tool masking.
 #[test]
 fn prompt_cache_prefix_hit_exceeds_85pct() {
     let system_prompt = "You are a disciplined local engineering assistant.\n".repeat(40);
     let sys_tokens = bench_count_tokens(&system_prompt);
-    let policy = TurnToolCompactionPolicy {
-        max_tool_chars: 320,
-        ctx_window: Some(128_000),
-        base_tokens: sys_tokens,
-        cache_ratio_permille: 100,
-        is_continuing: false,
-        history_open_available: true,
-    };
 
     let mut history: Vec<NodeRecord> = Vec::new();
+    let mut masked_ids: Vec<String> = Vec::new();
     let mut prev_wire_tokens: Vec<(String, u64)> = Vec::new();
     let mut total_input_tokens = 0_u64;
     let mut total_cached_tokens = 0_u64;
@@ -200,8 +196,13 @@ fn prompt_cache_prefix_hit_exceeds_85pct() {
             provider_meta_json: None,
             created_at_ms: i64::try_from(hop * 3 + 2).unwrap_or(0),
         });
+        if hop == 16 {
+            for old_hop in 0..8_usize {
+                masked_ids.push(format!("t-{old_hop:03}"));
+            }
+        }
 
-        let projected = compact_tool_outputs_for_turn(&history, &policy);
+        let projected = bench_apply_masked_tools(history.clone(), &masked_ids, true);
         let mut cur_wire: Vec<(String, u64)> = Vec::with_capacity(projected.len() + 1);
         cur_wire.push((system_prompt.clone(), sys_tokens));
         for node in &projected {

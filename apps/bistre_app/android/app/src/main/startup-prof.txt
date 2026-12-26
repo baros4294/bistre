@@ -19,5 +19,4 @@ PLio/flutter/embedding/engine/dart/DartMessenger;->**(**)**
 PLio/flutter/embedding/engine/renderer/FlutterRenderer;->**(**)**
 PLio/flutter/embedding/engine/systemchannels/**;->**(**)**
 PLio/flutter/plugins/GeneratedPluginRegistrant;->registerWith(**)**
-PLio/flutter/plugins/pathprovider/**;->**(**)**
 PLio/flutter/view/VsyncWaiter;->**(**)**

@@ -28,6 +28,12 @@ const MAX_SKILL_DISCOVERY_BYTES: u64 = 64 * 1024;
 pub(crate) const MAX_INSTRUCTION_READ_BYTES: u64 = 64 * 1024;
 /// Maximum indexed skills per workspace.
 const MAX_INDEXED_SKILLS: usize = 64;
+/// Maximum byte length of a sanitized skill `name` in frontmatter / index entries.
+pub(crate) const MAX_SKILL_NAME_BYTES: usize = 64;
+/// Maximum byte length of a sanitized skill `description` in frontmatter / index entries.
+pub(crate) const MAX_SKILL_DESCRIPTION_BYTES: usize = 256;
+/// Maximum raw byte budget of the assembled workspace skills index body.
+const MAX_SKILLS_INDEX_BYTES: usize = 16 * 1024;
 
 /// Workspace skill folders scanned in deterministic precedence order.
 pub(crate) const WORKSPACE_SKILL_DIRS: &[&str] = &[
@@ -244,14 +250,6 @@ fn relative_skill_path(
 
 /// Loads the full `SKILL.md` instruction body on demand (handle-confined, no symlinks/hardlinks,
 /// capped at 128 KiB).
-/// Formats a workspace instruction file (`AGENTS.md`/`CLAUDE.md`) inside explicit untrusted-data
-/// boundary tags (`D1-04`).
-#[must_use]
-pub(crate) fn format_untrusted_instruction(file_name: &str, text: &str) -> String {
-    let body = format!("[Workspace instructions from {file_name}]\n{text}");
-    crate::tools::untrusted::wrap_untrusted(&format!("workspace_file:{file_name}"), &body)
-}
-
 pub fn load_skill_body(workspace_root: &Path, skill_path: &Path) -> BistreResult<String> {
     let denied = || crate::tool_spill::err_path_denied("skill_outside_workspace");
     let canon_root = std::fs::canonicalize(workspace_root)
@@ -317,26 +315,95 @@ pub fn discover_workspace_instructions(workspace_root: &Path) -> Vec<(PathBuf, S
     crate::tools::rules::discover_workspace_static_instructions(workspace_root)
 }
 
+#[derive(Clone, Copy)]
+enum FrontmatterField {
+    Name,
+    Description,
+}
+
+fn sanitize_frontmatter_field(raw: &str, max_bytes: usize) -> String {
+    let mut out = String::with_capacity(raw.len().min(max_bytes));
+    let mut prev_space = true;
+    for ch in raw.chars() {
+        let is_break_or_space = ch.is_whitespace()
+            || ch.is_control()
+            || matches!(ch, '\u{0085}' | '\u{2028}' | '\u{2029}');
+        if is_break_or_space {
+            if !prev_space {
+                out.push(' ');
+                prev_space = true;
+            }
+        } else {
+            out.push(ch);
+            prev_space = false;
+        }
+    }
+    let trimmed = out.trim_end();
+    let cut = trimmed.floor_char_boundary(max_bytes);
+    trimmed.get(..cut).unwrap_or("").trim_end().to_owned()
+}
+
+fn is_yaml_block_indicator(val: &str) -> bool {
+    matches!(val, "|" | ">" | "|-" | ">-" | "|+" | ">+")
+}
+
 pub(crate) fn parse_skill_frontmatter(raw: &str, fallback_name: &str) -> (String, String) {
-    let mut name = fallback_name.to_owned();
-    let mut description = String::new();
+    let mut raw_name = String::new();
+    let mut raw_description = String::new();
     let trimmed = raw.trim_start();
     if let Some(rest) = trimmed.strip_prefix("---")
         && let Some(end) = rest.find("\n---")
         && let Some(block) = rest.get(..end)
     {
+        let mut active: Option<FrontmatterField> = None;
         for line in block.lines() {
-            if let Some((k, v)) = line.split_once(':') {
+            let is_indented = line.starts_with(char::is_whitespace);
+            if !is_indented
+                && let Some((k, v)) = line.split_once(':')
+                && !k.trim().is_empty()
+                && k.trim()
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+            {
                 let key = k.trim();
                 let val = v.trim().trim_matches('"').trim_matches('\'').trim();
-                if key.eq_ignore_ascii_case("name") && !val.is_empty() {
-                    val.clone_into(&mut name);
-                } else if key.eq_ignore_ascii_case("description") && !val.is_empty() {
-                    val.clone_into(&mut description);
+                if key.eq_ignore_ascii_case("name") {
+                    active = Some(FrontmatterField::Name);
+                    raw_name.clear();
+                    if !is_yaml_block_indicator(val) {
+                        raw_name.push_str(val);
+                    }
+                } else if key.eq_ignore_ascii_case("description") {
+                    active = Some(FrontmatterField::Description);
+                    raw_description.clear();
+                    if !is_yaml_block_indicator(val) {
+                        raw_description.push_str(val);
+                    }
+                } else {
+                    active = None;
+                }
+            } else if let Some(field) = active {
+                let cont = line.trim().trim_matches('"').trim_matches('\'').trim();
+                if !cont.is_empty() {
+                    let dst = match field {
+                        FrontmatterField::Name => &mut raw_name,
+                        FrontmatterField::Description => &mut raw_description,
+                    };
+                    if !dst.is_empty() {
+                        dst.push(' ');
+                    }
+                    dst.push_str(cont);
                 }
             }
         }
     }
+    let clean_name = sanitize_frontmatter_field(&raw_name, MAX_SKILL_NAME_BYTES);
+    let name = if clean_name.is_empty() {
+        sanitize_frontmatter_field(fallback_name, MAX_SKILL_NAME_BYTES)
+    } else {
+        clean_name
+    };
+    let description = sanitize_frontmatter_field(&raw_description, MAX_SKILL_DESCRIPTION_BYTES);
     (name, description)
 }
 
@@ -367,20 +434,117 @@ fn load_disabled_skill_slugs(
     }
 }
 
+fn discover_all_skills_entries_with_home(
+    storage: &bistre_storage::StorageHandle,
+    workspace_roots: &[PathBuf],
+    data_dir: Option<&Path>,
+    home_dir: Option<&Path>,
+) -> Vec<SkillIndexEntry> {
+    let mut all = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut push_unique = |entries: Vec<SkillIndexEntry>| {
+        for entry in entries {
+            if seen.insert(entry.name.to_ascii_lowercase()) {
+                all.push(entry);
+            }
+        }
+    };
+    for root in workspace_roots {
+        push_unique(discover_workspace_skills(root));
+    }
+    for user_root in user_global_skill_roots(storage, home_dir) {
+        push_unique(discover_skills_in(&user_root));
+    }
+    if let Some(dir) = data_dir {
+        push_unique(discover_skills_in(&dir.join("skills")));
+    }
+    all
+}
+
 fn discover_all_skills_entries(
     storage: &bistre_storage::StorageHandle,
     workspace_roots: &[PathBuf],
 ) -> Vec<SkillIndexEntry> {
-    let mut all = Vec::new();
-    for root in workspace_roots {
-        all.extend(discover_workspace_skills(root));
-    }
-    if let Some(home) = crate::tools::rules::resolve_user_home_dir() {
-        for user_root in user_global_skill_roots(storage, Some(&home)) {
-            all.extend(discover_skills_in(&user_root));
+    let home = crate::tools::rules::resolve_user_home_dir();
+    discover_all_skills_entries_with_home(storage, workspace_roots, None, home.as_deref())
+}
+
+fn allowed_skill_roots_for_thread(
+    storage: &bistre_storage::StorageHandle,
+    data_dir: &Path,
+    thread_id: Option<&str>,
+    home_dir: Option<&Path>,
+) -> Vec<PathBuf> {
+    let mut roots = crate::agent_context::workspace_roots_for(storage, thread_id);
+    roots.extend(user_global_skill_roots(storage, home_dir));
+    roots.push(data_dir.join("skills"));
+    roots
+}
+
+pub(crate) fn discover_skills_for_thread_with_home(
+    storage: &bistre_storage::StorageHandle,
+    data_dir: &Path,
+    thread_id: Option<&str>,
+    home_dir: Option<&Path>,
+) -> Vec<SkillIndexEntry> {
+    let workspace_roots = crate::agent_context::workspace_roots_for(storage, thread_id);
+    discover_all_skills_entries_with_home(storage, &workspace_roots, Some(data_dir), home_dir)
+}
+
+/// Discovers skills for `thread_id` across mounted workspace roots, opt-in user-global roots,
+/// and installed app skills (`data_dir/skills`) in deterministic precedence order.
+pub(crate) fn discover_skills_for_thread(
+    storage: &bistre_storage::StorageHandle,
+    data_dir: &Path,
+    thread_id: Option<&str>,
+) -> Vec<SkillIndexEntry> {
+    let home = crate::tools::rules::resolve_user_home_dir();
+    discover_skills_for_thread_with_home(storage, data_dir, thread_id, home.as_deref())
+}
+
+pub(crate) fn load_skill_body_for_thread_with_home(
+    storage: &bistre_storage::StorageHandle,
+    data_dir: &Path,
+    thread_id: Option<&str>,
+    skill_path: &Path,
+    home_dir: Option<&Path>,
+) -> BistreResult<String> {
+    let allowed_roots = allowed_skill_roots_for_thread(storage, data_dir, thread_id, home_dir);
+    let mut saw_not_found = false;
+    for root in &allowed_roots {
+        let Ok(canon_root) = std::fs::canonicalize(root).map(normalize_windows_verbatim) else {
+            continue;
+        };
+        if relative_skill_path(root, &canon_root, skill_path).is_none() {
+            continue;
+        }
+        match load_skill_body(root, skill_path) {
+            Ok(body) => return Ok(body),
+            Err(err) if err.key == bistre_protocol::DiagnosticKey::StorageNotFound => {
+                saw_not_found = true;
+            }
+            Err(err) => return Err(err),
         }
     }
-    all
+    if saw_not_found {
+        Err(crate::tool_spill::err_not_found("skill_not_found"))
+    } else {
+        Err(crate::tool_spill::err_path_denied(
+            "skill_outside_allowed_roots",
+        ))
+    }
+}
+
+/// Loads a `SKILL.md` body confined to the thread's allowed roots (mounted workspace roots,
+/// enabled user-global roots, or `data_dir/skills`).
+pub(crate) fn load_skill_body_for_thread(
+    storage: &bistre_storage::StorageHandle,
+    data_dir: &Path,
+    thread_id: Option<&str>,
+    skill_path: &Path,
+) -> BistreResult<String> {
+    let home = crate::tools::rules::resolve_user_home_dir();
+    load_skill_body_for_thread_with_home(storage, data_dir, thread_id, skill_path, home.as_deref())
 }
 
 /// Builds the prompt index section listing discovered markdown skills across workspace + user folders.
@@ -396,19 +560,32 @@ pub(crate) fn build_skills_index_section(
     if entries.is_empty() {
         return String::new();
     }
-    let mut out = String::from(
-        "[Available workspace skills]\nCall `skill_load(name)` when a skill applies:\n",
-    );
+    let mut list = String::new();
     for entry in entries.into_iter().take(48) {
-        out.push_str("- ");
-        out.push_str(&entry.name);
-        if !entry.description.is_empty() {
-            out.push_str(": ");
-            out.push_str(&entry.description);
+        let name = sanitize_frontmatter_field(&entry.name, MAX_SKILL_NAME_BYTES);
+        let desc = sanitize_frontmatter_field(&entry.description, MAX_SKILL_DESCRIPTION_BYTES);
+        if name.is_empty() {
+            continue;
         }
-        out.push('\n');
+        list.push_str("- ");
+        list.push_str(&name);
+        if !desc.is_empty() {
+            list.push_str(": ");
+            list.push_str(&desc);
+        }
+        list.push('\n');
     }
-    out
+    if list.is_empty() {
+        return String::new();
+    }
+    let wrapped = crate::tools::untrusted::wrap_untrusted_bounded(
+        "skills_index",
+        list.trim_end(),
+        MAX_SKILLS_INDEX_BYTES,
+    );
+    format!(
+        "[Available workspace skills]\nCall `skill_load(name)` when a skill applies:\n{wrapped}"
+    )
 }
 
 /// Dispatches `skill_load` against workspace and user-global markdown skill folders,
@@ -461,14 +638,14 @@ pub(crate) fn dispatch_skill_load(
 /// Lists discovered markdown skills with their enabled state for Settings / IPC.
 pub(crate) fn list_skills_state_entries(
     storage: &bistre_storage::StorageHandle,
+    data_dir: &Path,
     thread_id: Option<&str>,
 ) -> Vec<bistre_protocol::SkillStateEntry> {
-    let roots = crate::agent_context::workspace_roots_for(storage, thread_id);
     let disabled_global = load_disabled_skill_slugs(storage, None);
     let disabled_thread = thread_id.map_or_else(std::collections::HashSet::new, |tid| {
         load_disabled_skill_slugs(storage, Some(tid))
     });
-    discover_all_skills_entries(storage, &roots)
+    discover_skills_for_thread(storage, data_dir, thread_id)
         .into_iter()
         .map(|entry| {
             let enabled_global = !disabled_global.contains(&entry.name);
@@ -585,6 +762,151 @@ mod tests {
 
         let agents = discover_workspace_instructions(dir.path());
         assert!(!agents.is_empty(), "expected AGENTS.md");
+        Ok(())
+    }
+
+    fn write_skill(
+        base: &Path,
+        rel_dir: &str,
+        name: &str,
+        desc: &str,
+        body: &str,
+    ) -> Result<PathBuf, Box<dyn std::error::Error>> {
+        let dir = base.join(rel_dir);
+        std::fs::create_dir_all(&dir)?;
+        let file = dir.join("SKILL.md");
+        bistre_protocol::atomic_write_bytes(
+            &file,
+            format!("---\nname: {name}\ndescription: {desc}\n---\n{body}").as_bytes(),
+        )?;
+        Ok(file)
+    }
+
+    #[test]
+    fn thread_scoped_discovery_includes_primary_secondary_user_and_app_roots() -> TestResult {
+        let data = tempdir()?;
+        let ws1 = tempdir()?;
+        let ws2 = tempdir()?;
+        let home = tempdir()?;
+        let storage = bistre_storage::StorageHandle::open(data.path().join("db.sqlite"))?;
+        storage.set_kv_meta(
+            "agent.workspace_root".to_owned(),
+            ws1.path().display().to_string(),
+        )?;
+        storage.set_kv_meta(
+            "agent.workspace_folders".to_owned(),
+            serde_json::to_string(&[ws1.path(), ws2.path()])?,
+        )?;
+        storage.set_kv_meta("agent.external_user_dirs".to_owned(), "true".to_owned())?;
+
+        write_skill(
+            ws1.path(),
+            ".agents/skills/shared",
+            "shared",
+            "Primary wins",
+            "p1",
+        )?;
+        write_skill(
+            ws2.path(),
+            "skills/secondary",
+            "secondary",
+            "From ws2",
+            "p2",
+        )?;
+        write_skill(
+            home.path(),
+            ".agents/skills/user-only",
+            "user-only",
+            "From home",
+            "u1",
+        )?;
+        write_skill(
+            home.path(),
+            ".agents/skills/shared",
+            "shared",
+            "User loses",
+            "u2",
+        )?;
+        write_skill(
+            data.path(),
+            "skills/app-only",
+            "app-only",
+            "Installed app",
+            "a1",
+        )?;
+        write_skill(data.path(), "skills/shared", "shared", "App loses", "a2")?;
+
+        let found =
+            discover_skills_for_thread_with_home(&storage, data.path(), None, Some(home.path()));
+        let names: Vec<&str> = found.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, vec!["shared", "secondary", "user-only", "app-only"]);
+        assert_eq!(
+            found.first().map(|s| s.description.as_str()),
+            Some("Primary wins")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn thread_scoped_body_load_confines_app_user_and_workspace_roots() -> TestResult {
+        let data = tempdir()?;
+        let home = tempdir()?;
+        let outside = tempdir()?;
+        let storage = bistre_storage::StorageHandle::open(data.path().join("db.sqlite"))?;
+        let app_skill = write_skill(
+            data.path(),
+            "skills/review",
+            "review",
+            "App",
+            "App instructions",
+        )?;
+        let user_skill = write_skill(
+            home.path(),
+            ".agents/skills/global",
+            "global",
+            "User",
+            "User instructions",
+        )?;
+        let outside_skill = write_skill(outside.path(), "evil", "evil", "Outside", "Secret")?;
+
+        let app_body = load_skill_body_for_thread_with_home(
+            &storage,
+            data.path(),
+            None,
+            &app_skill,
+            Some(home.path()),
+        )?;
+        assert!(app_body.contains("App instructions"));
+
+        let user_denied = load_skill_body_for_thread_with_home(
+            &storage,
+            data.path(),
+            None,
+            &user_skill,
+            Some(home.path()),
+        )
+        .map_err(|e| e.key);
+        assert_eq!(user_denied, Err(DiagnosticKey::ToolPathDenied));
+
+        storage.set_kv_meta("agent.external_user_dirs".to_owned(), "true".to_owned())?;
+        let user_body = load_skill_body_for_thread_with_home(
+            &storage,
+            data.path(),
+            None,
+            &user_skill,
+            Some(home.path()),
+        )?;
+        assert!(user_body.contains("User instructions"));
+
+        let outside_denied = load_skill_body_for_thread_with_home(
+            &storage,
+            data.path(),
+            None,
+            &outside_skill,
+            Some(home.path()),
+        )
+        .map_err(|e| e.key);
+        assert_eq!(outside_denied, Err(DiagnosticKey::ToolPathDenied));
         Ok(())
     }
 }

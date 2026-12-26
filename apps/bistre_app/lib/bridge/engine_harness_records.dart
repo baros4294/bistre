@@ -391,41 +391,6 @@ class EngineAttachmentInput {
   };
 }
 
-enum EngineSpendPurpose { chat, helper, title, summary, translation, voice }
-
-class EnginePurposeUsage {
-  const EnginePurposeUsage({
-    required this.purpose,
-    required this.requests,
-    required this.costMicros,
-    this.inputTokens = 0,
-    this.outputTokens = 0,
-  });
-
-  final EngineSpendPurpose purpose;
-  final int requests, costMicros, inputTokens, outputTokens;
-
-  int get totalTokens => inputTokens + outputTokens;
-
-  static EnginePurposeUsage fromJson(Map<String, Object?> m) {
-    final p = switch (jsonStr(m, 'purpose')) {
-      'helper' => EngineSpendPurpose.helper,
-      'title' => EngineSpendPurpose.title,
-      'summary' => EngineSpendPurpose.summary,
-      'translation' => EngineSpendPurpose.translation,
-      'voice' => EngineSpendPurpose.voice,
-      _ => EngineSpendPurpose.chat,
-    };
-    return EnginePurposeUsage(
-      purpose: p,
-      requests: jsonInt(m, 'requests'),
-      costMicros: jsonInt(m, 'cost'),
-      inputTokens: jsonInt(m, 'input_tokens'),
-      outputTokens: jsonInt(m, 'output_tokens'),
-    );
-  }
-}
-
 /// One thread with a finished, non-cancelled run newer than its last-viewed revision.
 class EngineUnreadDoneEntry {
   const EngineUnreadDoneEntry({

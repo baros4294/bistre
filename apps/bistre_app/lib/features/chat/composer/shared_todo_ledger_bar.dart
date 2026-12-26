@@ -6,6 +6,8 @@ import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
+import '../../../l10n/bistre_localizations.dart';
+import '../../../l10n/l10n_keys.g.dart';
 
 /// Compact, scannable DAG-anchored Shared Todo Ledger bar mounted above the
 /// composer whenever the active branch has todo items.
@@ -31,6 +33,7 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar> {
     final todos = widget.todos;
     if (todos.isEmpty) return const SizedBox.shrink();
     final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
     final activeTodos = [
       for (final t in todos)
         if (!t.isCancelled) t,
@@ -43,6 +46,7 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar> {
         todos.last;
     final allDone = total > 0 && done == total;
     final statusColor = allDone ? theme.statusOk : theme.accentBrass;
+    final countArgs = <String, Object>{'done': done, 'total': total};
 
     return FolioSurface(
       key: const Key('shared_todo_ledger_bar'),
@@ -51,7 +55,7 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar> {
       child: bistreColumn([
         BistreInteractive(
           key: const Key('shared_todo_ledger_toggle'),
-          semanticsLabel: 'Work tasks: $done of $total done',
+          semanticsLabel: l10n.t(L10nKey.chatTodoLedgerSemantics, countArgs),
           expanded: _expanded,
           onTap: () => setState(() => _expanded = !_expanded),
           builder: (_, hovered, _) => bistrePanel(
@@ -62,7 +66,7 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar> {
               [
                 BistreUiIcon.check.glyph(14, statusColor),
                 WaxSealBadge(
-                  label: 'Work $done/$total',
+                  label: l10n.t(L10nKey.chatTodoLedgerBadge, countArgs),
                   status: allDone ? WaxSealStatus.ok : WaxSealStatus.neutral,
                   tabularFigures: true,
                 ),

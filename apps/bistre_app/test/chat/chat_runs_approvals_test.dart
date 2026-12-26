@@ -577,7 +577,7 @@ void main() {
       final b = gw.seedThread(title: 'Chat B', updatedAtMs: 1000).id;
       final skillGate = Completer<String>();
       gw.on<List<EngineSkillIndex>>(
-        'discoverWorkspaceSkills',
+        'discoverSkills',
         (_) => const <EngineSkillIndex>[
           EngineSkillIndex(
             name: 'review',

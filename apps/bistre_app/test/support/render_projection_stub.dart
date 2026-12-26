@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/features/chat/composer/composer_context_mentions.dart';
 
 import 'recording_stub_gateway.dart';
 
@@ -12,7 +13,16 @@ EngineRenderProjection buildStubRenderProjection(
   RecordingStubGateway gw,
   EngineRenderProjectionRequest req,
 ) {
-  final all = gw.nodesOf(req.threadId);
+  final full = gw.nodesOf(req.threadId);
+  var endIdx = full.length;
+  if (req.beforeNodeId != null) {
+    final anchorIdx = full.indexWhere((n) => n.id == req.beforeNodeId);
+    endIdx = anchorIdx < 0 ? 0 : anchorIdx;
+  }
+  final cap = (req.limit ?? 80).clamp(1, 500);
+  final startIdx = endIdx > cap ? endIdx - cap : 0;
+  final hasEarlier = startIdx > 0;
+  final all = full.sublist(startIdx, endIdx);
   final visible = _resolveBranch(all, req.selectedChildren);
   final metas = [_forMeta(visible)];
   final parsed = metas.first;
@@ -125,6 +135,8 @@ EngineRenderProjection buildStubRenderProjection(
     trailingLiveSteps: trailingSteps,
     trailingDurationMs: trailingMs,
     trailingHasSignature: trailingSig,
+    hasEarlier: hasEarlier,
+    oldestNodeId: all.firstOrNull?.id,
   );
 }
 
@@ -206,6 +218,15 @@ EngineRenderRow _singleRow(
           turnUsage: _mergeUsage([n]),
         )
       : null;
+  var body = n.content;
+  var contextChips = n.contextChips;
+  if (n.role == 'user' && contextChips.isEmpty) {
+    final split = splitLegacyContextPrefix(n.content);
+    if (split.chips.isNotEmpty) {
+      contextChips = split.chips;
+      body = split.cleanText;
+    }
+  }
   return EngineRenderRow(
     key: 'node:${n.id}',
     kind: kind,
@@ -214,7 +235,8 @@ EngineRenderRow _singleRow(
     coveredNodeIds: [n.id],
     role: n.role,
     createdAtMs: n.createdAtMs,
-    body: n.content,
+    body: body,
+    contextChips: contextChips,
     style: style,
     turn: turn,
   );
@@ -315,9 +337,13 @@ List<EngineNode> _resolveBranch(
   Map<String, int> selected,
 ) {
   if (all.isEmpty) return const <EngineNode>[];
+  final loadedIds = <String>{for (final n in all) n.id};
   final byParent = <String?, List<EngineNode>>{};
   for (final n in all) {
-    (byParent[n.parentId] ??= <EngineNode>[]).add(n);
+    final key = n.parentId != null && loadedIds.contains(n.parentId)
+        ? n.parentId
+        : null;
+    (byParent[key] ??= <EngineNode>[]).add(n);
   }
   final out = <EngineNode>[];
   String? cur;

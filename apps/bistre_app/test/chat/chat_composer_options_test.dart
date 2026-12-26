@@ -209,6 +209,8 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('8 s'), findsOne);
       expect(find.text('Soundtrack'), findsOne);
+      await t.ensureVisible(find.text('8 s'));
+      await t.pumpAndSettle();
       await t.tap(find.text('8 s'));
       await t.pumpAndSettle();
       expect(s.controller.mediaOptions.video.durationS, 8);

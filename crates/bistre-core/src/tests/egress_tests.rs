@@ -948,3 +948,126 @@ fn thread_mode_parses_universal_act_and_plan_with_legacy_aliases() {
     assert_eq!(ThreadMode::Act.as_str(), "act");
     assert_eq!(ThreadMode::Plan.as_str(), "plan");
 }
+
+async fn local_dialect_chat(
+    server: &MockServer,
+    dialect: ProviderDialect,
+    base_suffix: &str,
+    model: &str,
+) -> Result<LocalChat, Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let engine =
+        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let provider = engine
+        .create_provider(
+            "Local Dialect".to_owned(),
+            dialect,
+            format!("{}{base_suffix}", server.base()),
+            model.to_owned(),
+            String::new(),
+            String::new(),
+            Some("k".to_owned()),
+        )
+        .await?;
+    let thread = engine
+        .create_thread(None, "t".to_owned(), ThreadMode::Act, None, None)
+        .await?;
+    engine
+        .update_thread(
+            thread.id.clone(),
+            ThreadPatch {
+                provider_id_override: Some(Some(provider.id.clone())),
+                model_id_override: Some(Some(model.to_owned())),
+                ..ThreadPatch::default()
+            },
+        )
+        .await?;
+    Ok(LocalChat {
+        dir,
+        engine,
+        provider_id: provider.id,
+        thread_id: thread.id,
+    })
+}
+
+#[tokio::test]
+async fn openai_in_progress_early_eof_retries_automatically_to_completion() -> TestResult {
+    let dropped = "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_drop\",\"status\":\"in_progress\"}}\n\n";
+    let completed = concat!(
+        "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_ok\",\"status\":\"in_progress\"}}\n\n",
+        "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Recovered OpenAI\"}\n\n",
+        "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_ok\",\"status\":\"completed\",\"usage\":{\"input_tokens\":4,\"output_tokens\":2}}}\n\n",
+    );
+    let server = MockServer::start(vec![Scripted::sse(dropped), Scripted::sse(completed)]).await?;
+    let chat = local_dialect_chat(
+        &server,
+        ProviderDialect::OpenAi,
+        "/v1",
+        crate::test_support::TEST_CHAT_MODEL,
+    )
+    .await?;
+    let mut rx = chat.engine.subscribe_events();
+    chat.engine
+        .send_and_stream_reply(chat.thread_id.clone(), None, "hi".to_owned())
+        .await?;
+    let diags = diagnostics_until_finished(&mut rx, &chat.thread_id).await?;
+    assert!(
+        diags
+            .iter()
+            .any(|(k, _)| *k == DiagnosticKey::RunBackoffWaiting)
+    );
+    let seen = server.finish().await;
+    assert_eq!(seen.len(), 2);
+    let nodes = chat.engine.list_nodes(chat.thread_id.clone()).await?;
+    let reply = nodes
+        .iter()
+        .rev()
+        .find(|n| n.role == bistre_protocol::NodeRole::Assistant)
+        .ok_or("missing assistant reply")?;
+    assert_eq!(reply.content, "Recovered OpenAI");
+    assert!(!node_meta_flag(reply, "interrupted"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn gemini_in_progress_disconnect_retries_automatically_to_completion() -> TestResult {
+    let dropped = "data: {\"event_type\":\"interaction.created\",\"interaction\":{\"id\":\"int_drop\",\"status\":\"in_progress\"}}\n\n";
+    let completed = concat!(
+        "data: {\"event_type\":\"interaction.created\",\"interaction\":{\"id\":\"int_ok\",\"status\":\"in_progress\"}}\n\n",
+        "data: {\"event_type\":\"content.delta\",\"delta\":{\"type\":\"text\",\"text\":\"Recovered Gemini\"}}\n\n",
+        "data: {\"event_type\":\"interaction.completed\",\"interaction\":{\"id\":\"int_ok\",\"status\":\"completed\",\"usage\":{\"total_input_tokens\":4,\"total_output_tokens\":2}}}\n\n",
+    );
+    let server = MockServer::start(vec![
+        Scripted::sse(dropped).truncated(4096),
+        Scripted::sse(completed),
+    ])
+    .await?;
+    let chat = local_dialect_chat(
+        &server,
+        ProviderDialect::GoogleGemini,
+        "",
+        crate::test_support::TEST_GEMINI_MODEL,
+    )
+    .await?;
+    let mut rx = chat.engine.subscribe_events();
+    chat.engine
+        .send_and_stream_reply(chat.thread_id.clone(), None, "hi".to_owned())
+        .await?;
+    let diags = diagnostics_until_finished(&mut rx, &chat.thread_id).await?;
+    assert!(
+        diags
+            .iter()
+            .any(|(k, _)| *k == DiagnosticKey::RunBackoffWaiting)
+    );
+    let seen = server.finish().await;
+    assert_eq!(seen.len(), 2);
+    let nodes = chat.engine.list_nodes(chat.thread_id.clone()).await?;
+    let reply = nodes
+        .iter()
+        .rev()
+        .find(|n| n.role == bistre_protocol::NodeRole::Assistant)
+        .ok_or("missing assistant reply")?;
+    assert_eq!(reply.content, "Recovered Gemini");
+    assert!(!node_meta_flag(reply, "interrupted"));
+    Ok(())
+}
