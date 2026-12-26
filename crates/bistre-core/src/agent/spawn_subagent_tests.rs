@@ -1510,7 +1510,7 @@ async fn anthropic_multi_step_subagent_without_preamble_text_sends_structured_to
     })?;
 
     let catalog = resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
-    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
     let out = fx
         .run_worker(&catalog, &cancel_flag, &RunApprovalPolicy::INTERACTIVE)
         .await?;
