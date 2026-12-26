@@ -42,18 +42,13 @@ impl GroundingSource {
         if url.is_empty() || url.len() > MAX_URL_BYTES {
             return None;
         }
-        let Ok(parsed) = crate::url_parse::Url::parse(url) else {
-            return None;
-        };
-        if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
-            return None;
-        }
+        let url = crate::url_parse::Url::parse_http_canonical(url)?;
         let title = bounded(title, MAX_TITLE_CHARS);
         let cited_text = cited_text
             .map(|t| bounded(t, MAX_CITED_CHARS))
             .filter(|t| !t.is_empty());
         Some(Self {
-            url: parsed.into(),
+            url,
             title,
             cited_text,
         })

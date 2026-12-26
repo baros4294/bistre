@@ -159,10 +159,10 @@ pub(crate) fn user_global_skill_roots(
         .iter()
         .filter_map(|rel_sub| {
             let rel_path = Path::new(rel_sub);
-            let abs = canon_home.join(rel_path);
+            let canon_abs = canon_home.join(rel_path);
             (!has_reparse_component(&canon_home, rel_path)
-                && std::fs::symlink_metadata(&abs).is_ok_and(|m| m.is_dir()))
-            .then_some(abs)
+                && std::fs::symlink_metadata(&canon_abs).is_ok_and(|m| m.is_dir()))
+            .then(|| home.join(rel_path))
         })
         .collect()
 }
@@ -229,6 +229,40 @@ pub fn discover_skills_in(dir: &Path) -> Vec<SkillIndexEntry> {
     found
 }
 
+fn has_any_reparse_ancestor(path: &Path) -> bool {
+    for anc in path.ancestors() {
+        if anc.parent().is_none() {
+            break;
+        }
+        if is_path_reparse_or_symlink(anc).unwrap_or(true) {
+            return true;
+        }
+    }
+    false
+}
+
+fn relative_via_canonical_ancestor(norm_skill: &Path, canon_root: &Path) -> Option<PathBuf> {
+    let mut rev_parts = Vec::new();
+    let mut cur = norm_skill;
+    while let (Some(name), Some(parent)) = (cur.file_name(), cur.parent()) {
+        rev_parts.push(name);
+        if let Ok(canon_parent) = std::fs::canonicalize(parent).map(normalize_windows_verbatim)
+            && canon_parent == canon_root
+        {
+            if has_any_reparse_ancestor(parent) {
+                return None;
+            }
+            let mut rel = PathBuf::new();
+            for part in rev_parts.into_iter().rev() {
+                rel.push(part);
+            }
+            return Some(rel);
+        }
+        cur = parent;
+    }
+    None
+}
+
 fn relative_skill_path(
     workspace_root: &Path,
     canon_root: &Path,
@@ -239,13 +273,13 @@ fn relative_skill_path(
     }
     let norm_skill = normalize_windows_verbatim(skill_path.to_path_buf());
     let norm_root = normalize_windows_verbatim(workspace_root.to_path_buf());
-    match norm_skill
+    if let Ok(rel) = norm_skill
         .strip_prefix(canon_root)
         .or_else(|_| norm_skill.strip_prefix(&norm_root))
     {
-        Ok(rel) => Some(rel.to_path_buf()),
-        Err(_) => None,
+        return Some(rel.to_path_buf());
     }
+    relative_via_canonical_ancestor(&norm_skill, canon_root)
 }
 
 /// Loads the full `SKILL.md` instruction body on demand (handle-confined, no symlinks/hardlinks,
@@ -907,6 +941,80 @@ mod tests {
         )
         .map_err(|e| e.key);
         assert_eq!(outside_denied, Err(DiagnosticKey::ToolPathDenied));
+        Ok(())
+    }
+
+    #[test]
+    fn canonical_alias_prefix_loads_but_traversal_fails() -> TestResult {
+        let base = tempdir()?;
+        let root = base.path().join("workspace");
+        let other = base.path().join("other");
+        let outside = base.path().join("outside");
+        std::fs::create_dir_all(&other)?;
+        let _skill = write_skill(&root, "skills/review", "review", "Alias", "Alias body")?;
+        let _evil = write_skill(&outside, "evil", "evil", "Evil", "Secret")?;
+
+        let aliased = other
+            .join("..")
+            .join("workspace")
+            .join("skills")
+            .join("review")
+            .join("SKILL.md");
+        let body = load_skill_body(&root, &aliased)?;
+        assert!(body.contains("Alias body"));
+
+        let escape = root
+            .join("skills")
+            .join("..")
+            .join("..")
+            .join("outside")
+            .join("evil")
+            .join("SKILL.md");
+        let err = load_skill_body(&root, &escape)
+            .err()
+            .ok_or("traversal must be denied")?;
+        assert_eq!(err.key, DiagnosticKey::ToolPathDenied);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_into_or_out_of_root_is_denied() -> TestResult {
+        use std::os::unix::fs::symlink;
+
+        let base = tempdir()?;
+        let root = base.path().join("root");
+        let outside = base.path().join("outside");
+        let real_skill = write_skill(&root, "sub", "ok", "Ok", "Valid")?;
+        let outside_skill = write_skill(&outside, "secret", "s", "S", "Secret")?;
+
+        let out_file_link = outside.join("SKILL.md");
+        symlink(&real_skill, &out_file_link)?;
+        assert_eq!(
+            load_skill_body(&root, &out_file_link).map_err(|e| e.key),
+            Err(DiagnosticKey::ToolPathDenied)
+        );
+
+        let out_sub_link = outside.join("sub_link");
+        symlink(root.join("sub"), &out_sub_link)?;
+        assert_eq!(
+            load_skill_body(&root, &out_sub_link.join("SKILL.md")).map_err(|e| e.key),
+            Err(DiagnosticKey::ToolPathDenied)
+        );
+
+        let out_root_link = outside.join("root_link");
+        symlink(&root, &out_root_link)?;
+        assert_eq!(
+            load_skill_body(&root, &out_root_link.join("sub").join("SKILL.md")).map_err(|e| e.key),
+            Err(DiagnosticKey::ToolPathDenied)
+        );
+
+        let inside_escape = root.join("escape");
+        symlink(outside_skill.parent().ok_or("parent")?, &inside_escape)?;
+        assert_eq!(
+            load_skill_body(&root, &inside_escape.join("SKILL.md")).map_err(|e| e.key),
+            Err(DiagnosticKey::ToolPathDenied)
+        );
         Ok(())
     }
 }

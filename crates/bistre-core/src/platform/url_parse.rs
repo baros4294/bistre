@@ -50,6 +50,33 @@ impl fmt::Debug for Url {
 }
 
 impl Url {
+    /// Validates and canonicalizes an `http`/`https` URL directly into its serialized string,
+    /// avoiding intermediate component allocations on already-canonical domain URLs.
+    pub(crate) fn parse_http_canonical(raw: &str) -> Option<String> {
+        if raw.is_empty() || raw.bytes().any(|b| b <= 0x20 || b == 0x7F) {
+            return None;
+        }
+        if let Some(after_scheme) = raw
+            .strip_prefix("https://")
+            .or_else(|| raw.strip_prefix("http://"))
+            && let Some(slash) = after_scheme.find('/')
+            && let Some(host) = after_scheme.get(..slash)
+            && !host.is_empty()
+            && host
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'.'))
+            && host.bytes().any(|b| matches!(b, b'g'..=b'w' | b'y'..=b'z'))
+        {
+            return Some(raw.to_owned());
+        }
+        match Self::parse(raw) {
+            Ok(parsed) if is_http_like(parsed.scheme()) && parsed.host_str().is_some() => {
+                Some(parsed.into())
+            }
+            Ok(_) | Err(_) => None,
+        }
+    }
+
     /// Parses an absolute URL string.
     pub fn parse(raw: &str) -> Result<Self, UrlParseError> {
         if raw.is_empty() || raw.bytes().any(|b| b <= 0x20 || b == 0x7F) {
@@ -288,7 +315,16 @@ impl Url {
     }
 
     fn rebuild_serialized(&mut self) {
-        let mut out = String::new();
+        let cap = self.scheme.len()
+            + 3
+            + self.username.len()
+            + self.password.as_ref().map_or(0, |p| p.len() + 2)
+            + self.host.as_ref().map_or(0, String::len)
+            + usize::from(self.port.is_some()) * 6
+            + self.path.len()
+            + self.query.as_ref().map_or(0, |q| q.len() + 1)
+            + self.fragment.as_ref().map_or(0, |f| f.len() + 1);
+        let mut out = String::with_capacity(cap);
         out.push_str(&self.scheme);
         out.push(':');
         if self.has_authority {

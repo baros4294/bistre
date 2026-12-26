@@ -50,9 +50,7 @@ fn for_each_non_fenced_region(text: &str, mut on_region: impl FnMut(&str)) {
     let mut active_fence: Option<(u8, usize)> = None;
 
     while line_start < len {
-        let rel_nl = bytes
-            .get(line_start..)
-            .and_then(|s| s.iter().position(|&b| b == b'\n'));
+        let rel_nl = text.get(line_start..).and_then(|s| s.find('\n'));
         let line_end = rel_nl.map_or(len, |p| line_start + p);
         let next_line = rel_nl.map_or(len, |p| line_start + p + 1);
         let raw_line = bytes.get(line_start..line_end).unwrap_or(&[]);
@@ -130,14 +128,15 @@ const C_RPAREN: usize = 6;
 struct RegionCursors([usize; 7]);
 
 impl RegionCursors {
-    fn next(&mut self, slot: usize, bytes: &[u8], from: usize, needle: u8) -> usize {
+    fn next(&mut self, slot: usize, region: &str, from: usize, needle: u8) -> usize {
+        let bytes = region.as_bytes();
         let Some(cursor) = self.0.get_mut(slot) else {
             return bytes.len();
         };
         if *cursor < from || (*cursor < bytes.len() && bytes.get(*cursor) != Some(&needle)) {
-            *cursor = bytes
+            *cursor = region
                 .get(from..)
-                .and_then(|s| s.iter().position(|&b| b == needle))
+                .and_then(|s| s.find(char::from(needle)))
                 .map_or(bytes.len(), |pos| from + pos);
         }
         *cursor
@@ -264,23 +263,24 @@ fn skip_backtick_run(
 }
 
 fn scan_label(
-    bytes: &[u8],
+    region: &str,
     open_idx: usize,
     cursors: &mut RegionCursors,
     bt_index: &mut BacktickIndex,
 ) -> LabelScan {
+    let bytes = region.as_bytes();
     let mut pos = open_idx + 1;
     let mut has_escape = false;
     while pos < bytes.len() {
-        let next_close = cursors.next(C_CLOSE, bytes, pos, b']');
+        let next_close = cursors.next(C_CLOSE, region, pos, b']');
         if next_close == bytes.len() {
             return LabelScan::JumpTo(bytes.len());
         }
-        let next_open = cursors.next(C_OPEN, bytes, pos, b'[');
-        let next_nl = cursors.next(C_NL, bytes, pos, b'\n');
-        let next_cr = cursors.next(C_CR, bytes, pos, b'\r');
-        let next_tick = cursors.next(C_TICK, bytes, pos, b'`');
-        let next_escape = cursors.next(C_ESC, bytes, pos, b'\\');
+        let next_open = cursors.next(C_OPEN, region, pos, b'[');
+        let next_nl = cursors.next(C_NL, region, pos, b'\n');
+        let next_cr = cursors.next(C_CR, region, pos, b'\r');
+        let next_tick = cursors.next(C_TICK, region, pos, b'`');
+        let next_escape = cursors.next(C_ESC, region, pos, b'\\');
         let earliest = next_close
             .min(next_open)
             .min(next_nl)
@@ -294,8 +294,8 @@ fn scan_label(
             pos = next_pos;
         } else if earliest == next_tick {
             let line_end = cursors
-                .next(C_NL, bytes, earliest + 1, b'\n')
-                .min(cursors.next(C_CR, bytes, earliest + 1, b'\r'));
+                .next(C_NL, region, earliest + 1, b'\n')
+                .min(cursors.next(C_CR, region, earliest + 1, b'\r'));
             pos = skip_backtick_run(bytes, earliest, line_end, bt_index);
         } else if earliest == next_nl || earliest == next_cr {
             return LabelScan::JumpTo(earliest + 1);
@@ -319,12 +319,12 @@ fn scan_region(region: &str, emitted: &mut usize, on_link: &mut impl FnMut(&str,
     let mut i = 0_usize;
 
     while i < len && *emitted < MAX_LINKS {
-        let next_open = cursors.next(C_OPEN, bytes, i, b'[');
+        let next_open = cursors.next(C_OPEN, region, i, b'[');
         if next_open == len {
             break;
         }
-        let next_tick = cursors.next(C_TICK, bytes, i, b'`');
-        let next_escape = cursors.next(C_ESC, bytes, i, b'\\');
+        let next_tick = cursors.next(C_TICK, region, i, b'`');
+        let next_escape = cursors.next(C_ESC, region, i, b'\\');
         if next_escape < next_open && next_escape < next_tick {
             i = step_escape(bytes, next_escape).0;
             continue;
@@ -335,7 +335,7 @@ fn scan_region(region: &str, emitted: &mut usize, on_link: &mut impl FnMut(&str,
         }
 
         let (close_idx, has_escape) =
-            match scan_label(bytes, next_open, &mut cursors, &mut bt_index) {
+            match scan_label(region, next_open, &mut cursors, &mut bt_index) {
                 LabelScan::Found {
                     close_idx,
                     has_escape,
@@ -350,7 +350,7 @@ fn scan_region(region: &str, emitted: &mut usize, on_link: &mut impl FnMut(&str,
             continue;
         }
         let url_start = close_idx + 2;
-        let next_rparen = cursors.next(C_RPAREN, bytes, url_start, b')');
+        let next_rparen = cursors.next(C_RPAREN, region, url_start, b')');
         if next_rparen == len {
             break;
         }
