@@ -16,6 +16,7 @@ from PIL import Image, ImageChops, ImageStat
 BLANK_STDDEV_THRESHOLD = 4.0
 LOOP_WRAP_DIFF_MAX = 1.0
 MIN_BROWSER_DELAY_MS = 16
+DEFAULT_MAX_SIZE_MB = 10.0
 
 
 def _tick_duration_ms(frame_index: int, base_duration_ms: int) -> int:
@@ -52,6 +53,7 @@ def assemble_webp(
     method: int,
     duration_ms: int,
     keyframes_dir: Path | None,
+    max_size_mb: float = DEFAULT_MAX_SIZE_MB,
 ) -> None:
     if duration_ms < MIN_BROWSER_DELAY_MS:
         raise SystemExit(
@@ -210,6 +212,10 @@ def assemble_webp(
             raise SystemExit(
                 f"FAIL-CLOSED: loop_wrap_diff_mean={loop_wrap_diff_mean:.4f} >= {LOOP_WRAP_DIFF_MAX}"
             )
+        if max_size_mb > 0 and size_mb > max_size_mb:
+            raise SystemExit(
+                f"FAIL-CLOSED: size_mb={size_mb:.2f} MiB > max_size_mb={max_size_mb:.2f} MiB"
+            )
 
 
 def main() -> None:
@@ -236,6 +242,7 @@ def main() -> None:
     parser.add_argument("--method", type=int, default=4)
     parser.add_argument("--duration-ms", type=int, default=16)
     parser.add_argument("--keyframes-dir", type=Path, default=None)
+    parser.add_argument("--max-size-mb", type=float, default=DEFAULT_MAX_SIZE_MB)
     args = parser.parse_args()
 
     assemble_webp(
@@ -248,6 +255,7 @@ def main() -> None:
         method=args.method,
         duration_ms=args.duration_ms,
         keyframes_dir=args.keyframes_dir,
+        max_size_mb=args.max_size_mb,
     )
 
 

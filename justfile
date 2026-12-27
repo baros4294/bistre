@@ -62,10 +62,11 @@ test-tools:
 test-goldens:
     cd apps/bistre_app && BISTRE_CAPTURE_GALLERY=1 BISTRE_GOLDENS=compare flutter test --no-pub -P gallery test/gallery_test.dart
 
-# Regenerate the deterministic 60 fps animated WebP walkthrough for README.md.
+# Regenerate the deterministic 60 fps desktop and mobile animated WebP walkthroughs for README.md.
 demo-webp:
     cd apps/bistre_app && BISTRE_CAPTURE_DEMO=1 flutter test --no-pub test/demo_capture.dart
     python3 tools/assemble_demo_webp.py
+    python3 tools/assemble_demo_webp.py --frames-dir apps/bistre_app/build/demo_mobile_frames --output docs/assets/bistre-demo-mobile-60fps.webp --width 588 --height 1266
 
 # Run desktop binary size and performance ratchets through bistre-tool.
 perf *flags: tool-build

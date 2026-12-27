@@ -18,7 +18,9 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/bistre-demo-60fps.webp" alt="Bistre 60 fps walkthrough: Editorial Welcome, Shared Todo Ledger, @ context mentions, LaTeX math, GFM tables, Mermaid diagrams, Command Palette, Studio Workbench, Branch Compare, and Warm Sepia to Warm Dark settings" width="960" />
+  <img src="docs/assets/bistre-demo-60fps.webp" alt="Bistre desktop 60 fps walkthrough: Editorial Welcome, Shared Todo Ledger, @ context mentions, LaTeX math, GFM tables, Mermaid diagrams, Studio Workbench, Diff Review, and Warm Sepia to Warm Dark settings" width="696" />
+  &nbsp;&nbsp;
+  <img src="docs/assets/bistre-demo-mobile-60fps.webp" alt="Bistre mobile 60 fps walkthrough: Editorial Welcome, swipeable sidebar drawer, live streaming, rich artifacts, and Warm Sepia to Warm Dark settings" width="180" />
 </p>
 
 ## Download
