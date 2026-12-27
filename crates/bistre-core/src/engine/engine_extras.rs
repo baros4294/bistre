@@ -11,98 +11,119 @@ use bistre_protocol::{
     NodeRecord, NodeRole, StorageFileEntry,
 };
 
-use crate::media::stt_billing::{
-    reserve_live_voice_billing, reserve_tts_billing, resolve_dictation_provider,
-};
+use crate::engine::execution_target::load_key_ring_from_vault;
+use crate::events::{emit, emit_logged, note_write};
 use crate::{
-    events::{emit, note_write},
-    live_voice::LiveVoiceSessionConfig,
-};
-use crate::{
-    media_fallback::transcribe_ephemeral_wav,
     off_worker::blocking,
-    voice::{SpeechOptions, settle_tts_cost_micros, synthesize_speech_with_privacy},
     {BoxFuture, InProcessEngine, attachments, storage_files},
 };
 
 impl InProcessEngine {
-    pub(crate) fn get_provider_api_keys_inner(
+    pub(crate) async fn get_provider_api_keys_inner(
         &self,
-        provider_id: &str,
+        provider_id: String,
     ) -> BistreResult<Vec<String>> {
-        let ring = self.load_key_ring(provider_id)?;
-        Ok(ring.all_keys())
+        let vault = Arc::clone(&self.vault);
+        blocking(move || Ok(load_key_ring_from_vault(&vault, &provider_id)?.all_keys())).await
     }
 
-    pub(crate) fn enqueue_steering_inner(
+    pub(crate) async fn enqueue_steering_inner(
         &self,
-        thread_id: &str,
-        content: &str,
+        thread_id: String,
+        content: String,
         lane: bistre_protocol::SteeringLane,
-        attachment_inputs: &[AttachmentInput],
-        context_items: &[bistre_protocol::ResolvedContextItem],
+        attachment_inputs: Vec<AttachmentInput>,
+        context_items: Vec<bistre_protocol::ResolvedContextItem>,
     ) -> BistreResult<bistre_protocol::SteeringMessage> {
-        let trimmed = content.trim();
+        let trimmed = content.trim().to_owned();
         if trimmed.is_empty() && attachment_inputs.is_empty() {
             return Err(crate::tool_spill::err_invalid("empty_steering_message"));
         }
-        let mut stored_attachments = Vec::with_capacity(attachment_inputs.len());
-        for input in attachment_inputs {
-            stored_attachments.push(attachments::ingest_attachment(&self.data_dir, input)?);
+        let (data_dir, storage, events_tx, tid) = (
+            self.data_dir.clone(),
+            Arc::clone(&self.storage),
+            self.events_tx.clone(),
+            thread_id.clone(),
+        );
+        let msg = blocking(move || {
+            let mut stored = Vec::with_capacity(attachment_inputs.len());
+            for input in &attachment_inputs {
+                stored.push(attachments::ingest_attachment(&data_dir, input)?);
+            }
+            let sanitized_ctx = sanitize_context_attachments(&context_items);
+            let attachments_json =
+                crate::turn_context::encode_steering_payload(&stored, &sanitized_ctx);
+            let run_id = storage
+                .list_agent_runs(Some(&tid), true, 1)?
+                .into_iter()
+                .next()
+                .map(|r| r.id);
+            let msg = storage.enqueue_steering_message(
+                tid.clone(),
+                run_id,
+                &trimmed,
+                attachments_json,
+                lane,
+            )?;
+            let pending_count =
+                u32::try_from(storage.list_pending_steering(&tid)?.len()).unwrap_or(u32::MAX);
+            emit_logged(
+                &storage,
+                &events_tx,
+                Some(tid.clone()),
+                EngineEvent::SteeringQueueChanged {
+                    thread_id: tid,
+                    pending_count,
+                },
+            );
+            Ok(msg)
+        })
+        .await?;
+        if lane == bistre_protocol::SteeringLane::Steer && self.wake_run(&thread_id) {
+            tracing::debug!(thread_id = %thread_id, "woke suspended run for steer message");
         }
-        let sanitized_ctx = sanitize_context_attachments(context_items);
-        let attachments_json =
-            crate::turn_context::encode_steering_payload(&stored_attachments, &sanitized_ctx);
-        let run_id = self
-            .storage
-            .list_agent_runs(Some(thread_id), true, 1)?
-            .into_iter()
-            .next()
-            .map(|r| r.id);
-        let msg = self.storage.enqueue_steering_message(
-            thread_id.to_owned(),
-            run_id,
-            trimmed,
-            attachments_json,
-            lane,
-        )?;
-        self.emit_steering_queue_changed(thread_id, lane == bistre_protocol::SteeringLane::Steer)?;
         Ok(msg)
     }
 
-    pub(crate) fn send_with_attachments_and_context_inner(
+    pub(crate) async fn send_with_attachments_and_context_inner(
         &self,
         thread_id: String,
         parent_id: Option<String>,
-        user_content: &str,
-        attachment_inputs: &[AttachmentInput],
-        context_items: &[bistre_protocol::ResolvedContextItem],
+        user_content: String,
+        attachment_inputs: Vec<AttachmentInput>,
+        context_items: Vec<bistre_protocol::ResolvedContextItem>,
     ) -> BistreResult<NodeRecord> {
-        let trimmed = user_content.trim();
+        let trimmed = user_content.trim().to_owned();
         if trimmed.is_empty() && attachment_inputs.is_empty() {
             return Err(crate::tool_spill::err_invalid("empty_prompt"));
         }
-        let mut stored_attachments = Vec::with_capacity(attachment_inputs.len());
-        for input in attachment_inputs {
-            stored_attachments.push(attachments::ingest_attachment(&self.data_dir, input)?);
-        }
-        let sanitized_ctx = sanitize_context_attachments(context_items);
+        let data_dir = self.data_dir.clone();
+        let stored_attachments = blocking(move || {
+            let mut stored = Vec::with_capacity(attachment_inputs.len());
+            for input in &attachment_inputs {
+                stored.push(attachments::ingest_attachment(&data_dir, input)?);
+            }
+            Ok(stored)
+        })
+        .await?;
+        let sanitized_ctx = sanitize_context_attachments(&context_items);
         self.send_with_stored_attachments_and_context_inner(
             thread_id,
             parent_id,
             trimmed,
-            &stored_attachments,
-            &sanitized_ctx,
+            stored_attachments,
+            sanitized_ctx,
             crate::agent::RunApprovalPolicy::INTERACTIVE,
         )
+        .await
     }
 
-    pub(crate) fn send_with_stored_attachments_inner(
+    pub(crate) async fn send_with_stored_attachments_inner(
         &self,
         thread_id: String,
         parent_id: Option<String>,
-        trimmed_content: &str,
-        stored_attachments: &[bistre_protocol::StoredAttachment],
+        trimmed_content: String,
+        stored_attachments: Vec<bistre_protocol::StoredAttachment>,
         origin: crate::agent::RunApprovalPolicy,
     ) -> BistreResult<NodeRecord> {
         self.send_with_stored_attachments_and_context_inner(
@@ -110,55 +131,60 @@ impl InProcessEngine {
             parent_id,
             trimmed_content,
             stored_attachments,
-            &[],
+            Vec::new(),
             origin,
         )
+        .await
     }
 
-    fn send_with_stored_attachments_and_context_inner(
+    async fn send_with_stored_attachments_and_context_inner(
         &self,
         thread_id: String,
         parent_id: Option<String>,
-        trimmed_content: &str,
-        stored_attachments: &[bistre_protocol::StoredAttachment],
-        context_attachments: &[bistre_protocol::ResolvedContextItem],
+        trimmed_content: String,
+        stored_attachments: Vec<bistre_protocol::StoredAttachment>,
+        context_attachments: Vec<bistre_protocol::ResolvedContextItem>,
         origin: crate::agent::RunApprovalPolicy,
     ) -> BistreResult<NodeRecord> {
         let trimmed = trimmed_content.trim().to_owned();
         if trimmed.is_empty() && stored_attachments.is_empty() {
             return Err(crate::tool_spill::err_invalid("empty_prompt"));
         }
-        let turn = self.prepare_thread_turn(&thread_id, (None, None))?;
-
-        let meta_json = Some(build_user_turn_meta(
-            stored_attachments,
-            context_attachments,
-        ));
-
-        let effective_text = if trimmed.is_empty() {
-            crate::turn_context::fallback_attachment_text(stored_attachments)
-        } else {
-            trimmed
-        };
-
-        let user_node = self.storage.append_node(
-            thread_id.clone(),
-            parent_id,
-            NodeRole::User,
-            effective_text,
-            meta_json,
-        )?;
-        emit(
-            &self.events_tx,
-            EngineEvent::NodeCommitted {
-                node: user_node.clone(),
-            },
-        );
-        note_write(
-            "draft_clear",
-            self.storage.save_draft(thread_id, String::new()),
-        );
-        self.spawn_prepared_stream(turn, user_node.id.clone(), origin)?;
+        let deps = self.execution_target_deps();
+        let events_tx = self.events_tx.clone();
+        let (turn, user_node) = blocking(move || {
+            let turn = deps.prepare_thread_turn(&thread_id, (None, None))?;
+            let meta_json = Some(build_user_turn_meta(
+                &stored_attachments,
+                &context_attachments,
+            ));
+            let effective_text = if trimmed.is_empty() {
+                crate::turn_context::fallback_attachment_text(&stored_attachments)
+            } else {
+                trimmed
+            };
+            let user_node = deps.storage.append_node(
+                thread_id.clone(),
+                parent_id,
+                NodeRole::User,
+                effective_text,
+                meta_json,
+            )?;
+            emit(
+                &events_tx,
+                EngineEvent::NodeCommitted {
+                    node: user_node.clone(),
+                },
+            );
+            note_write(
+                "draft_clear",
+                deps.storage.save_draft(thread_id, String::new()),
+            );
+            Ok((turn, user_node))
+        })
+        .await?;
+        self.spawn_prepared_stream_async(turn, user_node.id.clone(), origin)
+            .await?;
         Ok(user_node)
     }
 
@@ -192,92 +218,6 @@ impl InProcessEngine {
             .get_provider(provider_id)?
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
         Ok(self.hydrate_provider(raw))
-    }
-
-    async fn resolve_provider_with_rates(
-        &self,
-        provider_id: &str,
-        model_id: &str,
-    ) -> BistreResult<(
-        bistre_protocol::ProviderProfile,
-        crate::provider_prefs::ProviderAdvancedPrefs,
-        crate::credentials::KeyRing,
-        Option<crate::registry::ModelRates>,
-    )> {
-        let hydrated = self.require_hydrated_provider(provider_id)?;
-        let adv = crate::provider_prefs::load_provider_advanced(&self.storage, provider_id);
-        let profile = adv.speaking(&hydrated);
-        let keys = self.load_key_ring(provider_id)?;
-        let raw_rates = self
-            .pricing()
-            .rates_for(&crate::registry::CatalogScope::of(&hydrated), model_id)
-            .await;
-        let rates = adv.resolve_rates(model_id, raw_rates);
-        Ok((profile, adv, keys, rates))
-    }
-
-    pub(crate) async fn synthesize_speech_inner(
-        &self,
-        provider_id: &str,
-        model_id: &str,
-        text: &str,
-        voice_name: Option<&str>,
-    ) -> BistreResult<Vec<u8>> {
-        let (profile, _adv, keys, rates) = self
-            .resolve_provider_with_rates(provider_id, model_id)
-            .await?;
-        let reservation =
-            reserve_tts_billing(&self.storage, &profile, model_id, rates.as_ref(), text)?;
-        let catalog_voice = self
-            .pricing()
-            .snapshot()
-            .voice(model_id)
-            .map(ToOwned::to_owned);
-        let voice_name = voice_name
-            .filter(|v| !v.trim().is_empty())
-            .or(catalog_voice.as_deref());
-        let mut opts = SpeechOptions::for_engine(&self.storage, provider_id, voice_name)?;
-        opts.require_pcm_wav = true;
-        let http = self.http_client()?;
-        let audio =
-            synthesize_speech_with_privacy(&http, &profile, &keys, model_id, text, &opts).await?;
-        if let Some((reservation, fallback_est)) = reservation {
-            let (cost, in_units, out_tokens) = rates
-                .as_ref()
-                .and_then(|r| settle_tts_cost_micros(profile.dialect, r, text, &audio))
-                .unwrap_or((fallback_est, 0, 0));
-            reservation.settle(cost, in_units, out_tokens, "estimated".to_owned())?;
-        }
-        Ok(audio)
-    }
-
-    pub(crate) async fn start_live_voice_session_inner(
-        &self,
-        provider_id: &str,
-        model_id: &str,
-        voice_name: String,
-        system_prompt: String,
-    ) -> BistreResult<String> {
-        let (profile, adv, keys, rates) = self
-            .resolve_provider_with_rates(provider_id, model_id)
-            .await?;
-        let overrides = crate::provider_prefs::load_provider_overrides(&self.storage, provider_id)?;
-        let billing =
-            reserve_live_voice_billing(&self.storage, &profile, model_id, rates, &system_prompt)?;
-        self.live_voice().start_session(
-            LiveVoiceSessionConfig {
-                provider: profile,
-                keys,
-                model: model_id.to_owned(),
-                voice: voice_name,
-                system_prompt,
-                auth_mode: adv.auth_mode,
-                extra_headers: overrides.headers,
-                allow_insecure_http: adv.allow_insecure_http,
-                billing,
-            },
-            self.events_tx.clone(),
-        )
     }
 
     /// The workspace's hooks, their digest, and whether exactly this file is approved.
@@ -334,37 +274,6 @@ impl InProcessEngine {
             self.exact_token_cache.invalidate_provider(provider_id);
         }
         res
-    }
-
-    /// Transcribes a desktop dictation WAV clip through the configured or discovered STT provider
-    /// (`OpenAI` `/audio/transcriptions` or Gemini audio), with `KeyRing` rotation and Wallet Shield
-    /// audio-duration billing, zero disk cache.
-    pub(crate) async fn transcribe_dictation_audio_inner(
-        &self,
-        wav_bytes: Vec<u8>,
-    ) -> BistreResult<String> {
-        if wav_bytes.is_empty() {
-            return Err(crate::tool_spill::err_invalid("dictation_empty"));
-        }
-        let profiles = self.hydrated_providers()?;
-        let snap = self.pricing().snapshot();
-        let (chosen, model) = resolve_dictation_provider(&self.storage, &profiles, &snap)?;
-        let keys = self.load_key_ring(&chosen.id)?;
-        let rates = self
-            .pricing()
-            .rates_for(&crate::registry::CatalogScope::of(&chosen), &model)
-            .await;
-        let http = self.http_client()?;
-        transcribe_ephemeral_wav(
-            &self.storage,
-            &http,
-            &chosen,
-            &keys,
-            &model,
-            rates,
-            &wav_bytes,
-        )
-        .await
     }
 
     /// Returns a monotonic history revision for `thread_id`.

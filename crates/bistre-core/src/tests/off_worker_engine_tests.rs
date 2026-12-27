@@ -275,3 +275,164 @@ async fn create_isolated_cron_worktree_registers_off_worker() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn engine_extras_voice_and_shutdown_offload_to_blocking_pool() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let engine = open_test_engine(dir.path())?;
+    let provider = assert_runs_on_blocking_pool(|| {
+        engine.create_provider(
+            "KeyRevealProv".to_owned(),
+            ProviderDialect::CustomOpenAi,
+            "http://127.0.0.1:9/v1".to_owned(),
+            TEST_CHAT_MODEL.to_owned(),
+            "openai".to_owned(),
+            String::new(),
+            Some("sk-reveal-1\nsk-reveal-2".to_owned()),
+        )
+    })??;
+
+    let keys = assert_runs_on_blocking_pool(|| engine.get_provider_api_keys(provider.id.clone()))??;
+    assert_eq!(
+        keys,
+        vec!["sk-reveal-1".to_owned(), "sk-reveal-2".to_owned()]
+    );
+
+    let thread = assert_runs_on_blocking_pool(|| {
+        engine.create_thread(None, "SteerOffload".to_owned(), ThreadMode::Act, None, None)
+    })??;
+    let steered = assert_runs_on_blocking_pool(|| {
+        engine.enqueue_steering(
+            thread.id.clone(),
+            "steer off-worker".to_owned(),
+            bistre_protocol::SteeringLane::Steer,
+            Vec::new(),
+            Vec::new(),
+        )
+    })??;
+    assert_eq!(steered.content, "steer off-worker");
+
+    let tts_err = assert_runs_on_blocking_pool(|| {
+        engine.synthesize_speech(
+            "missing-provider".to_owned(),
+            TEST_CHAT_MODEL.to_owned(),
+            "hello".to_owned(),
+            None,
+        )
+    })?;
+    assert!(tts_err.is_err());
+
+    let live_err = assert_runs_on_blocking_pool(|| {
+        engine.start_live_voice_session(
+            "missing-provider".to_owned(),
+            TEST_CHAT_MODEL.to_owned(),
+            "alloy".to_owned(),
+            "sys".to_owned(),
+        )
+    })?;
+    assert!(live_err.is_err());
+
+    assert_runs_on_blocking_pool(|| engine.shutdown())??;
+    Ok(())
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn power_resume_and_send_offload_when_read_pool_is_quiesced() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let engine = open_test_engine(dir.path())?;
+    let thread = engine
+        .create_thread(None, "PowerResume".to_owned(), ThreadMode::Act, None, None)
+        .await?;
+    let user_node = engine
+        .append_node(
+            thread.id.clone(),
+            None,
+            NodeRole::User,
+            "resume me".to_owned(),
+            None,
+        )
+        .await?;
+    let run = engine
+        .storage()
+        .create_agent_run(bistre_storage::CreateAgentRunParams {
+            thread_id: thread.id.clone(),
+            parent_run_id: None,
+            root_node_id: Some(user_node.id),
+            mode: ThreadMode::Act,
+            max_steps: 4,
+            unattended_policy: bistre_protocol::UnattendedPolicy::default(),
+            worktree_path: None,
+        })?;
+    engine.storage().update_agent_run(
+        run.id,
+        crate::AgentRunUpdate {
+            status: Some(bistre_protocol::RunStatus::SleepPaused),
+            ..crate::AgentRunUpdate::default()
+        },
+    )?;
+
+    // Resuming while the read pool is quiesced proves notify_power_event_inner,
+    // resume_auto_resumed_run_async, and its failure transition all run off-worker.
+    let resumed = run_while_read_pool_quiesced(
+        &engine,
+        engine.notify_power_event(bistre_protocol::SystemPowerEvent::DidResume),
+    )
+    .await?;
+    assert_eq!(resumed, 1);
+
+    // Sending without a configured provider hits prepare_thread_turn off-worker and returns Err.
+    let send_res = run_while_read_pool_quiesced(
+        &engine,
+        engine.send_with_attachments_and_context_inner(
+            thread.id,
+            None,
+            "hello".to_owned(),
+            Vec::new(),
+            Vec::new(),
+        ),
+    )
+    .await;
+    assert!(send_res.is_err());
+
+    engine.shutdown().await?;
+    Ok(())
+}
+
+#[cfg(feature = "desktop-host")]
+#[tokio::test(flavor = "current_thread")]
+async fn cron_start_scheduled_run_offloads_when_read_pool_is_quiesced() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let engine = open_test_engine(dir.path())?;
+    let job = engine
+        .upsert_cron_job(bistre_protocol::CronJobRecord {
+            id: "job-offload-check".to_owned(),
+            name: "Cron Offload".to_owned(),
+            schedule_expr: "every:60".to_owned(),
+            prompt: "ping".to_owned(),
+            mode: ThreadMode::Act,
+            assistant_id: String::new(),
+            unattended_policy: bistre_protocol::UnattendedPolicy::default(),
+            use_worktree: true,
+            enabled: true,
+            next_run_ms: 1,
+            last_run_id: None,
+            last_status: "started".to_owned(),
+            workspace_id: String::new(),
+        })
+        .await?;
+
+    // Missing workspace root forces prepare_cron_worktree (workspace_roots_for) and
+    // start_scheduled_run's failure persist_cron_run_state_async to run while read pool is quiesced.
+    let res = run_while_read_pool_quiesced(&engine, engine.start_scheduled_run(job)).await;
+    assert!(res.is_err());
+
+    let jobs = engine.list_cron_jobs().await?;
+    let saved = jobs
+        .iter()
+        .find(|j| j.id == "job-offload-check")
+        .ok_or("missing cron job")?;
+    assert!(saved.last_status.starts_with("failed:"));
+
+    engine.shutdown().await?;
+    Ok(())
+}
