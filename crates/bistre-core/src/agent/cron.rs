@@ -155,6 +155,23 @@ fn persist_cron_run_state(
     }
 }
 
+async fn persist_cron_run_state_async(
+    storage: &Arc<StorageHandle>,
+    job_id: String,
+    run_id: Option<String>,
+    status: String,
+    context: &'static str,
+) {
+    if let Err(err) = crate::off_worker::off_worker(storage, move |s| {
+        persist_cron_run_state(s, job_id, run_id, status, context);
+        Ok(())
+    })
+    .await
+    {
+        tracing::warn!(key = err.key.as_key(), "{context}");
+    }
+}
+
 async fn prune_cron_worktrees_logged(
     storage: &Arc<StorageHandle>,
     data_dir: &std::path::Path,
@@ -270,13 +287,14 @@ impl InProcessEngine {
             match outcome {
                 Ok(thread_id) => Ok(thread_id),
                 Err(err) => {
-                    persist_cron_run_state(
+                    persist_cron_run_state_async(
                         &self.storage,
                         job.id.clone(),
                         job.last_run_id.clone(),
                         format!("failed:{}", err.key.as_key()),
                         "could not record failed cron start status",
-                    );
+                    )
+                    .await;
                     release_cron_claim(&self.storage, &job.id);
                     Err(err)
                 }
@@ -295,23 +313,25 @@ impl InProcessEngine {
             None
         };
         self.refresh_stale_mcp_tools();
-        persist_cron_run_state(
+        persist_cron_run_state_async(
             &self.storage,
             job.id.clone(),
             Some(thread.id.clone()),
             "started".to_owned(),
             "could not persist started cron run id",
-        );
+        )
+        .await;
         self.send_with_stored_attachments_inner(
             thread.id.clone(),
             None,
-            &job.prompt,
-            &[],
+            job.prompt.clone(),
+            Vec::new(),
             RunApprovalPolicy {
                 policy: job.unattended_policy,
                 sandbox,
             },
-        )?;
+        )
+        .await?;
         self.spawn_cron_completion_watcher(job.id.clone(), thread.id.clone());
         Ok(thread.id)
     }
@@ -350,7 +370,14 @@ impl InProcessEngine {
     /// Creates a fail-closed isolated cron worktree: missing workspace roots or git/copy
     /// failure returns an error instead of falling back to the live user workspace.
     async fn prepare_cron_worktree(&self, job_id: &str, thread_id: &str) -> BistreResult<PathBuf> {
-        let roots = crate::agent_context::workspace_roots_for(&self.storage, Some(thread_id));
+        let tid = thread_id.to_owned();
+        let roots = crate::off_worker::off_worker(&self.storage, move |storage| {
+            Ok(crate::agent_context::workspace_roots_for(
+                storage,
+                Some(&tid),
+            ))
+        })
+        .await?;
         let root = roots
             .into_iter()
             .next()

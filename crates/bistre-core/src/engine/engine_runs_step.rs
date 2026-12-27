@@ -2,7 +2,7 @@
 
 use bistre_protocol::{BistreError, NodeRecord, ThreadMode, TrustPreset};
 
-use super::engine_runs::{DurableRun, PreparedStep, StepPrep, TurnStepSnapshot};
+use super::engine_runs::{DurableRun, PreparedStep, StepPrep, StepStreamPrefs, TurnStepSnapshot};
 use crate::agent_tools::ActiveToolCatalog;
 use crate::compaction;
 use crate::provider_prefs::{ProviderAdvancedPrefs, load_provider_overrides};
@@ -134,6 +134,11 @@ impl DurableRun<'_> {
         );
         let chain =
             self.resolve_fresh_chain_plan(&prov_adv, &loaded.history, &replay_ctx, store_enabled);
+        let tools_enabled = tool_catalog.trust_preset != TrustPreset::Off;
+        let stream_prefs = match self.load_step_stream_prefs(&prov_adv, tools_enabled).await {
+            Ok(v) => v,
+            Err((err, run_id)) => return StepPrep::Fatal(err, run_id),
+        };
         let budget_tokens = self
             .cached_exact_step_tokens(
                 &prov_adv,
@@ -142,10 +147,17 @@ impl DurableRun<'_> {
                 &tools_wire,
                 &replay_ctx,
                 store_enabled,
+                &stream_prefs,
             )
             .map_or((branch_tokens, schema_tokens), |exact| (exact, 0));
         let (reservation, surcharge_reservation, estimated_input_tokens) = match self
-            .reserve_step_budget(&prov_adv, &loaded.history, &tool_catalog, budget_tokens)
+            .reserve_step_budget(
+                &prov_adv,
+                &loaded.history,
+                &tool_catalog,
+                budget_tokens,
+                stream_prefs.spending_capped,
+            )
             .await
         {
             Ok(v) => v,
@@ -167,7 +179,39 @@ impl DurableRun<'_> {
             reservation,
             surcharge_reservation,
             hop_is_continuation: false,
+            stream_prefs,
         }))
+    }
+
+    async fn load_step_stream_prefs(
+        &self,
+        prov_adv: &ProviderAdvancedPrefs,
+        tools_enabled: bool,
+    ) -> Result<StepStreamPrefs, (BistreError, Option<String>)> {
+        let storage = std::sync::Arc::clone(self.storage);
+        let thread_id = self.thread_id.to_owned();
+        let dialect = self.provider.dialect;
+        let base_url = self.provider.base_url.clone();
+        let model = self.model.to_owned();
+        let now_ms = self.services.now_unix_ms();
+        let prov_tools_flag = prov_adv.provider_tools;
+        let res = crate::off_worker::blocking(move || {
+            let reply_prefill =
+                crate::provider_prefs::load_thread_reply_prefill(&storage, &thread_id);
+            let cached_caps = crate::capability_cache::active_capabilities(
+                &storage, dialect, &base_url, &model, now_ms,
+            );
+            let spending_capped = crate::turn_context::spending_capped(&storage, &thread_id);
+            let provider_tools = prov_tools_flag && tools_enabled && !spending_capped;
+            Ok(StepStreamPrefs {
+                reply_prefill,
+                cached_caps,
+                provider_tools,
+                spending_capped,
+            })
+        })
+        .await;
+        self.map_fatal(res, false)
     }
 
     fn prepare_step_tools(

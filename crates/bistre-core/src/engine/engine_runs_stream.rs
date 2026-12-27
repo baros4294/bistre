@@ -19,21 +19,12 @@ use crate::{Arc, EngineEvent, providers};
 use bistre_protocol::run_machine::IncompleteReason;
 
 impl DurableRun<'_> {
-    fn build_stream_options<'a>(
+    pub(super) fn build_stream_options<'a>(
         &'a self,
         step: &'a PreparedStep,
         request_id: &'a str,
         transient_shots: &'a [String],
     ) -> providers::StreamRequestOptions<'a> {
-        let reply_prefill =
-            crate::provider_prefs::load_thread_reply_prefill(self.storage, self.thread_id);
-        let cached_caps = crate::capability_cache::active_capabilities(
-            self.storage,
-            self.provider.dialect,
-            &self.provider.base_url,
-            self.model,
-            self.services.now_unix_ms(),
-        );
         let tools_enabled = step.tool_catalog.trust_preset != TrustPreset::Off;
         let previous_server_id = step.chain.as_ref().map(|c| c.previous_id.as_str());
         providers::StreamRequestOptions {
@@ -50,7 +41,7 @@ impl DurableRun<'_> {
             endpoint_path: step.prov_adv.endpoint_path.as_deref(),
             auth_mode: step.prov_adv.auth_mode,
             disable_legacy_fallback: !step.prov_adv.use_legacy_fallback,
-            reply_prefill,
+            reply_prefill: step.stream_prefs.reply_prefill.clone(),
             extra_headers: step.prov_overrides.headers.clone(),
             extra_body_fields: step.prov_overrides.body_fields.clone(),
             media_out: self.media_out,
@@ -62,18 +53,13 @@ impl DurableRun<'_> {
                 .as_deref()
                 .or(self.catalog_voice.as_deref()),
             media_pick: self.media_pick.clone(),
-            provider_tools: crate::turn_context::provider_tools_on(
-                self.storage,
-                self.thread_id,
-                &step.prov_adv,
-                tools_enabled,
-            ),
+            provider_tools: step.stream_prefs.provider_tools,
             paid_tools: crate::paid_tools::paid_tools(
                 &step.prov_adv,
                 self.provider.dialect,
                 self.model_rates.as_ref(),
                 tools_enabled,
-                crate::turn_context::spending_capped(self.storage, self.thread_id),
+                step.stream_prefs.spending_capped,
             ),
             raw_request_id: Some(request_id),
             transient_images_b64: transient_shots,
@@ -81,7 +67,7 @@ impl DurableRun<'_> {
             background_long_decode: step.prov_adv.background_long_decode,
             model_supports_reasoning: self.model_rates.as_ref().and_then(|r| r.reasoning),
             model_max_output: self.model_rates.as_ref().and_then(|r| r.max_output_tokens),
-            cached_caps,
+            cached_caps: step.stream_prefs.cached_caps.clone(),
             flatten_tool_history: step.tools_wire.is_empty() && step.chain.is_none(),
             replay_recorder: self.services.replay_recorder.clone(),
             ..providers::StreamRequestOptions::default()

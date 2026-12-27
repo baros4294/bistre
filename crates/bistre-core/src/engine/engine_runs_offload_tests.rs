@@ -321,3 +321,45 @@ async fn execute_durable_stream_loop_startup_offloads_on_current_thread() -> Tes
     assert_eq!(persisted.status, RunStatus::Cancelled);
     Ok(())
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn build_stream_options_uses_precomputed_prefs_with_zero_sqlite_reads() -> TestResult {
+    let harness = OffloadHarness::new()?;
+    harness.storage.set_kv_meta(
+        format!("thread_reply_prefill:{}", harness.thread_id),
+        "Sure, here is".to_owned(),
+    )?;
+    harness.storage.set_kv_meta(
+        format!("provider.adv:{}", harness.provider.id),
+        json!({
+            "providerTools": true,
+            "modelOverrides": { TEST_CHAT_MODEL: { "contextLimit": 64_000 } }
+        })
+        .to_string(),
+    )?;
+    crate::capability_cache::record_capability(
+        &harness.storage,
+        harness.provider.dialect,
+        &harness.provider.base_url,
+        TEST_CHAT_MODEL,
+        crate::capability_cache::CachedCapability::NoStreamOptions,
+        harness.services.now_unix_ms(),
+    );
+
+    let mut run = harness.durable_run();
+    let super::engine_runs::StepPrep::Ready(step) = run.prepare_step().await else {
+        return Err("expected PreparedStep::Ready".into());
+    };
+
+    // Holding the read-pool quiesce guard on this thread guarantees any synchronous SQLite read
+    // inside `build_stream_options` would deadlock instead of returning immediately.
+    let _quiesce = harness.storage.quiesce_read_pool();
+    let opts = run.build_stream_options(&step, "req-zero-sql", &[]);
+    assert_eq!(opts.reply_prefill.as_deref(), Some("Sure, here is"));
+    assert!(opts.provider_tools);
+    assert!(
+        opts.cached_caps
+            .contains(&crate::capability_cache::CachedCapability::NoStreamOptions)
+    );
+    Ok(())
+}

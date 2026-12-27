@@ -733,7 +733,7 @@ async fn reserve_step_budget_enforces_thread_cap_priority_multiplier_and_code_fe
 
     // Base 100k tokens * $2/M * 2x = 400k; schema 50k * $2/M * 2x = 200k; search 10k + code 30k = 640k total.
     let (base_res, extra_res, total_est) = run
-        .reserve_step_budget(&prov_adv, &[], &catalog, (100_000, 50_000))
+        .reserve_step_budget(&prov_adv, &[], &catalog, (100_000, 50_000), false)
         .await
         .map_err(|(err, _)| err)?;
     assert_eq!(total_est, 150_000);
@@ -754,7 +754,7 @@ async fn reserve_step_budget_enforces_thread_cap_priority_multiplier_and_code_fe
         "500000".to_owned(),
     )?;
     let err = run
-        .reserve_step_budget(&prov_adv, &[], &catalog, (100_000, 50_000))
+        .reserve_step_budget(&prov_adv, &[], &catalog, (100_000, 50_000), true)
         .await
         .err()
         .ok_or("expected thread spend cap rejection")?;

@@ -211,7 +211,7 @@ pub(crate) struct PreparedTurn {
     pub(crate) stateless_default: bool,
 }
 
-impl InProcessEngine {
+impl crate::engine::execution_target::ExecutionTargetDeps {
     /// Loads settings, thread, assistant, provider target, wallet shield check, and system prompt.
     /// Optional `(provider_id, model_id)` overrides apply to this run only without mutating `ThreadSummary`.
     pub(crate) fn prepare_thread_turn(
@@ -223,7 +223,7 @@ impl InProcessEngine {
         let (thread, assistant) = load_thread_context(&self.storage, thread_id)?;
         let (provider, api_key, model, gen_params) =
             self.resolve_execution_target(&settings, &thread, assistant.as_ref(), overrides)?;
-        self.enforce_wallet_shield(&settings, &provider)?;
+        enforce_wallet_shield(&self.storage, &settings, &provider)?;
         let base_prompt = thread
             .system_prompt_override
             .clone()
@@ -243,24 +243,35 @@ impl InProcessEngine {
             stateless_default: settings.provider_stateless_default,
         })
     }
+}
 
-    fn enforce_wallet_shield(
+fn enforce_wallet_shield(
+    storage: &StorageHandle,
+    settings: &AppSettings,
+    provider: &ProviderProfile,
+) -> BistreResult<()> {
+    if crate::net::is_loopback_url(&provider.base_url) {
+        return Ok(());
+    }
+    if let Some(ceiling) = settings.wallet_daily_ceiling_micros
+        && storage.sum_wallet_spend_since_micros(crate::utc_day_start_unix_ms())? >= ceiling
+    {
+        return Err(BistreError::new(DiagnosticKey::WalletCeilingExceeded));
+    }
+    Ok(())
+}
+
+impl InProcessEngine {
+    /// Loads settings, thread, assistant, provider target, wallet shield check, and system prompt.
+    /// Optional `(provider_id, model_id)` overrides apply to this run only without mutating `ThreadSummary`.
+    #[cfg(test)]
+    pub(crate) fn prepare_thread_turn(
         &self,
-        settings: &AppSettings,
-        provider: &ProviderProfile,
-    ) -> BistreResult<()> {
-        if crate::net::is_loopback_url(&provider.base_url) {
-            return Ok(());
-        }
-        if let Some(ceiling) = settings.wallet_daily_ceiling_micros
-            && self
-                .storage
-                .sum_wallet_spend_since_micros(crate::utc_day_start_unix_ms())?
-                >= ceiling
-        {
-            return Err(BistreError::new(DiagnosticKey::WalletCeilingExceeded));
-        }
-        Ok(())
+        thread_id: &str,
+        overrides: (Option<&str>, Option<&str>),
+    ) -> BistreResult<PreparedTurn> {
+        self.execution_target_deps()
+            .prepare_thread_turn(thread_id, overrides)
     }
 
     /// Lazily builds the primary provider HTTP client on first use and evicts across OS wakes.
@@ -335,8 +346,8 @@ impl InProcessEngine {
     }
 
     crate::engine::engine_impl::async_methods! {
-        self.regenerate_reply_guided(thread_id: String, user_node_id: String, guidance: String, provider_id: Option<String>, model_id: Option<String>) -> String => { let guidance = guidance.trim(); if guidance.chars().count() > MAX_REPLY_GUIDANCE_CHARS { return Err(crate::tool_spill::err_invalid("guidance_length")); } let mut turn = self.prepare_thread_turn(&thread_id, (provider_id.as_deref(), model_id.as_deref()))?; if self.storage.get_node(&thread_id, &user_node_id)?.is_none() { return Err(BistreError::new(DiagnosticKey::StorageNotFound)); }
-            if !guidance.is_empty() { turn.system_prompt.push_str("\n\n[Direction for this reply]\n"); turn.system_prompt.push_str(guidance); } self.stop_previous_run(&thread_id).await; self.spawn_prepared_stream(turn, user_node_id, crate::agent::RunApprovalPolicy::INTERACTIVE) };
+        self.regenerate_reply_guided(thread_id: String, user_node_id: String, guidance: String, provider_id: Option<String>, model_id: Option<String>) -> String => { let guidance = guidance.trim().to_owned(); if guidance.chars().count() > MAX_REPLY_GUIDANCE_CHARS { return Err(crate::tool_spill::err_invalid("guidance_length")); } let deps = self.execution_target_deps(); let (tid, uid) = (thread_id.clone(), user_node_id.clone()); let mut turn = blocking(move || { let turn = deps.prepare_thread_turn(&tid, (provider_id.as_deref(), model_id.as_deref()))?; if deps.storage.get_node(&tid, &uid)?.is_none() { return Err(BistreError::new(DiagnosticKey::StorageNotFound)); } Ok(turn) }).await?;
+            if !guidance.is_empty() { turn.system_prompt.push_str("\n\n[Direction for this reply]\n"); turn.system_prompt.push_str(&guidance); } self.stop_previous_run(&thread_id).await; self.spawn_prepared_stream_async(turn, user_node_id, crate::agent::RunApprovalPolicy::INTERACTIVE).await };
         self.boot_snapshot(node_window_limit: usize) -> BootSnapshot => { let started = Instant::now(); let mut snap = off_worker(&self.storage, move |s| s.load_boot_snapshot(node_window_limit)).await?; diag_log::record_slow_query("boot_snapshot", started.elapsed().as_millis()); CORE_VERSION.clone_into(&mut snap.health.core_version); snap.health.active_runs = self.active_runs.load(Ordering::Relaxed); (snap.health.vault_state, snap.health.vault_detail) = self.vault.state_detail(); snap.providers = snap.providers.into_iter().map(|p| self.hydrate_provider(p)).collect(); Ok(snap) };
         self.list_checkpoints_metadata(thread_id: String, limit: u32) -> Vec<CheckpointMetadata> => off_worker(&self.storage, move |s| s.list_checkpoints_metadata(&thread_id, limit)).await;
         self.get_checkpoint_blob(checkpoint_id: String) -> Option<Vec<u8>> => off_worker(&self.storage, move |s| s.get_checkpoint_blob(&checkpoint_id)).await;
