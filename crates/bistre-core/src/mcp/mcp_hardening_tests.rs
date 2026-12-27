@@ -79,10 +79,10 @@ fn mock_stdio_server(
     })
 }
 
-fn open_vault() -> Result<(tempfile::TempDir, LocalSecretVault), Box<dyn std::error::Error>> {
+fn open_vault() -> Result<(tempfile::TempDir, Arc<LocalSecretVault>), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let vault = LocalSecretVault::open(dir.path(), Some(VaultKey::generate()?))?;
-    Ok((dir, vault))
+    Ok((dir, Arc::new(vault)))
 }
 
 fn cancel_after(ms: u64) -> CancellationToken {

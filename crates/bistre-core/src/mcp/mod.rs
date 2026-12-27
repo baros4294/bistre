@@ -1,6 +1,7 @@
 pub(crate) mod agent_dispatch;
 mod client;
 mod http_session;
+mod http_sse;
 mod http_transport;
 pub(crate) mod mcp_engine;
 pub(crate) mod mcp_era;

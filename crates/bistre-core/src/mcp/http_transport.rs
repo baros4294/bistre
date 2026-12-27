@@ -297,7 +297,7 @@ pub(super) async fn stream_mcp_sse_response(
     expected_id: Option<u64>,
     server_id: &str,
     cancel: &CancellationToken,
-    state: &mut super::http_session::SseResumeState,
+    state: &mut super::http_sse::SseResumeState,
 ) -> BistreResult<Value> {
     let mut framer = crate::sse::SseFramer::new();
     let check_batch = |framer: &crate::sse::SseFramer,

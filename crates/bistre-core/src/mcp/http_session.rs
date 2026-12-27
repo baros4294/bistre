@@ -2,6 +2,7 @@
 //! `2025-11-25` session fallback, deduplicated init/renewal locks, and expired-session recovery).
 
 use std::fmt;
+use std::sync::Arc;
 use std::time::Duration;
 
 use bistre_crypto::LocalSecretVault;
@@ -16,7 +17,7 @@ use super::client::{
 };
 use super::http_transport::{
     McpHeaderSpec, handle_http_error, header_str, is_content_type, matches_expected_id,
-    mcp_headers, read_http_body_bounded, stream_mcp_sse_response, text_signals_expired_session,
+    mcp_headers, read_http_body_bounded, text_signals_expired_session,
 };
 use super::mcp_support::{
     CancellationToken, is_expired_session_error, is_rpc_answer, is_transient_or_single_call_error,
@@ -30,10 +31,6 @@ use crate::mcp_era::{
 
 /// Bounded non-streaming header/body timeout for `initialize` and `tools/list`.
 const MCP_CONTROL_TIMEOUT: Duration = Duration::from_secs(30);
-/// Maximum total duration for an active streaming SSE MCP tool call (`10 min`, `D2-4`).
-const MCP_SSE_MAX_OPEN: Duration = Duration::from_mins(10);
-/// Maximum `GET` `Last-Event-ID` reconnection attempts after an SSE mid-stream drop.
-const MAX_SSE_RESUME_ATTEMPTS: usize = 3;
 const MCP_SESSION_HEADER: &str = "Mcp-Session-Id";
 
 /// Per-method HTTP MCP timeout policy separating response-header waits from SSE lifetimes.
@@ -62,40 +59,6 @@ impl HttpRpcBudget {
     }
 }
 
-/// Shared wall-clock deadline, cumulative byte cap, and resume cursor across an SSE stream
-/// and all `Last-Event-ID` reconnection attempts.
-pub(super) struct SseResumeState {
-    pub(super) deadline: tokio::time::Instant,
-    pub(super) remaining_bytes: usize,
-    pub(super) last_event_id: Option<String>,
-    attempt: usize,
-}
-
-impl SseResumeState {
-    fn new(now: tokio::time::Instant) -> Self {
-        Self {
-            deadline: now + MCP_SSE_MAX_OPEN,
-            remaining_bytes: MAX_MCP_HTTP_RESPONSE_BYTES,
-            last_event_id: None,
-            attempt: 0,
-        }
-    }
-
-    pub(super) fn remaining_time(&self) -> Duration {
-        self.deadline
-            .saturating_duration_since(tokio::time::Instant::now())
-    }
-
-    fn can_resume(&self, err: &bistre_protocol::BistreError) -> bool {
-        self.attempt < MAX_SSE_RESUME_ATTEMPTS
-            && matches!(
-                err.detail_code.as_deref(),
-                Some("mcp_sse_read" | "mcp_sse_empty")
-            )
-            && self.last_event_id.as_deref().is_some_and(|s| !s.is_empty())
-    }
-}
-
 pub(super) fn request(id: u64, method: &str, params: &Value) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
 }
@@ -104,7 +67,7 @@ pub(super) fn request(id: u64, method: &str, params: &Value) -> Value {
 pub(super) enum McpAuth<'a> {
     Static(Option<&'a str>),
     Vault {
-        vault: &'a LocalSecretVault,
+        vault: &'a Arc<LocalSecretVault>,
         server: &'a McpServerConfig,
     },
 }
@@ -165,12 +128,18 @@ impl<'a> McpSession<'a> {
         }
     }
 
-    fn resolve_bearer(&self) -> Option<String> {
+    pub(super) async fn resolve_bearer(&self) -> Option<String> {
         match &self.auth {
             McpAuth::Static(tok) => tok.map(str::to_owned),
             McpAuth::Vault { vault, server } => {
                 let key = crate::mcp::bearer_vault_key(&server.id);
-                crate::mcp::mcp_vault::read_vault_utf8(vault, &key, &server.id, "bearer")
+                super::mcp_vault::read_vault_utf8_off_worker(
+                    vault,
+                    key,
+                    server.id.clone(),
+                    "bearer",
+                )
+                .await
             }
         }
     }
@@ -187,7 +156,7 @@ impl<'a> McpSession<'a> {
         Ok(())
     }
 
-    fn build_headers(
+    pub(super) fn build_headers(
         &self,
         method: &str,
         tool_name: Option<&str>,
@@ -320,7 +289,7 @@ impl<'a> McpSession<'a> {
                 return Err(mcp_err("mcp_cancelled"));
             }
             let sent_sid = self.session_id.clone();
-            let sent_bearer = self.resolve_bearer();
+            let sent_bearer = self.resolve_bearer().await;
             let headers =
                 self.build_headers(method, tool_name, sent_bearer.as_deref(), true, None)?;
             let resp = tokio::select! {
@@ -368,7 +337,7 @@ impl<'a> McpSession<'a> {
         }
     }
 
-    async fn decode_json_response(
+    pub(super) async fn decode_json_response(
         resp: crate::http_clients::HttpResponse,
         req_id: Option<u64>,
         max_bytes: usize,
@@ -410,97 +379,13 @@ impl<'a> McpSession<'a> {
         .await
     }
 
-    async fn open_sse_resume(
-        &self,
-        method: &str,
-        tool_name: Option<&str>,
-        state: &SseResumeState,
-        budget: HttpRpcBudget,
-        cancel: &CancellationToken,
-    ) -> BistreResult<crate::http_clients::HttpResponse> {
-        let remaining = state.remaining_time();
-        if remaining.is_zero() {
-            return Err(mcp_err("mcp_sse_timeout"));
-        }
-        let bearer = self.resolve_bearer();
-        let headers = self.build_headers(
-            method,
-            tool_name,
-            bearer.as_deref(),
-            false,
-            state.last_event_id.as_deref(),
-        )?;
-        let open_timeout = remaining.min(budget.header_timeout);
-        let res = tokio::select! {
-            biased;
-            () = cancel.cancelled() => return Err(mcp_err("mcp_cancelled")),
-            res = self.transport.open_json_response(self.url, headers, None, open_timeout) => res,
-        };
-        match res {
-            Ok(resp) => Ok(resp),
-            Err(err) if err.detail_code.as_deref() == Some("mcp_timeout") => {
-                Err(mcp_err("mcp_sse_timeout"))
-            }
-            Err(err) => Err(err),
-        }
-    }
-
-    async fn stream_sse_with_resume(
-        &self,
-        mut resp: crate::http_clients::HttpResponse,
-        req_id: Option<u64>,
-        method: &str,
-        tool_name: Option<&str>,
-        budget: HttpRpcBudget,
-        cancel: &CancellationToken,
-    ) -> BistreResult<Value> {
-        let mut state = SseResumeState::new(tokio::time::Instant::now());
-        loop {
-            match stream_mcp_sse_response(resp, req_id, self.server_id, cancel, &mut state).await {
-                Ok(val) => return Ok(val),
-                Err(err) if state.can_resume(&err) => {
-                    state.attempt = state.attempt.saturating_add(1);
-                    let resumed = self
-                        .open_sse_resume(method, tool_name, &state, budget, cancel)
-                        .await?;
-                    let status = resumed.status();
-                    if matches!(status, StatusCode::NOT_FOUND | StatusCode::GONE) {
-                        return Err(mcp_err("mcp_session_expired"));
-                    }
-                    if !status.is_success() {
-                        return Err(err);
-                    }
-                    if is_content_type(resumed.headers(), "application/json") {
-                        let remaining = state.remaining_time();
-                        if remaining.is_zero() {
-                            return Err(mcp_err("mcp_sse_timeout"));
-                        }
-                        return Self::decode_json_response(
-                            resumed,
-                            req_id,
-                            state.remaining_bytes,
-                            remaining.min(budget.body_timeout),
-                            cancel,
-                        )
-                        .await;
-                    }
-                    if !is_content_type(resumed.headers(), "text/event-stream") {
-                        return Err(mcp_err("mcp_sse_content_type"));
-                    }
-                    resp = resumed;
-                }
-                Err(err) => return Err(err),
-            }
-        }
-    }
-
     async fn initialize(&mut self) -> BistreResult<Value> {
         MCP_PROTOCOL_2025.clone_into(&mut self.protocol_version);
         let init_body = request(1, "initialize", &init_params());
         let resp = Box::pin(self.rpc("initialize", None, &init_body)).await?;
         self.protocol_version = parse_init_version(&resp)?;
         let notif = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
-        let bearer = self.resolve_bearer();
+        let bearer = self.resolve_bearer().await;
         if let Ok(headers) = self.build_headers(
             "notifications/initialized",
             None,
@@ -521,7 +406,7 @@ impl<'a> McpSession<'a> {
         if self.session_id.is_none() {
             return;
         }
-        let bearer = self.resolve_bearer();
+        let bearer = self.resolve_bearer().await;
         let headers = self.build_headers("session/close", None, bearer.as_deref(), false, None);
         self.session_id = None;
         if let Some(h) = crate::events::ok_or_warn(headers, "mcp session close skipped")
