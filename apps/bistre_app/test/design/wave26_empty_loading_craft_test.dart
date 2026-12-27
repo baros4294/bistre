@@ -131,6 +131,7 @@ void main() {
                 height: 260,
                 child: GlobalSearchModal(
                   controller: ctrl,
+                  initialQuery: 'zzz',
                   onClose: () {},
                   onSelectHit: (_, _) {},
                 ),

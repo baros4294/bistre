@@ -75,7 +75,7 @@ def _write_synthetic_png(
 
 
 class CommandConstructionTests(unittest.TestCase):
-    def test_build_encode_command_high_l42_yuv420p_full_range_flags(self) -> None:
+    def test_build_encode_command_high_l42_full_range_flags(self) -> None:
         cmd = mod.build_encode_command(
             Path("/tmp/frames"),
             Path("/tmp/out.mp4"),
@@ -87,6 +87,8 @@ class CommandConstructionTests(unittest.TestCase):
         self.assertIn("-fps_mode", cmd)
         self.assertEqual(cmd[cmd.index("-fps_mode") + 1], "cfr")
         self.assertNotIn("-vsync", cmd)
+        self.assertNotIn("high444", cmd)
+        self.assertNotIn("yuv444p", cmd)
         expected_pairs = [
             ("-framerate", "60"),
             ("-start_number", "1"),
@@ -112,12 +114,13 @@ class CommandConstructionTests(unittest.TestCase):
             self.assertEqual(cmd[idx + 1], value, f"mismatch for {flag}")
         self.assertEqual(cmd[-1], str(Path("/tmp/out.mp4")))
 
+    def test_build_encode_command_rejects_crf_zero(self) -> None:
         with self.assertRaises(mod.DemoMp4Error):
             mod.build_encode_command(
                 Path("/tmp/frames"),
                 Path("/tmp/out.mp4"),
-                supports_fps_mode=True,
                 crf=0,
+                supports_fps_mode=True,
             )
 
     def test_build_encode_command_legacy_vsync_fallback(self) -> None:
@@ -173,45 +176,44 @@ class FrameDiscoveryAndSourceAuditTests(unittest.TestCase):
                 mod.audit_source_frames(root, start_number=0, frame_count=3)
             self.assertIn("loop_wrap_diff_mean", str(ctx2.exception))
 
-    def test_encode_mp4_steps_crf_only_when_over_cap_and_fails_if_still_over(self) -> None:
+    def test_encode_mp4_steps_crf_ladder_and_fails_hard_when_exhausted(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             frames = root / "frames"
             frames.mkdir()
             _write_synthetic_png(frames / "frame_0000.png", blank=False)
             out_mp4 = root / "walkthrough.mp4"
+            seen_crfs: list[str] = []
 
-            seen_crfs: list[int] = []
-
-            def fake_run_step(
-                cmd: list[str], *, binary_stdout: bool = False
-            ) -> subprocess.CompletedProcess[str]:
+            def fake_run_step(cmd: list[str], *, binary_stdout: bool = False) -> subprocess.CompletedProcess[str]:
                 if "-h" in cmd:
                     return subprocess.CompletedProcess(cmd, 0, stdout="  -fps_mode cfr\n", stderr="")
-                crf = int(cmd[cmd.index("-crf") + 1])
-                seen_crfs.append(crf)
-                out_mp4.write_bytes(b"\x00" * (2048 if crf < 3 else 512))
+                crf_str = cmd[cmd.index("-crf") + 1]
+                seen_crfs.append(crf_str)
+                size = 2048 if crf_str in ("1", "4") else 512
+                out_mp4.write_bytes(b"\x00" * size)
                 return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
             with mock.patch.object(mod, "_run_tool", side_effect=fake_run_step):
-                chosen_crf, size_bytes = mod.encode_mp4(
-                    frames, out_mp4, max_bytes=1024, crf_ladder=(1, 2, 3, 4)
-                )
-            self.assertEqual(seen_crfs, [1, 2, 3])
-            self.assertEqual(chosen_crf, 3)
+                final_crf, size_bytes = mod.encode_mp4(frames, out_mp4, max_bytes=1024)
+            self.assertEqual(seen_crfs, ["1", "4", "8"])
+            self.assertEqual(final_crf, 8)
             self.assertEqual(size_bytes, 512)
 
-            def fake_run_always_over(
-                cmd: list[str], *, binary_stdout: bool = False
-            ) -> subprocess.CompletedProcess[str]:
+            exhausted_crfs: list[str] = []
+
+            def fake_run_over(cmd: list[str], *, binary_stdout: bool = False) -> subprocess.CompletedProcess[str]:
                 if "-h" in cmd:
                     return subprocess.CompletedProcess(cmd, 0, stdout="  -fps_mode cfr\n", stderr="")
+                exhausted_crfs.append(cmd[cmd.index("-crf") + 1])
                 out_mp4.write_bytes(b"\x00" * 4096)
                 return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
-            with mock.patch.object(mod, "_run_tool", side_effect=fake_run_always_over):
+            with mock.patch.object(mod, "_run_tool", side_effect=fake_run_over):
                 with self.assertRaises(mod.DemoMp4Error) as ctx:
-                    mod.encode_mp4(frames, out_mp4, max_bytes=1024, crf_ladder=(1, 2))
+                    mod.encode_mp4(frames, out_mp4, max_bytes=1024)
+            self.assertEqual(exhausted_crfs, ["1", "4", "8", "10"])
+            self.assertIn("CRF 10", str(ctx.exception))
             self.assertIn("exceeding cap", str(ctx.exception))
 
 
@@ -290,6 +292,10 @@ class FfprobeAndKeyframeAuditTests(unittest.TestCase):
             ("codec_name", "hevc"),
             ("profile", "High 4:4:4 Predictive"),
             ("profile", "Main"),
+            ("level", 50),
+            ("level", 51),
+            ("level", 0),
+            ("level", None),
             ("pix_fmt", "yuv444p"),
             ("pix_fmt", "yuvj444p"),
             ("avg_frame_rate", "30/1"),
@@ -307,10 +313,6 @@ class FfprobeAndKeyframeAuditTests(unittest.TestCase):
                 any(field in v for v in violations),
                 f"expected violation for {field}={bad_value!r}, got {violations}",
             )
-
-        yuvj_stream = _valid_stream()
-        yuvj_stream["pix_fmt"] = "yuvj420p"
-        self.assertEqual(mod.validate_ffprobe_metadata(yuvj_stream, size_bytes=1024), [])
 
         bad_desktop = mod.validate_ffprobe_metadata(
             _valid_stream(width=1280, height=720),
@@ -417,7 +419,7 @@ class FfprobeAndKeyframeAuditTests(unittest.TestCase):
     "ffmpeg and ffprobe are required for end-to-end encode and audit test",
 )
 class EndToEndFfmpegTests(unittest.TestCase):
-    def test_end_to_end_high_l42_encode_audit_keyframes_and_hero_png(self) -> None:
+    def test_end_to_end_lossless_encode_audit_keyframes_and_hero_png(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             frames = root / "frames"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Encode and audit universally decodable full-range 1080p60 H.264 MP4 walkthroughs.
+"""Encode and audit universally decodable full-range 1080p60 H.264 High@L4.2 MP4 walkthroughs.
 
 Usage:
     python3 tools/assemble_demo_mp4.py --all
@@ -32,14 +32,17 @@ except ImportError:
 
 MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024
 DEFAULT_CRF = 1
-CRF_LADDER: tuple[int, ...] = (1, 2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22)
-H264_PROFILE = "high"
-H264_LEVEL = "4.2"
-MAXRATE = "25M"
-BUFSIZE = "50M"
+CRF_LADDER: tuple[int, ...] = (1, 4, 8, 10)
+TARGET_PROFILE = "high"
+TARGET_LEVEL = "4.2"
+MAX_H264_LEVEL = 42
+TARGET_PIX_FMT = "yuv420p"
+TARGET_MAXRATE = "25M"
+TARGET_BUFSIZE = "50M"
 TARGET_FRAMERATE = 60
 TARGET_FRAMERATE_STR = "60/1"
 BLANK_STDDEV_THRESHOLD = 4.0
+MAX_KEYFRAME_MEAN_RGB_DIFF = 3.5
 LOOP_WRAP_DIFF_MAX = 1.0
 FULL_RANGE_SCALE_VF = "scale=in_range=full:out_color_matrix=bt709:out_range=full"
 
@@ -99,6 +102,7 @@ PRESETS: dict[str, DemoPreset] = {
     MOBILE_PRESET.name: MOBILE_PRESET,
     "desktop-1080p": DESKTOP_PRESET,
     "mobile-1080x2340": MOBILE_PRESET,
+    "mobile-1080x1920": MOBILE_PRESET,
 }
 
 
@@ -162,15 +166,15 @@ def build_encode_command(
     frames_dir: Path,
     output_path: Path,
     *,
+    crf: int = DEFAULT_CRF,
     supports_fps_mode: bool,
     start_number: int = 0,
-    crf: int = DEFAULT_CRF,
     ffmpeg_bin: str = "ffmpeg",
 ) -> list[str]:
-    """Build the universally decodable High@L4.2 yuv420p full-range 60 fps H.264 MP4 command."""
+    """Build the universally decodable full-range 60 fps H.264 High@L4.2 MP4 ffmpeg command."""
     if crf < 1:
         raise DemoMp4Error(
-            f"CRF must be >= 1 (never 0 / High 4:4:4 Predictive lossless), got {crf}"
+            f"CRF must be >= 1 for universally decodable H.264 High@L4.2 (got {crf})"
         )
     input_pattern = str(frames_dir / "frame_%04d.png")
     return [
@@ -186,11 +190,11 @@ def build_encode_command(
         "-c:v",
         "libx264",
         "-profile:v",
-        H264_PROFILE,
+        TARGET_PROFILE,
         "-level:v",
-        H264_LEVEL,
+        TARGET_LEVEL,
         "-pix_fmt",
-        "yuv420p",
+        TARGET_PIX_FMT,
         "-vf",
         FULL_RANGE_SCALE_VF,
         "-colorspace",
@@ -209,9 +213,9 @@ def build_encode_command(
         "-crf",
         str(crf),
         "-maxrate",
-        MAXRATE,
+        TARGET_MAXRATE,
         "-bufsize",
-        BUFSIZE,
+        TARGET_BUFSIZE,
         "-movflags",
         "+faststart",
         str(output_path),
@@ -379,13 +383,9 @@ def encode_mp4(
     hero_frame_frac: float = 0.0,
     ffmpeg_bin: str = "ffmpeg",
 ) -> tuple[int, int]:
-    """Audit source frames and encode frame_%04d.png to High@L4.2 yuv420p full-range H.264 MP4."""
+    """Audit source frames and encode frame_%04d.png to full-range H.264 High@L4.2 MP4."""
     if not crf_ladder:
-        raise DemoMp4Error("crf_ladder must contain at least one CRF value >= 1")
-    for crf_candidate in crf_ladder:
-        if crf_candidate < 1:
-            raise DemoMp4Error(f"crf_ladder cannot contain CRF < 1, got {crf_candidate}")
-
+        raise DemoMp4Error("crf_ladder must contain at least one positive CRF value")
     start_num, frame_count = discover_frame_sequence(frames_dir)
     source_audit = audit_source_frames(
         frames_dir,
@@ -399,20 +399,20 @@ def encode_mp4(
     output_path.parent.mkdir(parents=True, exist_ok=True)
     mode_flag = "-fps_mode cfr" if supports_fps_mode else "-vsync cfr"
 
-    chosen_crf = crf_ladder[0]
-    size_bytes = 0
-    for idx, crf in enumerate(crf_ladder):
+    last_crf = crf_ladder[0]
+    last_size = 0
+    for crf in crf_ladder:
         cmd = build_encode_command(
             frames_dir,
             output_path,
+            crf=crf,
             supports_fps_mode=supports_fps_mode,
             start_number=start_num,
-            crf=crf,
             ffmpeg_bin=ffmpeg_bin,
         )
         print(
             f"Encoding {frame_count} frames from {frames_dir} "
-            f"(High@L{H264_LEVEL} yuv420p bt709 full-range CRF {crf}, {mode_flag}, "
+            f"(High@L{TARGET_LEVEL} {TARGET_PIX_FMT} bt709 full-range CRF {crf}, {mode_flag}, "
             f"blank_frames={source_audit['blank_frames']}, "
             f"loop_wrap_diff_mean={source_audit['loop_wrap_diff_mean']:.4f})..."
         )
@@ -427,36 +427,33 @@ def encode_mp4(
 
         size_bytes = output_path.stat().st_size
         size_mib = size_bytes / (1024 * 1024)
-        chosen_crf = crf
+        last_crf = crf
+        last_size = size_bytes
         if max_bytes <= 0 or size_bytes <= max_bytes:
-            break
-        if idx + 1 < len(crf_ladder):
-            next_crf = crf_ladder[idx + 1]
             print(
-                f"Output {output_path} at CRF {crf} is {size_mib:.2f} MiB "
-                f"(> {max_bytes / (1024 * 1024):.2f} MiB cap); stepping to CRF {next_crf}..."
+                f"Wrote {output_path} ({size_mib:.2f} MiB, {size_bytes:,} bytes, "
+                f"High@L{TARGET_LEVEL} CRF {crf})"
             )
-        else:
-            raise DemoMp4Error(
-                f"Output {output_path} is {size_mib:.2f} MiB ({size_bytes:,} bytes) "
-                f"even at CRF {crf}, exceeding cap of {max_bytes:,} bytes "
-                f"({max_bytes / (1024 * 1024):.2f} MiB)"
-            )
-
-    size_mib = size_bytes / (1024 * 1024)
-    print(f"Wrote {output_path} ({size_mib:.2f} MiB, {size_bytes:,} bytes, CRF {chosen_crf})")
-
-    if hero_png_path is not None:
-        write_hero_png(
-            frames_dir,
-            hero_png_path,
-            start_number=start_num,
-            frame_count=frame_count,
-            frame_frac=hero_frame_frac,
-            ffmpeg_bin=ffmpeg_bin,
+            if hero_png_path is not None:
+                write_hero_png(
+                    frames_dir,
+                    hero_png_path,
+                    start_number=start_num,
+                    frame_count=frame_count,
+                    frame_frac=hero_frame_frac,
+                    ffmpeg_bin=ffmpeg_bin,
+                )
+            return crf, size_bytes
+        print(
+            f"Output at CRF {crf} is {size_mib:.2f} MiB ({size_bytes:,} bytes), "
+            f"exceeding cap of {max_bytes / (1024 * 1024):.2f} MiB; stepping CRF up..."
         )
 
-    return chosen_crf, size_bytes
+    raise DemoMp4Error(
+        f"Output {output_path} is {last_size / (1024 * 1024):.2f} MiB ({last_size:,} bytes) "
+        f"at CRF {last_crf} (exhausted CRF ladder {list(crf_ladder)}), exceeding cap of "
+        f"{max_bytes:,} bytes ({max_bytes / (1024 * 1024):.2f} MiB)"
+    )
 
 
 def parse_mp4_top_level_atoms(mp4_path: Path) -> list[tuple[str, int, int]]:
@@ -568,6 +565,17 @@ def validate_ffprobe_metadata(
         if actual != expected:
             violations.append(f"{key}={actual!r} (expected {expected!r})")
 
+    raw_level = video_stream.get("level")
+    if (
+        isinstance(raw_level, bool)
+        or not isinstance(raw_level, int)
+        or raw_level <= 0
+        or raw_level > MAX_H264_LEVEL
+    ):
+        violations.append(
+            f"level={raw_level!r} (expected integer <= {MAX_H264_LEVEL} for High@L4.2)"
+        )
+
     pix_fmt = video_stream.get("pix_fmt")
     if pix_fmt not in ALLOWED_PIX_FMTS:
         violations.append(
@@ -626,14 +634,19 @@ def extract_and_audit_keyframes(
     keyframes_dir: Path,
     total_frames: int,
     *,
+    source_frames_dir: Path | None = None,
     check_loop_wrap: bool = True,
     max_loop_diff: float = LOOP_WRAP_DIFF_MAX,
     ffmpeg_bin: str = "ffmpeg",
     supports_fps_mode: bool | None = None,
 ) -> tuple[list[tuple[str, Path, float]], float]:
-    """Extract start, mid-transition, and settled PNG keyframes and fail on blank/wrap issues."""
+    """Extract start, mid-transition, and settled PNG keyframes and fail on blank/drift/wrap issues."""
     if supports_fps_mode is None:
         supports_fps_mode = detect_fps_mode_support(ffmpeg_bin)
+
+    start_num = 0
+    if source_frames_dir is not None and source_frames_dir.is_dir():
+        start_num, _ = discover_frame_sequence(source_frames_dir)
 
     keyframes_dir.mkdir(parents=True, exist_ok=True)
     for old in keyframes_dir.glob("keyframe_*.png"):
@@ -641,6 +654,7 @@ def extract_and_audit_keyframes(
 
     results: list[tuple[str, Path, float]] = []
     blank_frames: list[tuple[str, Path, float]] = []
+    color_drifts: list[str] = []
     extracted_paths: dict[str, Path] = {}
 
     for label, frame_idx in keyframe_indices(total_frames):
@@ -670,12 +684,31 @@ def extract_and_audit_keyframes(
         if stddev < BLANK_STDDEV_THRESHOLD:
             blank_frames.append((label, out_path, stddev))
 
+        if source_frames_dir is not None:
+            source_png = source_frames_dir / f"frame_{start_num + frame_idx:04d}.png"
+            if source_png.is_file():
+                mean_diff = compute_image_mean_abs_diff(
+                    source_png, out_path, ffmpeg_bin=ffmpeg_bin
+                )
+                if mean_diff > MAX_KEYFRAME_MEAN_RGB_DIFF:
+                    color_drifts.append(
+                        f"{label} ({out_path.name} vs {source_png.name}: "
+                        f"mean_rgb_diff={mean_diff:.2f})"
+                    )
+
     if blank_frames:
         details = ", ".join(
             f"{label} ({path.name}, stddev={std:.2f})" for label, path, std in blank_frames
         )
         raise DemoMp4Error(
             f"FAIL-CLOSED: detected blank keyframe(s) below stddev {BLANK_STDDEV_THRESHOLD}: {details}"
+        )
+
+    if color_drifts:
+        raise DemoMp4Error(
+            "FAIL-CLOSED: keyframe color fidelity check failed "
+            f"(limit: mean<={MAX_KEYFRAME_MEAN_RGB_DIFF}): "
+            + "; ".join(color_drifts)
         )
 
     loop_diff = 0.0
@@ -702,6 +735,7 @@ def audit_mp4(
     mp4_path: Path,
     *,
     keyframes_dir: Path | None = None,
+    source_frames_dir: Path | None = None,
     max_bytes: int = MAX_FILE_SIZE_BYTES,
     exact_width: int | None = None,
     exact_height: int | None = None,
@@ -741,15 +775,22 @@ def audit_mp4(
             mp4_path,
             keyframes_dir,
             total_frames,
+            source_frames_dir=source_frames_dir,
             check_loop_wrap=check_loop_wrap,
             max_loop_diff=max_loop_diff,
             ffmpeg_bin=ffmpeg_bin,
         )
 
     dims = f"{video_stream.get('width')}x{video_stream.get('height')}"
+    level_val = video_stream.get("level")
+    level_tag = (
+        f"@L{level_val / 10:.1f}"
+        if isinstance(level_val, int) and not isinstance(level_val, bool) and level_val > 0
+        else ""
+    )
     print(
         f"Audit PASS: {mp4_path} | {dims} | "
-        f"{video_stream.get('codec_name')} {video_stream.get('profile')} | "
+        f"{video_stream.get('codec_name')} {video_stream.get('profile')}{level_tag} | "
         f"{video_stream.get('pix_fmt')} | CFR {video_stream.get('avg_frame_rate')} | "
         f"BT.709 ({video_stream.get('color_space')}/{video_stream.get('color_range')}) | "
         f"faststart moov@{moov_offset}<mdat@{mdat_offset} | "
@@ -780,7 +821,7 @@ def run_preset(
     ffprobe_bin: str,
 ) -> dict[str, Any]:
     """Encode, generate hero PNG, and fail-closed audit a desktop or mobile preset."""
-    print(f"\n=== Assembling {preset.name} 1080p60 H.264 High@L4.2 MP4 ===")
+    print(f"\n=== Assembling {preset.name} full-range High@L4.2 1080p60 MP4 ===")
     cap = preset.max_bytes if max_bytes is None else max_bytes
     encode_mp4(
         preset.frames_dir,
@@ -796,6 +837,7 @@ def run_preset(
         return audit_mp4(
             preset.output_path,
             keyframes_dir=keyframes_root / preset.name,
+            source_frames_dir=preset.frames_dir,
             max_bytes=cap,
             exact_width=preset.exact_width,
             exact_height=preset.exact_height,
@@ -811,6 +853,7 @@ def run_preset(
         return audit_mp4(
             preset.output_path,
             keyframes_dir=Path(tmp_dir),
+            source_frames_dir=preset.frames_dir,
             max_bytes=cap,
             exact_width=preset.exact_width,
             exact_height=preset.exact_height,
@@ -825,10 +868,7 @@ def run_preset(
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description=(
-            "Encode and audit universally decodable High@L4.2 yuv420p full-range "
-            "1080p60 H.264 MP4 walkthroughs."
-        )
+        description="Encode and audit universally decodable full-range 1080p60 H.264 High@L4.2 MP4 walkthroughs."
     )
     parser.add_argument(
         "--all",
@@ -977,6 +1017,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         audit_mp4(
             args.output,
             keyframes_dir=args.keyframes_dir,
+            source_frames_dir=args.frames_dir,
             max_bytes=args.max_bytes,
             exact_width=args.exact_width,
             exact_height=args.exact_height,
