@@ -14,7 +14,6 @@ import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import 'subagent_models.dart';
-import 'subagent_overlay_coordinator.dart' show buildSubagentControlButton;
 
 /// Localizes an optional diagnostic key or raw error message, returning `''` when absent.
 String localizeSubagentErrorKey(BistreLocalizationController l, String? key) =>
@@ -74,65 +73,99 @@ Widget buildSubagentDrawerHeader(
     l10n.t(subagentProfileKey(run)),
     if (subagentHeldByKey(run.heldBy) case final h?) l10n.t(h),
   ]);
-  return BistreSpacing.steb(16, 14, 12, 12).pad(
-    bistreColumn([
-      BistrePanelHeader(
-        title: l10n.t(L10nKey.subagentDrawerTitle),
-        titleColor: theme.inkPrimary,
-        badge: buildSubagentControlButton(
-          l10n,
-          run,
-          busy: sendingControl,
-          onPressed: () =>
-              unawaited(onControl(run.isActive ? 'stop' : 'continue')),
+  return ColoredBox(
+    color: theme.reducedEffects
+        ? theme.bgSurface
+        : BistreHsv.blendOver(
+            theme.bgSurface.withValues(alpha: theme.isDark ? 0.50 : 0.55),
+            theme.bgElevated,
+          ),
+    child: BistreSpacing.steb(16, 14, 12, 12).pad(
+      bistreColumn([
+        BistrePanelHeader(
+          title: l10n.t(L10nKey.subagentDrawerTitle),
+          titleColor: theme.inkPrimary,
+          badge: _subagentHeaderTextAction(
+            theme,
+            label: l10n.t(
+              run.isActive
+                  ? L10nKey.subagentActionStop
+                  : L10nKey.subagentActionContinue,
+            ),
+            color: run.isActive ? theme.statusErr : theme.accentWax,
+            busy: sendingControl,
+            onPressed: () =>
+                unawaited(onControl(run.isActive ? 'stop' : 'continue')),
+          ),
+          badgeGap: 8,
+          trailing: bistreCloseButton(
+            l10n.t(L10nKey.subagentDrawerClose),
+            onClose,
+            size: 14,
+            dimension: 30,
+          ),
+          trailingGap: 6,
         ),
-        badgeGap: 8,
-        trailing: bistreCloseButton(
-          l10n.t(L10nKey.subagentDrawerClose),
-          onClose,
-          size: 14,
-          dimension: 30,
-        ),
-        trailingGap: 6,
-      ),
-      bistreWrap(
-        [
-          bistreRow([
-            if (run.isActive)
-              _subagentLiveHaloDot(statusColor, size: 8)
-            else
-              BistreStatusMark(
-                shape: _subagentStatusShape(run.status),
+        bistreWrap(
+          [
+            bistreRow([
+              if (run.isActive)
+                _subagentLiveHaloDot(statusColor, size: 8)
+              else
+                BistreStatusMark(
+                  shape: _subagentStatusShape(run.status),
+                  color: statusColor,
+                  size: 9,
+                ),
+              InkText.caption(
+                statusLabel,
                 color: statusColor,
-                size: 9,
+                fontWeight: FontWeight.w600,
+                singleLine: true,
               ),
-            InkText.caption(
-              statusLabel,
-              color: statusColor,
-              fontWeight: FontWeight.w500,
-              singleLine: true,
+            ], spacing: 6),
+            Container(
+              width: 1,
+              height: 12,
+              color: theme.reducedEffects
+                  ? theme.borderControl
+                  : theme.borderHairline,
             ),
-          ], spacing: 6),
-          InkText.caption(meta, color: theme.inkSecondary),
-          if (run.hasPendingWorktreeReview && onOpenConflict != null)
-            EngravedButton(
-              label: l10n.t(
-                run.isReviewPending
-                    ? L10nKey.subagentReviewOpen
-                    : L10nKey.subagentConflictOpen,
+            InkText.caption(meta, color: theme.inkSecondary),
+            if (run.hasPendingWorktreeReview && onOpenConflict != null)
+              EngravedButton(
+                label: l10n.t(
+                  run.isReviewPending
+                      ? L10nKey.subagentReviewOpen
+                      : L10nKey.subagentConflictOpen,
+                ),
+                compact: true,
+                primary: true,
+                onPressed: onOpenConflict,
               ),
-              compact: true,
-              primary: true,
-              onPressed: onOpenConflict,
-            ),
-        ],
-        spacing: 10,
-        runSpacing: 6,
-        center: true,
-      ),
-    ], spacing: 8),
+          ],
+          spacing: 10,
+          runSpacing: 6,
+          center: true,
+        ),
+      ], spacing: 8),
+    ),
   );
 }
+
+Widget _subagentHeaderTextAction(
+  BistreThemeData theme, {
+  required String label,
+  required Color color,
+  required bool busy,
+  required VoidCallback onPressed,
+}) => EngravedButton(
+  label: label,
+  compact: true,
+  borderless: true,
+  destructive: color == theme.statusErr,
+  onPressed: busy ? null : onPressed,
+);
 
 /// Pinned inline error strip pairing a geometric [BistreStatusMark], localized message,
 /// optional Retry/Dismiss actions, and optional sibling [BistreLiveStatus.announcer].
@@ -403,8 +436,8 @@ class SubagentStepRow extends StatelessWidget {
         if (isTool)
           bistrePanel(
             t.codeCardSurface,
-            radius: BistreRadius.control,
-            border: t.reducedEffects ? t.borderControl : t.borderHairline,
+            radius: BistreRadius.tiny,
+            border: t.reducedEffects ? t.borderControl : null,
             padding: const EdgeInsetsDirectional.all(8),
             child: contentWidget,
           )

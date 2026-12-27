@@ -113,7 +113,7 @@ class _CommandPaletteState extends State<CommandPalette>
       act(
         BistreUiIcon.keyboard,
         L10nKey.shortcutShortcuts,
-        () => ctrl.openSettingsAt(SettingsTab.general, sectionKey: 'shortcuts'),
+        ctrl.openShortcutsOverlay,
         'shortcuts',
       ),
       act(
@@ -405,7 +405,12 @@ class _CommandPaletteState extends State<CommandPalette>
               if (entry.isKeyCombo && isTouchPlatform)
                 const SizedBox.shrink()
               else if (entry.isKeyCombo)
-                buildPaletteKeycaps(theme, entry.shortcut)
+                buildPaletteKeycaps(
+                  theme,
+                  entry.shortcut,
+                  highlighted: isSelected,
+                  query: _query,
+                )
               else
                 InkText.caption(
                   entry.shortcut,

@@ -220,16 +220,10 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
           [
             InkText.compact(mem.content, color: t.inkPrimary),
             if (mem.pinned)
-              bistrePanel(
-                t.bgSurface,
-                radius: BistreRadius.full,
-                border: t.borderHairline,
-                padding: BistreSpacing.xy(7, 2),
-                child: InkText.caption(
-                  l.t(L10nKey.memoryPinnedBadge),
-                  color: t.accentBrass,
-                  fontWeight: FontWeight.w600,
-                ),
+              InkText.caption(
+                l.t(L10nKey.memoryPinnedBadge),
+                color: t.accentBrass,
+                fontWeight: FontWeight.w600,
               ),
           ],
           spacing: 4,

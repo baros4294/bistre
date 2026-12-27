@@ -20,7 +20,7 @@ use crate::error_policy::{
 use crate::http_clients::{HttpClient, HttpRequestBuilder, HttpResponse};
 use crate::privacy_policy::{AuthMode, WireRequest};
 use crate::tool_spill::{err_invalid, err_provider};
-use crate::wire_parse::parse_models_json;
+use crate::wire_parse::parse_models_payload_str;
 
 /// Per-request timeout for non-streaming provider control-plane calls (such as `/models`).
 const CONTROL_PLANE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -366,5 +366,5 @@ pub(crate) async fn fetch_models_with_auth(
     .await
     .map_err(|_| err_provider("connect"))??;
     let text = std::str::from_utf8(&bytes).map_err(|_| err_provider("json_decode"))?;
-    parse_models_json(provider.dialect, text).map_err(|_| err_provider("json_decode"))
+    parse_models_payload_str(provider.dialect, text).map_err(|_| err_provider("json_decode"))
 }

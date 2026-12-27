@@ -11,6 +11,7 @@ import 'package:bistre_app/features/settings/providers/provider_api_keys_section
 import 'package:bistre_app/features/settings/providers/provider_subpages.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_view.dart';
+import 'package:bistre_app/features/shell/chrome/shortcuts_overlay.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
@@ -605,6 +606,8 @@ void main() {
         await t.enterText(find.byType(EditableText).last, 'shortcuts');
         await t.pumpAndSettle();
         await _tapSubTab(t, find.text(s.t(L10nKey.shortcutShortcuts)).last);
+        expect(find.byType(ShortcutsOverlay), findsOneWidget);
+        await _tapSubTab(t, find.text(s.t(L10nKey.shortcutsCustomize)));
         expect(c.settingsTab, SettingsTab.general);
         expect(c.pendingSettingsSectionKey, isNull);
         expect(find.byType(ShortcutsSettingsView), findsOneWidget);

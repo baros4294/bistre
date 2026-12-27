@@ -172,8 +172,10 @@ void main() {
 
         await _openPaletteViaShortcut(t);
         await _runPaletteLabel(t, s.t(L10nKey.shortcutShortcuts));
+        expect(ctrl.shortcutsOverlayOpen, isTrue);
         expect(ctrl.settingsOpen, isTrue);
-        expect(ctrl.settingsTab, SettingsTab.general);
+        ctrl.closeShortcutsOverlay();
+        await pumpFrames(t);
 
         await _openPaletteViaShortcut(t);
         await _runPaletteLabel(t, s.t(L10nKey.settingsSubtabUpdatesUpdates));

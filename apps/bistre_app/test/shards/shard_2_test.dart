@@ -7,12 +7,14 @@ import '../chat/wave13_reading_stream_test.dart' as s19;
 import '../chat/wave15_voice_attachments_toasts_motion_test.dart' as s20;
 import '../chat/wave19_stream_code_recovery_motion_test.dart' as s23;
 import '../design/bidi_primitives_overlays_test.dart' as s13;
+import '../design/demo_pointer_overlay_test.dart' as s26;
 import '../design/design_invariants_test.dart' as s02;
 import '../design/live_status_announcer_suite.dart' as s14;
 import '../design/primitive_semantics_test.dart' as s10;
 import '../design/sibling_action_row_semantics_test.dart' as s11;
 import '../markdown/markdown_edge_cases_test.dart' as s01;
 import '../markdown/markdown_preprocessing_semantics_test.dart' as s16;
+import '../markdown/wave24_editorial_markdown_test.dart' as s25;
 import '../search/inline_find_global_test.dart' as s15;
 import '../search/search_fuzzy_test.dart' as s06;
 import '../settings/settings_mcp_dirty_test.dart' as s09;
@@ -50,6 +52,8 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
   ShardSuite('settings/wave17_settings_studio_vsync_test.dart', s22.main),
   ShardSuite('chat/wave19_stream_code_recovery_motion_test.dart', s23.main),
   ShardSuite('shell/wave21_onboarding_redesign_test.dart', s24.main),
+  ShardSuite('markdown/wave24_editorial_markdown_test.dart', s25.main),
+  ShardSuite('design/demo_pointer_overlay_test.dart', s26.main),
 ];
 
 void main() => runShard(shard2Suites);
