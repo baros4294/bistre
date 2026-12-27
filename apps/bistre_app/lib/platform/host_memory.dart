@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show PaintingBinding, WidgetsBinding;
@@ -195,6 +195,18 @@ class IdleMemoryManager {
       await trimFn();
     } else {
       await BistreDesktopHost.trimHostMemory();
+    }
+    if (!isActive()) return;
+
+    // On Android, trimHostMemory invokes notifyLowMemoryWarning + ART GC in-process;
+    // run one final native allocator purge so freed C++ pages return to the OS.
+    if (kTargetIsAndroid && trimFn == null) {
+      await reclaimEngineMemory();
+    }
+    if (awaitAndroidMaintenance) {
+      debugPrint(
+        '[BISTRE_PERF] phase=idle_compaction_done rss_bytes=${ProcessInfo.currentRss}',
+      );
     }
   }
 

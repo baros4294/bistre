@@ -328,6 +328,17 @@ void main() {
       IdleMemoryManager.instance.notifyUserInteraction();
       expect(IdleMemoryManager.instance.isGpuIdleTrimmed, isFalse);
       expect(order.last, 'gpu_active');
+
+      // OS/engine memory-pressure callback must evict caches and reclaim SQLite
+      // without re-invoking trimHostMemory (avoiding a notifyLowMemoryWarning loop).
+      order.clear();
+      ctrl.lifecycleController.evictIdleCaches(
+        clearImageCache: true,
+        clearLiveImages: true,
+        trimHost: false,
+      );
+      await _drainMicrotasks();
+      expect(order, <String>['gpu_idle', 'reclaim_engine']);
     },
   );
 

@@ -411,14 +411,20 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun performCoordinatedMemoryTrim() {
+    private fun performCoordinatedMemoryTrim(result: MethodChannel.Result) {
         hostMemoryTrimCountForTest.incrementAndGet()
         runCatching {
             flutterEngine?.dartExecutor?.notifyLowMemoryWarning()
         }
-        lifecycleCoordinator.executeIo {
-            runCatching {
-                Runtime.getRuntime().gc()
+        lifecycleCoordinator.executeIo(
+            onRejected = { lifecycleCoordinator.deliverSuccess(result, true) },
+        ) {
+            try {
+                runCatching {
+                    Runtime.getRuntime().gc()
+                }
+            } finally {
+                lifecycleCoordinator.postSuccess(result, true)
             }
         }
     }
@@ -1095,8 +1101,7 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 AndroidHostContract.METHOD_TRIM_HOST_MEMORY -> {
-                    performCoordinatedMemoryTrim()
-                    result.success(true)
+                    performCoordinatedMemoryTrim(result)
                 }
                 else -> result.notImplemented()
             }

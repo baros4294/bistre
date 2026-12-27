@@ -387,6 +387,7 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
     widget.folioController.lifecycleController.evictIdleCaches(
       clearImageCache: true,
       clearLiveImages: true,
+      trimHost: false,
     );
   }
 

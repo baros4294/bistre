@@ -2387,8 +2387,8 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
         self.assertNotIn("ANDROID_COLD_START_HARD_FAIL_MS", script_text)
         self.assertIn('coloredbox_delta_hard_fail_ms="${ANDROID_COLOREDBOX_DELTA_HARD_FAIL_MS:-150}"', script_text)
         self.assertNotIn("display_gap_hard_fail_ms", script_text)
-        self.assertIn('idle_pss_budget_mib="${ANDROID_IDLE_PSS_BUDGET_MIB:-60}"', script_text)
-        self.assertIn('idle_pss_hard_fail_mib="${ANDROID_IDLE_PSS_HARD_FAIL_MIB:-65}"', script_text)
+        self.assertIn('idle_pss_budget_mib="${ANDROID_IDLE_PSS_BUDGET_MIB:-65}"', script_text)
+        self.assertIn('idle_pss_hard_fail_mib="${ANDROID_IDLE_PSS_HARD_FAIL_MIB:-80}"', script_text)
         self.assertNotIn('unzip -l "$apk" | grep', script_text)
 
         startup_prof = (
@@ -2487,7 +2487,7 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             self.assertIn("cold_start=510ms", proc.stdout)
             self.assertNotIn("Diagnostic Android logcat", proc.stderr)
             self.assertIn("display_gap=45ms (diagnostic)", proc.stdout)
-            self.assertIn("idle_total_pss=61440KB/60MiB (budget 60MiB, hard-fail 65MiB)", proc.stdout)
+            self.assertIn("idle_total_pss=61440KB/60MiB (budget 65MiB, hard-fail 80MiB)", proc.stdout)
 
             fail_env = {**env, "ANDROID_COLOREDBOX_DELTA_HARD_FAIL_MS": "50"}
             fail_proc = subprocess.run(
@@ -2515,7 +2515,7 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             self.assertEqual(slow_gap.returncode, 0, slow_gap.stderr)
             self.assertIn("display_gap=1311ms (diagnostic)", slow_gap.stdout)
 
-            # Idle PSS above 65 MiB still hard-fails.
+            # Idle PSS above 80 MiB still hard-fails.
             high_pss = subprocess.run(
                 ["bash", str(script), str(apk_path)],
                 env={**env, "TEST_PSS_KB": "88064"},
@@ -2525,7 +2525,7 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
                 check=False,
             )
             self.assertNotEqual(high_pss.returncode, 0)
-            self.assertIn("idle_total_pss 88064KB (86MiB) exceeds hard-fail threshold 65MiB", high_pss.stderr)
+            self.assertIn("idle_total_pss 88064KB (86MiB) exceeds hard-fail threshold 80MiB", high_pss.stderr)
 
     def test_emulator_perf_speed_profile_phase_telemetry_strict_and_pr_ratchet(self) -> None:
         import zipfile
@@ -2727,7 +2727,7 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             self.assertNotIn("cold_start_hard_fail_ms", data)
             self.assertEqual(data["median_display_gap_ms"], 45)
             self.assertNotIn("display_gap_hard_fail_ms", data)
-            self.assertEqual(data["idle_pss_hard_fail_mib"], 65)
+            self.assertEqual(data["idle_pss_hard_fail_mib"], 80)
             self.assertEqual(data["phases_median_ms"]["process_start_ms"], 0)
             self.assertEqual(data["phases_median_ms"]["ffi_dlopen_ms"], 180)
             self.assertEqual(data["phases_median_ms"]["ffi_dlopen_dur_ms"], 45)

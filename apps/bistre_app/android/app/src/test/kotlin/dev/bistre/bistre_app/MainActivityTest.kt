@@ -713,11 +713,11 @@ class MainActivityTest {
             }
             assertEquals(ChannelOutcome.Success(true), pending.get())
 
-            val trimmed = messenger.invokeSync(
+            val trimmed = messenger.invokeAsync(
                 AndroidHostContract.DESKTOP_HOST_CHANNEL,
                 AndroidHostContract.METHOD_TRIM_HOST_MEMORY,
             )
-            assertEquals(true, trimmed)
+            assertEquals(ChannelOutcome.Success(true), trimmed)
             assertEquals(1, activity.hostMemoryTrimCountForTest.get())
         } finally {
             profileLatch.countDown()
