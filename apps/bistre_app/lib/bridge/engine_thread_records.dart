@@ -61,24 +61,6 @@ class EngineThread {
 
   EngineThread withWorkspace(String workspace) =>
       copyWith(workspaceId: workspace);
-
-  EngineThread.fromJson(Map<String, Object?> m)
-    : id = jsonStr(m, 'id'),
-      workspaceId = jsonStr(m, 'workspace_id'),
-      title = jsonStr(m, 'title'),
-      mode = jsonStr(m, 'mode', 'act'),
-      topic = jsonStr(m, 'topic', 'general'),
-      assistantId = jsonStr(m, 'assistant_id', 'default_assistant'),
-      isPinned = jsonBool(m, 'is_pinned'),
-      activeHeadNodeId = m['active_head_node_id'] as String?,
-      providerIdOverride = m['provider_id_override'] as String?,
-      modelIdOverride = m['model_id_override'] as String?,
-      systemPromptOverride = m['system_prompt_override'] as String?,
-      temperatureMilli = jsonOptInt(m, 'temperature_milli'),
-      maxOutputTokens = jsonOptInt(m, 'max_output_tokens'),
-      topPMilli = jsonOptInt(m, 'top_p_milli'),
-      createdAtMs = jsonInt(m, 'created_at_ms'),
-      updatedAtMs = jsonInt(m, 'updated_at_ms');
 }
 
 class EngineProject {
@@ -104,21 +86,6 @@ class EngineProject {
     instructions: instructions ?? this.instructions,
     createdAtMs: createdAtMs,
   );
-
-  Map<String, Object?> toJson() => {
-    'id': id,
-    'name': name,
-    'folder_path': folderPath,
-    'instructions': instructions,
-    'created_at_ms': createdAtMs,
-  };
-
-  EngineProject.fromJson(Map<String, Object?> m)
-    : id = jsonStr(m, 'id'),
-      name = jsonStr(m, 'name'),
-      folderPath = jsonStr(m, 'folder_path'),
-      instructions = jsonStr(m, 'instructions'),
-      createdAtMs = jsonInt(m, 'created_at_ms');
 }
 
 class EngineNode {
@@ -154,25 +121,6 @@ class EngineNode {
   }
 
   static final Expando<_UsageBox> _usageCache = Expando<_UsageBox>('usageMeta');
-
-  EngineNode.fromJson(Map<String, Object?> m)
-    : id = jsonStr(m, 'id'),
-      threadId = jsonStr(m, 'thread_id'),
-      parentId = m['parent_id'] as String?,
-      role = jsonStr(m, 'role', 'user'),
-      content = jsonStr(m, 'content'),
-      providerMetaJson = m['provider_meta_json'] as String?,
-      createdAtMs = jsonInt(m, 'created_at_ms'),
-      attachments = jsonMapList(
-        m['attachments'],
-        EngineNodeAttachment.fromJson,
-      ),
-      contextChips = jsonMapList(
-        m['context_chips'],
-        EngineContextChip.fromJson,
-      ),
-      interrupted = jsonBool(m, 'interrupted'),
-      truncated = jsonBool(m, 'truncated');
 }
 
 class _UsageBox {
@@ -372,16 +320,6 @@ class EngineSteeringMessage {
 
   List<EngineNodeAttachment> get attachments => _parsePayload().$1;
   int get contextAttachmentCount => _parsePayload().$2;
-
-  EngineSteeringMessage.fromJson(Map<String, Object?> m)
-    : id = jsonStr(m, 'id'),
-      threadId = jsonStr(m, 'thread_id'),
-      runId = m['run_id'] as String?,
-      content = jsonStr(m, 'content'),
-      attachmentsJson = jsonStr(m, 'attachments_json', '[]'),
-      status = jsonStr(m, 'status'),
-      lane = jsonStr(m, 'lane', 'follow_up'),
-      createdAtMs = jsonInt(m, 'created_at_ms');
 }
 
 class EnginePowerGuardStatus {

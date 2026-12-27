@@ -32,7 +32,6 @@ void registerTypographyTabularScalingTests() {
       expect(BistreTypographyConfig.defaults.baseFontSizePx, 14.0);
       expect(BistreTypography.bodyProse(theme.inkPrimary).fontSize, 14.0);
       expect(const EngineSettings().fontSizePx, 14);
-      expect(EngineSettings.fromJson(const {}).fontSizePx, 14);
     },
   );
 

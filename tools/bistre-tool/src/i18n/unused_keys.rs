@@ -59,6 +59,20 @@ pub fn check_unused_keys_with_prefixes(
     }
 }
 
+/// Collects the sparse set of canonical `en_keys` that are resolved dynamically
+/// at runtime via wire strings (`diag.*`, Rust settings projection keys, and
+/// production string literals in Rust/Dart/Android sources).
+pub(super) fn collect_dynamic_keys(repo_root: &Path, en_keys: &BTreeSet<&str>) -> BTreeSet<String> {
+    let (_, used_literals) = collect_prod_key_refs(repo_root);
+    let mut out = BTreeSet::new();
+    for &key in en_keys {
+        if key.starts_with("diag.") || used_literals.contains(key) {
+            out.insert(key.to_owned());
+        }
+    }
+    out
+}
+
 fn collect_prod_key_refs(repo_root: &Path) -> (BTreeSet<String>, BTreeSet<String>) {
     let mut idents = BTreeSet::new();
     let mut literals = BTreeSet::new();

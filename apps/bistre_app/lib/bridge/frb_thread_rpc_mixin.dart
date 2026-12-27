@@ -2,6 +2,7 @@ import 'engine_catalog_rpc.dart';
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
 import 'history_bin.dart';
+import 'record_bin.dart';
 
 typedef _J = Map<String, Object?>;
 
@@ -9,11 +10,11 @@ typedef _J = Map<String, Object?>;
 /// on [FrbBistreEngineGateway].
 mixin FrbThreadRpcMixin {
   Future<EngineNode> _node(String m, [List<Object?> p = const []]) =>
-      frbRpcObj(m, EngineNode.fromJson, p);
+      frbRpcBin(m, decodeProjectedNodeBin, p);
   Future<List<EngineNode>> _nodes(String m, [List<Object?> p = const []]) =>
       frbRpcBin(m, decodeProjectedNodesBin, p);
   Future<EngineThread> _thread(String m, [List<Object?> p = const []]) =>
-      frbRpcObj(m, EngineThread.fromJson, p);
+      frbRpcBin(m, decodeThreadBin, p);
 
   Future<EngineThread> createThread(
     String title,
@@ -199,15 +200,12 @@ mixin FrbThreadRpcMixin {
   }) => frbRpcStr('ask_side_question', [threadId, question]);
 
   Future<EngineThreadGoal?> getThreadGoal(String id) =>
-      frbRpcOpt('get_thread_goal', EngineThreadGoal.fromJson, [id]);
+      frbRpcBin('get_thread_goal', decodeOptGoalBin, [id]);
 
   Future<EngineThreadGoal?> setThreadGoal({
     required String threadId,
     required String objective,
-  }) => frbRpcOpt('set_thread_goal', EngineThreadGoal.fromJson, [
-    threadId,
-    objective,
-  ]);
+  }) => frbRpcBin('set_thread_goal', decodeOptGoalBin, [threadId, objective]);
 
   Future<EngineRawExchange?> rawExchange(String requestId) =>
       frbRpcOpt('raw_exchange', EngineRawExchange.fromJson, [requestId]);
@@ -305,11 +303,8 @@ mixin FrbThreadRpcMixin {
     after,
   ]);
 
-  Future<EngineThreadSummary> listThreadSummary(String threadId) => frbRpcObj(
-    'list_thread_summary',
-    EngineThreadSummary.fromJson,
-    [threadId],
-  );
+  Future<EngineThreadSummary> listThreadSummary(String threadId) =>
+      frbRpcBin('list_thread_summary', decodeThreadSummaryBin, [threadId]);
 
   Future<List<EngineNode>> listPinnedNodes(String id) =>
       _nodes('list_pinned_nodes', [id]);
@@ -341,7 +336,7 @@ mixin FrbThreadRpcMixin {
   Future<List<EngineTodoItemRecord>> listTodosForBranch(
     String threadId, {
     String? headNodeId,
-  }) => frbRpcList('list_todos_for_branch', EngineTodoItemRecord.fromJson, [
+  }) => frbRpcBin('list_todos_for_branch', decodeTodosBin, [
     threadId,
     headNodeId,
   ]);

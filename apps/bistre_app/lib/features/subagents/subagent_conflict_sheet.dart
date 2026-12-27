@@ -46,11 +46,12 @@ class SubagentConflictSheet extends StatefulWidget {
 
 class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
   bool _busy = false;
-  String? _errorKeyOrMessage, _overrideDiff;
+  L10nKey? _errorKey;
+  String? _overrideDiff;
   Future<void> Function()? _retryAction;
 
   void _syncPreviewError() {
-    _errorKeyOrMessage = widget.details.previewErrorKey;
+    _errorKey = widget.details.previewErrorKey;
     _retryAction = widget.details.previewErrorKey != null
         ? widget.onReload
         : null;
@@ -76,7 +77,7 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
     if (_busy) return;
     setState(() {
       _busy = true;
-      _errorKeyOrMessage = _retryAction = null;
+      _errorKey = _retryAction = null;
     });
     try {
       await action();
@@ -84,7 +85,7 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _errorKeyOrMessage = subagentDiagKey(e).key;
+        _errorKey = subagentDiagKey(e);
         _retryAction = action;
       });
     } finally {
@@ -97,7 +98,7 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
     if (!mounted) return;
     if (res.applied) return widget.onClose();
     setState(() {
-      _errorKeyOrMessage = subagentConflictApplyFailureKey(res.message).key;
+      _errorKey = subagentConflictApplyFailureKey(res.message);
       _retryAction = _applyOnce;
       if (res.unifiedDiff case final d? when d.isNotEmpty) _overrideDiff = d;
     });
@@ -113,7 +114,7 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
     final files = widget.details.filesChanged.isNotEmpty
         ? widget.details.filesChanged
         : parseChangedFilesFromDiff(diff);
-    final err = localizeSubagentErrorKey(l, _errorKeyOrMessage);
+    final err = _errorKey == null ? '' : l.t(_errorKey!);
     return BistreModalDialog(
       title: l.t(
         widget.details.isReviewPending

@@ -1,11 +1,13 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import '../platform/vault_key_host.dart';
 import 'api.dart' as frb;
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
 import 'engine_render_projection.dart';
 import 'engine_settings_projection.dart';
+import 'record_bin.dart';
 
 export 'engine_settings_projection.dart';
 
@@ -14,12 +16,17 @@ Future<T> frbRpcBin<T>(
   String method,
   T Function(Uint8List) decode, [
   List<Object?> params = const [],
-]) async => decode(
-  await frb.rpcCallBin(
-    method: method,
-    paramsJson: params.isEmpty ? 'null' : jsonEncode(params),
-  ),
-);
+]) async {
+  if (kNetworkRpcMethods.contains(method)) {
+    await ensureAndroidTlsVerifierInitialized();
+  }
+  return decode(
+    await frb.rpcCallBin(
+      method: method,
+      paramsJson: params.isEmpty ? 'null' : jsonEncode(params),
+    ),
+  );
+}
 
 Future<String?> frbRpcOptStr(String m, [List<Object?> p = const []]) async =>
     (await frbRpcJson(m, p)) as String?;
@@ -52,6 +59,7 @@ abstract interface class EngineModelCatalogGateway {
     List<String> modelIds,
   );
   Future<List<EngineProviderModel>> fetchProviderModels(String providerId);
+  Future<DefaultModelsConfig> getDefaultModels();
 }
 
 /// Mixin implementing model-catalog RPCs on [FrbBistreEngineGateway].
@@ -98,6 +106,9 @@ mixin FrbModelCatalogRpcMixin {
             as List<Object?>)
       EngineProviderModel.fromJson(item! as Map<String, Object?>),
   ];
+
+  Future<DefaultModelsConfig> getDefaultModels() =>
+      frbRpcBin('get_default_models', decodeDefaultModelsBin);
 
   Future<EngineSettingsProjection> getSettingsProjection() async =>
       EngineSettingsProjection.fromBin(

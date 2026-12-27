@@ -10,7 +10,7 @@
 
 use bistre_protocol::{
     BinWriter, BistreError, BistreResult, DiagnosticKey, EngineEvent, NodeRecord,
-    project_node_meta_single_pass,
+    project_node_meta_single_pass, write_background_task,
 };
 
 pub(crate) const HOT_EVENT_WIRE_VERSION: u8 = 1;
@@ -24,6 +24,7 @@ pub(crate) const OP_DRAFT_SAVED: u8 = 6;
 pub(crate) const OP_STEERING_QUEUE_CHANGED: u8 = 7;
 pub(crate) const OP_CONTEXT_STATE_INVALIDATED: u8 = 8;
 pub(crate) const OP_EVENT_STREAM_RESTORED: u8 = 9;
+pub(crate) const OP_BACKGROUND_TASK_UPDATED: u8 = 10;
 
 fn write_header(
     w: &mut BinWriter<'_>,
@@ -167,6 +168,10 @@ pub(crate) fn try_encode_hot_event_bin(
         EngineEvent::EventStreamRestored => {
             write_header(&mut w, OP_EVENT_STREAM_RESTORED, event_seq, daemon_epoch);
             Ok(())
+        }
+        EngineEvent::BackgroundTaskUpdated { task } => {
+            write_header(&mut w, OP_BACKGROUND_TASK_UPDATED, event_seq, daemon_epoch);
+            write_background_task(&mut w, task)
         }
         _ => return None,
     };

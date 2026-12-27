@@ -5,6 +5,7 @@
 
 mod events;
 mod history;
+mod record_codecs;
 mod snapshot_fields;
 #[cfg(test)]
 mod snapshot_tests;
@@ -19,12 +20,24 @@ use crate::{BistreError, BistreResult, DaemonRpcRequest, DaemonRpcResponse, Diag
 
 pub use events::RawDaemonEventFrame;
 pub use history::{
-    ProjectedNodeAttachment, ProjectedNodeRecord, decode_node_records, decode_projected_nodes,
-    decode_thread_summaries, decode_tree_outline, encode_node_records, encode_projected_nodes,
-    encode_thread_summaries, encode_tree_outline,
+    ProjectedNodeAttachment, ProjectedNodeRecord, decode_node_records, decode_projected_node,
+    decode_projected_nodes, decode_thread_summaries, decode_thread_summary, decode_tree_outline,
+    encode_node_records, encode_projected_node, encode_projected_nodes, encode_thread_summaries,
+    encode_thread_summary, encode_tree_outline,
 };
 pub(crate) use history::{read_projected_nodes, write_projected_nodes};
-pub use snapshot_fields::ProjectedProviderProfile;
+pub use record_codecs::{
+    BinaryRpcPayload, decode_assistant, decode_assistants, decode_background_tasks,
+    decode_checkpoints, decode_default_models, decode_health, decode_opt_background_task,
+    decode_opt_goal, decode_opt_steering_message, decode_projected_provider,
+    decode_projected_providers, decode_settings, decode_steering_message, decode_steering_messages,
+    decode_thread_node_summary, decode_todos, encode_assistant, encode_assistants,
+    encode_background_tasks, encode_checkpoints, encode_default_models, encode_health,
+    encode_opt_background_task, encode_opt_goal, encode_opt_steering_message,
+    encode_projected_provider, encode_projected_providers, encode_settings,
+    encode_steering_message, encode_steering_messages, encode_thread_node_summary, encode_todos,
+};
+pub use snapshot_fields::{ProjectedProviderProfile, write_background_task};
 pub use snapshots::{
     ProjectedBootSnapshot, ProjectedThreadSnapshot, SNAPSHOT_BIN_VERSION, decode_boot_snapshot_ui,
     decode_thread_snapshot_ui, encode_boot_snapshot_ui, encode_thread_snapshot_ui,
@@ -85,75 +98,6 @@ impl FrameKind {
 /// Binary response status discriminator inside `FrameKind::RpcResponse`.
 const RESP_STATUS_OK_JSON: u8 = 0;
 const RESP_STATUS_ERR: u8 = 1;
-const RESP_STATUS_OK_NODES: u8 = 2;
-const RESP_STATUS_OK_THREADS: u8 = 3;
-const RESP_STATUS_OK_TREE_OUTLINE: u8 = 4;
-const RESP_STATUS_OK_RENDER_PROJECTION: u8 = 5;
-const RESP_STATUS_OK_SETTINGS_PROJECTION: u8 = 6;
-const RESP_STATUS_OK_SETTING_MUTATION_RESULT: u8 = 7;
-const RESP_STATUS_OK_BOOT_SNAPSHOT: u8 = 8;
-const RESP_STATUS_OK_THREAD_SNAPSHOT: u8 = 9;
-const RESP_STATUS_OK_UNFOLD_BRANCH: u8 = 10;
-
-/// Typed compact binary payload carried directly inside [`DaemonRpcResponse`] for hot history,
-/// snapshot, and projection reads.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BinaryRpcPayload {
-    ProjectedNodesBytes(Vec<u8>),
-    ThreadsBytes(Vec<u8>),
-    TreeOutlineBytes(Vec<u8>),
-    RenderProjectionBytes(Vec<u8>),
-    SettingsProjectionBytes(Vec<u8>),
-    SettingMutationResultBytes(Vec<u8>),
-    BootSnapshotBytes(Vec<u8>),
-    ThreadSnapshotBytes(Vec<u8>),
-    UnfoldBranchBytes(Vec<u8>),
-}
-
-impl BinaryRpcPayload {
-    /// Serializes this binary payload to JSON when a raw-JSON boundary requires JSON output.
-    pub fn to_json_string(&self) -> BistreResult<String> {
-        let encoded = match self {
-            Self::ProjectedNodesBytes(bytes) => {
-                let nodes = decode_projected_nodes(bytes)?;
-                serde_json::to_string(&nodes)
-            }
-            Self::ThreadsBytes(bytes) => {
-                let threads = decode_thread_summaries(bytes)?;
-                serde_json::to_string(&threads)
-            }
-            Self::TreeOutlineBytes(bytes) => {
-                let outline = decode_tree_outline(bytes)?;
-                serde_json::to_string(&outline)
-            }
-            Self::RenderProjectionBytes(bytes) => {
-                let proj = crate::decode_render_projection(bytes)?;
-                serde_json::to_string(&proj)
-            }
-            Self::SettingsProjectionBytes(bytes) => {
-                let proj = crate::decode_settings_projection(bytes)?;
-                serde_json::to_string(&proj)
-            }
-            Self::SettingMutationResultBytes(bytes) => {
-                let res = crate::decode_setting_mutation_result(bytes)?;
-                serde_json::to_string(&res)
-            }
-            Self::BootSnapshotBytes(bytes) => {
-                let snap = decode_boot_snapshot_ui(bytes)?;
-                serde_json::to_string(&snap)
-            }
-            Self::ThreadSnapshotBytes(bytes) => {
-                let snap = decode_thread_snapshot_ui(bytes)?;
-                serde_json::to_string(&snap)
-            }
-            Self::UnfoldBranchBytes(bytes) => {
-                let res = crate::decode_unfold_branch_response(bytes)?;
-                serde_json::to_string(&res)
-            }
-        };
-        encoded.map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_encode"))
-    }
-}
 
 /// Wire codec trait implemented by all local IPC frame types (`DaemonRpcRequest`,
 /// `DaemonRpcResponse`, `DaemonEventFrame`).
@@ -240,47 +184,13 @@ impl BinaryIpcFrame for DaemonRpcResponse {
             w.write_str(err.key.as_key())?;
             return w.write_opt_str(err.detail_code.as_deref());
         }
-        match &self.binary_payload {
-            Some(BinaryRpcPayload::ProjectedNodesBytes(bytes)) => {
-                w.write_u8(RESP_STATUS_OK_NODES);
-                w.write_bytes(bytes)
-            }
-            Some(BinaryRpcPayload::ThreadsBytes(bytes)) => {
-                w.write_u8(RESP_STATUS_OK_THREADS);
-                w.write_bytes(bytes)
-            }
-            Some(BinaryRpcPayload::TreeOutlineBytes(bytes)) => {
-                w.write_u8(RESP_STATUS_OK_TREE_OUTLINE);
-                w.write_bytes(bytes)
-            }
-            Some(BinaryRpcPayload::RenderProjectionBytes(bytes)) => {
-                w.write_u8(RESP_STATUS_OK_RENDER_PROJECTION);
-                w.write_bytes(bytes)
-            }
-            Some(BinaryRpcPayload::SettingsProjectionBytes(bytes)) => {
-                w.write_u8(RESP_STATUS_OK_SETTINGS_PROJECTION);
-                w.write_bytes(bytes)
-            }
-            Some(BinaryRpcPayload::SettingMutationResultBytes(bytes)) => {
-                w.write_u8(RESP_STATUS_OK_SETTING_MUTATION_RESULT);
-                w.write_bytes(bytes)
-            }
-            Some(BinaryRpcPayload::BootSnapshotBytes(bytes)) => {
-                w.write_u8(RESP_STATUS_OK_BOOT_SNAPSHOT);
-                w.write_bytes(bytes)
-            }
-            Some(BinaryRpcPayload::ThreadSnapshotBytes(bytes)) => {
-                w.write_u8(RESP_STATUS_OK_THREAD_SNAPSHOT);
-                w.write_bytes(bytes)
-            }
-            Some(BinaryRpcPayload::UnfoldBranchBytes(bytes)) => {
-                w.write_u8(RESP_STATUS_OK_UNFOLD_BRANCH);
-                w.write_bytes(bytes)
-            }
-            None => {
-                w.write_u8(RESP_STATUS_OK_JSON);
-                w.write_str(self.payload.get())
-            }
+        if let Some(payload) = &self.binary_payload {
+            let (tag, bytes) = payload.wire_tag_and_bytes();
+            w.write_u8(tag);
+            w.write_bytes(bytes)
+        } else {
+            w.write_u8(RESP_STATUS_OK_JSON);
+            w.write_str(self.payload.get())
         }
     }
 
@@ -292,13 +202,6 @@ impl BinaryIpcFrame for DaemonRpcResponse {
         let protocol_version = r.read_u32()?;
         let request_id = r.read_u64()?;
         let status = r.read_u8()?;
-        let mk_bin = |payload| Self {
-            protocol_version,
-            request_id,
-            payload: Box::default(),
-            error: None,
-            binary_payload: Some(payload),
-        };
         let resp = match status {
             RESP_STATUS_OK_JSON => {
                 let raw = r.read_string()?;
@@ -323,34 +226,16 @@ impl BinaryIpcFrame for DaemonRpcResponse {
                     binary_payload: None,
                 }
             }
-            RESP_STATUS_OK_NODES => mk_bin(BinaryRpcPayload::ProjectedNodesBytes(
-                r.read_bytes()?.to_vec(),
-            )),
-            RESP_STATUS_OK_THREADS => {
-                mk_bin(BinaryRpcPayload::ThreadsBytes(r.read_bytes()?.to_vec()))
-            }
-            RESP_STATUS_OK_TREE_OUTLINE => {
-                mk_bin(BinaryRpcPayload::TreeOutlineBytes(r.read_bytes()?.to_vec()))
-            }
-            RESP_STATUS_OK_RENDER_PROJECTION => mk_bin(BinaryRpcPayload::RenderProjectionBytes(
-                r.read_bytes()?.to_vec(),
-            )),
-            RESP_STATUS_OK_SETTINGS_PROJECTION => mk_bin(
-                BinaryRpcPayload::SettingsProjectionBytes(r.read_bytes()?.to_vec()),
-            ),
-            RESP_STATUS_OK_SETTING_MUTATION_RESULT => mk_bin(
-                BinaryRpcPayload::SettingMutationResultBytes(r.read_bytes()?.to_vec()),
-            ),
-            RESP_STATUS_OK_BOOT_SNAPSHOT => mk_bin(BinaryRpcPayload::BootSnapshotBytes(
-                r.read_bytes()?.to_vec(),
-            )),
-            RESP_STATUS_OK_THREAD_SNAPSHOT => mk_bin(BinaryRpcPayload::ThreadSnapshotBytes(
-                r.read_bytes()?.to_vec(),
-            )),
-            RESP_STATUS_OK_UNFOLD_BRANCH => mk_bin(BinaryRpcPayload::UnfoldBranchBytes(
-                r.read_bytes()?.to_vec(),
-            )),
-            _ => return Err(decode_err()),
+            tag => Self {
+                protocol_version,
+                request_id,
+                payload: Box::default(),
+                error: None,
+                binary_payload: Some(BinaryRpcPayload::from_wire_tag(
+                    tag,
+                    r.read_bytes()?.to_vec(),
+                )?),
+            },
         };
         r.finish()?;
         Ok(resp)

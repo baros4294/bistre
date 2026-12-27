@@ -52,7 +52,8 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
       const AsyncPanelState.loading();
   final _loadedSlices = <int, List<EngineSubagentTranscriptEntry>>{};
   final _expandedSteps = <int>{}, _loadingSteps = <int>{};
-  final Map<int, String> _stepErrors = {};
+  final Map<int, L10nKey> _stepErrors = {};
+  L10nKey? _indexErrorKey;
   bool _sendingControl = false,
       _indexInFlight = false,
       _indexReloadPending = false;
@@ -60,7 +61,7 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
   Timer? _reloadThrottleTimer;
   Object? _lastRunSnapshot;
   L10nKey? _statusNoteKey;
-  String? _controlErrorKey;
+  L10nKey? _controlErrorKey;
 
   String get _subRunId => effectiveSubRunId(widget.run);
 
@@ -96,7 +97,7 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
     _expandedSteps.clear();
     _loadingSteps.clear();
     _stepErrors.clear();
-    _statusNoteKey = _controlErrorKey = null;
+    _indexErrorKey = _statusNoteKey = _controlErrorKey = null;
     _indexState = const AsyncPanelState.loading();
     _lastRunSnapshot = _snapshotRun(_liveRun);
     unawaited(_loadIndex(force: true));
@@ -158,16 +159,20 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
         subRunId: _subRunId,
       );
       if (!mounted || seq != _indexRequestSeq) return;
-      setState(
-        () => _indexState = slice.indexRows.isEmpty
+      setState(() {
+        _indexErrorKey = null;
+        _indexState = slice.indexRows.isEmpty
             ? const AsyncPanelState.empty()
-            : AsyncPanelState.ready(slice.indexRows),
-      );
+            : AsyncPanelState.ready(slice.indexRows);
+      });
     } catch (e) {
       if (!mounted || seq != _indexRequestSeq) return;
       if (!quiet || _indexState.dataOrNull == null) {
-        final msg = subagentDiagKey(e).key;
-        setState(() => _indexState = AsyncPanelState.error(e, message: msg));
+        final errKey = subagentDiagKey(e);
+        setState(() {
+          _indexErrorKey = errKey;
+          _indexState = AsyncPanelState.error(e);
+        });
       }
     } finally {
       _finishIndexRequest(seq);
@@ -202,7 +207,7 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
       if (!mounted) return;
       setState(() {
         _loadingSteps.remove(step);
-        _stepErrors[step] = subagentDiagKey(e).key;
+        _stepErrors[step] = subagentDiagKey(e);
       });
     }
   }
@@ -234,14 +239,14 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
           _statusNoteKey = msg.isEmpty ? null : subagentControlMessageKey(msg);
         } else {
           _controlErrorKey =
-              (L10nKey.tryFromKey(msg) ?? L10nKey.asyncPanelLoadFailed).key;
+              L10nKey.tryFromKey(msg) ?? L10nKey.asyncPanelLoadFailed;
         }
       });
       await widget.controller.refreshAgentRuns();
       await _loadIndex(quiet: true, force: true);
     } catch (e) {
       if (!mounted) return;
-      setState(() => _controlErrorKey = subagentDiagKey(e).key);
+      setState(() => _controlErrorKey = subagentDiagKey(e));
     } finally {
       if (mounted) setState(() => _sendingControl = false);
     }
@@ -308,7 +313,9 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context);
     final run = _liveRun;
-    final controlError = localizeSubagentErrorKey(l10n, _controlErrorKey);
+    final controlError = _controlErrorKey == null
+        ? ''
+        : l10n.t(_controlErrorKey!);
     final panel = _buildDrawerPanel(theme, l10n, run, controlError);
     if (widget.docked) {
       final dockedWidth = (MediaQuery.sizeOf(context).width - 32.0).clamp(
@@ -367,9 +374,9 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
     ];
     final panel = FolioAsyncPanel<List<EngineSubagentTranscriptIndexRow>>(
       state: switch (_indexState) {
-        AsyncPanelError(:final error, :final message) => AsyncPanelState.error(
+        AsyncPanelError(:final error) => AsyncPanelState.error(
           error,
-          message: message == null ? null : l.tRawKey(message),
+          message: _indexErrorKey == null ? null : l.t(_indexErrorKey!),
         ),
         final s => s,
       },
@@ -395,7 +402,7 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
               row: row,
               open: _expandedSteps.contains(row.step),
               loading: _loadingSteps.contains(row.step),
-              errorMessage: err == null ? null : l.tRawKey(err),
+              errorMessage: err == null ? null : l.t(err),
               entries: _loadedSlices[row.step],
               onToggle: () => unawaited(_toggleStep(row.step)),
               onRetry: () => unawaited(_loadStepSlice(row.step)),

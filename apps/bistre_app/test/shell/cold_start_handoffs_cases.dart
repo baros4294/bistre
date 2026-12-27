@@ -200,20 +200,30 @@ void registerColdStartHandoffsCases() {
     expect(ctrl.bootState, BootState.ready);
   });
 
-  test('BistreLocalizationController resolves const catalogs synchronously without asset I/O', () {
-    final l10n = BistreLocalizationController();
+  test('BistreLocalizationController resolves en synchronously and hydrates ar/vi lazily', () async {
+    final l10n = BistreLocalizationController(
+      assetLoader: (path) async => readLocaleAssetBytesForTest(path),
+    );
     addTearDown(l10n.dispose);
 
     expect(l10n.activeLocale, 'en');
     expect(l10n.textDirection, TextDirection.ltr);
-    expect(l10n.t(L10nKey.sidebarNewFolio), isNot(L10nKey.sidebarNewFolio.key));
+    expect(
+      l10n.t(L10nKey.sidebarNewFolio),
+      isNot(L10nKey.sidebarNewFolio.name),
+    );
 
     l10n.setLocale('ar');
+    expect(l10n.textDirection, TextDirection.rtl);
+    await l10n.setLocaleAndLoad('ar');
     expect(l10n.activeLocale, 'ar');
     expect(l10n.textDirection, TextDirection.rtl);
-    expect(l10n.t(L10nKey.sidebarNewFolio), isNot(L10nKey.sidebarNewFolio.key));
+    expect(
+      l10n.t(L10nKey.sidebarNewFolio),
+      isNot(L10nKey.sidebarNewFolio.name),
+    );
 
-    l10n.setLocale('vi');
+    await l10n.setLocaleAndLoad('vi');
     expect(l10n.activeLocale, 'vi');
     expect(l10n.textDirection, TextDirection.ltr);
   });
