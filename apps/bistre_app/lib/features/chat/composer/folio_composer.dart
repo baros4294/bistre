@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_haptics.dart';
+import '../../../design/controls/bistre_keyboard_listbox.dart'
+    show BistreListboxStep;
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -261,14 +263,18 @@ class _FolioComposerState extends State<FolioComposer> {
     }
   }
 
-  List<ComposerTriggerItem> _buildTriggerItems(
+  ({List<ComposerTriggerItem> items, int totalCount}) _buildTriggerResult(
     BistreLocalizationController l10n,
-  ) => buildComposerTriggerItems(
+  ) => buildComposerTriggerResult(
     _triggerPrefix,
     _triggerQuery,
     l10n,
     widget.controller,
   );
+
+  List<ComposerTriggerItem> _buildTriggerItems(
+    BistreLocalizationController l10n,
+  ) => _buildTriggerResult(l10n).items;
 
   void _clearTriggerMenu() {
     if (!mounted || (_triggerPrefix.isEmpty && _triggerQuery.isEmpty)) return;
@@ -327,14 +333,17 @@ class _FolioComposerState extends State<FolioComposer> {
     BistreLocalizationController l10n,
   ) {
     final ctrl = widget.controller;
-    if (event is! KeyDownEvent || isImeComposing(_textController.value)) {
+    if ((event is! KeyDownEvent && event is! KeyRepeatEvent) ||
+        isImeComposing(_textController.value)) {
       return KeyEventResult.ignored;
     }
+    final isDown = event is KeyDownEvent;
     final empty = _triggerPrefix.isEmpty && _textController.text.isEmpty;
-    if (_escTracker.onKeyDown(event.logicalKey, empty, ctrl)) {
+    if (isDown && _escTracker.onKeyDown(event.logicalKey, empty, ctrl)) {
       return KeyEventResult.handled;
     }
     if (_triggerPrefix.isEmpty) {
+      if (!isDown) return KeyEventResult.ignored;
       final keys = HardwareKeyboard.instance;
       if (keys.isControlPressed || keys.isMetaPressed || keys.isShiftPressed) {
         return KeyEventResult.ignored;
@@ -357,27 +366,33 @@ class _FolioComposerState extends State<FolioComposer> {
     }
     final items = _buildTriggerItems(l10n);
     if (items.isEmpty) return KeyEventResult.ignored;
-    switch (event.logicalKey) {
-      case LogicalKeyboardKey.escape:
-        _clearTriggerMenu();
-        return KeyEventResult.handled;
-      case LogicalKeyboardKey.arrowDown || LogicalKeyboardKey.arrowUp:
-        final d = event.logicalKey == LogicalKeyboardKey.arrowDown ? 1 : -1;
-        setState(
-          () => _triggerSelectedIndex =
-              (_triggerSelectedIndex + d + items.length) % items.length,
-        );
-        return KeyEventResult.handled;
-      case LogicalKeyboardKey.tab || LogicalKeyboardKey.enter:
-        if (event.logicalKey == LogicalKeyboardKey.enter &&
-            _imeGuard.recentlyEndedComposing()) {
-          return KeyEventResult.handled;
-        }
-        _applyHighlightedTrigger(l10n);
-        return KeyEventResult.handled;
-      default:
-        return KeyEventResult.ignored;
+    if (isDown && event.logicalKey == LogicalKeyboardKey.escape) {
+      _clearTriggerMenu();
+      return KeyEventResult.handled;
     }
+    final stepped = BistreListboxStep.nextIndex(
+      event,
+      currentIndex: _triggerSelectedIndex,
+      itemCount: items.length,
+      allowHomeEnd: true,
+      allowRepeat: true,
+      composingValue: _textController.value,
+    );
+    if (stepped != null) {
+      setState(() => _triggerSelectedIndex = stepped);
+      return KeyEventResult.handled;
+    }
+    if (isDown &&
+        (event.logicalKey == LogicalKeyboardKey.tab ||
+            event.logicalKey == LogicalKeyboardKey.enter)) {
+      if (event.logicalKey == LogicalKeyboardKey.enter &&
+          _imeGuard.recentlyEndedComposing()) {
+        return KeyEventResult.handled;
+      }
+      _applyHighlightedTrigger(l10n);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   Widget _buildTriggerMenu(BistreLocalizationController l10n) =>
@@ -387,7 +402,8 @@ class _FolioComposerState extends State<FolioComposer> {
           widget.controller.threadStore,
         ]),
         builder: (context, _) {
-          final items = _buildTriggerItems(l10n);
+          final result = _buildTriggerResult(l10n);
+          final items = result.items;
           if (items.isEmpty) return const SizedBox.shrink();
           return ComposerTriggerMenu(
             title: l10n.t(
@@ -396,6 +412,8 @@ class _FolioComposerState extends State<FolioComposer> {
                   : L10nKey.composerMentionTitle,
             ),
             items: items,
+            totalCount: result.totalCount,
+            query: _triggerQuery,
             selectedIndex: _triggerSelectedIndex.clamp(0, items.length - 1),
             reduceMotionOverride: widget.controller.reduceMotionOverride,
             onHoverIndex: (i) => setState(() => _triggerSelectedIndex = i),
@@ -652,7 +670,9 @@ class _FolioComposerState extends State<FolioComposer> {
           placeholder: placeholder,
           semanticsLabel: placeholder,
           placeholderMaxLines: 1,
-          maxLines: compact && scale >= kHeaderStackTextScale ? 2 : 6,
+          maxLines: compact && scale >= kHeaderStackTextScale
+              ? 2
+              : (compact ? 4 : 6),
           submitOnEnter: ctrl.sendOnEnter,
           frameless: true,
           showFocusBorder: false,

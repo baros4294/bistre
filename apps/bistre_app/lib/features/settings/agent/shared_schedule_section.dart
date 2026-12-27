@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
+import '../../../design/controls/press_feedback.dart';
 import '../../../design/overlays/bistre_modal_dialog.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -17,7 +18,8 @@ import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart';
 import 'schedule_words.dart';
 
-/// Shared scheduled-task list with modal creation used by Settings > Agent > Schedules.
+/// Shared editorial scheduled-task ledger with modal creation used by
+/// Settings > Agent > Schedules.
 class SharedScheduleList extends StatefulWidget {
   const SharedScheduleList({
     super.key,
@@ -58,57 +60,9 @@ class _SharedScheduleListState extends State<SharedScheduleList> {
         workspaceId: widget.workspaceId,
         onClose: onClose,
       ),
+      reduceMotionOverride: widget.controller.reduceMotionOverride,
     );
     if (mounted) restoreFocusNextFrame(_addBtnFocus);
-  }
-
-  Widget _buildJobRow(BistreLocalizationController l, EngineCronJob job) {
-    final t = BistreTheme.of(context), now = DateTime.now();
-    final status = scheduleStatusInWords(l, job.lastStatus);
-    final subtitle = l.joinMeta(<String>[
-      scheduleInWords(
-        l,
-        job.scheduleExpr,
-        timezone: formatLocalTimezoneLabel(now),
-        utcOffset: now.timeZoneOffset,
-      ),
-      if (status != null) status,
-    ]);
-    return widget.rowPadding.pad(
-      bistreRow(
-        [
-          bistreColumn(
-            [
-              InkText.compact(job.name, color: t.inkPrimary),
-              InkText.caption(subtitle, color: t.inkMuted),
-            ],
-            spacing: 2,
-            start: true,
-          ).exp,
-          BistreSwitch(
-            value: job.enabled,
-            semanticsLabel: job.name,
-            reduceMotionOverride: widget.controller.reduceMotionOverride,
-            onChanged: (v) => unawaited(
-              widget.controller.memoryCronController.toggleCronJobEnabled(
-                job,
-                v,
-              ),
-            ),
-          ),
-          BistreTwoPressConfirmButton.icon(
-            key: ValueKey('cron_delete_${job.id}'),
-            semanticsLabel: l.t(L10nKey.automationsDelete, {'name': job.name}),
-            confirmLabel: l.t(L10nKey.automationsDeleteConfirm),
-            onConfirmed: () => unawaited(
-              widget.controller.memoryCronController.deleteCronJob(job.id),
-            ),
-          ),
-        ],
-        spacing: BistreSpacing.s8,
-        max: true,
-      ),
-    );
   }
 
   @override
@@ -144,9 +98,169 @@ class _SharedScheduleListState extends State<SharedScheduleList> {
       else
         for (var i = 0; i < widget.jobs.length; i++) ...[
           if (widget.withDividers && i > 0) const FolioDivider(),
-          _buildJobRow(l, widget.jobs[i]),
+          _ScheduleLedgerRow(
+            key: ValueKey<String>('schedule_row_${widget.jobs[i].id}'),
+            controller: widget.controller,
+            job: widget.jobs[i],
+            rowPadding: widget.rowPadding,
+          ),
         ],
     ]);
+  }
+}
+
+class _ScheduleLedgerRow extends StatefulWidget {
+  const _ScheduleLedgerRow({
+    super.key,
+    required this.controller,
+    required this.job,
+    required this.rowPadding,
+  });
+
+  final FolioController controller;
+  final EngineCronJob job;
+  final EdgeInsetsGeometry rowPadding;
+
+  @override
+  State<_ScheduleLedgerRow> createState() => _ScheduleLedgerRowState();
+}
+
+class _ScheduleLedgerRowState extends State<_ScheduleLedgerRow> {
+  bool _hovered = false, _hasFocus = false;
+
+  Color? _statusDotColor(BistreThemeData t, String status) =>
+      switch (status.trim().toLowerCase()) {
+        'idle' || '' => null,
+        'triggered' || 'started' => t.accentBrass,
+        'completed' || 'succeeded' || 'success' || 'ok' => t.statusOk,
+        _ => t.statusErr,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
+    final job = widget.job, now = DateTime.now();
+    final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? true;
+    final cadence = scheduleInWords(
+      l,
+      job.scheduleExpr,
+      timezone: formatLocalTimezoneLabel(now),
+      utcOffset: now.timeZoneOffset,
+      use24Hour: use24Hour,
+    );
+    final nextRun = job.enabled
+        ? formatScheduleNextRun(l, job.nextRunMs, use24Hour: use24Hour)
+        : null;
+    final status = scheduleStatusInWords(l, job.lastStatus);
+    final dotColor = _statusDotColor(t, job.lastStatus);
+    final metaLine = l.joinMeta(<String>[
+      cadence,
+      if (nextRun != null) nextRun,
+      if (status != null) status,
+    ]);
+    final promptPreview = job.prompt.trim();
+    final showPrompt =
+        promptPreview.isNotEmpty && promptPreview != job.name.trim();
+    final active = _hovered || _hasFocus;
+
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Focus(
+        skipTraversal: true,
+        onFocusChange: (f) => setState(() => _hasFocus = f),
+        child: EaseDecoration(
+          decoration: BoxDecoration(
+            color: active ? t.hoverTint : t.hoverTint.withValues(alpha: 0),
+            borderRadius: BistreRadius.chip,
+          ),
+          child: widget.rowPadding.pad(
+            bistreRow(
+              [
+                SizedBox(
+                  width: 3,
+                  height: showPrompt ? 38 : 28,
+                  child: EaseDecoration(
+                    decoration: BoxDecoration(
+                      color: job.enabled ? t.accentBrass : t.borderHairline,
+                      borderRadius: const BorderRadius.all(
+                        Radius.circular(1.5),
+                      ),
+                    ),
+                    child: const SizedBox.shrink(),
+                  ),
+                ),
+                bistreColumn(
+                  [
+                    InkText.label(
+                      job.name,
+                      color: job.enabled ? t.inkPrimary : t.inkSecondary,
+                      singleLine: true,
+                    ),
+                    bistreRow(
+                      [
+                        if (dotColor != null)
+                          SizedBox.square(
+                            dimension: 6,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: job.enabled ? dotColor : t.inkMuted,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                          ),
+                        InkText.caption(
+                          metaLine,
+                          color: t.inkMuted,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          tabularFigures: true,
+                        ).exp,
+                      ],
+                      spacing: 6,
+                      max: true,
+                    ),
+                    if (showPrompt)
+                      InkText.caption(
+                        promptPreview,
+                        color: t.inkMuted,
+                        singleLine: true,
+                      ),
+                  ],
+                  spacing: 3,
+                  start: true,
+                ).exp,
+                BistreSwitch(
+                  value: job.enabled,
+                  semanticsLabel: job.name,
+                  reduceMotionOverride: widget.controller.reduceMotionOverride,
+                  onChanged: (v) => unawaited(
+                    widget.controller.memoryCronController.toggleCronJobEnabled(
+                      job,
+                      v,
+                    ),
+                  ),
+                ),
+                BistreTwoPressConfirmButton.icon(
+                  key: ValueKey('cron_delete_${job.id}'),
+                  semanticsLabel: l.t(L10nKey.automationsDelete, {
+                    'name': job.name,
+                  }),
+                  confirmLabel: l.t(L10nKey.automationsDeleteConfirm),
+                  onConfirmed: () => unawaited(
+                    widget.controller.memoryCronController.deleteCronJob(
+                      job.id,
+                    ),
+                  ),
+                ),
+              ],
+              spacing: BistreSpacing.s8,
+              max: true,
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -279,6 +393,41 @@ class _AddScheduleDialogState extends State<_AddScheduleDialog> {
     ], spacing: 4);
   }
 
+  Widget _buildCadencePreview(
+    BuildContext context,
+    BistreThemeData t,
+    BistreLocalizationController l,
+  ) {
+    final expr = _fields.ctrls[1].text.trim();
+    if (expr.isEmpty) {
+      return InkText.caption(
+        l.t(L10nKey.automationsScheduleHint),
+        color: t.inkMuted,
+      );
+    }
+    final now = DateTime.now();
+    final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? true;
+    final readable = scheduleInWords(
+      l,
+      expr,
+      timezone: formatLocalTimezoneLabel(now),
+      utcOffset: now.timeZoneOffset,
+      use24Hour: use24Hour,
+    );
+    if (readable == expr) {
+      return InkText.caption(
+        l.t(L10nKey.automationsScheduleHint),
+        color: t.inkMuted,
+      );
+    }
+    return InkText.caption(
+      readable,
+      key: const ValueKey<String>('schedule_cadence_preview'),
+      color: t.accentBrass,
+      tabularFigures: true,
+    );
+  }
+
   SettingsLabeledInput _field(
     BistreLocalizationController l,
     int i,
@@ -316,6 +465,7 @@ class _AddScheduleDialogState extends State<_AddScheduleDialog> {
       icon: BistreUiIcon.refresh,
       closeLabel: l.t(L10nKey.threadCancel),
       onClose: widget.onClose,
+      showDivider: true,
       maxWidth: 520,
       maxHeight: MediaQuery.sizeOf(context).height * 0.85,
       reduceMotionOverride: widget.controller.reduceMotionOverride,
@@ -356,10 +506,7 @@ class _AddScheduleDialogState extends State<_AddScheduleDialog> {
             technical: true,
             refreshOnEdit: true,
           ),
-          InkText.caption(
-            l.t(L10nKey.automationsScheduleHint),
-            color: t.inkMuted,
-          ),
+          _buildCadencePreview(context, t, l),
           _field(
             l,
             2,
