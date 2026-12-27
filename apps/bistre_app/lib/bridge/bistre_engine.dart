@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show debugPrint;
 
@@ -22,8 +21,6 @@ export 'engine_events.dart';
 export 'engine_harness_records.dart';
 export 'engine_records.dart';
 export 'engine_usage.dart';
-
-typedef _J = Map<String, Object?>;
 
 /// Production FFI gateway backed by direct `dart:ffi` C-ABI bindings and
 /// `bistre_core::dispatch_engine_rpc`.
@@ -152,13 +149,13 @@ class FrbBistreEngineGateway
   Future<EngineThreadSnapshot> loadThreadSnapshot(
     EngineThreadSnapshotRequest request,
   ) => frbRpcBin('load_thread_snapshot', decodeThreadSnapshotBin, [
-    request.toJson(),
+    request.toWireMap(),
   ]);
   @override
   Future<EngineHealth> getHealth() => frbRpcBin('health', decodeHealthBin);
   @override
   Future<EngineStorageStats> getStorageStats() =>
-      frbRpcObj('storage_stats', EngineStorageStats.fromJson);
+      frbRpcBin('storage_stats', decodeStorageStatsBin);
 
   @override
   Future<List<EngineProvider>> listProviders() =>
@@ -301,9 +298,7 @@ class FrbBistreEngineGateway
       frbRpcJson('backup_database', [destPath]);
   @override
   Future<EngineRestoreDatabaseResult> restoreDatabase(String srcPath) =>
-      frbRpcObj('restore_database', EngineRestoreDatabaseResult.fromJson, [
-        srcPath,
-      ]);
+      frbRpcBin('restore_database', decodeRestoreDatabaseResultBin, [srcPath]);
   @override
   Future<int> getWalletDailySpendMicros() =>
       frbRpcInt('wallet_daily_spend_micros');
@@ -319,7 +314,7 @@ class FrbBistreEngineGateway
       _settings('reset_user_settings');
   @override
   Future<List<EngineStorageFileEntry>> listStorageFiles() =>
-      frbRpcList('list_storage_files', EngineStorageFileEntry.fromJson);
+      frbRpcBin('list_storage_files', decodeStorageFilesBin);
   @override
   Future<bool> deleteStorageFile(String p) =>
       frbRpcBool('delete_storage_file', [p]);
@@ -341,12 +336,10 @@ class FrbBistreEngineGateway
   Future<EngineSettings> loadSettings() => _settings('load_settings');
   @override
   Future<EngineSettings> saveSettings(EngineSettings s) =>
-      _settings('save_settings', [s.toJson()]);
+      _settings('save_settings', [s.toWireMap()]);
   @override
   Future<EngineUpdateCheck> checkForUpdates({String? feedUrlOverride}) =>
-      frbRpcObj('check_for_updates', EngineUpdateCheck.fromJson, [
-        feedUrlOverride,
-      ]);
+      frbRpcBin('check_for_updates', decodeUpdateCheckBin, [feedUrlOverride]);
   @override
   Future<String> stageUpdate(String v) => frbRpcStr('stage_update', [v]);
   @override
@@ -356,10 +349,8 @@ class FrbBistreEngineGateway
   Future<String?> pendingUpdateVersion() =>
       frbRpcOptStr('pending_update_version');
   @override
-  Future<String> installStagedUpdate() async =>
-      ((await frbRpcJson('install_staged_update'))! as Map)['android_apk_path']
-          as String? ??
-      '';
+  Future<String> installStagedUpdate() =>
+      frbRpcBin('install_staged_update', decodeStagedInstallApkPathBin);
   @override
   Future<void> refreshPrices() => frbRpcJson('refresh_prices');
   @override
@@ -369,19 +360,16 @@ class FrbBistreEngineGateway
 
   @override
   List<EngineDialectDescriptor> dialectDescriptors() =>
-      EngineDialectDescriptor.listFromJson(
-        ffi_api.providerDialectDescriptorsJson(),
-      );
+      decodeDialectDescriptorsBin(ffi_api.providerDialectDescriptorsBin());
   @override
   List<EngineProviderPreset> providerPresets() =>
-      EngineProviderPreset.listFromJson(ffi_api.providerPresetsJson());
+      decodeProviderPresetsBin(ffi_api.providerPresetsBin());
   @override
   String defaultTitlePrompt() => ffi_api.defaultTitlePrompt();
   @override
   EngineResolvedEndpoint resolveProviderEndpoint(String d, String u) =>
-      EngineResolvedEndpoint.fromJson(
-        jsonDecode(ffi_api.resolveProviderEndpointJson(dialect: d, baseUrl: u))
-            as _J,
+      decodeResolvedEndpointBin(
+        ffi_api.resolveProviderEndpointBin(dialect: d, baseUrl: u),
       );
 
   @override

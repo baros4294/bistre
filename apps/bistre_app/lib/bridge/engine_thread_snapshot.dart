@@ -25,7 +25,7 @@ class EngineThreadSnapshotRequest {
   final bool includeThreadSummary, includeTreeOutline;
   final String? searchQuery;
 
-  _J toJson() => <String, Object?>{
+  _J toWireMap() => <String, Object?>{
     'thread_id': threadId,
     'node_window_limit': nodeWindowLimit,
     'selected_children': selectedChildren,

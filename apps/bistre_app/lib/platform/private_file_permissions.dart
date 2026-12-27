@@ -1,8 +1,9 @@
 import 'dart:convert';
 import 'dart:ffi' as ffi;
-import 'dart:io';
 
 import 'package:flutter/foundation.dart' show debugPrint;
+
+import 'target_platform.dart';
 
 /// Enforces owner-only filesystem permissions:
 /// - POSIX (Linux, Android, macOS): `0o700` for directories, `0o600` for files via `libc::chmod`.
@@ -10,10 +11,10 @@ import 'package:flutter/foundation.dart' show debugPrint;
 ///   via `advapi32.dll` (`SetNamedSecurityInfoW`).
 bool restrictPathOwnerOnlySync(String path, {required bool isDir}) {
   if (path.trim().isEmpty) return false;
-  if (Platform.isLinux || Platform.isAndroid || Platform.isMacOS) {
+  if (kTargetIsLinux || kTargetIsAndroid || kTargetIsMacOS) {
     return _restrictPosixModeSync(path, isDir ? 0x1C0 : 0x180);
   }
-  if (Platform.isWindows) return _restrictWindowsDaclSync(path, isDir: isDir);
+  if (kTargetIsWindows) return _restrictWindowsDaclSync(path, isDir: isDir);
   return false;
 }
 

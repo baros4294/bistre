@@ -66,7 +66,7 @@ mixin FrbHarnessRpcMixin {
   ]);
 
   Future<EnginePowerGuardStatus> powerGuardStatus() =>
-      frbRpcObj('power_guard_status', EnginePowerGuardStatus.fromJson);
+      frbRpcBin('power_guard_status', decodePowerGuardStatusBin);
 
   Future<int> notifyPowerEvent(String k, {bool? onAc}) =>
       frbRpcInt('notify_power_event', [
@@ -76,7 +76,7 @@ mixin FrbHarnessRpcMixin {
   Future<EnginePowerGuardStatus> setAndroidPowerState({
     required bool fgsActive,
     required bool batteryUnrestricted,
-  }) => frbRpcObj('set_android_power_state', EnginePowerGuardStatus.fromJson, [
+  }) => frbRpcBin('set_android_power_state', decodePowerGuardStatusBin, [
     fgsActive,
     batteryUnrestricted,
   ]);
@@ -90,7 +90,7 @@ mixin FrbHarnessRpcMixin {
   ]);
 
   Future<EngineWorkspaceHooksStatus?> workspaceHooksStatus(String root) =>
-      frbRpcOpt('workspace_hooks_status', EngineWorkspaceHooksStatus.fromJson, [
+      frbRpcBin('workspace_hooks_status', decodeOptWorkspaceHooksStatusBin, [
         root,
       ]);
 
@@ -98,7 +98,7 @@ mixin FrbHarnessRpcMixin {
       frbRpcJson('approve_workspace_hooks', [workspaceRoot, digest]);
 
   Future<List<BistreEvent>> pendingToolApprovals() =>
-      frbRpcList('pending_tool_approvals', BistreEvent.fromJson);
+      frbRpcBin('pending_tool_approvals', decodePendingToolApprovalsBin);
 
   Future<bool> respondToolApproval({
     required String threadId,
@@ -143,18 +143,15 @@ mixin FrbHarnessRpcMixin {
   Future<bool> hasMcpToken(String id) => frbRpcBool('has_mcp_token', [id]);
 
   Future<EngineMcpDiscoveryReport> discoverMcpServer(EngineMcpServerConfig s) =>
-      frbRpcObj('discover_mcp_server', EngineMcpDiscoveryReport.fromJson, [
-        s.toJson(),
+      frbRpcBin('discover_mcp_server', decodeMcpDiscoveryReportBin, [
+        s.toWireMap(),
       ]);
 
   Future<EngineMcpRegistryPage> searchMcpRegistry(String q, {String? cursor}) =>
-      frbRpcObj('search_mcp_registry', EngineMcpRegistryPage.fromJson, [
-        q,
-        cursor,
-      ]);
+      frbRpcBin('search_mcp_registry', decodeMcpRegistryPageBin, [q, cursor]);
 
   Future<List<EngineMemoryEntry>> listMemoryEntries({String? scope}) =>
-      frbRpcList('list_memory_entries', EngineMemoryEntry.fromJson, [scope]);
+      frbRpcBin('list_memory_entries', decodeMemoryEntriesBin, [scope]);
 
   Future<EngineMemoryEntry> upsertMemoryEntry({
     String? id,
@@ -163,7 +160,7 @@ mixin FrbHarnessRpcMixin {
     required String key,
     required String content,
     bool pinned = false,
-  }) => frbRpcObj('upsert_memory_entry', EngineMemoryEntry.fromJson, [
+  }) => frbRpcBin('upsert_memory_entry', decodeMemoryEntryBin, [
     id,
     scope,
     scopeId,
@@ -176,32 +173,30 @@ mixin FrbHarnessRpcMixin {
       frbRpcJson('delete_memory_entry', [id]);
 
   Future<List<EngineSkillIndex>> listAppSkills() =>
-      frbRpcList('list_app_skills', EngineSkillIndex.fromJson);
+      frbRpcBin('list_app_skills', decodeSkillIndexesBin);
 
   Future<EngineSkillIndex> installSkill(String source) =>
-      frbRpcObj('install_skill', EngineSkillIndex.fromJson, [source]);
+      frbRpcBin('install_skill', decodeSkillIndexBin, [source]);
 
   Future<EngineSkillIndex> saveReplyAsSkill({
     required String threadId,
     required String nodeId,
-  }) => frbRpcObj('save_reply_as_skill', EngineSkillIndex.fromJson, [
-    threadId,
-    nodeId,
-  ]);
+  }) =>
+      frbRpcBin('save_reply_as_skill', decodeSkillIndexBin, [threadId, nodeId]);
 
   Future<void> removeAppSkill(String p) => frbRpcJson('remove_app_skill', [p]);
 
   Future<List<EngineSkillIndex>> discoverSkills({String? threadId}) =>
-      frbRpcList('discover_skills', EngineSkillIndex.fromJson, [threadId]);
+      frbRpcBin('discover_skills', decodeSkillIndexesBin, [threadId]);
 
   Future<String> loadSkillBody(String skillPath, {String? threadId}) =>
       frbRpcStr('load_skill_body', [threadId, skillPath]);
 
   Future<List<EngineCronJob>> listCronJobs() =>
-      frbRpcList('list_cron_jobs', EngineCronJob.fromJson);
+      frbRpcBin('list_cron_jobs', decodeCronJobsBin);
 
   Future<EngineCronJob> upsertCronJob(EngineCronJob j) =>
-      frbRpcObj('upsert_cron_job', EngineCronJob.fromJson, [j.toJson()]);
+      frbRpcBin('upsert_cron_job', decodeCronJobBin, [j.toWireMap()]);
 
   Future<void> deleteCronJob(String id) => frbRpcJson('delete_cron_job', [id]);
 

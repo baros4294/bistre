@@ -246,6 +246,7 @@ pub enum BinaryRpcPayload {
     LinuxClipboardBytes(Vec<u8>),
     AgentRunBytes(Vec<u8>),
     AgentRunsBytes(Vec<u8>),
+    RpcBytes(Vec<u8>),
 }
 
 impl BinaryRpcPayload {
@@ -284,7 +285,8 @@ impl BinaryRpcPayload {
             | Self::OptRawBytes(b)
             | Self::LinuxClipboardBytes(b)
             | Self::AgentRunBytes(b)
-            | Self::AgentRunsBytes(b) => b,
+            | Self::AgentRunsBytes(b)
+            | Self::RpcBytes(b) => b,
         }
     }
 
@@ -322,6 +324,7 @@ impl BinaryRpcPayload {
             Self::LinuxClipboardBytes(b) => (31, b),
             Self::AgentRunBytes(b) => (32, b),
             Self::AgentRunsBytes(b) => (33, b),
+            Self::RpcBytes(b) => (34, b),
         }
     }
 
@@ -359,6 +362,7 @@ impl BinaryRpcPayload {
             31 => Self::LinuxClipboardBytes(bytes),
             32 => Self::AgentRunBytes(bytes),
             33 => Self::AgentRunsBytes(bytes),
+            34 => Self::RpcBytes(bytes),
             _ => return Err(decode_err()),
         })
     }

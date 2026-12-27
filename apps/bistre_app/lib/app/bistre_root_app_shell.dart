@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/services.dart' show SystemChrome, SystemUiOverlayStyle;
 import 'package:flutter/widgets.dart';
@@ -8,6 +7,7 @@ import '../design/theme/bistre_theme.dart';
 import '../features/shell/controller/folio_controller.dart';
 import '../l10n/bistre_localizations.dart';
 import '../platform/desktop_host.dart';
+import '../platform/target_platform.dart';
 import 'app_appearance.dart';
 
 /// Pure-`WidgetsApp` root shell used by `BistreApp`
@@ -44,7 +44,7 @@ class BistreRootAppShell extends StatefulWidget {
 
 class _BistreRootAppShellState extends State<BistreRootAppShell>
     with WidgetsBindingObserver {
-  static final bool _isDesktop = Platform.isWindows || Platform.isLinux;
+  static bool get _isDesktop => kTargetIsDesktop;
 
   BistreThemeData? _lastSyncedDesktopTheme;
   bool? _lastSyncedAndroidDark;
@@ -181,7 +181,7 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
   }
 
   void _applyChromeSync(BistreThemeData theme) {
-    if (widget.syncAndroidSystemUi && Platform.isAndroid) {
+    if (widget.syncAndroidSystemUi && kTargetIsAndroid) {
       if (_lastSyncedAndroidDark == theme.isDark &&
           _lastSyncedAndroidNavBg == theme.bgCanvas) {
         return;
