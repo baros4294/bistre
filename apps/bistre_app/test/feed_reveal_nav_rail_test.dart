@@ -174,7 +174,7 @@ void main() {
   );
 
   testWidgets(
-    'InlineBranchCompareCard reveal clears composer dock via toggleLatestForkCompare and toggleBranchCompare',
+    'BranchCompareCanvas reveal clears composer dock via toggleLatestForkCompare and toggleBranchCompare',
     (tester) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       final chat = gw.seedThread(title: 'Compare Reveal', updatedAtMs: 2000);
@@ -223,7 +223,7 @@ void main() {
         ctrl.toggleLatestForkCompare();
         await tester.pumpAndSettle();
 
-        final card = find.byType(InlineBranchCompareCard);
+        final card = find.byType(BranchCompareCanvas);
         expect(card, findsOneWidget);
         final rectViaSlash = tester.getRect(card);
         expect(rectViaSlash.top, greaterThanOrEqualTo(feedRect.top - 1));
