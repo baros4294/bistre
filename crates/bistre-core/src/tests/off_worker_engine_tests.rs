@@ -4,7 +4,6 @@
 
 use std::future::Future;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use bistre_protocol::{
@@ -13,6 +12,7 @@ use bistre_protocol::{
 };
 use serde_json::json;
 
+use super::off_worker_rpc_tests::assert_runs_on_blocking_pool;
 use crate::tests::test_support::TEST_CHAT_MODEL;
 use crate::{InProcessEngine, VaultKey};
 
@@ -43,29 +43,6 @@ where
             async move { tokio::join!(fut, release) },
         )
         .await?;
-    Ok(res?)
-}
-
-async fn run_with_yield_proof<T, Fut>(fut: Fut) -> Result<T, Box<dyn std::error::Error>>
-where
-    Fut: Future<Output = bistre_protocol::BistreResult<T>>,
-{
-    let done = Arc::new(AtomicBool::new(false));
-    let ticks = Arc::new(AtomicUsize::new(0));
-    let (done_bg, ticks_bg) = (Arc::clone(&done), Arc::clone(&ticks));
-    let ticker = tokio::spawn(async move {
-        while !done_bg.load(Ordering::Relaxed) {
-            ticks_bg.fetch_add(1, Ordering::Relaxed);
-            tokio::task::yield_now().await;
-        }
-    });
-    let res = fut.await;
-    done.store(true, Ordering::Relaxed);
-    ticker.await?;
-    assert!(
-        ticks.load(Ordering::Relaxed) >= 1,
-        "RPC completed inline on current_thread worker instead of offloading to blocking pool"
-    );
     Ok(res?)
 }
 
@@ -106,19 +83,19 @@ async fn engine_impl_read_rpcs_offload_when_read_pool_is_quiesced() -> TestResul
     Ok(())
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn engine_impl_write_rpcs_and_side_effects_run_off_worker() -> TestResult {
+#[test]
+fn engine_impl_write_rpcs_and_side_effects_run_off_worker() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = open_test_engine(dir.path())?;
     let args = json!({"path": "README.md"});
 
-    let mut settings = engine.load_settings().await?;
+    let mut settings = assert_runs_on_blocking_pool(|| engine.load_settings())??;
     settings.keep_awake_while_running = !settings.keep_awake_while_running;
     {
         let mut mem = lock_or_recover(&engine.thread_auto_approvals, "grant_save_settings");
         assert!(mem.grant("t1", "read_file", &args, ToolRiskTier::Tier0ReadOnly, None));
     }
-    let saved = run_with_yield_proof(engine.save_settings(settings.clone())).await?;
+    let saved = assert_runs_on_blocking_pool(|| engine.save_settings(settings.clone()))??;
     assert_eq!(
         saved.keep_awake_while_running,
         settings.keep_awake_while_running
@@ -133,50 +110,54 @@ async fn engine_impl_write_rpcs_and_side_effects_run_off_worker() -> TestResult 
         "save_settings must revoke approvals"
     );
 
-    let assistant = run_with_yield_proof(engine.create_assistant(
-        "Reviewer".to_owned(),
-        "Code review".to_owned(),
-        "Be concise".to_owned(),
-        ThreadMode::Act,
-        "RV".to_owned(),
-    ))
-    .await?;
+    let assistant = assert_runs_on_blocking_pool(|| {
+        engine.create_assistant(
+            "Reviewer".to_owned(),
+            "Code review".to_owned(),
+            "Be concise".to_owned(),
+            ThreadMode::Act,
+            "RV".to_owned(),
+        )
+    })??;
     assert_eq!(assistant.name, "Reviewer");
 
-    let thread = run_with_yield_proof(engine.create_thread(
-        None,
-        "OffWorkerWrite".to_owned(),
-        ThreadMode::Act,
-        None,
-        Some(assistant.id.clone()),
-    ))
-    .await?;
+    let thread = assert_runs_on_blocking_pool(|| {
+        engine.create_thread(
+            None,
+            "OffWorkerWrite".to_owned(),
+            ThreadMode::Act,
+            None,
+            Some(assistant.id.clone()),
+        )
+    })??;
     let draft =
-        run_with_yield_proof(engine.save_draft(thread.id.clone(), "hello".to_owned())).await?;
+        assert_runs_on_blocking_pool(|| engine.save_draft(thread.id.clone(), "hello".to_owned()))??;
     assert_eq!(draft.text, "hello");
 
-    let node = run_with_yield_proof(engine.append_node(
-        thread.id.clone(),
-        None,
-        NodeRole::User,
-        "ping".to_owned(),
-        None,
-    ))
-    .await?;
+    let node = assert_runs_on_blocking_pool(|| {
+        engine.append_node(
+            thread.id.clone(),
+            None,
+            NodeRole::User,
+            "ping".to_owned(),
+            None,
+        )
+    })??;
     assert_eq!(node.content, "ping");
 
     {
         let mut mem = lock_or_recover(&engine.thread_auto_approvals, "grant_update_thread");
         assert!(mem.grant("t1", "read_file", &args, ToolRiskTier::Tier0ReadOnly, None));
     }
-    let updated = run_with_yield_proof(engine.update_thread(
-        thread.id.clone(),
-        ThreadPatch {
-            mode: Some(ThreadMode::Plan),
-            ..ThreadPatch::default()
-        },
-    ))
-    .await?;
+    let updated = assert_runs_on_blocking_pool(|| {
+        engine.update_thread(
+            thread.id.clone(),
+            ThreadPatch {
+                mode: Some(ThreadMode::Plan),
+                ..ThreadPatch::default()
+            },
+        )
+    })??;
     assert_eq!(updated.mode, ThreadMode::Plan);
     assert!(
         !lock_or_recover(&engine.thread_auto_approvals, "check_update_thread").is_granted(
@@ -188,57 +169,56 @@ async fn engine_impl_write_rpcs_and_side_effects_run_off_worker() -> TestResult 
         "update_thread mode change must revoke approvals"
     );
 
-    run_with_yield_proof(engine.delete_node(thread.id.clone(), node.id)).await?;
-    run_with_yield_proof(engine.delete_assistant(assistant.id)).await?;
-    engine.shutdown().await?;
+    assert_runs_on_blocking_pool(|| engine.delete_node(thread.id.clone(), node.id))??;
+    assert_runs_on_blocking_pool(|| engine.delete_assistant(assistant.id))??;
     Ok(())
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn engine_impl_provider_mutations_offload_to_blocking_pool() -> TestResult {
+#[test]
+fn engine_impl_provider_mutations_offload_to_blocking_pool() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = open_test_engine(dir.path())?;
 
-    let created = run_with_yield_proof(engine.create_provider(
-        "OffWorkerProv".to_owned(),
-        ProviderDialect::CustomOpenAi,
-        "http://127.0.0.1:9/v1".to_owned(),
-        TEST_CHAT_MODEL.to_owned(),
-        "openai".to_owned(),
-        String::new(),
-        None,
-    ))
-    .await?;
+    let created = assert_runs_on_blocking_pool(|| {
+        engine.create_provider(
+            "OffWorkerProv".to_owned(),
+            ProviderDialect::CustomOpenAi,
+            "http://127.0.0.1:9/v1".to_owned(),
+            TEST_CHAT_MODEL.to_owned(),
+            "openai".to_owned(),
+            String::new(),
+            None,
+        )
+    })??;
     assert!(!created.has_api_key);
 
-    let with_key = run_with_yield_proof(
-        engine.set_provider_api_key(created.id.clone(), "sk-test-offworker-key".to_owned()),
-    )
-    .await?;
+    let with_key = assert_runs_on_blocking_pool(|| {
+        engine.set_provider_api_key(created.id.clone(), "sk-test-offworker-key".to_owned())
+    })??;
     assert!(with_key.has_api_key);
 
-    let updated = run_with_yield_proof(engine.update_provider(
-        created.id.clone(),
-        ProviderPatch {
-            name: Some("RenamedProv".to_owned()),
-            ..ProviderPatch::default()
-        },
-    ))
-    .await?;
+    let updated = assert_runs_on_blocking_pool(|| {
+        engine.update_provider(
+            created.id.clone(),
+            ProviderPatch {
+                name: Some("RenamedProv".to_owned()),
+                ..ProviderPatch::default()
+            },
+        )
+    })??;
     assert_eq!(updated.name, "RenamedProv");
     assert!(updated.has_api_key);
 
-    let cleared = run_with_yield_proof(engine.clear_provider_api_key(created.id.clone())).await?;
+    let cleared =
+        assert_runs_on_blocking_pool(|| engine.clear_provider_api_key(created.id.clone()))??;
     assert!(!cleared.has_api_key);
 
-    let listed = run_while_read_pool_quiesced(&engine, engine.list_providers()).await?;
+    let listed = assert_runs_on_blocking_pool(|| engine.list_providers())??;
     assert!(
         listed
             .iter()
             .any(|p| p.id == created.id && p.name == "RenamedProv" && !p.has_api_key)
     );
-
-    engine.shutdown().await?;
     Ok(())
 }
 
