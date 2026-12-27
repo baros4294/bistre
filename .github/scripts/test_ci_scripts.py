@@ -1049,6 +1049,7 @@ def _run_automerge_with_stub_gh(
     pulls_passes: list[list[list[dict[str, object]]]] | None = None,
     check_runs_by_sha: dict[str, int] | None = None,
     merge_outcomes_by_pr: dict[str, list[tuple[int, str]]] | None = None,
+    pull_details_by_pr: dict[str, list[dict[str, object]]] | None = None,
     max_passes: int | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], list[dict[str, object]]]:
     with tempfile.TemporaryDirectory() as td:
@@ -1064,13 +1065,14 @@ def _run_automerge_with_stub_gh(
                 "workflow_run": workflow_run_outcomes or [],
                 "pulls_passes": pulls_passes or [],
                 "check_runs_by_sha": check_runs_by_sha or {},
+                "pull_details_by_pr": pull_details_by_pr or {},
             }),
             encoding="utf-8",
         )
         stub_gh = root / "gh"
         stub_gh.write_text(
             "#!/usr/bin/env python3\n"
-            "import json, os, pathlib, sys\n"
+            "import json, os, pathlib, re, sys\n"
             f"log = pathlib.Path({str(log_path)!r})\n"
             f"outcomes_path = pathlib.Path({str(outcomes_path)!r})\n"
             "args = sys.argv[1:]\n"
@@ -1102,14 +1104,27 @@ def _run_automerge_with_stub_gh(
             "    if rc:\n"
             "        sys.exit(rc)\n"
             "api_path = next((a for a in args[1:] if not a.startswith('-')), '') if args[:1] == ['api'] else ''\n"
-            "if args[:1] == ['api'] and '/pulls/42' in api_path:\n"
+            "pull_match = re.search(r'/pulls/(\\d+)$', api_path) if args[:1] == ['api'] else None\n"
+            "if pull_match:\n"
+            "    pr_id = pull_match.group(1)\n"
             "    pop_outcome('api_pull')\n"
-            "    print(json.dumps({\n"
-            "        'number': 42, 'state': 'open', 'draft': False,\n"
+            "    data = json.loads(outcomes_path.read_text(encoding='utf-8'))\n"
+            "    detail_queue = data.get('pull_details_by_pr', {}).get(pr_id, [])\n"
+            "    if detail_queue:\n"
+            "        detail = detail_queue.pop(0) if len(detail_queue) > 1 else detail_queue[0]\n"
+            "        data['pull_details_by_pr'][pr_id] = detail_queue\n"
+            "        outcomes_path.write_text(json.dumps(data), encoding='utf-8')\n"
+            "    else:\n"
+            "        detail = {'mergeable': True, 'mergeable_state': 'clean'}\n"
+            "    payload = {\n"
+            "        'number': int(pr_id), 'state': 'open', 'draft': False,\n"
             "        'base': {'ref': 'main'},\n"
             f"        'head': {{'ref': {head_ref!r}, 'sha': 'abc1234', 'repo': {{'full_name': 'baros4294/bistre'}}}},\n"
             f"        'user': {{'login': {author!r}}},\n"
-            "    }))\n"
+            "        'mergeable': True, 'mergeable_state': 'clean',\n"
+            "    }\n"
+            "    payload.update(detail)\n"
+            "    print(json.dumps(payload))\n"
             "elif args[:1] == ['api'] and '/pulls?' in api_path:\n"
             "    pop_outcome('api_pull')\n"
             "    data = json.loads(outcomes_path.read_text(encoding='utf-8'))\n"
@@ -1445,6 +1460,70 @@ class AutomergeWorkflowTests(unittest.TestCase):
         self.assertEqual(stranger_proc.returncode, 0)
         self.assertIn("is not in automerge allowlist; skipping.", stranger_proc.stdout)
         self.assertFalse(any(c["args"][:2] == ["pr", "merge"] for c in stranger_calls))
+
+    def test_automerge_skips_dirty_pr_in_queue_mode_and_merges_clean_prs(self) -> None:
+        workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
+        script = _extract_automerge_run_script(workflow_text)
+
+        pr_dirty = _make_stub_pr(401, "stitch/conflicting-pr", "sha401")
+        pr_dirty_dep = _make_stub_pr(402, "dependabot/cargo/tokio-1.0", "sha402", author="dependabot[bot]")
+        pr_clean = _make_stub_pr(403, "stitch/clean-pr", "sha403")
+
+        proc, calls = _run_automerge_with_stub_gh(
+            script,
+            "ghp_custom_token",
+            "ghs_fallback_token",
+            input_pr="",
+            event_name="workflow_run",
+            pulls_passes=[[[pr_dirty, pr_dirty_dep, pr_clean]], [[pr_dirty, pr_dirty_dep]]],
+            pull_details_by_pr={
+                "401": [{"mergeable": False, "mergeable_state": "dirty"}],
+                "402": [{"mergeable": False, "mergeable_state": "dirty"}],
+                "403": [{"mergeable": True, "mergeable_state": "clean"}],
+            },
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("PR #401 (stitch/conflicting-pr @ sha401) has merge conflicts", proc.stdout)
+        self.assertIn("PR #402 (dependabot/cargo/tokio-1.0 @ sha402) has merge conflicts", proc.stdout)
+        merge_prs = [c["args"][2] for c in calls if c["args"][:2] == ["pr", "merge"]]
+        self.assertEqual(merge_prs, ["403"])
+        review_prs = [c["args"][2] for c in calls if c["args"][:2] == ["pr", "review"]]
+        self.assertEqual(review_prs, [])
+
+    def test_automerge_polls_unknown_mergeability_before_merging_or_skipping(self) -> None:
+        workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
+        script = _extract_automerge_run_script(workflow_text)
+
+        pr_becomes_clean = _make_stub_pr(501, "stitch/unknown-then-clean", "sha501")
+        pr_becomes_dirty = _make_stub_pr(502, "stitch/unknown-then-dirty", "sha502")
+
+        proc, calls = _run_automerge_with_stub_gh(
+            script,
+            "ghp_custom_token",
+            "ghs_fallback_token",
+            input_pr="",
+            event_name="workflow_run",
+            pulls_passes=[[[pr_becomes_clean, pr_becomes_dirty]], [[pr_becomes_dirty]]],
+            pull_details_by_pr={
+                "501": [
+                    {"mergeable": None, "mergeable_state": "unknown"},
+                    {"mergeable": None, "mergeable_state": "unknown"},
+                    {"mergeable": True, "mergeable_state": "clean"},
+                ],
+                "502": [
+                    {"mergeable": None, "mergeable_state": "unknown"},
+                    {"mergeable": False, "mergeable_state": "dirty"},
+                ],
+            },
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        poll_501 = sum(1 for c in calls if c["args"][:1] == ["api"] and c["args"][1].endswith("/pulls/501"))
+        poll_502 = sum(1 for c in calls if c["args"][:1] == ["api"] and c["args"][1].endswith("/pulls/502"))
+        self.assertEqual(poll_501, 3)
+        self.assertGreaterEqual(poll_502, 2)
+        merge_prs = [c["args"][2] for c in calls if c["args"][:2] == ["pr", "merge"]]
+        self.assertEqual(merge_prs, ["501"])
+        self.assertIn("PR #502 (stitch/unknown-then-dirty @ sha502) has merge conflicts", proc.stdout)
 
     def test_release_train_and_cyclonedx_sbom_workflows_enforce_invariants(self) -> None:
         release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
