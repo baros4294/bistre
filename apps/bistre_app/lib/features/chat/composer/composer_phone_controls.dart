@@ -15,37 +15,35 @@ import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
 
 /// Editorial architectural composer dock used by [FolioComposer].
-/// Anchored by a crisp 1 px hairline at rest (`borderControl` in High Contrast)
-/// and a 2 px `accentBrass` keyboard focus frame with zero heavy drop shadows or glow.
+/// Anchored by a constant 1 px hairline (`borderHairline` at rest, `borderControl`
+/// in High Contrast, `accentBrass` on focus) with zero width jump, zero nested
+/// box borders, zero drop shadows, and 0 ms instant snap under reduced motion.
 Widget bistreComposerSheet(
   BistreThemeData theme, {
   Key? key,
   required bool focused,
+  bool reduceMotionOverride = false,
   required Widget child,
 }) {
   const outerRadius = BistreRadius.sheet;
   final idleBorder = theme.reducedEffects
       ? theme.borderControl
       : theme.borderHairline;
-  return EaseDecoration(
-    key: key,
-    decoration: BoxDecoration(
-      color: theme.bgElevated,
-      borderRadius: outerRadius,
-      border: Border.all(
-        color: focused ? theme.accentBrass : idleBorder,
-        width: focused ? 2.0 : 1.0,
-      ),
-      boxShadow: const <BoxShadow>[],
-    ),
-    child: child,
+  final decoration = BoxDecoration(
+    color: theme.bgElevated,
+    borderRadius: outerRadius,
+    border: Border.all(color: focused ? theme.accentBrass : idleBorder),
+    boxShadow: const <BoxShadow>[],
   );
+  if (theme.reducedEffects || reduceMotionOverride) {
+    return DecoratedBox(key: key, decoration: decoration, child: child);
+  }
+  return EaseDecoration(key: key, decoration: decoration, child: child);
 }
 
 /// Below this window width the composer is the phone form: one row (+, ring, field, action).
 
-Widget _composerHitTarget(String tip, Widget child) => TapTargetExpander(
-  minSize: minTapTarget,
+Widget _composerHitTarget(String tip, Widget child) => AdaptiveTapTarget(
   child: HoverHint(message: tip, child: child),
 );
 
@@ -61,6 +59,7 @@ class ComposerCircleAction extends StatefulWidget {
     this.primary = false,
     this.muted = false,
     this.danger = false,
+    this.reduceMotionOverride = false,
     this.size = 36,
     this.iconSize = 16,
   });
@@ -68,7 +67,7 @@ class ComposerCircleAction extends StatefulWidget {
   final BistreUiIcon icon;
   final String semanticsLabel;
   final VoidCallback? onPressed;
-  final bool primary, muted, danger;
+  final bool primary, muted, danger, reduceMotionOverride;
   final double size, iconSize;
 
   @override
@@ -132,40 +131,46 @@ class _ComposerCircleActionState extends State<ComposerCircleAction> {
           final outline = theme.reducedEffects
               ? theme.borderControl
               : theme.borderHairline;
+          final reduce = BistreMotion.shouldReduceMotion(
+            context,
+            reduceMotionOverride: widget.reduceMotionOverride,
+          );
+          final decoration = BoxDecoration(
+            color: bg,
+            shape: BoxShape.circle,
+            border: isDanger
+                ? Border.all(
+                    color: theme.statusErr.withValues(
+                      alpha: theme.reducedEffects ? 1.0 : 0.45,
+                    ),
+                  )
+                : !isPrimary
+                ? Border.all(color: outline)
+                : null,
+            boxShadow: enabled && focused
+                ? dualFocusRingShadows(
+                    theme,
+                    baseShadows: isPrimary
+                        ? theme.cardShadow
+                        : const <BoxShadow>[],
+                  )
+                : (isPrimary ? theme.cardShadow : null),
+          );
+          final glyph = BistreMorphIcon(
+            widget.icon,
+            size: widget.iconSize,
+            color: fg,
+            reduceMotionOverride: widget.reduceMotionOverride,
+          ).centered;
           return Listener(
             onPointerDown: enabled ? (_) => _setPressed(true) : null,
             onPointerUp: (_) => _setPressed(false),
             onPointerCancel: (_) => _setPressed(false),
             child: SizedBox.square(
               dimension: widget.size * iconScaleOf(context),
-              child: EaseDecoration(
-                decoration: BoxDecoration(
-                  color: bg,
-                  shape: BoxShape.circle,
-                  border: isDanger
-                      ? Border.all(
-                          color: theme.statusErr.withValues(
-                            alpha: theme.reducedEffects ? 1.0 : 0.45,
-                          ),
-                        )
-                      : !isPrimary
-                      ? Border.all(color: outline)
-                      : null,
-                  boxShadow: enabled && focused
-                      ? dualFocusRingShadows(
-                          theme,
-                          baseShadows: isPrimary
-                              ? theme.cardShadow
-                              : const <BoxShadow>[],
-                        )
-                      : (isPrimary ? theme.cardShadow : null),
-                ),
-                child: BistreMorphIcon(
-                  widget.icon,
-                  size: widget.iconSize,
-                  color: fg,
-                ).centered,
-              ),
+              child: reduce
+                  ? DecoratedBox(decoration: decoration, child: glyph)
+                  : EaseDecoration(decoration: decoration, child: glyph),
             ),
           );
         },
@@ -351,10 +356,11 @@ class _ComposerActionMorph extends StatefulWidget {
     required this.stateToken,
     required this.reduceMotionOverride,
     required this.child,
+    this.animateOnMount = false,
   });
 
   final Object stateToken;
-  final bool reduceMotionOverride;
+  final bool reduceMotionOverride, animateOnMount;
   final Widget child;
 
   @override
@@ -367,7 +373,8 @@ class _ComposerActionMorphState extends State<_ComposerActionMorph>
     vsync: this,
     duration: BistreMotion.arriving,
     value: 1.0,
-  );
+  )..addStatusListener(_onStatus);
+  bool _didMountTrigger = false;
   late final Animation<double> _scale = TweenSequence<double>([
     TweenSequenceItem(
       tween: Tween(
@@ -384,18 +391,38 @@ class _ComposerActionMorphState extends State<_ComposerActionMorph>
       weight: 72,
     ),
   ]).animate(_ctrl);
+  late final Animation<double> _fade = Tween<double>(
+    begin: 0.72,
+    end: 1.0,
+  ).animate(CurvedAnimation(parent: _ctrl, curve: BistreMotion.easeOut));
+
+  void _onStatus(AnimationStatus status) {
+    if (mounted &&
+        (status == AnimationStatus.completed ||
+            status == AnimationStatus.dismissed)) {
+      setState(() {});
+    }
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_ctrl.isAnimating &&
-        BistreMotion.shouldReduceMotion(
-          context,
-          reduceMotionOverride: widget.reduceMotionOverride,
-        )) {
-      _ctrl
-        ..stop()
-        ..value = 1.0;
+    final reduce = BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    );
+    if (reduce) {
+      if (_ctrl.isAnimating) {
+        _ctrl
+          ..stop()
+          ..value = 1.0;
+      }
+      _didMountTrigger = true;
+      return;
+    }
+    if (widget.animateOnMount && !_didMountTrigger) {
+      _didMountTrigger = true;
+      _ctrl.forward(from: 0.0).ignore();
     }
   }
 
@@ -407,7 +434,9 @@ class _ComposerActionMorphState extends State<_ComposerActionMorph>
       context,
       reduceMotionOverride: widget.reduceMotionOverride,
     )) {
-      _ctrl.value = 1.0;
+      _ctrl
+        ..stop()
+        ..value = 1.0;
       return;
     }
     _ctrl.forward(from: 0.0).ignore();
@@ -415,19 +444,27 @@ class _ComposerActionMorphState extends State<_ComposerActionMorph>
 
   @override
   void dispose() {
-    _ctrl.dispose();
+    _ctrl
+      ..removeStatusListener(_onStatus)
+      ..dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (BistreMotion.shouldReduceMotion(
+    final reduced = BistreMotion.shouldReduceMotion(
       context,
       reduceMotionOverride: widget.reduceMotionOverride,
-    )) {
+    );
+    if (reduced || !_ctrl.isAnimating) {
       return widget.child;
     }
-    return ScaleTransition(scale: _scale, child: widget.child);
+    return RepaintBoundary(
+      child: FadeTransition(
+        opacity: _fade,
+        child: ScaleTransition(scale: _scale, child: widget.child),
+      ),
+    );
   }
 }
 
@@ -479,6 +516,7 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
             primary: !streaming && ready,
             muted: !streaming && !ready,
             danger: streaming,
+            reduceMotionOverride: reduceMotionOverride,
             size: 34,
             iconSize: streaming ? 13 : 15,
             semanticsLabel: l10n.t(
@@ -490,23 +528,36 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
         if (streaming) {
           return bistreWrap(
             [
-              if (ready) ...[
-                ComposerCircleAction(
-                  key: const ValueKey('composer_queue'),
-                  icon: BistreUiIcon.queue,
-                  size: 34,
-                  iconSize: 15,
-                  semanticsLabel: l10n.t(L10nKey.composerQueueAction),
-                  onPressed: onSend,
+              if (ready)
+                _ComposerActionMorph(
+                  stateToken: 'queue_group_ready',
+                  animateOnMount: true,
+                  reduceMotionOverride: reduceMotionOverride,
+                  child: bistreWrap(
+                    [
+                      ComposerCircleAction(
+                        key: const ValueKey('composer_queue'),
+                        icon: BistreUiIcon.queue,
+                        reduceMotionOverride: reduceMotionOverride,
+                        size: 34,
+                        iconSize: 15,
+                        semanticsLabel: l10n.t(L10nKey.composerQueueAction),
+                        onPressed: onSend,
+                      ),
+                      EngravedButton(
+                        key: const ValueKey('composer_steer_now'),
+                        label: l10n.t(L10nKey.composerSteerNowAction),
+                        primary: true,
+                        compact: true,
+                        onPressed: onSteerNow,
+                      ),
+                    ],
+                    spacing: 6,
+                    runSpacing: 6,
+                    alignment: WrapAlignment.end,
+                    center: true,
+                  ),
                 ),
-                EngravedButton(
-                  key: const ValueKey('composer_steer_now'),
-                  label: l10n.t(L10nKey.composerSteerNowAction),
-                  primary: true,
-                  compact: true,
-                  onPressed: onSteerNow,
-                ),
-              ],
               cta,
             ],
             spacing: 6,
@@ -555,36 +606,56 @@ Widget buildComposerSendActions(
   final theme = BistreTheme.of(context),
       l10n = BistreLocalizations.of(context),
       streaming = ctrl.isStreaming,
-      dictating = ctrl.voiceController.dictatingActive;
+      dictating = ctrl.voiceController.dictatingActive,
+      reduce = ctrl.reduceMotionOverride;
   return bistreWrap(
     [
       if (streaming && hasText)
-        EngravedButton(
-          label: l10n.t(L10nKey.composerSteerNowAction),
-          compact: true,
-          onPressed: onSteerNow,
+        _ComposerActionMorph(
+          stateToken: 'steer_phone_ready',
+          animateOnMount: true,
+          reduceMotionOverride: reduce,
+          child: EngravedButton(
+            label: l10n.t(L10nKey.composerSteerNowAction),
+            compact: true,
+            onPressed: onSteerNow,
+          ),
         ),
       if (streaming)
-        ComposerCircleAction(
-          key: const ValueKey('composer_stop_phone'),
-          icon: BistreUiIcon.stop,
-          danger: true,
-          iconSize: 13,
-          semanticsLabel: l10n.t(L10nKey.chatActionStop),
-          onPressed: () =>
-              unawaited(ctrl.composerDraftController.cancelStreaming()),
+        _ComposerActionMorph(
+          stateToken: 'stop_phone',
+          reduceMotionOverride: reduce,
+          child: ComposerCircleAction(
+            key: const ValueKey('composer_stop_phone'),
+            icon: BistreUiIcon.stop,
+            danger: true,
+            reduceMotionOverride: reduce,
+            iconSize: 13,
+            semanticsLabel: l10n.t(L10nKey.chatActionStop),
+            onPressed: () =>
+                unawaited(ctrl.composerDraftController.cancelStreaming()),
+          ),
         ),
       if (hasText || (!streaming && !BistreDesktopHost.canDictateOrCaptureMic))
-        ComposerCircleAction(
-          key: ValueKey(
-            streaming ? 'composer_queue_phone' : 'composer_send_phone',
+        _ComposerActionMorph(
+          stateToken: streaming
+              ? 'queue_phone'
+              : (hasText ? 'send_phone_ready' : 'send_phone_idle'),
+          reduceMotionOverride: reduce,
+          child: ComposerCircleAction(
+            key: ValueKey(
+              streaming ? 'composer_queue_phone' : 'composer_send_phone',
+            ),
+            icon: streaming ? BistreUiIcon.queue : BistreUiIcon.send,
+            primary: hasText,
+            reduceMotionOverride: reduce,
+            semanticsLabel: l10n.t(
+              streaming
+                  ? L10nKey.composerQueueAction
+                  : L10nKey.shellComposerSend,
+            ),
+            onPressed: hasText ? onSend : null,
           ),
-          icon: streaming ? BistreUiIcon.queue : BistreUiIcon.send,
-          primary: hasText,
-          semanticsLabel: l10n.t(
-            streaming ? L10nKey.composerQueueAction : L10nKey.shellComposerSend,
-          ),
-          onPressed: hasText ? onSend : null,
         )
       else if (!streaming)
         BistreIconButton(

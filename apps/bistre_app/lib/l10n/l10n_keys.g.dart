@@ -462,6 +462,8 @@ enum L10nKey {
   commonNoMatches,
   commonRetry,
   composerAttachFile,
+  composerDraftDiscard,
+  composerDraftResumed,
   composerLiveVoiceConnecting,
   composerLiveVoiceLine,
   composerLiveVoicePill,

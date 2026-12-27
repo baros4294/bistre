@@ -189,8 +189,8 @@ class VoiceController {
     }
   }
 
-  Future<void> _endDictation({required bool pause}) async {
-    if (pause) _ses.chatState.dictationSeq++;
+  Future<void> _endDictation({required bool pause, bool commit = true}) async {
+    if (pause || !commit) _ses.chatState.dictationSeq++;
     final pending = _ses.chatState.dictationFallbackCompleter;
     _ses.chatState
       ..dictationFallbackCompleter = null
@@ -201,8 +201,8 @@ class VoiceController {
     _resetVoiceAmplitude();
     _notifyVoiceControls();
     if (pending != null && !pending.isCompleted) {
-      pending.complete(!pause);
-      if (!pause) return;
+      pending.complete(!pause && commit);
+      if (!pause && commit) return;
     }
     await BistreDesktopHost.stopVoiceDictation();
   }
@@ -216,6 +216,8 @@ class VoiceController {
   }
 
   Future<void> stopDictation() => _endDictation(pause: false);
+
+  Future<void> cancelDictation() => _endDictation(pause: false, commit: false);
 
   Future<void> continueDictationIntoComposer() async {
     final targetThreadId = _ts.activeThread?.id;

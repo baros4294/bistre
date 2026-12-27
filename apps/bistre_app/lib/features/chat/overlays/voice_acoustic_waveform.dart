@@ -292,7 +292,7 @@ class VoiceAcousticWaveformPainter extends CustomPainter {
       ..strokeWidth = 1.0;
     canvas.drawLine(Offset(0, midY), Offset(size.width, midY), axisPaint);
 
-    final barW = (size.width / (count * 2.15 - 1)).clamp(1.8, 2.5);
+    final barW = (size.width / (count * 2.35 - 1)).clamp(1.6, 2.0);
     final gap = count > 1 ? (size.width - barW * count) / (count - 1) : 0.0;
     final t = phaseValue();
     final energy = energyValue();
@@ -301,14 +301,14 @@ class VoiceAcousticWaveformPainter extends CustomPainter {
 
     for (var i = 0; i < count; i++) {
       final frac = _barFraction(i, count, t, energy, amp);
-      final h = math.max(barW, size.height * frac);
+      final h = math.max(barW * 1.4, size.height * frac);
       final left = i * (barW + gap);
       final top = midY - h * 0.5;
       final alphaFactor = highContrast
           ? 1.0
           : phase == VoiceAcousticPhase.error
           ? 0.88
-          : (0.58 + 0.42 * frac).clamp(0.58, 1.0);
+          : (0.62 + 0.38 * frac).clamp(0.62, 1.0);
       barPaint.color = color.withValues(alpha: color.a * alphaFactor);
       canvas.drawRRect(
         RRect.fromRectAndRadius(
@@ -330,7 +330,7 @@ class VoiceAcousticWaveformPainter extends CustomPainter {
       old.isRtl != isRtl;
 }
 
-/// Tabular elapsed timer (`m:ss` or `h:mm:ss`) that ticks at 1 Hz only while a
+/// Tabular elapsed timer (`MM:SS` or `HH:MM:SS`) that ticks at 1 Hz only while a
 /// voice session is active (zero idle polling when paused, transcribing, or stopped).
 class VoiceElapsedReadout extends StatefulWidget {
   const VoiceElapsedReadout({
@@ -349,10 +349,10 @@ class VoiceElapsedReadout extends StatefulWidget {
   static String formatDuration(int totalSeconds) {
     final safe = totalSeconds < 0 ? 0 : totalSeconds;
     final hours = safe ~/ 3600;
-    final mins = (safe % 3600) ~/ 60;
+    final mins = ((safe % 3600) ~/ 60).toString().padLeft(2, '0');
     final secs = (safe % 60).toString().padLeft(2, '0');
     if (hours > 0) {
-      return '$hours:${mins.toString().padLeft(2, '0')}:$secs';
+      return '${hours.toString().padLeft(2, '0')}:$mins:$secs';
     }
     return '$mins:$secs';
   }
