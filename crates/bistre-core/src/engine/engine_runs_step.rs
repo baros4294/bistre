@@ -317,7 +317,7 @@ impl DurableRun<'_> {
                 .clone_into(&mut self.current_parent_id);
         }
         let opts = TurnHistoryOptions {
-            keep_assistant_tail: core::mem::take(&mut self.resume_paused),
+            keep_assistant_tail: self.resume_paused,
             history_open_available: None,
             history_open_permitted: Some(history_open_permitted(catalog)),
         };
