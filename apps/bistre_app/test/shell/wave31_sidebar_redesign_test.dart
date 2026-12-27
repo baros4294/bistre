@@ -83,29 +83,21 @@ void main() {
     () {
       final l10n = BistreLocalizationController();
       final now = DateTime(2026, 4, 15, 14, 30);
-      expect(
-        formatSidebarTimestamp(0, now: now, l10n: l10n, use24Hour: true),
-        isNull,
-      );
-      expect(
-        formatSidebarTimestamp(42, now: now, l10n: l10n, use24Hour: true),
-        isNull,
-      );
+      expect(formatSidebarTimestamp(0, now: now, l10n: l10n), isNull);
+      expect(formatSidebarTimestamp(42, now: now, l10n: l10n), isNull);
       expect(
         formatSidebarTimestamp(
-          DateTime(2026, 4, 15, 9, 5).millisecondsSinceEpoch,
+          DateTime(2026, 4, 15, 14, 5).millisecondsSinceEpoch,
           now: now,
           l10n: l10n,
-          use24Hour: true,
         ),
-        '09:05',
+        '14:05',
       );
       expect(
         formatSidebarTimestamp(
           DateTime(2026, 4, 12, 9).millisecondsSinceEpoch,
           now: now,
           l10n: l10n,
-          use24Hour: false,
         ),
         l10n.t(L10nKey.usageUnitDays, {'value': '3'}),
       );
@@ -114,18 +106,16 @@ void main() {
           DateTime(2026, 2, 28, 9).millisecondsSinceEpoch,
           now: now,
           l10n: l10n,
-          use24Hour: false,
         ),
-        '02-28',
+        '2026-02-28',
       );
       expect(
         formatSidebarTimestamp(
           DateTime(2025, 11, 4, 9).millisecondsSinceEpoch,
           now: now,
           l10n: l10n,
-          use24Hour: false,
         ),
-        '2025-11',
+        '2025-11-04',
       );
     },
   );
@@ -237,6 +227,7 @@ void main() {
           matching: find.byType(RestAccessibleActions),
         );
         expect(t.widget<RestAccessibleActions>(actionsFinder).visible, isFalse);
+        final restingHeight = t.getSize(secondTile).height;
 
         final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
         await mouse.addPointer(location: Offset.zero);
@@ -245,6 +236,7 @@ void main() {
         await t.pumpAndSettle();
 
         expect(t.widget<RestAccessibleActions>(actionsFinder).visible, isTrue);
+        expect(t.getSize(secondTile).height, closeTo(restingHeight, 0.01));
         expect(
           find.descendant(
             of: secondTile,

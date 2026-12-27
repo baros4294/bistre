@@ -109,13 +109,15 @@ List<SidebarChatEntry> buildSidebarDateEntries(
   return entries;
 }
 
-/// Formats a compact, tabular-numeral relative timestamp for a thread row.
-/// Returns `null` for synthetic test timestamps below epoch 1e9 ms.
+/// Formats a compact, tabular-numeral timestamp for a thread row using
+/// universal 24-hour clock (`HH:mm`) today, localized `Nd` within 7 days,
+/// and ISO `YYYY-MM-DD` for older threads. Returns `null` for synthetic
+/// test timestamps below epoch 1e9 ms.
 String? formatSidebarTimestamp(
   int updatedAtMs, {
   required DateTime now,
   required BistreLocalizationController l10n,
-  required bool use24Hour,
+  bool use24Hour = true,
 }) {
   if (updatedAtMs < 1000000000) return null;
   final todayStart = DateTime(now.year, now.month, now.day);
@@ -139,7 +141,7 @@ String? formatSidebarTimestamp(
   }
   final mm = dt.month.toString().padLeft(2, '0');
   final dd = dt.day.toString().padLeft(2, '0');
-  final raw = dt.year == now.year ? '$mm-$dd' : '${dt.year}-$mm';
+  final raw = '${dt.year}-$mm-$dd';
   return l10n.textDirection == TextDirection.rtl ? l10n.isolateLtr(raw) : raw;
 }
 
@@ -153,7 +155,7 @@ Widget sidebarSectionHeader(
   bool isPinnedGroup = false,
 }) => bistreColumn([
   if (!isFirst) BistreSpacing.steb(2, 6, 2, 8).pad(const FolioDivider()),
-  BistreSpacing.steb(10, isFirst ? 6 : 0, 10, 5).pad(
+  BistreSpacing.steb(11, isFirst ? 6 : 0, 10, 5).pad(
     bistreRow(
       [
         if (isPinnedGroup)

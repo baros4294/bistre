@@ -9,7 +9,6 @@ import '../../design/controls/press_feedback.dart';
 import '../../design/overlays/context_menu.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
-import '../../design/theme/bistre_decorations.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
@@ -162,12 +161,17 @@ class AssistantListTile extends StatefulWidget {
     required this.onTap,
     this.onEdit,
     required this.onDelete,
+    this.hasToolOverrides = false,
     this.reduceMotionOverride = false,
     this.suppressActiveChrome = false,
   });
 
   final EngineAssistant assistant;
-  final bool isSelected, canDelete, reduceMotionOverride, suppressActiveChrome;
+  final bool isSelected,
+      canDelete,
+      hasToolOverrides,
+      reduceMotionOverride,
+      suppressActiveChrome;
   final VoidCallback onTap;
   final VoidCallback? onEdit, onDelete;
 
@@ -178,67 +182,77 @@ class AssistantListTile extends StatefulWidget {
 class _AssistantListTileState extends State<AssistantListTile> {
   final FolioOverlayController _menu = FolioOverlayController();
 
-  Widget _buildIcon(BistreThemeData theme) {
+  Widget _buildGlyph(BistreThemeData theme) {
     final slug = widget.assistant.iconSlug;
     if (slug.startsWith('emoji:')) {
       final emoji = slug.substring('emoji:'.length).trim();
       if (emoji.isNotEmpty) {
-        return InkText.compact(emoji, singleLine: true).centered;
+        return SizedBox(
+          width: 18,
+          child: InkText.compact(emoji, singleLine: true).centered,
+        );
       }
     }
-    return BistreUiIcon.assistant
-        .glyph(15, widget.isSelected ? theme.accentBrass : theme.inkSecondary)
-        .centered;
+    return BistreUiIcon.assistant.glyph(
+      15,
+      widget.isSelected ? theme.accentBrass : theme.inkSecondary,
+    );
+  }
+
+  Widget _buildActiveRail(BistreThemeData theme) {
+    final showRail = widget.isSelected && !widget.suppressActiveChrome;
+    return EaseDecoration(
+      decoration: BoxDecoration(
+        color: showRail
+            ? theme.accentBrass
+            : theme.accentBrass.withValues(alpha: 0),
+        borderRadius: const BorderRadius.all(Radius.circular(2)),
+      ),
+      child: const SizedBox(width: 2.5, height: 18),
+    );
   }
 
   Widget _buildLeading(BistreThemeData theme) {
     final preview = widget.assistant.roleSubtitle.isNotEmpty
         ? widget.assistant.roleSubtitle
         : widget.assistant.systemPrompt;
+    final modelId = widget.assistant.defaultModelId.trim();
     return bistreRow(
       [
-        if (widget.isSelected && !widget.suppressActiveChrome)
-          const RubricMark.bar(height: 16)
-        else if (widget.isSelected)
-          const SizedBox(width: kRubricMarkWidth + BistreSpacing.s8),
-        SizedBox.square(
-          dimension: 30,
-          child: bistrePanel(
-            widget.isSelected
-                ? BistreHsv.blendOver(
-                    theme.accentBrass.withValues(
-                      alpha: theme.isDark ? 0.16 : 0.10,
-                    ),
-                    theme.bgElevated,
-                  )
-                : BistreHsv.blendOver(
-                    theme.bgCanvas.withValues(
-                      alpha: theme.isDark ? 0.55 : 0.72,
-                    ),
-                    theme.bgSurface,
-                  ),
-            radius: BistreRadius.control,
-            border: widget.isSelected
-                ? (theme.reducedEffects
-                      ? theme.accentBrass
-                      : theme.accentBrass.withValues(alpha: 0.28))
-                : theme.borderHairline,
-            child: _buildIcon(theme),
-          ),
-        ),
-        bistreColumn([
-          InkText(
-            widget.assistant.name,
-            role: widget.isSelected
-                ? InkTextRole.labelStrong
-                : InkTextRole.bodyCompact,
-            color: theme.inkPrimary,
-            singleLine: true,
-          ),
-          if (preview.isNotEmpty) InkText.caption(preview, singleLine: true),
-        ], start: true).exp,
+        _buildActiveRail(theme),
+        _buildGlyph(theme),
+        bistreColumn(
+          [
+            bistreRow(
+              [
+                InkText(
+                  widget.assistant.name,
+                  role: widget.isSelected
+                      ? InkTextRole.labelStrong
+                      : InkTextRole.bodyCompact,
+                  color: theme.inkPrimary,
+                  singleLine: true,
+                ).exp,
+                if (widget.hasToolOverrides) bistreDot(theme.accentBrass, 5),
+              ],
+              spacing: 6,
+              max: true,
+            ),
+            if (preview.isNotEmpty)
+              InkText.caption(preview, color: theme.inkMuted, singleLine: true),
+            if (modelId.isNotEmpty)
+              InkText.caption(
+                modelId,
+                color: theme.inkSecondary,
+                singleLine: true,
+                tabularFigures: true,
+              ),
+          ],
+          spacing: 1,
+          start: true,
+        ).exp,
       ],
-      spacing: 10,
+      spacing: 8,
       max: true,
     );
   }
@@ -258,7 +272,7 @@ class _AssistantListTileState extends State<AssistantListTile> {
         l10n = BistreLocalizations.of(context);
     final hasActions =
         widget.onEdit != null || (widget.canDelete && widget.onDelete != null);
-    return BistreSpacing.only(b: 3).pad(
+    return BistreSpacing.xy(0, 2).pad(
       ContextMenuRegion(
         entriesBuilder: () => _buildEntries(l10n),
         child: GestureDetector(
@@ -272,7 +286,7 @@ class _AssistantListTileState extends State<AssistantListTile> {
               suppressActiveChrome: widget.suppressActiveChrome,
               forceShowActions: (isTouchPlatform && hasActions) || menuOpen,
               hideActions: !hasActions,
-              padding: BistreSpacing.steb(10, 8, 8, 8),
+              padding: BistreSpacing.steb(6, 7, 6, 7),
               semanticsLabel: widget.assistant.name,
               onTap: widget.onTap,
               leading: _buildLeading(theme),
@@ -295,9 +309,6 @@ class _AssistantListTileState extends State<AssistantListTile> {
                       ),
                     ]
                   : const <Widget>[],
-              restBadge: widget.isSelected
-                  ? const BistreIcon.accent(BistreUiIcon.check, size: 13)
-                  : null,
             ),
           ),
         ),

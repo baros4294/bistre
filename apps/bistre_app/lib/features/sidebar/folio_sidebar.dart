@@ -9,7 +9,6 @@ import '../../design/controls/press_feedback.dart';
 import '../../design/layout/bistre_safe_area.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/motion/scroll_edge_fade.dart';
-import '../../design/motion/sliding_rubric_rail.dart';
 import '../../design/overlays/popover_placement.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
@@ -18,6 +17,7 @@ import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../shell/controller/folio_controller.dart';
+import 'assistant_directory_pane.dart';
 import 'assistant_editor_dialog.dart';
 import 'folio_sidebar_rows.dart';
 import 'folio_sidebar_sections.dart';
@@ -261,9 +261,22 @@ class _FolioSidebarState extends State<FolioSidebar> {
                   key: ValueKey<SidebarTab>(ctrl.sidebarTab),
                   fadeColor: theme.bgSurface,
                   child: switch (ctrl.sidebarTab) {
-                    SidebarTab.assistant => SingleChildScrollView(
-                      padding: kSidebarListPadding,
-                      child: _buildAssistantsList(l10n, ctrl),
+                    SidebarTab.assistant => AssistantDirectoryPane(
+                      controller: ctrl,
+                      onSelectAssistant: (assistant) {
+                        unawaited(
+                          ctrl.assistantCatalogController.selectAssistant(
+                            assistant.id,
+                          ),
+                        );
+                        widget.onSelectThreadComplete();
+                      },
+                      onCreateAssistant: () => _openAssistantEditor(ctrl),
+                      onEditAssistant: (assistant) =>
+                          _openAssistantEditor(ctrl, initial: assistant),
+                      onDeleteAssistant: (assistant) => unawaited(
+                        _confirmDeleteAssistant(l10n, ctrl, assistant),
+                      ),
                     ),
                     SidebarTab.chat => _buildGroupedChatsList(
                       theme,
@@ -373,76 +386,6 @@ class _FolioSidebarState extends State<FolioSidebar> {
     );
   }
 
-  Widget _buildAssistantsList(
-    BistreLocalizationController l10n,
-    FolioController ctrl,
-  ) {
-    final theme = BistreTheme.of(context);
-    final canDelete = ctrl.assistants.length > 1;
-    final selectedFill = theme.reducedEffects
-        ? theme.bgElevated
-        : BistreHsv.blendOver(
-            theme.accentWax.withValues(alpha: theme.isDark ? 0.18 : 0.11),
-            theme.bgSurface,
-          );
-    return bistreColumn([
-      BistreSpacing.only(b: 8).pad(
-        SizedBox(
-          width: double.infinity,
-          child: EngravedButton(
-            key: const Key('sidebar_add_assistant_btn'),
-            icon: BistreUiIcon.plus,
-            label: l10n.t(L10nKey.settingsAssistantsCreateAction),
-            tonal: true,
-            compact: true,
-            onPressed: () => _openAssistantEditor(ctrl),
-          ),
-        ),
-      ),
-      SlidingRubricSelectionRail<String>(
-        selected: ctrl.assistants.any((a) => a.id == ctrl.activeAssistantId)
-            ? ctrl.activeAssistantId
-            : null,
-        itemIds: [for (final a in ctrl.assistants) a.id],
-        reduceMotionOverride: ctrl.reduceMotionOverride,
-        borderRadius: const BorderRadius.all(Radius.circular(9)),
-        fillColor: selectedFill,
-        borderColor: theme.reducedEffects
-            ? theme.borderControl
-            : theme.bgSurface.withValues(alpha: 0),
-        barStartInset: 10,
-        builder: (_, keyFor, gliding) => bistreColumn([
-          for (final assistant in ctrl.assistants)
-            KeyedSubtree(
-              key: keyFor(assistant.id),
-              child: AssistantListTile(
-                assistant: assistant,
-                isSelected: ctrl.activeAssistantId == assistant.id,
-                suppressActiveChrome:
-                    gliding && ctrl.activeAssistantId == assistant.id,
-                canDelete: canDelete,
-                reduceMotionOverride: ctrl.reduceMotionOverride,
-                onTap: () {
-                  unawaited(
-                    ctrl.assistantCatalogController.selectAssistant(
-                      assistant.id,
-                    ),
-                  );
-                  widget.onSelectThreadComplete();
-                },
-                onEdit: () => _openAssistantEditor(ctrl, initial: assistant),
-                onDelete: canDelete
-                    ? () => unawaited(
-                        _confirmDeleteAssistant(l10n, ctrl, assistant),
-                      )
-                    : null,
-              ),
-            ),
-        ]),
-      ),
-    ]);
-  }
-
   Widget _buildSearchBar(
     BistreThemeData theme,
     BistreLocalizationController l10n,
@@ -481,56 +424,58 @@ class _FolioSidebarState extends State<FolioSidebar> {
                       )),
           borderWidth: _filterFocused ? 1.5 : 1,
         ),
-        child: BistreSpacing.xy(10, 6).pad(
-          bistreRow([
-            BistreUiIcon.search.glyph(
-              14,
-              _filterFocused ? theme.accentBrass : theme.inkSecondary,
-            ),
-            const SizedBox(width: 8),
-            QuillInput(
-              controller: _filterController,
-              focusNode: _filterFocus,
-              placeholder: l10n.t(L10nKey.sidebarFilterPlaceholder),
-              semanticsLabel: l10n.t(L10nKey.sidebarFilterPlaceholder),
-              maxLines: 1,
-              submitOnEnter: false,
-              frameless: true,
-              showFocusBorder: false,
-              onSubmitted: () {},
-              onChanged: ctrl.setSidebarFilter,
-            ).exp,
-            if (_hasFilter) ...[
-              ListenableBuilder(
-                listenable: ctrl.sidebarList,
-                builder: (_, _) {
-                  final matchCount = ctrl.sidebarTab == SidebarTab.pinned
-                      ? ctrl.pinnedThreads.length +
-                            ctrl.filteredPinnedNodes.length
-                      : ctrl.filteredThreads.length;
-                  return BistreSpacing.only(e: 4).pad(
-                    InkText.caption(
-                      '$matchCount',
-                      color: theme.inkMuted,
-                      tabularFigures: true,
-                      singleLine: true,
-                    ),
-                  );
-                },
+        child: BistreSpacing.xy(10, 5).pad(
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 24),
+            child: bistreRow([
+              BistreUiIcon.search.glyph(
+                14,
+                _filterFocused ? theme.accentBrass : theme.inkSecondary,
               ),
-              bistreCloseButton(
-                l10n.t(L10nKey.settingsClearSearch),
-                _clearFilter,
-                size: 12,
-                dimension: 24,
-              ),
-            ],
-          ], max: true),
+              const SizedBox(width: 8),
+              QuillInput(
+                controller: _filterController,
+                focusNode: _filterFocus,
+                placeholder: l10n.t(L10nKey.sidebarFilterPlaceholder),
+                semanticsLabel: l10n.t(L10nKey.sidebarFilterPlaceholder),
+                maxLines: 1,
+                submitOnEnter: false,
+                frameless: true,
+                showFocusBorder: false,
+                onSubmitted: () {},
+                onChanged: ctrl.setSidebarFilter,
+              ).exp,
+              if (_hasFilter) ...[
+                ListenableBuilder(
+                  listenable: ctrl.sidebarList,
+                  builder: (_, _) {
+                    final matchCount = ctrl.sidebarTab == SidebarTab.pinned
+                        ? ctrl.pinnedThreads.length +
+                              ctrl.filteredPinnedNodes.length
+                        : ctrl.filteredThreads.length;
+                    return BistreSpacing.only(e: 4).pad(
+                      InkText.caption(
+                        '$matchCount',
+                        color: theme.inkMuted,
+                        tabularFigures: true,
+                        singleLine: true,
+                      ),
+                    );
+                  },
+                ),
+                bistreCloseButton(
+                  l10n.t(L10nKey.settingsClearSearch),
+                  _clearFilter,
+                  size: 12,
+                  dimension: 24,
+                ),
+              ],
+            ], max: true),
+          ),
         ),
       ),
     ),
   );
-
   Widget _buildGroupedChatsList(
     BistreThemeData theme,
     BistreLocalizationController l10n,
@@ -557,7 +502,6 @@ class _FolioSidebarState extends State<FolioSidebar> {
     }
 
     final now = ctrl.now();
-    final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? false;
     final showMoreSkeleton = ctrl.loadingMoreThreads;
 
     return NotificationListener<ScrollNotification>(
@@ -613,7 +557,6 @@ class _FolioSidebarState extends State<FolioSidebar> {
                 subtitle: sidebarAssistantSubtitle(ctrl, thread),
                 inPinnedGroup: inPinnedGroup,
                 now: now,
-                use24Hour: use24Hour,
               ),
           };
         },
@@ -629,7 +572,6 @@ class _FolioSidebarState extends State<FolioSidebar> {
     String? subtitle,
     bool inPinnedGroup = false,
     DateTime? now,
-    bool? use24Hour,
   }) {
     final isSelected = ctrl.activeThread?.id == thread.id;
     if (_renamingThreadId == thread.id) {
@@ -676,14 +618,10 @@ class _FolioSidebarState extends State<FolioSidebar> {
     }
 
     final isConfirmingDelete = _pendingDeleteThreadId == thread.id;
-    final resolved24Hour =
-        use24Hour ??
-        (MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? false);
     final timestampLabel = formatSidebarTimestamp(
       thread.updatedAtMs,
       now: now ?? ctrl.now(),
       l10n: l10n,
-      use24Hour: resolved24Hour,
     );
     return ThreadListTile(
       thread: thread,

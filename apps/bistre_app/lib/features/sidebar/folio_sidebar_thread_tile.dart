@@ -116,7 +116,7 @@ class _ThreadListTileState extends State<ThreadListTile> {
     final showPin = widget.thread.isPinned && !widget.inPinnedGroup;
     final ts = widget.timestampLabel;
     if (!showPin && (ts == null || ts.isEmpty)) return null;
-    return BistreSpacing.only(s: 6, e: 2).pad(
+    return BistreSpacing.only(s: 6, e: 4).pad(
       bistreRow([
         if (showPin)
           SidebarPinMark(
@@ -250,38 +250,41 @@ class _ThreadListTileState extends State<ThreadListTile> {
                         reduceMotionOverride: widget.reduceMotionOverride,
                       ),
                     ),
-                    BistreSpacing.steb(11, 7, 6, 7).pad(
-                      bistreRow([
-                        BistreInteractive(
-                          focusNode: widget.focusNode,
-                          selected: widget.isSelected,
-                          showDefaultFocusRing: false,
-                          semanticsLabel: joinSemanticsLabel(
-                            title,
-                            widget.subtitle,
+                    BistreSpacing.steb(11, 5, 6, 5).pad(
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 24),
+                        child: bistreRow([
+                          BistreInteractive(
+                            focusNode: widget.focusNode,
+                            selected: widget.isSelected,
+                            showDefaultFocusRing: false,
+                            semanticsLabel: joinSemanticsLabel(
+                              title,
+                              widget.subtitle,
+                            ),
+                            shortcuts: _kThreadEnterShortcut,
+                            onTap: widget.onTap,
+                            builder: (_, _, _) => _buildLeading(theme),
+                          ).exp,
+                          if (widget.runState != ThreadRunState.idle)
+                            _ThreadRunMark(
+                              state: widget.runState,
+                              reduceMotionOverride: widget.reduceMotionOverride,
+                            ),
+                          RestAccessibleActions(
+                            visible: showActions,
+                            child: showActions
+                                ? _QuietActionReveal(
+                                    visible: true,
+                                    reduceMotionOverride:
+                                        widget.reduceMotionOverride,
+                                    child: _buildActions(theme, l10n, true),
+                                  )
+                                : _buildActions(theme, l10n, false),
                           ),
-                          shortcuts: _kThreadEnterShortcut,
-                          onTap: widget.onTap,
-                          builder: (_, _, _) => _buildLeading(theme),
-                        ).exp,
-                        if (widget.runState != ThreadRunState.idle)
-                          _ThreadRunMark(
-                            state: widget.runState,
-                            reduceMotionOverride: widget.reduceMotionOverride,
-                          ),
-                        RestAccessibleActions(
-                          visible: showActions,
-                          child: showActions
-                              ? _QuietActionReveal(
-                                  visible: true,
-                                  reduceMotionOverride:
-                                      widget.reduceMotionOverride,
-                                  child: _buildActions(theme, l10n, true),
-                                )
-                              : _buildActions(theme, l10n, false),
-                        ),
-                        if (!showActions && restingMeta != null) restingMeta,
-                      ], max: true),
+                          if (!showActions && restingMeta != null) restingMeta,
+                        ], max: true),
+                      ),
                     ),
                   ],
                 ),

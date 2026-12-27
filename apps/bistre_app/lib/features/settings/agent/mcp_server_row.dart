@@ -5,9 +5,13 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
+import '../../../design/controls/press_feedback.dart';
+import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/layout/label_control_layout.dart';
 import '../../../design/motion/disclosure_reveal.dart';
+import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -15,15 +19,14 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../../shell/controller/kv_persistence_helper.dart'
     show copyRedactedDiagnostic;
-import '../shell/settings_editorial_surface.dart';
 import '../shell/settings_rows.dart' show SettingsNoticeBox;
 import 'mcp_env_editor.dart';
 import 'mcp_permission_helpers.dart';
 import 'mcp_token_row.dart';
 
-/// One MCP server in Settings > Agent: its name and what was found, on or off, Refresh
-/// tools, remove, server default permission, collapsible discovered tool overrides, and
-/// env/token auth below. Controls drop below labels when narrow or at 200% text scale.
+/// Flat architectural MCP server inspector: semantic status indicator, enabled
+/// toggle, discovery/remove actions, default permission, unlimited-item fuzzy
+/// tool picker, and vault-backed env/token auth separated by `1 px` hairlines.
 class McpServerRow extends StatefulWidget {
   const McpServerRow({
     super.key,
@@ -36,14 +39,8 @@ class McpServerRow extends StatefulWidget {
 
   final FolioController controller;
   final EngineMcpServerConfig server;
-
-  /// The last discovery of this server, or null before one.
   final EngineMcpDiscoveryReport? report;
-
-  /// The latest discovery failure for this server, shown inline on the row.
   final McpDiscoveryFailure? failure;
-
-  /// Refresh tools; null while a discovery runs.
   final VoidCallback? onDiscover;
 
   @override
@@ -51,7 +48,40 @@ class McpServerRow extends StatefulWidget {
 }
 
 class _McpServerRowState extends State<McpServerRow> {
+  final TextEditingController _toolSearchCtrl = TextEditingController();
+  final FocusNode _toolSearchFocus = FocusNode();
   bool _toolsExpanded = false;
+  bool _toolSearchFocused = false;
+  String _toolQuery = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _toolSearchFocus.addListener(_onToolSearchFocus);
+  }
+
+  @override
+  void didUpdateWidget(covariant McpServerRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.server.id != widget.server.id) {
+      _toolSearchCtrl.clear();
+      _toolQuery = '';
+    }
+  }
+
+  @override
+  void dispose() {
+    _toolSearchFocus.removeListener(_onToolSearchFocus);
+    _toolSearchCtrl.dispose();
+    _toolSearchFocus.dispose();
+    super.dispose();
+  }
+
+  void _onToolSearchFocus() {
+    if (_toolSearchFocused != _toolSearchFocus.hasFocus) {
+      setState(() => _toolSearchFocused = _toolSearchFocus.hasFocus);
+    }
+  }
 
   static List<BistreDropdownOption<String>> _permOptions(
     BistreLocalizationController l10n,
@@ -91,11 +121,11 @@ class _McpServerRowState extends State<McpServerRow> {
       );
 
   Widget _buildInlineFailure(
-    BuildContext context,
+    BistreThemeData theme,
     BistreLocalizationController l10n,
     McpDiscoveryFailure err,
   ) {
-    final theme = BistreTheme.of(context), reason = err.reason?.trim();
+    final reason = err.reason?.trim();
     final msg = l10n.hasKey(err.diagnosticKey)
         ? l10n.tRawKey(err.diagnosticKey)
         : l10n.t(L10nKey.diagMcpRequestFailed);
@@ -133,40 +163,74 @@ class _McpServerRowState extends State<McpServerRow> {
   }
 
   Widget _permRow(
+    BistreThemeData theme,
     BistreLocalizationController l10n,
     String key,
     String label,
     String permKey,
     String inherited, {
     bool isTool = false,
-  }) => LabelControlLayout(
-    gap: 8,
-    stackGap: 4,
-    label: InkText(
-      label,
-      role: isTool ? InkTextRole.codeBlock : InkTextRole.bodyCompact,
-      maxLines: isTool ? 2 : null,
-      overflow: isTool ? TextOverflow.ellipsis : null,
-    ),
-    control: BistreDropdown<String>(
-      key: ValueKey(key),
-      semanticsLabel: label,
-      selected: mcpPermissionOverrideFor(widget.controller, permKey),
-      onSelected: (v) =>
-          unawaited(setMcpPermissionOverride(widget.controller, permKey, v)),
-      options: _permOptions(l10n, inherited),
-    ),
-  );
+  }) {
+    final override = mcpPermissionOverrideFor(widget.controller, permKey);
+    final effective = override == 'inherit' ? inherited : override;
+    final dotColor = switch (effective) {
+      'allow' => theme.statusOk,
+      'off' => theme.inkMuted,
+      _ => theme.accentBrass,
+    };
+    return LabelControlLayout(
+      gap: 8,
+      stackGap: 4,
+      label: isTool
+          ? bistreRow(
+              [
+                bistreDot(dotColor, 5),
+                InkText(
+                  label,
+                  role: InkTextRole.codeBlock,
+                  color: effective == 'off' ? theme.inkMuted : theme.inkPrimary,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ).exp,
+              ],
+              spacing: 8,
+              max: true,
+            )
+          : InkText(label, role: InkTextRole.bodyCompact),
+      control: BistreDropdown<String>(
+        key: ValueKey(key),
+        semanticsLabel: label,
+        selected: override,
+        onSelected: (v) =>
+            unawaited(setMcpPermissionOverride(widget.controller, permKey, v)),
+        options: _permOptions(l10n, inherited),
+      ),
+    );
+  }
 
   void _updateServer(EngineMcpServerConfig next) =>
       unawaited(updateMcpServerConfig(widget.controller, next, quiet: true));
 
-  Widget _buildHeader(BistreLocalizationController l10n, int count) {
+  Widget _buildHeader(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    int count,
+  ) {
     final s = widget.server;
+    final statusColor = widget.failure != null
+        ? theme.statusErr
+        : (s.enabled ? theme.statusOk : theme.inkMuted);
     return LabelControlLayout(
       label: bistreColumn(
         [
-          InkText(s.name, role: InkTextRole.labelStrong),
+          bistreRow(
+            [
+              bistreDot(statusColor, 6),
+              InkText(s.name, role: InkTextRole.labelStrong).exp,
+            ],
+            spacing: 8,
+            max: true,
+          ),
           InkText.caption(
             l10n.joinMeta([
               s.transport.toUpperCase(),
@@ -176,6 +240,7 @@ class _McpServerRowState extends State<McpServerRow> {
               if (widget.report != null || count > 0)
                 l10n.t(L10nKey.settingsAgentMcpToolsCount, {'count': count}),
             ]),
+            color: theme.inkMuted,
             singleLine: true,
             tabularFigures: true,
           ),
@@ -215,6 +280,78 @@ class _McpServerRowState extends State<McpServerRow> {
     );
   }
 
+  Widget _buildToolSearchInput(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    String sid,
+    int visibleCount,
+    int totalCount,
+  ) {
+    final fill = _toolSearchFocused || theme.reducedEffects
+        ? theme.bgElevated
+        : BistreHsv.blendOver(
+            theme.inkPrimary.withValues(alpha: theme.isDark ? 0.06 : 0.04),
+            theme.bgCanvas,
+          );
+    final border = _toolSearchFocused
+        ? theme.accentBrass
+        : (theme.reducedEffects ? theme.borderControl : theme.borderHairline);
+    return bistreRow(
+      [
+        EaseDecoration(
+          decoration: bistreBox(
+            color: fill,
+            radius: BistreRadius.control,
+            borderColor: border,
+            borderWidth: _toolSearchFocused ? 1.5 : 1,
+          ),
+          child: BistreSpacing.xy(8, 5).pad(
+            bistreRow([
+              BistreUiIcon.search.glyph(
+                12,
+                _toolSearchFocused ? theme.accentBrass : theme.inkSecondary,
+              ),
+              const SizedBox(width: 6),
+              QuillInput(
+                key: ValueKey<String>('mcp_tool_search_$sid'),
+                controller: _toolSearchCtrl,
+                focusNode: _toolSearchFocus,
+                placeholder: l10n.t(L10nKey.settingsAgentMcpSearchTools),
+                semanticsLabel: l10n.t(L10nKey.settingsAgentMcpSearchTools),
+                maxLines: 1,
+                submitOnEnter: false,
+                frameless: true,
+                showFocusBorder: false,
+                onSubmitted: () {},
+                onChanged: (v) => setState(() => _toolQuery = v),
+              ).exp,
+              if (_toolQuery.isNotEmpty)
+                bistreCloseButton(
+                  l10n.t(L10nKey.settingsClearSearch),
+                  () {
+                    _toolSearchCtrl.clear();
+                    setState(() => _toolQuery = '');
+                  },
+                  size: 11,
+                  dimension: 22,
+                ),
+            ], max: true),
+          ),
+        ).exp,
+        InkText.caption(
+          _toolQuery.trim().isEmpty
+              ? '$totalCount'
+              : '$visibleCount / $totalCount',
+          color: theme.inkMuted,
+          tabularFigures: true,
+          singleLine: true,
+        ),
+      ],
+      spacing: BistreSpacing.s8,
+      max: true,
+    );
+  }
+
   Widget _buildToolsSection(
     BistreLocalizationController l10n,
     BistreThemeData theme,
@@ -222,38 +359,120 @@ class _McpServerRowState extends State<McpServerRow> {
   ) {
     final sid = widget.server.id;
     final inherited = effectiveMcpServerPermissionFor(widget.controller, sid);
+    final filtered = _toolQuery.trim().isEmpty
+        ? tools
+        : FuzzySearchIndex<String>(
+            tools,
+            fieldsOf: (t) => <String>[t],
+          ).search(_toolQuery);
+    final label = l10n.t(L10nKey.settingsAgentMcpToolsCount, {
+      'count': tools.length,
+    });
+
+    Widget buildToolRow(String tool) => BistreSpacing.xy(0, 5).pad(
+      _permRow(
+        theme,
+        l10n,
+        'mcp_tool_perm_${sid}_$tool',
+        tool,
+        mcpToolPermissionKey(sid, tool),
+        inherited,
+        isTool: true,
+      ),
+    );
+
     return bistreColumn([
-      const SizedBox(height: 8),
-      EngravedButton(
+      BistreInteractive(
         key: ValueKey('mcp_tools_toggle_$sid'),
-        label: l10n.t(L10nKey.settingsAgentMcpToolsCount, {
-          'count': tools.length,
-        }),
-        compact: true,
         expanded: _toolsExpanded,
-        leading:
-            (_toolsExpanded
-                    ? BistreUiIcon.chevronDown
-                    : BistreUiIcon.chevronEnd)
-                .glyph(11, theme.inkSecondary),
-        onPressed: () => setState(() => _toolsExpanded = !_toolsExpanded),
-      ).align(AlignmentDirectional.centerStart),
+        semanticsLabel: label,
+        onTap: () => setState(() => _toolsExpanded = !_toolsExpanded),
+        builder: (_, hovered, focused) => EaseDecoration(
+          decoration: bistreBox(
+            color: hovered ? theme.hoverTint : null,
+            radius: BistreRadius.chip,
+            borderColor: focused
+                ? theme.accentBrass
+                : (theme.reducedEffects ? theme.borderControl : null),
+            borderWidth: focused ? 1.5 : 1,
+          ),
+          child: BistreSpacing.xy(4, 6).pad(
+            bistreRow(
+              [
+                VSyncDisclosureChevron(
+                  open: _toolsExpanded,
+                  size: 11,
+                  color: _toolsExpanded
+                      ? theme.accentBrass
+                      : theme.inkSecondary,
+                  reduceMotionOverride: widget.controller.reduceMotionOverride,
+                ),
+                InkText.label(
+                  label,
+                  color: theme.inkPrimary,
+                  tabularFigures: true,
+                  singleLine: true,
+                ).exp,
+              ],
+              spacing: 6,
+              max: true,
+            ),
+          ),
+        ),
+      ),
       DisclosureReveal(
         open: _toolsExpanded,
-        childBuilder: (_) => BistreSpacing.steb(8, 6, 0, 0).pad(
-          bistreColumn([
-            for (final tool in tools)
-              BistreSpacing.xy(0, 3).pad(
-                _permRow(
-                  l10n,
-                  'mcp_tool_perm_${sid}_$tool',
-                  tool,
-                  mcpToolPermissionKey(sid, tool),
-                  inherited,
-                  isTool: true,
+        reduceMotionOverride: widget.controller.reduceMotionOverride,
+        childBuilder: (_) => BistreSpacing.steb(8, 8, 0, 0).pad(
+          DecoratedBox(
+            decoration: BoxDecoration(
+              border: BorderDirectional(
+                start: BorderSide(
+                  color: theme.reducedEffects
+                      ? theme.borderControl
+                      : theme.borderHairline,
+                  width: 1,
                 ),
               ),
-          ]),
+            ),
+            child: BistreSpacing.only(s: 10).pad(
+              bistreColumn([
+                if (tools.length > 3)
+                  _buildToolSearchInput(
+                    theme,
+                    l10n,
+                    sid,
+                    filtered.length,
+                    tools.length,
+                  ),
+                if (filtered.isEmpty)
+                  BistreLiveStatus.text(
+                    l10n.t(L10nKey.commonNoMatches),
+                    color: theme.inkMuted,
+                    padding: BistreSpacing.xy(4, 8),
+                    debounce: BistreLiveStatus.defaultDebounce,
+                  )
+                else if (filtered.length > 8)
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 320),
+                    child: ListView.separated(
+                      key: ValueKey<String>('mcp_tool_list_$sid'),
+                      padding: EdgeInsets.zero,
+                      itemCount: filtered.length,
+                      separatorBuilder: (_, _) => const FolioDivider(),
+                      itemBuilder: (_, index) => buildToolRow(filtered[index]),
+                    ),
+                  )
+                else
+                  bistreColumn([
+                    for (var i = 0; i < filtered.length; i++) ...[
+                      if (i > 0) const FolioDivider(),
+                      buildToolRow(filtered[i]),
+                    ],
+                  ]),
+              ], spacing: BistreSpacing.s8),
+            ),
+          ),
         ),
       ),
     ]);
@@ -268,40 +487,41 @@ class _McpServerRowState extends State<McpServerRow> {
     final tools = widget.report?.toolNames.isNotEmpty == true
         ? (widget.report!.toolNames.toSet().toList()..sort())
         : cachedMcpToolsFor(ctrl, s.id);
-    return SettingsEditorialPanel(
-      tone: FolioTone.elevated,
-      borderRadius: BistreRadius.r12,
-      child: bistreColumn([
-        _buildHeader(l10n, widget.report?.toolNames.length ?? tools.length),
-        const SizedBox(height: 8),
-        if (widget.failure case final err?) ...[
-          _buildInlineFailure(context, l10n, err),
-          const SizedBox(height: 8),
-        ],
-        _permRow(
-          l10n,
-          'mcp_server_perm_${s.id}',
-          l10n.t(L10nKey.settingsAgentMcpServerPerm),
-          mcpServerPermissionKey(s.id),
-          ctrl.threadWorkspaceController.toolPermissionFor('mcp'),
+    return bistreColumn([
+      _buildHeader(
+        theme,
+        l10n,
+        widget.report?.toolNames.length ?? tools.length,
+      ),
+      if (widget.failure case final err?) _buildInlineFailure(theme, l10n, err),
+      const FolioDivider(),
+      _permRow(
+        theme,
+        l10n,
+        'mcp_server_perm_${s.id}',
+        l10n.t(L10nKey.settingsAgentMcpServerPerm),
+        mcpServerPermissionKey(s.id),
+        ctrl.threadWorkspaceController.toolPermissionFor('mcp'),
+      ),
+      if (tools.isNotEmpty) ...[
+        const FolioDivider(),
+        _buildToolsSection(l10n, theme, tools),
+      ],
+      const FolioDivider(),
+      if (s.transport == 'stdio')
+        McpEnvEditor(
+          key: ValueKey('mcp_env_${s.id}'),
+          controller: ctrl,
+          server: s,
+        )
+      else
+        McpTokenRow(
+          key: ValueKey(s.id),
+          controller: ctrl,
+          serverId: s.id,
+          authMode: s.authMode,
+          onAuthModeChanged: (m) => _updateServer(s.copyWith(authMode: m)),
         ),
-        if (tools.isNotEmpty) _buildToolsSection(l10n, theme, tools),
-        const SizedBox(height: 8),
-        if (s.transport == 'stdio')
-          McpEnvEditor(
-            key: ValueKey('mcp_env_${s.id}'),
-            controller: ctrl,
-            server: s,
-          )
-        else
-          McpTokenRow(
-            key: ValueKey(s.id),
-            controller: ctrl,
-            serverId: s.id,
-            authMode: s.authMode,
-            onAuthModeChanged: (m) => _updateServer(s.copyWith(authMode: m)),
-          ),
-      ]),
-    );
+    ], spacing: BistreSpacing.s12);
   }
 }
