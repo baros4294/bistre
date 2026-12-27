@@ -217,7 +217,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
         : hits.isEmpty
         ? '0 / 0'
         : '${clampedIndex + 1} / ${hits.length}';
-    return BistreSpacing.xy(12, 6).pad(
+    return BistreSpacing.steb(6, 6, 16, 6).pad(
       Row(
         key: const ValueKey('global_search_filter_bar'),
         spacing: BistreSpacing.s8,
