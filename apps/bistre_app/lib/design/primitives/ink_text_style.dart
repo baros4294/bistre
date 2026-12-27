@@ -88,7 +88,12 @@ TextStyle resolveInkTextStyle(
             ? (tabularFigures
                   ? const <FontFeature>[FontFeature.tabularFigures()]
                   : const <FontFeature>[])
-            : const <FontFeature>[FontFeature.enable('smcp')],
+            : (tabularFigures
+                  ? const <FontFeature>[
+                      FontFeature.enable('smcp'),
+                      FontFeature.tabularFigures(),
+                    ]
+                  : const <FontFeature>[FontFeature.enable('smcp')]),
       ),
     InkTextRole.codeBlock => BistreTypography.codeBlock(
       baseColor,

@@ -188,29 +188,87 @@ int _findMatchingBrace(String text, int openIndex) {
   return -1;
 }
 
-/// Single-locale catalog backed by compile-time generated `const` Dart tables
-/// aligned 1-to-1 with [L10nKey.values].
+/// Single-locale catalog backed either by an indexed UTF-8 byte-slice table
+/// decoded on demand with a bounded LRU cache or by an explicit message list.
 class BistreLocaleCatalog {
   const BistreLocaleCatalog({
     required this.locale,
     required this.direction,
-    required this.messages,
-  });
+    List<String> messages = const <String>[],
+  }) : _messages = messages,
+       _bytes = null,
+       _offsets = null,
+       _lengths = null,
+       _cache = null;
+
+  BistreLocaleCatalog._utf8Table({
+    required this.locale,
+    required this.direction,
+    required Uint8List bytes,
+    required Uint32List offsets,
+    required Uint32List lengths,
+  }) : _messages = null,
+       _bytes = bytes,
+       _offsets = offsets,
+       _lengths = lengths,
+       _cache = <int, String>{};
+
+  static const int kMaxDecodedCacheEntries = 256;
 
   final String locale;
   final TextDirection direction;
-  final List<String> messages;
+  final List<String>? _messages;
+  final Uint8List? _bytes;
+  final Uint32List? _offsets;
+  final Uint32List? _lengths;
+  final Map<int, String>? _cache;
+
+  int get length => _offsets?.length ?? _messages!.length;
+  bool get isEmpty => length == 0;
+  bool get isNotEmpty => length > 0;
+
+  @visibleForTesting
+  int get cachedEntryCount => _cache?.length ?? 0;
+
+  /// Clears any on-demand decoded UTF-8 string cache entries.
+  void clearCache() => _cache?.clear();
 
   /// Returns the non-empty message for [key], or `null` if absent or empty.
   String? lookup(L10nKey key) {
     final idx = key.index;
-    if (idx >= messages.length) return null;
-    final msg = messages[idx];
-    return msg.isEmpty ? null : msg;
+    final messages = _messages;
+    if (messages != null) {
+      if (idx >= messages.length) return null;
+      final msg = messages[idx];
+      return msg.isEmpty ? null : msg;
+    }
+    final offsets = _offsets!;
+    final lengths = _lengths!;
+    if (idx >= offsets.length) return null;
+    final byteLen = lengths[idx];
+    if (byteLen == 0) return null;
+    final cache = _cache!;
+    final cached = cache[idx];
+    if (cached != null) {
+      if (cache.length >= kMaxDecodedCacheEntries) {
+        cache.remove(idx);
+        cache[idx] = cached;
+      }
+      return cached;
+    }
+    final start = offsets[idx];
+    final decoded = utf8.decode(
+      Uint8List.sublistView(_bytes!, start, start + byteLen),
+    );
+    if (cache.length >= kMaxDecodedCacheEntries) {
+      cache.remove(cache.keys.first);
+    }
+    return cache[idx] = decoded;
   }
 }
 
-/// Decodes a gzip-compressed binary locale table (`assets/l10n/<locale>.bin.gz`).
+/// Indexes a gzip-compressed binary locale table (`assets/l10n/<locale>.bin.gz`)
+/// into a single contiguous UTF-8 byte buffer with per-key slice offsets.
 BistreLocaleCatalog decodeLocaleCatalogBinGz(String locale, Uint8List gzBytes) {
   final raw = Uint8List.fromList(gzip.decode(gzBytes));
   if (raw.length < 10 ||
@@ -225,7 +283,8 @@ BistreLocaleCatalog decodeLocaleCatalogBinGz(String locale, Uint8List gzBytes) {
   final data = ByteData.sublistView(raw);
   final count = data.getUint32(6, Endian.little);
   var offset = 10;
-  final messages = List<String>.filled(count, '');
+  final offsets = Uint32List(count);
+  final lengths = Uint32List(count);
   for (var i = 0; i < count; i++) {
     if (offset + 4 > raw.length) {
       throw const FormatException('truncated_l10n_bin_len');
@@ -235,17 +294,16 @@ BistreLocaleCatalog decodeLocaleCatalogBinGz(String locale, Uint8List gzBytes) {
     if (offset + byteLen > raw.length) {
       throw const FormatException('truncated_l10n_bin_str');
     }
-    if (byteLen > 0) {
-      messages[i] = utf8.decode(
-        Uint8List.sublistView(raw, offset, offset + byteLen),
-      );
-      offset += byteLen;
-    }
+    offsets[i] = offset;
+    lengths[i] = byteLen;
+    offset += byteLen;
   }
-  return BistreLocaleCatalog(
+  return BistreLocaleCatalog._utf8Table(
     locale: normalizeLocaleCode(locale),
     direction: dir,
-    messages: messages,
+    bytes: raw,
+    offsets: offsets,
+    lengths: lengths,
   );
 }
 
@@ -255,6 +313,7 @@ class BistreLocalizationController extends ChangeNotifier {
   BistreLocalizationController({
     Map<String, BistreLocaleCatalog>? catalogs,
     String? initialLocale,
+    String initialClockFormat = '24h',
     Future<Uint8List> Function(String assetPath)? assetLoader,
   }) : _catalogs = catalogs == null
            ? <String, BistreLocaleCatalog>{}
@@ -264,7 +323,8 @@ class BistreLocalizationController extends ChangeNotifier {
              },
        _assetLoader = assetLoader ?? _defaultAssetLoader,
        _desiredLocale = normalizeLocaleCode(initialLocale ?? 'en'),
-       _activeLocale = 'en' {
+       _activeLocale = 'en',
+       _clockFormat = _normalizeClockFormat(initialClockFormat) {
     if (_catalogs.containsKey(_desiredLocale)) {
       _activeLocale = _desiredLocale;
     }
@@ -279,7 +339,6 @@ class BistreLocalizationController extends ChangeNotifier {
   static const BistreLocaleCatalog _emptyFallback = BistreLocaleCatalog(
     locale: 'en',
     direction: TextDirection.ltr,
-    messages: <String>[],
   );
 
   /// Creates a zero-I/O controller initialized from the platform locale.
@@ -294,23 +353,55 @@ class BistreLocalizationController extends ChangeNotifier {
   final Future<Uint8List> Function(String assetPath) _assetLoader;
   final Map<String, Future<void>> _inFlightLoads = <String, Future<void>>{};
   BistreLocaleCatalog? get _enCatalog => _catalogs['en'];
+  static String _normalizeClockFormat(String format) =>
+      switch (format.trim().toLowerCase()) {
+        '12h' => '12h',
+        'system' => 'system',
+        _ => '24h',
+      };
+
   late BistreLocaleCatalog _currentCatalog;
-  String _activeLocale, _desiredLocale;
+  String _activeLocale, _desiredLocale, _clockFormat;
   bool _disposed = false;
 
   String get activeLocale => _activeLocale;
   String get desiredLocale => _desiredLocale;
+  String get clockFormat => _clockFormat;
+
+  /// Resolves the active clock format preference to a 24-hour boolean.
+  bool get use24HourClock => switch (_clockFormat) {
+    '12h' => false,
+    'system' =>
+      WidgetsBinding.instance.platformDispatcher.alwaysUse24HourFormat,
+    _ => true,
+  };
+
+  /// Updates the active clock format preference (`'24h'`, `'12h'`, or `'system'`).
+  void setClockFormat(String format) {
+    if (_disposed) return;
+    final norm = _normalizeClockFormat(format);
+    if (_clockFormat == norm) return;
+    _clockFormat = norm;
+    notifyListeners();
+  }
 
   BistreLocaleCatalog get currentCatalog => _currentCatalog;
 
   TextDirection get textDirection {
     if (_desiredLocale == _activeLocale) {
       final cat = _catalogs[_activeLocale];
-      if (cat != null && cat.messages.isNotEmpty) return cat.direction;
+      if (cat != null && cat.isNotEmpty) return cat.direction;
     }
     return isRtlLocaleCode(_desiredLocale)
         ? TextDirection.rtl
         : TextDirection.ltr;
+  }
+
+  /// Clears bounded UTF-8 string decode caches across all hydrated catalogs.
+  void clearDecodeCaches() {
+    for (final cat in _catalogs.values) {
+      cat.clearCache();
+    }
   }
 
   /// Switches locale immediately when cached (including `'en'`), or triggers lazy
@@ -447,11 +538,13 @@ class BistreLocalizationController extends ChangeNotifier {
     );
   }
 
-  /// Formats [dt] as 24-hour (`HH:mm`) or localized 12-hour (`h:mm AM`/`PM`).
-  String formatClockTime(DateTime dt, {required bool use24Hour}) {
+  /// Formats [dt] as 24-hour (`HH:mm`) or localized 12-hour (`h:mm AM`/`PM`),
+  /// defaulting to [use24HourClock] when [use24Hour] is omitted.
+  String formatClockTime(DateTime dt, {bool? use24Hour}) {
+    final resolved24h = use24Hour ?? use24HourClock;
     final rtl = textDirection == TextDirection.rtl;
     final mm = dt.minute.toString().padLeft(2, '0');
-    if (use24Hour) {
+    if (resolved24h) {
       final hh = dt.hour.toString().padLeft(2, '0');
       return rtl ? isolateLtr('$hh:$mm') : '$hh:$mm';
     }
@@ -470,9 +563,9 @@ class BistreLocalizationController extends ChangeNotifier {
     return textDirection == TextDirection.rtl ? isolateLtr(iso) : iso;
   }
 
-  /// Formats [dt] as ISO date + system-aware clock time (`YYYY-MM-DD HH:mm` or
-  /// `YYYY-MM-DD h:mm AM/PM`), defaulting to 24-hour format.
-  String formatIsoDateTime(DateTime dt, {bool use24Hour = true}) {
+  /// Formats [dt] as ISO date + clock time (`YYYY-MM-DD HH:mm` or
+  /// `YYYY-MM-DD h:mm AM/PM`), defaulting to [use24HourClock] when [use24Hour] is omitted.
+  String formatIsoDateTime(DateTime dt, {bool? use24Hour}) {
     final date = formatIsoDate(dt);
     final clock = formatClockTime(dt, use24Hour: use24Hour);
     return '$date $clock';

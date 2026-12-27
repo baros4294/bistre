@@ -351,11 +351,14 @@ class RenderStreamingCodeBlock extends RenderBox {
       ..text = TextSpan(
         text: _view.headerLabel,
         style: resolveInkTextStyle(
-          InkTextRole.captionMeta,
+          InkTextRole.sectionEyebrow,
           _env.theme,
-          color: _env.theme.inkSecondary,
+          color: _env.theme.reducedEffects
+              ? _env.theme.inkPrimary
+              : _env.theme.inkSecondary,
           boldText: _env.boldText,
           tabularFigures: true,
+          isRtl: _env.textDirection == TextDirection.rtl,
         ),
       )
       ..textScaler = _env.textScaler

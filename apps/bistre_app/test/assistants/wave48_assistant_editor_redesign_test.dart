@@ -6,6 +6,7 @@ import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/assistants/assistant_editor_dialog.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -210,14 +211,13 @@ void main() {
         createdAtMs: createdAt,
       );
 
+      final l10n = loadShellCatalogs();
       for (final use24 in const [true, false]) {
+        l10n.setClockFormat(use24 ? '24h' : '12h');
         await pumpFresh(
           tester,
-          MediaQuery(
-            data: MediaQueryData(
-              size: const Size(1280, 800),
-              alwaysUse24HourFormat: use24,
-            ),
+          BistreLocalizations(
+            controller: l10n,
             child: AssistantEditorDialog(
               controller: ctrl,
               initial: existing,

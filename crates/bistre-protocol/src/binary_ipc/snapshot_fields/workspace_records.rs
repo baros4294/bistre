@@ -139,6 +139,7 @@ pub(crate) fn write_settings(w: &mut BinWriter<'_>, s: &AppSettings) -> BistreRe
     w.write_bool(s.android_keep_ready);
     write_strings(w, &s.disabled_thinking_levels)?;
     w.write_bool(s.mask_window_title_and_notifications);
+    w.write_str(&s.clock_format)?;
     Ok(())
 }
 
@@ -184,6 +185,7 @@ pub(crate) fn read_settings(r: &mut BinReader<'_>) -> BistreResult<AppSettings> 
         android_keep_ready: r.read_bool()?,
         disabled_thinking_levels: read_strings(r)?,
         mask_window_title_and_notifications: r.read_bool()?,
+        clock_format: r.read_string()?,
     })
 }
 

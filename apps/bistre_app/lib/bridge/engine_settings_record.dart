@@ -95,6 +95,7 @@ class EngineSettings {
     this.androidKeepReady = false,
     this.disabledThinkingLevels = const [],
     this.maskWindowTitleAndNotifications = false,
+    this.clockFormat = '24h',
   });
 
   final String theme, locale, trustPreset;
@@ -110,7 +111,7 @@ class EngineSettings {
   final String accentPreset, customAccentHex, activeProviderId, activeModelId;
   final String otaFeedUrl, otaChannel, windowBoundsJson, customShortcutsJson;
   final String unattendedPolicy, reasoningEffort, codeWrapMode, userDisplayName;
-  final String userAvatarPath;
+  final String userAvatarPath, clockFormat;
   final List<String> disabledThinkingLevels;
 
   bool get isWalletUnlimited => walletDailyCeilingMicros == null;
@@ -157,6 +158,7 @@ class EngineSettings {
     bool? androidKeepReady,
     List<String>? disabledThinkingLevels,
     bool? maskWindowTitleAndNotifications,
+    String? clockFormat,
   }) => EngineSettings(
     theme: theme ?? this.theme,
     locale: locale ?? this.locale,
@@ -205,6 +207,7 @@ class EngineSettings {
         disabledThinkingLevels ?? this.disabledThinkingLevels,
     maskWindowTitleAndNotifications:
         maskWindowTitleAndNotifications ?? this.maskWindowTitleAndNotifications,
+    clockFormat: clockFormat ?? this.clockFormat,
   );
 
   Map<String, Object?> toWireMap() => {
@@ -248,6 +251,7 @@ class EngineSettings {
     'android_keep_ready': androidKeepReady,
     'disabled_thinking_levels': disabledThinkingLevels,
     'mask_window_title_and_notifications': maskWindowTitleAndNotifications,
+    'clock_format': clockFormat,
   };
 
   @override
@@ -294,7 +298,8 @@ class EngineSettings {
           androidKeepReady == other.androidKeepReady &&
           listEquals(disabledThinkingLevels, other.disabledThinkingLevels) &&
           maskWindowTitleAndNotifications ==
-              other.maskWindowTitleAndNotifications;
+              other.maskWindowTitleAndNotifications &&
+          clockFormat == other.clockFormat;
 
   @override
   int get hashCode => Object.hashAll(<Object?>[
@@ -338,5 +343,6 @@ class EngineSettings {
     androidKeepReady,
     Object.hashAll(disabledThinkingLevels),
     maskWindowTitleAndNotifications,
+    clockFormat,
   ]);
 }

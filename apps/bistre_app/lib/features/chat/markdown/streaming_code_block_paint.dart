@@ -103,9 +103,10 @@ void _paintHeader(
 }) {
   final headerSurface = theme.reducedEffects
       ? theme.bgSurface
-      : BistreHsv.blendOver(
-          theme.bgSurface.withValues(alpha: theme.isDark ? 0.50 : 0.56),
+      : theme.recessedSurfaceOn(
           codeSurface,
+          lightDepth: 0.045,
+          darkDepth: 0.28,
         );
   final headerRect = Rect.fromLTWH(
     offset.dx,

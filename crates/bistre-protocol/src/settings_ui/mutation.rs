@@ -158,6 +158,13 @@ fn apply_appearance_mutation(s: &mut AppSettings, m: &SettingMutation) -> Bistre
             }
             v.clone_into(&mut s.locale);
         }
+        SettingId::ClockFormat => {
+            let v = expect_text(&m.value)?.trim();
+            if !matches!(v, "24h" | "12h" | "system") {
+                return Err(invalid("setting_invalid_clock_format"));
+            }
+            v.clone_into(&mut s.clock_format);
+        }
         SettingId::SendOnEnter => s.send_on_enter = expect_bool(&m.value)?,
         SettingId::Theme => {
             let v = expect_text(&m.value)?.trim();
@@ -404,6 +411,7 @@ pub fn parse_slash_setting(input: &str) -> Option<BistreResult<SettingMutation>>
         "density" => text(SettingId::ChatDensity, &arg.to_ascii_lowercase()),
         "code-wrap" => text(SettingId::CodeWrapMode, &arg.to_ascii_lowercase()),
         "locale" => text(SettingId::Locale, &arg.to_ascii_lowercase()),
+        "clock-format" => text(SettingId::ClockFormat, &arg.to_ascii_lowercase()),
         "trust" => text(SettingId::TrustPreset, &arg.to_ascii_lowercase()),
         "budget" if !arg.is_empty() => text(SettingId::WalletDailyCeilingMicros, arg),
         "budget" => Err(invalid("setting_budget_empty")),
