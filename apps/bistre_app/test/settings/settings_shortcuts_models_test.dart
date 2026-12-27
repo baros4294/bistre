@@ -528,7 +528,7 @@ void main() {
         final previewText = find.byWidgetPredicate(
           (w) =>
               w is Text &&
-              w.textSpan?.toPlainText().contains('fn greet(') == true,
+              w.textSpan?.toPlainText().contains('pub fn run_wal(') == true,
         );
         Color? previewBg() {
           final boxes = t.widgetList<DecoratedBox>(

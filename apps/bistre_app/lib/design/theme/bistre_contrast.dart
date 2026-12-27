@@ -193,6 +193,18 @@ abstract final class BistreContrast {
     );
   }
 
+  /// Solves a single syntax token ARGB color so it reaches >= [minRatio] on [bgArgb].
+  static int solveSyntaxToken(
+    int bgArgb,
+    int fgArgb, {
+    double minRatio = 4.5,
+  }) => ensureContrast(
+    fgArgb,
+    <int>[bgArgb],
+    towardArgb: isDarkBackground(bgArgb) ? 0xFFFFFFFF : 0xFF000000,
+    minRatio: minRatio,
+  );
+
   /// Solves 5 syntax token ARGB colors so each reaches >= [minRatio] on [bgArgb].
   static (int, int, int, int, int) solveSyntaxTokens(
     int bgArgb,

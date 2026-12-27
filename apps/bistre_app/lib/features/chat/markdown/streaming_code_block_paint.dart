@@ -18,7 +18,7 @@ abstract final class StreamingCodeMetrics {
   static const double dividerH = 1.0;
   static const double codeL = 16.0;
   static const double codeR = 20.0;
-  static const double codeV = 14.0;
+  static const double codeV = 12.0;
 }
 
 /// Paints the streaming code card surface, tonal header strip, divider,
