@@ -260,35 +260,41 @@ class _BistreCopyIconButtonState extends State<BistreCopyIconButton>
   bool _copied = false;
   Timer? _timer;
   AnimationController? _morph;
+  CurvedAnimation? _curve;
   Animation<double>? _scale;
-  Animation<double>? _fade;
+
+  void _triggerMorph() {
+    if (BistreMotion.shouldReduceMotion(context)) {
+      _morph?.stop();
+      _morph?.value = 1.0;
+      return;
+    }
+    var ctrl = _morph;
+    if (ctrl == null) {
+      ctrl = _morph = AnimationController(
+        vsync: this,
+        duration: BistreMotion.micro,
+      )..addStatusListener(_onMorphStatus);
+      _curve = CurvedAnimation(parent: ctrl, curve: BistreMotion.easeOut);
+      _scale = Tween<double>(begin: 0.72, end: 1.0).animate(_curve!);
+    }
+    ctrl.duration = BistreMotion.micro;
+    unawaited(ctrl.forward(from: 0.0));
+  }
+
+  void _onMorphStatus(AnimationStatus status) {
+    if (!mounted) return;
+    if (status == AnimationStatus.completed) {
+      setState(() {});
+    }
+  }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _curve?.dispose();
     _morph?.dispose();
     super.dispose();
-  }
-
-  void _triggerMorph() {
-    if (BistreMotion.shouldReduceMotion(context)) {
-      _morph?.value = 1.0;
-      return;
-    }
-    final ctrl = _morph ??= AnimationController(
-      vsync: this,
-      duration: BistreMotion.arriving,
-      value: 1.0,
-    );
-    _scale ??= Tween<double>(
-      begin: 0.68,
-      end: 1.0,
-    ).animate(CurvedAnimation(parent: ctrl, curve: BistreMotion.easeOut));
-    _fade ??= Tween<double>(
-      begin: 0.30,
-      end: 1.0,
-    ).animate(CurvedAnimation(parent: ctrl, curve: BistreMotion.easeOut));
-    unawaited(ctrl.forward(from: 0.0));
   }
 
   void _handlePress() {
@@ -305,35 +311,37 @@ class _BistreCopyIconButtonState extends State<BistreCopyIconButton>
 
   @override
   Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final reduced = BistreMotion.shouldReduceMotion(context);
+    final okColor = widget.copiedColor ?? theme.statusOk;
     final activeIcon = _copied ? BistreUiIcon.check : widget.icon;
-    final ctrl = _morph;
+    final animating = !reduced && (_morph?.isAnimating ?? false);
     return BistreIconButton(
-      icon: ctrl == null ? activeIcon : null,
-      iconBuilder: ctrl == null
-          ? null
-          : (color) {
-              final glyph = BistreIcon(
-                activeIcon,
-                size: widget.size,
-                color: color,
-              );
-              return AnimatedBuilder(
-                animation: ctrl,
-                child: glyph,
-                builder: (_, child) {
-                  if (!ctrl.isAnimating) return child!;
-                  return RepaintBoundary(
-                    child: FadeTransition(
-                      opacity: _fade!,
-                      child: ScaleTransition(scale: _scale!, child: child),
-                    ),
-                  );
-                },
-              );
-            },
+      active: _copied,
+      activeBackgroundColor: theme.reducedEffects
+          ? theme.bgSurface
+          : okColor.withValues(alpha: theme.isDark ? 0.18 : 0.12),
+      activeBorderColor: theme.reducedEffects ? okColor : null,
+      icon: animating ? null : activeIcon,
+      iconBuilder: animating
+          ? (color) => RepaintBoundary(
+              child: FadeTransition(
+                opacity: _curve!,
+                child: ScaleTransition(
+                  scale: _scale!,
+                  child: BistreIcon(
+                    activeIcon,
+                    key: ValueKey<bool>(_copied),
+                    size: widget.size,
+                    color: color,
+                  ),
+                ),
+              ),
+            )
+          : null,
       size: widget.size,
       dimension: widget.dimension,
-      color: _copied ? (widget.copiedColor ?? widget.color) : widget.color,
+      color: _copied ? okColor : widget.color,
       semanticsLabel: _copied
           ? (widget.copiedSemanticsLabel ?? widget.semanticsLabel)
           : widget.semanticsLabel,

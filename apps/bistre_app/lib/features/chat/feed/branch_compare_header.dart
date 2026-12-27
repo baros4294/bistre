@@ -214,16 +214,10 @@ class BranchCompareHeader extends StatelessWidget {
     );
     final diffBadge = Semantics(
       label: diffSummary,
-      child: bistrePanel(
-        theme.bgElevated,
-        radius: BistreRadius.full,
-        border: theme.reducedEffects
-            ? theme.borderControl
-            : theme.borderHairline,
-        padding: BistreSpacing.xy(9, 4),
-        child: KeyedSubtree(
-          key: const ValueKey<String>('branch_compare_diff_badge'),
-          child: bistreRow([
+      child: KeyedSubtree(
+        key: const ValueKey<String>('branch_compare_diff_badge'),
+        child: BistreSpacing.sym(4).pad(
+          bistreRow([
             InkText.caption(
               '+${frame.addedLines}',
               color: frame.addedLines > 0 ? theme.statusOk : theme.inkMuted,

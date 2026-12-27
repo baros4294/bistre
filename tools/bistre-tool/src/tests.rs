@@ -4315,3 +4315,117 @@ fn slop_checks_catches_narration_comments_parrot_docstrings_and_compat_shims() {
     );
     assert!(good.is_empty(), "unexpected findings: {good:?}");
 }
+
+#[test]
+fn catches_unbounded_fs_reads_in_prod_and_allows_bounded_or_tests() {
+    let bad = r"
+use std::fs::{read as raw_read, read_to_string};
+
+pub fn load_files(p: &std::path::Path) {
+    let _a = std::fs::read(p);
+    let _b = std::fs::read_to_string(p);
+    let _c = fs::read(p);
+    let _d = fs::read_to_string(p);
+    let _e = tokio::fs::read(p);
+    let _f = raw_read(p);
+}
+";
+    let findings = lint_one("crates/bistre-core/src/loader.rs", bad);
+    let hits: Vec<&Finding> = findings
+        .iter()
+        .filter(|f| f.rule == "no-unbounded-fs-read")
+        .collect();
+    assert_eq!(hits.len(), 7, "expected 2 use + 5 call hits, got: {hits:?}");
+
+    let good = r#"
+use std::io::Read as _;
+
+pub fn load_bounded(p: &std::path::Path) -> std::io::Result<String> {
+    let _raw = bistre_protocol::read_bounded_bytes(p, 1024)?;
+    let _file = std::fs::File::open(p)?.take(64);
+    bistre_protocol::read_bounded_to_string(p, 1024)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn test_reads_are_allowed() {
+        let _a = std::fs::read("fixture.bin");
+        let _b = std::fs::read_to_string("fixture.txt");
+    }
+}
+"#;
+    let ok = lint_one("crates/bistre-core/src/bounded.rs", good);
+    assert!(
+        !ok.iter().any(|f| f.rule == "no-unbounded-fs-read"),
+        "unexpected no-unbounded-fs-read findings: {ok:?}"
+    );
+}
+
+#[test]
+fn catches_hot_path_json_dom_in_context_and_attachment_storage() {
+    let bad = r"
+use serde_json::Value;
+
+pub fn parse_all(raw: &str, bytes: &[u8]) {
+    let _a = serde_json::from_str::<Value>(raw);
+    let _b = serde_json::from_slice::<serde_json::Value>(bytes);
+    let _c: Value = serde_json::from_str(raw).unwrap_or_default();
+    let _d: Result<serde_json::Value, _> = serde_json::from_slice(bytes);
+}
+";
+    for path in [
+        "crates/bistre-core/src/context/history_recall.rs",
+        "crates/bistre-core/src/context/turn_context/cache_metrics.rs",
+        "crates/bistre-core/src/media/attachment_storage.rs",
+    ] {
+        let findings = lint_one(path, bad);
+        let hits: Vec<&Finding> = findings
+            .iter()
+            .filter(|f| f.rule == "no-hot-path-json-dom")
+            .collect();
+        assert_eq!(hits.len(), 4, "{path}: expected 4 hits, got: {hits:?}");
+    }
+
+    let good = r#"
+use serde::Deserialize;
+use serde_json::value::RawValue;
+
+#[derive(Deserialize)]
+struct Meta {
+    name: String,
+}
+
+pub fn parse_typed(raw: &str, bytes: &[u8]) {
+    let _a = serde_json::from_str::<Meta>(raw);
+    let _b = serde_json::from_slice::<Meta>(bytes);
+    let _c = serde_json::from_str::<&RawValue>(raw);
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::Value;
+    #[test]
+    fn dom_allowed_in_tests() {
+        let _v = serde_json::from_str::<Value>("{}");
+        let _b = serde_json::from_slice::<Value>(b"{}");
+    }
+}
+"#;
+    for path in [
+        "crates/bistre-core/src/context/history_recall.rs",
+        "crates/bistre-core/src/media/attachment_storage.rs",
+    ] {
+        let ok = lint_one(path, good);
+        assert!(
+            !ok.iter().any(|f| f.rule == "no-hot-path-json-dom"),
+            "{path}: unexpected findings: {ok:?}"
+        );
+    }
+
+    let unguarded = lint_one("crates/bistre-core/src/other.rs", bad);
+    assert!(
+        !unguarded.iter().any(|f| f.rule == "no-hot-path-json-dom"),
+        "expected unguarded path to be skipped, got: {unguarded:?}"
+    );
+}

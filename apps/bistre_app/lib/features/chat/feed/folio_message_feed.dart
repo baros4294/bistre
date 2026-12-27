@@ -20,6 +20,7 @@ import 'feed_welcome_desk.dart';
 import 'folio_feed_nav_rail.dart';
 import 'folio_feed_row_builder.dart';
 import 'folio_feed_scroll_coordinator.dart';
+import 'scroll_to_latest_pill.dart';
 
 export 'folio_message_cards.dart' show attachmentIconFor, middleEllipsis;
 export 'folio_passage_item.dart'
@@ -194,7 +195,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             _coordinator.showJumpToLatest.value &&
             visibleNodes.isNotEmpty &&
             !railVisible;
-        if (!jump && !voice) return const SizedBox.shrink();
+        if (visibleNodes.isEmpty && !voice) return const SizedBox.shrink();
         final col = Column(
           mainAxisSize: MainAxisSize.min,
           spacing: BistreSpacing.s8,
@@ -202,9 +203,10 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
               ? CrossAxisAlignment.center
               : CrossAxisAlignment.end,
           children: [
-            if (jump)
-              JumpToLatestPill(
-                visible: true,
+            if (visibleNodes.isNotEmpty)
+              ScrollToLatestSlot(
+                visible: jump,
+                isStreaming: ctrl.isStreaming,
                 reduceMotionOverride: ctrl.reduceMotionOverride,
                 onPressed: _coordinator.jumpToLatest,
               ),

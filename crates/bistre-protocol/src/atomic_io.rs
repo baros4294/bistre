@@ -1,7 +1,7 @@
 //! Shared crash-safe atomic file writer (unique sibling temp file + `sync_all` + drop-guard
 //! cleanup + rename).
 
-use std::io::Write as _;
+use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -216,6 +216,31 @@ pub fn atomic_write_bytes_private(dest: &Path, bytes: &[u8]) -> std::io::Result<
     write_atomic_inner(dest, bytes, true)
 }
 
+/// Reads at most `max_bytes` from `path` using `File::open` and `Read::take(max_bytes + 1)` so
+/// oversized, racing, or lying-metadata files (such as sysfs/procfs) cannot trigger unbounded
+/// allocations. Returns `ErrorKind::InvalidData` when the file exceeds `max_bytes`.
+pub fn read_bounded_bytes(path: &Path, max_bytes: usize) -> std::io::Result<Vec<u8>> {
+    let file = std::fs::File::open(path)?;
+    let cap = u64::try_from(max_bytes).unwrap_or(u64::MAX);
+    let mut out = Vec::new();
+    file.take(cap.saturating_add(1)).read_to_end(&mut out)?;
+    if out.len() > max_bytes {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("file exceeds {max_bytes}-byte read limit"),
+        ));
+    }
+    Ok(out)
+}
+
+/// Reads at most `max_bytes` UTF-8 bytes from `path` via [`read_bounded_bytes`].
+/// Returns `ErrorKind::InvalidData` when the file exceeds `max_bytes` or is not valid UTF-8.
+pub fn read_bounded_to_string(path: &Path, max_bytes: usize) -> std::io::Result<String> {
+    let bytes = read_bounded_bytes(path, max_bytes)?;
+    String::from_utf8(bytes)
+        .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -276,6 +301,43 @@ mod tests {
         let missing = dir.path().join("does-not-exist.bin");
         let err = rename_with_sharing_retry_sync(&missing, &dst).err();
         assert_eq!(err.map(|e| e.kind()), Some(std::io::ErrorKind::NotFound));
+        Ok(())
+    }
+
+    #[test]
+    fn read_bounded_enforces_exact_cap_and_utf8() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("sample.txt");
+        atomic_write_bytes(&path, b"hello")?;
+
+        assert_eq!(read_bounded_bytes(&path, 5)?, b"hello");
+        assert_eq!(read_bounded_to_string(&path, 5)?, "hello");
+
+        let over_bytes = read_bounded_bytes(&path, 4).err();
+        assert_eq!(
+            over_bytes.map(|e| e.kind()),
+            Some(std::io::ErrorKind::InvalidData)
+        );
+        let over_str = read_bounded_to_string(&path, 4).err();
+        assert_eq!(
+            over_str.map(|e| e.kind()),
+            Some(std::io::ErrorKind::InvalidData)
+        );
+
+        let invalid_utf8 = dir.path().join("bad.bin");
+        atomic_write_bytes(&invalid_utf8, &[0xff, 0xfe])?;
+        assert_eq!(read_bounded_bytes(&invalid_utf8, 8)?, vec![0xff, 0xfe]);
+        let bad_utf8 = read_bounded_to_string(&invalid_utf8, 8).err();
+        assert_eq!(
+            bad_utf8.map(|e| e.kind()),
+            Some(std::io::ErrorKind::InvalidData)
+        );
+
+        let missing = dir.path().join("missing.txt");
+        assert_eq!(
+            read_bounded_bytes(&missing, 16).err().map(|e| e.kind()),
+            Some(std::io::ErrorKind::NotFound)
+        );
         Ok(())
     }
 }
