@@ -791,7 +791,7 @@ def _extract_yaml_block(workflow_text: str, key: str) -> dict[str, str]:
 
 def _run_automerge_with_stub_gh(
     script: str,
-    stitch_token: str,
+    automerge_token: str,
     fallback_token: str,
     merge_outcomes: list[tuple[int, str]] | None = None,
     api_pull_outcomes: list[tuple[int, str]] | None = None,
@@ -824,7 +824,7 @@ def _run_automerge_with_stub_gh(
             "    f.write(json.dumps({\n"
             "        'args': args,\n"
             "        'gh_token': os.environ.get('GH_TOKEN'),\n"
-            "        'stitch_token': os.environ.get('STITCH_AUTOMERGE_TOKEN'),\n"
+            "        'automerge_token': os.environ.get('AUTOMERGE_TOKEN'),\n"
             "        'fallback_token': os.environ.get('GITHUB_FALLBACK_TOKEN'),\n"
             "    }) + '\\n')\n"
             "def pop_outcome(key):\n"
@@ -860,7 +860,7 @@ def _run_automerge_with_stub_gh(
         env = {
             **os.environ,
             "PATH": f"{root}{os.pathsep}{os.environ.get('PATH', '')}",
-            "STITCH_AUTOMERGE_TOKEN": stitch_token,
+            "AUTOMERGE_TOKEN": automerge_token,
             "GITHUB_FALLBACK_TOKEN": fallback_token,
             "AUTOMERGE_RETRY_DELAY_SECONDS": "0",
             "REPO": "baros4294/bistre",
@@ -885,7 +885,7 @@ class AutomergeWorkflowTests(unittest.TestCase):
 
     def test_automerge_token_fallback_and_conditional_ci_dispatch(self) -> None:
         workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
-        self.assertIn("STITCH_AUTOMERGE_TOKEN: ${{ secrets.STITCH_AUTOMERGE_TOKEN }}", workflow_text)
+        self.assertIn("AUTOMERGE_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }}", workflow_text)
         self.assertIn("GITHUB_FALLBACK_TOKEN: ${{ github.token }}", workflow_text)
         self.assertNotIn("\u2014", workflow_text)
 
@@ -894,7 +894,7 @@ class AutomergeWorkflowTests(unittest.TestCase):
 
         _, custom_calls = _run_automerge_with_stub_gh(script, "ghp_custom_token", "ghs_fallback_token")
         self.assertTrue(all(c["gh_token"] == "ghp_custom_token" for c in custom_calls))
-        self.assertTrue(all(c["stitch_token"] is None and c["fallback_token"] is None for c in custom_calls))
+        self.assertTrue(all(c["automerge_token"] is None and c["fallback_token"] is None for c in custom_calls))
         custom_cmds = [c["args"] for c in custom_calls]
         self.assertIn(["pr", "merge", "42", "--repo", "baros4294/bistre", "--squash", "--delete-branch", "--match-head-commit", "abc1234"], custom_cmds)
         self.assertFalse(any(args[:2] == ["workflow", "run"] for args in custom_cmds))
