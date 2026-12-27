@@ -237,7 +237,14 @@ impl<V> BoundedLru<V> {
         Some(&entry.0)
     }
 
-    pub(crate) fn insert(&mut self, key: String, val: V) {
+    pub(crate) fn get_mut(&mut self, key: &str) -> Option<&mut V> {
+        let t = self.next_tick();
+        let entry = self.entries.get_mut(key)?;
+        entry.1 = t;
+        Some(&mut entry.0)
+    }
+
+    pub(crate) fn insert(&mut self, key: String, val: V) -> Option<V> {
         if !self.entries.contains_key(&key)
             && self.entries.len() >= self.cap
             && let Some(lru_key) = self
@@ -249,11 +256,22 @@ impl<V> BoundedLru<V> {
             self.entries.remove(&lru_key);
         }
         let t = self.next_tick();
-        self.entries.insert(key, (val, t));
+        self.entries.insert(key, (val, t)).map(|(v, _)| v)
     }
 
     pub(crate) fn remove(&mut self, key: &str) -> Option<V> {
         self.entries.remove(key).map(|(v, _)| v)
+    }
+
+    pub(crate) fn remove_if<F>(&mut self, key: &str, pred: F) -> Option<V>
+    where
+        F: FnOnce(&V) -> bool,
+    {
+        if self.entries.get(key).is_some_and(|(v, _)| pred(v)) {
+            self.entries.remove(key).map(|(v, _)| v)
+        } else {
+            None
+        }
     }
 
     pub(crate) fn remove_where<F>(&mut self, mut pred: F) -> Vec<(String, V)>
