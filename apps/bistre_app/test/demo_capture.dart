@@ -20,6 +20,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'gallery_sheets.dart' show seedMultiKeyProvider;
+import 'support/demo_pointer_overlay.dart';
 import 'support/gallery_harness.dart';
 import 'support/gallery_scenes.dart';
 import 'support/shell_harness.dart' show configureTestView;
@@ -43,9 +44,14 @@ void main() {
     );
     l10n.setLocale('en');
 
+    final pointer = DemoPointerController(
+      initialPosition: const Offset(640, 360),
+      initiallyVisible: true,
+    );
     final recorder = _DemoRecorder(
       tester: tester,
       boundaryKey: GlobalKey(),
+      pointer: pointer,
       outDir: Directory('build/demo_frames'),
       writeDisk: Platform.environment['BISTRE_CAPTURE_DEMO'] == '1',
     );
@@ -54,7 +60,11 @@ void main() {
     await tester.pumpWidget(
       RepaintBoundary(
         key: recorder.boundaryKey,
-        child: BistreApp(l10nController: l10n, folioController: ctrl),
+        child: DemoPointerOverlay(
+          controller: pointer,
+          devicePixelRatio: _kDemoDevicePixelRatio,
+          child: BistreApp(l10nController: l10n, folioController: ctrl),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -64,6 +74,7 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(recorder.frameCount, greaterThan(400));
 
+    pointer.dispose();
     ctrl.dispose();
     await gw.shutdown();
     await tester.pumpWidget(const SizedBox.shrink());
@@ -452,12 +463,14 @@ class _DemoRecorder {
   _DemoRecorder({
     required this.tester,
     required this.boundaryKey,
+    required this.pointer,
     required this.outDir,
     required this.writeDisk,
   });
 
   final WidgetTester tester;
   final GlobalKey boundaryKey;
+  final DemoPointerController pointer;
   final Directory outDir;
   final bool writeDisk;
 
@@ -499,6 +512,7 @@ class _DemoRecorder {
   }
 
   Future<Uint8List?> captureFrame() async {
+    pointer.advanceFrame();
     await tester.pump(_kFrameStep);
     final idx = frameCount++;
     if (!writeDisk) return null;

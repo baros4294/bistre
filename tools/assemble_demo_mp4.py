@@ -47,6 +47,11 @@ REQUIRED_STREAM_FIELDS: dict[str, Any] = {
     "color_range": "tv",
 }
 
+RESOLUTION_PRESETS: dict[str, tuple[int, int]] = {
+    "desktop-1080p": (1920, 1080),
+    "mobile-1080x2340": (1080, 2340),
+}
+
 
 class DemoMp4Error(RuntimeError):
     """Raised when encoding, MP4 box parsing, ffprobe audit, or keyframe audit fails."""
@@ -280,6 +285,7 @@ def validate_ffprobe_metadata(
     size_bytes: int,
     *,
     max_bytes: int = MAX_FILE_SIZE_BYTES,
+    expected_resolution: tuple[int, int] | None = None,
 ) -> list[str]:
     """Return a list of contract violations for the probed video stream and file size."""
     violations: list[str] = []
@@ -287,6 +293,15 @@ def validate_ffprobe_metadata(
         actual = video_stream.get(key)
         if actual != expected:
             violations.append(f"{key}={actual!r} (expected {expected!r})")
+
+    if expected_resolution is not None:
+        exp_w, exp_h = expected_resolution
+        actual_w = video_stream.get("width")
+        actual_h = video_stream.get("height")
+        if actual_w != exp_w or actual_h != exp_h:
+            violations.append(
+                f"resolution={actual_w}x{actual_h} (expected {exp_w}x{exp_h})"
+            )
 
     if size_bytes <= 0:
         violations.append(f"file size={size_bytes} bytes (must be > 0)")
@@ -414,6 +429,7 @@ def audit_mp4(
     *,
     keyframes_dir: Path | None = None,
     max_bytes: int = MAX_FILE_SIZE_BYTES,
+    expected_resolution: tuple[int, int] | None = None,
     ffmpeg_bin: str = "ffmpeg",
     ffprobe_bin: str = "ffprobe",
 ) -> dict[str, Any]:
@@ -424,7 +440,12 @@ def audit_mp4(
     size_bytes = mp4_path.stat().st_size
     moov_offset, mdat_offset = verify_faststart(mp4_path)
     video_stream, fmt = probe_video_stream(mp4_path, ffprobe_bin=ffprobe_bin)
-    violations = validate_ffprobe_metadata(video_stream, size_bytes, max_bytes=max_bytes)
+    violations = validate_ffprobe_metadata(
+        video_stream,
+        size_bytes,
+        max_bytes=max_bytes,
+        expected_resolution=expected_resolution,
+    )
     if violations:
         raise DemoMp4Error(
             f"FAIL-CLOSED: MP4 audit failed for {mp4_path}:\n  - " + "\n  - ".join(violations)
@@ -437,8 +458,14 @@ def audit_mp4(
             mp4_path, keyframes_dir, total_frames, ffmpeg_bin=ffmpeg_bin
         )
 
+    res_tag = (
+        f"{video_stream.get('width')}x{video_stream.get('height')} | "
+        if video_stream.get("width") and video_stream.get("height")
+        else ""
+    )
     print(
         f"Audit PASS: {mp4_path} | "
+        f"{res_tag}"
         f"{video_stream.get('codec_name')} {video_stream.get('profile')}@L{video_stream.get('level')} | "
         f"{video_stream.get('pix_fmt')} | CFR {video_stream.get('avg_frame_rate')} | "
         f"BT.709 ({video_stream.get('color_space')}/{video_stream.get('color_range')}) | "
@@ -479,6 +506,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="Extract start, mid-transition, and settled PNG keyframes and check for blank frames.",
     )
     parser.add_argument(
+        "--preset",
+        choices=tuple(RESOLUTION_PRESETS.keys()),
+        default=None,
+        help="Optional target resolution preset to enforce during ffprobe audit.",
+    )
+    parser.add_argument(
         "--max-bytes", type=int, default=MAX_FILE_SIZE_BYTES,
         help=f"Maximum allowed MP4 size in bytes (default: {MAX_FILE_SIZE_BYTES}).",
     )
@@ -489,11 +522,15 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
+    expected_resolution = (
+        RESOLUTION_PRESETS[args.preset] if args.preset is not None else None
+    )
     try:
         if args.audit_only is not None:
             audit_mp4(
                 args.audit_only, keyframes_dir=args.keyframes_dir,
-                max_bytes=args.max_bytes, ffmpeg_bin=args.ffmpeg, ffprobe_bin=args.ffprobe,
+                max_bytes=args.max_bytes, expected_resolution=expected_resolution,
+                ffmpeg_bin=args.ffmpeg, ffprobe_bin=args.ffprobe,
             )
             return 0
 
@@ -503,7 +540,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         audit_mp4(
             args.output, keyframes_dir=args.keyframes_dir,
-            max_bytes=args.max_bytes, ffmpeg_bin=args.ffmpeg, ffprobe_bin=args.ffprobe,
+            max_bytes=args.max_bytes, expected_resolution=expected_resolution,
+            ffmpeg_bin=args.ffmpeg, ffprobe_bin=args.ffprobe,
         )
         return 0
     except DemoMp4Error as exc:

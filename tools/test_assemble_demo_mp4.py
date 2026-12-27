@@ -270,6 +270,38 @@ class FfprobeAndKeyframeAuditTests(unittest.TestCase):
         )
         self.assertTrue(any("exceeds cap" in v for v in over_cap))
 
+    def test_validate_ffprobe_metadata_enforces_resolution_presets(self) -> None:
+        desktop = _valid_stream()
+        desktop["width"] = 1920
+        desktop["height"] = 1080
+        self.assertEqual(
+            mod.validate_ffprobe_metadata(
+                desktop,
+                size_bytes=1024,
+                expected_resolution=mod.RESOLUTION_PRESETS["desktop-1080p"],
+            ),
+            [],
+        )
+
+        mobile = _valid_stream()
+        mobile["width"] = 1080
+        mobile["height"] = 2340
+        self.assertEqual(
+            mod.validate_ffprobe_metadata(
+                mobile,
+                size_bytes=1024,
+                expected_resolution=mod.RESOLUTION_PRESETS["mobile-1080x2340"],
+            ),
+            [],
+        )
+
+        mismatch = mod.validate_ffprobe_metadata(
+            mobile,
+            size_bytes=1024,
+            expected_resolution=mod.RESOLUTION_PRESETS["desktop-1080p"],
+        )
+        self.assertTrue(any("resolution=1080x2340 (expected 1920x1080)" in v for v in mismatch))
+
     def test_audit_only_cli_passes_with_mocked_ffprobe(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             mp4 = Path(tmp) / "demo.mp4"
@@ -278,11 +310,17 @@ class FfprobeAndKeyframeAuditTests(unittest.TestCase):
                 + _make_box(b"moov", b"header")
                 + _make_box(b"mdat", b"video")
             )
-            payload = json.dumps({"streams": [_valid_stream()], "format": {"duration": "0.2"}})
+            stream = _valid_stream()
+            stream["width"] = 1080
+            stream["height"] = 2340
+            payload = json.dumps({"streams": [stream], "format": {"duration": "0.2"}})
             proc = subprocess.CompletedProcess(["ffprobe"], 0, stdout=payload, stderr="")
             with mock.patch.object(mod, "_run_tool", return_value=proc):
-                rc = mod.main(["--audit-only", str(mp4)])
+                rc = mod.main(["--audit-only", str(mp4), "--preset", "mobile-1080x2340"])
             self.assertEqual(rc, 0)
+            with mock.patch.object(mod, "_run_tool", return_value=proc):
+                rc_bad = mod.main(["--audit-only", str(mp4), "--preset", "desktop-1080p"])
+            self.assertEqual(rc_bad, 1)
 
     def test_keyframe_indices_and_blank_frame_stddev_detection(self) -> None:
         self.assertEqual(
