@@ -10,12 +10,14 @@
 ///   python3 tools/assemble_demo_mp4.py --all
 library;
 
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
@@ -26,9 +28,12 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'gallery_sheets.dart' show seedMultiKeyProvider;
+import 'support/demo_caption_overlay.dart';
 import 'support/demo_pointer_overlay.dart';
+import 'support/fake_context.dart' show kTestChatModel, kTestProModel;
 import 'support/gallery_harness.dart';
 import 'support/gallery_scenes.dart';
+import 'support/recording_stub_gateway.dart' show StubCall;
 import 'support/shell_harness.dart' show configureTestView;
 
 const Size _kDesktopPhysicalSize = Size(1920, 1080);
@@ -49,14 +54,19 @@ const int _kPressHoldFrames = 8;
 const int _kPostClickAnimateFrames = 14;
 const int _kPostClickSettleHoldFrames = 12;
 // 3. Comprehension dwells grounded in ~200-250 WPM reading + visual fixations.
-const int _kWelcomeHoldFrames = 150; // 2.5 s initial hero orientation.
+const int _kCleanLaunchHoldFrames =
+    48; // 0.8 s spotless hero absorption before first caption.
+const int _kWelcomeOrientationHoldFrames =
+    114; // 1.9 s welcome orientation with caption visible.
 const int _kSimpleDwellFrames = 90; // 1.5 s toggles, menus, and simple states.
 const int _kScreenDwellFrames = 165; // 2.75 s new screens, modals, and tabs.
 const int _kRichContentDwellFrames =
-    180; // 3.0 s rich artifacts and diff views.
+    180; // 3.0 s rich artifacts and dark-mode views.
 const int _kStreamedReplyDwellFrames =
     195; // 3.25 s completed streamed replies.
 const int _kFinalHeroHoldFrames = 165; // 2.75 s settled hero before loop wrap.
+
+const String _kDemoPrompt = 'Compare SQLite WAL checkpoint modes';
 
 const Set<String> _kFastDigraphs = <String>{
   'th',
@@ -83,6 +93,9 @@ const Set<String> _kFastDigraphs = <String>{
   'oi',
   'nt',
   'ts',
+  'mo',
+  'od',
+  'de',
 };
 
 void main() {
@@ -107,10 +120,12 @@ void main() {
     final pointer = DemoPointerController(
       initialPosition: const Offset(760, 460),
     );
+    final caption = DemoCaptionController();
     final recorder = _DemoRecorder(
       tester: tester,
       boundaryKey: GlobalKey(),
       pointer: pointer,
+      caption: caption,
       outDir: Directory('build/demo_frames'),
       devicePixelRatio: _kDesktopDevicePixelRatio,
       writeDisk: Platform.environment['BISTRE_CAPTURE_DEMO'] == '1',
@@ -123,17 +138,31 @@ void main() {
         child: DemoPointerOverlay(
           controller: pointer,
           devicePixelRatio: _kDesktopDevicePixelRatio,
-          child: BistreApp(l10nController: l10n, folioController: ctrl),
+          child: DemoCaptionOverlay(
+            controller: caption,
+            themeListenable: ctrl,
+            resolveTheme: () => _resolveDemoTheme(ctrl),
+            child: BistreApp(l10nController: l10n, folioController: ctrl),
+          ),
         ),
       ),
     );
     await tester.pumpAndSettle();
 
-    await _recordDesktopShowcase(tester, ctrl, gw, l10n, recorder, pointer);
+    await _recordDesktopShowcase(
+      tester,
+      ctrl,
+      gw,
+      l10n,
+      recorder,
+      pointer,
+      caption,
+    );
 
     expect(tester.takeException(), isNull);
     expect(recorder.frameCount, greaterThan(400));
 
+    caption.dispose();
     pointer.dispose();
     ctrl.dispose();
     await gw.shutdown();
@@ -158,10 +187,14 @@ void main() {
     final pointer = DemoPointerController(
       initialPosition: const Offset(180, 560),
     );
+    final caption = DemoCaptionController(
+      initialPlacement: DemoCaptionPlacement.mobileTopSafe,
+    );
     final recorder = _DemoRecorder(
       tester: tester,
       boundaryKey: GlobalKey(),
       pointer: pointer,
+      caption: caption,
       outDir: Directory('build/demo_frames_mobile'),
       devicePixelRatio: _kMobileDevicePixelRatio,
       writeDisk: Platform.environment['BISTRE_CAPTURE_DEMO'] == '1',
@@ -174,17 +207,32 @@ void main() {
         child: DemoTouchOverlay(
           controller: pointer,
           devicePixelRatio: _kMobileDevicePixelRatio,
-          child: BistreApp(l10nController: l10n, folioController: ctrl),
+          child: DemoCaptionOverlay(
+            controller: caption,
+            themeListenable: ctrl,
+            resolveTheme: () => _resolveDemoTheme(ctrl),
+            compact: true,
+            child: BistreApp(l10nController: l10n, folioController: ctrl),
+          ),
         ),
       ),
     );
     await tester.pumpAndSettle();
 
-    await _recordMobileShowcase(tester, ctrl, gw, l10n, recorder, pointer);
+    await _recordMobileShowcase(
+      tester,
+      ctrl,
+      gw,
+      l10n,
+      recorder,
+      pointer,
+      caption,
+    );
 
     expect(tester.takeException(), isNull);
     expect(recorder.frameCount, greaterThan(400));
 
+    caption.dispose();
     pointer.dispose();
     ctrl.dispose();
     await gw.shutdown();
@@ -194,11 +242,35 @@ void main() {
   });
 }
 
+BistreThemeData _resolveDemoTheme(FolioController ctrl) =>
+    ctrl.settings.theme == 'night'
+    ? BistreThemeData.warmDark
+    : BistreThemeData.warmSepia;
+
 void _seedDemoFixtures(GalleryGateway gw) {
   final now = galleryClock().millisecondsSinceEpoch;
   gw.settings = gw.settings.copyWith(otaAutoCheck: false);
   seedContextAndSkills(gw);
   seedMultiKeyProvider(gw);
+
+  // Commit the user's real typed prompt without auto-firing the generic stub reply,
+  // so the deterministic 60 fps live stream responds directly to the sent prompt.
+  EngineNode handleDemoSend(StubCall call) {
+    final tid = call.named['threadId']! as String;
+    final content = call.named['userContent']! as String;
+    final user = gw.seedNode(
+      threadId: tid,
+      parentId: call.named['parentId'] as String?,
+      role: 'user',
+      content: content,
+    );
+    gw.emit(NodeCommittedEvent(user));
+    return user;
+  }
+
+  gw
+    ..on<EngineNode>('sendAndStreamReply', handleDemoSend)
+    ..on<EngineNode>('sendAndStreamReplyWithContext', handleDemoSend);
 
   // Scope todos to t-1 so the Editorial Welcome screen stays spotless.
   gw.on<List<EngineTodoItemRecord>>('listTodosForBranch', (call) {
@@ -289,62 +361,65 @@ Future<void> _recordDesktopShowcase(
   BistreLocalizationController l10n,
   _DemoRecorder rec,
   DemoPointerController ptr,
+  DemoCaptionController cap,
 ) async {
-  // Beat 1: Clean Home / Editorial Welcome centerpiece in Warm Sepia.
+  // Beat 1: Clean launch / Warm Sepia Editorial Welcome.
+  // Frame 0 stays spotless (no caption, no cursor) for static hero PNG & loop wrap.
   await ctrl.threadController.createNewFolio();
   await tester.pumpAndSettle();
-  await rec.hold(_kWelcomeHoldFrames);
+  final welcomeThreadId = ctrl.threadStore.activeThread!.id;
+  final initialThreads = List<EngineThread>.of(gw.threads);
+  await rec.hold(_kCleanLaunchHoldFrames);
 
-  // Beat 2: Quiet borderless composer interaction on Welcome (~60 WPM human typing).
+  await _showCaption(
+    rec,
+    cap,
+    'Calm, local-first workspace for focused chats',
+    placement: DemoCaptionPlacement.desktopTopRight,
+  );
+  await rec.hold(_kWelcomeOrientationHoldFrames);
+
+  // Beat 2: Choose a model from the vertical searchable model picker.
+  await _showCaption(
+    rec,
+    cap,
+    'Pick a model from the searchable menu',
+    placement: DemoCaptionPlacement.desktopTopRight,
+  );
+  final modelSwitcher = find.byKey(const Key('composer_model_switcher'));
+  if (modelSwitcher.evaluate().isNotEmpty) {
+    await _glideAndTap(tester, rec, ptr, modelSwitcher, fadeIn: true);
+    await rec.hold(_kSimpleDwellFrames);
+
+    final proModelRow = find.text(kTestProModel);
+    if (proModelRow.evaluate().isNotEmpty) {
+      await _glideAndTap(tester, rec, ptr, proModelRow);
+      await rec.hold(42);
+    }
+  }
+
+  // Beat 3: Compose and send a real prompt at ~55-65 WPM human typing speed.
+  await _showCaption(
+    rec,
+    cap,
+    'Write a prompt and send to start',
+    placement: DemoCaptionPlacement.desktopTopRight,
+  );
   final composerField = find.descendant(
     of: find.byType(FolioComposer),
     matching: find.byType(EditableText),
   );
   await _glideAndTap(tester, rec, ptr, composerField, fadeIn: true);
-  await _typeGradually(
-    tester,
-    rec,
-    composerField,
-    'Compare SQLite WAL checkpoints',
-  );
-  await rec.hold(_kSimpleDwellFrames);
-  await tester.enterText(composerField, '');
-  FocusManager.instance.primaryFocus?.unfocus();
-  await rec.animate(10);
+  await _typeGradually(tester, rec, composerField, _kDemoPrompt);
+  await rec.hold(36);
 
-  // Beat 3: Sidebar thread switch + Thought VSYNC disclosure + Shared Todo Ledger + @ mentions.
-  await _glideAndTap(tester, rec, ptr, find.text('Refactor SQLite WAL actor'));
-  await ctrl.refreshTodos();
-  await ctrl.libraryController.ensureLibraryLoaded();
-  await rec.animate(10);
-  await rec.hold(_kScreenDwellFrames);
-
-  // Expand and collapse the VSYNC Thought 2s disclosure row.
-  final thoughtToggle = find.textContaining('Thought');
-  if (thoughtToggle.evaluate().isNotEmpty) {
-    await _glideAndTap(tester, rec, ptr, thoughtToggle);
-    await rec.hold(_kSimpleDwellFrames);
-    await _glideAndTap(tester, rec, ptr, thoughtToggle, reactionFrames: 0);
+  final sendBtn = find.bySemanticsLabel(l10n.t(L10nKey.shellComposerSend));
+  if (sendBtn.evaluate().isNotEmpty) {
+    await _glideAndTap(tester, rec, ptr, sendBtn);
   }
-
-  // Expand and collapse the Shared Todo Ledger.
-  final todoToggle = find.byKey(const Key('shared_todo_ledger_toggle'));
-  if (todoToggle.evaluate().isNotEmpty) {
-    await _glideAndTap(tester, rec, ptr, todoToggle);
-    await rec.hold(_kSimpleDwellFrames + 12);
-    await _glideAndTap(tester, rec, ptr, todoToggle, reactionFrames: 0);
-  }
-
-  // Live @ context mention popup above the docked composer.
-  await _glideAndTap(tester, rec, ptr, composerField);
-  await tester.enterText(composerField, '@');
-  await rec.animate(12);
-  await rec.hold(_kScreenDwellFrames);
-  await tester.enterText(composerField, '');
-  FocusManager.instance.primaryFocus?.unfocus();
   await rec.animate(10);
 
-  // Park cursor quietly in the right margin during live token streaming.
+  // Park cursor quietly in the right margin during live response streaming.
   await _glidePointer(
     rec,
     ptr,
@@ -354,10 +429,30 @@ Future<void> _recordDesktopShowcase(
     ),
   );
 
-  // Beat 4: Live streaming reply (Thinking + Tool timeline + 60 fps token stream).
-  await _recordLiveStreamingBeat(tester, gw, rec);
+  // Beat 4: Watch thinking, tool execution, and 60 fps streamed reply.
+  await _showCaption(
+    rec,
+    cap,
+    'Follow thinking, tool runs, and streamed replies',
+    placement: DemoCaptionPlacement.desktopTopRight,
+  );
+  final liveThreadId = ctrl.threadStore.activeThread?.id ?? welcomeThreadId;
+  final liveUserNodeId = gw.nodesOf(liveThreadId).lastOrNull?.id;
+  await _recordLiveStreamingBeat(
+    tester,
+    gw,
+    rec,
+    threadId: liveThreadId,
+    parentUserId: liveUserNodeId,
+  );
 
-  // Beat 5: Sidebar switch to Rich Technical Artifacts (LaTeX, GFM Table, Mermaid).
+  // Beat 5: Inspect saved history & rich technical artifacts (LaTeX, GFM Table, Mermaid).
+  await _showCaption(
+    rec,
+    cap,
+    'Read equations, tables, and diagrams inline',
+    placement: DemoCaptionPlacement.desktopTopRight,
+  );
   await _glideAndTap(
     tester,
     rec,
@@ -369,8 +464,17 @@ Future<void> _recordDesktopShowcase(
   await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 72);
   await rec.hold(_kRichContentDwellFrames);
 
-  // Beat 6: Studio Workbench (Work + Files tabs) & full-width Diff Review.
+  // Beat 6: Inspect Studio Workbench (Work + Files tabs) on an active engineering thread.
+  await _showCaption(
+    rec,
+    cap,
+    'Inspect tasks and files in Studio',
+    placement: DemoCaptionPlacement.desktopTopRight,
+  );
   await _glideAndTap(tester, rec, ptr, find.text('Refactor SQLite WAL actor'));
+  await ctrl.refreshTodos();
+  await ctrl.libraryController.ensureLibraryLoaded();
+  await rec.animate(10);
 
   final studioBtn = find.byKey(
     const ValueKey<String>('chat_header_studio_btn'),
@@ -392,7 +496,6 @@ Future<void> _recordDesktopShowcase(
   }
   await rec.hold(_kScreenDwellFrames);
 
-  // Close Studio completely so Diff Review spans the full reading column.
   if (studioBtn.evaluate().isNotEmpty) {
     await _glideAndTap(tester, rec, ptr, studioBtn);
   } else {
@@ -400,21 +503,13 @@ Future<void> _recordDesktopShowcase(
     await rec.animate(10);
   }
 
-  // Full-width Diff Review: Diff-Highlight -> Side-by-Side transition.
-  ctrl.toggleLatestForkCompare();
-  await rec.animate(12);
-  await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 30);
-  await rec.hold(_kScreenDwellFrames);
-
-  final sideBySide = find.text('Side-by-Side');
-  if (sideBySide.evaluate().isNotEmpty) {
-    await _glideAndTap(tester, rec, ptr, sideBySide);
-    await rec.hold(_kRichContentDwellFrames);
-  }
-  ctrl.toggleLatestForkCompare();
-  await rec.animate(10);
-
-  // Beat 7: Editorial Settings + clean Warm Sepia -> Warm Dark theme shift.
+  // Beat 7: Switch cleanly between Warm Sepia and Warm Dark themes.
+  await _showCaption(
+    rec,
+    cap,
+    'Switch between Warm Sepia and Warm Dark',
+    placement: DemoCaptionPlacement.desktopTopRight,
+  );
   final settingsBtn = find.text(l10n.t(L10nKey.settingsTitle));
   if (settingsBtn.evaluate().isNotEmpty) {
     await _glideAndTap(
@@ -437,7 +532,7 @@ Future<void> _recordDesktopShowcase(
     await tester.pump(_kFrameStep);
     await rec.animate(12);
   }
-  await rec.hold(_kScreenDwellFrames);
+  await rec.hold(_kSimpleDwellFrames);
 
   final themeTrigger = find.text(
     l10n.t(L10nKey.settingsAppearancePresetWarmSepia),
@@ -463,17 +558,24 @@ Future<void> _recordDesktopShowcase(
     ctrl.closeSettings();
     await rec.animate(10);
   }
+  await _showCaption(
+    rec,
+    cap,
+    'Same calm typography in Warm Dark',
+    placement: DemoCaptionPlacement.desktopTopRight,
+  );
   await rec.hold(_kRichContentDwellFrames);
 
   // Beat 8: Seamless pixel-identical loop back to Warm Sepia Editorial Welcome.
-  await _switchThemeCleanly(tester, ctrl, 'day');
-  final newChatRow = find.text('New chat');
-  if (newChatRow.evaluate().isNotEmpty) {
-    await _glideAndTap(tester, rec, ptr, newChatRow);
-  }
-  await rec.animate(10);
+  await _hideCaption(rec, cap);
   await _fadeOutPointer(rec, ptr, steps: 6);
-  await tester.pumpAndSettle();
+  await _restoreCleanWelcomeState(
+    tester,
+    ctrl,
+    gw,
+    welcomeThreadId: welcomeThreadId,
+    initialThreads: initialThreads,
+  );
   await rec.hold(_kFinalHeroHoldFrames);
 }
 
@@ -484,58 +586,90 @@ Future<void> _recordMobileShowcase(
   BistreLocalizationController l10n,
   _DemoRecorder rec,
   DemoPointerController ptr,
+  DemoCaptionController cap,
 ) async {
-  // Beat 1: Spotless portrait Editorial Welcome in Warm Sepia.
+  // Beat 1: Clean launch / Spotless portrait Editorial Welcome in Warm Sepia.
   await ctrl.threadController.createNewFolio();
   await tester.pumpAndSettle();
-  await rec.hold(_kWelcomeHoldFrames);
+  final welcomeThreadId = ctrl.threadStore.activeThread!.id;
+  final initialThreads = List<EngineThread>.of(gw.threads);
+  await rec.hold(_kCleanLaunchHoldFrames);
 
-  // Beat 2: Streamlined mobile composer dock + ~60 WPM human typing.
+  await _showCaption(
+    rec,
+    cap,
+    'Calm, local-first workspace for focused chats',
+    placement: DemoCaptionPlacement.mobileTopSafe,
+  );
+  await rec.hold(_kWelcomeOrientationHoldFrames);
+
+  // Beat 2: Choose a model from the vertical searchable model picker.
+  await _showCaption(
+    rec,
+    cap,
+    'Pick a model from the searchable menu',
+    placement: DemoCaptionPlacement.mobileTopSafe,
+  );
+  final modelSwitcher = find.byKey(const Key('composer_model_switcher'));
+  if (modelSwitcher.evaluate().isNotEmpty) {
+    await _touchTap(tester, rec, ptr, modelSwitcher, fadeIn: true);
+    await rec.hold(_kSimpleDwellFrames);
+
+    final proModelRow = find.text(kTestProModel);
+    if (proModelRow.evaluate().isNotEmpty) {
+      await _touchTap(tester, rec, ptr, proModelRow);
+      await rec.hold(42);
+    }
+  }
+
+  // Beat 3: Compose and send a real prompt at ~55-65 WPM human typing speed.
+  await _showCaption(
+    rec,
+    cap,
+    'Write a prompt and send to start',
+    placement: DemoCaptionPlacement.mobileTopSafe,
+  );
   final composerField = find.descendant(
     of: find.byType(FolioComposer),
     matching: find.byType(EditableText),
   );
   await _touchTap(tester, rec, ptr, composerField, fadeIn: true);
-  await _typeGradually(
-    tester,
-    rec,
-    composerField,
-    'Compare SQLite WAL checkpoints',
-  );
-  await rec.hold(_kSimpleDwellFrames);
-  await tester.enterText(composerField, '');
-  FocusManager.instance.primaryFocus?.unfocus();
+  await _typeGradually(tester, rec, composerField, _kDemoPrompt);
+  await rec.hold(30);
+  await _hideCaption(rec, cap);
+
+  final sendBtn = find.bySemanticsLabel(l10n.t(L10nKey.shellComposerSend));
+  if (sendBtn.evaluate().isNotEmpty) {
+    await _touchTap(tester, rec, ptr, sendBtn);
+  }
   await rec.animate(10);
 
-  // Beat 3: Mobile sidebar drawer VSYNC open/close.
-  final sidebarToggle = find.bySemanticsLabel(l10n.t(L10nKey.sidebarToggle));
-  await _touchTap(tester, rec, ptr, sidebarToggle);
-  await tester.pumpAndSettle();
-  await rec.hold(_kSimpleDwellFrames);
-
-  await _touchTap(tester, rec, ptr, find.text('Refactor SQLite WAL actor'));
-  await tester.pumpAndSettle();
-  await ctrl.refreshTodos();
-  await ctrl.libraryController.ensureLibraryLoaded();
-  await rec.animate(8);
-  await _scrollFeedSmoothly(tester, rec, targetFraction: 0.0, steps: 2);
-  await rec.hold(_kScreenDwellFrames);
-
-  // Beat 4: Thought VSYNC disclosure + live streaming reply on mobile.
-  final thoughtToggle = find.textContaining('Thought');
-  if (thoughtToggle.evaluate().isNotEmpty) {
-    await _touchTap(tester, rec, ptr, thoughtToggle);
-    await rec.hold(_kSimpleDwellFrames);
-    await _touchTap(tester, rec, ptr, thoughtToggle, reactionFrames: 0);
-  }
-
-  // Fade touch contact indicator during passive token streaming.
+  // Beat 4: Fade touch indicator and watch live thinking, tools, and streamed reply.
   await _fadeOutPointer(rec, ptr, steps: 6);
-  await _recordLiveStreamingBeat(tester, gw, rec, mobileTouch: ptr);
+  await _showCaption(
+    rec,
+    cap,
+    'Follow thinking, tool runs, and streamed replies',
+    placement: DemoCaptionPlacement.mobileAboveComposer,
+  );
+  final liveThreadId = ctrl.threadStore.activeThread?.id ?? welcomeThreadId;
+  final liveUserNodeId = gw.nodesOf(liveThreadId).lastOrNull?.id;
+  await _recordLiveStreamingBeat(
+    tester,
+    gw,
+    rec,
+    threadId: liveThreadId,
+    parentUserId: liveUserNodeId,
+    mobileTouch: ptr,
+  );
 
-  // Beat 5: Rich Technical Artifacts (LaTeX, GFM Table, Mermaid) with thumb scroll.
+  // Beat 5: Browse history via mobile drawer and read rich technical notes.
+  await _hideCaption(rec, cap);
+  final sidebarToggle = find.bySemanticsLabel(l10n.t(L10nKey.sidebarToggle));
   await _touchTap(tester, rec, ptr, sidebarToggle, fadeIn: true);
   await tester.pumpAndSettle();
+  await rec.hold(48);
+
   await _touchTap(
     tester,
     rec,
@@ -544,6 +678,12 @@ Future<void> _recordMobileShowcase(
   );
   await tester.pumpAndSettle();
   await _scrollFeedSmoothly(tester, rec, targetFraction: 0.0, steps: 2);
+  await _showCaption(
+    rec,
+    cap,
+    'Read equations, tables, and diagrams inline',
+    placement: DemoCaptionPlacement.mobileAboveComposer,
+  );
   await rec.hold(_kScreenDwellFrames);
   await _scrollFeedWithTouch(
     tester,
@@ -551,12 +691,13 @@ Future<void> _recordMobileShowcase(
     ptr,
     targetFraction: 1.0,
     steps: 54,
-    startPoint: const Offset(205, 560),
+    startPoint: const Offset(205, 540),
     endPoint: const Offset(190, 230),
   );
   await rec.hold(_kRichContentDwellFrames);
 
-  // Beat 6: Mobile Settings root list -> Appearance -> Warm Dark theme shift -> Chat.
+  // Beat 6: Switch cleanly between Warm Sepia and Warm Dark themes on mobile.
+  await _hideCaption(rec, cap);
   await _touchTap(tester, rec, ptr, sidebarToggle);
   await tester.pumpAndSettle();
 
@@ -574,19 +715,26 @@ Future<void> _recordMobileShowcase(
       },
     );
     await tester.pumpAndSettle();
-    await rec.hold(_kScreenDwellFrames);
+    await _showCaption(
+      rec,
+      cap,
+      'Switch between Warm Sepia and Warm Dark',
+      placement: DemoCaptionPlacement.mobileBottomSafe,
+    );
+    await rec.hold(_kSimpleDwellFrames);
+    await _hideCaption(rec, cap);
 
     final appearanceCard = find.text(l10n.t(L10nKey.settingsTabAppearance));
     if (appearanceCard.evaluate().isNotEmpty) {
       await _touchTap(tester, rec, ptr, appearanceCard);
       await tester.pumpAndSettle();
-      await rec.hold(_kScreenDwellFrames);
+      await rec.hold(_kSimpleDwellFrames);
     }
   } else {
     ctrl.openSettings(SettingsTab.appearance);
     await tester.pump(_kFrameStep);
     await rec.animate(10);
-    await rec.hold(_kScreenDwellFrames);
+    await rec.hold(_kSimpleDwellFrames);
   }
 
   final themeTrigger = find.text(
@@ -606,6 +754,7 @@ Future<void> _recordMobileShowcase(
   await rec.hold(_kScreenDwellFrames);
 
   // Step back from Appearance -> Settings root -> live chat in Warm Dark.
+  await _hideCaption(rec, cap);
   final backToSettings = find.text(l10n.t(L10nKey.settingsTitle));
   if (backToSettings.evaluate().isNotEmpty) {
     await _touchTap(tester, rec, ptr, backToSettings);
@@ -620,19 +769,78 @@ Future<void> _recordMobileShowcase(
   }
   await _fadeOutPointer(rec, ptr, steps: 6);
   await tester.pumpAndSettle();
+  await _showCaption(
+    rec,
+    cap,
+    'Same calm typography in Warm Dark',
+    placement: DemoCaptionPlacement.mobileAboveComposer,
+  );
   await rec.hold(_kRichContentDwellFrames);
 
   // Beat 7: Seamless pixel-identical loop back to Warm Sepia Editorial Welcome.
-  await _switchThemeCleanly(tester, ctrl, 'day');
-  final welcomeThread = ctrl.threads
-      .where((t) => t.title == 'New chat')
-      .firstOrNull;
-  if (welcomeThread != null) {
-    await ctrl.threadController.selectThread(welcomeThread.id);
-  }
-  await rec.animate(10);
-  await tester.pumpAndSettle();
+  await _hideCaption(rec, cap);
+  await _restoreCleanWelcomeState(
+    tester,
+    ctrl,
+    gw,
+    welcomeThreadId: welcomeThreadId,
+    initialThreads: initialThreads,
+  );
   await rec.hold(_kFinalHeroHoldFrames);
+}
+
+Future<void> _showCaption(
+  _DemoRecorder rec,
+  DemoCaptionController cap,
+  String text, {
+  DemoCaptionPlacement? placement,
+}) async {
+  final nextPlacement = placement ?? cap.placement;
+  if (cap.isVisible &&
+      cap.text == text &&
+      cap.placement == nextPlacement &&
+      cap.targetVisible) {
+    return;
+  }
+  if (cap.isVisible || cap.targetVisible) {
+    cap.hide();
+    await rec.animate(cap.fadeOutFrames);
+  }
+  cap.show(text, placement: nextPlacement);
+  await rec.animate(cap.fadeInFrames);
+}
+
+Future<void> _hideCaption(_DemoRecorder rec, DemoCaptionController cap) async {
+  if (!cap.isVisible && !cap.targetVisible) return;
+  cap.hide();
+  await rec.animate(cap.fadeOutFrames + 2);
+}
+
+/// Restores the exact initial Warm Sepia Welcome state so the final hero frames
+/// match frame 0 pixel-for-pixel for seamless looping.
+Future<void> _restoreCleanWelcomeState(
+  WidgetTester tester,
+  FolioController ctrl,
+  GalleryGateway gw, {
+  required String welcomeThreadId,
+  required List<EngineThread> initialThreads,
+}) async {
+  FocusManager.instance.primaryFocus?.unfocus();
+  await _switchThemeCleanly(tester, ctrl, 'day');
+  gw.nodes.removeWhere((n) => n.threadId == welcomeThreadId);
+  gw.threads
+    ..clear()
+    ..addAll(initialThreads);
+  await ctrl.threadController.selectThread(welcomeThreadId);
+  await ctrl.threadController.renameThread(welcomeThreadId, 'New chat');
+  await ctrl.providerCatalogController.setActiveProviderAndModel(
+    'openai',
+    kTestChatModel,
+    forOpenChat: true,
+  );
+  // Drain transient "Settings saved" toast off-camera so the hero frame is spotless.
+  await tester.pump(const Duration(seconds: 5));
+  await tester.pumpAndSettle();
 }
 
 /// Fitts's-law movement time in 60 fps frames (~400-700 ms for non-trivial travel).
@@ -768,23 +976,28 @@ Future<void> _recordLiveStreamingBeat(
   WidgetTester tester,
   GalleryGateway gw,
   _DemoRecorder rec, {
+  required String threadId,
+  String? parentUserId,
   DemoPointerController? mobileTouch,
 }) async {
-  gw.emit(const RunStartedEvent(threadId: 't-1', nodeId: 'live-demo'));
+  const liveNodeId = 'live-demo';
+  gw.emit(RunStartedEvent(threadId: threadId, nodeId: liveNodeId));
   await rec.animate(12);
 
+  const thinkingText =
+      'Checking WAL frame count and concurrent reader latency.';
   gw.emit(
-    const ThinkingDeltaEvent(
-      threadId: 't-1',
-      nodeId: 'live-demo',
-      delta: 'Checking WAL frame count and concurrent reader latency.',
+    ThinkingDeltaEvent(
+      threadId: threadId,
+      nodeId: liveNodeId,
+      delta: thinkingText,
     ),
   );
   await rec.animate(72);
 
   gw.emit(
-    const ToolExecutionUpdatedEvent(
-      threadId: 't-1',
+    ToolExecutionUpdatedEvent(
+      threadId: threadId,
       runId: 'run-demo',
       callId: 'c-read',
       toolName: 'read',
@@ -797,8 +1010,8 @@ Future<void> _recordLiveStreamingBeat(
   await rec.animate(60);
 
   gw.emit(
-    const ToolExecutionUpdatedEvent(
-      threadId: 't-1',
+    ToolExecutionUpdatedEvent(
+      threadId: threadId,
       runId: 'run-demo',
       callId: 'c-bench',
       toolName: 'shell',
@@ -808,24 +1021,11 @@ Future<void> _recordLiveStreamingBeat(
       outputText: '',
     ),
   );
-  if (mobileTouch != null) {
-    await _scrollFeedWithTouch(
-      tester,
-      rec,
-      mobileTouch,
-      targetFraction: 1.0,
-      steps: 28,
-      startPoint: const Offset(230, 560),
-      endPoint: const Offset(224, 390),
-    );
-  } else {
-    await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 28);
-  }
   await rec.animate(48);
 
   gw.emit(
-    const ToolExecutionUpdatedEvent(
-      threadId: 't-1',
+    ToolExecutionUpdatedEvent(
+      threadId: threadId,
       runId: 'run-demo',
       callId: 'c-bench',
       toolName: 'shell',
@@ -856,22 +1056,42 @@ Future<void> _recordLiveStreamingBeat(
   ];
   for (final chunk in chunks) {
     gw.emit(
-      DeltaBatchEvent(threadId: 't-1', nodeId: 'live-demo', textDelta: chunk),
+      DeltaBatchEvent(threadId: threadId, nodeId: liveNodeId, textDelta: chunk),
     );
     await rec.animate(6);
   }
   // Drain every remaining VSYNC character reveal so the final sentence finishes cleanly
-  // before holding on the completed streamed reply.
+  // before committing and holding on the completed streamed reply.
   await rec.animate(30);
-  await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 24);
+  if (mobileTouch != null) {
+    await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 16);
+  } else {
+    await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 20);
+  }
   await rec.hold(_kStreamedReplyDwellFrames);
 
+  final assistantNode = EngineNode(
+    id: liveNodeId,
+    threadId: threadId,
+    parentId: parentUserId,
+    role: 'assistant',
+    content: chunks.join(),
+    createdAtMs: galleryClock().millisecondsSinceEpoch,
+    providerMetaJson: jsonEncode(<String, Object?>{
+      'model_id': kTestProModel,
+      'provider_name': 'Google Gemini',
+      'icon_slug': 'gemini',
+      'input_tokens': 142,
+      'output_tokens': 48,
+      'cost_micros': 640,
+      'thinking_text': thinkingText,
+      'thinking_duration_ms': 1200,
+    }),
+  );
+  gw.nodes.add(assistantNode);
+  gw.emit(NodeCommittedEvent(assistantNode));
   gw.emit(
-    const RunFinishedEvent(
-      threadId: 't-1',
-      nodeId: 'live-demo',
-      cancelled: false,
-    ),
+    RunFinishedEvent(threadId: threadId, nodeId: liveNodeId, cancelled: false),
   );
   await rec.animate(12);
 }
@@ -981,6 +1201,7 @@ class _DemoRecorder {
     required this.devicePixelRatio,
     required this.writeDisk,
     this.pointer,
+    this.caption,
   });
 
   final WidgetTester tester;
@@ -989,6 +1210,7 @@ class _DemoRecorder {
   final double devicePixelRatio;
   final bool writeDisk;
   final DemoPointerController? pointer;
+  final DemoCaptionController? caption;
 
   int frameCount = 0;
 
@@ -1011,17 +1233,26 @@ class _DemoRecorder {
 
   Future<void> hold(int frames) async {
     if (frames <= 0) return;
+    var remaining = frames;
+    while (remaining > 0 && (caption?.isAnimating ?? false)) {
+      await captureFrame();
+      remaining--;
+    }
+    if (remaining <= 0) return;
+
     final firstBytes = await captureFrame();
     if (!writeDisk || firstBytes == null) {
-      for (var i = 1; i < frames; i++) {
+      for (var i = 1; i < remaining; i++) {
         pointer?.advanceFrame();
+        caption?.advanceFrame();
         await tester.pump(_kFrameStep);
         frameCount++;
       }
       return;
     }
-    for (var i = 1; i < frames; i++) {
+    for (var i = 1; i < remaining; i++) {
       pointer?.advanceFrame();
+      caption?.advanceFrame();
       await tester.pump(_kFrameStep);
       final idx = frameCount++;
       final name = 'frame_${idx.toString().padLeft(4, '0')}.png';
@@ -1031,6 +1262,7 @@ class _DemoRecorder {
 
   Future<Uint8List?> captureFrame() async {
     pointer?.advanceFrame();
+    caption?.advanceFrame();
     await tester.pump(_kFrameStep);
     final idx = frameCount++;
     if (!writeDisk) return null;
