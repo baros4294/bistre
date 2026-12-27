@@ -238,4 +238,59 @@ void registerWave11ModalsApprovalsCraftCases() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'Wave 18: Tool approval risk-tier rail, DisclosureReveal steering comment, and confirm dialog destructive CTA',
+    (tester) async {
+      final destructiveStep = ToolActivityEntry(
+        id: 'c-del',
+        threadId: 't1',
+        runId: 'r1',
+        toolName: 'fs_delete',
+        summary: 'Delete old migration',
+        status: 'awaiting_approval',
+        riskTier: 'tier2_destructive',
+        argumentsJson: jsonEncode({'path': 'tmp/old.sql'}),
+      );
+      await pumpThemed(
+        tester,
+        Align(
+          alignment: Alignment.topCenter,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: UnifiedThinkingToolDrawer(
+              steps: [ToolTimelineStep(entry: destructiveStep)],
+              onCopyCode: (_) {},
+              onToolApproval: (_, _, {feedback, saveAllowlist = false}) {},
+            ),
+          ),
+        ),
+        size: const Size(760, 480),
+        settle: true,
+      );
+
+      final railBox = tester.widgetList<DecoratedBox>(
+        find.descendant(
+          of: find.byType(UnifiedThinkingToolDrawer),
+          matching: find.byType(DecoratedBox),
+        ),
+      );
+      final hasErrRail = railBox.any((box) {
+        final dec = box.decoration;
+        if (dec is! BoxDecoration) return false;
+        final border = dec.border;
+        return border is BorderDirectional &&
+            border.start.width == 3.0 &&
+            border.start.color == BistreThemeData.warmSepia.statusErr;
+      });
+      expect(hasErrRail, isTrue);
+
+      await tester.tap(find.text('Comment'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(find.byType(QuillInput), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

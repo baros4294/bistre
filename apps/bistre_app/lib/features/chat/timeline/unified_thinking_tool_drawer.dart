@@ -114,6 +114,16 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     (s) => s is ToolTimelineStep && s.entry.status == 'awaiting_approval',
   );
 
+  bool get _hasDestructiveApproval => widget.steps.any((s) {
+    if (s is! ToolTimelineStep || s.entry.status != 'awaiting_approval') {
+      return false;
+    }
+    final name = s.entry.toolName.toLowerCase();
+    return s.entry.riskTier == 'tier2_destructive' ||
+        isShellTool(name) ||
+        name == 'fs_delete';
+  });
+
   Widget _resolvePeekMarkdownView(String bodyMarkdown) {
     final key = (bodyMarkdown, widget.renderMath, widget.onOpenLink != null);
     if (_cachedPeekView != null && _peekViewKey == key) return _cachedPeekView!;
@@ -273,17 +283,28 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
                 ),
       ),
     ]);
+    final approvalAccent = _hasDestructiveApproval
+        ? _t.statusErr
+        : _t.accentWax;
+    final approvalBorder = _t.reducedEffects
+        ? approvalAccent
+        : approvalAccent.withValues(alpha: _t.isDark ? 0.34 : 0.26);
     return BistreSpacing.only(b: BistreSpacing.s8).pad(
       _hasPendingApproval
-          ? bistrePanel(
-              _t.bgElevated,
-              radius: BistreRadius.surface,
-              border: _t.reducedEffects
-                  ? _t.accentWax
-                  : _t.accentWax.withValues(alpha: _t.isDark ? 0.36 : 0.28),
-              boxShadow: _t.cardShadow,
-              padding: BistreSpacing.xy(16, 12),
-              child: bodyCol,
+          ? ClipRRect(
+              borderRadius: BistreRadius.surface,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: _t.bgElevated,
+                  border: BorderDirectional(
+                    start: BorderSide(color: approvalAccent, width: 3),
+                    top: BorderSide(color: approvalBorder),
+                    end: BorderSide(color: approvalBorder),
+                    bottom: BorderSide(color: approvalBorder),
+                  ),
+                ),
+                child: BistreSpacing.xy(16, 12).pad(bodyCol),
+              ),
             )
           : isLiveToolCard
           ? bistrePanel(
@@ -345,7 +366,19 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         child: BistreSpacing.symV(isLiveToolCard ? 2 : 4).pad(
           bistreRow([
             if (_hasPendingApproval) ...[
-              BistreUiIcon.shield.glyph(14, _t.accentWax),
+              bistrePanel(
+                (_hasDestructiveApproval ? _t.statusErr : _t.accentWax)
+                    .withValues(alpha: _t.isDark ? 0.20 : 0.11),
+                radius: BistreRadius.chip,
+                border: _t.reducedEffects
+                    ? (_hasDestructiveApproval ? _t.statusErr : _t.accentWax)
+                    : null,
+                padding: const EdgeInsetsDirectional.all(4),
+                child: BistreUiIcon.shield.glyph(
+                  13,
+                  _hasDestructiveApproval ? _t.statusErr : _t.accentWax,
+                ),
+              ),
               const SizedBox(width: 8),
             ] else ...[
               RepaintBoundary(
@@ -676,6 +709,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
               !rows.any((w) => w is ToolTimelineRow && w.isActiveApproval),
           suppressApprovalHeader:
               all.length == 1 && toolStep.entry.status == 'awaiting_approval',
+          reduceMotionOverride: widget.reduceMotionOverride,
           onToolApproval: widget.onToolApproval,
           onApproveOnce: widget.onApproveOnce,
           onApproveChat: widget.onApproveChat,
