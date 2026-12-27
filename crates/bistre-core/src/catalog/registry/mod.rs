@@ -30,7 +30,7 @@ pub(crate) use table::{CatalogEntry, CatalogScope, ModelExtras, RateTable};
 /// Freshness window for a successful sync.
 pub(crate) const REGISTRY_TTL: Duration = Duration::from_hours(24);
 /// Version of the on-disk price cache; a different version is ignored and rebuilt.
-pub(crate) const PRICE_CACHE_FORMAT: u32 = 10;
+pub(crate) const PRICE_CACHE_FORMAT: u32 = 11;
 /// Cooldown after a sync that yielded no rates.
 pub(crate) const REGISTRY_FAILURE_COOLDOWN: Duration = Duration::from_mins(1);
 /// Maximum wait for one model's rate.
