@@ -93,6 +93,7 @@ pub fn scan_text_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
         return;
     }
     scan_banned_phrasing(rel, text, findings);
+    scan_forbidden_pretty_json(rel, text, findings);
     crate::slop_checks::scan_slop_file(rel, text, findings);
     crate::doc_checks::scan_minimal_markdown(rel, text, findings);
     crate::doc_checks::scan_retired_dart_refs(rel, text, findings);
@@ -153,6 +154,39 @@ fn is_buzzword_scoped_file(rel: &str) -> bool {
         || rel.starts_with("docs/")
         || rel.starts_with(".agents/skills/")
         || rel.starts_with(".github/PULL_REQUEST_TEMPLATE")
+}
+
+fn scan_forbidden_pretty_json(rel: &str, text: &str, findings: &mut Vec<Finding>) {
+    let is_prod_crate_rs = rel.starts_with("crates/")
+        && rel.contains("/src/")
+        && Path::new(rel)
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("rs"))
+        && !rel.contains("/tests/")
+        && !rel.ends_with("_tests.rs");
+    if !is_prod_crate_rs {
+        return;
+    }
+    let to_str_pretty = ["to_string_", "pretty"].concat();
+    let to_vec_pretty = ["to_vec_", "pretty"].concat();
+    for (idx, line) in text.lines().enumerate() {
+        let trimmed = line.trim_start();
+        if trimmed == "#[cfg(test)]" {
+            break;
+        }
+        if trimmed.starts_with("//") {
+            continue;
+        }
+        if line.contains(&to_str_pretty) || line.contains(&to_vec_pretty) {
+            findings.push(Finding::error(
+                rel,
+                idx + 1,
+                "no-pretty-json",
+                "Forbidden `serde_json::to_*_pretty` call in production crate source.",
+                "Use compact `serde_json::to_string`/`to_vec` for internal paths or `bistre_protocol::indent_compact_json` for human-readable exports.",
+            ));
+        }
+    }
 }
 
 fn scan_banned_phrasing(rel: &str, text: &str, findings: &mut Vec<Finding>) {

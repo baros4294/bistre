@@ -6,6 +6,8 @@
 //! - Stores API keys strictly in node-local `SecretVault` (Windows DPAPI / OS vault), never plaintext SQLite.
 //! - Streams real responses over OS-native HTTP/TLS transports across Big 3 + Custom dialects (Spec 02).
 
+#![recursion_limit = "256"]
+
 #[cfg(feature = "desktop-host")]
 use crate::tool_spill::err_ota_integrity;
 pub(crate) mod agent;

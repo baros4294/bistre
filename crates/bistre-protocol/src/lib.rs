@@ -115,6 +115,8 @@ pub mod dialect;
 pub mod failpoints;
 pub mod fast_delta;
 pub use fast_delta::{FastDeltaKind, FastTextDelta, try_parse_fast_text_delta};
+pub mod json_indent;
+pub use json_indent::{indent_compact_json, indent_compact_json_bytes};
 pub mod mime_sniff;
 pub mod ota_handover;
 #[cfg(windows)]

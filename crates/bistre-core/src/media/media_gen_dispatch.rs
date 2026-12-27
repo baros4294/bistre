@@ -116,6 +116,7 @@ fn req_err(detail: impl Into<String>) -> BistreError {
     fail(DiagnosticKey::ProviderRequestFailed, detail)
 }
 
+#[inline(never)]
 pub(super) async fn generate(
     turn: &MediaTurn<'_>,
     route: MediaRoute,
@@ -131,27 +132,59 @@ pub(super) async fn generate(
         ))
     })
     .await?;
-    let refs = match (route, turn.provider.dialect) {
-        (MediaRoute::Speech, _) => generate_speech(turn, request, sent).await?,
-        (MediaRoute::Video, ProviderDialect::GoogleGemini) => {
-            generate_gemini_video(turn, &base, request, private_requests, sent).await?
-        }
-        (MediaRoute::Video, _) => {
+    select_generate_future(
+        turn,
+        route,
+        &base,
+        request,
+        openrouter,
+        private_requests,
+        sent,
+        resumed,
+    )
+    .await
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Passes resolved media routing context into the single boxed branch future."
+)]
+#[inline(never)]
+fn select_generate_future<'a>(
+    turn: &'a MediaTurn<'a>,
+    route: MediaRoute,
+    base: &'a str,
+    request: &'a Request,
+    openrouter: bool,
+    private_requests: bool,
+    sent: &'a AtomicBool,
+    resumed: Option<&'a crate::media_jobs::VideoJob>,
+) -> crate::BoxFuture<'a, BistreResult<Generated>> {
+    match (route, turn.provider.dialect) {
+        (MediaRoute::Speech, _) => Box::pin(async move {
+            let refs = generate_speech(turn, request, sent).await?;
+            Ok((download_all(turn, base, refs).await?, None))
+        }),
+        (MediaRoute::Video, ProviderDialect::GoogleGemini) => Box::pin(async move {
+            let refs = generate_gemini_video(turn, base, request, private_requests, sent).await?;
+            Ok((download_all(turn, base, refs).await?, None))
+        }),
+        (MediaRoute::Video, _) => Box::pin(async move {
             let started = match resumed {
                 Some(j) => (j.api, j.job.clone(), JobState::Pending),
                 None => {
-                    submit_video_job(turn, &base, request, openrouter, private_requests, sent)
+                    submit_video_job(turn, base, request, openrouter, private_requests, sent)
                         .await?
                 }
             };
-            return await_video_job(turn, &base, started).await;
-        }
-        (MediaRoute::Image, _) => {
-            generate_image(turn, &base, request, openrouter, private_requests, sent).await?
-        }
-    };
-    let media = download_all(turn, &base, refs).await?;
-    Ok((media, None))
+            await_video_job(turn, base, started).await
+        }),
+        (MediaRoute::Image, _) => Box::pin(async move {
+            let refs =
+                generate_image(turn, base, request, openrouter, private_requests, sent).await?;
+            Ok((download_all(turn, base, refs).await?, None))
+        }),
+    }
 }
 
 async fn generate_speech(
