@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../layout/bistre_safe_area.dart';
 import '../theme/bistre_theme.dart';
 
 /// Marker widget wrapping [BistreScaffold.body] so anchored popovers can clamp below
@@ -44,23 +45,26 @@ class BistreScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context),
-        pad = MediaQuery.paddingOf(context),
-        insets = MediaQuery.viewInsetsOf(context);
+    final theme = BistreTheme.of(context);
+    final kb = MediaQuery.viewInsetsOf(context).bottom;
+    final kbDominates = kb > MediaQuery.paddingOf(context).bottom;
+    final column = bistreColumn([
+      header,
+      if (showHeaderDivider) const FolioDivider(),
+      BistreScaffoldBody(child: body).exp,
+      footer,
+    ], max: true);
     return ColoredBox(
       color: theme.bgCanvas,
-      child: pad
-          .copyWith(
-            bottom: insets.bottom > pad.bottom ? insets.bottom : pad.bottom,
-          )
-          .pad(
-            bistreColumn([
-              header,
-              if (showHeaderDivider) const FolioDivider(),
-              BistreScaffoldBody(child: body).exp,
-              footer,
-            ], max: true),
-          ),
+      child: BistreSafeArea(
+        bottom: !kbDominates,
+        child: kbDominates
+            ? Padding(
+                padding: EdgeInsetsDirectional.only(bottom: kb),
+                child: column,
+              )
+            : column,
+      ),
     );
   }
 }
