@@ -108,6 +108,7 @@ Widget buildFuzzyHighlightedLabel({
   required String query,
   required bool isSelected,
   bool singleLine = true,
+  TextDirection? textDirection,
 }) {
   final ranges = query.trim().isEmpty
       ? const <({int start, int end})>[]
@@ -119,6 +120,7 @@ Widget buildFuzzyHighlightedLabel({
       color: theme.inkPrimary,
       fontWeight: weight,
       singleLine: singleLine,
+      textDirection: textDirection,
     );
   }
   final base = resolveInkTextStyle(
@@ -155,6 +157,7 @@ Widget buildFuzzyHighlightedLabel({
     TextSpan(style: base, children: spans),
     maxLines: singleLine ? 1 : null,
     overflow: singleLine ? TextOverflow.ellipsis : null,
+    textDirection: textDirection,
   );
 }
 

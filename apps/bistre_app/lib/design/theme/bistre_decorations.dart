@@ -88,6 +88,26 @@ List<BoxShadow> folioFloatingShadows(
   ];
 }
 
+/// Tightened architectural elevation shadow for Command Palette, Shortcuts Overlay,
+/// and Composer trigger popovers (`blurRadius <= 16.0`, empty in `reducedEffects`).
+List<BoxShadow> paletteElevatedShadows(BistreThemeData theme) {
+  if (theme.reducedEffects) return const <BoxShadow>[];
+  final tint = theme.isDark ? theme.scrim : theme.inkPrimary;
+  return <BoxShadow>[
+    BoxShadow(
+      color: tint.withValues(alpha: theme.isDark ? 0.34 : 0.05),
+      blurRadius: 4,
+      offset: const Offset(0, 1),
+    ),
+    BoxShadow(
+      color: tint.withValues(alpha: theme.isDark ? 0.46 : 0.09),
+      blurRadius: 16,
+      spreadRadius: theme.isDark ? -4 : -3,
+      offset: Offset(0, theme.isDark ? 8 : 6),
+    ),
+  ];
+}
+
 /// Subtle warm micro-elevation for selected sidebar cards, floating pills, and emblem medallions.
 /// Returns empty in `reducedEffects` / High Contrast mode (zero shadows).
 List<BoxShadow> folioCardShadows(BistreThemeData theme) {
