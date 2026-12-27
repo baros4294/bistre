@@ -61,7 +61,7 @@ class FolioTopBanner extends StatelessWidget {
     final stripFill = theme.reducedEffects
         ? theme.bgElevated
         : BistreHsv.blendOver(
-            accent.withValues(alpha: theme.isDark ? 0.08 : 0.042),
+            accent.withValues(alpha: theme.isDark ? 0.06 : 0.042),
             theme.bgCanvas,
           );
     final stripBorder = theme.reducedEffects
@@ -127,7 +127,12 @@ class FolioTopBanner extends StatelessWidget {
                             ),
                           ),
                           bistreColumn([
-                            BistreSpacing.steb(12, 3, 6, 3).pad(
+                            BistreSpacing.steb(
+                              12,
+                              isCompact ? 2 : 3,
+                              6,
+                              isCompact ? 2 : 3,
+                            ).pad(
                               bistreRow([
                                 if (livePulse) ...[
                                   StreamingPulseDot(

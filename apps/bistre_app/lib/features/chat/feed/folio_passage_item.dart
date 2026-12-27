@@ -525,7 +525,11 @@ class _PassageItemState extends State<PassageItem>
       'input': usage.inputTokens,
       'output': usage.outputTokens,
       'cost': usage.costMicros > 0
-          ? formatMicrosUsd(usage.costMicros, showSubCent: true)
+          ? formatMicrosUsd(
+              usage.costMicros,
+              showSubCent: true,
+              isolateLtr: l10n.textDirection == TextDirection.rtl,
+            )
           : '',
     };
     final hasCost = usage.costMicros > 0;
@@ -741,12 +745,13 @@ class _PassageItemState extends State<PassageItem>
         if (!isAssistant && widget.onEditResend != null && !editing)
           ?btn(BistreUiIcon.edit, L10nKey.chatActionEdit, _startEdit, size: 14),
         if (widget.onCopy != null)
-          ?btn(
-            copiedFeedback ? BistreUiIcon.check : BistreUiIcon.copy,
-            copiedFeedback ? L10nKey.chatActionCopied : L10nKey.chatActionCopy,
-            _copyMessage,
+          BistreCopyIconButton(
             size: 14,
-            color: copiedFeedback ? theme.accentBrass : null,
+            dimension: 28,
+            copiedColor: theme.statusOk,
+            semanticsLabel: l10n.t(L10nKey.chatActionCopy),
+            copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+            onCopy: _copyMessage,
           ),
         if (widget.onSpeak case final onSpeak?)
           buildPassageSpeakButton(

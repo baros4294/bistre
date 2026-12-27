@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_interactive.dart';
@@ -13,6 +14,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../markdown/markdown_code_card.dart' show CopiedFeedbackMixin;
 import 'voice_acoustic_waveform.dart';
 
 /// Sculpted editorial acoustic dock for OS dictation and Live Voice sessions.
@@ -324,6 +326,17 @@ class FloatingVoicePill extends StatelessWidget {
         ),
         const SizedBox(width: 2),
       ],
+      if (!hasError)
+        ValueListenableBuilder<int>(
+          valueListenable: vc.liveVoiceTranscriptNotifier,
+          builder: (_, _, _) => vc.liveVoiceTranscript.trim().isEmpty
+              ? const SizedBox.shrink()
+              : _VoiceTranscriptCopyAction(
+                  transcript: vc.liveVoiceTranscript,
+                  surfaceFill: surfaceFill,
+                  mutedInk: actionTextInk,
+                ),
+        ),
       _pillIconBtn(
         theme,
         BistreUiIcon.stop,
@@ -414,6 +427,65 @@ Widget _pillTextAction(
     ),
   ),
 );
+
+/// Tactile borderless copy control for the live voice transcript inside
+/// [FloatingVoicePill] with check-icon flash and live-region announcement.
+class _VoiceTranscriptCopyAction extends StatefulWidget {
+  const _VoiceTranscriptCopyAction({
+    required this.transcript,
+    required this.surfaceFill,
+    required this.mutedInk,
+  });
+
+  final String transcript;
+  final Color surfaceFill, mutedInk;
+
+  @override
+  State<_VoiceTranscriptCopyAction> createState() =>
+      _VoiceTranscriptCopyActionState();
+}
+
+class _VoiceTranscriptCopyActionState extends State<_VoiceTranscriptCopyAction>
+    with CopiedFeedbackMixin<_VoiceTranscriptCopyAction> {
+  String _announcement = '';
+
+  void _copy(BistreLocalizationController l10n) {
+    final text = widget.transcript.trim();
+    if (text.isEmpty) return;
+    unawaited(Clipboard.setData(ClipboardData(text: text)));
+    flashCopied('live_voice');
+    setState(() => _announcement = l10n.t(L10nKey.audioTranscriptCopied));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final copiedInk = BistreAccentOption.readableInk(theme.statusOk, <Color>[
+      widget.surfaceFill,
+    ], theme.inkPrimary);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        BistreLiveStatus.announcer(announcement: _announcement),
+        BistreIconButton(
+          key: const Key('voice_pill_copy_transcript'),
+          icon: copiedFeedback ? BistreUiIcon.check : BistreUiIcon.copy,
+          size: 14,
+          dimension: 32,
+          color: copiedFeedback ? copiedInk : widget.mutedInk,
+          semanticsLabel: l10n.t(
+            copiedFeedback
+                ? L10nKey.audioTranscriptCopied
+                : L10nKey.audioTranscriptCopy,
+          ),
+          onPressed: () => _copy(l10n),
+        ),
+        const SizedBox(width: 2),
+      ],
+    );
+  }
+}
 
 /// Compact circular icon-only down-arrow pill (`Jump to latest`) with vsync spring enter
 /// and exit so it never obscures the feed or overlaps the floating voice pill.

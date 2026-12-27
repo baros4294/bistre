@@ -9,7 +9,7 @@ import 'package:flutter/widgets.dart';
 /// controls, composers, bottom sheets, drawers, or pointer/touch targets.
 enum DemoCaptionPlacement {
   /// Top-right of the desktop header bar, clear of the 272 px sidebar, long
-  /// thread titles on the left, Studio pane, and top-right header icons.
+  /// thread titles on the left, and top-right header icons.
   desktopTopRight,
 
   /// Top safe band on mobile directly below the 56 px header bar.

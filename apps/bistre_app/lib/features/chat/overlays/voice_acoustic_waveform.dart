@@ -408,13 +408,16 @@ class _VoiceElapsedReadoutState extends State<VoiceElapsedReadout> {
   Widget build(BuildContext context) {
     final displayed = widget.debugElapsedSeconds ?? _seconds;
     return ExcludeSemantics(
-      child: InkText.caption(
-        VoiceElapsedReadout.formatDuration(displayed),
-        key: const Key('voice_elapsed_timer'),
-        color: widget.color,
-        fontWeight: FontWeight.w500,
-        singleLine: true,
-        tabularFigures: true,
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: InkText.caption(
+          VoiceElapsedReadout.formatDuration(displayed),
+          key: const Key('voice_elapsed_timer'),
+          color: widget.color,
+          fontWeight: FontWeight.w500,
+          singleLine: true,
+          tabularFigures: true,
+        ),
       ),
     );
   }
