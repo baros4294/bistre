@@ -104,6 +104,7 @@ jobs:
             local pr_json="$1"
             local pr_num state draft base_ref head_ref head_sha head_repo author
             local eligible is_dependabot ci_ok rc
+            local detail_json mergeable mergeable_state poll_attempt poll_delay
 
             pr_num="$(jq -r '.number' <<< "$pr_json")"
             state="$(jq -r '.state' <<< "$pr_json")"
@@ -181,6 +182,48 @@ jobs:
             fi
             if [ "${ci_ok:-0}" -lt 1 ]; then
               echo "PR #${pr_num} (${head_sha}) does not have a passing ci-gate check run; skipping."
+              return 0
+            fi
+
+            # Inspect PR mergeability before attempting Dependabot approval or squash-merge.
+            detail_json="$pr_json"
+            mergeable="$(jq -r 'if .mergeable == null then "" else (.mergeable | tostring) end' <<< "$detail_json")"
+            mergeable_state="$(jq -r '.mergeable_state // ""' <<< "$detail_json")"
+            if [ -z "$mergeable_state" ]; then
+              rc=0
+              detail_json="$(gh_retry api "repos/${REPO}/pulls/${pr_num}")" || rc=$?
+              if [ "$rc" -ne 0 ]; then
+                echo "ERROR: failed to query mergeability for PR #${pr_num} (${head_sha}) (exit ${rc})." >&2
+                failed_pr_sha["$pr_num"]="$head_sha"
+                failed_prs+=("#${pr_num}")
+                failed_count=$((failed_count + 1))
+                return 0
+              fi
+              mergeable="$(jq -r 'if .mergeable == null then "" else (.mergeable | tostring) end' <<< "$detail_json")"
+              mergeable_state="$(jq -r '.mergeable_state // ""' <<< "$detail_json")"
+            fi
+
+            poll_delay="${AUTOMERGE_RETRY_DELAY_SECONDS:-5}"
+            poll_attempt=1
+            while [ "$mergeable_state" = "unknown" ] && [ "$poll_attempt" -le 3 ]; do
+              echo "PR #${pr_num} (${head_ref} @ ${head_sha}) mergeability is unknown (poll ${poll_attempt}/3); waiting ${poll_delay}s..." >&2
+              sleep "$poll_delay"
+              rc=0
+              detail_json="$(gh_retry api "repos/${REPO}/pulls/${pr_num}")" || rc=$?
+              if [ "$rc" -ne 0 ]; then
+                echo "ERROR: failed to query mergeability for PR #${pr_num} (${head_sha}) (exit ${rc})." >&2
+                failed_pr_sha["$pr_num"]="$head_sha"
+                failed_prs+=("#${pr_num}")
+                failed_count=$((failed_count + 1))
+                return 0
+              fi
+              mergeable="$(jq -r 'if .mergeable == null then "" else (.mergeable | tostring) end' <<< "$detail_json")"
+              mergeable_state="$(jq -r '.mergeable_state // ""' <<< "$detail_json")"
+              poll_attempt=$((poll_attempt + 1))
+            done
+
+            if [ "$mergeable_state" = "dirty" ] || [ "$mergeable" = "false" ]; then
+              echo "PR #${pr_num} (${head_ref} @ ${head_sha}) has merge conflicts (mergeable_state=${mergeable_state:-unknown}); skipping until rebased."
               return 0
             fi
 

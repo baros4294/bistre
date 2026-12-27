@@ -191,15 +191,7 @@ class BistreModalDialog extends StatelessWidget {
                     subtitle: subtitle,
                     leading: icon == null
                         ? null
-                        : bistrePanel(
-                            theme.bgSurface,
-                            radius: BistreRadius.chip,
-                            border: theme.reducedEffects
-                                ? theme.borderControl
-                                : theme.borderHairline,
-                            padding: const EdgeInsetsDirectional.all(6),
-                            child: BistreIcon.accent(icon!, size: 14),
-                          ),
+                        : BistreIcon.accent(icon!, size: 16),
                     badge: headerTrailing,
                     badgeGap: BistreSpacing.s8,
                     trailing: bistreCloseButton(
