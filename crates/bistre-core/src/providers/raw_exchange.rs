@@ -3,6 +3,7 @@
 //! what came back. Keys are never in it: they travel in headers, which are not kept, and a
 //! query key is added to the URL only when the request is sent.
 
+use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::sync::{LazyLock, Mutex};
 
@@ -13,6 +14,9 @@ use serde::{Deserialize, Serialize};
 pub(crate) const MAX_RAW_EXCHANGES: usize = 16;
 /// Bytes kept of each request body and each response, in UTF-8.
 pub(crate) const MAX_RAW_BYTES: usize = 256 * 1024;
+/// Extra UTF-8 scan margin past [`MAX_RAW_BYTES`] so share codes spanning the cut boundary
+/// are still completely scrubbed before final clipping.
+const SHARE_CODE_SCRUB_MARGIN: usize = 4 * 1024;
 
 /// One request as it was built and the bytes its response streamed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,16 +87,44 @@ fn scrub_url_for_log(raw: &str) -> String {
     scrub_share_codes(parsed.as_str())
 }
 
-impl RawLog {
-    fn record_request(&self, request_id: &str, url: &str, body: &serde_json::Value) {
-        let mut request_body = match serde_json::to_string_pretty(body) {
-            Ok(text) => scrub_share_codes(&text),
-            Err(err) => {
-                tracing::warn!(%err, "raw request not kept");
-                return;
+/// Extracts a valid UTF-8 prefix of at most `limit` bytes without scanning past `limit`.
+/// Returns `(prefix, was_clipped)` where `was_clipped` is `true` when tail bytes were dropped.
+fn bounded_utf8_prefix(bytes: &[u8], limit: usize) -> (Cow<'_, str>, bool) {
+    let (slice, clipped) = match bytes.get(..limit) {
+        Some(prefix) if bytes.len() > limit => (prefix, true),
+        _ => (bytes, false),
+    };
+    match std::str::from_utf8(slice) {
+        Ok(text) => (Cow::Borrowed(text), clipped),
+        Err(err) if err.error_len().is_none() => {
+            let valid = slice.get(..err.valid_up_to()).unwrap_or(&[]);
+            match std::str::from_utf8(valid) {
+                Ok(text) => (Cow::Borrowed(text), true),
+                Err(_) => (String::from_utf8_lossy(slice), clipped),
             }
-        };
-        let truncated = clip(&mut request_body, MAX_RAW_BYTES);
+        }
+        Err(_) => (String::from_utf8_lossy(slice), clipped),
+    }
+}
+
+/// Lazily pretty-prints valid JSON when Raw Exchange is opened in the UI, falling back
+/// cleanly to the stored raw text when truncated mid-JSON.
+fn pretty_print_if_valid_json(raw: &str) -> String {
+    match serde_json::from_str::<serde_json::Value>(raw) {
+        Ok(val) => match serde_json::to_string_pretty(&val) {
+            Ok(pretty) => pretty,
+            Err(_) => raw.to_owned(),
+        },
+        Err(_) => raw.to_owned(),
+    }
+}
+
+impl RawLog {
+    fn record_raw_bytes(&self, request_id: &str, url: &str, bytes: &[u8]) {
+        let scan_limit = MAX_RAW_BYTES.saturating_add(SHARE_CODE_SCRUB_MARGIN);
+        let (prefix, prefix_clipped) = bounded_utf8_prefix(bytes, scan_limit);
+        let mut request_body = scrub_share_codes(prefix.as_ref());
+        let truncated = prefix_clipped | clip(&mut request_body, MAX_RAW_BYTES);
         let mut log = lock_or_recover(&self.0, "raw_exchanges");
         log.retain(|e| e.request_id != request_id);
         if log.len() >= MAX_RAW_EXCHANGES {
@@ -105,6 +137,15 @@ impl RawLog {
             response: String::new(),
             truncated,
         });
+    }
+
+    fn record_request(&self, request_id: &str, url: &str, body: &serde_json::Value) {
+        match serde_json::to_vec(body) {
+            Ok(bytes) => self.record_raw_bytes(request_id, url, &bytes),
+            Err(err) => {
+                tracing::warn!(%err, "raw request not kept");
+            }
+        }
     }
 
     fn append_response(&self, request_id: &str, bytes: &[u8]) {
@@ -121,11 +162,13 @@ impl RawLog {
     }
 
     fn get(&self, request_id: &str) -> Option<RawExchange> {
-        lock_or_recover(&self.0, "raw_exchanges")
+        let mut entry = lock_or_recover(&self.0, "raw_exchanges")
             .iter()
             .rev()
             .find(|e| e.request_id == request_id)
-            .cloned()
+            .cloned()?;
+        entry.request_body = pretty_print_if_valid_json(&entry.request_body);
+        Some(entry)
     }
 
     fn clear(&self) {
@@ -158,8 +201,12 @@ pub(crate) fn record_wire_body_if_allowed(
     if private_requests {
         return;
     }
-    let val = body.to_value();
-    LOG.record_request(request_id, url, &val);
+    match body.as_json_bytes() {
+        Ok(bytes) => LOG.record_raw_bytes(request_id, url, &bytes),
+        Err(err) => {
+            tracing::warn!(%err, "raw request not kept");
+        }
+    }
 }
 
 /// Adds streamed response bytes to `request_id`'s record, up to [`MAX_RAW_BYTES`].
@@ -185,6 +232,7 @@ pub fn get(request_id: &str) -> Option<RawExchange> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::privacy_policy::WireBody;
 
     /// Records are bounded in count and size, cut on a character boundary, and a retry
     /// replaces its earlier record.
@@ -210,6 +258,84 @@ mod tests {
             lock_or_recover(&log.0, "raw_exchanges").len(),
             MAX_RAW_EXCHANGES
         );
+        Ok(())
+    }
+
+    #[test]
+    fn lazy_pretty_prints_valid_json_and_falls_back_when_truncated() -> Result<(), &'static str> {
+        let log = RawLog::default();
+        let compact = br#"{"model":"test-chat-model","messages":[{"role":"user","content":"hi"}]}"#;
+        log.record_raw_bytes("req_compact", "https://api.example.invalid/v1", compact);
+
+        // Stored raw bytes remain compact until get() is called.
+        let stored_len = lock_or_recover(&log.0, "raw_exchanges")
+            .iter()
+            .find(|e| e.request_id == "req_compact")
+            .map(|e| e.request_body.len())
+            .ok_or("stored entry")?;
+        assert_eq!(stored_len, compact.len());
+
+        // get() lazily pretty-prints valid JSON.
+        let pretty = log.get("req_compact").ok_or("pretty entry")?;
+        assert!(!pretty.truncated);
+        assert!(pretty.request_body.contains('\n'));
+        assert!(
+            pretty
+                .request_body
+                .contains("\"model\": \"test-chat-model\"")
+        );
+
+        // Oversized WireBody::JsonBytes is clipped mid-JSON and falls back cleanly on get().
+        let oversized = format!(r#"{{"blob":"{}"}}"#, "x".repeat(MAX_RAW_BYTES + 16_384));
+        log.record_raw_bytes(
+            "req_large",
+            "https://api.example.invalid/v1",
+            oversized.as_bytes(),
+        );
+        let clipped = log.get("req_large").ok_or("clipped entry")?;
+        assert!(clipped.truncated);
+        assert!(clipped.request_body.len() <= MAX_RAW_BYTES);
+        assert!(clipped.request_body.starts_with(r#"{"blob":""#));
+        Ok(())
+    }
+
+    #[test]
+    fn wire_body_fails_closed_and_scrubs_share_codes_across_boundary() -> Result<(), &'static str> {
+        let share_token = [
+            "ai-provider:v1:",
+            "eyJuYW1lIjoiVGVzdCIsImFwaUtleSI6InNlY3JldCJ9",
+        ]
+        .concat();
+
+        // Fail-closed under private_requests = true.
+        let private_body =
+            WireBody::JsonBytes(format!(r#"{{"note":"{share_token}"}}"#).into_bytes());
+        record_wire_body_if_allowed(
+            "req_wire_priv_1",
+            "https://api.example.invalid/v1",
+            &private_body,
+            true,
+        );
+        assert_eq!(get("req_wire_priv_1"), None);
+
+        // Share code spanning the MAX_RAW_BYTES boundary is still scrubbed before final clip.
+        let log = RawLog::default();
+        let prefix_pad = "a".repeat(MAX_RAW_BYTES - 24);
+        let payload = format!(
+            r#"{{"p":"{prefix_pad}{share_token}","tail":"{}"}}"#,
+            "z".repeat(8192)
+        );
+        log.record_raw_bytes(
+            "req_boundary_scrub",
+            "https://api.example.invalid/v1",
+            payload.as_bytes(),
+        );
+        let kept = log.get("req_boundary_scrub").ok_or("boundary entry")?;
+        assert!(kept.truncated);
+        assert!(kept.request_body.len() <= MAX_RAW_BYTES);
+        assert!(!kept.request_body.contains("eyJuYW1l"));
+        assert!(!kept.request_body.contains("ai-provider:v1:"));
+        assert!(kept.request_body.contains("[REDACTED]"));
         Ok(())
     }
 }
