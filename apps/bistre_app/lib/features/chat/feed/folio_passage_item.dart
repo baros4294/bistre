@@ -367,38 +367,83 @@ class _PassageItemState extends State<PassageItem>
         : readBody;
 
     final headerActions = phone ? const SizedBox.shrink() : actionBar;
+    final hasCustomUserHeader =
+        !isAssistant &&
+        ((widget.prefs.showUserName && widget.userName.isNotEmpty) ||
+            (widget.prefs.showUserAvatar && widget.userAvatarPath.isNotEmpty) ||
+            (widget.prefs.showUserTimestamp && widget.node.createdAtMs > 0));
     final speakerHeader = _buildSpeakerHeader(
       theme,
-      speaker,
+      isAssistant
+          ? speaker
+          : (widget.prefs.showUserName ? widget.userName : ''),
       isAssistant,
       usage,
       headerActions,
     );
     final Widget inner;
     if (!isAssistant) {
-      inner = BistreSpacing.only(t: 12, b: 14).pad(
-        bistrePanel(
-          theme.bgSurface.withValues(alpha: theme.isDark ? 0.78 : 0.88),
-          radius: phone ? BorderRadius.circular(14) : BistreRadius.sheet,
-          border: theme.reducedEffects
-              ? theme.borderControl
-              : theme.borderHairline,
-          padding: phone
-              ? BistreSpacing.steb(14, 11, 14, 13)
-              : BistreSpacing.steb(18, 13, 18, 15),
-          child: bistreColumn(
-            [
-              speakerHeader,
-              contentBody,
-              if (phone) _phoneBar(actionBar, pad: EdgeInsetsDirectional.zero),
-            ],
-            spacing: 8,
-            start: true,
-          ),
+      final bubbleFill = theme.reducedEffects
+          ? theme.bgSurface
+          : BistreHsv.blendOver(
+              theme.accentWax.withValues(alpha: theme.isDark ? 0.14 : 0.085),
+              theme.bgSurface,
+            );
+      final bubbleRadius = phone
+          ? const BorderRadiusDirectional.only(
+              topStart: Radius.circular(18),
+              topEnd: Radius.circular(18),
+              bottomStart: Radius.circular(18),
+              bottomEnd: Radius.circular(6),
+            )
+          : const BorderRadiusDirectional.only(
+              topStart: Radius.circular(20),
+              topEnd: Radius.circular(20),
+              bottomStart: Radius.circular(20),
+              bottomEnd: Radius.circular(6),
+            );
+      final userBubble = bistrePanel(
+        bubbleFill,
+        radius: bubbleRadius,
+        border: theme.reducedEffects
+            ? theme.borderControl
+            : theme.borderHairline,
+        boxShadow: folioCardShadows(theme),
+        padding: phone
+            ? BistreSpacing.steb(14, 11, 14, 11)
+            : BistreSpacing.steb(18, 13, 18, 13),
+        child: bistreColumn(
+          [
+            if (hasCustomUserHeader) speakerHeader,
+            contentBody,
+            if (phone) _phoneBar(actionBar, pad: EdgeInsetsDirectional.zero),
+          ],
+          spacing: 6,
+          start: true,
         ),
       );
+      inner = BistreSpacing.only(t: 14, b: 12).pad(
+        bistreColumn([
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: phone ? double.infinity : 560,
+              ),
+              child: userBubble,
+            ),
+          ),
+          if (!phone && !hasCustomUserHeader)
+            BistreSpacing.only(t: 4).pad(
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: actionBar,
+              ),
+            ),
+        ]),
+      );
     } else {
-      inner = BistreSpacing.only(t: 14, b: 18).pad(
+      inner = BistreSpacing.only(t: 16, b: 22).pad(
         bistreColumn([
           speakerHeader,
           const SizedBox(height: 12),
@@ -587,17 +632,25 @@ class _PassageItemState extends State<PassageItem>
       [
         if (showLeadingIcon)
           if (isAssistant)
-            LabIcon(
-              iconSlug: usage?.iconSlug.isNotEmpty == true
-                  ? usage!.iconSlug
-                  : widget.activeProvider?.iconSlug,
-              customIconPath: widget.activeProvider?.customIconPath,
-              dialect: widget.activeProvider?.dialect,
-              providerName: usage?.providerName.isNotEmpty == true
-                  ? usage!.providerName
-                  : widget.activeProvider?.name,
-              modelId: usage?.modelId,
-              size: 15,
+            bistrePanel(
+              theme.bgSurface,
+              radius: const BorderRadius.all(Radius.circular(8)),
+              border: theme.reducedEffects
+                  ? theme.borderControl
+                  : theme.borderHairline,
+              padding: const EdgeInsetsDirectional.all(5),
+              child: LabIcon(
+                iconSlug: usage?.iconSlug.isNotEmpty == true
+                    ? usage!.iconSlug
+                    : widget.activeProvider?.iconSlug,
+                customIconPath: widget.activeProvider?.customIconPath,
+                dialect: widget.activeProvider?.dialect,
+                providerName: usage?.providerName.isNotEmpty == true
+                    ? usage!.providerName
+                    : widget.activeProvider?.name,
+                modelId: usage?.modelId,
+                size: 14,
+              ),
             )
           else if (widget.prefs.showUserAvatar &&
               widget.userAvatarPath.isNotEmpty)

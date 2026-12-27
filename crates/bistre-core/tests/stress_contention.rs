@@ -182,7 +182,11 @@ async fn run_concurrent_wal_rw(engine: Arc<InProcessEngine>) -> Result<(), Strin
         .boot_snapshot(300)
         .await
         .map_err(|e| format!("boot: {e}"))?;
-    if boot.active_nodes.is_empty() {
+    if boot
+        .active_render_projection
+        .as_ref()
+        .is_none_or(|p| p.rows.is_empty())
+    {
         return Err("empty boot_snapshot".to_owned());
     }
     let hits = engine

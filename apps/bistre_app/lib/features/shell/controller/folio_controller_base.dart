@@ -72,28 +72,33 @@ abstract class FolioControllerBase extends ChangeNotifier {
   late final ShellStoreBindings stores;
   final ShellStateAdapter shellState = ShellStateAdapter();
 
-  Object? _catSig, _thrSig, _setSig, _runSig;
   String? _filterSig;
+
+  bool get isNativeShellHydrated =>
+      shellState.isNativeAttached && gateway is FrbBistreEngineGateway;
 
   void _onSidebarFilterChanged() {
     if (session.disposed) return;
     shellState.setSidebarFilter(_filterSig = prefs.sidebarFilterQuery.value);
   }
 
-  /// Pushes changed domain inputs into the authoritative Rust `ShellReducer`.
+  /// Syncs UI-local intents into Rust `ShellReducer` and refreshes any
+  /// Rust-hydrated snapshot slices.
   void syncShellState(int mask) {
     if (session.disposed) return;
-    if ((mask & (StoreMask.catalog | StoreMask.composerCatalog)) != 0) {
-      _syncCatalogToRust();
-    }
-    if ((mask & (StoreMask.thread | StoreMask.contextUsage)) != 0) {
-      _syncThreadsToRust();
-    }
-    if ((mask & (StoreMask.prefs | StoreMask.appearance)) != 0) {
-      _syncSettingsToRust();
+    if (isNativeShellHydrated &&
+        (mask &
+                (StoreMask.catalog |
+                    StoreMask.composerCatalog |
+                    StoreMask.thread |
+                    StoreMask.contextUsage |
+                    StoreMask.prefs |
+                    StoreMask.appearance |
+                    StoreMask.run)) !=
+            0) {
+      shellState.refresh();
     }
     if ((mask & StoreMask.run) != 0) {
-      _syncRunsToRust();
       shellState.setBootState(
         session.bootState,
         safeMode: session.safeMode,
@@ -119,81 +124,12 @@ abstract class FolioControllerBase extends ChangeNotifier {
     }
   }
 
-  /// Ensures Rust `ShellReducer` reflects any direct store mutations before reading a projection.
+  /// Ensures UI-local sidebar filter and Rust-hydrated state are current.
   void ensureShellStateSynced() {
     if (session.disposed) return;
-    if (_catSig != _curCatSig()) _syncCatalogToRust();
-    if (_thrSig != _curThrSig()) _syncThreadsToRust();
-    if (_setSig != _curSetSig()) _syncSettingsToRust();
-    if (_runSig != _curRunSig()) _syncRunsToRust();
+    if (isNativeShellHydrated) shellState.refresh();
     final q = prefs.sidebarFilterQuery.value;
     if (_filterSig != q) shellState.setSidebarFilter(_filterSig = q);
-  }
-
-  Object _curCatSig() => (
-    identityHashCode(catalog.providers),
-    catalog.providers.length,
-    identityHashCode(catalog.assistants),
-    catalog.assistants.length,
-    identityHashCode(catalog.defaultModels),
-    catalog.activeAssistantId,
-  );
-
-  Object _curThrSig() => (
-    identityHashCode(threadStore.threads),
-    threadStore.threads.length,
-    identityHashCode(threadStore.activeThread),
-    identityHashCode(threadStore.renderProjection),
-    threadStore.renderProjection.rows.length,
-    threadStore.partialThreadSpendMicros,
-    threadStore.pinnedNodeIds.length,
-  );
-
-  Object _curSetSig() => (identityHashCode(prefs.settings), prefs.systemIsDark);
-
-  Object _curRunSig() =>
-      (identityHashCode(session.agentRuns), session.agentRuns.length);
-
-  void _syncCatalogToRust() {
-    _catSig = _curCatSig();
-    shellState.syncCatalog(
-      providers: catalog.providers,
-      assistants: catalog.assistants,
-      defaultModels: catalog.defaultModels,
-      fallbackAssistantId: catalog.activeAssistantId,
-    );
-  }
-
-  void _syncThreadsToRust() {
-    _thrSig = _curThrSig();
-    shellState.syncThreads(
-      threads: threadStore.threads,
-      activeThreadId: threadStore.activeThread?.id,
-      pinnedNodes: threadStore.pinnedNodes,
-      partialThreadSpendMicros: threadStore.partialThreadSpendMicros,
-      loadedNodesSpendMicros: threadStore.computeLoadedNodesSpendMicros(),
-    );
-  }
-
-  void _syncSettingsToRust() {
-    _setSig = _curSetSig();
-    shellState.syncSettings(
-      settings: prefs.settings,
-      systemIsDark: prefs.systemIsDark,
-    );
-  }
-
-  void _syncRunsToRust() {
-    _runSig = _curRunSig();
-    shellState.syncRuns(
-      runs: session.agentRuns,
-      pendingStartThreadIds: session.pendingStartThreadIds(now()),
-      unreadDoneThreadIds: session.unreadDone,
-      pendingSteeringCount: session
-          .pendingSteeringFor(threadStore.activeThread?.id)
-          .length,
-      eventStreamDisconnected: session.eventStreamDisconnected,
-    );
   }
 
   DateTime now() => clock();
@@ -216,8 +152,11 @@ abstract class FolioControllerBase extends ChangeNotifier {
   String? get pinnedContextNodeId => threadStore.pinnedContextNodeId;
   List<EngineCheckpoint> get checkpoints => threadStore.checkpoints;
   String get activeThreadMode {
-    ensureShellStateSynced();
-    return shellState.current.activeThreadMode;
+    if (isNativeShellHydrated) {
+      ensureShellStateSynced();
+      return shellState.current.activeThreadMode;
+    }
+    return threadStore.activeThread?.mode ?? 'act';
   }
 
   ToastNotifier get toast => prefs.toast;
@@ -378,7 +317,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
     prefs.sidebarOpen = prefs.sidebarOpenNotifier.value = next.sidebarOpen;
     prefs.disabledThinkingLevels = next.disabledThinkingLevels.toSet();
     prefs.profileAvatarPath = next.userAvatarPath;
-    _syncSettingsToRust();
+    if (isNativeShellHydrated) shellState.refresh();
   }
 
   EngineSettings get settings => prefs.settings;
@@ -405,13 +344,60 @@ abstract class FolioControllerBase extends ChangeNotifier {
   EngineThread? get activeThread => threadStore.activeThread;
   List<EngineNode> get nodes => threadStore.visibleBranchNodes;
   String get activeAssistantId {
-    ensureShellStateSynced();
-    return shellState.current.activeAssistantId;
+    if (isNativeShellHydrated) {
+      ensureShellStateSynced();
+      return shellState.current.activeAssistantId;
+    }
+    final tid = threadStore.activeThread?.assistantId;
+    if (tid != null && tid.isNotEmpty) return tid;
+    return catalog.activeAssistantId;
   }
 
   EngineAssistant? get activeAssistant =>
       catalog.assistants.where((a) => a.id == activeAssistantId).firstOrNull ??
       catalog.assistants.firstOrNull;
+
+  @protected
+  ShellStateSnapshot syncedShellSnapshot() {
+    ensureShellStateSynced();
+    return shellState.current;
+  }
+
+  @protected
+  EngineProvider? resolveActiveProvider() {
+    if (isNativeShellHydrated) {
+      ensureShellStateSynced();
+      final pid = shellState.current.activeProviderId;
+      if (pid == null) return null;
+      return catalog.providers.where((p) => p.id == pid).firstOrNull;
+    }
+    for (final id in <String?>[
+      threadStore.activeThread?.providerIdOverride,
+      activeAssistant?.defaultProviderId,
+      catalog.defaultModels.globalProviderId,
+      prefs.settings.activeProviderId,
+    ]) {
+      if (id == null || id.isEmpty) continue;
+      final match = catalog.providers.where((p) => p.id == id).firstOrNull;
+      if (match != null) return match;
+    }
+    return catalog.providers.where((p) => p.isReady).firstOrNull ??
+        catalog.providers.firstOrNull;
+  }
+
+  @protected
+  String resolveStubActiveModelId() {
+    for (final id in <String?>[
+      threadStore.activeThread?.modelIdOverride,
+      activeAssistant?.defaultModelId,
+      catalog.defaultModels.globalModelId,
+      prefs.settings.activeModelId,
+      activeProvider?.defaultModel,
+    ]) {
+      if (id != null && id.isNotEmpty) return id;
+    }
+    return '';
+  }
 
   bool get isStreaming =>
       activeThread != null && isThreadStreaming(activeThread!.id);

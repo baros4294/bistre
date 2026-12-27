@@ -17,15 +17,8 @@ import '../feed/content_direction.dart';
 import 'composer_phone_controls.dart';
 import 'composer_popover_anchor.dart';
 
-L10nKey trustPresetDescriptionKey(String preset) => switch (preset) {
-  'off' => L10nKey.settingsTrustDescOff,
-  'strict' => L10nKey.settingsTrustDescStrict,
-  'unchained_sandbox' => L10nKey.settingsTrustDescSandbox,
-  _ => L10nKey.settingsTrustDescGuided,
-};
-
-/// Composer `Tools` chip opening an above-anchor popover for execution controls
-/// (mode, tool access, and web search).
+/// Iconic composer Tools / Agent Mode control opening an above-anchor popover for
+/// execution controls (mode, tool access, and web search).
 class ComposerToolsControl extends StatefulWidget {
   const ComposerToolsControl({
     super.key,
@@ -51,9 +44,13 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
         ctrl = widget.controller,
         toolsOff =
             ctrl.assistantCatalogController.effectiveTrustPreset == 'off',
-        label = l10n.t(L10nKey.chatToolsButton);
+        isPlan = ctrl.activeThreadMode == 'plan',
+        baseLabel = l10n.t(L10nKey.chatToolsButton),
+        semanticsLabel = isPlan
+            ? '$baseLabel (${l10n.t(L10nKey.modePlan)})'
+            : baseLabel;
     final active =
-        ctrl.activeThreadMode == 'plan' ||
+        isPlan ||
         (!toolsOff &&
             ctrl
                 .assistantCatalogController
@@ -66,17 +63,26 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
       link: _link,
       overlayBuilder: _buildPopover,
       builder: (_, isOpen) => ComposerGhostChip(
-        label: widget.compact ? '' : label,
-        semanticsLabel: label,
-        active: active,
+        label: '',
+        semanticsLabel: semanticsLabel,
+        active: active || isOpen,
         expanded: isOpen,
         leading: bistreRow([
+          if (isPlan)
+            Container(
+              width: 3,
+              height: 12,
+              decoration: BoxDecoration(
+                color: theme.accentBrass,
+                borderRadius: BistreRadius.full,
+              ),
+            ),
           BistreUiIcon.terminal.glyph(
-            14,
-            active ? theme.accentBrass : theme.inkSecondary,
+            15,
+            active || isOpen ? theme.accentBrass : theme.inkSecondary,
           ),
-          if (active) bistreDot(theme.accentBrass, 6),
-        ], spacing: 4),
+          if (active && !isPlan) bistreDot(theme.accentBrass, 6),
+        ], spacing: 5),
         onPressed: _popover.toggle,
       ),
     );
@@ -193,8 +199,6 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
             ),
           ),
         ],
-        const SizedBox(height: 5),
-        cap(trustPresetDescriptionKey(effectivePreset)),
         ...div,
         // 3. Web search toggle (keyless Free default or configured endpoint)
         row(

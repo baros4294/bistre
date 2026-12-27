@@ -3,6 +3,7 @@ import '../chat/chat_compaction_directives_test.dart' as s08;
 import '../chat/chat_streaming_perf_test.dart' as s07;
 import '../chat/chat_timeline_test.dart' as s05;
 import '../chat/context_breakdown_skills_suite.dart' as s12;
+import '../chat/home_composer_redesign_motion_test.dart' as s19;
 import '../chat/living_folio_context_todo_test.dart' as s13;
 import '../chat/ui_rework_part2_test.dart' as s14;
 import '../chat/wave4b_rich_content_cards_test.dart' as s16;
@@ -38,6 +39,7 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('chat/wave4b_rich_content_cards_test.dart', s16.main),
   ShardSuite('chat/wave4c_composer_chrome_polish_test.dart', s17.main),
   ShardSuite('chat/branch_compare_canvas_test.dart', s18.main),
+  ShardSuite('chat/home_composer_redesign_motion_test.dart', s19.main),
 ];
 
 void main() => runShard(shard3Suites);

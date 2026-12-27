@@ -113,7 +113,7 @@ pub extern "C" fn bistre_shell_reducer_create() -> u64 {
     catch_unwind(api::shell_reducer_create).unwrap_or(0)
 }
 
-/// Dispatches a JSON-encoded `ShellCommand` onto `handle` and returns a compact binary
+/// Dispatches a compact binary `ShellCommand` onto `handle` and returns a compact binary
 /// `ShellStateDelta` payload.
 ///
 /// # Safety
@@ -127,8 +127,8 @@ pub unsafe extern "C" fn bistre_shell_reducer_dispatch_bin(
 ) -> BistreBuf {
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: Caller upholds valid slice bounds for the call duration.
-        let cmd = unsafe { borrow_utf8_lossy(cmd_ptr, cmd_len) };
-        into_raw_buf(api::shell_reducer_dispatch_bin(handle, &cmd))
+        let cmd = unsafe { borrow_bytes(cmd_ptr, cmd_len) };
+        into_raw_buf(api::shell_reducer_dispatch_bin(handle, cmd))
     }))
     .unwrap_or_else(|_| into_raw_buf(Vec::new()))
 }

@@ -579,9 +579,25 @@ class _FolioComposerState extends State<FolioComposer> {
       BistreSpacing.readingWidthMin,
       BistreSpacing.readingWidthMax,
     );
-    final scale = textScaleOf(context), compact = isCompactViewport(context);
+    final scale = textScaleOf(context),
+        compact = isCompactViewport(context),
+        short = isCompactHeight(context),
+        shortCompact = compact && short;
+    Widget leadingCapsule() => bistrePanel(
+      theme.reducedEffects
+          ? theme.bgSurface
+          : theme.bgSurface.withValues(alpha: theme.isDark ? 0.55 : 0.65),
+      radius: const BorderRadius.all(Radius.circular(10)),
+      border: theme.reducedEffects ? theme.borderControl : null,
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: 2),
+      child: bistreRow(_baseLeadingButtons(l10n), spacing: 1),
+    );
     List<Widget> leadingFor(bool c) => <Widget>[
-      ..._baseLeadingButtons(l10n),
+      leadingCapsule(),
+      if (ctrl.hasConfiguredProvider && ctrl.activeProvider != null) ...[
+        const SizedBox(width: 4),
+        ComposerModelPill(controller: ctrl, compact: c),
+      ],
       const SizedBox(width: 4),
       ComposerToolsControl(controller: ctrl, compact: c),
       const SizedBox(width: 4),
@@ -599,6 +615,7 @@ class _FolioComposerState extends State<FolioComposer> {
           canDictate: BistreDesktopHost.canDictateOrCaptureMic,
           canCaptureMic: BistreDesktopHost.canCaptureMic,
           liveVoiceActive: ctrl.voiceController.liveVoiceActive,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
           onSend: () => unawaited(_submit(fromSendButton: true)),
           onSteerNow: () =>
               unawaited(_submit(fromSendButton: true, steeringLane: 'steer')),
@@ -650,6 +667,7 @@ class _FolioComposerState extends State<FolioComposer> {
           placeholder: placeholder,
           semanticsLabel: placeholder,
           placeholderMaxLines: 1,
+          maxLines: compact && scale >= kHeaderStackTextScale ? 2 : 6,
           submitOnEnter: ctrl.sendOnEnter,
           frameless: true,
           showFocusBorder: false,
@@ -660,7 +678,7 @@ class _FolioComposerState extends State<FolioComposer> {
       ),
     );
 
-    final hPad = compact ? 10.0 : BistreSpacing.s16;
+    final hPad = shortCompact ? 10.0 : (compact ? 16.0 : 20.0);
     final sheetBody = bistreColumn([
       if (ctrl.pendingSteering.isNotEmpty)
         FolioFadeSlide(
@@ -694,71 +712,72 @@ class _FolioComposerState extends State<FolioComposer> {
           reduceMotionOverride: ctrl.reduceMotionOverride,
           child: buildComposerAttachments(context, ctrl),
         ),
-      if (!compact && ctrl.hasConfiguredProvider && ctrl.activeProvider != null)
-        BistreSpacing.steb(hPad - 4, 10, hPad, 0).pad(
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: ComposerModelPill(controller: ctrl),
-          ),
-        ),
       BistreSpacing.steb(
         hPad,
-        compact
-            ? 9
-            : (ctrl.hasConfiguredProvider && ctrl.activeProvider != null
-                  ? 7
-                  : 13),
+        shortCompact ? 9 : (compact ? 12 : 13),
         hPad,
-        compact ? 7 : 8,
+        shortCompact ? 7 : 6,
       ).pad(
-        compact
+        shortCompact
             ? _buildCompactRow(context, info, composerField)
             : composerField,
       ),
-      if (compact)
+      if (shortCompact)
         _buildCompactTray(context, l10n, info)
-      else ...[
-        SizedBox(
-          height: 1,
-          width: double.infinity,
-          child: ColoredBox(
-            color: theme.reducedEffects
-                ? theme.borderHairline
-                : theme.borderHairline.withValues(
-                    alpha: theme.borderHairline.a * 0.55,
-                  ),
-          ),
-        ),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: theme.reducedEffects
-                ? theme.bgSurface
-                : theme.bgSurface.withValues(alpha: theme.isDark ? 0.36 : 0.44),
-            borderRadius: const BorderRadius.vertical(
-              bottom: Radius.circular(BistreRadius.r16 - 1),
+      else if (compact)
+        BistreSpacing.steb(8, 2, 8, 9).pad(
+          bistreColumn([
+            bistreRow(
+              [
+                bistreWrap(
+                  [
+                    if (ctrl.hasConfiguredProvider &&
+                        ctrl.activeProvider != null)
+                      ComposerModelPill(controller: ctrl, compact: true),
+                    ComposerToolsControl(controller: ctrl, compact: true),
+                    ...buildComposerModelControls(ctrl, info, compact: true),
+                  ],
+                  spacing: 4,
+                  runSpacing: 6,
+                  center: true,
+                ).exp,
+                _gauge(true),
+              ],
+              spacing: 4,
+              max: true,
             ),
-          ),
-          child: BistreSpacing.steb(12, 6, 12, 7).pad(
-            ComposerToolbar(
-              // The model decides which chips show (Model pill, Thinking, Format). Streaming
-              // stays out of the key so starting a reply never bounces the toolbar
-              // back through form 0 -> 1 -> 2 across the first streaming frames.
-              measureKey: (
-                scale,
-                l10n.activeLocale,
-                ctrl.activeProviderModelDisplay,
-                ctrl.activeThreadMode == 'plan',
-                info?.writesText,
-                info?.reasoning,
-                info?.hasMediaChoices,
+            SizedBox(
+              width: double.infinity,
+              child: bistreWrap(
+                [leadingCapsule(), ...trailingFor(true)],
+                spacing: 6,
+                runSpacing: 6,
+                alignment: WrapAlignment.spaceBetween,
+                center: true,
               ),
-              gauge: _gauge,
-              leading: leadingFor,
-              trailing: trailingFor,
             ),
+          ], spacing: 8),
+        )
+      else
+        BistreSpacing.steb(12, 2, 12, 10).pad(
+          ComposerToolbar(
+            // The model decides which chips show (Model pill, Thinking, Format). Streaming
+            // stays out of the key so starting a reply never bounces the toolbar
+            // back through form 0 -> 1 -> 2 across the first streaming frames.
+            measureKey: (
+              scale,
+              l10n.activeLocale,
+              ctrl.activeProviderModelDisplay,
+              ctrl.activeThreadMode == 'plan',
+              info?.writesText,
+              info?.reasoning,
+              info?.hasMediaChoices,
+            ),
+            gauge: (c) => _gauge(c || scale >= kHeaderStackTextScale),
+            leading: leadingFor,
+            trailing: trailingFor,
           ),
         ),
-      ],
     ]);
     final sheet = ComposerPopoverAnchorScope(
       sheetKey: _sheetKey,
@@ -773,7 +792,7 @@ class _FolioComposerState extends State<FolioComposer> {
         child: sheetBody,
       ),
     );
-    final short = isCompactHeight(context);
+    final outerH = compact ? 12.0 : 24.0;
     return ComposerPromptHost(
       key: _promptHostKey,
       controller: ctrl,
@@ -782,10 +801,10 @@ class _FolioComposerState extends State<FolioComposer> {
       onTextInserted: _handleTextChanged,
       child:
           BistreSpacing.steb(
-                24,
-                short ? 6 : (scale >= kHeaderStackTextScale ? 10 : 8),
-                24,
-                short ? 8 : 16,
+                outerH,
+                short ? 6 : (scale >= kHeaderStackTextScale ? 8 : 6),
+                outerH,
+                short ? 8 : 12,
               )
               .pad(
                 bistreColumn([

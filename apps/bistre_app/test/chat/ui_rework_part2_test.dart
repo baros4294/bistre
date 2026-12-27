@@ -48,15 +48,6 @@ void main() {
         expect(find.byType(HeaderModelSubtitle), findsNothing);
         expect(find.textContaining(' on OpenAI'), findsNothing);
 
-        final moreBtn = find.byWidgetPredicate(
-          (w) =>
-              w is Semantics &&
-              w.properties.label == s.t(L10nKey.composerToolsShow),
-        );
-        expect(moreBtn, findsOne);
-        await t.tap(moreBtn);
-        await t.pumpAndSettle();
-
         final pill = find.byKey(const Key('composer_model_switcher'));
         expect(pill, findsOne);
         await t.tap(pill);
@@ -200,7 +191,10 @@ void main() {
             find.descendant(of: row, matching: find.byType(ComposerGhostChip)),
           );
 
-          expect(thinkingChip().label, s.t(L10nKey.chatEffortAdaptive));
+          expect(
+            thinkingChip().semanticsLabel,
+            contains(s.t(L10nKey.chatEffortAdaptive)),
+          );
 
           await t.tap(
             find.descendant(of: row, matching: find.byType(ThinkingControl)),
@@ -213,7 +207,10 @@ void main() {
 
           expect(ctrl.settings.reasoningEffort, 'max');
           expect(find.byType(ModelPickerPopover), findsOneWidget);
-          expect(thinkingChip().label, s.t(L10nKey.chatEffortMax));
+          expect(
+            thinkingChip().semanticsLabel,
+            contains(s.t(L10nKey.chatEffortMax)),
+          );
           expect(t.takeException(), isNull);
         });
       }

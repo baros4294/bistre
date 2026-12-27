@@ -49,12 +49,7 @@ class FolioTopBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final accent = accentColor ?? theme.accentBrass;
-    final stripFill = theme.reducedEffects
-        ? theme.bgSurface
-        : BistreHsv.blendOver(
-            accent.withValues(alpha: theme.isDark ? 0.065 : 0.038),
-            theme.bgCanvas,
-          );
+    final stripFill = theme.reducedEffects ? theme.bgSurface : theme.bgElevated;
     final hasAction =
         actionLabel != null && (onAction != null || !actionEnabled);
     final compactLargeAction =
@@ -63,8 +58,8 @@ class FolioTopBanner extends StatelessWidget {
         textScaleOf(context) >= kHeaderStackTextScale;
     final msg = InkText.caption(
       message,
-      color: theme.inkSecondary,
-      fontWeight: FontWeight.w400,
+      color: theme.inkPrimary,
+      fontWeight: FontWeight.w500,
       maxLines: compactLargeAction ? 1 : 2,
       overflow: TextOverflow.ellipsis,
     );
@@ -73,44 +68,63 @@ class FolioTopBanner extends StatelessWidget {
       reduceMotionOverride: reduceMotionOverride,
       child: Semantics(
         liveRegion: true,
-        child: ColoredBox(
-          color: stripFill,
-          child: bistreColumn([
-            BistreSpacing.steb(16, 4, 10, 4).pad(
-              bistreRow([
-                BistreIcon(icon, size: 12, color: accent),
-                const SizedBox(width: 8),
-                (hasAction
-                        ? LabelControlLayout(
-                            gap: 10,
-                            stackGap: 4,
-                            minLabelWidth: 80,
-                            scaleMinLabelWidth: false,
-                            label: msg,
-                            control: _buildAction(),
-                          )
-                        : msg)
-                    .exp,
-                if (onDismiss != null) ...[
-                  const SizedBox(width: 4),
-                  bistreCloseButton(
-                    dismissLabel ?? message,
-                    onDismiss,
-                    size: 11,
-                    dimension: 24,
-                  ),
-                ],
-              ], max: true),
+        child: BistreSpacing.steb(16, 2, 16, 2).pad(
+          Center(
+            heightFactor: 1.0,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 500),
+              child: ClipRRect(
+                borderRadius: BistreRadius.full,
+                child: bistrePanel(
+                  stripFill,
+                  radius: BistreRadius.full,
+                  border: theme.reducedEffects
+                      ? theme.borderControl
+                      : theme.borderHairline,
+                  boxShadow: folioCardShadows(theme),
+                  child: bistreColumn([
+                    BistreSpacing.steb(8, 2, 6, 2).pad(
+                      bistreRow([
+                        bistrePanel(
+                          accent.withValues(alpha: theme.isDark ? 0.22 : 0.12),
+                          radius: BistreRadius.full,
+                          padding: const EdgeInsetsDirectional.all(4),
+                          child: BistreIcon(icon, size: 11, color: accent),
+                        ),
+                        const SizedBox(width: 8),
+                        (hasAction
+                                ? LabelControlLayout(
+                                    gap: 10,
+                                    stackGap: 4,
+                                    minLabelWidth: 80,
+                                    scaleMinLabelWidth: false,
+                                    label: msg,
+                                    control: _buildAction(),
+                                  )
+                                : msg)
+                            .exp,
+                        if (onDismiss != null) ...[
+                          const SizedBox(width: 4),
+                          bistreCloseButton(
+                            dismissLabel ?? message,
+                            onDismiss,
+                            size: 11,
+                            dimension: 24,
+                          ),
+                        ],
+                      ], max: true),
+                    ),
+                    if (progress != null)
+                      FolioProgressBar(
+                        progress: progress,
+                        color: accent,
+                        reduceMotionOverride: reduceMotionOverride,
+                      ),
+                  ]),
+                ),
+              ),
             ),
-            if (progress != null)
-              FolioProgressBar(
-                progress: progress,
-                color: accent,
-                reduceMotionOverride: reduceMotionOverride,
-              )
-            else
-              const FolioDivider(),
-          ]),
+          ),
         ),
       ),
     );

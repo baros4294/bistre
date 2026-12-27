@@ -82,28 +82,23 @@ void main() {
     }
   });
 
-  testWidgets('phone keeps composer in one row at 100% and 200% text', (
-    t,
-  ) async {
-    for (final scale in const [1.0, 2.0]) {
-      await withShell(t, layout: ShellLayout.phone, scale: scale, (s) async {
-        final field = t.getRect(find.byKey(const Key('composer_input')));
-        final plus = t.getRect(
-          iconButtonByLabel(s.t(L10nKey.composerToolsShow)),
-        );
-        final trailing = t.getRect(
-          BistreDesktopHost.canDictateOrCaptureMic
-              ? iconButtonByLabel(s.t(L10nKey.composerVoiceDictate))
-              : find.byType(ComposerCircleAction),
-        );
-        expect(plus.bottom, greaterThan(field.top));
-        expect(trailing.bottom, greaterThan(field.top));
-        expect(plus.right, lessThanOrEqualTo(field.left + 1));
-        expect(trailing.left, greaterThanOrEqualTo(field.right - 1));
-        expect(find.byType(ComposerToolsControl).hitTestable(), findsNothing);
-      });
-    }
-  });
+  testWidgets(
+    'phone shows expanded desktop-style composer dock at 100% and 200% text',
+    (t) async {
+      for (final scale in const [1.0, 2.0]) {
+        await withShell(t, layout: ShellLayout.phone, scale: scale, (s) async {
+          final field = t.getRect(find.byKey(const Key('composer_input')));
+          final tools = t.getRect(find.byType(ComposerToolsControl));
+          final send = t.getRect(find.byType(ComposerCircleAction));
+          expect(tools.top, greaterThanOrEqualTo(field.bottom - 1));
+          expect(send.top, greaterThanOrEqualTo(field.bottom - 1));
+          expect(find.byType(ComposerToolsControl).hitTestable(), findsOne);
+          expect(find.byType(ThinkingControl).hitTestable(), findsOne);
+          expect(t.takeException(), isNull);
+        });
+      }
+    },
+  );
 
   testWidgets('default and wide desktop keep full Thinking label in one row', (
     t,
@@ -114,29 +109,29 @@ void main() {
           s.t(L10nKey.chatThinkingChip, {'level': s.t(level)});
       final send = find.bySemanticsLabel(s.t(L10nKey.shellComposerSend));
       final adapt = chip(L10nKey.chatEffortAdaptive);
-      expect(find.text(adapt), findsOne);
+      expect(find.bySemanticsLabel(adapt), findsOne);
       expect(
         t.getCenter(send).dy,
-        closeTo(t.getCenter(find.text(adapt)).dy, 4),
+        closeTo(t.getCenter(find.byType(ThinkingControl)).dy, 4),
       );
 
       t.view.physicalSize = const Size(2040, 1290);
       await t.pumpAndSettle();
       await t.pumpAndSettle();
-      expect(find.text(adapt), findsOne);
+      expect(find.bySemanticsLabel(adapt), findsOne);
       expect(
         t.getCenter(send).dy,
-        closeTo(t.getCenter(find.text(adapt)).dy, 4),
+        closeTo(t.getCenter(find.byType(ThinkingControl)).dy, 4),
       );
 
       await s.controller.setReasoningEffort('xhigh');
       await t.pumpAndSettle();
       await t.pumpAndSettle();
       final extra = chip(L10nKey.chatEffortExtra);
-      expect(find.text(extra), findsOne);
+      expect(find.bySemanticsLabel(extra), findsOne);
       expect(
         t.getCenter(send).dy,
-        closeTo(t.getCenter(find.text(extra)).dy, 4),
+        closeTo(t.getCenter(find.byType(ThinkingControl)).dy, 4),
       );
     });
   });
@@ -746,10 +741,7 @@ void main() {
             ),
           );
           await t.pump(const Duration(milliseconds: 50));
-          final queueKey = layout == ShellLayout.desktop
-              ? const ValueKey('composer_queue')
-              : const ValueKey('composer_queue_phone');
-          await t.tap(find.byKey(queueKey));
+          await t.tap(find.byKey(const ValueKey('composer_queue')));
           await t.pump(const Duration(milliseconds: 50));
           final call = gw.callsTo('enqueueSteering').last;
           expect(call.named['lane'], 'follow_up');

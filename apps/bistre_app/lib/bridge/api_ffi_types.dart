@@ -39,6 +39,8 @@ typedef _SyncBuf1FlagDart = BistreBuf Function(
   int len,
   int flag,
 );
+typedef _SyncVoid0Native = Void Function();
+typedef _SyncVoid0Dart = void Function();
 typedef _SyncU64VoidNative = Uint64 Function();
 typedef _SyncU64VoidDart = int Function();
 typedef _SyncVoidU64Native = Void Function(Uint64 handle);
@@ -102,6 +104,24 @@ typedef _Async2Dart = void Function(
   int len1,
   Pointer<Uint8> p2,
   int len2,
+  Pointer<NativeFunction<_AsyncCbNative>> cb,
+);
+typedef _Async2UsizeNative = Void Function(
+  Uint64 reqId,
+  Pointer<Uint8> p1,
+  IntPtr len1,
+  Pointer<Uint8> p2,
+  IntPtr len2,
+  IntPtr limit,
+  Pointer<NativeFunction<_AsyncCbNative>> cb,
+);
+typedef _Async2UsizeDart = void Function(
+  int reqId,
+  Pointer<Uint8> p1,
+  int len1,
+  Pointer<Uint8> p2,
+  int len2,
+  int limit,
   Pointer<NativeFunction<_AsyncCbNative>> cb,
 );
 typedef _Async4Native = Void Function(

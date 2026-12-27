@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use bistre_protocol::{
     AppHealthSnapshot, BistreError, BistreResult, DaemonRpcResponse, DiagnosticKey, EngineEvent,
-    RpcMutabilityKind, RpcWaitKind, SequencedEngineEvent, classify_rpc_method,
+    EventStreamCursor, RpcMutabilityKind, RpcWaitKind, SequencedEngineEvent,
+    boot_snapshot_event_cursor, classify_rpc_method, decode_boot_snapshot_ui,
 };
 use parking_lot::Mutex;
 use serde_json::Value;
@@ -19,20 +20,16 @@ use crate::DaemonRelauncher;
 use crate::client::{
     IPC_REPLY_TIMEOUT, IPC_WORK_REPLY_TIMEOUT, canonical_data_dir, daemon_ipc_endpoint,
 };
-use crate::handshake::probe_compatible_daemon_health;
-use crate::locks::{
-    DAEMON_START_WAIT, StartupLock, detached_daemon_relauncher, probe_daemon_health,
-    wait_until_daemon_ready, wait_until_writer_lock_free, writer_lock_is_free,
-};
+use crate::handshake::ensure_desktop_daemon_mux_boot;
+#[cfg(all(test, unix))]
+pub(crate) use crate::handshake::spawn_daemon_with_retry;
 use crate::pool::{IpcMuxPool, MuxCallError};
 use crate::relaunch::{
-    FollowConfig, RelaunchCoordinator, SupervisorTimings, follow_events, subscribe_events,
+    FollowConfig, RelaunchCoordinator, SupervisorTimings, follow_events_deferred,
 };
 
 const EVENT_BUFFER: usize = 1024;
 const INITIAL_HEALTH_CACHE_TTL: Duration = Duration::from_secs(2);
-/// Bounded grace period waiting for `daemon.lock` to clear before performing one spawn retry.
-const DAEMON_LOCK_RETRY_WAIT: Duration = Duration::from_secs(2);
 
 /// Desktop IPC client that forwards raw JSON/binary RPCs to `bistre-daemon` over a persistent
 /// multiplexed Named Pipe / Unix Domain Socket with single-flight relaunch and clean shutdown.
@@ -66,20 +63,22 @@ impl std::fmt::Debug for IpcRawClient {
 
 impl IpcRawClient {
     /// Connects to an existing `bistre-daemon` for `data_dir` or launches `daemon_exe` detached
-    /// under `StartupLock`, settling protocol/core version mismatches before connecting.
-    pub async fn open_desktop(
+    /// under `StartupLock`, settling protocol/core version mismatches and returning the client
+    /// alongside the raw `BootSnapshotBytes` from one fused `ipc_mux_boot` connection.
+    ///
+    /// Promotes the handshake stream directly into `IpcMuxPool` and starts `subscribe_events`
+    /// asynchronously from `snap.event_cursor` so event subscription never blocks `chat_ready_ms`.
+    pub async fn open_desktop_with_boot_snapshot(
         data_dir: &Path,
         daemon_exe: Option<PathBuf>,
-    ) -> BistreResult<Arc<Self>> {
+        node_window_limit: usize,
+    ) -> BistreResult<(Arc<Self>, Vec<u8>)> {
         let dir = canonical_data_dir(data_dir);
         let endpoint = daemon_ipc_endpoint(&dir);
-        let (initial_health, relaunch) = ensure_desktop_daemon(&endpoint, &dir, daemon_exe).await?;
-        let Some(health_snap) = initial_health else {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::DaemonUnavailable,
-                "daemon_not_running",
-            ));
-        };
+        let (stream, boot_snapshot_bytes, relaunch) =
+            ensure_desktop_daemon_mux_boot(&endpoint, &dir, daemon_exe, node_window_limit).await?;
+        let boot_cursor =
+            boot_snapshot_event_cursor(&boot_snapshot_bytes).map(|c| EventStreamCursor::new(0, c));
 
         // Plain `events_tx` starts with 0 receivers so desktop FFI (which only consumes
         // `sequenced_tx`) never retains an unread 1024-slot ring buffer or clones every event.
@@ -88,12 +87,7 @@ impl IpcRawClient {
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let reconnect_wake = Arc::new(tokio::sync::Notify::new());
         let coordinator = Arc::new(RelaunchCoordinator::default());
-        let pool = IpcMuxPool::new(endpoint.clone());
-        let (stream_res, ()) = tokio::join!(
-            subscribe_events(&endpoint, None),
-            pool.prewarm(&coordinator)
-        );
-        let stream = stream_res?;
+        let pool = IpcMuxPool::from_connected(endpoint.clone(), stream);
         let client = Arc::new(Self {
             endpoint: endpoint.clone(),
             data_dir: dir.clone(),
@@ -104,13 +98,13 @@ impl IpcRawClient {
             events_tx: events_tx.clone(),
             sequenced_tx: sequenced_tx.clone(),
             initial_sequenced_rx: Mutex::new(Some(initial_sequenced_rx)),
-            initial_health: Mutex::new(Some((health_snap, Instant::now()))),
+            initial_health: Mutex::new(None),
             shutdown_tx,
             reconnect_wake: Arc::clone(&reconnect_wake),
             follower: Mutex::new(None),
         });
-        let follower = crate::task_spawn::spawn_erased(follow_events(
-            stream,
+        let follower = crate::task_spawn::spawn_erased(follow_events_deferred(
+            boot_cursor,
             FollowConfig {
                 endpoint,
                 data_dir: Some(dir),
@@ -125,6 +119,21 @@ impl IpcRawClient {
             },
         ));
         *client.follower.lock() = Some(follower);
+        Ok((client, boot_snapshot_bytes))
+    }
+
+    /// Connects to an existing `bistre-daemon` for `data_dir` or launches `daemon_exe` detached
+    /// under `StartupLock`, using the single-connection `ipc_mux_boot` handshake and caching
+    /// the decoded `AppHealthSnapshot` for `take_cached_health`.
+    pub async fn open_desktop(
+        data_dir: &Path,
+        daemon_exe: Option<PathBuf>,
+    ) -> BistreResult<Arc<Self>> {
+        let (client, boot_bytes) =
+            Self::open_desktop_with_boot_snapshot(data_dir, daemon_exe, 0).await?;
+        if let Ok(decoded) = decode_boot_snapshot_ui(&boot_bytes) {
+            *client.initial_health.lock() = Some((decoded.health, Instant::now()));
+        }
         Ok(client)
     }
 
@@ -332,97 +341,4 @@ fn decode_base64(raw: &str) -> BistreResult<Vec<u8>> {
     base64::engine::general_purpose::STANDARD
         .decode(raw)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_base64"))
-}
-
-async fn ensure_desktop_daemon(
-    endpoint: &str,
-    dir: &Path,
-    daemon_exe: Option<PathBuf>,
-) -> BistreResult<(Option<AppHealthSnapshot>, Option<DaemonRelauncher>)> {
-    if let Some(health) = probe_compatible_daemon_health(endpoint).await {
-        let relaunch = daemon_exe.map(|exe| detached_daemon_relauncher(exe, dir.to_path_buf()));
-        return Ok((Some(health), relaunch));
-    }
-    let startup_lock = StartupLock::acquire_async(dir.to_path_buf()).await?;
-    let mut initial_health = probe_daemon_health(endpoint, dir).await?;
-    let relaunch = if let Some(exe) = daemon_exe {
-        if initial_health.is_none() {
-            initial_health = spawn_daemon_with_retry(
-                endpoint,
-                dir,
-                DAEMON_START_WAIT,
-                DAEMON_LOCK_RETRY_WAIT,
-                || bistre_crypto::containment::spawn_detached_daemon(&exe, dir),
-            )
-            .await;
-        }
-        Some(detached_daemon_relauncher(exe, dir.to_path_buf()))
-    } else {
-        None
-    };
-    drop(startup_lock);
-    Ok((initial_health, relaunch))
-}
-
-#[cfg(unix)]
-async fn unix_endpoint_is_blocked(endpoint: &str) -> bool {
-    use std::os::unix::fs::FileTypeExt as _;
-    let path = PathBuf::from(endpoint);
-    match crate::task_spawn::spawn_blocking_erased(move || std::fs::symlink_metadata(&path)).await {
-        Ok(Ok(meta)) => !meta.file_type().is_socket(),
-        Ok(Err(err)) if err.kind() == std::io::ErrorKind::NotFound => false,
-        Ok(Err(err)) => {
-            tracing::debug!(error = %err, "Unix IPC endpoint pre-check stat failed");
-            false
-        }
-        Err(err) => {
-            tracing::debug!(error = %err, "Unix IPC endpoint pre-check task failed");
-            false
-        }
-    }
-}
-
-pub(crate) async fn spawn_daemon_with_retry<F, E>(
-    endpoint: &str,
-    data_dir: &Path,
-    start_wait: Duration,
-    lock_retry_wait: Duration,
-    mut spawn_fn: F,
-) -> Option<AppHealthSnapshot>
-where
-    F: FnMut() -> Result<(), E>,
-    E: std::fmt::Display,
-{
-    #[cfg(unix)]
-    if unix_endpoint_is_blocked(endpoint).await {
-        tracing::warn!(
-            endpoint,
-            "local IPC socket path is blocked by a non-socket entry; skipping daemon spawn"
-        );
-        return None;
-    }
-    if !writer_lock_is_free(data_dir).await
-        && !wait_until_writer_lock_free(data_dir, lock_retry_wait).await
-    {
-        tracing::debug!("daemon.lock still held before initial spawn");
-    }
-    for attempt in 0..2_u8 {
-        match spawn_fn() {
-            Ok(()) => {
-                if let Some(health) = wait_until_daemon_ready(endpoint, start_wait).await {
-                    return Some(health);
-                }
-            }
-            Err(err) => {
-                tracing::warn!(error = %err, attempt, "daemon could not be started");
-                return None;
-            }
-        }
-        if attempt == 0 && wait_until_writer_lock_free(data_dir, lock_retry_wait).await {
-            tracing::info!("daemon.lock cleared after contention race; retrying spawn once");
-            continue;
-        }
-        break;
-    }
-    None
 }

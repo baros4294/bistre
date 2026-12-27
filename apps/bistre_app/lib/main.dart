@@ -32,7 +32,7 @@ Future<(Directory, bool)> resolveBistreDataDir({
   String? prewarmedAndroidDir,
 }) async {
   (Directory, bool) ensure(Directory d, bool dev) {
-    if (!d.existsSync()) d.createSync(recursive: true);
+    if (Platform.isAndroid && !d.existsSync()) d.createSync(recursive: true);
     return (d, dev);
   }
 
@@ -159,12 +159,13 @@ Future<void> main(List<String> args) async {
   );
 }
 
-/// Schedules post-first-frame bootstrap.
+/// Schedules startup bootstrap.
 ///
 /// On Android, waits for the explicit `MainActivity.onFlutterUiDisplayed` host
 /// callback (posted after `finishDrawingWindow` completes) so Frame 1 presents
 /// before l10n/FFI bootstrap runs on the merged Platform/UI thread.
-/// On desktop hosts, runs after Frame 1 on the next event-loop turn.
+/// On desktop hosts, starts immediately before `runApp` so FFI `dlopen`, Tokio
+/// runtime warm-up, and `ipc_mux_boot` overlap with Frame 1 layout and raster.
 @visibleForTesting
 VoidCallback scheduleBootstrapAfterFirstFrame({
   required VoidCallback onBootstrap,
@@ -198,10 +199,11 @@ VoidCallback scheduleBootstrapAfterFirstFrame({
         '[BISTRE_PERF] phase=first_frame epoch_ms=${DateTime.now().millisecondsSinceEpoch} first_frame_ms=${bootClock.elapsedMilliseconds} rss_bytes=${ProcessInfo.currentRss}',
       );
     }
-    if (!isAndroid) {
-      Timer.run(runOnce);
-    }
   });
+
+  if (!isAndroid) {
+    runOnce();
+  }
 
   return () {
     started = true;
@@ -240,9 +242,7 @@ Future<void> _bootstrapAfterFirstFrame({
     return false;
   };
 
-  folioController
-    ..isDevEnvironment = isDevEnv
-    ..attachPendingCrashReport(CrashRecorder.readAndClearPending(dataDir.path));
+  folioController.isDevEnvironment = isDevEnv;
 
   await folioController.lifecycleController.bootstrap(
     dataDir.path,

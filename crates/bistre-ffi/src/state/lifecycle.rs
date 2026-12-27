@@ -166,6 +166,47 @@ async fn open_in_process_engine(
     })
 }
 
+pub(crate) async fn open_engine_with_boot_snapshot(
+    data_dir: &str,
+    vault_key: Option<Vec<u8>>,
+    node_window_limit: usize,
+) -> Result<(OpenedEngine, Vec<u8>), String> {
+    #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
+    if vault_key.is_none() {
+        let (client, boot_bytes) =
+            bistre_ipc_client::raw_client::IpcRawClient::open_desktop_with_boot_snapshot(
+                std::path::Path::new(data_dir),
+                bistre_ipc_client::locks::bundled_daemon_exe(),
+                node_window_limit,
+            )
+            .await
+            .map_err(ffi_err)?;
+        return Ok((
+            OpenedEngine {
+                engine: ActiveEngine::Ipc(client),
+                #[cfg(feature = "in-process-engine")]
+                writer_lock: None,
+            },
+            boot_bytes,
+        ));
+    }
+    let opened = open_engine(data_dir, vault_key).await?;
+    let params = format!("[{node_window_limit}]");
+    match opened.engine.call_rpc_bin("boot_snapshot", &params).await {
+        Ok(boot_bytes) => Ok((opened, boot_bytes)),
+        Err(err) => {
+            if let Err(shutdown_err) = opened.engine.shutdown().await {
+                tracing::warn!(
+                    error = %ffi_err(shutdown_err),
+                    "failed candidate engine shutdown error after boot_snapshot failure"
+                );
+            }
+            drop(opened);
+            Err(ffi_err(err))
+        }
+    }
+}
+
 pub(crate) async fn open_engine(
     data_dir: &str,
     vault_key: Option<Vec<u8>>,

@@ -19,6 +19,21 @@ Future<String> initRuntime({
   return res;
 }
 
+Future<Uint8List> initAndBootSnapshotBin({
+  required String dataDir,
+  Uint8List? vaultKey,
+  int nodeWindowLimit = 80,
+}) async {
+  final res = await BistreNativeBridge.ensureInitialized()
+      .initAndBootSnapshotBin(
+        dataDir: dataDir,
+        vaultKey: vaultKey,
+        nodeWindowLimit: nodeWindowLimit,
+      );
+  BistreNativeBridge._runtimeInitialized = true;
+  return res;
+}
+
 Future<void> shutdownRuntime() async {
   BistreNativeBridge._runtimeInitialized = false;
   await BistreNativeBridge.ensureInitialized().shutdownRuntime();
@@ -122,10 +137,10 @@ void streamProjectorDestroyIfAvailable(int handle) =>
 int? shellReducerCreateOrNull() =>
     BistreNativeBridge.tryInstance()?.shellReducerCreate();
 
-Uint8List? shellReducerDispatchBinOrNull(int handle, String commandJson) =>
+Uint8List? shellReducerDispatchBinOrNull(int handle, Uint8List commandBytes) =>
     BistreNativeBridge.tryInstance()?.shellReducerDispatchBin(
       handle,
-      commandJson,
+      commandBytes,
     );
 
 Uint8List? shellReducerSnapshotBinOrNull(int handle) =>
