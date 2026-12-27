@@ -13,6 +13,40 @@ import 'bistre_color_picker_painters.dart';
 import 'bistre_focus_ring.dart';
 import 'press_feedback.dart';
 
+/// Borderless archival-editorial WCAG contrast readout (`tabular-nums`, LTR-pinned).
+Widget buildColorContrastLedger(
+  BistreThemeData theme,
+  double ratio, {
+  bool compact = false,
+}) {
+  final (String grade, Color tone) = ratio >= 7.0
+      ? ('AAA', theme.statusOk)
+      : ratio >= 4.5
+      ? ('AA', theme.statusOk)
+      : ratio >= 3.0
+      ? ('AA+', theme.statusWarn)
+      : ('<3:1', theme.statusErr);
+  return Directionality(
+    textDirection: TextDirection.ltr,
+    child: bistreRow([
+      bistreDot(tone, compact ? 5 : 6),
+      InkText.caption(
+        '${ratio.toStringAsFixed(1)}:1',
+        color: theme.inkSecondary,
+        tabularFigures: true,
+        singleLine: true,
+      ),
+      InkText.caption(
+        grade,
+        color: tone,
+        fontWeight: FontWeight.w600,
+        tabularFigures: true,
+        singleLine: true,
+      ),
+    ], spacing: compact ? 4 : 5),
+  );
+}
+
 /// Anchored compact color picker popover button (`268 px` wide, zero layout shift).
 ///
 /// Opens a focus-trapped [FolioOverlay] containing [BistreColorPicker] clamped inside the
@@ -59,34 +93,41 @@ class _BistreColorPickerButtonState extends State<BistreColorPickerButton> {
       overlayBuilder: _buildPopover,
       builder: (context, open) => widget.triggerBuilder != null
           ? widget.triggerBuilder!(context, open, _popover.toggle)
-          : TapTargetExpander(
-              minSize: minTapTarget,
+          : AdaptiveTapTarget(
               child: HoverHint(
                 message: widget.semanticsLabel,
                 child: PressFeedback(
+                  enabled: !widget.reduceMotionOverride,
                   child: PressableArea(
                     label: widget.semanticsLabel,
                     expanded: open,
-                    borderRadius: BistreRadius.full,
+                    borderRadius: BistreRadius.chip,
                     onPressed: _popover.toggle,
-                    child: bistreDot(
-                      widget.color,
-                      28,
-                      border: open
-                          ? theme.accentBrass
-                          : (BistreAccentOption.contrastRatio(
-                                          theme.borderControl,
-                                          theme.bgElevated,
-                                        ) >=
-                                        3.0 &&
-                                    BistreAccentOption.contrastRatio(
-                                          theme.borderControl,
-                                          widget.color,
-                                        ) >=
-                                        3.0
-                                ? theme.borderControl
-                                : theme.inkSecondary),
-                      borderWidth: open ? 2 : 1.5,
+                    child: SizedBox.square(
+                      dimension: 28,
+                      child: bistrePanel(
+                        widget.color,
+                        radius: BistreRadius.chip,
+                        border: open
+                            ? (theme.reducedEffects
+                                  ? theme.borderControl
+                                  : theme.accentBrass)
+                            : theme.reducedEffects
+                            ? theme.borderControl
+                            : (BistreAccentOption.contrastRatio(
+                                            theme.borderControl,
+                                            theme.bgElevated,
+                                          ) >=
+                                          3.0 &&
+                                      BistreAccentOption.contrastRatio(
+                                            theme.borderControl,
+                                            widget.color,
+                                          ) >=
+                                          3.0
+                                  ? theme.borderControl
+                                  : theme.inkSecondary),
+                        borderWidth: open ? 2 : 1,
+                      ),
                     ),
                   ),
                 ),
@@ -444,6 +485,8 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
                     saturation: _hsv.saturation,
                     value: _hsv.value,
                     thumbStroke: thumbStroke,
+                    thumbOuter: BistreHsv.pickerThumbStroke(thumbStroke)
+                        .withValues(alpha: 0.78),
                     textDirection: dir,
                   ),
                 ),
@@ -514,21 +557,25 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
                       coalesce: coalesce,
                       commit: commit,
                     ),
-                child: SizedBox(
-                  height: 36,
-                  child: _buildGradientTrack(
-                    theme,
-                    radius: BistreRadius.pill,
-                    focused: _hueFocused,
-                    size: barSize,
-                    bg: HueSpectrumPainter(textDirection: dir),
-                    fg: HueThumbPainter(
-                      hue: _hsv.hue,
-                      thumbStroke: theme.bgElevated,
-                      thumbOuter: theme.inkPrimary,
-                      textDirection: dir,
-                    ),
-                  ).centered,
+                child: AdaptiveTapTarget(
+                  child: SizedBox(
+                    height: isTouchPlatform || isTouchViewport(context)
+                        ? 48
+                        : 36,
+                    child: _buildGradientTrack(
+                      theme,
+                      radius: BistreRadius.pill,
+                      focused: _hueFocused,
+                      size: barSize,
+                      bg: HueSpectrumPainter(textDirection: dir),
+                      fg: HueThumbPainter(
+                        hue: _hsv.hue,
+                        thumbStroke: theme.bgElevated,
+                        thumbOuter: theme.inkPrimary,
+                        textDirection: dir,
+                      ),
+                    ).centered,
+                  ),
                 ),
               );
             },
@@ -563,11 +610,14 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
             ),
           ),
           if (ratio != null)
-            WaxSealBadge(
-              label: l10n.t(L10nKey.settingsAppearanceContrastRatio, {
-                'ratio': ratio.toStringAsFixed(1),
-              }),
-              status: ratio >= 4.5 ? WaxSealStatus.ok : WaxSealStatus.warn,
+            KeyedSubtree(
+              key: const ValueKey<String>('color_picker_contrast_ledger'),
+              child: Semantics(
+                label: l10n.t(L10nKey.settingsAppearanceContrastRatio, {
+                  'ratio': ratio.toStringAsFixed(1),
+                }),
+                child: buildColorContrastLedger(theme, ratio),
+              ),
             ),
         ],
         spacing: BistreSpacing.s8,

@@ -226,6 +226,7 @@ class BistreModalDialog extends StatelessWidget {
     this.footer,
     this.showDivider = false,
     this.showFooterDivider = true,
+    this.recessedHeader = false,
     this.maxWidth = 520,
     this.maxHeight,
     this.headerTrailing,
@@ -250,6 +251,7 @@ class BistreModalDialog extends StatelessWidget {
       reduceMotionOverride,
       showDivider,
       showFooterDivider,
+      recessedHeader,
       registerInPopoverRegistry;
 
   @override
@@ -288,21 +290,48 @@ class BistreModalDialog extends StatelessWidget {
         child: child,
       );
     }
-    final Widget surface = FolioSurface(
-      tone: FolioTone.elevated,
-      borderRadius: BistreRadius.r14,
-      padding: padding,
-      boxShadow: theme.floatingShadow,
-      child: bistreColumn([
-        header,
-        if (showDivider) const FolioDivider(),
-        child.flexible,
-        if (footer != null) ...[
-          if (showDivider || showFooterDivider) const FolioDivider(),
-          footer!,
-        ],
-      ], spacing: BistreSpacing.s12),
-    );
+    final Widget surface = recessedHeader
+        ? FolioSurface(
+            tone: FolioTone.elevated,
+            borderRadius: BistreRadius.r14,
+            padding: EdgeInsetsDirectional.zero,
+            boxShadow: theme.floatingShadow,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(BistreRadius.r14),
+              child: bistreColumn([
+                ColoredBox(
+                  key: const Key('bistre_modal_recessed_header'),
+                  color: theme.recessedSurfaceOn(
+                    theme.bgElevated,
+                    lightDepth: 0.035,
+                    darkDepth: 0.16,
+                  ),
+                  child: BistreSpacing.xy(BistreSpacing.s16, 12).pad(header),
+                ),
+                const FolioDivider(),
+                padding.pad(child).flexible,
+                if (footer != null) ...[
+                  if (showDivider || showFooterDivider) const FolioDivider(),
+                  BistreSpacing.xy(BistreSpacing.s16, 12).pad(footer!),
+                ],
+              ]),
+            ),
+          )
+        : FolioSurface(
+            tone: FolioTone.elevated,
+            borderRadius: BistreRadius.r14,
+            padding: padding,
+            boxShadow: theme.floatingShadow,
+            child: bistreColumn([
+              header,
+              if (showDivider) const FolioDivider(),
+              child.flexible,
+              if (footer != null) ...[
+                if (showDivider || showFooterDivider) const FolioDivider(),
+                footer!,
+              ],
+            ], spacing: BistreSpacing.s12),
+          );
     final Widget framed = accentRailColor == null
         ? surface
         : ClipRRect(

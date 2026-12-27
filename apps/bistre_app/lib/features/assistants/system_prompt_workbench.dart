@@ -80,30 +80,35 @@ class _SystemPromptWorkbenchState extends State<SystemPromptWorkbench> {
     required String label,
     required BistreUiIcon icon,
     required VoidCallback onTap,
-  }) => BistreInteractive(
+  }) => AdaptiveTapTarget(
     key: key,
-    onTap: onTap,
-    semanticsLabel: label,
-    builder: (_, hovered, focused) => EaseDecoration(
-      decoration: bistreBox(
-        color: hovered ? theme.hoverTint : null,
-        radius: BistreRadius.chip,
-        borderColor: focused
-            ? theme.accentBrass
-            : (theme.reducedEffects ? theme.borderControl : null),
-        borderWidth: focused ? 1.5 : 1,
-      ),
-      child: BistreSpacing.xy(6, 3).pad(
-        bistreRow([
-          icon.glyph(11, theme.inkSecondary),
-          InkText.caption(
-            label,
-            color: theme.inkSecondary,
-            fontWeight: FontWeight.w500,
-            singleLine: true,
-          ),
-        ], spacing: 4),
-      ),
+    child: BistreInteractive(
+      onTap: onTap,
+      semanticsLabel: label,
+      builder: (_, hovered, focused) {
+        final dec = bistreBox(
+          color: hovered ? theme.hoverTint : null,
+          radius: BistreRadius.chip,
+          borderColor: focused
+              ? (theme.reducedEffects ? theme.borderControl : theme.accentBrass)
+              : (theme.reducedEffects ? theme.borderControl : null),
+          borderWidth: focused ? 1.5 : 1,
+        );
+        final inner = BistreSpacing.xy(6, 3).pad(
+          bistreRow([
+            icon.glyph(11, theme.inkSecondary),
+            InkText.caption(
+              label,
+              color: theme.inkSecondary,
+              fontWeight: FontWeight.w500,
+              singleLine: true,
+            ),
+          ], spacing: 4),
+        );
+        return widget.reduceMotionOverride
+            ? DecoratedBox(decoration: dec, child: inner)
+            : EaseDecoration(decoration: dec, child: inner);
+      },
     ),
   );
 
@@ -143,9 +148,11 @@ class _SystemPromptWorkbenchState extends State<SystemPromptWorkbench> {
     final hasContent = charCount > 0;
     final isModified = trimmed != widget.initialPrompt.trim();
     final canRevert = widget.initialPrompt.trim().isNotEmpty && isModified;
-    final railColor = (_focused || hasContent)
+    final railColor = theme.reducedEffects
+        ? theme.borderControl
+        : (_focused || hasContent)
         ? theme.accentBrass
-        : (theme.reducedEffects ? theme.borderControl : theme.borderHairline);
+        : theme.borderHairline;
     final metricsText = l10n.t(L10nKey.settingsAssistantsPromptMetrics, {
       'tokens': tokenEst,
       'chars': charCount,
@@ -159,14 +166,22 @@ class _SystemPromptWorkbenchState extends State<SystemPromptWorkbench> {
             start: 0,
             top: 2,
             bottom: 2,
-            width: 2.5,
-            child: EaseDecoration(
-              decoration: BoxDecoration(
-                color: railColor,
-                borderRadius: BorderRadius.circular(2),
-              ),
-              child: const SizedBox.expand(),
-            ),
+            width: 2,
+            child: widget.reduceMotionOverride
+                ? DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: railColor,
+                      borderRadius: BorderRadius.circular(1),
+                    ),
+                    child: const SizedBox.expand(),
+                  )
+                : EaseDecoration(
+                    decoration: BoxDecoration(
+                      color: railColor,
+                      borderRadius: BorderRadius.circular(1),
+                    ),
+                    child: const SizedBox.expand(),
+                  ),
           ),
           BistreSpacing.only(s: BistreSpacing.s12).pad(
             bistreColumn([
@@ -174,9 +189,11 @@ class _SystemPromptWorkbenchState extends State<SystemPromptWorkbench> {
                 width: double.infinity,
                 child: bistreWrap(
                   [
-                    InkText.label(
+                    InkText(
                       l10n.t(L10nKey.settingsAssistantsInstructionsLabel),
-                      color: theme.inkSecondary,
+                      role: InkTextRole.sectionEyebrow,
+                      color: theme.inkMuted,
+                      isHeader: true,
                       singleLine: true,
                     ),
                     bistreWrap(

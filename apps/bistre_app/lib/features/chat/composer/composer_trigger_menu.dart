@@ -17,8 +17,7 @@ import '../../../design/theme/bistre_decorations.dart'
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../model_picker/model_picker_metadata.dart'
-    show buildMatchCountReadout, editorialActiveRailDecoration;
+import '../model_picker/model_picker_metadata.dart' show buildMatchCountReadout;
 
 /// Extracts the active `/` slash or `@` mention trigger prefix and query from composer [text]
 /// via the single Rust trigger-prefix router (`bistre_protocol::parse_action_trigger`).
@@ -40,17 +39,98 @@ class ComposerTriggerItem {
     required this.description,
     required this.icon,
     this.badge,
+    this.group,
     this.labelDirection = TextDirection.ltr,
     this.descriptionDirection,
   });
 
   final String token, label, description;
   final BistreUiIcon icon;
-  final String? badge;
+  final String? badge, group;
   final TextDirection? labelDirection, descriptionDirection;
 
   String get semanticLabel =>
       description.isEmpty ? label : '$label $description';
+}
+
+sealed class _TriggerListEntry {
+  const _TriggerListEntry();
+}
+
+final class _TriggerGroupHeaderEntry extends _TriggerListEntry {
+  const _TriggerGroupHeaderEntry({
+    required this.title,
+    required this.count,
+    required this.showTopDivider,
+  });
+
+  final String title;
+  final int count;
+  final bool showTopDivider;
+}
+
+final class _TriggerRowEntry extends _TriggerListEntry {
+  const _TriggerRowEntry({
+    required this.item,
+    required this.itemIndex,
+    required this.showTopDivider,
+  });
+
+  final ComposerTriggerItem item;
+  final int itemIndex;
+  final bool showTopDivider;
+}
+
+List<_TriggerListEntry> _buildTriggerEntries(
+  List<ComposerTriggerItem> items, {
+  required String menuTitle,
+}) {
+  final hasGroups = items.any((item) => (item.group ?? '').trim().isNotEmpty);
+  if (!hasGroups) {
+    return <_TriggerListEntry>[
+      for (var i = 0; i < items.length; i++)
+        _TriggerRowEntry(item: items[i], itemIndex: i, showTopDivider: i > 0),
+    ];
+  }
+  final out = <_TriggerListEntry>[];
+  final cleanTitle = menuTitle.trim();
+  var i = 0;
+  while (i < items.length) {
+    final grp = (items[i].group ?? '').trim();
+    var j = i + 1;
+    while (j < items.length && (items[j].group ?? '').trim() == grp) {
+      j++;
+    }
+    final emitHeader = grp.isNotEmpty && !(out.isEmpty && grp == cleanTitle);
+    if (emitHeader) {
+      out.add(
+        _TriggerGroupHeaderEntry(
+          title: grp,
+          count: j - i,
+          showTopDivider: out.isNotEmpty,
+        ),
+      );
+    }
+    for (var k = i; k < j; k++) {
+      out.add(
+        _TriggerRowEntry(
+          item: items[k],
+          itemIndex: k,
+          showTopDivider: k > i || (!emitHeader && out.isNotEmpty),
+        ),
+      );
+    }
+    i = j;
+  }
+  return out;
+}
+
+int _flatIndexForItem(List<_TriggerListEntry> entries, int itemIndex) {
+  for (var i = 0; i < entries.length; i++) {
+    final e = entries[i];
+    if (e is _TriggerRowEntry && e.itemIndex == itemIndex) return i;
+  }
+  return 0;
 }
 
 /// Vertical, virtualized, keyboard-navigable (`ArrowUp`/`ArrowDown`/`Home`/`End`/`Enter`/`Tab`/`Esc`)
@@ -89,11 +169,16 @@ class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.selectedIndex != widget.selectedIndex ||
         oldWidget.items.length != widget.items.length) {
+      final entries = _buildTriggerEntries(
+        widget.items,
+        menuTitle: widget.title,
+      );
+      final flatIndex = _flatIndexForItem(entries, widget.selectedIndex);
       BistreListboxScroll.revealScrollIndex(
         context,
         _scrollCtrl,
-        index: widget.selectedIndex,
-        itemCount: widget.items.length,
+        index: flatIndex,
+        itemCount: entries.length,
         reduceMotionOverride: widget.reduceMotionOverride,
       );
     }
@@ -111,6 +196,7 @@ class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
     final items = widget.items;
     if (items.isEmpty) return const SizedBox.shrink();
 
+    final entries = _buildTriggerEntries(items, menuTitle: widget.title);
     final safeIdx = widget.selectedIndex.clamp(0, items.length - 1);
     final total = math.max(items.length, widget.totalCount ?? items.length);
     final filtered = widget.query.trim().isNotEmpty || total != items.length;
@@ -118,10 +204,10 @@ class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
     final insetB = MediaQuery.viewInsetsOf(context).bottom;
     final padV = MediaQuery.paddingOf(context).vertical;
     final scale = math.max(1.0, textScaleOf(context));
-    final showKeyFooter =
-        !isPhoneWidth(context) && !isCompactHeight(context) && scale < 1.5;
+    final phone = isPhoneWidth(context);
+    final showKeyFooter = !phone && !isCompactHeight(context) && scale < 1.5;
     final availH = math.max(0.0, height - insetB - padV) * 0.44;
-    final rowH = 34.0 * scale + 16.0;
+    final rowH = (phone ? 48.0 : 34.0) * scale + 12.0;
     final chromeH = (showKeyFooter ? 64.0 : 34.0) * scale;
     final availListH = math.max(rowH + 8.0, availH - chromeH);
     final visibleRows = (math.max(0.0, availListH - 8.0) / rowH).floor().clamp(
@@ -203,20 +289,38 @@ class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
                 child: ListView.builder(
                   key: const Key('composer_trigger_list'),
                   controller: _scrollCtrl,
-                  shrinkWrap: items.length <= visibleRows,
-                  padding: BistreSpacing.steb(0, 4, 0, 4),
-                  itemCount: items.length,
-                  itemBuilder: (_, index) {
-                    final item = items[index];
-                    return _triggerRow(
-                      context,
-                      theme,
-                      item,
-                      query: widget.query,
-                      selected: index == safeIdx,
-                      onHover: () => widget.onHoverIndex(index),
-                      onTap: () => widget.onSelect(item),
-                    );
+                  shrinkWrap: entries.length <= visibleRows,
+                  padding: EdgeInsetsDirectional.zero,
+                  itemCount: entries.length,
+                  itemBuilder: (_, index) => switch (entries[index]) {
+                    _TriggerGroupHeaderEntry(
+                      :final title,
+                      :final count,
+                      :final showTopDivider,
+                    ) =>
+                      _triggerGroupHeader(
+                        theme,
+                        title: title,
+                        count: count,
+                        showTopDivider: showTopDivider,
+                      ),
+                    _TriggerRowEntry(
+                      :final item,
+                      :final itemIndex,
+                      :final showTopDivider,
+                    ) =>
+                      _triggerRow(
+                        context,
+                        theme,
+                        item,
+                        query: widget.query,
+                        selected: itemIndex == safeIdx,
+                        phone: phone,
+                        showTopDivider: showTopDivider,
+                        reduceMotionOverride: widget.reduceMotionOverride,
+                        onHover: () => widget.onHoverIndex(itemIndex),
+                        onTap: () => widget.onSelect(item),
+                      ),
                   },
                 ),
               ).constrain(maxHeight: listMaxH).flexible,
@@ -253,16 +357,56 @@ class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
   }
 }
 
+Widget _triggerGroupHeader(
+  BistreThemeData theme, {
+  required String title,
+  required int count,
+  required bool showTopDivider,
+}) => bistreColumn([
+  if (showTopDivider) const FolioDivider(),
+  BistreSpacing.steb(14, 7, 14, 4).pad(
+    bistreRow(
+      [
+        InkText(
+          title,
+          role: InkTextRole.sectionEyebrow,
+          color: theme.inkMuted,
+          isHeader: true,
+          singleLine: true,
+        ).exp,
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: InkText.caption(
+            '$count',
+            color: theme.inkMuted,
+            tabularFigures: true,
+            singleLine: true,
+          ),
+        ),
+      ],
+      spacing: 8,
+      max: true,
+    ),
+  ),
+]);
+
 Widget _triggerRow(
   BuildContext context,
   BistreThemeData theme,
   ComposerTriggerItem item, {
   required String query,
   required bool selected,
+  required bool phone,
+  required bool showTopDivider,
+  required bool reduceMotionOverride,
   required VoidCallback onHover,
   required VoidCallback onTap,
 }) {
-  return BistreInteractive(
+  final railColor = theme.accentBrass;
+  final selectedFill = theme.reducedEffects
+      ? theme.hoverTint
+      : theme.accentBrass.withValues(alpha: theme.isDark ? 0.14 : 0.08);
+  final row = BistreInteractive(
     onTap: onTap,
     selected: selected,
     focusBorderRadius: 0,
@@ -270,55 +414,84 @@ Widget _triggerRow(
     onHoverChanged: (inside) {
       if (inside) onHover();
     },
-    builder: (_, hovered, _) => EaseDecoration(
-      decoration: editorialActiveRailDecoration(
-        theme,
-        selected: selected,
-        hovered: hovered,
-      ),
-      child: BistreSpacing.steb(14, 8, 14, 8).pad(
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsetsDirectional.only(top: 2),
-              child: item.icon.glyph(
-                14,
-                selected ? theme.accentWax : theme.inkSecondary,
-              ),
-            ),
-            const SizedBox(width: 10),
-            bistreColumn([
-              buildFuzzyHighlightedLabel(
-                context: context,
-                theme: theme,
-                text: item.label,
-                query: query,
-                isSelected: selected,
-                textDirection: item.labelDirection,
-              ),
-              if (item.description.isNotEmpty)
-                InkText.caption(
-                  item.description,
-                  color: theme.inkMuted,
-                  singleLine: true,
-                  textDirection: item.descriptionDirection,
-                ),
-            ], start: true).exp,
-            if (item.badge != null && item.badge!.isNotEmpty) ...[
-              const SizedBox(width: 8),
-              Padding(
-                padding: const EdgeInsetsDirectional.only(top: 1),
-                child: InkText.caption(
-                  item.badge!,
-                  color: selected ? theme.accentWax : theme.inkMuted,
-                  singleLine: true,
-                ),
-              ),
-            ],
-          ],
+    builder: (_, hovered, focused) {
+      final showRail = selected || hovered || focused;
+      final fill = selected
+          ? selectedFill
+          : (hovered || focused ? theme.hoverTint : null);
+      final rowBox = BoxDecoration(
+        color: fill,
+        border: BorderDirectional(
+          start: BorderSide(
+            color: showRail ? railColor : const Color(0x00000000),
+            width: 2.5,
+          ),
         ),
-      ),
-    ),
+      );
+      final rowBody = BistreSpacing.steb(11.5, 8, 14, 8)
+          .pad(
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(top: 2),
+                  child: item.icon.glyph(
+                    14,
+                    selected ? theme.accentWax : theme.inkSecondary,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                bistreColumn([
+                  buildFuzzyHighlightedLabel(
+                    context: context,
+                    theme: theme,
+                    text: item.label,
+                    query: query,
+                    isSelected: selected,
+                    textDirection: item.labelDirection,
+                  ),
+                  if (item.description.isNotEmpty)
+                    InkText.caption(
+                      item.description,
+                      color: theme.inkMuted,
+                      singleLine: true,
+                      textDirection: item.descriptionDirection,
+                    ),
+                ], start: true).exp,
+                if (item.badge != null && item.badge!.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(top: 1),
+                    child: InkText.caption(
+                      item.badge!,
+                      color: selected ? theme.accentWax : theme.inkMuted,
+                      singleLine: true,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          )
+          .constrain(minHeight: phone ? 48.0 : 0.0);
+      return reduceMotionOverride
+          ? DecoratedBox(
+              key: showRail
+                  ? const ValueKey<String>('composer_trigger_active_rail')
+                  : null,
+              decoration: rowBox,
+              child: rowBody,
+            )
+          : EaseDecoration(
+              key: showRail
+                  ? const ValueKey<String>('composer_trigger_active_rail')
+                  : null,
+              decoration: rowBox,
+              child: rowBody,
+            );
+    },
   );
+  return bistreColumn([
+    if (showTopDivider) const FolioDivider(),
+    phone ? AdaptiveTapTarget(child: row) : row,
+  ]);
 }

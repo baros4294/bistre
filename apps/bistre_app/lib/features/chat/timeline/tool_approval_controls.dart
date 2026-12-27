@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/bistre_haptics.dart';
+import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/hover_hint.dart';
@@ -291,10 +292,11 @@ class ToolApprovalPreview extends StatelessWidget {
     required this.entry,
     this.compact = false,
     this.frameless = false,
+    this.reduceMotionOverride = false,
   });
 
   final ToolActivityEntry entry;
-  final bool compact, frameless;
+  final bool compact, frameless, reduceMotionOverride;
 
   @override
   Widget build(BuildContext context) {
@@ -310,14 +312,16 @@ class ToolApprovalPreview extends StatelessWidget {
         frameless: frameless,
       );
     }
-    if (d.shellCmd.isNotEmpty)
+    if (d.shellCmd.isNotEmpty) {
       return toolShellCommandBox(
         t,
         l,
         d.shellCmd,
         maxHeight: compact ? 96 : 110,
         frameless: frameless,
+        reduceMotionOverride: reduceMotionOverride,
       );
+    }
     final fb = d.args.isNotEmpty
         ? clipText(const JsonEncoder.withIndent('  ').convert(d.args), 1200)
         : clipText(entry.outputText.trim(), 1200);
@@ -327,6 +331,15 @@ class ToolApprovalPreview extends StatelessWidget {
             fb,
             maxHeight: compact ? 110 : 132,
             frameless: frameless,
+            headerLabel: l.t(L10nKey.studioTelemetryPayload),
+            copySemanticsLabel: l.t(L10nKey.chatCodeCopy),
+            copiedSemanticsLabel: l.t(L10nKey.chatActionCopied),
+            reduceMotionOverride: reduceMotionOverride,
+            startRailColor: t.accentBrass,
+            onCopy: () {
+              BistreHaptics.confirm();
+              unawaited(Clipboard.setData(ClipboardData(text: fb)));
+            },
           )
         : const SizedBox.shrink();
   }
@@ -339,26 +352,25 @@ Widget toolShellCommandBox(
   String command, {
   double maxHeight = 110,
   bool frameless = false,
+  bool reduceMotionOverride = false,
 }) => toolMonoScrollBox(
   theme,
   command,
   maxHeight: maxHeight,
   frameless: frameless,
   color: theme.inkPrimary,
-  padding: BistreSpacing.steb(10, 6, 4, 6),
-  trailing: BistreCopyIconButton(
-    size: 12,
-    dimension: 26,
-    semanticsLabel: l10n.t(L10nKey.chatCodeCopy),
-    copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
-    onCopy: () {
-      BistreHaptics.confirm();
-      unawaited(Clipboard.setData(ClipboardData(text: command)));
-    },
-  ),
+  headerLabel: l10n.t(L10nKey.toolNameShell),
+  copySemanticsLabel: l10n.t(L10nKey.chatCodeCopy),
+  copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+  reduceMotionOverride: reduceMotionOverride,
+  startRailColor: theme.accentBrass,
+  onCopy: () {
+    BistreHaptics.confirm();
+    unawaited(Clipboard.setData(ClipboardData(text: command)));
+  },
 );
 
-/// Bounded scrollable monospace code box used for shell commands, arguments, and tool output.
+/// Bounded scrollable monospace code box for shell commands, payloads, and tool output.
 Widget toolMonoScrollBox(
   BistreThemeData theme,
   String text, {
@@ -367,37 +379,89 @@ Widget toolMonoScrollBox(
   Color? color,
   EdgeInsetsDirectional padding = const EdgeInsetsDirectional.all(8),
   Widget? trailing,
+  String? headerLabel,
+  String? copySemanticsLabel,
+  String? copiedSemanticsLabel,
+  VoidCallback? onCopy,
+  bool reduceMotionOverride = false,
+  Color? startRailColor,
 }) {
-  final content = ScrollEdgeFade.singleChild(
-    fadeColor: theme.bgCanvas,
-    child: InkText(
-      text,
-      role: InkTextRole.codeBlock,
-      color: color ?? theme.inkSecondary,
-    ),
-  ).constrain(maxHeight: maxHeight);
-  final inner = padding.pad(
-    trailing == null
-        ? content
-        : bistreRow(
-            [content.exp, trailing],
-            max: true,
-            crossAxisAlignment: CrossAxisAlignment.start,
-          ),
-  );
   final div = theme.reducedEffects ? theme.borderControl : theme.borderHairline;
   final bg = frameless
       ? theme.bgCanvas.withValues(alpha: theme.isDark ? 0.65 : 0.55)
       : theme.bgSurface.withValues(alpha: theme.isDark ? 0.50 : 0.45);
+  final mono = Directionality(
+    textDirection: TextDirection.ltr,
+    child: FocusableHorizontalScroller(
+      fadeColor: bg,
+      child: InkText(
+        text,
+        role: InkTextRole.codeBlock,
+        color: color ?? theme.inkSecondary,
+        textDirection: TextDirection.ltr,
+      ),
+    ),
+  );
+  final body = padding.pad(
+    ScrollEdgeFade.singleChild(
+      fadeColor: bg,
+      child: mono,
+    ).constrain(maxHeight: maxHeight),
+  );
+  final content = headerLabel == null && onCopy == null
+      ? (trailing == null
+            ? body
+            : bistreRow(
+                [body.exp, trailing],
+                max: true,
+                crossAxisAlignment: CrossAxisAlignment.start,
+              ))
+      : BistreActionRow(
+          builder: (_, hovered, focused) => bistreColumn([
+            BistreSpacing.steb(8, 3, 4, 3).pad(
+              bistreRow([
+                InkText(
+                  headerLabel ?? '',
+                  role: InkTextRole.sectionEyebrow,
+                  color: theme.inkMuted,
+                  singleLine: true,
+                ).exp,
+                if (onCopy != null)
+                  RestAccessibleActions(
+                    visible: hovered || focused,
+                    collapseWhenHidden: false,
+                    reduceMotionOverride: reduceMotionOverride,
+                    child: BistreCopyIconButton(
+                      size: 12,
+                      dimension: 26,
+                      semanticsLabel: copySemanticsLabel ?? '',
+                      copiedSemanticsLabel: copiedSemanticsLabel,
+                      onCopy: onCopy,
+                    ),
+                  ),
+              ], max: true),
+            ),
+            FolioDivider(color: div),
+            body,
+          ], max: true),
+        );
   return DecoratedBox(
     decoration: BoxDecoration(
       color: bg,
-      border: Border(
+      border: BorderDirectional(
+        start: startRailColor == null
+            ? BorderSide.none
+            : BorderSide(
+                color: theme.reducedEffects
+                    ? theme.borderControl
+                    : startRailColor,
+                width: 2.0,
+              ),
         top: BorderSide(color: div),
         bottom: BorderSide(color: div),
       ),
     ),
-    child: inner,
+    child: content,
   );
 }
 

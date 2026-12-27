@@ -86,8 +86,8 @@ jobs:
         env:
           RUST_VERSION: ${{ steps.toolchain.outputs.rust_version }}
         with:
-          cache-shared-key: rust-fortress-v4-ubuntu-24.04
-          cache-workspace-crates: "true"
+          cache-shared-key: rust-fortress-v5-ubuntu-24.04
+          cache-workspace-crates: "false"
           cache-save-if: "false"
       - name: Build libbistre_ffi library on cache miss
         if: steps.ffi-lib-cache.outputs.cache-hit != 'true'

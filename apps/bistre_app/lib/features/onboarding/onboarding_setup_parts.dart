@@ -101,7 +101,7 @@ Widget buildQuickSetupPresetSelector(
 }
 
 /// Spatially stable inline error slot for [ProviderQuickSetupCard] with
-/// directional `2.5 px` semantic start rail and crisp `1 px` hairline frame.
+/// directional `2 px` semantic start rail and crisp `1 px` hairline frame.
 Widget buildQuickSetupErrorBanner(BistreThemeData theme, String? message) {
   if (message == null) return const SizedBox.shrink().constrain(minHeight: 20);
   final hairline = theme.reducedEffects
@@ -113,6 +113,14 @@ Widget buildQuickSetupErrorBanner(BistreThemeData theme, String? message) {
           theme.statusErr.withValues(alpha: theme.isDark ? 0.08 : 0.045),
           theme.bgElevated,
         );
+  final minRatio = theme.reducedEffects ? 7.0 : 4.5;
+  final errInk = BistreAccentOption.readableInk(
+    theme.statusErr,
+    <Color>[bg, theme.bgElevated],
+    theme.inkPrimary,
+    minRatio: minRatio,
+  );
+  final railColor = theme.reducedEffects ? theme.borderControl : errInk;
   return DecoratedBox(
     key: const Key('quick_setup_error_banner'),
     decoration: BoxDecoration(
@@ -129,17 +137,16 @@ Widget buildQuickSetupErrorBanner(BistreThemeData theme, String? message) {
           start: 0,
           top: 0,
           bottom: 0,
-          width: 2.5,
+          width: 2,
           child: ColoredBox(
             key: const Key('quick_setup_error_rail'),
-            color: theme.statusErr,
+            color: railColor,
           ),
         ),
         BistreSpacing.steb(12, 8, 10, 8).pad(
           bistreRow(
             [
-              BistreSpacing.only(t: 2)
-                  .pad(BistreUiIcon.info.glyph(14, theme.statusErr)),
+              BistreSpacing.only(t: 2).pad(BistreUiIcon.info.glyph(14, errInk)),
               Semantics(
                 liveRegion: true,
                 child: QuillInlineError(message: message),
@@ -234,31 +241,44 @@ class OnboardingProgressRail extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
+    final minRatio = theme.reducedEffects ? 7.0 : 4.5;
+    Color readable(Color c) => BistreAccentOption.readableInk(
+      c,
+      <Color>[theme.bgSurface, theme.bgElevated],
+      theme.inkPrimary,
+      minRatio: minRatio,
+    );
     final step2Shape = hasError
         ? BistreStatusShape.cross
         : hasCredentials
         ? BistreStatusShape.filledCheck
         : BistreStatusShape.ring;
-    final step2Color = hasError
-        ? theme.statusErr
-        : hasCredentials
-        ? theme.statusOk
-        : theme.accentBrass;
+    final step2Color = readable(
+      hasError
+          ? theme.statusErr
+          : hasCredentials
+          ? theme.statusOk
+          : theme.accentBrass,
+    );
     final step3Shape = verifying
         ? BistreStatusShape.dot
         : hasCredentials
         ? BistreStatusShape.ring
         : BistreStatusShape.dash;
     final step3Color = verifying
-        ? theme.accentBrass
+        ? readable(theme.accentBrass)
         : hasCredentials
-        ? theme.accentWax
+        ? readable(theme.accentWax)
         : theme.inkMuted;
-    final barColor = hasError
-        ? theme.statusErr
-        : verifying
-        ? theme.accentBrass
-        : theme.accentWax;
+    final barColor = theme.reducedEffects
+        ? theme.borderControl
+        : readable(
+            hasError
+                ? theme.statusErr
+                : verifying
+                ? theme.accentBrass
+                : theme.accentWax,
+          );
     final stageProvider = l10n.t(L10nKey.providerSetupStepProvider);
     final stageCredentials = l10n.t(L10nKey.providerSetupStepCredentials);
     final stageVerify = l10n.t(L10nKey.providerSetupStepVerify);
@@ -267,6 +287,7 @@ class OnboardingProgressRail extends StatelessWidget {
         : hasCredentials
         ? (2, stageCredentials)
         : (1, stageProvider);
+    final counter = '0$activeStep / 03';
     final announcement = l10n.t(L10nKey.providerSetupStepAnnouncement, {
       'step': activeStep,
       'total': 3,
@@ -280,6 +301,17 @@ class OnboardingProgressRail extends StatelessWidget {
       child: RepaintBoundary(
         key: const Key('onboarding_progress_rail'),
         child: bistreColumn([
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: InkText(
+              counter,
+              key: const Key('onboarding_step_counter'),
+              role: InkTextRole.sectionEyebrow,
+              color: readable(theme.accentBrass),
+              tabularFigures: true,
+              singleLine: true,
+            ),
+          ),
           SizedBox(
             width: double.infinity,
             child: Wrap(
@@ -292,7 +324,7 @@ class OnboardingProgressRail extends StatelessWidget {
                   theme,
                   label: stageProvider,
                   shape: BistreStatusShape.filledCheck,
-                  color: theme.statusOk,
+                  color: readable(theme.statusOk),
                   active: true,
                 ),
                 _stageNode(
@@ -317,7 +349,7 @@ class OnboardingProgressRail extends StatelessWidget {
             color: barColor,
             reduceMotionOverride: reduceMotionOverride,
           ),
-        ], spacing: compact ? 7 : 8),
+        ], spacing: compact ? 6 : 7),
       ),
     );
   }

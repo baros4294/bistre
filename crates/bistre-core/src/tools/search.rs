@@ -12,6 +12,7 @@ use crate::tools::dispatch::{
     MAX_READ_FILE_BYTES, MAX_TOOL_OUTPUT_BYTES, ToolExecutionOutput, push_line,
 };
 use crate::tools::glob::GlobMatcher;
+use crate::tools::mini_regex::{MiniRegex, MiniRegexScratch};
 use crate::tools::secret_paths::{
     is_forbidden_secret_path, open_workspace_file_confined, verify_no_reparse_ancestors,
 };
@@ -56,7 +57,8 @@ fn canonical_workspace_subpath(
 fn grep_file_lines(
     canon_root: &Path,
     rel: &str,
-    matcher: &regex_lite::Regex,
+    matcher: &MiniRegex,
+    scratch: &mut MiniRegexScratch,
     hits: &mut Vec<String>,
     total_bytes: &mut usize,
     capped: &mut bool,
@@ -79,7 +81,7 @@ fn grep_file_lines(
             continue;
         };
         let trimmed = line.trim_end_matches(['\r', '\n']);
-        if !matcher.is_match(trimmed) {
+        if !matcher.is_match_with(trimmed, scratch) {
             continue;
         }
         if hits.len() >= MAX_GREP_MATCHES || *total_bytes >= MAX_TOOL_OUTPUT_BYTES {
@@ -136,8 +138,9 @@ pub fn tool_grep(
     if pattern.len() > 1024 {
         return Err(err_invalid("invalid_grep_regex"));
     }
-    let matcher = regex_lite::Regex::new(pattern).map_err(|_| err_invalid("invalid_grep_regex"))?;
+    let matcher = MiniRegex::new(pattern).map_err(|()| err_invalid("invalid_grep_regex"))?;
 
+    let mut scratch = MiniRegexScratch::new();
     let mut hits = Vec::new();
     let mut total_bytes: usize = 0;
     let mut capped = false;
@@ -151,6 +154,7 @@ pub fn tool_grep(
                 &canon_root,
                 &rel,
                 &matcher,
+                &mut scratch,
                 &mut hits,
                 &mut total_bytes,
                 &mut capped,
