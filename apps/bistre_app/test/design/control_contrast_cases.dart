@@ -215,11 +215,19 @@ void registerControlContrastCases() {
                   as BoxDecoration;
           expect(restingBox.color, isNull);
           expect(restingBox.border, isNull);
+          final triggerRowBox = _boxOf(
+            tester,
+            find.ancestor(
+              of: find.text('/goal'),
+              matching: find.byType(DecoratedBox),
+            ),
+          );
+          final triggerBorder = triggerRowBox.border! as BorderDirectional;
           _expectTokenContrast(
-            _borderOfAncestor(tester, find.text('/goal')),
+            triggerBorder.start.color,
             theme.accentBrass,
             theme.bgElevated,
-            'selected trigger row border',
+            'selected trigger row rubric bar',
           );
         }
         expect(find.byType(Opacity), findsNothing);
