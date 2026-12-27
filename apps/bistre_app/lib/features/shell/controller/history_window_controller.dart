@@ -1,12 +1,13 @@
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/layout/fuzzy_search.dart';
 import 'folio_controller.dart';
 import 'folio_controller_base.dart';
 import 'stores/render_projection_sync.dart';
 
 /// Manages windowed history paging, active render-projection reloads, thread
-/// summary/outline metadata refreshes, and memoized sidebar thread projections.
+/// summary/outline metadata refreshes, and memoized fuzzy sidebar projections.
 class HistoryWindowController {
   HistoryWindowController(this._folio);
 
@@ -16,119 +17,76 @@ class HistoryWindowController {
   ThreadStore get _ts => _folio.threadStore;
   UiPrefsStore get _prefs => _folio.prefs;
 
-  (List<EngineThread>, List<String>, List<EngineThread>)? _filteredThreadsMemo;
-  (List<EngineThread>, List<String>, List<EngineThread>)? _pinnedThreadsMemo;
-  (int, List<String>, List<EngineNode>)? _filteredPinnedNodesMemo;
-  (List<EngineThread>, String, List<EngineThread>)? _fallbackFilteredMemo;
-  (List<EngineThread>, String, List<EngineThread>)? _fallbackPinnedMemo;
-  (int, String, List<EngineNode>)? _fallbackPinnedNodesMemo;
+  List<EngineThread>? _threadIndexSource;
+  FuzzySearchIndex<EngineThread>? _threadFuzzyIndex;
+  (List<EngineThread>, String, List<EngineThread>)? _filteredThreadsMemo;
+  (List<EngineThread>, String, List<EngineThread>)? _pinnedThreadsMemo;
+  (int, String, List<EngineNode>)? _filteredPinnedNodesMemo;
 
-  static bool _matchesThreadQuery(EngineThread t, String q) =>
-      t.title.toLowerCase().contains(q) || t.topic.toLowerCase().contains(q);
-
-  static List<T> _selectById<T>(
-    List<T> items,
-    List<String> ids,
-    String Function(T) idOf,
-  ) {
-    if (ids.isEmpty) return const [];
-    final byId = <String, T>{for (final item in items) idOf(item): item};
-    return <T>[
-      for (final id in ids)
-        if (byId[id] case final item?) item,
-    ];
-  }
-
-  static bool _sameStringList(List<String> a, List<String> b) {
-    if (identical(a, b)) return true;
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
+  FuzzySearchIndex<EngineThread> _threadIndexFor(List<EngineThread> source) {
+    if (identical(_threadIndexSource, source) && _threadFuzzyIndex != null) {
+      return _threadFuzzyIndex!;
     }
-    return true;
+    _threadIndexSource = source;
+    return _threadFuzzyIndex = FuzzySearchIndex<EngineThread>(
+      source,
+      fieldsOf: (t) => <String>[t.title, t.topic],
+    );
   }
 
   List<EngineThread> get filteredThreads {
     final source = _ts.threads;
-    if (!_folio.isNativeShellHydrated) {
-      final q = _folio.prefs.sidebarFilterQuery.value.trim().toLowerCase();
-      if (q.isEmpty) return source;
-      if (_fallbackFilteredMemo case (final s, final k, final list)
-          when identical(s, source) && k == q) {
-        return list;
-      }
-      final list = <EngineThread>[
-        for (final t in source)
-          if (_matchesThreadQuery(t, q)) t,
-      ];
-      _fallbackFilteredMemo = (source, q, list);
-      return list;
-    }
-    _folio.ensureShellStateSynced();
-    final ids = _folio.shellState.current.sidebar.filteredThreadIds;
-    if (ids.length == source.length) return source;
+    final q = normalizeFuzzyText(_prefs.sidebarFilterQuery.value.trim());
+    if (q.isEmpty) return source;
     if (_filteredThreadsMemo case (final s, final k, final list)
-        when identical(s, source) && _sameStringList(k, ids)) {
+        when identical(s, source) && k == q) {
       return list;
     }
-    final list = _selectById(source, ids, (t) => t.id);
-    _filteredThreadsMemo = (source, ids, list);
+    final list = _threadIndexFor(source).search(q);
+    _filteredThreadsMemo = (source, q, list);
     return list;
   }
 
   List<EngineThread> get pinnedThreads {
     final source = _ts.threads;
-    if (!_folio.isNativeShellHydrated) {
-      final q = _folio.prefs.sidebarFilterQuery.value.trim().toLowerCase();
-      if (_fallbackPinnedMemo case (final s, final k, final list)
-          when identical(s, source) && k == q) {
-        return list;
-      }
-      final list = <EngineThread>[
-        for (final t in source)
-          if (t.isPinned && (q.isEmpty || _matchesThreadQuery(t, q))) t,
-      ];
-      _fallbackPinnedMemo = (source, q, list);
-      return list;
-    }
-    _folio.ensureShellStateSynced();
-    final ids = _folio.shellState.current.sidebar.pinnedThreadIds;
+    final q = normalizeFuzzyText(_prefs.sidebarFilterQuery.value.trim());
     if (_pinnedThreadsMemo case (final s, final k, final list)
-        when identical(s, source) && _sameStringList(k, ids)) {
+        when identical(s, source) && k == q) {
       return list;
     }
-    final list = _selectById(source, ids, (t) => t.id);
-    _pinnedThreadsMemo = (source, ids, list);
+    final list = q.isEmpty
+        ? <EngineThread>[
+            for (final t in source)
+              if (t.isPinned) t,
+          ]
+        : _threadIndexFor(source).search(q, where: (t) => t.isPinned);
+    _pinnedThreadsMemo = (source, q, list);
     return list;
   }
 
   List<EngineNode> get filteredPinnedNodes {
     final pinned = _ts.pinnedNodes;
-    if (!_folio.isNativeShellHydrated) {
-      final q = _folio.prefs.sidebarFilterQuery.value.trim().toLowerCase();
-      if (q.isEmpty) return pinned;
-      final srcSig = Object.hash(pinned.length, _ts.pinnedNodeIds.length);
-      if (_fallbackPinnedNodesMemo case (final s, final k, final list)
-          when s == srcSig && k == q) {
-        return list;
-      }
-      final list = <EngineNode>[
-        for (final n in pinned)
-          if (n.content.toLowerCase().contains(q)) n,
-      ];
-      _fallbackPinnedNodesMemo = (srcSig, q, list);
-      return list;
-    }
-    _folio.ensureShellStateSynced();
-    final ids = _folio.shellState.current.sidebar.filteredPinnedNodeIds;
+    final q = normalizeFuzzyText(_prefs.sidebarFilterQuery.value.trim());
+    if (q.isEmpty) return pinned;
     final srcSig = Object.hash(pinned.length, _ts.pinnedNodeIds.length);
     if (_filteredPinnedNodesMemo case (final s, final k, final list)
-        when s == srcSig && _sameStringList(k, ids)) {
+        when s == srcSig && k == q) {
       return list;
     }
-    final list = _selectById(pinned, ids, (n) => n.id);
-    _filteredPinnedNodesMemo = (srcSig, ids, list);
+    final tokens = q.split(' ').where((t) => t.isNotEmpty).toList();
+    final list = <EngineNode>[
+      for (final n in pinned)
+        if (_matchesAllTokens(normalizeFuzzyText(n.content), tokens)) n,
+    ];
+    _filteredPinnedNodesMemo = (srcSig, q, list);
     return list;
+  }
+
+  static bool _matchesAllTokens(String normText, List<String> tokens) {
+    for (final tok in tokens) {
+      if (!normText.contains(tok)) return false;
+    }
+    return true;
   }
 
   Future<void> reloadActiveNodes(String threadId) async {

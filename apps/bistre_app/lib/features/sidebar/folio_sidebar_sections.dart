@@ -19,35 +19,49 @@ import 'folio_sidebar_rows.dart';
 const EdgeInsetsDirectional kSidebarListPadding =
     EdgeInsetsDirectional.fromSTEB(8, 2, 8, 12);
 
-/// Date-grouped entry for the sidebar Chats list.
+/// Pinned or date-grouped entry for the sidebar Chats list.
 sealed class SidebarChatEntry {
   const SidebarChatEntry();
 }
 
 final class ChatListHeader extends SidebarChatEntry {
-  const ChatListHeader(this.labelKey, {required this.isFirst});
+  const ChatListHeader(
+    this.labelKey, {
+    required this.isFirst,
+    required this.count,
+    this.isPinnedGroup = false,
+  });
+
   final L10nKey labelKey;
   final bool isFirst;
+  final int count;
+  final bool isPinnedGroup;
 }
 
 final class ChatListThread extends SidebarChatEntry {
-  const ChatListThread(this.thread);
+  const ChatListThread(this.thread, {this.inPinnedGroup = false});
+
   final EngineThread thread;
+  final bool inPinnedGroup;
 }
 
-/// Groups [threads] into Today, Yesterday, Previous 7 days, and Older buckets.
+/// Groups [threads] into a top Pinned section followed by Today, Yesterday,
+/// Previous 7 days, and Older buckets. When [isFiltering] is true or
+/// [showDates] is false, preserves ranked/flat order without bucket headers.
 List<SidebarChatEntry> buildSidebarDateEntries(
   List<EngineThread> threads, {
   required DateTime now,
   bool showDates = true,
+  bool isFiltering = false,
 }) {
   if (threads.isEmpty) return const <SidebarChatEntry>[];
-  if (!showDates) {
+  if (isFiltering || !showDates) {
     return <SidebarChatEntry>[for (final t in threads) ChatListThread(t)];
   }
   final todayMs = DateTime(now.year, now.month, now.day).millisecondsSinceEpoch;
   final yesterdayMs = todayMs - Duration.millisecondsPerDay;
   final weekMs = todayMs - 7 * Duration.millisecondsPerDay;
+  final pinned = <EngineThread>[];
   final buckets = <L10nKey, List<EngineThread>>{
     L10nKey.sidebarGroupToday: <EngineThread>[],
     L10nKey.sidebarGroupYesterday: <EngineThread>[],
@@ -55,6 +69,10 @@ List<SidebarChatEntry> buildSidebarDateEntries(
     L10nKey.sidebarGroupOlder: <EngineThread>[],
   };
   for (final t in threads) {
+    if (t.isPinned) {
+      pinned.add(t);
+      continue;
+    }
     final ms = t.updatedAtMs;
     final key = (ms < 1000000000 || ms >= todayMs)
         ? L10nKey.sidebarGroupToday
@@ -67,9 +85,23 @@ List<SidebarChatEntry> buildSidebarDateEntries(
   }
   final entries = <SidebarChatEntry>[];
   var first = true;
+  if (pinned.isNotEmpty) {
+    entries.add(
+      ChatListHeader(
+        L10nKey.sidebarTabPinned,
+        isFirst: first,
+        count: pinned.length,
+        isPinnedGroup: true,
+      ),
+    );
+    first = false;
+    for (final t in pinned) {
+      entries.add(ChatListThread(t, inPinnedGroup: true));
+    }
+  }
   for (final e in buckets.entries) {
     if (e.value.isEmpty) continue;
-    entries.add(ChatListHeader(e.key, isFirst: first));
+    entries.add(ChatListHeader(e.key, isFirst: first, count: e.value.length));
     first = false;
     for (final t in e.value) {
       entries.add(ChatListThread(t));
@@ -78,15 +110,76 @@ List<SidebarChatEntry> buildSidebarDateEntries(
   return entries;
 }
 
-/// Shared muted small-caps section header for sidebar groups (date buckets, Pinned).
-Widget sidebarSectionHeader(BistreThemeData theme, String label) => InkText(
-  label,
-  role: InkTextRole.sectionEyebrow,
-  color: theme.inkMuted,
-  isHeader: true,
-);
+/// Formats a compact, tabular-numeral relative timestamp for a thread row.
+/// Returns `null` for synthetic test timestamps below epoch 1e9 ms.
+String? formatSidebarTimestamp(
+  int updatedAtMs, {
+  required DateTime now,
+  required BistreLocalizationController l10n,
+  required bool use24Hour,
+}) {
+  if (updatedAtMs < 1000000000) return null;
+  final todayStart = DateTime(now.year, now.month, now.day);
+  final todayMs = todayStart.millisecondsSinceEpoch;
+  final dt = DateTime.fromMillisecondsSinceEpoch(updatedAtMs);
+  if (updatedAtMs >= todayMs) {
+    return l10n.formatClockTime(dt, use24Hour: use24Hour);
+  }
+  final weekMs = todayMs - 7 * Duration.millisecondsPerDay;
+  if (updatedAtMs >= weekMs) {
+    final dtDayStart = DateTime(
+      dt.year,
+      dt.month,
+      dt.day,
+    ).millisecondsSinceEpoch;
+    final days = ((todayMs - dtDayStart) ~/ Duration.millisecondsPerDay).clamp(
+      1,
+      7,
+    );
+    return l10n.t(L10nKey.usageUnitDays, {'value': '$days'});
+  }
+  final mm = dt.month.toString().padLeft(2, '0');
+  final dd = dt.day.toString().padLeft(2, '0');
+  final raw = dt.year == now.year ? '$mm-$dd' : '${dt.year}-$mm';
+  return l10n.textDirection == TextDirection.rtl ? l10n.isolateLtr(raw) : raw;
+}
 
-/// Empty-list placeholder shared by the Chats and Pinned sidebar tabs.
+/// Architectural hairline section header for sidebar groups (Pinned, date buckets,
+/// Pinned replies) pairing a muted eyebrow label with a quiet tabular count.
+Widget sidebarSectionHeader(
+  BistreThemeData theme,
+  String label, {
+  int? count,
+  bool isFirst = true,
+  bool isPinnedGroup = false,
+}) => bistreColumn([
+  if (!isFirst) BistreSpacing.steb(2, 6, 2, 8).pad(const FolioDivider()),
+  BistreSpacing.steb(10, isFirst ? 6 : 0, 10, 5).pad(
+    bistreRow(
+      [
+        if (isPinnedGroup) BistreUiIcon.pinFilled.glyph(10, theme.accentBrass),
+        InkText(
+          label,
+          role: InkTextRole.sectionEyebrow,
+          color: theme.inkMuted,
+          isHeader: true,
+          singleLine: true,
+        ).exp,
+        if (count != null)
+          InkText.caption(
+            '$count',
+            color: theme.inkMuted,
+            tabularFigures: true,
+            singleLine: true,
+          ),
+      ],
+      spacing: 5,
+      max: true,
+    ),
+  ),
+]);
+
+/// Minimal show-don't-tell empty-list placeholder shared by Chats and Pinned tabs.
 class SidebarEmptyListState extends StatelessWidget {
   const SidebarEmptyListState({
     super.key,
@@ -105,17 +198,9 @@ class SidebarEmptyListState extends StatelessWidget {
       child: BistreSpacing.sym(14, 36).pad(
         Column(
           mainAxisSize: MainAxisSize.min,
-          spacing: 10,
+          spacing: 8,
           children: [
-            bistrePanel(
-              theme.bgElevated,
-              radius: BistreRadius.surface,
-              border: theme.reducedEffects
-                  ? theme.borderControl
-                  : theme.borderHairline,
-              padding: const EdgeInsetsDirectional.all(10),
-              child: icon.glyph(18, theme.inkSecondary),
-            ),
+            icon.glyph(18, theme.inkMuted),
             BistreLiveStatus.text(
               emptyText,
               color: theme.inkMuted,
@@ -156,27 +241,42 @@ class SidebarPinnedList extends StatelessWidget {
     }
     final items = <Widget>[
       if (pinnedThreads.isNotEmpty) ...[
-        BistreSpacing.steb(
-          10,
-          4,
-          10,
-          4,
-        ).pad(sidebarSectionHeader(theme, l10n.t(L10nKey.sidebarTabChat))),
+        sidebarSectionHeader(
+          theme,
+          l10n.t(L10nKey.sidebarTabChat),
+          count: pinnedThreads.length,
+          isPinnedGroup: true,
+        ),
         for (final t in pinnedThreads) buildThreadRow(t),
       ],
       if (pinnedNodes.isNotEmpty) ...[
-        BistreSpacing.steb(10, pinnedThreads.isEmpty ? 4 : 12, 10, 4).pad(
-          bistreRow([
-            sidebarSectionHeader(
-              theme,
-              l10n.t(L10nKey.chatPinnedRepliesTitle),
-            ).exp,
-            EngravedButton(
-              label: l10n.t(L10nKey.chatPinnedRepliesOpen),
-              compact: true,
-              onPressed: () => onCloseThen(ctrl.togglePinnedPanel),
-            ),
-          ], max: true),
+        if (pinnedThreads.isNotEmpty)
+          BistreSpacing.steb(2, 8, 2, 6).pad(const FolioDivider()),
+        BistreSpacing.steb(10, pinnedThreads.isEmpty ? 6 : 0, 10, 5).pad(
+          bistreRow(
+            [
+              InkText(
+                l10n.t(L10nKey.chatPinnedRepliesTitle),
+                role: InkTextRole.sectionEyebrow,
+                color: theme.inkMuted,
+                isHeader: true,
+                singleLine: true,
+              ).exp,
+              InkText.caption(
+                '${pinnedNodes.length}',
+                color: theme.inkMuted,
+                tabularFigures: true,
+                singleLine: true,
+              ),
+              EngravedButton(
+                label: l10n.t(L10nKey.chatPinnedRepliesOpen),
+                compact: true,
+                onPressed: () => onCloseThen(ctrl.togglePinnedPanel),
+              ),
+            ],
+            spacing: 6,
+            max: true,
+          ),
         ),
         for (final n in pinnedNodes)
           _buildPinnedNodeTile(theme, ctrl, onCloseThen, n),
@@ -205,9 +305,11 @@ Widget _buildPinnedNodeTile(
     onTap: () =>
         onCloseThen(() => unawaited(ctrl.revealNode(node.threadId, node.id))),
     builder: (_, hovered, focused) => bistrePanel(
-      hovered ? theme.hoverTint : theme.bgCanvas,
+      hovered ? theme.hoverTint : null,
       radius: BistreRadius.control,
-      border: focused ? theme.accentBrass : theme.borderHairline,
+      border: focused
+          ? theme.accentBrass
+          : (theme.reducedEffects ? theme.borderControl : theme.borderHairline),
       borderWidth: focused ? 1.5 : 1,
       padding: BistreSpacing.steb(10, 7, 10, 7),
       child: bistreRow(
@@ -227,7 +329,7 @@ Widget _buildPinnedNodeTile(
   ),
 );
 
-/// Minimal, calm single-row footer separated by an inset hairline: zero repeated `Add API Key` clutter.
+/// Minimal, calm single-row footer separated by an inset hairline.
 Widget sidebarQuietFooter(
   BistreThemeData theme,
   BistreLocalizationController l10n, {
