@@ -4043,7 +4043,7 @@ fn write_version_sync_fixture(root: &std::path::Path, version: &str) -> Result<(
             concat!(
                 "<a href=\"https://github.com/baros4294/bistre/releases/download/v{v}/bistre-v{v}-linux-x64.AppImage\">Linux</a>\n",
                 "<a href=\"https://github.com/baros4294/bistre/releases/download/v{v}/sha256sums-linux-x64.txt\">SHA-256</a>\n",
-                "<a href=\"CHANGELOG.md\"><img src=\"https://img.shields.io/badge/version-v{v}-9C5D18\" alt=\"Version v{v}\" /></a>\n",
+                "<a href=\"CHANGELOG.md\">v{v} Changelog</a>\n",
                 "**Platform ABI policy (v{v}):** Supported. **macOS and iOS are unsupported in v{v}.**\n",
                 "- Rust 1.100.0 and Flutter 3.50.1\n",
             ),
@@ -4096,7 +4096,7 @@ fn version_bump_updates_all_surfaces_atomically_and_is_idempotent() -> Result<()
     let readme = crate::io_util::read_string_opt(&root.join("README.md")).unwrap_or_default();
     assert!(readme.contains("releases/download/v2.9.0/bistre-v2.9.0-linux-x64.AppImage"));
     assert!(readme.contains("releases/download/v2.9.0/sha256sums-linux-x64.txt"));
-    assert!(readme.contains("badge/version-v2.9.0-9C5D18\" alt=\"Version v2.9.0\""));
+    assert!(readme.contains("<a href=\"CHANGELOG.md\">v2.9.0 Changelog</a>"));
     assert!(readme.contains("Platform ABI policy (v2.9.0):"));
     assert!(readme.contains("macOS and iOS are unsupported in v2.9.0."));
     assert!(readme.contains("Rust 1.100.0 and Flutter 3.50.1"));
@@ -4139,7 +4139,7 @@ fn version_sync_catches_drift_in_iss_metainfo_and_readme() -> Result<(), String>
         concat!(
             "<a href=\"https://github.com/baros4294/bistre/releases/download/v2.8.0/bistre-v2.8.0-linux-x64.AppImage\">Linux</a>\n",
             "<a href=\"https://github.com/baros4294/bistre/releases/download/v2.9.0/sha256sums-linux-x64.txt\">SHA-256</a>\n",
-            "<a href=\"CHANGELOG.md\"><img src=\"https://img.shields.io/badge/version-v2.8.0-9C5D18\" alt=\"Version v2.8.0\" /></a>\n",
+            "<a href=\"CHANGELOG.md\">v2.8.0 Changelog</a>\n",
             "**Platform ABI policy (v2.8.0):** Supported. **macOS and iOS are unsupported in v2.8.0.**\n",
         ),
     )?;
@@ -4180,8 +4180,8 @@ fn version_sync_catches_drift_in_iss_metainfo_and_readme() -> Result<(), String>
     assert!(
         readme_hits
             .iter()
-            .any(|f| f.message.contains("version badge URL")),
-        "expected README badge mismatch: {readme_hits:?}"
+            .any(|f| f.message.contains("header changelog version link")),
+        "expected README header changelog version mismatch: {readme_hits:?}"
     );
     assert!(
         readme_hits

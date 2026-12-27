@@ -2,8 +2,8 @@
 //!
 //! Portable export scope:
 //! - Included: `AppSettings`, UI display prefs, default models, history limit, media options,
-//!   assistants (greetings + tool overrides), prompt presets, projects, agent tool/MCP config,
-//!   memories, and scheduled cron jobs.
+//!   assistants (greetings + tool overrides), projects, agent tool/MCP config, memories, and
+//!   scheduled cron jobs.
 //! - Intentionally excluded: provider credentials/URLs/advanced configs (covered by provider share
 //!   codes), OS vault secrets, local workspace paths, and transient runtime tables (`agent_runs`,
 //!   `run_steps`, `agent_run_chunks`, `steering_queue`, `workspace_checkpoints`, `background_tasks`,
@@ -44,7 +44,6 @@ pub(crate) struct SettingsBundleV2 {
     pub(crate) history_message_limit: Option<String>,
     pub(crate) media_options: Option<Value>,
     pub(crate) assistants: Vec<ExportedAssistant>,
-    pub(crate) prompt_presets: Option<Value>,
     pub(crate) agent: ExportedAgentSettings,
     pub(crate) memories: Vec<MemoryEntryRecord>,
     pub(crate) schedules: Vec<CronJobRecord>,
@@ -140,7 +139,6 @@ pub(crate) fn export_settings_json(storage: &StorageHandle) -> BistreResult<Stri
         history_message_limit: storage.get_kv_meta("settings.history_message_limit")?,
         media_options: read_json_kv(storage, "settings.media_options")?,
         assistants,
-        prompt_presets: read_json_kv(storage, "settings.prompt_presets")?,
         agent,
         memories,
         schedules,
@@ -211,7 +209,6 @@ fn import_v2_bundle(
         ("settings.default_models", bundle.default_models.as_ref()),
         ("settings.favorite_models", bundle.favorite_models.as_ref()),
         ("settings.media_options", bundle.media_options.as_ref()),
-        ("settings.prompt_presets", bundle.prompt_presets.as_ref()),
     ] {
         push_optional_json_kv(&mut kv_sets, key, val)?;
     }
@@ -375,7 +372,6 @@ fn scrub_settings_paths(settings: &mut AppSettings) {
         persistent_mode: _,
         android_keep_ready: _,
         disabled_thinking_levels: _,
-        prompt_presets_json: _,
         mask_window_title_and_notifications: _,
     } = settings;
 

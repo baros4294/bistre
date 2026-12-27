@@ -37,6 +37,69 @@ pub enum AuthMode {
     Query,
 }
 
+/// Outbound request JSON body: pre-serialized UTF-8 bytes on the hot path (zero intermediate
+/// `serde_json::Value` DOM), lazily promoted to `Value` only for cold-path mutations
+/// (`extra_body_fields`, cached negative capabilities, or HTTP 400 heals).
+#[derive(Debug, Clone)]
+pub(crate) enum WireBody {
+    JsonBytes(Vec<u8>),
+    JsonValue(Value),
+}
+
+impl WireBody {
+    pub(crate) fn as_json_bytes(&self) -> Result<std::borrow::Cow<'_, [u8]>, serde_json::Error> {
+        match self {
+            Self::JsonBytes(bytes) => Ok(std::borrow::Cow::Borrowed(bytes.as_slice())),
+            Self::JsonValue(val) => serde_json::to_vec(val).map(std::borrow::Cow::Owned),
+        }
+    }
+
+    pub(crate) fn into_json_bytes(self) -> Result<Vec<u8>, serde_json::Error> {
+        match self {
+            Self::JsonBytes(bytes) => Ok(bytes),
+            Self::JsonValue(val) => serde_json::to_vec(&val),
+        }
+    }
+
+    pub(crate) fn to_json_vec(&self) -> Result<Vec<u8>, serde_json::Error> {
+        match self {
+            Self::JsonBytes(bytes) => Ok(bytes.clone()),
+            Self::JsonValue(val) => serde_json::to_vec(val),
+        }
+    }
+
+    pub(crate) fn as_value_mut(&mut self) -> Option<&mut Value> {
+        if let Self::JsonBytes(bytes) = self {
+            let Ok(text) = std::str::from_utf8(bytes) else {
+                return None;
+            };
+            let Ok(val) = serde_json::from_str::<Value>(text) else {
+                return None;
+            };
+            *self = Self::JsonValue(val);
+        }
+        match self {
+            Self::JsonValue(val) => Some(val),
+            Self::JsonBytes(_) => None,
+        }
+    }
+
+    pub(crate) fn to_value(&self) -> Value {
+        match self {
+            Self::JsonValue(val) => val.clone(),
+            Self::JsonBytes(bytes) => {
+                let Ok(text) = std::str::from_utf8(bytes) else {
+                    return Value::Null;
+                };
+                match serde_json::from_str::<Value>(text) {
+                    Ok(val) => val,
+                    Err(_) => Value::Null,
+                }
+            }
+        }
+    }
+}
+
 /// One credential-free outbound request; auth is attached per attempt by `providers::dispatch`.
 #[derive(Debug, Clone)]
 pub(crate) struct WireRequest {
@@ -44,10 +107,17 @@ pub(crate) struct WireRequest {
     pub method: http::Method,
     pub url: String,
     pub headers: HeaderMap,
-    pub body: Option<Value>,
+    pub body: Option<WireBody>,
     pub auth: AuthMode,
     /// Explicit per-provider opt-in permitting non-loopback `http://` (default `false`).
     pub allow_insecure_http: bool,
+}
+
+#[cfg(test)]
+impl WireRequest {
+    pub(crate) fn body_value(&self) -> Value {
+        self.body.as_ref().map_or(Value::Null, WireBody::to_value)
+    }
 }
 
 /// Optional per-request extensions: replay policy context, active wire tools, stateful chaining
@@ -294,45 +364,6 @@ pub fn apply_openrouter_media_privacy(body: &mut Value, base_url: &str, private_
         && let Some(obj) = body.as_object_mut()
     {
         apply_openrouter_privacy_fields(obj, private_requests);
-    }
-}
-
-/// Inserts either `cachedContent` (when active) or inline `tools` + `systemInstruction` into a
-/// Gemini `generateContent` request JSON object.
-pub(crate) fn apply_gemini_gc_prefix(
-    obj: &mut Map<String, Value>,
-    system_prompt: &str,
-    base_tools: &[Value],
-    has_tools: bool,
-    options: &StreamRequestOptions<'_>,
-) {
-    if !options.disable_prompt_cache
-        && let Some(cache_name) = options
-            .gemini_cached_content
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-    {
-        obj.insert(
-            "cachedContent".to_owned(),
-            Value::String(cache_name.to_owned()),
-        );
-        return;
-    }
-    if has_tools {
-        let gc_tools = crate::wire_history_gemini::gemini_generate_content_tools(
-            base_tools,
-            options.paid_tools.search,
-            options.provider_tools,
-        );
-        if !gc_tools.is_empty() {
-            obj.insert("tools".to_owned(), Value::Array(gc_tools));
-        }
-    }
-    if !system_prompt.trim().is_empty() {
-        obj.insert(
-            "systemInstruction".to_owned(),
-            serde_json::json!({ "parts": [{ "text": system_prompt }] }),
-        );
     }
 }
 

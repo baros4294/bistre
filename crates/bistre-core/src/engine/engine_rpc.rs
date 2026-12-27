@@ -22,7 +22,7 @@ use crate::{
     NodeRole, ProviderDialect, ProviderPatch, SearchNodesFilter, SteeringLane, SystemPowerEvent,
     ThreadMode, ThreadPatch, mcp,
 };
-#[cfg(feature = "desktop-ipc")]
+#[cfg(feature = "daemon-server")]
 pub(crate) use bistre_ipc_client::SUBSCRIBE_EVENTS;
 #[cfg(feature = "desktop-ipc")]
 pub(crate) use local_ipc::LocalIpcEngine;
@@ -314,13 +314,11 @@ macro_rules! rpc_handler_table {
 }
 
 macro_rules! main_rpc_table { ($($t:tt)*) => { rpc_handler_table!(MAIN_RPC_HANDLERS; $($t)*); }; }
-macro_rules! prompt_rpc_table { ($($t:tt)*) => { rpc_handler_table!(PROMPT_RPC_HANDLERS; $($t)*); }; }
 macro_rules! rewind_rpc_table { ($($t:tt)*) => { rpc_handler_table!(REWIND_RPC_HANDLERS; $($t)*); }; }
 macro_rules! settings_rpc_table { ($($t:tt)*) => { rpc_handler_table!(SETTINGS_RPC_HANDLERS; $($t)*); }; }
 macro_rules! render_rpc_table { ($($t:tt)*) => { rpc_handler_table!(RENDER_RPC_HANDLERS; $($t)*); }; }
 
 with_engine_rpc_table!(main_rpc_table);
-crate::catalog::prompts::with_prompt_rpc_table!(prompt_rpc_table);
 crate::tools::engine_ops::with_rewind_rpc_table!(rewind_rpc_table);
 crate::catalog::settings_projection::with_settings_rpc_table!(settings_rpc_table);
 crate::engine::render_projection::with_render_rpc_table!(render_rpc_table);
@@ -334,7 +332,6 @@ fn dispatch_engine_rpc_inner<'a>(
     const ALL_TABLES: &[&[(&str, RpcHandler)]] = &[
         SPECIAL_RPC_HANDLERS,
         MAIN_RPC_HANDLERS,
-        PROMPT_RPC_HANDLERS,
         REWIND_RPC_HANDLERS,
         SETTINGS_RPC_HANDLERS,
         RENDER_RPC_HANDLERS,

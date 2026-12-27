@@ -228,7 +228,7 @@ fn live_voice_streaming_barge_in_and_openai_ga_events() -> TestResult {
 
     handle_openai_live_json(
         "s1",
-        &json!({"type": "response.output_audio.delta", "delta": b64}),
+        &json!({"type": "response.output_audio.delta", "delta": b64}).to_string(),
         &mut state,
         &tx,
         None,
@@ -242,7 +242,7 @@ fn live_voice_streaming_barge_in_and_openai_ga_events() -> TestResult {
 
     handle_openai_live_json(
         "s1",
-        &json!({"type": "response.output_audio_transcript.delta", "delta": "Hi"}),
+        &json!({"type": "response.output_audio_transcript.delta", "delta": "Hi"}).to_string(),
         &mut state,
         &tx,
         None,
@@ -257,7 +257,8 @@ fn live_voice_streaming_barge_in_and_openai_ga_events() -> TestResult {
         &json!({
             "type": "conversation.item.added",
             "item": {"role": "assistant", "content": [{"text": "Done"}]}
-        }),
+        })
+        .to_string(),
         &mut state,
         &tx,
         None,
@@ -269,7 +270,7 @@ fn live_voice_streaming_barge_in_and_openai_ga_events() -> TestResult {
 
     handle_openai_live_json(
         "s1",
-        &json!({"type": "input_audio_buffer.speech_started"}),
+        r#"{"type":"input_audio_buffer.speech_started"}"#,
         &mut state,
         &tx,
         None,
@@ -283,7 +284,7 @@ fn live_voice_streaming_barge_in_and_openai_ga_events() -> TestResult {
 
     handle_openai_live_json(
         "s1",
-        &json!({"type": "error", "error": {"code": "rate_limit", "message": "slow down"}}),
+        r#"{"type":"error","error":{"code":"rate_limit","message":"slow down"}}"#,
         &mut state,
         &tx,
         None,
@@ -303,7 +304,7 @@ fn live_voice_gemini_barge_in_clears_buffered_audio() -> TestResult {
     gem_state.push_audio("s2", &[0_u8; 400], 24_000, &tx, None);
     handle_gemini_live_json(
         "s2",
-        &json!({"serverContent": {"interrupted": true}}),
+        r#"{"serverContent":{"interrupted":true}}"#,
         &mut gem_state,
         &tx,
         None,

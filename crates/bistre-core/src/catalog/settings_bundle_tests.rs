@@ -36,10 +36,6 @@ fn seed_full_source_storage(
     )?;
     for (k, v) in [
         ("settings.ui_prefs", r#"{"enterToSend":false}"#),
-        (
-            "settings.prompt_presets",
-            r#"[{"id":"p1","name":"Brief","body":"Be brief."}]"#,
-        ),
         ("agent.web_search", "duckduckgo"),
         ("provider.adv:prov_secret", r#"{"providerTools":true}"#),
     ] {
@@ -709,7 +705,6 @@ fn v2_export_omits_app_skills_and_import_accepts_null_optional_values()
         "favorite_models": null,
         "history_message_limit": null,
         "media_options": null,
-        "prompt_presets": null,
         "agent": {
             "web_search": null,
             "tool_permissions": null,
@@ -724,7 +719,6 @@ fn v2_export_omits_app_skills_and_import_accepts_null_optional_values()
     assert_eq!(decoded.favorite_models, None);
     assert_eq!(decoded.history_message_limit, None);
     assert_eq!(decoded.media_options, None);
-    assert_eq!(decoded.prompt_presets, None);
     assert_eq!(decoded.agent.web_search, None);
     assert_eq!(decoded.agent.tool_permissions, None);
     assert!(import_settings_json(&storage, &null_fields_bundle.to_string(), false).is_ok());

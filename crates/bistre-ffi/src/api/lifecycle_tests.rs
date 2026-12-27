@@ -13,8 +13,6 @@ use crate::state::{
 fn opened_stub(stub: std::sync::Arc<TestEngineStub>) -> OpenedEngine {
     OpenedEngine {
         engine: ActiveEngine::TestStub(stub),
-        #[cfg(all(any(windows, target_os = "linux"), feature = "in-process-engine"))]
-        writer_lock: None,
     }
 }
 

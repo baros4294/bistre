@@ -42,7 +42,6 @@ pub enum ActionSourceKind {
     BuiltinCommand,
     SlashCommand,
     Skill,
-    PromptTemplate,
     MentionKind,
     WorkspaceFile,
     Thread,
@@ -424,13 +423,13 @@ mod tests {
 
     #[test]
     fn query_action_stream_ranks_exact_prefix_fuzzy_and_usage() {
-        let mut prompt_hi = sample_item("p1", "/prompt:1", "Compare drafts", "Prompt body");
-        prompt_hi.source = ActionSourceKind::PromptTemplate;
-        prompt_hi.usage_count = 12;
+        let mut skill_hi = sample_item("p1", "/skill:1", "Compare drafts", "Skill body");
+        skill_hi.source = ActionSourceKind::Skill;
+        skill_hi.usage_count = 12;
 
-        let mut prompt_lo = sample_item("p2", "/prompt:2", "Compare drafts", "Prompt body");
-        prompt_lo.source = ActionSourceKind::PromptTemplate;
-        prompt_lo.usage_count = 2;
+        let mut skill_lo = sample_item("p2", "/skill:2", "Compare drafts", "Skill body");
+        skill_lo.source = ActionSourceKind::Skill;
+        skill_lo.usage_count = 2;
 
         let req = ActionQueryRequest {
             trigger: ActionTriggerKind::Slash,
@@ -438,9 +437,9 @@ mod tests {
             raw_input: None,
             limit: 10,
             items: vec![
-                prompt_lo,
+                skill_lo,
                 sample_item("c1", "/compare", "/compare", "Compare sibling branches"),
-                prompt_hi,
+                skill_hi,
                 sample_item("c2", "/clear", "/clear", "Start a new chat"),
             ],
         };

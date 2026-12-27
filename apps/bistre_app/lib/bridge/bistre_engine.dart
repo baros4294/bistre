@@ -29,7 +29,6 @@ typedef _J = Map<String, Object?>;
 /// `bistre_core::dispatch_engine_rpc`.
 class FrbBistreEngineGateway
     with
-        FrbPromptRpcMixin,
         FrbModelCatalogRpcMixin,
         FrbSearchRpcMixin,
         FrbRewindRpcMixin,

@@ -19,15 +19,29 @@ pub(crate) const MAX_CAPPED_BODY_BYTES: usize = 256 * 1024 * 1024;
 /// Optional backpressure wake hook notified after a body chunk is consumed.
 pub(super) type UnpauseHook = Box<dyn Fn() + Send>;
 
+/// Optional transport cancellation hook invoked if the response is dropped before EOF.
+pub(super) type CancelHook = Box<dyn FnOnce() + Send>;
+
 /// Streaming HTTP response with transparent bounded RFC 1952 gzip decompression.
 pub struct HttpResponse {
     status: StatusCode,
     headers: HeaderMap,
     body: mpsc::Receiver<Result<Bytes, HttpError>>,
     unpause: Option<UnpauseHook>,
+    cancel: Option<CancelHook>,
     read_timeout: Option<Duration>,
     gzip: Option<GzipStreamDecoder>,
     eof: bool,
+}
+
+impl Drop for HttpResponse {
+    fn drop(&mut self) {
+        if !self.eof
+            && let Some(cancel) = self.cancel.take()
+        {
+            cancel();
+        }
+    }
 }
 
 impl fmt::Debug for HttpResponse {
@@ -53,6 +67,7 @@ impl HttpResponse {
             headers,
             body,
             unpause,
+            cancel: None,
             read_timeout,
             gzip: if is_gzip {
                 Some(GzipStreamDecoder::new())
@@ -61,6 +76,11 @@ impl HttpResponse {
             },
             eof: false,
         }
+    }
+
+    pub(super) fn with_cancel(mut self, cancel: Option<CancelHook>) -> Self {
+        self.cancel = cancel;
+        self
     }
 
     pub fn status(&self) -> StatusCode {

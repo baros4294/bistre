@@ -21,6 +21,29 @@ pub(crate) struct ActiveRunSlot {
     pub(crate) done_rx: watch::Receiver<bool>,
 }
 
+/// RAII completion handle returned by [`ThreadRunRegistry::detach_slot`].
+///
+/// Signals `done_tx` when [`DetachedRunSlot::complete`] or [`Drop`] runs, letting teardown remove
+/// the active slot before emitting terminal events while guaranteeing waiters on `done_rx` always
+/// wake even if event emission unwinds.
+#[must_use = "hold until terminal events are emitted, then call complete() or drop"]
+pub(crate) struct DetachedRunSlot {
+    done_tx: Arc<watch::Sender<bool>>,
+}
+
+impl DetachedRunSlot {
+    /// Signals completion to all waiters on `done_rx`.
+    pub(crate) fn complete(self) {
+        drop(self);
+    }
+}
+
+impl Drop for DetachedRunSlot {
+    fn drop(&mut self) {
+        self.done_tx.send_replace(true);
+    }
+}
+
 /// Atomic registry mapping each active `thread_id` to its single [`ActiveRunSlot`].
 #[derive(Default)]
 pub(crate) struct ThreadRunRegistry {
@@ -58,25 +81,24 @@ impl ThreadRunRegistry {
         (stop_signal, done_tx)
     }
 
-    /// Atomically removes the active slot for `thread_id` if it still belongs to `run_id`
-    /// and signals `done_tx` under the registry lock.
-    pub(crate) fn complete_and_remove(
+    /// Atomically removes the active slot for `thread_id` if it still belongs to `run_id`,
+    /// returning a [`DetachedRunSlot`] that signals `done_tx` once terminal events are emitted.
+    pub(crate) fn detach_slot(
         &self,
         thread_id: &str,
         run_id: &str,
-        done_tx: &watch::Sender<bool>,
-    ) {
+        done_tx: Arc<watch::Sender<bool>>,
+    ) -> DetachedRunSlot {
         let mut slots = lock_or_recover(&self.slots, "run_registry");
-        if slots
+        let done_tx = if slots
             .get(thread_id)
             .is_some_and(|slot| slot.run_id == run_id)
         {
-            if let Some(slot) = slots.remove(thread_id) {
-                slot.done_tx.send_replace(true);
-            }
+            slots.remove(thread_id).map_or(done_tx, |slot| slot.done_tx)
         } else {
-            done_tx.send_replace(true);
-        }
+            done_tx
+        };
+        DetachedRunSlot { done_tx }
     }
 
     /// Returns `true` while a live run slot is registered for `thread_id`.

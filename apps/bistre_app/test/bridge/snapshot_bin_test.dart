@@ -76,7 +76,6 @@ void _writeSettings(BinWriter w) {
     ..writeString('')
     ..writeBool(false)
     ..writeStrings(const <String>['low'])
-    ..writeString('[]')
     ..writeBool(false);
 }
 

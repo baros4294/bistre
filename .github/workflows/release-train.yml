@@ -105,6 +105,44 @@ jobs:
           fi
           unset AUTOMERGE_TOKEN GITHUB_FALLBACK_TOKEN
 
+          gh_retry() {
+            local max_attempts=3
+            local delay="${RELEASE_TRAIN_RETRY_DELAY_SECONDS:-5}"
+            local attempt=1
+            local out_file err_file rc err_text err_lc
+            local http_net_re='(^|[^[:alnum:]#/])(500|502|503|504)([^[:alnum:]/]|$)|bad gateway|service unavailable|gateway timeout|internal server error|connection reset|connection refused|broken pipe|timed out|i/o timeout|tls handshake timeout|temporary failure in name resolution|no such host|(^|[^[:alnum:]])eof([^[:alnum:]]|$)'
+            out_file="$(mktemp)"
+            err_file="$(mktemp)"
+            while true; do
+              rc=0
+              gh "$@" >"$out_file" 2>"$err_file" || rc=$?
+              if [ "$rc" -eq 0 ]; then
+                cat "$out_file"
+                if [ -s "$err_file" ]; then
+                  cat "$err_file" >&2
+                fi
+                rm -f "$out_file" "$err_file"
+                return 0
+              fi
+              if [ -s "$out_file" ]; then
+                cat "$out_file" >&2
+              fi
+              if [ -s "$err_file" ]; then
+                cat "$err_file" >&2
+              fi
+              err_text="$(cat "$err_file" "$out_file")"
+              err_lc="${err_text,,}"
+              if [ "$attempt" -lt "$max_attempts" ] && [[ "$err_lc" =~ $http_net_re ]]; then
+                echo "Transient gh error on attempt ${attempt}/${max_attempts}; retrying in ${delay}s..." >&2
+                sleep "$delay"
+                attempt=$((attempt + 1))
+                continue
+              fi
+              rm -f "$out_file" "$err_file"
+              return "$rc"
+            done
+          }
+
           if [ "$EVENT_NAME" = "workflow_run" ]; then
             head_sha="$(git rev-parse HEAD)"
             if [ -n "$WORKFLOW_RUN_SHA" ] && [ "$head_sha" != "$WORKFLOW_RUN_SHA" ]; then
@@ -162,7 +200,7 @@ jobs:
           git commit -m "$commit_title"
 
           local_tree="$(git rev-parse 'HEAD^{tree}')"
-          existing_pr_json="$(gh pr list --repo "$REPO" --base main --head "$RELEASE_BRANCH" --state open --json number,url --jq '.[0] // empty')"
+          existing_pr_json="$(gh_retry pr list --repo "$REPO" --base main --head "$RELEASE_BRANCH" --state open --json number,url --jq '.[0] // empty')"
           auth_header="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)"
 
           if [ -n "$existing_pr_json" ]; then
@@ -195,13 +233,13 @@ jobs:
           )"
 
           if [ -z "$existing_pr_json" ]; then
-            pr_url="$(gh pr create --repo "$REPO" --base main --head "$RELEASE_BRANCH" --title "$commit_title" --body "$pr_body")"
+            pr_url="$(gh_retry pr create --repo "$REPO" --base main --head "$RELEASE_BRANCH" --title "$commit_title" --body "$pr_body")"
             pr_number="${pr_url##*/}"
             echo "Opened release train PR: ${pr_url}"
           else
             pr_number="$(jq -r '.number // empty' <<<"$existing_pr_json")"
             existing_url="$(jq -r '.url // empty' <<<"$existing_pr_json")"
-            gh pr edit "$pr_number" --repo "$REPO" --title "$commit_title" --body "$pr_body" >/dev/null
+            gh_retry pr edit "$pr_number" --repo "$REPO" --title "$commit_title" --body "$pr_body" >/dev/null
             echo "Updated release train PR: ${existing_url}"
           fi
 
@@ -214,6 +252,6 @@ jobs:
             echo "Pushed with AUTOMERGE_TOKEN; pull_request event will trigger ci.yml automatically."
           else
             # GITHUB_TOKEN pushes do not trigger pull_request workflows; dispatch PR-scoped CI explicitly.
-            gh workflow run ci.yml --repo "$REPO" --ref "$RELEASE_BRANCH" -f "pr_number=${pr_number}" -f "base_ref=main"
+            gh_retry workflow run ci.yml --repo "$REPO" --ref "$RELEASE_BRANCH" -f "pr_number=${pr_number}" -f "base_ref=main"
             echo "Dispatched PR-scoped ci.yml on ${RELEASE_BRANCH} for PR #${pr_number}."
           fi

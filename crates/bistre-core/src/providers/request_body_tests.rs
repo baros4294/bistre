@@ -3,6 +3,7 @@
 use super::*;
 use crate::registry::Modality;
 use bistre_protocol::{ReasoningEffort, ServiceTier};
+use serde_json::json;
 
 fn at<'a>(v: &'a Value, ptr: &str) -> &'a Value {
     v.pointer(ptr).unwrap_or(&Value::Null)
@@ -26,8 +27,7 @@ fn body(dialect: ProviderDialect, base: &str) -> Value {
         GenerationParams::default(),
         false,
     )
-    .body
-    .unwrap_or(Value::Null)
+    .body_value()
 }
 
 /// `OpenRouter` requests ask for providers that keep no data (plus `zdr: true` when private);
@@ -73,8 +73,7 @@ fn openai_responses_requests_encrypted_reasoning_under_model_default_when_statel
         },
         false,
     )
-    .body
-    .unwrap_or(Value::Null);
+    .body_value();
     assert!(off.get("include").is_none());
 }
 
@@ -96,8 +95,7 @@ fn anthropic_off_omits_thinking_and_active_thinking_omits_sampling() {
         },
         false,
     )
-    .body
-    .unwrap_or(Value::Null);
+    .body_value();
     assert!(off.get("thinking").is_none());
     // Valid sampling parameters are respected whenever thinking is off.
     assert!(off.get("temperature").is_some());
@@ -116,8 +114,7 @@ fn anthropic_off_omits_thinking_and_active_thinking_omits_sampling() {
         },
         false,
     )
-    .body
-    .unwrap_or(Value::Null);
+    .body_value();
     assert_eq!(
         at(&active, "/thinking"),
         &json!({"type": "adaptive", "display": "summarized"})
@@ -143,8 +140,7 @@ fn gemini_and_anthropic_support_custom_thinking_levels_and_numeric_budgets() {
         &xhigh_params,
         false,
     )
-    .and_then(|f| f.body)
-    .unwrap_or(Value::Null);
+    .map_or(Value::Null, |f| f.body_value());
     assert_eq!(
         at(&gc, "/generationConfig/thinkingConfig/thinkingLevel"),
         "XHIGH"
@@ -165,8 +161,7 @@ fn gemini_and_anthropic_support_custom_thinking_levels_and_numeric_budgets() {
         budget_params.clone(),
         false,
     )
-    .body
-    .unwrap_or(Value::Null);
+    .body_value();
     assert_eq!(
         at(&anth, "/thinking"),
         &json!({"type": "enabled", "budget_tokens": 20_000})
@@ -183,7 +178,7 @@ fn gemini_and_anthropic_support_custom_thinking_levels_and_numeric_budgets() {
         budget_params.clone(),
         false,
     );
-    let gem_primary = gem_budget.body.unwrap_or(Value::Null);
+    let gem_primary = gem_budget.body_value();
     assert_eq!(
         at(&gem_primary, "/generation_config/thinking_budget"),
         20_000
@@ -202,8 +197,7 @@ fn gemini_and_anthropic_support_custom_thinking_levels_and_numeric_budgets() {
         &budget_params,
         false,
     )
-    .and_then(|f| f.body)
-    .unwrap_or(Value::Null);
+    .map_or(Value::Null, |f| f.body_value());
     assert_eq!(
         at(&gem_gc, "/generationConfig/thinkingConfig/thinkingBudget"),
         20_000
@@ -223,8 +217,7 @@ fn gemini_and_anthropic_support_custom_thinking_levels_and_numeric_budgets() {
         custom_params,
         false,
     )
-    .body
-    .unwrap_or(Value::Null);
+    .body_value();
     assert_eq!(at(&oai_custom, "/reasoning/effort"), "none");
 }
 
@@ -249,8 +242,7 @@ fn service_tiers_and_background_mode_wire_by_dialect() {
         &HashMap::<String, String>::new(),
         &opts,
     )
-    .body
-    .unwrap_or(Value::Null);
+    .body_value();
     assert_eq!(oai_private.get("service_tier"), Some(&json!("priority")));
     assert!(oai_private.get("background").is_none());
 
@@ -268,8 +260,7 @@ fn service_tiers_and_background_mode_wire_by_dialect() {
         &HashMap::<String, String>::new(),
         &opts,
     )
-    .body
-    .unwrap_or(Value::Null);
+    .body_value();
     assert_eq!(oai_stored.get("background"), Some(&json!(true)));
 }
 
@@ -301,8 +292,7 @@ fn picture_settings_reach_chat_requests_for_models_that_draw() {
             &HashMap::<String, String>::new(),
             options,
         )
-        .body
-        .unwrap_or(Value::Null)
+        .body_value()
     };
     let or = send(
         ProviderDialect::CustomOpenAi,
@@ -367,8 +357,7 @@ fn tool_body(dialect: ProviderDialect, provider_tools: bool) -> Value {
         &HashMap::<String, String>::new(),
         &options,
     )
-    .body
-    .unwrap_or(Value::Null)
+    .body_value()
 }
 
 fn tool_ids(body: &Value) -> Vec<String> {
@@ -442,7 +431,7 @@ fn reasoning_effort_reaches_each_dialect_in_its_own_wire_field() {
             ..GenerationParams::default()
         };
         let req = build_stream_request(dialect, "https://x", "m", "", &history, params, false);
-        req.body.unwrap_or(Value::Null)
+        req.body_value()
     };
 
     let openai = body(ProviderDialect::OpenAi, ReasoningEffort::High);
@@ -486,7 +475,7 @@ fn reasoning_effort_reaches_each_dialect_in_its_own_wire_field() {
         max_params.clone(),
         false,
     );
-    let primary = gemini.body.clone().unwrap_or(Value::Null);
+    let primary = gemini.body_value();
     assert_eq!(at(&primary, "/generation_config/thinking_level"), "max");
     assert_eq!(
         at(&primary, "/generation_config/thinking_summaries"),
@@ -501,8 +490,7 @@ fn reasoning_effort_reaches_each_dialect_in_its_own_wire_field() {
         &max_params,
         false,
     )
-    .and_then(|f| f.body)
-    .unwrap_or(Value::Null);
+    .map_or(Value::Null, |f| f.body_value());
     assert_eq!(
         at(&fallback, "/generationConfig/thinkingConfig/thinkingLevel"),
         "MAX"
@@ -562,7 +550,7 @@ fn prompt_caching_openrouter_sticky_session_utility_optout_and_gemini_headers() 
         header_str(&or_req.headers, "x-session-id"),
         Some(ctx.openai_prompt_cache_key().as_str())
     );
-    let or_body = or_req.body.unwrap_or(Value::Null);
+    let or_body = or_req.body_value();
     assert_eq!(
         at(&or_body, "/session_id"),
         ctx.openai_prompt_cache_key().as_str()
@@ -590,8 +578,7 @@ fn prompt_caching_openrouter_sticky_session_utility_optout_and_gemini_headers() 
         &HashMap::<String, String>::new(),
         &util_opts,
     )
-    .body
-    .unwrap_or(Value::Null);
+    .body_value();
     assert_eq!(
         at(&oai_util, "/prompt_cache_options"),
         &json!({"mode": "explicit"})
@@ -614,7 +601,7 @@ fn prompt_caching_openrouter_sticky_session_utility_optout_and_gemini_headers() 
         header_str(&anth_util.headers, "anthropic-version"),
         Some(resolved_anthropic_api_version())
     );
-    let anth_body = anth_util.body.unwrap_or(Value::Null);
+    let anth_body = anth_util.body_value();
     assert!(anth_body.get("cache_control").is_none());
     assert!(anth_body.pointer("/system/0/cache_control").is_none());
 
@@ -652,8 +639,7 @@ fn prompt_caching_openrouter_sticky_session_utility_optout_and_gemini_headers() 
         gemini_uris: &gem_empty,
         options: &gem_opts,
     })
-    .and_then(|f| f.body)
-    .unwrap_or(Value::Null);
+    .map_or(Value::Null, |f| f.body_value());
     assert_eq!(gc_body.get("serviceTier"), Some(&json!("priority")));
     assert!(gc_body.get("service_tier").is_none());
 }

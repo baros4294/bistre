@@ -32,16 +32,9 @@ pub use display_frame::{
 pub(crate) use projection::project_node_json;
 pub(crate) use projection::{needs_ui_projection, project_agent_run_json, project_ui_response};
 pub(crate) use shell_state::{
-    hydrate_shell_reducers_assistants, hydrate_shell_reducers_provider_upsert,
-    hydrate_shell_reducers_providers, hydrate_shell_reducers_runs, hydrate_shell_reducers_settings,
-    hydrate_shell_reducers_thread_remove, hydrate_shell_reducers_thread_upsert,
-    hydrate_shell_reducers_threads,
-};
-#[cfg(feature = "in-process-engine")]
-pub(crate) use shell_state::{hydrate_shell_reducers_boot, hydrate_shell_reducers_thread};
-#[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
-pub(crate) use shell_state::{
     hydrate_shell_reducers_projected_boot, hydrate_shell_reducers_projected_thread,
+    hydrate_shell_reducers_runs, hydrate_shell_reducers_settings,
+    hydrate_shell_reducers_thread_remove, hydrate_shell_reducers_threads,
 };
 pub use shell_state::{
     shell_reducer_create, shell_reducer_destroy, shell_reducer_dispatch_bin,
@@ -329,70 +322,7 @@ pub async fn linux_host_call(action: String, args_json: String) -> Result<String
             ActiveEngine::TestStub(_) => Err(DiagnosticKey::InvalidInput.as_key().to_owned()),
         }
     }
-    #[cfg(feature = "desktop-in-process")]
-    {
-        let str_arg = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or_default();
-        let out = match action.as_str() {
-            "pick_folder" => json!(
-                bistre_core::desktop_helpers::pick_folder(str_arg("title"))
-                    .await
-                    .map_err(ffi_err)?
-            ),
-            "notify" => {
-                let sound = args
-                    .get("play_sound")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
-                bistre_core::desktop_helpers::notify(
-                    str_arg("title"),
-                    str_arg("body"),
-                    sound,
-                    str_arg("urgency"),
-                )
-                .await
-                .map_err(ffi_err)?;
-                Value::Null
-            }
-            "open_file" => {
-                bistre_core::desktop_helpers::open_file(str_arg("path"))
-                    .await
-                    .map_err(ffi_err)?;
-                Value::Null
-            }
-            "open_web_link" => {
-                bistre_core::desktop_helpers::open_web_link(str_arg("url"))
-                    .await
-                    .map_err(ffi_err)?;
-                Value::Null
-            }
-            "open_folder" => {
-                bistre_core::desktop_helpers::open_folder(str_arg("path"))
-                    .await
-                    .map_err(ffi_err)?;
-                Value::Null
-            }
-            "speak_text_aloud" => json!(
-                bistre_core::desktop_helpers::speak_text_aloud(str_arg("text"))
-                    .await
-                    .map_err(ffi_err)?
-            ),
-            "stop_speaking" => {
-                bistre_core::desktop_helpers::stop_speaking();
-                Value::Null
-            }
-            _ => {
-                return Err(format!(
-                    "{}:unknown_linux_action",
-                    DiagnosticKey::InvalidInput.as_key()
-                ));
-            }
-        };
-        Ok(out.to_string())
-    }
-    #[cfg(all(
-        not(all(any(windows, target_os = "linux"), not(feature = "in-process-engine"))),
-        not(feature = "desktop-in-process")
-    ))]
+    #[cfg(not(all(any(windows, target_os = "linux"), not(feature = "in-process-engine"))))]
     {
         drop((action, args));
         std::future::ready(Err(format!(
@@ -416,16 +346,7 @@ pub async fn linux_play_wav_bytes(wav_bytes: Vec<u8>) -> Result<bool, String> {
             ActiveEngine::TestStub(_) => Err(DiagnosticKey::InvalidInput.as_key().to_owned()),
         }
     }
-    #[cfg(feature = "desktop-in-process")]
-    {
-        bistre_core::desktop_helpers::play_wav_bytes(&wav_bytes)
-            .await
-            .map_err(ffi_err)
-    }
-    #[cfg(all(
-        not(all(any(windows, target_os = "linux"), not(feature = "in-process-engine"))),
-        not(feature = "desktop-in-process")
-    ))]
+    #[cfg(not(all(any(windows, target_os = "linux"), not(feature = "in-process-engine"))))]
     {
         drop(wav_bytes);
         std::future::ready(Err(format!(
@@ -452,20 +373,7 @@ pub async fn linux_clipboard_attachments() -> Result<ClipboardAttachments, Strin
             ActiveEngine::TestStub(_) => Err(DiagnosticKey::InvalidInput.as_key().to_owned()),
         }
     }
-    #[cfg(feature = "desktop-in-process")]
-    {
-        let got = bistre_core::desktop_helpers::clipboard_attachments()
-            .await
-            .map_err(ffi_err)?;
-        Ok(ClipboardAttachments {
-            files: got.files,
-            png: got.png,
-        })
-    }
-    #[cfg(all(
-        not(all(any(windows, target_os = "linux"), not(feature = "in-process-engine"))),
-        not(feature = "desktop-in-process")
-    ))]
+    #[cfg(not(all(any(windows, target_os = "linux"), not(feature = "in-process-engine"))))]
     {
         std::future::ready(Err(format!(
             "{}:desktop_host_disabled",

@@ -51,8 +51,47 @@ jobs:
           INPUT_TESTED_SHA: ${{ inputs.tested_sha }}
         run: |
           set -euo pipefail
+
+          gh_retry() {
+            local max_attempts=3
+            local delay="${RELEASE_TAG_RETRY_DELAY_SECONDS:-5}"
+            local attempt=1
+            local out_file err_file rc err_text err_lc
+            local http_net_re='(^|[^[:alnum:]#/])(500|502|503|504)([^[:alnum:]/]|$)|bad gateway|service unavailable|gateway timeout|internal server error|connection reset|connection refused|broken pipe|timed out|i/o timeout|tls handshake timeout|temporary failure in name resolution|no such host|(^|[^[:alnum:]])eof([^[:alnum:]]|$)'
+            out_file="$(mktemp)"
+            err_file="$(mktemp)"
+            while true; do
+              rc=0
+              gh "$@" >"$out_file" 2>"$err_file" || rc=$?
+              if [ "$rc" -eq 0 ]; then
+                cat "$out_file"
+                if [ -s "$err_file" ]; then
+                  cat "$err_file" >&2
+                fi
+                rm -f "$out_file" "$err_file"
+                return 0
+              fi
+              if [ -s "$out_file" ]; then
+                cat "$out_file" >&2
+              fi
+              if [ -s "$err_file" ]; then
+                cat "$err_file" >&2
+              fi
+              err_text="$(cat "$err_file" "$out_file")"
+              err_lc="${err_text,,}"
+              if [ "$attempt" -lt "$max_attempts" ] && [[ "$err_lc" =~ $http_net_re ]]; then
+                echo "Transient gh error on attempt ${attempt}/${max_attempts}; retrying in ${delay}s..." >&2
+                sleep "$delay"
+                attempt=$((attempt + 1))
+                continue
+              fi
+              rm -f "$out_file" "$err_file"
+              return "$rc"
+            done
+          }
+
           valid_sha='^[0-9a-f]{40}$'
-          main_sha="$(gh api "repos/${REPO}/commits/main" --jq '.sha')"
+          main_sha="$(gh_retry api "repos/${REPO}/commits/main" --jq '.sha')"
           if ! [[ "$main_sha" =~ $valid_sha ]]; then
             echo "ERROR: invalid main HEAD SHA" >&2
             exit 1
@@ -78,8 +117,9 @@ jobs:
             # When dispatched by ci.yml's final job, wait briefly for the CI run to record
             # status=completed and conclusion=success so release.yml's Verify Full CI Run passes.
             ci_verified=false
+            ci_poll_delay="${RELEASE_TAG_CI_POLL_DELAY_SECONDS:-5}"
             for ((attempt = 1; attempt <= 18; attempt++)); do
-              runs_json="$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?branch=main&head_sha=${TESTED_SHA}&per_page=20")"
+              runs_json="$(gh_retry api "repos/${REPO}/actions/workflows/ci.yml/runs?branch=main&head_sha=${TESTED_SHA}&per_page=20")"
               passed="$(jq '[.workflow_runs[] | select((.event == "push" or .event == "workflow_dispatch") and .status == "completed" and .conclusion == "success")] | length' <<<"$runs_json")"
               if [ "$passed" -gt 0 ]; then
                 ci_verified=true
@@ -90,7 +130,7 @@ jobs:
                 break
               fi
               echo "Waiting for full CI run on ${TESTED_SHA} to finish (${attempt}/18)..."
-              sleep 5
+              sleep "$ci_poll_delay"
             done
             if [ "$ci_verified" != "true" ]; then
               echo "ERROR: no full CI run passed on ${TESTED_SHA}" >&2
@@ -99,28 +139,40 @@ jobs:
           fi
           # The first `version = "X.Y.Z[-prerelease]"` line is `[workspace.package]`'s;
           # `just check` keeps pubspec.yaml equal to it (A-065).
-          version="$(gh api "repos/${REPO}/contents/Cargo.toml?ref=${TESTED_SHA}" --jq '.content' \
+          version="$(gh_retry api "repos/${REPO}/contents/Cargo.toml?ref=${TESTED_SHA}" --jq '.content' \
             | base64 -d | sed -nE 's/^version = "([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?)"$/\1/p' | head -n 1)"
           if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$ ]]; then
             echo "ERROR: Cargo.toml at ${TESTED_SHA} has no valid SemVer workspace version" >&2
             exit 1
           fi
           tag="v${version}"
-          # A 404 (no such tag) prints to the log and falls through to creating it.
-          if gh api "repos/${REPO}/git/ref/tags/${tag}" --silent; then
+          # Distinguish HTTP 200 (exists), HTTP 404 (missing -> create), and other errors (fail closed).
+          tag_check_err="$(mktemp)"
+          tag_check_rc=0
+          gh_retry api "repos/${REPO}/git/ref/tags/${tag}" --silent 2>"$tag_check_err" || tag_check_rc=$?
+          if [ "$tag_check_rc" -eq 0 ]; then
+            rm -f "$tag_check_err"
             echo "${tag} already exists; nothing to release."
             exit 0
           fi
-          gh api "repos/${REPO}/git/refs" -f "ref=refs/tags/${tag}" -f "sha=${TESTED_SHA}" --silent
+          if ! grep -qiE 'http 404|404 not found|"status"[[:space:]]*:[[:space:]]*"404"' "$tag_check_err"; then
+            cat "$tag_check_err" >&2
+            rm -f "$tag_check_err"
+            echo "ERROR: failed to check whether tag ${tag} exists (exit ${tag_check_rc}); refusing to create tag." >&2
+            exit "$tag_check_rc"
+          fi
+          rm -f "$tag_check_err"
+          gh_retry api "repos/${REPO}/git/refs" -f "ref=refs/tags/${tag}" -f "sha=${TESTED_SHA}" --silent
           dispatched=false
+          dispatch_delay="${RELEASE_TAG_DISPATCH_DELAY_SECONDS:-3}"
           for ((attempt = 1; attempt <= 5; attempt++)); do
-            if gh workflow run release.yml --repo "$REPO" --ref "$tag"; then
+            if gh_retry workflow run release.yml --repo "$REPO" --ref "$tag"; then
               dispatched=true
               break
             fi
             if [ "$attempt" -lt 5 ]; then
               echo "Retrying release.yml dispatch for ${tag} (${attempt}/5)..."
-              sleep 3
+              sleep "$dispatch_delay"
             fi
           done
           if [ "$dispatched" != "true" ]; then

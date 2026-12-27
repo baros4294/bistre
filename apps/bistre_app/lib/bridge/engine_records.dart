@@ -7,8 +7,6 @@ import 'engine_thread_records.dart';
 import 'engine_todo_context_records.dart';
 
 export 'default_models_config.dart';
-export 'engine_prompt_record.dart'
-    show EnginePromptGateway, EnginePromptTemplate, FrbPromptRpcMixin;
 export 'engine_settings_record.dart';
 export 'engine_thread_records.dart';
 export 'engine_todo_context_records.dart';

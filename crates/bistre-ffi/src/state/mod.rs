@@ -3,11 +3,7 @@
 
 mod lifecycle;
 mod rpc_bin;
-#[cfg(all(
-    test,
-    any(windows, target_os = "linux"),
-    not(feature = "desktop-in-process")
-))]
+#[cfg(test)]
 mod rpc_bin_tests;
 
 use std::sync::Arc;
@@ -18,7 +14,7 @@ use bistre_core::{EngineClient, InProcessEngine};
 use bistre_protocol::EngineEvent;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, SequencedEngineEvent};
 use serde_json::Value;
-#[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
+#[cfg(any(windows, target_os = "linux"))]
 use serde_json::json;
 use tokio::sync::{
     broadcast::{
@@ -33,7 +29,7 @@ pub(crate) use self::lifecycle::*;
 /// Unified broadcast receiver carrying optional daemon envelope metadata (`daemon_epoch`,
 /// `event_seq`) on desktop IPC while adapting in-process streams with zero extra tasks.
 pub(crate) enum EventReceiver {
-    #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
+    #[cfg(any(windows, target_os = "linux"))]
     Sequenced(broadcast::Receiver<SequencedEngineEvent>),
     #[cfg(any(feature = "in-process-engine", test))]
     Plain(broadcast::Receiver<EngineEvent>),
@@ -42,7 +38,7 @@ pub(crate) enum EventReceiver {
 impl EventReceiver {
     pub(crate) async fn recv(&mut self) -> Result<SequencedEngineEvent, RecvError> {
         match self {
-            #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
+            #[cfg(any(windows, target_os = "linux"))]
             Self::Sequenced(rx) => rx.recv().await,
             #[cfg(any(feature = "in-process-engine", test))]
             Self::Plain(rx) => rx.recv().await.map(|event| SequencedEngineEvent {
@@ -55,7 +51,7 @@ impl EventReceiver {
 
     pub(crate) fn try_recv(&mut self) -> Result<SequencedEngineEvent, TryRecvError> {
         match self {
-            #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
+            #[cfg(any(windows, target_os = "linux"))]
             Self::Sequenced(rx) => rx.try_recv(),
             #[cfg(any(feature = "in-process-engine", test))]
             Self::Plain(rx) => rx.try_recv().map(|event| SequencedEngineEvent {
@@ -90,7 +86,7 @@ impl TestEngineStub {
 
 #[derive(Clone)]
 pub(crate) enum ActiveEngine {
-    #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
+    #[cfg(any(windows, target_os = "linux"))]
     Ipc(Arc<bistre_ipc_client::raw_client::IpcRawClient>),
     #[cfg(feature = "in-process-engine")]
     InProcess {
@@ -104,7 +100,7 @@ pub(crate) enum ActiveEngine {
 impl ActiveEngine {
     pub(crate) async fn health_json(&self) -> BistreResult<String> {
         match self {
-            #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
+            #[cfg(any(windows, target_os = "linux"))]
             Self::Ipc(client) => {
                 if let Some(cached) = client.take_cached_health() {
                     return serde_json::to_string(&cached)
@@ -138,7 +134,7 @@ impl ActiveEngine {
         params_json: &str,
     ) -> BistreResult<String> {
         match self {
-            #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
+            #[cfg(any(windows, target_os = "linux"))]
             Self::Ipc(client) => {
                 let resp = client.call_raw_response(method, params_json).await?;
                 if let Some(binary) = resp.binary_payload {
@@ -189,7 +185,7 @@ impl ActiveEngine {
         params_json: &str,
     ) -> BistreResult<Vec<u8>> {
         match self {
-            #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
+            #[cfg(any(windows, target_os = "linux"))]
             Self::Ipc(client) => {
                 if !rpc_bin::is_rpc_bin_method(method) {
                     return Err(BistreError::with_detail(
@@ -217,7 +213,7 @@ impl ActiveEngine {
         voice: Option<String>,
     ) -> BistreResult<Vec<u8>> {
         match self {
-            #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
+            #[cfg(any(windows, target_os = "linux"))]
             Self::Ipc(client) => {
                 client
                     .call_base64_bytes(
@@ -242,7 +238,7 @@ impl ActiveEngine {
         checkpoint_id: String,
     ) -> BistreResult<Option<Vec<u8>>> {
         match self {
-            #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
+            #[cfg(any(windows, target_os = "linux"))]
             Self::Ipc(client) => {
                 client
                     .call_opt_base64_bytes("get_checkpoint_blob", json!([checkpoint_id]))
@@ -260,7 +256,7 @@ impl ActiveEngine {
         wav_bytes: Vec<u8>,
     ) -> BistreResult<String> {
         match self {
-            #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
+            #[cfg(any(windows, target_os = "linux"))]
             Self::Ipc(client) => client.transcribe_dictation_audio(&wav_bytes).await,
             #[cfg(feature = "in-process-engine")]
             Self::InProcess { client, .. } => client.transcribe_dictation_audio(wav_bytes).await,
@@ -271,7 +267,7 @@ impl ActiveEngine {
 
     pub(crate) fn subscribe_events(&self) -> EventReceiver {
         match self {
-            #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
+            #[cfg(any(windows, target_os = "linux"))]
             Self::Ipc(client) => EventReceiver::Sequenced(client.subscribe_sequenced_events()),
             #[cfg(feature = "in-process-engine")]
             Self::InProcess { client, .. } => EventReceiver::Plain(client.subscribe_events()),
@@ -282,7 +278,7 @@ impl ActiveEngine {
 
     pub(crate) fn reconnect_event_stream(&self) {
         match self {
-            #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
+            #[cfg(any(windows, target_os = "linux"))]
             Self::Ipc(client) => client.reconnect_event_stream(),
             #[cfg(feature = "in-process-engine")]
             Self::InProcess { .. } => {}
@@ -293,7 +289,7 @@ impl ActiveEngine {
 
     pub(crate) async fn shutdown(&self) -> BistreResult<()> {
         match self {
-            #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
+            #[cfg(any(windows, target_os = "linux"))]
             Self::Ipc(client) => {
                 client.shutdown().await;
                 Ok(())
@@ -319,8 +315,6 @@ impl ActiveEngine {
 
 pub(crate) struct OpenedEngine {
     pub(crate) engine: ActiveEngine,
-    #[cfg(all(any(windows, target_os = "linux"), feature = "in-process-engine"))]
-    pub(crate) writer_lock: Option<bistre_ipc_client::locks::WriterLock>,
 }
 
 pub(crate) struct EventStreamHandle {
@@ -331,34 +325,7 @@ pub(crate) struct EventStreamHandle {
 }
 
 fn hydrate_shell_from_rpc_json(method: &str, params_json: &str, raw_result: &str) {
-    use bistre_protocol::{
-        AgentRunRecord, AppSettings, AssistantRecord, ProviderProfile, ThreadSummary,
-    };
-
     match method {
-        "list_providers" => {
-            if let Ok(providers) = serde_json::from_str::<Vec<ProviderProfile>>(raw_result) {
-                crate::api::hydrate_shell_reducers_providers(&providers);
-            }
-        }
-        "create_provider" | "update_provider" => {
-            if let Ok(provider) = serde_json::from_str::<ProviderProfile>(raw_result) {
-                crate::api::hydrate_shell_reducers_provider_upsert(&provider);
-            }
-        }
-        "list_assistants" => {
-            if let Ok(assistants) = serde_json::from_str::<Vec<AssistantRecord>>(raw_result) {
-                crate::api::hydrate_shell_reducers_assistants(&assistants);
-            }
-        }
-        "create_thread" | "update_thread" => {
-            if let Ok(thread) = serde_json::from_str::<ThreadSummary>(raw_result) {
-                crate::api::hydrate_shell_reducers_thread_upsert(
-                    &thread,
-                    method == "create_thread",
-                );
-            }
-        }
         "delete_thread" => {
             if let Ok(args) = serde_json::from_str::<Vec<String>>(params_json)
                 && let Some(thread_id) = args.first()
@@ -366,13 +333,10 @@ fn hydrate_shell_from_rpc_json(method: &str, params_json: &str, raw_result: &str
                 crate::api::hydrate_shell_reducers_thread_remove(thread_id);
             }
         }
-        "get_settings" | "save_settings" => {
-            if let Ok(settings) = serde_json::from_str::<AppSettings>(raw_result) {
-                crate::api::hydrate_shell_reducers_settings(&settings);
-            }
-        }
         "list_agent_runs" => {
-            if let Ok(runs) = serde_json::from_str::<Vec<AgentRunRecord>>(raw_result) {
+            if let Ok(runs) =
+                serde_json::from_str::<Vec<bistre_protocol::AgentRunRecord>>(raw_result)
+            {
                 crate::api::hydrate_shell_reducers_runs(&runs);
             }
         }

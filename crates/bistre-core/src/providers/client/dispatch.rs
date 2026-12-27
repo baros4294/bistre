@@ -143,7 +143,7 @@ pub(crate) fn build_attempt_request(
     }
     let mut req = client.request(wire.method.clone(), url);
     if let Some(body) = &wire.body {
-        let payload = serde_json::to_vec(body).map_err(|_| err_invalid("json_encode"))?;
+        let payload = body.to_json_vec().map_err(|_| err_invalid("json_encode"))?;
         if !headers.contains_key(CONTENT_TYPE) {
             headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
         }

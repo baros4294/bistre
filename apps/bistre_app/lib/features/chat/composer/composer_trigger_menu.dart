@@ -119,7 +119,7 @@ class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
         context
             .dependOnInheritedWidgetOfExactType<BistreLocalizations>()
             ?.notifier
-            ?.t(L10nKey.composerPromptsNavHint) ??
+            ?.t(L10nKey.composerTriggerNavHint) ??
         'Up/Down navigate · Enter select · Esc close';
 
     return FolioFadeSlide(

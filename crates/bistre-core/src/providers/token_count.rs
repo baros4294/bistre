@@ -17,7 +17,6 @@ use bistre_protocol::token_count_wire::{
 use bistre_protocol::{GenerationParams, NodeRecord, ProviderDialect, ProviderProfile};
 use http::Method;
 use http::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue};
-use serde_json::Value;
 
 use crate::credentials::{KeyRing, is_key_failover_status};
 use crate::http_clients::{HttpClient, HttpResponse};
@@ -99,21 +98,28 @@ pub(crate) fn build_count_wire_request(
         ),
         ProviderDialect::CustomOpenAi | ProviderDialect::Unknown => return None,
     };
-    let count_body = build_count_tokens_body(provider.dialect, model, &raw_body)?;
-    let key = TokenCountCacheKey::from_request(provider.dialect, &provider.id, model, &count_body);
+    let raw_bytes = match raw_body.into_json_bytes() {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            tracing::debug!(error = %err, "exact token count request serialization failed");
+            return None;
+        }
+    };
+    let count_bytes = build_count_tokens_body(provider.dialect, model, &raw_bytes)?;
+    let key = TokenCountCacheKey::from_request(provider.dialect, &provider.id, model, &count_bytes);
     let wire = WireRequest {
         dialect: provider.dialect,
         method: Method::POST,
         url,
         headers: count_headers(provider.dialect, options),
-        body: Some(count_body),
+        body: Some(crate::privacy_policy::WireBody::JsonBytes(count_bytes)),
         auth: options.auth_mode,
         allow_insecure_http: options.allow_insecure_http,
     };
     Some((wire, key))
 }
 
-async fn read_bounded_json(mut resp: HttpResponse) -> Option<Value> {
+async fn read_bounded_bytes(mut resp: HttpResponse) -> Option<Vec<u8>> {
     let mut buf = Vec::new();
     while buf.len() < MAX_COUNT_RESPONSE_BYTES {
         match resp.chunk().await {
@@ -126,17 +132,7 @@ async fn read_bounded_json(mut resp: HttpResponse) -> Option<Value> {
         }
     }
     buf.truncate(MAX_COUNT_RESPONSE_BYTES);
-    let Ok(text) = std::str::from_utf8(&buf) else {
-        tracing::debug!("exact token count response was not valid UTF-8");
-        return None;
-    };
-    match serde_json::from_str::<Value>(text) {
-        Ok(val) => Some(val),
-        Err(err) => {
-            tracing::debug!(error = %err, "exact token count response JSON parse failed");
-            None
-        }
-    }
+    Some(buf)
 }
 
 async fn send_count_request(
@@ -168,8 +164,8 @@ async fn send_count_request(
         };
         let status = resp.status().as_u16();
         if resp.status().is_success() {
-            let json = read_bounded_json(resp).await?;
-            return parse_count_tokens_response(wire.dialect, &json);
+            let bytes = read_bounded_bytes(resp).await?;
+            return parse_count_tokens_response(wire.dialect, &bytes);
         }
         if is_key_failover_status(status) && idx + 1 < order.len() {
             continue;

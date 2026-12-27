@@ -377,21 +377,6 @@ CREATE TABLE IF NOT EXISTS subagent_mailbox (
 );
 CREATE INDEX IF NOT EXISTS idx_subagent_mailbox_pending ON subagent_mailbox (sub_run_id, consumed_at, seq ASC);
 
-CREATE TABLE IF NOT EXISTS prompt_templates (
-    id TEXT PRIMARY KEY,
-    title TEXT NOT NULL,
-    body TEXT NOT NULL,
-    tags_json TEXT NOT NULL DEFAULT '[]',
-    scope TEXT NOT NULL CHECK(scope IN ('user', 'system')),
-    is_builtin INTEGER NOT NULL DEFAULT 0,
-    is_hidden INTEGER NOT NULL DEFAULT 0,
-    usage_count INTEGER NOT NULL DEFAULT 0,
-    created_at_ms INTEGER NOT NULL,
-    updated_at_ms INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_prompt_templates_scope_updated ON prompt_templates (scope, is_hidden, updated_at_ms DESC);
-CREATE INDEX IF NOT EXISTS idx_prompt_templates_usage ON prompt_templates (scope, usage_count DESC, updated_at_ms DESC);
-
 CREATE TRIGGER IF NOT EXISTS nodes_ai AFTER INSERT ON nodes BEGIN INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content); END;
 CREATE TRIGGER IF NOT EXISTS nodes_au AFTER UPDATE OF content ON nodes WHEN OLD.content IS NOT NEW.content BEGIN INSERT INTO nodes_fts(nodes_fts, rowid, content) VALUES('delete', old.rowid, old.content); INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content); END;
 CREATE TRIGGER IF NOT EXISTS memory_entries_ai AFTER INSERT ON memory_entries BEGIN INSERT INTO memory_entries_fts(rowid, key, content) VALUES (new.rowid, new.key, new.content); END;

@@ -384,7 +384,7 @@ fn replay_never_carries_reasoning_signatures_or_provider_metadata() {
             params.clone(),
             false,
         );
-        let mut bodies = vec![wire.body.map_or_else(String::new, |b| b.to_string())];
+        let mut bodies = vec![wire.body_value().to_string()];
         if let Some(fallback) = build_stream_fallback_request(
             dialect,
             "https://example.invalid/v1",
@@ -394,7 +394,7 @@ fn replay_never_carries_reasoning_signatures_or_provider_metadata() {
             &params,
             false,
         ) {
-            bodies.push(fallback.body.map_or_else(String::new, |b| b.to_string()));
+            bodies.push(fallback.body_value().to_string());
         }
         for body in bodies {
             assert!(
@@ -795,7 +795,7 @@ fn openai_responses_put_the_system_prompt_first_and_replay_call_status() {
         GenerationParams::default(),
         false,
     );
-    let body = wire.body.unwrap_or_default();
+    let body = wire.body_value();
     assert!(body.get("instructions").is_none(), "{body}");
     assert_eq!(at(&body, "/input/0/role"), "developer");
     assert_eq!(at(&body, "/input/0/content"), "Be brief.");
@@ -826,8 +826,7 @@ fn chained_openai_wire(system_prompt: &str, history: &[NodeRecord], first_new: u
         &HashMap::<String, String>::new(),
         &opts,
     )
-    .body
-    .unwrap_or_default()
+    .body_value()
 }
 
 /// A chained `OpenAI` request does not resend the system prompt (it stays in the stored

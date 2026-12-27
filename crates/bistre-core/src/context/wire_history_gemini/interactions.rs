@@ -1,10 +1,12 @@
-//! Google Gemini Interactions API (`/v1beta/interactions`) wire-history builder and
+//! Google Gemini Interactions API (`/v1beta/interactions`) typed wire-history builder and
 //! step-list / turn-list format converters.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use bistre_protocol::{NodeRecord, NodeRole, StoredAttachment};
+use bistre_protocol::{NodeRole, StoredAttachment};
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::attachments::{
@@ -16,33 +18,89 @@ use crate::replay_policy::{
     ReasoningBlock, ReplayContext, can_replay_gemini_thought, gemini_function_call_signature,
     safe_reasoning_blocks_for_target,
 };
-use crate::tool_call_ids::MAX_TOOL_CALL_ID_LEN;
 use crate::wire_history::{
-    format_plain_tool_result, prepare_tool_result_media, prepare_user_turn_attachments,
-    replay_tool_input,
+    ToolInputWire, format_plain_tool_result, prepare_tool_result_media,
+    prepare_user_turn_attachments, replay_tool_input,
 };
 
-fn text_step(kind: &str, text: &str) -> Value {
-    json!({ "type": kind, "content": [{ "type": "text", "text": text }] })
+#[derive(Debug, Serialize)]
+pub(crate) struct GeminiInteractionTextPart<'a> {
+    #[serde(rename = "type")]
+    pub(crate) kind: &'static str,
+    pub(crate) text: Cow<'a, str>,
 }
 
-/// Builds Google Gemini Interactions API (`/v1beta/interactions`) input items with modality gating.
-pub(crate) fn build_gemini_interactions_input_with_opts<S: std::hash::BuildHasher>(
-    history: &[NodeRecord],
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub(crate) enum GeminiInteractionPart<'a> {
+    Text {
+        #[serde(rename = "type")]
+        kind: &'static str,
+        text: Cow<'a, str>,
+    },
+    Uri {
+        #[serde(rename = "type")]
+        kind: &'static str,
+        uri: &'a str,
+        mime_type: String,
+    },
+    Data {
+        #[serde(rename = "type")]
+        kind: &'static str,
+        data: Cow<'a, str>,
+        mime_type: Cow<'a, str>,
+    },
+}
+
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub(crate) enum GeminiInteractionStep<'a> {
+    Content {
+        #[serde(rename = "type")]
+        kind: &'static str,
+        content: Vec<GeminiInteractionPart<'a>>,
+    },
+    Thought {
+        #[serde(rename = "type")]
+        kind: &'static str,
+        signature: Cow<'a, str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        summary: Option<[GeminiInteractionTextPart<'a>; 1]>,
+    },
+    FunctionCall {
+        #[serde(rename = "type")]
+        kind: &'static str,
+        id: &'a str,
+        name: &'a str,
+        arguments: ToolInputWire<'a>,
+    },
+    FunctionResult {
+        #[serde(rename = "type")]
+        kind: &'static str,
+        call_id: &'a str,
+        name: &'a str,
+        is_error: bool,
+        result: Cow<'a, str>,
+    },
+}
+
+fn text_step<'a>(kind: &'static str, text: Cow<'a, str>) -> GeminiInteractionStep<'a> {
+    GeminiInteractionStep::Content {
+        kind,
+        content: vec![GeminiInteractionPart::Text { kind: "text", text }],
+    }
+}
+
+/// Builds Google Gemini Interactions API (`/v1beta/interactions`) input items directly from `prep`.
+pub(crate) fn build_gemini_interactions_input<'a, S: std::hash::BuildHasher>(
+    prep: &'a WireHistoryPrep<'a>,
     data_dir: Option<&Path>,
-    gemini_uris: &HashMap<String, String, S>,
-    chain_skip: usize,
+    gemini_uris: &'a HashMap<String, String, S>,
     has_tools: bool,
     options: &crate::providers::StreamRequestOptions<'_>,
-) -> Vec<Value> {
-    let prep = WireHistoryPrep::new(
-        history,
-        chain_skip,
-        options.replay_ctx,
-        MAX_TOOL_CALL_ID_LEN,
-    );
+) -> Vec<GeminiInteractionStep<'a>> {
     let history = prep.history.as_ref();
-    let mut out: Vec<Value> = Vec::with_capacity(history.len());
+    let mut out = Vec::with_capacity(history.len());
 
     // As in the `OpenAI` builder, chained requests send only the new items.
     for (idx, (node, meta)) in history
@@ -53,7 +111,7 @@ pub(crate) fn build_gemini_interactions_input_with_opts<S: std::hash::BuildHashe
     {
         match node.role {
             NodeRole::System if crate::replay_policy::is_branch_fold_record(node) => {
-                out.push(text_step("user_input", &node.content));
+                out.push(text_step("user_input", Cow::Borrowed(&node.content)));
             }
             NodeRole::System | NodeRole::Unknown => {}
             NodeRole::User => {
@@ -67,13 +125,16 @@ pub(crate) fn build_gemini_interactions_input_with_opts<S: std::hash::BuildHashe
                 );
                 let mut parts = encode_gemini_interactions_atts(data_dir, gemini_uris, &atts);
                 if !text.is_empty() || parts.is_empty() {
-                    parts.push(json!({ "type": "text", "text": text }));
+                    parts.push(GeminiInteractionPart::Text { kind: "text", text });
                 }
-                out.push(json!({ "type": "user_input", "content": parts }));
+                out.push(GeminiInteractionStep::Content {
+                    kind: "user_input",
+                    content: parts,
+                });
             }
             NodeRole::Assistant => push_gemini_interactions_assistant_steps(
                 &mut out,
-                &prep,
+                prep,
                 idx,
                 options.replay_ctx,
                 has_tools,
@@ -82,7 +143,7 @@ pub(crate) fn build_gemini_interactions_input_with_opts<S: std::hash::BuildHashe
                 if let Some(res) = meta.tool_result.as_ref() {
                     if !has_tools {
                         let txt = format_plain_tool_result(&res.name, &node.content, res.is_error);
-                        out.push(text_step("user_input", &txt));
+                        out.push(text_step("user_input", Cow::Owned(txt)));
                     } else if let Some(wire_id) = prep.ids.result(idx) {
                         let (text, atts) = prepare_tool_result_media(
                             node,
@@ -91,10 +152,19 @@ pub(crate) fn build_gemini_interactions_input_with_opts<S: std::hash::BuildHashe
                             options.reads,
                             data_dir,
                         );
-                        out.push(json!({ "type": "function_result", "call_id": wire_id, "name": res.name, "is_error": res.is_error, "result": text }));
+                        out.push(GeminiInteractionStep::FunctionResult {
+                            kind: "function_result",
+                            call_id: wire_id,
+                            name: &res.name,
+                            is_error: res.is_error,
+                            result: text,
+                        });
                         let media = encode_gemini_interactions_atts(data_dir, gemini_uris, &atts);
                         if !media.is_empty() {
-                            out.push(json!({ "type": "user_input", "content": media }));
+                            out.push(GeminiInteractionStep::Content {
+                                kind: "user_input",
+                                content: media,
+                            });
                         }
                     }
                 }
@@ -104,9 +174,9 @@ pub(crate) fn build_gemini_interactions_input_with_opts<S: std::hash::BuildHashe
     out
 }
 
-fn push_gemini_interactions_assistant_steps(
-    out: &mut Vec<Value>,
-    prep: &WireHistoryPrep<'_>,
+fn push_gemini_interactions_assistant_steps<'a>(
+    out: &mut Vec<GeminiInteractionStep<'a>>,
+    prep: &'a WireHistoryPrep<'a>,
     idx: usize,
     replay_ctx: Option<&ReplayContext>,
     has_tools: bool,
@@ -133,16 +203,16 @@ fn push_gemini_interactions_assistant_steps(
                 && !sig.is_empty()
             {
                 emitted_sigs.insert(sig.clone());
-                let mut thought = json!({ "type": "thought", "signature": sig });
-                if !text.trim().is_empty()
-                    && let Some(obj) = thought.as_object_mut()
-                {
-                    obj.insert(
-                        "summary".to_owned(),
-                        json!([{ "type": "text", "text": text }]),
-                    );
-                }
-                out.push(thought);
+                let has_text = !text.trim().is_empty();
+                let summary = has_text.then_some([GeminiInteractionTextPart {
+                    kind: "text",
+                    text: Cow::Owned(text),
+                }]);
+                out.push(GeminiInteractionStep::Thought {
+                    kind: "thought",
+                    signature: Cow::Owned(sig),
+                    summary,
+                });
             }
         }
     }
@@ -154,12 +224,11 @@ fn push_gemini_interactions_assistant_steps(
         has_tools,
     );
     if !text.is_empty() {
-        out.push(text_step("model_output", &text));
+        out.push(text_step("model_output", text));
     }
     if has_tools {
         for call in &meta.tool_calls {
             if let Some(wire_id) = prep.ids.call(idx, &call.call_id) {
-                let args_val = replay_tool_input(&call.arguments_json);
                 // Interactions `function_call` has no `thought_signature` field; verified
                 // signatures travel on a preceding `thought` step instead.
                 if let Some(ctx) = replay_ctx {
@@ -168,15 +237,57 @@ fn push_gemini_interactions_assistant_steps(
                     if sig != crate::replay_policy::GEMINI_THOUGHT_SIGNATURE_BYPASS
                         && emitted_sigs.insert(sig.to_owned())
                     {
-                        out.push(json!({ "type": "thought", "signature": sig }));
+                        out.push(GeminiInteractionStep::Thought {
+                            kind: "thought",
+                            signature: Cow::Borrowed(sig),
+                            summary: None,
+                        });
                     }
                 }
-                out.push(json!({ "type": "function_call", "id": wire_id, "name": call.name, "arguments": args_val }));
+                out.push(GeminiInteractionStep::FunctionCall {
+                    kind: "function_call",
+                    id: wire_id,
+                    name: &call.name,
+                    arguments: replay_tool_input(&call.arguments_json),
+                });
             }
         }
     }
     if out.len() == before_len && !node.content.is_empty() {
-        out.push(text_step("model_output", &node.content));
+        out.push(text_step("model_output", Cow::Borrowed(&node.content)));
+    }
+}
+
+pub(crate) fn append_gemini_interactions_transient_images<'a>(
+    items: &mut Vec<GeminiInteractionStep<'a>>,
+    shots: &'a [String],
+) {
+    if shots.is_empty() {
+        return;
+    }
+    let mut parts = Vec::with_capacity(shots.len().saturating_add(1));
+    parts.push(GeminiInteractionPart::Text {
+        kind: "text",
+        text: Cow::Borrowed(crate::computer_use::TRANSIENT_SCREENSHOT_LABEL),
+    });
+    for b64 in shots {
+        parts.push(GeminiInteractionPart::Data {
+            kind: "image",
+            data: Cow::Borrowed(b64),
+            mime_type: Cow::Borrowed("image/png"),
+        });
+    }
+    if let Some(GeminiInteractionStep::Content {
+        kind: "user_input",
+        content,
+    }) = items.last_mut()
+    {
+        content.extend(parts);
+    } else {
+        items.push(GeminiInteractionStep::Content {
+            kind: "user_input",
+            content: parts,
+        });
     }
 }
 
@@ -280,38 +391,74 @@ pub(crate) fn convert_gemini_step_list_to_turn_list(input: &mut Vec<Value>) -> b
     true
 }
 
-fn encode_gemini_interactions_atts<S: std::hash::BuildHasher>(
+fn encode_gemini_interactions_atts<'a, S: std::hash::BuildHasher>(
     data_dir: Option<&Path>,
-    gemini_uris: &HashMap<String, String, S>,
+    gemini_uris: &'a HashMap<String, String, S>,
     atts: &[StoredAttachment],
-) -> Vec<Value> {
+) -> Vec<GeminiInteractionPart<'a>> {
     let mut parts = Vec::new();
     let Some(dir) = data_dir else {
         return parts;
     };
     for att in atts {
         let before = parts.len();
-        let block_type = att
-            .mime_type
-            .split_once('/')
-            .map(|(k, _)| k)
-            .filter(|k| matches!(*k, "image" | "audio" | "video"))
-            .unwrap_or("document");
+        let block_type = match att.mime_type.split_once('/').map(|(k, _)| k) {
+            Some("image") => "image",
+            Some("audio") => "audio",
+            Some("video") => "video",
+            _ => "document",
+        };
         if is_office_document(&att.mime_type, &att.name) || is_text_like(&att.mime_type, &att.name)
         {
             if let Some(block) = read_attachment_as_text_block(dir, att) {
-                parts.push(json!({ "type": "text", "text": block }));
+                parts.push(GeminiInteractionPart::Text {
+                    kind: "text",
+                    text: Cow::Owned(block),
+                });
             }
-        } else if let Some(uri) = gemini_uris.get(&att.blake3_hex) {
-            parts.push(json!({ "type": block_type, "uri": uri, "mime_type": att.mime_type }));
+        } else if let Some(uri) = gemini_uris.get(&att.blake3_hex).map(String::as_str) {
+            parts.push(GeminiInteractionPart::Uri {
+                kind: block_type,
+                uri,
+                mime_type: att.mime_type.clone(),
+            });
         } else if let Some(b64) = read_attachment_base64(dir, att) {
-            parts.push(json!({ "type": block_type, "data": b64, "mime_type": att.mime_type }));
+            parts.push(GeminiInteractionPart::Data {
+                kind: block_type,
+                data: Cow::Owned(b64),
+                mime_type: Cow::Owned(att.mime_type.clone()),
+            });
         } else if let Some(block) = read_attachment_as_text_block(dir, att) {
-            parts.push(json!({ "type": "text", "text": block }));
+            parts.push(GeminiInteractionPart::Text {
+                kind: "text",
+                text: Cow::Owned(block),
+            });
         }
         if parts.len() == before {
-            parts.push(json!({ "type": "text", "text": attachment_not_sent_note(att) }));
+            parts.push(GeminiInteractionPart::Text {
+                kind: "text",
+                text: Cow::Owned(attachment_not_sent_note(att)),
+            });
         }
     }
     parts
+}
+
+#[cfg(test)]
+pub(crate) fn build_gemini_interactions_input_with_opts<S: std::hash::BuildHasher>(
+    history: &[bistre_protocol::NodeRecord],
+    data_dir: Option<&Path>,
+    gemini_uris: &HashMap<String, String, S>,
+    chain_skip: usize,
+    has_tools: bool,
+    options: &crate::providers::StreamRequestOptions<'_>,
+) -> Vec<Value> {
+    let prep = WireHistoryPrep::new(
+        history,
+        chain_skip,
+        options.replay_ctx,
+        crate::tool_call_ids::MAX_TOOL_CALL_ID_LEN,
+    );
+    let steps = build_gemini_interactions_input(&prep, data_dir, gemini_uris, has_tools, options);
+    crate::wire_history::serialize_items_to_values(&steps)
 }

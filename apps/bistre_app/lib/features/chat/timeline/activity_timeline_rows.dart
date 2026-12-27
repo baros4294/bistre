@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/press_feedback.dart';
+import '../../../design/motion/disclosure_reveal.dart';
+import '../../../design/motion/folio_activity_indicators.dart'
+    show StreamingPulseDot;
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -129,6 +132,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
         ? l10n.t(L10nKey.chatActivityResultsCount, {'count': searchHits.length})
         : null;
 
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
     final hideRowDiffMeta = awaiting && hasDiff;
     final showRowHeader = !(awaiting && widget.suppressApprovalHeader);
     return bistreColumn([
@@ -144,7 +148,14 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                   onPressed: awaiting ? null : rowTap,
                   child: bistreRow(
                     [
-                      rowIcon.glyph(12, iconColor),
+                      if (running)
+                        StreamingPulseDot(
+                          color: theme.accentBrass,
+                          size: 7,
+                          reduceMotionOverride: theme.reducedEffects,
+                        )
+                      else
+                        rowIcon.glyph(12, iconColor),
                       if (mcpNs != null) _pill(theme, mcpNs),
                       bistreRow(
                         [
@@ -181,14 +192,22 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                             subSecondDecimals: true,
                           ),
                           color: theme.inkMuted,
+                          tabularFigures: true,
                         ),
                       if (!awaiting &&
                           canExpand &&
                           (!running || fullShellCmd.isNotEmpty))
-                        (_expanded
-                                ? BistreUiIcon.chevronDown
-                                : BistreUiIcon.chevronEnd)
-                            .glyph(11, theme.inkMuted),
+                        RepaintBoundary(
+                          child: AnimatedRotation(
+                            turns: _expanded ? (isRtl ? -0.25 : 0.25) : 0.0,
+                            curve: BistreMotion.easeOut,
+                            duration: BistreMotion.overlayDuration(context),
+                            child: BistreUiIcon.chevronEnd.glyph(
+                              11,
+                              theme.inkMuted,
+                            ),
+                          ),
+                        ),
                     ],
                     spacing: 6,
                     max: true,
@@ -234,25 +253,29 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
             ),
           ], spacing: 10),
         ),
-      ] else if (_expanded && canExpand) ...[
-        const SizedBox(height: 4),
-        if (isWebSearch && searchHits.isNotEmpty)
-          _buildWebSearchDropdown(theme, l10n, searchHits)
-        else ...[
-          if (fullShellCmd.isNotEmpty) ...[
-            toolShellCommandBox(theme, l10n, fullShellCmd),
-            if (hasDiff || cleanOutput.isNotEmpty) const SizedBox(height: 6),
-          ],
-          if (hasDiff)
-            ToolDiffViewer(
-              diffText: effectiveDiff,
-              callId: e.id,
-              maxHeight: 220,
-            )
-          else if (cleanOutput.isNotEmpty)
-            toolMonoScrollBox(theme, clipText(cleanOutput, 2400)),
-        ],
-      ],
+      ] else if (canExpand)
+        DisclosureReveal(
+          open: _expanded,
+          childBuilder: (_) => BistreSpacing.only(t: 4).pad(
+            isWebSearch && searchHits.isNotEmpty
+                ? _buildWebSearchDropdown(theme, l10n, searchHits)
+                : bistreColumn([
+                    if (fullShellCmd.isNotEmpty) ...[
+                      toolShellCommandBox(theme, l10n, fullShellCmd),
+                      if (hasDiff || cleanOutput.isNotEmpty)
+                        const SizedBox(height: 6),
+                    ],
+                    if (hasDiff)
+                      ToolDiffViewer(
+                        diffText: effectiveDiff,
+                        callId: e.id,
+                        maxHeight: 220,
+                      )
+                    else if (cleanOutput.isNotEmpty)
+                      toolMonoScrollBox(theme, clipText(cleanOutput, 2400)),
+                  ]),
+          ),
+        ),
     ]);
   }
 

@@ -33,7 +33,7 @@ pub use agent::{goal, hooks, shell_exec};
 pub use catalog::utility;
 pub use context::replay_policy;
 pub use daemon::power;
-#[cfg(feature = "desktop-ipc")]
+#[cfg(feature = "daemon-server")]
 pub use daemon::{daemon_launch, daemon_serve, ipc_client};
 pub use media::{attachments, remote_cleanup};
 #[cfg(feature = "desktop-host")]
@@ -119,7 +119,7 @@ pub use context::token_estimate::count_tokens as bench_count_tokens;
 pub use context::token_estimate::is_initialized as tokenizer_is_initialized;
 pub use context_breakdown::ContextBreakdown;
 pub use context_prune::PruneThreadContextResult;
-pub use engine::bin_rpc::try_dispatch_binary_record_rpc;
+pub use engine::bin_rpc::try_dispatch_binary_rpc;
 pub use engine::engine_queries::{
     CheckpointMetadata, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry,
     register_allocator_reclaim_hook,
@@ -204,7 +204,8 @@ pub struct InProcessEngine {
     pending_approvals: agent_tools::PendingApprovalMap,
     /// Thread-scoped auto-approved tool names granted via `ApproveForThread`.
     thread_auto_approvals: agent_tools::ThreadAutoApprovals,
-    unpriced_allowed: engine_runs::UnpricedAllowances,
+    /// Threads granted one upcoming run of unpriced requests via `allow_unpriced_once`.
+    unpriced_allowed: Mutex<std::collections::HashSet<String>>,
     power: Arc<PowerCoordinator>,
     events_tx: broadcast::Sender<EngineEvent>,
     active_runs: Arc<AtomicU32>,
@@ -359,7 +360,7 @@ impl InProcessEngine {
             broker: Arc::new(approval::ToolApprovalBroker::try_new()?),
             pending_approvals: Arc::new(Mutex::new(HashMap::new())),
             thread_auto_approvals: Arc::new(Mutex::new(agent_tools::ApprovalMemory::default())),
-            unpriced_allowed: Arc::new(Mutex::new(std::collections::HashSet::new())),
+            unpriced_allowed: Mutex::new(std::collections::HashSet::new()),
             power,
             events_tx,
             active_runs: Arc::new(AtomicU32::new(0)),

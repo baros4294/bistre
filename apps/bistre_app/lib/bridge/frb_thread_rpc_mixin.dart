@@ -133,6 +133,20 @@ mixin FrbThreadRpcMixin {
     [for (final c in contextItems) c.toJson()],
   ]);
 
+  Future<String> exportThread({
+    required String threadId,
+    required String format,
+    String? branchScope,
+    bool? includeThinking,
+    bool? includeTools,
+  }) => frbRpcStr('export_thread', [
+    threadId,
+    format,
+    branchScope,
+    includeThinking,
+    includeTools,
+  ]);
+
   Future<int> importThreadsJson(String rawJson) =>
       frbRpcInt('import_threads_json', [rawJson]);
   Future<int> exportChatsZip(String p) => frbRpcInt('export_chats_zip', [p]);

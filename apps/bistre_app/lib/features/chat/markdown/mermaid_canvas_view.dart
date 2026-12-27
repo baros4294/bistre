@@ -10,7 +10,8 @@ import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import 'markdown_code_card.dart' show buildMarkdownCardFrame;
+import 'markdown_code_card.dart'
+    show buildArtifactHeaderStrip, buildMarkdownCardFrame;
 import 'mermaid_diagram_model.dart';
 
 export 'mermaid_diagram_model.dart' show MermaidLayoutMetrics;
@@ -139,47 +140,51 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
       l10n.t(diagram.kindLabelKey),
     ]);
 
+    final sheetBg = theme.isDark ? theme.bgCanvas : theme.bgElevated;
     final canvasBg = theme.reducedEffects
         ? theme.bgCanvas
         : BistreHsv.blendOver(
             theme.bgSurface.withValues(alpha: theme.isDark ? 0.34 : 0.38),
-            theme.isDark ? theme.bgCanvas : theme.bgElevated,
+            sheetBg,
           );
 
     return buildMarkdownCardFrame(
       theme,
+      surfaceColor: sheetBg,
       children: [
-        ColoredBox(
-          color: theme.bgSurface,
-          child: BistreSpacing.steb(12, 6, 8, 6).pad(
-            bistreRow([
-              const BistreIcon.accent(BistreUiIcon.diagram, size: 13),
-              const SizedBox(width: 7),
-              InkText.caption(headerText, color: theme.inkSecondary).exp,
-              BistreIconButton(
-                icon: BistreUiIcon.code,
-                size: 13,
-                dimension: 26,
-                active: _showSource,
-                semanticsLabel: l10n.t(L10nKey.modeCode),
-                onPressed: () => setState(() => _showSource = !_showSource),
-              ),
-              const SizedBox(width: 2),
-              BistreCopyIconButton(
-                dimension: 26,
-                color: theme.inkMuted,
-                copiedColor: theme.statusOk,
-                semanticsLabel: l10n.t(L10nKey.chatMermaidCopySource),
-                onCopy: () => widget.onCopySource(widget.source),
-              ),
-            ], max: true),
+        buildArtifactHeaderStrip(
+          theme,
+          sheetSurface: sheetBg,
+          icon: BistreUiIcon.diagram,
+          label: InkText.caption(
+            headerText,
+            color: theme.inkSecondary,
+            singleLine: true,
           ),
+          actions: [
+            BistreIconButton(
+              icon: BistreUiIcon.code,
+              size: 13,
+              dimension: 26,
+              active: _showSource,
+              deferChrome: true,
+              semanticsLabel: l10n.t(L10nKey.modeCode),
+              onPressed: () => setState(() => _showSource = !_showSource),
+            ),
+            BistreCopyIconButton(
+              dimension: 26,
+              color: theme.inkSecondary,
+              copiedColor: theme.statusOk,
+              deferChrome: true,
+              semanticsLabel: l10n.t(L10nKey.chatMermaidCopySource),
+              copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+              onCopy: () => widget.onCopySource(widget.source),
+            ),
+          ],
         ),
         const FolioDivider(),
         ColoredBox(
-          color: _showSource || diagram.nodes.isEmpty
-              ? (theme.isDark ? theme.bgCanvas : theme.bgElevated)
-              : canvasBg,
+          color: _showSource || diagram.nodes.isEmpty ? sheetBg : canvasBg,
           child: Directionality(
             textDirection: TextDirection.ltr,
             child: _showSource || diagram.nodes.isEmpty
