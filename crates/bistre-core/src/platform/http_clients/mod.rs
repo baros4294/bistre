@@ -34,6 +34,8 @@ mod transport_linux;
 #[cfg(windows)]
 mod transport_windows;
 #[cfg(windows)]
+mod winhttp_async;
+#[cfg(windows)]
 mod winhttp_ffi;
 #[cfg(windows)]
 mod winhttp_ws;

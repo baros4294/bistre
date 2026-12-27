@@ -39,6 +39,7 @@ class ToolTimelineRow extends StatefulWidget {
     required this.entry,
     this.isActiveApproval = true,
     this.suppressApprovalHeader = false,
+    this.reduceMotionOverride = false,
     this.onToolApproval,
     this.onApproveOnce,
     this.onApproveChat,
@@ -50,7 +51,7 @@ class ToolTimelineRow extends StatefulWidget {
   });
 
   final ToolActivityEntry entry;
-  final bool isActiveApproval, suppressApprovalHeader;
+  final bool isActiveApproval, suppressApprovalHeader, reduceMotionOverride;
   final ToolApprovalResponder? onToolApproval;
   final FutureOr<void> Function(String)? onApproveOnce,
       onApproveChat,
@@ -65,6 +66,13 @@ class ToolTimelineRow extends StatefulWidget {
 
 class ToolTimelineRowState extends State<ToolTimelineRow> {
   bool _expanded = false, _showAllSearchHits = false;
+  late bool _hadApproval = widget.entry.status == 'awaiting_approval';
+
+  @override
+  void didUpdateWidget(covariant ToolTimelineRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.entry.status == 'awaiting_approval') _hadApproval = true;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -234,28 +242,35 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
             ),
           ),
         ),
-      if (awaiting) ...[
-        if (showRowHeader) const SizedBox(height: 6),
-        BistreLiveStatus(
-          announcement:
-              '${l10n.t(L10nKey.subagentStatusAwaitingApproval)}: $label',
-          excludeSemantics: false,
-          child: bistreColumn([
-            ToolApprovalPreview(entry: e, frameless: true),
-            ToolApprovalControls(
-              entry: e,
-              isActiveApproval: widget.isActiveApproval,
-              onToolApproval: widget.onToolApproval,
-              onApproveOnce: widget.onApproveOnce,
-              onApproveChat: widget.onApproveChat,
-              onDeny: widget.onDeny,
-              onStop: widget.onStop,
+      if (awaiting || _hadApproval)
+        DisclosureReveal(
+          open: awaiting,
+          reduceMotionOverride: widget.reduceMotionOverride,
+          childBuilder: (_) => BistreSpacing.only(t: showRowHeader ? 6 : 0).pad(
+            BistreLiveStatus(
+              announcement:
+                  '${l10n.t(L10nKey.subagentStatusAwaitingApproval)}: $label',
+              excludeSemantics: false,
+              child: bistreColumn([
+                ToolApprovalPreview(entry: e, frameless: true),
+                ToolApprovalControls(
+                  entry: e,
+                  isActiveApproval: widget.isActiveApproval,
+                  reduceMotionOverride: widget.reduceMotionOverride,
+                  onToolApproval: widget.onToolApproval,
+                  onApproveOnce: widget.onApproveOnce,
+                  onApproveChat: widget.onApproveChat,
+                  onDeny: widget.onDeny,
+                  onStop: widget.onStop,
+                ),
+              ], spacing: 10),
             ),
-          ], spacing: 10),
+          ),
         ),
-      ] else if (canExpand)
+      if (!awaiting && canExpand)
         DisclosureReveal(
           open: _expanded,
+          reduceMotionOverride: widget.reduceMotionOverride,
           childBuilder: (_) => BistreSpacing.only(t: 4).pad(
             isWebSearch && searchHits.isNotEmpty
                 ? _buildWebSearchDropdown(theme, l10n, searchHits)

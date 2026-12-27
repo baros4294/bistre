@@ -81,9 +81,37 @@ fn spawn_steering_sse_server(
             let Ok((mut socket, _)) = listener.accept().await else {
                 break;
             };
-            let mut buf = vec![0_u8; 32768];
-            let n = socket.read(&mut buf).await.unwrap_or(0);
-            req_bodies.push(String::from_utf8_lossy(buf.get(..n).unwrap_or_default()).into_owned());
+            let mut req_buf = Vec::with_capacity(8192);
+            let mut chunk = [0_u8; 8192];
+            let mut header_end: Option<usize> = None;
+            let mut declared_len: usize = 0;
+            while let Ok(n) = socket.read(&mut chunk).await {
+                if n == 0 {
+                    break;
+                }
+                req_buf.extend_from_slice(chunk.get(..n).unwrap_or_default());
+                if header_end.is_none()
+                    && let Some(pos) = req_buf.windows(4).position(|w| w == b"\r\n\r\n")
+                {
+                    header_end = Some(pos + 4);
+                    let head = String::from_utf8_lossy(req_buf.get(..pos).unwrap_or_default());
+                    declared_len = head
+                        .lines()
+                        .filter_map(|l| l.split_once(':'))
+                        .find(|(k, _)| k.trim().eq_ignore_ascii_case("content-length"))
+                        .and_then(|(_, v)| match v.trim().parse::<usize>() {
+                            Ok(len) => Some(len),
+                            Err(_) => None,
+                        })
+                        .unwrap_or(0);
+                }
+                if let Some(body_start) = header_end
+                    && req_buf.len().saturating_sub(body_start) >= declared_len
+                {
+                    break;
+                }
+            }
+            req_bodies.push(String::from_utf8_lossy(&req_buf).into_owned());
             if turn == 0 {
                 if let Some(tx) = turn0_tx.take() {
                     assert!(tx.send(()).is_ok());

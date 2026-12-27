@@ -4,9 +4,9 @@
 //! [`with_engine_rpc_table`] lists every method once. It generates both the daemon's dispatch
 //! ([`dispatch_engine_rpc`]) and `LocalIpcEngine`'s `EngineClient` impl, so the compiler refuses
 //! a trait method missing from the table, and the daemon answers every method the app can call.
-//! Arguments travel as a JSON array in parameter order; byte payloads travel as base64.
+//! Arguments travel as a JSON array in parameter order; raw byte payloads travel natively via
+//! binary IPC frames without base64 encoding.
 
-use base64::Engine as _;
 use bistre_protocol::{
     SubagentControlRequest, SubagentInspectMode, ToolApprovalDecision, ToolApprovalResponse,
 };
@@ -27,7 +27,7 @@ pub(crate) use bistre_ipc_client::SUBSCRIBE_EVENTS;
 #[cfg(feature = "desktop-ipc")]
 pub(crate) use local_ipc::LocalIpcEngine;
 
-/// The methods written by hand on both sides, because their bytes travel as base64.
+/// The methods written by hand on both sides, because their bytes travel via binary IPC frames.
 #[cfg(any(feature = "desktop-ipc", test))]
 pub(crate) const BYTE_METHODS: [&str; 3] = [
     "synthesize_speech",
@@ -124,16 +124,6 @@ pub(crate) fn to_payload<T: Serialize>(value: &T) -> BistreResult<Box<RawValue>>
     serde_json::value::to_raw_value(value).map_err(|_| rpc_encode_err())
 }
 
-pub(crate) fn from_base64(raw: &str) -> BistreResult<Vec<u8>> {
-    base64::engine::general_purpose::STANDARD
-        .decode(raw)
-        .map_err(|_| err_invalid("rpc_base64"))
-}
-
-pub(crate) fn to_base64(bytes: &[u8]) -> String {
-    base64::engine::general_purpose::STANDARD.encode(bytes)
-}
-
 type RpcBoxFuture<'a> = crate::BoxFuture<'a, BistreResult<Box<RawValue>>>;
 type RpcHandler = for<'a> fn(&'a dyn EngineClient, &RawValue) -> BistreResult<RpcBoxFuture<'a>>;
 
@@ -160,16 +150,20 @@ fn finish_rpc<'a, T: Serialize + 'a>(
     Box::pin(RpcJsonFuture(fut))
 }
 
-async fn finish_rpc_base64(
-    fut: crate::BoxFuture<'_, BistreResult<Vec<u8>>>,
-) -> BistreResult<Box<RawValue>> {
-    to_payload(&to_base64(&fut.await?))
-}
-
-async fn finish_rpc_opt_base64(
-    fut: crate::BoxFuture<'_, BistreResult<Option<Vec<u8>>>>,
-) -> BistreResult<Box<RawValue>> {
-    to_payload(&fut.await?.map(|b| to_base64(&b)))
+/// Dispatches engine RPCs that carry raw binary request payloads (`FrameKind::RpcRequestBin`).
+#[cfg(any(feature = "daemon-server", test))]
+pub(crate) async fn try_dispatch_binary_body_rpc(
+    engine: &dyn EngineClient,
+    method: &str,
+    binary_body: &mut Option<Vec<u8>>,
+) -> Option<BistreResult<Box<RawValue>>> {
+    if method != "transcribe_dictation_audio" {
+        return None;
+    }
+    let Some(bytes) = binary_body.take() else {
+        return Some(Err(rpc_params_err()));
+    };
+    Some(finish_rpc(engine.transcribe_dictation_audio(bytes)).await)
 }
 
 pub async fn dispatch_engine_rpc(
@@ -242,35 +236,6 @@ fn dispatch_enqueue_steering<'a>(
     )))
 }
 
-fn dispatch_synthesize_speech<'a>(
-    engine: &'a dyn EngineClient,
-    params: &RawValue,
-) -> BistreResult<RpcBoxFuture<'a>> {
-    parse_rpc_args!(params; p: String, m: String, t: String, v: Option<String>);
-    Ok(Box::pin(finish_rpc_base64(
-        engine.synthesize_speech(p, m, t, v),
-    )))
-}
-
-fn dispatch_get_checkpoint_blob<'a>(
-    engine: &'a dyn EngineClient,
-    params: &RawValue,
-) -> BistreResult<RpcBoxFuture<'a>> {
-    parse_rpc_args!(params; id: String);
-    Ok(Box::pin(finish_rpc_opt_base64(
-        engine.get_checkpoint_blob(id),
-    )))
-}
-
-fn dispatch_transcribe_dictation_audio<'a>(
-    engine: &'a dyn EngineClient,
-    params: &RawValue,
-) -> BistreResult<RpcBoxFuture<'a>> {
-    parse_rpc_args!(params; b64: String);
-    let bytes = from_base64(&b64)?;
-    Ok(finish_rpc(engine.transcribe_dictation_audio(bytes)))
-}
-
 fn dispatch_respond_tool_approval_scoped<'a>(
     engine: &'a dyn EngineClient,
     params: &RawValue,
@@ -287,12 +252,6 @@ fn dispatch_respond_tool_approval_scoped<'a>(
 const SPECIAL_RPC_HANDLERS: &[(&str, RpcHandler)] = &[
     ("export_thread", dispatch_export_thread),
     ("enqueue_steering", dispatch_enqueue_steering),
-    ("synthesize_speech", dispatch_synthesize_speech),
-    ("get_checkpoint_blob", dispatch_get_checkpoint_blob),
-    (
-        "transcribe_dictation_audio",
-        dispatch_transcribe_dictation_audio,
-    ),
     (
         "respond_tool_approval_scoped",
         dispatch_respond_tool_approval_scoped,
