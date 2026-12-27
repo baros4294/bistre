@@ -69,6 +69,9 @@ cd apps/bistre_app && flutter run -d windows   # or -d linux
 
 # Run all formatting, guard, lint, i18n, Rust, and Flutter checks
 just check-all
+
+# Regenerate the deterministic 60 fps README walkthrough
+just demo-webp
 ```
 
 See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the full workflow, version bumps (`just version` / `just bump`), and translation instructions.
