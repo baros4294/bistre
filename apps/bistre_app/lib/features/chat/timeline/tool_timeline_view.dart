@@ -519,26 +519,37 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
       itemCount * rowExtent + 8.0,
     );
     final cardBg = theme.isDark ? theme.bgCanvas : theme.bgElevated;
+    final body = bistreColumn([
+      if (showHeader)
+        _buildCardHeader(
+          theme,
+          l10n,
+          split,
+          filePath: effectivePath,
+          showSplitToggle: showSplitToggle,
+        ),
+      SizedBox(height: viewportHeight, child: inner),
+    ]);
+    if (widget.frameless) {
+      final dividerColor = theme.reducedEffects
+          ? theme.borderControl
+          : theme.borderHairline;
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: theme.bgCanvas.withValues(alpha: theme.isDark ? 0.65 : 0.55),
+          border: Border(
+            top: BorderSide(color: dividerColor),
+            bottom: BorderSide(color: dividerColor),
+          ),
+        ),
+        child: body,
+      );
+    }
     return bistrePanel(
       cardBg,
       radius: BistreRadius.control,
-      border: widget.frameless && !theme.reducedEffects
-          ? null
-          : (theme.reducedEffects ? theme.borderControl : theme.borderHairline),
-      child: ClipRRect(
-        borderRadius: BistreRadius.control,
-        child: bistreColumn([
-          if (showHeader)
-            _buildCardHeader(
-              theme,
-              l10n,
-              split,
-              filePath: effectivePath,
-              showSplitToggle: showSplitToggle,
-            ),
-          SizedBox(height: viewportHeight, child: inner),
-        ]),
-      ),
+      border: theme.reducedEffects ? theme.borderControl : theme.borderHairline,
+      child: ClipRRect(borderRadius: BistreRadius.control, child: body),
     );
   }
 

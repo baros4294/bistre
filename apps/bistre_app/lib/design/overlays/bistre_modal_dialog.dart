@@ -5,17 +5,69 @@ import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
 import '../theme/bistre_theme.dart';
 
+/// Opaque-free modal route driving GPU-composited push and pop transitions in
+/// coordination with [FolioModalBackdrop] while honoring [BistreMotion.shouldReduceMotion].
+class BistreModalRoute<T> extends PageRoute<T> {
+  BistreModalRoute({
+    required this.pageBuilder,
+    this.reduceMotion = false,
+    super.settings,
+  });
+
+  final WidgetBuilder pageBuilder;
+  final bool reduceMotion;
+
+  @override
+  bool get opaque => false;
+
+  @override
+  bool get barrierDismissible => false;
+
+  @override
+  Color? get barrierColor => null;
+
+  @override
+  String? get barrierLabel => null;
+
+  @override
+  bool get maintainState => true;
+
+  @override
+  Duration get transitionDuration =>
+      reduceMotion ? Duration.zero : BistreMotion.arriving;
+
+  @override
+  Duration get reverseTransitionDuration =>
+      reduceMotion ? Duration.zero : BistreMotion.leaving;
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) => pageBuilder(context);
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) => child;
+}
+
 /// Pushes an opaque-free modal route backed by [BistreModalDialog].
 Future<void> pushBistreModal(
   BuildContext context,
-  Widget Function(VoidCallback onClose) buildModal,
-) => Navigator.of(context).push<void>(
-  PageRouteBuilder<void>(
-    opaque: false,
-    transitionDuration: Duration.zero,
-    reverseTransitionDuration: Duration.zero,
-    pageBuilder: (routeCtx, _, _) =>
-        buildModal(() => Navigator.of(routeCtx).pop()),
+  Widget Function(VoidCallback onClose) buildModal, {
+  bool reduceMotionOverride = false,
+}) => Navigator.of(context).push<void>(
+  BistreModalRoute<void>(
+    reduceMotion: BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: reduceMotionOverride,
+    ),
+    pageBuilder: (routeCtx) => buildModal(() => Navigator.of(routeCtx).pop()),
   ),
 );
 
@@ -29,12 +81,14 @@ Future<bool> showBistreConfirmDialog(
   required String cancelLabel,
   bool reduceMotionOverride = false,
 }) async {
+  final reduce = BistreMotion.shouldReduceMotion(
+    context,
+    reduceMotionOverride: reduceMotionOverride,
+  );
   final result = await Navigator.of(context).push<bool>(
-    PageRouteBuilder<bool>(
-      opaque: false,
-      transitionDuration: Duration.zero,
-      reverseTransitionDuration: Duration.zero,
-      pageBuilder: (routeCtx, _, _) {
+    BistreModalRoute<bool>(
+      reduceMotion: reduce,
+      pageBuilder: (routeCtx) {
         final theme = BistreTheme.of(routeCtx);
         return BistreModalDialog(
           title: title,

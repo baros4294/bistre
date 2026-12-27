@@ -7,6 +7,7 @@ import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/prompt_library_ops.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/file_transfer_host.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -114,10 +115,20 @@ void registerPromptLibraryGuardsTests() {
           _edByKey('prompt_editor_title_input'),
           'Code Review Checklist',
         );
-        await t.enterText(
-          _edByKey('prompt_editor_tags_input'),
-          'coding, review',
-        );
+        await t.tap(find.byKey(const Key('prompt_editor_tags_trigger')));
+        await t.pumpAndSettle();
+        await t.enterText(_edByKey('prompt_editor_tags_search'), 'coding');
+        await t.pumpAndSettle();
+        await t.tap(find.byKey(const Key('prompt_tag_create_option')));
+        await t.pumpAndSettle();
+        await t.enterText(_edByKey('prompt_editor_tags_search'), 'review');
+        await t.pumpAndSettle();
+        await t.tap(find.byKey(const Key('prompt_tag_create_option')));
+        await t.pumpAndSettle();
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        await t.pumpAndSettle();
+        await t.tap(find.byKey(const Key('prompt_editor_body_input')));
+        await t.pumpAndSettle();
         await t.enterText(
           _edByKey('prompt_editor_body_input'),
           'Review {{file}} for edge cases.',
@@ -155,7 +166,7 @@ void registerPromptLibraryGuardsTests() {
           _fieldText(t, 'prompt_editor_title_input'),
           'Code Review Checklist',
         );
-        expect(_fieldText(t, 'prompt_editor_tags_input'), 'coding, review');
+        expect(find.text('coding \u00B7 review'), findsOneWidget);
         expect(
           _fieldText(t, 'prompt_editor_body_input'),
           'Review {{file}} for edge cases.',

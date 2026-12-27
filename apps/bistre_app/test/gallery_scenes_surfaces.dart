@@ -294,9 +294,9 @@ void seedGallerySearchHits(GalleryGateway gw) {
         workspaceId: 'ws',
         role: 'assistant',
         snippet:
-            '...Daemon | Rust Tokio | <= 30 MB | | Storage | SQLite WAL | p95 <= 15 ms | \u00B7 '
+            '...Daemon, Rust Tokio, <= 30 MB \u00B7 Storage, SQLite WAL, p95 <= 15 ms \u00B7 '
             'Frame budget scales with \u03C4 and \u0394 t = 16ms: T_frame = C_layout + C_paint / sqrt(N_slivers)...',
-        highlightRanges: const [(start: 55, end: 58)],
+        highlightRanges: const [(start: 50, end: 53)],
         createdAtMs: now - 430000000,
       ),
     ],

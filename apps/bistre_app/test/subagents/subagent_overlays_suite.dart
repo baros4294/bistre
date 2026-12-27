@@ -422,7 +422,6 @@ void registerSubagentOverlayTests() {
       final allowLbl = l10n.t(L10nKey.toolAlwaysAllowPrefix, {
         'prefix': 'cargo test',
       });
-      expect(find.text(allowLbl), findsOneWidget);
 
       await t.tap(find.text(l10n.t(L10nKey.toolComment)).first);
       await pumpFrames(t, 4);
@@ -433,6 +432,9 @@ void registerSubagentOverlayTests() {
       );
       await t.enterText(input, '  Run unit tests only  ');
       await pumpFrames(t, 4);
+      await t.tap(find.byKey(const Key('tool_approval_scope_trigger')).first);
+      await pumpFrames(t, 4);
+      expect(find.text(allowLbl), findsOneWidget);
       await t.tap(find.text(allowLbl));
       await pumpFrames(t, 4);
 
