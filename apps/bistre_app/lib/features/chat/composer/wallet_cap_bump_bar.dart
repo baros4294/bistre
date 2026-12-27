@@ -126,6 +126,7 @@ class _WalletCapBumpBarState extends State<WalletCapBumpBar> {
                 'amount': formatMicrosUsd(delta, isolateLtr: rtl),
               }),
               primary: isPrimary && !_customOpen,
+              tonal: !(isPrimary && !_customOpen),
               compact: true,
               onPressed: _busy
                   ? null
@@ -134,6 +135,7 @@ class _WalletCapBumpBarState extends State<WalletCapBumpBar> {
           EngravedButton(
             key: const ValueKey('wallet_bump_custom_toggle'),
             label: l10n.t(L10nKey.chatFixCustomAmount),
+            tonal: true,
             compact: true,
             expanded: _customOpen,
             onPressed: _busy ? null : _toggleCustom,
@@ -141,6 +143,7 @@ class _WalletCapBumpBarState extends State<WalletCapBumpBar> {
           EngravedButton(
             key: const ValueKey('wallet_bump_open_settings'),
             label: l10n.t(L10nKey.chatFixSpendingLimit),
+            tonal: true,
             compact: true,
             onPressed: () => widget.controller.openSettings(SettingsTab.trust),
           ),

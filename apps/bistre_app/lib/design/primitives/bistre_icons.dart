@@ -156,6 +156,8 @@ class BistreIconButton extends StatefulWidget {
     this.selected,
     this.focusNode,
     this.deferChrome = false,
+    this.activeBackgroundColor,
+    this.activeBorderColor,
   }) : assert(icon != null || iconBuilder != null);
 
   final BistreUiIcon? icon;
@@ -164,7 +166,7 @@ class BistreIconButton extends StatefulWidget {
   final String? tooltip;
   final VoidCallback? onPressed;
   final double size, dimension;
-  final Color? color;
+  final Color? color, activeBackgroundColor, activeBorderColor;
   final bool? active, toggled, expanded, selected;
   final FocusNode? focusNode;
   final bool deferChrome;
@@ -280,7 +282,21 @@ class _BistreIconButtonState extends State<BistreIconButton> {
               Color scale(Color c) =>
                   alpha == 1.0 ? c : c.withValues(alpha: c.a * alpha);
               final fg = scale(baseFg);
-              final bg = isActive || hovered ? scale(theme.hoverTint) : null;
+              final bg = isActive && widget.activeBackgroundColor != null
+                  ? scale(widget.activeBackgroundColor!)
+                  : (isActive || hovered ? scale(theme.hoverTint) : null);
+              final borderColor = focused
+                  ? theme.accentBrass
+                  : isActive
+                  ? (widget.activeBorderColor ??
+                        (theme.reducedEffects
+                            ? theme.accentBrass
+                            : theme.accentBrass.withValues(alpha: 0.36)))
+                  : hovered
+                  ? (theme.reducedEffects
+                        ? theme.borderControl
+                        : theme.borderHairline)
+                  : null;
               return Listener(
                 onPointerDown: enabled ? (_) => _setPressed(true) : null,
                 onPointerUp: (_) => _setPressed(false),
@@ -288,8 +304,8 @@ class _BistreIconButtonState extends State<BistreIconButton> {
                 child: EaseDecoration(
                   decoration: bistreBox(
                     color: bg,
-                    borderColor: focused ? theme.accentBrass : null,
-                    borderWidth: 1.6,
+                    borderColor: borderColor,
+                    borderWidth: focused ? 1.6 : 1.0,
                   ),
                   child:
                       (widget.iconBuilder?.call(fg) ??

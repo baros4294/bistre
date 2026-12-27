@@ -37,6 +37,7 @@ Widget buildDiagnosticBannerSurface(
         label: l10n.t(L10nKey.chatFixCopyDetails),
         semanticsLabel: l10n.t(L10nKey.chatFixCopyDetailsA11y),
         compact: true,
+        tonal: true,
         icon: BistreUiIcon.copy,
         onPressed: onCopyDetails,
       ),
@@ -44,12 +45,12 @@ Widget buildDiagnosticBannerSurface(
   final bg = theme.reducedEffects
       ? theme.bgElevated
       : BistreHsv.blendOver(
-          dotColor.withValues(alpha: theme.isDark ? 0.10 : 0.05),
+          dotColor.withValues(alpha: theme.isDark ? 0.09 : 0.045),
           theme.bgElevated,
         );
   final border = theme.reducedEffects
       ? dotColor
-      : dotColor.withValues(alpha: theme.isDark ? 0.35 : 0.25);
+      : dotColor.withValues(alpha: theme.isDark ? 0.34 : 0.24);
   final leading = icon != null
       ? buildBannerIconBadge(theme, icon: icon, color: dotColor)
       : Builder(
@@ -62,64 +63,82 @@ Widget buildDiagnosticBannerSurface(
                 2,
           ).pad(bistreDot(dotColor, 6)),
         );
+  final content = bistreRow(
+    [
+      LabelControlLayout(
+        gap: BistreSpacing.s8,
+        stackGap: stackActions ? BistreSpacing.s8 : 6,
+        forceStacked: stackActions && allActions.isNotEmpty ? true : null,
+        label: bistreRow(
+          [
+            leading,
+            Semantics(
+              liveRegion: true,
+              child: bistreColumn([
+                InkText.compact(message, fontWeight: FontWeight.w500),
+                if (reason case final r? when r.isNotEmpty)
+                  InkText.caption(r, color: theme.inkSecondary),
+              ], start: true),
+            ).exp,
+          ],
+          spacing: BistreSpacing.s8,
+          crossAxisAlignment: icon != null
+              ? CrossAxisAlignment.center
+              : CrossAxisAlignment.start,
+        ),
+        control: allActions.isEmpty
+            ? const SizedBox.shrink()
+            : bistreWrap(
+                allActions,
+                spacing: stackActions ? 8 : 6,
+                runSpacing: stackActions ? 6 : 4,
+                center: true,
+              ),
+      ).exp,
+      if (onDismiss case final dismiss?)
+        bistreCloseButton(
+          l10n.t(L10nKey.shellDismiss),
+          dismiss,
+          key: dismissKey,
+          dimension: 26,
+        ),
+    ],
+    spacing: BistreSpacing.s8,
+    max: true,
+    crossAxisAlignment: CrossAxisAlignment.start,
+  );
   final panel = bistrePanel(
     bg,
     key: animate ? null : key,
-    radius: BistreRadius.surface,
+    radius: BistreRadius.card,
     border: border,
-    boxShadow: theme.cardShadow,
-    padding: icon != null
-        ? BistreSpacing.steb(BistreSpacing.s12, 10, 10, 10)
-        : BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8),
-    child: bistreRow(
-      [
-        LabelControlLayout(
-          gap: BistreSpacing.s8,
-          stackGap: stackActions ? BistreSpacing.s8 : 6,
-          forceStacked: stackActions && allActions.isNotEmpty ? true : null,
-          label: bistreRow(
-            [
-              leading,
-              Semantics(
-                liveRegion: true,
-                child: bistreColumn([
-                  InkText.compact(message, fontWeight: FontWeight.w500),
-                  if (reason case final r? when r.isNotEmpty)
-                    InkText.caption(r, color: theme.inkSecondary),
-                ], start: true),
-              ).exp,
-            ],
-            spacing: BistreSpacing.s8,
-            crossAxisAlignment: icon != null
-                ? CrossAxisAlignment.center
-                : CrossAxisAlignment.start,
+    child: ClipRRect(
+      borderRadius: BistreRadius.card,
+      child: Stack(
+        children: [
+          PositionedDirectional(
+            start: 0,
+            top: 0,
+            bottom: 0,
+            width: kRubricMarkWidth,
+            child: ColoredBox(
+              key: const Key('diagnostic_banner_accent_bar'),
+              color: dotColor,
+            ),
           ),
-          control: allActions.isEmpty
-              ? const SizedBox.shrink()
-              : bistreWrap(
-                  allActions,
-                  spacing: stackActions ? 8 : 6,
-                  runSpacing: stackActions ? 6 : 4,
-                  center: true,
-                ),
-        ).exp,
-        if (onDismiss case final dismiss?)
-          bistreCloseButton(
-            l10n.t(L10nKey.shellDismiss),
-            dismiss,
-            key: dismissKey,
-            dimension: 26,
-          ),
-      ],
-      spacing: BistreSpacing.s8,
-      max: true,
-      crossAxisAlignment: CrossAxisAlignment.start,
+          (icon != null
+                  ? BistreSpacing.steb(15, 10, 10, 10)
+                  : BistreSpacing.steb(15, 8, 8, 8))
+              .pad(content),
+        ],
+      ),
     ),
   );
   if (!animate) return panel;
   return FolioFadeSlide(
     key: key,
     beginOffset: beginOffset,
+    beginScale: 0.985,
     fade: fade,
     reduceMotionOverride: reduceMotionOverride,
     child: panel,
