@@ -271,10 +271,35 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
     if (_cachedShell == null || _shellKey != shellKey) {
       _shellKey = shellKey;
       final codeSurface = theme.codeCardSurface;
-      const codePad = EdgeInsetsDirectional.fromSTEB(16, 14, 20, 14);
+      const codePad = EdgeInsetsDirectional.fromSTEB(14, 12, 18, 12);
+      const wrapPad = EdgeInsetsDirectional.fromSTEB(16, 12, 16, 12);
       // Chunk rows paint without their newline; copying puts it back.
       const codeText = CodeChunkColumn();
       final langIcon = codeLanguageIcon(widget.language);
+      final codeContent = bistreColumn([
+        const FolioDivider(),
+        if (isSvg && _previewSvg)
+          const CodeSvgPreviewSlot()
+        else
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: wrap
+                ? const Padding(padding: wrapPad, child: codeText)
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const RepaintBoundary(child: CodeLineNumberGutterSlot()),
+                      Expanded(
+                        child: FocusableHorizontalScroller(
+                          fadeColor: codeSurface,
+                          padding: codePad,
+                          child: codeText,
+                        ),
+                      ),
+                    ],
+                  ),
+          ),
+      ]);
       // Source code is always left-to-right even inside RTL Arabic conversations.
       // Right-click menu exposes the same actions as the code card header.
       // Caching the shell behind `_CodeBodyScope` lets streaming deltas jump straight to the
@@ -308,134 +333,108 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
               onSelected: () => widget.onSave!(_resolvedCode, widget.language),
             ),
         ],
-        child: bistrePanel(
-          codeSurface,
-          radius: BistreRadius.surface,
-          border: theme.reducedEffects
-              ? theme.borderControl
-              : theme.borderHairline,
-          child: bistreColumn([
-            buildArtifactHeaderStrip(
-              theme,
-              sheetSurface: codeSurface,
-              icon: langIcon,
-              fullRadius: _folded,
-              label: const RepaintBoundary(child: CodeLangLabel()),
-              actions: [
-                if (isSvg) ...[
-                  InkChip(
-                    label: _previewSvg
-                        ? l10n.t(L10nKey.chatSvgSource)
-                        : l10n.t(L10nKey.chatSvgPreview),
-                    tooltip: _previewSvg
-                        ? l10n.t(L10nKey.chatSvgSourceHint)
-                        : l10n.t(L10nKey.chatSvgPreviewHint),
-                    selected: _previewSvg,
-                    onSelected: () =>
-                        setState(() => _previewSvg = !_previewSvg),
-                  ),
-                  const SizedBox(width: 2),
-                ],
-                if (overrides != null)
+        child: ClipRRect(
+          borderRadius: BistreRadius.surface,
+          child: bistrePanel(
+            codeSurface,
+            radius: BistreRadius.surface,
+            border: theme.reducedEffects
+                ? theme.borderControl
+                : theme.borderHairline,
+            child: bistreColumn([
+              buildArtifactHeaderStrip(
+                theme,
+                sheetSurface: codeSurface,
+                icon: langIcon,
+                fullRadius: _folded,
+                label: const RepaintBoundary(child: CodeLangLabel()),
+                actions: [
+                  if (isSvg) ...[
+                    InkChip(
+                      label: _previewSvg
+                          ? l10n.t(L10nKey.chatSvgSource)
+                          : l10n.t(L10nKey.chatSvgPreview),
+                      tooltip: _previewSvg
+                          ? l10n.t(L10nKey.chatSvgSourceHint)
+                          : l10n.t(L10nKey.chatSvgPreviewHint),
+                      selected: _previewSvg,
+                      onSelected: () =>
+                          setState(() => _previewSvg = !_previewSvg),
+                    ),
+                    const SizedBox(width: 2),
+                  ],
+                  if (overrides != null)
+                    BistreIconButton(
+                      icon: BistreUiIcon.wrap,
+                      size: 13,
+                      dimension: 26,
+                      active: wrap,
+                      deferChrome: true,
+                      semanticsLabel: wrap
+                          ? l10n.t(L10nKey.chatCodeNoWrap)
+                          : l10n.t(L10nKey.chatCodeWrap),
+                      onPressed: () => overrides.set(_fenceKey, !wrap),
+                    ),
                   BistreIconButton(
-                    icon: BistreUiIcon.wrap,
-                    size: 13,
-                    dimension: 26,
-                    active: wrap,
-                    deferChrome: true,
-                    semanticsLabel: wrap
-                        ? l10n.t(L10nKey.chatCodeNoWrap)
-                        : l10n.t(L10nKey.chatCodeWrap),
-                    onPressed: () => overrides.set(_fenceKey, !wrap),
-                  ),
-                BistreIconButton(
-                  iconBuilder: (color) => RepaintBoundary(
-                    child: AnimatedRotation(
-                      turns: _folded ? 0.5 : 0.0,
-                      curve: BistreMotion.easeOut,
-                      duration: BistreMotion.overlayDuration(context),
-                      child: BistreIcon(
-                        BistreUiIcon.chevronUp,
-                        size: 13,
-                        color: color,
+                    iconBuilder: (color) => RepaintBoundary(
+                      child: AnimatedRotation(
+                        turns: _folded ? 0.5 : 0.0,
+                        curve: BistreMotion.easeOut,
+                        duration: BistreMotion.overlayDuration(context),
+                        child: BistreIcon(
+                          BistreUiIcon.chevronUp,
+                          size: 13,
+                          color: color,
+                        ),
                       ),
                     ),
-                  ),
-                  size: 13,
-                  dimension: 26,
-                  expanded: !_folded,
-                  deferChrome: true,
-                  semanticsLabel: _folded
-                      ? l10n.t(L10nKey.chatCodeUnfold)
-                      : l10n.t(L10nKey.chatCodeFold),
-                  onPressed: _toggleFolded,
-                ),
-                if (widget.onSave != null)
-                  BistreIconButton(
-                    icon: BistreUiIcon.download,
                     size: 13,
                     dimension: 26,
+                    expanded: !_folded,
                     deferChrome: true,
-                    semanticsLabel: l10n.t(L10nKey.chatCodeSave),
-                    onPressed: () =>
-                        widget.onSave!(_resolvedCode, widget.language),
+                    semanticsLabel: _folded
+                        ? l10n.t(L10nKey.chatCodeUnfold)
+                        : l10n.t(L10nKey.chatCodeFold),
+                    onPressed: _toggleFolded,
                   ),
-                BistreCopyIconButton(
-                  dimension: 26,
-                  color: theme.inkSecondary,
-                  copiedColor: theme.statusOk,
-                  deferChrome: true,
-                  semanticsLabel: l10n.t(L10nKey.chatCodeCopy),
-                  copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
-                  onCopy: _handleCopy,
-                ),
-              ],
-            ),
-            if (_everFolded)
-              DisclosureReveal(
-                open: !_folded,
-                initialOpen: !widget.startFolded,
-                child: bistreColumn([
-                  const FolioDivider(),
-                  if (isSvg && _previewSvg)
-                    const CodeSvgPreviewSlot()
-                  else
-                    Directionality(
-                      textDirection: TextDirection.ltr,
-                      child: wrap
-                          ? const Padding(padding: codePad, child: codeText)
-                          : FocusableHorizontalScroller(
-                              fadeColor: codeSurface,
-                              padding: codePad,
-                              child: codeText,
-                            ),
+                  if (widget.onSave != null)
+                    BistreIconButton(
+                      icon: BistreUiIcon.download,
+                      size: 13,
+                      dimension: 26,
+                      deferChrome: true,
+                      semanticsLabel: l10n.t(L10nKey.chatCodeSave),
+                      onPressed: () =>
+                          widget.onSave!(_resolvedCode, widget.language),
                     ),
-                ]),
-              )
-            else
-              bistreColumn([
-                const FolioDivider(),
-                if (isSvg && _previewSvg)
-                  const CodeSvgPreviewSlot()
-                else
-                  Directionality(
-                    textDirection: TextDirection.ltr,
-                    child: wrap
-                        ? const Padding(padding: codePad, child: codeText)
-                        : FocusableHorizontalScroller(
-                            fadeColor: codeSurface,
-                            padding: codePad,
-                            child: codeText,
-                          ),
+                  BistreCopyIconButton(
+                    dimension: 26,
+                    color: theme.inkSecondary,
+                    copiedColor: theme.statusOk,
+                    deferChrome: true,
+                    semanticsLabel: l10n.t(L10nKey.chatCodeCopy),
+                    copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+                    onCopy: _handleCopy,
                   ),
-              ]),
-          ]),
+                ],
+              ),
+              if (_everFolded)
+                DisclosureReveal(
+                  open: !_folded,
+                  initialOpen: !widget.startFolded,
+                  child: codeContent,
+                )
+              else
+                codeContent,
+            ]),
+          ),
         ),
       );
     }
 
     return CodeBodyScope(
       langLabel: langLabel,
+      lineCount: _chunks.lineCount,
       completedVersion: _chunks.completedVersion,
       resetVersion: _chunks.resetVersion,
       completedChunks: _chunks.completedChunks,
