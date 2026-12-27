@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -8,6 +6,7 @@ import '../../design/controls/bistre_dropdown.dart';
 import '../../design/controls/bistre_interactive.dart';
 import '../../design/controls/bistre_status_mark.dart';
 import '../../design/controls/press_feedback.dart';
+import '../../design/layout/fuzzy_search.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/motion/sliding_rubric_rail.dart';
 import '../../design/primitives/bistre_icons.dart';
@@ -103,21 +102,60 @@ Widget buildQuickSetupPresetSelector(
   ], spacing: BistreSpacing.s8);
 }
 
-/// Spatially stable inline error slot for [ProviderQuickSetupCard].
-Widget buildQuickSetupErrorBanner(BistreThemeData theme, String? message) =>
-    (message == null
-            ? const SizedBox.shrink()
-            : bistreRow(
-                [
-                  BistreSpacing.only(t: 7)
-                      .pad(BistreUiIcon.info.glyph(14, theme.statusErr)),
-                  QuillInlineError(message: message).exp,
-                ],
-                spacing: BistreSpacing.s8,
-                max: true,
-                crossAxisAlignment: CrossAxisAlignment.start,
-              ))
-        .constrain(minHeight: 20);
+/// Spatially stable inline error slot for [ProviderQuickSetupCard] with
+/// directional `2.5 px` semantic start rail and crisp `1 px` hairline frame.
+Widget buildQuickSetupErrorBanner(BistreThemeData theme, String? message) {
+  if (message == null) return const SizedBox.shrink().constrain(minHeight: 20);
+  final hairline = theme.reducedEffects
+      ? theme.borderControl
+      : theme.borderHairline;
+  final bg = theme.reducedEffects
+      ? theme.bgElevated
+      : BistreHsv.blendOver(
+          theme.statusErr.withValues(alpha: theme.isDark ? 0.08 : 0.045),
+          theme.bgElevated,
+        );
+  return DecoratedBox(
+    key: const Key('quick_setup_error_banner'),
+    decoration: BoxDecoration(
+      color: bg,
+      border: BorderDirectional(
+        top: BorderSide(color: hairline),
+        bottom: BorderSide(color: hairline),
+        end: BorderSide(color: hairline),
+      ),
+    ),
+    child: Stack(
+      children: [
+        PositionedDirectional(
+          start: 0,
+          top: 0,
+          bottom: 0,
+          width: 2.5,
+          child: ColoredBox(
+            key: const Key('quick_setup_error_rail'),
+            color: theme.statusErr,
+          ),
+        ),
+        BistreSpacing.steb(12, 8, 10, 8).pad(
+          bistreRow(
+            [
+              BistreSpacing.only(t: 2)
+                  .pad(BistreUiIcon.info.glyph(14, theme.statusErr)),
+              Semantics(
+                liveRegion: true,
+                child: QuillInlineError(message: message),
+              ).exp,
+            ],
+            spacing: BistreSpacing.s8,
+            max: true,
+            crossAxisAlignment: CrossAxisAlignment.start,
+          ),
+        ),
+      ],
+    ),
+  ).constrain(minHeight: 20);
+}
 
 /// Quiet borderless secondary action link used in [ProviderQuickSetupCard]'s footer.
 Widget buildQuickSetupFooterLink(
@@ -127,8 +165,8 @@ Widget buildQuickSetupFooterLink(
   VoidCallback? onTap, {
   bool showChevron = false,
   bool flushStart = false,
-}) => TapTargetExpander(
-  minSize: math.max(minTapTarget, 44.0),
+}) => AdaptiveTapTarget(
+  compact: true,
   child: BistreInteractive(
     key: linkKey,
     enabled: onTap != null,
@@ -293,9 +331,9 @@ class OnboardingProgressRail extends StatelessWidget {
 }
 
 /// Hairline-separated vertical provider roster in the desktop split left register.
-/// Uses GPU-composited [SlidingRubricSelectionRail] spring choreography and keyboard
-/// arrow traversal across unlimited vertical items.
-class OnboardingProviderRoster extends StatelessWidget {
+/// Uses GPU-composited [SlidingRubricSelectionRail] spring choreography, keyboard
+/// arrow traversal, and [FuzzySearchIndex] filtering for extensible provider lists.
+class OnboardingProviderRoster extends StatefulWidget {
   const OnboardingProviderRoster({
     super.key,
     required this.starters,
@@ -310,74 +348,170 @@ class OnboardingProviderRoster extends StatelessWidget {
   final ValueChanged<String> onSelected;
   final bool reduceMotionOverride;
 
+  @override
+  State<OnboardingProviderRoster> createState() =>
+      _OnboardingProviderRosterState();
+}
+
+typedef _RosterEntry = ({String id, String label, String terms, Widget icon});
+
+class _OnboardingProviderRosterState extends State<OnboardingProviderRoster> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  final FocusNode _searchFocus = FocusNode();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    _searchFocus.dispose();
+    super.dispose();
+  }
+
+  void _clearSearch() {
+    _searchCtrl.clear();
+    setState(() => _query = '');
+  }
+
   void _stepSelection(List<String> ids, int delta) {
     if (ids.isEmpty) return;
-    final current = ids.indexOf(selectedId);
+    final current = ids.indexOf(widget.selectedId);
     final next = current < 0 ? 0 : (current + delta).clamp(0, ids.length - 1);
-    if (ids[next] != selectedId) onSelected(ids[next]);
+    if (ids[next] != widget.selectedId) widget.onSelected(ids[next]);
+  }
+
+  Widget _buildFilterField(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+  ) {
+    final hairline = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: hairline)),
+      ),
+      child: BistreSpacing.steb(14, 6, 10, 6).pad(
+        bistreRow([
+          BistreUiIcon.search.glyph(13, theme.inkMuted),
+          const SizedBox(width: 8),
+          QuillInput(
+            key: const Key('onboarding_roster_search'),
+            controller: _searchCtrl,
+            focusNode: _searchFocus,
+            placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
+            semanticsLabel: l10n.t(L10nKey.settingsSearchPlaceholder),
+            maxLines: 1,
+            submitOnEnter: false,
+            frameless: true,
+            showFocusBorder: false,
+            onSubmitted: () {},
+            onChanged: (v) => setState(() => _query = v),
+          ).exp,
+          if (_query.isNotEmpty)
+            bistreCloseButton(
+              l10n.t(L10nKey.settingsClearSearch),
+              _clearSearch,
+              size: 12,
+              dimension: 24,
+            ),
+        ], max: true),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final rows = <({String id, String label, Widget icon})>[
-      for (final p in starters)
-        (id: p.id, label: p.name, icon: providerLabIcon(p, size: 16)),
+    final allRows = <_RosterEntry>[
+      for (final p in widget.starters)
+        (
+          id: p.id,
+          label: p.name,
+          terms: '${p.id} ${p.dialect}',
+          icon: providerLabIcon(p, size: 16),
+        ),
       (
-        id: customId,
+        id: widget.customId,
         label: l10n.t(L10nKey.providerSetupLocalOption),
+        terms: 'local custom server ollama',
         icon: BistreUiIcon.server.glyph(15, theme.inkSecondary),
       ),
     ];
+    final showSearch = allRows.length > 5;
+    final trimmed = _query.trim();
+    final rows = showSearch && trimmed.isNotEmpty
+        ? FuzzySearchIndex<_RosterEntry>(
+            allRows,
+            fieldsOf: (r) => <String>[r.label, r.terms],
+          ).search(trimmed)
+        : allRows;
     final ids = <String>[for (final r in rows) r.id];
 
-    final rail = CallbackShortcuts(
-      bindings: <ShortcutActivator, VoidCallback>{
-        const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
-            _stepSelection(ids, 1),
-        const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
-            _stepSelection(ids, -1),
-      },
-      child: FocusTraversalGroup(
-        child: SlidingRubricSelectionRail<String>(
-          selected: ids.contains(selectedId) ? selectedId : null,
-          itemIds: ids,
-          reduceMotionOverride: reduceMotionOverride,
-          borderRadius: BorderRadius.zero,
-          fillColor: theme.bgElevated,
-          borderColor: const Color(0x00000000),
-          barHeight: 18,
-          barStartInset: 10,
-          builder: (_, keyFor, gliding) => bistreColumn([
-            for (var i = 0; i < rows.length; i++)
-              KeyedSubtree(
-                key: keyFor(rows[i].id),
-                child: _RosterRow(
-                  rowKey: ValueKey<String>('onboarding_roster_${rows[i].id}'),
-                  label: rows[i].label,
-                  icon: rows[i].icon,
-                  selected: rows[i].id == selectedId,
-                  suppressActiveChrome: gliding && rows[i].id == selectedId,
-                  showTopBorder: i > 0,
-                  onTap: () => onSelected(rows[i].id),
-                ),
+    final Widget body = rows.isEmpty
+        ? FolioEmptyState.compact(
+            key: const Key('onboarding_roster_empty'),
+            icon: BistreUiIcon.search,
+            title: l10n.t(L10nKey.commonNoMatches),
+            actionLabel: l10n.t(L10nKey.settingsClearSearch),
+            actionKey: const Key('onboarding_roster_clear_search'),
+            onAction: _clearSearch,
+            announce: true,
+            padding: BistreSpacing.xy(16, 16),
+          )
+        : CallbackShortcuts(
+            bindings: <ShortcutActivator, VoidCallback>{
+              const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
+                  _stepSelection(ids, 1),
+              const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
+                  _stepSelection(ids, -1),
+            },
+            child: FocusTraversalGroup(
+              child: SlidingRubricSelectionRail<String>(
+                selected: ids.contains(widget.selectedId)
+                    ? widget.selectedId
+                    : null,
+                itemIds: ids,
+                reduceMotionOverride: widget.reduceMotionOverride,
+                borderRadius: BorderRadius.zero,
+                fillColor: theme.bgElevated,
+                borderColor: const Color(0x00000000),
+                barHeight: 18,
+                barStartInset: 10,
+                builder: (_, keyFor, gliding) => bistreColumn([
+                  for (var i = 0; i < rows.length; i++)
+                    KeyedSubtree(
+                      key: keyFor(rows[i].id),
+                      child: _RosterRow(
+                        rowKey: ValueKey<String>(
+                          'onboarding_roster_${rows[i].id}',
+                        ),
+                        label: rows[i].label,
+                        icon: rows[i].icon,
+                        selected: rows[i].id == widget.selectedId,
+                        suppressActiveChrome:
+                            gliding && rows[i].id == widget.selectedId,
+                        showTopBorder: i > 0,
+                        onTap: () => widget.onSelected(rows[i].id),
+                      ),
+                    ),
+                ]),
               ),
-          ]),
-        ),
-      ),
-    );
+            ),
+          );
 
-    if (rows.length <= 6) {
+    if (!showSearch) {
       return KeyedSubtree(
         key: const Key('onboarding_provider_roster'),
-        child: rail,
+        child: body,
       );
     }
-    return SizedBox(
+    return KeyedSubtree(
       key: const Key('onboarding_provider_roster'),
-      height: 272,
-      child: SingleChildScrollView(child: rail),
+      child: bistreColumn([
+        _buildFilterField(theme, l10n),
+        SizedBox(height: 272, child: SingleChildScrollView(child: body)),
+      ]),
     );
   }
 }

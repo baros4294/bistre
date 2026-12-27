@@ -21,6 +21,7 @@ import '../design/wave52_focus_shortcuts_reduced_motion_audit_test.dart' as s32;
 import '../design/wave55_presets_hc_bidi_audit_test.dart' as s35;
 import '../design/wave62_day_theme_recessed_well_test.dart' as s38;
 import '../design/wave65_command_palette_slash_nav_test.dart' as s39;
+import '../design/wave68_onboarding_empty_error_states_test.dart' as s40;
 import '../feed_paging_test.dart' as s04;
 import '../feed_reveal_nav_rail_test.dart' as s10;
 import '../markdown/markdown_parser_scaling_test.dart' as s02;
@@ -83,6 +84,7 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('markdown/wave61_diagram_citation_craft_test.dart', s37.main),
   ShardSuite('design/wave62_day_theme_recessed_well_test.dart', s38.main),
   ShardSuite('design/wave65_command_palette_slash_nav_test.dart', s39.main),
+  ShardSuite('design/wave68_onboarding_empty_error_states_test.dart', s40.main),
 ];
 
 void main() => runShard(shard3Suites);
