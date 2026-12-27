@@ -11,7 +11,7 @@ Bistre enforces static guards, lints, dependency audits, and cross-platform test
   - `cargo deny --locked check`
 - Repository guards and FFI isolation:
   - `cargo build --locked --release -p bistre-tool`
-  - `./target/release/bistre-tool check --with-fmt` (validates Rust AST/text hygiene including em dashes, scoped `no-buzzword-phrasing`, and credentials, minimal markdown formatting across `AGENTS.md`, `CONTRIBUTING.md`, `SOUL.md`, and `docs/*.md`, version sync, `rust-toolchain.toml` sync, `analysis_options.yaml` excludes, i18n, Flutter test shard registration, dead `AppSettings` fields, `settings-ui-parity`, `AGENTS.md` size/line budget, `workflow-doc-sync`, and doc links/`just` recipes/repo paths/retired-identifier bans across `AGENTS.md`, `SOUL.md`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `THIRD_PARTY_NOTICES.md`, `docs/*.md`, and `.agents/skills/*/SKILL.md`)
+  - `./target/release/bistre-tool check --with-fmt` (validates Rust AST/text hygiene including zero U+2014 em dashes across docs/skills/code plus escaped `\u2014` in `l10n/catalog/`, scoped `no-buzzword-phrasing`, and credentials, minimal markdown formatting across `AGENTS.md`, `CONTRIBUTING.md`, `SOUL.md`, `docs/*.md`, and `.agents/skills/*/SKILL.md`, doc and skill mandate parity `doc-mandate-parity`, version sync, `rust-toolchain.toml` sync, `analysis_options.yaml` excludes, i18n, Flutter test shard registration, dead `AppSettings` fields, `settings-ui-parity`, `AGENTS.md` 60-line / 7000-byte / 10-invariant budget, `workflow-doc-sync`, and doc links/`just` recipes/repo paths/retired-identifier bans across `AGENTS.md`, `SOUL.md`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `THIRD_PARTY_NOTICES.md`, `docs/*.md`, and `.agents/skills/*/SKILL.md`)
   - `./target/release/bistre-tool ffi-isolation`
   - `just check`, `just i18n-check`, `just lint-rust`
 - Rust tests:
@@ -21,12 +21,12 @@ Bistre enforces static guards, lints, dependency audits, and cross-platform test
   - `cargo test --locked -p bistre-core --test wire_replay_harness` (instant offline deterministic record-and-replay regression suite)
   - `cargo nextest run -p <crate> <name>` (for targeted iteration)
 - Flutter analysis and tests:
-  - `dart analyze --fatal-infos --fatal-warnings apps/bistre_app tools/bistre_lints`
+  - `dart analyze --fatal-infos --fatal-warnings apps/bistre_app tools/bistre_lints` (includes `bistre_forbid_horizontal_extensible_chips` enforcing unlimited-item vertical/searchable-dropdown scaling over horizontal extensible chip/wrap rows)
   - `cd apps/bistre_app && BISTRE_EXCLUDE_FFI=1 BISTRE_SKIP_NATIVE_HOOK=1 flutter test --no-pub --exclude-tags ffi test/shards/`
   - `just perf-ui` for the 3-scenario deterministic UI frame-jank trace (`streaming_autoscroll`, `scroll_fling_300_threads`, `viewport_resize_sweep`, reporting `ui_frame_jank_pct` and worst-scenario `p99`; profile CI runs `integration_test/ui_frame_jank_trace_test.dart` with `buildDuration <= 8.0 ms` on headless runners and `totalSpan` on GPU)
   - `just test-goldens` for visual and golden PNG checks (every UI/UX PR must attach actual screenshots and updated Linux gallery goldens via `just test-goldens` / `sync-goldens.yml`)
 - Combined gates: `just check` (fast formatting + `bistre-tool` check), `just check-all` (`check` + `lint` + `test`), `just check-full` (`check-all` + `test-goldens`).
-- Doc and guard balance: Docs (`SOUL.md`, `AGENTS.md`, `docs/*.md`, `.agents/skills/*`) explain the architecture, invariants, and why they exist so contributors do not play whack-a-mole against opaque failures. Guards (`tools/bistre-tool`, `tools/bistre_lints`, `.github/scripts/`) enforce high-signal, non-noisy invariants with actionable error messages pointing back to the owning doc or rule rather than brittle one-off regex checks.
+- Doc and guard balance: Docs (`SOUL.md`, `AGENTS.md`, `docs/*.md`, `.agents/skills/*`) enforce the masterpiece mandate (go all out for extraordinary craft across UI/UX, motion, architecture, and performance; reject timid, safe, or lazy incremental tweaks; replace weak layers from scratch), show-don't-tell UI/UX (communicate visually and strip redundant prose), and unlimited-item scaling (vertical lists or compact vertical fuzzy-searchable dropdowns over horizontal extensible item/chip rows) so contributors understand why invariants exist. Guards (`tools/bistre-tool`, `tools/bistre_lints`, `.github/scripts/`) enforce high-signal, non-noisy invariants with actionable error messages pointing back to the owning doc or rule rather than brittle one-off regex checks.
 
 ## CI Tiers
 

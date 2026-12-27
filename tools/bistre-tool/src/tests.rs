@@ -3682,6 +3682,7 @@ fn bistre_tool_prod_files_stay_within_sloc_budget() -> Result<(), String> {
         "doc_checks/links.rs",
         "doc_checks/refs.rs",
         "doc_checks/minimal_markdown.rs",
+        "doc_checks/parity.rs",
     ] {
         assert!(
             checked.contains(required),
@@ -3689,6 +3690,149 @@ fn bistre_tool_prod_files_stay_within_sloc_budget() -> Result<(), String> {
         );
     }
     Ok(())
+}
+
+#[test]
+fn doc_mandate_parity_flags_missing_mandates_and_passes_complete_docs() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_doc_mandate_parity_test")?;
+    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(root.join(".agents/skills/demo")).map_err(|e| e.to_string())?;
+
+    let complete = concat!(
+        "# Complete Doc\n",
+        "Masterpiece mandate: reject timid tweaks and replace weak layers from scratch.\n",
+        "Show-don't-tell UI/UX: communicate visually and strip redundant prose.\n",
+        "Unlimited-item scaling: use vertical lists or searchable dropdowns instead of horizontal chip rows.\n",
+    );
+    crate::io_util::write_string(&root.join("SOUL.md"), complete)?;
+    crate::io_util::write_string(
+        &root.join("AGENTS.md"),
+        "# AGENTS.md\nOnly show-don't-tell and unlimited vertical dropdowns over horizontal chips.\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join("docs/UI_DESIGN.md"),
+        "# UI\nMasterpiece craft from scratch; unlimited vertical searchable lists over horizontal chips.\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join(".agents/skills/demo/SKILL.md"),
+        "---\nname: demo\n---\n# Demo\nMasterpiece craft from scratch and show-don't-tell.\n",
+    )?;
+
+    let mut findings = Vec::new();
+    crate::doc_checks::check_doc_mandate_parity(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert!(
+        !findings.iter().any(|f| f.file == "SOUL.md"),
+        "complete SOUL.md must pass parity: {findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| f.file == "AGENTS.md"
+            && f.rule == "doc-mandate-parity"
+            && f.message.contains("masterpiece")),
+        "expected missing masterpiece finding in AGENTS.md: {findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| f.file == "docs/UI_DESIGN.md"
+            && f.rule == "doc-mandate-parity"
+            && f.message.contains("show-don't-tell")),
+        "expected missing show-don't-tell finding in docs/UI_DESIGN.md: {findings:?}"
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.file == ".agents/skills/demo/SKILL.md"
+                && f.rule == "doc-mandate-parity"
+                && f.message.contains("unlimited-item")),
+        "expected missing unlimited-item finding in skill: {findings:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn agents_md_budget_enforces_60_lines_and_10_invariants() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_agents_budget_test")?;
+    crate::io_util::write_string(&root.join("justfile"), "check:\n    echo ok\n")?;
+
+    let mut eleven_invariants = String::from("# AGENTS.md\n\n## Core Invariants\n\n");
+    for i in 1..=11 {
+        use std::fmt::Write as _;
+        writeln!(eleven_invariants, "{i}. Invariant {i}.").map_err(|e| e.to_string())?;
+    }
+    crate::io_util::write_string(&root.join("AGENTS.md"), &eleven_invariants)?;
+
+    let mut findings = Vec::new();
+    crate::doc_checks::check_doc_refs(&root, &mut findings);
+    assert!(
+        findings.iter().any(|f| {
+            f.file == "AGENTS.md"
+                && f.rule == "agents-md-budget"
+                && f.message.contains("11 invariants")
+        }),
+        "expected 11 invariants to fail agents-md-budget: {findings:?}"
+    );
+
+    let sixty_one_lines = "# AGENTS.md\n".repeat(61);
+    crate::io_util::write_string(&root.join("AGENTS.md"), &sixty_one_lines)?;
+    findings.clear();
+    crate::doc_checks::check_doc_refs(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+    assert!(
+        findings.iter().any(|f| {
+            f.file == "AGENTS.md" && f.rule == "agents-md-budget" && f.message.contains("61 lines")
+        }),
+        "expected 61 lines to fail agents-md-budget: {findings:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn minimal_markdown_covers_skills_and_skips_yaml_frontmatter() {
+    let skill_doc = concat!(
+        "---\n",
+        "name: demo_skill\n",
+        "description: Handles _frontmatter_ and **yaml** safely\n",
+        "---\n",
+        "# Skill\n",
+        "Valid paragraph with `inline_code`.\n",
+        "Forbidden **bold** in skill body.\n",
+        "#### Forbidden level 4 heading.\n",
+    );
+    let mut findings = Vec::new();
+    crate::text_checks::scan_text_file(".agents/skills/demo/SKILL.md", skill_doc, &mut findings);
+    let md_lines: Vec<usize> = findings
+        .iter()
+        .filter(|f| f.rule == "doc-minimal-markdown")
+        .map(|f| f.line)
+        .collect();
+    assert_eq!(
+        md_lines,
+        vec![7, 8],
+        "expected YAML frontmatter skipped and body bold/h4 flagged: {findings:?}"
+    );
+}
+
+#[test]
+fn no_em_dash_flags_escaped_u2014_in_l10n_catalogs_and_literal_in_skills() {
+    let escaped = ["{ \"msg\": \"Hello ", "\\u", "2014 world\" }\n"].concat();
+    let mut findings = Vec::new();
+    crate::text_checks::scan_text_file("l10n/catalog/en.bistre-l10n.json", &escaped, &mut findings);
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.rule == "no-em-dash" && f.line == 1),
+        "expected escaped U+2014 in l10n catalog to fail no-em-dash: {findings:?}"
+    );
+
+    let skill_em = format!("# Skill\nBad {} dash.\n", '\u{2014}');
+    findings.clear();
+    crate::text_checks::scan_text_file(".agents/skills/plan/SKILL.md", &skill_em, &mut findings);
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.rule == "no-em-dash" && f.line == 2),
+        "expected literal U+2014 in skill to fail no-em-dash: {findings:?}"
+    );
 }
 
 #[test]

@@ -2,6 +2,12 @@
 
 Bistre is a local-first AI client with a pure-Rust engine and a thin Flutter glass shell (`Semantics`, IME, GPU canvas on `package:flutter/widgets.dart` only, zero Material or Cupertino). State, projection, domain rules, provider wire dialects, cryptographic vaulting, SQLite persistence, and the agent harness live exclusively in Rust under `crates/`. Keeping Flutter as thin glass gives desktop (daemon IPC) and Android (in-process) one source of truth, prevents split-brain state, and isolates untrusted I/O and persistence in Rust.
 
+## Engineering Craft Mandates
+
+- Masterpiece mandate: go all out for extraordinary, masterpiece-level craft across UI/UX, motion, architecture, and performance. Reject timid, safe, or lazy incremental tweaks; delete unused paths and replace weak layers from scratch instead of patching around them (see `SOUL.md`).
+- Show-don't-tell UI/UX: Rust projections (`settings_ui`, `render_row`, `shell_state`, `branch_compare`) communicate state, hierarchy, and actions visually through structured fields rather than explanatory prose; omit redundant copy repeating visible UI and keep only intentional, genuinely helpful text.
+- Unlimited-item scaling: design every extensible selector, picker, and collection (threads, providers, models, assistants, prompts, tools, skills, settings choices) for unlimited items using Rust-backed fuzzy search (`action_stream`, `hybrid_search`) and clean vertical lists or compact vertical searchable dropdowns (`ChoicePresentation::SearchableDropdown`); reject horizontal item lists or chip rows for growable collections.
+
 ## Workspace Crates
 
 The Cargo workspace (Rust edition 2024, MSRV 1.100) contains one proc-macro crate, seven runtime crates, and one build/verification tool:

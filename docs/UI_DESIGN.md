@@ -2,6 +2,10 @@
 
 `apps/bistre_app` is thin Flutter glass (`Semantics`, IME, GPU canvas) built strictly on `package:flutter/widgets.dart` with `uses-material-design: false`, while Rust owns state, projection, and storage. Zero Material or Cupertino widgets, themes, or icons are imported, preventing framework theme leakage, binary bloat, and platform-divergent chrome. Every surface uses offline-bundled fonts, pre-compiled `.vec` icons, and warm Sepia Book color tokens.
 
+## Masterpiece Craft Mandate
+
+Go all out for extraordinary, masterpiece-level craft across UI/UX, motion, architecture, and performance. Explicitly reject timid, safe, or lazy incremental tweaks: when a screen, interaction, or motion curve feels cramped, noisy, or compromised, replace the weak layer from scratch rather than patching around it (see `SOUL.md`). Every UI change must uphold show-don't-tell communication, unlimited-item scaling, vsync-native motion, and WCAG 2.2 AA accessibility.
+
 ## Palette Tokens
 
 Canonical presets live in `docs/tokens/sepia_palettes.json` and mirror `BistreThemePreset.presets` (`Warm Sepia`, `Deep Sepia`, `Warm Dark`, `Pure Black`). Surface separation uses 1px translucent hairline borders and stepped warm tonal layers (`bgCanvas` -> `bgSurface` -> `bgElevated`).
