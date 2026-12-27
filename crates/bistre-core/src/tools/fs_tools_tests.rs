@@ -123,7 +123,7 @@ fn fs_write_creates_and_rewind_removes_but_overwrite_needs_a_fresh_read() -> Tes
     )?;
     assert_eq!(std::fs::read_to_string(ws.join("new/b.txt"))?, "hello\n");
     let cp = made.checkpoint_id.ok_or("checkpoint")?;
-    tool_rewind_checkpoint(&storage, &ws, &cp)?;
+    tool_rewind_checkpoint(&storage, std::slice::from_ref(&ws), &cp)?;
     assert!(std::fs::symlink_metadata(ws.join("new/b.txt")).is_err());
 
     let blind = call(
@@ -157,7 +157,11 @@ fn fs_write_creates_and_rewind_removes_but_overwrite_needs_a_fresh_read() -> Tes
         &json!({ "path": "src/a.txt", "content": "new\n" }),
     )?;
     assert_eq!(std::fs::read_to_string(ws.join("src/a.txt"))?, "new\n");
-    tool_rewind_checkpoint(&storage, &ws, &replaced.checkpoint_id.ok_or("checkpoint")?)?;
+    tool_rewind_checkpoint(
+        &storage,
+        std::slice::from_ref(&ws),
+        &replaced.checkpoint_id.ok_or("checkpoint")?,
+    )?;
     assert_eq!(
         std::fs::read_to_string(ws.join("src/a.txt"))?,
         "one\ntwo\nthree\n"
@@ -256,7 +260,11 @@ fn fs_move_never_replaces_and_fs_delete_rewinds() -> TestResult {
         std::fs::read_to_string(ws.join("docs/a.txt"))?,
         "one\ntwo\nthree\n"
     );
-    tool_rewind_checkpoint(&storage, &ws, &moved.checkpoint_id.ok_or("checkpoint")?)?;
+    tool_rewind_checkpoint(
+        &storage,
+        std::slice::from_ref(&ws),
+        &moved.checkpoint_id.ok_or("checkpoint")?,
+    )?;
     assert_eq!(
         std::fs::read_to_string(ws.join("src/a.txt"))?,
         "one\ntwo\nthree\n"
@@ -283,7 +291,11 @@ fn fs_move_never_replaces_and_fs_delete_rewinds() -> TestResult {
         &json!({ "path": "src/b.txt" }),
     )?;
     assert!(std::fs::symlink_metadata(ws.join("src/b.txt")).is_err());
-    tool_rewind_checkpoint(&storage, &ws, &deleted.checkpoint_id.ok_or("checkpoint")?)?;
+    tool_rewind_checkpoint(
+        &storage,
+        std::slice::from_ref(&ws),
+        &deleted.checkpoint_id.ok_or("checkpoint")?,
+    )?;
     assert_eq!(std::fs::read_to_string(ws.join("src/b.txt"))?, "keep");
     Ok(())
 }
@@ -301,7 +313,11 @@ fn rewinding_a_created_file_keeps_later_changes() -> TestResult {
         &json!({ "path": "c.txt", "content": "first" }),
     )?;
     bistre_protocol::atomic_write_bytes(&ws.join("c.txt"), b"the user changed this")?;
-    let rewind = tool_rewind_checkpoint(&storage, &ws, &made.checkpoint_id.ok_or("checkpoint")?);
+    let rewind = tool_rewind_checkpoint(
+        &storage,
+        std::slice::from_ref(&ws),
+        &made.checkpoint_id.ok_or("checkpoint")?,
+    );
     assert!(rewind.is_err());
     assert_eq!(
         std::fs::read_to_string(ws.join("c.txt"))?,

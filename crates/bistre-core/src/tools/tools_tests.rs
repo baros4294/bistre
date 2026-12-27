@@ -72,7 +72,7 @@ fn capability_scoped_read_edit_diff_rewind_and_tier3_secret_blocks() -> TestResu
 
     // 1-click Rewind restores exact original bytes!
     let cp_id = edit_out.checkpoint_id.ok_or("edit made no checkpoint")?;
-    assert!(tool_rewind_checkpoint(&storage, &workspace, &cp_id).is_ok());
+    assert!(tool_rewind_checkpoint(&storage, std::slice::from_ref(&workspace), &cp_id).is_ok());
     assert_eq!(
         std::fs::read_to_string(&file)?,
         "fn main() {\n    let x = 1;\n}\n"
@@ -486,6 +486,7 @@ fn run_workspace_edit_records_post_digest_and_rejects_stale_reads() -> TestResul
     let first = run_workspace_edit(
         &storage,
         &ledger,
+        std::slice::from_ref(&ws),
         &ws,
         &thread.id,
         None,
@@ -500,6 +501,7 @@ fn run_workspace_edit_records_post_digest_and_rejects_stale_reads() -> TestResul
     let second = run_workspace_edit(
         &storage,
         &ledger,
+        std::slice::from_ref(&ws),
         &ws,
         &thread.id,
         None,
@@ -516,6 +518,7 @@ fn run_workspace_edit_records_post_digest_and_rejects_stale_reads() -> TestResul
     let stale = run_workspace_edit(
         &storage,
         &ledger,
+        std::slice::from_ref(&ws),
         &ws,
         &thread.id,
         None,
