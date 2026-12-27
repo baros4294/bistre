@@ -1,32 +1,45 @@
-//! Single-pass SSE frame dispatch, fast-path text/thinking delta handling, and Gemini summary
-//! deduplication.
+//! Single-pass zero-DOM SSE frame dispatch, fast-path text/thinking delta handling, and Gemini
+//! summary deduplication.
+
+use std::borrow::Cow;
 
 use bistre_protocol::ProviderDialect;
-use serde_json::Value;
+use bistre_protocol::finish::{
+    WireError, de_opt_code, de_opt_str, error_kind_from_parts, extract_error_message,
+};
+use serde::Deserialize;
 
 use super::super::wire_decode_gemini::dedup_gemini_delta;
-use super::super::wire_parse::is_generic_error_frame;
 use super::{DecodedFrame, StreamState};
 use crate::finish::FinishKind;
 
+#[derive(Deserialize)]
+struct UnknownFrame<'a> {
+    #[serde(rename = "type", borrow, default, deserialize_with = "de_opt_str")]
+    kind: Option<Cow<'a, str>>,
+    #[serde(borrow, default, deserialize_with = "de_opt_code")]
+    code: Option<Cow<'a, str>>,
+    #[serde(borrow, default, deserialize_with = "de_opt_str")]
+    status: Option<Cow<'a, str>>,
+    #[serde(borrow, default, deserialize_with = "de_opt_str")]
+    message: Option<Cow<'a, str>>,
+    #[serde(borrow, default)]
+    error: Option<WireError<'a>>,
+}
+
 impl StreamState {
-    pub(in crate::providers) fn decode_frame_once(
+    pub(in crate::providers) fn decode_payload_once(
         &mut self,
         dialect: ProviderDialect,
-        val: &Value,
-    ) -> DecodedFrame {
+        is_sse_error: bool,
+        payload: &str,
+    ) -> Result<DecodedFrame, serde_json::Error> {
         match dialect {
-            ProviderDialect::OpenAi => self.decode_openai_frame(val),
-            ProviderDialect::Anthropic => self.decode_anthropic_frame(val),
-            ProviderDialect::GoogleGemini => self.decode_gemini_frame(val),
-            ProviderDialect::CustomOpenAi => self.decode_chat_frame(val),
-            ProviderDialect::Unknown => {
-                let mut out = DecodedFrame::default();
-                if is_generic_error_frame(val) {
-                    out.hard_terminal = true;
-                }
-                out
-            }
+            ProviderDialect::OpenAi => self.decode_openai_payload(payload, is_sse_error),
+            ProviderDialect::Anthropic => self.decode_anthropic_payload(payload, is_sse_error),
+            ProviderDialect::GoogleGemini => self.decode_gemini_payload(payload, is_sse_error),
+            ProviderDialect::CustomOpenAi => self.decode_chat_payload(payload, is_sse_error),
+            ProviderDialect::Unknown => decode_unknown_payload(payload, is_sse_error),
         }
     }
 
@@ -177,9 +190,13 @@ impl StreamState {
         {
             return;
         }
-        let Ok(val) = serde_json::from_str::<Value>(payload) else {
+        let Ok(decoded) = self.decode_payload_once(dialect, is_sse_error, payload) else {
             if is_sse_error {
-                let redacted = crate::diag_log::redact_secrets(payload);
+                let raw = match serde_json::from_str::<Cow<'_, str>>(payload.trim()) {
+                    Ok(s) => s,
+                    Err(_) => Cow::Borrowed(payload),
+                };
+                let redacted = crate::diag_log::redact_secrets(&raw);
                 let clean = crate::finish::sanitize_reason(&redacted);
                 self.out.error_reason = (!clean.is_empty()).then_some(clean);
                 self.terminal.mark_soft();
@@ -187,7 +204,6 @@ impl StreamState {
             }
             return;
         };
-        let decoded = self.decode_frame_once(dialect, &val);
         if self.out.usage.web_searches > 0 || self.out.usage.code_sessions > 0 {
             self.server_tool_observed = true;
         }
@@ -200,15 +216,10 @@ impl StreamState {
         if decoded.hard_terminal {
             self.terminal.mark_hard();
         }
-        if payload.contains("grounding")
-            || payload.contains("citation")
-            || payload.contains("web_search")
-        {
-            self.grounding.absorb_frame(&val);
-        }
-        if let Some(finish) = crate::finish::finish_of_frame_with_event(dialect, sse_event, &val) {
+        if let Some(finish) = decoded.finish {
             if matches!(finish, FinishKind::Error { .. }) {
-                self.out.error_reason = crate::finish::provider_reason(payload)
+                self.out.error_reason = decoded
+                    .error_message
                     .map(|r| crate::finish::sanitize_reason(&crate::diag_log::redact_secrets(&r)))
                     .filter(|r| !r.is_empty());
                 self.terminal.mark_soft();
@@ -240,4 +251,34 @@ impl StreamState {
             self.emit_visible_delta(&delta, on_delta);
         }
     }
+}
+
+fn decode_unknown_payload(
+    payload: &str,
+    is_sse_error: bool,
+) -> Result<DecodedFrame, serde_json::Error> {
+    let frame: UnknownFrame<'_> = serde_json::from_str(payload)?;
+    let mut out = DecodedFrame::default();
+    let kind_opt = frame.kind.as_deref();
+    if frame.error.as_ref().is_some_and(WireError::is_object)
+        && kind_opt.is_none_or(|t| t == "error")
+    {
+        out.hard_terminal = true;
+    }
+    if let Some(err) = frame.error.as_ref().filter(|e| e.is_present_error())
+        && kind_opt.is_none_or(|t| matches!(t, "error" | "response.error"))
+    {
+        out.finish = Some(err.to_finish_kind());
+    } else if is_sse_error {
+        out.finish = Some(frame.error.as_ref().map_or_else(
+            || error_kind_from_parts(kind_opt, frame.code.as_deref(), frame.status.as_deref()),
+            WireError::to_finish_kind,
+        ));
+    }
+    if matches!(out.finish, Some(FinishKind::Error { .. })) {
+        out.error_message =
+            extract_error_message(frame.error.as_ref(), None, frame.message.as_deref())
+                .map(ToOwned::to_owned);
+    }
+    Ok(out)
 }
