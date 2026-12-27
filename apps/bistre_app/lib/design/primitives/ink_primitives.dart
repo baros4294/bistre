@@ -4,6 +4,7 @@ export 'bistre_keycap.dart' show BistreKeycap, BistreKeycapGroup;
 export 'bistre_panel_header.dart' show BistrePanelHeader;
 export 'engraved_button.dart' show EngravedButton;
 export 'engraved_icon.dart' show BistreIconTintScope, EngravedIcon;
+export 'folio_empty_state.dart' show FolioEmptyState, FolioEmptyStateDensity;
 export 'folio_overlay.dart'
     show FolioOverlay, FolioOverlayController, FolioOverlayFade;
 export 'folio_surfaces.dart'
