@@ -7,7 +7,7 @@
 //! full data wipe clears in-memory exchange/diagnostic logs and `remote_files_cache.json`.
 
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use bistre_protocol::{BistreError, ProviderProfile};
@@ -244,30 +244,6 @@ pub(crate) fn purge_runtime_caches_on_wipe(data_dir: &Path) {
     crate::attachments::clear_remote_file_cache(data_dir);
 }
 
-/// Runs [`purge_provider_artifacts`] on the blocking pool after `delete_provider`.
-pub(crate) async fn purge_provider_off_worker(
-    data_dir: PathBuf,
-    storage: Arc<StorageHandle>,
-    provider_id: String,
-    profile: Option<ProviderProfile>,
-    primary_key: Zeroizing<String>,
-) {
-    if let Err(err) = crate::off_worker::blocking(move || {
-        purge_provider_artifacts(
-            &data_dir,
-            &storage,
-            &provider_id,
-            profile.as_ref(),
-            primary_key.as_str(),
-        );
-        Ok(())
-    })
-    .await
-    {
-        warn_err(&err, "", "provider forensic cleanup task failed");
-    }
-}
-
 impl crate::InProcessEngine {
     /// Deletes `provider_id`, its vault keys, cached remote uploads, queued remote deletions,
     /// and provider metadata keys.
@@ -275,33 +251,44 @@ impl crate::InProcessEngine {
         &self,
         provider_id: String,
     ) -> bistre_protocol::BistreResult<()> {
-        let profile = self.storage.get_provider(&provider_id)?;
-        let primary_key = Zeroizing::new(match self.load_key_ring(&provider_id) {
-            Ok(ring) => ring.primary().unwrap_or("").to_owned(),
-            Err(err) => {
-                warn_err(&err, &provider_id, "provider key ring unreadable");
-                String::new()
+        let data_dir = self.data_dir.clone();
+        let storage = Arc::clone(&self.storage);
+        let vault = Arc::clone(&self.vault);
+        let exact_token_cache = self.exact_token_cache.clone();
+        crate::off_worker::blocking(move || {
+            let profile = storage.get_provider(&provider_id)?;
+            let primary_key = Zeroizing::new(
+                match crate::engine::execution_target::load_key_ring_from_vault(
+                    &vault,
+                    &provider_id,
+                ) {
+                    Ok(ring) => ring.primary().unwrap_or("").to_owned(),
+                    Err(err) => {
+                        warn_err(&err, &provider_id, "provider key ring unreadable");
+                        String::new()
+                    }
+                },
+            );
+            storage.delete_provider(provider_id.clone())?;
+            vault.delete(&Self::vault_key(&provider_id))?;
+            exact_token_cache.invalidate_provider(&provider_id);
+            purge_provider_artifacts(
+                &data_dir,
+                &storage,
+                &provider_id,
+                profile.as_ref(),
+                primary_key.as_str(),
+            );
+            let mut settings = storage.load_settings()?;
+            if settings.active_provider_id == provider_id {
+                settings.active_provider_id.clear();
+                settings.active_model_id.clear();
+                storage.save_settings(settings)?;
             }
-        });
-        self.storage.delete_provider(provider_id.clone())?;
-        self.vault.delete(&Self::vault_key(&provider_id))?;
-        self.exact_token_cache.invalidate_provider(&provider_id);
-        purge_provider_off_worker(
-            self.data_dir.clone(),
-            Arc::clone(&self.storage),
-            provider_id.clone(),
-            profile,
-            primary_key,
-        )
-        .await;
-        let mut settings = self.storage.load_settings()?;
-        if settings.active_provider_id == provider_id {
-            settings.active_provider_id.clear();
-            settings.active_model_id.clear();
-            self.storage.save_settings(settings)?;
-        }
-        prune_provider_model_refs(&self.storage, &provider_id)?;
-        Ok(())
+            prune_provider_model_refs(&storage, &provider_id)?;
+            Ok(())
+        })
+        .await
     }
 
     /// Deletes `thread_id`, cancels its active runs and tasks, and purges its disk artifacts
@@ -391,3 +378,7 @@ fn prune_provider_model_refs(
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "forensic_cleanup_tests.rs"]
+mod tests;

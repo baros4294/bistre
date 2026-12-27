@@ -137,7 +137,7 @@ jobs:
           retention-days: 1
 
   build-desktop-and-attest:
-    name: Build & Attest Desktop (${{ matrix.target }})
+    name: Build & Attest Desktop
     needs: [ci]
     strategy:
       fail-fast: false
@@ -630,7 +630,7 @@ jobs:
 
   # Installs what users download, starts it, and removes it again, on a clean runner.
   packaging-smoke:
-    name: Packaging Smoke Test (${{ matrix.target }})
+    name: Packaging Smoke Test
     needs: [build-desktop-and-attest]
     strategy:
       fail-fast: false

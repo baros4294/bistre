@@ -106,14 +106,13 @@ fn push_openai_responses_assistant_items(
         for blk in safe_reasoning_blocks_for_target(meta, ctx, stale) {
             if let ReasoningBlock::OpenAiReasoning {
                 id,
-                summary,
+                mut summary,
                 encrypted_content,
             } = blk
             {
-                let summary: Vec<Value> = summary
-                    .iter()
-                    .map(crate::replay_policy::without_null_fields)
-                    .collect();
+                for entry in &mut summary {
+                    crate::replay_policy::strip_null_fields(entry);
+                }
                 let mut item = json!({ "type": "reasoning", "summary": summary, "encrypted_content": encrypted_content });
                 if !id.is_empty()
                     && let Some(obj) = item.as_object_mut()

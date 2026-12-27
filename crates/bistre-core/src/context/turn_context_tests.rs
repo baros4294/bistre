@@ -707,75 +707,63 @@ fn history_projection_retry_after_failed_turn_orphans_zero_rows() -> TestResult 
     Ok(())
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn current_thread_reserve_paid_request_estimates_attachment_tokens_off_worker() -> TestResult
-{
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-
-    let dir = tempfile::tempdir()?;
-    let engine =
-        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
-    let services = engine.stream_services(&Arc::new(tokio::sync::Notify::new()))?;
-    let thread =
-        engine
-            .storage
-            .create_thread(None, "ReserveOffload", ThreadMode::Act, None, None)?;
-    let stored = crate::attachments::store_attachment_bytes(
-        dir.path(),
-        "spec.txt".to_owned(),
-        "text/plain".to_owned(),
-        "token estimation payload words ".repeat(120).as_bytes(),
-    )?;
-    let node = NodeRecord {
-        id: "n_att_est".to_owned(),
-        thread_id: thread.id.clone(),
-        parent_id: None,
-        role: NodeRole::User,
-        content: "Review attached spec".to_owned(),
-        provider_meta_json: Some(json!({ "attachments": [stored] }).to_string()),
-        created_at_ms: 0,
+#[test]
+fn current_thread_reserve_paid_request_estimates_attachment_tokens_off_worker() -> TestResult {
+    use crate::off_worker::test_util::{
+        assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
     };
-    let provider = crate::test_support::provider(
-        bistre_protocol::ProviderDialect::OpenAi,
-        "http://127.0.0.1:9/v1",
-    );
-    let prov_adv = crate::provider_prefs::ProviderAdvancedPrefs::default();
 
-    let done = Arc::new(AtomicBool::new(false));
-    let ticks = Arc::new(AtomicUsize::new(0));
-    let t_done = Arc::clone(&done);
-    let t_ticks = Arc::clone(&ticks);
-    let ticker = tokio::spawn(async move {
-        while !t_done.load(Ordering::Relaxed) {
-            tokio::task::yield_now().await;
-            t_ticks.fetch_add(1, Ordering::Relaxed);
-        }
-    });
+    run_with_single_blocking_thread(|| async {
+        let dir = tempfile::tempdir()?;
+        let engine = crate::InProcessEngine::open_for_test(
+            dir.path(),
+            crate::http_clients::provider_client()?,
+        )?;
+        let services = engine.stream_services(&Arc::new(tokio::sync::Notify::new()))?;
+        let thread =
+            engine
+                .storage
+                .create_thread(None, "ReserveOffload", ThreadMode::Act, None, None)?;
+        let stored = crate::attachments::store_attachment_bytes(
+            dir.path(),
+            "spec.txt".to_owned(),
+            "text/plain".to_owned(),
+            "token estimation payload words ".repeat(120).as_bytes(),
+        )?;
+        let node = NodeRecord {
+            id: "n_att_est".to_owned(),
+            thread_id: thread.id.clone(),
+            parent_id: None,
+            role: NodeRole::User,
+            content: "Review attached spec".to_owned(),
+            provider_meta_json: Some(json!({ "attachments": [stored] }).to_string()),
+            created_at_ms: 0,
+        };
+        let provider = crate::test_support::provider(
+            bistre_protocol::ProviderDialect::OpenAi,
+            "http://127.0.0.1:9/v1",
+        );
+        let prov_adv = crate::provider_prefs::ProviderAdvancedPrefs::default();
 
-    let (reservation, estimated_tokens) = reserve_paid_request(
-        &engine.storage,
-        &services,
-        &thread.id,
-        &provider,
-        &prov_adv,
-        "test-chat-model",
-        PromptBudget::Tokens(25),
-        &[node],
-        bistre_protocol::SpendPurpose::Chat,
-    )
-    .await?;
-    drop(reservation);
+        let (reservation, estimated_tokens) =
+            assert_future_runs_on_blocking_pool(reserve_paid_request(
+                &engine.storage,
+                &services,
+                &thread.id,
+                &provider,
+                &prov_adv,
+                "test-chat-model",
+                PromptBudget::Tokens(25),
+                &[node],
+                bistre_protocol::SpendPurpose::Chat,
+            ))
+            .await??;
+        drop(reservation);
 
-    done.store(true, Ordering::Relaxed);
-    ticker.await?;
-
-    assert!(
-        estimated_tokens > 25,
-        "estimated input tokens ({estimated_tokens}) must include attachment tokens"
-    );
-    assert!(
-        ticks.load(Ordering::Relaxed) >= 1,
-        "concurrent async task must make progress during offloaded attachment token estimation"
-    );
-    Ok(())
+        assert!(
+            estimated_tokens > 25,
+            "estimated input tokens ({estimated_tokens}) must include attachment tokens"
+        );
+        Ok(())
+    })
 }

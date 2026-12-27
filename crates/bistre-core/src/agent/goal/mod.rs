@@ -3,11 +3,13 @@
 //! that sends the model back to the goal, at most [`MAX_GOAL_CHECKS`] times per message the
 //! user wrote.
 
-use bistre_protocol::{
-    BistreResult, EngineEvent, GoalStatus, NodeRecord, NodeRole, ThreadMode, TrustPreset,
-};
+mod checks;
+
+use std::sync::LazyLock;
+
+use bistre_protocol::{BistreResult, EngineEvent, GoalStatus, ThreadMode, TrustPreset};
 use bistre_storage::StorageHandle;
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio::sync::broadcast;
 
 use crate::{
@@ -16,6 +18,15 @@ use crate::{
     tools::ToolExecutionOutput,
     turn_context::utc_now_unix_ms,
 };
+
+pub use bistre_protocol::ThreadGoal;
+pub(crate) use checks::{CheckAction, GoalCheckPolicy, check_due_with_persistence, check_meta};
+pub use checks::{
+    active_goal_reminder, has_goal_chain_drift, human_turn_meta, inject_goal_reminder,
+    is_goal_reminder, is_human_user_turn, tools_wire_has_goal_complete,
+};
+#[cfg(test)]
+pub(crate) use checks::{append_prompt, check_due_with_policy};
 
 /// The tool that closes the goal.
 pub const GOAL_COMPLETE: &str = "goal_complete";
@@ -39,6 +50,8 @@ pub const GOAL_REMINDER_MARK: &str = "goal_reminder";
 pub const GOAL_REMINDER_NODE_ID: &str = "goal-reminder-ephemeral";
 /// The `kv_meta` key prefix for per-thread Persistent Mode override (`"1"` or `"0"`).
 pub const PERSISTENT_KEY_PREFIX: &str = "thread_persistent:";
+/// The `kv_meta` key prefix; the chat id follows.
+pub(crate) const KEY_PREFIX: &str = "thread_goal:";
 
 const fn default_max_checks() -> u32 {
     3
@@ -47,7 +60,13 @@ const fn default_max_checks() -> u32 {
 /// The user turn a work check sends for an explicit open goal.
 pub(crate) const GOAL_CHECK_PROMPT: &str = "The goal is still open. Compare the work against the goal using concrete evidence. Continue any unfinished or unchecked part; once every part is verified, stop polishing and call `goal_complete`.";
 
-fn load_settings_or_warn(
+static GOAL_COMPLETE_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
+    crate::tools::parse_schema(
+        r#"{"name":"goal_complete","description":"Mark the chat's goal complete. Call it only when every part is done and checked.","parameters":{"type":"object","properties":{"summary":{"type":"string","description":"What was done."},"verification":{"type":"string","description":"How each part was checked."}},"required":["summary","verification"]}}"#,
+    )
+});
+
+pub(super) fn load_settings_or_warn(
     storage: &StorageHandle,
     thread_id: &str,
     msg: &str,
@@ -86,11 +105,6 @@ pub fn is_persistent_mode(storage: &StorageHandle, thread_id: &str) -> bool {
     .is_some_and(|s| s.persistent_mode)
 }
 
-pub use bistre_protocol::ThreadGoal;
-
-/// The `kv_meta` key prefix; the chat id follows.
-pub(crate) const KEY_PREFIX: &str = "thread_goal:";
-
 fn key(thread_id: &str) -> String {
     format!("{KEY_PREFIX}{thread_id}")
 }
@@ -110,6 +124,24 @@ fn save(storage: &StorageHandle, thread_id: &str, goal: &ThreadGoal) -> BistreRe
     let encoded =
         serde_json::to_string(goal).map_err(|_| crate::tool_spill::err_internal("goal_encode"))?;
     storage.set_kv_meta(key(thread_id), encoded)
+}
+
+/// The open goal that runs work toward: set, not complete, and in `ThreadMode::Act`.
+pub(super) fn open_goal(
+    storage: &StorageHandle,
+    thread_id: &str,
+    mode: ThreadMode,
+) -> Option<ThreadGoal> {
+    if mode != ThreadMode::Act {
+        return None;
+    }
+    match load(storage, thread_id) {
+        Ok(goal) => goal.filter(|g| !g.completed),
+        Err(err) => {
+            crate::events::warn_err(&err, "chat goal unreadable; runs go on without it");
+            None
+        }
+    }
 }
 
 /// Broadcasts the current goal state to UI subscribers immediately.
@@ -242,148 +274,8 @@ pub fn reconcile_live_persistent_mode(
     false
 }
 
-/// Positive metadata JSON stamped on human-authored user turns so synthetic follow-ups never
-/// reset per-turn goal check budgets.
-#[must_use]
-pub fn human_turn_meta() -> String {
-    json!({ TURN_ORIGIN_KEY: ORIGIN_HUMAN }).to_string()
-}
-
-fn has_bool_meta_flag(node: &NodeRecord, flag: &str) -> bool {
-    node.provider_meta_json.as_deref().is_some_and(|m| {
-        serde_json::from_str::<Value>(m).is_ok_and(|v| v.get(flag) == Some(&Value::Bool(true)))
-    })
-}
-
-/// Returns `true` when `node` is an ephemeral trailing goal reminder injected outside the frozen
-/// system prompt.
-#[must_use]
-pub fn is_goal_reminder(node: &NodeRecord) -> bool {
-    has_bool_meta_flag(node, GOAL_REMINDER_MARK)
-}
-
-/// Positive human-turn predicate used to scope `max_checks` without a negative denylist.
-#[must_use]
-pub fn is_human_user_turn(node: &NodeRecord) -> bool {
-    crate::turn_context::is_human_user_turn(node)
-}
-
-/// Returns `true` only when `"goal_complete"` is actually present in the resolved outbound wire
-/// tool array (`OpenAI` Responses, Anthropic, Gemini, or `CustomOpenAi`).
-#[must_use]
-pub fn tools_wire_has_goal_complete(tools_wire: &[Value]) -> bool {
-    crate::turn_context::tools_wire_has_tool(tools_wire, GOAL_COMPLETE)
-}
-
-fn effective_trust_allows_goal(storage: &StorageHandle, thread_id: &str) -> bool {
-    match crate::assistant_tools::load_thread_assistant_overrides(storage, Some(thread_id)) {
-        Ok(Some(ov)) => {
-            if let Some(preset) = ov.trust_preset {
-                return preset != TrustPreset::Off;
-            }
-        }
-        Ok(None) => {}
-        Err(err) => {
-            crate::events::warn_err(&err, "goal trust override unreadable");
-            return false;
-        }
-    }
-    load_settings_or_warn(storage, thread_id, "goal trust settings unreadable")
-        .is_some_and(|s| s.trust_preset != TrustPreset::Off)
-}
-
-/// The open goal that runs work toward: set, not complete, and in `ThreadMode::Act`.
-fn open_goal(storage: &StorageHandle, thread_id: &str, mode: ThreadMode) -> Option<ThreadGoal> {
-    if mode != ThreadMode::Act {
-        return None;
-    }
-    match load(storage, thread_id) {
-        Ok(goal) => goal.filter(|g| !g.completed),
-        Err(err) => {
-            crate::events::warn_err(&err, "chat goal unreadable; runs go on without it");
-            None
-        }
-    }
-}
-
-/// Returns the formatted `[Goal for this chat]` reminder text when `mode == Act`,
-/// `trust_preset != Off`, `"goal_complete"` is present in outbound `tools_wire`, and a goal is open.
-#[must_use]
-pub fn active_goal_reminder(
-    storage: &StorageHandle,
-    thread_id: &str,
-    mode: ThreadMode,
-    trust_preset: TrustPreset,
-    tools_wire: &[Value],
-) -> Option<String> {
-    if mode != ThreadMode::Act
-        || trust_preset == TrustPreset::Off
-        || !tools_wire_has_goal_complete(tools_wire)
-    {
-        return None;
-    }
-    let goal = open_goal(storage, thread_id, mode)?;
-    Some(format!(
-        "[Goal for this chat]\n{}\nWork toward this goal across steps using verified evidence. Call `goal_complete` once every part is done and checked; stop without extra polish, and never call it while any part is unfinished or unchecked.",
-        goal.objective
-    ))
-}
-
-/// Appends the active `[Goal for this chat]` block to a dynamic trailing reminder buffer (NEVER
-/// `frozen_system_prompt`), strictly gated on `ThreadMode::Act`, `trust_preset != Off`, and
-/// `"goal_complete"` actually being present in outbound `tools_wire`.
-#[cfg(test)]
-pub(crate) fn append_prompt(
-    storage: &StorageHandle,
-    thread_id: &str,
-    mode: ThreadMode,
-    trust_preset: TrustPreset,
-    tools_wire: &[Value],
-    target: &mut String,
-) -> bool {
-    let Some(body) = active_goal_reminder(storage, thread_id, mode, trust_preset, tools_wire)
-    else {
-        return false;
-    };
-    if !target.trim().is_empty() {
-        target.push_str("\n\n");
-    }
-    target.push_str(&body);
-    true
-}
-
-/// Injects the active `[Goal for this chat]` as an ephemeral trailing `User` reminder node
-/// OUTSIDE `frozen_system_prompt` so `system_hash` and KV-cache prefixes stay immutable.
-/// Never merges into or mutates any prior user message in place.
-pub fn inject_goal_reminder(
-    storage: &StorageHandle,
-    thread_id: &str,
-    mode: ThreadMode,
-    trust_preset: TrustPreset,
-    tools_wire: &[Value],
-    history: &mut Vec<NodeRecord>,
-) -> bool {
-    let Some(body) = active_goal_reminder(storage, thread_id, mode, trust_preset, tools_wire)
-    else {
-        return false;
-    };
-    crate::turn_context::append_ephemeral_goal_reminder(thread_id, body, history);
-    true
-}
-
-/// Returns `true` when the thread's goal state changed after `last_assistant_created_ms` (or is
-/// unreadable), signaling stateful `previous_response_id` chains to reset cleanly.
-#[must_use]
-pub fn has_goal_chain_drift(
-    storage: &StorageHandle,
-    thread_id: &str,
-    last_assistant_created_ms: i64,
-) -> bool {
-    crate::turn_context::has_goal_chain_drift(storage, thread_id, last_assistant_created_ms)
-}
-
 fn schema() -> Value {
-    serde_json::from_str(r#"{"name":"goal_complete","description":"Mark the chat's goal complete. Call it only when every part is done and checked.","parameters":{"type":"object","properties":{"summary":{"type":"string","description":"What was done."},"verification":{"type":"string","description":"How each part was checked."}},"required":["summary","verification"]}}"#).unwrap_or(Value::Null)
+    GOAL_COMPLETE_SCHEMA.clone()
 }
 
 /// Offers `goal_complete`, in name order, while the chat has an open goal in `Act` mode and tools are on.
@@ -443,121 +335,30 @@ pub fn dispatch(
     ))
 }
 
-fn is_check(node: &NodeRecord) -> bool {
-    has_bool_meta_flag(node, GOAL_CHECK_MARK)
-}
-
-/// Decision returned by [`check_due_with_persistence`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CheckAction {
-    /// No follow-up check needed.
-    None,
-    /// Open pinned goal needs work check `check_num`.
-    GoalCheck(u32),
-    /// Open pinned goal exhausted `max_checks`; mark stopped.
-    GoalExhausted,
-}
-
-/// Policy inputs for deciding whether an open goal gets a work check after a turn.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "Four independent policy gates for post-turn goal verification."
-)]
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct GoalCheckPolicy {
-    pub(crate) goal_complete_offered: bool,
-    pub(crate) abnormal_stop: bool,
-    pub(crate) has_active_tasks: bool,
-    pub(crate) persistent_mode: bool,
-}
-
-fn count_checks_since_last_human_turn(branch: &[NodeRecord]) -> usize {
-    let mut checks = 0_usize;
-    for node in branch.iter().rev() {
-        if node.role != NodeRole::User {
-            continue;
-        }
-        if is_human_user_turn(node) {
-            break;
-        }
-        if is_check(node) {
-            checks = checks.saturating_add(1);
-        }
-    }
-    checks
-}
-
-/// Evaluates whether a finished turn needs an open-goal verification check under Persistent Mode.
-/// Incurs zero extra LLM calls when no explicit goal is open, Persistent Mode is disabled,
-/// mode is not `Act`, trust is `Off`, or `goal_complete` was not offered on outbound `tools_wire`.
-pub(crate) fn check_due_with_persistence(
-    storage: &StorageHandle,
-    thread_id: &str,
-    leaf_id: &str,
-    policy: GoalCheckPolicy,
-) -> BistreResult<CheckAction> {
-    if !policy.persistent_mode
-        || policy.abnormal_stop
-        || policy.has_active_tasks
-        || !policy.goal_complete_offered
-    {
-        return Ok(CheckAction::None);
-    }
-    let mode = storage
-        .get_thread(thread_id)?
-        .map_or(ThreadMode::Act, |t| t.mode);
-    if mode != ThreadMode::Act || !effective_trust_allows_goal(storage, thread_id) {
-        return Ok(CheckAction::None);
-    }
-    if let Some(goal) = open_goal(storage, thread_id, mode) {
-        let branch = storage.list_branch(thread_id, leaf_id)?;
-        let checks = count_checks_since_last_human_turn(&branch);
-        let max_checks = usize::try_from(goal.max_checks.clamp(1, MAX_CONFIGURABLE_GOAL_CHECKS))
-            .unwrap_or(MAX_GOAL_CHECKS);
-        return if checks < max_checks {
-            Ok(CheckAction::GoalCheck(
-                u32::try_from(checks.saturating_add(1)).unwrap_or(1),
-            ))
-        } else {
-            Ok(CheckAction::GoalExhausted)
-        };
-    }
-    Ok(CheckAction::None)
-}
-
-/// Whether the reply that ends the branch at `leaf_id` gets a work check, respecting
-/// effective tool availability, abnormal stops, active background tasks, and `goal.max_checks`.
 #[cfg(test)]
-pub(crate) fn check_due_with_policy(
-    storage: &StorageHandle,
-    thread_id: &str,
-    leaf_id: &str,
-    goal_complete_offered: bool,
-    abnormal_stop: bool,
-    has_active_tasks: bool,
-) -> BistreResult<Option<u32>> {
-    match check_due_with_persistence(
-        storage,
-        thread_id,
-        leaf_id,
-        GoalCheckPolicy {
-            goal_complete_offered,
-            abnormal_stop,
-            has_active_tasks,
-            persistent_mode: true,
-        },
-    )? {
-        CheckAction::GoalCheck(n) => Ok(Some(n)),
-        _ => Ok(None),
-    }
-}
+mod tests {
+    use super::*;
 
-/// The metadata a work check's user turn carries.
-pub(crate) fn check_meta(run_id: &str) -> String {
-    json!({
-        GOAL_CHECK_MARK: true,
-        TURN_ORIGIN_KEY: GOAL_CHECK_MARK,
-        "run_id": run_id,
-    })
-    .to_string()
+    #[test]
+    fn goal_complete_schema_is_cached_and_well_formed() {
+        let first = schema();
+        let second = schema();
+        assert_eq!(first, second);
+        assert_eq!(
+            first.get("name").and_then(Value::as_str),
+            Some(GOAL_COMPLETE)
+        );
+        assert_eq!(
+            first
+                .pointer("/parameters/required/0")
+                .and_then(Value::as_str),
+            Some("summary")
+        );
+        assert_eq!(
+            first
+                .pointer("/parameters/required/1")
+                .and_then(Value::as_str),
+            Some("verification")
+        );
+    }
 }

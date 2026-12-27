@@ -4,6 +4,7 @@
 //! - Anthropic native `tool_search_tool_bm25_20251119` + `defer_loading: true` wire formatter.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
 
 use bistre_protocol::BistreResult;
 use serde_json::{Value, json};
@@ -14,10 +15,16 @@ use crate::{agent_tools::ActiveToolCatalog, tools::ToolExecutionOutput};
 pub(crate) const ANTHROPIC_TOOL_SEARCH_BM25: &str = "tool_search_tool_bm25_20251119";
 const MAX_SEARCH_RESULTS: usize = 8;
 
+static MCP_SEARCH_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
+    crate::tools::parse_schema(
+        r#"{"name":"mcp_search","description":"Search deferred MCP tools by keywords (BM25 ranked) and inspect their parameter schemas without mutating the active tool list.","parameters":{"type":"object","properties":{"query":{"type":"string","description":"Keywords describing the capability or tool name to find."},"server":{"type":"string","description":"Optional MCP server ID or name filter."}},"required":["query"]}}"#,
+    )
+});
+
 /// Static schema for `mcp_search(query, server?)` exposed alongside `mcp_call` when MCP tools
 /// are deferred on non-Anthropic dialects.
 pub(crate) fn mcp_search_schema() -> Value {
-    serde_json::from_str(r#"{"name":"mcp_search","description":"Search deferred MCP tools by keywords (BM25 ranked) and inspect their parameter schemas without mutating the active tool list.","parameters":{"type":"object","properties":{"query":{"type":"string","description":"Keywords describing the capability or tool name to find."},"server":{"type":"string","description":"Optional MCP server ID or name filter."}},"required":["query"]}}"#).unwrap_or(Value::Null)
+    MCP_SEARCH_SCHEMA.clone()
 }
 
 /// Builds Anthropic `tools` entries for deferred MCP schemas: emits `tool_search_tool_bm25_20251119`
@@ -248,5 +255,23 @@ mod tests {
             1
         );
         Ok(())
+    }
+
+    #[test]
+    fn mcp_search_schema_is_cached_and_well_formed() {
+        let first = mcp_search_schema();
+        let second = mcp_search_schema();
+        assert_eq!(first, second);
+        assert_eq!(
+            first.get("name").and_then(Value::as_str),
+            Some("mcp_search")
+        );
+        assert_eq!(
+            first
+                .pointer("/parameters/required/0")
+                .and_then(Value::as_str),
+            Some("query")
+        );
+        assert!(first.pointer("/parameters/properties/server").is_some());
     }
 }

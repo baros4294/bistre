@@ -194,8 +194,40 @@ fn has_single_delim_emphasis(bytes: &[u8], delim: u8, word_bounded: bool) -> boo
     false
 }
 
+fn is_horizontal_rule_line(trimmed: &str) -> bool {
+    let mut marker: Option<u8> = None;
+    let mut count = 0usize;
+    for b in trimmed.bytes() {
+        if b == b' ' || b == b'\t' {
+            continue;
+        }
+        if !matches!(b, b'-' | b'*' | b'_') {
+            return false;
+        }
+        match marker {
+            None => {
+                marker = Some(b);
+                count = 1;
+            }
+            Some(m) if m == b => count += 1,
+            Some(_) => return false,
+        }
+    }
+    count >= 3
+}
+
 fn check_minimal_markdown_line(rel: &str, line_no: usize, line: &str, findings: &mut Vec<Finding>) {
     let trimmed = line.trim_start();
+    if is_horizontal_rule_line(trimmed) {
+        findings.push(Finding::error(
+            rel,
+            line_no,
+            "doc-minimal-markdown",
+            "Forbidden Markdown horizontal rule (`---`, `***`, or `___`) in core documentation.",
+            MINIMAL_MD_FIX_HINT,
+        ));
+        return;
+    }
     if is_heading_level_4_plus(trimmed) {
         findings.push(Finding::error(
             rel,
@@ -245,6 +277,15 @@ fn check_minimal_markdown_line(rel: &str, line_no: usize, line: &str, findings: 
             line_no,
             "doc-minimal-markdown",
             "Forbidden Markdown italic (`*...*` or `_..._`) in core documentation.",
+            MINIMAL_MD_FIX_HINT,
+        ));
+    }
+    if has_double_delim_emphasis(body_bytes, b'~', false) {
+        findings.push(Finding::error(
+            rel,
+            line_no,
+            "doc-minimal-markdown",
+            "Forbidden Markdown strikethrough (`~~...~~`) in core documentation.",
             MINIMAL_MD_FIX_HINT,
         ));
     }
