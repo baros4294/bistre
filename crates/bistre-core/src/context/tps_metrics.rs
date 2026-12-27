@@ -6,10 +6,10 @@
 //! reported generation speed.
 
 use bistre_protocol::{ProviderDialect, UsageMetrics};
+use serde::Serialize;
 
 use crate::tokenizer::count_tokens;
 use crate::wire_stream::StreamOutcome;
-use serde_json::Value;
 
 /// Finalized token/timing numbers persisted onto an assistant node's metadata map.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -199,48 +199,60 @@ pub(crate) fn compute_tps_breakdown(
     }
 }
 
-/// Writes usage, cost, and refined token-speed timing metadata onto an assistant node's map.
-pub(crate) fn insert_stream_usage_meta(
-    map: &mut serde_json::Map<String, Value>,
-    dialect: ProviderDialect,
-    outcome: &StreamOutcome,
-    fallback_elapsed_ms: i64,
-    cost_known: bool,
-) {
-    let elapsed_ms = if outcome.elapsed_ms > 0 {
-        outcome.elapsed_ms
-    } else {
-        fallback_elapsed_ms
-    };
-    let (u, tps) = (&outcome.usage, compute_tps_breakdown(dialect, outcome));
-    for (k, v) in [
-        ("input_tokens", Value::from(u.input_tokens)),
-        ("output_tokens", Value::from(u.output_tokens)),
-        ("cached_input_tokens", Value::from(u.cached_input_tokens)),
-        (
-            "cache_creation_input_tokens",
-            Value::from(u.cache_creation_input_tokens),
-        ),
-        ("reasoning_tokens", Value::from(u.reasoning_tokens)),
-        ("first_token_ms", Value::from(u.first_token_ms)),
-        ("first_visible_ms", Value::from(u.first_visible_ms)),
-        ("usage_estimated", Value::from(u.usage_estimated)),
-        (
-            "cost_micros",
-            Value::from(u.estimated_cost_micros.as_micros()),
-        ),
-        ("cost_known", Value::from(cost_known)),
-        ("elapsed_ms", Value::from(elapsed_ms)),
-        ("decode_ms", Value::from(tps.effective_decode_ms)),
-        ("decode_tokens", Value::from(tps.decode_tokens)),
-        ("decode_tokens_net", Value::Bool(true)),
-        (
-            "generated_output_tokens",
-            Value::from(tps.generated_output_tokens),
-        ),
-        ("output_chunks", Value::from(tps.effective_chunks)),
-    ] {
-        map.insert(k.to_owned(), v);
+/// Finalized usage, cost, and token-speed metadata serialized directly onto an assistant node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub(crate) struct StreamUsageMeta {
+    pub(crate) input_tokens: u64,
+    pub(crate) output_tokens: u64,
+    pub(crate) cached_input_tokens: u64,
+    pub(crate) cache_creation_input_tokens: u64,
+    pub(crate) reasoning_tokens: u64,
+    pub(crate) first_token_ms: u64,
+    pub(crate) first_visible_ms: u64,
+    pub(crate) usage_estimated: bool,
+    pub(crate) cost_micros: i64,
+    pub(crate) cost_known: bool,
+    pub(crate) elapsed_ms: i64,
+    pub(crate) decode_ms: u64,
+    pub(crate) decode_tokens: u64,
+    pub(crate) decode_tokens_net: bool,
+    pub(crate) generated_output_tokens: u64,
+    pub(crate) output_chunks: u32,
+}
+
+impl StreamUsageMeta {
+    /// Builds finalized usage, cost, and token-speed metadata for an assistant node.
+    #[must_use]
+    pub(crate) fn from_outcome(
+        dialect: ProviderDialect,
+        outcome: &StreamOutcome,
+        fallback_elapsed_ms: i64,
+        cost_known: bool,
+    ) -> Self {
+        let elapsed_ms = if outcome.elapsed_ms > 0 {
+            outcome.elapsed_ms
+        } else {
+            fallback_elapsed_ms
+        };
+        let (u, tps) = (&outcome.usage, compute_tps_breakdown(dialect, outcome));
+        Self {
+            input_tokens: u.input_tokens,
+            output_tokens: u.output_tokens,
+            cached_input_tokens: u.cached_input_tokens,
+            cache_creation_input_tokens: u.cache_creation_input_tokens,
+            reasoning_tokens: u.reasoning_tokens,
+            first_token_ms: u.first_token_ms,
+            first_visible_ms: u.first_visible_ms,
+            usage_estimated: u.usage_estimated,
+            cost_micros: u.estimated_cost_micros.as_micros(),
+            cost_known,
+            elapsed_ms,
+            decode_ms: tps.effective_decode_ms,
+            decode_tokens: tps.decode_tokens,
+            decode_tokens_net: true,
+            generated_output_tokens: tps.generated_output_tokens,
+            output_chunks: tps.effective_chunks,
+        }
     }
 }
 
