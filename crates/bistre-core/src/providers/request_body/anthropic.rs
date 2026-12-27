@@ -9,10 +9,14 @@ use serde::Serialize;
 use serde::ser::SerializeMap as _;
 use serde_json::{Map, Value};
 
-use super::{MilliNumber, encode_typed_body, needs_dom_finalization, trimmed_reply_prefill};
+use super::{
+    MilliNumber, encode_typed_body, has_cap, needs_dom_finalization, trimmed_reply_prefill,
+};
+use crate::capability_cache::CachedCapability;
 use crate::context::parsed_history::WireHistoryPrep;
 use crate::context::wire_history::{
-    AnthropicContent, AnthropicMessage, append_anthropic_transient_images, build_anthropic_messages,
+    AnthropicCacheControl, AnthropicContent, AnthropicMessage, append_anthropic_transient_images,
+    build_anthropic_messages,
 };
 use crate::paid_tools::is_replaced_by_paid_search;
 use crate::privacy_policy::WireBody;
@@ -29,14 +33,6 @@ const ANTHROPIC_WEB_SEARCH: &str = "web_search_20260209";
 pub(super) const MAX_PROVIDER_FETCHES: u32 = 5;
 const MAX_PROVIDER_FETCH_TOKENS: u32 = 20_000;
 const MAX_PROVIDER_SEARCHES: u32 = 5;
-
-#[derive(Debug, Clone, Copy, Serialize)]
-struct AnthropicCacheControl {
-    #[serde(rename = "type")]
-    kind: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    ttl: Option<&'static str>,
-}
 
 fn cache_control_wire(cache_1h: bool) -> AnthropicCacheControl {
     AnthropicCacheControl {
@@ -228,7 +224,10 @@ struct AnthropicContextManagement {
 #[serde(tag = "type")]
 enum AnthropicThinking {
     #[serde(rename = "adaptive")]
-    Adaptive { display: &'static str },
+    Adaptive {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        display: Option<&'static str>,
+    },
     #[serde(rename = "enabled")]
     Enabled { budget_tokens: u32 },
 }
@@ -236,6 +235,49 @@ enum AnthropicThinking {
 #[derive(Serialize)]
 struct AnthropicOutputConfig<'a> {
     effort: &'a str,
+}
+
+fn resolve_anthropic_thinking<'a>(
+    effort: &'a ReasoningEffort,
+    effective_budget: Option<u32>,
+    max_tokens: u32,
+    options: &StreamRequestOptions<'_>,
+) -> (Option<AnthropicThinking>, Option<AnthropicOutputConfig<'a>>) {
+    if has_cap(options, CachedCapability::NoReasoning) {
+        return (None, None);
+    }
+    let display =
+        (!has_cap(options, CachedCapability::NoAnthropicThinkingDisplay)).then_some("summarized");
+    let (thinking, output_config) = match effort {
+        ReasoningEffort::Off => (None, None),
+        ReasoningEffort::Adaptive if options.model_supports_reasoning == Some(false) => {
+            (None, None)
+        }
+        ReasoningEffort::Adaptive => (Some(AnthropicThinking::Adaptive { display }), None),
+        e if e.budget_tokens().is_some() => (
+            effective_budget.map(|budget_tokens| AnthropicThinking::Enabled { budget_tokens }),
+            None,
+        ),
+        e => (
+            Some(AnthropicThinking::Adaptive { display }),
+            Some(AnthropicOutputConfig { effort: e.as_str() }),
+        ),
+    };
+    if has_cap(options, CachedCapability::NoAnthropicAdaptiveThinking)
+        && matches!(thinking, Some(AnthropicThinking::Adaptive { .. }))
+    {
+        let budget = 8_192_u32.min(max_tokens.saturating_sub(1));
+        if budget == 0 {
+            return (None, None);
+        }
+        return (
+            Some(AnthropicThinking::Enabled {
+                budget_tokens: budget,
+            }),
+            output_config,
+        );
+    }
+    (thinking, output_config)
 }
 
 #[derive(Serialize)]
@@ -294,44 +336,47 @@ pub(crate) fn anthropic_messages_body<S: std::hash::BuildHasher>(
             content: AnthropicContent::Text(Cow::Borrowed(prefill)),
         });
     }
-    let thinking_active = match &gen_params.reasoning_effort {
-        ReasoningEffort::Off => false,
-        ReasoningEffort::Adaptive => options.model_supports_reasoning != Some(false),
-        _ => true,
-    };
-    let (max_tokens, effective_budget) =
-        resolve_anthropic_token_budget(gen_params, thinking_active, options.model_max_output);
-    let cc = cache_control_wire(options.anthropic_cache_1h);
-    let (thinking, output_config) = match &gen_params.reasoning_effort {
-        ReasoningEffort::Off => (None, None),
-        ReasoningEffort::Adaptive if options.model_supports_reasoning == Some(false) => {
-            (None, None)
+    let no_reasoning = has_cap(options, CachedCapability::NoReasoning);
+    let thinking_active = if no_reasoning {
+        false
+    } else {
+        match &gen_params.reasoning_effort {
+            ReasoningEffort::Off => false,
+            ReasoningEffort::Adaptive => options.model_supports_reasoning != Some(false),
+            _ => true,
         }
-        ReasoningEffort::Adaptive => (
-            Some(AnthropicThinking::Adaptive {
-                display: "summarized",
-            }),
-            None,
-        ),
-        effort if effort.budget_tokens().is_some() => (
-            effective_budget.map(|budget_tokens| AnthropicThinking::Enabled { budget_tokens }),
-            None,
-        ),
-        effort => (
-            Some(AnthropicThinking::Adaptive {
-                display: "summarized",
-            }),
-            Some(AnthropicOutputConfig {
-                effort: effort.as_str(),
-            }),
-        ),
     };
-    let emitted_thinking = thinking.is_some();
-    let (service_tier, speed) = match options.service_tier {
-        bistre_protocol::ServiceTier::Auto | bistre_protocol::ServiceTier::Flex => (None, None),
-        bistre_protocol::ServiceTier::Standard => (Some("standard_only"), None),
-        bistre_protocol::ServiceTier::Priority | bistre_protocol::ServiceTier::Fast => {
-            (Some("auto"), Some("fast"))
+    let (max_tokens, effective_budget) = if no_reasoning {
+        let cap = options.model_max_output.filter(|&m| m > 0);
+        let default_max = cap.map_or(4_096, |c| c.min(4_096));
+        let raw = gen_params.max_output_tokens.unwrap_or(default_max);
+        (cap.map_or(raw, |c| raw.min(c)), None)
+    } else {
+        resolve_anthropic_token_budget(gen_params, thinking_active, options.model_max_output)
+    };
+    let cc = cache_control_wire(options.anthropic_cache_1h);
+    let downgrade_top_cache = !options.disable_prompt_cache
+        && has_cap(options, CachedCapability::NoAnthropicTopLevelCache);
+    if downgrade_top_cache && let Some(last_msg) = messages.last_mut() {
+        last_msg.apply_trailing_cache_control(cc);
+    }
+    let (thinking, output_config) = resolve_anthropic_thinking(
+        &gen_params.reasoning_effort,
+        effective_budget,
+        max_tokens,
+        options,
+    );
+    let omit_sampling =
+        thinking.is_some() || has_cap(options, CachedCapability::NoSamplingWithThinking);
+    let (service_tier, speed) = if has_cap(options, CachedCapability::NoServiceTier) {
+        (None, None)
+    } else {
+        match options.service_tier {
+            bistre_protocol::ServiceTier::Auto | bistre_protocol::ServiceTier::Flex => (None, None),
+            bistre_protocol::ServiceTier::Standard => (Some("standard_only"), None),
+            bistre_protocol::ServiceTier::Priority | bistre_protocol::ServiceTier::Fast => {
+                (Some("auto"), Some("fast"))
+            }
         }
     };
     let body = AnthropicMessagesBody {
@@ -340,7 +385,7 @@ pub(crate) fn anthropic_messages_body<S: std::hash::BuildHasher>(
             .flatten(),
         model,
         max_tokens,
-        cache_control: (!options.disable_prompt_cache).then_some(cc),
+        cache_control: (!options.disable_prompt_cache && !downgrade_top_cache).then_some(cc),
         system: (!system_prompt.trim().is_empty()).then(|| {
             [AnthropicSystemBlock {
                 kind: "text",
@@ -360,10 +405,10 @@ pub(crate) fn anthropic_messages_body<S: std::hash::BuildHasher>(
         ),
         thinking,
         output_config,
-        temperature: (!emitted_thinking)
+        temperature: (!omit_sampling)
             .then_some(gen_params.temperature_milli.map(MilliNumber))
             .flatten(),
-        top_p: (!emitted_thinking)
+        top_p: (!omit_sampling)
             .then_some(gen_params.top_p_milli.map(MilliNumber))
             .flatten(),
         service_tier,

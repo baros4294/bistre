@@ -338,7 +338,7 @@ pub fn extract_from_summary_node(node: &NodeRecord) -> StageHandoffLedgers {
 }
 
 /// Merges `carried` ledgers with any ledger entries parsed from `base_body`, leaving `base_body`
-/// untouched when both are empty (backward-compatible with legacy summaries).
+/// untouched when both are empty.
 #[must_use]
 pub fn apply_ledgers_to_summary_body(
     base_body: String,

@@ -10,9 +10,7 @@ use serde_json::{Map, Value};
 
 use crate::replay_policy::ReplayContext;
 
-pub use crate::capability_cache::{
-    CachedCapability, active_capabilities, apply_cached_capabilities, endpoint_hash,
-};
+pub use crate::capability_cache::{CachedCapability, active_capabilities, endpoint_hash};
 pub use crate::diag_log::redact_secrets;
 pub use crate::error_policy::{Http400Heal, apply_next_heal_with_extracted};
 pub use crate::media::voice::{LiveTarget, live_ws_target};
@@ -39,7 +37,7 @@ pub enum AuthMode {
 
 /// Outbound request JSON body: pre-serialized UTF-8 bytes on the hot path (zero intermediate
 /// `serde_json::Value` DOM), lazily promoted to `Value` only for cold-path mutations
-/// (`extra_body_fields`, cached negative capabilities, or HTTP 400 heals).
+/// (`extra_body_fields` or HTTP 400 heals).
 #[derive(Debug, Clone)]
 pub(crate) enum WireBody {
     JsonBytes(Vec<u8>),
@@ -293,7 +291,7 @@ pub fn merge_extra_body_preserving_privacy(
 }
 
 /// Enforces fail-closed leaf-level privacy fields on an outbound request body (`D4-01`, `D4-02`,
-/// `D4-04`). Runs after `extra_body_fields` merges and after negative capability cache transforms.
+/// `D4-04`). Runs after `extra_body_fields` merges and HTTP 400 heals.
 pub fn enforce_privacy_invariants(
     body: &mut Value,
     dialect: ProviderDialect,
@@ -323,8 +321,8 @@ pub fn enforce_privacy_invariants(
     }
 }
 
-/// Applies user `extra_body_fields` recursively, applies cached negative capabilities, and
-/// unconditionally enforces leaf-level privacy invariants on the finalized wire JSON body.
+/// Applies user `extra_body_fields` recursively and unconditionally enforces leaf-level privacy
+/// invariants on the finalized wire JSON body.
 pub(crate) fn finalize_wire_body(
     body: &mut Value,
     dialect: ProviderDialect,
@@ -334,13 +332,10 @@ pub(crate) fn finalize_wire_body(
     if let Some(extra) = &options.extra_body_fields {
         merge_extra_body_preserving_privacy(body, extra, dialect, url, options.private_requests);
     }
-    if !options.cached_caps.is_empty() {
-        let _applied = apply_cached_capabilities(&options.cached_caps, body);
-    }
     enforce_privacy_invariants(body, dialect, url, options.private_requests);
 }
 
-fn is_canonical_openrouter_url(raw: &str) -> bool {
+pub(crate) fn is_canonical_openrouter_url(raw: &str) -> bool {
     crate::url_parse::Url::parse(raw.trim())
         .is_ok_and(|parsed| bistre_protocol::dialect::is_openrouter_base(parsed.as_str()))
 }

@@ -12,12 +12,13 @@ use http::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue};
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::capability_cache::CachedCapability;
 use crate::privacy_policy::WireBody;
 use crate::providers::{StreamRequestOptions, WireRequest};
 
 pub(crate) use anthropic::anthropic_messages_body;
 pub(crate) use gemini::{gemini_generate_content_body, gemini_interactions_body};
-pub(crate) use openai::{openai_compat_chat_body, openai_responses_body};
+pub(crate) use openai::{OpenRouterProviderPref, openai_compat_chat_body, openai_responses_body};
 
 #[cfg(test)]
 use anthropic::MAX_PROVIDER_FETCHES;
@@ -32,7 +33,7 @@ const MAX_VERIFIED_PROTOCOL_DATE: &str = "2026-03-01";
 /// Fixed-point milli-unit number (`700` -> `0.7`) that serializes directly to a JSON number
 /// without intermediate string formatting or `serde_json::Value` parsing.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct MilliNumber(pub(super) u32);
+pub(crate) struct MilliNumber(pub(crate) u32);
 
 impl Serialize for MilliNumber {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -40,15 +41,12 @@ impl Serialize for MilliNumber {
     }
 }
 
-pub(crate) fn milli_to_json_number(milli: u32) -> Value {
-    let whole = milli / 1000;
-    let frac = milli % 1000;
-    let text = format!("{whole}.{frac:03}");
-    serde_json::from_str::<Value>(&text).unwrap_or_else(|_| Value::from(whole))
+pub(super) fn has_cap(options: &StreamRequestOptions<'_>, cap: CachedCapability) -> bool {
+    options.cached_caps.contains(&cap)
 }
 
 pub(super) fn needs_dom_finalization(options: &StreamRequestOptions<'_>) -> bool {
-    options.extra_body_fields.is_some() || !options.cached_caps.is_empty()
+    options.extra_body_fields.is_some()
 }
 
 pub(super) fn encode_typed_body<T: Serialize>(body: &T, needs_dom: bool) -> WireBody {
@@ -147,9 +145,7 @@ pub(crate) fn stream_headers(
         }
     } else if dialect == ProviderDialect::GoogleGemini
         && url.contains("/interactions")
-        && !options
-            .cached_caps
-            .contains(&crate::capability_cache::CachedCapability::NoGeminiApiRevision)
+        && !has_cap(options, CachedCapability::NoGeminiApiRevision)
         && let Some(rev) = resolved_gemini_api_revision()
     {
         headers.insert("Api-Revision", HeaderValue::from_static(rev));

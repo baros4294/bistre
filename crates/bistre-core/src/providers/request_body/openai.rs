@@ -9,9 +9,10 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::{
-    MilliNumber, chain_skip, encode_typed_body, needs_dom_finalization, service_tier_wire,
+    MilliNumber, chain_skip, encode_typed_body, has_cap, needs_dom_finalization, service_tier_wire,
     trimmed_reply_prefill,
 };
+use crate::capability_cache::CachedCapability;
 use crate::context::parsed_history::WireHistoryPrep;
 use crate::context::wire_history::{
     OpenAiCompatMessage, OpenAiResponsesItem, append_openai_compat_transient_images,
@@ -155,6 +156,9 @@ pub(crate) fn openai_responses_body<S: std::hash::BuildHasher>(
     });
     let tools = tools.filter(|t| !t.is_empty());
     let effective_store = store && !options.private_requests;
+    let omit_sampling = has_cap(options, CachedCapability::NoSamplingWithThinking);
+    let omit_reasoning = has_cap(options, CachedCapability::NoReasoning);
+    let omit_service_tier = has_cap(options, CachedCapability::NoServiceTier);
     let body = OpenAiResponsesBody {
         tools,
         model,
@@ -174,18 +178,25 @@ pub(crate) fn openai_responses_body<S: std::hash::BuildHasher>(
                     .map(crate::replay_policy::ReplayContext::openai_prompt_cache_key)
             })
             .flatten(),
-        temperature: gen_params.temperature_milli.map(MilliNumber),
+        temperature: (!omit_sampling)
+            .then_some(gen_params.temperature_milli.map(MilliNumber))
+            .flatten(),
         max_output_tokens: gen_params.max_output_tokens,
-        top_p: gen_params.top_p_milli.map(MilliNumber),
-        reasoning: openai_effort(&gen_params.reasoning_effort).map(|effort| {
-            OpenAiReasoningConfig {
+        top_p: (!omit_sampling)
+            .then_some(gen_params.top_p_milli.map(MilliNumber))
+            .flatten(),
+        reasoning: (!omit_reasoning)
+            .then(|| openai_effort(&gen_params.reasoning_effort))
+            .flatten()
+            .map(|effort| OpenAiReasoningConfig {
                 effort,
                 summary: "auto",
-            }
-        }),
+            }),
         include: (gen_params.reasoning_effort != ReasoningEffort::Off)
             .then_some(["reasoning.encrypted_content"]),
-        service_tier: service_tier_wire(options.service_tier, "default"),
+        service_tier: (!omit_service_tier)
+            .then(|| service_tier_wire(options.service_tier, "default"))
+            .flatten(),
         background: (effective_store && options.background_long_decode).then_some(true),
     };
     encode_typed_body(&body, needs_dom_finalization(options))
@@ -197,10 +208,10 @@ struct StreamOptionsWire {
 }
 
 #[derive(Serialize)]
-struct OpenRouterProviderPref {
-    data_collection: &'static str,
+pub(crate) struct OpenRouterProviderPref {
+    pub(crate) data_collection: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
-    zdr: Option<bool>,
+    pub(crate) zdr: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -218,7 +229,8 @@ struct OpenAiCompatChatBody<'a> {
     stream: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     store: Option<bool>,
-    stream_options: StreamOptionsWire,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stream_options: Option<StreamOptionsWire>,
     #[serde(skip_serializing_if = "Option::is_none")]
     provider: Option<OpenRouterProviderPref>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -235,6 +247,8 @@ struct OpenAiCompatChatBody<'a> {
     temperature: Option<MilliNumber>,
     #[serde(skip_serializing_if = "Option::is_none")]
     max_tokens: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_completion_tokens: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     top_p: Option<MilliNumber>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -298,15 +312,19 @@ pub(crate) fn openai_compat_chat_body(
     let image_config = (openrouter && options.media_out.contains(Modality::Image))
         .then(|| options.media_pick.image_wire_fields(PickWire::ChatImage))
         .flatten();
+    let omit_stream_options = has_cap(options, CachedCapability::NoStreamOptions);
+    let use_max_completion = has_cap(options, CachedCapability::UseMaxCompletionTokens);
+    let omit_sampling = has_cap(options, CachedCapability::NoSamplingWithThinking);
+    let omit_reasoning = has_cap(options, CachedCapability::NoReasoning);
     let body = OpenAiCompatChatBody {
         tools: options.tools_wire.filter(|t| !t.is_empty()),
         model,
         messages,
         stream: true,
         store: options.private_requests.then_some(false),
-        stream_options: StreamOptionsWire {
+        stream_options: (!omit_stream_options).then_some(StreamOptionsWire {
             include_usage: true,
-        },
+        }),
         provider: openrouter.then(|| OpenRouterProviderPref {
             data_collection: "deny",
             zdr: (options.private_requests || !options.store).then_some(true),
@@ -322,12 +340,21 @@ pub(crate) fn openai_compat_chat_body(
             .flatten(),
         modalities,
         audio,
-        reasoning_effort: (!extra_has_reasoning)
+        reasoning_effort: (!extra_has_reasoning && !omit_reasoning)
             .then(|| openai_effort(&gen_params.reasoning_effort))
             .flatten(),
-        temperature: gen_params.temperature_milli.map(MilliNumber),
-        max_tokens: gen_params.max_output_tokens,
-        top_p: gen_params.top_p_milli.map(MilliNumber),
+        temperature: (!omit_sampling)
+            .then_some(gen_params.temperature_milli.map(MilliNumber))
+            .flatten(),
+        max_tokens: (!use_max_completion)
+            .then_some(gen_params.max_output_tokens)
+            .flatten(),
+        max_completion_tokens: use_max_completion
+            .then_some(gen_params.max_output_tokens)
+            .flatten(),
+        top_p: (!omit_sampling)
+            .then_some(gen_params.top_p_milli.map(MilliNumber))
+            .flatten(),
         image_config,
     };
     encode_typed_body(&body, needs_dom_finalization(options))
