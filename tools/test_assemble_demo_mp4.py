@@ -83,6 +83,7 @@ class CommandConstructionTests(unittest.TestCase):
             ("-framerate", "60"),
             ("-start_number", "1"),
             ("-i", str(Path("/tmp/frames") / "frame_%04d.png")),
+            ("-vf", "scale=in_color_matrix=auto:out_color_matrix=bt709"),
             ("-c:v", "libx264"),
             ("-profile:v", "high"),
             ("-level", "4.2"),
@@ -184,6 +185,32 @@ class FrameDiscoveryAndSizeCapTests(unittest.TestCase):
                     mod.encode_mp4(frames, out_mp4, max_bytes=1024)
             self.assertIn("CRF 15", str(ctx.exception))
             self.assertIn("exceeding cap", str(ctx.exception))
+
+    def test_encode_mp4_steps_crf_by_one_until_under_cap(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            frames = root / "frames"
+            frames.mkdir()
+            (frames / "frame_0000.png").write_bytes(b"png")
+            out_mp4 = root / "walkthrough.mp4"
+            seen_crfs: list[str] = []
+
+            def fake_run(cmd: list[str], *, binary_stdout: bool = False) -> subprocess.CompletedProcess[str]:
+                if "-h" in cmd:
+                    return subprocess.CompletedProcess(cmd, 0, stdout="  -fps_mode cfr\n", stderr="")
+                crf = cmd[cmd.index("-crf") + 1]
+                seen_crfs.append(crf)
+                payload_size = 2048 if int(crf) < 16 else 768
+                out_mp4.write_bytes(b"\x00" * payload_size)
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+            with mock.patch.object(mod, "_run_tool", side_effect=fake_run):
+                final_crf, size_bytes = mod.encode_mp4(
+                    frames, out_mp4, max_bytes=1024, start_crf=14, max_crf=18
+                )
+            self.assertEqual(seen_crfs, ["14", "15", "16"])
+            self.assertEqual(final_crf, 16)
+            self.assertEqual(size_bytes, 768)
 
 
 class Mp4AtomAndFaststartTests(unittest.TestCase):
@@ -361,6 +388,37 @@ class EndToEndFfmpegTests(unittest.TestCase):
             self.assertTrue(out_mp4.is_file())
             for label in ("start", "mid", "settled"):
                 self.assertTrue((keyframes / f"keyframe_{label}.png").is_file())
+
+    def test_end_to_end_audit_rejects_blank_frame_and_loop_mismatch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            frames = root / "frames"
+            frames.mkdir()
+            for idx in range(6):
+                _write_synthetic_png(
+                    frames / f"frame_{idx:04d}.png", blank=(idx == 3), width=64, height=64
+                )
+            out_mp4 = root / "with_blank.mp4"
+            mod.encode_mp4(frames, out_mp4)
+            with self.assertRaises(mod.DemoMp4Error) as ctx:
+                mod.audit_mp4(out_mp4, verify_frames=True, check_loop_wrap=True)
+            self.assertIn("blank frame", str(ctx.exception))
+
+            frames2 = root / "frames_mismatch"
+            frames2.mkdir()
+            for idx in range(6):
+                img = mod.Image.new("RGB", (64, 64), (20, 20, 20) if idx < 5 else (235, 235, 235))
+                pixels = img.load()
+                assert pixels is not None
+                for y in range(0, 64, 4):
+                    for x in range(0, 64, 4):
+                        pixels[x, y] = (200, 120, 60) if idx < 5 else (40, 30, 20)
+                img.save(frames2 / f"frame_{idx:04d}.png", format="PNG")
+            out_mp4_2 = root / "mismatch.mp4"
+            mod.encode_mp4(frames2, out_mp4_2)
+            with self.assertRaises(mod.DemoMp4Error) as ctx2:
+                mod.audit_mp4(out_mp4_2, verify_frames=True, check_loop_wrap=True)
+            self.assertIn("loop_wrap_diff_mean", str(ctx2.exception))
 
 
 if __name__ == "__main__":
