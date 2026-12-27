@@ -30,9 +30,13 @@ class FolioEmptyState extends StatelessWidget {
     this.actionLabel,
     this.onAction,
     this.actionKey,
+    this.secondaryActionLabel,
+    this.onSecondaryAction,
+    this.secondaryActionKey,
     this.density = FolioEmptyStateDensity.editorial,
     this.emphasizeRail = false,
     this.padding,
+    this.isHeader = false,
     this.announce = false,
     this.announceDebounce = BistreLiveStatus.defaultDebounce,
   });
@@ -45,8 +49,12 @@ class FolioEmptyState extends StatelessWidget {
     this.actionLabel,
     this.onAction,
     this.actionKey,
+    this.secondaryActionLabel,
+    this.onSecondaryAction,
+    this.secondaryActionKey,
     this.emphasizeRail = false,
     this.padding,
+    this.isHeader = false,
     this.announce = false,
     this.announceDebounce = BistreLiveStatus.defaultDebounce,
   }) : density = FolioEmptyStateDensity.compact;
@@ -57,9 +65,13 @@ class FolioEmptyState extends StatelessWidget {
   final String? actionLabel;
   final VoidCallback? onAction;
   final Key? actionKey;
+  final String? secondaryActionLabel;
+  final VoidCallback? onSecondaryAction;
+  final Key? secondaryActionKey;
   final FolioEmptyStateDensity density;
   final bool emphasizeRail;
   final EdgeInsetsGeometry? padding;
+  final bool isHeader;
   final bool announce;
   final Duration announceDebounce;
 
@@ -72,10 +84,14 @@ class FolioEmptyState extends StatelessWidget {
         actionLabel != null &&
         actionLabel!.trim().isNotEmpty &&
         onAction != null;
+    final hasSecondaryAction =
+        secondaryActionLabel != null &&
+        secondaryActionLabel!.trim().isNotEmpty &&
+        onSecondaryAction != null;
     final railColor = theme.reducedEffects
         ? theme.borderControl
         : emphasizeRail || hasAction
-        ? theme.accentBrass.withValues(alpha: theme.isDark ? 0.52 : 0.44)
+        ? theme.accentBrass.withValues(alpha: theme.isDark ? 0.56 : 0.48)
         : theme.borderHairline;
     final iconColor = emphasizeRail || hasAction
         ? theme.accentBrass
@@ -104,7 +120,7 @@ class FolioEmptyState extends StatelessWidget {
     final body = DecoratedBox(
       decoration: BoxDecoration(
         border: BorderDirectional(
-          start: BorderSide(color: railColor, width: isCompact ? 1.5 : 2.0),
+          start: BorderSide(color: railColor, width: isCompact ? 1.5 : 2.5),
         ),
       ),
       child: Padding(
@@ -127,7 +143,25 @@ class FolioEmptyState extends StatelessWidget {
                   child: icon.glyph(rawIconSize, iconColor),
                 ),
                 Expanded(
-                  child: InkText(title, role: titleRole, color: titleColor),
+                  child: announce
+                      ? BistreLiveStatus(
+                          announcement: hasCue
+                              ? '$title. ${cue!.trim()}'
+                              : title,
+                          debounce: announceDebounce,
+                          child: InkText(
+                            title,
+                            role: titleRole,
+                            color: titleColor,
+                            isHeader: isHeader,
+                          ),
+                        )
+                      : InkText(
+                          title,
+                          role: titleRole,
+                          color: titleColor,
+                          isHeader: isHeader,
+                        ),
                 ),
               ],
             ),
@@ -136,18 +170,32 @@ class FolioEmptyState extends StatelessWidget {
                 padding: EdgeInsetsDirectional.only(start: contentIndent),
                 child: InkText.caption(cue!, color: theme.inkMuted),
               ),
-            if (hasAction)
+            if (hasAction || hasSecondaryAction)
               Padding(
                 padding: EdgeInsetsDirectional.only(
                   start: contentIndent,
                   top: 2,
                 ),
-                child: EngravedButton(
-                  key: actionKey,
-                  label: actionLabel!,
-                  compact: true,
-                  tonal: !isCompact,
-                  onPressed: onAction,
+                child: Wrap(
+                  spacing: BistreSpacing.s8,
+                  runSpacing: 6,
+                  children: [
+                    if (hasAction)
+                      EngravedButton(
+                        key: actionKey,
+                        label: actionLabel!,
+                        compact: true,
+                        tonal: !isCompact,
+                        onPressed: onAction,
+                      ),
+                    if (hasSecondaryAction)
+                      EngravedButton(
+                        key: secondaryActionKey,
+                        label: secondaryActionLabel!,
+                        compact: true,
+                        onPressed: onSecondaryAction,
+                      ),
+                  ],
                 ),
               ),
           ],
@@ -171,23 +219,10 @@ class FolioEmptyState extends StatelessWidget {
         child: body,
       ),
     );
-    final content = !announce
-        ? framed
-        : Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              BistreLiveStatus.announcer(
-                announcement: hasCue ? '$title. ${cue!.trim()}' : title,
-                debounce: announceDebounce,
-              ),
-              framed,
-            ],
-          );
     return LayoutBuilder(
       builder: (_, constraints) => constraints.hasBoundedHeight
-          ? SingleChildScrollView(child: content)
-          : content,
+          ? SingleChildScrollView(child: framed)
+          : framed,
     );
   }
 }

@@ -8707,6 +8707,93 @@
       "max_chars": 90,
       "placeholders": {}
     },
+    "settings.provider.diag_checked_at": {
+      "message": "Đã kiểm tra",
+      "context": "Timestamp label for last provider connection probe",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.provider.diag_copy": {
+      "message": "Sao chép báo cáo",
+      "context": "Action button copying provider connection diagnostic report",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.provider.diag_failed": {
+      "message": "Không kết nối được",
+      "context": "Status label after failed provider connection probe",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.provider.diag_healthy": {
+      "message": "Ổn định",
+      "context": "Status label after successful provider connection probe",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.provider.diag_idle": {
+      "message": "Chưa kiểm tra",
+      "context": "Status label before running a provider connection probe",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.provider.diag_latency": {
+      "message": "{ms} ms",
+      "context": "Elapsed connection probe latency in milliseconds",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {
+        "ms": {
+          "type": "int",
+          "example": "42"
+        }
+      }
+    },
+    "settings.provider.diag_models_count": {
+      "message": "{count} mô hình",
+      "context": "Count of models discovered during provider probe",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "12"
+        }
+      }
+    },
+    "settings.provider.diag_probing": {
+      "message": "Đang kiểm tra kết nối...",
+      "context": "Live status label while testing provider connection",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.provider.diag_title": {
+      "message": "Chẩn đoán kết nối",
+      "context": "Section title for provider connection health probe ledger",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.provider.diag_transport_http": {
+      "message": "HTTP thường",
+      "context": "Unencrypted HTTP transport indicator in provider diagnostics",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.provider.diag_transport_tls": {
+      "message": "TLS (HTTPS)",
+      "context": "Secure HTTPS transport indicator in provider diagnostics",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
     "settings.provider.endpoint_override": {
       "message": "Đường dẫn API tùy chỉnh",
       "context": "Optional custom server URL path label",
@@ -9363,6 +9450,41 @@
       "context": "Empty state for the storage file manager",
       "tone": "calm_editorial",
       "max_chars": 52,
+      "placeholders": {}
+    },
+    "settings.storage.footprint_attachments": {
+      "message": "Tệp đính kèm",
+      "context": "Storage footprint breakdown category for local attachments",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.storage.footprint_cache": {
+      "message": "Bộ nhớ đệm",
+      "context": "Storage footprint breakdown category for local cache files",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.storage.footprint_database": {
+      "message": "Cơ sở dữ liệu",
+      "context": "Storage footprint breakdown category for SQLite database",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.storage.footprint_other": {
+      "message": "Tệp khác",
+      "context": "Storage footprint breakdown category for remaining local files",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.storage.footprint_total": {
+      "message": "Tổng dung lượng cục bộ",
+      "context": "Summary row label for combined local storage footprint",
+      "tone": "calm_editorial",
+      "max_chars": 36,
       "placeholders": {}
     },
     "settings.storage.import_chats": {

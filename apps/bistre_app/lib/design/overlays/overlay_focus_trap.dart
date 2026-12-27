@@ -87,17 +87,15 @@ class _BistreOverlayFocusTrapState extends State<BistreOverlayFocusTrap> {
     debugLabel: widget.debugLabel ?? 'bistre_overlay_focus_trap',
   );
 
-  @override
-  void initState() {
-    super.initState();
-    if (widget.focusScopeNode == null) _ownedScope = _newScope();
+  void _activateTrap() {
+    _restored = false;
     if (widget.restoreFocus) {
       _returnFocus = FocusManager.instance.primaryFocus;
     }
     if (widget.registerInPopoverRegistry && widget.onDismiss != null) {
       AnchoredPopoverRegistry.register(_dismiss);
     }
-    if (widget.active && widget.autofocus) {
+    if (widget.autofocus) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !widget.active || _scope.hasFocus) return;
         _scope.requestFocus();
@@ -106,11 +104,24 @@ class _BistreOverlayFocusTrapState extends State<BistreOverlayFocusTrap> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    if (widget.focusScopeNode == null) _ownedScope = _newScope();
+    if (widget.active) _activateTrap();
+  }
+
+  @override
   void didUpdateWidget(covariant BistreOverlayFocusTrap oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.focusScopeNode != widget.focusScopeNode) {
       _ownedScope?.dispose();
       _ownedScope = widget.focusScopeNode == null ? _newScope() : null;
+    }
+    if (!oldWidget.active && widget.active) {
+      _activateTrap();
+    } else if (oldWidget.active && !widget.active) {
+      AnchoredPopoverRegistry.unregister(_dismiss);
+      _restoreFocus();
     }
   }
 

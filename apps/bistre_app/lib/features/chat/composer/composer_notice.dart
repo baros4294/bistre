@@ -196,7 +196,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     return buildDiagnosticBannerSurface(
       theme,
       l10n,
-      dotColor: isSoftRecovery ? theme.accentBrass : theme.statusErr,
+      dotColor: isSoftRecovery ? theme.statusWarn : theme.statusErr,
       icon: bannerIcon,
       stackActions: isSpendingLimit,
       animate: widget.animate,

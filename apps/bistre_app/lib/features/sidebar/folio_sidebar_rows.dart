@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_action_row.dart';
+import '../../design/controls/bistre_focus_ring.dart';
 import '../../design/controls/bistre_haptics.dart';
 import '../../design/controls/bistre_interactive.dart';
 import '../../design/controls/press_feedback.dart';
@@ -130,40 +131,41 @@ Widget _sidebarRowFrame(
             theme.accentWax.withValues(alpha: theme.isDark ? 0.18 : 0.11),
             theme.bgSurface,
           );
-    return EaseDecoration(
-      decoration: bistreBox(
-        color: showSelectedChrome
-            ? selectedFill
-            : (!isSelected && hovered ? theme.hoverTint : null),
-        radius: const BorderRadius.all(Radius.circular(9)),
-        borderColor: hasFocusWithin
-            ? theme.accentBrass
-            : (showSelectedChrome && theme.reducedEffects
-                  ? theme.borderControl
-                  : null),
-        borderWidth: hasFocusWithin ? 2 : 1,
-      ),
-      child: padding.pad(
-        bistreRow([
-          BistreInteractive(
-            focusNode: focusNode,
-            selected: isSelected,
-            showDefaultFocusRing: false,
-            semanticsLabel: semanticsLabel,
-            shortcuts: _kEnterOnlyShortcut,
-            onTap: onTap,
-            builder: (_, _, _) => leading,
-          ).exp,
-          ?statusMark,
-          if (!hideActions)
-            RestAccessibleActions(
-              visible: showActions,
-              child: actionsBuilder != null
-                  ? actionsBuilder(showActions)
-                  : bistreRow(actions ?? const <Widget>[]),
-            ),
-          if (!showActions && restBadge != null) restBadge,
-        ], max: true),
+    return BistreFocusWithinRing(
+      hasFocusWithin: hasFocusWithin,
+      borderRadius: const BorderRadius.all(Radius.circular(9)),
+      child: EaseDecoration(
+        decoration: bistreBox(
+          color: showSelectedChrome
+              ? selectedFill
+              : (!isSelected && hovered ? theme.hoverTint : null),
+          radius: const BorderRadius.all(Radius.circular(9)),
+          borderColor: showSelectedChrome && theme.reducedEffects
+              ? theme.borderControl
+              : null,
+        ),
+        child: padding.pad(
+          bistreRow([
+            BistreInteractive(
+              focusNode: focusNode,
+              selected: isSelected,
+              showDefaultFocusRing: false,
+              semanticsLabel: semanticsLabel,
+              shortcuts: _kEnterOnlyShortcut,
+              onTap: onTap,
+              builder: (_, _, _) => leading,
+            ).exp,
+            ?statusMark,
+            if (!hideActions)
+              RestAccessibleActions(
+                visible: showActions,
+                child: actionsBuilder != null
+                    ? actionsBuilder(showActions)
+                    : bistreRow(actions ?? const <Widget>[]),
+              ),
+            if (!showActions && restBadge != null) restBadge,
+          ], max: true),
+        ),
       ),
     );
   },

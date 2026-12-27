@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_action_row.dart';
+import '../../design/controls/bistre_focus_ring.dart';
 import '../../design/controls/bistre_haptics.dart';
 import '../../design/controls/bistre_interactive.dart';
 import '../../design/controls/bistre_status_mark.dart';
@@ -298,85 +299,91 @@ class _ThreadListTileState extends State<ThreadListTile> {
                   : (widget.isSelected
                         ? const ValueKey<String>('active_thread_rail')
                         : null);
-              return EaseDecoration(
-                decoration: bistreBox(
-                  color: widget.isBulkSelected
-                      ? bulkFill
-                      : widget.isSelected
-                      ? activeFill
-                      : (hovered ? theme.hoverTint : null),
-                  radius: BistreRadius.control,
-                  borderColor: hasFocusWithin
-                      ? theme.accentBrass
-                      : (rowHighlighted && theme.reducedEffects
-                            ? theme.borderControl
-                            : null),
-                  borderWidth: hasFocusWithin ? 2 : 1,
-                ),
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    PositionedDirectional(
-                      start: 0,
-                      top: 6,
-                      bottom: 6,
-                      width: _kActiveThreadRailWidth,
-                      child: _ActiveThreadRail(
-                        active: railActive,
-                        color: railColor,
-                        railKey: railKey,
-                        reduceMotionOverride: widget.reduceMotionOverride,
+              return BistreFocusWithinRing(
+                hasFocusWithin: hasFocusWithin,
+                borderRadius: BistreRadius.control,
+                reduceMotionOverride: widget.reduceMotionOverride,
+                child: EaseDecoration(
+                  decoration: bistreBox(
+                    color: widget.isBulkSelected
+                        ? bulkFill
+                        : widget.isSelected
+                        ? activeFill
+                        : (hovered ? theme.hoverTint : null),
+                    radius: BistreRadius.control,
+                    borderColor: rowHighlighted && theme.reducedEffects
+                        ? theme.borderControl
+                        : null,
+                  ),
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      PositionedDirectional(
+                        start: 0,
+                        top: 6,
+                        bottom: 6,
+                        width: _kActiveThreadRailWidth,
+                        child: _ActiveThreadRail(
+                          active: railActive,
+                          color: railColor,
+                          railKey: railKey,
+                          reduceMotionOverride: widget.reduceMotionOverride,
+                        ),
                       ),
-                    ),
-                    BistreSpacing.steb(11, 5, 6, 5).pad(
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: 24),
-                        child: bistreRow([
-                          if (widget.selectionMode)
-                            SidebarBulkCheckbox(
-                              visible: true,
-                              checked: widget.isBulkSelected,
-                              semanticsLabel: joinSemanticsLabel(
-                                l10n.t(L10nKey.threadSelect),
-                                title,
+                      BistreSpacing.steb(11, 5, 6, 5).pad(
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 24),
+                          child: bistreRow([
+                            if (widget.selectionMode)
+                              SidebarBulkCheckbox(
+                                visible: true,
+                                checked: widget.isBulkSelected,
+                                semanticsLabel: joinSemanticsLabel(
+                                  l10n.t(L10nKey.threadSelect),
+                                  title,
+                                ),
+                                reduceMotionOverride:
+                                    widget.reduceMotionOverride,
+                                onTap:
+                                    widget.onToggleBulkSelect ?? widget.onTap,
                               ),
-                              reduceMotionOverride: widget.reduceMotionOverride,
-                              onTap: widget.onToggleBulkSelect ?? widget.onTap,
-                            ),
-                          BistreInteractive(
-                            focusNode: widget.focusNode,
-                            selected: rowHighlighted,
-                            showDefaultFocusRing: false,
-                            semanticsLabel: joinSemanticsLabel(
-                              title,
-                              widget.subtitle,
-                            ),
-                            shortcuts: _kThreadEnterShortcut,
-                            onTap: widget.onTap,
-                            builder: (_, _, _) => _buildLeading(theme),
-                          ).exp,
-                          if (widget.runState != ThreadRunState.idle)
-                            _ThreadRunMark(
-                              state: widget.runState,
-                              reduceMotionOverride: widget.reduceMotionOverride,
-                            ),
-                          if (!widget.selectionMode)
-                            RestAccessibleActions(
-                              visible: showActions,
-                              child: showActions
-                                  ? _QuietActionReveal(
-                                      visible: true,
-                                      reduceMotionOverride:
-                                          widget.reduceMotionOverride,
-                                      child: _buildActions(theme, l10n, true),
-                                    )
-                                  : _buildActions(theme, l10n, false),
-                            ),
-                          if (!showActions && restingMeta != null) restingMeta,
-                        ], max: true),
+                            BistreInteractive(
+                              focusNode: widget.focusNode,
+                              selected: rowHighlighted,
+                              showDefaultFocusRing: false,
+                              semanticsLabel: joinSemanticsLabel(
+                                title,
+                                widget.subtitle,
+                              ),
+                              shortcuts: _kThreadEnterShortcut,
+                              onTap: widget.onTap,
+                              builder: (_, _, _) => _buildLeading(theme),
+                            ).exp,
+                            if (widget.runState != ThreadRunState.idle)
+                              _ThreadRunMark(
+                                state: widget.runState,
+                                reduceMotionOverride:
+                                    widget.reduceMotionOverride,
+                              ),
+                            if (!widget.selectionMode)
+                              RestAccessibleActions(
+                                visible: showActions,
+                                child: showActions
+                                    ? _QuietActionReveal(
+                                        visible: true,
+                                        reduceMotionOverride:
+                                            widget.reduceMotionOverride,
+                                        child: _buildActions(theme, l10n, true),
+                                      )
+                                    : _buildActions(theme, l10n, false),
+                              ),
+                            if (!showActions && restingMeta != null)
+                              restingMeta,
+                          ], max: true),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               );
             },
@@ -525,6 +532,21 @@ class _QuietActionRevealState extends State<_QuietActionReveal>
   CurvedAnimation? _curved;
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_ctrl != null &&
+        _ctrl!.isAnimating &&
+        BistreMotion.shouldReduceMotion(
+          context,
+          reduceMotionOverride: widget.reduceMotionOverride,
+        )) {
+      _ctrl!
+        ..stop()
+        ..value = widget.visible ? 1.0 : 0.0;
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant _QuietActionReveal oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.visible == widget.visible) return;
@@ -585,19 +607,17 @@ class _QuickPinActionButton extends StatelessWidget {
     final theme = BistreTheme.of(context);
     return BistreInteractive(
       semanticsLabel: semanticsLabel,
+      focusBorderRadius: 6,
       onTap: onPressed,
-      builder: (_, hovered, focused) => SizedBox.square(
+      builder: (_, hovered, _) => SizedBox.square(
         dimension: 24,
         child: DecoratedBox(
           decoration: bistreBox(
             color: hovered ? theme.hoverTint : null,
             radius: BistreRadius.chip,
-            borderColor: focused
-                ? theme.accentBrass
-                : (hovered && theme.reducedEffects
-                      ? theme.borderControl
-                      : null),
-            borderWidth: focused ? 1.5 : 1,
+            borderColor: hovered && theme.reducedEffects
+                ? theme.borderControl
+                : null,
           ),
           child: Center(
             child: SidebarPinMark(
@@ -637,6 +657,21 @@ class _SidebarPinMarkState extends State<SidebarPinMark>
     with SingleTickerProviderStateMixin {
   AnimationController? _ctrl;
   CurvedAnimation? _curved;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_ctrl != null &&
+        _ctrl!.isAnimating &&
+        BistreMotion.shouldReduceMotion(
+          context,
+          reduceMotionOverride: widget.reduceMotionOverride,
+        )) {
+      _ctrl!
+        ..stop()
+        ..value = widget.pinned ? 1.0 : 0.0;
+    }
+  }
 
   @override
   void didUpdateWidget(covariant SidebarPinMark oldWidget) {
@@ -815,6 +850,21 @@ class _ThreadRunMarkState extends State<_ThreadRunMark>
     _scale ??= Tween<double>(begin: 0.76, end: 1.0).animate(curved);
     _opacity ??= Tween<double>(begin: 0.45, end: 1.0).animate(curved);
     unawaited(ctrl.forward(from: 0.0));
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_pulse != null &&
+        _pulse!.isAnimating &&
+        BistreMotion.shouldReduceMotion(
+          context,
+          reduceMotionOverride: widget.reduceMotionOverride,
+        )) {
+      _pulse!
+        ..stop()
+        ..value = 1.0;
+    }
   }
 
   @override
