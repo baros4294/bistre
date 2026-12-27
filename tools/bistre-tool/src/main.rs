@@ -6,7 +6,7 @@
 //! - `bistre-tool i18n-gen`
 //! - `bistre-tool verify-elf <path>`
 //! - `bistre-tool version [show | bump <major|minor|patch|X.Y.Z[-pre]>]`
-//! - `bistre-tool release-prepare [--dry-run] [--json] [--to <rev>]`
+//! - `bistre-tool release-prepare [--dry-run] [--json] [--to <rev>] [--bump <major|minor|patch>] [--version <X.Y.Z[-pre]>]`
 //! - `bistre-tool ffi-isolation`
 //! - `bistre-tool perf [--mode all|release|profile] [--runs N] [--settle-secs N] [--json]`
 //! - `bistre-tool size-check [--platform linux|windows] [--json]`
@@ -21,7 +21,7 @@ use bistre_tool::perf::{PerfMode, PerfOptions, format_perf_report, run_perf};
 use bistre_tool::size_check::{TargetPlatform, format_size_report, run_size_check};
 use bistre_tool::text_checks::check_ffi_isolation;
 use bistre_tool::version::{
-    ReleasePrepareOptions, prepare_release, read_app_version, write_app_version,
+    ReleaseBump, ReleasePrepareOptions, prepare_release, read_app_version, write_app_version,
 };
 use bistre_tool::{Finding, run_check};
 
@@ -244,11 +244,29 @@ fn handle_release_prepare(root: &Path, args: &[String]) -> Result<usize, String>
                     .ok_or_else(|| "option `--to` requires a git revision".to_owned())?;
                 opts.to_ref = Some(val.clone());
             }
+            "--bump" => {
+                idx += 1;
+                let val = args.get(idx).ok_or_else(|| {
+                    "option `--bump` requires a value (major|minor|patch)".to_owned()
+                })?;
+                opts.bump_override = Some(ReleaseBump::parse(val)?);
+            }
+            "--version" => {
+                idx += 1;
+                let val = args.get(idx).ok_or_else(|| {
+                    "option `--version` requires a SemVer value (X.Y.Z[-pre])".to_owned()
+                })?;
+                opts.version_override = Some(val.clone());
+            }
             other => {
                 return Err(format!("unknown release-prepare option `{other}`"));
             }
         }
         idx += 1;
+    }
+
+    if opts.bump_override.is_some() && opts.version_override.is_some() {
+        return Err("options `--bump` and `--version` cannot be used together".to_owned());
     }
 
     let report = prepare_release(root, &opts)?;
@@ -322,7 +340,7 @@ fn print_usage() -> Result<(), String> {
            i18n-gen                                 Regenerate l10n Dart keys and compact assets\n\
            verify-elf <path>                        Verify Android 15+ 16 KiB ELF PT_LOAD alignment\n\
            version [show | bump <part>]             Show or bump unified app version\n\
-           release-prepare [--dry-run] [--json]     Infer next SemVer bump and update CHANGELOG.md\n\
+           release-prepare [--dry-run] [--json] [--bump <part> | --version <ver>]  Infer or override next SemVer bump and update CHANGELOG.md\n\
            ffi-isolation                            Verify bistre-ffi does not pull heavy crates\n\
            perf [--mode all|release|profile] [...]  Measure desktop cold-start, idle RSS, and Dart heap\n\
            size-check [--platform linux|windows]    Verify desktop binary and release bundle sizes"

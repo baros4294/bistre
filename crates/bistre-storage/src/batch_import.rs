@@ -27,12 +27,10 @@ impl StorageHandle {
         let now = now_unix_ms();
         let shared = std::sync::Arc::clone(&self.shared);
         self.write_node_change_tx(move |tx| {
-            let cjk_active = shared
-                .cjk_index_active
-                .load(std::sync::atomic::Ordering::Acquire);
+            let fts_active = shared.fts_active();
             let mut imported_count = 0_u32;
             for bundle in &threads {
-                insert_imported_thread(tx, bundle, now, cjk_active)?;
+                insert_imported_thread(tx, bundle, now, fts_active)?;
                 imported_count = imported_count.saturating_add(1);
             }
             Ok(imported_count)
@@ -50,13 +48,14 @@ impl StorageHandle {
             BistreError::with_detail(DiagnosticKey::InternalError, "serialize_settings")
         })?;
         let now = now_unix_ms();
+        let shared = std::sync::Arc::clone(&self.shared);
         self.write_node_change_tx(move |tx| {
             upsert_kv_meta_on(tx, KV_APP_SETTINGS_KEY, &encoded_settings)?;
             apply_kv_mutations(tx, &input.kv_sets, &input.kv_deletes)?;
             for asst in &input.assistants {
                 upsert_assistant_on(tx, asst, now)?;
             }
-            apply_memories(tx, &input.memories, now)?;
+            apply_memories(tx, &input.memories, now, shared.fts_active())?;
             apply_cron_jobs(tx, &input.cron_jobs)?;
             Ok(input.settings.clone())
         })
@@ -67,7 +66,7 @@ fn insert_imported_thread(
     tx: &Transaction<'_>,
     bundle: &ImportedThreadInput,
     now: i64,
-    cjk_active: bool,
+    fts_active: bool,
 ) -> BistreResult<()> {
     let title = if bundle.title.trim().is_empty() {
         "Imported chat"
@@ -125,7 +124,7 @@ fn insert_imported_thread(
         last_inserted_id = Some(dag_node.id);
         prepared.push((dag_node, payload_json));
     }
-    crate::dag::insert_verified_dag_nodes_batch_in_tx(tx, &prepared, cjk_active)?;
+    crate::dag::insert_verified_dag_nodes_batch_in_tx(tx, &prepared, fts_active)?;
     let head_id = bundle
         .active_head_old_id
         .as_deref()
@@ -178,6 +177,7 @@ fn apply_memories(
     tx: &Transaction<'_>,
     memories: &[MemoryEntryRecord],
     now: i64,
+    fts_active: bool,
 ) -> BistreResult<()> {
     for m in memories.iter().filter(|m| !m.key.trim().is_empty()) {
         let rec = MemoryEntryRecord {
@@ -190,7 +190,12 @@ fn apply_memories(
             pinned: m.pinned,
             updated_at_ms: now,
         };
-        upsert_memory_entry_on(tx, &rec, MemorySourceThreadConflict::PreserveSourceThread)?;
+        upsert_memory_entry_on(
+            tx,
+            &rec,
+            MemorySourceThreadConflict::PreserveSourceThread,
+            fts_active,
+        )?;
     }
     Ok(())
 }

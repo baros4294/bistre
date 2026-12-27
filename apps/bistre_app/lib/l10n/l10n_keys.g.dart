@@ -611,6 +611,7 @@ enum L10nKey {
   paletteSectionActions,
   paletteSectionAssistants,
   paletteSectionFolios,
+  paletteSectionModels,
   placeholderAmountUsd,
   placeholderEndpointPath,
   placeholderHexColor,

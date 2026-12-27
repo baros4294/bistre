@@ -4,7 +4,6 @@
 //! and Linux desktop helpers.
 
 use bistre_protocol::{DiagnosticKey, ProviderDialect};
-use serde_json::Value;
 
 #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
 use crate::state::ActiveEngine;
@@ -296,25 +295,22 @@ pub fn default_title_prompt() -> String {
 
 /// Dispatches Linux desktop helper actions (`pick_folder`, `notify`, `open_*`, `speak_*`).
 pub async fn linux_host_call(action: String, args_json: String) -> Result<String, String> {
-    let args: Value = serde_json::from_str(&args_json)
+    let raw_args: &serde_json::value::RawValue = serde_json::from_str(&args_json)
         .map_err(|_| format!("{}:args", DiagnosticKey::InvalidInput.as_key()))?;
     #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
     {
         match current_engine()? {
-            ActiveEngine::Ipc(client) => {
-                let out = client
-                    .linux_host_call(action, args)
-                    .await
-                    .map_err(ffi_err)?;
-                Ok(out.to_string())
-            }
+            ActiveEngine::Ipc(client) => client
+                .linux_host_call(&action, raw_args.get())
+                .await
+                .map_err(ffi_err),
             #[cfg(test)]
             ActiveEngine::TestStub(_) => Err(DiagnosticKey::InvalidInput.as_key().to_owned()),
         }
     }
     #[cfg(not(all(any(windows, target_os = "linux"), not(feature = "in-process-engine"))))]
     {
-        drop((action, args));
+        drop((action, raw_args));
         std::future::ready(Err(format!(
             "{}:desktop_host_disabled",
             DiagnosticKey::InvalidInput.as_key()

@@ -12,6 +12,7 @@ use crate::version::{AppVersion, read_app_version, write_app_version};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ReleaseBump {
+    Major,
     Minor,
     Patch,
 }
@@ -20,8 +21,20 @@ impl ReleaseBump {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::Major => "major",
             Self::Minor => "minor",
             Self::Patch => "patch",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "major" => Ok(Self::Major),
+            "minor" => Ok(Self::Minor),
+            "patch" => Ok(Self::Patch),
+            other => Err(format!(
+                "invalid `--bump` value `{other}` (expected `major`, `minor`, or `patch`)"
+            )),
         }
     }
 }
@@ -31,6 +44,8 @@ impl ReleaseBump {
 pub struct ReleasePrepareOptions {
     pub dry_run: bool,
     pub to_ref: Option<String>,
+    pub bump_override: Option<ReleaseBump>,
+    pub version_override: Option<String>,
 }
 
 /// Structured summary returned by `prepare_release`.
@@ -51,26 +66,51 @@ pub struct ReleasePrepareReport {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CommitCategory {
+    Breaking,
     Added,
     Fixed,
     Internal,
 }
 
-fn classify_subject(subject: &str) -> Option<(CommitCategory, &str)> {
-    let trimmed = subject.trim();
-    let (prefix, rest) = trimmed.split_once(':')?;
+fn has_breaking_change_footer(body: &str) -> bool {
+    body.lines().any(|line| {
+        let trimmed = line.trim_start();
+        trimmed.starts_with("BREAKING CHANGE:") || trimmed.starts_with("BREAKING-CHANGE:")
+    })
+}
+
+fn classify_commit(message: &str) -> Option<(CommitCategory, &str)> {
+    let trimmed = message.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let (subject, body) = match trimmed.split_once('\n') {
+        Some((s, b)) => (s.trim(), b),
+        None => (trimmed, ""),
+    };
+    let footer_breaking = has_breaking_change_footer(body);
+
+    let Some((prefix, rest)) = subject.split_once(':') else {
+        return footer_breaking.then_some((CommitCategory::Breaking, subject));
+    };
     let desc = rest.trim();
     if desc.is_empty() {
         return None;
     }
-    let without_bang = prefix.strip_suffix('!').unwrap_or(prefix);
+    let (without_bang, has_bang) = match prefix.strip_suffix('!') {
+        Some(p) => (p, true),
+        None => (prefix, false),
+    };
     let kind = match without_bang.split_once('(') {
         Some((k, scope_rest)) if scope_rest.ends_with(')') => k,
-        Some(_) => return None,
+        Some(_) => return footer_breaking.then_some((CommitCategory::Breaking, subject)),
         None => without_bang,
     };
     if kind.is_empty() || !kind.bytes().all(|b| b.is_ascii_alphabetic()) {
-        return None;
+        return footer_breaking.then_some((CommitCategory::Breaking, subject));
+    }
+    if has_bang || footer_breaking {
+        return Some((CommitCategory::Breaking, desc));
     }
     let category = match kind.to_ascii_lowercase().as_str() {
         "feat" => CommitCategory::Added,
@@ -81,18 +121,22 @@ fn classify_subject(subject: &str) -> Option<(CommitCategory, &str)> {
     Some((category, desc))
 }
 
-/// Infers `Minor` if any `feat` commit exists, `Patch` if only `fix`/`perf`/`refactor` exist,
+/// Infers `Major` if any breaking commit (`!:` or `BREAKING CHANGE:` / `BREAKING-CHANGE:` footer)
+/// exists, `Minor` if any `feat` commit exists, `Patch` if only `fix`/`perf`/`refactor` exist,
 /// or `None` when only maintenance (`chore`/`docs`/`ci`/`test`) or unrecognized commits exist.
 #[must_use]
-pub fn infer_release_bump(subjects: &[String]) -> Option<ReleaseBump> {
+pub fn infer_release_bump(commits: &[String]) -> Option<ReleaseBump> {
     let mut bump: Option<ReleaseBump> = None;
-    for subject in subjects {
-        match classify_subject(subject) {
-            Some((CommitCategory::Added, _)) => return Some(ReleaseBump::Minor),
-            Some((CommitCategory::Fixed | CommitCategory::Internal, _)) => {
+    for commit in commits {
+        match classify_commit(commit) {
+            Some((CommitCategory::Breaking, _)) => return Some(ReleaseBump::Major),
+            Some((CommitCategory::Added, _)) => {
+                bump = Some(ReleaseBump::Minor);
+            }
+            Some((CommitCategory::Fixed | CommitCategory::Internal, _)) if bump.is_none() => {
                 bump = Some(ReleaseBump::Patch);
             }
-            None => {}
+            Some((CommitCategory::Fixed | CommitCategory::Internal, _)) | None => {}
         }
     }
     bump
@@ -124,14 +168,15 @@ fn sanitize_changelog_bullet(raw: &str) -> String {
 }
 
 /// Renders a deterministic minimal-markdown `## vX.Y.Z` changelog section grouped by
-/// `Added`, `Fixed`, and `Internal` with zero U+2014 em dashes.
+/// `Breaking Changes`, `Added`, `Fixed`, and `Internal` with zero U+2014 em dashes.
 #[must_use]
-pub fn render_changelog_section(tag: &str, subjects: &[String]) -> String {
+pub fn render_changelog_section(tag: &str, commits: &[String]) -> String {
+    let mut breaking = Vec::new();
     let mut added = Vec::new();
     let mut fixed = Vec::new();
     let mut internal = Vec::new();
-    for subject in subjects {
-        let Some((cat, desc)) = classify_subject(subject) else {
+    for commit in commits {
+        let Some((cat, desc)) = classify_commit(commit) else {
             continue;
         };
         let clean = sanitize_changelog_bullet(desc);
@@ -139,6 +184,7 @@ pub fn render_changelog_section(tag: &str, subjects: &[String]) -> String {
             continue;
         }
         match cat {
+            CommitCategory::Breaking => breaking.push(clean),
             CommitCategory::Added => added.push(clean),
             CommitCategory::Fixed => fixed.push(clean),
             CommitCategory::Internal => internal.push(clean),
@@ -146,6 +192,7 @@ pub fn render_changelog_section(tag: &str, subjects: &[String]) -> String {
     }
     let mut out = format!("## {tag}\n");
     for (heading, items) in [
+        ("Breaking Changes", &breaking),
         ("Added", &added),
         ("Fixed", &fixed),
         ("Internal", &internal),
@@ -245,7 +292,7 @@ fn latest_release_tag(repo_root: &Path, to_ref: &str) -> Result<String, String> 
         .ok_or_else(|| format!("no v*.*.* release tag reachable from `{to_ref}`"))
 }
 
-fn commit_subjects_since(
+fn commit_messages_since(
     repo_root: &Path,
     base_tag: &str,
     to_ref: &str,
@@ -253,7 +300,7 @@ fn commit_subjects_since(
     let range = format!("{base_tag}..{to_ref}");
     let out = run_cmd(
         "git",
-        &["log", "--no-merges", "--format=%s", &range],
+        &["log", "--no-merges", "-z", "--format=%B", &range],
         repo_root,
     )?;
     if !out.status.success() {
@@ -264,11 +311,36 @@ fn commit_subjects_since(
     }
     let stdout = String::from_utf8_lossy(&out.stdout);
     Ok(stdout
-        .lines()
+        .split('\0')
         .map(str::trim)
-        .filter(|line| !line.is_empty())
+        .filter(|entry| !entry.is_empty())
         .map(str::to_owned)
         .collect())
+}
+
+fn infer_bump_between(current: &AppVersion, next: &AppVersion) -> ReleaseBump {
+    if next.major > current.major {
+        ReleaseBump::Major
+    } else if next.minor > current.minor {
+        ReleaseBump::Minor
+    } else {
+        ReleaseBump::Patch
+    }
+}
+
+fn resolve_explicit_version(
+    current: &AppVersion,
+    explicit: &str,
+) -> Result<(AppVersion, ReleaseBump), String> {
+    let trimmed = explicit.trim();
+    if matches!(trimmed, "major" | "minor" | "patch") {
+        return Err(format!(
+            "option `--version` expects an explicit `X.Y.Z[-pre]` version, got `{trimmed}` (use `--bump` instead)"
+        ));
+    }
+    let next = current.bumped(trimmed)?;
+    let bump = infer_bump_between(current, &next);
+    Ok((next, bump))
 }
 
 /// Inspects commits since the latest `v*.*.*` tag, computes the next `SemVer` version and
@@ -277,39 +349,50 @@ pub fn prepare_release(
     repo_root: &Path,
     opts: &ReleasePrepareOptions,
 ) -> Result<ReleasePrepareReport, String> {
+    if opts.bump_override.is_some() && opts.version_override.is_some() {
+        return Err("options `--bump` and `--version` cannot be used together".to_owned());
+    }
+
     let to_ref = opts.to_ref.as_deref().unwrap_or("HEAD");
     let base_tag = latest_release_tag(repo_root, to_ref)?;
     let current = read_app_version(repo_root)?;
-    let subjects = commit_subjects_since(repo_root, &base_tag, to_ref)?;
-    let user_facing_commits = subjects
+    let commits = commit_messages_since(repo_root, &base_tag, to_ref)?;
+    let user_facing_commits = commits
         .iter()
-        .filter(|s| classify_subject(s).is_some())
+        .filter(|c| classify_commit(c).is_some())
         .count();
 
     let base_semver = base_tag.strip_prefix('v').unwrap_or(&base_tag);
-    if let Some(tag_ver) = AppVersion::parse(base_semver, current.build)
+    if opts.version_override.is_none()
+        && let Some(tag_ver) = AppVersion::parse(base_semver, current.build)
         && current > tag_ver
     {
         return Ok(no_release_report(
             base_tag,
             &current,
-            subjects.len(),
+            commits.len(),
             user_facing_commits,
         ));
     }
 
-    let Some(bump) = infer_release_bump(&subjects) else {
-        return Ok(no_release_report(
-            base_tag,
-            &current,
-            subjects.len(),
-            user_facing_commits,
-        ));
+    let (next, bump) = if let Some(explicit) = opts.version_override.as_deref() {
+        resolve_explicit_version(&current, explicit)?
+    } else if let Some(override_bump) = opts.bump_override {
+        (current.bumped(override_bump.as_str())?, override_bump)
+    } else {
+        let Some(inferred) = infer_release_bump(&commits) else {
+            return Ok(no_release_report(
+                base_tag,
+                &current,
+                commits.len(),
+                user_facing_commits,
+            ));
+        };
+        (current.bumped(inferred.as_str())?, inferred)
     };
 
-    let next = current.bumped(bump.as_str())?;
     let next_tag = format!("v{}", next.semver());
-    let section = render_changelog_section(&next_tag, &subjects);
+    let section = render_changelog_section(&next_tag, &commits);
 
     if !opts.dry_run {
         write_app_version(repo_root, &next)?;
@@ -327,7 +410,7 @@ pub fn prepare_release(
         next_version: Some(next.to_string()),
         next_semver: Some(next.semver()),
         bump: Some(bump),
-        total_commits: subjects.len(),
+        total_commits: commits.len(),
         user_facing_commits,
         changelog_section: Some(section),
         applied: !opts.dry_run,

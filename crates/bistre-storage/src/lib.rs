@@ -149,10 +149,8 @@ pub(crate) struct StorageSharedState {
     pub(crate) restore_seq: AtomicU64,
     /// Bounded full-event ring buffer for lossless reconnect replay.
     pub(crate) event_ring: harness_recovery::EventReplayRing,
-    /// Cached `search.fts_stale` flag so `search_nodes` avoids a `kv_meta` lookup per query.
+    /// Cached `search.fts_stale` flag so search and CJK write helpers avoid `kv_meta` or `sqlite_master` lookups.
     pub(crate) fts_stale: AtomicBool,
-    /// Cached `nodes_cjk_ad` trigger presence so batch inserts avoid querying `sqlite_master`.
-    pub(crate) cjk_index_active: AtomicBool,
     /// Total synchronous write transactions executed on the writer thread.
     pub(crate) write_commits: AtomicU64,
     /// Subset of `write_commits` originating from `save_draft`.
@@ -167,14 +165,13 @@ pub(crate) struct StorageSharedState {
 }
 
 impl StorageSharedState {
-    fn new(latest_cursor: u64, fts_stale: bool, cjk_index_active: bool) -> Self {
+    fn new(latest_cursor: u64, fts_stale: bool) -> Self {
         Self {
             latest_cursor: AtomicU64::new(latest_cursor),
             storage_epoch: AtomicU64::new(0),
             restore_seq: AtomicU64::new(0),
             event_ring: harness_recovery::EventReplayRing::default(),
             fts_stale: AtomicBool::new(fts_stale),
-            cjk_index_active: AtomicBool::new(cjk_index_active),
             write_commits: AtomicU64::new(0),
             draft_commits: AtomicU64::new(0),
             writer_poisoned: AtomicBool::new(false),
@@ -182,6 +179,10 @@ impl StorageSharedState {
             #[cfg(test)]
             enqueued_writes: AtomicU64::new(0),
         }
+    }
+
+    pub(crate) fn fts_active(&self) -> bool {
+        !self.fts_stale.load(Ordering::Acquire)
     }
 }
 
@@ -215,7 +216,6 @@ impl StorageHandle {
         let opened = boot_snapshot::open_and_init_writer(db_path, fast_test_sync)?;
         let db_path: Arc<Path> = Arc::from(db_path);
         let read_pool = ReadPool::new(Arc::clone(&db_path));
-        let cjk_active = !opened.fts_stale;
         let writer = WriterLifecycle::Pending {
             conn: opened.conn,
             boot_state: opened.boot_state,
@@ -228,7 +228,6 @@ impl StorageHandle {
             shared: Arc::new(StorageSharedState::new(
                 opened.latest_cursor,
                 opened.fts_stale,
-                cjk_active,
             )),
             boot_integrity_skipped: opened.boot_integrity_skipped,
         }))

@@ -4946,6 +4946,13 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "palette.section.models": {
+      "message": "تغيير النموذج",
+      "context": "Command menu model list heading",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "placeholder.amount_usd": {
       "message": "المبلغ",
       "context": "Generic placeholder for spending limit dollar amount textbox",

@@ -38,7 +38,11 @@ pub(crate) fn verify_parent_belongs_to_thread(
     Ok(())
 }
 
-pub(crate) fn append_thread_node(tx: &Transaction<'_>, node: &mut NodeRecord) -> BistreResult<()> {
+pub(crate) fn append_thread_node(
+    tx: &Transaction<'_>,
+    node: &mut NodeRecord,
+    fts_active: bool,
+) -> BistreResult<()> {
     verify_parent_belongs_to_thread(tx, &node.thread_id, node.parent_id.as_deref())?;
     let dag_parent = node
         .parent_id
@@ -60,7 +64,7 @@ pub(crate) fn append_thread_node(tx: &Transaction<'_>, node: &mut NodeRecord) ->
         node.created_at_ms,
     )?;
     dag_node.id.to_hex().as_str().clone_into(&mut node.id);
-    crate::dag::insert_dag_node_in_tx(tx, &dag_node)?;
+    crate::dag::insert_dag_node_in_tx(tx, &dag_node, fts_active)?;
     crate::dag::upsert_dag_ref_in_tx(
         tx,
         &bistre_protocol::DagRef {
@@ -167,6 +171,7 @@ fn persist_turn_node(
     tx: &Transaction<'_>,
     commit: &AtomicAssistantCommit,
     new_id: String,
+    fts_active: bool,
 ) -> BistreResult<NodeRecord> {
     let now_ms = commit.created_at_ms;
     let mut node = NodeRecord {
@@ -181,7 +186,7 @@ fn persist_turn_node(
     if let Some(src_id) = commit.source_node_id.as_deref() {
         verify_manual_continue_source(tx, src_id, &commit.thread_id)?;
     }
-    append_thread_node(tx, &mut node)?;
+    append_thread_node(tx, &mut node, fts_active)?;
     Ok(node)
 }
 
@@ -210,8 +215,9 @@ impl StorageHandle {
         );
         let shared = std::sync::Arc::clone(&self.shared);
         let result = self.write_node_change(move |conn| {
+            let fts_active = shared.fts_active();
             let (result, logged) = crate::run_tx(conn, |tx| {
-                let node = persist_turn_node(tx, &commit, new_id.clone())?;
+                let node = persist_turn_node(tx, &commit, new_id.clone(), fts_active)?;
                 let (run, logged) =
                     finalize_turn_in_tx(tx, &commit.run_id, &node, &commit.finalization, now_ms)?;
                 Ok((AtomicCommitResult { node, run }, logged))

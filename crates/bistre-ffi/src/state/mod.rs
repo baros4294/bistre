@@ -13,8 +13,6 @@ use bistre_core::{EngineClient, InProcessEngine};
 #[cfg(any(feature = "in-process-engine", test))]
 use bistre_protocol::EngineEvent;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, SequencedEngineEvent};
-#[cfg(any(windows, target_os = "linux"))]
-use serde_json::json;
 use tokio::sync::{
     broadcast::{
         self,
@@ -216,11 +214,12 @@ impl ActiveEngine {
         match self {
             #[cfg(any(windows, target_os = "linux"))]
             Self::Ipc(client) => {
+                let params_json = serde_json::to_string(&(&provider_id, &model_id, &text, &voice))
+                    .map_err(|_| {
+                        BistreError::with_detail(DiagnosticKey::InternalError, "ipc_encode")
+                    })?;
                 client
-                    .call_raw_bytes(
-                        "synthesize_speech",
-                        json!([provider_id, model_id, text, voice]),
-                    )
+                    .call_raw_bytes("synthesize_speech", &params_json)
                     .await
             }
             #[cfg(feature = "in-process-engine")]
@@ -241,8 +240,11 @@ impl ActiveEngine {
         match self {
             #[cfg(any(windows, target_os = "linux"))]
             Self::Ipc(client) => {
+                let params_json = serde_json::to_string(&(&checkpoint_id,)).map_err(|_| {
+                    BistreError::with_detail(DiagnosticKey::InternalError, "ipc_encode")
+                })?;
                 client
-                    .call_opt_raw_bytes("get_checkpoint_blob", json!([checkpoint_id]))
+                    .call_opt_raw_bytes("get_checkpoint_blob", &params_json)
                     .await
             }
             #[cfg(feature = "in-process-engine")]
