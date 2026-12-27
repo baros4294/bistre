@@ -10868,6 +10868,48 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "studio.compare.baseline": {
+      "message": "Baseline",
+      "context": "Label for baseline run in Studio comparison ledger",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.compare.candidate": {
+      "message": "Candidate",
+      "context": "Label for candidate run in Studio comparison ledger",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.compare.copied": {
+      "message": "Telemetry copied",
+      "context": "Live status confirmation after copying Studio run comparison telemetry",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "studio.compare.delta": {
+      "message": "Delta",
+      "context": "Column header for metric delta between baseline and candidate runs",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "studio.compare.runs": {
+      "message": "Compare",
+      "context": "Toggle button to compare two Studio runs side by side",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.compare.search_runs": {
+      "message": "Filter runs...",
+      "context": "Search placeholder inside Studio run comparison picker",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
     "studio.confirm_completed": {
       "message": "Confirm done",
       "context": "Action resolving indeterminate halted step as already completed",
@@ -11093,6 +11135,41 @@
       "context": "Workbench tab for active runs, background tasks, sources, and next request",
       "tone": "concise_action",
       "max_chars": 18,
+      "placeholders": {}
+    },
+    "studio.telemetry.latency": {
+      "message": "Latency",
+      "context": "Telemetry row label for average tool latency in Studio",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.telemetry.payload": {
+      "message": "Payload",
+      "context": "Telemetry row label for prompt request payload size in Studio",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.telemetry.status": {
+      "message": "Status",
+      "context": "Telemetry row label for agent run status in Studio",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.telemetry.steps": {
+      "message": "Steps",
+      "context": "Telemetry row label for agent run step count in Studio",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.telemetry.updated": {
+      "message": "Updated",
+      "context": "Telemetry row label for agent run last updated timestamp in Studio",
+      "tone": "concise_action",
+      "max_chars": 24,
       "placeholders": {}
     },
     "studio.title": {
