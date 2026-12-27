@@ -30,11 +30,6 @@ pub use display_frame::{
 };
 #[cfg(test)]
 pub(crate) use projection::project_node_json;
-#[cfg(any(
-    all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")),
-    test
-))]
-pub(crate) use projection::project_nodes_to_json;
 pub(crate) use projection::{needs_ui_projection, project_agent_run_json, project_ui_response};
 pub use shell_state::{
     shell_reducer_create, shell_reducer_destroy, shell_reducer_dispatch_bin,

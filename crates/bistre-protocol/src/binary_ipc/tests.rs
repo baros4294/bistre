@@ -67,13 +67,77 @@ fn rpc_request_and_response_variants_roundtrip() -> Result<(), Box<dyn std::erro
     err_resp.encode_binary(&mut wire)?;
     assert_eq!(DaemonRpcResponse::decode_binary(&wire)?, err_resp);
 
+    let sample_nodes = vec![sample_node(0), sample_node(1)];
+    let mut nodes_bytes = Vec::new();
+    super::encode_projected_nodes(&sample_nodes, &mut nodes_bytes)?;
     let bin_nodes = DaemonRpcResponse::ok_binary(
         43,
-        BinaryRpcPayload::Nodes(vec![sample_node(0), sample_node(1)]),
+        BinaryRpcPayload::ProjectedNodesBytes(nodes_bytes.clone()),
     );
     wire.clear();
     bin_nodes.encode_binary(&mut wire)?;
-    assert_eq!(DaemonRpcResponse::decode_binary(&wire)?, bin_nodes);
+    let decoded_nodes = DaemonRpcResponse::decode_binary(&wire)?;
+    assert_eq!(decoded_nodes, bin_nodes);
+    let roundtripped: Vec<NodeRecord> = super::decode_projected_nodes(&nodes_bytes)?
+        .into_iter()
+        .map(super::ProjectedNodeRecord::into_node_record)
+        .collect();
+    assert_eq!(roundtripped, sample_nodes);
+    assert_eq!(
+        decoded_nodes.into_payload_json()?,
+        serde_json::to_string(&super::decode_projected_nodes(&nodes_bytes)?)?
+    );
+
+    let mut threads_bytes = Vec::new();
+    let sample_threads = vec![ThreadSummary {
+        id: "t-1".into(),
+        workspace_id: "w-1".into(),
+        title: "Title".into(),
+        mode: ThreadMode::Act,
+        topic: String::new(),
+        assistant_id: "a-1".into(),
+        is_pinned: false,
+        active_head_node_id: Some("node-1".into()),
+        provider_id_override: None,
+        model_id_override: None,
+        system_prompt_override: None,
+        temperature_milli: None,
+        max_output_tokens: None,
+        top_p_milli: None,
+        created_at_ms: 10,
+        updated_at_ms: 20,
+    }];
+    encode_thread_summaries(&sample_threads, &mut threads_bytes)?;
+    let bin_threads =
+        DaemonRpcResponse::ok_binary(44, BinaryRpcPayload::ThreadsBytes(threads_bytes));
+    wire.clear();
+    bin_threads.encode_binary(&mut wire)?;
+    let decoded_threads = DaemonRpcResponse::decode_binary(&wire)?;
+    assert_eq!(decoded_threads, bin_threads);
+    assert_eq!(
+        decoded_threads.into_payload_json()?,
+        serde_json::to_string(&sample_threads)?
+    );
+
+    let mut outline_bytes = Vec::new();
+    let sample_outline = vec![TreeOutlineNode {
+        id: "node-0".into(),
+        parent_id: None,
+        role: NodeRole::User,
+        preview: "hi".into(),
+        created_at_ms: 10,
+    }];
+    encode_tree_outline(&sample_outline, &mut outline_bytes)?;
+    let bin_outline =
+        DaemonRpcResponse::ok_binary(45, BinaryRpcPayload::TreeOutlineBytes(outline_bytes));
+    wire.clear();
+    bin_outline.encode_binary(&mut wire)?;
+    let decoded_outline = DaemonRpcResponse::decode_binary(&wire)?;
+    assert_eq!(decoded_outline, bin_outline);
+    assert_eq!(
+        decoded_outline.into_payload_json()?,
+        serde_json::to_string(&sample_outline)?
+    );
     Ok(())
 }
 

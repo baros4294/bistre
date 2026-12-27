@@ -142,12 +142,7 @@ impl ActiveEngine {
             Self::Ipc(client) => {
                 let resp = client.call_raw_response(method, params_json).await?;
                 if let Some(binary) = resp.binary_payload {
-                    return match binary {
-                        bistre_protocol::BinaryRpcPayload::Nodes(nodes) => {
-                            crate::api::project_nodes_to_json(&nodes)
-                        }
-                        other => other.to_json_string(),
-                    };
+                    return binary.to_json_string();
                 }
                 let raw = resp.payload.get();
                 if !crate::api::needs_ui_projection(method) {

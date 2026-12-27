@@ -184,6 +184,15 @@ pub async fn serve_ipc_connection_with_shutdown<S>(
 
 type InflightRpc<'a> = Pin<Box<dyn Future<Output = (u64, DaemonRpcResponse)> + Send + 'a>>;
 
+fn encode_bin_slice<T>(
+    items: &[T],
+    encode: fn(&[T], &mut Vec<u8>) -> BistreResult<()>,
+) -> BistreResult<Vec<u8>> {
+    let mut out = Vec::new();
+    encode(items, &mut out)?;
+    Ok(out)
+}
+
 async fn try_dispatch_binary_rpc(
     engine: &dyn EngineClient,
     method: &str,
@@ -200,7 +209,8 @@ async fn try_dispatch_binary_rpc(
                 engine
                     .list_threads(workspace_id)
                     .await
-                    .map(BinaryRpcPayload::Threads),
+                    .and_then(|t| encode_bin_slice(&t, bistre_protocol::encode_thread_summaries))
+                    .map(BinaryRpcPayload::ThreadsBytes),
             )
         }
         "list_threads_page" => {
@@ -213,7 +223,8 @@ async fn try_dispatch_binary_rpc(
                 engine
                     .list_threads_page(workspace_id, limit, offset)
                     .await
-                    .map(BinaryRpcPayload::Threads),
+                    .and_then(|t| encode_bin_slice(&t, bistre_protocol::encode_thread_summaries))
+                    .map(BinaryRpcPayload::ThreadsBytes),
             )
         }
         "list_nodes" => {
@@ -224,7 +235,8 @@ async fn try_dispatch_binary_rpc(
                 engine
                     .list_nodes(thread_id)
                     .await
-                    .map(BinaryRpcPayload::Nodes),
+                    .and_then(|n| encode_bin_slice(&n, bistre_protocol::encode_projected_nodes))
+                    .map(BinaryRpcPayload::ProjectedNodesBytes),
             )
         }
         "list_nodes_window" => {
@@ -237,7 +249,8 @@ async fn try_dispatch_binary_rpc(
                 engine
                     .list_nodes_window(thread_id, before_node_id, limit)
                     .await
-                    .map(BinaryRpcPayload::Nodes),
+                    .and_then(|n| encode_bin_slice(&n, bistre_protocol::encode_projected_nodes))
+                    .map(BinaryRpcPayload::ProjectedNodesBytes),
             )
         }
         "list_nodes_window_around" => {
@@ -250,7 +263,8 @@ async fn try_dispatch_binary_rpc(
                 engine
                     .list_nodes_window_around(thread_id, anchor_node_id, before, after)
                     .await
-                    .map(BinaryRpcPayload::Nodes),
+                    .and_then(|n| encode_bin_slice(&n, bistre_protocol::encode_projected_nodes))
+                    .map(BinaryRpcPayload::ProjectedNodesBytes),
             )
         }
         "list_pinned_nodes" => {
@@ -261,7 +275,8 @@ async fn try_dispatch_binary_rpc(
                 engine
                     .list_pinned_nodes(thread_id)
                     .await
-                    .map(BinaryRpcPayload::Nodes),
+                    .and_then(|n| encode_bin_slice(&n, bistre_protocol::encode_projected_nodes))
+                    .map(BinaryRpcPayload::ProjectedNodesBytes),
             )
         }
         "list_tree_outline" => {
@@ -272,7 +287,8 @@ async fn try_dispatch_binary_rpc(
                 engine
                     .list_tree_outline(thread_id)
                     .await
-                    .map(BinaryRpcPayload::TreeOutline),
+                    .and_then(|o| encode_bin_slice(&o, bistre_protocol::encode_tree_outline))
+                    .map(BinaryRpcPayload::TreeOutlineBytes),
             )
         }
         _ => try_dispatch_binary_projection_rpc(engine, method, params).await,

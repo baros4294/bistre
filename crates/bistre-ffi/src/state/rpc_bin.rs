@@ -28,10 +28,7 @@ pub(super) fn is_rpc_bin_method(method: &str) -> bool {
     )
 }
 
-#[cfg(any(
-    all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")),
-    feature = "in-process-engine"
-))]
+#[cfg(feature = "in-process-engine")]
 fn encode_bin_slice<T>(
     items: &[T],
     encode: fn(&[T], &mut Vec<u8>) -> BistreResult<()>,
@@ -54,17 +51,13 @@ pub(super) fn extract_rpc_bin_payload(
         | ("get_settings_projection", Some(BinaryRpcPayload::SettingsProjectionBytes(bytes)))
         | ("apply_setting_mutation", Some(BinaryRpcPayload::SettingMutationResultBytes(bytes)))
         | ("boot_snapshot", Some(BinaryRpcPayload::BootSnapshotBytes(bytes)))
-        | ("load_thread_snapshot", Some(BinaryRpcPayload::ThreadSnapshotBytes(bytes))) => Ok(bytes),
-        ("list_threads" | "list_threads_page", Some(BinaryRpcPayload::Threads(threads))) => {
-            encode_bin_slice(&threads, bistre_protocol::encode_thread_summaries)
-        }
-        ("list_tree_outline", Some(BinaryRpcPayload::TreeOutline(outline))) => {
-            encode_bin_slice(&outline, bistre_protocol::encode_tree_outline)
-        }
-        (
+        | ("load_thread_snapshot", Some(BinaryRpcPayload::ThreadSnapshotBytes(bytes)))
+        | ("list_threads" | "list_threads_page", Some(BinaryRpcPayload::ThreadsBytes(bytes)))
+        | ("list_tree_outline", Some(BinaryRpcPayload::TreeOutlineBytes(bytes)))
+        | (
             "list_nodes" | "list_nodes_window" | "list_nodes_window_around" | "list_pinned_nodes",
-            Some(BinaryRpcPayload::Nodes(nodes)),
-        ) => encode_bin_slice(&nodes, bistre_protocol::encode_projected_nodes),
+            Some(BinaryRpcPayload::ProjectedNodesBytes(bytes)),
+        ) => Ok(bytes),
         (m, _) if is_rpc_bin_method(m) => Err(BistreError::with_detail(
             DiagnosticKey::InternalError,
             "rpc_bin_payload_mismatch",
