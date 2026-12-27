@@ -51,6 +51,65 @@ class InlineFindBar extends StatelessWidget {
         onPressed: onPressed,
       );
 
+  static const double _compactStackBreakpoint = 460;
+
+  Widget _buildInputRow(BistreThemeData theme, String hint) => bistreRow([
+    BistreUiIcon.search.glyph(13, theme.inkMuted),
+    const SizedBox(width: 8),
+    QuillInput(
+      controller: textController,
+      focusNode: focusNode,
+      placeholder: hint,
+      semanticsLabel: hint,
+      maxLines: 1,
+      submitOnEnter: false,
+      frameless: true,
+      showFocusBorder: false,
+      onSubmitted: () =>
+          unawaited(controller.threadSearchController.stepInlineFind(1)),
+      onChanged: (q) => unawaited(controller.updateSearch(q)),
+    ).exp,
+  ], max: true);
+
+  List<Widget> _buildNavControls(
+    BistreLocalizationController l10n,
+    BistreThemeData theme,
+    String statusText,
+    bool hasMatches,
+  ) => [
+    if (statusText.isNotEmpty)
+      BistreLiveStatus(
+        announcement: statusText,
+        debounce: BistreLiveStatus.defaultDebounce,
+        child: BistreSpacing.xy(6, 0).pad(
+          InkText.caption(
+            statusText,
+            color: hasMatches ? theme.inkSecondary : theme.inkMuted,
+            tabularFigures: true,
+          ),
+        ),
+      ),
+    for (final (icon, key, delta) in const [
+      (BistreUiIcon.chevronUp, L10nKey.chatFindPrev, -1),
+      (BistreUiIcon.chevronDown, L10nKey.chatFindNext, 1),
+    ])
+      _iconBtn(
+        icon,
+        l10n.t(key),
+        hasMatches
+            ? () => unawaited(
+                controller.threadSearchController.stepInlineFind(delta),
+              )
+            : null,
+      ),
+    InkChip(
+      label: l10n.t(L10nKey.chatSearchAllScope),
+      tooltip: l10n.t(L10nKey.chatSearchAllScopeHint),
+      selected: false,
+      onSelected: onOpenGlobalSearch,
+    ),
+  ];
+
   @override
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
@@ -71,6 +130,18 @@ class InlineFindBar extends StatelessWidget {
                 'current': activeIdx >= 0 ? activeIdx + 1 : 1,
                 'total': total,
               });
+        final inputRow = _buildInputRow(theme, hint);
+        final navControls = _buildNavControls(
+          l10n,
+          theme,
+          statusText,
+          hasMatches,
+        );
+        final closeBtn = _iconBtn(
+          BistreUiIcon.close,
+          l10n.t(L10nKey.shellClose),
+          onClose,
+        );
         return Focus(
           canRequestFocus: false,
           skipTraversal: true,
@@ -81,73 +152,38 @@ class InlineFindBar extends StatelessWidget {
             border: theme.borderHairline,
             boxShadow: theme.cardShadow,
             padding: BistreSpacing.steb(10, 4, 6, 4),
-            child: bistreWrap(
-              [
-                bistreRow([
-                  BistreUiIcon.search.glyph(13, theme.inkMuted),
-                  const SizedBox(width: 8),
-                  QuillInput(
-                    controller: textController,
-                    focusNode: focusNode,
-                    placeholder: hint,
-                    semanticsLabel: hint,
-                    maxLines: 1,
-                    submitOnEnter: false,
-                    frameless: true,
-                    showFocusBorder: false,
-                    onSubmitted: () => unawaited(
-                      controller.threadSearchController.stepInlineFind(1),
-                    ),
-                    onChanged: (q) => unawaited(controller.updateSearch(q)),
-                  ).exp,
-                ], max: true).constrain(
-                  minWidth: 160,
-                  maxWidth: (MediaQuery.sizeOf(context).width - 88).clamp(
-                    160.0,
-                    320.0,
-                  ),
-                ),
-                if (statusText.isNotEmpty)
-                  BistreLiveStatus(
-                    announcement: statusText,
-                    debounce: BistreLiveStatus.defaultDebounce,
-                    child: BistreSpacing.xy(6, 0).pad(
-                      InkText.caption(
-                        statusText,
-                        color: hasMatches ? theme.inkSecondary : theme.inkMuted,
-                        tabularFigures: true,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                if (!constraints.maxWidth.isFinite) {
+                  return bistreRow([
+                    SizedBox(width: 240, child: inputRow),
+                    ...navControls,
+                    closeBtn,
+                  ], spacing: 4);
+                }
+                final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+                final stacked =
+                    constraints.maxWidth / textScale < _compactStackBreakpoint;
+                if (stacked) {
+                  return bistreColumn([
+                    bistreRow([inputRow.exp, closeBtn], spacing: 4, max: true),
+                    Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: bistreWrap(
+                        navControls,
+                        spacing: 4,
+                        alignment: WrapAlignment.end,
+                        center: true,
                       ),
                     ),
-                  ),
-                for (final (icon, key, delta) in const [
-                  (BistreUiIcon.chevronUp, L10nKey.chatFindPrev, -1),
-                  (BistreUiIcon.chevronDown, L10nKey.chatFindNext, 1),
-                ])
-                  _iconBtn(
-                    icon,
-                    l10n.t(key),
-                    hasMatches
-                        ? () => unawaited(
-                            controller.threadSearchController.stepInlineFind(
-                              delta,
-                            ),
-                          )
-                        : null,
-                  ),
-                InkChip(
-                  label: l10n.t(L10nKey.chatSearchAllScope),
-                  tooltip: l10n.t(L10nKey.chatSearchAllScopeHint),
-                  selected: false,
-                  onSelected: onOpenGlobalSearch,
-                ),
-                _iconBtn(
-                  BistreUiIcon.close,
-                  l10n.t(L10nKey.shellClose),
-                  onClose,
-                ),
-              ],
-              spacing: 4,
-              center: true,
+                  ], spacing: 4);
+                }
+                return bistreRow(
+                  [inputRow.exp, ...navControls, closeBtn],
+                  spacing: 4,
+                  max: true,
+                );
+              },
             ),
           ),
         );
