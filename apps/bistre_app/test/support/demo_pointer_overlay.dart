@@ -549,8 +549,8 @@ BistreThemeData _maybeBistreTheme(BuildContext context) {
 }
 
 /// CustomPainter for the modernized desktop vector cursor and hairline click rings.
-/// Uses a crisp white (`#FFFFFF`) fill, subtle ~1 px low-opacity dark hairline
-/// border, and clean soft drop shadow underneath (zero `saveLayer`, strictly
+/// Uses a crisp white (`#FFFFFF`) fill, solid black (`#000000`, ~`1.5 px` logical)
+/// outline, and clean soft drop shadow underneath (zero `saveLayer`, strictly
 /// guarded with `size.isFinite`).
 class DemoDesktopPointerPainter extends CustomPainter {
   DemoDesktopPointerPainter({
@@ -568,8 +568,11 @@ class DemoDesktopPointerPainter extends CustomPainter {
   /// Crisp white cursor fill legible across both light and dark themes.
   static const Color kCursorFill = Color(0xFFFFFFFF);
 
-  /// Subtle ~1 px low-opacity dark hairline edge for light-surface separation.
-  static const Color kCursorBorder = Color(0x52141210);
+  /// Solid black outline for unmistakable contrast on light and dark themes.
+  static const Color kCursorBorder = Color(0xFF000000);
+
+  /// Logical stroke width (~1.5 px) for the outer black cursor outline.
+  static const double kCursorBorderLogicalWidth = 1.5;
 
   /// Soft ambient drop shadow underneath the desktop cursor.
   static const Color kCursorShadowAmbient = Color(0x28000000);
@@ -583,7 +586,7 @@ class DemoDesktopPointerPainter extends CustomPainter {
     final dpr = devicePixelRatio.isFinite && devicePixelRatio > 0
         ? devicePixelRatio
         : 1.0;
-    final borderHairline = _snapStroke(1.0, dpr);
+    final borderStroke = _snapStroke(kCursorBorderLogicalWidth, dpr);
     final ringHairline = _snapStroke(1.25, dpr);
 
     // 1. Crisp 1.25 px expanding hairline click rings (zero blurred halo).
@@ -611,17 +614,17 @@ class DemoDesktopPointerPainter extends CustomPainter {
 
     switch (controller.variant) {
       case DemoPointerVariant.arrow:
-        _paintArrow(canvas, borderHairline);
+        _paintArrow(canvas, borderStroke);
       case DemoPointerVariant.hand:
-        _paintHand(canvas, borderHairline);
+        _paintHand(canvas, borderStroke);
       case DemoPointerVariant.ibeam:
-        _paintIBeam(canvas, borderHairline);
+        _paintIBeam(canvas, borderStroke, dpr);
     }
 
     canvas.restore();
   }
 
-  void _paintArrow(Canvas canvas, double borderHairline) {
+  void _paintArrow(Canvas canvas, double borderStroke) {
     // Sharp macOS/Linear-grade asymmetric vector arrow with clean notch and geometric tail.
     final path = Path()
       ..moveTo(0.0, 0.0)
@@ -635,12 +638,12 @@ class DemoDesktopPointerPainter extends CustomPainter {
 
     _paintSoftCursorShadow(canvas, path);
 
-    // Subtle ~1 px dark hairline outer edge + crisp pure white (#FFFFFF) fill.
+    // Crisp ~1.5 px solid black outer outline + pure white (#FFFFFF) fill.
     canvas.drawPath(
       path,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = borderHairline * 2.0
+        ..strokeWidth = borderStroke * 2.0
         ..strokeJoin = StrokeJoin.round
         ..strokeCap = StrokeCap.round
         ..color = kCursorBorder
@@ -655,7 +658,7 @@ class DemoDesktopPointerPainter extends CustomPainter {
     );
   }
 
-  void _paintHand(Canvas canvas, double borderHairline) {
+  void _paintHand(Canvas canvas, double borderStroke) {
     // Minimal geometric pointer hand anchored at fingertip (0, 0).
     final path = Path()
       ..moveTo(0.0, 0.0)
@@ -681,7 +684,7 @@ class DemoDesktopPointerPainter extends CustomPainter {
       path,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = borderHairline * 2.0
+        ..strokeWidth = borderStroke * 2.0
         ..strokeJoin = StrokeJoin.round
         ..strokeCap = StrokeCap.round
         ..color = kCursorBorder
@@ -696,7 +699,7 @@ class DemoDesktopPointerPainter extends CustomPainter {
     );
   }
 
-  void _paintIBeam(Canvas canvas, double borderHairline) {
+  void _paintIBeam(Canvas canvas, double borderStroke, double dpr) {
     // Crisp editorial text-insertion I-beam centered on (0, 0).
     final path = Path()
       ..moveTo(-3.4, -8.5)
@@ -705,6 +708,8 @@ class DemoDesktopPointerPainter extends CustomPainter {
       ..lineTo(0.0, 8.5)
       ..moveTo(-3.4, 8.5)
       ..lineTo(3.4, 8.5);
+    final innerWidth = _snapStroke(1.35, dpr);
+    final outerWidth = innerWidth + borderStroke * 1.6;
 
     canvas.save();
     canvas.translate(0.0, 1.4);
@@ -712,7 +717,7 @@ class DemoDesktopPointerPainter extends CustomPainter {
       path,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = borderHairline * 2.6
+        ..strokeWidth = outerWidth
         ..strokeCap = StrokeCap.round
         ..color = kCursorShadowAmbient
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.0)
@@ -724,7 +729,7 @@ class DemoDesktopPointerPainter extends CustomPainter {
       path,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = borderHairline * 2.8
+        ..strokeWidth = outerWidth
         ..strokeCap = StrokeCap.round
         ..color = kCursorBorder
         ..isAntiAlias = true,
@@ -733,7 +738,7 @@ class DemoDesktopPointerPainter extends CustomPainter {
       path,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = borderHairline * 1.35
+        ..strokeWidth = innerWidth
         ..strokeCap = StrokeCap.round
         ..color = kCursorFill
         ..isAntiAlias = true,
@@ -776,9 +781,10 @@ class DemoDesktopPointerPainter extends CustomPainter {
 }
 
 /// CustomPainter for the modernized iOS/Android-grade mobile touch tracker.
-/// Renders a crisp white translucent (`#FFFFFF`) disc with a subtle dark hairline
-/// border, soft drop shadow underneath, tactile press-down state, and expanding
-/// release ripple (zero `saveLayer` calls; strictly guarded with `size.isFinite`).
+/// Renders a crisp white translucent (`#FFFFFF`) disc with a high-contrast dark
+/// (`#000000`) hairline border, soft drop shadow underneath, tactile press-down
+/// state, and expanding release ripple (zero `saveLayer` calls; strictly guarded
+/// with `size.isFinite`).
 class DemoMobileTouchPainter extends CustomPainter {
   DemoMobileTouchPainter({
     required this.controller,
@@ -800,8 +806,14 @@ class DemoMobileTouchPainter extends CustomPainter {
   /// Crisp white base fill for the translucent touch disc and expanding ripple.
   static const Color kTouchFill = Color(0xFFFFFFFF);
 
-  /// Subtle dark hairline border base for crisp contrast on light and dark UI.
-  static const Color kTouchBorder = Color(0xFF141210);
+  /// High-contrast dark hairline border base for crisp contrast on light and dark UI.
+  static const Color kTouchBorder = Color(0xFF000000);
+
+  /// High-contrast opacity for the dark touch hairline ring while pressed.
+  static const double kTouchRingOpacityDown = 0.90;
+
+  /// High-contrast opacity for the dark touch hairline ring during release fade.
+  static const double kTouchRingOpacityRelease = 0.80;
 
   /// Soft drop shadow base underneath the touch disc.
   static const Color kTouchShadow = Color(0xFF000000);
@@ -813,12 +825,12 @@ class DemoMobileTouchPainter extends CustomPainter {
     final dpr = devicePixelRatio.isFinite && devicePixelRatio > 0
         ? devicePixelRatio
         : 3.0;
-    final borderHairline = _snapStroke(1.0, dpr);
+    final borderHairline = _snapStroke(1.25, dpr);
 
     // 1. Velocity-aligned ultra-short tapered hairline wake during swipe/scroll drag.
     _paintTaperedWake(canvas, borderHairline);
 
-    // 2. White translucent touch disc + subtle dark hairline border + soft drop shadow.
+    // 2. White translucent touch disc + high-contrast dark hairline border + soft drop shadow.
     final alpha = controller.touchAlpha.clamp(0.0, 1.0);
     if (alpha <= 0.01) return;
 
@@ -828,7 +840,11 @@ class DemoMobileTouchPainter extends CustomPainter {
     if (!center.isFinite) return;
 
     final fillOpacity = (controller.touchDown ? 0.78 : 0.56) * alpha;
-    final ringOpacity = (controller.touchDown ? 0.34 : 0.28) * alpha;
+    final ringOpacity =
+        (controller.touchDown
+            ? kTouchRingOpacityDown
+            : kTouchRingOpacityRelease) *
+        alpha;
     final pressDepth = controller.touchDown
         ? ((1.08 - controller.touchScale) / 0.16).clamp(0.0, 1.0)
         : 0.0;
@@ -926,7 +942,7 @@ class DemoMobileTouchPainter extends CustomPainter {
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = borderHairline * 2.0
-            ..color = kTouchBorder.withValues(alpha: 0.24 * rippleAlpha)
+            ..color = kTouchBorder.withValues(alpha: 0.62 * rippleAlpha)
             ..isAntiAlias = true,
         );
         canvas.drawCircle(
@@ -984,7 +1000,7 @@ class DemoMobileTouchPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = strokeWidth + borderHairline * 1.1
           ..strokeCap = StrokeCap.round
-          ..color = kTouchBorder.withValues(alpha: segmentAlpha * 0.42)
+          ..color = kTouchBorder.withValues(alpha: segmentAlpha * 0.72)
           ..isAntiAlias = true,
       );
       canvas.drawLine(

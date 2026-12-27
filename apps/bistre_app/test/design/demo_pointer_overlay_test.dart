@@ -122,10 +122,13 @@ void main() {
   });
 
   group('DemoPointerOverlay and DemoTouchOverlay painters', () {
-    test('painters use crisp white fills with subtle dark borders and drop shadows', () {
+    test('painters use crisp white fills with high-contrast black borders and drop shadows', () {
       expect(DemoDesktopPointerPainter.kCursorFill, const Color(0xFFFFFFFF));
-      expect(DemoDesktopPointerPainter.kCursorBorder.a, greaterThan(0.15));
-      expect(DemoDesktopPointerPainter.kCursorBorder.a, lessThan(0.55));
+      expect(DemoDesktopPointerPainter.kCursorBorder, const Color(0xFF000000));
+      expect(
+        DemoDesktopPointerPainter.kCursorBorderLogicalWidth,
+        closeTo(1.5, 0.01),
+      );
       expect(
         DemoDesktopPointerPainter.kCursorShadowAmbient.a,
         greaterThan(0.05),
@@ -136,7 +139,11 @@ void main() {
       );
 
       expect(DemoMobileTouchPainter.kTouchFill, const Color(0xFFFFFFFF));
-      expect(DemoMobileTouchPainter.kTouchBorder, const Color(0xFF141210));
+      expect(DemoMobileTouchPainter.kTouchBorder, const Color(0xFF000000));
+      expect(
+        DemoMobileTouchPainter.kTouchRingOpacityDown,
+        greaterThanOrEqualTo(0.85),
+      );
       expect(DemoMobileTouchPainter.kTouchShadow, const Color(0xFF000000));
     });
 
