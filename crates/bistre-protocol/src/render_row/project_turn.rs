@@ -211,6 +211,7 @@ fn finalize_collected_turn(
         ask_user: None,
         plan_approval: None,
         branch_fold: None,
+        display_frame_bin: None,
     };
 
     TurnCollectResult {
@@ -298,6 +299,7 @@ pub(super) fn build_streaming_row(
         ask_user: None,
         plan_approval: None,
         branch_fold: None,
+        display_frame_bin: None,
     }
 }
 

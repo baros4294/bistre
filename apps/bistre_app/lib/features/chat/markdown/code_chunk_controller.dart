@@ -57,10 +57,14 @@ final class OpenTailHighlightCache {
     BistreThemeData theme, {
     required String language,
     required bool isOpen,
+    bool highlight = true,
   }) {
     final painted = text.endsWith('\n')
         ? text.substring(0, text.length - 1)
         : text;
+    if (!highlight) {
+      return TextSpan(text: painted, style: resolveCodeBaseStyle(theme));
+    }
     if (!isOpen) {
       final reused = takeChunkSpan(painted, theme, language: language);
       if (reused != null) return reused;
@@ -179,7 +183,7 @@ final class CodeLangLabelCache {
   }
 }
 
-typedef _ChunkStyle = (BistreThemeData, bool, String, bool);
+typedef _ChunkStyle = (BistreThemeData, bool, String, bool, bool);
 
 /// Maintains completed immutable code chunks and the trailing tail chunk for
 /// `FencedCodeCard`, adopting pre-highlighted bands from `StreamingCodeBlockView`.
@@ -242,8 +246,13 @@ final class CodeChunkController {
     tailVersion++;
   }
 
-  void _ensureStyle(BistreThemeData theme, bool wrap, String language) {
-    final styleKey = (theme, wrap, language);
+  void _ensureStyle(
+    BistreThemeData theme,
+    bool wrap,
+    String language,
+    bool highlight,
+  ) {
+    final styleKey = (theme, wrap, language, highlight);
     if (styleKey != _chunkStyleKey) {
       final hadStyle = _chunkStyleKey != null;
       _chunkStyleKey = styleKey;
@@ -284,9 +293,10 @@ final class CodeChunkController {
     bool wrap, {
     required String language,
     required bool isOpen,
+    bool highlight = true,
   }) {
-    final len = end - base, style = (theme, wrap, language, isOpen);
-    _ensureStyle(theme, wrap, language);
+    final len = end - base, style = (theme, wrap, language, isOpen, highlight);
+    _ensureStyle(theme, wrap, language, highlight);
     var keep = 0, offset = 0;
     if (_canResumeCompletePrefix(buf, base, len)) {
       keep = completedChunks.length;
@@ -337,10 +347,11 @@ final class CodeChunkController {
     bool wrap, {
     required String language,
     required bool isOpen,
+    bool highlight = true,
     StreamingCodeSpanCache? initialSpanCache,
   }) {
-    final len = end - base, style = (theme, wrap, language, isOpen);
-    _ensureStyle(theme, wrap, language);
+    final len = end - base, style = (theme, wrap, language, isOpen, highlight);
+    _ensureStyle(theme, wrap, language, highlight);
     final hasState =
         completedChunks.isNotEmpty ||
         tailWidget != null ||
@@ -390,7 +401,7 @@ final class CodeChunkController {
     StreamingCodeSpanCache cache,
     _ChunkStyle style,
   ) {
-    final (theme, wrap, _, _) = style;
+    final (theme, wrap, _, _, _) = style;
     _lastRope = rope;
     _lastRopeBase = base;
     final group = <InlineSpan>[];
@@ -426,7 +437,7 @@ final class CodeChunkController {
     int end,
     _ChunkStyle style,
   ) {
-    final (theme, wrap, language, isOpen) = style;
+    final (theme, wrap, language, isOpen, highlight) = style;
     final rem = rope.sliceRange(base + _adoptedTailEndOffset, end);
     final paintedRem = rem.endsWith('\n')
         ? rem.substring(0, rem.length - 1)
@@ -439,7 +450,9 @@ final class CodeChunkController {
     final spans = <InlineSpan>[
       ..._adoptedTailSpans,
       if (paintedRem.isNotEmpty)
-        isOpen
+        !highlight
+            ? TextSpan(text: paintedRem, style: resolveCodeBaseStyle(theme))
+            : isOpen
             ? _openTailCache.build(rem, theme, language: language, isOpen: true)
             : highlightCodeSpans(
                 paintedRem,
@@ -470,7 +483,7 @@ final class CodeChunkController {
   }
 
   void _updateTail(String tail, int completedLines, _ChunkStyle style) {
-    final (theme, wrap, language, isOpen) = style;
+    final (theme, wrap, language, isOpen, highlight) = style;
     var totalLines = completedLines;
     if (tail.isNotEmpty) {
       if (tail != _tailText || _tailWasOpen != isOpen || tailWidget == null) {
@@ -482,6 +495,7 @@ final class CodeChunkController {
             theme,
             language: language,
             isOpen: isOpen,
+            highlight: highlight,
           ),
           softWrap: wrap,
         );
@@ -498,10 +512,16 @@ final class CodeChunkController {
   }
 
   Widget _buildChunk(String text, _ChunkStyle style) {
-    final (theme, wrap, language, isOpen) = style;
+    final (theme, wrap, language, isOpen, highlight) = style;
     final painted = text.endsWith('\n')
         ? text.substring(0, text.length - 1)
         : text;
+    if (!highlight) {
+      return CodeChunkRichText(
+        span: TextSpan(text: painted, style: resolveCodeBaseStyle(theme)),
+        softWrap: wrap,
+      );
+    }
     final reused = _openTailCache.takeChunkSpan(
       painted,
       theme,

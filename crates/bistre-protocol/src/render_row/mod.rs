@@ -277,6 +277,8 @@ pub struct RenderRow {
     pub plan_approval: Option<RenderPlanApprovalPayload>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch_fold: Option<RenderBranchFoldPayload>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_frame_bin: Option<Vec<u8>>,
 }
 
 const fn default_true() -> bool {

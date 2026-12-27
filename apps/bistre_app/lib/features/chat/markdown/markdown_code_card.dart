@@ -161,6 +161,26 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
   int _fenceKey = 0;
   (LiveTextRope, int, String, int, bool)? _cachedRopeHead;
 
+  void _onHighlightGateChanged() {
+    if (!CodeHighlightGate.isReady) return;
+    CodeHighlightGate.ready.removeListener(_onHighlightGateChanged);
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (!CodeHighlightGate.isReady) {
+      CodeHighlightGate.ready.addListener(_onHighlightGateChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    CodeHighlightGate.ready.removeListener(_onHighlightGateChanged);
+    super.dispose();
+  }
+
   void _toggleFolded() => setState(() {
     _folded = !_folded;
     _everFolded = true;
@@ -188,7 +208,8 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
 
   @override
   Widget build(BuildContext context) {
-    unawaited(LazyFontGate.mono.ensureLoaded());
+    final highlightReady = CodeHighlightGate.isReady;
+    if (highlightReady) unawaited(LazyFontGate.mono.ensureLoaded());
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final rope = widget.sourceRope;
@@ -227,6 +248,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
         wrap,
         language: widget.language,
         isOpen: widget.isOpen,
+        highlight: highlightReady,
         initialSpanCache: widget.initialSpanCache,
       );
     } else {
@@ -246,6 +268,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
         wrap,
         language: widget.language,
         isOpen: widget.isOpen,
+        highlight: highlightReady,
       );
     }
     final langLabel = _langLabelCache.resolve(

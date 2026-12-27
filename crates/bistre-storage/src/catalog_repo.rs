@@ -2,7 +2,7 @@
 
 use rusqlite::Connection;
 
-pub(crate) use crate::assistant_repo::{list_assistants_on, upsert_assistant_on};
+pub(crate) use crate::assistant_repo::upsert_assistant_on;
 use crate::durability::{err_detail, exec_batch, not_found};
 use crate::thread_repo::exec_cached;
 

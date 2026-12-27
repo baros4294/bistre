@@ -41,10 +41,9 @@ void registerColdStartHandoffsCases() {
       addTearDown(harness.dispose);
       final ctrl = harness.controller;
       expect(ctrl.bootState, BootState.loading);
-      // Unified root boot gate paints a plain ColoredBox until BootState leaves loading.
-      expect(find.byType(ColoredBox), findsOneWidget);
-      expect(find.byType(WidgetsApp), findsNothing);
-      expect(find.byType(FolioShellScreen), findsNothing);
+      // Desktop mounts WidgetsApp + FolioShellScreen directly on Frame 1.
+      expect(find.byType(WidgetsApp), findsOneWidget);
+      expect(find.byType(FolioShellScreen), findsOneWidget);
 
       // Deliver picker file, picker folder, and Quick Ask openThread before bootstrap completes.
       BistreAndroidHostCallbacks.handleHostCall(
@@ -276,34 +275,57 @@ void registerColdStartHandoffsCases() {
   });
 
   testWidgets(
-    'BistreRootAppShell keeps bare ColoredBox placeholder before BootState.ready on desktop and Android',
+    'BistreRootAppShell mounts desktop shell on Frame 1 and keeps ColoredBox gate on Android',
     (tester) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       gw.seedThread(title: 'Boot Shell', updatedAtMs: 2000);
       final l10n = BistreLocalizationController.fromPlatformLocale();
-      final ctrl = FolioController(
+      final desktopCtrl = FolioController(
         gateway: gw,
         defaultThreadTitle: l10n.t(L10nKey.sidebarNewFolio),
         translateKey: l10n.t,
       );
-      addTearDown(ctrl.dispose);
+      addTearDown(desktopCtrl.dispose);
+
+      // Desktop mounts WidgetsApp + FolioShellScreen directly on Frame 1.
+      await tester.pumpWidget(
+        BistreRootAppShell(
+          l10nController: l10n,
+          folioController: desktopCtrl,
+          appTitle: () => 'Bistre',
+          home: FolioShellScreen(controller: desktopCtrl),
+        ),
+      );
+      expect(desktopCtrl.bootState, BootState.loading);
+      expect(find.byType(WidgetsApp), findsOneWidget);
+      expect(find.byType(FolioShellScreen), findsOneWidget);
+
+      // Android retains the two-phase bare ColoredBox gate until BootState.ready.
+      final androidCtrl = FolioController(
+        gateway: gw,
+        defaultThreadTitle: l10n.t(L10nKey.sidebarNewFolio),
+        translateKey: l10n.t,
+      );
+      addTearDown(androidCtrl.dispose);
 
       await tester.pumpWidget(
         BistreRootAppShell(
           l10nController: l10n,
-          folioController: ctrl,
+          folioController: androidCtrl,
           appTitle: () => 'Bistre',
-          home: FolioShellScreen(controller: ctrl),
+          syncAndroidSystemUi: true,
+          debugUseTwoPhaseBootGate: true,
+          home: FolioShellScreen(controller: androidCtrl),
         ),
       );
-      expect(ctrl.bootState, BootState.loading);
+      expect(androidCtrl.bootState, BootState.loading);
       expect(find.byType(ColoredBox), findsOneWidget);
       expect(find.byType(WidgetsApp), findsNothing);
       expect(find.byType(FolioShellScreen), findsNothing);
 
-      await ctrl.lifecycleController.bootstrap('memory');
+      await androidCtrl.lifecycleController.bootstrap('memory');
       await tester.pumpAndSettle();
-      expect(ctrl.bootState, BootState.ready);
+      expect(androidCtrl.bootState, BootState.ready);
       expect(find.byType(WidgetsApp), findsOneWidget);
       expect(find.byType(FolioShellScreen), findsOneWidget);
     },

@@ -28,6 +28,7 @@ class BistreRootAppShell extends StatefulWidget {
     this.windowTitleListenable,
     this.tickersEnabled,
     this.syncAndroidSystemUi = false,
+    @visibleForTesting this.debugUseTwoPhaseBootGate,
   });
 
   final BistreLocalizationController l10nController;
@@ -37,6 +38,7 @@ class BistreRootAppShell extends StatefulWidget {
   final Listenable? windowTitleListenable;
   final bool? tickersEnabled;
   final bool syncAndroidSystemUi;
+  final bool? debugUseTwoPhaseBootGate;
   final Widget home;
 
   @override
@@ -46,6 +48,9 @@ class BistreRootAppShell extends StatefulWidget {
 class _BistreRootAppShellState extends State<BistreRootAppShell>
     with WidgetsBindingObserver {
   static bool get _isDesktop => kTargetIsDesktop;
+
+  bool get _useTwoPhaseBootGate =>
+      widget.debugUseTwoPhaseBootGate ?? !_isDesktop;
 
   BistreThemeData? _lastSyncedDesktopTheme;
   bool? _lastSyncedAndroidDark;
@@ -59,6 +64,10 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
   bool _listeningBoot = false;
 
   void _syncBootListener(FolioController ctrl) {
+    if (!_useTwoPhaseBootGate) {
+      _bootReady = true;
+      return;
+    }
     _bootReady = ctrl.bootState != BootState.loading;
     if (!_bootReady && !_listeningBoot) {
       ctrl.session.addListener(_onBootStateChanged);
@@ -236,7 +245,7 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
 
   @override
   Widget build(BuildContext context) {
-    if (!_bootReady) {
+    if (_useTwoPhaseBootGate && !_bootReady) {
       final isDark = widget.folioController.appearance.value.isDark;
       return ColoredBox(
         color: isDark
