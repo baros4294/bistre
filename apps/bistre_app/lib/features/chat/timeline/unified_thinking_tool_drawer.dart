@@ -286,33 +286,33 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     final approvalAccent = _hasDestructiveApproval
         ? _t.statusErr
         : _t.accentWax;
-    final approvalBorder = _t.reducedEffects
+    final approvalHairline = _t.reducedEffects
         ? approvalAccent
-        : approvalAccent.withValues(alpha: _t.isDark ? 0.34 : 0.26);
+        : _t.borderHairline;
     return BistreSpacing.only(b: BistreSpacing.s8).pad(
       _hasPendingApproval
-          ? ClipRRect(
-              borderRadius: BistreRadius.surface,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: _t.bgElevated,
-                  border: BorderDirectional(
-                    start: BorderSide(color: approvalAccent, width: 3),
-                    top: BorderSide(color: approvalBorder),
-                    end: BorderSide(color: approvalBorder),
-                    bottom: BorderSide(color: approvalBorder),
-                  ),
+          ? DecoratedBox(
+              decoration: BoxDecoration(
+                color: _t.bgElevated,
+                border: BorderDirectional(
+                  start: BorderSide(color: approvalAccent, width: 3),
+                  top: BorderSide(color: approvalHairline),
+                  bottom: BorderSide(color: approvalHairline),
                 ),
-                child: BistreSpacing.xy(16, 12).pad(bodyCol),
               ),
+              child: BistreSpacing.steb(16, 12, 14, 12).pad(bodyCol),
             )
           : isLiveToolCard
-          ? bistrePanel(
-              _t.isDark ? _t.bgSurface : _t.bgElevated,
-              radius: BistreRadius.card,
-              border: _t.reducedEffects ? _t.borderControl : _t.borderHairline,
-              padding: BistreSpacing.xy(12, 8),
-              child: bodyCol,
+          ? DecoratedBox(
+              decoration: BoxDecoration(
+                color: _t.isDark
+                    ? _t.bgSurface.withValues(alpha: 0.55)
+                    : _t.bgElevated.withValues(alpha: 0.72),
+                border: BorderDirectional(
+                  start: BorderSide(color: _t.accentBrass, width: 2),
+                ),
+              ),
+              child: BistreSpacing.steb(12, 8, 10, 8).pad(bodyCol),
             )
           : bodyCol,
     );
@@ -366,18 +366,9 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         child: BistreSpacing.symV(isLiveToolCard ? 2 : 4).pad(
           bistreRow([
             if (_hasPendingApproval) ...[
-              bistrePanel(
-                (_hasDestructiveApproval ? _t.statusErr : _t.accentWax)
-                    .withValues(alpha: _t.isDark ? 0.20 : 0.11),
-                radius: BistreRadius.chip,
-                border: _t.reducedEffects
-                    ? (_hasDestructiveApproval ? _t.statusErr : _t.accentWax)
-                    : null,
-                padding: const EdgeInsetsDirectional.all(4),
-                child: BistreUiIcon.shield.glyph(
-                  13,
-                  _hasDestructiveApproval ? _t.statusErr : _t.accentWax,
-                ),
+              BistreUiIcon.shield.glyph(
+                14,
+                _hasDestructiveApproval ? _t.statusErr : _t.accentWax,
               ),
               const SizedBox(width: 8),
             ] else ...[
@@ -458,13 +449,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
             if (headline.isNotEmpty)
               bistreRow(
                 [
-                  bistrePanel(
-                    _t.accentBrass.withValues(alpha: _t.isDark ? 0.18 : 0.11),
-                    radius: BistreRadius.chip,
-                    border: _t.reducedEffects ? _t.accentBrass : null,
-                    padding: const EdgeInsetsDirectional.all(4),
-                    child: icon.glyph(12, _t.accentBrass),
-                  ),
+                  icon.glyph(13, _t.accentBrass),
                   InkText.label(
                     headline,
                     color: _t.inkPrimary,
