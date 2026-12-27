@@ -352,17 +352,24 @@ impl crate::InProcessEngine {
     }
 }
 
+#[derive(serde::Deserialize)]
+struct ProviderIdOnly<'a> {
+    #[serde(default, borrow)]
+    provider_id: Option<std::borrow::Cow<'a, str>>,
+}
+
 /// Removes entries belonging to `provider_id` from persisted favorite and recent model lists.
 fn prune_provider_model_refs(
     storage: &StorageHandle,
     provider_id: &str,
 ) -> bistre_protocol::BistreResult<()> {
     use bistre_protocol::DiagnosticKey;
+    use serde_json::value::RawValue;
     for key in ["settings.favorite_models", "settings.recent_models"] {
         let Some(raw) = storage.get_kv_meta(key)?.filter(|s| !s.trim().is_empty()) else {
             continue;
         };
-        let mut items = match serde_json::from_str::<Vec<serde_json::Value>>(&raw) {
+        let mut items = match serde_json::from_str::<Vec<Box<RawValue>>>(&raw) {
             Ok(list) => list,
             Err(err) => {
                 tracing::warn!(key = DiagnosticKey::InternalError.as_key(), kv_key = key, error = %err, "skipping corrupt model ref list during provider delete");
@@ -370,8 +377,10 @@ fn prune_provider_model_refs(
             }
         };
         let before = items.len();
-        items.retain(|e| {
-            e.get("provider_id").and_then(serde_json::Value::as_str) != Some(provider_id)
+        items.retain(|entry| {
+            serde_json::from_str::<ProviderIdOnly<'_>>(entry.get()).map_or(true, |parsed| {
+                parsed.provider_id.as_deref() != Some(provider_id)
+            })
         });
         if items.len() != before {
             let encoded = serde_json::to_string(&items)
