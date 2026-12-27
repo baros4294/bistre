@@ -62,7 +62,7 @@ std::thread_local! {
 }
 
 #[cfg(test)]
-fn record_sql_for_test(sql: &str) {
+pub(crate) fn record_sql_for_test(sql: &str) {
     CAPTURED_SQL.with(|cell| {
         if let Some(log) = cell.borrow_mut().as_mut() {
             log.push(sql.to_owned());

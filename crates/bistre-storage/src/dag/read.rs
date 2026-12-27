@@ -84,52 +84,112 @@ fn load_secondary_edges_by_id(
     Ok(map)
 }
 
-fn try_fast_decode_message_payload(
-    r: &rusqlite::Row<'_>,
+fn opt_row_str<'a>(r: &'a rusqlite::Row<'_>, idx: usize) -> BistreResult<Option<&'a str>> {
+    match r.get_ref(idx).map_err(crate::durability::map_sqlite_err)? {
+        rusqlite::types::ValueRef::Null => Ok(None),
+        rusqlite::types::ValueRef::Text(bytes) => std::str::from_utf8(bytes)
+            .map(Some)
+            .map_err(|_| err_detail(DiagnosticKey::InternalError, crate::STORAGE_DETAIL_CORRUPT)),
+        _ => Err(err_detail(
+            DiagnosticKey::InternalError,
+            crate::STORAGE_DETAIL_CORRUPT,
+        )),
+    }
+}
+
+fn strip_canonical_json_str_suffix<'a>(haystack: &'a str, raw: &str) -> Option<&'a str> {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let bytes = haystack.strip_suffix('"')?.as_bytes();
+    let mut pos = bytes.len();
+    for &b in raw.as_bytes().iter().rev() {
+        match b {
+            b'"' | b'\\' | b'\x08' | b'\x0c' | b'\n' | b'\r' | b'\t' => {
+                let esc = match b {
+                    b'"' => b'"',
+                    b'\\' => b'\\',
+                    b'\x08' => b'b',
+                    b'\x0c' => b'f',
+                    b'\n' => b'n',
+                    b'\r' => b'r',
+                    _ => b't',
+                };
+                if pos < 2 || bytes.get(pos - 2..pos) != Some(&[b'\\', esc][..]) {
+                    return None;
+                }
+                pos -= 2;
+            }
+            0x00..=0x1f => {
+                let hi = *HEX.get(usize::from(b >> 4))?;
+                let lo = *HEX.get(usize::from(b & 0x0f))?;
+                if pos < 6
+                    || bytes.get(pos - 6..pos) != Some(&[b'\\', b'u', b'0', b'0', hi, lo][..])
+                {
+                    return None;
+                }
+                pos -= 6;
+            }
+            _ => {
+                if pos < 1 || bytes.get(pos - 1) != Some(&b) {
+                    return None;
+                }
+                pos -= 1;
+            }
+        }
+    }
+    if pos < 1 || bytes.get(pos - 1) != Some(&b'"') {
+        return None;
+    }
+    haystack.get(..pos - 1)
+}
+
+pub(crate) fn try_fast_decode_message_payload(
+    role_str: &str,
+    content: &str,
+    provider_meta_json: Option<&str>,
     payload_json: &str,
-) -> BistreResult<Option<NodePayload>> {
+) -> Option<NodePayload> {
     // Canonical key order: content, kind, legacy_node_id, provider_meta_json, role, sub_run_id.
     if !payload_json.starts_with("{\"content\":\"") {
-        return Ok(None);
+        return None;
     }
-    let Some(without_brace) = payload_json.strip_suffix('}') else {
-        return Ok(None);
-    };
-    let role_str = row_str(r, 3)?;
-    let Some(before_role_quote) = without_brace.strip_suffix('"') else {
-        return Ok(None);
-    };
-    let Some(before_role_val) = before_role_quote.strip_suffix(role_str) else {
-        return Ok(None);
-    };
-    let Some(before_role) = before_role_val.strip_suffix(",\"role\":\"") else {
-        return Ok(None);
-    };
-    let provider_meta_json: Option<String> = r.get(5).map_err(crate::durability::map_sqlite_err)?;
-    if provider_meta_json.is_some() {
-        return Ok(None);
+    let role = NodeRole::parse(role_str);
+    if role.as_str() != role_str {
+        return None;
     }
-    let legacy_node_id = if before_role.ends_with(",\"kind\":\"message\"") {
-        None
-    } else if let Some(before_id_quote) = before_role.strip_suffix('"')
-        && let Some((_, inner)) =
-            before_id_quote.rsplit_once(",\"kind\":\"message\",\"legacy_node_id\":\"")
-    {
-        if inner.contains('\\') || inner.contains('"') {
-            return Ok(None);
-        }
-        Some(inner.to_owned())
-    } else {
-        return Ok(None);
+    let before_role = payload_json
+        .strip_suffix('}')?
+        .strip_suffix('"')?
+        .strip_suffix(role_str)?
+        .strip_suffix(",\"role\":\"")?;
+    let before_meta = match provider_meta_json {
+        Some(meta) => strip_canonical_json_str_suffix(before_role, meta)?
+            .strip_suffix(",\"provider_meta_json\":")?,
+        None => before_role,
     };
-    let content = row_str(r, 4)?.to_owned();
-    Ok(Some(NodePayload::Message {
-        role: NodeRole::parse(role_str),
-        content,
-        provider_meta_json,
+    let (before_kind, legacy_node_id) =
+        if let Some(prefix) = before_meta.strip_suffix(",\"kind\":\"message\"") {
+            (prefix, None)
+        } else if let Some(before_id_quote) = before_meta.strip_suffix('"')
+            && let Some((prefix, inner)) =
+                before_id_quote.rsplit_once(",\"kind\":\"message\",\"legacy_node_id\":\"")
+        {
+            if inner.contains('\\') || inner.contains('"') {
+                return None;
+            }
+            (prefix, Some(inner.to_owned()))
+        } else {
+            return None;
+        };
+    if strip_canonical_json_str_suffix(before_kind, content) != Some("{\"content\":") {
+        return None;
+    }
+    Some(NodePayload::Message {
+        role,
+        content: content.to_owned(),
+        provider_meta_json: provider_meta_json.map(str::to_owned),
         sub_run_id: None,
         legacy_node_id,
-    }))
+    })
 }
 
 fn map_dag_payload_row(r: &rusqlite::Row<'_>, thread_id: &Arc<str>) -> BistreResult<DagNode> {
@@ -152,8 +212,12 @@ fn map_dag_payload_row(r: &rusqlite::Row<'_>, thread_id: &Arc<str>) -> BistreRes
     let kind = NodeKind::parse(row_str(r, 2)?);
     let payload_json = row_str(r, 6)?;
     let payload = if kind == NodeKind::Message
-        && let Some(fast) = try_fast_decode_message_payload(r, payload_json)?
-    {
+        && let Some(fast) = try_fast_decode_message_payload(
+            row_str(r, 3)?,
+            row_str(r, 4)?,
+            opt_row_str(r, 5)?,
+            payload_json,
+        ) {
         fast
     } else {
         serde_json::from_str::<NodePayload>(payload_json)
