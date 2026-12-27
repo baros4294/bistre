@@ -6,7 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/api.dart' show reclaimIdleMemoryIfAvailable;
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/primitives/engraved_icon.dart'
-    show clearEngravedVectorRasterCache;
+    show clearEngravedVectorPictureCache;
 import '../../../design/theme/lazy_font_gate.dart' show CodeHighlightGate;
 import '../../../platform/crash_recorder.dart';
 import '../../../platform/desktop_host.dart';
@@ -30,7 +30,7 @@ void evictTransientCachesForIdle({
   clearSyntaxHighlightCaches();
   clearTimelineMemoCaches();
   clearPlainPreviewCache();
-  clearEngravedVectorRasterCache();
+  clearEngravedVectorPictureCache();
   if (clearImageCache) {
     PaintingBinding.instance.imageCache.clear();
     if (clearLiveImages) {
@@ -80,8 +80,11 @@ class SessionLifecycleController {
     final low = await detectLowMemoryHost();
     if (!low || _ses.disposed) return;
     _folio.setLowMemoryMode(true);
+    IdleMemoryManager.instance.setLowMemoryHost(true);
     configureImageCacheCap(lowMemory: true);
-    unawaited(configureGpuResourceCacheCap(lowMemory: true));
+    if (!IdleMemoryManager.instance.isGpuIdleTrimmed) {
+      unawaited(configureGpuResourceCacheCap(lowMemory: true));
+    }
   }
 
   void exitSafeMode() {
@@ -263,7 +266,6 @@ class SessionLifecycleController {
       if (!_ses.disposed) {
         onReadyPainted?.call();
         CodeHighlightGate.releaseAfterBoot();
-        _schedulePostBootIdleReclaim();
         Timer(Duration.zero, run);
       } else {
         CodeHighlightGate.releaseAfterBoot();
@@ -271,15 +273,17 @@ class SessionLifecycleController {
     });
   }
 
-  void _schedulePostBootIdleReclaim() {
-    _ses.postBootIdleReclaimTimer?.cancel();
-    _ses.postBootIdleReclaimTimer = Timer(
-      SessionStore.kPostBootIdleReclaimDelay,
-      () {
-        _ses.postBootIdleReclaimTimer = null;
-        if (_inactive) return;
-        evictIdleCaches(clearImageCache: true, clearLiveImages: true);
+  Future<void> _runPostSettleIdleCompaction() async {
+    if (_inactive) return;
+    await IdleMemoryManager.instance.runIdleCompaction(
+      isActive: () => !_inactive,
+      clearDartCaches: () {
+        _ts.clearTransientCaches();
+        evictTransientCachesForIdle();
       },
+      reclaimEngineMemory: () =>
+          _folio.nonFatalVoid('post_boot_idle_reclaim', _reclaimIdleMemory),
+      awaitAndroidMaintenance: true,
     );
   }
 
@@ -460,14 +464,14 @@ class SessionLifecycleController {
         (k) => unawaited(_gw.notifyPowerEvent(k)),
       );
     }
-    if (!deferSecondary && !_ses.disposed) {
-      evictIdleCaches();
-    }
     if (!_ses.disposed && (changed || activeChanged)) {
       _folio.notify(
         StoreMask.catalog |
             (activeChanged ? StoreMask.run : (changed ? StoreMask.session : 0)),
       );
+    }
+    if (!_inactive) {
+      unawaited(_runPostSettleIdleCompaction());
     }
   }
 
@@ -475,18 +479,30 @@ class SessionLifecycleController {
   void evictIdleCaches({
     bool clearImageCache = false,
     bool clearLiveImages = false,
+    bool notifyMemoryPressure = false,
+    bool trimHost = true,
   }) {
-    _ts.clearTransientCaches();
-    evictTransientCachesForIdle(
-      clearImageCache: clearImageCache,
-      clearLiveImages: clearLiveImages,
-    );
+    if (IdleMemoryManager.instance.isDispatchingMemoryPressure) return;
     unawaited(
-      _folio.nonFatalVoid('post_boot_idle_reclaim', _reclaimIdleMemory),
+      IdleMemoryManager.instance.runIdleCompaction(
+        isActive: () => !_inactive,
+        clearDartCaches: () {
+          _ts.clearTransientCaches();
+          evictTransientCachesForIdle(
+            clearImageCache: clearImageCache,
+            clearLiveImages: clearLiveImages,
+          );
+        },
+        reclaimEngineMemory: () =>
+            _folio.nonFatalVoid('post_boot_idle_reclaim', _reclaimIdleMemory),
+        notifyMemoryPressure: notifyMemoryPressure,
+        trimHost: trimHost,
+      ),
     );
   }
 
   Future<void> onAppResumed() async {
+    IdleMemoryManager.instance.notifyUserInteraction();
     if (_ses.bootState != BootState.ready) return;
     final isAndroid = BistrePowerGuardHost.isAndroid;
     await Future.wait<void>(<Future<void>>[
@@ -511,8 +527,6 @@ class SessionLifecycleController {
     _ses.otaAutoCheckTimer = null;
     _ses.secondaryMetadataTimer?.cancel();
     _ses.secondaryMetadataTimer = null;
-    _ses.postBootIdleReclaimTimer?.cancel();
-    _ses.postBootIdleReclaimTimer = null;
     await _folio.nonFatalVoid('shutdown_flush', () async {
       await _folio.composerDraftController.flushPendingDraft();
       await _ts.transitions.awaitAllDraftSaves();

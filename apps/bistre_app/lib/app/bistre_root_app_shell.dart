@@ -8,6 +8,7 @@ import '../design/theme/bistre_theme.dart';
 import '../features/shell/controller/folio_controller.dart';
 import '../l10n/bistre_localizations.dart';
 import '../platform/desktop_host.dart';
+import '../platform/host_memory.dart';
 import '../platform/target_platform.dart';
 import 'app_appearance.dart';
 
@@ -227,11 +228,17 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
     Widget? child, {
     required bool reduceMotion,
   }) {
-    final app = Directionality(
-      textDirection: widget.l10nController.textDirection,
-      child: ScrollConfiguration(
-        behavior: const BistreScrollBehavior(),
-        child: child ?? const SizedBox.shrink(),
+    final app = Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) => IdleMemoryManager.instance.notifyUserInteraction(),
+      onPointerSignal: (_) =>
+          IdleMemoryManager.instance.notifyUserInteraction(),
+      child: Directionality(
+        textDirection: widget.l10nController.textDirection,
+        child: ScrollConfiguration(
+          behavior: const BistreScrollBehavior(),
+          child: child ?? const SizedBox.shrink(),
+        ),
       ),
     );
     // The in-app Reduce motion applies everywhere, like the OS setting.

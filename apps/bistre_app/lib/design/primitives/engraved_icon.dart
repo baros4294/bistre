@@ -24,7 +24,7 @@ class BistreIconTintScope extends InheritedWidget {
 }
 
 /// Releases cached vector pictures (called on idle / OS memory pressure).
-void clearEngravedVectorRasterCache() {
+void clearEngravedVectorPictureCache() {
   _EngravedIconState.clearPictureCache();
 }
 
@@ -45,9 +45,8 @@ class EngravedIcon extends StatefulWidget {
   final double size;
   final Color? color;
 
-  /// Releases cached vector pictures and exact-DPR tinted icon textures
-  /// (called on idle or OS memory pressure).
-  static void clearRasterCache() => clearEngravedVectorRasterCache();
+  /// Releases cached vector pictures (called on idle or OS memory pressure).
+  static void clearPictureCache() => clearEngravedVectorPictureCache();
 
   /// Returns a previously loaded `.vec` [PictureInfo] synchronously if cached.
   static PictureInfo? cachedPicture(String assetPath) =>
@@ -59,7 +58,7 @@ class EngravedIcon extends StatefulWidget {
     BuildContext? context,
   ]) => _EngravedIconState.loadPicture(assetPath, context);
 
-  /// Paints a loaded `.vec` [PictureInfo] into [rect] using the exact-DPR raster cache.
+  /// Paints a loaded `.vec` [PictureInfo] directly into [rect].
   static void paintPicture(
     Canvas canvas,
     Rect rect, {
@@ -79,7 +78,6 @@ class EngravedIcon extends StatefulWidget {
       canvas.translate(rect.left, rect.top);
     }
     _VectorPicturePainter(
-      assetPath: assetPath,
       pictureInfo: pictureInfo,
       pictureGeneration: _EngravedIconState._pictureGeneration,
       devicePixelRatio: devicePixelRatio,
@@ -87,9 +85,6 @@ class EngravedIcon extends StatefulWidget {
     ).paint(canvas, rect.size);
     canvas.restore();
   }
-
-  @visibleForTesting
-  static int get rasterCacheLengthForTest => 0;
 
   @visibleForTesting
   static int get pictureCacheLengthForTest =>
@@ -263,7 +258,6 @@ class _EngravedIconState extends State<EngravedIcon> {
           : CustomPaint(
               size: Size.square(widget.size),
               painter: _VectorPicturePainter(
-                assetPath: widget.assetPath,
                 pictureInfo: info,
                 pictureGeneration: _pictureGeneration,
                 devicePixelRatio: dpr,
@@ -278,14 +272,12 @@ class _EngravedIconState extends State<EngravedIcon> {
 
 class _VectorPicturePainter extends CustomPainter {
   const _VectorPicturePainter({
-    required this.assetPath,
     required this.pictureInfo,
     required this.pictureGeneration,
     required this.devicePixelRatio,
     this.color,
   });
 
-  final String assetPath;
   final PictureInfo pictureInfo;
   final int pictureGeneration;
   final double devicePixelRatio;
@@ -306,19 +298,16 @@ class _VectorPicturePainter extends CustomPainter {
     final dst = fitted.destination;
     final dx = (size.width - dst.width) / 2.0;
     final dy = (size.height - dst.height) / 2.0;
+    final dpr = devicePixelRatio > 0 ? devicePixelRatio : 1.0;
+    final snappedDx = (dx * dpr).roundToDouble() / dpr;
+    final snappedDy = (dy * dpr).roundToDouble() / dpr;
     final sx = dst.width / srcSize.width;
     final sy = dst.height / srcSize.height;
 
     if (color != null) {
-      // Direct vector/path rendering at native DPR with pixel-snapped origin:
-      // eliminates synchronous `toImageSync` CPU/GPU stalls during first paint.
-      final dpr = devicePixelRatio > 0 ? devicePixelRatio : 1.0;
-      final snappedDx = (dx * dpr).roundToDouble() / dpr;
-      final snappedDy = (dy * dpr).roundToDouble() / dpr;
-      final bounds = Rect.fromLTWH(snappedDx, snappedDy, dst.width, dst.height);
       canvas
         ..saveLayer(
-          bounds,
+          Rect.fromLTWH(snappedDx, snappedDy, dst.width, dst.height),
           Paint()..colorFilter = ColorFilter.mode(color!, BlendMode.srcIn),
         )
         ..translate(snappedDx, snappedDy)
@@ -330,7 +319,7 @@ class _VectorPicturePainter extends CustomPainter {
 
     canvas
       ..save()
-      ..translate(dx, dy)
+      ..translate(snappedDx, snappedDy)
       ..scale(sx, sy)
       ..drawPicture(pictureInfo.picture)
       ..restore();
@@ -340,6 +329,5 @@ class _VectorPicturePainter extends CustomPainter {
   bool shouldRepaint(_VectorPicturePainter oldDelegate) =>
       !identical(oldDelegate.pictureInfo, pictureInfo) ||
       oldDelegate.color != color ||
-      oldDelegate.devicePixelRatio != devicePixelRatio ||
-      oldDelegate.assetPath != assetPath;
+      oldDelegate.devicePixelRatio != devicePixelRatio;
 }

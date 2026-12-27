@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:bistre_app/bridge/bin_reader.dart' show BinWriter;
@@ -13,6 +14,7 @@ import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_catalogs.g.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:bistre_app/platform/host_memory.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -78,14 +80,34 @@ void main() {
       expect(L10nKey.tryFromKey('0.before_first'), isNull);
       expect(L10nKey.tryFromKey('zzz.after_last'), isNull);
       const enCat = BistreLocalizationController.embeddedEnglishCatalog;
-      expect(enCat.messages.length, L10nKey.values.length);
+      expect(enCat.length, L10nKey.values.length);
+      expect(enCat.cachedEntryCount, 0);
+      late BistreLocaleCatalog lazyCat;
       for (final code in kLazyLocaleAssets) {
         final cat = decodeLocaleCatalogBinGz(
           code,
           readLocaleAssetBytesForTest('assets/l10n/$code.bin.gz'),
         );
-        expect(cat.messages.length, L10nKey.values.length);
+        expect(cat.length, L10nKey.values.length);
+        expect(cat.cachedEntryCount, 0);
+        lazyCat = cat;
       }
+
+      // Bounded LRU decode cache stays capped and clears on idle.
+      for (
+        var i = 0;
+        i < BistreLocaleCatalog.kMaxDecodedCacheEntries + 32;
+        i++
+      ) {
+        lazyCat.lookup(L10nKey.values[i]);
+      }
+      expect(lazyCat.cachedEntryCount, greaterThan(0));
+      expect(
+        lazyCat.cachedEntryCount,
+        lessThanOrEqualTo(BistreLocaleCatalog.kMaxDecodedCacheEntries),
+      );
+      lazyCat.clearCache();
+      expect(lazyCat.cachedEntryCount, 0);
 
       final sparse = BistreLocalizationController(
         initialLocale: 'vi',
@@ -99,7 +121,10 @@ void main() {
         },
       );
       addTearDown(sparse.dispose);
-      expect(sparse.t(L10nKey.values.first), enCat.messages.first);
+      expect(
+        sparse.t(L10nKey.values.first),
+        enCat.lookup(L10nKey.values.first),
+      );
       expect(
         sparse.tRawKey('diag.internal.error'),
         enCat.lookup(L10nKey.diagInternalError),
@@ -192,9 +217,9 @@ void main() {
   );
 
   testWidgets(
-    'unified idle eviction clears icon picture and raster caches immediately when idle',
+    'unified idle eviction clears icon picture cache immediately when idle',
     (tester) async {
-      clearEngravedVectorRasterCache();
+      clearEngravedVectorPictureCache();
       await tester.pumpWidget(
         const Directionality(
           textDirection: TextDirection.ltr,
@@ -215,16 +240,18 @@ void main() {
       expect(SchedulerBinding.instance.schedulerPhase, SchedulerPhase.idle);
       expect(EngravedIcon.pictureCacheLengthForTest, greaterThan(0));
 
-      clearEngravedVectorRasterCache();
+      clearEngravedVectorPictureCache();
       MarkdownFolioView.evictForIdle();
       expect(EngravedIcon.pictureCacheLengthForTest, 0);
-      expect(EngravedIcon.rasterCacheLengthForTest, 0);
     },
   );
 
   testWidgets(
-    'post-boot idle reclaim clears PaintingBinding imageCache and live images',
+    'post-settle idle compaction notifies memory pressure, lowers Skia cap, and restores on interaction',
     (tester) async {
+      IdleMemoryManager.instance.resetForTest();
+      addTearDown(IdleMemoryManager.instance.resetForTest);
+
       final img = await tester.runAsync(() async {
         final rec = ui.PictureRecorder();
         Canvas(rec).drawRect(
@@ -248,6 +275,24 @@ void main() {
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       expect(PaintingBinding.instance.imageCache.currentSize, greaterThan(0));
 
+      final order = <String>[];
+      final maintenanceGate = Completer<void>();
+      IdleMemoryManager.instance.waitForAndroidMaintenanceOverride = () async {
+        order.add('wait_maintenance_start');
+        await maintenanceGate.future;
+        order.add('wait_maintenance_done');
+      };
+      IdleMemoryManager.instance.notifyMemoryPressureOverride = () {
+        order.add('memory_pressure');
+      };
+      IdleMemoryManager.instance.configureGpuCacheOverride =
+          ({required bool lowMemory, required bool idle}) async {
+            order.add(idle ? 'gpu_idle' : 'gpu_active');
+          };
+      IdleMemoryManager.instance.trimHostMemoryOverride = () async {
+        order.add('trim_host');
+      };
+
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       gw.seedThread(title: 'Post-boot reclaim');
       final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
@@ -255,21 +300,50 @@ void main() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      var reclaimCalls = 0;
       ctrl.lifecycleController.reclaimIdleMemoryOverride = () async {
-        reclaimCalls++;
+        order.add('reclaim_engine');
       };
       await ctrl.lifecycleController.bootstrap(
         '/tmp/test',
         deferPostBoot: true,
       );
       await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(SessionStore.kPostBootIdleReclaimDelay);
-      await tester.pump(SessionStore.kDeferredSecondaryMetadataDelay);
+      await tester.pump(Duration.zero);
+      await _drainMicrotasks();
 
-      expect(reclaimCalls, greaterThanOrEqualTo(1));
+      // Must wait for Android maintenance gate before compacting.
+      expect(order, <String>['wait_maintenance_start']);
+
+      maintenanceGate.complete();
+      await _drainMicrotasks();
+      await tester.pump();
+
+      expect(order, <String>[
+        'wait_maintenance_start',
+        'wait_maintenance_done',
+        'memory_pressure',
+        'gpu_idle',
+        'reclaim_engine',
+        'trim_host',
+      ]);
       expect(PaintingBinding.instance.imageCache.currentSize, 0);
       expect(PaintingBinding.instance.imageCache.liveImageCount, 0);
+      expect(IdleMemoryManager.instance.isGpuIdleTrimmed, isTrue);
+
+      IdleMemoryManager.instance.notifyUserInteraction();
+      expect(IdleMemoryManager.instance.isGpuIdleTrimmed, isFalse);
+      expect(order.last, 'gpu_active');
+
+      // OS/engine memory-pressure callback must evict caches and reclaim SQLite
+      // without re-invoking trimHostMemory (avoiding a notifyLowMemoryWarning loop).
+      order.clear();
+      ctrl.lifecycleController.evictIdleCaches(
+        clearImageCache: true,
+        clearLiveImages: true,
+        trimHost: false,
+      );
+      await _drainMicrotasks();
+      expect(order, <String>['gpu_idle', 'reclaim_engine']);
     },
   );
 

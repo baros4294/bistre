@@ -10,6 +10,7 @@ import 'package:bistre_app/main.dart'
     show resolveBistreDataDir, scheduleBootstrapAfterFirstFrame;
 import 'package:bistre_app/platform/android_host_contract.dart';
 import 'package:bistre_app/platform/desktop_host_helpers.dart';
+import 'package:bistre_app/platform/host_memory.dart';
 import 'package:bistre_app/platform/power_guard_host.dart';
 import 'package:bistre_app/platform/vault_key_host.dart';
 import 'package:flutter/services.dart';
@@ -489,6 +490,8 @@ void main() {
       AndroidHostContract.methodConsumePendingSharedText,
       AndroidHostContract.methodConsumePendingHandoffs,
       AndroidHostContract.methodWaitForFirstFrameDisplayed,
+      AndroidHostContract.methodWaitForDeferredMaintenance,
+      AndroidHostContract.methodTrimHostMemory,
       AndroidHostContract.methodStartAgentService,
       AndroidHostContract.callbackPowerEvent,
       ...AndroidHostContract.androidDesktopHostCallbacks,
@@ -892,8 +895,10 @@ void main() {
   );
 
   testWidgets(
-    'deferPostBoot schedules post-interactive idle reclaim timer after chat_ready and cancels on dispose',
+    'deferPostBoot runs post-settle idle compaction after hydration and skips when disposed early',
     (tester) async {
+      IdleMemoryManager.instance.resetForTest();
+      addTearDown(IdleMemoryManager.instance.resetForTest);
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
       var readyCount = 0;
@@ -901,6 +906,11 @@ void main() {
       ctrl.lifecycleController.reclaimIdleMemoryOverride = () async {
         reclaimCount++;
       };
+      IdleMemoryManager.instance.configureGpuCacheOverride = ({
+        required bool lowMemory,
+        required bool idle,
+      }) async {};
+      IdleMemoryManager.instance.trimHostMemoryOverride = () async {};
       addTearDown(() async {
         ctrl.dispose();
         await gw.shutdown();
@@ -915,12 +925,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
 
       expect(readyCount, 1);
-      expect(reclaimCount, 0);
-
-      await tester.pump(SessionStore.kPostBootIdleReclaimDelay);
       expect(reclaimCount, 1);
 
-      // Disposing before the idle timer fires must cancel the pending reclaim.
+      // Disposing before the post-frame hydration runs must skip idle compaction.
       final gw2 = RecordingStubGateway(seedConnectedOpenAi: true);
       final ctrl2 = FolioController(
         gateway: gw2,
@@ -936,9 +943,8 @@ void main() {
         '/tmp/bistre_idle_reclaim_cancel_test',
         deferPostBoot: true,
       );
-      await tester.pump(const Duration(milliseconds: 50));
       ctrl2.dispose();
-      await tester.pump(SessionStore.kPostBootIdleReclaimDelay);
+      await tester.pump(const Duration(milliseconds: 50));
       expect(cancelledReclaimCount, 0);
     },
   );

@@ -223,20 +223,24 @@ void main() {
     expect(winCmake, contains('/DELAYLOAD:oleaut32.dll'));
     expect(winCmake, isNot(contains('/DELAYLOAD:windowscodecs.dll')));
 
-    // Windows runner runs a one-shot post-boot heap compaction and working-set trim.
-    expect(flutterWindow, contains('kPostBootTrimTimerId'));
+    // Windows runner exposes post-settle host-channel heap compaction with zero fixed 3s boot timer.
+    expect(flutterWindow, isNot(contains('kPostBootTrimTimerId')));
+    expect(flutterWindow, isNot(contains('kPostBootTrimDelayMs')));
+    expect(flutterWindow, contains('method == "trimHostMemory"'));
     expect(flutterWindow, contains('_heapmin()'));
     expect(flutterWindow, contains('HeapCompact(GetProcessHeap(), 0)'));
-    expect(flutterWindow, contains('SetProcessWorkingSetSize('));
+    expect(flutterWindow, contains('EmptyWorkingSet(GetCurrentProcess())'));
 
-    // Linux runner caps glibc arenas/thresholds, bounds llvmpipe threads, and trims once post-boot.
+    // Linux runner caps glibc arenas/thresholds, bounds llvmpipe threads, and trims on host-channel request.
     final linuxApp = File('linux/runner/my_application.cc').readAsStringSync();
     expect(linuxMain, contains('mallopt(M_ARENA_MAX, 2)'));
     expect(linuxMain, contains('mallopt(M_MMAP_THRESHOLD, 128 * 1024)'));
     expect(linuxMain, contains('mallopt(M_TRIM_THRESHOLD, 128 * 1024)'));
     expect(linuxMain, contains('setenv("LP_NUM_THREADS", "2", 0)'));
+    expect(linuxApp, isNot(contains('kPostBootTrimDelaySeconds')));
+    expect(linuxApp, isNot(contains('post_boot_trim_cb')));
+    expect(linuxApp, contains('g_strcmp0(method, "trimHostMemory") == 0'));
     expect(linuxApp, contains('malloc_trim(0)'));
-    expect(linuxApp, contains('cancel_post_boot_trim'));
   });
 
   test('Linux runner falls back to Skia when no hardware DRM render node is present', () {

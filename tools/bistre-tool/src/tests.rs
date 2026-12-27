@@ -1047,7 +1047,7 @@ fn perf_evaluates_thresholds_and_vm_service_memory() -> Result<(), String> {
     let ok = evaluate_metric(
         "dart_vm_idle_heap_mib",
         "profile",
-        30,
+        10,
         "MiB",
         Some(DART_VM_IDLE_HEAP_BUDGET_MIB),
         Some(DART_VM_IDLE_HEAP_HARD_FAIL_MIB),
@@ -1057,7 +1057,7 @@ fn perf_evaluates_thresholds_and_vm_service_memory() -> Result<(), String> {
     let over = evaluate_metric(
         "dart_vm_idle_heap_mib",
         "profile",
-        42,
+        11,
         "MiB",
         Some(DART_VM_IDLE_HEAP_BUDGET_MIB),
         Some(DART_VM_IDLE_HEAP_HARD_FAIL_MIB),
@@ -1067,7 +1067,7 @@ fn perf_evaluates_thresholds_and_vm_service_memory() -> Result<(), String> {
     let fail = evaluate_metric(
         "dart_vm_idle_heap_mib",
         "profile",
-        55,
+        13,
         "MiB",
         Some(DART_VM_IDLE_HEAP_BUDGET_MIB),
         Some(DART_VM_IDLE_HEAP_HARD_FAIL_MIB),
@@ -2391,7 +2391,7 @@ fn perf_parses_chat_ready_markers_and_emits_private_memory_metrics() -> Result<(
 
     let app_mem = ProcessMemory {
         working_set_bytes: 90 * 1024 * 1024,
-        private_bytes: Some(54 * 1024 * 1024),
+        private_bytes: Some(44 * 1024 * 1024),
         thread_count: Some(16),
         ..ProcessMemory::default()
     };
@@ -2419,7 +2419,7 @@ fn perf_parses_chat_ready_markers_and_emits_private_memory_metrics() -> Result<(
     assert_eq!(by_name("desktop_chat_ready_ms")?.hard_fail, Some(30));
     assert_eq!(by_name("desktop_idle_rss_mib")?.value, 90);
     assert_eq!(by_name("desktop_idle_rss_mib")?.hard_fail, None);
-    assert_eq!(by_name("desktop_idle_private_mib")?.value, 54);
+    assert_eq!(by_name("desktop_idle_private_mib")?.value, 44);
     assert!(by_name("desktop_idle_private_mib")?.hard_fail.is_some());
     assert_eq!(by_name("daemon_idle_rss_mib")?.value, 18);
     assert_eq!(by_name("daemon_idle_private_mib")?.value, 10);
@@ -2524,14 +2524,14 @@ fn perf_gates_linux_private_memory_strictly() -> Result<(), String> {
     let mib = 1024 * 1024;
     let app_ok = ProcessMemory {
         working_set_bytes: 171 * mib,
-        private_bytes: Some(84 * mib),
+        private_bytes: Some(44 * mib),
         thread_count: Some(16),
-        rss_anon_bytes: Some(84 * mib),
+        rss_anon_bytes: Some(44 * mib),
         rss_file_bytes: Some(85 * mib),
         rss_shmem_bytes: Some(2 * mib),
         pss_bytes: Some(110 * mib),
         private_clean_bytes: Some(4 * mib),
-        private_dirty_bytes: Some(80 * mib),
+        private_dirty_bytes: Some(40 * mib),
     };
     let daemon_mem = ProcessMemory {
         working_set_bytes: 14 * mib,
@@ -2560,16 +2560,16 @@ fn perf_gates_linux_private_memory_strictly() -> Result<(), String> {
     );
     assert_eq!(find_metric("desktop_idle_rss_mib")?.budget, None);
     assert_eq!(find_metric("desktop_idle_rss_mib")?.hard_fail, None);
-    assert_eq!(find_metric("desktop_idle_private_mib")?.value, 84);
+    assert_eq!(find_metric("desktop_idle_private_mib")?.value, 44);
     assert_eq!(
         find_metric("desktop_idle_private_mib")?.status,
         MetricStatus::Ok
     );
-    assert_eq!(find_metric("desktop_idle_rss_anon_mib")?.value, 84);
+    assert_eq!(find_metric("desktop_idle_rss_anon_mib")?.value, 44);
     assert_eq!(find_metric("desktop_idle_rss_file_mib")?.value, 85);
     assert_eq!(find_metric("desktop_idle_rss_shmem_mib")?.value, 2);
     assert_eq!(find_metric("desktop_idle_pss_mib")?.value, 110);
-    assert_eq!(find_metric("desktop_idle_private_dirty_mib")?.value, 80);
+    assert_eq!(find_metric("desktop_idle_private_dirty_mib")?.value, 40);
     assert_eq!(find_metric("desktop_idle_private_clean_mib")?.value, 4);
 
     let app_leak = ProcessMemory {
