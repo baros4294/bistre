@@ -421,3 +421,113 @@ async fn workspace_symlink_to_env_blocked_all_tools() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn cached_tool_schemas_are_deterministic_and_alphabetically_sorted() {
+    let readonly = builtin_tool_schemas(false);
+    let readonly_names: Vec<&str> = readonly
+        .iter()
+        .filter_map(|v| v.get("name").and_then(Value::as_str))
+        .collect();
+    assert_eq!(
+        readonly_names,
+        vec!["glob", "grep", "read", "web_fetch", "web_search"]
+    );
+    assert_eq!(readonly, builtin_tool_schemas(false));
+
+    let with_writes = builtin_tool_schemas(true);
+    let write_names: Vec<&str> = with_writes
+        .iter()
+        .filter_map(|v| v.get("name").and_then(Value::as_str))
+        .collect();
+    assert_eq!(
+        write_names,
+        vec![
+            "edit",
+            "glob",
+            "grep",
+            "read",
+            "shell",
+            "web_fetch",
+            "web_search",
+            "write",
+        ]
+    );
+    assert_eq!(with_writes, builtin_tool_schemas(true));
+    assert_eq!(
+        task_control_schema().get("name").and_then(Value::as_str),
+        Some("task_control")
+    );
+    assert_eq!(
+        crate::tool_spill::blob_grep_schema()
+            .get("name")
+            .and_then(Value::as_str),
+        Some("blob_grep")
+    );
+    assert_eq!(crate::fs_tools::schemas(false), Vec::<Value>::new());
+    assert_eq!(crate::fs_tools::schemas(true).len(), 1);
+    assert_eq!(crate::fs_tools::extra_manage_schemas().len(), 2);
+}
+
+#[test]
+fn run_workspace_edit_records_post_digest_and_rejects_stale_reads() -> TestResult {
+    let dir = tempdir()?;
+    let ws = dir.path().join("ws");
+    std::fs::create_dir_all(&ws)?;
+    let path = ws.join("note.txt");
+    bistre_protocol::atomic_write_bytes(&path, b"alpha\nbeta\n")?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("edit.sqlite"))?;
+    let thread =
+        storage.create_thread(None, "Edit", bistre_protocol::ThreadMode::Act, None, None)?;
+    let ledger = ReadLedger::default();
+    let initial = file_digest(&ws, "note.txt")?;
+    ledger.record(&thread.id, "note.txt", &initial);
+
+    let first = run_workspace_edit(
+        &storage,
+        &ledger,
+        &ws,
+        &thread.id,
+        None,
+        None,
+        "note.txt",
+        "note.txt",
+        &json!({"target": "alpha", "replacement": "ALPHA"}),
+    )?;
+    assert!(first.ok && first.checkpoint_id.is_some());
+
+    // Consecutive edit succeeds because run_workspace_edit recorded the post-edit digest.
+    let second = run_workspace_edit(
+        &storage,
+        &ledger,
+        &ws,
+        &thread.id,
+        None,
+        None,
+        "note.txt",
+        "note.txt",
+        &json!({"target": "beta", "replacement": "BETA"}),
+    )?;
+    assert!(second.ok);
+    assert_eq!(std::fs::read_to_string(&path)?, "ALPHA\nBETA\n");
+
+    // External modification triggers ToolStaleRead without mutating disk.
+    bistre_protocol::atomic_write_bytes(&path, b"ALPHA\nBETA\nexternal\n")?;
+    let stale = run_workspace_edit(
+        &storage,
+        &ledger,
+        &ws,
+        &thread.id,
+        None,
+        None,
+        "note.txt",
+        "note.txt",
+        &json!({"target": "ALPHA", "replacement": "stale"}),
+    );
+    assert_eq!(
+        stale.err().map(|e| e.key),
+        Some(DiagnosticKey::ToolStaleRead)
+    );
+    assert_eq!(std::fs::read_to_string(&path)?, "ALPHA\nBETA\nexternal\n");
+    Ok(())
+}

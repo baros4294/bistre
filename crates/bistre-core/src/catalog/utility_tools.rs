@@ -1,6 +1,7 @@
 //! Built-in tool schema collector and `ask_user` dispatch (Spec 04, ADR-0022).
 
 use std::collections::HashMap;
+use std::sync::LazyLock;
 
 use bistre_protocol::{BistreResult, ThreadMode};
 use bistre_storage::StorageHandle;
@@ -17,6 +18,18 @@ use crate::tools::{
 };
 
 const MAX_OPTION_CHARS: usize = 120;
+
+static ASK_USER_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
+    parse_schema(
+        r#"{"name":"ask_user","description":"Ask the user one blocking question (up to 4 short options) and wait for their reply.","parameters":{"type":"object","properties":{"question":{"type":"string"},"options":{"type":"array","items":{"type":"string"}}},"required":["question"]}}"#,
+    )
+});
+
+static EXIT_PLAN_MODE_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
+    parse_schema(
+        r#"{"name":"exit_plan_mode","description":"Present the completed plan summary to the user for approval before switching to Act mode.","parameters":{"type":"object","properties":{"title":{"type":"string"},"summary":{"type":"string"}},"required":["summary"]}}"#,
+    )
+});
 
 /// What the model reads back after `ask_user`; the run then ends until the user writes.
 pub(crate) const ASK_USER_RESULT: &str =
@@ -84,14 +97,10 @@ pub(crate) fn collect_builtin_schemas<S: std::hash::BuildHasher>(
         schemas.push(skill_load_schema());
     }
     if has_workspace && allow_perm("ask_user") {
-        schemas.push(parse_schema(
-            r#"{"name":"ask_user","description":"Ask the user one blocking question (up to 4 short options) and wait for their reply.","parameters":{"type":"object","properties":{"question":{"type":"string"},"options":{"type":"array","items":{"type":"string"}}},"required":["question"]}}"#,
-        ));
+        schemas.push(ASK_USER_SCHEMA.clone());
     }
     if thread_mode == ThreadMode::Plan && allow_perm("exit_plan_mode") {
-        schemas.push(parse_schema(
-            r#"{"name":"exit_plan_mode","description":"Present the completed plan summary to the user for approval before switching to Act mode.","parameters":{"type":"object","properties":{"title":{"type":"string"},"summary":{"type":"string"}},"required":["summary"]}}"#,
-        ));
+        schemas.push(EXIT_PLAN_MODE_SCHEMA.clone());
     }
     if has_workspace && allow_perm("spawn_subagent") {
         schemas.push(crate::agent::spawn_subagent::spawn_subagent_schema());
