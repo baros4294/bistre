@@ -235,5 +235,33 @@ fn prepare_chat_import_collects_valid_blobs_and_rejects_escape_paths() -> TestRe
             Some("import_attachment_path_denied")
         );
     }
+
+    for bad_meta in [
+        r#"{"attachments":[{}]}"#,
+        r#"{"attachments":[{"blob_rel_path":null}]}"#,
+        r#"{"attachments":[{"blob_rel_path":123}]}"#,
+        r#"{"attachments":[null]}"#,
+        r#"{"attachments":["attachments/abcd.png"]}"#,
+    ] {
+        let bad_json = serde_json::json!({
+            "title": "BadMeta",
+            "mode": "act",
+            "nodes": [{
+                "id": "n1",
+                "role": "user",
+                "content": "x",
+                "provider_meta_json": bad_meta
+            }]
+        })
+        .to_string();
+        let err = prepare_chat_import(&bad_json, Some(dir.path()))
+            .err()
+            .ok_or("expected malformed attachment metadata denial")?;
+        assert_eq!(err.key, DiagnosticKey::ToolPathDenied);
+        assert_eq!(
+            err.detail_code.as_deref(),
+            Some("import_attachment_path_denied")
+        );
+    }
     Ok(())
 }

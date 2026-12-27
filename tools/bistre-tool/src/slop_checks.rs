@@ -123,13 +123,6 @@ fn is_arb_file(rel: &str) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("arb"))
 }
 
-fn is_doc_markdown(rel: &str) -> bool {
-    rel.starts_with("docs/")
-        && Path::new(rel)
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("md"))
-}
-
 /// Scans a single localization catalog message value for decorative emoji,
 /// AI marketing buzzwords, and redundant instructional filler.
 pub fn scan_l10n_message(rel: &str, key: &str, msg: &str, findings: &mut Vec<Finding>) {
@@ -177,7 +170,7 @@ pub fn scan_slop_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
     let prod_rust = is_prod_rust(rel);
     let prod_dart = is_prod_dart(rel);
     let arb = is_arb_file(rel);
-    let doc_md = is_doc_markdown(rel);
+    let doc_md = crate::doc_checks::is_scoped_doc(rel);
 
     if !(prod_rust || prod_dart || arb || doc_md) {
         return;
