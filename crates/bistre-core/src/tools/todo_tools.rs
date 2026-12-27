@@ -216,7 +216,15 @@ fn format_todo_list(items: &[TodoItemRecord]) -> String {
             lines.push(format!("    {}", item.details));
         }
         for link in &item.proof_links {
-            lines.push(format!("    proof({:?}): {}", link.kind, link.target));
+            let kind = match link.kind {
+                TodoProofKind::Node => "Node",
+                TodoProofKind::File => "File",
+                TodoProofKind::Command => "Command",
+                TodoProofKind::Url => "Url",
+                TodoProofKind::Note => "Note",
+                TodoProofKind::Unknown => "Unknown",
+            };
+            lines.push(format!("    proof({kind}): {}", link.target));
         }
     }
     lines.join("\n")

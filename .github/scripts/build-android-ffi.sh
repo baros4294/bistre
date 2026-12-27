@@ -79,19 +79,27 @@ if [ ! -x "$ar_bin" ]; then
 fi
 
 # Mirrors `.cargo/config.toml` [target.aarch64-linux-android] rustflags for 16 KiB ELF alignment
-# and binary size slimming, plus path remapping for reproducible builds.
+# and binary size slimming, plus release-only size flags and path remapping.
 android_rustflags=(
   "-C" "force-unwind-tables=no"
+  "-Z" "location-detail=none"
+  "-Z" "fmt-debug=none"
+  "-Z" "merge-functions=aliases"
+  "-C" "llvm-args=-inlinehint-threshold=5"
   "-C" "link-arg=-Wl,--gc-sections"
-  "-C" "link-arg=-Wl,--icf=safe"
+  "-C" "link-arg=-Wl,--icf=all"
   "-C" "link-arg=-Wl,--no-eh-frame-hdr"
   "-C" "link-arg=-Wl,--exclude-libs,ALL"
   "-C" "link-arg=-Wl,-Bsymbolic"
   "-C" "link-arg=-Wl,--as-needed"
   "-C" "link-arg=-Wl,--pack-dyn-relocs=relr"
+  "-C" "link-arg=-Wl,-O2"
   "-C" "link-arg=-Wl,-soname,libbistre_ffi.so"
   "-C" "link-arg=-Wl,-z,max-page-size=16384"
 )
+if [ "$abi" = "arm64-v8a" ]; then
+  android_rustflags+=("-C" "llvm-args=-enable-machine-outliner=always")
+fi
 if [[ "$repo_root" != *" "* ]]; then
   android_rustflags+=("--remap-path-prefix=${repo_root}=/bistre")
 fi
@@ -130,14 +138,20 @@ android_sqlite_cflags=(
   "-DSQLITE_OMIT_AUTOVACUUM"
   "-DSQLITE_OMIT_BUILTIN_TEST"
   "-DSQLITE_OMIT_LOCALTIME"
+  "-DSQLITE_OMIT_EXPLAIN"
+  "-DSQLITE_OMIT_ANALYZE"
+  "-DSQLITE_OMIT_VIEW"
+  "-DSQLITE_OMIT_REINDEX"
+  "-DSQLITE_OMIT_ATTACH"
+  "-DSQLITE_OMIT_VACUUM"
 )
 
 target_dir="${CARGO_TARGET_DIR:-${repo_root}/target}"
 export ANDROID_NDK_HOME="$ndk_home"
 export CARGO_TARGET_DIR="$target_dir"
-# Size-focused release profile overrides so libbistre_ffi.so stays under the 5.0 MiB target.
-# `panic=immediate-abort` with `-Z build-std=std,panic_abort` eliminates `std::backtrace_rs::symbolize::gimli`
-# (~132 KiB) and panic formatting machinery from the Android cdylib.
+# Size-focused release profile overrides so libbistre_ffi.so stays under the 4.0 MiB budget.
+# `panic=immediate-abort` with `-Z build-std=std,panic_abort` and `optimize_for_size` eliminates
+# `std::backtrace_rs::symbolize::gimli` (~132 KiB) and panic formatting machinery from the Android cdylib.
 export RUSTC_BOOTSTRAP="1"
 export CARGO_PROFILE_RELEASE_OPT_LEVEL="z"
 export CARGO_PROFILE_RELEASE_LTO="fat"
@@ -155,6 +169,7 @@ export "CFLAGS_${target_lower}=${android_sqlite_cflags[*]}"
   cd "$repo_root"
   cargo build --locked --release --target "$rust_target" \
     -Z panic-immediate-abort -Z build-std=std,panic_abort \
+    -Z build-std-features=optimize_for_size \
     -p bistre-ffi --features in-process-engine
 )
 
