@@ -47,7 +47,10 @@ Color _borderOfAncestor(WidgetTester tester, Finder descendant) {
     tester,
     find.ancestor(of: descendant, matching: find.byType(DecoratedBox)),
   );
-  return (box.border! as Border).top.color;
+  final border = box.border!;
+  return border is BorderDirectional
+      ? border.start.color
+      : (border as Border).top.color;
 }
 
 void registerControlContrastCases() {
@@ -314,7 +317,7 @@ void registerControlContrastCases() {
               (composerBox.border! as Border).top.color,
               theme.borderHairline,
             );
-            expect(composerBox.boxShadow, isNotEmpty);
+            expect(composerBox.boxShadow, isEmpty);
           }
           final pickerA = find.byKey(
             const ValueKey<String>('branch_compare_picker_a'),
