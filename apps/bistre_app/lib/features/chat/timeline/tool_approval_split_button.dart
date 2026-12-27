@@ -39,11 +39,12 @@ class ApproveSplitButton extends StatefulWidget {
     required this.scopeItems,
     required this.onPrimary,
     this.hint,
+    this.reduceMotionOverride = false,
   });
 
   final String label, scopeMenuLabel;
   final String? hint;
-  final bool busy;
+  final bool busy, reduceMotionOverride;
   final List<ApproveScopeItem> scopeItems;
   final VoidCallback onPrimary;
 
@@ -162,7 +163,7 @@ class _ApproveSplitButtonState extends State<ApproveSplitButton> {
           child: BistreSpacing.xy(12, 7).pad(
             bistreRow([
               BistreUiIcon.check.glyph(13, fg),
-              InkText.label(widget.label, color: fg, singleLine: true),
+              InkText.label(widget.label, color: fg, singleLine: true).flexible,
             ], spacing: 6),
           ),
         );
@@ -208,7 +209,10 @@ class _ApproveSplitButtonState extends State<ApproveSplitButton> {
               child: AnimatedRotation(
                 turns: _open ? 0.5 : 0.0,
                 curve: BistreMotion.easeOut,
-                duration: BistreMotion.overlayDuration(context),
+                duration: BistreMotion.overlayDuration(
+                  context,
+                  reduceMotionOverride: widget.reduceMotionOverride,
+                ),
                 child: BistreIcon(
                   BistreUiIcon.chevronDown,
                   size: 13,
@@ -231,7 +235,7 @@ class _ApproveSplitButtonState extends State<ApproveSplitButton> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              wrappedPrimary,
+              Flexible(child: wrappedPrimary),
               SizedBox(
                 width: 1,
                 child: ColoredBox(color: fg.withValues(alpha: 0.28)),
@@ -266,8 +270,10 @@ class _ApproveSplitButtonState extends State<ApproveSplitButton> {
         focusNode: _menuFocus,
         onKeyEvent: _handleMenuKey,
         child: bistreColumn([
-          for (var i = 0; i < items.length; i++)
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) const FolioDivider(),
             _buildScopeRow(theme, items[i], i, safeIdx),
+          ],
         ]),
       ),
     );
@@ -293,7 +299,7 @@ class _ApproveSplitButtonState extends State<ApproveSplitButton> {
       builder: (_, _, focused) => DecoratedBox(
         decoration: BoxDecoration(
           color: highlighted ? theme.hoverTint : null,
-          borderRadius: BistreRadius.chip,
+          borderRadius: BistreRadius.tiny,
           border: menuFocusBorder(theme, focused: highlighted || focused),
         ),
         child: BistreSpacing.xy(10, 8).pad(
