@@ -33,4 +33,4 @@ writes:
 ## Exit Check
 
 - Every file in the plan has an evidence-backed reason to change and every caller of modified signatures is listed.
-- An executable verification command (`just check-all`, plus `just test-goldens`, static screenshots, and a full 60 fps animated WebP walkthrough audit on `docs/assets/bistre-demo-60fps.webp` regenerated at `16 ms` VSYNC steps via `cd apps/bistre_app && BISTRE_CAPTURE_DEMO=1 flutter test --no-pub test/demo_capture.dart` and `python3 tools/assemble_demo_webp.py` for UI/UX, layout, or motion edits) is named before implementation starts.
+- An executable verification command (`just check-all`, plus `just test-goldens`, static screenshots, and a full 60 fps animated WebP walkthrough audit via `just demo-webp` on `docs/assets/bistre-demo-60fps.webp` at `16 ms` VSYNC steps for UI/UX, layout, or motion edits) is named before implementation starts.

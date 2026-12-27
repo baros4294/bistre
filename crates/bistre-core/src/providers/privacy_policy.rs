@@ -47,6 +47,20 @@ pub(crate) enum WireBody {
 }
 
 impl WireBody {
+    pub(crate) fn as_json_bytes(&self) -> Result<std::borrow::Cow<'_, [u8]>, serde_json::Error> {
+        match self {
+            Self::JsonBytes(bytes) => Ok(std::borrow::Cow::Borrowed(bytes.as_slice())),
+            Self::JsonValue(val) => serde_json::to_vec(val).map(std::borrow::Cow::Owned),
+        }
+    }
+
+    pub(crate) fn into_json_bytes(self) -> Result<Vec<u8>, serde_json::Error> {
+        match self {
+            Self::JsonBytes(bytes) => Ok(bytes),
+            Self::JsonValue(val) => serde_json::to_vec(&val),
+        }
+    }
+
     pub(crate) fn to_json_vec(&self) -> Result<Vec<u8>, serde_json::Error> {
         match self {
             Self::JsonBytes(bytes) => Ok(bytes.clone()),
