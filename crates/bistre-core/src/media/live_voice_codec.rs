@@ -1,16 +1,16 @@
-//! Outbound Live Voice JSON wire encoders, incremental PCM streaming state, and frame I/O
-//! shared by POSIX TLS and `WinHTTP` `WebSocket` drivers (`D3-2`).
+//! Outbound Live Voice JSON wire encoders, incremental PCM streaming state, and pure inbound
+//! frame dispatch shared by RFC 6455 and `WinHTTP` `WebSocket` drivers (`D3-2`).
 
 use std::borrow::Cow;
 
 use base64::Engine as _;
 use bistre_protocol::{BistreResult, EngineEvent, ProviderDialect};
 use serde::{Deserialize, Serialize, ser::SerializeMap as _};
-use tokio::{io::AsyncWrite, sync::broadcast};
+use tokio::sync::broadcast;
 
 use super::live_voice::emit_live_state;
 use super::live_voice_wire::handle_live_server_json;
-use super::live_voice_ws::{LiveOutbound, WsReaderMsg, write_ws_frame};
+use super::live_voice_ws::WsReaderMsg;
 use super::pcm_audio::{DEFAULT_PCM_SAMPLE_RATE_HZ, resample_pcm16_16k_to_24k};
 use super::stt_billing::LiveVoiceBilling;
 use crate::events::emit;
@@ -310,28 +310,13 @@ pub(crate) fn build_live_audio_payload(
     Ok((payload, raw_16k.len()))
 }
 
-pub(crate) async fn send_live_outbound<W: AsyncWrite + Unpin>(
-    writer: &mut W,
-    dialect: ProviderDialect,
-    msg: LiveOutbound,
-    billing: Option<&mut LiveVoiceBilling>,
-) -> BistreResult<bool> {
-    match msg {
-        LiveOutbound::PcmChunk(b64) => {
-            let (payload, raw_len) = build_live_audio_payload(dialect, &b64)?;
-            if let Some(b) = billing {
-                b.record_input_pcm(raw_len);
-            }
-            write_ws_frame(writer, 0x1, payload.as_bytes()).await?;
-            Ok(true)
-        }
-        LiveOutbound::Close => {
-            if let Err(err) = write_ws_frame(writer, 0x8, &[]).await {
-                tracing::debug!(error = ?err, "live voice close frame failed");
-            }
-            Ok(false)
-        }
-    }
+/// Pure transport action produced by [`process_inbound_ws_msg`].
+#[derive(Debug)]
+pub(crate) enum InboundAction {
+    Continue,
+    SendText(String),
+    SendPong(Vec<u8>),
+    Finish(BistreResult<()>),
 }
 
 /// Incremental streaming audio & barge-in state for one live voice connection.
@@ -448,19 +433,14 @@ impl LiveStreamState {
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit inbound frame parameters avoid wrapping a borrowed WebSocket writer."
-)]
-pub(crate) async fn process_inbound_ws_msg<W: AsyncWrite + Unpin>(
+pub(crate) fn process_inbound_ws_msg(
     inbound: Option<WsReaderMsg>,
-    writer: &mut W,
     session_id: &str,
     dialect: ProviderDialect,
     state: &mut LiveStreamState,
     events_tx: &broadcast::Sender<EngineEvent>,
     billing: Option<&mut LiveVoiceBilling>,
-) -> Option<BistreResult<()>> {
+) -> InboundAction {
     match inbound {
         Some(Ok(Some((opcode, payload)))) => match opcode {
             0x1 | 0x2 => {
@@ -468,24 +448,21 @@ pub(crate) async fn process_inbound_ws_msg<W: AsyncWrite + Unpin>(
                     handle_live_server_json(session_id, dialect, text, state, events_tx, billing);
                     if state.pending_cancel_response {
                         state.pending_cancel_response = false;
-                        if let Err(err) =
-                            write_ws_frame(writer, 0x1, OPENAI_RESPONSE_CANCEL_JSON.as_bytes())
-                                .await
-                        {
-                            return Some(Err(err));
-                        }
+                        return InboundAction::SendText(OPENAI_RESPONSE_CANCEL_JSON.to_owned());
                     }
                     if let Some(err_detail) = state.fatal_error.take() {
-                        return Some(Err(crate::tool_spill::err_provider(err_detail)));
+                        return InboundAction::Finish(Err(crate::tool_spill::err_provider(
+                            err_detail,
+                        )));
                     }
                 }
-                None
+                InboundAction::Continue
             }
-            0x8 => Some(Ok(())),
-            0x9 => write_ws_frame(writer, 0xA, &payload).await.err().map(Err),
-            _ => None,
+            0x8 => InboundAction::Finish(Ok(())),
+            0x9 => InboundAction::SendPong(payload),
+            _ => InboundAction::Continue,
         },
-        Some(Ok(None)) | None => Some(Ok(())),
-        Some(Err(err)) => Some(Err(err)),
+        Some(Ok(None)) | None => InboundAction::Finish(Ok(())),
+        Some(Err(err)) => InboundAction::Finish(Err(err)),
     }
 }

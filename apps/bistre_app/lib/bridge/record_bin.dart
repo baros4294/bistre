@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'bin_reader.dart';
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
+import 'history_bin.dart';
 import 'snapshot_bin_fields.dart';
 
 T _decodeFull<T>(Uint8List bytes, T Function(BinReader) read) {
@@ -72,3 +73,99 @@ DefaultModelsConfig decodeDefaultModelsBin(Uint8List bytes) =>
 
 EngineThreadSummary decodeThreadSummaryBin(Uint8List bytes) =>
     _decodeFull(bytes, readThreadSummaryBin);
+
+String _readRunStatus(BinReader r) => switch (r.readU8()) {
+  0 => 'running',
+  1 => 'waiting_approval',
+  2 => 'waiting_for_tasks',
+  3 => 'backoff_wait',
+  4 => 'sleep_paused',
+  5 => 'indeterminate_halt',
+  6 => 'completed',
+  7 => 'incomplete',
+  8 => 'cancelled',
+  9 => 'stopped',
+  10 => 'interrupted',
+  11 => 'review_pending',
+  12 => 'conflict_preserved',
+  13 => 'failed',
+  _ => throw const FormatException('binary_run_status_tag'),
+};
+
+String _readAgentUnattendedPolicy(BinReader r) => switch (r.readU8()) {
+  0 => 'pause_and_notify',
+  1 => 'deny_tier2_and_continue',
+  2 => 'sandbox_worktree_auto',
+  _ => throw const FormatException('binary_unattended_policy_tag'),
+};
+
+EngineAgentRun _readAgentRun(BinReader r) {
+  final id = r.readString();
+  final threadId = r.readString();
+  final parentRunId = r.readOptString();
+  final rootNodeId = r.readOptString();
+  final mode = readThreadMode(r);
+  final status = _readRunStatus(r);
+  final stepIndex = r.readU32();
+  final maxSteps = r.readU32();
+  final unattendedPolicy = _readAgentUnattendedPolicy(r);
+  final worktreePath = r.readOptString();
+  final retryAfterMs = r.readOptI64();
+  final lastHeartbeatMs = r.readI64();
+  final partialTextBuffer = r.readString();
+  final partialThinkingBuffer = r.readString();
+  final costMicros = r.readI64();
+  final errorKey = r.readOptString();
+  final createdAtMs = r.readI64();
+  final updatedAtMs = r.readI64();
+  final spawnDepth = r.readU32();
+  final subRunId = r.readOptString();
+  final worktreeOwner = r.readOptString();
+  final heldBy = r.readOptString();
+  final stopReason = r.readOptString();
+  // Consume trailing optional Rust-side metadata fields to keep wire framing exact.
+  r.readOptString(); // base_commit_sha
+  r.readOptString(); // conflict_diff
+  r.readOptString(); // profile_name
+  return EngineAgentRun(
+    id: id,
+    threadId: threadId,
+    parentRunId: parentRunId,
+    rootNodeId: rootNodeId,
+    mode: mode,
+    status: status,
+    stepIndex: stepIndex,
+    maxSteps: maxSteps,
+    unattendedPolicy: unattendedPolicy,
+    worktreePath: worktreePath,
+    retryAfterMs: retryAfterMs,
+    lastHeartbeatMs: lastHeartbeatMs,
+    partialTextBuffer: partialTextBuffer,
+    partialThinkingBuffer: partialThinkingBuffer,
+    costMicros: costMicros,
+    errorKey: errorKey,
+    createdAtMs: createdAtMs,
+    updatedAtMs: updatedAtMs,
+    spawnDepth: spawnDepth,
+    subRunId: subRunId,
+    worktreeOwner: worktreeOwner,
+    heldBy: heldBy,
+    stopReason: stopReason,
+  );
+}
+
+List<EngineAgentRun> _readAgentRuns(BinReader r) {
+  final count = r.readLen();
+  if (count == 0) return const <EngineAgentRun>[];
+  return List<EngineAgentRun>.generate(
+    count,
+    (_) => _readAgentRun(r),
+    growable: false,
+  );
+}
+
+EngineAgentRun decodeAgentRunBin(Uint8List bytes) =>
+    _decodeFull(bytes, _readAgentRun);
+
+List<EngineAgentRun> decodeAgentRunsBin(Uint8List bytes) =>
+    _decodeFull(bytes, _readAgentRuns);
