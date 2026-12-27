@@ -1,14 +1,16 @@
 //! Live Voice WebSocket target construction (Gemini `x-goog-api-key` & ephemeral tokens,
 //! `OpenAI` Realtime GA) and inbound JSON protocol event decoding (`D3-2`).
 
+use std::borrow::Cow;
+
 use base64::Engine as _;
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, EngineEvent, ProviderDialect, UsageMetrics,
 };
-use serde_json::Value;
+use serde::Deserialize;
 use tokio::sync::broadcast;
 
-use super::live_voice::LiveStreamState;
+use super::live_voice_codec::{GeminiLiveEvent, LiveStreamState};
 use super::pcm_audio::{DEFAULT_PCM_SAMPLE_RATE_HZ, parse_pcm_sample_rate_hz};
 use super::stt_billing::LiveVoiceBilling;
 use crate::{
@@ -173,19 +175,79 @@ fn build_gemini_live_auth(
     }
 }
 
-/// Dispatches a parsed inbound Live Voice JSON frame to the dialect handler.
+#[derive(Deserialize)]
+struct OpenAiLiveEvent<'a> {
+    #[serde(rename = "type", borrow)]
+    kind: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    delta: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    transcript: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    text: Option<Cow<'a, str>>,
+    response: Option<OpenAiLiveResponse>,
+    #[serde(borrow)]
+    item: Option<OpenAiLiveItem<'a>>,
+    #[serde(borrow)]
+    error: Option<OpenAiLiveError<'a>>,
+}
+
+#[derive(Deserialize)]
+struct OpenAiLiveResponse {
+    usage: Option<OpenAiLiveUsage>,
+}
+
+#[derive(Deserialize)]
+struct OpenAiLiveUsage {
+    input_tokens: Option<u64>,
+    output_tokens: Option<u64>,
+    input_token_details: Option<OpenAiTokenDetails>,
+    output_token_details: Option<OpenAiTokenDetails>,
+}
+
+#[derive(Deserialize)]
+struct OpenAiTokenDetails {
+    audio_tokens: Option<u64>,
+    cached_tokens: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct OpenAiLiveItem<'a> {
+    #[serde(borrow)]
+    role: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    content: Option<Vec<OpenAiItemContent<'a>>>,
+}
+
+#[derive(Deserialize)]
+struct OpenAiItemContent<'a> {
+    #[serde(borrow)]
+    transcript: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    text: Option<Cow<'a, str>>,
+}
+
+#[derive(Deserialize)]
+struct OpenAiLiveError<'a> {
+    #[serde(borrow)]
+    code: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    message: Option<Cow<'a, str>>,
+}
+
+/// Dispatches an inbound Live Voice JSON text frame to the dialect handler without DOM allocation.
 pub(crate) fn handle_live_server_json(
     session_id: &str,
     dialect: ProviderDialect,
-    val: &Value,
+    raw_json: &str,
     state: &mut LiveStreamState,
     events_tx: &broadcast::Sender<EngineEvent>,
     billing: Option<&mut LiveVoiceBilling>,
 ) {
     if dialect == ProviderDialect::GoogleGemini {
-        handle_gemini_live_json(session_id, val, state, events_tx, billing);
+        handle_gemini_live_json(session_id, raw_json, state, events_tx, billing);
     } else {
-        handle_openai_live_json(session_id, val, state, events_tx, billing);
+        handle_openai_live_json(session_id, raw_json, state, events_tx, billing);
     }
 }
 
@@ -210,83 +272,91 @@ fn emit_transcript(
     );
 }
 
-fn ptr_u64(val: &Value, ptr: &str) -> u64 {
-    val.pointer(ptr).and_then(Value::as_u64).unwrap_or(0)
-}
-
-fn ptr_str<'a>(val: &'a Value, ptr: &str) -> Option<&'a str> {
-    val.pointer(ptr).and_then(Value::as_str)
-}
-
 pub(crate) fn handle_gemini_live_json(
     session_id: &str,
-    val: &Value,
+    raw_json: &str,
     state: &mut LiveStreamState,
     events_tx: &broadcast::Sender<EngineEvent>,
     mut billing: Option<&mut LiveVoiceBilling>,
 ) {
-    if let Some(err_obj) = val.get("error") {
-        let msg = err_obj
-            .get("message")
-            .and_then(Value::as_str)
-            .unwrap_or("live_server_error");
+    let Ok(ev) = serde_json::from_str::<GeminiLiveEvent<'_>>(raw_json) else {
+        return;
+    };
+    if let Some(err_obj) = ev.error {
+        let msg = err_obj.message.as_deref().unwrap_or("live_server_error");
         state.fatal_error = Some(format!("live_error;reason={msg}"));
         return;
     }
-    if let Some(meta) = val.get("usageMetadata")
+    if let Some(meta) = ev.usage_metadata
         && let Some(b) = billing.as_deref_mut()
     {
         b.record_reported_usage(&UsageMetrics {
-            input_tokens: ptr_u64(meta, "/promptTokenCount"),
-            output_tokens: ptr_u64(meta, "/candidatesTokenCount"),
+            input_tokens: meta.prompt_token_count.unwrap_or(0),
+            output_tokens: meta.candidates_token_count.unwrap_or(0),
             ..UsageMetrics::default()
         });
     }
-    let Some(sc) = val.get("serverContent") else {
+    let Some(sc) = ev.server_content else {
         return;
     };
-    if sc.get("interrupted").and_then(Value::as_bool) == Some(true) {
+    if sc.interrupted == Some(true) {
         state.on_barge_in(session_id, false, events_tx);
     }
-    if let Some(t) = ptr_str(sc, "/inputTranscription/text") {
-        emit_transcript(events_tx, session_id, "user", t, false);
+    if let Some(t) = sc.input_transcription.and_then(|tr| tr.text) {
+        emit_transcript(events_tx, session_id, "user", &t, false);
     }
-    if let Some(t) = ptr_str(sc, "/outputTranscription/text") {
-        emit_transcript(events_tx, session_id, "assistant", t, false);
+    if let Some(t) = sc.output_transcription.and_then(|tr| tr.text) {
+        emit_transcript(events_tx, session_id, "assistant", &t, false);
     }
-    if let Some(parts) = sc.pointer("/modelTurn/parts").and_then(Value::as_array) {
+    if let Some(parts) = sc.model_turn.and_then(|turn| turn.parts) {
         for part in parts {
-            if let Some(text) = part.get("text").and_then(Value::as_str) {
+            if let Some(text) = part.text.as_deref() {
                 emit_transcript(events_tx, session_id, "assistant", text, false);
             }
-            if let Some(inline) = part.get("inlineData")
-                && let Some(data) = inline.get("data").and_then(Value::as_str)
+            if let Some(inline) = part.inline_data
+                && let Some(data) = inline.data.as_deref()
                 && let Ok(raw) = base64::engine::general_purpose::STANDARD.decode(data)
             {
                 let mime = inline
-                    .get("mimeType")
-                    .and_then(Value::as_str)
+                    .mime_type
+                    .as_deref()
                     .unwrap_or("audio/pcm;rate=24000");
                 let rate = parse_pcm_sample_rate_hz(mime);
                 state.push_audio(session_id, &raw, rate, events_tx, billing.as_deref_mut());
             }
         }
     }
-    if sc.get("turnComplete").and_then(Value::as_bool) == Some(true) {
+    if sc.turn_complete == Some(true) {
         state.flush_turn_done(session_id, events_tx);
     }
 }
 
-fn record_openai_response_usage(val: &Value, billing: Option<&mut LiveVoiceBilling>) {
-    if let Some(u) = val.pointer("/response/usage")
+fn record_openai_response_usage(
+    usage: Option<&OpenAiLiveUsage>,
+    billing: Option<&mut LiveVoiceBilling>,
+) {
+    if let Some(u) = usage
         && let Some(b) = billing
     {
-        let in_audio = ptr_u64(u, "/input_token_details/audio_tokens");
-        let out_audio = ptr_u64(u, "/output_token_details/audio_tokens");
+        let in_audio = u
+            .input_token_details
+            .as_ref()
+            .and_then(|d| d.audio_tokens)
+            .unwrap_or(0);
+        let cached = u
+            .input_token_details
+            .as_ref()
+            .and_then(|d| d.cached_tokens)
+            .unwrap_or(0);
+        let out_audio = u
+            .output_token_details
+            .as_ref()
+            .and_then(|d| d.audio_tokens)
+            .unwrap_or(0);
         b.record_reported_usage(&UsageMetrics {
-            input_tokens: ptr_u64(u, "/input_tokens").max(in_audio),
-            cached_input_tokens: ptr_u64(u, "/input_token_details/cached_tokens"),
-            output_tokens: ptr_u64(u, "/output_tokens").max(out_audio),
+            input_tokens: u.input_tokens.unwrap_or(0).max(in_audio),
+            cached_input_tokens: cached,
+            output_tokens: u.output_tokens.unwrap_or(0).max(out_audio),
             output_audio_tokens: out_audio,
             ..UsageMetrics::default()
         });
@@ -295,26 +365,23 @@ fn record_openai_response_usage(val: &Value, billing: Option<&mut LiveVoiceBilli
 
 fn emit_openai_added_item(
     session_id: &str,
-    val: &Value,
+    item: Option<&OpenAiLiveItem<'_>>,
     events_tx: &broadcast::Sender<EngineEvent>,
 ) {
-    let Some(item) = val.get("item") else {
+    let Some(item) = item else {
         return;
     };
-    let Some(role) = item.get("role").and_then(Value::as_str) else {
+    let Some(role) = item.role.as_deref() else {
         return;
     };
     if !matches!(role, "user" | "assistant") {
         return;
     }
-    let Some(parts) = item.get("content").and_then(Value::as_array) else {
+    let Some(parts) = item.content.as_deref() else {
         return;
     };
     for part in parts {
-        let text = part
-            .get("transcript")
-            .or_else(|| part.get("text"))
-            .and_then(Value::as_str);
+        let text = part.transcript.as_deref().or(part.text.as_deref());
         if let Some(t) = text {
             emit_transcript(events_tx, session_id, role, t, true);
         }
@@ -323,15 +390,17 @@ fn emit_openai_added_item(
 
 pub(crate) fn handle_openai_live_json(
     session_id: &str,
-    val: &Value,
+    raw_json: &str,
     state: &mut LiveStreamState,
     events_tx: &broadcast::Sender<EngineEvent>,
     billing: Option<&mut LiveVoiceBilling>,
 ) {
-    let kind = val.get("type").and_then(Value::as_str).unwrap_or("");
-    match kind {
+    let Ok(ev) = serde_json::from_str::<OpenAiLiveEvent<'_>>(raw_json) else {
+        return;
+    };
+    match ev.kind.as_deref().unwrap_or("") {
         "response.output_audio.delta" | "response.audio.delta" => {
-            if let Some(delta) = val.get("delta").and_then(Value::as_str)
+            if let Some(delta) = ev.delta.as_deref()
                 && let Ok(raw) = base64::engine::general_purpose::STANDARD.decode(delta)
             {
                 state.push_audio(
@@ -347,36 +416,45 @@ pub(crate) fn handle_openai_live_json(
             state.flush_turn_done(session_id, events_tx);
         }
         "response.done" => {
-            record_openai_response_usage(val, billing);
+            record_openai_response_usage(
+                ev.response.as_ref().and_then(|r| r.usage.as_ref()),
+                billing,
+            );
             state.flush_turn_done(session_id, events_tx);
         }
         "response.output_audio_transcript.delta"
         | "response.audio_transcript.delta"
         | "response.output_text.delta"
         | "response.text.delta" => {
-            if let Some(delta) = val.get("delta").and_then(Value::as_str) {
+            if let Some(delta) = ev.delta.as_deref() {
                 emit_transcript(events_tx, session_id, "assistant", delta, false);
             }
         }
         "response.output_audio_transcript.done" | "response.output_text.done" => {
-            if let Some(text) = val
-                .get("transcript")
-                .or_else(|| val.get("text"))
-                .and_then(Value::as_str)
-            {
+            if let Some(text) = ev.transcript.as_deref().or(ev.text.as_deref()) {
                 emit_transcript(events_tx, session_id, "assistant", text, true);
             }
         }
         "conversation.item.input_audio_transcription.completed" => {
-            if let Some(text) = val.get("transcript").and_then(Value::as_str) {
+            if let Some(text) = ev.transcript.as_deref() {
                 emit_transcript(events_tx, session_id, "user", text, true);
             }
         }
-        "conversation.item.added" => emit_openai_added_item(session_id, val, events_tx),
+        "conversation.item.added" => {
+            emit_openai_added_item(session_id, ev.item.as_ref(), events_tx);
+        }
         "input_audio_buffer.speech_started" => state.on_barge_in(session_id, true, events_tx),
         "error" => {
-            let code = ptr_str(val, "/error/code").unwrap_or("live_server_error");
-            let msg = ptr_str(val, "/error/message").unwrap_or(code);
+            let code = ev
+                .error
+                .as_ref()
+                .and_then(|e| e.code.as_deref())
+                .unwrap_or("live_server_error");
+            let msg = ev
+                .error
+                .as_ref()
+                .and_then(|e| e.message.as_deref())
+                .unwrap_or(code);
             state.fatal_error = Some(format!("live_error:{code};reason={msg}"));
         }
         _ => {}

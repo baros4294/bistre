@@ -108,7 +108,7 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
             theme.inkPrimary,
             config: theme.typography,
           );
-    final gap = widget.compact ? 6.0 : 12.0;
+    final gap = widget.compact ? 7.0 : 13.0;
     if (widget.isStreaming) {
       return MarkdownStreamingBody(
         markdown: widget.markdown,
@@ -191,7 +191,7 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
   ) => Semantics(
     header: true,
     child: Padding(
-      padding: EdgeInsetsDirectional.only(top: block.level <= 2 ? 10 : 5),
+      padding: EdgeInsetsDirectional.only(top: block.level <= 2 ? 12 : 6),
       child: buildMarkdownRunRichText(
         context,
         theme,
@@ -328,7 +328,7 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
       onOpenLink: _openLink,
     ),
     DividerDisplayBlock() => const Padding(
-      padding: EdgeInsetsDirectional.symmetric(vertical: 4),
+      padding: EdgeInsetsDirectional.symmetric(vertical: 6),
       child: FolioDivider(),
     ),
   };

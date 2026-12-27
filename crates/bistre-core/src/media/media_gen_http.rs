@@ -13,7 +13,7 @@ use bistre_protocol::{
 };
 use bistre_storage::StorageHandle;
 use http::header::{CONTENT_TYPE, HeaderMap, HeaderValue};
-use serde_json::Value;
+use serde::{Serialize, de::DeserializeOwned};
 
 use super::media_gen::{MEDIA_REQUEST_TIMEOUT, MediaTurn};
 use crate::credentials::{KeyRing, apply_auth_header, is_key_failover_status};
@@ -100,7 +100,10 @@ pub(crate) fn key_attempt_slots<'a>(
     Ok(order.into_iter().map(Some).collect())
 }
 
-async fn parse_json_response(resp: HttpResponse, timeout: Duration) -> BistreResult<Value> {
+async fn parse_json_response<Resp: DeserializeOwned>(
+    resp: HttpResponse,
+    timeout: Duration,
+) -> BistreResult<Resp> {
     let status = resp.status().as_u16();
     let bytes = read_bounded(resp, timeout).await?;
     if !(200..300).contains(&status) {
@@ -135,7 +138,7 @@ async fn parse_json_response(resp: HttpResponse, timeout: Duration) -> BistreRes
 
 enum MediaReqBody<'a> {
     Get,
-    Json(&'a Value),
+    Json(&'a [u8]),
     Multipart(HeaderValue, &'a [u8]),
 }
 
@@ -153,13 +156,11 @@ async fn send_media_response(
         let target = build_media_request(url, cfg, *key, &mut headers)?;
         let builder = match &body {
             MediaReqBody::Get => turn.services.http.get(target),
-            MediaReqBody::Json(b) => {
-                let payload = serde_json::to_vec(b)
-                    .map_err(|_| fail(DiagnosticKey::InvalidInput, "json_encode"))?;
+            MediaReqBody::Json(payload) => {
                 if !headers.contains_key(CONTENT_TYPE) {
                     headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
                 }
-                turn.services.http.post(target).body(payload)
+                turn.services.http.post(target).body(payload.to_vec())
             }
             MediaReqBody::Multipart(ct, bytes) => {
                 headers.insert(CONTENT_TYPE, ct.clone());
@@ -194,39 +195,49 @@ async fn load_media_http_config(
     .await
 }
 
-async fn send_media_request(
+async fn send_media_request<Resp: DeserializeOwned>(
     turn: &MediaTurn<'_>,
     url: &str,
     body: MediaReqBody<'_>,
     timeout: Duration,
-) -> BistreResult<Value> {
+) -> BistreResult<Resp> {
     let cfg = load_media_http_config(turn.storage, turn.provider).await?;
     let resp = send_media_response(turn, &cfg, url, body, timeout, "connect").await?;
     parse_json_response(resp, timeout).await
 }
 
 /// One multipart/form-data POST to the provider with `KeyRing` failover and `ProviderAdvancedPrefs`.
-pub(super) async fn send_multipart(
+pub(super) async fn send_multipart<Resp: DeserializeOwned>(
     turn: &MediaTurn<'_>,
     url: &str,
     content_type: &str,
     body: Vec<u8>,
     timeout: Duration,
-) -> BistreResult<Value> {
+) -> BistreResult<Resp> {
     let ct = HeaderValue::from_str(content_type)
         .map_err(|_| fail(DiagnosticKey::InvalidInput, "media_content_type_invalid"))?;
     send_media_request(turn, url, MediaReqBody::Multipart(ct, &body), timeout).await
 }
 
-/// One JSON request to the provider (POST with a body, else GET) with `KeyRing` rotation.
-pub(super) async fn send_json(
+/// One JSON POST request to the provider with `KeyRing` rotation.
+pub(super) async fn send_json<Req: Serialize, Resp: DeserializeOwned>(
     turn: &MediaTurn<'_>,
     url: &str,
-    body: Option<&Value>,
+    body: &Req,
     timeout: Duration,
-) -> BistreResult<Value> {
-    let req = body.map_or(MediaReqBody::Get, MediaReqBody::Json);
-    send_media_request(turn, url, req, timeout).await
+) -> BistreResult<Resp> {
+    let payload =
+        serde_json::to_vec(body).map_err(|_| fail(DiagnosticKey::InvalidInput, "json_encode"))?;
+    send_media_request(turn, url, MediaReqBody::Json(&payload), timeout).await
+}
+
+/// One JSON GET request to the provider with `KeyRing` rotation.
+pub(super) async fn send_get_json<Resp: DeserializeOwned>(
+    turn: &MediaTurn<'_>,
+    url: &str,
+    timeout: Duration,
+) -> BistreResult<Resp> {
+    send_media_request(turn, url, MediaReqBody::Get, timeout).await
 }
 
 async fn read_bounded(resp: HttpResponse, timeout: Duration) -> BistreResult<Vec<u8>> {

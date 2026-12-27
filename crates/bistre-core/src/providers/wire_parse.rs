@@ -4,6 +4,7 @@
 use bistre_protocol::{ProviderDialect, ProviderModelInfo, UsageMetrics};
 use serde_json::Value;
 
+#[cfg(test)]
 use crate::wire_stream::StreamState;
 
 /// Parses live `/models` JSON across Big 3 + `OpenAI`-compatible/Ollama endpoints.
@@ -242,6 +243,7 @@ pub(crate) fn extract_sse_delta(dialect: ProviderDialect, json_str: &str) -> Opt
 }
 
 /// Extracts incremental text delta on a frame already parsed once.
+#[cfg(test)]
 pub(crate) fn delta_of_frame(dialect: ProviderDialect, val: &Value) -> Option<String> {
     let mut state = StreamState::default();
     state.decode_frame_once(dialect, val).text

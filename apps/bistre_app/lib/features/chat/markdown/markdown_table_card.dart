@@ -183,12 +183,13 @@ class MarkdownTableCard extends StatelessWidget {
 
     return buildMarkdownCardFrame(
       theme,
+      surfaceColor: cardBg,
       children: [
-        _buildHeaderBar(theme, l10n),
+        _buildHeaderBar(theme, l10n, cardBg),
         const FolioDivider(),
         FocusableHorizontalScroller(
           fadeColor: cardBg,
-          borderRadius: BistreRadius.card,
+          borderRadius: BistreRadius.surface,
           child: _buildTable(
             context,
             theme,
@@ -260,32 +261,38 @@ class MarkdownTableCard extends StatelessWidget {
   Widget _buildHeaderBar(
     BistreThemeData theme,
     BistreLocalizationController? l10n,
-  ) => SelectionContainer.disabled(
-    child: bistrePanel(
-      theme.bgSurface,
-      padding: BistreSpacing.steb(12, 6, 8, 6),
-      child: bistreRow([
-        const BistreIcon.accent(BistreUiIcon.tableGrid, size: 13),
-        const SizedBox(width: 7),
-        InkText.caption(
-          _headerMetadata(l10n),
-          color: theme.inkSecondary,
-          singleLine: true,
-          tabularFigures: true,
-        ).exp,
-        BistreCopyIconButton(
-          icon: BistreUiIcon.exportIcon,
-          semanticsLabel: l10n?.t(L10nKey.chatTableCopyCsv) ?? 'Copy CSV',
-          copiedSemanticsLabel: l10n?.t(L10nKey.chatActionCopied) ?? 'Copied',
-          onCopy: () => onCopyCode(block.csv),
-        ),
-        BistreCopyIconButton(
-          semanticsLabel: l10n?.t(L10nKey.chatTableCopyMd) ?? 'Copy Markdown',
-          copiedSemanticsLabel: l10n?.t(L10nKey.chatActionCopied) ?? 'Copied',
-          onCopy: () => onCopyCode(block.markdown),
-        ),
-      ], max: true),
+    Color cardBg,
+  ) => buildArtifactHeaderStrip(
+    theme,
+    sheetSurface: cardBg,
+    icon: BistreUiIcon.tableGrid,
+    label: InkText.caption(
+      _headerMetadata(l10n),
+      color: theme.inkSecondary,
+      singleLine: true,
+      tabularFigures: true,
     ),
+    actions: [
+      BistreCopyIconButton(
+        icon: BistreUiIcon.exportIcon,
+        dimension: 26,
+        color: theme.inkSecondary,
+        copiedColor: theme.statusOk,
+        deferChrome: true,
+        semanticsLabel: l10n?.t(L10nKey.chatTableCopyCsv) ?? 'Copy CSV',
+        copiedSemanticsLabel: l10n?.t(L10nKey.chatActionCopied) ?? 'Copied',
+        onCopy: () => onCopyCode(block.csv),
+      ),
+      BistreCopyIconButton(
+        dimension: 26,
+        color: theme.inkSecondary,
+        copiedColor: theme.statusOk,
+        deferChrome: true,
+        semanticsLabel: l10n?.t(L10nKey.chatTableCopyMd) ?? 'Copy Markdown',
+        copiedSemanticsLabel: l10n?.t(L10nKey.chatActionCopied) ?? 'Copied',
+        onCopy: () => onCopyCode(block.markdown),
+      ),
+    ],
   );
 
   Widget _buildTable(
@@ -304,15 +311,15 @@ class MarkdownTableCard extends StatelessWidget {
         : theme.borderHairline;
     final headerRule = theme.reducedEffects
         ? theme.borderControl
-        : theme.borderControl.withValues(alpha: theme.isDark ? 0.50 : 0.42);
+        : theme.borderControl.withValues(alpha: theme.isDark ? 0.42 : 0.36);
     final headerBg = theme.reducedEffects
         ? theme.bgSurface
-        : theme.bgSurface.withValues(alpha: theme.isDark ? 0.55 : 0.45);
+        : theme.bgSurface.withValues(alpha: theme.isDark ? 0.38 : 0.32);
     final altRowDec = theme.reducedEffects
         ? null
         : BoxDecoration(
             color: theme.bgSurface.withValues(
-              alpha: theme.isDark ? 0.16 : 0.18,
+              alpha: theme.isDark ? 0.10 : 0.12,
             ),
           );
 
@@ -383,7 +390,7 @@ class MarkdownTableCard extends StatelessWidget {
     int col, {
     required double maxCellWidth,
     bool isHeader = false,
-  }) => BistreSpacing.xy(16, isHeader ? 9 : 10).pad(
+  }) => BistreSpacing.xy(16, isHeader ? 10 : 11).pad(
     buildMarkdownRunRichText(
       context,
       theme,

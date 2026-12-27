@@ -4,10 +4,14 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/focusable_horizontal_scroller.dart';
+import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../design/theme/math_font_gate.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import 'markdown_code_card.dart'
+    show buildArtifactHeaderStrip, buildMarkdownCardFrame;
 import 'math_fraction_layout.dart';
 import 'math_spoken_semantics.dart';
 
@@ -78,30 +82,39 @@ class MathFolioView extends StatelessWidget {
 
         if (!displayMode) return rendered;
 
-        return bistrePanel(
-          theme.isDark
-              ? theme.bgSurface.withValues(alpha: 0.65)
-              : theme.bgElevated,
-          radius: BistreRadius.card,
-          border: theme.borderHairline,
-          boxShadow: theme.cardShadow,
-          child: BistreSpacing.steb(16, 12, 10, 12).pad(
-            bistreRow(
-              [
-                FocusableHorizontalScroller(
-                  child: BistreSpacing.symV(4).pad(rendered),
-                ).exp,
+        final sheetBg = theme.isDark ? theme.bgCanvas : theme.bgElevated;
+        return buildMarkdownCardFrame(
+          theme,
+          surfaceColor: sheetBg,
+          children: [
+            buildArtifactHeaderStrip(
+              theme,
+              sheetSurface: sheetBg,
+              icon: BistreUiIcon.bookOpen,
+              label: InkText.caption(
+                'LaTeX',
+                color: theme.inkSecondary,
+                singleLine: true,
+              ),
+              actions: [
                 BistreCopyIconButton(
-                  color: theme.inkMuted,
+                  dimension: 26,
+                  color: theme.inkSecondary,
                   copiedColor: theme.statusOk,
+                  deferChrome: true,
                   semanticsLabel: l10n.t(L10nKey.chatMathCopyLatex),
+                  copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
                   onCopy: () => onCopyLatex(latex),
                 ),
               ],
-              spacing: 8,
-              max: true,
             ),
-          ),
+            const FolioDivider(),
+            FocusableHorizontalScroller(
+              fadeColor: sheetBg,
+              padding: const EdgeInsetsDirectional.fromSTEB(18, 16, 18, 16),
+              child: rendered,
+            ),
+          ],
         );
       },
     );

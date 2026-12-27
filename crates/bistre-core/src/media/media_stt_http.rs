@@ -9,7 +9,7 @@ use bistre_protocol::{
     UsageMetrics,
 };
 use http::header::{CONTENT_TYPE, HeaderMap, HeaderValue};
-use serde_json::Value;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use super::media_gen_http::{MediaHttpConfig, build_media_request, fail, key_attempt_slots};
 use crate::credentials::{KeyRing, is_key_failover_status};
@@ -42,7 +42,88 @@ struct SttPayload<'a> {
     body: &'a [u8],
 }
 
-async fn read_stt_json_response(resp: crate::http_clients::HttpResponse) -> BistreResult<Value> {
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum SttSeconds {
+    Int(u64),
+    Float(f64),
+}
+
+#[derive(Deserialize)]
+struct OpenAiSttUsage {
+    seconds: Option<SttSeconds>,
+    input_tokens: Option<u64>,
+    output_tokens: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct OpenAiSttResponse {
+    text: Option<String>,
+    duration: Option<SttSeconds>,
+    usage: Option<OpenAiSttUsage>,
+}
+
+#[derive(Serialize)]
+struct GeminiSttInlineData<'a> {
+    mime_type: &'a str,
+    data: &'a str,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum GeminiSttPart<'a> {
+    InlineData {
+        inline_data: GeminiSttInlineData<'a>,
+    },
+    Text {
+        text: &'static str,
+    },
+}
+
+#[derive(Serialize)]
+struct GeminiSttContent<'a> {
+    role: &'static str,
+    parts: [GeminiSttPart<'a>; 2],
+}
+
+#[derive(Serialize)]
+struct GeminiSttRequest<'a> {
+    contents: [GeminiSttContent<'a>; 1],
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GeminiSttResponse {
+    candidates: Option<Vec<GeminiSttCandidate>>,
+    usage_metadata: Option<GeminiSttUsageMetadata>,
+}
+
+#[derive(Deserialize)]
+struct GeminiSttCandidate {
+    content: Option<GeminiSttCandidateContent>,
+}
+
+#[derive(Deserialize)]
+struct GeminiSttCandidateContent {
+    parts: Option<Vec<GeminiSttResponsePart>>,
+}
+
+#[derive(Deserialize)]
+struct GeminiSttResponsePart {
+    thought: Option<bool>,
+    text: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GeminiSttUsageMetadata {
+    prompt_token_count: Option<u64>,
+    candidates_token_count: Option<u64>,
+}
+
+async fn read_stt_json_response<Resp: DeserializeOwned>(
+    resp: crate::http_clients::HttpResponse,
+) -> BistreResult<Resp> {
     let raw = tokio::time::timeout(
         STT_BODY_READ_TIMEOUT,
         crate::http_clients::read_body_capped(
@@ -60,12 +141,12 @@ async fn read_stt_json_response(resp: crate::http_clients::HttpResponse) -> Bist
         .map_err(|_| fail(DiagnosticKey::ProviderRequestFailed, "stt_reply_unreadable"))
 }
 
-async fn send_stt_with_rotation_and_retry(
+async fn send_stt_with_rotation_and_retry<Resp: DeserializeOwned>(
     client: &crate::http_clients::HttpClient,
     keys: &KeyRing,
     cfg: &MediaHttpConfig,
     payload: SttPayload<'_>,
-) -> BistreResult<Value> {
+) -> BistreResult<Resp> {
     let slots = key_attempt_slots(keys, payload.base_url)?;
     let mut last_err = fail(DiagnosticKey::ProviderRequestFailed, "stt_failed");
     for retry in 0..=MAX_STT_TRANSIENT_RETRIES {
@@ -115,28 +196,50 @@ async fn send_stt_with_rotation_and_retry(
     Err(last_err)
 }
 
-fn parse_positive_secs(val: Option<&Value>) -> Option<u64> {
-    let v = val?;
-    if let Some(n) = v.as_u64() {
-        return (n > 0).then_some(n);
-    }
-    let f = v.as_f64().filter(|d| d.is_finite() && *d > 0.0)?;
-    let rounded = format!("{:.0}", f.ceil());
-    match rounded.parse::<u64>() {
-        Ok(n) if n > 0 => Some(n),
-        _ => None,
+fn parse_positive_secs(val: Option<&SttSeconds>) -> Option<u64> {
+    match val? {
+        SttSeconds::Int(n) => (*n > 0).then_some(*n),
+        SttSeconds::Float(f) if f.is_finite() && *f > 0.0 => {
+            let rounded = format!("{:.0}", f.ceil());
+            match rounded.parse::<u64>() {
+                Ok(n) if n > 0 => Some(n),
+                _ => None,
+            }
+        }
+        SttSeconds::Float(_) => None,
     }
 }
 
-fn parse_openai_stt_usage(val: &Value) -> (Option<u64>, UsageMetrics) {
+fn parse_openai_stt_usage(resp: &OpenAiSttResponse) -> (Option<u64>, UsageMetrics) {
     let mut usage = UsageMetrics::default();
-    let Some(u) = val.get("usage") else {
-        return (parse_positive_secs(val.get("duration")), usage);
+    let Some(u) = resp.usage.as_ref() else {
+        return (parse_positive_secs(resp.duration.as_ref()), usage);
     };
-    let secs = parse_positive_secs(u.get("seconds"));
-    usage.input_tokens = u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
-    usage.output_tokens = u.get("output_tokens").and_then(Value::as_u64).unwrap_or(0);
+    let secs = parse_positive_secs(u.seconds.as_ref());
+    usage.input_tokens = u.input_tokens.unwrap_or(0);
+    usage.output_tokens = u.output_tokens.unwrap_or(0);
     (secs, usage)
+}
+
+fn extract_gemini_stt_text(resp: &GeminiSttResponse) -> Option<String> {
+    let parts = resp
+        .candidates
+        .as_deref()?
+        .first()?
+        .content
+        .as_ref()?
+        .parts
+        .as_deref()?;
+    let mut combined = String::new();
+    for part in parts {
+        if part.thought == Some(true) {
+            continue;
+        }
+        if let Some(t) = part.text.as_deref() {
+            combined.push_str(t);
+        }
+    }
+    (!combined.is_empty()).then_some(combined)
 }
 
 /// Transcribes audio via an `OpenAI`-compatible `/audio/transcriptions` endpoint using the
@@ -189,7 +292,7 @@ pub(super) async fn transcribe_openai_audio(
     body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
     let ct = HeaderValue::from_str(&format!("multipart/form-data; boundary={boundary}"))
         .map_err(|_| fail(DiagnosticKey::InvalidInput, "stt_content_type_invalid"))?;
-    let val = send_stt_with_rotation_and_retry(
+    let resp: OpenAiSttResponse = send_stt_with_rotation_and_retry(
         client,
         keys,
         cfg,
@@ -201,12 +304,10 @@ pub(super) async fn transcribe_openai_audio(
         },
     )
     .await?;
-    let text = val
-        .get("text")
-        .and_then(Value::as_str)
-        .ok_or_else(|| fail(DiagnosticKey::ProviderRequestFailed, "stt_empty_text"))?
-        .to_owned();
-    let (reported_seconds, usage) = parse_openai_stt_usage(&val);
+    let (reported_seconds, usage) = parse_openai_stt_usage(&resp);
+    let text = resp
+        .text
+        .ok_or_else(|| fail(DiagnosticKey::ProviderRequestFailed, "stt_empty_text"))?;
     Ok(TranscriptionResult {
         text,
         reported_seconds,
@@ -237,19 +338,26 @@ pub(super) async fn transcribe_gemini_audio(
     let base = ProviderDialect::GoogleGemini.api_root(&resolved);
     let url = format!("{base}/v1beta/models/{clean_model}:generateContent");
     let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
-    let payload = serde_json::json!({
-        "contents": [{
-            "role": "user",
-            "parts": [
-                { "inline_data": { "mime_type": att.mime_type, "data": b64 } },
-                { "text": "Transcribe the spoken audio verbatim. Output only the transcript." }
-            ]
-        }]
-    });
+    let payload = GeminiSttRequest {
+        contents: [GeminiSttContent {
+            role: "user",
+            parts: [
+                GeminiSttPart::InlineData {
+                    inline_data: GeminiSttInlineData {
+                        mime_type: &att.mime_type,
+                        data: &b64,
+                    },
+                },
+                GeminiSttPart::Text {
+                    text: "Transcribe the spoken audio verbatim. Output only the transcript.",
+                },
+            ],
+        }],
+    };
     let body = serde_json::to_vec(&payload)
         .map_err(|_| fail(DiagnosticKey::InternalError, "stt_encode"))?;
     let ct = HeaderValue::from_static("application/json");
-    let val = send_stt_with_rotation_and_retry(
+    let resp: GeminiSttResponse = send_stt_with_rotation_and_retry(
         client,
         keys,
         cfg,
@@ -261,18 +369,12 @@ pub(super) async fn transcribe_gemini_audio(
         },
     )
     .await?;
-    let text = crate::wire_parse::delta_of_frame(ProviderDialect::GoogleGemini, &val)
+    let text = extract_gemini_stt_text(&resp)
         .ok_or_else(|| fail(DiagnosticKey::ProviderRequestFailed, "stt_empty_text"))?;
     let mut usage = UsageMetrics::default();
-    if let Some(meta) = val.get("usageMetadata") {
-        usage.input_tokens = meta
-            .get("promptTokenCount")
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
-        usage.output_tokens = meta
-            .get("candidatesTokenCount")
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
+    if let Some(meta) = resp.usage_metadata {
+        usage.input_tokens = meta.prompt_token_count.unwrap_or(0);
+        usage.output_tokens = meta.candidates_token_count.unwrap_or(0);
     }
     Ok(TranscriptionResult {
         text,
