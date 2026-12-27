@@ -212,8 +212,8 @@ class _AudioPlaybackCardState extends State<AudioPlaybackCard>
   Color _railAccent(BistreThemeData theme) {
     if (copiedFeedback) return theme.statusOk;
     return switch (_state) {
-      AudioPlaybackState.playing => theme.accentWax,
-      AudioPlaybackState.transcribing => theme.accentBrass,
+      AudioPlaybackState.playing || AudioPlaybackState.transcribing =>
+        theme.reducedEffects ? theme.borderControl : theme.accentBrass,
       AudioPlaybackState.error => theme.statusErr,
       AudioPlaybackState.idle || AudioPlaybackState.paused => theme.inkMuted,
     };
@@ -231,13 +231,14 @@ class _AudioPlaybackCardState extends State<AudioPlaybackCard>
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
+    final reduce = BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    );
     final rawAccent = _railAccent(theme);
     final surfaceFill = theme.reducedEffects
-        ? theme.bgElevated
-        : BistreHsv.blendOver(
-            rawAccent.withValues(alpha: theme.isDark ? 0.08 : 0.04),
-            theme.bgElevated,
-          );
+        ? theme.bgSurface
+        : theme.recessedSurfaceOn(theme.bgCanvas, lightDepth: 0.04);
     final borderColor = theme.reducedEffects
         ? theme.borderControl
         : _state == AudioPlaybackState.error
@@ -246,6 +247,57 @@ class _AudioPlaybackCardState extends State<AudioPlaybackCard>
     final accentInk = _inkOn(theme, rawAccent, surfaceFill);
     final mutedInk = _inkOn(theme, theme.inkMuted, surfaceFill);
     final hasTranscript = widget.transcript.trim().isNotEmpty;
+    final cardDecoration = BoxDecoration(
+      color: surfaceFill,
+      borderRadius: BistreRadius.surface,
+      border: Border.all(color: borderColor),
+    );
+    final cardBody = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        BistreLiveStatus.announcer(announcement: _announcement),
+        Padding(
+          padding: BistreSpacing.steb(16, 10, 12, 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: [
+              _buildHeaderRow(theme, l10n, surfaceFill, accentInk, mutedInk),
+              _buildTransportRow(theme, l10n, surfaceFill, accentInk, mutedInk),
+            ],
+          ),
+        ),
+        if (hasTranscript) ...[
+          const FolioDivider(),
+          _buildTranscriptSection(theme, l10n, surfaceFill, mutedInk),
+        ],
+      ],
+    );
+    final cardSurface = reduce
+        ? DecoratedBox(
+            key: const Key('audio_playback_card'),
+            decoration: cardDecoration,
+            child: cardBody,
+          )
+        : EaseDecoration(
+            key: const Key('audio_playback_card'),
+            decoration: cardDecoration,
+            child: cardBody,
+          );
+    final railDecoration = BoxDecoration(color: accentInk);
+    final railWidget = reduce
+        ? DecoratedBox(
+            key: const Key('audio_playback_rail'),
+            decoration: railDecoration,
+            child: const SizedBox.expand(),
+          )
+        : EaseDecoration(
+            key: const Key('audio_playback_rail'),
+            decoration: railDecoration,
+            child: const SizedBox.expand(),
+          );
 
     return Focus(
       canRequestFocus: false,
@@ -263,68 +315,20 @@ class _AudioPlaybackCardState extends State<AudioPlaybackCard>
         }
         return KeyEventResult.ignored;
       },
-      child: Stack(
-        children: [
-          EaseDecoration(
-            key: const Key('audio_playback_card'),
-            decoration: BoxDecoration(
-              color: surfaceFill,
-              borderRadius: BistreRadius.surface,
-              border: Border.all(color: borderColor),
+      child: ClipRRect(
+        borderRadius: BistreRadius.surface,
+        child: Stack(
+          children: [
+            cardSurface,
+            PositionedDirectional(
+              start: 0,
+              top: 0,
+              bottom: 0,
+              width: 2.0,
+              child: IgnorePointer(child: railWidget),
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                BistreLiveStatus.announcer(announcement: _announcement),
-                Padding(
-                  padding: BistreSpacing.steb(16, 10, 12, 10),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: 8,
-                    children: [
-                      _buildHeaderRow(
-                        theme,
-                        l10n,
-                        surfaceFill,
-                        accentInk,
-                        mutedInk,
-                      ),
-                      _buildTransportRow(
-                        theme,
-                        l10n,
-                        surfaceFill,
-                        accentInk,
-                        mutedInk,
-                      ),
-                    ],
-                  ),
-                ),
-                if (hasTranscript) ...[
-                  const FolioDivider(),
-                  _buildTranscriptSection(theme, l10n, surfaceFill, mutedInk),
-                ],
-              ],
-            ),
-          ),
-          PositionedDirectional(
-            start: 6,
-            top: 10,
-            bottom: 10,
-            width: 2.5,
-            child: IgnorePointer(
-              child: EaseDecoration(
-                key: const Key('audio_playback_rail'),
-                decoration: BoxDecoration(
-                  color: accentInk,
-                  borderRadius: const BorderRadius.all(Radius.circular(2)),
-                ),
-                child: const SizedBox.expand(),
-              ),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -347,11 +351,14 @@ class _AudioPlaybackCardState extends State<AudioPlaybackCard>
     return bistreRow([
       BistreUiIcon.audioLines.glyph(14, accentInk),
       Expanded(
-        child: InkText.caption(
-          middleEllipsis(widget.title, max: 36),
-          color: theme.inkPrimary,
-          fontWeight: FontWeight.w500,
-          singleLine: true,
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: InkText.caption(
+            middleEllipsis(widget.title, max: 36),
+            color: theme.inkPrimary,
+            fontWeight: FontWeight.w500,
+            singleLine: true,
+          ),
         ),
       ),
       if (metaParts.isNotEmpty)
@@ -368,14 +375,16 @@ class _AudioPlaybackCardState extends State<AudioPlaybackCard>
           ),
         ),
       if (widget.onOpenViewer != null)
-        BistreIconButton(
-          key: const Key('audio_open_viewer_button'),
-          icon: BistreUiIcon.eye,
-          size: 13,
-          dimension: 28,
-          color: mutedInk,
-          semanticsLabel: widget.title,
-          onPressed: widget.onOpenViewer,
+        AdaptiveTapTarget(
+          child: BistreIconButton(
+            key: const Key('audio_open_viewer_button'),
+            icon: BistreUiIcon.eye,
+            size: 13,
+            dimension: 28,
+            color: mutedInk,
+            semanticsLabel: widget.title,
+            onPressed: widget.onOpenViewer,
+          ),
         ),
     ], spacing: 8);
   }
@@ -402,25 +411,26 @@ class _AudioPlaybackCardState extends State<AudioPlaybackCard>
         tabularFigures: true,
       ),
     );
-    final speedSelector = BistreDropdown<double>(
-      key: const Key('audio_speed_dropdown'),
-      options: <BistreDropdownOption<double>>[
-        for (final s in kAudioPlaybackSpeeds)
-          BistreDropdownOption<double>(
-            value: s,
-            label: formatPlaybackSpeed(s),
-            searchTerms: <String>[s.toString(), formatPlaybackSpeed(s)],
-          ),
-      ],
-      selected: _speed,
-      onSelected: (s) => _handleSpeedSelected(s, l10n),
-      semanticsLabel: l10n.t(L10nKey.audioSpeedLabel),
-      minMenuWidth: 96,
-      quiet: true,
-      reduceMotionOverride: widget.reduceMotionOverride,
+    final speedSelector = AdaptiveTapTarget(
+      child: BistreDropdown<double>(
+        key: const Key('audio_speed_dropdown'),
+        options: <BistreDropdownOption<double>>[
+          for (final s in kAudioPlaybackSpeeds)
+            BistreDropdownOption<double>(
+              value: s,
+              label: formatPlaybackSpeed(s),
+              searchTerms: <String>[s.toString(), formatPlaybackSpeed(s)],
+            ),
+        ],
+        selected: _speed,
+        onSelected: (s) => _handleSpeedSelected(s, l10n),
+        semanticsLabel: l10n.t(L10nKey.audioSpeedLabel),
+        minMenuWidth: 96,
+        quiet: true,
+        reduceMotionOverride: widget.reduceMotionOverride,
+      ),
     );
-    final playButton = TapTargetExpander(
-      minSize: minTapTarget,
+    final playButton = AdaptiveTapTarget(
       child: BistreInteractive(
         key: const Key('audio_play_pause_button'),
         semanticsLabel: l10n.t(
@@ -431,8 +441,8 @@ class _AudioPlaybackCardState extends State<AudioPlaybackCard>
             : () => _togglePlayPause(l10n),
         builder: (_, hovered, _) {
           final wellFill = hovered
-              ? BistreHsv.blendOver(theme.hoverTint, theme.bgSurface)
-              : theme.bgSurface;
+              ? BistreHsv.blendOver(theme.hoverTint, theme.bgElevated)
+              : theme.bgElevated;
           final glyphColor = _inkOn(theme, accentInk, wellFill);
           return DecoratedBox(
             decoration: BoxDecoration(
@@ -535,29 +545,31 @@ class _AudioPlaybackCardState extends State<AudioPlaybackCard>
           Row(
             children: [
               Expanded(
-                child: BistreInteractive(
-                  key: const Key('audio_transcript_toggle'),
-                  semanticsLabel: l10n.t(L10nKey.audioTranscriptToggle),
-                  onTap: () =>
-                      setState(() => _transcriptOpen = !_transcriptOpen),
-                  builder: (_, hovered, _) => Padding(
-                    padding: BistreSpacing.xy(0, 4),
-                    child: bistreRow([
-                      (_transcriptOpen
-                              ? BistreUiIcon.chevronUp
-                              : BistreUiIcon.chevronDown)
-                          .glyph(13, hovered ? theme.inkPrimary : mutedInk),
-                      Flexible(
-                        child: InkText.caption(
-                          l10n.t(L10nKey.audioTranscriptToggle),
-                          color: hovered
-                              ? theme.inkPrimary
-                              : theme.inkSecondary,
-                          fontWeight: FontWeight.w500,
-                          singleLine: true,
+                child: AdaptiveTapTarget(
+                  child: BistreInteractive(
+                    key: const Key('audio_transcript_toggle'),
+                    semanticsLabel: l10n.t(L10nKey.audioTranscriptToggle),
+                    onTap: () =>
+                        setState(() => _transcriptOpen = !_transcriptOpen),
+                    builder: (_, hovered, _) => Padding(
+                      padding: BistreSpacing.xy(0, 4),
+                      child: bistreRow([
+                        (_transcriptOpen
+                                ? BistreUiIcon.chevronUp
+                                : BistreUiIcon.chevronDown)
+                            .glyph(13, hovered ? theme.inkPrimary : mutedInk),
+                        Flexible(
+                          child: InkText.caption(
+                            l10n.t(L10nKey.audioTranscriptToggle),
+                            color: hovered
+                                ? theme.inkPrimary
+                                : theme.inkSecondary,
+                            fontWeight: FontWeight.w500,
+                            singleLine: true,
+                          ),
                         ),
-                      ),
-                    ], spacing: 6),
+                      ], spacing: 6),
+                    ),
                   ),
                 ),
               ),
@@ -571,18 +583,20 @@ class _AudioPlaybackCardState extends State<AudioPlaybackCard>
                 ),
                 const SizedBox(width: 4),
               ],
-              BistreIconButton(
-                key: const Key('audio_transcript_copy_button'),
-                icon: copiedFeedback ? BistreUiIcon.check : BistreUiIcon.copy,
-                size: 13,
-                dimension: 30,
-                color: copiedFeedback ? copiedInk : mutedInk,
-                semanticsLabel: l10n.t(
-                  copiedFeedback
-                      ? L10nKey.audioTranscriptCopied
-                      : L10nKey.audioTranscriptCopy,
+              AdaptiveTapTarget(
+                child: BistreIconButton(
+                  key: const Key('audio_transcript_copy_button'),
+                  icon: copiedFeedback ? BistreUiIcon.check : BistreUiIcon.copy,
+                  size: 13,
+                  dimension: 30,
+                  color: copiedFeedback ? copiedInk : mutedInk,
+                  semanticsLabel: l10n.t(
+                    copiedFeedback
+                        ? L10nKey.audioTranscriptCopied
+                        : L10nKey.audioTranscriptCopy,
+                  ),
+                  onPressed: () => _copyTranscript(l10n),
                 ),
-                onPressed: () => _copyTranscript(l10n),
               ),
             ],
           ),

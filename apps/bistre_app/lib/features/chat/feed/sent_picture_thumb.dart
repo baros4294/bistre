@@ -11,21 +11,22 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../audio/audio_playback_card.dart';
+import '../composer/composer_attachments_tray.dart' show attachmentTypeBadgeFor;
 import 'folio_message_cards.dart' show attachmentIconFor, middleEllipsis;
 
-/// Side of a sent picture's thumbnail, in logical pixels.
+/// Side of a sent picture's standalone thumbnail, in logical pixels.
 const double kSentThumbSide = 96;
 
 /// Longest side a thumbnail is decoded at, in pixels (three times its side, for 3x screens),
-/// so a large photo never decodes in full for a 96 dp tile.
+/// so a large photo never decodes in full for a tile.
 const int kSentThumbDecodePx = 288;
 
 /// Maximum inline attachments rendered directly in a message before collapsing
 /// the remainder into a tabular overflow trigger.
 const int kMaxInlineMessageAttachments = 4;
 
-/// A picture sent with a message, shown as an editorial hairline-framed plate that
-/// opens its lightbox; a file that cannot be read shows its type icon instead.
+/// A picture sent with a message, shown as an editorial 1 px hairline-framed
+/// recessed plate that opens its lightbox; an unreadable file shows its fallback glyph.
 class SentPictureThumb extends StatefulWidget {
   const SentPictureThumb({
     super.key,
@@ -33,11 +34,13 @@ class SentPictureThumb extends StatefulWidget {
     required this.name,
     required this.onOpen,
     this.reduceMotionOverride = false,
+    this.expand = false,
   });
 
   final String path, name;
   final VoidCallback onOpen;
   final bool reduceMotionOverride;
+  final bool expand;
 
   @override
   State<SentPictureThumb> createState() => _SentPictureThumbState();
@@ -78,6 +81,9 @@ class _SentPictureThumbState extends State<SentPictureThumb> {
       context,
       reduceMotionOverride: widget.reduceMotionOverride,
     );
+    final plateFill = theme.reducedEffects
+        ? theme.bgSurface
+        : theme.recessedSurfaceOn(theme.bgCanvas, lightDepth: 0.04);
     Widget loading() => BistreUiIcon.eye.glyph(20, theme.inkMuted).centered;
     Widget fallback() => BistreUiIcon.eyeOff.glyph(20, theme.inkMuted).centered;
     final Widget body = switch (_exists) {
@@ -110,46 +116,26 @@ class _SentPictureThumbState extends State<SentPictureThumb> {
         final scaledBody = reduce
             ? body
             : AnimatedScale(
-                scale: hovered && _exists == true ? 1.03 : 1.0,
+                scale: hovered && _exists == true ? 1.02 : 1.0,
                 duration: BistreMotion.micro,
                 curve: BistreMotion.easeOut,
                 child: body,
               );
+        final content = ColoredBox(
+          color: plateFill,
+          child: SizedBox.expand(child: scaledBody),
+        );
         return bistrePanel(
-          theme.bgElevated,
+          plateFill,
           radius: BistreRadius.card,
           border: border,
           child: ClipRRect(
             borderRadius: const BorderRadius.all(
               Radius.circular(BistreRadius.r10 - 1),
             ),
-            child: SizedBox.square(
-              dimension: kSentThumbSide,
-              child: ColoredBox(
-                color: theme.bgElevated,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    scaledBody,
-                    if (hovered && _exists == true)
-                      PositionedDirectional(
-                        end: 6,
-                        bottom: 6,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: theme.bgElevated.withValues(alpha: 0.88),
-                            borderRadius: BistreRadius.control,
-                          ),
-                          child: const Padding(
-                            padding: EdgeInsetsDirectional.all(4),
-                            child: BistreIcon(BistreUiIcon.eye, size: 12),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
+            child: widget.expand
+                ? content
+                : SizedBox.square(dimension: kSentThumbSide, child: content),
           ),
         );
       },
@@ -157,10 +143,11 @@ class _SentPictureThumbState extends State<SentPictureThumb> {
   }
 }
 
-/// Editorial folio file attachment tile shown inside sent messages.
-/// Pairs a direct file-type glyph, middle-ellipsized filename, and tabular size
-/// metadata on a quiet borderless tonal surface (1 px border in High Contrast).
-class SentAttachmentCard extends StatelessWidget {
+/// Editorial folio file attachment plate shown inside sent messages.
+/// Pairs an `InkTextRole.sectionEyebrow` file type + LTR-pinned tabular size,
+/// single-line LTR ellipsis filename/path truncation, quiet hover/focus Open
+/// affordance, and `>= 48 dp` mobile touch ergonomics on a 1 px recessed plate.
+class SentAttachmentCard extends StatefulWidget {
   const SentAttachmentCard({
     super.key,
     required this.name,
@@ -174,63 +161,108 @@ class SentAttachmentCard extends StatelessWidget {
   final VoidCallback onOpen;
 
   @override
+  State<SentAttachmentCard> createState() => _SentAttachmentCardState();
+}
+
+class _SentAttachmentCardState extends State<SentAttachmentCard> {
+  bool _focused = false;
+
+  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final icon = attachmentIconFor(mimeType, name);
-    final sizeText = sizeBytes > 0 ? l10n.fileSize(sizeBytes) : '';
-    final maxW = (MediaQuery.sizeOf(context).width - 64).clamp(160.0, 290.0);
-    return BistreInteractive(
-      semanticsLabel: name,
-      onTap: onOpen,
-      builder: (_, hovered, _) {
-        final fill = hovered
-            ? BistreHsv.blendOver(theme.hoverTint, theme.bgSurface)
-            : theme.bgSurface;
-        final border = theme.reducedEffects
-            ? theme.borderControl
-            : hovered
-            ? theme.borderHairline
-            : null;
-        return ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: maxW),
-          child: bistrePanel(
-            fill,
-            radius: BistreRadius.chip,
-            border: border,
-            padding: BistreSpacing.steb(10, 7, 10, 7),
-            child: bistreRow([
-              icon.glyph(14, theme.accentBrass),
-              bistreColumn(
-                [
-                  InkText.caption(
-                    middleEllipsis(name),
-                    color: theme.inkPrimary,
-                    fontWeight: FontWeight.w500,
-                    singleLine: true,
-                  ),
-                  if (sizeText.isNotEmpty)
-                    InkText.caption(
-                      sizeText,
-                      color: theme.inkMuted,
-                      singleLine: true,
-                      tabularFigures: true,
+    final icon = attachmentIconFor(widget.mimeType, widget.name);
+    final typeBadge = attachmentTypeBadgeFor(widget.mimeType, widget.name);
+    final sizeText = widget.sizeBytes > 0
+        ? l10n.fileSize(widget.sizeBytes)
+        : '';
+    final maxW = (MediaQuery.sizeOf(context).width - 48).clamp(180.0, 310.0);
+    final baseFill = theme.reducedEffects
+        ? theme.bgSurface
+        : theme.recessedSurfaceOn(theme.bgCanvas, lightDepth: 0.04);
+    final eyebrowText = sizeText.isNotEmpty
+        ? '$typeBadge \u00b7 $sizeText'
+        : typeBadge;
+
+    return AdaptiveTapTarget(
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onFocusChange: (focused) {
+          if (_focused != focused) setState(() => _focused = focused);
+        },
+        child: BistreInteractive(
+          semanticsLabel: widget.name,
+          onTap: widget.onOpen,
+          builder: (_, hovered, _) {
+            final active = hovered || _focused;
+            final fill = hovered
+                ? BistreHsv.blendOver(theme.hoverTint, baseFill)
+                : baseFill;
+            final border = theme.reducedEffects
+                ? theme.borderControl
+                : active
+                ? theme.accentBrass.withValues(
+                    alpha: theme.isDark ? 0.56 : 0.44,
+                  )
+                : theme.borderHairline;
+            final accentColor = theme.reducedEffects
+                ? theme.borderControl
+                : theme.accentBrass;
+            return ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: maxW),
+              child: bistrePanel(
+                fill,
+                radius: BistreRadius.chip,
+                border: border,
+                padding: BistreSpacing.steb(11, 8, 11, 8),
+                child: bistreRow([
+                  icon.glyph(14, accentColor),
+                  bistreColumn(
+                    [
+                      Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: InkText(
+                          eyebrowText,
+                          role: InkTextRole.sectionEyebrow,
+                          color: theme.inkMuted,
+                          singleLine: true,
+                          tabularFigures: true,
+                        ),
+                      ),
+                      Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: InkText.caption(
+                          middleEllipsis(widget.name, max: 34),
+                          color: theme.inkPrimary,
+                          fontWeight: FontWeight.w500,
+                          singleLine: true,
+                        ),
+                      ),
+                    ],
+                    spacing: 2,
+                    start: true,
+                  ).flexible,
+                  if (active)
+                    BistreUiIcon.eye.glyph(
+                      12,
+                      theme.reducedEffects
+                          ? theme.inkPrimary
+                          : theme.inkSecondary,
                     ),
-                ],
-                spacing: 1,
-                start: true,
-              ).flexible,
-              if (hovered) BistreUiIcon.eye.glyph(12, theme.inkMuted),
-            ], spacing: 8),
-          ),
-        );
-      },
+                ], spacing: 9),
+              ),
+            );
+          },
+        ),
+      ),
     );
   }
 }
 
-/// Editorial multi-attachment strip for sent messages. Separates image plates
-/// from document cards for clean visual rhythm and caps inline items with a
+/// Editorial multi-attachment strip for sent messages. Composes 1, 2, 3, and 4+
+/// image plates with disciplined aspect-ratio rhythm on recessed hairline frames,
+/// separates audio players and document plates, and caps inline items with a
 /// tabular `+N more` trigger that opens the full multi-attachment lightbox.
 class SentAttachmentStrip extends StatelessWidget {
   const SentAttachmentStrip({
@@ -254,6 +286,125 @@ class SentAttachmentStrip extends StatelessWidget {
   bool _isAudio(EngineNodeAttachment a) =>
       a.mimeType.toLowerCase().startsWith('audio/');
 
+  Widget _photoPlate(EngineNodeAttachment a, {bool expand = true}) =>
+      SentPictureThumb(
+        path: attachmentPath!(a),
+        name: a.name,
+        reduceMotionOverride: reduceMotionOverride,
+        expand: expand,
+        onOpen: () => onOpenAttachment(a),
+      );
+
+  Widget _buildPhotoGallery(
+    BuildContext context,
+    List<EngineNodeAttachment> photos,
+  ) {
+    final compact = MediaQuery.sizeOf(context).width < 420;
+    const gap = BistreSpacing.s8;
+    if (photos.length == 1) {
+      return ConstrainedBox(
+        key: const Key('sent_photo_gallery_1'),
+        constraints: const BoxConstraints(maxWidth: 360),
+        child: AspectRatio(aspectRatio: 16 / 10, child: _photoPlate(photos[0])),
+      );
+    }
+    if (photos.length == 2) {
+      return ConstrainedBox(
+        key: const Key('sent_photo_gallery_2'),
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Row(
+          children: [
+            Expanded(
+              child: AspectRatio(
+                aspectRatio: 4 / 3,
+                child: _photoPlate(photos[0]),
+              ),
+            ),
+            const SizedBox(width: gap),
+            Expanded(
+              child: AspectRatio(
+                aspectRatio: 4 / 3,
+                child: _photoPlate(photos[1]),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    if (photos.length == 3) {
+      final h = compact ? 168.0 : 212.0;
+      return ConstrainedBox(
+        key: const Key('sent_photo_gallery_3'),
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: SizedBox(
+          height: h,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(flex: 3, child: _photoPlate(photos[0])),
+              const SizedBox(width: gap),
+              Expanded(
+                flex: 2,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: _photoPlate(photos[1])),
+                    const SizedBox(height: gap),
+                    Expanded(child: _photoPlate(photos[2])),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return ConstrainedBox(
+      key: const Key('sent_photo_gallery_grid'),
+      constraints: const BoxConstraints(maxWidth: 420),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: AspectRatio(
+                  aspectRatio: 4 / 3,
+                  child: _photoPlate(photos[0]),
+                ),
+              ),
+              const SizedBox(width: gap),
+              Expanded(
+                child: AspectRatio(
+                  aspectRatio: 4 / 3,
+                  child: _photoPlate(photos[1]),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: gap),
+          Row(
+            children: [
+              Expanded(
+                child: AspectRatio(
+                  aspectRatio: 4 / 3,
+                  child: _photoPlate(photos[2]),
+                ),
+              ),
+              const SizedBox(width: gap),
+              Expanded(
+                child: AspectRatio(
+                  aspectRatio: 4 / 3,
+                  child: _photoPlate(photos[3]),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final visible = attachments.take(kMaxInlineMessageAttachments).toList();
@@ -272,23 +423,13 @@ class SentAttachmentStrip extends StatelessWidget {
     ];
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
+    final overflowBase = theme.reducedEffects
+        ? theme.bgSurface
+        : theme.recessedSurfaceOn(theme.bgCanvas, lightDepth: 0.04);
 
     return bistreColumn(
       [
-        if (photos.isNotEmpty)
-          bistreWrap(
-            [
-              for (final a in photos)
-                SentPictureThumb(
-                  path: attachmentPath!(a),
-                  name: a.name,
-                  reduceMotionOverride: reduceMotionOverride,
-                  onOpen: () => onOpenAttachment(a),
-                ),
-            ],
-            spacing: BistreSpacing.s8,
-            runSpacing: BistreSpacing.s8,
-          ),
+        if (photos.isNotEmpty) _buildPhotoGallery(context, photos),
         if (audios.isNotEmpty)
           for (final a in audios)
             ConstrainedBox(
@@ -311,31 +452,36 @@ class SentAttachmentStrip extends StatelessWidget {
                   onOpen: () => onOpenAttachment(a),
                 ),
               if (overflow > 0)
-                BistreInteractive(
-                  key: const Key('sent_attachments_overflow'),
-                  semanticsLabel: l10n.t(L10nKey.viewerMoreAttachments, {
-                    'count': overflow,
-                  }),
-                  onTap: () => onOpenAttachment(
-                    attachments[kMaxInlineMessageAttachments],
-                  ),
-                  builder: (_, hovered, _) => bistrePanel(
-                    hovered
-                        ? BistreHsv.blendOver(theme.hoverTint, theme.bgSurface)
-                        : theme.bgSurface,
-                    radius: BistreRadius.chip,
-                    border: theme.reducedEffects
-                        ? theme.borderControl
-                        : theme.borderHairline,
-                    padding: BistreSpacing.steb(10, 7, 10, 7),
-                    child: InkText.caption(
-                      l10n.t(L10nKey.viewerMoreAttachments, {
-                        'count': overflow,
-                      }),
-                      color: theme.inkSecondary,
-                      fontWeight: FontWeight.w500,
-                      singleLine: true,
-                      tabularFigures: true,
+                AdaptiveTapTarget(
+                  child: BistreInteractive(
+                    key: const Key('sent_attachments_overflow'),
+                    semanticsLabel: l10n.t(L10nKey.viewerMoreAttachments, {
+                      'count': overflow,
+                    }),
+                    onTap: () => onOpenAttachment(
+                      attachments[kMaxInlineMessageAttachments],
+                    ),
+                    builder: (_, hovered, _) => bistrePanel(
+                      hovered
+                          ? BistreHsv.blendOver(theme.hoverTint, overflowBase)
+                          : overflowBase,
+                      radius: BistreRadius.chip,
+                      border: theme.reducedEffects
+                          ? theme.borderControl
+                          : theme.borderHairline,
+                      padding: BistreSpacing.steb(11, 8, 11, 8),
+                      child: Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: InkText.caption(
+                          l10n.t(L10nKey.viewerMoreAttachments, {
+                            'count': overflow,
+                          }),
+                          color: theme.inkSecondary,
+                          fontWeight: FontWeight.w500,
+                          singleLine: true,
+                          tabularFigures: true,
+                        ),
+                      ),
                     ),
                   ),
                 ),
