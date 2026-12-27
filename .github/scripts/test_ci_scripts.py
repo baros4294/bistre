@@ -1634,8 +1634,10 @@ class AutomergeWorkflowTests(unittest.TestCase):
         self.assertNotIn("\u2014", train_text)
         self.assertIn("permissions: {}", train_text)
         self.assertIn("schedule:", train_text)
+        self.assertIn('cron: "0 6 * * 1"', train_text)
         self.assertIn("workflow_dispatch:", train_text)
-        self.assertIn("workflow_run:", train_text)
+        self.assertNotIn("workflow_run", train_text)
+        self.assertNotIn("WORKFLOW_RUN_SHA", train_text)
         self.assertIn('RELEASE_BRANCH="chore/release-train"', train_text)
         self.assertIn("bistre-tool release-prepare", train_text)
         self.assertIn(
@@ -1661,7 +1663,6 @@ class AutomergeWorkflowTests(unittest.TestCase):
 
         cases = (
             ("schedule", 1798412399, "held=true", True),
-            ("workflow_run", 1798412399, "held=true", True),
             ("workflow_dispatch", 1798412399, "held=false", False),
             ("schedule", 1798412400, "held=false", False),
         )
