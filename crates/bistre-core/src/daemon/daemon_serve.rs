@@ -205,13 +205,27 @@ fn spawn_unary_future<'a>(
 ) -> InflightRpc<'a> {
     // Passive liveness probes (`health`) must not reset the active-scoped idle timer; real app
     // unary RPCs touch activity and wake all waiters.
-    if request.method != "health" {
+    if request.method != "health" && request.method != "bin:health" {
         apps.touch_activity();
     }
     let request_id = request.request_id;
     let mut request = request;
     Box::pin(async move {
-        if let Some(res) = crate::engine::bin_rpc::try_dispatch_binary_rpc(
+        if let Some(bin_method) = request.method.strip_prefix("bin:") {
+            let response = match crate::engine::bin_rpc::try_dispatch_binary_rpc(
+                engine,
+                bin_method,
+                request.params.get(),
+            )
+            .await
+            {
+                Some(Ok(payload)) => DaemonRpcResponse::ok_binary(request_id, payload),
+                Some(Err(err)) => error_response(request_id, err),
+                None => error_response(request_id, err_invalid("rpc_bin_method")),
+            };
+            return (request_id, response);
+        }
+        if let Some(res) = crate::engine::bin_rpc::try_dispatch_core_binary_rpc(
             engine,
             &request.method,
             request.params.get(),
