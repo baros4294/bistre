@@ -107,11 +107,11 @@ class BistreAccentOption {
 
   static final List<BistreAccentOption> presets =
       List<BistreAccentOption>.unmodifiable(<BistreAccentOption>[
-        BistreAccentOption._p('wax', 'FF8B281A,FF6F3F0D,FFE87F6D,FFECB86E'),
-        BistreAccentOption._p('brass', 'FF6F3F0D,FF683B0B,FFE5965A,FFECB86E'),
-        BistreAccentOption._p('pine', 'FF1C4E35,FF1F5339,FF75CC98,FF8FD9AD'),
-        BistreAccentOption._p('cobalt', 'FF1F4275,FF21467B,FF7FB0EE,FF9AC3F5'),
-        BistreAccentOption._p('plum', 'FF632D57,FF68305B,FFDA93CA,FFE7ACDA'),
+        BistreAccentOption._p('wax', 'FF8E291A,FF75480E,FFE87F6D,FFECB86E'),
+        BistreAccentOption._p('brass', 'FF75480E,FF693E0A,FFE5965A,FFECB86E'),
+        BistreAccentOption._p('pine', 'FF1A5236,FF1D573A,FF75CC98,FF8FD9AD'),
+        BistreAccentOption._p('cobalt', 'FF1E437A,FF224882,FF7FB0EE,FF9AC3F5'),
+        BistreAccentOption._p('plum', 'FF672B5A,FF6D2F5F,FFDA93CA,FFE7ACDA'),
       ]);
 
   static BistreAccentOption byId(String id) =>
@@ -437,25 +437,25 @@ class BistreThemeData {
 
   static const BistreThemeData warmSepia = BistreThemeData(
     isDark: false,
-    bgCanvas: Color(0xFFFAF8F4),
-    bgSurface: Color(0xFFF1EDE6),
+    bgCanvas: Color(0xFFFAF8F5),
+    bgSurface: Color(0xFFEFEDE8),
     bgElevated: Color(0xFFFFFFFF),
-    inkPrimary: Color(0xFF1C1917),
-    inkSecondary: Color(0xFF4D453E),
-    inkMuted: Color(0xFF63594F),
-    accentWax: Color(0xFF842D14),
+    inkPrimary: Color(0xFF1A1816),
+    inkSecondary: Color(0xFF4A4640),
+    inkMuted: Color(0xFF5C5750),
+    accentWax: Color(0xFF8E291A),
     onAccentWax: Color(0xFFFFFFFF),
-    accentBrass: Color(0xFF78450B),
-    statusOk: Color(0xFF1E5938),
-    statusWarn: Color(0xFF784608),
-    statusErr: Color(0xFF9B2216),
-    borderHairline: Color(0x241C1917),
-    borderControl: Color(0xFF766D63),
-    selectionFill: Color(0x38C98A36),
-    hoverTint: Color(0x121C1917),
-    scrim: Color(0x4D1C1917),
-    windowBorder: Color(0xFFDDD6CC),
-    codeBg: Color(0xFFEAE5DC),
+    accentBrass: Color(0xFF75480E),
+    statusOk: Color(0xFF1E5D3A),
+    statusWarn: Color(0xFF804809),
+    statusErr: Color(0xFF9C2018),
+    borderHairline: Color(0x241A1816),
+    borderControl: Color(0xFF6E6962),
+    selectionFill: Color(0x38D4963B),
+    hoverTint: Color(0x121A1816),
+    scrim: Color(0x4D1A1816),
+    windowBorder: Color(0xFFD5D1C9),
+    codeBg: Color(0xFFEAE7E2),
   );
 
   static const BistreThemeData warmDark = BistreThemeData(
@@ -644,7 +644,7 @@ class BistreSyntaxPalette {
 
   static final BistreSyntaxPalette sepiaWarm = BistreSyntaxPalette._p(
     'sepia_warm',
-    'FFF6F1E6,FF2B241D,FF615648,FF246444,FF9C3020,FF784A14,FF3D4E7A',
+    'FFF3F0EA,FF1C1A17,FF5C5750,FF1B613C,FF9A271C,FF7C470C,FF2A4A85',
   );
   static final BistreSyntaxPalette githubLight = BistreSyntaxPalette._p(
     'github_light',

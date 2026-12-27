@@ -121,13 +121,13 @@ DiffLinePalette resolveDiffLinePalette(
       final bg = theme.reducedEffects
           ? baseSurface
           : BistreHsv.blendOver(
-              theme.statusOk.withValues(alpha: theme.isDark ? 0.15 : 0.09),
+              theme.statusOk.withValues(alpha: theme.isDark ? 0.15 : 0.10),
               baseSurface,
             );
       final gutterBg = theme.reducedEffects
           ? theme.bgSurface
           : BistreHsv.blendOver(
-              theme.statusOk.withValues(alpha: theme.isDark ? 0.22 : 0.14),
+              theme.statusOk.withValues(alpha: theme.isDark ? 0.22 : 0.16),
               baseSurface,
             );
       return DiffLinePalette(
@@ -144,13 +144,13 @@ DiffLinePalette resolveDiffLinePalette(
       final bg = theme.reducedEffects
           ? baseSurface
           : BistreHsv.blendOver(
-              theme.statusErr.withValues(alpha: theme.isDark ? 0.15 : 0.09),
+              theme.statusErr.withValues(alpha: theme.isDark ? 0.15 : 0.10),
               baseSurface,
             );
       final gutterBg = theme.reducedEffects
           ? theme.bgSurface
           : BistreHsv.blendOver(
-              theme.statusErr.withValues(alpha: theme.isDark ? 0.22 : 0.14),
+              theme.statusErr.withValues(alpha: theme.isDark ? 0.22 : 0.16),
               baseSurface,
             );
       return DiffLinePalette(
