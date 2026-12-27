@@ -355,9 +355,10 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
     ], spacing: 4);
   }
 
-  Widget _pill(BistreThemeData theme, String text) => Container(
-    padding: BistreSpacing.xy(6, 1),
-    decoration: bistreBox(color: theme.bgSurface, radius: BistreRadius.full),
-    child: InkText.caption(text, color: theme.inkMuted),
+  Widget _pill(BistreThemeData theme, String text) => InkText.caption(
+    text,
+    color: theme.inkMuted,
+    tabularFigures: true,
+    singleLine: true,
   );
 }

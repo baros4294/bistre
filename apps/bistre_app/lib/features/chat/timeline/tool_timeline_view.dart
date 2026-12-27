@@ -254,29 +254,24 @@ List<SplitDiffRow> memoizedSplitDiffRows(String callId, String diffText) =>
   return (added: frame.added, removed: frame.removed);
 }
 
-/// Compact `+N -M` line-count pill shared by diff headers.
+/// Compact borderless `+N -M` line-count typography shared by diff headers.
 Widget buildDiffLineCountsBadge(
   BistreThemeData theme,
   BistreLocalizationController l10n,
   ({int added, int removed}) counts,
-) => bistrePanel(
-  theme.bgElevated,
-  radius: BistreRadius.full,
-  border: theme.reducedEffects ? theme.borderControl : theme.borderHairline,
-  padding: BistreSpacing.xy(7, 1.5),
-  child: bistreRow([
-    for (final (n, k, col) in [
-      (counts.added, L10nKey.toolDiffAdded, theme.statusOk),
-      (counts.removed, L10nKey.toolDiffRemoved, theme.statusErr),
-    ])
-      if (n > 0)
-        InkText.caption(
-          l10n.t(k, {'count': n}),
-          color: col,
-          tabularFigures: true,
-        ),
-  ], spacing: 5),
-);
+) => bistreRow([
+  for (final (n, k, col) in [
+    (counts.added, L10nKey.toolDiffAdded, theme.statusOk),
+    (counts.removed, L10nKey.toolDiffRemoved, theme.statusErr),
+  ])
+    if (n > 0)
+      InkText.caption(
+        l10n.t(k, {'count': n}),
+        color: col,
+        fontWeight: FontWeight.w600,
+        tabularFigures: true,
+      ),
+], spacing: 5);
 
 class ToolDiffViewer extends StatefulWidget {
   const ToolDiffViewer({
