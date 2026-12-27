@@ -976,3 +976,48 @@ async fn active_work_summary_unifies_runs_parked_states_and_bg_tasks() -> TestRe
     engine.shutdown().await?;
     Ok(())
 }
+
+fn contains_forbidden_json_dom(line: &str) -> bool {
+    let code = line.split("//").next().unwrap_or_default();
+    code.contains("serde_json::Value")
+        || code.contains("serde_json::json!")
+        || code.contains("json!(")
+}
+
+#[test]
+fn prod_hardened_core_modules_have_zero_serde_json_value_dom() -> TestResult {
+    let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let guarded_files = [
+        "src/platform/archive_validate.rs",
+        "src/platform/forensic_cleanup.rs",
+        "src/agent/shell_prefix_allowlist.rs",
+        "src/agent/shell_launch.rs",
+    ];
+    let mut violations = Vec::new();
+    for rel in guarded_files {
+        let path = crate_root.join(rel);
+        let source = std::fs::read_to_string(&path)?;
+        let lines: Vec<&str> = source.lines().collect();
+        for (idx, line) in lines.iter().enumerate() {
+            let trimmed = line.trim();
+            let is_test_cfg = trimmed == "#[cfg(test)]"
+                || (trimmed.starts_with("#[cfg(all(test") && trimmed.ends_with("))]"));
+            if is_test_cfg
+                && lines
+                    .get(idx + 1)
+                    .is_some_and(|next| next.trim_start().starts_with("mod ") && next.contains('{'))
+            {
+                break;
+            }
+            if contains_forbidden_json_dom(trimmed) {
+                violations.push(format!("{rel}:{}: {trimmed}", idx + 1));
+            }
+        }
+    }
+    assert!(
+        violations.is_empty(),
+        "found forbidden serde_json::Value or json! DOM usage in guarded bistre-core production files:\n{}",
+        violations.join("\n")
+    );
+    Ok(())
+}

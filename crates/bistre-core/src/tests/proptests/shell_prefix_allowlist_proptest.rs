@@ -101,7 +101,7 @@ proptest! {
             normalize_workspace_key(&ws_a.join("."))
         );
 
-        let compound_args = json!({ "command": format!("{prefix} {meta_op}") });
+        let compound_args = json!({ "command": format!("{prefix} {meta_op}") }).to_string();
         let compound_ctx = resolve_shell_approval_context(
             &storage,
             "shell",
@@ -116,7 +116,7 @@ proptest! {
         prop_assert!(!compound_ctx.auto_approve);
         prop_assert!(compound_ctx.eligible_allowlist_prefix.is_none());
 
-        let strict_args = json!({ "command": format!("{prefix} --help") });
+        let strict_args = json!({ "command": format!("{prefix} --help") }).to_string();
         let strict_ctx = resolve_shell_approval_context(
             &storage,
             "shell",

@@ -76,6 +76,21 @@ pub(super) struct BatchContext<'a, 'b> {
     pub run_policy: &'a RunApprovalPolicy,
 }
 
+/// Formats a single-line human-readable running summary from a tool name and its primary argument.
+pub(crate) fn format_tool_summary(name: &str, raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return format!("Running {name}");
+    }
+    let flat: String = trimmed.split_whitespace().collect::<Vec<_>>().join(" ");
+    let preview = if flat.chars().count() > 120 {
+        format!("{}...", flat.chars().take(117).collect::<String>())
+    } else {
+        flat
+    };
+    format!("{name} {preview}")
+}
+
 /// Builds a single-line human-readable running summary from a tool name and parsed arguments.
 pub(crate) fn running_tool_summary(name: &str, args: &Value) -> String {
     for key in ["path", "from", "pattern", "command", "url", "query"] {
@@ -84,22 +99,17 @@ pub(crate) fn running_tool_summary(name: &str, args: &Value) -> String {
             if trimmed.is_empty() {
                 continue;
             }
-            let flat: String = trimmed.split_whitespace().collect::<Vec<_>>().join(" ");
-            let preview = if flat.chars().count() > 120 {
-                format!("{}...", flat.chars().take(117).collect::<String>())
-            } else {
-                flat
-            };
             if name == "read" && key == "path" {
+                let summary = format_tool_summary(name, trimmed);
                 let start = args.get("start_line").and_then(Value::as_u64);
                 let end = args.get("end_line").and_then(Value::as_u64);
                 return match (start, end) {
-                    (Some(s), Some(e)) => format!("read {preview} L{s}-{e}"),
-                    (Some(s), None) => format!("read {preview} L{s}+"),
-                    _ => format!("read {preview}"),
+                    (Some(s), Some(e)) => format!("{summary} L{s}-{e}"),
+                    (Some(s), None) => format!("{summary} L{s}+"),
+                    _ => summary,
                 };
             }
-            return format!("{name} {preview}");
+            return format_tool_summary(name, trimmed);
         }
     }
     format!("Running {name}")
