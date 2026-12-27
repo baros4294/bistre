@@ -12,7 +12,7 @@
 <p align="center">
   <a href="#download">Download</a> ·
   <a href="https://github.com/baros4294/bistre/releases">Releases</a> ·
-  <a href="CHANGELOG.md">v2.8.0 Changelog</a> ·
+  <a href="CHANGELOG.md">v2.9.0 Changelog</a> ·
   <a href="https://github.com/baros4294/bistre/actions/workflows/ci.yml">CI</a> ·
   <a href="LICENSE">MIT License</a>
 </p>
@@ -27,11 +27,11 @@ Signed updates are verified offline in **Settings > Data**.
 
 | Platform | Direct download | Additional formats | Notes |
 |---|---|---|---|
-| Windows (`x64`) | [Installer (`-setup.exe`)](https://github.com/baros4294/bistre/releases/download/v2.8.0/bistre-v2.8.0-windows-x64-setup.exe) | [Portable `.zip`](https://github.com/baros4294/bistre/releases/download/v2.8.0/bistre-v2.8.0-windows-x64.zip), [SHA-256](https://github.com/baros4294/bistre/releases/download/v2.8.0/sha256sums-windows-x64.txt) | Per-user install, native Win11 DWM frame (unsigned; SmartScreen may prompt) |
-| Android (`arm64-v8a`) | [APK (`.apk`)](https://github.com/baros4294/bistre/releases/download/v2.8.0/bistre-v2.8.0-android-arm64.apk) | [SHA-256](https://github.com/baros4294/bistre/releases/download/v2.8.0/sha256sums-android-arm64.txt) | 16 KB ELF alignment, Keystore vault, foreground service for live runs |
-| Linux (`x64`) | [AppImage (`.AppImage`)](https://github.com/baros4294/bistre/releases/download/v2.8.0/bistre-v2.8.0-linux-x64.AppImage) | [`.deb`](https://github.com/baros4294/bistre/releases/download/v2.8.0/bistre-v2.8.0-linux-x64.deb), [`.rpm`](https://github.com/baros4294/bistre/releases/download/v2.8.0/bistre-v2.8.0-linux-x64.rpm), [`.tar.gz`](https://github.com/baros4294/bistre/releases/download/v2.8.0/bistre-v2.8.0-linux-x64.tar.gz), [SHA-256](https://github.com/baros4294/bistre/releases/download/v2.8.0/sha256sums-linux-x64.txt) | Native Wayland/X11 with active-scoped background daemon |
+| Windows (`x64`) | [Installer (`-setup.exe`)](https://github.com/baros4294/bistre/releases/download/v2.9.0/bistre-v2.9.0-windows-x64-setup.exe) | [Portable `.zip`](https://github.com/baros4294/bistre/releases/download/v2.9.0/bistre-v2.9.0-windows-x64.zip), [SHA-256](https://github.com/baros4294/bistre/releases/download/v2.9.0/sha256sums-windows-x64.txt) | Per-user install, native Win11 DWM frame (unsigned; SmartScreen may prompt) |
+| Android (`arm64-v8a`) | [APK (`.apk`)](https://github.com/baros4294/bistre/releases/download/v2.9.0/bistre-v2.9.0-android-arm64.apk) | [SHA-256](https://github.com/baros4294/bistre/releases/download/v2.9.0/sha256sums-android-arm64.txt) | 16 KB ELF alignment, Keystore vault, foreground service for live runs |
+| Linux (`x64`) | [AppImage (`.AppImage`)](https://github.com/baros4294/bistre/releases/download/v2.9.0/bistre-v2.9.0-linux-x64.AppImage) | [`.deb`](https://github.com/baros4294/bistre/releases/download/v2.9.0/bistre-v2.9.0-linux-x64.deb), [`.rpm`](https://github.com/baros4294/bistre/releases/download/v2.9.0/bistre-v2.9.0-linux-x64.rpm), [`.tar.gz`](https://github.com/baros4294/bistre/releases/download/v2.9.0/bistre-v2.9.0-linux-x64.tar.gz), [SHA-256](https://github.com/baros4294/bistre/releases/download/v2.9.0/sha256sums-linux-x64.txt) | Native Wayland/X11 with active-scoped background daemon |
 
-**Platform ABI policy (v2.8.0):** Windows (`x64`), Linux (`x64`), and Android (`arm64-v8a` only, preserving 16 KB page alignment and strict APK size budgets). **macOS and iOS are unsupported in v2.8.0.**
+**Platform ABI policy (v2.9.0):** Windows (`x64`), Linux (`x64`), and Android (`arm64-v8a` only, preserving 16 KB page alignment and strict APK size budgets). **macOS and iOS are unsupported in v2.9.0.**
 
 ## What's Inside
 
