@@ -35,6 +35,11 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
   final FolioOverlayController _popoverCtrl = FolioOverlayController();
   final LayerLink _link = LayerLink();
   final GlobalKey _anchorKey = GlobalKey();
+  bool _pressed = false;
+
+  void _setPressed(bool v) {
+    if (_pressed != v) setState(() => _pressed = v);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -74,17 +79,8 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
             onTap: _popoverCtrl.toggle,
             builder: (_, hovered, focused) {
               final restingBg = tonal ? theme.bgElevated : null;
-              final openBg = theme.reducedEffects
-                  ? theme.hoverTint
-                  : BistreHsv.blendOver(
-                      theme.accentBrass.withValues(
-                        alpha: theme.isDark ? 0.18 : 0.12,
-                      ),
-                      theme.bgElevated,
-                    );
-              final bg = open
-                  ? openBg
-                  : hovered
+              final interact = open || hovered || _pressed;
+              final bg = interact
                   ? (restingBg != null
                         ? BistreHsv.blendOver(theme.hoverTint, restingBg)
                         : theme.hoverTint)
@@ -100,41 +96,46 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
                   : tonal
                   ? Border.all(color: theme.borderControl)
                   : null;
-              return EaseDecoration(
-                decoration: BoxDecoration(
-                  color: bg,
-                  borderRadius: tonal
-                      ? const BorderRadius.all(Radius.circular(10))
-                      : BistreRadius.control,
-                  border: border,
+              return Listener(
+                onPointerDown: (_) => _setPressed(true),
+                onPointerUp: (_) => _setPressed(false),
+                onPointerCancel: (_) => _setPressed(false),
+                child: EaseDecoration(
+                  decoration: BoxDecoration(
+                    color: bg,
+                    borderRadius: tonal
+                        ? const BorderRadius.all(Radius.circular(10))
+                        : BistreRadius.control,
+                    border: border,
+                  ),
+                  child:
+                      (tonal
+                              ? BistreSpacing.steb(9, 6, 8, 6)
+                              : BistreSpacing.steb(6, 5, 6, 5))
+                          .pad(
+                            bistreRow([
+                              LabIcon(
+                                iconSlug: activeProv.iconSlug,
+                                customIconPath: activeProv.customIconPath,
+                                dialect: activeProv.dialect,
+                                providerName: activeProv.name,
+                                modelId: modelName,
+                                size: 14,
+                              ),
+                              InkText.compact(
+                                l10n.isolate(label),
+                                color: theme.inkPrimary,
+                                fontWeight: FontWeight.w600,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ).constrain(maxWidth: maxW).flexible,
+                              (open
+                                      ? BistreUiIcon.chevronUp
+                                      : BistreUiIcon.chevronDown)
+                                  .glyph(11, theme.inkMuted),
+                            ], spacing: 6),
+                          ),
                 ),
-                child:
-                    (tonal
-                            ? BistreSpacing.steb(9, 6, 8, 6)
-                            : BistreSpacing.steb(6, 5, 6, 5))
-                        .pad(
-                          bistreRow([
-                            LabIcon(
-                              iconSlug: activeProv.iconSlug,
-                              customIconPath: activeProv.customIconPath,
-                              dialect: activeProv.dialect,
-                              providerName: activeProv.name,
-                              modelId: modelName,
-                              size: 14,
-                            ),
-                            InkText.compact(
-                              l10n.isolate(label),
-                              color: theme.inkPrimary,
-                              fontWeight: FontWeight.w600,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ).constrain(maxWidth: maxW).flexible,
-                            (open
-                                    ? BistreUiIcon.chevronUp
-                                    : BistreUiIcon.chevronDown)
-                                .glyph(11, theme.inkMuted),
-                          ], spacing: 6),
-                        ),
               );
             },
           ),

@@ -188,9 +188,9 @@ class ComposerTrayPillScope extends InheritedWidget {
   bool updateShouldNotify(covariant ComposerTrayPillScope oldWidget) => false;
 }
 
-/// Borderless tonal ghost pill for secondary composer controls (`Tools`, `Thinking`) so the
-/// elevated composer frame carries no redundant nested button borders.
-class ComposerGhostChip extends StatelessWidget {
+/// Borderless ghost control for secondary composer controls (`Tools`, `Thinking`) so the
+/// elevated composer frame carries zero idle boxes or borders at rest.
+class ComposerGhostChip extends StatefulWidget {
   const ComposerGhostChip({
     super.key,
     required this.leading,
@@ -210,22 +210,34 @@ class ComposerGhostChip extends StatelessWidget {
   final bool? expanded;
 
   @override
+  State<ComposerGhostChip> createState() => _ComposerGhostChipState();
+}
+
+class _ComposerGhostChipState extends State<ComposerGhostChip> {
+  bool _pressed = false;
+
+  void _setPressed(bool v) {
+    if (_pressed != v) setState(() => _pressed = v);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final hasText = label.isNotEmpty;
+    final hasText = widget.label.isNotEmpty;
     final tonal = ComposerTrayPillScope.isTonal(context);
+    final open = widget.expanded == true;
     return _composerHitTarget(
-      tooltip ?? semanticsLabel,
+      widget.tooltip ?? widget.semanticsLabel,
       BistreInteractive(
-        onTap: onPressed,
-        semanticsLabel: semanticsLabel,
-        expanded: expanded,
+        onTap: widget.onPressed,
+        semanticsLabel: widget.semanticsLabel,
+        expanded: widget.expanded,
         pressScale: 0.96,
         hoverScale: 1.012,
         showDefaultFocusRing: false,
         builder: (_, hovered, focused) {
           final restingFill = tonal ? theme.bgElevated : null;
-          final activeFill = theme.reducedEffects
+          final tonalActiveFill = theme.reducedEffects
               ? theme.hoverTint
               : BistreHsv.blendOver(
                   theme.accentBrass.withValues(
@@ -233,45 +245,52 @@ class ComposerGhostChip extends StatelessWidget {
                   ),
                   theme.bgElevated,
                 );
-          final bg = active
-              ? activeFill
-              : hovered
+          final bg = tonal && widget.active
+              ? tonalActiveFill
+              : open || hovered || _pressed
               ? (restingFill != null
                     ? BistreHsv.blendOver(theme.hoverTint, restingFill)
                     : theme.hoverTint)
               : restingFill;
           final border = focused
               ? Border.all(color: theme.accentBrass, width: 2)
-              : active
+              : open || (tonal && widget.active)
               ? Border.all(color: theme.accentBrass)
               : tonal
               ? Border.all(color: theme.borderControl)
               : null;
-          return EaseDecoration(
-            decoration: BoxDecoration(
-              color: bg,
-              borderRadius: tonal
-                  ? const BorderRadius.all(Radius.circular(10))
-                  : BistreRadius.control,
-              border: border,
-            ),
-            child:
-                BistreSpacing.xy(
-                  hasText ? (tonal ? 8 : 9) : (tonal ? 8 : 6),
-                  4,
-                ).pad(
-                  bistreRow([
-                    leading,
-                    if (hasText)
-                      InkText.label(
-                        label,
-                        softWrap: false,
-                        color: active ? theme.inkPrimary : theme.inkSecondary,
-                        singleLine: true,
-                      ).flexible,
-                  ], spacing: 5),
-                ),
-          ).constrain(minHeight: 30);
+          return Listener(
+            onPointerDown: (_) => _setPressed(true),
+            onPointerUp: (_) => _setPressed(false),
+            onPointerCancel: (_) => _setPressed(false),
+            child: EaseDecoration(
+              decoration: BoxDecoration(
+                color: bg,
+                borderRadius: tonal
+                    ? const BorderRadius.all(Radius.circular(10))
+                    : BistreRadius.control,
+                border: border,
+              ),
+              child:
+                  BistreSpacing.xy(
+                    hasText ? (tonal ? 8 : 9) : (tonal ? 8 : 6),
+                    4,
+                  ).pad(
+                    bistreRow([
+                      widget.leading,
+                      if (hasText)
+                        InkText.label(
+                          widget.label,
+                          softWrap: false,
+                          color: widget.active
+                              ? theme.inkPrimary
+                              : theme.inkSecondary,
+                          singleLine: true,
+                        ).flexible,
+                    ], spacing: 5),
+                  ),
+            ).constrain(minHeight: 30),
+          );
         },
       ),
     );

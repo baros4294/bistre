@@ -164,6 +164,7 @@ void registerControlContrastCases() {
                   label: 'ActiveGhost',
                   semanticsLabel: 'ActiveGhost',
                   active: true,
+                  expanded: true,
                   onPressed: () {},
                 ),
                 ComposerTrayPillScope(

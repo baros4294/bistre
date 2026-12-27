@@ -280,7 +280,9 @@ class _BistreIconButtonState extends State<BistreIconButton> {
               Color scale(Color c) =>
                   alpha == 1.0 ? c : c.withValues(alpha: c.a * alpha);
               final fg = scale(baseFg);
-              final bg = isActive || hovered ? scale(theme.hoverTint) : null;
+              final bg = isActive || hovered || _pressed
+                  ? scale(theme.hoverTint)
+                  : null;
               return Listener(
                 onPointerDown: enabled ? (_) => _setPressed(true) : null,
                 onPointerUp: (_) => _setPressed(false),

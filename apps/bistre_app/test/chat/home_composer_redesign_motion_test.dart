@@ -1,4 +1,5 @@
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
+import 'package:bistre_app/features/chat/composer/composer_folder_button.dart';
 import 'package:bistre_app/features/chat/composer/composer_model_pill.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
@@ -191,51 +192,64 @@ void main() {
   );
 
   testWidgets(
-    'expanded mobile FolioComposer removes idle pill boxes and aligns top utility bar above input and bottom actions',
+    'desktop and mobile FolioComposer keep all resting controls borderless and transparent even when non-default state is active',
     (t) async {
-      await withShell(t, layout: ShellLayout.phone, (s) async {
-        BoxDecoration boxOf(Finder target) =>
-            t
-                    .widget<DecoratedBox>(
-                      find
-                          .descendant(
-                            of: target,
-                            matching: find.byType(DecoratedBox),
-                          )
-                          .first,
-                    )
-                    .decoration
-                as BoxDecoration;
+      BoxDecoration boxOf(Finder target) =>
+          t
+                  .widget<DecoratedBox>(
+                    find
+                        .descendant(
+                          of: target,
+                          matching: find.byType(DecoratedBox),
+                        )
+                        .first,
+                  )
+                  .decoration
+              as BoxDecoration;
 
-        final composer = find.byType(FolioComposer);
-        final model = find.byType(ComposerModelPill);
-        final tools = find.byType(ComposerToolsControl);
-        final thinking = find.byType(ThinkingControl);
-        final input = find.byKey(const Key('composer_input'));
-        final prompts = find.byKey(const Key('composer_prompts_button'));
+      for (final layout in const [ShellLayout.desktop, ShellLayout.phone]) {
+        await withShell(t, layout: layout, (s) async {
+          final composer = find.byType(FolioComposer);
+          final model = find.byType(ComposerModelPill);
+          final tools = find.byType(ComposerToolsControl);
+          final thinking = find.byType(ThinkingControl);
+          final folder = find.byType(ComposerFolderButton);
+          final input = find.byKey(const Key('composer_input'));
+          final prompts = find.byKey(const Key('composer_prompts_button'));
 
-        // Idle controls sit borderless on the floating sheet canvas (zero box-in-box nesting).
-        for (final control in [model, tools, thinking]) {
-          final dec = boxOf(control);
-          expect(dec.color, isNull);
-          expect(dec.border, isNull);
-        }
+          // Default resting controls have zero box fill and zero border.
+          for (final control in [model, tools, thinking, folder, prompts]) {
+            final dec = boxOf(control);
+            expect(dec.color, isNull);
+            expect(dec.border, isNull);
+          }
 
-        // Spatial rhythm: top utility header -> text input -> bottom action bar, tighter height.
-        final modelRect = t.getRect(model);
-        final inputRect = t.getRect(input);
-        final promptsRect = t.getRect(prompts);
-        expect(modelRect.bottom, lessThanOrEqualTo(inputRect.top));
-        expect(inputRect.bottom, lessThanOrEqualTo(promptsRect.top));
-        expect(t.getSize(composer).height, lessThanOrEqualTo(136.0));
+          if (layout == ShellLayout.phone) {
+            final modelRect = t.getRect(model);
+            final inputRect = t.getRect(input);
+            final promptsRect = t.getRect(prompts);
+            expect(modelRect.bottom, lessThanOrEqualTo(inputRect.top));
+            expect(inputRect.bottom, lessThanOrEqualTo(promptsRect.top));
+            expect(t.getSize(composer).height, lessThanOrEqualTo(136.0));
+          }
 
-        // Active thinking state reveals brass outline.
-        await s.controller.setReasoningEffort('high');
-        await t.pumpAndSettle();
-        final activeThinking = boxOf(thinking);
-        expect(activeThinking.border, isNotNull);
-        expect(t.takeException(), isNull);
-      });
+          // Active non-default states stay borderless and transparent at rest.
+          await s.controller.setReasoningEffort('high');
+          await s.controller.threadController.setActiveThreadMode('plan');
+          await t.pumpAndSettle();
+          for (final control in [tools, thinking]) {
+            final dec = boxOf(control);
+            expect(dec.color, isNull);
+            expect(dec.border, isNull);
+          }
+
+          // Opening a popover reveals the soft tonal open fill.
+          await t.tap(tools);
+          await t.pumpAndSettle();
+          expect(boxOf(tools).color, isNotNull);
+          expect(t.takeException(), isNull);
+        });
+      }
     },
   );
 }
