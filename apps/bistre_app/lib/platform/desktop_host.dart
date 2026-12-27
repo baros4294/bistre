@@ -829,6 +829,13 @@ class BistreDesktopHost {
     await _invokeBool('quitWindow');
   }
 
+  /// Requests native host heap compaction and working-set / Impeller memory trim
+  /// during the post-settle idle pass (Linux `malloc_trim(0)`, Windows `_heapmin` +
+  /// `HeapCompact` + `EmptyWorkingSet`, Android Dart/Impeller low-memory trim).
+  static Future<bool> trimHostMemory() async =>
+      _isSupportedHost &&
+      await _invokeBool(AndroidHostContract.methodTrimHostMemory);
+
   /// Executes one approved `computer_use` (desktop) or `phone_use` (Android) host action
   /// through the native platform bridge and returns `{ok, outputText, imageBase64?}`.
   static Future<Map<String, Object?>> runComputerUseAction(

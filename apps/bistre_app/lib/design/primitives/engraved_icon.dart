@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' as ui;
 
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
@@ -24,10 +23,8 @@ class BistreIconTintScope extends InheritedWidget {
       color != oldWidget.color;
 }
 
-/// Releases cached vector pictures and exact-DPR tinted icon textures
-/// (called on idle / OS memory pressure).
-void clearEngravedVectorRasterCache() {
-  _VectorPicturePainter.clearRasterCache();
+/// Releases cached vector pictures (called on idle / OS memory pressure).
+void clearEngravedVectorPictureCache() {
   _EngravedIconState.clearPictureCache();
 }
 
@@ -48,9 +45,8 @@ class EngravedIcon extends StatefulWidget {
   final double size;
   final Color? color;
 
-  /// Releases cached vector pictures and exact-DPR tinted icon textures
-  /// (called on idle or OS memory pressure).
-  static void clearRasterCache() => clearEngravedVectorRasterCache();
+  /// Releases cached vector pictures (called on idle or OS memory pressure).
+  static void clearPictureCache() => clearEngravedVectorPictureCache();
 
   /// Returns a previously loaded `.vec` [PictureInfo] synchronously if cached.
   static PictureInfo? cachedPicture(String assetPath) =>
@@ -62,7 +58,7 @@ class EngravedIcon extends StatefulWidget {
     BuildContext? context,
   ]) => _EngravedIconState.loadPicture(assetPath, context);
 
-  /// Paints a loaded `.vec` [PictureInfo] into [rect] using the exact-DPR raster cache.
+  /// Paints a loaded `.vec` [PictureInfo] directly into [rect].
   static void paintPicture(
     Canvas canvas,
     Rect rect, {
@@ -82,7 +78,6 @@ class EngravedIcon extends StatefulWidget {
       canvas.translate(rect.left, rect.top);
     }
     _VectorPicturePainter(
-      assetPath: assetPath,
       pictureInfo: pictureInfo,
       pictureGeneration: _EngravedIconState._pictureGeneration,
       devicePixelRatio: devicePixelRatio,
@@ -90,10 +85,6 @@ class EngravedIcon extends StatefulWidget {
     ).paint(canvas, rect.size);
     canvas.restore();
   }
-
-  @visibleForTesting
-  static int get rasterCacheLengthForTest =>
-      _VectorPicturePainter.rasterCacheLength;
 
   @visibleForTesting
   static int get pictureCacheLengthForTest =>
@@ -267,7 +258,6 @@ class _EngravedIconState extends State<EngravedIcon> {
           : CustomPaint(
               size: Size.square(widget.size),
               painter: _VectorPicturePainter(
-                assetPath: widget.assetPath,
                 pictureInfo: info,
                 pictureGeneration: _pictureGeneration,
                 devicePixelRatio: dpr,
@@ -282,79 +272,16 @@ class _EngravedIconState extends State<EngravedIcon> {
 
 class _VectorPicturePainter extends CustomPainter {
   const _VectorPicturePainter({
-    required this.assetPath,
     required this.pictureInfo,
     required this.pictureGeneration,
     required this.devicePixelRatio,
     this.color,
   });
 
-  final String assetPath;
   final PictureInfo pictureInfo;
   final int pictureGeneration;
   final double devicePixelRatio;
   final Color? color;
-
-  static const int _kMaxRasterEntries = 96;
-  static final Map<String, ui.Image> _rasterCache = <String, ui.Image>{};
-
-  static int get rasterCacheLength => _rasterCache.length;
-
-  /// Releases all cached exact-DPR tinted icon textures. Disposes immediately
-  /// when idle (no active paint frame) or after the current frame finishes.
-  static void clearRasterCache() {
-    if (_rasterCache.isEmpty) return;
-    final doomed = _rasterCache.values.toList(growable: false);
-    _rasterCache.clear();
-    void disposeAll() {
-      for (final img in doomed) {
-        img.dispose();
-      }
-    }
-
-    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.idle) {
-      disposeAll();
-    } else {
-      SchedulerBinding.instance.addPostFrameCallback((_) => disposeAll());
-    }
-  }
-
-  static ui.Image _rasterizeForDpr(
-    String assetPath,
-    PictureInfo pictureInfo,
-    int widthPx,
-    int heightPx,
-  ) {
-    final key =
-        '$assetPath|${identityHashCode(pictureInfo)}|$widthPx|$heightPx';
-    final existing = _rasterCache.remove(key);
-    if (existing != null) {
-      _rasterCache[key] = existing;
-      return existing;
-    }
-    final srcSize = pictureInfo.size;
-    final recorder = ui.PictureRecorder();
-    Canvas(recorder)
-      ..scale(widthPx / srcSize.width, heightPx / srcSize.height)
-      ..drawPicture(pictureInfo.picture);
-    final scaled = recorder.endRecording();
-    final ui.Image image;
-    try {
-      image = scaled.toImageSync(widthPx, heightPx);
-    } finally {
-      scaled.dispose();
-    }
-    _rasterCache[key] = image;
-    if (_rasterCache.length > _kMaxRasterEntries) {
-      final evicted = _rasterCache.remove(_rasterCache.keys.first);
-      if (evicted != null) {
-        SchedulerBinding.instance.addPostFrameCallback(
-          (_) => evicted.dispose(),
-        );
-      }
-    }
-    return image;
-  }
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -371,36 +298,28 @@ class _VectorPicturePainter extends CustomPainter {
     final dst = fitted.destination;
     final dx = (size.width - dst.width) / 2.0;
     final dy = (size.height - dst.height) / 2.0;
+    final dpr = devicePixelRatio > 0 ? devicePixelRatio : 1.0;
+    final snappedDx = (dx * dpr).roundToDouble() / dpr;
+    final snappedDy = (dy * dpr).roundToDouble() / dpr;
+    final sx = dst.width / srcSize.width;
+    final sy = dst.height / srcSize.height;
 
     if (color != null) {
-      // Exact-DPR raster mask + single-pass SrcIn fragment tint: zero `canvas.saveLayer`
-      // offscreen passes on Impeller/Skia while keeping 1:1 native physical pixel crispness.
-      final dpr = devicePixelRatio > 0 ? devicePixelRatio : 1.0;
-      // 2x supersample UI icons (< 48 physical px) and pixel-snap coordinates so
-      // fine 1.75 px optical strokes stay razor-sharp across 1x/1.5x/2x/3x displays.
-      final targetPx = dst.width * dpr;
-      final scaleMul = targetPx < 48.0 ? 2.0 : 1.0;
-      final widthPx = (dst.width * dpr * scaleMul).round().clamp(1, 512);
-      final heightPx = (dst.height * dpr * scaleMul).round().clamp(1, 512);
-      final mask = _rasterizeForDpr(assetPath, pictureInfo, widthPx, heightPx);
-      final snappedDx = (dx * dpr).roundToDouble() / dpr;
-      final snappedDy = (dy * dpr).roundToDouble() / dpr;
-      canvas.drawImageRect(
-        mask,
-        Rect.fromLTWH(0, 0, mask.width.toDouble(), mask.height.toDouble()),
-        Rect.fromLTWH(snappedDx, snappedDy, dst.width, dst.height),
-        Paint()
-          ..colorFilter = ColorFilter.mode(color!, BlendMode.srcIn)
-          ..filterQuality = FilterQuality.medium,
-      );
+      canvas
+        ..saveLayer(
+          Rect.fromLTWH(snappedDx, snappedDy, dst.width, dst.height),
+          Paint()..colorFilter = ColorFilter.mode(color!, BlendMode.srcIn),
+        )
+        ..translate(snappedDx, snappedDy)
+        ..scale(sx, sy)
+        ..drawPicture(pictureInfo.picture)
+        ..restore();
       return;
     }
 
-    final sx = dst.width / srcSize.width;
-    final sy = dst.height / srcSize.height;
     canvas
       ..save()
-      ..translate(dx, dy)
+      ..translate(snappedDx, snappedDy)
       ..scale(sx, sy)
       ..drawPicture(pictureInfo.picture)
       ..restore();
@@ -410,6 +329,5 @@ class _VectorPicturePainter extends CustomPainter {
   bool shouldRepaint(_VectorPicturePainter oldDelegate) =>
       !identical(oldDelegate.pictureInfo, pictureInfo) ||
       oldDelegate.color != color ||
-      oldDelegate.devicePixelRatio != devicePixelRatio ||
-      oldDelegate.assetPath != assetPath;
+      oldDelegate.devicePixelRatio != devicePixelRatio;
 }
