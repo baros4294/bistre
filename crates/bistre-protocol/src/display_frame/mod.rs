@@ -10,6 +10,10 @@ mod markdown;
 mod markdown_inline;
 #[cfg(feature = "markdown")]
 mod stream;
+#[cfg(feature = "markdown")]
+mod stream_lex;
+#[cfg(all(test, feature = "markdown"))]
+mod stream_tests;
 #[cfg(test)]
 mod tests;
 
@@ -23,7 +27,7 @@ pub use diff::{project_diff_frame, project_diff_summary};
 #[cfg(feature = "markdown")]
 pub use markdown::{project_markdown_display_frame, project_markdown_plain_text};
 #[cfg(feature = "markdown")]
-pub use stream::{StreamFrameProjector, diff_display_frames};
+pub use stream::StreamFrameProjector;
 
 /// Schema version for [`DisplayFrame`] and [`DisplayFrameDelta`] payloads.
 pub const DISPLAY_FRAME_SCHEMA_VERSION: u32 = 1;
@@ -267,6 +271,73 @@ pub struct TimelineFrameDelta {
     pub schema_version: u32,
     pub frame_seq: u64,
     pub ops: Vec<TimelineDeltaOp>,
+}
+
+/// Computes a minimal block-level [`DisplayFrameDelta`] between two [`DisplayBlock`] slices.
+#[cfg(feature = "markdown")]
+#[must_use]
+pub fn diff_display_frames(
+    prev: &[DisplayBlock],
+    next: &[DisplayBlock],
+    frame_seq: u64,
+    content_dir: TextDir,
+) -> DisplayFrameDelta {
+    let common = prev.len().min(next.len());
+    let mut keys_match = true;
+    for i in 0..common {
+        if let (Some(p), Some(n)) = (prev.get(i), next.get(i))
+            && p.id != n.id
+        {
+            keys_match = false;
+            break;
+        }
+    }
+    if !keys_match {
+        return DisplayFrameDelta {
+            schema_version: DISPLAY_FRAME_SCHEMA_VERSION,
+            frame_seq,
+            content_dir,
+            ops: vec![DisplayFrameOp::Replace {
+                blocks: next.to_vec(),
+            }],
+            committed_count: 0,
+            committed_utf16_offset: 0,
+            tail_slice_len: 0,
+        };
+    }
+
+    let mut ops = Vec::new();
+    for i in 0..common {
+        if let (Some(p), Some(n)) = (prev.get(i), next.get(i))
+            && p != n
+        {
+            ops.push(DisplayFrameOp::Patch {
+                id: n.id.clone(),
+                block: n.clone(),
+            });
+        }
+    }
+    if next.len() > prev.len() {
+        for block in next.iter().skip(prev.len()) {
+            ops.push(DisplayFrameOp::Append {
+                block: block.clone(),
+            });
+        }
+    } else if next.len() < prev.len() {
+        ops.push(DisplayFrameOp::Truncate {
+            keep_count: next.len(),
+        });
+    }
+
+    DisplayFrameDelta {
+        schema_version: DISPLAY_FRAME_SCHEMA_VERSION,
+        frame_seq,
+        content_dir,
+        ops,
+        committed_count: 0,
+        committed_utf16_offset: 0,
+        tail_slice_len: 0,
+    }
 }
 
 /// Computes a minimal incremental diff between two projected [`RenderRow`] slices.
