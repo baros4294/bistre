@@ -150,7 +150,7 @@ pub(crate) fn emit_delta(
 /// Runs non-native audio transcription and video keyframe extraction fallbacks on an
 /// ephemeral outbound `history` copy when the active target does not natively read audio/video.
 pub(crate) async fn apply_media_fallbacks(
-    storage: &StorageHandle,
+    storage: &Arc<StorageHandle>,
     services: &StreamServices,
     provider: &ProviderProfile,
     reads: Option<crate::registry::ModalitySet>,
@@ -165,7 +165,15 @@ pub(crate) async fn apply_media_fallbacks(
     if !has_av {
         return;
     }
-    let fallback_pair = find_audio_fallback_provider(storage, services);
+    let (st_owned, vault_owned) = (Arc::clone(storage), Arc::clone(&services.vault));
+    let fallback_pair = warn_err(
+        crate::off_worker::blocking(move || {
+            Ok(find_audio_fallback_provider(&st_owned, &vault_owned))
+        })
+        .await,
+        "audio fallback provider lookup failed",
+    )
+    .flatten();
     let outcome = crate::media_fallback::prepare_history_media_fallbacks(
         storage,
         &services.http,
@@ -188,7 +196,7 @@ pub(crate) async fn apply_media_fallbacks(
 
 fn find_audio_fallback_provider(
     storage: &StorageHandle,
-    services: &StreamServices,
+    vault: &bistre_crypto::LocalSecretVault,
 ) -> Option<(ProviderProfile, String)> {
     let providers = warn_err(
         storage.list_providers(),
@@ -204,9 +212,7 @@ fn find_audio_fallback_provider(
                 continue;
             }
             let Some(raw) = warn_err(
-                services
-                    .vault
-                    .get(&crate::InProcessEngine::vault_key(&p.id)),
+                vault.get(&crate::InProcessEngine::vault_key(&p.id)),
                 "audio fallback vault read failed",
             )
             .flatten() else {
