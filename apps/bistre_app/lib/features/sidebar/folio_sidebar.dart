@@ -362,6 +362,12 @@ class _FolioSidebarState extends State<FolioSidebar> {
               dimension: 30,
               color: theme.inkPrimary,
               semanticsLabel: l10n.t(L10nKey.sidebarNewFolio),
+              tooltip: widget.onCloseSidebar == null
+                  ? l10n.t(L10nKey.shellTooltipWithShortcut, {
+                      'label': l10n.t(L10nKey.sidebarNewFolio),
+                      'shortcut': 'Ctrl+N',
+                    })
+                  : l10n.t(L10nKey.sidebarNewFolio),
               onPressed: () {
                 ctrl.setSidebarTab(SidebarTab.chat);
                 unawaited(ctrl.createNewFolio());

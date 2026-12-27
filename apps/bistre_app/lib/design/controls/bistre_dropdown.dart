@@ -7,6 +7,7 @@ import '../motion/scroll_edge_fade.dart';
 import '../overlays/popover_placement.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
+import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'bistre_dropdown_menu.dart';
 import 'bistre_interactive.dart';
@@ -241,7 +242,9 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
             expanded: _open,
             pressScale: 0.96,
             hoverScale: 1.012,
-            showDefaultFocusRing: false,
+            focusBorderRadius: widget.pill
+                ? 999
+                : (widget.formField ? BistreRadius.r10 : BistreRadius.r8),
             shortcuts: const <ShortcutActivator, Intent>{
               SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
               SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
@@ -288,10 +291,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                 decoration: bistreBox(
                   color: fill,
                   radius: radius,
-                  borderColor: focused || _open
-                      ? theme.accentBrass
-                      : restBorder,
-                  borderWidth: focused ? (isForm ? 1.5 : 2) : 1,
+                  borderColor: _open ? theme.accentBrass : restBorder,
                 ),
                 child:
                     (isForm
@@ -455,7 +455,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                         : null),
               border: Border.all(
                 color: showFocusBorder
-                    ? theme.accentBrass
+                    ? focusRingColor(theme)
                     : const Color(0x00000000),
                 width: 2,
               ),

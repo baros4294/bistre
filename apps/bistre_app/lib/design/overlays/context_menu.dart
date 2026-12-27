@@ -171,8 +171,8 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
     final items = scope.traversalDescendants;
     if (items.isEmpty) return KeyEventResult.ignored;
     final target = switch (event.logicalKey) {
-      LogicalKeyboardKey.arrowDown => items.first,
-      LogicalKeyboardKey.arrowUp => items.last,
+      LogicalKeyboardKey.arrowDown || LogicalKeyboardKey.home => items.first,
+      LogicalKeyboardKey.arrowUp || LogicalKeyboardKey.end => items.last,
       _ => null,
     };
     if (target == null) return KeyEventResult.ignored;
@@ -315,6 +315,8 @@ class ContextMenuRow extends StatelessWidget {
         ? theme.accentBrass
         : theme.inkPrimary;
     final color = enabled ? base : base.withValues(alpha: base.a * 0.40);
+    final compactTouch = isTouchPlatform || isTouchViewport(context);
+    final showShortcut = shortcut.isNotEmpty && !isPhoneWidth(context);
     return BistreInteractive(
       onTap: onSelected,
       enabled: enabled,
@@ -322,50 +324,35 @@ class ContextMenuRow extends StatelessWidget {
       semanticsLabel: label,
       shortcuts: _shortcuts,
       focusBorderRadius: 6,
+      insetFocusRing: true,
       builder: (_, hovered, focused) => EaseDecoration(
         decoration: BoxDecoration(
           color: enabled && (hovered || focused)
               ? theme.hoverTint
               : theme.hoverTint.withValues(alpha: 0),
           borderRadius: BistreRadius.chip,
-          border: menuFocusBorder(theme, focused: focused),
         ),
-        child:
-            BistreSpacing.xy(
-                  10,
-                  (isTouchPlatform || isTouchViewport(context)) ? 10 : 4,
-                )
-                .pad(
-                  bistreRow([
-                    BistreIcon(icon, size: 14, color: color),
-                    const SizedBox(width: 10),
-                    InkText.compact(
-                      label,
-                      color: color,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                    ).exp,
-                    if (trailing != null) ...[
-                      const SizedBox(width: 8),
-                      trailing!,
-                    ],
-                    if (shortcut.isNotEmpty) ...[
-                      const SizedBox(width: 8),
-                      InkText(
-                        shortcut,
-                        role: InkTextRole.kbdKey,
-                        color: theme.inkMuted,
-                        maxLines: 1,
-                        softWrap: false,
-                      ),
-                    ],
-                  ], max: true),
-                )
-                .constrain(
-                  minHeight: (isTouchPlatform || isTouchViewport(context))
-                      ? 48.0
-                      : 32.0,
-                ),
+        child: BistreSpacing.xy(10, compactTouch ? 10 : 4)
+            .pad(
+              bistreRow([
+                BistreIcon(icon, size: 14, color: color),
+                const SizedBox(width: 10),
+                InkText.compact(
+                  label,
+                  color: color,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                ).exp,
+                if (trailing != null) ...[const SizedBox(width: 8), trailing!],
+                if (showShortcut) ...[
+                  const SizedBox(width: 8),
+                  BistreKeycapGroup(combo: shortcut),
+                ],
+              ], max: true),
+            )
+            .constrain(
+              minHeight: compactTouch ? math.max(minTapTarget, 48.0) : 32.0,
+            ),
       ),
     );
   }
