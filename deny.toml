@@ -35,20 +35,26 @@ wildcards = "deny"
 allow-wildcard-paths = true
 highlight = "all"
 deny = [
-  # Enforce pure rustls + rustls-platform-verifier; forbid OpenSSL & native-tls bindings.
-  { crate = "openssl-sys", reason = "Use rustls + rustls-platform-verifier instead of OpenSSL." },
-  { crate = "openssl", reason = "Use rustls + rustls-platform-verifier instead of OpenSSL." },
-  { crate = "native-tls", reason = "Use rustls + rustls-platform-verifier instead of native-tls." },
+  # Enforce OS-native HTTP and TLS transports (WinHTTP, Android HttpURLConnection/SSLSocketFactory, system libcurl).
+  { crate = "openssl-sys", reason = "Use OS-native TLS transports in bistre_core::http_clients instead of OpenSSL." },
+  { crate = "openssl", reason = "Use OS-native TLS transports in bistre_core::http_clients instead of OpenSSL." },
+  { crate = "native-tls", reason = "Use OS-native TLS transports in bistre_core::http_clients instead of native-tls." },
+  { crate = "rustls", reason = "Use OS-native TLS transports in bistre_core::http_clients instead of bundled rustls." },
+  { crate = "ring", reason = "Use OS-native TLS transports in bistre_core::http_clients instead of bundled ring." },
+  { crate = "tokio-rustls", reason = "Use OS-native TLS transports in bistre_core::http_clients instead of bundled tokio-rustls." },
+  { crate = "rustls-platform-verifier", reason = "Use OS-native TLS transports in bistre_core::http_clients instead of rustls-platform-verifier." },
   # Enforce strict hexagonal layer boundaries across workspace crates.
   { crate = "flutter_rust_bridge", reason = "Use the direct dart:ffi C-ABI bridge in bistre-ffi/src/c_abi/ instead of flutter_rust_bridge." },
   { crate = "rusqlite", wrappers = ["bistre-storage"], reason = "Only bistre-storage may execute SQLite queries directly." },
   { crate = "libsqlite3-sys", wrappers = ["rusqlite"], reason = "SQLite FFI must remain isolated inside rusqlite / bistre-storage." },
   { crate = "minisign-verify", wrappers = ["bistre-crypto"], reason = "All Minisign verification must route through bistre-crypto." },
-  { crate = "reqwest", reason = "Use the thin hyper client in bistre_core::http_clients to avoid pulling url/idna/ICU4X." },
+  { crate = "reqwest", reason = "Use the OS-native HTTP client in bistre_core::http_clients." },
   { crate = "ureq", reason = "All HTTP traffic must route through bistre_core::http_clients." },
   { crate = "surf", reason = "All HTTP traffic must route through bistre_core::http_clients." },
-  { crate = "curl", reason = "All HTTP traffic must route through bistre_core::http_clients." },
-  { crate = "hyper-util", wrappers = ["bistre-core", "hyper-rustls"], reason = "Direct hyper-util usage is restricted to bistre_core::http_clients." },
+  { crate = "curl", reason = "Dynamically load system libcurl.so.4 inside bistre_core::http_clients instead of linking the curl crate." },
+  { crate = "hyper", reason = "Use OS-native HTTP transports in bistre_core::http_clients instead of hyper." },
+  { crate = "hyper-util", reason = "Use OS-native HTTP transports in bistre_core::http_clients instead of hyper-util." },
+  { crate = "hyper-rustls", reason = "Use OS-native HTTP transports in bistre_core::http_clients instead of hyper-rustls." },
   { crate = "tokio-tungstenite", reason = "WebSocket transport is forbidden unless explicitly wrapped in bistre-core." },
   { crate = "icu_properties", reason = "Avoid ICU4X compiled Unicode tables in release binaries." },
   { crate = "icu_normalizer", reason = "Avoid ICU4X compiled Unicode tables in release binaries." },

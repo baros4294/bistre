@@ -2,7 +2,6 @@ use std::fs;
 use std::path::Path;
 
 use bistre_protocol::{BistreError, DiagnosticKey, lock_or_recover};
-use hyper_util::client::legacy::connect::dns::Name as DnsName;
 
 use crate::test_support::{MockServer, Scripted};
 use crate::tool_spill::err_provider;
@@ -190,9 +189,8 @@ async fn dns_resolver_emits_generic_and_ota_diagnostic_details() -> TestResult {
         ),
     ];
     for (resolver, host, expected_detail) in cases {
-        let name: DnsName = host.parse()?;
         let err = resolver
-            .resolve(name)
+            .resolve(host)
             .await
             .err()
             .ok_or("non-public lookup must fail")?;

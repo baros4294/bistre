@@ -1,13 +1,13 @@
-//! DNS resolver abstraction and `tower_service::Service` adapter for `hyper` connectors.
+//! DNS resolver abstraction for SSRF public-IP pinning and test host overrides.
 
 use std::future::Future;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
 use std::sync::Arc;
-use std::task::{Context, Poll};
 
-use hyper_util::client::legacy::connect::dns::Name as DnsName;
-use tower_service::Service;
+use crate::url_parse::Url;
+
+use super::client::HttpError;
 
 pub(super) type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
@@ -19,31 +19,46 @@ pub(crate) type DnsResolving = Pin<Box<dyn Future<Output = Result<DnsAddrs, BoxE
 
 /// Custom DNS resolver abstraction used for SSRF public-IP pinning and test host overrides.
 pub(crate) trait DnsResolver: Send + Sync {
-    fn resolve(&self, name: DnsName) -> DnsResolving;
+    fn resolve(&self, host: &str) -> DnsResolving;
 }
 
-#[derive(Clone)]
-pub(super) struct DynDnsService(pub(super) Arc<dyn DnsResolver>);
-
-impl Service<DnsName> for DynDnsService {
-    type Response = DnsAddrs;
-    type Error = BoxError;
-    type Future = DnsResolving;
-
-    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        Poll::Ready(Ok(()))
+/// Resolves and pins non-literal hostnames through `resolver` when no proxy is configured.
+pub(super) async fn resolve_pinned_addrs(
+    resolver: Option<&Arc<dyn DnsResolver>>,
+    url: &Url,
+    has_proxy: bool,
+) -> Result<Option<Vec<SocketAddr>>, HttpError> {
+    if has_proxy {
+        return Ok(None);
     }
-
-    fn call(&mut self, name: DnsName) -> Self::Future {
-        self.0.resolve(name)
+    let Some(resolver) = resolver else {
+        return Ok(None);
+    };
+    let Some(raw_host) = url.host_str() else {
+        return Err(HttpError::msg("missing_host"));
+    };
+    let clean = raw_host.trim_matches(['[', ']']);
+    if clean.parse::<IpAddr>().is_ok() {
+        return Ok(None);
     }
+    let addrs: Vec<SocketAddr> = resolver
+        .resolve(clean)
+        .await
+        .map_err(|e| HttpError::msg(e.to_string()))?
+        .collect();
+    if addrs.is_empty() {
+        return Err(HttpError::msg("dns_no_addresses"));
+    }
+    Ok(Some(addrs))
 }
 
+#[cfg(test)]
 pub(super) struct SystemDnsResolver;
 
+#[cfg(test)]
 impl DnsResolver for SystemDnsResolver {
-    fn resolve(&self, name: DnsName) -> DnsResolving {
-        let host = name.as_str().to_owned();
+    fn resolve(&self, host: &str) -> DnsResolving {
+        let host = host.to_owned();
         Box::pin(async move {
             let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0))
                 .await
@@ -62,11 +77,11 @@ pub(super) struct OverrideDnsResolver {
 
 #[cfg(test)]
 impl DnsResolver for OverrideDnsResolver {
-    fn resolve(&self, name: DnsName) -> DnsResolving {
-        if name.as_str().eq_ignore_ascii_case(&self.host) {
+    fn resolve(&self, host: &str) -> DnsResolving {
+        if host.eq_ignore_ascii_case(&self.host) {
             let addr = self.addr;
             return Box::pin(async move { Ok(Box::new(std::iter::once(addr)) as DnsAddrs) });
         }
-        SystemDnsResolver.resolve(name)
+        SystemDnsResolver.resolve(host)
     }
 }

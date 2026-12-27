@@ -19,7 +19,6 @@ use http::header::{
     ACCEPT, ACCEPT_LANGUAGE, CONTENT_TYPE, HeaderMap, HeaderValue, LOCATION, USER_AGENT,
 };
 use http::{Method, StatusCode};
-use hyper_util::client::legacy::connect::dns::Name;
 
 use crate::http_clients::{
     DnsAddrs, DnsResolver, DnsResolving, HttpClient, HttpError, HttpResponse,
@@ -455,8 +454,8 @@ impl PublicOnlyDnsResolver {
 }
 
 impl DnsResolver for PublicOnlyDnsResolver {
-    fn resolve(&self, name: Name) -> DnsResolving {
-        let host = name.as_str().to_owned();
+    fn resolve(&self, host: &str) -> DnsResolving {
+        let host = host.to_owned();
         let localhost_detail = self.localhost_detail;
         let no_public_address_detail = self.no_public_address_detail;
         Box::pin(async move {
@@ -517,7 +516,7 @@ mod tests {
     struct FixedTestDns(SocketAddr);
 
     impl DnsResolver for FixedTestDns {
-        fn resolve(&self, _name: Name) -> DnsResolving {
+        fn resolve(&self, _host: &str) -> DnsResolving {
             let addr = self.0;
             Box::pin(async move { Ok(Box::new(std::iter::once(addr)) as DnsAddrs) })
         }
