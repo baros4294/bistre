@@ -6,6 +6,7 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../motion/bistre_motion_widgets.dart';
 import '../motion/scroll_edge_fade.dart';
+import '../primitives/folio_surfaces.dart' show BistreScaffoldBody;
 import '../primitives/ink_primitives.dart';
 import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
@@ -135,7 +136,10 @@ abstract final class PopoverPlacement {
     final headerReserve = scale >= kHeaderStackTextScale
         ? math.max(headerClearance * scale, 108.0)
         : headerClearance * scale;
-    final usableTop = padding.top + headerReserve + margin;
+    final bodyTop = BistreScaffoldBody.topOf(anchor);
+    final usableTop = bodyTop != null
+        ? math.max(padding.top + margin, bodyTop + margin)
+        : padding.top + headerReserve + margin;
     final box = _mountedBox(anchor);
     if (box == null) {
       return (

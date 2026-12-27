@@ -261,15 +261,21 @@ class InlineBranchCompareCard extends StatelessWidget {
         hovered ? theme.hoverTint : fill,
         radius: BistreRadius.full,
         border: borderColor,
-        padding: BistreSpacing.xy(8, 3),
-        child: InkText.caption(
-          summary.isActive
-              ? '$label · ${l10n.t(L10nKey.chatBranchCompareActive)}'
-              : label,
-          color: summary.isActive ? theme.accentBrass : theme.inkPrimary,
-          fontWeight: selected ? FontWeight.w600 : null,
-          tabularFigures: true,
-        ),
+        padding: BistreSpacing.xy(10, 4),
+        child: bistreRow([
+          if (summary.isActive) bistreDot(theme.accentBrass, 6),
+          Flexible(
+            child: InkText.caption(
+              summary.isActive
+                  ? '$label · ${l10n.t(L10nKey.chatBranchCompareActive)}'
+                  : label,
+              color: summary.isActive ? theme.accentBrass : theme.inkPrimary,
+              fontWeight: selected ? FontWeight.w600 : null,
+              tabularFigures: true,
+              singleLine: true,
+            ),
+          ),
+        ], spacing: 6),
       ),
     );
   }

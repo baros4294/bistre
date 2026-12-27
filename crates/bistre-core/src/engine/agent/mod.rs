@@ -11,7 +11,7 @@ mod tests;
 use crate::cron;
 use crate::engine_runs::utc_now_unix_ms;
 use crate::events::{emit, emit_logged};
-use crate::off_worker::{in_place, off_worker};
+use crate::off_worker::off_worker;
 use crate::{
     AgentRunRecord, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord, CursorEventRecord,
     EngineEvent, InProcessEngine, MemoryEntryRecord, NodeRecord, Path, PowerGuardStatus,
@@ -45,10 +45,10 @@ impl InProcessEngine {
         self.delete_memory_entry(entry_id: String) -> () => self.storage.delete_memory_entry(entry_id);
         self.discover_skills(thread_id: Option<String>) -> Vec<skills::SkillIndexEntry> => { let dir = self.data_dir.clone(); off_worker(&self.storage, move |s| Ok(skills::discover_skills_for_thread(s, &dir, thread_id.as_deref()))).await };
         self.load_skill_body(thread_id: Option<String>, skill_path: String) -> String => { let dir = self.data_dir.clone(); off_worker(&self.storage, move |s| skills::load_skill_body_for_thread(s, &dir, thread_id.as_deref(), Path::new(&skill_path))).await };
-        self.workspace_hooks_status(workspace_root: String) -> Option<hooks::WorkspaceHooksStatus> => in_place(|| self.workspace_hooks_status_inner(Path::new(&workspace_root)));
-        self.approve_workspace_hooks(workspace_root: String, digest: String) -> () => in_place(|| self.approve_workspace_hooks_inner(Path::new(&workspace_root), &digest));
+        self.workspace_hooks_status(workspace_root: String) -> Option<hooks::WorkspaceHooksStatus> => self.workspace_hooks_status_inner(workspace_root).await;
+        self.approve_workspace_hooks(workspace_root: String, digest: String) -> () => self.approve_workspace_hooks_inner(workspace_root, digest).await;
         self.list_cron_jobs() -> Vec<CronJobRecord> => off_worker(&self.storage, bistre_storage::StorageHandle::list_cron_jobs).await;
-        self.inspect_next_request(thread_id: String, draft: String) -> crate::context_breakdown::InspectedRequest => in_place(|| self.inspect_next_request_inner(&thread_id, &draft));
+        self.inspect_next_request(thread_id: String, draft: String) -> crate::context_breakdown::InspectedRequest => self.inspect_next_request_inner(thread_id, draft).await;
         self.transcribe_dictation_audio(wav_bytes: Vec<u8>) -> String => self.transcribe_dictation_audio_inner(wav_bytes).await;
         self.list_background_tasks(thread_id: Option<String>, limit: u32) -> Vec<bistre_protocol::BackgroundTaskRecord> => self.bg_tasks.list_tasks(thread_id.as_deref(), usize::try_from(limit).unwrap_or(50));
         self.kill_background_task(task_id: String) -> bool => Ok(self.bg_tasks.kill_task(&task_id));

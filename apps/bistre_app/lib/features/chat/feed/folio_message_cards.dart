@@ -19,6 +19,7 @@ import '../timeline/tool_approval_controls.dart' show ToolApprovalResponder;
 import '../timeline/tool_timeline_view.dart';
 import '../timeline/turn_timeline.dart';
 import '../timeline/unified_thinking_tool_drawer.dart';
+import 'content_direction.dart';
 
 export 'earlier_messages_button.dart'
     show
@@ -75,7 +76,11 @@ class CompactionSummaryCard extends StatelessWidget {
             titleColor: theme.accentBrass,
             leading: const BistreIcon.accent(BistreUiIcon.document, size: 14),
           ),
-          InkText.compact(text, color: theme.inkSecondary),
+          InkText.compact(
+            text,
+            color: theme.inkSecondary,
+            textDirection: contentDirection(text),
+          ),
         ], spacing: 8),
       ),
     );
@@ -352,9 +357,9 @@ class BranchFoldBannerCard extends StatelessWidget {
       runSpacing: BistreSpacing.s4,
       center: true,
     );
-    return BistreSpacing.symV(10).pad(
+    return BistreSpacing.symV(8).pad(
       FolioSurface(
-        padding: BistreSpacing.steb(14, 12, 14, 12),
+        padding: BistreSpacing.steb(14, 10, 14, 10),
         child: bistreColumn([
           SizedBox(
             width: double.infinity,
@@ -366,7 +371,11 @@ class BranchFoldBannerCard extends StatelessWidget {
               center: true,
             ),
           ),
-          InkText.compact(fold.summary, color: theme.inkSecondary),
+          InkText.compact(
+            fold.summary,
+            color: theme.inkSecondary,
+            textDirection: contentDirection(fold.summary),
+          ),
         ], spacing: 8),
       ),
     );

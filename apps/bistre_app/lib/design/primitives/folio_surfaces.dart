@@ -2,6 +2,33 @@ import 'package:flutter/widgets.dart';
 
 import '../theme/bistre_theme.dart';
 
+/// Marker widget wrapping [BistreScaffold.body] so anchored popovers can clamp below
+/// the real top chrome (header + active banners) instead of a fixed height guess.
+class BistreScaffoldBody extends StatelessWidget {
+  const BistreScaffoldBody({super.key, required this.child});
+
+  final Widget child;
+
+  /// Global top `dy` of the nearest ancestor [BistreScaffoldBody], if laid out.
+  static double? topOf(BuildContext context) {
+    double? top;
+    context.visitAncestorElements((el) {
+      if (el.widget is BistreScaffoldBody) {
+        final box = el.findRenderObject();
+        if (box is RenderBox && box.hasSize && box.attached) {
+          top = box.localToGlobal(Offset.zero).dy;
+        }
+        return false;
+      }
+      return true;
+    });
+    return top;
+  }
+
+  @override
+  Widget build(BuildContext context) => child;
+}
+
 /// 1. `BistreScaffold`: Edge-to-edge inset-safe page shell (Android 15/16 compliant).
 class BistreScaffold extends StatelessWidget {
   const BistreScaffold({
@@ -28,7 +55,7 @@ class BistreScaffold extends StatelessWidget {
             bistreColumn([
               header,
               const FolioDivider(),
-              body.exp,
+              BistreScaffoldBody(child: body).exp,
               footer,
             ], max: true),
           ),

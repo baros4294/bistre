@@ -12,6 +12,7 @@ class ScrollEdgeFade extends StatefulWidget {
     required this.child,
     this.axis = Axis.vertical,
     this.fadeColor,
+    this.controller,
   });
 
   /// Wraps [child] in a `SingleChildScrollView` with matching [axis] and edge fades.
@@ -26,6 +27,7 @@ class ScrollEdgeFade extends StatefulWidget {
     key: key,
     axis: axis,
     fadeColor: fadeColor,
+    controller: controller,
     child: SingleChildScrollView(
       scrollDirection: axis,
       controller: controller,
@@ -40,6 +42,9 @@ class ScrollEdgeFade extends StatefulWidget {
   /// Background surface color that the edge fades into; defaults to `theme.bgSurface`.
   final Color? fadeColor;
 
+  /// Optional controller used to seed edge-fade visibility when mounted after initial layout.
+  final ScrollController? controller;
+
   @override
   State<ScrollEdgeFade> createState() => _ScrollEdgeFadeState();
 }
@@ -49,6 +54,30 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
   static const double _extentPx = 22;
 
   bool _moreBefore = false, _moreAfter = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncFromController();
+  }
+
+  @override
+  void didUpdateWidget(covariant ScrollEdgeFade oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller ||
+        oldWidget.axis != widget.axis) {
+      _syncFromController();
+    }
+  }
+
+  void _syncFromController() {
+    final c = widget.controller;
+    if (c == null || !c.hasClients) return;
+    final m = c.position;
+    if (m.axis != widget.axis || !m.hasContentDimensions) return;
+    _moreBefore = m.pixels > m.minScrollExtent + 0.5;
+    _moreAfter = m.pixels < m.maxScrollExtent - 0.5;
+  }
 
   bool _onMetrics(ScrollMetrics m) {
     if (m.axis != widget.axis) return false;

@@ -206,7 +206,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
       final headerSurface = theme.bgSurface.withValues(
         alpha: theme.isDark ? 0.72 : 0.85,
       );
-      const codePad = EdgeInsetsDirectional.fromSTEB(16, 14, 18, 14);
+      const codePad = EdgeInsetsDirectional.fromSTEB(16, 14, 24, 14);
       // Chunk rows paint without their newline; copying puts it back.
       const codeText = CodeChunkColumn();
       // Source code is always left-to-right even inside RTL Arabic conversations.

@@ -283,33 +283,36 @@ impl InProcessEngine {
     /// The workspace's hooks, their digest, and whether exactly this file is approved.
     pub(crate) fn workspace_hooks_status_inner(
         &self,
-        root: &Path,
-    ) -> BistreResult<Option<crate::hooks::WorkspaceHooksStatus>> {
-        let Some(file) = crate::hooks::load_workspace_hooks(root)? else {
-            return Ok(None);
-        };
-        let approved = self
-            .storage
-            .get_kv_meta(&crate::hooks::hooks_approval_key(root))?;
-        Ok(Some(crate::hooks::WorkspaceHooksStatus {
-            approved: approved.as_deref() == Some(file.digest.as_str()),
-            hooks: file.hooks,
-            digest: file.digest,
-        }))
+        workspace_root: String,
+    ) -> crate::off_worker::OffWorkerFuture<Option<crate::hooks::WorkspaceHooksStatus>> {
+        crate::off_worker::off_worker(&self.storage, move |storage| {
+            let root = Path::new(&workspace_root);
+            let Some(file) = crate::hooks::load_workspace_hooks(root)? else {
+                return Ok(None);
+            };
+            let approved = storage.get_kv_meta(&crate::hooks::hooks_approval_key(root))?;
+            Ok(Some(crate::hooks::WorkspaceHooksStatus {
+                approved: approved.as_deref() == Some(file.digest.as_str()),
+                hooks: file.hooks,
+                digest: file.digest,
+            }))
+        })
     }
 
     /// Approves the hooks file the user reviewed; a file changed since is refused.
     pub(crate) fn approve_workspace_hooks_inner(
         &self,
-        root: &Path,
-        digest: &str,
-    ) -> BistreResult<()> {
-        let current = crate::hooks::load_workspace_hooks(root)?.map(|f| f.digest);
-        if current.as_deref() != Some(digest) {
-            return Err(crate::tool_spill::err_invalid("hooks_changed"));
-        }
-        self.storage
-            .set_kv_meta(crate::hooks::hooks_approval_key(root), digest.to_owned())
+        workspace_root: String,
+        digest: String,
+    ) -> crate::off_worker::OffWorkerFuture<()> {
+        crate::off_worker::off_worker(&self.storage, move |storage| {
+            let root = Path::new(&workspace_root);
+            let current = crate::hooks::load_workspace_hooks(root)?.map(|f| f.digest);
+            if current.as_deref() != Some(digest.as_str()) {
+                return Err(crate::tool_spill::err_invalid("hooks_changed"));
+            }
+            storage.set_kv_meta(crate::hooks::hooks_approval_key(root), digest)
+        })
     }
 
     /// Validates and saves a provider's custom headers and body, bound to its origin.

@@ -2,8 +2,9 @@
 
 use crate::providers::AtomicStopSignal;
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::io::Write;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Instant;
 
 use bistre_protocol::{
@@ -43,8 +44,37 @@ fn bump(f: impl FnOnce(&mut StepCounters)) {
     });
 }
 
+static APPEND_AGENT_PROMPT_BY_THREAD: LazyLock<Mutex<HashMap<String, usize>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
 pub(crate) fn note_append_agent_prompt_context() {
     bump(|v| v.append_agent_prompt += 1);
+}
+
+pub(crate) fn note_append_agent_prompt_for_thread(thread_id: &str) {
+    let mut map = bistre_protocol::lock_or_recover(
+        &APPEND_AGENT_PROMPT_BY_THREAD,
+        "append_agent_prompt_by_thread",
+    );
+    *map.entry(thread_id.to_owned()).or_insert(0) += 1;
+}
+
+fn reset_append_agent_prompt_for_thread(thread_id: &str) {
+    bistre_protocol::lock_or_recover(
+        &APPEND_AGENT_PROMPT_BY_THREAD,
+        "append_agent_prompt_by_thread",
+    )
+    .remove(thread_id);
+}
+
+fn read_append_agent_prompt_for_thread(thread_id: &str) -> usize {
+    bistre_protocol::lock_or_recover(
+        &APPEND_AGENT_PROMPT_BY_THREAD,
+        "append_agent_prompt_by_thread",
+    )
+    .get(thread_id)
+    .copied()
+    .unwrap_or(0)
 }
 
 pub(crate) fn note_resolve_turn_tool_catalog_strict() {
@@ -295,6 +325,7 @@ async fn multi_step_prepare_step_benchmark_and_counts() -> Result<(), Box<dyn st
     let mut run = harness.durable_run();
     let _warmup = crate::compaction::estimate_tokens_for_text("warmup");
     reset_counters();
+    reset_append_agent_prompt_for_thread(&harness.thread_id);
     let mut first_prompt = String::new();
     for step_idx in 0..10 {
         let prepared = prepare_ready(&mut run).await?;
@@ -306,7 +337,7 @@ async fn multi_step_prepare_step_benchmark_and_counts() -> Result<(), Box<dyn st
     }
     let counts = read_counters();
     assert_ne!(first_prompt, "");
-    assert_eq!(counts.append_agent_prompt, 1);
+    assert_eq!(read_append_agent_prompt_for_thread(&harness.thread_id), 1);
     assert_eq!(counts.resolve_catalog, 1);
     assert_eq!(counts.full_branch_tokens, 0);
     assert_eq!(counts.schema_tokens, 10);
@@ -319,9 +350,10 @@ async fn thread_mode_switch_rebuilds_frozen_prompt_and_base_tokens()
     let harness = StepTestHarness::new(4, 2)?;
     let mut run = harness.durable_run();
     reset_counters();
+    reset_append_agent_prompt_for_thread(&harness.thread_id);
     let step1 = prepare_ready(&mut run).await?;
     let act_tokens = crate::compaction::estimate_tokens_for_text(&step1.effective_system_prompt);
-    assert_eq!(read_counters().append_agent_prompt, 1);
+    assert_eq!(read_append_agent_prompt_for_thread(&harness.thread_id), 1);
     assert_eq!(
         run.frozen_prefix
             .system_prompt
@@ -331,8 +363,9 @@ async fn thread_mode_switch_rebuilds_frozen_prompt_and_base_tokens()
     );
 
     reset_counters();
+    reset_append_agent_prompt_for_thread(&harness.thread_id);
     let step2 = prepare_ready(&mut run).await?;
-    assert_eq!(read_counters().append_agent_prompt, 0);
+    assert_eq!(read_append_agent_prompt_for_thread(&harness.thread_id), 0);
     assert_eq!(step2.effective_system_prompt, step1.effective_system_prompt);
 
     harness.storage.update_thread(
@@ -343,9 +376,10 @@ async fn thread_mode_switch_rebuilds_frozen_prompt_and_base_tokens()
         },
     )?;
     reset_counters();
+    reset_append_agent_prompt_for_thread(&harness.thread_id);
     let step3 = prepare_ready(&mut run).await?;
     let plan_tokens = crate::compaction::estimate_tokens_for_text(&step3.effective_system_prompt);
-    assert_eq!(read_counters().append_agent_prompt, 1);
+    assert_eq!(read_append_agent_prompt_for_thread(&harness.thread_id), 1);
     assert_ne!(step3.effective_system_prompt, step1.effective_system_prompt);
     assert_eq!(
         run.frozen_prefix

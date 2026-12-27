@@ -3,6 +3,7 @@
 use bistre_protocol::{
     BinaryRpcPayload, DiagnosticKey, NodeRecord, NodeRole, ThreadMode, ThreadSummary,
     TreeOutlineNode, decode_projected_nodes, decode_thread_summaries, decode_tree_outline,
+    encode_projected_nodes, encode_thread_summaries, encode_tree_outline,
 };
 
 use super::rpc_bin::{extract_rpc_bin_payload, is_rpc_bin_method};
@@ -129,7 +130,8 @@ fn passes_through_matching_projection_bytes_and_fails_closed_otherwise() {
 }
 
 #[test]
-fn encodes_history_payloads_and_rejects_mismatches() -> Result<(), Box<dyn std::error::Error>> {
+fn passes_through_history_payload_bytes_and_rejects_mismatches()
+-> Result<(), Box<dyn std::error::Error>> {
     let threads = vec![ThreadSummary {
         id: "t1".into(),
         workspace_id: "w1".into(),
@@ -148,10 +150,13 @@ fn encodes_history_payloads_and_rejects_mismatches() -> Result<(), Box<dyn std::
         created_at_ms: 10,
         updated_at_ms: 20,
     }];
+    let mut threads_wire = Vec::new();
+    encode_thread_summaries(&threads, &mut threads_wire)?;
     let t_bytes = extract_rpc_bin_payload(
         "list_threads",
-        Some(BinaryRpcPayload::Threads(threads.clone())),
+        Some(BinaryRpcPayload::ThreadsBytes(threads_wire.clone())),
     )?;
+    assert_eq!(t_bytes, threads_wire);
     assert_eq!(decode_thread_summaries(&t_bytes)?, threads);
 
     let outline = vec![TreeOutlineNode {
@@ -161,10 +166,13 @@ fn encodes_history_payloads_and_rejects_mismatches() -> Result<(), Box<dyn std::
         preview: "hello".into(),
         created_at_ms: 10,
     }];
+    let mut outline_wire = Vec::new();
+    encode_tree_outline(&outline, &mut outline_wire)?;
     let o_bytes = extract_rpc_bin_payload(
         "list_tree_outline",
-        Some(BinaryRpcPayload::TreeOutline(outline.clone())),
+        Some(BinaryRpcPayload::TreeOutlineBytes(outline_wire.clone())),
     )?;
+    assert_eq!(o_bytes, outline_wire);
     assert_eq!(decode_tree_outline(&o_bytes)?, outline);
 
     let node = NodeRecord {
@@ -176,16 +184,20 @@ fn encodes_history_payloads_and_rejects_mismatches() -> Result<(), Box<dyn std::
         provider_meta_json: Some(r#"{"truncated":true,"origin":"hidden"}"#.into()),
         created_at_ms: 30,
     };
+    let mut nodes_wire = Vec::new();
+    encode_projected_nodes(&[node], &mut nodes_wire)?;
     for method in [
         "list_nodes",
         "list_nodes_window",
         "list_nodes_window_around",
         "list_pinned_nodes",
     ] {
-        let n_bytes =
-            extract_rpc_bin_payload(method, Some(BinaryRpcPayload::Nodes(vec![node.clone()])))?;
+        let n_bytes = extract_rpc_bin_payload(
+            method,
+            Some(BinaryRpcPayload::ProjectedNodesBytes(nodes_wire.clone())),
+        )?;
+        assert_eq!(n_bytes, nodes_wire);
         let decoded = decode_projected_nodes(&n_bytes)?;
-        assert_eq!(decoded.len(), 1);
         let first = decoded.first().ok_or("missing projected node")?;
         assert!(first.truncated);
         assert_eq!(
@@ -194,8 +206,10 @@ fn encodes_history_payloads_and_rejects_mismatches() -> Result<(), Box<dyn std::
         );
     }
 
-    let bad_nodes =
-        extract_rpc_bin_payload("list_nodes", Some(BinaryRpcPayload::Threads(Vec::new())));
+    let bad_nodes = extract_rpc_bin_payload(
+        "list_nodes",
+        Some(BinaryRpcPayload::ThreadsBytes(Vec::new())),
+    );
     assert_eq!(
         bad_nodes
             .as_ref()

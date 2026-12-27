@@ -270,6 +270,7 @@ class MarkdownTableCard extends StatelessWidget {
         InkText.caption(
           _headerMetadata(l10n),
           color: theme.inkSecondary,
+          singleLine: true,
           tabularFigures: true,
         ).exp,
         BistreCopyIconButton(

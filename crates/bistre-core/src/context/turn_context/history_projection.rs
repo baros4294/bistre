@@ -113,7 +113,8 @@ pub(crate) fn load_thread_mode(
 
 /// Assembles the frozen system prompt (project instructions, workspace `AGENTS.md`/`CLAUDE.md`,
 /// skills index, and saved memory entries) without dynamic goal reminders so `system_hash` and
-/// provider KV prefixes remain immutable.
+/// provider KV prefixes remain immutable. Callers on async runtimes must invoke this on a
+/// blocking-pool thread (`crate::off_worker::off_worker` / `blocking`).
 pub(crate) fn build_frozen_system_prompt(
     storage: &StorageHandle,
     thread_id: &str,
@@ -121,10 +122,9 @@ pub(crate) fn build_frozen_system_prompt(
     system_prompt: &str,
 ) -> String {
     let mut prompt = system_prompt.to_owned();
-    // Reads AGENTS.md and walks SKILL.md files: off the worker a reply may stream on.
-    crate::off_worker::in_place(|| {
-        crate::agent_context::append_agent_prompt_context(storage, thread_id, mode, &mut prompt);
-    });
+    crate::agent_context::append_agent_prompt_context(storage, thread_id, mode, &mut prompt);
+    #[cfg(test)]
+    crate::engine::engine_runs_step_tests::note_append_agent_prompt_for_thread(thread_id);
     prompt
 }
 

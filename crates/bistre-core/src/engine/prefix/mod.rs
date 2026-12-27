@@ -1,8 +1,9 @@
 //! Frozen prefix state and append-only trailing context helpers for `DurableRun`.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
-use bistre_protocol::{NodeRecord, ThreadMode};
+use bistre_protocol::{BistreResult, NodeRecord, ThreadMode};
 use bistre_storage::StorageHandle;
 
 use crate::agent_tools::ActiveToolCatalog;
@@ -21,31 +22,34 @@ pub(crate) struct FrozenPrefixState {
 
 impl FrozenPrefixState {
     /// Returns the frozen system prompt and base token estimate for `mode`, computing and
-    /// snapshotting saved memory on the first step of a run (or after a mode switch).
-    pub(crate) fn resolve_system_prompt(
+    /// snapshotting saved memory on the blocking pool on the first step of a run (or after a mode
+    /// switch).
+    pub(crate) async fn resolve_system_prompt(
         &mut self,
-        storage: &StorageHandle,
+        storage: &Arc<StorageHandle>,
         thread_id: &str,
         model: &str,
         mode: ThreadMode,
         base_system_prompt: &str,
-    ) -> (String, u64) {
+    ) -> BistreResult<(String, u64)> {
         if let Some((m, cached, tokens)) = &self.system_prompt
             && *m == mode
         {
-            return (cached.clone(), *tokens);
+            return Ok((cached.clone(), *tokens));
         }
-        let prompt = crate::turn_context::build_frozen_system_prompt(
-            storage,
-            thread_id,
-            mode,
-            base_system_prompt,
-        );
-        let base_tokens = compaction::estimate_tokens_for_model(&prompt, Some(model));
-        let snap = crate::agent_context::snapshot_saved_memory_entries(storage, thread_id);
+        let tid = thread_id.to_owned();
+        let mdl = model.to_owned();
+        let base = base_system_prompt.to_owned();
+        let (prompt, base_tokens, snap) = crate::off_worker::off_worker(storage, move |s| {
+            let prompt = crate::turn_context::build_frozen_system_prompt(s, &tid, mode, &base);
+            let base_tokens = compaction::estimate_tokens_for_model(&prompt, Some(&mdl));
+            let snap = crate::agent_context::snapshot_saved_memory_entries(s, &tid);
+            Ok((prompt, base_tokens, snap))
+        })
+        .await?;
         self.system_prompt = Some((mode, prompt.clone(), base_tokens));
         self.memory_snapshot = Some((mode, snap));
-        (prompt, base_tokens)
+        Ok((prompt, base_tokens))
     }
 
     /// Reuses the frozen tool catalog for `mode` (keeping live safety/workspace policy), runs

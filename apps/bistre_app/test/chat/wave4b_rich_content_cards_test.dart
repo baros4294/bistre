@@ -1,7 +1,11 @@
+import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/bridge/display_frame.dart';
 import 'package:bistre_app/design/motion/folio_activity_indicators.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/feed/folio_message_cards.dart';
 import 'package:bistre_app/features/chat/feed/inline_branch_compare.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_table_card.dart';
 import 'package:bistre_app/features/chat/markdown/mermaid_canvas_view.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
@@ -403,6 +407,104 @@ void main() {
       );
       expect(vi.t(L10nKey.chatBranchCompareTurns, {'count': 1}), '1 lượt');
       expect(vi.t(L10nKey.chatBranchCompareTurns, {'count': 3}), '3 lượt');
+    },
+  );
+
+  testWidgets(
+    'MarkdownTableCard keeps single-line header at 200% scale on 320 dp phone and BranchFoldBannerCard preserves LTR prose in RTL Arabic',
+    (tester) async {
+      const block = TableDisplayBlock(
+        id: 'tbl-1',
+        header: <DisplayTableCell>[
+          DisplayTableCell(
+            runs: <DisplayRun>[DisplayRun(kind: 'text', text: 'Region')],
+            plain: 'Region',
+          ),
+          DisplayTableCell(
+            runs: <DisplayRun>[DisplayRun(kind: 'text', text: 'Spend')],
+            plain: 'Spend',
+          ),
+          DisplayTableCell(
+            runs: <DisplayRun>[DisplayRun(kind: 'text', text: 'Delta')],
+            plain: 'Delta',
+          ),
+          DisplayTableCell(
+            runs: <DisplayRun>[DisplayRun(kind: 'text', text: 'Status')],
+            plain: 'Status',
+          ),
+        ],
+        alignments: <TextAlign>[
+          TextAlign.start,
+          TextAlign.end,
+          TextAlign.end,
+          TextAlign.start,
+        ],
+        rows: <List<DisplayTableCell>>[
+          <DisplayTableCell>[
+            DisplayTableCell(
+              runs: <DisplayRun>[DisplayRun(kind: 'text', text: 'eu-west-1')],
+              plain: 'eu-west-1',
+            ),
+            DisplayTableCell(
+              runs: <DisplayRun>[DisplayRun(kind: 'text', text: '48,210')],
+              plain: '48,210',
+            ),
+            DisplayTableCell(
+              runs: <DisplayRun>[DisplayRun(kind: 'text', text: '+12%')],
+              plain: '+12%',
+            ),
+            DisplayTableCell(
+              runs: <DisplayRun>[DisplayRun(kind: 'text', text: 'OK')],
+              plain: 'OK',
+            ),
+          ],
+        ],
+        csv: 'Region,Spend,Delta,Status\neu-west-1,48210,+12%,OK',
+        markdown: '| Region | Spend | Delta | Status |',
+      );
+      await pumpThemed(
+        tester,
+        SizedBox(
+          width: 300,
+          child: MarkdownTableCard(
+            block: block,
+            renderMath: false,
+            onCopyCode: (_) {},
+            onOpenLink: (_) {},
+          ),
+        ),
+        size: const Size(320, 640),
+        textScale: 2.0,
+        withOverlay: false,
+      );
+      await tester.pumpAndSettle();
+      final headerText = tester.widget<Text>(
+        find.descendant(
+          of: find.byType(MarkdownTableCard),
+          matching: find.textContaining('Table'),
+        ),
+      );
+      expect(headerText.maxLines, 1);
+      expect(headerText.overflow, TextOverflow.ellipsis);
+      expect(tester.takeException(), isNull);
+
+      await pumpThemed(
+        tester,
+        const BranchFoldBannerCard(
+          fold: EngineRenderBranchFold(
+            foldedBranchHead: 'head-1',
+            foldedCount: 4,
+            summary: 'Summarized earlier WAL lock audit notes.',
+          ),
+        ),
+        locale: 'ar',
+        textScale: 2.0,
+        withOverlay: false,
+      );
+      final summaryText = tester.widget<Text>(
+        find.text('Summarized earlier WAL lock audit notes.'),
+      );
+      expect(summaryText.textDirection, TextDirection.ltr);
     },
   );
 }
