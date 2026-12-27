@@ -791,7 +791,7 @@ def _extract_yaml_block(workflow_text: str, key: str) -> dict[str, str]:
 
 def _run_automerge_with_stub_gh(
     script: str,
-    stitch_token: str,
+    automerge_token: str,
     fallback_token: str,
     merge_outcomes: list[tuple[int, str]] | None = None,
     api_pull_outcomes: list[tuple[int, str]] | None = None,
@@ -824,7 +824,7 @@ def _run_automerge_with_stub_gh(
             "    f.write(json.dumps({\n"
             "        'args': args,\n"
             "        'gh_token': os.environ.get('GH_TOKEN'),\n"
-            "        'stitch_token': os.environ.get('STITCH_AUTOMERGE_TOKEN'),\n"
+            "        'automerge_token': os.environ.get('AUTOMERGE_TOKEN'),\n"
             "        'fallback_token': os.environ.get('GITHUB_FALLBACK_TOKEN'),\n"
             "    }) + '\\n')\n"
             "def pop_outcome(key):\n"
@@ -860,7 +860,7 @@ def _run_automerge_with_stub_gh(
         env = {
             **os.environ,
             "PATH": f"{root}{os.pathsep}{os.environ.get('PATH', '')}",
-            "STITCH_AUTOMERGE_TOKEN": stitch_token,
+            "AUTOMERGE_TOKEN": automerge_token,
             "GITHUB_FALLBACK_TOKEN": fallback_token,
             "AUTOMERGE_RETRY_DELAY_SECONDS": "0",
             "REPO": "baros4294/bistre",
@@ -885,7 +885,7 @@ class AutomergeWorkflowTests(unittest.TestCase):
 
     def test_automerge_token_fallback_and_conditional_ci_dispatch(self) -> None:
         workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
-        self.assertIn("STITCH_AUTOMERGE_TOKEN: ${{ secrets.STITCH_AUTOMERGE_TOKEN }}", workflow_text)
+        self.assertIn("AUTOMERGE_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }}", workflow_text)
         self.assertIn("GITHUB_FALLBACK_TOKEN: ${{ github.token }}", workflow_text)
         self.assertNotIn("\u2014", workflow_text)
 
@@ -894,7 +894,7 @@ class AutomergeWorkflowTests(unittest.TestCase):
 
         _, custom_calls = _run_automerge_with_stub_gh(script, "ghp_custom_token", "ghs_fallback_token")
         self.assertTrue(all(c["gh_token"] == "ghp_custom_token" for c in custom_calls))
-        self.assertTrue(all(c["stitch_token"] is None and c["fallback_token"] is None for c in custom_calls))
+        self.assertTrue(all(c["automerge_token"] is None and c["fallback_token"] is None for c in custom_calls))
         custom_cmds = [c["args"] for c in custom_calls]
         self.assertIn(["pr", "merge", "42", "--repo", "baros4294/bistre", "--squash", "--delete-branch", "--match-head-commit", "abc1234"], custom_cmds)
         self.assertFalse(any(args[:2] == ["workflow", "run"] for args in custom_cmds))
@@ -2529,6 +2529,63 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
                 cmd,
                 f"gradlew excludes compileFlutterBuildDebug without copyFlutterAssetsDebug: {cmd}",
             )
+
+    def test_workflow_job_names_never_embed_expressions(self) -> None:
+        workflows_dir = REPO_ROOT / ".github/workflows"
+        workflow_files = sorted(
+            p for p in workflows_dir.iterdir() if p.suffix in {".yml", ".yaml"}
+        )
+        self.assertTrue(workflow_files, "Expected workflow files under .github/workflows/")
+
+        checked_jobs = 0
+        violations: list[str] = []
+        for wf in workflow_files:
+            in_jobs = False
+            current_job: str | None = None
+            collecting_name_block = False
+            for lineno, raw in enumerate(wf.read_text(encoding="utf-8").splitlines(), start=1):
+                stripped = raw.strip()
+                if not stripped or stripped.startswith("#"):
+                    continue
+                indent = len(raw) - len(raw.lstrip(" "))
+                if collecting_name_block:
+                    if indent > 4:
+                        if "${{" in stripped:
+                            violations.append(f"{wf.name}:{lineno} ({current_job}): {stripped}")
+                        continue
+                    collecting_name_block = False
+                if indent == 0:
+                    in_jobs = stripped == "jobs:" or stripped.startswith("jobs: #")
+                    current_job = None
+                    continue
+                if not in_jobs:
+                    continue
+                if indent == 2 and stripped.endswith(":"):
+                    current_job = stripped[:-1]
+                    continue
+                if indent == 4 and current_job is not None and stripped.startswith("name:"):
+                    checked_jobs += 1
+                    val = stripped[len("name:") :].strip()
+                    if val in {">", ">-", "|", "|-"}:
+                        collecting_name_block = True
+                    elif "${{" in val:
+                        violations.append(f"{wf.name}:{lineno} ({current_job}): {stripped}")
+
+        self.assertGreater(checked_jobs, 0, "Expected to inspect at least one workflow job name")
+        self.assertEqual(
+            violations,
+            [],
+            "Workflow job names must be static (no ${{ ... }} expressions left unexpanded when skipped):\n"
+            + "\n".join(violations),
+        )
+
+        plan_outputs = ci_planner.format_outputs(
+            {"selected_jobs": ["rust-linux", "rust-windows"], "rust_full_workspace": True}
+        )
+        rust_test_matrix = json.loads(plan_outputs["rust_test_matrix"])
+        self.assertTrue(rust_test_matrix)
+        for entry in rust_test_matrix:
+            self.assertNotIn("label", entry, f"Unused matrix label key in {entry!r}")
 
 
 class SqliteFlagsConfigTests(unittest.TestCase):

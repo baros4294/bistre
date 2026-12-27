@@ -4,6 +4,7 @@ mod video_extract;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::sync::Arc;
 
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, NodeRecord, NodeRole, ProviderDialect,
@@ -28,7 +29,7 @@ use crate::registry::{Modality, ModalitySet, ModelRates};
 #[cfg(all(test, unix))]
 pub(crate) use video_extract::override_ffmpeg_for_test;
 use video_extract::{
-    cache_dir_for, extract_video_audio_cached, extract_video_keyframes_cached,
+    cache_dir_for, extract_video_audio_cached, extract_video_keyframes_cached, format_video_note,
     rename_keyframes_for_video,
 };
 
@@ -91,11 +92,29 @@ struct PreparedStt {
 
 #[derive(Clone, Copy)]
 struct SttRunner<'a> {
-    storage: &'a StorageHandle,
+    storage: &'a Arc<StorageHandle>,
     client: &'a crate::http_clients::HttpClient,
     stt: Option<&'a PreparedStt>,
     policy: FallbackPolicy,
     stt_sem: &'a Semaphore,
+}
+
+async fn load_fallback_policy_and_stt(
+    storage: &Arc<StorageHandle>,
+    fallback_audio_provider: Option<(&ProviderProfile, &str)>,
+) -> Option<(FallbackPolicy, Option<PreparedStt>)> {
+    let st_init = Arc::clone(storage);
+    let fb_owned = fallback_audio_provider.map(|(p, k)| (p.clone(), k.to_owned()));
+    crate::events::ok_or_warn(
+        crate::off_worker::blocking(move || {
+            let fb_ref = fb_owned.as_ref().map(|(p, k)| (p, k.as_str()));
+            let policy = FallbackPolicy::load(&st_init, fb_ref.map(|(p, _)| p.id.as_str()));
+            let stt = prepare_stt(&st_init, fb_ref);
+            Ok((policy, stt))
+        })
+        .await,
+        "media fallback preparation failed",
+    )
 }
 
 /// Applies audio transcription and video keyframe extraction fallbacks to `history` in place
@@ -105,7 +124,7 @@ struct SttRunner<'a> {
     reason = "Explicit immutable fallback inputs avoid bundling unrelated transport state."
 )]
 pub(crate) async fn prepare_history_media_fallbacks(
-    storage: &StorageHandle,
+    storage: &Arc<StorageHandle>,
     client: &crate::http_clients::HttpClient,
     data_dir: &Path,
     dialect: ProviderDialect,
@@ -114,12 +133,16 @@ pub(crate) async fn prepare_history_media_fallbacks(
     fallback_audio_provider: Option<(&ProviderProfile, &str)>,
     history: &mut [NodeRecord],
 ) -> MediaFallbackOutcome {
+    let Some((policy, stt)) = load_fallback_policy_and_stt(storage, fallback_audio_provider).await
+    else {
+        return MediaFallbackOutcome::default();
+    };
     let plan = FallbackPlanCfg {
         dialect,
         openrouter: bistre_protocol::dialect::is_openrouter_base(base_url),
         reads,
         accepts_images: reads.is_none_or(|m| m.contains(Modality::Image)),
-        policy: FallbackPolicy::load(storage, fallback_audio_provider.map(|(p, _)| p.id.as_str())),
+        policy,
     };
     let mut out = MediaFallbackOutcome::default();
     let (mut seen, mut jobs) = (HashSet::new(), Vec::new());
@@ -136,7 +159,6 @@ pub(crate) async fn prepare_history_media_fallbacks(
         return out;
     }
 
-    let stt = prepare_stt(storage, fallback_audio_provider);
     let stt_sem = Semaphore::new(MAX_CONCURRENT_STT);
     let ffmpeg_sem = Semaphore::new(MAX_CONCURRENT_FFMPEG);
     let runner = SttRunner {
@@ -191,15 +213,6 @@ fn prepare_stt(
         model,
         cfg,
     })
-}
-
-fn format_video_note(name: &str, frames: usize, audio_tr: Option<&str>) -> String {
-    match audio_tr {
-        Some(tr) => format!(
-            "[Video fallback for {name}: extracted {frames} keyframes]\n[Video audio transcript]\n{tr}"
-        ),
-        None => format!("[Video fallback for {name}: extracted {frames} keyframes]"),
-    }
 }
 
 fn apply_results(
@@ -312,24 +325,32 @@ async fn call_stt_trimmed(
 }
 
 async fn reserve_and_transcribe(
-    storage: &StorageHandle,
+    storage: &Arc<StorageHandle>,
     client: &crate::http_clients::HttpClient,
     stt: &PreparedStt,
     catalog_rates: Option<ModelRates>,
     att: &StoredAttachment,
     bytes: &[u8],
 ) -> BistreResult<String> {
-    let reservation = SttReservation::reserve(
+    let reservation = SttReservation::reserve_async(
         storage,
         &stt.provider,
         &stt.model,
         catalog_rates,
         &att.mime_type,
         bytes,
-    )?;
-    let (secs, usage, text) = call_stt_trimmed(client, stt, att, bytes).await?;
-    reservation.settle(secs, &usage, &text);
-    Ok(text)
+    )
+    .await?;
+    match call_stt_trimmed(client, stt, att, bytes).await {
+        Ok((secs, usage, text)) => {
+            reservation.settle_async(secs, &usage, &text).await;
+            Ok(text)
+        }
+        Err(err) => {
+            reservation.release_async().await;
+            Err(err)
+        }
+    }
 }
 
 fn read_cached_transcript(path: &Path) -> Option<String> {
@@ -396,7 +417,7 @@ async fn transcribe_audio_cached(
     reason = "Explicit immutable dictation STT parameters keep billing and transport isolated."
 )]
 pub(crate) async fn transcribe_ephemeral_wav(
-    storage: &StorageHandle,
+    storage: &Arc<StorageHandle>,
     client: &crate::http_clients::HttpClient,
     provider: &ProviderProfile,
     keys: &KeyRing,
@@ -419,11 +440,14 @@ pub(crate) async fn transcribe_ephemeral_wav(
         blob_rel_path: String::new(),
         size_bytes: len,
     };
+    let (st_cfg, prov_cfg) = (Arc::clone(storage), provider.clone());
+    let cfg =
+        crate::off_worker::blocking(move || MediaHttpConfig::load(&st_cfg, &prov_cfg)).await?;
     let stt = PreparedStt {
         provider: provider.clone(),
         keys: keys.clone(),
         model: model.to_owned(),
-        cfg: MediaHttpConfig::load(storage, provider)?,
+        cfg,
     };
     reserve_and_transcribe(storage, client, &stt, catalog_rates, &att, wav_bytes).await
 }

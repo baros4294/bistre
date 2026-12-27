@@ -15,7 +15,9 @@ pub use bistre_protocol::replay_types::{
     ContinuationSegment, GEMINI_THOUGHT_SIGNATURE_BYPASS, ReasoningBlock, ServerStateMeta,
     StoredToolCall, StoredToolResult, TurnOriginMeta,
 };
-use bistre_protocol::{NodeRecord, NodeRole, ProviderDialect};
+use bistre_protocol::{
+    NodeRecord, NodeRole, ProviderDialect, ResolvedContextItem, StoredAttachment,
+};
 use serde_json::Value;
 
 /// Target request context used to validate whether stored opaque metadata may be replayed.
@@ -69,6 +71,8 @@ pub struct ParsedTurnWireMeta {
     pub thinking_text: Option<String>,
     pub continuation_segments: Vec<ContinuationSegment>,
     pub replay_reasoning_content: bool,
+    pub attachments: Vec<StoredAttachment>,
+    pub context_attachments: Vec<ResolvedContextItem>,
 }
 
 /// Short 16-hex-char lowercase `blake3` fingerprint for prefix hashes and cache keys.
@@ -205,49 +209,63 @@ pub fn answer_dangling_tool_calls(history: Vec<NodeRecord>) -> Vec<NodeRecord> {
         .0
 }
 
+const MAX_NULL_STRIP_DEPTH: u8 = 32;
+
+fn has_null_field(v: &Value, depth: u8) -> bool {
+    if depth == 0 {
+        return false;
+    }
+    match v {
+        Value::Object(map) => map
+            .values()
+            .any(|entry| entry.is_null() || has_null_field(entry, depth - 1)),
+        Value::Array(items) => items.iter().any(|item| has_null_field(item, depth - 1)),
+        _ => false,
+    }
+}
+
+/// Removes `null` object members in place, depth-bounded to 32 levels.
+pub fn strip_null_fields(value: &mut Value) {
+    fn strip_in_place(v: &mut Value, depth: u8) {
+        if depth == 0 {
+            return;
+        }
+        match v {
+            Value::Object(map) => {
+                map.retain(|_, entry| !entry.is_null());
+                for entry in map.values_mut() {
+                    strip_in_place(entry, depth - 1);
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    strip_in_place(item, depth - 1);
+                }
+            }
+            _ => {}
+        }
+    }
+    strip_in_place(value, MAX_NULL_STRIP_DEPTH);
+}
+
 /// Drops `null` members from a stored provider item before it is sent back:
 /// some providers reject `"field": null` they would accept as absent. Depth-bounded.
 #[must_use]
 pub fn without_null_fields(value: &Value) -> Value {
-    fn strip(v: &Value, depth: u8) -> Value {
-        if depth == 0 {
-            return v.clone();
-        }
-        match v {
-            Value::Object(map) => Value::Object(
-                map.iter()
-                    .filter(|(_, v)| !v.is_null())
-                    .map(|(k, v)| (k.clone(), strip(v, depth - 1)))
-                    .collect(),
-            ),
-            Value::Array(items) => {
-                Value::Array(items.iter().map(|v| strip(v, depth - 1)).collect())
-            }
-            other => other.clone(),
-        }
+    let mut cloned = value.clone();
+    if has_null_field(&cloned, MAX_NULL_STRIP_DEPTH) {
+        strip_null_fields(&mut cloned);
     }
-    strip(value, 32)
+    cloned
 }
 
 /// Returns `true` when `n` is a projected DAG `BranchFold` summary record.
 #[must_use]
 pub(crate) fn is_branch_fold_record(n: &NodeRecord) -> bool {
-    if n.role != NodeRole::System {
-        return false;
-    }
-    let Some(raw) = n.provider_meta_json.as_deref() else {
-        return false;
-    };
-    if !raw.contains("\"branch_fold\"") {
-        return false;
-    }
-    match serde_json::from_str::<Value>(raw) {
-        Ok(v) => v
-            .get("branch_fold")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
-        Err(_) => false,
-    }
+    n.role == NodeRole::System
+        && n.provider_meta_json.as_deref().is_some_and(|raw| {
+            crate::context::parsed_history::json_has_true_bool_flag(raw, "branch_fold")
+        })
 }
 
 fn is_compaction_node(n: &NodeRecord) -> bool {
@@ -373,286 +391,5 @@ pub fn cross_provider_reasoning_handoff_for_node(
 }
 
 #[cfg(test)]
-mod tests {
-    /// The app gets the usage and thinking it shows, never the opaque reasoning payload.
-    #[test]
-    fn the_app_gets_slim_node_metadata() {
-        use serde_json::json;
-        let raw = json!({
-            "model_id": "m", "input_tokens": 12, "thinking_text": "because",
-            "reasoning_blocks": [{ "kind": "anthropic_thinking", "thinking": "x", "signature": "s".repeat(4096) }],
-            "server_state": { "response_id": "resp_1" }, "attachments": [],
-        })
-        .to_string();
-        let slim = ui_node_meta(Some(&raw)).unwrap_or_default();
-        let val: Value = serde_json::from_str(&slim).unwrap_or(Value::Null);
-        assert_eq!(val.get("model_id"), Some(&json!("m")));
-        assert_eq!(val.get("input_tokens"), Some(&json!(12)));
-        assert_eq!(val.get("thinking_text"), Some(&json!("because")));
-        assert!(val.get("reasoning_blocks").is_none());
-        assert!(val.get("server_state").is_none());
-        assert!(slim.len() < raw.len() / 4);
-        assert_eq!(ui_node_meta(None), None);
-    }
-
-    /// A tool call left without a result (a stopped or crashed run) gets a "did not run" result
-    /// right after its turn, so the next request is valid and the model knows.
-    #[test]
-    fn a_dangling_tool_call_gets_a_did_not_run_result() {
-        let rec = |id: &str, role, meta: Option<Value>| NodeRecord {
-            id: id.to_owned(),
-            thread_id: "t".to_owned(),
-            parent_id: None,
-            role,
-            content: "x".to_owned(),
-            provider_meta_json: meta.map(|m| m.to_string()),
-            created_at_ms: 1,
-        };
-        let calls = serde_json::json!({ "tool_calls": [
-            { "call_id": "c1", "name": "read", "arguments_json": "{}" },
-            { "call_id": "c2", "name": "grep", "arguments_json": "{}" }
-        ]});
-        let answered = serde_json::json!({ "tool_result": { "call_id": "c1", "name": "read" } });
-        let history = vec![
-            rec("u", NodeRole::User, None),
-            rec("a", NodeRole::Assistant, Some(calls)),
-            rec("r1", NodeRole::Tool, Some(answered)),
-            rec("u2", NodeRole::User, None),
-        ];
-        let fixed = answer_dangling_tool_calls(history);
-        let roles: Vec<NodeRole> = fixed.iter().map(|n| n.role).collect();
-        assert_eq!(
-            roles,
-            [
-                NodeRole::User,
-                NodeRole::Assistant,
-                NodeRole::Tool,
-                NodeRole::Tool,
-                NodeRole::User
-            ]
-        );
-        let synth_node = fixed.get(3);
-        let synthetic =
-            parse_turn_wire_meta(synth_node.and_then(|n| n.provider_meta_json.as_deref()));
-        let res = synthetic.tool_result.unwrap_or_else(|| StoredToolResult {
-            call_id: String::new(),
-            name: String::new(),
-            is_error: false,
-            media_attachments: Vec::new(),
-        });
-        assert_eq!(
-            (res.call_id.as_str(), res.name.as_str(), res.is_error),
-            ("c2", "grep", true)
-        );
-        assert_eq!(
-            synth_node.map(|n| n.content.as_str()),
-            Some(TOOL_CALL_DID_NOT_RUN)
-        );
-    }
-
-    /// A compaction only invalidates reasoning made before it; a turn made after the
-    /// newest summary keeps its blocks.
-    #[test]
-    fn reasoning_made_after_the_compaction_is_still_replayable() {
-        use bistre_protocol::{NodeRecord, NodeRole};
-        let node = |role, at: i64| NodeRecord {
-            id: format!("n{at}"),
-            thread_id: "t".to_owned(),
-            parent_id: None,
-            role,
-            content: "x".to_owned(),
-            provider_meta_json: None,
-            created_at_ms: at,
-        };
-        let mut summary_marker = node(NodeRole::User, 20);
-        summary_marker.content = "[Earlier conversation summary]\nsum".to_owned();
-        let history = vec![
-            node(NodeRole::Assistant, 10),
-            summary_marker,
-            node(NodeRole::Assistant, 30),
-        ];
-        let at = latest_compaction_ms(&history);
-        let [h0, _, h2] = history.as_slice() else {
-            assert_eq!(history.len(), 3);
-            return;
-        };
-        assert!(made_before_compaction(at, h0));
-        assert!(!made_before_compaction(at, h2));
-        assert!(!made_before_compaction(None, h0));
-    }
-
-    use super::*;
-
-    fn ctx(dialect: ProviderDialect, model: &str, sys: &str, tools: &str) -> ReplayContext {
-        ReplayContext::new(dialect, "prov-1", model, sys, tools, Some("thread-1"))
-    }
-
-    fn origin(dialect: ProviderDialect, model: &str, sys: &str, tools: &str) -> TurnOriginMeta {
-        TurnOriginMeta {
-            dialect,
-            provider_id: "prov-1".to_owned(),
-            model_id: model.to_owned(),
-            system_hash: blake3_short_hash(sys),
-            tools_hash: blake3_short_hash(tools),
-        }
-    }
-
-    /// Chaining happens when storing is on and the history is uncompacted, and then only
-    /// the items after the chained reply are sent.
-    #[test]
-    fn chaining_needs_storing_and_sends_only_the_new_items() {
-        let target = ctx(ProviderDialect::OpenAi, "m", "sys", "tools");
-        let meta = serde_json::json!({
-            "origin": origin(ProviderDialect::OpenAi, "m", "sys", "tools"),
-            "server_state": { "response_id": "resp_1", "store_enabled": true }
-        });
-        let rec = |id: &str, role, content: &str, meta: Option<String>| NodeRecord {
-            id: id.to_owned(),
-            thread_id: "thread-1".to_owned(),
-            parent_id: None,
-            role,
-            content: content.to_owned(),
-            provider_meta_json: meta,
-            created_at_ms: 1,
-        };
-        let history = vec![
-            rec("u1", NodeRole::User, "one", None),
-            rec("a1", NodeRole::Assistant, "reply", Some(meta.to_string())),
-            rec("u2", NodeRole::User, "two", None),
-        ];
-        let plan = chain_plan(&history, &target, true);
-        assert_eq!(
-            plan.as_ref()
-                .map(|p| (p.previous_id.as_str(), p.first_new_index)),
-            Some(("resp_1", 2))
-        );
-        assert_eq!(chain_plan(&history, &target, false), None, "storing is off");
-        let mut compacted = history.clone();
-        compacted.insert(
-            0,
-            rec(
-                "s",
-                NodeRole::User,
-                "[Earlier conversation summary]\nsum",
-                None,
-            ),
-        );
-        assert_eq!(chain_plan(&compacted, &target, true), None, "compacted");
-    }
-
-    #[test]
-    fn opaque_reasoning_replays_only_on_exact_same_origin_and_unchanged_prefix() {
-        let target = ctx(ProviderDialect::Anthropic, "m-a", "sys-1", "tools-1");
-        let meta = ParsedTurnWireMeta {
-            origin: Some(origin(
-                ProviderDialect::Anthropic,
-                "m-a",
-                "sys-1",
-                "tools-1",
-            )),
-            reasoning_blocks: vec![
-                ReasoningBlock::AnthropicThinking {
-                    thinking: "deep thought".to_owned(),
-                    signature: "sig_abc".to_owned(),
-                },
-                ReasoningBlock::AnthropicRedactedThinking {
-                    data: "redacted_xyz".to_owned(),
-                },
-            ],
-            ..ParsedTurnWireMeta::default()
-        };
-        // Exact match, uncompacted -> both blocks preserved verbatim.
-        assert_eq!(
-            safe_reasoning_blocks_for_target(&meta, &target, false).len(),
-            2
-        );
-
-        // Post-compaction -> stripped so prefix-bound signatures never 400.
-        assert_eq!(
-            safe_reasoning_blocks_for_target(&meta, &target, true).len(),
-            0
-        );
-
-        // System prompt mutated -> stripped.
-        let changed_sys = ctx(ProviderDialect::Anthropic, "m-a", "sys-2", "tools-1");
-        assert_eq!(
-            safe_reasoning_blocks_for_target(&meta, &changed_sys, false).len(),
-            0
-        );
-
-        // Tools toggled -> stripped.
-        let changed_tools = ctx(ProviderDialect::Anthropic, "m-a", "sys-1", "tools-2");
-        assert_eq!(
-            safe_reasoning_blocks_for_target(&meta, &changed_tools, false).len(),
-            0
-        );
-
-        // Model switch -> stripped.
-        let other_model = ctx(ProviderDialect::Anthropic, "m-b", "sys-1", "tools-1");
-        assert_eq!(
-            safe_reasoning_blocks_for_target(&meta, &other_model, false).len(),
-            0
-        );
-
-        // Provider switch (Anthropic -> OpenAI) -> stripped.
-        let other_dialect = ctx(ProviderDialect::OpenAi, "m-a", "sys-1", "tools-1");
-        assert_eq!(
-            safe_reasoning_blocks_for_target(&meta, &other_dialect, false).len(),
-            0
-        );
-    }
-
-    #[test]
-    fn gemini_function_call_signature_falls_back_to_official_bypass_sentinel() {
-        let target = ctx(ProviderDialect::GoogleGemini, "g-1", "sys", "tools");
-        let call = StoredToolCall {
-            call_id: "call_1".to_owned(),
-            name: "read".to_owned(),
-            arguments_json: r#"{"path":"a.rs"}"#.to_owned(),
-            thought_signature: Some("real_gem_sig".to_owned()),
-        };
-        let same = origin(ProviderDialect::GoogleGemini, "g-1", "sys", "tools");
-        assert_eq!(
-            gemini_function_call_signature(&call, Some(&same), &target, false),
-            "real_gem_sig"
-        );
-        // Cross-provider call -> bypass sentinel (never leaks invalid/empty signature).
-        let from_oai = origin(ProviderDialect::OpenAi, "o-1", "sys", "tools");
-        assert_eq!(
-            gemini_function_call_signature(&call, Some(&from_oai), &target, false),
-            GEMINI_THOUGHT_SIGNATURE_BYPASS
-        );
-    }
-
-    #[test]
-    fn cross_provider_handoff_activates_only_on_switch_and_bounds_length() {
-        let meta = ParsedTurnWireMeta {
-            origin: Some(origin(ProviderDialect::Anthropic, "m-a", "sys", "tools")),
-            thinking_text: Some("A".repeat(10_000)),
-            ..ParsedTurnWireMeta::default()
-        };
-        let same = ctx(ProviderDialect::Anthropic, "m-a", "sys", "tools");
-        assert!(cross_provider_reasoning_handoff_for_node(&meta, &same, true).is_none());
-        let switched = ctx(ProviderDialect::OpenAi, "m-b", "sys", "tools");
-        let handoff = cross_provider_reasoning_handoff_for_node(&meta, &switched, true);
-        assert!(handoff.is_some_and(|h| h.contains("chars omitted")));
-    }
-
-    #[test]
-    fn a_provider_switch_with_the_same_model_id_gets_the_handoff() {
-        let meta = ParsedTurnWireMeta {
-            origin: Some(origin(ProviderDialect::CustomOpenAi, "v/m", "sys", "tools")),
-            thinking_text: Some("because".to_owned()),
-            ..ParsedTurnWireMeta::default()
-        };
-        let other = ReplayContext::new(
-            ProviderDialect::CustomOpenAi,
-            "prov-2",
-            "v/m",
-            "sys",
-            "tools",
-            Some("thread-1"),
-        );
-        assert!(cross_provider_reasoning_handoff_for_node(&meta, &other, true).is_some());
-    }
-}
+#[path = "replay_policy_tests.rs"]
+mod tests;

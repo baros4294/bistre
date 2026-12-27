@@ -7,11 +7,11 @@ use crate::Finding;
 const MINIMAL_MD_FIX_HINT: &str = "Use plain paragraphs, simple bullet lists, # / ## / ### headings, and inline code only when needed (see AGENTS.md and CONTRIBUTING.md).";
 
 fn is_minimal_markdown_doc(rel: &str) -> bool {
+    let is_md = Path::new(rel)
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("md"));
     matches!(rel, "AGENTS.md" | "CONTRIBUTING.md" | "SOUL.md")
-        || (rel.starts_with("docs/")
-            && Path::new(rel)
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("md")))
+        || (is_md && (rel.starts_with("docs/") || rel.starts_with(".agents/skills/")))
 }
 
 fn parse_fence_opener(trimmed: &str) -> Option<(u8, usize)> {
@@ -194,8 +194,40 @@ fn has_single_delim_emphasis(bytes: &[u8], delim: u8, word_bounded: bool) -> boo
     false
 }
 
+fn is_horizontal_rule_line(trimmed: &str) -> bool {
+    let mut marker: Option<u8> = None;
+    let mut count = 0usize;
+    for b in trimmed.bytes() {
+        if b == b' ' || b == b'\t' {
+            continue;
+        }
+        if !matches!(b, b'-' | b'*' | b'_') {
+            return false;
+        }
+        match marker {
+            None => {
+                marker = Some(b);
+                count = 1;
+            }
+            Some(m) if m == b => count += 1,
+            Some(_) => return false,
+        }
+    }
+    count >= 3
+}
+
 fn check_minimal_markdown_line(rel: &str, line_no: usize, line: &str, findings: &mut Vec<Finding>) {
     let trimmed = line.trim_start();
+    if is_horizontal_rule_line(trimmed) {
+        findings.push(Finding::error(
+            rel,
+            line_no,
+            "doc-minimal-markdown",
+            "Forbidden Markdown horizontal rule (`---`, `***`, or `___`) in core documentation.",
+            MINIMAL_MD_FIX_HINT,
+        ));
+        return;
+    }
     if is_heading_level_4_plus(trimmed) {
         findings.push(Finding::error(
             rel,
@@ -248,18 +280,38 @@ fn check_minimal_markdown_line(rel: &str, line_no: usize, line: &str, findings: 
             MINIMAL_MD_FIX_HINT,
         ));
     }
+    if has_double_delim_emphasis(body_bytes, b'~', false) {
+        findings.push(Finding::error(
+            rel,
+            line_no,
+            "doc-minimal-markdown",
+            "Forbidden Markdown strikethrough (`~~...~~`) in core documentation.",
+            MINIMAL_MD_FIX_HINT,
+        ));
+    }
 }
 
 /// Enforces minimal markdown formatting (no bold, italic, tables, blockquotes,
 /// or level-4+ headings outside fenced code blocks and inline code spans) on
-/// `AGENTS.md`, `CONTRIBUTING.md`, `SOUL.md`, and `docs/*.md`.
+/// `AGENTS.md`, `CONTRIBUTING.md`, `SOUL.md`, `docs/*.md`, and `.agents/skills/*/SKILL.md`.
 pub(crate) fn scan_minimal_markdown(rel: &str, text: &str, findings: &mut Vec<Finding>) {
     if !is_minimal_markdown_doc(rel) {
         return;
     }
     let mut fence: Option<(u8, usize)> = None;
+    let mut in_frontmatter = false;
     for (idx, line) in text.lines().enumerate() {
         let trimmed = line.trim_start();
+        if idx == 0 && trimmed.trim_end() == "---" {
+            in_frontmatter = true;
+            continue;
+        }
+        if in_frontmatter {
+            if trimmed.trim_end() == "---" {
+                in_frontmatter = false;
+            }
+            continue;
+        }
         if let Some((marker, min_len)) = fence {
             if is_fence_closer(trimmed, marker, min_len) {
                 fence = None;

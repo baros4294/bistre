@@ -5,6 +5,7 @@ import 'package:bistre_lints/src/ast_helpers.dart';
 import 'package:bistre_lints/src/forbid_empty_catch.dart';
 import 'package:bistre_lints/src/forbid_feature_sync_io.dart';
 import 'package:bistre_lints/src/forbid_hardcoded_ui_strings.dart';
+import 'package:bistre_lints/src/forbid_horizontal_extensible_chips.dart';
 import 'package:bistre_lints/src/forbid_layout_animations.dart';
 import 'package:bistre_lints/src/forbid_non_directional_geometry.dart';
 import 'package:bistre_lints/src/forbid_perf_slop_widgets.dart';
@@ -16,6 +17,9 @@ import 'package:bistre_lints/src/require_technical_input_ltr.dart';
 import 'package:test/test.dart';
 
 class _TestAstCollector extends RecursiveAstVisitor<void> {
+  _TestAstCollector({this.filePath});
+
+  final String? filePath;
   final List<String> forbiddenImports = <String>[];
   final List<String> layoutAnimations = <String>[];
   final List<AstNode> nonDirectionalGeometry = <AstNode>[];
@@ -30,6 +34,7 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
   final List<AstNode> staticFadeTransitions = <AstNode>[];
   final List<AstNode> rawOverlayEntries = <AstNode>[];
   final List<AstNode> hardcodedUiStrings = <AstNode>[];
+  final List<AstNode> horizontalExtensibleChips = <AstNode>[];
 
   void _checkCall(AstNode node, ArgumentList args) {
     final prefixes = collectImportPrefixes(node);
@@ -93,6 +98,14 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
         importPrefixes: prefixes,
       ),
     );
+    if (ForbidHorizontalExtensibleChipsRule.isViolation(
+      node,
+      args,
+      importPrefixes: prefixes,
+      filePath: filePath,
+    )) {
+      horizontalExtensibleChips.add(node);
+    }
   }
 
   void _checkMember(AstNode node) {
@@ -177,9 +190,9 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
   }
 }
 
-_TestAstCollector _analyze(String source) {
+_TestAstCollector _analyze(String source, {String? filePath}) {
   final parsed = parseString(content: source);
-  final collector = _TestAstCollector();
+  final collector = _TestAstCollector(filePath: filePath);
   parsed.unit.accept(collector);
   return collector;
 }
@@ -505,5 +518,161 @@ Future<void> checkStrings(dynamic ctx, dynamic l10n, String name, int done, int 
 }
 ''');
     expect(collector.hardcodedUiStrings, hasLength(3));
+  });
+
+  test('forbids horizontal extensible chip/wrap rows, unapproved Axis.horizontal scrollers, and dynamic/oversized segmented controls while allowing fixed 2-3 item enums and narrow allowlists', () {
+    final collector = _analyze('''
+Widget buildBad(List<String> items, bool useDropdown) {
+  return Column(
+    children: [
+      Wrap(
+        children: [
+          for (final item in items) InkChip(label: item),
+        ],
+      ),
+      Wrap(
+        children: items.map((e) => InkChip(label: e)).toList(),
+      ),
+      bistreWrap([
+        ...items.map((e) => InkChip(label: e)),
+      ]),
+      bistreWrap(
+        List.generate(items.length, (i) => InkChip(label: items[i])),
+      ),
+      Row(
+        children: [
+          InkChip(label: 'A'),
+          InkChip(label: 'B'),
+          InkChip(label: 'C'),
+          InkChip(label: 'D'),
+        ],
+      ),
+      bistreRow([
+        InkChip(label: 'A'),
+        InkChip(label: 'B'),
+        InkChip(label: 'C'),
+        InkChip(label: 'D'),
+      ]),
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(children: [EngravedButton(label: 'A')]),
+      ),
+      ListView.builder(
+        scrollDirection: Axis.horizontal,
+        itemBuilder: (_, __) => EngravedButton(label: 'A'),
+      ),
+      BistreSegmentedControl<String>(
+        options: [
+          BistreSegmentedOption(value: 'a', label: 'A'),
+          BistreSegmentedOption(value: 'b', label: 'B'),
+          BistreSegmentedOption(value: 'c', label: 'C'),
+          BistreSegmentedOption(value: 'd', label: 'D'),
+        ],
+      ),
+      BistreSegmentedControl<String>(
+        options: settingsSegmentedOptions(l10n, const [
+          ('a', k1),
+          ('b', k2),
+          ('c', k3),
+          ('d', k4),
+        ]),
+      ),
+      BistreSegmentedControl<String>(
+        options: [
+          for (final item in items)
+            BistreSegmentedOption(value: item, label: item),
+        ],
+      ),
+      BistreSegmentedControl<String>(
+        options: items.map((e) => BistreSegmentedOption(value: e, label: e)).toList(),
+      ),
+      // Non-allowlisted fallback branch must still fail
+      if (useDropdown)
+        BistreDropdown<String>(searchable: true, options: [])
+      else
+        bistreWrap([
+          for (final item in items) InkChip(label: item),
+        ]),
+      // Allowed: fixed 2-item chip pair (including static conditional spread)
+      bistreWrap([
+        if (useDropdown) ...[
+          InkChip(label: 'Bearer'),
+          InkChip(label: 'OAuth'),
+        ],
+      ]),
+      // Allowed: fixed 3-item segmented control
+      BistreSegmentedControl<String>(
+        options: [
+          BistreSegmentedOption(value: 'a', label: 'A'),
+          BistreSegmentedOption(value: 'b', label: 'B'),
+          BistreSegmentedOption(value: 'c', label: 'C'),
+        ],
+      ),
+      // Allowed: vertical ListView.builder
+      ListView.builder(
+        itemBuilder: (_, __) => InkChip(label: 'A'),
+      ),
+    ],
+  );
+}
+''', filePath: '/repo/apps/bistre_app/lib/features/chat/some_view.dart');
+    expect(collector.horizontalExtensibleChips, hasLength(13));
+
+    final allowedScroller = _analyze(
+      '''
+Widget buildScroller() => SingleChildScrollView(
+  scrollDirection: Axis.horizontal,
+  child: Row(children: []),
+);
+''',
+      filePath: '/repo/apps/bistre_app/lib/features/shell/chrome/global_search_modal.dart',
+    );
+    expect(allowedScroller.horizontalExtensibleChips, isEmpty);
+
+    final allowedFallback = _analyze(
+      '''
+Widget buildFallback(List<String> items, bool useDropdown) => Column(
+  children: [
+    if (useDropdown)
+      BistreDropdown<String>(searchable: true, options: [])
+    else
+      bistreWrap([
+        for (final item in items) InkChip(label: item),
+      ]),
+  ],
+);
+''',
+      filePath: '/repo/apps/bistre_app/lib/features/chat/composer/media_options_popover.dart',
+    );
+    expect(allowedFallback.horizontalExtensibleChips, isEmpty);
+
+    final unsearchableFallback = _analyze(
+      '''
+Widget buildFallback(List<String> items, bool useDropdown) => Column(
+  children: [
+    if (useDropdown)
+      BistreDropdown<String>(options: [])
+    else
+      bistreWrap([
+        for (final item in items) InkChip(label: item),
+      ]),
+  ],
+);
+''',
+      filePath: '/repo/apps/bistre_app/lib/features/chat/composer/media_options_popover.dart',
+    );
+    expect(unsearchableFallback.horizontalExtensibleChips, hasLength(1));
+
+    final allowedSchemaSegmented = _analyze(
+      '''
+Widget buildSchema(List<dynamic> choices) => BistreSegmentedControl<String>(
+  options: [
+    for (final c in choices) BistreSegmentedOption(value: c, label: c),
+  ],
+);
+''',
+      filePath: '/repo/apps/bistre_app/lib/features/settings/shell/schema_settings_sheet.dart',
+    );
+    expect(allowedSchemaSegmented.horizontalExtensibleChips, isEmpty);
   });
 }

@@ -810,3 +810,57 @@ fn speculative_edit_prod_submodules_stay_within_sloc_budget() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn run_speculative_edit_keeps_current_thread_worker_responsive_on_commit_and_rollback() -> TestResult
+{
+    use crate::tests::off_worker_rpc_tests::assert_runs_on_blocking_pool;
+
+    let env = setup_env()?;
+    let roots = [env.ws.clone()];
+    let cancel = CancellationToken::new();
+
+    // Commit path: preflight + begin + apply + async verify + commit.
+    let commit_args = json!({
+        "operations": [
+            {"op": "edit", "path": "src/a.txt", "target": "beta", "replacement": "GAMMA"},
+            {"op": "write", "path": "src/new.txt", "content": "created\n"}
+        ],
+        "verify": [{"command": pass_check_cmd()}]
+    });
+    let committed = assert_runs_on_blocking_pool(|| {
+        run_speculative_edit(
+            &env.storage,
+            &env.ledger,
+            &roots,
+            (&env.thread_id, Some("r_commit"), None),
+            &commit_args,
+            &cancel,
+        )
+    })??;
+    assert!(committed.ok);
+
+    // Rollback path: preflight + begin + apply + failing async verify + rollback.
+    let rollback_args = json!({
+        "operations": [
+            {"op": "edit", "path": "src/b.txt", "target": "two", "replacement": "TWO"}
+        ],
+        "verify": [{"command": fail_check_cmd()}]
+    });
+    let rolled_back = assert_runs_on_blocking_pool(|| {
+        run_speculative_edit(
+            &env.storage,
+            &env.ledger,
+            &roots,
+            (&env.thread_id, Some("r_rollback"), None),
+            &rollback_args,
+            &cancel,
+        )
+    })??;
+    assert!(!rolled_back.ok);
+    assert_eq!(
+        std::fs::read_to_string(env.ws.join("src/b.txt"))?,
+        "one\ntwo\n"
+    );
+    Ok(())
+}

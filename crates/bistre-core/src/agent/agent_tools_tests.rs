@@ -1,6 +1,7 @@
 use super::*;
 use crate::tool_spill::spill_off_worker;
-use bistre_protocol::{NodeRole, ToolApprovalDecision};
+use bistre_protocol::{EngineEvent, NodeRole, ToolApprovalDecision, ToolRiskTier};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tempfile::tempdir;
 
@@ -931,19 +932,231 @@ async fn speculative_edit_dispatch_enforces_verified_workspace_roots_not_catalog
 }
 
 #[test]
-fn dispatch_single_tool_never_passes_unverified_catalog_workspace_roots()
--> Result<(), Box<dyn std::error::Error>> {
-    let src = include_str!("agent_tools.rs");
-    let start = src
-        .find("pub(crate) async fn dispatch_single_tool(")
-        .ok_or("dispatch_single_tool must exist")?;
-    let body = src
-        .get(start..)
-        .and_then(|s| s.find("\nfn req_str_arg").and_then(|end| s.get(..end)))
-        .ok_or("dispatch_single_tool body must terminate before req_str_arg")?;
+fn dispatch_single_tool_never_passes_unverified_catalog_workspace_roots() {
+    let src = include_str!("agent_tools/dispatch.rs");
     assert!(
-        !body.contains("catalog.workspace_roots") && !body.contains("catalog.workspace_root"),
-        "dispatch_single_tool must only pass verified.claims().workspace_roots to workspace tools"
+        src.contains("pub(crate) async fn dispatch_single_tool("),
+        "dispatch_single_tool must exist in agent_tools/dispatch.rs"
+    );
+    assert!(
+        !src.contains("catalog.workspace_roots") && !src.contains("catalog.workspace_root"),
+        "agent_tools/dispatch.rs must only pass verified.claims().workspace_roots to workspace tools"
+    );
+}
+
+#[test]
+fn dispatch_single_tool_offloads_storage_and_skill_handlers()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::tests::off_worker_rpc_tests::assert_runs_on_blocking_pool;
+
+    let dir = tempdir()?;
+    let ws = dir.path().join("ws");
+    std::fs::create_dir_all(&ws)?;
+    let engine =
+        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let thread = engine
+        .storage
+        .create_thread(None, "Offload", ThreadMode::Act, None, None)?;
+    let services = engine.stream_services(&Arc::new(tokio::sync::Notify::new()))?;
+    let mut catalog = ActiveToolCatalog {
+        canonical_schemas: vec![
+            json!({"name": "skill_load"}),
+            json!({"name": "agent_memory"}),
+            json!({"name": "history_search"}),
+            json!({"name": crate::context_prune::CONTEXT_PRUNE}),
+            json!({"name": crate::goal::GOAL_COMPLETE}),
+        ],
+        trust_preset: TrustPreset::GuidedCraft,
+        workspace_root: Some(ws.clone()),
+        workspace_roots: vec![ws],
+        permissions: HashMap::from([
+            ("skill_load".to_owned(), ToolPermission::Allow),
+            ("agent_memory".to_owned(), ToolPermission::Allow),
+            ("history_search".to_owned(), ToolPermission::Allow),
+            (
+                crate::context_prune::CONTEXT_PRUNE.to_owned(),
+                ToolPermission::Allow,
+            ),
+            (crate::goal::GOAL_COMPLETE.to_owned(), ToolPermission::Allow),
+        ]),
+        ..ActiveToolCatalog::default()
+    };
+    catalog.capability_token = Some(services.broker.mint_turn_capability(
+        &engine.storage,
+        &catalog,
+        &thread.id,
+        "r_offload",
+        "turn:offload".to_owned(),
+        services.now_unix_ms(),
+    )?);
+    let cancel = crate::mcp::mcp_cancel::CancellationToken::new();
+    let cases = [
+        ("skill_load", json!({"name": "nonexistent_skill"})),
+        ("agent_memory", json!({"action": "list"})),
+        ("history_search", json!({"query": "anything"})),
+        (
+            crate::context_prune::CONTEXT_PRUNE,
+            json!({"action": "list"}),
+        ),
+        (crate::goal::GOAL_COMPLETE, json!({"summary": "done"})),
+    ];
+
+    let mut verified_count = 0usize;
+    for (name, args) in cases {
+        let _res = assert_runs_on_blocking_pool(|| {
+            dispatch_single_tool(
+                &engine.storage,
+                &services,
+                &catalog,
+                &thread.id,
+                "r_offload",
+                None,
+                name,
+                &args,
+                None,
+                &cancel,
+            )
+        })?;
+        verified_count += 1;
+    }
+    assert_eq!(verified_count, 5);
+    Ok(())
+}
+
+#[test]
+fn dispatch_with_progress_and_android_shell_offload_sqlite_io()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::tests::off_worker_rpc_tests::assert_runs_on_blocking_pool;
+
+    let dir = tempdir()?;
+    let engine =
+        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let thread = engine
+        .storage
+        .create_thread(None, "Progress", ThreadMode::Act, None, None)?;
+    let mut services = engine.stream_services(&Arc::new(tokio::sync::Notify::new()))?;
+    services.replay_recorder = Some(Arc::new(std::sync::Mutex::new(
+        bistre_protocol::replay::ReplayRecorder::new(
+            "bundle-offload",
+            bistre_protocol::replay::ReplayLineage::default(),
+        ),
+    )));
+    let mut catalog = ActiveToolCatalog {
+        canonical_schemas: vec![
+            json!({"name": "todo"}),
+            json!({"name": crate::goal::GOAL_COMPLETE}),
+        ],
+        trust_preset: TrustPreset::GuidedCraft,
+        permissions: HashMap::from([
+            ("todo".to_owned(), ToolPermission::Allow),
+            (crate::goal::GOAL_COMPLETE.to_owned(), ToolPermission::Allow),
+        ]),
+        ..ActiveToolCatalog::default()
+    };
+    catalog.capability_token = Some(services.broker.mint_turn_capability(
+        &engine.storage,
+        &catalog,
+        &thread.id,
+        "r_prog",
+        "turn:prog".to_owned(),
+        services.now_unix_ms(),
+    )?);
+    let provider = assert_runs_on_blocking_pool(|| {
+        engine.create_provider(
+            "Test".to_owned(),
+            ProviderDialect::OpenAi,
+            "http://127.0.0.1:1/v1".to_owned(),
+            "test-chat-model".to_owned(),
+            "openai".to_owned(),
+            String::new(),
+            Some("test-key-value".to_owned()),
+        )
+    })??;
+    let keys = crate::credentials::KeyRing::new(Vec::new());
+    let cancel = Arc::new(crate::AtomicStopSignal::new());
+    let approval_stop = Arc::new(crate::AtomicStopSignal::new());
+    let run_policy = crate::agent::RunApprovalPolicy::load(&engine.storage, "r_prog");
+    let helper = crate::agent::spawn_subagent::HelperContext {
+        provider: &provider,
+        keys: &keys,
+        model: "test-chat-model",
+        cancel_flag: &cancel,
+        approval_stop_flag: &approval_stop,
+        run_policy: &run_policy,
+        run_stepper: None,
+    };
+    let (events_tx, _) = tokio::sync::broadcast::channel(16);
+
+    let todo_args = json!({"action": "list"});
+    let todo_call = crate::replay_policy::StoredToolCall {
+        call_id: "c_todo".to_owned(),
+        name: "todo".to_owned(),
+        arguments_json: todo_args.to_string(),
+        thought_signature: None,
+    };
+    let todo_out = assert_runs_on_blocking_pool(|| {
+        dispatch_with_progress(
+            &engine.storage,
+            &services,
+            &catalog,
+            &helper,
+            &events_tx,
+            &thread.id,
+            "r_prog",
+            None,
+            &todo_call,
+            ToolRiskTier::Tier0ReadOnly,
+            &todo_args,
+        )
+    })??;
+    assert!(todo_out.ok, "todo list should succeed while offloaded");
+
+    let goal_args = json!({"summary": "done", "verification": "checked"});
+    let goal_call = crate::replay_policy::StoredToolCall {
+        call_id: "c_goal".to_owned(),
+        name: crate::goal::GOAL_COMPLETE.to_owned(),
+        arguments_json: goal_args.to_string(),
+        thought_signature: None,
+    };
+    let goal_res = assert_runs_on_blocking_pool(|| {
+        dispatch_with_progress(
+            &engine.storage,
+            &services,
+            &catalog,
+            &helper,
+            &events_tx,
+            &thread.id,
+            "r_prog",
+            None,
+            &goal_call,
+            ToolRiskTier::Tier1ReversibleEdit,
+            &goal_args,
+        )
+    })?;
+    let Err(goal_err) = goal_res else {
+        return Err("goal_complete without open goal must fail closed".into());
+    };
+    assert_eq!(goal_err.detail_code.as_deref(), Some("no_open_goal"));
+
+    let shell_args = json!({"command": "echo hi"});
+    let android_res = assert_runs_on_blocking_pool(|| {
+        crate::agent::shell_launch::dispatch_android_shell(
+            &engine.storage,
+            &services,
+            &catalog,
+            &helper,
+            &events_tx,
+            &thread.id,
+            "r_prog",
+            &shell_args,
+        )
+    })?;
+    let Err(android_err) = android_res else {
+        return Err("termux bridge must fail closed when disabled".into());
+    };
+    assert_eq!(
+        android_err.detail_code.as_deref(),
+        Some("termux_bridge_disabled")
     );
     Ok(())
 }

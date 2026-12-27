@@ -1558,3 +1558,114 @@ async fn anthropic_multi_step_subagent_without_preamble_text_sends_structured_to
     );
     Ok(())
 }
+
+fn assert_subagent_offloaded<T, Fut>(
+    make_fut: impl FnOnce() -> Fut,
+) -> Result<T, Box<dyn std::error::Error>>
+where
+    Fut: Future<Output = T>,
+{
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .max_blocking_threads(1)
+        .enable_all()
+        .build()?;
+    rt.block_on(async move {
+        let (started_tx, started_rx) = std::sync::mpsc::channel::<()>();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let blocker = tokio::task::spawn_blocking(move || {
+            assert!(started_tx.send(()).is_ok(), "blocker must signal start");
+            assert!(
+                release_rx.recv_timeout(Duration::from_secs(5)).is_ok(),
+                "async side must release blocking pool"
+            );
+        });
+        started_rx.recv_timeout(Duration::from_secs(5))?;
+
+        let mut fut = Box::pin(make_fut());
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        let first_poll = std::pin::Pin::as_mut(&mut fut).poll(&mut cx);
+        release_tx.send(())?;
+        blocker.await?;
+
+        assert!(
+            matches!(first_poll, std::task::Poll::Pending),
+            "dispatch_spawn_subagent_with_timeout must offload load_provider_advanced to the blocking pool"
+        );
+        Ok(fut.await)
+    })
+}
+
+#[test]
+fn dispatch_spawn_subagent_offloads_provider_prefs_to_blocking_pool() -> TestResult {
+    let dir = tempdir()?;
+    let engine = crate::InProcessEngine::open(
+        dir.path(),
+        Some(bistre_crypto::VaultKey::from_slice(&[9_u8; 32])?),
+    )?;
+    let provider = engine.storage.create_provider(
+        "Offload Subagent",
+        ProviderDialect::CustomOpenAi,
+        "http://127.0.0.1:9/v1",
+        TEST_MODEL,
+        "",
+        "",
+    )?;
+    let thread =
+        engine
+            .storage
+            .create_thread(None, "subagent-offload", ThreadMode::Act, None, None)?;
+    let run = engine.storage.create_agent_run(CreateAgentRunParams {
+        thread_id: thread.id.clone(),
+        parent_run_id: None,
+        root_node_id: None,
+        mode: ThreadMode::Act,
+        max_steps: 4,
+        unattended_policy: UnattendedPolicy::PauseAndNotify,
+        worktree_path: None,
+    })?;
+    let wake = Arc::new(Notify::new());
+    let services = engine.stream_services(&wake)?;
+    let mut catalog = resolve_active_tool_catalog(&engine.storage, None, ThreadMode::Act)?;
+    catalog.capability_token = Some(services.broker.mint_turn_capability(
+        &engine.storage,
+        &catalog,
+        &thread.id,
+        &run.id,
+        "turn:subagent-offload".to_owned(),
+        services.now_unix_ms(),
+    )?);
+    let keys = KeyRing::new(vec![zeroize::Zeroizing::new("sk-test".to_owned())]);
+    let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
+    cancel_flag.request_user_cancel();
+    let run_policy = RunApprovalPolicy::INTERACTIVE;
+    let helper = HelperContext {
+        provider: &provider,
+        keys: &keys,
+        model: TEST_MODEL,
+        cancel_flag: &cancel_flag,
+        approval_stop_flag: &cancel_flag,
+        run_policy: &run_policy,
+        run_stepper: None,
+    };
+    let args = json!({ "task": "check offload", "mode": "explore" });
+
+    let outcome = assert_subagent_offloaded(|| {
+        super::dispatch_spawn_subagent_with_timeout(
+            &engine.storage,
+            &services,
+            &catalog,
+            &helper,
+            &engine.events_tx,
+            &thread.id,
+            &run.id,
+            &args,
+            Duration::from_secs(5),
+        )
+    })?;
+    let err = outcome
+        .err()
+        .ok_or("expected cancelled error when cancel_flag is pre-stopped")?;
+    assert_eq!(err.key, DiagnosticKey::ProviderRequestFailed);
+    assert_eq!(err.detail_code.as_deref(), Some("subagent_cancelled"));
+    Ok(())
+}

@@ -1,6 +1,11 @@
 //! STT model discovery (catalog/prefs-driven, zero hardcoded model IDs) and Wallet Shield
 //! billing reservations for audio transcription fallbacks and Live Voice.
 
+mod live_voice;
+mod resolution;
+#[cfg(test)]
+mod tests;
+
 use std::sync::Arc;
 
 use bistre_protocol::{
@@ -8,139 +13,19 @@ use bistre_protocol::{
     SpendPurpose, UsageMetrics,
 };
 use bistre_storage::StorageHandle;
-use serde_json::Value;
 use uuid::Uuid;
 
+pub(crate) use live_voice::LiveVoiceBilling;
+pub(crate) use resolution::{resolve_dictation_provider, resolve_stt_model};
+
+pub(crate) use super::media_stt_http::{reserve_live_voice_billing, reserve_tts_billing};
 use super::pcm_audio::{
     AUDIO_TOKENS_PER_SECOND, audio_duration_to_tokens, estimate_audio_duration_ms,
-    pcm_bytes_to_duration_ms,
 };
-use crate::{
-    provider_prefs::{load_default_models, load_provider_advanced},
-    registry::{CatalogScope, Modality, ModelRates, RateTable},
-    wallet::SpendReservation,
-};
+use crate::{provider_prefs::load_provider_advanced, registry::ModelRates};
 
 /// Conservative transcript output tokens per second of speech for pre-flight reservation.
 const TRANSCRIPT_OUT_TOKENS_PER_SECOND: u64 = 4;
-
-fn load_cached_provider_model_ids(storage: &StorageHandle, provider_id: &str) -> Vec<String> {
-    let key = format!("provider.cached_models:{provider_id}");
-    let raw = match storage.get_kv_meta(&key) {
-        Ok(Some(v)) if !v.trim().is_empty() => v,
-        Ok(_) => return Vec::new(),
-        Err(err) => {
-            tracing::debug!(key = err.key.as_key(), "cached models lookup skipped");
-            return Vec::new();
-        }
-    };
-    let Ok(val) = serde_json::from_str::<Value>(&raw) else {
-        return Vec::new();
-    };
-    let Some(list) = val.get("models").and_then(Value::as_array) else {
-        return Vec::new();
-    };
-    list.iter()
-        .filter_map(|item| item.get("id").and_then(Value::as_str))
-        .map(str::trim)
-        .filter(|id| !id.is_empty())
-        .map(ToOwned::to_owned)
-        .collect()
-}
-
-fn is_catalog_transcription_model(rates: &ModelRates) -> bool {
-    let reads_audio = rates
-        .input_modalities
-        .is_some_and(|m| m.contains(Modality::Audio) && !m.contains(Modality::Video));
-    let writes_text_only = rates
-        .output_modalities
-        .is_some_and(|m| m.contains(Modality::Text) && !m.contains(Modality::Audio));
-    reads_audio && writes_text_only
-}
-
-fn has_stt_capability_keyword(model_id: &str) -> bool {
-    let lower = model_id.to_ascii_lowercase();
-    lower
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .any(|seg| matches!(seg, "transcribe" | "transcription" | "stt" | "asr"))
-}
-
-/// Resolves the STT model for `provider` from persisted `DefaultModelsPrefs`, discovered
-/// catalog/cached audio-transcription metadata, or `provider.default_model` (never hardcoded).
-pub(crate) fn resolve_stt_model(
-    storage: &StorageHandle,
-    provider: &ProviderProfile,
-    pricing: Option<&RateTable>,
-) -> Option<String> {
-    let defaults = load_default_models(storage);
-    let configured = defaults.stt_model_id.trim();
-    if !configured.is_empty()
-        && (defaults.stt_provider_id.is_empty() || defaults.stt_provider_id == provider.id)
-    {
-        return Some(configured.to_owned());
-    }
-    if matches!(
-        provider.dialect,
-        ProviderDialect::OpenAi | ProviderDialect::CustomOpenAi
-    ) {
-        let cached = load_cached_provider_model_ids(storage, &provider.id);
-        if let Some(table) = pricing {
-            let scope = CatalogScope::of(provider);
-            if let Some(found) = cached.iter().find(|id| {
-                table
-                    .lookup(&scope, id)
-                    .as_ref()
-                    .is_some_and(is_catalog_transcription_model)
-            }) {
-                return Some(found.clone());
-            }
-        }
-        if let Some(found) = cached.iter().find(|id| has_stt_capability_keyword(id)) {
-            return Some(found.clone());
-        }
-    }
-    let fallback = provider.default_model.trim();
-    (!fallback.is_empty()).then(|| fallback.to_owned())
-}
-
-fn is_audio_usable(p: &ProviderProfile) -> bool {
-    p.is_enabled
-        && matches!(
-            p.dialect,
-            ProviderDialect::OpenAi | ProviderDialect::GoogleGemini | ProviderDialect::CustomOpenAi
-        )
-        && (!p.requires_api_key() || p.has_api_key)
-}
-
-/// Resolves the provider and STT model for desktop dictation, preferring Settings > Default
-/// models > Speech to text when configured.
-pub(crate) fn resolve_dictation_provider(
-    storage: &StorageHandle,
-    profiles: &[ProviderProfile],
-    pricing: &RateTable,
-) -> BistreResult<(ProviderProfile, String)> {
-    let defaults = load_default_models(storage);
-    let pinned = defaults.stt_provider_id.trim();
-    if !pinned.is_empty() {
-        let chosen = profiles
-            .iter()
-            .find(|p| p.id == pinned && is_audio_usable(p))
-            .cloned()
-            .ok_or_else(|| BistreError::new(DiagnosticKey::ProviderPinnedUnavailable))?;
-        let model = resolve_stt_model(storage, &chosen, Some(pricing))
-            .ok_or_else(|| BistreError::new(DiagnosticKey::ProviderModelRequired))?;
-        return Ok((chosen, model));
-    }
-    for p in profiles {
-        if !is_audio_usable(p) {
-            continue;
-        }
-        if let Some(model) = resolve_stt_model(storage, p, Some(pricing)) {
-            return Ok((p.clone(), model));
-        }
-    }
-    Err(BistreError::new(DiagnosticKey::ProviderNotConfigured))
-}
 
 pub(super) fn map_wallet_reserve_err(err: BistreError) -> BistreError {
     match err.key {
@@ -157,10 +42,75 @@ pub(super) fn load_wallet_settings(
         .map_err(|err| crate::tool_spill::err_wallet(err.key.as_key()))
 }
 
+struct SttPreflightEstimate {
+    est_in: u64,
+    est_out: u64,
+    is_local: bool,
+}
+
+fn estimate_stt_preflight(
+    provider: &ProviderProfile,
+    mime_type: &str,
+    audio_bytes: &[u8],
+) -> SttPreflightEstimate {
+    let duration_ms = estimate_audio_duration_ms(mime_type, audio_bytes);
+    let est_in = audio_duration_to_tokens(duration_ms);
+    let est_out = duration_ms
+        .div_ceil(1_000)
+        .max(1)
+        .saturating_mul(TRANSCRIPT_OUT_TOKENS_PER_SECOND);
+    SttPreflightEstimate {
+        est_in,
+        est_out,
+        is_local: crate::net::is_loopback_url(&provider.base_url),
+    }
+}
+
+fn reserve_remote_stt_sync(
+    storage: &StorageHandle,
+    provider_id: &str,
+    dialect: ProviderDialect,
+    model_id: &str,
+    catalog_rates: Option<ModelRates>,
+    est_in: u64,
+    est_out: u64,
+) -> BistreResult<(String, Option<ModelRates>, MoneyMicros)> {
+    let settings = load_wallet_settings(storage)?;
+    let adv = load_provider_advanced(storage, provider_id);
+    let rates = adv.resolve_rates(model_id, catalog_rates);
+    let est_usage = UsageMetrics {
+        input_tokens: est_in,
+        output_tokens: est_out,
+        ..UsageMetrics::default()
+    };
+    let estimate = rates
+        .as_ref()
+        .and_then(|r| r.cost_for_dialect(dialect, &est_usage));
+    if estimate.is_none() && settings.wallet_daily_ceiling_micros.is_some() {
+        return Err(crate::tool_spill::err_price_unknown("price_unknown"));
+    }
+    let reserved_cost = estimate.unwrap_or(MoneyMicros::ZERO);
+    let id = storage
+        .reserve_wallet_spend_with_chat_cap(
+            None,
+            provider_id.to_owned(),
+            model_id.to_owned(),
+            reserved_cost,
+            settings.wallet_daily_ceiling_micros,
+            crate::engine_runs::utc_day_start_unix_ms(),
+            None,
+            SpendPurpose::Voice,
+        )
+        .map_err(map_wallet_reserve_err)?;
+    Ok((id, rates, reserved_cost))
+}
+
 /// RAII Wallet Shield spend reservation for one STT fallback request.
-/// Dropping without [`Self::settle`] releases the reservation at `$0` (zero-charge error path).
-pub(crate) struct SttReservation<'a> {
-    storage: &'a StorageHandle,
+///
+/// Holds an owned `Arc<StorageHandle>` so reservation, settlement, and drop-time release can
+/// run off Tokio async worker threads. Dropping without settling releases the reservation at `$0`.
+pub(crate) struct SttReservation {
+    storage: Arc<StorageHandle>,
     id: Option<String>,
     dialect: ProviderDialect,
     rates: Option<ModelRates>,
@@ -170,78 +120,102 @@ pub(crate) struct SttReservation<'a> {
     is_local: bool,
 }
 
-impl<'a> SttReservation<'a> {
+impl SttReservation {
     /// Parses audio duration, enforces Wallet Shield ceiling/pricing fail-closed, and reserves
-    /// spend before the STT HTTP request is dispatched.
+    /// spend synchronously (for blocking contexts and non-Tokio tests).
+    #[cfg(test)]
     pub(crate) fn reserve(
-        storage: &'a StorageHandle,
+        storage: &Arc<StorageHandle>,
         provider: &ProviderProfile,
         model_id: &str,
         catalog_rates: Option<ModelRates>,
         mime_type: &str,
         audio_bytes: &[u8],
     ) -> BistreResult<Self> {
-        let duration_ms = estimate_audio_duration_ms(mime_type, audio_bytes);
-        let est_in = audio_duration_to_tokens(duration_ms);
-        let est_out = duration_ms
-            .div_ceil(1_000)
-            .max(1)
-            .saturating_mul(TRANSCRIPT_OUT_TOKENS_PER_SECOND);
-        let is_local = crate::net::is_loopback_url(&provider.base_url);
-        let (id, rates, estimated_cost) = if is_local {
+        let est = estimate_stt_preflight(provider, mime_type, audio_bytes);
+        let (id, rates, estimated_cost) = if est.is_local {
             (None, None, MoneyMicros::ZERO)
         } else {
-            let settings = load_wallet_settings(storage)?;
-            let adv = load_provider_advanced(storage, &provider.id);
-            let rates = adv.resolve_rates(model_id, catalog_rates);
-            let est_usage = UsageMetrics {
-                input_tokens: est_in,
-                output_tokens: est_out,
-                ..UsageMetrics::default()
-            };
-            let estimate = rates
-                .as_ref()
-                .and_then(|r| r.cost_for_dialect(provider.dialect, &est_usage));
-            if estimate.is_none() && settings.wallet_daily_ceiling_micros.is_some() {
-                return Err(crate::tool_spill::err_price_unknown("price_unknown"));
-            }
-            let reserved_cost = estimate.unwrap_or(MoneyMicros::ZERO);
-            let id = storage
-                .reserve_wallet_spend_with_chat_cap(
-                    None,
-                    provider.id.clone(),
-                    model_id.to_owned(),
-                    reserved_cost,
-                    settings.wallet_daily_ceiling_micros,
-                    crate::engine_runs::utc_day_start_unix_ms(),
-                    None,
-                    SpendPurpose::Voice,
-                )
-                .map_err(map_wallet_reserve_err)?;
-            (Some(id), rates, reserved_cost)
+            let (id, rates, cost) = reserve_remote_stt_sync(
+                storage,
+                &provider.id,
+                provider.dialect,
+                model_id,
+                catalog_rates,
+                est.est_in,
+                est.est_out,
+            )?;
+            (Some(id), rates, cost)
         };
         Ok(Self {
-            storage,
+            storage: Arc::clone(storage),
             id,
             dialect: provider.dialect,
             rates,
             model_id: model_id.to_owned(),
-            estimated_input_tokens: est_in,
+            estimated_input_tokens: est.est_in,
             estimated_cost,
-            is_local,
+            is_local: est.is_local,
         })
     }
 
-    /// Settles actual reported or audio-duration usage into `wallet_ledger` on STT success.
-    pub(crate) fn settle(
-        mut self,
+    /// Parses audio duration, enforces Wallet Shield ceiling/pricing fail-closed, and reserves
+    /// spend off Tokio async worker threads via `off_worker::blocking`.
+    pub(crate) async fn reserve_async(
+        storage: &Arc<StorageHandle>,
+        provider: &ProviderProfile,
+        model_id: &str,
+        catalog_rates: Option<ModelRates>,
+        mime_type: &str,
+        audio_bytes: &[u8],
+    ) -> BistreResult<Self> {
+        let est = estimate_stt_preflight(provider, mime_type, audio_bytes);
+        if est.is_local {
+            return Ok(Self {
+                storage: Arc::clone(storage),
+                id: None,
+                dialect: provider.dialect,
+                rates: None,
+                model_id: model_id.to_owned(),
+                estimated_input_tokens: est.est_in,
+                estimated_cost: MoneyMicros::ZERO,
+                is_local: true,
+            });
+        }
+        let st = Arc::clone(storage);
+        let provider_id = provider.id.clone();
+        let dialect = provider.dialect;
+        let model_owned = model_id.to_owned();
+        let (id, rates, estimated_cost) = crate::off_worker::blocking(move || {
+            reserve_remote_stt_sync(
+                &st,
+                &provider_id,
+                dialect,
+                &model_owned,
+                catalog_rates,
+                est.est_in,
+                est.est_out,
+            )
+        })
+        .await?;
+        Ok(Self {
+            storage: Arc::clone(storage),
+            id: Some(id),
+            dialect,
+            rates,
+            model_id: model_id.to_owned(),
+            estimated_input_tokens: est.est_in,
+            estimated_cost,
+            is_local: false,
+        })
+    }
+
+    fn build_settlement(
+        &self,
         reported_seconds: Option<u64>,
         reported_usage: &UsageMetrics,
         transcript: &str,
-    ) {
-        let Some(id) = self.id.take() else {
-            return;
-        };
+    ) -> (UsageMetrics, MoneyMicros, &'static str, String) {
         let (usage, status) = if reported_usage.is_zero() {
             let in_tok = reported_seconds.map_or(self.estimated_input_tokens, |secs| {
                 secs.max(1).saturating_mul(AUDIO_TOKENS_PER_SECOND)
@@ -268,210 +242,66 @@ impl<'a> SttReservation<'a> {
                 .unwrap_or(self.estimated_cost)
         };
         let req_id = format!("stt:{}", Uuid::now_v7());
-        crate::events::note_write(
-            "stt_wallet_settlement",
-            self.storage.settle_wallet_reservation_for_request(
+        (usage, cost, status, req_id)
+    }
+
+    /// Settles actual reported or audio-duration usage into `wallet_ledger` off Tokio worker
+    /// threads on STT success.
+    pub(crate) async fn settle_async(
+        mut self,
+        reported_seconds: Option<u64>,
+        reported_usage: &UsageMetrics,
+        transcript: &str,
+    ) {
+        let Some(id) = self.id.take() else {
+            return;
+        };
+        let (usage, cost, status, req_id) =
+            self.build_settlement(reported_seconds, reported_usage, transcript);
+        let storage = Arc::clone(&self.storage);
+        let res = crate::off_worker::blocking(move || {
+            storage.settle_wallet_reservation_for_request(
                 id,
                 Some(req_id),
                 cost,
                 usage.input_tokens,
                 usage.output_tokens,
                 status.to_owned(),
-            ),
-        );
+            )
+        })
+        .await;
+        crate::events::note_write("stt_wallet_settlement", res);
     }
-}
 
-impl Drop for SttReservation<'_> {
-    fn drop(&mut self) {
-        if let Some(id) = self.id.take()
-            && let Err(err) = self.storage.release_wallet_reservation(id)
+    /// Explicitly releases an unsettled reservation off Tokio worker threads on STT error.
+    pub(crate) async fn release_async(mut self) {
+        let Some(id) = self.id.take() else {
+            return;
+        };
+        let storage = Arc::clone(&self.storage);
+        if let Err(err) =
+            crate::off_worker::blocking(move || storage.release_wallet_reservation(id)).await
         {
             tracing::error!(key = err.key.as_key(), "stt wallet release failed");
         }
     }
 }
 
-/// RAII Wallet Shield session tracker for bidirectional Live Voice sessions.
-///
-/// If the handshake never completes (`connected == false`), dropping releases the reservation at
-/// `$0`. Once connected, dropping (including via task abort on `stop_session`) settles accumulated
-/// reported or audio-duration usage so Live Voice never leaks `$0` billing.
-#[derive(Debug)]
-pub(crate) struct LiveVoiceBilling {
-    reservation: Option<SpendReservation>,
-    storage: Option<Arc<StorageHandle>>,
-    daily_ceiling: Option<MoneyMicros>,
-    reserved_estimate: MoneyMicros,
-    session_id: String,
-    dialect: ProviderDialect,
-    rates: Option<ModelRates>,
-    system_input_tokens: u64,
-    input_pcm_bytes: u64,
-    output_pcm_bytes: u64,
-    reported_usage: UsageMetrics,
-    connected: bool,
-}
-
-impl LiveVoiceBilling {
-    pub(crate) fn new(
-        reservation: SpendReservation,
-        dialect: ProviderDialect,
-        rates: Option<ModelRates>,
-        system_input_tokens: u64,
-    ) -> Self {
-        Self {
-            reservation: Some(reservation),
-            storage: None,
-            daily_ceiling: None,
-            reserved_estimate: MoneyMicros::ZERO,
-            session_id: String::new(),
-            dialect,
-            rates,
-            system_input_tokens,
-            input_pcm_bytes: 0,
-            output_pcm_bytes: 0,
-            reported_usage: UsageMetrics::default(),
-            connected: false,
-        }
-    }
-
-    pub(crate) fn with_daily_ceiling(
-        mut self,
-        storage: Arc<StorageHandle>,
-        daily_ceiling: Option<MoneyMicros>,
-        reserved_estimate: MoneyMicros,
-    ) -> Self {
-        self.storage = Some(storage);
-        self.daily_ceiling = daily_ceiling;
-        self.reserved_estimate = reserved_estimate;
-        self
-    }
-
-    /// Incrementally enforces `wallet_daily_ceiling_micros` as PCM/usage accumulates during a
-    /// live voice session.
-    pub(crate) fn check_daily_ceiling(&self) -> BistreResult<()> {
-        let Some(ceiling) = self.daily_ceiling else {
-            return Ok(());
-        };
-        let (_, current_cost, _) = self.final_settlement();
-        if current_cost <= self.reserved_estimate {
-            return Ok(());
-        }
-        let extra_micros = current_cost
-            .as_micros()
-            .saturating_sub(self.reserved_estimate.as_micros());
-        let spent_today = match self.storage.as_ref() {
-            Some(s) => s
-                .sum_wallet_spend_since_micros(crate::engine_runs::utc_day_start_unix_ms())?
-                .as_micros(),
-            None => 0,
-        };
-        let projected = spent_today
-            .saturating_add(self.reserved_estimate.as_micros())
-            .saturating_add(extra_micros);
-        if projected > ceiling.as_micros() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::WalletCeilingExceeded,
-                "daily_ceiling_exceeded",
-            ));
-        }
-        Ok(())
-    }
-
-    pub(crate) fn set_session_id(&mut self, session_id: &str) {
-        session_id.clone_into(&mut self.session_id);
-    }
-
-    pub(crate) fn mark_connected(&mut self) {
-        self.connected = true;
-    }
-
-    pub(crate) fn record_input_pcm(&mut self, byte_len: usize) {
-        let add = u64::try_from(byte_len).unwrap_or(u64::MAX);
-        self.input_pcm_bytes = self.input_pcm_bytes.saturating_add(add);
-    }
-
-    pub(crate) fn record_output_pcm(&mut self, byte_len: usize) {
-        let add = u64::try_from(byte_len).unwrap_or(u64::MAX);
-        self.output_pcm_bytes = self.output_pcm_bytes.saturating_add(add);
-    }
-
-    pub(crate) fn record_reported_usage(&mut self, delta: &UsageMetrics) {
-        let u = &mut self.reported_usage;
-        for (dst, add) in [
-            (&mut u.input_tokens, delta.input_tokens),
-            (&mut u.output_tokens, delta.output_tokens),
-            (&mut u.output_audio_tokens, delta.output_audio_tokens),
-            (&mut u.cached_input_tokens, delta.cached_input_tokens),
-        ] {
-            *dst = dst.saturating_add(add);
-        }
-    }
-
-    /// Computes final billable usage, micro-USD cost, and settlement status for the session.
-    pub(crate) fn final_settlement(&self) -> (UsageMetrics, MoneyMicros, &'static str) {
-        let (usage, status) = if self.reported_usage.is_zero() {
-            let to_tok = |bytes, hz| {
-                let ms = pcm_bytes_to_duration_ms(bytes, hz);
-                if ms > 0 {
-                    audio_duration_to_tokens(ms)
-                } else {
-                    0
-                }
-            };
-            let in_audio_tok = to_tok(self.input_pcm_bytes, 16_000);
-            let out_audio_tok = to_tok(self.output_pcm_bytes, 24_000);
-            (
-                UsageMetrics {
-                    input_tokens: self.system_input_tokens.saturating_add(in_audio_tok),
-                    output_tokens: out_audio_tok,
-                    output_audio_tokens: out_audio_tok,
-                    ..UsageMetrics::default()
-                },
-                "estimated",
-            )
-        } else {
-            (self.reported_usage, "settled")
-        };
-        let cost = self
-            .rates
-            .as_ref()
-            .and_then(|r| r.cost_for_dialect(self.dialect, &usage))
-            .unwrap_or(MoneyMicros::ZERO);
-        (usage, cost, status)
-    }
-
-    /// Settles accumulated session usage once connected; safe to call multiple times.
-    pub(crate) fn settle_if_connected(&mut self) {
-        if !self.connected {
-            return;
-        }
-        let Some(res) = self.reservation.take() else {
-            return;
-        };
-        let (usage, cost, status) = self.final_settlement();
-        let req_id = if self.session_id.is_empty() {
-            format!("live:{}", Uuid::now_v7())
-        } else {
-            format!("live:{}", self.session_id)
-        };
-        if let Err(err) = res.settle_for_request(
-            Some(req_id),
-            cost,
-            usage.input_tokens,
-            usage.output_tokens,
-            status.to_owned(),
-        ) {
-            crate::events::warn_err(&err, "live voice wallet settlement failed");
-        }
-    }
-}
-
-impl Drop for LiveVoiceBilling {
+impl Drop for SttReservation {
     fn drop(&mut self) {
-        self.settle_if_connected();
+        let Some(id) = self.id.take() else {
+            return;
+        };
+        let storage = Arc::clone(&self.storage);
+        let release = move || {
+            if let Err(err) = storage.release_wallet_reservation(id) {
+                tracing::error!(key = err.key.as_key(), "stt wallet release failed");
+            }
+        };
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            drop(handle.spawn_blocking(release));
+        } else {
+            release();
+        }
     }
 }
-
-pub(crate) use super::media_stt_http::{reserve_live_voice_billing, reserve_tts_billing};

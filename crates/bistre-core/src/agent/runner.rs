@@ -5,21 +5,16 @@
 
 use std::collections::HashSet;
 
-use crate::durability::build_tool_result_meta;
-use crate::engine::agent::resolve_latest_branch_node;
 use crate::engine::run_machine::recovery::{
-    collect_replayable_intents, find_indeterminate_tool_evidence, is_indeterminate_tool_step,
+    collect_replayable_intents, find_indeterminate_tool_evidence,
 };
-use crate::engine::run_machine::transitions::transition_agent_run_emitting;
-use crate::events::{emit, emit_logged};
-use crate::replay_policy::{StoredToolCall, parse_turn_wire_meta};
+use crate::engine::run_machine::transitions::transition_non_terminal_run_emitting;
+use crate::events::emit_logged;
 use bistre_protocol::{
-    AgentRunRecord, AppSettings, BistreResult, DiagnosticKey, EngineEvent, MoneyMicros, NodeRecord,
-    NodeRole, RunStatus, SystemPowerEvent, ToolRiskTier, UnattendedPolicy,
+    AgentRunRecord, AppSettings, BistreResult, DiagnosticKey, EngineEvent, MoneyMicros, RunStatus,
+    SystemPowerEvent, UnattendedPolicy,
 };
-use bistre_storage::{
-    AgentRunUpdate, AtomicToolPostDispatch, StorageHandle, ToolIntentState, ToolStepSettlement,
-};
+use bistre_storage::{AgentRunUpdate, StorageHandle, ToolIntentState};
 use tokio::sync::broadcast;
 
 /// Outcome of reconciling an interrupted durable run after wake, reconnect, or cold launch.
@@ -299,16 +294,6 @@ fn reconcile_runs_filtered(
         .is_some_and(|cap| spent_today >= cap);
 
     let mut actions = Vec::new();
-    let apply = |run: &AgentRunRecord, status: RunStatus, err_key: Option<DiagnosticKey>| {
-        let patch = AgentRunUpdate {
-            status: Some(status),
-            retry_after_ms: (status == RunStatus::Running).then_some(None),
-            error_key: Some(err_key.map(|k| k.as_key().to_owned())),
-            ..AgentRunUpdate::default()
-        };
-        let tid = Some(run.thread_id.clone());
-        transition_agent_run_emitting(storage, events_tx, tid, &run.id, patch, true).map(|_| ())
-    };
     for run in active_runs {
         if matches!(
             run.status,
@@ -319,265 +304,137 @@ fn reconcile_runs_filtered(
         {
             continue;
         }
-
-        if wallet_blocked {
-            apply(
-                &run,
-                RunStatus::Failed,
-                Some(DiagnosticKey::WalletCeilingExceeded),
-            )?;
-            crate::events::emit_diag(
-                events_tx,
-                DiagnosticKey::WalletCeilingExceeded,
-                Some(run.id.clone()),
-            );
-            actions.push(RecoveryAction::BlockedByWalletShield { run_id: run.id });
-            continue;
-        }
-
-        if let Some(retry_until) = run.retry_after_ms
-            && matches!(run.status, RunStatus::BackoffWait | RunStatus::SleepPaused)
-            && retry_until > now_ms
+        if let Some(action) = reconcile_single_run(storage, events_tx, run, now_ms, wallet_blocked)?
         {
-            if run.status == RunStatus::SleepPaused {
-                apply(&run, RunStatus::BackoffWait, None)?;
-            }
-            actions.push(RecoveryAction::WaitUntil {
-                run_id: run.id,
-                retry_after_ms: retry_until,
-            });
-            continue;
+            actions.push(action);
         }
-
-        let steps = storage.list_run_steps(&run.id)?;
-        let intents = storage.list_tool_execution_intents(&run.id)?;
-        if let Some(in_flight) = find_indeterminate_tool_evidence(&intents, &steps) {
-            for intent in intents
-                .iter()
-                .filter(|intent| !intent.replay_safe && intent.state == ToolIntentState::Executing)
-            {
-                storage.transition_tool_execution_intent(
-                    intent.run_id.clone(),
-                    intent.tool_call_id.clone(),
-                    ToolIntentState::Indeterminate,
-                    now_ms,
-                )?;
-            }
-            apply(
-                &run,
-                RunStatus::IndeterminateHalt,
-                Some(DiagnosticKey::RunIndeterminateHalt),
-            )?;
-            crate::events::emit_diag(
-                events_tx,
-                DiagnosticKey::RunIndeterminateHalt,
-                Some(in_flight.tool_name.clone()),
-            );
-            actions.push(RecoveryAction::IndeterminateHalt {
-                run_id: run.id,
-                tool_name: in_flight.tool_name,
-                idempotency_key: in_flight.idempotency_key,
-            });
-            continue;
-        }
-
-        for safe_intent in collect_replayable_intents(&intents) {
-            if safe_intent.state == ToolIntentState::Executing {
-                storage.transition_tool_execution_intent(
-                    safe_intent.run_id,
-                    safe_intent.tool_call_id,
-                    ToolIntentState::Pending,
-                    now_ms,
-                )?;
-            }
-        }
-
-        apply(&run, RunStatus::Running, None)?;
-        actions.push(RecoveryAction::AutoResume {
-            run_id: run.id,
-            thread_id: run.thread_id,
-        });
     }
 
     Ok(actions)
 }
 
-/// Resolves an `INDETERMINATE_HALT` run after explicit user reconciliation (`confirm_completed` or `retry`).
-pub(crate) fn resolve_indeterminate_run(
+fn apply_reconcile_transition(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<EngineEvent>,
-    run_id: &str,
-    confirm_completed: bool,
-) -> BistreResult<AgentRunRecord> {
-    let run = storage
-        .get_agent_run(run_id)?
-        .ok_or_else(|| bistre_protocol::BistreError::new(DiagnosticKey::StorageNotFound))?;
-    if run.status != RunStatus::IndeterminateHalt {
-        return Err(crate::tool_spill::err_invalid("run_not_indeterminate"));
-    }
-    let settings = storage
-        .load_settings()
-        .map_err(|err| crate::tool_spill::err_wallet(err.key.as_key()))?;
-    let spent_today = storage
-        .sum_wallet_spend_since_micros(crate::turn_context::utc_day_start_unix_ms())
-        .map_err(|err| crate::tool_spill::err_wallet(err.key.as_key()))?;
-    if settings
-        .wallet_daily_ceiling_micros
-        .is_some_and(|cap| spent_today >= cap)
-    {
-        return Err(bistre_protocol::BistreError::new(
+    run: &AgentRunRecord,
+    status: RunStatus,
+    err_key: Option<DiagnosticKey>,
+) -> BistreResult<bool> {
+    let patch = AgentRunUpdate {
+        status: Some(status),
+        retry_after_ms: (status == RunStatus::Running).then_some(None),
+        error_key: Some(err_key.map(|k| k.as_key().to_owned())),
+        ..AgentRunUpdate::default()
+    };
+    let tid = Some(run.thread_id.clone());
+    transition_non_terminal_run_emitting(storage, events_tx, tid, &run.id, patch, true)
+        .map(|updated| updated.is_some())
+}
+
+fn reconcile_single_run(
+    storage: &StorageHandle,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    run: AgentRunRecord,
+    now_ms: i64,
+    wallet_blocked: bool,
+) -> BistreResult<Option<RecoveryAction>> {
+    if wallet_blocked {
+        if !apply_reconcile_transition(
+            storage,
+            events_tx,
+            &run,
+            RunStatus::Failed,
+            Some(DiagnosticKey::WalletCeilingExceeded),
+        )? {
+            return Ok(None);
+        }
+        crate::events::emit_diag(
+            events_tx,
             DiagnosticKey::WalletCeilingExceeded,
-        ));
+            Some(run.id.clone()),
+        );
+        return Ok(Some(RecoveryAction::BlockedByWalletShield {
+            run_id: run.id,
+        }));
     }
 
-    let steps = storage.list_run_steps(run_id)?;
-    let intents = storage.list_tool_execution_intents(run_id)?;
-    let now_ms = crate::turn_context::utc_now_unix_ms();
-    let (next_step_status, reconciled_json, next_intent_state) = if confirm_completed {
-        (
-            "confirmed_by_user",
-            "{\"reconciled\":\"confirmed_completed\"}",
-            ToolIntentState::Completed,
-        )
-    } else {
-        (
-            "retry_authorized",
-            "{\"reconciled\":\"retry_authorized\"}",
-            ToolIntentState::Pending,
-        )
-    };
-    let mut settled_step_ids = HashSet::new();
-    let indeterminate_intents: Vec<_> = intents
-        .iter()
-        .filter(|intent| {
-            !intent.replay_safe
-                && matches!(
-                    intent.state,
-                    ToolIntentState::Executing | ToolIntentState::Indeterminate
-                )
-        })
-        .collect();
-    if confirm_completed && !indeterminate_intents.is_empty() {
-        let nodes = storage.list_nodes(&run.thread_id)?;
-        let existing_results: HashSet<String> = nodes
-            .iter()
-            .filter(|n| n.role == NodeRole::Tool)
-            .filter_map(|n| {
-                parse_turn_wire_meta(n.provider_meta_json.as_deref())
-                    .tool_result
-                    .map(|r| r.call_id)
-            })
-            .collect();
-        let mut parent_id = resolve_latest_branch_node(&nodes, run.root_node_id.as_deref());
-        for intent in indeterminate_intents {
-            if existing_results.contains(&intent.tool_call_id) {
-                storage.transition_tool_execution_intent(
-                    intent.run_id.clone(),
-                    intent.tool_call_id.clone(),
-                    ToolIntentState::Completed,
-                    now_ms,
-                )?;
-                continue;
-            }
-            let matched_step = steps.iter().rev().find(|s| {
-                s.idempotency_key == intent.idempotency_key && is_indeterminate_tool_step(s)
-            });
-            let (tool_name, risk_tier) =
-                resolve_confirmed_tool_info(matched_step, &nodes, &intent.tool_call_id);
-            let step = matched_step.map_or(ToolStepSettlement::Skip, |s| {
-                settled_step_ids.insert(s.id.clone());
-                ToolStepSettlement::UpdateExisting {
-                    step_id: s.id.clone(),
-                    status: next_step_status.to_owned(),
-                    output_json: reconciled_json.to_owned(),
-                    duration_ms: 0,
-                }
-            });
-            let call = StoredToolCall {
-                call_id: intent.tool_call_id.clone(),
-                name: tool_name.clone(),
-                arguments_json: String::new(),
-                thought_signature: None,
-            };
-            let meta = build_tool_result_meta(
-                run_id,
-                &call,
-                risk_tier,
-                false,
-                Vec::new(),
-                None,
-                None,
-                0,
-                now_ms,
-            );
-            let content = format!(
-                "User confirmed tool `{tool_name}` already completed before interruption; do not re-run this side effect."
-            );
-            let node = storage.commit_tool_post_dispatch(AtomicToolPostDispatch {
-                run_id: run_id.to_owned(),
-                thread_id: run.thread_id.clone(),
-                parent_id: parent_id.clone(),
-                tool_call_id: intent.tool_call_id.clone(),
-                intent_state: Some(ToolIntentState::Completed),
-                step,
-                node_content: content,
-                provider_meta_json: Some(meta),
-                now_ms,
-            })?;
-            parent_id = Some(node.id.clone());
-            emit(events_tx, EngineEvent::NodeCommitted { node });
+    if let Some(retry_until) = run.retry_after_ms
+        && matches!(run.status, RunStatus::BackoffWait | RunStatus::SleepPaused)
+        && retry_until > now_ms
+    {
+        if run.status == RunStatus::SleepPaused
+            && !apply_reconcile_transition(storage, events_tx, &run, RunStatus::BackoffWait, None)?
+        {
+            return Ok(None);
         }
-    } else {
-        for intent in indeterminate_intents {
+        return Ok(Some(RecoveryAction::WaitUntil {
+            run_id: run.id,
+            retry_after_ms: retry_until,
+        }));
+    }
+
+    let steps = storage.list_run_steps(&run.id)?;
+    let intents = storage.list_tool_execution_intents(&run.id)?;
+    if let Some(in_flight) = find_indeterminate_tool_evidence(&intents, &steps) {
+        return halt_indeterminate_run(storage, events_tx, &run, &intents, in_flight, now_ms);
+    }
+
+    if !apply_reconcile_transition(storage, events_tx, &run, RunStatus::Running, None)? {
+        return Ok(None);
+    }
+    for safe_intent in collect_replayable_intents(&intents) {
+        if safe_intent.state == ToolIntentState::Executing {
             storage.transition_tool_execution_intent(
-                intent.run_id.clone(),
-                intent.tool_call_id.clone(),
-                next_intent_state,
+                safe_intent.run_id,
+                safe_intent.tool_call_id,
+                ToolIntentState::Pending,
                 now_ms,
             )?;
         }
     }
-    for step in steps
-        .iter()
-        .filter(|s| is_indeterminate_tool_step(s) && !settled_step_ids.contains(&s.id))
-    {
-        storage.complete_run_step(
-            step.id.clone(),
-            next_step_status.to_owned(),
-            reconciled_json.to_owned(),
-            0,
-        )?;
-    }
 
-    let patch = AgentRunUpdate {
-        status: Some(RunStatus::Running),
-        error_key: Some(None),
-        ..AgentRunUpdate::default()
-    };
-    transition_agent_run_emitting(storage, events_tx, Some(run.thread_id), run_id, patch, true)
+    Ok(Some(RecoveryAction::AutoResume {
+        run_id: run.id,
+        thread_id: run.thread_id,
+    }))
 }
 
-fn resolve_confirmed_tool_info(
-    matched_step: Option<&bistre_protocol::RunStepRecord>,
-    nodes: &[NodeRecord],
-    call_id: &str,
-) -> (String, ToolRiskTier) {
-    if let Some(step) = matched_step {
-        return (step.tool_name.clone(), step.risk_tier);
+fn halt_indeterminate_run(
+    storage: &StorageHandle,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    run: &AgentRunRecord,
+    intents: &[bistre_storage::ToolExecutionIntent],
+    in_flight: crate::engine::run_machine::recovery::IndeterminateToolEvidence,
+    now_ms: i64,
+) -> BistreResult<Option<RecoveryAction>> {
+    if !apply_reconcile_transition(
+        storage,
+        events_tx,
+        run,
+        RunStatus::IndeterminateHalt,
+        Some(DiagnosticKey::RunIndeterminateHalt),
+    )? {
+        return Ok(None);
     }
-    let from_node = nodes
+    for intent in intents
         .iter()
-        .rev()
-        .filter(|n| n.role == NodeRole::Assistant)
-        .find_map(|n| {
-            parse_turn_wire_meta(n.provider_meta_json.as_deref())
-                .tool_calls
-                .into_iter()
-                .find(|c| c.call_id == call_id)
-                .map(|c| c.name)
-        });
-    (
-        from_node.unwrap_or_else(|| call_id.to_owned()),
-        ToolRiskTier::Tier2ExternalSideEffect,
-    )
+        .filter(|intent| !intent.replay_safe && intent.state == ToolIntentState::Executing)
+    {
+        storage.transition_tool_execution_intent(
+            intent.run_id.clone(),
+            intent.tool_call_id.clone(),
+            ToolIntentState::Indeterminate,
+            now_ms,
+        )?;
+    }
+    crate::events::emit_diag(
+        events_tx,
+        DiagnosticKey::RunIndeterminateHalt,
+        Some(in_flight.tool_name.clone()),
+    );
+    Ok(Some(RecoveryAction::IndeterminateHalt {
+        run_id: run.id.clone(),
+        tool_name: in_flight.tool_name,
+        idempotency_key: in_flight.idempotency_key,
+    }))
 }

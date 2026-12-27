@@ -2,6 +2,10 @@
 
 `apps/bistre_app` is thin Flutter glass (`Semantics`, IME, GPU canvas) built strictly on `package:flutter/widgets.dart` with `uses-material-design: false`, while Rust owns state, projection, and storage. Zero Material or Cupertino widgets, themes, or icons are imported, preventing framework theme leakage, binary bloat, and platform-divergent chrome. Every surface uses offline-bundled fonts, pre-compiled `.vec` icons, and warm Sepia Book color tokens.
 
+## Masterpiece Craft Mandate
+
+Go all out for extraordinary, masterpiece-level craft across UI/UX, motion, architecture, and performance. Explicitly reject timid, safe, or lazy incremental tweaks: when a screen, interaction, or motion curve feels cramped, noisy, or compromised, replace the weak layer from scratch rather than patching around it (see `SOUL.md`). Every UI change must uphold show-don't-tell communication, unlimited-item scaling, vsync-native motion, and WCAG 2.2 AA accessibility.
+
 ## Palette Tokens
 
 Canonical presets live in `docs/tokens/sepia_palettes.json` and mirror `BistreThemePreset.presets` (`Warm Sepia`, `Deep Sepia`, `Warm Dark`, `Pure Black`). Surface separation uses 1px translucent hairline borders and stepped warm tonal layers (`bgCanvas` -> `bgSurface` -> `bgElevated`).
@@ -40,6 +44,14 @@ Canonical presets live in `docs/tokens/sepia_palettes.json` and mirror `BistreTh
 - Code and diffs: wide layouts (≥ 620 px effective width, `BistreBreakpoints.splitDiffMin`) offer a `Split` / `Unified` diff toggle; code fences soft-wrap by default on phone widths. Rust (`bistre-protocol::display_frame`) projects Markdown blocks, flat inline runs, streaming deltas, and unified/split diff rows over FFI so Flutter renders directly to the 10 Ink primitives without client-side Markdown or diff parsing.
 - Settings: every user setting is clickable in the Settings UI (no manual config edits) so options stay discoverable on desktop and mobile, with 2-step List → Detail on phone (< 720 dp), vertical drill-down rows without nested bordered cards, and at most one primary CTA per section. Never bundle unrelated UI items, menus, or settings with `&` or `and` so every control keeps one unambiguous purpose for users and screen readers.
 - Chat layout: Living Folio single-pane reading stream in a centered reading column with configurable reading width and chat density, a quiet borderless shell header, and a low-profile inset floating `FolioTopBanner` for transient notices. The floating composer (`FolioComposer`) renders as one unified sculpted sheet (`BistreRadius.sheet`) with no internal horizontal divider or detached model pill row: `ComposerModelPill` sits inline on the single bottom toolbar alongside iconic `ComposerToolsControl` (terminal glyph + active brass indicator dot), iconic `ThinkingControl` (bulb glyph + VSYNC-animated 4-bar depth meter), `ContextGaugeRing`, and a fluid Send/Stop/Queue CTA. First-run setup (`ProviderQuickSetupCard`) and the centered welcome canvas (`_FolioWelcomeCanvas`) avoid heavy horizontal rules and use staggered `FolioFadeSlide` entrances. Forked turns support inline DAG time-travel directly inside the Living Folio: sibling branch switching (`< 1 / 2 >`) and an inline side-by-side branch comparison card (`InlineBranchCompareCard`, projected by `bistre-protocol::branch_compare`) that splits side-by-side at `>= 620 dp` (`BistreBreakpoints.splitDiffMin`) and stacks cleanly on 320 dp phone viewports or 200% text scale. `@` mentions, `/` slash commands, and the Command Palette share one Rust-indexed action stream (`bistre-protocol::action_stream`) with unified trigger-prefix routing, fuzzy ranking, and keyboard listbox navigation. Every UI/UX PR must include actual screenshots and updated Linux gallery goldens (`just test-goldens`) because visual layout, contrast, RTL, and 200% text regressions cannot be verified by unit tests alone.
+
+## Show, Don't Tell
+
+Communicate state, hierarchy, and actions visually rather than with explanatory prose:
+
+- Prefer layout, whitespace, typography weight/contrast, semantic icons, and live visual state over subtitles, captions, or callouts.
+- Strip subtitles, helper labels, captions, badges, callouts, empty-state filler, and tooltips that merely restate what is already visible on screen (for example, explaining a toggle whose label and state are already clear, describing an empty list whose creation controls sit directly above it, narrating form fields right below a heading, or repeating a heading's noun in its subtitle).
+- Keep text only when it is intentional and genuinely helpful: non-obvious constraints or syntax, side effects, security or privacy guarantees, irreversible or destructive consequences, keyboard shortcuts, concrete next steps, and accessibility semantics (`Semantics` labels and hints).
 
 ## Unlimited-Item UI Scaling and Fuzzy Search
 

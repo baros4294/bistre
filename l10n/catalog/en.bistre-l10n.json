@@ -1541,18 +1541,6 @@
       "max_chars": 72,
       "placeholders": {}
     },
-    "chat.effort.fixed_hint": {
-      "message": "Always use {level} thinking depth for replies",
-      "context": "Hover hint for a single fixed thinking effort chip",
-      "tone": "calm_editorial",
-      "max_chars": 80,
-      "placeholders": {
-        "level": {
-          "type": "string",
-          "example": "High"
-        }
-      }
-    },
     "chat.effort_extra": {
       "message": "Extra",
       "context": "Thinking effort above High",
@@ -2482,22 +2470,6 @@
       "max_chars": 24,
       "context": "Toggle static camera lock for video models"
     },
-    "chat.media.choice_hint": {
-      "message": "Set {option} to {value}",
-      "context": "Hover hint for a media option chip such as aspect ratio, size, or quality",
-      "tone": "concise_action",
-      "max_chars": 72,
-      "placeholders": {
-        "option": {
-          "type": "string",
-          "example": "Quality"
-        },
-        "value": {
-          "type": "string",
-          "example": "High"
-        }
-      }
-    },
     "chat.media.count": {
       "placeholders": {},
       "message": "Count",
@@ -2525,18 +2497,6 @@
       "tone": "calm_editorial",
       "max_chars": 36,
       "context": "Placeholder for custom image or video size input"
-    },
-    "chat.media.default_hint": {
-      "message": "Let the model pick {option} automatically",
-      "context": "Hover hint for the Default chip in a media options group",
-      "tone": "calm_editorial",
-      "max_chars": 72,
-      "placeholders": {
-        "option": {
-          "type": "string",
-          "example": "Shape"
-        }
-      }
     },
     "chat.media.fps": {
       "placeholders": {},
@@ -2708,13 +2668,6 @@
       "tone": "concise_action",
       "max_chars": 16,
       "placeholders": {}
-    },
-    "chat.media_hint": {
-      "placeholders": {},
-      "message": "Default lets the provider decide. Custom values pass straight to the provider.",
-      "tone": "calm_editorial",
-      "max_chars": 96,
-      "context": "Hint under the format choices"
     },
     "chat.media_length": {
       "message": "Length",
@@ -3425,13 +3378,6 @@
           "example": "4m 41s"
         }
       }
-    },
-    "chat.thinking_hint": {
-      "placeholders": {},
-      "message": "Adaptive lets the model decide. Custom values pass straight to the provider.",
-      "tone": "calm_editorial",
-      "max_chars": 96,
-      "context": "Hint under the thinking effort slider"
     },
     "chat.thinking_label": {
       "message": "Thinking",
@@ -5204,13 +5150,6 @@
       "max_chars": 32,
       "placeholders": {}
     },
-    "provider.add_subtitle": {
-      "message": "Pick a template or connect any OpenAI-compatible server.",
-      "context": "Helper subtitle on add provider screen",
-      "tone": "calm_editorial",
-      "max_chars": 110,
-      "placeholders": {}
-    },
     "provider.add_title": {
       "message": "Add an AI provider",
       "context": "Title of add provider panel",
@@ -5500,7 +5439,7 @@
       "placeholders": {}
     },
     "provider.setup.body": {
-      "message": "Choose a provider and paste an API key to start chatting. Keys stay encrypted on this device.",
+      "message": "Keys stay encrypted on this device.",
       "context": "Onboarding card body explaining inline provider setup",
       "tone": "calm_editorial",
       "max_chars": 160,
@@ -5922,7 +5861,7 @@
       "placeholders": {}
     },
     "settings.agent.computer_use_hint": {
-      "message": "Off by default. Every action requires explicit approval; screenshots are never saved.",
+      "message": "Every action requires explicit approval; screenshots are never saved.",
       "context": "Safety description for opt-in computer use",
       "tone": "calm_editorial",
       "max_chars": 120,
@@ -6075,13 +6014,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "settings.agent.mcp_empty_hint": {
-      "message": "Add an HTTP or local command server above, browse the registry, or import JSON.",
-      "context": "Guidance text in the MCP settings empty state when no servers are configured",
-      "tone": "calm_editorial",
-      "max_chars": 110,
-      "placeholders": {}
-    },
     "settings.agent.mcp_empty_title": {
       "message": "No MCP servers configured",
       "context": "Title for the MCP settings empty state when no servers are configured",
@@ -6184,7 +6116,7 @@
       "placeholders": {}
     },
     "settings.agent.mcp_hub_hint": {
-      "message": "MCP servers, JSON import, registry",
+      "message": "Servers, JSON import, registry",
       "context": "Subtitle on the MCP hub row in Agent settings",
       "tone": "calm_editorial",
       "max_chars": 48,
@@ -6432,7 +6364,7 @@
       "placeholders": {}
     },
     "settings.agent.memory_hub_hint": {
-      "message": "Saved memory across chats",
+      "message": "Saved facts across chats",
       "context": "Subtitle on the Memory hub row in Agent settings",
       "tone": "calm_editorial",
       "max_chars": 48,
@@ -6615,7 +6547,7 @@
       "placeholders": {}
     },
     "settings.agent.skills_hub_hint": {
-      "message": "Workspace and app skills",
+      "message": "Workspace and built-in",
       "context": "Subtitle on the Skills hub row in Agent settings",
       "tone": "calm_editorial",
       "max_chars": 72,
@@ -7936,20 +7868,6 @@
         }
       }
     },
-    "settings.engine.telemetry": {
-      "message": "Zero telemetry · Encrypted local API keys · Offline local storage",
-      "context": "Privacy note in Storage & Engine tab",
-      "tone": "calm_editorial",
-      "max_chars": 96,
-      "placeholders": {}
-    },
-    "settings.general.shortcuts_hint": {
-      "message": "Customize keyboard shortcuts",
-      "context": "Subtitle on the Shortcuts drill-down row in General settings",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {}
-    },
     "settings.history_limit": {
       "message": "Messages sent as history",
       "context": "Setting: how many of the latest messages each request sends",
@@ -9162,13 +9080,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "settings.sleep.section_subtitle": {
-      "message": "Keep long-running agents alive across sleep, screen lock, and window close.",
-      "context": "Settings section subtitle for sleep survival controls",
-      "tone": "calm_editorial",
-      "max_chars": 110,
-      "placeholders": {}
-    },
     "settings.sleep.section_title": {
       "message": "Background survival",
       "context": "Settings section heading for long-horizon sleep/daemon controls",
@@ -9371,7 +9282,7 @@
       "placeholders": {}
     },
     "settings.storage.export_import_hint": {
-      "message": "Export or restore chats and non-secret settings locally as portable files.",
+      "message": "Settings exports omit API keys.",
       "context": "Subtitle of the Export & Import section in Updates & Storage settings",
       "tone": "calm_editorial",
       "max_chars": 108,

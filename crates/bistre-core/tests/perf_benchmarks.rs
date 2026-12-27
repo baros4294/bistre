@@ -493,7 +493,7 @@ fn run_dag_fold_step(
         default_dag_node_tokens,
     )?;
     let FoldOutcome::Folded {
-        fold_node,
+        fold_node_id,
         new_head_id,
         projected_tokens,
         ..
@@ -508,6 +508,7 @@ fn run_dag_fold_step(
         projected.first().map(|n| n.kind),
         Some(NodeKind::BranchFold)
     );
+    let fold_node = dag.get(&fold_node_id).ok_or("missing fold node")?;
     let NodePayload::BranchFold { folded_count, .. } = fold_node.payload else {
         return Err("expected BranchFold payload".into());
     };

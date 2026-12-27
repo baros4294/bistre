@@ -141,9 +141,6 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
         if (levels.length == 1)
           InkChip(
             label: l10n.t(levels.single.$2),
-            tooltip: l10n.t(L10nKey.chatEffortFixedHint, {
-              'level': l10n.t(levels.single.$2),
-            }),
             selected: at == 0,
             onSelected: () => widget.onChanged(levels.single.$1),
           ),
@@ -403,7 +400,7 @@ class _ThinkingControlState extends State<ThinkingControl> {
       builder: (_, isOpen) => ComposerGhostChip(
         label: '',
         semanticsLabel: full,
-        tooltip: '$full · ${l10n.t(L10nKey.chatThinkingHint)}',
+        tooltip: full,
         active: active || isOpen,
         expanded: isOpen,
         leading: bistreRow([
@@ -464,7 +461,6 @@ class _ThinkingControlState extends State<ThinkingControl> {
           reduceMotionOverride: widget.reduceMotionOverride,
           disabledLevels: widget.disabledLevels,
         ),
-        InkText.caption(l10n.t(L10nKey.chatThinkingHint)),
       ], spacing: BistreSpacing.s8),
     );
   }

@@ -1,27 +1,23 @@
 //! End-to-end agentic tool-calling loop, approval pausing, MCP schema deferral,
 //! and output blob spilling (Spec 04 & Spec 06).
 
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+mod dispatch;
 
-use bistre_protocol::{
-    BistreResult, EngineEvent, NodeRecord, ProviderDialect, ThreadMode, ToolRiskTier, TrustPreset,
-};
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+use bistre_protocol::{BistreResult, NodeRecord, ProviderDialect, ThreadMode, TrustPreset};
 use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
-use tokio::sync::broadcast;
 
 pub(crate) use crate::agent_approvals::{
     ApprovalKey, ApprovalMemory, PendingApprovalMap, ThreadAutoApprovals, deliver_tool_approval,
     pre_tool_hook_verdict, run_post_tool_hooks, wait_for_decision,
 };
+use crate::context_breakdown::schema_name;
 use crate::mcp::{McpDiscoveredTool, McpServerConfig};
-use crate::replay_policy::StoredToolCall;
 pub(crate) use crate::tool_batch::execute_tool_batch;
-use crate::tool_spill::{err_invalid, err_not_found};
-use crate::tools::{ReadLedger, ToolExecutionOutput, tool_web_fetch};
-use crate::{context_breakdown::schema_name, engine_runs::StreamServices};
+pub(crate) use dispatch::{dispatch_single_tool, dispatch_with_progress};
 
 /// Spill threshold for persisted tool outputs (`32 KiB`).
 pub(crate) const TOOL_OUTPUT_SPILL_BYTES: usize = 32 * 1024;
@@ -75,7 +71,7 @@ pub struct ActiveToolCatalog {
     pub web_search_endpoint: Option<String>,
     /// The permission map could not be read: only Tier-0 reads may run.
     pub policy_unreadable: bool,
-    /// Read-only Plan mode: only Tier-0 reads may run, whatever tool the model calls
+    /// Read-only Plan mode: only Tier-0 reads may run, whatever tool the model calls.
     /// Hiding write tools alone is insufficient; enforce read-only Plan mode at execution time (including shell and MCP calls).
     pub read_only: bool,
     /// When `true`, `canonical_schemas` is frozen for the run epoch and mid-run dynamic tool
@@ -426,337 +422,10 @@ pub(crate) fn resolve_active_tool_catalog(
     })
 }
 
-/// [`dispatch_single_tool`]; a `shell` call also streams its output to the timeline while it
-/// runs, through a bounded channel the forwarder drains until the command ends. On Android,
-/// `shell` routes through the opt-in Termux bridge (`HostActionBroker::execute_termux_shell`)
-/// when `settings.termux_bridge_enabled` is true, failing closed otherwise.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit run context for the one tool-dispatch entry point."
-)]
-pub(crate) async fn dispatch_with_progress(
-    storage: &Arc<StorageHandle>,
-    services: &StreamServices,
-    catalog: &ActiveToolCatalog,
-    helper: &crate::agent::spawn_subagent::HelperContext<'_, '_>,
-    events_tx: &broadcast::Sender<EngineEvent>,
-    thread_id: &str,
-    run_id: &str,
-    node_id: Option<&str>,
-    call: &StoredToolCall,
-    risk: ToolRiskTier,
-    args: &Value,
-) -> BistreResult<ToolExecutionOutput> {
-    let (policy_tool, _) =
-        crate::mcp::agent_dispatch::effective_policy_tool(catalog, &call.name, args);
-    let _verified = services.broker.verify_tool_capability(
-        catalog,
-        thread_id,
-        run_id,
-        policy_tool,
-        risk,
-        args,
-        services.now_unix_ms(),
-    )?;
-    let result = if let Some(transport) = &services.tool_transport {
-        transport
-            .execute_tool(call, args, risk, helper.cancel_flag)
-            .await
-    } else {
-        match call.name.as_str() {
-            "computer_use" => {
-                services
-                    .host_actions
-                    .execute(events_tx, helper.cancel_flag, thread_id, run_id, args)
-                    .await
-            }
-            "spawn_subagent" => {
-                Box::pin(crate::agent::spawn_subagent::dispatch_spawn_subagent(
-                    storage, services, catalog, helper, events_tx, thread_id, run_id, args,
-                ))
-                .await
-            }
-            "todo" => {
-                crate::tools::todo_tools::execute_todo_tool(storage, thread_id, node_id, args)
-            }
-            "task_control" => {
-                crate::reactive_wakeup::dispatch_task_control(&services.bg_tasks, thread_id, args)
-                    .await
-            }
-            crate::goal::GOAL_COMPLETE => {
-                let out = crate::goal::dispatch(storage, thread_id, args)?;
-                if let Ok(goal) = crate::goal::load(storage, thread_id) {
-                    crate::goal::emit_goal_updated(events_tx, thread_id, goal.as_ref());
-                }
-                Ok(out)
-            }
-            "shell" => {
-                super::shell_launch::dispatch_shell_tool(
-                    storage, services, catalog, helper, events_tx, thread_id, run_id, node_id,
-                    call, risk, args,
-                )
-                .await
-            }
-            _ => {
-                let (cancel, _guard) =
-                    crate::mcp::mcp_cancel::CancellationToken::from_cancel_flag(helper.cancel_flag);
-                dispatch_single_tool(
-                    storage, services, catalog, thread_id, run_id, node_id, &call.name, args, None,
-                    &cancel,
-                )
-                .await
-            }
-        }
-    };
-    if let Some(rec) = &services.replay_recorder {
-        let private_requests = crate::privacy_policy::load_private_requests_fail_closed(storage);
-        let cancelled = helper.cancel_flag.is_stopped();
-        crate::run_machine::wire_replay::record_tool_outcome(
-            rec,
-            call,
-            args,
-            risk,
-            &result,
-            cancelled,
-            private_requests,
-        );
-    }
-    result
-}
-
-#[expect(
-    clippy::too_many_lines,
-    reason = "Single flat tool-name router dispatching mcp_schema, MCP tools, web tools, and workspace tools."
-)]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit run context plus the optional shell progress channel (P21)."
-)]
-pub(crate) async fn dispatch_single_tool(
-    storage: &Arc<StorageHandle>,
-    services: &StreamServices,
-    catalog: &ActiveToolCatalog,
-    thread_id: &str,
-    run_id: &str,
-    node_id: Option<&str>,
-    tool_name: &str,
-    args: &Value,
-    progress: Option<tokio::sync::mpsc::Sender<Vec<u8>>>,
-    cancel: &crate::mcp::mcp_cancel::CancellationToken,
-) -> BistreResult<ToolExecutionOutput> {
-    use crate::{agent_context as ac, tool_spill};
-    let (policy_tool, _) =
-        crate::mcp::agent_dispatch::effective_policy_tool(catalog, tool_name, args);
-    let risk = if tool_name == "mcp_schema" {
-        ToolRiskTier::Tier0ReadOnly
-    } else {
-        crate::tools::classify_tool_risk(tool_name, args)
-    };
-    let verified = services.broker.verify_tool_capability(
-        catalog,
-        thread_id,
-        run_id,
-        policy_tool,
-        risk,
-        args,
-        services.now_unix_ms(),
-    )?;
-    if let Some((srv, remote)) = catalog.mcp_dispatch.get(tool_name) {
-        return crate::mcp::agent_dispatch::invoke_mcp_tool(
-            services, tool_name, srv, remote, args, cancel,
-        )
-        .await;
-    }
-
-    match tool_name {
-        "mcp_search" => crate::context::mcp_defer::dispatch_mcp_search(catalog, args),
-        "mcp_schema" => crate::mcp::agent_dispatch::dispatch_mcp_schema(catalog, args),
-        "mcp_call" => {
-            crate::mcp::agent_dispatch::dispatch_mcp_call(services, catalog, args, cancel).await
-        }
-        "web_fetch" => {
-            tool_web_fetch(
-                &services.web,
-                req_str_arg(args, "url", "missing_url")?,
-                &verified.claims().network_hosts,
-            )
-            .await
-        }
-        "web_search" => {
-            let q = req_str_arg(args, "query", "missing_query")?;
-            let max = ac::opt_usize(args, "max_results").unwrap_or(5);
-            let ep = catalog
-                .web_search_endpoint
-                .as_deref()
-                .ok_or_else(|| err_invalid("web_search_off"))?;
-            crate::web_tools::tool_web_search_with_endpoint(
-                &services.web,
-                q,
-                max,
-                ep,
-                &verified.claims().network_hosts,
-            )
-            .await
-        }
-        "skill_load" => crate::tools::skills::dispatch_skill_load(
-            storage,
-            &verified.claims().workspace_roots,
-            Some(thread_id),
-            args,
-        ),
-        "blob_grep" => {
-            let (blob, pat) = (
-                ac::req_str(args, "blob_id")?.to_owned(),
-                ac::req_str(args, "pattern")?.to_owned(),
-            );
-            let (max, dir, tid) = (
-                ac::opt_usize(args, "max_matches"),
-                services.data_dir.clone(),
-                thread_id.to_owned(),
-            );
-            crate::off_worker::blocking(move || {
-                tool_spill::grep_thread_blob(&dir, &tid, &blob, &pat, max)
-            })
-            .await
-        }
-        "agent_memory" => ac::run_agent_memory(storage, thread_id, args),
-        "diff" | "ask_user" | "exit_plan_mode" => {
-            crate::utility_tools::dispatch(tool_name, args, catalog.read_only)
-        }
-        "history_search" | "history_open" => {
-            crate::history_recall::dispatch(storage, thread_id, tool_name, args)
-        }
-        crate::context_prune::CONTEXT_PRUNE => {
-            crate::context_prune::dispatch(storage, thread_id, args)
-        }
-        crate::goal::GOAL_COMPLETE => crate::goal::dispatch(storage, thread_id, args),
-        "task_control" => {
-            crate::reactive_wakeup::dispatch_task_control(&services.bg_tasks, thread_id, args).await
-        }
-        "speculative_edit" => {
-            crate::tools::speculative_edit::run_speculative_edit(
-                storage,
-                &services.read_ledger,
-                &verified.claims().workspace_roots,
-                (thread_id, Some(run_id), node_id),
-                args,
-                cancel,
-            )
-            .await
-        }
-        "read" | "edit" | "write" | "grep" | "glob" | "shell" | "fs_list" | "fs_write"
-        | "fs_multi_edit" | "fs_move" | "fs_delete" => {
-            if tool_name == "read"
-                && let Some(blob) = args
-                    .get("path")
-                    .and_then(Value::as_str)
-                    .and_then(|p| p.trim().strip_prefix("blob:"))
-                    .map(str::to_owned)
-            {
-                let (s, e) = (
-                    ac::opt_usize(args, "start_line"),
-                    ac::opt_usize(args, "end_line"),
-                );
-                let (dir, tid) = (services.data_dir.clone(), thread_id.to_owned());
-                return crate::off_worker::blocking(move || {
-                    tool_spill::read_thread_blob(&dir, &tid, &blob, s, e)
-                })
-                .await;
-            }
-            dispatch_workspace_builtin(
-                storage,
-                services,
-                &verified.claims().workspace_roots,
-                (thread_id, Some(run_id), node_id),
-                (tool_name, args),
-                progress,
-            )
-            .await
-        }
-        _ => Err(err_invalid("unknown_tool")),
-    }
-}
-
-fn req_str_arg<'a>(args: &'a Value, key: &str, code: &'static str) -> BistreResult<&'a str> {
-    args.get(key)
-        .and_then(Value::as_str)
-        .ok_or_else(|| err_invalid(code))
-}
-
-/// Extracts `command` and `timeout_secs` (default `60`) for shell execution.
-pub(crate) fn parse_shell_args(args: &Value) -> BistreResult<(&str, u64)> {
-    let cmd = req_str_arg(args, "command", "missing_command")?;
-    let timeout = args
-        .get("timeout_secs")
-        .and_then(Value::as_u64)
-        .unwrap_or(60);
-    Ok((cmd, timeout))
-}
-
-/// Runs a workspace file tool on the blocking pool with owned handles.
-pub(crate) async fn run_workspace_file_tool_blocking(
-    storage: &Arc<StorageHandle>,
-    read_ledger: &Arc<ReadLedger>,
-    roots: Vec<PathBuf>,
-    (thread_id, run_id, node_id): (&str, Option<&str>, Option<&str>),
-    (tool_name, args, data_dir): (&str, &Value, Option<&Path>),
-) -> BistreResult<ToolExecutionOutput> {
-    let (storage, read_ledger) = (Arc::clone(storage), Arc::clone(read_ledger));
-    let thread = thread_id.to_owned();
-    let run = run_id.map(str::to_owned);
-    let node = node_id.map(str::to_owned);
-    let name = tool_name.to_owned();
-    let args = args.clone();
-    let data_dir = data_dir.map(Path::to_path_buf);
-    crate::off_worker::blocking(move || {
-        let ctx = crate::agent_context::WorkspaceToolRun {
-            storage: &storage,
-            read_ledger: &read_ledger,
-            roots: &roots,
-            thread_id: &thread,
-            run_id: run.as_deref(),
-            node_id: node.as_deref(),
-            data_dir: data_dir.as_deref(),
-        };
-        crate::agent_context::run_workspace_file_tool(&ctx, &name, &args)
-    })
-    .await
-}
-
-/// Workspace tools. `shell` is async already; the file tools (`read`, `edit`, `grep`, `glob`)
-/// walk and read the disk synchronously, so they run on the blocking pool and a large
-/// repository never stalls the async workers.
-async fn dispatch_workspace_builtin(
-    storage: &Arc<StorageHandle>,
-    services: &StreamServices,
-    verified_roots: &[PathBuf],
-    ids: (&str, Option<&str>, Option<&str>),
-    (tool_name, args): (&str, &Value),
-    progress: Option<tokio::sync::mpsc::Sender<Vec<u8>>>,
-) -> BistreResult<ToolExecutionOutput> {
-    let root_path = verified_roots
-        .first()
-        .map(PathBuf::as_path)
-        .ok_or_else(|| err_not_found("no_workspace"))?;
-    if tool_name == "shell" {
-        let (cmd, timeout) = parse_shell_args(args)?;
-        return crate::tools::tool_shell_with_progress(root_path, cmd, timeout, progress).await;
-    }
-    let roots = verified_roots.to_vec();
-    run_workspace_file_tool_blocking(
-        storage,
-        &services.read_ledger,
-        roots,
-        ids,
-        (tool_name, args, Some(&services.data_dir)),
-    )
-    .await
-}
-
 #[cfg(test)]
-#[path = "agent_tools_tests.rs"]
+#[path = "../agent_tools_tests.rs"]
 mod tests;
 
 #[cfg(test)]
-#[path = "approval_flow_tests.rs"]
+#[path = "../approval_flow_tests.rs"]
 mod approval_flow_tests;

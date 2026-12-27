@@ -14,9 +14,6 @@ use bistre_crypto::containment::UnixProcessGroupGuard;
 use bistre_crypto::containment::{KillOnCloseJob, SpawnedWindowsChild};
 use tokio::process::Command;
 
-#[cfg(windows)]
-pub use tokio::fs::{File as ContainedStderr, File as ContainedStdin, File as ContainedStdout};
-#[cfg(not(windows))]
 pub use tokio::process::{
     ChildStderr as ContainedStderr, ChildStdin as ContainedStdin, ChildStdout as ContainedStdout,
 };

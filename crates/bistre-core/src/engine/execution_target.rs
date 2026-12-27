@@ -63,7 +63,7 @@ pub(crate) fn hydrate_provider_with_vault(
     profile
 }
 
-fn hydrated_providers_with(
+pub(crate) fn hydrated_providers_with(
     storage: &StorageHandle,
     vault: &LocalSecretVault,
 ) -> BistreResult<Vec<ProviderProfile>> {
@@ -249,15 +249,7 @@ impl InProcessEngine {
         format!("provider_api_key:{provider_id}")
     }
 
-    pub(crate) fn load_key_ring(&self, provider_id: &str) -> BistreResult<KeyRing> {
-        load_key_ring_from_vault(&self.vault, provider_id)
-    }
-
     pub(crate) fn hydrate_provider(&self, profile: ProviderProfile) -> ProviderProfile {
         hydrate_provider_with_vault(&self.vault, profile)
-    }
-
-    pub(crate) fn hydrated_providers(&self) -> BistreResult<Vec<ProviderProfile>> {
-        hydrated_providers_with(&self.storage, &self.vault)
     }
 }

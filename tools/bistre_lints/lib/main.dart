@@ -3,6 +3,7 @@ import 'package:analysis_server_plugin/registry.dart';
 import 'package:bistre_lints/src/forbid_empty_catch.dart';
 import 'package:bistre_lints/src/forbid_feature_sync_io.dart';
 import 'package:bistre_lints/src/forbid_hardcoded_ui_strings.dart';
+import 'package:bistre_lints/src/forbid_horizontal_extensible_chips.dart';
 import 'package:bistre_lints/src/forbid_layout_animations.dart';
 import 'package:bistre_lints/src/forbid_non_directional_geometry.dart';
 import 'package:bistre_lints/src/forbid_perf_slop_widgets.dart';
@@ -32,5 +33,6 @@ class BistreLintsPlugin extends Plugin {
     registry.registerLintRule(ForbidPerfSlopWidgetsRule());
     registry.registerLintRule(RequireTechnicalInputLtrRule());
     registry.registerLintRule(ForbidHardcodedUiStringsRule());
+    registry.registerLintRule(ForbidHorizontalExtensibleChipsRule());
   }
 }

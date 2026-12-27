@@ -386,7 +386,14 @@ pub(crate) async fn dispatch_spawn_subagent_with_timeout(
     )?;
     let sub_catalog = build_subagent_catalog(req.mode, parent_catalog, &allowed, child_token);
     let tools_wire = sub_catalog.wire_tools_for_dialect(helper.provider.dialect);
-    let prov_adv = crate::provider_prefs::load_provider_advanced(storage, &helper.provider.id);
+    let provider_id = helper.provider.id.clone();
+    let prov_adv = crate::off_worker::off_worker(storage, move |storage| {
+        Ok(crate::provider_prefs::load_provider_advanced(
+            storage,
+            &provider_id,
+        ))
+    })
+    .await?;
     let cancel_guard = SubagentCancelGuard::new(helper.cancel_flag);
     let sub_cancel = Arc::clone(&cancel_guard.child);
     let sub_helper = HelperContext {

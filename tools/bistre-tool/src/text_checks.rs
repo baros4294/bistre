@@ -58,6 +58,32 @@ fn is_scannable_text(rel: &str) -> bool {
         .any(|ext| rel.to_ascii_lowercase().ends_with(ext))
 }
 
+const AUDITED_ESCAPED_EM_DASH_FILES: &[&str] =
+    &["apps/bistre_app/lib/features/chat/timeline/activity_timeline_helpers.dart"];
+
+fn has_forbidden_escaped_em_dash(rel: &str, line: &str) -> bool {
+    if AUDITED_ESCAPED_EM_DASH_FILES.contains(&rel) {
+        return false;
+    }
+    let ext = Path::new(rel).extension();
+    let is_l10n_json =
+        rel.starts_with("l10n/catalog/") && ext.is_some_and(|e| e.eq_ignore_ascii_case("json"));
+    let is_dart_prod = rel.starts_with("apps/bistre_app/lib/")
+        && ext.is_some_and(|e| e.eq_ignore_ascii_case("dart"));
+    let is_rust_prod = rel.starts_with("crates/")
+        && ext.is_some_and(|e| e.eq_ignore_ascii_case("rs"))
+        && !rel.contains("/tests/")
+        && !rel.ends_with("_tests.rs");
+    if !(is_l10n_json || is_dart_prod || is_rust_prod) {
+        return false;
+    }
+    let lower = line.to_ascii_lowercase();
+    let dart_or_json_escape = ["\\u", "2014"].concat();
+    let rust_escape = ["\\u{", "2014}"].concat();
+    (is_l10n_json || is_dart_prod) && lower.contains(&dart_or_json_escape)
+        || (is_dart_prod || is_rust_prod) && lower.contains(&rust_escape)
+}
+
 /// Scans a single file's UTF-8 content for em dashes (`U+2014`), banned vague
 /// approximation phrasing, and hardcoded secrets.
 pub fn scan_text_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
@@ -79,7 +105,7 @@ pub fn scan_text_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
 
     for (idx, line) in text.lines().enumerate() {
         let line_no = idx + 1;
-        if line.contains('\u{2014}') {
+        if line.contains('\u{2014}') || has_forbidden_escaped_em_dash(rel, line) {
             findings.push(Finding::error(
                 rel,
                 line_no,
