@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use bistre_protocol::{
     BinaryIpcFrame, BistreError, BistreResult, DaemonRpcRequest, DaemonRpcResponse, DiagnosticKey,
-    IPC_PROTOCOL_VERSION, encode_rpc_request_parts,
+    IPC_PROTOCOL_VERSION, encode_rpc_request_bin_parts, encode_rpc_request_parts,
 };
 use parking_lot::Mutex;
 use tokio::sync::{mpsc, oneshot};
@@ -279,6 +279,50 @@ impl IpcMuxPool {
         .await
     }
 
+    /// Sends one pre-serialized JSON RPC carrying a raw binary body over binary IPC framing
+    /// (`FrameKind::RpcRequestBin`) without base64 or JSON encoding of `binary_body`.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "mirrors call_raw_json with one borrowed binary_body slice"
+    )]
+    pub async fn call_raw_bin(
+        &self,
+        request_id: u64,
+        method: &str,
+        params_json: &str,
+        binary_body: &[u8],
+        limit: Duration,
+        coordinator: &RelaunchCoordinator,
+        data_dir: Option<&Path>,
+        relaunch: Option<&DaemonRelauncher>,
+    ) -> Result<DaemonRpcResponse, MuxCallError> {
+        let params: &serde_json::value::RawValue =
+            serde_json::from_str(params_json).map_err(|_| {
+                MuxCallError::NotSent(BistreError::with_detail(
+                    DiagnosticKey::InvalidInput,
+                    "rpc_params",
+                ))
+            })?;
+        let mut payload = Vec::new();
+        encode_rpc_request_bin_parts(
+            &mut payload,
+            IPC_PROTOCOL_VERSION,
+            request_id,
+            method,
+            params.get(),
+            binary_body,
+        )
+        .map_err(MuxCallError::NotSent)?;
+        self.call_encoded(
+            encode_checked(request_id, payload)?,
+            limit,
+            coordinator,
+            data_dir,
+            relaunch,
+        )
+        .await
+    }
+
     async fn call_encoded(
         &self,
         encoded: EncodedRequest,
@@ -469,6 +513,7 @@ impl IpcMuxPool {
             request_id: 0,
             method: IPC_MUX_OPEN.to_owned(),
             params: Box::default(),
+            binary_body: None,
         };
         write_ipc_frame(&mut stream, &open_req)
             .await

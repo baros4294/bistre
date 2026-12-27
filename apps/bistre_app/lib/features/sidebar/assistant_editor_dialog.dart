@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
@@ -7,6 +8,7 @@ import '../../design/controls/bistre_dropdown.dart';
 import '../../design/controls/bistre_interactive.dart';
 import '../../design/controls/bistre_status_mark.dart';
 import '../../design/motion/disclosure_reveal.dart';
+import '../../design/motion/sliding_rubric_rail.dart';
 import '../../design/overlays/bistre_modal_dialog.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
@@ -457,45 +459,59 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
             ),
           )
         : null;
-    return bistreColumn([
-      BistreInteractive(
-        key: const Key('assistant_editor_sampling_toggle'),
-        onTap: () => setState(() => _samplingExpanded = !_samplingExpanded),
-        expanded: _samplingExpanded,
-        semanticsLabel: toggleLabel,
-        builder: (_, hovered, _) => bistrePanel(
-          hovered ? theme.hoverTint : theme.bgSurface.withValues(alpha: 0),
-          radius: BistreRadius.control,
-          padding: BistreSpacing.xy(4, 6),
-          child: bistreRow(
-            [
-              BistreUiIcon.sliders.glyph(13, theme.accentBrass),
-              InkText.label(
-                toggleLabel,
-                color: theme.inkSecondary,
-                singleLine: true,
-              ).exp,
-              if (summaryPill != null) summaryPill,
-              BistreIcon(
-                _samplingExpanded
-                    ? BistreUiIcon.chevronUp
-                    : BistreUiIcon.chevronDown,
-                size: 13,
-                color: theme.inkSecondary,
-              ),
-            ],
-            spacing: BistreSpacing.s8,
-            max: true,
+    final border = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
+    final groupBg = _samplingExpanded
+        ? theme.bgSurface.withValues(alpha: theme.isDark ? 0.55 : 0.45)
+        : theme.bgSurface.withValues(alpha: 0);
+    return bistrePanel(
+      groupBg,
+      radius: BistreRadius.control,
+      border: _samplingExpanded ? border : null,
+      padding: _samplingExpanded
+          ? const EdgeInsetsDirectional.all(BistreSpacing.s8)
+          : EdgeInsetsDirectional.zero,
+      child: bistreColumn([
+        BistreInteractive(
+          key: const Key('assistant_editor_sampling_toggle'),
+          onTap: () => setState(() => _samplingExpanded = !_samplingExpanded),
+          expanded: _samplingExpanded,
+          semanticsLabel: toggleLabel,
+          builder: (_, hovered, _) => bistrePanel(
+            hovered ? theme.hoverTint : theme.bgSurface.withValues(alpha: 0),
+            radius: BistreRadius.control,
+            padding: BistreSpacing.xy(4, 6),
+            child: bistreRow(
+              [
+                BistreUiIcon.sliders.glyph(13, theme.accentBrass),
+                InkText.label(
+                  toggleLabel,
+                  color: theme.inkSecondary,
+                  singleLine: true,
+                ).exp,
+                if (summaryPill != null) summaryPill,
+                VSyncDisclosureChevron(
+                  open: _samplingExpanded,
+                  vertical: true,
+                  size: 13,
+                  color: theme.inkSecondary,
+                  reduceMotionOverride: widget.controller.reduceMotionOverride,
+                ),
+              ],
+              spacing: BistreSpacing.s8,
+              max: true,
+            ),
           ),
         ),
-      ),
-      DisclosureReveal(
-        open: _samplingExpanded,
-        reduceMotionOverride: widget.controller.reduceMotionOverride,
-        child: BistreSpacing.only(t: BistreSpacing.s8)
-            .pad(_buildSamplingFields(theme, l10n)),
-      ),
-    ]);
+        DisclosureReveal(
+          open: _samplingExpanded,
+          reduceMotionOverride: widget.controller.reduceMotionOverride,
+          child: BistreSpacing.only(t: BistreSpacing.s8)
+              .pad(_buildSamplingFields(theme, l10n)),
+        ),
+      ]),
+    );
   }
 
   Widget _buildFooter(BistreLocalizationController l10n) {
@@ -563,73 +579,88 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
     final titleKey = _isEdit
         ? L10nKey.settingsAssistantsEditTitle
         : L10nKey.settingsAssistantsCreateTitle;
-    return BistreModalDialog(
-      key: const Key('assistant_editor_dialog'),
-      title: l10n.t(titleKey),
-      icon: BistreUiIcon.assistant,
-      closeLabel: l10n.t(L10nKey.shellClose),
-      onClose: _saving ? null : widget.onClose,
-      showDivider: true,
-      maxWidth: 520,
-      maxHeight: (MediaQuery.sizeOf(context).height - 64).clamp(320.0, 720.0),
-      reduceMotionOverride: widget.controller.reduceMotionOverride,
-      debugLabel: 'assistant_editor_dialog',
-      footer: _buildFooter(l10n),
-      child: SingleChildScrollView(
-        child: bistreColumn([
-          bistreColumn([
-            _field(
-              theme,
-              inputKey: const Key('assistant_editor_name_input'),
-              label: l10n.t(L10nKey.settingsAssistantsNameLabel),
-              placeholder: l10n.t(L10nKey.settingsAssistantsNamePlaceholder),
-              controller: _name,
-              focusNode: _focus[0],
-              errorText: _nameError(l10n),
-              onSubmitted: _focus[1].requestFocus,
-            ),
-            _field(
-              theme,
-              inputKey: const Key('assistant_editor_subtitle_input'),
-              label: l10n.t(L10nKey.settingsAssistantsSubtitleLabel),
-              placeholder: l10n.t(
-                L10nKey.settingsAssistantsSubtitlePlaceholder,
-              ),
-              controller: _subtitle,
-              focusNode: _focus[1],
-              onSubmitted: _focus[2].requestFocus,
-            ),
-          ], spacing: BistreSpacing.s12),
-          const FolioDivider(),
-          _field(
-            theme,
-            inputKey: const Key('assistant_editor_prompt_input'),
-            label: l10n.t(L10nKey.settingsAssistantsInstructionsLabel),
-            placeholder: l10n.t(L10nKey.settingsAssistantsPromptPlaceholder),
-            controller: _prompt,
-            focusNode: _focus[2],
-            minLines: 4,
-            maxLines: 8,
-            submitOnEnter: false,
-          ),
-          const FolioDivider(),
-          _buildModelSection(theme, l10n),
-          if (_saveFailed)
-            KeyedSubtree(
-              key: const Key('assistant_editor_error_banner'),
-              child: buildDiagnosticBannerSurface(
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.enter, control: true): () =>
+            unawaited(_submit()),
+        const SingleActivator(LogicalKeyboardKey.enter, meta: true): () =>
+            unawaited(_submit()),
+        const SingleActivator(
+          LogicalKeyboardKey.numpadEnter,
+          control: true,
+        ): () =>
+            unawaited(_submit()),
+        const SingleActivator(LogicalKeyboardKey.numpadEnter, meta: true): () =>
+            unawaited(_submit()),
+      },
+      child: BistreModalDialog(
+        key: const Key('assistant_editor_dialog'),
+        title: l10n.t(titleKey),
+        icon: BistreUiIcon.assistant,
+        closeLabel: l10n.t(L10nKey.shellClose),
+        onClose: _saving ? null : widget.onClose,
+        showDivider: true,
+        maxWidth: 520,
+        maxHeight: (MediaQuery.sizeOf(context).height - 64).clamp(320.0, 720.0),
+        reduceMotionOverride: widget.controller.reduceMotionOverride,
+        debugLabel: 'assistant_editor_dialog',
+        footer: _buildFooter(l10n),
+        child: SingleChildScrollView(
+          child: bistreColumn([
+            bistreColumn([
+              _field(
                 theme,
-                l10n,
-                dotColor: theme.statusErr,
-                message: l10n.t(
-                  L10nKey.tryFromKey(widget.controller.lastDiagnosticKey) ??
-                      L10nKey.diagInternalError,
-                ),
-                reduceMotionOverride: widget.controller.reduceMotionOverride,
-                onDismiss: () => setState(() => _saveFailed = false),
+                inputKey: const Key('assistant_editor_name_input'),
+                label: l10n.t(L10nKey.settingsAssistantsNameLabel),
+                placeholder: l10n.t(L10nKey.settingsAssistantsNamePlaceholder),
+                controller: _name,
+                focusNode: _focus[0],
+                errorText: _nameError(l10n),
+                onSubmitted: _focus[1].requestFocus,
               ),
+              _field(
+                theme,
+                inputKey: const Key('assistant_editor_subtitle_input'),
+                label: l10n.t(L10nKey.settingsAssistantsSubtitleLabel),
+                placeholder: l10n.t(
+                  L10nKey.settingsAssistantsSubtitlePlaceholder,
+                ),
+                controller: _subtitle,
+                focusNode: _focus[1],
+                onSubmitted: _focus[2].requestFocus,
+              ),
+            ], spacing: BistreSpacing.s12),
+            const FolioDivider(),
+            _field(
+              theme,
+              inputKey: const Key('assistant_editor_prompt_input'),
+              label: l10n.t(L10nKey.settingsAssistantsInstructionsLabel),
+              placeholder: l10n.t(L10nKey.settingsAssistantsPromptPlaceholder),
+              controller: _prompt,
+              focusNode: _focus[2],
+              minLines: 4,
+              maxLines: 8,
+              submitOnEnter: false,
             ),
-        ], spacing: BistreSpacing.s16),
+            const FolioDivider(),
+            _buildModelSection(theme, l10n),
+            if (_saveFailed)
+              KeyedSubtree(
+                key: const Key('assistant_editor_error_banner'),
+                child: buildDiagnosticBannerSurface(
+                  theme,
+                  l10n,
+                  dotColor: theme.statusErr,
+                  message: l10n.t(
+                    L10nKey.tryFromKey(widget.controller.lastDiagnosticKey) ??
+                        L10nKey.diagInternalError,
+                  ),
+                  reduceMotionOverride: widget.controller.reduceMotionOverride,
+                  onDismiss: () => setState(() => _saveFailed = false),
+                ),
+              ),
+          ], spacing: BistreSpacing.s16),
+        ),
       ),
     );
   }

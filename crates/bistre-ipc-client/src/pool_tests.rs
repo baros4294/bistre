@@ -13,6 +13,7 @@ async fn oversized_frame_fails_locally_without_dialing() {
         method: "get_kv_meta".to_owned(),
         params: serde_json::value::to_raw_value(&serde_json::json!({ "key": huge }))
             .unwrap_or_else(|_| Box::default()),
+        binary_body: None,
     };
     let res = pool
         .call(req, Duration::from_secs(1), &coordinator, None, None)
@@ -117,6 +118,7 @@ async fn mux_conn_survives_unknown_diagnostic_key() -> Result<(), Box<dyn std::e
         request_id,
         method: "health".to_owned(),
         params: Box::default(),
+        binary_body: None,
     };
     let resp1 = pool
         .call(
@@ -254,6 +256,7 @@ mod unix_roundtrip_tests {
             request_id,
             method: method.to_owned(),
             params: serde_json::value::to_raw_value(params).unwrap_or_else(|_| Box::default()),
+            binary_body: None,
         }
     }
 
@@ -579,6 +582,143 @@ mod unix_roundtrip_tests {
             mux_opens.load(Ordering::SeqCst),
             1,
             "raw_json calls and local validation errors must preserve the warm mux connection"
+        );
+
+        client.shutdown().await;
+        server.abort();
+        Ok(())
+    }
+
+    #[test]
+    fn bistre_ipc_client_has_no_base64_dependency() {
+        let manifest = include_str!("../Cargo.toml");
+        assert!(
+            !manifest.contains("base64"),
+            "bistre-ipc-client must not re-introduce base64 dependency"
+        );
+    }
+
+    fn handle_binary_mock_rpc(
+        req: &DaemonRpcRequest,
+        clip_toggle: &AtomicUsize,
+    ) -> DaemonRpcResponse {
+        use bistre_protocol::{BinaryRpcPayload, encode_linux_clipboard, encode_opt_raw_bytes};
+        let id = req.request_id;
+        match req.method.as_str() {
+            "synthesize_speech" => {
+                DaemonRpcResponse::ok_binary(id, BinaryRpcPayload::RawBytes(vec![0xAA, 0xBB, 0xCC]))
+            }
+            "get_checkpoint_blob" => {
+                let is_some = req.params.get().contains("cp-some");
+                match encode_opt_raw_bytes(is_some.then_some(b"blob-bytes".as_slice())) {
+                    Ok(encoded) => {
+                        DaemonRpcResponse::ok_binary(id, BinaryRpcPayload::OptRawBytes(encoded))
+                    }
+                    Err(err) => DaemonRpcResponse::from_error(id, err),
+                }
+            }
+            "transcribe_dictation_audio" => {
+                let len = req.binary_body.as_ref().map_or(0, Vec::len);
+                let raw = serde_json::value::to_raw_value(&format!("wav:{len}"))
+                    .unwrap_or_else(|_| Box::default());
+                DaemonRpcResponse::ok_json(id, raw)
+            }
+            "_host_linux_play_wav" => {
+                let ok = req.binary_body.as_deref() == Some(b"RIFF\x00\xFF".as_slice());
+                let raw = serde_json::value::to_raw_value(&ok).unwrap_or_else(|_| Box::default());
+                DaemonRpcResponse::ok_json(id, raw)
+            }
+            "_host_linux_clipboard" => {
+                let with_png = clip_toggle.fetch_add(1, Ordering::SeqCst) == 0;
+                let files = vec!["/tmp/doc.txt".to_owned()];
+                match encode_linux_clipboard(&files, with_png.then_some(b"\x89PNG".as_slice())) {
+                    Ok(encoded) => DaemonRpcResponse::ok_binary(
+                        id,
+                        BinaryRpcPayload::LinuxClipboardBytes(encoded),
+                    ),
+                    Err(err) => DaemonRpcResponse::from_error(id, err),
+                }
+            }
+            _ => DaemonRpcResponse::ok_json(id, Box::default()),
+        }
+    }
+
+    #[tokio::test]
+    async fn raw_client_binary_rpcs_roundtrip_without_base64() -> TestResult {
+        use crate::locks::SUBSCRIBE_EVENTS;
+        use bistre_protocol::BinaryRpcPayload;
+
+        let dir = tempfile::tempdir()?;
+        let canon = crate::client::canonical_data_dir(dir.path());
+        let endpoint = crate::client::daemon_ipc_endpoint(&canon);
+        let boot_bytes = mock_boot_snapshot_bytes()?;
+        prepare_unix_socket_dir(&endpoint)?;
+        let listener = tokio::net::UnixListener::bind(&endpoint)?;
+        let clip_toggle = Arc::new(AtomicUsize::new(0));
+        let server = crate::task_spawn::spawn_erased(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let clip_toggle = Arc::clone(&clip_toggle);
+                let boot_bytes = boot_bytes.clone();
+                crate::task_spawn::spawn_erased(async move {
+                    let Ok(first) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await else {
+                        return;
+                    };
+                    if first.method == SUBSCRIBE_EVENTS {
+                        tokio::time::sleep(Duration::from_secs(30)).await;
+                        return;
+                    }
+                    if first.method == crate::client::IPC_MUX_BOOT {
+                        let ack = DaemonRpcResponse::ok_binary(
+                            first.request_id,
+                            BinaryRpcPayload::BootSnapshotBytes(boot_bytes),
+                        );
+                        if write_ipc_frame(&mut stream, &ack).await.is_err() {
+                            return;
+                        }
+                        while let Ok(req) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await
+                        {
+                            let resp = handle_binary_mock_rpc(&req, &clip_toggle);
+                            if write_ipc_frame(&mut stream, &resp).await.is_err() {
+                                break;
+                            }
+                        }
+                    }
+                });
+            }
+        });
+
+        let client = crate::raw_client::IpcRawClient::open_desktop(dir.path(), None).await?;
+        let tts = client
+            .call_raw_bytes(
+                "synthesize_speech",
+                serde_json::json!(["p", "m", "hi", null]),
+            )
+            .await?;
+        assert_eq!(tts, vec![0xAA, 0xBB, 0xCC]);
+        assert_eq!(
+            client
+                .call_opt_raw_bytes("get_checkpoint_blob", serde_json::json!(["cp-some"]))
+                .await?,
+            Some(b"blob-bytes".to_vec())
+        );
+        assert_eq!(
+            client
+                .call_opt_raw_bytes("get_checkpoint_blob", serde_json::json!(["cp-none"]))
+                .await?,
+            None
+        );
+        assert_eq!(
+            client.transcribe_dictation_audio(b"RIFF\x00\xFF").await?,
+            "wav:6"
+        );
+        assert!(client.linux_play_wav_bytes(b"RIFF\x00\xFF").await?);
+        assert_eq!(
+            client.linux_clipboard_attachments().await?,
+            (vec!["/tmp/doc.txt".to_owned()], Some(b"\x89PNG".to_vec()))
+        );
+        assert_eq!(
+            client.linux_clipboard_attachments().await?,
+            (vec!["/tmp/doc.txt".to_owned()], None)
         );
 
         client.shutdown().await;

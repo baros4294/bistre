@@ -2,51 +2,53 @@
 //! allowing IPC-only desktop `bistre-ffi` builds to forward desktop helper actions
 //! to `bistre-daemon` without linking `bistre-core` or spawning subprocesses directly.
 
-use base64::Engine as _;
-use bistre_protocol::BistreResult;
+use bistre_protocol::{BinaryRpcPayload, BistreResult, DaemonRpcResponse, encode_linux_clipboard};
 use serde_json::{Value, value::RawValue};
 
 use crate::engine_rpc::to_payload;
 
-/// Handles daemon-side desktop helper IPC methods, returning `Some(result)` when `method`
+/// Handles daemon-side desktop helper IPC methods, returning `Some(response)` when `method`
 /// is a host helper action or `None` when it belongs to `dispatch_engine_rpc`.
 pub(crate) async fn try_dispatch_host_rpc(
+    request_id: u64,
     method: &str,
     params: &RawValue,
-) -> Option<BistreResult<Box<RawValue>>> {
+    binary_body: Option<Vec<u8>>,
+) -> Option<DaemonRpcResponse> {
     match method {
-        "_host_linux_call" => Some(dispatch_linux_host_call(params).await),
-        "_host_linux_play_wav" => Some(dispatch_linux_play_wav(params).await),
-        "_host_linux_clipboard" => Some(dispatch_linux_clipboard().await),
+        "_host_linux_call" => Some(json_or_err(
+            request_id,
+            dispatch_linux_host_call(params).await,
+        )),
+        "_host_linux_play_wav" => Some(json_or_err(
+            request_id,
+            dispatch_linux_play_wav(binary_body).await,
+        )),
+        "_host_linux_clipboard" => Some(match dispatch_linux_clipboard().await {
+            Ok(payload) => DaemonRpcResponse::ok_binary(request_id, payload),
+            Err(err) => DaemonRpcResponse::from_error(request_id, err),
+        }),
         _ => None,
     }
 }
 
-async fn dispatch_linux_play_wav(params: &RawValue) -> BistreResult<Box<RawValue>> {
-    let (wav_b64,): (String,) = serde_json::from_str(params.get())
-        .map_err(|_| crate::tool_spill::err_invalid("rpc_params"))?;
-    let wav = base64::engine::general_purpose::STANDARD
-        .decode(wav_b64)
-        .map_err(|_| crate::tool_spill::err_invalid("rpc_base64"))?;
+fn json_or_err(request_id: u64, res: BistreResult<Box<RawValue>>) -> DaemonRpcResponse {
+    match res {
+        Ok(payload) => DaemonRpcResponse::ok_json(request_id, payload),
+        Err(err) => DaemonRpcResponse::from_error(request_id, err),
+    }
+}
+
+async fn dispatch_linux_play_wav(binary_body: Option<Vec<u8>>) -> BistreResult<Box<RawValue>> {
+    let wav = binary_body.ok_or_else(|| crate::tool_spill::err_invalid("rpc_params"))?;
     let played = crate::desktop_helpers::play_wav_bytes(&wav).await?;
     to_payload(&played)
 }
 
-#[derive(serde::Serialize)]
-struct LinuxClipboardPayload {
-    files: Vec<String>,
-    png_base64: Option<String>,
-}
-
-async fn dispatch_linux_clipboard() -> BistreResult<Box<RawValue>> {
+async fn dispatch_linux_clipboard() -> BistreResult<BinaryRpcPayload> {
     let got = crate::desktop_helpers::clipboard_attachments().await?;
-    let png_base64 = got
-        .png
-        .map(|bytes| base64::engine::general_purpose::STANDARD.encode(bytes));
-    to_payload(&LinuxClipboardPayload {
-        files: got.files,
-        png_base64,
-    })
+    let encoded = encode_linux_clipboard(&got.files, got.png.as_deref())?;
+    Ok(BinaryRpcPayload::LinuxClipboardBytes(encoded))
 }
 
 async fn dispatch_linux_host_call(params: &RawValue) -> BistreResult<Box<RawValue>> {

@@ -6,6 +6,7 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
+import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -68,17 +69,42 @@ Widget buildProviderSidebarList({
         padding: BistreSpacing.xy(8, 10),
         debounce: BistreLiveStatus.defaultDebounce,
       )
-    else if (shown.isNotEmpty)
+    else if (shown.isNotEmpty && phone)
       ...buildSettingsEntityList<EngineProvider>(
         shown,
-        phone: phone,
+        phone: true,
         itemBuilder: (p, cardRow) => ProviderListRow(
           provider: p,
-          selected: !cardRow && !creating && selectedId == p.id,
+          selected: false,
           isActiveGlobal: activeId == p.id && p.isReady,
           cardRow: cardRow,
           onTap: () => onSelectProvider(p),
         ),
+      )
+    else if (shown.isNotEmpty)
+      SlidingRubricSelectionRail<String>(
+        selected: !creating && shown.any((p) => p.id == selectedId)
+            ? selectedId
+            : null,
+        itemIds: [for (final p in shown) p.id],
+        reduceMotionOverride: ctrl.reduceMotionOverride,
+        barStartInset: 10,
+        builder: (_, keyFor, gliding) => bistreColumn([
+          for (final p in shown) ...[
+            KeyedSubtree(
+              key: keyFor(p.id),
+              child: ProviderListRow(
+                provider: p,
+                selected: !creating && selectedId == p.id,
+                isActiveGlobal: activeId == p.id && p.isReady,
+                suppressActiveChrome:
+                    gliding && !creating && selectedId == p.id,
+                onTap: () => onSelectProvider(p),
+              ),
+            ),
+            const SizedBox(height: 4),
+          ],
+        ]),
       ),
   ]);
 }

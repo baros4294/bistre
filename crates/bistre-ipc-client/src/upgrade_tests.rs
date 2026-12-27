@@ -534,6 +534,7 @@ async fn mux_pool_resets_unsupported_after_relaunch() -> TestResult {
         request_id: 1,
         method: "list_threads".to_owned(),
         params: Box::default(),
+        binary_body: None,
     };
     let resp1 = pool
         .call(req1, Duration::from_secs(2), &coordinator, None, None)
@@ -571,6 +572,7 @@ async fn mux_pool_resets_unsupported_after_relaunch() -> TestResult {
             request_id: id,
             method: "list_threads".to_owned(),
             params: Box::default(),
+            binary_body: None,
         };
         let resp = pool
             .call(

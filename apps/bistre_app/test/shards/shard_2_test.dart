@@ -5,7 +5,7 @@ import '../chat/passage_overflow_popover_test.dart' as s17;
 import '../chat/wave10_banners_popover_composer_test.dart' as s18;
 import '../chat/wave13_reading_stream_test.dart' as s19;
 import '../chat/wave15_voice_attachments_toasts_motion_test.dart' as s20;
-import '../chat/wave19_stream_code_recovery_motion_test.dart' as s22;
+import '../chat/wave19_stream_code_recovery_motion_test.dart' as s23;
 import '../design/bidi_primitives_overlays_test.dart' as s13;
 import '../design/design_invariants_test.dart' as s02;
 import '../design/live_status_announcer_suite.dart' as s14;
@@ -18,6 +18,7 @@ import '../search/search_fuzzy_test.dart' as s06;
 import '../settings/settings_mcp_dirty_test.dart' as s09;
 import '../settings/settings_ota_updates_test.dart' as s08;
 import '../settings/settings_providers_status_test.dart' as s12;
+import '../settings/wave17_settings_studio_vsync_test.dart' as s22;
 import '../shell/shell_lifecycle_threads_test.dart' as s07;
 import '../shell/wave16_drawer_shell_onboarding_vsync_test.dart' as s21;
 import 'shard_harness.dart';
@@ -45,7 +46,8 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
   ShardSuite('chat/wave13_reading_stream_test.dart', s19.main),
   ShardSuite('chat/wave15_voice_attachments_toasts_motion_test.dart', s20.main),
   ShardSuite('shell/wave16_drawer_shell_onboarding_vsync_test.dart', s21.main),
-  ShardSuite('chat/wave19_stream_code_recovery_motion_test.dart', s22.main),
+  ShardSuite('settings/wave17_settings_studio_vsync_test.dart', s22.main),
+  ShardSuite('chat/wave19_stream_code_recovery_motion_test.dart', s23.main),
 ];
 
 void main() => runShard(shard2Suites);

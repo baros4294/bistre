@@ -18,6 +18,7 @@ pub mod perf;
 pub mod release_prepare;
 pub mod settings_checks;
 pub mod size_check;
+pub mod slop_checks;
 pub mod text_checks;
 pub mod version;
 mod version_surfaces;
@@ -80,6 +81,7 @@ pub const AUDITED_UNSAFE_FILES: &[&str] = &[
     "crates/bistre-crypto/src/pipe_identity.rs",
     // Audited OS-native HTTP/TLS FFI transport shims (libcurl dlopen on Linux, WinHTTP on Windows).
     "crates/bistre-core/src/platform/http_clients/curl_ffi.rs",
+    "crates/bistre-core/src/platform/http_clients/winhttp_async.rs",
     "crates/bistre-core/src/platform/http_clients/winhttp_ffi.rs",
     // Audited SQLite SQLITE_DBCONFIG_LOOKASIDE null-buffer configuration shim.
     "crates/bistre-storage/src/durability/mod.rs",

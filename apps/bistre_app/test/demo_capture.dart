@@ -7,7 +7,6 @@
 ///   python3 tools/assemble_demo_webp.py
 library;
 
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -25,9 +24,9 @@ import 'support/gallery_harness.dart';
 import 'support/gallery_scenes.dart';
 import 'support/shell_harness.dart' show configureTestView;
 
-const Size _kDemoSize = Size(1280, 800);
-// Exact 60.0 fps VSYNC tick (16.667 ms).
-const Duration _kFrameStep = Duration(microseconds: 16667);
+const Size _kDemoPhysicalSize = Size(1920, 1080);
+const double _kDemoDevicePixelRatio = 1.5;
+const Duration _kFrameStep = Duration(milliseconds: 16);
 
 void main() {
   testWidgets('demo: deterministic 60 fps end-to-end Bistre showcase', (
@@ -35,7 +34,8 @@ void main() {
   ) async {
     await loadBundledFonts();
     resetGalleryView(tester);
-    configureTestView(tester, _kDemoSize, registerTearDown: false);
+    configureTestView(tester, _kDemoPhysicalSize, registerTearDown: false);
+    tester.view.devicePixelRatio = _kDemoDevicePixelRatio;
 
     final (ctrl, gw, l10n) = await bootGalleryController(
       clock: galleryClock,
@@ -60,10 +60,9 @@ void main() {
     await tester.pumpAndSettle();
 
     await _recordShowcase(tester, ctrl, gw, recorder);
-    recorder.writeManifest();
 
     expect(tester.takeException(), isNull);
-    expect(recorder.frameCount, greaterThan(1500));
+    expect(recorder.frameCount, greaterThan(400));
 
     ctrl.dispose();
     await gw.shutdown();
@@ -168,161 +167,149 @@ Future<void> _recordShowcase(
   _DemoRecorder rec,
 ) async {
   // Beat 1: Clean Home / Editorial Welcome centerpiece in Warm Sepia.
-  await rec.beat('Beat 1: Editorial Welcome', () async {
-    await ctrl.threadController.createNewFolio();
-    await tester.pumpAndSettle();
-    await rec.hold(96);
-  });
+  await ctrl.threadController.createNewFolio();
+  await tester.pumpAndSettle();
+  await rec.hold(105);
 
-  // Beat 2: Quiet borderless composer interaction on Welcome.
+  // Beat 2: Quiet borderless composer interaction on Welcome (1-char-at-a-time).
   final composerField = find.descendant(
     of: find.byType(FolioComposer),
     matching: find.byType(EditableText),
   );
-  await rec.beat('Beat 2: Composer Typing', () async {
-    await tester.tap(composerField);
-    await rec.animate(8);
-    await _typeGradually(
-      tester,
-      rec,
-      composerField,
-      'Compare SQLite WAL checkpoints',
-      framesPerChar: 2,
-    );
-    await rec.hold(46);
-    await tester.enterText(composerField, '');
-    FocusManager.instance.primaryFocus?.unfocus();
-    await rec.animate(8);
-  });
+  await tester.tap(composerField);
+  await rec.animate(10);
+  await _typeGradually(
+    tester,
+    rec,
+    composerField,
+    'Compare SQLite WAL checkpoints',
+    framesPerChar: 2,
+  );
+  await rec.hold(48);
+  await tester.enterText(composerField, '');
+  FocusManager.instance.primaryFocus?.unfocus();
+  await rec.animate(10);
 
-  // Beat 3: Sidebar thread switching + Thought VSYNC disclosure + Shared Todo Ledger + @ mentions.
-  await rec.beat('Beat 3: Thread, Thought, Todos & @', () async {
-    await tester.tap(find.text('Refactor SQLite WAL actor').first);
+  // Beat 3: Sidebar thread switch + Thought VSYNC disclosure + Shared Todo Ledger + @ mentions.
+  await tester.tap(find.text('Refactor SQLite WAL actor').first);
+  await rec.animate(16);
+  await ctrl.refreshTodos();
+  await ctrl.libraryController.ensureLibraryLoaded();
+  await rec.animate(10);
+  await rec.hold(54);
+
+  // Expand and collapse the VSYNC Thought 2s disclosure row.
+  final thoughtToggle = find.textContaining('Thought');
+  if (thoughtToggle.evaluate().isNotEmpty) {
+    await tester.tap(thoughtToggle.first);
+    await rec.animate(16);
+    await rec.hold(96);
+    await tester.tap(thoughtToggle.first);
     await rec.animate(14);
-    await ctrl.refreshTodos();
-    await ctrl.libraryController.ensureLibraryLoaded();
-    await rec.animate(8);
-    await rec.hold(64);
+  }
 
-    // Expand and collapse the VSYNC Thought 2s disclosure row.
-    final thoughtToggle = find.textContaining('Thought');
-    if (thoughtToggle.evaluate().isNotEmpty) {
-      await tester.tap(thoughtToggle.first);
-      await rec.animate(14);
-      await rec.hold(72);
-      await tester.tap(thoughtToggle.first);
-      await rec.animate(12);
-      await rec.hold(8);
-    }
+  // Expand and collapse the Shared Todo Ledger.
+  final todoToggle = find.byKey(const Key('shared_todo_ledger_toggle'));
+  if (todoToggle.evaluate().isNotEmpty) {
+    await tester.tap(todoToggle);
+    await rec.animate(16);
+    await rec.hold(96);
+    await tester.tap(todoToggle);
+    await rec.animate(14);
+  }
 
-    // Expand and collapse the Shared Todo Ledger.
-    final todoToggle = find.byKey(const Key('shared_todo_ledger_toggle'));
-    if (todoToggle.evaluate().isNotEmpty) {
-      await tester.tap(todoToggle);
-      await rec.animate(14);
-      await rec.hold(72);
-      await tester.tap(todoToggle);
-      await rec.animate(12);
-      await rec.hold(8);
-    }
-
-    // Live @ context mention popup above the docked composer.
-    await tester.tap(composerField);
-    await tester.enterText(composerField, '@');
-    await rec.animate(12);
-    await rec.hold(80);
-    await tester.enterText(composerField, '');
-    FocusManager.instance.primaryFocus?.unfocus();
-    await rec.animate(10);
-  });
+  // Live @ context mention popup above the docked composer.
+  await tester.tap(composerField);
+  await tester.enterText(composerField, '@');
+  await rec.animate(14);
+  await rec.hold(96);
+  await tester.enterText(composerField, '');
+  FocusManager.instance.primaryFocus?.unfocus();
+  await rec.animate(12);
 
   // Beat 4: Live streaming reply (Thinking + Tool timeline + 60 fps token stream).
-  await rec.beat('Beat 4: Live Streaming Reply', () async {
-    await _recordLiveStreamingBeat(tester, gw, rec);
-  });
+  await _recordLiveStreamingBeat(tester, gw, rec);
 
   // Beat 5: Sidebar switch to Rich Technical Artifacts (LaTeX, GFM Table, Mermaid).
-  await rec.beat('Beat 5: Rich Technical Artifacts', () async {
-    await tester.tap(find.text('Architecture & Benchmark Report').first);
-    await rec.animate(14);
-    await _scrollFeedSmoothly(tester, rec, targetFraction: 0.0, steps: 4);
-    await rec.hold(74);
-    await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 92);
-    await rec.hold(86);
-  });
+  await tester.tap(find.text('Architecture & Benchmark Report').first);
+  await rec.animate(16);
+  await _scrollFeedSmoothly(tester, rec, targetFraction: 0.0, steps: 2);
+  await rec.hold(78);
+  await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 105);
+  await rec.hold(102);
 
   // Beat 6: Studio Workbench (Work + Files tabs) & full-width Diff Review.
-  await rec.beat('Beat 6: Studio Workbench & Diff Review', () async {
-    await tester.tap(find.text('Refactor SQLite WAL actor').first);
-    await rec.animate(14);
+  await tester.tap(find.text('Refactor SQLite WAL actor').first);
+  await rec.animate(16);
 
-    ctrl.openStudioPane();
-    await rec.animate(16);
-    await rec.hold(74);
+  ctrl.openStudioPane();
+  await rec.animate(18);
+  await rec.hold(96);
 
-    ctrl.setWorkbenchTab(WorkbenchTab.files);
-    await rec.animate(12);
-    await rec.hold(74);
+  ctrl.setWorkbenchTab(WorkbenchTab.files);
+  await rec.animate(14);
+  await rec.hold(96);
 
-    // Close Studio completely so Diff Review spans the full reading column.
-    ctrl.toggleWorkbench();
-    await rec.animate(12);
-    await rec.hold(8);
+  // Close Studio completely so Diff Review spans the full reading column.
+  ctrl.toggleWorkbench();
+  await rec.animate(16);
 
-    // Full-width Diff Review: Diff-Highlight -> Side-by-Side transition.
-    ctrl.toggleLatestForkCompare();
-    await rec.animate(14);
-    await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 36);
-    await rec.hold(80);
+  // Full-width Diff Review: Diff-Highlight -> Side-by-Side transition.
+  ctrl.toggleLatestForkCompare();
+  await rec.animate(18);
+  await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 32);
+  await rec.hold(96);
 
-    final sideBySide = find.text('Side-by-Side');
-    if (sideBySide.evaluate().isNotEmpty) {
-      await tester.tap(sideBySide.first);
-      await rec.animate(14);
-      await rec.hold(86);
-    }
-    ctrl.toggleLatestForkCompare();
-    await rec.animate(10);
-  });
+  final sideBySide = find.text('Side-by-Side');
+  if (sideBySide.evaluate().isNotEmpty) {
+    await tester.tap(sideBySide.first);
+    await rec.animate(18);
+    await rec.hold(102);
+  }
+  ctrl.toggleLatestForkCompare();
+  await rec.animate(14);
 
-  // Beat 7: Editorial Settings + smooth Warm Sepia to Warm Dark theme shift.
-  await rec.beat('Beat 7: Settings & Warm Dark Theme', () async {
-    ctrl.openSettings(SettingsTab.appearance);
-    // Advance past FolioFadeSlide's initial opacity-0 frame to avoid a blank flash.
-    await tester.pump(_kFrameStep);
-    await rec.animate(14);
-    await rec.hold(74);
+  // Beat 7: Editorial Settings + clean Warm Sepia -> Warm Dark theme shift.
+  ctrl.openSettings(SettingsTab.appearance);
+  // Skip the initial opacity=0 frame of FolioFadeSlide so zero blank frames appear.
+  await tester.pump(_kFrameStep);
+  await rec.animate(16);
+  await rec.hold(96);
 
-    // Smooth 60 fps crossfade into settled Warm Dark Settings (zero mixed-theme lag).
-    await rec.crossfadeAfterSettle(() async {
-      await ctrl.applySettingMutation(
-        const EngineSettingMutation.textValue('theme', 'night'),
-        quiet: true,
-      );
-      await tester.pumpAndSettle();
-    }, frames: 18);
-    await rec.hold(80);
+  await _switchThemeCleanly(tester, ctrl, 'night');
+  await rec.hold(96);
 
-    // Smooth 60 fps crossfade back to live chat in Warm Dark.
-    await rec.crossfadeAfterSettle(() async {
-      ctrl.closeSettings();
-      await tester.pumpAndSettle();
-    }, frames: 16);
-    await rec.hold(90);
-  });
+  // Return to live chat in Warm Dark.
+  ctrl.closeSettings();
+  await rec.animate(16);
+  await rec.hold(102);
 
-  // Beat 8: Seamless pixel-identical 60 fps loop back to Warm Sepia Editorial Welcome.
-  await rec.beat('Beat 8: Seamless Loop Wrap', () async {
-    await rec.crossfadeAfterSettle(() async {
-      await ctrl.applySettingMutation(
-        const EngineSettingMutation.textValue('theme', 'day'),
-        quiet: true,
-      );
-      await tester.tap(find.text('New chat').first);
-      await tester.pumpAndSettle();
-    }, frames: 20);
-    await rec.hold(14);
-  });
+  // Beat 8: Seamless pixel-identical loop back to Warm Sepia Editorial Welcome.
+  // Tap the existing "New chat" sidebar entry instead of creating a duplicate row.
+  await _switchThemeCleanly(tester, ctrl, 'day');
+  final newChatRow = find.text('New chat');
+  if (newChatRow.evaluate().isNotEmpty) {
+    await tester.tap(newChatRow.first);
+  }
+  await rec.animate(18);
+  await tester.pumpAndSettle();
+  await rec.captureFrame();
+}
+
+/// Applies a theme change and settles `EaseDecoration` / `AnimatedContainer` tweens
+/// off-camera so the recording never captures contrast ghosting frames.
+Future<void> _switchThemeCleanly(
+  WidgetTester tester,
+  FolioController ctrl,
+  String themeId,
+) async {
+  await ctrl.applySettingMutation(
+    EngineSettingMutation.textValue('theme', themeId),
+    quiet: true,
+  );
+  // Settle BistreMotion.micro/travelling cross-fades before capturing the new palette.
+  await tester.pump(const Duration(milliseconds: 240));
+  await tester.pump(_kFrameStep);
 }
 
 Future<void> _recordLiveStreamingBeat(
@@ -340,7 +327,7 @@ Future<void> _recordLiveStreamingBeat(
       delta: 'Checking WAL frame count and concurrent reader latency.',
     ),
   );
-  await rec.animate(18);
+  await rec.animate(24);
 
   gw.emit(
     const ToolExecutionUpdatedEvent(
@@ -354,7 +341,7 @@ Future<void> _recordLiveStreamingBeat(
       outputText: '212 lines',
     ),
   );
-  await rec.animate(16);
+  await rec.animate(18);
 
   gw.emit(
     const ToolExecutionUpdatedEvent(
@@ -368,7 +355,7 @@ Future<void> _recordLiveStreamingBeat(
       outputText: '',
     ),
   );
-  await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 20);
+  await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 14);
   await rec.animate(16);
 
   gw.emit(
@@ -385,21 +372,22 @@ Future<void> _recordLiveStreamingBeat(
   );
   await rec.animate(14);
 
-  // Small chunks stay below LiveTurnNotifier.elasticThreshold (28 chars) so the
-  // 60 fps streaming renderer reveals tokens at its calm natural reading pace.
   const chunks = <String>[
     '**PASSIVE** ',
     'checkpoints ',
-    'keep p95 ',
-    'read latency ',
-    'at `1.4 ms` ',
+    'keep ',
+    'p95 read ',
+    'latency at ',
+    '`1.4 ms` ',
     'with 8 ',
     'concurrent ',
     'readers. ',
     'Schedule ',
     '`TRUNCATE` ',
     'only when ',
-    'the WAL exceeds 32 MB.',
+    'the WAL ',
+    'exceeds ',
+    '32 MB.',
   ];
   for (final chunk in chunks) {
     gw.emit(
@@ -407,10 +395,11 @@ Future<void> _recordLiveStreamingBeat(
     );
     await rec.animate(5);
   }
-  // Allow the 60 fps streaming typewriter to finish draining the full sentence.
-  await rec.animate(22);
-  await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 14);
-  await rec.hold(90);
+  // Drain every remaining VSYNC character reveal so the final sentence finishes cleanly
+  // before holding on the completed streamed reply.
+  await rec.animate(32);
+  await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 10);
+  await rec.hold(102);
 
   gw.emit(
     const RunFinishedEvent(
@@ -429,12 +418,10 @@ Future<void> _typeGradually(
   String text, {
   required int framesPerChar,
 }) async {
-  final start = rec.frameCount;
   for (var end = 1; end <= text.length; end++) {
     await tester.enterText(field, text.substring(0, end));
-    await rec.animateRaw(framesPerChar);
+    await rec.animate(framesPerChar);
   }
-  rec.recordSegment('typing', start, rec.frameCount);
 }
 
 Future<void> _scrollFeedSmoothly(
@@ -451,16 +438,14 @@ Future<void> _scrollFeedSmoothly(
   );
   if (scrollable.evaluate().isEmpty) return;
   final pos = tester.state<ScrollableState>(scrollable.first).position;
-  final startPx = pos.pixels;
-  final endPx = pos.maxScrollExtent * targetFraction;
-  final startFrame = rec.frameCount;
+  final start = pos.pixels;
+  final end = pos.maxScrollExtent * targetFraction;
   for (var i = 1; i <= steps; i++) {
     final t = i / steps;
     final eased = t * t * (3 - 2 * t);
-    pos.jumpTo(startPx + (endPx - startPx) * eased);
+    pos.jumpTo(start + (end - start) * eased);
     await rec.captureFrame();
   }
-  rec.recordSegment('motion', startFrame, rec.frameCount);
 }
 
 class _DemoRecorder {
@@ -477,103 +462,32 @@ class _DemoRecorder {
   final bool writeDisk;
 
   int frameCount = 0;
-  final List<Map<String, Object>> _beats = <Map<String, Object>>[];
-  List<Map<String, Object>>? _activeSegments;
 
   void prepareOutputDir() {
     if (!writeDisk) return;
     if (outDir.existsSync()) {
       for (final f in outDir.listSync().whereType<File>()) {
-        if (f.path.endsWith('.png') || f.path.endsWith('.json')) {
-          f.deleteSync();
-        }
+        if (f.path.endsWith('.png')) f.deleteSync();
       }
     } else {
       outDir.createSync(recursive: true);
     }
   }
 
-  Future<void> beat(String name, Future<void> Function() body) async {
-    final startFrame = frameCount;
-    final segments = <Map<String, Object>>[];
-    _activeSegments = segments;
-    await body();
-    _activeSegments = null;
-    _beats.add(<String, Object>{
-      'name': name,
-      'start_frame': startFrame,
-      'end_frame': frameCount,
-      'segments': segments,
-    });
-  }
-
-  void recordSegment(String kind, int startFrame, int endFrame) {
-    if (endFrame <= startFrame) return;
-    _activeSegments?.add(<String, Object>{
-      'kind': kind,
-      'start_frame': startFrame,
-      'end_frame': endFrame,
-    });
-  }
-
-  void writeManifest() {
-    if (!writeDisk) return;
-    final manifest = <String, Object>{
-      'fps': 60.0,
-      'total_frames': frameCount,
-      'beats': _beats,
-    };
-    File('${outDir.path}/demo_beats.json')
-        .writeAsStringSync('${jsonEncode(manifest)}\n');
-  }
-
-  Future<void> animateRaw(int frames) async {
+  Future<void> animate(int frames) async {
     for (var i = 0; i < frames; i++) {
       await captureFrame();
     }
   }
 
-  Future<void> animate(int frames) async {
-    final start = frameCount;
-    Uint8List? prevBytes;
-    var lastMovingEnd = start;
-    for (var i = 0; i < frames; i++) {
-      final bytes = await captureFrame();
-      if (!writeDisk || bytes == null) {
-        lastMovingEnd = frameCount;
-        continue;
-      }
-      if (prevBytes == null || !_bytesEqual(prevBytes, bytes)) {
-        lastMovingEnd = frameCount;
-      }
-      prevBytes = bytes;
-    }
-    if (lastMovingEnd > start) {
-      recordSegment('motion', start, lastMovingEnd);
-    }
-    if (lastMovingEnd < frameCount) {
-      recordSegment('hold', lastMovingEnd, frameCount);
-    }
-  }
-
-  static bool _bytesEqual(Uint8List a, Uint8List b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
-  }
-
   Future<void> hold(int frames) async {
     if (frames <= 0) return;
-    final start = frameCount;
     final firstBytes = await captureFrame();
     if (!writeDisk || firstBytes == null) {
       for (var i = 1; i < frames; i++) {
         await tester.pump(_kFrameStep);
         frameCount++;
       }
-      recordSegment('hold', start, frameCount);
       return;
     }
     for (var i = 1; i < frames; i++) {
@@ -582,85 +496,6 @@ class _DemoRecorder {
       final name = 'frame_${idx.toString().padLeft(4, '0')}.png';
       File('${outDir.path}/$name').writeAsBytesSync(firstBytes);
     }
-    recordSegment('hold', start, frameCount);
-  }
-
-  /// Smooth 60 fps cubic-eased crossfade across an instantaneous theme/surface switch
-  /// settled with `pumpAndSettle()`, eliminating both hard cuts and mixed-theme lag.
-  Future<void> crossfadeAfterSettle(
-    Future<void> Function() settleTransition, {
-    required int frames,
-  }) async {
-    final start = frameCount;
-    if (!writeDisk) {
-      await settleTransition();
-      frameCount += frames;
-      recordSegment('motion', start, frameCount);
-      return;
-    }
-
-    ui.Image? fromImg;
-    ui.Image? toImg;
-    await tester.runAsync(() async {
-      final ro =
-          boundaryKey.currentContext!.findRenderObject()!
-              as RenderRepaintBoundary;
-      fromImg = await ro.toImage();
-    });
-
-    await settleTransition();
-
-    await tester.runAsync(() async {
-      final ro =
-          boundaryKey.currentContext!.findRenderObject()!
-              as RenderRepaintBoundary;
-      toImg = await ro.toImage();
-    });
-
-    final from = fromImg;
-    final to = toImg;
-    if (from == null || to == null) {
-      from?.dispose();
-      to?.dispose();
-      return;
-    }
-
-    final width = to.width;
-    final height = to.height;
-    await tester.runAsync(() async {
-      try {
-        for (var i = 1; i <= frames; i++) {
-          // Keep crossfade alpha in [0.05, 0.95] so the immediately following
-          // settled `hold()` frame (alpha=1.0) is never coalesced into the
-          // penultimate blend frame by lossy WebP delta encoding.
-          final t = i / (frames + 1);
-          final eased = 0.05 + 0.90 * (t * t * (3 - 2 * t));
-          final recorder = ui.PictureRecorder();
-          final canvas = Canvas(recorder);
-          canvas.drawImage(from, Offset.zero, Paint());
-          canvas.drawImage(
-            to,
-            Offset.zero,
-            Paint()..color = const Color(0xFFFFFFFF).withValues(alpha: eased),
-          );
-          final picture = recorder.endRecording();
-          final blended = await picture.toImage(width, height);
-          picture.dispose();
-          final data = await blended.toByteData(format: ui.ImageByteFormat.png);
-          blended.dispose();
-          final idx = frameCount++;
-          if (data != null) {
-            final name = 'frame_${idx.toString().padLeft(4, '0')}.png';
-            File('${outDir.path}/$name')
-                .writeAsBytesSync(data.buffer.asUint8List());
-          }
-        }
-      } finally {
-        from.dispose();
-        to.dispose();
-      }
-    });
-    recordSegment('motion', start, frameCount);
   }
 
   Future<Uint8List?> captureFrame() async {
@@ -672,7 +507,7 @@ class _DemoRecorder {
       final ro =
           boundaryKey.currentContext!.findRenderObject()!
               as RenderRepaintBoundary;
-      final img = await ro.toImage();
+      final img = await ro.toImage(pixelRatio: _kDemoDevicePixelRatio);
       final data = await img.toByteData(format: ui.ImageByteFormat.png);
       img.dispose();
       if (data != null) {

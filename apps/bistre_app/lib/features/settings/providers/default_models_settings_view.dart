@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
+import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -170,8 +171,10 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
         reduceMotionOverride: ctrl.reduceMotionOverride,
         onChanged: (v) => _patch(patchFollow(v)),
       ),
-      if (!followGlobal)
-        buildDefaultModelSlotRow(
+      DisclosureReveal(
+        open: !followGlobal,
+        reduceMotionOverride: ctrl.reduceMotionOverride,
+        childBuilder: (_) => buildDefaultModelSlotRow(
           l10n,
           controller: ctrl,
           selectedProviderId: providerId,
@@ -180,6 +183,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
           onSelectProvider: (pid) => _patch(patchProvider(pid)),
           onSaveModel: () => _patch(patchModel(_ctrl(slot).text.trim())),
         ),
+      ),
     ];
 
     Widget optionalSlotSection({
@@ -236,6 +240,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
                         L10nKey.settingsAssistantsDefaultProvider,
                       ),
                       searchable: true,
+                      reduceMotionOverride: ctrl.reduceMotionOverride,
                       selected: globalPid.isNotEmpty
                           ? globalPid
                           : providers.first.id,

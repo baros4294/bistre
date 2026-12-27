@@ -61,6 +61,47 @@ fn replay_request(dialect: ProviderDialect) -> ProviderStreamRequest {
     }
 }
 
+async fn drain_http_request(sock: &mut tokio::net::TcpStream) -> bool {
+    let mut raw = Vec::with_capacity(4096);
+    let mut buf = [0_u8; 4096];
+    let header_end = loop {
+        if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+            break pos + 4;
+        }
+        let Ok(n) = sock.read(&mut buf).await else {
+            return false;
+        };
+        if n == 0 {
+            return !raw.is_empty();
+        }
+        raw.extend_from_slice(buf.get(..n).unwrap_or(&[]));
+    };
+    let head = String::from_utf8_lossy(raw.get(..header_end).unwrap_or(&[]));
+    let content_len = head
+        .lines()
+        .find_map(|l| {
+            let (k, v) = l.split_once(':')?;
+            k.trim()
+                .eq_ignore_ascii_case("content-length")
+                .then(|| match v.trim().parse::<usize>() {
+                    Ok(n) => Some(n),
+                    Err(_) => None,
+                })
+                .flatten()
+        })
+        .unwrap_or(0);
+    while raw.len().saturating_sub(header_end) < content_len {
+        let Ok(n) = sock.read(&mut buf).await else {
+            return false;
+        };
+        if n == 0 {
+            break;
+        }
+        raw.extend_from_slice(buf.get(..n).unwrap_or(&[]));
+    }
+    true
+}
+
 async fn spawn_raw_http_server(
     raw_response: Vec<u8>,
 ) -> TestResult<(String, tokio::task::JoinHandle<()>)> {
@@ -70,8 +111,7 @@ async fn spawn_raw_http_server(
         let Ok((mut sock, _)) = listener.accept().await else {
             return;
         };
-        let mut req_buf = [0_u8; 4096];
-        if sock.read(&mut req_buf).await.is_err() {
+        if !drain_http_request(&mut sock).await {
             return;
         }
         if sock.write_all(&raw_response).await.is_err() {
@@ -161,7 +201,12 @@ async fn http_429_and_500_record_real_status_redacted_headers_and_replay_identic
 
 #[tokio::test]
 async fn pre_output_stream_io_records_and_replays_identically() -> TestResult {
-    let raw = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\nZZZ\r\n".to_vec();
+    // Declare a non-empty Content-Length and close immediately after the 200 OK headers so
+    // every OS-native HTTP stack (libcurl CURLE_PARTIAL_FILE on Linux, WinHTTP truncated-body
+    // detection on Windows) delivers the 200 status + headers before failing body reads with
+    // `stream_io` (WinHTTP eagerly rejects malformed chunk headers inside WinHttpReceiveResponse
+    // before exposing headers via WinHttpQueryHeaders).
+    let raw = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: 64\r\nConnection: close\r\n\r\n".to_vec();
     let (base_url, handle) = spawn_raw_http_server(raw).await?;
     let recorder = Arc::new(Mutex::new(ReplayRecorder::new(
         "stream-io",
@@ -228,8 +273,7 @@ async fn pre_output_idle_timeout_records_and_replays_identically() -> TestResult
         let Ok((mut sock, _)) = listener.accept().await else {
             return;
         };
-        let mut req_buf = [0_u8; 4096];
-        if sock.read(&mut req_buf).await.is_err() {
+        if !drain_http_request(&mut sock).await {
             return;
         }
         let header = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n";
@@ -296,8 +340,7 @@ async fn pre_output_sse_parse_error_records_and_replays_identically() -> TestRes
         let Ok((mut sock, _)) = listener.accept().await else {
             return;
         };
-        let mut req_buf = [0_u8; 4096];
-        if sock.read(&mut req_buf).await.is_err() {
+        if !drain_http_request(&mut sock).await {
             return;
         }
         let header =

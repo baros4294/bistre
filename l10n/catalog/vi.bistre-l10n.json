@@ -6753,13 +6753,6 @@
       "max_chars": 36,
       "placeholders": {}
     },
-    "settings.appearance.custom_surfaces_hint": {
-      "message": "Tinh chỉnh màu nền, thanh bên và chữ.",
-      "context": "Subtitle on the Custom surface colors drill-down row in Appearance settings",
-      "tone": "calm_editorial",
-      "max_chars": 72,
-      "placeholders": {}
-    },
     "settings.appearance.customize_surfaces": {
       "message": "Tùy chỉnh màu sắc",
       "context": "Disclosure row expanding per-surface custom theme colors",

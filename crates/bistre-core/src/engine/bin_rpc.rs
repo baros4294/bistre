@@ -8,12 +8,12 @@ use bistre_protocol::{
     ThreadPatch, ThreadSnapshotRequest, ThreadSummary, UnfoldBranchRequest, encode_assistant,
     encode_assistants, encode_background_tasks, encode_boot_snapshot_ui, encode_checkpoints,
     encode_default_models, encode_health, encode_opt_background_task, encode_opt_goal,
-    encode_opt_steering_message, encode_projected_node, encode_projected_nodes,
-    encode_projected_provider, encode_projected_providers, encode_render_projection,
-    encode_setting_mutation_result, encode_settings, encode_settings_projection,
-    encode_steering_message, encode_steering_messages, encode_thread_node_summary,
-    encode_thread_snapshot_ui, encode_thread_summaries, encode_thread_summary, encode_todos,
-    encode_tree_outline, encode_unfold_branch_response,
+    encode_opt_raw_bytes, encode_opt_steering_message, encode_projected_node,
+    encode_projected_nodes, encode_projected_provider, encode_projected_providers,
+    encode_render_projection, encode_setting_mutation_result, encode_settings,
+    encode_settings_projection, encode_steering_message, encode_steering_messages,
+    encode_thread_node_summary, encode_thread_snapshot_ui, encode_thread_summaries,
+    encode_thread_summary, encode_todos, encode_tree_outline, encode_unfold_branch_response,
 };
 
 use crate::EngineClient;
@@ -652,6 +652,25 @@ async fn dispatch_harness_records(
                     .await
                     .and_then(|g| encode_opt_goal(g.as_ref()))
                     .map(BinaryRpcPayload::OptGoalBytes),
+            )
+        }
+        "synthesize_speech" => {
+            let (p, m, t, v) = parse_or_ret!(params_json, (String, String, String, Option<String>));
+            Some(
+                engine
+                    .synthesize_speech(p, m, t, v)
+                    .await
+                    .map(BinaryRpcPayload::RawBytes),
+            )
+        }
+        "get_checkpoint_blob" => {
+            let (id,) = parse_or_ret!(params_json, (String,));
+            Some(
+                engine
+                    .get_checkpoint_blob(id)
+                    .await
+                    .and_then(|b| encode_opt_raw_bytes(b.as_deref()))
+                    .map(BinaryRpcPayload::OptRawBytes),
             )
         }
         _ => None,

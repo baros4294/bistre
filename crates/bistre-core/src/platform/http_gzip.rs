@@ -69,6 +69,7 @@ impl GzipStreamDecoder {
         self.pending.extend(bytes);
     }
 
+    #[cfg(test)]
     pub(crate) fn is_done(&self) -> bool {
         matches!(self.stage, Stage::Done)
     }
@@ -117,8 +118,9 @@ impl GzipStreamDecoder {
                     }
                 }
                 Stage::Trailer(_) => {
-                    self.advance_trailer(eof)?;
-                    return Ok(None);
+                    if !self.advance_trailer(eof)? {
+                        return Ok(None);
+                    }
                 }
                 Stage::Done => return Ok(None),
             }
@@ -130,11 +132,13 @@ impl GzipStreamDecoder {
             return Ok(false);
         };
         if self.pending.is_empty() {
-            return if eof && !buf.is_empty() {
-                Err("truncated_gzip_header")
-            } else {
-                Ok(false)
-            };
+            if eof {
+                if !buf.is_empty() {
+                    return Err("truncated_gzip_header");
+                }
+                self.stage = Stage::Done;
+            }
+            return Ok(false);
         }
         if !fill_bytes(&mut self.pending, buf, 10, eof, "truncated_gzip_header")? {
             return Ok(false);
@@ -207,12 +211,12 @@ impl GzipStreamDecoder {
         Ok(true)
     }
 
-    fn advance_trailer(&mut self, eof: bool) -> Result<(), &'static str> {
+    fn advance_trailer(&mut self, eof: bool) -> Result<bool, &'static str> {
         let Stage::Trailer(buf) = &mut self.stage else {
-            return Ok(());
+            return Ok(false);
         };
         if !fill_bytes(&mut self.pending, buf, 8, eof, "truncated_gzip_trailer")? {
-            return Ok(());
+            return Ok(false);
         }
         let expected_crc = u32::from_le_bytes([
             buf.first().copied().unwrap_or(0),
@@ -229,8 +233,10 @@ impl GzipStreamDecoder {
         if expected_crc != self.crc.sum() || expected_isize != self.crc.amount() {
             return Err("gzip_crc_mismatch");
         }
-        self.stage = Stage::Done;
-        Ok(())
+        self.decompress.reset(false);
+        self.crc.reset();
+        self.stage = Stage::HeaderFixed(Vec::with_capacity(10));
+        Ok(true)
     }
 
     fn pump_deflate(&mut self, eof: bool) -> Result<Option<Bytes>, &'static str> {
@@ -546,6 +552,77 @@ mod tests {
         assert!(
             chunk_sizes.iter().all(|&n| n > 0 && n <= MAX_OUTPUT_CHUNK),
             "every chunk must stay within 1..={MAX_OUTPUT_CHUNK}: {chunk_sizes:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn gzip_decoder_decodes_concatenated_multi_member_streams_incrementally()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let m1 = build_gzip_frame(b"first-member-", Some(b"ex"), Some(b"a.txt"), None, true)?;
+        let m2 = build_gzip_frame(b"", None, None, Some(b"empty"), false)?;
+        let part3 = vec![b'q'; MAX_OUTPUT_CHUNK + 123];
+        let m3 = build_gzip_frame(&part3, None, None, None, false)?;
+
+        let mut combined = Vec::with_capacity(m1.len() + m2.len() + m3.len());
+        combined.extend_from_slice(&m1);
+        combined.extend_from_slice(&m2);
+        combined.extend_from_slice(&m3);
+
+        let mut expected = Vec::with_capacity(13 + part3.len());
+        expected.extend_from_slice(b"first-member-");
+        expected.extend_from_slice(&part3);
+
+        let (decoded_bytewise, sizes_bytewise) = decode_in_steps(&combined, 1)?;
+        assert_eq!(decoded_bytewise, expected);
+        assert!(
+            sizes_bytewise
+                .iter()
+                .all(|&n| n > 0 && n <= MAX_OUTPUT_CHUNK)
+        );
+
+        let (decoded_all, sizes_all) = decode_in_steps(&combined, combined.len())?;
+        assert_eq!(decoded_all, expected);
+        assert!(sizes_all.iter().all(|&n| n > 0 && n <= MAX_OUTPUT_CHUNK));
+        Ok(())
+    }
+
+    #[test]
+    fn gzip_decoder_rejects_corrupt_or_truncated_second_member()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let m1 = build_gzip_frame(b"member-one", None, None, None, false)?;
+        let m2 = build_gzip_frame(b"member-two", None, None, None, false)?;
+
+        let mut bad_magic = m1.clone();
+        bad_magic.extend_from_slice(&[0x00; 10]);
+        assert_eq!(
+            decode_in_steps(&bad_magic, 7).err(),
+            Some("invalid_gzip_header")
+        );
+
+        let mut trunc_hdr = m1.clone();
+        trunc_hdr.extend_from_slice(m2.get(..5).ok_or("header prefix")?);
+        assert_eq!(
+            decode_in_steps(&trunc_hdr, 7).err(),
+            Some("truncated_gzip_header")
+        );
+
+        let mut trunc_trailer = m1.clone();
+        trunc_trailer.extend_from_slice(m2.get(..m2.len().saturating_sub(3)).ok_or("trailer cut")?);
+        assert_eq!(
+            decode_in_steps(&trunc_trailer, 7).err(),
+            Some("truncated_gzip_trailer")
+        );
+
+        let mut bad_crc = m1;
+        let mut m2_bad = m2;
+        if let Some(last) = m2_bad.last_mut() {
+            *last ^= 0x01;
+        }
+        bad_crc.extend_from_slice(&m2_bad);
+        assert_eq!(
+            decode_in_steps(&bad_crc, 7).err(),
+            Some("gzip_crc_mismatch")
         );
         Ok(())
     }

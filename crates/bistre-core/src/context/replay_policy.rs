@@ -82,8 +82,8 @@ pub fn blake3_short_hash(input: &str) -> String {
     hex.as_str().get(..16).unwrap_or(hex.as_str()).to_owned()
 }
 
-/// Parses wire replay metadata from `NodeRecord.provider_meta_json` leniently (backward compatible
-/// with legacy nodes that only stored `thinking_text` / `attachments`).
+/// Parses wire replay metadata from `NodeRecord.provider_meta_json`, defaulting omitted fields
+/// when a node only stores `thinking_text` or `attachments`.
 #[must_use]
 pub fn parse_turn_wire_meta(meta_json: Option<&str>) -> ParsedTurnWireMeta {
     crate::context::parsed_history::parse_turn_wire_meta_streaming(meta_json)

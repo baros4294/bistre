@@ -379,6 +379,7 @@ mod tests {
             request_id: 7,
             method: "health".to_owned(),
             params: Box::default(),
+            binary_body: None,
         };
         let mut inline_bytes = Vec::new();
         inline_val.encode_binary(&mut inline_bytes)?;

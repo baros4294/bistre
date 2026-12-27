@@ -342,12 +342,15 @@ class BranchFoldBannerCard extends StatelessWidget {
             'count': fold.foldedCount,
           })
         : null;
+    final border = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
     final badge = countLabel == null
         ? null
         : bistrePanel(
             theme.bgElevated,
             radius: BistreRadius.full,
-            border: theme.borderHairline,
+            border: border,
             padding: BistreSpacing.sym(BistreSpacing.s8, 2),
             child: InkText.caption(
               countLabel,
@@ -359,15 +362,27 @@ class BranchFoldBannerCard extends StatelessWidget {
         ? null
         : EngravedButton(
             label: l10n.t(L10nKey.chatBranchFoldUnfold),
-            icon: BistreUiIcon.chevronDown,
-            iconSize: 12,
+            leading: RepaintBoundary(
+              child: AnimatedRotation(
+                turns: unfolding ? 0.5 : 0.0,
+                curve: BistreMotion.easeOut,
+                duration: BistreMotion.overlayDuration(context),
+                child: BistreUiIcon.chevronDown.glyph(12, theme.inkSecondary),
+              ),
+            ),
             compact: true,
             onPressed: unfolding ? null : onUnfold,
           );
     final headerStart = bistreWrap(
       [
         bistreRow([
-          const BistreIcon.accent(BistreUiIcon.document, size: 14),
+          bistrePanel(
+            theme.bgElevated,
+            radius: BistreRadius.chip,
+            border: border,
+            padding: const EdgeInsetsDirectional.all(4),
+            child: const BistreIcon.accent(BistreUiIcon.branchTree, size: 12),
+          ),
           Flexible(
             child: InkText.label(
               l10n.t(L10nKey.chatCompactedTitle),
@@ -383,25 +398,38 @@ class BranchFoldBannerCard extends StatelessWidget {
       center: true,
     );
     return BistreSpacing.symV(8).pad(
-      FolioSurface(
-        padding: BistreSpacing.steb(14, 10, 14, 10),
-        child: bistreColumn([
-          SizedBox(
-            width: double.infinity,
-            child: bistreWrap(
-              [headerStart, ?unfoldBtn],
-              spacing: BistreSpacing.s8,
-              runSpacing: BistreSpacing.s8,
-              alignment: WrapAlignment.spaceBetween,
-              center: true,
+      ClipRRect(
+        borderRadius: BistreRadius.card,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: theme.bgSurface,
+            border: BorderDirectional(
+              start: BorderSide(color: theme.accentBrass, width: 2.5),
+              top: BorderSide(color: border),
+              end: BorderSide(color: border),
+              bottom: BorderSide(color: border),
             ),
           ),
-          InkText.compact(
-            fold.summary,
-            color: theme.inkSecondary,
-            textDirection: contentDirection(fold.summary),
+          child: BistreSpacing.steb(14, 10, 14, 10).pad(
+            bistreColumn([
+              SizedBox(
+                width: double.infinity,
+                child: bistreWrap(
+                  [headerStart, ?unfoldBtn],
+                  spacing: BistreSpacing.s8,
+                  runSpacing: BistreSpacing.s8,
+                  alignment: WrapAlignment.spaceBetween,
+                  center: true,
+                ),
+              ),
+              InkText.compact(
+                fold.summary,
+                color: theme.inkSecondary,
+                textDirection: contentDirection(fold.summary),
+              ),
+            ], spacing: 8),
           ),
-        ], spacing: 8),
+        ),
       ),
     );
   }
