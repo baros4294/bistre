@@ -204,7 +204,7 @@ void registerColdStartHandoffsCases() {
     expect(ctrl.bootState, BootState.ready);
   });
 
-  test('BistreLocalizationController resolves en synchronously and hydrates ar/vi lazily', () async {
+  test('BistreLocalizationController hydrates en, ar, and vi from compressed binary assets', () async {
     final l10n = BistreLocalizationController(
       assetLoader: (path) async => readLocaleAssetBytesForTest(path),
     );
@@ -212,9 +212,10 @@ void registerColdStartHandoffsCases() {
 
     expect(l10n.activeLocale, 'en');
     expect(l10n.textDirection, TextDirection.ltr);
+    await l10n.ensureDesiredLocaleLoaded();
     expect(
       l10n.t(L10nKey.sidebarNewFolio),
-      isNot(L10nKey.sidebarNewFolio.name),
+      isNot('#${L10nKey.sidebarNewFolio.index}'),
     );
 
     l10n.setLocale('ar');
@@ -224,7 +225,7 @@ void registerColdStartHandoffsCases() {
     expect(l10n.textDirection, TextDirection.rtl);
     expect(
       l10n.t(L10nKey.sidebarNewFolio),
-      isNot(L10nKey.sidebarNewFolio.name),
+      isNot('#${L10nKey.sidebarNewFolio.index}'),
     );
 
     await l10n.setLocaleAndLoad('vi');

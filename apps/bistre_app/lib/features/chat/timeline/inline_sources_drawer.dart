@@ -3,6 +3,8 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/motion/disclosure_reveal.dart';
+import '../../../design/motion/sliding_rubric_rail.dart'
+    show VSyncDisclosureChevron;
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -79,43 +81,42 @@ class _InlineSourcesDrawerState extends State<InlineSourcesDrawer> {
     if (widget.sources.isEmpty) return const SizedBox.shrink();
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final isRtl = Directionality.of(context) == TextDirection.rtl;
     final label = l10n.t(L10nKey.chatSourcesDrawerLabel, {
       'count': widget.sources.length,
     });
-    return const EdgeInsetsDirectional.only(top: 10).pad(
+    final railColor = theme.reducedEffects
+        ? theme.borderControl
+        : (_open
+              ? theme.accentBrass.withValues(alpha: theme.isDark ? 0.45 : 0.36)
+              : theme.borderHairline);
+    return const EdgeInsetsDirectional.only(top: 8).pad(
       bistreColumn([
         EngravedButton(
           label: label,
           semanticsLabel: label,
           expanded: _open,
           compact: true,
-          tonal: true,
-          pill: true,
+          borderless: true,
+          quiet: true,
           icon: BistreUiIcon.globe,
           iconSize: 12,
           iconColor: theme.accentBrass,
-          trailing: RepaintBoundary(
-            child: AnimatedRotation(
-              turns: _open ? (isRtl ? -0.25 : 0.25) : 0.0,
-              curve: BistreMotion.easeOut,
-              duration: BistreMotion.overlayDuration(
-                context,
-                reduceMotionOverride: widget.reduceMotionOverride,
-              ),
-              child: BistreUiIcon.chevronEnd.glyph(11, theme.inkMuted),
-            ),
+          trailing: VSyncDisclosureChevron(
+            open: _open,
+            size: 11,
+            color: _open ? theme.inkSecondary : theme.inkMuted,
+            reduceMotionOverride: widget.reduceMotionOverride,
           ),
           onPressed: () => setState(() => _open = !_open),
         ),
         DisclosureReveal(
           open: _open,
           reduceMotionOverride: widget.reduceMotionOverride,
-          child: const EdgeInsetsDirectional.only(start: 6, top: 8).pad(
+          child: const EdgeInsetsDirectional.only(start: 6, top: 6).pad(
             DecoratedBox(
               decoration: BoxDecoration(
                 border: BorderDirectional(
-                  start: BorderSide(color: theme.borderHairline, width: 1.5),
+                  start: BorderSide(color: railColor, width: 1.5),
                 ),
               ),
               child: const EdgeInsetsDirectional.only(start: 12).pad(

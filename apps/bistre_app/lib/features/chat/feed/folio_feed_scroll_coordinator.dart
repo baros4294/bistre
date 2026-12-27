@@ -209,9 +209,21 @@ class FolioFeedScrollCoordinator {
     onScrollFrame((pos) {
       final delta = pos.maxScrollExtent - prevMax;
       if (delta > 0) {
+        final maxAfterFirst = pos.maxScrollExtent;
         _jumpProgrammatically(
           (prevPixels + delta).clamp(0.0, pos.maxScrollExtent),
         );
+        // After jumping into the prepended region, SliverList refines its
+        // estimated maxScrollExtent for newly materialized turns; apply that
+        // residual delta on the next frame so the reader's anchor stays locked.
+        onScrollFrame((pos2) {
+          final residual = pos2.maxScrollExtent - maxAfterFirst;
+          if (residual.abs() > 1.0) {
+            _jumpProgrammatically(
+              (pos2.pixels + residual).clamp(0.0, pos2.maxScrollExtent),
+            );
+          }
+        });
       }
     });
   }

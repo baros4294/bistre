@@ -1,6 +1,9 @@
 import 'dart:convert';
 
-import 'engine_settings_record.dart';
+String _s(Map<String, Object?> m, String k) => m[k] as String? ?? '';
+int _i(Map<String, Object?> m, String k) => (m[k] as num?)?.toInt() ?? 0;
+bool _b(Map<String, Object?> m, String k, [bool d = false]) =>
+    m[k] as bool? ?? d;
 
 /// Parsed token usage, thinking trace, & model attribution metadata stored on assistant DAG nodes.
 class NodeUsageMeta {
@@ -72,43 +75,40 @@ class NodeUsageMeta {
       final decoded = jsonDecode(raw);
       if (decoded is! Map<String, Object?>) return null;
       return NodeUsageMeta(
-        providerId: jsonStr(decoded, 'provider_id'),
-        providerName: jsonStr(decoded, 'provider_name'),
-        iconSlug: jsonStr(decoded, 'icon_slug'),
-        modelId: jsonStr(decoded, 'model_id'),
-        inputTokens: jsonInt(decoded, 'input_tokens'),
-        outputTokens: jsonInt(decoded, 'output_tokens'),
-        cachedInputTokens: jsonInt(decoded, 'cached_input_tokens'),
-        cacheCreationInputTokens: jsonInt(
-          decoded,
-          'cache_creation_input_tokens',
-        ),
-        reasoningTokens: jsonInt(decoded, 'reasoning_tokens'),
-        firstTokenMs: jsonInt(decoded, 'first_token_ms'),
-        firstVisibleMs: jsonInt(decoded, 'first_visible_ms'),
-        usageEstimated: jsonBool(decoded, 'usage_estimated'),
-        costMicros: jsonInt(decoded, 'cost_micros'),
-        costKnown: jsonBool(decoded, 'cost_known', true),
-        cancelled: jsonBool(decoded, 'cancelled'),
-        thinkingText: jsonStr(decoded, 'thinking_text'),
-        thinkingDurationMs: jsonInt(decoded, 'thinking_duration_ms'),
-        elapsedMs: jsonInt(decoded, 'elapsed_ms'),
-        decodeMs: jsonInt(decoded, 'decode_ms'),
-        decodeTokens: jsonInt(decoded, 'decode_tokens'),
-        decodeTokensNet: jsonBool(decoded, 'decode_tokens_net'),
-        generatedOutputTokens: jsonInt(decoded, 'generated_output_tokens'),
-        outputChunks: jsonInt(decoded, 'output_chunks'),
-        requestId: jsonStr(decoded, 'request_id'),
-        compactedCount: jsonInt(decoded, 'compacted_count'),
-        goalCheck: jsonBool(decoded, 'goal_check'),
-        bgTaskWakeup: jsonBool(decoded, 'bg_task_wakeup'),
+        providerId: _s(decoded, 'provider_id'),
+        providerName: _s(decoded, 'provider_name'),
+        iconSlug: _s(decoded, 'icon_slug'),
+        modelId: _s(decoded, 'model_id'),
+        inputTokens: _i(decoded, 'input_tokens'),
+        outputTokens: _i(decoded, 'output_tokens'),
+        cachedInputTokens: _i(decoded, 'cached_input_tokens'),
+        cacheCreationInputTokens: _i(decoded, 'cache_creation_input_tokens'),
+        reasoningTokens: _i(decoded, 'reasoning_tokens'),
+        firstTokenMs: _i(decoded, 'first_token_ms'),
+        firstVisibleMs: _i(decoded, 'first_visible_ms'),
+        usageEstimated: _b(decoded, 'usage_estimated'),
+        costMicros: _i(decoded, 'cost_micros'),
+        costKnown: _b(decoded, 'cost_known', true),
+        cancelled: _b(decoded, 'cancelled'),
+        thinkingText: _s(decoded, 'thinking_text'),
+        thinkingDurationMs: _i(decoded, 'thinking_duration_ms'),
+        elapsedMs: _i(decoded, 'elapsed_ms'),
+        decodeMs: _i(decoded, 'decode_ms'),
+        decodeTokens: _i(decoded, 'decode_tokens'),
+        decodeTokensNet: _b(decoded, 'decode_tokens_net'),
+        generatedOutputTokens: _i(decoded, 'generated_output_tokens'),
+        outputChunks: _i(decoded, 'output_chunks'),
+        requestId: _s(decoded, 'request_id'),
+        compactedCount: _i(decoded, 'compacted_count'),
+        goalCheck: _b(decoded, 'goal_check'),
+        bgTaskWakeup: _b(decoded, 'bg_task_wakeup'),
         taskIds: decoded['task_ids'] is List
             ? <String>[
                 for (final item in decoded['task_ids']! as List<Object?>)
                   if (item is String && item.isNotEmpty) item,
               ]
             : const <String>[],
-        editedFrom: jsonStr(decoded, 'edited_from'),
+        editedFrom: _s(decoded, 'edited_from'),
       );
     } on FormatException {
       return null;

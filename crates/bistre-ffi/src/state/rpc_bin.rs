@@ -58,6 +58,44 @@ pub(super) fn is_rpc_bin_method(method: &str) -> bool {
             | "set_thread_goal"
             | "list_agent_runs"
             | "resolve_indeterminate_run"
+            | "storage_stats"
+            | "restore_database"
+            | "list_storage_files"
+            | "check_for_updates"
+            | "lookup_model_catalog_info"
+            | "resolve_provider_model_catalog"
+            | "fetch_provider_models"
+            | "preview_rewind"
+            | "execute_rewind"
+            | "raw_exchange"
+            | "list_chat_files"
+            | "context_breakdown"
+            | "prune_thread_context"
+            | "inspect_next_request"
+            | "list_unread_done_summary"
+            | "resolve_context_mentions"
+            | "search_nodes_filtered"
+            | "list_subagent_transcript"
+            | "control_subagent"
+            | "list_skills_state"
+            | "set_skill_enabled"
+            | "power_guard_status"
+            | "set_android_power_state"
+            | "workspace_hooks_status"
+            | "pending_tool_approvals"
+            | "discover_mcp_server"
+            | "search_mcp_registry"
+            | "list_memory_entries"
+            | "upsert_memory_entry"
+            | "list_app_skills"
+            | "save_reply_as_skill"
+            | "discover_skills"
+            | "list_cron_jobs"
+            | "upsert_cron_job"
+            | "search_nodes"
+            | "load_draft"
+            | "list_thread_grounding"
+            | "install_staged_update"
     )
 }
 
@@ -104,6 +142,7 @@ fn extract_record_payload(method: &str, payload: BinaryRpcPayload) -> Option<Vec
         | ("get_background_task_output", P::OptBackgroundTaskBytes(b))
         | ("get_thread_goal" | "set_thread_goal", P::OptGoalBytes(b))
         | ("resolve_indeterminate_run", P::AgentRunBytes(b)) => Some(b),
+        (m, P::RpcBytes(b)) if is_rpc_bin_method(m) => Some(b),
         _ => None,
     }
 }

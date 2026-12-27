@@ -1,4 +1,4 @@
-//! Dart key enum, English-only `const` catalog, and compressed binary locale asset generation.
+//! Dart key enum and compressed binary locale asset generation.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -33,22 +33,6 @@ pub fn key_to_dart_ident(key: &str) -> String {
                 out.push(c.to_ascii_uppercase());
                 out.push_str(&chars.as_str().to_ascii_lowercase());
             }
-        }
-    }
-    out
-}
-
-fn escape_dart_single_quoted(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 8);
-    for ch in s.chars() {
-        match ch {
-            '\\' => out.push_str("\\\\"),
-            '\'' => out.push_str("\\'"),
-            '$' => out.push_str("\\$"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c => out.push(c),
         }
     }
     out
@@ -90,37 +74,24 @@ pub(super) fn render_l10n_keys_dart(en: &CatalogFile, dynamic_keys: &BTreeSet<St
     out
 }
 
-pub(super) fn render_l10n_catalogs_dart(
-    catalogs: &BTreeMap<String, CatalogFile>,
-    en: &CatalogFile,
-) -> String {
-    let mut out = String::with_capacity(en.entries.len() * 44 + 512);
+pub(super) fn render_l10n_catalogs_dart(catalogs: &BTreeMap<String, CatalogFile>) -> String {
+    let mut out = String::with_capacity(catalogs.len() * 16 + 256);
     out.push_str("// GENERATED CODE. DO NOT MODIFY BY HAND.\n");
-    out.push_str("// Source: l10n/catalog/en.bistre-l10n.json\n");
+    out.push_str("// Source: l10n/catalog/*.bistre-l10n.json\n");
     out.push_str("// Run: just i18n-gen\n");
     out.push_str("// dart format off\n\n");
-    out.push_str("/// Non-English locale codes packaged as lazy gzip-compressed assets under `assets/l10n/`.\n");
+    out.push_str(
+        "/// Locale codes packaged as gzip-compressed binary assets under `assets/l10n/`.\n",
+    );
     out.push_str("const Set<String> kLazyLocaleAssets = <String>{\n");
     for locale in catalogs.keys() {
-        if locale != "en" {
-            let _ = writeln!(out, "  '{locale}',");
-        }
+        let _ = writeln!(out, "  '{locale}',");
     }
-    out.push_str("};\n\n");
-    out.push_str(
-        "/// Compile-time English localization messages indexed 1-to-1 with `L10nKey.values`.\n",
-    );
-    out.push_str("const List<String> kEnglishLocaleMessages = <String>[\n");
-    for key in en.entries.keys() {
-        let msg = en.entries.get(key).map_or("", |e| e.message.as_str());
-        let escaped = escape_dart_single_quoted(msg);
-        let _ = writeln!(out, "  '{escaped}',");
-    }
-    out.push_str("];\n");
+    out.push_str("};\n");
     out
 }
 
-/// Encodes one non-English locale catalog into a deterministic gzip-compressed binary table.
+/// Encodes a locale catalog into a deterministic gzip-compressed binary table.
 ///
 /// Format before gzip:
 /// - 4 bytes magic `"BL10"`
@@ -186,7 +157,7 @@ pub(super) fn check_generated_artifacts(
         ));
     }
 
-    let expected_catalogs = render_l10n_catalogs_dart(catalogs, en);
+    let expected_catalogs = render_l10n_catalogs_dart(catalogs);
     let actual_catalogs =
         read_string_opt(&repo_root.join(GENERATED_CATALOGS_DART)).unwrap_or_default();
     if normalize_eol(&actual_catalogs) != normalize_eol(&expected_catalogs) {
@@ -194,16 +165,13 @@ pub(super) fn check_generated_artifacts(
             GENERATED_CATALOGS_DART,
             1,
             "i18n-drift",
-            "Generated Dart English const localization catalog is out of date.",
+            "Generated Dart localization asset registry is out of date.",
             "Run `just i18n-gen` and commit the updated file.",
         ));
     }
 
     let mut expected_assets = BTreeSet::new();
     for (locale, cat) in catalogs {
-        if locale == "en" {
-            continue;
-        }
         let rel = locale_asset_rel_path(locale);
         expected_assets.insert(format!("{locale}.bin.gz"));
         match encode_locale_bin_gz(cat, en) {

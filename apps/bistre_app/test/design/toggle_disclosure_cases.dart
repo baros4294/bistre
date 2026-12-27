@@ -161,7 +161,7 @@ void registerToggleAndDisclosureSemanticsTests() {
           url: 'https://mcp.test',
         );
         final gw = RecordingStubGateway();
-        await gw.setKvMeta('agent.mcp_servers', jsonEncode([srv.toJson()]));
+        await gw.setKvMeta('agent.mcp_servers', jsonEncode([srv.toWireMap()]));
         await gw.setKvMeta(
           'mcp.tools_cache:srv1',
           '[{"server_id":"srv1","name":"read_issue"}]',

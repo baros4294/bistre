@@ -1,10 +1,9 @@
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'desktop_host.dart';
 import 'desktop_host_helpers.dart' show invokeChannelBool;
+import 'target_platform.dart';
 
 /// Outcome of a cross-platform save-file flow ([BistreFileTransferHost.saveFileWith]).
 enum SaveFileResult { cancelled, saved, writeFailed, commitFailed }
@@ -23,7 +22,7 @@ class BistreFileTransferHost {
   static bool? requireSafCommitOverride;
 
   static bool get _requiresSafCommit =>
-      requireSafCommitOverride ?? Platform.isAndroid;
+      !kExcludeAndroidHost && (requireSafCommitOverride ?? kTargetIsAndroid);
 
   static Future<bool> _invokeSaf(String method, String path) =>
       invokeChannelBool(_channel, method, <String, Object?>{'path': path});
