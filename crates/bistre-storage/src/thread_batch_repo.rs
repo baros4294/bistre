@@ -25,7 +25,6 @@ pub(crate) fn delete_thread_rows_in_tx(
     tx: &rusqlite::Transaction<'_>,
     thread_id: &str,
     fts_active: bool,
-    cjk_active: bool,
 ) -> BistreResult<Option<()>> {
     if query_exists(
         tx,
@@ -40,7 +39,7 @@ pub(crate) fn delete_thread_rows_in_tx(
             exec_cached(tx, sql, [thread_id])?;
         }
     }
-    crate::search::delete_memory_cjk_for_thread_in_tx(tx, thread_id, cjk_active)?;
+    crate::search::delete_memory_cjk_for_thread_in_tx(tx, thread_id, fts_active)?;
     for sql in [
         "DELETE FROM engine_events_log WHERE thread_id = ?1",
         "DELETE FROM memory_entries WHERE scope = 'thread' AND scope_id = ?1",
@@ -49,7 +48,7 @@ pub(crate) fn delete_thread_rows_in_tx(
     ] {
         exec_cached(tx, sql, [thread_id])?;
     }
-    crate::search::delete_fts_for_thread_in_tx(tx, thread_id, fts_active, cjk_active)?;
+    crate::search::delete_fts_for_thread_in_tx(tx, thread_id, fts_active)?;
     if exec_cached(tx, "DELETE FROM threads WHERE id = ?1", [thread_id])? == 0 {
         return Ok(None);
     }
@@ -125,13 +124,10 @@ impl StorageHandle {
         }
         let shared = std::sync::Arc::clone(&self.shared);
         self.write_node_change_tx(move |tx| {
-            let fts_active = !shared.fts_stale.load(std::sync::atomic::Ordering::Acquire);
-            let cjk_active = shared
-                .cjk_index_active
-                .load(std::sync::atomic::Ordering::Acquire);
+            let fts_active = shared.fts_active();
             let mut count = 0u32;
             for id in &ids {
-                if delete_thread_rows_in_tx(tx, id, fts_active, cjk_active)?.is_some() {
+                if delete_thread_rows_in_tx(tx, id, fts_active)?.is_some() {
                     count = count.saturating_add(1);
                 }
             }

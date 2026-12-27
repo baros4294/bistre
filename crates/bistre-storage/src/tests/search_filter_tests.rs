@@ -519,7 +519,7 @@ fn cjk_bigram_search_fast_20k_nodes() -> BistreResult<()> {
             ])
             .map_err(crate::map_sqlite_err)?;
             let rowid = tx.last_insert_rowid();
-            crate::search::sync_node_cjk_insert(tx, rowid, &content)?;
+            crate::search::sync_node_cjk_insert(tx, rowid, &content, true)?;
         }
         Ok(())
     })?;
