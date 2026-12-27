@@ -92,6 +92,7 @@ class GroupedActionRow extends StatefulWidget {
     required this.icon,
     required this.label,
     required this.entries,
+    this.reduceMotionOverride = false,
     this.onOpenLink,
     this.onRewindCheckpoint,
   });
@@ -99,6 +100,7 @@ class GroupedActionRow extends StatefulWidget {
   final BistreUiIcon icon;
   final String label;
   final List<ToolActivityEntry> entries;
+  final bool reduceMotionOverride;
   final ValueChanged<String>? onOpenLink, onRewindCheckpoint;
 
   @override
@@ -119,11 +121,13 @@ class GroupedActionRowState extends State<GroupedActionRow> {
       onToggle: () => setState(() => _open = !_open),
       color: theme.inkSecondary,
       leadingIcon: widget.icon,
+      reduceMotionOverride: widget.reduceMotionOverride,
       child: bistreColumn([
         for (final entry in widget.entries)
           ToolTimelineRow(
             key: ValueKey(entry.id),
             entry: entry,
+            reduceMotionOverride: widget.reduceMotionOverride,
             onOpenLink: widget.onOpenLink,
             onRewindCheckpoint: widget.onRewindCheckpoint,
           ),

@@ -66,6 +66,7 @@ class FolioFeedScrollCoordinator {
   bool _pendingBottomAnchor = false;
   bool _anchoringThread = false;
   bool _wasStreaming = false;
+  bool _suppressNextAppendReveal = false;
 
   Timer? _wheelIdleTimer;
   double? _lastViewport;
@@ -236,10 +237,14 @@ class FolioFeedScrollCoordinator {
     final tailKey = rows.lastOrNull?.key;
 
     final streaming = controller.isStreaming;
-    if (_wasStreaming != streaming) completionNotice.value = !streaming;
+    if (_wasStreaming != streaming) {
+      completionNotice.value = !streaming;
+      _suppressNextAppendReveal = _wasStreaming && !streaming;
+    }
     _wasStreaming = streaming;
 
     if (threadId != _lastThreadId) {
+      _suppressNextAppendReveal = false;
       _handleThreadChanged(threadId, rows);
       return;
     }
@@ -259,7 +264,12 @@ class FolioFeedScrollCoordinator {
     final appended =
         rowCount > _lastRowCount && tailKey != null && tailKey != _lastTailKey;
     if (appended && !prepended) {
-      _appendedRowKey = tailKey;
+      if (_suppressNextAppendReveal) {
+        _suppressNextAppendReveal = false;
+        _appendedRowKey = null;
+      } else {
+        _appendedRowKey = tailKey;
+      }
     }
     _syncPosition(rows);
     if (prepended) {
@@ -289,6 +299,9 @@ class FolioFeedScrollCoordinator {
     _lastViewport = m.viewportDimension;
     _lastMaxExtent = m.maxScrollExtent;
     hasScrolledTop.value = m.pixels > 1.0;
+    if (!_programmaticScroll || !_autoFollow) {
+      showJumpToLatest.value = m.maxScrollExtent - m.pixels > 120;
+    }
     if (_pendingAppendFollow && m.maxScrollExtent - m.pixels <= 0.5) {
       _pendingAppendFollow = false;
     }
@@ -360,7 +373,7 @@ class FolioFeedScrollCoordinator {
     if (_programmaticScroll) return false;
     if (delta < -0.5 &&
         notification.metrics.maxScrollExtent - notification.metrics.pixels >=
-            2) {
+            0.5) {
       _interruptAutoFollow();
     }
     if (delta.abs() > 0) navRailCooldown.bump();

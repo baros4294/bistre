@@ -7,6 +7,7 @@ import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/bistre_haptics.dart';
 import '../../../design/layout/formatters.dart';
 import '../../../design/layout/label_control_layout.dart';
+import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/overlays/context_menu.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
@@ -312,7 +313,12 @@ class _PassageItemState extends State<PassageItem>
                 usage != null &&
                 (usage.hasTokens || usage.modelId.isNotEmpty)) ...[
               const SizedBox(height: 12),
-              _buildMetricsFooter(theme, l10n, usage),
+              FolioFadeSlide(
+                beginOffset: const Offset(0, 0.08),
+                fade: true,
+                reduceMotionOverride: widget.reduceMotionOverride,
+                child: _buildMetricsFooter(theme, l10n, usage),
+              ),
             ],
             if (isAssistant && widget.sources.isNotEmpty)
               InlineSourcesDrawer(
@@ -584,8 +590,7 @@ class _PassageItemState extends State<PassageItem>
         widget.prefs.showUserTimestamp && widget.node.createdAtMs > 0
         ? l10n.formatClockTime(
             DateTime.fromMillisecondsSinceEpoch(widget.node.createdAtMs),
-            use24Hour:
-                MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? false,
+            use24Hour: MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? true,
           )
         : null;
     final metaStyle = BistreTypography.captionMeta(
