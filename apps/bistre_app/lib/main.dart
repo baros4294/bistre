@@ -8,6 +8,7 @@ import 'package:flutter/services.dart'
 import 'package:flutter/widgets.dart';
 
 import 'app/bistre_root_app_shell.dart';
+import 'bridge/api.dart' show BistreNativeBridge;
 import 'bridge/bistre_engine.dart';
 import 'features/shell/controller/folio_controller.dart';
 import 'features/shell/screen/folio_shell_screen.dart';
@@ -154,8 +155,18 @@ Future<void> main(List<String> args) async {
     },
   );
 
+  assert(
+    !BistreNativeBridge.isInitialized,
+    'BistreNativeBridge must not initialize before runApp',
+  );
+
   runApp(
     BistreApp(l10nController: l10nController, folioController: folioController),
+  );
+
+  assert(
+    !BistreNativeBridge.isInitialized,
+    'BistreNativeBridge must remain uninitialized until SessionLifecycleController.bootstrap runs after runApp',
   );
 }
 

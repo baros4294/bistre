@@ -1458,13 +1458,6 @@
         }
       }
     },
-    "chat.context_estimate_hint": {
-      "message": "يُحسب على هذا الجهاز بعد أي اختصار.",
-      "context": "Footnote of the context breakdown popover",
-      "tone": "calm_editorial",
-      "max_chars": 96,
-      "placeholders": {}
-    },
     "chat.context_gauge.of_limit": {
       "message": "تم استخدام {used} من {limit} رمز",
       "context": "Screen-reader label of the composer token gauge (conversation limit known)",
@@ -11922,6 +11915,39 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "viewer.index_search": {
+      "message": "تصفية المرفقات…",
+      "context": "Search field placeholder inside the attachment viewer index drawer",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "viewer.index_toggle": {
+      "message": "المرفقات",
+      "context": "Toggles the vertical searchable attachment index inside the viewer",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "viewer.more_attachments": {
+      "message": "+{count} أخرى",
+      "context": "Overflow counter button when a message or draft has more attachments than fit cleanly",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "4"
+        }
+      }
+    },
+    "viewer.next_item": {
+      "message": "المرفق التالي",
+      "context": "Navigates to the next attachment in the lightbox viewer",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "viewer.no_preview": {
       "message": "لا يمكن عرض هذا الملف هنا.",
       "context": "The file viewer cannot show this kind of file",
@@ -11950,6 +11976,13 @@
       "max_chars": 16,
       "placeholders": {}
     },
+    "viewer.prev_item": {
+      "message": "المرفق السابق",
+      "context": "Navigates to the previous attachment in the lightbox viewer",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "viewer.save_copy": {
       "message": "حفظ نسخة",
       "context": "Saves a copy of the file shown in the file viewer",
@@ -11975,6 +12008,27 @@
           "example": "256 KB"
         }
       }
+    },
+    "viewer.zoom_in": {
+      "message": "تكبير",
+      "context": "Increases image magnification in the lightbox viewer",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "viewer.zoom_out": {
+      "message": "تصغير",
+      "context": "Decreases image magnification in the lightbox viewer",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "viewer.zoom_reset": {
+      "message": "ملاءمة للعرض",
+      "context": "Resets image zoom and pan to fit the lightbox stage",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
     },
     "voice.dictate.cancelled": {
       "message": "تم إيقاف الإملاء.",
