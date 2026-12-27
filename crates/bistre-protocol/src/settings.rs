@@ -328,12 +328,6 @@ pub struct AppSettings {
     #[setting(ui_key = "providers.disabled_thinking_levels")]
     #[serde(default)]
     pub disabled_thinking_levels: Vec<String>,
-    /// Saved prompt presets JSON array.
-    #[setting(
-        internal = "Saved prompt presets managed from the chat composer slash-preset picker"
-    )]
-    #[serde(default)]
-    pub prompt_presets_json: String,
     /// Masks active chat titles from desktop window titles and notification bodies (off by default).
     #[setting(ui_key = "trust.mask_titles")]
     #[serde(default)]
@@ -394,7 +388,6 @@ impl Default for AppSettings {
             user_avatar_path: String::new(),
             android_keep_ready: false,
             disabled_thinking_levels: Vec::new(),
-            prompt_presets_json: String::new(),
             mask_window_title_and_notifications: false,
         }
     }

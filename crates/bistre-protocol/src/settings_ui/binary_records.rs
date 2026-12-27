@@ -75,7 +75,6 @@ pub(super) fn write_app_settings(w: &mut BinWriter<'_>, s: &AppSettings) -> Bist
     for lvl in &s.disabled_thinking_levels {
         w.write_str(lvl)?;
     }
-    w.write_str(&s.prompt_presets_json)?;
     w.write_bool(s.mask_window_title_and_notifications);
     Ok(())
 }
@@ -121,7 +120,6 @@ pub(super) fn read_app_settings(r: &mut BinReader<'_>) -> BistreResult<AppSettin
         user_avatar_path: r.read_string()?,
         android_keep_ready: r.read_bool()?,
         disabled_thinking_levels: read_string_vec(r, 16)?,
-        prompt_presets_json: r.read_string()?,
         mask_window_title_and_notifications: r.read_bool()?,
     })
 }

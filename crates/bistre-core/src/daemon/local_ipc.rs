@@ -256,10 +256,6 @@ macro_rules! rpc_client_methods {
     };
 }
 
-impl crate::catalog::prompts::EnginePromptClient for LocalIpcEngine {
-    crate::catalog::prompts::with_prompt_rpc_table!(rpc_client_methods);
-}
-
 impl crate::tools::engine_ops::EngineRewindClient for LocalIpcEngine {
     crate::tools::engine_ops::with_rewind_rpc_table!(rpc_client_methods);
 }

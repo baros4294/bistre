@@ -25,7 +25,7 @@ use crate::{
     RunStepRecord, SearchHit, SearchNodesFilter, SteeringLane, SteeringMessage, StorageFileEntry,
     StorageStats, SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch, ThreadSummary,
     TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast,
-    catalog::prompts::EnginePromptClient, catalog::settings_projection::EngineSettingsClient,
+    catalog::settings_projection::EngineSettingsClient,
     engine::render_projection::EngineRenderClient, hooks, mcp, skills,
     tools::engine_ops::EngineRewindClient,
 };
@@ -225,7 +225,7 @@ macro_rules! engine_client_trait_methods {
     reason = "Explicit provider creation fields map directly across EngineClient implementations."
 )]
 pub trait EngineClient:
-    EnginePromptClient + EngineRewindClient + EngineSettingsClient + EngineRenderClient + Send + Sync
+    EngineRewindClient + EngineSettingsClient + EngineRenderClient + Send + Sync
 {
     with_engine_rpc_table!(engine_client_trait_methods);
 

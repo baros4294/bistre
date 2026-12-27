@@ -60,20 +60,9 @@ void main() {
   );
 
   testWidgets(
-    'typing / on fresh launch loads saved prompts and discovered skills while slash menu stays open',
+    'typing / on fresh launch loads discovered skills while slash menu stays open',
     (t) async {
       final gw = seedTripGateway()
-        ..on<List<EnginePromptTemplate>>(
-          'listPromptTemplates',
-          (_) => const <EnginePromptTemplate>[
-            EnginePromptTemplate(
-              id: 'p-1',
-              title: 'Bug Triage',
-              body: 'Summarize reproduction steps.',
-              tags: <String>['qa'],
-            ),
-          ],
-        )
         ..on<List<EngineSkillIndex>>(
           'discoverSkills',
           (_) => const <EngineSkillIndex>[
@@ -85,10 +74,7 @@ void main() {
           ],
         );
       await openChatShell(t, gw, layout: ShellLayout.desktop, (s) async {
-        expect(s.controller.catalog.library.promptsLoaded, isFalse);
-        gw
-          ..gate('listPromptTemplates')
-          ..gate('discoverSkills');
+        gw.gate('discoverSkills');
 
         final input = find.descendant(
           of: find.byKey(const Key('composer_input')),
@@ -101,9 +87,7 @@ void main() {
         expect(find.byType(ComposerTriggerMenu), findsOneWidget);
         final revBefore = s.controller.catalog.composerRevision.value;
 
-        gw
-          ..release('listPromptTemplates')
-          ..release('discoverSkills');
+        gw.release('discoverSkills');
         await t.pumpAndSettle();
 
         expect(
@@ -113,7 +97,6 @@ void main() {
         final menu = t.widget<ComposerTriggerMenu>(
           find.byType(ComposerTriggerMenu),
         );
-        expect(menu.items.any((i) => i.token == '/prompt:p-1'), isTrue);
         expect(menu.items.any((i) => i.token == '/lint-check'), isTrue);
       });
     },

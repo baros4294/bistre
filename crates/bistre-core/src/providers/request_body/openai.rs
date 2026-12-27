@@ -1,15 +1,29 @@
-//! `OpenAI` Responses API and `OpenAI`-compatible Chat Completions request body builders.
+//! `OpenAI` Responses API and `OpenAI`-compatible Chat Completions typed request body builders.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::Path;
 
 use bistre_protocol::{GenerationParams, NodeRecord, ProviderDialect, ReasoningEffort};
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde_json::Value;
 
-use super::{append_reply_prefill, chain_skip, insert_sampling_params, put, service_tier_wire};
-use crate::media_wire::PickWire;
+use super::{
+    MilliNumber, chain_skip, encode_typed_body, needs_dom_finalization, service_tier_wire,
+    trimmed_reply_prefill,
+};
+use crate::context::parsed_history::WireHistoryPrep;
+use crate::context::wire_history::{
+    OpenAiCompatMessage, OpenAiResponsesItem, append_openai_compat_transient_images,
+    append_openai_responses_transient_images, build_openai_compat_messages,
+    build_openai_responses_input,
+};
+use crate::media_wire::{ChatAudioOutputConfig, PickWire};
+use crate::paid_tools::{PaidToolWire, is_replaced_by_paid_search, paid_tool_wires};
+use crate::privacy_policy::WireBody;
 use crate::providers::StreamRequestOptions;
 use crate::registry::Modality;
+use crate::tool_call_ids::{MAX_TOOL_CALL_ID_LEN, OPENAI_CHAT_MAX_TOOL_CALL_ID_LEN};
 
 pub(super) fn is_official_openai_base(base: &str) -> bool {
     crate::url_parse::Url::parse(base).is_ok_and(|u| {
@@ -28,42 +42,52 @@ pub(crate) fn openai_effort(effort: &ReasoningEffort) -> Option<&str> {
     }
 }
 
-fn apply_openai_responses_controls(
-    obj: &mut serde_json::Map<String, Value>,
-    gen_params: &GenerationParams,
+#[derive(Serialize)]
+#[serde(untagged)]
+enum OpenAiTool<'a> {
+    Paid(PaidToolWire),
+    Borrowed(&'a Value),
+}
+
+#[derive(Serialize)]
+struct PromptCacheExplicit {
+    mode: &'static str,
+}
+
+#[derive(Serialize)]
+struct OpenAiReasoningConfig<'a> {
+    effort: &'a str,
+    summary: &'static str,
+}
+
+#[derive(Serialize)]
+struct OpenAiResponsesBody<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tools: Option<Vec<OpenAiTool<'a>>>,
+    model: &'a str,
+    input: Vec<OpenAiResponsesItem<'a>>,
+    stream: bool,
     store: bool,
-    options: &StreamRequestOptions<'_>,
-) {
-    if store && let Some(prev_id) = options.previous_server_id {
-        put(obj, "previous_response_id", prev_id);
-    }
-    if options.disable_prompt_cache {
-        // Explicit mode with no breakpoints disables automatic cache writes on one-off utility calls.
-        put(obj, "prompt_cache_options", json!({ "mode": "explicit" }));
-    } else if !options.private_requests
-        && let Some(ctx) = options.replay_ctx
-    {
-        put(obj, "prompt_cache_key", ctx.openai_prompt_cache_key());
-    }
-    insert_sampling_params(obj, gen_params, Some("max_output_tokens"), "top_p");
-    if let Some(effort) = openai_effort(&gen_params.reasoning_effort) {
-        put(
-            obj,
-            "reasoning",
-            json!({ "effort": effort, "summary": "auto" }),
-        );
-    }
-    // Request encrypted reasoning blobs whenever reasoning is not explicitly disabled (including
-    // `store: true`) so stateless turns AND Tier-1A -> Tier-1B/1C chain fallbacks stay lossless.
-    if gen_params.reasoning_effort != ReasoningEffort::Off {
-        put(obj, "include", json!(["reasoning.encrypted_content"]));
-    }
-    if let Some(tier_str) = service_tier_wire(options.service_tier, "default") {
-        put(obj, "service_tier", tier_str);
-    }
-    if store && options.background_long_decode {
-        put(obj, "background", true);
-    }
+    #[serde(skip_serializing_if = "Option::is_none")]
+    previous_response_id: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prompt_cache_options: Option<PromptCacheExplicit>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prompt_cache_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    temperature: Option<MilliNumber>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_output_tokens: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    top_p: Option<MilliNumber>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning: Option<OpenAiReasoningConfig<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    include: Option<[&'static str; 1]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    service_tier: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    background: Option<bool>,
 }
 
 #[expect(
@@ -79,25 +103,26 @@ pub(crate) fn openai_responses_body<S: std::hash::BuildHasher>(
     data_dir: Option<&Path>,
     remote_refs: &HashMap<String, String, S>,
     options: &StreamRequestOptions<'_>,
-) -> Value {
+) -> WireBody {
     let base_tools = options.tools_wire.unwrap_or(&[]);
     let has_tools = !base_tools.is_empty() || options.paid_tools.any();
     let keep_wire_tools =
         !options.flatten_tool_history || has_tools || options.previous_server_id.is_some();
-    let mut input = crate::wire_history::build_openai_responses_input_with_opts(
+    let prep = WireHistoryPrep::new(
         history,
+        chain_skip(store, options),
+        options.replay_ctx,
+        MAX_TOOL_CALL_ID_LEN,
+    );
+    let mut input = build_openai_responses_input(
+        &prep,
         data_dir,
         remote_refs,
         options.replay_ctx,
-        chain_skip(store, options),
         options.reads,
         keep_wire_tools,
     );
-    crate::wire_history::append_transient_images(
-        ProviderDialect::OpenAi,
-        &mut input,
-        options.transient_images_b64,
-    );
+    append_openai_responses_transient_images(&mut input, options.transient_images_b64);
     // Newer models append top-level `instructions` after `input`; a `developer` message first
     // in `input` keeps the system prompt inside the cached prefix.
     // A chained request already has it in the stored conversation (prompt-caching guide).
@@ -105,47 +130,115 @@ pub(crate) fn openai_responses_body<S: std::hash::BuildHasher>(
     if !system_prompt.trim().is_empty() && !chained {
         input.insert(
             0,
-            serde_json::json!({ "role": "developer", "content": system_prompt }),
+            OpenAiResponsesItem::Message {
+                role: "developer",
+                content: crate::context::wire_history::OpenAiResponsesContent::Text(Cow::Borrowed(
+                    system_prompt,
+                )),
+            },
         );
     }
-    let mut obj = serde_json::Map::new();
-    // Serialize `tools` FIRST for prompt-cache prefix stability (Spec 02).
-    if has_tools {
-        let tools = crate::paid_tools::with_paid_tools(
-            ProviderDialect::OpenAi,
-            options.paid_tools,
-            base_tools.to_vec(),
-        );
-        if !tools.is_empty() {
-            put(&mut obj, "tools", tools);
+    let tools = has_tools.then(|| {
+        let mut all = Vec::with_capacity(base_tools.len().saturating_add(2));
+        for paid in paid_tool_wires(ProviderDialect::OpenAi, options.paid_tools)
+            .into_iter()
+            .flatten()
+        {
+            all.push(OpenAiTool::Paid(paid));
         }
-    }
-    put(&mut obj, "model", model);
-    put(&mut obj, "input", input);
-    put(&mut obj, "stream", true);
-    put(&mut obj, "store", store);
-    apply_openai_responses_controls(&mut obj, gen_params, store, options);
-    Value::Object(obj)
+        for tool in base_tools {
+            if !is_replaced_by_paid_search(options.paid_tools, tool) {
+                all.push(OpenAiTool::Borrowed(tool));
+            }
+        }
+        all
+    });
+    let tools = tools.filter(|t| !t.is_empty());
+    let effective_store = store && !options.private_requests;
+    let body = OpenAiResponsesBody {
+        tools,
+        model,
+        input,
+        stream: true,
+        store: effective_store,
+        previous_response_id: effective_store
+            .then_some(options.previous_server_id)
+            .flatten(),
+        prompt_cache_options: options
+            .disable_prompt_cache
+            .then_some(PromptCacheExplicit { mode: "explicit" }),
+        prompt_cache_key: (!options.disable_prompt_cache && !options.private_requests)
+            .then(|| {
+                options
+                    .replay_ctx
+                    .map(crate::replay_policy::ReplayContext::openai_prompt_cache_key)
+            })
+            .flatten(),
+        temperature: gen_params.temperature_milli.map(MilliNumber),
+        max_output_tokens: gen_params.max_output_tokens,
+        top_p: gen_params.top_p_milli.map(MilliNumber),
+        reasoning: openai_effort(&gen_params.reasoning_effort).map(|effort| {
+            OpenAiReasoningConfig {
+                effort,
+                summary: "auto",
+            }
+        }),
+        include: (gen_params.reasoning_effort != ReasoningEffort::Off)
+            .then_some(["reasoning.encrypted_content"]),
+        service_tier: service_tier_wire(options.service_tier, "default"),
+        background: (effective_store && options.background_long_decode).then_some(true),
+    };
+    encode_typed_body(&body, needs_dom_finalization(options))
 }
 
-fn apply_openrouter_chat_fields(
-    obj: &mut serde_json::Map<String, Value>,
-    options: &StreamRequestOptions<'_>,
-) {
-    let provider_pref = if !options.private_requests && options.store {
-        json!({ "data_collection": "deny" })
-    } else {
-        json!({ "data_collection": "deny", "zdr": true })
-    };
-    put(obj, "provider", provider_pref);
-    if !options.disable_prompt_cache {
-        put(obj, "cache_control", json!({ "type": "ephemeral" }));
-        if !options.private_requests
-            && let Some(ctx) = options.replay_ctx
-        {
-            put(obj, "session_id", ctx.openai_prompt_cache_key());
-        }
-    }
+#[derive(Serialize)]
+struct StreamOptionsWire {
+    include_usage: bool,
+}
+
+#[derive(Serialize)]
+struct OpenRouterProviderPref {
+    data_collection: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    zdr: Option<bool>,
+}
+
+#[derive(Serialize)]
+struct CacheControlEphemeral {
+    #[serde(rename = "type")]
+    kind: &'static str,
+}
+
+#[derive(Serialize)]
+struct OpenAiCompatChatBody<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tools: Option<&'a [Value]>,
+    model: &'a str,
+    messages: Vec<OpenAiCompatMessage<'a>>,
+    stream: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    store: Option<bool>,
+    stream_options: StreamOptionsWire,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provider: Option<OpenRouterProviderPref>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cache_control: Option<CacheControlEphemeral>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    session_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    modalities: Option<Vec<&'static str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    audio: Option<ChatAudioOutputConfig>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning_effort: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    temperature: Option<MilliNumber>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_tokens: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    top_p: Option<MilliNumber>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    image_config: Option<crate::media_pick::ImageWireFields<'a>>,
 }
 
 /// An `OpenAI`-compatible Chat Completions body; `openrouter` adds the `OpenRouter`-only fields
@@ -158,68 +251,84 @@ pub(crate) fn openai_compat_chat_body(
     data_dir: Option<&Path>,
     options: &StreamRequestOptions<'_>,
     openrouter: bool,
-) -> Value {
+) -> WireBody {
     let has_tools = options.tools_wire.is_some_and(|t| !t.is_empty());
     let keep_wire_tools = !options.flatten_tool_history || has_tools;
-    let mut messages = Vec::new();
-    if !system_prompt.trim().is_empty() {
-        messages.push(json!({ "role": "system", "content": system_prompt }));
-    }
-    messages.extend(crate::wire_history::build_openai_compat_messages_with_opts(
+    let prep = WireHistoryPrep::new(
         history,
+        0,
+        options.replay_ctx,
+        OPENAI_CHAT_MAX_TOOL_CALL_ID_LEN,
+    );
+    let mut messages = Vec::with_capacity(history.len().saturating_add(2));
+    if !system_prompt.trim().is_empty() {
+        messages.push(OpenAiCompatMessage::Simple {
+            role: "system",
+            content: crate::context::wire_history::OpenAiCompatContent::Text(Cow::Borrowed(
+                system_prompt,
+            )),
+        });
+    }
+    messages.extend(build_openai_compat_messages(
+        &prep,
         data_dir,
         options.replay_ctx,
         openrouter,
         options.reads,
         keep_wire_tools,
     ));
-    crate::wire_history::append_transient_images(
-        ProviderDialect::CustomOpenAi,
-        &mut messages,
-        options.transient_images_b64,
-    );
-    append_reply_prefill(&mut messages, options.reply_prefill.as_deref());
-    let mut obj = serde_json::Map::new();
-    if let Some(tools) = options.tools_wire
-        && !tools.is_empty()
-    {
-        put(&mut obj, "tools", tools.to_vec());
+    append_openai_compat_transient_images(&mut messages, options.transient_images_b64);
+    if let Some(prefill) = trimmed_reply_prefill(options.reply_prefill.as_deref()) {
+        messages.push(OpenAiCompatMessage::Simple {
+            role: "assistant",
+            content: crate::context::wire_history::OpenAiCompatContent::Text(Cow::Borrowed(
+                prefill,
+            )),
+        });
     }
-    put(&mut obj, "model", model);
-    put(&mut obj, "messages", messages);
-    put(&mut obj, "stream", true);
-    if options.private_requests {
-        put(&mut obj, "store", false);
-    }
-    put(&mut obj, "stream_options", json!({ "include_usage": true }));
-    if openrouter {
-        apply_openrouter_chat_fields(&mut obj, options);
-    }
-    if let Some(out) = crate::media_wire::chat_output_fields(options.media_out, true, options.voice)
-    {
-        put(&mut obj, "modalities", out.modalities);
-        if let Some(audio) = out.audio
-            && let Ok(val) = serde_json::to_value(audio)
-        {
-            put(&mut obj, "audio", val);
-        }
-    }
-    // OpenRouter rejects requests containing both `reasoning` (e.g. from extra_body_fields) and
-    // `reasoning_effort` with HTTP 400.
+    let chat_out = crate::media_wire::chat_output_fields(options.media_out, true, options.voice);
+    let (modalities, audio) = match chat_out {
+        Some(out) => (Some(out.modalities), out.audio),
+        None => (None, None),
+    };
     let extra_has_reasoning = options
         .extra_body_fields
         .as_ref()
         .is_some_and(|m| m.contains_key("reasoning"));
-    if !extra_has_reasoning && let Some(effort) = openai_effort(&gen_params.reasoning_effort) {
-        put(&mut obj, "reasoning_effort", effort);
-    }
-    insert_sampling_params(&mut obj, gen_params, Some("max_tokens"), "top_p");
-    if openrouter
-        && options.media_out.contains(Modality::Image)
-        && let Some(fields) = options.media_pick.image_wire_fields(PickWire::ChatImage)
-        && let Ok(val) = serde_json::to_value(fields)
-    {
-        put(&mut obj, "image_config", val);
-    }
-    Value::Object(obj)
+    let image_config = (openrouter && options.media_out.contains(Modality::Image))
+        .then(|| options.media_pick.image_wire_fields(PickWire::ChatImage))
+        .flatten();
+    let body = OpenAiCompatChatBody {
+        tools: options.tools_wire.filter(|t| !t.is_empty()),
+        model,
+        messages,
+        stream: true,
+        store: options.private_requests.then_some(false),
+        stream_options: StreamOptionsWire {
+            include_usage: true,
+        },
+        provider: openrouter.then(|| OpenRouterProviderPref {
+            data_collection: "deny",
+            zdr: (options.private_requests || !options.store).then_some(true),
+        }),
+        cache_control: (openrouter && !options.disable_prompt_cache)
+            .then_some(CacheControlEphemeral { kind: "ephemeral" }),
+        session_id: (openrouter && !options.disable_prompt_cache && !options.private_requests)
+            .then(|| {
+                options
+                    .replay_ctx
+                    .map(crate::replay_policy::ReplayContext::openai_prompt_cache_key)
+            })
+            .flatten(),
+        modalities,
+        audio,
+        reasoning_effort: (!extra_has_reasoning)
+            .then(|| openai_effort(&gen_params.reasoning_effort))
+            .flatten(),
+        temperature: gen_params.temperature_milli.map(MilliNumber),
+        max_tokens: gen_params.max_output_tokens,
+        top_p: gen_params.top_p_milli.map(MilliNumber),
+        image_config,
+    };
+    encode_typed_body(&body, needs_dom_finalization(options))
 }

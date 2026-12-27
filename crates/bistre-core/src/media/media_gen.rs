@@ -356,10 +356,7 @@ async fn reserve(
     if crate::net::is_loopback_url(&turn.provider.base_url) {
         return Ok(None);
     }
-    let estimate = estimate.or_else(|| {
-        crate::turn_context::unpriced_allowed(turn.services, turn.thread_id)
-            .then_some(MoneyMicros::ZERO)
-    });
+    let estimate = estimate.or_else(|| turn.services.unpriced_allowed.then_some(MoneyMicros::ZERO));
     let storage = Arc::clone(turn.storage);
     let thread_id = turn.thread_id.to_owned();
     let provider_id = turn.provider.id.clone();

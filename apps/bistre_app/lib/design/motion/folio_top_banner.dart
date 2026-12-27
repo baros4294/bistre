@@ -75,81 +75,72 @@ class FolioTopBanner extends StatelessWidget {
     return DisclosureReveal(
       open: visible,
       reduceMotionOverride: reduceMotionOverride,
-      child: FolioBannerMotion(
-        visible: visible,
-        beginOffset: const Offset(0, -0.22),
-        reduceMotionOverride: reduceMotionOverride,
-        child: Semantics(
-          liveRegion: true,
-          child:
-              BistreSpacing.steb(
-                isCompact ? 10 : 16,
-                2,
-                isCompact ? 10 : 16,
-                2 + bottomGap,
-              ).pad(
-                Center(
-                  heightFactor: 1.0,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 500),
-                    child: bistrePanel(
-                      stripFill,
-                      radius: BistreRadius.full,
-                      border: stripBorder,
-                      boxShadow: folioCardShadows(theme),
-                      child: ClipRRect(
-                        borderRadius: BistreRadius.full,
-                        child: bistreColumn([
-                          BistreSpacing.steb(8, 2, 6, 2).pad(
-                            bistreRow([
-                              bistrePanel(
-                                accent.withValues(
-                                  alpha: theme.isDark ? 0.22 : 0.12,
-                                ),
-                                radius: BistreRadius.full,
-                                padding: const EdgeInsetsDirectional.all(4),
-                                child: BistreIcon(
-                                  icon,
-                                  size: 11,
-                                  color: accent,
-                                ),
+      child: Semantics(
+        liveRegion: true,
+        child:
+            BistreSpacing.steb(
+              isCompact ? 10 : 16,
+              2,
+              isCompact ? 10 : 16,
+              2 + bottomGap,
+            ).pad(
+              Center(
+                heightFactor: 1.0,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 500),
+                  child: bistrePanel(
+                    stripFill,
+                    radius: BistreRadius.full,
+                    border: stripBorder,
+                    boxShadow: folioCardShadows(theme),
+                    child: ClipRRect(
+                      borderRadius: BistreRadius.full,
+                      child: bistreColumn([
+                        BistreSpacing.steb(8, 2, 6, 2).pad(
+                          bistreRow([
+                            bistrePanel(
+                              accent.withValues(
+                                alpha: theme.isDark ? 0.22 : 0.12,
                               ),
-                              const SizedBox(width: 8),
-                              (hasAction
-                                      ? LabelControlLayout(
-                                          gap: isCompact ? 6 : 10,
-                                          stackGap: 4,
-                                          minLabelWidth: isCompact ? 64 : 80,
-                                          scaleMinLabelWidth: false,
-                                          label: msg,
-                                          control: _buildAction(),
-                                        )
-                                      : msg)
-                                  .exp,
-                              if (onDismiss != null) ...[
-                                const SizedBox(width: 4),
-                                bistreCloseButton(
-                                  dismissLabel ?? message,
-                                  onDismiss,
-                                  size: 11,
-                                  dimension: 24,
-                                ),
-                              ],
-                            ], max: true),
-                          ),
-                          if (progress != null)
-                            FolioProgressBar(
-                              progress: progress,
-                              color: accent,
-                              reduceMotionOverride: reduceMotionOverride,
+                              radius: BistreRadius.full,
+                              padding: const EdgeInsetsDirectional.all(4),
+                              child: BistreIcon(icon, size: 11, color: accent),
                             ),
-                        ]),
-                      ),
+                            const SizedBox(width: 8),
+                            (hasAction
+                                    ? LabelControlLayout(
+                                        gap: isCompact ? 6 : 10,
+                                        stackGap: 4,
+                                        minLabelWidth: isCompact ? 64 : 80,
+                                        scaleMinLabelWidth: false,
+                                        label: msg,
+                                        control: _buildAction(),
+                                      )
+                                    : msg)
+                                .exp,
+                            if (onDismiss != null) ...[
+                              const SizedBox(width: 4),
+                              bistreCloseButton(
+                                dismissLabel ?? message,
+                                onDismiss,
+                                size: 11,
+                                dimension: 24,
+                              ),
+                            ],
+                          ], max: true),
+                        ),
+                        if (progress != null)
+                          FolioProgressBar(
+                            progress: progress,
+                            color: accent,
+                            reduceMotionOverride: reduceMotionOverride,
+                          ),
+                      ]),
                     ),
                   ),
                 ),
               ),
-        ),
+            ),
       ),
     );
   }

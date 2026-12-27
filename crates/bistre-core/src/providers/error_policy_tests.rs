@@ -270,14 +270,14 @@ fn try_apply_wire_heal_injects_extracted_text_for_rejected_input_file() {
         headers: HeaderMap::new(),
         auth: crate::providers::AuthMode::Native,
         allow_insecure_http: false,
-        body: Some(json!({
+        body: Some(crate::privacy_policy::WireBody::JsonValue(json!({
             "input": [{
                 "role": "user",
                 "content": [
                     {"type": "input_file", "filename": "report.pdf", "file_data": "data:application/pdf;base64,AA=="}
                 ]
             }]
-        })),
+        }))),
     };
     let mut extracted = HashMap::new();
     extracted.insert("report.pdf".to_owned(), "Extracted PDF body".to_owned());
@@ -293,10 +293,9 @@ fn try_apply_wire_heal_injects_extracted_text_for_rejected_input_file() {
         &mut notices,
     ));
     assert_eq!(heals, vec!["heal_fallback_input_file".to_owned()]);
-    let text = wire
-        .body
-        .as_ref()
-        .and_then(|b| b.pointer("/input/0/content/0/text"))
+    let body = wire.body_value();
+    let text = body
+        .pointer("/input/0/content/0/text")
         .and_then(Value::as_str);
     assert_eq!(text, Some("Extracted PDF body"));
 }
@@ -574,7 +573,9 @@ fn files_api_header_heal_and_toggle_max_tokens_direction_never_poison_cache() {
         method: http::Method::POST,
         url: "https://api.anthropic.com/v1/messages".to_owned(),
         headers,
-        body: Some(json!({"model": "test-chat-model", "context_management": {"edits": []}})),
+        body: Some(crate::privacy_policy::WireBody::JsonValue(
+            json!({"model": "test-chat-model", "context_management": {"edits": []}}),
+        )),
         auth: crate::providers::AuthMode::Native,
         allow_insecure_http: false,
     };
@@ -586,12 +587,7 @@ fn files_api_header_heal_and_toggle_max_tokens_direction_never_poison_cache() {
     ));
     assert_eq!(heals, ["heal_strip_files_api_beta"]);
     assert!(CachedCapability::from_heal_code("heal_strip_files_api_beta").is_none());
-    assert!(
-        wire.body
-            .as_ref()
-            .and_then(|b| b.get("context_management"))
-            .is_some()
-    );
+    assert!(wire.body_value().get("context_management").is_some());
 
     // Toggle max_completion_tokens -> max_tokens must not cache UseMaxCompletionTokens.
     let empty: HashMap<String, String> = HashMap::new();
@@ -603,7 +599,9 @@ fn files_api_header_heal_and_toggle_max_tokens_direction_never_poison_cache() {
         method: http::Method::POST,
         url: "https://example.invalid/v1/chat/completions".to_owned(),
         headers: HeaderMap::new(),
-        body: Some(json!({"model": "test-chat-model", "max_completion_tokens": 512})),
+        body: Some(crate::privacy_policy::WireBody::JsonValue(
+            json!({"model": "test-chat-model", "max_completion_tokens": 512}),
+        )),
         auth: crate::providers::AuthMode::Native,
         allow_insecure_http: false,
     };

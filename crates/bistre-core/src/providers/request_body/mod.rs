@@ -9,8 +9,10 @@ use std::path::Path;
 
 use bistre_protocol::{GenerationParams, NodeRecord, ProviderDialect};
 use http::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue};
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde_json::Value;
 
+use crate::privacy_policy::WireBody;
 use crate::providers::{StreamRequestOptions, WireRequest};
 
 pub(crate) use anthropic::anthropic_messages_body;
@@ -27,8 +29,15 @@ pub(crate) const VERIFIED_ANTHROPIC_API_VERSION: &str = "2023-06-01";
 /// Upper bound for verified provider protocol date headers (`YYYY-MM-DD`).
 const MAX_VERIFIED_PROTOCOL_DATE: &str = "2026-03-01";
 
-pub(super) fn put(obj: &mut serde_json::Map<String, Value>, k: &str, v: impl Into<Value>) {
-    obj.insert(k.to_owned(), v.into());
+/// Fixed-point milli-unit number (`700` -> `0.7`) that serializes directly to a JSON number
+/// without intermediate string formatting or `serde_json::Value` parsing.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct MilliNumber(pub(super) u32);
+
+impl Serialize for MilliNumber {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_f64(f64::from(self.0) / 1000.0)
+    }
 }
 
 pub(crate) fn milli_to_json_number(milli: u32) -> Value {
@@ -36,6 +45,24 @@ pub(crate) fn milli_to_json_number(milli: u32) -> Value {
     let frac = milli % 1000;
     let text = format!("{whole}.{frac:03}");
     serde_json::from_str::<Value>(&text).unwrap_or_else(|_| Value::from(whole))
+}
+
+pub(super) fn needs_dom_finalization(options: &StreamRequestOptions<'_>) -> bool {
+    options.extra_body_fields.is_some() || !options.cached_caps.is_empty()
+}
+
+pub(super) fn encode_typed_body<T: Serialize>(body: &T, needs_dom: bool) -> WireBody {
+    if needs_dom {
+        match serde_json::to_value(body) {
+            Ok(val) => WireBody::JsonValue(val),
+            Err(_) => WireBody::JsonValue(Value::Null),
+        }
+    } else {
+        match serde_json::to_vec(body) {
+            Ok(bytes) => WireBody::JsonBytes(bytes),
+            Err(_) => WireBody::JsonValue(Value::Null),
+        }
+    }
 }
 
 /// Validates a `YYYY-MM-DD` protocol date header, rejecting malformed or unverified future dates.
@@ -142,15 +169,19 @@ pub(crate) fn stream_headers(
     headers
 }
 
-/// Wraps a JSON body as a credential-free streaming POST. Bodies serialize with `tools` first
-/// (when active) for deterministic prompt-cache prefix stability (Spec 02).
+/// Wraps a serialized body as a credential-free streaming POST. Bodies serialize with `tools`
+/// first (when active) for deterministic prompt-cache prefix stability (Spec 02).
 pub(crate) fn wire(
     dialect: ProviderDialect,
     url: String,
-    mut body: Value,
+    mut body: WireBody,
     options: &StreamRequestOptions<'_>,
 ) -> WireRequest {
-    crate::privacy_policy::finalize_wire_body(&mut body, dialect, &url, options);
+    if needs_dom_finalization(options)
+        && let Some(val) = body.as_value_mut()
+    {
+        crate::privacy_policy::finalize_wire_body(val, dialect, &url, options);
+    }
     let headers = stream_headers(dialect, &url, options);
     WireRequest {
         dialect,
@@ -285,7 +316,12 @@ pub(crate) fn build_stream_request_full<S: std::hash::BuildHasher>(
             );
             wire(dialect, endpoint, body, options)
         }
-        ProviderDialect::Unknown => wire(dialect, String::new(), Value::Null, options),
+        ProviderDialect::Unknown => wire(
+            dialect,
+            String::new(),
+            WireBody::JsonValue(Value::Null),
+            options,
+        ),
     }
 }
 
@@ -397,23 +433,6 @@ pub(crate) fn build_stream_fallback_request(
     })
 }
 
-pub(super) fn insert_sampling_params(
-    map: &mut serde_json::Map<String, Value>,
-    gen_params: &GenerationParams,
-    max_tokens_key: Option<&str>,
-    top_p_key: &str,
-) {
-    if let Some(t) = gen_params.temperature_milli {
-        map.insert("temperature".to_owned(), milli_to_json_number(t));
-    }
-    if let (Some(key), Some(max_tok)) = (max_tokens_key, gen_params.max_output_tokens) {
-        map.insert(key.to_owned(), Value::from(max_tok));
-    }
-    if let Some(p) = gen_params.top_p_milli {
-        map.insert(top_p_key.to_owned(), milli_to_json_number(p));
-    }
-}
-
 pub(super) fn service_tier_wire(
     tier: bistre_protocol::ServiceTier,
     standard: &'static str,
@@ -428,12 +447,10 @@ pub(super) fn service_tier_wire(
     }
 }
 
-pub(super) fn append_reply_prefill(messages: &mut Vec<Value>, reply_prefill: Option<&str>) {
-    if let Some(prefill) = reply_prefill.map(str::trim_end)
-        && !prefill.trim().is_empty()
-    {
-        messages.push(json!({ "role": "assistant", "content": prefill }));
-    }
+pub(super) fn trimmed_reply_prefill(reply_prefill: Option<&str>) -> Option<&str> {
+    reply_prefill
+        .map(str::trim_end)
+        .filter(|p| !p.trim().is_empty())
 }
 
 /// How many history nodes a chained request leaves out (the server holds them).
@@ -445,18 +462,23 @@ pub(crate) const fn chain_skip(store: bool, options: &StreamRequestOptions<'_>) 
     }
 }
 
-/// The provider's own tools that cost nothing beyond tokens, for the dialects that have
-/// them: Gemini Interactions reads links and runs Python; Anthropic Messages fetches links
-/// and runs code. A provider or model that rejects them gets them stripped by the HTTP 400
-/// heal (`Http400Heal::StripBuiltinTools`), and Bistre's own `web_fetch` and `web_search`
-/// cover every other provider.
+/// Test-only helper exposing provider-owned free tools for dialect parity assertions.
+#[cfg(test)]
 pub(super) fn provider_tools(dialect: ProviderDialect) -> Vec<Value> {
     match dialect {
         ProviderDialect::GoogleGemini => vec![
-            json!({ "type": "url_context" }),
-            json!({ "type": "code_execution" }),
+            serde_json::json!({ "type": "url_context" }),
+            serde_json::json!({ "type": "code_execution" }),
         ],
-        ProviderDialect::Anthropic => anthropic::anthropic_provider_tools(),
+        ProviderDialect::Anthropic => vec![
+            serde_json::json!({
+                "type": ANTHROPIC_WEB_FETCH,
+                "name": "web_fetch",
+                "max_uses": MAX_PROVIDER_FETCHES,
+                "max_content_tokens": 20_000_u32,
+            }),
+            serde_json::json!({ "type": ANTHROPIC_CODE_EXECUTION, "name": "code_execution" }),
+        ],
         _ => Vec::new(),
     }
 }

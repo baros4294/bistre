@@ -144,6 +144,62 @@ async fn an_unpriced_request_is_blocked_under_a_cap_until_allowed_once() -> Test
     Ok(())
 }
 
+/// Reacting immediately to `EngineEvent::RunFinished` with `allow_unpriced_once` followed by
+/// `regenerate_reply` must never lose the grant to the finishing worker's teardown.
+#[tokio::test]
+async fn allow_unpriced_once_on_run_finished_has_no_teardown_race() -> TestResult {
+    const ITERATIONS: usize = 20;
+    let responses = (0..ITERATIONS)
+        .map(|_| chat_completion_without_usage("ok"))
+        .collect();
+    let server = MockServer::start(responses).await?;
+    let chat = paid_chat(&server, "unpriced-model").await?;
+    set_daily_ceiling(&chat.engine, 5_000_000).await?;
+    let mut rx = chat.engine.subscribe_events();
+
+    let user = chat
+        .engine
+        .send_and_stream_reply(chat.thread_id.clone(), None, "hello".to_owned())
+        .await?;
+    let blocked = run_diagnostics(&mut rx, &chat.thread_id).await?;
+    assert!(
+        blocked
+            .iter()
+            .any(|(k, _)| *k == DiagnosticKey::WalletPriceUnknown),
+        "{blocked:?}"
+    );
+
+    for iter in 0..ITERATIONS {
+        chat.engine
+            .allow_unpriced_once(chat.thread_id.clone())
+            .await?;
+        chat.engine
+            .regenerate_reply(chat.thread_id.clone(), user.id.clone())
+            .await?;
+        let allowed = run_diagnostics(&mut rx, &chat.thread_id).await?;
+        assert!(
+            !allowed
+                .iter()
+                .any(|(k, _)| *k == DiagnosticKey::WalletPriceUnknown),
+            "iter {iter}: {allowed:?}"
+        );
+
+        chat.engine
+            .regenerate_reply(chat.thread_id.clone(), user.id.clone())
+            .await?;
+        let reblocked = run_diagnostics(&mut rx, &chat.thread_id).await?;
+        assert!(
+            reblocked
+                .iter()
+                .any(|(k, _)| *k == DiagnosticKey::WalletPriceUnknown),
+            "iter {iter}: {reblocked:?}"
+        );
+    }
+
+    assert_eq!(server.finish().await.len(), ITERATIONS);
+    Ok(())
+}
+
 /// A malformed per-chat cap denies the request instead of meaning "no cap".
 #[tokio::test]
 async fn a_malformed_chat_cap_denies_the_request() -> TestResult {

@@ -129,12 +129,6 @@ const int kFeedPage = ThreadStore.kFeedPage;
 /// The `kv_meta` key prefix of an assistant's opening message (core `GREETING_KEY_PREFIX`).
 const String kGreetingKvPrefix = 'assistant_greeting:';
 
-/// Most system-prompt presets kept.
-const int kMaxPromptPresets = 50;
-
-/// Longest preset name, in characters (taken from the prompt's first line).
-const int kPromptPresetNameChars = 40;
-
 /// The `kv_meta` key core reads the history limit from (core `history_limit::KEY`).
 const String kHistoryLimitKvKey = 'settings.history_message_limit';
 
@@ -182,18 +176,6 @@ const int kMaxToolActivitiesPerThread = 200;
 /// Most completed non-active chats whose tool timelines stay cached in memory.
 const int kMaxRetainedToolActivityThreads = 4;
 
-/// A saved system prompt, named by its first line.
-class PromptPreset {
-  const PromptPreset({required this.name, required this.text, this.id = ''});
-
-  final String id, name, text;
-
-  Map<String, Object?> toJson() => <String, Object?>{
-    'name': name,
-    'text': text,
-  };
-}
-
 /// The open chat's left-out messages and goal, and the side question shown beside it.
 class FolioChatActionState {
   static const int maxUiLogEntries = 128;
@@ -215,15 +197,12 @@ class FolioChatActionState {
   var androidAccessibilityStatus = const AndroidAccessibilityStatus();
 }
 
-/// The open chat's files, Bistre's own skills, the saved prompts, and a pending erase.
+/// The open chat's files, Bistre's own skills, and a pending erase.
 class FolioLibraryState {
   final chatFilesSlot = AsyncLoadSlot(), checkpointsSlot = AsyncLoadSlot();
   List<EngineChatFile> chatFiles = const <EngineChatFile>[];
   List<EngineSkillIndex> appSkills = const <EngineSkillIndex>[];
-  List<EnginePromptTemplate> promptTemplates = const <EnginePromptTemplate>[];
-  List<PromptPreset> presets = const <PromptPreset>[];
-  String? presetsSourceJson;
-  bool loaded = false, promptsLoaded = false, wipePending = false;
+  bool loaded = false, wipePending = false;
   bool installingSkill = false;
 }
 

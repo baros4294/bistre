@@ -94,7 +94,6 @@ pub enum SettingId {
     CustomShortcutsJson,
     UserAvatarPath,
     DisabledThinkingLevels,
-    PromptPresetsJson,
     ShowUserAvatar,
     CodeSyntaxThemeLight,
     CodeSyntaxThemeDark,

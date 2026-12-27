@@ -164,18 +164,6 @@ fn validate_json_object_or_empty(raw: &str, detail: &'static str) -> BistreResul
     Ok(trimmed.to_owned())
 }
 
-fn validate_json_array_or_empty(raw: &str, detail: &'static str) -> BistreResult<String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return Ok(String::new());
-    }
-    let parsed: Value = serde_json::from_str(trimmed).map_err(|_| invalid(detail))?;
-    if !parsed.is_array() {
-        return Err(invalid(detail));
-    }
-    Ok(trimmed.to_owned())
-}
-
 /// Applies non-projected `AppSettings` mutations (fonts, sidebar, active model, JSON fields).
 pub(super) fn apply_extra_app_mutation(
     s: &mut AppSettings,
@@ -218,12 +206,6 @@ pub(super) fn apply_extra_app_mutation(
             .clone_into(&mut s.user_avatar_path),
         SettingId::DisabledThinkingLevels => {
             s.disabled_thinking_levels = parse_disabled_thinking_levels(expect_text(&m.value)?)?;
-        }
-        SettingId::PromptPresetsJson => {
-            s.prompt_presets_json = validate_json_array_or_empty(
-                expect_text(&m.value)?,
-                "setting_invalid_prompt_presets",
-            )?;
         }
         _ => return Ok(false),
     }

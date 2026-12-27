@@ -3,8 +3,6 @@ import 'dart:convert';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
-import 'package:bistre_app/features/chat/composer/prompt_dialogs.dart';
-import 'package:bistre_app/features/chat/composer/prompt_tag_picker.dart';
 import 'package:bistre_app/features/chat/timeline/activity_timeline_rows.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
@@ -150,76 +148,7 @@ void registerWave11ModalsApprovalsCraftCases() {
   );
 
   testWidgets(
-    'PromptTagPicker supports fuzzy search, inline create, keyboard nav, and 60 tags at 360dp RTL 200%',
-    (tester) async {
-      final manyTags = List<String>.generate(60, (i) => 'tag-$i');
-      var selected = <String>['tag-0', 'tag-1'];
-      late StateSetter rebuild;
-
-      await pumpThemed(
-        tester,
-        StatefulBuilder(
-          builder: (_, setState) {
-            rebuild = setState;
-            return Align(
-              alignment: Alignment.topCenter,
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: PromptTagPicker(
-                  selectedTags: selected,
-                  availableTags: manyTags,
-                  placeholder: 'Select or add tags...',
-                  semanticsLabel: 'Tags',
-                  onChanged: (next) => rebuild(() => selected = next),
-                ),
-              ),
-            );
-          },
-        ),
-        size: const Size(360, 640),
-        locale: 'ar',
-        textScale: 2.0,
-      );
-      expect(tester.takeException(), isNull);
-
-      await tester.tap(find.byKey(const Key('prompt_editor_tags_trigger')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('prompt_editor_tags_menu')), findsOneWidget);
-
-      await tester.enterText(
-        find.descendant(
-          of: find.byKey(const Key('prompt_editor_tags_search')),
-          matching: find.byType(EditableText),
-        ),
-        'tag-42',
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('tag-42').last);
-      await tester.pumpAndSettle();
-      expect(selected, contains('tag-42'));
-
-      await tester.enterText(
-        find.descendant(
-          of: find.byKey(const Key('prompt_editor_tags_search')),
-          matching: find.byType(EditableText),
-        ),
-        'release-notes',
-      );
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('prompt_tag_create_option')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('prompt_tag_create_option')));
-      await tester.pumpAndSettle();
-      expect(selected, contains('release-notes'));
-
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('prompt_editor_tags_menu')), findsNothing);
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
-    'AssistantEditorDialog and PromptEditorDialog adapt across light/dark/sepia, RTL, 200%, and narrow resize',
+    'AssistantEditorDialog adapts across light/dark/sepia, RTL, 200%, and narrow resize',
     (tester) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
@@ -245,23 +174,6 @@ void registerWave11ModalsApprovalsCraftCases() {
           find.byKey(const Key('assistant_editor_dialog')),
           findsOneWidget,
         );
-        expect(tester.takeException(), isNull);
-
-        await pumpFresh(
-          tester,
-          PromptEditorDialog(
-            availableTags: const ['coding', 'review', 'writing'],
-            onSave: (_) async => true,
-            onCancel: () {},
-          ),
-          theme: theme,
-          locale: 'ar',
-          textScale: 2.0,
-          size: const Size(360, 740),
-          settle: true,
-        );
-        expect(find.byKey(const Key('prompt_editor_dialog')), findsOneWidget);
-        expect(find.byKey(const Key('prompt_editor_var_hint')), findsNothing);
         expect(tester.takeException(), isNull);
       }
     },

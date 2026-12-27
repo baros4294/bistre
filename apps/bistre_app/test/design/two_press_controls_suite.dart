@@ -5,7 +5,6 @@ import 'package:bistre_app/design/controls/bistre_two_press_confirm.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
-import 'package:bistre_app/features/chat/composer/composer_prompts_control.dart';
 import 'package:bistre_app/features/settings/agent/mcp_env_editor.dart';
 import 'package:bistre_app/features/settings/agent/mcp_token_row.dart';
 import 'package:bistre_app/features/settings/agent/shell_prefix_allowlist_card.dart';
@@ -119,73 +118,6 @@ void main() {
       await pumpFrames(t, 4);
       expect(discarded, 1);
       expect(closed, 1);
-    },
-  );
-
-  testWidgets(
-    'ComposerPromptsControl guards template deletion with two-press confirmation',
-    (t) async {
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      gw.promptTemplates.add(
-        const EnginePromptTemplate(
-          id: 'p-1',
-          title: 'Code review checklist',
-          body: 'Review this diff carefully for regressions.',
-          tags: <String>['review'],
-        ),
-      );
-      final c = await _bootCtrl(gw);
-      addTearDown(c.dispose);
-
-      final l10n = await pumpThemed(
-        t,
-        Overlay(
-          initialEntries: [
-            OverlayEntry(
-              builder: (_) => Align(
-                alignment: Alignment.bottomLeft,
-                child: ComposerPromptsControl(
-                  controller: c,
-                  currentDraftText: () => '',
-                  onSelectPrompt: (_) {},
-                  onOpenEditor: ({editing, initialBody = ''}) {},
-                ),
-              ),
-            ),
-          ],
-        ),
-        size: const Size(480, 640),
-      );
-      await t.tap(find.byKey(const Key('composer_prompts_button')));
-      await pumpFrames(t, 6);
-
-      final delKey = find.byKey(const ValueKey<String>('prompt_delete_p-1'));
-      final confirmText = l10n.t(L10nKey.composerPromptsDeleteConfirm);
-      await t.tap(delKey);
-      await t.pump();
-      expect(gw.callsTo('deletePromptTemplate'), isEmpty);
-      expect(find.text(confirmText), findsOneWidget);
-      final live = t.widget<BistreLiveStatus>(
-        find.descendant(of: delKey, matching: find.byType(BistreLiveStatus)),
-      );
-      expect(live.announcement, confirmText);
-      expect(t.takeException(), isNull);
-
-      await _sendEscape(t);
-      expect(find.text(confirmText), findsNothing);
-      expect(gw.callsTo('deletePromptTemplate'), isEmpty);
-
-      await t.tap(delKey);
-      await t.pump();
-      await t.pump(_armExpiry);
-      expect(find.text(confirmText), findsNothing);
-      expect(gw.callsTo('deletePromptTemplate'), isEmpty);
-
-      await t.tap(delKey);
-      await t.pump();
-      await t.tap(find.text(confirmText));
-      await pumpFrames(t, 6);
-      expect(gw.callsTo('deletePromptTemplate').length, 1);
     },
   );
 

@@ -9,22 +9,39 @@
 
 mod anthropic;
 mod openai;
+mod openai_compat;
 
-use std::collections::{HashMap, HashSet};
+use std::borrow::Cow;
+use std::collections::HashSet;
 use std::path::Path;
 
 use bistre_protocol::{NodeRecord, NodeRole, StoredAttachment};
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde_json::value::RawValue;
 
 use crate::attachments::read_attachment_as_text_block;
 use crate::replay_policy::{ParsedTurnWireMeta, StoredToolCall};
 
-pub(crate) use crate::computer_use::{append_transient_images, append_transient_images_gemini_gc};
-pub(crate) use anthropic::build_anthropic_messages_with_opts;
+pub(crate) use anthropic::{
+    AnthropicContent, AnthropicMessage, append_anthropic_transient_images, build_anthropic_messages,
+};
 pub(crate) use openai::{
-    build_openai_compat_messages_with_opts, build_openai_responses_input_with_opts,
+    OpenAiResponsesContent, OpenAiResponsesItem, append_openai_responses_transient_images,
+    build_openai_responses_input,
+};
+pub(crate) use openai_compat::{
+    OpenAiCompatContent, OpenAiCompatMessage, append_openai_compat_transient_images,
+    build_openai_compat_messages,
 };
 
+#[cfg(test)]
+pub(crate) use crate::computer_use::{append_transient_images, append_transient_images_gemini_gc};
+#[cfg(test)]
+pub(crate) use anthropic::build_anthropic_messages_with_opts;
+#[cfg(test)]
+pub(crate) use openai::build_openai_responses_input_with_opts;
+#[cfg(test)]
+pub(crate) use openai_compat::build_openai_compat_messages_with_opts;
 #[cfg(test)]
 pub(crate) use wire_history_tests::{
     build_anthropic_messages_with_ctx, build_gemini_generate_contents_with_ctx,
@@ -32,13 +49,26 @@ pub(crate) use wire_history_tests::{
 };
 
 /// A stored call's arguments as the JSON object Anthropic `input` and Gemini `args` require.
-/// Arguments that are not a JSON object go back as `{"INVALID_JSON": raw}` (Anthropic's
+/// Valid JSON objects pass through verbatim via [`RawValue`] with zero DOM allocation;
+/// arguments that are not a JSON object go back as `{"INVALID_JSON": raw}` (Anthropic's
 /// documented recovery), so the model sees what it sent next to the error result instead of a
 /// call it never made with no arguments.
-pub(crate) fn replay_tool_input(arguments_json: &str) -> Value {
-    match serde_json::from_str::<Value>(arguments_json) {
-        Ok(v @ Value::Object(_)) => v,
-        Ok(_) | Err(_) => json!({ "INVALID_JSON": arguments_json }),
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub(crate) enum ToolInputWire<'a> {
+    Raw(&'a RawValue),
+    Invalid {
+        #[serde(rename = "INVALID_JSON")]
+        invalid_json: &'a str,
+    },
+}
+
+pub(crate) fn replay_tool_input(arguments_json: &str) -> ToolInputWire<'_> {
+    match serde_json::from_str::<&RawValue>(arguments_json) {
+        Ok(raw) if raw.get().starts_with('{') => ToolInputWire::Raw(raw),
+        Ok(_) | Err(_) => ToolInputWire::Invalid {
+            invalid_json: arguments_json,
+        },
     }
 }
 
@@ -137,7 +167,7 @@ pub(crate) fn format_plain_tool_result(name: &str, content: &str, is_error: bool
     format!("[Tool result ({name}{status})]\n{preview}")
 }
 
-pub(crate) fn prepend_omitted_notes(notes: &[String], text: String) -> String {
+pub(crate) fn prepend_omitted_notes<'a>(notes: &[String], text: Cow<'a, str>) -> Cow<'a, str> {
     if notes.is_empty() {
         return text;
     }
@@ -146,35 +176,38 @@ pub(crate) fn prepend_omitted_notes(notes: &[String], text: String) -> String {
         joined.push('\n');
         joined.push_str(&text);
     }
-    joined
+    Cow::Owned(joined)
 }
 
-pub(crate) fn user_text_with_summary_prefix(
-    node: &NodeRecord,
+pub(crate) fn user_text_with_summary_prefix<'a>(
+    node: &'a NodeRecord,
     meta: &ParsedTurnWireMeta,
-) -> String {
+) -> Cow<'a, str> {
     if meta.context_attachments.is_empty() {
-        return node.content.clone();
+        return Cow::Borrowed(&node.content);
     }
     let formatted = bistre_protocol::format_context_attachment_blocks(&meta.context_attachments);
     if formatted.is_empty() {
-        return node.content.clone();
+        return Cow::Borrowed(&node.content);
     }
     if node.content.is_empty() {
-        formatted
+        Cow::Owned(formatted)
     } else {
-        format!("{formatted}\n\n{}", node.content)
+        Cow::Owned(format!("{formatted}\n\n{}", node.content))
     }
 }
 
-pub(crate) fn prepare_user_turn_attachments(
-    node: &NodeRecord,
+pub(crate) fn prepare_user_turn_attachments<'a>(
+    node: &'a NodeRecord,
     meta: &ParsedTurnWireMeta,
     retained_images: &HashSet<String>,
     reads: Option<crate::registry::ModalitySet>,
     data_dir: Option<&Path>,
     skip_paths: Option<&HashSet<String>>,
-) -> (String, Vec<StoredAttachment>) {
+) -> (Cow<'a, str>, Vec<StoredAttachment>) {
+    if meta.attachments.is_empty() {
+        return (user_text_with_summary_prefix(node, meta), Vec::new());
+    }
     let raw_atts: Vec<StoredAttachment> = match skip_paths {
         Some(skip) => meta
             .attachments
@@ -191,60 +224,33 @@ pub(crate) fn prepare_user_turn_attachments(
     (text, atts)
 }
 
-pub(crate) fn prepare_tool_result_media(
-    node: &NodeRecord,
+pub(crate) fn prepare_tool_result_media<'a>(
+    node: &'a NodeRecord,
     media_attachments: &[StoredAttachment],
     retained_images: &HashSet<String>,
     reads: Option<crate::registry::ModalitySet>,
     data_dir: Option<&Path>,
-) -> (String, Vec<StoredAttachment>) {
+) -> (Cow<'a, str>, Vec<StoredAttachment>) {
     if media_attachments.is_empty() {
-        return (node.content.clone(), Vec::new());
+        return (Cow::Borrowed(&node.content), Vec::new());
     }
     let (atts, mut omitted) =
         retain_turn_attachments(&node.id, retained_images, media_attachments.to_vec());
     let (atts, mod_notes) = filter_attachments_for_reads(atts, reads, data_dir);
     omitted.extend(mod_notes);
-    let text = prepend_omitted_notes(&omitted, node.content.clone());
+    let text = prepend_omitted_notes(&omitted, Cow::Borrowed(&node.content));
     (text, atts)
 }
 
-pub(super) fn user_message_with_parts(
-    turn: (&NodeRecord, &ParsedTurnWireMeta),
-    retained_images: &HashSet<String>,
-    reads: Option<crate::registry::ModalitySet>,
-    data_dir: Option<&Path>,
-    text_part_type: &str,
-    encode: impl FnOnce(&Path, &[StoredAttachment]) -> Vec<Value>,
-) -> Value {
-    let (node, meta) = turn;
-    let (text, atts) =
-        prepare_user_turn_attachments(node, meta, retained_images, reads, data_dir, None);
-    let Some(dir) = data_dir.filter(|_| !atts.is_empty()) else {
-        return json!({ "role": "user", "content": text });
-    };
-    let mut parts = encode(dir, &atts);
-    if !text.is_empty() {
-        parts.push(json!({ "type": text_part_type, "text": text }));
-    }
-    json!({ "role": "user", "content": parts })
-}
-
-pub(super) type AttEncoder = fn(&Path, &HashMap<String, String>, &[StoredAttachment]) -> Vec<Value>;
-
-pub(super) fn encode_tool_media_output(
-    data_dir: Option<&Path>,
-    text: &str,
-    text_type: &str,
-    media: &[StoredAttachment],
-    encode: AttEncoder,
-) -> Value {
-    let Some(dir) = data_dir.filter(|_| !media.is_empty()) else {
-        return Value::String(text.to_owned());
-    };
-    let mut parts = vec![json!({ "type": text_type, "text": text })];
-    parts.extend(encode(dir, &HashMap::new(), media));
-    Value::Array(parts)
+#[cfg(test)]
+pub(crate) fn serialize_items_to_values<T: Serialize>(items: &[T]) -> Vec<serde_json::Value> {
+    items
+        .iter()
+        .filter_map(|item| match serde_json::to_value(item) {
+            Ok(val) => Some(val),
+            Err(_) => None,
+        })
+        .collect()
 }
 
 #[cfg(test)]
