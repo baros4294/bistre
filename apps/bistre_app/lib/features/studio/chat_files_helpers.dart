@@ -12,40 +12,51 @@ import '../chat/feed/folio_message_feed.dart'
     show attachmentIconFor, middleEllipsis;
 import '../chat/timeline/tool_timeline_view.dart' show ToolActivityEntry;
 
-/// One sent or made file: its type, name, size and kind, Open, and Show in chat.
+/// Editorial hairline row for a sent or generated chat file: icon, name, meta, Open, and Show in chat.
 Widget buildChatFileRow(
   BistreThemeData theme,
   BistreLocalizationController l10n,
   EngineChatFile file, {
   required VoidCallback onOpen,
   required VoidCallback onShowInChat,
-}) => FolioSurface(
-  tone: FolioTone.elevated,
-  borderRadius: BistreRadius.r8,
-  padding: BistreSpacing.steb(10, 6, 4, 6),
-  child: bistreRow(
+}) => BistreSpacing.steb(2, 9, 0, 9).pad(
+  bistreRow(
     [
       attachmentIconFor(file.mimeType, file.name).glyph(14, theme.accentBrass),
-      bistreColumn([
-        InkText.label(middleEllipsis(file.name, max: 40), singleLine: true),
-        InkText.caption(
-          l10n.joinMeta(<String>[
-            l10n.t(
-              file.fromUser ? L10nKey.studioFilesSent : L10nKey.studioFilesMade,
-            ),
-            if (file.sizeBytes > 0) l10n.fileSize(file.sizeBytes),
-          ]),
-        ),
-      ], start: true).exp,
+      bistreColumn(
+        [
+          InkText.label(
+            middleEllipsis(file.name, max: 40),
+            color: theme.inkPrimary,
+            singleLine: true,
+          ),
+          InkText.caption(
+            l10n.joinMeta(<String>[
+              l10n.t(
+                file.fromUser
+                    ? L10nKey.studioFilesSent
+                    : L10nKey.studioFilesMade,
+              ),
+              if (file.sizeBytes > 0) l10n.fileSize(file.sizeBytes),
+            ]),
+            color: theme.inkMuted,
+            tabularFigures: true,
+          ),
+        ],
+        spacing: 2,
+        start: true,
+      ).exp,
       BistreIconButton(
         icon: BistreUiIcon.eye,
         size: 13,
+        dimension: 28,
         semanticsLabel: l10n.t(L10nKey.studioFilesOpen, {'name': file.name}),
         onPressed: onOpen,
       ),
       BistreIconButton(
         icon: BistreUiIcon.chat,
         size: 13,
+        dimension: 28,
         semanticsLabel: l10n.t(L10nKey.studioFilesShowInChat),
         onPressed: onShowInChat,
       ),

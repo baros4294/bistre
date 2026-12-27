@@ -15,10 +15,10 @@ import '../shell/controller/folio_controller.dart';
 import 'subagent_live_drawer_parts.dart';
 import 'subagent_models.dart';
 
-/// Interactive Live Subagent Drawer (`4A-3`):
+/// Interactive Live Subagent Drawer:
 /// - Two-stage bounded transcript (`listSubagentTranscript(mode: 'index')` -> targeted `slice`)
-/// - Live streaming thinking/output + `You` vs `Orchestrator` attribution badges
-/// - 1-click `Stop` / `Continue` and Direct Subagent Composer (IME composing safe)
+/// - Live streaming thinking/output + `You` vs `Orchestrator` attribution
+/// - 1-click `Stop` / `Continue` and IME-safe Direct Subagent Composer
 /// - WCAG 2.2 AA (`BistreOverlayFocusTrap` + `AnchoredPopoverRegistry`, TalkBack barrier,
 ///   `ScrollEdgeFade`, `DisclosureReveal`, UAX #9 FSI/LRI isolation).
 class SubagentLiveDrawer extends StatefulWidget {
@@ -287,11 +287,11 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
     _buildTranscriptBody(theme, l10n, run).exp,
     if (_statusNoteKey case final k?)
       BistreSpacing.xy(
-        14,
+        16,
         6,
       ).pad(InkText.caption(l10n.t(k), color: theme.inkSecondary)),
     if (controlError.isNotEmpty)
-      BistreSpacing.xy(12, 8).pad(
+      BistreSpacing.xy(14, 8).pad(
         SubagentInlineErrorBanner(
           message: controlError,
           announce: false,
@@ -358,6 +358,32 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
     );
   }
 
+  Widget _buildStreamBlock(BistreThemeData t, String th, String tx) =>
+      BistreSpacing.steb(16, 12, 16, 12).pad(
+        bistreColumn(
+          [
+            if (th.isNotEmpty)
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  border: BorderDirectional(
+                    start: BorderSide(
+                      color: t.reducedEffects
+                          ? t.borderControl
+                          : t.borderHairline,
+                      width: 1.5,
+                    ),
+                  ),
+                ),
+                child: BistreSpacing.only(s: 10)
+                    .pad(InkText.caption(th, color: t.inkMuted)),
+              ),
+            if (tx.isNotEmpty) InkText.compact(tx, color: t.inkPrimary),
+          ],
+          spacing: 8,
+          start: true,
+        ),
+      );
+
   Widget _buildTranscriptBody(
     BistreThemeData t,
     BistreLocalizationController l,
@@ -365,13 +391,10 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
   ) {
     final emptyText = l.t(L10nKey.subagentDrawerEmptySteps);
     final th = run.partialThinkingBuffer, tx = run.partialTextBuffer;
-    final streamWidgets = <Widget>[
-      if (th.isNotEmpty)
-        BistreSpacing.only(b: tx.isNotEmpty ? 8 : 12)
-            .pad(InkText.caption(th, color: t.inkMuted)),
-      if (tx.isNotEmpty)
-        BistreSpacing.only(b: 12).pad(InkText.compact(tx, color: t.inkPrimary)),
-    ];
+    final hasStream = th.isNotEmpty || tx.isNotEmpty;
+    final streamItems = hasStream
+        ? <Widget>[_buildStreamBlock(t, th, tx), const FolioDivider()]
+        : const <Widget>[];
     final panel = FolioAsyncPanel<List<EngineSubagentTranscriptIndexRow>>(
       state: switch (_indexState) {
         AsyncPanelError(:final error) => AsyncPanelState.error(
@@ -392,13 +415,13 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
         fadeColor: t.bgElevated,
         child: ListView.builder(
           controller: _scroll,
-          padding: const EdgeInsetsDirectional.fromSTEB(16, 14, 16, 14),
-          itemCount: streamWidgets.length + rows.length,
+          padding: BistreSpacing.only(b: 12),
+          itemCount: streamItems.length + rows.length,
           itemBuilder: (_, i) {
-            if (i < streamWidgets.length) return streamWidgets[i];
-            final row = rows[i - streamWidgets.length],
-                err = _stepErrors[row.step];
-            return SubagentStepRow(
+            if (i < streamItems.length) return streamItems[i];
+            final rowIndex = i - streamItems.length;
+            final row = rows[rowIndex], err = _stepErrors[row.step];
+            final stepWidget = SubagentStepRow(
               row: row,
               open: _expandedSteps.contains(row.step),
               loading: _loadingSteps.contains(row.step),
@@ -407,23 +430,19 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
               onToggle: () => unawaited(_toggleStep(row.step)),
               onRetry: () => unawaited(_loadStepSlice(row.step)),
             );
+            return rowIndex == 0
+                ? stepWidget
+                : bistreColumn([const FolioDivider(), stepWidget]);
           },
         ),
       ).exp,
     );
-    if (streamWidgets.isEmpty || _indexState.dataOrNull != null) return panel;
+    if (!hasStream || _indexState.dataOrNull != null) return panel;
     return ScrollEdgeFade(
       fadeColor: t.bgElevated,
       child: SingleChildScrollView(
         controller: _scroll,
-        child: bistreColumn([
-          BistreSpacing.only(
-            s: 14,
-            t: 14,
-            e: 14,
-          ).pad(bistreColumn(streamWidgets)),
-          panel,
-        ]),
+        child: bistreColumn([...streamItems, panel]),
       ),
     );
   }
