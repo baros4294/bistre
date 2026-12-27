@@ -74,6 +74,149 @@ class DiffBlocksPlan {
   int get hunkCount => hunkBlockIndices.length;
 }
 
+/// WCAG-verified surface, gutter, sign, and ink colors for one diff row kind.
+class DiffLinePalette {
+  const DiffLinePalette({
+    required this.bg,
+    required this.gutterBg,
+    required this.signColor,
+    required this.codeColor,
+    required this.dividerColor,
+    this.stripe,
+    this.stripeWidth = 0.0,
+  });
+
+  final Color bg, gutterBg, signColor, codeColor, dividerColor;
+  final Color? stripe;
+  final double stripeWidth;
+}
+
+/// Resolves WCAG 2.2 AA (>= 4.5) / High Contrast AAA (>= 7.0) semantic diff colors
+/// across all 4 theme presets and High Contrast mode.
+DiffLinePalette resolveDiffLinePalette(
+  BistreThemeData theme,
+  String kind, {
+  bool focusedHunk = false,
+  Color? surface,
+}) {
+  final baseSurface = surface ?? theme.bgCanvas;
+  final divider = theme.reducedEffects
+      ? theme.borderControl
+      : theme.borderHairline;
+  final minRatio = theme.reducedEffects ? 7.0 : 4.5;
+
+  Color solveFg(Color bg, Color fg) {
+    final effectiveBg = bg.a < 1.0 ? BistreHsv.blendOver(bg, baseSurface) : bg;
+    return Color(
+      BistreContrast.solveSyntaxToken(
+        effectiveBg.toARGB32(),
+        fg.toARGB32(),
+        minRatio: minRatio,
+      ),
+    );
+  }
+
+  return switch (kind) {
+    'added' => () {
+      final bg = theme.reducedEffects
+          ? baseSurface
+          : BistreHsv.blendOver(
+              theme.statusOk.withValues(alpha: theme.isDark ? 0.15 : 0.09),
+              baseSurface,
+            );
+      final gutterBg = theme.reducedEffects
+          ? theme.bgSurface
+          : BistreHsv.blendOver(
+              theme.statusOk.withValues(alpha: theme.isDark ? 0.22 : 0.14),
+              baseSurface,
+            );
+      return DiffLinePalette(
+        bg: bg,
+        gutterBg: gutterBg,
+        signColor: solveFg(bg, theme.statusOk),
+        codeColor: solveFg(bg, theme.inkPrimary),
+        dividerColor: divider,
+        stripe: solveFg(bg, theme.statusOk),
+        stripeWidth: theme.reducedEffects ? 3.0 : 2.5,
+      );
+    }(),
+    'removed' => () {
+      final bg = theme.reducedEffects
+          ? baseSurface
+          : BistreHsv.blendOver(
+              theme.statusErr.withValues(alpha: theme.isDark ? 0.15 : 0.09),
+              baseSurface,
+            );
+      final gutterBg = theme.reducedEffects
+          ? theme.bgSurface
+          : BistreHsv.blendOver(
+              theme.statusErr.withValues(alpha: theme.isDark ? 0.22 : 0.14),
+              baseSurface,
+            );
+      return DiffLinePalette(
+        bg: bg,
+        gutterBg: gutterBg,
+        signColor: solveFg(bg, theme.statusErr),
+        codeColor: solveFg(bg, theme.inkPrimary),
+        dividerColor: divider,
+        stripe: solveFg(bg, theme.statusErr),
+        stripeWidth: theme.reducedEffects ? 3.0 : 2.5,
+      );
+    }(),
+    'hunk' => () {
+      final accent = focusedHunk ? theme.accentWax : theme.accentBrass;
+      final bg = theme.reducedEffects
+          ? theme.bgSurface
+          : BistreHsv.blendOver(
+              accent.withValues(
+                alpha: focusedHunk
+                    ? (theme.isDark ? 0.20 : 0.13)
+                    : (theme.isDark ? 0.11 : 0.07),
+              ),
+              theme.bgSurface,
+            );
+      final solvedAccent = solveFg(bg, accent);
+      return DiffLinePalette(
+        bg: bg,
+        gutterBg: bg,
+        signColor: solvedAccent,
+        codeColor: solvedAccent,
+        dividerColor: divider,
+        stripe: focusedHunk || theme.reducedEffects
+            ? solvedAccent
+            : solvedAccent.withValues(alpha: 0.65),
+        stripeWidth: focusedHunk || theme.reducedEffects ? 3.0 : 2.0,
+      );
+    }(),
+    _ => DiffLinePalette(
+      bg: baseSurface.withValues(alpha: 0),
+      gutterBg: theme.reducedEffects
+          ? baseSurface
+          : BistreHsv.blendOver(
+              theme.bgSurface.withValues(alpha: theme.isDark ? 0.24 : 0.28),
+              baseSurface,
+            ),
+      signColor: solveFg(baseSurface, theme.inkMuted),
+      codeColor: solveFg(baseSurface, theme.inkSecondary),
+      dividerColor: divider,
+    ),
+  };
+}
+
+/// Extracts the full unified text of hunk [hunkIndex] (from its `@@` header to the next hunk).
+String extractDiffHunkText(List<ProjectedDiffLine> lines, int hunkIndex) {
+  var current = -1;
+  final out = <String>[];
+  for (final l in lines) {
+    if (l.kind == 'hunk') {
+      current++;
+      if (current > hunkIndex) break;
+    }
+    if (current == hunkIndex) out.add(l.text);
+  }
+  return out.join('\n');
+}
+
 /// Computes unified line numbers and optionally folds long unchanged context runs.
 DiffBlocksPlan buildUnifiedDiffBlocks(
   List<ProjectedDiffLine> lines, {

@@ -596,6 +596,7 @@ class BistreSyntaxPalette {
     required this.string,
     required this.keyword,
     required this.typeOrNumber,
+    required this.function,
   });
 
   factory BistreSyntaxPalette._p(String id, String hex) {
@@ -608,27 +609,34 @@ class BistreSyntaxPalette {
       string: c[3],
       keyword: c[4],
       typeOrNumber: c[5],
+      function: c[6],
     );
   }
 
   final String id;
-  final Color background, base, comment, string, keyword, typeOrNumber;
+  final Color background,
+      base,
+      comment,
+      string,
+      keyword,
+      typeOrNumber,
+      function;
 
   static final BistreSyntaxPalette sepiaWarm = BistreSyntaxPalette._p(
     'sepia_warm',
-    'FFF6F1E6,FF2B241D,FF695E4F,FF2A6F4E,FFA83625,FF7C4F19',
+    'FFF6F1E6,FF2B241D,FF615648,FF246444,FF9C3020,FF784A14,FF3D4E7A',
   );
   static final BistreSyntaxPalette githubLight = BistreSyntaxPalette._p(
     'github_light',
-    'FFF6F8FA,FF1F2328,FF5C656F,FF0A3069,FFCF222E,FF0550AE',
+    'FFF6F8FA,FF1F2328,FF57606A,FF0A3069,FFCF222E,FF0550AE,FF6639BA',
   );
   static final BistreSyntaxPalette espressoAmber = BistreSyntaxPalette._p(
     'espresso_amber',
-    'FF1E1915,FFEDE4D4,FF968978,FF7CC494,FFE8865C,FFE0B45A',
+    'FF1E1915,FFEDE4D4,FFA39583,FF82C99A,FFEC8B60,FFE4BA62,FF8AB4E8',
   );
   static final BistreSyntaxPalette slateDark = BistreSyntaxPalette._p(
     'slate_dark',
-    'FF141820,FFE6EDF3,FF8B949E,FFA5D6FF,FFFF7B72,FF79C0FF',
+    'FF141820,FFE6EDF3,FF919BA6,FFA5D6FF,FFFF7B72,FF79C0FF,FFD2A8FF',
   );
 
   static BistreSyntaxPalette forId(String id, {required bool isDark}) =>
@@ -642,13 +650,19 @@ class BistreSyntaxPalette {
 
   /// Returns a palette whose tokens all satisfy WCAG >= [minRatio] on [surface].
   BistreSyntaxPalette resolvedOn(Color surface, {double minRatio = 4.5}) {
+    final bg = surface.toARGB32();
     final solved = BistreContrast.solveSyntaxTokens(
-      surface.toARGB32(),
+      bg,
       base.toARGB32(),
       comment.toARGB32(),
       string.toARGB32(),
       keyword.toARGB32(),
       typeOrNumber.toARGB32(),
+      minRatio: minRatio,
+    );
+    final fn = BistreContrast.solveSyntaxToken(
+      bg,
+      function.toARGB32(),
       minRatio: minRatio,
     );
     return BistreSyntaxPalette(
@@ -659,6 +673,7 @@ class BistreSyntaxPalette {
       string: Color(solved.$3),
       keyword: Color(solved.$4),
       typeOrNumber: Color(solved.$5),
+      function: Color(fn),
     );
   }
 }

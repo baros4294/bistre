@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
@@ -93,9 +94,7 @@ class DiffReviewWorkbench extends StatefulWidget {
 class _DiffReviewWorkbenchState extends State<DiffReviewWorkbench> {
   bool _splitMode = false;
   bool _narrowRailExpanded = false;
-  bool _copiedDiff = false;
   int _focusedHunkIndex = 0;
-  Timer? _copyResetTimer;
 
   @override
   void initState() {
@@ -129,15 +128,12 @@ class _DiffReviewWorkbenchState extends State<DiffReviewWorkbench> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.selectedFilePath != widget.selectedFilePath) {
       _focusedHunkIndex = 0;
-      _copiedDiff = false;
-      _copyResetTimer?.cancel();
     }
   }
 
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
-    _copyResetTimer?.cancel();
     super.dispose();
   }
 
@@ -148,14 +144,8 @@ class _DiffReviewWorkbenchState extends State<DiffReviewWorkbench> {
     });
   }
 
-  void _copyDiff(String diffText) {
-    unawaited(Clipboard.setData(ClipboardData(text: diffText)));
-    _copyResetTimer?.cancel();
-    setState(() => _copiedDiff = true);
-    _copyResetTimer = Timer(const Duration(milliseconds: 1400), () {
-      if (mounted) setState(() => _copiedDiff = false);
-    });
-  }
+  void _copyDiff(String diffText) =>
+      unawaited(Clipboard.setData(ClipboardData(text: diffText)));
 
   bool _isTextInputFocused() {
     final focusCtx = FocusManager.instance.primaryFocus?.context;
@@ -603,16 +593,16 @@ class _DiffReviewWorkbenchState extends State<DiffReviewWorkbench> {
         ),
       ],
       if (canCopy)
-        BistreIconButton(
+        BistreCopyIconButton(
           key: const ValueKey<String>('workbench_copy_diff'),
-          icon: _copiedDiff ? BistreUiIcon.check : BistreUiIcon.copy,
           size: 13,
           dimension: 24,
-          color: _copiedDiff ? t.statusOk : null,
-          semanticsLabel: l.t(
-            _copiedDiff ? L10nKey.toastCopied : L10nKey.chatActionCopy,
-          ),
-          onPressed: () => _copyDiff(item.diffText),
+          color: t.inkSecondary,
+          copiedColor: t.statusOk,
+          deferChrome: true,
+          semanticsLabel: l.t(L10nKey.chatActionCopy),
+          copiedSemanticsLabel: l.t(L10nKey.toastCopied),
+          onCopy: () => _copyDiff(item.diffText),
         ),
     ];
     final meta = bistreRow([

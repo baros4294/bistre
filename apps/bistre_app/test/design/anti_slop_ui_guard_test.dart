@@ -339,8 +339,8 @@ void main() {
             ),
           ],
         ),
-        settle: true,
       );
+      await pumpFrames(tester, 4);
 
       final strip = find.byKey(
         const ValueKey<String>('chat_inline_helper_strip'),
