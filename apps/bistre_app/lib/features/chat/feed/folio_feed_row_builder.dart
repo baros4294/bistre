@@ -14,6 +14,7 @@ import '../timeline/unified_thinking_tool_drawer.dart';
 import 'folio_message_cards.dart';
 import 'folio_passage_item.dart';
 import 'inline_branch_compare.dart';
+import 'jump_arrival_highlight.dart';
 import 'plain_preview.dart';
 import 'search_highlight_spans.dart';
 
@@ -32,6 +33,7 @@ class FolioFeedRowContext {
     required this.revealNodeId,
     required this.revealKey,
     required this.revealCompare,
+    required this.revealSeq,
     required this.appendedRowKey,
     required this.onReplyToPassage,
     required this.onFocusComposer,
@@ -52,6 +54,7 @@ class FolioFeedRowContext {
   final String? revealNodeId;
   final GlobalKey revealKey;
   final bool revealCompare;
+  final int revealSeq;
   final String? appendedRowKey;
   final ValueChanged<String> onReplyToPassage;
   final VoidCallback? onFocusComposer;
@@ -97,13 +100,20 @@ Widget _wrapRowColumn(
   EngineRenderRow row,
   Widget child,
 ) {
-  final revealKey =
-      (!rowCtx.revealCompare &&
-          rowCtx.revealNodeId != null &&
-          row.matchesNodeId(rowCtx.revealNodeId!))
-      ? rowCtx.revealKey
-      : null;
-  final wrapped = ReadingColumn(key: revealKey, child: child);
+  final isRevealTarget =
+      !rowCtx.revealCompare &&
+      rowCtx.revealNodeId != null &&
+      row.matchesNodeId(rowCtx.revealNodeId!);
+  final revealKey = isRevealTarget ? rowCtx.revealKey : null;
+  final body = isRevealTarget && rowCtx.revealSeq > 0
+      ? JumpArrivalHighlight(
+          active: true,
+          pulseSeq: rowCtx.revealSeq,
+          reduceMotionOverride: rowCtx.controller.reduceMotionOverride,
+          child: child,
+        )
+      : child;
+  final wrapped = ReadingColumn(key: revealKey, child: body);
   if (rowCtx.appendedRowKey != row.key) return wrapped;
   return FolioFadeSlide(
     key: ValueKey<String>('enter_${row.key}'),
