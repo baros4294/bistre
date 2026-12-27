@@ -40,26 +40,23 @@ BistreStatusShape _subagentStatusShape(
   };
 }
 
-Widget _subagentLiveHaloDot(Color color, {double size = 8}) => Container(
-  width: size + 4,
-  height: size + 4,
-  alignment: Alignment.center,
-  decoration: BoxDecoration(
-    shape: BoxShape.circle,
-    color: color.withValues(alpha: 0.22),
-  ),
-  child: Container(
-    width: size - 2,
-    height: size - 2,
-    decoration: BoxDecoration(shape: BoxShape.circle, color: color),
-  ),
+Widget _subagentLivePulse(
+  Color color, {
+  required bool reduceMotionOverride,
+  double size = 7,
+}) => StreamingPulseDot(
+  color: color,
+  size: size,
+  reduceMotionOverride: reduceMotionOverride,
 );
 
 /// Calm editorial header bar for [SubagentLiveDrawer]: title, Stop/Continue, Close,
-/// geometric status mark with semantic label, profile, ownership, and optional conflict action.
+/// live status, parent -> child handoff hierarchy, tabular telemetry, and conflict action.
 Widget buildSubagentDrawerHeader(
   BistreThemeData theme,
   BistreLocalizationController l10n, {
+  BuildContext? context,
+  DateTime? now,
   required EngineAgentRun run,
   required bool sendingControl,
   bool reduceMotionOverride = false,
@@ -69,10 +66,33 @@ Widget buildSubagentDrawerHeader(
 }) {
   final statusColor = subagentStatusColor(theme, run.status);
   final statusLabel = l10n.t(subagentStatusKey(run.status));
-  final meta = l10n.joinMeta([
-    l10n.t(subagentProfileKey(run)),
-    if (subagentHeldByKey(run.heldBy) case final h?) l10n.t(h),
+  final hairlineColor = theme.reducedEffects
+      ? theme.borderControl
+      : theme.borderHairline;
+  final profile = l10n.t(subagentProfileKey(run));
+  final heldKey = subagentHeldByKey(run.heldBy);
+  final telemetry = l10n.joinMeta([
+    if (run.maxSteps > 0) '${run.stepIndex}/${run.maxSteps}',
+    if (now != null && run.createdAtMs > 0) formatSubagentElapsed(run, now),
+    if (context != null && run.createdAtMs > 0)
+      formatSubagentClockTimestamp(context, l10n, run.createdAtMs, now: now),
   ]);
+  final reduceMotion = reduceMotionOverride || theme.reducedEffects;
+  final compactActionWrap =
+      context != null &&
+      MediaQuery.textScalerOf(context).scale(14) >= 22 &&
+      MediaQuery.sizeOf(context).width < 380;
+  final controlAction = _subagentHeaderTextAction(
+    theme,
+    label: l10n.t(
+      run.isActive
+          ? L10nKey.subagentActionStop
+          : L10nKey.subagentActionContinue,
+    ),
+    color: run.isActive ? theme.statusErr : theme.accentWax,
+    busy: sendingControl,
+    onPressed: () => unawaited(onControl(run.isActive ? 'stop' : 'continue')),
+  );
   return ColoredBox(
     color: theme.reducedEffects
         ? theme.bgSurface
@@ -85,18 +105,7 @@ Widget buildSubagentDrawerHeader(
         BistrePanelHeader(
           title: l10n.t(L10nKey.subagentDrawerTitle),
           titleColor: theme.inkPrimary,
-          badge: _subagentHeaderTextAction(
-            theme,
-            label: l10n.t(
-              run.isActive
-                  ? L10nKey.subagentActionStop
-                  : L10nKey.subagentActionContinue,
-            ),
-            color: run.isActive ? theme.statusErr : theme.accentWax,
-            busy: sendingControl,
-            onPressed: () =>
-                unawaited(onControl(run.isActive ? 'stop' : 'continue')),
-          ),
+          badge: compactActionWrap ? null : controlAction,
           badgeGap: 8,
           trailing: bistreCloseButton(
             l10n.t(L10nKey.subagentDrawerClose),
@@ -108,9 +117,13 @@ Widget buildSubagentDrawerHeader(
         ),
         bistreWrap(
           [
+            if (compactActionWrap) controlAction,
             bistreRow([
               if (run.isActive)
-                _subagentLiveHaloDot(statusColor, size: 8)
+                _subagentLivePulse(
+                  statusColor,
+                  reduceMotionOverride: reduceMotion,
+                )
               else
                 BistreStatusMark(
                   shape: _subagentStatusShape(run.status),
@@ -124,14 +137,8 @@ Widget buildSubagentDrawerHeader(
                 singleLine: true,
               ),
             ], spacing: 6),
-            Container(
-              width: 1,
-              height: 12,
-              color: theme.reducedEffects
-                  ? theme.borderControl
-                  : theme.borderHairline,
-            ),
-            InkText.caption(meta, color: theme.inkSecondary),
+            Container(width: 1, height: 12, color: hairlineColor),
+            _buildHandoffBreadcrumb(theme, l10n, run, profile, heldKey),
             if (run.hasPendingWorktreeReview && onOpenConflict != null)
               EngravedButton(
                 label: l10n.t(
@@ -148,8 +155,50 @@ Widget buildSubagentDrawerHeader(
           runSpacing: 6,
           center: true,
         ),
-      ], spacing: 8),
+        if (telemetry.isNotEmpty)
+          InkText.caption(
+            telemetry,
+            color: theme.inkMuted,
+            singleLine: true,
+            tabularFigures: true,
+          ),
+      ], spacing: 6),
     ),
+  );
+}
+
+Widget _buildHandoffBreadcrumb(
+  BistreThemeData theme,
+  BistreLocalizationController l10n,
+  EngineAgentRun run,
+  String profile,
+  L10nKey? heldKey,
+) {
+  final heldLabel = heldKey == null ? null : l10n.t(heldKey);
+  if (!run.isSubagent) {
+    return InkText.caption(
+      l10n.joinMeta([profile, ?heldLabel]),
+      color: theme.inkSecondary,
+      singleLine: true,
+    );
+  }
+  final parentLabel = l10n.t(L10nKey.subagentHeldByOrchestrator);
+  final showHeldSuffix =
+      heldKey != null && heldKey != L10nKey.subagentHeldByOrchestrator;
+  return bistreWrap(
+    [
+      InkText.caption(parentLabel, color: theme.inkMuted, singleLine: true),
+      BistreUiIcon.chevronEnd.glyph(10, theme.inkMuted),
+      InkText.caption(
+        showHeldSuffix ? l10n.joinMeta([profile, heldLabel!]) : profile,
+        color: theme.inkSecondary,
+        fontWeight: FontWeight.w500,
+        singleLine: true,
+      ),
+    ],
+    spacing: 4,
+    runSpacing: 2,
+    center: true,
   );
 }
 
@@ -220,6 +269,75 @@ class SubagentInlineErrorBanner extends StatelessWidget {
     return announce
         ? BistreLiveStatus.beside(announcement: message, child: strip)
         : strip;
+  }
+}
+
+/// GPU-composited VSYNC reveal for newly arriving subagent transcript steps.
+/// Static initial steps mount settled at `1.0`; reduced motion snaps in `0 ms`.
+class SubagentStepReveal extends StatefulWidget {
+  const SubagentStepReveal({
+    super.key,
+    required this.child,
+    this.animateOnMount = false,
+    this.reduceMotionOverride = false,
+  });
+
+  final Widget child;
+  final bool animateOnMount, reduceMotionOverride;
+
+  @override
+  State<SubagentStepReveal> createState() => _SubagentStepRevealState();
+}
+
+class _SubagentStepRevealState extends State<SubagentStepReveal>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl = AnimationController(
+    vsync: this,
+    duration: BistreMotion.micro,
+    value: widget.animateOnMount ? 0.0 : 1.0,
+  );
+  late final Animation<double> _opacity = CurvedAnimation(
+    parent: _ctrl,
+    curve: BistreMotion.easeOut,
+  );
+  late final Animation<Offset> _slide = Tween<Offset>(
+    begin: const Offset(0, 0.06),
+    end: Offset.zero,
+  ).animate(_opacity);
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    if (!widget.animateOnMount) return;
+    final reduced = BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    );
+    if (reduced) {
+      _ctrl.value = 1.0;
+    } else {
+      unawaited(_ctrl.forward());
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_ctrl.value == 1.0 && !_ctrl.isAnimating) return widget.child;
+    return RepaintBoundary(
+      child: FadeTransition(
+        opacity: _opacity,
+        child: SlideTransition(position: _slide, child: widget.child),
+      ),
+    );
   }
 }
 
@@ -299,7 +417,11 @@ class SubagentStepRow extends StatelessWidget {
                       child: isRunning
                           ? KeyedSubtree(
                               key: const ValueKey<String>('running'),
-                              child: _subagentLiveHaloDot(sColor, size: 8),
+                              child: _subagentLivePulse(
+                                sColor,
+                                reduceMotionOverride:
+                                    reduceMotionOverride || t.reducedEffects,
+                              ),
                             )
                           : BistreStatusMark(
                               key: ValueKey<BistreStatusShape>(sShape),
@@ -308,29 +430,34 @@ class SubagentStepRow extends StatelessWidget {
                               size: 9,
                             ),
                     ),
-                    bistreColumn(
-                      [
-                        InkText.compact(
-                          l.joinMeta([stepTitle, sub]),
-                          color: t.inkPrimary,
-                          singleLine: true,
-                          tabularFigures: true,
-                        ),
-                        if (target != null)
-                          InkText.caption(
-                            target,
-                            color: t.inkMuted,
+                    Expanded(
+                      flex: 2,
+                      child: bistreColumn(
+                        [
+                          InkText.compact(
+                            l.joinMeta([stepTitle, sub]),
+                            color: t.inkPrimary,
                             singleLine: true,
+                            tabularFigures: true,
                           ),
-                      ],
-                      spacing: 2,
-                      start: true,
-                    ).exp,
-                    InkText.caption(
-                      sLabel,
-                      color: sColor,
-                      fontWeight: FontWeight.w500,
-                      singleLine: true,
+                          if (target != null)
+                            InkText.caption(
+                              target,
+                              color: t.inkMuted,
+                              singleLine: true,
+                            ),
+                        ],
+                        spacing: 2,
+                        start: true,
+                      ),
+                    ),
+                    Flexible(
+                      child: InkText.caption(
+                        sLabel,
+                        color: sColor,
+                        fontWeight: FontWeight.w500,
+                        singleLine: true,
+                      ),
                     ),
                     RepaintBoundary(
                       child: AnimatedRotation(
@@ -434,12 +561,19 @@ class SubagentStepRow extends StatelessWidget {
             ),
           ], spacing: 6),
         if (isTool)
-          bistrePanel(
-            t.codeCardSurface,
-            radius: BistreRadius.tiny,
-            border: t.reducedEffects ? t.borderControl : null,
-            padding: const EdgeInsetsDirectional.all(8),
-            child: contentWidget,
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: t.codeCardSurface.withValues(alpha: t.isDark ? 0.45 : 0.6),
+              border: Border(
+                top: BorderSide(
+                  color: t.reducedEffects ? t.borderControl : t.borderHairline,
+                ),
+                bottom: BorderSide(
+                  color: t.reducedEffects ? t.borderControl : t.borderHairline,
+                ),
+              ),
+            ),
+            child: BistreSpacing.xy(8, 7).pad(contentWidget),
           )
         else
           contentWidget,
@@ -508,6 +642,7 @@ class SubagentDirectComposer extends StatelessWidget {
                 label: l10n.t(k),
                 compact: true,
                 primary: pri,
+                borderless: !pri,
                 onPressed: sendingControl ? null : fn,
               ),
           ],

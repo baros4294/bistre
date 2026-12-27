@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'api.dart' as frb;
@@ -40,7 +39,7 @@ sealed class BistreEvent {
     ),
     3 => const EventsLaggedEvent(),
     4 => _decodeBinaryEvent(frame.payload),
-    _ => _decodeJsonEvent(frame.text),
+    _ => const UnknownEngineEvent('unknown'),
   };
 
   static BistreEvent _decodeBinaryEvent(Uint8List? bytes) {
@@ -53,19 +52,6 @@ sealed class BistreEvent {
       return const UnknownEngineEvent('malformed_binary');
     }
   }
-
-  static BistreEvent _decodeJsonEvent(String raw) {
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is Map<String, Object?>) return fromJson(decoded);
-    } on FormatException {
-      return const UnknownEngineEvent('malformed_json');
-    }
-    return const UnknownEngineEvent('non_object');
-  }
-
-  static BistreEvent fromJson(Map<String, Object?> m) =>
-      decodeEngineEventJson(m);
 }
 
 final class RunStartedEvent extends BistreEvent {

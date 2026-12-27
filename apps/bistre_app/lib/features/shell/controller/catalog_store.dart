@@ -43,12 +43,35 @@ String encodeCatalogModelRefsJson(List<CatalogModelRef> refs) => jsonEncode([
   for (final r in refs) {'provider_id': r.providerId, 'model_id': r.modelId},
 ]);
 
+/// Result of a live provider connection and model-discovery health probe.
+class ProviderConnectionProbe {
+  const ProviderConnectionProbe({
+    this.probing = false,
+    this.ok,
+    this.latencyMs,
+    this.modelCount,
+    this.diagnosticKey,
+    this.diagnosticDetail,
+    this.probedAtMs,
+  });
+
+  final bool probing;
+  final bool? ok;
+  final int? latencyMs;
+  final int? modelCount;
+  final String? diagnosticKey;
+  final String? diagnosticDetail;
+  final int? probedAtMs;
+}
+
 /// Standalone store for providers, models, assistants, projects, OTA updates,
 /// storage stats, wallet totals, library/skills/presets, MCP, memory, and cron jobs.
 class CatalogStore extends ChangeNotifier {
   List<EngineProvider> providers = const [];
   final Map<String, List<EngineProviderModel>> modelsByProvider =
       <String, List<EngineProviderModel>>{};
+  final Map<String, ProviderConnectionProbe> providerProbes =
+      <String, ProviderConnectionProbe>{};
   String? loadingModelsProviderId;
   List<CatalogModelRef> favoriteModels = const [];
   List<CatalogModelRef> recentModels = const [];

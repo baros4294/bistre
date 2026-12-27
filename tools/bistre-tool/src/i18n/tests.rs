@@ -156,11 +156,16 @@ fn codegen_emits_sparse_dynamic_keys_english_list_and_compressed_assets() -> Res
     let en_cat = catalogs.get("en").ok_or("missing en")?;
     let ar_cat = catalogs.get("ar").ok_or("missing ar")?;
 
-    let catalogs_dart = render_l10n_catalogs_dart(&catalogs, en_cat);
-    assert!(catalogs_dart.contains("const List<String> kEnglishLocaleMessages = <String>["));
-    assert!(catalogs_dart.contains("  'Alpha',\n  'Beta',\n"));
+    let catalogs_dart = render_l10n_catalogs_dart(&catalogs);
+    assert!(!catalogs_dart.contains("kEnglishLocaleMessages"));
     assert!(!catalogs_dart.contains("ألفا"));
-    assert!(catalogs_dart.contains("const Set<String> kLazyLocaleAssets = <String>{\n  'ar',\n};"));
+    assert!(
+        catalogs_dart
+            .contains("const Set<String> kLazyLocaleAssets = <String>{\n  'ar',\n  'en',\n};")
+    );
+
+    let gz_en = encode_locale_bin_gz(en_cat, en_cat)?;
+    assert_ne!(gz_en.len(), 0);
 
     let gz_a = encode_locale_bin_gz(ar_cat, en_cat)?;
     let gz_b = encode_locale_bin_gz(ar_cat, en_cat)?;
@@ -174,5 +179,25 @@ fn codegen_emits_sparse_dynamic_keys_english_list_and_compressed_assets() -> Res
     assert_eq!(raw.get(4), Some(&LOCALE_BIN_VERSION));
     assert_eq!(raw.get(5), Some(&LOCALE_BIN_FLAG_RTL));
     assert_eq!(raw.get(6..10), Some(2_u32.to_le_bytes().as_slice()));
+    Ok(())
+}
+
+#[test]
+fn callsites_forbids_l10n_key_enum_name_access() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_i18n_no_enum_name")?;
+    let lib_dir = root.join("apps/bistre_app/lib");
+    fs::create_dir_all(&lib_dir).map_err(|err| format!("mkdir failed: {err}"))?;
+    let sample = "String a(L10nKey key) => key.name;\nString b() => L10nKey.appTitle.name;\nString ok(L10nKey key) => '#${key.index}';\n";
+    crate::io_util::write_string(&lib_dir.join("sample.dart"), sample)?;
+    let en_placeholders: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+    let mut findings = Vec::new();
+    super::check_callsite_placeholders(&root, &en_placeholders, &mut findings);
+    let _cleanup = fs::remove_dir_all(&root);
+
+    let name_findings: Vec<_> = findings
+        .iter()
+        .filter(|f| f.rule == "i18n-no-enum-name")
+        .collect();
+    assert_eq!(name_findings.len(), 2, "got findings: {findings:?}");
     Ok(())
 }

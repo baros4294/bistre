@@ -217,7 +217,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
                 theme.codeCardSurface,
                 key: const ValueKey('provider_endpoint_url_pill'),
                 radius: BistreRadius.control,
-                border: theme.borderHairline,
+                border: theme.reducedEffects ? theme.borderControl : null,
                 padding: BistreSpacing.xy(8, 2),
                 child: Directionality(
                   textDirection: TextDirection.ltr,

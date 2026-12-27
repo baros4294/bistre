@@ -443,14 +443,8 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
                         )
                       : (hov ? _t.hoverTint : null),
                   borderRadius: BistreRadius.card,
-                  border: selected
-                      ? Border.all(
-                          color: _t.reducedEffects
-                              ? _t.accentBrass
-                              : _t.accentWax.withValues(
-                                  alpha: _t.isDark ? 0.28 : 0.20,
-                                ),
-                        )
+                  border: selected && _t.reducedEffects
+                      ? Border.all(color: _t.accentBrass)
                       : null,
                 ),
                 child: BistreSpacing.xy(10, 7).pad(
@@ -562,35 +556,15 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
           ),
         ),
         _PreviewPhase.ready => Center(
-          child: BistreSpacing.xy(BistreSpacing.s16, BistreSpacing.s24).pad(
-            Column(
-              key: const ValueKey<String>('rewind_empty_preview_state'),
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                bistrePanel(
-                  _t.bgSurface,
-                  radius: BistreRadius.full,
-                  border: _t.borderHairline,
-                  padding: const EdgeInsetsDirectional.all(10),
-                  child: BistreUiIcon.document.glyph(18, _t.inkMuted),
-                ),
-                const SizedBox(height: BistreSpacing.s12),
-                InkText.label(
-                  _l.t(
-                    emptyTurns
-                        ? L10nKey.rewindEmptyTurns
-                        : L10nKey.rewindNoFileChanges,
-                  ),
-                  color: _t.inkPrimary,
-                ),
-                const SizedBox(height: BistreSpacing.s4),
-                InkText.caption(
-                  _l.t(L10nKey.rewindNoFileChangesHint),
-                  color: _t.inkMuted,
-                  textAlign: TextAlign.center,
-                ),
-              ],
+          child: FolioEmptyState(
+            key: const ValueKey<String>('rewind_empty_preview_state'),
+            icon: BistreUiIcon.document,
+            title: _l.t(
+              emptyTurns
+                  ? L10nKey.rewindEmptyTurns
+                  : L10nKey.rewindNoFileChanges,
             ),
+            cue: _l.t(L10nKey.rewindNoFileChangesHint),
           ),
         ),
       };

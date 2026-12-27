@@ -17,6 +17,18 @@ class _BinBuf {
   );
   void i64(int v) =>
       _b.add((ByteData(8)..setInt64(0, v, Endian.little)).buffer.asUint8List());
+  void u64(int v) => _b.add(
+    (ByteData(8)..setUint64(0, v, Endian.little)).buffer.asUint8List(),
+  );
+  void optU64(int? v) {
+    if (v == null) {
+      u8(0);
+    } else {
+      u8(1);
+      u64(v);
+    }
+  }
+
   void str(String s) {
     final bytes = utf8.encode(s);
     u32(bytes.length);
@@ -35,12 +47,17 @@ class _BinBuf {
   Uint8List take() => _b.takeBytes();
 }
 
-frb.EventFrame _binFrame(int opcode, void Function(_BinBuf w) writeBody) {
+frb.EventFrame _binFrame(
+  int opcode,
+  void Function(_BinBuf w) writeBody, {
+  int? seq,
+  int? epoch,
+}) {
   final w = _BinBuf()
     ..u8(1) // version
     ..u8(opcode)
-    ..u8(0) // seq = None
-    ..u8(0); // epoch = None
+    ..optU64(seq)
+    ..optU64(epoch);
   writeBody(w);
   return frb.EventFrame(
     kind: 4,
@@ -51,16 +68,8 @@ frb.EventFrame _binFrame(int opcode, void Function(_BinBuf w) writeBody) {
   );
 }
 
-frb.EventFrame _jsonFrame(Map<String, Object?> payload, {int kind = 2}) =>
-    frb.EventFrame(
-      kind: kind,
-      threadId: '',
-      nodeId: '',
-      text: jsonEncode(payload),
-    );
-
 void main() {
-  test('BistreEvent.fromFrame decodes fast-path kinds 0, 1, 3 and JSON fallback errors', () {
+  test('BistreEvent.fromFrame decodes fast-path kinds 0, 1, 3 and binary fallback errors', () {
     final delta = BistreEvent.fromFrame(
       const frb.EventFrame(kind: 0, threadId: 't1', nodeId: 'n1', text: 'hi'),
     );
@@ -81,107 +90,75 @@ void main() {
     );
     expect(lagged, isA<EventsLaggedEvent>());
 
-    final malformed = BistreEvent.fromFrame(
-      const frb.EventFrame(
-        kind: 2,
+    final malformedBin = BistreEvent.fromFrame(
+      frb.EventFrame(
+        kind: 4,
         threadId: '',
         nodeId: '',
-        text: '{not-valid',
+        text: '',
+        payload: Uint8List.fromList(const <int>[99]),
       ),
     );
-    expect(malformed, isA<UnknownEngineEvent>());
-    expect((malformed as UnknownEngineEvent).kind, 'malformed_json');
+    expect(malformedBin, isA<UnknownEngineEvent>());
+    expect((malformedBin as UnknownEngineEvent).kind, 'malformed_binary');
 
-    for (final nonObj in const <String>['[]', '42', '"hello"', 'null']) {
-      final decoded = BistreEvent.fromFrame(
-        frb.EventFrame(kind: 2, threadId: '', nodeId: '', text: nonObj),
-      );
-      expect((decoded as UnknownEngineEvent).kind, 'non_object');
-    }
-
-    final unknown = BistreEvent.fromFrame(
-      _jsonFrame({
-        'kind': 'future_event',
-        'event_seq': 9,
-        'daemon_epoch': 2,
-      }, kind: 99),
+    final emptyBin = BistreEvent.fromFrame(
+      const frb.EventFrame(kind: 4, threadId: '', nodeId: '', text: ''),
     );
-    final unk = unknown as UnknownEngineEvent;
-    expect((unk.kind, unk.eventSeq, unk.daemonEpoch), ('future_event', 9, 2));
+    expect((emptyBin as UnknownEngineEvent).kind, 'malformed_binary');
+
+    final unknownKind = BistreEvent.fromFrame(
+      const frb.EventFrame(kind: 99, threadId: '', nodeId: '', text: ''),
+    );
+    expect((unknownKind as UnknownEngineEvent).kind, 'unknown');
   });
 
-  test('BistreEvent.fromFrame decodes run lifecycle, delta_batch, steering, power, node, and draft events', () {
+  test('BistreEvent.fromFrame decodes run lifecycle, steering, power, node, and draft events', () {
     final started = BistreEvent.fromFrame(
-      _jsonFrame({
-        'kind': 'run_started',
-        'thread_id': 't1',
-        'node_id': 'n1',
-        'event_seq': 1,
-        'daemon_epoch': 4,
-      }),
+      _binFrame(
+        1,
+        (w) => w
+          ..str('t1')
+          ..str('n1'),
+        seq: 1,
+        epoch: 4,
+      ),
     ) as RunStartedEvent;
     expect(
       (started.threadId, started.nodeId, started.eventSeq, started.daemonEpoch),
       ('t1', 'n1', 1, 4),
     );
 
-    final batch = BistreEvent.fromFrame(
-      _jsonFrame({
-        'kind': 'delta_batch',
-        'thread_id': 't1',
-        'chunks': [
-          {'node_id': 'n1', 'text_delta': 'a'},
-          {'node_id': 'n1', 'text_delta': 'b'},
-        ],
-      }),
-    ) as DeltaBatchEvent;
-    expect((batch.threadId, batch.nodeId, batch.textDelta), ('t1', 'n1', 'ab'));
-
-    final thinking = BistreEvent.fromFrame(
-      _jsonFrame({
-        'kind': 'thinking_delta',
-        'thread_id': 't1',
-        'node_id': 'n1',
-        'delta': 'step',
-      }),
-    ) as ThinkingDeltaEvent;
-    expect((thinking.threadId, thinking.delta), ('t1', 'step'));
-
     final finished = BistreEvent.fromFrame(
-      _jsonFrame({
-        'kind': 'run_finished',
-        'thread_id': 't1',
-        'node_id': 'n1',
-        'cancelled': true,
-      }),
+      _binFrame(
+        2,
+        (w) => w
+          ..str('t1')
+          ..str('n1')
+          ..u8(0x01),
+      ),
     ) as RunFinishedEvent;
     expect((finished.threadId, finished.cancelled), ('t1', true));
 
     final stateChanged = BistreEvent.fromFrame(
-      _jsonFrame({
-        'kind': 'run_state_changed',
-        'run': {'thread_id': 't2', 'status': 'running'},
-      }),
+      _binFrame(21, (w) => w.str('t2')),
     ) as RunStateChangedEvent;
     expect(stateChanged.threadId, 't2');
-    expect(stateChanged.payloadJson, contains('running'));
+    expect(stateChanged.payloadJson, '{}');
 
     final steering = BistreEvent.fromFrame(
-      _jsonFrame({
-        'kind': 'steering_queue_changed',
-        'thread_id': 't2',
-        'pending_count': 3,
-      }),
+      _binFrame(
+        7,
+        (w) => w
+          ..str('t2')
+          ..u32(3),
+      ),
     ) as SteeringQueueChangedEvent;
     expect((steering.threadId, steering.pendingCount), ('t2', 3));
 
-    final power = BistreEvent.fromFrame(
-      _jsonFrame({
-        'kind': 'power_status_changed',
-        'status': {'on_ac_power': false},
-      }),
-    ) as PowerStatusChangedEvent;
-    expect(power.payloadJson, contains('on_ac_power'));
+    final power =
+        BistreEvent.fromFrame(_binFrame(22, (_) {})) as PowerStatusChangedEvent;
+    expect(power.payloadJson, '{}');
 
     final committed = BistreEvent.fromFrame(
       _binFrame(3, (w) {
@@ -202,36 +179,38 @@ void main() {
     expect((committed.node.id, committed.node.content), ('n9', 'done'));
 
     final draft = BistreEvent.fromFrame(
-      _jsonFrame({
-        'kind': 'draft_saved',
-        'thread_id': 't2',
-        'updated_at_ms': 2000,
-      }),
+      _binFrame(
+        6,
+        (w) => w
+          ..str('t2')
+          ..i64(2000),
+      ),
     ) as DraftSavedEvent;
     expect((draft.threadId, draft.updatedAtMs), ('t2', 2000));
   });
 
   test('BistreEvent.fromFrame decodes voice, diagnostic, host action, and tool events', () {
     final diag = BistreEvent.fromFrame(
-      _jsonFrame({
-        'kind': 'diagnostic_raised',
-        'key': 'diag.wallet.ceiling_exceeded',
-        'detail_code': 'cap',
-        'thread_id': 't1',
-      }),
+      _binFrame(
+        5,
+        (w) => w
+          ..str('diag.wallet.ceiling_exceeded')
+          ..optStr('cap'),
+      ),
     ) as DiagnosticRaisedEvent;
     expect(
       (diag.key, diag.detailCode, diag.threadId),
-      ('diag.wallet.ceiling_exceeded', 'cap', 't1'),
+      ('diag.wallet.ceiling_exceeded', 'cap', null),
     );
 
     final voiceState = BistreEvent.fromFrame(
-      _jsonFrame({
-        'kind': 'live_voice_state',
-        'session_id': 's1',
-        'state': 'connected',
-        'detail': 'ok',
-      }),
+      _binFrame(
+        16,
+        (w) => w
+          ..str('s1')
+          ..str('connected')
+          ..optStr('ok'),
+      ),
     ) as LiveVoiceStateEvent;
     expect(
       (voiceState.sessionId, voiceState.state, voiceState.detail),
@@ -239,13 +218,14 @@ void main() {
     );
 
     final transcript = BistreEvent.fromFrame(
-      _jsonFrame({
-        'kind': 'live_voice_transcript',
-        'session_id': 's1',
-        'role': 'user',
-        'text': 'hello',
-        'is_final': true,
-      }),
+      _binFrame(
+        17,
+        (w) => w
+          ..str('s1')
+          ..str('user')
+          ..str('hello')
+          ..boolVal(true),
+      ),
     ) as LiveVoiceTranscriptEvent;
     expect(
       (transcript.role, transcript.text, transcript.isFinal),
@@ -253,22 +233,24 @@ void main() {
     );
 
     final audio = BistreEvent.fromFrame(
-      _jsonFrame({
-        'kind': 'live_voice_audio',
-        'session_id': 's1',
-        'wav_base64': 'UklGRg==',
-      }),
+      _binFrame(
+        18,
+        (w) => w
+          ..str('s1')
+          ..str('UklGRg=='),
+      ),
     ) as LiveVoiceAudioEvent;
     expect((audio.sessionId, audio.wavBase64), ('s1', 'UklGRg=='));
 
     final host = BistreEvent.fromFrame(
-      _jsonFrame({
-        'kind': 'host_action_requested',
-        'request_id': 'r1',
-        'thread_id': 't1',
-        'run_id': 'run1',
-        'action_json': '{"op":"click"}',
-      }),
+      _binFrame(
+        15,
+        (w) => w
+          ..str('r1')
+          ..str('t1')
+          ..str('run1')
+          ..str('{"op":"click"}'),
+      ),
     ) as HostActionRequestedEvent;
     expect(
       (host.requestId, host.runId, host.actionJson),
@@ -276,16 +258,17 @@ void main() {
     );
 
     final approval = BistreEvent.fromFrame(
-      _jsonFrame({
-        'kind': 'tool_approval_requested',
-        'thread_id': 't1',
-        'run_id': 'run1',
-        'call_id': 'c1',
-        'tool_name': 'shell',
-        'arguments_json': '{"cmd":"ls"}',
-        'risk_tier': 'tier3_shell',
-        'allowlist_prefix': 'ls',
-      }),
+      _binFrame(
+        11,
+        (w) => w
+          ..str('t1')
+          ..str('run1')
+          ..str('c1')
+          ..str('shell')
+          ..str('{"cmd":"ls"}')
+          ..u8(2) // tier2_external_side_effect
+          ..optStr('ls'),
+      ),
     ) as ToolApprovalRequestedEvent;
     expect(
       (
@@ -294,23 +277,26 @@ void main() {
         approval.riskTier,
         approval.allowlistPrefix,
       ),
-      ('c1', 'shell', 'tier3_shell', 'ls'),
+      ('c1', 'shell', 'tier2_external_side_effect', 'ls'),
     );
 
     final exec = BistreEvent.fromFrame(
-      _jsonFrame({
-        'kind': 'tool_execution_updated',
-        'thread_id': 't1',
-        'run_id': 'run1',
-        'call_id': 'c1',
-        'tool_name': 'edit',
-        'status': 'completed',
-        'summary': 'edited',
-        'output_text': 'ok',
-        'diff_text': '+a',
-        'checkpoint_id': 'cp1',
-        'duration_ms': 45,
-      }),
+      _binFrame(
+        4,
+        (w) => w
+          ..str('t1')
+          ..str('run1')
+          ..str('c1')
+          ..str('edit')
+          ..str('{}')
+          ..u8(1) // tier1_reversible_edit
+          ..str('completed')
+          ..str('edited')
+          ..str('ok')
+          ..optStr('+a')
+          ..optStr('cp1')
+          ..i64(45),
+      ),
     ) as ToolExecutionUpdatedEvent;
     expect(
       (exec.status, exec.diffText, exec.checkpointId, exec.durationMs),
@@ -320,13 +306,14 @@ void main() {
 
   test('BistreEvent.fromFrame decodes OTA, background task, goal, window, subagent, and context events', () {
     final ota = BistreEvent.fromFrame(
-      _jsonFrame({
-        'kind': 'update_download_progress',
-        'version': '2.8.0',
-        'downloaded_bytes': 512,
-        'total_bytes': 1024,
-        'phase': 'verifying',
-      }),
+      _binFrame(
+        13,
+        (w) => w
+          ..str('2.8.0')
+          ..u64(512)
+          ..u64(1024)
+          ..str('verifying'),
+      ),
     ) as UpdateDownloadProgressEvent;
     expect(
       (ota.progress.version, ota.progress.isVerifying, ota.progress.fraction),
@@ -353,17 +340,18 @@ void main() {
     expect((task.task.id, task.task.isRunning), ('bg1', true));
 
     final goal = BistreEvent.fromFrame(
-      _jsonFrame({
-        'kind': 'goal_updated',
-        'thread_id': 't1',
-        'objective': 'ship',
-        'status': 'verified',
-        'completed': true,
-        'summary': 'all green',
-        'verification': 'tests',
-        'check_count': 2,
-        'max_checks': 5,
-      }),
+      _binFrame(
+        12,
+        (w) => w
+          ..str('t1')
+          ..str('ship')
+          ..str('verified')
+          ..boolVal(true)
+          ..str('all green')
+          ..str('tests')
+          ..u32(2)
+          ..u32(5),
+      ),
     ) as GoalUpdatedEvent;
     expect(
       (goal.objective, goal.completed, goal.checkCount, goal.maxChecks),
@@ -371,29 +359,31 @@ void main() {
     );
 
     final win = BistreEvent.fromFrame(
-      _jsonFrame({
-        'kind': 'window_action_requested',
-        'action': 'focus',
-        'activation_token': 'tok',
-      }),
+      _binFrame(
+        14,
+        (w) => w
+          ..str('focus')
+          ..optStr('tok'),
+      ),
     ) as WindowActionRequestedEvent;
     expect((win.action, win.activationToken), ('focus', 'tok'));
 
     expect(
-      BistreEvent.fromFrame(_jsonFrame({'kind': 'event_stream_restored'})),
+      BistreEvent.fromFrame(_binFrame(9, (_) {})),
       isA<EventStreamRestoredEvent>(),
     );
 
     final subTx = BistreEvent.fromFrame(
-      _jsonFrame({
-        'kind': 'subagent_transcript_updated',
-        'thread_id': 't1',
-        'parent_run_id': 'r0',
-        'sub_run_id': 'r1',
-        'role': 'assistant',
-        'content': 'hello',
-        'step_index': 3,
-      }),
+      _binFrame(
+        19,
+        (w) => w
+          ..str('t1')
+          ..str('r0')
+          ..str('r1')
+          ..str('assistant')
+          ..str('hello')
+          ..u32(3),
+      ),
     ) as SubagentTranscriptUpdatedEvent;
     expect(
       (subTx.parentRunId, subTx.subRunId, subTx.stepIndex),
@@ -401,15 +391,16 @@ void main() {
     );
 
     final mailbox = BistreEvent.fromFrame(
-      _jsonFrame({
-        'kind': 'subagent_mailbox_updated',
-        'thread_id': 't1',
-        'sub_run_id': 'r1',
-        'seq': 7,
-        'sender': 'user',
-        'delivery_mode': 'interrupt',
-        'consumed': true,
-      }),
+      _binFrame(
+        20,
+        (w) => w
+          ..str('t1')
+          ..str('r1')
+          ..i64(7)
+          ..str('user')
+          ..str('interrupt')
+          ..boolVal(true),
+      ),
     ) as SubagentMailboxUpdatedEvent;
     expect(
       (mailbox.seq, mailbox.deliveryMode, mailbox.consumed),
@@ -417,11 +408,12 @@ void main() {
     );
 
     final inv = BistreEvent.fromFrame(
-      _jsonFrame({
-        'kind': 'context_state_invalidated',
-        'thread_id': 't1',
-        'domain': 'skills',
-      }),
+      _binFrame(
+        8,
+        (w) => w
+          ..optStr('t1')
+          ..str('skills'),
+      ),
     ) as ContextStateInvalidatedEvent;
     expect((inv.threadId, inv.domain), ('t1', 'skills'));
   });
@@ -430,13 +422,13 @@ void main() {
     'RunFinishedEvent decodes failed flag and defaults to false when omitted',
     () {
       final failed = BistreEvent.fromFrame(
-        _jsonFrame({
-          'kind': 'run_finished',
-          'thread_id': 't1',
-          'node_id': 'n1',
-          'cancelled': false,
-          'failed': true,
-        }),
+        _binFrame(
+          2,
+          (w) => w
+            ..str('t1')
+            ..str('n1')
+            ..u8(0x02),
+        ),
       ) as RunFinishedEvent;
       expect(
         (failed.threadId, failed.cancelled, failed.failed),
@@ -444,83 +436,62 @@ void main() {
       );
 
       final ok = BistreEvent.fromFrame(
-        _jsonFrame({
-          'kind': 'run_finished',
-          'thread_id': 't1',
-          'node_id': 'n2',
-          'cancelled': false,
-          'failed': false,
-        }),
+        _binFrame(
+          2,
+          (w) => w
+            ..str('t1')
+            ..str('n2')
+            ..u8(0x00),
+        ),
       ) as RunFinishedEvent;
       expect((ok.nodeId, ok.failed), ('n2', false));
 
-      final legacy = BistreEvent.fromFrame(
-        _jsonFrame({
-          'kind': 'run_finished',
-          'thread_id': 't1',
-          'node_id': 'n3',
-          'cancelled': true,
-        }),
+      final cancelledOnly = BistreEvent.fromFrame(
+        _binFrame(
+          2,
+          (w) => w
+            ..str('t1')
+            ..str('n3')
+            ..u8(0x01),
+        ),
       ) as RunFinishedEvent;
       expect(
-        (legacy.nodeId, legacy.cancelled, legacy.failed),
+        (cancelledOnly.nodeId, cancelledOnly.cancelled, cancelledOnly.failed),
         ('n3', true, false),
       );
     },
   );
 
-  test('decodeEngineEventJson isolates envelope event_seq from SubagentMailboxUpdated.seq and accepts concurrent subagents', () {
+  test('decodeEngineEventBin isolates envelope event_seq from SubagentMailboxUpdated.seq and accepts concurrent subagents', () {
+    frb.EventFrame mailboxFrame(
+      String subRunId,
+      int mailboxSeq,
+      int eventSeq,
+      int epoch,
+    ) => _binFrame(
+      20,
+      (w) => w
+        ..str('t1')
+        ..str(subRunId)
+        ..i64(mailboxSeq)
+        ..str('parent')
+        ..str('queued')
+        ..boolVal(false),
+      seq: eventSeq,
+      epoch: epoch,
+    );
+
     final subA = BistreEvent.fromFrame(
-      _jsonFrame({
-        'kind': 'subagent_mailbox_updated',
-        'thread_id': 't1',
-        'sub_run_id': 'sub-a',
-        'seq': 10,
-        'event_seq': 101,
-        'daemon_epoch': 5,
-        'sender': 'parent',
-        'delivery_mode': 'queued',
-        'consumed': false,
-      }),
+      mailboxFrame('sub-a', 10, 101, 5),
     ) as SubagentMailboxUpdatedEvent;
     final subB = BistreEvent.fromFrame(
-      _jsonFrame({
-        'kind': 'subagent_mailbox_updated',
-        'thread_id': 't1',
-        'sub_run_id': 'sub-b',
-        'seq': 1,
-        'event_seq': 102,
-        'daemon_epoch': 5,
-        'sender': 'parent',
-        'delivery_mode': 'queued',
-        'consumed': false,
-      }),
+      mailboxFrame('sub-b', 1, 102, 5),
     ) as SubagentMailboxUpdatedEvent;
     final dupSubA = BistreEvent.fromFrame(
-      _jsonFrame({
-        'kind': 'subagent_mailbox_updated',
-        'thread_id': 't1',
-        'sub_run_id': 'sub-a',
-        'seq': 10,
-        'event_seq': 101,
-        'daemon_epoch': 5,
-        'sender': 'parent',
-        'delivery_mode': 'queued',
-        'consumed': false,
-      }),
+      mailboxFrame('sub-a', 10, 101, 5),
     ) as SubagentMailboxUpdatedEvent;
     final nextEpoch = BistreEvent.fromFrame(
-      _jsonFrame({
-        'kind': 'subagent_mailbox_updated',
-        'thread_id': 't1',
-        'sub_run_id': 'sub-c',
-        'seq': 1,
-        'event_seq': 1,
-        'daemon_epoch': 6,
-        'sender': 'parent',
-        'delivery_mode': 'queued',
-        'consumed': false,
-      }),
+      mailboxFrame('sub-c', 1, 1, 6),
     ) as SubagentMailboxUpdatedEvent;
 
     expect((subA.seq, subA.eventSeq, subA.daemonEpoch), (10, 101, 5));

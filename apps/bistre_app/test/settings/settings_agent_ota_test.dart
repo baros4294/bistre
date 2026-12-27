@@ -374,9 +374,9 @@ void main() {
     'desktopNotifySound defaults to true in UiDisplayPrefs and fromJson',
     () {
       expect(const UiDisplayPrefs().desktopNotifySound, isTrue);
-      expect(UiDisplayPrefs.fromJson(const {}).desktopNotifySound, isTrue);
+      expect(UiDisplayPrefs.fromWireMap(const {}).desktopNotifySound, isTrue);
       expect(
-        UiDisplayPrefs.fromJson(const {'desktopNotifySound': false})
+        UiDisplayPrefs.fromWireMap(const {'desktopNotifySound': false})
             .desktopNotifySound,
         isFalse,
       );

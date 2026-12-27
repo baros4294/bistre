@@ -48,8 +48,8 @@ pub use snapshots::{
     boot_snapshot_event_cursor, decode_boot_snapshot_ui, decode_thread_snapshot_ui,
     encode_boot_snapshot_ui, encode_thread_snapshot_ui,
 };
-pub use wire::BinWriter;
-pub(crate) use wire::{BinReader, MAX_BINARY_ARRAY_ITEMS, decode_err};
+pub use wire::{BinReader, BinWriter};
+pub(crate) use wire::{MAX_BINARY_ARRAY_ITEMS, decode_err};
 
 /// Maximum retained scratch buffer capacity after encoding one frame (`256 KiB`).
 pub const MAX_RETAINED_SCRATCH_BYTES: usize = 256 * 1024;

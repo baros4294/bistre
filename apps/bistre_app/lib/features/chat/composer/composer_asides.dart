@@ -56,26 +56,35 @@ Widget buildComposerSteeringBanner(
   final items = controller.pendingSteering;
   return _composerBanner(
     t.bgSurface.withValues(alpha: 0.65),
-    bistreColumn([
-      bistreRow([
-        BistreStatusMark(
-          shape: BistreStatusShape.dot,
-          color: t.statusWarn,
-          size: 8,
+    DecoratedBox(
+      decoration: BoxDecoration(
+        border: BorderDirectional(
+          start: BorderSide(color: t.statusWarn, width: 2.5),
         ),
-        InkText.caption(
-          l.t(L10nKey.composerSteerQueued, {'count': items.length}),
-          color: t.statusWarn,
-          fontWeight: FontWeight.w600,
-          singleLine: true,
-          tabularFigures: true,
-        ),
-      ], spacing: 6).align(AlignmentDirectional.centerStart),
-      for (final (i, item) in items.indexed) ...[
-        if (i > 0) const FolioDivider(),
-        _buildSteeringItemRow(t, l, controller, item, onEdit),
-      ],
-    ], spacing: 5),
+      ),
+      child: BistreSpacing.only(s: 10).pad(
+        bistreColumn([
+          bistreRow([
+            BistreStatusMark(
+              shape: BistreStatusShape.dot,
+              color: t.statusWarn,
+              size: 8,
+            ),
+            InkText.caption(
+              l.t(L10nKey.composerSteerQueued, {'count': items.length}),
+              color: t.statusWarn,
+              fontWeight: FontWeight.w600,
+              singleLine: true,
+              tabularFigures: true,
+            ),
+          ], spacing: 6).align(AlignmentDirectional.centerStart),
+          for (final (i, item) in items.indexed) ...[
+            if (i > 0) const FolioDivider(),
+            _buildSteeringItemRow(t, l, controller, item, onEdit),
+          ],
+        ], spacing: 5),
+      ),
+    ),
   );
 }
 
@@ -167,6 +176,7 @@ Widget _buildSteeringItemRow(
           key: ValueKey('steering_edit_${item.id}'),
           label: l.t(L10nKey.chatActionEdit),
           compact: true,
+          borderless: true,
           onPressed: () => onEdit(item.id),
         ),
         if (!item.isSteerLane)
@@ -174,6 +184,7 @@ Widget _buildSteeringItemRow(
             key: ValueKey('steering_promote_${item.id}'),
             label: l.t(L10nKey.composerSteerNextAction),
             compact: true,
+            borderless: true,
             onPressed: () => unawaited(
               controller.sessionOpsController.promoteQueuedSteering(item),
             ),

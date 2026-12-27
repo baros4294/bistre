@@ -11,7 +11,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
   final s = gw.settings;
   final rawUi = gw.kvMeta[kUiPrefsKvKey];
   final ui = rawUi != null && rawUi.isNotEmpty
-      ? UiDisplayPrefs.fromJson(
+      ? UiDisplayPrefs.fromWireMap(
           (jsonDecode(rawUi) as Map).cast<String, Object?>(),
         )
       : const UiDisplayPrefs();
@@ -774,14 +774,14 @@ EngineSettingMutationResult applyStubSettingMutation(
   RecordingStubGateway gw,
   EngineSettingMutation mutation,
 ) {
-  final j = mutation.toJson();
+  final j = mutation.toWireMap();
   final valObj = (j['value']! as Map).cast<String, Object?>();
   final raw = valObj['value'];
   var s = gw.settings;
   final existingUi = gw.kvMeta[kUiPrefsKvKey];
   final uiMap = existingUi != null && existingUi.isNotEmpty
       ? (jsonDecode(existingUi) as Map).cast<String, Object?>()
-      : Map<String, Object?>.of(const UiDisplayPrefs().toJson());
+      : Map<String, Object?>.of(const UiDisplayPrefs().toWireMap());
 
   switch (mutation.id) {
     case 'user_display_name':
@@ -991,7 +991,7 @@ EngineSettingMutationResult applyStubSettingMutation(
   gw.settings = s;
   final uiJson = jsonEncode(uiMap);
   gw.kvMeta[kUiPrefsKvKey] = uiJson;
-  final nextUiPrefs = UiDisplayPrefs.fromJson(uiMap);
+  final nextUiPrefs = UiDisplayPrefs.fromWireMap(uiMap);
   return EngineSettingMutationResult(
     settings: s,
     uiPrefs: nextUiPrefs,

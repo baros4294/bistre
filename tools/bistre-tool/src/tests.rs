@@ -1190,13 +1190,17 @@ fn size_check_enforces_budgets_and_fails_on_oversized_artifacts() -> Result<(), 
     crate::io_util::write_string(&root.join("target/release/bistre-daemon"), "ok-daemon")?;
     crate::io_util::write_string(&root.join("target/release/libbistre_ffi.so"), "ok-ffi")?;
     crate::io_util::write_string(
+        &root.join("apps/bistre_app/build/linux/x64/release/bundle/lib/libapp.so"),
+        "ok-app-so",
+    )?;
+    crate::io_util::write_string(
         &root.join("apps/bistre_app/build/linux/x64/release/bundle/bistre_app"),
         "ok-bundle",
     )?;
     let report = run_size_check(&root, TargetPlatform::Linux)?;
     let _ = std::fs::remove_dir_all(&root);
     assert_eq!(report.failures, 0);
-    assert_eq!(report.measurements.len(), 3);
+    assert_eq!(report.measurements.len(), 4);
     assert!(
         report
             .measurements
@@ -1273,12 +1277,14 @@ fn size_check_emits_top_files_on_over_budget_and_omits_on_ok() -> Result<(), Str
 
     let bundle_dir = root.join("apps/bistre_app/build/linux/x64/release/bundle");
     let libapp_path = bundle_dir.join("lib/libapp.so");
-    crate::io_util::write_string(&libapp_path, "")?;
+    crate::io_util::write_string(&libapp_path, "ok-app-so")?;
+    let engine_path = bundle_dir.join("lib/libflutter_linux_gtk.so");
+    crate::io_util::write_string(&engine_path, "")?;
     std::fs::OpenOptions::new()
         .write(true)
-        .open(&libapp_path)
+        .open(&engine_path)
         .and_then(|file| file.set_len(DESKTOP_BUNDLE_BUDGET_BYTES))
-        .map_err(|err| format!("failed to size libapp.so: {err}"))?;
+        .map_err(|err| format!("failed to size libflutter_linux_gtk.so: {err}"))?;
     let runner_path = bundle_dir.join("bistre_app");
     crate::io_util::write_string(&runner_path, "")?;
     std::fs::OpenOptions::new()
@@ -1299,29 +1305,33 @@ fn size_check_emits_top_files_on_over_budget_and_omits_on_ok() -> Result<(), Str
         bundle.top_files,
         vec![
             FileSizeEntry {
-                path: "lib/libapp.so".to_owned(),
+                path: "lib/libflutter_linux_gtk.so".to_owned(),
                 bytes: DESKTOP_BUNDLE_BUDGET_BYTES,
             },
             FileSizeEntry {
                 path: "bistre_app".to_owned(),
                 bytes: 4096,
             },
+            FileSizeEntry {
+                path: "lib/libapp.so".to_owned(),
+                bytes: 9,
+            },
         ]
     );
     let over_formatted = format_size_report(&over_report);
     assert!(over_formatted.contains("OVER release_bundle_linux"));
     assert!(
-        over_formatted.contains("top 2 files in apps/bistre_app/build/linux/x64/release/bundle:")
+        over_formatted.contains("top 3 files in apps/bistre_app/build/linux/x64/release/bundle:")
     );
-    assert!(over_formatted.contains("lib/libapp.so"));
+    assert!(over_formatted.contains("lib/libflutter_linux_gtk.so"));
     assert!(over_formatted.contains("bistre_app"));
     assert!(over_formatted.contains("size-check: PASS"));
 
     std::fs::OpenOptions::new()
         .write(true)
-        .open(&libapp_path)
+        .open(&engine_path)
         .and_then(|file| file.set_len(1024))
-        .map_err(|err| format!("failed to shrink libapp.so: {err}"))?;
+        .map_err(|err| format!("failed to shrink libflutter_linux_gtk.so: {err}"))?;
     let ok_report = run_size_check(&root, TargetPlatform::Linux)?;
     std::fs::remove_dir_all(&root).map_err(|err| format!("failed to clean scratch dir: {err}"))?;
 
