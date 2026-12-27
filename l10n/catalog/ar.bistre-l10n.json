@@ -3852,6 +3852,20 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "composer.draft_discard": {
+      "message": "تجاهل",
+      "context": "One-tap action in composer draft recovery banner to clear a resumed draft",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "composer.draft_resumed": {
+      "message": "تمت استعادة المسودة",
+      "context": "Concise label in composer banner when a saved draft is restored",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "composer.live_voice_connecting": {
       "message": "جارٍ الاتصال بالصوت المباشر...",
       "context": "Status banner shown while opening a live bidirectional audio session",

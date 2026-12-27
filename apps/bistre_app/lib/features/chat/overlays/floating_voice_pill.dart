@@ -118,6 +118,94 @@ class FloatingVoicePill extends StatelessWidget {
                 : L10nKey.voicePillListening,
           );
 
+    final reduce = BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: ctrl.reduceMotionOverride,
+    );
+    final stripDecoration = BoxDecoration(
+      color: surfaceFill,
+      borderRadius: BistreRadius.surface,
+      border: Border.all(color: surfaceBorder),
+    );
+    final railDecoration = BoxDecoration(color: accentInk);
+    final stripRow = BistreSpacing.steb(14, 6, 8, 6).pad(
+      bistreRow([
+        VoiceAcousticWaveform(
+          phase: phase,
+          color: accentInk,
+          axisColor: dividerColor,
+          amplitudeListenable: vc.voiceAmplitudeNotifier,
+          highContrast: theme.reducedEffects,
+          width: compactWaveform ? 30.0 : 40.0,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+        ),
+        const SizedBox(width: 10),
+        Flexible(
+          flex: 2,
+          child: _buildLiveStatusText(
+            l10n: l10n,
+            isLive: isLive,
+            hasError: hasError,
+            fallbackText: fallbackStatusText,
+            textColor: statusInk,
+          ),
+        ),
+        if (showTimer) ...[
+          const SizedBox(width: BistreSpacing.s8),
+          VoiceElapsedReadout(
+            running: isTimerRunning,
+            color: mutedInk,
+            sessionKey: isLive
+                ? (vc.liveVoiceSessionId ?? 'live')
+                : 'dictation',
+          ),
+        ],
+        if (showHandsFree) ...[
+          const SizedBox(width: BistreSpacing.s8),
+          _hairlineDivider(dividerColor, 14),
+          const SizedBox(width: BistreSpacing.s8),
+          InkText.caption(
+            l10n.t(L10nKey.voicePillHandsFreeMode),
+            color: _inkOn(theme, theme.accentBrass, surfaceFill),
+            fontWeight: FontWeight.w500,
+            singleLine: true,
+          ),
+        ],
+        const SizedBox(width: BistreSpacing.s8),
+        _hairlineDivider(dividerColor, 18),
+        const SizedBox(width: BistreSpacing.s4),
+        ..._buildActions(
+          theme: theme,
+          l10n: l10n,
+          surfaceFill: surfaceFill,
+          isLive: isLive,
+          hasError: hasError,
+        ),
+      ]),
+    );
+    final stripSurface = reduce
+        ? DecoratedBox(
+            key: const Key('floating_voice_strip'),
+            decoration: stripDecoration,
+            child: stripRow,
+          )
+        : EaseDecoration(
+            key: const Key('floating_voice_strip'),
+            decoration: stripDecoration,
+            child: stripRow,
+          );
+    final railWidget = reduce
+        ? DecoratedBox(
+            key: const Key('voice_acoustic_rail'),
+            decoration: railDecoration,
+            child: const SizedBox.expand(),
+          )
+        : EaseDecoration(
+            key: const Key('voice_acoustic_rail'),
+            decoration: railDecoration,
+            child: const SizedBox.expand(),
+          );
+
     return Align(
       alignment: AlignmentDirectional.center,
       heightFactor: 1.0,
@@ -130,88 +218,20 @@ class FloatingVoicePill extends StatelessWidget {
           constraints: BoxConstraints(
             maxWidth: (mediaWidth - 32).clamp(220.0, 560.0),
           ),
-          child: Stack(
-            children: [
-              EaseDecoration(
-                key: const Key('floating_voice_strip'),
-                decoration: BoxDecoration(
-                  color: surfaceFill,
-                  borderRadius: BistreRadius.surface,
-                  border: Border.all(color: surfaceBorder),
+          child: ClipRRect(
+            borderRadius: BistreRadius.surface,
+            child: Stack(
+              children: [
+                stripSurface,
+                PositionedDirectional(
+                  start: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: 2.0,
+                  child: IgnorePointer(child: railWidget),
                 ),
-                child: BistreSpacing.steb(16, 6, 8, 6).pad(
-                  bistreRow([
-                    VoiceAcousticWaveform(
-                      phase: phase,
-                      color: accentInk,
-                      axisColor: dividerColor,
-                      amplitudeListenable: vc.voiceAmplitudeNotifier,
-                      highContrast: theme.reducedEffects,
-                      width: compactWaveform ? 30.0 : 40.0,
-                      reduceMotionOverride: ctrl.reduceMotionOverride,
-                    ),
-                    const SizedBox(width: 10),
-                    Flexible(
-                      flex: 2,
-                      child: _buildLiveStatusText(
-                        l10n: l10n,
-                        isLive: isLive,
-                        hasError: hasError,
-                        fallbackText: fallbackStatusText,
-                        textColor: statusInk,
-                      ),
-                    ),
-                    if (showTimer) ...[
-                      const SizedBox(width: BistreSpacing.s8),
-                      VoiceElapsedReadout(
-                        running: isTimerRunning,
-                        color: mutedInk,
-                        sessionKey: isLive
-                            ? (vc.liveVoiceSessionId ?? 'live')
-                            : 'dictation',
-                      ),
-                    ],
-                    if (showHandsFree) ...[
-                      const SizedBox(width: BistreSpacing.s8),
-                      _hairlineDivider(dividerColor, 14),
-                      const SizedBox(width: BistreSpacing.s8),
-                      InkText.caption(
-                        l10n.t(L10nKey.voicePillHandsFreeMode),
-                        color: _inkOn(theme, theme.accentBrass, surfaceFill),
-                        fontWeight: FontWeight.w500,
-                        singleLine: true,
-                      ),
-                    ],
-                    const SizedBox(width: BistreSpacing.s8),
-                    _hairlineDivider(dividerColor, 18),
-                    const SizedBox(width: BistreSpacing.s4),
-                    ..._buildActions(
-                      theme: theme,
-                      l10n: l10n,
-                      surfaceFill: surfaceFill,
-                      isLive: isLive,
-                      hasError: hasError,
-                    ),
-                  ]),
-                ),
-              ),
-              PositionedDirectional(
-                start: 6,
-                top: 9,
-                bottom: 9,
-                width: 2.5,
-                child: IgnorePointer(
-                  child: EaseDecoration(
-                    key: const Key('voice_acoustic_rail'),
-                    decoration: BoxDecoration(
-                      color: accentInk,
-                      borderRadius: const BorderRadius.all(Radius.circular(2)),
-                    ),
-                    child: const SizedBox.expand(),
-                  ),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -285,13 +305,24 @@ class FloatingVoicePill extends StatelessWidget {
           () => unawaited(vc.escalateDictationToLiveVoice()),
         ),
         const SizedBox(width: 2),
+        if (!vc.dictationPaused) ...[
+          _pillIconBtn(
+            theme,
+            BistreUiIcon.close,
+            actionTextInk,
+            l10n.t(L10nKey.threadCancel),
+            () => unawaited(vc.cancelDictation()),
+            buttonKey: const Key('voice_pill_cancel_dictation'),
+          ),
+          const SizedBox(width: 2),
+        ],
         _pillIconBtn(
           theme,
           vc.dictationPaused ? BistreUiIcon.close : BistreUiIcon.stop,
-          theme.inkPrimary,
+          vc.dictationPaused ? actionTextInk : waxInk,
           l10n.t(L10nKey.voicePillStop),
           () => unawaited(vc.stopDictation()),
-          tonalWell: true,
+          buttonKey: const Key('voice_pill_commit_dictation'),
         ),
       ];
     }
@@ -343,8 +374,7 @@ class FloatingVoicePill extends StatelessWidget {
         errInk,
         l10n.t(L10nKey.voicePillEndLive),
         () => unawaited(vc.stopLiveVoice()),
-        tonalWell: true,
-        destructiveTint: true,
+        buttonKey: const Key('voice_pill_end_live'),
       ),
     ];
   }
@@ -361,46 +391,26 @@ class FloatingVoicePill extends StatelessWidget {
     Color color,
     String label,
     VoidCallback onPressed, {
-    bool tonalWell = false,
-    bool destructiveTint = false,
-  }) {
-    final wellFill = !tonalWell
-        ? null
-        : destructiveTint && !theme.reducedEffects
-        ? BistreHsv.blendOver(
-            theme.statusErr.withValues(alpha: theme.isDark ? 0.20 : 0.11),
-            theme.bgSurface,
-          )
-        : theme.bgSurface;
-    final iconColor = wellFill == null ? color : _inkOn(theme, color, wellFill);
-    final btn = BistreIconButton(
-      icon: icon,
-      size: tonalWell ? 13 : 15,
-      dimension: 32,
-      color: iconColor,
-      semanticsLabel: label,
-      onPressed: onPressed,
-    );
-    if (wellFill == null) return btn;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: wellFill,
-        borderRadius: BistreRadius.chip,
-      ),
-      child: btn,
-    );
-  }
+    Key? buttonKey,
+  }) => BistreIconButton(
+    key: buttonKey,
+    icon: icon,
+    size: 14,
+    dimension: 32,
+    color: color,
+    semanticsLabel: label,
+    onPressed: onPressed,
+  );
 }
 
 /// Borderless single-line text action inside [FloatingVoicePill] with hover tint,
-/// keyboard focus ring, and an expanded accessible tap target.
+/// keyboard focus ring, and an expanded accessible tap target (>= 48 dp on mobile).
 Widget _pillTextAction(
   BistreThemeData theme,
   String label,
   Color textColor,
   VoidCallback onPressed,
-) => TapTargetExpander(
-  minSize: minTapTarget,
+) => AdaptiveTapTarget(
   child: HoverHint(
     message: label,
     child: BistreInteractive(
