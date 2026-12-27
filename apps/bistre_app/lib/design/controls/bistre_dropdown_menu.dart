@@ -6,7 +6,6 @@ import '../../l10n/l10n_keys.g.dart';
 import '../layout/fuzzy_search.dart';
 import '../motion/scroll_edge_fade.dart';
 import '../primitives/bistre_icons.dart';
-import '../primitives/bistre_live_status.dart';
 import '../primitives/ink_primitives.dart';
 import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
@@ -193,10 +192,11 @@ class _BistreSearchableDropdownBodyState<T>
         const FolioDivider(),
         const SizedBox(height: 4),
         if (filtered.isEmpty)
-          BistreLiveStatus.text(
-            noMatchesText,
-            padding: BistreSpacing.xy(10, 12),
-            debounce: BistreLiveStatus.defaultDebounce,
+          FolioEmptyState.compact(
+            icon: BistreUiIcon.search,
+            title: noMatchesText,
+            announce: true,
+            padding: BistreSpacing.xy(10, 10),
           )
         else
           Flexible(

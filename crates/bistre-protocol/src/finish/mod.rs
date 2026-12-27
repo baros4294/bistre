@@ -1,10 +1,21 @@
 //! How a streamed reply ended, parsed from each dialect's terminal frames into one
-//! typed [`FinishKind`]. Values verified against live official docs (Anthropic
-//! `stop_reason` and the `error` event, `OpenAI` `incomplete_details.reason`,
-//! `response.failed` `ResponseError {code, message}`, and Chat `finish_reason`,
-//! Gemini `FinishReason` including `CONTINUATION`, and Interactions `interaction.*` events).
+//! typed [`FinishKind`] without constructing a `serde_json::Value` DOM tree.
+//! Values verified against live official docs (Anthropic `stop_reason` and the `error` event,
+//! `OpenAI` `incomplete_details.reason`, `response.failed` `ResponseError {code, message}`,
+//! Chat `finish_reason`, Gemini `FinishReason` including `CONTINUATION`, and Interactions
+//! `interaction.*` events).
 
-use serde_json::Value;
+mod wire_de;
+
+use std::borrow::Cow;
+
+use serde::Deserialize;
+use serde::de::IgnoredAny;
+
+pub use wire_de::{
+    IsNonNull, OptBool, OptCode, OptStr, OptU64, de_is_non_null, de_opt_bool, de_opt_code,
+    de_opt_str, de_opt_u64,
+};
 
 use crate::ProviderDialect;
 
@@ -62,42 +73,70 @@ pub enum FinishKind {
     Error { retryable: bool, code: String },
 }
 
-/// Extracts an opaque Gemini continuation token from a `generateContent` or Interactions frame.
-#[must_use]
-pub fn extract_gemini_continuation_token(val: &Value) -> Option<String> {
-    val.pointer("/candidates/0/continuationToken")
-        .or_else(|| val.pointer("/candidates/0/continuation_token"))
-        .or_else(|| val.pointer("/interaction/continuation_token"))
-        .or_else(|| val.pointer("/interaction/continuationToken"))
-        .or_else(|| val.get("continuationToken"))
-        .or_else(|| val.get("continuation_token"))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToOwned::to_owned)
+/// Typed zero-DOM representation of a structured provider error object.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, bound(deserialize = "'de: 'a"))]
+pub struct WireErrorObj<'a> {
+    #[serde(rename = "type")]
+    pub kind: OptCode<'a>,
+    pub code: OptCode<'a>,
+    pub status: OptCode<'a>,
+    pub message: OptStr<'a>,
 }
 
-/// Returns `true` when a Gemini frame signals `CONTINUATION` / `requires_continuation`.
-#[must_use]
-pub fn is_gemini_continuation_frame(val: &Value) -> bool {
-    if val
-        .pointer("/candidates/0/finishReason")
-        .and_then(Value::as_str)
-        .is_some_and(|r| r.eq_ignore_ascii_case("CONTINUATION"))
-    {
-        return true;
+/// Typed zero-DOM representation of a provider `"error"` field (object, string, or ignored).
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum WireError<'a> {
+    #[serde(borrow)]
+    Obj(WireErrorObj<'a>),
+    #[serde(borrow)]
+    Str(Cow<'a, str>),
+    Other(IgnoredAny),
+}
+
+impl WireError<'_> {
+    #[must_use]
+    pub const fn is_object(&self) -> bool {
+        matches!(self, Self::Obj(_))
     }
-    if val
-        .pointer("/interaction/status")
-        .or_else(|| val.get("status"))
-        .and_then(Value::as_str)
-        .is_some_and(|s| s.eq_ignore_ascii_case("requires_continuation"))
-    {
-        return true;
+
+    #[must_use]
+    pub fn is_present_error(&self) -> bool {
+        match self {
+            Self::Obj(_) => true,
+            Self::Str(s) => !s.trim().is_empty(),
+            Self::Other(_) => false,
+        }
     }
-    val.get("event_type")
-        .and_then(Value::as_str)
-        .is_some_and(|e| e == "interaction.requires_continuation")
+
+    #[must_use]
+    pub fn obj_message(&self) -> Option<&str> {
+        match self {
+            Self::Obj(obj) => obj.message.as_deref(),
+            Self::Str(_) | Self::Other(_) => None,
+        }
+    }
+
+    #[must_use]
+    pub fn str_message(&self) -> Option<&str> {
+        match self {
+            Self::Str(s) => Some(s.as_ref()),
+            Self::Obj(_) | Self::Other(_) => None,
+        }
+    }
+
+    #[must_use]
+    pub fn to_finish_kind(&self) -> FinishKind {
+        match self {
+            Self::Obj(obj) => error_kind_from_obj(obj),
+            Self::Str(s) => error_from_raw_text(s),
+            Self::Other(_) => FinishKind::Error {
+                retryable: false,
+                code: "error".to_owned(),
+            },
+        }
+    }
 }
 
 /// The provider's own words about an error, bounded and stripped of control characters and of
@@ -114,29 +153,45 @@ pub fn sanitize_reason(raw: &str) -> String {
         .collect()
 }
 
-/// The human message of a provider error body, if it has one.
+/// The human message of a provider error body, if it has one (zero-DOM).
 #[must_use]
 pub fn provider_reason(body: &str) -> Option<String> {
-    let Ok(val) = serde_json::from_str::<Value>(body.trim()) else {
+    #[derive(Default, Deserialize)]
+    #[serde(default, bound(deserialize = "'de: 'a"))]
+    struct InnerResp<'a> {
+        error: Option<WireError<'a>>,
+    }
+    #[derive(Default, Deserialize)]
+    #[serde(default, bound(deserialize = "'de: 'a"))]
+    struct ReasonFrame<'a> {
+        error: Option<WireError<'a>>,
+        response: Option<InnerResp<'a>>,
+        message: OptStr<'a>,
+    }
+    let Ok(frame) = serde_json::from_str::<ReasonFrame<'_>>(body.trim()) else {
         return None;
     };
-    let msg = val
-        .pointer("/error/message")
-        .or_else(|| val.pointer("/response/error/message"))
-        .or_else(|| val.get("message"))
-        .or_else(|| val.get("error").filter(|e| e.is_string()))
-        .and_then(Value::as_str)?;
+    let msg = extract_error_message(
+        frame.error.as_ref(),
+        frame.response.as_ref().and_then(|r| r.error.as_ref()),
+        frame.message.as_deref(),
+    )?;
     let clean = sanitize_reason(msg);
     (!clean.is_empty()).then_some(clean)
 }
 
-fn value_as_code(v: &Value) -> Option<String> {
-    v.as_str()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-        .or_else(|| v.as_u64().map(|n| n.to_string()))
-        .or_else(|| v.as_i64().map(|n| n.to_string()))
+/// Extracts the raw human error message from already-decoded error fields without re-parsing.
+#[must_use]
+pub fn extract_error_message<'a>(
+    top_error: Option<&'a WireError<'a>>,
+    nested_error: Option<&'a WireError<'a>>,
+    top_message: Option<&'a str>,
+) -> Option<&'a str> {
+    top_error
+        .and_then(WireError::obj_message)
+        .or_else(|| nested_error.and_then(WireError::obj_message))
+        .or(top_message)
+        .or_else(|| top_error.and_then(WireError::str_message))
 }
 
 const RETRYABLE_CODES: &str = "overloaded_error|api_error|timeout_error|server_error|rate_limit_exceeded|rate_limit_error|unavailable|internal|resource_exhausted|deadline_exceeded|upstream_error|service_unavailable|bad_gateway|gateway_timeout|too_many_requests";
@@ -168,27 +223,40 @@ pub fn error_from_raw_text(raw: &str) -> FinishKind {
     }
 }
 
-fn error_kind(err: &Value) -> FinishKind {
-    if let Some(s) = err.as_str() {
-        return error_from_raw_text(s);
-    }
-    let fields = [
-        err.get("type").and_then(value_as_code),
-        err.get("code").and_then(value_as_code),
-        err.get("status").and_then(value_as_code),
-    ];
-    let retryable = fields.iter().flatten().any(|c| is_retryable_error_code(c));
-    let code = fields
-        .iter()
-        .flatten()
-        .find(|c| c.as_str() != "error")
-        .or_else(|| fields.iter().flatten().next())
-        .cloned()
-        .unwrap_or_else(|| "error".to_owned());
-    FinishKind::Error { retryable, code }
+/// Classifies a structured provider error object into [`FinishKind::Error`].
+#[must_use]
+pub fn error_kind_from_obj(err: &WireErrorObj<'_>) -> FinishKind {
+    error_kind_from_parts(
+        err.kind.as_deref(),
+        err.code.as_deref(),
+        err.status.as_deref(),
+    )
 }
 
-fn from_chat_reason(reason: &str) -> Option<FinishKind> {
+/// Classifies optional `(type, code, status)` error fields into [`FinishKind::Error`].
+#[must_use]
+pub fn error_kind_from_parts(
+    kind: Option<&str>,
+    code: Option<&str>,
+    status: Option<&str>,
+) -> FinishKind {
+    let fields = [kind, code, status];
+    let retryable = fields.iter().flatten().any(|c| is_retryable_error_code(c));
+    let chosen = fields
+        .iter()
+        .flatten()
+        .find(|c| **c != "error")
+        .or_else(|| fields.iter().flatten().next())
+        .copied()
+        .unwrap_or("error");
+    FinishKind::Error {
+        retryable,
+        code: chosen.to_owned(),
+    }
+}
+
+#[must_use]
+pub fn finish_from_chat_reason(reason: &str) -> Option<FinishKind> {
     Some(match reason {
         "stop" => FinishKind::Stop,
         "length" => FinishKind::Length,
@@ -202,7 +270,21 @@ fn from_chat_reason(reason: &str) -> Option<FinishKind> {
     })
 }
 
-fn from_gemini_reason(reason: &str) -> Option<FinishKind> {
+#[must_use]
+pub fn finish_from_anthropic_stop_reason(reason: &str) -> Option<FinishKind> {
+    match reason {
+        "end_turn" | "stop_sequence" | "compaction" => Some(FinishKind::Stop),
+        "max_tokens" => Some(FinishKind::Length),
+        "model_context_window_exceeded" => Some(FinishKind::ContextWindowExceeded),
+        "tool_use" => Some(FinishKind::ToolUse),
+        "pause_turn" => Some(FinishKind::PauseTurn),
+        "refusal" => Some(FinishKind::Refusal),
+        _ => None,
+    }
+}
+
+#[must_use]
+pub fn finish_from_gemini_reason(reason: &str) -> Option<FinishKind> {
     const REFUSALS: &str = "SAFETY RECITATION BLOCKLIST PROHIBITED_CONTENT SPII IMAGE_SAFETY IMAGE_PROHIBITED_CONTENT IMAGE_RECITATION LANGUAGE";
     Some(match reason {
         "STOP" | "FINISH_REASON_UNSPECIFIED" => FinishKind::Stop,
@@ -217,89 +299,170 @@ fn from_gemini_reason(reason: &str) -> Option<FinishKind> {
     })
 }
 
-fn openai_finish_of_frame(kind: &str, val: &Value) -> Option<FinishKind> {
-    match kind {
-        "response.completed" => Some(FinishKind::Stop),
-        "response.incomplete" => Some(openai_incomplete_finish(
-            val.pointer("/response/incomplete_details/reason")
-                .and_then(Value::as_str),
-        )),
-        "response.failed" | "response.error" => Some(openai_failed_finish(
-            val.pointer("/response/error")
-                .or_else(|| val.get("error"))
-                .or(Some(val)),
-        )),
-        "" if val.get("output").is_some() || val.get("status").is_some() => {
-            match val.get("status").and_then(Value::as_str) {
-                Some("completed") => Some(FinishKind::Stop),
-                Some("incomplete") => Some(openai_incomplete_finish(
-                    val.pointer("/incomplete_details/reason")
-                        .and_then(Value::as_str),
-                )),
-                Some("failed") => Some(openai_failed_finish(
-                    val.get("error").filter(|e| e.is_object()),
-                )),
-                _ => chat_finish(val),
-            }
-        }
-        _ => chat_finish(val),
-    }
-}
-
-fn openai_incomplete_finish(reason: Option<&str>) -> FinishKind {
+#[must_use]
+pub fn finish_from_openai_incomplete_reason(reason: Option<&str>) -> FinishKind {
     match reason {
         Some("content_filter") => FinishKind::Refusal,
         _ => FinishKind::Length,
     }
 }
 
-fn openai_failed_finish(err: Option<&Value>) -> FinishKind {
-    err.map_or(
-        FinishKind::Error {
-            retryable: true,
-            code: "failed".to_owned(),
-        },
-        error_kind,
-    )
-}
-
-fn gemini_interaction_status_finish(
+#[must_use]
+pub fn finish_from_gemini_interaction_status(
     status: Option<&str>,
-    err: Option<&Value>,
+    err: Option<&WireError<'_>>,
 ) -> Option<FinishKind> {
     match status {
         Some("completed") => Some(FinishKind::Stop),
         Some("requires_action") => Some(FinishKind::ToolUse),
         Some("incomplete") => Some(FinishKind::Length),
-        Some("failed") => Some(err.map_or(
-            FinishKind::Error {
+        Some("failed") => Some(err.filter(|e| e.is_object()).map_or_else(
+            || FinishKind::Error {
                 retryable: true,
                 code: "interaction_failed".to_owned(),
             },
-            error_kind,
+            WireError::to_finish_kind,
         )),
         _ => None,
     }
 }
 
-fn gemini_finish_of_frame(val: &Value) -> Option<FinishKind> {
-    if let Some(reason) = val
-        .pointer("/candidates/0/finishReason")
-        .and_then(Value::as_str)
-        .and_then(from_gemini_reason)
+#[derive(Default, Deserialize)]
+#[serde(default, bound(deserialize = "'de: 'a"))]
+struct FinishIncomplete<'a> {
+    reason: OptStr<'a>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, bound(deserialize = "'de: 'a"))]
+struct FinishResp<'a> {
+    incomplete_details: Option<FinishIncomplete<'a>>,
+    error: Option<WireError<'a>>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, bound(deserialize = "'de: 'a"))]
+struct FinishDelta<'a> {
+    stop_reason: OptStr<'a>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, bound(deserialize = "'de: 'a"))]
+struct FinishChoice<'a> {
+    finish_reason: OptStr<'a>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, bound(deserialize = "'de: 'a"))]
+struct FinishCandidate<'a> {
+    #[serde(rename = "finishReason")]
+    finish_reason: OptStr<'a>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, bound(deserialize = "'de: 'a"))]
+struct FinishInteraction<'a> {
+    status: OptStr<'a>,
+    error: Option<WireError<'a>>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, bound(deserialize = "'de: 'a"))]
+struct FinishFrame<'a> {
+    #[serde(rename = "type")]
+    kind: OptStr<'a>,
+    code: OptCode<'a>,
+    status: OptStr<'a>,
+    stop_reason: OptStr<'a>,
+    event_type: OptStr<'a>,
+    error: Option<WireError<'a>>,
+    response: Option<FinishResp<'a>>,
+    incomplete_details: Option<FinishIncomplete<'a>>,
+    delta: Option<FinishDelta<'a>>,
+    choices: Option<Vec<FinishChoice<'a>>>,
+    candidates: Option<Vec<FinishCandidate<'a>>>,
+    interaction: Option<FinishInteraction<'a>>,
+    output: Option<IgnoredAny>,
+    outputs: Option<IgnoredAny>,
+}
+
+fn frame_error_fallback(f: &FinishFrame<'_>, prefer_top: bool) -> FinishKind {
+    let nested = f.response.as_ref().and_then(|r| r.error.as_ref());
+    let chosen = if prefer_top {
+        f.error.as_ref().or(nested)
+    } else {
+        nested.or(f.error.as_ref())
+    };
+    chosen.map_or_else(
+        || error_kind_from_parts(f.kind.as_deref(), f.code.as_deref(), f.status.as_deref()),
+        WireError::to_finish_kind,
+    )
+}
+
+fn finish_openai(kind: &str, f: &FinishFrame<'_>) -> Option<FinishKind> {
+    let chat = || {
+        f.choices
+            .as_deref()
+            .and_then(|c| c.first())
+            .and_then(|c| c.finish_reason.as_deref())
+            .and_then(finish_from_chat_reason)
+    };
+    match kind {
+        "response.completed" => Some(FinishKind::Stop),
+        "response.incomplete" => Some(finish_from_openai_incomplete_reason(
+            f.response
+                .as_ref()
+                .and_then(|r| r.incomplete_details.as_ref())
+                .and_then(|d| d.reason.as_deref()),
+        )),
+        "response.failed" => Some(frame_error_fallback(f, false)),
+        "" if f.output.is_some() || f.status.as_deref().is_some() => match f.status.as_deref() {
+            Some("completed") => Some(FinishKind::Stop),
+            Some("incomplete") => Some(finish_from_openai_incomplete_reason(
+                f.incomplete_details
+                    .as_ref()
+                    .and_then(|d| d.reason.as_deref()),
+            )),
+            Some("failed") => Some(f.error.as_ref().filter(|e| e.is_object()).map_or_else(
+                || FinishKind::Error {
+                    retryable: true,
+                    code: "failed".to_owned(),
+                },
+                WireError::to_finish_kind,
+            )),
+            _ => chat(),
+        },
+        _ => chat(),
+    }
+}
+
+fn finish_gemini(f: &FinishFrame<'_>) -> Option<FinishKind> {
+    if let Some(reason) = f
+        .candidates
+        .as_deref()
+        .and_then(|c| c.first())
+        .and_then(|c| c.finish_reason.as_deref())
+        .and_then(finish_from_gemini_reason)
     {
         return Some(reason);
     }
-    if is_gemini_continuation_frame(val) {
+    if f.interaction
+        .as_ref()
+        .and_then(|i| i.status.as_deref())
+        .or(f.status.as_deref())
+        .is_some_and(|s| s.eq_ignore_ascii_case("requires_continuation"))
+        || f.event_type.as_deref() == Some("interaction.requires_continuation")
+    {
         return Some(FinishKind::Continuation);
     }
-    let err = val
-        .pointer("/interaction/error")
-        .or_else(|| val.get("error"))
-        .filter(|e| e.is_object());
-    match val.get("event_type").and_then(Value::as_str) {
+    let err = f
+        .interaction
+        .as_ref()
+        .and_then(|i| i.error.as_ref())
+        .or(f.error.as_ref());
+    match f.event_type.as_deref() {
         Some("interaction.completed" | "interaction.complete") => {
-            match val.pointer("/interaction/status").and_then(Value::as_str) {
+            match f.interaction.as_ref().and_then(|i| i.status.as_deref()) {
                 Some("requires_action") => Some(FinishKind::ToolUse),
                 Some("incomplete") => Some(FinishKind::Length),
                 _ => Some(FinishKind::Stop),
@@ -307,90 +470,63 @@ fn gemini_finish_of_frame(val: &Value) -> Option<FinishKind> {
         }
         Some("interaction.requires_action") => Some(FinishKind::ToolUse),
         Some("interaction.incomplete") => Some(FinishKind::Length),
-        Some("interaction.failed") => Some(err.map_or(
-            FinishKind::Error {
-                retryable: true,
-                code: "interaction_failed".to_owned(),
-            },
-            error_kind,
-        )),
-        None if val.get("outputs").is_some() || val.get("status").is_some() => {
-            gemini_interaction_status_finish(val.get("status").and_then(Value::as_str), err)
+        Some("interaction.failed") => finish_from_gemini_interaction_status(Some("failed"), err),
+        None if f.outputs.is_some() || f.status.as_deref().is_some() => {
+            finish_from_gemini_interaction_status(f.status.as_deref(), err)
         }
         _ => None,
     }
 }
 
-/// The finish this frame reports, including SSE `event: error` headers.
+/// Standalone zero-DOM finish classifier for a raw JSON payload.
 #[must_use]
-pub fn finish_of_frame_with_event(
+pub fn finish_of_payload(dialect: ProviderDialect, payload: &str) -> Option<FinishKind> {
+    finish_of_payload_with_event(dialect, None, payload)
+}
+
+/// Standalone zero-DOM finish classifier including SSE `event: error` headers.
+#[must_use]
+pub fn finish_of_payload_with_event(
     dialect: ProviderDialect,
     sse_event: Option<&str>,
-    val: &Value,
+    payload: &str,
 ) -> Option<FinishKind> {
-    finish_of_frame(dialect, val).or_else(|| {
-        sse_event
-            .is_some_and(|e| e.eq_ignore_ascii_case("error"))
-            .then(|| {
-                error_kind(
-                    val.get("error")
-                        .or_else(|| val.pointer("/response/error"))
-                        .unwrap_or(val),
-                )
-            })
-    })
-}
-
-/// The finish this frame reports, if it is a terminal (or error) frame.
-#[must_use]
-pub fn finish_of_frame(dialect: ProviderDialect, val: &Value) -> Option<FinishKind> {
-    // A plain JSON error body (often with HTTP 200) in any dialect, including string envelopes.
-    if let Some(err) = val
-        .get("error")
-        .filter(|e| e.is_object() || e.as_str().is_some_and(|s| !s.trim().is_empty()))
-        && val
-            .get("type")
-            .and_then(Value::as_str)
+    let Ok(f) = serde_json::from_str::<FinishFrame<'_>>(payload) else {
+        return None;
+    };
+    let kind = f.kind.as_deref().unwrap_or("");
+    if let Some(err) = f.error.as_ref().filter(|e| e.is_present_error())
+        && f.kind
+            .as_deref()
             .is_none_or(|t| matches!(t, "error" | "response.error"))
     {
-        return Some(error_kind(err));
+        return Some(err.to_finish_kind());
     }
-    let kind = val.get("type").and_then(Value::as_str).unwrap_or("");
     if kind == "response.error" {
-        return Some(openai_failed_finish(
-            val.pointer("/response/error")
-                .or_else(|| val.get("error"))
-                .or(Some(val)),
-        ));
+        return Some(frame_error_fallback(&f, false));
     }
-    match dialect {
-        ProviderDialect::Anthropic => {
-            let stop_reason = match kind {
-                "message_delta" => val.pointer("/delta/stop_reason").and_then(Value::as_str),
-                "message" => val.get("stop_reason").and_then(Value::as_str),
-                _ => None,
-            }?;
-            match stop_reason {
-                "end_turn" | "stop_sequence" | "compaction" => Some(FinishKind::Stop),
-                "max_tokens" => Some(FinishKind::Length),
-                "model_context_window_exceeded" => Some(FinishKind::ContextWindowExceeded),
-                "tool_use" => Some(FinishKind::ToolUse),
-                "pause_turn" => Some(FinishKind::PauseTurn),
-                "refusal" => Some(FinishKind::Refusal),
-                _ => None,
-            }
+    let finish = match dialect {
+        ProviderDialect::Anthropic => match kind {
+            "message_delta" => f.delta.as_ref().and_then(|d| d.stop_reason.as_deref()),
+            "message" => f.stop_reason.as_deref(),
+            _ => None,
         }
-        ProviderDialect::OpenAi => openai_finish_of_frame(kind, val),
-        ProviderDialect::CustomOpenAi => chat_finish(val),
-        ProviderDialect::GoogleGemini => gemini_finish_of_frame(val),
+        .and_then(finish_from_anthropic_stop_reason),
+        ProviderDialect::OpenAi => finish_openai(kind, &f),
+        ProviderDialect::CustomOpenAi => f
+            .choices
+            .as_deref()
+            .and_then(|c| c.first())
+            .and_then(|c| c.finish_reason.as_deref())
+            .and_then(finish_from_chat_reason),
+        ProviderDialect::GoogleGemini => finish_gemini(&f),
         ProviderDialect::Unknown => None,
-    }
-}
-
-fn chat_finish(val: &Value) -> Option<FinishKind> {
-    val.pointer("/choices/0/finish_reason")
-        .and_then(Value::as_str)
-        .and_then(from_chat_reason)
+    };
+    finish.or_else(|| {
+        sse_event
+            .is_some_and(|e| e.eq_ignore_ascii_case("error"))
+            .then(|| frame_error_fallback(&f, true))
+    })
 }
 
 #[cfg(test)]

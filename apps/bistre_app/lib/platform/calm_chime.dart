@@ -1,19 +1,201 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-/// Synthesizes Bistre's custom calm notification chime as a 16-bit mono PCM WAV.
+/// Semantic audio cues for Bistre's calm editorial notification palette.
+enum NotificationCue {
+  /// Warm rising open-fifth felt chime (G4 -> D5) for completed replies and preview.
+  complete,
+
+  /// Attentive soft marimba/felt-key rising fourth (E4 -> A4) for approval requests.
+  approval,
+
+  /// Restrained low muted double-tap (E4 -> C4) for failed background runs.
+  failure,
+
+  /// Short soft felt-key tap (D5 with warm D4 body) for subtle confirmation.
+  confirm,
+}
+
+final class _CueVoice {
+  const _CueVoice({
+    required this.startSec,
+    required this.freqHz,
+    required this.attackSec,
+    required this.decaySec,
+    required this.weight,
+    required this.h2,
+    required this.h3,
+    this.onsetRatio = 0.0,
+    this.onsetWeight = 0.0,
+    this.onsetDecaySec = 0.016,
+  });
+
+  final double startSec, freqHz, attackSec, decaySec, weight, h2, h3;
+  final double onsetRatio, onsetWeight, onsetDecaySec;
+}
+
+final class _CueSpec {
+  const _CueSpec({
+    required this.durationMs,
+    required this.peakAmplitude,
+    required this.fadeInSec,
+    required this.fadeOutSec,
+    required this.voices,
+  });
+
+  final int durationMs;
+  final double peakAmplitude, fadeInSec, fadeOutSec;
+  final List<_CueVoice> voices;
+}
+
+/// Synthesizes Bistre's warm editorial notification cues as 16-bit mono PCM WAV.
 ///
-/// The chime is a soft open-fifth harmonic interval (D5 -> A5) with a raised-cosine attack
-/// and smooth exponential decay, capped well below full scale so completion alerts stay quiet.
-/// Cached once in memory (zero bundled audio assets, zero disk I/O).
+/// Every cue uses soft harmonic synthesis with raised-cosine attack and release
+/// envelopes, windowed DC-offset removal, and conservative headroom so playback
+/// stays free of clicks, pops, or clipping. Cached once per cue in memory.
 abstract final class CalmChime {
-  static const int sampleRateHz = 44100, durationMs = 580;
-  static const double peakAmplitude = 0.24;
+  static const int sampleRateHz = 44100;
+  static const int durationMs = 520;
+  static const double peakAmplitude = 0.22;
 
-  static Uint8List? _cached;
+  static const Map<NotificationCue, _CueSpec> _specs = {
+    NotificationCue.complete: _CueSpec(
+      durationMs: durationMs,
+      peakAmplitude: peakAmplitude,
+      fadeInSec: 0.008,
+      fadeOutSec: 0.040,
+      voices: [
+        _CueVoice(
+          startSec: 0.0,
+          freqHz: 392.00, // G4
+          attackSec: 0.014,
+          decaySec: 0.155,
+          weight: 0.66,
+          h2: 0.14,
+          h3: 0.025,
+          onsetRatio: 2.76,
+          onsetWeight: 0.045,
+          onsetDecaySec: 0.018,
+        ),
+        _CueVoice(
+          startSec: 0.110,
+          freqHz: 587.33, // D5
+          attackSec: 0.016,
+          decaySec: 0.185,
+          weight: 0.56,
+          h2: 0.10,
+          h3: 0.015,
+          onsetRatio: 2.76,
+          onsetWeight: 0.03,
+        ),
+      ],
+    ),
+    NotificationCue.approval: _CueSpec(
+      durationMs: 420,
+      peakAmplitude: 0.23,
+      fadeInSec: 0.006,
+      fadeOutSec: 0.035,
+      voices: [
+        _CueVoice(
+          startSec: 0.0,
+          freqHz: 329.63, // E4
+          attackSec: 0.008,
+          decaySec: 0.115,
+          weight: 0.62,
+          h2: 0.12,
+          h3: 0.02,
+          onsetRatio: 4.0,
+          onsetWeight: 0.055,
+          onsetDecaySec: 0.014,
+        ),
+        _CueVoice(
+          startSec: 0.095,
+          freqHz: 440.00, // A4
+          attackSec: 0.009,
+          decaySec: 0.145,
+          weight: 0.60,
+          h2: 0.11,
+          h3: 0.018,
+          onsetRatio: 4.0,
+          onsetWeight: 0.045,
+          onsetDecaySec: 0.014,
+        ),
+      ],
+    ),
+    NotificationCue.failure: _CueSpec(
+      durationMs: 380,
+      peakAmplitude: 0.20,
+      fadeInSec: 0.008,
+      fadeOutSec: 0.035,
+      voices: [
+        _CueVoice(
+          startSec: 0.0,
+          freqHz: 329.63, // E4
+          attackSec: 0.010,
+          decaySec: 0.090,
+          weight: 0.62,
+          h2: 0.08,
+          h3: 0.01,
+        ),
+        _CueVoice(
+          startSec: 0.105,
+          freqHz: 261.63, // C4
+          attackSec: 0.011,
+          decaySec: 0.120,
+          weight: 0.66,
+          h2: 0.07,
+          h3: 0.008,
+        ),
+      ],
+    ),
+    NotificationCue.confirm: _CueSpec(
+      durationMs: 190,
+      peakAmplitude: 0.18,
+      fadeInSec: 0.005,
+      fadeOutSec: 0.025,
+      voices: [
+        _CueVoice(
+          startSec: 0.0,
+          freqHz: 587.33, // D5
+          attackSec: 0.006,
+          decaySec: 0.062,
+          weight: 0.62,
+          h2: 0.09,
+          h3: 0.012,
+          onsetRatio: 2.76,
+          onsetWeight: 0.035,
+          onsetDecaySec: 0.012,
+        ),
+        _CueVoice(
+          startSec: 0.0,
+          freqHz: 293.66, // D4 warm body
+          attackSec: 0.008,
+          decaySec: 0.072,
+          weight: 0.34,
+          h2: 0.05,
+          h3: 0.0,
+        ),
+      ],
+    ),
+  };
 
-  /// Returns the cached 16-bit mono PCM WAV bytes for Bistre's calm chime.
-  static Uint8List wavBytes() => _cached ??= _synthesize();
+  static final Map<NotificationCue, Uint8List> _cache =
+      <NotificationCue, Uint8List>{};
+
+  /// Maps desktop alert kinds (`complete`, `approval`, `failure`) to semantic cues.
+  static NotificationCue cueForAlertKind(String kind) => switch (kind) {
+    'approval' => NotificationCue.approval,
+    'failure' => NotificationCue.failure,
+    'confirm' => NotificationCue.confirm,
+    _ => NotificationCue.complete,
+  };
+
+  /// Duration in milliseconds of the synthesized clip for [cue].
+  static int durationMsFor(NotificationCue cue) => _specs[cue]!.durationMs;
+
+  /// Returns the cached 16-bit mono PCM WAV bytes for [cue].
+  static Uint8List wavBytes([NotificationCue cue = NotificationCue.complete]) =>
+      _cache[cue] ??= _synthesize(_specs[cue]!);
 
   /// Allocates a 16-bit mono PCM WAV buffer with a populated 44-byte RIFF/WAVE header.
   static Uint8List allocateMonoPcm16Wav(
@@ -38,77 +220,84 @@ abstract final class CalmChime {
     return out;
   }
 
-  static Uint8List _synthesize() {
-    const sampleCount = (sampleRateHz * durationMs) ~/ 1000;
-    const dataLen = sampleCount * 2;
+  static Uint8List _synthesize(_CueSpec spec) {
+    final sampleCount = (sampleRateHz * spec.durationMs) ~/ 1000;
+    final dataLen = sampleCount * 2;
     final out = allocateMonoPcm16Wav(dataLen, sampleRateHz: sampleRateHz);
-
-    final samples = ByteData.sublistView(out, 44);
+    final raw = Float64List(sampleCount);
+    final window = Float64List(sampleCount);
     const twoPi = 2.0 * math.pi;
-    const totalSec = sampleCount / sampleRateHz;
-    const fadeOutSec = 0.035;
-    const note2StartSec = 0.115;
+    final totalSec = (sampleCount - 1) / sampleRateHz;
 
+    var sum = 0.0, windowSum = 0.0;
     for (var i = 0; i < sampleCount; i++) {
       final t = i / sampleRateHz;
-      var value = _tone(
-        t,
-        freqHz: 587.33, // D5
-        attackSec: 0.012,
-        decaySec: 0.165,
-        weight: 0.68,
-        secondHarmonic: 0.15,
-        thirdHarmonic: 0.03,
-        twoPi: twoPi,
-      );
-      if (t >= note2StartSec) {
-        value += _tone(
-          t - note2StartSec,
-          freqHz: 880.0, // A5
-          attackSec: 0.014,
-          decaySec: 0.185,
-          weight: 0.54,
-          secondHarmonic: 0.11,
-          thirdHarmonic: 0.02,
-          twoPi: twoPi,
-        );
+      var value = 0.0;
+      for (final v in spec.voices) {
+        if (t >= v.startSec) value += _voiceSample(t - v.startSec, v, twoPi);
       }
-      final tail = totalSec - t;
-      if (tail < fadeOutSec) {
-        final fade = 0.5 - 0.5 * math.cos(math.pi * (tail / fadeOutSec));
-        value *= fade;
-      }
-      final scaled = (value * peakAmplitude).clamp(-0.95, 0.95);
+      final env = _edgeWindow(t, totalSec, spec.fadeInSec, spec.fadeOutSec);
+      window[i] = env;
+      final windowed = value * env;
+      raw[i] = windowed;
+      sum += windowed;
+      windowSum += env;
+    }
+
+    // Windowed DC removal keeps endpoints strictly zero while eliminating bias.
+    final dcBias = windowSum > 0 ? sum / windowSum : 0.0;
+    var maxAbs = 0.0;
+    for (var i = 0; i < sampleCount; i++) {
+      final centered = raw[i] - dcBias * window[i];
+      raw[i] = centered;
+      final abs = centered.abs();
+      if (abs > maxAbs) maxAbs = abs;
+    }
+
+    final gain = maxAbs > 1e-9 ? spec.peakAmplitude / maxAbs : 0.0;
+    final samples = ByteData.sublistView(out, 44);
+    for (var i = 0; i < sampleCount; i++) {
+      final scaled = (raw[i] * gain).clamp(-0.85, 0.85);
       final pcm16 = (scaled * 32767.0).round().clamp(-32767, 32767);
       samples.setInt16(i * 2, pcm16, Endian.little);
     }
     return out;
   }
 
-  static double _tone(
-    double t, {
-    required double freqHz,
-    required double attackSec,
-    required double decaySec,
-    required double weight,
-    required double secondHarmonic,
-    required double thirdHarmonic,
-    required double twoPi,
-  }) {
-    if (t <= 0) return 0;
-    final attack = t < attackSec
-        ? 0.5 - 0.5 * math.cos(math.pi * (t / attackSec))
+  static double _edgeWindow(
+    double t,
+    double totalSec,
+    double fadeInSec,
+    double fadeOutSec,
+  ) {
+    var env = 1.0;
+    if (fadeInSec > 0 && t < fadeInSec) {
+      env *= 0.5 - 0.5 * math.cos(math.pi * (t / fadeInSec));
+    }
+    final tail = totalSec - t;
+    if (fadeOutSec > 0 && tail < fadeOutSec) {
+      final ratio = (tail / fadeOutSec).clamp(0.0, 1.0);
+      env *= 0.5 - 0.5 * math.cos(math.pi * ratio);
+    }
+    return env;
+  }
+
+  static double _voiceSample(double t, _CueVoice v, double twoPi) {
+    if (t <= 0) return 0.0;
+    final attack = t < v.attackSec
+        ? 0.5 - 0.5 * math.cos(math.pi * (t / v.attackSec))
         : 1.0;
-    final phase = twoPi * freqHz * t;
-    final fundamental = math.sin(phase) * math.exp(-t / decaySec);
+    final phase = twoPi * v.freqHz * t;
+    final fundamental = math.sin(phase) * math.exp(-t / v.decaySec);
     final h2 =
-        secondHarmonic *
-        math.sin(2.0 * phase) *
-        math.exp(-t / (decaySec * 0.45));
+        v.h2 * math.sin(2.0 * phase) * math.exp(-t / (v.decaySec * 0.45));
     final h3 =
-        thirdHarmonic *
-        math.sin(3.0 * phase) *
-        math.exp(-t / (decaySec * 0.25));
-    return weight * attack * (fundamental + h2 + h3);
+        v.h3 * math.sin(3.0 * phase) * math.exp(-t / (v.decaySec * 0.25));
+    final onset = v.onsetWeight > 0 && v.onsetRatio > 0
+        ? v.onsetWeight *
+              math.sin(v.onsetRatio * phase) *
+              math.exp(-t / v.onsetDecaySec)
+        : 0.0;
+    return v.weight * attack * (fundamental + h2 + h3 + onset);
   }
 }

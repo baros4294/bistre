@@ -1,8 +1,7 @@
 //! `JSONPath` parsing, slot descent, and partial argument patching for Gemini tool calls.
 
 use serde_json::Value;
-
-use super::super::wire_parse::first_non_empty_str;
+use serde_json::value::RawValue;
 
 const MAX_GEMINI_PARTIAL_PATH_STEPS: usize = 32;
 const MAX_GEMINI_PARTIAL_ARRAY_INDEX: usize = 256;
@@ -109,7 +108,10 @@ pub(crate) fn apply_gemini_partial_entry(obj: &mut serde_json::Map<String, Value
     } else {
         return;
     };
-    let raw = first_non_empty_str(entry, &["jsonPath", "json_path"]).unwrap_or("");
+    let raw = field("jsonPath", "json_path")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("");
     let Some(steps) = parse_gemini_json_path(raw) else {
         return;
     };
@@ -133,7 +135,10 @@ pub(crate) fn apply_gemini_partial_entry(obj: &mut serde_json::Map<String, Value
     }
 }
 
-pub(super) fn merge_gemini_partial_args(target: &mut String, partial_args: &Value) {
+pub(super) fn merge_gemini_partial_args(target: &mut String, partial_args_raw: &RawValue) {
+    let Ok(partial_args) = serde_json::from_str::<Value>(partial_args_raw.get()) else {
+        return;
+    };
     let mut obj = crate::ok_opt(serde_json::from_str::<serde_json::Map<String, Value>>(
         target,
     ))

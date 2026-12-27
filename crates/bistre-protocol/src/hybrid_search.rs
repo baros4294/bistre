@@ -12,7 +12,6 @@
 //! 4. `source_kind` ascending
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use crate::NodeRole;
 
@@ -290,21 +289,39 @@ pub fn classify_tool_outcome(
     ToolOutcomeSignal::Success
 }
 
+#[derive(Deserialize)]
+struct ProviderMetaToolResult {
+    #[serde(default)]
+    tool_result: Option<ToolResultErrorFlag>,
+}
+
+#[derive(Deserialize)]
+struct ToolResultErrorFlag {
+    #[serde(default)]
+    is_error: Option<bool>,
+}
+
+#[derive(Deserialize)]
+struct PayloadErrorFlag {
+    #[serde(default)]
+    is_error: Option<bool>,
+}
+
 fn extract_tool_is_error(
     provider_meta_json: Option<&str>,
     payload_json: Option<&str>,
 ) -> Option<bool> {
     if let Some(raw) = provider_meta_json
-        && raw.contains("\"is_error\"")
-        && let Ok(v) = serde_json::from_str::<Value>(raw)
-        && let Some(flag) = v.pointer("/tool_result/is_error").and_then(Value::as_bool)
+        && (raw.contains("\"is_error\"") || raw.contains("\\u"))
+        && let Ok(meta) = serde_json::from_str::<ProviderMetaToolResult>(raw)
+        && let Some(flag) = meta.tool_result.and_then(|tr| tr.is_error)
     {
         return Some(flag);
     }
     if let Some(raw) = payload_json
-        && raw.contains("\"is_error\"")
-        && let Ok(v) = serde_json::from_str::<Value>(raw)
-        && let Some(flag) = v.get("is_error").and_then(Value::as_bool)
+        && (raw.contains("\"is_error\"") || raw.contains("\\u"))
+        && let Ok(payload) = serde_json::from_str::<PayloadErrorFlag>(raw)
+        && let Some(flag) = payload.is_error
     {
         return Some(flag);
     }

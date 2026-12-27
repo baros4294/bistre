@@ -1,23 +1,69 @@
-//! Single-pass frame decoder for Google Gemini Interactions and classic `generateContent`.
+//! Single-pass zero-DOM frame decoder for Google Gemini Interactions and classic `generateContent`.
 
 mod classic;
 mod interactions;
+mod items;
 mod partial_args;
 
 #[cfg(test)]
 mod tests;
 
-use serde_json::Value;
+use bistre_protocol::finish::{
+    OptCode, OptStr, OptU64, WireError, error_kind_from_parts, extract_error_message,
+    finish_from_gemini_interaction_status, finish_from_gemini_reason,
+};
+use serde::Deserialize;
 
 #[cfg(test)]
 pub(crate) use partial_args::apply_gemini_partial_entry;
 
-use super::wire_parse::{
-    first_non_empty_str, is_generic_error_frame, merge_gemini_usage_block, merge_service_tier,
-    opt_str,
-};
+use super::wire_parse::{WireUsage, merge_gemini_usage, merge_service_tier_str};
 use super::wire_stream::{DecodedFrame, StreamState};
+use crate::finish::FinishKind;
 use crate::replay_policy::ReasoningBlock;
+use classic::GeminiCandidate;
+use items::{GeminiDelta, GeminiStep};
+
+#[derive(Default, Deserialize)]
+#[serde(default, bound(deserialize = "'de: 'a"))]
+struct GeminiInteraction<'a> {
+    id: OptStr<'a>,
+    service_tier: OptStr<'a>,
+    status: OptStr<'a>,
+    usage: Option<WireUsage<'a>>,
+    steps: Option<Vec<GeminiStep<'a>>>,
+    outputs: Option<Vec<GeminiStep<'a>>>,
+    error: Option<WireError<'a>>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, bound(deserialize = "'de: 'a"))]
+struct GeminiFrame<'a> {
+    #[serde(rename = "type")]
+    kind: OptStr<'a>,
+    code: OptCode<'a>,
+    message: OptStr<'a>,
+    event_type: OptStr<'a>,
+    event_id: OptStr<'a>,
+    id: OptStr<'a>,
+    interaction_id: OptStr<'a>,
+    step_id: OptStr<'a>,
+    index: OptU64,
+    service_tier: OptStr<'a>,
+    status: OptStr<'a>,
+    error: Option<WireError<'a>>,
+    interaction: Option<GeminiInteraction<'a>>,
+    #[serde(rename = "usageMetadata")]
+    usage_metadata_camel: Option<WireUsage<'a>>,
+    usage_metadata: Option<WireUsage<'a>>,
+    usage: Option<WireUsage<'a>>,
+    step: Option<GeminiStep<'a>>,
+    content: Option<GeminiStep<'a>>,
+    delta: Option<GeminiDelta<'a>>,
+    steps: Option<Vec<GeminiStep<'a>>>,
+    outputs: Option<Vec<GeminiStep<'a>>>,
+    candidates: Option<Vec<GeminiCandidate<'a>>>,
+}
 
 pub(super) fn dedup_gemini_delta(
     streamed: &mut String,
@@ -49,43 +95,64 @@ impl StreamState {
         false
     }
 
-    pub(super) fn decode_gemini_frame(&mut self, val: &Value) -> DecodedFrame {
-        let event_type_opt = opt_str(val, "event_type");
+    pub(super) fn decode_gemini_payload(
+        &mut self,
+        payload: &str,
+        is_sse_error: bool,
+    ) -> Result<DecodedFrame, serde_json::Error> {
+        let frame: GeminiFrame<'_> = serde_json::from_str(payload)?;
+        let event_type_opt = frame.event_type.as_deref();
         if event_type_opt.is_some()
-            && let Some(ev_id) = first_non_empty_str(val, &["event_id", "id"])
+            && let Some(ev_id) = frame
+                .event_id
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .or_else(|| frame.id.as_deref().filter(|s| !s.is_empty()))
             && self.record_gemini_event_id(ev_id)
         {
-            return DecodedFrame::duplicate();
+            return Ok(DecodedFrame::duplicate());
         }
         let mut out = DecodedFrame::default();
-        if is_generic_error_frame(val) {
+        if frame.error.as_ref().is_some_and(WireError::is_object)
+            && frame.kind.as_deref().is_none_or(|t| t == "error")
+        {
             out.hard_terminal = true;
         }
-        if let Some(id) = val
-            .pointer("/interaction/id")
-            .or_else(|| val.get("interaction_id"))
-            .or_else(|| event_type_opt.is_none().then(|| val.get("id")).flatten())
-            .and_then(Value::as_str)
+        if let Some(id) = frame
+            .interaction
+            .as_ref()
+            .and_then(|i| i.id.as_deref())
+            .or(frame.interaction_id.as_deref())
+            .or_else(|| {
+                event_type_opt
+                    .is_none()
+                    .then(|| frame.id.as_deref())
+                    .flatten()
+            })
             .filter(|s| !s.is_empty())
         {
             self.out.provider_response_id = Some(id.to_owned());
         }
-        merge_service_tier(
-            val.pointer("/interaction/service_tier")
-                .or_else(|| val.get("service_tier")),
+        merge_service_tier_str(
+            frame
+                .interaction
+                .as_ref()
+                .and_then(|i| i.service_tier.as_deref())
+                .or(frame.service_tier.as_deref()),
             &mut self.out.usage,
         );
-        if let Some(u) = val
-            .get("usageMetadata")
-            .or_else(|| val.get("usage_metadata"))
-            .or_else(|| val.get("interaction").and_then(|i| i.get("usage")))
-            .or_else(|| val.get("usage"))
+        if let Some(u) = frame
+            .usage_metadata_camel
+            .as_ref()
+            .or(frame.usage_metadata.as_ref())
+            .or_else(|| frame.interaction.as_ref().and_then(|i| i.usage.as_ref()))
+            .or(frame.usage.as_ref())
         {
-            merge_gemini_usage_block(u, &mut self.out.usage);
+            merge_gemini_usage(u, &mut self.out.usage);
         }
         if event_type_opt.is_none()
             && matches!(
-                opt_str(val, "status"),
+                frame.status.as_deref(),
                 Some("completed" | "requires_action" | "incomplete" | "failed")
             )
         {
@@ -95,10 +162,10 @@ impl StreamState {
         let mut drain_pending_calls = false;
         match event_type {
             "step.start" | "content.start" => {
-                self.decode_gemini_step_start(val, event_type == "step.start", &mut out);
+                self.decode_gemini_step_start(&frame, event_type == "step.start", &mut out);
             }
-            "step.stop" | "content.stop" => self.capture_gemini_step_stop(val),
-            "step.delta" | "content.delta" => self.decode_gemini_step_delta(val, &mut out),
+            "step.stop" | "content.stop" => self.capture_gemini_step_stop(&frame),
+            "step.delta" | "content.delta" => self.decode_gemini_step_delta(&frame, &mut out),
             "interaction.completed" | "interaction.complete" | "interaction.requires_action" => {
                 out.mark_hard();
                 self.clear_server_tools();
@@ -111,39 +178,50 @@ impl StreamState {
             | "error" => out.mark_hard(),
             _ => {}
         }
-        self.decode_gemini_summary_and_classic(val, event_type, &mut out);
+        self.decode_gemini_summary_and_classic(&frame, event_type, &mut out);
         if drain_pending_calls {
             let pending = core::mem::take(&mut self.gemini_calls_by_slot);
             for (_, acc) in pending {
                 self.promote_gemini_call_acc(acc);
             }
         }
-        out
+        out.finish = classify_gemini_finish(&frame, is_sse_error);
+        if matches!(out.finish, Some(FinishKind::Error { .. })) {
+            out.error_message = extract_error_message(
+                frame.error.as_ref(),
+                frame.interaction.as_ref().and_then(|i| i.error.as_ref()),
+                frame.message.as_deref(),
+            )
+            .map(ToOwned::to_owned);
+        }
+        Ok(out)
     }
 
     fn decode_gemini_summary_and_classic(
         &mut self,
-        val: &Value,
+        frame: &GeminiFrame<'_>,
         event_type: &str,
         out: &mut DecodedFrame,
     ) {
-        let steps_node = val
-            .pointer("/interaction/steps")
-            .or_else(|| val.pointer("/interaction/outputs"))
-            .or_else(|| val.get("steps"))
-            .or_else(|| val.get("outputs"));
+        let steps_slice = frame
+            .interaction
+            .as_ref()
+            .and_then(|i| i.steps.as_deref().or(i.outputs.as_deref()))
+            .or(frame.steps.as_deref())
+            .or(frame.outputs.as_deref());
         let is_delta_ev = matches!(
             event_type,
             "step.start" | "step.delta" | "content.start" | "content.delta"
         );
-        if !is_delta_ev && steps_node.is_some() {
+        if !is_delta_ev && steps_slice.is_some() {
             out.is_gemini_summary = true;
         }
-        if let Some(items) = steps_node.and_then(Value::as_array) {
+        if let Some(items) = steps_slice {
             self.decode_gemini_interaction_items(items, out);
         }
-        if let Some(cand) = val.pointer("/candidates/0") {
-            self.decode_gemini_candidate(val, cand, out);
+        let has_usage_meta = frame.usage_metadata_camel.is_some() || frame.usage_metadata.is_some();
+        if let Some(cand) = frame.candidates.as_deref().and_then(|c| c.first()) {
+            self.decode_gemini_candidate(has_usage_meta, cand, out);
         }
     }
 
@@ -194,4 +272,83 @@ impl StreamState {
             .reasoning_blocks
             .push(ReasoningBlock::GeminiThought { text, signature });
     }
+}
+
+fn classify_gemini_finish(frame: &GeminiFrame<'_>, is_sse_error: bool) -> Option<FinishKind> {
+    if let Some(err) = frame.error.as_ref().filter(|e| e.is_present_error())
+        && frame
+            .kind
+            .as_deref()
+            .is_none_or(|t| matches!(t, "error" | "response.error"))
+    {
+        return Some(err.to_finish_kind());
+    }
+    if frame.kind.as_deref() == Some("response.error") {
+        return Some(frame.error.as_ref().map_or_else(
+            || {
+                error_kind_from_parts(
+                    frame.kind.as_deref(),
+                    frame.code.as_deref(),
+                    frame.status.as_deref(),
+                )
+            },
+            WireError::to_finish_kind,
+        ));
+    }
+    let finish = if let Some(reason) = frame
+        .candidates
+        .as_deref()
+        .and_then(|c| c.first())
+        .and_then(|c| c.finish_reason.as_deref())
+        .and_then(finish_from_gemini_reason)
+    {
+        Some(reason)
+    } else if frame
+        .interaction
+        .as_ref()
+        .and_then(|i| i.status.as_deref())
+        .or(frame.status.as_deref())
+        .is_some_and(|s| s.eq_ignore_ascii_case("requires_continuation"))
+        || frame.event_type.as_deref() == Some("interaction.requires_continuation")
+    {
+        Some(FinishKind::Continuation)
+    } else {
+        let err = frame
+            .interaction
+            .as_ref()
+            .and_then(|i| i.error.as_ref())
+            .or(frame.error.as_ref());
+        match frame.event_type.as_deref() {
+            Some("interaction.completed" | "interaction.complete") => {
+                match frame.interaction.as_ref().and_then(|i| i.status.as_deref()) {
+                    Some("requires_action") => Some(FinishKind::ToolUse),
+                    Some("incomplete") => Some(FinishKind::Length),
+                    _ => Some(FinishKind::Stop),
+                }
+            }
+            Some("interaction.requires_action") => Some(FinishKind::ToolUse),
+            Some("interaction.incomplete") => Some(FinishKind::Length),
+            Some("interaction.failed") => {
+                finish_from_gemini_interaction_status(Some("failed"), err)
+            }
+            None if frame.outputs.is_some() || frame.status.as_deref().is_some() => {
+                finish_from_gemini_interaction_status(frame.status.as_deref(), err)
+            }
+            _ => None,
+        }
+    };
+    finish.or_else(|| {
+        is_sse_error.then(|| {
+            frame.error.as_ref().map_or_else(
+                || {
+                    error_kind_from_parts(
+                        frame.kind.as_deref(),
+                        frame.code.as_deref(),
+                        frame.status.as_deref(),
+                    )
+                },
+                WireError::to_finish_kind,
+            )
+        })
+    })
 }
