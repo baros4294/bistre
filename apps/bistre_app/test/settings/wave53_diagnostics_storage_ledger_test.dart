@@ -209,30 +209,16 @@ void main() {
       late String t12;
 
       await tester.pumpWidget(
-        MediaQuery(
-          data: const MediaQueryData(alwaysUse24HourFormat: true),
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: Builder(
-              builder: (ctx) {
-                t24 = formatSystemIsoTimestamp(ctx, l10n, sampleMs);
-                return const SizedBox.shrink();
-              },
-            ),
-          ),
-        ),
-      );
-      await tester.pumpWidget(
-        MediaQuery(
-          data: const MediaQueryData(),
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: Builder(
-              builder: (ctx) {
-                t12 = formatSystemIsoTimestamp(ctx, l10n, sampleMs);
-                return const SizedBox.shrink();
-              },
-            ),
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Builder(
+            builder: (ctx) {
+              l10n.setClockFormat('24h');
+              t24 = formatSystemIsoTimestamp(ctx, l10n, sampleMs);
+              l10n.setClockFormat('12h');
+              t12 = formatSystemIsoTimestamp(ctx, l10n, sampleMs);
+              return const SizedBox.shrink();
+            },
           ),
         ),
       );
