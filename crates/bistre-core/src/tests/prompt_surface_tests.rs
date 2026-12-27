@@ -47,8 +47,7 @@ fn body(dialect: ProviderDialect, history: &[NodeRecord], catalog: &ActiveToolCa
         &HashMap::<String, String>::new(),
         &opts,
     )
-    .body
-    .unwrap_or_default()
+    .body_value()
 }
 
 /// The cached prefix: tools first, then the system prompt wherever the dialect carries it.

@@ -18,6 +18,8 @@ use crate::url_parse::{Url, UrlParseError};
 
 use super::dns::DnsResolver;
 use super::ota::validate_ota_redirect;
+#[cfg(target_os = "linux")]
+use super::response::CancelHook;
 use super::response::{HttpResponse, UnpauseHook};
 #[cfg(target_os = "android")]
 use super::transport_android::PlatformTransport;
@@ -140,6 +142,8 @@ pub(super) struct TransportResponse {
     pub(super) headers: HeaderMap,
     pub(super) body: mpsc::Receiver<Result<Bytes, HttpError>>,
     pub(super) unpause: Option<UnpauseHook>,
+    #[cfg(target_os = "linux")]
+    pub(super) cancel: Option<CancelHook>,
 }
 
 /// Thin internal HTTP/1.1 client backed by OS-native transports (`WinHTTP`, Android JNI, libcurl).
@@ -355,6 +359,10 @@ async fn send_once(
                 .any(|tok| tok.trim().eq_ignore_ascii_case("gzip")),
             Err(_) => false,
         });
+    #[cfg(target_os = "linux")]
+    let cancel = raw_resp.cancel;
+    #[cfg(not(target_os = "linux"))]
+    let cancel = None;
     Ok(HttpResponse::new(
         raw_resp.status,
         raw_resp.headers,
@@ -362,7 +370,8 @@ async fn send_once(
         raw_resp.unpause,
         client.policy.read_timeout,
         is_gzip,
-    ))
+    )
+    .with_cancel(cancel))
 }
 
 pub(super) struct ClientBuildSpec {

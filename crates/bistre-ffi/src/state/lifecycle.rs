@@ -15,8 +15,6 @@ use super::{ActiveEngine, EventReceiver, EventStreamHandle, OpenedEngine};
 #[derive(Default)]
 struct EngineState {
     engine: Option<ActiveEngine>,
-    #[cfg(all(any(windows, target_os = "linux"), feature = "in-process-engine"))]
-    writer_lock: Option<bistre_ipc_client::locks::WriterLock>,
     shutdown_tx: Option<watch::Sender<bool>>,
     subscriber_gen: u64,
     subscriber_cancel_tx: Option<watch::Sender<u64>>,
@@ -112,10 +110,6 @@ pub(crate) fn install_engine(opened: OpenedEngine) {
     guard.subscriber_gen = guard.subscriber_gen.wrapping_add(1);
     let (cancel_tx, _) = watch::channel(guard.subscriber_gen);
     guard.engine = Some(opened.engine);
-    #[cfg(all(any(windows, target_os = "linux"), feature = "in-process-engine"))]
-    {
-        guard.writer_lock = opened.writer_lock;
-    }
     guard.shutdown_tx = Some(shutdown_tx);
     guard.subscriber_cancel_tx = Some(cancel_tx);
     guard.initial_rx = Some(initial_rx);
@@ -133,15 +127,10 @@ pub(crate) async fn retire_engine() -> Result<(), String> {
     if let Some(tx) = shutdown_tx {
         tx.send_modify(|v| *v = true);
     }
-    let res = match previous {
+    match previous {
         Some(old) => old.shutdown().await.map_err(ffi_err),
         None => Ok(()),
-    };
-    #[cfg(all(any(windows, target_os = "linux"), feature = "in-process-engine"))]
-    {
-        drop(ENGINE.write().writer_lock.take());
     }
-    res
 }
 
 #[cfg(feature = "in-process-engine")]
@@ -161,8 +150,6 @@ async fn open_in_process_engine(
             client,
             direct: Some(engine),
         },
-        #[cfg(all(any(windows, target_os = "linux"), feature = "in-process-engine"))]
-        writer_lock: None,
     })
 }
 
@@ -171,7 +158,7 @@ pub(crate) async fn open_engine_with_boot_snapshot(
     vault_key: Option<Vec<u8>>,
     node_window_limit: usize,
 ) -> Result<(OpenedEngine, Vec<u8>), String> {
-    #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
+    #[cfg(any(windows, target_os = "linux"))]
     if vault_key.is_none() {
         let (client, boot_bytes) =
             bistre_ipc_client::raw_client::IpcRawClient::open_desktop_with_boot_snapshot(
@@ -184,8 +171,6 @@ pub(crate) async fn open_engine_with_boot_snapshot(
         return Ok((
             OpenedEngine {
                 engine: ActiveEngine::Ipc(client),
-                #[cfg(feature = "in-process-engine")]
-                writer_lock: None,
             },
             boot_bytes,
         ));
@@ -226,7 +211,7 @@ pub(crate) async fn open_engine(
             DiagnosticKey::InvalidInput.as_key()
         ));
     }
-    #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
+    #[cfg(any(windows, target_os = "linux"))]
     {
         let client = bistre_ipc_client::raw_client::IpcRawClient::open_desktop(
             std::path::Path::new(data_dir),
@@ -236,25 +221,6 @@ pub(crate) async fn open_engine(
         .map_err(ffi_err)?;
         Ok(OpenedEngine {
             engine: ActiveEngine::Ipc(client),
-            #[cfg(feature = "in-process-engine")]
-            writer_lock: None,
-        })
-    }
-    #[cfg(all(any(windows, target_os = "linux"), feature = "desktop-in-process"))]
-    {
-        let desktop = bistre_core::daemon_launch::open_desktop_engine(
-            std::path::Path::new(data_dir),
-            bistre_ipc_client::locks::bundled_daemon_exe(),
-        )
-        .await
-        .map_err(ffi_err)?;
-        let (engine, lock) = desktop.into_parts();
-        Ok(OpenedEngine {
-            engine: ActiveEngine::InProcess {
-                client: engine,
-                direct: None,
-            },
-            writer_lock: lock,
         })
     }
     #[cfg(all(not(any(windows, target_os = "linux")), feature = "in-process-engine"))]

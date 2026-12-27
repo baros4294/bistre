@@ -376,7 +376,9 @@ fn http_400_heals_clamp_budget_rewrite_gemini_level_strip_beta_and_drop_empty_bl
         method: http::Method::POST,
         url: "https://api.anthropic.com/v1/messages".to_owned(),
         headers,
-        body: Some(json!({ "context_management": { "edits": [] } })),
+        body: Some(crate::privacy_policy::WireBody::JsonValue(
+            json!({ "context_management": { "edits": [] } }),
+        )),
         auth: AuthMode::Native,
         allow_insecure_http: false,
     };

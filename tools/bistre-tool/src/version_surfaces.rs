@@ -76,9 +76,9 @@ static INNO_VERSION_RE: LazyLock<Option<Regex>> =
 static METAINFO_RELEASE_VER_RE: LazyLock<Option<Regex>> =
     LazyLock::new(|| compile_re(r#"<release\b[^>]*\bversion="([^"]+)""#));
 
-static README_ANCHORS: LazyLock<[ReadmeAnchor; 6]> = LazyLock::new(|| {
+static README_ANCHORS: LazyLock<[ReadmeAnchor; 5]> = LazyLock::new(|| {
     const SEM: &str = r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?";
-    let defs: [(&'static str, String); 6] = [
+    let defs: [(&'static str, String); 5] = [
         (
             "release download tag URL",
             format!(r"(releases/download/v)({SEM})(/)"),
@@ -88,12 +88,8 @@ static README_ANCHORS: LazyLock<[ReadmeAnchor; 6]> = LazyLock::new(|| {
             format!(r"(releases/download/v{SEM}/bistre-v)({SEM})(-(?:windows|linux|android)-)"),
         ),
         (
-            "version badge URL",
-            format!(r"(badge/version-v)({SEM})(-[0-9A-Fa-f]{{6}})"),
-        ),
-        (
-            "version badge alt text",
-            format!(r#"(alt="Version v)({SEM})(")"#),
+            "header changelog version link",
+            format!(r#"(<a href="CHANGELOG\.md">v)({SEM})( Changelog</a>)"#),
         ),
         (
             "Platform ABI policy heading",
