@@ -65,6 +65,7 @@ class AssistantCatalogController {
     int? temperatureMilli,
     int? maxOutputTokens,
     int? topPMilli,
+    AssistantToolConfig? toolConfig,
   }) async {
     if (name.trim().isEmpty) return false;
     return _folio.guardBool(() async {
@@ -87,6 +88,9 @@ class AssistantCatalogController {
           topPMilli: topPMilli,
         );
       }
+      if (toolConfig != null && toolConfig.hasCustomOverrides) {
+        await saveAssistantTools(created.id, toolConfig);
+      }
       await _reloadAssistants();
       await selectAssistant(created.id);
       _folio.showToast(L10nKey.toastAssistantCreated);
@@ -107,6 +111,7 @@ class AssistantCatalogController {
     bool clearMaxOutputTokens = false,
     int? topPMilli,
     bool clearTopP = false,
+    AssistantToolConfig? toolConfig,
   }) async {
     if (name.trim().isEmpty) return false;
     return _folio.guardBool(() async {
@@ -125,6 +130,9 @@ class AssistantCatalogController {
         topPMilli: topPMilli,
         clearTopP: clearTopP,
       );
+      if (toolConfig != null) {
+        await saveAssistantTools(assistantId, toolConfig);
+      }
       await _reloadAssistants();
       _folio.showToast(L10nKey.toastAssistantUpdated);
       _folio.notify(StoreMask.provider);
@@ -204,10 +212,7 @@ class AssistantCatalogController {
         '${AssistantToolConfig.kvPrefix}$assistantId',
       );
       if (_ses.disposed) return;
-      _setAssistantToolsEntry(
-        assistantId,
-        AssistantToolConfig.fromJsonString(raw),
-      );
+      _setAssistantToolsEntry(assistantId, AssistantToolConfig.decodeWire(raw));
     }),
   );
 
@@ -223,7 +228,7 @@ class AssistantCatalogController {
     final ok = await persistControllerKv(
       _folio,
       '${AssistantToolConfig.kvPrefix}$cleanId',
-      config.isEmpty ? '' : config.toJsonString(),
+      config.isEmpty ? '' : config.encodeWire(),
       revert: () {
         if (config.isEmpty
             ? !_cat.assistantTools.containsKey(cleanId)

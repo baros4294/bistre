@@ -193,6 +193,18 @@ abstract final class BistreContrast {
     );
   }
 
+  /// Solves a single syntax token ARGB color so it reaches >= [minRatio] on [bgArgb].
+  static int solveSyntaxToken(
+    int bgArgb,
+    int fgArgb, {
+    double minRatio = 4.5,
+  }) => ensureContrast(
+    fgArgb,
+    <int>[bgArgb],
+    towardArgb: isDarkBackground(bgArgb) ? 0xFFFFFFFF : 0xFF000000,
+    minRatio: minRatio,
+  );
+
   /// Solves 5 syntax token ARGB colors so each reaches >= [minRatio] on [bgArgb].
   static (int, int, int, int, int) solveSyntaxTokens(
     int bgArgb,
@@ -425,13 +437,13 @@ class BistreCustomThemeOverrides {
   BistreCustomThemeOverrides copyWithAutoContrast(bool value) =>
       _build(token, value);
 
-  Map<String, Object?> toJson() => <String, Object?>{
+  Map<String, Object?> toWireMap() => <String, Object?>{
     for (final k in keys)
       if (token(k) case final v?) k: v,
     'autoContrast': autoContrast,
   };
 
-  static BistreCustomThemeOverrides fromJson(Object? raw) {
+  static BistreCustomThemeOverrides fromWireMap(Object? raw) {
     if (raw is! Map<String, Object?>) return empty;
     String? hex(String k) {
       final v = raw[k];

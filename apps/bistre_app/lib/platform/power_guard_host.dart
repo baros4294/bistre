@@ -1,10 +1,9 @@
-import 'dart:io';
-
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 
 import '../l10n/l10n_keys.g.dart';
 import 'android_host_contract.dart';
+import 'target_platform.dart';
 
 /// Live Android foreground-service and universal AOSP background-restriction state from `MainActivity`.
 class AndroidPowerState {
@@ -80,7 +79,8 @@ abstract final class BistrePowerGuardHost {
 
   @visibleForTesting
   static bool? isAndroidOverride;
-  static bool get isAndroid => isAndroidOverride ?? Platform.isAndroid;
+  static bool get isAndroid =>
+      !kExcludeAndroidHost && (isAndroidOverride ?? kTargetIsAndroid);
 
   static void attachPowerEventListener(void Function(String) onEvent) {
     if (!isAndroid) return;
@@ -197,9 +197,9 @@ abstract final class BistrePowerGuardHost {
     String Function(L10nKey key)? translateKey,
     @visibleForTesting bool? isAndroidOverride,
   }) async {
-    String tr(L10nKey k) => translateKey?.call(k) ?? k.name;
+    String tr(L10nKey k) => translateKey?.call(k) ?? '#${k.index}';
     ({bool ok, String outputText}) fail(String m) => (ok: false, outputText: m);
-    if (!(isAndroidOverride ?? isAndroid)) {
+    if (kExcludeAndroidHost || !(isAndroidOverride ?? isAndroid)) {
       return fail(tr(L10nKey.hostTermuxAndroidOnly));
     }
     try {

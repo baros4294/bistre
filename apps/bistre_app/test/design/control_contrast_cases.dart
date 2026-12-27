@@ -47,7 +47,10 @@ Color _borderOfAncestor(WidgetTester tester, Finder descendant) {
     tester,
     find.ancestor(of: descendant, matching: find.byType(DecoratedBox)),
   );
-  return (box.border! as Border).top.color;
+  final border = box.border!;
+  return border is BorderDirectional
+      ? border.start.color
+      : (border as Border).top.color;
 }
 
 void registerControlContrastCases() {
@@ -212,11 +215,19 @@ void registerControlContrastCases() {
                   as BoxDecoration;
           expect(restingBox.color, isNull);
           expect(restingBox.border, isNull);
+          final triggerRowBox = _boxOf(
+            tester,
+            find.ancestor(
+              of: find.text('/goal'),
+              matching: find.byType(DecoratedBox),
+            ),
+          );
+          final triggerBorder = triggerRowBox.border! as BorderDirectional;
           _expectTokenContrast(
-            _borderOfAncestor(tester, find.text('/goal')),
+            triggerBorder.start.color,
             theme.accentBrass,
             theme.bgElevated,
-            'selected trigger row border',
+            'selected trigger row rubric bar',
           );
         }
         expect(find.byType(Opacity), findsNothing);
@@ -306,7 +317,7 @@ void registerControlContrastCases() {
               (composerBox.border! as Border).top.color,
               theme.borderHairline,
             );
-            expect(composerBox.boxShadow, isNotEmpty);
+            expect(composerBox.boxShadow, isEmpty);
           }
           final pickerA = find.byKey(
             const ValueKey<String>('branch_compare_picker_a'),

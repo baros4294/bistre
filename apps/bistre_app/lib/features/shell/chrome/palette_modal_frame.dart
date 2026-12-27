@@ -31,6 +31,8 @@ class PaletteModalFrame extends StatelessWidget {
     required this.onSubmitted,
     required this.onChanged,
     this.trailing,
+    this.matchCounter,
+    this.flushHeader = false,
     this.visible = true,
     this.onExitComplete,
     required this.children,
@@ -38,21 +40,96 @@ class PaletteModalFrame extends StatelessWidget {
 
   final VoidCallback onDismiss, onSubmitted;
   final VoidCallback? onExitComplete;
-  final bool reduceMotionOverride, visible;
+  final bool reduceMotionOverride, visible, flushHeader;
   final FocusOnKeyEventCallback onKeyEvent;
   final double topPadding, maxWidth, maxHeight;
   final TextEditingController queryController;
   final FocusNode queryFocus;
   final String placeholder, semanticsLabel;
+  final String? matchCounter;
   final ValueChanged<String> onChanged;
   final Widget? trailing;
   final List<Widget> children;
+
+  Widget _buildSearchRow(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+  ) {
+    final row = bistreRow([
+      ListenableBuilder(
+        listenable: Listenable.merge([queryController, queryFocus]),
+        builder: (_, _) => SearchLensGlyph(
+          active: queryController.text.isNotEmpty || queryFocus.hasFocus,
+          size: 16,
+          reduceMotionOverride: reduceMotionOverride,
+        ),
+      ),
+      const SizedBox(width: 10),
+      QuillInput(
+        controller: queryController,
+        focusNode: queryFocus,
+        placeholder: placeholder,
+        semanticsLabel: semanticsLabel,
+        maxLines: 1,
+        submitOnEnter: false,
+        frameless: true,
+        showFocusBorder: false,
+        onSubmitted: onSubmitted,
+        onChanged: onChanged,
+      ).exp,
+      ValueListenableBuilder<TextEditingValue>(
+        valueListenable: queryController,
+        builder: (_, val, _) => val.text.isEmpty
+            ? const SizedBox.shrink()
+            : BistreIconButton(
+                key: const ValueKey<String>('palette_clear_query'),
+                iconBuilder: (c) => SearchClearGlyph(color: c),
+                dimension: 26,
+                semanticsLabel: l10n.t(L10nKey.settingsClearSearch),
+                onPressed: () {
+                  queryController.clear();
+                  onChanged('');
+                  queryFocus.requestFocus();
+                },
+              ),
+      ),
+      if (matchCounter case final counter?) ...[
+        const SizedBox(width: 8),
+        InkText.caption(
+          counter,
+          key: const ValueKey<String>('palette_match_counter'),
+          color: theme.inkMuted,
+          tabularFigures: true,
+          textDirection: TextDirection.ltr,
+          singleLine: true,
+        ),
+      ],
+    ], max: true);
+    return flushHeader
+        ? ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 28),
+            child: row,
+          )
+        : row;
+  }
 
   Widget _buildSearchHeader(
     BuildContext context,
     BistreThemeData theme,
     BistreLocalizationController l10n,
   ) {
+    final row = _buildSearchRow(theme, l10n);
+    if (flushHeader) {
+      return BistreSpacing.xy(16, 11).pad(
+        trailing == null
+            ? row
+            : bistreRow([
+                row.exp,
+                const SizedBox(width: 8),
+                trailing!,
+              ], max: true),
+      );
+    }
     final searchBox = ListenableBuilder(
       listenable: queryFocus,
       builder: (context, child) {
@@ -81,47 +158,7 @@ class PaletteModalFrame extends StatelessWidget {
           child: child!,
         );
       },
-      child: BistreSpacing.steb(12, 8, 8, 8).pad(
-        bistreRow([
-          ListenableBuilder(
-            listenable: Listenable.merge([queryController, queryFocus]),
-            builder: (_, _) => SearchLensGlyph(
-              active: queryController.text.isNotEmpty || queryFocus.hasFocus,
-              size: 16,
-              reduceMotionOverride: reduceMotionOverride,
-            ),
-          ),
-          const SizedBox(width: 10),
-          QuillInput(
-            controller: queryController,
-            focusNode: queryFocus,
-            placeholder: placeholder,
-            semanticsLabel: semanticsLabel,
-            maxLines: 1,
-            submitOnEnter: false,
-            frameless: true,
-            showFocusBorder: false,
-            onSubmitted: onSubmitted,
-            onChanged: onChanged,
-          ).exp,
-          ValueListenableBuilder<TextEditingValue>(
-            valueListenable: queryController,
-            builder: (_, val, _) => val.text.isEmpty
-                ? const SizedBox.shrink()
-                : BistreIconButton(
-                    key: const ValueKey<String>('palette_clear_query'),
-                    iconBuilder: (c) => SearchClearGlyph(color: c),
-                    dimension: 26,
-                    semanticsLabel: l10n.t(L10nKey.settingsClearSearch),
-                    onPressed: () {
-                      queryController.clear();
-                      onChanged('');
-                      queryFocus.requestFocus();
-                    },
-                  ),
-          ),
-        ], max: true),
-      ),
+      child: BistreSpacing.steb(12, 8, 8, 8).pad(row),
     );
     return BistreSpacing.steb(12, 12, 12, 10).pad(
       trailing == null
@@ -409,6 +446,7 @@ Widget buildPaletteTile({
   key: tileKey,
   semanticsLabel: semanticsLabel,
   selected: isSelected,
+  insetFocusRing: flush,
   focusBorderRadius: flush ? 0 : BistreRadius.r10,
   onHoverChanged: (inside) {
     if (inside) onHoverEnter();
@@ -520,7 +558,8 @@ mixin PaletteModalStateMixin<T extends StatefulWidget> on State<T> {
   }
 }
 
-/// Shared keyboard navigation handler for `CommandPalette` and `GlobalSearchModal`.
+/// Shared keyboard navigation handler for `CommandPalette`, `ShortcutsOverlay`,
+/// and `GlobalSearchModal`. Supports hierarchical `Escape` when [onClearQuery] is provided.
 KeyEventResult handlePaletteKeyEvent({
   required KeyEvent event,
   required TextEditingValue editingValue,
@@ -528,9 +567,16 @@ KeyEventResult handlePaletteKeyEvent({
   required int selectedIndex,
   required ValueChanged<int> onSelect,
   required VoidCallback onActivate,
+  VoidCallback? onClearQuery,
 }) {
   if (event is! KeyDownEvent || isImeComposing(editingValue)) {
     return KeyEventResult.ignored;
+  }
+  if (event.logicalKey == LogicalKeyboardKey.escape &&
+      editingValue.text.isNotEmpty &&
+      onClearQuery != null) {
+    onClearQuery();
+    return KeyEventResult.handled;
   }
   final next = BistreListboxStep.nextIndex(
     event,

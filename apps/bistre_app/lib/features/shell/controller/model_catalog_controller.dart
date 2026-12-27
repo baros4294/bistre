@@ -37,7 +37,7 @@ class ModelCatalogController {
     () => persistControllerKv(
       _folio,
       'settings.default_models',
-      jsonEncode(next.toJson()),
+      jsonEncode(next.toWireMap()),
     ),
     savedToastKey: L10nKey.toastSettingsSaved,
     notifyMask: StoreMask.provider,
@@ -85,7 +85,7 @@ class ModelCatalogController {
                 },
                 catalog: switch (item['catalog']) {
                   final Map<Object?, Object?> cat =>
-                    EngineModelCatalogInfo.fromJson(cat.cast()),
+                    EngineModelCatalogInfo.fromWireMap(cat.cast()),
                   _ => null,
                 },
               ),
@@ -108,7 +108,7 @@ class ModelCatalogController {
                 {
                   'id': m.id,
                   'displayName': m.displayName,
-                  if (m.catalog != null) 'catalog': m.catalog!.toJson(),
+                  if (m.catalog != null) 'catalog': m.catalog!.toWireMap(),
                 },
             ],
           }),

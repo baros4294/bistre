@@ -2061,9 +2061,15 @@ jobs:
             set -euo pipefail
             cd apps/bistre_app
             if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-              flutter build linux --release --no-pub --obfuscate --split-debug-info=build/debug-info
+              flutter build linux --release --no-pub --analyze-size --dart-define=BISTRE_TARGET_PLATFORM=linux
+              flutter build linux --release --no-pub --obfuscate --split-debug-info=build/debug-info --dart-define=BISTRE_TARGET_PLATFORM=linux
+              rm -f build/linux/x64/release/bundle/data/flutter_assets/shaders/ink_sparkle.frag \
+                    build/linux/x64/release/bundle/data/flutter_assets/shaders/stretch_effect.frag
             else
-              flutter build windows --release --no-pub --obfuscate --split-debug-info=build/debug-info
+              flutter build windows --release --no-pub --analyze-size --dart-define=BISTRE_TARGET_PLATFORM=windows
+              flutter build windows --release --no-pub --obfuscate --split-debug-info=build/debug-info --dart-define=BISTRE_TARGET_PLATFORM=windows
+              rm -f build/windows/x64/runner/Release/data/flutter_assets/shaders/ink_sparkle.frag \
+                    build/windows/x64/runner/Release/data/flutter_assets/shaders/stretch_effect.frag
             fi
           ) >"$flutter_log" 2>&1 &
           pid_flutter=$!
@@ -2142,19 +2148,36 @@ jobs:
           printf 'Daemon Health Smoke\tpass\t%s\tjust test-rust\tWAL + diag.ok\n' "$((t1 - t0))" >> "$gates_tsv"
 
           t0="$(date +%s)"
+          max_daemon_bytes="$(awk '
+            /^[ \t]*pub const DESKTOP_DAEMON_HARD_FAIL_BYTES:[ \t]*u64[ \t]*=/ {
+              expr = $0
+              sub(/^.*=[ \t]*/, "", expr)
+              sub(/;.*$/, "", expr)
+              gsub(/[ \t\r_]/, "", expr)
+              if (expr ~ /^[0-9]+(\*[0-9]+)*$/) {
+                n = split(expr, parts, "*")
+                val = 1
+                for (i = 1; i <= n; i++) val *= parts[i]
+                printf "%.0f\n", val
+              }
+              exit
+            }
+          ' tools/bistre-tool/src/size_check.rs)"
           if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-            max_daemon_bytes=7864320
             max_ffi_bytes=2050000
           else
-            max_daemon_bytes=6815744
             max_ffi_bytes=3145728
           fi
           daemon_bytes="$(wc -c < "$daemon_bin" | tr -d '[:space:]')"
           ffi_bytes="$(wc -c < "$ffi_lib" | tr -d '[:space:]')"
-          echo "Binary size ratchet: ${daemon_bin}=${daemon_bytes} bytes (max ${max_daemon_bytes}), ${ffi_lib}=${ffi_bytes} bytes (max ${max_ffi_bytes})"
           ratchet_err=""
-          if [ "$daemon_bytes" -gt "$max_daemon_bytes" ] || [ "$ffi_bytes" -gt "$max_ffi_bytes" ]; then
-            ratchet_err="Binary size ratchet exceeded: daemon=${daemon_bytes} (max ${max_daemon_bytes}), ffi=${ffi_bytes} (max ${max_ffi_bytes})"
+          if ! [[ "$max_daemon_bytes" =~ ^[0-9]+$ ]] || [ "$max_daemon_bytes" -le 0 ]; then
+            ratchet_err="Failed to parse DESKTOP_DAEMON_HARD_FAIL_BYTES from tools/bistre-tool/src/size_check.rs"
+          else
+            echo "Binary size ratchet: ${daemon_bin}=${daemon_bytes} bytes (max ${max_daemon_bytes}), ${ffi_lib}=${ffi_bytes} bytes (max ${max_ffi_bytes})"
+            if [ "$daemon_bytes" -gt "$max_daemon_bytes" ] || [ "$ffi_bytes" -gt "$max_ffi_bytes" ]; then
+              ratchet_err="Binary size ratchet exceeded: daemon=${daemon_bytes} (max ${max_daemon_bytes}), ffi=${ffi_bytes} (max ${max_ffi_bytes})"
+            fi
           fi
           if [ "$RUNNER_OS_NAME" = "Linux" ] && [ -z "$ratchet_err" ]; then
             rela_max_bytes=65536
@@ -2450,7 +2473,8 @@ jobs:
           (
             set -euo pipefail
             bash ../../.github/scripts/build-android-ffi.sh arm64-v8a
-            bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-arm64 --obfuscate --split-debug-info=build/debug-info
+            bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-arm64 --analyze-size --dart-define=BISTRE_TARGET_PLATFORM=android
+            bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-arm64 --obfuscate --split-debug-info=build/debug-info --dart-define=BISTRE_TARGET_PLATFORM=android
           ) 2>&1 | tee "$log_tmp"
           rc="${PIPESTATUS[0]}"
           set -e
@@ -2719,7 +2743,7 @@ jobs:
           (
             set -euo pipefail
             bash ../../.github/scripts/build-android-ffi.sh x86_64
-            bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-x64 --obfuscate --split-debug-info=build/debug-info-x64
+            bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-x64 --obfuscate --split-debug-info=build/debug-info-x64 --dart-define=BISTRE_TARGET_PLATFORM=android
             if [ "${COLOREDBOX_FLOOR_CACHE_HIT:-}" = "true" ] && [ -s "${ci_dir}/coloredbox-floor-x86_64-release.apk" ]; then
               echo "Using cached ColoredBox floor APK: ${ci_dir}/coloredbox-floor-x86_64-release.apk"
             else

@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart' show EngineNodeAttachment;
@@ -10,8 +12,10 @@ import '../../../bridge/display_frame.dart'
         ProjectedDiffLine,
         ProjectedSplitDiffRow,
         projectDiffFrameOrNull;
+import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/controls/press_feedback.dart';
+import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
@@ -373,6 +377,9 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
 
   GlobalKey _keyForHunk(int idx) => _hunkKeys.putIfAbsent(idx, GlobalKey.new);
 
+  void _copyText(String text) =>
+      unawaited(Clipboard.setData(ClipboardData(text: text)));
+
   Widget _buildCardHeader(
     BistreThemeData theme,
     BistreLocalizationController l10n,
@@ -411,12 +418,25 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
                         InkText.caption(
                           filePath,
                           color: theme.inkPrimary,
+                          fontWeight: FontWeight.w500,
                           singleLine: true,
                           textDirection: TextDirection.ltr,
                         ).flexible,
                       ],
                       if (hasCounts) buildDiffLineCountsBadge(theme, l10n, c),
                     ], spacing: 8).exp,
+                    if (widget.diffText.isNotEmpty)
+                      BistreCopyIconButton(
+                        key: const ValueKey<String>('tool_diff_copy_button'),
+                        dimension: 24,
+                        size: 12,
+                        color: theme.inkSecondary,
+                        copiedColor: theme.statusOk,
+                        deferChrome: true,
+                        semanticsLabel: l10n.t(L10nKey.chatActionCopy),
+                        copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+                        onCopy: () => _copyText(widget.diffText),
+                      ),
                     if (showSplitToggle)
                       EngravedButton(
                         key: const ValueKey('tool_diff_mode_toggle'),
@@ -430,7 +450,7 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
                         onPressed: () => setState(() => _split = !split),
                       ),
                   ],
-                  spacing: 8,
+                  spacing: 6,
                   max: true,
                 ),
               ),
@@ -511,6 +531,8 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
                       _buildBlock(
                         b,
                         theme,
+                        l10n,
+                        frame.lines,
                         rowExtent: rowExtent,
                         unwrapped: true,
                         reduce: reduce,
@@ -529,6 +551,8 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
             itemBuilder: (_, index) => _buildBlock(
               blocks[index],
               theme,
+              l10n,
+              frame.lines,
               rowExtent: rowExtent,
               unwrapped: false,
               reduce: reduce,
@@ -546,6 +570,15 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
     if (widget.fillHeight) {
       return ColoredBox(color: theme.bgCanvas, child: inner).exp;
     }
+    final transitionedInner = RepaintBoundary(
+      child: FolioSwitchTransition(
+        transitionKey: 'diff_mode:$split',
+        beginOpacity: 0.25,
+        duration: BistreMotion.micro,
+        reduceMotionOverride: widget.reduceMotionOverride,
+        child: inner,
+      ),
+    );
     final viewportHeight = math.min(
       widget.maxHeight,
       itemCount * rowExtent + 8.0,
@@ -560,7 +593,7 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
           filePath: effectivePath,
           showSplitToggle: showSplitToggle,
         ),
-      SizedBox(height: viewportHeight, child: inner),
+      SizedBox(height: viewportHeight, child: transitionedInner),
     ]);
     if (widget.frameless) {
       final dividerColor = theme.reducedEffects
@@ -587,7 +620,9 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
 
   Widget _buildBlock(
     DiffDisplayBlock block,
-    BistreThemeData theme, {
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    List<ProjectedDiffLine> allLines, {
     required double rowExtent,
     required bool unwrapped,
     required bool reduce,
@@ -595,12 +630,16 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
     DiffUnifiedLineBlock() => _buildUnifiedLine(
       block,
       theme,
+      l10n,
+      allLines,
       unwrapped: unwrapped,
       reduce: reduce,
     ),
     DiffSplitRowBlock() => _buildSplitRow(
       block,
       theme,
+      l10n,
+      allLines,
       rowExtent: rowExtent,
       reduce: reduce,
     ),
@@ -633,7 +672,9 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
 
   Widget _buildUnifiedLine(
     DiffUnifiedLineBlock block,
-    BistreThemeData theme, {
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    List<ProjectedDiffLine> allLines, {
     required bool unwrapped,
     required bool reduce,
   }) {
@@ -647,6 +688,12 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
       unwrapped: unwrapped,
       focusedHunk: focused,
       reduceMotion: reduce,
+      hunkIndex: hunkIdx,
+      onCopyHunk: hunkIdx == null
+          ? null
+          : () => _copyText(extractDiffHunkText(allLines, hunkIdx)),
+      copyHunkLabel: l10n.t(L10nKey.chatActionCopy),
+      copiedHunkLabel: l10n.t(L10nKey.chatActionCopied),
     );
     return hunkIdx == null
         ? line
@@ -655,7 +702,9 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
 
   Widget _buildSplitRow(
     DiffSplitRowBlock block,
-    BistreThemeData theme, {
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    List<ProjectedDiffLine> allLines, {
     required double rowExtent,
     required bool reduce,
   }) {
@@ -668,6 +717,12 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
             theme,
             focusedHunk: focused,
             reduceMotion: reduce,
+            hunkIndex: hunkIdx,
+            onCopyHunk: hunkIdx == null
+                ? null
+                : () => _copyText(extractDiffHunkText(allLines, hunkIdx)),
+            copyHunkLabel: l10n.t(L10nKey.chatActionCopy),
+            copiedHunkLabel: l10n.t(L10nKey.chatActionCopied),
           )
         : _splitDiffRowView(
             block.row,
@@ -769,41 +824,14 @@ Widget _diffLine(
   bool unwrapped = false,
   bool focusedHunk = false,
   bool reduceMotion = false,
+  int? hunkIndex,
+  VoidCallback? onCopyHunk,
+  String? copyHunkLabel,
+  String? copiedHunkLabel,
 }) {
-  final (bg, signColor, codeColor, stripe, stripeW) = switch (kind) {
-    'added' => (
-      theme.statusOk.withValues(alpha: theme.isDark ? 0.16 : 0.10),
-      theme.statusOk,
-      theme.inkPrimary,
-      theme.statusOk,
-      2.5,
-    ),
-    'removed' => (
-      theme.statusErr.withValues(alpha: theme.isDark ? 0.16 : 0.10),
-      theme.statusErr,
-      theme.inkPrimary,
-      theme.statusErr,
-      2.5,
-    ),
-    'hunk' => (
-      focusedHunk
-          ? theme.accentWax.withValues(alpha: theme.isDark ? 0.20 : 0.12)
-          : theme.accentBrass.withValues(alpha: theme.isDark ? 0.10 : 0.06),
-      focusedHunk ? theme.accentWax : theme.accentBrass,
-      focusedHunk ? theme.accentWax : theme.accentBrass,
-      focusedHunk ? theme.accentWax : theme.accentBrass.withValues(alpha: 0.45),
-      focusedHunk ? 3.0 : 2.0,
-    ),
-    _ => (
-      theme.bgCanvas.withValues(alpha: 0),
-      theme.inkMuted,
-      theme.inkSecondary,
-      null,
-      0.0,
-    ),
-  };
+  final pal = resolveDiffLinePalette(theme, kind, focusedHunk: focusedHunk);
   final codeStyle = BistreTypography.codeBlock(
-    codeColor,
+    pal.codeColor,
     config: theme.typography,
   );
   final hasSign = (kind == 'added' || kind == 'removed') && line.isNotEmpty;
@@ -814,8 +842,8 @@ Widget _diffLine(
               TextSpan(
                 text: line.substring(0, 1),
                 style: codeStyle.copyWith(
-                  color: signColor,
-                  fontWeight: FontWeight.w600,
+                  color: pal.signColor,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
               TextSpan(text: line.substring(1), style: codeStyle),
@@ -823,8 +851,13 @@ Widget _diffLine(
           )
         : TextSpan(
             text: line,
-            style: focusedHunk
-                ? codeStyle.copyWith(fontWeight: FontWeight.w600)
+            style: kind == 'hunk'
+                ? codeStyle.copyWith(
+                    fontWeight: focusedHunk ? FontWeight.w600 : FontWeight.w500,
+                    fontFeatures: const <FontFeature>[
+                      FontFeature.tabularFigures(),
+                    ],
+                  )
                 : codeStyle,
           ),
     maxLines: unwrapped ? null : 1,
@@ -833,48 +866,71 @@ Widget _diffLine(
   ).align(AlignmentDirectional.centerStart);
 
   final codeCell = BistreSpacing.steb(
-    lineNumber != null ? 8 : (stripe != null ? 9 : 11),
+    lineNumber != null ? 8 : (pal.stripe != null ? 9 : 11),
     2,
     10,
     2,
   ).pad(textWidget);
   final rowChild = bistreRow([
     if (lineNumber != null)
-      DecoratedBox(
-        decoration: BoxDecoration(
-          border: BorderDirectional(
-            end: BorderSide(
-              color: theme.reducedEffects
-                  ? theme.borderControl
-                  : theme.borderHairline,
-            ),
+      SelectionContainer.disabled(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: pal.gutterBg,
+            border: BorderDirectional(end: BorderSide(color: pal.dividerColor)),
           ),
-        ),
-        child: SizedBox(
-          width: 34,
-          child: BistreSpacing.only(e: 6).pad(
-            Text(
-              '$lineNumber',
-              textAlign: TextAlign.end,
-              maxLines: 1,
-              style: codeStyle.copyWith(
-                color: theme.inkMuted,
-                fontSize: (codeStyle.fontSize ?? 13) - 1,
-                fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
-              ),
-            ).align(AlignmentDirectional.centerEnd),
+          child: SizedBox(
+            width: 38,
+            child: BistreSpacing.only(e: 7).pad(
+              Text(
+                '$lineNumber',
+                textAlign: TextAlign.end,
+                maxLines: 1,
+                style: codeStyle.copyWith(
+                  color: theme.reducedEffects
+                      ? theme.inkSecondary
+                      : theme.inkMuted,
+                  fontSize: (codeStyle.fontSize ?? 13) - 1,
+                  fontFeatures: const <FontFeature>[
+                    FontFeature.tabularFigures(),
+                  ],
+                ),
+              ).align(AlignmentDirectional.centerEnd),
+            ),
           ),
         ),
       ),
     unwrapped ? codeCell : codeCell.exp,
+    if (kind == 'hunk' && onCopyHunk != null && hunkIndex != null)
+      BistreSpacing.only(e: 6).pad(
+        BistreCopyIconButton(
+          key: ValueKey<String>('diff_copy_hunk_$hunkIndex'),
+          size: 11,
+          dimension: 20,
+          color: pal.codeColor,
+          copiedColor: theme.statusOk,
+          deferChrome: true,
+          semanticsLabel: copyHunkLabel ?? 'Copy',
+          copiedSemanticsLabel: copiedHunkLabel ?? 'Copied',
+          onCopy: onCopyHunk,
+        ),
+      ),
   ], max: !unwrapped);
   final decoration = BoxDecoration(
-    color: bg,
-    border: stripe != null
+    color: pal.bg,
+    border: kind == 'hunk'
         ? BorderDirectional(
-            start: BorderSide(color: stripe, width: stripeW),
+            top: BorderSide(color: pal.dividerColor),
+            bottom: BorderSide(color: pal.dividerColor),
+            start: pal.stripe != null
+                ? BorderSide(color: pal.stripe!, width: pal.stripeWidth)
+                : BorderSide.none,
           )
-        : null,
+        : (pal.stripe != null
+              ? BorderDirectional(
+                  start: BorderSide(color: pal.stripe!, width: pal.stripeWidth),
+                )
+              : null),
   );
   if (kind == 'hunk' && !reduceMotion) {
     return EaseDecoration(decoration: decoration, child: rowChild);

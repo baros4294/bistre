@@ -344,7 +344,10 @@ void registerThreadExportTests() {
             .toList(growable: false);
         final actionsIdx = labels.indexOf(s.t(L10nKey.paletteSectionActions));
         expect(actionsIdx, greaterThanOrEqualTo(0));
-        expect(labels[actionsIdx + 1], s.t(L10nKey.shortcutNewFolio));
+        final firstActionLabel = labels
+            .skip(actionsIdx + 1)
+            .firstWhere((label) => int.tryParse(label) == null);
+        expect(firstActionLabel, s.t(L10nKey.shortcutNewFolio));
         expect(
           find.descendant(
             of: pal,

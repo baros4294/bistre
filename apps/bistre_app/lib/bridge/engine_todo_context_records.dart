@@ -1,5 +1,3 @@
-import 'engine_settings_record.dart';
-
 /// One `@` context mention token requested for Rust-side resolution.
 class EngineContextMentionRequest {
   const EngineContextMentionRequest({required this.kind, this.target = ''});
@@ -7,7 +5,7 @@ class EngineContextMentionRequest {
   final String kind;
   final String target;
 
-  Map<String, Object?> toJson() => <String, Object?>{
+  Map<String, Object?> toWireMap() => <String, Object?>{
     'kind': kind,
     'target': target,
   };
@@ -34,20 +32,11 @@ class EngineResolvedContextItem {
     this.errorDetail,
   });
 
-  EngineResolvedContextItem.fromJson(Map<String, Object?> m)
-    : kind = jsonStr(m, 'kind', 'unknown'),
-      target = jsonStr(m, 'target'),
-      label = jsonStr(m, 'label'),
-      content = jsonStr(m, 'content'),
-      truncated = jsonBool(m, 'truncated'),
-      ok = jsonBool(m, 'ok'),
-      errorDetail = m['error_detail'] as String?;
-
   final String kind, target, label, content;
   final bool truncated, ok;
   final String? errorDetail;
 
-  Map<String, Object?> toJson() => <String, Object?>{
+  Map<String, Object?> toWireMap() => <String, Object?>{
     'kind': kind,
     'target': target,
     'label': label,
@@ -89,9 +78,6 @@ class EngineContextChip {
 /// Batch resolution response for one composer turn.
 class EngineResolveContextResponse {
   const EngineResolveContextResponse({this.items = const []});
-
-  EngineResolveContextResponse.fromJson(Map<String, Object?> m)
-    : items = jsonMapList(m['items'], EngineResolvedContextItem.fromJson);
 
   final List<EngineResolvedContextItem> items;
 }

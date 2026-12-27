@@ -16,11 +16,13 @@ String formatLocalTimezoneLabel(DateTime dt) {
 /// `every 30m` (s, m, h, d) and a 5-field cron (with optional `TZ=` / `CRON_TZ=` prefix).
 /// When [timezone] (and optional [utcOffset]) is supplied for a bare 5-field UTC cron,
 /// the daily time is displayed in that timezone rather than a hardcoded UTC suffix.
+/// Defaults to 24-hour `HH:mm` when [use24Hour] is omitted.
 String scheduleInWords(
   BistreLocalizationController l10n,
   String expr, {
   String? timezone,
   Duration? utcOffset,
+  bool use24Hour = true,
 }) {
   final raw = expr.trim();
   final tzMatch = RegExp(
@@ -62,9 +64,14 @@ String scheduleInWords(
     displayMinutes = (displayMinutes + utcOffset.inMinutes) % 1440;
     if (displayMinutes < 0) displayMinutes += 1440;
   }
-  final h = (displayMinutes ~/ 60).toString().padLeft(2, '0');
-  final m = (displayMinutes % 60).toString().padLeft(2, '0');
-  final time = '$h:$m';
+  final displayDt = DateTime(
+    2000,
+    1,
+    1,
+    displayMinutes ~/ 60,
+    displayMinutes % 60,
+  );
+  final time = l10n.formatClockTime(displayDt, use24Hour: use24Hour);
   if (effectiveZone != null && effectiveZone.isNotEmpty) {
     return l10n.t(L10nKey.automationsDailyAtTz, {
       'time': time,
@@ -72,6 +79,18 @@ String scheduleInWords(
     });
   }
   return l10n.t(L10nKey.automationsDailyAt, {'time': time});
+}
+
+/// Formats a scheduled job's next-run epoch milliseconds as tabular ISO date +
+/// system-aware clock time (`YYYY-MM-DD HH:mm` or `YYYY-MM-DD h:mm AM/PM`).
+String? formatScheduleNextRun(
+  BistreLocalizationController l10n,
+  int nextRunMs, {
+  bool use24Hour = true,
+}) {
+  if (nextRunMs <= 0) return null;
+  final dt = DateTime.fromMillisecondsSinceEpoch(nextRunMs);
+  return l10n.formatIsoDateTime(dt, use24Hour: use24Hour);
 }
 
 /// The last run's outcome in words; nothing before the first run.

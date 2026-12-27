@@ -38,12 +38,12 @@ void main() {
   testWidgets(
     'ShortcutsSettingsView renders only in-app shortcuts with no Quick Entry section and UiDisplayPrefs tolerates legacy keys',
     (t) async {
-      final legacy = UiDisplayPrefs.fromJson(<String, Object?>{
+      final legacy = UiDisplayPrefs.fromWireMap(<String, Object?>{
         'systemTrayEnabled': true,
         'quickEntryShortcut': 'Ctrl+Alt+Shift+B',
       });
       expect(legacy.systemTrayEnabled, isTrue);
-      expect(legacy.toJson().containsKey('quickEntryShortcut'), isFalse);
+      expect(legacy.toWireMap().containsKey('quickEntryShortcut'), isFalse);
 
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
@@ -528,7 +528,7 @@ void main() {
         final previewText = find.byWidgetPredicate(
           (w) =>
               w is Text &&
-              w.textSpan?.toPlainText().contains('fn greet(') == true,
+              w.textSpan?.toPlainText().contains('pub fn run_wal(') == true,
         );
         Color? previewBg() {
           final boxes = t.widgetList<DecoratedBox>(
