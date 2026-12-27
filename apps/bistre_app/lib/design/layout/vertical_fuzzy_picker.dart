@@ -325,19 +325,32 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
   }
 }
 
-/// Computes WCAG-safe highlight foreground and background wash colors for fuzzy
-/// and search match spans against elevated surfaces.
-({Color ink, Color wash}) fuzzyMatchHighlightColors(BistreThemeData theme) {
+/// Computes WCAG AA (`>= 4.5:1`) / High Contrast AAA (`>= 7.0:1`) highlight
+/// foreground and background wash colors for fuzzy and search match spans
+/// against [surfaceBg] (defaulting to `theme.bgElevated`).
+({Color ink, Color wash}) fuzzyMatchHighlightColors(
+  BistreThemeData theme, {
+  Color? surfaceBg,
+}) {
+  final baseBg = surfaceBg ?? theme.bgElevated;
+  final minRatio = theme.reducedEffects ? 7.0 : 4.5;
   final wash = theme.selectionFill;
-  final effectiveBg = BistreHsv.blendOver(wash, theme.bgElevated);
+  final effectiveBg = BistreHsv.blendOver(wash, baseBg);
   final brassContrast = BistreAccentOption.contrastRatio(
     theme.accentBrass,
     effectiveBg,
   );
-  return (
-    ink: brassContrast >= 4.5 ? theme.accentBrass : theme.inkPrimary,
-    wash: wash,
+  if (brassContrast >= minRatio) {
+    return (ink: theme.accentBrass, wash: wash);
+  }
+  final primaryContrast = BistreAccentOption.contrastRatio(
+    theme.inkPrimary,
+    effectiveBg,
   );
+  if (primaryContrast >= minRatio) {
+    return (ink: theme.inkPrimary, wash: wash);
+  }
+  return (ink: theme.inkPrimary, wash: theme.bgSurface.withValues(alpha: 0.35));
 }
 
 /// Renders an editorial row label with diacritic-tolerant fuzzy match highlight spans
