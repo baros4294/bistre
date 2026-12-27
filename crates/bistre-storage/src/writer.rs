@@ -25,6 +25,10 @@ pub(crate) enum WriterMessage {
     ShrinkMemory {
         reply: mpsc::SyncSender<BistreResult<()>>,
     },
+    #[cfg(any(test, feature = "test-support"))]
+    InspectDeferredOpen {
+        reply: mpsc::SyncSender<bool>,
+    },
     Shutdown {
         mark_clean: bool,
         reply: mpsc::SyncSender<BistreResult<CheckpointStats>>,
@@ -78,10 +82,11 @@ pub(crate) fn shutdown_writer_conn(
 pub(crate) fn shutdown_unopened_writer(
     db_path: &Path,
     read_pool: &ReadPool,
+    has_written: bool,
     mark_clean: bool,
     baseline_meta: (u64, bool),
 ) -> BistreResult<CheckpointStats> {
-    if durability::wal_is_absent_or_empty(db_path) {
+    if durability::wal_is_absent_or_empty(db_path) && (!has_written || !mark_clean) {
         if mark_clean {
             durability::write_clean_shutdown_sentinel(db_path, baseline_meta.0, baseline_meta.1)?;
         } else {
@@ -94,7 +99,39 @@ pub(crate) fn shutdown_unopened_writer(
         });
     }
     let conn = durability::open_configured_writer_clean(db_path)?;
-    shutdown_writer_conn(&conn, db_path, read_pool, false, mark_clean, baseline_meta)
+    shutdown_writer_conn(
+        &conn,
+        db_path,
+        read_pool,
+        has_written,
+        mark_clean,
+        baseline_meta,
+    )
+}
+
+fn shrink_and_evict_writer(
+    slot: &mut Option<Connection>,
+    db_path: &Path,
+    deferred_open: &mut bool,
+    deferred_pragmas: &mut bool,
+) -> BistreResult<()> {
+    let Some(conn) = slot.as_ref() else {
+        return if *deferred_open {
+            Ok(())
+        } else {
+            Err(writer_poisoned_error())
+        };
+    };
+    if !durability::wal_is_absent_or_empty(db_path) {
+        conn.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |_| Ok(()))
+            .map_err(durability::map_sqlite_err)?;
+    }
+    conn.flush_prepared_statement_cache();
+    durability::exec_batch(conn, "PRAGMA shrink_memory;")?;
+    drop(slot.take());
+    *deferred_open = true;
+    *deferred_pragmas = true;
+    Ok(())
 }
 
 fn execute_writer_task(
@@ -164,13 +201,20 @@ fn spawn_writer_thread(
                         &mut has_written,
                     ),
                     WriterMessage::ShrinkMemory { reply } => {
-                        let outcome = match slot.as_ref() {
-                            Some(c) => durability::exec_batch(c, "PRAGMA shrink_memory;"),
-                            None if deferred_open => Ok(()),
-                            None => Err(writer_poisoned_error()),
-                        };
+                        let outcome = shrink_and_evict_writer(
+                            &mut slot,
+                            &db_path,
+                            &mut deferred_open,
+                            &mut deferred_pragmas,
+                        );
                         if reply.send(outcome).is_err() {
                             tracing::debug!("storage shrink_memory reply receiver dropped");
+                        }
+                    }
+                    #[cfg(any(test, feature = "test-support"))]
+                    WriterMessage::InspectDeferredOpen { reply } => {
+                        if reply.send(deferred_open && slot.is_none()).is_err() {
+                            tracing::debug!("storage inspect reply receiver dropped");
                         }
                     }
                     WriterMessage::Shutdown { mark_clean, reply } => {
@@ -186,6 +230,7 @@ fn spawn_writer_thread(
                             None if deferred_open => shutdown_unopened_writer(
                                 &db_path,
                                 &read_pool,
+                                has_written,
                                 mark_clean,
                                 baseline_meta,
                             ),

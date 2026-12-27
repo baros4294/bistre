@@ -36,6 +36,11 @@ const LIST_RUNNING_TOOL_STEPS_SQL: &str = concat!(
     active_run_status_sql!(),
     " AND s.kind = 'tool_call' AND s.status = 'running'"
 );
+const HAS_INTERRUPTED_RECOVERY_WORK_SQL: &str = concat!(
+    "SELECT EXISTS(SELECT 1 FROM agent_runs WHERE ",
+    active_run_status_sql!(),
+    ") OR EXISTS(SELECT 1 FROM tool_execution_intents WHERE state IN ('pending', 'executing')) OR EXISTS(SELECT 1 FROM cron_jobs WHERE last_status IN ('started', 'triggered'))"
+);
 
 pub(crate) fn write_agent_run_update(
     tx: &rusqlite::Transaction<'_>,
@@ -98,6 +103,22 @@ impl StorageHandle {
         &self,
         replay_safe_tools: &[&str],
     ) -> BistreResult<InterruptedRecoveryBatch> {
+        let has_work: bool = crate::query_one(
+            &*self.open_reader()?,
+            HAS_INTERRUPTED_RECOVERY_WORK_SQL,
+            [],
+            |row| row.get(0),
+        )?;
+        if !has_work {
+            return Ok(InterruptedRecoveryBatch {
+                recovered_runs: Vec::new(),
+                interrupted_non_idempotent_steps: 0,
+                interrupted_replay_safe_steps: 0,
+                recovered_cron_jobs: 0,
+                indeterminate_tool_intents: 0,
+                replayable_tool_intents: Vec::new(),
+            });
+        }
         let safe_set: HashSet<String> = replay_safe_tools.iter().map(|&s| s.to_owned()).collect();
         let now = now_unix_ms();
         let shared = Arc::clone(&self.shared);
