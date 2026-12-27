@@ -3,7 +3,8 @@
 ///
 /// For any UI/UX, layout, or motion change, pair these static screenshots and Linux gallery
 /// goldens with an audit of the full 60 fps H.264 MP4 walkthroughs
-/// (`docs/assets/bistre-demo-60fps.mp4` and `docs/assets/bistre-demo-mobile-60fps.mp4`, captured at
+/// (`demos/bistre-demo-60fps.mp4` and `demos/bistre-demo-mobile-60fps.mp4` on the orphan `assets`
+/// branch, captured at
 /// `16 ms` VSYNC steps via
 /// `cd apps/bistre_app && BISTRE_CAPTURE_DEMO=1 flutter test --no-pub test/demo_capture.dart`
 /// from `apps/bistre_app/test/demo_capture.dart` and assembled via

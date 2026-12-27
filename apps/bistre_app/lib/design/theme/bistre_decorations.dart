@@ -132,8 +132,14 @@ Border menuFocusBorder(BistreThemeData theme, {required bool focused}) {
 
 /// Single-source responsive layout contract across all OS targets.
 abstract final class BistreBreakpoints {
+  /// Compact tablet / unfolded foldable floor (600-900 dp tablet ergonomics band).
+  static const double tablet = 600.0;
+
   /// Below 720 dp: phone / narrow split-screen (overlay drawer, bottom-sheet pickers, 12 dp gutters).
   static const double phone = 720.0;
+
+  /// Upper bound of the tablet touch-ergonomics band (600-900 dp).
+  static const double tabletMax = 900.0;
 
   /// Below 480 dp total height: landscape phone / short viewport (non-docked sidebar, compact chrome).
   static const double shortViewportHeight = 480.0;
@@ -162,6 +168,8 @@ enum ViewportLayoutAspect {
   isWide,
   canDockInspector,
   isPhone,
+  isTablet,
+  isTouchViewport,
   isCompactHeight,
   isCompactViewport,
   keyboardOpen,
@@ -178,6 +186,8 @@ class ViewportLayoutData {
     required this.isWide,
     required this.canDockInspector,
     required this.isPhone,
+    required this.isTablet,
+    required this.isTouchViewport,
     required this.isCompactHeight,
     required this.isCompactViewport,
     required this.keyboardOpen,
@@ -189,6 +199,8 @@ class ViewportLayoutData {
   final bool isWide;
   final bool canDockInspector;
   final bool isPhone;
+  final bool isTablet;
+  final bool isTouchViewport;
   final bool isCompactHeight;
   final bool isCompactViewport;
   final bool keyboardOpen;
@@ -203,6 +215,8 @@ class ViewportLayoutData {
           other.isWide == isWide &&
           other.canDockInspector == canDockInspector &&
           other.isPhone == isPhone &&
+          other.isTablet == isTablet &&
+          other.isTouchViewport == isTouchViewport &&
           other.isCompactHeight == isCompactHeight &&
           other.isCompactViewport == isCompactViewport &&
           other.keyboardOpen == keyboardOpen &&
@@ -215,6 +229,8 @@ class ViewportLayoutData {
     isWide,
     canDockInspector,
     isPhone,
+    isTablet,
+    isTouchViewport,
     isCompactHeight,
     isCompactViewport,
     keyboardOpen,
@@ -245,6 +261,9 @@ class _ViewportLayoutModel extends InheritedModel<ViewportLayoutAspect> {
         ViewportLayoutAspect.canDockInspector =>
           data.canDockInspector != prev.canDockInspector,
         ViewportLayoutAspect.isPhone => data.isPhone != prev.isPhone,
+        ViewportLayoutAspect.isTablet => data.isTablet != prev.isTablet,
+        ViewportLayoutAspect.isTouchViewport =>
+          data.isTouchViewport != prev.isTouchViewport,
         ViewportLayoutAspect.isCompactHeight =>
           data.isCompactHeight != prev.isCompactHeight,
         ViewportLayoutAspect.isCompactViewport =>
@@ -306,6 +325,25 @@ class ViewportLayoutScope extends StatefulWidget {
     return MediaQuery.sizeOf(context).width < BistreBreakpoints.phone;
   }
 
+  static bool isTabletOf(BuildContext context) {
+    final scoped = maybeOf(context, aspect: ViewportLayoutAspect.isTablet);
+    if (scoped != null) return scoped.isTablet;
+    final width = MediaQuery.maybeSizeOf(context)?.width;
+    return width != null &&
+        width >= BistreBreakpoints.tablet &&
+        width < BistreBreakpoints.tabletMax;
+  }
+
+  static bool isTouchViewportOf(BuildContext context) {
+    final scoped = maybeOf(
+      context,
+      aspect: ViewportLayoutAspect.isTouchViewport,
+    );
+    if (scoped != null) return scoped.isTouchViewport;
+    final width = MediaQuery.maybeSizeOf(context)?.width;
+    return width != null && width < BistreBreakpoints.tabletMax;
+  }
+
   static bool keyboardOpenOf(BuildContext context) {
     final scoped = maybeOf(context, aspect: ViewportLayoutAspect.keyboardOpen);
     if (scoped != null) return scoped.keyboardOpen;
@@ -359,6 +397,10 @@ class _ViewportLayoutScopeState extends State<ViewportLayoutScope> {
         .clamp(BistreSpacing.readingWidthMin, BistreSpacing.readingWidthMax);
     final textScale = textScaleOf(context).clamp(0.1, 10.0);
     final isPhone = size.width < BistreBreakpoints.phone;
+    final isTablet =
+        size.width >= BistreBreakpoints.tablet &&
+        size.width < BistreBreakpoints.tabletMax;
+    final isTouchViewport = size.width < BistreBreakpoints.tabletMax;
     final isWide =
         !isPhone && size.height >= BistreBreakpoints.shortViewportHeight;
     final compactHeight =
@@ -377,6 +419,8 @@ class _ViewportLayoutScopeState extends State<ViewportLayoutScope> {
         isWide: isWide,
         canDockInspector: canDockInspector,
         isPhone: isPhone,
+        isTablet: isTablet,
+        isTouchViewport: isTouchViewport,
         isCompactHeight: compactHeight,
         isCompactViewport: compactViewport,
         keyboardOpen: insetBottom > 0,
@@ -396,6 +440,14 @@ class _ViewportLayoutScopeState extends State<ViewportLayoutScope> {
 /// Whether [context]'s window width is narrower than [kPhoneBreakpoint].
 bool isPhoneWidth(BuildContext context) =>
     ViewportLayoutScope.isPhoneOf(context);
+
+/// Whether [context]'s window width falls within the 600-900 dp tablet ergonomics band.
+bool isTabletWidth(BuildContext context) =>
+    ViewportLayoutScope.isTabletOf(context);
+
+/// Whether [context]'s viewport is phone or tablet width (< 900 dp), requiring touch-grade hit targets.
+bool isTouchViewport(BuildContext context) =>
+    ViewportLayoutScope.isTouchViewportOf(context);
 
 /// Whether usable height above [MediaQuery.viewInsetsOf] is below [BistreBreakpoints.compactHeight].
 bool isCompactHeight(BuildContext context) {
