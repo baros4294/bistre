@@ -13,7 +13,7 @@ use std::time::Duration;
 use bistre_protocol::lock_or_recover;
 use tokio::io::Interest;
 use tokio::io::unix::AsyncFd;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{Notify, mpsc, oneshot};
 
 use super::client::{HttpError, TransportConfig, TransportRequest, TransportResponse};
 use super::curl_easy::{ActiveTransfer, build_easy_handle};
@@ -32,7 +32,6 @@ pub(super) enum DriverCmd {
         req: Box<TransportRequest>,
         resp_tx: oneshot::Sender<Result<TransportResponse, HttpError>>,
     },
-    Unpause(usize),
     Cancel(usize),
 }
 
@@ -187,6 +186,7 @@ async fn run_multi_driver(
 
     let mut transfers: HashMap<usize, ActiveTransfer> = HashMap::new();
     let mut easy_to_id: HashMap<usize, usize> = HashMap::new();
+    let unpause_notify = Arc::new(Notify::new());
     let mut running: c_int = 0;
     let mut timer: Option<Pin<Box<tokio::time::Sleep>>> = None;
 
@@ -202,7 +202,10 @@ async fn run_multi_driver(
         tokio::select! {
             cmd = cmd_rx.recv() => {
                 let Some(cmd) = cmd else { break };
-                handle_driver_cmd(lib, &multi, &cfg, cmd, &driver_tx, &mut transfers, &mut easy_to_id, &mut running);
+                handle_driver_cmd(lib, &multi, &cfg, cmd, &driver_tx, &unpause_notify, &mut transfers, &mut easy_to_id, &mut running);
+            }
+            () = unpause_notify.notified() => {
+                resume_paused_transfers(&multi, &transfers, &mut running);
             }
             () = async {
                 if let Some(sleep) = timer.as_mut() {
@@ -254,6 +257,24 @@ fn drive_ready_socket(
     }
 }
 
+fn resume_paused_transfers(
+    multi: &SafeMulti,
+    transfers: &HashMap<usize, ActiveTransfer>,
+    running: &mut c_int,
+) {
+    let mut resumed = false;
+    for active in transfers.values() {
+        if active.ctx.paused.load(Ordering::Acquire) && active.ctx.body_tx.capacity() > 0 {
+            active.ctx.paused.store(false, Ordering::SeqCst);
+            active.easy.pause_cont();
+            resumed = true;
+        }
+    }
+    if resumed {
+        multi.socket_action(CURL_SOCKET_TIMEOUT, 0, running);
+    }
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "Internal driver command dispatch keeping run_multi_driver concise."
@@ -264,6 +285,7 @@ fn handle_driver_cmd(
     cfg: &TransportConfig,
     cmd: DriverCmd,
     driver_tx: &mpsc::WeakSender<DriverCmd>,
+    unpause_notify: &Arc<Notify>,
     transfers: &mut HashMap<usize, ActiveTransfer>,
     easy_to_id: &mut HashMap<usize, usize>,
     running: &mut c_int,
@@ -273,8 +295,16 @@ fn handle_driver_cmd(
             if resp_tx.is_closed() {
                 return;
             }
-            match build_easy_handle(lib, cfg, id, *req, resp_tx, driver_tx.clone()) {
-                Ok(active) => {
+            match build_easy_handle(
+                lib,
+                cfg,
+                id,
+                *req,
+                driver_tx.clone(),
+                Arc::clone(unpause_notify),
+            ) {
+                Ok(mut active) => {
+                    active.ctx.resp_tx = Some(resp_tx);
                     easy_to_id.insert(active.easy.id(), id);
                     multi.add_handle(&active.easy);
                     transfers.insert(id, active);
@@ -282,16 +312,10 @@ fn handle_driver_cmd(
                 }
                 Err(err) => {
                     tracing::debug!(%err, "failed to configure libcurl easy handle");
+                    if resp_tx.send(Err(err)).is_err() {
+                        tracing::trace!(id, "curl setup error dropped after receiver closed");
+                    }
                 }
-            }
-        }
-        DriverCmd::Unpause(id) => {
-            if let Some(active) = transfers.get_mut(&id)
-                && active.ctx.paused
-            {
-                active.ctx.paused = false;
-                active.easy.pause_cont();
-                multi.socket_action(CURL_SOCKET_TIMEOUT, 0, running);
             }
         }
         DriverCmd::Cancel(id) => {
