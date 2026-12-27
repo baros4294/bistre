@@ -29,7 +29,11 @@ class StorageFileManagerRow extends StatelessWidget {
     bistreRow([
       InkText(f.relPath, role: InkTextRole.codeBlock, singleLine: true).exp,
       const SizedBox(width: 8),
-      InkText.caption(l10n.fileSize(f.sizeBytes), color: theme.inkMuted),
+      InkText.caption(
+        l10n.fileSize(f.sizeBytes),
+        color: theme.inkMuted,
+        tabularFigures: true,
+      ),
       if (f.deletable) ...[
         const SizedBox(width: 6),
         BistreTwoPressConfirmButton.icon(

@@ -477,20 +477,22 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
         ),
       ],
       detailChildrenBuilder: (context, wide) => <Widget>[
-        FolioFadeSlide(
-          key: ValueKey<Object>((
-            _creating,
-            _subpage,
-            _selectedId,
-            _editingModelId,
-          )),
-          beginOffset: _subpage != 'main' || _creating
-              ? const Offset(0.03, 0)
-              : const Offset(0, 0.014),
-          fade: true,
-          duration: BistreMotion.travelling,
-          reduceMotionOverride: ctrl.reduceMotionOverride,
-          child: buildRightPane(),
+        RepaintBoundary(
+          child: FolioFadeSlide(
+            key: ValueKey<Object>((
+              _creating,
+              _subpage,
+              _selectedId,
+              _editingModelId,
+            )),
+            beginOffset: _subpage != 'main' || _creating
+                ? const Offset(0.03, 0)
+                : const Offset(0, 0.014),
+            fade: true,
+            duration: BistreMotion.travelling,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
+            child: buildRightPane(),
+          ),
         ),
       ],
     );
