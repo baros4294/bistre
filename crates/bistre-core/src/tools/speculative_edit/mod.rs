@@ -85,6 +85,15 @@ pub(crate) async fn run_speculative_edit(
 }
 
 #[cfg(feature = "desktop-host")]
+enum StageOutcome {
+    ReadyToVerify {
+        primary: PathBuf,
+        session: session::SpeculativeEditSession,
+    },
+    RolledBack(ToolExecutionOutput),
+}
+
+#[cfg(feature = "desktop-host")]
 pub(crate) async fn run_speculative_edit(
     storage: &Arc<StorageHandle>,
     read_ledger: &Arc<ReadLedger>,
@@ -97,33 +106,81 @@ pub(crate) async fn run_speculative_edit(
     let req: SpeculativeEditRequest = bistre_protocol::from_json_value(args)
         .map_err(|_| err_invalid("invalid_speculative_request"))?;
     validate_speculative_request(&req)?;
-    let (primary, resolved_paths) = preflight_confinement(roots, &req, cancel)?;
 
-    let mut session = session::SpeculativeEditSession::begin(
+    let verify_checks = req.verify.clone();
+    let staged = stage_and_apply_blocking(
         Arc::clone(storage),
         Arc::clone(read_ledger),
-        ids.0.to_owned(),
+        roots.to_vec(),
+        (
+            ids.0.to_owned(),
+            ids.1.map(str::to_owned),
+            ids.2.map(str::to_owned),
+        ),
+        req,
+        cancel.clone(),
         started,
-    )?;
+    )
+    .await?;
 
-    if let Some(trigger) = apply::apply_operations(
-        roots,
-        ids,
-        &req.operations,
-        &resolved_paths,
-        cancel,
-        &mut session,
-    ) {
-        return Ok(session.rollback(trigger));
+    let (primary, mut session) = match staged {
+        StageOutcome::RolledBack(out) => return Ok(out),
+        StageOutcome::ReadyToVerify { primary, session } => (primary, session),
+    };
+
+    let verify_outcome =
+        verify::run_verification_checks(&primary, &verify_checks, cancel, &mut session).await;
+    match verify_outcome {
+        Ok(Some(trigger)) => {
+            crate::off_worker::blocking(move || Ok(session.rollback(trigger))).await
+        }
+        Ok(None) => crate::off_worker::blocking(move || session.commit()).await,
+        Err(err) => {
+            if let Err(drop_err) = crate::off_worker::blocking(move || {
+                drop(session);
+                Ok(())
+            })
+            .await
+            {
+                crate::events::warn_err(
+                    &drop_err,
+                    "speculative_edit drop-guard offload join failed",
+                );
+            }
+            Err(err)
+        }
     }
+}
 
-    if let Some(trigger) =
-        verify::run_verification_checks(primary, &req.verify, cancel, &mut session).await?
-    {
-        return Ok(session.rollback(trigger));
-    }
-
-    session.commit()
+#[cfg(feature = "desktop-host")]
+async fn stage_and_apply_blocking(
+    storage: Arc<StorageHandle>,
+    read_ledger: Arc<ReadLedger>,
+    roots: Vec<PathBuf>,
+    ids: (String, Option<String>, Option<String>),
+    req: SpeculativeEditRequest,
+    cancel: CancellationToken,
+    started: Instant,
+) -> BistreResult<StageOutcome> {
+    crate::off_worker::blocking(move || {
+        let (primary, resolved_paths) = preflight_confinement(&roots, &req, &cancel)?;
+        let primary = primary.to_path_buf();
+        let mut session =
+            session::SpeculativeEditSession::begin(storage, read_ledger, ids.0.clone(), started)?;
+        let id_refs = (ids.0.as_str(), ids.1.as_deref(), ids.2.as_deref());
+        if let Some(trigger) = apply::apply_operations(
+            &roots,
+            id_refs,
+            &req.operations,
+            &resolved_paths,
+            &cancel,
+            &mut session,
+        ) {
+            return Ok(StageOutcome::RolledBack(session.rollback(trigger)));
+        }
+        Ok(StageOutcome::ReadyToVerify { primary, session })
+    })
+    .await
 }
 
 #[cfg(feature = "desktop-host")]
