@@ -666,6 +666,10 @@ void main() {
         await t.pumpAndSettle();
 
         final composer = find.byType(FolioComposer);
+        final modelFinder = find.descendant(
+          of: composer,
+          matching: find.byKey(const Key('composer_model_switcher')),
+        );
         final toolsFinder = find.descendant(
           of: composer,
           matching: find.byType(ComposerToolsControl),
@@ -674,14 +678,18 @@ void main() {
           of: composer,
           matching: find.byType(ContextGaugeRing),
         );
+        expect(modelFinder, findsOneWidget);
         expect(toolsFinder, findsOneWidget);
         expect(gaugeFinder, findsOneWidget);
         expect(t.widget<ComposerToolsControl>(toolsFinder).compact, isTrue);
 
+        final modelRect = t.getRect(modelFinder);
         final toolsRect = t.getRect(toolsFinder);
         final gaugeRect = t.getRect(gaugeFinder);
+        expect(gaugeRect.left, greaterThanOrEqualTo(modelRect.right));
         expect(gaugeRect.left, greaterThanOrEqualTo(toolsRect.right));
-        expect((gaugeRect.center.dy - toolsRect.center.dy).abs(), lessThan(24));
+        expect((gaugeRect.center.dy - modelRect.center.dy).abs(), lessThan(24));
+        expect(toolsRect.top, greaterThanOrEqualTo(modelRect.bottom - 2));
         expect(t.takeException(), isNull);
       });
     },

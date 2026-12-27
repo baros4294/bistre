@@ -474,32 +474,53 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
   ];
 }
 
+/// Builds the Thinking depth control when the active model supports text reasoning.
+Widget? buildComposerThinkingControl(
+  FolioController ctrl,
+  EngineModelCatalogInfo? info, {
+  required bool compact,
+}) => info == null || (info.writesText && info.reasoning != false)
+    ? ThinkingControl(
+        compact: compact,
+        value: ctrl.settings.reasoningEffort,
+        reduceMotionOverride: ctrl.reduceMotionOverride,
+        disabledLevels: ctrl.disabledThinkingLevels,
+        onChanged: (v) => unawaited(ctrl.setReasoningEffort(v)),
+      )
+    : null;
+
+/// Builds the Media format control when the active model exposes media options.
+Widget? buildComposerMediaControl(
+  FolioController ctrl,
+  EngineModelCatalogInfo? info, {
+  required bool compact,
+}) => info != null && info.hasMediaChoices
+    ? MediaOptionsControl(
+        compact: compact,
+        info: info,
+        value: ctrl.mediaOptions,
+        reduceMotionOverride: ctrl.reduceMotionOverride,
+        onChanged: (v) => unawaited(ctrl.setMediaOptions(v)),
+      )
+    : null;
+
 /// The composer chips the active model's catalog entry calls for. Each shows for what the
 /// model does: a model that thinks and draws shows both; an unknown model keeps Thinking.
 List<Widget> buildComposerModelControls(
   FolioController ctrl,
   EngineModelCatalogInfo? info, {
   required bool compact,
-}) => <Widget>[
-  if (info == null || (info.writesText && info.reasoning != false))
-    ThinkingControl(
-      compact: compact,
-      value: ctrl.settings.reasoningEffort,
-      reduceMotionOverride: ctrl.reduceMotionOverride,
-      disabledLevels: ctrl.disabledThinkingLevels,
-      onChanged: (v) => unawaited(ctrl.setReasoningEffort(v)),
-    ),
-  if (info != null && info.hasMediaChoices) ...[
-    const SizedBox(width: 4),
-    MediaOptionsControl(
-      compact: compact,
-      info: info,
-      value: ctrl.mediaOptions,
-      reduceMotionOverride: ctrl.reduceMotionOverride,
-      onChanged: (v) => unawaited(ctrl.setMediaOptions(v)),
-    ),
-  ],
-];
+}) {
+  final thinking = buildComposerThinkingControl(ctrl, info, compact: compact);
+  final media = buildComposerMediaControl(ctrl, info, compact: compact);
+  return <Widget>[
+    ?thinking,
+    if (media != null) ...[
+      if (thinking != null) const SizedBox(width: 2),
+      media,
+    ],
+  ];
+}
 
 /// Builds the composer's [ContextGaugeRing] wired to live breakdown updates and MCP toggles.
 Widget buildComposerContextGauge(
