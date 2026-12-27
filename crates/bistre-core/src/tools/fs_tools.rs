@@ -133,8 +133,9 @@ fn run_write_or_edit(
                 };
             (before, Cow::Borrowed(content))
         };
-    let (after, after_digest) =
-        write_with_checkpoint(storage, &root, &dir, ids, tool_name, &rel, before, &content)?;
+    let (after, after_digest) = write_with_checkpoint(
+        storage, roots, &root, &dir, ids, tool_name, &rel, before, &content,
+    )?;
     read_ledger.record(ids.0, raw, &after_digest);
     Ok(after)
 }
@@ -176,7 +177,7 @@ pub(crate) fn run(
                 &from,
                 "move_not_a_file",
             )?;
-            move_file(storage, &root, &dir, ids, &from, &to, bytes, digest)?
+            move_file(storage, roots, &root, &dir, ids, &from, &to, bytes, digest)?
         }
         "fs_delete" => {
             let raw = req_arg(args, "path")?;
@@ -185,7 +186,7 @@ pub(crate) fn run(
             require_regular_file(&dir, &rel, "delete_not_found", "delete_not_a_file")?;
             let (bytes, digest) =
                 read_confined_fresh(read_ledger, thread_id, raw, &root, &rel, "file_read")?;
-            delete_file(storage, &root, ids, &rel, bytes, digest)?
+            delete_file(storage, roots, &root, ids, &rel, bytes, digest)?
         }
         _ => {
             return Err(crate::tool_spill::err_invalid("unknown_tool"));
@@ -345,16 +346,17 @@ fn apply_edits(before: &str, edits: &[Value]) -> BistreResult<String> {
 fn save_checkpoint(
     storage: &StorageHandle,
     (thread_id, run_id, node_id): (&str, Option<&str>, Option<&str>),
-    rel: &str,
+    (roots, root, rel): (&[PathBuf], &Path, &str),
     before_digest: String,
     after_digest: String,
     bytes: Vec<u8>,
 ) -> BistreResult<bistre_protocol::WorkspaceCheckpointRecord> {
+    let file_path = crate::agent_context::root_qualified_path(roots, root, rel);
     storage.save_workspace_checkpoint(
         thread_id.to_owned(),
         run_id.map(str::to_owned),
         node_id.map(str::to_owned),
-        rel.to_owned(),
+        file_path,
         before_digest,
         after_digest,
         bytes,
@@ -382,6 +384,7 @@ fn require_regular_file(
 )]
 fn write_with_checkpoint(
     storage: &StorageHandle,
+    roots: &[PathBuf],
     root: &Path,
     dir: &Dir,
     ids: (&str, Option<&str>, Option<&str>),
@@ -400,7 +403,7 @@ fn write_with_checkpoint(
     let cp = save_checkpoint(
         storage,
         ids,
-        rel,
+        (roots, root, rel),
         before_digest,
         after_digest.clone(),
         before_text.into_bytes(),
@@ -426,6 +429,7 @@ fn write_with_checkpoint(
 )]
 fn move_file(
     storage: &StorageHandle,
+    roots: &[PathBuf],
     root: &Path,
     dir: &Dir,
     ids: (&str, Option<&str>, Option<&str>),
@@ -440,7 +444,7 @@ fn move_file(
     let source_cp = save_checkpoint(
         storage,
         ids,
-        from,
+        (roots, root, from),
         digest.clone(),
         ABSENT_FILE_DIGEST.to_owned(),
         bytes,
@@ -448,7 +452,7 @@ fn move_file(
     save_checkpoint(
         storage,
         ids,
-        to,
+        (roots, root, to),
         ABSENT_FILE_DIGEST.to_owned(),
         digest,
         Vec::new(),
@@ -465,6 +469,7 @@ fn move_file(
 
 fn delete_file(
     storage: &StorageHandle,
+    roots: &[PathBuf],
     root: &Path,
     ids: (&str, Option<&str>, Option<&str>),
     rel: &str,
@@ -474,7 +479,7 @@ fn delete_file(
     let cp = save_checkpoint(
         storage,
         ids,
-        rel,
+        (roots, root, rel),
         digest,
         ABSENT_FILE_DIGEST.to_owned(),
         bytes,

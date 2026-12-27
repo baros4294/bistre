@@ -4,7 +4,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 use bistre_crypto::fs_confinement::unlink_confined_file;
@@ -37,9 +37,45 @@ struct FilePlan {
 
 struct PreparedRestore<'a> {
     plan: &'a FilePlan,
+    root: PathBuf,
+    rel: String,
     current_bytes: Option<Vec<u8>>,
     current_digest: String,
     target_bytes: Vec<u8>,
+}
+
+fn has_active_workspace_root(workspace_roots: &[PathBuf]) -> bool {
+    workspace_roots
+        .first()
+        .is_some_and(|r| !r.as_os_str().is_empty())
+}
+
+fn resolve_checkpoint_target<'a>(
+    workspace_roots: &'a [PathBuf],
+    file_path: &str,
+) -> BistreResult<(&'a Path, String)> {
+    if is_forbidden_secret_path(file_path) {
+        return Err(crate::tool_spill::err_tier("tier3_secret_path_blocked"));
+    }
+    let (root, rel) = crate::agent_context::resolve_workspace_path(workspace_roots, file_path)
+        .ok_or_else(|| crate::tool_spill::err_not_found("no_workspace"))?;
+    let clean_rel = crate::tools::normalize_rel(rel);
+    if clean_rel.is_empty() {
+        return Err(crate::tool_spill::err_invalid("rewind_empty_path"));
+    }
+    if is_forbidden_secret_path(&clean_rel) {
+        return Err(crate::tool_spill::err_tier("tier3_secret_path_blocked"));
+    }
+    Ok((root, clean_rel))
+}
+
+fn cached_root_dir<'a>(dirs: &'a mut HashMap<PathBuf, Dir>, root: &Path) -> BistreResult<&'a Dir> {
+    if !dirs.contains_key(root) {
+        let dir = crate::fs_tools::open_root(root)?;
+        dirs.insert(root.to_path_buf(), dir);
+    }
+    dirs.get(root)
+        .ok_or_else(|| crate::tool_spill::err_not_found("workspace_open"))
 }
 
 fn utf8_unified_diff(from: &[u8], to: &[u8]) -> Option<String> {
@@ -53,16 +89,17 @@ fn utf8_unified_diff(from: &[u8], to: &[u8]) -> Option<String> {
 /// workspace checkpoint, returning `None` for binary files or when no diff remains.
 pub(crate) fn checkpoint_forward_diff(
     storage: &StorageHandle,
-    workspace_root: &Path,
+    workspace_roots: &[PathBuf],
     checkpoint_id: &str,
 ) -> BistreResult<Option<String>> {
-    if workspace_root.as_os_str().is_empty() {
+    if !has_active_workspace_root(workspace_roots) {
         return Ok(None);
     }
     let Some(cp) = storage.get_workspace_checkpoint(checkpoint_id)? else {
         return Ok(None);
     };
-    let (disk_bytes, digest) = read_disk_state(workspace_root, &cp.file_path)?;
+    let (root, rel) = resolve_checkpoint_target(workspace_roots, &cp.file_path)?;
+    let (disk_bytes, digest) = read_disk_state(root, &rel)?;
     if digest == cp.before_blake3 {
         return Ok(None);
     }
@@ -78,12 +115,12 @@ pub(crate) fn checkpoint_forward_diff(
 /// Computes a diff-backed, conflict-checked preview for a turn or single-checkpoint rewind.
 pub(crate) fn preview_workspace_rewind(
     storage: &StorageHandle,
-    workspace_root: &Path,
+    workspace_roots: &[PathBuf],
     thread_id: &str,
     target: &RewindTarget,
     active_run_blocking: bool,
 ) -> BistreResult<RewindPreview> {
-    if workspace_root.as_os_str().is_empty() {
+    if !has_active_workspace_root(workspace_roots) {
         return Ok(RewindPreview {
             thread_id: thread_id.to_owned(),
             active_run_blocking,
@@ -93,7 +130,7 @@ pub(crate) fn preview_workspace_rewind(
     let (plans, total_checkpoints) = build_file_plans(storage, thread_id, target)?;
     let mut files = Vec::with_capacity(plans.len());
     for plan in &plans {
-        if let Some(preview) = build_file_preview(storage, workspace_root, plan)? {
+        if let Some(preview) = build_file_preview(storage, workspace_roots, plan)? {
             files.push(preview);
         }
     }
@@ -110,7 +147,7 @@ pub(crate) fn preview_workspace_rewind(
 #[cfg(test)]
 fn execute_workspace_rewind(
     storage: &StorageHandle,
-    workspace_root: &Path,
+    workspace_roots: &[PathBuf],
     thread_id: &str,
     target: &RewindTarget,
     overwrite_conflicts: &HashSet<String>,
@@ -118,7 +155,7 @@ fn execute_workspace_rewind(
 ) -> BistreResult<RewindExecutionResult> {
     execute_workspace_rewind_tracked(
         storage,
-        workspace_root,
+        workspace_roots,
         thread_id,
         target,
         overwrite_conflicts,
@@ -131,7 +168,7 @@ fn execute_workspace_rewind(
 /// reverse-order rollback on mid-apply failure, returning `(result, touched_files)`.
 pub(crate) fn execute_workspace_rewind_tracked(
     storage: &StorageHandle,
-    workspace_root: &Path,
+    workspace_roots: &[PathBuf],
     thread_id: &str,
     target: &RewindTarget,
     overwrite_conflicts: &HashSet<String>,
@@ -139,18 +176,18 @@ pub(crate) fn execute_workspace_rewind_tracked(
 ) -> (BistreResult<RewindExecutionResult>, Vec<String>) {
     let mut touched_files = Vec::new();
     let result = (|| {
-        if workspace_root.as_os_str().is_empty() {
+        if !has_active_workspace_root(workspace_roots) {
             return Ok(RewindExecutionResult::default());
         }
         let (plans, _) = build_file_plans(storage, thread_id, target)?;
         let (prepared, skipped_files) = preflight_workspace_rewind(
             storage,
-            workspace_root,
+            workspace_roots,
             &plans,
             overwrite_conflicts,
             skip_paths,
         )?;
-        let dir = crate::fs_tools::open_root(workspace_root)?;
+        let mut root_dirs: HashMap<PathBuf, Dir> = HashMap::new();
         let mut res = RewindExecutionResult {
             skipped_files,
             ..Default::default()
@@ -158,25 +195,29 @@ pub(crate) fn execute_workspace_rewind_tracked(
         let mut applied: Vec<&PreparedRestore<'_>> = Vec::with_capacity(prepared.len());
         for entry in &prepared {
             touched_files.push(entry.plan.file_path.clone());
-            match apply_prepared_file(workspace_root, &dir, entry) {
+            let apply_res = cached_root_dir(&mut root_dirs, &entry.root)
+                .and_then(|dir| apply_prepared_file(dir, entry));
+            match apply_res {
                 Ok(()) => applied.push(entry),
                 Err(err) => {
-                    return Err(rollback_applied_files(workspace_root, &dir, &applied, err));
+                    return Err(rollback_applied_files(&mut root_dirs, &applied, err));
                 }
             }
         }
         for entry in &applied {
+            let file_path =
+                crate::agent_context::root_qualified_path(workspace_roots, &entry.root, &entry.rel);
             let safety = storage.save_workspace_checkpoint(
                 thread_id.to_owned(),
                 Some(REWIND_SAFETY_RUN_ID.to_owned()),
                 None,
-                entry.plan.file_path.clone(),
+                file_path.clone(),
                 entry.current_digest.clone(),
                 entry.plan.earliest.before_blake3.clone(),
                 entry.current_bytes.as_deref().unwrap_or(&[]).to_vec(),
             )?;
             res.safety_checkpoint_ids.push(safety.id);
-            res.restored_files.push(entry.plan.file_path.clone());
+            res.restored_files.push(file_path);
         }
         Ok(res)
     })();
@@ -185,7 +226,7 @@ pub(crate) fn execute_workspace_rewind_tracked(
 
 fn preflight_workspace_rewind<'a>(
     storage: &StorageHandle,
-    workspace_root: &Path,
+    workspace_roots: &[PathBuf],
     plans: &'a [FilePlan],
     overwrite_conflicts: &HashSet<String>,
     skip_paths: &HashSet<String>,
@@ -197,7 +238,8 @@ fn preflight_workspace_rewind<'a>(
             skipped_files.push(plan.file_path.clone());
             continue;
         }
-        let (disk_bytes, digest) = read_disk_state(workspace_root, &plan.file_path)?;
+        let (root, rel) = resolve_checkpoint_target(workspace_roots, &plan.file_path)?;
+        let (disk_bytes, digest) = read_disk_state(root, &rel)?;
         if has_external_conflict(
             &digest,
             &plan.earliest.before_blake3,
@@ -211,10 +253,12 @@ fn preflight_workspace_rewind<'a>(
         }
         let target_bytes = load_target_bytes(storage, &plan.earliest)?;
         if plan.earliest.before_blake3 != ABSENT_FILE_DIGEST {
-            verify_workspace_target_writable(workspace_root, &plan.file_path)?;
+            verify_workspace_target_writable(root, &rel)?;
         }
         prepared.push(PreparedRestore {
             plan,
+            root: root.to_path_buf(),
+            rel,
             current_bytes: disk_bytes,
             current_digest: digest,
             target_bytes,
@@ -226,7 +270,7 @@ fn preflight_workspace_rewind<'a>(
 /// Chain-aware single-checkpoint rewind used by `tool_rewind_checkpoint`.
 pub(crate) fn rewind_single_checkpoint(
     storage: &StorageHandle,
-    workspace_root: &Path,
+    workspace_roots: &[PathBuf],
     checkpoint_id: &str,
 ) -> BistreResult<String> {
     let cp = storage
@@ -238,7 +282,7 @@ pub(crate) fn rewind_single_checkpoint(
     };
     execute_workspace_rewind_tracked(
         storage,
-        workspace_root,
+        workspace_roots,
         &cp.thread_id,
         &target,
         &empty,
@@ -482,10 +526,11 @@ fn load_target_bytes(
 
 fn build_file_preview(
     storage: &StorageHandle,
-    workspace_root: &Path,
+    workspace_roots: &[PathBuf],
     plan: &FilePlan,
 ) -> BistreResult<Option<RewindFilePreview>> {
-    let (disk_bytes, digest) = read_disk_state(workspace_root, &plan.file_path)?;
+    let (root, rel) = resolve_checkpoint_target(workspace_roots, &plan.file_path)?;
+    let (disk_bytes, digest) = read_disk_state(root, &rel)?;
     if digest == plan.earliest.before_blake3 {
         return Ok(None);
     }
@@ -519,19 +564,14 @@ fn build_file_preview(
     }))
 }
 
-fn apply_prepared_file(
-    workspace_root: &Path,
-    dir: &Dir,
-    entry: &PreparedRestore<'_>,
-) -> BistreResult<()> {
-    let rel_path = &entry.plan.file_path;
+fn apply_prepared_file(dir: &Dir, entry: &PreparedRestore<'_>) -> BistreResult<()> {
     let target_blake3 = &entry.plan.earliest.before_blake3;
     bistre_storage::fail_point_bail!("rewind_apply_file");
-    bistre_storage::fail_point_bail!(&format!("rewind_apply_file:{rel_path}"));
+    bistre_storage::fail_point_bail!(&format!("rewind_apply_file:{}", entry.plan.file_path));
     write_or_unlink_confined(
-        workspace_root,
+        &entry.root,
         dir,
-        rel_path,
+        &entry.rel,
         target_blake3,
         &entry.target_bytes,
         entry.current_bytes.is_some(),
@@ -539,19 +579,17 @@ fn apply_prepared_file(
 }
 
 fn rollback_applied_files(
-    workspace_root: &Path,
-    dir: &Dir,
+    root_dirs: &mut HashMap<PathBuf, Dir>,
     applied: &[&PreparedRestore<'_>],
     mut primary_err: BistreError,
 ) -> BistreError {
     let mut failed_count: usize = 0;
     for entry in applied.iter().rev() {
-        let rel_path = &entry.plan.file_path;
         let rb_res = match &entry.current_bytes {
-            Some(original_bytes) => {
-                atomic_write_in_workspace(workspace_root, dir, rel_path, original_bytes)
-            }
-            None => match unlink_confined_file(workspace_root, Path::new(rel_path)) {
+            Some(original_bytes) => cached_root_dir(root_dirs, &entry.root).and_then(|dir| {
+                atomic_write_in_workspace(&entry.root, dir, &entry.rel, original_bytes)
+            }),
+            None => match unlink_confined_file(&entry.root, Path::new(&entry.rel)) {
                 Ok(()) => Ok(()),
                 Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
                 Err(_) => Err(crate::tool_spill::err_internal("rewind_rollback_remove")),
@@ -559,7 +597,7 @@ fn rollback_applied_files(
         };
         if let Err(rb_err) = rb_res {
             failed_count = failed_count.saturating_add(1);
-            tracing::error!(file_path = %rel_path, error = ?rb_err, "rewind rollback failed");
+            tracing::error!(file_path = %entry.plan.file_path, error = ?rb_err, "rewind rollback failed");
         }
     }
     if failed_count > 0 {
