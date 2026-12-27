@@ -24,8 +24,14 @@ fn is_guarded_file(rel: &str) -> bool {
         || rel == "crates/bistre-core/src/media/stt_billing/resolution.rs"
         || rel == "crates/bistre-core/src/steering.rs"
         || rel == "crates/bistre-core/src/tools/web_search.rs"
+        || rel == "crates/bistre-core/src/ota/ota_manifest.rs"
+        || rel == "crates/bistre-core/src/agent/agent_context/mod.rs"
         || rel == "crates/bistre-protocol/src/stage_handoff.rs"
         || rel == "crates/bistre-protocol/src/hybrid_search.rs"
+        || rel == "crates/bistre-protocol/src/run_machine/stream_stitch.rs"
+        || rel == "crates/bistre-protocol/src/export_format/mod.rs"
+        || rel == "crates/bistre-protocol/src/export.rs"
+        || rel == "crates/bistre-protocol/src/settings_ui/mutation_extra.rs"
 }
 
 fn is_serde_json_parse_callee(callee: &str) -> bool {
