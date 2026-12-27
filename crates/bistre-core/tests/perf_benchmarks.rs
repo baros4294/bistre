@@ -401,6 +401,121 @@ fn bench_sse_tokenizer() -> TestResult {
     Ok(())
 }
 
+fn realistic_openai_tool_stream() -> Vec<String> {
+    let mut frames = Vec::with_capacity(420);
+    frames.push(r#"{"type":"response.output_item.added","sequence_number":1,"output_index":0,"item":{"type":"function_call","id":"fc_1","call_id":"call_1","name":"edit_file","arguments":""}}"#.to_owned());
+    for i in 0..200_u64 {
+        let seq = i + 2;
+        frames.push(format!(
+            r#"{{"type":"response.function_call_arguments.delta","sequence_number":{seq},"item_id":"fc_1","output_index":0,"delta":"\"k{i}\":\"val{i}\","}}"#
+        ));
+    }
+    frames.push(r#"{"type":"response.function_call_arguments.done","sequence_number":202,"item_id":"fc_1","output_index":0,"arguments":"{\"path\":\"src/lib.rs\",\"line\":42}"}"#.to_owned());
+    frames.push(r#"{"type":"response.output_item.done","sequence_number":203,"output_index":0,"item":{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"checked"}],"encrypted_content":"enc_blob_123"}}"#.to_owned());
+    frames.push(r#"{"type":"response.output_item.done","sequence_number":204,"output_index":1,"item":{"type":"message","content":[{"type":"output_text","text":"Done","annotations":[{"type":"url_citation","url":"https://docs.example.org/ref","title":"Ref"}]}]}}"#.to_owned());
+    frames.push(r#"{"type":"response.completed","sequence_number":205,"response":{"id":"resp_bench","service_tier":"priority","usage":{"input_tokens":1200,"output_tokens":340,"input_tokens_details":{"cached_tokens":800},"output_tokens_details":{"reasoning_tokens":120}},"output":[{"type":"function_call","id":"fc_1","call_id":"call_1","name":"edit_file","status":"completed","arguments":"{\"path\":\"src/lib.rs\",\"line\":42}"}]}}"#.to_owned());
+    frames
+}
+
+fn realistic_anthropic_tool_stream() -> Vec<String> {
+    let mut frames = Vec::with_capacity(260);
+    frames.push(r#"{"type":"message_start","message":{"id":"msg_bench","speed":"fast","usage":{"input_tokens":1500,"cache_read_input_tokens":900,"cache_creation_input_tokens":100,"output_tokens":1}}}"#.to_owned());
+    frames.push(r#"{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}"#.to_owned());
+    for _ in 0..40 {
+        frames.push(r#"{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig_chunk_abcd1234"}}"#.to_owned());
+    }
+    frames.push(r#"{"type":"content_block_stop","index":0}"#.to_owned());
+    frames.push(r#"{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_1","name":"edit_file","input":{}}}"#.to_owned());
+    for i in 0..160_u64 {
+        frames.push(format!(
+            r#"{{"type":"content_block_delta","index":1,"delta":{{"type":"input_json_delta","partial_json":"\"f{i}\":\"v{i}\","}}}}"#
+        ));
+    }
+    frames.push(r#"{"type":"content_block_stop","index":1}"#.to_owned());
+    frames.push(r#"{"type":"content_block_delta","index":2,"delta":{"type":"citations_delta","citation":{"type":"web_search_result_location","url":"https://docs.example.org/anth","title":"Anth","cited_text":"excerpt"}}}"#.to_owned());
+    frames.push(r#"{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":280,"server_tool_use":{"web_search_requests":1}}}"#.to_owned());
+    frames.push(r#"{"type":"message_stop"}"#.to_owned());
+    frames
+}
+
+fn realistic_gemini_tool_stream() -> Vec<String> {
+    let mut frames = Vec::with_capacity(260);
+    frames.push(r#"{"event_type":"step.start","event_id":"ev_0","index":0,"step":{"type":"function_call","id":"call_g1","name":"edit_file","arguments":{},"thought_signature":"gsig_1"}}"#.to_owned());
+    for i in 0..160_u64 {
+        let eid = i + 1;
+        frames.push(format!(
+            r#"{{"event_type":"step.delta","event_id":"ev_{eid}","index":0,"delta":{{"type":"arguments_delta","arguments":"\"g{i}\":\"v{i}\","}}}}"#
+        ));
+    }
+    frames.push(r#"{"event_type":"step.stop","event_id":"ev_200","index":0}"#.to_owned());
+    frames.push(r#"{"candidates":[{"content":{"parts":[{"text":"final","thoughtSignature":"gsig_t"}]},"groundingMetadata":{"webSearchQueries":["bistre"],"groundingChunks":[{"web":{"uri":"https://docs.example.org/gem","title":"Gem"}}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":900,"candidatesTokenCount":180,"thoughtsTokenCount":60,"cachedContentTokenCount":400}}"#.to_owned());
+    frames
+}
+
+fn realistic_custom_tool_stream() -> Vec<String> {
+    let mut frames = Vec::with_capacity(220);
+    frames.push(r#"{"id":"chatcmpl-1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_c1","type":"function","function":{"name":"edit_file","arguments":"{"}}]},"finish_reason":null}]}"#.to_owned());
+    for i in 0..180_u64 {
+        frames.push(format!(
+            r#"{{"id":"chatcmpl-1","choices":[{{"index":0,"delta":{{"tool_calls":[{{"index":0,"function":{{"arguments":"\"c{i}\":\"v{i}\","}}}}]}},"finish_reason":null}}]}}"#
+        ));
+    }
+    frames.push(r#"{"id":"chatcmpl-1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"done\":true}"}}],"annotations":[{"type":"url_citation","url_citation":{"url":"https://docs.example.org/chat","title":"Chat"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":700,"completion_tokens":210,"prompt_tokens_details":{"cached_tokens":300},"completion_tokens_details":{"reasoning_tokens":50}}}"#.to_owned());
+    frames.push("[DONE]".to_owned());
+    frames
+}
+
+#[test]
+#[ignore = "benchmark; run explicitly with --ignored"]
+fn bench_sse_wire_decode_realistic() {
+    let streams = [
+        (
+            "wire_realistic_openai",
+            ProviderDialect::OpenAi,
+            realistic_openai_tool_stream(),
+        ),
+        (
+            "wire_realistic_anthropic",
+            ProviderDialect::Anthropic,
+            realistic_anthropic_tool_stream(),
+        ),
+        (
+            "wire_realistic_gemini",
+            ProviderDialect::GoogleGemini,
+            realistic_gemini_tool_stream(),
+        ),
+        (
+            "wire_realistic_custom_openai",
+            ProviderDialect::CustomOpenAi,
+            realistic_custom_tool_stream(),
+        ),
+    ];
+    let n = iters(80, 12);
+    for (name, dialect, frames) in &streams {
+        let mut samples_us = Vec::with_capacity(n);
+        for _ in 0..n {
+            let mut state = StreamState::default();
+            let mut on_delta = |_: &str| {};
+            let mut on_thinking = |_: &str| {};
+            let t0 = Instant::now();
+            for frame in frames {
+                state.handle_payload(*dialect, frame, &mut on_delta, &mut on_thinking);
+            }
+            state.finalize(*dialect);
+            samples_us.push(t0.elapsed().as_micros());
+            assert!(
+                !state.outcome().grounding.is_empty(),
+                "{name} missing grounding"
+            );
+            assert!(
+                state.outcome().usage.input_tokens > 0,
+                "{name} missing usage"
+            );
+        }
+        report_ms(name, &samples_us);
+    }
+}
+
 #[test]
 #[ignore = "benchmark; run explicitly with --ignored"]
 fn bench_grounding_scaling() {
