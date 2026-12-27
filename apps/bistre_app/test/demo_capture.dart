@@ -1,12 +1,13 @@
 /// Deterministic 60 fps end-to-end showcase captures for:
-/// - `docs/assets/bistre-demo-60fps.webp` (desktop 1920x1080, 1.5x DPR)
-/// - `docs/assets/bistre-demo-mobile-60fps.webp` (mobile 720x1560, 2.0x DPR)
+/// - `docs/assets/bistre-demo-60fps.mp4` (desktop 1920x1080, 1.5x DPR)
+/// - `docs/assets/bistre-demo-mobile-60fps.mp4` (mobile 1080x2340, 3.0x DPR)
+/// - `docs/assets/bistre-demo-desktop.png` and `docs/assets/bistre-demo-mobile.png`
 ///
 /// Regenerate cleanly from the repository root with:
-///   just demo-webp
+///   just demo-mp4
 /// Or manually:
 ///   cd apps/bistre_app && BISTRE_CAPTURE_DEMO=1 flutter test --no-pub test/demo_capture.dart
-///   python3 tools/assemble_demo_webp.py --all
+///   python3 tools/assemble_demo_mp4.py --all
 library;
 
 import 'dart:io';
@@ -33,8 +34,8 @@ import 'support/shell_harness.dart' show configureTestView;
 const Size _kDesktopPhysicalSize = Size(1920, 1080);
 const double _kDesktopDevicePixelRatio = 1.5;
 
-const Size _kMobilePhysicalSize = Size(720, 1560);
-const double _kMobileDevicePixelRatio = 2.0;
+const Size _kMobilePhysicalSize = Size(1080, 2340);
+const double _kMobileDevicePixelRatio = 3.0;
 
 const Duration _kFrameStep = Duration(milliseconds: 16);
 
@@ -635,13 +636,13 @@ Future<void> _glideAndTap(
 }) async {
   final target = tester.getCenter(finder.first);
   final dist = (target - ptr.value.position).distance;
-  final steps = (dist / 85.0).round().clamp(6, 9);
+  final steps = (dist / 72.0).round().clamp(8, 12);
   await _glidePointer(rec, ptr, target, steps: steps, fadeIn: fadeIn);
   await _clickEffect(rec, ptr, () => tester.tap(finder.first));
 }
 
-/// Moves the mobile touch reticle cleanly to [finder], renders press compression
-/// and a restrained hairline tap echo, and taps the widget.
+/// Moves the mobile touch indicator cleanly to [finder], renders press compression
+/// and a clean hairline tap release ripple, and taps the widget.
 Future<void> _touchTap(
   WidgetTester tester,
   _DemoRecorder rec,
@@ -651,7 +652,7 @@ Future<void> _touchTap(
 }) async {
   final target = tester.getCenter(finder.first);
   final dist = (target - ptr.value.position).distance;
-  final steps = (dist / 58.0).round().clamp(5, 8);
+  final steps = (dist / 52.0).round().clamp(6, 10);
   await _glidePointer(rec, ptr, target, steps: steps, fadeIn: fadeIn);
   await _clickEffect(rec, ptr, () => tester.tap(finder.first));
 }
