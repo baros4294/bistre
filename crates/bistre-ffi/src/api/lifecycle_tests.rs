@@ -28,7 +28,7 @@ async fn superseding_subscribe_terminates_previous_task_without_new_events()
     let first_stream = current_event_stream()?;
     let first_gen = first_stream.generation;
     let (seen_tx, mut seen_rx) = tokio::sync::mpsc::channel(4);
-    let first_task = tokio::spawn(async move {
+    let first_task = crate::api::runtime_handler::spawn_erased_test(async move {
         pump_event_stream(first_stream, |frame| seen_tx.try_send(frame.kind).is_ok()).await;
     });
     stub.events_tx
@@ -59,7 +59,7 @@ async fn explicit_unsubscribe_terminates_active_task_without_new_events()
 
     let stream = current_event_stream()?;
     let (seen_tx, mut seen_rx) = tokio::sync::mpsc::channel(4);
-    let task = tokio::spawn(async move {
+    let task = crate::api::runtime_handler::spawn_erased_test(async move {
         pump_event_stream(stream, |frame| seen_tx.try_send(frame.kind).is_ok()).await;
     });
     stub.events_tx

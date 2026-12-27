@@ -395,7 +395,7 @@ pub fn stop_speaking() {
         None => cfg!(target_os = "linux") && find_on_path("spd-say").is_some(),
     };
     if need_cancel && let Ok(rt) = tokio::runtime::Handle::try_current() {
-        rt.spawn(cancel_spd_say());
+        crate::task_spawn::spawn_on_erased(&rt, cancel_spd_say());
     }
 }
 

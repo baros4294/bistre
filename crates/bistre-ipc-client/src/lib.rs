@@ -17,6 +17,7 @@ pub mod pool;
 mod pool_reader;
 pub mod raw_client;
 pub mod relaunch;
+pub mod task_spawn;
 
 pub(crate) use locks::emit_event;
 pub use locks::{CORE_VERSION, DaemonRelauncher, SUBSCRIBE_EVENTS};

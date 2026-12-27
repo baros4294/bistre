@@ -89,26 +89,4 @@ class DefaultModelsConfig {
     'sttProviderId': sttProviderId,
     'sttModelId': sttModelId,
   };
-
-  static DefaultModelsConfig fromJson(Map<String, Object?> m) =>
-      DefaultModelsConfig(
-        globalProviderId: m['globalProviderId'] as String? ?? '',
-        globalModelId: m['globalModelId'] as String? ?? '',
-        titleFollowGlobal: m['titleFollowGlobal'] as bool? ?? true,
-        titleProviderId: m['titleProviderId'] as String? ?? '',
-        titleModelId: m['titleModelId'] as String? ?? '',
-        titlePromptTemplate: m['titlePromptTemplate'] as String? ?? '',
-        summaryFollowGlobal: m['summaryFollowGlobal'] as bool? ?? true,
-        summaryProviderId: m['summaryProviderId'] as String? ?? '',
-        summaryModelId: m['summaryModelId'] as String? ?? '',
-        translationFollowGlobal: m['translationFollowGlobal'] as bool? ?? true,
-        translationProviderId: m['translationProviderId'] as String? ?? '',
-        translationModelId: m['translationModelId'] as String? ?? '',
-        translationTargetLanguage:
-            m['translationTargetLanguage'] as String? ?? 'English',
-        speechProviderId: m['speechProviderId'] as String? ?? '',
-        speechModelId: m['speechModelId'] as String? ?? '',
-        sttProviderId: m['sttProviderId'] as String? ?? '',
-        sttModelId: m['sttModelId'] as String? ?? '',
-      );
 }

@@ -186,6 +186,7 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
     ),
     'getKvMeta' => g<String?>(() => gw.kvMeta[s(0)]),
     'setKvMeta' => g<void>(() => gw.kvMeta[s(0)] = s(1)),
+    'getDefaultModels' => g(() => _stubDefaultModels(gw)),
     'listProviders' => g(() => List<EngineProvider>.unmodifiable(gw.providers)),
     'createProvider' => g(() => _createProvider(gw, c)),
     'updateProvider' => g(() => _updateProvider(gw, c)),
@@ -326,6 +327,34 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
     'shutdown' => g<void>(gw.closeEvents),
     _ => dispatchSubagentStubDefault(gw, name, c) ?? g<Null>(() => null),
   };
+}
+
+DefaultModelsConfig _stubDefaultModels(_Gw gw) {
+  final raw = gw.kvMeta['settings.default_models'];
+  if (raw == null || raw.trim().isEmpty) return const DefaultModelsConfig();
+  final decoded = jsonDecode(raw);
+  if (decoded is! Map<Object?, Object?>) return const DefaultModelsConfig();
+  final m = decoded.cast<String, Object?>();
+  return DefaultModelsConfig(
+    globalProviderId: m['globalProviderId'] as String? ?? '',
+    globalModelId: m['globalModelId'] as String? ?? '',
+    titleFollowGlobal: m['titleFollowGlobal'] as bool? ?? true,
+    titleProviderId: m['titleProviderId'] as String? ?? '',
+    titleModelId: m['titleModelId'] as String? ?? '',
+    titlePromptTemplate: m['titlePromptTemplate'] as String? ?? '',
+    summaryFollowGlobal: m['summaryFollowGlobal'] as bool? ?? true,
+    summaryProviderId: m['summaryProviderId'] as String? ?? '',
+    summaryModelId: m['summaryModelId'] as String? ?? '',
+    translationFollowGlobal: m['translationFollowGlobal'] as bool? ?? true,
+    translationProviderId: m['translationProviderId'] as String? ?? '',
+    translationModelId: m['translationModelId'] as String? ?? '',
+    translationTargetLanguage:
+        m['translationTargetLanguage'] as String? ?? 'English',
+    speechProviderId: m['speechProviderId'] as String? ?? '',
+    speechModelId: m['speechModelId'] as String? ?? '',
+    sttProviderId: m['sttProviderId'] as String? ?? '',
+    sttModelId: m['sttModelId'] as String? ?? '',
+  );
 }
 
 List<String> _excludedNodes(_Gw gw, String threadId) {

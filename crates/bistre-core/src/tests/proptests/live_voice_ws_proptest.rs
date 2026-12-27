@@ -75,7 +75,7 @@ fn sha1_and_rfc6455_vectors_match_specifications() {
 #[tokio::test]
 async fn ws_handshake_enforces_header_size_limit_and_eof() {
     let (mut client, mut server) = tokio::io::duplex(MAX_WS_HANDSHAKE_HEADER_BYTES + 1024);
-    let srv_oversized = tokio::spawn(async move {
+    let srv_oversized = crate::task_spawn::spawn_erased(async move {
         let mut req_buf = [0_u8; 512];
         let _n = server.read(&mut req_buf).await;
         let junk = vec![b'X'; MAX_WS_HANDSHAKE_HEADER_BYTES + 64];
@@ -91,7 +91,7 @@ async fn ws_handshake_enforces_header_size_limit_and_eof() {
     );
 
     let (mut client2, mut server2) = tokio::io::duplex(512);
-    let srv_eof = tokio::spawn(async move {
+    let srv_eof = crate::task_spawn::spawn_erased(async move {
         let mut req_buf = [0_u8; 512];
         let _n = server2.read(&mut req_buf).await;
         let _w = server2.write_all(b"HTTP/1.1 101 Switching").await;

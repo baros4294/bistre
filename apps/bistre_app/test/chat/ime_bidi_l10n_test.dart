@@ -601,7 +601,7 @@ void main() {
       l10n.setLocale('en');
       expect(
         l10n.t(L10nKey.agentNotifReadyBackground),
-        isNot(L10nKey.agentNotifReadyBackground.key),
+        isNot(L10nKey.agentNotifReadyBackground.name),
       );
     },
   );

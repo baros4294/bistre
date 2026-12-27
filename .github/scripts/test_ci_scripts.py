@@ -1270,6 +1270,12 @@ class AutomergeWorkflowTests(unittest.TestCase):
         self.assertIn("workflow_run:", train_text)
         self.assertIn('RELEASE_BRANCH="chore/release-train"', train_text)
         self.assertIn("bistre-tool release-prepare", train_text)
+        self.assertIn(
+            "git add -- Cargo.toml Cargo.lock apps/bistre_app/pubspec.yaml packaging/windows/bistre.iss packaging/linux/dev.bistre.bistre_app.metainfo.xml README.md CHANGELOG.md",
+            train_text,
+        )
+        self.assertIn("packaging/linux/dev.bistre.bistre_app.metainfo.xml", train_text)
+        self.assertIn("README.md", train_text)
         self.assertIn("AUTOMERGE_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }}", train_text)
         self.assertIn("gh workflow run ci.yml", train_text)
 
@@ -3310,6 +3316,210 @@ class NextestConfigTests(unittest.TestCase):
                     required_features,
                     "sandbox_confinement_redteam must not require heavy-tests in crates/bistre-core/Cargo.toml",
                 )
+
+
+class InstallRustScriptTests(unittest.TestCase):
+    def _run_install_rust(
+        self,
+        root: pathlib.Path,
+        *,
+        rust_version: str | None = None,
+        extra_args: tuple[str, ...] = (),
+    ) -> tuple[subprocess.CompletedProcess[str], list[list[str]]]:
+        bin_dir = root / "bin"
+        bin_dir.mkdir(exist_ok=True)
+        calls_log = root / "rustup_calls.jsonl"
+        stub_rustup = bin_dir / "rustup"
+        stub_rustup.write_text(
+            "#!/usr/bin/env python3\n"
+            "import json, pathlib, sys\n"
+            f"with pathlib.Path({str(calls_log)!r}).open('a', encoding='utf-8') as f:\n"
+            "    f.write(json.dumps(sys.argv[1:]) + '\\n')\n",
+            encoding="utf-8",
+        )
+        os.chmod(stub_rustup, stat.S_IRWXU)
+
+        env = os.environ.copy()
+        env["PATH"] = f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"
+        env.pop("RUST_VERSION", None)
+        env.pop("RUST_TOOLCHAIN_FILE", None)
+        if rust_version is not None:
+            env["RUST_VERSION"] = rust_version
+
+        proc = subprocess.run(
+            ["bash", str(SCRIPTS_DIR / "install-rust.sh"), *extra_args],
+            cwd=root,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        calls: list[list[str]] = []
+        if calls_log.is_file():
+            calls = [
+                json.loads(line)
+                for line in calls_log.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+        return proc, calls
+
+    def test_install_rust_resolves_channel_from_toolchain_toml_when_unset(self) -> None:
+        for env_val, content in (
+            (None, '[toolchain]\nchannel = "1.99.3" # pinned\n'),
+            ("", '[toolchain]\r\nchannel = "1.99.3"\r\n'),
+        ):
+            with tempfile.TemporaryDirectory() as td:
+                root = pathlib.Path(td)
+                (root / "rust-toolchain.toml").write_bytes(content.encode("utf-8"))
+                proc, calls = self._run_install_rust(
+                    root,
+                    rust_version=env_val,
+                    extra_args=("--component", "clippy"),
+                )
+                self.assertEqual(proc.returncode, 0, f"stderr: {proc.stderr}")
+                self.assertEqual(
+                    calls,
+                    [
+                        [
+                            "toolchain",
+                            "install",
+                            "1.99.3",
+                            "--profile",
+                            "minimal",
+                            "--no-self-update",
+                            "--component",
+                            "clippy",
+                        ],
+                        ["default", "1.99.3"],
+                    ],
+                )
+
+    def test_install_rust_honors_explicit_env_override(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            (root / "rust-toolchain.toml").write_text(
+                '[toolchain]\nchannel = "1.99.3"\n', encoding="utf-8"
+            )
+            proc, calls = self._run_install_rust(root, rust_version="1.98.7")
+            self.assertEqual(proc.returncode, 0, f"stderr: {proc.stderr}")
+            self.assertEqual(
+                calls,
+                [
+                    ["toolchain", "install", "1.98.7", "--profile", "minimal", "--no-self-update"],
+                    ["default", "1.98.7"],
+                ],
+            )
+
+    def test_install_rust_fails_fast_when_toolchain_missing_or_malformed(self) -> None:
+        cases = (
+            ("missing file", None, "was not found"),
+            ("non-semver channel", '[toolchain]\nchannel = "nightly"\n', "nightly"),
+            ("missing channel key", '[toolchain]\ncomponents = ["clippy"]\n', "rust-toolchain.toml"),
+        )
+        for label, content, expected_diag in cases:
+            with tempfile.TemporaryDirectory() as td:
+                root = pathlib.Path(td)
+                if content is not None:
+                    (root / "rust-toolchain.toml").write_text(content, encoding="utf-8")
+                proc, calls = self._run_install_rust(root, rust_version=None)
+                self.assertNotEqual(proc.returncode, 0, f"Expected non-zero exit for {label}")
+                self.assertIn(expected_diag, proc.stderr, f"Unexpected stderr for {label}: {proc.stderr}")
+                self.assertEqual(calls, [], f"rustup should not be invoked for {label}")
+
+    def test_workflows_wire_rust_version_for_install_rust_invocations(self) -> None:
+        script_text = (SCRIPTS_DIR / "install-rust.sh").read_text(encoding="utf-8")
+        train_text = (REPO_ROOT / ".github/workflows/release-train.yml").read_text(encoding="utf-8")
+        self.assertNotIn("\u2014", script_text)
+        self.assertNotIn("\u2014", train_text)
+
+        pinned_channel = tomllib.loads(
+            (REPO_ROOT / "rust-toolchain.toml").read_text(encoding="utf-8")
+        )["toolchain"]["channel"]
+        workflows_dir = REPO_ROOT / ".github/workflows"
+        workflow_files = sorted(
+            p for p in workflows_dir.iterdir() if p.suffix in {".yml", ".yaml"}
+        )
+
+        audited_workflows: set[str] = set()
+        violations: list[str] = []
+        for wf in workflow_files:
+            lines = wf.read_text(encoding="utf-8").splitlines()
+            section = ""
+            wf_has_rv = False
+            job_has_rv = False
+            in_job_env = False
+            in_step_env = False
+            step_has_rv = False
+            step_invocations: list[tuple[int, bool]] = []
+
+            def flush_step() -> None:
+                for inv_line, inline_rv in step_invocations:
+                    audited_workflows.add(wf.name)
+                    if not (wf_has_rv or job_has_rv or step_has_rv or inline_rv):
+                        violations.append(
+                            f"{wf.name}:{inv_line}: invokes install-rust.sh without wiring RUST_VERSION"
+                        )
+
+            for lineno, raw in enumerate(lines, start=1):
+                stripped = raw.strip()
+                if not stripped or stripped.startswith("#"):
+                    continue
+                indent = len(raw) - len(raw.lstrip(" "))
+                if indent == 0:
+                    flush_step()
+                    step_invocations = []
+                    step_has_rv = False
+                    job_has_rv = False
+                    in_job_env = False
+                    in_step_env = False
+                    section = stripped.split(":", 1)[0]
+                    continue
+                if section == "env" and indent == 2 and stripped.startswith("RUST_VERSION:"):
+                    wf_has_rv = True
+                    val = stripped.split(":", 1)[1].strip().strip("\"'")
+                    if re.fullmatch(r"\d+\.\d+\.\d+", val):
+                        self.assertEqual(
+                            val,
+                            pinned_channel,
+                            f"{wf.name}:{lineno}: RUST_VERSION {val!r} drifts from rust-toolchain.toml {pinned_channel!r}",
+                        )
+                    continue
+                if section != "jobs":
+                    continue
+                if indent == 2 and stripped.endswith(":"):
+                    flush_step()
+                    step_invocations = []
+                    step_has_rv = False
+                    job_has_rv = False
+                    in_job_env = False
+                    in_step_env = False
+                    continue
+                if indent == 4:
+                    in_job_env = stripped == "env:" or stripped.startswith("env: #")
+                    if not in_job_env:
+                        in_step_env = False
+                    continue
+                if in_job_env and indent == 6 and stripped.startswith("RUST_VERSION:"):
+                    job_has_rv = True
+                    continue
+                if indent == 6 and stripped.startswith("- "):
+                    flush_step()
+                    step_invocations = []
+                    step_has_rv = False
+                    in_step_env = False
+                    continue
+                if indent == 8:
+                    in_step_env = stripped == "env:" or stripped.startswith("env: #")
+                elif in_step_env and indent == 10 and stripped.startswith("RUST_VERSION:"):
+                    step_has_rv = True
+                if "install-rust.sh" in stripped:
+                    inline_rv = "RUST_VERSION=" in stripped
+                    step_invocations.append((lineno, inline_rv))
+            flush_step()
+
+        self.assertIn("release-train.yml", audited_workflows)
+        self.assertIn("release.yml", audited_workflows)
+        self.assertEqual(violations, [], "\n".join(violations))
 
 
 if __name__ == "__main__":

@@ -134,7 +134,7 @@ where
     T: Send + 'static,
     F: FnOnce() -> Option<T> + Send + 'static,
 {
-    match tokio::task::spawn_blocking(work).await {
+    match crate::task_spawn::spawn_blocking_erased(work).await {
         Ok(res) => res,
         Err(err) => {
             tracing::warn!(error = %err, "{context}");

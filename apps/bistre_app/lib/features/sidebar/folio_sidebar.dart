@@ -94,7 +94,11 @@ class _FolioSidebarState extends State<FolioSidebar> {
       theme.inkMuted,
       config: theme.typography,
     );
-    final headerStyle = captionStyle.copyWith(fontWeight: FontWeight.w600);
+    final headerStyle = captionStyle.copyWith(
+      fontSize: (theme.typography.baseFontSizePx * 0.72).clamp(10.0, 12.0),
+      fontWeight: FontWeight.w600,
+      letterSpacing: 0.75,
+    );
     final headerHeights = <L10nKey, double>{
       for (final labelKey in const <L10nKey>[
         L10nKey.sidebarGroupToday,
@@ -311,23 +315,29 @@ class _FolioSidebarState extends State<FolioSidebar> {
           includeKeyboard: widget.onCloseSidebar != null,
           child: bistreColumn([
             _buildBrandHeader(theme, l10n, ctrl),
-            BistreSpacing.steb(12, 0, 12, 10).pad(_buildTabSwitch(ctrl, l10n)),
+            BistreSpacing.steb(12, 0, 12, 8).pad(_buildTabSwitch(ctrl, l10n)),
             if (ctrl.sidebarTab != SidebarTab.assistant)
-              BistreSpacing.steb(12, 0, 12, 12).pad(
+              BistreSpacing.steb(12, 0, 12, 10).pad(
                 EaseDecoration(
                   decoration: bistreBox(
                     color: _filterFocused
                         ? theme.bgElevated
+                        : theme.reducedEffects
+                        ? theme.bgElevated
                         : BistreHsv.blendOver(
-                            theme.bgElevated.withValues(
-                              alpha: theme.isDark ? 0.55 : 0.65,
+                            theme.inkPrimary.withValues(
+                              alpha: theme.isDark ? 0.08 : 0.05,
                             ),
                             theme.bgSurface,
                           ),
-                    radius: BistreRadius.card,
+                    radius: const BorderRadius.all(Radius.circular(10)),
                     borderColor: _filterFocused
                         ? theme.accentBrass
-                        : theme.borderControl,
+                        : (theme.reducedEffects
+                              ? theme.borderControl
+                              : theme.borderHairline.withValues(
+                                  alpha: theme.borderHairline.a * 0.6,
+                                )),
                     borderWidth: _filterFocused ? 1.5 : 1,
                     boxShadow: _filterFocused && !theme.reducedEffects
                         ? <BoxShadow>[
@@ -340,11 +350,11 @@ class _FolioSidebarState extends State<FolioSidebar> {
                           ]
                         : null,
                   ),
-                  child: BistreSpacing.xy(11, 7).pad(
+                  child: BistreSpacing.xy(10, 6).pad(
                     bistreRow([
                       BistreUiIcon.search.glyph(
                         13,
-                        _filterFocused ? theme.accentBrass : theme.inkMuted,
+                        _filterFocused ? theme.accentBrass : theme.inkSecondary,
                       ),
                       const SizedBox(width: 8),
                       QuillInput(
@@ -440,12 +450,14 @@ class _FolioSidebarState extends State<FolioSidebar> {
         const SizedBox(width: 9),
         InkText.title(l10n.t(L10nKey.appTitle)).exp,
         bistrePanel(
-          theme.bgElevated,
-          radius: const BorderRadius.all(Radius.circular(9)),
-          border: theme.reducedEffects
-              ? theme.borderControl
-              : theme.borderHairline,
-          boxShadow: folioCardShadows(theme),
+          theme.reducedEffects
+              ? theme.bgElevated
+              : BistreHsv.blendOver(
+                  theme.accentWax.withValues(alpha: theme.isDark ? 0.16 : 0.09),
+                  theme.bgSurface,
+                ),
+          radius: const BorderRadius.all(Radius.circular(8)),
+          border: theme.reducedEffects ? theme.borderControl : null,
           child: BistreIconButton(
             icon: BistreUiIcon.newChat,
             size: 15,
@@ -615,7 +627,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
     final titleLine = isSelected ? strongLine : bodyLine;
     final textHeight = hasSub ? titleLine + captionLine : titleLine;
     final contentHeight = isSelected && textHeight < 24.0 ? 24.0 : textHeight;
-    return 18.0 + contentHeight;
+    return 16.0 + contentHeight;
   }
 
   Widget _buildThreadRow(

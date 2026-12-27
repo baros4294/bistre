@@ -202,6 +202,7 @@ Widget _buildUpdateTopBanner(
           ? null
           : () => ctrl.otaStorageController.dismissUpdateBanner(),
       progress: barProgress,
+      bottomGap: 10.0,
       reduceMotionOverride: ctrl.settings.reduceMotionOverride,
     );
   },
@@ -459,6 +460,7 @@ Widget buildFolioShellBanners(
       actionLabel: l10n.t(L10nKey.shellSafeModeExit),
       actionPrimary: true,
       onAction: ctrl.lifecycleController.exitSafeMode,
+      bottomGap: 10.0,
       reduceMotionOverride: ctrl.reduceMotionOverride,
     ),
     FolioTopBanner(
@@ -469,6 +471,7 @@ Widget buildFolioShellBanners(
       onAction: () => unawaited(ctrl.copyCrashReport()),
       dismissLabel: l10n.t(L10nKey.shellDismiss),
       onDismiss: ctrl.dismissCrashReport,
+      bottomGap: 10.0,
     ),
     _buildUpdateTopBanner(l10n, ctrl, suppressed: hasCrash || inSafeMode),
   ]);

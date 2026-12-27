@@ -88,7 +88,7 @@ fn open_vault() -> Result<(tempfile::TempDir, Arc<LocalSecretVault>), Box<dyn st
 fn cancel_after(ms: u64) -> CancellationToken {
     let cancel = CancellationToken::new();
     let bg = cancel.clone();
-    tokio::spawn(async move {
+    crate::task_spawn::spawn_erased(async move {
         tokio::time::sleep(Duration::from_millis(ms)).await;
         bg.cancel();
     });
@@ -277,7 +277,7 @@ async fn cancel_aborts_sse_task_poll_promptly() -> TestResult {
     let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
     let (cancel, _guard) = CancellationToken::from_cancel_flag(&cancel_flag);
     let cancel_bg = cancel.clone();
-    tokio::spawn(async move {
+    crate::task_spawn::spawn_erased(async move {
         tokio::time::sleep(Duration::from_millis(40)).await;
         cancel_bg.cancel();
     });

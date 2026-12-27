@@ -271,7 +271,7 @@ pub(crate) fn format_sync_shell_output(
 
 /// Drains `set` up to `timeout`, aborting and briefly awaiting stragglers on expiry.
 pub(crate) async fn drain_join_set(
-    set: &mut tokio::task::JoinSet<()>,
+    set: &mut crate::task_spawn::ErasedJoinSet<()>,
     timeout: Duration,
     label: &'static str,
 ) -> bool {

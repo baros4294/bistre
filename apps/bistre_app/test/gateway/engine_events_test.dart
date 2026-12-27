@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:bistre_app/bridge/api.dart' as frb;
 import 'package:bistre_app/bridge/bistre_engine.dart';
@@ -6,6 +7,49 @@ import 'package:bistre_app/features/shell/controller/session_store.dart';
 import 'package:bistre_app/platform/vault_key_host.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+class _BinBuf {
+  final BytesBuilder _b = BytesBuilder(copy: false);
+  void u8(int v) => _b.addByte(v);
+  void boolVal(bool v) => _b.addByte(v ? 1 : 0);
+  void u32(int v) => _b.add(
+    (ByteData(4)..setUint32(0, v, Endian.little)).buffer.asUint8List(),
+  );
+  void i64(int v) =>
+      _b.add((ByteData(8)..setInt64(0, v, Endian.little)).buffer.asUint8List());
+  void str(String s) {
+    final bytes = utf8.encode(s);
+    u32(bytes.length);
+    _b.add(bytes);
+  }
+
+  void optStr(String? s) {
+    if (s == null) {
+      u8(0);
+    } else {
+      u8(1);
+      str(s);
+    }
+  }
+
+  Uint8List take() => _b.takeBytes();
+}
+
+frb.EventFrame _binFrame(int opcode, void Function(_BinBuf w) writeBody) {
+  final w = _BinBuf()
+    ..u8(1) // version
+    ..u8(opcode)
+    ..u8(0) // seq = None
+    ..u8(0); // epoch = None
+  writeBody(w);
+  return frb.EventFrame(
+    kind: 4,
+    threadId: '',
+    nodeId: '',
+    text: '',
+    payload: w.take(),
+  );
+}
 
 frb.EventFrame _jsonFrame(Map<String, Object?> payload, {int kind = 2}) =>
     frb.EventFrame(
@@ -140,15 +184,19 @@ void main() {
     expect(power.payloadJson, contains('on_ac_power'));
 
     final committed = BistreEvent.fromFrame(
-      _jsonFrame({
-        'kind': 'node_committed',
-        'node': {
-          'id': 'n9',
-          'thread_id': 't2',
-          'role': 'assistant',
-          'content': 'done',
-          'created_at_ms': 1000,
-        },
+      _binFrame(3, (w) {
+        w
+          ..str('n9')
+          ..str('t2')
+          ..optStr(null)
+          ..str('assistant')
+          ..str('done')
+          ..optStr(null)
+          ..i64(1000)
+          ..u32(0) // attachments
+          ..u32(0) // contextChips
+          ..boolVal(false) // interrupted
+          ..boolVal(false); // truncated
       }),
     ) as NodeCommittedEvent;
     expect((committed.node.id, committed.node.content), ('n9', 'done'));
@@ -286,16 +334,20 @@ void main() {
     );
 
     final task = BistreEvent.fromFrame(
-      _jsonFrame({
-        'kind': 'background_task_updated',
-        'task': {
-          'id': 'bg1',
-          'thread_id': 't1',
-          'label': 'build',
-          'command': 'cargo test',
-          'status': 'running',
-          'started_at_ms': 100,
-        },
+      _binFrame(10, (w) {
+        w
+          ..str('bg1')
+          ..str('t1')
+          ..optStr(null) // runId
+          ..str('build')
+          ..str('cargo test')
+          ..u8(0) // status = running
+          ..boolVal(false) // isDaemon
+          ..u8(0) // exitCode = None
+          ..str('') // outputTail
+          ..optStr(null) // outputOverflowPath
+          ..i64(100) // startedAtMs
+          ..u8(0); // finishedAtMs = None
       }),
     ) as BackgroundTaskUpdatedEvent;
     expect((task.task.id, task.task.isRunning), ('bg1', true));
@@ -546,17 +598,17 @@ void main() {
     expect(transFail.permanent, isFalse);
     expect(transFail.diagnosticDetail, contains('transient'));
 
-    final health = EngineHealth.fromJson(<String, Object?>{
-      'core_version': '0.1.0',
-      'schema_version': 1,
-      'wal_mode_active': true,
-      'thread_count': 2,
-      'node_count': 5,
-      'active_runs': 0,
-      'status_key': 'ready',
-      'vault_state': 'locked',
-      'vault_detail': 'Secret Service keyring locked',
-    });
+    const health = EngineHealth(
+      coreVersion: '0.1.0',
+      schemaVersion: 1,
+      walModeActive: true,
+      threadCount: 2,
+      nodeCount: 5,
+      activeRuns: 0,
+      statusKey: 'ready',
+      vaultState: 'locked',
+      vaultDetail: 'Secret Service keyring locked',
+    );
     expect(health.vaultState, 'locked');
     expect(health.vaultDetail, 'Secret Service keyring locked');
   });

@@ -77,6 +77,8 @@ jobs:
       - name: Build bistre-tool on cache miss
         if: steps.tool-bin-cache.outputs.cache-hit != 'true'
         shell: bash
+        env:
+          RUST_VERSION: ${{ steps.toolchain.outputs.rust_version }}
         run: |
           set -euo pipefail
           bash .github/scripts/install-rust.sh
@@ -155,7 +157,7 @@ jobs:
           RELEASE_BRANCH="chore/release-train"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- Cargo.toml Cargo.lock apps/bistre_app/pubspec.yaml packaging/windows/bistre.iss CHANGELOG.md
+          git add -- Cargo.toml Cargo.lock apps/bistre_app/pubspec.yaml packaging/windows/bistre.iss packaging/linux/dev.bistre.bistre_app.metainfo.xml README.md CHANGELOG.md
           commit_title="chore(release): prepare v${next_semver}"
           git commit -m "$commit_title"
 
@@ -187,7 +189,7 @@ jobs:
 
           - Base tag: \`${base_tag}\`
           - Commits inspected: ${user_facing_commits} user-facing / ${total_commits} total
-          - Updated \`Cargo.toml\`, \`Cargo.lock\`, \`apps/bistre_app/pubspec.yaml\`, \`packaging/windows/bistre.iss\`, and \`CHANGELOG.md\`.
+          - Updated \`Cargo.toml\`, \`Cargo.lock\`, \`apps/bistre_app/pubspec.yaml\`, \`packaging/windows/bistre.iss\`, \`packaging/linux/dev.bistre.bistre_app.metainfo.xml\`, \`README.md\`, and \`CHANGELOG.md\`.
           - Verified locally with \`bistre-tool check\`.
           EOF
           )"

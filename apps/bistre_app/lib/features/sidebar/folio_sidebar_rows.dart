@@ -105,23 +105,20 @@ Widget _sidebarRowFrame(
             hasFocusWithin ||
             forceShowActions ||
             (isTouchPlatform && isSelected));
+    final selectedFill = theme.reducedEffects
+        ? theme.bgElevated
+        : BistreHsv.blendOver(
+            theme.accentWax.withValues(alpha: theme.isDark ? 0.18 : 0.11),
+            theme.bgSurface,
+          );
     return EaseDecoration(
       decoration: bistreBox(
-        color: isSelected
-            ? theme.bgElevated
-            : (hovered ? theme.hoverTint : null),
-        radius: const BorderRadius.all(Radius.circular(11)),
+        color: isSelected ? selectedFill : (hovered ? theme.hoverTint : null),
+        radius: const BorderRadius.all(Radius.circular(9)),
         borderColor: hasFocusWithin
             ? theme.accentBrass
-            : (isSelected
-                  ? (theme.reducedEffects
-                        ? theme.borderControl
-                        : theme.borderHairline.withValues(
-                            alpha: theme.borderHairline.a * 0.85,
-                          ))
-                  : null),
+            : (isSelected && theme.reducedEffects ? theme.borderControl : null),
         borderWidth: hasFocusWithin ? 2 : 1,
-        boxShadow: isSelected ? folioCardShadows(theme) : null,
       ),
       child: padding.pad(
         bistreRow([
@@ -378,14 +375,14 @@ class _ThreadListTileState extends State<ThreadListTile> {
           focusNode: widget.focusNode,
           isSelected: widget.isSelected,
           forceShowActions: widget.isConfirmingDelete || _menuOpen,
-          padding: BistreSpacing.steb(10, 8, 6, 8),
+          padding: BistreSpacing.steb(9, 7, 6, 7),
           semanticsLabel: joinSemanticsLabel(title, widget.subtitle),
           onTap: widget.onTap,
           statusMark: widget.runState != ThreadRunState.idle
               ? _runStateMark(theme, l10n, widget.runState)
               : null,
           leading: bistreRow([
-            if (widget.isSelected) const RubricMark.bar(height: 16),
+            if (widget.isSelected) const RubricMark.bar(height: 18),
             bistreColumn([
               OwnDirection(
                 text: widget.thread.title,
@@ -399,7 +396,7 @@ class _ThreadListTileState extends State<ThreadListTile> {
                 ),
               ),
               if (widget.subtitle case final sub? when sub.isNotEmpty)
-                InkText.caption(sub, singleLine: true),
+                InkText.caption(sub, color: theme.inkMuted, singleLine: true),
             ], start: true).exp,
           ], max: true),
           actionsBuilder: (visible) {

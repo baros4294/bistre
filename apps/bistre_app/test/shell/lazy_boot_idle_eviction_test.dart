@@ -17,45 +17,64 @@ Future<void> _drainMicrotasks() async {
 }
 
 void main() {
+  test('en loads synchronously with zero I/O while vi/ar hydrate lazily with immediate RTL', () async {
+    final loadedPaths = <String>[];
+    final l10n = BistreLocalizationController(
+      assetLoader: (path) async {
+        loadedPaths.add(path);
+        return readLocaleAssetBytesForTest(path);
+      },
+    );
+    addTearDown(l10n.dispose);
+    expect(l10n.activeLocale, 'en');
+    expect(l10n.t(L10nKey.appMetaSeparator), isNotEmpty);
+    expect(loadedPaths, isEmpty);
+    expect(kLazyLocaleAssets, containsAll(<String>['ar', 'vi']));
+
+    l10n.setLocale('ar');
+    expect(l10n.textDirection, TextDirection.rtl);
+    await l10n.setLocaleAndLoad('ar');
+    expect(l10n.activeLocale, 'ar');
+    expect(l10n.textDirection, TextDirection.rtl);
+    expect(l10n.t(L10nKey.appMetaSeparator), isNotEmpty);
+    expect(loadedPaths, contains('assets/l10n/ar.bin.gz'));
+
+    await l10n.setLocaleAndLoad('vi');
+    expect(l10n.activeLocale, 'vi');
+    expect(l10n.textDirection, TextDirection.ltr);
+    expect(l10n.t(L10nKey.appMetaSeparator), isNotEmpty);
+    expect(loadedPaths, contains('assets/l10n/vi.bin.gz'));
+  });
+
   test(
-    'compile-time const l10n loads synchronously without async hydration',
+    'sparse kDynamicL10nKeys and binary catalogs align 1-to-1 with en fallback',
     () {
-      final l10n = BistreLocalizationController();
-      expect(l10n.activeLocale, 'en');
-      expect(l10n.t(L10nKey.appMetaSeparator), isNotEmpty);
-      expect(
-        kBundledLocaleCatalogs.keys,
-        containsAll(<String>['en', 'ar', 'vi']),
-      );
-
-      l10n.setLocale('vi');
-      expect(l10n.activeLocale, 'vi');
-      expect(l10n.t(L10nKey.appMetaSeparator), isNotEmpty);
-
-      l10n.setLocale('ar');
-      expect(l10n.textDirection, TextDirection.rtl);
-      l10n.dispose();
-    },
-  );
-
-  test(
-    'L10nKey.tryFromKey and indexed catalogs align 1-to-1 with en fallback',
-    () {
-      for (final key in L10nKey.values) {
-        expect(L10nKey.tryFromKey(key.key), key);
+      expect(kDynamicL10nKeys, isNotEmpty);
+      expect(kDynamicL10nKeys.length, lessThan(L10nKey.values.length));
+      for (final entry in kDynamicL10nKeys.entries) {
+        expect(L10nKey.tryFromKey(entry.key), entry.value);
       }
+      expect(
+        L10nKey.tryFromKey('diag.internal.error'),
+        L10nKey.diagInternalError,
+      );
       expect(L10nKey.tryFromKey(null), isNull);
       expect(L10nKey.tryFromKey(''), isNull);
       expect(L10nKey.tryFromKey('0.before_first'), isNull);
       expect(L10nKey.tryFromKey('zzz.after_last'), isNull);
-      for (final cat in kBundledLocaleCatalogs.values) {
+      expect(kEnglishLocaleMessages.length, L10nKey.values.length);
+      for (final code in kLazyLocaleAssets) {
+        final cat = decodeLocaleCatalogBinGz(
+          code,
+          readLocaleAssetBytesForTest('assets/l10n/$code.bin.gz'),
+        );
         expect(cat.messages.length, L10nKey.values.length);
       }
 
       final sparse = BistreLocalizationController(
         initialLocale: 'vi',
         catalogs: <String, BistreLocaleCatalog>{
-          'en': kBundledLocaleCatalogs['en']!,
+          'en': kEnglishLocaleCatalog,
           'vi': const BistreLocaleCatalog(
             locale: 'vi',
             direction: TextDirection.ltr,
@@ -66,13 +85,14 @@ void main() {
       addTearDown(sparse.dispose);
       expect(
         sparse.t(L10nKey.values.first),
-        kBundledLocaleCatalogs['en']!.messages.first,
+        kEnglishLocaleCatalog.messages.first,
       );
       expect(
-        sparse.tRawKey(L10nKey.appTitle.key),
-        kBundledLocaleCatalogs['en']!.lookup(L10nKey.appTitle),
+        sparse.tRawKey('diag.internal.error'),
+        kEnglishLocaleCatalog.lookup(L10nKey.diagInternalError),
       );
-      expect(sparse.hasKey(L10nKey.appTitle.key), isTrue);
+      expect(sparse.hasL10nKey(L10nKey.appTitle), isTrue);
+      expect(sparse.hasKey('diag.internal.error'), isTrue);
       expect(sparse.hasKey('missing.dot.key'), isFalse);
       expect(sparse.tRawKey('missing.dot.key'), 'missing.dot.key');
     },

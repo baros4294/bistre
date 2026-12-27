@@ -146,7 +146,7 @@ Future<Map<String, Object?>> runComputerUseActionImpl(
   MethodChannel phoneUseChannel = _kPhoneUseChannel,
   String Function(L10nKey key)? translateKey,
 }) async {
-  String tr(L10nKey key) => translateKey?.call(key) ?? key.key;
+  String tr(L10nKey key) => translateKey?.call(key) ?? key.name;
   Map<String, Object?> fail(String msg) => <String, Object?>{
     'ok': false,
     'outputText': msg,

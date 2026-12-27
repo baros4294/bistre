@@ -262,7 +262,7 @@ async fn dropped_prefetch_future_settles_rows() -> TestResult {
     let settled = Arc::new(tokio::sync::Notify::new());
     let mut guard = PrefetchSettlementGuard::new(&env.engine.storage, &env.run_id, ready.len());
     guard.on_settled = Some(Arc::clone(&settled));
-    let mut join_set = tokio::task::JoinSet::new();
+    let mut join_set = crate::task_spawn::ErasedJoinSet::new();
     for (idx, call, _, step_seq, pre_dispatch) in ready {
         guard.register(idx, call.call_id, step_seq, pre_dispatch);
         join_set.spawn(async move { std::future::pending::<PrefetchTaskResult>().await });
@@ -303,7 +303,7 @@ async fn panicked_prefetch_task_preserves_handle() -> TestResult {
     assert_eq!(ready.len(), 2);
 
     let mut guard = PrefetchSettlementGuard::new(&env.engine.storage, &env.run_id, ready.len());
-    let mut join_set = tokio::task::JoinSet::new();
+    let mut join_set = crate::task_spawn::ErasedJoinSet::new();
     for (idx, call, _, step_seq, pre_dispatch) in ready {
         guard.register(idx, call.call_id, step_seq, pre_dispatch);
         join_set.spawn(async move {

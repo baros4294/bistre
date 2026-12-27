@@ -130,7 +130,7 @@ pub(crate) async fn spawn_sni_tray_on_conn<H: TrayHandler>(
     let (cmd_tx, cmd_rx) = mpsc::channel(16);
     let closed = Arc::new(AtomicBool::new(false));
     let closed_task = Arc::clone(&closed);
-    let task = tokio::spawn(async move {
+    let task = bistre_core::task_spawn::spawn_erased(async move {
         let mut svc = SniService {
             conn,
             handler,

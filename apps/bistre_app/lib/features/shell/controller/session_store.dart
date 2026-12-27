@@ -160,17 +160,16 @@ class SessionStore extends ChangeNotifier {
       assistants,
       threads,
       rawUiPrefs,
-      rawModels,
+      defaultModels,
     ) = await (
       gateway.loadSettings(),
       gateway.listProviders(),
       gateway.listAssistants(),
       gateway.listThreadsPage(limit: 20, offset: 0),
       gateway.getKvMeta(kUiPrefsKvKey),
-      gateway.getKvMeta('settings.default_models'),
+      gateway.getDefaultModels(),
     ).wait;
     final uiMap = tryDecodeJsonMap(rawUiPrefs, onSnapshotFallback);
-    final modelsMap = tryDecodeJsonMap(rawModels, onSnapshotFallback);
     return EngineBootSnapshot(
       health: initialHealth,
       settings: settings,
@@ -181,9 +180,7 @@ class SessionStore extends ChangeNotifier {
           ? UiDisplayPrefs.fromJson(uiMap)
           : const UiDisplayPrefs(),
       uiSidebarTab: uiMap?['sidebarTab'] as String?,
-      defaultModels: modelsMap != null
-          ? DefaultModelsConfig.fromJson(modelsMap)
-          : const DefaultModelsConfig(),
+      defaultModels: defaultModels,
     );
   }
 

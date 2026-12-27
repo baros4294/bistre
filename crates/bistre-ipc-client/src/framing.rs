@@ -321,7 +321,10 @@ mod tests {
         let frame = delta_frame(1, "x".repeat(MAX_INLINE_IPC_FRAME_BYTES + 128 * 1024));
         let (mut tx, mut rx) = tokio::io::duplex(256 * 1024);
         let expected = frame.clone();
-        let writer = tokio::spawn(async move { write_ipc_frame(&mut tx, &frame).await });
+        let writer =
+            crate::task_spawn::spawn_erased_value(
+                async move { write_ipc_frame(&mut tx, &frame).await },
+            );
         let received: DaemonEventFrame =
             read_ipc_frame_within(&mut rx, Duration::from_secs(5)).await?;
         writer.await??;
@@ -338,7 +341,7 @@ mod tests {
         let expected_payload = payload.clone();
         let expected_medium = medium.clone();
         let expected_small = small.clone();
-        let writer = tokio::spawn(async move {
+        let writer = crate::task_spawn::spawn_erased_value(async move {
             let mut scratch = Vec::new();
             write_ipc_frame_with_buf(&mut tx, &payload, &mut scratch).await?;
             assert_eq!(scratch.capacity(), 0);

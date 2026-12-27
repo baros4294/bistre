@@ -10,7 +10,7 @@ use tokio::net::TcpListener;
 pub(crate) type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn spawn_mock_sse_server(listener: TcpListener) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
+    task_spawn::spawn_erased(async move {
         for turn in 0..2 {
             let Ok((mut socket, _)) = listener.accept().await else {
                 break;
@@ -270,7 +270,7 @@ async fn configure_held_sse_provider(
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
     let (release_tx, release_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(async move {
+    let server = task_spawn::spawn_erased(async move {
         let mut held = Vec::new();
         tokio::pin!(release_rx);
         loop {
@@ -454,7 +454,7 @@ async fn mid_stream_steering_queue_drives_follow_up_turn_without_cancel() -> Tes
 
     // Serve 2 consecutive SSE turns (initial turn + steered continuation) with a deterministic
     // handshake so steering is guaranteed to queue while turn 0 is in flight.
-    let server = tokio::spawn(async move {
+    let server = task_spawn::spawn_erased(async move {
         for turn in 0..2 {
             let Ok((mut socket, _)) = listener.accept().await else {
                 break;
@@ -615,7 +615,7 @@ async fn an_open_goal_sends_bounded_work_checks() -> TestResult {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
     let turns = 1 + goal::MAX_GOAL_CHECKS;
-    let server = tokio::spawn(async move {
+    let server = task_spawn::spawn_erased(async move {
         for turn in 0..turns {
             let Ok((mut socket, _)) = listener.accept().await else {
                 break;

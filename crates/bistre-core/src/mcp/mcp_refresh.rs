@@ -164,7 +164,7 @@ pub(crate) fn spawn_refresh(
     if !lock_or_recover(&REFRESHING, "mcp_refreshing").insert(server.id.clone()) {
         return;
     }
-    tokio::spawn(async move {
+    crate::task_spawn::spawn_erased(async move {
         match crate::mcp::discover_mcp_server_with_vault(&transport, &server, &vault).await {
             Ok(report) => {
                 let eff = effective_bearer_token(&vault, &server.id, bearer.as_deref());

@@ -3,10 +3,12 @@ import 'package:bistre_app/features/chat/composer/composer_model_pill.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/composer/thinking_control.dart';
+import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/shell_harness.dart' show ShellLayout;
 import '../support/test_helpers.dart';
 
 void main() {
@@ -122,6 +124,69 @@ void main() {
       );
       expect(find.byType(SlideTransition), findsNothing);
       expect(find.byType(FadeTransition), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'phone empty-state welcome desk never overlaps FolioComposer at 200% Arabic RTL or 320 dp',
+    (t) async {
+      await withShell(t, layout: ShellLayout.phone, scale: 2.0, (s) async {
+        s.l10n.setLocale('ar');
+        await t.pumpAndSettle();
+
+        final intro = find.text(s.t(L10nKey.chatEmptyIntro));
+        final starter = find.text(s.t(L10nKey.chatEmptyStarterExplainTitle));
+        final feed = find.byType(FolioMessageFeed);
+        final composer = find.byType(FolioComposer);
+        expect(intro, findsOneWidget);
+        expect(starter, findsOneWidget);
+
+        final introRect = t.getRect(intro);
+        final feedRect = t.getRect(feed);
+        final composerRect = t.getRect(composer);
+        expect(feedRect.bottom, lessThanOrEqualTo(composerRect.top + 0.5));
+        expect(introRect.bottom, lessThanOrEqualTo(composerRect.top));
+        expect(t.getRect(starter).top, greaterThanOrEqualTo(introRect.bottom));
+
+        t.view.physicalSize = const Size(320, 640);
+        await t.pumpAndSettle();
+        final compactIntroRect = t.getRect(intro);
+        final compactComposerRect = t.getRect(composer);
+        expect(
+          compactIntroRect.bottom,
+          lessThanOrEqualTo(compactComposerRect.top),
+        );
+        expect(t.takeException(), isNull);
+      });
+    },
+  );
+
+  testWidgets(
+    'shell FolioTopBanner reserves clean non-overlapping breathing room above FolioMessageFeed on 320 dp and phone',
+    (t) async {
+      await withShell(t, layout: ShellLayout.phone, (s) async {
+        s.controller.setPendingCrashReport('test diagnostic');
+        await t.pumpAndSettle();
+
+        for (final size in const <Size>[Size(320, 640), Size(390, 844)]) {
+          t.view.physicalSize = size;
+          await t.pumpAndSettle();
+          final bannerText = find.text(s.t(L10nKey.shellCrashBanner));
+          expect(bannerText, findsOneWidget);
+          final banner = find.ancestor(
+            of: bannerText,
+            matching: find.byType(FolioTopBanner),
+          );
+          final bannerRect = t.getRect(banner);
+          final pillRect = t.getRect(
+            find.descendant(of: banner, matching: find.byType(ClipRRect)).first,
+          );
+          final feedRect = t.getRect(find.byType(FolioMessageFeed));
+          expect(feedRect.top, greaterThanOrEqualTo(bannerRect.bottom - 0.5));
+          expect(feedRect.top - pillRect.bottom, greaterThanOrEqualTo(10.0));
+          expect(t.takeException(), isNull);
+        }
+      });
     },
   );
 }

@@ -124,27 +124,27 @@ void main() {
     );
 
     expect(UpdateDownloadProgress.formatBytes(1536), '1.5 KB');
-    final task = EngineBackgroundTask.fromJson({
-      'id': 't1',
-      'thread_id': 'th1',
-      'label': 'lint',
-      'command': 'cargo clippy',
-      'status': 'running',
-      'started_at_ms': 10,
-    });
+    const task = EngineBackgroundTask(
+      id: 't1',
+      threadId: 'th1',
+      label: 'lint',
+      command: 'cargo clippy',
+      status: 'running',
+      startedAtMs: 10,
+    );
     expect((task.id, task.isRunning), ('t1', true));
   });
 
   test('engine_harness_records decoders parse checkpoints, MCP, memory, cron, catalog, and summaries', () {
-    final cp = EngineCheckpoint.fromJson({
-      'id': 'cp1',
-      'thread_id': 't1',
-      'file_path': 'src/main.rs',
-      'before_blake3': 'aaa',
-      'after_blake3': 'bbb',
-      'created_at_ms': 55,
-      'pre_image_bytes': 128,
-    });
+    const cp = EngineCheckpoint(
+      id: 'cp1',
+      threadId: 't1',
+      filePath: 'src/main.rs',
+      preHashBlake3: 'aaa',
+      postHashBlake3: 'bbb',
+      createdAtMs: 55,
+      preImageBytes: 128,
+    );
     expect(
       (cp.id, cp.preHashBlake3, cp.postHashBlake3, cp.preImageBytes),
       ('cp1', 'aaa', 'bbb', 128),
@@ -240,24 +240,23 @@ void main() {
       'last_viewed_rev': 3,
       'has_viewed_rev': true,
     });
-    final summary = EngineThreadSummary.fromJson({
-      'thread_id': 't1',
-      'total_nodes': 6,
-      'user_turns': 3,
-      'assistant_turns': 3,
-      'pinned_count': 1,
-      'total_input_tokens': 100,
-      'total_output_tokens': 50,
-      'settled_cost_micros': 900,
-      'history_rev': 5,
-    });
-    final outline = EngineTreeOutlineNode.fromJson({
-      'id': 'n1',
-      'parent_id': null,
-      'role': 'user',
-      'preview': 'Hello',
-      'created_at_ms': 12,
-    });
+    const summary = EngineThreadSummary(
+      threadId: 't1',
+      totalNodes: 6,
+      userTurns: 3,
+      assistantTurns: 3,
+      pinnedCount: 1,
+      totalInputTokens: 100,
+      totalOutputTokens: 50,
+      settledCostMicros: 900,
+      historyRev: 5,
+    );
+    const outline = EngineTreeOutlineNode(
+      id: 'n1',
+      role: 'user',
+      preview: 'Hello',
+      createdAtMs: 12,
+    );
     expect(
       (unread.latestRev, summary.totalNodes, outline.preview),
       (5, 6, 'Hello'),
@@ -404,46 +403,46 @@ void main() {
   });
 
   test('engine_thread_records decoders parse threads, projects, nodes, runs, steering, and power', () {
-    final thread = EngineThread.fromJson({
-      'id': 't1',
-      'workspace_id': 'w1',
-      'title': 'Chat',
-      'mode': 'act',
-      'is_pinned': true,
-      'model_id_override': 'test-chat-model',
-      'created_at_ms': 1,
-      'updated_at_ms': 2,
-    });
+    const thread = EngineThread(
+      id: 't1',
+      workspaceId: 'w1',
+      title: 'Chat',
+      mode: 'act',
+      isPinned: true,
+      modelIdOverride: 'test-chat-model',
+      createdAtMs: 1,
+      updatedAtMs: 2,
+    );
     expect(
       (thread.id, thread.isPinned, thread.hasAnyOverride),
       ('t1', true, true),
     );
 
-    final project = EngineProject.fromJson({
-      'id': 'p1',
-      'name': 'Core',
-      'folder_path': '/repo',
-      'instructions': 'be concise',
-      'created_at_ms': 5,
-    });
-    expect((project.id, project.toJson()['name']), ('p1', 'Core'));
+    const project = EngineProject(
+      id: 'p1',
+      name: 'Core',
+      folderPath: '/repo',
+      instructions: 'be concise',
+      createdAtMs: 5,
+    );
+    expect((project.id, project.copyWith(name: 'Next').name), ('p1', 'Next'));
 
-    final node = EngineNode.fromJson({
-      'id': 'n1',
-      'thread_id': 't1',
-      'role': 'assistant',
-      'content': 'hello',
-      'created_at_ms': 10,
-      'interrupted': true,
-      'attachments': [
-        {
-          'name': 'a.txt',
-          'mime_type': 'text/plain',
-          'size_bytes': 12,
-          'blob_rel_path': 'blobs/a.txt',
-        },
+    const node = EngineNode(
+      id: 'n1',
+      threadId: 't1',
+      role: 'assistant',
+      content: 'hello',
+      createdAtMs: 10,
+      interrupted: true,
+      attachments: [
+        EngineNodeAttachment(
+          name: 'a.txt',
+          mimeType: 'text/plain',
+          sizeBytes: 12,
+          blobRelPath: 'blobs/a.txt',
+        ),
       ],
-    });
+    );
     expect((node.isIncomplete, node.attachments.first.sizeBytes), (true, 12));
 
     final hit = EngineSearchHit.fromJson({
@@ -470,13 +469,13 @@ void main() {
       'created_at_ms': 1,
       'updated_at_ms': 2,
     });
-    final steer = EngineSteeringMessage.fromJson({
-      'id': 'st1',
-      'thread_id': 't1',
-      'content': 'check tests',
-      'status': 'pending',
-      'created_at_ms': 20,
-    });
+    const steer = EngineSteeringMessage(
+      id: 'st1',
+      threadId: 't1',
+      content: 'check tests',
+      status: 'pending',
+      createdAtMs: 20,
+    );
     final power = EnginePowerGuardStatus.fromJson({
       'platform': 'linux',
       'keep_awake_active': true,

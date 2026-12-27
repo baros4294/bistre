@@ -348,18 +348,36 @@ void registerControlContrastCases() {
             theme.bgCanvas,
             'compared branch picker border',
           );
-          final filterFrame = find.descendant(
-            of: find.byType(FolioSidebar),
-            matching: _boxMatching(
-              (b) => b.borderRadius == BistreRadius.card && b.border != null,
+          final filterFrame = find.ancestor(
+            of: find.descendant(
+              of: find.byType(FolioSidebar),
+              matching: find.byType(EditableText),
             ),
+            matching: _boxMatching((b) => b.border != null),
           );
-          _expectTokenContrast(
-            (_boxOf(tester, filterFrame).border! as Border).top.color,
-            theme.borderControl,
-            theme.bgSurface,
-            'sidebar filter border',
-          );
+          final filterBox = _boxOf(tester, filterFrame.first);
+          if (theme.reducedEffects) {
+            _expectTokenContrast(
+              (filterBox.border! as Border).top.color,
+              theme.borderControl,
+              theme.bgSurface,
+              'sidebar filter border',
+            );
+          } else {
+            expect(
+              (filterBox.border! as Border).top.color,
+              theme.borderHairline.withValues(
+                alpha: theme.borderHairline.a * 0.6,
+              ),
+            );
+            expect(
+              BistreAccentOption.contrastRatio(
+                theme.inkSecondary,
+                filterBox.color!,
+              ),
+              greaterThanOrEqualTo(4.5),
+            );
+          }
         }
       },
     );

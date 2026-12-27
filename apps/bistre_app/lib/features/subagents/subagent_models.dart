@@ -134,7 +134,8 @@ class SubagentConflictDetails {
 
   final String subRunId, unifiedDiff, testStatus;
   final List<String> filesChanged;
-  final String? worktreePath, previewErrorKey;
+  final String? worktreePath;
+  final L10nKey? previewErrorKey;
   final bool isReviewPending;
 }
 

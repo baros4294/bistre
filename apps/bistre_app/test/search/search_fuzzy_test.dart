@@ -287,10 +287,13 @@ void main() {
       for (final e in cases.entries) {
         expect(
           entries.any(
-            (entry) => entry.tab == e.value && entry.labelKey == e.key.key,
+            (entry) =>
+                entry.tab == e.value &&
+                (entry.labelL10nKey ?? L10nKey.tryFromKey(entry.labelKey)) ==
+                    e.key,
           ),
           isTrue,
-          reason: e.key.key,
+          reason: e.key.name,
         );
       }
     });

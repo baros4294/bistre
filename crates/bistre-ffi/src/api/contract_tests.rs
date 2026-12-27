@@ -488,7 +488,12 @@ mod ipc_contract {
             let mutation_res = decode_setting_mutation_result(&mutation_bin)?;
             assert_ne!(mutation_res.projection.sections.len(), 0);
 
-            let bad = crate::api::rpc_call_bin("health".to_owned(), "null".to_owned()).await;
+            let health_bin =
+                crate::api::rpc_call_bin("health".to_owned(), "null".to_owned()).await?;
+            let decoded_health = bistre_protocol::decode_health(&health_bin)?;
+            assert!(decoded_health.thread_count >= 1);
+
+            let bad = crate::api::rpc_call_bin("storage_stats".to_owned(), "null".to_owned()).await;
             assert!(bad.err().is_some_and(|e| e.contains("rpc_bin_method")));
 
             let node_id = s
@@ -772,7 +777,11 @@ mod in_process_contract {
                 .ok_or("missing node id")?;
             assert_history_rpc_bin_roundtrip(&s.thread_id, node_id).await?;
             assert_snapshot_rpc_bin_roundtrip(&s.thread_id, node_id).await?;
-            let bad = crate::api::rpc_call_bin("health".to_owned(), "null".to_owned()).await;
+            let health_bin =
+                crate::api::rpc_call_bin("health".to_owned(), "null".to_owned()).await?;
+            let decoded_health = bistre_protocol::decode_health(&health_bin)?;
+            assert!(decoded_health.thread_count >= 1);
+            let bad = crate::api::rpc_call_bin("storage_stats".to_owned(), "null".to_owned()).await;
             assert!(bad.err().is_some_and(|e| e.contains("rpc_bin_method")));
             Ok(())
         }

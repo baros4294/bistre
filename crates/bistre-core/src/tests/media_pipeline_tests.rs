@@ -85,10 +85,10 @@ where
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let base = format!("http://{}", listener.local_addr()?);
     let h = Arc::new(handler);
-    let srv = tokio::spawn(async move {
+    let srv = crate::task_spawn::spawn_erased(async move {
         while let Ok((mut sock, _)) = listener.accept().await {
             let h = Arc::clone(&h);
-            tokio::spawn(async move {
+            crate::task_spawn::spawn_erased(async move {
                 let req = read_req(&mut sock).await;
                 if let Some(body) = h(req).await {
                     let resp = format!(

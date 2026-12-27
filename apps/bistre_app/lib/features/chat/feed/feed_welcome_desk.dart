@@ -52,6 +52,12 @@ class _FolioWelcomeDeskState extends State<_FolioWelcomeDesk> {
   double? _lastMinHeight;
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _cached = null;
+  }
+
+  @override
   void didUpdateWidget(covariant _FolioWelcomeDesk oldWidget) {
     super.didUpdateWidget(oldWidget);
     _cached = null;
@@ -59,9 +65,12 @@ class _FolioWelcomeDeskState extends State<_FolioWelcomeDesk> {
 
   @override
   Widget build(BuildContext context) {
+    final centerEmpty = ViewportLayoutScope.tallEnoughToCenterEmptyOf(context);
     return LayoutBuilder(
       builder: (context, constraints) {
-        final minHeight = (constraints.maxHeight - BistreSpacing.s32).clamp(
+        final pad = widget.isPhone ? BistreSpacing.s16 : BistreSpacing.s24;
+        final vPad = widget.needsSetup ? pad * 2 : pad + BistreSpacing.s24;
+        final minHeight = (constraints.maxHeight - vPad).clamp(
           0.0,
           double.infinity,
         );
@@ -76,7 +85,6 @@ class _FolioWelcomeDeskState extends State<_FolioWelcomeDesk> {
         _lastCompact = compact;
         _lastShowStarters = showStarters;
         _lastMinHeight = minHeight;
-        final pad = widget.isPhone ? BistreSpacing.s16 : BistreSpacing.s24;
         final content = widget.needsSetup
             ? ProviderQuickSetupCard(
                 key: const ValueKey('first_run_setup_card'),
@@ -100,7 +108,7 @@ class _FolioWelcomeDeskState extends State<_FolioWelcomeDesk> {
               : BistreSpacing.steb(0, pad, 0, BistreSpacing.s24),
           child: content
               .align(
-                widget.needsSetup
+                widget.needsSetup || !centerEmpty
                     ? AlignmentDirectional.center
                     : AlignmentDirectional.bottomCenter,
               )
@@ -177,16 +185,31 @@ class _FolioWelcomeCanvas extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               bistrePanel(
-                theme.bgElevated,
-                radius: const BorderRadius.all(Radius.circular(14)),
+                theme.reducedEffects
+                    ? theme.bgSurface
+                    : BistreHsv.blendOver(
+                        theme.accentWax.withValues(
+                          alpha: theme.isDark ? 0.14 : 0.08,
+                        ),
+                        theme.bgCanvas,
+                      ),
+                radius: const BorderRadius.all(Radius.circular(18)),
                 border: theme.reducedEffects
                     ? theme.borderControl
                     : theme.accentWax.withValues(
-                        alpha: theme.isDark ? 0.34 : 0.22,
+                        alpha: theme.isDark ? 0.22 : 0.14,
                       ),
-                boxShadow: folioCardShadows(theme),
-                padding: const EdgeInsetsDirectional.all(11),
-                child: BistreUiIcon.assistant.glyph(22, theme.accentWax),
+                padding: const EdgeInsetsDirectional.all(4),
+                child: bistrePanel(
+                  theme.bgElevated,
+                  radius: const BorderRadius.all(Radius.circular(14)),
+                  border: theme.reducedEffects
+                      ? theme.borderControl
+                      : theme.borderHairline,
+                  boxShadow: folioFloatingShadows(theme),
+                  padding: const EdgeInsetsDirectional.all(11),
+                  child: BistreUiIcon.assistant.glyph(23, theme.accentWax),
+                ),
               ),
               const SizedBox(height: 12),
               bistreWrap(
@@ -318,8 +341,13 @@ class _WelcomeStarterCard extends StatelessWidget {
       hoverScale: 1.006,
       builder: (_, hovered, focused) {
         final fill = hovered
-            ? BistreHsv.blendOver(theme.hoverTint, theme.bgElevated)
-            : theme.bgElevated;
+            ? theme.bgElevated
+            : theme.reducedEffects
+            ? theme.bgSurface
+            : BistreHsv.blendOver(
+                theme.bgElevated.withValues(alpha: theme.isDark ? 0.65 : 0.78),
+                theme.bgCanvas,
+              );
         final border = focused
             ? theme.accentBrass
             : hovered
@@ -328,12 +356,10 @@ class _WelcomeStarterCard extends StatelessWidget {
         return EaseDecoration(
           decoration: bistreBox(
             color: fill,
-            radius: const BorderRadius.all(Radius.circular(14)),
+            radius: const BorderRadius.all(Radius.circular(13)),
             borderColor: border,
             borderWidth: focused ? 2 : 1,
-            boxShadow: hovered
-                ? folioFloatingShadows(theme)
-                : folioCardShadows(theme),
+            boxShadow: hovered ? folioCardShadows(theme) : null,
           ),
           child: BistreSpacing.xy(14, 12).pad(
             bistreRow(

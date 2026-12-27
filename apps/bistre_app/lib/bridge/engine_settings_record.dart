@@ -288,62 +288,6 @@ class EngineSettings {
     'mask_window_title_and_notifications': maskWindowTitleAndNotifications,
   };
 
-  static String _normalizeTheme(String raw) => switch (raw) {
-    'system' || 'day' || 'deep_sepia' || 'night' || 'pure_black' => raw,
-    _ => 'day',
-  };
-
-  static EngineSettings fromJson(Map<String, Object?> m) => EngineSettings(
-    theme: _normalizeTheme(jsonStr(m, 'theme', 'system')),
-    locale: jsonStr(m, 'locale', 'en'),
-    trustPreset: jsonStr(m, 'trust_preset', 'guided_craft'),
-    walletDailyCeilingMicros: jsonOptInt(m, 'wallet_daily_ceiling_micros'),
-    providerStatelessDefault: jsonBool(m, 'provider_stateless_default', true),
-    fontSizePx: jsonInt(m, 'font_size_px', 14),
-    lineHeightBps: jsonInt(m, 'line_height_bps', 16000),
-    readingWidthPx: jsonInt(m, 'reading_width_px', 760),
-    proseFontFamily: jsonStr(m, 'prose_font_family'),
-    proseFontPath: jsonStr(m, 'prose_font_path'),
-    monoFontFamily: jsonStr(m, 'mono_font_family'),
-    monoFontPath: jsonStr(m, 'mono_font_path'),
-    accentPreset: jsonStr(m, 'accent_preset', 'brass'),
-    customAccentHex: jsonStr(m, 'custom_accent_hex'),
-    sidebarOpen: jsonBool(m, 'sidebar_open', true),
-    sendOnEnter: jsonBool(m, 'send_on_enter', true),
-    reduceMotionOverride: jsonBool(m, 'reduce_motion_override'),
-    showTokenMetrics: jsonBool(m, 'show_token_metrics', true),
-    activeProviderId: jsonStr(m, 'active_provider_id'),
-    activeModelId: jsonStr(m, 'active_model_id'),
-    otaFeedUrl: jsonStr(m, 'ota_feed_url'),
-    otaChannel: jsonStr(m, 'ota_channel', 'stable'),
-    otaAutoCheck: jsonBool(m, 'ota_auto_check', true),
-    windowBoundsJson: jsonStr(m, 'window_bounds_json'),
-    customShortcutsJson: jsonStr(m, 'custom_shortcuts_json'),
-    keepAwakeWhileRunning: jsonBool(m, 'keep_awake_while_running', true),
-    windowsKeepAwakeOnBattery: jsonBool(m, 'windows_keep_awake_on_battery'),
-    daemonKeepAliveWhenActive: jsonBool(
-      m,
-      'daemon_keep_alive_when_active',
-      true,
-    ),
-    unattendedPolicy: jsonStr(m, 'unattended_policy', 'pause_and_notify'),
-    reasoningEffort: jsonStr(m, 'reasoning_effort', 'adaptive'),
-    termuxBridgeEnabled: jsonBool(m, 'termux_bridge_enabled'),
-    codeWrapMode: jsonStr(m, 'code_wrap_mode', 'auto'),
-    pricingAutoRefresh: jsonBool(m, 'pricing_auto_refresh', true),
-    userDisplayName: jsonStr(m, 'user_display_name'),
-    autoCompactAtPercent: jsonInt(m, 'auto_compact_at_percent', 85),
-    persistentMode: jsonBool(m, 'persistent_mode', true),
-    userAvatarPath: jsonStr(m, 'user_avatar_path'),
-    androidKeepReady: jsonBool(m, 'android_keep_ready'),
-    disabledThinkingLevels: jsonStrList(m, 'disabled_thinking_levels'),
-    promptPresetsJson: jsonStr(m, 'prompt_presets_json'),
-    maskWindowTitleAndNotifications: jsonBool(
-      m,
-      'mask_window_title_and_notifications',
-    ),
-  );
-
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||

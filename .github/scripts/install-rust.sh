@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Install the pinned Rust toolchain ($RUST_VERSION) and make it the default.
+# Install the pinned Rust toolchain ($RUST_VERSION, or channel from rust-toolchain.toml)
+# and make it the default.
 #
 # Extra rustup arguments pass through, e.g. `--component rustfmt,clippy` or
 # `--target aarch64-linux-android`.
@@ -8,7 +9,26 @@
 # there a checksum-pinned rustup-init is fetched first.
 set -euo pipefail
 
-: "${RUST_VERSION:?RUST_VERSION must be set by the workflow}"
+if [ -z "${RUST_VERSION:-}" ]; then
+  toolchain_file="${RUST_TOOLCHAIN_FILE:-rust-toolchain.toml}"
+  if [ ! -f "$toolchain_file" ]; then
+    echo "ERROR: RUST_VERSION is unset and ${toolchain_file} was not found" >&2
+    exit 1
+  fi
+  RUST_VERSION="$(
+    awk -F'"' '
+      { sub(/\r$/, "") }
+      /^[[:space:]]*channel[[:space:]]*=[[:space:]]*"[^"]+"[[:space:]]*(#.*)?$/ {
+        print $2
+        exit
+      }
+    ' "$toolchain_file"
+  )"
+  if ! [[ "$RUST_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "ERROR: could not parse pinned X.Y.Z Rust channel from ${toolchain_file} (got '${RUST_VERSION}')" >&2
+    exit 1
+  fi
+fi
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 if ! command -v rustup >/dev/null 2>&1; then
