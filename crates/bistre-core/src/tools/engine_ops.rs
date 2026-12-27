@@ -28,17 +28,17 @@ fn rewind_workspace_roots(storage: &StorageHandle, workspace_root: &str) -> Vec<
 macro_rules! with_rewind_rpc_table {
     ($cb:ident) => {
         $cb! {
-            Work Mutating fn rewind_checkpoint(workspace_root: String, checkpoint_id: String) -> String;
-            Work Idempotent fn preview_rewind(thread_id: String, workspace_root: String, target: bistre_protocol::RewindTarget) -> bistre_protocol::RewindPreview;
-            Reply Idempotent fn get_checkpoint_diff(workspace_root: String, checkpoint_id: String) -> Option<String>;
-            Work Mutating fn execute_rewind(thread_id: String, workspace_root: String, target: bistre_protocol::RewindTarget, mode: bistre_protocol::RewindMode, overwrite_conflict_paths: Vec<String>, skip_paths: Vec<String>) -> bistre_protocol::RewindExecutionResult;
+            Work Mutating Json fn rewind_checkpoint(workspace_root: String, checkpoint_id: String) -> String;
+            Work Idempotent Json fn preview_rewind(thread_id: String, workspace_root: String, target: bistre_protocol::RewindTarget) -> bistre_protocol::RewindPreview;
+            Reply Idempotent Json fn get_checkpoint_diff(workspace_root: String, checkpoint_id: String) -> Option<String>;
+            Work Mutating Json fn execute_rewind(thread_id: String, workspace_root: String, target: bistre_protocol::RewindTarget, mode: bistre_protocol::RewindMode, overwrite_conflict_paths: Vec<String>, skip_paths: Vec<String>) -> bistre_protocol::RewindExecutionResult;
         }
     };
 }
 pub(crate) use with_rewind_rpc_table;
 
 macro_rules! rewind_trait {
-    ($($wait:ident $mutability:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
+    ($($wait:ident $mutability:ident $wire:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
         #[expect(clippy::too_many_arguments, reason = "Matches JSON-RPC wire signature for execute_rewind.")]
         pub trait EngineRewindClient: Send + Sync { $(fn $name(&self, $($arg: $ty),*) -> BoxFuture<'_, BistreResult<$ret>>;)* }
     };
