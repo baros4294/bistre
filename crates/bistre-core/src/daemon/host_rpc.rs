@@ -85,6 +85,7 @@ async fn dispatch_linux_host_call(params: &RawValue) -> BistreResult<Box<RawValu
             crate::desktop_helpers::stop_speaking();
             Ok(Box::default())
         }
+        "is_system_quiet" => to_payload(&crate::desktop_helpers::is_system_quiet().await),
         _ => Err(crate::tool_spill::err_invalid("unknown_linux_action")),
     }
 }

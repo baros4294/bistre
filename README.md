@@ -18,15 +18,19 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/bistre-demo-60fps.webp" alt="Bistre desktop 60 fps walkthrough with pointer interactions: Editorial Welcome, Shared Todo Ledger, @ context mentions, live streaming, LaTeX math, GFM tables, Mermaid diagrams, Studio Workbench, Branch Compare, and Warm Sepia to Warm Dark settings" width="960" />
+  <video src="docs/assets/bistre-demo-60fps.mp4" width="960" autoplay loop muted playsinline controls>
+    <a href="docs/assets/bistre-demo-60fps.mp4">Desktop demo (1920x1080, 60 fps MP4)</a>
+  </video>
   <br />
   <sub>Desktop · 1920x1080 · 60 fps</sub>
 </p>
 
 <p align="center">
-  <img src="docs/assets/bistre-demo-mobile-60fps.webp" alt="Bistre mobile 60 fps portrait walkthrough with touch tracking: Editorial Welcome, composer dock, sidebar drawer, live streaming, LaTeX math, GFM tables, Mermaid diagrams, and Warm Sepia to Warm Dark settings" width="300" />
+  <video src="docs/assets/bistre-demo-mobile-60fps.mp4" width="300" autoplay loop muted playsinline controls>
+    <a href="docs/assets/bistre-demo-mobile-60fps.mp4">Mobile demo (1080x2340, 60 fps MP4)</a>
+  </video>
   <br />
-  <sub>Mobile · 720x1560 · 60 fps</sub>
+  <sub>Mobile · 1080x2340 · 60 fps</sub>
 </p>
 
 ## Download
@@ -79,7 +83,7 @@ cd apps/bistre_app && flutter run -d windows   # or -d linux
 just check-all
 
 # Regenerate the deterministic 60 fps README walkthrough
-just demo-webp
+just demo-mp4
 ```
 
 See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the full workflow, version bumps (`just version` / `just bump`), and translation instructions.

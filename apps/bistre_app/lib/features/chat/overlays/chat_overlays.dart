@@ -45,37 +45,12 @@ class PinnedRepliesModal extends StatelessWidget {
       maxHeight: media.height * 0.76,
       reduceMotionOverride: controller.reduceMotionOverride,
       child: pinned.isEmpty
-          ? BistreSpacing.xy(BistreSpacing.s16, BistreSpacing.s24).pad(
-              Center(
-                heightFactor: 1,
-                child: Column(
-                  key: const Key('pinned_replies_empty_state'),
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    bistrePanel(
-                      t.bgSurface,
-                      radius: BistreRadius.full,
-                      border: t.borderHairline,
-                      padding: const EdgeInsetsDirectional.all(10),
-                      child: const BistreIcon.accent(
-                        BistreUiIcon.pin,
-                        size: 18,
-                      ),
-                    ),
-                    const SizedBox(height: BistreSpacing.s12),
-                    InkText.label(
-                      l10n.t(L10nKey.chatPinnedEmpty),
-                      color: t.inkPrimary,
-                    ),
-                    const SizedBox(height: BistreSpacing.s4),
-                    InkText.caption(
-                      l10n.t(L10nKey.chatPinnedEmptyHint),
-                      color: t.inkMuted,
-                      textAlign: TextAlign.center,
-                    ),
-                  ],
-                ),
-              ),
+          ? FolioEmptyState(
+              key: const Key('pinned_replies_empty_state'),
+              icon: BistreUiIcon.pin,
+              title: l10n.t(L10nKey.chatPinnedEmpty),
+              cue: l10n.t(L10nKey.chatPinnedEmptyHint),
+              padding: BistreSpacing.xy(BistreSpacing.s16, 20),
             )
           : ScrollEdgeFade(
               fadeColor: t.bgElevated,

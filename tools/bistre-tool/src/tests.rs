@@ -4378,6 +4378,8 @@ pub fn parse_all(raw: &str, bytes: &[u8]) {
         "crates/bistre-core/src/context/history_recall.rs",
         "crates/bistre-core/src/context/turn_context/cache_metrics.rs",
         "crates/bistre-core/src/media/attachment_storage.rs",
+        "crates/bistre-protocol/src/stage_handoff.rs",
+        "crates/bistre-protocol/src/hybrid_search.rs",
     ] {
         let findings = lint_one(path, bad);
         let hits: Vec<&Finding> = findings
@@ -4415,6 +4417,8 @@ mod tests {
     for path in [
         "crates/bistre-core/src/context/history_recall.rs",
         "crates/bistre-core/src/media/attachment_storage.rs",
+        "crates/bistre-protocol/src/stage_handoff.rs",
+        "crates/bistre-protocol/src/hybrid_search.rs",
     ] {
         let ok = lint_one(path, good);
         assert!(
