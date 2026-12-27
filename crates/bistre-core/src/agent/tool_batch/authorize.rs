@@ -14,7 +14,7 @@ use tokio::sync::broadcast;
 use crate::agent::UnattendedApproval;
 use crate::agent::shell_prefix_allowlist::{
     ShellApprovalContext, format_rejection_with_feedback, record_approval_grants,
-    register_pending_approval, resolve_shell_approval_context,
+    register_pending_approval, resolve_shell_approval_context_off_worker,
 };
 use crate::agent_approvals::{ApprovalKey, PendingApprovalMap};
 use crate::agent_tools::{always_asks, wait_for_decision};
@@ -140,7 +140,7 @@ pub(super) async fn authorize_tool_call<'a>(
         };
     }
 
-    let shell_ctx = resolve_shell_approval_context(
+    let shell_ctx = resolve_shell_approval_context_off_worker(
         ctx.storage,
         tool_name,
         risk,
@@ -150,7 +150,8 @@ pub(super) async fn authorize_tool_call<'a>(
         explicit_perm,
         always_asks(tool_name, parsed_args),
         chat_granted,
-    );
+    )
+    .await;
     let unattended = (!shell_ctx.auto_approve).then(|| ctx.run_policy.decide(tool_name));
     if unattended == Some(UnattendedApproval::Skip) {
         return ToolAuthOutcome::Rejected {
@@ -283,7 +284,8 @@ async fn request_interactive_approval(
                 target.primary_ws,
                 target.shell_ctx.eligible_allowlist_prefix.as_deref(),
                 &response,
-            );
+            )
+            .await;
             let refreshed = reissue_approved_token(ctx, target.call, cancelled_while_waiting)?;
             Ok(InteractiveApprovalGrant {
                 permit: ctx.services.broker.issue(

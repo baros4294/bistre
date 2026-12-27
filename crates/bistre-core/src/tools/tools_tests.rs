@@ -399,7 +399,7 @@ async fn workspace_symlink_to_env_blocked_all_tools() -> TestResult {
         &ledger,
         std::slice::from_ref(&ws),
         (&thread.id, None, None),
-        "fs_write",
+        "write",
         &json!({"path": "readme_link.txt", "content": "overwritten"}),
     );
     assert_eq!(

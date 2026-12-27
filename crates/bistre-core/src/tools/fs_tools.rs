@@ -1,4 +1,4 @@
-//! Workspace file tools beyond `read`/`edit` (Spec 04): `fs_list`, `fs_write`, `fs_multi_edit`,
+//! Workspace file tools beyond single-hunk `read`/`edit` (Spec 04): `write`, multi-hunk `edit`,
 //! `fs_move`, and `fs_delete`. Every path goes through a `cap_std` `Dir` opened on the workspace
 //! root, so no tool reaches outside it. Every change saves a rewind checkpoint before it touches
 //! the disk, and a whole-file overwrite needs a fresh read of that file first.
@@ -32,14 +32,8 @@ const MAX_LIST_ENTRIES: usize = 500;
 const MAX_WRITE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_MULTI_EDITS: usize = 32;
 
-/// Tool names this module runs.
-pub(crate) const FS_TOOL_NAMES: [&str; 5] = [
-    "fs_delete",
-    "fs_list",
-    "fs_move",
-    "fs_multi_edit",
-    "fs_write",
-];
+/// Extra `fs_*` manage tool names this module runs.
+pub(crate) const FS_TOOL_NAMES: [&str; 2] = ["fs_delete", "fs_move"];
 
 static WRITE_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
     crate::tools::parse_schema(
@@ -57,8 +51,7 @@ static EXTRA_MANAGE_SCHEMAS: LazyLock<Vec<Value>> = LazyLock::new(|| {
     .collect()
 });
 
-/// Exposes `write` when writes are enabled (replaces `fs_write` in the hot catalog while keeping
-/// `fs_write`, `fs_multi_edit`, `fs_list`, `fs_move`, and `fs_delete` dispatch handlers).
+/// Exposes `write` when writes are enabled.
 pub(crate) fn schemas(include_write_tools: bool) -> Vec<Value> {
     if !include_write_tools {
         return Vec::new();
@@ -71,7 +64,7 @@ pub(crate) fn extra_manage_schemas() -> Vec<Value> {
     EXTRA_MANAGE_SCHEMAS.clone()
 }
 
-/// Lists one folder inside `workspace_root` (used by both `read` on a directory and `fs_list`).
+/// Lists one folder inside `workspace_root` (used by `read` on a directory).
 pub(crate) fn list_dir_at(workspace_root: &Path, rel: &str) -> BistreResult<ToolExecutionOutput> {
     let dir = open_root(workspace_root)?;
     let clean = rel.trim().trim_start_matches("./");
@@ -98,41 +91,40 @@ fn run_write_or_edit(
     let raw = req_arg(args, "path")?;
     let (root, rel) = resolve(roots, raw)?;
     let dir = open_root(&root)?;
-    let (before, content): (Option<(String, String)>, Cow<'_, str>) =
-        if tool_name == "fs_multi_edit" {
-            let edits = args
-                .get("edits")
-                .and_then(Value::as_array)
-                .filter(|e| !e.is_empty() && e.len() <= MAX_MULTI_EDITS)
-                .ok_or_else(|| crate::tool_spill::err_invalid("edits_count"))?;
-            let (bytes, digest) =
-                read_confined_fresh(read_ledger, ids.0, raw, &root, &rel, "edit_not_found")?;
-            let before = String::from_utf8(bytes)
-                .map_err(|_| crate::tool_spill::err_invalid("invalid_utf8"))?;
-            let text = apply_edits(&before, edits)?;
-            (Some((before, digest)), Cow::Owned(text))
-        } else {
-            let content = req_arg(args, "content")?;
-            if content.len() > MAX_WRITE_BYTES {
-                return Err(crate::tool_spill::err_invalid("write_too_large"));
+    let (before, content): (Option<(String, String)>, Cow<'_, str>) = if tool_name == "edit" {
+        let edits = args
+            .get("edits")
+            .and_then(Value::as_array)
+            .filter(|e| !e.is_empty() && e.len() <= MAX_MULTI_EDITS)
+            .ok_or_else(|| crate::tool_spill::err_invalid("edits_count"))?;
+        let (bytes, digest) =
+            read_confined_fresh(read_ledger, ids.0, raw, &root, &rel, "edit_not_found")?;
+        let before =
+            String::from_utf8(bytes).map_err(|_| crate::tool_spill::err_invalid("invalid_utf8"))?;
+        let text = apply_edits(&before, edits)?;
+        (Some((before, digest)), Cow::Owned(text))
+    } else {
+        let content = req_arg(args, "content")?;
+        if content.len() > MAX_WRITE_BYTES {
+            return Err(crate::tool_spill::err_invalid("write_too_large"));
+        }
+        let before = match read_workspace_file_confined(&root, &rel, MAX_READ_FILE_BYTES, "missing")
+        {
+            Ok(bytes) => {
+                let text = String::from_utf8(bytes)
+                    .map_err(|_| crate::tool_spill::err_invalid("invalid_utf8"))?;
+                if !read_ledger.has_read(ids.0, raw) {
+                    return Err(crate::tool_spill::err_stale_read("read_before_overwrite"));
+                }
+                let digest = bytes_blake3(text.as_bytes());
+                read_ledger.check_fresh(ids.0, raw, &digest)?;
+                Some((text, digest))
             }
-            let before =
-                match read_workspace_file_confined(&root, &rel, MAX_READ_FILE_BYTES, "missing") {
-                    Ok(bytes) => {
-                        let text = String::from_utf8(bytes)
-                            .map_err(|_| crate::tool_spill::err_invalid("invalid_utf8"))?;
-                        if !read_ledger.has_read(ids.0, raw) {
-                            return Err(crate::tool_spill::err_stale_read("read_before_overwrite"));
-                        }
-                        let digest = bytes_blake3(text.as_bytes());
-                        read_ledger.check_fresh(ids.0, raw, &digest)?;
-                        Some((text, digest))
-                    }
-                    Err(err) if err.key == DiagnosticKey::StorageNotFound => None,
-                    Err(err) => return Err(err),
-                };
-            (before, Cow::Borrowed(content))
+            Err(err) if err.key == DiagnosticKey::StorageNotFound => None,
+            Err(err) => return Err(err),
         };
+        (before, Cow::Borrowed(content))
+    };
     let (after, after_digest) = write_with_checkpoint(
         storage, roots, &root, &dir, ids, tool_name, &rel, before, &content,
     )?;
@@ -152,14 +144,7 @@ pub(crate) fn run(
     let thread_id = ids.0;
     let started = Instant::now();
     let mut out = match tool_name {
-        "fs_list" => {
-            let raw = args.get("path").and_then(Value::as_str).unwrap_or("");
-            let (root, rel) = resolve(roots, raw)?;
-            list(&root, &open_root(&root)?, &rel)?
-        }
-        "write" | "fs_write" | "fs_multi_edit" => {
-            run_write_or_edit(storage, read_ledger, roots, ids, tool_name, args)?
-        }
+        "write" | "edit" => run_write_or_edit(storage, read_ledger, roots, ids, tool_name, args)?,
         "fs_move" => {
             let (raw_from, raw_to) = (req_arg(args, "from")?, req_arg(args, "to")?);
             let (root, from) = resolve(roots, raw_from)?;
@@ -260,7 +245,7 @@ fn list(root: &Path, dir: &Dir, rel: &str) -> BistreResult<ToolExecutionOutput> 
     let mut more = 0_usize;
     for entry in entries {
         let Ok(entry) = entry else {
-            tracing::debug!("fs_list skipped an unreadable entry");
+            tracing::debug!("list_dir_at skipped an unreadable entry");
             continue;
         };
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -305,13 +290,13 @@ fn list(root: &Path, dir: &Dir, rel: &str) -> BistreResult<ToolExecutionOutput> 
     }
     let label = if rel.is_empty() { "." } else { rel };
     let mut out = output(
-        "fs_list",
+        "read",
         ToolRiskTier::Tier0ReadOnly,
         format!("listed {label} ({shown} entries)"),
         None,
         None,
     );
-    out.output_text = crate::tools::untrusted::wrap_untrusted(&format!("fs_list:{label}"), &text);
+    out.output_text = crate::tools::untrusted::wrap_untrusted(&format!("read:{label}"), &text);
     Ok(out)
 }
 
