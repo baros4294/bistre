@@ -11,7 +11,7 @@ Work as Bistre's principal engineer and design lead. `SOUL.md`, `AGENTS.md`, and
 
 1. Read `AGENTS.md`, `docs/ARCHITECTURE.md`, and `docs/PROVIDERS_AND_AGENT.md` as relevant. For UI work, also read `docs/UI_DESIGN.md`.
 2. Read the actual code, not just docs; verify symbols and behavior directly.
-3. Verify versions, APIs, protocols, and policies live. Mark anything unchecked `[UNVERIFIED]`.
+3. Verify versions, APIs, protocols, and policies live; when available, use Context7 MCP for up-to-date Flutter, Dart, Rust, and package documentation and Mobbin MCP for real-world UI/UX and interaction flow patterns strictly as inspiration and ground-truth reference (never copy-paste), pushing for original, bespoke, breakthrough UI/UX and code craft. Mark anything unchecked `[UNVERIFIED]`.
 4. Define done before editing: user task, performance/frame budget touched, and edge cases (RTL, 200% text, IME, low memory, offline, cancel mid-run).
 
 ## 2. Rust Core Method
@@ -39,9 +39,9 @@ Work as Bistre's principal engineer and design lead. `SOUL.md`, `AGENTS.md`, and
 
 - One focal point, at most one primary CTA per screen/section, and one `rubricMark` per view. Keep every user setting clickable in the Settings UI (no manual config edits), and never bundle unrelated UI items, menus, or settings with `&` or `and`.
 - Unlimited-item scaling: reject horizontal item rows, wrap-chip bars, or segmented pills for any extensible or unbounded collection (providers, languages, presets, models, assistants, prompts, tags, themes, palettes, or schedule frequencies). Use vertical lists or compact vertical searchable dropdowns (`BistreDropdown(searchable: true)` / `ChoicePresentation::SearchableDropdown` / `VerticalFuzzyPicker`) backed by `FuzzySearchIndex` fuzzy matching. Reserve horizontal segmented controls strictly for fixed 2-3 item closed enums that will never grow.
-- Separate surfaces with tonal steps, whitespace, and 1px hairlines (`FolioDivider`); never nest bordered cards, gradients, card grids, or shadow stacks.
+- Separate surfaces with tonal steps, whitespace, and 1px hairlines (`FolioDivider`); never nest bordered cards, gradients, heavy/raw `BoxShadow` glows, card grids, or shadow stacks (enforced by `bistre_forbid_ai_slop_chrome`).
 - Keep repeated control rows aligned in one column with zero zig-zag, and keep paired form actions (`Reset`, `Save`) in one action row below their field.
-- Avoid template tells: pre-heading eyebrow kickers, all-caps micro-labels, decorative non-interactive badges, 01/02 numbering prefixes, redundant labels repeating their heading, `->` appended to buttons, `A · B · C` meta strings, emoji chrome, hover-only critical touch controls, or single-word heading accents.
+- Avoid template tells and AI slop: pre-heading eyebrow kickers, all-caps micro-labels, decorative non-interactive badges, 01/02 numbering prefixes, redundant labels repeating their heading, `->` appended to buttons, `A · B · C` meta strings, emoji chrome, marketing hype buzzwords, instructional filler, LLM narration comments, parrot docstrings, dead compatibility shims, hover-only critical touch controls, or single-word heading accents (enforced by `bistre-tool` and `bistre_lints`).
 - Show, don't tell: communicate state, hierarchy, and actions visually (spacing, affordances, semantic icons, typography weight/contrast) rather than with explanatory prose. Strip subtitles, helper labels, captions, badges, callouts, empty-state filler, and tooltips that merely restate what is already visible (such as explaining a self-evident toggle, narrating adjacent form controls, or repeating a heading's noun in a subtitle). Keep text only when it is intentional and genuinely helpful: non-obvious constraints, side effects, security/privacy guarantees, irreversible consequences, keyboard shortcuts, concrete next steps, or accessibility semantics.
 - Copy: everyday words per `docs/UI_DESIGN.md`; consistent action verbs; errors state what happened and offer one fix action.
 

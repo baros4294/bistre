@@ -1,5 +1,6 @@
 import 'package:analysis_server_plugin/plugin.dart';
 import 'package:analysis_server_plugin/registry.dart';
+import 'package:bistre_lints/src/forbid_ai_slop_chrome.dart';
 import 'package:bistre_lints/src/forbid_empty_catch.dart';
 import 'package:bistre_lints/src/forbid_feature_sync_io.dart';
 import 'package:bistre_lints/src/forbid_hardcoded_ui_strings.dart';
@@ -34,5 +35,6 @@ class BistreLintsPlugin extends Plugin {
     registry.registerLintRule(RequireTechnicalInputLtrRule());
     registry.registerLintRule(ForbidHardcodedUiStringsRule());
     registry.registerLintRule(ForbidHorizontalExtensibleChipsRule());
+    registry.registerLintRule(ForbidAiSlopChromeRule());
   }
 }

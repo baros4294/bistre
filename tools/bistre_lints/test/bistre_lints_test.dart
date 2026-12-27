@@ -2,6 +2,7 @@ import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:bistre_lints/src/ast_helpers.dart';
+import 'package:bistre_lints/src/forbid_ai_slop_chrome.dart';
 import 'package:bistre_lints/src/forbid_empty_catch.dart';
 import 'package:bistre_lints/src/forbid_feature_sync_io.dart';
 import 'package:bistre_lints/src/forbid_hardcoded_ui_strings.dart';
@@ -35,6 +36,7 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
   final List<AstNode> rawOverlayEntries = <AstNode>[];
   final List<AstNode> hardcodedUiStrings = <AstNode>[];
   final List<AstNode> horizontalExtensibleChips = <AstNode>[];
+  final List<AstNode> aiSlopChrome = <AstNode>[];
 
   void _checkCall(AstNode node, ArgumentList args) {
     final prefixes = collectImportPrefixes(node);
@@ -106,6 +108,14 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
     )) {
       horizontalExtensibleChips.add(node);
     }
+    if (ForbidAiSlopChromeRule.isCallViolation(
+      node,
+      args,
+      importPrefixes: prefixes,
+      filePath: filePath,
+    )) {
+      aiSlopChrome.add(node);
+    }
   }
 
   void _checkMember(AstNode node) {
@@ -131,6 +141,22 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
       emptyCatches.add(node);
     }
     super.visitCatchClause(node);
+  }
+
+  @override
+  void visitSimpleStringLiteral(SimpleStringLiteral node) {
+    if (ForbidAiSlopChromeRule.containsDecorativeEmoji(node.value)) {
+      aiSlopChrome.add(node);
+    }
+    super.visitSimpleStringLiteral(node);
+  }
+
+  @override
+  void visitInterpolationString(InterpolationString node) {
+    if (ForbidAiSlopChromeRule.containsDecorativeEmoji(node.value)) {
+      aiSlopChrome.add(node);
+    }
+    super.visitInterpolationString(node);
   }
 
   @override
@@ -674,5 +700,82 @@ Widget buildSchema(List<dynamic> choices) => BistreSegmentedControl<String>(
       filePath: '/repo/apps/bistre_app/lib/features/settings/shell/schema_settings_sheet.dart',
     );
     expect(allowedSchemaSegmented.horizontalExtensibleChips, isEmpty);
+  });
+
+  test('forbids gratuitous gradients, heavy/raw BoxShadow glows, nested bordered boxes, and decorative emoji while allowing approved shaders and tokens', () {
+    final bad = _analyze('''
+Widget buildSlop(dynamic theme) {
+  return Column(
+    children: [
+      // 1. BoxDecoration gradient (2 hits: BoxDecoration + LinearGradient)
+      DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(colors: [theme.bgCanvas, theme.bgSurface]),
+        ),
+      ),
+      // 2. RadialGradient & SweepGradient (2 hits)
+      RadialGradient(colors: []),
+      SweepGradient(colors: []),
+      // 3. Heavy blurRadius > 16 (1 hit)
+      BoxShadow(color: theme.accentBrass, blurRadius: 24),
+      // 4. Excessive spreadRadius > 4 (1 hit)
+      BoxShadow(color: theme.accentBrass, blurRadius: 8, spreadRadius: 6),
+      // 5. Raw hardcoded Color in BoxShadow (1 hit)
+      BoxShadow(color: Color(0xFF00FFAA), blurRadius: 8),
+      // 6. Direct nested bordered DecoratedBox (1 hit)
+      DecoratedBox(
+        decoration: BoxDecoration(border: Border.all(color: theme.borderHairline)),
+        child: Padding(
+          padding: EdgeInsetsDirectional.all(8),
+          child: DecoratedBox(
+            decoration: BoxDecoration(border: Border.all(color: theme.borderHairline)),
+            child: SizedBox(),
+          ),
+        ),
+      ),
+      // 7. Direct nested bordered FolioSurface (1 hit)
+      FolioSurface(
+        child: FolioSurface(child: SizedBox()),
+      ),
+      // 8. Decorative emoji in UI strings (2 hits)
+      Text('Launch \\u{1F680}'),
+      Text('Sparkle \\u{2728} \$theme'),
+    ],
+  );
+}
+''', filePath: '/repo/apps/bistre_app/lib/features/chat/bad_chrome.dart');
+    expect(bad.aiSlopChrome, hasLength(11));
+
+    final good = _analyze('''
+Widget buildClean(dynamic theme) {
+  return Column(
+    children: [
+      // Allowed: subtle theme-token BoxShadow within blur <= 16, spread <= 4
+      BoxShadow(color: theme.accentBrass.withValues(alpha: 0.16), blurRadius: 8, spreadRadius: 1.5),
+      // Allowed: outer bordered FolioSurface with borderless inner FolioSurface
+      FolioSurface(
+        child: FolioSurface(bordered: false, child: SizedBox()),
+      ),
+      // Allowed: plain ASCII/punctuation text
+      Text('Verified status: 100%'),
+    ],
+  );
+}
+''', filePath: '/repo/apps/bistre_app/lib/features/chat/clean_chrome.dart');
+    expect(good.aiSlopChrome, isEmpty);
+
+    final allowedShader = _analyze('''
+final g = LinearGradient(colors: []);
+''', filePath: '/repo/apps/bistre_app/lib/design/motion/scroll_edge_fade.dart');
+    expect(allowedShader.aiSlopChrome, isEmpty);
+
+    final allowedTokenShadow = _analyze(
+      '''
+final s = BoxShadow(color: Color(0xFF19120D), blurRadius: 28, spreadRadius: 6);
+''',
+      filePath:
+          '/repo/apps/bistre_app/lib/design/theme/bistre_decorations.dart',
+    );
+    expect(allowedTokenShadow.aiSlopChrome, isEmpty);
   });
 }

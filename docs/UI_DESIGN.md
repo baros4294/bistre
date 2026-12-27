@@ -4,7 +4,7 @@
 
 ## Masterpiece Craft Mandate
 
-Go all out for extraordinary, masterpiece-level craft across UI/UX, motion, architecture, and performance. Explicitly reject timid, safe, or lazy incremental tweaks: when a screen, interaction, or motion curve feels cramped, noisy, or compromised, replace the weak layer from scratch rather than patching around it (see `SOUL.md`). Every UI change must uphold show-don't-tell communication, unlimited-item scaling, vsync-native motion, and WCAG 2.2 AA accessibility.
+Go all out for extraordinary, masterpiece-level craft across UI/UX, motion, architecture, and performance. Explicitly reject timid, safe, or lazy incremental tweaks: when a screen, interaction, or motion curve feels cramped, noisy, or compromised, replace the weak layer from scratch rather than patching around it (see `SOUL.md`). When available, use Context7 MCP for up-to-date Flutter, Dart, Rust, and package documentation and Mobbin MCP for real-world UI/UX and interaction flow patterns strictly as inspiration and ground-truth reference, never copy-paste; push for original, bespoke, breakthrough UI/UX and code craft. Every UI change must uphold show-don't-tell communication, unlimited-item scaling, vsync-native motion, and WCAG 2.2 AA accessibility.
 
 ## Palette Tokens
 
@@ -53,6 +53,7 @@ Communicate state, hierarchy, and actions visually rather than with explanatory 
 - Prefer layout, whitespace, typography weight/contrast, semantic icons, and live visual state over subtitles, captions, or callouts.
 - Strip subtitles, helper labels, captions, badges, callouts, empty-state filler, and tooltips that merely restate what is already visible on screen (for example, explaining a toggle whose label and state are already clear, describing an empty list whose creation controls sit directly above it, narrating form fields right below a heading, or repeating a heading's noun in its subtitle).
 - Keep text only when it is intentional and genuinely helpful: non-obvious constraints or syntax, side effects, security or privacy guarantees, irreversible or destructive consequences, keyboard shortcuts, concrete next steps, and accessibility semantics (`Semantics` labels and hints).
+- Anti-AI-slop chrome and copy (enforced by `bistre_forbid_ai_slop_chrome` and `bistre-tool`): ban decorative emoji in UI strings and localization catalogs (use pre-compiled `.vec` icons), ban gratuitous gradients and heavy/raw `BoxShadow` glows outside approved theme shadow tokens (`bistre_decorations.dart`, `bistre_theme.dart`) and the narrow fade/HSV shader allowlist, ban direct nested bordered box-in-box soup in favor of stepped tonal surfaces and 1px `borderHairline` dividers, and ban marketing hype buzzwords and redundant instructional filler.
 
 ## Unlimited-Item UI Scaling and Fuzzy Search
 
