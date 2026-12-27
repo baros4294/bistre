@@ -1,13 +1,28 @@
 //! Catalog- and preference-driven STT model and dictation provider resolution.
 
+use std::borrow::Cow;
+
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ProviderDialect, ProviderProfile};
 use bistre_storage::StorageHandle;
-use serde_json::Value;
+use serde::Deserialize;
+use serde_json::value::RawValue;
 
 use crate::{
     provider_prefs::load_default_models,
     registry::{CatalogScope, Modality, ModelRates, RateTable},
 };
+
+#[derive(Deserialize)]
+struct CachedModelsPayload<'a> {
+    #[serde(borrow, default)]
+    models: Vec<&'a RawValue>,
+}
+
+#[derive(Deserialize)]
+struct CachedModelIdEntry<'a> {
+    #[serde(borrow)]
+    id: Cow<'a, str>,
+}
 
 fn load_cached_provider_model_ids(storage: &StorageHandle, provider_id: &str) -> Vec<String> {
     let key = format!("provider.cached_models:{provider_id}");
@@ -19,17 +34,21 @@ fn load_cached_provider_model_ids(storage: &StorageHandle, provider_id: &str) ->
             return Vec::new();
         }
     };
-    let Ok(val) = serde_json::from_str::<Value>(&raw) else {
+    let Ok(payload) = serde_json::from_str::<CachedModelsPayload<'_>>(&raw) else {
         return Vec::new();
     };
-    let Some(list) = val.get("models").and_then(Value::as_array) else {
-        return Vec::new();
-    };
-    list.iter()
-        .filter_map(|item| item.get("id").and_then(Value::as_str))
-        .map(str::trim)
-        .filter(|id| !id.is_empty())
-        .map(ToOwned::to_owned)
+    payload
+        .models
+        .into_iter()
+        .filter_map(
+            |item| match serde_json::from_str::<CachedModelIdEntry<'_>>(item.get()) {
+                Ok(entry) => {
+                    let trimmed = entry.id.trim();
+                    (!trimmed.is_empty()).then(|| trimmed.to_owned())
+                }
+                Err(_) => None,
+            },
+        )
         .collect()
 }
 
