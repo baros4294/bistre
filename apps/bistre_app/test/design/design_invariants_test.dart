@@ -489,11 +489,13 @@ void main() {
         ('', ''),
       );
 
-      final explicitFromJson = UiDisplayPrefs.fromWireMap(const <String, Object?>{
-        'codeSyntaxThemeLight': 'sepia_warm',
-        'codeSyntaxThemeDark': 'espresso_amber',
-        'chatDensity': 'detailed',
-      });
+      final explicitFromJson = UiDisplayPrefs.fromWireMap(
+        const <String, Object?>{
+          'codeSyntaxThemeLight': 'sepia_warm',
+          'codeSyntaxThemeDark': 'espresso_amber',
+          'chatDensity': 'detailed',
+        },
+      );
       expect(
         (
           explicitFromJson.codeSyntaxThemeLight,

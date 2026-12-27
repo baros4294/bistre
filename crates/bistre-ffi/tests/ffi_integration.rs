@@ -5,6 +5,7 @@ use bistre_ffi::api::{
     resolve_provider_endpoint_bin, rpc_call, shutdown_runtime,
 };
 use bistre_protocol::binary_ipc::BinReader;
+#[cfg(feature = "in-process-engine")]
 use serde_json::Value;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;

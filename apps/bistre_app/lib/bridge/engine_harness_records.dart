@@ -108,8 +108,9 @@ class EngineMcpServerConfig {
   }
 }
 
-List<String> _strList(Object? v) =>
-    v is List<Object?> ? v.whereType<String>().toList(growable: false) : const [];
+List<String> _strList(Object? v) => v is List<Object?>
+    ? v.whereType<String>().toList(growable: false)
+    : const [];
 
 class EngineMcpRegistryPage {
   const EngineMcpRegistryPage({required this.entries, this.nextCursor});

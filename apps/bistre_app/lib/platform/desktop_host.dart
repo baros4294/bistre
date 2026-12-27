@@ -612,8 +612,7 @@ class BistreDesktopHost {
   /// Android: opens the system installer on the verified update APK core staged; `false`
   /// when it did not open.
   static Future<bool> installUpdate(String apkPath) async =>
-      kTargetIsAndroid &&
-      await _invokeBool('installUpdate', {'path': apkPath});
+      kTargetIsAndroid && await _invokeBool('installUpdate', {'path': apkPath});
 
   /// Opens `filePath` in its default app (safe local files only); `false` when it was not
   /// opened.

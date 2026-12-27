@@ -17,8 +17,9 @@ class _BinBuf {
   );
   void i64(int v) =>
       _b.add((ByteData(8)..setInt64(0, v, Endian.little)).buffer.asUint8List());
-  void u64(int v) =>
-      _b.add((ByteData(8)..setUint64(0, v, Endian.little)).buffer.asUint8List());
+  void u64(int v) => _b.add(
+    (ByteData(8)..setUint64(0, v, Endian.little)).buffer.asUint8List(),
+  );
   void optU64(int? v) {
     if (v == null) {
       u8(0);
@@ -155,9 +156,8 @@ void main() {
     ) as SteeringQueueChangedEvent;
     expect((steering.threadId, steering.pendingCount), ('t2', 3));
 
-    final power = BistreEvent.fromFrame(
-      _binFrame(22, (_) {}),
-    ) as PowerStatusChangedEvent;
+    final power =
+        BistreEvent.fromFrame(_binFrame(22, (_) {})) as PowerStatusChangedEvent;
     expect(power.payloadJson, '{}');
 
     final committed = BistreEvent.fromFrame(
@@ -481,18 +481,18 @@ void main() {
       epoch: epoch,
     );
 
-    final subA =
-        BistreEvent.fromFrame(mailboxFrame('sub-a', 10, 101, 5))
-            as SubagentMailboxUpdatedEvent;
-    final subB =
-        BistreEvent.fromFrame(mailboxFrame('sub-b', 1, 102, 5))
-            as SubagentMailboxUpdatedEvent;
-    final dupSubA =
-        BistreEvent.fromFrame(mailboxFrame('sub-a', 10, 101, 5))
-            as SubagentMailboxUpdatedEvent;
-    final nextEpoch =
-        BistreEvent.fromFrame(mailboxFrame('sub-c', 1, 1, 6))
-            as SubagentMailboxUpdatedEvent;
+    final subA = BistreEvent.fromFrame(
+      mailboxFrame('sub-a', 10, 101, 5),
+    ) as SubagentMailboxUpdatedEvent;
+    final subB = BistreEvent.fromFrame(
+      mailboxFrame('sub-b', 1, 102, 5),
+    ) as SubagentMailboxUpdatedEvent;
+    final dupSubA = BistreEvent.fromFrame(
+      mailboxFrame('sub-a', 10, 101, 5),
+    ) as SubagentMailboxUpdatedEvent;
+    final nextEpoch = BistreEvent.fromFrame(
+      mailboxFrame('sub-c', 1, 1, 6),
+    ) as SubagentMailboxUpdatedEvent;
 
     expect((subA.seq, subA.eventSeq, subA.daemonEpoch), (10, 101, 5));
     expect((subB.seq, subB.eventSeq, subB.daemonEpoch), (1, 102, 5));

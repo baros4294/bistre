@@ -629,8 +629,9 @@ void main() {
         ChatDensity.balanced,
       );
       expect(
-        UiDisplayPrefs.fromWireMap(const <String, Object?>{'showUserName': false})
-            .chatDensity,
+        UiDisplayPrefs.fromWireMap(const <String, Object?>{
+          'showUserName': false,
+        }).chatDensity,
         ChatDensity.balanced,
       );
       const compact = UiDisplayPrefs(chatDensity: ChatDensity.compact);

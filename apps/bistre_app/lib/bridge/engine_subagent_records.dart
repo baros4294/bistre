@@ -69,17 +69,14 @@ mixin FrbSubagentRpcMixin {
     String mode = 'index',
     (int, int)? stepRange,
     int? maxChars,
-  }) => frbRpcBin(
-    'list_subagent_transcript',
-    decodeSubagentTranscriptSliceBin,
-    [
-      subRunId,
-      cursor,
-      mode,
-      stepRange == null ? null : [stepRange.$1, stepRange.$2],
-      maxChars,
-    ],
-  );
+  }) =>
+      frbRpcBin('list_subagent_transcript', decodeSubagentTranscriptSliceBin, [
+        subRunId,
+        cursor,
+        mode,
+        stepRange == null ? null : [stepRange.$1, stepRange.$2],
+        maxChars,
+      ]);
 
   Future<EngineSubagentControlResult> controlSubagent(
     EngineSubagentControlRequest req,

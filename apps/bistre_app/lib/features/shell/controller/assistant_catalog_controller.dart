@@ -204,10 +204,7 @@ class AssistantCatalogController {
         '${AssistantToolConfig.kvPrefix}$assistantId',
       );
       if (_ses.disposed) return;
-      _setAssistantToolsEntry(
-        assistantId,
-        AssistantToolConfig.decodeWire(raw),
-      );
+      _setAssistantToolsEntry(assistantId, AssistantToolConfig.decodeWire(raw));
     }),
   );
 

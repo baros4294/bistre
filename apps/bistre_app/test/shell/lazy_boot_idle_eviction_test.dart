@@ -17,36 +17,39 @@ Future<void> _drainMicrotasks() async {
 }
 
 void main() {
-  test('en, vi, and ar hydrate from compressed binary assets with immediate RTL', () async {
-    final loadedPaths = <String>[];
-    final l10n = BistreLocalizationController(
-      assetLoader: (path) async {
-        loadedPaths.add(path);
-        return readLocaleAssetBytesForTest(path);
-      },
-    );
-    addTearDown(l10n.dispose);
-    expect(l10n.activeLocale, 'en');
-    expect(loadedPaths, isEmpty);
-    expect(kLazyLocaleAssets, containsAll(<String>['ar', 'en', 'vi']));
-    await l10n.ensureDesiredLocaleLoaded();
-    expect(l10n.t(L10nKey.appMetaSeparator), isNotEmpty);
-    expect(loadedPaths, contains('assets/l10n/en.bin.gz'));
+  test(
+    'en, vi, and ar hydrate from compressed binary assets with immediate RTL',
+    () async {
+      final loadedPaths = <String>[];
+      final l10n = BistreLocalizationController(
+        assetLoader: (path) async {
+          loadedPaths.add(path);
+          return readLocaleAssetBytesForTest(path);
+        },
+      );
+      addTearDown(l10n.dispose);
+      expect(l10n.activeLocale, 'en');
+      expect(loadedPaths, isEmpty);
+      expect(kLazyLocaleAssets, containsAll(<String>['ar', 'en', 'vi']));
+      await l10n.ensureDesiredLocaleLoaded();
+      expect(l10n.t(L10nKey.appMetaSeparator), isNotEmpty);
+      expect(loadedPaths, contains('assets/l10n/en.bin.gz'));
 
-    l10n.setLocale('ar');
-    expect(l10n.textDirection, TextDirection.rtl);
-    await l10n.setLocaleAndLoad('ar');
-    expect(l10n.activeLocale, 'ar');
-    expect(l10n.textDirection, TextDirection.rtl);
-    expect(l10n.t(L10nKey.appMetaSeparator), isNotEmpty);
-    expect(loadedPaths, contains('assets/l10n/ar.bin.gz'));
+      l10n.setLocale('ar');
+      expect(l10n.textDirection, TextDirection.rtl);
+      await l10n.setLocaleAndLoad('ar');
+      expect(l10n.activeLocale, 'ar');
+      expect(l10n.textDirection, TextDirection.rtl);
+      expect(l10n.t(L10nKey.appMetaSeparator), isNotEmpty);
+      expect(loadedPaths, contains('assets/l10n/ar.bin.gz'));
 
-    await l10n.setLocaleAndLoad('vi');
-    expect(l10n.activeLocale, 'vi');
-    expect(l10n.textDirection, TextDirection.ltr);
-    expect(l10n.t(L10nKey.appMetaSeparator), isNotEmpty);
-    expect(loadedPaths, contains('assets/l10n/vi.bin.gz'));
-  });
+      await l10n.setLocaleAndLoad('vi');
+      expect(l10n.activeLocale, 'vi');
+      expect(l10n.textDirection, TextDirection.ltr);
+      expect(l10n.t(L10nKey.appMetaSeparator), isNotEmpty);
+      expect(loadedPaths, contains('assets/l10n/vi.bin.gz'));
+    },
+  );
 
   test(
     'sparse kDynamicL10nKeys and binary catalogs align 1-to-1 with en fallback',
@@ -89,10 +92,7 @@ void main() {
         },
       );
       addTearDown(sparse.dispose);
-      expect(
-        sparse.t(L10nKey.values.first),
-        enCat.messages.first,
-      );
+      expect(sparse.t(L10nKey.values.first), enCat.messages.first);
       expect(
         sparse.tRawKey('diag.internal.error'),
         enCat.lookup(L10nKey.diagInternalError),

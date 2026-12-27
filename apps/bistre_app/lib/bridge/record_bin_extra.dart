@@ -106,12 +106,11 @@ EngineUpdateCheck decodeUpdateCheckBin(Uint8List bytes) => _decodeFull(
   ),
 );
 
-String decodeStagedInstallApkPathBin(Uint8List bytes) => _decodeFull(bytes, (
-  r,
-) {
-  r.readString(); // version
-  return r.readString(); // android_apk_path
-});
+String decodeStagedInstallApkPathBin(Uint8List bytes) =>
+    _decodeFull(bytes, (r) {
+      r.readString(); // version
+      return r.readString(); // android_apk_path
+    });
 
 EngineModelCatalogInfo _readModelCatalogInfo(BinReader r) =>
     EngineModelCatalogInfo(

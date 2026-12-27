@@ -181,10 +181,8 @@ mixin FrbHarnessRpcMixin {
   Future<EngineSkillIndex> saveReplyAsSkill({
     required String threadId,
     required String nodeId,
-  }) => frbRpcBin('save_reply_as_skill', decodeSkillIndexBin, [
-    threadId,
-    nodeId,
-  ]);
+  }) =>
+      frbRpcBin('save_reply_as_skill', decodeSkillIndexBin, [threadId, nodeId]);
 
   Future<void> removeAppSkill(String p) => frbRpcJson('remove_app_skill', [p]);
 

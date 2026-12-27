@@ -729,35 +729,38 @@ void registerSubagentLiveDrawerTests() {
     },
   );
 
-  test('EngineSubagentTranscriptIndexRow preserves optional targetSummary cleanly', () {
-    const withTarget = EngineSubagentTranscriptIndexRow(
-      step: 1,
-      eventType: 'tool_call',
-      toolName: 'read',
-      status: 'completed',
-      charLen: 120,
-      errorFlag: false,
-      targetSummary: 'crates/bistre-storage/src/wal.rs',
-    );
-    const omitted = EngineSubagentTranscriptIndexRow(
-      step: 2,
-      eventType: 'tool_call',
-      toolName: 'edit',
-      status: 'completed',
-      charLen: 260,
-      errorFlag: false,
-    );
-    const explicitNull = EngineSubagentTranscriptIndexRow(
-      step: 3,
-      eventType: 'tool_call',
-      status: 'ok',
-      charLen: 10,
-      errorFlag: false,
-    );
-    expect(withTarget.targetSummary, 'crates/bistre-storage/src/wal.rs');
-    expect(omitted.targetSummary, isNull);
-    expect(explicitNull.targetSummary, isNull);
-  });
+  test(
+    'EngineSubagentTranscriptIndexRow preserves optional targetSummary cleanly',
+    () {
+      const withTarget = EngineSubagentTranscriptIndexRow(
+        step: 1,
+        eventType: 'tool_call',
+        toolName: 'read',
+        status: 'completed',
+        charLen: 120,
+        errorFlag: false,
+        targetSummary: 'crates/bistre-storage/src/wal.rs',
+      );
+      const omitted = EngineSubagentTranscriptIndexRow(
+        step: 2,
+        eventType: 'tool_call',
+        toolName: 'edit',
+        status: 'completed',
+        charLen: 260,
+        errorFlag: false,
+      );
+      const explicitNull = EngineSubagentTranscriptIndexRow(
+        step: 3,
+        eventType: 'tool_call',
+        status: 'ok',
+        charLen: 10,
+        errorFlag: false,
+      );
+      expect(withTarget.targetSummary, 'crates/bistre-storage/src/wal.rs');
+      expect(omitted.targetSummary, isNull);
+      expect(explicitNull.targetSummary, isNull);
+    },
+  );
 
   testWidgets(
     'SubagentStepRow renders targetSummary with bidiIsolateLtr and semantics at RTL 200%',

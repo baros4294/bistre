@@ -203,7 +203,10 @@ void main() {
       ..str('application/json')
       ..str('{}');
     final inspected = decodeInspectedRequestBin(wInspected.takeBytes());
-    expect((inspected.method, inspected.headers.first.$1), ('POST', 'content-type'));
+    expect(
+      (inspected.method, inspected.headers.first.$1),
+      ('POST', 'content-type'),
+    );
 
     final wSearch = _BinWriter()
       ..u32(1)
@@ -242,7 +245,10 @@ void main() {
       ..boolVal(false)
       ..u32(2);
     final power = decodePowerGuardStatusBin(wPower.takeBytes());
-    expect((power.platform, power.keepAwakeActive, power.activeRunCount), ('linux', true, 2));
+    expect(
+      (power.platform, power.keepAwakeActive, power.activeRunCount),
+      ('linux', true, 2),
+    );
 
     final wRestore = _BinWriter()
       ..str('/tmp/backup.db')
@@ -254,12 +260,15 @@ void main() {
     final restore = decodeRestoreDatabaseResultBin(wRestore.takeBytes());
     expect((restore.schemaVersion, restore.threadCount), (12, 4));
 
+    expect(const EngineRewindTarget.checkpoint('cp1').toWireMap(), {
+      'kind': 'checkpoint',
+      'checkpoint_id': 'cp1',
+    });
     expect(
-      const EngineRewindTarget.checkpoint('cp1').toWireMap(),
-      {'kind': 'checkpoint', 'checkpoint_id': 'cp1'},
-    );
-    expect(
-      const EngineSubagentControlRequest(subRunId: 'sub1', action: 'pause').toWireMap()['action'],
+      const EngineSubagentControlRequest(
+        subRunId: 'sub1',
+        action: 'pause',
+      ).toWireMap()['action'],
       'pause',
     );
   });

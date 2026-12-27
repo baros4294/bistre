@@ -447,8 +447,7 @@ class BistreAndroidHostCallbacks {
   static Future<List<HostHandoff>> consumePendingHandoffs({
     MethodChannel channel = const MethodChannel(_C.desktopHostChannel),
     bool? isSupportedOverride,
-  }) async =>
-      !(isSupportedOverride ?? (kTargetIsAndroid || kTargetIsLinux))
+  }) async => !(isSupportedOverride ?? (kTargetIsAndroid || kTargetIsLinux))
       ? const <HostHandoff>[]
       : HostHandoff.parseList(
           await invokeHostChannel<Object?>(

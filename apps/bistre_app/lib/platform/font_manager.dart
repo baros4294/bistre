@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
+
 import 'target_platform.dart';
 
 /// Descriptor for a locally installed or user-selected font file.
