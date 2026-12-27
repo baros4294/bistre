@@ -254,6 +254,7 @@ Widget sidebarQuietFooter(
             minSize: showStudioButton ? minTapTarget : 30,
             child: BistreIconButton(
               icon: ctrl.isDark ? BistreUiIcon.sun : BistreUiIcon.moon,
+              morphIcon: true,
               size: 15,
               dimension: 30,
               color: theme.inkSecondary,
