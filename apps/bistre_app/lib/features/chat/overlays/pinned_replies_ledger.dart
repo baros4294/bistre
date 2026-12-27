@@ -136,6 +136,13 @@ class _PinnedRepliesModalState extends State<PinnedRepliesModal> {
                       key: const Key('pinned_ledger_no_matches'),
                       icon: BistreUiIcon.search,
                       title: l10n.t(L10nKey.commonNoMatches),
+                      actionLabel: l10n.t(L10nKey.settingsClearSearch),
+                      actionKey: const Key('pinned_ledger_clear_search'),
+                      onAction: () {
+                        _queryCtrl.clear();
+                        setState(() => _query = '');
+                      },
+                      announce: true,
                       padding: BistreSpacing.xy(BistreSpacing.s12, 16),
                     )
                   else

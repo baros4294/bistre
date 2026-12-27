@@ -139,9 +139,10 @@ Widget buildDiagnosticBannerSurface(
     key: animate ? null : key,
     decoration: BoxDecoration(
       color: bg,
-      border: Border(
+      border: BorderDirectional(
         top: BorderSide(color: hairline),
         bottom: BorderSide(color: hairline),
+        end: BorderSide(color: hairline),
       ),
     ),
     child: Stack(
@@ -169,7 +170,7 @@ Widget buildDiagnosticBannerSurface(
     beginOffset: beginOffset,
     beginScale: 0.985,
     fade: fade,
-    reduceMotionOverride: reduceMotionOverride,
+    reduceMotionOverride: reduceMotionOverride || theme.reducedEffects,
     child: panel,
   );
 }
