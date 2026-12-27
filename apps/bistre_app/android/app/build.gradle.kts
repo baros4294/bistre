@@ -1,42 +1,8 @@
-import org.gradle.api.file.RegularFileProperty
-import org.gradle.api.provider.ValueSource
-import org.gradle.api.provider.ValueSourceParameters
 import java.util.Properties
 
 plugins {
     id("com.android.application")
     id("dev.flutter.flutter-gradle-plugin")
-}
-
-abstract class RustlsPlatformVerifierVersion : ValueSource<String, RustlsPlatformVerifierVersion.Params> {
-    interface Params : ValueSourceParameters {
-        val lockFile: RegularFileProperty
-    }
-
-    override fun obtain(): String {
-        val lines = parameters.lockFile.get().asFile.readLines()
-        val idx = lines.indexOfFirst { it.trim() == "name = \"rustls-platform-verifier-android\"" }
-        val version = if (idx < 0) {
-            null
-        } else {
-            lines.drop(idx + 1)
-                .firstOrNull { it.trimStart().startsWith("version = ") }
-                ?.substringAfter('"', "")
-                ?.substringBefore('"', "")
-                ?.takeIf { it.isNotEmpty() }
-        }
-        return version ?: error("rustls-platform-verifier-android not found in Cargo.lock")
-    }
-}
-
-val rustlsPlatformVerifierVersion = providers.of(RustlsPlatformVerifierVersion::class) {
-    parameters.lockFile.set(layout.projectDirectory.file("../../../../Cargo.lock"))
-}
-
-repositories {
-    maven {
-        url = uri("https://github.com/rustls/rustls-platform-verifier/raw/maven-archive/android-release-support/maven/")
-    }
 }
 
 val robolectricSdkVersions = listOf(
@@ -63,10 +29,6 @@ configurations.configureEach {
         name.contains("UnitTest") ||
         name.contains("AndroidTest")
     resolutionStrategy.eachDependency {
-        if (requested.group == "org.rustls" && requested.name == "rustls-platform-verifier") {
-            useVersion(rustlsPlatformVerifierVersion.get())
-            because("Android TLS verifier AAR must match rustls-platform-verifier-android in Cargo.lock")
-        }
         if (isTestConfig && requested.group == "org.ow2.asm") {
             useVersion("9.9")
             because("Support JDK 25 bytecode in Robolectric JVM unit tests")
@@ -226,7 +188,6 @@ kotlin {
 
 dependencies {
     implementation("androidx.profileinstaller:profileinstaller:1.4.0")
-    implementation("org.rustls:rustls-platform-verifier")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("androidx.test:core:1.6.1")

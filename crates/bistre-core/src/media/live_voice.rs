@@ -12,8 +12,6 @@ use base64::Engine as _;
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, EngineEvent, ProviderDialect, lock_or_recover,
 };
-use rustls::pki_types::ServerName;
-use rustls_platform_verifier::ConfigVerifierExt as _;
 use serde_json::{Value, json};
 use tokio::{
     io::{AsyncRead, AsyncWrite},
@@ -21,7 +19,6 @@ use tokio::{
     sync::{broadcast, mpsc},
     task::JoinHandle,
 };
-use tokio_rustls::TlsConnector;
 use uuid::Uuid;
 
 use super::live_voice_wire::handle_live_server_json;
@@ -235,21 +232,118 @@ async fn connect_and_drive(
     }
 
     if target.is_tls {
-        let mut tls_cfg = rustls::ClientConfig::with_platform_verifier()
-            .map_err(|_| crate::tool_spill::err_internal("live_tls_config"))?;
-        tls_cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
-        let connector = TlsConnector::from(Arc::new(tls_cfg));
-        let server_name = ServerName::try_from(target.host.clone())
-            .map_err(|_| crate::tool_spill::err_invalid("live_server_name"))?;
-        let stream =
-            tokio::time::timeout(LIVE_CONNECT_TIMEOUT, connector.connect(server_name, tcp))
-                .await
-                .map_err(|_| crate::tool_spill::err_provider("live_tls_timeout"))?
-                .map_err(|_| crate::tool_spill::err_provider("live_tls"))?;
-        drive!(stream)
+        #[cfg(windows)]
+        {
+            let ws = crate::http_clients::connect_winhttp_ws(target, LIVE_CONNECT_TIMEOUT).await?;
+            drive_winhttp_ws_protocol(
+                ws,
+                session_id,
+                cfg.provider.dialect,
+                &cfg.model,
+                voice,
+                &cfg.system_prompt,
+                rx,
+                events_tx,
+                cfg.billing.as_mut(),
+            )
+            .await
+        }
+        #[cfg(not(windows))]
+        {
+            drop(tcp);
+            let stream = crate::http_clients::connect_tls_stream(
+                &target.host,
+                target.port,
+                LIVE_CONNECT_TIMEOUT,
+            )
+            .await?;
+            drive!(stream)
+        }
     } else {
         drive!(tcp)
     }
+}
+
+#[cfg(windows)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Matches drive_ws_protocol_erased explicit protocol parameters."
+)]
+async fn drive_winhttp_ws_protocol(
+    ws: crate::http_clients::WinHttpWsSession,
+    session_id: &str,
+    dialect: ProviderDialect,
+    model: &str,
+    voice: &str,
+    system_prompt: &str,
+    rx: &mut mpsc::Receiver<LiveOutbound>,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    mut billing: Option<&mut LiveVoiceBilling>,
+) -> BistreResult<()> {
+    let setup_frame = build_live_setup_frame(dialect, model, voice, system_prompt);
+    ws.send_text(setup_frame).await?;
+    if let Some(b) = billing.as_mut() {
+        b.mark_connected();
+    }
+    emit_live_state(events_tx, session_id, "listening", None);
+    let (inbound_tx, mut inbound_rx) = mpsc::channel::<WsReaderMsg>(WS_INBOUND_QUEUE_CAP);
+    let reader_task = ws.spawn_reader(inbound_tx);
+    let mut state = LiveStreamState::default();
+    let mut idle_deadline = tokio::time::Instant::now() + LIVE_IDLE_TIMEOUT;
+    let mut sink = tokio::io::sink();
+
+    let result = loop {
+        tokio::select! {
+            inbound = inbound_rx.recv() => {
+                idle_deadline = tokio::time::Instant::now() + LIVE_IDLE_TIMEOUT;
+                if let Some(done) = process_inbound_ws_msg(
+                    inbound,
+                    &mut sink,
+                    session_id,
+                    dialect,
+                    &mut state,
+                    events_tx,
+                    billing.as_deref_mut(),
+                ).await {
+                    break done;
+                }
+            }
+            outbound = rx.recv() => {
+                idle_deadline = tokio::time::Instant::now() + LIVE_IDLE_TIMEOUT;
+                match outbound.unwrap_or(LiveOutbound::Close) {
+                    LiveOutbound::PcmChunk(b64) => {
+                        let (payload, raw_len) = build_live_audio_payload(dialect, &b64)?;
+                        if let Some(b) = billing.as_deref_mut() {
+                            b.record_input_pcm(raw_len);
+                        }
+                        if let Err(err) = ws.send_text(payload).await {
+                            break Err(err);
+                        }
+                    }
+                    LiveOutbound::Close => {
+                        if let Err(err) = ws.send_close().await {
+                            tracing::debug!(error = ?err, "winhttp live voice close failed");
+                        }
+                        break Ok(());
+                    }
+                }
+            }
+            () = tokio::time::sleep_until(idle_deadline) => {
+                tracing::debug!(session_id, "live voice session idle timeout reached");
+                break Ok(());
+            }
+        }
+        if let Some(b) = billing.as_deref()
+            && let Err(err) = b.check_daily_ceiling()
+        {
+            break Err(err);
+        }
+    };
+    reader_task.abort();
+    if let Some(b) = billing {
+        b.settle_if_connected();
+    }
+    result
 }
 
 /// Builds the initial session setup frame (`BidiGenerateContent` or `OpenAI` Realtime GA).

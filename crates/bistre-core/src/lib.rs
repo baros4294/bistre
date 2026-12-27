@@ -4,7 +4,7 @@
 //! - Zero dependency on Flutter, `flutter_rust_bridge`, GUI toolkits, or OS tray crates.
 //! - Unifies Embedded (Android) and Local Daemon (Desktop IPC) behind `EngineClient`.
 //! - Stores API keys strictly in node-local `SecretVault` (Windows DPAPI / OS vault), never plaintext SQLite.
-//! - Streams real responses over pure `rustls` + `hyper` across Big 3 + Custom dialects (Spec 02).
+//! - Streams real responses over OS-native HTTP/TLS transports across Big 3 + Custom dialects (Spec 02).
 
 #[cfg(feature = "desktop-host")]
 use crate::tool_spill::err_ota_integrity;
@@ -41,6 +41,8 @@ pub use media::{attachments, remote_cleanup};
 pub use ota::release_cli::run_ota_manifest_cli;
 #[cfg(feature = "desktop-host")]
 pub use platform::desktop_helpers;
+#[cfg(target_os = "android")]
+pub use platform::http_clients::register_android_jvm;
 #[doc(hidden)]
 pub use platform::mini_zip;
 pub use platform::{data_wipe, net, process_util, url_parse, vault_key};
@@ -173,7 +175,7 @@ const EVENT_BUS_CAPACITY: usize = 256;
 /// Boxed future type for object-safe async `EngineClient` implementations.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-/// In-process pure-Rust engine backed by `StorageHandle`, `LocalSecretVault`, `PowerCoordinator`, and pure `rustls` HTTP.
+/// In-process Rust engine backed by `StorageHandle`, `LocalSecretVault`, `PowerCoordinator`, and OS-native HTTP/TLS.
 pub struct InProcessEngine {
     data_dir: PathBuf,
     storage: Arc<StorageHandle>,
