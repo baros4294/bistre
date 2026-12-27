@@ -243,7 +243,7 @@ void registerResponsivePrimitivesCases() {
     );
     expect(
       formatContextGaugeShort(l10n, used: 170, limit: 128000),
-      '\u2068170\u2069/\u2068128 ألف\u2069 (\u2066<1%\u2069)',
+      '\u2066\u2068170\u2069/\u2068128 ألف\u2069\u2069 (\u2066<1%\u2069)',
     );
     expect(formatContextGaugeShort(l10n, used: 0, limit: null), isNull);
     expect(formatContextGaugeShort(l10n, used: 170, limit: null), '170');
