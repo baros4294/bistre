@@ -82,13 +82,16 @@ pub(crate) fn reclaim_allocator_memory() {
 
 /// Registers the Android `JavaVM` and `AndroidHttpBridge` class reference when `libbistre_ffi.so`
 /// is loaded so `bistre-core` can bridge HTTP and TLS through Android platform APIs.
+///
+/// # Safety
+/// Must only be invoked by the Android ART runtime during `System.loadLibrary` with a valid `vm_ptr`.
 #[cfg(all(target_os = "android", feature = "in-process-engine"))]
 #[expect(
     unsafe_code,
     reason = "JNI_OnLoad entrypoint required by Android JVM to capture JavaVM and cache AndroidHttpBridge class."
 )]
 #[unsafe(no_mangle)]
-pub extern "system" fn JNI_OnLoad(
+pub unsafe extern "system" fn JNI_OnLoad(
     vm_ptr: *mut jni::sys::JavaVM,
     _reserved: *mut core::ffi::c_void,
 ) -> jni::sys::jint {
@@ -103,12 +106,11 @@ pub extern "system" fn JNI_OnLoad(
         });
         registered.is_ok()
     }));
-    match ok {
-        Ok(true) => jni::sys::JNI_VERSION_1_6,
-        _ => {
-            tracing::error!("failed to initialize Android JNI HTTP/TLS bridge in JNI_OnLoad");
-            jni::sys::JNI_ERR
-        }
+    if let Ok(true) = ok {
+        jni::sys::JNI_VERSION_1_6
+    } else {
+        tracing::error!("failed to initialize Android JNI HTTP/TLS bridge in JNI_OnLoad");
+        jni::sys::JNI_ERR
     }
 }
 

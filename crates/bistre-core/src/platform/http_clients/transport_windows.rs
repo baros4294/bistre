@@ -62,7 +62,7 @@ impl PlatformTransport {
         let cfg = self.cfg.clone();
         let (resp_tx, resp_rx) = oneshot::channel();
         tokio::task::spawn_blocking(move || {
-            execute_winhttp_blocking(&session, &cfg, req, resp_tx);
+            execute_winhttp_blocking(&session, &cfg, &req, resp_tx);
         });
         resp_rx
             .await
@@ -86,45 +86,51 @@ unsafe extern "system" fn ssrf_status_callback(
     lpv_status_information: *mut c_void,
     dw_status_information_length: u32,
 ) {
-    if dw_internet_status != WINHTTP_CALLBACK_STATUS_CONNECTED_TO_SERVER || dw_context == 0 {
-        return;
-    }
-    // SAFETY: `dw_context` points to `SsrfCallbackCtx` alive for the request lifetime.
-    let ctx = unsafe { &*(dw_context as *const SsrfCallbackCtx) };
-    if !ctx.require_public_ip {
-        return;
-    }
-    let ip_ok = if lpv_status_information.is_null() || dw_status_information_length == 0 {
-        false
-    } else {
-        let len = usize::try_from(dw_status_information_length).unwrap_or(0);
-        // SAFETY: WinHTTP passes a UTF-16 IP string of `dw_status_information_length` units.
-        let wide = unsafe { std::slice::from_raw_parts(lpv_status_information.cast::<u16>(), len) };
-        let trimmed = wide.split(|&c| c == 0).next().unwrap_or(&[]);
-        let ip_str = String::from_utf16_lossy(trimmed);
-        ip_str
-            .trim()
-            .trim_matches(['[', ']'])
-            .parse::<IpAddr>()
-            .is_ok_and(crate::ssrf::is_public_ip)
-    };
-    if !ip_ok {
-        ctx.blocked.store(true, Ordering::SeqCst);
-        // SAFETY: Closing the handle fail-closed aborts transmission before request bytes are sent.
-        unsafe {
-            WinHttpCloseHandle(handle);
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if dw_internet_status != WINHTTP_CALLBACK_STATUS_CONNECTED_TO_SERVER || dw_context == 0 {
+            return;
         }
+        // SAFETY: `dw_context` points to `SsrfCallbackCtx` alive for the request lifetime.
+        let ctx = unsafe { &*(dw_context as *const SsrfCallbackCtx) };
+        if !ctx.require_public_ip {
+            return;
+        }
+        let ip_ok = if lpv_status_information.is_null() || dw_status_information_length == 0 {
+            false
+        } else {
+            let len = usize::try_from(dw_status_information_length).unwrap_or(0);
+            // SAFETY: WinHTTP passes a UTF-16 IP string of `dw_status_information_length` units.
+            let wide =
+                unsafe { std::slice::from_raw_parts(lpv_status_information.cast::<u16>(), len) };
+            let trimmed = wide.split(|&c| c == 0).next().unwrap_or(&[]);
+            let ip_str = String::from_utf16_lossy(trimmed);
+            ip_str
+                .trim()
+                .trim_matches(['[', ']'])
+                .parse::<IpAddr>()
+                .is_ok_and(crate::ssrf::is_public_ip)
+        };
+        if !ip_ok {
+            ctx.blocked.store(true, Ordering::SeqCst);
+            // SAFETY: Closing the handle fail-closed aborts transmission before request bytes are sent.
+            unsafe {
+                WinHttpCloseHandle(handle);
+            }
+        }
+    }));
+    if outcome.is_err() {
+        tracing::error!("panic in WinHTTP SSRF status callback");
     }
 }
 
 fn execute_winhttp_blocking(
     session: &WinHttpHandle,
     cfg: &TransportConfig,
-    req: TransportRequest,
+    req: &TransportRequest,
     resp_tx: oneshot::Sender<Result<TransportResponse, HttpError>>,
 ) {
     let (body_tx, body_rx) = mpsc::channel(BODY_CHANNEL_CAP);
-    match open_and_send_winhttp(session, cfg, &req) {
+    match open_and_send_winhttp(session, cfg, req) {
         Ok((_conn, request, status, headers)) => {
             let resp = TransportResponse {
                 status,

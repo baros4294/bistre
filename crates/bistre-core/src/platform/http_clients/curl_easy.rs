@@ -60,13 +60,16 @@ unsafe extern "C" fn header_callback(
     nmemb: usize,
     userp: *mut c_void,
 ) -> usize {
-    let total = size.saturating_mul(nmemb);
-    // SAFETY: `ptr` points to `total` valid bytes from libcurl.
-    let bytes = unsafe { std::slice::from_raw_parts(ptr.cast::<u8>(), total) };
-    // SAFETY: `userp` points to the pinned `TransferCtx` registered via `CURLOPT_HEADERDATA`.
-    let ctx = unsafe { &mut *userp.cast::<TransferCtx>() };
-    process_header_line(ctx, bytes);
-    total
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let total = size.saturating_mul(nmemb);
+        // SAFETY: `ptr` points to `total` valid bytes from libcurl.
+        let bytes = unsafe { std::slice::from_raw_parts(ptr.cast::<u8>(), total) };
+        // SAFETY: `userp` points to the pinned `TransferCtx` registered via `CURLOPT_HEADERDATA`.
+        let ctx = unsafe { &mut *userp.cast::<TransferCtx>() };
+        process_header_line(ctx, bytes);
+        total
+    }))
+    .unwrap_or(0)
 }
 
 fn process_header_line(ctx: &mut TransferCtx, raw: &[u8]) {
@@ -131,22 +134,25 @@ unsafe extern "C" fn write_callback(
     nmemb: usize,
     userp: *mut c_void,
 ) -> usize {
-    let total = size.saturating_mul(nmemb);
-    if total == 0 {
-        return 0;
-    }
-    // SAFETY: `ptr` points to `total` valid bytes from libcurl.
-    let bytes = unsafe { std::slice::from_raw_parts(ptr.cast::<u8>(), total) };
-    // SAFETY: `userp` points to the pinned `TransferCtx` registered via `CURLOPT_WRITEDATA`.
-    let ctx = unsafe { &mut *userp.cast::<TransferCtx>() };
-    match ctx.body_tx.try_send(Ok(Bytes::copy_from_slice(bytes))) {
-        Ok(()) => total,
-        Err(mpsc::error::TrySendError::Full(_)) => {
-            ctx.paused = true;
-            CURL_WRITEFUNC_PAUSE
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let total = size.saturating_mul(nmemb);
+        if total == 0 {
+            return 0;
         }
-        Err(mpsc::error::TrySendError::Closed(_)) => 0,
-    }
+        // SAFETY: `ptr` points to `total` valid bytes from libcurl.
+        let bytes = unsafe { std::slice::from_raw_parts(ptr.cast::<u8>(), total) };
+        // SAFETY: `userp` points to the pinned `TransferCtx` registered via `CURLOPT_WRITEDATA`.
+        let ctx = unsafe { &mut *userp.cast::<TransferCtx>() };
+        match ctx.body_tx.try_send(Ok(Bytes::copy_from_slice(bytes))) {
+            Ok(()) => total,
+            Err(mpsc::error::TrySendError::Full(_)) => {
+                ctx.paused = true;
+                CURL_WRITEFUNC_PAUSE
+            }
+            Err(mpsc::error::TrySendError::Closed(_)) => 0,
+        }
+    }))
+    .unwrap_or(0)
 }
 
 fn format_resolve_entry(host: &str, port: u16, addrs: &[SocketAddr]) -> String {

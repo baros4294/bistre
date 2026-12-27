@@ -2130,8 +2130,9 @@ Uptime: 123456 Realtime: 123456
         ).read_text(encoding="utf-8")
         self.assertNotIn("\u2014", rules)
         required_snippets = [
-            "-keepclassmembers class dev.bistre.bistre_app.MainActivity",
-            "private static native boolean nativeInitTlsVerifier(android.content.Context);",
+            "-keep class dev.bistre.bistre_app.AndroidHttpBridge { *; }",
+            "-keep class dev.bistre.bistre_app.AndroidHttpResponseHandle { *; }",
+            "-keep class dev.bistre.bistre_app.AndroidTlsSocketHandle { *; }",
             "-keepclassmembers class dev.bistre.bistre_app.BistreAgentService",
             "private static native boolean nativeFlushWalCheckpoint(long);",
             "private static native int nativeCancelActiveRuns(long);",
@@ -2144,10 +2145,10 @@ Uptime: 123456 Realtime: 123456
             "-keep class io.flutter.view.FlutterCallbackInformation { *; }",
             "-keep class io.flutter.view.TextureRegistry$ImageConsumer { *; }",
             "-keep class io.flutter.plugins.GeneratedPluginRegistrant",
-            "-keep class org.rustls.platformverifier.** { *; }",
         ]
         for snippet in required_snippets:
             self.assertIn(snippet, rules, f"Missing required ProGuard rule: {snippet}")
+        self.assertNotIn("org.rustls.platformverifier", rules)
 
 
 def _parse_ci_job_cache_saves(

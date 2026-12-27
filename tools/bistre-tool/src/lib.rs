@@ -76,6 +76,13 @@ pub const AUDITED_UNSAFE_FILES: &[&str] = &[
     // Audited Win32/POSIX handle verification and no-follow confinement shims.
     "crates/bistre-crypto/src/fs_confinement.rs",
     "crates/bistre-crypto/src/pipe_identity.rs",
+    // Audited OS-native HTTP/TLS FFI transport shims (libcurl dlopen on Linux, WinHTTP on Windows).
+    "crates/bistre-core/src/platform/http_clients/curl_easy.rs",
+    "crates/bistre-core/src/platform/http_clients/curl_ffi.rs",
+    "crates/bistre-core/src/platform/http_clients/curl_tls.rs",
+    "crates/bistre-core/src/platform/http_clients/transport_linux.rs",
+    "crates/bistre-core/src/platform/http_clients/transport_windows.rs",
+    "crates/bistre-core/src/platform/http_clients/winhttp_ws.rs",
     // Isolated integration-test counting #[global_allocator] for office text heap-cap tests.
     "crates/bistre-core/tests/office_text_alloc.rs",
     "crates/bistre-daemon/src/main.rs",

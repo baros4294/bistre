@@ -43,6 +43,10 @@ pub(super) struct PlatformTransport {
 }
 
 impl PlatformTransport {
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "Matches fallible PlatformTransport::new signature on Linux and Windows."
+    )]
     pub(super) fn new(cfg: TransportConfig) -> Result<Self, HttpError> {
         Ok(Self { cfg })
     }
@@ -51,7 +55,7 @@ impl PlatformTransport {
         let cfg = self.cfg.clone();
         let (resp_tx, resp_rx) = oneshot::channel();
         tokio::task::spawn_blocking(move || {
-            execute_android_http(&cfg, req, resp_tx);
+            execute_android_http(&cfg, &req, resp_tx);
         });
         resp_rx
             .await
@@ -61,7 +65,7 @@ impl PlatformTransport {
 
 fn execute_android_http(
     cfg: &TransportConfig,
-    req: TransportRequest,
+    req: &TransportRequest,
     resp_tx: oneshot::Sender<Result<TransportResponse, HttpError>>,
 ) {
     let bridge = match android_bridge() {
@@ -77,7 +81,7 @@ fn execute_android_http(
     let attach_res = bridge
         .vm
         .attach_current_thread(|env| -> jni::errors::Result<()> {
-            match open_android_connection(env, &bridge.bridge_class, cfg, &req) {
+            match open_android_connection(env, &bridge.bridge_class, cfg, req) {
                 Ok((handle, status, headers)) => {
                     let resp = TransportResponse {
                         status,
@@ -123,8 +127,7 @@ fn open_android_connection<'local>(
         .resolved_addrs
         .as_ref()
         .and_then(|v| v.first())
-        .map(|a| a.ip().to_string())
-        .unwrap_or_default();
+        .map_or_default(|a| a.ip().to_string());
     let j_proxy_host = env.new_string(proxy_host).map_err(jni_err)?;
     let j_pinned_ip = env.new_string(&pinned_ip).map_err(jni_err)?;
     let handle = env
@@ -158,10 +161,9 @@ fn open_android_connection<'local>(
         .map_err(jni_err)?
         .i()
         .map_err(jni_err)?;
-    let status = u16::try_from(code)
-        .ok()
-        .and_then(|c| StatusCode::from_u16(c).ok())
-        .ok_or_else(|| HttpError::msg("android_invalid_status"))?;
+    let code_u16 = u16::try_from(code).map_err(|_| HttpError::msg("android_invalid_status"))?;
+    let status =
+        StatusCode::from_u16(code_u16).map_err(|_| HttpError::msg("android_invalid_status"))?;
     let headers = read_java_headers(env, &handle)?;
     Ok((handle, status, headers))
 }
@@ -250,7 +252,7 @@ fn stream_android_body(
             jni::jni_sig!("(I)[B"),
             &[JValue::Int(READ_CHUNK_SIZE)],
         );
-        let obj = match res.and_then(|v| v.l()) {
+        let obj = match res.and_then(jni::objects::JValueOwned::l) {
             Ok(o) => o,
             Err(err) => {
                 if body_tx.blocking_send(Err(jni_err(err))).is_err() {
@@ -293,6 +295,10 @@ pub(super) fn close_java_handle(env: &mut Env<'_>, handle: &JObject<'_>) {
     }
 }
 
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Used as a function pointer callback in Result::map_err."
+)]
 fn jni_err(err: jni::errors::Error) -> HttpError {
     HttpError::msg(format!("android_jni:{err}"))
 }

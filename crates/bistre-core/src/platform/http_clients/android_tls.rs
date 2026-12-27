@@ -54,7 +54,7 @@ fn open_android_tls_stream(
     let (in_tx, in_rx) = mpsc::channel::<io::Result<Bytes>>(32);
     let (out_tx, mut out_rx) = mpsc::channel::<Bytes>(32);
     let sock_read = Arc::clone(&sock_global);
-    tokio::task::spawn_blocking(move || run_tls_reader(bridge, sock_read, in_tx));
+    tokio::task::spawn_blocking(move || run_tls_reader(bridge, &sock_read, &in_tx));
     tokio::task::spawn_blocking(move || {
         while let Some(data) = out_rx.blocking_recv() {
             if write_tls_chunk(bridge, &sock_global, &data).is_err() {
@@ -111,63 +111,54 @@ fn open_android_tls(
 
 fn run_tls_reader(
     bridge: &AndroidJniBridge,
-    sock: Arc<Global<JObject<'static>>>,
-    tx: mpsc::Sender<io::Result<Bytes>>,
+    sock: &Global<JObject<'static>>,
+    tx: &mpsc::Sender<io::Result<Bytes>>,
 ) {
     if bridge
         .vm
         .attach_current_thread(|env| -> jni::errors::Result<()> {
             loop {
-                let obj = match env
+                let Ok(obj) = env
                     .call_method(
-                        &*sock,
+                        sock,
                         jni::jni_str!("read"),
                         jni::jni_sig!("(I)[B"),
                         &[JValue::Int(READ_CHUNK_SIZE)],
                     )
-                    .and_then(|v| v.l())
-                {
-                    Ok(o) => o,
-                    Err(_) => {
-                        if tx
-                            .blocking_send(Err(io::Error::other("android_tls_read")))
-                            .is_err()
-                        {
-                            tracing::trace!("android tls read error send dropped");
-                        }
-                        return Ok(());
+                    .and_then(jni::objects::JValueOwned::l)
+                else {
+                    if tx
+                        .blocking_send(Err(io::Error::other("android_tls_read")))
+                        .is_err()
+                    {
+                        tracing::trace!("android tls read error send dropped");
                     }
+                    return Ok(());
                 };
                 if obj.is_null() {
                     return Ok(());
                 }
-                let arr = match env.cast_local::<JByteArray<'_>>(obj) {
-                    Ok(a) => a,
-                    Err(_) => {
-                        if tx
-                            .blocking_send(Err(io::Error::other("android_tls_cast")))
-                            .is_err()
-                        {
-                            tracing::trace!("android tls cast error send dropped");
-                        }
-                        return Ok(());
+                let Ok(arr) = env.cast_local::<JByteArray<'_>>(obj) else {
+                    if tx
+                        .blocking_send(Err(io::Error::other("android_tls_cast")))
+                        .is_err()
+                    {
+                        tracing::trace!("android tls cast error send dropped");
                     }
+                    return Ok(());
                 };
-                match env.convert_byte_array(&arr) {
-                    Ok(bytes) => {
-                        if tx.blocking_send(Ok(Bytes::from(bytes))).is_err() {
-                            return Ok(());
-                        }
-                    }
-                    Err(_) => {
-                        if tx
-                            .blocking_send(Err(io::Error::other("android_tls_bytes")))
-                            .is_err()
-                        {
-                            tracing::trace!("android tls bytes error send dropped");
-                        }
+                if let Ok(bytes) = env.convert_byte_array(&arr) {
+                    if tx.blocking_send(Ok(Bytes::from(bytes))).is_err() {
                         return Ok(());
                     }
+                } else {
+                    if tx
+                        .blocking_send(Err(io::Error::other("android_tls_bytes")))
+                        .is_err()
+                    {
+                        tracing::trace!("android tls bytes error send dropped");
+                    }
+                    return Ok(());
                 }
             }
         })

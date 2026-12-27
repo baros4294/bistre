@@ -125,24 +125,27 @@ unsafe extern "C" fn socket_callback(
     userp: *mut c_void,
     _socketp: *mut c_void,
 ) -> c_int {
-    // SAFETY: `userp` points to the driver-owned `MultiState` for the lifetime of `multi`.
-    let state = unsafe { &mut *userp.cast::<MultiState>() };
-    if what == CURL_POLL_REMOVE {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        // SAFETY: `userp` points to the driver-owned `MultiState` for the lifetime of `multi`.
+        let state = unsafe { &mut *userp.cast::<MultiState>() };
+        if what == CURL_POLL_REMOVE {
+            state.sockets.remove(&fd);
+            return 0;
+        }
+        let interest = match what {
+            CURL_POLL_IN => Interest::READABLE,
+            CURL_POLL_OUT => Interest::WRITABLE,
+            CURL_POLL_INOUT => Interest::READABLE | Interest::WRITABLE,
+            _ => return 0,
+        };
         state.sockets.remove(&fd);
-        return 0;
-    }
-    let interest = match what {
-        CURL_POLL_IN => Interest::READABLE,
-        CURL_POLL_OUT => Interest::WRITABLE,
-        CURL_POLL_INOUT => Interest::READABLE | Interest::WRITABLE,
-        _ => return 0,
-    };
-    state.sockets.remove(&fd);
-    // SAFETY: libcurl invokes `CURL_POLL_REMOVE` before closing `fd`, dropping `AsyncFd` first.
-    if let Ok(afd) = unsafe { AsyncFd::register_with_interest(BorrowedSocket(fd), interest) } {
-        state.sockets.insert(fd, (afd, interest));
-    }
-    0
+        // SAFETY: libcurl invokes `CURL_POLL_REMOVE` before closing `fd`, dropping `AsyncFd` first.
+        if let Ok(afd) = unsafe { AsyncFd::register_with_interest(BorrowedSocket(fd), interest) } {
+            state.sockets.insert(fd, (afd, interest));
+        }
+        0
+    }))
+    .unwrap_or(-1)
 }
 
 #[expect(
@@ -154,15 +157,14 @@ unsafe extern "C" fn timer_callback(
     timeout_ms: c_long,
     userp: *mut c_void,
 ) -> c_int {
-    // SAFETY: `userp` points to the driver-owned `MultiState` for the lifetime of `multi`.
-    let state = unsafe { &mut *userp.cast::<MultiState>() };
-    state.timer_ms = if timeout_ms < 0 {
-        None
-    } else {
-        Some(timeout_ms)
-    };
-    state.timer_dirty = true;
-    0
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        // SAFETY: `userp` points to the driver-owned `MultiState` for the lifetime of `multi`.
+        let state = unsafe { &mut *userp.cast::<MultiState>() };
+        state.timer_ms = (timeout_ms >= 0).then_some(timeout_ms);
+        state.timer_dirty = true;
+        0
+    }))
+    .unwrap_or(-1)
 }
 
 async fn run_multi_driver(
