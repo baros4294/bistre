@@ -143,7 +143,7 @@ pub struct BackgroundTaskManager {
     #[cfg(feature = "desktop-host")]
     pub(super) events_tx: broadcast::Sender<EngineEvent>,
     pub(super) state: Arc<Mutex<ManagerState>>,
-    pub(super) supervisors: Mutex<tokio::task::JoinSet<()>>,
+    pub(super) supervisors: Mutex<crate::task_spawn::ErasedJoinSet<()>>,
 }
 
 impl std::fmt::Debug for BackgroundTaskManager {
@@ -179,7 +179,7 @@ impl BackgroundTaskManager {
             #[cfg(feature = "desktop-host")]
             events_tx,
             state: Arc::new(Mutex::new(ManagerState::default())),
-            supervisors: Mutex::new(tokio::task::JoinSet::new()),
+            supervisors: Mutex::new(crate::task_spawn::ErasedJoinSet::new()),
         }
     }
 

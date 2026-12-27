@@ -36,8 +36,8 @@ async fn close_now_tears_down_held_conn() {
         outbound_tx: tx,
         pending: Arc::new(Mutex::new(HashMap::new())),
         alive: Arc::clone(&alive),
-        reader_task: Mutex::new(Some(tokio::spawn(async {}))),
-        writer_task: Mutex::new(Some(tokio::spawn(async {}))),
+        reader_task: Mutex::new(Some(crate::task_spawn::spawn_erased(async {}))),
+        writer_task: Mutex::new(Some(crate::task_spawn::spawn_erased(async {}))),
     });
     *pool.active_conn.lock() = Some(Arc::clone(&fake_conn));
     // Hold the async conn mutex to simulate an in-flight dial/connect.
@@ -108,7 +108,7 @@ async fn mux_conn_survives_unknown_diagnostic_key() -> Result<(), Box<dyn std::e
     let dir = tempfile::tempdir()?;
     let endpoint = format!("{}/mux-unknown-diag.sock", dir.path().display());
     let listener = tokio::net::UnixListener::bind(&endpoint)?;
-    let server = tokio::spawn(serve_unknown_diag_then_ok(listener));
+    let server = crate::task_spawn::spawn_erased(serve_unknown_diag_then_ok(listener));
 
     let pool = IpcMuxPool::new(endpoint);
     let coordinator = RelaunchCoordinator::default();
@@ -171,10 +171,10 @@ mod unix_roundtrip_tests {
     ) -> Result<tokio::task::JoinHandle<()>, Box<dyn std::error::Error>> {
         prepare_unix_socket_dir(endpoint)?;
         let listener = tokio::net::UnixListener::bind(endpoint)?;
-        Ok(tokio::spawn(async move {
+        Ok(crate::task_spawn::spawn_erased(async move {
             while let Ok((mut stream, _)) = listener.accept().await {
                 accept_count.fetch_add(1, Ordering::SeqCst);
-                tokio::spawn(async move {
+                crate::task_spawn::spawn_erased(async move {
                     let Ok(open_req) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await
                     else {
                         return;
@@ -216,9 +216,9 @@ mod unix_roundtrip_tests {
     ) -> Result<tokio::task::JoinHandle<()>, Box<dyn std::error::Error>> {
         prepare_unix_socket_dir(endpoint)?;
         let listener = tokio::net::UnixListener::bind(endpoint)?;
-        Ok(tokio::spawn(async move {
+        Ok(crate::task_spawn::spawn_erased(async move {
             while let Ok((mut stream, _)) = listener.accept().await {
-                tokio::spawn(async move {
+                crate::task_spawn::spawn_erased(async move {
                     let Ok(req) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await else {
                         return;
                     };
@@ -427,10 +427,10 @@ mod unix_roundtrip_tests {
 
         prepare_unix_socket_dir(endpoint)?;
         let listener = tokio::net::UnixListener::bind(endpoint)?;
-        Ok(tokio::spawn(async move {
+        Ok(crate::task_spawn::spawn_erased(async move {
             while let Ok((mut stream, _)) = listener.accept().await {
                 let mux_opens = Arc::clone(&mux_opens);
-                tokio::spawn(async move {
+                crate::task_spawn::spawn_erased(async move {
                     let Ok(req) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await else {
                         return;
                     };

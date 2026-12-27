@@ -137,9 +137,12 @@ impl Drop for ActiveRunGuard {
         };
         let stream_node_id = state.stream_node_id.clone();
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
-            drop(handle.spawn_blocking(move || {
-                state.teardown((stream_node_id, cancelled, failed), Some(stop_reason));
-            }));
+            drop(crate::task_spawn::spawn_blocking_on_erased(
+                &handle,
+                move || {
+                    state.teardown((stream_node_id, cancelled, failed), Some(stop_reason));
+                },
+            ));
         } else {
             state.teardown((stream_node_id, cancelled, failed), Some(stop_reason));
         }
@@ -296,9 +299,12 @@ impl Drop for AsyncPendingRunRollbackGuard {
         );
         let key = crate::DiagnosticKey::RunInterrupted.as_key().to_owned();
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
-            drop(handle.spawn_blocking(move || {
-                rollback_pending_run(&storage, &events_tx, &run_id, &thread_id, key);
-            }));
+            drop(crate::task_spawn::spawn_blocking_on_erased(
+                &handle,
+                move || {
+                    rollback_pending_run(&storage, &events_tx, &run_id, &thread_id, key);
+                },
+            ));
         } else {
             rollback_pending_run(&storage, &events_tx, &run_id, &thread_id, key);
         }

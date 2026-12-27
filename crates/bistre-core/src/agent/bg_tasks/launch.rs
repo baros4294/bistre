@@ -253,7 +253,7 @@ fn register_live_task(
     };
 
     if let Some(mut stdin) = child_stdin {
-        tokio::spawn(async move {
+        crate::task_spawn::spawn_erased(async move {
             while let Some(bytes) = stdin_rx.recv().await {
                 if stdin.write_all(&bytes).await.is_err() || stdin.flush().await.is_err() {
                     break;

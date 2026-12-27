@@ -192,11 +192,11 @@ impl MockServer {
         let responses = script(addr.port());
         let expected = responses.len();
         let (tx, records) = mpsc::channel(expected.max(1));
-        let task = tokio::spawn(async move {
+        let task = crate::task_spawn::spawn_erased(async move {
             // Connections are answered concurrently (a stalled stream must not block the next
             // request); the scripts are still handed out in accept order. Dropping the set when
             // the server is finished aborts any connection still open.
-            let mut open = tokio::task::JoinSet::new();
+            let mut open = crate::task_spawn::ErasedJoinSet::new();
             for scripted in responses {
                 let Ok((sock, _)) = listener.accept().await else {
                     break;

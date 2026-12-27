@@ -325,7 +325,7 @@ mod pipe_tests {
             .first_pipe_instance(true)
             .create(&endpoint)
             .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
-        let serve = tokio::spawn(async move {
+        let serve = crate::task_spawn::spawn_erased(async move {
             let mut conn = server;
             if conn.connect().await.is_err() {
                 return;

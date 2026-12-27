@@ -243,7 +243,7 @@ async fn worker_subagent_strict_ask_triggers_approval_and_unattended_skip_denies
 
     let engine_for_approver = Arc::clone(&fx.engine);
     let expected_ws = fx.ws.clone();
-    let approver = tokio::spawn(async move {
+    let approver = crate::task_spawn::spawn_erased_value(async move {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         while let Ok(Ok(ev)) = tokio::time::timeout_at(deadline, rx.recv()).await {
             if let EngineEvent::ToolApprovalRequested {
@@ -408,7 +408,7 @@ async fn cancelling_during_subagent_shell_sleep_aborts_promptly() -> TestResult 
     let catalog = resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
     let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
     let cancel_clone = Arc::clone(&cancel_flag);
-    let canceller = tokio::spawn(async move {
+    let canceller = crate::task_spawn::spawn_erased(async move {
         tokio::time::sleep(Duration::from_millis(250)).await;
         crate::providers::trigger_cancel(&cancel_clone);
     });
@@ -544,7 +544,7 @@ async fn cancelled_subagent_stream_returns_cancelled_error() -> TestResult {
     let catalog = resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
     let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
     let cancel_clone = Arc::clone(&cancel_flag);
-    let canceller = tokio::spawn(async move {
+    let canceller = crate::task_spawn::spawn_erased(async move {
         sent.notified().await;
         crate::providers::trigger_cancel(&cancel_clone);
     });
@@ -631,9 +631,9 @@ async fn subagent_shell_timeout_kills_child() -> TestResult {
 fn spawn_stop_on_child_tool(
     engine: Arc<crate::InProcessEngine>,
     stop_tool: &'static str,
-) -> tokio::task::JoinHandle<bool> {
+) -> crate::task_spawn::ErasedJoinHandle<bool> {
     let mut rx = engine.subscribe_events();
-    tokio::spawn(async move {
+    crate::task_spawn::spawn_erased_value(async move {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         while let Ok(Ok(ev)) = tokio::time::timeout_at(deadline, rx.recv()).await {
             if let EngineEvent::ToolApprovalRequested {
@@ -1162,7 +1162,7 @@ async fn subagent_interactive_approval_reissues_monotonically_without_widening()
     ] {
         let mut rx = fx.engine.subscribe_events();
         let eng = Arc::clone(&fx.engine);
-        let approver = tokio::spawn(async move {
+        let approver = crate::task_spawn::spawn_erased_value(async move {
             let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
             while let Ok(Ok(ev)) = tokio::time::timeout_at(deadline, rx.recv()).await {
                 if let EngineEvent::ToolApprovalRequested {
@@ -1572,7 +1572,7 @@ where
     rt.block_on(async move {
         let (started_tx, started_rx) = std::sync::mpsc::channel::<()>();
         let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
-        let blocker = tokio::task::spawn_blocking(move || {
+        let blocker = crate::task_spawn::spawn_blocking_erased(move || {
             assert!(started_tx.send(()).is_ok(), "blocker must signal start");
             assert!(
                 release_rx.recv_timeout(Duration::from_secs(5)).is_ok(),

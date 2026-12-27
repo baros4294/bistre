@@ -145,8 +145,8 @@ fn serve_mock_daemon(
         remove_socket_if_present(endpoint)?;
         let listener = tokio::net::UnixListener::bind(endpoint)?;
         let ep = endpoint.to_owned();
-        let task = tokio::spawn(async move {
-            let mut conns = tokio::task::JoinSet::new();
+        let task = crate::task_spawn::spawn_erased(async move {
+            let mut conns = Vec::new();
             loop {
                 let accepted = tokio::select! {
                     biased;
@@ -158,15 +158,18 @@ fn serve_mock_daemon(
                 };
                 let cursors = Arc::clone(&observed_cursors);
                 let subs = Arc::clone(&sub_count);
-                conns.spawn(handle_mock_connection(
+                conns.push(crate::task_spawn::spawn_erased(handle_mock_connection(
                     stream,
                     cursors,
                     subs,
                     drop_first_sub,
-                ));
+                )));
             }
             drop(listener);
-            conns.shutdown().await;
+            for handle in conns {
+                handle.abort();
+                drop(handle.await);
+            }
         });
         Ok(MockDaemonHandle {
             stop_tx,
@@ -182,7 +185,7 @@ fn serve_mock_daemon(
         opts.first_pipe_instance(true).reject_remote_clients(true);
         let mut server = opts.create(&ep)?;
         opts.first_pipe_instance(false);
-        let task = tokio::spawn(async move {
+        let task = crate::task_spawn::spawn_erased(async move {
             let mut conns = tokio::task::JoinSet::new();
             loop {
                 let connected = tokio::select! {
@@ -266,7 +269,7 @@ async fn supervisor_restores_cursor_replay_slow_backoff() -> TestResult {
 
     let (tx, mut rx) = broadcast::channel(32);
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let follower = tokio::spawn(follow_events(
+    let follower = crate::task_spawn::spawn_erased(follow_events(
         first,
         FollowConfig {
             endpoint: endpoint.clone(),
@@ -322,7 +325,7 @@ async fn supervisor_manual_wake_interrupts_slow_backoff() -> TestResult {
     let (tx, mut rx) = broadcast::channel(32);
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let wake = Arc::new(Notify::new());
-    let follower = tokio::spawn(follow_events(
+    let follower = crate::task_spawn::spawn_erased(follow_events(
         first,
         FollowConfig {
             endpoint: endpoint.clone(),
@@ -433,13 +436,13 @@ async fn forward_frames_survives_unknown_event() -> TestResult {
     let dir = tempdir()?;
     let endpoint = unique_endpoint(dir.path(), "unknown-event-envelope");
     let listener = tokio::net::UnixListener::bind(&endpoint)?;
-    let server = tokio::spawn(serve_unknown_sequenced_frames(listener));
+    let server = crate::task_spawn::spawn_erased(serve_unknown_sequenced_frames(listener));
 
     let first = subscribe_events(&endpoint, None).await?;
     let (tx, mut rx) = broadcast::channel(16);
     let (sequenced_tx, mut seq_rx) = broadcast::channel(16);
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let follower = tokio::spawn(follow_events(
+    let follower = crate::task_spawn::spawn_erased(follow_events(
         first,
         FollowConfig {
             endpoint: endpoint.clone(),
@@ -560,13 +563,14 @@ async fn forward_frames_resets_on_epoch() -> TestResult {
     let endpoint = unique_endpoint(dir.path(), "epoch-swap");
     let listener = tokio::net::UnixListener::bind(&endpoint)?;
     let observed = Arc::new(parking_lot::Mutex::new(Vec::new()));
-    let server = tokio::spawn(serve_epoch_swap_frames(listener, Arc::clone(&observed)));
+    let server =
+        crate::task_spawn::spawn_erased(serve_epoch_swap_frames(listener, Arc::clone(&observed)));
 
     let first = subscribe_events(&endpoint, None).await?;
     let (tx, _rx) = broadcast::channel(16);
     let (seq_tx, mut seq_rx) = broadcast::channel(16);
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let follower = tokio::spawn(follow_events(
+    let follower = crate::task_spawn::spawn_erased(follow_events(
         first,
         FollowConfig {
             endpoint: endpoint.clone(),
@@ -667,7 +671,7 @@ async fn ensure_daemon_ready_coalesces_concurrent_callers_across_relaunch_rounds
             let ep = endpoint.clone();
             let relaunch_cb = Arc::clone(&relaunch);
             let gate = Arc::clone(&barrier);
-            tasks.push(tokio::spawn(async move {
+            tasks.push(crate::task_spawn::spawn_erased_value(async move {
                 gate.wait().await;
                 coord
                     .ensure_daemon_ready(&ep, None, Some(&relaunch_cb))

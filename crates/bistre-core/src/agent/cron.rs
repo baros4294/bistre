@@ -348,7 +348,7 @@ impl InProcessEngine {
             }
             let storage_for_status = Arc::clone(&storage);
             let (jid, tid) = (job_id.clone(), thread_id.clone());
-            if tokio::task::spawn_blocking(move || {
+            if crate::task_spawn::spawn_blocking_erased(move || {
                 reconcile_single_cron_job(&storage_for_status, &jid, &tid);
             })
             .await

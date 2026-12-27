@@ -179,7 +179,7 @@ impl Drop for SupervisorDropGuard {
     reason = "Tracks child supervisor task in JoinSet with explicit containment and pipe handles."
 )]
 pub(super) fn spawn_task_supervisor(
-    supervisors: &Mutex<tokio::task::JoinSet<()>>,
+    supervisors: &Mutex<crate::task_spawn::ErasedJoinSet<()>>,
     sup_ctx: SupervisorContext,
     child: ContainedChild,
     containment: ChildContainment,
@@ -218,8 +218,8 @@ async fn supervise_child(
     mut kill_rx: oneshot::Receiver<()>,
 ) -> SupervisedResult {
     let (chunk_tx, mut chunk_rx) = mpsc::channel::<Vec<u8>>(64);
-    let out_task = tokio::spawn(pump_pipe(stdout, chunk_tx.clone()));
-    let err_task = tokio::spawn(pump_pipe(stderr, chunk_tx));
+    let out_task = crate::task_spawn::spawn_erased(pump_pipe(stdout, chunk_tx.clone()));
+    let err_task = crate::task_spawn::spawn_erased(pump_pipe(stderr, chunk_tx));
 
     let mut output = OutputAccumulator::new();
     let mut killed = false;

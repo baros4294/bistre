@@ -482,7 +482,7 @@ async fn spawn_slow_sse_server(
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
-    let handle = tokio::spawn(async move {
+    let handle = crate::task_spawn::spawn_erased(async move {
         // First connection answers modern server/discover.
         if let Ok((mut sock, _)) = listener.accept().await {
             let mut buf = [0_u8; 2048];
@@ -746,7 +746,7 @@ fn vault_bearer_resolution_offloads_off_worker() -> TestResult {
     let resolved = rt.block_on(async {
         let (started_tx, started_rx) = mpsc::channel::<()>();
         let (release_tx, release_rx) = mpsc::channel::<()>();
-        let blocker = tokio::task::spawn_blocking(move || {
+        let blocker = crate::task_spawn::spawn_blocking_erased(move || {
             assert!(started_tx.send(()).is_ok());
             assert!(release_rx.recv_timeout(Duration::from_secs(5)).is_ok());
         });

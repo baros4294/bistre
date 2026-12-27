@@ -14,6 +14,7 @@ use std::borrow::Cow;
 use std::future::Future;
 use std::mem::MaybeUninit;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::pin::Pin;
 use std::ptr;
 
 pub use self::linux_host::{
@@ -143,12 +144,21 @@ fn spawn_async<F>(req_id: u64, cb: BistreAsyncCallback, fut: F)
 where
     F: Future<Output = (i32, Vec<u8>)> + Send + 'static,
 {
+    spawn_async_erased(req_id, cb, Box::pin(fut));
+}
+
+#[inline(never)]
+fn spawn_async_erased(
+    req_id: u64,
+    cb: BistreAsyncCallback,
+    fut: Pin<Box<dyn Future<Output = (i32, Vec<u8>)> + Send>>,
+) {
     match TOKIO_RUNTIME.as_ref() {
         Ok(rt) => {
-            rt.spawn(async move {
+            rt.spawn_boxed(Box::pin(async move {
                 let (status, bytes) = fut.await;
                 finish_async(req_id, cb, status, bytes);
-            });
+            }));
         }
         Err(err) => finish_async(req_id, cb, STATUS_ERR, err.as_bytes().to_vec()),
     }

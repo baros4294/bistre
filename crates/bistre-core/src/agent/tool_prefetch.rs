@@ -220,7 +220,7 @@ impl Drop for PrefetchSettlementGuard {
             }
         };
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
-            drop(handle.spawn_blocking(finish));
+            drop(crate::task_spawn::spawn_blocking_on_erased(&handle, finish));
         } else {
             finish();
         }
@@ -309,7 +309,7 @@ async fn execute_prefetch_concurrent(
     ready: Vec<ReadyPrefetchCall>,
 ) -> HashMap<usize, PrefetchedToolCall> {
     let mut guard = PrefetchSettlementGuard::new(ctx.storage, ctx.run_id, ready.len());
-    let mut join_set = tokio::task::JoinSet::new();
+    let mut join_set = crate::task_spawn::ErasedJoinSet::new();
     for (idx, call, args, step_seq, pre_dispatch) in ready {
         guard.register(idx, call.call_id.clone(), step_seq, pre_dispatch);
         let storage_c = Arc::clone(ctx.storage);
@@ -343,7 +343,7 @@ async fn execute_prefetch_concurrent(
 
 async fn drive_prefetch_join_set(
     guard: &mut PrefetchSettlementGuard,
-    join_set: &mut tokio::task::JoinSet<PrefetchTaskResult>,
+    join_set: &mut crate::task_spawn::ErasedJoinSet<PrefetchTaskResult>,
     cancel_flag: &Arc<AtomicStopSignal>,
 ) -> HashMap<usize, PrefetchedToolCall> {
     let mut out = HashMap::with_capacity(guard.pending.len());

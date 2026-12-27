@@ -70,7 +70,7 @@ async fn persisted_backoff_reconciles_wait_until() -> TestRes {
     let cancel_bg = Arc::clone(&cancel);
     let tid = thread.id.clone();
     let rid = run.id.clone();
-    let handle = tokio::spawn(async move {
+    let handle = crate::task_spawn::spawn_erased_value(async move {
         wait_persisted_backoff(
             &st_bg,
             &svc_bg,

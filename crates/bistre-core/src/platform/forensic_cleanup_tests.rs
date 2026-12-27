@@ -26,7 +26,7 @@ where
     rt.block_on(async move {
         let (started_tx, started_rx) = mpsc::channel::<()>();
         let (release_tx, release_rx) = mpsc::channel::<()>();
-        let blocker = tokio::task::spawn_blocking(move || {
+        let blocker = crate::task_spawn::spawn_blocking_erased(move || {
             assert!(started_tx.send(()).is_ok(), "blocker must signal start");
             assert!(
                 release_rx.recv_timeout(Duration::from_secs(5)).is_ok(),

@@ -13,7 +13,7 @@ use std::task::{Context, Poll};
 use bistre_protocol::{BistreError, BistreResult};
 use bistre_storage::StorageHandle;
 
-type ErasedBlockingJob = Box<dyn FnOnce() -> Box<dyn Any + Send> + Send>;
+use crate::task_spawn::{ErasedBlockingJob, spawn_blocking_raw};
 
 /// Future returned by [`off_worker`] and [`blocking`], avoiding per-closure async state machines.
 pub(crate) struct OffWorkerFuture<T> {
@@ -50,14 +50,9 @@ where
 {
     let job: ErasedBlockingJob = Box::new(move || Box::new(f()) as Box<dyn Any + Send>);
     OffWorkerFuture {
-        inner: spawn_blocking_erased(job),
+        inner: spawn_blocking_raw(job),
         _marker: PhantomData,
     }
-}
-
-#[inline(never)]
-fn spawn_blocking_erased(f: ErasedBlockingJob) -> tokio::task::JoinHandle<Box<dyn Any + Send>> {
-    tokio::task::spawn_blocking(f)
 }
 
 #[inline(never)]
@@ -105,14 +100,14 @@ pub(crate) mod test_util {
     /// [`Self::release`] is called.
     pub(crate) struct BlockingPoolGate {
         release_tx: mpsc::Sender<()>,
-        blocker: tokio::task::JoinHandle<()>,
+        blocker: crate::task_spawn::ErasedJoinHandle<()>,
     }
 
     impl BlockingPoolGate {
         pub(crate) fn acquire() -> Result<Self, Box<dyn std::error::Error>> {
             let (started_tx, started_rx) = mpsc::channel::<()>();
             let (release_tx, release_rx) = mpsc::channel::<()>();
-            let blocker = tokio::task::spawn_blocking(move || {
+            let blocker = crate::task_spawn::spawn_blocking_erased(move || {
                 assert!(started_tx.send(()).is_ok(), "blocker must signal start");
                 assert!(
                     release_rx.recv_timeout(Duration::from_secs(5)).is_ok(),

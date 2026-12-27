@@ -140,7 +140,7 @@ async fn lifecycle_wakes_skip_cron_worktree_prune() -> Result<(), Box<dyn std::e
     let cron_wake = Arc::new(Notify::new());
     let (tx, rx) = tokio::sync::broadcast::channel::<EngineEvent>(16);
 
-    let handle = tokio::spawn(run_housekeeping_loop(HousekeepingLoop {
+    let handle = bistre_core::task_spawn::spawn_erased(run_housekeeping_loop(HousekeepingLoop {
         engine: Arc::clone(&engine),
         data_dir: dir.path().to_path_buf(),
         shutdown: Arc::clone(&shutdown),

@@ -109,7 +109,7 @@ impl IpcRawClient {
             reconnect_wake: Arc::clone(&reconnect_wake),
             follower: Mutex::new(None),
         });
-        let follower = tokio::spawn(follow_events(
+        let follower = crate::task_spawn::spawn_erased(follow_events(
             stream,
             FollowConfig {
                 endpoint,
@@ -368,7 +368,7 @@ async fn ensure_desktop_daemon(
 async fn unix_endpoint_is_blocked(endpoint: &str) -> bool {
     use std::os::unix::fs::FileTypeExt as _;
     let path = PathBuf::from(endpoint);
-    match tokio::task::spawn_blocking(move || std::fs::symlink_metadata(&path)).await {
+    match crate::task_spawn::spawn_blocking_erased(move || std::fs::symlink_metadata(&path)).await {
         Ok(Ok(meta)) => !meta.file_type().is_socket(),
         Ok(Err(err)) if err.kind() == std::io::ErrorKind::NotFound => false,
         Ok(Err(err)) => {

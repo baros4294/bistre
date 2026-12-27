@@ -132,7 +132,7 @@ impl LocalIpcEngine {
                 }) as std::pin::Pin<Box<dyn Future<Output = bool> + Send>>
             }) as FailoverHook
         });
-        let follower = tokio::spawn(follow_events(
+        let follower = crate::task_spawn::spawn_erased(follow_events(
             stream,
             FollowConfig {
                 endpoint,

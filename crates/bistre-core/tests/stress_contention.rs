@@ -34,7 +34,7 @@ async fn spawn_chaotic_sse_server(
 ) -> Result<(SocketAddr, tokio::task::JoinHandle<()>), Box<dyn std::error::Error>> {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
-    let handle = tokio::spawn(async move {
+    let handle = bistre_core::task_spawn::spawn_erased(async move {
         let Ok((mut socket, _)) = listener.accept().await else {
             return;
         };
@@ -240,11 +240,14 @@ async fn chaotic_sse_wal_contention_stays_clean() -> TestResult {
     for _ in 0..bg_streams {
         let (addr, srv) = spawn_chaotic_sse_server(ChaosMode::CleanBurst { chunks: 40 }).await?;
         bg_servers.push(srv);
-        bg_tasks.push(tokio::spawn(async move { consume_sse_stream(addr).await }));
+        bg_tasks.push(bistre_core::task_spawn::spawn_erased_value(async move {
+            consume_sse_stream(addr).await
+        }));
     }
 
     // Concurrent SQLite readers + writers while chaotic SSE streams run.
-    let db_task = tokio::spawn(run_concurrent_wal_rw(Arc::clone(&engine)));
+    let db_task =
+        bistre_core::task_spawn::spawn_erased_value(run_concurrent_wal_rw(Arc::clone(&engine)));
 
     let stall_count = consume_sse_stream(stall_addr).await?;
     let trickle_count = consume_sse_stream(trickle_addr).await?;

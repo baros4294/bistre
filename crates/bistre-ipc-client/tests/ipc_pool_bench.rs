@@ -96,7 +96,7 @@ mod unix_bench {
     ) -> Result<tokio::task::JoinHandle<()>, Box<dyn std::error::Error>> {
         prepare_unix_socket_dir(endpoint)?;
         let listener = UnixListener::bind(endpoint)?;
-        Ok(tokio::spawn(async move {
+        Ok(bistre_ipc_client::task_spawn::spawn_erased(async move {
             let Ok((mut stream, _)) = listener.accept().await else {
                 return;
             };
@@ -217,7 +217,7 @@ mod unix_bench {
             .collect();
         let resp_payload = serde_json::value::to_raw_value(&serde_json::Value::Array(threads))?;
         let server_payload = resp_payload.clone();
-        let server = tokio::spawn(async move {
+        let server = bistre_ipc_client::task_spawn::spawn_erased(async move {
             let Ok((mut stream, _)) = listener.accept().await else {
                 return;
             };
@@ -355,7 +355,7 @@ mod unix_bench {
         prepare_unix_socket_dir(&endpoint)?;
         let listener = UnixListener::bind(&endpoint)?;
         let tx_count = frame_count;
-        let server = tokio::spawn(async move {
+        let server = bistre_ipc_client::task_spawn::spawn_erased(async move {
             let Ok((mut stream, _)) = listener.accept().await else {
                 return;
             };

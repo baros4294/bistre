@@ -57,10 +57,12 @@ async fn create_dir_link_or_junction(target: &Path, link: &Path) -> Result<bool,
     {
         let target = target.to_path_buf();
         let link = link.to_path_buf();
-        tokio::task::spawn_blocking(move || std::os::unix::fs::symlink(&target, &link))
-            .await
-            .map_err(std::io::Error::other)?
-            .map(|()| true)
+        bistre_core::task_spawn::spawn_blocking_erased(move || {
+            std::os::unix::fs::symlink(&target, &link)
+        })
+        .await
+        .map_err(std::io::Error::other)?
+        .map(|()| true)
     }
 }
 
@@ -200,7 +202,7 @@ async fn concurrent_symlink_swap_never_leaks_canary() -> TestResult {
         let ws_c = ws.clone();
         let outer_c = outer.clone();
         let stop_c = Arc::clone(&stop);
-        let swapper = tokio::spawn(async move {
+        let swapper = bistre_core::task_spawn::spawn_erased(async move {
             let slot = ws_c.join("race_dir");
             for i in 0_u32..24 {
                 if stop_c.load(Ordering::Relaxed) {

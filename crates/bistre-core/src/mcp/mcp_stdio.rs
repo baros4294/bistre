@@ -114,7 +114,7 @@ fn session_slot(server_id: &str) -> BistreResult<Arc<SessionSlot>> {
     Ok(slot)
 }
 
-fn close_slot(slot: &SessionSlot) -> Option<tokio::task::JoinHandle<bool>> {
+fn close_slot(slot: &SessionSlot) -> Option<crate::task_spawn::ErasedJoinHandle<bool>> {
     slot.closed.store(true, Ordering::SeqCst);
     lock_or_recover(&slot.live, "mcp_stdio_live")
         .take()?
@@ -136,7 +136,7 @@ pub(crate) use crate::mcp::mcp_support::{
 
 /// Initiates graceful shutdown for every live stdio session without holding `SESSIONS` across
 /// `.await` and returns the shutdown task handles.
-pub(crate) fn start_close_all_stdio_sessions() -> Vec<tokio::task::JoinHandle<bool>> {
+pub(crate) fn start_close_all_stdio_sessions() -> Vec<crate::task_spawn::ErasedJoinHandle<bool>> {
     #[cfg(not(test))]
     let slots: Vec<_> = lock_or_recover(&SESSIONS, "mcp_stdio_sessions")
         .drain()

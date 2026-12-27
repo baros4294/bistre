@@ -64,7 +64,7 @@ async fn mcp_dual_negotiation_supports_2026_discover_and_2025_fallback() -> Test
     };
 
     // Server rejects `server/discover` (HTTP 404) and responds to legacy `initialize` + `tools/list`.
-    let server_task = tokio::spawn(async move {
+    let server_task = crate::task_spawn::spawn_erased(async move {
         for _ in 0..4 {
             let Ok((mut sock, _)) = listener.accept().await else {
                 break;

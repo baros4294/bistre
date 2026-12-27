@@ -70,7 +70,7 @@ impl MuxConnection {
 
         let writer_pending = Arc::clone(&pending);
         let writer_alive = Arc::clone(&alive);
-        let writer_task = tokio::spawn(async move {
+        let writer_task = crate::task_spawn::spawn_erased(async move {
             while let Some(frame) = outbound_rx.recv().await {
                 let res = write_raw_ipc_frame(&mut writer, &frame.payload).await;
                 let failed = res.is_err();
@@ -86,7 +86,7 @@ impl MuxConnection {
 
         let reader_pending = Arc::clone(&pending);
         let reader_alive = Arc::clone(&alive);
-        let reader_task = tokio::spawn(async move {
+        let reader_task = crate::task_spawn::spawn_erased(async move {
             let mut frame_reader = PersistentFrameReader::default();
             while let Ok(Some(resp)) = frame_reader
                 .read_next::<_, DaemonRpcResponse>(&mut reader)

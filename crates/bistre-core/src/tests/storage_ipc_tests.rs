@@ -122,7 +122,7 @@ async fn multiplexed_ipc_serves_concurrent_rpcs_on_one_persistent_connection() -
     let mut handles = Vec::new();
     for i in 0..8_u32 {
         let client = Arc::clone(&ipc);
-        handles.push(tokio::spawn(async move {
+        handles.push(crate::task_spawn::spawn_erased_value(async move {
             let t = client
                 .create_thread(None, format!("Mux-{i}"), ThreadMode::Act, None, None)
                 .await?;

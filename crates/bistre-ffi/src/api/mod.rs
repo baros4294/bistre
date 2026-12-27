@@ -150,10 +150,12 @@ pub async fn init_runtime(data_dir: String, vault_key: Option<Vec<u8>>) -> Resul
 pub async fn reclaim_idle_memory() -> Result<(), String> {
     #[cfg(feature = "in-process-engine")]
     if let Some(engine) = crate::state::current_in_process_direct() {
-        tokio::task::spawn_blocking(move || engine.storage().reclaim_idle_memory())
-            .await
-            .map_err(|_| DiagnosticKey::InternalError.as_key().to_owned())?
-            .map_err(ffi_err)?;
+        bistre_core::task_spawn::spawn_blocking_erased(move || {
+            engine.storage().reclaim_idle_memory()
+        })
+        .await
+        .map_err(|_| DiagnosticKey::InternalError.as_key().to_owned())?
+        .map_err(ffi_err)?;
     }
     #[cfg(not(feature = "in-process-engine"))]
     std::future::ready(()).await;

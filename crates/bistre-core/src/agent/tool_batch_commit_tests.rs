@@ -351,7 +351,7 @@ async fn run_interactive_edit_with_decision(
     let fx = BatchFixture::open()?;
     let mut rx = fx.engine.events_tx.subscribe();
     let engine = Arc::clone(&fx.engine);
-    let responder = tokio::spawn(async move {
+    let responder = crate::task_spawn::spawn_erased_value(async move {
         while let Ok(ev) = rx.recv().await {
             if let EngineEvent::ToolApprovalRequested {
                 thread_id,
@@ -616,7 +616,7 @@ async fn cancelled_read_only_prefetch_settles_steps_and_intents()
     let watcher_storage = Arc::clone(&fx.engine.storage);
     let watcher_run_id = fx.run_id.clone();
     let watcher_flag = Arc::clone(&cancel_flag);
-    let watcher = tokio::spawn(async move {
+    let watcher = crate::task_spawn::spawn_erased(async move {
         for _ in 0..500 {
             let has_running = watcher_storage
                 .list_run_steps(&watcher_run_id)
