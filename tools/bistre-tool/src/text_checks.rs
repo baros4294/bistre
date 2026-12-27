@@ -416,6 +416,7 @@ pub fn check_ffi_isolation(repo_root: &Path) -> Result<(), String> {
         "cap-primitives",
         "rustix",
         "fs-set-times",
+        "regex-lite",
     ] {
         let needle = format!("{dep} v");
         if android_tree.contains(&needle) {
