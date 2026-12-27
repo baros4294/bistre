@@ -17,24 +17,49 @@ use crate::engine::run_machine::transitions::{
 use crate::engine::run_machine::{AgentRunMachine, RunEffect, RunEvent, RunMachineState, RunPhase};
 use crate::events::emit_logged;
 use crate::providers::{AtomicStopSignal, until_cancelled};
+use crate::replay_policy::StoredToolCall;
 use crate::turn_context::{StreamServices, is_auto_retryable};
 
-/// Hydrated counters restored from SQLite when resuming an existing durable run.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// Initial execution target restored from SQLite when hydrating a durable run worker.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) enum RunResumeTarget {
+    #[default]
+    StartStep,
+    ReplayToolBatch {
+        assistant_node_id: String,
+        calls: Vec<StoredToolCall>,
+    },
+    BackoffWait {
+        retry_after_ms: i64,
+    },
+}
+
+/// Hydrated counters and resume target restored from SQLite when resuming an existing durable run.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct RunMachineHydration {
     pub(crate) step_index: u32,
     pub(crate) run_step_seq: u32,
     pub(crate) total_cost: MoneyMicros,
+    pub(crate) resume_target: RunResumeTarget,
 }
 
 impl RunMachineHydration {
     pub(crate) fn from_run(storage: &StorageHandle, run: &AgentRunRecord) -> BistreResult<Self> {
+        Self::from_run_with_target(storage, run, RunResumeTarget::StartStep)
+    }
+
+    pub(crate) fn from_run_with_target(
+        storage: &StorageHandle,
+        run: &AgentRunRecord,
+        resume_target: RunResumeTarget,
+    ) -> BistreResult<Self> {
         let run_step_seq =
             u32::try_from(storage.list_run_steps(&run.id)?.len()).unwrap_or(u32::MAX);
         Ok(Self {
             step_index: run.step_index,
             run_step_seq,
             total_cost: run.cost_micros,
+            resume_target,
         })
     }
 }
@@ -42,6 +67,9 @@ impl RunMachineHydration {
 /// Runtime adapter parameterized for primary (`DurableRun`) and subagent (`Helper`) loops.
 pub(crate) trait RunEffectAdapter {
     fn is_cancelled(&self) -> bool;
+    fn hydrated_backoff_wait_ms(&self, _state: &RunMachineState) -> Option<u64> {
+        None
+    }
     async fn handle_effect(
         &mut self,
         state: &mut RunMachineState,
@@ -56,8 +84,17 @@ pub(crate) async fn run_effect_loop<A: RunEffectAdapter>(
 ) -> BistreResult<RunMachineState> {
     while !state.phase.is_terminal() {
         let ev = match state.phase {
-            RunPhase::Preparing if adapter.is_cancelled() => RunEvent::CancelRequested,
+            RunPhase::Preparing | RunPhase::ExecutingTools | RunPhase::BackoffWait
+                if adapter.is_cancelled() =>
+            {
+                RunEvent::CancelRequested
+            }
             RunPhase::Preparing => RunEvent::StartStep,
+            RunPhase::ExecutingTools => RunEvent::ResumeToolBatch,
+            RunPhase::BackoffWait => match adapter.hydrated_backoff_wait_ms(&state) {
+                Some(wait_ms) if wait_ms > 0 => RunEvent::ResumeBackoff { wait_ms },
+                _ => RunEvent::BackoffElapsed,
+            },
             RunPhase::Finalizing => RunEvent::FinalizeCompleted,
             _ => break,
         };

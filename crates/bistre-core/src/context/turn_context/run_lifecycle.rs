@@ -180,6 +180,7 @@ pub(crate) fn finish_run(
         step_index: Some(step_index),
         partial_text_buffer: Some(String::new()),
         cost_micros: Some(total_cost),
+        retry_after_ms: Some(None),
         error_key: Some(error_key),
         ..AgentRunUpdate::default()
     };

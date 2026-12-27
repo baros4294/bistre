@@ -16,7 +16,9 @@ pub(crate) use crate::agent_approvals::{
 };
 use crate::context_breakdown::schema_name;
 use crate::mcp::{McpDiscoveredTool, McpServerConfig};
+#[cfg(test)]
 pub(crate) use crate::tool_batch::execute_tool_batch;
+pub(crate) use crate::tool_batch::execute_tool_batch_from_parent;
 pub(crate) use dispatch::{dispatch_single_tool, dispatch_with_progress};
 
 /// Spill threshold for persisted tool outputs (`32 KiB`).

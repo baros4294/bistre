@@ -171,7 +171,7 @@ impl ThreadRunRegistry {
     }
 
     /// Clones the completion watch receiver for `thread_id`, if a slot is registered.
-    #[cfg(any(feature = "desktop-host", test))]
+    #[cfg(test)]
     pub(crate) fn done_receiver(&self, thread_id: &str) -> Option<watch::Receiver<bool>> {
         lock_or_recover(&self.slots, "run_registry")
             .get(thread_id)

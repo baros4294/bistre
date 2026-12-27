@@ -101,6 +101,13 @@ pub struct RunMachineConfig {
     pub max_consecutive_tool_failures: u32,
 }
 
+/// Hydrated pending tool batch reconstructed from durable intents and assistant wire metadata.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HydratedToolBatch {
+    pub assistant_node_id: String,
+    pub calls: Vec<StoredToolCall>,
+}
+
 /// Pure, serializable state snapshot of one primary or subagent run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunMachineState {
@@ -118,6 +125,8 @@ pub struct RunMachineState {
     pub failed_key: Option<String>,
     pub incomplete_reason: Option<IncompleteReason>,
     pub pending_continuation: Option<ContinuationPlan>,
+    pub pending_tool_batch: Option<HydratedToolBatch>,
+    pub pending_backoff_until_ms: Option<i64>,
     pub tool_batch_history: VecDeque<String>,
 }
 
@@ -140,8 +149,26 @@ impl RunMachineState {
             failed_key: None,
             incomplete_reason: None,
             pending_continuation: None,
+            pending_tool_batch: None,
+            pending_backoff_until_ms: None,
             tool_batch_history: VecDeque::new(),
         }
+    }
+
+    /// Hydrates the state machine directly into [`RunPhase::ExecutingTools`] for pending tool replay.
+    pub fn hydrate_tool_batch(&mut self, batch: HydratedToolBatch) {
+        self.phase = RunPhase::ExecutingTools;
+        self.status = RunStatus::Running;
+        self.pending_tool_batch = Some(batch);
+        self.pending_backoff_until_ms = None;
+    }
+
+    /// Hydrates the state machine directly into [`RunPhase::BackoffWait`] for a durable retry deadline.
+    pub fn hydrate_backoff_wait(&mut self, retry_after_ms: i64) {
+        self.phase = RunPhase::BackoffWait;
+        self.status = RunStatus::BackoffWait;
+        self.pending_tool_batch = None;
+        self.pending_backoff_until_ms = Some(retry_after_ms);
     }
 
     /// Returns `true` when the machine will reject `calls` or `paused_turn` due to `max_steps`
@@ -218,6 +245,10 @@ pub struct ToolBatchResult {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RunEvent {
     StartStep,
+    ResumeToolBatch,
+    ResumeBackoff {
+        wait_ms: u64,
+    },
     StreamCompleted(StreamHopResult),
     StreamFailed {
         error_key: DiagnosticKey,
