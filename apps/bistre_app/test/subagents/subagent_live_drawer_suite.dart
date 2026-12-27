@@ -922,7 +922,8 @@ void registerSubagentLiveDrawerTests() {
         findsNothing,
       );
 
-      await t.pumpAndSettle();
+      await t.pump(const Duration(milliseconds: 600));
+      await t.pump();
       expect(slide.position.value.dx, 0.0);
       expect(fade.opacity.value, 1.0);
     },
@@ -990,7 +991,8 @@ void registerSubagentLiveDrawerTests() {
       );
       expectRailOmitsPaint();
 
-      await t.pumpAndSettle();
+      await t.pump(const Duration(milliseconds: 350));
+      await t.pump();
       expectRailOmitsPaint();
 
       await ctrl.applySettingMutation(
@@ -1000,7 +1002,8 @@ void registerSubagentLiveDrawerTests() {
         ),
         quiet: true,
       );
-      await t.pumpAndSettle();
+      await t.pump(const Duration(milliseconds: 350));
+      await t.pump();
       expectRailOmitsPaint();
     },
   );
@@ -1046,7 +1049,8 @@ void registerSubagentLiveDrawerTests() {
         await pumpFrames(t, 6);
 
         ctrl.openSubagentDrawer(run);
-        await t.pumpAndSettle();
+        await t.pump(const Duration(milliseconds: 350));
+        await t.pump();
 
         final feedRect = t.getRect(find.byType(FolioMessageFeed));
         final railRect = t.getRect(find.byType(MessageNavRail));

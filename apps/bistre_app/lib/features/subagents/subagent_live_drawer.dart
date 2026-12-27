@@ -12,6 +12,7 @@ import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import '../chat/timeline/live_hairline_rule.dart';
 import '../shell/controller/folio_controller.dart';
 import 'subagent_live_drawer_parts.dart';
 import 'subagent_models.dart';
@@ -52,12 +53,16 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
   AsyncPanelState<List<EngineSubagentTranscriptIndexRow>> _indexState =
       const AsyncPanelState.loading();
   final _loadedSlices = <int, List<EngineSubagentTranscriptEntry>>{};
-  final _expandedSteps = <int>{}, _loadingSteps = <int>{};
+  final _expandedSteps = <int>{},
+      _loadingSteps = <int>{},
+      _seenSteps = <int>{},
+      _newlyArrivedSteps = <int>{};
   final Map<int, L10nKey> _stepErrors = {};
   L10nKey? _indexErrorKey;
   bool _sendingControl = false,
       _indexInFlight = false,
-      _indexReloadPending = false;
+      _indexReloadPending = false,
+      _initialIndexLoaded = false;
   int _indexRequestSeq = 0;
   Timer? _reloadThrottleTimer;
   Object? _lastRunSnapshot;
@@ -97,6 +102,9 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
     _loadedSlices.clear();
     _expandedSteps.clear();
     _loadingSteps.clear();
+    _seenSteps.clear();
+    _newlyArrivedSteps.clear();
+    _initialIndexLoaded = false;
     _stepErrors.clear();
     _indexErrorKey = _statusNoteKey = _controlErrorKey = null;
     _indexState = const AsyncPanelState.loading();
@@ -162,6 +170,14 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
       if (!mounted || seq != _indexRequestSeq) return;
       setState(() {
         _indexErrorKey = null;
+        if (!_initialIndexLoaded) {
+          _seenSteps.addAll(slice.indexRows.map((r) => r.step));
+          _initialIndexLoaded = true;
+        } else {
+          for (final r in slice.indexRows) {
+            if (_seenSteps.add(r.step)) _newlyArrivedSteps.add(r.step);
+          }
+        }
         _indexState = slice.indexRows.isEmpty
             ? const AsyncPanelState.empty()
             : AsyncPanelState.ready(slice.indexRows);
@@ -266,6 +282,7 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
   }
 
   Widget _buildDrawerPanel(
+    BuildContext context,
     BistreThemeData theme,
     BistreLocalizationController l10n,
     EngineAgentRun run,
@@ -275,6 +292,8 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
     buildSubagentDrawerHeader(
       theme,
       l10n,
+      context: context,
+      now: widget.controller.now(),
       run: run,
       sendingControl: _sendingControl,
       reduceMotionOverride: widget.controller.reduceMotionOverride,
@@ -285,16 +304,11 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
           ? () => widget.onOpenConflict!(run)
           : null,
     ),
-    if (run.isActive)
-      Container(
-        height: 2.0,
-        width: double.infinity,
-        color: theme.accentBrass.withValues(
-          alpha: theme.reducedEffects ? 0.90 : 0.60,
-        ),
-      )
-    else
-      const FolioDivider(),
+    LiveHairlineActivityRule(
+      active: run.isActive,
+      color: subagentStatusColor(theme, run.status),
+      reduceMotionOverride: widget.controller.reduceMotionOverride,
+    ),
     _buildTranscriptBody(theme, l10n, run).exp,
     if (_statusNoteKey case final k?)
       BistreSpacing.xy(
@@ -327,7 +341,7 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
     final controlError = _controlErrorKey == null
         ? ''
         : l10n.t(_controlErrorKey!);
-    final panel = _buildDrawerPanel(theme, l10n, run, controlError);
+    final panel = _buildDrawerPanel(context, theme, l10n, run, controlError);
     if (widget.docked) {
       final dockedWidth = (MediaQuery.sizeOf(context).width - 32.0).clamp(
         280.0,
@@ -433,15 +447,20 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
             if (i < streamItems.length) return streamItems[i];
             final rowIndex = i - streamItems.length;
             final row = rows[rowIndex], err = _stepErrors[row.step];
-            final stepWidget = SubagentStepRow(
-              row: row,
-              open: _expandedSteps.contains(row.step),
-              loading: _loadingSteps.contains(row.step),
+            final stepWidget = SubagentStepReveal(
+              key: ValueKey<int>(row.step),
+              animateOnMount: _newlyArrivedSteps.contains(row.step),
               reduceMotionOverride: widget.controller.reduceMotionOverride,
-              errorMessage: err == null ? null : l.t(err),
-              entries: _loadedSlices[row.step],
-              onToggle: () => unawaited(_toggleStep(row.step)),
-              onRetry: () => unawaited(_loadStepSlice(row.step)),
+              child: SubagentStepRow(
+                row: row,
+                open: _expandedSteps.contains(row.step),
+                loading: _loadingSteps.contains(row.step),
+                reduceMotionOverride: widget.controller.reduceMotionOverride,
+                errorMessage: err == null ? null : l.t(err),
+                entries: _loadedSlices[row.step],
+                onToggle: () => unawaited(_toggleStep(row.step)),
+                onRetry: () => unawaited(_loadStepSlice(row.step)),
+              ),
             );
             return rowIndex == 0
                 ? stepWidget
