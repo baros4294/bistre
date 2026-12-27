@@ -13,13 +13,16 @@ pub(crate) mod paid_tools;
 mod read_edit;
 #[cfg(feature = "desktop-host")]
 pub(crate) mod rewind;
+#[cfg(feature = "desktop-host")]
 pub mod rules;
 mod schemas;
 #[cfg(feature = "desktop-host")]
 mod search;
 pub mod secret_paths;
+#[cfg(feature = "desktop-host")]
 pub(crate) mod shell_progress;
 pub mod skills;
+#[cfg(feature = "desktop-host")]
 pub(crate) mod speculative_edit;
 pub(crate) mod todo_tools;
 pub(crate) mod tool_call_ids;

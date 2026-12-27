@@ -21,7 +21,7 @@ String formatBranchMeta(
   final timeLabel = summary.createdAtMs > 0
       ? l10n.formatClockTime(
           DateTime.fromMillisecondsSinceEpoch(summary.createdAtMs),
-          use24Hour: MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? false,
+          use24Hour: MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? true,
         )
       : '';
   return l10n.joinMeta(<String>[

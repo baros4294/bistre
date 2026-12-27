@@ -1,21 +1,28 @@
 //! Host `PATH` executable resolution outside untrusted workspaces, direct-argv launcher, and
 //! Tier-3 shell-interpreter approval policy (`3D-P0-2`/`D1-02`, `D1-05`).
 
+#[cfg(feature = "desktop-host")]
 use std::path::{Path, PathBuf};
 
 #[cfg(feature = "desktop-host")]
 use tokio::process::Command;
 
+#[cfg(feature = "desktop-host")]
 use crate::agent::shell_exec::{
-    DirectShellInvocation, ToolPermission, is_script_shim_path, parse_direct_invocation_syntax,
+    DirectShellInvocation, is_script_shim_path, parse_direct_invocation_syntax,
     validate_bare_exe_name,
 };
-use crate::platform::path_policy::canonicalize_or_normalize as normalize_dir;
-use crate::process_util::is_windows_app_exec_alias;
+use crate::agent_tools::ToolPermission;
 #[cfg(feature = "desktop-host")]
-use crate::process_util::{ShellKind, no_window_command, preferred_shell, shell_command};
+use crate::platform::path_policy::canonicalize_or_normalize as normalize_dir;
+#[cfg(feature = "desktop-host")]
+use crate::process_util::{
+    ShellKind, is_windows_app_exec_alias, no_window_command, preferred_shell, shell_command,
+};
+#[cfg(feature = "desktop-host")]
 use crate::tool_spill::err_not_found;
 
+#[cfg(feature = "desktop-host")]
 fn path_is_inside_any(candidate: &Path, excluded_norm: &[PathBuf], windows: bool) -> bool {
     let norm = normalize_dir(candidate);
     excluded_norm.iter().any(|root| {
@@ -32,17 +39,18 @@ fn path_is_inside_any(candidate: &Path, excluded_norm: &[PathBuf], windows: bool
     })
 }
 
-#[cfg(unix)]
+#[cfg(all(feature = "desktop-host", unix))]
 fn is_unix_executable(meta: &std::fs::Metadata) -> bool {
     use std::os::unix::fs::PermissionsExt as _;
     meta.permissions().mode() & 0o111 != 0
 }
 
-#[cfg(not(unix))]
+#[cfg(all(feature = "desktop-host", not(unix)))]
 const fn is_unix_executable(_meta: &std::fs::Metadata) -> bool {
     true
 }
 
+#[cfg(feature = "desktop-host")]
 fn is_runnable_regular_file(path: &Path, windows: bool) -> bool {
     let Ok(meta) = std::fs::metadata(path) else {
         return false;
@@ -53,6 +61,7 @@ fn is_runnable_regular_file(path: &Path, windows: bool) -> bool {
 /// Resolves a bare executable name across `path_dirs` while strictly excluding `excluded_roots`
 /// (workspace root + CWD), relative `PATH` entries, and Windows script shims (`.cmd`, `.bat`,
 /// `.ps1`, etc.) (`3D-P0-2`).
+#[cfg(feature = "desktop-host")]
 #[must_use]
 pub fn resolve_exe_in_path_dirs(
     exe_raw: &str,
@@ -105,6 +114,7 @@ pub fn resolve_exe_in_path_dirs(
 
 /// Resolves `exe_raw` from the process `PATH`, excluding `workspace_root` and current working
 /// directory (`3D-P0-2`).
+#[cfg(feature = "desktop-host")]
 #[must_use]
 pub fn resolve_exe_outside_workspace(
     exe_raw: &str,
@@ -132,6 +142,7 @@ pub fn resolve_exe_outside_workspace(
 }
 
 /// Resolves a direct-argv invocation verified safe against `workspace_root` and host `PATH`.
+#[cfg(feature = "desktop-host")]
 #[must_use]
 pub fn resolve_direct_shell_invocation(
     raw_cmd: &str,
@@ -148,6 +159,7 @@ pub fn resolve_direct_shell_invocation(
 
 /// Returns `true` when executing `raw_cmd` requires a shell interpreter (`sh -c`/`cmd /C`/PowerShell)
 /// rather than a verified direct-argv native binary (`D1-05`).
+#[cfg(feature = "desktop-host")]
 #[must_use]
 pub fn requires_shell_interpreter(raw_cmd: &str, workspace_root: Option<&Path>) -> bool {
     resolve_direct_shell_invocation(raw_cmd, workspace_root).is_none()
@@ -186,7 +198,7 @@ pub fn build_shell_or_direct_command(
     reason = "Explicit orthogonal policy inputs keep approval evaluation pure and testable."
 )]
 #[must_use]
-pub fn should_auto_approve_tool(
+pub(crate) fn should_auto_approve_tool(
     tool_name: &str,
     risk: bistre_protocol::ToolRiskTier,
     trust_preset: bistre_protocol::TrustPreset,
@@ -275,6 +287,7 @@ pub(super) async fn dispatch_android_shell(
         .await
 }
 
+#[cfg(feature = "desktop-host")]
 #[expect(
     clippy::too_many_arguments,
     reason = "Explicit run context for shell dispatch with progress and backgrounding."
@@ -367,4 +380,31 @@ pub(super) async fn dispatch_shell_tool(
         crate::shell_progress::forward_shell_progress(rx, target),
     );
     out
+}
+
+#[cfg(not(feature = "desktop-host"))]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit run context matching desktop dispatch_shell_tool signature."
+)]
+pub(super) async fn dispatch_shell_tool(
+    storage: &std::sync::Arc<bistre_storage::StorageHandle>,
+    services: &crate::engine_runs::StreamServices,
+    catalog: &super::agent_tools::ActiveToolCatalog,
+    helper: &crate::agent::spawn_subagent::HelperContext<'_, '_>,
+    events_tx: &tokio::sync::broadcast::Sender<bistre_protocol::EngineEvent>,
+    thread_id: &str,
+    run_id: &str,
+    _node_id: Option<&str>,
+    _call: &crate::replay_policy::StoredToolCall,
+    _risk: bistre_protocol::ToolRiskTier,
+    args: &serde_json::Value,
+) -> bistre_protocol::BistreResult<crate::ToolExecutionOutput> {
+    if cfg!(target_os = "android") {
+        return dispatch_android_shell(
+            storage, services, catalog, helper, events_tx, thread_id, run_id, args,
+        )
+        .await;
+    }
+    Err(crate::tool_spill::err_invalid("desktop_host_required"))
 }

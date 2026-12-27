@@ -32,8 +32,7 @@ class ActivityRowTap extends StatelessWidget {
   Widget build(BuildContext context) {
     if (onPressed == null) return child;
     final theme = BistreTheme.of(context);
-    return TapTargetExpander(
-      minSize: minTapTarget,
+    return AdaptiveTapTarget(
       child: BistreInteractive(
         semanticsLabel: semanticsLabel,
         expanded: expanded,

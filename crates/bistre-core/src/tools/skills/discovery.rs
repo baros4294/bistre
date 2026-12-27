@@ -1,6 +1,7 @@
 //! Workspace, user-global, and thread-scoped skill and instruction discovery.
 
 use std::cmp::Ordering;
+#[cfg(feature = "desktop-host")]
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -13,9 +14,9 @@ use cap_std::fs::Dir;
 
 use super::SkillIndexEntry;
 use super::frontmatter::parse_skill_frontmatter;
-use super::fs::{
-    has_reparse_component, load_skill_body, read_confined_utf8_capped, relative_skill_path,
-};
+#[cfg(feature = "desktop-host")]
+use super::fs::has_reparse_component;
+use super::fs::{load_skill_body, read_confined_utf8_capped, relative_skill_path};
 use crate::tools::secret_paths::is_forbidden_secret_path;
 
 /// Maximum frontmatter discovery read per `SKILL.md` (`64 KiB`, `D1-01`).
@@ -24,6 +25,7 @@ const MAX_SKILL_DISCOVERY_BYTES: u64 = 64 * 1024;
 const MAX_INDEXED_SKILLS: usize = 64;
 
 /// Workspace skill folders scanned in deterministic precedence order.
+#[cfg(feature = "desktop-host")]
 const WORKSPACE_SKILL_DIRS: &[&str] = &[
     ".agents/skills",
     "skills",
@@ -32,12 +34,14 @@ const WORKSPACE_SKILL_DIRS: &[&str] = &[
 ];
 
 /// Opt-in user-global skill folders under `$HOME`, scanned in deterministic order.
+#[cfg(feature = "desktop-host")]
 const USER_GLOBAL_SKILL_DIRS: &[&str] = &[
     ".agents/skills",
     ".claude/skills",
     concat!(".open", "code/skills"),
 ];
 
+#[cfg(feature = "desktop-host")]
 fn discover_skills_under(root: &Path, subdirs: &[&str]) -> Vec<SkillIndexEntry> {
     let Ok(canon) = std::fs::canonicalize(root).map(normalize_windows_verbatim) else {
         return Vec::new();
@@ -61,12 +65,14 @@ fn discover_skills_under(root: &Path, subdirs: &[&str]) -> Vec<SkillIndexEntry> 
 
 /// Scans all supported workspace skill folders inside `workspace_root`, returning
 /// deterministically deduplicated frontmatter entries without following symlinks or loading bodies.
+#[cfg(feature = "desktop-host")]
 pub fn discover_workspace_skills(workspace_root: &Path) -> Vec<SkillIndexEntry> {
     discover_skills_under(workspace_root, WORKSPACE_SKILL_DIRS)
 }
 
 /// Scans opt-in user-global skill directories under `home_dir` with deterministic deduplication
 /// and handle confinement.
+#[cfg(feature = "desktop-host")]
 #[must_use]
 pub fn discover_user_global_skills(home_dir: &Path) -> Vec<SkillIndexEntry> {
     discover_skills_under(home_dir, USER_GLOBAL_SKILL_DIRS)
@@ -74,6 +80,7 @@ pub fn discover_user_global_skills(home_dir: &Path) -> Vec<SkillIndexEntry> {
 
 /// Returns existing, non-reparse user-global skill root directories when external user dirs are
 /// explicitly enabled.
+#[cfg(feature = "desktop-host")]
 fn user_global_skill_roots(
     storage: &bistre_storage::StorageHandle,
     home_dir: Option<&Path>,
@@ -100,6 +107,7 @@ fn user_global_skill_roots(
 }
 
 /// Whether opt-in user-global skill directories contain at least one indexed skill.
+#[cfg(feature = "desktop-host")]
 pub(crate) fn user_global_has_any_skills(storage: &bistre_storage::StorageHandle) -> bool {
     if !crate::tools::rules::external_user_dirs_enabled(storage) {
         return false;
@@ -176,10 +184,12 @@ fn cmp_skill_by_name(a: &SkillIndexEntry, b: &SkillIndexEntry) -> Ordering {
 /// Discovers static workspace-level instruction files (`AGENTS.md`, `CLAUDE.md`,
 /// `AGENTS.override.md`, `CLAUDE.local.md`, and unconditional `.claude/rules/*.md`) in
 /// deterministic order, refusing symlinks/junctions/hardlinks and capping reads at 64 KiB.
+#[cfg(feature = "desktop-host")]
 pub fn discover_workspace_instructions(workspace_root: &Path) -> Vec<(PathBuf, String)> {
     crate::tools::rules::discover_workspace_static_instructions(workspace_root)
 }
 
+#[cfg(feature = "desktop-host")]
 fn discover_all_skills_entries_with_home(
     storage: &bistre_storage::StorageHandle,
     workspace_roots: &[PathBuf],
@@ -207,6 +217,7 @@ fn discover_all_skills_entries_with_home(
     all
 }
 
+#[cfg(feature = "desktop-host")]
 pub(super) fn discover_all_skills_entries(
     storage: &bistre_storage::StorageHandle,
     workspace_roots: &[PathBuf],
@@ -215,6 +226,7 @@ pub(super) fn discover_all_skills_entries(
     discover_all_skills_entries_with_home(storage, workspace_roots, None, home.as_deref())
 }
 
+#[cfg(feature = "desktop-host")]
 fn allowed_skill_roots_for_thread(
     storage: &bistre_storage::StorageHandle,
     data_dir: &Path,
@@ -227,6 +239,7 @@ fn allowed_skill_roots_for_thread(
     roots
 }
 
+#[cfg(feature = "desktop-host")]
 pub(super) fn discover_skills_for_thread_with_home(
     storage: &bistre_storage::StorageHandle,
     data_dir: &Path,
@@ -239,6 +252,7 @@ pub(super) fn discover_skills_for_thread_with_home(
 
 /// Discovers skills for `thread_id` across mounted workspace roots, opt-in user-global roots,
 /// and installed app skills (`data_dir/skills`) in deterministic precedence order.
+#[cfg(feature = "desktop-host")]
 pub(crate) fn discover_skills_for_thread(
     storage: &bistre_storage::StorageHandle,
     data_dir: &Path,
@@ -248,6 +262,17 @@ pub(crate) fn discover_skills_for_thread(
     discover_skills_for_thread_with_home(storage, data_dir, thread_id, home.as_deref())
 }
 
+/// Discovers installed app skills (`data_dir/skills`) on non-desktop builds.
+#[cfg(not(feature = "desktop-host"))]
+pub(crate) fn discover_skills_for_thread(
+    _storage: &bistre_storage::StorageHandle,
+    data_dir: &Path,
+    _thread_id: Option<&str>,
+) -> Vec<SkillIndexEntry> {
+    discover_skills_in(&data_dir.join("skills"))
+}
+
+#[cfg(feature = "desktop-host")]
 pub(super) fn load_skill_body_for_thread_with_home(
     storage: &bistre_storage::StorageHandle,
     data_dir: &Path,
@@ -283,6 +308,7 @@ pub(super) fn load_skill_body_for_thread_with_home(
 
 /// Loads a `SKILL.md` body confined to the thread's allowed roots (mounted workspace roots,
 /// enabled user-global roots, or `data_dir/skills`).
+#[cfg(feature = "desktop-host")]
 pub(crate) fn load_skill_body_for_thread(
     storage: &bistre_storage::StorageHandle,
     data_dir: &Path,
@@ -291,4 +317,26 @@ pub(crate) fn load_skill_body_for_thread(
 ) -> BistreResult<String> {
     let home = crate::tools::rules::resolve_user_home_dir();
     load_skill_body_for_thread_with_home(storage, data_dir, thread_id, skill_path, home.as_deref())
+}
+
+/// Loads a `SKILL.md` body confined to `data_dir/skills` on non-desktop builds.
+#[cfg(not(feature = "desktop-host"))]
+pub(crate) fn load_skill_body_for_thread(
+    _storage: &bistre_storage::StorageHandle,
+    data_dir: &Path,
+    _thread_id: Option<&str>,
+    skill_path: &Path,
+) -> BistreResult<String> {
+    let root = data_dir.join("skills");
+    let Ok(canon_root) = std::fs::canonicalize(&root).map(normalize_windows_verbatim) else {
+        return Err(crate::tool_spill::err_path_denied(
+            "skill_outside_allowed_roots",
+        ));
+    };
+    if relative_skill_path(&root, &canon_root, skill_path).is_none() {
+        return Err(crate::tool_spill::err_path_denied(
+            "skill_outside_allowed_roots",
+        ));
+    }
+    load_skill_body(&root, skill_path)
 }

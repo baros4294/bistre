@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/bistre_haptics.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
@@ -345,12 +346,12 @@ Widget toolShellCommandBox(
   frameless: frameless,
   color: theme.inkPrimary,
   padding: BistreSpacing.steb(10, 6, 4, 6),
-  trailing: BistreIconButton(
-    icon: BistreUiIcon.copy,
+  trailing: BistreCopyIconButton(
     size: 12,
     dimension: 26,
     semanticsLabel: l10n.t(L10nKey.chatCodeCopy),
-    onPressed: () {
+    copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+    onCopy: () {
       BistreHaptics.confirm();
       unawaited(Clipboard.setData(ClipboardData(text: command)));
     },

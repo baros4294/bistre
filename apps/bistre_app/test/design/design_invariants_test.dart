@@ -518,7 +518,7 @@ void main() {
 
     test('curated presets resolve harmonized code surfaces and palettes', () {
       const cases = <(String, bool, String, int)>[
-        ('day', false, '', 0xFFEAE5DC),
+        ('day', false, '', 0xFFEAE7E2),
         ('deep_sepia', false, '', 0xFFE6D7BC),
         ('night', true, '', 0xFF161514),
         ('pure_black', true, '', 0xFF0E0E0D),

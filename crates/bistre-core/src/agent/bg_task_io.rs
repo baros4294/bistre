@@ -268,26 +268,3 @@ pub(crate) fn format_sync_shell_output(
         started,
     )
 }
-
-/// Drains `set` up to `timeout`, aborting and briefly awaiting stragglers on expiry.
-pub(crate) async fn drain_join_set(
-    set: &mut crate::task_spawn::ErasedJoinSet<()>,
-    timeout: Duration,
-    label: &'static str,
-) -> bool {
-    let drain = async { while set.join_next().await.is_some() {} };
-    if tokio::time::timeout(timeout, drain).await.is_ok() {
-        return true;
-    }
-    tracing::warn!(
-        remaining = set.len(),
-        "{label} did not stop in time; aborting"
-    );
-    if tokio::time::timeout(Duration::from_millis(100), set.shutdown())
-        .await
-        .is_err()
-    {
-        tracing::debug!("aborted {label} did not yield promptly");
-    }
-    false
-}

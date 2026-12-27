@@ -3336,8 +3336,8 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         self.assertIn(".github/scripts", prune_section)
         self.assertIn(".github/workflows", prune_section)
         self.assertNotIn("flutter-desktop-v5-windows-2025", release_text)
-        self.assertIn("rust-desktop-release-v2-windows-2025", release_text)
-        self.assertIn("release-linux-glibc231-v2", release_text)
+        self.assertIn("rust-desktop-release-v3-windows-2025", release_text)
+        self.assertIn("release-linux-glibc231-v3", release_text)
         for text in (ci_text, release_text, pruner_text):
             self.assertNotIn("\u2014", text)
 
@@ -3456,7 +3456,7 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         self.assertIn('heavy_feature_args=(--features "bistre-core?/heavy-tests,bistre-storage?/heavy-tests")', rust_test_job)
 
         desktop_job = ci_text.split("  flutter-desktop:\n", 1)[1].split("  android-apk-verify:\n", 1)[0]
-        self.assertIn("cache-shared-key: rust-desktop-release-v2-${{ matrix.os }}", desktop_job)
+        self.assertIn("cache-shared-key: rust-desktop-release-v3-${{ matrix.os }}", desktop_job)
         self.assertIn("bistre-tool-win-bin-v1-", desktop_job)
 
         apk_job = ci_text.split("  android-apk-verify:\n", 1)[1].split("  android-emulator-perf:\n", 1)[0]
@@ -3867,6 +3867,7 @@ class JustfileAndDartTestConfigTests(unittest.TestCase):
             for flag in (
                 "-Z build-std-features=optimize_for_size",
                 "-Z location-detail=none",
+                "-Z fmt-debug=none",
                 "-Oz -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables",
                 "-C link-arg=-Wl,--gc-sections",
                 "-C link-arg=-Wl,--as-needed",

@@ -139,8 +139,8 @@ class _ScrollToLatestSlotState extends State<ScrollToLatestSlot>
   }
 }
 
-/// Sculpted editorial floating pill that returns the reading stream to the latest
-/// message, pairing warm `bgElevated` + `folioFloatingShadows(theme)` with a subtle
+/// Calm hairline-framed editorial control that returns the reading stream to the latest
+/// message, pairing warm `bgElevated` + crisp `1 px` hairline framing with a subtle
 /// `accentWax` live streaming pulse dot while the assistant is actively generating.
 class ScrollToLatestPill extends StatefulWidget {
   const ScrollToLatestPill({
@@ -175,8 +175,7 @@ class _ScrollToLatestPillState extends State<ScrollToLatestPill> {
         ? theme.borderControl
         : theme.borderHairline;
 
-    return TapTargetExpander(
-      minSize: minTapTarget,
+    return AdaptiveTapTarget(
       child: HoverHint(
         message: label,
         child: BistreInteractive(
@@ -201,12 +200,7 @@ class _ScrollToLatestPillState extends State<ScrollToLatestPill> {
                       ? theme.accentBrass
                       : theme.borderControl)
                 : restingBorder;
-            final shadows = focused
-                ? dualFocusRingShadows(
-                    theme,
-                    baseShadows: folioFloatingShadows(theme),
-                  )
-                : folioFloatingShadows(theme);
+            final shadows = focused ? dualFocusRingShadows(theme) : null;
             return Listener(
               onPointerDown: (_) => _setPressed(true),
               onPointerUp: (_) => _setPressed(false),
@@ -215,10 +209,7 @@ class _ScrollToLatestPillState extends State<ScrollToLatestPill> {
                 decoration: BoxDecoration(
                   color: bg,
                   borderRadius: BistreRadius.chip,
-                  border: Border.all(
-                    color: borderColor,
-                    width: focused ? 1.6 : 1.0,
-                  ),
+                  border: Border.all(color: borderColor),
                   boxShadow: shadows,
                 ),
                 child: ConstrainedBox(

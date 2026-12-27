@@ -50,10 +50,13 @@ impl ParentBatchAdapter<'_, '_> {
         &mut self,
         call: &StoredToolCall,
         risk: ToolRiskTier,
-        status: &str,
-        output_json: &Value,
+        #[cfg(feature = "desktop-host")] status: &str,
+        #[cfg(not(feature = "desktop-host"))] _status: &str,
+        #[cfg(feature = "desktop-host")] output_json: &Value,
+        #[cfg(not(feature = "desktop-host"))] _output_json: &Value,
         message: &str,
     ) {
+        #[cfg(feature = "desktop-host")]
         if let Some(hit) = self.current_prefetched.take() {
             let step = settle_step_id(
                 hit.pre_dispatch.step_id,
@@ -69,9 +72,9 @@ impl ParentBatchAdapter<'_, '_> {
                 message,
                 hit.duration_ms,
             );
-        } else {
-            self.commit_failed(call, risk, None, ToolStepSettlement::Skip, message, 0);
+            return;
         }
+        self.commit_failed(call, risk, None, ToolStepSettlement::Skip, message, 0);
     }
 
     pub(super) fn emit_update(
@@ -108,6 +111,7 @@ impl ParentBatchAdapter<'_, '_> {
         self.outcome.cancelled |= call_cancelled || self.ctx.cancel_flag.is_stopped();
     }
 
+    #[cfg(feature = "desktop-host")]
     pub(super) fn commit_hook_blocked(
         &mut self,
         call: &StoredToolCall,
@@ -124,6 +128,7 @@ impl ParentBatchAdapter<'_, '_> {
             (message.to_owned(), message.to_owned()),
             hook_duration_ms,
         );
+        #[cfg(feature = "desktop-host")]
         let (intent_state, step, duration_ms) = if let Some(hit) = self.current_prefetched.take() {
             let status = if cancelled { "cancelled" } else { "failed" };
             let step = settle_step_id(
@@ -148,6 +153,20 @@ impl ParentBatchAdapter<'_, '_> {
                 hook_duration_ms,
             )
         };
+        #[cfg(not(feature = "desktop-host"))]
+        let (intent_state, step, duration_ms) = (
+            None,
+            ToolStepSettlement::InsertFailed {
+                step_index: *self.run_step_seq,
+                tool_name: call.name.clone(),
+                risk_tier: risk,
+                idempotency_key: format!("{}:tool:{}", self.ctx.run_id, call.call_id),
+                input_json: call.arguments_json.clone(),
+                output_json: json!({ "blocked": message }).to_string(),
+                duration_ms: hook_duration_ms,
+            },
+            hook_duration_ms,
+        );
         self.commit_failed(call, risk, intent_state, step, message, duration_ms);
     }
 

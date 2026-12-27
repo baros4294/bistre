@@ -426,6 +426,7 @@ impl DurableRun<'_> {
         let (mut catalog, branch_tokens, schema_tokens, notices) =
             self.frozen_prefix.build_step_tool_catalog(
                 self.storage,
+                #[cfg(feature = "desktop-host")]
                 &self.services.bg_tasks,
                 self.thread_id,
                 self.model,

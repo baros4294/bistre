@@ -90,6 +90,7 @@ impl BatchAdapter for SubagentBatchAdapter<'_> {
                 self.cancelled |= cancelled;
                 self.push_outcome(call, format!("[{} denied]: {message}", call.name), true);
             }
+            #[cfg(feature = "desktop-host")]
             CallOutcome::HookBlocked {
                 message, cancelled, ..
             } => {
