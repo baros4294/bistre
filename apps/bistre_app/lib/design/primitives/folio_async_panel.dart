@@ -30,6 +30,8 @@ class FolioAsyncPanel<T> extends StatelessWidget {
     this.errorAnnouncement,
     this.reduceMotionOverride = false,
     this.wrapErrorInSurface = false,
+    this.skeletonVariant = FolioSkeletonVariant.editorial,
+    this.skeletonLines = 3,
   });
 
   final AsyncPanelState<T> state;
@@ -40,6 +42,8 @@ class FolioAsyncPanel<T> extends StatelessWidget {
   final String? errorMessage, loadingAnnouncement;
   final String? emptyAnnouncement, errorAnnouncement;
   final bool reduceMotionOverride, wrapErrorInSurface;
+  final FolioSkeletonVariant skeletonVariant;
+  final int skeletonLines;
 
   Widget _buildError(
     BuildContext context,
@@ -111,7 +115,11 @@ class FolioAsyncPanel<T> extends StatelessWidget {
                   reduceMotionOverride: reduceMotionOverride,
                   semanticsLabel: loadingText,
                 ),
-                FolioLoadingShimmer(reduceMotionOverride: reduceMotionOverride),
+                FolioLoadingShimmer(
+                  lines: skeletonLines,
+                  variant: skeletonVariant,
+                  reduceMotionOverride: reduceMotionOverride,
+                ),
               ], spacing: BistreSpacing.s12),
             ),
       ),

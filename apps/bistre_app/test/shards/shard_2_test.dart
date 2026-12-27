@@ -12,6 +12,7 @@ import '../design/design_invariants_test.dart' as s02;
 import '../design/live_status_announcer_suite.dart' as s14;
 import '../design/primitive_semantics_test.dart' as s10;
 import '../design/sibling_action_row_semantics_test.dart' as s11;
+import '../design/wave26_empty_loading_craft_test.dart' as s27;
 import '../markdown/markdown_edge_cases_test.dart' as s01;
 import '../markdown/markdown_preprocessing_semantics_test.dart' as s16;
 import '../markdown/wave24_editorial_markdown_test.dart' as s25;
@@ -54,6 +55,7 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
   ShardSuite('shell/wave21_onboarding_redesign_test.dart', s24.main),
   ShardSuite('markdown/wave24_editorial_markdown_test.dart', s25.main),
   ShardSuite('design/demo_pointer_overlay_test.dart', s26.main),
+  ShardSuite('design/wave26_empty_loading_craft_test.dart', s27.main),
 ];
 
 void main() => runShard(shard2Suites);
