@@ -342,7 +342,7 @@ class _FolioProgressBarState extends State<FolioProgressBar>
         ? null
         : '${(widget.progress!.clamp(0.0, 1.0) * 100).round()}%';
     final trackColor = theme.reducedEffects
-        ? theme.borderControl
+        ? theme.borderControl.withValues(alpha: theme.isDark ? 0.36 : 0.28)
         : theme.borderHairline;
     final bar = RepaintBoundary(
       child: CustomPaint(
@@ -361,25 +361,16 @@ class _FolioProgressBarState extends State<FolioProgressBar>
       value: pct,
       child: SizedBox(
         height: widget.height,
-        child: widget.borderless && !theme.reducedEffects
-            ? DecoratedBox(
-                decoration: BoxDecoration(
-                  color: theme.borderHairline,
-                  borderRadius: BorderRadius.circular(widget.height * 0.5),
-                ),
-                child: bar,
-              )
-            : DecoratedBox(
-                decoration: BoxDecoration(
-                  color: trackColor,
-                  border: Border.all(
-                    color: theme.borderControl,
-                    width: theme.reducedEffects ? 1.0 : 0.5,
-                  ),
-                  borderRadius: BorderRadius.circular(widget.height * 0.5),
-                ),
-                child: bar,
-              ),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: trackColor,
+            border: !widget.borderless && theme.reducedEffects
+                ? Border.all(color: theme.borderControl)
+                : null,
+            borderRadius: BorderRadius.circular(widget.height * 0.5),
+          ),
+          child: bar,
+        ),
       ),
     );
   }

@@ -274,26 +274,20 @@ Widget buildProviderEmptyState(
   required void Function(EngineProviderPreset? tpl) onOpenCreate,
 }) => SettingsEditorialPanel(
   tone: FolioTone.elevated,
-  padding: const EdgeInsetsDirectional.all(BistreSpacing.s24),
+  padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
   borderRadius: BistreRadius.r14,
-  child: bistreColumn([
-    SettingsPageHeader(
-      title: l10n.t(L10nKey.providerEmptyTitle),
-      role: InkTextRole.titleMedium,
+  child: FolioEmptyState(
+    icon: BistreUiIcon.server,
+    title: l10n.t(L10nKey.providerEmptyTitle),
+    cue: l10n.t(L10nKey.providerEmptyBody),
+    actionLabel: l10n.t(L10nKey.providerAddButton),
+    onAction: () => onOpenCreate(null),
+    emphasizeRail: true,
+    padding: const EdgeInsetsDirectional.symmetric(
+      horizontal: BistreSpacing.s8,
+      vertical: BistreSpacing.s8,
     ),
-    const SizedBox(height: 6),
-    InkText.compact(
-      l10n.t(L10nKey.providerEmptyBody),
-      color: theme.inkSecondary,
-    ),
-    const SizedBox(height: BistreSpacing.s16),
-    EngravedButton(
-      label: l10n.t(L10nKey.providerAddButton),
-      primary: true,
-      icon: BistreUiIcon.plus,
-      onPressed: () => onOpenCreate(null),
-    ),
-  ], start: true),
+  ),
 );
 
 /// The add-a-provider panel of the Providers page.

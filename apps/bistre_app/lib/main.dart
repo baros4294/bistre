@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
 import 'app/bistre_root_app_shell.dart';
 import 'bridge/api.dart' show BistreNativeBridge;
 import 'bridge/bistre_engine.dart';
+import 'design/primitives/folio_error_fallback.dart';
 import 'features/shell/controller/folio_controller.dart';
 import 'features/shell/screen/folio_shell_screen.dart';
 import 'l10n/bistre_localizations.dart';
@@ -118,6 +119,7 @@ Future<void> main(List<String> args) async {
     '[BISTRE_PERF] phase=dart_isolate_ready epoch_ms=${DateTime.now().millisecondsSinceEpoch}',
   );
   WidgetsFlutterBinding.ensureInitialized();
+  ErrorWidget.builder = FolioErrorFallback.fromFlutterError;
   // Bound decoded image memory (4 MiB on Android, 8 MiB on desktop; halved on < 4 GB).
   configureImageCacheCap(lowMemory: false);
 

@@ -45,6 +45,8 @@ class EngineEventController {
 
   Future<void> reconnectEventStream() async {
     if (_inactive) return;
+    _ses.markEventStreamReconnecting(attempt: _ses.reconnectAttempt + 1);
+    _folio.notify(StoreMask.sessionComposer);
     try {
       await _gw.reconnectEventStream();
     } catch (e) {
@@ -53,13 +55,13 @@ class EngineEventController {
         'diag.daemon.disconnected',
         detail: FolioControllerBase.extractDiagDetail(e),
       );
-      _folio.notify();
+      _folio.notify(StoreMask.sessionComposer);
       return;
     }
     if (_inactive) return;
     _ses.markEventStreamRestored();
     subscribeEvents();
-    _folio.notify();
+    _folio.notify(StoreMask.sessionComposer);
     await reconcileAfterReconnect();
   }
 
@@ -82,14 +84,17 @@ class EngineEventController {
     final attempt =
         SessionStore.kMaxEventResubscribes - _ses.eventResubscribesLeft;
     _ses.eventResubscribesLeft--;
-    _ses.eventReconnectTimer = Timer(
-      Duration(milliseconds: 250 << attempt),
-      () {
-        if (_inactive) return;
-        subscribeEvents();
-        unawaited(reconcileAfterReconnect());
-      },
+    final delay = Duration(milliseconds: 250 << attempt);
+    _ses.markEventStreamReconnecting(
+      retryAt: DateTime.now().add(delay),
+      attempt: attempt + 1,
     );
+    _folio.notify(StoreMask.sessionComposer);
+    _ses.eventReconnectTimer = Timer(delay, () {
+      if (_inactive) return;
+      subscribeEvents();
+      unawaited(reconcileAfterReconnect());
+    });
   }
 
   Future<void> reconcileAfterReconnect() async {

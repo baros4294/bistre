@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/disclosure_reveal.dart';
+import '../../../design/motion/folio_loading_shimmer.dart';
 import '../../../design/overlays/bistre_selection_controls.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
@@ -279,15 +280,20 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
                 SettingsEditorialPanel(
                   borderRadius: BistreRadius.r8,
                   padding: const EdgeInsetsDirectional.all(10),
-                  child: SingleChildScrollView(
-                    child: BistreSelectableRegion(
-                      child: InkText(
-                        _logText,
-                        role: InkTextRole.codeBlock,
-                        color: theme.inkSecondary,
-                      ),
-                    ),
-                  ).constrain(maxHeight: 240),
+                  child: _loading && _logText.isEmpty
+                      ? FolioLoadingShimmer(
+                          reduceMotionOverride:
+                              widget.controller.reduceMotionOverride,
+                        )
+                      : SingleChildScrollView(
+                          child: BistreSelectableRegion(
+                            child: InkText(
+                              _logText,
+                              role: InkTextRole.codeBlock,
+                              color: theme.inkSecondary,
+                            ),
+                          ),
+                        ).constrain(maxHeight: 240),
                 ),
                 bistreWrap([
                   EngravedButton(

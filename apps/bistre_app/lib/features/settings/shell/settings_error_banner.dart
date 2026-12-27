@@ -65,10 +65,12 @@ class SettingsErrorBanner extends StatelessWidget {
       reason: reason != null && reason.isNotEmpty
           ? l10n.formatDiagnosticReason(reason)
           : null,
+      occurredAt: diag.occurredAt,
       beginOffset: const Offset(0, -0.08),
       reduceMotionOverride: controller.reduceMotionOverride,
       copyKey: const Key('settings.error_banner.copy'),
       dismissKey: const Key('settings.error_banner.dismiss'),
+      useCopyIconButton: true,
       onCopyDetails: () => unawaited(_copyDetails(diag)),
       onDismiss: controller.clearSettingsDiagnostic,
     );

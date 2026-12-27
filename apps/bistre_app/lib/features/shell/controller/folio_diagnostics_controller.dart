@@ -175,6 +175,8 @@ mixin FolioDiagnosticsFacade on FolioControllerBase {
   DateTime? get backoffRetryAt => session.backoffRetryAt;
   String? get lastDiagnosticKey => session.lastDiagnosticKey;
   String? get lastDiagnosticReason => session.lastDiagnosticReason;
+  DateTime? get lastDiagnosticAt => session.lastDiagnosticAt;
+  ConnectivityPhase get connectivityPhase => session.connectivityPhase;
   ThreadDiagnosticState? get settingsDiagnostic => session.settingsDiagnostic;
   List<EngineAgentRun> get agentRuns => session.agentRuns;
   List<EngineSteeringMessage> get pendingSteering =>
