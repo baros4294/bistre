@@ -31,8 +31,11 @@ class VoiceController {
 
   ValueNotifier<int> get liveVoiceTranscriptNotifier =>
       _med.liveVoiceTranscriptNotifier;
+  ValueNotifier<double> get voiceAmplitudeNotifier =>
+      _med.voiceAmplitudeNotifier;
   String? get speakingNodeId => _med.speakingNodeId;
   bool get dictatingActive => _med.dictatingActive;
+  bool get dictatingTranscribing => _med.dictatingTranscribing;
   bool get dictationPaused => _ses.chatState.dictationPaused;
   bool get liveVoiceHandsFree => _ses.chatState.liveVoiceHandsFree;
   bool get liveVoiceActive => _med.liveVoiceSessionId != null;
@@ -64,6 +67,23 @@ class VoiceController {
     liveVoiceTranscriptNotifier.value++;
   }
 
+  void _pushVoiceAmplitude(double raw) {
+    if (_ses.disposed) return;
+    final clamped = raw.clamp(0.0, 1.0);
+    final prev = _med.voiceAmplitudeNotifier.value;
+    final smoothed = clamped > prev
+        ? prev + (clamped - prev) * 0.58
+        : prev * 0.72 + clamped * 0.28;
+    _med.voiceAmplitudeNotifier.value = smoothed < 0.01 ? 0.0 : smoothed;
+  }
+
+  void _resetVoiceAmplitude() {
+    if (_ses.disposed) return;
+    if (_med.voiceAmplitudeNotifier.value != 0.0) {
+      _med.voiceAmplitudeNotifier.value = 0.0;
+    }
+  }
+
   Future<String?> _captureAndTranscribeFallback(int seq) async {
     if (!BistreDesktopHost.canCaptureMic) return null;
     final done = Completer<bool>();
@@ -76,7 +96,9 @@ class VoiceController {
           _ses.chatState.dictationFallbackCompleter = null;
         }
       },
+      onAmplitude: _pushVoiceAmplitude,
     );
+    _resetVoiceAmplitude();
     if (rawPcm == null) {
       _folio.showToast(
         L10nKey.voiceDictateMicUnavailable,
@@ -89,6 +111,8 @@ class VoiceController {
       _folio.showToast(L10nKey.voiceDictateNoSpeech);
       return null;
     }
+    _med.dictatingTranscribing = true;
+    _notifyVoiceControls();
     try {
       final text = (await _gw.transcribeDictationAudio(
         CalmChime.allocateMonoPcm16Wav(rawPcm.length, sampleRateHz: 16000)
@@ -103,6 +127,9 @@ class VoiceController {
             L10nKey.voiceDictateMicUnavailable,
         tone: ToastTone.error,
       );
+    } finally {
+      _med.dictatingTranscribing = false;
+      _notifyVoiceControls();
     }
     return null;
   }
@@ -168,7 +195,10 @@ class VoiceController {
     _ses.chatState
       ..dictationFallbackCompleter = null
       ..dictationPaused = pause;
-    _med.dictatingActive = false;
+    _med
+      ..dictatingActive = false
+      ..dictatingTranscribing = false;
+    _resetVoiceAmplitude();
     _notifyVoiceControls();
     if (pending != null && !pending.isCompleted) {
       pending.complete(!pause);
@@ -301,6 +331,14 @@ class VoiceController {
       _med.liveVoiceSessionId = sid;
       BistreDesktopHost.attachMicPcmListener((pcm) {
         if (_med.liveVoiceSessionId case final id?) {
+          try {
+            final bytes = base64Decode(pcm);
+            if (bytes.length >= 2) {
+              _pushVoiceAmplitude(computePcm16RmsNormalized(bytes));
+            }
+          } on FormatException catch (e) {
+            _folio.noteNonFatal('live_voice_mic_pcm_decode', e);
+          }
           unawaited(_gw.sendLiveVoicePcmChunk(sessionId: id, pcmBase64: pcm));
         }
       });
@@ -363,6 +401,7 @@ class VoiceController {
       ..liveVoiceSessionId = null
       ..liveVoiceState = 'idle'
       ..liveVoiceError = null;
+    _resetVoiceAmplitude();
     _setLiveVoiceTranscript('', isUser: false);
     if (pendingFallback != null && !pendingFallback.isCompleted) {
       pendingFallback.complete(false);
@@ -397,6 +436,7 @@ class VoiceController {
         );
       }
       _med.liveVoiceSessionId = null;
+      _resetVoiceAmplitude();
       BistreDesktopHost.detachMicPcmListener();
       unawaited(BistreDesktopHost.stopMicCapture());
     }
