@@ -356,8 +356,10 @@ fn drain_completed(
                 if tx.send(Err(err)).is_err() {
                     tracing::trace!(id, "curl error dropped after receiver closed");
                 }
-            } else if active.ctx.body_tx.try_send(Err(err)).is_err() {
-                tracing::trace!(id, "curl body error dropped after receiver closed");
+            } else if let Some(err_tx) = active.ctx.terminal_err_tx.take()
+                && err_tx.send(err).is_err()
+            {
+                tracing::trace!(id, "curl terminal error dropped after receiver closed");
             }
         }
     }
