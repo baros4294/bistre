@@ -189,6 +189,18 @@ impl BackgroundTaskManager {
         lock_or_recover(&self.state, "bg_tasks_notifier").ensure_notifier(thread_id)
     }
 
+    /// Counts non-terminal live background tasks plus queued reactive wakeups awaiting delivery.
+    pub fn live_task_count(&self) -> u32 {
+        let guard = lock_or_recover(&self.state, "bg_tasks_live_count");
+        let live_tasks = guard
+            .tasks
+            .values()
+            .filter(|t| !t.lifecycle.is_terminal())
+            .count();
+        let pending_wakeups: usize = guard.wakeups.values().map(VecDeque::len).sum();
+        u32::try_from(live_tasks.saturating_add(pending_wakeups)).unwrap_or(u32::MAX)
+    }
+
     /// Whether `thread_id` has any running non-daemon shell tasks.
     pub(crate) fn has_active_non_daemon_tasks(&self, thread_id: &str) -> bool {
         let g = lock_or_recover(&self.state, "bg_tasks_active");

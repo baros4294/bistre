@@ -334,6 +334,19 @@ impl StorageHandle {
             .map(|_| ())
     }
 
+    /// Reads durable active/parked runs (excluding `indeterminate_halt`) and enabled cron jobs
+    /// in a single read-only SQLite snapshot.
+    pub fn durable_work_counts(&self) -> BistreResult<DurableWorkCounts> {
+        let (runs, crons): (i64, i64) =
+            crate::query_one(&*self.open_reader()?, DURABLE_WORK_COUNTS_SQL, [], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?;
+        Ok(DurableWorkCounts {
+            active_or_parked_runs: u32::try_from(runs.max(0)).unwrap_or(u32::MAX),
+            enabled_cron_jobs: u32::try_from(crons.max(0)).unwrap_or(u32::MAX),
+        })
+    }
+
     /// Counts currently enabled scheduled cron jobs (used by active-scoped daemon lifecycle).
     pub fn count_enabled_cron_jobs(&self) -> BistreResult<u32> {
         let sql = "SELECT COUNT(*) FROM cron_jobs WHERE enabled != 0";
@@ -341,3 +354,19 @@ impl StorageHandle {
         Ok(u32::try_from(count).unwrap_or(0))
     }
 }
+
+/// Counts of durable work that keep an active-scoped daemon alive.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DurableWorkCounts {
+    /// Durable runs in keep-alive statuses (`running`, `waiting_approval`, `waiting_for_tasks`,
+    /// `backoff_wait`, `sleep_paused`). Excludes `indeterminate_halt`.
+    pub active_or_parked_runs: u32,
+    /// Currently enabled scheduled cron jobs.
+    pub enabled_cron_jobs: u32,
+}
+
+const DURABLE_WORK_COUNTS_SQL: &str = concat!(
+    "SELECT (SELECT COUNT(*) FROM agent_runs WHERE ",
+    crate::harness::daemon_keep_alive_run_status_sql!(),
+    "), (SELECT COUNT(*) FROM cron_jobs WHERE enabled != 0)"
+);
