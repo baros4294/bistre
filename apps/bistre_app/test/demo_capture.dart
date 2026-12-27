@@ -1,6 +1,7 @@
 /// Deterministic 60 fps end-to-end showcase captures for:
 /// - `docs/assets/bistre-demo-60fps.mp4` (desktop 1920x1080, 1.5x DPR)
 /// - `docs/assets/bistre-demo-mobile-60fps.mp4` (mobile 1080x2340, 3.0x DPR)
+/// - `docs/assets/bistre-demo-desktop.png` and `docs/assets/bistre-demo-mobile.png`
 ///
 /// Regenerate cleanly from the repository root with:
 ///   just demo-mp4

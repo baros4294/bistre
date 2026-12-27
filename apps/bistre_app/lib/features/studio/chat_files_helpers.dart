@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
+import '../../design/controls/bistre_action_row.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
@@ -19,50 +20,61 @@ Widget buildChatFileRow(
   EngineChatFile file, {
   required VoidCallback onOpen,
   required VoidCallback onShowInChat,
-}) => BistreSpacing.steb(2, 9, 0, 9).pad(
-  bistreRow(
-    [
-      attachmentIconFor(file.mimeType, file.name).glyph(14, theme.accentBrass),
-      bistreColumn(
-        [
-          InkText.label(
-            middleEllipsis(file.name, max: 40),
-            color: theme.inkPrimary,
-            singleLine: true,
-          ),
-          InkText.caption(
-            l10n.joinMeta(<String>[
-              l10n.t(
-                file.fromUser
-                    ? L10nKey.studioFilesSent
-                    : L10nKey.studioFilesMade,
-              ),
-              if (file.sizeBytes > 0) l10n.fileSize(file.sizeBytes),
-            ]),
-            color: theme.inkMuted,
-            tabularFigures: true,
-          ),
-        ],
-        spacing: 2,
-        start: true,
-      ).exp,
-      BistreIconButton(
-        icon: BistreUiIcon.eye,
-        size: 13,
-        dimension: 28,
-        semanticsLabel: l10n.t(L10nKey.studioFilesOpen, {'name': file.name}),
-        onPressed: onOpen,
-      ),
-      BistreIconButton(
-        icon: BistreUiIcon.chat,
-        size: 13,
-        dimension: 28,
-        semanticsLabel: l10n.t(L10nKey.studioFilesShowInChat),
-        onPressed: onShowInChat,
-      ),
-    ],
-    spacing: 8,
-    max: true,
+}) => BistreActionRow(
+  builder: (_, hovered, hasFocusWithin) => bistrePanel(
+    hovered ? theme.hoverTint : null,
+    radius: BistreRadius.control,
+    border: hasFocusWithin ? theme.accentBrass : null,
+    padding: BistreSpacing.steb(4, 9, 2, 9),
+    child: bistreRow(
+      [
+        attachmentIconFor(
+          file.mimeType,
+          file.name,
+        ).glyph(14, theme.accentBrass),
+        bistreColumn(
+          [
+            InkText.label(
+              middleEllipsis(file.name, max: 40),
+              color: theme.inkPrimary,
+              singleLine: true,
+              textDirection: TextDirection.ltr,
+            ),
+            InkText.caption(
+              l10n.joinMeta(<String>[
+                l10n.t(
+                  file.fromUser
+                      ? L10nKey.studioFilesSent
+                      : L10nKey.studioFilesMade,
+                ),
+                if (file.sizeBytes > 0) l10n.fileSize(file.sizeBytes),
+              ]),
+              color: theme.inkMuted,
+              tabularFigures: true,
+              singleLine: true,
+            ),
+          ],
+          spacing: 2,
+          start: true,
+        ).exp,
+        BistreIconButton(
+          icon: BistreUiIcon.eye,
+          size: 13,
+          dimension: 28,
+          semanticsLabel: l10n.t(L10nKey.studioFilesOpen, {'name': file.name}),
+          onPressed: onOpen,
+        ),
+        BistreIconButton(
+          icon: BistreUiIcon.chat,
+          size: 13,
+          dimension: 28,
+          semanticsLabel: l10n.t(L10nKey.studioFilesShowInChat),
+          onPressed: onShowInChat,
+        ),
+      ],
+      spacing: 8,
+      max: true,
+    ),
   ),
 );
 
