@@ -11,6 +11,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../studio/runs_dock_panel.dart';
 
 /// Accessible keyboard + touch tap surface for borderless activity timeline disclosure rows.
+/// Reveals a quiet borderless tonal wash strictly on hover, press, or keyboard focus.
 class ActivityRowTap extends StatelessWidget {
   const ActivityRowTap({
     super.key,
@@ -28,6 +29,7 @@ class ActivityRowTap extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (onPressed == null) return child;
+    final theme = BistreTheme.of(context);
     return TapTargetExpander(
       minSize: minTapTarget,
       child: BistreInteractive(
@@ -35,7 +37,16 @@ class ActivityRowTap extends StatelessWidget {
         expanded: expanded,
         pressScale: 1.0,
         onTap: onPressed,
-        builder: (_, _, _) => child,
+        builder: (_, hovered, focused) {
+          final active = hovered || focused;
+          return DecoratedBox(
+            decoration: BoxDecoration(
+              color: active ? theme.hoverTint : null,
+              borderRadius: BistreRadius.chip,
+            ),
+            child: BistreSpacing.sym(4).pad(child),
+          );
+        },
       ),
     );
   }
@@ -68,38 +79,63 @@ class _InlineSourcesDrawerState extends State<InlineSourcesDrawer> {
     if (widget.sources.isEmpty) return const SizedBox.shrink();
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
     final label = l10n.t(L10nKey.chatSourcesDrawerLabel, {
       'count': widget.sources.length,
     });
-    return const EdgeInsetsDirectional.only(top: 8).pad(
+    return const EdgeInsetsDirectional.only(top: 10).pad(
       bistreColumn([
         EngravedButton(
           label: label,
           semanticsLabel: label,
           expanded: _open,
           compact: true,
+          tonal: true,
+          pill: true,
           icon: BistreUiIcon.globe,
           iconSize: 12,
           iconColor: theme.accentBrass,
+          trailing: RepaintBoundary(
+            child: AnimatedRotation(
+              turns: _open ? (isRtl ? -0.25 : 0.25) : 0.0,
+              curve: BistreMotion.easeOut,
+              duration: BistreMotion.overlayDuration(
+                context,
+                reduceMotionOverride: widget.reduceMotionOverride,
+              ),
+              child: BistreUiIcon.chevronEnd.glyph(11, theme.inkMuted),
+            ),
+          ),
           onPressed: () => setState(() => _open = !_open),
         ),
         DisclosureReveal(
           open: _open,
           reduceMotionOverride: widget.reduceMotionOverride,
-          child: const EdgeInsetsDirectional.only(top: 6).pad(
-            bistreColumn([
-              for (var i = 0; i < widget.sources.length; i++) ...[
-                if (i > 0) const FolioDivider(),
-                buildGroundingSourceRow(
-                  theme,
-                  l10n,
-                  source: widget.sources[i],
-                  citationIndex: i + 1,
-                  onOpenLink: () => widget.onOpenLink(widget.sources[i].url),
-                  onCopyLink: () => widget.onCopyLink(widget.sources[i].url),
+          child: const EdgeInsetsDirectional.only(start: 6, top: 8).pad(
+            DecoratedBox(
+              decoration: BoxDecoration(
+                border: BorderDirectional(
+                  start: BorderSide(color: theme.borderHairline, width: 1.5),
                 ),
-              ],
-            ]),
+              ),
+              child: const EdgeInsetsDirectional.only(start: 12).pad(
+                bistreColumn([
+                  for (var i = 0; i < widget.sources.length; i++) ...[
+                    if (i > 0) const FolioDivider(),
+                    buildGroundingSourceRow(
+                      theme,
+                      l10n,
+                      source: widget.sources[i],
+                      citationIndex: i + 1,
+                      onOpenLink: () =>
+                          widget.onOpenLink(widget.sources[i].url),
+                      onCopyLink: () =>
+                          widget.onCopyLink(widget.sources[i].url),
+                    ),
+                  ],
+                ]),
+              ),
+            ),
           ),
         ),
       ], start: true),

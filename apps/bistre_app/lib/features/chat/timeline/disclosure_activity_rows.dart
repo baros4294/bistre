@@ -53,6 +53,7 @@ class CollapsibleThoughtRowState extends State<CollapsibleThoughtRow> {
         : l10n.t(L10nKey.chatThinkingLabel);
 
     return _disclosureActivityRow(
+      context,
       theme,
       label: label,
       open: _open,
@@ -107,6 +108,7 @@ class GroupedActionRowState extends State<GroupedActionRow> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     return _disclosureActivityRow(
+      context,
       theme,
       label: widget.label,
       open: _open,
@@ -127,6 +129,7 @@ class GroupedActionRowState extends State<GroupedActionRow> {
 }
 
 Widget _disclosureActivityRow(
+  BuildContext context,
   BistreThemeData theme, {
   required String label,
   required bool open,
@@ -135,14 +138,21 @@ Widget _disclosureActivityRow(
   required Widget child,
   BistreUiIcon? leadingIcon,
 }) {
-  final chevron = (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd)
-      .glyph(11, theme.inkMuted);
+  final isRtl = Directionality.of(context) == TextDirection.rtl;
+  final chevron = RepaintBoundary(
+    child: AnimatedRotation(
+      turns: open ? (isRtl ? -0.25 : 0.25) : 0.0,
+      curve: BistreMotion.easeOut,
+      duration: BistreMotion.overlayDuration(context),
+      child: BistreUiIcon.chevronEnd.glyph(11, theme.inkMuted),
+    ),
+  );
   return bistreColumn([
     ActivityRowTap(
       semanticsLabel: label,
       expanded: open,
       onPressed: onToggle,
-      child: BistreSpacing.symV(2).pad(
+      child: BistreSpacing.symV(3).pad(
         bistreRow(
           [
             leadingIcon?.glyph(12, theme.inkMuted) ?? chevron,
