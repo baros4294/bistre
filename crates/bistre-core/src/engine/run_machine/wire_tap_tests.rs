@@ -61,6 +61,47 @@ fn replay_request(dialect: ProviderDialect) -> ProviderStreamRequest {
     }
 }
 
+async fn drain_http_request(sock: &mut tokio::net::TcpStream) -> bool {
+    let mut raw = Vec::with_capacity(4096);
+    let mut buf = [0_u8; 4096];
+    let header_end = loop {
+        if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+            break pos + 4;
+        }
+        let Ok(n) = sock.read(&mut buf).await else {
+            return false;
+        };
+        if n == 0 {
+            return !raw.is_empty();
+        }
+        raw.extend_from_slice(buf.get(..n).unwrap_or(&[]));
+    };
+    let head = String::from_utf8_lossy(raw.get(..header_end).unwrap_or(&[]));
+    let content_len = head
+        .lines()
+        .find_map(|l| {
+            let (k, v) = l.split_once(':')?;
+            k.trim()
+                .eq_ignore_ascii_case("content-length")
+                .then(|| match v.trim().parse::<usize>() {
+                    Ok(n) => Some(n),
+                    Err(_) => None,
+                })
+                .flatten()
+        })
+        .unwrap_or(0);
+    while raw.len().saturating_sub(header_end) < content_len {
+        let Ok(n) = sock.read(&mut buf).await else {
+            return false;
+        };
+        if n == 0 {
+            break;
+        }
+        raw.extend_from_slice(buf.get(..n).unwrap_or(&[]));
+    }
+    true
+}
+
 async fn spawn_raw_http_server(
     raw_response: Vec<u8>,
 ) -> TestResult<(String, tokio::task::JoinHandle<()>)> {
@@ -70,8 +111,7 @@ async fn spawn_raw_http_server(
         let Ok((mut sock, _)) = listener.accept().await else {
             return;
         };
-        let mut req_buf = [0_u8; 4096];
-        if sock.read(&mut req_buf).await.is_err() {
+        if !drain_http_request(&mut sock).await {
             return;
         }
         if sock.write_all(&raw_response).await.is_err() {
@@ -228,8 +268,7 @@ async fn pre_output_idle_timeout_records_and_replays_identically() -> TestResult
         let Ok((mut sock, _)) = listener.accept().await else {
             return;
         };
-        let mut req_buf = [0_u8; 4096];
-        if sock.read(&mut req_buf).await.is_err() {
+        if !drain_http_request(&mut sock).await {
             return;
         }
         let header = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n";
@@ -296,8 +335,7 @@ async fn pre_output_sse_parse_error_records_and_replays_identically() -> TestRes
         let Ok((mut sock, _)) = listener.accept().await else {
             return;
         };
-        let mut req_buf = [0_u8; 4096];
-        if sock.read(&mut req_buf).await.is_err() {
+        if !drain_http_request(&mut sock).await {
             return;
         }
         let header =

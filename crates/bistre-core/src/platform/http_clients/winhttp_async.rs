@@ -130,7 +130,8 @@ impl AsyncOpContext {
         reason = "Test-only real-time grace wait so start_paused virtual clock does not outrun WinHTTP OS callbacks."
     )]
     async fn wait_event(&self, context: &'static str) -> Result<AsyncEvent, HttpError> {
-        for i in 0..19_u8 {
+        let grace_start = std::time::Instant::now();
+        for i in 0_u32.. {
             let ready = {
                 let mut state = lock_or_recover(&self.state, "winhttp_async_state");
                 Self::take_ready(&mut state, context)
@@ -139,6 +140,9 @@ impl AsyncOpContext {
                 return res;
             }
             if i >= 16 {
+                if grace_start.elapsed() >= std::time::Duration::from_millis(150) {
+                    break;
+                }
                 std::thread::sleep(std::time::Duration::from_millis(1));
             }
             tokio::task::yield_now().await;
@@ -148,8 +152,8 @@ impl AsyncOpContext {
             tokio::select! {
                 biased;
                 res = self.wait_event_raw(context) => return res,
-                () = tokio::time::sleep(std::time::Duration::from_secs(5)) => {
-                    if real_start.elapsed() < std::time::Duration::from_secs(1) {
+                () = tokio::time::sleep(std::time::Duration::from_secs(2)) => {
+                    if real_start.elapsed() < std::time::Duration::from_millis(200) {
                         std::thread::sleep(std::time::Duration::from_millis(1));
                         tokio::task::yield_now().await;
                     }
