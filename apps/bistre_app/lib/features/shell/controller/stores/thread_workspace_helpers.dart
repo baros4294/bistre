@@ -4,13 +4,12 @@ import 'dart:io';
 
 import '../../../../bridge/bistre_engine.dart';
 import '../../../../l10n/l10n_keys.g.dart';
-import '../../../../platform/desktop_host.dart';
+import '../../../../platform/host_bridge.dart';
 import '../../../chat/timeline/tool_timeline_view.dart';
-import '../../../settings/agent/mcp_permission_helpers.dart'
-    show loadCachedMcpToolsForServers;
 import '../folio_controller_base.dart';
 import '../folio_controller_models.dart';
 import '../kv_persistence_helper.dart';
+import '../mcp_permission_helpers.dart' show loadCachedMcpToolsForServers;
 
 /// Resolves a sent attachment's absolute on-disk path under the active data directory.
 String resolveSentAttachmentPath(
@@ -56,7 +55,7 @@ Future<void> loadWorkspaceEntriesIntoStore(
   final cleanRoots = <String>[
     for (final raw in roots)
       if (raw.trim().isNotEmpty &&
-          BistreDesktopHost.isSafeLocalFolder(raw.trim()))
+          BistreHostBridge.isSafeLocalFolder(raw.trim()))
         raw.trim(),
   ];
   if (cleanRoots.isEmpty) return Future<void>.value();

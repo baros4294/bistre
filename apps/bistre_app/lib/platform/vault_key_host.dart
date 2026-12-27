@@ -2,37 +2,17 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'target_platform.dart';
+import 'vault_key_contract.dart';
 
-/// Typed outcome of requesting the Android Keystore-wrapped vault data key.
-sealed class AndroidVaultKeyResult {
-  const AndroidVaultKeyResult();
-}
+export 'vault_key_contract.dart';
 
-final class AndroidVaultKeyNotApplicable extends AndroidVaultKeyResult {
-  const AndroidVaultKeyNotApplicable();
-}
-
-final class AndroidVaultKeyReady extends AndroidVaultKeyResult {
-  const AndroidVaultKeyReady(this.bytes);
-  final Uint8List bytes;
-}
-
-final class AndroidVaultKeyFailure extends AndroidVaultKeyResult {
-  const AndroidVaultKeyFailure({
-    required this.code,
-    required this.permanent,
-    this.message,
-  });
-
-  final String code;
-  final bool permanent;
-  final String? message;
-
-  String get diagnosticDetail {
-    final kind = permanent ? 'permanent' : 'transient';
-    final msg = message?.trim() ?? '';
-    return msg.isEmpty ? '$code ($kind)' : '$code ($kind): $msg';
-  }
+/// Wires Android Keystore vault-key and JNI TLS verifier hooks for Android entrypoints.
+void registerAndroidVaultKeyHooks() {
+  VaultKeyHooks.register(
+    takePrewarmed: takePrewarmedAndroidVaultKey,
+    obtainKey: obtainAndroidVaultKey,
+    ensureTlsVerifier: ensureAndroidTlsVerifierInitialized,
+  );
 }
 
 AndroidVaultKeyResult? _prewarmedAndroidVaultKey;
@@ -92,16 +72,6 @@ Future<AndroidVaultKeyResult> obtainAndroidVaultKey({
       permanent: false,
       message: e.message,
     );
-  }
-}
-
-/// Best-effort in-place zeroing of a Dart vault-key buffer (read-only platform views are skipped).
-void wipeVaultKeyBytes(Uint8List? bytes) {
-  if (bytes == null || bytes.isEmpty) return;
-  try {
-    bytes.fillRange(0, bytes.length, 0);
-  } on UnsupportedError {
-    return;
   }
 }
 

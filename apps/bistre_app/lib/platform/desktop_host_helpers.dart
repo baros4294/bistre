@@ -7,7 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import '../bridge/api.dart' as core;
 import '../l10n/l10n_keys.g.dart';
-import 'android_host_contract.dart';
+import 'host_channel.dart';
 import 'target_platform.dart';
 
 /// Shared safe boolean MethodChannel invocation for platform host helpers.

@@ -92,10 +92,21 @@ class _CodeBlockSurfaceState extends State<CodeBlockSurface>
   CodeBlockController get _ctrl => widget.controller ?? _ownedController!;
   CodeSurfaceEnv get _env => widget.sharedEnv ?? _resolvedEnv!;
 
+  void _onHighlightGateChanged() {
+    if (!CodeHighlightGate.isReady) return;
+    CodeHighlightGate.ready.removeListener(_onHighlightGateChanged);
+    unawaited(LazyFontGate.mono.ensureLoaded());
+    if (mounted) setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
-    unawaited(LazyFontGate.mono.ensureLoaded());
+    if (CodeHighlightGate.isReady) {
+      unawaited(LazyFontGate.mono.ensureLoaded());
+    } else {
+      CodeHighlightGate.ready.addListener(_onHighlightGateChanged);
+    }
     if (widget.controller == null) {
       _ownedController = CodeBlockController(
         language: widget.language,
@@ -166,6 +177,7 @@ class _CodeBlockSurfaceState extends State<CodeBlockSurface>
 
   @override
   void dispose() {
+    CodeHighlightGate.ready.removeListener(_onHighlightGateChanged);
     _ctrl.removeListener(_onControllerMetaChanged);
     _ownedController?.dispose();
     _foldAnim?.dispose();
@@ -393,6 +405,7 @@ class _CodeBlockSurfaceState extends State<CodeBlockSurface>
       previewSvg: _isSvg && _previewSvg,
       hasExternalBody: hasExternalBody,
       actionsProminent: actionsProminent,
+      highlight: CodeHighlightGate.isReady,
       hasSaveAction: widget.onSave != null,
       onAction: _handleAction,
       onOverflowChanged: _onOverflowChanged,
@@ -571,6 +584,7 @@ class CodeBlockRenderSurface extends LeafRenderObjectWidget {
     required this.previewSvg,
     this.hasExternalBody = false,
     this.actionsProminent = true,
+    this.highlight = true,
     required this.hasSaveAction,
     required this.onAction,
     required this.onOverflowChanged,
@@ -585,6 +599,7 @@ class CodeBlockRenderSurface extends LeafRenderObjectWidget {
       previewSvg,
       hasExternalBody,
       actionsProminent,
+      highlight,
       hasSaveAction;
   final double foldProgress, foldTurns, copyProgress;
   final ValueChanged<CodeActionKind> onAction;
@@ -605,6 +620,7 @@ class CodeBlockRenderSurface extends LeafRenderObjectWidget {
         previewSvg: previewSvg,
         hasExternalBody: hasExternalBody,
         actionsProminent: actionsProminent,
+        highlight: highlight,
         hasSaveAction: hasSaveAction,
         onAction: onAction,
         onOverflowChanged: onOverflowChanged,
@@ -627,6 +643,7 @@ class CodeBlockRenderSurface extends LeafRenderObjectWidget {
     previewSvg: previewSvg,
     hasExternalBody: hasExternalBody,
     actionsProminent: actionsProminent,
+    highlight: highlight,
     hasSaveAction: hasSaveAction,
     onAction: onAction,
     onOverflowChanged: onOverflowChanged,

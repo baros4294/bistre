@@ -2,7 +2,7 @@ import 'package:bistre_app/design/controls/bistre_settings_section.dart';
 import 'package:bistre_app/design/motion/sliding_rubric_rail.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_settings_rows.dart';
-import 'package:bistre_app/features/settings/shell/settings_editorial_surface.dart';
+import 'package:bistre_app/features/settings/shared/settings_editorial_surface.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

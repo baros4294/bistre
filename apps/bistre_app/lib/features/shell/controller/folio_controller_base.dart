@@ -7,7 +7,7 @@ import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/desktop_host.dart';
+import '../../../platform/host_bridge.dart';
 import '../../../platform/power_guard_host.dart';
 import 'catalog_store.dart';
 import 'folio_controller_models.dart';
@@ -391,8 +391,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
     session.chatState.dictationSeq++;
     BistrePowerGuardHost.detachPowerEventListener();
     unawaited(flushPendingDraft());
-    BistreDesktopHost.detachMicPcmListener();
-    unawaited(BistreDesktopHost.stopMicCapture());
+    BistreHostBridge.detachMicPcmListener();
+    unawaited(BistreHostBridge.stopMicCapture());
     if (media.liveVoiceSessionId case final activeVoiceId?) {
       media.liveVoiceSessionId = null;
       unawaited(gateway.stopLiveVoiceSession(activeVoiceId));

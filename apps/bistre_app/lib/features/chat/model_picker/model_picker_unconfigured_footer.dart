@@ -11,8 +11,31 @@ import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../settings/shell/settings_helpers.dart' show providerLabIcon;
+import '../../settings/shared/settings_helpers.dart' show providerLabIcon;
 import 'model_picker_metadata.dart';
+
+/// Footer action row in [ModelPickerPopover] to open Provider Settings.
+Widget buildManageProvidersRow(
+  BistreThemeData theme, {
+  required String label,
+  required VoidCallback onTap,
+}) => BistreInteractive(
+  semanticsLabel: label,
+  onTap: onTap,
+  builder: (_, hovered, _) => bistrePanel(
+    hovered ? theme.hoverTint : null,
+    radius: BistreRadius.control,
+    padding: BistreSpacing.xy(10, 8),
+    child: bistreRow(
+      [
+        const BistreIcon.accent(BistreUiIcon.settings, size: 14),
+        InkText.label(label, color: theme.accentBrass, singleLine: true).exp,
+      ],
+      spacing: 8,
+      max: true,
+    ),
+  ),
+);
 
 Widget _railTile(
   BistreThemeData theme,

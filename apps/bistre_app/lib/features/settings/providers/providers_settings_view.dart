@@ -11,12 +11,12 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/desktop_host.dart';
-import '../../shell/chrome/model_picker_metadata.dart';
+import '../../../platform/host_bridge.dart';
+import '../../chat/model_picker/model_picker_metadata.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../shell/settings_editorial_surface.dart';
-import '../shell/settings_helpers.dart';
-import '../shell/settings_rows.dart';
+import '../shared/settings_editorial_surface.dart';
+import '../shared/settings_helpers.dart';
+import '../shared/settings_rows.dart';
 import 'provider_api_keys_section.dart';
 import 'provider_diagnostics_ledger.dart';
 import 'provider_model_config_row.dart';
@@ -344,7 +344,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
 
   Future<void> _pickCustomProviderIcon(EngineProvider p) async {
     final l10n = BistreLocalizations.of(context);
-    final chosen = await BistreDesktopHost.pickLocalFile(
+    final chosen = await BistreHostBridge.pickLocalFile(
       title: l10n.t(L10nKey.providerIconCustomUpload),
       filterLabel: l10n.t(L10nKey.settingsProvidersFileFilterImages),
       filterSpec: '*.png;*.webp;*.jpg;*.jpeg',

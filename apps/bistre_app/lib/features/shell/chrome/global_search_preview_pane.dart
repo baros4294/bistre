@@ -24,10 +24,12 @@ class GlobalSearchPreviewPane extends StatelessWidget {
     required this.use24Hour,
     required this.reduceMotionOverride,
     required this.onActivate,
+    this.query = '',
   });
 
   final FolioController controller;
   final EngineSearchHit hit;
+  final String query;
   final bool use24Hour;
   final bool reduceMotionOverride;
   final VoidCallback onActivate;
@@ -35,10 +37,17 @@ class GlobalSearchPreviewPane extends StatelessWidget {
   Widget _buildFullSnippet(
     BuildContext context,
     BistreThemeData theme,
-    String snippet,
-  ) {
+    String snippet, {
+    required Color surfaceBg,
+  }) {
     final dir = contentDirection(snippet) ?? Directionality.of(context);
-    final ranges = GlobalSearchHitCard.safeRanges(snippet, hit.highlightRanges);
+    final engineRanges = GlobalSearchHitCard.safeRanges(
+      snippet,
+      hit.highlightRanges,
+    );
+    final ranges = engineRanges.isNotEmpty || query.isEmpty
+        ? engineRanges
+        : findSearchMatchRanges(snippet, query);
     final base = BistreTypography.bodyProse(
       theme.inkPrimary,
       config: theme.typography,
@@ -51,7 +60,10 @@ class GlobalSearchPreviewPane extends StatelessWidget {
         textScaler: MediaQuery.textScalerOf(context),
       );
     } else {
-      final hl = GlobalSearchHitCard.matchHighlightColors(theme);
+      final hl = GlobalSearchHitCard.matchHighlightColors(
+        theme,
+        surfaceBg: surfaceBg,
+      );
       final matchStyle = base.copyWith(
         color: hl.ink,
         fontWeight: FontWeight.w600,
@@ -139,15 +151,16 @@ class GlobalSearchPreviewPane extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    Wrap(
+                    Row(
                       spacing: 6,
-                      runSpacing: 2,
-                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        InkText.caption(
-                          roleLabel,
-                          color: theme.accentBrass,
-                          fontWeight: FontWeight.w600,
+                        Flexible(
+                          child: InkText.caption(
+                            roleLabel,
+                            color: theme.accentBrass,
+                            fontWeight: FontWeight.w600,
+                            singleLine: true,
+                          ),
                         ),
                         if (colophonTime.isNotEmpty) ...[
                           InkText.caption('\u00B7', color: theme.inkMuted),
@@ -159,6 +172,7 @@ class GlobalSearchPreviewPane extends StatelessWidget {
                             color: theme.inkMuted,
                             tabularFigures: true,
                             textDirection: TextDirection.ltr,
+                            singleLine: true,
                           ),
                         ],
                       ],
@@ -171,7 +185,12 @@ class GlobalSearchPreviewPane extends StatelessWidget {
                 child: ScrollEdgeFade.singleChild(
                   fadeColor: paneBg,
                   padding: const EdgeInsetsDirectional.fromSTEB(18, 14, 18, 14),
-                  child: _buildFullSnippet(context, theme, hit.snippet),
+                  child: _buildFullSnippet(
+                    context,
+                    theme,
+                    hit.snippet,
+                    surfaceBg: paneBg,
+                  ),
                 ),
               ),
               const FolioDivider(),
@@ -180,31 +199,38 @@ class GlobalSearchPreviewPane extends StatelessWidget {
                 child: Row(
                   children: [
                     const Spacer(),
-                    BistreInteractive(
-                      key: const ValueKey<String>('global_search_preview_open'),
-                      semanticsLabel: '$title, $roleLabel',
-                      focusBorderRadius: BistreRadius.r6,
-                      onTap: onActivate,
-                      builder: (_, hovered, _) => DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: hovered ? theme.hoverTint : null,
-                          borderRadius: BorderRadius.circular(BistreRadius.r6),
+                    AdaptiveTapTarget(
+                      compact: true,
+                      child: BistreInteractive(
+                        key: const ValueKey<String>(
+                          'global_search_preview_open',
                         ),
-                        child: Padding(
-                          padding: const EdgeInsetsDirectional.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
+                        semanticsLabel: '$title, $roleLabel',
+                        focusBorderRadius: BistreRadius.r6,
+                        onTap: onActivate,
+                        builder: (_, hovered, _) => DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: hovered ? theme.hoverTint : null,
+                            borderRadius: BorderRadius.circular(
+                              BistreRadius.r6,
+                            ),
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            spacing: 6,
-                            children: [
-                              buildPaletteKeycaps(theme, 'Enter'),
-                              BistreUiIcon.chevronEnd.glyph(
-                                12,
-                                hovered ? theme.accentWax : theme.inkMuted,
-                              ),
-                            ],
+                          child: Padding(
+                            padding: const EdgeInsetsDirectional.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              spacing: 6,
+                              children: [
+                                buildPaletteKeycaps(theme, 'Enter'),
+                                BistreUiIcon.chevronEnd.glyph(
+                                  12,
+                                  hovered ? theme.accentBrass : theme.inkMuted,
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),

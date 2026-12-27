@@ -13,7 +13,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/composer/thinking_control.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../shell/settings_rows.dart';
+import '../shared/settings_rows.dart';
 import 'model_picker_field.dart';
 
 /// Builds provider dropdown options with each provider's [LabIcon], optionally

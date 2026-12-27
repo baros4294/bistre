@@ -12,7 +12,7 @@ import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../../platform/power_guard_host.dart';
-import '../settings/shell/settings_helpers.dart'
+import '../settings/shared/settings_helpers.dart'
     show SettingsControllerListenerMixin;
 import '../shell/controller/folio_controller.dart';
 import 'chat_files_tab.dart';

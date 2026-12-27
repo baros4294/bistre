@@ -13,7 +13,7 @@ import 'package:bistre_app/features/chat/overlays/message_nav_rail.dart';
 import 'package:bistre_app/features/chat/timeline/activity_timeline_helpers.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
-import 'package:bistre_app/features/settings/shell/settings_rows.dart';
+import 'package:bistre_app/features/settings/shared/settings_rows.dart';
 import 'package:bistre_app/features/shell/chrome/global_search_hit_card.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';

@@ -10,7 +10,7 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../design/theme/lazy_font_gate.dart';
 import '../../../l10n/bistre_localizations.dart';
-import '../../../platform/desktop_host.dart';
+import '../../../platform/host_bridge.dart';
 import '../../shell/controller/live_turn_notifier.dart' show LiveTurn;
 import '../feed/streaming_frame_scheduler.dart' show LiveTextRope;
 import '../timeline/tool_timeline_view.dart' show ToolDiffViewer;
@@ -103,7 +103,7 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
       opener(url);
       return;
     }
-    unawaited(BistreDesktopHost.openWebLink(url));
+    unawaited(BistreHostBridge.openWebLink(url));
   }
 
   @override

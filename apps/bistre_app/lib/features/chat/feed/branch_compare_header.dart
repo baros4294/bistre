@@ -50,22 +50,16 @@ class BranchCompareHeader extends StatelessWidget {
   final VoidCallback onSwap, onClose;
 
   List<BistreDropdownOption<int>> _buildBranchOptions(
-    BuildContext context,
     BistreThemeData theme,
     BistreLocalizationController l10n,
-  ) {
-    final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? true;
-    return <BistreDropdownOption<int>>[
-      for (final s in frame.siblings)
-        _optionForSibling(theme, l10n, s, use24Hour),
-    ];
-  }
+  ) => <BistreDropdownOption<int>>[
+    for (final s in frame.siblings) _optionForSibling(theme, l10n, s),
+  ];
 
   BistreDropdownOption<int> _optionForSibling(
     BistreThemeData theme,
     BistreLocalizationController l10n,
     BranchSiblingSummary s,
-    bool use24Hour,
   ) {
     final branchLabel = l10n.t(L10nKey.chatBranchCompareSibling, {
       'index': s.index + 1,
@@ -73,7 +67,6 @@ class BranchCompareHeader extends StatelessWidget {
     final timeLabel = s.createdAtMs > 0
         ? l10n.formatClockTime(
             DateTime.fromMillisecondsSinceEpoch(s.createdAtMs),
-            use24Hour: use24Hour,
           )
         : '';
     final turnsLabel = l10n.t(L10nKey.chatBranchCompareTurns, {
@@ -185,7 +178,7 @@ class BranchCompareHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final options = _buildBranchOptions(context, theme, l10n);
+    final options = _buildBranchOptions(theme, l10n);
     final pickerRow = _buildPickerBar(context, l10n, options);
     final switcher = BistreSegmentedControl<BranchCompareViewMode>(
       key: const ValueKey<String>('branch_compare_mode_switcher'),

@@ -81,10 +81,10 @@ void main() {
     expect(loud, greaterThan(quiet));
     expect(full, 1.0);
 
-    expect(VoiceElapsedReadout.formatDuration(-5), '0:00');
-    expect(VoiceElapsedReadout.formatDuration(0), '0:00');
-    expect(VoiceElapsedReadout.formatDuration(65), '1:05');
-    expect(VoiceElapsedReadout.formatDuration(3661), '1:01:01');
+    expect(VoiceElapsedReadout.formatDuration(-5), '00:00');
+    expect(VoiceElapsedReadout.formatDuration(0), '00:00');
+    expect(VoiceElapsedReadout.formatDuration(65), '01:05');
+    expect(VoiceElapsedReadout.formatDuration(3661), '01:01:01');
   });
 
   testWidgets(

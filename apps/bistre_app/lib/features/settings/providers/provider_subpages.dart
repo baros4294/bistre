@@ -11,10 +11,10 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/composer/thinking_control.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../shell/settings_editorial_surface.dart';
-import '../shell/settings_helpers.dart';
-import '../shell/settings_ledger_widgets.dart';
-import '../shell/settings_rows.dart';
+import '../shared/settings_editorial_surface.dart';
+import '../shared/settings_helpers.dart';
+import '../shared/settings_ledger_widgets.dart';
+import '../shared/settings_rows.dart';
 import 'provider_model_config_row.dart' show ProviderFieldRow;
 import 'provider_verify_helper.dart';
 

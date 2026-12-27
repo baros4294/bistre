@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import '../platform/vault_key_host.dart';
+import '../platform/vault_key_contract.dart';
 import 'api.dart' as frb;
 import 'engine_catalog_rpc.dart';
 import 'engine_records.dart';
@@ -19,7 +19,7 @@ mixin FrbVaultRpcMixin implements EngineVaultGateway {
     String dataDir, {
     Future<AndroidVaultKeyResult>? preloadedKey,
   }) async {
-    final keyResult = await (preloadedKey ?? obtainAndroidVaultKey());
+    final keyResult = await (preloadedKey ?? VaultKeyHooks.obtainKey());
     final key = keyResult is AndroidVaultKeyReady ? keyResult.bytes : null;
     try {
       await frb.initRuntime(dataDir: dataDir, vaultKey: key);
@@ -57,7 +57,7 @@ mixin FrbVaultRpcMixin implements EngineVaultGateway {
       ]);
 
   Future<String?> _resolveAndroidVaultKeyBase64() async =>
-      switch (await obtainAndroidVaultKey()) {
+      switch (await VaultKeyHooks.obtainKey()) {
         AndroidVaultKeyNotApplicable() => null,
         AndroidVaultKeyReady(:final bytes) => _encodeAndWipe(bytes),
         AndroidVaultKeyFailure(:final diagnosticDetail) => throw StateError(

@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart' show Listenable, VoidCallback;
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/theme/bistre_theme.dart';
-import '../../../platform/desktop_host.dart';
+import '../../../platform/host_bridge.dart';
 import '../../chat/composer/media_options_control.dart';
 import 'folio_controller.dart';
 import 'folio_controller_base.dart';

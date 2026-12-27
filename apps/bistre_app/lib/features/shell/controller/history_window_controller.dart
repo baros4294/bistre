@@ -32,6 +32,7 @@ class HistoryWindowController {
   (List<EngineThread>, int, int, String, List<EngineThread>)?
   _pinnedThreadsMemo;
   (int, String, List<EngineNode>)? _filteredPinnedNodesMemo;
+  (int, FuzzySearchIndex<EngineNode>)? _pinnedNodesIndexMemo;
 
   FuzzySearchIndex<EngineThread> _threadIndexFor(List<EngineThread> source) {
     if (identical(_threadIndexSource, source) &&
@@ -144,27 +145,35 @@ class HistoryWindowController {
 
   List<EngineNode> get filteredPinnedNodes {
     final pinned = _ts.pinnedNodes;
-    final q = normalizeFuzzyText(_prefs.sidebarFilterQuery.value.trim());
+    final q = _prefs.sidebarFilterQuery.value.trim();
     if (q.isEmpty) return pinned;
     final srcSig = Object.hash(pinned.length, _ts.pinnedNodeIds.length);
     if (_filteredPinnedNodesMemo case (final s, final k, final list)
         when s == srcSig && k == q) {
       return list;
     }
-    final tokens = q.split(' ').where((t) => t.isNotEmpty).toList();
-    final list = <EngineNode>[
-      for (final n in pinned)
-        if (_matchesAllTokens(normalizeFuzzyText(n.content), tokens)) n,
-    ];
+    final index = switch (_pinnedNodesIndexMemo) {
+      (final s, final idx) when s == srcSig => idx,
+      _ => (_pinnedNodesIndexMemo = (
+        srcSig,
+        FuzzySearchIndex<EngineNode>(
+          pinned,
+          fieldsOf: (n) => <String>[n.content, n.role],
+        ),
+      )).$2,
+    };
+    final normQ = normalizeFuzzyText(q);
+    final ranked = index.search(q);
+    final hasSubstring = ranked.any(
+      (n) => normalizeFuzzyText(n.content).contains(normQ),
+    );
+    final list = hasSubstring
+        ? ranked
+              .where((n) => normalizeFuzzyText(n.content).contains(normQ))
+              .toList(growable: false)
+        : ranked;
     _filteredPinnedNodesMemo = (srcSig, q, list);
     return list;
-  }
-
-  static bool _matchesAllTokens(String normText, List<String> tokens) {
-    for (final tok in tokens) {
-      if (!normText.contains(tok)) return false;
-    }
-    return true;
   }
 
   Future<void> reloadActiveNodes(String threadId) async {

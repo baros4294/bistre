@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show listEquals;
 
-import '../platform/vault_key_host.dart';
+import '../platform/vault_key_contract.dart';
 import 'api.dart' as frb;
 
 /// RPC methods that may initiate outbound HTTPS requests and therefore require
@@ -36,7 +36,7 @@ const Set<String> kNetworkRpcMethods = <String>{
 
 Future<Object?> frbRpcJson(String m, [List<Object?> p = const []]) async {
   if (kNetworkRpcMethods.contains(m)) {
-    await ensureAndroidTlsVerifierInitialized();
+    await VaultKeyHooks.ensureTlsVerifierInitialized();
   }
   return jsonDecode(
     await frb.rpcCall(

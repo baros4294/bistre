@@ -261,6 +261,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
       revealNodeId: _coordinator.revealNodeId,
       revealKey: _coordinator.revealKey,
       revealCompare: _coordinator.revealCompare,
+      revealSeq: _coordinator.revealSeq,
       appendedRowKey: _coordinator.appendedRowKey,
       onReplyToPassage: widget.onReplyToPassage,
       onFocusComposer: widget.onFocusComposer,

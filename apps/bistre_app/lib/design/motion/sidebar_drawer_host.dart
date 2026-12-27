@@ -456,6 +456,14 @@ class _SidebarDockState extends State<SidebarDock>
   @override
   void didUpdateWidget(covariant SidebarDock oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.reduceMotionOverride != widget.reduceMotionOverride &&
+        _reduceMotion &&
+        _slideAnim.isAnimating) {
+      _closing = false;
+      _slideAnim
+        ..stop()
+        ..value = widget.open ? 1.0 : 0.0;
+    }
     if (!oldWidget.open && widget.open) {
       _driveOpenSlide(from: _closing ? _slideAnim.value : 0.0);
     } else if (oldWidget.open && !widget.open) {

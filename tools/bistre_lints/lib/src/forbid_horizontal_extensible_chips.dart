@@ -59,7 +59,7 @@ class ForbidHorizontalExtensibleChipsRule extends AnalysisRule {
 
   /// Narrow allowlist for Rust-schema-validated fixed 2-3 choice `segmented` controls.
   static const Set<String> _allowedDynamicSegmentedFiles = <String>{
-    'apps/bistre_app/lib/features/settings/shell/schema_settings_sheet.dart',
+    'apps/bistre_app/lib/features/settings/shared/schema_settings_sheet.dart',
   };
 
   ForbidHorizontalExtensibleChipsRule()

@@ -110,6 +110,16 @@ install(CODE "
 install(DIRECTORY "${PROJECT_BUILD_DIR}/${FLUTTER_ASSET_DIR_NAME}"
   DESTINATION "${INSTALL_BUNDLE_DATA_DIR}" COMPONENT Runtime)
 
+# Strip unused Material fragment shaders and unreferenced NOTICES.Z in release bundles
+# (repository and release archives retain THIRD_PARTY_NOTICES.md).
+install(CODE "
+  file(REMOVE
+    \"${INSTALL_BUNDLE_DATA_DIR}/${FLUTTER_ASSET_DIR_NAME}/NOTICES.Z\"
+    \"${INSTALL_BUNDLE_DATA_DIR}/${FLUTTER_ASSET_DIR_NAME}/shaders/ink_sparkle.frag\"
+    \"${INSTALL_BUNDLE_DATA_DIR}/${FLUTTER_ASSET_DIR_NAME}/shaders/stretch_effect.frag\"
+  )
+  " CONFIGURATIONS Profile;Release COMPONENT Runtime)
+
 # Install the AOT library on non-Debug builds only.
 install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   CONFIGURATIONS Profile;Release

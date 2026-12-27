@@ -10,7 +10,7 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../studio/runs_dock_panel.dart';
+import 'grounding_source_row.dart';
 
 /// Accessible keyboard + touch tap surface for borderless activity timeline disclosure rows.
 /// Reveals a quiet borderless tonal wash strictly on hover, press, or keyboard focus.

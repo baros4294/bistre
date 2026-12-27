@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../controls/press_feedback.dart';
+import '../motion/scroll_edge_fade.dart';
 import '../overlays/bistre_selection_controls.dart';
 import '../theme/bistre_theme.dart';
 import 'quill_input_helpers.dart';
@@ -35,6 +36,8 @@ class QuillInput extends StatefulWidget {
     this.trailing,
     this.textDirection,
     this.technical = false,
+    this.scrollEdgeFade = false,
+    this.scrollEdgeFadeColor,
   }) : assert(
          semanticsLabel != '',
          'QuillInput requires a non-empty semanticsLabel.',
@@ -48,13 +51,14 @@ class QuillInput extends StatefulWidget {
   final int maxLines, minLines;
   final int? placeholderMaxLines;
   final bool submitOnEnter, obscureText, frameless, compact, tonal, inset;
-  final bool hasError, showFocusBorder, technical;
+  final bool hasError, showFocusBorder, technical, scrollEdgeFade;
   final TapRegionCallback? onTapOutside;
   final Object tapRegionGroupId;
   final String? errorText;
   final ContentInsertionConfiguration? contentInsertionConfiguration;
   final Widget? leading, trailing;
   final TextDirection? textDirection;
+  final Color? scrollEdgeFadeColor;
 
   @override
   State<QuillInput> createState() => _QuillInputState();
@@ -71,10 +75,23 @@ class _QuillInputState extends State<QuillInput>
     focusNode: () => widget.focusNode,
   );
   bool _focused = false, _wasEmpty = true;
+  ScrollController? _scrollController;
   late final IdleCursorController _idleCursor = IdleCursorController(
     onChanged: _refreshIfMounted,
   );
   final ImeSubmitGuard _imeGuard = ImeSubmitGuard();
+
+  bool get _needsEdgeFade =>
+      widget.scrollEdgeFade && !widget.obscureText && widget.maxLines > 1;
+
+  void _syncScrollController() {
+    if (_needsEdgeFade) {
+      _scrollController ??= ScrollController();
+    } else {
+      _scrollController?.dispose();
+      _scrollController = null;
+    }
+  }
 
   void _refreshIfMounted() {
     if (mounted) setState(() {});
@@ -101,6 +118,7 @@ class _QuillInputState extends State<QuillInput>
     _imeGuard.observeComposing(isImeComposing(widget.controller.value));
     widget.focusNode.addListener(_onFocusChange);
     widget.controller.addListener(_onControllerChange);
+    _syncScrollController();
     _idleCursor.wake(focused: _focused);
   }
 
@@ -119,6 +137,7 @@ class _QuillInputState extends State<QuillInput>
         ..reset()
         ..observeComposing(isImeComposing(widget.controller.value));
     }
+    _syncScrollController();
     _wasEmpty = widget.controller.text.isEmpty;
   }
 
@@ -126,6 +145,8 @@ class _QuillInputState extends State<QuillInput>
   void dispose() {
     _idleCursor.dispose();
     _imeGuard.reset();
+    _scrollController?.dispose();
+    _scrollController = null;
     widget.focusNode.removeListener(_onFocusChange);
     widget.controller.removeListener(_onControllerChange);
     super.dispose();
@@ -222,6 +243,55 @@ class _QuillInputState extends State<QuillInput>
     // A one-line field always submits on Enter (`submitOnEnter` only shapes the
     // multi-line composer, where Enter may also add a line).
     final singleLine = widget.obscureText || widget.maxLines == 1;
+    final Widget editable = Semantics(
+      label: widget.semanticsLabel,
+      child: EditableText(
+        key: _editableTextKey,
+        controller: widget.controller,
+        focusNode: widget.focusNode,
+        scrollController: _scrollController,
+        style: BistreTypography.bodyProse(
+          theme.inkPrimary,
+          config: theme.typography,
+        ),
+        cursorColor: theme.accentWax,
+        backgroundCursorColor: theme.bgSurface,
+        showCursor: _idleCursor.visible,
+        selectionColor: theme.selectionFill,
+        selectionControls: _selectionControls,
+        contextMenuBuilder: buildBistreEditableContextMenu,
+        rendererIgnoresPointer: true,
+        mouseCursor: MouseCursor.defer,
+        textDirection:
+            widget.textDirection ??
+            (widget.technical ? TextDirection.ltr : null),
+        maxLines: widget.obscureText ? 1 : widget.maxLines,
+        minLines: widget.obscureText ? 1 : widget.minLines,
+        obscureText: widget.obscureText,
+        keyboardType: widget.obscureText
+            ? TextInputType.visiblePassword
+            : singleLine
+            ? TextInputType.text
+            : TextInputType.multiline,
+        textInputAction: singleLine
+            ? TextInputAction.done
+            : TextInputAction.newline,
+        enableSuggestions: !widget.obscureText && !widget.technical,
+        autocorrect: !widget.obscureText && !widget.technical,
+        onChanged: widget.onChanged,
+        onSubmitted: singleLine
+            ? (_) {
+                if (!isImeComposing(widget.controller.value) &&
+                    !_imeGuard.recentlyEndedComposing()) {
+                  widget.onSubmitted();
+                }
+              }
+            : null,
+        onTapOutside: widget.onTapOutside,
+        groupId: widget.tapRegionGroupId,
+        contentInsertionConfiguration: widget.contentInsertionConfiguration,
+      ),
+    );
     return Stack(
       alignment: !widget.obscureText && widget.minLines > 1
           ? AlignmentDirectional.topStart
@@ -234,54 +304,14 @@ class _QuillInputState extends State<QuillInput>
                 ? 1
                 : (widget.placeholderMaxLines ?? widget.maxLines),
           ),
-        Semantics(
-          label: widget.semanticsLabel,
-          child: EditableText(
-            key: _editableTextKey,
-            controller: widget.controller,
-            focusNode: widget.focusNode,
-            style: BistreTypography.bodyProse(
-              theme.inkPrimary,
-              config: theme.typography,
-            ),
-            cursorColor: theme.accentWax,
-            backgroundCursorColor: theme.bgSurface,
-            showCursor: _idleCursor.visible,
-            selectionColor: theme.selectionFill,
-            selectionControls: _selectionControls,
-            contextMenuBuilder: buildBistreEditableContextMenu,
-            rendererIgnoresPointer: true,
-            mouseCursor: MouseCursor.defer,
-            textDirection:
-                widget.textDirection ??
-                (widget.technical ? TextDirection.ltr : null),
-            maxLines: widget.obscureText ? 1 : widget.maxLines,
-            minLines: widget.obscureText ? 1 : widget.minLines,
-            obscureText: widget.obscureText,
-            keyboardType: widget.obscureText
-                ? TextInputType.visiblePassword
-                : singleLine
-                ? TextInputType.text
-                : TextInputType.multiline,
-            textInputAction: singleLine
-                ? TextInputAction.done
-                : TextInputAction.newline,
-            enableSuggestions: !widget.obscureText && !widget.technical,
-            autocorrect: !widget.obscureText && !widget.technical,
-            onChanged: widget.onChanged,
-            onSubmitted: singleLine
-                ? (_) {
-                    if (!isImeComposing(widget.controller.value) &&
-                        !_imeGuard.recentlyEndedComposing()) {
-                      widget.onSubmitted();
-                    }
-                  }
-                : null,
-            onTapOutside: widget.onTapOutside,
-            groupId: widget.tapRegionGroupId,
-            contentInsertionConfiguration: widget.contentInsertionConfiguration,
-          ),
-        ),
+        if (_scrollController != null)
+          ScrollEdgeFade(
+            fadeColor: widget.scrollEdgeFadeColor ?? theme.bgElevated,
+            controller: _scrollController,
+            child: editable,
+          )
+        else
+          editable,
       ],
     );
   }

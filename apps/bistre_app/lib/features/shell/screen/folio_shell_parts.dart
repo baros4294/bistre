@@ -62,28 +62,30 @@ class HeaderPressable extends StatelessWidget {
         isPhoneWidth(context) &&
         (ViewportLayoutScope.isTightPhoneOf(context) ||
             textScaleOf(context) >= 1.5);
-    return HoverHint(
-      message: onPressed != null ? semanticsLabel : '',
-      child: BistreInteractive(
-        focusNode: focusNode,
-        semanticsLabel: semanticsLabel,
-        expanded: expanded,
-        enabled: onPressed != null,
-        cursor: onPressed != null ? cursor : MouseCursor.defer,
-        focusBorderRadius: BistreRadius.r6,
-        onTap: onPressed,
-        builder: (_, hovered, _) => EaseDecoration(
-          decoration: bistreBox(
-            color: hovered && onPressed != null ? theme.hoverTint : null,
-            radius: BistreRadius.chip,
-          ),
-          child: BistreSpacing.xy(tightPhone ? 2 : 6, 3).pad(
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              widthFactor: 1,
-              heightFactor: 1,
-              child: child,
-            ).constrain(minHeight: 24),
+    return AdaptiveTapTarget(
+      child: HoverHint(
+        message: onPressed != null ? semanticsLabel : '',
+        child: BistreInteractive(
+          focusNode: focusNode,
+          semanticsLabel: semanticsLabel,
+          expanded: expanded,
+          enabled: onPressed != null,
+          cursor: onPressed != null ? cursor : MouseCursor.defer,
+          focusBorderRadius: BistreRadius.r6,
+          onTap: onPressed,
+          builder: (_, hovered, _) => EaseDecoration(
+            decoration: bistreBox(
+              color: hovered && onPressed != null ? theme.hoverTint : null,
+              radius: BistreRadius.chip,
+            ),
+            child: BistreSpacing.xy(tightPhone ? 2 : 6, 3).pad(
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                widthFactor: 1,
+                heightFactor: 1,
+                child: child,
+              ).constrain(minHeight: 24),
+            ),
           ),
         ),
       ),

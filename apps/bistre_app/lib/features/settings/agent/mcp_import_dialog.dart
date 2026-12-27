@@ -8,8 +8,8 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../shell/android_setup_modals.dart';
-import '../shell/settings_helpers.dart';
+import '../shared/settings_helpers.dart';
+import '../shared/settings_modal.dart';
 
 /// Opens the MCP JSON import dialog supporting both pasted `mcpServers` JSON and local file picking.
 Future<void> showMcpImportDialog(

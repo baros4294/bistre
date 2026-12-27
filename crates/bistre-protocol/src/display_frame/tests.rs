@@ -76,6 +76,7 @@ fn diff_render_rows_emits_patch_append_truncate() {
         ask_user: None,
         plan_approval: None,
         branch_fold: None,
+        display_frame_bin: None,
     };
 
     let prev = vec![make_row("r1", "hello"), make_row("r2", "draft")];

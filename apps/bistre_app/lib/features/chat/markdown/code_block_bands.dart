@@ -113,6 +113,7 @@ final class CodeBandStore {
     required bool wrap,
     required bool folded,
     required bool hasBoundedWidth,
+    bool highlight = true,
   }) {
     final rope = controller.sourceRope;
     final buf = controller.sourceBuffer;
@@ -144,14 +145,19 @@ final class CodeBandStore {
     }
     final lastNl = fresh.lastIndexOf('\n');
     if (lastNl >= 0) {
-      _appendSlice(fresh.substring(0, lastNl), env, controller.language);
+      _appendSlice(
+        fresh.substring(0, lastNl),
+        env,
+        controller.language,
+        highlight: highlight,
+      );
       _completeLineOffset += lastNl + 1;
       gutterDirty = true;
       needLayout = true;
     }
     final activeLine = lastNl >= 0 ? fresh.substring(lastNl + 1) : fresh;
     if ((closingNow || !controller.isOpen) && activeLine.isNotEmpty) {
-      _appendSlice(activeLine, env, controller.language);
+      _appendSlice(activeLine, env, controller.language, highlight: highlight);
       _completeLineOffset += activeLine.length;
       _trailingNoNewline = true;
       activeLineText = '';
@@ -169,6 +175,7 @@ final class CodeBandStore {
       wrap: wrap,
       folded: folded,
       hasBoundedWidth: hasBoundedWidth,
+      highlight: highlight,
     );
     return (needLayout || activeEffect == CodeSyncEffect.layout)
         ? CodeSyncEffect.layout
@@ -202,9 +209,14 @@ final class CodeBandStore {
     return src.substring(s, codeEnd.clamp(s, src.length));
   }
 
-  void _appendSlice(String slice, CodeSurfaceEnv env, String language) {
-    final span = slice.isEmpty
-        ? TextSpan(text: '', style: resolveCodeBaseStyle(env.theme))
+  void _appendSlice(
+    String slice,
+    CodeSurfaceEnv env,
+    String language, {
+    bool highlight = true,
+  }) {
+    final span = (slice.isEmpty || !highlight)
+        ? TextSpan(text: slice, style: resolveCodeBaseStyle(env.theme))
         : highlightCodeSpans(
             slice,
             env.theme,
@@ -228,6 +240,7 @@ final class CodeBandStore {
     required bool wrap,
     required bool folded,
     required bool hasBoundedWidth,
+    bool highlight = true,
   }) {
     if (activeLine == activeLineText && !activeDirty) {
       return CodeSyncEffect.none;
@@ -250,6 +263,7 @@ final class CodeBandStore {
       parentStyle,
       laidOutContentMaxWidth,
       wrap: wrap,
+      highlight: highlight,
     );
     final heightChanged = (activeHeight - prevH).abs() > 0.01;
     final widthChanged =
@@ -268,6 +282,7 @@ final class CodeBandStore {
     required double viewportCodeW,
     required double baseY,
     required bool wrap,
+    bool highlight = true,
   }) {
     final widthChanged =
         wrap &&
@@ -299,6 +314,7 @@ final class CodeBandStore {
         parentStyle,
         viewportCodeW,
         wrap: wrap,
+        highlight: highlight,
       );
     }
   }
@@ -309,6 +325,7 @@ final class CodeBandStore {
     TextStyle parentStyle,
     double contentMaxWidth, {
     required bool wrap,
+    bool highlight = true,
   }) {
     if (activeLineText.isEmpty) {
       activeHeight = activeWidth = 0.0;
@@ -316,7 +333,7 @@ final class CodeBandStore {
       return;
     }
     final p = activePainter ??= TextPainter(textDirection: TextDirection.ltr);
-    final span = controller.isOpen
+    final span = (controller.isOpen || !highlight)
         ? TextSpan(text: activeLineText, style: resolveCodeBaseStyle(env.theme))
         : highlightCodeSpans(
             activeLineText,

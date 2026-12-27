@@ -7,7 +7,7 @@ import '../design/controls/bistre_scrollbar.dart';
 import '../design/theme/bistre_theme.dart';
 import '../features/shell/controller/folio_controller.dart';
 import '../l10n/bistre_localizations.dart';
-import '../platform/desktop_host.dart';
+import '../platform/host_bridge.dart';
 import '../platform/host_memory.dart';
 import '../platform/target_platform.dart';
 import 'app_appearance.dart';
@@ -29,6 +29,7 @@ class BistreRootAppShell extends StatefulWidget {
     this.windowTitleListenable,
     this.tickersEnabled,
     this.syncAndroidSystemUi = false,
+    @visibleForTesting this.debugUseTwoPhaseBootGate,
   });
 
   final BistreLocalizationController l10nController;
@@ -38,6 +39,7 @@ class BistreRootAppShell extends StatefulWidget {
   final Listenable? windowTitleListenable;
   final bool? tickersEnabled;
   final bool syncAndroidSystemUi;
+  final bool? debugUseTwoPhaseBootGate;
   final Widget home;
 
   @override
@@ -47,6 +49,9 @@ class BistreRootAppShell extends StatefulWidget {
 class _BistreRootAppShellState extends State<BistreRootAppShell>
     with WidgetsBindingObserver {
   static bool get _isDesktop => kTargetIsDesktop;
+
+  bool get _useTwoPhaseBootGate =>
+      widget.debugUseTwoPhaseBootGate ?? !_isDesktop;
 
   BistreThemeData? _lastSyncedDesktopTheme;
   bool? _lastSyncedAndroidDark;
@@ -60,6 +65,10 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
   bool _listeningBoot = false;
 
   void _syncBootListener(FolioController ctrl) {
+    if (!_useTwoPhaseBootGate) {
+      _bootReady = true;
+      return;
+    }
     _bootReady = ctrl.bootState != BootState.loading;
     if (!_bootReady && !_listeningBoot) {
       ctrl.session.addListener(_onBootStateChanged);
@@ -86,7 +95,9 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
     _syncSystemBrightness();
     _syncBootListener(widget.folioController);
     if (_isDesktop) {
-      BistreDesktopHost.attachSystemThemeListener(_syncSystemBrightness);
+      BistreHostBridge.desktop?.attachSystemThemeListener(
+        _syncSystemBrightness,
+      );
       if (widget.windowTitleListenable != null) {
         widget.windowTitleListenable!.addListener(_syncWindowTitle);
         _syncWindowTitle();
@@ -115,7 +126,9 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
     _detachBootListener(widget.folioController);
     WidgetsBinding.instance.removeObserver(this);
     if (_isDesktop) {
-      BistreDesktopHost.detachSystemThemeListener(_syncSystemBrightness);
+      BistreHostBridge.desktop?.detachSystemThemeListener(
+        _syncSystemBrightness,
+      );
       widget.windowTitleListenable?.removeListener(_syncWindowTitle);
     }
     super.dispose();
@@ -162,7 +175,8 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
     final title = (widget.windowTitle ?? widget.appTitle)();
     if (_lastWindowTitle == title) return;
     _lastWindowTitle = title;
-    unawaited(BistreDesktopHost.setWindowTitle(title));
+    final desktop = BistreHostBridge.desktop;
+    if (desktop != null) unawaited(desktop.setWindowTitle(title));
   }
 
   void _scheduleChromeSync(BistreThemeData theme) {
@@ -204,14 +218,17 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
     }
     if (!_isDesktop || _lastSyncedDesktopTheme == theme) return;
     _lastSyncedDesktopTheme = theme;
-    unawaited(
-      BistreDesktopHost.syncWindowTheme(
-        isDark: theme.isDark,
-        captionColor: theme.bgCanvas,
-        textColor: theme.inkPrimary,
-        borderColor: theme.windowBorder,
-      ),
-    );
+    final desktop = BistreHostBridge.desktop;
+    if (desktop != null) {
+      unawaited(
+        desktop.syncWindowTheme(
+          isDark: theme.isDark,
+          captionColor: theme.bgCanvas,
+          textColor: theme.inkPrimary,
+          borderColor: theme.windowBorder,
+        ),
+      );
+    }
   }
 
   Widget _buildAppChild(
@@ -243,7 +260,7 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
 
   @override
   Widget build(BuildContext context) {
-    if (!_bootReady) {
+    if (_useTwoPhaseBootGate && !_bootReady) {
       final isDark = widget.folioController.appearance.value.isDark;
       return ColoredBox(
         color: isDark

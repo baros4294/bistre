@@ -219,6 +219,7 @@ EngineRenderRow _readRow(BinReader r) {
           summary: r.readString(),
         )
       : null;
+  final displayFrameBin = (flags & (1 << 5)) != 0 ? r.readBytes() : null;
   return EngineRenderRow(
     key: key,
     kind: kind,
@@ -242,6 +243,7 @@ EngineRenderRow _readRow(BinReader r) {
     planTitle: planTitle,
     planSummary: planSummary,
     branchFold: branchFold,
+    displayFrameBin: displayFrameBin,
   );
 }
 

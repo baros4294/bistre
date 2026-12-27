@@ -13,6 +13,7 @@ import '../design/design_tokens_docs_suite.dart' as s13;
 import '../design/ink_primitives_sloc_test.dart' as s23;
 import '../design/overlay_focus_trap_test.dart' as s11;
 import '../design/wave32_iconography_craft_test.dart' as s28;
+import '../design/wave74_shortcuts_focus_split_pane_test.dart' as s29;
 import '../markdown/markdown_math_rich_test.dart' as s08;
 import '../markdown/markdown_streaming_test.dart' as s07;
 import '../settings/settings_agent_ota_test.dart' as s03;
@@ -54,6 +55,7 @@ const List<ShardSuite> shard1Suites = <ShardSuite>[
   ShardSuite('chat/composer_popover_anchor_test.dart', s24.main),
   ShardSuite('shell/folio_controller_sloc_test.dart', s25.main),
   ShardSuite('design/wave32_iconography_craft_test.dart', s28.main),
+  ShardSuite('design/wave74_shortcuts_focus_split_pane_test.dart', s29.main),
 ];
 
 void main() => runShard(shard1Suites);

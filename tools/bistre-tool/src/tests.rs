@@ -2403,8 +2403,8 @@ fn perf_parses_chat_ready_markers_and_emits_private_memory_metrics() -> Result<(
     };
     let metrics = evaluate_release_metrics(
         TargetPlatform::Linux,
-        &[120, 110, 115],
-        &[260, 240, 250],
+        &[18, 16, 17],
+        &[28, 24, 26],
         Some(app_mem),
         Some(daemon_mem),
     )?;
@@ -2414,8 +2414,9 @@ fn perf_parses_chat_ready_markers_and_emits_private_memory_metrics() -> Result<(
             .find(|m| m.name == name)
             .ok_or_else(|| format!("missing metric {name}"))
     };
-    assert_eq!(by_name("desktop_first_frame_ms")?.value, 115);
-    assert_eq!(by_name("desktop_chat_ready_ms")?.value, 250);
+    assert_eq!(by_name("desktop_first_frame_ms")?.value, 17);
+    assert_eq!(by_name("desktop_chat_ready_ms")?.value, 26);
+    assert_eq!(by_name("desktop_chat_ready_ms")?.hard_fail, Some(30));
     assert_eq!(by_name("desktop_idle_rss_mib")?.value, 90);
     assert_eq!(by_name("desktop_idle_rss_mib")?.hard_fail, None);
     assert_eq!(by_name("desktop_idle_private_mib")?.value, 44);
@@ -2423,6 +2424,22 @@ fn perf_parses_chat_ready_markers_and_emits_private_memory_metrics() -> Result<(
     assert_eq!(by_name("daemon_idle_rss_mib")?.value, 18);
     assert_eq!(by_name("daemon_idle_private_mib")?.value, 10);
     assert!(metrics.iter().all(|m| m.status == MetricStatus::Ok));
+
+    let over_boot = evaluate_release_metrics(
+        TargetPlatform::Linux,
+        &[31],
+        &[31],
+        Some(app_mem),
+        Some(daemon_mem),
+    )?;
+    assert_eq!(
+        over_boot
+            .iter()
+            .find(|m| m.name == "desktop_chat_ready_ms")
+            .ok_or_else(|| "missing desktop_chat_ready_ms".to_owned())?
+            .status,
+        MetricStatus::Fail
+    );
 
     let over_priv = ProcessMemory {
         working_set_bytes: 40 * 1024 * 1024,
@@ -2432,8 +2449,8 @@ fn perf_parses_chat_ready_markers_and_emits_private_memory_metrics() -> Result<(
     };
     let win_metrics = evaluate_release_metrics(
         TargetPlatform::Windows,
-        &[90],
-        &[180],
+        &[18],
+        &[25],
         Some(over_priv),
         Some(daemon_mem),
     )?;
@@ -3370,8 +3387,8 @@ fn perf_windows_cim_prefers_resident_private_working_set_over_commit() -> Result
 
     let ok_metrics = evaluate_release_metrics(
         TargetPlatform::Windows,
-        &[80],
-        &[90],
+        &[18],
+        &[24],
         Some(app_mem),
         Some(daemon_mem),
     )?;

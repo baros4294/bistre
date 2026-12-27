@@ -579,17 +579,20 @@ String _renderInlineMath(String tex) {
     return inner.length <= 2 ? '√$inner' : '√($inner)';
   });
   out = substituteMathSymbols(out);
-  // Convert `^{...}` / `^x` and `_{...}` / `_x` to Unicode superscripts/subscripts when supported.
-  out = out.replaceAllMapped(_kTexSupPattern, (m) {
+  // Convert `^{...}` / `^x` and `_{...}` / `_x` to Unicode scripts when supported.
+  String applyScript(
+    String s,
+    RegExp pat,
+    String prefix,
+    String from,
+    String to,
+  ) => s.replaceAllMapped(pat, (m) {
     final body = m.group(1) ?? m.group(2) ?? '';
-    final mapped = _toUnicodeScript(body, _kSupFrom, _kSupTo);
-    return mapped ?? '^${m.group(1) != null ? '{$body}' : body}';
+    final mapped = _toUnicodeScript(body, from, to);
+    return mapped ?? '$prefix${m.group(1) != null ? '{$body}' : body}';
   });
-  out = out.replaceAllMapped(_kTexSubPattern, (m) {
-    final body = m.group(1) ?? m.group(2) ?? '';
-    final mapped = _toUnicodeScript(body, _kSubFrom, _kSubTo);
-    return mapped ?? '_${m.group(1) != null ? '{$body}' : body}';
-  });
+  out = applyScript(out, _kTexSupPattern, '^', _kSupFrom, _kSupTo);
+  out = applyScript(out, _kTexSubPattern, '_', _kSubFrom, _kSubTo);
   return out
       .replaceAll('{', '')
       .replaceAll('}', '')

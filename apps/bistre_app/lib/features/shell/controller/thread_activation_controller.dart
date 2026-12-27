@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../chat/markdown/markdown_folio_view.dart';
+import '../../chat/markdown/markdown_frame_cache.dart';
 import 'folio_controller.dart';
 import 'stores/render_projection_sync.dart'
     show renderProjectionKeyFor, seedThreadRenderProjection;
@@ -159,6 +160,9 @@ class ThreadActivationController {
               (fetched.rows.isEmpty && snapshot.activeNodes.isNotEmpty))
           ? null
           : fetched;
+    }
+    if (proj != null) {
+      MarkdownFrameCache.hydrateFromProjection(proj);
     }
     _finalizeThreadCommit(
       thread,
