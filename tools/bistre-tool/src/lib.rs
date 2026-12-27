@@ -15,6 +15,7 @@ pub mod i18n;
 pub mod io_util;
 pub mod orphan_checks;
 pub mod perf;
+pub mod release_prepare;
 pub mod settings_checks;
 pub mod size_check;
 pub mod text_checks;

@@ -1,11 +1,11 @@
 //! Dual-lane steering queue operations (`steering_queue`).
 
-use bistre_protocol::{BistreResult, SteeringLane, SteeringMessage};
+use bistre_protocol::{BistreResult, DiagnosticKey, SteeringLane, SteeringMessage};
 use rusqlite::{Connection, Transaction, params};
+use uuid::Uuid;
 
-use crate::{
-    StorageHandle, harness::map_steering_row, query_all, query_opt, thread_repo::exec_cached,
-};
+use crate::durability::err_detail;
+use crate::{StorageHandle, now_unix_ms, query_all, query_opt, thread_repo::exec_cached};
 
 pub(crate) const PENDING_STEERING_ALL_SQL: &str = "SELECT id, thread_id, run_id, content, attachments_json, status, lane, created_at_ms FROM steering_queue WHERE thread_id = ?1 AND status = 'pending' ORDER BY created_at_ms ASC, rowid ASC";
 pub(crate) const PENDING_STEERING_BY_LANE_SQL: &str = "SELECT id, thread_id, run_id, content, attachments_json, status, lane, created_at_ms FROM steering_queue WHERE thread_id = ?1 AND status = 'pending' AND lane = ?2 ORDER BY created_at_ms ASC, rowid ASC";
@@ -51,6 +51,61 @@ pub(crate) fn drain_steering_on(
 }
 
 impl StorageHandle {
+    /// Enqueues a mid-stream user steering or follow-up message persisted in SQLite WAL.
+    pub fn enqueue_steering_message(
+        &self,
+        thread_id: String,
+        run_id: Option<String>,
+        content: &str,
+        attachments_json: String,
+        lane: SteeringLane,
+    ) -> BistreResult<SteeringMessage> {
+        let clean = content.trim().to_owned();
+        let trimmed_att = attachments_json.trim();
+        let has_payload = !trimmed_att.is_empty() && trimmed_att != "[]";
+        if clean.is_empty() && !has_payload {
+            return Err(err_detail(
+                DiagnosticKey::InvalidInput,
+                "empty_steering_message",
+            ));
+        }
+        let now = now_unix_ms();
+        let msg = SteeringMessage {
+            id: Uuid::now_v7().to_string(),
+            thread_id,
+            run_id,
+            content: clean,
+            attachments_json,
+            status: "pending".to_owned(),
+            lane,
+            created_at_ms: now,
+        };
+        self.write(move |conn| {
+            exec_cached(
+                conn,
+                "INSERT INTO steering_queue (id, thread_id, run_id, content, attachments_json, status, lane, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, 'pending', ?6, ?7)",
+                params![msg.id, msg.thread_id, msg.run_id, msg.content, msg.attachments_json, msg.lane.as_str(), now],
+            )?;
+            Ok(msg)
+        })
+    }
+
+    /// Lists pending steering messages for a thread in FIFO order.
+    pub fn list_pending_steering(&self, thread_id: &str) -> BistreResult<Vec<SteeringMessage>> {
+        pending_steering_on(&*self.open_reader()?, thread_id, None)
+    }
+
+    /// Atomically pops all pending steering messages for a thread and marks them `injected`.
+    pub fn drain_pending_steering(&self, thread_id: String) -> BistreResult<Vec<SteeringMessage>> {
+        self.write_tx(move |tx| drain_steering_on(tx, &thread_id, None))
+    }
+
+    /// Cancels and removes a pending steering message before it is injected.
+    pub fn delete_steering_message(&self, steering_id: String) -> BistreResult<()> {
+        let sql = "UPDATE steering_queue SET status = 'cancelled' WHERE id = ?1";
+        self.write_exec(sql, [steering_id]).map(|_| ())
+    }
+
     pub fn has_pending_steering_in_lane(
         &self,
         tid: &str,
@@ -103,4 +158,17 @@ impl StorageHandle {
             None => query_opt(c, TAKE_PENDING_STEERING_LATEST_SQL, [tid], map_steering_row),
         })
     }
+}
+
+fn map_steering_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SteeringMessage> {
+    Ok(SteeringMessage {
+        id: row.get(0)?,
+        thread_id: row.get(1)?,
+        run_id: row.get(2)?,
+        content: row.get(3)?,
+        attachments_json: row.get(4)?,
+        status: row.get(5)?,
+        lane: SteeringLane::parse(&row.get::<_, String>(6)?),
+        created_at_ms: row.get(7)?,
+    })
 }

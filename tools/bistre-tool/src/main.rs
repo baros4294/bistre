@@ -6,6 +6,7 @@
 //! - `bistre-tool i18n-gen`
 //! - `bistre-tool verify-elf <path>`
 //! - `bistre-tool version [show | bump <major|minor|patch|X.Y.Z[-pre]>]`
+//! - `bistre-tool release-prepare [--dry-run] [--json] [--to <rev>]`
 //! - `bistre-tool ffi-isolation`
 //! - `bistre-tool perf [--mode all|release|profile] [--runs N] [--settle-secs N] [--json]`
 //! - `bistre-tool size-check [--platform linux|windows] [--json]`
@@ -19,7 +20,9 @@ use bistre_tool::i18n::{check_i18n, gen_i18n};
 use bistre_tool::perf::{PerfMode, PerfOptions, format_perf_report, run_perf};
 use bistre_tool::size_check::{TargetPlatform, format_size_report, run_size_check};
 use bistre_tool::text_checks::check_ffi_isolation;
-use bistre_tool::version::{read_app_version, write_app_version};
+use bistre_tool::version::{
+    ReleasePrepareOptions, prepare_release, read_app_version, write_app_version,
+};
 use bistre_tool::{Finding, run_check};
 
 fn main() -> ExitCode {
@@ -91,6 +94,7 @@ fn dispatch() -> Result<usize, String> {
             Ok(failures)
         }
         "version" => handle_version(&root, rest),
+        "release-prepare" => handle_release_prepare(&root, rest),
         "ffi-isolation" => {
             check_ffi_isolation(&root)?;
             let mut out = io::stdout().lock();
@@ -225,6 +229,64 @@ fn handle_version(root: &Path, args: &[String]) -> Result<usize, String> {
     }
 }
 
+fn handle_release_prepare(root: &Path, args: &[String]) -> Result<usize, String> {
+    let mut opts = ReleasePrepareOptions::default();
+    let mut json = false;
+    let mut idx = 0_usize;
+    while let Some(arg) = args.get(idx).map(String::as_str) {
+        match arg {
+            "--dry-run" => opts.dry_run = true,
+            "--json" => json = true,
+            "--to" => {
+                idx += 1;
+                let val = args
+                    .get(idx)
+                    .ok_or_else(|| "option `--to` requires a git revision".to_owned())?;
+                opts.to_ref = Some(val.clone());
+            }
+            other => {
+                return Err(format!("unknown release-prepare option `{other}`"));
+            }
+        }
+        idx += 1;
+    }
+
+    let report = prepare_release(root, &opts)?;
+    let mut out = io::stdout().lock();
+    if json {
+        let encoded = serde_json::to_string_pretty(&report)
+            .map_err(|e| format!("json encode failed: {e}"))?;
+        writeln!(out, "{encoded}").map_err(|e| format!("stdout write failed: {e}"))?;
+    } else if let (Some(next_sem), Some(bump)) = (&report.next_semver, report.bump) {
+        let mode = if report.applied {
+            "prepared"
+        } else {
+            "dry-run"
+        };
+        writeln!(
+            out,
+            "release-prepare ({mode}): {} -> {next_sem} ({}, {} user-facing / {} total commits since {})",
+            report.current_semver,
+            bump.as_str(),
+            report.user_facing_commits,
+            report.total_commits,
+            report.base_tag
+        )
+        .map_err(|e| format!("stdout write failed: {e}"))?;
+        if let Some(section) = &report.changelog_section {
+            writeln!(out, "\n{section}").map_err(|e| format!("stdout write failed: {e}"))?;
+        }
+    } else {
+        writeln!(
+            out,
+            "release-prepare: no release needed (current {}, {} commits since {})",
+            report.current_semver, report.total_commits, report.base_tag
+        )
+        .map_err(|e| format!("stdout write failed: {e}"))?;
+    }
+    Ok(0)
+}
+
 fn emit_findings(findings: &[Finding], json: bool) -> Result<usize, String> {
     let mut out = io::stdout().lock();
     if json {
@@ -260,6 +322,7 @@ fn print_usage() -> Result<(), String> {
            i18n-gen                                 Regenerate l10n Dart keys and compact assets\n\
            verify-elf <path>                        Verify Android 15+ 16 KiB ELF PT_LOAD alignment\n\
            version [show | bump <part>]             Show or bump unified app version\n\
+           release-prepare [--dry-run] [--json]     Infer next SemVer bump and update CHANGELOG.md\n\
            ffi-isolation                            Verify bistre-ffi does not pull heavy crates\n\
            perf [--mode all|release|profile] [...]  Measure desktop cold-start, idle RSS, and Dart heap\n\
            size-check [--platform linux|windows]    Verify desktop binary and release bundle sizes"

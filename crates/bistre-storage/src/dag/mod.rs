@@ -22,8 +22,8 @@ pub(crate) use read::list_dag_nodes_on;
 #[cfg(test)]
 pub(crate) use read::{LIST_DAG_NODES_BY_KIND_SQL, LIST_DAG_NODES_SQL, WALK_DAG_BRANCH_SQL};
 use read::{
-    SELECT_DAG_NODE, decode_dag_node_with_parents, get_dag_node_on, get_dag_ref_on,
-    list_dag_refs_on, load_thread_dag_on, load_thread_edges_map, map_raw_node_row,
+    decode_dag_node_with_parents, get_dag_node_on, get_dag_ref_on, list_dag_refs_on,
+    load_thread_dag_on, load_thread_edges_map, map_raw_node_row, select_dag_node_sql,
     walk_dag_branch_on,
 };
 use write::build_multi_values_sql;

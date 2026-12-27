@@ -4,7 +4,10 @@ use bistre_protocol::{BistreResult, SearchHit, SearchNodesFilter};
 use rusqlite::{Connection, params_from_iter, types::Value};
 
 use super::tokenizer::escape_like_pattern;
-use super::{NODE_HIT_SELECT, map_search_hit};
+use super::{map_search_hit, node_hit_select_sql};
+
+const SCAN_NODES_PREFIX_SQL: &str =
+    node_hit_select_sql!("FROM nodes n LEFT JOIN threads t ON t.id = n.thread_id WHERE 1=1");
 
 pub(crate) struct SqlQuery {
     pub sql: String,
@@ -89,9 +92,7 @@ pub(crate) fn build_scan_query(
     filter: &SearchNodesFilter,
     limit: i64,
 ) -> SqlQuery {
-    let mut q = SqlQuery::new(format!(
-        "{NODE_HIT_SELECT}FROM nodes n LEFT JOIN threads t ON t.id = n.thread_id WHERE 1=1"
-    ));
+    let mut q = SqlQuery::new(SCAN_NODES_PREFIX_SQL);
     append_like_terms(&mut q, "n", terms.iter().map(String::as_str));
     append_node_filters(&mut q, ("n", "t"), thread_id, filter);
     let order = if thread_id.is_none()

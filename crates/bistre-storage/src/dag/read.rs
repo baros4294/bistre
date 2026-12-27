@@ -34,10 +34,28 @@ fn decode_dag_ref((thread_id, ref_name, head, updated_at_ms): RawRefRow) -> Bist
     })
 }
 
-pub(super) const SELECT_DAG_NODE: &str =
-    "SELECT thread_id, id, kind, payload_json, created_at_ms FROM nodes";
-const SELECT_DAG_REF: &str =
-    "SELECT thread_id, ref_name, head_node_id, updated_at_ms FROM dag_refs";
+macro_rules! select_dag_node_sql {
+    ($suffix:literal) => {
+        concat!(
+            "SELECT thread_id, id, kind, payload_json, created_at_ms FROM nodes",
+            $suffix
+        )
+    };
+}
+pub(super) use select_dag_node_sql;
+
+macro_rules! select_dag_ref_sql {
+    ($suffix:literal) => {
+        concat!(
+            "SELECT thread_id, ref_name, head_node_id, updated_at_ms FROM dag_refs",
+            $suffix
+        )
+    };
+}
+
+const GET_DAG_NODE_SQL: &str = select_dag_node_sql!(" WHERE thread_id = ?1 AND id = ?2");
+const GET_DAG_REF_SQL: &str = select_dag_ref_sql!(" WHERE thread_id = ?1 AND ref_name = ?2");
+const LIST_DAG_REFS_SQL: &str = select_dag_ref_sql!(" WHERE thread_id = ?1 ORDER BY ref_name ASC");
 
 fn row_str<'a>(r: &'a rusqlite::Row<'_>, idx: usize) -> BistreResult<&'a str> {
     r.get_ref(idx)
@@ -197,11 +215,10 @@ pub(super) fn get_dag_node_on(
     thread_id: &str,
     id: &NodeId,
 ) -> BistreResult<Option<DagNode>> {
-    let sql = format!("{SELECT_DAG_NODE} WHERE thread_id = ?1 AND id = ?2");
     let id_hex = id.to_hex();
     let Some(row) = query_opt(
         &snap,
-        &sql,
+        GET_DAG_NODE_SQL,
         params![thread_id, id_hex.as_str()],
         map_raw_node_row,
     )?
@@ -224,15 +241,18 @@ pub(super) fn get_dag_ref_on(
     thread_id: &str,
     ref_name: &str,
 ) -> BistreResult<Option<DagRef>> {
-    let sql = format!("{SELECT_DAG_REF} WHERE thread_id = ?1 AND ref_name = ?2");
-    query_opt(conn, &sql, params![thread_id, ref_name], map_dag_ref_row)?
-        .map(decode_dag_ref)
-        .transpose()
+    query_opt(
+        conn,
+        GET_DAG_REF_SQL,
+        params![thread_id, ref_name],
+        map_dag_ref_row,
+    )?
+    .map(decode_dag_ref)
+    .transpose()
 }
 
 pub(super) fn list_dag_refs_on(conn: &Connection, thread_id: &str) -> BistreResult<Vec<DagRef>> {
-    let sql = format!("{SELECT_DAG_REF} WHERE thread_id = ?1 ORDER BY ref_name ASC");
-    query_all(conn, &sql, [thread_id], map_dag_ref_row)?
+    query_all(conn, LIST_DAG_REFS_SQL, [thread_id], map_dag_ref_row)?
         .into_iter()
         .map(decode_dag_ref)
         .collect()

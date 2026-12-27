@@ -1,17 +1,25 @@
 //! Deterministic, bounded normalization and syntactic repair for streamed tool-call JSON objects.
 
-use serde_json::Value;
-
 const MAX_TOOL_JSON_REPAIR_BYTES: usize = 256 * 1024;
 const MAX_TOOL_JSON_REPAIR_DEPTH: usize = 64;
+
+/// Validates any JSON value without allocating a `serde_json::Value` DOM.
+pub(crate) fn is_valid_json(trimmed: &str) -> bool {
+    serde_json::from_str::<serde::de::IgnoredAny>(trimmed).is_ok()
+}
+
+/// Validates a JSON object (already trimmed) without allocating a `serde_json::Value` DOM.
+pub(crate) fn is_valid_json_object(trimmed: &str) -> bool {
+    trimmed.starts_with('{') && is_valid_json(trimmed)
+}
 
 pub(crate) fn normalize_tool_args(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Some("{}".to_owned());
     }
-    if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
-        return val.is_object().then(|| raw.to_owned());
+    if is_valid_json_object(trimmed) {
+        return Some(raw.to_owned());
     }
     repair_tool_json_object(trimmed)
 }
@@ -69,7 +77,58 @@ fn repair_tool_json_object(trimmed: &str) -> Option<String> {
     while let Some(close) = stack.pop() {
         out.push(close);
     }
-    crate::ok_opt(serde_json::from_str::<Value>(&out))
-        .filter(Value::is_object)
-        .map(|_| out)
+    is_valid_json_object(&out).then_some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zero_dom_json_validation_handles_objects_primitives_and_garbage() {
+        assert!(is_valid_json("{}"));
+        assert!(is_valid_json(r#"{"a":[1,true,null,"x"]}"#));
+        assert!(is_valid_json("[1,2,3]"));
+        assert!(is_valid_json(r#""hello""#));
+        assert!(is_valid_json("42"));
+        assert!(is_valid_json("null"));
+        assert!(!is_valid_json(""));
+        assert!(!is_valid_json("   "));
+        assert!(!is_valid_json("{}{}"));
+        assert!(!is_valid_json(r#"{"a":1} trailing"#));
+
+        assert!(is_valid_json_object("{}"));
+        assert!(is_valid_json_object(r#"{"nested":{"k":"v"}}"#));
+        assert!(!is_valid_json_object(" {}"));
+        assert!(!is_valid_json_object("[1,2]"));
+        assert!(!is_valid_json_object(r#""str""#));
+        assert!(!is_valid_json_object("123"));
+        assert!(!is_valid_json_object("true"));
+        assert!(!is_valid_json_object("null"));
+        assert!(!is_valid_json_object(r#"{"a":1} garbage"#));
+        assert!(!is_valid_json_object(r#"{"a":1"#));
+    }
+
+    #[test]
+    fn normalize_tool_args_handles_whitespace_non_objects_and_repairs() {
+        assert_eq!(normalize_tool_args(""), Some("{}".to_owned()));
+        assert_eq!(normalize_tool_args("  \n\t "), Some("{}".to_owned()));
+        assert_eq!(
+            normalize_tool_args("  {\"path\":\"a.rs\"}  "),
+            Some("  {\"path\":\"a.rs\"}  ".to_owned())
+        );
+        assert_eq!(normalize_tool_args("[1,2,3]"), None);
+        assert_eq!(normalize_tool_args(r#""just a string""#), None);
+        assert_eq!(normalize_tool_args("42"), None);
+        assert_eq!(normalize_tool_args(r#"{"a":1} trailing"#), None);
+        assert_eq!(
+            normalize_tool_args(r#"{"a":1,}"#),
+            Some(r#"{"a":1}"#.to_owned())
+        );
+        assert_eq!(
+            normalize_tool_args(r#"{"a":[1,2,"#),
+            Some(r#"{"a":[1,2]}"#.to_owned())
+        );
+        assert_eq!(normalize_tool_args(r#"{"a":"unterminated"#), None);
+    }
 }

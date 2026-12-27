@@ -7,6 +7,10 @@ use std::path::Path;
 use regex_lite::Regex;
 
 use crate::io_util::{read_string_opt, write_string};
+pub use crate::release_prepare::{
+    ReleaseBump, ReleasePrepareOptions, ReleasePrepareReport, infer_release_bump, prepare_release,
+    prepend_changelog_section, render_changelog_section,
+};
 
 /// Unified `SemVer` 2.0.0 version plus monotonic Android build number (`versionCode`).
 #[derive(Debug, Clone, PartialEq, Eq)]

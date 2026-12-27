@@ -32,20 +32,34 @@ pub use tokenizer::{
     escape_like_pattern, prepare_query, sanitize_fts_or_query, sanitize_fts_query, strip_nul_bytes,
 };
 
-macro_rules! search_sql {
-    ($fts:literal) => {
+macro_rules! node_hit_select_sql {
+    ($($suffix:literal),+) => {
         concat!(
             "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms, COALESCE(t.title, ''), COALESCE(t.workspace_id, '') ",
+            $($suffix),+
+        )
+    };
+}
+pub(crate) use node_hit_select_sql;
+
+macro_rules! search_sql {
+    ($fts:literal) => {
+        node_hit_select_sql!(
             "FROM (SELECT ", $fts, ".rowid AS hit_rowid FROM ", $fts, " WHERE ", $fts, " MATCH ?1 ORDER BY ", $fts,
             ".rank LIMIT ?2) h CROSS JOIN nodes n ON n.rowid = h.hit_rowid LEFT JOIN threads t ON t.id = n.thread_id"
         )
     };
     ($fts:literal, thread) => {
-        concat!(
-            "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms, COALESCE(t.title, ''), COALESCE(t.workspace_id, '') ",
+        node_hit_select_sql!(
             "FROM (SELECT ", $fts, ".rowid AS hit_rowid FROM ", $fts, " CROSS JOIN nodes nf ON nf.rowid = ", $fts,
             ".rowid WHERE ", $fts, " MATCH ?1 AND nf.thread_id = ?2 ORDER BY ", $fts,
             ".rank LIMIT ?3) h CROSS JOIN nodes n ON n.rowid = h.hit_rowid LEFT JOIN threads t ON t.id = n.thread_id"
+        )
+    };
+    (filtered, $fts:literal, $jt:literal) => {
+        node_hit_select_sql!(
+            "FROM (SELECT ", $fts, ".rowid AS hit_rowid FROM ", $fts,
+            " CROSS JOIN nodes nf ON nf.rowid = ", $fts, ".rowid", $jt, " WHERE ", $fts, " MATCH ?1"
         )
     };
 }
@@ -54,7 +68,18 @@ pub(crate) const SEARCH_IN_THREAD_SQL: &str = search_sql!("nodes_fts", thread);
 pub(crate) const SEARCH_ALL_SQL: &str = search_sql!("nodes_fts");
 pub(crate) const SEARCH_CJK_IN_THREAD_SQL: &str = search_sql!("nodes_fts_cjk", thread);
 pub(crate) const SEARCH_CJK_ALL_SQL: &str = search_sql!("nodes_fts_cjk");
-pub(crate) const NODE_HIT_SELECT: &str = "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms, COALESCE(t.title, ''), COALESCE(t.workspace_id, '') ";
+const FILTERED_WORD_SQL: &str = search_sql!(filtered, "nodes_fts", "");
+const FILTERED_WORD_WS_SQL: &str = search_sql!(
+    filtered,
+    "nodes_fts",
+    " CROSS JOIN threads tf ON tf.id = nf.thread_id"
+);
+const FILTERED_CJK_SQL: &str = search_sql!(filtered, "nodes_fts_cjk", "");
+const FILTERED_CJK_WS_SQL: &str = search_sql!(
+    filtered,
+    "nodes_fts_cjk",
+    " CROSS JOIN threads tf ON tf.id = nf.thread_id"
+);
 
 #[derive(Clone, Copy)]
 enum FtsIndex {
@@ -218,14 +243,13 @@ fn run_fts_query(
             None => crate::query_all(conn, all_sql, params![fts_query, limit], mapper),
         };
     }
-    let jt = filter
-        .workspace_id
-        .as_ref()
-        .map_or("", |_| " CROSS JOIN threads tf ON tf.id = nf.thread_id");
-    let mut q = SqlQuery::new(format!(
-        "{NODE_HIT_SELECT}FROM (SELECT {fts}.rowid AS hit_rowid FROM {fts} \
-         CROSS JOIN nodes nf ON nf.rowid = {fts}.rowid{jt} WHERE {fts} MATCH ?1"
-    ));
+    let prefix = match (fts == "nodes_fts_cjk", filter.workspace_id.is_some()) {
+        (true, true) => FILTERED_CJK_WS_SQL,
+        (true, false) => FILTERED_CJK_SQL,
+        (false, true) => FILTERED_WORD_WS_SQL,
+        (false, false) => FILTERED_WORD_SQL,
+    };
+    let mut q = SqlQuery::new(prefix);
     q.bind.push(Value::Text(fts_query.to_owned()));
     append_node_filters(&mut q, ("nf", "tf"), thread_id, filter);
     append_like_terms(&mut q, "nf", short_terms.iter().copied());

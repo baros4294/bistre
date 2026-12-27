@@ -53,6 +53,14 @@ def _make_valid_manifest(
             "sha256": _sha256_bytes(payload),
             "size_bytes": len(payload),
         }
+    sbom_lines: list[str] = []
+    for sbom_name in verify_release_manifest.expected_sbom_filenames(tag):
+        sbom_payload = json.dumps({"bomFormat": "CycloneDX", "specVersion": "1.5", "components": []}).encode("utf-8")
+        (dist_dir / sbom_name).write_bytes(sbom_payload)
+        sbom_lines.append(f"{_sha256_bytes(sbom_payload)}  {sbom_name}")
+    (dist_dir / verify_release_manifest.SBOM_CHECKSUMS_FILENAME).write_text(
+        "\n".join(sbom_lines) + "\n", encoding="utf-8"
+    )
     return {
         "format": 2,
         "semver": tag.lstrip("v"),
@@ -728,6 +736,32 @@ class VerifyReleaseManifestTests(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, pattern):
                     verify_release_manifest.verify_pre_sign(mpath, dist, "v2.8.0", "baros4294/bistre", now_ms=now_ms)
 
+    def test_verify_pre_sign_fails_closed_when_sbom_or_checksum_missing(self) -> None:
+        now_ms = 1_700_000_000_000
+        for remove_name in (
+            *verify_release_manifest.expected_sbom_filenames("v2.8.0"),
+            verify_release_manifest.SBOM_CHECKSUMS_FILENAME,
+        ):
+            with tempfile.TemporaryDirectory() as td:
+                root = pathlib.Path(td)
+                dist = root / "dist"
+                dist.mkdir()
+                mpath = root / "manifest.json"
+                mpath.write_text(json.dumps(_make_valid_manifest(dist)), encoding="utf-8")
+                (dist / remove_name).unlink()
+                with self.assertRaisesRegex(SystemExit, "missing from dist/"):
+                    verify_release_manifest.verify_pre_sign(mpath, dist, "v2.8.0", "baros4294/bistre", now_ms=now_ms)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            dist = root / "dist"
+            dist.mkdir()
+            mpath = root / "manifest.json"
+            mpath.write_text(json.dumps(_make_valid_manifest(dist)), encoding="utf-8")
+            (dist / "bistre-v2.8.0-daemon.cdx.json").write_text('{"tampered": true}', encoding="utf-8")
+            with self.assertRaisesRegex(SystemExit, "SBOM sha256 mismatch"):
+                verify_release_manifest.verify_pre_sign(mpath, dist, "v2.8.0", "baros4294/bistre", now_ms=now_ms)
+
     def test_verify_post_sign_stub_minisign_args_and_failure(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = pathlib.Path(td)
@@ -818,6 +852,8 @@ def _run_automerge_with_stub_gh(
     api_checks_outcomes: list[tuple[int, str]] | None = None,
     workflow_run_outcomes: list[tuple[int, str]] | None = None,
     head_ref: str = "stitch/test-pr",
+    author: str = "bot",
+    token_owner: str = "baros4294",
     check: bool = True,
     input_pr: str = "42",
     event_name: str = "workflow_dispatch",
@@ -883,7 +919,7 @@ def _run_automerge_with_stub_gh(
             "        'number': 42, 'state': 'open', 'draft': False,\n"
             "        'base': {'ref': 'main'},\n"
             f"        'head': {{'ref': {head_ref!r}, 'sha': 'abc1234', 'repo': {{'full_name': 'baros4294/bistre'}}}},\n"
-            "        'user': {'login': 'bot'},\n"
+            f"        'user': {{'login': {author!r}}},\n"
             "    }))\n"
             "elif args[:1] == ['api'] and '/pulls?' in api_path:\n"
             "    pop_outcome('api_pull')\n"
@@ -894,6 +930,8 @@ def _run_automerge_with_stub_gh(
             "    outcomes_path.write_text(json.dumps(data), encoding='utf-8')\n"
             "    for page in pages:\n"
             "        print(json.dumps(page))\n"
+            "elif args[:2] == ['api', 'user']:\n"
+            f"    print({token_owner!r})\n"
             "elif args[:1] == ['api'] and '/check-runs' in api_path:\n"
             "    pop_outcome('api_checks')\n"
             "    data = json.loads(outcomes_path.read_text(encoding='utf-8'))\n"
@@ -1177,6 +1215,59 @@ class AutomergeWorkflowTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertFalse(any(c["args"][:2] == ["pr", "merge"] for c in calls))
         self.assertFalse(any(c["args"][:2] == ["workflow", "run"] for c in calls))
+
+    def test_automerge_accepts_release_train_branch_for_bot_and_token_owner(self) -> None:
+        workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
+        script = _extract_automerge_run_script(workflow_text)
+
+        bot_proc, bot_calls = _run_automerge_with_stub_gh(
+            script, "", "ghs_fallback_token", head_ref="chore/release-train", author="github-actions[bot]"
+        )
+        self.assertEqual(bot_proc.returncode, 0)
+        self.assertTrue(any(c["args"][:2] == ["pr", "merge"] for c in bot_calls))
+
+        owner_proc, owner_calls = _run_automerge_with_stub_gh(
+            script, "ghp_custom_token", "ghs_fallback_token", head_ref="chore/release-train", author="baros4294", token_owner="baros4294"
+        )
+        self.assertEqual(owner_proc.returncode, 0)
+        self.assertTrue(any(c["args"][:2] == ["pr", "merge"] for c in owner_calls))
+
+        stranger_proc, stranger_calls = _run_automerge_with_stub_gh(
+            script, "ghp_custom_token", "ghs_fallback_token", head_ref="chore/release-train", author="untrusted-user", token_owner="baros4294"
+        )
+        self.assertEqual(stranger_proc.returncode, 0)
+        self.assertIn("is not in automerge allowlist; skipping.", stranger_proc.stdout)
+        self.assertFalse(any(c["args"][:2] == ["pr", "merge"] for c in stranger_calls))
+
+    def test_release_train_and_cyclonedx_sbom_workflows_enforce_invariants(self) -> None:
+        release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        self.assertIn("  sbom-cyclonedx:\n", release_text)
+        sbom_job = release_text.split("  sbom-cyclonedx:\n", 1)[1].split("  prepare-ota-manifest:\n", 1)[0]
+        self.assertIn("needs: [ci]", sbom_job)
+        self.assertIn("contents: read", sbom_job)
+        self.assertIn("id-token: write", sbom_job)
+        self.assertIn("attestations: write", sbom_job)
+        self.assertNotIn("${{ secrets.", sbom_job)
+        self.assertIn("bistre-ffi:bistre-sbom-default:engine-ipc:20", sbom_job)
+        self.assertIn("bistre-ffi:bistre-sbom-android:engine-android:50", sbom_job)
+        self.assertIn("bistre-daemon:bistre-sbom-default:daemon:50", sbom_job)
+        self.assertIn("sha256sums-sbom.txt", sbom_job)
+        self.assertIn("actions/attest-build-provenance@", sbom_job)
+        self.assertIn("name: bistre-sbom", sbom_job)
+
+        prepare_ota_job = release_text.split("  prepare-ota-manifest:\n", 1)[1].split("  sign-and-publish:\n", 1)[0]
+        self.assertIn("sbom-cyclonedx", prepare_ota_job)
+
+        train_text = (REPO_ROOT / ".github/workflows/release-train.yml").read_text(encoding="utf-8")
+        self.assertNotIn("\u2014", train_text)
+        self.assertIn("permissions: {}", train_text)
+        self.assertIn("schedule:", train_text)
+        self.assertIn("workflow_dispatch:", train_text)
+        self.assertIn("workflow_run:", train_text)
+        self.assertIn('RELEASE_BRANCH="chore/release-train"', train_text)
+        self.assertIn("bistre-tool release-prepare", train_text)
+        self.assertIn("AUTOMERGE_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }}", train_text)
+        self.assertIn("gh workflow run ci.yml", train_text)
 
 
 class AndroidEmulatorPerfTests(unittest.TestCase):

@@ -128,12 +128,33 @@ jobs:
               return 0
             fi
 
-            # Allowlist: Stitch branches, golden-sync branches, or Dependabot minor/patch updates.
+            # Allowlist: Stitch branches, golden-sync branches, release-train PRs, or Dependabot updates.
             eligible="false"
             is_dependabot="false"
             case "$head_ref" in
               stitch/*|chore/sync-goldens-*)
                 eligible="true"
+                ;;
+              chore/release-train)
+                if [ "$author" = "github-actions[bot]" ] || [ "$author" = "app/github-actions" ]; then
+                  eligible="true"
+                elif [ "$used_custom_token" = "true" ]; then
+                  if [ -z "${cached_token_owner+x}" ]; then
+                    rc=0
+                    cached_token_owner="$(gh_retry api user --jq '.login // ""')" || rc=$?
+                    if [ "$rc" -ne 0 ]; then
+                      unset cached_token_owner
+                      echo "ERROR: failed to resolve AUTOMERGE_TOKEN owner for PR #${pr_num} (${head_sha}) (exit ${rc})." >&2
+                      failed_pr_sha["$pr_num"]="$head_sha"
+                      failed_prs+=("#${pr_num}")
+                      failed_count=$((failed_count + 1))
+                      return 0
+                    fi
+                  fi
+                  if [ -n "$cached_token_owner" ] && [ "$author" = "$cached_token_owner" ]; then
+                    eligible="true"
+                  fi
+                fi
                 ;;
               dependabot/*)
                 if [ "$author" = "dependabot[bot]" ] || [ "$author" = "app/dependabot" ]; then
