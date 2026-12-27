@@ -419,6 +419,52 @@ void main() {
         });
       },
     );
+
+    testWidgets(
+      'InlineFindBar anchors All chats and trailing controls to end edge on wide layouts and stacks cleanly on 320 dp',
+      (t) async {
+        await withShell(t, gw: seedTripGateway(), (s) async {
+          s.controller.toggleSearchPanel();
+          await pumpFrames(t, 2);
+
+          final barRect = t.getRect(find.byType(InlineFindBar));
+          final allChatsRect = t.getRect(
+            find.text(s.t(L10nKey.chatSearchAllScope)),
+          );
+          final closeRect = t.getRect(
+            find.bySemanticsLabel(s.t(L10nKey.shellClose)),
+          );
+          expect(barRect.width, greaterThanOrEqualTo(400));
+          expect(allChatsRect.left, greaterThan(barRect.center.dx));
+          expect(barRect.right - closeRect.right, lessThanOrEqualTo(16));
+        });
+
+        await withShell(t, gw: seedTripGateway(), layout: ShellLayout.phone, (
+          s,
+        ) async {
+          s.controller.toggleSearchPanel();
+          await pumpFrames(t, 2);
+
+          final barRect = t.getRect(find.byType(InlineFindBar));
+          final inputRect = t.getRect(
+            find.descendant(
+              of: find.byType(InlineFindBar),
+              matching: find.byType(QuillInput),
+            ),
+          );
+          final allChatsRect = t.getRect(
+            find.text(s.t(L10nKey.chatSearchAllScope)),
+          );
+          final closeRect = t.getRect(
+            find.bySemanticsLabel(s.t(L10nKey.shellClose)),
+          );
+          expect(allChatsRect.right, lessThanOrEqualTo(barRect.right));
+          expect(closeRect.right, lessThanOrEqualTo(barRect.right));
+          expect(allChatsRect.top, greaterThan(inputRect.bottom));
+          expect(t.takeException(), isNull);
+        });
+      },
+    );
   });
   registerInlineFindPerfTests();
   registerSearchUnicodeHighlightTests();
