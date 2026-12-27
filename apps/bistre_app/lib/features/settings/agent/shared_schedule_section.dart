@@ -414,6 +414,12 @@ class _AddScheduleDialogState extends State<_AddScheduleDialog> {
       utcOffset: now.timeZoneOffset,
       use24Hour: use24Hour,
     );
+    if (readable == expr) {
+      return InkText.caption(
+        l.t(L10nKey.automationsScheduleHint),
+        color: t.inkMuted,
+      );
+    }
     return InkText.caption(
       readable,
       key: const ValueKey<String>('schedule_cadence_preview'),
