@@ -18,7 +18,7 @@ import 'onboarding_setup_parts.dart';
 
 /// Architectural first-run onboarding and provider setup surface.
 /// Uses an asymmetric editorial split on desktop (`>= 760 dp` and `< 1.5x` text scale)
-/// and collapses seamlessly into a full-width single-column surface on compact viewports.
+/// and collapses cleanly into a full-width single-column surface on compact viewports.
 class ProviderQuickSetupCard extends StatefulWidget {
   const ProviderQuickSetupCard({
     super.key,
