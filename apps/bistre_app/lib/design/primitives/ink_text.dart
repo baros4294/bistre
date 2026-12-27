@@ -95,6 +95,14 @@ class InkText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final effectiveDirection =
+        textDirection ??
+        (role == InkTextRole.codeBlock || role == InkTextRole.kbdKey
+            ? TextDirection.ltr
+            : null);
+    final isRtl =
+        (effectiveDirection ?? Directionality.maybeOf(context)) ==
+        TextDirection.rtl;
     final text = Text(
       data,
       style: resolveInkTextStyle(
@@ -104,16 +112,13 @@ class InkText extends StatelessWidget {
         boldText: MediaQuery.maybeBoldTextOf(context) ?? false,
         fontWeight: fontWeight,
         tabularFigures: tabularFigures,
+        isRtl: isRtl,
       ),
       maxLines: maxLines ?? (singleLine ? 1 : null),
       overflow: overflow ?? (singleLine ? TextOverflow.ellipsis : null),
       softWrap: softWrap,
       textAlign: textAlign,
-      textDirection:
-          textDirection ??
-          (role == InkTextRole.codeBlock || role == InkTextRole.kbdKey
-              ? TextDirection.ltr
-              : null),
+      textDirection: effectiveDirection,
     );
     return isHeader ? Semantics(header: true, child: text) : text;
   }

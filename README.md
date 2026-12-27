@@ -17,13 +17,13 @@
   <a href="LICENSE">MIT License</a>
 </p>
 
-[![Bistre desktop 1080p60 walkthrough with pointer interactions: Editorial Welcome, Shared Todo Ledger, @ context mentions, live streaming, LaTeX math, GFM tables, Mermaid diagrams, Studio Workbench, Branch Compare, and Warm Sepia to Warm Dark settings](docs/assets/bistre-demo-desktop.png)](docs/assets/bistre-demo-60fps.mp4)
+[![Bistre desktop 1080p60 walkthrough with pointer interactions: Warm Sepia welcome, searchable model picker, live thinking and streamed reply, LaTeX math, GFM tables, Mermaid diagrams, inline find and global search, live voice transcripts, Studio Workbench, Command Palette and Settings, and Warm Dark theme](docs/assets/bistre-demo-desktop.png)](https://github.com/baros4294/bistre/blob/assets/demos/bistre-demo-60fps.mp4)
 
-Desktop (1920x1080, 60 fps): [Watch 1080p60 MP4 demo](docs/assets/bistre-demo-60fps.mp4)
+Desktop (1920x1080, 60 fps): [Watch 1080p60 MP4 demo](https://github.com/baros4294/bistre/blob/assets/demos/bistre-demo-60fps.mp4) ([direct MP4](https://raw.githubusercontent.com/baros4294/bistre/assets/demos/bistre-demo-60fps.mp4))
 
-[![Bistre mobile 1080p60 portrait walkthrough with touch tracking: Editorial Welcome, composer dock, sidebar drawer, live streaming, LaTeX math, GFM tables, Mermaid diagrams, and Warm Sepia to Warm Dark settings](docs/assets/bistre-demo-mobile.png)](docs/assets/bistre-demo-mobile-60fps.mp4)
+[![Bistre mobile 1080p60 portrait walkthrough with touch tracking: Warm Sepia welcome, searchable model picker, live thinking and streamed reply, LaTeX math, GFM tables, Mermaid diagrams, inline find and global search, live voice transcripts, Studio Workbench, Command Palette and Settings, and Warm Dark theme](docs/assets/bistre-demo-mobile.png)](https://github.com/baros4294/bistre/blob/assets/demos/bistre-demo-mobile-60fps.mp4)
 
-Mobile (1080x2340, 60 fps): [Watch mobile 1080p60 MP4 demo](docs/assets/bistre-demo-mobile-60fps.mp4)
+Mobile (1080x2340, 60 fps): [Watch mobile 1080p60 MP4 demo](https://github.com/baros4294/bistre/blob/assets/demos/bistre-demo-mobile-60fps.mp4) ([direct MP4](https://raw.githubusercontent.com/baros4294/bistre/assets/demos/bistre-demo-mobile-60fps.mp4))
 
 ## Download
 

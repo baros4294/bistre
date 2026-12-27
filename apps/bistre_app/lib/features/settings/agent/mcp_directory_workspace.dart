@@ -10,7 +10,6 @@ import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/primitives/bistre_icons.dart';
-import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -385,22 +384,11 @@ class _McpDirectoryWorkspaceState extends State<McpDirectoryWorkspace> {
     BistreLocalizationController l10n,
   ) => bistreColumn([
     const FolioDivider(),
-    BistreSpacing.xy(BistreSpacing.s16, BistreSpacing.s24).pad(
-      Center(
-        heightFactor: 1,
-        child: Column(
-          key: const Key('mcp_servers_empty_state'),
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const BistreIcon.accent(BistreUiIcon.mcpPlug, size: 20),
-            const SizedBox(height: BistreSpacing.s8),
-            InkText.label(
-              l10n.t(L10nKey.settingsAgentMcpEmptyTitle),
-              color: theme.inkPrimary,
-            ),
-          ],
-        ),
-      ),
+    FolioEmptyState(
+      key: const Key('mcp_servers_empty_state'),
+      icon: BistreUiIcon.mcpPlug,
+      title: l10n.t(L10nKey.settingsAgentMcpEmptyTitle),
+      emphasizeRail: true,
     ),
     const FolioDivider(),
   ]);
@@ -458,13 +446,16 @@ class _McpDirectoryWorkspaceState extends State<McpDirectoryWorkspace> {
           if (filtered.isEmpty)
             bistreColumn([
               const FolioDivider(),
-              BistreSpacing.xy(BistreSpacing.s12, BistreSpacing.s24).pad(
-                BistreLiveStatus.text(
-                  tr(L10nKey.commonNoMatches),
-                  color: theme.inkMuted,
-                  textAlign: TextAlign.center,
-                  debounce: BistreLiveStatus.defaultDebounce,
-                ),
+              FolioEmptyState.compact(
+                icon: BistreUiIcon.search,
+                title: tr(L10nKey.commonNoMatches),
+                actionLabel: tr(L10nKey.settingsClearSearch),
+                onAction: () {
+                  _searchCtrl.clear();
+                  setState(() => _query = '');
+                },
+                padding: BistreSpacing.xy(BistreSpacing.s12, BistreSpacing.s16),
+                announce: true,
               ),
               const FolioDivider(),
             ])

@@ -149,7 +149,7 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
     String hint,
   ) {
     final sel = _format == fmt;
-    final touchRow = isTouchPlatform || isPhoneWidth(context);
+    final touchRow = isTouchPlatform || isTouchViewport(context);
     return BistreInteractive(
       key: ValueKey('export_format_${fmt.name}'),
       onTap: () => setState(() {
@@ -226,7 +226,7 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
     bool on,
     VoidCallback toggle,
   ) {
-    final touchRow = isTouchPlatform || isPhoneWidth(context);
+    final touchRow = isTouchPlatform || isTouchViewport(context);
     return BistreInteractive(
       key: ValueKey(k),
       onTap: toggle,

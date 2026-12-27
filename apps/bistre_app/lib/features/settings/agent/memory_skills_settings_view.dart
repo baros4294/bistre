@@ -123,28 +123,19 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
           children: [
             if (skills.isEmpty)
               _pad16.pad(
-                bistreColumn(
-                  [
-                    InkText.compact(
-                      l10n.t(L10nKey.skillsEmpty),
-                      color: theme.inkMuted,
-                    ),
-                    EngravedButton(
-                      label: l10n.t(L10nKey.settingsAgentChooseFolder),
-                      compact: true,
-                      onPressed: () async {
-                        final picked = await BistreDesktopHost.pickLocalFolder(
-                          title: l10n.t(L10nKey.settingsAgentWorkspaceDir),
-                        );
-                        if (picked != null && picked.isNotEmpty) {
-                          await ctrl.threadWorkspaceController
-                              .addAndActivateWorkspaceFolder(picked);
-                        }
-                      },
-                    ),
-                  ],
-                  spacing: 10,
-                  start: true,
+                FolioEmptyState.compact(
+                  icon: BistreUiIcon.code,
+                  title: l10n.t(L10nKey.skillsEmpty),
+                  actionLabel: l10n.t(L10nKey.settingsAgentChooseFolder),
+                  onAction: () async {
+                    final picked = await BistreDesktopHost.pickLocalFolder(
+                      title: l10n.t(L10nKey.settingsAgentWorkspaceDir),
+                    );
+                    if (picked != null && picked.isNotEmpty) {
+                      await ctrl.threadWorkspaceController
+                          .addAndActivateWorkspaceFolder(picked);
+                    }
+                  },
                 ),
               )
             else

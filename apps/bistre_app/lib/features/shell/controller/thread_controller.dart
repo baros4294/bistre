@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -137,6 +138,11 @@ class ThreadController {
     );
     _folio.cleanupThreadState(threadId);
     _ts.openTabIds.remove(threadId);
+    if (_ts.archivedThreadIds.remove(threadId)) {
+      _ts.archivedRevision++;
+      unawaited(_persistArchivedThreadIds());
+    }
+    _ts.threadSnippets.remove(threadId);
     await _folio.guardVoid(() async {
       final reloadLimit = _ts.threads.length.clamp(
         ThreadStore.kBootThreadsPageSize,
@@ -178,11 +184,15 @@ class ThreadController {
     ids.forEach(_folio.cleanupThreadState);
     _ts
       ..openTabIds.clear()
+      ..archivedThreadIds.clear()
+      ..threadSnippets.clear()
       ..threads = const <EngineThread>[]
       ..totalThreadCount = 0
       ..activeThread = null
       ..renderProjection = EngineRenderProjection.empty
       ..activeTodos = const <EngineTodoItemRecord>[];
+    _ts.archivedRevision++;
+    _ts.snippetsRevision++;
     _ses.activeThreadId = null;
     _folio.liveTurn.clear();
     await cancelActiveRunsBounded(_folio, activeIds, 'clear_all_cancel');
@@ -234,6 +244,123 @@ class ThreadController {
         nextPinned ? L10nKey.toastPinned : L10nKey.toastUnpinned,
       );
       _folio.notify(StoreMask.thread);
+    });
+  }
+
+  Future<void> _persistArchivedThreadIds() => _folio.nonFatalVoid(
+    'save_archived_threads',
+    () => _gw.setKvMeta(
+      ThreadStore.kArchivedThreadsKvKey,
+      jsonEncode(_ts.archivedThreadIds.toList(growable: false)),
+    ),
+  );
+
+  Future<void> toggleArchiveThread(String threadId) => setThreadsArchived(
+    <String>[threadId],
+    archived: !_ts.isThreadArchived(threadId),
+  );
+
+  Future<void> setThreadsArchived(
+    Iterable<String> threadIds, {
+    required bool archived,
+  }) async {
+    final ids = threadIds.toSet();
+    if (ids.isEmpty) return;
+    var changed = false;
+    for (final id in ids) {
+      if (archived) {
+        if (_ts.archivedThreadIds.add(id)) changed = true;
+      } else {
+        if (_ts.archivedThreadIds.remove(id)) changed = true;
+      }
+    }
+    if (!changed) return;
+    _ts.archivedRevision++;
+    _folio.showToast(
+      archived ? L10nKey.toastArchived : L10nKey.toastUnarchived,
+    );
+    _folio.notify(StoreMask.thread);
+    await _persistArchivedThreadIds();
+  }
+
+  Future<void> setThreadsPinned(
+    Iterable<String> threadIds, {
+    required bool pinned,
+  }) async {
+    final targets = <EngineThread>[
+      for (final id in threadIds)
+        if (_ts.findThread(id) case final t? when t.isPinned != pinned) t,
+    ];
+    if (targets.isEmpty) return;
+    await _folio.guardVoid(() async {
+      await runBoundedConcurrency<EngineThread>(targets, (t) async {
+        final updated = await _gw.updateThread(
+          threadId: t.id,
+          isPinned: pinned,
+        );
+        if (_ses.disposed) return;
+        _ts.upsertThread(updated, reorder: true);
+      });
+      if (_ses.disposed) return;
+      _folio.showToast(pinned ? L10nKey.toastPinned : L10nKey.toastUnpinned);
+      _folio.notify(StoreMask.thread);
+    });
+  }
+
+  Future<void> deleteThreadsBulk(Iterable<String> threadIds) async {
+    final ids = threadIds.where((id) => id.isNotEmpty).toSet();
+    if (ids.isEmpty) return;
+    if (ids.length == 1) {
+      await deleteThread(ids.first);
+      return;
+    }
+    if (_ts.pendingDraft != null && ids.contains(_ts.pendingDraft!.threadId)) {
+      _ts.draftDebounce?.cancel();
+      _ts.pendingDraft = null;
+    }
+    for (final id in ids) {
+      _ts.transitions.cancelForThread(id);
+      _folio.cleanupThreadState(id);
+      _ts.openTabIds.remove(id);
+      _ts.threadSnippets.remove(id);
+    }
+    var archivedChanged = false;
+    for (final id in ids) {
+      if (_ts.archivedThreadIds.remove(id)) archivedChanged = true;
+    }
+    if (archivedChanged) {
+      _ts.archivedRevision++;
+      unawaited(_persistArchivedThreadIds());
+    }
+    final activeIds = _folio.activeThreadIdsIn(ids);
+    await cancelActiveRunsBounded(_folio, activeIds, 'bulk_delete_cancel');
+    final deletedActive =
+        _ts.activeThread != null && ids.contains(_ts.activeThread!.id);
+    await _folio.guardVoid(() async {
+      final reloadLimit = _ts.threads.length.clamp(
+        ThreadStore.kBootThreadsPageSize,
+        500,
+      );
+      await _gw.deleteThreadsBatch(ids.toList(growable: false));
+      if (_ses.disposed) return;
+      _ts.threads = await _gw.listThreadsPage(limit: reloadLimit, offset: 0);
+      if (_ses.disposed) return;
+      if (_ts.threads.isEmpty) {
+        _ts.totalThreadCount = 0;
+        await createNewFolio();
+      } else if (deletedActive) {
+        await (_prefs.uiPrefs.newChatAfterDelete
+            ? createNewFolio()
+            : _folio.threadActivationController.activateThread(
+                _ts.threads.first,
+              ));
+      }
+      if (_ses.disposed) return;
+      await refreshStorageHealth(_folio);
+      final hc = _ses.health?.threadCount ?? _ts.threads.length;
+      _ts.totalThreadCount = hc > _ts.threads.length ? hc : _ts.threads.length;
+      _folio.showToast(L10nKey.toastDeleted);
+      _folio.notify(StoreMask.threadSwitch | StoreMask.catalog);
     });
   }
 
