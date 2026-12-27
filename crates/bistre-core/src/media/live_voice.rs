@@ -235,7 +235,7 @@ async fn connect_and_drive(
         #[cfg(windows)]
         {
             let ws = crate::http_clients::connect_winhttp_ws(target, LIVE_CONNECT_TIMEOUT).await?;
-            return drive_winhttp_ws_protocol(
+            drive_winhttp_ws_protocol(
                 ws,
                 session_id,
                 cfg.provider.dialect,
@@ -246,7 +246,7 @@ async fn connect_and_drive(
                 events_tx,
                 cfg.billing.as_mut(),
             )
-            .await;
+            .await
         }
         #[cfg(not(windows))]
         {

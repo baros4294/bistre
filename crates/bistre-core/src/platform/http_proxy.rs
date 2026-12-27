@@ -15,7 +15,7 @@ pub(crate) struct ProxyTarget {
     pub(crate) port: u16,
     #[cfg(any(windows, test))]
     pub(crate) basic_auth: Option<String>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", test))]
     pub(crate) userpwd: Option<String>,
 }
 
@@ -84,7 +84,7 @@ pub(crate) fn parse_proxy_url(raw: &str) -> Option<ProxyTarget> {
         port,
         #[cfg(any(windows, test))]
         basic_auth,
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", test))]
         userpwd: creds,
     })
 }

@@ -16,6 +16,8 @@
 mod android_tls;
 mod client;
 #[cfg(target_os = "linux")]
+mod curl_consts;
+#[cfg(target_os = "linux")]
 mod curl_easy;
 #[cfg(target_os = "linux")]
 mod curl_ffi;
@@ -31,6 +33,8 @@ mod transport_android;
 mod transport_linux;
 #[cfg(windows)]
 mod transport_windows;
+#[cfg(windows)]
+mod winhttp_ffi;
 #[cfg(windows)]
 mod winhttp_ws;
 

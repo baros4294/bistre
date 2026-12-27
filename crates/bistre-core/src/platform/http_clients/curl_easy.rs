@@ -1,6 +1,6 @@
 //! Per-request `libcurl` easy handle configuration, header/body callbacks, and `CURLOPT_RESOLVE`.
 
-use std::ffi::{CString, c_char, c_long, c_void};
+use std::ffi::{CString, c_long};
 use std::net::SocketAddr;
 
 use bytes::Bytes;
@@ -11,25 +11,15 @@ use tokio::sync::{mpsc, oneshot};
 use super::client::{HttpError, TransportConfig, TransportRequest, TransportResponse};
 use super::curl_ffi::{
     CURL_HTTP_VERSION_1_1, CURL_WRITEFUNC_PAUSE, CURLOPT_CONNECTTIMEOUT_MS, CURLOPT_CUSTOMREQUEST,
-    CURLOPT_FOLLOWLOCATION, CURLOPT_HEADERDATA, CURLOPT_HEADERFUNCTION, CURLOPT_HTTP_VERSION,
-    CURLOPT_HTTPHEADER, CURLOPT_MAXAGE_CONN, CURLOPT_NOBODY, CURLOPT_NOSIGNAL, CURLOPT_POSTFIELDS,
-    CURLOPT_POSTFIELDSIZE_LARGE, CURLOPT_PROXY, CURLOPT_PROXYUSERPWD, CURLOPT_RESOLVE,
+    CURLOPT_FOLLOWLOCATION, CURLOPT_HTTP_VERSION, CURLOPT_HTTPHEADER, CURLOPT_MAXAGE_CONN,
+    CURLOPT_NOBODY, CURLOPT_NOSIGNAL, CURLOPT_PROXY, CURLOPT_PROXYUSERPWD, CURLOPT_RESOLVE,
     CURLOPT_SSL_VERIFYHOST, CURLOPT_SSL_VERIFYPEER, CURLOPT_TCP_KEEPALIVE, CURLOPT_TCP_KEEPIDLE,
-    CURLOPT_TCP_KEEPINTVL, CURLOPT_TCP_NODELAY, CURLOPT_URL, CURLOPT_WRITEDATA,
-    CURLOPT_WRITEFUNCTION, CurlEasy, CurlLib, OwnedSlist,
+    CURLOPT_TCP_KEEPINTVL, CURLOPT_TCP_NODELAY, CURLOPT_URL, CurlLib, CurlTransferSink, OwnedSlist,
+    SafeEasy,
 };
 use super::transport_linux::DriverCmd;
 
 const BODY_CHANNEL_CAP: usize = 32;
-
-pub(super) struct SendEasy(pub(super) *mut CurlEasy);
-
-#[expect(
-    unsafe_code,
-    reason = "CURL easy handle is owned exclusively by the single run_multi_driver task."
-)]
-// SAFETY: `SendEasy` owns the `CURL*` handle exclusively and transfers it only on the single multi driver task.
-unsafe impl Send for SendEasy {}
 
 pub(super) struct TransferCtx {
     pub(super) id: usize,
@@ -42,34 +32,30 @@ pub(super) struct TransferCtx {
     pub(super) paused: bool,
 }
 
+impl CurlTransferSink for TransferCtx {
+    fn on_header(&mut self, line: &[u8]) {
+        process_header_line(self, line);
+    }
+
+    fn on_write(&mut self, chunk: &[u8]) -> usize {
+        match self.body_tx.try_send(Ok(Bytes::copy_from_slice(chunk))) {
+            Ok(()) => chunk.len(),
+            Err(mpsc::error::TrySendError::Full(_)) => {
+                self.paused = true;
+                CURL_WRITEFUNC_PAUSE
+            }
+            Err(mpsc::error::TrySendError::Closed(_)) => 0,
+        }
+    }
+}
+
 pub(super) struct ActiveTransfer {
-    pub(super) easy: SendEasy,
+    // Field order guarantees `SafeEasy` drops (calling `curl_easy_cleanup`) before `ctx`, slists, and body.
+    pub(super) easy: SafeEasy,
     pub(super) ctx: Box<TransferCtx>,
     _headers_slist: Option<OwnedSlist>,
     _resolve_slist: Option<OwnedSlist>,
     _body: Bytes,
-}
-
-#[expect(
-    unsafe_code,
-    reason = "libcurl invokes CURLOPT_HEADERFUNCTION with a valid byte slice of size * nmemb."
-)]
-unsafe extern "C" fn header_callback(
-    ptr: *const c_char,
-    size: usize,
-    nmemb: usize,
-    userp: *mut c_void,
-) -> usize {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let total = size.saturating_mul(nmemb);
-        // SAFETY: `ptr` points to `total` valid bytes from libcurl.
-        let bytes = unsafe { std::slice::from_raw_parts(ptr.cast::<u8>(), total) };
-        // SAFETY: `userp` points to the pinned `TransferCtx` registered via `CURLOPT_HEADERDATA`.
-        let ctx = unsafe { &mut *userp.cast::<TransferCtx>() };
-        process_header_line(ctx, bytes);
-        total
-    }))
-    .unwrap_or(0)
 }
 
 fn process_header_line(ctx: &mut TransferCtx, raw: &[u8]) {
@@ -124,37 +110,6 @@ fn process_header_line(ctx: &mut TransferCtx, raw: &[u8]) {
     }
 }
 
-#[expect(
-    unsafe_code,
-    reason = "libcurl invokes CURLOPT_WRITEFUNCTION with a valid byte slice of size * nmemb."
-)]
-unsafe extern "C" fn write_callback(
-    ptr: *const c_char,
-    size: usize,
-    nmemb: usize,
-    userp: *mut c_void,
-) -> usize {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let total = size.saturating_mul(nmemb);
-        if total == 0 {
-            return 0;
-        }
-        // SAFETY: `ptr` points to `total` valid bytes from libcurl.
-        let bytes = unsafe { std::slice::from_raw_parts(ptr.cast::<u8>(), total) };
-        // SAFETY: `userp` points to the pinned `TransferCtx` registered via `CURLOPT_WRITEDATA`.
-        let ctx = unsafe { &mut *userp.cast::<TransferCtx>() };
-        match ctx.body_tx.try_send(Ok(Bytes::copy_from_slice(bytes))) {
-            Ok(()) => total,
-            Err(mpsc::error::TrySendError::Full(_)) => {
-                ctx.paused = true;
-                CURL_WRITEFUNC_PAUSE
-            }
-            Err(mpsc::error::TrySendError::Closed(_)) => 0,
-        }
-    }))
-    .unwrap_or(0)
-}
-
 fn format_resolve_entry(host: &str, port: u16, addrs: &[SocketAddr]) -> String {
     let ips: Vec<String> = addrs
         .iter()
@@ -166,10 +121,6 @@ fn format_resolve_entry(host: &str, port: u16, addrs: &[SocketAddr]) -> String {
     format!("{host}:{port}:{}", ips.join(","))
 }
 
-#[expect(
-    unsafe_code,
-    reason = "Configures an owned libcurl easy handle with validated C strings and callbacks."
-)]
 pub(super) fn build_easy_handle(
     lib: &'static CurlLib,
     cfg: &TransportConfig,
@@ -178,11 +129,7 @@ pub(super) fn build_easy_handle(
     resp_tx: oneshot::Sender<Result<TransportResponse, HttpError>>,
     unpause_tx: mpsc::WeakSender<DriverCmd>,
 ) -> Result<ActiveTransfer, HttpError> {
-    // SAFETY: `curl_easy_init` allocates a fresh easy handle or returns null.
-    let easy = unsafe { (lib.easy_init)() };
-    if easy.is_null() {
-        return Err(HttpError::msg("curl_easy_init_failed"));
-    }
+    let easy = SafeEasy::new(lib).ok_or_else(|| HttpError::msg("curl_easy_init_failed"))?;
     let (body_tx, body_rx) = mpsc::channel(BODY_CHANNEL_CAP);
     let mut ctx = Box::new(TransferCtx {
         id,
@@ -194,35 +141,22 @@ pub(super) fn build_easy_handle(
         unpause_tx,
         paused: false,
     });
-    let ctx_ptr: *mut c_void = (&raw mut *ctx).cast();
-    match configure_easy(lib, easy, cfg, &req, ctx_ptr) {
-        Ok((headers_slist, resolve_slist)) => Ok(ActiveTransfer {
-            easy: SendEasy(easy),
-            ctx,
-            _headers_slist: headers_slist,
-            _resolve_slist: resolve_slist,
-            _body: req.body,
-        }),
-        Err(err) => {
-            // SAFETY: `easy` was allocated above and not added to any multi handle.
-            unsafe {
-                (lib.easy_cleanup)(easy);
-            }
-            Err(err)
-        }
-    }
+    let (headers_slist, resolve_slist) = configure_easy(lib, &easy, cfg, &req, &mut ctx)?;
+    Ok(ActiveTransfer {
+        easy,
+        ctx,
+        _headers_slist: headers_slist,
+        _resolve_slist: resolve_slist,
+        _body: req.body,
+    })
 }
 
-#[expect(
-    unsafe_code,
-    reason = "Applies libcurl easy handle options using valid C strings, slists, and callbacks."
-)]
 fn configure_easy(
     lib: &'static CurlLib,
-    easy: *mut CurlEasy,
+    easy: &SafeEasy,
     cfg: &TransportConfig,
     req: &TransportRequest,
-    ctx_ptr: *mut c_void,
+    ctx: &mut TransferCtx,
 ) -> Result<(Option<OwnedSlist>, Option<OwnedSlist>), HttpError> {
     let url_c = CString::new(req.url.as_str()).map_err(|_| HttpError::msg("invalid_url_nul"))?;
     let method_c =
@@ -247,28 +181,23 @@ fn configure_easy(
         Some(u) => Some(CString::new(u).map_err(|_| HttpError::msg("invalid_proxy_auth_nul"))?),
         None => None,
     };
-    // SAFETY: All pointers and callbacks remain valid for the lifetime of the easy handle.
-    unsafe {
-        (lib.easy_setopt_ptr)(easy, CURLOPT_URL, url_c.as_ptr().cast());
-        (lib.easy_setopt_ptr)(easy, CURLOPT_CUSTOMREQUEST, method_c.as_ptr().cast());
-        if req.method == http::Method::HEAD {
-            (lib.easy_setopt_long)(easy, CURLOPT_NOBODY, 1);
-        }
-        if !req.body.is_empty() {
-            (lib.easy_setopt_ptr)(easy, CURLOPT_POSTFIELDS, req.body.as_ptr().cast());
-            let len = i64::try_from(req.body.len()).unwrap_or(i64::MAX);
-            (lib.easy_setopt_i64)(easy, CURLOPT_POSTFIELDSIZE_LARGE, len);
-        }
-        (lib.easy_setopt_ptr)(easy, CURLOPT_HTTPHEADER, headers_slist.as_ptr().cast());
-        (lib.easy_setopt_ptr)(easy, CURLOPT_PROXY, proxy_c.as_ptr().cast());
-        if let Some(auth) = &proxy_auth_c {
-            (lib.easy_setopt_ptr)(easy, CURLOPT_PROXYUSERPWD, auth.as_ptr().cast());
-        }
-        if let Some(slist) = &resolve_slist {
-            (lib.easy_setopt_ptr)(easy, CURLOPT_RESOLVE, slist.as_ptr().cast());
-        }
-        apply_easy_policy_opts(lib, easy, cfg, ctx_ptr);
+    easy.setopt_cstr(CURLOPT_URL, &url_c);
+    easy.setopt_cstr(CURLOPT_CUSTOMREQUEST, &method_c);
+    if req.method == http::Method::HEAD {
+        easy.setopt_long(CURLOPT_NOBODY, 1);
     }
+    if !req.body.is_empty() {
+        easy.setopt_postfields(&req.body);
+    }
+    easy.setopt_slist(CURLOPT_HTTPHEADER, &headers_slist);
+    easy.setopt_cstr(CURLOPT_PROXY, &proxy_c);
+    if let Some(auth) = &proxy_auth_c {
+        easy.setopt_cstr(CURLOPT_PROXYUSERPWD, auth);
+    }
+    if let Some(slist) = &resolve_slist {
+        easy.setopt_slist(CURLOPT_RESOLVE, slist);
+    }
+    apply_easy_policy_opts(easy, cfg, ctx);
     Ok((Some(headers_slist), resolve_slist))
 }
 
@@ -296,39 +225,24 @@ fn build_resolve_slist(
     Ok(Some(slist))
 }
 
-#[expect(
-    unsafe_code,
-    reason = "Applies scalar policy options and callbacks on an initialized libcurl easy handle."
-)]
-unsafe fn apply_easy_policy_opts(
-    lib: &'static CurlLib,
-    easy: *mut CurlEasy,
-    cfg: &TransportConfig,
-    ctx_ptr: *mut c_void,
-) {
-    // SAFETY: Caller passes a valid `easy` handle and pinned `ctx_ptr`.
-    unsafe {
-        (lib.easy_setopt_long)(easy, CURLOPT_FOLLOWLOCATION, 0);
-        (lib.easy_setopt_long)(easy, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
-        (lib.easy_setopt_long)(easy, CURLOPT_NOSIGNAL, 1);
-        (lib.easy_setopt_long)(easy, CURLOPT_TCP_NODELAY, 1);
-        (lib.easy_setopt_long)(easy, CURLOPT_SSL_VERIFYPEER, 1);
-        (lib.easy_setopt_long)(easy, CURLOPT_SSL_VERIFYHOST, 2);
-        let connect_ms = c_long::try_from(cfg.connect_timeout.as_millis()).unwrap_or(15_000);
-        (lib.easy_setopt_long)(easy, CURLOPT_CONNECTTIMEOUT_MS, connect_ms);
-        if let Some(ka) = cfg.tcp_keepalive {
-            let secs = c_long::try_from(ka.as_secs().max(1)).unwrap_or(15);
-            (lib.easy_setopt_long)(easy, CURLOPT_TCP_KEEPALIVE, 1);
-            (lib.easy_setopt_long)(easy, CURLOPT_TCP_KEEPIDLE, secs);
-            (lib.easy_setopt_long)(easy, CURLOPT_TCP_KEEPINTVL, secs);
-        }
-        if let Some(idle) = cfg.pool_idle_timeout {
-            let secs = c_long::try_from(idle.as_secs().max(1)).unwrap_or(60);
-            (lib.easy_setopt_long)(easy, CURLOPT_MAXAGE_CONN, secs);
-        }
-        (lib.easy_setopt_write_cb)(easy, CURLOPT_HEADERFUNCTION, header_callback);
-        (lib.easy_setopt_ptr)(easy, CURLOPT_HEADERDATA, ctx_ptr);
-        (lib.easy_setopt_write_cb)(easy, CURLOPT_WRITEFUNCTION, write_callback);
-        (lib.easy_setopt_ptr)(easy, CURLOPT_WRITEDATA, ctx_ptr);
+fn apply_easy_policy_opts(easy: &SafeEasy, cfg: &TransportConfig, ctx: &mut TransferCtx) {
+    easy.setopt_long(CURLOPT_FOLLOWLOCATION, 0);
+    easy.setopt_long(CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
+    easy.setopt_long(CURLOPT_NOSIGNAL, 1);
+    easy.setopt_long(CURLOPT_TCP_NODELAY, 1);
+    easy.setopt_long(CURLOPT_SSL_VERIFYPEER, 1);
+    easy.setopt_long(CURLOPT_SSL_VERIFYHOST, 2);
+    let connect_ms = c_long::try_from(cfg.connect_timeout.as_millis()).unwrap_or(15_000);
+    easy.setopt_long(CURLOPT_CONNECTTIMEOUT_MS, connect_ms);
+    if let Some(ka) = cfg.tcp_keepalive {
+        let secs = c_long::try_from(ka.as_secs().max(1)).unwrap_or(15);
+        easy.setopt_long(CURLOPT_TCP_KEEPALIVE, 1);
+        easy.setopt_long(CURLOPT_TCP_KEEPIDLE, secs);
+        easy.setopt_long(CURLOPT_TCP_KEEPINTVL, secs);
     }
+    if let Some(idle) = cfg.pool_idle_timeout {
+        let secs = c_long::try_from(idle.as_secs().max(1)).unwrap_or(60);
+        easy.setopt_long(CURLOPT_MAXAGE_CONN, secs);
+    }
+    easy.set_transfer_sink(ctx);
 }
