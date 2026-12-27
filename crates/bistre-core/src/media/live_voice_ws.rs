@@ -1,13 +1,167 @@
 //! RFC 6455 WebSocket transport primitives, pure-Rust SHA-1, and CSPRNG nonce/mask generation.
 
+use std::io;
 use std::time::Duration;
 
 use base64::Engine as _;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
-use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
+use bytes::Bytes;
 use tokio::sync::mpsc;
 
 use crate::voice::MAX_WS_FRAME_BYTES;
+
+/// Channel-backed async byte reader for RFC 6455 live voice streams (no `tokio/io-util`).
+pub(crate) struct LiveByteReader {
+    rx: mpsc::Receiver<io::Result<Bytes>>,
+    pending: Bytes,
+}
+
+/// Channel-backed async byte writer for RFC 6455 live voice streams (no `tokio/io-util`).
+pub(crate) struct LiveByteWriter {
+    tx: mpsc::Sender<Bytes>,
+}
+
+/// Split-ready bidirectional byte stream for RFC 6455 live voice sessions.
+pub(crate) struct LiveByteStream {
+    pub(crate) reader: LiveByteReader,
+    pub(crate) writer: LiveByteWriter,
+}
+
+impl LiveByteStream {
+    pub(crate) fn from_channels(
+        rx: mpsc::Receiver<io::Result<Bytes>>,
+        tx: mpsc::Sender<Bytes>,
+    ) -> Self {
+        Self {
+            reader: LiveByteReader {
+                rx,
+                pending: Bytes::new(),
+            },
+            writer: LiveByteWriter { tx },
+        }
+    }
+
+    pub(crate) fn into_split(self) -> (LiveByteReader, LiveByteWriter) {
+        (self.reader, self.writer)
+    }
+
+    /// Adapts a desktop `AsyncRead + AsyncWrite` stream onto bounded `LiveByteStream` channels.
+    #[cfg(any(feature = "desktop-host", target_os = "linux"))]
+    pub(crate) fn from_async_io<S>(stream: S) -> Self
+    where
+        S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+    {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+        let (mut rd, mut wr) = tokio::io::split(stream);
+        let (in_tx, in_rx) = mpsc::channel::<io::Result<Bytes>>(32);
+        let (out_tx, mut out_rx) = mpsc::channel::<Bytes>(32);
+        drop(crate::task_spawn::spawn_erased(async move {
+            let mut buf = vec![0_u8; 8 * 1024];
+            loop {
+                let read = tokio::select! {
+                    () = in_tx.closed() => break,
+                    res = rd.read(&mut buf) => res,
+                };
+                match read {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        let Some(slice) = buf.get(..n) else {
+                            break;
+                        };
+                        if in_tx.send(Ok(Bytes::copy_from_slice(slice))).await.is_err() {
+                            break;
+                        }
+                    }
+                    Err(err) => {
+                        if in_tx.send(Err(err)).await.is_err() {
+                            tracing::trace!("live byte reader receiver dropped");
+                        }
+                        break;
+                    }
+                }
+            }
+        }));
+        drop(crate::task_spawn::spawn_erased(async move {
+            while let Some(chunk) = out_rx.recv().await {
+                if wr.write_all(&chunk).await.is_err() || wr.flush().await.is_err() {
+                    break;
+                }
+            }
+            if let Err(err) = wr.shutdown().await {
+                tracing::trace!(%err, "live byte writer shutdown error");
+            }
+        }));
+        Self::from_channels(in_rx, out_tx)
+    }
+}
+
+impl LiveByteReader {
+    #[cfg(test)]
+    pub(crate) fn from_bytes(bytes: Vec<u8>) -> Self {
+        let (_tx, rx) = mpsc::channel(1);
+        Self {
+            rx,
+            pending: Bytes::from(bytes),
+        }
+    }
+
+    async fn fill_pending(&mut self) -> io::Result<bool> {
+        while self.pending.is_empty() {
+            match self.rx.recv().await {
+                Some(Ok(bytes)) => self.pending = bytes,
+                Some(Err(err)) => return Err(err),
+                None => return Ok(false),
+            }
+        }
+        Ok(true)
+    }
+
+    pub(crate) async fn read_byte(&mut self) -> io::Result<Option<u8>> {
+        if !self.fill_pending().await? {
+            return Ok(None);
+        }
+        Ok(self.pending.split_to(1).first().copied())
+    }
+
+    pub(crate) async fn read_exact(&mut self, mut dst: &mut [u8]) -> io::Result<()> {
+        while !dst.is_empty() {
+            if !self.fill_pending().await? {
+                return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "ws_eof"));
+            }
+            let take = self.pending.len().min(dst.len());
+            let head = self.pending.split_to(take);
+            let (out_head, out_rest) = dst.split_at_mut(take);
+            out_head.copy_from_slice(&head);
+            dst = out_rest;
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn read_exact_vec(&mut self, len: usize) -> io::Result<Vec<u8>> {
+        let mut out = Vec::with_capacity(len.min(64 * 1024));
+        let mut remaining = len;
+        while remaining > 0 {
+            if !self.fill_pending().await? {
+                return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "ws_eof"));
+            }
+            let take = self.pending.len().min(remaining);
+            let head = self.pending.split_to(take);
+            out.extend_from_slice(&head);
+            remaining -= take;
+        }
+        Ok(out)
+    }
+}
+
+impl LiveByteWriter {
+    pub(crate) async fn write_all(&mut self, data: &[u8]) -> io::Result<()> {
+        self.tx
+            .send(Bytes::copy_from_slice(data))
+            .await
+            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "ws_closed"))
+    }
+}
 
 /// RFC 6455 Section 1.3 WebSocket accept GUID.
 const WS_ACCEPT_GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -186,8 +340,8 @@ pub(crate) fn validate_ws_handshake_response(header_str: &str, ws_key: &str) -> 
 }
 
 /// Performs an RFC 6455 client upgrade handshake and validates `Sec-WebSocket-Accept`.
-pub(crate) async fn ws_handshake<S: AsyncRead + AsyncWrite + Unpin>(
-    stream: &mut S,
+pub(crate) async fn ws_handshake(
+    stream: &mut LiveByteStream,
     host: &str,
     path: &str,
     extra_headers: &[(String, String)],
@@ -204,24 +358,20 @@ pub(crate) async fn ws_handshake<S: AsyncRead + AsyncWrite + Unpin>(
     }
     req.push_str("\r\n");
     stream
+        .writer
         .write_all(req.as_bytes())
         .await
         .map_err(|_| BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "ws_write"))?;
-    stream
-        .flush()
-        .await
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "ws_flush"))?;
 
     let mut header_buf = Vec::with_capacity(512);
-    let mut byte = [0_u8; 1];
     while header_buf.len() < MAX_WS_HANDSHAKE_HEADER_BYTES {
-        let n = stream.read(&mut byte).await.map_err(|_| {
+        let Some(byte) = stream.reader.read_byte().await.map_err(|_| {
             BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "ws_hdr")
-        })?;
-        if n == 0 {
+        })?
+        else {
             return Err(crate::tool_spill::err_provider("ws_eof_handshake"));
-        }
-        header_buf.push(byte[0]);
+        };
+        header_buf.push(byte);
         if header_buf.ends_with(b"\r\n\r\n") {
             break;
         }
@@ -256,8 +406,8 @@ pub(crate) fn encode_masked_ws_frame(opcode: u8, payload: &[u8]) -> BistreResult
 }
 
 /// Writes a masked RFC 6455 client frame bounded by [`LIVE_WRITE_TIMEOUT`].
-pub(crate) async fn write_ws_frame<W: AsyncWrite + Unpin>(
-    writer: &mut W,
+pub(crate) async fn write_ws_frame(
+    writer: &mut LiveByteWriter,
     opcode: u8,
     payload: &[u8],
 ) -> BistreResult<()> {
@@ -265,9 +415,6 @@ pub(crate) async fn write_ws_frame<W: AsyncWrite + Unpin>(
     tokio::time::timeout(LIVE_WRITE_TIMEOUT, async {
         writer.write_all(&frame).await.map_err(|_| {
             BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "ws_tx_p")
-        })?;
-        writer.flush().await.map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "ws_tx_f")
         })
     })
     .await
@@ -278,10 +425,7 @@ pub(crate) async fn write_ws_frame<W: AsyncWrite + Unpin>(
 
 pub(crate) type WsReaderMsg = BistreResult<Option<(u8, Vec<u8>)>>;
 
-pub(crate) async fn run_ws_reader<R: AsyncRead + Unpin>(
-    mut reader: R,
-    tx: mpsc::Sender<WsReaderMsg>,
-) {
+pub(crate) async fn run_ws_reader(mut reader: LiveByteReader, tx: mpsc::Sender<WsReaderMsg>) {
     let mut decoder = WsFrameDecoder::default();
     loop {
         let item = decoder.next_message(&mut reader).await;
@@ -292,13 +436,13 @@ pub(crate) async fn run_ws_reader<R: AsyncRead + Unpin>(
     }
 }
 
-async fn read_raw_ws_frame<R: AsyncRead + Unpin>(
-    reader: &mut R,
+async fn read_raw_ws_frame(
+    reader: &mut LiveByteReader,
 ) -> BistreResult<Option<(bool, u8, Vec<u8>)>> {
     let mut head = [0_u8; 2];
     match reader.read_exact(&mut head).await {
-        Ok(_) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
         Err(_) => {
             return Err(BistreError::with_detail(
                 DiagnosticKey::ProviderStreamInterrupted,
@@ -336,22 +480,18 @@ async fn read_raw_ws_frame<R: AsyncRead + Unpin>(
             BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "ws_rx_mask")
         })?;
     }
-    let mut payload = Vec::with_capacity(len_usize.min(64 * 1024));
-    if len_usize > 0 {
-        let read = reader
-            .take(len)
-            .read_to_end(&mut payload)
-            .await
-            .map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "ws_rx_body")
-            })?;
-        if read != len_usize {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ProviderStreamInterrupted,
-                "ws_rx_eof",
-            ));
-        }
-    }
+    let mut payload = if len_usize > 0 {
+        reader.read_exact_vec(len_usize).await.map_err(|err| {
+            let detail = if err.kind() == io::ErrorKind::UnexpectedEof {
+                "ws_rx_eof"
+            } else {
+                "ws_rx_body"
+            };
+            BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, detail)
+        })?
+    } else {
+        Vec::new()
+    };
     if masked {
         for (b, m) in payload.iter_mut().zip(mask_key.iter().cycle()) {
             *b ^= m;
@@ -367,9 +507,9 @@ struct WsFrameDecoder {
 }
 
 impl WsFrameDecoder {
-    async fn next_message<R: AsyncRead + Unpin>(
+    async fn next_message(
         &mut self,
-        reader: &mut R,
+        reader: &mut LiveByteReader,
     ) -> BistreResult<Option<(u8, Vec<u8>)>> {
         loop {
             let Some((fin, opcode, payload)) = read_raw_ws_frame(reader).await? else {

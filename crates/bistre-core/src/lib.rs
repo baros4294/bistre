@@ -49,8 +49,9 @@ pub use platform::{data_wipe, net, process_util, url_parse, vault_key};
 pub use providers::{AtomicStopSignal, credentials, privacy_policy};
 pub use tools::{
     OutputTrustPolicy, ToolExecutionOutput, classify_tool_risk, rules, secret_paths, skills,
-    tool_glob, tool_grep, tool_read_with_media,
 };
+#[cfg(feature = "desktop-host")]
+pub use tools::{tool_glob, tool_grep, tool_read_with_media};
 
 pub(crate) use agent::{
     agent_approvals, agent_context, agent_tools, approval, bg_tasks, reactive_wakeup, tool_batch,
@@ -101,8 +102,10 @@ macro_rules! compile_static_regex {
 pub(crate) use compile_static_regex;
 #[cfg(test)]
 pub(crate) use tests::{egress_tests, test_support, wallet_flow_tests};
+#[cfg(feature = "desktop-host")]
+pub(crate) use tools::fs_tools;
 pub(crate) use tools::{
-    assistant_tools, computer_use, fs_tools, paid_tools, shell_progress, tool_call_ids, tool_spill,
+    assistant_tools, computer_use, paid_tools, shell_progress, tool_call_ids, tool_spill,
     web_search, web_tools,
 };
 

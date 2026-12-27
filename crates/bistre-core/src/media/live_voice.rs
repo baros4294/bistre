@@ -14,8 +14,6 @@ use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, EngineEvent, ProviderDialect, lock_or_recover,
 };
 use tokio::{
-    io::{AsyncRead, AsyncWrite, ReadHalf, WriteHalf},
-    net::TcpStream,
     sync::{broadcast, mpsc, watch},
     task::{AbortHandle, JoinHandle},
 };
@@ -28,8 +26,11 @@ use super::live_voice_codec::{
 };
 #[cfg(test)]
 pub(crate) use super::live_voice_codec::{LiveStreamState, STREAM_CHUNK_PCM_BYTES};
+use super::live_voice_ws::{
+    LiveByteReader, LiveByteStream, LiveByteWriter, WsReaderMsg, run_ws_reader, write_ws_frame,
+    ws_handshake,
+};
 pub(crate) use super::live_voice_ws::{LiveOutbound, LiveVoiceSessionConfig};
-use super::live_voice_ws::{WsReaderMsg, run_ws_reader, write_ws_frame, ws_handshake};
 use super::media_gen_http::key_attempt_slots;
 use super::stt_billing::LiveVoiceBilling;
 use crate::voice::{
@@ -77,12 +78,9 @@ impl Drop for AbortOnDrop {
     }
 }
 
-trait LiveTransport: AsyncRead + AsyncWrite + Unpin + Send {}
-impl<T: AsyncRead + AsyncWrite + Unpin + Send> LiveTransport for T {}
-
 struct Rfc6455Transport {
-    reader: Option<ReadHalf<Box<dyn LiveTransport>>>,
-    writer: WriteHalf<Box<dyn LiveTransport>>,
+    reader: Option<LiveByteReader>,
+    writer: LiveByteWriter,
 }
 
 impl LiveFrameTransport for Rfc6455Transport {
@@ -305,15 +303,20 @@ pub(crate) async fn run_live_voice_ws(
 }
 
 async fn connect_transport(target: &LiveTarget) -> BistreResult<Box<dyn LiveFrameTransport>> {
-    let mut stream: Box<dyn LiveTransport> = if target.is_tls {
+    let mut stream: LiveByteStream = if target.is_tls {
         #[cfg(windows)]
         {
             let ws = crate::http_clients::connect_winhttp_ws(target, LIVE_CONNECT_TIMEOUT).await?;
             return Ok(Box::new(ws));
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "android")]
         {
-            Box::new(
+            crate::http_clients::connect_tls_stream(&target.host, target.port, LIVE_CONNECT_TIMEOUT)
+                .await?
+        }
+        #[cfg(all(not(windows), not(target_os = "android")))]
+        {
+            LiveByteStream::from_async_io(
                 crate::http_clients::connect_tls_stream(
                     &target.host,
                     target.port,
@@ -323,14 +326,23 @@ async fn connect_transport(target: &LiveTarget) -> BistreResult<Box<dyn LiveFram
             )
         }
     } else {
-        let tcp = tokio::time::timeout(
-            LIVE_CONNECT_TIMEOUT,
-            TcpStream::connect((target.host.as_str(), target.port)),
-        )
-        .await
-        .map_err(|_| crate::tool_spill::err_provider("live_tcp_timeout"))?
-        .map_err(|_| crate::tool_spill::err_provider("live_tcp"))?;
-        Box::new(tcp)
+        #[cfg(feature = "desktop-host")]
+        {
+            let tcp = tokio::time::timeout(
+                LIVE_CONNECT_TIMEOUT,
+                tokio::net::TcpStream::connect((target.host.as_str(), target.port)),
+            )
+            .await
+            .map_err(|_| crate::tool_spill::err_provider("live_tcp_timeout"))?
+            .map_err(|_| crate::tool_spill::err_provider("live_tcp"))?;
+            LiveByteStream::from_async_io(tcp)
+        }
+        #[cfg(not(feature = "desktop-host"))]
+        {
+            return Err(crate::tool_spill::err_invalid(
+                "live_insecure_ws_unsupported",
+            ));
+        }
     };
     tokio::time::timeout(
         LIVE_CONNECT_TIMEOUT,
@@ -343,7 +355,7 @@ async fn connect_transport(target: &LiveTarget) -> BistreResult<Box<dyn LiveFram
     )
     .await
     .map_err(|_| crate::tool_spill::err_provider("ws_handshake_timeout"))??;
-    let (reader, writer) = tokio::io::split(stream);
+    let (reader, writer) = stream.into_split();
     Ok(Box::new(Rfc6455Transport {
         reader: Some(reader),
         writer,
