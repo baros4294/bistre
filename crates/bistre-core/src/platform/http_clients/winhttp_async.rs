@@ -11,9 +11,7 @@ use std::task::{Poll, Waker};
 use bistre_protocol::lock_or_recover;
 use bytes::Bytes;
 use windows_sys::Win32::Networking::WinHttp::{
-    WINHTTP_ASYNC_RESULT, WINHTTP_CALLBACK_FLAG_DATA_AVAILABLE,
-    WINHTTP_CALLBACK_FLAG_HEADERS_AVAILABLE, WINHTTP_CALLBACK_FLAG_READ_COMPLETE,
-    WINHTTP_CALLBACK_FLAG_REQUEST_ERROR, WINHTTP_CALLBACK_FLAG_SENDREQUEST_COMPLETE,
+    WINHTTP_ASYNC_RESULT, WINHTTP_CALLBACK_FLAG_ALL_NOTIFICATIONS,
     WINHTTP_CALLBACK_STATUS_CONNECTED_TO_SERVER, WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE,
     WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING, WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE,
     WINHTTP_CALLBACK_STATUS_READ_COMPLETE, WINHTTP_CALLBACK_STATUS_REQUEST_ERROR,
@@ -29,13 +27,6 @@ use super::winhttp_ffi::{
 };
 
 const READ_BUF_CAP: usize = 16 * 1024;
-const ASYNC_CALLBACK_FLAGS: u32 = WINHTTP_CALLBACK_FLAG_SENDREQUEST_COMPLETE
-    | WINHTTP_CALLBACK_FLAG_HEADERS_AVAILABLE
-    | WINHTTP_CALLBACK_FLAG_DATA_AVAILABLE
-    | WINHTTP_CALLBACK_FLAG_READ_COMPLETE
-    | WINHTTP_CALLBACK_FLAG_REQUEST_ERROR
-    | WINHTTP_CALLBACK_STATUS_CONNECTED_TO_SERVER
-    | WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING;
 
 #[derive(Debug, Clone, Copy)]
 enum AsyncEvent {
@@ -257,7 +248,7 @@ unsafe extern "system" fn async_status_callback(
     }
 }
 
-/// Async WinHTTP request wrapper that cancels in-flight I/O immediately on `Drop`.
+/// Async `WinHTTP` request wrapper that cancels in-flight I/O immediately on `Drop`.
 pub(super) struct AsyncWinHttpRequest {
     ctx: Arc<AsyncOpContext>,
 }
@@ -318,7 +309,7 @@ impl AsyncWinHttpRequest {
             WinHttpSetStatusCallback(
                 raw_handle,
                 Some(async_status_callback),
-                ASYNC_CALLBACK_FLAGS,
+                WINHTTP_CALLBACK_FLAG_ALL_NOTIFICATIONS,
                 0,
             )
         };
@@ -427,9 +418,11 @@ impl AsyncWinHttpRequest {
         if cap == 0 {
             return Ok(Bytes::new());
         }
-        let buf_ptr = lock_or_recover(&self.ctx.read_buf, "winhttp_read_buf")
-            .as_mut_ptr()
-            .cast::<c_void>();
+        let buf_ptr = {
+            lock_or_recover(&self.ctx.read_buf, "winhttp_read_buf")
+                .as_mut_ptr()
+                .cast::<c_void>()
+        };
         let cap_u32 = u32::try_from(cap).unwrap_or(16_384);
         // SAFETY: `read_buf` is fixed-capacity inside `AsyncOpContext` (alive until `HANDLE_CLOSING`),
         // not accessed while read is in flight, and `lpdwNumberOfBytesRead` MUST be null in async mode.

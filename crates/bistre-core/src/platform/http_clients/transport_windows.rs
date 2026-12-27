@@ -82,13 +82,13 @@ fn prepare_async_request(
         .to_owned();
     let port = req.url.port_or_known_default().unwrap_or(80);
     let is_https = req.url.scheme().eq_ignore_ascii_case("https");
-    let pinned_ip = if !is_https {
+    let pinned_ip = if is_https {
+        None
+    } else {
         req.resolved_addrs
             .as_ref()
             .and_then(|v| v.first())
             .map(|a| a.ip().to_string())
-    } else {
-        None
     };
     let connect_host = pinned_ip
         .clone()
@@ -137,7 +137,7 @@ fn expected_body_len(method: &Method, status: StatusCode, headers: &HeaderMap) -
 fn is_loopback_literal(host: &str) -> bool {
     host.trim_matches(['[', ']'])
         .parse::<IpAddr>()
-        .is_ok_and(|ip| ip.is_loopback())
+        .is_ok_and(IpAddr::is_loopback)
 }
 
 fn configure_winhttp_request(
