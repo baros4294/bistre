@@ -141,6 +141,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
       semanticsLabel: l10n.t(L10nKey.chatFixSwitchModelA11y),
       expanded: open,
       compact: true,
+      quiet: true,
       trailing: BistreUiIcon.chevronDown.glyph(11, theme.inkMuted),
       onPressed: _modelPickerCtrl.toggle,
     ),
@@ -177,14 +178,26 @@ class _ComposerNoticeState extends State<ComposerNotice> {
         : null;
 
     final isSpendingLimit = diag == 'diag.wallet.ceiling_exceeded';
+    final isReconnect =
+        diag == 'diag.daemon.disconnected' ||
+        diag == 'diag.daemon.unavailable' ||
+        diag == 'diag.network.captive_portal';
+    final isSoftRecovery =
+        needsContinue ||
+        isHealNotice ||
+        isMentionWarning ||
+        hasInterrupted ||
+        isReconnect;
+    final bannerIcon = isSpendingLimit
+        ? BistreUiIcon.shield
+        : (needsContinue || hasInterrupted || isReconnect)
+        ? BistreUiIcon.refresh
+        : BistreUiIcon.info;
     return buildDiagnosticBannerSurface(
       theme,
       l10n,
-      dotColor:
-          needsContinue || isHealNotice || isMentionWarning || hasInterrupted
-          ? theme.statusWarn
-          : theme.statusErr,
-      icon: isSpendingLimit ? BistreUiIcon.shield : null,
+      dotColor: isSoftRecovery ? theme.accentBrass : theme.statusErr,
+      icon: bannerIcon,
       stackActions: isSpendingLimit,
       animate: widget.animate,
       fade: true,
@@ -252,8 +265,13 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     FolioController ctrl,
     BistreLocalizationController l10n,
   ) {
-    EngravedButton button(L10nKey k, VoidCallback fn) =>
-        EngravedButton(label: l10n.t(k), compact: true, onPressed: fn);
+    EngravedButton button(L10nKey k, VoidCallback fn, {bool primary = true}) =>
+        EngravedButton(
+          label: l10n.t(k),
+          primary: primary,
+          compact: true,
+          onPressed: fn,
+        );
     if (interrupted) {
       return button(
         L10nKey.chatActionRegenerate,
