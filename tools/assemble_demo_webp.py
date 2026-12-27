@@ -47,6 +47,7 @@ def assemble_webp(
     output_path: Path,
     width: int,
     height: int,
+    lossless: bool,
     quality: int,
     method: int,
     duration_ms: int,
@@ -87,11 +88,12 @@ def assemble_webp(
     output_path.parent.mkdir(parents=True, exist_ok=True)
     motion_src_frames = sum(1 for c in source_counts if c == 1)
     hold_src_frames = len(frame_paths) - motion_src_frames
+    mode_label = "lossless" if lossless else "lossy"
     print(
         f"Encoding {len(images)} coalesced frames ({motion_src_frames} motion + "
         f"{len(images) - motion_src_frames} holds from {len(frame_paths)} source ticks, "
         f"{hold_src_frames} held ticks) at {width}x{height} "
-        f"(quality={quality}, method={method})..."
+        f"({mode_label}, quality={quality}, method={method})..."
     )
     images[0].save(
         output_path,
@@ -100,7 +102,7 @@ def assemble_webp(
         append_images=images[1:],
         duration=durations,
         loop=0,
-        lossless=False,
+        lossless=lossless,
         quality=quality,
         method=method,
         minimize_size=True,
@@ -224,7 +226,13 @@ def main() -> None:
     )
     parser.add_argument("--width", type=int, default=1920)
     parser.add_argument("--height", type=int, default=1080)
-    parser.add_argument("--quality", type=int, default=74)
+    parser.add_argument(
+        "--lossless",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Encode lossless WebP (default: enabled for zero text/hairline artifacts).",
+    )
+    parser.add_argument("--quality", type=int, default=100)
     parser.add_argument("--method", type=int, default=4)
     parser.add_argument("--duration-ms", type=int, default=16)
     parser.add_argument("--keyframes-dir", type=Path, default=None)
@@ -235,6 +243,7 @@ def main() -> None:
         output_path=args.output,
         width=args.width,
         height=args.height,
+        lossless=args.lossless,
         quality=args.quality,
         method=args.method,
         duration_ms=args.duration_ms,
