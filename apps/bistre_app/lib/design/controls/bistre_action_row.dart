@@ -144,6 +144,7 @@ class _FadingRestAccessibleActions extends StatefulWidget {
 class _FadingRestAccessibleActionsState
     extends State<_FadingRestAccessibleActions>
     with SingleTickerProviderStateMixin {
+  final GlobalKey _childKey = GlobalKey();
   AnimationController? _fade;
   CurvedAnimation? _curved;
   Animation<Offset>? _slide;
@@ -231,7 +232,7 @@ class _FadingRestAccessibleActionsState
       ignoring: !widget.visible,
       child: AnimatedBuilder(
         animation: _fade ?? kAlwaysCompleteAnimation,
-        child: widget.child,
+        child: KeyedSubtree(key: _childKey, child: widget.child),
         builder: (_, child) {
           final v = _fade?.value ?? (widget.visible ? 1.0 : 0.0);
           final show = widget.visible || v > 0.0;
