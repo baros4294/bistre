@@ -7176,6 +7176,39 @@
       "max_chars": 48,
       "placeholders": {}
     },
+    "settings.assistants.capabilities_overrides_count": {
+      "message": "{count} custom",
+      "context": "Compact tabular count of custom capability overrides in assistant editor",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
+    "settings.assistants.capabilities_reset": {
+      "message": "Reset",
+      "context": "Action to reset assistant capability or sampling overrides to app defaults",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.assistants.capabilities_search": {
+      "message": "Filter capabilities...",
+      "context": "Search input placeholder for assistant capability and MCP tool list",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "settings.assistants.capabilities_section": {
+      "message": "Capabilities",
+      "context": "Section header for per-assistant tool and MCP capability assignments",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "settings.assistants.copy_name": {
       "message": "{name} (copy)",
       "context": "Name given to a duplicated assistant",
@@ -7201,6 +7234,18 @@
       "tone": "calm_editorial",
       "max_chars": 36,
       "placeholders": {}
+    },
+    "settings.assistants.created_at": {
+      "message": "Created {time}",
+      "context": "Colophon timestamp showing when an existing assistant was created",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {
+        "time": {
+          "type": "string",
+          "example": "2026-04-12 14:30"
+        }
+      }
     },
     "settings.assistants.default_model": {
       "message": "Default model",
@@ -7268,6 +7313,27 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "settings.assistants.kind_builtin": {
+      "message": "Built-in",
+      "context": "Provenance label for a built-in agent tool in assistant capability list",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.assistants.kind_mcp_server": {
+      "message": "MCP server",
+      "context": "Provenance label for an MCP server entry in assistant capability list",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.assistants.kind_mcp_tool": {
+      "message": "MCP tool",
+      "context": "Provenance label for an individual MCP tool entry in assistant capability list",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "settings.assistants.max_tokens": {
       "message": "Max output tokens",
       "context": "Generation max output tokens label",
@@ -7310,11 +7376,48 @@
       "max_chars": 64,
       "placeholders": {}
     },
+    "settings.assistants.perm_default": {
+      "message": "Default",
+      "context": "Permission state inheriting app default for an assistant capability",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.assistants.prompt_clear": {
+      "message": "Clear",
+      "context": "Action clearing the assistant system prompt editor",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "settings.assistants.prompt_metrics": {
+      "message": "~{tokens} tok · {chars} ch",
+      "context": "Compact tabular estimated token and character readout for system prompt editor",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {
+        "tokens": {
+          "type": "int",
+          "example": "42"
+        },
+        "chars": {
+          "type": "int",
+          "example": "168"
+        }
+      }
+    },
     "settings.assistants.prompt_placeholder": {
       "message": "System instructions for this assistant",
       "context": "Input placeholder for assistant system prompt",
       "tone": "calm_editorial",
       "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.assistants.prompt_revert": {
+      "message": "Revert",
+      "context": "Action reverting edited system prompt back to last saved text",
+      "tone": "concise_action",
+      "max_chars": 16,
       "placeholders": {}
     },
     "settings.assistants.sampling_custom": {
@@ -7373,6 +7476,69 @@
       "max_chars": 64,
       "placeholders": {}
     },
+    "settings.assistants.template_architect": {
+      "message": "Systems architect",
+      "context": "Starter system prompt template name for systems engineering",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.assistants.template_architect_body": {
+      "message": "Design concise, reliable solutions with clear tradeoffs. Prefer minimal abstractions, verify edge cases, and keep explanations concrete.",
+      "context": "Starter system prompt template body for systems engineering",
+      "tone": "calm_editorial",
+      "max_chars": 220,
+      "placeholders": {}
+    },
+    "settings.assistants.template_debugger": {
+      "message": "Debugging partner",
+      "context": "Starter system prompt template name for debugging",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.assistants.template_debugger_body": {
+      "message": "Isolate root causes before suggesting fixes. Ask for exact error output, propose falsifiable hypotheses, and verify every change.",
+      "context": "Starter system prompt template body for debugging",
+      "tone": "calm_editorial",
+      "max_chars": 220,
+      "placeholders": {}
+    },
+    "settings.assistants.template_editor": {
+      "message": "Concise editor",
+      "context": "Starter system prompt template name for editorial writing",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.assistants.template_editor_body": {
+      "message": "Tighten prose for clarity and precision while preserving the author's voice. Cut filler, keep structure direct, and flag ambiguity.",
+      "context": "Starter system prompt template body for editorial writing",
+      "tone": "calm_editorial",
+      "max_chars": 220,
+      "placeholders": {}
+    },
+    "settings.assistants.template_research": {
+      "message": "Research analyst",
+      "context": "Starter system prompt template name for research analysis",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.assistants.template_research_body": {
+      "message": "Synthesize primary facts, separate verified evidence from assumptions, and present structured findings with clear caveats.",
+      "context": "Starter system prompt template body for research analysis",
+      "tone": "calm_editorial",
+      "max_chars": 220,
+      "placeholders": {}
+    },
+    "settings.assistants.templates_label": {
+      "message": "Templates",
+      "context": "Picker label for applying starter system prompt templates",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "settings.assistants.top_p": {
       "message": "Top P",
       "context": "Nucleus sampling top-p parameter label",
@@ -7392,6 +7558,20 @@
       "context": "Inline validation error for assistant top P",
       "tone": "calm_editorial",
       "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.assistants.trust_preset_label": {
+      "message": "Tool access",
+      "context": "Dropdown label for per-assistant tool access trust preset override",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.assistants.unsaved": {
+      "message": "Unsaved",
+      "context": "Compact header state label when assistant editor has unsaved edits",
+      "tone": "concise_action",
+      "max_chars": 20,
       "placeholders": {}
     },
     "settings.assistants.use_global_default": {
