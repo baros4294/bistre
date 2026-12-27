@@ -7,6 +7,7 @@ import '../gateway/engine_records_test.dart' as s15;
 import '../gateway/recording_stub_gateway_test.dart' as s02;
 import '../l10n/localized_surfaces_suite.dart' as s17;
 import '../markdown/diagram_svg_scaling_test.dart' as s01;
+import '../perf/single_pass_streaming_test.dart' as s23;
 import '../perf/ui_frame_jank_trace_test.dart' as s08;
 import '../perf/widget_perf_defects_test.dart' as s09;
 import '../platform/host_action_l10n_suite.dart' as s16;
@@ -42,6 +43,7 @@ const List<ShardSuite> shard4Suites = <ShardSuite>[
   ShardSuite('shell/shell_state_reducer_test.dart', s20.main),
   ShardSuite('bridge/engine_event_bin_test.dart', s21.main),
   ShardSuite('shell/lazy_boot_idle_eviction_test.dart', s22.main),
+  ShardSuite('perf/single_pass_streaming_test.dart', s23.main),
 ];
 
 void main() => runShard(shard4Suites);

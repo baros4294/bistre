@@ -83,7 +83,7 @@ void main() {
           : 'answer number $i\n\n${'A long paragraph line. ' * 30}',
     );
     await withShell(t, gw: gw, (s) async {
-      final feed = find.byType(CustomScrollView).last;
+      final feed = find.bySubtype<CustomScrollView>().last;
       final sc = find.descendant(of: feed, matching: find.byType(Scrollable));
       final pos = t.state<ScrollableState>(sc.first).position;
       pos.jumpTo(0);

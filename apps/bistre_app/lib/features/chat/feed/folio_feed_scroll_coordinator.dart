@@ -8,6 +8,7 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../markdown/code_wrap_scope.dart';
+import 'anchored_feed_viewport.dart';
 import 'folio_feed_nav_rail.dart';
 
 /// Height of the cleared bottom slot below feed rows so floating controls and
@@ -51,7 +52,7 @@ class FolioFeedScrollCoordinator {
   final VoidCallback _onRevealTargetChanged;
 
   final FolioNavRailCooldown navRailCooldown;
-  late final ScrollController scrollController = _AnchoredFeedScrollController(
+  late final ScrollController scrollController = AnchoredFeedScrollController(
     shouldAnchorToBottom: _shouldAnchorToBottom,
   );
   final ValueNotifier<bool> showJumpToLatest = ValueNotifier<bool>(false);
@@ -489,56 +490,5 @@ class FolioFeedScrollCoordinator {
   void selectBranchIndexAndClamp(String parentKey, int index) {
     controller.selectSiblingBranchIndex(parentKey, index);
     _clampIfPastBottom();
-  }
-}
-
-class _AnchoredFeedScrollController extends ScrollController {
-  _AnchoredFeedScrollController({required this.shouldAnchorToBottom});
-
-  final bool Function(ScrollMetrics oldPosition, ScrollMetrics newPosition)
-  shouldAnchorToBottom;
-
-  @override
-  ScrollPosition createScrollPosition(
-    ScrollPhysics physics,
-    ScrollContext context,
-    ScrollPosition? oldPosition,
-  ) => _AnchoredFeedScrollPosition(
-    physics: physics,
-    context: context,
-    initialPixels: initialScrollOffset,
-    keepScrollOffset: keepScrollOffset,
-    oldPosition: oldPosition,
-    debugLabel: debugLabel,
-    shouldAnchorToBottom: shouldAnchorToBottom,
-  );
-}
-
-class _AnchoredFeedScrollPosition extends ScrollPositionWithSingleContext {
-  _AnchoredFeedScrollPosition({
-    required super.physics,
-    required super.context,
-    super.initialPixels,
-    super.keepScrollOffset,
-    super.oldPosition,
-    super.debugLabel,
-    required this.shouldAnchorToBottom,
-  });
-
-  final bool Function(ScrollMetrics oldPosition, ScrollMetrics newPosition)
-  shouldAnchorToBottom;
-
-  @override
-  bool correctForNewDimensions(
-    ScrollMetrics oldPosition,
-    ScrollMetrics newPosition,
-  ) {
-    if (shouldAnchorToBottom(oldPosition, newPosition) &&
-        !(activity?.isScrolling ?? false) &&
-        newPosition.maxScrollExtent - pixels > 0.5) {
-      correctPixels(newPosition.maxScrollExtent);
-      return false;
-    }
-    return super.correctForNewDimensions(oldPosition, newPosition);
   }
 }
