@@ -10,6 +10,7 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../audio/audio_playback_card.dart';
 import 'folio_message_cards.dart' show attachmentIconFor, middleEllipsis;
 
 /// Side of a sent picture's thumbnail, in logical pixels.
@@ -250,6 +251,9 @@ class SentAttachmentStrip extends StatelessWidget {
       a.mimeType.startsWith('image/') &&
       a.mimeType != 'image/svg+xml';
 
+  bool _isAudio(EngineNodeAttachment a) =>
+      a.mimeType.toLowerCase().startsWith('audio/');
+
   @override
   Widget build(BuildContext context) {
     final visible = attachments.take(kMaxInlineMessageAttachments).toList();
@@ -258,9 +262,13 @@ class SentAttachmentStrip extends StatelessWidget {
       for (final a in visible)
         if (_isPhoto(a)) a,
     ];
+    final audios = <EngineNodeAttachment>[
+      for (final a in visible)
+        if (_isAudio(a)) a,
+    ];
     final files = <EngineNodeAttachment>[
       for (final a in visible)
-        if (!_isPhoto(a)) a,
+        if (!_isPhoto(a) && !_isAudio(a)) a,
     ];
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
@@ -281,6 +289,17 @@ class SentAttachmentStrip extends StatelessWidget {
             spacing: BistreSpacing.s8,
             runSpacing: BistreSpacing.s8,
           ),
+        if (audios.isNotEmpty)
+          for (final a in audios)
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: AudioPlaybackCard(
+                title: a.name,
+                sizeBytes: a.sizeBytes,
+                reduceMotionOverride: reduceMotionOverride,
+                onOpenViewer: () => onOpenAttachment(a),
+              ),
+            ),
         if (files.isNotEmpty || overflow > 0)
           bistreWrap(
             [
