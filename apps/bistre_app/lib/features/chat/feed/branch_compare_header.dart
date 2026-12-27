@@ -54,7 +54,7 @@ class BranchCompareHeader extends StatelessWidget {
     BistreThemeData theme,
     BistreLocalizationController l10n,
   ) {
-    final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? false;
+    final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? true;
     return <BistreDropdownOption<int>>[
       for (final s in frame.siblings)
         _optionForSibling(theme, l10n, s, use24Hour),
@@ -82,7 +82,7 @@ class BranchCompareHeader extends StatelessWidget {
     final primaryLabel = l10n.joinMeta(<String>[
       branchLabel,
       if (s.modelId.isNotEmpty) l10n.isolate(s.modelId),
-      if (timeLabel.isNotEmpty) timeLabel,
+      if (timeLabel.isNotEmpty) l10n.isolate(timeLabel),
       turnsLabel,
     ]);
     return BistreDropdownOption<int>(
@@ -190,6 +190,7 @@ class BranchCompareHeader extends StatelessWidget {
     final switcher = BistreSegmentedControl<BranchCompareViewMode>(
       key: const ValueKey<String>('branch_compare_mode_switcher'),
       semanticsLabel: l10n.t(L10nKey.chatBranchCompareModeLabel),
+      expand: compact,
       selected: viewMode,
       onSelected: onSelectMode,
       options: <BistreSegmentedOption<BranchCompareViewMode>>[
@@ -257,11 +258,15 @@ class BranchCompareHeader extends StatelessWidget {
     final controlsRow = compact
         ? bistreColumn([
             switcher,
-            bistreWrap(
-              [diffBadge, ?switchBtn],
-              spacing: BistreSpacing.s8,
-              runSpacing: BistreSpacing.s4,
-              center: true,
+            SizedBox(
+              width: double.infinity,
+              child: bistreWrap(
+                [diffBadge, ?switchBtn],
+                spacing: BistreSpacing.s8,
+                runSpacing: BistreSpacing.s4,
+                alignment: WrapAlignment.spaceBetween,
+                center: true,
+              ),
             ),
           ], spacing: BistreSpacing.s8)
         : Row(

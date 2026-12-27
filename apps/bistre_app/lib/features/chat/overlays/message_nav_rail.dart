@@ -352,8 +352,9 @@ class _MessageNavRailState extends State<MessageNavRail>
         (MediaQuery.textScalerOf(context).scale(s.fontSize!) * s.height!)
             .ceilToDouble() +
         14;
+    final count = '(${entries.length}/${visible.length})';
     final mapTitle =
-        '${l10n.t(L10nKey.chatNavMap)} (${entries.length}/${visible.length})';
+        '${l10n.t(L10nKey.chatNavMap)} ${dir == TextDirection.rtl ? l10n.isolate(count) : count}';
     final t = l10n.t, filterHint = t(L10nKey.chatNavFilterPlaceholder);
     return modalRouteSemantics(
       child: Stack(
@@ -481,35 +482,57 @@ class _MessageNavRailState extends State<MessageNavRail>
     final roleLabel = l10n.t(
       isUser ? L10nKey.shellRoleUser : L10nKey.shellRoleAssistant,
     );
+    final selected = rowIdx == _selectedRow;
     return BistreInteractive(
       semanticsLabel: '$turnNum $roleLabel: $preview',
-      selected: rowIdx == _selectedRow,
+      selected: selected,
       onHoverChanged: (inside) {
         if (inside && _selectedRow != rowIdx)
           setState(() => _selectedRow = rowIdx);
       },
       onTap: () => _jumpAndHide(nodeIdx),
-      builder: (_, hovered, focused) => bistrePanel(
-        hovered || focused || rowIdx == _selectedRow ? theme.hoverTint : null,
-        radius: BistreRadius.control,
-        padding: BistreSpacing.sym(8),
-        child: bistreRow([
-          InkText.caption(
-            turnNum,
-            color: isUser ? theme.accentBrass : theme.inkMuted,
+      builder: (_, hovered, focused) => DecoratedBox(
+        decoration: BoxDecoration(
+          color: hovered || focused || selected ? theme.hoverTint : null,
+          border: BorderDirectional(
+            top: rowIdx > 0
+                ? BorderSide(
+                    color: theme.reducedEffects
+                        ? theme.borderControl
+                        : theme.borderHairline,
+                  )
+                : BorderSide.none,
+            start: BorderSide(
+              color: selected ? theme.accentBrass : const Color(0x00000000),
+              width: 2,
+            ),
           ),
-          const SizedBox(width: 6),
-          InkText.label(
-            roleLabel,
-            color: isUser ? theme.accentBrass : theme.inkSecondary,
-          ),
-          const SizedBox(width: 8),
-          InkText.caption(
-            preview,
-            color: theme.inkPrimary,
-            singleLine: true,
-          ).exp,
-        ], max: true),
+        ),
+        child: BistreSpacing.sym(8).pad(
+          bistreRow([
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: InkText.caption(
+                turnNum,
+                color: isUser ? theme.accentBrass : theme.inkMuted,
+                tabularFigures: true,
+                singleLine: true,
+                textDirection: TextDirection.ltr,
+              ),
+            ),
+            const SizedBox(width: 6),
+            InkText.label(
+              roleLabel,
+              color: isUser ? theme.accentBrass : theme.inkSecondary,
+            ),
+            const SizedBox(width: 8),
+            InkText.caption(
+              preview,
+              color: theme.inkPrimary,
+              singleLine: true,
+            ).exp,
+          ], max: true),
+        ),
       ),
     );
   }
