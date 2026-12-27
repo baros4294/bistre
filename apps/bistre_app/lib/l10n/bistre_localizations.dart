@@ -7,6 +7,7 @@ import 'dart:ui' show PlatformDispatcher;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
 
+import '../design/theme/lazy_font_gate.dart';
 import 'l10n_catalogs.g.dart';
 import 'l10n_keys.g.dart';
 
@@ -317,6 +318,9 @@ class BistreLocalizationController extends ChangeNotifier {
   void setLocale(String locale) {
     if (_disposed) return;
     final norm = normalizeLocaleCode(locale);
+    if (norm == 'ar' && !LazyFontGate.arabic.isLoaded) {
+      unawaited(LazyFontGate.arabic.ensureLoaded());
+    }
     final prevDir = textDirection;
     _desiredLocale = norm;
     final next = _catalogs[norm];

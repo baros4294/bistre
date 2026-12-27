@@ -70,13 +70,18 @@ pub(crate) fn cstr_ptrs(items: &[std::ffi::CString]) -> Vec<*mut libc::c_char> {
 pub(crate) fn build_unix_detached_argv(
     exe: &std::path::Path,
     data_dir: &std::path::Path,
+    ready_fd: Option<libc::c_int>,
 ) -> std::io::Result<(Vec<std::ffi::CString>, std::ffi::CString)> {
-    let args = vec![
+    let mut args = vec![
         os_to_cstring(exe.as_os_str())?,
         os_to_cstring(OsStr::new("--active-scoped"))?,
         os_to_cstring(OsStr::new("--data-dir"))?,
         os_to_cstring(data_dir.as_os_str())?,
     ];
+    if let Some(fd) = ready_fd {
+        args.push(os_to_cstring(OsStr::new("--ready-fd"))?);
+        args.push(os_to_cstring(OsStr::new(&fd.to_string()))?);
+    }
     Ok((args, os_to_cstring(OsStr::new("/dev/null"))?))
 }
 

@@ -5,6 +5,9 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use bistre_crypto::containment::{
+    DaemonReadiness, DaemonReadinessOutcome, spawn_detached_daemon_with_readiness,
+};
 use bistre_protocol::semver::parse_semver_strict;
 use bistre_protocol::{
     AppHealthSnapshot, BinaryRpcPayload, BistreError, BistreResult, DaemonRpcRequest,
@@ -15,13 +18,13 @@ use crate::client::{
     DAEMON_VERSION_PROBE, DaemonStream, IPC_FRAME_TIMEOUT, IPC_MUX_BOOT, IPC_REPLY_TIMEOUT,
     is_protocol_mismatch_error, open_daemon_stream_probe, read_ipc_frame_within, write_ipc_frame,
 };
-#[cfg(all(test, unix))]
-use crate::locks::wait_until_daemon_ready;
 use crate::locks::{
     DAEMON_DOWNGRADE_BLOCKED, DAEMON_START_WAIT, DAEMON_VERSION_UNPARSEABLE, StartupLock,
     detached_daemon_relauncher, probe_daemon_health, stop_outdated_daemon,
-    wait_until_writer_lock_free, writer_lock_is_free,
+    wait_until_writer_lock_free,
 };
+#[cfg(all(test, unix))]
+use crate::locks::{inspect_spawn_preflight, wait_until_daemon_ready};
 use crate::{CORE_VERSION, DaemonRelauncher};
 
 /// Bounded grace period waiting for `daemon.lock` to clear before performing one spawn retry.
@@ -267,6 +270,39 @@ async fn settle_incompatible_daemon(
     }
 }
 
+async fn settle_mux_boot_outcome(
+    endpoint: &str,
+    dir: &Path,
+    node_window_limit: usize,
+    outcome: MuxBootOutcome,
+) -> BistreResult<Option<(DaemonStream, Vec<u8>)>> {
+    match outcome {
+        MuxBootOutcome::Ready {
+            stream,
+            boot_snapshot_bytes,
+        } => Ok(Some((stream, boot_snapshot_bytes))),
+        MuxBootOutcome::Incompatible {
+            protocol_version,
+            core_version,
+        } => {
+            settle_incompatible_daemon(endpoint, dir, protocol_version, &core_version).await?;
+            Ok(None)
+        }
+        MuxBootOutcome::NeedsVersionProbe => {
+            if probe_daemon_health(endpoint, dir).await?.is_some()
+                && let MuxBootOutcome::Ready {
+                    stream,
+                    boot_snapshot_bytes,
+                } = try_mux_boot(endpoint, node_window_limit).await?
+            {
+                return Ok(Some((stream, boot_snapshot_bytes)));
+            }
+            Ok(None)
+        }
+        MuxBootOutcome::Unavailable => Ok(None),
+    }
+}
+
 pub(crate) async fn ensure_desktop_daemon_mux_boot(
     endpoint: &str,
     dir: &Path,
@@ -277,58 +313,53 @@ pub(crate) async fn ensure_desktop_daemon_mux_boot(
         .as_ref()
         .map(|exe| detached_daemon_relauncher(exe.clone(), dir.to_path_buf()));
     // Fast path: single connection directly to an already-running compatible daemon.
+    let first_outcome = try_mux_boot(endpoint, node_window_limit).await?;
     if let MuxBootOutcome::Ready {
         stream,
         boot_snapshot_bytes,
-    } = try_mux_boot(endpoint, node_window_limit).await?
+    } = first_outcome
     {
         return Ok((stream, boot_snapshot_bytes, relaunch));
     }
-    let startup_lock = StartupLock::acquire_async(dir.to_path_buf()).await?;
-    match try_mux_boot(endpoint, node_window_limit).await? {
-        MuxBootOutcome::Ready {
-            stream,
-            boot_snapshot_bytes,
-        } => {
-            drop(startup_lock);
-            return Ok((stream, boot_snapshot_bytes, relaunch));
-        }
-        MuxBootOutcome::Incompatible {
-            protocol_version,
-            core_version,
-        } => {
-            settle_incompatible_daemon(endpoint, dir, protocol_version, &core_version).await?;
-        }
-        MuxBootOutcome::NeedsVersionProbe => {
-            if probe_daemon_health(endpoint, dir).await?.is_some()
-                && let MuxBootOutcome::Ready {
-                    stream,
-                    boot_snapshot_bytes,
-                } = try_mux_boot(endpoint, node_window_limit).await?
-            {
-                drop(startup_lock);
-                return Ok((stream, boot_snapshot_bytes, relaunch));
-            }
-        }
-        MuxBootOutcome::Unavailable => {}
+    let preflight = StartupLock::acquire_preflight_async(
+        dir.to_path_buf(),
+        #[cfg(unix)]
+        endpoint.to_owned(),
+    )
+    .await?;
+    let locked_outcome = if preflight.contended || !preflight.writer_lock_free {
+        try_mux_boot(endpoint, node_window_limit).await?
+    } else {
+        first_outcome
+    };
+    let settled_outdated = !matches!(locked_outcome, MuxBootOutcome::Unavailable);
+    if let Some((stream, boot_snapshot_bytes)) =
+        settle_mux_boot_outcome(endpoint, dir, node_window_limit, locked_outcome).await?
+    {
+        drop(preflight.lock);
+        return Ok((stream, boot_snapshot_bytes, relaunch));
     }
     let Some(exe) = daemon_exe else {
-        drop(startup_lock);
+        drop(preflight.lock);
         return Err(BistreError::with_detail(
             DiagnosticKey::DaemonUnavailable,
             "daemon_not_running",
         ));
     };
+    let writer_lock_free = preflight.writer_lock_free || settled_outdated;
     let booted = spawn_daemon_until_ready(
         #[cfg(unix)]
-        endpoint,
+        preflight.endpoint_blocked,
+        writer_lock_free,
         dir,
         DAEMON_LOCK_RETRY_WAIT,
-        || bistre_crypto::containment::spawn_detached_daemon(&exe, dir),
-        || wait_until_mux_boot_ready(endpoint, node_window_limit, DAEMON_START_WAIT),
+        || spawn_detached_daemon_with_readiness(&exe, dir),
+        |readiness| {
+            connect_after_readiness(endpoint, node_window_limit, readiness, DAEMON_START_WAIT)
+        },
     )
     .await;
-    drop(startup_lock);
+    drop(preflight.lock);
     let Some((stream, boot_snapshot_bytes)) = booted else {
         return Err(BistreError::with_detail(
             DiagnosticKey::DaemonUnavailable,
@@ -338,59 +369,86 @@ pub(crate) async fn ensure_desktop_daemon_mux_boot(
     Ok((stream, boot_snapshot_bytes, relaunch))
 }
 
-async fn wait_until_mux_boot_ready(
-    endpoint: &str,
-    node_window_limit: usize,
+#[cfg(all(unix, not(target_os = "android")))]
+async fn wait_for_daemon_readiness(
+    readiness: DaemonReadiness,
     limit: Duration,
-) -> Option<(DaemonStream, Vec<u8>)> {
-    let deadline = tokio::time::Instant::now() + limit;
-    let mut pause = Duration::from_millis(5);
-    loop {
-        if let Ok(MuxBootOutcome::Ready {
-            stream,
-            boot_snapshot_bytes,
-        }) = try_mux_boot(endpoint, node_window_limit).await
-        {
-            return Some((stream, boot_snapshot_bytes));
+) -> DaemonReadinessOutcome {
+    use tokio::io::AsyncReadExt as _;
+    let Ok(mut rx) = tokio::net::unix::pipe::Receiver::from_owned_fd(readiness.into_read_fd())
+    else {
+        return DaemonReadinessOutcome::ExitedEarly;
+    };
+    let mut byte = [0_u8; 1];
+    match tokio::time::timeout(limit, rx.read(&mut byte)).await {
+        Ok(Ok(1)) if byte[0] == bistre_crypto::containment::DAEMON_READY_BYTE => {
+            DaemonReadinessOutcome::Ready
         }
-        if tokio::time::Instant::now() + pause > deadline {
-            return None;
-        }
-        tokio::time::sleep(pause).await;
-        pause = (pause * 2).min(Duration::from_millis(50));
+        Ok(_) => DaemonReadinessOutcome::ExitedEarly,
+        Err(_) => DaemonReadinessOutcome::TimedOut,
     }
 }
 
-async fn spawn_daemon_until_ready<F, E, W, Fut, T>(
-    #[cfg(unix)] endpoint: &str,
+#[cfg(not(all(unix, not(target_os = "android"))))]
+async fn wait_for_daemon_readiness(
+    readiness: DaemonReadiness,
+    limit: Duration,
+) -> DaemonReadinessOutcome {
+    match crate::task_spawn::spawn_blocking_erased(move || readiness.wait_timeout(limit)).await {
+        Ok(outcome) => outcome,
+        Err(_) => DaemonReadinessOutcome::ExitedEarly,
+    }
+}
+
+async fn connect_after_readiness(
+    endpoint: &str,
+    node_window_limit: usize,
+    readiness: DaemonReadiness,
+    limit: Duration,
+) -> Option<(DaemonStream, Vec<u8>)> {
+    match wait_for_daemon_readiness(readiness, limit).await {
+        DaemonReadinessOutcome::Ready | DaemonReadinessOutcome::ExitedEarly => {
+            if let Ok(MuxBootOutcome::Ready {
+                stream,
+                boot_snapshot_bytes,
+            }) = try_mux_boot(endpoint, node_window_limit).await
+            {
+                return Some((stream, boot_snapshot_bytes));
+            }
+            None
+        }
+        DaemonReadinessOutcome::TimedOut => None,
+    }
+}
+
+async fn spawn_daemon_until_ready<S, F, E, W, Fut, T>(
+    #[cfg(unix)] endpoint_blocked: bool,
+    writer_lock_free: bool,
     data_dir: &Path,
     lock_retry_wait: Duration,
     mut spawn_fn: F,
     mut wait_fn: W,
 ) -> Option<T>
 where
-    F: FnMut() -> Result<(), E>,
+    F: FnMut() -> Result<S, E>,
     E: std::fmt::Display,
-    W: FnMut() -> Fut,
+    W: FnMut(S) -> Fut,
     Fut: Future<Output = Option<T>>,
 {
     #[cfg(unix)]
-    if unix_endpoint_is_blocked(endpoint).await {
+    if endpoint_blocked {
         tracing::warn!(
-            endpoint,
             "local IPC socket path is blocked by a non-socket entry; skipping daemon spawn"
         );
         return None;
     }
-    if !writer_lock_is_free(data_dir).await
-        && !wait_until_writer_lock_free(data_dir, lock_retry_wait).await
-    {
+    if !writer_lock_free && !wait_until_writer_lock_free(data_dir, lock_retry_wait).await {
         tracing::debug!("daemon.lock still held before initial spawn");
     }
     for attempt in 0..2_u8 {
         match spawn_fn() {
-            Ok(()) => {
-                if let Some(ready) = wait_fn().await {
+            Ok(state) => {
+                if let Some(ready) = wait_fn(state).await {
                     return Some(ready);
                 }
             }
@@ -408,24 +466,6 @@ where
     None
 }
 
-#[cfg(unix)]
-async fn unix_endpoint_is_blocked(endpoint: &str) -> bool {
-    use std::os::unix::fs::FileTypeExt as _;
-    let path = PathBuf::from(endpoint);
-    match crate::task_spawn::spawn_blocking_erased(move || std::fs::symlink_metadata(&path)).await {
-        Ok(Ok(meta)) => !meta.file_type().is_socket(),
-        Ok(Err(err)) if err.kind() == std::io::ErrorKind::NotFound => false,
-        Ok(Err(err)) => {
-            tracing::debug!(error = %err, "Unix IPC endpoint pre-check stat failed");
-            false
-        }
-        Err(err) => {
-            tracing::debug!(error = %err, "Unix IPC endpoint pre-check task failed");
-            false
-        }
-    }
-}
-
 #[cfg(all(test, unix))]
 pub(crate) async fn spawn_daemon_with_retry<F, E>(
     endpoint: &str,
@@ -438,8 +478,14 @@ where
     F: FnMut() -> Result<(), E>,
     E: std::fmt::Display,
 {
-    spawn_daemon_until_ready(endpoint, data_dir, lock_retry_wait, spawn_fn, || {
-        wait_until_daemon_ready(endpoint, start_wait)
-    })
+    let (endpoint_blocked, writer_lock_free) = inspect_spawn_preflight(data_dir, endpoint).await;
+    spawn_daemon_until_ready(
+        endpoint_blocked,
+        writer_lock_free,
+        data_dir,
+        lock_retry_wait,
+        spawn_fn,
+        |()| wait_until_daemon_ready(endpoint, start_wait),
+    )
     .await
 }

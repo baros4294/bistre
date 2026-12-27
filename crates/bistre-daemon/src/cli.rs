@@ -19,6 +19,33 @@ pub(crate) struct DaemonCli {
     pub(crate) stop: bool,
     /// `--seed-synthetic N`: seed N synthetic chats for `just perf` (temp data dirs only).
     pub(crate) seed_synthetic: u32,
+    /// `--ready-fd FD`: inherited Unix pipe FD signaled once the IPC listener is bound.
+    #[cfg(unix)]
+    pub(crate) ready_fd: Option<i32>,
+    /// `--ready-event NAME`: session-scoped Windows event signaled once the IPC listener is bound.
+    #[cfg(windows)]
+    pub(crate) ready_event: Option<String>,
+}
+
+impl DaemonCli {
+    pub(crate) fn take_ready_notifier(
+        &mut self,
+    ) -> bistre_crypto::containment::DaemonReadyNotifier {
+        #[cfg(unix)]
+        {
+            bistre_crypto::containment::DaemonReadyNotifier::from_raw_fd(self.ready_fd.take())
+        }
+        #[cfg(windows)]
+        {
+            bistre_crypto::containment::DaemonReadyNotifier::from_event_name(
+                self.ready_event.take(),
+            )
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            bistre_crypto::containment::DaemonReadyNotifier::default()
+        }
+    }
 }
 
 const CLI_HELP: &str = " - resident background engine for Bistre\n\nUsage: bistre-daemon [OPTIONS]\n\nOptions:\n  --data-dir <PATH>       Override daemon data directory\n  --active-scoped         Exit once idle with no active runs or cron jobs\n  --health-check          Print JSON health snapshot and exit\n  --stop                  Request graceful shutdown of a running daemon\n  --seed-synthetic <N>    Seed up to 1000 synthetic chats (perf harness)\n  -V, --version           Print version and exit\n  -h, --help              Print this help and exit\n\nEnv: RUST_LOG (log filter), BISTRE_DATA_DIR / LOCALAPPDATA / XDG_DATA_HOME (default data dir)\nExample: bistre-daemon --health-check --data-dir /tmp/bistre-data";
@@ -64,6 +91,32 @@ fn parse_seed_count(val: Option<OsString>) -> Result<u32, String> {
     }
 }
 
+#[cfg(unix)]
+fn parse_ready_fd(val: Option<OsString>) -> Result<i32, String> {
+    let raw = val.ok_or("option '--ready-fd' requires a file descriptor")?;
+    match raw.to_str().filter(|s| !s.starts_with('-')).map(str::parse) {
+        Some(Ok(fd)) if fd >= 3 => Ok(fd),
+        _ => Err(bad_arg("--ready-fd", &raw)),
+    }
+}
+
+#[cfg(windows)]
+fn parse_ready_event(val: Option<OsString>) -> Result<String, String> {
+    let raw = val.ok_or("option '--ready-event' requires an event name")?;
+    let Some(name) = raw.to_str() else {
+        return Err(bad_arg("--ready-event", &raw));
+    };
+    let valid = name.starts_with("Local\\bistre-ready-")
+        && name.len() <= 96
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'\\');
+    if !valid {
+        return Err(bad_arg("--ready-event", &raw));
+    }
+    Ok(name.to_owned())
+}
+
 fn parse_cli_args(args: impl IntoIterator<Item = OsString>) -> Result<CliOutcome, String> {
     use CliOutcome::{ExitOk, Run};
     let ver = env!("CARGO_PKG_VERSION");
@@ -77,6 +130,10 @@ fn parse_cli_args(args: impl IntoIterator<Item = OsString>) -> Result<CliOutcome
             Some("--stop") => cli.stop = true,
             Some("--seed-synthetic") => cli.seed_synthetic = parse_seed_count(args.next())?,
             Some("--data-dir") => cli.data_dir = parse_data_dir(args.next())?,
+            #[cfg(unix)]
+            Some("--ready-fd") => cli.ready_fd = Some(parse_ready_fd(args.next())?),
+            #[cfg(windows)]
+            Some("--ready-event") => cli.ready_event = Some(parse_ready_event(args.next())?),
             _ => return Err(format!("unknown option '{}'", arg.to_string_lossy())),
         }
     }
@@ -150,6 +207,7 @@ mod tests {
                 active_scoped: true,
                 stop: false,
                 seed_synthetic: 1000,
+                ..DaemonCli::default()
             }))
         );
     }
@@ -206,5 +264,30 @@ mod tests {
 
         let non_utf8_seed = OsString::from_vec(vec![0xff]);
         assert!(parse_cli_args([OsString::from("--seed-synthetic"), non_utf8_seed]).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn parse_cli_validates_ready_fd() {
+        let ok = parse_cli_args(os_args(&["--ready-fd", "3"]));
+        assert_eq!(
+            ok,
+            Ok(CliOutcome::Run(DaemonCli {
+                ready_fd: Some(3),
+                ..DaemonCli::default()
+            }))
+        );
+        for bad in [
+            &["--ready-fd"][..],
+            &["--ready-fd", "0"][..],
+            &["--ready-fd", "2"][..],
+            &["--ready-fd", "-1"][..],
+            &["--ready-fd", "abc"][..],
+        ] {
+            assert!(
+                parse_cli_args(os_args(bad)).is_err(),
+                "expected error for {bad:?}"
+            );
+        }
     }
 }

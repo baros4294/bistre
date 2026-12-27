@@ -617,13 +617,15 @@ async fn subagent_shell_timeout_kills_child() -> TestResult {
     let err = res.err().ok_or("expected subagent timeout error")?;
     assert_eq!(err.detail_code.as_deref(), Some("subagent_timeout"));
     assert!(!parent_cancel.is_stopped());
-    assert!(
+    if let Some(bg) = fx.engine.bg_tasks_if_init() {
+        assert!(bg.wait_supervisors_idle(Duration::from_secs(5)).await);
+    }
+    assert_eq!(
         fx.engine
-            .bg_tasks
-            .wait_supervisors_idle(Duration::from_secs(5))
-            .await
+            .bg_tasks_if_init()
+            .map_or(0, |bg| bg.active_task_count()),
+        0
     );
-    assert_eq!(fx.engine.bg_tasks.active_task_count(), 0);
     assert_eq!(server.finish().await.len(), 1);
     Ok(())
 }

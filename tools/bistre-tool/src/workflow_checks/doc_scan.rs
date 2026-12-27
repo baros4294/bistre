@@ -114,7 +114,7 @@ fn check_pr_line(
     }
 }
 
-fn contains_phrase_ci(haystack: &str, needle_lower: &str) -> bool {
+pub(super) fn contains_phrase_ci(haystack: &str, needle_lower: &str) -> bool {
     if needle_lower.is_empty() {
         return false;
     }

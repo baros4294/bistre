@@ -10080,6 +10080,41 @@
       "max_chars": 18,
       "placeholders": {}
     },
+    "shell.resize_drawer": {
+      "message": "تغيير عرض درج الوكيل الفرعي",
+      "context": "Accessible label for the resizable split-pane divider on the docked subagent drawer",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "shell.resize_hint": {
+      "message": "اسحب أو استخدم أسهم اليسار واليمين لتغيير العرض، أو اضغط Enter أو انقر مرتين لإعادة التعيين",
+      "context": "Accessible hint for a resizable split-pane divider",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "shell.resize_settings_nav": {
+      "message": "تغيير عرض قائمة الإعدادات",
+      "context": "Accessible label for the resizable split-pane divider on the Settings navigation rail",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "shell.resize_sidebar": {
+      "message": "تغيير عرض الشريط الجانبي",
+      "context": "Accessible label for the resizable split-pane divider on the chat sidebar",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "shell.resize_workbench": {
+      "message": "تغيير عرض لوحة الاستوديو",
+      "context": "Accessible label for the resizable split-pane divider on the docked Studio workbench",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "shell.role.assistant": {
       "message": "Bistre",
       "context": "Speaker label for assistant replies",
@@ -10875,6 +10910,48 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "studio.compare.baseline": {
+      "message": "المرجع",
+      "context": "Label for baseline run in Studio comparison ledger",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.compare.candidate": {
+      "message": "المرشح",
+      "context": "Label for candidate run in Studio comparison ledger",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.compare.copied": {
+      "message": "تم نسخ القياسات",
+      "context": "Live status confirmation after copying Studio run comparison telemetry",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "studio.compare.delta": {
+      "message": "الفرق",
+      "context": "Column header for metric delta between baseline and candidate runs",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "studio.compare.runs": {
+      "message": "مقارنة",
+      "context": "Toggle button to compare two Studio runs side by side",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.compare.search_runs": {
+      "message": "تصفية التشغيلات...",
+      "context": "Search placeholder inside Studio run comparison picker",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
     "studio.confirm_completed": {
       "message": "تأكيد الاكتمال",
       "context": "Action resolving indeterminate halted step as already completed",
@@ -11100,6 +11177,41 @@
       "context": "Workbench tab for active runs, background tasks, sources, and next request",
       "tone": "concise_action",
       "max_chars": 18,
+      "placeholders": {}
+    },
+    "studio.telemetry.latency": {
+      "message": "زمن الاستجابة",
+      "context": "Telemetry row label for average tool latency in Studio",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.telemetry.payload": {
+      "message": "الحمولة",
+      "context": "Telemetry row label for prompt request payload size in Studio",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.telemetry.status": {
+      "message": "الحالة",
+      "context": "Telemetry row label for agent run status in Studio",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.telemetry.steps": {
+      "message": "الخطوات",
+      "context": "Telemetry row label for agent run step count in Studio",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.telemetry.updated": {
+      "message": "التحديث",
+      "context": "Telemetry row label for agent run last updated timestamp in Studio",
+      "tone": "concise_action",
+      "max_chars": 24,
       "placeholders": {}
     },
     "studio.title": {

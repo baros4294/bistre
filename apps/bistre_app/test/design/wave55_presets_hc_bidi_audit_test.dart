@@ -102,6 +102,18 @@ void main() {
     expect(oled.bgCanvas, const Color(0xFF060606));
     expect(oled.selectionFill.a, greaterThan(0.20));
     expect(oled.hoverTint.a, greaterThan(0.08));
+
+    const night = BistreThemeData.warmDark;
+    expect(
+      BistreContrast.relativeLuminance(night.codeBg!.toARGB32()),
+      lessThan(BistreContrast.relativeLuminance(night.bgCanvas.toARGB32())),
+      reason: 'night codeBg must recess cleanly below bgCanvas like day mode',
+    );
+    expect(
+      _cr(night.bgElevated, night.bgCanvas),
+      greaterThanOrEqualTo(1.25),
+      reason: 'night bgElevated must lift unmistakably above bgCanvas',
+    );
   });
 
   test('Wave 55: High Contrast enforces AAA ink/accent and clean borderControl > borderHairline across all 4 presets', () {

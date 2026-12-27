@@ -124,16 +124,35 @@ class FolioSurface extends StatelessWidget {
   }
 }
 
-/// 7. `FolioDivider`: Subtle 1px translucent hairline divider.
+/// 7. `FolioDivider`: Subtle 1px translucent hairline divider (`borderControl` in High Contrast).
 class FolioDivider extends StatelessWidget {
-  const FolioDivider({super.key, this.vertical = false});
+  const FolioDivider({
+    super.key,
+    this.vertical = false,
+    this.color,
+    this.indent = 0.0,
+    this.endIndent = 0.0,
+  });
 
   final bool vertical;
+  final Color? color;
+  final double indent, endIndent;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    width: vertical ? 1 : double.infinity,
-    height: vertical ? double.infinity : 1,
-    child: ColoredBox(color: BistreTheme.of(context).borderHairline),
-  );
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final lineColor =
+        color ??
+        (theme.reducedEffects ? theme.borderControl : theme.borderHairline);
+    final line = SizedBox(
+      width: vertical ? 1 : double.infinity,
+      height: vertical ? double.infinity : 1,
+      child: ColoredBox(color: lineColor),
+    );
+    if (indent <= 0.0 && endIndent <= 0.0) return line;
+    final padding = vertical
+        ? EdgeInsetsDirectional.only(top: indent, bottom: endIndent)
+        : EdgeInsetsDirectional.only(start: indent, end: endIndent);
+    return Padding(padding: padding, child: line);
+  }
 }

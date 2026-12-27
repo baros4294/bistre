@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
+import '../../design/controls/bistre_action_row.dart';
 import '../../design/controls/bistre_interactive.dart';
 import '../../design/motion/disclosure_reveal.dart';
 import '../../design/motion/scroll_edge_fade.dart';
@@ -15,6 +16,7 @@ import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../shell/controller/folio_controller.dart';
+import 'studio_telemetry_widgets.dart';
 
 typedef _PromptPayloadSummary = ({
   String prettyJson,
@@ -112,7 +114,7 @@ class _StudioPromptInspectorState extends State<StudioPromptInspector> {
     final hairline = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
-    final rubricParts = <String>[
+    final payloadMetrics = <String>[
       if (req.dialect.trim().isNotEmpty) req.dialect.trim(),
       l10n.fileSize(summary.byteLength),
       if (summary.messageCount > 0)
@@ -131,12 +133,12 @@ class _StudioPromptInspectorState extends State<StudioPromptInspector> {
           overflow: TextOverflow.ellipsis,
           textDirection: TextDirection.ltr,
         ),
-        if (rubricParts.isNotEmpty)
-          InkText.caption(
-            l10n.joinMeta(rubricParts),
-            color: theme.inkSecondary,
-            tabularFigures: true,
-            singleLine: true,
+        if (payloadMetrics.isNotEmpty)
+          StudioTelemetryRow(
+            label: l10n.t(L10nKey.studioTelemetryPayload),
+            value: l10n.joinMeta(payloadMetrics),
+            valueColor: theme.inkSecondary,
+            valueWeight: FontWeight.w400,
           ),
         if (req.headers.isNotEmpty)
           _buildHeadersDisclosure(theme, l10n, req.headers),
@@ -147,8 +149,8 @@ class _StudioPromptInspectorState extends State<StudioPromptInspector> {
               start: BorderSide(
                 color: theme.reducedEffects
                     ? theme.borderControl
-                    : theme.accentBrass.withValues(alpha: 0.55),
-                width: 2,
+                    : theme.accentBrass.withValues(alpha: 0.65),
+                width: kStudioRubricWidth,
               ),
               top: BorderSide(color: hairline),
               bottom: BorderSide(color: hairline),
@@ -177,41 +179,55 @@ class _StudioPromptInspectorState extends State<StudioPromptInspector> {
     EngineInspectedRequest req,
     String prettyBody,
     FolioController ctrl,
-  ) => bistreRow(
-    [
-      InkText(
-        req.method,
-        role: InkTextRole.codeBlock,
-        color: theme.accentBrass,
-        fontWeight: FontWeight.w600,
-        singleLine: true,
-        textDirection: TextDirection.ltr,
-      ),
-      InkText.caption(
-        req.model,
-        color: theme.inkPrimary,
-        fontWeight: FontWeight.w500,
-        singleLine: true,
-        textDirection: TextDirection.ltr,
-      ).exp,
-      BistreIconButton(
-        icon: BistreUiIcon.copy,
-        size: 13,
-        dimension: 28,
-        semanticsLabel: l10n.t(L10nKey.chatActionCopy),
-        onPressed: () => unawaited(ctrl.copyText(prettyBody)),
-      ),
-      BistreIconButton(
-        icon: BistreUiIcon.refresh,
-        size: 13,
-        dimension: 28,
-        semanticsLabel: l10n.t(L10nKey.studioTabPrompt),
-        onPressed: () =>
-            unawaited(ctrl.threadWorkspaceController.refreshPromptInspector()),
-      ),
-    ],
-    spacing: 6,
-    max: true,
+  ) => BistreActionRow(
+    builder: (ctx, hovered, hasFocusWithin) {
+      final isDesktop = isStudioDesktopWidth(ctx);
+      final showActions = !isDesktop || hovered || hasFocusWithin;
+      return bistreRow(
+        [
+          InkText(
+            req.method,
+            role: InkTextRole.codeBlock,
+            color: theme.accentBrass,
+            fontWeight: FontWeight.w600,
+            singleLine: true,
+            textDirection: TextDirection.ltr,
+          ),
+          InkText.caption(
+            req.model,
+            color: theme.inkPrimary,
+            fontWeight: FontWeight.w500,
+            singleLine: true,
+            textDirection: TextDirection.ltr,
+          ).exp,
+          RestAccessibleActions(
+            visible: showActions,
+            collapseWhenHidden: false,
+            reduceMotionOverride: widget.reduceMotionOverride,
+            child: bistreRow([
+              BistreIconButton(
+                icon: BistreUiIcon.copy,
+                size: 13,
+                dimension: isDesktop ? 28 : 36,
+                semanticsLabel: l10n.t(L10nKey.chatActionCopy),
+                onPressed: () => unawaited(ctrl.copyText(prettyBody)),
+              ),
+              BistreIconButton(
+                icon: BistreUiIcon.refresh,
+                size: 13,
+                dimension: isDesktop ? 28 : 36,
+                semanticsLabel: l10n.t(L10nKey.studioTabPrompt),
+                onPressed: () => unawaited(
+                  ctrl.threadWorkspaceController.refreshPromptInspector(),
+                ),
+              ),
+            ]),
+          ),
+        ],
+        spacing: 6,
+        max: true,
+      );
+    },
   );
 
   Widget _buildHeadersDisclosure(
@@ -245,12 +261,7 @@ class _StudioPromptInspectorState extends State<StudioPromptInspector> {
                 fontWeight: FontWeight.w500,
                 singleLine: true,
               ).exp,
-              InkText.caption(
-                '${headers.length}',
-                color: theme.inkMuted,
-                tabularFigures: true,
-                singleLine: true,
-              ),
+              StudioLtrMetricText('${headers.length}', color: theme.inkMuted),
             ],
             spacing: 6,
             max: true,

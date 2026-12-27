@@ -22,7 +22,7 @@ impl InProcessEngine {
         provider_id: String,
     ) -> BistreResult<Vec<ProviderModelInfo>> {
         let storage = Arc::clone(&self.storage);
-        let vault = Arc::clone(&self.vault);
+        let vault = self.vault();
         let (hydrated, adv, profile, keys) = crate::off_worker::blocking(move || {
             let raw = storage
                 .get_provider(&provider_id)?
