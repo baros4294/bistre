@@ -1,8 +1,8 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/chat/feed/scroll_to_latest_pill.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
-import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
 import 'package:bistre_app/features/chat/timeline/live_run_status_bar.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -465,9 +465,9 @@ void main() {
             .position;
         pos.jumpTo(0);
         await tester.pump();
-        expect(find.byType(JumpToLatestPill), findsOneWidget);
+        expect(find.byType(ScrollToLatestPill), findsOneWidget);
 
-        await tester.tap(find.byType(JumpToLatestPill));
+        await tester.tap(find.byType(ScrollToLatestPill));
         await tester.pump(const Duration(milliseconds: 32));
         final drag = await tester.startGesture(tester.getCenter(feed));
         await drag.moveBy(const Offset(0, 80));
@@ -679,7 +679,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
         expect(pos.maxScrollExtent, greaterThan(maxBefore));
         expect(pos.maxScrollExtent - pos.pixels, lessThan(1.0));
-        expect(find.byType(JumpToLatestPill), findsNothing);
+        expect(find.byType(ScrollToLatestPill), findsNothing);
 
         // Scroll the nested horizontal code card scroller; vertical scroll pinning must remain unaffected.
         final hScroll = find.byWidgetPredicate(
@@ -705,7 +705,7 @@ void main() {
         }
         expect(pos.pixels, closeTo(verticalBeforeHorizontal, 1.0));
 
-        // Manual scroll-up detaches autoscroll and reveals JumpToLatestPill even as more tokens arrive.
+        // Manual scroll-up detaches autoscroll and reveals ScrollToLatestPill even as more tokens arrive.
         final drag = await tester.startGesture(
           tester.getCenter(feed),
           kind: PointerDeviceKind.trackpad,
@@ -713,7 +713,7 @@ void main() {
         await drag.moveBy(const Offset(0, 260));
         await drag.up();
         await tester.pump();
-        expect(find.byType(JumpToLatestPill), findsOneWidget);
+        expect(find.byType(ScrollToLatestPill), findsOneWidget);
         final detachedPixels = pos.pixels;
         gw.emit(
           DeltaBatchEvent(
