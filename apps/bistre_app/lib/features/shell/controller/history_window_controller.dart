@@ -18,49 +18,127 @@ class HistoryWindowController {
   UiPrefsStore get _prefs => _folio.prefs;
 
   List<EngineThread>? _threadIndexSource;
+  int _threadIndexSnippetsRev = -1;
   FuzzySearchIndex<EngineThread>? _threadFuzzyIndex;
-  (List<EngineThread>, String, List<EngineThread>)? _filteredThreadsMemo;
-  (List<EngineThread>, String, List<EngineThread>)? _pinnedThreadsMemo;
+  (
+    List<EngineThread>,
+    SidebarThreadScope,
+    int,
+    int,
+    String,
+    List<EngineThread>,
+  )?
+  _filteredThreadsMemo;
+  (List<EngineThread>, int, int, String, List<EngineThread>)?
+  _pinnedThreadsMemo;
   (int, String, List<EngineNode>)? _filteredPinnedNodesMemo;
 
   FuzzySearchIndex<EngineThread> _threadIndexFor(List<EngineThread> source) {
-    if (identical(_threadIndexSource, source) && _threadFuzzyIndex != null) {
+    if (identical(_threadIndexSource, source) &&
+        _threadIndexSnippetsRev == _ts.snippetsRevision &&
+        _threadFuzzyIndex != null) {
       return _threadFuzzyIndex!;
     }
     _threadIndexSource = source;
+    _threadIndexSnippetsRev = _ts.snippetsRevision;
+    final assistantNames = <String, String>{
+      for (final a in _folio.assistants)
+        if (!a.isBuiltin) a.id: a.name,
+    };
     return _threadFuzzyIndex = FuzzySearchIndex<EngineThread>(
       source,
-      fieldsOf: (t) => <String>[t.title, t.topic],
+      fieldsOf: (t) => <String>[
+        t.title,
+        if (_ts.threadSnippets[t.id] case final s? when s.isNotEmpty) s,
+        if (assistantNames[t.assistantId] case final name? when name.isNotEmpty)
+          name,
+        t.topic,
+      ],
     );
+  }
+
+  bool _matchesScope(EngineThread t, SidebarThreadScope scope) {
+    final archived = _ts.isThreadArchived(t.id);
+    return switch (scope) {
+      SidebarThreadScope.active => !archived,
+      SidebarThreadScope.pinned => t.isPinned && !archived,
+      SidebarThreadScope.archived => archived,
+      SidebarThreadScope.all => true,
+    };
   }
 
   List<EngineThread> get filteredThreads {
     final source = _ts.threads;
+    final scope = _prefs.sidebarThreadScope;
+    final archRev = _ts.archivedRevision;
+    final snipRev = _ts.snippetsRevision;
     final q = normalizeFuzzyText(_prefs.sidebarFilterQuery.value.trim());
-    if (q.isEmpty) return source;
-    if (_filteredThreadsMemo case (final s, final k, final list)
-        when identical(s, source) && k == q) {
+    if (_filteredThreadsMemo
+        case (final s, final sc, final ar, final sr, final k, final list)
+        when identical(s, source) &&
+            sc == scope &&
+            ar == archRev &&
+            sr == snipRev &&
+            k == q) {
       return list;
     }
-    final list = _threadIndexFor(source).search(q);
-    _filteredThreadsMemo = (source, q, list);
+    final list = q.isEmpty
+        ? (scope == SidebarThreadScope.all ||
+                  (scope == SidebarThreadScope.active &&
+                      _ts.archivedThreadIds.isEmpty)
+              ? source
+              : <EngineThread>[
+                  for (final t in source)
+                    if (_matchesScope(t, scope)) t,
+                ])
+        : _threadIndexFor(source)
+              .search(q, where: (t) => _matchesScope(t, scope));
+    _filteredThreadsMemo = (source, scope, archRev, snipRev, q, list);
     return list;
+  }
+
+  int get totalScopedThreadCount {
+    final source = _ts.threads;
+    final scope = _prefs.sidebarThreadScope;
+    if (scope == SidebarThreadScope.all ||
+        (scope == SidebarThreadScope.active && _ts.archivedThreadIds.isEmpty)) {
+      return source.length;
+    }
+    var count = 0;
+    for (final t in source) {
+      if (_matchesScope(t, scope)) count++;
+    }
+    return count;
+  }
+
+  int get archivedThreadCount {
+    if (_ts.archivedThreadIds.isEmpty) return 0;
+    var count = 0;
+    for (final t in _ts.threads) {
+      if (_ts.isThreadArchived(t.id)) count++;
+    }
+    return count;
   }
 
   List<EngineThread> get pinnedThreads {
     final source = _ts.threads;
+    final archRev = _ts.archivedRevision;
+    final snipRev = _ts.snippetsRevision;
     final q = normalizeFuzzyText(_prefs.sidebarFilterQuery.value.trim());
-    if (_pinnedThreadsMemo case (final s, final k, final list)
-        when identical(s, source) && k == q) {
+    if (_pinnedThreadsMemo
+        case (final s, final ar, final sr, final k, final list)
+        when identical(s, source) && ar == archRev && sr == snipRev && k == q) {
       return list;
     }
     final list = q.isEmpty
         ? <EngineThread>[
             for (final t in source)
-              if (t.isPinned) t,
+              if (t.isPinned && !_ts.isThreadArchived(t.id)) t,
           ]
-        : _threadIndexFor(source).search(q, where: (t) => t.isPinned);
-    _pinnedThreadsMemo = (source, q, list);
+        : _threadIndexFor(
+            source,
+          ).search(q, where: (t) => t.isPinned && !_ts.isThreadArchived(t.id));
+    _pinnedThreadsMemo = (source, archRev, snipRev, q, list);
     return list;
   }
 
@@ -201,6 +279,11 @@ mixin HistoryWindowFacade on FolioControllerBase {
   List<EngineThread> get filteredThreads =>
       historyWindowController.filteredThreads;
   List<EngineThread> get pinnedThreads => historyWindowController.pinnedThreads;
+  int get totalScopedThreadCount =>
+      historyWindowController.totalScopedThreadCount;
+  int get archivedThreadCount => historyWindowController.archivedThreadCount;
+  bool isThreadArchived(String threadId) =>
+      threadStore.isThreadArchived(threadId);
   List<EngineNode> get filteredPinnedNodes =>
       historyWindowController.filteredPinnedNodes;
   bool get hasEarlierNodes => threadStore.hasEarlierNodes;
