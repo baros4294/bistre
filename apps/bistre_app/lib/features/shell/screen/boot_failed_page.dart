@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -26,6 +28,7 @@ class BootFailedPage extends StatefulWidget {
     this.bootDataDir,
     this.isDesktopOverride,
     this.occurredAt,
+    this.reduceMotionOverride = false,
   });
 
   static const String supportUrl = 'https://github.com/baros4294/bistre/issues';
@@ -34,6 +37,7 @@ class BootFailedPage extends StatefulWidget {
   final String? diagnosticKey, diagnosticDetail, bootDataDir;
   final bool? isDesktopOverride;
   final DateTime? occurredAt;
+  final bool reduceMotionOverride;
 
   /// Builds a secret-redacted startup diagnostic report without touching the Rust engine.
   static String buildDiagnosticReport({
@@ -134,6 +138,54 @@ class _BootFailedPageState extends State<BootFailedPage> {
           ),
       ], spacing: BistreSpacing.s8);
 
+  Widget _buildSupportLink(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+  ) {
+    final label = l10n.t(L10nKey.bootSupportLink);
+    return TapTargetExpander(
+      minSize: math.max(minTapTarget, 44.0),
+      child: BistreInteractive(
+        link: true,
+        semanticsLabel: label,
+        pressScale: 0.98,
+        onTap: () =>
+            unawaited(BistreDesktopHost.openWebLink(BootFailedPage.supportUrl)),
+        builder: (_, hovered, focused) {
+          final fill = hovered
+              ? BistreHsv.blendOver(theme.hoverTint, theme.bgElevated)
+              : null;
+          final border = focused
+              ? theme.accentBrass
+              : theme.reducedEffects
+              ? theme.borderControl
+              : null;
+          final pad = !hovered && !focused && !theme.reducedEffects
+              ? BistreSpacing.steb(0, 6, BistreSpacing.s8, 6)
+              : BistreSpacing.xy(BistreSpacing.s8, 6);
+          return EaseDecoration(
+            decoration: bistreBox(
+              color: fill,
+              radius: BistreRadius.control,
+              borderColor: border,
+              borderWidth: focused ? 2 : 1,
+            ),
+            child: pad.pad(
+              bistreRow([
+                InkText.caption(
+                  label,
+                  color: hovered ? theme.inkPrimary : theme.accentBrass,
+                  fontWeight: FontWeight.w500,
+                ).flexible,
+                BistreUiIcon.chevronEnd.glyph(12, theme.accentBrass),
+              ], spacing: 4),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context),
@@ -156,133 +208,120 @@ class _BootFailedPageState extends State<BootFailedPage> {
     return ColoredBox(
       color: theme.bgCanvas,
       child: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) => SingleChildScrollView(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                minHeight: constraints.hasBoundedHeight
-                    ? constraints.maxHeight
-                    : 0,
-              ),
-              child: Center(
-                child: const EdgeInsetsDirectional.all(BistreSpacing.s16)
-                    .pad(
-                      FolioFadeSlide(
-                        beginOffset: const Offset(0, 0.025),
-                        fade: true,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: theme.bgElevated,
-                            border: Border.all(color: hairline),
-                          ),
-                          child: Stack(
-                            children: [
-                              PositionedDirectional(
-                                start: 0,
-                                top: 0,
-                                bottom: 0,
-                                width: 2.5,
-                                child: ColoredBox(
-                                  key: const Key('boot_failed_accent_rail'),
-                                  color: theme.statusErr,
+        child: FocusTraversalGroup(
+          child: LayoutBuilder(
+            builder: (context, constraints) => SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: constraints.hasBoundedHeight
+                      ? constraints.maxHeight
+                      : 0,
+                ),
+                child: Center(
+                  child: const EdgeInsetsDirectional.all(BistreSpacing.s16)
+                      .pad(
+                        FolioFadeSlide(
+                          beginOffset: const Offset(0, 0.025),
+                          fade: true,
+                          duration: BistreMotion.arriving,
+                          reduceMotionOverride: widget.reduceMotionOverride,
+                          child: DecoratedBox(
+                            key: const Key('boot_failed_surface'),
+                            decoration: BoxDecoration(
+                              color: theme.bgElevated,
+                              border: Border.all(color: hairline),
+                            ),
+                            child: Stack(
+                              children: [
+                                PositionedDirectional(
+                                  start: 0,
+                                  top: 0,
+                                  bottom: 0,
+                                  width: 2.5,
+                                  child: ColoredBox(
+                                    key: const Key('boot_failed_accent_rail'),
+                                    color: theme.statusErr,
+                                  ),
                                 ),
-                              ),
-                              Column(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  _buildHeaderStrip(
-                                    context,
-                                    theme,
-                                    l10n,
-                                    diagCode,
-                                  ),
-                                  const FolioDivider(),
-                                  BistreSpacing.steb(
-                                    BistreSpacing.s24,
-                                    20,
-                                    BistreSpacing.s24,
-                                    20,
-                                  ).pad(
-                                    Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Semantics(
-                                          liveRegion: true,
-                                          child: Column(
-                                            mainAxisSize: MainAxisSize.min,
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            spacing: BistreSpacing.s8,
-                                            children: [
-                                              InkText.title(
-                                                l10n.t(L10nKey.bootFailed),
-                                              ),
-                                              if (detail != null)
-                                                InkText.compact(
-                                                  detail,
-                                                  color: theme.inkSecondary,
-                                                ),
-                                            ],
-                                          ),
-                                        ),
-                                        const SizedBox(
-                                          height: BistreSpacing.s16,
-                                        ),
-                                        _buildActions(l10n, dataDir),
-                                      ],
+                                Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    _buildHeaderStrip(
+                                      context,
+                                      theme,
+                                      l10n,
+                                      diagCode,
                                     ),
-                                  ),
-                                  const FolioDivider(),
-                                  BistreSpacing.steb(
-                                    BistreSpacing.s24,
-                                    12,
-                                    BistreSpacing.s24,
-                                    12,
-                                  ).pad(
-                                    bistreWrap(
-                                      [
-                                        InkText.caption(
-                                          l10n.t(L10nKey.bootSupportHint),
-                                          color: theme.inkSecondary,
-                                        ),
-                                        BistreInteractive(
-                                          link: true,
-                                          semanticsLabel: l10n.t(
-                                            L10nKey.bootSupportLink,
-                                          ),
-                                          onTap: () => unawaited(
-                                            BistreDesktopHost.openWebLink(
-                                              BootFailedPage.supportUrl,
+                                    const FolioDivider(),
+                                    BistreSpacing.steb(
+                                      BistreSpacing.s24,
+                                      20,
+                                      BistreSpacing.s24,
+                                      20,
+                                    ).pad(
+                                      Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Semantics(
+                                            liveRegion: true,
+                                            child: Column(
+                                              mainAxisSize: MainAxisSize.min,
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              spacing: BistreSpacing.s8,
+                                              children: [
+                                                InkText.title(
+                                                  l10n.t(L10nKey.bootFailed),
+                                                ),
+                                                if (detail != null)
+                                                  InkText.compact(
+                                                    detail,
+                                                    color: theme.inkSecondary,
+                                                  ),
+                                              ],
                                             ),
                                           ),
-                                          builder: (_, _, _) =>
-                                              BistreSpacing.xy(2, 2).pad(
-                                                InkText.caption(
-                                                  l10n.t(
-                                                    L10nKey.bootSupportLink,
-                                                  ),
-                                                  color: theme.accentBrass,
-                                                  fontWeight: FontWeight.w500,
-                                                ),
-                                              ),
-                                        ),
-                                      ],
-                                      spacing: 6,
-                                      runSpacing: 4,
-                                      center: true,
+                                          const SizedBox(
+                                            height: BistreSpacing.s16,
+                                          ),
+                                          _buildActions(l10n, dataDir),
+                                        ],
+                                      ),
                                     ),
-                                  ),
-                                ],
-                              ),
-                            ],
+                                    const FolioDivider(),
+                                    BistreSpacing.steb(
+                                      BistreSpacing.s24,
+                                      12,
+                                      BistreSpacing.s24,
+                                      12,
+                                    ).pad(
+                                      bistreWrap(
+                                        [
+                                          InkText.caption(
+                                            l10n.t(L10nKey.bootSupportHint),
+                                            color: theme.inkSecondary,
+                                          ),
+                                          _buildSupportLink(theme, l10n),
+                                        ],
+                                        spacing: BistreSpacing.s8,
+                                        runSpacing: BistreSpacing.s4,
+                                        alignment: WrapAlignment.spaceBetween,
+                                        center: true,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                    )
-                    .constrain(maxWidth: 520),
+                      )
+                      .constrain(maxWidth: 520),
+                ),
               ),
             ),
           ),

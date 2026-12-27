@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
@@ -113,6 +114,14 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
   void _resetError() {
     _fieldError = _errorMessage = null;
     _verificationFailed = false;
+  }
+
+  void _handleEscape() {
+    if (_fieldError != null || _errorMessage != null || _verificationFailed) {
+      setState(_resetError);
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
   }
 
   void _selectOption(String id) {
@@ -347,8 +356,9 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
 
   Widget _buildFooter(
     BistreThemeData theme,
-    BistreLocalizationController l10n,
-  ) => bistreWrap(
+    BistreLocalizationController l10n, {
+    required bool compact,
+  }) => bistreWrap(
     [
       bistreWrap(
         [
@@ -373,6 +383,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
               const Key('quick_setup_save_anyway'),
               l10n.t(L10nKey.providerSetupSaveWithoutVerifying),
               _saving ? null : () => unawaited(_submit(verify: false)),
+              flushStart: compact,
             ),
         ],
         spacing: BistreSpacing.s12,
@@ -385,6 +396,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
         l10n.t(L10nKey.providerSetupFullSettings),
         widget.onOpenProviders,
         showChevron: true,
+        flushStart: compact,
       ),
     ],
     spacing: BistreSpacing.s16,
@@ -402,7 +414,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       EngravedIcon(
         assetPath: 'assets/icons/bistre_icon.vec',
         semanticsLabel: l10n.t(L10nKey.appTitle),
-        size: compact ? 26 : 32,
+        size: compact ? 24 : 28,
       ),
       InkText.label(l10n.t(L10nKey.appTitle), color: theme.inkSecondary),
     ], spacing: 10),
@@ -426,41 +438,47 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     BistreThemeData theme,
     BistreLocalizationController l10n,
     EngineProvider? selected,
+    bool reduce,
   ) {
     final title = selected?.name ?? l10n.t(L10nKey.providerSetupLocalOption);
     final icon = selected != null
         ? providerLabIcon(selected, size: 20)
         : BistreUiIcon.server.glyph(18, theme.inkSecondary);
-    final statusShape = _saving
-        ? BistreStatusShape.dot
-        : _errorMessage != null || _fieldError != null
-        ? BistreStatusShape.cross
-        : _hasEnteredCredentials(selected)
-        ? BistreStatusShape.ring
-        : BistreStatusShape.dash;
-    final statusColor = _saving
-        ? theme.accentBrass
-        : _errorMessage != null || _fieldError != null
-        ? theme.statusErr
-        : _hasEnteredCredentials(selected)
-        ? theme.statusOk
-        : theme.inkMuted;
+    final hasCreds = _hasEnteredCredentials(selected);
+    final hasErr = _errorMessage != null || _fieldError != null;
+
+    Widget? indicator;
+    if (_saving) {
+      indicator = StreamingPulseDot(
+        color: theme.accentBrass,
+        reduceMotionOverride: reduce,
+      );
+    } else if (hasErr) {
+      indicator = BistreStatusMark(
+        shape: BistreStatusShape.cross,
+        color: theme.statusErr,
+        innerColor: theme.onAccentWax,
+        size: 12,
+      );
+    } else if (hasCreds) {
+      indicator = BistreStatusMark(
+        shape: BistreStatusShape.filledCheck,
+        color: theme.statusOk,
+        innerColor: theme.onAccentWax,
+        size: 12,
+      );
+    }
 
     return bistreRow(
       [
-        icon,
+        SizedBox(width: 22, height: 22, child: Center(child: icon)),
         InkText(
           title,
           role: InkTextRole.titleMedium,
           color: theme.inkPrimary,
           singleLine: true,
         ).exp,
-        BistreStatusMark(
-          shape: statusShape,
-          color: statusColor,
-          innerColor: theme.onAccentWax,
-          size: 11,
-        ),
+        ?indicator,
       ],
       spacing: 10,
       max: true,
@@ -477,17 +495,6 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     required Color border,
   }) {
     final fieldsBody = bistreColumn([
-      if (!compact) ...[
-        FolioSwitchTransition(
-          transitionKey: selected?.id ?? _kCustomId,
-          beginOffset: const Offset(0, 0.03),
-          beginOpacity: 0.2,
-          duration: BistreMotion.micro,
-          reduceMotionOverride: reduce,
-          child: _buildActiveProviderHeading(theme, l10n, selected),
-        ),
-        const SizedBox(height: 20),
-      ],
       buildQuickSetupProviderSelector(
         theme,
         l10n,
@@ -528,8 +535,8 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       return BistreSpacing.steb(16, 18, 16, 18).pad(
         bistreColumn([
           fieldsBody,
-          const SizedBox(height: 22),
-          _buildFooter(theme, l10n),
+          const SizedBox(height: 20),
+          _buildFooter(theme, l10n, compact: true),
         ]),
       );
     }
@@ -538,17 +545,42 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        BistreSpacing.steb(32, 28, 32, 24).pad(fieldsBody),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: border, width: 1)),
+              ),
+              child: BistreSpacing.steb(28, 22, 28, 18).pad(
+                FolioSwitchTransition(
+                  transitionKey: selected?.id ?? _kCustomId,
+                  beginOffset: const Offset(0, 0.03),
+                  beginOpacity: 0.2,
+                  duration: BistreMotion.micro,
+                  reduceMotionOverride: reduce,
+                  child: _buildActiveProviderHeading(
+                    theme,
+                    l10n,
+                    selected,
+                    reduce,
+                  ),
+                ),
+              ),
+            ),
+            BistreSpacing.steb(28, 22, 28, 24).pad(fieldsBody),
+          ],
+        ),
         DecoratedBox(
           decoration: BoxDecoration(
             border: Border(top: BorderSide(color: border, width: 1)),
           ),
           child: BistreSpacing.steb(
-            32,
+            28,
+            16,
+            28,
             18,
-            32,
-            20,
-          ).pad(_buildFooter(theme, l10n)),
+          ).pad(_buildFooter(theme, l10n, compact: false)),
         ),
       ],
     );
@@ -577,7 +609,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Expanded(
-                flex: 42,
+                flex: 40,
                 child: FolioFadeSlide(
                   beginOffset: const Offset(-0.02, 0),
                   fade: true,
@@ -593,10 +625,10 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        BistreSpacing.steb(28, 28, 24, 20).pad(
+                        BistreSpacing.steb(24, 24, 24, 18).pad(
                           bistreColumn([
                             _buildBrandHeader(theme, l10n, compact: false),
-                            const SizedBox(height: 20),
+                            const SizedBox(height: 18),
                             OnboardingProgressRail(
                               hasCredentials: hasCreds,
                               verifying: _saving,
@@ -615,6 +647,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
                             starters: starters,
                             selectedId: selected?.id ?? _kCustomId,
                             customId: _kCustomId,
+                            reduceMotionOverride: reduce,
                             onSelected: _selectOption,
                           ),
                         ),
@@ -624,7 +657,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
                 ),
               ),
               Expanded(
-                flex: 58,
+                flex: 60,
                 child: FolioFadeSlide(
                   beginOffset: const Offset(0.02, 0),
                   fade: true,
@@ -662,70 +695,77 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
         ? theme.borderControl
         : theme.borderHairline;
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth >= 760 && textScaleOf(context) < 1.5) {
-          return _buildDesktopSplit(
-            theme,
-            l10n,
-            starters: starters,
-            selected: selected,
-            hasCreds: hasCreds,
-            hasErr: hasErr,
-            reduce: reduce,
-            border: border,
-          );
-        }
-        return RepaintBoundary(
-          child: FolioFadeSlide(
-            beginOffset: const Offset(0, 0.03),
-            fade: true,
-            duration: BistreMotion.arriving,
-            reduceMotionOverride: reduce,
-            child: bistrePanel(
-              theme.bgElevated,
-              key: const Key('quick_setup_card_surface'),
-              radius: BistreRadius.sheet,
-              border: border,
-              child: ClipRRect(
-                borderRadius: BistreRadius.sheet,
-                child: bistreColumn([
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: theme.bgSurface,
-                      border: Border(
-                        bottom: BorderSide(color: border, width: 1),
-                      ),
-                    ),
-                    child: BistreSpacing.steb(16, 18, 16, 16).pad(
-                      bistreColumn([
-                        _buildBrandHeader(theme, l10n, compact: true),
-                        const SizedBox(height: 14),
-                        OnboardingProgressRail(
-                          hasCredentials: hasCreds,
-                          verifying: _saving,
-                          hasError: hasErr,
-                          reduceMotionOverride: reduce,
-                          compact: true,
-                        ),
-                      ]),
-                    ),
-                  ),
-                  _buildCredentialPane(
-                    theme,
-                    l10n,
-                    starters: starters,
-                    selected: selected,
-                    compact: true,
-                    reduce: reduce,
-                    border: border,
-                  ),
-                ]),
-              ),
-            ),
-          ),
-        );
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.escape): _handleEscape,
       },
+      child: FocusTraversalGroup(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            if (constraints.maxWidth >= 760 && textScaleOf(context) < 1.5) {
+              return _buildDesktopSplit(
+                theme,
+                l10n,
+                starters: starters,
+                selected: selected,
+                hasCreds: hasCreds,
+                hasErr: hasErr,
+                reduce: reduce,
+                border: border,
+              );
+            }
+            return RepaintBoundary(
+              child: FolioFadeSlide(
+                beginOffset: const Offset(0, 0.03),
+                fade: true,
+                duration: BistreMotion.arriving,
+                reduceMotionOverride: reduce,
+                child: bistrePanel(
+                  theme.bgElevated,
+                  key: const Key('quick_setup_card_surface'),
+                  radius: BistreRadius.sheet,
+                  border: border,
+                  child: ClipRRect(
+                    borderRadius: BistreRadius.sheet,
+                    child: bistreColumn([
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: theme.bgSurface,
+                          border: Border(
+                            bottom: BorderSide(color: border, width: 1),
+                          ),
+                        ),
+                        child: BistreSpacing.steb(16, 18, 16, 16).pad(
+                          bistreColumn([
+                            _buildBrandHeader(theme, l10n, compact: true),
+                            const SizedBox(height: 14),
+                            OnboardingProgressRail(
+                              hasCredentials: hasCreds,
+                              verifying: _saving,
+                              hasError: hasErr,
+                              reduceMotionOverride: reduce,
+                              compact: true,
+                            ),
+                          ]),
+                        ),
+                      ),
+                      _buildCredentialPane(
+                        theme,
+                        l10n,
+                        starters: starters,
+                        selected: selected,
+                        compact: true,
+                        reduce: reduce,
+                        border: border,
+                      ),
+                    ]),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
     );
   }
 }

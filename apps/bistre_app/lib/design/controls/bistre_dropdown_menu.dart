@@ -9,6 +9,7 @@ import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
 import '../theme/bistre_theme.dart';
 import 'bistre_dropdown.dart';
+import 'bistre_focus_ring.dart';
 import 'bistre_interactive.dart';
 import 'bistre_keyboard_listbox.dart';
 import 'press_feedback.dart';
@@ -286,41 +287,45 @@ class _BistreSearchableDropdownBodyState<T>
         }
       },
       showDefaultFocusRing: false,
-      builder: (_, hovered, focused) => EaseDecoration(
-        decoration: BoxDecoration(
-          color: selected
-              ? selectedFill
-              : (highlighted || hovered || focused ? theme.hoverTint : null),
-          border: BorderDirectional(
-            start: BorderSide(color: railColor, width: 2.5),
+      builder: (_, hovered, focused) => BistreFocusWithinRing(
+        hasFocusWithin: focused || showKeyCue,
+        borderRadius: BistreRadius.chip,
+        child: EaseDecoration(
+          decoration: BoxDecoration(
+            color: selected
+                ? selectedFill
+                : (highlighted || hovered || focused ? theme.hoverTint : null),
+            border: BorderDirectional(
+              start: BorderSide(color: railColor, width: 2.5),
+            ),
           ),
-        ),
-        child: BistreSpacing.xy(10, 8).pad(
-          bistreRow(
-            [
-              if (option.leading != null) option.leading!,
-              InkText(
-                option.label,
-                role: selected
-                    ? InkTextRole.labelStrong
-                    : InkTextRole.bodyCompact,
-                color: selected ? theme.accentBrass : theme.inkPrimary,
-                singleLine: true,
-              ).exp,
-              if (option.badge case final badge? when badge.isNotEmpty)
-                InkText.caption(
-                  badge,
-                  color: theme.inkMuted,
-                  tabularFigures: true,
+          child: BistreSpacing.xy(10, 8).pad(
+            bistreRow(
+              [
+                if (option.leading != null) option.leading!,
+                InkText(
+                  option.label,
+                  role: selected
+                      ? InkTextRole.labelStrong
+                      : InkTextRole.bodyCompact,
+                  color: selected ? theme.accentBrass : theme.inkPrimary,
                   singleLine: true,
-                ),
-              if (selected) BistreUiIcon.check.glyph(13, theme.accentBrass),
-            ],
-            spacing: 8,
-            max: true,
+                ).exp,
+                if (option.badge case final badge? when badge.isNotEmpty)
+                  InkText.caption(
+                    badge,
+                    color: theme.inkMuted,
+                    tabularFigures: true,
+                    singleLine: true,
+                  ),
+                if (selected) BistreUiIcon.check.glyph(13, theme.accentBrass),
+              ],
+              spacing: 8,
+              max: true,
+            ),
           ),
-        ),
-      ).constrain(minHeight: minTapTarget),
+        ).constrain(minHeight: minTapTarget),
+      ),
     );
   }
 }
