@@ -259,8 +259,6 @@ void main() {
         locale: loc,
         scale: scale,
         (_) async {
-          await t.tap(find.byType(ComposerTrayToggle));
-          await t.pumpAndSettle();
           expect(find.byType(ThinkingControl), findsOne);
           expect(find.byType(MediaOptionsControl), findsOne);
           await t.ensureVisible(find.byType(MediaOptionsControl));
@@ -410,10 +408,6 @@ void main() {
         await withShell(t, layout: layout, scale: scale, locale: loc, (
           s,
         ) async {
-          if (layout == ShellLayout.phone) {
-            await t.tap(find.byType(ComposerTrayToggle));
-            await t.pumpAndSettle();
-          }
           final btn = find.descendant(
             of: find.byType(FolioComposer),
             matching: find.byWidgetPredicate(
@@ -536,19 +530,17 @@ void main() {
       expect(find.text('Message Bistre...'), findsOne);
       expect(find.bySemanticsLabel('Pin chat'), findsNothing);
       if (BistreDesktopHost.canDictateOrCaptureMic) {
-        expect(find.byType(ComposerCircleAction), findsNothing);
         expect(
           iconButtonByLabel(s.t(L10nKey.composerVoiceDictate)),
           findsOneWidget,
         );
-      } else {
-        expect(
-          t
-              .widget<ComposerCircleAction>(find.byType(ComposerCircleAction))
-              .onPressed,
-          isNull,
-        );
       }
+      expect(
+        t
+            .widget<ComposerCircleAction>(find.byType(ComposerCircleAction))
+            .primary,
+        isFalse,
+      );
       await t.enterText(find.byKey(const Key('composer_input')), 'Hello');
       await t.pump();
       expect(
@@ -667,21 +659,19 @@ void main() {
   );
 
   testWidgets(
-    'Phone 360dp composer tray uses compact tools trigger and pins gauge on the right',
+    'Phone 360dp composer dock uses compact tools trigger and pins gauge on the right',
     (t) async {
       await withShell(t, layout: ShellLayout.phone, (s) async {
         t.view.physicalSize = const Size(360, 780);
         await t.pumpAndSettle();
-        await t.tap(find.byType(ComposerTrayToggle));
-        await t.pumpAndSettle();
 
-        final tray = find.byType(ComposerTrayPillScope);
+        final composer = find.byType(FolioComposer);
         final toolsFinder = find.descendant(
-          of: tray,
+          of: composer,
           matching: find.byType(ComposerToolsControl),
         );
         final gaugeFinder = find.descendant(
-          of: tray,
+          of: composer,
           matching: find.byType(ContextGaugeRing),
         );
         expect(toolsFinder, findsOneWidget);

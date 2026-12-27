@@ -378,42 +378,48 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
       builder: (context, value, _) {
         final ready = value.text.trim().isNotEmpty || hasAttachments;
         if (streaming) {
-          return bistreRow([
-            if (ready) ...[
-              ComposerCircleAction(
-                key: const ValueKey('composer_queue'),
-                icon: BistreUiIcon.queue,
-                size: 34,
-                iconSize: 15,
-                semanticsLabel: l10n.t(L10nKey.composerQueueAction),
-                onPressed: onSend,
-              ),
-              EngravedButton(
-                key: const ValueKey('composer_steer_now'),
-                label: l10n.t(L10nKey.composerSteerNowAction),
-                primary: true,
-                compact: true,
-                onPressed: onSteerNow,
+          return bistreWrap(
+            [
+              if (ready) ...[
+                ComposerCircleAction(
+                  key: const ValueKey('composer_queue'),
+                  icon: BistreUiIcon.queue,
+                  size: 34,
+                  iconSize: 15,
+                  semanticsLabel: l10n.t(L10nKey.composerQueueAction),
+                  onPressed: onSend,
+                ),
+                EngravedButton(
+                  key: const ValueKey('composer_steer_now'),
+                  label: l10n.t(L10nKey.composerSteerNowAction),
+                  primary: true,
+                  compact: true,
+                  onPressed: onSteerNow,
+                ),
+              ],
+              FolioFadeSlide(
+                key: const ValueKey('composer_stop_motion'),
+                beginOffset: Offset.zero,
+                beginScale: 0.88,
+                fade: true,
+                duration: BistreMotion.arriving,
+                reduceMotionOverride: reduceMotionOverride,
+                child: ComposerCircleAction(
+                  key: const ValueKey('composer_stop'),
+                  icon: BistreUiIcon.stop,
+                  danger: true,
+                  size: 34,
+                  iconSize: 13,
+                  semanticsLabel: l10n.t(L10nKey.chatActionStop),
+                  onPressed: onStop,
+                ),
               ),
             ],
-            FolioFadeSlide(
-              key: const ValueKey('composer_stop_motion'),
-              beginOffset: Offset.zero,
-              beginScale: 0.88,
-              fade: true,
-              duration: BistreMotion.arriving,
-              reduceMotionOverride: reduceMotionOverride,
-              child: ComposerCircleAction(
-                key: const ValueKey('composer_stop'),
-                icon: BistreUiIcon.stop,
-                danger: true,
-                size: 34,
-                iconSize: 13,
-                semanticsLabel: l10n.t(L10nKey.chatActionStop),
-                onPressed: onStop,
-              ),
-            ),
-          ], spacing: 8);
+            spacing: 6,
+            runSpacing: 6,
+            alignment: WrapAlignment.end,
+            center: true,
+          );
         }
         return bistreRow([
           if (canDictate)

@@ -48,15 +48,6 @@ void main() {
         expect(find.byType(HeaderModelSubtitle), findsNothing);
         expect(find.textContaining(' on OpenAI'), findsNothing);
 
-        final moreBtn = find.byWidgetPredicate(
-          (w) =>
-              w is Semantics &&
-              w.properties.label == s.t(L10nKey.composerToolsShow),
-        );
-        expect(moreBtn, findsOne);
-        await t.tap(moreBtn);
-        await t.pumpAndSettle();
-
         final pill = find.byKey(const Key('composer_model_switcher'));
         expect(pill, findsOne);
         await t.tap(pill);

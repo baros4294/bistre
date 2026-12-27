@@ -579,17 +579,21 @@ class _FolioComposerState extends State<FolioComposer> {
       BistreSpacing.readingWidthMin,
       BistreSpacing.readingWidthMax,
     );
-    final scale = textScaleOf(context), compact = isCompactViewport(context);
+    final scale = textScaleOf(context),
+        compact = isCompactViewport(context),
+        short = isCompactHeight(context),
+        shortCompact = compact && short;
+    Widget leadingCapsule() => bistrePanel(
+      theme.reducedEffects
+          ? theme.bgSurface
+          : theme.bgSurface.withValues(alpha: theme.isDark ? 0.55 : 0.65),
+      radius: const BorderRadius.all(Radius.circular(10)),
+      border: theme.reducedEffects ? theme.borderControl : null,
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: 2),
+      child: bistreRow(_baseLeadingButtons(l10n), spacing: 1),
+    );
     List<Widget> leadingFor(bool c) => <Widget>[
-      bistrePanel(
-        theme.reducedEffects
-            ? theme.bgSurface
-            : theme.bgSurface.withValues(alpha: theme.isDark ? 0.55 : 0.65),
-        radius: const BorderRadius.all(Radius.circular(10)),
-        border: theme.reducedEffects ? theme.borderControl : null,
-        padding: const EdgeInsetsDirectional.symmetric(horizontal: 2),
-        child: bistreRow(_baseLeadingButtons(l10n), spacing: 1),
-      ),
+      leadingCapsule(),
       if (ctrl.hasConfiguredProvider && ctrl.activeProvider != null) ...[
         const SizedBox(width: 4),
         ComposerModelPill(controller: ctrl, compact: c),
@@ -663,6 +667,7 @@ class _FolioComposerState extends State<FolioComposer> {
           placeholder: placeholder,
           semanticsLabel: placeholder,
           placeholderMaxLines: 1,
+          maxLines: compact && scale >= kHeaderStackTextScale ? 2 : 6,
           submitOnEnter: ctrl.sendOnEnter,
           frameless: true,
           showFocusBorder: false,
@@ -673,7 +678,7 @@ class _FolioComposerState extends State<FolioComposer> {
       ),
     );
 
-    final hPad = compact ? 10.0 : 20.0;
+    final hPad = shortCompact ? 10.0 : (compact ? 16.0 : 20.0);
     final sheetBody = bistreColumn([
       if (ctrl.pendingSteering.isNotEmpty)
         FolioFadeSlide(
@@ -707,13 +712,52 @@ class _FolioComposerState extends State<FolioComposer> {
           reduceMotionOverride: ctrl.reduceMotionOverride,
           child: buildComposerAttachments(context, ctrl),
         ),
-      BistreSpacing.steb(hPad, compact ? 9 : 13, hPad, compact ? 7 : 6).pad(
-        compact
+      BistreSpacing.steb(
+        hPad,
+        shortCompact ? 9 : (compact ? 12 : 13),
+        hPad,
+        shortCompact ? 7 : 6,
+      ).pad(
+        shortCompact
             ? _buildCompactRow(context, info, composerField)
             : composerField,
       ),
-      if (compact)
+      if (shortCompact)
         _buildCompactTray(context, l10n, info)
+      else if (compact)
+        BistreSpacing.steb(8, 2, 8, 9).pad(
+          bistreColumn([
+            bistreRow(
+              [
+                bistreWrap(
+                  [
+                    if (ctrl.hasConfiguredProvider &&
+                        ctrl.activeProvider != null)
+                      ComposerModelPill(controller: ctrl, compact: true),
+                    ComposerToolsControl(controller: ctrl, compact: true),
+                    ...buildComposerModelControls(ctrl, info, compact: true),
+                  ],
+                  spacing: 4,
+                  runSpacing: 6,
+                  center: true,
+                ).exp,
+                _gauge(true),
+              ],
+              spacing: 4,
+              max: true,
+            ),
+            SizedBox(
+              width: double.infinity,
+              child: bistreWrap(
+                [leadingCapsule(), ...trailingFor(true)],
+                spacing: 6,
+                runSpacing: 6,
+                alignment: WrapAlignment.spaceBetween,
+                center: true,
+              ),
+            ),
+          ], spacing: 8),
+        )
       else
         BistreSpacing.steb(12, 2, 12, 10).pad(
           ComposerToolbar(
@@ -748,7 +792,7 @@ class _FolioComposerState extends State<FolioComposer> {
         child: sheetBody,
       ),
     );
-    final short = isCompactHeight(context);
+    final outerH = compact ? 12.0 : 24.0;
     return ComposerPromptHost(
       key: _promptHostKey,
       controller: ctrl,
@@ -757,9 +801,9 @@ class _FolioComposerState extends State<FolioComposer> {
       onTextInserted: _handleTextChanged,
       child:
           BistreSpacing.steb(
-                24,
+                outerH,
                 short ? 6 : (scale >= kHeaderStackTextScale ? 8 : 6),
-                24,
+                outerH,
                 short ? 8 : 12,
               )
               .pad(

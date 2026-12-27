@@ -4,7 +4,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/layout/fuzzy_search.dart';
-import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -159,9 +158,9 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     String placeholder,
     bool Function((String, String)) isSelected,
     ValueChanged<(String, String)> onSelected,
-  ) => SingleChildScrollView(
-    child: DisclosureReveal(
-      open: _openFilterMenu == menuId && enabled,
+  ) {
+    if (_openFilterMenu != menuId || !enabled) return const SizedBox.shrink();
+    return SingleChildScrollView(
       child: BistreSpacing.only(t: 6).pad(
         VerticalFuzzyPicker<(String, String)>(
           searchFieldKey: ValueKey('model_picker_${menuId}_search'),
@@ -174,8 +173,8 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
           onSelected: onSelected,
         ),
       ),
-    ),
-  ).flexible;
+    ).flexible;
+  }
 
   @override
   Widget build(BuildContext context) {
