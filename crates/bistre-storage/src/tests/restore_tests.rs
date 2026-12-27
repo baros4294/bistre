@@ -532,6 +532,12 @@ fn failed_stage_backup_leaves_no_temp_or_sqlite_sidecar_files()
     Ok(())
 }
 
+fn wait_for_enqueued<T>(storage: &StorageHandle, target: u64, handle: &std::thread::JoinHandle<T>) {
+    while storage.shared.enqueued_writes.load(Ordering::Acquire) < target && !handle.is_finished() {
+        std::thread::yield_now();
+    }
+}
+
 #[test]
 fn queued_post_restore_writes_preserve_cursor_ring_and_fts_flags()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -569,6 +575,7 @@ fn queued_post_restore_writes_preserve_cursor_ring_and_fts_flags()
     let staged = storage.stage_restore_database(&backup_path, &[])?;
 
     // Hold the writer actor briefly so restore and a post-restore turn commit queue in FIFO order.
+    let base_enqueued = storage.shared.enqueued_writes.load(Ordering::Acquire);
     let (entered_tx, entered_rx) = mpsc::sync_channel::<()>(1);
     let (release_tx, release_rx) = mpsc::sync_channel::<()>(1);
     let holder_storage = Arc::clone(&storage);
@@ -584,16 +591,14 @@ fn queued_post_restore_writes_preserve_cursor_ring_and_fts_flags()
         })
     });
     entered_rx.recv()?;
+    // Wait for holder's own post-send counter increment so it cannot be mistaken for restore_thread.
+    wait_for_enqueued(&storage, base_enqueued + 1, &holder);
 
-    let before_restore = storage.shared.enqueued_writes.load(Ordering::Acquire);
     let restore_storage = Arc::clone(&storage);
     let restore_thread = std::thread::spawn(move || restore_storage.commit_staged_restore(staged));
 
     // Wait until commit_staged_restore has actually enqueued onto the writer actor FIFO queue.
-    while storage.shared.enqueued_writes.load(Ordering::Acquire) == before_restore {
-        std::thread::yield_now();
-    }
-    let after_restore_enqueued = storage.shared.enqueued_writes.load(Ordering::Acquire);
+    wait_for_enqueued(&storage, base_enqueued + 2, &restore_thread);
     let post_storage = Arc::clone(&storage);
     let post_tid = t1.id.clone();
     let post_thread = std::thread::spawn(move || {
@@ -613,9 +618,7 @@ fn queued_post_restore_writes_preserve_cursor_ring_and_fts_flags()
         })
     });
     // Wait until post_thread has enqueued behind commit_staged_restore before releasing holder.
-    while storage.shared.enqueued_writes.load(Ordering::Acquire) == after_restore_enqueued {
-        std::thread::yield_now();
-    }
+    wait_for_enqueued(&storage, base_enqueued + 3, &post_thread);
 
     release_tx.send(())?;
     holder.join().map_err(|_| "holder panicked")??;
