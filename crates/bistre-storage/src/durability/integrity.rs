@@ -28,12 +28,12 @@ fn fts5_secure_delete_matches(conn: &Connection, select_sql: &str, expected: i64
         )
 }
 
-/// Per-table `secure-delete = 1` status tracked independently for word/CJK-indexed FTS5 tables.
+/// Per-table FTS5 config status tracked independently for word/CJK-indexed FTS5 tables.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct FtsSecureDeleteStatus {
     pub(crate) nodes_word: bool,
-    pub(crate) nodes_cjk: bool,
     pub(crate) memory_entries: bool,
+    cjk_bits: u8,
 }
 
 impl FtsSecureDeleteStatus {
@@ -41,15 +41,15 @@ impl FtsSecureDeleteStatus {
         Self {
             nodes_word: bits & 1 != 0,
             memory_entries: bits & 2 != 0,
-            nodes_cjk: bits & 4 != 0,
+            cjk_bits: bits >> 2,
         }
     }
 }
 
 /// Configures FTS5 `pgsz = 4096` (non-secure-delete) on `nodes_fts` and `nodes_fts_cjk`, and
-/// `secure-delete = 1` on `memory_entries_fts`.
+/// `secure-delete = 1` on `memory_entries_fts` and `memory_entries_fts_cjk`.
 pub(crate) fn enable_fts5_secure_delete(conn: &Connection) -> BistreResult<FtsSecureDeleteStatus> {
-    const SPECS: [(&str, &str, i64, &str, u8); 3] = [
+    const SPECS: [(&str, &str, i64, &str, u8); 4] = [
         (
             "nodes_fts",
             "SELECT v FROM nodes_fts_config WHERE k = 'pgsz'",
@@ -71,8 +71,15 @@ pub(crate) fn enable_fts5_secure_delete(conn: &Connection) -> BistreResult<FtsSe
             "INSERT INTO memory_entries_fts(memory_entries_fts, rank) VALUES('secure-delete', 1)",
             2,
         ),
+        (
+            "memory_entries_fts_cjk",
+            "SELECT v FROM memory_entries_fts_cjk_config WHERE k = 'secure-delete'",
+            1,
+            "INSERT INTO memory_entries_fts_cjk(memory_entries_fts_cjk, rank) VALUES('secure-delete', 1)",
+            8,
+        ),
     ];
-    let mut bits = 7_u8;
+    let mut bits = 15_u8;
     for (table, select_sql, expected, insert_sql, mask) in SPECS {
         if fts5_secure_delete_matches(conn, select_sql, expected) {
             continue;

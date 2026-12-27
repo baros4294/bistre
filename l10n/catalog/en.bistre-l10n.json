@@ -2885,6 +2885,13 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "chat.mermaid.expand": {
+      "message": "Expand diagram",
+      "context": "Action button to open a rendered diagram or SVG in the fullscreen viewer",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "chat.mermaid.kind_er": {
       "message": "Entity relationship",
       "context": "Diagram type label: entity-relationship diagram",

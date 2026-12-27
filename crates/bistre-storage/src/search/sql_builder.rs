@@ -65,11 +65,17 @@ pub(crate) fn append_like_terms<'a>(
     }
 }
 
-pub(crate) fn append_memory_like_terms(q: &mut SqlQuery, terms: &[String]) {
+pub(crate) fn append_memory_like_terms<'a>(
+    q: &mut SqlQuery,
+    prefix: &str,
+    terms: impl IntoIterator<Item = &'a str>,
+) {
+    let key_pre = format!(" AND ({prefix}key LIKE ?");
+    let content_pre = format!(" OR {prefix}content LIKE ?");
     for term in terms {
         let pat = escape_like_pattern(term);
-        q.bind(" AND (key LIKE ?", Value::Text(pat.clone()), " ESCAPE '\\'");
-        q.bind(" OR content LIKE ?", Value::Text(pat), " ESCAPE '\\')");
+        q.bind(&key_pre, Value::Text(pat.clone()), " ESCAPE '\\'");
+        q.bind(&content_pre, Value::Text(pat), " ESCAPE '\\')");
     }
 }
 

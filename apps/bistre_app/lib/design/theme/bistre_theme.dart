@@ -488,6 +488,22 @@ class BistreThemeData {
   /// Recessed cool-slate unfilled track for the radial context gauge ring.
   Color get contextRingTrack => Color(isDark ? 0xFF444C5A : 0xFFC5CDD9);
 
+  /// Semantic recessed well fill derived from [hostSurface]: strictly darker
+  /// than [hostSurface] in both Light (shaded toward [inkPrimary]) and Dark /
+  /// Pure Black presets (shaded toward opaque [scrim]), eliminating inverted
+  /// bright washes in dark themes.
+  Color recessedSurfaceOn(
+    Color hostSurface, {
+    double lightDepth = 0.055,
+    double darkDepth = 0.42,
+  }) {
+    final target = isDark ? scrim.withValues(alpha: 1.0) : inkPrimary;
+    return Color.lerp(hostSurface, target, isDark ? darkDepth : lightDepth)!;
+  }
+
+  /// Default recessed surface recessed below [bgSurface].
+  Color get bgRecessed => recessedSurfaceOn(bgSurface);
+
   /// Code card body surface: uses OKLab-harmonized [codeBg] when no explicit syntax
   /// palette is selected, and the selected palette surface otherwise.
   Color get codeCardSurface => syntaxThemeId.isEmpty

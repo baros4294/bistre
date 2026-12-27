@@ -38,7 +38,7 @@ Canonical presets live in `docs/tokens/sepia_palettes.json` and mirror `BistreTh
 - `hoverTint`: Warm Sepia `#1A1816` @ 7%, Warm Dark `#F4F1EC` @ 8% - Subtle hover highlight on rows and buttons
 - `scrim`: Warm Sepia `#1A1816` @ 30%, Warm Dark `#0B0A09` @ 65% - Modal backdrop and mobile drawer scrim
 
-`readableInk` enforces `>= 4.5:1` WCAG AA contrast for muted, accent, and status inks across all four reading surfaces (`bgCanvas`, `bgSurface`, `bgElevated`, and `hoverTint`).
+`readableInk` enforces `>= 4.5:1` WCAG AA contrast for muted, accent, and status inks across all four reading surfaces (`bgCanvas`, `bgSurface`, `bgElevated`, and `hoverTint`). Day (`warmSepia`) follows a crisp gallery-grade archival paper luminance ladder (`bgElevated` `#FFFFFF` -> `bgCanvas` `#FAF8F5` -> `bgSurface` `#EFEDE8` -> `codeBg` `#EAE7E2`) with restrained neutral-warm stone steps and zero muddy yellow/brown cast. Recessed search wells, inactive switch tracks, and segmented tracks use `theme.recessedSurfaceOn(hostSurface)` (shading toward `inkPrimary` in Light themes and opaque `scrim` in Dark and Pure Black themes) rather than `inkPrimary.withValues(...)` so recessed troughs stay darker than their host surface across every preset.
 
 ## Typography and Vector Icons
 

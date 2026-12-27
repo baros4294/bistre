@@ -9,6 +9,7 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import 'diagram_viewer_stage.dart';
 import 'svg_preview_painter.dart';
 import 'syntax_specimen.dart';
 
@@ -407,24 +408,46 @@ class CodeSvgPreviewSlot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
     final svgSource = CodeBodyScope.of(context, CodeBodyAspect.svg).svgCode;
-    return const EdgeInsetsDirectional.all(14).pad(
-      SizedBox(
-        height: 220,
-        child: Semantics(
-          container: true,
-          image: true,
-          label: extractSvgAccessibleLabel(
-            svgSource,
-            BistreLocalizations.of(context).t(L10nKey.chatSvgA11yFallback),
-          ),
-          child: CustomPaint(
-            painter: SafeSvgPreviewPainter(
-              svgSource: svgSource,
-              fallbackStroke: theme.inkPrimary,
-              fallbackFill: theme.accentBrass,
+    final label = extractSvgAccessibleLabel(
+      svgSource,
+      l10n.t(L10nKey.chatSvgA11yFallback),
+    );
+    final canvasBg = theme.reducedEffects
+        ? theme.bgCanvas
+        : BistreHsv.blendOver(
+            theme.bgSurface.withValues(alpha: theme.isDark ? 0.34 : 0.38),
+            theme.codeCardSurface,
+          );
+    final fallbackFill = BistreAccentOption.readableInk(theme.accentBrass, [
+      canvasBg,
+    ], theme.inkPrimary);
+    return DiagramViewerStage(
+      title: label,
+      canvasBg: canvasBg,
+      framed: false,
+      showHeader: false,
+      canvasBuilder: (_, fullscreen) => Padding(
+        padding: const EdgeInsetsDirectional.all(14),
+        child: SizedBox(
+          width: fullscreen ? 520 : double.infinity,
+          height: fullscreen ? 420 : 220,
+          child: Semantics(
+            container: true,
+            image: true,
+            label: label,
+            child: CustomPaint(
+              painter: SafeSvgPreviewPainter(
+                svgSource: svgSource,
+                fallbackStroke: theme.inkPrimary,
+                fallbackFill: fallbackFill,
+              ),
+              size: Size(
+                fullscreen ? 520 : double.infinity,
+                fullscreen ? 420 : 220,
+              ),
             ),
-            size: const Size(double.infinity, 220),
           ),
         ),
       ),

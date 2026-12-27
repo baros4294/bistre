@@ -359,15 +359,7 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
           builder: (context, constraints) => bistrePanel(
             theme.reducedEffects
                 ? theme.bgSurface
-                : (theme.isDark
-                      ? BistreHsv.blendOver(
-                          theme.bgCanvas.withValues(alpha: 0.72),
-                          theme.bgSurface,
-                        )
-                      : BistreHsv.blendOver(
-                          theme.inkPrimary.withValues(alpha: 0.065),
-                          theme.bgSurface,
-                        )),
+                : theme.recessedSurfaceOn(theme.bgSurface, lightDepth: 0.065),
             radius: const BorderRadius.all(Radius.circular(10)),
             border: theme.reducedEffects
                 ? theme.borderControl

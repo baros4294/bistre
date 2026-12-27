@@ -6,7 +6,7 @@
 //!   explicit quiesce hook so `wal_checkpoint(TRUNCATE)` never stalls with `busy = 1`.
 //! - Single unified scrubbable Schema v1 (`PRAGMA user_version = 1`) with `nodes` + `dag_edges` +
 //!   `dag_refs` + `todo_items`, FTS5 `pgsz = 4096` on `nodes_fts`/`nodes_fts_cjk`, and
-//!   `secure-delete = 1` on `memory_entries_fts`.
+//!   `secure-delete = 1` on `memory_entries_fts`/`memory_entries_fts_cjk`.
 //! - Explicit `SQLITE_FULL` translation to `DiagnosticKey::StorageDiskFull`.
 
 mod assistant_repo;

@@ -5,6 +5,7 @@ mod durability_tests;
 mod export_tests;
 mod grounding_query_tests;
 mod hybrid_search_tests;
+mod memory_cjk_search_tests;
 mod query_plan_tests;
 mod restore_tests;
 mod search_filter_tests;
