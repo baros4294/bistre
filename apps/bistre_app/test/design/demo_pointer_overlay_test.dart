@@ -122,6 +122,24 @@ void main() {
   });
 
   group('DemoPointerOverlay and DemoTouchOverlay painters', () {
+    test('painters use crisp white fills with subtle dark borders and drop shadows', () {
+      expect(DemoDesktopPointerPainter.kCursorFill, const Color(0xFFFFFFFF));
+      expect(DemoDesktopPointerPainter.kCursorBorder.a, greaterThan(0.15));
+      expect(DemoDesktopPointerPainter.kCursorBorder.a, lessThan(0.55));
+      expect(
+        DemoDesktopPointerPainter.kCursorShadowAmbient.a,
+        greaterThan(0.05),
+      );
+      expect(
+        DemoDesktopPointerPainter.kCursorShadowContact.a,
+        greaterThan(0.05),
+      );
+
+      expect(DemoMobileTouchPainter.kTouchFill, const Color(0xFFFFFFFF));
+      expect(DemoMobileTouchPainter.kTouchBorder, const Color(0xFF141210));
+      expect(DemoMobileTouchPainter.kTouchShadow, const Color(0xFF000000));
+    });
+
     test('painters guard non-finite and empty sizes without throwing', () {
       final ctrl = DemoPointerController(
         initialPosition: const Offset(40, 40),
@@ -232,6 +250,49 @@ void main() {
       expect(find.byType(DemoTouchOverlay), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets(
+      'overlays render cleanly across light and dark themes with press and release ripple',
+      (tester) async {
+        configureTestView(tester, const Size(1080, 1920));
+        tester.view.devicePixelRatio = 3.0;
+
+        for (final theme in <BistreThemeData>[
+          BistreThemeData.warmSepia,
+          BistreThemeData.warmDark,
+          BistreThemeData.resolve(isDark: true, themeId: 'pure_black'),
+        ]) {
+          final ctrl = DemoPointerController(
+            initialPosition: const Offset(180, 320),
+            initiallyVisible: true,
+          );
+          await tester.pumpWidget(
+            BistreTheme(
+              data: theme,
+              child: Directionality(
+                textDirection: TextDirection.ltr,
+                child: DemoPointerOverlay(
+                  controller: ctrl,
+                  child: DemoTouchOverlay(
+                    controller: ctrl,
+                    child: ColoredBox(color: theme.bgCanvas),
+                  ),
+                ),
+              ),
+            ),
+          );
+
+          await ctrl.tap(
+            const Offset(180, 320),
+            holdFrames: 4,
+            releaseFrames: 6,
+            onFrame: () => tester.pump(const Duration(milliseconds: 16)),
+          );
+          expect(tester.takeException(), isNull);
+          ctrl.dispose();
+        }
+      },
+    );
 
     testWidgets('overlays mount cleanly without an ancestor Directionality', (
       tester,

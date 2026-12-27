@@ -274,16 +274,23 @@ List<InlineSpan> buildSearchMatchSpans(
   if (ranges.isEmpty) {
     return (spans: [TextSpan(text: text, style: baseStyle)], matchCount: 0);
   }
+  final hc = theme.reducedEffects;
   final regular = baseStyle.copyWith(
     backgroundColor: theme.accentBrass.withValues(
       alpha: theme.isDark ? 0.30 : 0.24,
     ),
     color: theme.inkPrimary,
+    decoration: hc ? TextDecoration.underline : null,
+    decorationColor: hc ? theme.inkPrimary : null,
+    decorationThickness: hc ? 1.75 : null,
   );
   final focused = baseStyle.copyWith(
     backgroundColor: theme.accentWax,
     color: theme.onAccentWax,
     fontWeight: FontWeight.w600,
+    decoration: hc ? TextDecoration.underline : null,
+    decorationColor: hc ? theme.onAccentWax : null,
+    decorationThickness: hc ? 1.75 : null,
   );
   return (
     spans: buildSearchMatchSpans(

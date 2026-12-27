@@ -6,7 +6,6 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/layout/label_control_layout.dart';
-import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -25,9 +24,7 @@ import '../shell/settings_rows.dart';
 import '../shell/settings_search.dart' show SettingsDisclosureIds;
 import 'agent_sleep_section.dart';
 import 'mcp_add_dialog.dart';
-import 'mcp_import_dialog.dart';
-import 'mcp_registry_browser.dart';
-import 'mcp_server_row.dart';
+import 'mcp_directory_workspace.dart';
 import 'memory_skills_settings_view.dart';
 import 'shell_prefix_allowlist_card.dart';
 import 'web_search_settings_card.dart';
@@ -567,101 +564,16 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
     ];
   }
 
-  List<Widget> _buildMcpTab() {
-    final tr = _l.t, ctrl = widget.controller, servers = ctrl.mcpServers;
-    return [
-      BistreSettingAnchor(
-        anchorKey: 'agent.mcp',
-        borderRadius: BistreRadius.surface,
-        child: bistreColumn([
-          BistreActionBar(
-            primary: EngravedButton(
-              key: const Key('mcp_add_open_btn'),
-              focusNode: _mcpAddBtnFocus,
-              label: tr(L10nKey.settingsAgentMcpAdd),
-              primary: true,
-              compact: true,
-              icon: BistreUiIcon.plus,
-              iconColor: _t.onAccentWax,
-              onPressed: () => unawaited(_openAddMcpDialog()),
-            ),
-            secondary: [
-              EngravedButton(
-                label: tr(L10nKey.settingsAgentMcpRegistryOpen),
-                compact: true,
-                expanded: _registryOpen,
-                trailing:
-                    (_registryOpen
-                            ? BistreUiIcon.chevronUp
-                            : BistreUiIcon.chevronDown)
-                        .glyph(
-                          11,
-                          _registryOpen ? _t.accentBrass : _t.inkSecondary,
-                        ),
-                onPressed: () => setState(() => _registryOpen = !_registryOpen),
-              ),
-              EngravedButton(
-                label: tr(L10nKey.settingsAgentImportMcpJson),
-                compact: true,
-                onPressed: () =>
-                    unawaited(showMcpImportDialog(context, controller: ctrl)),
-              ),
-            ],
-          ),
-          if (servers.isNotEmpty)
-            BistreSettingsSection(
-              children: [
-                for (final srv in servers)
-                  BistreSpacing.xy(BistreSpacing.s4, BistreSpacing.s8).pad(
-                    McpServerRow(
-                      controller: ctrl,
-                      server: srv,
-                      report: _mcpOutcomes[srv.id]?.report,
-                      failure: _mcpOutcomes[srv.id]?.failure,
-                      onDiscover: _discoveringIdBusy
-                          ? null
-                          : () => unawaited(_discoverServer(srv)),
-                    ),
-                  ),
-              ],
-            )
-          else if (!_registryOpen)
-            BistreSettingsSection(children: [_buildMcpEmptyState()]),
-          DisclosureReveal(
-            open: _registryOpen,
-            childBuilder: (_) => BistreSettingAnchor(
-              anchorKey: 'agent.mcp.registry',
-              borderRadius: BistreRadius.control,
-              child: McpRegistryBrowser(controller: ctrl),
-            ),
-          ),
-        ], spacing: BistreSpacing.s16),
-      ),
-    ];
-  }
-
-  Widget _buildMcpEmptyState() =>
-      BistreSpacing.xy(BistreSpacing.s16, BistreSpacing.s24).pad(
-        Center(
-          heightFactor: 1,
-          child: Column(
-            key: const Key('mcp_servers_empty_state'),
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              bistrePanel(
-                _t.bgSurface,
-                radius: BistreRadius.full,
-                border: _t.borderHairline,
-                padding: const EdgeInsetsDirectional.all(10),
-                child: const BistreIcon.accent(BistreUiIcon.mcpPlug, size: 18),
-              ),
-              const SizedBox(height: BistreSpacing.s12),
-              InkText.label(
-                _l.t(L10nKey.settingsAgentMcpEmptyTitle),
-                color: _t.inkPrimary,
-              ),
-            ],
-          ),
-        ),
-      );
+  List<Widget> _buildMcpTab() => [
+    McpDirectoryWorkspace(
+      controller: widget.controller,
+      outcomes: _mcpOutcomes,
+      discoveringBusy: _discoveringIdBusy,
+      registryOpen: _registryOpen,
+      addBtnFocus: _mcpAddBtnFocus,
+      onOpenAdd: () => unawaited(_openAddMcpDialog()),
+      onToggleRegistry: () => setState(() => _registryOpen = !_registryOpen),
+      onDiscoverServer: (srv) => unawaited(_discoverServer(srv)),
+    ),
+  ];
 }

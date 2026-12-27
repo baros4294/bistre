@@ -1267,8 +1267,16 @@ fn server_tool_ledger_structural_guard() {
             include_str!("wire_stream/tool_args.rs"),
         ),
         (
-            "wire_decode_openai.rs",
-            include_str!("wire_decode_openai.rs"),
+            "wire_decode_openai/mod.rs",
+            include_str!("wire_decode_openai/mod.rs"),
+        ),
+        (
+            "wire_decode_openai/outputs.rs",
+            include_str!("wire_decode_openai/outputs.rs"),
+        ),
+        (
+            "wire_decode_openai/chat.rs",
+            include_str!("wire_decode_openai/chat.rs"),
         ),
         (
             "wire_decode_anthropic.rs",
@@ -1285,6 +1293,10 @@ fn server_tool_ledger_structural_guard() {
         (
             "wire_decode_gemini/interactions.rs",
             include_str!("wire_decode_gemini/interactions.rs"),
+        ),
+        (
+            "wire_decode_gemini/items.rs",
+            include_str!("wire_decode_gemini/items.rs"),
         ),
         (
             "wire_decode_gemini/classic.rs",

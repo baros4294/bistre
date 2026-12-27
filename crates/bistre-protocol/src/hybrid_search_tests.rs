@@ -1,3 +1,8 @@
+#[cfg(not(debug_assertions))]
+use std::time::Instant;
+
+use serde_json::{Value, json};
+
 use super::*;
 
 fn mk_candidate(
@@ -215,4 +220,132 @@ fn classify_tool_outcome_reads_explicit_metadata_and_masking() {
         classify_tool_outcome(NodeRole::Tool, None, None, "raw output", true),
         ToolOutcomeSignal::Masked
     );
+}
+
+fn reference_dom_extract_tool_is_error(
+    provider_meta_json: Option<&str>,
+    payload_json: Option<&str>,
+) -> Option<bool> {
+    if let Some(raw) = provider_meta_json
+        && (raw.contains("\"is_error\"") || raw.contains("\\u"))
+        && let Ok(v) = serde_json::from_str::<Value>(raw)
+        && let Some(flag) = v.pointer("/tool_result/is_error").and_then(Value::as_bool)
+    {
+        return Some(flag);
+    }
+    if let Some(raw) = payload_json
+        && (raw.contains("\"is_error\"") || raw.contains("\\u"))
+        && let Ok(v) = serde_json::from_str::<Value>(raw)
+        && let Some(flag) = v.get("is_error").and_then(Value::as_bool)
+    {
+        return Some(flag);
+    }
+    None
+}
+
+#[test]
+fn extract_tool_is_error_matches_dom_across_edge_cases() {
+    let cases: &[(Option<&str>, Option<&str>)] = &[
+        (None, None),
+        (Some(""), Some("")),
+        (Some("{broken"), Some(r#"{"is_error":true}"#)),
+        (Some("null"), Some(r#"{"is_error":false}"#)),
+        (Some("[1,2]"), Some("{broken")),
+        (Some(r#"{"is_error":true}"#), None),
+        (Some(r#"{"is_error":true}"#), Some(r#"{"is_error":false}"#)),
+        (
+            Some(r#"{"tool_result":"not-an-object","is_error":true}"#),
+            Some(r#"{"is_error":true}"#),
+        ),
+        (
+            Some(r#"{"tool_result":{"is_error":"true"}}"#),
+            Some(r#"{"is_error":false}"#),
+        ),
+        (
+            Some(r#"{"tool_result":{"is_error":null}}"#),
+            Some(r#"{"is_error":true}"#),
+        ),
+        (
+            Some(r#"{"tool_result":{"is_error":false}}"#),
+            Some(r#"{"is_error":true}"#),
+        ),
+        (
+            Some(r#"{"tool_result":{"is_error":true}}"#),
+            Some(r#"{"is_error":false}"#),
+        ),
+        (Some(r#"{"tool_result":{"\u0069s_error":true}}"#), None),
+        (None, Some(r#"{"\u0069s_error":true}"#)),
+        (None, Some(r#"{"is_error":"not-bool"}"#)),
+        (None, Some(r#"{"is_error":null}"#)),
+        (None, Some(r#"{"other":123}"#)),
+    ];
+    for &(meta, payload) in cases {
+        assert_eq!(
+            extract_tool_is_error(meta, payload),
+            reference_dom_extract_tool_is_error(meta, payload),
+            "mismatch for meta={meta:?} payload={payload:?}"
+        );
+    }
+}
+
+#[test]
+fn zero_dom_extract_tool_is_error_matches_dom_and_beats_dom_on_large_payloads() {
+    let bulky_meta = json!({
+        "tool_result": {
+            "call_id": "call-99",
+            "name": "shell",
+            "is_error": true,
+            "stdout_preview": "line\n".repeat(16_384)
+        },
+        "reasoning_blocks": vec!["thought ".repeat(256); 64],
+        "server_state": { "opaque": "z".repeat(65_536) }
+    })
+    .to_string();
+    let bulky_payload = json!({
+        "is_error": false,
+        "items": vec!["entry ".repeat(128); 128],
+        "body": "w".repeat(65_536)
+    })
+    .to_string();
+
+    assert_eq!(
+        extract_tool_is_error(Some(&bulky_meta), Some(&bulky_payload)),
+        Some(true)
+    );
+    assert_eq!(
+        extract_tool_is_error(None, Some(&bulky_payload)),
+        Some(false)
+    );
+
+    #[cfg(not(debug_assertions))]
+    {
+        const ITERS: usize = 50;
+        let t_dom = Instant::now();
+        for _ in 0..ITERS {
+            std::hint::black_box(reference_dom_extract_tool_is_error(
+                Some(&bulky_meta),
+                Some(&bulky_payload),
+            ));
+            std::hint::black_box(reference_dom_extract_tool_is_error(
+                None,
+                Some(&bulky_payload),
+            ));
+        }
+        let dom_elapsed = t_dom.elapsed();
+
+        let t_zero_dom = Instant::now();
+        for _ in 0..ITERS {
+            std::hint::black_box(extract_tool_is_error(
+                Some(&bulky_meta),
+                Some(&bulky_payload),
+            ));
+            std::hint::black_box(extract_tool_is_error(None, Some(&bulky_payload)));
+        }
+        let zero_dom_elapsed = t_zero_dom.elapsed();
+
+        assert!(
+            zero_dom_elapsed < dom_elapsed,
+            "zero-DOM ({zero_dom_elapsed:?}) should beat Value DOM ({dom_elapsed:?})"
+        );
+    }
 }

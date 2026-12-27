@@ -12,8 +12,18 @@
 //! Sources are UI data: replay never sends them back to a model (`wire_history` reads only the
 //! fields it needs from the node metadata).
 
+#[cfg(test)]
+use std::borrow::Cow;
+#[cfg(test)]
+use std::fmt;
+
+#[cfg(test)]
+use bistre_protocol::finish::de_opt_str;
 use serde::Serialize;
-use serde_json::Value;
+#[cfg(test)]
+use serde::de::{DeserializeSeed, IgnoredAny, MapAccess, SeqAccess, Visitor};
+#[cfg(test)]
+use serde::{Deserialize, Deserializer};
 
 pub(crate) use bistre_protocol::GroundingSource;
 
@@ -25,7 +35,9 @@ const MAX_TITLE_CHARS: usize = 300;
 const MAX_CITED_CHARS: usize = 500;
 const MAX_URL_BYTES: usize = 2048;
 /// Bounds on the scan of one frame (depth and visited values).
+#[cfg(test)]
 const MAX_SCAN_DEPTH: usize = 12;
+#[cfg(test)]
 const MAX_SCAN_NODES: usize = 4096;
 
 #[inline]
@@ -148,61 +160,187 @@ pub(crate) struct GroundingCollector {
 }
 
 impl GroundingCollector {
-    pub(crate) fn absorb_frame(&mut self, frame: &Value) {
+    #[cfg(test)]
+    pub(crate) fn absorb_json(&mut self, payload: &str) {
         let mut budget = MAX_SCAN_NODES;
-        self.scan(frame, 0, &mut budget);
+        let mut de = serde_json::Deserializer::from_str(payload);
+        let seed = GroundingScanSeed {
+            collector: self,
+            depth: 0,
+            budget: &mut budget,
+        };
+        let _ignored = seed.deserialize(&mut de);
     }
 
     pub(crate) fn into_sources(self) -> Vec<GroundingSource> {
         self.sources
     }
 
-    fn scan(&mut self, value: &Value, depth: usize, budget: &mut usize) {
-        if depth > MAX_SCAN_DEPTH || *budget == 0 {
-            return;
-        }
-        *budget -= 1;
-        match value {
-            Value::Object(map) => {
-                if let Some("url_citation" | "web_search_result" | "web_search_result_location") =
-                    map.get("type").and_then(Value::as_str)
-                {
-                    // Chat Completions nests the fields under `url_citation` [UNVERIFIED].
-                    let fields = map
-                        .get("url_citation")
-                        .and_then(Value::as_object)
-                        .unwrap_or(map);
-                    let url = fields.get("url").and_then(Value::as_str).unwrap_or("");
-                    let title = fields.get("title").and_then(Value::as_str).unwrap_or("");
-                    let cited = map.get("cited_text").and_then(Value::as_str);
-                    self.push(url, title, cited);
-                }
-                if let Some(Value::Array(chunks)) = map.get("groundingChunks") {
-                    for chunk in chunks {
-                        if let Some(web) = chunk.get("web") {
-                            let url = web.get("uri").and_then(Value::as_str).unwrap_or("");
-                            let title = web.get("title").and_then(Value::as_str).unwrap_or("");
-                            self.push(url, title, None);
-                        }
-                    }
-                }
-                for child in map.values() {
-                    self.scan(child, depth + 1, budget);
-                }
-            }
-            Value::Array(items) => {
-                for child in items {
-                    self.scan(child, depth + 1, budget);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    fn push(&mut self, url: &str, title: &str, cited: Option<&str>) {
+    pub(crate) fn push(&mut self, url: &str, title: &str, cited: Option<&str>) {
         if let Some(source) = parse_grounding_source(url, title, cited) {
             merge_sources(&mut self.sources, vec![source]);
         }
+    }
+}
+
+#[cfg(test)]
+struct GroundingScanSeed<'a> {
+    collector: &'a mut GroundingCollector,
+    depth: usize,
+    budget: &'a mut usize,
+}
+
+#[cfg(test)]
+impl<'de> DeserializeSeed<'de> for GroundingScanSeed<'_> {
+    type Value = ();
+
+    fn deserialize<D>(self, deserializer: D) -> Result<(), D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        if self.depth > MAX_SCAN_DEPTH || *self.budget == 0 {
+            IgnoredAny::deserialize(deserializer)?;
+            return Ok(());
+        }
+        *self.budget -= 1;
+        deserializer.deserialize_any(self)
+    }
+}
+
+#[cfg(test)]
+#[derive(Deserialize)]
+struct ScanNestedCitation<'a> {
+    #[serde(borrow, default, deserialize_with = "de_opt_str")]
+    url: Option<Cow<'a, str>>,
+    #[serde(borrow, default, deserialize_with = "de_opt_str")]
+    title: Option<Cow<'a, str>>,
+}
+
+#[cfg(test)]
+#[derive(Deserialize)]
+struct ScanGroundingWeb<'a> {
+    #[serde(borrow, default, deserialize_with = "de_opt_str")]
+    uri: Option<Cow<'a, str>>,
+    #[serde(borrow, default, deserialize_with = "de_opt_str")]
+    title: Option<Cow<'a, str>>,
+}
+
+#[cfg(test)]
+#[derive(Deserialize)]
+struct ScanGroundingChunk<'a> {
+    #[serde(borrow, default)]
+    web: Option<ScanGroundingWeb<'a>>,
+}
+
+#[cfg(test)]
+impl<'de> Visitor<'de> for GroundingScanSeed<'_> {
+    type Value = ();
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("any JSON value")
+    }
+
+    fn visit_bool<E>(self, _v: bool) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit_i64<E>(self, _v: i64) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit_u64<E>(self, _v: u64) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit_f64<E>(self, _v: f64) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit_str<E>(self, _v: &str) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit_unit<E>(self) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit_none<E>(self) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit_seq<A>(self, mut seq: A) -> Result<(), A::Error>
+    where
+        A: SeqAccess<'de>,
+    {
+        while seq
+            .next_element_seed(GroundingScanSeed {
+                collector: self.collector,
+                depth: self.depth + 1,
+                budget: self.budget,
+            })?
+            .is_some()
+        {}
+        Ok(())
+    }
+
+    fn visit_map<A>(self, mut map: A) -> Result<(), A::Error>
+    where
+        A: MapAccess<'de>,
+    {
+        let mut kind: Option<Cow<'de, str>> = None;
+        let mut url: Option<Cow<'de, str>> = None;
+        let mut title: Option<Cow<'de, str>> = None;
+        let mut cited_text: Option<Cow<'de, str>> = None;
+        let mut nested: Option<ScanNestedCitation<'de>> = None;
+        while let Some(key) = map.next_key::<Cow<'de, str>>()? {
+            match key.as_ref() {
+                "type" => kind = map.next_value::<Option<Cow<'de, str>>>()?,
+                "url" => url = map.next_value::<Option<Cow<'de, str>>>()?,
+                "title" => title = map.next_value::<Option<Cow<'de, str>>>()?,
+                "cited_text" => cited_text = map.next_value::<Option<Cow<'de, str>>>()?,
+                "url_citation" => nested = map.next_value::<Option<ScanNestedCitation<'de>>>()?,
+                "groundingChunks" => {
+                    if let Some(chunks) =
+                        map.next_value::<Option<Vec<ScanGroundingChunk<'de>>>>()?
+                    {
+                        for chunk in chunks {
+                            if let Some(web) = chunk.web {
+                                self.collector.push(
+                                    web.uri.as_deref().unwrap_or(""),
+                                    web.title.as_deref().unwrap_or(""),
+                                    None,
+                                );
+                            }
+                        }
+                    }
+                }
+                _ => {
+                    map.next_value_seed(GroundingScanSeed {
+                        collector: self.collector,
+                        depth: self.depth + 1,
+                        budget: self.budget,
+                    })?;
+                }
+            }
+        }
+        if matches!(
+            kind.as_deref(),
+            Some("url_citation" | "web_search_result" | "web_search_result_location")
+        ) {
+            let final_url = nested
+                .as_ref()
+                .and_then(|n| n.url.as_deref())
+                .or(url.as_deref())
+                .unwrap_or("");
+            let final_title = nested
+                .as_ref()
+                .and_then(|n| n.title.as_deref())
+                .or(title.as_deref())
+                .unwrap_or("");
+            self.collector
+                .push(final_url, final_title, cited_text.as_deref());
+        }
+        Ok(())
     }
 }
 
@@ -385,9 +523,7 @@ mod tests {
     fn collect(frames: &[&str]) -> Vec<GroundingSource> {
         let mut c = GroundingCollector::default();
         for f in frames {
-            if let Ok(v) = serde_json::from_str::<Value>(f) {
-                c.absorb_frame(&v);
-            }
+            c.absorb_json(f);
         }
         c.into_sources()
     }
