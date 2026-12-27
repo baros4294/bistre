@@ -5,6 +5,7 @@ import 'package:bistre_app/design/controls/bistre_interactive.dart';
 import 'package:bistre_app/design/layout/fuzzy_search.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_decorations.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart';
@@ -519,9 +520,17 @@ void main() {
             find.descendant(of: scope, matching: find.byType(DecoratedBox)),
           )
           .where((box) {
-            if (box.position != DecorationPosition.foreground) return false;
             final dec = box.decoration;
-            if (dec is! BoxDecoration || dec.border is! Border) return false;
+            if (dec is! BoxDecoration) return false;
+            final shadows = dec.boxShadow;
+            if (shadows != null && shadows.length >= 2) {
+              final outer = shadows[shadows.length - 2];
+              return outer.color == focusRingColor(theme) &&
+                  outer.spreadRadius ==
+                      kDualFocusInnerWidth + kDualFocusOuterWidth;
+            }
+            if (box.position != DecorationPosition.foreground) return false;
+            if (dec.border is! Border) return false;
             final b = dec.border! as Border;
             return b.top.color == theme.accentBrass && b.top.width == 2;
           })

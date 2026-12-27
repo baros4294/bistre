@@ -9,7 +9,6 @@ use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, ProviderDialect, ProviderModelInfo, ProviderProfile,
 };
 use http::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue};
-use serde_json::Value;
 
 use super::wire_prep::LazyFallbackBuilder;
 use crate::credentials::{KeyRing, is_key_failover_status};
@@ -21,7 +20,7 @@ use crate::error_policy::{
 use crate::http_clients::{HttpClient, HttpRequestBuilder, HttpResponse};
 use crate::privacy_policy::{AuthMode, WireRequest};
 use crate::tool_spill::{err_invalid, err_provider};
-use crate::wire_parse::parse_models_payload;
+use crate::wire_parse::parse_models_payload_str;
 
 /// Per-request timeout for non-streaming provider control-plane calls (such as `/models`).
 const CONTROL_PLANE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -367,6 +366,5 @@ pub(crate) async fn fetch_models_with_auth(
     .await
     .map_err(|_| err_provider("connect"))??;
     let text = std::str::from_utf8(&bytes).map_err(|_| err_provider("json_decode"))?;
-    let body: Value = serde_json::from_str(text).map_err(|_| err_provider("json_decode"))?;
-    Ok(parse_models_payload(provider.dialect, &body))
+    parse_models_payload_str(provider.dialect, text).map_err(|_| err_provider("json_decode"))
 }

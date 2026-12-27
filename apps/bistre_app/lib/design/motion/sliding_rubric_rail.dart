@@ -207,7 +207,7 @@ class _SlidingRubricSelectionRailState<T>
     final fill = widget.fillColor ?? theme.bgElevated;
     final border =
         widget.borderColor ??
-        (theme.reducedEffects ? theme.borderControl : theme.borderHairline);
+        (theme.reducedEffects ? theme.borderControl : null);
     final barTop = ((rect.height - widget.barHeight) * 0.5).clamp(
       0.0,
       rect.height,
@@ -219,7 +219,7 @@ class _SlidingRubricSelectionRailState<T>
         decoration: BoxDecoration(
           color: fill,
           borderRadius: widget.borderRadius,
-          border: Border.all(color: border),
+          border: border != null ? Border.all(color: border) : null,
         ),
         child: Stack(
           children: [

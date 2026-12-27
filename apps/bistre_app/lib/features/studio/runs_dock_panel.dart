@@ -397,11 +397,23 @@ Widget _nextRequestSectionBody(
       DecoratedBox(
         decoration: BoxDecoration(
           color: theme.codeCardSurface,
-          borderRadius: BistreRadius.circular(BistreRadius.r8),
-          border: Border.all(
-            color: theme.reducedEffects
-                ? theme.borderControl
-                : theme.borderHairline,
+          border: BorderDirectional(
+            start: BorderSide(
+              color: theme.reducedEffects
+                  ? theme.borderControl
+                  : theme.accentBrass.withValues(alpha: 0.45),
+              width: 2,
+            ),
+            top: BorderSide(
+              color: theme.reducedEffects
+                  ? theme.borderControl
+                  : theme.borderHairline,
+            ),
+            bottom: BorderSide(
+              color: theme.reducedEffects
+                  ? theme.borderControl
+                  : theme.borderHairline,
+            ),
           ),
         ),
         child: ScrollEdgeFade.singleChild(
