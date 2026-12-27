@@ -6,7 +6,7 @@
 /// Regenerate cleanly from the repository root with:
 ///   just demo-mp4
 /// Or manually:
-///   cd apps/bistre_app && BISTRE_CAPTURE_DEMO=1 flutter test --no-pub test/demo_capture.dart
+///   cd apps/bistre_app && BISTRE_CAPTURE_DEMO=1 flutter test --no-pub --timeout=none test/demo_capture.dart
 ///   python3 tools/assemble_demo_mp4.py --all
 library;
 
@@ -38,6 +38,52 @@ const Size _kMobilePhysicalSize = Size(1080, 2340);
 const double _kMobileDevicePixelRatio = 3.0;
 
 const Duration _kFrameStep = Duration(milliseconds: 16);
+
+// Human-paced timing baselines at 60 fps (1 frame = 16.67 ms, 60 frames = 1.0 s).
+// 1. Visual reaction (~250 ms) + target recognition (~200-350 ms) = ~500 ms.
+const int _kReactionFrames = 30;
+// 2. Pointer/touch cadence: pre-click hover (250 ms), press hold (133 ms),
+//    and post-click settle (233 ms animated ring/spring drain + 200 ms hold = 433 ms).
+const int _kPreClickHoverFrames = 15;
+const int _kPressHoldFrames = 8;
+const int _kPostClickAnimateFrames = 14;
+const int _kPostClickSettleHoldFrames = 12;
+// 3. Comprehension dwells grounded in ~200-250 WPM reading + visual fixations.
+const int _kWelcomeHoldFrames = 150; // 2.5 s initial hero orientation.
+const int _kSimpleDwellFrames = 90; // 1.5 s toggles, menus, and simple states.
+const int _kScreenDwellFrames = 165; // 2.75 s new screens, modals, and tabs.
+const int _kRichContentDwellFrames =
+    180; // 3.0 s rich artifacts and diff views.
+const int _kStreamedReplyDwellFrames =
+    195; // 3.25 s completed streamed replies.
+const int _kFinalHeroHoldFrames = 165; // 2.75 s settled hero before loop wrap.
+
+const Set<String> _kFastDigraphs = <String>{
+  'th',
+  'he',
+  'in',
+  'er',
+  'an',
+  're',
+  'on',
+  'at',
+  'en',
+  'es',
+  'st',
+  'ar',
+  'te',
+  'co',
+  'om',
+  'mp',
+  'pa',
+  'ch',
+  'ec',
+  'ck',
+  'po',
+  'oi',
+  'nt',
+  'ts',
+};
 
 void main() {
   setUpAll(() async {
@@ -247,66 +293,66 @@ Future<void> _recordDesktopShowcase(
   // Beat 1: Clean Home / Editorial Welcome centerpiece in Warm Sepia.
   await ctrl.threadController.createNewFolio();
   await tester.pumpAndSettle();
-  await rec.hold(96);
+  await rec.hold(_kWelcomeHoldFrames);
 
-  // Beat 2: Quiet borderless composer interaction on Welcome (1-char-at-a-time).
+  // Beat 2: Quiet borderless composer interaction on Welcome (~60 WPM human typing).
   final composerField = find.descendant(
     of: find.byType(FolioComposer),
     matching: find.byType(EditableText),
   );
   await _glideAndTap(tester, rec, ptr, composerField, fadeIn: true);
-  await rec.animate(6);
   await _typeGradually(
     tester,
     rec,
     composerField,
     'Compare SQLite WAL checkpoints',
-    framesPerChar: 2,
   );
-  await rec.hold(44);
+  await rec.hold(_kSimpleDwellFrames);
   await tester.enterText(composerField, '');
   FocusManager.instance.primaryFocus?.unfocus();
-  await rec.animate(8);
+  await rec.animate(10);
 
   // Beat 3: Sidebar thread switch + Thought VSYNC disclosure + Shared Todo Ledger + @ mentions.
   await _glideAndTap(tester, rec, ptr, find.text('Refactor SQLite WAL actor'));
-  await rec.animate(12);
   await ctrl.refreshTodos();
   await ctrl.libraryController.ensureLibraryLoaded();
-  await rec.animate(8);
-  await rec.hold(48);
+  await rec.animate(10);
+  await rec.hold(_kScreenDwellFrames);
 
   // Expand and collapse the VSYNC Thought 2s disclosure row.
   final thoughtToggle = find.textContaining('Thought');
   if (thoughtToggle.evaluate().isNotEmpty) {
     await _glideAndTap(tester, rec, ptr, thoughtToggle);
-    await rec.animate(12);
-    await rec.hold(84);
-    await _glideAndTap(tester, rec, ptr, thoughtToggle);
-    await rec.animate(10);
+    await rec.hold(_kSimpleDwellFrames);
+    await _glideAndTap(tester, rec, ptr, thoughtToggle, reactionFrames: 0);
   }
 
   // Expand and collapse the Shared Todo Ledger.
   final todoToggle = find.byKey(const Key('shared_todo_ledger_toggle'));
   if (todoToggle.evaluate().isNotEmpty) {
     await _glideAndTap(tester, rec, ptr, todoToggle);
-    await rec.animate(12);
-    await rec.hold(84);
-    await _glideAndTap(tester, rec, ptr, todoToggle);
-    await rec.animate(10);
+    await rec.hold(_kSimpleDwellFrames + 12);
+    await _glideAndTap(tester, rec, ptr, todoToggle, reactionFrames: 0);
   }
 
   // Live @ context mention popup above the docked composer.
   await _glideAndTap(tester, rec, ptr, composerField);
   await tester.enterText(composerField, '@');
   await rec.animate(12);
-  await rec.hold(84);
+  await rec.hold(_kScreenDwellFrames);
   await tester.enterText(composerField, '');
   FocusManager.instance.primaryFocus?.unfocus();
   await rec.animate(10);
 
   // Park cursor quietly in the right margin during live token streaming.
-  await _glidePointer(rec, ptr, const Offset(1120, 420), steps: 8);
+  await _glidePointer(
+    rec,
+    ptr,
+    const Offset(1120, 420),
+    steps: _fittsTravelFrames(
+      (const Offset(1120, 420) - ptr.position).distance,
+    ),
+  );
 
   // Beat 4: Live streaming reply (Thinking + Tool timeline + 60 fps token stream).
   await _recordLiveStreamingBeat(tester, gw, rec);
@@ -318,15 +364,13 @@ Future<void> _recordDesktopShowcase(
     ptr,
     find.text('Architecture & Benchmark Report'),
   );
-  await rec.animate(10);
   await _scrollFeedSmoothly(tester, rec, targetFraction: 0.0, steps: 2);
-  await rec.hold(72);
-  await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 36);
-  await rec.hold(90);
+  await rec.hold(_kScreenDwellFrames);
+  await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 72);
+  await rec.hold(_kRichContentDwellFrames);
 
   // Beat 6: Studio Workbench (Work + Files tabs) & full-width Diff Review.
   await _glideAndTap(tester, rec, ptr, find.text('Refactor SQLite WAL actor'));
-  await rec.animate(10);
 
   final studioBtn = find.byKey(
     const ValueKey<String>('chat_header_studio_btn'),
@@ -335,88 +379,81 @@ Future<void> _recordDesktopShowcase(
     await _glideAndTap(tester, rec, ptr, studioBtn);
   } else {
     ctrl.openStudioPane();
+    await rec.animate(12);
   }
-  await rec.animate(12);
-  await rec.hold(84);
+  await rec.hold(_kScreenDwellFrames);
 
   final filesTab = find.text(l10n.t(L10nKey.studioTabFiles));
   if (filesTab.evaluate().isNotEmpty) {
     await _glideAndTap(tester, rec, ptr, filesTab);
   } else {
     ctrl.setWorkbenchTab(WorkbenchTab.files);
+    await rec.animate(8);
   }
-  await rec.animate(8);
-  await rec.hold(84);
+  await rec.hold(_kScreenDwellFrames);
 
   // Close Studio completely so Diff Review spans the full reading column.
   if (studioBtn.evaluate().isNotEmpty) {
     await _glideAndTap(tester, rec, ptr, studioBtn);
   } else {
     ctrl.toggleWorkbench();
+    await rec.animate(10);
   }
-  await rec.animate(10);
 
   // Full-width Diff Review: Diff-Highlight -> Side-by-Side transition.
   ctrl.toggleLatestForkCompare();
   await rec.animate(12);
-  await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 12);
-  await rec.hold(84);
+  await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 30);
+  await rec.hold(_kScreenDwellFrames);
 
   final sideBySide = find.text('Side-by-Side');
   if (sideBySide.evaluate().isNotEmpty) {
     await _glideAndTap(tester, rec, ptr, sideBySide);
-    await rec.animate(10);
-    await rec.hold(90);
+    await rec.hold(_kRichContentDwellFrames);
   }
   ctrl.toggleLatestForkCompare();
-  await rec.animate(8);
+  await rec.animate(10);
 
   // Beat 7: Editorial Settings + clean Warm Sepia -> Warm Dark theme shift.
   final settingsBtn = find.text(l10n.t(L10nKey.settingsTitle));
   if (settingsBtn.evaluate().isNotEmpty) {
-    final target = tester.getCenter(settingsBtn.first);
-    final dist = (target - ptr.position).distance;
-    await _glidePointer(
+    await _glideAndTap(
+      tester,
       rec,
       ptr,
-      target,
-      steps: (dist / 85.0).round().clamp(6, 9),
+      settingsBtn,
+      action: () async {
+        await tester.tap(settingsBtn.first);
+        // Skip the initial opacity=0 frame of FolioFadeSlide so zero blank frames appear.
+        await tester.pump(_kFrameStep);
+      },
     );
-    await _clickEffect(rec, ptr, () async {
-      await tester.tap(settingsBtn.first);
-      // Skip the initial opacity=0 frame of FolioFadeSlide so zero blank frames appear.
-      await tester.pump(_kFrameStep);
-    });
-    await rec.animate(10);
     final appearanceTab = find.text(l10n.t(L10nKey.settingsTabAppearance));
     if (appearanceTab.evaluate().isNotEmpty) {
       await _glideAndTap(tester, rec, ptr, appearanceTab);
-      await rec.animate(8);
     }
   } else {
     ctrl.openSettings(SettingsTab.appearance);
     await tester.pump(_kFrameStep);
     await rec.animate(12);
   }
-  await rec.hold(84);
+  await rec.hold(_kScreenDwellFrames);
 
   final themeTrigger = find.text(
     l10n.t(L10nKey.settingsAppearancePresetWarmSepia),
   );
   if (themeTrigger.evaluate().isNotEmpty) {
-    await _glidePointer(
+    await _glideAndTap(
+      tester,
       rec,
       ptr,
-      tester.getCenter(themeTrigger.first),
-      steps: 8,
+      themeTrigger,
+      action: () => _switchThemeCleanly(tester, ctrl, 'night'),
     );
-    await _clickEffect(rec, ptr, () async {
-      await _switchThemeCleanly(tester, ctrl, 'night');
-    });
   } else {
     await _switchThemeCleanly(tester, ctrl, 'night');
   }
-  await rec.hold(84);
+  await rec.hold(_kScreenDwellFrames);
 
   // Return to live chat in Warm Dark.
   final backToChat = find.text(l10n.t(L10nKey.settingsBackToChat));
@@ -424,9 +461,9 @@ Future<void> _recordDesktopShowcase(
     await _glideAndTap(tester, rec, ptr, backToChat);
   } else {
     ctrl.closeSettings();
+    await rec.animate(10);
   }
-  await rec.animate(10);
-  await rec.hold(90);
+  await rec.hold(_kRichContentDwellFrames);
 
   // Beat 8: Seamless pixel-identical loop back to Warm Sepia Editorial Welcome.
   await _switchThemeCleanly(tester, ctrl, 'day');
@@ -435,9 +472,9 @@ Future<void> _recordDesktopShowcase(
     await _glideAndTap(tester, rec, ptr, newChatRow);
   }
   await rec.animate(10);
-  await _fadeOutPointer(rec, ptr, steps: 5);
+  await _fadeOutPointer(rec, ptr, steps: 6);
   await tester.pumpAndSettle();
-  await rec.captureFrame();
+  await rec.hold(_kFinalHeroHoldFrames);
 }
 
 Future<void> _recordMobileShowcase(
@@ -451,60 +488,53 @@ Future<void> _recordMobileShowcase(
   // Beat 1: Spotless portrait Editorial Welcome in Warm Sepia.
   await ctrl.threadController.createNewFolio();
   await tester.pumpAndSettle();
-  await rec.hold(90);
+  await rec.hold(_kWelcomeHoldFrames);
 
-  // Beat 2: Streamlined mobile composer dock + typing.
+  // Beat 2: Streamlined mobile composer dock + ~60 WPM human typing.
   final composerField = find.descendant(
     of: find.byType(FolioComposer),
     matching: find.byType(EditableText),
   );
   await _touchTap(tester, rec, ptr, composerField, fadeIn: true);
-  await rec.animate(6);
   await _typeGradually(
     tester,
     rec,
     composerField,
     'Compare SQLite WAL checkpoints',
-    framesPerChar: 2,
   );
-  await rec.hold(42);
+  await rec.hold(_kSimpleDwellFrames);
   await tester.enterText(composerField, '');
   FocusManager.instance.primaryFocus?.unfocus();
-  await rec.animate(8);
+  await rec.animate(10);
 
   // Beat 3: Mobile sidebar drawer VSYNC open/close.
   final sidebarToggle = find.bySemanticsLabel(l10n.t(L10nKey.sidebarToggle));
   await _touchTap(tester, rec, ptr, sidebarToggle);
-  await rec.animate(11);
   await tester.pumpAndSettle();
-  await rec.hold(60);
+  await rec.hold(_kSimpleDwellFrames);
 
   await _touchTap(tester, rec, ptr, find.text('Refactor SQLite WAL actor'));
-  await rec.animate(11);
   await tester.pumpAndSettle();
   await ctrl.refreshTodos();
   await ctrl.libraryController.ensureLibraryLoaded();
-  await rec.animate(6);
+  await rec.animate(8);
   await _scrollFeedSmoothly(tester, rec, targetFraction: 0.0, steps: 2);
-  await rec.hold(48);
+  await rec.hold(_kScreenDwellFrames);
 
   // Beat 4: Thought VSYNC disclosure + live streaming reply on mobile.
   final thoughtToggle = find.textContaining('Thought');
   if (thoughtToggle.evaluate().isNotEmpty) {
     await _touchTap(tester, rec, ptr, thoughtToggle);
-    await rec.animate(8);
-    await rec.hold(60);
-    await _touchTap(tester, rec, ptr, thoughtToggle);
-    await rec.animate(8);
+    await rec.hold(_kSimpleDwellFrames);
+    await _touchTap(tester, rec, ptr, thoughtToggle, reactionFrames: 0);
   }
 
   // Fade touch contact indicator during passive token streaming.
-  await _fadeOutPointer(rec, ptr, steps: 4);
+  await _fadeOutPointer(rec, ptr, steps: 6);
   await _recordLiveStreamingBeat(tester, gw, rec, mobileTouch: ptr);
 
   // Beat 5: Rich Technical Artifacts (LaTeX, GFM Table, Mermaid) with thumb scroll.
   await _touchTap(tester, rec, ptr, sidebarToggle, fadeIn: true);
-  await rec.animate(11);
   await tester.pumpAndSettle();
   await _touchTap(
     tester,
@@ -512,85 +542,85 @@ Future<void> _recordMobileShowcase(
     ptr,
     find.text('Architecture & Benchmark Report'),
   );
-  await rec.animate(11);
   await tester.pumpAndSettle();
   await _scrollFeedSmoothly(tester, rec, targetFraction: 0.0, steps: 2);
-  await rec.hold(60);
+  await rec.hold(_kScreenDwellFrames);
   await _scrollFeedWithTouch(
     tester,
     rec,
     ptr,
     targetFraction: 1.0,
-    steps: 22,
+    steps: 54,
     startPoint: const Offset(205, 560),
     endPoint: const Offset(190, 230),
   );
-  await rec.hold(78);
+  await rec.hold(_kRichContentDwellFrames);
 
   // Beat 6: Mobile Settings root list -> Appearance -> Warm Dark theme shift -> Chat.
   await _touchTap(tester, rec, ptr, sidebarToggle);
-  await rec.animate(11);
   await tester.pumpAndSettle();
 
   final settingsBtn = find.text(l10n.t(L10nKey.settingsTitle));
   if (settingsBtn.evaluate().isNotEmpty) {
-    final target = tester.getCenter(settingsBtn.first);
-    await _touchEffect(rec, ptr, target, () async {
-      await tester.tap(settingsBtn.first);
-      // Skip initial opacity=0 frame of FolioFadeSlide so zero blank frames appear.
-      await tester.pump(_kFrameStep);
-    });
-    await rec.animate(10);
+    await _touchTap(
+      tester,
+      rec,
+      ptr,
+      settingsBtn,
+      action: () async {
+        await tester.tap(settingsBtn.first);
+        // Skip initial opacity=0 frame of FolioFadeSlide so zero blank frames appear.
+        await tester.pump(_kFrameStep);
+      },
+    );
     await tester.pumpAndSettle();
-    await rec.hold(60);
+    await rec.hold(_kScreenDwellFrames);
 
     final appearanceCard = find.text(l10n.t(L10nKey.settingsTabAppearance));
     if (appearanceCard.evaluate().isNotEmpty) {
       await _touchTap(tester, rec, ptr, appearanceCard);
-      await rec.animate(10);
       await tester.pumpAndSettle();
-      await rec.hold(60);
+      await rec.hold(_kScreenDwellFrames);
     }
   } else {
     ctrl.openSettings(SettingsTab.appearance);
     await tester.pump(_kFrameStep);
     await rec.animate(10);
-    await rec.hold(60);
+    await rec.hold(_kScreenDwellFrames);
   }
 
   final themeTrigger = find.text(
     l10n.t(L10nKey.settingsAppearancePresetWarmSepia),
   );
   if (themeTrigger.evaluate().isNotEmpty) {
-    await _touchEffect(
+    await _touchTap(
+      tester,
       rec,
       ptr,
-      tester.getCenter(themeTrigger.first),
-      () async {
-        await _switchThemeCleanly(tester, ctrl, 'night');
-      },
+      themeTrigger,
+      action: () => _switchThemeCleanly(tester, ctrl, 'night'),
     );
   } else {
     await _switchThemeCleanly(tester, ctrl, 'night');
   }
-  await rec.hold(72);
+  await rec.hold(_kScreenDwellFrames);
 
   // Step back from Appearance -> Settings root -> live chat in Warm Dark.
   final backToSettings = find.text(l10n.t(L10nKey.settingsTitle));
   if (backToSettings.evaluate().isNotEmpty) {
     await _touchTap(tester, rec, ptr, backToSettings);
-    await rec.animate(8);
+    await rec.hold(_kSimpleDwellFrames ~/ 2);
   }
   final backToChat = find.text(l10n.t(L10nKey.settingsBackToChat));
   if (backToChat.evaluate().isNotEmpty) {
     await _touchTap(tester, rec, ptr, backToChat);
   } else {
     ctrl.closeSettings();
+    await rec.animate(10);
   }
-  await rec.animate(8);
-  await _fadeOutPointer(rec, ptr, steps: 4);
+  await _fadeOutPointer(rec, ptr, steps: 6);
   await tester.pumpAndSettle();
-  await rec.hold(78);
+  await rec.hold(_kRichContentDwellFrames);
 
   // Beat 7: Seamless pixel-identical loop back to Warm Sepia Editorial Welcome.
   await _switchThemeCleanly(tester, ctrl, 'day');
@@ -600,38 +630,66 @@ Future<void> _recordMobileShowcase(
   if (welcomeThread != null) {
     await ctrl.threadController.selectThread(welcomeThread.id);
   }
-  await rec.animate(8);
+  await rec.animate(10);
   await tester.pumpAndSettle();
-  await rec.captureFrame();
+  await rec.hold(_kFinalHeroHoldFrames);
 }
 
-/// Glides the desktop cursor smoothly at 60 fps to [finder], renders a tactile
-/// press with a fine hairline ring, and taps the widget.
+/// Fitts's-law movement time in 60 fps frames (~400-700 ms for non-trivial travel).
+int _fittsTravelFrames(double distance) {
+  if (distance < 4.0) return 0;
+  final indexOfDifficulty = math.log(1.0 + distance / 48.0) / math.ln2;
+  return (18.0 + 5.2 * indexOfDifficulty).round().clamp(24, 42);
+}
+
+/// Glides the desktop cursor smoothly at 60 fps to [finder] with human reaction,
+/// Fitts's-law eased travel, pre-click hover settle, realistic press hold, and
+/// post-click settle.
 Future<void> _glideAndTap(
   WidgetTester tester,
   _DemoRecorder rec,
   DemoPointerController ptr,
   Finder finder, {
   bool fadeIn = false,
+  int reactionFrames = _kReactionFrames,
+  Future<void> Function()? action,
 }) async {
+  if (reactionFrames > 0) {
+    await rec.hold(reactionFrames);
+  }
   final target = tester.getCenter(finder.first);
   final dist = (target - ptr.position).distance;
-  final steps = (dist / 85.0).round().clamp(6, 9);
-  await _glidePointer(rec, ptr, target, steps: steps, fadeIn: fadeIn);
-  await _clickEffect(rec, ptr, () => tester.tap(finder.first));
+  final steps = _fittsTravelFrames(dist);
+  if (steps > 0) {
+    await _glidePointer(rec, ptr, target, steps: steps, fadeIn: fadeIn);
+  } else if (fadeIn && !ptr.visible) {
+    ptr.showAt(target);
+  }
+  await rec.hold(_kPreClickHoverFrames);
+  await _clickEffect(rec, ptr, action ?? () => tester.tap(finder.first));
 }
 
-/// Renders tactile mobile touch-down compression and hairline micro-pulse
-/// release at [finder], and taps the widget.
+/// Renders human-paced mobile reaction pause, tactile touch-down compression,
+/// realistic press hold, hairline micro-pulse release, and post-tap settle.
 Future<void> _touchTap(
   WidgetTester tester,
   _DemoRecorder rec,
   DemoPointerController ptr,
   Finder finder, {
   bool fadeIn = false,
+  int reactionFrames = _kReactionFrames,
+  Future<void> Function()? action,
 }) async {
+  if (reactionFrames > 0) {
+    await rec.hold(reactionFrames);
+  }
   final target = tester.getCenter(finder.first);
-  await _touchEffect(rec, ptr, target, () => tester.tap(finder.first));
+  await _touchEffect(
+    rec,
+    ptr,
+    target,
+    action ?? () => tester.tap(finder.first),
+  );
 }
 
 Future<void> _glidePointer(
@@ -660,10 +718,11 @@ Future<void> _clickEffect(
   Future<void> Function() action,
 ) async {
   ptr.pressDown(emitClickRing: true);
-  await rec.animate(3);
+  await rec.animate(_kPressHoldFrames);
   await action();
   ptr.release();
-  await rec.animate(6);
+  await rec.animate(_kPostClickAnimateFrames);
+  await rec.hold(_kPostClickSettleHoldFrames);
 }
 
 Future<void> _touchEffect(
@@ -673,10 +732,11 @@ Future<void> _touchEffect(
   Future<void> Function() action,
 ) async {
   ptr.pressDown(at: target);
-  await rec.animate(3);
+  await rec.animate(_kPressHoldFrames);
   await action();
   ptr.release();
-  await rec.animate(8);
+  await rec.animate(_kPostClickAnimateFrames);
+  await rec.hold(_kPostClickSettleHoldFrames);
 }
 
 Future<void> _fadeOutPointer(
@@ -711,7 +771,7 @@ Future<void> _recordLiveStreamingBeat(
   DemoPointerController? mobileTouch,
 }) async {
   gw.emit(const RunStartedEvent(threadId: 't-1', nodeId: 'live-demo'));
-  await rec.animate(8);
+  await rec.animate(12);
 
   gw.emit(
     const ThinkingDeltaEvent(
@@ -720,7 +780,7 @@ Future<void> _recordLiveStreamingBeat(
       delta: 'Checking WAL frame count and concurrent reader latency.',
     ),
   );
-  await rec.animate(22);
+  await rec.animate(72);
 
   gw.emit(
     const ToolExecutionUpdatedEvent(
@@ -734,7 +794,7 @@ Future<void> _recordLiveStreamingBeat(
       outputText: '212 lines',
     ),
   );
-  await rec.animate(16);
+  await rec.animate(60);
 
   gw.emit(
     const ToolExecutionUpdatedEvent(
@@ -754,14 +814,14 @@ Future<void> _recordLiveStreamingBeat(
       rec,
       mobileTouch,
       targetFraction: 1.0,
-      steps: 14,
+      steps: 28,
       startPoint: const Offset(230, 560),
       endPoint: const Offset(224, 390),
     );
   } else {
-    await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 14);
+    await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 28);
   }
-  await rec.animate(14);
+  await rec.animate(48);
 
   gw.emit(
     const ToolExecutionUpdatedEvent(
@@ -775,7 +835,7 @@ Future<void> _recordLiveStreamingBeat(
       outputText: 'p95 1.4 ms across 8 readers',
     ),
   );
-  await rec.animate(12);
+  await rec.animate(60);
 
   const chunks = <String>[
     '**PASSIVE** ',
@@ -798,13 +858,13 @@ Future<void> _recordLiveStreamingBeat(
     gw.emit(
       DeltaBatchEvent(threadId: 't-1', nodeId: 'live-demo', textDelta: chunk),
     );
-    await rec.animate(5);
+    await rec.animate(6);
   }
   // Drain every remaining VSYNC character reveal so the final sentence finishes cleanly
   // before holding on the completed streamed reply.
   await rec.animate(30);
-  await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 10);
-  await rec.hold(90);
+  await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 24);
+  await rec.hold(_kStreamedReplyDwellFrames);
 
   gw.emit(
     const RunFinishedEvent(
@@ -813,19 +873,38 @@ Future<void> _recordLiveStreamingBeat(
       cancelled: false,
     ),
   );
-  await rec.animate(10);
+  await rec.animate(12);
+}
+
+/// Deterministic ~55-65 WPM (~180-220 ms/char) keystroke interval in 60 fps frames.
+int _humanCharFrames(String text, int index) {
+  final ch = text[index];
+  if (ch == ' ' || ch == '.' || ch == ',' || ch == '@' || ch == '-') {
+    return 14;
+  }
+  final code = ch.codeUnitAt(0);
+  if (code >= 65 && code <= 90) {
+    return 13;
+  }
+  if (index > 0) {
+    final pair = text.substring(index - 1, index + 1).toLowerCase();
+    if (_kFastDigraphs.contains(pair)) {
+      return 10;
+    }
+    return 11 + ((text.codeUnitAt(index - 1) + code) % 3);
+  }
+  return 12;
 }
 
 Future<void> _typeGradually(
   WidgetTester tester,
   _DemoRecorder rec,
   Finder field,
-  String text, {
-  required int framesPerChar,
-}) async {
-  for (var end = 1; end <= text.length; end++) {
-    await tester.enterText(field, text.substring(0, end));
-    await rec.animate(framesPerChar);
+  String text,
+) async {
+  for (var i = 0; i < text.length; i++) {
+    await tester.enterText(field, text.substring(0, i + 1));
+    await rec.hold(_humanCharFrames(text, i));
   }
 }
 
@@ -877,7 +956,7 @@ Future<void> _scrollFeedWithTouch(
 
   // Engage thumb contact at startPoint.
   ptr.pressDown(at: startPoint);
-  await rec.captureFrame();
+  await rec.animate(4);
 
   for (var i = 1; i <= steps; i++) {
     final t = i / steps;
@@ -889,9 +968,9 @@ Future<void> _scrollFeedWithTouch(
     await rec.captureFrame();
   }
 
-  // Release cleanly on finger lift.
+  // Release cleanly on finger lift and drain release micro-pulse.
   ptr.release();
-  await rec.animate(8);
+  await rec.animate(_kPostClickAnimateFrames);
 }
 
 class _DemoRecorder {
