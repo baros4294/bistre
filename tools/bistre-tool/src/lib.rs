@@ -76,6 +76,8 @@ pub const AUDITED_UNSAFE_FILES: &[&str] = &[
     // Audited Win32/POSIX handle verification and no-follow confinement shims.
     "crates/bistre-crypto/src/fs_confinement.rs",
     "crates/bistre-crypto/src/pipe_identity.rs",
+    // Audited SQLite SQLITE_DBCONFIG_LOOKASIDE null-buffer configuration shim.
+    "crates/bistre-storage/src/durability/mod.rs",
     // Isolated integration-test counting #[global_allocator] for office text heap-cap tests.
     "crates/bistre-core/tests/office_text_alloc.rs",
     "crates/bistre-daemon/src/main.rs",
