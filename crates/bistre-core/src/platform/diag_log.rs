@@ -10,7 +10,6 @@ use std::sync::atomic::{AtomicI64, AtomicU32, AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 use bistre_protocol::lock_or_recover;
-use regex_lite::Regex;
 
 /// Maximum entries retained in memory before oldest entries are evicted.
 pub(crate) const MAX_DIAG_LOG_ENTRIES: usize = 256;
@@ -41,81 +40,18 @@ struct DiagLog(Mutex<VecDeque<DiagLogEntry>>);
 
 static LOG: LazyLock<DiagLog> = LazyLock::new(DiagLog::default);
 
-struct RedactionRule {
-    regex: Regex,
-    replacement: &'static str,
-}
-
-static REDACTION_RULES: LazyLock<Vec<RedactionRule>> = LazyLock::new(|| {
-    let specs: [(&str, &'static str); 18] = [
-        (
-            r"sk-(?:proj-|ant-|or-v1-)?[A-Za-z0-9_\-]{12,}",
-            "[REDACTED]",
-        ),
-        (r"AIzaSy[0-9A-Za-z_\-]{20,}", "[REDACTED]"),
-        (r"xai-[A-Za-z0-9_\-]{16,}", "[REDACTED]"),
-        (r"gsk_[A-Za-z0-9_\-]{16,}", "[REDACTED]"),
-        (r"ghp_[A-Za-z0-9]{20,}", "[REDACTED]"),
-        (r"github_pat_[A-Za-z0-9_]{20,}", "[REDACTED]"),
-        (r"glpat-[A-Za-z0-9_\-]{16,}", "[REDACTED]"),
-        (r"\bAKIA[0-9A-Z]{16}\b", "[REDACTED]"),
-        (
-            r"\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\b",
-            "[REDACTED]",
-        ),
-        (r"ai-provider:v1:[A-Za-z0-9+/=_-]+", "[REDACTED]"),
-        (r"(?i)(bearer\s+)[A-Za-z0-9._\-+/=]{8,}", "${1}[REDACTED]"),
-        (r"(?i)(basic\s+)[A-Za-z0-9+/=]{12,}", "${1}[REDACTED]"),
-        (r"(?i)(https?://)[^/\s:@]+:[^/\s@]+@", "${1}[REDACTED]@"),
-        (r#"(?i)([?&]key=)[^\s&;,"'\}]+"#, "${1}[REDACTED]"),
-        (
-            r#"(?i)(["']?\b(?:api[_-]?key|x-api-key|x-goog-api-key|authorization|access[_-]?token|refresh[_-]?token|id[_-]?token|client[_-]?secret|token|secret|password|passphrase)\b["']?\s*[:=]\s*["']?)[^\s&;,"'\}]+"#,
-            "${1}[REDACTED]",
-        ),
-        (r#"[A-Za-z]:[\\/]Users[\\/][^\\/\r\n"']+([\\/])"#, "~${1}"),
-        (
-            r#"(?:[A-Za-z]:[\\/]Users[\\/][^\\/\s"']+|/(?:Users|home)/[^/\s"']+)"#,
-            "~",
-        ),
-        (
-            r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b",
-            "[REDACTED_EMAIL]",
-        ),
-    ];
-    let mut compiled = Vec::with_capacity(specs.len());
-    for (pattern, replacement) in specs {
-        if let Some(regex) = crate::compile_static_regex!(pattern, "diag_log") {
-            compiled.push(RedactionRule { regex, replacement });
-        }
-    }
-    compiled
-});
-
 /// Applies all secret-redaction patterns while preserving newlines and whitespace layout
 /// (suitable for wire frames, diffs, and multi-line tool outputs).
+#[cfg(any(test, feature = "replay-harness"))]
 #[must_use]
 pub(crate) fn redact_secrets_preserving_layout(raw: &str) -> String {
-    let mut out = raw.to_owned();
-    for rule in REDACTION_RULES.iter() {
-        out = rule.regex.replace_all(&out, rule.replacement).into_owned();
-    }
-    out
+    super::redact_scan::redact_preserving_layout(raw)
 }
 
 /// Strips credentials, bearer tokens, `ai-provider:v1:` share codes, home paths, and control
 /// characters from a log snippet (aligned with `crash_recorder.dart` [`D4-04`]).
 pub fn redact_secrets(raw: &str) -> String {
-    redact_secrets_preserving_layout(raw)
-        .chars()
-        .map(|c| match c {
-            '\n' | '\r' | '\t' => ' ',
-            c if c.is_control() => ' ',
-            other => other,
-        })
-        .collect::<String>()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+    super::redact_scan::redact_and_normalize(raw)
 }
 
 /// Returns `scheme://host[:port]/path` without query strings or embedded credentials.

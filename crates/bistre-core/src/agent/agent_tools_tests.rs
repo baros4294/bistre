@@ -1490,3 +1490,33 @@ async fn dispatch_android_shell_uses_verified_narrowed_root_and_fails_closed_whe
     assert_eq!(err.detail_code.as_deref(), Some("no_workspace"));
     Ok(())
 }
+
+#[test]
+fn load_tool_permissions_skips_non_strings_and_fails_closed_on_non_objects()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("perms.sqlite"))?;
+    storage.set_kv_meta(
+        "agent.tool_permissions".to_owned(),
+        r#"{"shell":"off","edit":"\u0061llow","read":123,"grep":{"nested":true},"mcp":"ask"}"#
+            .to_owned(),
+    )?;
+    let perms = load_tool_permissions(&storage)?;
+    assert_eq!(perms.get("shell"), Some(&ToolPermission::Off));
+    assert_eq!(perms.get("edit"), Some(&ToolPermission::Allow));
+    assert_eq!(perms.get("mcp"), Some(&ToolPermission::Ask));
+    assert!(!perms.contains_key("read"));
+    assert!(!perms.contains_key("grep"));
+
+    for bad in ["[]", r#""allow""#, "42", "null", "{broken"] {
+        storage.set_kv_meta("agent.tool_permissions".to_owned(), bad.to_owned())?;
+        let err = load_tool_permissions(&storage)
+            .err()
+            .ok_or("expected fail-closed error")?;
+        assert_eq!(
+            err.detail_code.as_deref(),
+            Some("tool_permissions_unreadable")
+        );
+    }
+    Ok(())
+}

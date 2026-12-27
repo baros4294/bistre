@@ -130,46 +130,7 @@ pub fn filter_portable_meta_json(
     if options.include_thinking && options.include_tools {
         return Some(clean);
     }
-    let Ok(mut val) = serde_json::from_str::<serde_json::Value>(&clean) else {
-        return None;
-    };
-    if let Some(obj) = val.as_object_mut() {
-        strip_filtered_meta(obj, options, 0);
-        if obj.is_empty() {
-            return None;
-        }
-    }
-    match serde_json::to_string(&val) {
-        Ok(s) => Some(s),
-        Err(_) => None,
-    }
-}
-
-fn strip_filtered_meta(
-    obj: &mut serde_json::Map<String, serde_json::Value>,
-    options: ThreadExportOptions,
-    depth: u8,
-) {
-    if !options.include_thinking {
-        obj.remove("thinking_text");
-    }
-    if !options.include_tools {
-        obj.remove("tool_calls");
-    }
-    if depth < 4
-        && let Some(serde_json::Value::Array(segments)) = obj.get_mut("continuation_segments")
-    {
-        segments.retain_mut(|seg| {
-            let Some(seg_obj) = seg.as_object_mut() else {
-                return false;
-            };
-            strip_filtered_meta(seg_obj, options, depth.saturating_add(1));
-            !seg_obj.is_empty()
-        });
-        if segments.is_empty() {
-            obj.remove("continuation_segments");
-        }
-    }
+    crate::export_format::scrub_portable_meta_json(Some(&clean), false, options)
 }
 
 /// Formats filtered thread nodes into portable Markdown.

@@ -10,10 +10,8 @@
 use std::borrow::Cow;
 use std::fmt;
 use std::marker::PhantomData;
-use std::sync::LazyLock;
 
 use bistre_protocol::BistreResult;
-use regex_lite::Regex;
 use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -37,23 +35,73 @@ const MAX_PACKAGE_LEN: usize = 214;
 /// Longest package version accepted.
 const MAX_VERSION_LEN: usize = 64;
 
-static RE_NPM_PACKAGE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    crate::compile_static_regex!(
-        r"^(?:@[a-z0-9~][a-z0-9._~-]*/)?[a-z0-9~][a-z0-9._~-]*(?:@[a-zA-Z0-9._+-]+)?$",
-        "mcp_registry"
-    )
-});
+#[inline]
+fn is_npm_head(b: u8) -> bool {
+    b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'~'
+}
 
-static RE_PYPI_PACKAGE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    crate::compile_static_regex!(
-        r"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$",
-        "mcp_registry"
-    )
-});
+#[inline]
+fn is_npm_tail(b: u8) -> bool {
+    is_npm_head(b) || matches!(b, b'.' | b'_' | b'-')
+}
 
-static RE_PACKAGE_VERSION: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    crate::compile_static_regex!(r"^[A-Za-z0-9][A-Za-z0-9._+-]*$", "mcp_registry")
-});
+#[inline]
+fn is_npm_ident(part: &str) -> bool {
+    let bytes = part.as_bytes();
+    bytes.first().is_some_and(|&b| is_npm_head(b))
+        && bytes
+            .get(1..)
+            .is_some_and(|t| t.iter().copied().all(is_npm_tail))
+}
+
+#[inline]
+fn is_version_tail(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'+' | b'-')
+}
+
+/// Exact ASCII grammar for `^(?:@[a-z0-9~][a-z0-9._~-]*/)?[a-z0-9~][a-z0-9._~-]*(?:@[a-zA-Z0-9._+-]+)?$`.
+fn matches_npm_package_grammar(raw: &str) -> bool {
+    let rest = if let Some(after_at) = raw.strip_prefix('@') {
+        let Some((scope, tail)) = after_at.split_once('/') else {
+            return false;
+        };
+        if !is_npm_ident(scope) {
+            return false;
+        }
+        tail
+    } else {
+        raw
+    };
+    let name = if let Some((pkg, ver)) = rest.split_once('@') {
+        if ver.is_empty() || !ver.bytes().all(is_version_tail) {
+            return false;
+        }
+        pkg
+    } else {
+        rest
+    };
+    is_npm_ident(name)
+}
+
+/// Exact ASCII grammar for `^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$`.
+fn matches_pypi_package_grammar(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    let (Some(&first), Some(&last)) = (bytes.first(), bytes.last()) else {
+        return false;
+    };
+    first.is_ascii_alphanumeric()
+        && last.is_ascii_alphanumeric()
+        && bytes
+            .iter()
+            .all(|&b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+/// Exact ASCII grammar for `^[A-Za-z0-9][A-Za-z0-9._+-]*$`.
+fn matches_version_grammar(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    bytes.first().is_some_and(u8::is_ascii_alphanumeric)
+        && bytes.iter().copied().all(is_version_tail)
+}
 
 /// One server from the registry, ready to add.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -346,7 +394,7 @@ pub(crate) fn is_safe_npm_package(raw: &str) -> bool {
         && !raw.starts_with('.')
         && !raw.contains("..")
         && !raw.contains("/.")
-        && RE_NPM_PACKAGE.as_ref().is_some_and(|re| re.is_match(raw))
+        && matches_npm_package_grammar(raw)
 }
 
 /// Validates a PEP 508 `PyPI` package name, rejecting path traversal and slashes.
@@ -354,7 +402,7 @@ pub(crate) fn is_safe_pypi_package(raw: &str) -> bool {
     !raw.is_empty()
         && raw.len() <= MAX_PACKAGE_LEN
         && !raw.contains("..")
-        && RE_PYPI_PACKAGE.as_ref().is_some_and(|re| re.is_match(raw))
+        && matches_pypi_package_grammar(raw)
 }
 
 /// Validates a package version string.
@@ -362,9 +410,7 @@ fn is_safe_version(raw: &str) -> bool {
     !raw.is_empty()
         && raw.len() <= MAX_VERSION_LEN
         && !raw.contains("..")
-        && RE_PACKAGE_VERSION
-            .as_ref()
-            .is_some_and(|re| re.is_match(raw))
+        && matches_version_grammar(raw)
 }
 
 /// An `npm` or `PyPI` package that runs over stdio with nothing to fill in.
@@ -614,5 +660,36 @@ mod tests {
         let capped = parse_registry_page(&page(&serde_json::Value::Array(many))?)?;
         assert_eq!(capped.entries.len(), 40);
         Ok(())
+    }
+
+    #[test]
+    fn package_and_version_byte_validators_match_exact_grammars() {
+        assert!(is_safe_npm_package("~pkg_1.2-beta@1.0.0-RC.1+build"));
+        assert!(is_safe_npm_package("@~scope/pkg@1.2.3"));
+        assert!(!is_safe_npm_package(""));
+        assert!(!is_safe_npm_package("UpperCase"));
+        assert!(!is_safe_npm_package("@scope/"));
+        assert!(!is_safe_npm_package("@scope/pkg@"));
+        assert!(!is_safe_npm_package("@scope/pkg@1@2"));
+        assert!(!is_safe_npm_package(
+            &"a".repeat(super::MAX_PACKAGE_LEN + 1)
+        ));
+
+        assert!(is_safe_pypi_package("a"));
+        assert!(is_safe_pypi_package("Pkg_1.2-rc1"));
+        assert!(!is_safe_pypi_package(""));
+        assert!(!is_safe_pypi_package("-bad"));
+        assert!(!is_safe_pypi_package("bad-"));
+        assert!(!is_safe_pypi_package(
+            &"a".repeat(super::MAX_PACKAGE_LEN + 1)
+        ));
+
+        assert!(super::is_safe_version("1.2.3-rc.1+build_4"));
+        assert!(!super::is_safe_version(""));
+        assert!(!super::is_safe_version("-1.0.0"));
+        assert!(!super::is_safe_version("1..2"));
+        assert!(!super::is_safe_version(
+            &"1".repeat(super::MAX_VERSION_LEN + 1)
+        ));
     }
 }

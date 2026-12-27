@@ -4,11 +4,13 @@
 
 mod tools;
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use bistre_protocol::{BistreResult, DiagnosticKey, ThreadMode, TrustPreset};
 use bistre_storage::{MemoryAccessScope, StorageHandle};
-use serde_json::Value;
+use serde::Deserialize;
+use serde_json::value::RawValue;
 
 #[cfg(feature = "desktop-host")]
 use crate::skills;
@@ -24,6 +26,40 @@ pub(crate) use tools::{
 };
 
 const MAX_SAVED_MEMORY_BYTES: usize = 8 * 1024;
+
+#[derive(Deserialize)]
+#[serde(transparent)]
+struct BorrowedStr<'a>(#[serde(borrow)] Cow<'a, str>);
+
+struct WorkspaceFoldersSeq(Vec<String>);
+
+impl<'de> Deserialize<'de> for WorkspaceFoldersSeq {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct FoldersVisitor;
+        impl<'de> serde::de::Visitor<'de> for FoldersVisitor {
+            type Value = WorkspaceFoldersSeq;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a JSON array of workspace folder paths")
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut items = Vec::new();
+                while let Some(raw_item) = seq.next_element::<&RawValue>()? {
+                    let s = raw_item.get().trim();
+                    if s.starts_with('"')
+                        && let Ok(val) = serde_json::from_str::<BorrowedStr<'_>>(s)
+                    {
+                        items.push(val.0.into_owned());
+                    }
+                }
+                Ok(WorkspaceFoldersSeq(items))
+            }
+        }
+        deserializer.deserialize_seq(FoldersVisitor)
+    }
+}
 
 /// Loads all configured workspace roots (`agent.workspace_folders`, ensuring `agent.workspace_root`
 /// is first when set). Deduplicates by path string.
@@ -53,10 +89,14 @@ pub(crate) fn load_workspace_roots(storage: &StorageHandle) -> Vec<PathBuf> {
     )
     .flatten()
     {
-        match serde_json::from_str::<Value>(&raw_list) {
-            Ok(Value::Array(items)) => {
-                for item in items.iter().filter_map(Value::as_str) {
-                    push_unique(item);
+        match serde_json::from_str::<&RawValue>(&raw_list) {
+            Ok(raw) if raw.get().trim().starts_with('[') => {
+                if let Ok(WorkspaceFoldersSeq(items)) =
+                    serde_json::from_str::<WorkspaceFoldersSeq>(raw.get().trim())
+                {
+                    for item in items {
+                        push_unique(&item);
+                    }
                 }
             }
             Ok(_) => tracing::warn!(
@@ -319,6 +359,14 @@ mod tests {
             vec![PathBuf::from("/ws/primary"), PathBuf::from("/ws/secondary")]
         );
         storage.set_kv_meta("agent.workspace_folders".to_owned(), "not-json".to_owned())?;
+        assert_eq!(
+            load_workspace_roots(&storage),
+            vec![PathBuf::from("/ws/primary")]
+        );
+        storage.set_kv_meta(
+            "agent.workspace_folders".to_owned(),
+            r#"{"not":"array"}"#.to_owned(),
+        )?;
         assert_eq!(
             load_workspace_roots(&storage),
             vec![PathBuf::from("/ws/primary")]

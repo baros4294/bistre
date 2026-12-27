@@ -809,6 +809,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
           : _mobileSidebarCtrl.openNotifier,
       builder: (_, open, _) => BistreIconButton(
         icon: BistreUiIcon.sidebar,
+        dimension: 34,
         color: open ? theme.inkPrimary : theme.inkSecondary,
         expanded: open,
         semanticsLabel: l10n.t(L10nKey.sidebarToggle),
@@ -825,7 +826,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     final tightPhone =
         !isWide &&
         (ViewportLayoutScope.isTightPhoneOf(context) || scale >= 1.5);
-    final headerSpacing = tightPhone ? (scale >= 1.5 ? 2.0 : 4.0) : 8.0;
+    final headerSpacing = tightPhone ? (scale >= 1.5 ? 2.0 : 4.0) : 6.0;
     final leadingRow = SidebarDockSlideFollower(
       leadingFactor: 1.0,
       child: bistreRow(

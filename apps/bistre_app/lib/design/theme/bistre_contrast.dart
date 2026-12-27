@@ -290,7 +290,7 @@ abstract final class BistreContrast {
       borderControl,
       baseSurfaces,
       isDark: isDark,
-      minRatio: highContrast ? 4.5 : 3.0,
+      minRatio: highContrast ? 7.0 : 3.0,
     );
     return (
       inkPrimary: pri,

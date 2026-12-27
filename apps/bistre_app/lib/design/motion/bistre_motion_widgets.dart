@@ -458,37 +458,40 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
     final slideBegin = widget.slideBeginOffset;
     final resolvedScaleAlign = widget.scaleAlignment.resolve(dir);
     final defaultDySign = resolvedScaleAlign.y < 0 ? -0.018 : 0.018;
-    final motionChild = FadeTransition(
+    final Widget motionChild = FadeTransition(
       opacity: progress,
       alwaysIncludeSemantics: true,
-      child: slideBegin != null
-          ? SlideTransition(
-              position: Tween<Offset>(
-                begin: slideBegin,
-                end: Offset.zero,
-              ).animate(progress),
-              textDirection: dir,
-              child: widget.child,
-            )
-          : AnimatedBuilder(
-              animation: progress,
-              child: widget.child,
-              builder: (_, child) {
-                final t = progress.value;
-                final s = 0.96 + 0.04 * t;
-                final dy = defaultDySign * (1.0 - t);
-                return FractionalTranslation(
-                  translation: Offset(0, dy),
-                  child: Transform(
-                    alignment: resolvedScaleAlign,
-                    transform: s == 1.0
-                        ? Matrix4.identity()
-                        : (Matrix4.identity()..scaleByDouble(s, s, 1, 1)),
-                    child: child,
-                  ),
-                );
-              },
+      child: AnimatedBuilder(
+        animation: progress,
+        child: widget.child,
+        builder: (_, child) {
+          final t = progress.value;
+          if (slideBegin != null) {
+            final offset = Offset(
+              slideBegin.dx * (1.0 - t),
+              slideBegin.dy * (1.0 - t),
+            );
+            return FractionalTranslation(
+              translation: dir == TextDirection.rtl
+                  ? Offset(-offset.dx, offset.dy)
+                  : offset,
+              child: child,
+            );
+          }
+          final s = 0.96 + 0.04 * t;
+          final dy = defaultDySign * (1.0 - t);
+          return FractionalTranslation(
+            translation: Offset(0, dy),
+            child: Transform(
+              alignment: resolvedScaleAlign,
+              transform: s == 1.0
+                  ? Matrix4.identity()
+                  : (Matrix4.identity()..scaleByDouble(s, s, 1, 1)),
+              child: child,
             ),
+          );
+        },
+      ),
     );
     return IgnorePointer(
       ignoring: !widget.visible,
