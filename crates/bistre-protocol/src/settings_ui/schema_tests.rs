@@ -29,6 +29,36 @@ fn projection_covers_every_setting_id_uniquely() {
 }
 
 #[test]
+fn setting_id_as_str_and_from_str_key_match_serde_json() -> Result<(), Box<dyn std::error::Error>> {
+    let mut seen_keys = HashSet::new();
+    for &id in SettingId::ALL
+        .iter()
+        .chain(SettingId::NON_PROJECTED.iter())
+        .chain(std::iter::once(&SettingId::Unknown))
+    {
+        let serde_key = serde_json::to_string(&id)?;
+        let expected = serde_key.trim_matches('"');
+        assert_eq!(id.as_str(), expected, "as_str mismatch for {id:?}");
+        assert_eq!(
+            SettingId::from_str_key(expected),
+            id,
+            "from_str_key mismatch for {expected}"
+        );
+        let serde_roundtrip: SettingId = serde_json::from_str(&serde_key)?;
+        assert_eq!(serde_roundtrip, id);
+        assert!(
+            seen_keys.insert(id.as_str()),
+            "duplicate key {}",
+            id.as_str()
+        );
+    }
+    for unknown in ["", "layout_mode", "future_setting_key"] {
+        assert_eq!(SettingId::from_str_key(unknown), SettingId::Unknown);
+    }
+    Ok(())
+}
+
+#[test]
 fn default_font_size_is_14_in_projection() -> Result<(), Box<dyn std::error::Error>> {
     let defaults = AppSettings::default();
     assert_eq!(defaults.font_size_px, 14);
