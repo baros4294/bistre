@@ -302,7 +302,7 @@ fn boot_snapshot_projection_stays_within_ceilings() -> TestResult {
     assert!(boot_peak < 16 * 1024 * 1024, "boot_peak={boot_peak}");
     assert!(boot_allocs < 60_000, "boot_allocs={boot_allocs}");
 
-    let wire_bytes = serde_json::to_vec(&snap)?.len();
+    let wire_bytes = bistre_protocol::encode_boot_snapshot_ui(&snap)?.len();
     assert!(wire_bytes < 2 * 1024 * 1024, "wire_bytes={wire_bytes}");
 
     let (proj, proj_peak, proj_allocs) =

@@ -1,15 +1,16 @@
 //! Host unit tests for `jni_raw` using a synthetic `JNINativeInterface_` / `JNIInvokeInterface_` vtable.
 
-use std::ffi::c_void;
+use std::ffi::{c_char, c_void};
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use jni_sys::{
     JNI_EDETACHED, JNI_OK, JNIEnv, JNIInvokeInterface_, JNINativeInterface_, JavaVM, jarray,
-    jboolean, jbyte, jbyteArray, jchar, jint, jobject, jsize, jstring,
+    jboolean, jbyte, jbyteArray, jchar, jclass, jint, jmethodID, jobject, jobjectArray, jsize,
+    jstring, jthrowable, jvalue,
 };
 
-use super::{JniEnv, JniError, RawJavaVm};
+use super::{JniEnv, JniError, RawJavaVm, jval_int, jval_obj};
 
 struct FakeJniState {
     attached: AtomicBool,
@@ -179,16 +180,130 @@ unsafe extern "system" fn fake_get_byte_array_region(
     }
 }
 
+unsafe extern "system" fn fake_exception_occurred(_env: *mut JNIEnv) -> jthrowable {
+    if STATE.pending_exc.load(Ordering::SeqCst) {
+        ptr::dangling_mut()
+    } else {
+        ptr::null_mut()
+    }
+}
+
+unsafe extern "system" fn fake_find_class(_env: *mut JNIEnv, _name: *const c_char) -> jclass {
+    ptr::dangling_mut()
+}
+
+unsafe extern "system" fn fake_get_object_class(_env: *mut JNIEnv, _obj: jobject) -> jclass {
+    ptr::dangling_mut()
+}
+
+unsafe extern "system" fn fake_is_instance_of(
+    _env: *mut JNIEnv,
+    _obj: jobject,
+    _cls: jclass,
+) -> jboolean {
+    true
+}
+
+unsafe extern "system" fn fake_get_method_id(
+    _env: *mut JNIEnv,
+    _cls: jclass,
+    _name: *const c_char,
+    _sig: *const c_char,
+) -> jmethodID {
+    ptr::dangling_mut()
+}
+
+unsafe extern "system" fn fake_call_static_object_method_a(
+    _env: *mut JNIEnv,
+    _cls: jclass,
+    _mid: jmethodID,
+    _args: *const jvalue,
+) -> jobject {
+    ptr::dangling_mut()
+}
+
+unsafe extern "system" fn fake_call_object_method_a(
+    _env: *mut JNIEnv,
+    _obj: jobject,
+    _mid: jmethodID,
+    _args: *const jvalue,
+) -> jobject {
+    ptr::dangling_mut()
+}
+
+unsafe extern "system" fn fake_call_int_method_a(
+    _env: *mut JNIEnv,
+    _obj: jobject,
+    _mid: jmethodID,
+    args: *const jvalue,
+) -> jint {
+    // SAFETY: `args` points to at least one `jvalue` constructed by `jval_int` in the test.
+    unsafe { (*args).i }
+}
+
+unsafe extern "system" fn fake_call_void_method_a(
+    _env: *mut JNIEnv,
+    _obj: jobject,
+    _mid: jmethodID,
+    _args: *const jvalue,
+) {
+}
+
+unsafe extern "system" fn fake_new_object_array(
+    _env: *mut JNIEnv,
+    len: jsize,
+    _cls: jclass,
+    init: jobject,
+) -> jobjectArray {
+    let n = usize::try_from(len).unwrap_or(0);
+    Box::into_raw(Box::new(vec![init; n])).cast()
+}
+
+unsafe extern "system" fn fake_set_object_array_element(
+    _env: *mut JNIEnv,
+    arr: jobjectArray,
+    idx: jsize,
+    val: jobject,
+) {
+    let i = usize::try_from(idx).unwrap_or(0);
+    // SAFETY: `arr` was created by `fake_new_object_array`.
+    let dst = unsafe { &mut *(arr.cast::<Vec<jobject>>()) };
+    if let Some(slot) = dst.get_mut(i) {
+        *slot = val;
+    }
+}
+
+unsafe extern "system" fn fake_get_object_array_element(
+    _env: *mut JNIEnv,
+    arr: jobjectArray,
+    idx: jsize,
+) -> jobject {
+    let i = usize::try_from(idx).unwrap_or(0);
+    // SAFETY: `arr` was created by `fake_new_object_array`.
+    let src = unsafe { &*(arr.cast::<Vec<jobject>>()) };
+    src.get(i).copied().unwrap_or(ptr::null_mut())
+}
+
 fn with_fake_vm(f: impl FnOnce(RawJavaVm)) {
     let _guard = bistre_protocol::lock_or_recover(&TEST_LOCK, "jni_raw_tests::TEST_LOCK");
     reset_state();
     // SAFETY: Zero-initialized JNI tables have only the tested slots populated before use.
     let mut env_table: JNINativeInterface_ = unsafe { std::mem::zeroed() };
     env_table.v1_2.ExceptionCheck = fake_exception_check;
+    env_table.v1_1.ExceptionOccurred = fake_exception_occurred;
     env_table.v1_1.ExceptionClear = fake_exception_clear;
     env_table.v1_1.DeleteLocalRef = fake_delete_local;
     env_table.v1_1.DeleteGlobalRef = fake_delete_global;
     env_table.v1_1.NewGlobalRef = fake_new_global;
+    env_table.v1_1.FindClass = fake_find_class;
+    env_table.v1_1.GetObjectClass = fake_get_object_class;
+    env_table.v1_1.IsInstanceOf = fake_is_instance_of;
+    env_table.v1_1.GetMethodID = fake_get_method_id;
+    env_table.v1_1.GetStaticMethodID = fake_get_method_id;
+    env_table.v1_1.CallStaticObjectMethodA = fake_call_static_object_method_a;
+    env_table.v1_1.CallObjectMethodA = fake_call_object_method_a;
+    env_table.v1_1.CallIntMethodA = fake_call_int_method_a;
+    env_table.v1_1.CallVoidMethodA = fake_call_void_method_a;
     env_table.v1_1.NewString = fake_new_string;
     env_table.v1_1.GetStringLength = fake_get_string_len;
     env_table.v1_1.GetStringChars = fake_get_string_chars;
@@ -197,6 +312,9 @@ fn with_fake_vm(f: impl FnOnce(RawJavaVm)) {
     env_table.v1_1.SetByteArrayRegion = fake_set_byte_array_region;
     env_table.v1_1.GetArrayLength = fake_get_array_length;
     env_table.v1_1.GetByteArrayRegion = fake_get_byte_array_region;
+    env_table.v1_1.NewObjectArray = fake_new_object_array;
+    env_table.v1_1.SetObjectArrayElement = fake_set_object_array_element;
+    env_table.v1_1.GetObjectArrayElement = fake_get_object_array_element;
 
     let mut env_obj: JNIEnv = &raw const env_table;
     // SAFETY: Serialized by `TEST_LOCK`; valid for the duration of `f`.
@@ -259,5 +377,47 @@ fn attach_detach_and_raii_refs_roundtrip() {
             Ok(err)
         });
         assert_eq!(exc_res, Ok(Some(JniError::JavaException)));
+    });
+}
+
+#[test]
+fn method_dispatch_and_object_array_roundtrip() {
+    with_fake_vm(|vm| {
+        let res = vm.attach_current_thread(|env| {
+            let cls = env.find_class(c"java/lang/Object")?;
+            let gref = env.new_global_ref(vm, cls.as_raw())?;
+            assert_eq!(gref.as_raw(), cls.as_raw());
+            assert!(env.is_instance_of(gref.as_raw(), c"java/lang/Object")?);
+
+            let obj = env.call_static_object_method(
+                gref.as_raw(),
+                c"open",
+                c"(I)Ljava/lang/Object;",
+                &[jval_int(42)],
+            )?;
+            let sub = env.call_object_method(
+                obj.as_raw(),
+                c"child",
+                c"(Ljava/lang/Object;)Ljava/lang/Object;",
+                &[jval_obj(gref.as_raw())],
+            )?;
+            let code = env.call_int_method(sub.as_raw(), c"code", c"(I)I", &[jval_int(200)])?;
+            env.call_void_method(sub.as_raw(), c"close", c"()V", &[])?;
+
+            let arr = env.new_object_array(1, cls.as_raw(), ptr::null_mut())?;
+            env.set_object_array_element(arr.as_raw(), 0, sub.as_raw())?;
+            let elem = env.get_object_array_element(arr.as_raw(), 0)?;
+            assert_eq!(elem.as_raw(), sub.as_raw());
+            // SAFETY: `arr` was allocated by `fake_new_object_array`.
+            drop(unsafe { Box::from_raw(arr.as_raw().cast::<Vec<jobject>>()) });
+
+            assert!(env.exception_occurred().is_none());
+            STATE.pending_exc.store(true, Ordering::SeqCst);
+            assert!(env.exception_occurred().is_some());
+            env.exception_clear();
+
+            Ok(code)
+        });
+        assert_eq!(res, Ok(200));
     });
 }

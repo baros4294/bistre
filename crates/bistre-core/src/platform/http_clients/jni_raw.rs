@@ -8,13 +8,6 @@
     unsafe_code,
     reason = "Direct JNI C-ABI calls against Android ART through jni-sys function tables."
 )]
-#![cfg_attr(
-    not(target_os = "android"),
-    expect(
-        dead_code,
-        reason = "Host builds compile jni_raw only under #[cfg(test)] to exercise the wrapper."
-    )
-)]
 
 use std::ffi::{CStr, c_void};
 use std::fmt;
