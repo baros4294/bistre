@@ -29,9 +29,10 @@ pub(crate) use self::lifecycle::CompletedWakeup;
 pub(crate) use self::lifecycle::WakeupKind;
 use self::lifecycle::{CancelReason, TaskLifecycleMachine};
 use crate::{
-    agent::bg_task_io::{MAX_TAIL_BYTES, drain_join_set, read_confined_task_log, tail_utf8},
+    agent::bg_task_io::{MAX_TAIL_BYTES, read_confined_task_log, tail_utf8},
     events::note_write,
     providers::AtomicStopSignal,
+    task_spawn::drain_join_set,
     tools::ToolExecutionOutput,
     turn_context::utc_now_unix_ms,
 };

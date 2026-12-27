@@ -30,9 +30,9 @@ pub(crate) fn upsert_memory_entry_on(
     conflict: MemorySourceThreadConflict,
 ) -> BistreResult<()> {
     let overwrite = i64::from(conflict == MemorySourceThreadConflict::OverwriteSourceThread);
-    exec_cached(
+    let rowid: i64 = crate::query_one(
         conn,
-        "INSERT INTO memory_entries (id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT(id) DO UPDATE SET scope = excluded.scope, scope_id = excluded.scope_id, key = excluded.key, content = excluded.content, source_thread_id = CASE WHEN ?9 != 0 THEN excluded.source_thread_id ELSE memory_entries.source_thread_id END, pinned = excluded.pinned, updated_at_ms = excluded.updated_at_ms",
+        "INSERT INTO memory_entries (id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT(id) DO UPDATE SET scope = excluded.scope, scope_id = excluded.scope_id, key = excluded.key, content = excluded.content, source_thread_id = CASE WHEN ?9 != 0 THEN excluded.source_thread_id ELSE memory_entries.source_thread_id END, pinned = excluded.pinned, updated_at_ms = excluded.updated_at_ms RETURNING rowid",
         params![
             entry.id,
             entry.scope,
@@ -44,8 +44,9 @@ pub(crate) fn upsert_memory_entry_on(
             entry.updated_at_ms,
             overwrite
         ],
-    )
-    .map(|_| ())
+        |r| r.get(0),
+    )?;
+    crate::search::sync_memory_cjk_upsert(conn, rowid, &entry.key, &entry.content)
 }
 
 pub(crate) fn upsert_cron_job_on(conn: &Connection, job: &CronJobRecord) -> BistreResult<()> {
@@ -204,10 +205,10 @@ impl StorageHandle {
                 a.workspace_id.map(str::to_owned),
             )
         });
-        self.write_node_change(move |conn| {
+        self.write_node_change_tx(move |tx| {
             if let (Some((tid, pid, wid)), Some(existing_id)) = (&owner, &caller_id) {
                 let existing: Option<(String, String)> = crate::query_opt(
-                    conn,
+                    tx,
                     "SELECT scope, scope_id FROM memory_entries WHERE id = ?1",
                     [existing_id],
                     |r| Ok((r.get(0)?, r.get(1)?)),
@@ -219,7 +220,7 @@ impl StorageHandle {
                 }
             }
             upsert_memory_entry_on(
-                conn,
+                tx,
                 &to_write,
                 MemorySourceThreadConflict::OverwriteSourceThread,
             )
@@ -255,8 +256,17 @@ impl StorageHandle {
 
     /// Deletes a memory entry by ID.
     pub fn delete_memory_entry(&self, entry_id: String) -> BistreResult<()> {
-        self.write_node_change(move |c| {
-            exec_cached(c, "DELETE FROM memory_entries WHERE id = ?1", [&entry_id]).map(|_| ())
+        self.write_node_change_tx(move |tx| {
+            let rowid: Option<i64> = crate::query_opt(
+                tx,
+                "DELETE FROM memory_entries WHERE id = ?1 RETURNING rowid",
+                [&entry_id],
+                |r| r.get(0),
+            )?;
+            if let Some(rowid) = rowid {
+                crate::search::delete_memory_cjk_row(tx, rowid)?;
+            }
+            Ok(())
         })
     }
 
@@ -270,14 +280,17 @@ impl StorageHandle {
         let mut q = SqlQuery::new("DELETE FROM memory_entries WHERE id = ?1");
         q.bind.push(Value::Text(entry_id));
         append_memory_access(&mut q, "", None, access);
-        self.write_node_change(move |conn| {
-            if exec_cached(conn, &q.sql, params_from_iter(q.bind.iter()))? == 0 {
+        q.sql.push_str(" RETURNING rowid");
+        self.write_node_change_tx(move |tx| {
+            let rowid: Option<i64> =
+                crate::query_opt(tx, &q.sql, params_from_iter(q.bind.iter()), |r| r.get(0))?;
+            let Some(rowid) = rowid else {
                 return Err(BistreError::with_detail(
                     DiagnosticKey::StorageNotFound,
                     "memory_entry_not_found",
                 ));
-            }
-            Ok(())
+            };
+            crate::search::delete_memory_cjk_row(tx, rowid)
         })
     }
 

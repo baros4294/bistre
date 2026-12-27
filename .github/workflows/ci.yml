@@ -1942,7 +1942,7 @@ jobs:
             target/release/bistre-daemon.exe
             target/release/libbistre_ffi.so
             target/release/bistre_ffi.dll
-          key: bistre-desktop-rust-bin-v2-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', '.cargo/config.toml') }}
+          key: bistre-desktop-rust-bin-v4-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', '.cargo/config.toml') }}
       - name: Restore cached bistre-tool binary (Linux)
         id: bistre-tool-bin-cache
         if: runner.os == 'Linux'
@@ -1962,7 +1962,7 @@ jobs:
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           components: rust-src
-          cache-shared-key: rust-desktop-release-v1-${{ matrix.os }} # shared read-only with release.yml on Windows (identical release-daemon/release-ffi flags)
+          cache-shared-key: rust-desktop-release-v3-${{ matrix.os }} # shared read-only with release.yml on Windows (identical release-daemon/release-ffi flags)
           cache-workspace-crates: "false"
           cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
       - name: Build release daemon/FFI and Flutter release bundle in parallel, and smoke-test daemon
@@ -2008,9 +2008,9 @@ jobs:
               if [ "$RUNNER_OS_NAME" = "Linux" ]; then
                 RUSTC_BOOTSTRAP=1 \
                 CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
-                CFLAGS="-Oz -fno-unwind-tables -fno-asynchronous-unwind-tables ${CFLAGS:-}" \
-                RUSTFLAGS="${RUSTFLAGS} -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs -C link-arg=-Wl,-O2" \
-                  cargo build --locked --profile release-daemon --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -p bistre-daemon
+                CFLAGS="-Oz -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables ${CFLAGS:-}" \
+                RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs -C link-arg=-Wl,-O2" \
+                  cargo build --locked --profile release-daemon --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-daemon
                 mkdir -p target/release-daemon
                 cp -f target/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon target/release-daemon/bistre-daemon
                 objcopy -R .eh_frame -R .gcc_except_table target/release-daemon/bistre-daemon
@@ -2018,8 +2018,8 @@ jobs:
                 RUSTC_BOOTSTRAP=1 \
                 CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
                 CFLAGS="/O1 /Gy /Gw ${CFLAGS:-}" \
-                RUSTFLAGS="${RUSTFLAGS} -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
-                  cargo build --locked --profile release-daemon --target x86_64-pc-windows-msvc -Z panic-immediate-abort -Z build-std=std,panic_abort -p bistre-daemon
+                RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
+                  cargo build --locked --profile release-daemon --target x86_64-pc-windows-msvc -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-daemon
                 mkdir -p target/release-daemon
                 cp -f target/x86_64-pc-windows-msvc/release-daemon/bistre-daemon.exe target/release-daemon/bistre-daemon.exe
               fi
@@ -2028,9 +2028,9 @@ jobs:
                 cp -f target/release-daemon/bistre-daemon target/release/bistre-daemon
                 RUSTC_BOOTSTRAP=1 \
                 CARGO_PROFILE_RELEASE_FFI_PANIC=immediate-abort \
-                CFLAGS="-Oz -fno-unwind-tables -fno-asynchronous-unwind-tables ${CFLAGS:-}" \
-                RUSTFLAGS="${RUSTFLAGS} -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs -C link-arg=-Wl,-O2" \
-                  cargo build --locked --profile release-ffi --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -p bistre-ffi
+                CFLAGS="-Oz -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables ${CFLAGS:-}" \
+                RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs -C link-arg=-Wl,-O2" \
+                  cargo build --locked --profile release-ffi --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-ffi
                 mkdir -p target/release-ffi
                 cp -f target/x86_64-unknown-linux-gnu/release-ffi/libbistre_ffi.so target/release-ffi/libbistre_ffi.so
                 objcopy -R .eh_frame -R .gcc_except_table target/release-ffi/libbistre_ffi.so
@@ -2040,8 +2040,8 @@ jobs:
                 RUSTC_BOOTSTRAP=1 \
                 CARGO_PROFILE_RELEASE_FFI_PANIC=immediate-abort \
                 CFLAGS="/O1 /Gy /Gw ${CFLAGS:-}" \
-                RUSTFLAGS="${RUSTFLAGS} -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
-                  cargo build --locked --profile release-ffi --target x86_64-pc-windows-msvc -Z panic-immediate-abort -Z build-std=std,panic_abort -p bistre-ffi
+                RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
+                  cargo build --locked --profile release-ffi --target x86_64-pc-windows-msvc -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-ffi
                 mkdir -p target/release-ffi
                 cp -f target/x86_64-pc-windows-msvc/release-ffi/bistre_ffi.dll target/release-ffi/bistre_ffi.dll
                 cp -f target/release-ffi/bistre_ffi.dll target/release/bistre_ffi.dll
@@ -2164,7 +2164,7 @@ jobs:
             }
           ' tools/bistre-tool/src/size_check.rs)"
           if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-            max_ffi_bytes=2050000
+            max_ffi_bytes=899000
           else
             max_ffi_bytes=3145728
           fi
@@ -2236,7 +2236,7 @@ jobs:
             target/release/bistre-daemon.exe
             target/release/libbistre_ffi.so
             target/release/bistre_ffi.dll
-          key: bistre-desktop-rust-bin-v2-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', '.cargo/config.toml') }}
+          key: bistre-desktop-rust-bin-v4-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', '.cargo/config.toml') }}
       - name: Save cached Windows bistre-tool binary on main
         if: runner.os == 'Windows' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.bistre-tool-win-bin-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

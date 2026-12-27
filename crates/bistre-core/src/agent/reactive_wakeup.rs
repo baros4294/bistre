@@ -1,14 +1,20 @@
 //! `task_control` tool dispatch and reactive end-of-turn wakeup / goal-check coordination.
 
+#[cfg(feature = "desktop-host")]
 use std::sync::Arc;
 
+#[cfg(feature = "desktop-host")]
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, EngineEvent, GoalStatus, MoneyMicros, ToolRiskTier,
 };
+#[cfg(not(feature = "desktop-host"))]
+use bistre_protocol::{EngineEvent, MoneyMicros};
 use bistre_storage::StorageHandle;
+#[cfg(feature = "desktop-host")]
 use serde_json::Value;
 use tokio::sync::broadcast;
 
+#[cfg(feature = "desktop-host")]
 use crate::{
     bg_tasks::{BackgroundTaskManager, MAX_REACTIVE_WAKEUPS},
     engine::run_machine::{RunEvent, interpreter::LiveRunStepper},
@@ -16,8 +22,15 @@ use crate::{
     tools::ToolExecutionOutput,
     turn_context::{RunTurn, Steering, StreamServices, take_steering},
 };
+#[cfg(not(feature = "desktop-host"))]
+use crate::{
+    engine::run_machine::interpreter::LiveRunStepper,
+    providers::AtomicStopSignal,
+    turn_context::{Steering, StreamServices, take_steering},
+};
 
 /// Dispatches the `task_control` tool (`list`, `status`, `send_input`, `kill`).
+#[cfg(feature = "desktop-host")]
 pub async fn dispatch_task_control(
     bg_tasks: &BackgroundTaskManager,
     thread_id: &str,
@@ -86,6 +99,7 @@ pub async fn dispatch_task_control(
     ))
 }
 
+#[cfg(feature = "desktop-host")]
 fn has_pending_steering(storage: &StorageHandle, thread_id: &str) -> bool {
     storage
         .list_pending_steering(thread_id)
@@ -97,6 +111,7 @@ fn has_pending_steering(storage: &StorageHandle, thread_id: &str) -> bool {
 /// wakeups, then zero-polling `WaitingForTasks` suspension if non-daemon background tasks or
 /// async subagents remain active, and finally `goal_check` rehook only when zero tasks are
 /// active and the reply ended normally.
+#[cfg(feature = "desktop-host")]
 #[expect(
     clippy::too_many_arguments,
     reason = "Coordinates steering, reactive background task suspension, and goal-check handoff."
@@ -212,6 +227,39 @@ pub(crate) async fn resolve_turn_continuation(
     (st, false, waited_for_tasks)
 }
 
-#[cfg(test)]
+#[cfg(not(feature = "desktop-host"))]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Matches desktop-host continuation signature without background-task polling."
+)]
+pub(crate) async fn resolve_turn_continuation(
+    storage: &StorageHandle,
+    _services: &StreamServices,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    _cancel_flag: &std::sync::Arc<AtomicStopSignal>,
+    thread_id: &str,
+    run_id: &str,
+    parent_id: String,
+    step_index: &mut u32,
+    total_cost: MoneyMicros,
+    _reactive_wakeups: &mut u32,
+    goal_complete_offered: bool,
+    abnormal_stop: bool,
+    persistent_mode: bool,
+    _run_stepper: Option<&LiveRunStepper<'_>>,
+) -> (Steering, bool, bool) {
+    let policy = crate::goal::GoalCheckPolicy {
+        goal_complete_offered,
+        abnormal_stop,
+        has_active_tasks: false,
+        persistent_mode,
+    };
+    let st = take_steering(
+        storage, events_tx, thread_id, run_id, parent_id, step_index, total_cost, policy,
+    );
+    std::future::ready((st, false, false)).await
+}
+
+#[cfg(all(test, feature = "desktop-host"))]
 #[path = "reactive_wakeup_tests.rs"]
 mod tests;

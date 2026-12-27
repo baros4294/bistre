@@ -1,6 +1,7 @@
 //! Live tool-approval state shared by every run and the
 //! workspace-hook gate around tool calls.
 
+#[cfg(feature = "desktop-host")]
 #[path = "agent_approvals_hooks.rs"]
 mod hooks_gate;
 
@@ -16,6 +17,7 @@ use tokio::sync::oneshot;
 
 use crate::providers::AtomicStopSignal;
 
+#[cfg(feature = "desktop-host")]
 pub(crate) use self::hooks_gate::{
     has_any_workspace_hooks, pre_tool_hook_verdict, resolve_hook_roots_for_call,
     run_post_tool_hooks,
@@ -111,7 +113,12 @@ enum GrantKind {
 
 /// Extracts a safe thread-grant scope for `web_fetch` (normalized origin + first path segment)
 /// or allowlisted direct-argv `shell` invocations verified outside the workspace (`3D-P0-2`).
-fn grant_scope(tool: &str, args: &Value, workspace_root: Option<&Path>) -> Option<String> {
+fn grant_scope(
+    tool: &str,
+    args: &Value,
+    #[cfg(feature = "desktop-host")] workspace_root: Option<&Path>,
+    #[cfg(not(feature = "desktop-host"))] _workspace_root: Option<&Path>,
+) -> Option<String> {
     match tool {
         "web_fetch" => {
             let raw = args.get("url").and_then(Value::as_str)?;
@@ -126,6 +133,7 @@ fn grant_scope(tool: &str, args: &Value, workspace_root: Option<&Path>) -> Optio
                 .unwrap_or("");
             Some(format!("{}://{host}:{port}/{first_seg}", parsed.scheme()))
         }
+        #[cfg(feature = "desktop-host")]
         "shell" => {
             let cmd = args.get("command").and_then(Value::as_str)?;
             crate::agent::shell_exec::resolve_direct_shell_invocation(cmd, workspace_root)

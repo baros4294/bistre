@@ -40,7 +40,7 @@ impl InProcessEngine {
         let (runs_clean, bg_clean, stdio_clean) = {
             let grace = stdio_grace.unwrap_or(crate::mcp_stdio::STDIO_SHUTDOWN_GRACE);
             tokio::join!(
-                agent::bg_task_io::drain_join_set(&mut runs, run_drain_timeout, "runs"),
+                crate::task_spawn::drain_join_set(&mut runs, run_drain_timeout, "runs"),
                 async {
                     match self.bg_tasks_if_init() {
                         Some(bg) => bg.terminate_all_tasks(run_drain_timeout).await,
@@ -52,18 +52,11 @@ impl InProcessEngine {
         };
         #[cfg(not(feature = "desktop-host"))]
         let (runs_clean, bg_clean, stdio_clean) = {
-            let (runs_clean, bg_clean) = tokio::join!(
-                agent::bg_task_io::drain_join_set(&mut runs, run_drain_timeout, "runs"),
-                async {
-                    match self.bg_tasks_if_init() {
-                        Some(bg) => bg.terminate_all_tasks(run_drain_timeout).await,
-                        None => true,
-                    }
-                },
-            );
+            let runs_clean =
+                crate::task_spawn::drain_join_set(&mut runs, run_drain_timeout, "runs").await;
             (
                 runs_clean,
-                bg_clean,
+                true,
                 stdio_grace.is_none() || stdio_grace.is_some(),
             )
         };
@@ -72,12 +65,15 @@ impl InProcessEngine {
             true
         } else {
             let remaining = run_drain_timeout.saturating_sub(shutdown_started.elapsed());
-            agent::bg_task_io::drain_join_set(&mut tail_runs, remaining, "tail_runs").await
+            crate::task_spawn::drain_join_set(&mut tail_runs, remaining, "tail_runs").await
         };
+        #[cfg(feature = "desktop-host")]
         let tail_bg_clean = match self.bg_tasks_if_init() {
             Some(bg) => bg.terminate_all_tasks(run_drain_timeout).await,
             None => true,
         };
+        #[cfg(not(feature = "desktop-host"))]
+        let tail_bg_clean = true;
         crate::mcp_listen::stop_all();
         if let Some(pricing) = self.pricing.get() {
             pricing.stop_sync().await;
@@ -263,6 +259,7 @@ impl InProcessEngine {
     /// transitions any parked `SleepPaused`, `BackoffWait`, or `IndeterminateHalt` run to
     /// `Cancelled`, clearing `retry_after_ms` and failing unfinished tool intents.
     pub(crate) async fn cancel_active_run_inner(&self, thread_id: &str) -> BistreResult<bool> {
+        #[cfg(feature = "desktop-host")]
         if let Some(bg) = self.bg_tasks_if_init() {
             bg.kill_thread_tasks(thread_id);
         }
@@ -279,6 +276,7 @@ impl InProcessEngine {
     /// run or thread mutation (send, edit, regenerate, continue, delete, clear) never overlaps
     /// an earlier run.
     pub(crate) async fn stop_previous_run(&self, thread_id: &str) -> BistreResult<()> {
+        #[cfg(feature = "desktop-host")]
         if let Some(bg) = self.bg_tasks_if_init() {
             bg.kill_thread_tasks(thread_id);
         }

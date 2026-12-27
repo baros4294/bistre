@@ -13,6 +13,7 @@ pub(crate) const SCHEMA_V1_SQL: &str = r#"
 CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts USING fts5(content, content='nodes', content_rowid='rowid', tokenize='unicode61 tokenchars ''_''');
 CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts_cjk USING fts5(content, content='', contentless_delete=1, tokenize='ascii', detail=none);
 CREATE VIRTUAL TABLE IF NOT EXISTS memory_entries_fts USING fts5(key, content, content='memory_entries', content_rowid='rowid', tokenize='unicode61');
+CREATE VIRTUAL TABLE IF NOT EXISTS memory_entries_fts_cjk USING fts5(content, content='', contentless_delete=1, tokenize='ascii', detail=none);
 
 CREATE TABLE IF NOT EXISTS threads (
     id TEXT PRIMARY KEY,

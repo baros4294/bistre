@@ -114,6 +114,58 @@ void main() {
       greaterThanOrEqualTo(1.25),
       reason: 'night bgElevated must lift unmistakably above bgCanvas',
     );
+
+    const day = BistreThemeData.warmSepia;
+    for (final s in <Color>[
+      day.bgCanvas,
+      day.bgSurface,
+      day.bgElevated,
+      day.codeBg!,
+    ]) {
+      final r = (s.toARGB32() >> 16) & 0xFF;
+      final b = s.toARGB32() & 0xFF;
+      expect(
+        (r - b).abs(),
+        lessThanOrEqualTo(8),
+        reason:
+            'day surfaces must stay crisp gallery-paper without yellow cast',
+      );
+    }
+    expect(
+      _cr(day.inkPrimary, day.bgCanvas),
+      greaterThanOrEqualTo(12.0),
+      reason: 'day inkPrimary must exceed AAA 12:1 on gallery-paper canvas',
+    );
+    expect(
+      BistreContrast.relativeLuminance(day.codeBg!.toARGB32()),
+      lessThan(BistreContrast.relativeLuminance(day.bgCanvas.toARGB32())),
+      reason: 'day codeBg must recess cleanly below bgCanvas',
+    );
+    expect(
+      BistreContrast.relativeLuminance(day.bgElevated.toARGB32()),
+      greaterThan(BistreContrast.relativeLuminance(day.bgCanvas.toARGB32())),
+      reason: 'day bgElevated must lift cleanly above bgCanvas',
+    );
+    final lightSyn = BistreSyntaxPalette.sepiaWarm;
+    for (final tok in <Color>[
+      lightSyn.base,
+      lightSyn.comment,
+      lightSyn.string,
+      lightSyn.keyword,
+      lightSyn.typeOrNumber,
+      lightSyn.function,
+    ]) {
+      expect(_cr(tok, day.codeBg!), greaterThanOrEqualTo(5.5));
+      expect(_cr(tok, lightSyn.background), greaterThanOrEqualTo(6.0));
+    }
+    final warmPaper = BistreThemePreset.tryById('deep_sepia')!.theme;
+    final wpR = (warmPaper.bgCanvas.toARGB32() >> 16) & 0xFF;
+    final wpB = warmPaper.bgCanvas.toARGB32() & 0xFF;
+    expect(
+      wpR - wpB,
+      greaterThanOrEqualTo(16),
+      reason: 'deep_sepia owns the noticeably warm parchment tint',
+    );
   });
 
   test('Wave 55: High Contrast enforces AAA ink/accent and clean borderControl > borderHairline across all 4 presets', () {
@@ -164,7 +216,8 @@ void main() {
     'Wave 55: Arabic RTL preserves cursive joins and isolates numeric ratios/percentages/diffs LTR',
     (tester) async {
       final ar = BistreLocalizationController(initialLocale: 'ar');
-      await ar.setLocaleAndLoad('ar');
+      await tester.runAsync(() => ar.setLocaleAndLoad('ar'));
+      await tester.pump();
       final theme = BistreThemeData.resolve(
         isDark: true,
         themeId: 'pure_black',
@@ -260,7 +313,7 @@ void main() {
           l10n: ar,
         ),
       );
-      await tester.pump();
+      await tester.pumpAndSettle();
 
       final eyebrowText = tester.widget<Text>(find.text('الإعدادات'));
       expect(eyebrowText.style?.letterSpacing, 0.0);

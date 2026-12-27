@@ -27,11 +27,15 @@ mod tests;
 pub(crate) mod tools;
 
 pub use agent::agent_tools::ToolPermission;
+#[cfg(feature = "desktop-host")]
 pub use agent::bg_tasks::BackgroundTaskManager;
 #[cfg(feature = "desktop-host")]
 pub use agent::cron;
+#[cfg(feature = "desktop-host")]
 pub use agent::reactive_wakeup::dispatch_task_control;
-pub use agent::{goal, hooks, shell_exec};
+#[cfg(feature = "desktop-host")]
+pub use agent::shell_exec;
+pub use agent::{goal, hooks};
 pub use catalog::utility;
 pub use context::replay_policy;
 pub use daemon::power;
@@ -49,14 +53,16 @@ pub use platform::http_clients::register_android_jvm;
 pub use platform::mini_zip;
 pub use platform::{data_wipe, net, process_util, url_parse, vault_key};
 pub use providers::{AtomicStopSignal, credentials, privacy_policy};
-pub use tools::{
-    OutputTrustPolicy, ToolExecutionOutput, classify_tool_risk, rules, secret_paths, skills,
-};
+#[cfg(feature = "desktop-host")]
+pub use tools::rules;
+pub use tools::{OutputTrustPolicy, ToolExecutionOutput, classify_tool_risk, secret_paths, skills};
 #[cfg(feature = "desktop-host")]
 pub use tools::{tool_glob, tool_grep, tool_read_with_media};
 
+#[cfg(feature = "desktop-host")]
+pub(crate) use agent::bg_tasks;
 pub(crate) use agent::{
-    agent_approvals, agent_context, agent_tools, approval, bg_tasks, reactive_wakeup, tool_batch,
+    agent_approvals, agent_context, agent_tools, approval, reactive_wakeup, tool_batch,
 };
 pub(crate) use catalog::{registry, registry_parse, settings_bundle, utility_chat, utility_tools};
 pub(crate) use context::{
@@ -104,12 +110,11 @@ macro_rules! compile_static_regex {
 pub(crate) use compile_static_regex;
 #[cfg(test)]
 pub(crate) use tests::{egress_tests, test_support, wallet_flow_tests};
-#[cfg(feature = "desktop-host")]
-pub(crate) use tools::fs_tools;
 pub(crate) use tools::{
-    assistant_tools, computer_use, paid_tools, shell_progress, tool_call_ids, tool_spill,
-    web_search, web_tools,
+    assistant_tools, computer_use, paid_tools, tool_call_ids, tool_spill, web_search, web_tools,
 };
+#[cfg(feature = "desktop-host")]
+pub(crate) use tools::{fs_tools, shell_progress};
 
 pub use bistre_crypto::VaultKey;
 pub use bistre_protocol::{BootSnapshot, ThreadSnapshotRequest};
@@ -205,6 +210,7 @@ pub struct InProcessEngine {
     /// One backoff per provider shared by every run.
     provider_backoff: Arc<provider_backoff::ProviderBackoff>,
     /// Run-scoped stale-read guard for workspace edits.
+    #[cfg(feature = "desktop-host")]
     read_ledger: Arc<tools::ReadLedger>,
     /// Single tool dispatch gate (one-use permits, synchronous revocation).
     broker: Arc<approval::ToolApprovalBroker>,
@@ -241,6 +247,7 @@ pub struct InProcessEngine {
     /// Native host-bridge coordinator and ephemeral screenshot buffer (`computer_use`), lazily initialized.
     host_actions: std::sync::OnceLock<Arc<computer_use::HostActionBroker>>,
     /// Event-driven background shell task coordinator, lazily initialized on first use.
+    #[cfg(feature = "desktop-host")]
     bg_tasks: std::sync::OnceLock<Arc<BackgroundTaskManager>>,
     /// Signaled whenever `settings.ui_prefs` or `settings.tray_labels` changes in `kv_meta`.
     tray_config_changed: Arc<Notify>,
@@ -353,6 +360,7 @@ impl InProcessEngine {
             reasoning_unsupported: Arc::new(Mutex::new(std::collections::HashSet::new())),
             run_registry: Arc::new(engine::thread_run_registry::ThreadRunRegistry::new()),
             provider_backoff: Arc::new(provider_backoff::ProviderBackoff::default()),
+            #[cfg(feature = "desktop-host")]
             read_ledger: Arc::new(tools::ReadLedger::default()),
             broker: Arc::new(approval::ToolApprovalBroker::try_new()?),
             pending_approvals: Arc::new(Mutex::new(HashMap::new())),
@@ -373,6 +381,7 @@ impl InProcessEngine {
             ota_target: std::sync::OnceLock::new(),
             live_voice: std::sync::OnceLock::new(),
             host_actions: std::sync::OnceLock::new(),
+            #[cfg(feature = "desktop-host")]
             bg_tasks: std::sync::OnceLock::new(),
             tray_config_changed: Arc::new(Notify::new()),
             breakdown_cache: context_breakdown::InvariantBreakdownCache::default(),
@@ -441,6 +450,7 @@ impl InProcessEngine {
     }
 
     /// Returns the lazily initialized `BackgroundTaskManager`.
+    #[cfg(feature = "desktop-host")]
     pub(crate) fn bg_tasks(&self) -> &Arc<BackgroundTaskManager> {
         self.bg_tasks.get_or_init(|| {
             Arc::new(BackgroundTaskManager::new(
@@ -452,6 +462,7 @@ impl InProcessEngine {
     }
 
     /// Returns `Some(&BackgroundTaskManager)` only if already initialized.
+    #[cfg(feature = "desktop-host")]
     pub(crate) fn bg_tasks_if_init(&self) -> Option<&Arc<BackgroundTaskManager>> {
         self.bg_tasks.get()
     }

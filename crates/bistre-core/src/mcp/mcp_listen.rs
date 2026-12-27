@@ -11,8 +11,12 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use bistre_crypto::LocalSecretVault;
+use bistre_protocol::finish::{OptBool, OptStr};
 use bistre_protocol::{BistreResult, lock_or_recover};
 use bistre_storage::StorageHandle;
+use serde::Deserialize;
+use serde::de::IgnoredAny;
+#[cfg(test)]
 use serde_json::Value;
 
 use crate::mcp::http_transport::is_content_type;
@@ -308,20 +312,73 @@ fn record_listen_failure(
     *failures >= MAX_LISTEN_FAILURES
 }
 
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct ListenNotifications {
+    #[serde(rename = "toolsListChanged")]
+    tools_list_changed: OptBool,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ListenNotifField {
+    Object(ListenNotifications),
+    Other(IgnoredAny),
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct ListenParams {
+    notifications: Option<ListenNotifField>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ListenParamsField {
+    Object(ListenParams),
+    Other(IgnoredAny),
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, bound(deserialize = "'de: 'a"))]
+struct ListenEnvelope<'a> {
+    method: OptStr<'a>,
+    params: Option<ListenParamsField>,
+    #[serde(rename = "error", deserialize_with = "deserialize_present")]
+    has_error: bool,
+    #[serde(rename = "result", deserialize_with = "deserialize_present")]
+    has_result: bool,
+}
+
+fn deserialize_present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    IgnoredAny::deserialize(d).map(|_| true)
+}
+
 /// What one stream message means: `None` to keep reading.
-fn on_message(msg: &Value, acked: &mut bool, on_change: &(dyn Fn() + Sync)) -> Option<StreamEnd> {
-    match msg.get("method").and_then(Value::as_str) {
+fn on_message(
+    msg: &ListenEnvelope<'_>,
+    acked: &mut bool,
+    on_change: &(dyn Fn() + Sync),
+) -> Option<StreamEnd> {
+    match msg.method.as_deref() {
         Some("notifications/subscriptions/acknowledged") => {
             *acked = true;
-            let tools = msg.pointer("/params/notifications/toolsListChanged");
-            (tools != Some(&Value::Bool(true))).then_some(StreamEnd::Declined)
+            let tools_ok = matches!(
+                msg.params.as_ref(),
+                Some(ListenParamsField::Object(p))
+                    if matches!(
+                        p.notifications.as_ref(),
+                        Some(ListenNotifField::Object(n)) if n.tools_list_changed.is_true()
+                    )
+            );
+            (!tools_ok).then_some(StreamEnd::Declined)
         }
         Some("notifications/tools/list_changed") => {
             on_change();
             None
         }
-        None if msg.get("error").is_some() => Some(StreamEnd::Declined),
-        None if msg.get("result").is_some() => Some(StreamEnd::Ended),
+        None if msg.has_error => Some(StreamEnd::Declined),
+        None if msg.has_result => Some(StreamEnd::Ended),
         _ => None,
     }
 }
@@ -338,7 +395,7 @@ fn drain_sse_payloads(
     }
     payloads
         .iter()
-        .find_map(|p| match serde_json::from_str::<Value>(p) {
+        .find_map(|p| match serde_json::from_str::<ListenEnvelope<'_>>(p) {
             Ok(msg) => on_message(&msg, acked, on_change),
             Err(err) => {
                 tracing::debug!(%err, "mcp listen event is not json");
@@ -393,7 +450,8 @@ pub(crate) async fn listen_once(
     }
     if is_json {
         let text = std::str::from_utf8(&json_body).map_err(|_| mcp_err("mcp_listen_json"))?;
-        let msg: Value = serde_json::from_str(text).map_err(|_| mcp_err("mcp_listen_json"))?;
+        let msg: ListenEnvelope<'_> =
+            serde_json::from_str(text).map_err(|_| mcp_err("mcp_listen_json"))?;
         return Ok(on_message(&msg, &mut acked, on_change).unwrap_or(StreamEnd::Ended));
     }
     let tail = framer.finish();

@@ -17,6 +17,7 @@ use tokio::sync::broadcast;
 
 use crate::agent::RunApprovalPolicy;
 use crate::agent::spawn_subagent::HelperContext;
+#[cfg(feature = "desktop-host")]
 use crate::agent::tool_prefetch::prefetch_parallel_reads;
 use crate::agent_tools::ActiveToolCatalog;
 use crate::engine_runs::StreamServices;
@@ -211,6 +212,7 @@ pub(crate) async fn execute_tool_batch_from_parent(
     run_policy: &RunApprovalPolicy,
     meter_footer: Option<&str>,
 ) -> ToolBatchOutcome {
+    #[cfg(feature = "desktop-host")]
     let prefetched = prefetch_parallel_reads(
         storage,
         services,
@@ -243,6 +245,7 @@ pub(crate) async fn execute_tool_batch_from_parent(
         assistant_node_id,
         initial_parent_id,
         run_step_seq,
+        #[cfg(feature = "desktop-host")]
         prefetched,
     );
     run_tool_batch(&ctx, calls, &mut adapter).await;

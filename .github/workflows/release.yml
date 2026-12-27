@@ -188,8 +188,8 @@ jobs:
       # identical release-daemon/release-ffi flags, --locked build, workspace crates rebuilt fresh).
       - if: runner.os == 'Windows'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped rust-desktop-release-v1-windows-2025 cache; --locked build
-          shared-key: rust-desktop-release-v1-windows-2025
+        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped rust-desktop-release-v3-windows-2025 cache; --locked build
+          shared-key: rust-desktop-release-v3-windows-2025
           cache-workspace-crates: false
           save-if: false
           cache-bin: false
@@ -198,7 +198,7 @@ jobs:
       - if: runner.os == 'Linux'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with: # zizmor: ignore[cache-poisoning] -- container-scoped glibc 2.31 dependency cache; saved only on main dry-runs, read-only on tags, --locked build
-          shared-key: release-linux-glibc231-v1
+          shared-key: release-linux-glibc231-v3
           cache-workspace-crates: false
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-bin: false
@@ -253,9 +253,9 @@ jobs:
             if [ "$RUNNER_OS_NAME" = "Linux" ]; then
               RUSTC_BOOTSTRAP=1 \
               CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
-              CFLAGS="-Oz -fno-unwind-tables -fno-asynchronous-unwind-tables ${CFLAGS:-}" \
-              RUSTFLAGS="${RUSTFLAGS} -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs -C link-arg=-Wl,-O2" \
-                cargo build --locked --profile release-daemon --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -p bistre-daemon
+              CFLAGS="-Oz -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables ${CFLAGS:-}" \
+              RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs -C link-arg=-Wl,-O2" \
+                cargo build --locked --profile release-daemon --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-daemon
               mkdir -p target/release-daemon
               cp -f target/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon target/release-daemon/bistre-daemon
               objcopy -R .eh_frame -R .gcc_except_table target/release-daemon/bistre-daemon
@@ -263,8 +263,8 @@ jobs:
               RUSTC_BOOTSTRAP=1 \
               CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
               CFLAGS="/O1 /Gy /Gw ${CFLAGS:-}" \
-              RUSTFLAGS="${RUSTFLAGS} -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
-                cargo build --locked --profile release-daemon --target x86_64-pc-windows-msvc -Z panic-immediate-abort -Z build-std=std,panic_abort -p bistre-daemon
+              RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
+                cargo build --locked --profile release-daemon --target x86_64-pc-windows-msvc -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-daemon
               mkdir -p target/release-daemon
               cp -f target/x86_64-pc-windows-msvc/release-daemon/bistre-daemon.exe target/release-daemon/bistre-daemon.exe
             fi
@@ -273,9 +273,9 @@ jobs:
               cp -f target/release-daemon/bistre-daemon target/release/bistre-daemon
               RUSTC_BOOTSTRAP=1 \
               CARGO_PROFILE_RELEASE_FFI_PANIC=immediate-abort \
-              CFLAGS="-Oz -fno-unwind-tables -fno-asynchronous-unwind-tables ${CFLAGS:-}" \
-              RUSTFLAGS="${RUSTFLAGS} -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs -C link-arg=-Wl,-O2" \
-                cargo build --locked --profile release-ffi --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -p bistre-ffi
+              CFLAGS="-Oz -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables ${CFLAGS:-}" \
+              RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs -C link-arg=-Wl,-O2" \
+                cargo build --locked --profile release-ffi --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-ffi
               mkdir -p target/release-ffi
               cp -f target/x86_64-unknown-linux-gnu/release-ffi/libbistre_ffi.so target/release-ffi/libbistre_ffi.so
               objcopy -R .eh_frame -R .gcc_except_table target/release-ffi/libbistre_ffi.so
@@ -285,8 +285,8 @@ jobs:
               RUSTC_BOOTSTRAP=1 \
               CARGO_PROFILE_RELEASE_FFI_PANIC=immediate-abort \
               CFLAGS="/O1 /Gy /Gw ${CFLAGS:-}" \
-              RUSTFLAGS="${RUSTFLAGS} -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
-                cargo build --locked --profile release-ffi --target x86_64-pc-windows-msvc -Z panic-immediate-abort -Z build-std=std,panic_abort -p bistre-ffi
+              RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
+                cargo build --locked --profile release-ffi --target x86_64-pc-windows-msvc -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-ffi
               mkdir -p target/release-ffi
               cp -f target/x86_64-pc-windows-msvc/release-ffi/bistre_ffi.dll target/release-ffi/bistre_ffi.dll
               cp -f target/release-ffi/bistre_ffi.dll target/release/bistre_ffi.dll

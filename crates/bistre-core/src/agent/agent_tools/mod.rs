@@ -12,14 +12,18 @@ use serde_json::{Value, json};
 
 pub(crate) use crate::agent_approvals::{
     ApprovalKey, ApprovalMemory, PendingApprovalMap, ThreadAutoApprovals, deliver_tool_approval,
-    pre_tool_hook_verdict, run_post_tool_hooks, wait_for_decision,
+    wait_for_decision,
 };
+#[cfg(feature = "desktop-host")]
+pub(crate) use crate::agent_approvals::{pre_tool_hook_verdict, run_post_tool_hooks};
 use crate::context_breakdown::schema_name;
 use crate::mcp::{McpDiscoveredTool, McpServerConfig};
 #[cfg(test)]
 pub(crate) use crate::tool_batch::execute_tool_batch;
 pub(crate) use crate::tool_batch::execute_tool_batch_from_parent;
-pub(crate) use dispatch::{dispatch_single_tool, dispatch_with_progress};
+#[cfg(any(test, feature = "desktop-host"))]
+pub(crate) use dispatch::dispatch_single_tool;
+pub(crate) use dispatch::dispatch_with_progress;
 
 /// Spill threshold for persisted tool outputs (`32 KiB`).
 pub(crate) const TOOL_OUTPUT_SPILL_BYTES: usize = 32 * 1024;

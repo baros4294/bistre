@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::value::RawValue;
 
-use super::super::wire_stream::{DecodedFrame, OpenAiToolAcc, StreamState};
+use super::super::wire_stream::{DecodedFrame, GeminiPartialCallAcc, StreamState};
 use super::partial_args::merge_gemini_partial_args;
 
 #[derive(Default, Deserialize)]
@@ -213,7 +213,7 @@ impl StreamState {
         if will_continue || partial_args.is_some() || self.gemini_classic_partial_call.is_some() {
             let acc = self
                 .gemini_classic_partial_call
-                .get_or_insert_with(OpenAiToolAcc::default);
+                .get_or_insert_with(GeminiPartialCallAcc::default);
             if let Some(name) = fc.name.as_deref().filter(|s| !s.is_empty()) {
                 name.clone_into(&mut acc.name);
             }
@@ -223,20 +223,33 @@ impl StreamState {
             if part_sig.is_some() {
                 acc.thought_signature = part_sig;
             }
-            if let Some(pa) = partial_args {
-                merge_gemini_partial_args(&mut acc.arguments, pa);
+            let delta_chunk = if let Some(pa) = partial_args {
+                merge_gemini_partial_args(acc, pa);
+                Some(pa.get())
             } else if let Some(args) = fc.args {
-                args.get().clone_into(&mut acc.arguments);
-            }
-            let delta_preview = acc.arguments.clone();
-            if !delta_preview.is_empty() {
-                self.mark_tool_args_token(&delta_preview);
+                acc.args_map.clear();
+                acc.raw_arguments = Some(args.get().to_owned());
+                Some(args.get())
+            } else {
+                None
+            };
+            if let Some(chunk) = delta_chunk.filter(|s| !s.is_empty()) {
+                self.mark_tool_args_token(chunk);
             }
             if !will_continue && let Some(d) = self.gemini_classic_partial_call.take() {
                 let sig = d
                     .thought_signature
                     .or_else(|| self.gemini_latest_thought_sig.clone());
-                self.push_validated_tool_call(&d.call_id, d.name, &d.arguments, sig, false);
+                let call_id = d.call_id;
+                let name = d.name;
+                let args = if let Some(raw) = d.raw_arguments {
+                    raw
+                } else if d.args_map.is_empty() {
+                    String::new()
+                } else {
+                    serde_json::Value::Object(d.args_map).to_string()
+                };
+                self.push_validated_tool_call(&call_id, name, &args, sig, false);
             }
             return;
         }
