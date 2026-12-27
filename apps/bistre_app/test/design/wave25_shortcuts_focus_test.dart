@@ -44,6 +44,10 @@ void main() {
         expect(highlightedCaps, isNotEmpty);
 
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await pumpFrames(tester, 6);
+        expect(ctrl.shortcutsOverlayOpen, isTrue);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await pumpFrames(tester, 12);
 
         expect(ctrl.shortcutsOverlayOpen, isFalse);
