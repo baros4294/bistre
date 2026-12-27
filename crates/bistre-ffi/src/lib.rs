@@ -17,26 +17,37 @@ pub mod api;
 pub mod c_abi;
 mod state;
 
-/// Releases non-essential SQLite page-cache memory (when `in-process-engine` is linked)
-/// and returns freed native heap pages back to the OS via Android Bionic Scudo `mallopt`
-/// or glibc Linux `malloc_trim(0)`. No-op on other platforms.
+/// Returns freed native heap pages back to the OS via Android Bionic Scudo `mallopt`,
+/// glibc Linux `malloc_trim(0)`, or Win32 `HeapCompact` + `SetProcessWorkingSetSize`.
 pub(crate) fn reclaim_allocator_memory() {
-    #[cfg(feature = "in-process-engine")]
+    #[cfg(windows)]
     {
         #[expect(
             unsafe_code,
-            reason = "sqlite3_release_memory is a thread-safe SQLite C API linked via bundled rusqlite in in-process-engine builds."
+            reason = "Standard kernel32 HeapCompact and SetProcessWorkingSetSize(-1, -1) release free heap and working-set pages to Windows."
         )]
-        unsafe extern "C" {
-            fn sqlite3_release_memory(bytes: core::ffi::c_int) -> core::ffi::c_int;
+        unsafe extern "system" {
+            fn GetProcessHeap() -> *mut core::ffi::c_void;
+            fn HeapCompact(hheap: *mut core::ffi::c_void, dwflags: u32) -> usize;
+            fn GetCurrentProcess() -> *mut core::ffi::c_void;
+            fn SetProcessWorkingSetSize(
+                hprocess: *mut core::ffi::c_void,
+                dwminimumworkingsetsize: usize,
+                dwmaximumworkingsetsize: usize,
+            ) -> i32;
         }
         #[expect(
             unsafe_code,
-            reason = "sqlite3_release_memory(i32::MAX) is a thread-safe SQLite C API that frees non-essential cached pages."
+            reason = "GetProcessHeap/GetCurrentProcess return valid process handles and HeapCompact/SetProcessWorkingSetSize(-1, -1) are thread-safe trim calls."
         )]
-        // SAFETY: `sqlite3_release_memory` takes a signed byte count and is safe to call from any thread.
+        // SAFETY: `GetProcessHeap` and `GetCurrentProcess` return valid process-scoped Win32 handles;
+        // `HeapCompact` and `SetProcessWorkingSetSize` with `(SIZE_T)-1` are thread-safe OS trim calls.
         unsafe {
-            let _released = sqlite3_release_memory(core::ffi::c_int::MAX);
+            let heap = GetProcessHeap();
+            if !heap.is_null() {
+                let _compacted = HeapCompact(heap, 0);
+            }
+            let _trimmed = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
         }
     }
     #[cfg(target_os = "android")]

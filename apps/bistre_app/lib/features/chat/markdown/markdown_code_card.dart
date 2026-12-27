@@ -10,6 +10,7 @@ import '../../../design/overlays/context_menu.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
+import '../../../design/theme/lazy_font_gate.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../feed/streaming_frame_scheduler.dart' show LiveTextRope;
@@ -187,6 +188,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
 
   @override
   Widget build(BuildContext context) {
+    unawaited(LazyFontGate.mono.ensureLoaded());
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final rope = widget.sourceRope;

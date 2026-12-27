@@ -5,7 +5,7 @@ import 'package:bistre_app/design/motion/folio_activity_indicators.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
-import 'package:bistre_app/design/theme/math_font_gate.dart';
+import 'package:bistre_app/design/theme/lazy_font_gate.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_code_card.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/math_folio_view.dart';
@@ -174,7 +174,7 @@ void main() {
   testWidgets(
     'Editorial Folio artifacts and tonal source pill render cleanly across presets, 320dp, 200% scale, and RTL',
     (tester) async {
-      await tester.runAsync(MathFontGate.ensureLoaded);
+      await tester.runAsync(LazyFontGate.math.ensureLoaded);
       const richMarkdown = '''
 > **Editorial note**
 > Unified artifact framing keeps reading calm across devices.

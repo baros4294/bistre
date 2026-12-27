@@ -1,7 +1,5 @@
 //! Blocking-pool (`off_worker`) helpers for provider, settings, thread, and draft mutations on `InProcessEngine`.
 
-use std::sync::Arc;
-
 use bistre_crypto::LocalSecretVault;
 use bistre_protocol::{
     AppSettings, BistreError, BistreResult, DiagnosticKey, DraftRecord, EngineEvent, NodeRecord,
@@ -79,7 +77,7 @@ fn activate_provider_if_unset_sync(
 
 impl InProcessEngine {
     pub(crate) async fn list_providers_inner(&self) -> BistreResult<Vec<ProviderProfile>> {
-        let vault = Arc::clone(&self.vault);
+        let vault = self.vault();
         off_worker(&self.storage, move |s| {
             Ok(s.list_providers()?
                 .into_iter()
@@ -93,7 +91,7 @@ impl InProcessEngine {
         &self,
         provider_id: String,
     ) -> BistreResult<ProviderProfile> {
-        let vault = Arc::clone(&self.vault);
+        let vault = self.vault();
         let pid = provider_id.clone();
         let res = off_worker(&self.storage, move |s| {
             vault.delete(&Self::vault_key(&pid))?;
@@ -117,7 +115,7 @@ impl InProcessEngine {
         patch: ProviderPatch,
     ) -> BistreResult<ProviderProfile> {
         let sets_default = matches!(&patch.default_model, Some(m) if !m.trim().is_empty());
-        let vault = Arc::clone(&self.vault);
+        let vault = self.vault();
         let pid = provider_id.clone();
         let res = off_worker(&self.storage, move |s| {
             let updated = s.update_provider(pid, patch)?;
@@ -148,7 +146,7 @@ impl InProcessEngine {
         provider_id: String,
         api_key: String,
     ) -> BistreResult<ProviderProfile> {
-        let vault = Arc::clone(&self.vault);
+        let vault = self.vault();
         let (hydrated, pricing_auto_refresh) = off_worker(&self.storage, move |s| {
             let _existing = s
                 .get_provider(&provider_id)?
@@ -180,7 +178,7 @@ impl InProcessEngine {
         custom_icon_path: String,
         api_key: Option<String>,
     ) -> BistreResult<ProviderProfile> {
-        let vault = Arc::clone(&self.vault);
+        let vault = self.vault();
         off_worker(&self.storage, move |s| {
             let mut created = s.create_provider(
                 &name,

@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/bistre_scrollbar.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/overlays/bistre_selection_controls.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -95,7 +96,6 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
     final visibleNodes = ctrl.visibleBranchNodes;
@@ -122,11 +122,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                   child: NotificationListener<ScrollNotification>(
                     onNotification: _coordinator.handleScrollNotification,
                     child: RepaintBoundary(
-                      child: RawScrollbar(
+                      child: BistreScrollbar(
                         controller: _coordinator.scrollController,
-                        thumbColor: theme.inkMuted.withValues(alpha: 0.22),
-                        radius: const Radius.circular(999),
-                        thickness: 4,
                         child: SubagentActionsScope(
                           controller: ctrl,
                           child: FolioSwitchTransition(

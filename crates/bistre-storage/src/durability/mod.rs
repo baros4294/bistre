@@ -112,6 +112,18 @@ fn configure_sqlite_lookaside(conn: &Connection, role: ConnectionRole) -> Bistre
     Ok(())
 }
 
+/// Asks SQLite to free all non-essential cached pages across the process.
+#[expect(
+    unsafe_code,
+    reason = "sqlite3_release_memory(i32::MAX) is a thread-safe SQLite C API with no safe rusqlite wrapper."
+)]
+pub(crate) fn release_sqlite_memory() {
+    // SAFETY: `sqlite3_release_memory` accepts any signed byte count and is safe from any thread.
+    unsafe {
+        let _released = rusqlite::ffi::sqlite3_release_memory(core::ffi::c_int::MAX);
+    }
+}
+
 /// Applies role-aware SQLite PRAGMAs on every connection open (`D3-01..D3-05`, `D4-05`).
 pub fn configure_sqlite_connection(conn: &Connection, role: ConnectionRole) -> BistreResult<()> {
     configure_sqlite_connection_with_sync(conn, role, false)
