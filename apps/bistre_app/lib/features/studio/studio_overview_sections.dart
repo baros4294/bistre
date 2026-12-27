@@ -12,8 +12,8 @@ import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
-import 'studio_run_card.dart' show formatStudioDurationMs;
 import 'studio_section_header.dart';
+import 'studio_telemetry_widgets.dart';
 
 /// Live and completed background shell tasks rendered as hairline-separated editorial rows
 /// with smooth disclosure for command and output tail plus inline Stop action.
@@ -132,12 +132,15 @@ class _StudioBackgroundTasksSectionState
         task.finishedAtMs != null && task.finishedAtMs! > task.startedAtMs
         ? formatStudioDurationMs(task.finishedAtMs! - task.startedAtMs)
         : '';
-    final meta = l10n.joinMeta(<String>[
+    final statusMeta = l10n.joinMeta(<String>[
       statusText,
       if (task.isDaemon) l10n.t(L10nKey.studioBgTasksDaemonBadge),
-      if (elapsed.isNotEmpty) elapsed,
-      if (task.exitCode != null) 'exit ${task.exitCode}',
     ]);
+    final clock = formatStudioClockTime(
+      context,
+      l10n,
+      task.finishedAtMs ?? task.startedAtMs,
+    );
     final hairline = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
@@ -155,43 +158,75 @@ class _StudioBackgroundTasksSectionState
             builder: (_, hovered, _) => bistrePanel(
               hovered ? theme.hoverTint : null,
               radius: BistreRadius.control,
-              padding: BistreSpacing.xy(4, 8),
-              child: bistreColumn(
-                [
-                  bistreRow(
-                    [
-                      BistreStatusMark(
-                        shape: statusShape,
-                        color: statusColor,
-                        size: 9,
-                      ),
-                      InkText.compact(
-                        title,
-                        color: theme.inkPrimary,
-                        maxLines: expanded ? 3 : 1,
-                        overflow: TextOverflow.ellipsis,
-                      ).exp,
-                      VSyncDisclosureChevron(
-                        open: expanded,
-                        size: 11,
-                        color: expanded ? theme.inkSecondary : theme.inkMuted,
-                        reduceMotionOverride: widget.reduceMotionOverride,
-                      ),
-                    ],
-                    spacing: 8,
-                    max: true,
-                  ),
-                  BistreSpacing.only(s: 17).pad(
-                    InkText.caption(
-                      meta,
-                      color: task.isRunning ? statusColor : theme.inkMuted,
-                      tabularFigures: true,
-                      singleLine: true,
+              child: StudioRubricRow(
+                rubricColor: statusColor.withValues(
+                  alpha: theme.reducedEffects ? 0.90 : 0.68,
+                ),
+                rubricInset: 6.0,
+                padding: const EdgeInsetsDirectional.fromSTEB(10, 7, 4, 7),
+                child: bistreColumn(
+                  [
+                    bistreRow(
+                      [
+                        BistreStatusMark(
+                          shape: statusShape,
+                          color: statusColor,
+                          size: 9,
+                        ),
+                        InkText.compact(
+                          title,
+                          color: theme.inkPrimary,
+                          maxLines: expanded ? 3 : 1,
+                          overflow: TextOverflow.ellipsis,
+                        ).exp,
+                        VSyncDisclosureChevron(
+                          open: expanded,
+                          size: 11,
+                          color: expanded ? theme.inkSecondary : theme.inkMuted,
+                          reduceMotionOverride: widget.reduceMotionOverride,
+                        ),
+                      ],
+                      spacing: 8,
+                      max: true,
                     ),
-                  ),
-                ],
-                spacing: 2,
-                start: true,
+                    BistreSpacing.only(s: 17).pad(
+                      bistreWrap(
+                        [
+                          InkText.caption(
+                            statusMeta,
+                            color: task.isRunning
+                                ? statusColor
+                                : theme.inkMuted,
+                            singleLine: true,
+                          ),
+                          if (elapsed.isNotEmpty)
+                            StudioLtrMetricText(
+                              elapsed,
+                              color: theme.inkSecondary,
+                              textAlign: TextAlign.end,
+                            ),
+                          if (task.exitCode != null)
+                            StudioLtrMetricText(
+                              'exit ${task.exitCode}',
+                              color: theme.inkMuted,
+                              textAlign: TextAlign.end,
+                            ),
+                          if (clock.isNotEmpty)
+                            StudioLtrMetricText(
+                              clock,
+                              color: theme.inkMuted,
+                              textAlign: TextAlign.end,
+                            ),
+                        ],
+                        spacing: 8,
+                        runSpacing: 2,
+                        center: true,
+                      ),
+                    ),
+                  ],
+                  spacing: 2,
+                  start: true,
+                ),
               ),
             ),
           ).exp,
@@ -228,8 +263,8 @@ class _StudioBackgroundTasksSectionState
                       start: BorderSide(
                         color: theme.reducedEffects
                             ? theme.borderControl
-                            : statusColor.withValues(alpha: 0.55),
-                        width: 2,
+                            : statusColor.withValues(alpha: 0.65),
+                        width: kStudioRubricWidth,
                       ),
                       top: BorderSide(color: hairline),
                       bottom: BorderSide(color: hairline),

@@ -18,6 +18,7 @@ import '../../l10n/l10n_keys.g.dart';
 import '../chat/timeline/tool_timeline_view.dart';
 import '../shell/controller/folio_controller.dart';
 import 'chat_files_helpers.dart';
+import 'studio_telemetry_widgets.dart';
 
 export 'chat_files_helpers.dart' show resolveCheckpointLineRange;
 
@@ -281,12 +282,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
               ],
             ).align(AlignmentDirectional.centerStart).exp,
             if (totalShown > 0)
-              InkText.caption(
-                '$totalShown',
-                color: theme.inkMuted,
-                tabularFigures: true,
-                singleLine: true,
-              ),
+              StudioLtrMetricText('$totalShown', color: theme.inkMuted),
           ],
           spacing: 8,
           max: true,
@@ -328,10 +324,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     final meta = l10n.joinMeta(<String>[
       if (group.checkpoints.length > 1) '${group.checkpoints.length}x',
       if (cp.createdAtMs > 0)
-        l10n.formatClockTime(
-          DateTime.fromMillisecondsSinceEpoch(cp.createdAtMs),
-          use24Hour: MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? false,
-        ),
+        formatStudioClockTime(context, l10n, cp.createdAtMs),
       if (range.isNotEmpty) range,
     ]);
     final hasDiff = group.combinedDiff.isNotEmpty;
@@ -353,17 +346,13 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                 textDirection: TextDirection.ltr,
               ).exp,
               if (hasDiff) ...[
-                InkText.caption(
+                StudioLtrMetricText(
                   l10n.t(L10nKey.toolDiffAdded, {'count': group.added}),
                   color: theme.statusOk,
-                  tabularFigures: true,
-                  singleLine: true,
                 ),
-                InkText.caption(
+                StudioLtrMetricText(
                   l10n.t(L10nKey.toolDiffRemoved, {'count': group.removed}),
                   color: theme.statusErr,
-                  tabularFigures: true,
-                  singleLine: true,
                 ),
                 VSyncDisclosureChevron(
                   open: expanded,
@@ -388,11 +377,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                   color: accent,
                 ),
                 if (meta.isNotEmpty)
-                  InkText.caption(
-                    meta,
-                    color: theme.inkMuted,
-                    tabularFigures: true,
-                  ),
+                  StudioLtrMetricText(meta, color: theme.inkMuted),
               ],
               spacing: 8,
               runSpacing: 2,
@@ -455,7 +440,10 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
               DecoratedBox(
                 decoration: BoxDecoration(
                   border: BorderDirectional(
-                    start: BorderSide(color: theme.accentBrass, width: 2),
+                    start: BorderSide(
+                      color: theme.accentBrass,
+                      width: kStudioRubricWidth,
+                    ),
                   ),
                 ),
                 child: BistreSpacing.only(s: 8).pad(
