@@ -3,18 +3,24 @@
 
 pub(crate) mod interpreter;
 pub mod recovery;
+#[cfg(any(test, feature = "replay-harness"))]
 pub mod replay;
 pub mod transitions;
+#[cfg(any(test, feature = "replay-harness"))]
 pub mod wire_replay;
+#[cfg(any(test, feature = "replay-harness"))]
 pub(crate) mod wire_tap;
 
+#[cfg(any(test, feature = "replay-harness"))]
 pub use replay::{
     ManualClock, ProviderStreamRequest, ProviderStreamTransport, ReplayEngineBuilder, RuntimeClock,
 };
+#[cfg(any(test, feature = "replay-harness"))]
 pub use wire_replay::{
     ToolExecutionTransport, WireReplayDriver, fingerprint_history_request,
     replay_turn_through_wire_parser,
 };
+#[cfg(any(test, feature = "replay-harness"))]
 pub use wire_tap::hash_tools_wire;
 
 #[doc(hidden)]

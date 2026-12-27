@@ -105,25 +105,17 @@ pub(crate) fn reclaim_allocator_memory() {
 )]
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn JNI_OnLoad(
-    vm_ptr: *mut jni::sys::JavaVM,
+    vm_ptr: *mut jni_sys::JavaVM,
     _reserved: *mut core::ffi::c_void,
-) -> jni::sys::jint {
+) -> jni_sys::jint {
     let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        // SAFETY: `vm_ptr` is provided by the Android ART runtime during `System.loadLibrary`.
-        let vm = unsafe { jni::JavaVM::from_raw(vm_ptr) };
-        let registered = vm.attach_current_thread(|env| -> jni::errors::Result<()> {
-            let cls = env.find_class(jni::jni_str!("dev/bistre/bistre_app/AndroidHttpBridge"))?;
-            let global = env.new_global_ref(cls)?;
-            bistre_core::register_android_jvm(vm.clone(), global);
-            Ok(())
-        });
-        registered.is_ok()
+        bistre_core::register_android_jvm(vm_ptr)
     }));
     if let Ok(true) = ok {
-        jni::sys::JNI_VERSION_1_6
+        jni_sys::JNI_VERSION_1_6
     } else {
         tracing::error!("failed to initialize Android JNI HTTP/TLS bridge in JNI_OnLoad");
-        jni::sys::JNI_ERR
+        jni_sys::JNI_ERR
     }
 }
 
@@ -135,13 +127,11 @@ pub unsafe extern "system" fn JNI_OnLoad(
     reason = "JNI entrypoint exported for Android BistreAgentService onTimeout WAL flush."
 )]
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_bistre_bistre_1app_BistreAgentService_nativeFlushWalCheckpoint<
-    'caller,
->(
-    _unowned_env: jni::EnvUnowned<'caller>,
-    _class: jni::objects::JClass<'caller>,
-    timeout_ms: jni::sys::jlong,
-) -> jni::sys::jboolean {
+pub extern "system" fn Java_dev_bistre_bistre_1app_BistreAgentService_nativeFlushWalCheckpoint(
+    _env: *mut jni_sys::JNIEnv,
+    _class: jni_sys::jclass,
+    timeout_ms: jni_sys::jlong,
+) -> jni_sys::jboolean {
     if let Ok(flushed) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let bounded = u64::try_from(timeout_ms).unwrap_or(0);
         android_hooks::flush_wal_checkpoint_bounded(bounded)
@@ -161,13 +151,11 @@ pub extern "system" fn Java_dev_bistre_bistre_1app_BistreAgentService_nativeFlus
     reason = "JNI entrypoint exported for Android BistreAgentService Stop action cancellation."
 )]
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_bistre_bistre_1app_BistreAgentService_nativeCancelActiveRuns<
-    'caller,
->(
-    _unowned_env: jni::EnvUnowned<'caller>,
-    _class: jni::objects::JClass<'caller>,
-    timeout_ms: jni::sys::jlong,
-) -> jni::sys::jint {
+pub extern "system" fn Java_dev_bistre_bistre_1app_BistreAgentService_nativeCancelActiveRuns(
+    _env: *mut jni_sys::JNIEnv,
+    _class: jni_sys::jclass,
+    timeout_ms: jni_sys::jlong,
+) -> jni_sys::jint {
     if let Ok(cancelled) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let bounded = u64::try_from(timeout_ms).unwrap_or(0);
         let count = android_hooks::cancel_active_runs_bounded(bounded);
@@ -188,21 +176,16 @@ pub extern "system" fn Java_dev_bistre_bistre_1app_BistreAgentService_nativeCanc
     reason = "JNI entrypoint exported for Android SafWorkspaceMirror secret-path filtering."
 )]
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_bistre_bistre_1app_SafWorkspaceMirror_nativeIsForbiddenSecretPath<
-    'caller,
->(
-    mut unowned_env: jni::EnvUnowned<'caller>,
-    _class: jni::objects::JClass<'caller>,
-    path: jni::objects::JString<'caller>,
-) -> jni::sys::jboolean {
+pub extern "system" fn Java_dev_bistre_bistre_1app_SafWorkspaceMirror_nativeIsForbiddenSecretPath(
+    env: *mut jni_sys::JNIEnv,
+    _class: jni_sys::jclass,
+    path: jni_sys::jstring,
+) -> jni_sys::jboolean {
     if let Ok(forbidden) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let allowed = unowned_env
-            .with_env(|env| -> jni::errors::Result<bool> {
-                let raw = path.try_to_string(env)?;
-                Ok(!android_hooks::is_forbidden_secret_path_ffi(&raw))
-            })
-            .resolve::<jni::errors::LogErrorAndDefault>();
-        !allowed
+        let Some(raw) = bistre_core::android_jstring_to_string(env, path) else {
+            return true;
+        };
+        android_hooks::is_forbidden_secret_path_ffi(&raw)
     })) {
         forbidden
     } else {
