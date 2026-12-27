@@ -17,27 +17,36 @@ Widget buildContextNotSentSkillsSection(
   if (skipped.isEmpty) return const SizedBox.shrink();
   final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
   return bistreColumn([
-    const SizedBox.shrink(),
+    const SizedBox(height: 6),
     const FolioDivider(),
+    const SizedBox(height: 6),
     InkText.caption(
       l10n.t(L10nKey.chatContextNotSentSkills, {'count': skipped.length}),
       isHeader: true,
     ),
+    const SizedBox(height: 4),
     for (final sk in skipped)
-      bistreRow(
-        [
-          InkText.compact(sk.name, color: theme.inkMuted, singleLine: true).exp,
-          InkText.caption(
-            l10n.t(
-              !sk.effectiveEnabled
-                  ? L10nKey.skillsStateDisabled
-                  : L10nKey.skillsStateNotSent,
+      BistreSpacing.symV(3).pad(
+        bistreRow(
+          [
+            InkText.compact(
+              l10n.isolate(sk.name),
+              color: theme.inkSecondary,
+              singleLine: true,
+            ).exp,
+            InkText.caption(
+              l10n.t(
+                !sk.effectiveEnabled
+                    ? L10nKey.skillsStateDisabled
+                    : L10nKey.skillsStateNotSent,
+              ),
+              color: theme.inkMuted,
+              singleLine: true,
             ),
-            color: theme.inkMuted,
-          ),
-        ],
-        spacing: 8,
-        max: true,
+          ],
+          spacing: BistreSpacing.s12,
+          max: true,
+        ),
       ),
-  ], spacing: 6);
+  ]);
 }

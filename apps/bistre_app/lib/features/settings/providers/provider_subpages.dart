@@ -204,11 +204,33 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
                 ('gemini_interactions', L10nKey.settingsProviderFormatGemini),
               ]),
             ),
-          BistreSettingRow(
-            label: l10n.t(L10nKey.settingsProviderRequestsGoTo, {
-              'url': l10n.isolateLtr(_previewChatUrl(ctrl, p, wire)),
-            }),
-          ),
+          () {
+            final chatUrl = _previewChatUrl(ctrl, p, wire);
+            final reqLabel = l10n
+                .t(L10nKey.settingsProviderRequestsGoTo, {'url': '\u0000'})
+                .split('\u0000')
+                .first
+                .trim();
+            return BistreSettingRow(
+              label: reqLabel,
+              trailing: bistrePanel(
+                theme.codeCardSurface,
+                key: const ValueKey('provider_endpoint_url_pill'),
+                radius: BistreRadius.control,
+                border: theme.borderHairline,
+                padding: BistreSpacing.xy(8, 2),
+                child: Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: InkText(
+                    chatUrl,
+                    role: InkTextRole.codeBlock,
+                    color: theme.inkPrimary,
+                    singleLine: true,
+                  ),
+                ),
+              ),
+            );
+          }(),
           BistreSettingRow(
             label: l10n.t(L10nKey.settingsProviderEndpointOverride),
             bottom: SettingsInputActionBar(
@@ -400,7 +422,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
           label: l10n.t(L10nKey.settingsProviderLoadingAdvanced),
         ),
       ],
-      const SizedBox(height: BistreSpacing.s16),
+      const SizedBox(height: BistreSpacing.s8),
       IgnorePointer(
         ignoring: !loaded,
         child: ExcludeFocus(

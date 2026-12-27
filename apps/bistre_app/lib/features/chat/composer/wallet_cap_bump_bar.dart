@@ -145,7 +145,8 @@ class _WalletCapBumpBarState extends State<WalletCapBumpBar> {
             onPressed: () => widget.controller.openSettings(SettingsTab.trust),
           ),
         ],
-        spacing: 6,
+        spacing: 8,
+        runSpacing: 6,
         center: true,
       ),
       DisclosureReveal(

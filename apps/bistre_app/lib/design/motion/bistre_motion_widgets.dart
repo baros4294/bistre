@@ -112,6 +112,12 @@ class _FolioFadeSlideState extends State<FolioFadeSlide>
 
   @override
   Widget build(BuildContext context) {
+    if (BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    )) {
+      return widget.child;
+    }
     final dir = Directionality.maybeOf(context);
     Widget layer = widget.child;
     if (widget.beginScale != 1.0) {
@@ -130,6 +136,137 @@ class _FolioFadeSlideState extends State<FolioFadeSlide>
       opacity: _progress,
       alwaysIncludeSemantics: true,
       child: layer,
+    );
+  }
+}
+
+/// GPU-composited entrance/exit wrapper for inline composer banners (`SlideTransition` +
+/// `FadeTransition`, zero `saveLayer`). Omits transition wrappers altogether when
+/// [BistreMotion.shouldReduceMotion] is active, and applies [bottomSpacing] only while mounted.
+class FolioBannerMotion extends StatefulWidget {
+  const FolioBannerMotion({
+    super.key,
+    required this.visible,
+    required this.child,
+    this.beginOffset = const Offset(0, 0.08),
+    this.duration,
+    this.bottomSpacing = 0,
+    this.reduceMotionOverride = false,
+  });
+
+  final bool visible, reduceMotionOverride;
+  final Widget? child;
+  final Offset beginOffset;
+  final Duration? duration;
+  final double bottomSpacing;
+
+  @override
+  State<FolioBannerMotion> createState() => _FolioBannerMotionState();
+}
+
+class _FolioBannerMotionState extends State<FolioBannerMotion>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: widget.duration ?? BistreMotion.arriving,
+    reverseDuration: BistreMotion.micro,
+  );
+  late final Animation<double> _progress = CurvedAnimation(
+    parent: _controller,
+    curve: BistreMotion.easeOut,
+    reverseCurve: Curves.easeIn,
+  );
+  late final Animation<Offset> _slide = Tween<Offset>(
+    begin: widget.beginOffset,
+    end: Offset.zero,
+  ).animate(_progress);
+
+  bool _initialized = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addStatusListener(_onStatus);
+  }
+
+  void _onStatus(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed && !widget.visible && mounted) {
+      setState(() {});
+    }
+  }
+
+  void _syncMotion({required bool wasVisible}) {
+    final reduce = BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    );
+    if (widget.child == null) {
+      _controller
+        ..stop()
+        ..value = 0.0;
+      return;
+    }
+    if (reduce) {
+      _controller
+        ..stop()
+        ..value = widget.visible ? 1.0 : 0.0;
+      return;
+    }
+    _controller.duration = widget.duration ?? BistreMotion.arriving;
+    if (widget.visible && (!wasVisible || !_initialized)) {
+      _controller.forward().ignore();
+    } else if (!widget.visible && wasVisible) {
+      _controller.reverse().ignore();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncMotion(wasVisible: _initialized ? widget.visible : false);
+    _initialized = true;
+  }
+
+  @override
+  void didUpdateWidget(covariant FolioBannerMotion oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncMotion(wasVisible: oldWidget.visible);
+  }
+
+  @override
+  void dispose() {
+    _controller
+      ..removeStatusListener(_onStatus)
+      ..dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduce = BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    );
+    final active = widget.child;
+    if (active == null ||
+        (!widget.visible && (reduce || _controller.isDismissed))) {
+      return const SizedBox.shrink();
+    }
+    final content = widget.bottomSpacing > 0
+        ? Padding(
+            padding: EdgeInsetsDirectional.only(bottom: widget.bottomSpacing),
+            child: active,
+          )
+        : active;
+    if (reduce) return content;
+    return FadeTransition(
+      opacity: _progress,
+      alwaysIncludeSemantics: true,
+      child: SlideTransition(
+        position: _slide,
+        textDirection: Directionality.maybeOf(context),
+        child: content,
+      ),
     );
   }
 }
