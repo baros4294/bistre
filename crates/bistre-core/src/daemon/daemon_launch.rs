@@ -3,19 +3,22 @@
 //! Either way exactly one process writes the database: the daemon and the in-process engine
 //! both hold the folder's single-writer lock, and the app never opens a second writer.
 
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::path::Path;
+#[cfg(feature = "desktop-ipc")]
+use std::{path::PathBuf, sync::Arc};
 
-pub use bistre_ipc_client::locks::{
-    DAEMON_START_WAIT, StartupLock, WriterLock, bundled_daemon_exe,
-};
+pub use bistre_ipc_client::locks::WriterLock;
+#[cfg(feature = "desktop-ipc")]
+pub use bistre_ipc_client::locks::{DAEMON_START_WAIT, StartupLock, bundled_daemon_exe};
+#[cfg(feature = "desktop-ipc")]
 use bistre_ipc_client::locks::{
     detached_daemon_relauncher, probe_daemon_health, wait_until_daemon_ready,
 };
-use bistre_protocol::{BistreResult, ensure_private_dir};
+use bistre_protocol::BistreResult;
+#[cfg(feature = "desktop-ipc")]
+use bistre_protocol::ensure_private_dir;
 
+#[cfg(feature = "desktop-ipc")]
 use crate::{
     engine_rpc::LocalIpcEngine,
     ipc_client::{canonical_data_dir, daemon_ipc_endpoint},
@@ -23,6 +26,7 @@ use crate::{
 };
 
 /// The engine the desktop app runs on.
+#[cfg(feature = "desktop-ipc")]
 #[derive(Debug)]
 pub enum DesktopEngine {
     /// The daemon owns the data folder; the app talks to it.
@@ -31,6 +35,7 @@ pub enum DesktopEngine {
     InProcess(Arc<InProcessEngine>, WriterLock),
 }
 
+#[cfg(feature = "desktop-ipc")]
 impl DesktopEngine {
     /// Splits into the engine and, in-process, the lock that must live as long as it.
     pub fn into_parts(self) -> (Arc<dyn EngineClient>, Option<WriterLock>) {
@@ -44,6 +49,7 @@ impl DesktopEngine {
 /// Opens the desktop engine for `data_dir`: the running daemon, a daemon started from
 /// `daemon_exe`, or (with no daemon binary) the in-process engine under the writer lock. A
 /// daemon that holds the lock but does not answer is an error, never a second writer.
+#[cfg(feature = "desktop-ipc")]
 pub async fn open_desktop_engine(
     data_dir: &Path,
     daemon_exe: Option<PathBuf>,
@@ -106,6 +112,7 @@ pub async fn run_pending_wipe_under_lock(data_dir: &Path) -> BistreResult<bool> 
 
 /// Sequences pending data wipe under `WriterLock`, resolves the vault key (without holding
 /// `WriterLock`), and opens the in-process engine under `WriterLock`.
+#[cfg(feature = "desktop-ipc")]
 pub(crate) async fn open_in_process_after_wipe(data_dir: &Path) -> BistreResult<DesktopEngine> {
     let _wiped = run_pending_wipe_under_lock(data_dir).await?;
     let key = crate::vault_key::resolve_vault_key(data_dir).await;
@@ -114,6 +121,7 @@ pub(crate) async fn open_in_process_after_wipe(data_dir: &Path) -> BistreResult<
 
 /// Opens the engine in this process under the writer lock; refused while another process
 /// (a daemon, another window) writes the folder.
+#[cfg(feature = "desktop-ipc")]
 pub(crate) fn open_in_process(
     data_dir: &Path,
     key: Option<crate::VaultKey>,
