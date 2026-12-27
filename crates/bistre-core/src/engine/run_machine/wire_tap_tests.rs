@@ -201,7 +201,12 @@ async fn http_429_and_500_record_real_status_redacted_headers_and_replay_identic
 
 #[tokio::test]
 async fn pre_output_stream_io_records_and_replays_identically() -> TestResult {
-    let raw = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\nZZZ\r\n".to_vec();
+    // Declare a non-empty Content-Length and close immediately after the 200 OK headers so
+    // every OS-native HTTP stack (libcurl CURLE_PARTIAL_FILE on Linux, WinHTTP truncated-body
+    // detection on Windows) delivers the 200 status + headers before failing body reads with
+    // `stream_io` (WinHTTP eagerly rejects malformed chunk headers inside WinHttpReceiveResponse
+    // before exposing headers via WinHttpQueryHeaders).
+    let raw = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: 64\r\nConnection: close\r\n\r\n".to_vec();
     let (base_url, handle) = spawn_raw_http_server(raw).await?;
     let recorder = Arc::new(Mutex::new(ReplayRecorder::new(
         "stream-io",

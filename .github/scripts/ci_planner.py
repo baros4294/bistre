@@ -321,6 +321,9 @@ def _cfg_matches_android(target_spec: str) -> bool:
     return result is not False
 
 
+_DESKTOP_ONLY_FEATURE_TOKENS = ("desktop", "daemon")
+
+
 def _is_desktop_only_optional_dep(manifest_data: Dict[str, Any], dep_key: str) -> bool:
     features = manifest_data.get("features")
     if not isinstance(features, dict):
@@ -337,7 +340,10 @@ def _is_desktop_only_optional_dep(manifest_data: Dict[str, Any], dep_key: str) -
             for item in entries
         ):
             activating.append(feat_name)
-    return bool(activating) and all("desktop" in name.lower() for name in activating)
+    return bool(activating) and all(
+        any(tok in name.lower() for tok in _DESKTOP_ONLY_FEATURE_TOKENS)
+        for name in activating
+    )
 
 
 def _iter_dep_tables(
