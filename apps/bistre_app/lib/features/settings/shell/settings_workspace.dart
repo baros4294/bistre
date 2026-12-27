@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
-
 import '../../../design/controls/bistre_settings_section.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/controls/resize_divider.dart';
@@ -20,11 +19,11 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import 'settings_error_banner.dart';
-import 'settings_helpers.dart' show buildSettingsHoverTile;
+import '../shared/settings_error_banner.dart';
+import '../shared/settings_helpers.dart' show buildSettingsHoverTile;
+import '../shared/settings_rows.dart' show buildSettingsSearchField;
+import '../shared/settings_search.dart';
 import 'settings_mobile.dart';
-import 'settings_rows.dart' show buildSettingsSearchField;
-import 'settings_search.dart';
 
 /// Settings pages in list order (wide nav and phone list): 7 focused pages.
 const List<(SettingsTab, L10nKey, BistreUiIcon)> kSettingsTabs =

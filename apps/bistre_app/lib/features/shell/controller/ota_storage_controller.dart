@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/desktop_host.dart';
+import '../../../platform/host_bridge.dart';
 import 'folio_controller.dart';
 import 'folio_controller_base.dart';
 
@@ -131,7 +131,7 @@ class OtaStorageController {
       if (apk.isEmpty) {
         _cat.pendingUpdateVersion = null;
         await ServicesBinding.instance.exitApplication(AppExitType.cancelable);
-      } else if (!await BistreDesktopHost.installUpdate(apk)) {
+      } else if (!await BistreHostBridge.installUpdate(apk)) {
         throw Exception('diag.ota.install_failed');
       }
     });

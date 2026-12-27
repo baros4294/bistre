@@ -11,7 +11,7 @@ import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/desktop_host.dart';
+import '../../../platform/host_bridge.dart';
 import '../../shell/controller/folio_controller.dart';
 
 /// Editorial architectural composer dock used by [FolioComposer].
@@ -636,7 +636,7 @@ Widget buildComposerSendActions(
                 unawaited(ctrl.composerDraftController.cancelStreaming()),
           ),
         ),
-      if (hasText || (!streaming && !BistreDesktopHost.canDictateOrCaptureMic))
+      if (hasText || (!streaming && !BistreHostBridge.canDictateOrCaptureMic))
         _ComposerActionMorph(
           stateToken: streaming
               ? 'queue_phone'

@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import '../platform/vault_key_host.dart';
+import '../platform/vault_key_contract.dart';
 import 'api.dart' as frb;
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
@@ -18,7 +18,7 @@ Future<T> frbRpcBin<T>(
   List<Object?> params = const [],
 ]) async {
   if (kNetworkRpcMethods.contains(method)) {
-    await ensureAndroidTlsVerifierInitialized();
+    await VaultKeyHooks.ensureTlsVerifierInitialized();
   }
   return decode(
     await frb.rpcCallBin(

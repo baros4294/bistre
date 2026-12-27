@@ -1,0 +1,361 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:ui' show AppExitResponse;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart'
+    show MethodChannel, MissingPluginException;
+import 'package:flutter/widgets.dart';
+
+import '../bridge/api.dart' show BistreNativeBridge;
+import '../bridge/bistre_engine.dart';
+import '../design/primitives/folio_error_fallback.dart';
+import '../features/shell/controller/folio_controller.dart';
+import '../l10n/bistre_localizations.dart';
+import '../l10n/l10n_keys.g.dart';
+import '../platform/crash_recorder.dart';
+import '../platform/host_bridge.dart';
+import '../platform/host_channel.dart';
+import '../platform/host_memory.dart';
+import '../platform/target_platform.dart';
+import 'bistre_root_app_shell.dart';
+
+/// Shared bootstrap controllers created synchronously before `runApp` with zero pre-mount I/O.
+typedef BistreBootstrapHandles = ({
+  Stopwatch bootClock,
+  BistreLocalizationController l10nController,
+  FolioController folioController,
+});
+
+/// Resolves the isolated local data directory for SQLite + encrypted `SecretVault`:
+/// 1. Explicit `BISTRE_DATA_DIR` environment variable override (when set)
+/// 2. Prewarmed Android data directory (when provided by Android host)
+/// 3. Debug / dev builds: `<repo>/.bistre-dev/` (falls back to OS app-data dir if detached)
+/// 4. Release / production builds: direct OS application data directory (no `path_provider`).
+Future<(Directory, bool)> resolveBistreDataDir({
+  String? prewarmedAndroidDir,
+}) async {
+  (Directory, bool) ensure(Directory d, bool dev) {
+    if (kTargetIsAndroid && !d.existsSync()) {
+      d.createSync(recursive: true);
+    }
+    return (d, dev);
+  }
+
+  final envOverride = Platform.environment['BISTRE_DATA_DIR']?.trim() ?? '';
+  if (envOverride.isNotEmpty) {
+    return ensure(
+      Directory(envOverride),
+      kDebugMode || envOverride.contains('.bistre-dev'),
+    );
+  }
+  final prewarmed = prewarmedAndroidDir?.trim() ?? '';
+  if (prewarmed.isNotEmpty) {
+    return (Directory(prewarmed), kDebugMode);
+  }
+  if (kDebugMode) {
+    final repoRoot =
+        _findRepoRoot(Directory.current) ??
+        _findRepoRoot(File(Platform.resolvedExecutable).parent);
+    if (repoRoot != null) {
+      return ensure(Directory('${repoRoot.path}/.bistre-dev'), true);
+    }
+  }
+  if (kTargetIsWindows) {
+    final localAppData = Platform.environment['LOCALAPPDATA']?.trim() ?? '';
+    if (localAppData.isNotEmpty) {
+      return ensure(
+        Directory('$localAppData\\${kDebugMode ? 'Bistre-Dev' : 'Bistre'}'),
+        kDebugMode,
+      );
+    }
+  }
+  if (kTargetIsAndroid) {
+    try {
+      final androidDir = await const MethodChannel(kBistreHostChannelName)
+          .invokeMethod<String>('getAppDataDir');
+      if (androidDir != null && androidDir.trim().isNotEmpty) {
+        return ensure(
+          Directory('${androidDir.trim()}/bistre_data'),
+          kDebugMode,
+        );
+      }
+    } on MissingPluginException {
+      // Headless unit test without Android host activity.
+    }
+  }
+  final home = Platform.environment['HOME']?.trim() ?? '';
+  if (kTargetIsMacOS && home.isNotEmpty) {
+    const folder = kDebugMode ? 'Bistre-Dev' : 'Bistre';
+    return ensure(
+      Directory('$home/Library/Application Support/$folder'),
+      kDebugMode,
+    );
+  }
+  final xdg = Platform.environment['XDG_DATA_HOME']?.trim() ?? '';
+  final base = xdg.isNotEmpty
+      ? xdg
+      : (home.isNotEmpty ? '$home/.local/share' : Directory.systemTemp.path);
+  return ensure(
+    Directory('$base/${kDebugMode ? 'bistre-dev' : 'bistre'}'),
+    kDebugMode,
+  );
+}
+
+Directory? _findRepoRoot(Directory start) {
+  var dir = start.absolute;
+  for (var depth = 0; depth < 12; depth++) {
+    if (File('${dir.path}/AGENTS.md').existsSync() &&
+        File('${dir.path}/Cargo.toml').existsSync()) {
+      return dir;
+    }
+    final parent = dir.parent;
+    if (parent.path == dir.path) break;
+    dir = parent;
+  }
+  return null;
+}
+
+/// Initializes Flutter binding, error widget, image cache cap, and root controllers.
+BistreBootstrapHandles createBistreBootstrapControllers() {
+  final bootClock = Stopwatch()..start();
+  debugPrint(
+    '[BISTRE_PERF] phase=dart_isolate_ready epoch_ms=${DateTime.now().millisecondsSinceEpoch}',
+  );
+  WidgetsFlutterBinding.ensureInitialized();
+  ErrorWidget.builder = FolioErrorFallback.fromFlutterError;
+  configureImageCacheCap(lowMemory: false);
+
+  final l10nController = BistreLocalizationController.fromPlatformLocale();
+  late final FolioController folioController;
+  folioController = FolioController(
+    gateway: FrbBistreEngineGateway(),
+    defaultThreadTitle: l10nController.t(L10nKey.sidebarNewFolio),
+    translateKey: l10nController.t,
+    onLocaleSynced: (locale) {
+      l10nController.setLocale(locale);
+      if (l10nController.hasL10nKey(L10nKey.sidebarNewFolio)) {
+        folioController.defaultThreadTitle = l10nController.t(
+          L10nKey.sidebarNewFolio,
+        );
+      }
+    },
+    onClockFormatSynced: l10nController.setClockFormat,
+    isDevEnvironment: kDebugMode,
+  );
+  return (
+    bootClock: bootClock,
+    l10nController: l10nController,
+    folioController: folioController,
+  );
+}
+
+/// Asserts that FFI bridge initialization remains deferred until after `runApp`.
+void assertNativeBridgeNotInitialized(String message) {
+  assert(!BistreNativeBridge.isInitialized, message);
+}
+
+/// Logs first-frame performance timing once the initial Flutter frame paints.
+void logFirstFrameAfterPaint(Stopwatch? bootClock) {
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (bootClock != null) {
+      debugPrint(
+        '[BISTRE_PERF] phase=first_frame epoch_ms=${DateTime.now().millisecondsSinceEpoch} first_frame_ms=${bootClock.elapsedMilliseconds} rss_bytes=${ProcessInfo.currentRss}',
+      );
+    }
+  });
+}
+
+/// Runs post-frame GPU cache config, locale loading, crash recorder wiring, and engine bootstrap.
+Future<void> runBistreBootstrap({
+  required Stopwatch bootClock,
+  required BistreLocalizationController l10nController,
+  required FolioController folioController,
+  String? prewarmedAndroidDir,
+  VoidCallback? onAfterBootstrap,
+}) async {
+  unawaited(configureGpuResourceCacheCap(lowMemory: false));
+  final (dataDir, isDevEnv) = await resolveBistreDataDir(
+    prewarmedAndroidDir: prewarmedAndroidDir,
+  );
+
+  void recordCrash(Object error, StackTrace? stack) {
+    CrashRecorder.recordSync(dataDir.path, error, stack);
+    if (folioController.bootState != BootState.ready) {
+      CrashRecorder.recordStartupCrashSync(dataDir.path);
+    }
+  }
+
+  final prevFlutterError = FlutterError.onError;
+  FlutterError.onError = (details) {
+    recordCrash(details.exception, details.stack);
+    prevFlutterError?.call(details);
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    recordCrash(error, stack);
+    return false;
+  };
+
+  folioController.isDevEnvironment = isDevEnv;
+  await folioController.lifecycleController.bootstrap(
+    dataDir.path,
+    deferPostBoot: true,
+    onReadyPainted: () {
+      debugPrint(
+        '[BISTRE_PERF] chat_ready_ms=${bootClock.elapsedMilliseconds} threads=${folioController.threads.length}',
+      );
+    },
+  );
+  onAfterBootstrap?.call();
+}
+
+/// Shared lifecycle host around [BistreRootAppShell] used by both desktop and Android apps.
+class BistreAppShellHost extends StatefulWidget {
+  const BistreAppShellHost({
+    super.key,
+    required this.l10nController,
+    required this.folioController,
+    required this.home,
+    this.syncAndroidSystemUi = false,
+    this.onLanguageChanged,
+    this.onAttachPlatformListeners,
+    this.onPostFirstFrame,
+  });
+
+  final BistreLocalizationController l10nController;
+  final FolioController folioController;
+  final Widget home;
+  final bool syncAndroidSystemUi;
+  final VoidCallback? onLanguageChanged;
+  final VoidCallback? Function(FolioController controller)?
+  onAttachPlatformListeners;
+  final void Function(FolioController controller, bool Function() isMounted)?
+  onPostFirstFrame;
+
+  @override
+  State<BistreAppShellHost> createState() => _BistreAppShellHostState();
+}
+
+class _BistreAppShellHostState extends State<BistreAppShellHost>
+    with WidgetsBindingObserver {
+  bool _appResumed = true;
+  VoidCallback? _detachPlatformListeners;
+  VoidCallback? _detachL10nIdleClear;
+
+  void _followLanguage() {
+    if (!widget.l10nController.hasL10nKey(L10nKey.sidebarNewFolio)) return;
+    widget.folioController.defaultThreadTitle = widget.l10nController.t(
+      L10nKey.sidebarNewFolio,
+    );
+    widget.onLanguageChanged?.call();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _detachL10nIdleClear = IdleMemoryManager.instance.registerCacheClearHook(
+      widget.l10nController.clearDecodeCaches,
+    );
+    _followLanguage();
+    widget.l10nController.addListener(_followLanguage);
+    BistreHostBridge.attachFilesDroppedListener(_onFilesDropped);
+    BistreHostBridge.attachMediaPlaybackFailedListener(_onMediaPlaybackFailed);
+    _detachPlatformListeners = widget.onAttachPlatformListeners?.call(
+      widget.folioController,
+    );
+    final postFrame = widget.onPostFirstFrame;
+    if (postFrame != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) postFrame(widget.folioController, () => mounted);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    widget.l10nController.removeListener(_followLanguage);
+    BistreHostBridge.detachFilesDroppedListener(_onFilesDropped);
+    BistreHostBridge.detachMediaPlaybackFailedListener(_onMediaPlaybackFailed);
+    _detachPlatformListeners?.call();
+    _detachL10nIdleClear?.call();
+    super.dispose();
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    if (IdleMemoryManager.instance.isDispatchingMemoryPressure) return;
+    widget.folioController.lifecycleController.evictIdleCaches(
+      clearImageCache: true,
+      clearLiveImages: true,
+      trimHost: false,
+    );
+  }
+
+  void _onMediaPlaybackFailed() =>
+      widget.folioController.threadTransferController.onMediaPlaybackFailed();
+
+  void _onFilesDropped(List<String> paths) => paths.forEach(
+    widget.folioController.attachmentController.attachLocalFile,
+  );
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final resumed = state == AppLifecycleState.resumed;
+    if (_appResumed != resumed && mounted) {
+      setState(() => _appResumed = resumed);
+    }
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      unawaited(widget.folioController.persistCurrentWindowBounds());
+      unawaited(widget.folioController.flushPendingDraft());
+    }
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      widget.folioController.lifecycleController.evictIdleCaches(
+        clearImageCache: true,
+        clearLiveImages: true,
+      );
+    }
+    if (state == AppLifecycleState.resumed) {
+      unawaited(widget.folioController.lifecycleController.onAppResumed());
+    }
+    if (state == AppLifecycleState.detached) {
+      unawaited(widget.folioController.lifecycleController.shutdownEngine());
+    }
+  }
+
+  @override
+  Future<AppExitResponse> didRequestAppExit() async {
+    await widget.folioController.lifecycleController.shutdownEngine();
+    return AppExitResponse.exit;
+  }
+
+  String _windowTitle(FolioController ctrl) {
+    final l10n = widget.l10nController;
+    if (ctrl.settingsOpen) return l10n.t(L10nKey.appWindowTitleSettings);
+    final title = ctrl.activeThread?.title.trim() ?? '';
+    if (title.isEmpty) return l10n.t(L10nKey.appTitle);
+    return l10n.t(
+      ctrl.isStreaming
+          ? L10nKey.appWindowTitleReplying
+          : L10nKey.appWindowTitle,
+      {'title': title},
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => BistreRootAppShell(
+    l10nController: widget.l10nController,
+    folioController: widget.folioController,
+    appTitle: () => widget.l10nController.t(L10nKey.appTitle),
+    windowTitle: () => _windowTitle(widget.folioController),
+    windowTitleListenable: widget.folioController,
+    tickersEnabled: _appResumed,
+    syncAndroidSystemUi: widget.syncAndroidSystemUi,
+    home: widget.home,
+  );
+}

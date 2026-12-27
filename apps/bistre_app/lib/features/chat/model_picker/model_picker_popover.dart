@@ -13,9 +13,8 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../chat/composer/thinking_control.dart';
-import '../controller/folio_controller.dart';
-import 'inline_title_editor.dart' show buildManageProvidersRow;
+import '../../shell/controller/folio_controller.dart';
+import '../composer/thinking_control.dart';
 import 'model_picker_metadata.dart';
 import 'model_picker_unconfigured_footer.dart';
 

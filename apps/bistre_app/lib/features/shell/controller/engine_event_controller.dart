@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../../platform/desktop_host.dart';
+import '../../../platform/host_bridge.dart';
 import 'folio_controller.dart';
 import 'folio_controller_base.dart';
 import 'stores/thread_workspace_helpers.dart';
@@ -161,7 +161,7 @@ class EngineEventController {
     switch (event) {
       case RunStartedEvent():
         _ses.clearBackoffFor(event.threadId);
-        BistreDesktopHost.clearFailureAlertForThread(event.threadId);
+        BistreHostBridge.desktop?.clearFailureAlertForThread(event.threadId);
         _folio.agentRunController.onRunStarted(event.threadId, event.nodeId);
         if (!_ts.threads.any((t) => t.id == event.threadId)) {
           unawaited(
@@ -278,7 +278,7 @@ class EngineEventController {
         unawaited(() async {
           if (event.action == 'quit') {
             await _folio.lifecycleController.shutdownEngine();
-            await BistreDesktopHost.quitWindow();
+            await BistreHostBridge.desktop?.quitWindow();
           }
         }());
       case EventStreamRestoredEvent():

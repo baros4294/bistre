@@ -10,9 +10,9 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/power_guard_host.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../shared/schema_settings_sheet.dart';
+import '../shared/settings_rows.dart';
 import '../shell/android_setup_modals.dart';
-import '../shell/schema_settings_sheet.dart';
-import '../shell/settings_rows.dart';
 import 'android_termux_bridge_card.dart';
 
 /// Background survival, keep-awake, and unattended approval policy section for Agent > Background.

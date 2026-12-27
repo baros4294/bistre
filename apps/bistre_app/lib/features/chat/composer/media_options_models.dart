@@ -1,24 +1,17 @@
 import 'package:flutter/widgets.dart' show immutable;
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../bridge/wire_map_helpers.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 
 final RegExp _kTrailingZeros = RegExp(r'0+$');
-const Object _keep = Object();
-T? _pick<T>(Object? next, T? current) =>
-    identical(next, _keep) ? current : next as T?;
-
-String? _optStr(Object? v) {
-  if (v is! String) return null;
-  final s = v.trim();
-  return s.isEmpty ? null : s;
-}
-
-int? _optInt(Object? v) => v is num && v.isFinite ? v.toInt() : null;
-bool? _optBool(Object? v) => v is bool ? v : null;
-Map<String, Object?> _subMap(Object? v) =>
-    v is Map<String, Object?> ? v : const {};
+const Object _keep = kWireKeep;
+T? _pick<T>(Object? next, T? current) => wirePick<T>(next, current);
+String? _optStr(Object? v) => wireOptStr(v);
+int? _optInt(Object? v) => wireOptInt(v);
+bool? _optBool(Object? v) => wireOptBool(v);
+Map<String, Object?> _subMap(Object? v) => wireSubMap(v);
 
 bool isPositiveFinite(double? v) => v != null && v.isFinite && v > 0;
 

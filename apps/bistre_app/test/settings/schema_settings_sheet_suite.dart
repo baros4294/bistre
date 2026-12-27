@@ -12,7 +12,7 @@ import 'package:bistre_app/features/settings/agent/shared_memory_section.dart';
 import 'package:bistre_app/features/settings/agent/shared_schedule_section.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_settings_view.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_theme_customizer.dart';
-import 'package:bistre_app/features/settings/shell/schema_settings_sheet.dart';
+import 'package:bistre_app/features/settings/shared/schema_settings_sheet.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';

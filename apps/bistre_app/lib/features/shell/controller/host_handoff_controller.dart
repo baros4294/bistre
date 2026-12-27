@@ -2,8 +2,8 @@ import 'dart:async';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/android_host_contract.dart';
-import '../../../platform/desktop_host.dart';
+import '../../../platform/host_bridge.dart';
+import '../../../platform/host_handoff_models.dart';
 import '../../../platform/power_guard_host.dart';
 import 'folio_controller.dart';
 
@@ -43,7 +43,7 @@ class HostHandoffController {
       }
     }
     final q = _ses.pendingHostHandoffs;
-    while (q.length >= AndroidHostContract.maxPendingHandoffs) {
+    while (q.length >= kMaxPendingHostHandoffs) {
       q.removeAt(0);
     }
     q.add(handoff);
@@ -61,7 +61,7 @@ class HostHandoffController {
     bool deferFolder(HostHandoff h) =>
         !includeWorkspaceFolders &&
         h.kind == HostHandoffKind.pickerResult &&
-        h.pickerKind == AndroidHostContract.pickerKindFolder;
+        h.pickerKind == kPickerKindFolder;
     final toApply = [
       for (final h in _ses.pendingHostHandoffs)
         if (!deferFolder(h)) h,
@@ -89,9 +89,9 @@ class HostHandoffController {
   void _applyPickerHandoff(AndroidPendingPickerResult result) {
     _ses.lastRecoveredPickerResult = result;
     switch (result.kind) {
-      case AndroidHostContract.pickerKindFile:
+      case kPickerKindFile:
         _folio.attachmentController.attachLocalFile(result.path);
-      case AndroidHostContract.pickerKindFolder:
+      case kPickerKindFolder:
         unawaited(
           _folio.threadWorkspaceController.addAndActivateWorkspaceFolder(
             result.path,
@@ -185,7 +185,7 @@ class HostHandoffController {
       await reply(res.ok, res.outputText);
       return;
     }
-    final res = await BistreDesktopHost.runComputerUseAction(
+    final res = await BistreHostBridge.runComputerUseAction(
       parsed,
       translateKey: _folio.tKey,
     );

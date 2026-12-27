@@ -7,7 +7,7 @@ import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/calm_chime.dart';
-import '../../../platform/desktop_host.dart';
+import '../../../platform/host_bridge.dart';
 import '../../chat/feed/plain_preview.dart';
 import 'folio_controller.dart';
 import 'folio_controller_base.dart';
@@ -85,7 +85,7 @@ class VoiceController {
   }
 
   Future<String?> _captureAndTranscribeFallback(int seq) async {
-    if (!BistreDesktopHost.canCaptureMic) return null;
+    if (!BistreHostBridge.canCaptureMic) return null;
     final done = Completer<bool>();
     _ses.chatState.dictationFallbackCompleter = done;
     final rawPcm = await captureDictationMicPcm(
@@ -135,9 +135,9 @@ class VoiceController {
   }
 
   Future<String?> _readRawDictation() =>
-      !BistreDesktopHost.canDictate && BistreDesktopHost.canCaptureMic
+      !BistreHostBridge.canDictate && BistreHostBridge.canCaptureMic
       ? Future<String?>.value('${_kDictateStatusPrefix}mic_unavailable')
-      : BistreDesktopHost.dictateVoiceOnce();
+      : BistreHostBridge.dictateVoiceOnce();
 
   Future<String?> dictateVoiceOnce() async {
     if (_med.dictatingActive) {
@@ -158,7 +158,7 @@ class VoiceController {
         switch (text.substring(_kDictateStatusPrefix.length)) {
           case 'mic_unavailable':
             if (!_med.dictatingActive) return null;
-            if (BistreDesktopHost.canCaptureMic) {
+            if (BistreHostBridge.canCaptureMic) {
               return await _captureAndTranscribeFallback(seq);
             }
             _folio.showToast(
@@ -204,7 +204,7 @@ class VoiceController {
       pending.complete(!pause && commit);
       if (!pause && commit) return;
     }
-    await BistreDesktopHost.stopVoiceDictation();
+    await BistreHostBridge.stopVoiceDictation();
   }
 
   Future<void> pauseDictation() => _endDictation(pause: true);
@@ -244,7 +244,7 @@ class VoiceController {
     int epoch,
   ) async {
     if (_ttsEpoch != epoch || _ses.disposed) return;
-    final spoke = await BistreDesktopHost.speakTextAloud(plain);
+    final spoke = await BistreHostBridge.speakTextAloud(plain);
     if (!spoke && _ttsEpoch == epoch && _med.speakingNodeId == nodeId) {
       _folio.showToast(L10nKey.toastReadAloudUnavailable);
     }
@@ -266,10 +266,7 @@ class VoiceController {
         );
         if (_ttsEpoch != epoch || _ses.disposed) return;
         if (wav.isNotEmpty &&
-            await BistreDesktopHost.playWavBytes(
-              wav,
-              waitForCompletion: true,
-            )) {
+            await BistreHostBridge.playWavBytes(wav, waitForCompletion: true)) {
           return;
         }
       }
@@ -287,7 +284,7 @@ class VoiceController {
   Future<void> stopSpeaking() async {
     _ttsEpoch++;
     _setSpeakingNodeId(null);
-    await BistreDesktopHost.stopAudioPlayback();
+    await BistreHostBridge.stopAudioPlayback();
   }
 
   Future<void> toggleLiveVoiceSession() async {
@@ -331,7 +328,7 @@ class VoiceController {
         return;
       }
       _med.liveVoiceSessionId = sid;
-      BistreDesktopHost.attachMicPcmListener((pcm) {
+      BistreHostBridge.attachMicPcmListener((pcm) {
         if (_med.liveVoiceSessionId case final id?) {
           try {
             final bytes = base64Decode(pcm);
@@ -344,10 +341,10 @@ class VoiceController {
           unawaited(_gw.sendLiveVoicePcmChunk(sessionId: id, pcmBase64: pcm));
         }
       });
-      final micStarted = await BistreDesktopHost.startMicCapture();
+      final micStarted = await BistreHostBridge.startMicCapture();
       if (_ses.disposed || _med.liveVoiceSessionId != sid) {
-        BistreDesktopHost.detachMicPcmListener();
-        if (micStarted) await BistreDesktopHost.stopMicCapture();
+        BistreHostBridge.detachMicPcmListener();
+        if (micStarted) await BistreHostBridge.stopMicCapture();
         return;
       }
       if (!micStarted) {
@@ -374,7 +371,7 @@ class VoiceController {
     var heard = (await _readRawDictation() ?? '').trim();
     if (_med.liveVoiceSessionId != 'hands_free') return;
     if (heard == '${_kDictateStatusPrefix}mic_unavailable' &&
-        BistreDesktopHost.canCaptureMic) {
+        BistreHostBridge.canCaptureMic) {
       final seq = ++_ses.chatState.dictationSeq;
       heard = (await _captureAndTranscribeFallback(seq) ?? '').trim();
       if (_med.liveVoiceSessionId != 'hands_free' || heard.isEmpty) return;
@@ -408,10 +405,10 @@ class VoiceController {
     if (pendingFallback != null && !pendingFallback.isCompleted) {
       pendingFallback.complete(false);
     }
-    if (wasHandsFree) await BistreDesktopHost.stopVoiceDictation();
-    BistreDesktopHost.detachMicPcmListener();
-    await BistreDesktopHost.stopMicCapture();
-    await BistreDesktopHost.stopAudioPlayback();
+    if (wasHandsFree) await BistreHostBridge.stopVoiceDictation();
+    BistreHostBridge.detachMicPcmListener();
+    await BistreHostBridge.stopMicCapture();
+    await BistreHostBridge.stopAudioPlayback();
     if (sid != null && sid != 'hands_free') {
       await _folio.nonFatalVoid(
         'stop_live_voice',
@@ -429,7 +426,7 @@ class VoiceController {
     }
     _med.liveVoiceState = event.state;
     if (event.state == 'interrupted') {
-      unawaited(BistreDesktopHost.stopAudioPlayback());
+      unawaited(BistreHostBridge.stopAudioPlayback());
       _med.liveVoiceState = 'listening';
     } else if (event.state == 'error' || event.state == 'closed') {
       if (event.state == 'error') {
@@ -439,8 +436,8 @@ class VoiceController {
       }
       _med.liveVoiceSessionId = null;
       _resetVoiceAmplitude();
-      BistreDesktopHost.detachMicPcmListener();
-      unawaited(BistreDesktopHost.stopMicCapture());
+      BistreHostBridge.detachMicPcmListener();
+      unawaited(BistreHostBridge.stopMicCapture());
     }
     _notifyVoiceControls();
   }
@@ -462,7 +459,7 @@ class VoiceController {
     if (event.sessionId != _med.liveVoiceSessionId) return;
     try {
       final wav = base64Decode(event.wavBase64);
-      if (wav.isNotEmpty) unawaited(BistreDesktopHost.playWavBytes(wav));
+      if (wav.isNotEmpty) unawaited(BistreHostBridge.playWavBytes(wav));
     } on FormatException catch (e) {
       _folio.noteNonFatal('live_voice_audio_decode', e);
     }

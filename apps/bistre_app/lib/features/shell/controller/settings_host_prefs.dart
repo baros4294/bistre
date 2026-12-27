@@ -7,8 +7,8 @@ import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/desktop_host.dart';
 import '../../../platform/font_manager.dart';
+import '../../../platform/host_bridge.dart';
 import 'folio_controller.dart';
 
 /// Fonts, desktop window bounds, keyboard shortcuts, privacy title, links,
@@ -91,7 +91,7 @@ mixin SettingsHostPrefsMixin on SettingsControllerBase {
 
   Future<void> persistCurrentWindowBounds() async {
     if (session.bootState != BootState.ready) return;
-    final bounds = await BistreDesktopHost.readWindowBounds();
+    final bounds = await BistreHostBridge.desktop?.readWindowBounds();
     if (bounds != null) await persistWindowBounds(bounds, immediate: true);
   }
 
@@ -158,11 +158,12 @@ mixin SettingsHostPrefsMixin on SettingsControllerBase {
     final wasMasked = prefs.lastWindowTitleKey?.startsWith('true|') ?? false;
     prefs.lastWindowTitleKey = key;
     if (!masked && !wasMasked) return;
-    unawaited(
-      BistreDesktopHost.setWindowTitle(
-        effectiveWindowTitle(appTitle: appTitle),
-      ),
-    );
+    final desktop = BistreHostBridge.desktop;
+    if (desktop != null) {
+      unawaited(
+        desktop.setWindowTitle(effectiveWindowTitle(appTitle: appTitle)),
+      );
+    }
   }
 
   // --- Shortcuts ---
@@ -199,7 +200,7 @@ mixin SettingsHostPrefsMixin on SettingsControllerBase {
   // --- Links, Clipboard & Toasts ---
 
   Future<void> openWebLink(String url) async {
-    if (!await BistreDesktopHost.openWebLink(url)) {
+    if (!await BistreHostBridge.openWebLink(url)) {
       folio.showToast(L10nKey.chatSourceOpenFailed, tone: ToastTone.error);
     }
   }

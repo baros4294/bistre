@@ -7,13 +7,15 @@ import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/primitives/ink_text_style.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../controller/folio_controller.dart';
 import 'global_search_hit_card.dart';
+
+export '../../../design/layout/fuzzy_search.dart'
+    show buildFuzzyHighlightedLabel;
 
 /// Section groups for the Keyboard Shortcuts Overlay vertical rail and filter.
 enum ShortcutSection { all, navigation, chat, search, focus }
@@ -98,68 +100,6 @@ Widget buildEditorialSectionHeader({
     ),
   ],
 );
-
-/// Renders an editorial row label with diacritic-tolerant fuzzy match highlight spans
-/// (and underline emphasis under `theme.reducedEffects` / High Contrast).
-Widget buildFuzzyHighlightedLabel({
-  required BuildContext context,
-  required BistreThemeData theme,
-  required String text,
-  required String query,
-  required bool isSelected,
-  bool singleLine = true,
-  TextDirection? textDirection,
-}) {
-  final ranges = query.trim().isEmpty
-      ? const <({int start, int end})>[]
-      : findFuzzyHighlightRanges(text, query);
-  final weight = isSelected ? FontWeight.w600 : FontWeight.w400;
-  if (ranges.isEmpty) {
-    return InkText.compact(
-      text,
-      color: theme.inkPrimary,
-      fontWeight: weight,
-      singleLine: singleLine,
-      textDirection: textDirection,
-    );
-  }
-  final base = resolveInkTextStyle(
-    InkTextRole.bodyCompact,
-    theme,
-    color: theme.inkPrimary,
-    boldText: MediaQuery.maybeBoldTextOf(context) ?? false,
-    fontWeight: weight,
-  );
-  final hl = GlobalSearchHitCard.matchHighlightColors(theme);
-  final matchStyle = base.copyWith(
-    color: hl.ink,
-    fontWeight: FontWeight.w600,
-    backgroundColor: hl.wash,
-    decoration: theme.reducedEffects ? TextDecoration.underline : null,
-    decorationColor: theme.reducedEffects ? hl.ink : null,
-    decorationThickness: theme.reducedEffects ? 1.75 : null,
-  );
-  final spans = <InlineSpan>[];
-  var pos = 0;
-  for (final r in ranges) {
-    if (r.start > pos) {
-      spans.add(TextSpan(text: text.substring(pos, r.start), style: base));
-    }
-    spans.add(
-      TextSpan(text: text.substring(r.start, r.end), style: matchStyle),
-    );
-    pos = r.end;
-  }
-  if (pos < text.length) {
-    spans.add(TextSpan(text: text.substring(pos), style: base));
-  }
-  return Text.rich(
-    TextSpan(style: base, children: spans),
-    maxLines: singleLine ? 1 : null,
-    overflow: singleLine ? TextOverflow.ellipsis : null,
-    textDirection: textDirection,
-  );
-}
 
 /// Builds the full live shortcut directory using [ctrl.shortcutFor] so any user
 /// rebindings in Settings appear immediately.

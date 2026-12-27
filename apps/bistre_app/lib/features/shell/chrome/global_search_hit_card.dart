@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/layout/fuzzy_search.dart'
+    show fuzzyMatchHighlightColors;
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -73,30 +75,7 @@ class GlobalSearchHitCard extends StatelessWidget {
   static ({Color ink, Color wash}) matchHighlightColors(
     BistreThemeData theme, {
     Color? surfaceBg,
-  }) {
-    final baseBg = surfaceBg ?? theme.bgElevated;
-    final minRatio = theme.reducedEffects ? 7.0 : 4.5;
-    final wash = theme.selectionFill;
-    final effectiveBg = BistreHsv.blendOver(wash, baseBg);
-    final brassContrast = BistreAccentOption.contrastRatio(
-      theme.accentBrass,
-      effectiveBg,
-    );
-    if (brassContrast >= minRatio) {
-      return (ink: theme.accentBrass, wash: wash);
-    }
-    final primaryContrast = BistreAccentOption.contrastRatio(
-      theme.inkPrimary,
-      effectiveBg,
-    );
-    if (primaryContrast >= minRatio) {
-      return (ink: theme.inkPrimary, wash: wash);
-    }
-    return (
-      ink: theme.inkPrimary,
-      wash: theme.bgSurface.withValues(alpha: 0.35),
-    );
-  }
+  }) => fuzzyMatchHighlightColors(theme, surfaceBg: surfaceBg);
 
   static String _pad2(int n) => n.toString().padLeft(2, '0');
 

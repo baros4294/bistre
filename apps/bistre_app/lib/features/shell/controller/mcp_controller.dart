@@ -6,10 +6,10 @@ import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/pasted_file_staging.dart';
-import '../../settings/agent/mcp_json_import.dart';
 import 'folio_controller.dart';
 import 'folio_controller_base.dart';
 import 'kv_persistence_helper.dart';
+import 'mcp_json_import.dart';
 
 /// Manages MCP server configurations, bearer tokens, registry search, tool
 /// discovery, and JSON/file import.

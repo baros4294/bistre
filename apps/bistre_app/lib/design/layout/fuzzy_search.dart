@@ -1,6 +1,10 @@
 import 'package:flutter/widgets.dart' show visibleForTesting;
 
-export 'vertical_fuzzy_picker.dart' show VerticalFuzzyPicker;
+export 'vertical_fuzzy_picker.dart'
+    show
+        VerticalFuzzyPicker,
+        buildFuzzyHighlightedLabel,
+        fuzzyMatchHighlightColors;
 
 /// Fast case + Latin/Vietnamese/Arabic diacritic folding for interactive search.
 String normalizeFuzzyText(String input) {

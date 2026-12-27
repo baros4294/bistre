@@ -15,7 +15,7 @@ import 'package:bistre_app/features/chat/composer/folio_composer_parts.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/overlays/chat_overlays.dart';
 import 'package:bistre_app/features/settings/providers/provider_subpages.dart';
-import 'package:bistre_app/features/settings/shell/settings_error_banner.dart';
+import 'package:bistre_app/features/settings/shared/settings_error_banner.dart';
 import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
