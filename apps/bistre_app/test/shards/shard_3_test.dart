@@ -28,6 +28,7 @@ import '../markdown/markdown_parser_scaling_test.dart' as s02;
 import '../markdown/markdown_selection_copy_test.dart' as s01;
 import '../markdown/wave61_diagram_citation_craft_test.dart' as s37;
 import '../markdown/wave69_code_blocks_tables_terminal_test.dart' as s42;
+import '../markdown/wave75_editorial_math_mermaid_citations_test.dart' as s43;
 import '../settings/settings_full_width_layout_test.dart' as s22;
 import '../settings/settings_providers_test.dart' as s06;
 import '../settings/settings_search_focus_test.dart' as s11;
@@ -42,7 +43,7 @@ import '../studio/wave33_studio_workbench_test.dart' as s24;
 import '../studio/wave58_studio_comparison_telemetry_test.dart' as s36;
 import 'shard_harness.dart';
 
-/// Balanced Flutter test shard 3 (42 suites, lightweight warmup first).
+/// Balanced Flutter test shard 3 (43 suites, lightweight warmup first).
 const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('markdown/markdown_selection_copy_test.dart', s01.main),
   ShardSuite('markdown/markdown_parser_scaling_test.dart', s02.main),
@@ -89,6 +90,10 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('settings/unify_theme_onboarding_selectors_test.dart', s40.main),
   ShardSuite('design/wave68_onboarding_empty_error_states_test.dart', s41.main),
   ShardSuite('markdown/wave69_code_blocks_tables_terminal_test.dart', s42.main),
+  ShardSuite(
+    'markdown/wave75_editorial_math_mermaid_citations_test.dart',
+    s43.main,
+  ),
 ];
 
 void main() => runShard(shard3Suites);

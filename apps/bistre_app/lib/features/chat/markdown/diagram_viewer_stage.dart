@@ -112,7 +112,7 @@ class _DiagramViewerStageState extends State<DiagramViewerStage>
   Offset _pan = Offset.zero, _fromPan = Offset.zero, _toPan = Offset.zero;
   double _gestureStartScale = 1.0;
   Offset _gestureStartFocal = Offset.zero, _gestureStartPan = Offset.zero;
-  bool _hovered = false, _hasFocusWithin = false;
+  bool _hovered = false, _hasFocusWithin = false, _copied = false;
 
   DiagramViewportController get _ctrl => widget.controller ?? _ownCtrl;
 
@@ -360,7 +360,7 @@ class _DiagramViewerStageState extends State<DiagramViewerStage>
     final l10n = BistreLocalizations.of(context);
     final phone = isPhoneWidth(context);
     final revealTools =
-        phone || _hovered || _hasFocusWithin || _ctrl.isTransformed;
+        phone || _hovered || _hasFocusWithin || _ctrl.isTransformed || _copied;
     final sheetBg =
         widget.sheetBg ?? (theme.isDark ? theme.bgCanvas : theme.bgElevated);
     final body = _buildCanvasBody(context);
@@ -371,36 +371,44 @@ class _DiagramViewerStageState extends State<DiagramViewerStage>
         theme,
         sheetSurface: sheetBg,
         icon: widget.icon,
-        label: InkText.caption(
+        label: InkText(
           widget.title,
-          color: theme.inkSecondary,
+          role: InkTextRole.sectionEyebrow,
+          color: theme.reducedEffects ? theme.inkSecondary : theme.inkMuted,
           singleLine: true,
+          tabularFigures: true,
         ),
         actions: [
           RestAccessibleActions(
             visible: revealTools,
             collapseWhenHidden: false,
             reduceMotionOverride: widget.reduceMotionOverride,
-            child: _buildZoomControls(
-              theme,
-              l10n,
-              phone: phone,
-              showResetAtRest: false,
-            ),
+            child: bistreRow([
+              _buildZoomControls(
+                theme,
+                l10n,
+                phone: phone,
+                showResetAtRest: false,
+              ),
+              ...widget.leadingHeaderActions,
+              if (widget.onCopySource != null && widget.copySource != null)
+                BistreCopyIconButton(
+                  key: const Key('diagram_copy_source'),
+                  dimension: phone ? 30 : 26,
+                  color: theme.inkSecondary,
+                  copiedColor: theme.statusOk,
+                  deferChrome: true,
+                  semanticsLabel:
+                      widget.copySemanticsLabel ??
+                      l10n.t(L10nKey.chatMermaidCopySource),
+                  copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+                  onCopiedChanged: (v) {
+                    if (_copied != v && mounted) setState(() => _copied = v);
+                  },
+                  onCopy: () => widget.onCopySource!(widget.copySource!),
+                ),
+            ], spacing: 2),
           ),
-          ...widget.leadingHeaderActions,
-          if (widget.onCopySource != null && widget.copySource != null)
-            BistreCopyIconButton(
-              dimension: phone ? 30 : 26,
-              color: theme.inkSecondary,
-              copiedColor: theme.statusOk,
-              deferChrome: true,
-              semanticsLabel:
-                  widget.copySemanticsLabel ??
-                  l10n.t(L10nKey.chatMermaidCopySource),
-              copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
-              onCopy: () => widget.onCopySource!(widget.copySource!),
-            ),
         ],
       );
       content = widget.framed

@@ -344,26 +344,48 @@ Widget buildGroundingSourceRow(
   bool reduceMotionOverride = false,
 }) {
   final cited = source.citedText;
-  final title = source.title.isEmpty ? source.url : source.title;
-  Widget actionBtn(BistreUiIcon icon, L10nKey k, VoidCallback fn) =>
-      BistreIconButton(
-        icon: icon,
-        size: 13,
-        dimension: 28,
-        semanticsLabel: l10n.t(k),
-        onPressed: fn,
-      );
+  final isRawUrlTitle = source.title.isEmpty;
+  final title = isRawUrlTitle ? source.url : source.title;
+  final indexInk = theme.reducedEffects
+      ? theme.inkPrimary
+      : BistreAccentOption.readableInk(theme.accentBrass, [
+          theme.bgCanvas,
+        ], theme.inkPrimary);
   return BistreActionRow(
     builder: (ctx, hovered, hasFocusWithin) {
-      final actions = bistreRow([
-        actionBtn(BistreUiIcon.globe, L10nKey.chatSourceOpen, onOpenLink),
-        actionBtn(BistreUiIcon.copy, L10nKey.chatSourcesCopyUrl, onCopyLink),
-      ]);
       final showQuiet =
           !quietDesktopActions ||
           !isStudioDesktopWidth(ctx) ||
           hovered ||
           hasFocusWithin;
+      final reduceMotion =
+          reduceMotionOverride || BistreMotion.shouldReduceMotion(ctx);
+      Widget buildActions(double alphaScale) {
+        final iconColor = theme.inkSecondary.withValues(
+          alpha: theme.inkSecondary.a * alphaScale,
+        );
+        return bistreRow([
+          BistreIconButton(
+            icon: BistreUiIcon.globe,
+            size: 13,
+            dimension: 28,
+            color: iconColor,
+            deferChrome: true,
+            semanticsLabel: l10n.t(L10nKey.chatSourceOpen),
+            onPressed: onOpenLink,
+          ),
+          BistreCopyIconButton(
+            dimension: 28,
+            color: iconColor,
+            copiedColor: theme.statusOk,
+            deferChrome: true,
+            semanticsLabel: l10n.t(L10nKey.chatSourcesCopyUrl),
+            copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+            onCopy: onCopyLink,
+          ),
+        ]);
+      }
+
       return bistrePanel(
         hovered ? theme.hoverTint : null,
         radius: BistreRadius.control,
@@ -377,7 +399,7 @@ Widget buildGroundingSourceRow(
                 citationIndex != null
                     ? StudioLtrMetricText(
                         '[$citationIndex]',
-                        color: theme.accentBrass,
+                        color: indexInk,
                         fontWeight: FontWeight.w500,
                       )
                     : const BistreIcon.accent(BistreUiIcon.globe, size: 13),
@@ -386,15 +408,22 @@ Widget buildGroundingSourceRow(
             const SizedBox(width: 6),
             bistreColumn(
               [
-                OwnDirection(
-                  text: title,
-                  child: InkText.label(
-                    title,
-                    color: theme.inkPrimary,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
+                isRawUrlTitle
+                    ? InkText.label(
+                        title,
+                        color: theme.inkPrimary,
+                        singleLine: true,
+                        textDirection: TextDirection.ltr,
+                      )
+                    : OwnDirection(
+                        text: title,
+                        child: InkText.label(
+                          title,
+                          color: theme.inkPrimary,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
                 bistreRow(
                   [
                     InkText.caption(
@@ -441,14 +470,17 @@ Widget buildGroundingSourceRow(
               spacing: 2,
               start: true,
             ).exp,
-            quietDesktopActions
-                ? RestAccessibleActions(
-                    visible: showQuiet,
-                    collapseWhenHidden: false,
-                    reduceMotionOverride: reduceMotionOverride,
-                    child: actions,
-                  )
-                : actions,
+            if (!quietDesktopActions)
+              buildActions(1.0)
+            else if (reduceMotion)
+              buildActions(showQuiet ? 1.0 : 0.0)
+            else
+              TweenAnimationBuilder<double>(
+                tween: Tween<double>(end: showQuiet ? 1.0 : 0.0),
+                duration: BistreMotion.micro,
+                curve: BistreMotion.easeOut,
+                builder: (_, alphaScale, _) => buildActions(alphaScale),
+              ),
           ],
           max: true,
           crossAxisAlignment: CrossAxisAlignment.start,
