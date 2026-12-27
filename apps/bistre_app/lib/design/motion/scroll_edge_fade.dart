@@ -146,3 +146,35 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
     );
   }
 }
+
+/// Paints the horizontal [ScrollEdgeFade] gradients directly onto [canvas]
+/// for custom `RenderBox` scroll surfaces without widget tree overhead.
+void paintHorizontalScrollEdgeFade(
+  Canvas canvas, {
+  required double left,
+  required double top,
+  required double viewportWidth,
+  required double height,
+  required double scrollOffsetX,
+  required double maxScrollExtentX,
+  required double textScale,
+  required Color fadeColor,
+}) {
+  final extent = (22.0 * textScale).clamp(22.0, 48.0);
+  final solid = fadeColor.withValues(alpha: 1.0);
+  final clear = solid.withValues(alpha: 0.0);
+  if (scrollOffsetX > 0.5) {
+    final w = extent < viewportWidth ? extent : viewportWidth;
+    final rect = Rect.fromLTWH(left, top, w, height);
+    final shader = LinearGradient(colors: <Color>[solid, clear])
+        .createShader(rect);
+    canvas.drawRect(rect, Paint()..shader = shader);
+  }
+  if (scrollOffsetX < maxScrollExtentX - 0.5) {
+    final w = extent < viewportWidth ? extent : viewportWidth;
+    final rect = Rect.fromLTWH(left + viewportWidth - w, top, w, height);
+    final shader = LinearGradient(colors: <Color>[clear, solid])
+        .createShader(rect);
+    canvas.drawRect(rect, Paint()..shader = shader);
+  }
+}

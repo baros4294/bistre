@@ -162,8 +162,7 @@ impl SettingId {
 }
 
 /// Top-level Settings category tab identifier.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SettingTabId {
     General,
     Appearance,
@@ -171,13 +170,11 @@ pub enum SettingTabId {
     Trust,
     Agent,
     Data,
-    #[serde(other)]
     Unknown,
 }
 
 /// Platform visibility filter for a projected setting row.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum SettingPlatform {
     Desktop,
     DesktopNonWayland,
@@ -185,38 +182,31 @@ pub enum SettingPlatform {
     Android,
     DesktopOrAndroid,
     #[default]
-    #[serde(other)]
     All,
 }
 
 /// Visual layout hint for [`ControlSpec::SegmentedChoice`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ChoicePresentation {
     Segmented,
     OptionList,
     SearchableDropdown,
     #[default]
-    #[serde(other)]
     Dropdown,
 }
 
 /// One selectable option inside a [`ControlSpec::SegmentedChoice`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ControlChoice {
     pub value: String,
     pub label_key: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub literal_label: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub search_terms: Vec<String>,
 }
 
 /// Typed UI control specification projected from Rust for generic rendering in Flutter.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ControlSpec {
     Toggle {
         value: bool,
@@ -232,47 +222,38 @@ pub enum ControlSpec {
         max: i64,
         step: i64,
         default_value: i64,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         unit_key: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         scale_divisor: Option<i64>,
     },
     Text {
         value: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         placeholder_key: Option<String>,
-        #[serde(default)]
         secret: bool,
-        #[serde(default)]
         technical_ltr: bool,
     },
     Action {
         action_id: String,
         label_key: String,
-        #[serde(default)]
         destructive: bool,
     },
 }
 
 /// Flat setting row projected from Rust into the generic Flutter Settings sheet.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingRow {
     pub id: SettingId,
     pub anchor_key: String,
     pub tab: SettingTabId,
     pub section_id: String,
     pub label_key: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description_key: Option<String>,
-    #[serde(default)]
     pub platform: SettingPlatform,
     pub control: ControlSpec,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slash_verb: Option<String>,
 }
 
 /// Grouped settings section inside [`SettingsProjection`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingSection {
     pub id: String,
     pub tab: SettingTabId,
@@ -281,7 +262,7 @@ pub struct SettingSection {
 }
 
 /// Full schema-driven projection of all user settings for the generic Flutter Settings sheet.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsProjection {
     pub schema_version: u32,
     pub sections: Vec<SettingSection>,
@@ -306,7 +287,7 @@ pub struct SettingMutation {
 }
 
 /// Result of applying a [`SettingMutation`], returning refreshed state and projection.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingMutationResult {
     pub settings: AppSettings,
     pub ui_prefs_json: String,

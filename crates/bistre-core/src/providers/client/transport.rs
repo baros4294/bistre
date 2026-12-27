@@ -2,12 +2,15 @@
 
 use std::time::Instant;
 
-use bistre_protocol::{BistreResult, DiagnosticKey, ProviderDialect};
+#[cfg(any(test, feature = "replay-harness"))]
+use bistre_protocol::DiagnosticKey;
+use bistre_protocol::{BistreResult, ProviderDialect};
 
 use super::lifecycle::{resume_epoch, stalled_across_resume, until_cancelled};
 use super::stream::StreamCompletionRequest;
 use crate::http_clients::HttpResponse;
 use crate::providers::idle_timeout::StreamIdleTracker;
+#[cfg(any(test, feature = "replay-harness"))]
 use crate::run_machine::wire_tap::WireExchangeTap;
 use crate::sse::SseFramer;
 use crate::tool_spill::err_stream;
@@ -23,7 +26,7 @@ pub(super) async fn read_sse_stream(
     mut resp: HttpResponse,
     wire_dialect: ProviderDialect,
     state: &mut StreamState,
-    wire_tap: &mut WireExchangeTap<'_>,
+    #[cfg(any(test, feature = "replay-harness"))] wire_tap: &mut WireExchangeTap<'_>,
     idle_tracker: &mut StreamIdleTracker,
     callbacks: &mut StreamCallbacks<'_>,
 ) -> BistreResult<StreamOutcome> {
@@ -55,6 +58,7 @@ pub(super) async fn read_sse_stream(
                 };
                 if state.can_safely_retry() {
                     let err = err_stream(detail);
+                    #[cfg(any(test, feature = "replay-harness"))]
                     wire_tap.finish_stream_error(&err, true);
                     return Err(err);
                 }
@@ -83,6 +87,7 @@ pub(super) async fn read_sse_stream(
             wire_dialect,
             &mut sse,
             state,
+            #[cfg(any(test, feature = "replay-harness"))]
             wire_tap,
             idle_tracker,
             callbacks,
@@ -90,7 +95,14 @@ pub(super) async fn read_sse_stream(
             break;
         }
     }
-    finish_sse_stream(wire_dialect, sse, state, wire_tap, callbacks)
+    finish_sse_stream(
+        wire_dialect,
+        sse,
+        state,
+        #[cfg(any(test, feature = "replay-harness"))]
+        wire_tap,
+        callbacks,
+    )
 }
 
 fn process_sse_bytes(
@@ -98,7 +110,7 @@ fn process_sse_bytes(
     wire_dialect: ProviderDialect,
     sse: &mut SseFramer,
     state: &mut StreamState,
-    wire_tap: &mut WireExchangeTap<'_>,
+    #[cfg(any(test, feature = "replay-harness"))] wire_tap: &mut WireExchangeTap<'_>,
     idle_tracker: &mut StreamIdleTracker,
     callbacks: &mut StreamCallbacks<'_>,
 ) -> BistreResult<bool> {
@@ -106,8 +118,11 @@ fn process_sse_bytes(
         Ok(frames) => frames,
         Err(err) => {
             if state.can_safely_retry() {
-                let retryable = err.key == DiagnosticKey::ProviderStreamInterrupted;
-                wire_tap.finish_stream_error(&err, retryable);
+                #[cfg(any(test, feature = "replay-harness"))]
+                {
+                    let retryable = err.key == DiagnosticKey::ProviderStreamInterrupted;
+                    wire_tap.finish_stream_error(&err, retryable);
+                }
                 return Err(err);
             }
             crate::events::warn_err(
@@ -119,6 +134,7 @@ fn process_sse_bytes(
         }
     };
     for frame in frames {
+        #[cfg(any(test, feature = "replay-harness"))]
         wire_tap.push_frame(&frame);
         let before = state.semantic_delta_count;
         state.handle_frame(
@@ -136,14 +152,16 @@ fn finish_sse_stream(
     wire_dialect: ProviderDialect,
     mut sse: SseFramer,
     state: &mut StreamState,
-    wire_tap: &mut WireExchangeTap<'_>,
+    #[cfg(any(test, feature = "replay-harness"))] wire_tap: &mut WireExchangeTap<'_>,
     callbacks: &mut StreamCallbacks<'_>,
 ) -> BistreResult<StreamOutcome> {
     if state.out.cancelled {
+        #[cfg(any(test, feature = "replay-harness"))]
         wire_tap.finish_outcome(true, state.out.interrupted, &Ok(()));
         return Ok(std::mem::take(&mut state.out));
     }
     for frame in sse.finish_frames() {
+        #[cfg(any(test, feature = "replay-harness"))]
         wire_tap.push_frame(&frame);
         state.handle_frame(
             wire_dialect,
@@ -158,6 +176,7 @@ fn finish_sse_stream(
         (callbacks.on_delta)(&tail);
     }
     let finish_res = crate::long_decode::finish_stream(wire_dialect, state);
+    #[cfg(any(test, feature = "replay-harness"))]
     wire_tap.finish_outcome(state.out.cancelled, state.out.interrupted, &finish_res);
     finish_res?;
     Ok(std::mem::take(&mut state.out))

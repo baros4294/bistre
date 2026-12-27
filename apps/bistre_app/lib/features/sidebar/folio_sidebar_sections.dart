@@ -323,7 +323,7 @@ class SidebarPinnedList extends StatelessWidget {
           ),
         ),
         for (var i = 0; i < pinnedNodes.length; i++) ...[
-          if (i > 0) const FolioDivider(),
+          if (i > 0) BistreSpacing.xy(10, 0).pad(const FolioDivider()),
           _SidebarPinnedNodeRow(
             node: pinnedNodes[i],
             ctrl: ctrl,

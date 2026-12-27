@@ -22,14 +22,82 @@ pub(super) struct GeminiTextPart<'a> {
     pub(super) text: OptStr<'a>,
 }
 
-#[derive(Deserialize)]
-#[serde(untagged)]
 pub(super) enum GeminiThoughtSummary<'a> {
-    #[serde(borrow)]
     Text(Cow<'a, str>),
-    #[serde(borrow)]
     Parts(Vec<GeminiTextPart<'a>>),
     Other(IgnoredAny),
+}
+
+impl<'de: 'a, 'a> Deserialize<'de> for GeminiThoughtSummary<'a> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct ThoughtSummaryVisitor;
+        impl<'de> serde::de::Visitor<'de> for ThoughtSummaryVisitor {
+            type Value = GeminiThoughtSummary<'de>;
+
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a string, array of thought parts, or ignored JSON value")
+            }
+
+            fn visit_borrowed_str<E: serde::de::Error>(
+                self,
+                v: &'de str,
+            ) -> Result<Self::Value, E> {
+                Ok(GeminiThoughtSummary::Text(Cow::Borrowed(v)))
+            }
+
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(GeminiThoughtSummary::Text(Cow::Owned(v.to_owned())))
+            }
+
+            fn visit_string<E: serde::de::Error>(self, v: String) -> Result<Self::Value, E> {
+                Ok(GeminiThoughtSummary::Text(Cow::Owned(v)))
+            }
+
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut parts = Vec::new();
+                while let Some(part) = seq.next_element::<GeminiTextPart<'de>>()? {
+                    parts.push(part);
+                }
+                Ok(GeminiThoughtSummary::Parts(parts))
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                Ok(GeminiThoughtSummary::Other(IgnoredAny))
+            }
+
+            fn visit_bool<E: serde::de::Error>(self, _v: bool) -> Result<Self::Value, E> {
+                Ok(GeminiThoughtSummary::Other(IgnoredAny))
+            }
+
+            fn visit_i64<E: serde::de::Error>(self, _v: i64) -> Result<Self::Value, E> {
+                Ok(GeminiThoughtSummary::Other(IgnoredAny))
+            }
+
+            fn visit_u64<E: serde::de::Error>(self, _v: u64) -> Result<Self::Value, E> {
+                Ok(GeminiThoughtSummary::Other(IgnoredAny))
+            }
+
+            fn visit_f64<E: serde::de::Error>(self, _v: f64) -> Result<Self::Value, E> {
+                Ok(GeminiThoughtSummary::Other(IgnoredAny))
+            }
+
+            fn visit_none<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+                Ok(GeminiThoughtSummary::Other(IgnoredAny))
+            }
+
+            fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+                Ok(GeminiThoughtSummary::Other(IgnoredAny))
+            }
+        }
+        deserializer.deserialize_any(ThoughtSummaryVisitor)
+    }
 }
 
 #[derive(Default, Deserialize)]

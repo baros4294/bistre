@@ -85,14 +85,82 @@ pub struct WireErrorObj<'a> {
 }
 
 /// Typed zero-DOM representation of a provider `"error"` field (object, string, or ignored).
-#[derive(Debug, Deserialize)]
-#[serde(untagged)]
+#[derive(Debug)]
 pub enum WireError<'a> {
-    #[serde(borrow)]
     Obj(WireErrorObj<'a>),
-    #[serde(borrow)]
     Str(Cow<'a, str>),
     Other(IgnoredAny),
+}
+
+impl<'de: 'a, 'a> Deserialize<'de> for WireError<'a> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct WireErrorVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for WireErrorVisitor {
+            type Value = WireError<'de>;
+
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a provider error object, string, or ignored JSON value")
+            }
+
+            fn visit_borrowed_str<E: serde::de::Error>(
+                self,
+                v: &'de str,
+            ) -> Result<Self::Value, E> {
+                Ok(WireError::Str(Cow::Borrowed(v)))
+            }
+
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(WireError::Str(Cow::Owned(v.to_owned())))
+            }
+
+            fn visit_string<E: serde::de::Error>(self, v: String) -> Result<Self::Value, E> {
+                Ok(WireError::Str(Cow::Owned(v)))
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                map: A,
+            ) -> Result<Self::Value, A::Error> {
+                WireErrorObj::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+                    .map(WireError::Obj)
+            }
+
+            fn visit_bool<E: serde::de::Error>(self, _v: bool) -> Result<Self::Value, E> {
+                Ok(WireError::Other(IgnoredAny))
+            }
+
+            fn visit_i64<E: serde::de::Error>(self, _v: i64) -> Result<Self::Value, E> {
+                Ok(WireError::Other(IgnoredAny))
+            }
+
+            fn visit_u64<E: serde::de::Error>(self, _v: u64) -> Result<Self::Value, E> {
+                Ok(WireError::Other(IgnoredAny))
+            }
+
+            fn visit_f64<E: serde::de::Error>(self, _v: f64) -> Result<Self::Value, E> {
+                Ok(WireError::Other(IgnoredAny))
+            }
+
+            fn visit_none<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+                Ok(WireError::Other(IgnoredAny))
+            }
+
+            fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+                Ok(WireError::Other(IgnoredAny))
+            }
+
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Self::Value, A::Error> {
+                while seq.next_element::<IgnoredAny>()?.is_some() {}
+                Ok(WireError::Other(IgnoredAny))
+            }
+        }
+
+        deserializer.deserialize_any(WireErrorVisitor)
+    }
 }
 
 impl WireError<'_> {

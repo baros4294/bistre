@@ -42,11 +42,42 @@ struct SttPayload<'a> {
     body: &'a [u8],
 }
 
-#[derive(Deserialize)]
-#[serde(untagged)]
 enum SttSeconds {
     Int(u64),
     Float(f64),
+}
+
+impl<'de> Deserialize<'de> for SttSeconds {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct SttSecondsVisitor;
+        impl serde::de::Visitor<'_> for SttSecondsVisitor {
+            type Value = SttSeconds;
+
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a non-negative integer or floating-point number of seconds")
+            }
+
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
+                Ok(SttSeconds::Int(v))
+            }
+
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
+                match u64::try_from(v) {
+                    Ok(u) => Ok(SttSeconds::Int(u)),
+                    #[expect(
+                        clippy::cast_precision_loss,
+                        reason = "Negative signed seconds fall back to float representation matching serde untagged."
+                    )]
+                    Err(_) => Ok(SttSeconds::Float(v as f64)),
+                }
+            }
+
+            fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<Self::Value, E> {
+                Ok(SttSeconds::Float(v))
+            }
+        }
+        deserializer.deserialize_any(SttSecondsVisitor)
+    }
 }
 
 #[derive(Deserialize)]

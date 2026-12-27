@@ -63,6 +63,7 @@ impl OwnedWireOptions {
             disable_prompt_cache: opts.disable_prompt_cache,
             flatten_tool_history: opts.flatten_tool_history,
             gemini_cached_content: None,
+            #[cfg(any(test, feature = "replay-harness"))]
             replay_recorder: opts.replay_recorder.clone(),
         };
         Self {

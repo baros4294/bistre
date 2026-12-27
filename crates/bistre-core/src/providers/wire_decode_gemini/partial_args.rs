@@ -24,12 +24,45 @@ enum PartialLeafValue<'a> {
     Null,
 }
 
-#[derive(Deserialize)]
-#[serde(untagged)]
 enum GeminiPartialArgsWire<'a> {
-    #[serde(borrow)]
     Entries(Vec<GeminiPartialEntryWire<'a>>),
     Map(serde_json::Map<String, Value>),
+}
+
+impl<'de: 'a, 'a> Deserialize<'de> for GeminiPartialArgsWire<'a> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct PartialArgsVisitor;
+        impl<'de> serde::de::Visitor<'de> for PartialArgsVisitor {
+            type Value = GeminiPartialArgsWire<'de>;
+
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a JSON array of partial argument entries or a JSON object")
+            }
+
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut entries = Vec::new();
+                while let Some(entry) = seq.next_element::<GeminiPartialEntryWire<'de>>()? {
+                    entries.push(entry);
+                }
+                Ok(GeminiPartialArgsWire::Entries(entries))
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut out = serde_json::Map::new();
+                while let Some((k, v)) = map.next_entry::<String, Value>()? {
+                    out.insert(k, v);
+                }
+                Ok(GeminiPartialArgsWire::Map(out))
+            }
+        }
+        deserializer.deserialize_any(PartialArgsVisitor)
+    }
 }
 
 #[derive(Default, Deserialize)]

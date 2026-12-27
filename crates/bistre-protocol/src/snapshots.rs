@@ -100,7 +100,7 @@ pub struct ChatFile {
 }
 
 /// Single-RPC thread switch and post-run refresh payload.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct ThreadSnapshot {
     pub thread_id: String,
     pub nodes: Vec<NodeRecord>,

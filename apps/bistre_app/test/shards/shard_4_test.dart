@@ -33,6 +33,7 @@ import '../shell/wave46_export_bookmarks_schedules_test.dart' as s31;
 import '../shell/wave54_mobile_tablet_ergonomics_test.dart' as s33;
 import '../shell/wave57_sidebar_bulk_search_test.dart' as s35;
 import '../shell/wave60_window_chrome_split_pane_resize_test.dart' as s36;
+import '../shell/wave70_assistant_memory_schedules_bookmarks_test.dart' as s38;
 import 'shard_harness.dart';
 
 /// Balanced Flutter test shard 4 (including tagged `ffi` round-trip).
@@ -75,6 +76,10 @@ const List<ShardSuite> shard4Suites = <ShardSuite>[
     s36.main,
   ),
   ShardSuite('l10n/clock_format_test.dart', s37.main),
+  ShardSuite(
+    'shell/wave70_assistant_memory_schedules_bookmarks_test.dart',
+    s38.main,
+  ),
 ];
 
 void main() => runShard(shard4Suites);

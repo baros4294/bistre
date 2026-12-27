@@ -457,9 +457,13 @@ impl InProcessEngine {
             #[cfg(feature = "desktop-host")]
             bg_tasks: Arc::clone(self.bg_tasks()),
             exact_token_cache: self.exact_token_cache.clone(),
+            #[cfg(any(test, feature = "replay-harness"))]
             clock: self.replay.clock.clone(),
+            #[cfg(any(test, feature = "replay-harness"))]
             stream_transport: self.replay.transport.clone(),
+            #[cfg(any(test, feature = "replay-harness"))]
             tool_transport: self.replay.tool_transport.clone(),
+            #[cfg(any(test, feature = "replay-harness"))]
             replay_recorder: self.replay.recorder.clone(),
         })
     }

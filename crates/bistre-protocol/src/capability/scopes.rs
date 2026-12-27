@@ -5,13 +5,56 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 /// Network egress host scope bound to a capability token.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "snake_case", tag = "kind", content = "hosts")]
 pub enum NetworkHostScope {
     #[default]
     DenyAll,
     AllowList(BTreeSet<String>),
     AnyPublic,
+}
+
+impl<'de> Deserialize<'de> for NetworkHostScope {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct ScopeVisitor;
+        impl<'de> serde::de::Visitor<'de> for ScopeVisitor {
+            type Value = NetworkHostScope;
+
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a NetworkHostScope object")
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut kind: Option<String> = None;
+                let mut hosts: Option<BTreeSet<String>> = None;
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "kind" => kind = Some(map.next_value()?),
+                        "hosts" => hosts = Some(map.next_value()?),
+                        _ => {
+                            let _ignored: serde::de::IgnoredAny = map.next_value()?;
+                        }
+                    }
+                }
+                match kind.as_deref() {
+                    Some("deny_all") => Ok(NetworkHostScope::DenyAll),
+                    Some("any_public") => Ok(NetworkHostScope::AnyPublic),
+                    Some("allow_list") => Ok(NetworkHostScope::AllowList(
+                        hosts.ok_or_else(|| serde::de::Error::missing_field("hosts"))?,
+                    )),
+                    Some(other) => Err(serde::de::Error::unknown_variant(
+                        other,
+                        &["deny_all", "allow_list", "any_public"],
+                    )),
+                    None => Err(serde::de::Error::missing_field("kind")),
+                }
+            }
+        }
+        deserializer.deserialize_map(ScopeVisitor)
+    }
 }
 
 impl NetworkHostScope {
@@ -100,13 +143,58 @@ impl NetworkHostScope {
 }
 
 /// Tool capability set bound to a capability token.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "snake_case", tag = "kind", content = "tools")]
 pub enum ToolScope {
     #[default]
     DenyAll,
     AllowList(BTreeSet<String>),
     AllExceptDenied(BTreeSet<String>),
+}
+
+impl<'de> Deserialize<'de> for ToolScope {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct ScopeVisitor;
+        impl<'de> serde::de::Visitor<'de> for ScopeVisitor {
+            type Value = ToolScope;
+
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a ToolScope object")
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut kind: Option<String> = None;
+                let mut tools: Option<BTreeSet<String>> = None;
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "kind" => kind = Some(map.next_value()?),
+                        "tools" => tools = Some(map.next_value()?),
+                        _ => {
+                            let _ignored: serde::de::IgnoredAny = map.next_value()?;
+                        }
+                    }
+                }
+                match kind.as_deref() {
+                    Some("deny_all") => Ok(ToolScope::DenyAll),
+                    Some("allow_list") => Ok(ToolScope::AllowList(
+                        tools.ok_or_else(|| serde::de::Error::missing_field("tools"))?,
+                    )),
+                    Some("all_except_denied") => Ok(ToolScope::AllExceptDenied(
+                        tools.ok_or_else(|| serde::de::Error::missing_field("tools"))?,
+                    )),
+                    Some(other) => Err(serde::de::Error::unknown_variant(
+                        other,
+                        &["deny_all", "allow_list", "all_except_denied"],
+                    )),
+                    None => Err(serde::de::Error::missing_field("kind")),
+                }
+            }
+        }
+        deserializer.deserialize_map(ScopeVisitor)
+    }
 }
 
 impl ToolScope {
