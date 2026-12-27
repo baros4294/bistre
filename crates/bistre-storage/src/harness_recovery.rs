@@ -13,10 +13,11 @@ use std::sync::atomic::Ordering;
 pub use bistre_protocol::storage_dto::InterruptedRecoveryBatch;
 pub(crate) use bistre_protocol::storage_dto::{EventReplayRing, apply_agent_run_patch};
 use bistre_protocol::{
-    AgentRunRecord, BistreResult, CursorEventRecord, DiagnosticKey, EngineEvent, MoneyMicros,
-    RunStatus, ThreadMode, UnattendedPolicy,
+    AgentRunRecord, BistreError, BistreResult, CursorEventRecord, DiagnosticKey, EngineEvent,
+    MoneyMicros, RunStatus, ThreadMode, UnattendedPolicy,
 };
 use rusqlite::params;
+use serde::Serialize;
 
 use crate::harness::{active_run_status_sql, agent_run_select_sql};
 use crate::thread_repo::exec_cached;
@@ -285,6 +286,13 @@ pub(crate) fn map_agent_run_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Age
     })
 }
 
+#[derive(Serialize)]
+struct InterruptedToolStepDetail<'a> {
+    interrupted_by_restart: bool,
+    replay_policy: &'a str,
+    tool: &'a str,
+}
+
 fn interrupt_running_tool_steps(
     tx: &rusqlite::Transaction<'_>,
     replay_safe: &HashSet<String>,
@@ -305,7 +313,14 @@ fn interrupt_running_tool_steps(
             non_idempotent = non_idempotent.saturating_add(1);
             "non_idempotent_not_replayed"
         };
-        let detail = serde_json::json!({"interrupted_by_restart": true, "replay_policy": policy, "tool": tool_name}).to_string();
+        let detail = serde_json::to_string(&InterruptedToolStepDetail {
+            interrupted_by_restart: true,
+            replay_policy: policy,
+            tool: &tool_name,
+        })
+        .map_err(|_| {
+            BistreError::with_detail(DiagnosticKey::InternalError, "serialize_interrupted_step")
+        })?;
         exec_cached(
             tx,
             "UPDATE run_steps SET status = 'interrupted', output_json = ?2, result_overflow = NULL, duration_ms = 0 WHERE id = ?1",
