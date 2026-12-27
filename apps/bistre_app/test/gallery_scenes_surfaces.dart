@@ -32,22 +32,26 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
     'surface-subagent-live-drawer',
     size: GallerySize.wide,
     theme: 'night',
+    settle: false,
     fixtures: _seedSubagentRunsAndTranscript,
     prepare: (s) async {
       await s.ctrl.refreshAgentRuns();
-      await s.tester.pumpAndSettle();
-      await s.tap(find.text(s.t(L10nKey.subagentActionInspect)));
+      await s.tester.pump(const Duration(milliseconds: 250));
+      await s.tester.tap(find.text(s.t(L10nKey.subagentActionInspect)).first);
+      await s.tester.pump(const Duration(milliseconds: 350));
     },
   );
   await g.shoot(
     'surface-subagent-conflict-sheet',
     size: GallerySize.wide,
     theme: 'deep_sepia',
+    settle: false,
     fixtures: _seedSubagentRunsAndTranscript,
     prepare: (s) async {
       await s.ctrl.refreshAgentRuns();
-      await s.tester.pumpAndSettle();
-      await s.tap(find.text(s.t(L10nKey.subagentConflictOpen)));
+      await s.tester.pump(const Duration(milliseconds: 250));
+      await s.tester.tap(find.text(s.t(L10nKey.subagentConflictOpen)).first);
+      await s.tester.pump(const Duration(milliseconds: 350));
     },
   );
   await g.shoot(

@@ -201,7 +201,7 @@ Widget? buildSubagentWakeupNote(
   );
 }
 
-/// Shared warm-amber approval card paired with a sibling [BistreLiveStatus.announcer].
+/// Shared approval band with directional rubric rail and sibling [BistreLiveStatus.announcer].
 Widget buildSubagentApprovalCard(
   BuildContext context,
   FolioController ctrl,
@@ -215,51 +215,65 @@ Widget buildSubagentApprovalCard(
     'name': profile,
     'tool': bidiIsolateLtr(ap.toolName),
   });
+  final lower = ap.toolName.toLowerCase();
+  final destructive =
+      ap.riskTier == 'tier2_destructive' ||
+      lower == 'fs_delete' ||
+      lower == 'shell' ||
+      lower == 'bash' ||
+      lower == 'run_command' ||
+      lower == 'exec';
+  final accent = destructive ? theme.statusErr : theme.statusWarn;
+  final hairline = theme.reducedEffects ? accent : theme.borderHairline;
   return BistreSpacing.only(t: 8).pad(
     BistreLiveStatus.beside(
       announcement: banner,
-      child: bistrePanel(
-        theme.bgElevated,
-        radius: BistreRadius.surface,
-        border: theme.reducedEffects
-            ? theme.statusWarn
-            : theme.statusWarn.withValues(alpha: theme.isDark ? 0.42 : 0.34),
-        boxShadow: theme.cardShadow,
-        padding: BistreSpacing.xy(14, 12),
-        child: bistreColumn([
-          bistreRow(
-            [
-              BistreUiIcon.shield.glyph(14, theme.statusWarn),
-              InkText.label(banner, color: theme.inkPrimary).exp,
-              if (onInspect != null)
-                PressableArea(
-                  label: inspectLbl,
-                  onPressed: onInspect,
-                  child: bistreRow([
-                    InkText.caption(inspectLbl, color: theme.accentWax),
-                    BistreUiIcon.chevronEnd.glyph(11, theme.accentWax),
-                  ], spacing: 4),
-                ),
-            ],
-            spacing: 8,
-            max: true,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: theme.bgElevated,
+          border: BorderDirectional(
+            start: BorderSide(color: accent, width: 3),
+            top: BorderSide(color: hairline),
+            bottom: BorderSide(color: hairline),
           ),
-          ToolApprovalPreview(entry: ap, compact: true, frameless: true),
-          ToolApprovalControls(
-            entry: ap,
-            isActiveApproval: false,
-            onToolApproval: (id, d, {feedback, saveAllowlist = false}) =>
-                ctrl.toolApprovalController.respondToolApproval(
-                  id,
-                  d,
-                  threadId: ap.threadId,
-                  runId: ap.runId,
-                  scoped: true,
-                  feedback: feedback,
-                  saveAllowlist: saveAllowlist,
-                ),
-          ),
-        ], spacing: 10),
+        ),
+        child: BistreSpacing.steb(14, 10, 12, 10).pad(
+          bistreColumn([
+            bistreRow(
+              [
+                BistreUiIcon.shield.glyph(14, accent),
+                InkText.label(banner, color: theme.inkPrimary).exp,
+                if (onInspect != null)
+                  PressableArea(
+                    label: inspectLbl,
+                    onPressed: onInspect,
+                    child: bistreRow([
+                      InkText.caption(inspectLbl, color: theme.accentWax),
+                      BistreUiIcon.chevronEnd.glyph(11, theme.accentWax),
+                    ], spacing: 4),
+                  ),
+              ],
+              spacing: 8,
+              max: true,
+            ),
+            ToolApprovalPreview(entry: ap, compact: true, frameless: true),
+            ToolApprovalControls(
+              entry: ap,
+              isActiveApproval: false,
+              reduceMotionOverride: ctrl.reduceMotionOverride,
+              onToolApproval: (id, d, {feedback, saveAllowlist = false}) =>
+                  ctrl.toolApprovalController.respondToolApproval(
+                    id,
+                    d,
+                    threadId: ap.threadId,
+                    runId: ap.runId,
+                    scoped: true,
+                    feedback: feedback,
+                    saveAllowlist: saveAllowlist,
+                  ),
+            ),
+          ], spacing: 10),
+        ),
       ),
     ),
   );
