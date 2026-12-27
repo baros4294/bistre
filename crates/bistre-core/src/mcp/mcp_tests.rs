@@ -9,6 +9,48 @@ use tokio::net::TcpListener;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
+fn mcp_server_config_serde_preserves_wire_shape_and_fails_closed() -> TestResult {
+    let minimal = McpServerConfig {
+        id: "srv-1".to_owned(),
+        name: "Server".to_owned(),
+        transport: "http".to_owned(),
+        command: String::new(),
+        args: vec!["--flag".to_owned()],
+        url: "https://mcp.example/v1".to_owned(),
+        enabled: true,
+        env: std::collections::BTreeMap::new(),
+        env_secret_keys: Vec::new(),
+        auth_mode: String::new(),
+    };
+    let wire: Value = serde_json::to_value(&minimal)?;
+    let obj = wire.as_object().ok_or("expected JSON object")?;
+    assert!(!obj.contains_key("env"));
+    assert!(!obj.contains_key("env_secret_keys"));
+    assert!(!obj.contains_key("auth_mode"));
+    let decoded: McpServerConfig = serde_json::from_value(wire)?;
+    assert_eq!(decoded, minimal);
+
+    let mut full = minimal.clone();
+    full.env.insert("API_HOST".to_owned(), "example".to_owned());
+    full.env_secret_keys.push("TOKEN".to_owned());
+    full.auth_mode = "oauth".to_owned();
+    let full_wire: Value = serde_json::to_value(&full)?;
+    assert_eq!(full_wire.get("auth_mode"), Some(&json!("oauth")));
+    assert_eq!(serde_json::from_value::<McpServerConfig>(full_wire)?, full);
+
+    let missing_required = json!({
+        "id": "srv-1",
+        "name": "Server",
+        "transport": "http",
+        "command": "",
+        "args": [],
+        "url": "https://mcp.example/v1"
+    });
+    assert!(serde_json::from_value::<McpServerConfig>(missing_required).is_err());
+    Ok(())
+}
+
+#[test]
 fn tools_sort_deterministically_and_skip_nameless_entries() {
     let sorted = canonicalize_tools(
         "srv1",

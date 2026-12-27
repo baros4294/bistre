@@ -102,7 +102,7 @@ fn seed_two_turn_edits(
     run_fs(
         "r1",
         &a1_id,
-        "fs_write",
+        "write",
         json!({ "path": "src/new.txt", "content": "created\n" }),
     )?;
     edit_file(

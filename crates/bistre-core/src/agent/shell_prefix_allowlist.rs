@@ -3,6 +3,7 @@
 #[cfg(feature = "desktop-host")]
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
 
 use bistre_protocol::DiagnosticKey;
 #[cfg(feature = "desktop-host")]
@@ -269,6 +270,70 @@ pub(crate) fn resolve_shell_approval_context(
     }
 }
 
+/// Async authorization-path wrapper that offloads blocking SQLite (`kv_meta`) and
+/// `fs::canonicalize` / executable resolution onto Tokio's blocking pool via `task_spawn`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Internal approval-gate helper forwarding already-validated execute_tool_batch inputs."
+)]
+pub(crate) async fn resolve_shell_approval_context_off_worker(
+    storage: &Arc<StorageHandle>,
+    tool_name: &str,
+    risk: bistre_protocol::ToolRiskTier,
+    parsed_args: &serde_json::Value,
+    primary_ws: Option<&Path>,
+    trust_preset: bistre_protocol::TrustPreset,
+    explicit_perm: Option<crate::ToolPermission>,
+    always_asks: bool,
+    chat_granted: bool,
+) -> ShellApprovalContext {
+    #[cfg(feature = "desktop-host")]
+    if matches!(tool_name, "shell" | "speculative_edit") {
+        let storage = Arc::clone(storage);
+        let tool = tool_name.to_owned();
+        let args = parsed_args.clone();
+        let ws = primary_ws.map(Path::to_path_buf);
+        return match crate::task_spawn::spawn_blocking_erased(move || {
+            resolve_shell_approval_context(
+                &storage,
+                &tool,
+                risk,
+                &args,
+                ws.as_deref(),
+                trust_preset,
+                explicit_perm,
+                always_asks,
+                chat_granted,
+            )
+        })
+        .await
+        {
+            Ok(ctx) => ctx,
+            Err(err) => {
+                tracing::warn!(
+                    %err,
+                    "resolve_shell_approval_context blocking task failed; failing closed"
+                );
+                ShellApprovalContext {
+                    auto_approve: false,
+                    eligible_allowlist_prefix: None,
+                }
+            }
+        };
+    }
+    resolve_shell_approval_context(
+        storage,
+        tool_name,
+        risk,
+        parsed_args,
+        primary_ws,
+        trust_preset,
+        explicit_perm,
+        always_asks,
+        chat_granted,
+    )
+}
+
 fn bounded_feedback(feedback: Option<&str>) -> Option<String> {
     feedback
         .map(str::trim)
@@ -299,14 +364,15 @@ pub(crate) fn append_approval_feedback(output: String, feedback: Option<&str>) -
     }
 }
 
-/// Persists a saved shell prefix allowlist entry and/or records a thread-scoped grant after approval.
+/// Persists a saved shell prefix allowlist entry (offloaded via `task_spawn`) and/or records a
+/// thread-scoped grant after approval.
 #[expect(
     clippy::too_many_arguments,
     reason = "Internal approval-grant helper forwarding already-validated execute_tool_batch inputs."
 )]
-pub(crate) fn record_approval_grants(
-    #[cfg(feature = "desktop-host")] storage: &StorageHandle,
-    #[cfg(not(feature = "desktop-host"))] _storage: &StorageHandle,
+pub(crate) async fn record_approval_grants(
+    #[cfg(feature = "desktop-host")] storage: &Arc<StorageHandle>,
+    #[cfg(not(feature = "desktop-host"))] _storage: &Arc<StorageHandle>,
     thread_auto_approvals: &std::sync::Mutex<crate::agent::agent_approvals::ApprovalMemory>,
     thread_id: &str,
     tool_name: &str,
@@ -320,9 +386,19 @@ pub(crate) fn record_approval_grants(
     #[cfg(feature = "desktop-host")]
     if response.save_allowlist
         && let (Some(ws), Some(prefix)) = (primary_ws, eligible_allowlist_prefix)
-        && let Err(err) = save_shell_prefix_allowlist_entry(storage, ws, prefix)
     {
-        tracing::warn!(%err, "save_shell_prefix_allowlist failed");
+        let storage = Arc::clone(storage);
+        let ws = ws.to_path_buf();
+        let prefix = prefix.to_owned();
+        match crate::task_spawn::spawn_blocking_erased(move || {
+            save_shell_prefix_allowlist_entry(&storage, &ws, &prefix)
+        })
+        .await
+        {
+            Ok(Ok(_)) => {}
+            Ok(Err(err)) => tracing::warn!(%err, "save_shell_prefix_allowlist failed"),
+            Err(err) => tracing::warn!(%err, "save_shell_prefix_allowlist blocking task failed"),
+        }
     }
     if response.decision == bistre_protocol::ToolApprovalDecision::ApproveForThread
         && tool_name != "computer_use"
@@ -462,6 +538,59 @@ mod tests {
             false,
             p
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn async_allowlist_resolve_and_record_run_off_tokio_worker() -> BistreResult<()> {
+        use crate::off_worker::test_util::assert_runs_on_blocking_pool;
+        let io = |e: std::io::Error| {
+            BistreError::with_detail(DiagnosticKey::StorageIoError, e.to_string())
+        };
+        let dir = tempfile::tempdir().map_err(io)?;
+        let storage = StorageHandle::open(dir.path().join("off_worker.sqlite"))?;
+        let ws = dir.path().join("ws");
+        std::fs::create_dir_all(&ws).map_err(io)?;
+        let approvals =
+            std::sync::Mutex::new(crate::agent::agent_approvals::ApprovalMemory::default());
+        let args = serde_json::json!({ "command": "cargo test" });
+        let response = bistre_protocol::ToolApprovalResponse {
+            decision: bistre_protocol::ToolApprovalDecision::ApproveOnce,
+            save_allowlist: true,
+            feedback: None,
+        };
+        assert_runs_on_blocking_pool(|| {
+            record_approval_grants(
+                &storage,
+                &approvals,
+                "t1",
+                "shell",
+                &args,
+                ToolRiskTier::Tier2ExternalSideEffect,
+                Some(&ws),
+                Some("cargo test"),
+                &response,
+            )
+        })
+        .map_err(|e| BistreError::with_detail(DiagnosticKey::InternalError, e.to_string()))?;
+        assert!(is_shell_prefix_allowlisted(&storage, &ws, "cargo test"));
+
+        let ctx = assert_runs_on_blocking_pool(|| {
+            resolve_shell_approval_context_off_worker(
+                &storage,
+                "shell",
+                ToolRiskTier::Tier2ExternalSideEffect,
+                &args,
+                Some(&ws),
+                TrustPreset::GuidedCraft,
+                None,
+                false,
+                false,
+            )
+        })
+        .map_err(|e| BistreError::with_detail(DiagnosticKey::InternalError, e.to_string()))?;
+        assert!(ctx.auto_approve);
+        assert_eq!(ctx.eligible_allowlist_prefix.as_deref(), Some("cargo test"));
         Ok(())
     }
 }

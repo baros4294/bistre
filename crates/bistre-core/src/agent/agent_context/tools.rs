@@ -236,7 +236,7 @@ pub(crate) fn run_workspace_file_tool(
         }
         "edit" => {
             if args.get("edits").is_some_and(Value::is_array) {
-                run_fs("fs_multi_edit")?
+                run_fs("edit")?
             } else {
                 let raw_rel = req_str(args, "path")?;
                 let (root, rel) =
