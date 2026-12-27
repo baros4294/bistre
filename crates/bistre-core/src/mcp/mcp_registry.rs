@@ -7,12 +7,15 @@
 //! profile from here starts turned off, so the user sees the command or address before anything
 //! starts.
 
+use std::borrow::Cow;
+use std::fmt;
+use std::marker::PhantomData;
 use std::sync::LazyLock;
 
 use bistre_protocol::BistreResult;
 use regex_lite::Regex;
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{
     mcp::McpServerConfig,
@@ -98,51 +101,199 @@ pub(crate) async fn search_registry(
     parse_registry_page(&fetched.body)
 }
 
+#[derive(Deserialize)]
+struct RawRegistryPage<'a> {
+    #[serde(borrow)]
+    servers: Vec<RawServerWrapper<'a>>,
+    #[serde(default, borrow)]
+    metadata: Option<RawMetadata<'a>>,
+}
+
+#[derive(Deserialize)]
+struct RawMetadata<'a> {
+    #[serde(default, borrow, rename = "nextCursor")]
+    next_cursor: Option<Cow<'a, str>>,
+}
+
+#[derive(Deserialize)]
+struct RawServerWrapper<'a> {
+    #[serde(default, borrow)]
+    server: Option<RawServer<'a>>,
+}
+
+#[derive(Deserialize)]
+struct RawServer<'a> {
+    #[serde(default, borrow)]
+    name: Option<Cow<'a, str>>,
+    #[serde(default, borrow)]
+    description: Option<Cow<'a, str>>,
+    #[serde(default, borrow)]
+    version: Option<Cow<'a, str>>,
+    #[serde(default, borrow)]
+    title: Option<Cow<'a, str>>,
+    #[serde(default, borrow, deserialize_with = "deserialize_lenient_vec")]
+    remotes: Vec<RawRemote<'a>>,
+    #[serde(default, borrow, deserialize_with = "deserialize_lenient_vec")]
+    packages: Vec<RawPackage<'a>>,
+}
+
+#[derive(Deserialize)]
+struct RawRemote<'a> {
+    #[serde(default, borrow, rename = "type")]
+    kind: Option<Cow<'a, str>>,
+    #[serde(default, borrow)]
+    url: Option<Cow<'a, str>>,
+    #[serde(default, deserialize_with = "deserialize_lenient_vec")]
+    headers: Vec<RawInputField>,
+    #[serde(default, deserialize_with = "deserialize_lenient_vec")]
+    variables: Vec<RawInputField>,
+}
+
+#[derive(Deserialize)]
+struct RawPackage<'a> {
+    #[serde(default, borrow, rename = "registryType")]
+    registry_type: Option<Cow<'a, str>>,
+    #[serde(default, borrow)]
+    identifier: Option<Cow<'a, str>>,
+    #[serde(default, borrow)]
+    version: Option<Cow<'a, str>>,
+    #[serde(default, borrow)]
+    transport: Option<RawTransport<'a>>,
+    #[serde(
+        default,
+        rename = "environmentVariables",
+        deserialize_with = "deserialize_lenient_vec"
+    )]
+    environment_variables: Vec<RawInputField>,
+    #[serde(
+        default,
+        rename = "packageArguments",
+        deserialize_with = "deserialize_lenient_vec"
+    )]
+    package_arguments: Vec<RawInputField>,
+    #[serde(
+        default,
+        rename = "runtimeArguments",
+        deserialize_with = "deserialize_lenient_vec"
+    )]
+    runtime_arguments: Vec<RawInputField>,
+}
+
+#[derive(Deserialize)]
+struct RawTransport<'a> {
+    #[serde(default, borrow, rename = "type")]
+    kind: Option<Cow<'a, str>>,
+}
+
+#[derive(Deserialize)]
+struct RawInputField {
+    #[serde(default, rename = "isRequired")]
+    is_required: Option<bool>,
+    #[serde(default)]
+    value: Option<IgnoredAny>,
+    #[serde(default)]
+    default: Option<IgnoredAny>,
+}
+
+fn deserialize_lenient_vec<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    struct LenientVecVisitor<T>(PhantomData<T>);
+
+    impl<'de, T: Deserialize<'de>> Visitor<'de> for LenientVecVisitor<T> {
+        type Value = Vec<T>;
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("a sequence or ignorable value")
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            let mut out = Vec::new();
+            while let Some(elem) = seq.next_element()? {
+                out.push(elem);
+            }
+            Ok(out)
+        }
+
+        fn visit_unit<E>(self) -> Result<Self::Value, E> {
+            Ok(Vec::new())
+        }
+
+        fn visit_none<E>(self) -> Result<Self::Value, E> {
+            Ok(Vec::new())
+        }
+
+        fn visit_bool<E>(self, _v: bool) -> Result<Self::Value, E> {
+            Ok(Vec::new())
+        }
+
+        fn visit_i64<E>(self, _v: i64) -> Result<Self::Value, E> {
+            Ok(Vec::new())
+        }
+
+        fn visit_u64<E>(self, _v: u64) -> Result<Self::Value, E> {
+            Ok(Vec::new())
+        }
+
+        fn visit_f64<E>(self, _v: f64) -> Result<Self::Value, E> {
+            Ok(Vec::new())
+        }
+
+        fn visit_str<E>(self, _v: &str) -> Result<Self::Value, E> {
+            Ok(Vec::new())
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+            Ok(Vec::new())
+        }
+    }
+
+    deserializer.deserialize_any(LenientVecVisitor(PhantomData))
+}
+
 /// Parses one registry response; a body that is not the registry's shape is an error.
 pub(crate) fn parse_registry_page(body: &[u8]) -> BistreResult<McpRegistryPage> {
     let bad = || crate::tool_spill::err_mcp("mcp_registry");
     let text = std::str::from_utf8(body).map_err(|_| bad())?;
-    let root: Value = serde_json::from_str(text).map_err(|_| bad())?;
-    let servers = root
-        .get("servers")
-        .and_then(Value::as_array)
-        .ok_or_else(bad)?;
-    let entries = servers
+    let root: RawRegistryPage<'_> = serde_json::from_str(text).map_err(|_| bad())?;
+    let entries = root
+        .servers
         .iter()
         .take(PAGE_SIZE as usize * 2)
-        .filter_map(|item| entry(item.get("server")?))
+        .filter_map(|item| entry(item.server.as_ref()?))
         .collect();
     let next_cursor = root
-        .pointer("/metadata/nextCursor")
-        .and_then(Value::as_str)
+        .metadata
+        .and_then(|meta| meta.next_cursor)
         .filter(|c| !c.is_empty())
-        .map(str::to_owned);
+        .map(Cow::into_owned);
     Ok(McpRegistryPage {
         entries,
         next_cursor,
     })
 }
 
-fn text(v: &Value, key: &str) -> String {
-    v.get(key)
-        .and_then(Value::as_str)
-        .unwrap_or_default()
+fn clip_text(raw: Option<&str>) -> String {
+    raw.unwrap_or_default()
         .trim()
         .chars()
         .take(MAX_TEXT_CHARS)
         .collect()
 }
 
-fn entry(server: &Value) -> Option<McpRegistryEntry> {
-    let name = text(server, "name");
+fn entry(server: &RawServer<'_>) -> Option<McpRegistryEntry> {
+    let name = clip_text(server.name.as_deref());
     if name.is_empty() {
         return None;
     }
-    let version = text(server, "version");
+    let version = clip_text(server.version.as_deref());
     let (transport, command, args, url) = remote(server).or_else(|| package(server))?;
-    let title = text(server, "title");
+    let title = clip_text(server.title.as_deref());
     Some(McpRegistryEntry {
-        description: text(server, "description"),
+        description: clip_text(server.description.as_deref()),
         server: McpServerConfig {
             id: format!("mcp_{}", uuid::Uuid::now_v7().simple()),
             name: if title.is_empty() {
@@ -166,26 +317,22 @@ fn entry(server: &Value) -> Option<McpRegistryEntry> {
 
 type Launch = (String, String, Vec<String>, String);
 
-/// Whether any item of `list` must be filled in by the user.
-fn needs_input(list: Option<&Value>) -> bool {
-    list.and_then(Value::as_array).is_some_and(|items| {
-        items.iter().any(|i| {
-            i.get("isRequired").and_then(Value::as_bool) == Some(true)
-                && i.get("value").is_none()
-                && i.get("default").is_none()
-        })
-    })
+/// Whether any item of `items` must be filled in by the user.
+fn needs_input(items: &[RawInputField]) -> bool {
+    items
+        .iter()
+        .any(|i| i.is_required == Some(true) && i.value.is_none() && i.default.is_none())
 }
 
 /// A Streamable HTTP address over HTTPS pointing to a public non-loopback host.
-fn remote(server: &Value) -> Option<Launch> {
-    server.get("remotes")?.as_array()?.iter().find_map(|r| {
-        let url = r.get("url")?.as_str()?.trim();
-        let ok = r.get("type")?.as_str()? == "streamable-http"
+fn remote(server: &RawServer<'_>) -> Option<Launch> {
+    server.remotes.iter().find_map(|r| {
+        let url = r.url.as_deref()?.trim();
+        let ok = r.kind.as_deref()? == "streamable-http"
             && !url.contains('{')
             && validate_public_url(url).is_ok_and(|parsed| parsed.scheme() == "https")
-            && !needs_input(r.get("headers"))
-            && !needs_input(r.get("variables"));
+            && !needs_input(&r.headers)
+            && !needs_input(&r.variables);
         ok.then(|| ("http".to_owned(), String::new(), Vec::new(), url.to_owned()))
     })
 }
@@ -221,22 +368,18 @@ fn is_safe_version(raw: &str) -> bool {
 }
 
 /// An `npm` or `PyPI` package that runs over stdio with nothing to fill in.
-fn package(server: &Value) -> Option<Launch> {
-    server.get("packages")?.as_array()?.iter().find_map(|p| {
-        let stdio = p.pointer("/transport/type")?.as_str()? == "stdio";
-        let id = p.get("identifier")?.as_str()?.trim();
-        let version = p
-            .get("version")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim();
-        let fillable = needs_input(p.get("environmentVariables"))
-            || needs_input(p.get("packageArguments"))
-            || needs_input(p.get("runtimeArguments"));
+fn package(server: &RawServer<'_>) -> Option<Launch> {
+    server.packages.iter().find_map(|p| {
+        let stdio = p.transport.as_ref()?.kind.as_deref()? == "stdio";
+        let id = p.identifier.as_deref()?.trim();
+        let version = p.version.as_deref().unwrap_or("").trim();
+        let fillable = needs_input(&p.environment_variables)
+            || needs_input(&p.package_arguments)
+            || needs_input(&p.runtime_arguments);
         if !stdio || fillable || !(version.is_empty() || is_safe_version(version)) {
             return None;
         }
-        let (command, spec) = match p.get("registryType")?.as_str()? {
+        let (command, spec) = match p.registry_type.as_deref()? {
             "npm" if is_safe_npm_package(id) => {
                 if version.is_empty() {
                     ("npx", id.to_owned())
@@ -430,6 +573,46 @@ mod tests {
         assert!(is_safe_pypi_package("acme-mcp_1"));
         assert!(!is_safe_pypi_package("./evil"));
         assert!(!is_safe_pypi_package("a..b"));
+        Ok(())
+    }
+
+    #[test]
+    fn malformed_shapes_escaped_strings_and_page_cap() -> TestResult {
+        assert!(parse_registry_page(b"{\"servers\": \"not-an-array\"}").is_err());
+        assert!(parse_registry_page(b"{\"servers\": null}").is_err());
+        assert!(parse_registry_page(b"{\"servers\": {}}").is_err());
+        let body = page(&serde_json::json!([
+            {},
+            { "server": null },
+            { "server": {
+                "name": "io.github.acme/escaped",
+                "title": "Acme \"Notes\"\nServer",
+                "description": "Line1\nLine2",
+                "remotes": [{
+                    "type": "streamable-http",
+                    "url": "https://acme.example/mcp",
+                    "variables": { "unused_map": { "default": "ok" } },
+                    "headers": [{ "name": "X-Port", "isRequired": true, "value": 443 }]
+                }]
+            }}
+        ]))?;
+        let parsed = parse_registry_page(&body)?;
+        assert_eq!(parsed.entries.len(), 1);
+        let first = parsed.entries.first().ok_or("missing entry")?;
+        assert_eq!(first.server.name, "Acme \"Notes\"\nServer");
+        assert_eq!(first.description, "Line1\nLine2");
+        let many: Vec<_> = (0..50)
+            .map(|idx| {
+                serde_json::json!({
+                    "server": {
+                        "name": format!("io.github.acme/s{idx}"),
+                        "remotes": [{ "type": "streamable-http", "url": "https://acme.example/mcp" }]
+                    }
+                })
+            })
+            .collect();
+        let capped = parse_registry_page(&page(&serde_json::Value::Array(many))?)?;
+        assert_eq!(capped.entries.len(), 40);
         Ok(())
     }
 }

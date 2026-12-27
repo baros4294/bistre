@@ -11,6 +11,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../shell/settings_editorial_surface.dart';
 import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart';
 import 'provider_presets.dart';
@@ -207,11 +208,10 @@ Widget buildProviderEmptyState(
   BistreThemeData theme,
   BistreLocalizationController l10n, {
   required void Function(EngineProviderPreset? tpl) onOpenCreate,
-}) => FolioSurface(
+}) => SettingsEditorialPanel(
   tone: FolioTone.elevated,
   padding: const EdgeInsetsDirectional.all(BistreSpacing.s24),
   borderRadius: BistreRadius.r14,
-  boxShadow: theme.cardShadow,
   child: bistreColumn([
     SettingsPageHeader(
       title: l10n.t(L10nKey.providerEmptyTitle),

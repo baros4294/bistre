@@ -6,7 +6,7 @@ import '../platform/vault_key_host.dart';
 import 'api.dart' as frb;
 
 /// RPC methods that may initiate outbound HTTPS requests and therefore require
-/// Android's `rustls-platform-verifier` JNI context to be initialized first.
+/// Android's native HTTP/TLS JNI bridge to be initialized first.
 const Set<String> kNetworkRpcMethods = <String>{
   'ask_side_question',
   'check_for_updates',

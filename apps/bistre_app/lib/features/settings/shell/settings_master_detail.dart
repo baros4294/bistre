@@ -209,8 +209,13 @@ class SettingsEntityTile extends StatelessWidget {
     return BoxDecoration(
       color: fill,
       borderRadius: cardRow ? BorderRadius.zero : BistreRadius.card,
-      border: showCardChrome ? Border.all(color: theme.borderHairline) : null,
-      boxShadow: showCardChrome ? theme.cardShadow : null,
+      border: showCardChrome
+          ? Border.all(
+              color: theme.reducedEffects
+                  ? theme.borderControl
+                  : theme.borderHairline,
+            )
+          : null,
     );
   }
 

@@ -6,7 +6,6 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -393,26 +392,9 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       isPhone ? 20 : 24,
     );
     final reduce = widget.controller.reduceMotionOverride;
-    final topHighlight = theme.reducedEffects
-        ? null
-        : (theme.isDark
-              ? theme.inkPrimary.withValues(alpha: 0.11)
-              : theme.onAccentWax.withValues(alpha: 0.92));
-    final heroHalo = theme.reducedEffects
-        ? theme.bgSurface
-        : BistreHsv.blendOver(
-            theme.accentWax.withValues(alpha: theme.isDark ? 0.14 : 0.08),
-            theme.bgCanvas,
-          );
-    final dockMatFill = theme.reducedEffects
-        ? theme.bgCanvas
-        : BistreHsv.blendOver(
-            theme.bgSurface.withValues(alpha: theme.isDark ? 0.85 : 0.92),
-            theme.bgCanvas,
-          );
 
     return bistreColumn([
-      // Tier 1: Architectural Studio Hero directly on the warm folio desk.
+      // Tier 1: Editorial Studio Hero directly on the warm folio canvas.
       FolioFadeSlide(
         beginOffset: const Offset(0, 0.05),
         fade: true,
@@ -422,27 +404,16 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
           mainAxisSize: MainAxisSize.min,
           children: [
             bistrePanel(
-              heroHalo,
-              radius: const BorderRadius.all(Radius.circular(21)),
+              theme.bgElevated,
+              radius: BistreRadius.sheet,
               border: theme.reducedEffects
                   ? theme.borderControl
-                  : theme.accentWax.withValues(
-                      alpha: theme.isDark ? 0.22 : 0.14,
-                    ),
-              padding: const EdgeInsetsDirectional.all(5),
-              child: bistrePanel(
-                theme.bgElevated,
-                radius: const BorderRadius.all(Radius.circular(16)),
-                border: theme.reducedEffects
-                    ? theme.borderControl
-                    : theme.borderHairline,
-                boxShadow: folioFloatingShadows(theme),
-                padding: const EdgeInsetsDirectional.all(13),
-                child: EngravedIcon(
-                  assetPath: 'assets/icons/bistre_icon.vec',
-                  semanticsLabel: l10n.t(L10nKey.appTitle),
-                  size: 32,
-                ),
+                  : theme.borderHairline,
+              padding: const EdgeInsetsDirectional.all(14),
+              child: EngravedIcon(
+                assetPath: 'assets/icons/bistre_icon.vec',
+                semanticsLabel: l10n.t(L10nKey.appTitle),
+                size: 32,
               ),
             ),
             const SizedBox(height: 18),
@@ -452,32 +423,20 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
               textAlign: TextAlign.center,
               isHeader: true,
             ),
-            const SizedBox(height: 10),
-            bistrePanel(
-              theme.reducedEffects
-                  ? theme.bgSurface
-                  : theme.bgSurface.withValues(
-                      alpha: theme.isDark ? 0.65 : 0.8,
-                    ),
-              radius: BistreRadius.full,
-              border: theme.reducedEffects
-                  ? theme.borderControl
-                  : theme.borderHairline,
-              padding: BistreSpacing.xy(14, 6),
-              child: bistreRow([
-                BistreUiIcon.shield.glyph(13, theme.accentBrass),
-                InkText.caption(
-                  l10n.t(L10nKey.providerSetupBody),
-                  color: theme.inkSecondary,
-                  textAlign: TextAlign.center,
-                ).flexible,
-              ], spacing: BistreSpacing.s8),
-            ).constrain(maxWidth: 460),
+            const SizedBox(height: 8),
+            bistreRow([
+              BistreUiIcon.shield.glyph(13, theme.accentBrass),
+              InkText.caption(
+                l10n.t(L10nKey.providerSetupBody),
+                color: theme.inkSecondary,
+                textAlign: TextAlign.center,
+              ).flexible,
+            ], spacing: 6).constrain(maxWidth: 460),
           ],
         ),
       ).centered,
       SizedBox(height: isPhone ? 18 : 26),
-      // Tier 2: Warm Folio-Framed Sculpted Setup Dock.
+      // Tier 2: Crisp editorial hairline setup surface on bgElevated.
       FolioFadeSlide(
         beginOffset: const Offset(0, 0.04),
         fade: true,
@@ -485,88 +444,39 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
         delay: const Duration(milliseconds: 55),
         reduceMotionOverride: reduce,
         child: bistrePanel(
-          dockMatFill,
-          radius: const BorderRadius.all(Radius.circular(25)),
+          theme.bgElevated,
+          key: const Key('quick_setup_card_surface'),
+          radius: BistreRadius.sheet,
           border: theme.reducedEffects
               ? theme.borderControl
               : theme.borderHairline,
-          padding: EdgeInsetsDirectional.all(isPhone ? 4 : 6),
-          child: FolioSurface(
-            key: const Key('quick_setup_card_surface'),
-            tone: FolioTone.elevated,
-            customBorderRadius: const BorderRadius.all(Radius.circular(20)),
-            boxShadow: folioCardShadows(theme),
-            padding: EdgeInsetsDirectional.zero,
-            child: ClipRRect(
-              borderRadius: const BorderRadius.all(Radius.circular(19)),
-              child: Stack(
-                children: [
-                  bodyPad.pad(
-                    bistreColumn([
-                      buildQuickSetupProviderSelector(
-                        theme,
-                        l10n,
-                        starters: starters,
-                        selected: selected,
-                        customId: _kCustomId,
-                        reduceMotionOverride: reduce,
-                        onSelected: _selectOption,
-                      ),
-                      const SizedBox(height: 16),
-                      ..._buildFields(theme, l10n, selected),
-                      if (_errorMessage != null) ...[
-                        const SizedBox(height: 10),
-                        buildQuickSetupErrorBanner(theme, _errorMessage),
-                      ],
-                      const SizedBox(height: 22),
-                      FolioFadeSlide(
-                        beginOffset: const Offset(0, 0.04),
-                        fade: true,
-                        duration: BistreMotion.arriving,
-                        delay: const Duration(milliseconds: 100),
-                        reduceMotionOverride: reduce,
-                        child: _buildFooter(theme, l10n),
-                      ),
-                    ]),
-                  ),
-                  if (!theme.reducedEffects)
-                    PositionedDirectional(
-                      top: 0,
-                      start: 0,
-                      end: 0,
-                      child: IgnorePointer(
-                        child: Center(
-                          child: SizedBox(
-                            width: 52,
-                            height: 2.5,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: theme.accentBrass.withValues(
-                                  alpha: theme.isDark ? 0.55 : 0.45,
-                                ),
-                                borderRadius: const BorderRadius.vertical(
-                                  bottom: Radius.circular(4),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  if (topHighlight != null)
-                    PositionedDirectional(
-                      start: 22,
-                      end: 22,
-                      top: 0,
-                      height: 1,
-                      child: IgnorePointer(
-                        child: ColoredBox(color: topHighlight),
-                      ),
-                    ),
-                ],
-              ),
+          padding: bodyPad,
+          child: bistreColumn([
+            buildQuickSetupProviderSelector(
+              theme,
+              l10n,
+              starters: starters,
+              selected: selected,
+              customId: _kCustomId,
+              reduceMotionOverride: reduce,
+              onSelected: _selectOption,
             ),
-          ),
+            const SizedBox(height: 16),
+            ..._buildFields(theme, l10n, selected),
+            if (_errorMessage != null) ...[
+              const SizedBox(height: 10),
+              buildQuickSetupErrorBanner(theme, _errorMessage),
+            ],
+            const SizedBox(height: 22),
+            FolioFadeSlide(
+              beginOffset: const Offset(0, 0.04),
+              fade: true,
+              duration: BistreMotion.arriving,
+              delay: const Duration(milliseconds: 100),
+              reduceMotionOverride: reduce,
+              child: _buildFooter(theme, l10n),
+            ),
+          ]),
         ).constrain(maxWidth: 512).centered,
       ),
     ]);

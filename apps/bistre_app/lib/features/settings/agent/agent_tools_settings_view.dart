@@ -19,6 +19,7 @@ import '../../chat/feed/content_direction.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/android_setup_modals.dart';
 import '../shell/schema_settings_sheet.dart';
+import '../shell/settings_editorial_surface.dart';
 import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart';
 import '../shell/settings_search.dart' show SettingsDisclosureIds;
@@ -394,7 +395,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                   .threadWorkspaceController
                   .activeGitBranch
                   .isNotEmpty) ...[
-                WaxSealBadge(
+                SettingsStatusIndicator(
                   label: ctrl.threadWorkspaceController.activeGitBranch,
                 ),
                 const SizedBox(height: 8),

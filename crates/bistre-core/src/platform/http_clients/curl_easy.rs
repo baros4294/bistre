@@ -1,0 +1,248 @@
+//! Per-request `libcurl` easy handle configuration, header/body callbacks, and `CURLOPT_RESOLVE`.
+
+use std::ffi::{CString, c_long};
+use std::net::SocketAddr;
+
+use bytes::Bytes;
+use http::StatusCode;
+use http::header::{HeaderMap, HeaderName, HeaderValue};
+use tokio::sync::{mpsc, oneshot};
+
+use super::client::{HttpError, TransportConfig, TransportRequest, TransportResponse};
+use super::curl_ffi::{
+    CURL_HTTP_VERSION_1_1, CURL_WRITEFUNC_PAUSE, CURLOPT_CONNECTTIMEOUT_MS, CURLOPT_CUSTOMREQUEST,
+    CURLOPT_FOLLOWLOCATION, CURLOPT_HTTP_VERSION, CURLOPT_HTTPHEADER, CURLOPT_MAXAGE_CONN,
+    CURLOPT_NOBODY, CURLOPT_NOSIGNAL, CURLOPT_PROXY, CURLOPT_PROXYUSERPWD, CURLOPT_RESOLVE,
+    CURLOPT_SSL_VERIFYHOST, CURLOPT_SSL_VERIFYPEER, CURLOPT_TCP_KEEPALIVE, CURLOPT_TCP_KEEPIDLE,
+    CURLOPT_TCP_KEEPINTVL, CURLOPT_TCP_NODELAY, CURLOPT_URL, CurlLib, CurlTransferSink, OwnedSlist,
+    SafeEasy,
+};
+use super::transport_linux::DriverCmd;
+
+const BODY_CHANNEL_CAP: usize = 32;
+
+pub(super) struct TransferCtx {
+    pub(super) id: usize,
+    pub(super) status: Option<StatusCode>,
+    pub(super) headers: HeaderMap,
+    pub(super) resp_tx: Option<oneshot::Sender<Result<TransportResponse, HttpError>>>,
+    pub(super) body_tx: mpsc::Sender<Result<Bytes, HttpError>>,
+    pub(super) body_rx: Option<mpsc::Receiver<Result<Bytes, HttpError>>>,
+    pub(super) unpause_tx: mpsc::WeakSender<DriverCmd>,
+    pub(super) paused: bool,
+}
+
+impl CurlTransferSink for TransferCtx {
+    fn on_header(&mut self, line: &[u8]) {
+        process_header_line(self, line);
+    }
+
+    fn on_write(&mut self, chunk: &[u8]) -> usize {
+        match self.body_tx.try_send(Ok(Bytes::copy_from_slice(chunk))) {
+            Ok(()) => chunk.len(),
+            Err(mpsc::error::TrySendError::Full(_)) => {
+                self.paused = true;
+                CURL_WRITEFUNC_PAUSE
+            }
+            Err(mpsc::error::TrySendError::Closed(_)) => 0,
+        }
+    }
+}
+
+pub(super) struct ActiveTransfer {
+    // Field order guarantees `SafeEasy` drops (calling `curl_easy_cleanup`) before `ctx`, slists, and body.
+    pub(super) easy: SafeEasy,
+    pub(super) ctx: Box<TransferCtx>,
+    _headers_slist: Option<OwnedSlist>,
+    _resolve_slist: Option<OwnedSlist>,
+    _body: Bytes,
+}
+
+fn process_header_line(ctx: &mut TransferCtx, raw: &[u8]) {
+    let line = std::str::from_utf8(raw)
+        .unwrap_or("")
+        .trim_end_matches(['\r', '\n']);
+    if line.is_empty() {
+        if let Some(status) = ctx.status {
+            if status.is_informational() {
+                ctx.status = None;
+                ctx.headers.clear();
+                return;
+            }
+            if let (Some(tx), Some(body_rx)) = (ctx.resp_tx.take(), ctx.body_rx.take()) {
+                let id = ctx.id;
+                let unpause_tx = ctx.unpause_tx.clone();
+                let unpause = Box::new(move || {
+                    if let Some(tx) = unpause_tx.upgrade()
+                        && tx.try_send(DriverCmd::Unpause(id)).is_err()
+                    {
+                        tracing::trace!(id, "curl unpause channel busy or closed");
+                    }
+                });
+                let resp = TransportResponse {
+                    status,
+                    headers: std::mem::take(&mut ctx.headers),
+                    body: body_rx,
+                    unpause: Some(unpause),
+                };
+                if tx.send(Ok(resp)).is_err() {
+                    tracing::trace!(id, "http response receiver dropped before headers");
+                }
+            }
+        }
+        return;
+    }
+    if line.starts_with("HTTP/") {
+        if let Some(code_str) = line.split_ascii_whitespace().nth(1)
+            && let Ok(code) = code_str.parse::<u16>()
+            && let Ok(status) = StatusCode::from_u16(code)
+        {
+            ctx.status = Some(status);
+            ctx.headers.clear();
+        }
+        return;
+    }
+    if let Some((k, v)) = line.split_once(':')
+        && let Ok(name) = HeaderName::from_bytes(k.trim().as_bytes())
+        && let Ok(val) = HeaderValue::from_str(v.trim())
+    {
+        ctx.headers.append(name, val);
+    }
+}
+
+fn format_resolve_entry(host: &str, port: u16, addrs: &[SocketAddr]) -> String {
+    let ips: Vec<String> = addrs
+        .iter()
+        .map(|a| match a.ip() {
+            std::net::IpAddr::V4(v4) => v4.to_string(),
+            std::net::IpAddr::V6(v6) => format!("[{v6}]"),
+        })
+        .collect();
+    format!("{host}:{port}:{}", ips.join(","))
+}
+
+pub(super) fn build_easy_handle(
+    lib: &'static CurlLib,
+    cfg: &TransportConfig,
+    id: usize,
+    req: TransportRequest,
+    resp_tx: oneshot::Sender<Result<TransportResponse, HttpError>>,
+    unpause_tx: mpsc::WeakSender<DriverCmd>,
+) -> Result<ActiveTransfer, HttpError> {
+    let easy = SafeEasy::new(lib).ok_or_else(|| HttpError::msg("curl_easy_init_failed"))?;
+    let (body_tx, body_rx) = mpsc::channel(BODY_CHANNEL_CAP);
+    let mut ctx = Box::new(TransferCtx {
+        id,
+        status: None,
+        headers: HeaderMap::new(),
+        resp_tx: Some(resp_tx),
+        body_tx,
+        body_rx: Some(body_rx),
+        unpause_tx,
+        paused: false,
+    });
+    let (headers_slist, resolve_slist) = configure_easy(lib, &easy, cfg, &req, &mut ctx)?;
+    Ok(ActiveTransfer {
+        easy,
+        ctx,
+        _headers_slist: headers_slist,
+        _resolve_slist: resolve_slist,
+        _body: req.body,
+    })
+}
+
+fn configure_easy(
+    lib: &'static CurlLib,
+    easy: &SafeEasy,
+    cfg: &TransportConfig,
+    req: &TransportRequest,
+    ctx: &mut TransferCtx,
+) -> Result<(Option<OwnedSlist>, Option<OwnedSlist>), HttpError> {
+    let url_c = CString::new(req.url.as_str()).map_err(|_| HttpError::msg("invalid_url_nul"))?;
+    let method_c =
+        CString::new(req.method.as_str()).map_err(|_| HttpError::msg("invalid_method_nul"))?;
+    let mut headers_slist = OwnedSlist::new(lib);
+    headers_slist.append("Expect:").map_err(HttpError::msg)?;
+    for (name, val) in &req.headers {
+        let v = val
+            .to_str()
+            .map_err(|_| HttpError::msg("invalid_header_val"))?;
+        headers_slist
+            .append(&format!("{name}: {v}"))
+            .map_err(HttpError::msg)?;
+    }
+    let resolve_slist = build_resolve_slist(lib, req)?;
+    let proxy_c = match &req.proxy {
+        Some(p) => CString::new(format!("http://{}:{}", p.host, p.port))
+            .map_err(|_| HttpError::msg("invalid_proxy_nul"))?,
+        None => CString::new("").map_err(|_| HttpError::msg("invalid_proxy_nul"))?,
+    };
+    let proxy_auth_c = match req.proxy.as_ref().and_then(|p| p.userpwd.as_deref()) {
+        Some(u) => Some(CString::new(u).map_err(|_| HttpError::msg("invalid_proxy_auth_nul"))?),
+        None => None,
+    };
+    easy.setopt_cstr(CURLOPT_URL, &url_c);
+    easy.setopt_cstr(CURLOPT_CUSTOMREQUEST, &method_c);
+    if req.method == http::Method::HEAD {
+        easy.setopt_long(CURLOPT_NOBODY, 1);
+    }
+    if !req.body.is_empty() {
+        easy.setopt_postfields(&req.body);
+    }
+    easy.setopt_slist(CURLOPT_HTTPHEADER, &headers_slist);
+    easy.setopt_cstr(CURLOPT_PROXY, &proxy_c);
+    if let Some(auth) = &proxy_auth_c {
+        easy.setopt_cstr(CURLOPT_PROXYUSERPWD, auth);
+    }
+    if let Some(slist) = &resolve_slist {
+        easy.setopt_slist(CURLOPT_RESOLVE, slist);
+    }
+    apply_easy_policy_opts(easy, cfg, ctx);
+    Ok((Some(headers_slist), resolve_slist))
+}
+
+fn build_resolve_slist(
+    lib: &'static CurlLib,
+    req: &TransportRequest,
+) -> Result<Option<OwnedSlist>, HttpError> {
+    let Some(addrs) = &req.resolved_addrs else {
+        return Ok(None);
+    };
+    if addrs.is_empty() {
+        return Ok(None);
+    }
+    let Some(host) = req.url.host_str() else {
+        return Ok(None);
+    };
+    let port = req.url.port_or_known_default().unwrap_or(80);
+    let mut slist = OwnedSlist::new(lib);
+    slist
+        .append(&format!("-{host}:{port}"))
+        .map_err(HttpError::msg)?;
+    slist
+        .append(&format_resolve_entry(host, port, addrs))
+        .map_err(HttpError::msg)?;
+    Ok(Some(slist))
+}
+
+fn apply_easy_policy_opts(easy: &SafeEasy, cfg: &TransportConfig, ctx: &mut TransferCtx) {
+    easy.setopt_long(CURLOPT_FOLLOWLOCATION, 0);
+    easy.setopt_long(CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
+    easy.setopt_long(CURLOPT_NOSIGNAL, 1);
+    easy.setopt_long(CURLOPT_TCP_NODELAY, 1);
+    easy.setopt_long(CURLOPT_SSL_VERIFYPEER, 1);
+    easy.setopt_long(CURLOPT_SSL_VERIFYHOST, 2);
+    let connect_ms = c_long::try_from(cfg.connect_timeout.as_millis()).unwrap_or(15_000);
+    easy.setopt_long(CURLOPT_CONNECTTIMEOUT_MS, connect_ms);
+    if let Some(ka) = cfg.tcp_keepalive {
+        let secs = c_long::try_from(ka.as_secs().max(1)).unwrap_or(15);
+        easy.setopt_long(CURLOPT_TCP_KEEPALIVE, 1);
+        easy.setopt_long(CURLOPT_TCP_KEEPIDLE, secs);
+        easy.setopt_long(CURLOPT_TCP_KEEPINTVL, secs);
+    }
+    if let Some(idle) = cfg.pool_idle_timeout {
+        let secs = c_long::try_from(idle.as_secs().max(1)).unwrap_or(60);
+        easy.setopt_long(CURLOPT_MAXAGE_CONN, secs);
+    }
+    easy.set_transfer_sink(ctx);
+}

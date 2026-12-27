@@ -1,30 +1,30 @@
-//! Core `hyper`-backed HTTP/1.1 client, request builder, redirect loop, and TLS wiring.
+//! OS-native HTTP/1.1 client, request builder, redirect loop, and transport dispatch.
 
 use std::fmt;
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
 use http::header::{
-    ACCEPT_ENCODING, CONTENT_ENCODING, HeaderMap, HeaderName, HeaderValue, LOCATION,
-    PROXY_AUTHORIZATION, RANGE, USER_AGENT as HEADER_USER_AGENT,
+    ACCEPT_ENCODING, CONTENT_ENCODING, HeaderMap, HeaderName, HeaderValue, LOCATION, RANGE,
+    USER_AGENT as HEADER_USER_AGENT,
 };
-use http::{Method, Request, StatusCode};
-use http_body_util::Full;
-use hyper_rustls::HttpsConnectorBuilder;
-use hyper_util::client::legacy::Client as HyperClient;
-use hyper_util::client::legacy::connect::HttpConnector;
-use hyper_util::rt::TokioExecutor;
-use rustls::ClientConfig;
-use rustls_platform_verifier::Verifier;
+use http::{Method, StatusCode};
+use tokio::sync::mpsc;
 
-use crate::platform::http_proxy::{AppConnector, resolve_env_proxy};
-use crate::providers::ensure_tls_provider;
+use crate::platform::http_proxy::{ProxyTarget, resolve_env_proxy};
 use crate::url_parse::{Url, UrlParseError};
 
-use super::dns::{DnsResolver, DynDnsService};
+use super::dns::DnsResolver;
 use super::ota::validate_ota_redirect;
-use super::response::HttpResponse;
+use super::response::{HttpResponse, UnpauseHook};
+#[cfg(target_os = "android")]
+use super::transport_android::PlatformTransport;
+#[cfg(target_os = "linux")]
+use super::transport_linux::PlatformTransport;
+#[cfg(windows)]
+use super::transport_windows::PlatformTransport;
 
 /// Transport error returned by [`HttpClient`] and [`HttpResponse`].
 #[derive(Debug)]
@@ -107,14 +107,46 @@ pub(super) struct ClientPolicy {
     pub(super) user_agent: Option<&'static str>,
     pub(super) redirect_policy: RedirectPolicy,
     pub(super) use_env_proxy: bool,
+    #[cfg(windows)]
+    pub(super) require_public_ip: bool,
     pub(super) read_timeout: Option<Duration>,
     pub(super) total_timeout: Option<Duration>,
 }
 
-/// Thin internal HTTP/1.1 client backed by `hyper`, `hyper-util`, and `hyper-rustls`.
+#[derive(Debug, Clone)]
+pub(super) struct TransportConfig {
+    pub(super) connect_timeout: Duration,
+    #[cfg(target_os = "linux")]
+    pub(super) tcp_keepalive: Option<Duration>,
+    #[cfg(target_os = "linux")]
+    pub(super) pool_idle_timeout: Option<Duration>,
+}
+
+pub(super) struct TransportRequest {
+    pub(super) method: Method,
+    pub(super) url: Url,
+    pub(super) headers: HeaderMap,
+    pub(super) body: Bytes,
+    pub(super) proxy: Option<ProxyTarget>,
+    pub(super) resolved_addrs: Option<Vec<SocketAddr>>,
+    #[cfg(windows)]
+    pub(super) require_public_ip: bool,
+    #[cfg(not(target_os = "linux"))]
+    pub(super) read_timeout: Option<Duration>,
+}
+
+pub(super) struct TransportResponse {
+    pub(super) status: StatusCode,
+    pub(super) headers: HeaderMap,
+    pub(super) body: mpsc::Receiver<Result<Bytes, HttpError>>,
+    pub(super) unpause: Option<UnpauseHook>,
+}
+
+/// Thin internal HTTP/1.1 client backed by OS-native transports (`WinHTTP`, Android JNI, libcurl).
 #[derive(Clone)]
 pub struct HttpClient {
-    inner: HyperClient<AppConnector<DynDnsService>, Full<Bytes>>,
+    transport: PlatformTransport,
+    resolver: Option<Arc<dyn DnsResolver>>,
     policy: ClientPolicy,
 }
 
@@ -278,7 +310,6 @@ async fn send_once(
     body: Bytes,
 ) -> Result<HttpResponse, HttpError> {
     let uri = url.to_uri().map_err(|e| HttpError::msg(e.to_string()))?;
-    let mut req_builder = Request::builder().method(method.clone()).uri(uri.clone());
     let mut out_headers = headers.clone();
     if let Some(ua) = client.policy.user_agent
         && !out_headers.contains_key(HEADER_USER_AGENT)
@@ -288,30 +319,33 @@ async fn send_once(
     if !out_headers.contains_key(ACCEPT_ENCODING) && !out_headers.contains_key(RANGE) {
         out_headers.insert(ACCEPT_ENCODING, HeaderValue::from_static("gzip"));
     }
-    if client.policy.use_env_proxy
-        && uri.scheme_str() == Some("http")
-        && let Some(proxy) = resolve_env_proxy(&uri)
-        && let Some(auth) = proxy.basic_auth
-        && let Ok(val) = HeaderValue::from_str(&auth)
-    {
-        out_headers.insert(PROXY_AUTHORIZATION, val);
-    }
-    if let Some(map) = req_builder.headers_mut() {
-        *map = out_headers;
-    }
-    let req = req_builder
-        .body(Full::new(body))
-        .map_err(|e| HttpError::msg(e.to_string()))?;
-    let send_fut = client.inner.request(req);
+    let proxy = if client.policy.use_env_proxy {
+        resolve_env_proxy(&uri)
+    } else {
+        None
+    };
+    let resolved_addrs =
+        super::dns::resolve_pinned_addrs(client.resolver.as_ref(), url, proxy.is_some()).await?;
+    let req = TransportRequest {
+        method: method.clone(),
+        url: url.clone(),
+        headers: out_headers,
+        body,
+        proxy,
+        resolved_addrs,
+        #[cfg(windows)]
+        require_public_ip: client.policy.require_public_ip,
+        #[cfg(not(target_os = "linux"))]
+        read_timeout: client.policy.read_timeout,
+    };
+    let send_fut = client.transport.send(req);
     let raw_resp = match client.policy.read_timeout {
         Some(limit) => tokio::time::timeout(limit, send_fut)
             .await
-            .map_err(|_| HttpError::timeout("read_timeout"))?
-            .map_err(|e| HttpError::msg(e.to_string()))?,
-        None => send_fut.await.map_err(|e| HttpError::msg(e.to_string()))?,
+            .map_err(|_| HttpError::timeout("read_timeout"))??,
+        None => send_fut.await?,
     };
-    let (parts, incoming) = raw_resp.into_parts();
-    let is_gzip = parts
+    let is_gzip = raw_resp
         .headers
         .get_all(CONTENT_ENCODING)
         .iter()
@@ -322,64 +356,36 @@ async fn send_once(
             Err(_) => false,
         });
     Ok(HttpResponse::new(
-        parts.status,
-        parts.headers,
-        incoming,
+        raw_resp.status,
+        raw_resp.headers,
+        raw_resp.body,
+        raw_resp.unpause,
         client.policy.read_timeout,
         is_gzip,
     ))
 }
 
 pub(super) struct ClientBuildSpec {
-    pub(super) resolver: Arc<dyn DnsResolver>,
+    pub(super) resolver: Option<Arc<dyn DnsResolver>>,
     pub(super) policy: ClientPolicy,
     pub(super) connect_timeout: Duration,
+    #[cfg(target_os = "linux")]
     pub(super) tcp_keepalive: Option<Duration>,
+    #[cfg(target_os = "linux")]
     pub(super) pool_idle_timeout: Option<Duration>,
 }
 
-fn build_tls_config() -> Result<Arc<ClientConfig>, HttpError> {
-    ensure_tls_provider();
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let verifier =
-        Verifier::new(Arc::clone(&provider)).map_err(|e| HttpError::msg(e.to_string()))?;
-    let cfg = ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()
-        .map_err(|e| HttpError::msg(e.to_string()))?
-        .dangerous()
-        .with_custom_certificate_verifier(Arc::new(verifier))
-        .with_no_client_auth();
-    Ok(Arc::new(cfg))
-}
-
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the single sanctioned builder for hyper legacy HTTP clients"
-)]
-pub(super) fn build_hyper_client(spec: ClientBuildSpec) -> Result<HttpClient, HttpError> {
-    let tls_config = build_tls_config()?;
-    let mut http = HttpConnector::new_with_resolver(DynDnsService(spec.resolver));
-    http.enforce_http(false);
-    http.set_connect_timeout(Some(spec.connect_timeout));
-    http.set_keepalive(spec.tcp_keepalive);
-    http.set_nodelay(true);
-    let https = HttpsConnectorBuilder::new()
-        .with_tls_config((*tls_config).clone())
-        .https_or_http()
-        .enable_http1()
-        .wrap_connector(http);
-    let connector = AppConnector::new(
-        https,
-        tls_config,
-        spec.policy.use_env_proxy,
-        spec.connect_timeout,
-    );
-    let mut builder = HyperClient::builder(TokioExecutor::new());
-    if let Some(idle) = spec.pool_idle_timeout {
-        builder.pool_idle_timeout(idle);
-    }
+pub(super) fn build_http_client(spec: ClientBuildSpec) -> Result<HttpClient, HttpError> {
+    let transport = PlatformTransport::new(TransportConfig {
+        connect_timeout: spec.connect_timeout,
+        #[cfg(target_os = "linux")]
+        tcp_keepalive: spec.tcp_keepalive,
+        #[cfg(target_os = "linux")]
+        pool_idle_timeout: spec.pool_idle_timeout,
+    })?;
     Ok(HttpClient {
-        inner: builder.build(connector),
+        transport,
+        resolver: spec.resolver,
         policy: spec.policy,
     })
 }

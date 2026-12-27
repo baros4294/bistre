@@ -38,12 +38,18 @@ Future<void> approvePlanRun(
   }
 }
 
-Widget _standaloneCard(List<Widget> children) => BistreSpacing.only(b: 12).pad(
-  FolioSurface(
-    tone: FolioTone.elevated,
-    child: bistreColumn(children, spacing: 8, max: true),
-  ),
-);
+Widget _editorialCard(BistreThemeData theme, List<Widget> children) =>
+    BistreSpacing.only(b: 12).pad(
+      bistrePanel(
+        theme.bgElevated,
+        radius: BistreRadius.card,
+        border: theme.reducedEffects
+            ? theme.borderControl
+            : theme.borderHairline,
+        padding: const EdgeInsetsDirectional.all(BistreSpacing.s12),
+        child: bistreColumn(children, spacing: 8, max: true),
+      ),
+    );
 
 Widget _cardBtn(
   String label,
@@ -73,7 +79,7 @@ class PlanApprovalCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
-    return _standaloneCard([
+    return _editorialCard(t, [
       bistreRow(
         [
           BistreUiIcon.document.glyph(14, t.accentBrass),
@@ -81,9 +87,11 @@ class PlanApprovalCard extends StatelessWidget {
             plan.title ?? l.t(L10nKey.planApprovalTitle),
             color: t.inkPrimary,
           ).exp,
-          WaxSealBadge(
-            label: l.t(L10nKey.modePlan),
-            status: WaxSealStatus.neutral,
+          InkText.caption(
+            l.t(L10nKey.modePlan),
+            color: t.accentBrass,
+            fontWeight: FontWeight.w500,
+            singleLine: true,
           ),
         ],
         spacing: 8,
@@ -115,12 +123,15 @@ class AskUserCard extends StatelessWidget {
   final ValueChanged<String>? onAnswer;
 
   @override
-  Widget build(BuildContext context) => _standaloneCard([
-    InkText(question.question, color: BistreTheme.of(context).inkPrimary),
-    if (question.options.isNotEmpty)
-      bistreWrap([
-        for (final o in question.options)
-          _cardBtn(o, onAnswer == null ? null : () => onAnswer!(o)),
-      ], spacing: 8),
-  ]);
+  Widget build(BuildContext context) {
+    final t = BistreTheme.of(context);
+    return _editorialCard(t, [
+      InkText(question.question, color: t.inkPrimary),
+      if (question.options.isNotEmpty)
+        bistreWrap([
+          for (final o in question.options)
+            _cardBtn(o, onAnswer == null ? null : () => onAnswer!(o)),
+        ], spacing: 8),
+    ]);
+  }
 }

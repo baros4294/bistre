@@ -1,11 +1,14 @@
 //! Pure portable metadata sanitization and v2 portable JSON thread export formatting.
 
+use serde::Serialize;
+
 use crate::export::{
     ThreadExportOptions, filter_export_nodes, filter_portable_meta_json, format_thread_html,
     format_thread_markdown,
 };
 use crate::{
-    BistreError, BistreResult, DiagnosticKey, HtmlExportLocale, NodeRecord, ThreadSummary,
+    BistreError, BistreResult, DiagnosticKey, HtmlExportLocale, NodeRecord, NodeRole, ThreadMode,
+    ThreadSummary,
 };
 
 /// Volatile/provider-opaque metadata keys stripped during portable export/import.
@@ -76,6 +79,34 @@ pub fn sanitize_portable_meta(raw: Option<&str>) -> Option<String> {
     }
 }
 
+#[derive(Serialize)]
+struct ExportedArchive {
+    format_version: u32,
+    exported_at_ms: i64,
+    threads: [ExportedThread; 1],
+}
+
+#[derive(Serialize)]
+struct ExportedThread {
+    title: String,
+    mode: ThreadMode,
+    topic: String,
+    is_pinned: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    active_head_node_id: Option<String>,
+    nodes: Vec<ExportedNode>,
+}
+
+#[derive(Serialize)]
+struct ExportedNode {
+    id: String,
+    parent_id: Option<String>,
+    role: NodeRole,
+    content: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provider_meta_json: Option<String>,
+}
+
 /// Formats a single thread and its nodes as the unified v2 portable JSON chat archive
 /// so `export_thread(..., "json")` round-trips cleanly through `import_threads_json`.
 pub fn format_exported_thread_json(
@@ -83,24 +114,28 @@ pub fn format_exported_thread_json(
     nodes: Vec<NodeRecord>,
     exported_at_ms: i64,
 ) -> BistreResult<String> {
-    let exported_nodes: Vec<serde_json::Value> = nodes
+    let exported_nodes: Vec<ExportedNode> = nodes
         .into_iter()
-        .map(|node| {
-            let mut obj = serde_json::json!({ "id": node.id, "parent_id": node.parent_id, "role": node.role, "content": node.content });
-            if let (Some(meta), Some(map)) = (
-                sanitize_portable_meta(node.provider_meta_json.as_deref()),
-                obj.as_object_mut(),
-            ) {
-                map.insert("provider_meta_json".into(), meta.into());
-            }
-            obj
+        .map(|node| ExportedNode {
+            id: node.id,
+            parent_id: node.parent_id,
+            role: node.role,
+            content: node.content,
+            provider_meta_json: sanitize_portable_meta(node.provider_meta_json.as_deref()),
         })
         .collect();
-    let mut thread_obj = serde_json::json!({ "title": thread.title, "mode": thread.mode, "topic": thread.topic, "is_pinned": thread.is_pinned, "nodes": exported_nodes });
-    if let (Some(head), Some(map)) = (thread.active_head_node_id, thread_obj.as_object_mut()) {
-        map.insert("active_head_node_id".into(), head.into());
-    }
-    let payload = serde_json::json!({ "format_version": 2_u32, "exported_at_ms": exported_at_ms, "threads": [thread_obj] });
+    let payload = ExportedArchive {
+        format_version: 2,
+        exported_at_ms,
+        threads: [ExportedThread {
+            title: thread.title,
+            mode: thread.mode,
+            topic: thread.topic,
+            is_pinned: thread.is_pinned,
+            active_head_node_id: thread.active_head_node_id,
+            nodes: exported_nodes,
+        }],
+    };
     serde_json::to_string_pretty(&payload)
         .map_err(|_| BistreError::new(DiagnosticKey::ExportFailed))
 }
@@ -144,4 +179,101 @@ pub fn format_thread_export(
         options,
         sanitize_portable_meta,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::format_exported_thread_json;
+    use crate::{NodeRecord, NodeRole, ThreadMode, ThreadSummary};
+
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    fn make_thread(head: Option<&str>) -> ThreadSummary {
+        ThreadSummary {
+            id: "t1".to_owned(),
+            workspace_id: String::new(),
+            title: "Portable Archive".to_owned(),
+            mode: ThreadMode::Act,
+            topic: "rust".to_owned(),
+            assistant_id: String::new(),
+            is_pinned: true,
+            active_head_node_id: head.map(str::to_owned),
+            provider_id_override: None,
+            model_id_override: None,
+            system_prompt_override: None,
+            temperature_milli: None,
+            max_output_tokens: None,
+            top_p_milli: None,
+            created_at_ms: 100,
+            updated_at_ms: 200,
+        }
+    }
+
+    #[test]
+    fn v2_json_archive_round_trip_and_optional_field_omission() -> TestResult {
+        let nodes = vec![
+            NodeRecord {
+                id: "n1".to_owned(),
+                thread_id: "t1".to_owned(),
+                parent_id: None,
+                role: NodeRole::User,
+                content: "Hello".to_owned(),
+                provider_meta_json: Some(r#"{"response_id":"volatile-only"}"#.to_owned()),
+                created_at_ms: 101,
+            },
+            NodeRecord {
+                id: "n2".to_owned(),
+                thread_id: "t1".to_owned(),
+                parent_id: Some("n1".to_owned()),
+                role: NodeRole::Assistant,
+                content: "Hi".to_owned(),
+                provider_meta_json: Some(
+                    r#"{"model_id":"test-chat-model","signature":"drop-me"}"#.to_owned(),
+                ),
+                created_at_ms: 102,
+            },
+        ];
+        let raw = format_exported_thread_json(make_thread(Some("n2")), nodes, 999)?;
+        let parsed: serde_json::Value = serde_json::from_str(&raw)?;
+        assert_eq!(
+            parsed.pointer("/format_version"),
+            Some(&serde_json::json!(2))
+        );
+        assert_eq!(
+            parsed.pointer("/exported_at_ms"),
+            Some(&serde_json::json!(999))
+        );
+        let thread = parsed
+            .pointer("/threads/0")
+            .ok_or("missing exported thread")?;
+        assert_eq!(
+            thread.get("title"),
+            Some(&serde_json::json!("Portable Archive"))
+        );
+        assert_eq!(
+            thread.get("active_head_node_id"),
+            Some(&serde_json::json!("n2"))
+        );
+        let first_node = thread.pointer("/nodes/0").ok_or("missing first node")?;
+        assert!(
+            first_node
+                .get("parent_id")
+                .is_some_and(serde_json::Value::is_null)
+        );
+        assert!(first_node.get("provider_meta_json").is_none());
+        let meta = thread
+            .pointer("/nodes/1/provider_meta_json")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("missing sanitized provider_meta_json")?;
+        assert!(meta.contains("test-chat-model"));
+        assert!(!meta.contains("signature"));
+
+        let no_head = format_exported_thread_json(make_thread(None), Vec::new(), 1000)?;
+        let parsed_no_head: serde_json::Value = serde_json::from_str(&no_head)?;
+        let thread_no_head = parsed_no_head
+            .pointer("/threads/0")
+            .ok_or("missing thread")?;
+        assert!(thread_no_head.get("active_head_node_id").is_none());
+        Ok(())
+    }
 }

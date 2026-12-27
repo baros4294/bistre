@@ -666,13 +666,13 @@ jobs:
               fi
             done
             for pkg in bistre-daemon bistre-ffi; do
-              if cargo tree --locked -p "$pkg" -e normal | grep -Eq '(^| )(reqwest|url|idna|idna_adapter|icu_[a-z0-9_]+|tower-http|async-compression) v'; then
-                echo "ERROR: Forbidden HTTP/ICU4X dependency leaked into $pkg"
+              if cargo tree --locked -p "$pkg" -e normal | grep -Eq '(^| )(reqwest|url|idna|idna_adapter|icu_[a-z0-9_]+|tower-http|async-compression|hyper|hyper-util|hyper-rustls|rustls|tokio-rustls|rustls-platform-verifier|ring) v'; then
+                echo "ERROR: Forbidden HTTP/TLS/ICU4X dependency leaked into $pkg"
                 return 1
               fi
             done
-            if cargo tree --locked -p bistre-ffi --features in-process-engine -e normal | grep -Eq '(^| )(reqwest|url|idna|idna_adapter|icu_[a-z0-9_]+|tower-http|async-compression) v'; then
-              echo "ERROR: Forbidden HTTP/ICU4X dependency leaked into bistre-ffi (in-process-engine)"
+            if cargo tree --locked -p bistre-ffi --features in-process-engine -e normal | grep -Eq '(^| )(reqwest|url|idna|idna_adapter|icu_[a-z0-9_]+|tower-http|async-compression|hyper|hyper-util|hyper-rustls|rustls|tokio-rustls|rustls-platform-verifier|ring) v'; then
+              echo "ERROR: Forbidden HTTP/TLS/ICU4X dependency leaked into bistre-ffi (in-process-engine)"
               return 1
             fi
           }

@@ -15,9 +15,7 @@ use crate::url_parse::Url;
 #[cfg(feature = "desktop-host")]
 use super::USER_AGENT;
 #[cfg(feature = "desktop-host")]
-use super::client::{
-    ClientBuildSpec, ClientPolicy, HttpClient, RedirectPolicy, build_hyper_client,
-};
+use super::client::{ClientBuildSpec, ClientPolicy, HttpClient, RedirectPolicy, build_http_client};
 
 /// Most redirects an OTA feed or artifact request follows.
 pub(crate) const MAX_OTA_REDIRECTS: usize = 6;
@@ -85,17 +83,21 @@ pub(crate) fn validate_ota_redirect(
 /// and strict redirect validation rejecting downgrades, loopback, and RFC1918 targets.
 #[cfg(feature = "desktop-host")]
 pub(crate) fn ota_client() -> BistreResult<HttpClient> {
-    build_hyper_client(ClientBuildSpec {
-        resolver: Arc::new(crate::ssrf::PublicOnlyDnsResolver::ota()),
+    build_http_client(ClientBuildSpec {
+        resolver: Some(Arc::new(crate::ssrf::PublicOnlyDnsResolver::ota())),
         policy: ClientPolicy {
             user_agent: Some(USER_AGENT),
             redirect_policy: RedirectPolicy::Ota,
             use_env_proxy: false,
+            #[cfg(windows)]
+            require_public_ip: true,
             read_timeout: Some(Duration::from_mins(1)),
             total_timeout: None,
         },
         connect_timeout: Duration::from_secs(15),
+        #[cfg(target_os = "linux")]
         tcp_keepalive: None,
+        #[cfg(target_os = "linux")]
         pool_idle_timeout: Some(Duration::from_mins(1)),
     })
     .map_err(|_| err_internal("ota_client_init"))

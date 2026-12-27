@@ -1,6 +1,9 @@
 //! Pure thread export formatting and filtering shared across storage and RPC boundaries.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
+
+use serde::Deserialize;
 
 use crate::{
     AppSettings, AssistantRecord, BistreError, BistreResult, CronJobRecord, DiagnosticKey,
@@ -256,6 +259,24 @@ pub fn format_thread_html(
     html
 }
 
+#[derive(Deserialize)]
+struct NodeExportMeta<'a> {
+    #[serde(default, borrow)]
+    thinking_text: Option<Cow<'a, str>>,
+    #[serde(default, borrow)]
+    model_id: Option<Cow<'a, str>>,
+    #[serde(default, borrow)]
+    model: Option<Cow<'a, str>>,
+    #[serde(default, borrow)]
+    continuation_segments: Option<Vec<ContinuationSegmentMeta<'a>>>,
+}
+
+#[derive(Deserialize)]
+struct ContinuationSegmentMeta<'a> {
+    #[serde(default, borrow)]
+    thinking_text: Option<Cow<'a, str>>,
+}
+
 fn collect_turns(
     thread: &ThreadSummary,
     nodes: Vec<NodeRecord>,
@@ -266,8 +287,17 @@ fn collect_turns(
         .into_iter()
         .filter_map(|n| {
             let clean_meta = sanitize_meta(n.provider_meta_json.as_deref());
+            let parsed_meta = clean_meta.as_deref().and_then(|raw| {
+                match serde_json::from_str::<NodeExportMeta<'_>>(raw) {
+                    Ok(meta) => Some(meta),
+                    Err(err) => {
+                        tracing::debug!(error = %err, "export node metadata parse skipped");
+                        None
+                    }
+                }
+            });
             let thinking = if options.include_thinking {
-                extract_thinking_text(clean_meta.as_deref())
+                parsed_meta.as_ref().and_then(extract_thinking_text)
             } else {
                 None
             };
@@ -277,7 +307,7 @@ fn collect_turns(
             }
             Some(Turn(
                 n.role,
-                extract_model_id(&n, thread, clean_meta.as_deref()),
+                extract_model_id(&n, thread, parsed_meta.as_ref()),
                 format_utc_iso(n.created_at_ms),
                 thinking,
                 body,
@@ -286,20 +316,14 @@ fn collect_turns(
         .collect()
 }
 
-fn extract_thinking_text(clean_meta: Option<&str>) -> Option<String> {
-    let Ok(serde_json::Value::Object(map)) = serde_json::from_str(clean_meta?) else {
-        return None;
-    };
+fn extract_thinking_text(meta: &NodeExportMeta<'_>) -> Option<String> {
     let mut parts: Vec<&str> = Vec::new();
-    if let Some(text) = trim_non_empty(map.get("thinking_text").and_then(serde_json::Value::as_str))
-    {
+    if let Some(text) = trim_non_empty(meta.thinking_text.as_deref()) {
         parts.push(text);
     }
-    if let Some(serde_json::Value::Array(segments)) = map.get("continuation_segments") {
-        for seg in segments.iter().filter_map(serde_json::Value::as_object) {
-            if let Some(text) =
-                trim_non_empty(seg.get("thinking_text").and_then(serde_json::Value::as_str))
-            {
+    if let Some(segments) = meta.continuation_segments.as_deref() {
+        for seg in segments {
+            if let Some(text) = trim_non_empty(seg.thinking_text.as_deref()) {
                 parts.push(text);
             }
         }
@@ -323,14 +347,11 @@ fn trim_non_empty(raw: Option<&str>) -> Option<&str> {
 fn extract_model_id(
     node: &NodeRecord,
     thread: &ThreadSummary,
-    clean_meta: Option<&str>,
+    meta: Option<&NodeExportMeta<'_>>,
 ) -> Option<String> {
-    if let Some(clean) = clean_meta
-        && let Ok(serde_json::Value::Object(map)) = serde_json::from_str(clean)
-        && let Some(val) = ["model_id", "model"]
-            .into_iter()
-            .find_map(|k| trim_non_empty(map.get(k).and_then(serde_json::Value::as_str)))
-    {
+    if let Some(val) = meta.and_then(|m| {
+        trim_non_empty(m.model_id.as_deref()).or_else(|| trim_non_empty(m.model.as_deref()))
+    }) {
         return Some(val.to_owned());
     }
     (node.role == NodeRole::Assistant)
@@ -434,4 +455,104 @@ pub fn toposort_imported_nodes(nodes: &[ImportedNodeInput]) -> BistreResult<Vec<
         return Err(cycle());
     }
     Ok(ordered)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ThreadExportOptions, format_thread_markdown};
+    use crate::{NodeRecord, NodeRole, ThreadMode, ThreadSummary};
+
+    fn sample_thread(model_override: Option<&str>) -> ThreadSummary {
+        ThreadSummary {
+            id: "t1".to_owned(),
+            workspace_id: String::new(),
+            title: "Export Test".to_owned(),
+            mode: ThreadMode::Act,
+            topic: String::new(),
+            assistant_id: String::new(),
+            is_pinned: false,
+            active_head_node_id: Some("n2".to_owned()),
+            provider_id_override: None,
+            model_id_override: model_override.map(str::to_owned),
+            system_prompt_override: None,
+            temperature_milli: None,
+            max_output_tokens: None,
+            top_p_milli: None,
+            created_at_ms: 1_700_000_000_000,
+            updated_at_ms: 1_700_000_000_000,
+        }
+    }
+
+    fn sample_node(id: &str, role: NodeRole, content: &str, meta: Option<&str>) -> NodeRecord {
+        NodeRecord {
+            id: id.to_owned(),
+            thread_id: "t1".to_owned(),
+            parent_id: None,
+            role,
+            content: content.to_owned(),
+            provider_meta_json: meta.map(str::to_owned),
+            created_at_ms: 1_700_000_000_000,
+        }
+    }
+
+    fn passthrough_meta(raw: Option<&str>) -> Option<String> {
+        raw.map(str::to_owned)
+    }
+
+    #[test]
+    fn nested_continuation_segments_thinking_and_model_fallback() {
+        let thread = sample_thread(Some("test-override-model"));
+        let nodes = vec![
+            sample_node(
+                "n1",
+                NodeRole::Assistant,
+                "First answer",
+                Some(
+                    r#"{"model_id":"test-primary-model","model":"test-secondary-model","thinking_text":"Step 1\nline 2","continuation_segments":[{"thinking_text":"  "},{"thinking_text":"Step 2"}]}"#,
+                ),
+            ),
+            sample_node(
+                "n2",
+                NodeRole::Assistant,
+                "Second answer",
+                Some(r#"{"model_id":"  ","model":"test-fallback-model"}"#),
+            ),
+            sample_node("n3", NodeRole::Assistant, "Third answer", Some("{}")),
+            sample_node("n4", NodeRole::User, "Question", None),
+        ];
+        let md = format_thread_markdown(
+            &thread,
+            nodes,
+            ThreadExportOptions::default(),
+            passthrough_meta,
+        );
+        assert!(md.contains("test-primary-model"));
+        assert!(!md.contains("test-secondary-model"));
+        assert!(md.contains("Step 1\nline 2\n\nStep 2"));
+        assert!(md.contains("test-fallback-model"));
+        assert!(md.contains("## Assistant · test-override-model"));
+        assert!(!md.contains("## User · test-override-model"));
+    }
+
+    #[test]
+    fn malformed_meta_and_disabled_thinking_preserve_content() {
+        let thread = sample_thread(Some("test-override-model"));
+        let nodes = vec![
+            sample_node("n1", NodeRole::Assistant, "Malformed meta", Some("{bad")),
+            sample_node(
+                "n2",
+                NodeRole::Assistant,
+                "Null segments",
+                Some(r#"{"thinking_text":"Hidden","continuation_segments":null}"#),
+            ),
+        ];
+        let opts = ThreadExportOptions {
+            include_thinking: false,
+            ..ThreadExportOptions::default()
+        };
+        let md = format_thread_markdown(&thread, nodes, opts, passthrough_meta);
+        assert!(md.contains("Malformed meta"));
+        assert!(md.contains("Null segments"));
+        assert!(!md.contains("Hidden"));
+    }
 }

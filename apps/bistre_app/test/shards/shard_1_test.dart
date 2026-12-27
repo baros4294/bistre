@@ -15,6 +15,7 @@ import '../design/overlay_focus_trap_test.dart' as s11;
 import '../markdown/markdown_math_rich_test.dart' as s08;
 import '../markdown/markdown_streaming_test.dart' as s07;
 import '../settings/settings_agent_ota_test.dart' as s03;
+import '../settings/settings_editorial_surfaces_test.dart' as s27;
 import '../settings/settings_ui_parity_test.dart' as s16;
 import '../shell/binary_thin_shell_test.dart' as s18;
 import '../shell/catalog_controller_sloc_test.dart' as s22;
@@ -43,6 +44,7 @@ const List<ShardSuite> shard1Suites = <ShardSuite>[
   ShardSuite('design/design_tokens_docs_suite.dart', s13.main),
   ShardSuite('chat/turn_rewind_test.dart', s15.main),
   ShardSuite('settings/settings_ui_parity_test.dart', s16.main),
+  ShardSuite('settings/settings_editorial_surfaces_test.dart', s27.main),
   ShardSuite('shell/shell_resize_and_table_layout_test.dart', s17.main),
   ShardSuite('shell/binary_thin_shell_test.dart', s18.main),
   ShardSuite('shell/thread_controller_sloc_test.dart', s21.main),

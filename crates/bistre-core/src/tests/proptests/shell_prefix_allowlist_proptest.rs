@@ -144,3 +144,54 @@ proptest! {
         prop_assert!(shown.chars().count() <= base.chars().count() + 16 + 2000);
     }
 }
+
+#[test]
+fn load_allowlist_fails_closed_on_wrong_json_types_and_enforces_caps()
+-> bistre_protocol::BistreResult<()> {
+    let dir = tempdir().map_err(|e| {
+        bistre_protocol::BistreError::with_detail(
+            bistre_protocol::DiagnosticKey::StorageIoError,
+            e.to_string(),
+        )
+    })?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("allow_types.sqlite"))?;
+
+    for bad in [
+        r#"["cargo test"]"#,
+        "null",
+        "123",
+        r#"{"/ws":"cargo test"}"#,
+        r#"{"/ws":{"cmd":"cargo test"}}"#,
+        r#"{"/ws":["cargo test", 42]}"#,
+        r#"{"/ws":["cargo test", null]}"#,
+    ] {
+        storage.set_kv_meta(SHELL_PREFIX_ALLOWLIST_META_KEY.to_owned(), bad.to_owned())?;
+        assert!(
+            load_shell_prefix_allowlist(&storage).is_empty(),
+            "expected fail-closed empty allowlist for payload: {bad}"
+        );
+    }
+
+    let mut oversized = std::collections::BTreeMap::new();
+    for ws_idx in 0..(MAX_ALLOWLIST_WORKSPACES + 5) {
+        let prefixes: Vec<String> = (0..(MAX_PREFIXES_PER_WORKSPACE + 5))
+            .map(|p_idx| format!("cmd_{p_idx:03}"))
+            .collect();
+        oversized.insert(format!("/ws/{ws_idx:03}"), prefixes);
+    }
+    let encoded = serde_json::to_string(&oversized).map_err(|e| {
+        bistre_protocol::BistreError::with_detail(
+            bistre_protocol::DiagnosticKey::InternalError,
+            e.to_string(),
+        )
+    })?;
+    storage.set_kv_meta(SHELL_PREFIX_ALLOWLIST_META_KEY.to_owned(), encoded)?;
+    let loaded = load_shell_prefix_allowlist(&storage);
+    assert_eq!(loaded.len(), MAX_ALLOWLIST_WORKSPACES);
+    assert!(
+        loaded
+            .values()
+            .all(|prefixes| prefixes.len() == MAX_PREFIXES_PER_WORKSPACE)
+    );
+    Ok(())
+}
