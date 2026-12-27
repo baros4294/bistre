@@ -59,6 +59,20 @@ class _BranchCompareCanvasState extends State<BranchCompareCanvas>
   bool _isSwapTransition = false;
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_transitionCtrl.isAnimating &&
+        BistreMotion.shouldReduceMotion(
+          context,
+          reduceMotionOverride: widget.controller.reduceMotionOverride,
+        )) {
+      _transitionCtrl
+        ..stop()
+        ..value = 1.0;
+    }
+  }
+
+  @override
   void dispose() {
     _transitionCtrl.dispose();
     super.dispose();

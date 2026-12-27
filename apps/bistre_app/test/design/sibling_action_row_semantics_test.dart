@@ -1,6 +1,7 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
+import 'package:bistre_app/design/controls/bistre_focus_ring.dart';
 import 'package:bistre_app/design/controls/press_feedback.dart';
 import 'package:bistre_app/design/layout/label_control_layout.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
@@ -659,13 +660,35 @@ void main() {
           of: find.text('Copy'),
           matching: find.byType(EaseDecoration),
         );
-        expect((firstBox(tester, copyRow).border! as Border).top.color.a, 0.0);
+        final copyMenuRow = find.ancestor(
+          of: find.text('Copy'),
+          matching: find.byType(ContextMenuRow),
+        );
+        bool hasInsetRing(Finder scope) => tester
+            .widgetList<DecoratedBox>(
+              find.descendant(
+                of: find.descendant(
+                  of: scope,
+                  matching: find.byType(BistreFocusRing),
+                ),
+                matching: find.byType(DecoratedBox),
+              ),
+            )
+            .any((box) {
+              final dec = box.decoration;
+              if (dec is! BoxDecoration || dec.border is! Border) return false;
+              final top = (dec.border! as Border).top;
+              return top.width == kDualFocusOuterWidth &&
+                  top.color == focusRingColor(theme);
+            });
+        expect(firstBox(tester, copyRow).border, isNull);
+        expect(hasInsetRing(copyMenuRow), isFalse);
 
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
         await tester.pumpAndSettle();
         final copyBox = firstBox(tester, copyRow);
-        expect((copyBox.border! as Border).top.color, theme.accentBrass);
-        expect((copyBox.border! as Border).top.width, 2.0);
+        expect(copyBox.border, isNull);
+        expect(hasInsetRing(copyMenuRow), isTrue);
         expect(copyBox.color, theme.hoverTint);
 
         await tester.pumpWidget(const SizedBox.shrink());
@@ -703,7 +726,7 @@ void main() {
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
         await tester.pumpAndSettle();
         final beta = optBox('Beta');
-        expect((beta.border! as Border).top.color, theme.accentBrass);
+        expect((beta.border! as Border).top.color, focusRingColor(theme));
         expect((beta.border! as Border).top.width, 2.0);
         expect(beta.color, theme.hoverTint);
       },

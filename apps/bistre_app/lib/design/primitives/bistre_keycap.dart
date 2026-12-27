@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/widgets.dart';
 
 import '../layout/fuzzy_search.dart';
@@ -5,6 +7,104 @@ import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'ink_text.dart';
 import 'ink_text_style.dart';
+
+const Set<String> _kSingleKeyShortcuts = <String>{
+  'esc',
+  'escape',
+  'enter',
+  'return',
+  'tab',
+  'space',
+  'del',
+  'delete',
+  'backspace',
+  'home',
+  'end',
+  'pgup',
+  'pgdn',
+  '↑',
+  '↓',
+  '←',
+  '→',
+  '/',
+  '?',
+};
+
+const Set<String> _kModifierTokens = <String>{
+  'ctrl',
+  'control',
+  'cmd',
+  'command',
+  'meta',
+  'alt',
+  'option',
+  'shift',
+};
+
+final RegExp _kFunctionKeyPattern = RegExp(r'^f([1-9]|1[0-2])$');
+final RegExp _kTrailingParenPattern = RegExp(r'^(.*?)\s*\(([^()]+)\)\s*$');
+
+/// Formats a `+`-separated keyboard shortcut chord with consistent
+/// platform-aware modifier notation (`Cmd`/`Option` on macOS, `Ctrl`/`Alt`
+/// elsewhere).
+String formatShortcutCombo(String combo, {TargetPlatform? platform}) {
+  final isMac = (platform ?? defaultTargetPlatform) == TargetPlatform.macOS;
+  final parts = combo
+      .split('+')
+      .map((t) => t.trim())
+      .where((t) => t.isNotEmpty)
+      .map((token) => _normalizeShortcutToken(token, isMac: isMac))
+      .toList(growable: false);
+  return parts.join('+');
+}
+
+String _normalizeShortcutToken(String token, {required bool isMac}) {
+  final lower = token.toLowerCase();
+  return switch (lower) {
+    'ctrl' || 'control' => isMac ? 'Cmd' : 'Ctrl',
+    'cmd' || 'command' || 'meta' => isMac ? 'Cmd' : 'Ctrl',
+    'alt' || 'option' => isMac ? 'Option' : 'Alt',
+    'shift' => 'Shift',
+    'esc' || 'escape' => 'Esc',
+    'enter' || 'return' => 'Enter',
+    'tab' => 'Tab',
+    'space' => 'Space',
+    'home' => 'Home',
+    'end' => 'End',
+    _ when token.length == 1 => token.toUpperCase(),
+    _ when _kFunctionKeyPattern.hasMatch(lower) => token.toUpperCase(),
+    _ => token,
+  };
+}
+
+bool _looksLikeShortcutChord(String raw) {
+  final tokens = raw
+      .split('+')
+      .map((t) => t.trim())
+      .where((t) => t.isNotEmpty)
+      .toList(growable: false);
+  if (tokens.isEmpty) return false;
+  if (tokens.length == 1) {
+    final lower = tokens.first.toLowerCase();
+    return _kSingleKeyShortcuts.contains(lower) ||
+        _kFunctionKeyPattern.hasMatch(lower);
+  }
+  if (!_kModifierTokens.contains(tokens.first.toLowerCase())) return false;
+  return tokens.every((t) => t.length <= 10 && !t.contains(' '));
+}
+
+/// Splits a tooltip formatted as `"Label (Ctrl+K)"` into its label and
+/// shortcut chord when the parenthesized suffix is a valid keyboard shortcut.
+({String label, String shortcut}) splitShortcutHint(String message) {
+  final match = _kTrailingParenPattern.firstMatch(message.trim());
+  if (match == null) return (label: message, shortcut: '');
+  final label = (match.group(1) ?? '').trim();
+  final candidate = (match.group(2) ?? '').trim();
+  if (label.isEmpty || !_looksLikeShortcutChord(candidate)) {
+    return (label: message, shortcut: '');
+  }
+  return (label: label, shortcut: candidate);
+}
 
 /// Single engraved keyboard keycap rendered in crisp tabular Inter typography
 /// with a subtle architectural hairline bevel lip and optional GPU-composited live highlight.
@@ -38,15 +138,12 @@ class _BistreKeycapState extends State<BistreKeycap>
     end: 1.02,
   ).animate(CurvedAnimation(parent: _controller, curve: BistreMotion.easeOut));
 
-  @override
-  void didUpdateWidget(covariant BistreKeycap oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.highlighted == widget.highlighted) return;
+  void _syncHighlight({required bool animate}) {
     final reduce = BistreMotion.shouldReduceMotion(
       context,
       reduceMotionOverride: widget.reduceMotionOverride,
     );
-    if (reduce) {
+    if (reduce || !animate) {
       _controller
         ..stop()
         ..value = widget.highlighted ? 1.0 : 0.0;
@@ -54,6 +151,26 @@ class _BistreKeycapState extends State<BistreKeycap>
       _controller.forward().ignore();
     } else {
       _controller.reverse().ignore();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    )) {
+      _syncHighlight(animate: false);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant BistreKeycap oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.highlighted != widget.highlighted ||
+        oldWidget.reduceMotionOverride != widget.reduceMotionOverride) {
+      _syncHighlight(animate: oldWidget.highlighted != widget.highlighted);
     }
   }
 
@@ -197,7 +314,8 @@ class BistreKeycapGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = combo
+    final formatted = formatShortcutCombo(combo);
+    final tokens = formatted
         .split('+')
         .map((t) => t.trim())
         .where((t) => t.isNotEmpty)

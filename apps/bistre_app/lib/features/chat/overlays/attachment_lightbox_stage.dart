@@ -107,6 +107,21 @@ class _LightboxImageStageState extends State<LightboxImageStage>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_springCtrl.isAnimating &&
+        BistreMotion.shouldReduceMotion(
+          context,
+          reduceMotionOverride: widget.reduceMotionOverride,
+        )) {
+      _springCtrl
+        ..stop()
+        ..value = 1.0;
+      _onSpringTick();
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant LightboxImageStage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.zoomController != widget.zoomController) {

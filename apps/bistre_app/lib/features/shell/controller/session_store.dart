@@ -61,12 +61,21 @@ final class ThreadBackoffState {
   final String? reasonDetail;
 }
 
+/// Local engine / IPC event-stream connectivity lifecycle.
+enum ConnectivityPhase { connected, reconnecting, offline }
+
 /// Per-thread (or global pre-boot) diagnostic banner state.
 final class ThreadDiagnosticState {
-  const ThreadDiagnosticState({required this.key, this.detail, this.reason});
+  const ThreadDiagnosticState({
+    required this.key,
+    this.detail,
+    this.reason,
+    this.occurredAt,
+  });
 
   final String key;
   final String? detail, reason;
+  final DateTime? occurredAt;
 
   static final RegExp _diagKeyRe = RegExp(r'\bdiag\.[a-z0-9_.]+\b');
   static final RegExp _detailRe = RegExp(
@@ -98,6 +107,7 @@ final class ThreadDiagnosticState {
     String rawError, {
     String? detail,
     String? reason,
+    DateTime? occurredAt,
   }) {
     final key = extractKey(rawError);
     final resolvedDetail = detail ?? extractDetail(rawError);
@@ -106,6 +116,7 @@ final class ThreadDiagnosticState {
       key: key,
       detail: resolvedDetail,
       reason: resolvedReason,
+      occurredAt: occurredAt ?? DateTime.now(),
     );
   }
 }
@@ -245,6 +256,9 @@ class SessionStore extends ChangeNotifier {
   bool disposed = false,
       engineShutDown = false,
       eventStreamDisconnected = false;
+  ConnectivityPhase connectivityPhase = ConnectivityPhase.connected;
+  DateTime? reconnectRetryAt, connectivityChangedAt;
+  int reconnectAttempt = 0;
   Future<void>? engineShutdownFuture, secondaryMetadataFuture;
   int eventResubscribesLeft = kMaxEventResubscribes;
   StreamSubscription<BistreEvent>? eventSub;
@@ -324,8 +338,18 @@ class SessionStore extends ChangeNotifier {
     }
   }
 
+  void markEventStreamReconnecting({DateTime? retryAt, int attempt = 1}) {
+    connectivityPhase = ConnectivityPhase.reconnecting;
+    reconnectRetryAt = retryAt;
+    reconnectAttempt = attempt;
+    connectivityChangedAt = DateTime.now();
+  }
+
   void markEventStreamDisconnected(String key, {String? detail}) {
     eventStreamDisconnected = true;
+    connectivityPhase = ConnectivityPhase.offline;
+    reconnectRetryAt = null;
+    connectivityChangedAt = DateTime.now();
     setDiagnosticFor(
       null,
       key == 'diag.runtime.not_initialized' ? 'diag.daemon.disconnected' : key,
@@ -335,6 +359,10 @@ class SessionStore extends ChangeNotifier {
 
   void markEventStreamRestored() {
     eventStreamDisconnected = false;
+    connectivityPhase = ConnectivityPhase.connected;
+    reconnectRetryAt = null;
+    reconnectAttempt = 0;
+    connectivityChangedAt = DateTime.now();
     eventResubscribesLeft = kMaxEventResubscribes;
     clearDisconnectDiagnostic();
     bumpSubagentTranscriptRevision();
@@ -717,6 +745,8 @@ class SessionStore extends ChangeNotifier {
     _settingsDiagnostic = null;
     _bump(settingsDiagnosticRevision);
   }
+
+  DateTime? get lastDiagnosticAt => _activeDiagnostic?.occurredAt;
 
   String? get lastDiagnosticKey => _activeDiagnostic?.key;
   set lastDiagnosticKey(String? key) {

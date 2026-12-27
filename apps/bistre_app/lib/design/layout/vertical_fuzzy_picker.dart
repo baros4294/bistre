@@ -163,60 +163,71 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
             child: listView,
           ).constrain(maxHeight: widget.maxHeight);
 
-    final column = bistreColumn([
-      if (widget.showSearch) ...[
-        bistreRow(
-          [
-            QuillInput(
-              key: widget.searchFieldKey,
-              controller: _searchCtrl,
-              focusNode: _searchFocus,
-              placeholder: widget.searchPlaceholder,
-              semanticsLabel: widget.searchPlaceholder.isNotEmpty
-                  ? widget.searchPlaceholder
-                  : l10n.t(L10nKey.settingsSearchPlaceholder),
-              maxLines: 1,
-              compact: true,
-              submitOnEnter: false,
-              leading: BistreUiIcon.search.glyph(13, theme.inkMuted),
-              trailing: widget.items.isNotEmpty
-                  ? Padding(
-                      padding: BistreSpacing.only(e: 4),
-                      child: Directionality(
-                        textDirection: TextDirection.ltr,
-                        child: InkText.caption(
-                          countText,
-                          color: theme.inkMuted,
-                          tabularFigures: true,
-                          singleLine: true,
+    final searchRow = widget.showSearch
+        ? bistreRow(
+            [
+              QuillInput(
+                key: widget.searchFieldKey,
+                controller: _searchCtrl,
+                focusNode: _searchFocus,
+                placeholder: widget.searchPlaceholder,
+                semanticsLabel: widget.searchPlaceholder.isNotEmpty
+                    ? widget.searchPlaceholder
+                    : l10n.t(L10nKey.settingsSearchPlaceholder),
+                maxLines: 1,
+                compact: true,
+                submitOnEnter: false,
+                leading: BistreUiIcon.search.glyph(13, theme.inkMuted),
+                trailing: widget.items.isNotEmpty
+                    ? Padding(
+                        padding: BistreSpacing.only(e: 4),
+                        child: Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: InkText.caption(
+                            countText,
+                            color: theme.inkMuted,
+                            tabularFigures: true,
+                            singleLine: true,
+                          ),
                         ),
-                      ),
-                    )
-                  : null,
-              onChanged: (_) => setState(() => _highlightedIndex = 0),
-              onSubmitted: () {
-                if (filtered.isNotEmpty) {
-                  widget.onSelected(filtered[safeIdx]);
-                }
-              },
-            ).exp,
-            if (_searchCtrl.text.isNotEmpty)
-              bistreCloseButton(
-                l10n.t(L10nKey.settingsClearSearch),
-                () => setState(() {
-                  _searchCtrl.clear();
-                  _highlightedIndex = 0;
-                }),
-                size: 12,
-              ),
-          ],
-          spacing: 4,
-          max: true,
-        ),
-        const SizedBox(height: 6),
-      ],
-      listContent,
+                      )
+                    : null,
+                onChanged: (_) => setState(() => _highlightedIndex = 0),
+                onSubmitted: () {
+                  if (filtered.isNotEmpty) {
+                    widget.onSelected(filtered[safeIdx]);
+                  }
+                },
+              ).exp,
+              if (_searchCtrl.text.isNotEmpty)
+                bistreCloseButton(
+                  l10n.t(L10nKey.settingsClearSearch),
+                  () => setState(() {
+                    _searchCtrl.clear();
+                    _highlightedIndex = 0;
+                  }),
+                  size: 12,
+                ),
+            ],
+            spacing: 4,
+            max: true,
+          )
+        : null;
+
+    Widget buildColumn(bool boundedHeight) => bistreColumn([
+      if (searchRow != null) ...[searchRow, const SizedBox(height: 6)],
+      if (!widget.fillHeight && boundedHeight)
+        listContent.flexible
+      else
+        listContent,
     ], max: widget.fillHeight);
+
+    final content = widget.fillHeight
+        ? buildColumn(true)
+        : LayoutBuilder(
+            builder: (_, constraints) =>
+                buildColumn(constraints.hasBoundedHeight),
+          );
 
     return Focus(
       canRequestFocus: false,
@@ -236,14 +247,14 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
       child: widget.frameless
           ? Padding(
               padding: const EdgeInsetsDirectional.all(BistreSpacing.s8),
-              child: column,
+              child: content,
             )
           : bistrePanel(
               theme.bgElevated,
               radius: BistreRadius.card,
               border: theme.borderHairline,
               padding: const EdgeInsetsDirectional.all(BistreSpacing.s8),
-              child: column,
+              child: content,
             ),
     );
   }
