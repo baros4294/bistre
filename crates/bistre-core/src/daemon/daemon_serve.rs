@@ -14,7 +14,7 @@ use bistre_protocol::{
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{Notify, watch};
 
-#[cfg(test)]
+#[cfg(all(test, feature = "desktop-ipc"))]
 pub(crate) use super::daemon_events::MAX_REPLAY_EVENTS;
 use super::daemon_events::handle_subscribe_rpc;
 use crate::EngineClient;
