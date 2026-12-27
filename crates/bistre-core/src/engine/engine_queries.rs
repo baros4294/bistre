@@ -7,9 +7,9 @@
 //! Exposed on `InProcessEngine` without breaking existing `EngineClient` / IPC wire signatures.
 
 #[cfg(feature = "desktop-host")]
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 use bistre_protocol::{
@@ -53,16 +53,128 @@ pub(crate) fn load_thread_context(
     let assistant = find_assistant(storage, &thread.assistant_id)?;
     Ok((thread, assistant))
 }
-/// Runs boot-time housekeeping (wallet reservation release, stale video job cut-off,
-/// power policy hydration, finished OTA cleanup, and startup drain of `pending_remote_deletions`).
+struct BootHousekeepingWork {
+    #[cfg(feature = "desktop-host")]
+    dir: PathBuf,
+    storage: Arc<StorageHandle>,
+    vault: Arc<bistre_crypto::LocalSecretVault>,
+    power: Arc<PowerCoordinator>,
+    preseeded_http: Option<http_clients::HttpClient>,
+}
+
+struct DoneOnDrop(Arc<tokio::sync::watch::Sender<bool>>);
+
+impl Drop for DoneOnDrop {
+    fn drop(&mut self) {
+        let _prev = self.0.send_replace(true);
+    }
+}
+
+fn execute_boot_housekeeping_work(work: &BootHousekeepingWork) {
+    if work.storage.is_shutting_down() {
+        return;
+    }
+    run_boot_housekeeping(
+        #[cfg(feature = "desktop-host")]
+        &work.dir,
+        &work.storage,
+        &work.vault,
+        &work.power,
+        work.preseeded_http.as_ref(),
+    );
+}
+
+/// Coordinates deferred boot housekeeping so `InProcessEngine::open` returns immediately
+/// while guaranteeing stale video job cut-off and power policy hydration finish before
+/// any agent run or media job begins.
+pub(crate) struct BootHousekeepingGate {
+    work: Arc<Mutex<Option<BootHousekeepingWork>>>,
+    done_tx: Arc<tokio::sync::watch::Sender<bool>>,
+    done_rx: tokio::sync::watch::Receiver<bool>,
+}
+
+impl BootHousekeepingGate {
+    pub(crate) fn spawn(
+        #[cfg(feature = "desktop-host")] dir: PathBuf,
+        storage: Arc<StorageHandle>,
+        vault: Arc<bistre_crypto::LocalSecretVault>,
+        power: Arc<PowerCoordinator>,
+        preseeded_http: Option<http_clients::HttpClient>,
+    ) -> Self {
+        let (done_tx, done_rx) = tokio::sync::watch::channel(false);
+        let done_tx = Arc::new(done_tx);
+        let work = Arc::new(Mutex::new(Some(BootHousekeepingWork {
+            #[cfg(feature = "desktop-host")]
+            dir,
+            storage,
+            vault,
+            power,
+            preseeded_http,
+        })));
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            let work_ref = Arc::clone(&work);
+            let done_ref = Arc::clone(&done_tx);
+            crate::task_spawn::spawn_on_erased(&handle, async move {
+                let Some(task_work) =
+                    bistre_protocol::lock_or_recover(&work_ref, "boot_housekeeping").take()
+                else {
+                    return;
+                };
+                if let Err(join_err) = crate::task_spawn::spawn_blocking_erased(move || {
+                    let _done = DoneOnDrop(done_ref);
+                    execute_boot_housekeeping_work(&task_work);
+                })
+                .await
+                {
+                    tracing::warn!(error = %join_err, "deferred boot housekeeping task panicked");
+                }
+            });
+        }
+        Self {
+            work,
+            done_tx,
+            done_rx,
+        }
+    }
+
+    pub(crate) async fn wait(&self) {
+        if *self.done_rx.borrow() {
+            return;
+        }
+        let unclaimed = bistre_protocol::lock_or_recover(&self.work, "boot_housekeeping").take();
+        if let Some(task_work) = unclaimed {
+            let done_ref = Arc::clone(&self.done_tx);
+            if let Err(join_err) = crate::task_spawn::spawn_blocking_erased(move || {
+                let _done = DoneOnDrop(done_ref);
+                execute_boot_housekeeping_work(&task_work);
+            })
+            .await
+            {
+                tracing::warn!(error = %join_err, "on-demand boot housekeeping task panicked");
+            }
+            return;
+        }
+        let mut rx = self.done_rx.clone();
+        if let Err(err) = rx.wait_for(|&done| done).await {
+            tracing::debug!(error = %err, "boot housekeeping readiness channel closed");
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_done(&self) -> bool {
+        *self.done_rx.borrow()
+    }
+}
+
+/// Runs deferred boot-time housekeeping (stale video job cut-off, power policy hydration,
+/// finished OTA cleanup, and startup drain of `pending_remote_deletions`).
 pub(crate) fn run_boot_housekeeping(
     #[cfg(feature = "desktop-host")] dir: &Path,
     storage: &Arc<StorageHandle>,
     vault: &Arc<bistre_crypto::LocalSecretVault>,
     power: &PowerCoordinator,
     preseeded_http: Option<&http_clients::HttpClient>,
-) -> BistreResult<()> {
-    storage.release_all_wallet_reservations()?;
+) {
     crate::events::note_write(
         "cut_off_video_jobs",
         media_jobs::book_cut_off(storage, turn_context::utc_now_unix_ms()),
@@ -86,7 +198,6 @@ pub(crate) fn run_boot_housekeeping(
         Arc::clone(vault),
         preseeded_http.cloned(),
     );
-    Ok(())
 }
 
 /// Initializes the lazily populated provider HTTP client pool, pre-seeding a test client if given.
@@ -348,7 +459,7 @@ impl InProcessEngine {
     }
 
     crate::engine::engine_impl::async_methods! {
-        self.regenerate_reply_guided(thread_id: String, user_node_id: String, guidance: String, provider_id: Option<String>, model_id: Option<String>) -> String => { let guidance = guidance.trim().to_owned(); if guidance.chars().count() > MAX_REPLY_GUIDANCE_CHARS { return Err(crate::tool_spill::err_invalid("guidance_length")); } let deps = self.execution_target_deps(); let (tid, uid) = (thread_id.clone(), user_node_id.clone()); let mut turn = blocking(move || { let turn = deps.prepare_thread_turn(&tid, (provider_id.as_deref(), model_id.as_deref()))?; if deps.storage.get_node(&tid, &uid)?.is_none() { return Err(BistreError::new(DiagnosticKey::StorageNotFound)); } Ok(turn) }).await?;
+        self.regenerate_reply_guided(thread_id: String, user_node_id: String, guidance: String, provider_id: Option<String>, model_id: Option<String>) -> String => { let guidance = guidance.trim().to_owned(); if guidance.chars().count() > MAX_REPLY_GUIDANCE_CHARS { return Err(crate::tool_spill::err_invalid("guidance_length")); } self.await_boot_housekeeping().await; let deps = self.execution_target_deps(); let (tid, uid) = (thread_id.clone(), user_node_id.clone()); let mut turn = blocking(move || { let turn = deps.prepare_thread_turn(&tid, (provider_id.as_deref(), model_id.as_deref()))?; if deps.storage.get_node(&tid, &uid)?.is_none() { return Err(BistreError::new(DiagnosticKey::StorageNotFound)); } Ok(turn) }).await?;
             if !guidance.is_empty() { turn.system_prompt.push_str("\n\n[Direction for this reply]\n"); turn.system_prompt.push_str(&guidance); } self.stop_previous_run(&thread_id).await?; self.spawn_prepared_stream_async(turn, user_node_id, crate::agent::RunApprovalPolicy::INTERACTIVE).await };
         self.boot_snapshot(node_window_limit: usize) -> BootSnapshot => { let started = Instant::now(); let mut snap = off_worker(&self.storage, move |s| s.load_boot_snapshot(node_window_limit)).await?; diag_log::record_slow_query("boot_snapshot", started.elapsed().as_millis()); CORE_VERSION.clone_into(&mut snap.health.core_version); snap.health.active_runs = self.active_runs.load(Ordering::Relaxed); (snap.health.vault_state, snap.health.vault_detail) = self.vault.state_detail(); snap.providers = snap.providers.into_iter().map(|p| self.hydrate_provider(p)).collect(); Ok(snap) };
         self.list_checkpoints_metadata(thread_id: String, limit: u32) -> Vec<CheckpointMetadata> => off_worker(&self.storage, move |s| s.list_checkpoints_metadata(&thread_id, limit)).await;

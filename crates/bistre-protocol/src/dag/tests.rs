@@ -1,10 +1,12 @@
 //! Unit tests for content-addressed Node DAG determinism, integrity, branching, and refs.
 
+use std::sync::Arc;
+
 use crate::{DiagnosticKey, NodeRole, ToolRiskTier};
 
 use super::{
-    DagNode, InMemoryDag, NodeId, NodeKind, NodePayload, PlanScope, compute_node_id,
-    decode_hex_bytes, encode_hex_bytes,
+    DagNode, InMemoryDag, NodeId, NodeKind, NodeParents, NodePayload, PlanScope, compute_node_id,
+    compute_node_id_from_digest, compute_payload_digest, decode_hex_bytes, encode_hex_bytes,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -134,7 +136,7 @@ fn dag_rejects_invalid_graph_writes() -> TestResult {
     dag.insert(root.clone())?;
 
     let mut tampered = root.clone();
-    tampered.payload = msg_payload(NodeRole::User, "tampered");
+    tampered.payload = Arc::new(msg_payload(NodeRole::User, "tampered"));
     assert_eq!(
         tampered.verify_id().err().map(|e| e.key),
         Some(DiagnosticKey::InvalidInput)
@@ -225,7 +227,7 @@ fn insert_verified_enforces_parent_invariants() -> TestResult {
 
     let mut self_ref = p0.clone();
     self_ref.id = NodeId::parse(&"1".repeat(64))?;
-    self_ref.parents = vec![self_ref.id];
+    self_ref.parents = NodeParents::one(self_ref.id);
     assert_eq!(
         dag.insert_verified(self_ref).err().map(|e| e.key),
         Some(DiagnosticKey::InvalidInput)
@@ -294,5 +296,80 @@ fn swar_json_escape_and_hex_match_reference_across_alignments() -> TestResult {
             super::compute_node_id_and_json("t-align", payload.kind(), &[parent], &payload)?;
         assert_eq!(id_fast, id_ref);
     }
+    Ok(())
+}
+
+#[test]
+fn v2_payload_digest_and_dag_node_json_serde_round_trip() -> TestResult {
+    let p0 = compute_node_id(
+        "t-v2",
+        NodeKind::Message,
+        &[],
+        &msg_payload(NodeRole::User, "p0"),
+    )?;
+    let p1 = compute_node_id(
+        "t-v2",
+        NodeKind::Message,
+        &[],
+        &msg_payload(NodeRole::User, "p1"),
+    )?;
+    let p2 = compute_node_id(
+        "t-v2",
+        NodeKind::Message,
+        &[],
+        &msg_payload(NodeRole::User, "p2"),
+    )?;
+
+    let payload = msg_payload(NodeRole::Assistant, "v2 payload body");
+    let digest = compute_payload_digest(&payload)?;
+    let id_direct = compute_node_id("t-v2", NodeKind::Message, &[p0, p1], &payload)?;
+    let id_from_digest = compute_node_id_from_digest("t-v2", NodeKind::Message, &[p0, p1], &digest);
+    assert_eq!(id_direct, id_from_digest);
+
+    // Parent order and raw bytes affect v2 NodeId.
+    let id_swapped = compute_node_id_from_digest("t-v2", NodeKind::Message, &[p1, p0], &digest);
+    assert_ne!(id_direct, id_swapped);
+
+    // NodeParents inline (0, 1, 2) and overflow (3) serialize identically to JSON arrays.
+    for raw in [vec![], vec![p0], vec![p0, p1], vec![p0, p1, p2]] {
+        let parents = NodeParents::from(raw.clone());
+        assert_eq!(parents.as_slice(), raw.as_slice());
+        assert_eq!(
+            serde_json::to_string(&parents)?,
+            serde_json::to_string(&raw)?
+        );
+        let decoded: NodeParents = serde_json::from_str(&serde_json::to_string(&parents)?)?;
+        assert_eq!(decoded, parents);
+    }
+
+    // DagNode preserves exact external JSON representation with Arc<str> and Arc<NodePayload>.
+    let node = DagNode::new("t-v2", vec![p0, p1], payload, 42)?;
+    let json = serde_json::to_string(&node)?;
+    let val: serde_json::Value = serde_json::from_str(&json)?;
+    assert_eq!(
+        val.get("thread_id").and_then(serde_json::Value::as_str),
+        Some("t-v2")
+    );
+    assert_eq!(
+        val.get("parents")
+            .and_then(serde_json::Value::as_array)
+            .map(Vec::len),
+        Some(2)
+    );
+    assert_eq!(
+        val.get("payload")
+            .and_then(|p| p.get("kind"))
+            .and_then(serde_json::Value::as_str),
+        Some("message")
+    );
+    assert_eq!(
+        val.get("payload")
+            .and_then(|p| p.get("content"))
+            .and_then(serde_json::Value::as_str),
+        Some("v2 payload body")
+    );
+    let round_trip: DagNode = serde_json::from_str(&json)?;
+    assert_eq!(round_trip, node);
+    round_trip.verify_id()?;
     Ok(())
 }

@@ -2,37 +2,47 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/disclosure_reveal.dart';
+import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../settings/shell/settings_helpers.dart' show providerLabIcon;
 import 'model_picker_metadata.dart';
 
-Widget _tile(
+Widget _railTile(
   BistreThemeData theme,
   String label,
   VoidCallback onTap,
   Widget child, {
   Key? key,
   bool selected = false,
+  bool highlighted = false,
   bool? expanded,
-  double vPad = 6,
+  double vPad = 7,
+  ValueChanged<bool>? onHoverChanged,
 }) => BistreInteractive(
   key: key,
   selected: selected,
   semanticsLabel: label,
   expanded: expanded,
+  onHoverChanged: onHoverChanged,
   onTap: onTap,
-  builder: (_, hovered, _) => bistrePanel(
-    selected
-        ? theme.accentBrass.withValues(alpha: 0.12)
-        : (hovered ? theme.hoverTint : null),
-    radius: BistreRadius.control,
-    padding: BistreSpacing.xy(10, vPad),
-    child: child,
+  builder: (_, hovered, focused) => EaseDecoration(
+    decoration: editorialActiveRailDecoration(
+      theme,
+      selected: selected,
+      hovered: hovered,
+      highlighted: highlighted || focused,
+    ),
+    child: Padding(
+      padding: BistreSpacing.only(s: 10, e: 8, t: vPad, b: vPad),
+      child: child,
+    ),
   ),
 );
 
@@ -49,7 +59,7 @@ Widget buildModelPickerUnconfiguredFooter(
     'count': providers.length,
   });
   return bistreColumn([
-    _tile(
+    _railTile(
       theme,
       label,
       onToggle,
@@ -66,41 +76,44 @@ Widget buildModelPickerUnconfiguredFooter(
     ),
     DisclosureReveal(
       open: open,
-      child: BistreSpacing.only(t: 4).pad(
-        bistreColumn([
-          for (final p in providers)
-            _tile(
-              theme,
-              p.name,
-              () => onSelectProvider(p),
-              bistreRow(
-                [
-                  providerLabIcon(p, size: 14),
-                  InkText.compact(
-                    p.name,
-                    color: theme.inkSecondary,
-                    singleLine: true,
-                  ).exp,
-                  BistreUiIcon.chevronEnd.glyph(12, theme.inkMuted),
-                ],
-                spacing: 8,
-                max: true,
-              ),
-              key: ValueKey('model_picker_unconfigured_${p.id}'),
-            ),
-        ]),
+      child: Padding(
+        padding: BistreSpacing.only(t: 4),
+        child: ScrollEdgeFade(
+          fadeColor: theme.bgElevated,
+          child: ListView.separated(
+            shrinkWrap: providers.length <= 4,
+            padding: EdgeInsetsDirectional.zero,
+            itemCount: providers.length,
+            separatorBuilder: (_, _) => const FolioDivider(),
+            itemBuilder: (_, i) {
+              final p = providers[i];
+              return _railTile(
+                theme,
+                p.name,
+                () => onSelectProvider(p),
+                bistreRow(
+                  [
+                    providerLabIcon(p, size: 14),
+                    InkText.compact(
+                      p.name,
+                      color: theme.inkSecondary,
+                      singleLine: true,
+                    ).exp,
+                    BistreUiIcon.chevronEnd.glyph(12, theme.inkMuted),
+                  ],
+                  spacing: 8,
+                  max: true,
+                ),
+                key: ValueKey('model_picker_unconfigured_${p.id}'),
+                vPad: 6,
+              );
+            },
+          ),
+        ).constrain(maxHeight: 140),
       ),
     ),
   ]);
 }
-
-Widget _modelBadge(String label, Color color) => bistrePanel(
-  color.withValues(alpha: 0.11),
-  radius: BistreRadius.chip,
-  border: color,
-  padding: BistreSpacing.xy(5, 1),
-  child: InkText.caption(label, color: color, singleLine: true),
-);
 
 /// Compact section header (`Favorites`, `Recent`, `All models`) inside [ModelPickerPopover].
 Widget buildModelPickerSectionHeader(
@@ -109,11 +122,16 @@ Widget buildModelPickerSectionHeader(
   Key? key,
 }) => Padding(
   key: key,
-  padding: BistreSpacing.only(s: 6, e: 6, t: 6, b: 2),
-  child: InkText.caption(title, color: theme.inkMuted, singleLine: true),
+  padding: BistreSpacing.only(s: 10, e: 8, t: 8, b: 4),
+  child: InkText.caption(
+    title,
+    color: theme.inkMuted,
+    fontWeight: FontWeight.w600,
+    singleLine: true,
+  ),
 );
 
-List<Widget> _optionBadges(
+List<Widget> _optionIndicators(
   BistreThemeData theme,
   BistreLocalizationController l10n, {
   required EngineProvider provider,
@@ -130,17 +148,27 @@ List<Widget> _optionBadges(
             providerName: provider.name,
           ) ==
           null;
-  return [
-    if (showName) _modelBadge(provider.name, theme.inkSecondary),
+  return <Widget>[
+    if (showName)
+      InkText.caption(provider.name, color: theme.inkMuted, singleLine: true),
     if (provider.isLocal)
-      _modelBadge(l10n.t(L10nKey.chatModelLocal), theme.statusOk),
+      buildModelMicroIndicator(
+        BistreUiIcon.server,
+        l10n.t(L10nKey.chatModelLocal),
+        theme.statusOk,
+      ),
     if (storesReplies)
-      _modelBadge(l10n.t(L10nKey.chatModelStored), theme.statusWarn),
-    ...buildModelCapabilityBadges(theme, l10n, catalog, _modelBadge),
+      buildModelMicroIndicator(
+        BistreUiIcon.shield,
+        l10n.t(L10nKey.chatModelStored),
+        theme.statusWarn,
+      ),
+    ...buildModelCapabilityIndicators(theme, l10n, catalog),
   ];
 }
 
-/// Selectable ready-model row inside [ModelPickerPopover].
+/// Selectable ready-model row inside [ModelPickerPopover] with 2.5 px start-edge
+/// active rail, unboxed optical capability indicators, and aligned tabular ledger columns.
 Widget buildModelPickerOptionRow(
   BistreThemeData theme,
   BistreLocalizationController l10n, {
@@ -151,14 +179,12 @@ Widget buildModelPickerOptionRow(
   required bool storesReplies,
   required VoidCallback onSelect,
   EngineModelCatalogInfo? catalog,
+  bool highlighted = false,
   bool isFavorite = false,
   VoidCallback? onToggleFavorite,
+  ValueChanged<bool>? onHoverChanged,
 }) {
-  final metaText = <String>[
-    ?formatModelContextWindow(catalog?.contextWindow),
-    ?formatModelTokenPricing(catalog, isLocal: provider.isLocal),
-  ].join(' · ');
-  final badges = _optionBadges(
+  final indicators = _optionIndicators(
     theme,
     l10n,
     provider: provider,
@@ -166,64 +192,84 @@ Widget buildModelPickerOptionRow(
     storesReplies: storesReplies,
     catalog: catalog,
   );
-  final hasSecondLine = metaText.isNotEmpty || badges.isNotEmpty;
+  final ledger = buildModelLedgerColumns(
+    theme,
+    catalog: catalog,
+    isLocal: provider.isLocal,
+    compact: true,
+  );
   final label = showProviderBadge
       ? l10n.t(L10nKey.shellModelOnProvider, {
           'model': l10n.isolate(modelId),
           'provider': l10n.isolate(provider.name),
         })
       : modelId;
-  return _tile(
+  return _railTile(
     theme,
     label,
     onSelect,
-    bistreRow(
-      [
-        BistreSpacing.only(t: hasSecondLine ? 2.5 : 0)
-            .pad(providerLabIcon(provider, modelId: modelId, size: 15)),
-        bistreColumn([
-          InkText.compact(
-            modelId,
-            color: selected ? theme.accentBrass : theme.inkPrimary,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-          if (metaText.isNotEmpty)
-            BistreSpacing.only(t: 2).pad(
-              InkText.caption(
-                metaText,
-                color: theme.inkMuted,
-                singleLine: true,
+    LayoutBuilder(
+      builder: (context, constraints) {
+        final wideLedger =
+            ledger != null &&
+            constraints.maxWidth >= 320 &&
+            textScaleOf(context) < 1.5;
+        final secondLineWidgets = <Widget>[
+          ...indicators,
+          if (!wideLedger && ledger != null) ledger,
+        ];
+        final hasSecondLine = secondLineWidgets.isNotEmpty;
+        return bistreRow(
+          [
+            Padding(
+              padding: BistreSpacing.only(t: hasSecondLine ? 2 : 0),
+              child: providerLabIcon(provider, modelId: modelId, size: 15),
+            ),
+            bistreColumn([
+              InkText.compact(
+                modelId,
+                color: selected ? theme.accentBrass : theme.inkPrimary,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
-            ),
-          if (badges.isNotEmpty)
-            BistreSpacing.only(t: 3)
-                .pad(bistreWrap(badges, spacing: 5, runSpacing: 4)),
-        ]).exp,
-        if (selected)
-          BistreSpacing.only(t: hasSecondLine ? 3.5 : 0)
-              .pad(const BistreIcon.accent(BistreUiIcon.check, size: 13)),
-        if (onToggleFavorite != null)
-          BistreIconButton(
-            key: ValueKey('model_picker_pin_${provider.id}_$modelId'),
-            icon: isFavorite ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
-            size: 13,
-            dimension: 26,
-            color: isFavorite ? theme.accentBrass : theme.inkMuted,
-            semanticsLabel: l10n.t(
-              isFavorite ? L10nKey.chatModelUnpin : L10nKey.chatModelPin,
-              {'model': l10n.isolate(modelId)},
-            ),
-            onPressed: onToggleFavorite,
-          ),
-      ],
-      spacing: 8,
-      max: true,
-      crossAxisAlignment: hasSecondLine
-          ? CrossAxisAlignment.start
-          : CrossAxisAlignment.center,
+              if (hasSecondLine)
+                Padding(
+                  padding: BistreSpacing.only(t: 3),
+                  child: bistreWrap(
+                    secondLineWidgets,
+                    spacing: 8,
+                    runSpacing: 2,
+                  ),
+                ),
+            ]).exp,
+            if (wideLedger) ledger,
+            if (selected) const BistreIcon.accent(BistreUiIcon.check, size: 13),
+            if (onToggleFavorite != null)
+              BistreIconButton(
+                key: ValueKey('model_picker_pin_${provider.id}_$modelId'),
+                icon: isFavorite ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
+                size: 13,
+                dimension: 26,
+                color: isFavorite ? theme.accentBrass : theme.inkMuted,
+                semanticsLabel: l10n.t(
+                  isFavorite ? L10nKey.chatModelUnpin : L10nKey.chatModelPin,
+                  {'model': l10n.isolate(modelId)},
+                ),
+                onPressed: onToggleFavorite,
+              ),
+          ],
+          spacing: 8,
+          max: true,
+          crossAxisAlignment: hasSecondLine
+              ? CrossAxisAlignment.start
+              : CrossAxisAlignment.center,
+        );
+      },
     ),
     selected: selected,
+    highlighted: highlighted,
+    onHoverChanged: onHoverChanged,
     vPad: 7,
   );
 }

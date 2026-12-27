@@ -31,7 +31,7 @@ fn unfolded_texts(
     let unfolded = unfold_branch(dag, &head)?;
     Ok(unfolded
         .into_iter()
-        .filter_map(|n| match &n.payload {
+        .filter_map(|n| match n.payload.as_ref() {
             NodePayload::Message { content, .. } => Some(content.clone()),
             _ => None,
         })
@@ -109,7 +109,7 @@ fn delete_inside_simple_root_fold_updates_count_and_nested_plan() -> TestResult 
     let folds = storage.list_dag_nodes(&t.id, Some(NodeKind::BranchFold))?;
     assert_eq!(folds.len(), 1);
     let fold_node = folds.first().ok_or("missing fold")?;
-    let (rewritten_head, rewritten_count) = match &fold_node.payload {
+    let (rewritten_head, rewritten_count) = match fold_node.payload.as_ref() {
         NodePayload::BranchFold {
             folded_branch_head,
             folded_count,
@@ -142,7 +142,7 @@ fn delete_inside_simple_root_fold_updates_count_and_nested_plan() -> TestResult 
     let folds2 = storage.list_dag_nodes(&t.id, Some(NodeKind::BranchFold))?;
     assert_eq!(folds2.len(), 1);
     let remaining_fold = folds2.first().ok_or("missing remaining fold")?;
-    match &remaining_fold.payload {
+    match remaining_fold.payload.as_ref() {
         NodePayload::BranchFold {
             folded_branch_head,
             folded_count,
@@ -208,7 +208,7 @@ fn delete_inside_pinned_fold_updates_count_and_preserves_ancestor() -> TestResul
     let fold_node = folds.first().ok_or("missing pinned fold")?;
     assert_eq!(fold_node.parents.len(), 2);
     assert_eq!(fold_node.parents.first(), Some(&p1_id));
-    match &fold_node.payload {
+    match fold_node.payload.as_ref() {
         NodePayload::BranchFold {
             folded_branch_head,
             folded_count,
@@ -303,7 +303,7 @@ fn delete_inside_nested_fold_updates_inner_and_outer_counts() -> TestResult {
     assert_eq!(folds.len(), 2);
     let mut counts: Vec<(&str, u32)> = folds
         .iter()
-        .filter_map(|n| match &n.payload {
+        .filter_map(|n| match n.payload.as_ref() {
             NodePayload::BranchFold {
                 summary,
                 folded_count,
@@ -394,7 +394,7 @@ fn delete_emptying_nested_and_pinned_folds_splices_cleanly() -> TestResult {
     let folds1 = storage.list_dag_nodes(&t.id, Some(NodeKind::BranchFold))?;
     assert_eq!(folds1.len(), 1);
     let surviving_outer = folds1.first().ok_or("missing outer fold")?;
-    let m2_rewritten_id = match &surviving_outer.payload {
+    let m2_rewritten_id = match surviving_outer.payload.as_ref() {
         NodePayload::BranchFold {
             folded_branch_head,
             folded_count,

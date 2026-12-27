@@ -72,6 +72,27 @@ class GalleryGateway extends RecordingStubGateway {
   }
 
   void _registerOverrides() {
+    on<EngineBootSnapshot>('initAndLoadBootSnapshot', (_) {
+      if (failInitTimes > 0) {
+        failInitTimes--;
+        throw StateError('diag.storage.unavailable');
+      }
+      return EngineBootSnapshot(
+        health: EngineHealth(
+          coreVersion: kTestCoreVersion,
+          schemaVersion: 5,
+          walModeActive: true,
+          threadCount: threads.length,
+          nodeCount: nodes.length,
+          activeRuns: 0,
+          statusKey: 'diag.ok',
+        ),
+        settings: settings,
+        providers: List<EngineProvider>.unmodifiable(providers),
+        assistants: List<EngineAssistant>.unmodifiable(assistants),
+        threads: List<EngineThread>.unmodifiable(threads),
+      );
+    });
     on<EngineHealth>('init', (_) {
       if (failInitTimes > 0) {
         failInitTimes--;
