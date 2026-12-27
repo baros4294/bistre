@@ -3828,11 +3828,19 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         self.assertIn('run_par_gate "cargo_deny" "Cargo Deny"', rust_lint_linux_job)
         self.assertIn('run_par_gate "crate_bounds" "Crate Boundaries"', rust_lint_linux_job)
         self.assertIn('run_par_gate "ffi_iso" "FFI Isolation Gate"', rust_lint_linux_job)
+        self.assertNotIn("fetch-pr-base", rust_lint_linux_job)
         self.assertIn('run_par_gate "clippy_ws" "Clippy (Workspace)"', rust_lint_linux_job)
+        self.assertIn(
+            'clippy_feature_args=(--features "bistre-core?/heavy-tests,bistre-storage?/heavy-tests")',
+            rust_lint_linux_job,
+        )
+        self.assertIn(
+            'cargo clippy --locked "${clippy_pkg_args[@]}" "${clippy_feature_args[@]}" --all-targets -- -D warnings',
+            rust_lint_linux_job,
+        )
         self.assertIn('run_par_gate "clippy_ffi" "Clippy (FFI In-Process)"', rust_lint_linux_job)
-        self.assertIn('run_par_gate "heavy_tests_check" "Heavy Tests Check"', rust_lint_linux_job)
-        self.assertIn("cargo check --locked --tests", rust_lint_linux_job)
-        self.assertIn('emit_par "heavy_tests_check"', rust_lint_linux_job)
+        self.assertNotIn("heavy_tests_check", rust_lint_linux_job)
+        self.assertNotIn("cargo check --locked --tests", rust_lint_linux_job)
         self.assertIn("not impacted", rust_lint_linux_job)
         self.assertNotIn("mingw-debs", rust_lint_linux_job)
         self.assertNotIn("x86_64-pc-windows-gnu", rust_lint_linux_job)
@@ -3840,6 +3848,9 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         self.assertNotIn("android-sdk-v3", rust_lint_linux_job)
 
         rust_lint_win_cross_job = ci_text.split("  rust-lint-windows-cross:\n", 1)[1].split("  rust-lint-android:\n", 1)[0]
+        self.assertNotIn("github.event_name == 'push'", rust_lint_win_cross_job)
+        self.assertIn("github.event_name == 'schedule'", rust_lint_win_cross_job)
+        self.assertIn("github.event_name == 'workflow_dispatch'", rust_lint_win_cross_job)
         self.assertIn("runs-on: ubuntu-24.04", rust_lint_win_cross_job)
         self.assertIn("components: clippy", rust_lint_win_cross_job)
         self.assertIn("target: x86_64-pc-windows-gnu", rust_lint_win_cross_job)
@@ -3892,6 +3903,12 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
             self.assertNotIn("pull_request", save_if_line, job_label)
 
         ci_gate_job = ci_text.split("  ci-gate:\n", 1)[1].split("  prune-caches:\n", 1)[0]
+        plan_win_cross_line = next(
+            line for line in ci_gate_job.splitlines() if "PLAN_RUST_LINT_WIN_CROSS:" in line
+        )
+        self.assertNotIn("github.event_name == 'push'", plan_win_cross_line)
+        self.assertIn("github.event_name == 'schedule'", plan_win_cross_line)
+        self.assertIn("github.event_name == 'workflow_dispatch'", plan_win_cross_line)
         for lint_job in (
             "rust-lint-linux",
             "rust-lint-windows-cross",
