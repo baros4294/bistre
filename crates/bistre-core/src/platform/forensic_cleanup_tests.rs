@@ -72,7 +72,7 @@ fn delete_provider_inner_offloads_storage_vault_and_cleanup_to_blocking_pool() -
     )?;
     let refs = json!([
         {"provider_id": provider.id, "model_id": "test-local-model"},
-        {"provider_id": "openai", "model_id": "test-chat-model"}
+        {"provider_id": "openai", "model_id": "test-chat-model", "custom_meta": {"pinned": true, "rank": 7}}
     ]);
     engine
         .storage
@@ -124,5 +124,9 @@ fn delete_provider_inner_offloads_storage_vault_and_cleanup_to_blocking_pool() -
         .ok_or("missing pruned favorite_models")?;
     let favs: Vec<serde_json::Value> = serde_json::from_str(&fav_raw)?;
     assert_eq!(favs.len(), 1);
+    assert_eq!(
+        favs.first().and_then(|v| v.get("custom_meta")),
+        Some(&json!({"pinned": true, "rank": 7}))
+    );
     Ok(())
 }

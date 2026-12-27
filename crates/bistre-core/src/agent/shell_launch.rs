@@ -242,6 +242,35 @@ pub(crate) fn should_auto_approve_tool(
     }
 }
 
+/// Strongly typed arguments for the `shell` tool, parsed once at the boundary.
+#[derive(Debug, Clone, serde::Deserialize)]
+pub(crate) struct ShellToolArgs {
+    pub(crate) command: String,
+    #[serde(default)]
+    pub(crate) timeout_secs: Option<u64>,
+    #[cfg(feature = "desktop-host")]
+    #[serde(default)]
+    pub(crate) background: Option<bool>,
+    #[cfg(feature = "desktop-host")]
+    #[serde(default)]
+    pub(crate) is_daemon: Option<bool>,
+    #[cfg(feature = "desktop-host")]
+    #[serde(default)]
+    pub(crate) wait_ms: Option<u64>,
+    #[cfg(feature = "desktop-host")]
+    #[serde(default)]
+    pub(crate) label: Option<String>,
+}
+
+impl ShellToolArgs {
+    /// Parses `raw_json` into typed shell tool arguments, failing closed on malformed input.
+    pub(crate) fn parse_json(raw_json: &str) -> bistre_protocol::BistreResult<Self> {
+        serde_json::from_str(raw_json).map_err(|_| {
+            bistre_protocol::BistreError::new(bistre_protocol::DiagnosticKey::InvalidInput)
+        })
+    }
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "Explicit run context for Android Termux shell execution."
@@ -253,12 +282,9 @@ pub(super) async fn dispatch_android_shell(
     events_tx: &tokio::sync::broadcast::Sender<bistre_protocol::EngineEvent>,
     thread_id: &str,
     run_id: &str,
-    args: &serde_json::Value,
+    args: &ShellToolArgs,
     verified: bistre_protocol::VerifiedCapability<'_>,
 ) -> bistre_protocol::BistreResult<crate::ToolExecutionOutput> {
-    use bistre_protocol::{BistreError, DiagnosticKey};
-    use serde_json::Value;
-
     let termux_enabled =
         crate::off_worker::off_worker(storage, |s| Ok(s.load_settings()?.termux_bridge_enabled))
             .await?;
@@ -271,14 +297,7 @@ pub(super) async fn dispatch_android_shell(
         .first()
         .map(PathBuf::as_path)
         .ok_or_else(|| err_not_found("no_workspace"))?;
-    let cmd = args
-        .get("command")
-        .and_then(Value::as_str)
-        .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-    let timeout_secs = args
-        .get("timeout_secs")
-        .and_then(Value::as_u64)
-        .unwrap_or(60);
+    let timeout_secs = args.timeout_secs.unwrap_or(60);
     services
         .host_actions
         .execute_termux_shell(
@@ -286,7 +305,7 @@ pub(super) async fn dispatch_android_shell(
             helper.cancel_flag,
             thread_id,
             run_id,
-            cmd,
+            &args.command,
             Some(ws),
             timeout_secs,
         )
@@ -301,51 +320,39 @@ pub(super) async fn dispatch_android_shell(
 pub(super) async fn dispatch_shell_tool(
     storage: &std::sync::Arc<bistre_storage::StorageHandle>,
     services: &crate::engine_runs::StreamServices,
-    catalog: &super::agent_tools::ActiveToolCatalog,
     helper: &crate::agent::spawn_subagent::HelperContext<'_, '_>,
     events_tx: &tokio::sync::broadcast::Sender<bistre_protocol::EngineEvent>,
     thread_id: &str,
     run_id: &str,
-    node_id: Option<&str>,
     call: &crate::replay_policy::StoredToolCall,
     risk: bistre_protocol::ToolRiskTier,
-    args: &serde_json::Value,
     verified: bistre_protocol::VerifiedCapability<'_>,
 ) -> bistre_protocol::BistreResult<crate::ToolExecutionOutput> {
-    use bistre_protocol::{BistreError, DiagnosticKey};
-    use serde_json::Value;
-
+    let shell_args = ShellToolArgs::parse_json(&call.arguments_json)?;
     if !cfg!(target_os = "android") {
-        let force_bg = args
-            .get("background")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let is_daemon = args
-            .get("is_daemon")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let explicit_wait_ms = args.get("wait_ms").and_then(Value::as_u64);
-        let explicit_timeout = args.get("timeout_secs").and_then(Value::as_u64);
-        if force_bg || is_daemon || explicit_wait_ms.is_some() || explicit_timeout.is_none() {
+        let force_bg = shell_args.background.unwrap_or(false);
+        let is_daemon = shell_args.is_daemon.unwrap_or(false);
+        if force_bg
+            || is_daemon
+            || shell_args.wait_ms.is_some()
+            || shell_args.timeout_secs.is_none()
+        {
             let ws = verified
                 .claims()
                 .workspace_roots
                 .first()
                 .ok_or_else(|| err_not_found("no_workspace"))?;
-            let cmd = args
-                .get("command")
-                .and_then(Value::as_str)
-                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-            let label = args.get("label").and_then(Value::as_str);
-            let wait_ms = explicit_wait_ms.unwrap_or(crate::bg_tasks::DEFAULT_SHELL_WAIT_MS);
+            let wait_ms = shell_args
+                .wait_ms
+                .unwrap_or(crate::bg_tasks::DEFAULT_SHELL_WAIT_MS);
             return services
                 .bg_tasks
                 .run_or_background_shell(
                     ws,
                     thread_id,
                     run_id,
-                    cmd,
-                    label,
+                    &shell_args.command,
+                    shell_args.label.as_deref(),
                     wait_ms,
                     force_bg,
                     is_daemon,
@@ -356,10 +363,24 @@ pub(super) async fn dispatch_shell_tool(
     }
     if cfg!(target_os = "android") {
         return dispatch_android_shell(
-            storage, services, helper, events_tx, thread_id, run_id, args, verified,
+            storage,
+            services,
+            helper,
+            events_tx,
+            thread_id,
+            run_id,
+            &shell_args,
+            verified,
         )
         .await;
     }
+    let ws = verified
+        .claims()
+        .workspace_roots
+        .first()
+        .map(PathBuf::as_path)
+        .ok_or_else(|| err_not_found("no_workspace"))?;
+    let timeout_secs = shell_args.timeout_secs.unwrap_or(60);
     let (tx, rx) = tokio::sync::mpsc::channel(crate::shell_progress::SHELL_PROGRESS_QUEUE);
     let target = crate::shell_progress::ShellProgressTarget {
         events_tx,
@@ -367,25 +388,11 @@ pub(super) async fn dispatch_shell_tool(
         run_id,
         call_id: &call.call_id,
         arguments_json: &call.arguments_json,
-        summary: crate::tool_batch::running_tool_summary(&call.name, args),
+        summary: crate::tool_batch::format_tool_summary(&call.name, &shell_args.command),
         risk,
     };
-    let (cancel, _cancel_guard) =
-        crate::mcp::mcp_cancel::CancellationToken::from_cancel_flag(helper.cancel_flag);
     let (out, ()) = tokio::join!(
-        super::agent_tools::dispatch_verified_single_tool(
-            storage,
-            services,
-            catalog,
-            verified,
-            thread_id,
-            run_id,
-            node_id,
-            &call.name,
-            args,
-            Some(tx),
-            &cancel,
-        ),
+        crate::tools::tool_shell_with_progress(ws, &shell_args.command, timeout_secs, Some(tx)),
         crate::shell_progress::forward_shell_progress(rx, target),
     );
     out
@@ -399,20 +406,25 @@ pub(super) async fn dispatch_shell_tool(
 pub(super) async fn dispatch_shell_tool(
     storage: &std::sync::Arc<bistre_storage::StorageHandle>,
     services: &crate::engine_runs::StreamServices,
-    _catalog: &super::agent_tools::ActiveToolCatalog,
     helper: &crate::agent::spawn_subagent::HelperContext<'_, '_>,
     events_tx: &tokio::sync::broadcast::Sender<bistre_protocol::EngineEvent>,
     thread_id: &str,
     run_id: &str,
-    _node_id: Option<&str>,
-    _call: &crate::replay_policy::StoredToolCall,
+    call: &crate::replay_policy::StoredToolCall,
     _risk: bistre_protocol::ToolRiskTier,
-    args: &serde_json::Value,
     verified: bistre_protocol::VerifiedCapability<'_>,
 ) -> bistre_protocol::BistreResult<crate::ToolExecutionOutput> {
     if cfg!(target_os = "android") {
+        let shell_args = ShellToolArgs::parse_json(&call.arguments_json)?;
         return dispatch_android_shell(
-            storage, services, helper, events_tx, thread_id, run_id, args, verified,
+            storage,
+            services,
+            helper,
+            events_tx,
+            thread_id,
+            run_id,
+            &shell_args,
+            verified,
         )
         .await;
     }
