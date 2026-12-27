@@ -108,21 +108,29 @@ impl StorageHandle {
         let _quiesce = self.read_pool.quiesce();
         self.read_pool.drain_idle();
         let db_path = std::sync::Arc::clone(&self.db_path);
+        let shared = std::sync::Arc::clone(&self.shared);
         let swapped = self.write_conn_slot(move |writer_conn| {
-            restore::swap_live_database(writer_conn, &db_path, staged)
+            let swapped = restore::swap_live_database(writer_conn, &db_path, staged)?;
+            shared.event_ring.clear();
+            shared.fts_stale.store(swapped.fts_stale, Ordering::Release);
+            shared
+                .cjk_index_active
+                .store(!swapped.fts_stale, Ordering::Release);
+            let seq = shared.restore_seq.load(Ordering::Relaxed);
+            shared
+                .restore_seq
+                .store(seq.wrapping_add(1), Ordering::Release);
+            std::sync::atomic::fence(Ordering::Release);
+            shared.storage_epoch.fetch_add(1, Ordering::Release);
+            shared
+                .latest_cursor
+                .store(swapped.seed_cursor, Ordering::Release);
+            shared
+                .restore_seq
+                .store(seq.wrapping_add(2), Ordering::Release);
+            shared.write_commits.fetch_add(1, Ordering::Release);
+            Ok(swapped)
         })?;
-        self.shared
-            .latest_cursor
-            .store(swapped.seed_cursor, Ordering::Release);
-        self.shared.event_ring.clear();
-        self.shared.storage_epoch.fetch_add(1, Ordering::AcqRel);
-        self.shared
-            .fts_stale
-            .store(swapped.fts_stale, Ordering::Release);
-        self.shared
-            .cjk_index_active
-            .store(!swapped.fts_stale, Ordering::Release);
-        self.shared.write_commits.fetch_add(1, Ordering::Release);
         Ok(restore::build_restore_result(&swapped))
     }
 
