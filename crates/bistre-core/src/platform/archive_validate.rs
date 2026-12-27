@@ -13,66 +13,31 @@ use crate::net::is_windows_unc_path;
 use crate::platform::mini_zip::MiniZipArchive;
 use crate::tools::secret_paths::is_windows_reserved_device_name;
 
-const MAX_IMPORT_THREADS: usize = 10_000;
-const MAX_IMPORT_TOTAL_NODES: usize = 250_000;
-
-/// Validates `chats.json` schema, thread/node budgets, and attachment paths BEFORE extracting any
-/// attachment blobs from a chat archive ZIP, returning the set of referenced blob paths.
-pub(crate) fn validate_chats_archive_schema(
-    archive: &serde_json::Value,
-    data_dir: &Path,
-) -> BistreResult<HashSet<String>> {
-    let Some(threads) = archive.get("threads").and_then(serde_json::Value::as_array) else {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "invalid_chats_archive",
-        ));
-    };
-    if threads.len() > MAX_IMPORT_THREADS {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "import_too_large",
-        ));
-    }
-    let mut referenced = HashSet::new();
-    let mut total_nodes = 0_usize;
-    for thread in threads {
-        let Some(nodes) = thread.get("nodes").and_then(serde_json::Value::as_array) else {
-            continue;
-        };
-        total_nodes = total_nodes.saturating_add(nodes.len());
-        if total_nodes > MAX_IMPORT_TOTAL_NODES {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "import_too_large",
-            ));
-        }
-        for node in nodes {
-            let meta = node
-                .get("provider_meta_json")
-                .and_then(serde_json::Value::as_str);
-            validate_imported_attachments_meta(Some(data_dir), meta)?;
-            for att in crate::attachments::parse_node_attachments(meta) {
-                referenced.insert(att.blob_rel_path.replace('\\', "/"));
-            }
-        }
-    }
-    Ok(referenced)
+#[derive(serde::Deserialize)]
+struct MetaAttachmentsOnly {
+    #[serde(default)]
+    attachments: Option<serde_json::Value>,
 }
 
 /// Validates that every attachment metadata entry in `raw_meta` stays strictly inside
-/// `<data_dir>/attachments/<single-segment>` with zero traversal, UNC/drive prefixes, or symlinks (`D3-05`).
-pub(crate) fn validate_imported_attachments_meta(
+/// `<data_dir>/attachments/<single-segment>` with zero traversal, UNC/drive prefixes, or
+/// symlinks (`D3-05`), and inserts each normalized `blob_rel_path` into `referenced`.
+pub(crate) fn validate_and_collect_attachments_meta(
     data_dir: Option<&Path>,
     raw_meta: Option<&str>,
+    referenced: &mut HashSet<String>,
 ) -> BistreResult<()> {
     let Some(text) = raw_meta else {
         return Ok(());
     };
-    let Ok(val) = serde_json::from_str::<serde_json::Value>(text) else {
+    let Ok(parsed) = serde_json::from_str::<MetaAttachmentsOnly>(text) else {
         return Ok(());
     };
-    let Some(atts) = val.get("attachments").and_then(serde_json::Value::as_array) else {
+    let Some(atts) = parsed
+        .attachments
+        .as_ref()
+        .and_then(serde_json::Value::as_array)
+    else {
         return Ok(());
     };
     for att in atts {
@@ -83,6 +48,7 @@ pub(crate) fn validate_imported_attachments_meta(
             ));
         };
         validate_single_attachment_rel_path(data_dir, rel)?;
+        referenced.insert(rel.replace('\\', "/"));
     }
     Ok(())
 }

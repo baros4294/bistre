@@ -1,4 +1,5 @@
 pub(crate) mod archive_validate;
+pub(crate) mod chat_archive;
 pub(crate) use bistre_protocol::civil_date;
 #[cfg(feature = "desktop-host")]
 pub(crate) mod contained_child;
