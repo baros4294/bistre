@@ -313,6 +313,9 @@ macro_rules! call_rpc_by_wire {
     (Bin, $self:expr, $method:expr, $params:expr) => {
         $self.call_bin_rpc_or_failover($method, $params).await
     };
+    (BinExtra, $self:expr, $method:expr, $params:expr) => {
+        $self.call_rpc_or_failover($method, $params).await
+    };
     (Json, $self:expr, $method:expr, $params:expr) => {
         $self.call_rpc_or_failover($method, $params).await
     };

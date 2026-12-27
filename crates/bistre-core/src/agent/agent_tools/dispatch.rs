@@ -67,7 +67,8 @@ pub(crate) async fn dispatch_with_progress(
     };
     #[cfg(not(any(test, feature = "replay-harness")))]
     let result = dispatch_progress_local(
-        storage, services, catalog, helper, events_tx, thread_id, run_id, node_id, call, risk, args,
+        storage, services, catalog, helper, events_tx, thread_id, run_id, node_id, call, risk,
+        args, verified,
     )
     .await;
     #[cfg(any(test, feature = "replay-harness"))]
