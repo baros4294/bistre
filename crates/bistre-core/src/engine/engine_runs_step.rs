@@ -21,31 +21,39 @@ pub(super) struct LoadedStep {
 }
 
 impl DurableRun<'_> {
-    fn ensure_turn_snapshot(
+    pub(super) async fn ensure_turn_snapshot(
         &mut self,
     ) -> Result<&mut TurnStepSnapshot, (BistreError, Option<String>)> {
-        let mode = self.map_fatal(load_thread_mode(self.storage, self.thread_id), false)?;
         let policy_revision = self.services.broker.current_revision();
-        let needs_init = self
+        let cached_key = self
             .turn_snapshot
             .as_ref()
-            .is_none_or(|s| s.mode != mode || s.policy_revision != policy_revision);
-        if needs_init {
-            let prov_adv =
-                crate::provider_prefs::load_provider_advanced(self.storage, &self.provider.id);
-            let snap = self.services.pricing.snapshot();
+            .map(|s| (s.mode, s.policy_revision));
+        let storage = std::sync::Arc::clone(self.storage);
+        let pricing = std::sync::Arc::clone(&self.services.pricing);
+        let thread_id = self.thread_id.to_owned();
+        let provider_id = self.provider.id.clone();
+        let model = self.model.to_owned();
+        let scope = self.scope.clone();
+        let refreshed = crate::off_worker::blocking(move || {
+            let mode = load_thread_mode(&storage, &thread_id)?;
+            if cached_key == Some((mode, policy_revision)) {
+                return Ok(None);
+            }
+            let prov_adv = crate::provider_prefs::load_provider_advanced(&storage, &provider_id);
+            let snap = pricing.snapshot();
             let ctx_window = prov_adv
-                .context_tokens(self.model, snap.lookup(&self.scope, self.model))
+                .context_tokens(&model, snap.lookup(&scope, &model))
                 .map(u64::from);
-            let base_catalog = self.map_fatal(
-                resolve_turn_tool_catalog_strict(self.storage, self.thread_id, mode),
-                false,
-            )?;
-            let overrides = self.map_fatal(
-                load_provider_overrides(self.storage, &self.provider.id),
-                false,
-            )?;
-            self.turn_snapshot = Some(TurnStepSnapshot {
+            #[cfg(test)]
+            let base_catalog =
+                super::engine_runs_step_tests::with_catalog_thread_id(&thread_id, || {
+                    resolve_turn_tool_catalog_strict(&storage, &thread_id, mode)
+                })?;
+            #[cfg(not(test))]
+            let base_catalog = resolve_turn_tool_catalog_strict(&storage, &thread_id, mode)?;
+            let overrides = load_provider_overrides(&storage, &provider_id)?;
+            Ok(Some(TurnStepSnapshot {
                 prov_adv,
                 ctx_window,
                 mode,
@@ -54,7 +62,11 @@ impl DurableRun<'_> {
                 base_catalog,
                 cached_tools_key: Vec::new(),
                 cached_tools_canonical: String::new(),
-            });
+            }))
+        })
+        .await;
+        if let Some(fresh) = self.map_fatal(refreshed, false)? {
+            self.turn_snapshot = Some(fresh);
         }
         self.turn_snapshot
             .as_mut()
@@ -85,7 +97,7 @@ impl DurableRun<'_> {
 
     pub(super) async fn prepare_step(&mut self) -> StepPrep {
         let (prov_adv, ctx_window, mode, overrides, base_catalog) =
-            match self.ensure_turn_snapshot() {
+            match self.ensure_turn_snapshot().await {
                 Ok(s) => (
                     s.prov_adv.clone(),
                     s.ctx_window,
