@@ -330,33 +330,42 @@ class ContextMenuRow extends StatelessWidget {
           borderRadius: BistreRadius.chip,
           border: menuFocusBorder(theme, focused: focused),
         ),
-        child: BistreSpacing.xy(10, isTouchPlatform ? 6 : 4)
-            .pad(
-              bistreRow([
-                BistreIcon(icon, size: 14, color: color),
-                const SizedBox(width: 10),
-                InkText.compact(
-                  label,
-                  color: color,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                ).exp,
-                if (trailing != null) ...[const SizedBox(width: 8), trailing!],
-                if (shortcut.isNotEmpty) ...[
-                  const SizedBox(width: 8),
-                  InkText(
-                    shortcut,
-                    role: InkTextRole.kbdKey,
-                    color: theme.inkMuted,
-                    maxLines: 1,
-                    softWrap: false,
-                  ),
-                ],
-              ], max: true),
-            )
-            .constrain(
-              minHeight: isTouchPlatform ? math.max(minTapTarget, 44.0) : 32.0,
-            ),
+        child:
+            BistreSpacing.xy(
+                  10,
+                  (isTouchPlatform || isPhoneWidth(context)) ? 10 : 4,
+                )
+                .pad(
+                  bistreRow([
+                    BistreIcon(icon, size: 14, color: color),
+                    const SizedBox(width: 10),
+                    InkText.compact(
+                      label,
+                      color: color,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                    ).exp,
+                    if (trailing != null) ...[
+                      const SizedBox(width: 8),
+                      trailing!,
+                    ],
+                    if (shortcut.isNotEmpty) ...[
+                      const SizedBox(width: 8),
+                      InkText(
+                        shortcut,
+                        role: InkTextRole.kbdKey,
+                        color: theme.inkMuted,
+                        maxLines: 1,
+                        softWrap: false,
+                      ),
+                    ],
+                  ], max: true),
+                )
+                .constrain(
+                  minHeight: (isTouchPlatform || isPhoneWidth(context))
+                      ? math.max(minTapTarget, 48.0)
+                      : 32.0,
+                ),
       ),
     );
   }
