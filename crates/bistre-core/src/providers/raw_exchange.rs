@@ -147,6 +147,21 @@ pub fn record_request_if_allowed(
     LOG.record_request(request_id, url, body);
 }
 
+/// Starts the record of `request_id` from a [`crate::privacy_policy::WireBody`] when
+/// `private_requests` is `false`.
+pub(crate) fn record_wire_body_if_allowed(
+    request_id: &str,
+    url: &str,
+    body: &crate::privacy_policy::WireBody,
+    private_requests: bool,
+) {
+    if private_requests {
+        return;
+    }
+    let val = body.to_value();
+    LOG.record_request(request_id, url, &val);
+}
+
 /// Adds streamed response bytes to `request_id`'s record, up to [`MAX_RAW_BYTES`].
 /// Ignored when `private_requests` is `true` or no matching request was recorded.
 pub(crate) fn append_response_if_allowed(request_id: &str, bytes: &[u8], private_requests: bool) {

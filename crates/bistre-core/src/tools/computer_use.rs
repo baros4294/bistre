@@ -387,11 +387,12 @@ impl HostActionBroker {
     }
 }
 
-const TRANSIENT_SCREENSHOT_LABEL: &str =
+pub(crate) const TRANSIENT_SCREENSHOT_LABEL: &str =
     "Transient screen capture from the previous computer_use action:";
 
 /// Appends ephemeral `computer_use` PNG screenshots (never stored to disk or SQLite) to the
 /// outbound request turns for the next model step only.
+#[cfg(test)]
 pub(crate) fn append_transient_images(
     dialect: bistre_protocol::ProviderDialect,
     items: &mut Vec<Value>,
@@ -454,6 +455,7 @@ pub(crate) fn append_transient_images(
 }
 
 /// Appends ephemeral `computer_use` PNG screenshots to a Gemini `generateContent` `contents` array.
+#[cfg(test)]
 pub(crate) fn append_transient_images_gemini_gc(contents: &mut Vec<Value>, shots: &[String]) {
     if shots.is_empty() {
         return;
