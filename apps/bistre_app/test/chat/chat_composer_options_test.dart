@@ -92,7 +92,7 @@ void main() {
     for (final shape in badShapes) {
       expect(aspectOf(shape), isNull, reason: 'shape "$shape"');
     }
-    final opts = AudioMediaOptions.fromJson(const <String, Object?>{
+    final opts = AudioMediaOptions.fromWireMap(const <String, Object?>{
       'speed_milli': double.infinity,
       'duration_s': double.nan,
     });

@@ -124,7 +124,7 @@ class AppearanceThemeCustomizer extends StatelessWidget {
       controller.applySettingMutation(
         EngineSettingMutation.textValue(
           'custom_theme_json',
-          jsonEncode(next.toJson()),
+          jsonEncode(next.toWireMap()),
         ),
         quiet: true,
       ),

@@ -228,7 +228,7 @@ void main() {
         (true, '#101418', '#181E24', '#3B82F6'),
       );
       expect(
-        BistreCustomThemeOverrides.fromJson(overrides.toJson()),
+        BistreCustomThemeOverrides.fromWireMap(overrides.toWireMap()),
         overrides,
       );
 

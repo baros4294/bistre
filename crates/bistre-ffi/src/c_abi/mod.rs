@@ -29,9 +29,9 @@ pub use self::projections::{
 };
 pub use self::runtime::{
     bistre_default_title_prompt, bistre_get_checkpoint_blob, bistre_init_and_boot_snapshot_bin,
-    bistre_init_runtime, bistre_provider_dialect_descriptors_json, bistre_provider_presets_json,
+    bistre_init_runtime, bistre_provider_dialect_descriptors_bin, bistre_provider_presets_bin,
     bistre_reclaim_idle_memory, bistre_reconnect_event_stream,
-    bistre_resolve_provider_endpoint_json, bistre_rpc_call, bistre_rpc_call_bin,
+    bistre_resolve_provider_endpoint_bin, bistre_rpc_call, bistre_rpc_call_bin,
     bistre_shutdown_runtime, bistre_subscribe_events, bistre_synthesize_speech,
     bistre_transcribe_dictation_audio, bistre_unsubscribe_events,
 };

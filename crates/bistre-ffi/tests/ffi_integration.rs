@@ -1,39 +1,56 @@
 //! Integration tests for `bistre-ffi` public API surface and error boundaries.
 
 use bistre_ffi::api::{
-    EventFrame, default_title_prompt, provider_dialect_descriptors_json, provider_presets_json,
-    resolve_provider_endpoint_json, rpc_call, shutdown_runtime,
+    EventFrame, default_title_prompt, provider_dialect_descriptors_bin, provider_presets_bin,
+    resolve_provider_endpoint_bin, rpc_call, shutdown_runtime,
 };
+use bistre_protocol::binary_ipc::BinReader;
+#[cfg(feature = "in-process-engine")]
 use serde_json::Value;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn static_provider_descriptors_presets_and_endpoints_are_valid_json() -> TestResult {
-    let dialects: Value = serde_json::from_str(&provider_dialect_descriptors_json())?;
-    let dialect_arr = dialects.as_array().ok_or("dialects must be an array")?;
-    assert_eq!(dialect_arr.len(), 4);
+fn static_provider_descriptors_presets_and_endpoints_are_valid_binary() -> TestResult {
+    let dialects_raw = provider_dialect_descriptors_bin();
+    let mut rd = BinReader::new(&dialects_raw);
+    let dialect_count = rd.read_usize_u32()?;
+    assert_eq!(dialect_count, 4);
+    for _ in 0..dialect_count {
+        let (id, base, path, req_key) = (
+            rd.read_string()?,
+            rd.read_string()?,
+            rd.read_string()?,
+            rd.read_bool()?,
+        );
+        assert!(!id.is_empty() && !path.is_empty());
+        assert!(base.is_empty() || base.starts_with("http") || !req_key);
+    }
+    rd.finish()?;
 
-    let presets: Value = serde_json::from_str(&provider_presets_json())?;
-    let preset_arr = presets.as_array().ok_or("presets must be an array")?;
-    assert!(preset_arr.len() >= 2);
+    let presets_raw = provider_presets_bin();
+    let mut rp = BinReader::new(&presets_raw);
+    let preset_count = rp.read_usize_u32()?;
+    assert!(preset_count >= 2);
+    for _ in 0..preset_count {
+        let (name, dialect, url, _req_key, _icon) = (
+            rp.read_string()?,
+            rp.read_string()?,
+            rp.read_string()?,
+            rp.read_bool()?,
+            rp.read_string()?,
+        );
+        assert!(!name.is_empty() && !dialect.is_empty() && !url.is_empty());
+    }
+    rp.finish()?;
 
-    let endpoint: Value = serde_json::from_str(&resolve_provider_endpoint_json(
-        "openai",
-        "https://api.openai.com/v1",
-    ))?;
-    assert!(
-        endpoint
-            .get("chat_url")
-            .and_then(Value::as_str)
-            .is_some_and(|u| u.starts_with("https://"))
-    );
-    assert!(
-        endpoint
-            .get("models_url")
-            .and_then(Value::as_str)
-            .is_some_and(|u| u.contains("/models"))
-    );
+    let endpoint_raw = resolve_provider_endpoint_bin("openai", "https://api.openai.com/v1");
+    let mut re = BinReader::new(&endpoint_raw);
+    let chat_url = re.read_string()?;
+    let models_url = re.read_string()?;
+    re.finish()?;
+    assert!(chat_url.starts_with("https://"));
+    assert!(models_url.contains("/models"));
     assert_ne!(default_title_prompt().trim(), "");
 
     let frame = EventFrame {

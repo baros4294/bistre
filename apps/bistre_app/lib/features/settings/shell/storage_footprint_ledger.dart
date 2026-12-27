@@ -1,0 +1,239 @@
+import 'package:flutter/widgets.dart';
+
+import '../../../bridge/bistre_engine.dart';
+import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
+import '../../../design/theme/bistre_theme.dart';
+import '../../../l10n/bistre_localizations.dart';
+import '../../../l10n/l10n_keys.g.dart';
+import 'settings_ledger_widgets.dart';
+
+/// Aggregated local storage byte footprint across SQLite, attachments, cache, and other files.
+class StorageFootprintBreakdown {
+  const StorageFootprintBreakdown({
+    required this.databaseBytes,
+    required this.attachmentsBytes,
+    required this.cacheBytes,
+    required this.otherBytes,
+  });
+
+  factory StorageFootprintBreakdown.compute(
+    EngineStorageStats? stats,
+    List<EngineStorageFileEntry> files,
+  ) {
+    var db = stats?.dbSizeBytes ?? 0;
+    var attachments = 0;
+    var cache = 0;
+    var other = 0;
+    for (final f in files) {
+      if (f.sizeBytes <= 0) continue;
+      final cat = f.category.trim().toLowerCase();
+      if (cat == 'database' || cat == 'db' || cat == 'sqlite') {
+        if (stats == null) db += f.sizeBytes;
+      } else if (cat == 'attachments' ||
+          cat == 'attachment' ||
+          cat == 'media' ||
+          cat == 'blobs') {
+        attachments += f.sizeBytes;
+      } else if (cat == 'cache' ||
+          cat == 'temp' ||
+          cat == 'logs' ||
+          cat == 'log' ||
+          cat == 'ota') {
+        cache += f.sizeBytes;
+      } else {
+        other += f.sizeBytes;
+      }
+    }
+    return StorageFootprintBreakdown(
+      databaseBytes: db,
+      attachmentsBytes: attachments,
+      cacheBytes: cache,
+      otherBytes: other,
+    );
+  }
+
+  final int databaseBytes;
+  final int attachmentsBytes;
+  final int cacheBytes;
+  final int otherBytes;
+
+  int get totalBytes =>
+      databaseBytes + attachmentsBytes + cacheBytes + otherBytes;
+}
+
+/// Architectural storage proportion bar and hairline-ruled footprint breakdown table.
+class StorageFootprintLedger extends StatelessWidget {
+  const StorageFootprintLedger({
+    super.key,
+    required this.stats,
+    required this.files,
+  });
+
+  final EngineStorageStats? stats;
+  final List<EngineStorageFileEntry> files;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final breakdown = StorageFootprintBreakdown.compute(stats, files);
+    final total = breakdown.totalBytes;
+
+    final segments = <(String, L10nKey, int, Color)>[
+      (
+        'database',
+        L10nKey.settingsStorageFootprintDatabase,
+        breakdown.databaseBytes,
+        theme.accentWax,
+      ),
+      (
+        'attachments',
+        L10nKey.settingsStorageFootprintAttachments,
+        breakdown.attachmentsBytes,
+        theme.accentBrass,
+      ),
+      (
+        'cache',
+        L10nKey.settingsStorageFootprintCache,
+        breakdown.cacheBytes,
+        theme.statusWarn,
+      ),
+      (
+        'other',
+        L10nKey.settingsStorageFootprintOther,
+        breakdown.otherBytes,
+        theme.inkMuted,
+      ),
+    ];
+
+    final activeSegments = segments
+        .where((s) => s.$3 > 0)
+        .toList(growable: false);
+    final hairline = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
+
+    return bistreColumn([
+      // Architectural proportion bar: flush hairline-bounded flat segments.
+      DecoratedBox(
+        key: const Key('storage_footprint_bar'),
+        decoration: BoxDecoration(
+          color: theme.bgSurface,
+          border: Border.all(color: hairline),
+        ),
+        child: SizedBox(
+          height: 6,
+          width: double.infinity,
+          child: activeSegments.isEmpty || total <= 0
+              ? const SizedBox.shrink()
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < activeSegments.length; i++) ...[
+                      if (i > 0)
+                        SizedBox(
+                          width: 1,
+                          child: ColoredBox(color: theme.bgCanvas),
+                        ),
+                      Expanded(
+                        flex: (activeSegments[i].$3 * 1000 ~/ total).clamp(
+                          1,
+                          1000,
+                        ),
+                        child: ColoredBox(
+                          key: ValueKey(
+                            'storage_bar_seg_${activeSegments[i].$1}',
+                          ),
+                          color: activeSegments[i].$4,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+        ),
+      ),
+      const SizedBox(height: 8),
+      // Hairline-ruled breakdown table with directional 2.5 px category rubrics.
+      for (var i = 0; i < segments.length; i++)
+        if (segments[i].$3 > 0 || i == 0) ...[
+          if (i > 0) const FolioDivider(),
+          SettingsRubricRow(
+            rubricKey: ValueKey('storage_rubric_${segments[i].$1}'),
+            rubricColor: segments[i].$4,
+            padding: const EdgeInsetsDirectional.fromSTEB(10, 5, 0, 5),
+            rubricInset: 4,
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final metrics = bistreWrap(
+                  [
+                    SettingsLtrMetricText(
+                      l10n.fileSize(segments[i].$3),
+                      color: theme.inkPrimary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                    if (total > 0)
+                      SettingsLtrMetricText(
+                        '${((segments[i].$3 * 100) / total).round()}%',
+                        color: theme.inkMuted,
+                      ),
+                  ],
+                  spacing: 8,
+                  runSpacing: 2,
+                );
+                final label = InkText.caption(
+                  l10n.t(segments[i].$2),
+                  color: theme.inkSecondary,
+                  singleLine: true,
+                  overflow: TextOverflow.ellipsis,
+                );
+                if (box.maxWidth / textScaleOf(context) < 180) {
+                  return bistreColumn(
+                    [label, metrics],
+                    spacing: 2,
+                    start: true,
+                  );
+                }
+                return bistreRow([
+                  label.exp,
+                  const SizedBox(width: 8),
+                  metrics,
+                ], max: true);
+              },
+            ),
+          ),
+        ],
+      if (total > breakdown.databaseBytes) ...[
+        const FolioDivider(),
+        Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 0, 2),
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final label = InkText.caption(
+                l10n.t(L10nKey.settingsStorageFootprintTotal),
+                color: theme.inkPrimary,
+                fontWeight: FontWeight.w600,
+                singleLine: true,
+                overflow: TextOverflow.ellipsis,
+              );
+              final value = SettingsLtrMetricText(
+                l10n.fileSize(total),
+                key: const Key('storage_footprint_total'),
+                color: theme.inkPrimary,
+                fontWeight: FontWeight.w600,
+              );
+              if (box.maxWidth / textScaleOf(context) < 180) {
+                return bistreColumn([label, value], spacing: 2, start: true);
+              }
+              return bistreRow([
+                label.exp,
+                const SizedBox(width: 8),
+                value,
+              ], max: true);
+            },
+          ),
+        ),
+      ],
+    ]);
+  }
+}

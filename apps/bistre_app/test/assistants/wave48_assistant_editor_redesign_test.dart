@@ -41,7 +41,7 @@ Future<FolioController> _bootWithMcp(
   ];
   await gw.setKvMeta(
     'agent.mcp_servers',
-    jsonEncode([for (final s in servers) s.toJson()]),
+    jsonEncode([for (final s in servers) s.toWireMap()]),
   );
   await gw.setKvMeta(
     'mcp.tools_cache:srv_0',

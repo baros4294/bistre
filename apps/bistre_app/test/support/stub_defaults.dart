@@ -169,7 +169,7 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
         assistants: List<EngineAssistant>.unmodifiable(gw.assistants),
         threads: _sortedThreads(gw).take(20).toList(growable: false),
         uiPrefs: uiMap != null
-            ? UiDisplayPrefs.fromJson(uiMap)
+            ? UiDisplayPrefs.fromWireMap(uiMap)
             : const UiDisplayPrefs(),
         uiSidebarTab: uiMap?['sidebarTab'] as String?,
         defaultModels: _stubDefaultModels(gw),
