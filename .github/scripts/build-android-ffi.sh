@@ -98,7 +98,10 @@ android_rustflags=(
   "-C" "link-arg=-Wl,-z,max-page-size=16384"
 )
 if [ "$abi" = "arm64-v8a" ]; then
-  android_rustflags+=("-C" "llvm-args=-enable-machine-outliner=always")
+  android_rustflags+=(
+    "-C" "llvm-args=-enable-machine-outliner=always"
+    "-C" "llvm-args=-machine-outliner-reruns=2"
+  )
 fi
 if [[ "$repo_root" != *" "* ]]; then
   android_rustflags+=("--remap-path-prefix=${repo_root}=/bistre")
@@ -107,6 +110,7 @@ fi
 # Size-focused C flags for the bundled SQLite amalgamation on Android.
 android_sqlite_cflags=(
   "-Oz"
+  "-fomit-frame-pointer"
   "-ffunction-sections"
   "-fdata-sections"
   "-fvisibility=hidden"
@@ -139,11 +143,21 @@ android_sqlite_cflags=(
   "-DSQLITE_OMIT_BUILTIN_TEST"
   "-DSQLITE_OMIT_LOCALTIME"
   "-DSQLITE_OMIT_EXPLAIN"
-  "-DSQLITE_OMIT_ANALYZE"
-  "-DSQLITE_OMIT_VIEW"
-  "-DSQLITE_OMIT_REINDEX"
-  "-DSQLITE_OMIT_ATTACH"
-  "-DSQLITE_OMIT_VACUUM"
+  "-DSQLITE_MAX_MMAP_SIZE=0"
+  "-DSQLITE_DEFAULT_MEMSTATUS=0"
+  "-DSQLITE_OMIT_INTROSPECTION_PRAGMAS"
+  "-DSQLITE_OMIT_SCHEMA_PRAGMAS"
+  "-DSQLITE_OMIT_LOOKASIDE"
+  "-DSQLITE_OMIT_XFER_OPT"
+  "-DSQLITE_OMIT_QUICKBALANCE"
+  "-DSQLITE_OMIT_TRUNCATE_OPTIMIZATION"
+  "-DSQLITE_OMIT_BTREECOUNT"
+  "-DSQLITE_OMIT_LIKE_OPTIMIZATION"
+  "-DSQLITE_OMIT_OR_OPTIMIZATION"
+  "-DSQLITE_OMIT_BETWEEN_OPTIMIZATION"
+  "-DSQLITE_OMIT_CASE_SENSITIVE_LIKE_PRAGMA"
+  "-DSQLITE_OMIT_HEX_INTEGER"
+  "-DSQLITE_OMIT_BLOB_LITERAL"
 )
 
 target_dir="${CARGO_TARGET_DIR:-${repo_root}/target}"
