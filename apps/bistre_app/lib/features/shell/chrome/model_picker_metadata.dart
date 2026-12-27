@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -82,41 +84,155 @@ List<String> capabilitySearchTokens(EngineModelCatalogInfo? c) => c == null
         if (c.writesVideo || c.readsVideo == true) 'video',
       ];
 
-/// Builds compact capability badges from [catalog] metadata.
-List<Widget> buildModelCapabilityBadges(
+/// Quiet, unboxed optical icon + typographic micro-indicator (zero pill borders or fills).
+Widget buildModelMicroIndicator(BistreUiIcon icon, String label, Color color) =>
+    Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 3,
+      children: [
+        icon.glyph(11, color),
+        Flexible(child: InkText.caption(label, color: color, singleLine: true)),
+      ],
+    );
+
+/// Builds unboxed optical [BistreUiIcon] + micro-label capability indicators from [catalog].
+List<Widget> buildModelCapabilityIndicators(
   BistreThemeData theme,
   BistreLocalizationController l10n,
   EngineModelCatalogInfo? c,
-  Widget Function(String label, Color color) badge,
 ) => c == null
     ? const []
-    : [
-        for (final (on, key, color) in <(bool, L10nKey, Color)>[
-          (
-            c.readsImages == true,
-            L10nKey.chatModelCapVision,
-            theme.accentBrass,
-          ),
-          (
-            c.reasoning == true,
-            L10nKey.chatModelCapReasoning,
-            theme.accentBrass,
-          ),
-          (c.readsPdf == true, L10nKey.chatModelCapPdf, theme.inkSecondary),
-          (c.writesImages, L10nKey.chatModelCapImage, theme.statusOk),
-          (
-            c.writesAudio || c.readsAudio == true,
-            L10nKey.chatModelCapAudio,
-            theme.inkSecondary,
-          ),
-          (
-            c.writesVideo || c.readsVideo == true,
-            L10nKey.chatModelCapVideo,
-            theme.inkSecondary,
-          ),
-        ])
-          if (on) badge(l10n.t(key), color),
+    : <Widget>[
+        for (final (on, icon, key, color)
+            in <(bool, BistreUiIcon, L10nKey, Color)>[
+              (
+                c.readsImages == true,
+                BistreUiIcon.eye,
+                L10nKey.chatModelCapVision,
+                theme.accentBrass,
+              ),
+              (
+                c.reasoning == true,
+                BistreUiIcon.think,
+                L10nKey.chatModelCapReasoning,
+                theme.accentBrass,
+              ),
+              (
+                c.readsPdf == true,
+                BistreUiIcon.document,
+                L10nKey.chatModelCapPdf,
+                theme.inkMuted,
+              ),
+              (
+                c.writesImages,
+                BistreUiIcon.palette,
+                L10nKey.chatModelCapImage,
+                theme.statusOk,
+              ),
+              (
+                c.writesAudio || c.readsAudio == true,
+                BistreUiIcon.audioLines,
+                L10nKey.chatModelCapAudio,
+                theme.inkMuted,
+              ),
+              (
+                c.writesVideo || c.readsVideo == true,
+                BistreUiIcon.diagram,
+                L10nKey.chatModelCapVideo,
+                theme.inkMuted,
+              ),
+            ])
+          if (on) buildModelMicroIndicator(icon, l10n.t(key), color),
       ];
+
+/// Right-aligned tabular-numeral context window and pricing ledger columns.
+Widget? buildModelLedgerColumns(
+  BistreThemeData theme, {
+  required EngineModelCatalogInfo? catalog,
+  required bool isLocal,
+  bool compact = false,
+}) {
+  final ctx = formatModelContextWindow(catalog?.contextWindow);
+  final price = formatModelTokenPricing(catalog, isLocal: isLocal);
+  if (ctx == null && price == null) return null;
+  final items = <Widget>[
+    if (ctx != null)
+      ConstrainedBox(
+        constraints: BoxConstraints(minWidth: compact ? 38 : 42),
+        child: InkText.caption(
+          ctx,
+          color: theme.inkMuted,
+          tabularFigures: true,
+          textAlign: TextAlign.end,
+          singleLine: true,
+        ),
+      ),
+    if (price != null)
+      ConstrainedBox(
+        constraints: BoxConstraints(minWidth: compact ? 64 : 76),
+        child: InkText.caption(
+          price,
+          color: theme.inkSecondary,
+          tabularFigures: true,
+          textAlign: TextAlign.end,
+          singleLine: true,
+        ),
+      ),
+  ];
+  return Directionality(
+    textDirection: TextDirection.ltr,
+    child: compact
+        ? Wrap(
+            spacing: 8,
+            runSpacing: 2,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: items,
+          )
+        : Row(mainAxisSize: MainAxisSize.min, spacing: 10, children: items),
+  );
+}
+
+/// Quiet tabular-numeral match count readout (`120` or `4 / 120`) for searchable pickers.
+Widget buildMatchCountReadout(
+  BistreThemeData theme, {
+  required int matched,
+  required int total,
+  bool filtered = false,
+}) => Directionality(
+  textDirection: TextDirection.ltr,
+  child: InkText.caption(
+    filtered ? '$matched / $total' : '$total',
+    color: theme.inkMuted,
+    tabularFigures: true,
+    singleLine: true,
+  ),
+);
+
+/// Editorial 2.5 px start-edge active rail + quiet tonal wash for virtualized list rows.
+BoxDecoration editorialActiveRailDecoration(
+  BistreThemeData theme, {
+  required bool selected,
+  bool hovered = false,
+  bool highlighted = false,
+  bool useWaxAccent = false,
+}) {
+  final accent = useWaxAccent ? theme.accentWax : theme.accentBrass;
+  final selectedFill = theme.reducedEffects
+      ? theme.hoverTint
+      : accent.withValues(alpha: theme.isDark ? 0.14 : 0.08);
+  final fill = selected
+      ? selectedFill
+      : (highlighted || hovered ? theme.hoverTint : null);
+  final railColor = selected
+      ? accent
+      : highlighted
+      ? accent.withValues(alpha: theme.isDark ? 0.55 : 0.45)
+      : const Color(0x00000000);
+  return BoxDecoration(
+    color: fill,
+    border: BorderDirectional(start: BorderSide(color: railColor, width: 2.5)),
+  );
+}
 
 /// Compact deterministic signature of [catalog] for options-index cache invalidation.
 String modelCatalogSignature(EngineModelCatalogInfo? c) => c == null

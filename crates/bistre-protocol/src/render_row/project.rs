@@ -63,7 +63,7 @@ pub fn project_thread_render_rows(input: &RenderProjectionInput<'_>) -> RenderPr
     let fold_by_id: HashMap<crate::NodeId, &DagNode> = input
         .branch_folds
         .iter()
-        .filter(|n| matches!(n.payload, NodePayload::BranchFold { .. }))
+        .filter(|n| matches!(n.payload.as_ref(), NodePayload::BranchFold { .. }))
         .map(|n| (n.id, n))
         .collect();
     let loaded_ids: HashSet<&str> = input.nodes.iter().map(|n| n.id.as_str()).collect();
@@ -240,7 +240,7 @@ fn build_branch_fold_banner(dag_node: &DagNode) -> Option<RenderRow> {
         summary,
         folded_branch_head,
         folded_count,
-    } = &dag_node.payload
+    } = dag_node.payload.as_ref()
     else {
         return None;
     };
@@ -286,7 +286,7 @@ fn project_branch_fold_banners(
     let mut folds: Vec<&DagNode> = branch_folds
         .iter()
         .filter(|n| {
-            matches!(n.payload, NodePayload::BranchFold { .. })
+            matches!(n.payload.as_ref(), NodePayload::BranchFold { .. })
                 && !emitted_folds.contains(&n.id)
                 && !loaded_ids.contains(n.id.to_hex().as_str())
         })

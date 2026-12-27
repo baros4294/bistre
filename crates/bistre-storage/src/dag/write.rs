@@ -170,7 +170,7 @@ fn insert_nodes_chunk(
         let (role, content, provider_meta_json) = extract_node_columns(&node.payload);
         stmt.raw_bind_parameter(idx, id_hex.as_str())
             .map_err(crate::durability::map_sqlite_err)?;
-        stmt.raw_bind_parameter(idx + 1, node.thread_id.as_str())
+        stmt.raw_bind_parameter(idx + 1, node.thread_id.as_ref())
             .map_err(crate::durability::map_sqlite_err)?;
         stmt.raw_bind_parameter(idx + 2, primary_parent.as_deref())
             .map_err(crate::durability::map_sqlite_err)?;
@@ -278,7 +278,7 @@ pub(crate) fn insert_verified_dag_nodes_batch_in_tx(
     for (node, _) in nodes {
         for (idx, &parent) in node.parents.iter().enumerate() {
             let ord = i64::try_from(idx).unwrap_or(i64::MAX);
-            edges.push((node.thread_id.as_str(), node.id, parent, ord));
+            edges.push((node.thread_id.as_ref(), node.id, parent, ord));
         }
     }
     for chunk in edges.chunks(EDGE_BATCH_CHUNK) {

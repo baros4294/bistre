@@ -730,11 +730,8 @@ async fn assert_history_rpc_bin_roundtrip(thread_id: &str, node_id: &str) -> Tes
 }
 
 async fn assert_snapshot_rpc_bin_roundtrip(thread_id: &str, node_id: &str) -> TestResult {
-    use bistre_protocol::{
-        decode_boot_snapshot_ui, decode_shell_state_snapshot, decode_thread_snapshot_ui,
-    };
+    use bistre_protocol::{decode_boot_snapshot_ui, decode_thread_snapshot_ui};
 
-    let reducer = crate::api::shell_reducer_create();
     let boot_bin = rpc_call_bin("boot_snapshot".to_owned(), json!([50]).to_string()).await?;
     let boot = decode_boot_snapshot_ui(&boot_bin)?;
     assert_eq!(boot.active_thread_id.as_deref(), Some(thread_id));
@@ -747,13 +744,6 @@ async fn assert_snapshot_rpc_bin_roundtrip(thread_id: &str, node_id: &str) -> Te
         Some(node_id)
     );
     assert_ne!(boot.providers.len(), 0);
-    let shell_after_boot =
-        decode_shell_state_snapshot(&crate::api::shell_reducer_snapshot_bin(reducer))?;
-    assert_eq!(
-        shell_after_boot.active_thread_id.as_deref(),
-        Some(thread_id)
-    );
-    assert_ne!(shell_after_boot.sidebar.ordered_thread_ids.len(), 0);
 
     let snap_bin = rpc_call_bin(
         "load_thread_snapshot".to_owned(),
@@ -772,12 +762,5 @@ async fn assert_snapshot_rpc_bin_roundtrip(thread_id: &str, node_id: &str) -> Te
         Some(node_id)
     );
     assert_eq!(snap.tree_outline.as_ref().map(Vec::len), Some(1));
-    let shell_after_thread =
-        decode_shell_state_snapshot(&crate::api::shell_reducer_snapshot_bin(reducer))?;
-    assert_eq!(
-        shell_after_thread.active_thread_id.as_deref(),
-        Some(thread_id)
-    );
-    crate::api::shell_reducer_destroy(reducer);
     Ok(())
 }

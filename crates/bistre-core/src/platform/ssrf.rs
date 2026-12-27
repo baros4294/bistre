@@ -465,11 +465,16 @@ impl DnsResolver for PublicOnlyDnsResolver {
                     Box::new(blocked(localhost_detail)) as Box<dyn std::error::Error + Send + Sync>
                 );
             }
-            let resolved: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0))
-                .await
-                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?
-                .filter(|addr| is_public_ip(addr.ip()))
-                .collect();
+            let lookup_host = host;
+            let resolved: Vec<SocketAddr> = crate::task_spawn::spawn_blocking_erased(move || {
+                use std::net::ToSocketAddrs as _;
+                (lookup_host.as_str(), 0)
+                    .to_socket_addrs()
+                    .map(|iter| iter.filter(|addr| is_public_ip(addr.ip())).collect())
+            })
+            .await
+            .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?
+            .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;
             if resolved.is_empty() {
                 return Err(Box::new(blocked(no_public_address_detail))
                     as Box<dyn std::error::Error + Send + Sync>);

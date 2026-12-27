@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 
 use bistre_crypto::fs_confinement::{is_path_reparse_or_symlink, normalize_windows_verbatim};
 use bistre_protocol::BistreResult;
+#[cfg(feature = "desktop-host")]
 use cap_std::ambient_authority;
+#[cfg(feature = "desktop-host")]
 use cap_std::fs::Dir;
 
 use super::SkillIndexEntry;
@@ -106,6 +108,33 @@ pub(crate) fn user_global_has_any_skills(storage: &bistre_storage::StorageHandle
         .is_some_and(|home| !discover_user_global_skills(&home).is_empty())
 }
 
+#[cfg(feature = "desktop-host")]
+fn list_dir_entry_names(canon_dir: &Path, limit: usize) -> Vec<std::ffi::OsString> {
+    let Ok(cap_dir) = Dir::open_ambient_dir(canon_dir, ambient_authority()) else {
+        return Vec::new();
+    };
+    let Ok(entries) = cap_dir.entries() else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .take(limit)
+        .map(|entry| entry.file_name())
+        .collect()
+}
+
+#[cfg(not(feature = "desktop-host"))]
+fn list_dir_entry_names(canon_dir: &Path, limit: usize) -> Vec<std::ffi::OsString> {
+    let Ok(entries) = std::fs::read_dir(canon_dir) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .take(limit)
+        .map(|entry| entry.file_name())
+        .collect()
+}
+
 /// The skills in `dir` (`<dir>/<folder>/SKILL.md`), at most `MAX_INDEXED_SKILLS`, sorted by
 /// name. A missing folder has none; symlinks, junctions, hardlinks, and secrets are skipped.
 pub fn discover_skills_in(dir: &Path) -> Vec<SkillIndexEntry> {
@@ -114,14 +143,7 @@ pub fn discover_skills_in(dir: &Path) -> Vec<SkillIndexEntry> {
     let Ok(canon_dir) = std::fs::canonicalize(dir).map(normalize_windows_verbatim) else {
         return found;
     };
-    let Ok(cap_dir) = Dir::open_ambient_dir(&canon_dir, ambient_authority()) else {
-        return found;
-    };
-    let Ok(entries) = cap_dir.entries() else {
-        return found;
-    };
-    for entry in entries.flatten().take(MAX_SCAN_ENTRIES) {
-        let name_os = entry.file_name();
+    for name_os in list_dir_entry_names(&canon_dir, MAX_SCAN_ENTRIES) {
         let name_str = name_os.to_string_lossy();
         if name_str.starts_with('.') || is_forbidden_secret_path(&name_str) {
             continue;

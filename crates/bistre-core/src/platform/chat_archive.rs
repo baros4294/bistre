@@ -184,8 +184,8 @@ pub(crate) fn export_all_threads_with_blobs(
         exported_at_ms: crate::engine_runs::utc_now_unix_ms(),
         threads: exported,
     };
-    let json =
-        serde_json::to_string_pretty(&bundle).map_err(|_| internal_err("export_threads_json"))?;
+    let compact = serde_json::to_vec(&bundle).map_err(|_| internal_err("export_threads_json"))?;
+    let json = bistre_protocol::indent_compact_json(&compact);
     Ok(ExportedChatsArchive {
         json,
         attachment_rel_paths,
