@@ -740,6 +740,7 @@ const List<String> kEnglishMessages = <String>[
   'Choose folder...',
   'Computer use (opt-in)',
   'Every action requires explicit approval; screenshots are never saved.',
+  'Filter folders...',
   'Allow these hooks',
   'Allowed',
   'These commands come from .bistre/hooks.json in this folder and run around tool calls. They only run after you allow them, and you\'ll be asked again whenever the file changes.',
