@@ -16,6 +16,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/markdown/syntax_specimen.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../shell/settings_editorial_surface.dart';
 import '../shell/settings_rows.dart';
 
 /// Code block syntax theme row displayed inside Custom surface colors.
@@ -136,6 +137,20 @@ class AppearanceThemeCustomizer extends StatelessWidget {
     final l10n = BistreLocalizations.of(context);
     final overrides = controller.uiPrefs.customTheme;
 
+    Widget groupSection((L10nKey, List<_TokenSpec>) group) {
+      final (titleKey, tokens) = group;
+      return BistreSettingsSection(
+        title: l10n.t(titleKey),
+        children: [
+          for (final token in tokens)
+            BistreSpacing.xy(
+              BistreSpacing.s16,
+              8,
+            ).pad(_buildTokenRow(theme, l10n, overrides, token)),
+        ],
+      );
+    }
+
     return bistreColumn([
       BistreSettingsSection(
         children: [
@@ -160,17 +175,14 @@ class AppearanceThemeCustomizer extends StatelessWidget {
           ),
         ],
       ),
-      for (final (titleKey, tokens) in _kSurfaceGroups)
-        BistreSettingsSection(
-          title: l10n.t(titleKey),
-          children: [
-            for (final token in tokens)
-              BistreSpacing.xy(
-                BistreSpacing.s16,
-                8,
-              ).pad(_buildTokenRow(theme, l10n, overrides, token)),
-          ],
-        ),
+      SettingsTwoColumnBand(
+        start: groupSection(_kSurfaceGroups[0]),
+        end: groupSection(_kSurfaceGroups[1]),
+      ),
+      SettingsTwoColumnBand(
+        start: groupSection(_kSurfaceGroups[2]),
+        end: groupSection(_kSurfaceGroups[3]),
+      ),
     ], spacing: BistreSpacing.s16);
   }
 

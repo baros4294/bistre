@@ -74,6 +74,7 @@ const Map<int, int> _kFoldMap = {
 
 bool _isSep(int cu) =>
     cu == 0x20 ||
+    cu == 0x2B ||
     cu == 0x2D ||
     cu == 0x5F ||
     cu == 0x2F ||
@@ -240,4 +241,119 @@ List<T> fuzzyFilter<T>(
     list,
     fieldsOf: (item) => fields(item).toList(growable: false),
   ).search(query);
+}
+
+({String folded, List<int> starts, List<int> ends}) _foldForHighlight(
+  String text,
+) {
+  final buf = StringBuffer();
+  final starts = <int>[];
+  final ends = <int>[];
+  for (var i = 0; i < text.length; i++) {
+    final cu = text.codeUnitAt(i);
+    if ((cu >= 0x0300 && cu <= 0x036F) ||
+        (cu >= 0x064B && cu <= 0x065F) ||
+        cu == 0x0670 ||
+        cu == 0x0640) {
+      if (ends.isNotEmpty) ends[ends.length - 1] = i + 1;
+      continue;
+    }
+    final int outCu;
+    if (cu >= 0x41 && cu <= 0x5A) {
+      outCu = cu + 32;
+    } else if (cu < 0x80) {
+      outCu = cu;
+    } else {
+      final mapped = _kFoldMap[cu];
+      if (mapped != null) {
+        outCu = mapped;
+      } else {
+        final lower = String.fromCharCode(cu).toLowerCase();
+        buf.write(lower);
+        for (var j = 0; j < lower.length; j++) {
+          starts.add(i);
+          ends.add(i + 1);
+        }
+        continue;
+      }
+    }
+    buf.writeCharCode(outCu);
+    starts.add(i);
+    ends.add(i + 1);
+  }
+  return (folded: buf.toString(), starts: starts, ends: ends);
+}
+
+List<({int start, int end})> _mergeHighlightRanges(
+  List<({int start, int end})> raw,
+) {
+  if (raw.length <= 1) return raw;
+  raw.sort((a, b) => a.start != b.start ? a.start - b.start : a.end - b.end);
+  final merged = <({int start, int end})>[raw.first];
+  for (var i = 1; i < raw.length; i++) {
+    final prev = merged.last;
+    final cur = raw[i];
+    if (cur.start <= prev.end) {
+      if (cur.end > prev.end) {
+        merged[merged.length - 1] = (start: prev.start, end: cur.end);
+      }
+    } else {
+      merged.add(cur);
+    }
+  }
+  return merged;
+}
+
+/// Finds non-overlapping diacritic-tolerant highlight ranges of [query] in [text],
+/// mapped back to valid UTF-16 code-unit offsets in [text].
+List<({int start, int end})> findFuzzyHighlightRanges(
+  String text,
+  String query,
+) {
+  final qNorm = normalizeFuzzyText(query.trim());
+  if (qNorm.isEmpty || text.isEmpty) return const <({int start, int end})>[];
+  final folded = _foldForHighlight(text);
+  final hay = folded.folded;
+  if (hay.isEmpty) return const <({int start, int end})>[];
+
+  final tokens = qNorm
+      .split(RegExp(r'[\s+]+'))
+      .where((t) => t.isNotEmpty)
+      .toList(growable: false);
+  final raw = <({int start, int end})>[];
+
+  void collectSubstrings(String needle) {
+    var cursor = 0;
+    while (cursor < hay.length) {
+      final idx = hay.indexOf(needle, cursor);
+      if (idx < 0) break;
+      final endIdx = idx + needle.length - 1;
+      raw.add((start: folded.starts[idx], end: folded.ends[endIdx]));
+      cursor = idx + needle.length;
+    }
+  }
+
+  collectSubstrings(qNorm);
+  if (raw.isEmpty && tokens.isNotEmpty) {
+    for (final tok in tokens) {
+      final before = raw.length;
+      collectSubstrings(tok);
+      if (raw.length == before && tok.length >= 2) {
+        var qi = 0;
+        final hits = <int>[];
+        for (var ci = 0; ci < hay.length && qi < tok.length; ci++) {
+          if (hay.codeUnitAt(ci) == tok.codeUnitAt(qi)) {
+            hits.add(ci);
+            qi++;
+          }
+        }
+        if (qi == tok.length) {
+          for (final ci in hits) {
+            raw.add((start: folded.starts[ci], end: folded.ends[ci]));
+          }
+        }
+      }
+    }
+  }
+  return _mergeHighlightRanges(raw);
 }

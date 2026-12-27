@@ -126,6 +126,22 @@ ANDROID_PERF_TRIGGER_FILES: Set[str] = {
     ".github/workflows/ci.yml",
 }
 
+WORKFLOW_SECURITY_TRIGGER_FILES: Set[str] = {
+    "tools/bistre-tool/src/size_check.rs",
+    "docs/CI_AND_RELEASE.md",
+    "crates/bistre-core/src/ota/updater.rs",
+    "apps/bistre_app/android/app/src/main/startup-prof.txt",
+    "apps/bistre_app/android/app/src/main/AndroidManifest.xml",
+    "apps/bistre_app/android/app/proguard-rules.pro",
+    "apps/bistre_app/dart_test.yaml",
+    "justfile",
+    "apps/bistre_app/windows/CMakeLists.txt",
+    "apps/bistre_app/windows/runner/CMakeLists.txt",
+    "apps/bistre_app/linux/CMakeLists.txt",
+    ".config/nextest.toml",
+    "crates/bistre-core/Cargo.toml",
+}
+
 ALL_JOBS: List[str] = [
     "guard-and-lint",
     "workflow-security",
@@ -710,6 +726,7 @@ def is_non_guarded_doc(path: str) -> bool:
             or path in ("LICENSE", "NOTICE", "AUTHORS")
         )
         and not is_guarded_doc(path)
+        and path not in WORKFLOW_SECURITY_TRIGGER_FILES
         and not path.startswith((".github/", ".config/"))
     )
 
@@ -835,6 +852,7 @@ def plan_single_pr(
     android_impacted_crates = transitive_reverse_crates(directly_touched_crates, android_rev)
 
     has_github = False
+    has_workflow_security = False
     has_packaging = False
     has_supply_chain = flags["touches_lockfile"]
     has_rust_linux = False
@@ -859,6 +877,9 @@ def plan_single_pr(
     for f in files:
         if is_guarded_doc(f):
             has_guard_lint = True
+        if f in WORKFLOW_SECURITY_TRIGGER_FILES or f.endswith("/Cargo.toml"):
+            has_workflow_security = True
+            has_guard_lint = True
         if f.startswith(".github/"):
             has_github = True
             has_guard_lint = True
@@ -875,6 +896,9 @@ def plan_single_pr(
                     ".github/scripts/gradle-maven-mirror.init.gradle.kts",
                     ".github/scripts/run-android-emulator-perf.sh",
                     ".github/scripts/android_meminfo_parser.py",
+                    ".github/scripts/verify-android-apk.sh",
+                    ".github/scripts/build-android-ffi.sh",
+                    ".github/scripts/provision-android-sdk.sh",
                 ):
                     has_direct_android_edit = True
                 if len(script_jobs) == len(ALL_JOBS):
@@ -982,7 +1006,7 @@ def plan_single_pr(
     selected_jobs_set: Set[str] = set(extra_jobs)
     if has_guard_lint or has_supply_chain or has_github or has_packaging:
         selected_jobs_set.add("guard-and-lint")
-    if has_github or has_supply_chain:
+    if has_github or has_supply_chain or has_workflow_security:
         selected_jobs_set.add("workflow-security")
     if has_packaging:
         selected_jobs_set.add("packaging-validate")

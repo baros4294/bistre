@@ -47,11 +47,11 @@ List<BoxShadow> keycapBevelShadows(
 }) {
   if (theme.reducedEffects) return const <BoxShadow>[];
   final lipColor = highlighted
-      ? theme.accentWax.withValues(alpha: theme.isDark ? 0.55 : 0.34)
+      ? theme.accentWax.withValues(alpha: theme.isDark ? 0.50 : 0.30)
       : (theme.isDark ? theme.scrim : theme.inkPrimary).withValues(
-          alpha: theme.isDark ? 0.52 : 0.14,
+          alpha: theme.isDark ? 0.48 : 0.12,
         );
-  return <BoxShadow>[BoxShadow(color: lipColor, offset: const Offset(0, 1.5))];
+  return <BoxShadow>[BoxShadow(color: lipColor, offset: const Offset(0, 1.0))];
 }
 
 /// Multi-layer warm ambient elevation for the composer dock and anchored popovers.
