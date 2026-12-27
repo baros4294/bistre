@@ -27,10 +27,10 @@
 
 <p align="center">
   <video src="docs/assets/bistre-demo-mobile-60fps.mp4" width="300" autoplay loop muted playsinline controls>
-    <a href="docs/assets/bistre-demo-mobile-60fps.mp4">Mobile demo (720x1560, 60 fps MP4)</a>
+    <a href="docs/assets/bistre-demo-mobile-60fps.mp4">Mobile demo (1080x2340, 60 fps MP4)</a>
   </video>
   <br />
-  <sub>Mobile · 720x1560 · 60 fps</sub>
+  <sub>Mobile · 1080x2340 · 60 fps</sub>
 </p>
 
 ## Download

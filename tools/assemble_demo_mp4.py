@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Encode and audit 60 fps H.264 MP4 walkthroughs from PNG frame sequences.
+"""Encode and audit 60 fps H.264 High@L4.2 BT.709 MP4 walkthroughs from PNG frame sequences.
 
 Usage:
     python3 tools/assemble_demo_mp4.py --all
-    python3 tools/assemble_demo_mp4.py --frames-dir <dir> --output <file.mp4>
-    python3 tools/assemble_demo_mp4.py --audit-only <file.mp4> --keyframes-dir <dir>
+    python3 tools/assemble_demo_mp4.py --frames-dir <dir> --output <file.mp4> --preset desktop-1080p
+    python3 tools/assemble_demo_mp4.py --audit-only <file.mp4> --preset mobile-1080x2340 --keyframes-dir <dir>
 """
 
 from __future__ import annotations
@@ -35,6 +35,8 @@ TARGET_FRAMERATE = 60
 TARGET_FRAMERATE_STR = "60/1"
 BLANK_STDDEV_THRESHOLD = 4.0
 LOOP_WRAP_DIFF_MAX = 1.0
+DESKTOP_RESOLUTION: tuple[int, int] = (1920, 1080)
+MOBILE_MIN_RESOLUTION: tuple[int, int] = (1080, 1920)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -42,19 +44,29 @@ class DemoPreset:
     name: str
     frames_dir: Path
     output_path: Path
+    expected_resolution: tuple[int, int] | None = None
+    min_resolution: tuple[int, int] | None = None
 
 
 DESKTOP_PRESET = DemoPreset(
     name="desktop",
     frames_dir=Path("apps/bistre_app/build/demo_frames"),
     output_path=Path("docs/assets/bistre-demo-60fps.mp4"),
+    expected_resolution=DESKTOP_RESOLUTION,
 )
 
 MOBILE_PRESET = DemoPreset(
     name="mobile",
     frames_dir=Path("apps/bistre_app/build/demo_frames_mobile"),
     output_path=Path("docs/assets/bistre-demo-mobile-60fps.mp4"),
+    min_resolution=MOBILE_MIN_RESOLUTION,
 )
+
+RESOLUTION_PRESETS: dict[str, tuple[int, int]] = {
+    "desktop-1080p": (1920, 1080),
+    "mobile-1080x2340": (1080, 2340),
+    "mobile-1080x1920": (1080, 1920),
+}
 
 FRAME_PATTERN = re.compile(r"^frame_(\d{4})\.png$")
 FPS_MODE_PATTERN = re.compile(r"(?:^|\s)-fps_mode(?:[:\s\[]|$)")
@@ -138,7 +150,7 @@ def build_encode_command(
     start_number: int = 0,
     ffmpeg_bin: str = "ffmpeg",
 ) -> list[str]:
-    """Build the standardized 60 fps H.264 High@L4.2 BT.709 faststart ffmpeg command."""
+    """Build the standardized 60 fps H.264 High@L4.2 BT.709 faststart encode command."""
     input_pattern = str(frames_dir / "frame_%04d.png")
     return [
         ffmpeg_bin, "-hide_banner", "-y",
@@ -150,12 +162,12 @@ def build_encode_command(
         "-profile:v", "high",
         "-level", "4.2",
         "-pix_fmt", "yuv420p",
-        *cfr_flags(supports_fps_mode),
-        "-r", str(TARGET_FRAMERATE),
         "-colorspace", "bt709",
         "-color_primaries", "bt709",
         "-color_trc", "bt709",
         "-color_range", "tv",
+        *cfr_flags(supports_fps_mode),
+        "-r", str(TARGET_FRAMERATE),
         "-preset", "slow",
         "-crf", str(crf),
         "-maxrate", "20M",
@@ -311,6 +323,8 @@ def validate_ffprobe_metadata(
     size_bytes: int,
     *,
     max_bytes: int = MAX_FILE_SIZE_BYTES,
+    expected_resolution: tuple[int, int] | None = None,
+    min_resolution: tuple[int, int] | None = None,
 ) -> list[str]:
     """Return a list of contract violations for the probed video stream and file size."""
     violations: list[str] = []
@@ -318,6 +332,29 @@ def validate_ffprobe_metadata(
         actual = video_stream.get(key)
         if actual != expected:
             violations.append(f"{key}={actual!r} (expected {expected!r})")
+
+    if expected_resolution is not None:
+        exp_w, exp_h = expected_resolution
+        actual_w = video_stream.get("width")
+        actual_h = video_stream.get("height")
+        if actual_w != exp_w or actual_h != exp_h:
+            violations.append(
+                f"resolution={actual_w}x{actual_h} (expected {exp_w}x{exp_h})"
+            )
+
+    if min_resolution is not None:
+        min_w, min_h = min_resolution
+        actual_w = video_stream.get("width")
+        actual_h = video_stream.get("height")
+        if (
+            not isinstance(actual_w, int)
+            or not isinstance(actual_h, int)
+            or actual_w < min_w
+            or actual_h < min_h
+        ):
+            violations.append(
+                f"resolution={actual_w}x{actual_h} (expected >= {min_w}x{min_h})"
+            )
 
     if size_bytes <= 0:
         violations.append(f"file size={size_bytes} bytes (must be > 0)")
@@ -395,7 +432,7 @@ def extract_and_audit_keyframes(
     ffmpeg_bin: str = "ffmpeg",
     supports_fps_mode: bool | None = None,
 ) -> list[tuple[str, Path, float]]:
-    """Extract start, mid-transition, and settled PNG keyframes and fail on blank frames."""
+    """Extract start, mid-transition, and settled PNG keyframes and fail closed on blank frames."""
     if supports_fps_mode is None:
         supports_fps_mode = detect_fps_mode_support(ffmpeg_bin)
 
@@ -558,19 +595,27 @@ def audit_mp4(
     *,
     keyframes_dir: Path | None = None,
     max_bytes: int = MAX_FILE_SIZE_BYTES,
+    expected_resolution: tuple[int, int] | None = None,
+    min_resolution: tuple[int, int] | None = None,
     verify_frames: bool = False,
     check_loop_wrap: bool = False,
     ffmpeg_bin: str = "ffmpeg",
     ffprobe_bin: str = "ffprobe",
 ) -> dict[str, Any]:
-    """Run full ffprobe, MP4 faststart atom, size-cap, and optional frame/keyframe audit."""
+    """Run full ffprobe, MP4 faststart atom, size-cap, resolution, and optional frame/keyframe audit."""
     if not mp4_path.is_file():
         raise DemoMp4Error(f"MP4 file does not exist: {mp4_path}")
 
     size_bytes = mp4_path.stat().st_size
     moov_offset, mdat_offset = verify_faststart(mp4_path)
     video_stream, fmt = probe_video_stream(mp4_path, ffprobe_bin=ffprobe_bin)
-    violations = validate_ffprobe_metadata(video_stream, size_bytes, max_bytes=max_bytes)
+    violations = validate_ffprobe_metadata(
+        video_stream,
+        size_bytes,
+        max_bytes=max_bytes,
+        expected_resolution=expected_resolution,
+        min_resolution=min_resolution,
+    )
     if violations:
         raise DemoMp4Error(
             f"FAIL-CLOSED: MP4 audit failed for {mp4_path}:\n  - " + "\n  - ".join(violations)
@@ -618,8 +663,14 @@ def audit_mp4(
         extra_parts.append(f"loop_wrap_diff_mean={loop_wrap_diff_mean:.4f}")
     extra_suffix = (" | " + " | ".join(extra_parts)) if extra_parts else ""
 
+    res_tag = (
+        f"{video_stream.get('width')}x{video_stream.get('height')} | "
+        if video_stream.get("width") and video_stream.get("height")
+        else ""
+    )
     print(
         f"Audit PASS: {mp4_path} | "
+        f"{res_tag}"
         f"{video_stream.get('codec_name')} {video_stream.get('profile')}@L{video_stream.get('level')} | "
         f"{video_stream.get('pix_fmt')} | CFR {video_stream.get('avg_frame_rate')} | "
         f"BT.709 ({video_stream.get('color_space')}/{video_stream.get('color_range')}) | "
@@ -647,7 +698,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--all", action="store_true",
-        help="Encode and audit both desktop and mobile 60 fps demo MP4s.",
+        help="Encode and audit both desktop (1920x1080) and mobile (>=1080x1920) 60 fps demo MP4s.",
     )
     parser.add_argument(
         "--frames-dir", type=Path, default=DESKTOP_PRESET.frames_dir,
@@ -664,6 +715,20 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--keyframes-dir", type=Path, default=None,
         help="Extract start, mid-transition, and settled PNG keyframes and check for blank frames.",
+    )
+    parser.add_argument(
+        "--preset",
+        choices=tuple(RESOLUTION_PRESETS.keys()),
+        default=None,
+        help="Optional exact target resolution preset to enforce during ffprobe audit.",
+    )
+    parser.add_argument(
+        "--min-width", type=int, default=None,
+        help="Optional minimum width in pixels to enforce during ffprobe audit.",
+    )
+    parser.add_argument(
+        "--min-height", type=int, default=None,
+        help="Optional minimum height in pixels to enforce during ffprobe audit.",
     )
     parser.add_argument(
         "--verify-frames", action="store_true",
@@ -692,14 +757,24 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
+    expected_resolution = (
+        RESOLUTION_PRESETS[args.preset] if args.preset is not None else None
+    )
+    min_resolution: tuple[int, int] | None = None
+    if args.min_width is not None or args.min_height is not None:
+        min_resolution = (args.min_width or 0, args.min_height or 0)
     try:
         if args.audit_only is not None:
             audit_mp4(
-                args.audit_only, keyframes_dir=args.keyframes_dir,
+                args.audit_only,
+                keyframes_dir=args.keyframes_dir,
                 max_bytes=args.max_bytes,
+                expected_resolution=expected_resolution,
+                min_resolution=min_resolution,
                 verify_frames=args.verify_frames,
                 check_loop_wrap=args.check_loop_wrap,
-                ffmpeg_bin=args.ffmpeg, ffprobe_bin=args.ffprobe,
+                ffmpeg_bin=args.ffmpeg,
+                ffprobe_bin=args.ffprobe,
             )
             return 0
 
@@ -714,10 +789,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                     ffmpeg_bin=args.ffmpeg,
                 )
                 audit_mp4(
-                    preset.output_path, keyframes_dir=kf_dir,
+                    preset.output_path,
+                    keyframes_dir=kf_dir,
                     max_bytes=args.max_bytes,
-                    verify_frames=True, check_loop_wrap=True,
-                    ffmpeg_bin=args.ffmpeg, ffprobe_bin=args.ffprobe,
+                    expected_resolution=preset.expected_resolution,
+                    min_resolution=preset.min_resolution,
+                    verify_frames=True,
+                    check_loop_wrap=True,
+                    ffmpeg_bin=args.ffmpeg,
+                    ffprobe_bin=args.ffprobe,
                 )
             return 0
 
@@ -728,10 +808,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             ffmpeg_bin=args.ffmpeg,
         )
         audit_mp4(
-            args.output, keyframes_dir=args.keyframes_dir,
+            args.output,
+            keyframes_dir=args.keyframes_dir,
             max_bytes=args.max_bytes,
-            verify_frames=True, check_loop_wrap=True,
-            ffmpeg_bin=args.ffmpeg, ffprobe_bin=args.ffprobe,
+            expected_resolution=expected_resolution,
+            min_resolution=min_resolution,
+            verify_frames=True,
+            check_loop_wrap=True,
+            ffmpeg_bin=args.ffmpeg,
+            ffprobe_bin=args.ffprobe,
         )
         return 0
     except DemoMp4Error as exc:

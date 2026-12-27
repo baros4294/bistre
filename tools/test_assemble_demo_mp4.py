@@ -66,7 +66,7 @@ def _write_synthetic_png(path: Path, *, blank: bool, width: int = 32, height: in
 
 
 class CommandConstructionTests(unittest.TestCase):
-    def test_build_encode_command_modern_fps_mode_and_contract_flags(self) -> None:
+    def test_build_encode_command_modern_fps_mode_and_required_flags(self) -> None:
         cmd = mod.build_encode_command(
             Path("/tmp/frames"),
             Path("/tmp/out.mp4"),
@@ -88,11 +88,11 @@ class CommandConstructionTests(unittest.TestCase):
             ("-profile:v", "high"),
             ("-level", "4.2"),
             ("-pix_fmt", "yuv420p"),
-            ("-r", "60"),
             ("-colorspace", "bt709"),
             ("-color_primaries", "bt709"),
             ("-color_trc", "bt709"),
             ("-color_range", "tv"),
+            ("-r", "60"),
             ("-preset", "slow"),
             ("-crf", "14"),
             ("-maxrate", "20M"),
@@ -102,6 +102,7 @@ class CommandConstructionTests(unittest.TestCase):
         for flag, value in expected_pairs:
             idx = cmd.index(flag)
             self.assertEqual(cmd[idx + 1], value, f"mismatch for {flag}")
+        self.assertIn("-an", cmd)
         self.assertEqual(cmd[-1], str(Path("/tmp/out.mp4")))
 
     def test_build_encode_command_legacy_vsync_fallback(self) -> None:
@@ -142,7 +143,7 @@ class FrameDiscoveryAndSizeCapTests(unittest.TestCase):
                 mod.discover_frame_sequence(root)
             self.assertIn("Non-contiguous", str(ctx.exception))
 
-    def test_encode_mp4_retries_crf_15_when_crf_14_exceeds_cap(self) -> None:
+    def test_encode_mp4_retries_at_crf_15_when_crf_14_exceeds_cap(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             frames = root / "frames"
@@ -166,7 +167,7 @@ class FrameDiscoveryAndSizeCapTests(unittest.TestCase):
             self.assertEqual(final_crf, 15)
             self.assertEqual(size_bytes, 512)
 
-    def test_encode_mp4_fails_hard_when_crf_15_still_exceeds_cap(self) -> None:
+    def test_encode_mp4_fails_hard_when_fallback_still_exceeds_cap(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             frames = root / "frames"
@@ -297,6 +298,66 @@ class FfprobeAndKeyframeAuditTests(unittest.TestCase):
         )
         self.assertTrue(any("exceeds cap" in v for v in over_cap))
 
+    def test_validate_ffprobe_metadata_enforces_desktop_and_mobile_resolution_guards(self) -> None:
+        # Exact desktop 1920x1080 and exact mobile presets
+        for preset_name, (width, height) in (
+            ("desktop-1080p", (1920, 1080)),
+            ("mobile-1080x2340", (1080, 2340)),
+            ("mobile-1080x1920", (1080, 1920)),
+        ):
+            stream = _valid_stream()
+            stream["width"] = width
+            stream["height"] = height
+            self.assertEqual(
+                mod.validate_ffprobe_metadata(
+                    stream,
+                    size_bytes=1024,
+                    expected_resolution=mod.RESOLUTION_PRESETS[preset_name],
+                ),
+                [],
+                f"preset {preset_name} should pass for {width}x{height}",
+            )
+
+        # Desktop preset rejects non-1920x1080
+        wrong_desktop = _valid_stream()
+        wrong_desktop["width"] = 1280
+        wrong_desktop["height"] = 720
+        mismatch = mod.validate_ffprobe_metadata(
+            wrong_desktop,
+            size_bytes=1024,
+            expected_resolution=mod.DESKTOP_PRESET.expected_resolution,
+        )
+        self.assertTrue(any("resolution=1280x720 (expected 1920x1080)" in v for v in mismatch))
+
+        # Mobile min_resolution (>= 1080x1920) passes 1080x2340 and 1080x1920
+        for valid_w, valid_h in ((1080, 2340), (1080, 1920)):
+            stream = _valid_stream()
+            stream["width"] = valid_w
+            stream["height"] = valid_h
+            self.assertEqual(
+                mod.validate_ffprobe_metadata(
+                    stream,
+                    size_bytes=1024,
+                    min_resolution=mod.MOBILE_PRESET.min_resolution,
+                ),
+                [],
+            )
+
+        # Mobile min_resolution rejects sub-Full-HD captures (780x1688, 720x1560, 390x844)
+        for bad_w, bad_h in ((780, 1688), (720, 1560), (390, 844), (1080, 1919)):
+            stream = _valid_stream()
+            stream["width"] = bad_w
+            stream["height"] = bad_h
+            violations = mod.validate_ffprobe_metadata(
+                stream,
+                size_bytes=1024,
+                min_resolution=mod.MOBILE_PRESET.min_resolution,
+            )
+            self.assertTrue(
+                any(f"resolution={bad_w}x{bad_h} (expected >= 1080x1920)" in v for v in violations),
+                f"expected mobile min-resolution violation for {bad_w}x{bad_h}, got {violations}",
+            )
+
     def test_audit_only_cli_passes_with_mocked_ffprobe(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             mp4 = Path(tmp) / "demo.mp4"
@@ -305,11 +366,28 @@ class FfprobeAndKeyframeAuditTests(unittest.TestCase):
                 + _make_box(b"moov", b"header")
                 + _make_box(b"mdat", b"video")
             )
-            payload = json.dumps({"streams": [_valid_stream()], "format": {"duration": "0.2"}})
+            stream = _valid_stream()
+            stream["width"] = 1080
+            stream["height"] = 2340
+            payload = json.dumps({"streams": [stream], "format": {"duration": "0.2"}})
             proc = subprocess.CompletedProcess(["ffprobe"], 0, stdout=payload, stderr="")
             with mock.patch.object(mod, "_run_tool", return_value=proc):
-                rc = mod.main(["--audit-only", str(mp4)])
+                rc = mod.main(
+                    [
+                        "--audit-only",
+                        str(mp4),
+                        "--preset",
+                        "mobile-1080x2340",
+                        "--min-width",
+                        "1080",
+                        "--min-height",
+                        "1920",
+                    ]
+                )
             self.assertEqual(rc, 0)
+            with mock.patch.object(mod, "_run_tool", return_value=proc):
+                rc_bad = mod.main(["--audit-only", str(mp4), "--preset", "desktop-1080p"])
+            self.assertEqual(rc_bad, 1)
 
     def test_keyframe_indices_and_blank_frame_stddev_detection(self) -> None:
         self.assertEqual(

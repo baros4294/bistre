@@ -2,6 +2,7 @@ import '../bridge/engine_event_bin_test.dart' as s21;
 import '../chat/chat_runs_approvals_test.dart' as s05;
 import '../chat/voice_playback_dictation_test.dart' as s13;
 import '../design/wave14_overlay_motion_test.dart' as s24;
+import '../design/wave25_shortcuts_focus_test.dart' as s25;
 import '../ffi_roundtrip_test.dart' as s03;
 import '../gateway/engine_events_test.dart' as s14;
 import '../gateway/engine_records_test.dart' as s15;
@@ -46,6 +47,7 @@ const List<ShardSuite> shard4Suites = <ShardSuite>[
   ShardSuite('shell/lazy_boot_idle_eviction_test.dart', s22.main),
   ShardSuite('perf/single_pass_streaming_test.dart', s23.main),
   ShardSuite('design/wave14_overlay_motion_test.dart', s24.main),
+  ShardSuite('design/wave25_shortcuts_focus_test.dart', s25.main),
 ];
 
 void main() => runShard(shard4Suites);
