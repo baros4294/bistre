@@ -161,7 +161,7 @@ class _ComposerCircleActionState extends State<ComposerCircleAction> {
                         )
                       : theme.cardShadow,
                 ),
-                child: BistreIcon(
+                child: BistreMorphIcon(
                   widget.icon,
                   size: widget.iconSize,
                   color: fg,

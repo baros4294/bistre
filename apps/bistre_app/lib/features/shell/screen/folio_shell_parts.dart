@@ -311,6 +311,7 @@ class HeaderTitleRow extends StatelessWidget {
         if (!compact && thread != null && (thread.isPinned || hasMessages))
           BistreIconButton(
             icon: thread.isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
+            morphIcon: true,
             size: 15,
             color: thread.isPinned ? theme.accentBrass : theme.inkMuted,
             semanticsLabel: thread.isPinned
