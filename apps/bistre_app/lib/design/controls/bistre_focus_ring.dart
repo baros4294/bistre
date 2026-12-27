@@ -65,12 +65,14 @@ class BistreFocusRing extends StatefulWidget {
     required this.focused,
     required this.borderRadius,
     required this.child,
+    this.inset = false,
     this.reduceMotionOverride = false,
   });
 
   final bool focused;
   final BorderRadius borderRadius;
   final Widget child;
+  final bool inset;
   final bool reduceMotionOverride;
 
   @override
@@ -161,27 +163,53 @@ class _BistreFocusRingState extends State<BistreFocusRing>
       context,
       reduceMotionOverride: widget.reduceMotionOverride,
     );
-    final ringDecoration = BoxDecoration(
-      borderRadius: widget.borderRadius,
-      boxShadow: dualFocusRingShadows(theme),
-    );
+    final ringDecoration = widget.inset
+        ? BoxDecoration(
+            borderRadius: widget.borderRadius,
+            border: Border.all(
+              color: focusRingColor(theme),
+              width: kDualFocusOuterWidth,
+            ),
+          )
+        : BoxDecoration(
+            borderRadius: widget.borderRadius,
+            boxShadow: dualFocusRingShadows(theme),
+          );
+    final Widget ringBox = widget.inset
+        ? DecoratedBox(
+            decoration: ringDecoration,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.all(kDualFocusOuterWidth),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: widget.borderRadius,
+                  border: Border.all(color: dualFocusHaloColor(theme)),
+                ),
+              ),
+            ),
+          )
+        : DecoratedBox(decoration: ringDecoration);
     final Widget overlay = reduce
-        ? DecoratedBox(decoration: ringDecoration)
+        ? ringBox
         : RepaintBoundary(
             child: FadeTransition(
               opacity: _opacity,
-              child: ScaleTransition(
-                scale: _scale,
-                child: DecoratedBox(decoration: ringDecoration),
-              ),
+              child: widget.inset
+                  ? ringBox
+                  : ScaleTransition(scale: _scale, child: ringBox),
             ),
           );
     return Stack(
       clipBehavior: Clip.none,
-      children: [
-        Positioned.fill(child: IgnorePointer(child: overlay)),
-        widget.child,
-      ],
+      children: widget.inset
+          ? [
+              widget.child,
+              Positioned.fill(child: IgnorePointer(child: overlay)),
+            ]
+          : [
+              Positioned.fill(child: IgnorePointer(child: overlay)),
+              widget.child,
+            ],
     );
   }
 }
