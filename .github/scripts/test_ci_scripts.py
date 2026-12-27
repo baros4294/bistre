@@ -1508,6 +1508,22 @@ class AutomergeWorkflowTests(unittest.TestCase):
         self.assertIn("v2.9.0", held_proc.stdout)
         self.assertIn("v3.0.0", held_proc.stdout)
         self.assertFalse(any(c["args"][:2] == ["pr", "merge"] for c in held_calls))
+        close_calls = [c["args"] for c in held_calls if c["args"][:2] == ["pr", "close"]]
+        self.assertEqual(
+            close_calls,
+            [
+                [
+                    "pr",
+                    "close",
+                    "42",
+                    "--repo",
+                    "baros4294/bistre",
+                    "--delete-branch",
+                    "--comment",
+                    "Closing release train PR: v2.9.0 is intentionally skipped to go straight from v2.8.0 to v3.0.0 at 2026-12-27T23:00:00Z.",
+                ]
+            ],
+        )
 
         stitch_proc, stitch_calls = _run_automerge_with_stub_gh(
             script,
