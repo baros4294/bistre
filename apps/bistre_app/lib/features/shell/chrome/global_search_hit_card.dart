@@ -26,15 +26,17 @@ class GlobalSearchHitCard extends StatelessWidget {
     required this.onTap,
     this.tileKey,
     this.externalSelectionHighlight = false,
+    this.expandedSnippet = false,
   });
 
   final FolioController controller;
   final EngineSearchHit hit;
-  final bool isSelected, use24Hour, externalSelectionHighlight;
+  final bool isSelected, use24Hour, externalSelectionHighlight, expandedSnippet;
   final VoidCallback onHoverEnter, onTap;
   final Key? tileKey;
 
-  static List<SearchMatchRange> _safeRanges(
+  /// Filters raw FTS highlight ranges into monotonic, in-bounds snippet ranges.
+  static List<SearchMatchRange> safeRanges(
     String snippet,
     List<EngineSearchHighlightRange> raw,
   ) {
@@ -51,6 +53,19 @@ class GlobalSearchHitCard extends StatelessWidget {
     return out;
   }
 
+  /// Resolves the display title for [hit] with fallback to the thread list.
+  static String resolveHitTitle(
+    FolioController controller,
+    EngineSearchHit hit,
+    BistreLocalizationController l10n,
+  ) => hit.threadTitle.trim().isNotEmpty
+      ? hit.threadTitle.trim()
+      : controller.threads
+                .where((t) => t.id == hit.threadId && t.title.trim().isNotEmpty)
+                .firstOrNull
+                ?.title ??
+            l10n.t(L10nKey.shellThreadDefaultTitle);
+
   /// Resolves the WCAG AA match highlight fill and ink color pair for [theme].
   static ({Color ink, Color wash}) matchHighlightColors(BistreThemeData theme) {
     final wash = theme.selectionFill;
@@ -65,6 +80,34 @@ class GlobalSearchHitCard extends StatelessWidget {
     );
   }
 
+  static String _pad2(int n) => n.toString().padLeft(2, '0');
+
+  /// Formats [dt] as `HH:mm` (24-hour default) or `h:mm AM/PM` when 12-hour.
+  static String formatClock(DateTime dt, {bool use24Hour = true}) {
+    if (use24Hour) return '${_pad2(dt.hour)}:${_pad2(dt.minute)}';
+    final h12 = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
+    final period = dt.hour < 12 ? 'AM' : 'PM';
+    return '$h12:${_pad2(dt.minute)} $period';
+  }
+
+  /// Formats [createdAtMs] using system-aware clock (`HH:mm` default) and ISO
+  /// `YYYY-MM-DD` date colophon formatting.
+  static String formatColophonTimestamp(
+    int createdAtMs, {
+    required DateTime now,
+    bool use24Hour = true,
+    bool includeDateAlways = false,
+  }) {
+    if (createdAtMs <= 0) return '';
+    final dt = DateTime.fromMillisecondsSinceEpoch(createdAtMs);
+    final iso = '${dt.year}-${_pad2(dt.month)}-${_pad2(dt.day)}';
+    final clock = formatClock(dt, use24Hour: use24Hour);
+    if (includeDateAlways) return '$iso \u00B7 $clock';
+    final sameDay =
+        dt.year == now.year && dt.month == now.month && dt.day == now.day;
+    return sameDay ? clock : iso;
+  }
+
   /// Formats [createdAtMs] relative to [now] for recent hits (`< 7d`),
   /// falling back to ISO date (`YYYY-MM-DD`) for archived hits.
   static String formatHitTimestamp(int createdAtMs, DateTime now) {
@@ -77,8 +120,7 @@ class GlobalSearchHitCard extends StatelessWidget {
       if (diff.inDays < 1) return '${diff.inHours}h';
       return '${diff.inDays}d';
     }
-    String pad2(int n) => n.toString().padLeft(2, '0');
-    return '${dt.year}-${pad2(dt.month)}-${pad2(dt.day)}';
+    return '${dt.year}-${_pad2(dt.month)}-${_pad2(dt.day)}';
   }
 
   Widget _buildSnippet(
@@ -87,12 +129,13 @@ class GlobalSearchHitCard extends StatelessWidget {
     String snippet,
   ) {
     final dir = contentDirection(snippet) ?? Directionality.of(context);
-    final ranges = _safeRanges(snippet, hit.highlightRanges);
+    final ranges = safeRanges(snippet, hit.highlightRanges);
+    final lines = expandedSnippet ? 4 : 2;
     if (ranges.isEmpty) {
       return InkText.compact(
         snippet,
         color: theme.inkSecondary,
-        maxLines: 2,
+        maxLines: lines,
         overflow: TextOverflow.ellipsis,
         textDirection: dir,
       );
@@ -120,7 +163,7 @@ class GlobalSearchHitCard extends StatelessWidget {
           matchStyleFor: (_) => matchStyle,
         ),
       ),
-      maxLines: 2,
+      maxLines: lines,
       overflow: TextOverflow.ellipsis,
       textDirection: dir,
     );
@@ -148,14 +191,19 @@ class GlobalSearchHitCard extends StatelessWidget {
       ),
       if (timestamp.isNotEmpty) ...[
         InkText.caption('\u00B7', color: theme.inkMuted),
-        InkText.caption(timestamp, color: theme.inkMuted, tabularFigures: true),
+        InkText.caption(
+          timestamp,
+          color: theme.inkMuted,
+          tabularFigures: true,
+          textDirection: TextDirection.ltr,
+        ),
       ],
     ];
     final rawScale = MediaQuery.textScalerOf(context).scale(1.0);
     final scale = rawScale > 0 ? rawScale : 1.0;
     return LayoutBuilder(
       builder: (_, constraints) {
-        if (constraints.maxWidth >= 380 * scale) {
+        if (constraints.maxWidth >= 340 * scale) {
           return Row(
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
@@ -187,16 +235,12 @@ class GlobalSearchHitCard extends StatelessWidget {
     final roleLabel = hit.role == 'assistant'
         ? l10n.t(L10nKey.shellRoleAssistant)
         : l10n.t(L10nKey.shellRoleUser);
-    final title = hit.threadTitle.trim().isNotEmpty
-        ? hit.threadTitle.trim()
-        : controller.threads
-                  .where(
-                    (t) => t.id == hit.threadId && t.title.trim().isNotEmpty,
-                  )
-                  .firstOrNull
-                  ?.title ??
-              l10n.t(L10nKey.shellThreadDefaultTitle);
-    final timestamp = formatHitTimestamp(hit.createdAtMs, controller.clock());
+    final title = resolveHitTitle(controller, hit, l10n);
+    final timestamp = formatColophonTimestamp(
+      hit.createdAtMs,
+      now: controller.clock(),
+      use24Hour: use24Hour,
+    );
     final snippet = hit.snippet;
     return buildPaletteTile(
       tileKey: tileKey,
