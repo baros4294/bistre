@@ -108,6 +108,7 @@ Widget _sidebarRowFrame(
   required String semanticsLabel,
   required VoidCallback onTap,
   required Widget leading,
+  Key? railKey,
   List<Widget>? actions,
   Widget Function(bool visible)? actionsBuilder,
   FocusNode? focusNode,
@@ -128,44 +129,63 @@ Widget _sidebarRowFrame(
     final selectedFill = theme.reducedEffects
         ? theme.bgElevated
         : BistreHsv.blendOver(
-            theme.accentWax.withValues(alpha: theme.isDark ? 0.18 : 0.11),
+            theme.accentBrass.withValues(alpha: theme.isDark ? 0.14 : 0.08),
             theme.bgSurface,
           );
+    final showRail = showSelectedChrome || hovered || hasFocusWithin;
+    final railColor = theme.reducedEffects
+        ? theme.borderControl
+        : (showSelectedChrome || hasFocusWithin
+              ? theme.accentBrass
+              : theme.accentBrass.withValues(alpha: 0.72));
     return BistreFocusWithinRing(
       hasFocusWithin: hasFocusWithin,
-      borderRadius: const BorderRadius.all(Radius.circular(9)),
-      child: EaseDecoration(
-        decoration: bistreBox(
-          color: showSelectedChrome
-              ? selectedFill
-              : (!isSelected && hovered ? theme.hoverTint : null),
-          radius: const BorderRadius.all(Radius.circular(9)),
-          borderColor: showSelectedChrome && theme.reducedEffects
-              ? theme.borderControl
-              : null,
-        ),
-        child: padding.pad(
-          bistreRow([
-            BistreInteractive(
-              focusNode: focusNode,
-              selected: isSelected,
-              showDefaultFocusRing: false,
-              semanticsLabel: semanticsLabel,
-              shortcuts: _kEnterOnlyShortcut,
-              onTap: onTap,
-              builder: (_, _, _) => leading,
-            ).exp,
-            ?statusMark,
-            if (!hideActions)
-              RestAccessibleActions(
-                visible: showActions,
-                child: actionsBuilder != null
-                    ? actionsBuilder(showActions)
-                    : bistreRow(actions ?? const <Widget>[]),
-              ),
-            if (!showActions && restBadge != null) restBadge,
-          ], max: true),
-        ),
+      borderRadius: BistreRadius.chip,
+      child: Stack(
+        children: [
+          EaseDecoration(
+            decoration: bistreBox(
+              color: showSelectedChrome
+                  ? selectedFill
+                  : (!isSelected && hovered ? theme.hoverTint : null),
+              radius: BistreRadius.chip,
+              borderColor: showSelectedChrome && theme.reducedEffects
+                  ? theme.borderControl
+                  : null,
+            ),
+            child: padding.pad(
+              bistreRow([
+                BistreInteractive(
+                  focusNode: focusNode,
+                  selected: isSelected,
+                  showDefaultFocusRing: false,
+                  semanticsLabel: semanticsLabel,
+                  shortcuts: _kEnterOnlyShortcut,
+                  onTap: onTap,
+                  builder: (_, _, _) => leading,
+                ).exp,
+                ?statusMark,
+                if (!hideActions)
+                  RestAccessibleActions(
+                    visible: showActions,
+                    child: actionsBuilder != null
+                        ? actionsBuilder(showActions)
+                        : bistreRow(actions ?? const <Widget>[]),
+                  ),
+                if (!showActions && restBadge != null) restBadge,
+              ], max: true),
+            ),
+          ),
+          if (showRail)
+            PositionedDirectional(
+              key: railKey,
+              start: 0,
+              top: 6,
+              bottom: 6,
+              width: 2.0,
+              child: ColoredBox(color: railColor),
+            ),
+        ],
       ),
     );
   },
@@ -218,19 +238,6 @@ class _AssistantListTileState extends State<AssistantListTile> {
     );
   }
 
-  Widget _buildActiveRail(BistreThemeData theme) {
-    final showRail = widget.isSelected && !widget.suppressActiveChrome;
-    return EaseDecoration(
-      decoration: BoxDecoration(
-        color: showRail
-            ? theme.accentBrass
-            : theme.accentBrass.withValues(alpha: 0),
-        borderRadius: const BorderRadius.all(Radius.circular(2)),
-      ),
-      child: const SizedBox(width: 2.5, height: 18),
-    );
-  }
-
   Widget _buildLeading(BistreThemeData theme) {
     final preview = widget.assistant.roleSubtitle.isNotEmpty
         ? widget.assistant.roleSubtitle
@@ -238,7 +245,6 @@ class _AssistantListTileState extends State<AssistantListTile> {
     final modelId = widget.assistant.defaultModelId.trim();
     return bistreRow(
       [
-        _buildActiveRail(theme),
         _buildGlyph(theme),
         bistreColumn(
           [
@@ -260,11 +266,14 @@ class _AssistantListTileState extends State<AssistantListTile> {
             if (preview.isNotEmpty)
               InkText.caption(preview, color: theme.inkMuted, singleLine: true),
             if (modelId.isNotEmpty)
-              InkText.caption(
-                modelId,
-                color: theme.inkSecondary,
-                singleLine: true,
-                tabularFigures: true,
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: InkText.caption(
+                  modelId,
+                  color: theme.inkSecondary,
+                  singleLine: true,
+                  tabularFigures: true,
+                ),
               ),
           ],
           spacing: 1,
@@ -305,7 +314,10 @@ class _AssistantListTileState extends State<AssistantListTile> {
               suppressActiveChrome: widget.suppressActiveChrome,
               forceShowActions: (isTouchPlatform && hasActions) || menuOpen,
               hideActions: !hasActions,
-              padding: BistreSpacing.steb(6, 7, 6, 7),
+              padding: BistreSpacing.steb(10, 7, 6, 7),
+              railKey: ValueKey<String>(
+                'assistant_rail_${widget.assistant.id}',
+              ),
               semanticsLabel: widget.assistant.name,
               onTap: widget.onTap,
               leading: _buildLeading(theme),

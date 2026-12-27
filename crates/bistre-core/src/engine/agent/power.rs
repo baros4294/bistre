@@ -11,11 +11,21 @@ const SUSPEND_QUIESCE_TIMEOUT: Duration = Duration::from_secs(2);
 const MS_PER_DAY: i64 = 86_400_000;
 
 impl InProcessEngine {
+    #[cfg(any(test, feature = "replay-harness"))]
     pub(super) fn engine_now_unix_ms(&self) -> i64 {
-        self.replay
-            .clock
-            .as_ref()
-            .map_or_else(crate::turn_context::utc_now_unix_ms, |c| c.now_unix_ms())
+        if let Some(clock) = self.replay.clock.as_ref() {
+            return clock.now_unix_ms();
+        }
+        crate::turn_context::utc_now_unix_ms()
+    }
+
+    #[cfg(not(any(test, feature = "replay-harness")))]
+    #[expect(
+        clippy::unused_self,
+        reason = "Matches the replay-harness method signature for callers."
+    )]
+    pub(super) fn engine_now_unix_ms(&self) -> i64 {
+        crate::turn_context::utc_now_unix_ms()
     }
 
     pub(super) async fn notify_power_event_inner(

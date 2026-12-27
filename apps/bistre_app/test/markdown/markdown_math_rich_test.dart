@@ -9,10 +9,12 @@ import 'package:bistre_app/design/theme/lazy_font_gate.dart';
 import 'package:bistre_app/features/chat/feed/content_direction.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/feed/plain_preview.dart';
+import 'package:bistre_app/features/chat/markdown/code_block_surface.dart';
 import 'package:bistre_app/features/chat/markdown/code_wrap_scope.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/math_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/mermaid_canvas_view.dart';
+import 'package:bistre_app/features/chat/markdown/render_code_block_surface.dart';
 import 'package:bistre_app/features/chat/markdown/svg_preview_painter.dart';
 import 'package:bistre_app/features/shell/screen/boot_failed_page.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
@@ -289,11 +291,6 @@ flowchart LR
         addTearDown(overrides.dispose);
         const md =
             '```kotlin\nfun exportName(title: String, id: String): String = title.take(48) + "-" + id\n```';
-        final horizontalScroll = find.byWidgetPredicate(
-          (w) =>
-              w is SingleChildScrollView &&
-              w.scrollDirection == Axis.horizontal,
-        );
 
         final l10n = await pumpThemed(
           tester,
@@ -307,13 +304,18 @@ flowchart LR
           withOverlay: false,
         );
         expect(tester.takeException(), isNull);
-        expect(horizontalScroll, findsNothing);
+        final codeRo = tester.renderObject<RenderCodeBlockSurface>(
+          find.byType(CodeBlockRenderSurface),
+        );
+        expect(codeRo.debugWrapped(), isTrue);
+        expect(codeRo.debugMaxScrollExtentX(), 0.0);
 
         await tester.tap(
           find.bySemanticsLabel(l10n.t(L10nKey.chatCodeNoWrap)).first,
         );
         await tester.pump();
-        expect(horizontalScroll, findsOneWidget);
+        expect(codeRo.debugWrapped(), isFalse);
+        expect(codeRo.debugMaxScrollExtentX(), greaterThan(0.0));
         expect(tester.takeException(), isNull);
       },
     );

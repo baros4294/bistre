@@ -26,14 +26,82 @@ struct AnthropicMessageStart<'a> {
     usage: Option<WireUsage<'a>>,
 }
 
-#[derive(Deserialize)]
-#[serde(untagged)]
 enum AnthropicBlockContent<'a> {
-    #[serde(borrow)]
     Text(Cow<'a, str>),
-    #[serde(borrow)]
     Items(Vec<WireAnnotation<'a>>),
     Other(IgnoredAny),
+}
+
+impl<'de: 'a, 'a> Deserialize<'de> for AnthropicBlockContent<'a> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct BlockContentVisitor;
+        impl<'de> serde::de::Visitor<'de> for BlockContentVisitor {
+            type Value = AnthropicBlockContent<'de>;
+
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a string, annotation array, or ignored JSON value")
+            }
+
+            fn visit_borrowed_str<E: serde::de::Error>(
+                self,
+                v: &'de str,
+            ) -> Result<Self::Value, E> {
+                Ok(AnthropicBlockContent::Text(Cow::Borrowed(v)))
+            }
+
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(AnthropicBlockContent::Text(Cow::Owned(v.to_owned())))
+            }
+
+            fn visit_string<E: serde::de::Error>(self, v: String) -> Result<Self::Value, E> {
+                Ok(AnthropicBlockContent::Text(Cow::Owned(v)))
+            }
+
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut items = Vec::new();
+                while let Some(item) = seq.next_element::<WireAnnotation<'de>>()? {
+                    items.push(item);
+                }
+                Ok(AnthropicBlockContent::Items(items))
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                Ok(AnthropicBlockContent::Other(IgnoredAny))
+            }
+
+            fn visit_bool<E: serde::de::Error>(self, _v: bool) -> Result<Self::Value, E> {
+                Ok(AnthropicBlockContent::Other(IgnoredAny))
+            }
+
+            fn visit_i64<E: serde::de::Error>(self, _v: i64) -> Result<Self::Value, E> {
+                Ok(AnthropicBlockContent::Other(IgnoredAny))
+            }
+
+            fn visit_u64<E: serde::de::Error>(self, _v: u64) -> Result<Self::Value, E> {
+                Ok(AnthropicBlockContent::Other(IgnoredAny))
+            }
+
+            fn visit_f64<E: serde::de::Error>(self, _v: f64) -> Result<Self::Value, E> {
+                Ok(AnthropicBlockContent::Other(IgnoredAny))
+            }
+
+            fn visit_none<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+                Ok(AnthropicBlockContent::Other(IgnoredAny))
+            }
+
+            fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+                Ok(AnthropicBlockContent::Other(IgnoredAny))
+            }
+        }
+        deserializer.deserialize_any(BlockContentVisitor)
+    }
 }
 
 #[derive(Default, Deserialize)]
@@ -87,14 +155,81 @@ struct AnthropicFrame<'a> {
     error: Option<WireError<'a>>,
 }
 
-#[derive(Deserialize)]
-#[serde(untagged)]
 enum AnthropicMessageField<'a> {
-    #[serde(borrow)]
     Start(Box<AnthropicMessageStart<'a>>),
-    #[serde(borrow)]
     Text(Cow<'a, str>),
     Other(IgnoredAny),
+}
+
+impl<'de: 'a, 'a> Deserialize<'de> for AnthropicMessageField<'a> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct MessageFieldVisitor;
+        impl<'de> serde::de::Visitor<'de> for MessageFieldVisitor {
+            type Value = AnthropicMessageField<'de>;
+
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a message_start object, string, or ignored JSON value")
+            }
+
+            fn visit_borrowed_str<E: serde::de::Error>(
+                self,
+                v: &'de str,
+            ) -> Result<Self::Value, E> {
+                Ok(AnthropicMessageField::Text(Cow::Borrowed(v)))
+            }
+
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(AnthropicMessageField::Text(Cow::Owned(v.to_owned())))
+            }
+
+            fn visit_string<E: serde::de::Error>(self, v: String) -> Result<Self::Value, E> {
+                Ok(AnthropicMessageField::Text(Cow::Owned(v)))
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                map: A,
+            ) -> Result<Self::Value, A::Error> {
+                AnthropicMessageStart::deserialize(serde::de::value::MapAccessDeserializer::new(
+                    map,
+                ))
+                .map(|m| AnthropicMessageField::Start(Box::new(m)))
+            }
+
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Self::Value, A::Error> {
+                while seq.next_element::<IgnoredAny>()?.is_some() {}
+                Ok(AnthropicMessageField::Other(IgnoredAny))
+            }
+
+            fn visit_bool<E: serde::de::Error>(self, _v: bool) -> Result<Self::Value, E> {
+                Ok(AnthropicMessageField::Other(IgnoredAny))
+            }
+
+            fn visit_i64<E: serde::de::Error>(self, _v: i64) -> Result<Self::Value, E> {
+                Ok(AnthropicMessageField::Other(IgnoredAny))
+            }
+
+            fn visit_u64<E: serde::de::Error>(self, _v: u64) -> Result<Self::Value, E> {
+                Ok(AnthropicMessageField::Other(IgnoredAny))
+            }
+
+            fn visit_f64<E: serde::de::Error>(self, _v: f64) -> Result<Self::Value, E> {
+                Ok(AnthropicMessageField::Other(IgnoredAny))
+            }
+
+            fn visit_none<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+                Ok(AnthropicMessageField::Other(IgnoredAny))
+            }
+
+            fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+                Ok(AnthropicMessageField::Other(IgnoredAny))
+            }
+        }
+        deserializer.deserialize_any(MessageFieldVisitor)
+    }
 }
 
 fn anthropic_server_tool_key(id: Option<&str>, idx: usize) -> String {

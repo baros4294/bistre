@@ -5,39 +5,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/layout/label_control_layout.dart'
     show BistreMultiChildRenderBox, MultiChildBoxParentData;
-import '../../../design/theme/bistre_theme.dart';
-import '../feed/streaming_frame_scheduler.dart' show LiveTextRope;
-
-/// Cached highlighted line bands accumulated by `RenderStreamingCodeBlock` for
-/// zero-re-tokenization handoff when promoting to `FencedCodeCard`.
-final class StreamingCodeSpanCache {
-  LiveTextRope? rope;
-  int codeStart = 0, completeLineOffset = 0;
-  BistreThemeData? theme;
-  String language = '';
-  final List<({TextSpan span, int lineCount})> bands = [];
-
-  void reset() {
-    rope = null;
-    codeStart = completeLineOffset = 0;
-    theme = null;
-    language = '';
-    bands.clear();
-  }
-
-  bool matchesRope(
-    LiveTextRope otherRope,
-    int start,
-    BistreThemeData otherTheme,
-    String otherLanguage,
-  ) =>
-      bands.isNotEmpty &&
-      rope != null &&
-      otherRope.sameSource(rope) &&
-      codeStart == start &&
-      theme == otherTheme &&
-      language == otherLanguage;
-}
 
 /// Vertical block stack caching committed prefix geometry in O(1).
 class StreamingBlockStack extends MultiChildRenderObjectWidget {

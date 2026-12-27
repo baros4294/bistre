@@ -14,7 +14,7 @@ import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/feed/streaming_frame_scheduler.dart';
-import 'package:bistre_app/features/chat/markdown/code_chunk_controller.dart';
+import 'package:bistre_app/features/chat/markdown/code_block_controller.dart';
 import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
 import 'package:bistre_app/features/chat/timeline/tool_args_cache.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
@@ -208,35 +208,29 @@ void main() {
     },
   );
 
-  test('CodeChunkController validates rope identity and bounds on sync', () {
+  test('CodeBlockController validates rope identity and resolves full code on update', () {
     final longBlockA = List.generate(40, (i) => 'a_line_$i').join('\n') + '\n';
     final longBlockB = List.generate(40, (i) => 'b_line_$i').join('\n') + '\n';
     final ropeA = (ChunkedTextAccumulator()..append(longBlockA)).snapshot();
     final ropeB = (ChunkedTextAccumulator()..append(longBlockB)).snapshot();
-    final chunkCtrl = CodeChunkController();
-
-    chunkCtrl.syncFromRope(
-      ropeA,
-      0,
-      ropeA.length,
-      BistreThemeData.warmSepia,
-      false,
+    final ctrl = CodeBlockController(
       language: 'dart',
+      sourceRope: ropeA,
+      codeEnd: ropeA.length,
+    );
+    var notifications = 0;
+    ctrl.addListener(() => notifications++);
+    expect(ctrl.resolveFullCode(), longBlockA);
+
+    ctrl.update(
+      language: 'dart',
+      sourceRope: ropeB,
+      codeEnd: ropeB.length,
       isOpen: false,
     );
-    final ver1 = chunkCtrl.completedVersion;
-    expect(chunkCtrl.completedChunks, isNotEmpty);
-
-    chunkCtrl.syncFromRope(
-      ropeB,
-      0,
-      ropeB.length,
-      BistreThemeData.warmSepia,
-      false,
-      language: 'dart',
-      isOpen: false,
-    );
-    expect(chunkCtrl.completedVersion, greaterThan(ver1));
+    expect(notifications, 1);
+    expect(ctrl.resolveFullCode(), longBlockB);
+    ctrl.dispose();
   });
 
   test('CrashRecorder skips disk I/O for memory dataDir and tool args decode memoizes', () async {

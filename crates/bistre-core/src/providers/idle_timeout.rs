@@ -35,6 +35,7 @@ pub(crate) enum IdlePhase {
     InServerTool,
 }
 
+#[cfg(any(test, feature = "replay-harness"))]
 impl IdlePhase {
     /// Canonical lowercase label for diagnostics and wire-replay introspection.
     #[must_use]
@@ -145,6 +146,7 @@ impl StreamIdleTracker {
         }
     }
 
+    #[cfg(any(test, feature = "replay-harness"))]
     #[must_use]
     pub(crate) const fn phase(&self) -> IdlePhase {
         self.phase

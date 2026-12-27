@@ -106,12 +106,15 @@ class _AssistantDirectoryPaneState extends State<AssistantDirectoryPane> {
         width: double.infinity,
         child: bistreWrap(
           [
-            InkText.caption(
-              countText,
-              key: const Key('sidebar_assistant_count'),
-              color: theme.inkMuted,
-              tabularFigures: true,
-              singleLine: true,
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: InkText.caption(
+                countText,
+                key: const Key('sidebar_assistant_count'),
+                color: theme.inkMuted,
+                tabularFigures: true,
+                singleLine: true,
+              ),
             ),
             _QuietAddAssistantAction(
               label: l10n.t(L10nKey.settingsAssistantsCreateAction),
@@ -136,18 +139,14 @@ class _AssistantDirectoryPaneState extends State<AssistantDirectoryPane> {
         : theme.recessedSurfaceOn(theme.bgSurface, lightDepth: 0.05);
     final border = _searchFocused
         ? theme.accentBrass
-        : (theme.reducedEffects
-              ? theme.borderControl
-              : theme.borderHairline.withValues(
-                  alpha: theme.borderHairline.a * 0.7,
-                ));
+        : (theme.reducedEffects ? theme.borderControl : theme.borderHairline);
     return BistreSpacing.steb(12, 0, 12, 8).pad(
       EaseDecoration(
         decoration: bistreBox(
           color: fill,
           radius: BistreRadius.control,
           borderColor: border,
-          borderWidth: _searchFocused ? 1.5 : 1,
+          borderWidth: 1,
         ),
         child: BistreSpacing.xy(10, 6).pad(
           bistreRow([
@@ -275,29 +274,31 @@ class _QuietAddAssistantAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return BistreInteractive(
-      key: const Key('sidebar_add_assistant_btn'),
-      semanticsLabel: label,
-      onTap: onPressed,
-      builder: (_, hovered, focused) => EaseDecoration(
-        decoration: bistreBox(
-          color: hovered ? theme.hoverTint : null,
-          radius: BistreRadius.chip,
-          borderColor: focused
-              ? theme.accentBrass
-              : (theme.reducedEffects ? theme.borderControl : null),
-          borderWidth: focused ? 1.5 : 1,
-        ),
-        child: BistreSpacing.xy(8, 5).pad(
-          bistreRow([
-            BistreUiIcon.plus.glyph(12, theme.accentBrass),
-            InkText.caption(
-              label,
-              color: theme.inkPrimary,
-              fontWeight: FontWeight.w500,
-              singleLine: true,
-            ),
-          ], spacing: 5),
+    return AdaptiveTapTarget(
+      child: BistreInteractive(
+        key: const Key('sidebar_add_assistant_btn'),
+        semanticsLabel: label,
+        onTap: onPressed,
+        builder: (_, hovered, focused) => EaseDecoration(
+          decoration: bistreBox(
+            color: hovered ? theme.hoverTint : null,
+            radius: BistreRadius.chip,
+            borderColor: focused
+                ? theme.accentBrass
+                : (theme.reducedEffects ? theme.borderControl : null),
+            borderWidth: 1,
+          ),
+          child: BistreSpacing.xy(8, 5).pad(
+            bistreRow([
+              BistreUiIcon.plus.glyph(12, theme.accentBrass),
+              InkText.caption(
+                label,
+                color: theme.inkPrimary,
+                fontWeight: FontWeight.w500,
+                singleLine: true,
+              ),
+            ], spacing: 5),
+          ),
         ),
       ),
     );

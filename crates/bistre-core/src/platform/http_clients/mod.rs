@@ -24,6 +24,8 @@ mod curl_ffi;
 #[cfg(target_os = "linux")]
 mod curl_tls;
 mod dns;
+#[cfg(any(target_os = "android", test))]
+pub(crate) mod jni_raw;
 mod ota;
 mod pool;
 mod response;
@@ -65,7 +67,7 @@ pub(crate) use pool::http_pool_generation;
 pub(crate) use pool::{SwappableHttpPool, evict_idle_http_pools, shared_provider_client};
 pub(crate) use response::{HttpResponse, read_body_capped};
 #[cfg(target_os = "android")]
-pub use transport_android::register_android_jvm;
+pub use transport_android::{android_jstring_to_string, register_android_jvm};
 #[cfg(windows)]
 pub(crate) use winhttp_ws::connect_winhttp_ws;
 

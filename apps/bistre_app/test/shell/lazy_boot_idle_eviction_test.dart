@@ -7,7 +7,7 @@ import 'package:bistre_app/design/primitives/engraved_icon.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/design/theme/lazy_font_gate.dart';
-import 'package:bistre_app/features/chat/markdown/markdown_code_card.dart';
+import 'package:bistre_app/features/chat/markdown/code_block_surface.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_frame_cache.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -412,7 +412,7 @@ void main() {
   );
 
   testWidgets(
-    'FencedCodeCard defers LazyFontGate.mono and syntax highlighting until CodeHighlightGate releases',
+    'CodeBlockSurface defers LazyFontGate.mono and syntax highlighting until CodeHighlightGate releases',
     (tester) async {
       LazyFontGate.mono.resetForTest();
       CodeHighlightGate.deferForBoot();
@@ -428,7 +428,7 @@ void main() {
             controller: l10n,
             child: BistreTheme(
               data: BistreThemeData.warmSepia,
-              child: FencedCodeCard(
+              child: CodeBlockSurface(
                 language: 'dart',
                 code: 'final answer = 42;\n',
                 onCopy: () {},

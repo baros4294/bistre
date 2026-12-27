@@ -12,6 +12,7 @@ workspace = true
 [features]
 failpoints = []
 markdown = ["dep:pulldown-cmark"]
+replay-harness = []
 
 [dependencies]
 bistre-protocol-macros.workspace = true
