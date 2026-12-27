@@ -198,10 +198,11 @@ flutter {
 }
 
 // Strip unused Material fragment shaders and unreferenced NOTICES.Z (repo retains THIRD_PARTY_NOTICES.md).
-tasks.matching { it.name == "mergeReleaseAssets" }.configureEach {
+// Flutter's copyFlutterAssetsRelease runs after mergeReleaseAssets and writes into its own intermediates dir.
+tasks.matching { it.name == "copyFlutterAssetsRelease" }.configureEach {
     doLast {
         val flutterAssetsDir = layout.buildDirectory.dir(
-            "intermediates/assets/release/mergeReleaseAssets/flutter_assets",
+            "intermediates/assets/release/copyFlutterAssetsRelease/flutter_assets",
         ).get().asFile
         flutterAssetsDir.resolve("NOTICES.Z").delete()
         val shaderDir = flutterAssetsDir.resolve("shaders")
