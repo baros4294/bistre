@@ -132,18 +132,14 @@ abstract final class BistrePowerGuardHost {
     bool needsMic = false,
     bool needsMediaPlayback = false,
     @visibleForTesting bool? isAndroidOverride,
-  }) => _invokePowerState(
-    'startAgentService',
-    <String, Object?>{
-      'activeCount': activeCount,
-      'summary': summary,
-      'holdLocks': holdLocks,
-      'keepReady': keepReady,
-      'needsMic': needsMic,
-      'needsMediaPlayback': needsMediaPlayback,
-    },
-    isAndroidOverride,
-  );
+  }) => _invokePowerState('startAgentService', <String, Object?>{
+    'activeCount': activeCount,
+    'summary': summary,
+    'holdLocks': holdLocks,
+    'keepReady': keepReady,
+    'needsMic': needsMic,
+    'needsMediaPlayback': needsMediaPlayback,
+  }, isAndroidOverride);
 
   static Future<AndroidPowerState> stopAndroidAgentService() =>
       _invokePowerState('stopAgentService');

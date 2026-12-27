@@ -21,7 +21,8 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../../shell/controller/mcp_permission_helpers.dart'
     show cachedMcpToolsFor;
-import '../../shell/controller/mcp_permission_helpers.dart' show updateMcpServerConfig;
+import '../../shell/controller/mcp_permission_helpers.dart'
+    show updateMcpServerConfig;
 import '../feed/content_direction.dart';
 import '../model_picker/model_picker_metadata.dart'
     show editorialActiveRailDecoration;

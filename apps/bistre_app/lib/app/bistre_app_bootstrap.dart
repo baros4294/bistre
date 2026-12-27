@@ -72,9 +72,8 @@ Future<(Directory, bool)> resolveBistreDataDir({
   }
   if (kTargetIsAndroid) {
     try {
-      final androidDir = await const MethodChannel(
-        kBistreHostChannelName,
-      ).invokeMethod<String>('getAppDataDir');
+      final androidDir = await const MethodChannel(kBistreHostChannelName)
+          .invokeMethod<String>('getAppDataDir');
       if (androidDir != null && androidDir.trim().isNotEmpty) {
         return ensure(
           Directory('${androidDir.trim()}/bistre_data'),

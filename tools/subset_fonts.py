@@ -32,6 +32,7 @@ COMMON_UNICODES = ",".join(
         "U+0168-0169",  # Vietnamese Ũ/ũ
         "U+01A0-01A1",  # Vietnamese Ơ/ơ
         "U+01AF-01B0",  # Vietnamese Ư/ư
+        "U+0370-03FF",  # Greek and Coptic (math symbols: τ, Δ, π, Σ, etc.)
         "U+1EA0-1EF9",  # Vietnamese precomposed diacritics
         "U+2010-2026",  # Hyphens, dashes, quotes, bullet, ellipsis
         "U+2030-203A",  # Per mille, primes, guillemets
@@ -48,8 +49,8 @@ COMMON_UNICODES = ",".join(
 
 FONT_SPECS: tuple[tuple[str, str], ...] = (
     ("inter-variable.ttf", "kern,ccmp,mark,mkmk,locl,calt,tnum"),
-    ("jetbrains-mono-regular.ttf", "kern,ccmp,mark,mkmk"),
-    ("jetbrains-mono-medium.ttf", "kern,ccmp,mark,mkmk"),
+    ("jetbrains-mono-regular.ttf", "kern,ccmp,mark,mkmk,calt"),
+    ("jetbrains-mono-medium.ttf", "kern,ccmp,mark,mkmk,calt"),
 )
 
 

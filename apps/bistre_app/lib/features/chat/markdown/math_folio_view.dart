@@ -441,12 +441,17 @@ String _renderInlineMath(String tex) {
   });
   out = substituteMathSymbols(out);
   // Convert `^{...}` / `^x` and `_{...}` / `_x` to Unicode scripts when supported.
-  String applyScript(String s, RegExp pat, String prefix, String from, String to) =>
-      s.replaceAllMapped(pat, (m) {
-        final body = m.group(1) ?? m.group(2) ?? '';
-        final mapped = _toUnicodeScript(body, from, to);
-        return mapped ?? '$prefix${m.group(1) != null ? '{$body}' : body}';
-      });
+  String applyScript(
+    String s,
+    RegExp pat,
+    String prefix,
+    String from,
+    String to,
+  ) => s.replaceAllMapped(pat, (m) {
+    final body = m.group(1) ?? m.group(2) ?? '';
+    final mapped = _toUnicodeScript(body, from, to);
+    return mapped ?? '$prefix${m.group(1) != null ? '{$body}' : body}';
+  });
   out = applyScript(out, _kTexSupPattern, '^', _kSupFrom, _kSupTo);
   out = applyScript(out, _kTexSubPattern, '_', _kSubFrom, _kSubTo);
   return out

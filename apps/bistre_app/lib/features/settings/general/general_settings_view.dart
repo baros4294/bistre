@@ -154,13 +154,13 @@ class _GeneralSettingsViewState extends State<GeneralSettingsView>
                         (BistreHostBridge.desktop?.playNotificationSound() ??
                                 Future<bool>.value(false))
                             .then((ok) {
-                          if (!ok && !ctrl.session.disposed) {
-                            ctrl.showToast(
-                              L10nKey.toastNotificationSoundFailed,
-                              tone: ToastTone.error,
-                            );
-                          }
-                        }),
+                              if (!ok && !ctrl.session.disposed) {
+                                ctrl.showToast(
+                                  L10nKey.toastNotificationSoundFailed,
+                                  tone: ToastTone.error,
+                                );
+                              }
+                            }),
                       ),
                     ).align(AlignmentDirectional.centerStart),
                   },

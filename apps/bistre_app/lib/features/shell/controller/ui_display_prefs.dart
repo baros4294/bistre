@@ -158,12 +158,8 @@ class UiDisplayPrefs {
   };
 
   static UiDisplayPrefs fromWireMap(Map<String, Object?> m) => UiDisplayPrefs(
-    chatDensity:
-        ChatDensity.tryParse(m['chatDensity']) ?? ChatDensity.balanced,
-    messageNavVisibility: wireStr(
-      m['messageNavVisibility'],
-      'while_scrolling',
-    ),
+    chatDensity: ChatDensity.tryParse(m['chatDensity']) ?? ChatDensity.balanced,
+    messageNavVisibility: wireStr(m['messageNavVisibility'], 'while_scrolling'),
     showUserAvatar: wireBool(m['showUserAvatar'], true),
     renderUserMarkdown: wireBool(m['renderUserMarkdown'], true),
     renderMathFormulas: wireBool(m['renderMathFormulas'], true),

@@ -264,10 +264,7 @@ class VoiceController {
         );
         if (_ttsEpoch != epoch || _ses.disposed) return;
         if (wav.isNotEmpty &&
-            await BistreHostBridge.playWavBytes(
-              wav,
-              waitForCompletion: true,
-            )) {
+            await BistreHostBridge.playWavBytes(wav, waitForCompletion: true)) {
           return;
         }
       }

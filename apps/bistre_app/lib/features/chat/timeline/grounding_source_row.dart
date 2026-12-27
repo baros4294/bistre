@@ -9,7 +9,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../feed/content_direction.dart';
 
-const double _kGroundingRubricWidth = 2.0;
+const double _kGroundingRubricWidth = 2.5;
 
 /// Editorial grounding source row: fixed-width `[index]`, title, host, optional `Turn N`,
 /// cited excerpt with hairline quote rule, Open, and Copy link.

@@ -248,7 +248,9 @@ class EngineModelCatalogInfo {
       outputPerMtokMicros: wireOptInt(m['output_per_mtok_micros']),
       cachedInputPerMtokMicros: wireOptInt(m['cached_input_per_mtok_micros']),
       cacheWritePerMtokMicros: wireOptInt(m['cache_write_per_mtok_micros']),
-      cacheWrite1hPerMtokMicros: wireOptInt(m['cache_write_1h_per_mtok_micros']),
+      cacheWrite1hPerMtokMicros: wireOptInt(
+        m['cache_write_1h_per_mtok_micros'],
+      ),
       reasoning: wireOptBool(m['reasoning']),
       effortLevels: wireStrList(m['effort_levels']),
       writesText: wireBool(m['writes_text'], true),

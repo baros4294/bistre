@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'host_bridge.dart';
 import 'host_channel.dart';
 import 'host_handoff_models.dart';
 import 'target_platform.dart';
@@ -200,6 +201,10 @@ class BistreAndroidHostCallbacks {
     return true;
   }
 
+  static Future<void> _dispatchHostCall(MethodCall call) async {
+    handleHostCall(call);
+  }
+
   static VoidCallback attachAll({
     VoidCallback? onFlutterUiDisplayed,
     void Function(String)? onSharedText,
@@ -215,7 +220,8 @@ class BistreAndroidHostCallbacks {
     if (onPendingPicker != null) _pendingPicker.add(onPendingPicker);
     if (onFlutterUiDisplayed != null ||
         (onSharedText ?? onWorkspaceSync ?? onPendingPicker) != null) {
-      ensureHandler?.call();
+      BistreHostBridge.registerExtraHostCallHandler(_dispatchHostCall);
+      (ensureHandler ?? BistreHostBridge.ensureChannelHandler)();
     }
     return () {
       _flutterUiDisplayed.remove(onFlutterUiDisplayed);

@@ -33,8 +33,8 @@ class SubsetFontsTest(unittest.TestCase):
         for name in ("jetbrains-mono-regular.ttf", "jetbrains-mono-medium.ttf"):
             self.assertLessEqual(
                 (FONTS_DIR / name).stat().st_size,
-                50 * 1024,
-                f"{name} should stay subsetted below 50 KiB",
+                80 * 1024,
+                f"{name} should stay subsetted below 80 KiB",
             )
 
 

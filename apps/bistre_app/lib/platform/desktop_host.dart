@@ -694,7 +694,12 @@ class BistreDesktopHost {
 
   @visibleForTesting
   static Future<bool> Function(String action, Map<String, Object?> args)?
-  debugLinuxHostCallOverride;
+  get debugLinuxHostCallOverride => BistreHostBridge.debugLinuxHostCallOverride;
+
+  @visibleForTesting
+  static set debugLinuxHostCallOverride(
+    Future<bool> Function(String action, Map<String, Object?> args)? value,
+  ) => BistreHostBridge.debugLinuxHostCallOverride = value;
 
   static Future<bool> _invokeHostOrLinux(
     String method,
@@ -717,7 +722,13 @@ class BistreDesktopHost {
   static bool get canCopyPictures => _isSupportedHost;
 
   @visibleForTesting
-  static void Function(ui.ImmutableBuffer buffer)? debugOnCopyPictureBuffer;
+  static void Function(ui.ImmutableBuffer buffer)?
+  get debugOnCopyPictureBuffer => BistreHostBridge.debugOnCopyPictureBuffer;
+
+  @visibleForTesting
+  static set debugOnCopyPictureBuffer(
+    void Function(ui.ImmutableBuffer buffer)? value,
+  ) => BistreHostBridge.debugOnCopyPictureBuffer = value;
 
   /// Puts the picture at [filePath] on the clipboard; `false` when it was not copied. Android
   /// shares the file itself; a desktop gets its pixels (and on Windows a PNG as well), decoded

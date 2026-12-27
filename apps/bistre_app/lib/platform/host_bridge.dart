@@ -85,11 +85,9 @@ class BistreHostBridge {
   static final _mediaPlaybackFailedListeners = <VoidCallback>{};
   static bool _channelHandlerAttached = false;
 
-  @visibleForTesting
   static Future<bool> Function(String action, Map<String, Object?> args)?
   debugLinuxHostCallOverride;
 
-  @visibleForTesting
   static void Function(ui.ImmutableBuffer buffer)? debugOnCopyPictureBuffer;
 
   static bool get _isDesktop => kTargetIsDesktop;
@@ -173,9 +171,7 @@ class BistreHostBridge {
     }
   }
 
-  static VoidCallback attachMediaPlaybackFailedListener(
-    VoidCallback callback,
-  ) {
+  static VoidCallback attachMediaPlaybackFailedListener(VoidCallback callback) {
     _mediaPlaybackFailedListeners.add(callback);
     ensureChannelHandler();
     return () => _mediaPlaybackFailedListeners.remove(callback);
@@ -424,11 +420,8 @@ class BistreHostBridge {
   static Future<bool> playWavBytes(
     List<int> wavBytes, {
     bool waitForCompletion = false,
-  }) => playWavBytesImpl(
-    channel,
-    wavBytes,
-    waitForCompletion: waitForCompletion,
-  );
+  }) =>
+      playWavBytesImpl(channel, wavBytes, waitForCompletion: waitForCompletion);
 
   static Future<void> stopAudioPlayback() => stopAudioPlaybackImpl(channel);
 
