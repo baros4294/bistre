@@ -284,7 +284,7 @@ class _AssistantCapabilityPickerState extends State<AssistantCapabilityPicker> {
           color: fill,
           radius: BistreRadius.control,
           borderColor: border,
-          borderWidth: _searchFocused ? 1.5 : 1,
+          borderWidth: 1,
         ),
         child: BistreSpacing.xy(10, 6).pad(
           bistreRow([
@@ -357,6 +357,13 @@ class _AssistantCapabilityPickerState extends State<AssistantCapabilityPicker> {
       semanticsLabel: '${item.label}, $permLabel',
       builder: (_, hovered, focused) {
         final showWash = hovered || focused || highlighted;
+        final activeRail =
+            railColor ??
+            (showWash
+                ? (theme.reducedEffects
+                      ? theme.borderControl
+                      : theme.accentBrass)
+                : null);
         return Stack(
           children: [
             EaseDecoration(
@@ -399,18 +406,13 @@ class _AssistantCapabilityPickerState extends State<AssistantCapabilityPicker> {
                 ),
               ),
             ),
-            if (railColor != null)
+            if (activeRail != null)
               PositionedDirectional(
                 start: 0,
                 top: 4,
                 bottom: 4,
-                width: 2.5,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: railColor,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
+                width: 2.0,
+                child: ColoredBox(color: activeRail),
               ),
           ],
         );
@@ -482,7 +484,7 @@ class _AssistantCapabilityPickerState extends State<AssistantCapabilityPicker> {
                             : (theme.reducedEffects
                                   ? theme.borderControl
                                   : null),
-                        borderWidth: focused ? 1.5 : 1,
+                        borderWidth: 1,
                       ),
                       child: BistreSpacing.xy(6, 3).pad(
                         InkText.caption(

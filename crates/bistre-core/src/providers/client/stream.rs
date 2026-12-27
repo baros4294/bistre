@@ -20,6 +20,7 @@ use crate::credentials::KeyRing;
 use crate::http_clients::{HttpClient, HttpResponse};
 use crate::privacy_policy::{StreamRequestOptions, WireRequest};
 use crate::providers::idle_timeout::StreamIdleTracker;
+#[cfg(any(test, feature = "replay-harness"))]
 use crate::run_machine::wire_tap::{WireExchangeTap, WireTapInit};
 use crate::tool_spill::err_stream;
 use crate::wire_stream::{StreamOutcome, StreamState};
@@ -222,6 +223,7 @@ async fn execute_stream_session(
     let mut state = StreamState::default();
     state.allowed_tool_names =
         crate::long_decode::extract_allowed_tool_names(req.options.tools_wire);
+    #[cfg(any(test, feature = "replay-harness"))]
     let mut wire_tap = WireExchangeTap::new(WireTapInit {
         recorder: req.options.replay_recorder.clone(),
         private_requests: req.options.private_requests,
@@ -243,6 +245,7 @@ async fn execute_stream_session(
         request_keys,
         &mut effective_opts,
         &mut state,
+        #[cfg(any(test, feature = "replay-harness"))]
         &mut wire_tap,
         &mut idle_tracker,
     )
@@ -253,12 +256,14 @@ async fn execute_stream_session(
 
     state.out.dispatched = true;
     let wire_dialect = baseline_wire.dialect;
+    #[cfg(any(test, feature = "replay-harness"))]
     wire_tap.set_response(wire_dialect, resp.status().as_u16(), resp.headers());
     read_sse_stream(
         req,
         resp,
         wire_dialect,
         &mut state,
+        #[cfg(any(test, feature = "replay-harness"))]
         &mut wire_tap,
         &mut idle_tracker,
         callbacks,
@@ -272,7 +277,7 @@ async fn dispatch_stream_with_chain_fallback(
     request_keys: &KeyRing,
     effective_opts: &mut StreamRequestOptions<'_>,
     state: &mut StreamState,
-    wire_tap: &mut WireExchangeTap<'_>,
+    #[cfg(any(test, feature = "replay-harness"))] wire_tap: &mut WireExchangeTap<'_>,
     idle_tracker: &mut StreamIdleTracker,
 ) -> BistreResult<Option<(HttpResponse, WireRequest)>> {
     let is_chained = prepared.store_server_state && effective_opts.previous_server_id.is_some();
@@ -311,6 +316,7 @@ async fn dispatch_stream_with_chain_fallback(
         {
             effective_opts.previous_server_id = None;
             effective_opts.chain_first_new_index = 0;
+            #[cfg(any(test, feature = "replay-harness"))]
             wire_tap.set_previous_server_id(None);
             state.out.notices.push((
                 DiagnosticKey::ProviderRequestHealed,
@@ -323,6 +329,7 @@ async fn dispatch_stream_with_chain_fallback(
         }
     };
     let Some(dispatched) = dispatched else {
+        #[cfg(any(test, feature = "replay-harness"))]
         wire_tap.finish_cancelled();
         state.finalize_timing_at(Instant::now());
         state.out.cancelled = true;
@@ -330,7 +337,14 @@ async fn dispatch_stream_with_chain_fallback(
     };
     match dispatched {
         Ok(pair) => Ok(Some(pair)),
-        Err(failure) => Err(finalize_dispatch_failure(req, prepared, wire_tap, failure).await),
+        Err(failure) => Err(finalize_dispatch_failure(
+            req,
+            prepared,
+            #[cfg(any(test, feature = "replay-harness"))]
+            wire_tap,
+            failure,
+        )
+        .await),
     }
 }
 
@@ -345,17 +359,21 @@ fn is_chain_rejection(err: &BistreError) -> bool {
 async fn finalize_dispatch_failure(
     req: &StreamCompletionRequest<'_, '_>,
     prepared: &PreparedStream<'_>,
-    wire_tap: &mut WireExchangeTap<'_>,
+    #[cfg(any(test, feature = "replay-harness"))] wire_tap: &mut WireExchangeTap<'_>,
     failure: DispatchFailure,
 ) -> BistreError {
     let err = match failure {
         DispatchFailure::Http(cap) => {
+            #[cfg(any(test, feature = "replay-harness"))]
             wire_tap.finish_http_error(cap.dialect, cap.status, &cap.headers, &cap.err, &cap.body);
             cap.err
         }
         DispatchFailure::Other(err) => {
-            let retryable = err.key == DiagnosticKey::ProviderStreamInterrupted;
-            wire_tap.finish_stream_error(&err, retryable);
+            #[cfg(any(test, feature = "replay-harness"))]
+            {
+                let retryable = err.key == DiagnosticKey::ProviderStreamInterrupted;
+                wire_tap.finish_stream_error(&err, retryable);
+            }
             err
         }
     };
