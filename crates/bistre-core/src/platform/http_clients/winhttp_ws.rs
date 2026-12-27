@@ -30,7 +30,7 @@ impl WinHttpWsSession {
     /// Sends a UTF-8 text WebSocket message via `WinHttpWebSocketSend`.
     pub(crate) async fn send_text(&self, text: String) -> BistreResult<()> {
         let ws = Arc::clone(&self.ws);
-        tokio::task::spawn_blocking(move || send_ws_message(&ws, text.as_bytes()))
+        crate::task_spawn::spawn_blocking_erased(move || send_ws_message(&ws, text.as_bytes()))
             .await
             .map_err(|_| crate::tool_spill::err_provider("ws_write_join"))?
     }
@@ -38,7 +38,7 @@ impl WinHttpWsSession {
     /// Sends a WebSocket close frame via `WinHttpWebSocketClose`.
     pub(crate) async fn send_close(&self) -> BistreResult<()> {
         let ws = Arc::clone(&self.ws);
-        tokio::task::spawn_blocking(move || ws_close_normal(&ws))
+        crate::task_spawn::spawn_blocking_erased(move || ws_close_normal(&ws))
             .await
             .map_err(|_| crate::tool_spill::err_provider("ws_close_join"))
     }
@@ -47,9 +47,9 @@ impl WinHttpWsSession {
     pub(crate) fn spawn_reader(
         &self,
         tx: mpsc::Sender<WsReaderMsg>,
-    ) -> tokio::task::JoinHandle<()> {
+    ) -> crate::task_spawn::ErasedJoinHandle<()> {
         let ws = Arc::clone(&self.ws);
-        tokio::task::spawn_blocking(move || run_winhttp_ws_reader(&ws, &tx))
+        crate::task_spawn::spawn_blocking_erased(move || run_winhttp_ws_reader(&ws, &tx))
     }
 }
 
@@ -64,7 +64,7 @@ pub(crate) async fn connect_winhttp_ws(
     let headers = target.headers.clone();
     tokio::time::timeout(
         timeout,
-        tokio::task::spawn_blocking(move || {
+        crate::task_spawn::spawn_blocking_erased(move || {
             connect_winhttp_ws_blocking(&host, port, &path, &headers, timeout)
         }),
     )

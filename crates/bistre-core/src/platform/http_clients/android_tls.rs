@@ -35,7 +35,7 @@ pub(crate) async fn connect_tls_stream(
     let connect_ms = i32::try_from(timeout.as_millis()).unwrap_or(15_000);
     tokio::time::timeout(
         timeout,
-        tokio::task::spawn_blocking(move || {
+        crate::task_spawn::spawn_blocking_erased(move || {
             open_android_tls_stream(bridge, &host_owned, port, connect_ms)
         }),
     )
@@ -54,8 +54,8 @@ fn open_android_tls_stream(
     let (in_tx, in_rx) = mpsc::channel::<io::Result<Bytes>>(32);
     let (out_tx, mut out_rx) = mpsc::channel::<Bytes>(32);
     let sock_read = Arc::clone(&sock_global);
-    tokio::task::spawn_blocking(move || run_tls_reader(bridge, &sock_read, &in_tx));
-    tokio::task::spawn_blocking(move || {
+    crate::task_spawn::spawn_blocking_erased(move || run_tls_reader(bridge, &sock_read, &in_tx));
+    crate::task_spawn::spawn_blocking_erased(move || {
         while let Some(data) = out_rx.blocking_recv() {
             if write_tls_chunk(bridge, &sock_global, &data).is_err() {
                 break;

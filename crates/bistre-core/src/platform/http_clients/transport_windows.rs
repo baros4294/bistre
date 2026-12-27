@@ -34,7 +34,7 @@ impl PlatformTransport {
         let session = Arc::clone(&self.session);
         let cfg = self.cfg.clone();
         let (resp_tx, resp_rx) = oneshot::channel();
-        tokio::task::spawn_blocking(move || {
+        crate::task_spawn::spawn_blocking_erased(move || {
             execute_winhttp_blocking(&session, &cfg, &req, resp_tx);
         });
         resp_rx

@@ -65,7 +65,7 @@ impl PlatformTransport {
         }
         let (cmd_tx, cmd_rx) = mpsc::channel(CMD_CHANNEL_CAP);
         let driver_tx = cmd_tx.downgrade();
-        tokio::spawn(run_multi_driver(
+        crate::task_spawn::spawn_erased(run_multi_driver(
             self.driver.lib,
             self.driver.cfg.clone(),
             cmd_rx,

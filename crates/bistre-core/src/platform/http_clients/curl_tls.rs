@@ -36,7 +36,9 @@ pub(crate) async fn connect_tls_stream(
     let connect_ms = c_long::try_from(timeout.as_millis()).unwrap_or(15_000);
     let easy = tokio::time::timeout(
         timeout,
-        tokio::task::spawn_blocking(move || connect_only_blocking(lib, &url, connect_ms)),
+        crate::task_spawn::spawn_blocking_erased(move || {
+            connect_only_blocking(lib, &url, connect_ms)
+        }),
     )
     .await
     .map_err(|_| crate::tool_spill::err_provider("live_tls_timeout"))?
