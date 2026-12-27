@@ -209,30 +209,18 @@ impl InProcessEngine {
         let prepared =
             crate::off_worker::blocking(move || prepare_auto_resume_blocking(&deps, &rid, &tid))
                 .await;
-        match prepared {
-            Ok((turn, durable_run, parent_node_id, hydration)) => {
-                if let Err(err) =
-                    self.spawn_hydrated_run_worker(turn, durable_run, parent_node_id, hydration)
-                {
-                    fail_auto_resume_async(
-                        Arc::clone(&self.storage),
-                        self.events_tx.clone(),
-                        run_id.to_owned(),
-                        thread_id.to_owned(),
-                        err,
-                    )
-                    .await;
-                }
-            }
-            Err(err) => {
-                self.spawn_tracked_run_task(fail_auto_resume_async(
-                    Arc::clone(&self.storage),
-                    self.events_tx.clone(),
-                    run_id.to_owned(),
-                    thread_id.to_owned(),
-                    err,
-                ));
-            }
+        let result = prepared.and_then(|(turn, durable_run, parent_node_id, hydration)| {
+            self.spawn_hydrated_run_worker(turn, durable_run, parent_node_id, hydration)
+        });
+        if let Err(err) = result {
+            fail_auto_resume_async(
+                Arc::clone(&self.storage),
+                self.events_tx.clone(),
+                run_id.to_owned(),
+                thread_id.to_owned(),
+                err,
+            )
+            .await;
         }
     }
 
@@ -246,23 +234,13 @@ impl InProcessEngine {
             return;
         }
         let deps = self.execution_target_deps();
-        match prepare_auto_resume_blocking(&deps, run_id, thread_id) {
-            Ok((turn, durable_run, parent_node_id, hydration)) => {
-                if let Err(err) =
-                    self.spawn_hydrated_run_worker(turn, durable_run, parent_node_id, hydration)
-                {
-                    fail_auto_resume_with(&self.storage, &self.events_tx, run_id, thread_id, &err);
-                }
-            }
-            Err(err) => {
-                self.spawn_tracked_run_task(fail_auto_resume_async(
-                    Arc::clone(&self.storage),
-                    self.events_tx.clone(),
-                    run_id.to_owned(),
-                    thread_id.to_owned(),
-                    err,
-                ));
-            }
+        let result = prepare_auto_resume_blocking(&deps, run_id, thread_id).and_then(
+            |(turn, durable_run, parent_node_id, hydration)| {
+                self.spawn_hydrated_run_worker(turn, durable_run, parent_node_id, hydration)
+            },
+        );
+        if let Err(err) = result {
+            fail_auto_resume_with(&self.storage, &self.events_tx, run_id, thread_id, &err);
         }
     }
 

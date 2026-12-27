@@ -8,6 +8,7 @@ pub(crate) mod bg_tasks;
 pub mod cron;
 pub mod goal;
 pub mod hooks;
+mod indeterminate;
 pub(crate) mod prefix;
 pub(crate) mod reactive_wakeup;
 mod runner;
@@ -19,6 +20,7 @@ pub(crate) mod spawn_subagent_policy;
 pub(crate) mod tool_batch;
 pub(crate) mod tool_prefetch;
 
+pub(crate) use indeterminate::resolve_indeterminate_run;
 pub(crate) use runner::*;
 
 #[cfg(test)]

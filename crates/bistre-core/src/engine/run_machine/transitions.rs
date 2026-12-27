@@ -7,11 +7,21 @@
 pub use bistre_protocol::run_machine::transitions::{
     RunTransitionError, validate_run_status_transition,
 };
-use bistre_protocol::{AgentRunRecord, BistreError, BistreResult, DiagnosticKey, EngineEvent};
+use bistre_protocol::{
+    AgentRunRecord, BistreError, BistreResult, DiagnosticKey, EngineEvent, RunStatus,
+};
 use bistre_storage::{AgentRunUpdate, StorageHandle};
 use tokio::sync::broadcast;
 
 use crate::events::{emit, emit_logged};
+
+/// Returns `true` when `status` is a terminal `RunStatus` that admits no further transitions.
+pub(crate) const fn is_terminal_run_status(status: RunStatus) -> bool {
+    matches!(
+        status,
+        RunStatus::Completed | RunStatus::Incomplete | RunStatus::Failed | RunStatus::Cancelled
+    )
+}
 
 /// Validates and persists a status transition (or metadata patch) for `run_id`.
 ///
@@ -73,6 +83,48 @@ pub fn transition_agent_run_emitting(
             Ok(updated)
         }
         Err(err) => {
+            crate::events::emit_diag(events_tx, err.key, err.detail_code.clone());
+            Err(err)
+        }
+    }
+}
+
+/// Validates and persists `patch` unless `run_id` was concurrently deleted or already
+/// reached a terminal `RunStatus`, in which case it returns `Ok(None)` without emitting
+/// a stale transition diagnostic.
+pub(crate) fn transition_non_terminal_run_emitting(
+    storage: &StorageHandle,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    thread_id: Option<String>,
+    run_id: &str,
+    patch: AgentRunUpdate,
+    logged: bool,
+) -> BistreResult<Option<AgentRunRecord>> {
+    let Some(current) = storage.get_agent_run(run_id)? else {
+        return Ok(None);
+    };
+    if is_terminal_run_status(current.status) {
+        return Ok(None);
+    }
+    match transition_agent_run(storage, run_id, patch) {
+        Ok(updated) => {
+            let ev = EngineEvent::RunStateChanged {
+                run: updated.clone(),
+            };
+            if logged {
+                emit_logged(storage, events_tx, thread_id, ev);
+            } else {
+                emit(events_tx, ev);
+            }
+            Ok(Some(updated))
+        }
+        Err(err) => {
+            if storage
+                .get_agent_run(run_id)?
+                .is_none_or(|latest| is_terminal_run_status(latest.status))
+            {
+                return Ok(None);
+            }
             crate::events::emit_diag(events_tx, err.key, err.detail_code.clone());
             Err(err)
         }

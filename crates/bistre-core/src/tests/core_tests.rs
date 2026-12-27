@@ -258,11 +258,60 @@ async fn wallet_shield_enforces_daily_cap_and_unlimited_bypasses_and_ota_checks_
     Ok(())
 }
 
+async fn configure_held_sse_provider(
+    engine: &InProcessEngine,
+) -> Result<
+    (
+        tokio::sync::oneshot::Sender<()>,
+        tokio::task::JoinHandle<()>,
+    ),
+    Box<dyn std::error::Error>,
+> {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    let (release_tx, release_rx) = tokio::sync::oneshot::channel::<()>();
+    let server = tokio::spawn(async move {
+        let mut held = Vec::new();
+        tokio::pin!(release_rx);
+        loop {
+            tokio::select! {
+                _ = &mut release_rx => break,
+                accepted = listener.accept() => {
+                    let Ok((mut socket, _)) = accepted else { break; };
+                    let mut req_buf = [0_u8; 4096];
+                    if socket.read(&mut req_buf).await.is_err() {
+                        continue;
+                    }
+                    held.push(socket);
+                }
+            }
+        }
+        drop(held);
+    });
+    let custom = engine
+        .create_provider(
+            "Held Loopback".to_owned(),
+            ProviderDialect::CustomOpenAi,
+            format!("http://{addr}/v1"),
+            test_support::TEST_LOCAL_MODEL.to_owned(),
+            String::new(),
+            String::new(),
+            None,
+        )
+        .await?;
+    let mut settings = engine.load_settings().await?;
+    settings.active_provider_id = custom.id;
+    settings.active_model_id = test_support::TEST_LOCAL_MODEL.to_owned();
+    engine.save_settings(settings).await?;
+    Ok((release_tx, server))
+}
+
 #[tokio::test]
 async fn suspend_resume_reconciles_tier2_indeterminate_halt_and_wallet_shield_precedence()
 -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
+    let (release_tx, server) = configure_held_sse_provider(&engine).await?;
 
     let thread = engine
         .create_thread(
@@ -273,28 +322,34 @@ async fn suspend_resume_reconciles_tier2_indeterminate_halt_and_wallet_shield_pr
             None,
         )
         .await?;
+    let user_node = engine
+        .append_node(
+            thread.id.clone(),
+            None,
+            NodeRole::User,
+            "resume overnight work".to_owned(),
+            None,
+        )
+        .await?;
 
-    let run1 = Some(engine.storage().create_agent_run(CreateAgentRunParams {
+    let run1 = engine.storage().create_agent_run(CreateAgentRunParams {
         thread_id: thread.id.clone(),
         parent_run_id: None,
-        root_node_id: None,
+        root_node_id: Some(user_node.id.clone()),
         mode: ThreadMode::Act,
         max_steps: 20,
         unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
         worktree_path: None,
-    })?);
-    let run2 = Some(engine.storage().create_agent_run(CreateAgentRunParams {
+    })?;
+    let run2 = engine.storage().create_agent_run(CreateAgentRunParams {
         thread_id: thread.id.clone(),
         parent_run_id: None,
-        root_node_id: None,
+        root_node_id: Some(user_node.id),
         mode: ThreadMode::Act,
         max_steps: 20,
         unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
         worktree_path: None,
-    })?);
-    let (Some(run1), Some(run2)) = (run1, run2) else {
-        return Ok(());
-    };
+    })?;
     let status_of = |id: &str| -> BistreResult<Option<RunStatus>> {
         Ok(engine.storage().get_agent_run(id)?.map(|r| r.status))
     };
@@ -336,12 +391,10 @@ async fn suspend_resume_reconciles_tier2_indeterminate_halt_and_wallet_shield_pr
     assert_eq!(status_of(&run1.id)?, Some(RunStatus::Running));
     assert_eq!(status_of(&run2.id)?, Some(RunStatus::IndeterminateHalt));
 
-    let reconciled = Some(
-        engine
-            .resolve_indeterminate_run(run2.id.clone(), true)
-            .await?,
-    );
-    assert_eq!(reconciled.map(|r| r.status), Some(RunStatus::Running));
+    let reconciled = engine
+        .resolve_indeterminate_run(run2.id.clone(), true)
+        .await?;
+    assert_eq!(reconciled.status, RunStatus::Running);
 
     let mut settings = engine.load_settings().await?;
     settings.wallet_daily_ceiling_micros = Some(MoneyMicros::ZERO);
@@ -358,7 +411,15 @@ async fn suspend_resume_reconciles_tier2_indeterminate_halt_and_wallet_shield_pr
             .await
             .is_ok()
     );
-    assert_eq!(status_of(&run1.id)?, Some(RunStatus::Failed));
+    let failed_run1 = engine.storage().get_agent_run(&run1.id)?;
+    assert_eq!(
+        failed_run1.as_ref().map(|r| r.status),
+        Some(RunStatus::Failed)
+    );
+    assert_eq!(
+        failed_run1.and_then(|r| r.error_key).as_deref(),
+        Some(DiagnosticKey::WalletCeilingExceeded.as_key())
+    );
 
     // Verify backoff watchdog respects Retry-After and stops once total budget expires.
     assert!(agent::compute_backoff_wait_ms(0, Some(12), 0, 60, 0).is_some_and(|ms| ms >= 12_000));
@@ -374,6 +435,8 @@ async fn suspend_resume_reconciles_tier2_indeterminate_halt_and_wallet_shield_pr
         .collect();
     assert!(waits.len() > 1, "{waits:?}");
     assert!(engine.shutdown().await.is_ok());
+    drop(release_tx);
+    server.await?;
     Ok(())
 }
 
@@ -692,6 +755,106 @@ async fn provider_key_save_and_default_model_backfill_active_model() -> TestResu
     assert_eq!(s4.active_provider_id, "openai");
     assert_eq!(s4.active_model_id, test_support::TEST_REASONING_MODEL);
 
+    engine.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn did_resume_unspawnable_run_fails_deterministically_before_return() -> TestResult {
+    let dir = tempdir()?;
+    let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
+    let thread = engine
+        .create_thread(
+            None,
+            "Unspawnable resume".to_owned(),
+            ThreadMode::Act,
+            None,
+            None,
+        )
+        .await?;
+    let run = engine.storage().create_agent_run(CreateAgentRunParams {
+        thread_id: thread.id,
+        parent_run_id: None,
+        root_node_id: None,
+        mode: ThreadMode::Act,
+        max_steps: 4,
+        unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
+        worktree_path: None,
+    })?;
+    assert_eq!(
+        engine
+            .notify_power_event(SystemPowerEvent::WillSuspend)
+            .await?,
+        0
+    );
+    assert_eq!(
+        engine
+            .notify_power_event(SystemPowerEvent::DidResume)
+            .await?,
+        1
+    );
+    let stored = engine.storage().get_agent_run(&run.id)?;
+    assert_eq!(stored.map(|r| r.status), Some(RunStatus::Failed));
+    assert_eq!(
+        engine
+            .notify_power_event(SystemPowerEvent::DidResume)
+            .await?,
+        0
+    );
+    engine.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn transition_non_terminal_run_skips_already_terminal_run() -> TestResult {
+    let dir = tempdir()?;
+    let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
+    let mut events_rx = engine.subscribe_events();
+    let thread = engine
+        .create_thread(
+            None,
+            "Terminal skip".to_owned(),
+            ThreadMode::Act,
+            None,
+            None,
+        )
+        .await?;
+    let run = engine.storage().create_agent_run(CreateAgentRunParams {
+        thread_id: thread.id.clone(),
+        parent_run_id: None,
+        root_node_id: None,
+        mode: ThreadMode::Act,
+        max_steps: 4,
+        unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
+        worktree_path: None,
+    })?;
+    engine.storage().update_agent_run(
+        run.id.clone(),
+        AgentRunUpdate {
+            status: Some(RunStatus::Failed),
+            ..AgentRunUpdate::default()
+        },
+    )?;
+
+    let patch = AgentRunUpdate {
+        status: Some(RunStatus::Failed),
+        error_key: Some(Some(
+            DiagnosticKey::WalletCeilingExceeded.as_key().to_owned(),
+        )),
+        ..AgentRunUpdate::default()
+    };
+    let skipped = run_machine::transitions::transition_non_terminal_run_emitting(
+        &engine.storage(),
+        &engine.events_tx,
+        Some(thread.id),
+        &run.id,
+        patch,
+        true,
+    )?;
+    assert!(skipped.is_none());
+    while let Ok(ev) = events_rx.try_recv() {
+        assert!(!matches!(ev, EngineEvent::DiagnosticRaised { .. }));
+    }
     engine.shutdown().await?;
     Ok(())
 }
