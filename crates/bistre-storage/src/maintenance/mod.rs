@@ -113,9 +113,6 @@ impl StorageHandle {
             let swapped = restore::swap_live_database(writer_conn, &db_path, staged)?;
             shared.event_ring.clear();
             shared.fts_stale.store(swapped.fts_stale, Ordering::Release);
-            shared
-                .cjk_index_active
-                .store(!swapped.fts_stale, Ordering::Release);
             let seq = shared.restore_seq.load(Ordering::Relaxed);
             shared
                 .restore_seq

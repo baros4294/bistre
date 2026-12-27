@@ -576,10 +576,8 @@ fn queued_post_restore_writes_preserve_cursor_ring_and_fts_flags()
         )?;
     }
     storage.set_kv_meta("search.fts_stale".to_owned(), "1".to_owned())?;
-    storage
-        .shared
-        .cjk_index_active
-        .store(false, Ordering::Release);
+    assert!(storage.shared.fts_stale.load(Ordering::Acquire));
+    assert!(!storage.shared.fts_active());
 
     let staged = storage.stage_restore_database(&backup_path, &[])?;
 
@@ -649,7 +647,7 @@ fn queued_post_restore_writes_preserve_cursor_ring_and_fts_flags()
     assert_eq!(ring_events.len(), 1);
     assert_eq!(ring_events.first().map(|e| e.cursor), Some(cur.cursor));
     assert!(!storage.shared.fts_stale.load(Ordering::Acquire));
-    assert!(storage.shared.cjk_index_active.load(Ordering::Acquire));
+    assert!(storage.shared.fts_active());
     Ok(())
 }
 
