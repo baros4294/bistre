@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/bistre_modal_dialog.dart';
+import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -95,8 +96,10 @@ Widget _modalBtn(
   L10nKey label,
   Future<void> Function() action, {
   bool primary = false,
+  BistreUiIcon? icon,
 }) => EngravedButton(
   label: l10n.t(label),
+  icon: icon,
   primary: primary,
   compact: true,
   onPressed: () => unawaited(action()),
@@ -228,32 +231,38 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
               ),
             ], spacing: BistreSpacing.s12),
           ],
-          actions: [
-            _modalBtn(
-              l10n,
-              L10nKey.settingsAgentTermuxCopyCmd,
-              () => widget.controller.copyText(st.setupCommand),
-            ),
-            if (st.installed)
+          footer: bistreWrap(
+            [
               _modalBtn(
                 l10n,
-                L10nKey.settingsAgentTermuxOpenApp,
-                BistrePowerGuardHost.openTermuxApp,
+                L10nKey.settingsAgentTermuxCopyCmd,
+                () => widget.controller.copyText(st.setupCommand),
+                primary: !needsGrant,
+                icon: BistreUiIcon.copy,
               ),
-            if (needsGrant) ...[
-              _modalBtn(
-                l10n,
-                L10nKey.settingsSleepAndroidOpenAppInfo,
-                BistrePowerGuardHost.openAndroidAppSettings,
-              ),
-              _modalBtn(
-                l10n,
-                L10nKey.settingsAgentTermuxGrant,
-                _requestPermission,
-                primary: true,
-              ),
+              if (st.installed)
+                _modalBtn(
+                  l10n,
+                  L10nKey.settingsAgentTermuxOpenApp,
+                  BistrePowerGuardHost.openTermuxApp,
+                ),
+              if (needsGrant) ...[
+                _modalBtn(
+                  l10n,
+                  L10nKey.settingsSleepAndroidOpenAppInfo,
+                  BistrePowerGuardHost.openAndroidAppSettings,
+                ),
+                _modalBtn(
+                  l10n,
+                  L10nKey.settingsAgentTermuxGrant,
+                  _requestPermission,
+                  primary: true,
+                ),
+              ],
             ],
-          ],
+            spacing: BistreSpacing.s8,
+            alignment: WrapAlignment.end,
+          ),
         );
       },
     );

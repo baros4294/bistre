@@ -1,7 +1,7 @@
 //! Unit tests and multi-step preparation benchmarks for [`super::engine_runs_step`].
 
 use crate::providers::AtomicStopSignal;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::io::Write;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -34,6 +34,7 @@ struct StepCounters {
 
 thread_local! {
     static COUNTERS: Cell<StepCounters> = Cell::new(StepCounters::default());
+    static ACTIVE_CATALOG_THREAD_ID: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 fn bump(f: impl FnOnce(&mut StepCounters)) {
@@ -46,6 +47,35 @@ fn bump(f: impl FnOnce(&mut StepCounters)) {
 
 static APPEND_AGENT_PROMPT_BY_THREAD: LazyLock<Mutex<HashMap<String, usize>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
+static RESOLVE_CATALOG_BY_THREAD: LazyLock<Mutex<HashMap<String, usize>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+pub(super) fn with_catalog_thread_id<T>(thread_id: &str, f: impl FnOnce() -> T) -> T {
+    struct ResetGuard(Option<String>);
+    impl Drop for ResetGuard {
+        fn drop(&mut self) {
+            ACTIVE_CATALOG_THREAD_ID.with(|cell| {
+                *cell.borrow_mut() = self.0.take();
+            });
+        }
+    }
+    let prev =
+        ACTIVE_CATALOG_THREAD_ID.with(|cell| cell.borrow_mut().replace(thread_id.to_owned()));
+    let _guard = ResetGuard(prev);
+    f()
+}
+
+fn reset_resolve_catalog_for_thread(thread_id: &str) {
+    bistre_protocol::lock_or_recover(&RESOLVE_CATALOG_BY_THREAD, "resolve_catalog_by_thread")
+        .remove(thread_id);
+}
+
+fn read_resolve_catalog_for_thread(thread_id: &str) -> usize {
+    bistre_protocol::lock_or_recover(&RESOLVE_CATALOG_BY_THREAD, "resolve_catalog_by_thread")
+        .get(thread_id)
+        .copied()
+        .unwrap_or(0)
+}
 
 pub(crate) fn note_append_agent_prompt_context() {
     bump(|v| v.append_agent_prompt += 1);
@@ -79,6 +109,15 @@ fn read_append_agent_prompt_for_thread(thread_id: &str) -> usize {
 
 pub(crate) fn note_resolve_turn_tool_catalog_strict() {
     bump(|v| v.resolve_catalog += 1);
+    ACTIVE_CATALOG_THREAD_ID.with(|cell| {
+        if let Some(tid) = cell.borrow().as_deref() {
+            let mut map = bistre_protocol::lock_or_recover(
+                &RESOLVE_CATALOG_BY_THREAD,
+                "resolve_catalog_by_thread",
+            );
+            *map.entry(tid.to_owned()).or_insert(0) += 1;
+        }
+    });
 }
 
 pub(crate) fn note_full_branch_token_estimate() {
@@ -326,6 +365,7 @@ async fn multi_step_prepare_step_benchmark_and_counts() -> Result<(), Box<dyn st
     let _warmup = crate::compaction::estimate_tokens_for_text("warmup");
     reset_counters();
     reset_append_agent_prompt_for_thread(&harness.thread_id);
+    reset_resolve_catalog_for_thread(&harness.thread_id);
     let mut first_prompt = String::new();
     for step_idx in 0..10 {
         let prepared = prepare_ready(&mut run).await?;
@@ -338,7 +378,7 @@ async fn multi_step_prepare_step_benchmark_and_counts() -> Result<(), Box<dyn st
     let counts = read_counters();
     assert_ne!(first_prompt, "");
     assert_eq!(read_append_agent_prompt_for_thread(&harness.thread_id), 1);
-    assert_eq!(counts.resolve_catalog, 1);
+    assert_eq!(read_resolve_catalog_for_thread(&harness.thread_id), 1);
     assert_eq!(counts.full_branch_tokens, 0);
     assert_eq!(counts.schema_tokens, 10);
     Ok(())
@@ -425,8 +465,9 @@ async fn history_open_available_matches_compacted_non_compacted_and_disabled_per
     run.current_parent_id = t1.clone();
 
     reset_counters();
+    reset_resolve_catalog_for_thread(&harness.thread_id);
     let non_compacted = prepare_ready(&mut run).await?;
-    assert_eq!(read_counters().resolve_catalog, 1);
+    assert_eq!(read_resolve_catalog_for_thread(&harness.thread_id), 1);
     assert!(
         non_compacted
             .history

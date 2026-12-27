@@ -24,6 +24,7 @@ use crate::{
     turn_context::utc_now_unix_ms,
 };
 
+#[cfg(test)]
 pub(super) fn persist_and_emit(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<EngineEvent>,
@@ -31,6 +32,20 @@ pub(super) fn persist_and_emit(
     task: BackgroundTaskRecord,
 ) {
     note_write(tag, storage.upsert_background_task(task.clone()));
+    emit(events_tx, EngineEvent::BackgroundTaskUpdated { task });
+}
+
+pub(super) async fn persist_and_emit_async(
+    storage: &Arc<StorageHandle>,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    tag: &'static str,
+    task: BackgroundTaskRecord,
+) {
+    let to_persist = task.clone();
+    note_write(
+        tag,
+        crate::off_worker::off_worker(storage, move |s| s.upsert_background_task(to_persist)).await,
+    );
     emit(events_tx, EngineEvent::BackgroundTaskUpdated { task });
 }
 
@@ -70,7 +85,7 @@ impl DelayedSupervisorHandle {
         exit_code: Option<i32>,
         tail: &str,
     ) {
-        finalize_supervised_task(
+        let finalized = prepare_finalized_task(
             &self.ctx,
             SupervisedResult {
                 status,
@@ -80,6 +95,34 @@ impl DelayedSupervisorHandle {
             },
             None,
         );
+        if finalized.was_promoted {
+            persist_and_emit(
+                &self.ctx.storage,
+                &self.ctx.events_tx,
+                "bg_task_upsert_done",
+                finalized.final_record,
+            );
+        }
+        finish_finalization(&self.ctx, finalized.notify);
+    }
+
+    pub(crate) async fn finalize_with_async(
+        self,
+        status: BackgroundTaskStatus,
+        exit_code: Option<i32>,
+        tail: &str,
+    ) {
+        finalize_supervised_task(
+            &self.ctx,
+            SupervisedResult {
+                status,
+                exit_code,
+                tail: tail.to_owned(),
+                overflow_path: None,
+            },
+            None,
+        )
+        .await;
     }
 }
 
@@ -162,7 +205,7 @@ pub(super) fn spawn_task_supervisor(
             kill_rx,
         )
         .await;
-        finalize_supervised_task(&sup_ctx, result, Some(&mut drop_guard));
+        finalize_supervised_task(&sup_ctx, result, Some(&mut drop_guard)).await;
     });
 }
 
@@ -203,19 +246,38 @@ async fn supervise_child(
             }
             maybe_chunk = chunk_rx.recv(), if !pipes_done => {
                 match maybe_chunk {
-                    Some(bytes) => output.ingest(
-                        &bytes,
-                        &ctx.snapshot,
-                        &ctx.promoted,
-                        &ctx.storage,
-                        &ctx.events_tx,
-                    ),
+                    Some(bytes) => {
+                        if let Some(updated) = output.ingest(&bytes, &ctx.snapshot, &ctx.promoted) {
+                            persist_and_emit_async(
+                                &ctx.storage,
+                                &ctx.events_tx,
+                                "bg_task_progress",
+                                updated,
+                            )
+                            .await;
+                        }
+                    }
                     None => pipes_done = true,
                 }
             }
         }
     }
 
+    finish_pipes_and_build_result(
+        ctx, drop_guard, out_task, err_task, output, killed, exit_code,
+    )
+    .await
+}
+
+async fn finish_pipes_and_build_result(
+    ctx: &SupervisorContext,
+    drop_guard: &mut SupervisorDropGuard,
+    out_task: tokio::task::JoinHandle<()>,
+    err_task: tokio::task::JoinHandle<()>,
+    output: OutputAccumulator,
+    killed: bool,
+    exit_code: Option<i32>,
+) -> SupervisedResult {
     if let Err(err) = out_task.await {
         tracing::debug!(%err, "stdout pump task ended abnormally");
     }
@@ -259,81 +321,101 @@ fn record_child_exit(state: &Arc<Mutex<ManagerState>>, task_id: &str, exit_code:
     }
 }
 
-fn finalize_supervised_task(
+struct FinalizedTaskState {
+    final_record: BackgroundTaskRecord,
+    was_promoted: bool,
+    notify: Option<Arc<tokio::sync::Notify>>,
+}
+
+fn prepare_finalized_task(
     ctx: &SupervisorContext,
     result: SupervisedResult,
     drop_guard: Option<&mut SupervisorDropGuard>,
-) {
+) -> FinalizedTaskState {
     let finished_at_ms = utc_now_unix_ms();
     let duration_ms = i64::try_from(ctx.started.elapsed().as_millis()).unwrap_or(i64::MAX);
 
-    let (final_record, was_promoted, notify) = {
-        let mut guard = lock_or_recover(&ctx.state, "bg_task_remove");
-        let (status, exit_code, was_promoted) = match guard.tasks.remove(&ctx.task_id) {
-            Some(mut entry) => match entry.lifecycle.apply(TaskLifecycleEvent::PipesDrained) {
-                Ok(TransitionEffect::Finalized {
-                    status,
-                    exit_code,
-                    promoted,
-                }) => (status, exit_code, promoted),
-                _ => (
-                    result.status,
-                    result.exit_code,
-                    ctx.promoted.load(Ordering::SeqCst),
-                ),
-            },
-            None => (
+    let mut guard = lock_or_recover(&ctx.state, "bg_task_remove");
+    let (status, exit_code, was_promoted) = match guard.tasks.remove(&ctx.task_id) {
+        Some(mut entry) => match entry.lifecycle.apply(TaskLifecycleEvent::PipesDrained) {
+            Ok(TransitionEffect::Finalized {
+                status,
+                exit_code,
+                promoted,
+            }) => (status, exit_code, promoted),
+            _ => (
                 result.status,
                 result.exit_code,
                 ctx.promoted.load(Ordering::SeqCst),
             ),
-        };
-        if let Some(drop_guard) = drop_guard {
-            drop_guard.disarm();
-        }
-
-        let final_record = {
-            let mut rec = lock_or_recover(&ctx.snapshot, "bg_task_finalize");
-            rec.status = status;
-            rec.exit_code = exit_code;
-            rec.output_tail = result.tail;
-            rec.output_overflow_path = result.overflow_path;
-            rec.finished_at_ms = Some(finished_at_ms);
-            rec.clone()
-        };
-        let epoch_matches = guard.current_thread_epoch(&ctx.thread_id) == ctx.thread_epoch;
-        let notify = (was_promoted && !ctx.is_daemon && epoch_matches)
-            .then(|| {
-                guard.push_wakeup(
-                    &ctx.thread_id,
-                    CompletedWakeup {
-                        kind: WakeupKind::Shell,
-                        id: final_record.id.clone(),
-                        label: final_record.label.clone(),
-                        status: final_record.status,
-                        exit_code: final_record.exit_code,
-                        duration_ms,
-                        output_tail: final_record.output_tail.clone(),
-                        overflow_path: final_record.output_overflow_path.clone(),
-                    },
-                )
-            })
-            .flatten();
-        (final_record, was_promoted, notify)
+        },
+        None => (
+            result.status,
+            result.exit_code,
+            ctx.promoted.load(Ordering::SeqCst),
+        ),
     };
-
-    if was_promoted {
-        persist_and_emit(
-            &ctx.storage,
-            &ctx.events_tx,
-            "bg_task_upsert_done",
-            final_record,
-        );
+    if let Some(drop_guard) = drop_guard {
+        drop_guard.disarm();
     }
+
+    let final_record = {
+        let mut rec = lock_or_recover(&ctx.snapshot, "bg_task_finalize");
+        rec.status = status;
+        rec.exit_code = exit_code;
+        rec.output_tail = result.tail;
+        rec.output_overflow_path = result.overflow_path;
+        rec.finished_at_ms = Some(finished_at_ms);
+        rec.clone()
+    };
+    let epoch_matches = guard.current_thread_epoch(&ctx.thread_id) == ctx.thread_epoch;
+    let notify = (was_promoted && !ctx.is_daemon && epoch_matches)
+        .then(|| {
+            guard.push_wakeup(
+                &ctx.thread_id,
+                CompletedWakeup {
+                    kind: WakeupKind::Shell,
+                    id: final_record.id.clone(),
+                    label: final_record.label.clone(),
+                    status: final_record.status,
+                    exit_code: final_record.exit_code,
+                    duration_ms,
+                    output_tail: final_record.output_tail.clone(),
+                    overflow_path: final_record.output_overflow_path.clone(),
+                },
+            )
+        })
+        .flatten();
+    FinalizedTaskState {
+        final_record,
+        was_promoted,
+        notify,
+    }
+}
+
+fn finish_finalization(ctx: &SupervisorContext, notify: Option<Arc<tokio::sync::Notify>>) {
     if ctx.done_tx.send(true).is_err() {
         tracing::debug!(task_id = %ctx.task_id, "sync wait caller already moved to background");
     }
     if let Some(n) = notify {
         n.notify_one();
     }
+}
+
+async fn finalize_supervised_task(
+    ctx: &SupervisorContext,
+    result: SupervisedResult,
+    drop_guard: Option<&mut SupervisorDropGuard>,
+) {
+    let finalized = prepare_finalized_task(ctx, result, drop_guard);
+    if finalized.was_promoted {
+        persist_and_emit_async(
+            &ctx.storage,
+            &ctx.events_tx,
+            "bg_task_upsert_done",
+            finalized.final_record,
+        )
+        .await;
+    }
+    finish_finalization(ctx, finalized.notify);
 }

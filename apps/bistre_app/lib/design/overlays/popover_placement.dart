@@ -483,6 +483,7 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
                 boxShadow: folioFloatingShadows(theme),
                 child: widget.scrollable
                     ? ScrollEdgeFade.singleChild(
+                        fadeColor: theme.bgElevated,
                         padding: widget.padding,
                         child: widget.child,
                       )

@@ -6,6 +6,7 @@
 #[cfg(feature = "desktop-host")]
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use bistre_crypto::LocalSecretVault;
 use bistre_protocol::BistreResult;
@@ -75,6 +76,41 @@ pub(crate) fn read_vault_utf8(
     crate::events::ok_or_log(String::from_utf8(bytes.to_vec()), |_| {
         tracing::warn!(server = %server_id, label, "mcp vault utf8 decode failed");
     })
+}
+
+/// Offloads [`read_vault_utf8`] onto Tokio's blocking pool so async workers never block on
+/// encrypted vault disk I/O.
+pub(crate) async fn read_vault_utf8_off_worker(
+    vault: &Arc<LocalSecretVault>,
+    vault_key: String,
+    server_id: String,
+    label: &'static str,
+) -> Option<String> {
+    let vault = Arc::clone(vault);
+    let log_server = server_id.clone();
+    let res = crate::off_worker::blocking(move || {
+        Ok(read_vault_utf8(&vault, &vault_key, &server_id, label))
+    })
+    .await;
+    crate::events::ok_or_log(res, |err| {
+        tracing::warn!(
+            key = err.key.as_key(),
+            server = %log_server,
+            label,
+            "mcp vault offload failed"
+        );
+    })?
+}
+
+/// Offloads [`resolve_stdio_env`] onto Tokio's blocking pool for async stdio MCP entrypoints.
+#[cfg(feature = "desktop-host")]
+pub(crate) async fn resolve_stdio_env_off_worker(
+    server: &McpServerConfig,
+    vault: &Arc<LocalSecretVault>,
+) -> BistreResult<BTreeMap<String, String>> {
+    let server = server.clone();
+    let vault = Arc::clone(vault);
+    crate::off_worker::blocking(move || Ok(resolve_stdio_env(&server, Some(&vault)))).await
 }
 
 /// Resolves the effective Stage-2 stdio environment map for `server` from legacy inline `env`

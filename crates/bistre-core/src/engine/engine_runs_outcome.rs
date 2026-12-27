@@ -130,6 +130,21 @@ impl DurableRun<'_> {
         emit_diag_logged(self.storage, self.events_tx, tid, key, detail_code);
     }
 
+    pub(super) async fn emit_diagnostic_logged_async(
+        &self,
+        key: DiagnosticKey,
+        detail_code: Option<String>,
+    ) {
+        let events_tx = self.events_tx.clone();
+        let tid = Some(self.thread_id.to_owned());
+        let res = crate::off_worker::off_worker(self.storage, move |st| {
+            emit_diag_logged(st, &events_tx, tid, key, detail_code);
+            Ok(())
+        })
+        .await;
+        note_write("emit_diagnostic_logged", res);
+    }
+
     fn record_step_usage_and_spend(
         &mut self,
         step: &mut PreparedStep,
@@ -236,7 +251,7 @@ impl DurableRun<'_> {
         }
     }
 
-    pub(super) fn finalize_from_machine(
+    pub(super) async fn finalize_from_machine(
         &mut self,
         final_status: RunStatus,
         error_key: Option<String>,
@@ -246,16 +261,24 @@ impl DurableRun<'_> {
         if self.stop_signal.is_suspend_paused() && final_status != RunStatus::Completed {
             return;
         }
-        crate::turn_context::finish_run(
-            self.storage,
-            self.events_tx,
-            self.thread_id,
-            self.run_id,
-            final_status,
-            error_key,
-            step_index,
-            total_cost,
-        );
+        let events_tx = self.events_tx.clone();
+        let thread_id = self.thread_id.to_owned();
+        let run_id = self.run_id.to_owned();
+        let res = crate::off_worker::off_worker(self.storage, move |st| {
+            crate::turn_context::finish_run(
+                st,
+                &events_tx,
+                &thread_id,
+                &run_id,
+                final_status,
+                error_key,
+                step_index,
+                total_cost,
+            );
+            Ok(())
+        })
+        .await;
+        note_write("finish_run", res);
     }
 
     fn classify_finish_diagnostics(

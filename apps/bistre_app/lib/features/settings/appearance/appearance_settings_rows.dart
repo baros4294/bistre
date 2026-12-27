@@ -334,26 +334,32 @@ String appearanceThemeLabel(BistreLocalizationController l10n, String id) =>
 /// Compact two-tone palette swatch for searchable theme dropdown rows.
 Widget appearanceThemeSwatch(BistreThemePreset preset) {
   final preview = preset.theme;
-  return SizedBox(
-    width: 18,
-    height: 14,
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(3),
-        border: Border.all(color: preview.borderHairline, width: 0.75),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(3),
-        child: bistreRow(
-          [
-            SizedBox(width: 6, child: ColoredBox(color: preview.bgSurface)),
-            ColoredBox(color: preview.bgCanvas).exp,
-          ],
-          max: true,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+  return Builder(
+    builder: (context) {
+      final host = BistreTheme.of(context);
+      return SizedBox(
+        width: 18,
+        height: 14,
+        child: DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(3),
+            border: Border.all(color: host.borderControl),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(3),
+            child: bistreRow(
+              [
+                SizedBox(width: 6, child: ColoredBox(color: preview.bgSurface)),
+                ColoredBox(color: preview.bgCanvas).exp,
+              ],
+              max: true,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+            ),
+          ),
         ),
-      ),
-    ),
+      );
+    },
   );
 }
 

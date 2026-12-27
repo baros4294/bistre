@@ -26,6 +26,7 @@ class ComposerNotice extends StatefulWidget {
     super.key,
     required this.controller,
     this.onOpenMainWindow,
+    this.animate = true,
   });
 
   final FolioController controller;
@@ -33,6 +34,10 @@ class ComposerNotice extends StatefulWidget {
   /// Optional host handoff invoked when a Settings or Studio fix link is tapped
   /// inside a detached window (such as Quick Ask) instead of mutating hidden shell state.
   final VoidCallback? onOpenMainWindow;
+
+  /// Whether [ComposerNotice] wraps itself in [FolioFadeSlide]. Set false when a parent
+  /// [FolioBannerMotion] already drives entrance/exit.
+  final bool animate;
 
   /// Whether there is anything to show.
   static bool shows(FolioController ctrl) =>
@@ -171,6 +176,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
               : l10n.formatDiagnosticReason(ctrl.lastDiagnosticReason!))
         : null;
 
+    final isSpendingLimit = diag == 'diag.wallet.ceiling_exceeded';
     return buildDiagnosticBannerSurface(
       theme,
       l10n,
@@ -178,6 +184,10 @@ class _ComposerNoticeState extends State<ComposerNotice> {
           needsContinue || isHealNotice || isMentionWarning || hasInterrupted
           ? theme.statusWarn
           : theme.statusErr,
+      icon: isSpendingLimit ? BistreUiIcon.shield : null,
+      stackActions: isSpendingLimit,
+      animate: widget.animate,
+      fade: true,
       message: displayText,
       reason: reasonText,
       reduceMotionOverride: ctrl.reduceMotionOverride,

@@ -11,6 +11,7 @@ import '../../../design/overlays/hover_hint.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -212,31 +213,40 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
     );
   }
 
-  Widget _buildPopover(BuildContext context) => BistreAnchoredPopover(
-    anchorContext: this.context,
-    verticalAnchorContext: ComposerPopoverAnchorScope.maybeOf(this.context),
-    link: _link,
-    onDismiss: _hidePopover,
-    preferredWidth: 360,
-    minWidth: 300,
-    preferredMaxHeight: 420,
-    minAboveBeforeFlip: 260,
-    alignStart: false,
-    scrollable: true,
-    child: ContextBreakdownPanel(
-      breakdown: _withDraft ?? widget.usage,
-      limitTokens: widget.limitTokens,
-      sessionSpendMicros: widget.sessionSpendMicros,
-      uploadedFilesCount: widget.uploadedFilesCount,
-      onClose: _hidePopover,
-      onShorten: widget.onShorten,
-      onOpenPrices: widget.onOpenPrices,
-      skillsState: widget.skillsState,
-      onToggleMcpTool: widget.onToggleMcpTool == null
-          ? null
-          : _handleToggleMcpTool,
-    ),
-  );
+  Widget _buildPopover(BuildContext context) {
+    final scale = textScaleOf(context);
+    return BistreAnchoredPopover(
+      anchorContext: this.context,
+      verticalAnchorContext: ComposerPopoverAnchorScope.maybeOf(this.context),
+      link: _link,
+      onDismiss: _hidePopover,
+      preferredWidth: 360,
+      minWidth: 300,
+      preferredMaxHeight: 420 * scale.clamp(1.0, 1.45),
+      minAboveBeforeFlip: 260,
+      alignStart: false,
+      scrollable: true,
+      padding: EdgeInsetsDirectional.fromSTEB(
+        14,
+        12,
+        14,
+        scale >= 1.5 ? 20 : 16,
+      ),
+      child: ContextBreakdownPanel(
+        breakdown: _withDraft ?? widget.usage,
+        limitTokens: widget.limitTokens,
+        sessionSpendMicros: widget.sessionSpendMicros,
+        uploadedFilesCount: widget.uploadedFilesCount,
+        onClose: _hidePopover,
+        onShorten: widget.onShorten,
+        onOpenPrices: widget.onOpenPrices,
+        skillsState: widget.skillsState,
+        onToggleMcpTool: widget.onToggleMcpTool == null
+            ? null
+            : _handleToggleMcpTool,
+      ),
+    );
+  }
 }
 
 /// Paints the segmented context gauge ring using a recessed cool-slate track and the

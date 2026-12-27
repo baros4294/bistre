@@ -10,6 +10,7 @@ mod ipc_hardening_tests;
 mod lazy_boot_tests;
 mod markdown_links_tests;
 pub(crate) mod media_pipeline_tests;
+mod off_worker_engine_tests;
 pub(crate) mod off_worker_rpc_tests;
 mod prompt_surface_tests;
 mod shutdown_drain_tests;
