@@ -236,7 +236,7 @@ class CiPlannerTests(unittest.TestCase):
             self.assertEqual(ci_planner.format_outputs(pr_plan)["android_clippy"], "true")
 
             main_plan = ci_planner.plan_single_pr([path], NO_FLAGS, is_main_commit=True)
-            self.assertTrue(main_plan["android_perf"], f"Expected main android_perf for {path}")
+            self.assertFalse(main_plan["android_perf"], f"Did not expect main android_perf for {path}")
             self.assertTrue(main_plan["android_clippy"], f"Expected main android_clippy for {path}")
 
         skip_paths = [
@@ -798,6 +798,313 @@ strong-leaf = { path = "../strong-leaf", optional = true }
             )
             self.assertTrue(diff_flags["touches_public_api"])
             self.assertTrue(diff_flags["touches_ffi_abi"])
+
+    def test_all_ci_workflow_jobs_are_mapped_in_planner(self) -> None:
+        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        spans = ci_planner.parse_ci_workflow_job_spans(ci_text)
+        self.assertIsNotNone(spans)
+        assert spans is not None
+        known = set(ci_planner.CI_WORKFLOW_JOB_MAP.keys()) | ci_planner.CI_WORKFLOW_GLOBAL_JOBS
+        self.assertEqual(set(spans.keys()) - known, set())
+        self.assertEqual(known - set(spans.keys()), set())
+
+    def test_ci_workflow_diff_hunk_scoping_and_fallbacks(self) -> None:
+        base_workflow = (
+            "name: CI\n"
+            "on:\n"
+            "  push:\n"
+            "    branches: [main]\n"
+            "env:\n"
+            "  RUST_VERSION: '1.100.0'\n"
+            "jobs:\n"
+            "  plan:\n"
+            "    runs-on: ubuntu-24.04\n"
+            "    steps:\n"
+            "      - run: echo plan\n"
+            "  flutter-desktop:\n"
+            "    runs-on: ubuntu-24.04\n"
+            "    steps:\n"
+            "      - run: echo desktop-build\n"
+            "      - run: echo desktop-flags\n"
+            "  android-apk-verify:\n"
+            "    runs-on: ubuntu-24.04\n"
+            "    steps:\n"
+            "      - run: echo apk-verify\n"
+            "  android-emulator-perf:\n"
+            "    runs-on: ubuntu-24.04\n"
+            "    steps:\n"
+            "      - run: echo emu-perf\n"
+            "  ci-gate:\n"
+            "    runs-on: ubuntu-24.04\n"
+            "    steps:\n"
+            "      - run: echo gate\n"
+        )
+
+        def run_case(mutated_text: str, *, is_main_commit: bool = False) -> tuple[dict, dict]:
+            with tempfile.TemporaryDirectory() as td:
+                repo = pathlib.Path(td)
+
+                def git(*args: str) -> str:
+                    return subprocess.check_output(
+                        ["git", *args], cwd=repo, text=True, stderr=subprocess.DEVNULL
+                    ).strip()
+
+                git("init")
+                wf = repo / ".github/workflows/ci.yml"
+                wf.parent.mkdir(parents=True, exist_ok=True)
+                wf.write_text(base_workflow, encoding="utf-8")
+                git("add", ".")
+                git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "base")
+                base_sha = git("rev-parse", "HEAD")
+
+                wf.write_text(mutated_text, encoding="utf-8")
+                git("add", ".")
+                git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "head")
+                head_sha = git("rev-parse", "HEAD")
+
+                flags = ci_planner.inspect_git_diff_flags(
+                    base_sha,
+                    head_sha,
+                    [".github/workflows/ci.yml"],
+                    repo_root=repo,
+                    is_main_commit=is_main_commit,
+                )
+                plan = ci_planner.plan_single_pr(
+                    [".github/workflows/ci.yml"], flags, is_main_commit=is_main_commit
+                )
+                return plan, ci_planner.format_outputs(plan)
+
+        # Simulate PR #969: editing only flutter-desktop in ci.yml.
+        desktop_edit = base_workflow.replace("echo desktop-flags", "echo desktop-flags-v2")
+        pr_plan, pr_out = run_case(desktop_edit, is_main_commit=False)
+        self.assertEqual(pr_out["android"], "false")
+        self.assertEqual(pr_out["android_perf"], "false")
+        self.assertEqual(pr_plan["selected_jobs"], ["guard-and-lint", "workflow-security"])
+
+        main_plan, main_out = run_case(desktop_edit, is_main_commit=True)
+        self.assertEqual(main_out["android"], "false")
+        self.assertEqual(main_out["android_perf"], "false")
+        self.assertEqual(
+            main_plan["selected_jobs"],
+            ["guard-and-lint", "workflow-security", "flutter-desktop-linux", "flutter-desktop-windows"],
+        )
+
+        # Deletion-only hunk inside flutter-desktop stays scoped.
+        desktop_delete = base_workflow.replace("      - run: echo desktop-flags\n", "")
+        del_plan, del_out = run_case(desktop_delete, is_main_commit=True)
+        self.assertEqual(del_out["android"], "false")
+        self.assertEqual(del_out["android_perf"], "false")
+        self.assertEqual(
+            del_plan["selected_jobs"],
+            ["guard-and-lint", "workflow-security", "flutter-desktop-linux", "flutter-desktop-windows"],
+        )
+
+        # Editing android-apk-verify or android-emulator-perf enables android and android_perf on PRs.
+        for old_str, new_str in (
+            ("echo apk-verify", "echo apk-verify-v2"),
+            ("echo emu-perf", "echo emu-perf-v2"),
+        ):
+            _, android_out = run_case(base_workflow.replace(old_str, new_str), is_main_commit=False)
+            self.assertEqual(android_out["android"], "true")
+            self.assertEqual(android_out["android_perf"], "true")
+
+        # Global env:, plan, ci-gate, deletion in env:, and unmapped job fall back to ALL_JOBS.
+        fallback_variants = (
+            base_workflow.replace("RUST_VERSION: '1.100.0'", "RUST_VERSION: '1.101.0'"),
+            base_workflow.replace("  RUST_VERSION: '1.100.0'\n", ""),
+            base_workflow.replace("echo plan", "echo plan-v2"),
+            base_workflow.replace("echo gate", "echo gate-v2"),
+            base_workflow + "  unmapped-job:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo x\n",
+        )
+        for variant in fallback_variants:
+            fb_main, fb_main_out = run_case(variant, is_main_commit=True)
+            self.assertEqual(fb_main["selected_jobs"], ci_planner.ALL_JOBS)
+            self.assertEqual(fb_main_out["android"], "true")
+            self.assertEqual(fb_main_out["android_perf"], "true")
+
+            _, fb_pr_out = run_case(variant, is_main_commit=False)
+            self.assertEqual(fb_pr_out["android"], "true")
+            self.assertEqual(fb_pr_out["android_perf"], "true")
+
+        # Missing diff SHAs fail closed to ALL_JOBS and full Android checks.
+        missing_flags = ci_planner.inspect_git_diff_flags("", "", [".github/workflows/ci.yml"])
+        self.assertIsNone(missing_flags["ci_workflow_jobs"])
+        missing_main = ci_planner.plan_single_pr(
+            [".github/workflows/ci.yml"], missing_flags, is_main_commit=True
+        )
+        self.assertEqual(missing_main["selected_jobs"], ci_planner.ALL_JOBS)
+        self.assertTrue(missing_main["android_perf"])
+
+    def test_main_commit_android_perf_scoping_and_full_matrix_events(self) -> None:
+        for desktop_path in (
+            "crates/bistre-daemon/src/main.rs",
+            "apps/bistre_app/lib/platform/desktop_host.dart",
+        ):
+            plan = ci_planner.plan_single_pr([desktop_path], NO_FLAGS, is_main_commit=True)
+            self.assertFalse(plan["android_perf"], f"Expected android_perf=False for {desktop_path}")
+            self.assertEqual(ci_planner.format_outputs(plan)["android_perf"], "false")
+
+        for android_path in (
+            "crates/bistre-ffi/src/lib.rs",
+            "apps/bistre_app/lib/main.dart",
+        ):
+            plan = ci_planner.plan_single_pr([android_path], NO_FLAGS, is_main_commit=True)
+            self.assertTrue(plan["android_perf"], f"Expected android_perf=True for {android_path}")
+            self.assertEqual(ci_planner.format_outputs(plan)["android_perf"], "true")
+
+        self.assertFalse(ci_planner.should_plan_selectively("schedule", "refs/heads/main"))
+        self.assertFalse(ci_planner.should_plan_selectively("merge_group", "refs/heads/main"))
+        self.assertFalse(
+            ci_planner.should_plan_selectively("workflow_dispatch", "refs/heads/main", full=True)
+        )
+
+        for cli_args in (
+            ["--event", "schedule", "--ref", "refs/heads/main"],
+            ["--event", "workflow_dispatch", "--ref", "refs/heads/main", "--full"],
+        ):
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "ci_planner.py"), *cli_args],
+                cwd=REPO_ROOT,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            payload = json.loads(proc.stdout)
+            self.assertEqual(payload["plan"]["selected_jobs"], ci_planner.ALL_JOBS)
+            self.assertTrue(payload["plan"]["android_perf"])
+            self.assertEqual(payload["outputs"]["android_perf"], "true")
+
+    def test_cargo_manifest_and_lock_android_perf_scoping(self) -> None:
+        base_cargo_toml = (
+            "[workspace]\n"
+            'resolver = "3"\n'
+            "members = [\n"
+            '  "crates/bistre-core",\n'
+            '  "crates/bistre-ffi",\n'
+            '  "crates/bistre-daemon",\n'
+            '  "tools/bistre-tool",\n'
+            "]\n\n"
+            "[workspace.dependencies]\n"
+            'serde = "1.0"\n'
+            'windows-sys = { version = "0.61", features = ["Win32_Foundation"] }\n\n'
+            "[profile.dev.package.bistre-tool]\n"
+            "opt-level = 2\n\n"
+            "[profile.release]\n"
+            "opt-level = 3\n\n"
+            "[profile.release-daemon]\n"
+            'opt-level = "z"\n'
+        )
+        base_cargo_lock = (
+            "version = 4\n\n"
+            "[[package]]\n"
+            'name = "bistre-core"\n'
+            'version = "2.8.0"\n'
+            'dependencies = ["serde"]\n\n'
+            "[[package]]\n"
+            'name = "bistre-ffi"\n'
+            'version = "2.8.0"\n'
+            'dependencies = ["bistre-core"]\n\n'
+            "[[package]]\n"
+            'name = "bistre-daemon"\n'
+            'version = "2.8.0"\n'
+            'dependencies = ["bistre-core", "daemon-only-dep"]\n\n'
+            "[[package]]\n"
+            'name = "bistre-tool"\n'
+            'version = "2.8.0"\n'
+            'dependencies = ["tool-only-dep"]\n\n'
+            "[[package]]\n"
+            'name = "daemon-only-dep"\n'
+            'version = "1.0.0"\n\n'
+            "[[package]]\n"
+            'name = "tool-only-dep"\n'
+            'version = "1.0.0"\n\n'
+            "[[package]]\n"
+            'name = "serde"\n'
+            'version = "1.0.0"\n'
+        )
+
+        def run_cargo_diff(
+            rel_path: str,
+            new_text: str,
+            *,
+            is_main_commit: bool = False,
+        ) -> tuple[dict, dict]:
+            with tempfile.TemporaryDirectory() as td:
+                repo = pathlib.Path(td)
+
+                def git(*args: str) -> str:
+                    return subprocess.check_output(
+                        ["git", *args], cwd=repo, text=True, stderr=subprocess.DEVNULL
+                    ).strip()
+
+                git("init")
+                (repo / "Cargo.toml").write_text(base_cargo_toml, encoding="utf-8")
+                (repo / "Cargo.lock").write_text(base_cargo_lock, encoding="utf-8")
+                git("add", ".")
+                git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "base")
+                base_sha = git("rev-parse", "HEAD")
+
+                (repo / rel_path).write_text(new_text, encoding="utf-8")
+                git("add", ".")
+                git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "head")
+                head_sha = git("rev-parse", "HEAD")
+
+                flags = ci_planner.inspect_git_diff_flags(
+                    base_sha,
+                    head_sha,
+                    [rel_path],
+                    repo_root=repo,
+                    is_main_commit=is_main_commit,
+                )
+                plan = ci_planner.plan_single_pr([rel_path], flags, is_main_commit=is_main_commit)
+                return plan, ci_planner.format_outputs(plan)
+
+        # Desktop-only Cargo.toml edits skip android_perf on both PR and main.
+        for toml_mut in (
+            base_cargo_toml.replace('[profile.release-daemon]\nopt-level = "z"', '[profile.release-daemon]\nopt-level = "s"'),
+            base_cargo_toml.replace("[profile.dev.package.bistre-tool]\nopt-level = 2", "[profile.dev.package.bistre-tool]\nopt-level = 3"),
+            base_cargo_toml.replace('windows-sys = { version = "0.61", features = ["Win32_Foundation"] }', 'windows-sys = { version = "0.62", features = ["Win32_Foundation"] }'),
+        ):
+            for is_main in (False, True):
+                plan, out = run_cargo_diff("Cargo.toml", toml_mut, is_main_commit=is_main)
+                self.assertFalse(plan["android_perf"])
+                self.assertEqual(out["android_perf"], "false")
+
+        # Shared or Android-impacting Cargo.toml edits enable android_perf.
+        for toml_mut in (
+            base_cargo_toml.replace('serde = "1.0"', 'serde = "1.1"'),
+            base_cargo_toml.replace("[profile.release]\nopt-level = 3", "[profile.release]\nopt-level = 2"),
+        ):
+            plan, out = run_cargo_diff("Cargo.toml", toml_mut, is_main_commit=False)
+            self.assertTrue(plan["android_perf"])
+            self.assertEqual(out["android_perf"], "true")
+
+        # Desktop-only Cargo.lock edits (bistre-daemon, bistre-tool, or their exclusive deps) skip android_perf.
+        for lock_mut in (
+            base_cargo_lock.replace('name = "bistre-daemon"\nversion = "2.8.0"', 'name = "bistre-daemon"\nversion = "2.8.1"'),
+            base_cargo_lock.replace('name = "bistre-tool"\nversion = "2.8.0"', 'name = "bistre-tool"\nversion = "2.8.1"'),
+            base_cargo_lock.replace('name = "daemon-only-dep"\nversion = "1.0.0"', 'name = "daemon-only-dep"\nversion = "1.0.1"'),
+        ):
+            for is_main in (False, True):
+                plan, out = run_cargo_diff("Cargo.lock", lock_mut, is_main_commit=is_main)
+                self.assertFalse(plan["android_perf"])
+                self.assertEqual(out["android_perf"], "false")
+
+        # Android/FFI or shared dependency Cargo.lock edits enable android_perf.
+        for lock_mut in (
+            base_cargo_lock.replace('name = "bistre-ffi"\nversion = "2.8.0"', 'name = "bistre-ffi"\nversion = "2.8.1"'),
+            base_cargo_lock.replace('name = "serde"\nversion = "1.0.0"', 'name = "serde"\nversion = "1.0.1"'),
+        ):
+            plan, out = run_cargo_diff("Cargo.lock", lock_mut, is_main_commit=False)
+            self.assertTrue(plan["android_perf"])
+            self.assertEqual(out["android_perf"], "true")
+
+        # Missing git diff SHAs fail closed to android_perf=True for root Cargo manifests.
+        for rel_path in ("Cargo.toml", "Cargo.lock"):
+            missing = ci_planner.inspect_git_diff_flags("", "", [rel_path])
+            self.assertTrue(missing["cargo_affects_android_perf"])
+            plan = ci_planner.plan_single_pr([rel_path], missing)
+            self.assertTrue(plan["android_perf"])
 
     def test_ci_planner_static_repo_paths_exist(self) -> None:
         discovered = ci_planner.discover_workspace_crates(REPO_ROOT)
