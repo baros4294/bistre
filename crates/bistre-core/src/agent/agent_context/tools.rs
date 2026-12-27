@@ -15,6 +15,7 @@ use crate::tools::ToolExecutionOutput;
 #[cfg(feature = "desktop-host")]
 use crate::tools::{ReadLedger, file_digest, tool_glob, tool_grep};
 
+#[cfg(feature = "desktop-host")]
 static SKILL_LOAD_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
     crate::tools::parse_schema(
         r#"{"name":"skill_load","description":"Load the full instructions of an indexed SKILL.md by opaque slug (preferred) or confined path.","parameters":{"type":"object","properties":{"slug":{"type":"string","description":"Opaque skill slug from the skills index (e.g. ws0:review, app:helper, user:audit)."},"path":{"type":"string","description":"Optional confined path or opaque slug."}}}}"#,
@@ -28,6 +29,7 @@ static AGENT_MEMORY_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
 });
 
 /// JSON schema for the `skill_load` built-in tool.
+#[cfg(feature = "desktop-host")]
 pub(crate) fn skill_load_schema() -> Value {
     SKILL_LOAD_SCHEMA.clone()
 }

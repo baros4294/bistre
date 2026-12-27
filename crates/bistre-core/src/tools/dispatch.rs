@@ -14,6 +14,7 @@ use bistre_protocol::{BistreResult, lock_or_recover};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+#[cfg(feature = "desktop-host")]
 pub(crate) use crate::shell_progress::tool_shell_with_progress;
 #[cfg(test)]
 pub(crate) use crate::tool_call_ids::MAX_TOOL_CALL_ID_LEN;
@@ -30,7 +31,9 @@ pub(crate) use crate::tools::read_edit::{
 pub(crate) use crate::tools::read_edit::{apply_replacement_with_mode, run_workspace_edit};
 #[cfg(feature = "desktop-host")]
 pub(crate) use crate::tools::rewind::rewind_single_checkpoint as tool_rewind_checkpoint;
-pub(crate) use crate::tools::schemas::{builtin_tool_schemas, parse_schema, task_control_schema};
+#[cfg(feature = "desktop-host")]
+pub(crate) use crate::tools::schemas::task_control_schema;
+pub(crate) use crate::tools::schemas::{builtin_tool_schemas, parse_schema};
 #[cfg(feature = "desktop-host")]
 pub use crate::tools::search::{tool_glob, tool_grep};
 #[cfg(all(test, feature = "desktop-host"))]
@@ -60,13 +63,6 @@ const MAX_READ_LEDGER_ENTRIES: usize = 512;
 #[derive(Debug, Default)]
 pub(crate) struct ReadLedger {
     entries: Mutex<VecDeque<(String, String, String)>>,
-}
-
-/// Zero-sized placeholder on non-desktop builds where workspace file tools are compiled out.
-#[cfg(not(feature = "desktop-host"))]
-#[derive(Debug, Default)]
-pub(crate) struct ReadLedger {
-    _private: (),
 }
 
 #[cfg(feature = "desktop-host")]
@@ -211,12 +207,15 @@ pub fn classify_tool_risk(tool_name: &str, args: &Value) -> ToolRiskTier {
             }
             ToolRiskTier::Tier2ExternalSideEffect
         }
+        #[cfg(feature = "desktop-host")]
         "speculative_edit" => {
             if crate::tools::speculative_edit::has_forbidden_speculative_args(args) {
                 return ToolRiskTier::Tier3Blocked;
             }
             ToolRiskTier::Tier2ExternalSideEffect
         }
+        #[cfg(not(feature = "desktop-host"))]
+        "speculative_edit" => ToolRiskTier::Tier3Blocked,
         // Includes web_fetch, web_search, spawn_subagent, mcp_*, and unknown tools.
         _ => ToolRiskTier::Tier2ExternalSideEffect,
     }

@@ -314,6 +314,7 @@ impl crate::InProcessEngine {
     ) -> bistre_protocol::BistreResult<u32> {
         for thread_id in &thread_ids {
             self.stop_previous_run(thread_id).await?;
+            #[cfg(feature = "desktop-host")]
             if let Some(bg) = self.bg_tasks_if_init() {
                 bg.kill_thread_tasks(thread_id);
             }

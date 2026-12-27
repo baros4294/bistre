@@ -118,6 +118,7 @@ async fn dispatch_progress_local(
             })
             .await
         }
+        #[cfg(feature = "desktop-host")]
         "task_control" => {
             crate::reactive_wakeup::dispatch_task_control(&services.bg_tasks, thread_id, args).await
         }
@@ -301,8 +302,15 @@ fn select_async_tool_future<'a>(
             &claims.network_hosts,
         )),
         "blob_grep" => Box::pin(dispatch_blob_grep(services, thread_id, args)),
-        "skill_load"
-        | "agent_memory"
+        #[cfg(feature = "desktop-host")]
+        "skill_load" => Box::pin(dispatch_storage_tool(
+            storage,
+            &claims.workspace_roots,
+            thread_id,
+            tool_name,
+            args,
+        )),
+        "agent_memory"
         | "history_search"
         | "history_open"
         | crate::context_prune::CONTEXT_PRUNE
@@ -313,11 +321,13 @@ fn select_async_tool_future<'a>(
             tool_name,
             args,
         )),
+        #[cfg(feature = "desktop-host")]
         "task_control" => Box::pin(crate::reactive_wakeup::dispatch_task_control(
             &services.bg_tasks,
             thread_id,
             args,
         )),
+        #[cfg(feature = "desktop-host")]
         "speculative_edit" => Box::pin(crate::tools::speculative_edit::run_speculative_edit(
             storage,
             &services.read_ledger,
@@ -384,7 +394,8 @@ async fn dispatch_blob_grep(
 
 async fn dispatch_storage_tool(
     storage: &Arc<StorageHandle>,
-    verified_roots: &[PathBuf],
+    #[cfg(feature = "desktop-host")] verified_roots: &[PathBuf],
+    #[cfg(not(feature = "desktop-host"))] _verified_roots: &[PathBuf],
     thread_id: &str,
     tool_name: &str,
     args: &Value,
@@ -392,12 +403,14 @@ async fn dispatch_storage_tool(
     let tid = thread_id.to_owned();
     let name = tool_name.to_owned();
     let args = args.clone();
+    #[cfg(feature = "desktop-host")]
     let roots = if tool_name == "skill_load" {
         verified_roots.to_vec()
     } else {
         Vec::new()
     };
     crate::off_worker::off_worker(storage, move |s| match name.as_str() {
+        #[cfg(feature = "desktop-host")]
         "skill_load" => crate::tools::skills::dispatch_skill_load(s, &roots, Some(&tid), &args),
         "agent_memory" => ac::run_agent_memory(s, &tid, &args),
         "history_search" | "history_open" => crate::history_recall::dispatch(s, &tid, &name, &args),
@@ -415,6 +428,7 @@ fn req_str_arg<'a>(args: &'a Value, key: &str, code: &'static str) -> BistreResu
 }
 
 /// Extracts `command` and `timeout_secs` (default `60`) for shell execution.
+#[cfg(feature = "desktop-host")]
 fn parse_shell_args(args: &Value) -> BistreResult<(&str, u64)> {
     let cmd = req_str_arg(args, "command", "missing_command")?;
     let timeout = args
@@ -465,7 +479,8 @@ async fn dispatch_workspace_builtin(
     verified_roots: &[PathBuf],
     ids: (&str, Option<&str>, Option<&str>),
     (tool_name, args): (&str, &Value),
-    progress: Option<tokio::sync::mpsc::Sender<Vec<u8>>>,
+    #[cfg(feature = "desktop-host")] progress: Option<tokio::sync::mpsc::Sender<Vec<u8>>>,
+    #[cfg(not(feature = "desktop-host"))] _progress: Option<tokio::sync::mpsc::Sender<Vec<u8>>>,
 ) -> BistreResult<ToolExecutionOutput> {
     if tool_name == "read"
         && let Some(blob) = args
@@ -484,10 +499,16 @@ async fn dispatch_workspace_builtin(
         })
         .await;
     }
+    #[cfg(feature = "desktop-host")]
     let root_path = verified_roots
         .first()
         .map(PathBuf::as_path)
         .ok_or_else(|| err_not_found("no_workspace"))?;
+    #[cfg(not(feature = "desktop-host"))]
+    if verified_roots.is_empty() {
+        return Err(err_not_found("no_workspace"));
+    }
+    #[cfg(feature = "desktop-host")]
     if tool_name == "shell" {
         let (cmd, timeout) = parse_shell_args(args)?;
         return crate::tools::tool_shell_with_progress(root_path, cmd, timeout, progress).await;

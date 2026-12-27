@@ -51,8 +51,25 @@ impl InProcessEngine {
         self.list_cron_jobs() -> Vec<CronJobRecord> => off_worker(&self.storage, bistre_storage::StorageHandle::list_cron_jobs).await;
         self.inspect_next_request(thread_id: String, draft: String) -> crate::context_breakdown::InspectedRequest => self.inspect_next_request_inner(thread_id, draft).await;
         self.transcribe_dictation_audio(wav_bytes: Vec<u8>) -> String => self.transcribe_dictation_audio_inner(wav_bytes).await;
-        self.list_background_tasks(thread_id: Option<String>, limit: u32) -> Vec<bistre_protocol::BackgroundTaskRecord> => { let lim = usize::try_from(limit).unwrap_or(50); if let Some(bg) = self.bg_tasks_if_init() { bg.list_tasks(thread_id.as_deref(), lim) } else { self.storage.list_background_tasks(thread_id.as_deref(), lim) } };
-        self.kill_background_task(task_id: String) -> bool => Ok(self.bg_tasks_if_init().is_some_and(|bg| bg.kill_task(&task_id)));
+        self.list_background_tasks(thread_id: Option<String>, limit: u32) -> Vec<bistre_protocol::BackgroundTaskRecord> => {
+            let lim = usize::try_from(limit).unwrap_or(50);
+            #[cfg(feature = "desktop-host")]
+            if let Some(bg) = self.bg_tasks_if_init() {
+                return bg.list_tasks(thread_id.as_deref(), lim);
+            }
+            self.storage.list_background_tasks(thread_id.as_deref(), lim)
+        };
+        self.kill_background_task(task_id: String) -> bool => {
+            #[cfg(feature = "desktop-host")]
+            {
+                Ok(self.bg_tasks_if_init().is_some_and(|bg| bg.kill_task(&task_id)))
+            }
+            #[cfg(not(feature = "desktop-host"))]
+            {
+                drop(task_id);
+                Ok(false)
+            }
+        };
         self.generate_thread_title(thread_id: String) -> ThreadSummary => self.generate_thread_title_inner(&thread_id).await;
         self.translate_node(thread_id: String, node_id: String, target_language: Option<String>) -> NodeRecord => self.translate_node_inner(&thread_id, &node_id, target_language.as_deref()).await;
         self.list_nodes_window(thread_id: String, before_node_id: Option<String>, limit: usize) -> Vec<NodeRecord> => off_worker(&self.storage, move |s| s.list_nodes_window(&thread_id, before_node_id.as_deref(), limit)).await;

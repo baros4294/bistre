@@ -1,10 +1,9 @@
 //! Extended `InProcessEngine` use cases (multi-key reveal, catalog lookup, multimodal attachments,
 //! immediate steering, storage file manager, export/import, and live voice/TTS).
 
-use std::{
-    path::Path,
-    sync::{Arc, atomic::Ordering},
-};
+#[cfg(feature = "desktop-host")]
+use std::path::Path;
+use std::sync::{Arc, atomic::Ordering};
 
 use bistre_protocol::{
     AppSettings, AttachmentInput, BistreError, BistreResult, DiagnosticKey, EngineEvent,
@@ -222,6 +221,7 @@ impl InProcessEngine {
     }
 
     /// The workspace's hooks, their digest, and whether exactly this file is approved.
+    #[cfg(feature = "desktop-host")]
     pub(crate) fn workspace_hooks_status_inner(
         &self,
         workspace_root: String,
@@ -240,7 +240,17 @@ impl InProcessEngine {
         })
     }
 
+    /// Non-desktop builds do not execute workspace lifecycle hooks.
+    #[cfg(not(feature = "desktop-host"))]
+    pub(crate) async fn workspace_hooks_status_inner(
+        &self,
+        _workspace_root: String,
+    ) -> BistreResult<Option<crate::hooks::WorkspaceHooksStatus>> {
+        std::future::ready(Ok(None)).await
+    }
+
     /// Approves the hooks file the user reviewed; a file changed since is refused.
+    #[cfg(feature = "desktop-host")]
     pub(crate) fn approve_workspace_hooks_inner(
         &self,
         workspace_root: String,
@@ -254,6 +264,16 @@ impl InProcessEngine {
             }
             storage.set_kv_meta(crate::hooks::hooks_approval_key(root), digest)
         })
+    }
+
+    /// Non-desktop builds do not execute workspace lifecycle hooks.
+    #[cfg(not(feature = "desktop-host"))]
+    pub(crate) async fn approve_workspace_hooks_inner(
+        &self,
+        _workspace_root: String,
+        _digest: String,
+    ) -> BistreResult<()> {
+        std::future::ready(Err(crate::tool_spill::err_invalid("desktop_host_required"))).await
     }
 
     /// Validates and saves a provider's custom headers and body, bound to its origin.
