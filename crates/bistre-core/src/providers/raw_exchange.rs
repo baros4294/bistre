@@ -37,15 +37,8 @@ struct RawLog(Mutex<VecDeque<RawExchange>>);
 
 static LOG: LazyLock<RawLog> = LazyLock::new(RawLog::default);
 
-static SHARE_CODE_RE: LazyLock<Option<regex_lite::Regex>> = LazyLock::new(|| {
-    crate::compile_static_regex!(r"ai-provider:v1:[A-Za-z0-9+/=_-]+", "raw_exchange")
-});
-
 fn scrub_share_codes(text: &str) -> String {
-    match SHARE_CODE_RE.as_ref() {
-        Some(re) => re.replace_all(text, "[REDACTED]").into_owned(),
-        None => text.to_owned(),
-    }
+    crate::platform::redact_scan::scrub_share_codes(text)
 }
 
 /// Cuts `text` to at most `max` bytes on a character boundary; `true` when it was cut.
@@ -334,5 +327,18 @@ mod tests {
         assert!(!kept.request_body.contains("ai-provider:v1:"));
         assert!(kept.request_body.contains("[REDACTED]"));
         Ok(())
+    }
+
+    #[test]
+    fn scrub_share_codes_handles_multiple_empty_and_clean_inputs() {
+        assert_eq!(scrub_share_codes("plain text"), "plain text");
+        assert_eq!(
+            scrub_share_codes("empty prefix ai-provider:v1: only"),
+            "empty prefix ai-provider:v1: only"
+        );
+        assert_eq!(
+            scrub_share_codes("a ai-provider:v1:AAA+1/2= b ai-provider:v1:BBB_3-4."),
+            "a [REDACTED] b [REDACTED]."
+        );
     }
 }

@@ -17,6 +17,7 @@ pub(crate) mod path_policy;
 pub mod process_util;
 #[cfg(all(windows, feature = "desktop-host"))]
 pub(crate) mod process_win32;
+pub(crate) mod redact_scan;
 pub(crate) mod ssrf;
 pub(crate) mod storage_files;
 pub(crate) mod storage_gc;
