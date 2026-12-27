@@ -117,13 +117,82 @@ ANDROID_PERF_TRIGGER_PREFIXES = (
 ANDROID_PERF_TRIGGER_FILES: Set[str] = {
     "apps/bistre_app/lib/main.dart",
     "apps/bistre_app/lib/platform/android_host_contract.dart",
-    "Cargo.lock",
-    "Cargo.toml",
     "rust-toolchain.toml",
     ".github/scripts/build-android-ffi.sh",
     ".github/scripts/run-android-emulator-perf.sh",
     ".github/scripts/android_meminfo_parser.py",
-    ".github/workflows/ci.yml",
+}
+
+ANDROID_PERF_CARGO_CRATES: Set[str] = {
+    "bistre-ffi",
+    "bistre-core",
+    "bistre-crypto",
+    "bistre-storage",
+    "bistre-protocol",
+    "bistre-protocol-macros",
+}
+
+CI_WORKFLOW_PATH = ".github/workflows/ci.yml"
+
+CI_WORKFLOW_GLOBAL_JOBS: Set[str] = {
+    "plan",
+    "ci-gate",
+}
+
+
+class _CiWorkflowJobRule(NamedTuple):
+    jobs: tuple[str, ...] = ()
+    direct_android: bool = False
+    direct_windows_rust: bool = False
+    android_perf: bool = False
+    android_clippy: bool = False
+    dart_guard: bool = False
+    rust_full_workspace: bool = False
+    rust_callgrind: bool = False
+
+
+CI_WORKFLOW_JOB_MAP: Dict[str, _CiWorkflowJobRule] = {
+    "guard-and-lint": _CiWorkflowJobRule(jobs=("guard-and-lint",)),
+    "dart-lint": _CiWorkflowJobRule(dart_guard=True),
+    "workflow-security": _CiWorkflowJobRule(jobs=("workflow-security",)),
+    "rust-lint-linux": _CiWorkflowJobRule(jobs=("rust-linux",), rust_full_workspace=True),
+    "rust-lint-windows-cross": _CiWorkflowJobRule(jobs=("rust-linux",), rust_full_workspace=True),
+    "rust-lint-android": _CiWorkflowJobRule(android_clippy=True),
+    "rust-lint-windows": _CiWorkflowJobRule(
+        jobs=("rust-windows",),
+        direct_windows_rust=True,
+        rust_full_workspace=True,
+    ),
+    "rust-test": _CiWorkflowJobRule(
+        jobs=("rust-linux", "rust-windows"),
+        rust_full_workspace=True,
+    ),
+    "ffi-roundtrip": _CiWorkflowJobRule(jobs=("ffi-roundtrip",)),
+    "build-ffi-debug": _CiWorkflowJobRule(jobs=("flutter-test-linux",), dart_guard=True),
+    "flutter-test": _CiWorkflowJobRule(jobs=("flutter-test-linux",), dart_guard=True),
+    "flutter-goldens": _CiWorkflowJobRule(jobs=("flutter-test-linux",), dart_guard=True),
+    "flutter-desktop": _CiWorkflowJobRule(
+        jobs=("flutter-desktop-linux", "flutter-desktop-windows"),
+    ),
+    "android-apk-verify": _CiWorkflowJobRule(
+        jobs=("android-arm64-16kb",),
+        direct_android=True,
+        android_perf=True,
+    ),
+    "android-emulator-perf": _CiWorkflowJobRule(
+        jobs=("android-arm64-16kb",),
+        direct_android=True,
+        android_perf=True,
+    ),
+    "packaging-validate": _CiWorkflowJobRule(jobs=("packaging-validate",)),
+    "rust-bench-stress": _CiWorkflowJobRule(
+        jobs=("rust-linux",),
+        rust_full_workspace=True,
+        rust_callgrind=True,
+    ),
+    "prune-caches": _CiWorkflowJobRule(),
+    "trigger-release-tag": _CiWorkflowJobRule(),
+    "trigger-automerge": _CiWorkflowJobRule(),
 }
 
 WORKFLOW_SECURITY_TRIGGER_FILES: Set[str] = {
@@ -731,13 +800,475 @@ def is_non_guarded_doc(path: str) -> bool:
     )
 
 
+_HUNK_HEADER_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+_CI_JOB_KEY_RE = re.compile(r"^  ([A-Za-z0-9_-]+):\s*(?:#.*)?$")
+_TOML_SECTION_RE = re.compile(r"^\[([^\]]+)\]\s*(?:#.*)?$")
+_TOML_KEY_RE = re.compile(r"^([A-Za-z0-9_-]+)\s*=")
+_PROFILE_PKG_SECTION_RE = re.compile(
+    r'^profile\.(?:dev|release|test|bench)\.package\.(?:"([^"]+)"|([A-Za-z0-9_-]+))$'
+)
+
+
+def parse_ci_workflow_job_spans(workflow_text: str) -> Dict[str, tuple[int, int]] | None:
+    """Parses 1-indexed `(start_line, end_line)` spans for top-level `jobs:` keys using stdlib only."""
+    lines = workflow_text.splitlines()
+    jobs_line_idx: int | None = None
+    for idx, line in enumerate(lines):
+        if re.match(r"^jobs:\s*(?:#.*)?$", line):
+            jobs_line_idx = idx
+            break
+    if jobs_line_idx is None:
+        return None
+
+    job_starts: List[tuple[str, int]] = []
+    seen_jobs: Set[str] = set()
+    jobs_end_line = len(lines)
+    for lineno in range(jobs_line_idx + 2, len(lines) + 1):
+        line = lines[lineno - 1]
+        if line and not line[0].isspace() and not line.startswith("#"):
+            jobs_end_line = lineno - 1
+            break
+        match = _CI_JOB_KEY_RE.match(line)
+        if match:
+            job_key = match.group(1)
+            if job_key in seen_jobs:
+                return None
+            seen_jobs.add(job_key)
+            job_starts.append((job_key, lineno))
+
+    if not job_starts:
+        return None
+
+    spans: Dict[str, tuple[int, int]] = {}
+    for idx, (job_key, start_line) in enumerate(job_starts):
+        end_line = job_starts[idx + 1][1] - 1 if idx + 1 < len(job_starts) else jobs_end_line
+        spans[job_key] = (start_line, end_line)
+    return spans
+
+
+def _parse_unified_diff_hunks(diff_text: str) -> List[tuple[int, int, int, int]]:
+    hunks: List[tuple[int, int, int, int]] = []
+    for line in diff_text.splitlines():
+        match = _HUNK_HEADER_RE.match(line)
+        if not match:
+            continue
+        old_start = int(match.group(1))
+        old_count = int(match.group(2)) if match.group(2) is not None else 1
+        new_start = int(match.group(3))
+        new_count = int(match.group(4)) if match.group(4) is not None else 1
+        hunks.append((old_start, old_count, new_start, new_count))
+    return hunks
+
+
+def _git_output(args: List[str], repo_root: pathlib.Path | None) -> str:
+    return subprocess.check_output(
+        ["git", *args],
+        cwd=str(repo_root) if repo_root is not None else None,
+        text=True,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def _resolve_diff_refs(
+    base_sha: str,
+    head_sha: str,
+    repo_root: pathlib.Path | None,
+    *,
+    is_main_commit: bool = False,
+) -> tuple[str, str]:
+    if is_main_commit:
+        return f"{base_sha}..{head_sha}", base_sha
+    merge_base = _git_output(["merge-base", base_sha, head_sha], repo_root).strip()
+    if not merge_base:
+        raise ValueError("empty merge-base")
+    return f"{base_sha}...{head_sha}", merge_base
+
+
+def _map_line_to_span(lineno: int, spans: Dict[str, tuple[int, int]]) -> str | None:
+    for key, (start_line, end_line) in spans.items():
+        if start_line <= lineno <= end_line:
+            return key
+    return None
+
+
+def inspect_ci_workflow_diff(
+    base_sha: str,
+    head_sha: str,
+    repo_root: pathlib.Path | None = None,
+    *,
+    is_main_commit: bool = False,
+) -> List[str] | None:
+    """Returns sorted isolated `ci.yml` job keys touched by the diff, or `None` to fail closed."""
+    if not base_sha or not head_sha:
+        return None
+    try:
+        diff_spec, old_ref = _resolve_diff_refs(
+            base_sha, head_sha, repo_root, is_main_commit=is_main_commit
+        )
+        diff_text = _git_output(
+            ["diff", "-U0", diff_spec, "--", CI_WORKFLOW_PATH],
+            repo_root,
+        )
+    except (subprocess.SubprocessError, ValueError):
+        return None
+
+    hunks = _parse_unified_diff_hunks(diff_text)
+    if not hunks:
+        return None
+
+    need_old = any(old_count > 0 for _, old_count, _, _ in hunks)
+    need_new = any(new_count > 0 for _, _, _, new_count in hunks)
+    old_spans: Dict[str, tuple[int, int]] | None = None
+    new_spans: Dict[str, tuple[int, int]] | None = None
+    try:
+        if need_old:
+            old_text = _git_output(["show", f"{old_ref}:{CI_WORKFLOW_PATH}"], repo_root)
+            old_spans = parse_ci_workflow_job_spans(old_text)
+            if old_spans is None:
+                return None
+        if need_new:
+            new_text = _git_output(["show", f"{head_sha}:{CI_WORKFLOW_PATH}"], repo_root)
+            new_spans = parse_ci_workflow_job_spans(new_text)
+            if new_spans is None:
+                return None
+    except subprocess.SubprocessError:
+        return None
+
+    touched_jobs: Set[str] = set()
+    for old_start, old_count, new_start, new_count in hunks:
+        if old_count == 0 and new_count == 0:
+            return None
+        if old_count > 0:
+            assert old_spans is not None
+            for lineno in range(old_start, old_start + old_count):
+                job_key = _map_line_to_span(lineno, old_spans)
+                if job_key is None or job_key in CI_WORKFLOW_GLOBAL_JOBS or job_key not in CI_WORKFLOW_JOB_MAP:
+                    return None
+                touched_jobs.add(job_key)
+        if new_count > 0:
+            assert new_spans is not None
+            for lineno in range(new_start, new_start + new_count):
+                job_key = _map_line_to_span(lineno, new_spans)
+                if job_key is None or job_key in CI_WORKFLOW_GLOBAL_JOBS or job_key not in CI_WORKFLOW_JOB_MAP:
+                    return None
+                touched_jobs.add(job_key)
+
+    return sorted(touched_jobs) if touched_jobs else None
+
+
+def _resolve_android_and_desktop_crates(
+    crates_graph: Dict[str, Dict[str, Any]],
+) -> tuple[Set[str], Set[str]]:
+    android_crates = set(ANDROID_PERF_CARGO_CRATES)
+    if ANDROID_ROOT_CRATE in crates_graph:
+        queue = collections.deque([ANDROID_ROOT_CRATE])
+        android_crates.add(ANDROID_ROOT_CRATE)
+        while queue:
+            curr = queue.popleft()
+            cinfo = crates_graph.get(curr, {})
+            deps = cinfo.get("android_workspace_deps")
+            if deps is None:
+                deps = cinfo.get("workspace_deps", [])
+            for dep in deps:
+                if dep not in android_crates:
+                    android_crates.add(dep)
+                    queue.append(dep)
+    desktop_only_crates = set(crates_graph.keys()) - android_crates
+    return android_crates, desktop_only_crates
+
+
+def _cargo_toml_line_is_desktop_only(
+    lines: List[str],
+    lineno: int,
+    desktop_only_crates: Set[str],
+    desktop_only_dirs: Set[str],
+) -> bool:
+    if lineno < 1 or lineno > len(lines):
+        return False
+    section = ""
+    active_key = ""
+    bracket_depth = 0
+    for idx in range(1, lineno + 1):
+        raw = lines[idx - 1]
+        stripped = raw.strip()
+        sec_match = _TOML_SECTION_RE.match(stripped)
+        if sec_match and bracket_depth == 0:
+            section = sec_match.group(1).strip()
+            active_key = ""
+            continue
+        if bracket_depth == 0:
+            key_match = _TOML_KEY_RE.match(stripped)
+            if key_match:
+                active_key = key_match.group(1)
+        code_part = stripped.split("#", 1)[0]
+        if idx < lineno:
+            bracket_depth = max(
+                0,
+                bracket_depth
+                + code_part.count("{")
+                + code_part.count("[")
+                - code_part.count("}")
+                - code_part.count("]"),
+            )
+
+    target_stripped = lines[lineno - 1].strip()
+    if section in ("profile.release-daemon", "profile.bench-callgrind"):
+        return True
+    pkg_prof = _PROFILE_PKG_SECTION_RE.match(section)
+    if pkg_prof:
+        pkg_name = pkg_prof.group(1) or pkg_prof.group(2)
+        return pkg_name in desktop_only_crates
+    if section == "workspace.dependencies":
+        if target_stripped.startswith("["):
+            return False
+        return active_key in desktop_only_crates or active_key == "windows-sys"
+    if section == "workspace" and active_key == "members":
+        member_match = re.fullmatch(r'"([^"]+)"\s*,?(?:\s*#.*)?', target_stripped)
+        if member_match:
+            return member_match.group(1).rstrip("/") in desktop_only_dirs
+    return False
+
+
+def _inspect_cargo_toml_android_perf(
+    diff_spec: str,
+    old_ref: str,
+    head_sha: str,
+    repo_root: pathlib.Path | None,
+    desktop_only_crates: Set[str],
+    desktop_only_dirs: Set[str],
+) -> bool:
+    try:
+        diff_text = _git_output(["diff", "-U0", diff_spec, "--", "Cargo.toml"], repo_root)
+    except subprocess.SubprocessError:
+        return True
+    hunks = _parse_unified_diff_hunks(diff_text)
+    if not hunks:
+        return True
+
+    old_lines: List[str] | None = None
+    new_lines: List[str] | None = None
+    try:
+        if any(old_count > 0 for _, old_count, _, _ in hunks):
+            old_lines = _git_output(["show", f"{old_ref}:Cargo.toml"], repo_root).splitlines()
+        if any(new_count > 0 for _, _, _, new_count in hunks):
+            new_lines = _git_output(["show", f"{head_sha}:Cargo.toml"], repo_root).splitlines()
+    except subprocess.SubprocessError:
+        return True
+
+    for old_start, old_count, new_start, new_count in hunks:
+        if old_count == 0 and new_count == 0:
+            return True
+        if old_count > 0:
+            assert old_lines is not None
+            for lineno in range(old_start, old_start + old_count):
+                if not _cargo_toml_line_is_desktop_only(
+                    old_lines, lineno, desktop_only_crates, desktop_only_dirs
+                ):
+                    return True
+        if new_count > 0:
+            assert new_lines is not None
+            for lineno in range(new_start, new_start + new_count):
+                if not _cargo_toml_line_is_desktop_only(
+                    new_lines, lineno, desktop_only_crates, desktop_only_dirs
+                ):
+                    return True
+    return False
+
+
+def _parse_cargo_lock_blocks(lock_text: str) -> tuple[List[tuple[int, int, str]], Dict[str, Set[str]]] | None:
+    if tomllib is None:
+        return None
+    try:
+        parsed = tomllib.loads(lock_text)
+    except (tomllib.TOMLDecodeError, ValueError):
+        return None
+    raw_packages = parsed.get("package")
+    if not isinstance(raw_packages, list):
+        return None
+
+    dep_graph: Dict[str, Set[str]] = {}
+    for pkg in raw_packages:
+        if not isinstance(pkg, dict):
+            continue
+        name = pkg.get("name")
+        if not isinstance(name, str) or not name:
+            continue
+        bucket = dep_graph.setdefault(name, set())
+        deps = pkg.get("dependencies")
+        if isinstance(deps, list):
+            for dep_entry in deps:
+                if isinstance(dep_entry, str) and dep_entry.strip():
+                    bucket.add(dep_entry.split()[0])
+
+    lines = lock_text.splitlines()
+    block_starts: List[int] = [
+        idx + 1 for idx, line in enumerate(lines) if line.strip() == "[[package]]"
+    ]
+    if not block_starts:
+        return None
+
+    blocks: List[tuple[int, int, str]] = []
+    for idx, start_line in enumerate(block_starts):
+        end_line = block_starts[idx + 1] - 1 if idx + 1 < len(block_starts) else len(lines)
+        pkg_name: str | None = None
+        for lineno in range(start_line + 1, end_line + 1):
+            match = re.match(r'^name\s*=\s*"([^"]+)"', lines[lineno - 1].strip())
+            if match:
+                pkg_name = match.group(1)
+                break
+        if pkg_name is None:
+            return None
+        blocks.append((start_line, end_line, pkg_name))
+    return blocks, dep_graph
+
+
+def _lock_reachable_packages(
+    roots: Set[str],
+    dep_graph: Dict[str, Set[str]],
+    *,
+    blocked: Set[str] | None = None,
+) -> Set[str]:
+    skip = blocked or set()
+    closure: Set[str] = {r for r in roots if r not in skip}
+    queue = collections.deque(closure)
+    while queue:
+        curr = queue.popleft()
+        for dep in dep_graph.get(curr, set()):
+            if dep in skip or dep in closure:
+                continue
+            closure.add(dep)
+            queue.append(dep)
+    return closure
+
+
+def _map_line_to_lock_pkg(lineno: int, blocks: List[tuple[int, int, str]]) -> str | None:
+    for start_line, end_line, pkg_name in blocks:
+        if start_line <= lineno <= end_line:
+            return pkg_name
+    return None
+
+
+def _inspect_cargo_lock_android_perf(
+    diff_spec: str,
+    old_ref: str,
+    head_sha: str,
+    repo_root: pathlib.Path | None,
+    android_crates: Set[str],
+    desktop_only_crates: Set[str],
+) -> bool:
+    try:
+        diff_text = _git_output(["diff", "-U0", diff_spec, "--", "Cargo.lock"], repo_root)
+    except subprocess.SubprocessError:
+        return True
+    hunks = _parse_unified_diff_hunks(diff_text)
+    if not hunks:
+        return True
+
+    old_parsed: tuple[List[tuple[int, int, str]], Dict[str, Set[str]]] | None = None
+    new_parsed: tuple[List[tuple[int, int, str]], Dict[str, Set[str]]] | None = None
+    try:
+        if any(old_count > 0 for _, old_count, _, _ in hunks):
+            old_parsed = _parse_cargo_lock_blocks(_git_output(["show", f"{old_ref}:Cargo.lock"], repo_root))
+            if old_parsed is None:
+                return True
+        if any(new_count > 0 for _, _, _, new_count in hunks):
+            new_parsed = _parse_cargo_lock_blocks(_git_output(["show", f"{head_sha}:Cargo.lock"], repo_root))
+            if new_parsed is None:
+                return True
+    except subprocess.SubprocessError:
+        return True
+
+    android_reachable: Set[str] = set(android_crates)
+    desktop_reachable: Set[str] = set(desktop_only_crates)
+    for parsed in (old_parsed, new_parsed):
+        if parsed is None:
+            continue
+        _, dep_graph = parsed
+        android_reachable.update(
+            _lock_reachable_packages(android_crates, dep_graph, blocked=desktop_only_crates)
+        )
+        desktop_reachable.update(_lock_reachable_packages(desktop_only_crates, dep_graph))
+
+    touched_packages: Set[str] = set()
+    for old_start, old_count, new_start, new_count in hunks:
+        if old_count == 0 and new_count == 0:
+            return True
+        if old_count > 0:
+            assert old_parsed is not None
+            old_blocks, _ = old_parsed
+            for lineno in range(old_start, old_start + old_count):
+                pkg = _map_line_to_lock_pkg(lineno, old_blocks)
+                if pkg is None:
+                    return True
+                touched_packages.add(pkg)
+        if new_count > 0:
+            assert new_parsed is not None
+            new_blocks, _ = new_parsed
+            for lineno in range(new_start, new_start + new_count):
+                pkg = _map_line_to_lock_pkg(lineno, new_blocks)
+                if pkg is None:
+                    return True
+                touched_packages.add(pkg)
+
+    if not touched_packages:
+        return True
+    for pkg in touched_packages:
+        if pkg in android_reachable or pkg not in desktop_reachable:
+            return True
+    return False
+
+
+def inspect_cargo_android_perf_diff(
+    base_sha: str,
+    head_sha: str,
+    files: List[str],
+    repo_root: pathlib.Path | None = None,
+    rust_crates: Dict[str, Dict[str, Any]] | None = None,
+    *,
+    is_main_commit: bool = False,
+) -> bool:
+    """Returns True if root `Cargo.toml`/`Cargo.lock` diffs impact Android/FFI builds (fail closed)."""
+    touches_cargo_toml = "Cargo.toml" in files
+    touches_cargo_lock = "Cargo.lock" in files
+    if not (touches_cargo_toml or touches_cargo_lock):
+        return False
+    if not base_sha or not head_sha:
+        return True
+
+    crates_graph = rust_crates if rust_crates is not None else DEFAULT_RUST_CRATES
+    android_crates, desktop_only_crates = _resolve_android_and_desktop_crates(crates_graph)
+    desktop_only_dirs = {
+        crates_graph[cname].get("rel_dir", f"crates/{cname}").rstrip("/")
+        for cname in desktop_only_crates
+        if cname in crates_graph
+    }
+    try:
+        diff_spec, old_ref = _resolve_diff_refs(
+            base_sha, head_sha, repo_root, is_main_commit=is_main_commit
+        )
+    except (subprocess.SubprocessError, ValueError):
+        return True
+
+    if touches_cargo_toml and _inspect_cargo_toml_android_perf(
+        diff_spec, old_ref, head_sha, repo_root, desktop_only_crates, desktop_only_dirs
+    ):
+        return True
+    if touches_cargo_lock and _inspect_cargo_lock_android_perf(
+        diff_spec, old_ref, head_sha, repo_root, android_crates, desktop_only_crates
+    ):
+        return True
+    return False
+
+
 def inspect_git_diff_flags(
     base_sha: str,
     head_sha: str,
     files: List[str],
     repo_root: pathlib.Path | None = None,
     rust_crates: Dict[str, Dict[str, Any]] | None = None,
-) -> Dict[str, bool]:
+    *,
+    is_main_commit: bool = False,
+) -> Dict[str, Any]:
     touches_lockfile = any(
         f in ("Cargo.lock", "pubspec.lock", "Cargo.toml", "rust-toolchain.toml")
         for f in files
@@ -761,14 +1292,10 @@ def inspect_git_diff_flags(
         for f in files
         if f.endswith(".rs") and (f.startswith("crates/") or f.startswith(crate_prefixes))
     ]
+    diff_spec = f"{base_sha}..{head_sha}" if is_main_commit else f"{base_sha}...{head_sha}"
     if rs_files and base_sha and head_sha:
         try:
-            diff = subprocess.check_output(
-                ["git", "diff", "-U0", f"{base_sha}...{head_sha}", "--", *rs_files],
-                cwd=str(repo_root) if repo_root is not None else None,
-                text=True,
-                stderr=subprocess.DEVNULL,
-            )
+            diff = _git_output(["diff", "-U0", diff_spec, "--", *rs_files], repo_root)
             for line in diff.splitlines():
                 if not line.startswith(("+", "-")) or line.startswith(("+++", "---")):
                     continue
@@ -782,11 +1309,29 @@ def inspect_git_diff_flags(
                     touches_ffi_abi = True
         except subprocess.SubprocessError:
             touches_public_api = True
+
+    ci_workflow_jobs: List[str] | None = None
+    if CI_WORKFLOW_PATH in files:
+        ci_workflow_jobs = inspect_ci_workflow_diff(
+            base_sha, head_sha, repo_root=repo_root, is_main_commit=is_main_commit
+        )
+
+    cargo_affects_android_perf = inspect_cargo_android_perf_diff(
+        base_sha,
+        head_sha,
+        files,
+        repo_root=repo_root,
+        rust_crates=crates_graph,
+        is_main_commit=is_main_commit,
+    )
+
     return {
         "touches_lockfile": touches_lockfile,
         "touches_ffi_abi": touches_ffi_abi,
         "touches_public_api": touches_public_api,
         "touches_android_cfg": touches_android_cfg,
+        "ci_workflow_jobs": ci_workflow_jobs,
+        "cargo_affects_android_perf": cargo_affects_android_perf,
     }
 
 
@@ -795,13 +1340,12 @@ MAIN_FULL_TRIGGER_FILES: Set[str] = {
     "Cargo.lock",
     "pubspec.yaml",
     "pubspec.lock",
-    ".github/workflows/ci.yml",
 }
 
 
 def plan_single_pr(
     files: List[str],
-    flags: Dict[str, bool],
+    flags: Dict[str, Any],
     rust_crates: Dict[str, Dict[str, Any]] | None = None,
     *,
     is_main_commit: bool = False,
@@ -809,6 +1353,25 @@ def plan_single_pr(
     crates_graph = rust_crates if rust_crates is not None else DEFAULT_RUST_CRATES
 
     if is_main_commit and any(f in MAIN_FULL_TRIGGER_FILES for f in files):
+        cargo_android_perf = bool(flags.get("cargo_affects_android_perf", True))
+        main_android_perf = (
+            any(f in ("pubspec.yaml", "pubspec.lock") for f in files)
+            or bool(flags.get("touches_ffi_abi", False))
+            or any(
+                f.startswith(ANDROID_PERF_TRIGGER_PREFIXES)
+                or f in ANDROID_PERF_TRIGGER_FILES
+                or f.startswith(".cargo/")
+                for f in files
+            )
+            or (any(f in ("Cargo.toml", "Cargo.lock") for f in files) and cargo_android_perf)
+        )
+        if CI_WORKFLOW_PATH in files:
+            scoped_jobs = flags.get("ci_workflow_jobs")
+            if not scoped_jobs or any(
+                job not in CI_WORKFLOW_JOB_MAP or CI_WORKFLOW_JOB_MAP[job].android_perf
+                for job in scoped_jobs
+            ):
+                main_android_perf = True
         return {
             "selected_jobs": list(ALL_JOBS),
             "impacted_crates": sorted(crates_graph.keys()),
@@ -816,7 +1379,7 @@ def plan_single_pr(
             "rust_full_workspace": True,
             "rust_callgrind": True,
             "android_clippy": True,
-            "android_perf": True,
+            "android_perf": main_android_perf,
         }
 
     if files and all(is_non_guarded_doc(f) for f in files):
@@ -870,7 +1433,7 @@ def plan_single_pr(
     has_android_clippy = bool(
         android_impacted_crates & {"bistre-crypto", "bistre-core", "bistre-ffi"}
     )
-    has_android_perf = is_main_commit
+    has_android_perf = False
     has_ffi_boundary = flags["touches_ffi_abi"]
     extra_jobs: Set[str] = set()
 
@@ -883,12 +1446,38 @@ def plan_single_pr(
         if f.startswith(".github/"):
             has_github = True
             has_guard_lint = True
-            if f == ".github/workflows/ci.yml":
-                extra_jobs.update(ALL_JOBS)
-                has_direct_android_edit = True
-                has_dart_guard = True
-                has_rust_full_workspace = True
-                has_rust_callgrind = True
+            if f == CI_WORKFLOW_PATH:
+                scoped_ci_jobs = flags.get("ci_workflow_jobs")
+                if (
+                    isinstance(scoped_ci_jobs, list)
+                    and scoped_ci_jobs
+                    and all(job in CI_WORKFLOW_JOB_MAP for job in scoped_ci_jobs)
+                ):
+                    extra_jobs.update(("guard-and-lint", "workflow-security"))
+                    for job_key in scoped_ci_jobs:
+                        rule = CI_WORKFLOW_JOB_MAP[job_key]
+                        extra_jobs.update(rule.jobs)
+                        if rule.direct_android:
+                            has_direct_android_edit = True
+                        if rule.direct_windows_rust:
+                            has_direct_windows_rust_edit = True
+                        if rule.android_perf:
+                            has_android_perf = True
+                        if rule.android_clippy:
+                            has_android_clippy = True
+                        if rule.dart_guard:
+                            has_dart_guard = True
+                        if rule.rust_full_workspace:
+                            has_rust_full_workspace = True
+                        if rule.rust_callgrind:
+                            has_rust_callgrind = True
+                else:
+                    extra_jobs.update(ALL_JOBS)
+                    has_direct_android_edit = True
+                    has_android_perf = True
+                    has_dart_guard = True
+                    has_rust_full_workspace = True
+                    has_rust_callgrind = True
             elif f.startswith(".github/scripts/"):
                 script_jobs = GITHUB_SCRIPT_JOBS.get(f, ALL_JOBS)
                 extra_jobs.update(script_jobs)
@@ -921,8 +1510,14 @@ def plan_single_pr(
         ):
             has_supply_chain = has_rust_linux = has_rust_windows = True
             has_flutter_ui = has_desktop_linux = has_desktop_windows = True
-            has_android = has_guard_lint = has_ffi_boundary = True
+            has_android = has_guard_lint = True
             has_dart_guard = has_rust_full_workspace = has_rust_callgrind = True
+            if f in ("Cargo.toml", "Cargo.lock"):
+                extra_jobs.add("ffi-roundtrip")
+                if bool(flags.get("cargo_affects_android_perf", True)):
+                    has_android_perf = True
+            else:
+                has_ffi_boundary = True
         if f.startswith(ANDROID_PERF_TRIGGER_PREFIXES) or f in ANDROID_PERF_TRIGGER_FILES or f.startswith(".cargo/"):
             has_android_perf = True
         if f.startswith(CALLGRIND_TRIGGER_PREFIXES) or f in CALLGRIND_TRIGGER_FILES:
@@ -1205,6 +1800,7 @@ def main() -> int:
             files,
             repo_root=repo_root,
             rust_crates=rust_crates,
+            is_main_commit=is_main_commit,
         )
         plan = plan_single_pr(
             files,

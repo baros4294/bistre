@@ -236,7 +236,7 @@ class CiPlannerTests(unittest.TestCase):
             self.assertEqual(ci_planner.format_outputs(pr_plan)["android_clippy"], "true")
 
             main_plan = ci_planner.plan_single_pr([path], NO_FLAGS, is_main_commit=True)
-            self.assertTrue(main_plan["android_perf"], f"Expected main android_perf for {path}")
+            self.assertFalse(main_plan["android_perf"], f"Did not expect main android_perf for {path}")
             self.assertTrue(main_plan["android_clippy"], f"Expected main android_clippy for {path}")
 
         skip_paths = [
@@ -844,6 +844,313 @@ strong-leaf = { path = "../strong-leaf", optional = true }
             )
             self.assertTrue(diff_flags["touches_public_api"])
             self.assertTrue(diff_flags["touches_ffi_abi"])
+
+    def test_all_ci_workflow_jobs_are_mapped_in_planner(self) -> None:
+        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        spans = ci_planner.parse_ci_workflow_job_spans(ci_text)
+        self.assertIsNotNone(spans)
+        assert spans is not None
+        known = set(ci_planner.CI_WORKFLOW_JOB_MAP.keys()) | ci_planner.CI_WORKFLOW_GLOBAL_JOBS
+        self.assertEqual(set(spans.keys()) - known, set())
+        self.assertEqual(known - set(spans.keys()), set())
+
+    def test_ci_workflow_diff_hunk_scoping_and_fallbacks(self) -> None:
+        base_workflow = (
+            "name: CI\n"
+            "on:\n"
+            "  push:\n"
+            "    branches: [main]\n"
+            "env:\n"
+            "  RUST_VERSION: '1.100.0'\n"
+            "jobs:\n"
+            "  plan:\n"
+            "    runs-on: ubuntu-24.04\n"
+            "    steps:\n"
+            "      - run: echo plan\n"
+            "  flutter-desktop:\n"
+            "    runs-on: ubuntu-24.04\n"
+            "    steps:\n"
+            "      - run: echo desktop-build\n"
+            "      - run: echo desktop-flags\n"
+            "  android-apk-verify:\n"
+            "    runs-on: ubuntu-24.04\n"
+            "    steps:\n"
+            "      - run: echo apk-verify\n"
+            "  android-emulator-perf:\n"
+            "    runs-on: ubuntu-24.04\n"
+            "    steps:\n"
+            "      - run: echo emu-perf\n"
+            "  ci-gate:\n"
+            "    runs-on: ubuntu-24.04\n"
+            "    steps:\n"
+            "      - run: echo gate\n"
+        )
+
+        def run_case(mutated_text: str, *, is_main_commit: bool = False) -> tuple[dict, dict]:
+            with tempfile.TemporaryDirectory() as td:
+                repo = pathlib.Path(td)
+
+                def git(*args: str) -> str:
+                    return subprocess.check_output(
+                        ["git", *args], cwd=repo, text=True, stderr=subprocess.DEVNULL
+                    ).strip()
+
+                git("init")
+                wf = repo / ".github/workflows/ci.yml"
+                wf.parent.mkdir(parents=True, exist_ok=True)
+                wf.write_text(base_workflow, encoding="utf-8")
+                git("add", ".")
+                git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "base")
+                base_sha = git("rev-parse", "HEAD")
+
+                wf.write_text(mutated_text, encoding="utf-8")
+                git("add", ".")
+                git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "head")
+                head_sha = git("rev-parse", "HEAD")
+
+                flags = ci_planner.inspect_git_diff_flags(
+                    base_sha,
+                    head_sha,
+                    [".github/workflows/ci.yml"],
+                    repo_root=repo,
+                    is_main_commit=is_main_commit,
+                )
+                plan = ci_planner.plan_single_pr(
+                    [".github/workflows/ci.yml"], flags, is_main_commit=is_main_commit
+                )
+                return plan, ci_planner.format_outputs(plan)
+
+        # Simulate PR #969: editing only flutter-desktop in ci.yml.
+        desktop_edit = base_workflow.replace("echo desktop-flags", "echo desktop-flags-v2")
+        pr_plan, pr_out = run_case(desktop_edit, is_main_commit=False)
+        self.assertEqual(pr_out["android"], "false")
+        self.assertEqual(pr_out["android_perf"], "false")
+        self.assertEqual(pr_plan["selected_jobs"], ["guard-and-lint", "workflow-security"])
+
+        main_plan, main_out = run_case(desktop_edit, is_main_commit=True)
+        self.assertEqual(main_out["android"], "false")
+        self.assertEqual(main_out["android_perf"], "false")
+        self.assertEqual(
+            main_plan["selected_jobs"],
+            ["guard-and-lint", "workflow-security", "flutter-desktop-linux", "flutter-desktop-windows"],
+        )
+
+        # Deletion-only hunk inside flutter-desktop stays scoped.
+        desktop_delete = base_workflow.replace("      - run: echo desktop-flags\n", "")
+        del_plan, del_out = run_case(desktop_delete, is_main_commit=True)
+        self.assertEqual(del_out["android"], "false")
+        self.assertEqual(del_out["android_perf"], "false")
+        self.assertEqual(
+            del_plan["selected_jobs"],
+            ["guard-and-lint", "workflow-security", "flutter-desktop-linux", "flutter-desktop-windows"],
+        )
+
+        # Editing android-apk-verify or android-emulator-perf enables android and android_perf on PRs.
+        for old_str, new_str in (
+            ("echo apk-verify", "echo apk-verify-v2"),
+            ("echo emu-perf", "echo emu-perf-v2"),
+        ):
+            _, android_out = run_case(base_workflow.replace(old_str, new_str), is_main_commit=False)
+            self.assertEqual(android_out["android"], "true")
+            self.assertEqual(android_out["android_perf"], "true")
+
+        # Global env:, plan, ci-gate, deletion in env:, and unmapped job fall back to ALL_JOBS.
+        fallback_variants = (
+            base_workflow.replace("RUST_VERSION: '1.100.0'", "RUST_VERSION: '1.101.0'"),
+            base_workflow.replace("  RUST_VERSION: '1.100.0'\n", ""),
+            base_workflow.replace("echo plan", "echo plan-v2"),
+            base_workflow.replace("echo gate", "echo gate-v2"),
+            base_workflow + "  unmapped-job:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo x\n",
+        )
+        for variant in fallback_variants:
+            fb_main, fb_main_out = run_case(variant, is_main_commit=True)
+            self.assertEqual(fb_main["selected_jobs"], ci_planner.ALL_JOBS)
+            self.assertEqual(fb_main_out["android"], "true")
+            self.assertEqual(fb_main_out["android_perf"], "true")
+
+            _, fb_pr_out = run_case(variant, is_main_commit=False)
+            self.assertEqual(fb_pr_out["android"], "true")
+            self.assertEqual(fb_pr_out["android_perf"], "true")
+
+        # Missing diff SHAs fail closed to ALL_JOBS and full Android checks.
+        missing_flags = ci_planner.inspect_git_diff_flags("", "", [".github/workflows/ci.yml"])
+        self.assertIsNone(missing_flags["ci_workflow_jobs"])
+        missing_main = ci_planner.plan_single_pr(
+            [".github/workflows/ci.yml"], missing_flags, is_main_commit=True
+        )
+        self.assertEqual(missing_main["selected_jobs"], ci_planner.ALL_JOBS)
+        self.assertTrue(missing_main["android_perf"])
+
+    def test_main_commit_android_perf_scoping_and_full_matrix_events(self) -> None:
+        for desktop_path in (
+            "crates/bistre-daemon/src/main.rs",
+            "apps/bistre_app/lib/platform/desktop_host.dart",
+        ):
+            plan = ci_planner.plan_single_pr([desktop_path], NO_FLAGS, is_main_commit=True)
+            self.assertFalse(plan["android_perf"], f"Expected android_perf=False for {desktop_path}")
+            self.assertEqual(ci_planner.format_outputs(plan)["android_perf"], "false")
+
+        for android_path in (
+            "crates/bistre-ffi/src/lib.rs",
+            "apps/bistre_app/lib/main.dart",
+        ):
+            plan = ci_planner.plan_single_pr([android_path], NO_FLAGS, is_main_commit=True)
+            self.assertTrue(plan["android_perf"], f"Expected android_perf=True for {android_path}")
+            self.assertEqual(ci_planner.format_outputs(plan)["android_perf"], "true")
+
+        self.assertFalse(ci_planner.should_plan_selectively("schedule", "refs/heads/main"))
+        self.assertFalse(ci_planner.should_plan_selectively("merge_group", "refs/heads/main"))
+        self.assertFalse(
+            ci_planner.should_plan_selectively("workflow_dispatch", "refs/heads/main", full=True)
+        )
+
+        for cli_args in (
+            ["--event", "schedule", "--ref", "refs/heads/main"],
+            ["--event", "workflow_dispatch", "--ref", "refs/heads/main", "--full"],
+        ):
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "ci_planner.py"), *cli_args],
+                cwd=REPO_ROOT,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            payload = json.loads(proc.stdout)
+            self.assertEqual(payload["plan"]["selected_jobs"], ci_planner.ALL_JOBS)
+            self.assertTrue(payload["plan"]["android_perf"])
+            self.assertEqual(payload["outputs"]["android_perf"], "true")
+
+    def test_cargo_manifest_and_lock_android_perf_scoping(self) -> None:
+        base_cargo_toml = (
+            "[workspace]\n"
+            'resolver = "3"\n'
+            "members = [\n"
+            '  "crates/bistre-core",\n'
+            '  "crates/bistre-ffi",\n'
+            '  "crates/bistre-daemon",\n'
+            '  "tools/bistre-tool",\n'
+            "]\n\n"
+            "[workspace.dependencies]\n"
+            'serde = "1.0"\n'
+            'windows-sys = { version = "0.61", features = ["Win32_Foundation"] }\n\n'
+            "[profile.dev.package.bistre-tool]\n"
+            "opt-level = 2\n\n"
+            "[profile.release]\n"
+            "opt-level = 3\n\n"
+            "[profile.release-daemon]\n"
+            'opt-level = "z"\n'
+        )
+        base_cargo_lock = (
+            "version = 4\n\n"
+            "[[package]]\n"
+            'name = "bistre-core"\n'
+            'version = "2.8.0"\n'
+            'dependencies = ["serde"]\n\n'
+            "[[package]]\n"
+            'name = "bistre-ffi"\n'
+            'version = "2.8.0"\n'
+            'dependencies = ["bistre-core"]\n\n'
+            "[[package]]\n"
+            'name = "bistre-daemon"\n'
+            'version = "2.8.0"\n'
+            'dependencies = ["bistre-core", "daemon-only-dep"]\n\n'
+            "[[package]]\n"
+            'name = "bistre-tool"\n'
+            'version = "2.8.0"\n'
+            'dependencies = ["tool-only-dep"]\n\n'
+            "[[package]]\n"
+            'name = "daemon-only-dep"\n'
+            'version = "1.0.0"\n\n'
+            "[[package]]\n"
+            'name = "tool-only-dep"\n'
+            'version = "1.0.0"\n\n'
+            "[[package]]\n"
+            'name = "serde"\n'
+            'version = "1.0.0"\n'
+        )
+
+        def run_cargo_diff(
+            rel_path: str,
+            new_text: str,
+            *,
+            is_main_commit: bool = False,
+        ) -> tuple[dict, dict]:
+            with tempfile.TemporaryDirectory() as td:
+                repo = pathlib.Path(td)
+
+                def git(*args: str) -> str:
+                    return subprocess.check_output(
+                        ["git", *args], cwd=repo, text=True, stderr=subprocess.DEVNULL
+                    ).strip()
+
+                git("init")
+                (repo / "Cargo.toml").write_text(base_cargo_toml, encoding="utf-8")
+                (repo / "Cargo.lock").write_text(base_cargo_lock, encoding="utf-8")
+                git("add", ".")
+                git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "base")
+                base_sha = git("rev-parse", "HEAD")
+
+                (repo / rel_path).write_text(new_text, encoding="utf-8")
+                git("add", ".")
+                git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "head")
+                head_sha = git("rev-parse", "HEAD")
+
+                flags = ci_planner.inspect_git_diff_flags(
+                    base_sha,
+                    head_sha,
+                    [rel_path],
+                    repo_root=repo,
+                    is_main_commit=is_main_commit,
+                )
+                plan = ci_planner.plan_single_pr([rel_path], flags, is_main_commit=is_main_commit)
+                return plan, ci_planner.format_outputs(plan)
+
+        # Desktop-only Cargo.toml edits skip android_perf on both PR and main.
+        for toml_mut in (
+            base_cargo_toml.replace('[profile.release-daemon]\nopt-level = "z"', '[profile.release-daemon]\nopt-level = "s"'),
+            base_cargo_toml.replace("[profile.dev.package.bistre-tool]\nopt-level = 2", "[profile.dev.package.bistre-tool]\nopt-level = 3"),
+            base_cargo_toml.replace('windows-sys = { version = "0.61", features = ["Win32_Foundation"] }', 'windows-sys = { version = "0.62", features = ["Win32_Foundation"] }'),
+        ):
+            for is_main in (False, True):
+                plan, out = run_cargo_diff("Cargo.toml", toml_mut, is_main_commit=is_main)
+                self.assertFalse(plan["android_perf"])
+                self.assertEqual(out["android_perf"], "false")
+
+        # Shared or Android-impacting Cargo.toml edits enable android_perf.
+        for toml_mut in (
+            base_cargo_toml.replace('serde = "1.0"', 'serde = "1.1"'),
+            base_cargo_toml.replace("[profile.release]\nopt-level = 3", "[profile.release]\nopt-level = 2"),
+        ):
+            plan, out = run_cargo_diff("Cargo.toml", toml_mut, is_main_commit=False)
+            self.assertTrue(plan["android_perf"])
+            self.assertEqual(out["android_perf"], "true")
+
+        # Desktop-only Cargo.lock edits (bistre-daemon, bistre-tool, or their exclusive deps) skip android_perf.
+        for lock_mut in (
+            base_cargo_lock.replace('name = "bistre-daemon"\nversion = "2.8.0"', 'name = "bistre-daemon"\nversion = "2.8.1"'),
+            base_cargo_lock.replace('name = "bistre-tool"\nversion = "2.8.0"', 'name = "bistre-tool"\nversion = "2.8.1"'),
+            base_cargo_lock.replace('name = "daemon-only-dep"\nversion = "1.0.0"', 'name = "daemon-only-dep"\nversion = "1.0.1"'),
+        ):
+            for is_main in (False, True):
+                plan, out = run_cargo_diff("Cargo.lock", lock_mut, is_main_commit=is_main)
+                self.assertFalse(plan["android_perf"])
+                self.assertEqual(out["android_perf"], "false")
+
+        # Android/FFI or shared dependency Cargo.lock edits enable android_perf.
+        for lock_mut in (
+            base_cargo_lock.replace('name = "bistre-ffi"\nversion = "2.8.0"', 'name = "bistre-ffi"\nversion = "2.8.1"'),
+            base_cargo_lock.replace('name = "serde"\nversion = "1.0.0"', 'name = "serde"\nversion = "1.0.1"'),
+        ):
+            plan, out = run_cargo_diff("Cargo.lock", lock_mut, is_main_commit=False)
+            self.assertTrue(plan["android_perf"])
+            self.assertEqual(out["android_perf"], "true")
+
+        # Missing git diff SHAs fail closed to android_perf=True for root Cargo manifests.
+        for rel_path in ("Cargo.toml", "Cargo.lock"):
+            missing = ci_planner.inspect_git_diff_flags("", "", [rel_path])
+            self.assertTrue(missing["cargo_affects_android_perf"])
+            plan = ci_planner.plan_single_pr([rel_path], missing)
+            self.assertTrue(plan["android_perf"])
 
     def test_ci_planner_static_repo_paths_exist(self) -> None:
         discovered = ci_planner.discover_workspace_crates(REPO_ROOT)
@@ -1535,7 +1842,6 @@ class AutomergeWorkflowTests(unittest.TestCase):
             "ghs_fallback_token",
             head_ref="chore/release-train",
             author="github-actions[bot]",
-            now_epoch=1798412400,
         )
         self.assertEqual(bot_proc.returncode, 0)
         self.assertTrue(any(c["args"][:2] == ["pr", "merge"] for c in bot_calls))
@@ -1547,7 +1853,6 @@ class AutomergeWorkflowTests(unittest.TestCase):
             head_ref="chore/release-train",
             author="baros4294",
             token_owner="baros4294",
-            now_epoch=1798412400,
         )
         self.assertEqual(owner_proc.returncode, 0)
         self.assertTrue(any(c["args"][:2] == ["pr", "merge"] for c in owner_calls))
@@ -1559,67 +1864,27 @@ class AutomergeWorkflowTests(unittest.TestCase):
             head_ref="chore/release-train",
             author="untrusted-user",
             token_owner="baros4294",
-            now_epoch=1798412400,
         )
         self.assertEqual(stranger_proc.returncode, 0)
         self.assertIn("is not in automerge allowlist; skipping.", stranger_proc.stdout)
         self.assertFalse(any(c["args"][:2] == ["pr", "merge"] for c in stranger_calls))
 
-    def test_automerge_holds_release_train_until_v3_0_0_cut(self) -> None:
+    def test_automerge_has_no_expired_release_train_hold_shim(self) -> None:
         workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
+        self.assertNotIn("1798412400", workflow_text)
+        self.assertNotIn("2026-12-27T23:00:00Z", workflow_text)
         script = _extract_automerge_run_script(workflow_text)
 
-        held_proc, held_calls = _run_automerge_with_stub_gh(
+        proc, calls = _run_automerge_with_stub_gh(
             script,
             "",
             "ghs_fallback_token",
             head_ref="chore/release-train",
             author="github-actions[bot]",
-            now_epoch=1798412399,
         )
-        self.assertEqual(held_proc.returncode, 0, held_proc.stderr)
-        self.assertIn("2026-12-27T23:00:00Z", held_proc.stdout)
-        self.assertIn("v2.9.0", held_proc.stdout)
-        self.assertIn("v3.0.0", held_proc.stdout)
-        self.assertFalse(any(c["args"][:2] == ["pr", "merge"] for c in held_calls))
-        close_calls = [c["args"] for c in held_calls if c["args"][:2] == ["pr", "close"]]
-        self.assertEqual(
-            close_calls,
-            [
-                [
-                    "pr",
-                    "close",
-                    "42",
-                    "--repo",
-                    "baros4294/bistre",
-                    "--delete-branch",
-                    "--comment",
-                    "Closing release train PR: v2.9.0 is intentionally skipped to go straight from v2.8.0 to v3.0.0 at 2026-12-27T23:00:00Z.",
-                ]
-            ],
-        )
-
-        stitch_proc, stitch_calls = _run_automerge_with_stub_gh(
-            script,
-            "ghp_custom_token",
-            "ghs_fallback_token",
-            head_ref="stitch/unrelated-pr",
-            author="bot",
-            now_epoch=1798412399,
-        )
-        self.assertEqual(stitch_proc.returncode, 0, stitch_proc.stderr)
-        self.assertTrue(any(c["args"][:2] == ["pr", "merge"] for c in stitch_calls))
-
-        released_proc, released_calls = _run_automerge_with_stub_gh(
-            script,
-            "",
-            "ghs_fallback_token",
-            head_ref="chore/release-train",
-            author="github-actions[bot]",
-            now_epoch=1798412400,
-        )
-        self.assertEqual(released_proc.returncode, 0, released_proc.stderr)
-        self.assertTrue(any(c["args"][:2] == ["pr", "merge"] for c in released_calls))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertFalse(any(c["args"][:2] == ["pr", "close"] for c in calls))
+        self.assertTrue(any(c["args"][:2] == ["pr", "merge"] for c in calls))
 
     def test_automerge_skips_dirty_pr_in_queue_mode_and_merges_clean_prs(self) -> None:
         workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
@@ -1729,48 +1994,85 @@ class AutomergeWorkflowTests(unittest.TestCase):
         self.assertIn("tls handshake timeout", train_text)
         self.assertIn("temporary failure in name resolution", train_text)
 
-    def test_release_train_holds_until_v3_0_0_cut_unless_dispatched(self) -> None:
+    def test_release_train_forwards_bump_and_version_inputs_without_hold_shim(self) -> None:
         train_text = (REPO_ROOT / ".github/workflows/release-train.yml").read_text(encoding="utf-8")
         self.assertNotIn("\u2014", train_text)
-        self.assertGreaterEqual(train_text.count("steps.hold.outputs.held != 'true'"), 5)
-        hold_script = _extract_automerge_run_script(train_text)
+        self.assertNotIn("1798412400", train_text)
+        self.assertNotIn("steps.hold", train_text)
+        self.assertIn("INPUT_BUMP: ${{ inputs.bump }}", train_text)
+        self.assertIn("INPUT_VERSION: ${{ inputs.version }}", train_text)
+        self.assertIn(
+            'dry_json="$(./target/release/bistre-tool release-prepare --dry-run --json "${prepare_args[@]}")"',
+            train_text,
+        )
+        self.assertIn(
+            './target/release/bistre-tool release-prepare --json "${prepare_args[@]}" >/dev/null',
+            train_text,
+        )
+
+        eval_step = train_text.split("- name: Evaluate commits and open or update release train PR\n", 1)[1]
+        eval_script = _extract_automerge_run_script(eval_step)
 
         cases = (
-            ("schedule", 1798412399, "held=true", True),
-            ("workflow_dispatch", 1798412399, "held=false", False),
-            ("schedule", 1798412400, "held=false", False),
+            ("auto", "", ["release-prepare", "--dry-run", "--json"], 0),
+            ("major", "", ["release-prepare", "--dry-run", "--json", "--bump", "major"], 0),
+            ("auto", "3.0.0", ["release-prepare", "--dry-run", "--json", "--version", "3.0.0"], 0),
+            ("major", "3.0.0", [], 1),
         )
-        for event_name, now_epoch, expected_output, expect_log in cases:
+        for input_bump, input_version, expected_args, expected_rc in cases:
             with tempfile.TemporaryDirectory() as td:
                 root = pathlib.Path(td)
-                gh_output = root / "github_output"
-                gh_output.write_text("", encoding="utf-8")
-                stub_date = root / "date"
-                stub_date.write_text(
+                bin_dir = root / "target" / "release"
+                bin_dir.mkdir(parents=True)
+                log_path = root / "bistre_tool_calls.jsonl"
+                stub_tool = bin_dir / "bistre-tool"
+                stub_tool.write_text(
                     "#!/usr/bin/env python3\n"
-                    "import sys\n"
-                    "if sys.argv[1:] == ['-u', '+%s']:\n"
-                    f"    print({now_epoch})\n"
-                    "else:\n"
-                    "    raise SystemExit(f'unexpected date args: {sys.argv[1:]}')\n",
+                    "import json, pathlib, sys\n"
+                    f"log = pathlib.Path({str(log_path)!r})\n"
+                    "with log.open('a', encoding='utf-8') as f:\n"
+                    "    f.write(json.dumps(sys.argv[1:]) + '\\n')\n"
+                    "print(json.dumps({\n"
+                    "    'needs_release': True,\n"
+                    "    'base_tag': 'v2.8.0',\n"
+                    "    'current_semver': '2.8.0',\n"
+                    "    'next_semver': '3.0.0',\n"
+                    "    'bump': 'major',\n"
+                    "    'total_commits': 5,\n"
+                    "    'user_facing_commits': 2,\n"
+                    "}))\n",
                     encoding="utf-8",
                 )
-                os.chmod(stub_date, stat.S_IRWXU)
+                os.chmod(stub_tool, stat.S_IRWXU)
                 env = {
                     **os.environ,
-                    "PATH": f"{root}{os.pathsep}{os.environ.get('PATH', '')}",
-                    "EVENT_NAME": event_name,
-                    "GITHUB_OUTPUT": str(gh_output),
+                    "AUTOMERGE_TOKEN": "",
+                    "GITHUB_FALLBACK_TOKEN": "ghs_test",
+                    "REPO": "baros4294/bistre",
+                    "EVENT_NAME": "workflow_dispatch",
+                    "INPUT_DRY_RUN": "true",
+                    "INPUT_MIN_COMMITS": "1",
+                    "INPUT_BUMP": input_bump,
+                    "INPUT_VERSION": input_version,
                 }
                 proc = subprocess.run(
-                    ["bash", "-c", hold_script], env=env, check=False, capture_output=True, text=True
+                    ["bash", "-c", eval_script],
+                    cwd=root,
+                    env=env,
+                    check=False,
+                    capture_output=True,
+                    text=True,
                 )
-                self.assertEqual(proc.returncode, 0, f"{event_name}@{now_epoch}: {proc.stderr}")
-                self.assertEqual(gh_output.read_text(encoding="utf-8").strip(), expected_output)
-                if expect_log:
-                    self.assertIn("v2.9.0", proc.stdout)
-                    self.assertIn("2026-12-27T23:00:00Z", proc.stdout)
-                    self.assertIn("v3.0.0", proc.stdout)
+                self.assertEqual(
+                    proc.returncode,
+                    expected_rc,
+                    f"bump={input_bump!r}, version={input_version!r}: {proc.stderr}",
+                )
+                if expected_rc == 0:
+                    calls = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
+                    self.assertEqual(calls, [expected_args])
+                else:
+                    self.assertFalse(log_path.exists())
 
 
 def _run_release_tag_with_stub_gh(
@@ -3403,6 +3705,112 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         self.assertIn("release-tools-linux-x64", prepare_ota_job)
         self.assertNotIn("install-rust.sh", prepare_ota_job)
         self.assertNotIn("cargo build", prepare_ota_job)
+
+    def test_release_workflow_omits_analyze_size_and_retries_gh_calls(self) -> None:
+        release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        self.assertNotIn("--analyze-size", release_text)
+        self.assertIn(
+            "flutter build linux --release --no-pub --obfuscate --split-debug-info=build/debug-info",
+            release_text,
+        )
+        self.assertIn(
+            "flutter build windows --release --no-pub --obfuscate --split-debug-info=build/debug-info",
+            release_text,
+        )
+        self.assertIn(
+            "flutter build apk --release --target-platform android-arm64 --obfuscate --split-debug-info=build/debug-info",
+            release_text,
+        )
+
+        ci_job = release_text.split("  ci:\n", 1)[1].split("  build-release-tools:\n", 1)[0]
+        self.assertNotIn("actions/checkout", ci_job)
+        self.assertIn("actions: read", ci_job)
+        self.assertIn("gh_retry()", ci_job)
+        self.assertIn('passed="$(gh_retry run list', ci_job)
+        raw_ci_gh = [
+            line.strip()
+            for line in ci_job.splitlines()
+            if re.search(r'(?:^|\$\()\s*gh\s+(?:run|api|release)\b', line)
+        ]
+        self.assertEqual(raw_ci_gh, [], f"Unretried gh call in release.yml ci job: {raw_ci_gh}")
+
+        publish_job = release_text.split("  sign-and-publish:\n", 1)[1]
+        gh_lines = [
+            line.strip()
+            for line in publish_job.splitlines()
+            if re.search(r'\bgh\s+(?:api|release)\b', line)
+        ]
+        self.assertEqual(len(gh_lines), 6, f"Expected 6 gh calls in sign-and-publish, got: {gh_lines}")
+        for line in gh_lines:
+            self.assertIn(
+                "bash .github/scripts/with-download-retry.sh gh ",
+                line,
+                f"Unretried gh invocation in sign-and-publish: {line}",
+            )
+
+    def test_with_download_retry_keeps_stdout_clean_across_transient_retry(self) -> None:
+        script_path = SCRIPTS_DIR / "with-download-retry.sh"
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = pathlib.Path(tmp)
+            counter = tmp_dir / "attempts.txt"
+            flaky = tmp_dir / "flaky.sh"
+            flaky.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                f'count_file="{counter}"\n'
+                'n=0\n'
+                'if [ -f "$count_file" ]; then n="$(cat "$count_file")"; fi\n'
+                'n=$((n + 1))\n'
+                'printf "%s" "$n" > "$count_file"\n'
+                'if [ "$n" -eq 1 ]; then\n'
+                '  printf "partial-corrupt-stdout\\n"\n'
+                '  printf "gh: Service Unavailable (HTTP 503)\\n" >&2\n'
+                '  exit 1\n'
+                'fi\n'
+                'printf \'{"assets":[{"name":"bistre.tar.gz","size":42}]}\\n\'\n',
+                encoding="utf-8",
+            )
+            flaky.chmod(0o755)
+            env = {
+                **os.environ,
+                "WITH_DOWNLOAD_RETRY_BASE_DELAY_SECONDS": "0",
+                "WITH_DOWNLOAD_RETRY_JITTER_SECONDS": "0",
+            }
+            proc = subprocess.run(
+                ["bash", str(script_path), str(flaky)],
+                capture_output=True,
+                text=True,
+                env=env,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(counter.read_text(encoding="utf-8"), "2")
+            self.assertEqual(
+                json.loads(proc.stdout),
+                {"assets": [{"name": "bistre.tar.gz", "size": 42}]},
+            )
+            self.assertIn("partial-corrupt-stdout", proc.stderr)
+            self.assertIn("HTTP 503", proc.stderr)
+
+            non_transient = tmp_dir / "fail422.sh"
+            non_transient.write_text(
+                "#!/usr/bin/env bash\n"
+                'printf "ignored-stdout\\n"\n'
+                'printf "gh: Validation Failed (HTTP 422)\\n" >&2\n'
+                "exit 1\n",
+                encoding="utf-8",
+            )
+            non_transient.chmod(0o755)
+            fail_proc = subprocess.run(
+                ["bash", str(script_path), str(non_transient)],
+                capture_output=True,
+                text=True,
+                env=env,
+                check=False,
+            )
+            self.assertEqual(fail_proc.returncode, 1)
+            self.assertEqual(fail_proc.stdout, "")
+            self.assertIn("HTTP 422", fail_proc.stderr)
 
     def test_ci_workflow_optimizations_preserve_gates(self) -> None:
         ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")

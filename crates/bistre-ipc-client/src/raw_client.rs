@@ -13,7 +13,7 @@ use bistre_protocol::{
     decode_linux_clipboard, decode_opt_raw_bytes,
 };
 use parking_lot::Mutex;
-use serde_json::Value;
+use serde_json::value::RawValue;
 use tokio::sync::{broadcast, watch};
 
 use crate::DaemonRelauncher;
@@ -224,21 +224,9 @@ impl IpcRawClient {
             .into_payload_json()
     }
 
-    /// Dispatches one JSON RPC call to `bistre-daemon`, enforcing `bistre-protocol` wait tiers
-    /// and strict `D5-6` non-replay semantics for mutating methods.
-    pub async fn call_raw(&self, method: &str, params: Value) -> BistreResult<Value> {
-        let params_json = serde_json::to_string(&params)
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_encode"))?;
-        let raw = self.call_raw_json(method, &params_json).await?;
-        serde_json::from_str(&raw)
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_decode"))
-    }
-
     /// Calls a daemon RPC returning [`BinaryRpcPayload::RawBytes`] without base64 or JSON encoding.
-    pub async fn call_raw_bytes(&self, method: &str, params: Value) -> BistreResult<Vec<u8>> {
-        let params_json = serde_json::to_string(&params)
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_encode"))?;
-        let resp = self.call_raw_response(method, &params_json).await?;
+    pub async fn call_raw_bytes(&self, method: &str, params_json: &str) -> BistreResult<Vec<u8>> {
+        let resp = self.call_raw_response(method, params_json).await?;
         match resp.binary_payload {
             Some(BinaryRpcPayload::RawBytes(bytes)) => Ok(bytes),
             _ => Err(BistreError::with_detail(
@@ -252,11 +240,9 @@ impl IpcRawClient {
     pub async fn call_opt_raw_bytes(
         &self,
         method: &str,
-        params: Value,
+        params_json: &str,
     ) -> BistreResult<Option<Vec<u8>>> {
-        let params_json = serde_json::to_string(&params)
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_encode"))?;
-        let resp = self.call_raw_response(method, &params_json).await?;
+        let resp = self.call_raw_response(method, params_json).await?;
         match resp.binary_payload {
             Some(BinaryRpcPayload::OptRawBytes(bytes)) => decode_opt_raw_bytes(&bytes),
             _ => Err(BistreError::with_detail(
@@ -277,9 +263,12 @@ impl IpcRawClient {
     }
 
     /// Forwards a Linux desktop helper action (`pick_folder`, `notify`, `open_*`, `speak_*`) to `bistre-daemon`.
-    pub async fn linux_host_call(&self, action: String, args: Value) -> BistreResult<Value> {
-        self.call_raw("_host_linux_call", serde_json::json!([action, args]))
-            .await
+    pub async fn linux_host_call(&self, action: &str, args_json: &str) -> BistreResult<String> {
+        let raw_args: &RawValue = serde_json::from_str(args_json)
+            .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "args"))?;
+        let params_json = serde_json::to_string(&(action, raw_args))
+            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_encode"))?;
+        self.call_raw_json("_host_linux_call", &params_json).await
     }
 
     /// Forwards raw RIFF/WAVE bytes to `bistre-daemon` for Linux playback over binary IPC.
@@ -373,5 +362,85 @@ const fn wait_duration(wait: RpcWaitKind) -> Duration {
     match wait {
         RpcWaitKind::Reply => IPC_REPLY_TIMEOUT,
         RpcWaitKind::Work => IPC_WORK_REPLY_TIMEOUT,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    fn collect_prod_rs_files(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
+        for entry in std::fs::read_dir(dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            if entry.file_type()?.is_dir() {
+                if path.file_name().is_some_and(|n| n == "tests") {
+                    continue;
+                }
+                collect_prod_rs_files(&path, out)?;
+            } else if path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("rs"))
+            {
+                let is_test_file = path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .is_some_and(|s| s == "tests" || s.ends_with("_tests"));
+                if !is_test_file {
+                    out.push(path);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn contains_forbidden_json_dom(line: &str) -> bool {
+        let code = line.split("//").next().unwrap_or_default();
+        code.contains("serde_json::Value")
+            || code.contains("serde_json::json!")
+            || code.contains("json!(")
+    }
+
+    #[test]
+    fn prod_ipc_ffi_storage_daemon_have_zero_serde_json_value_dom()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(Path::parent)
+            .ok_or("missing workspace root")?;
+        let target_dirs = [
+            "crates/bistre-ipc-client/src",
+            "crates/bistre-ffi/src",
+            "crates/bistre-storage/src",
+            "crates/bistre-daemon/src",
+        ];
+        let mut violations = Vec::new();
+        for rel in target_dirs {
+            let mut files = Vec::new();
+            collect_prod_rs_files(&workspace_root.join(rel), &mut files)?;
+            for file in files {
+                let source = std::fs::read_to_string(&file)?;
+                let lines: Vec<&str> = source.lines().collect();
+                for (idx, line) in lines.iter().enumerate() {
+                    let trimmed = line.trim();
+                    if trimmed == "#[cfg(test)]"
+                        && lines.get(idx + 1).is_some_and(|next| {
+                            next.trim_start().starts_with("mod ") && next.contains('{')
+                        })
+                    {
+                        break;
+                    }
+                    if contains_forbidden_json_dom(trimmed) {
+                        violations.push(format!("{}:{}: {trimmed}", file.display(), idx + 1));
+                    }
+                }
+            }
+        }
+        assert!(
+            violations.is_empty(),
+            "found forbidden serde_json::Value or json! DOM usage in production files:\n{}",
+            violations.join("\n")
+        );
+        Ok(())
     }
 }

@@ -42,7 +42,46 @@ jobs:
           SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          passed="$(gh run list --repo "$REPO" --workflow ci.yml --commit "$SHA" --status success \
+
+          gh_retry() {
+            local max_attempts=3
+            local delay="${RELEASE_CI_RETRY_DELAY_SECONDS:-5}"
+            local attempt=1
+            local out_file err_file rc err_text err_lc
+            local http_net_re='(^|[^[:alnum:]#/])(429|500|502|503|504)([^[:alnum:]/]|$)|too many requests|bad gateway|service unavailable|gateway timeout|internal server error|connection reset|connection refused|broken pipe|timed out|i/o timeout|tls handshake timeout|temporary failure in name resolution|no such host|(^|[^[:alnum:]])eof([^[:alnum:]]|$)'
+            out_file="$(mktemp)"
+            err_file="$(mktemp)"
+            while true; do
+              rc=0
+              gh "$@" >"$out_file" 2>"$err_file" || rc=$?
+              if [ "$rc" -eq 0 ]; then
+                cat "$out_file"
+                if [ -s "$err_file" ]; then
+                  cat "$err_file" >&2
+                fi
+                rm -f "$out_file" "$err_file"
+                return 0
+              fi
+              if [ -s "$out_file" ]; then
+                cat "$out_file" >&2
+              fi
+              if [ -s "$err_file" ]; then
+                cat "$err_file" >&2
+              fi
+              err_text="$(cat "$err_file" "$out_file")"
+              err_lc="${err_text,,}"
+              if [ "$attempt" -lt "$max_attempts" ] && [[ "$err_lc" =~ $http_net_re ]]; then
+                echo "Transient gh error on attempt ${attempt}/${max_attempts}; retrying in ${delay}s..." >&2
+                sleep "$delay"
+                attempt=$((attempt + 1))
+                continue
+              fi
+              rm -f "$out_file" "$err_file"
+              return "$rc"
+            done
+          }
+
+          passed="$(gh_retry run list --repo "$REPO" --workflow ci.yml --commit "$SHA" --status success \
             --limit 100 --json event \
             --jq '[.[] | select(.event == "push" or .event == "workflow_dispatch")] | length')"
           if [ "$passed" -eq 0 ]; then
@@ -301,12 +340,10 @@ jobs:
               bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
             fi
             if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-              flutter build linux --release --no-pub --analyze-size --dart-define=BISTRE_TARGET_PLATFORM=linux
               flutter build linux --release --no-pub --obfuscate --split-debug-info=build/debug-info --dart-define=BISTRE_TARGET_PLATFORM=linux
               rm -f build/linux/x64/release/bundle/data/flutter_assets/shaders/ink_sparkle.frag \
                     build/linux/x64/release/bundle/data/flutter_assets/shaders/stretch_effect.frag
             else
-              flutter build windows --release --no-pub --analyze-size --dart-define=BISTRE_TARGET_PLATFORM=windows
               flutter build windows --release --no-pub --obfuscate --split-debug-info=build/debug-info --dart-define=BISTRE_TARGET_PLATFORM=windows
               rm -f build/windows/x64/runner/Release/data/flutter_assets/shaders/ink_sparkle.frag \
                     build/windows/x64/runner/Release/data/flutter_assets/shaders/stretch_effect.frag
@@ -511,7 +548,6 @@ jobs:
           fi
           # Omit --no-pub so Flutter regenerates GeneratedPluginRegistrant.java in releaseMode
           # without dev_dependencies (integration_test); package_config is already up to date.
-          bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-arm64 --analyze-size --dart-define=BISTRE_TARGET_PLATFORM=android
           bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-arm64 --obfuscate --split-debug-info=build/debug-info --dart-define=BISTRE_TARGET_PLATFORM=android
       - name: Verify 16KB ELF alignment, permissions, and budgets of the intermediate
         shell: bash
@@ -965,7 +1001,7 @@ jobs:
             prerelease_flag="true"
           fi
           existing_releases="$(
-            gh api --paginate "repos/${REPO}/releases" \
+            bash .github/scripts/with-download-retry.sh gh api --paginate "repos/${REPO}/releases" \
               | jq -sc --arg tag "$RELEASE_TAG" '[add[]? | select(.tag_name == $tag) | {id, draft}]'
           )"
           published_ids="$(jq -r '[.[] | select(.draft | not) | .id] | map(tostring) | join(", ")' <<< "$existing_releases")"
@@ -980,14 +1016,14 @@ jobs:
             exit 1
           elif [ "$draft_count" -eq 1 ]; then
             echo "Reusing existing draft release for ${RELEASE_TAG} (release ID: ${draft_ids})."
-            gh release edit "$RELEASE_TAG" \
+            bash .github/scripts/with-download-retry.sh gh release edit "$RELEASE_TAG" \
               --repo "$REPO" \
               --draft=true \
               --prerelease="$prerelease_flag" \
               --title "Bistre ${RELEASE_TAG}" \
               --notes-file unsigned-manifest/release-notes.md
           else
-            gh release create "$RELEASE_TAG" \
+            bash .github/scripts/with-download-retry.sh gh release create "$RELEASE_TAG" \
               --repo "$REPO" \
               --verify-tag \
               --draft \
@@ -996,7 +1032,7 @@ jobs:
               --notes-file unsigned-manifest/release-notes.md
           fi
           bash .github/scripts/with-download-retry.sh gh release upload "$RELEASE_TAG" --repo "$REPO" --clobber dist/*
-          remote_json="$(gh release view "$RELEASE_TAG" --repo "$REPO" --json assets)"
+          remote_json="$(bash .github/scripts/with-download-retry.sh gh release view "$RELEASE_TAG" --repo "$REPO" --json assets)"
           export REMOTE_ASSETS_JSON="$remote_json"
           python3 - <<'PY'
           import json, os, pathlib, sys
