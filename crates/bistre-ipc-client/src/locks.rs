@@ -286,7 +286,10 @@ pub(crate) async fn wait_until_writer_lock_free(data_dir: &Path, limit: Duration
     wait_until(limit, || writer_lock_is_free(data_dir), true).await
 }
 
-async fn stop_outdated_daemon(endpoint: &str, data_dir: Option<&Path>) -> BistreResult<()> {
+pub(crate) async fn stop_outdated_daemon(
+    endpoint: &str,
+    data_dir: Option<&Path>,
+) -> BistreResult<()> {
     if let Err(err) = request_daemon_shutdown(endpoint).await {
         tracing::debug!(
             key = err.key.as_key(),

@@ -9,7 +9,11 @@ part 'api_ffi_types.dart';
 
 /// Thin direct `dart:ffi` wrapper around `libbistre_ffi`.
 class BistreNativeBridge {
-  BistreNativeBridge._(this._lib);
+  BistreNativeBridge._(this._lib) {
+    if (Platform.isWindows || Platform.isLinux) {
+      _warmRuntime();
+    }
+  }
 
   /// Creates a bridge bound to [lib] without eagerly resolving any FFI symbols.
   BistreNativeBridge.fromLibrary(DynamicLibrary lib) : _lib = lib;
@@ -100,8 +104,14 @@ class BistreNativeBridge {
       .lookupFunction<_SyncBuf1Native, _SyncBuf1Dart>(
         'bistre_project_branch_compare_bin',
       );
+  late final _SyncVoid0Dart _warmRuntime = _lib
+      .lookupFunction<_SyncVoid0Native, _SyncVoid0Dart>('bistre_warm_runtime');
   late final _Async2Dart _initRuntime = _lib
       .lookupFunction<_Async2Native, _Async2Dart>('bistre_init_runtime');
+  late final _Async2UsizeDart _initAndBootSnapshotBin = _lib
+      .lookupFunction<_Async2UsizeNative, _Async2UsizeDart>(
+        'bistre_init_and_boot_snapshot_bin',
+      );
   late final _Async0Dart _shutdownRuntime = _lib
       .lookupFunction<_Async0Native, _Async0Dart>('bistre_shutdown_runtime');
   late final _Async0Dart _reclaimIdleMemory = _lib
@@ -320,6 +330,23 @@ class BistreNativeBridge {
           ),
         ),
       );
+
+  Future<Uint8List> initAndBootSnapshotBin({
+    required String dataDir,
+    Uint8List? vaultKey,
+    int nodeWindowLimit = 80,
+  }) => _withUtf8(
+    dataDir,
+    (dp, dl) => _withBytes(
+      vaultKey ?? const <int>[],
+      (kp, kl) => _expectBytes(
+        _invokeAsync(
+          (id, cb) =>
+              _initAndBootSnapshotBin(id, dp, dl, kp, kl, nodeWindowLimit, cb),
+        ),
+      ),
+    ),
+  );
 
   Future<void> shutdownRuntime() => _expectVoid(_invokeAsync(_shutdownRuntime));
   Future<void> reclaimIdleMemory() =>

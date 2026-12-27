@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use crate::state::ActiveEngine;
 use crate::state::{
     LIFECYCLE_LOCK, OpenedEngine, cancel_event_subscribers, current_engine, current_event_stream,
-    ffi_err, install_engine, open_engine, retire_engine,
+    ffi_err, install_engine, open_engine, open_engine_with_boot_snapshot, retire_engine,
 };
 
 mod action_stream;
@@ -143,6 +143,23 @@ where
 /// Initializes the local Rust engine or connects to `bistre-daemon`, returning `AppHealthSnapshot` JSON.
 pub async fn init_runtime(data_dir: String, vault_key: Option<Vec<u8>>) -> Result<String, String> {
     init_runtime_with(|| open_engine(&data_dir, vault_key)).await
+}
+
+/// Initializes the local Rust engine or connects to `bistre-daemon` via a single `ipc_mux_boot`
+/// handshake, returning the compact little-endian `BootSnapshotBytes` in one FFI call.
+pub async fn init_and_boot_snapshot_bin(
+    data_dir: String,
+    vault_key: Option<Vec<u8>>,
+    node_window_limit: usize,
+) -> Result<Vec<u8>, String> {
+    let _lifecycle = LIFECYCLE_LOCK.lock().await;
+    if let Err(err) = retire_engine().await {
+        tracing::warn!(error = %err, "ignoring prior engine retirement error during init_and_boot_snapshot_bin");
+    }
+    let (opened, boot_bytes) =
+        open_engine_with_boot_snapshot(&data_dir, vault_key, node_window_limit).await?;
+    install_engine(opened);
+    Ok(boot_bytes)
 }
 
 /// Reclaims idle SQLite page/reader caches (in-process engine) and returns freed native heap

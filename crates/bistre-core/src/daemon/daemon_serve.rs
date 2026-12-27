@@ -19,8 +19,8 @@ use super::daemon_events::handle_subscribe_rpc;
 use crate::EngineClient;
 use crate::engine_rpc::{SUBSCRIBE_EVENTS, dispatch_engine_rpc};
 use crate::ipc_client::{
-    DAEMON_SHUTDOWN, DAEMON_VERSION_PROBE, IPC_MUX_OPEN, read_ipc_frame, write_ipc_frame,
-    write_ipc_frame_with_buf,
+    DAEMON_SHUTDOWN, DAEMON_VERSION_PROBE, IPC_MUX_BOOT, IPC_MUX_OPEN, read_ipc_frame,
+    write_ipc_frame, write_ipc_frame_with_buf,
 };
 use crate::ipc_pool::PersistentFrameReader;
 use crate::tool_spill::err_invalid;
@@ -155,6 +155,20 @@ pub async fn serve_ipc_connection_with_shutdown<S>(
     // Read-only, protocol-agnostic version and health probe (never resets the idle timer).
     if request.method == DAEMON_VERSION_PROBE {
         handle_version_probe_rpc(engine, &mut stream, request_id).await;
+        return;
+    }
+    // Fused startup handshake: verify protocol + core version, return BootSnapshotBytes, and
+    // promote the same stream directly into multiplexed unary mode.
+    if request.method == IPC_MUX_BOOT {
+        handle_mux_boot_rpc(
+            engine,
+            stream,
+            &request,
+            apps,
+            shutdown_trigger,
+            shutdown_rx,
+        )
+        .await;
         return;
     }
     if request.protocol_version != IPC_PROTOCOL_VERSION {
@@ -510,6 +524,80 @@ struct VersionProbePayload<'a> {
     protocol_version: u32,
     core_version: &'a str,
     health: Option<bistre_protocol::AppHealthSnapshot>,
+}
+
+async fn handle_mux_boot_rpc<S>(
+    engine: &dyn EngineClient,
+    mut stream: S,
+    request: &DaemonRpcRequest,
+    apps: &AttachedApps,
+    shutdown_trigger: Option<&watch::Sender<bool>>,
+    shutdown_rx: Option<watch::Receiver<bool>>,
+) where
+    S: AsyncRead + AsyncWrite + Unpin + Send,
+{
+    let request_id = request.request_id;
+    let server_core = env!("CARGO_PKG_VERSION");
+    if request.protocol_version != IPC_PROTOCOL_VERSION {
+        let err = BistreError::with_detail(
+            DiagnosticKey::DaemonUnavailable,
+            format!(
+                "ipc_protocol_mismatch:client={};server={IPC_PROTOCOL_VERSION};core={server_core}",
+                request.protocol_version
+            ),
+        );
+        if let Err(write_err) = write_ipc_frame(&mut stream, &error_response(request_id, err)).await
+        {
+            crate::events::debug_err(&write_err, "mux boot protocol mismatch write failed");
+        }
+        return;
+    }
+    let Ok((client_core, node_window_limit)) =
+        serde_json::from_str::<(String, usize)>(request.params.get())
+    else {
+        let err = err_invalid("rpc_params");
+        if let Err(write_err) = write_ipc_frame(&mut stream, &error_response(request_id, err)).await
+        {
+            crate::events::debug_err(&write_err, "mux boot invalid params write failed");
+        }
+        return;
+    };
+    if client_core != server_core {
+        let err = BistreError::with_detail(
+            DiagnosticKey::DaemonUnavailable,
+            format!("daemon_core_version_mismatch:{server_core}"),
+        );
+        if let Err(write_err) = write_ipc_frame(&mut stream, &error_response(request_id, err)).await
+        {
+            crate::events::debug_err(&write_err, "mux boot core mismatch write failed");
+        }
+        return;
+    }
+    apps.touch_activity();
+    let encoded = engine
+        .boot_snapshot(node_window_limit)
+        .await
+        .and_then(|snap| bistre_protocol::encode_boot_snapshot_ui(&snap));
+    match encoded {
+        Ok(bytes) => {
+            let resp = DaemonRpcResponse::ok_binary(
+                request_id,
+                BinaryRpcPayload::BootSnapshotBytes(bytes),
+            );
+            let mut scratch = Vec::new();
+            if write_unary_response(&mut stream, request_id, resp, &mut scratch).await {
+                drop(scratch);
+                serve_multiplexed_unary(engine, stream, apps, shutdown_trigger, shutdown_rx).await;
+            }
+        }
+        Err(err) => {
+            if let Err(write_err) =
+                write_ipc_frame(&mut stream, &error_response(request_id, err)).await
+            {
+                crate::events::debug_err(&write_err, "mux boot error response write failed");
+            }
+        }
+    }
 }
 
 async fn handle_version_probe_rpc<S>(engine: &dyn EngineClient, stream: &mut S, request_id: u64)

@@ -38,11 +38,11 @@ pub use binary_ipc::{
     BinWriter, BinaryIpcFrame, BinaryRpcPayload, FrameKind, IDLE_SCRATCH_SHRINK_BYTES,
     MAX_RETAINED_SCRATCH_BYTES, ProjectedBootSnapshot, ProjectedNodeAttachment,
     ProjectedNodeRecord, ProjectedProviderProfile, ProjectedThreadSnapshot, RawDaemonEventFrame,
-    SNAPSHOT_BIN_VERSION, decode_boot_snapshot_ui, decode_node_records, decode_projected_nodes,
-    decode_thread_snapshot_ui, decode_thread_summaries, decode_tree_outline,
-    encode_boot_snapshot_ui, encode_node_records, encode_projected_nodes, encode_rpc_request_parts,
-    encode_thread_snapshot_ui, encode_thread_summaries, encode_tree_outline,
-    reset_scratch_after_frame, shrink_scratch_if_idle,
+    SNAPSHOT_BIN_VERSION, boot_snapshot_event_cursor, decode_boot_snapshot_ui, decode_node_records,
+    decode_projected_nodes, decode_thread_snapshot_ui, decode_thread_summaries,
+    decode_tree_outline, encode_boot_snapshot_ui, encode_node_records, encode_projected_nodes,
+    encode_rpc_request_parts, encode_thread_snapshot_ui, encode_thread_summaries,
+    encode_tree_outline, reset_scratch_after_frame, shrink_scratch_if_idle,
 };
 pub mod branch_compare;
 mod branch_compare_bin;
