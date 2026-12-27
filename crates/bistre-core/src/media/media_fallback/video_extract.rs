@@ -46,6 +46,15 @@ pub(super) fn rename_keyframes_for_video(
         .collect()
 }
 
+pub(super) fn format_video_note(name: &str, frames: usize, audio_tr: Option<&str>) -> String {
+    match audio_tr {
+        Some(tr) => format!(
+            "[Video fallback for {name}: extracted {frames} keyframes]\n[Video audio transcript]\n{tr}"
+        ),
+        None => format!("[Video fallback for {name}: extracted {frames} keyframes]"),
+    }
+}
+
 fn resolve_and_prepare_dir(data_dir: &Path, dir: &Path, att: &StoredAttachment) -> Option<PathBuf> {
     let src = resolve_blob_path(data_dir, att)?;
     if std::fs::create_dir_all(dir).is_err() {

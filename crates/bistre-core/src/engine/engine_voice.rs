@@ -5,7 +5,9 @@ use std::sync::Arc;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 
 use crate::InProcessEngine;
-use crate::engine::execution_target::{hydrate_provider_with_vault, load_key_ring_from_vault};
+use crate::engine::execution_target::{
+    hydrate_provider_with_vault, hydrated_providers_with, load_key_ring_from_vault,
+};
 use crate::live_voice::LiveVoiceSessionConfig;
 use crate::media::stt_billing::{
     reserve_live_voice_billing, reserve_tts_billing, resolve_dictation_provider,
@@ -152,10 +154,18 @@ impl InProcessEngine {
         if wav_bytes.is_empty() {
             return Err(crate::tool_spill::err_invalid("dictation_empty"));
         }
-        let profiles = self.hydrated_providers()?;
-        let snap = self.pricing().snapshot();
-        let (chosen, model) = resolve_dictation_provider(&self.storage, &profiles, &snap)?;
-        let keys = self.load_key_ring(&chosen.id)?;
+        let (storage, vault, snap) = (
+            Arc::clone(&self.storage),
+            Arc::clone(&self.vault),
+            self.pricing().snapshot(),
+        );
+        let (chosen, model, keys) = blocking(move || {
+            let profiles = hydrated_providers_with(&storage, &vault)?;
+            let (chosen, model) = resolve_dictation_provider(&storage, &profiles, &snap)?;
+            let keys = load_key_ring_from_vault(&vault, &chosen.id)?;
+            Ok((chosen, model, keys))
+        })
+        .await?;
         let rates = self
             .pricing()
             .rates_for(&crate::registry::CatalogScope::of(&chosen), &model)
