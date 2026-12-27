@@ -136,8 +136,9 @@ pub fn format_exported_thread_json(
             nodes: exported_nodes,
         }],
     };
-    serde_json::to_string_pretty(&payload)
-        .map_err(|_| BistreError::new(DiagnosticKey::ExportFailed))
+    let compact =
+        serde_json::to_vec(&payload).map_err(|_| BistreError::new(DiagnosticKey::ExportFailed))?;
+    Ok(crate::indent_compact_json(&compact))
 }
 
 /// Dispatches thread export formatting for JSON, HTML, and Markdown with `ThreadExportOptions`.

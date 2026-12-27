@@ -1,11 +1,21 @@
-//! Shared binary RPC dispatch for both desktop daemon IPC (`daemon_serve`) and
-//! in-process FFI (`bistre-ffi` `dispatch_in_process_rpc_bin`).
+//! Flat table-driven binary RPC dispatch shared by desktop daemon IPC (`daemon_serve`)
+//! and in-process FFI (`bistre-ffi` `dispatch_in_process_rpc_bin`).
+//!
+//! Each of the 53 binary-backed methods maps to a non-generic function pointer returning a
+//! boxed future, avoiding a fused multi-arm async state machine and sharing per-argument
+//! deserialization with `engine_rpc`.
+
+use std::pin::Pin;
+use std::task::{Context, Poll};
 
 use bistre_protocol::{
-    AppSettings, AssistantPatch, AttachmentInput, BinaryRpcPayload, BistreResult,
-    DefaultModelsPrefs, NodeRecord, NodeRole, ProviderDialect, ProviderPatch,
-    RenderProjectionRequest, ResolvedContextItem, SettingMutation, SteeringLane, ThreadMode,
-    ThreadPatch, ThreadSnapshotRequest, ThreadSummary, UnfoldBranchRequest, encode_assistant,
+    AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord,
+    AttachmentInput, BackgroundTaskRecord, BinaryRpcPayload, BistreResult, BootSnapshot,
+    CheckpointMetadata, DefaultModelsPrefs, NodeRecord, NodeRole, ProviderDialect, ProviderPatch,
+    ProviderProfile, RenderProjection, RenderProjectionRequest, ResolvedContextItem,
+    SettingMutation, SettingMutationResult, SettingsProjection, SteeringMessage, ThreadMode,
+    ThreadNodeSummary, ThreadPatch, ThreadSnapshotRequest, ThreadSummary, TodoItemRecord,
+    TreeOutlineNode, UnfoldBranchRequest, UnfoldBranchResponse, encode_assistant,
     encode_assistants, encode_background_tasks, encode_boot_snapshot_ui, encode_checkpoints,
     encode_default_models, encode_health, encode_opt_background_task, encode_opt_goal,
     encode_opt_raw_bytes, encode_opt_steering_message, encode_projected_agent_run,
@@ -16,24 +26,113 @@ use bistre_protocol::{
     encode_thread_snapshot_ui, encode_thread_summaries, encode_thread_summary, encode_todos,
     encode_tree_outline, encode_unfold_branch_response,
 };
+use serde_json::value::RawValue;
 
 use crate::EngineClient;
-use crate::tool_spill::err_invalid;
+use crate::engine_rpc::{parse_param_at, rpc_params_err, split_param_array_str};
+use crate::goal::ThreadGoal;
 
-fn parse_params<T: serde::de::DeserializeOwned>(params_json: &str) -> BistreResult<T> {
-    serde_json::from_str(params_json).map_err(|_| err_invalid("rpc_params"))
+type BinRpcFuture<'a> = crate::BoxFuture<'a, BistreResult<BinaryRpcPayload>>;
+type BinRpcHandler = for<'a> fn(&'a dyn EngineClient, &str) -> BistreResult<BinRpcFuture<'a>>;
+
+struct BinRpcEncodeFuture<'a, T> {
+    fut: crate::BoxFuture<'a, BistreResult<T>>,
+    encode: fn(&T) -> BistreResult<BinaryRpcPayload>,
 }
 
-macro_rules! parse_or_ret {
-    ($params:expr, $ty:ty) => {
-        match parse_params::<$ty>($params) {
-            Ok(v) => v,
-            Err(e) => return Some(Err(e)),
-        }
-    };
+impl<T> Future for BinRpcEncodeFuture<'_, T> {
+    type Output = BistreResult<BinaryRpcPayload>;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        let encode = self.encode;
+        self.fut
+            .as_mut()
+            .poll(cx)
+            .map(|res| res.and_then(|val| encode(&val)))
+    }
 }
 
-fn encode_bin_slice<T>(
+struct BinRpcSliceFuture<'a, T> {
+    fut: crate::BoxFuture<'a, BistreResult<Vec<T>>>,
+    encode: fn(&[T]) -> BistreResult<BinaryRpcPayload>,
+}
+
+impl<T> Future for BinRpcSliceFuture<'_, T> {
+    type Output = BistreResult<BinaryRpcPayload>;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        let encode = self.encode;
+        self.fut
+            .as_mut()
+            .poll(cx)
+            .map(|res| res.and_then(|val| encode(&val)))
+    }
+}
+
+struct BinRpcOptFuture<'a, T> {
+    fut: crate::BoxFuture<'a, BistreResult<Option<T>>>,
+    encode: fn(Option<&T>) -> BistreResult<BinaryRpcPayload>,
+}
+
+impl<T> Future for BinRpcOptFuture<'_, T> {
+    type Output = BistreResult<BinaryRpcPayload>;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        let encode = self.encode;
+        self.fut
+            .as_mut()
+            .poll(cx)
+            .map(|res| res.and_then(|val| encode(val.as_ref())))
+    }
+}
+
+struct RawBytesFuture<'a>(crate::BoxFuture<'a, BistreResult<Vec<u8>>>);
+
+impl Future for RawBytesFuture<'_> {
+    type Output = BistreResult<BinaryRpcPayload>;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        self.0
+            .as_mut()
+            .poll(cx)
+            .map(|res| res.map(BinaryRpcPayload::RawBytes))
+    }
+}
+
+#[inline(never)]
+fn finish_bin<'a, T: 'a>(
+    fut: crate::BoxFuture<'a, BistreResult<T>>,
+    encode: fn(&T) -> BistreResult<BinaryRpcPayload>,
+) -> BinRpcFuture<'a> {
+    Box::pin(BinRpcEncodeFuture { fut, encode })
+}
+
+#[inline(never)]
+fn finish_bin_slice<'a, T: 'a>(
+    fut: crate::BoxFuture<'a, BistreResult<Vec<T>>>,
+    encode: fn(&[T]) -> BistreResult<BinaryRpcPayload>,
+) -> BinRpcFuture<'a> {
+    Box::pin(BinRpcSliceFuture { fut, encode })
+}
+
+#[inline(never)]
+fn finish_bin_opt<'a, T: 'a>(
+    fut: crate::BoxFuture<'a, BistreResult<Option<T>>>,
+    encode: fn(Option<&T>) -> BistreResult<BinaryRpcPayload>,
+) -> BinRpcFuture<'a> {
+    Box::pin(BinRpcOptFuture { fut, encode })
+}
+
+#[inline(never)]
+fn parse_empty_params(params_json: &str) -> BistreResult<()> {
+    let trimmed = params_json.trim();
+    if trimmed.is_empty() || trimmed == "[]" || trimmed == "null" {
+        return Ok(());
+    }
+    serde_json::from_str::<()>(trimmed).map_err(|_| rpc_params_err())
+}
+
+fn encode_slice<T>(
     items: &[T],
     encode: fn(&[T], &mut Vec<u8>) -> BistreResult<()>,
 ) -> BistreResult<Vec<u8>> {
@@ -42,658 +141,286 @@ fn encode_bin_slice<T>(
     Ok(out)
 }
 
-fn encode_one_thread(t: &ThreadSummary) -> BistreResult<BinaryRpcPayload> {
+fn enc_threads(t: &[ThreadSummary]) -> BistreResult<BinaryRpcPayload> {
+    encode_slice(t, encode_thread_summaries).map(BinaryRpcPayload::ThreadsBytes)
+}
+fn enc_thread(t: &ThreadSummary) -> BistreResult<BinaryRpcPayload> {
     let mut out = Vec::new();
     encode_thread_summary(t, &mut out)?;
     Ok(BinaryRpcPayload::ThreadBytes(out))
 }
-
-fn encode_one_node(n: &NodeRecord) -> BistreResult<BinaryRpcPayload> {
+fn enc_nodes(n: &[NodeRecord]) -> BistreResult<BinaryRpcPayload> {
+    encode_slice(n, encode_projected_nodes).map(BinaryRpcPayload::ProjectedNodesBytes)
+}
+fn enc_node(n: &NodeRecord) -> BistreResult<BinaryRpcPayload> {
     let mut out = Vec::new();
     encode_projected_node(n, &mut out)?;
     Ok(BinaryRpcPayload::ProjectedNodeBytes(out))
 }
+fn enc_tree_outline(o: &[TreeOutlineNode]) -> BistreResult<BinaryRpcPayload> {
+    encode_slice(o, encode_tree_outline).map(BinaryRpcPayload::TreeOutlineBytes)
+}
+fn enc_render_proj(p: &RenderProjection) -> BistreResult<BinaryRpcPayload> {
+    encode_render_projection(p).map(BinaryRpcPayload::RenderProjectionBytes)
+}
+fn enc_settings_proj(p: &SettingsProjection) -> BistreResult<BinaryRpcPayload> {
+    encode_settings_projection(p).map(BinaryRpcPayload::SettingsProjectionBytes)
+}
+fn enc_setting_mut(r: &SettingMutationResult) -> BistreResult<BinaryRpcPayload> {
+    encode_setting_mutation_result(r).map(BinaryRpcPayload::SettingMutationResultBytes)
+}
+fn enc_boot_snap(s: &BootSnapshot) -> BistreResult<BinaryRpcPayload> {
+    encode_boot_snapshot_ui(s).map(BinaryRpcPayload::BootSnapshotBytes)
+}
+fn enc_thread_snap(s: &crate::ThreadSnapshot) -> BistreResult<BinaryRpcPayload> {
+    encode_thread_snapshot_ui(s).map(BinaryRpcPayload::ThreadSnapshotBytes)
+}
+fn enc_unfold(r: &UnfoldBranchResponse) -> BistreResult<BinaryRpcPayload> {
+    encode_unfold_branch_response(r).map(BinaryRpcPayload::UnfoldBranchBytes)
+}
+fn enc_health(h: &AppHealthSnapshot) -> BistreResult<BinaryRpcPayload> {
+    encode_health(h).map(BinaryRpcPayload::HealthBytes)
+}
+fn enc_settings(s: &AppSettings) -> BistreResult<BinaryRpcPayload> {
+    encode_settings(s).map(BinaryRpcPayload::SettingsBytes)
+}
+fn enc_default_models(raw: Option<&String>) -> BistreResult<BinaryRpcPayload> {
+    encode_default_models(&DefaultModelsPrefs::from_json(raw.map(String::as_str)))
+        .map(BinaryRpcPayload::DefaultModelsBytes)
+}
+fn enc_providers(p: &[ProviderProfile]) -> BistreResult<BinaryRpcPayload> {
+    encode_projected_providers(p).map(BinaryRpcPayload::ProvidersBytes)
+}
+fn enc_provider(p: &ProviderProfile) -> BistreResult<BinaryRpcPayload> {
+    encode_projected_provider(p).map(BinaryRpcPayload::ProviderBytes)
+}
+fn enc_assistants(a: &[AssistantRecord]) -> BistreResult<BinaryRpcPayload> {
+    encode_assistants(a).map(BinaryRpcPayload::AssistantsBytes)
+}
+fn enc_assistant(a: &AssistantRecord) -> BistreResult<BinaryRpcPayload> {
+    encode_assistant(a).map(BinaryRpcPayload::AssistantBytes)
+}
+fn enc_thread_node_summary(s: &ThreadNodeSummary) -> BistreResult<BinaryRpcPayload> {
+    encode_thread_node_summary(s).map(BinaryRpcPayload::ThreadNodeSummaryBytes)
+}
+fn enc_steering(s: &SteeringMessage) -> BistreResult<BinaryRpcPayload> {
+    encode_steering_message(s).map(BinaryRpcPayload::SteeringMessageBytes)
+}
+fn enc_steering_list(s: &[SteeringMessage]) -> BistreResult<BinaryRpcPayload> {
+    encode_steering_messages(s).map(BinaryRpcPayload::SteeringMessagesBytes)
+}
+fn enc_opt_steering(s: Option<&SteeringMessage>) -> BistreResult<BinaryRpcPayload> {
+    encode_opt_steering_message(s).map(BinaryRpcPayload::OptSteeringMessageBytes)
+}
+fn enc_checkpoints(c: &[CheckpointMetadata]) -> BistreResult<BinaryRpcPayload> {
+    encode_checkpoints(c).map(BinaryRpcPayload::CheckpointsBytes)
+}
+fn enc_todos(t: &[TodoItemRecord]) -> BistreResult<BinaryRpcPayload> {
+    encode_todos(t).map(BinaryRpcPayload::TodosBytes)
+}
+fn enc_bg_tasks(b: &[BackgroundTaskRecord]) -> BistreResult<BinaryRpcPayload> {
+    encode_background_tasks(b).map(BinaryRpcPayload::BackgroundTasksBytes)
+}
+fn enc_opt_bg_task(b: Option<&BackgroundTaskRecord>) -> BistreResult<BinaryRpcPayload> {
+    encode_opt_background_task(b).map(BinaryRpcPayload::OptBackgroundTaskBytes)
+}
+fn enc_opt_goal(g: Option<&ThreadGoal>) -> BistreResult<BinaryRpcPayload> {
+    encode_opt_goal(g).map(BinaryRpcPayload::OptGoalBytes)
+}
+fn enc_agent_runs(r: &[AgentRunRecord]) -> BistreResult<BinaryRpcPayload> {
+    encode_projected_agent_runs(r).map(BinaryRpcPayload::AgentRunsBytes)
+}
+fn enc_agent_run(r: &AgentRunRecord) -> BistreResult<BinaryRpcPayload> {
+    encode_projected_agent_run(r).map(BinaryRpcPayload::AgentRunBytes)
+}
+fn enc_opt_raw_bytes(b: Option<&Vec<u8>>) -> BistreResult<BinaryRpcPayload> {
+    encode_opt_raw_bytes(b.map(Vec::as_slice)).map(BinaryRpcPayload::OptRawBytes)
+}
 
-/// Dispatches all binary-backed projection, snapshot, list, and record RPCs.
-/// Returns `None` when `method` is not a binary-backed RPC.
+macro_rules! count_bin_args {
+    ($single:ident) => { 1usize };
+    ($first:ident, $($rest:ident),+) => { 1usize + count_bin_args!($($rest),+) };
+}
+
+macro_rules! parse_bin_args {
+    ($params:expr;) => {
+        parse_empty_params($params)?;
+    };
+    ($params:expr; $($arg:ident : $ty:ty),+ $(,)?) => {
+        let _bin_items = split_param_array_str($params, count_bin_args!($($arg),+))?;
+        let mut _bin_idx: usize = 0;
+        $(
+            let $arg: $ty = parse_param_at(&_bin_items, _bin_idx)?;
+            _bin_idx += 1;
+        )+
+        let _ = _bin_idx;
+    };
+}
+
+macro_rules! bin_entry {
+    ($method:ident ($($arg:ident : $ty:ty),* $(,)?) => $enc:ident) => {
+        (
+            stringify!($method),
+            (|engine, params| {
+                parse_bin_args!(params; $($arg : $ty),*);
+                Ok(finish_bin(engine.$method($($arg),*), $enc))
+            }) as BinRpcHandler,
+        )
+    };
+    (slice $method:ident ($($arg:ident : $ty:ty),* $(,)?) => $enc:ident) => {
+        (
+            stringify!($method),
+            (|engine, params| {
+                parse_bin_args!(params; $($arg : $ty),*);
+                Ok(finish_bin_slice(engine.$method($($arg),*), $enc))
+            }) as BinRpcHandler,
+        )
+    };
+    (opt $method:ident ($($arg:ident : $ty:ty),* $(,)?) => $enc:ident) => {
+        (
+            stringify!($method),
+            (|engine, params| {
+                parse_bin_args!(params; $($arg : $ty),*);
+                Ok(finish_bin_opt(engine.$method($($arg),*), $enc))
+            }) as BinRpcHandler,
+        )
+    };
+}
+
+fn dispatch_get_default_models<'a>(
+    engine: &'a dyn EngineClient,
+    params: &str,
+) -> BistreResult<BinRpcFuture<'a>> {
+    parse_empty_params(params)?;
+    Ok(finish_bin_opt(
+        engine.get_kv_meta("settings.default_models".to_owned()),
+        enc_default_models,
+    ))
+}
+
+fn dispatch_synthesize_speech<'a>(
+    engine: &'a dyn EngineClient,
+    params: &str,
+) -> BistreResult<BinRpcFuture<'a>> {
+    parse_bin_args!(params; p: String, m: String, t: String, v: Option<String>);
+    Ok(Box::pin(RawBytesFuture(
+        engine.synthesize_speech(p, m, t, v),
+    )))
+}
+
+fn dispatch_enqueue_steering<'a>(
+    engine: &'a dyn EngineClient,
+    params: &str,
+) -> BistreResult<BinRpcFuture<'a>> {
+    let items: Vec<&RawValue> = serde_json::from_str(params).map_err(|_| rpc_params_err())?;
+    let (tid, content, lane, atts, ctx) = match items.len() {
+        5 => (
+            parse_param_at(&items, 0)?,
+            parse_param_at(&items, 1)?,
+            parse_param_at(&items, 2)?,
+            parse_param_at(&items, 3)?,
+            parse_param_at(&items, 4)?,
+        ),
+        3 => (
+            parse_param_at(&items, 0)?,
+            parse_param_at(&items, 1)?,
+            parse_param_at(&items, 2)?,
+            Vec::<AttachmentInput>::new(),
+            Vec::<ResolvedContextItem>::new(),
+        ),
+        _ => return Err(rpc_params_err()),
+    };
+    Ok(finish_bin(
+        engine.enqueue_steering(tid, content, lane, atts, ctx),
+        enc_steering,
+    ))
+}
+
+const BINARY_RPC_HANDLERS: &[(&str, BinRpcHandler)] = &[
+    bin_entry!(slice list_threads(ws: Option<String>) => enc_threads),
+    bin_entry!(slice list_threads_page(ws: Option<String>, limit: usize, offset: usize) => enc_threads),
+    bin_entry!(slice list_nodes(tid: String) => enc_nodes),
+    bin_entry!(slice list_nodes_window(tid: String, before: Option<String>, limit: usize) => enc_nodes),
+    bin_entry!(slice list_nodes_window_around(tid: String, anchor: String, before: u32, after: u32) => enc_nodes),
+    bin_entry!(slice list_pinned_nodes(tid: String) => enc_nodes),
+    bin_entry!(slice list_tree_outline(tid: String) => enc_tree_outline),
+    bin_entry!(get_thread_render_projection(req: RenderProjectionRequest) => enc_render_proj),
+    bin_entry!(get_settings_projection() => enc_settings_proj),
+    bin_entry!(apply_setting_mutation(m: SettingMutation) => enc_setting_mut),
+    bin_entry!(boot_snapshot(limit: usize) => enc_boot_snap),
+    bin_entry!(load_thread_snapshot(req: ThreadSnapshotRequest) => enc_thread_snap),
+    bin_entry!(unfold_branch(req: UnfoldBranchRequest) => enc_unfold),
+    bin_entry!(health() => enc_health),
+    bin_entry!(load_settings() => enc_settings),
+    bin_entry!(save_settings(s: AppSettings) => enc_settings),
+    bin_entry!(import_settings_json(raw: String, allow: bool) => enc_settings),
+    bin_entry!(reset_user_settings() => enc_settings),
+    ("get_default_models", dispatch_get_default_models),
+    bin_entry!(slice list_providers() => enc_providers),
+    bin_entry!(create_provider(name: String, dialect: ProviderDialect, base_url: String, default_model: String, icon_slug: String, custom_icon_path: String, api_key: Option<String>) => enc_provider),
+    bin_entry!(update_provider(id: String, patch: ProviderPatch) => enc_provider),
+    bin_entry!(set_provider_api_key(id: String, key: String) => enc_provider),
+    bin_entry!(clear_provider_api_key(id: String) => enc_provider),
+    bin_entry!(slice list_assistants() => enc_assistants),
+    bin_entry!(create_assistant(name: String, sub: String, prompt: String, mode: ThreadMode, badge: String) => enc_assistant),
+    bin_entry!(update_assistant(id: String, patch: AssistantPatch) => enc_assistant),
+    bin_entry!(create_thread(ws: Option<String>, title: String, mode: ThreadMode, topic: Option<String>, asst: Option<String>) => enc_thread),
+    bin_entry!(update_thread(id: String, patch: ThreadPatch) => enc_thread),
+    bin_entry!(fork_thread(tid: String, nid: String) => enc_thread),
+    bin_entry!(generate_thread_title(tid: String) => enc_thread),
+    bin_entry!(list_thread_summary(tid: String) => enc_thread_node_summary),
+    bin_entry!(append_node(tid: String, pid: Option<String>, role: NodeRole, content: String, meta: Option<String>) => enc_node),
+    bin_entry!(send_and_stream_reply(tid: String, pid: Option<String>, content: String) => enc_node),
+    bin_entry!(send_and_stream_reply_with_attachments(tid: String, pid: Option<String>, content: String, atts: Vec<AttachmentInput>) => enc_node),
+    bin_entry!(send_and_stream_reply_with_context(tid: String, pid: Option<String>, content: String, atts: Vec<AttachmentInput>, ctx: Vec<ResolvedContextItem>) => enc_node),
+    bin_entry!(edit_user_node_and_stream(tid: String, nid: String, content: String) => enc_node),
+    bin_entry!(edit_reply(tid: String, nid: String, content: String) => enc_node),
+    bin_entry!(translate_node(tid: String, nid: String, lang: Option<String>) => enc_node),
+    ("enqueue_steering", dispatch_enqueue_steering),
+    bin_entry!(slice list_pending_steering(tid: String) => enc_steering_list),
+    bin_entry!(opt promote_steering(sid: String) => enc_opt_steering),
+    bin_entry!(opt take_steering_message(tid: String, sid: Option<String>) => enc_opt_steering),
+    bin_entry!(slice list_checkpoints(tid: String, limit: u32) => enc_checkpoints),
+    bin_entry!(slice list_todos_for_branch(tid: String, head: Option<String>) => enc_todos),
+    bin_entry!(slice list_background_tasks(tid: Option<String>, limit: u32) => enc_bg_tasks),
+    bin_entry!(opt get_background_task_output(task_id: String) => enc_opt_bg_task),
+    bin_entry!(opt get_thread_goal(tid: String) => enc_opt_goal),
+    bin_entry!(opt set_thread_goal(tid: String, objective: String) => enc_opt_goal),
+    bin_entry!(slice list_agent_runs(tid: Option<String>, only_active: bool, limit: u32) => enc_agent_runs),
+    bin_entry!(resolve_indeterminate_run(run_id: String, confirm_completed: bool) => enc_agent_run),
+    ("synthesize_speech", dispatch_synthesize_speech),
+    bin_entry!(opt get_checkpoint_blob(id: String) => enc_opt_raw_bytes),
+];
+
+#[cfg(test)]
+pub(crate) fn binary_rpc_handler_names() -> Vec<&'static str> {
+    BINARY_RPC_HANDLERS.iter().map(|&(name, _)| name).collect()
+}
+
+#[inline(never)]
+fn lookup_binary_handler<'a>(
+    engine: &'a dyn EngineClient,
+    method: &str,
+    params_json: &str,
+) -> Option<BistreResult<BinRpcFuture<'a>>> {
+    for &(name, handler) in BINARY_RPC_HANDLERS {
+        if name == method {
+            return Some(handler(engine, params_json));
+        }
+    }
+    None
+}
+
+/// Dispatches all 53 binary-backed projection, snapshot, list, and record RPCs through
+/// the flat static handler table. Returns `None` when `method` is not a binary-backed RPC.
 pub async fn try_dispatch_binary_rpc(
     engine: &dyn EngineClient,
     method: &str,
     params_json: &str,
 ) -> Option<BistreResult<BinaryRpcPayload>> {
-    if let Some(res) = dispatch_list_and_projection_rpcs(engine, method, params_json).await {
-        return Some(res);
-    }
-    if let Some(res) = dispatch_workspace_records(engine, method, params_json).await {
-        return Some(res);
-    }
-    if let Some(res) = dispatch_thread_and_node_records(engine, method, params_json).await {
-        return Some(res);
-    }
-    dispatch_harness_records(engine, method, params_json).await
-}
-
-async fn dispatch_list_and_projection_rpcs(
-    engine: &dyn EngineClient,
-    method: &str,
-    params_json: &str,
-) -> Option<BistreResult<BinaryRpcPayload>> {
-    match method {
-        "list_threads" => {
-            let (workspace_id,) = parse_or_ret!(params_json, (Option<String>,));
-            Some(
-                engine
-                    .list_threads(workspace_id)
-                    .await
-                    .and_then(|t| encode_bin_slice(&t, encode_thread_summaries))
-                    .map(BinaryRpcPayload::ThreadsBytes),
-            )
-        }
-        "list_threads_page" => {
-            let (workspace_id, limit, offset) =
-                parse_or_ret!(params_json, (Option<String>, usize, usize));
-            Some(
-                engine
-                    .list_threads_page(workspace_id, limit, offset)
-                    .await
-                    .and_then(|t| encode_bin_slice(&t, encode_thread_summaries))
-                    .map(BinaryRpcPayload::ThreadsBytes),
-            )
-        }
-        "list_nodes" => {
-            let (thread_id,) = parse_or_ret!(params_json, (String,));
-            Some(
-                engine
-                    .list_nodes(thread_id)
-                    .await
-                    .and_then(|n| encode_bin_slice(&n, encode_projected_nodes))
-                    .map(BinaryRpcPayload::ProjectedNodesBytes),
-            )
-        }
-        "list_nodes_window" => {
-            let (thread_id, before_node_id, limit) =
-                parse_or_ret!(params_json, (String, Option<String>, usize));
-            Some(
-                engine
-                    .list_nodes_window(thread_id, before_node_id, limit)
-                    .await
-                    .and_then(|n| encode_bin_slice(&n, encode_projected_nodes))
-                    .map(BinaryRpcPayload::ProjectedNodesBytes),
-            )
-        }
-        "list_nodes_window_around" => {
-            let (thread_id, anchor_node_id, before, after) =
-                parse_or_ret!(params_json, (String, String, u32, u32));
-            Some(
-                engine
-                    .list_nodes_window_around(thread_id, anchor_node_id, before, after)
-                    .await
-                    .and_then(|n| encode_bin_slice(&n, encode_projected_nodes))
-                    .map(BinaryRpcPayload::ProjectedNodesBytes),
-            )
-        }
-        "list_pinned_nodes" => {
-            let (thread_id,) = parse_or_ret!(params_json, (String,));
-            Some(
-                engine
-                    .list_pinned_nodes(thread_id)
-                    .await
-                    .and_then(|n| encode_bin_slice(&n, encode_projected_nodes))
-                    .map(BinaryRpcPayload::ProjectedNodesBytes),
-            )
-        }
-        "list_tree_outline" => {
-            let (thread_id,) = parse_or_ret!(params_json, (String,));
-            Some(
-                engine
-                    .list_tree_outline(thread_id)
-                    .await
-                    .and_then(|o| encode_bin_slice(&o, encode_tree_outline))
-                    .map(BinaryRpcPayload::TreeOutlineBytes),
-            )
-        }
-        _ => dispatch_projection_and_snapshot_rpcs(engine, method, params_json).await,
-    }
-}
-
-async fn dispatch_projection_and_snapshot_rpcs(
-    engine: &dyn EngineClient,
-    method: &str,
-    params_json: &str,
-) -> Option<BistreResult<BinaryRpcPayload>> {
-    match method {
-        "get_thread_render_projection" => {
-            let (req,) = parse_or_ret!(params_json, (RenderProjectionRequest,));
-            Some(
-                engine
-                    .get_thread_render_projection(req)
-                    .await
-                    .and_then(|proj| encode_render_projection(&proj))
-                    .map(BinaryRpcPayload::RenderProjectionBytes),
-            )
-        }
-        "get_settings_projection" => Some(
-            engine
-                .get_settings_projection()
-                .await
-                .and_then(|proj| encode_settings_projection(&proj))
-                .map(BinaryRpcPayload::SettingsProjectionBytes),
-        ),
-        "apply_setting_mutation" => {
-            let (mutation,) = parse_or_ret!(params_json, (SettingMutation,));
-            Some(
-                engine
-                    .apply_setting_mutation(mutation)
-                    .await
-                    .and_then(|res| encode_setting_mutation_result(&res))
-                    .map(BinaryRpcPayload::SettingMutationResultBytes),
-            )
-        }
-        "boot_snapshot" => {
-            let (node_window_limit,) = parse_or_ret!(params_json, (usize,));
-            Some(
-                engine
-                    .boot_snapshot(node_window_limit)
-                    .await
-                    .and_then(|snap| encode_boot_snapshot_ui(&snap))
-                    .map(BinaryRpcPayload::BootSnapshotBytes),
-            )
-        }
-        "load_thread_snapshot" => {
-            let (req,) = parse_or_ret!(params_json, (ThreadSnapshotRequest,));
-            Some(
-                engine
-                    .load_thread_snapshot(req)
-                    .await
-                    .and_then(|snap| encode_thread_snapshot_ui(&snap))
-                    .map(BinaryRpcPayload::ThreadSnapshotBytes),
-            )
-        }
-        "unfold_branch" => {
-            let (req,) = parse_or_ret!(params_json, (UnfoldBranchRequest,));
-            Some(
-                engine
-                    .unfold_branch(req)
-                    .await
-                    .and_then(|res| encode_unfold_branch_response(&res))
-                    .map(BinaryRpcPayload::UnfoldBranchBytes),
-            )
-        }
-        _ => None,
-    }
-}
-
-async fn dispatch_workspace_records(
-    engine: &dyn EngineClient,
-    method: &str,
-    params_json: &str,
-) -> Option<BistreResult<BinaryRpcPayload>> {
-    match method {
-        "health" => Some(
-            engine
-                .health()
-                .await
-                .and_then(|h| encode_health(&h))
-                .map(BinaryRpcPayload::HealthBytes),
-        ),
-        "load_settings" => Some(
-            engine
-                .load_settings()
-                .await
-                .and_then(|s| encode_settings(&s))
-                .map(BinaryRpcPayload::SettingsBytes),
-        ),
-        "save_settings" => {
-            let (settings,) = parse_or_ret!(params_json, (AppSettings,));
-            Some(
-                engine
-                    .save_settings(settings)
-                    .await
-                    .and_then(|s| encode_settings(&s))
-                    .map(BinaryRpcPayload::SettingsBytes),
-            )
-        }
-        "import_settings_json" => {
-            let (raw, allow) = parse_or_ret!(params_json, (String, bool));
-            Some(
-                engine
-                    .import_settings_json(raw, allow)
-                    .await
-                    .and_then(|s| encode_settings(&s))
-                    .map(BinaryRpcPayload::SettingsBytes),
-            )
-        }
-        "reset_user_settings" => Some(
-            engine
-                .reset_user_settings()
-                .await
-                .and_then(|s| encode_settings(&s))
-                .map(BinaryRpcPayload::SettingsBytes),
-        ),
-        "get_default_models" => Some(
-            engine
-                .get_kv_meta("settings.default_models".to_owned())
-                .await
-                .and_then(|raw| {
-                    encode_default_models(&DefaultModelsPrefs::from_json(raw.as_deref()))
-                })
-                .map(BinaryRpcPayload::DefaultModelsBytes),
-        ),
-        _ => dispatch_provider_and_assistant_records(engine, method, params_json).await,
-    }
-}
-
-async fn dispatch_provider_and_assistant_records(
-    engine: &dyn EngineClient,
-    method: &str,
-    params_json: &str,
-) -> Option<BistreResult<BinaryRpcPayload>> {
-    match method {
-        "list_providers" => Some(
-            engine
-                .list_providers()
-                .await
-                .and_then(|p| encode_projected_providers(&p))
-                .map(BinaryRpcPayload::ProvidersBytes),
-        ),
-        "create_provider" => {
-            let (name, dialect, base_url, default_model, icon_slug, custom_icon_path, api_key) = parse_or_ret!(
-                params_json,
-                (
-                    String,
-                    ProviderDialect,
-                    String,
-                    String,
-                    String,
-                    String,
-                    Option<String>,
-                )
-            );
-            Some(
-                engine
-                    .create_provider(
-                        name,
-                        dialect,
-                        base_url,
-                        default_model,
-                        icon_slug,
-                        custom_icon_path,
-                        api_key,
-                    )
-                    .await
-                    .and_then(|p| encode_projected_provider(&p))
-                    .map(BinaryRpcPayload::ProviderBytes),
-            )
-        }
-        "update_provider" => {
-            let (id, patch) = parse_or_ret!(params_json, (String, ProviderPatch));
-            Some(
-                engine
-                    .update_provider(id, patch)
-                    .await
-                    .and_then(|p| encode_projected_provider(&p))
-                    .map(BinaryRpcPayload::ProviderBytes),
-            )
-        }
-        "set_provider_api_key" => {
-            let (id, key) = parse_or_ret!(params_json, (String, String));
-            Some(
-                engine
-                    .set_provider_api_key(id, key)
-                    .await
-                    .and_then(|p| encode_projected_provider(&p))
-                    .map(BinaryRpcPayload::ProviderBytes),
-            )
-        }
-        "clear_provider_api_key" => {
-            let (id,) = parse_or_ret!(params_json, (String,));
-            Some(
-                engine
-                    .clear_provider_api_key(id)
-                    .await
-                    .and_then(|p| encode_projected_provider(&p))
-                    .map(BinaryRpcPayload::ProviderBytes),
-            )
-        }
-        "list_assistants" => Some(
-            engine
-                .list_assistants()
-                .await
-                .and_then(|a| encode_assistants(&a))
-                .map(BinaryRpcPayload::AssistantsBytes),
-        ),
-        "create_assistant" => {
-            let (name, sub, prompt, mode, badge) =
-                parse_or_ret!(params_json, (String, String, String, ThreadMode, String));
-            Some(
-                engine
-                    .create_assistant(name, sub, prompt, mode, badge)
-                    .await
-                    .and_then(|a| encode_assistant(&a))
-                    .map(BinaryRpcPayload::AssistantBytes),
-            )
-        }
-        "update_assistant" => {
-            let (id, patch) = parse_or_ret!(params_json, (String, AssistantPatch));
-            Some(
-                engine
-                    .update_assistant(id, patch)
-                    .await
-                    .and_then(|a| encode_assistant(&a))
-                    .map(BinaryRpcPayload::AssistantBytes),
-            )
-        }
-        _ => None,
-    }
-}
-
-async fn dispatch_thread_and_node_records(
-    engine: &dyn EngineClient,
-    method: &str,
-    params_json: &str,
-) -> Option<BistreResult<BinaryRpcPayload>> {
-    match method {
-        "create_thread" => {
-            let (ws, title, mode, topic, asst) = parse_or_ret!(
-                params_json,
-                (
-                    Option<String>,
-                    String,
-                    ThreadMode,
-                    Option<String>,
-                    Option<String>,
-                )
-            );
-            Some(
-                engine
-                    .create_thread(ws, title, mode, topic, asst)
-                    .await
-                    .and_then(|t| encode_one_thread(&t)),
-            )
-        }
-        "update_thread" => {
-            let (id, patch) = parse_or_ret!(params_json, (String, ThreadPatch));
-            Some(
-                engine
-                    .update_thread(id, patch)
-                    .await
-                    .and_then(|t| encode_one_thread(&t)),
-            )
-        }
-        "fork_thread" => {
-            let (tid, nid) = parse_or_ret!(params_json, (String, String));
-            Some(
-                engine
-                    .fork_thread(tid, nid)
-                    .await
-                    .and_then(|t| encode_one_thread(&t)),
-            )
-        }
-        "generate_thread_title" => {
-            let (tid,) = parse_or_ret!(params_json, (String,));
-            Some(
-                engine
-                    .generate_thread_title(tid)
-                    .await
-                    .and_then(|t| encode_one_thread(&t)),
-            )
-        }
-        "list_thread_summary" => {
-            let (tid,) = parse_or_ret!(params_json, (String,));
-            Some(
-                engine
-                    .list_thread_summary(tid)
-                    .await
-                    .and_then(|s| encode_thread_node_summary(&s))
-                    .map(BinaryRpcPayload::ThreadNodeSummaryBytes),
-            )
-        }
-        _ => dispatch_node_records(engine, method, params_json).await,
-    }
-}
-
-async fn dispatch_node_records(
-    engine: &dyn EngineClient,
-    method: &str,
-    params_json: &str,
-) -> Option<BistreResult<BinaryRpcPayload>> {
-    match method {
-        "append_node" => {
-            let (tid, pid, role, content, meta) = parse_or_ret!(
-                params_json,
-                (String, Option<String>, NodeRole, String, Option<String>)
-            );
-            Some(
-                engine
-                    .append_node(tid, pid, role, content, meta)
-                    .await
-                    .and_then(|n| encode_one_node(&n)),
-            )
-        }
-        "send_and_stream_reply" => {
-            let (tid, pid, content) = parse_or_ret!(params_json, (String, Option<String>, String));
-            Some(
-                engine
-                    .send_and_stream_reply(tid, pid, content)
-                    .await
-                    .and_then(|n| encode_one_node(&n)),
-            )
-        }
-        "send_and_stream_reply_with_attachments" => {
-            let (tid, pid, content, atts) = parse_or_ret!(
-                params_json,
-                (String, Option<String>, String, Vec<AttachmentInput>)
-            );
-            Some(
-                engine
-                    .send_and_stream_reply_with_attachments(tid, pid, content, atts)
-                    .await
-                    .and_then(|n| encode_one_node(&n)),
-            )
-        }
-        "send_and_stream_reply_with_context" => {
-            let (tid, pid, content, atts, ctx) = parse_or_ret!(
-                params_json,
-                (
-                    String,
-                    Option<String>,
-                    String,
-                    Vec<AttachmentInput>,
-                    Vec<ResolvedContextItem>,
-                )
-            );
-            Some(
-                engine
-                    .send_and_stream_reply_with_context(tid, pid, content, atts, ctx)
-                    .await
-                    .and_then(|n| encode_one_node(&n)),
-            )
-        }
-        "edit_user_node_and_stream" => {
-            let (tid, nid, content) = parse_or_ret!(params_json, (String, String, String));
-            Some(
-                engine
-                    .edit_user_node_and_stream(tid, nid, content)
-                    .await
-                    .and_then(|n| encode_one_node(&n)),
-            )
-        }
-        "edit_reply" => {
-            let (tid, nid, content) = parse_or_ret!(params_json, (String, String, String));
-            Some(
-                engine
-                    .edit_reply(tid, nid, content)
-                    .await
-                    .and_then(|n| encode_one_node(&n)),
-            )
-        }
-        "translate_node" => {
-            let (tid, nid, lang) = parse_or_ret!(params_json, (String, String, Option<String>));
-            Some(
-                engine
-                    .translate_node(tid, nid, lang)
-                    .await
-                    .and_then(|n| encode_one_node(&n)),
-            )
-        }
-        _ => None,
-    }
-}
-
-async fn dispatch_harness_records(
-    engine: &dyn EngineClient,
-    method: &str,
-    params_json: &str,
-) -> Option<BistreResult<BinaryRpcPayload>> {
-    match method {
-        "enqueue_steering" => {
-            let (tid, content, lane, atts, ctx) = parse_or_ret!(
-                params_json,
-                (
-                    String,
-                    String,
-                    SteeringLane,
-                    Vec<AttachmentInput>,
-                    Vec<ResolvedContextItem>,
-                )
-            );
-            Some(
-                engine
-                    .enqueue_steering(tid, content, lane, atts, ctx)
-                    .await
-                    .and_then(|s| encode_steering_message(&s))
-                    .map(BinaryRpcPayload::SteeringMessageBytes),
-            )
-        }
-        "list_pending_steering" => {
-            let (tid,) = parse_or_ret!(params_json, (String,));
-            Some(
-                engine
-                    .list_pending_steering(tid)
-                    .await
-                    .and_then(|s| encode_steering_messages(&s))
-                    .map(BinaryRpcPayload::SteeringMessagesBytes),
-            )
-        }
-        "promote_steering" => {
-            let (sid,) = parse_or_ret!(params_json, (String,));
-            Some(
-                engine
-                    .promote_steering(sid)
-                    .await
-                    .and_then(|s| encode_opt_steering_message(s.as_ref()))
-                    .map(BinaryRpcPayload::OptSteeringMessageBytes),
-            )
-        }
-        "take_steering_message" => {
-            let (tid, sid) = parse_or_ret!(params_json, (String, Option<String>));
-            Some(
-                engine
-                    .take_steering_message(tid, sid)
-                    .await
-                    .and_then(|s| encode_opt_steering_message(s.as_ref()))
-                    .map(BinaryRpcPayload::OptSteeringMessageBytes),
-            )
-        }
-        "list_checkpoints" => {
-            let (tid, limit) = parse_or_ret!(params_json, (String, u32));
-            Some(
-                engine
-                    .list_checkpoints(tid, limit)
-                    .await
-                    .and_then(|c| encode_checkpoints(&c))
-                    .map(BinaryRpcPayload::CheckpointsBytes),
-            )
-        }
-        "list_todos_for_branch" => {
-            let (tid, head) = parse_or_ret!(params_json, (String, Option<String>));
-            Some(
-                engine
-                    .list_todos_for_branch(tid, head)
-                    .await
-                    .and_then(|t| encode_todos(&t))
-                    .map(BinaryRpcPayload::TodosBytes),
-            )
-        }
-        "list_background_tasks" => {
-            let (tid, limit) = parse_or_ret!(params_json, (Option<String>, u32));
-            Some(
-                engine
-                    .list_background_tasks(tid, limit)
-                    .await
-                    .and_then(|b| encode_background_tasks(&b))
-                    .map(BinaryRpcPayload::BackgroundTasksBytes),
-            )
-        }
-        "get_background_task_output" => {
-            let (task_id,) = parse_or_ret!(params_json, (String,));
-            Some(
-                engine
-                    .get_background_task_output(task_id)
-                    .await
-                    .and_then(|b| encode_opt_background_task(b.as_ref()))
-                    .map(BinaryRpcPayload::OptBackgroundTaskBytes),
-            )
-        }
-        "get_thread_goal" => {
-            let (tid,) = parse_or_ret!(params_json, (String,));
-            Some(
-                engine
-                    .get_thread_goal(tid)
-                    .await
-                    .and_then(|g| encode_opt_goal(g.as_ref()))
-                    .map(BinaryRpcPayload::OptGoalBytes),
-            )
-        }
-        "set_thread_goal" => {
-            let (tid, objective) = parse_or_ret!(params_json, (String, String));
-            Some(
-                engine
-                    .set_thread_goal(tid, objective)
-                    .await
-                    .and_then(|g| encode_opt_goal(g.as_ref()))
-                    .map(BinaryRpcPayload::OptGoalBytes),
-            )
-        }
-        "list_agent_runs" => {
-            let (tid, only_active, limit) = parse_or_ret!(params_json, (Option<String>, bool, u32));
-            Some(
-                engine
-                    .list_agent_runs(tid, only_active, limit)
-                    .await
-                    .and_then(|runs| encode_projected_agent_runs(&runs))
-                    .map(BinaryRpcPayload::AgentRunsBytes),
-            )
-        }
-        "resolve_indeterminate_run" => {
-            let (run_id, confirm_completed) = parse_or_ret!(params_json, (String, bool));
-            Some(
-                engine
-                    .resolve_indeterminate_run(run_id, confirm_completed)
-                    .await
-                    .and_then(|run| encode_projected_agent_run(&run))
-                    .map(BinaryRpcPayload::AgentRunBytes),
-            )
-        }
-        "synthesize_speech" => {
-            let (p, m, t, v) = parse_or_ret!(params_json, (String, String, String, Option<String>));
-            Some(
-                engine
-                    .synthesize_speech(p, m, t, v)
-                    .await
-                    .map(BinaryRpcPayload::RawBytes),
-            )
-        }
-        "get_checkpoint_blob" => {
-            let (id,) = parse_or_ret!(params_json, (String,));
-            Some(
-                engine
-                    .get_checkpoint_blob(id)
-                    .await
-                    .and_then(|b| encode_opt_raw_bytes(b.as_deref()))
-                    .map(BinaryRpcPayload::OptRawBytes),
-            )
-        }
-        _ => None,
-    }
+    let fut = match lookup_binary_handler(engine, method, params_json)? {
+        Ok(fut) => fut,
+        Err(err) => return Some(Err(err)),
+    };
+    Some(fut.await)
 }

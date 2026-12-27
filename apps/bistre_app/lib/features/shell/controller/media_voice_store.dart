@@ -1,9 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart'
-    show ChangeNotifier, ValueNotifier, VoidCallback;
+    show ChangeNotifier, ValueChanged, ValueNotifier, VoidCallback;
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../platform/desktop_host.dart';
@@ -12,13 +13,17 @@ import 'folio_controller_models.dart';
 /// Standalone store for voice dictation, read-aloud TTS, Live Voice sessions,
 /// composer attachments, and media preview/playback state.
 class MediaVoiceStore extends ChangeNotifier {
-  /// Leaf notifiers for read-aloud TTS, voice controls, and Live Voice captions.
+  /// Leaf notifiers for read-aloud TTS, voice controls, Live Voice captions,
+  /// and real-time normalized microphone amplitude (`0.0..1.0`).
   final speakingNodeIdNotifier = ValueNotifier<String?>(null);
   final voiceControlsState = ValueNotifier<int>(0);
   final liveVoiceTranscriptNotifier = ValueNotifier<int>(0);
+  final voiceAmplitudeNotifier = ValueNotifier<double>(0.0);
 
   String? liveVoiceSessionId, liveVoiceError;
-  bool dictatingActive = false, liveVoiceConnecting = false;
+  bool dictatingActive = false,
+      dictatingTranscribing = false,
+      liveVoiceConnecting = false;
   String liveVoiceState = 'idle', liveVoiceTranscript = '';
   bool liveVoiceTranscriptIsUser = false;
 
@@ -110,8 +115,29 @@ class MediaVoiceStore extends ChangeNotifier {
     speakingNodeIdNotifier.dispose();
     voiceControlsState.dispose();
     liveVoiceTranscriptNotifier.dispose();
+    voiceAmplitudeNotifier.dispose();
     super.dispose();
   }
+}
+
+/// Computes a perceptual normalized RMS loudness level in `[0.0, 1.0]` from
+/// 16-bit signed little-endian mono PCM audio bytes. Bounds work to at most
+/// 512 sampled frames per chunk so VSYNC frames stay allocation-free.
+double computePcm16RmsNormalized(Uint8List pcmBytes) {
+  final sampleCount = pcmBytes.length >> 1;
+  if (sampleCount <= 0) return 0.0;
+  final data = ByteData.sublistView(pcmBytes);
+  final stride = math.max(1, sampleCount ~/ 512);
+  var sumSquares = 0.0;
+  var counted = 0;
+  for (var i = 0; i < sampleCount; i += stride) {
+    final normalized = data.getInt16(i << 1, Endian.little) / 32768.0;
+    sumSquares += normalized * normalized;
+    counted++;
+  }
+  if (counted == 0) return 0.0;
+  final rms = math.sqrt(sumSquares / counted);
+  return (math.sqrt(rms) * 1.45).clamp(0.0, 1.0);
 }
 
 /// Captures 16 kHz 16-bit mono PCM chunks from the host microphone until [done]
@@ -121,6 +147,7 @@ Future<Uint8List?> captureDictationMicPcm({
   required Completer<bool> done,
   required bool Function() isActive,
   required VoidCallback onCleared,
+  ValueChanged<double>? onAmplitude,
   int maxBytes = 16000 * 2 * 30,
 }) async {
   final pcm = BytesBuilder(copy: false);
@@ -128,6 +155,9 @@ Future<Uint8List?> captureDictationMicPcm({
     if (!isActive() || done.isCompleted) return;
     try {
       final chunk = base64Decode(pcmBase64);
+      if (onAmplitude != null && chunk.length >= 2) {
+        onAmplitude(computePcm16RmsNormalized(chunk));
+      }
       final remaining = maxBytes - pcm.length;
       if (remaining > 0) {
         pcm.add(

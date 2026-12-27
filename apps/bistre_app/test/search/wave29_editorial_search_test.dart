@@ -1,3 +1,4 @@
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/shell/chrome/global_search_hit_card.dart';
@@ -143,6 +144,19 @@ void main() {
             );
             await pumpFrames(t, 2);
             expect(s.controller.threadSearchController.searchQuery, isEmpty);
+            // Verify close button sits flush at the trailing edge of the bar
+            // (no Spacer+Flexible mid-bar gap).
+            final barRect = t.getRect(find.byType(InlineFindBar));
+            final closeRect = t.getRect(
+              find.ancestor(
+                of: find.byType(SearchCloseGlyph),
+                matching: find.byType(BistreIconButton),
+              ),
+            );
+            final trailingGap = cfg.locale == 'ar'
+                ? (closeRect.left - barRect.left).abs()
+                : (barRect.right - closeRect.right).abs();
+            expect(trailingGap, lessThanOrEqualTo(10.0));
             expect(t.takeException(), isNull);
           }, locale: cfg.locale);
         }
@@ -169,6 +183,14 @@ void main() {
           );
           expect(glide.flush, isTrue);
           expect(find.text('1 / 3'), findsOneWidget);
+          final counterRect = t.getRect(find.text('1 / 3'));
+          final firstHitRect = t.getRect(
+            find.byType(GlobalSearchHitCard).first,
+          );
+          expect(
+            (firstHitRect.right - 16.0 - counterRect.right).abs(),
+            lessThanOrEqualTo(2.0),
+          );
           expect(
             find.descendant(
               of: find.byType(GlobalSearchModal),

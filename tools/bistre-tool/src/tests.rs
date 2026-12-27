@@ -1339,6 +1339,29 @@ fn size_check_emits_top_files_on_over_budget_and_omits_on_ok() -> Result<(), Str
 }
 
 #[test]
+fn rejects_pretty_json_in_production_crates_and_allows_tests() {
+    let mut findings = Vec::new();
+    let bad_prod = "fn encode(v: &u32) -> String {\n    serde_json::to_string_pretty(v).unwrap_or_default()\n}\n";
+    crate::text_checks::scan_text_file("crates/bistre-core/src/sample.rs", bad_prod, &mut findings);
+    assert!(
+        findings.iter().any(|f| f.rule == "no-pretty-json"),
+        "expected no-pretty-json finding in production crate source"
+    );
+
+    let mut test_findings = Vec::new();
+    let in_cfg_test = "fn ok() {}\n#[cfg(test)]\nmod tests {\n    fn t() { let _ = serde_json::to_vec_pretty(&1); }\n}\n";
+    crate::text_checks::scan_text_file(
+        "crates/bistre-core/src/sample.rs",
+        in_cfg_test,
+        &mut test_findings,
+    );
+    assert!(
+        test_findings.iter().all(|f| f.rule != "no-pretty-json"),
+        "expected #[cfg(test)] block to be allowed"
+    );
+}
+
+#[test]
 fn rejects_literal_choice_outside_language_autonyms() {
     let bad_extra = r#"
 fn default_models_section() {

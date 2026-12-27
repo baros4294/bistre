@@ -345,13 +345,13 @@ impl InProcessEngine {
 /// `engine_rpc.rs` lists them all, so none can be missed: a missing one would call itself,
 /// which the `unconditional_recursion` lint rejects.
 macro_rules! in_process_methods {
-    ($($wait:ident $mutability:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
+    ($($wait:ident $mutability:ident $wire:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
         $(fn $name(&self, $($arg: $ty),*) -> BoxFuture<'_, BistreResult<$ret>> { InProcessEngine::$name(self, $($arg),*) })*
     };
 }
 
 macro_rules! companion_engine_trait {
-    ($trait_name:ident; $($wait:ident $mutability:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
+    ($trait_name:ident; $($wait:ident $mutability:ident $wire:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
         pub trait $trait_name: Send + Sync { $(fn $name(&self, $($arg: $ty),*) -> BoxFuture<'_, BistreResult<$ret>>;)* }
         impl $trait_name for InProcessEngine { $(fn $name(&self, $($arg: $ty),*) -> BoxFuture<'_, BistreResult<$ret>> { InProcessEngine::$name(self $(, $arg)*) })* }
     };
@@ -361,9 +361,9 @@ pub(crate) use companion_engine_trait;
 impl EngineClient for InProcessEngine {
     crate::engine_rpc::with_engine_rpc_table!(in_process_methods);
     in_process_methods! {
-        Work Mutating fn synthesize_speech(provider_id: String, model_id: String, text: String, voice: Option<String>) -> Vec<u8>;
-        Reply Idempotent fn get_checkpoint_blob(checkpoint_id: String) -> Option<Vec<u8>>;
-        Work Mutating fn transcribe_dictation_audio(wav_bytes: Vec<u8>) -> String;
+        Work Mutating Bin fn synthesize_speech(provider_id: String, model_id: String, text: String, voice: Option<String>) -> Vec<u8>;
+        Reply Idempotent Bin fn get_checkpoint_blob(checkpoint_id: String) -> Option<Vec<u8>>;
+        Work Mutating Json fn transcribe_dictation_audio(wav_bytes: Vec<u8>) -> String;
     }
 
     fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent> {

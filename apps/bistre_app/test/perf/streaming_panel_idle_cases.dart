@@ -408,20 +408,20 @@ void registerStreamingPanelIdlePerfTests() {
         acc.append('\n\n');
       }
 
-      // Open a code fence in the live tail, then close it so it commits; state must be reparented, not recreated.
+      // Open a code fence in the live tail: renders via StreamingCodeBlockView, then promotes to FencedCodeCard on close.
       acc.append('```rust\nlet open_a = 1;\n');
       tick.value++;
       await tester.pump();
-      final openCardState = tester.state(find.byType(FencedCodeCard).last);
+      final cardCountBeforeClose = find
+          .byType(FencedCodeCard)
+          .evaluate()
+          .length;
       acc.append('let open_b = 2;\n```\n\nFinal tail line.');
       tick.value++;
       await tester.pump();
       expect(
-        identical(
-          openCardState,
-          tester.state(find.byType(FencedCodeCard).last),
-        ),
-        isTrue,
+        find.byType(FencedCodeCard),
+        findsNWidgets(cardCountBeforeClose + 1),
       );
 
       // Select all and verify exact top-to-bottom ordering across committed paragraphs, code cards, and live tail.
