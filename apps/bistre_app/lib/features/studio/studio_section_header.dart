@@ -6,33 +6,46 @@ import '../../design/motion/sliding_rubric_rail.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 
-/// Editorial section heading with quiet tabular-figures count for Studio overview groups.
-Widget studioSectionHeader(BistreThemeData theme, String title, int count) =>
-    bistreRow(
-      [
-        InkText(
-          title,
-          role: InkTextRole.labelStrong,
-          color: theme.inkPrimary,
-          isHeader: true,
-          singleLine: true,
-        ).flexible,
-        if (count > 0)
-          InkText.caption(
-            '$count',
-            color: theme.inkMuted,
-            tabularFigures: true,
-          ),
-      ],
-      spacing: 6,
-      max: true,
-    );
+/// Editorial section heading with trailing tabular-figures count for Studio overview groups.
+Widget studioSectionHeader(
+  BistreThemeData theme,
+  String title,
+  int count, {
+  String? trailingMeta,
+}) => bistreRow(
+  [
+    InkText(
+      title,
+      role: InkTextRole.labelStrong,
+      color: theme.inkPrimary,
+      isHeader: true,
+      singleLine: true,
+    ).exp,
+    if (trailingMeta != null && trailingMeta.isNotEmpty)
+      InkText.caption(
+        trailingMeta,
+        color: theme.inkMuted,
+        tabularFigures: true,
+        singleLine: true,
+      ),
+    if (count > 0)
+      InkText.caption(
+        '$count',
+        color: theme.inkMuted,
+        tabularFigures: true,
+        singleLine: true,
+      ),
+  ],
+  spacing: 8,
+  max: true,
+);
 
 /// Borderless collapsible section header and smoothly revealed body for `RunsDockPanel`.
 Widget buildCollapsibleStudioSection(
   BistreThemeData theme, {
   required String title,
   int? count,
+  String? trailingMeta,
   required bool open,
   required VoidCallback onToggle,
   required Widget child,
@@ -46,6 +59,7 @@ Widget buildCollapsibleStudioSection(
       theme: theme,
       title: title,
       count: count,
+      trailingMeta: trailingMeta,
       open: open,
       reduceMotionOverride: reduceMotionOverride,
     ),
@@ -53,7 +67,7 @@ Widget buildCollapsibleStudioSection(
   DisclosureReveal(
     open: open,
     reduceMotionOverride: reduceMotionOverride,
-    child: BistreSpacing.steb(14, 0, 14, 12).pad(child),
+    child: BistreSpacing.steb(14, 2, 14, 12).pad(child),
   ),
 ]);
 
@@ -62,6 +76,7 @@ class _StudioCollapsibleHeader extends StatefulWidget {
     required this.theme,
     required this.title,
     required this.count,
+    required this.trailingMeta,
     required this.open,
     required this.reduceMotionOverride,
   });
@@ -69,6 +84,7 @@ class _StudioCollapsibleHeader extends StatefulWidget {
   final BistreThemeData theme;
   final String title;
   final int? count;
+  final String? trailingMeta;
   final bool open, reduceMotionOverride;
 
   @override
@@ -83,6 +99,7 @@ class _StudioCollapsibleHeaderState extends State<_StudioCollapsibleHeader> {
   Widget build(BuildContext context) {
     final theme = widget.theme;
     final count = widget.count;
+    final meta = widget.trailingMeta;
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
@@ -95,7 +112,10 @@ class _StudioCollapsibleHeaderState extends State<_StudioCollapsibleHeader> {
             [
               VSyncDisclosureChevron(
                 open: widget.open,
-                color: _hovered ? theme.inkSecondary : theme.inkMuted,
+                size: 11,
+                color: _hovered || widget.open
+                    ? theme.inkSecondary
+                    : theme.inkMuted,
                 reduceMotionOverride: widget.reduceMotionOverride,
               ),
               InkText(
@@ -105,11 +125,19 @@ class _StudioCollapsibleHeaderState extends State<_StudioCollapsibleHeader> {
                 isHeader: true,
                 singleLine: true,
               ).exp,
+              if (meta != null && meta.isNotEmpty)
+                InkText.caption(
+                  meta,
+                  color: theme.inkMuted,
+                  tabularFigures: true,
+                  singleLine: true,
+                ),
               if (count != null && count > 0)
                 InkText.caption(
                   '$count',
-                  color: theme.inkMuted,
+                  color: widget.open ? theme.inkSecondary : theme.inkMuted,
                   tabularFigures: true,
+                  singleLine: true,
                 ),
             ],
             spacing: 8,

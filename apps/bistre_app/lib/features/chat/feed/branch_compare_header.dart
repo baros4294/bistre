@@ -301,40 +301,31 @@ class _SwapArrowsPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (!size.isFinite || size.isEmpty) return;
+    final w = size.width;
+    final h = size.height;
+    final strokeW = (size.shortestSide * 1.75 / 24.0).clamp(1.2, 2.2);
     final paint = Paint()
       ..color = color
-      ..strokeWidth = 1.5
+      ..strokeWidth = strokeW
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
       ..style = PaintingStyle.stroke;
-    final w = size.width;
-    final h = size.height;
     final topY = h * 0.32;
     final botY = h * 0.68;
-    final tip = w * 0.22;
+    final tip = w * 0.20;
+    final topHead = Path()
+      ..moveTo(w * 0.84 - tip, topY - tip)
+      ..lineTo(w * 0.84, topY)
+      ..lineTo(w * 0.84 - tip, topY + tip);
+    final botHead = Path()
+      ..moveTo(w * 0.16 + tip, botY - tip)
+      ..lineTo(w * 0.16, botY)
+      ..lineTo(w * 0.16 + tip, botY + tip);
     canvas
-      ..drawLine(Offset(w * 0.14, topY), Offset(w * 0.86, topY), paint)
-      ..drawLine(
-        Offset(w * 0.86 - tip, topY - tip),
-        Offset(w * 0.86, topY),
-        paint,
-      )
-      ..drawLine(
-        Offset(w * 0.86 - tip, topY + tip),
-        Offset(w * 0.86, topY),
-        paint,
-      )
-      ..drawLine(Offset(w * 0.86, botY), Offset(w * 0.14, botY), paint)
-      ..drawLine(
-        Offset(w * 0.14 + tip, botY - tip),
-        Offset(w * 0.14, botY),
-        paint,
-      )
-      ..drawLine(
-        Offset(w * 0.14 + tip, botY + tip),
-        Offset(w * 0.14, botY),
-        paint,
-      );
+      ..drawLine(Offset(w * 0.16, topY), Offset(w * 0.84, topY), paint)
+      ..drawPath(topHead, paint)
+      ..drawLine(Offset(w * 0.84, botY), Offset(w * 0.16, botY), paint)
+      ..drawPath(botHead, paint);
   }
 
   @override
