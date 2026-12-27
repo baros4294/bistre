@@ -1,8 +1,11 @@
 //! Single-pass parsed history sidecar, direct streaming [`ParsedTurnWireMeta`] deserialization,
 //! and shared wire-history preparation helpers.
 
+mod bool_flag;
 #[cfg(test)]
 mod parsed_history_tests;
+
+pub(crate) use bool_flag::json_has_true_bool_flag;
 
 use std::borrow::Cow;
 use std::collections::HashSet;
