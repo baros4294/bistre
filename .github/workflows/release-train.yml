@@ -20,6 +20,21 @@ on:
         required: false
         type: string
         default: "1"
+      bump:
+        description: "SemVer bump override (auto, major, minor, or patch)"
+        required: false
+        type: choice
+        default: "auto"
+        options:
+          - auto
+          - major
+          - minor
+          - patch
+      version:
+        description: "Explicit target SemVer version (X.Y.Z[-pre]); mutually exclusive with bump"
+        required: false
+        type: string
+        default: ""
 
 permissions: {}
 
@@ -37,23 +52,7 @@ jobs:
       pull-requests: write # open or update release train PR against main
       actions: write # dispatch PR-scoped ci.yml when falling back to github.token
     steps:
-      - name: Check scheduled release train hold
-        id: hold
-        shell: bash
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          set -euo pipefail
-          hold_until_epoch=1798412400 # 2026-12-27T23:00:00Z (06:00 GMT+7 Mon 28 Dec 2026)
-          now_epoch="$(date -u +%s)"
-          if [ "$EVENT_NAME" != "workflow_dispatch" ] && [ "$now_epoch" -lt "$hold_until_epoch" ]; then
-            echo "Skipping v2.9.0: release train is held until 2026-12-27T23:00:00Z for v3.0.0 (now_epoch=${now_epoch}, hold_until=${hold_until_epoch})."
-            printf 'held=true\n' >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          printf 'held=false\n' >> "$GITHUB_OUTPUT"
       - name: Checkout main with full tag history
-        if: steps.hold.outputs.held != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
@@ -61,7 +60,6 @@ jobs:
           persist-credentials: false
       - name: Read pinned Rust version
         id: toolchain
-        if: steps.hold.outputs.held != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -73,13 +71,12 @@ jobs:
           printf 'rust_version=%s\n' "$rust_version" >> "$GITHUB_OUTPUT"
       - name: Restore cached bistre-tool binary
         id: tool-bin-cache
-        if: steps.hold.outputs.held != 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/release/bistre-tool
           key: bistre-tool-bin-v1-${{ runner.os }}-${{ steps.toolchain.outputs.rust_version }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
       - name: Build bistre-tool on cache miss
-        if: steps.hold.outputs.held != 'true' && steps.tool-bin-cache.outputs.cache-hit != 'true'
+        if: steps.tool-bin-cache.outputs.cache-hit != 'true'
         shell: bash
         env:
           RUST_VERSION: ${{ steps.toolchain.outputs.rust_version }}
@@ -88,7 +85,6 @@ jobs:
           bash .github/scripts/install-rust.sh
           cargo build --locked --release -p bistre-tool
       - name: Evaluate commits and open or update release train PR
-        if: steps.hold.outputs.held != 'true'
         shell: bash
         env:
           AUTOMERGE_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }} # zizmor: ignore[secrets-outside-env] -- repo secret so release-train PR pushes trigger pull_request CI directly
@@ -97,6 +93,8 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
           INPUT_MIN_COMMITS: ${{ inputs.min_commits }}
+          INPUT_BUMP: ${{ inputs.bump }}
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
 
@@ -147,8 +145,31 @@ jobs:
             done
           }
 
+          prepare_args=()
+          input_bump="${INPUT_BUMP:-}"
+          input_version="${INPUT_VERSION:-}"
+          if [ -n "$input_bump" ] && [ "$input_bump" != "auto" ]; then
+            case "$input_bump" in
+              major|minor|patch)
+                ;;
+              *)
+                echo "ERROR: bump must be one of auto, major, minor, patch (got '${input_bump}')" >&2
+                exit 1
+                ;;
+            esac
+          fi
+          if [ -n "$input_version" ] && [ -n "$input_bump" ] && [ "$input_bump" != "auto" ]; then
+            echo "ERROR: bump ('${input_bump}') and version ('${input_version}') cannot be used together" >&2
+            exit 1
+          fi
+          if [ -n "$input_version" ]; then
+            prepare_args+=(--version "$input_version")
+          elif [ -n "$input_bump" ] && [ "$input_bump" != "auto" ]; then
+            prepare_args+=(--bump "$input_bump")
+          fi
+
           chmod 0755 target/release/bistre-tool
-          dry_json="$(./target/release/bistre-tool release-prepare --dry-run --json)"
+          dry_json="$(./target/release/bistre-tool release-prepare --dry-run --json "${prepare_args[@]}")"
           needs_release="$(jq -r '.needs_release' <<<"$dry_json")"
           base_tag="$(jq -r '.base_tag' <<<"$dry_json")"
           current_semver="$(jq -r '.current_semver' <<<"$dry_json")"
@@ -183,7 +204,7 @@ jobs:
             exit 0
           fi
 
-          ./target/release/bistre-tool release-prepare --json >/dev/null
+          ./target/release/bistre-tool release-prepare --json "${prepare_args[@]}" >/dev/null
           ./target/release/bistre-tool check
 
           RELEASE_BRANCH="chore/release-train"
