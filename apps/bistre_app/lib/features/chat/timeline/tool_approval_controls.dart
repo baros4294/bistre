@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_haptics.dart';
+import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/hover_hint.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -35,6 +36,7 @@ class ToolApprovalControls extends StatefulWidget {
     super.key,
     required this.entry,
     this.isActiveApproval = true,
+    this.reduceMotionOverride = false,
     this.onToolApproval,
     this.onApproveOnce,
     this.onApproveChat,
@@ -43,7 +45,7 @@ class ToolApprovalControls extends StatefulWidget {
   });
 
   final ToolActivityEntry entry;
-  final bool isActiveApproval;
+  final bool isActiveApproval, reduceMotionOverride;
   final ToolApprovalResponder? onToolApproval;
   final _StrCb? onApproveOnce, onApproveChat, onDeny, onStop;
 
@@ -167,6 +169,7 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
         ApproveScopeItem(
           key: const Key('tool_approval_scope_chat'),
           label: l.t(L10nKey.toolApproveChat),
+          icon: BistreUiIcon.chat,
           shortcutHint: 'Ctrl+Shift+Enter',
           onSelect: () => go('approve_for_thread'),
         ),
@@ -174,6 +177,7 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
         ApproveScopeItem(
           key: const Key('tool_approval_scope_prefix'),
           label: l.t(L10nKey.toolAlwaysAllowPrefix, {'prefix': px}),
+          icon: BistreUiIcon.shield,
           onSelect: () => go('approve_once', true),
         ),
     ];
@@ -223,27 +227,32 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
           valueListenable: _fbCtrl,
           builder: (_, v, _) => _buildActionBar(t, l, v.text.trim().isNotEmpty),
         ),
-        if (_commentOpen) ...[
-          const SizedBox(height: 8),
-          QuillInput(
-            controller: _fbCtrl,
-            focusNode: _fbFocus,
-            placeholder: l.t(L10nKey.toolFeedbackPlaceholder),
-            semanticsLabel: l.t(L10nKey.toolFeedbackLabel),
-            minLines: 2,
-            maxLines: 3,
-            submitOnEnter: false,
-            onSubmitted: () {
-              if (widget.isActiveApproval &&
-                  widget.entry.status == 'awaiting_approval' &&
-                  _can('approve_once')) {
-                unawaited(_send('approve_once', _fbCtrl.text));
-              }
-            },
+        DisclosureReveal(
+          open: _commentOpen,
+          reduceMotionOverride: widget.reduceMotionOverride,
+          child: BistreSpacing.only(t: 8).pad(
+            bistreColumn([
+              QuillInput(
+                controller: _fbCtrl,
+                focusNode: _fbFocus,
+                placeholder: l.t(L10nKey.toolFeedbackPlaceholder),
+                semanticsLabel: l.t(L10nKey.toolFeedbackLabel),
+                minLines: 2,
+                maxLines: 3,
+                submitOnEnter: false,
+                onSubmitted: () {
+                  if (widget.isActiveApproval &&
+                      widget.entry.status == 'awaiting_approval' &&
+                      _can('approve_once')) {
+                    unawaited(_send('approve_once', _fbCtrl.text));
+                  }
+                },
+              ),
+              const SizedBox(height: 4),
+              InkText.caption(l.t(L10nKey.toolFeedbackHint), color: t.inkMuted),
+            ]),
           ),
-          const SizedBox(height: 4),
-          InkText.caption(l.t(L10nKey.toolFeedbackHint), color: t.inkMuted),
-        ],
+        ),
       ]),
     );
   }

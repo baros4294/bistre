@@ -96,6 +96,7 @@ Widget _sidebarRowFrame(
   Widget? restBadge,
   Widget? statusMark,
   bool hideActions = false,
+  bool suppressActiveChrome = false,
 }) => BistreActionRow(
   selected: isSelected,
   builder: (_, hovered, hasFocusWithin) {
@@ -105,6 +106,7 @@ Widget _sidebarRowFrame(
             hasFocusWithin ||
             forceShowActions ||
             (isTouchPlatform && isSelected));
+    final showSelectedChrome = isSelected && !suppressActiveChrome;
     final selectedFill = theme.reducedEffects
         ? theme.bgElevated
         : BistreHsv.blendOver(
@@ -113,11 +115,15 @@ Widget _sidebarRowFrame(
           );
     return EaseDecoration(
       decoration: bistreBox(
-        color: isSelected ? selectedFill : (hovered ? theme.hoverTint : null),
+        color: showSelectedChrome
+            ? selectedFill
+            : (!isSelected && hovered ? theme.hoverTint : null),
         radius: const BorderRadius.all(Radius.circular(9)),
         borderColor: hasFocusWithin
             ? theme.accentBrass
-            : (isSelected && theme.reducedEffects ? theme.borderControl : null),
+            : (showSelectedChrome && theme.reducedEffects
+                  ? theme.borderControl
+                  : null),
         borderWidth: hasFocusWithin ? 2 : 1,
       ),
       child: padding.pad(
@@ -156,10 +162,11 @@ class AssistantListTile extends StatefulWidget {
     this.onEdit,
     required this.onDelete,
     this.reduceMotionOverride = false,
+    this.suppressActiveChrome = false,
   });
 
   final EngineAssistant assistant;
-  final bool isSelected, canDelete, reduceMotionOverride;
+  final bool isSelected, canDelete, reduceMotionOverride, suppressActiveChrome;
   final VoidCallback onTap;
   final VoidCallback? onEdit, onDelete;
 
@@ -189,7 +196,10 @@ class _AssistantListTileState extends State<AssistantListTile> {
         : widget.assistant.systemPrompt;
     return bistreRow(
       [
-        if (widget.isSelected) const RubricMark.bar(height: 16),
+        if (widget.isSelected && !widget.suppressActiveChrome)
+          const RubricMark.bar(height: 16)
+        else if (widget.isSelected)
+          const SizedBox(width: kRubricMarkWidth + BistreSpacing.s8),
         SizedBox.square(
           dimension: 30,
           child: bistrePanel(
@@ -258,6 +268,7 @@ class _AssistantListTileState extends State<AssistantListTile> {
             builder: (_, menuOpen, _) => _sidebarRowFrame(
               theme,
               isSelected: widget.isSelected,
+              suppressActiveChrome: widget.suppressActiveChrome,
               forceShowActions: (isTouchPlatform && hasActions) || menuOpen,
               hideActions: !hasActions,
               padding: BistreSpacing.steb(10, 8, 8, 8),

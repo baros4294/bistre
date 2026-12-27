@@ -193,19 +193,22 @@ class SettingsEntityTile extends StatelessWidget {
     this.muted = false,
     this.trailing,
     this.cardRow = false,
+    this.suppressActiveChrome = false,
   });
 
   final String label, subtitle;
   final Widget leading;
   final Widget? trailing;
-  final bool selected, muted, cardRow;
+  final bool selected, muted, cardRow, suppressActiveChrome;
   final VoidCallback onTap;
 
   BoxDecoration _decoration(BistreThemeData theme, bool hovered) {
+    final showCardChrome = !cardRow && selected && !suppressActiveChrome;
     final fill = cardRow
         ? (hovered ? theme.hoverTint : null)
-        : (selected ? theme.bgElevated : (hovered ? theme.hoverTint : null));
-    final showCardChrome = !cardRow && selected;
+        : (showCardChrome
+              ? theme.bgElevated
+              : (!selected && hovered ? theme.hoverTint : null));
     return BoxDecoration(
       color: fill,
       borderRadius: cardRow ? BorderRadius.zero : BistreRadius.card,
@@ -221,8 +224,12 @@ class SettingsEntityTile extends StatelessWidget {
 
   Widget _buildRow(BistreThemeData theme) {
     final strong = selected || cardRow;
+    final showRubric = !cardRow && selected && !suppressActiveChrome;
     return bistreRow([
-      if (!cardRow && selected) const RubricMark.bar(height: 16),
+      if (showRubric)
+        const RubricMark.bar(height: 16)
+      else if (!cardRow && selected)
+        const SizedBox(width: kRubricMarkWidth + BistreSpacing.s8),
       leading,
       const SizedBox(width: 10),
       bistreColumn([

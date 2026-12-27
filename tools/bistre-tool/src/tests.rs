@@ -4197,3 +4197,121 @@ fn version_sync_catches_drift_in_iss_metainfo_and_readme() -> Result<(), String>
     );
     Ok(())
 }
+
+#[test]
+fn slop_checks_catches_decorative_emoji_marketing_and_filler_while_allowing_technical_terms() {
+    use crate::slop_checks::{scan_l10n_message, scan_slop_file};
+
+    let mut emoji_bad = Vec::new();
+    scan_l10n_message(
+        "l10n/catalog/en.bistre-l10n.json",
+        "welcome.title",
+        "Launch \u{1F680}",
+        &mut emoji_bad,
+    );
+    assert!(emoji_bad.iter().any(|f| f.rule == "no-decorative-emoji"));
+
+    let mut filler_bad = Vec::new();
+    scan_l10n_message(
+        "l10n/catalog/en.bistre-l10n.json",
+        "settings.hint",
+        "Click here to open settings. This lets you change themes.",
+        &mut filler_bad,
+    );
+    assert!(
+        filler_bad
+            .iter()
+            .any(|f| f.rule == "no-instructional-filler")
+    );
+
+    let mut mkt_bad = Vec::new();
+    scan_slop_file(
+        "docs/EXAMPLE.md",
+        "Supercharge your workflow with seamless AI-powered next-gen tools.\n",
+        &mut mkt_bad,
+    );
+    assert!(mkt_bad.iter().any(|f| f.rule == "no-ai-marketing-slop"));
+
+    let mut clean = Vec::new();
+    scan_slop_file(
+        "apps/bistre_app/lib/features/vault.dart",
+        "final tone = FolioTone.elevated;\nfinal status = 'Unlock vault';\n",
+        &mut clean,
+    );
+    scan_l10n_message(
+        "l10n/catalog/en.bistre-l10n.json",
+        "vault.hint",
+        "API keys stay encrypted in your OS keystore.",
+        &mut clean,
+    );
+    assert!(clean.is_empty(), "unexpected findings: {clean:?}");
+}
+
+#[test]
+fn slop_checks_catches_narration_comments_parrot_docstrings_and_compat_shims() {
+    use crate::slop_checks::scan_slop_file;
+
+    let mut narr_bad = Vec::new();
+    scan_slop_file(
+        "crates/bistre-core/src/example.rs",
+        "// Step 1: Parse the input.\n// Here we open the socket.\n// Helper function to format ids.\n",
+        &mut narr_bad,
+    );
+    assert_eq!(
+        narr_bad
+            .iter()
+            .filter(|f| f.rule == "no-llm-narration-comment")
+            .count(),
+        3
+    );
+
+    let mut parrot_bad = Vec::new();
+    scan_slop_file(
+        "crates/bistre-core/src/cfg.rs",
+        "/// Creates a new Config.\npub fn new() -> Config { Config }\n/// Gets the user name.\npub fn get_user_name(&self) -> &str { \"\" }\n",
+        &mut parrot_bad,
+    );
+    assert_eq!(
+        parrot_bad
+            .iter()
+            .filter(|f| f.rule == "no-parrot-docstring")
+            .count(),
+        2
+    );
+
+    let mut dart_parrot = Vec::new();
+    scan_slop_file(
+        "apps/bistre_app/lib/theme.dart",
+        "/// Gets the active theme.\nTheme getActiveTheme() => Theme();\n",
+        &mut dart_parrot,
+    );
+    assert_eq!(
+        dart_parrot
+            .iter()
+            .filter(|f| f.rule == "no-parrot-docstring")
+            .count(),
+        1
+    );
+
+    let mut compat_bad = Vec::new();
+    scan_slop_file(
+        "crates/bistre-protocol/src/old.rs",
+        "#[deprecated(note = \"use v2\")]\npub fn old_fn() {}\n// Kept for compatibility with v1.\n",
+        &mut compat_bad,
+    );
+    assert_eq!(
+        compat_bad
+            .iter()
+            .filter(|f| f.rule == "no-dead-compat-shim")
+            .count(),
+        2
+    );
+
+    let mut good = Vec::new();
+    scan_slop_file(
+        "crates/bistre-core/src/cfg.rs",
+        "// Hold WriterLock only around wipe so Secret Service stalls cannot block daemon.lock.\n/// Opens an isolated in-memory store with WAL enabled for tests.\npub fn new() -> Config { Config }\n",
+        &mut good,
+    );
+    assert!(good.is_empty(), "unexpected findings: {good:?}");
+}

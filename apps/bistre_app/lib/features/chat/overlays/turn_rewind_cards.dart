@@ -197,51 +197,61 @@ Widget buildRewindBlastRadiusFooter(
       ? '$overwriteCount/$conflictCount ${l.t(L10nKey.rewindConflictOverwrite).toLowerCase()}'
       : null;
 
+  Widget buildScopeToggle(
+    EngineRewindMode mode,
+    String key,
+    L10nKey lbl,
+    bool enabled,
+  ) {
+    final active = selectedMode == mode;
+    return EngravedButton(
+      key: ValueKey<String>(key),
+      label: l.t(lbl),
+      compact: true,
+      tonal: !active,
+      primary: active,
+      selected: active,
+      inMutuallyExclusiveGroup: true,
+      onPressed: enabled ? () => onSelectMode(mode) : null,
+    );
+  }
+
   return bistreWrap(
     [
       bistreWrap(
         [
           bistrePanel(
-            t.bgSurface,
+            t.reducedEffects
+                ? t.bgSurface
+                : BistreHsv.blendOver(
+                    t.bgSurface.withValues(alpha: t.isDark ? 0.65 : 0.72),
+                    t.bgElevated,
+                  ),
             radius: BistreRadius.control,
-            border: t.borderHairline,
-            padding: const EdgeInsetsDirectional.all(2),
+            border: t.reducedEffects ? t.borderControl : t.borderHairline,
+            padding: const EdgeInsetsDirectional.all(3),
             child: bistreWrap(
               [
                 for (final (mode, key, lbl, enabled) in chips)
-                  EngravedButton(
-                    key: ValueKey<String>(key),
-                    label: l.t(lbl),
-                    compact: true,
-                    primary: selectedMode == mode,
-                    selected: selectedMode == mode,
-                    inMutuallyExclusiveGroup: true,
-                    onPressed: enabled ? () => onSelectMode(mode) : null,
-                  ),
+                  buildScopeToggle(mode, key, lbl, enabled),
               ],
-              spacing: 4,
-              runSpacing: 4,
+              spacing: 2,
+              runSpacing: 2,
               center: true,
             ),
           ),
           if (radiusParts.isNotEmpty)
-            bistrePanel(
-              t.bgSurface,
-              radius: BistreRadius.full,
-              border: t.borderHairline,
-              padding: BistreSpacing.xy(10, 4),
-              child: bistreRow([
-                bistreDot(overwriteCount > 0 ? t.statusErr : t.accentBrass, 6),
-                InkText.caption(
-                  l.joinMeta([...radiusParts, ?conflictNote]),
-                  color: t.inkSecondary,
-                  singleLine: true,
-                  tabularFigures: true,
-                ).flexible,
-              ], spacing: 6),
-            ),
+            bistreRow([
+              bistreDot(overwriteCount > 0 ? t.statusErr : t.accentBrass, 6),
+              InkText.caption(
+                l.joinMeta([...radiusParts, ?conflictNote]),
+                color: t.inkSecondary,
+                singleLine: true,
+                tabularFigures: true,
+              ).flexible,
+            ], spacing: 6),
         ],
-        spacing: 8,
+        spacing: 10,
         runSpacing: 6,
         center: true,
       ),

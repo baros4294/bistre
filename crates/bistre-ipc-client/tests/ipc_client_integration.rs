@@ -20,6 +20,7 @@ async fn inline_chunked_frames_roundtrip_persistent() -> TestResult {
         request_id: 1,
         method: "ping".to_owned(),
         params: Box::default(),
+        binary_body: None,
     };
     let large = DaemonEventFrame {
         protocol_version: IPC_PROTOCOL_VERSION,

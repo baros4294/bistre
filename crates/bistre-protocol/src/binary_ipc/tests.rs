@@ -7,9 +7,10 @@ use crate::{
 };
 
 use super::{
-    BinaryIpcFrame, BinaryRpcPayload, FrameKind, decode_node_records, decode_thread_summaries,
-    decode_tree_outline, encode_node_records, encode_rpc_request_parts, encode_thread_summaries,
-    encode_tree_outline,
+    BinaryIpcFrame, BinaryRpcPayload, FrameKind, decode_linux_clipboard, decode_node_records,
+    decode_opt_raw_bytes, decode_thread_summaries, decode_tree_outline, encode_linux_clipboard,
+    encode_node_records, encode_opt_raw_bytes, encode_rpc_request_bin_parts,
+    encode_rpc_request_parts, encode_thread_summaries, encode_tree_outline,
 };
 
 fn sample_node(idx: i64) -> NodeRecord {
@@ -35,6 +36,7 @@ fn rpc_request_and_response_variants_roundtrip() -> Result<(), Box<dyn std::erro
         request_id: 42,
         method: "list_nodes_window".to_owned(),
         params: serde_json::value::RawValue::from_string(r#"["t1",null,50]"#.to_owned())?,
+        binary_body: None,
     };
     let mut wire = Vec::new();
     req.encode_binary(&mut wire)?;
@@ -553,5 +555,67 @@ fn projected_nodes_roundtrip_and_reject_malformed_bytes() -> Result<(), Box<dyn 
         *last = 2;
     }
     assert!(decode_projected_nodes(&bad_bool).is_err());
+    Ok(())
+}
+
+#[test]
+fn rpc_request_bin_and_raw_blob_payloads_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
+    let raw_wav = vec![0x52, 0x49, 0x46, 0x46, 0x00, 0xFF, 0x80, 0x01];
+    let req = DaemonRpcRequest {
+        protocol_version: IPC_PROTOCOL_VERSION,
+        request_id: 99,
+        method: "transcribe_dictation_audio".to_owned(),
+        params: serde_json::value::RawValue::from_string("null".to_owned())?,
+        binary_body: Some(raw_wav.clone()),
+    };
+    let mut wire = Vec::new();
+    req.encode_binary(&mut wire)?;
+    assert_eq!(wire.first().copied(), Some(FrameKind::RpcRequestBin as u8));
+    assert_eq!(DaemonRpcRequest::decode_binary(&wire)?, req);
+
+    let mut fast_wire = Vec::new();
+    encode_rpc_request_bin_parts(
+        &mut fast_wire,
+        IPC_PROTOCOL_VERSION,
+        99,
+        "transcribe_dictation_audio",
+        "null",
+        &raw_wav,
+    )?;
+    assert_eq!(fast_wire, wire);
+    assert!(DaemonEventFrame::decode_binary(&wire).is_err());
+
+    let raw_resp = DaemonRpcResponse::ok_binary(10, BinaryRpcPayload::RawBytes(raw_wav.clone()));
+    wire.clear();
+    raw_resp.encode_binary(&mut wire)?;
+    let decoded_raw = DaemonRpcResponse::decode_binary(&wire)?;
+    assert_eq!(decoded_raw, raw_resp);
+    assert!(decoded_raw.into_payload_json().is_err());
+
+    let opt_some = encode_opt_raw_bytes(Some(&raw_wav))?;
+    let opt_none = encode_opt_raw_bytes(None)?;
+    assert_eq!(decode_opt_raw_bytes(&opt_some)?, Some(raw_wav.clone()));
+    assert_eq!(decode_opt_raw_bytes(&opt_none)?, None);
+    let opt_resp = DaemonRpcResponse::ok_binary(11, BinaryRpcPayload::OptRawBytes(opt_some));
+    wire.clear();
+    opt_resp.encode_binary(&mut wire)?;
+    assert_eq!(DaemonRpcResponse::decode_binary(&wire)?, opt_resp);
+
+    let clip_with_png = encode_linux_clipboard(&["/tmp/a.txt".to_owned()], Some(&raw_wav))?;
+    let clip_no_png = encode_linux_clipboard(&[], None)?;
+    assert_eq!(
+        decode_linux_clipboard(&clip_with_png)?,
+        (vec!["/tmp/a.txt".to_owned()], Some(raw_wav))
+    );
+    assert_eq!(decode_linux_clipboard(&clip_no_png)?, (Vec::new(), None));
+    let clip_resp =
+        DaemonRpcResponse::ok_binary(12, BinaryRpcPayload::LinuxClipboardBytes(clip_with_png));
+    wire.clear();
+    clip_resp.encode_binary(&mut wire)?;
+    assert_eq!(DaemonRpcResponse::decode_binary(&wire)?, clip_resp);
+
+    assert!(decode_opt_raw_bytes(&[2]).is_err());
+    assert!(decode_opt_raw_bytes(&[0, 0]).is_err());
+    assert!(decode_linux_clipboard(&[]).is_err());
     Ok(())
 }

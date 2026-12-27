@@ -79,7 +79,9 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
 
   void _closeMobilePage() {
     final returnTab = _lastOpenedMobileTab ?? _mobilePage;
-    setState(() => _mobilePage = null);
+    setState(() {
+      _mobilePage = null;
+    });
     final target = returnTab != null ? _mobileCardFocusNodes[returnTab] : null;
     restoreFocusNextFrame(target ?? _mobileRootHeaderFocus);
   }
