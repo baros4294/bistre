@@ -7,9 +7,9 @@ use std::path::Path;
 #[cfg(feature = "desktop-ipc")]
 use std::{path::PathBuf, sync::Arc};
 
-pub use bistre_ipc_client::locks::WriterLock;
 #[cfg(feature = "desktop-ipc")]
 pub use bistre_ipc_client::locks::{DAEMON_START_WAIT, StartupLock, bundled_daemon_exe};
+pub use bistre_ipc_client::locks::{PollBackoff, WriterLock, wait_for_daemon_stop};
 #[cfg(feature = "desktop-ipc")]
 use bistre_ipc_client::locks::{
     detached_daemon_relauncher, probe_daemon_health, wait_until_daemon_ready,
