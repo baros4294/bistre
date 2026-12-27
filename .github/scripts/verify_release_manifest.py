@@ -38,6 +38,16 @@ TARGET_ASSET_PATTERNS: Dict[str, str] = {
 
 REQUIRED_TARGETS: Tuple[str, ...] = tuple(TARGET_ASSET_PATTERNS.keys())
 
+# Must stay in parity with `.github/workflows/release.yml` (`sbom-cyclonedx`) and
+# `.github/scripts/render_release_notes.py`.
+REQUIRED_SBOM_PATTERNS: Tuple[str, ...] = (
+    "bistre-{tag}-engine-ipc.cdx.json",
+    "bistre-{tag}-engine-android.cdx.json",
+    "bistre-{tag}-daemon.cdx.json",
+)
+SBOM_CHECKSUMS_FILENAME = "sha256sums-sbom.txt"
+SBOM_SUM_LINE_RE = re.compile(r"^([0-9a-fA-F]{64})\s+\*?(.+?)\s*$")
+
 ALLOWED_TOP_KEYS = frozenset(
     {
         "format",
@@ -86,6 +96,56 @@ def read_pinned_pubkey(updater_rs: pathlib.Path) -> str:
     if not match or not match.group(1).strip():
         raise SystemExit(f"ERROR: OFFICIAL_RELEASE_PUBKEY_B64 not found in {updater_rs}")
     return match.group(1).strip()
+
+
+def expected_sbom_filenames(tag: str) -> Tuple[str, ...]:
+    return tuple(pattern.format(tag=tag) for pattern in REQUIRED_SBOM_PATTERNS)
+
+
+def verify_sbom_artifacts(dist_dir: pathlib.Path, tag: str) -> int:
+    expected_sboms = expected_sbom_filenames(tag)
+    actual_digests: Dict[str, str] = {}
+    for fname in expected_sboms:
+        fpath = dist_dir / fname
+        if not fpath.is_file():
+            raise SystemExit(f"ERROR: required CycloneDX SBOM missing from dist/: {fname}")
+        try:
+            parsed = json.loads(fpath.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise SystemExit(f"ERROR: invalid CycloneDX SBOM JSON at {fname}: {exc}") from exc
+        if not isinstance(parsed, dict):
+            raise SystemExit(f"ERROR: CycloneDX SBOM root must be a JSON object: {fname}")
+        actual_sha, actual_size = sha256_and_size(fpath)
+        if actual_size <= 0:
+            raise SystemExit(f"ERROR: CycloneDX SBOM is empty: {fname}")
+        actual_digests[fname] = actual_sha
+
+    sums_path = dist_dir / SBOM_CHECKSUMS_FILENAME
+    if not sums_path.is_file():
+        raise SystemExit(f"ERROR: required SBOM checksum list missing from dist/: {SBOM_CHECKSUMS_FILENAME}")
+
+    recorded: Dict[str, str] = {}
+    for raw_line in sums_path.read_text(encoding="utf-8").splitlines():
+        stripped = raw_line.strip()
+        if not stripped:
+            continue
+        match = SBOM_SUM_LINE_RE.match(stripped)
+        if not match:
+            raise SystemExit(
+                f"ERROR: malformed line in {SBOM_CHECKSUMS_FILENAME}: {stripped!r}"
+            )
+        recorded[pathlib.Path(match.group(2).strip()).name] = match.group(1).lower()
+
+    for fname, actual_sha in actual_digests.items():
+        if fname not in recorded:
+            raise SystemExit(
+                f"ERROR: {SBOM_CHECKSUMS_FILENAME} is missing SHA-256 entry for {fname}"
+            )
+        if recorded[fname] != actual_sha:
+            raise SystemExit(
+                f"ERROR: SBOM sha256 mismatch for {fname}: {actual_sha} != {recorded[fname]}"
+            )
+    return len(actual_digests)
 
 
 def verify_pre_sign(
@@ -196,8 +256,10 @@ def verify_pre_sign(
                 f"ERROR: size mismatch for {expected_file}: {actual_size} != {expected_size}"
             )
 
+    sbom_count = verify_sbom_artifacts(dist_dir, clean_tag)
     print(
-        f"Pre-sign verified {manifest_path} ({len(targets)} target asset digest(s) pinned to {clean_repo}@{clean_tag})."
+        f"Pre-sign verified {manifest_path} ({len(targets)} target asset digest(s) and "
+        f"{sbom_count} CycloneDX SBOM(s) pinned to {clean_repo}@{clean_tag})."
     )
     return 0
 
