@@ -58,22 +58,37 @@ pub fn is_suspicious_short_name(win_clean_lower: &str) -> bool {
             .any(|p| p.starts_with(clean_prefix) || clean_prefix.starts_with(p))
 }
 
-/// Normalizes a workspace-relative path for `ReadLedger` comparison: trims whitespace, folds `\`
-/// to `/`, drops leading/intermediate `.` and empty segments, and folds ASCII case on Windows.
+/// Normalizes a workspace-relative path for storage, display, and confined I/O: trims whitespace,
+/// folds `\` to `/`, and drops leading/intermediate `.` and empty segments while preserving
+/// original path casing on all platforms.
 #[must_use]
-pub fn normalize_rel(rel_path: &str) -> String {
-    let joined = rel_path
+pub fn normalize_rel_display(rel_path: &str) -> String {
+    rel_path
         .trim()
         .replace('\\', "/")
         .split('/')
         .filter(|seg| !seg.is_empty() && *seg != ".")
         .collect::<Vec<_>>()
-        .join("/");
-    if cfg!(windows) {
-        joined.to_ascii_lowercase()
+        .join("/")
+}
+
+/// Normalizes a workspace-relative path into a comparison key with explicit case-folding control
+/// (`case_insensitive = true` models Windows path-key semantics on any host OS).
+#[must_use]
+pub(crate) fn normalize_rel_key_with_case_fold(rel_path: &str, case_insensitive: bool) -> String {
+    let display = normalize_rel_display(rel_path);
+    if case_insensitive {
+        display.to_ascii_lowercase()
     } else {
-        joined
+        display
     }
+}
+
+/// Normalizes a workspace-relative path for `ReadLedger` comparison: trims whitespace, folds `\`
+/// to `/`, drops leading/intermediate `.` and empty segments, and folds ASCII case on Windows.
+#[must_use]
+pub fn normalize_rel(rel_path: &str) -> String {
+    normalize_rel_key_with_case_fold(rel_path, cfg!(windows))
 }
 
 /// Returns `true` when `raw` attempts traversal, uses Windows NT/UNC/ADS/device names, or targets
