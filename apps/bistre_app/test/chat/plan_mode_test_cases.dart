@@ -143,19 +143,23 @@ void registerPlanModeTests() {
   );
 
   testWidgets(
-    'Compact viewport omits Plan Mode badge and marks ComposerTrayToggle while switching via Tools popover',
+    'Compact viewport omits Plan Mode badge and highlights ComposerToolsControl while switching via Tools popover',
     (t) async {
       await withShell(t, layout: ShellLayout.phone, (s) async {
         final ctrl = s.controller;
-        ComposerTrayToggle toggle() =>
-            t.widget<ComposerTrayToggle>(find.byType(ComposerTrayToggle));
+        ComposerGhostChip toolsChip() => t.widget<ComposerGhostChip>(
+          find.descendant(
+            of: find.byType(ComposerToolsControl),
+            matching: find.byType(ComposerGhostChip),
+          ),
+        );
 
         expect(ctrl.activeThreadMode, 'act');
         expect(
           find.byKey(const ValueKey('composer_plan_mode_badge')),
           findsNothing,
         );
-        expect(toggle().marked, isFalse);
+        expect(toolsChip().active, isFalse);
 
         await ctrl.threadController.setActiveThreadMode('plan');
         await t.pumpAndSettle();
@@ -163,10 +167,8 @@ void registerPlanModeTests() {
           find.byKey(const ValueKey('composer_plan_mode_badge')),
           findsNothing,
         );
-        expect(toggle().marked, isTrue);
+        expect(toolsChip().active, isTrue);
 
-        // Open tray -> Tools popover -> switch back to Act.
-        await tapSettled(t, find.byType(ComposerTrayToggle));
         expect(
           find.byKey(const ValueKey('composer_plan_mode_pill')),
           findsNothing,
@@ -180,7 +182,9 @@ void registerPlanModeTests() {
           ),
         );
         expect(ctrl.activeThreadMode, 'act');
-        expect(toggle().marked, isFalse);
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        await t.pumpAndSettle();
+        expect(toolsChip().active, isFalse);
       });
     },
   );

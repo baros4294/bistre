@@ -15,27 +15,31 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
 
-/// Elevated Sepia Book composer sheet used by [FolioComposer].
+/// Sculpted floating editorial composer dock used by [FolioComposer].
 Widget bistreComposerSheet(
   BistreThemeData theme, {
   Key? key,
   required bool focused,
   required Widget child,
-}) => EaseDecoration(
-  key: key,
-  decoration: BoxDecoration(
-    color: theme.bgElevated,
-    borderRadius: BistreRadius.sheet,
-    border: Border.all(
-      color: focused
-          ? theme.accentBrass
-          : (theme.reducedEffects ? theme.borderControl : theme.borderHairline),
-      width: focused ? (theme.reducedEffects ? 2.0 : 1.5) : 1.0,
+}) {
+  const outerRadius = BistreRadius.sheet;
+  final idleBorder = theme.reducedEffects
+      ? theme.borderControl
+      : theme.borderHairline;
+  return EaseDecoration(
+    key: key,
+    decoration: BoxDecoration(
+      color: theme.bgElevated,
+      borderRadius: outerRadius,
+      border: Border.all(
+        color: focused ? theme.accentBrass : idleBorder,
+        width: focused ? (theme.reducedEffects ? 2.0 : 1.5) : 1.0,
+      ),
+      boxShadow: folioFloatingShadows(theme, focused: focused),
     ),
-    boxShadow: folioFloatingShadows(theme, focused: focused),
-  ),
-  child: child,
-);
+    child: child,
+  );
+}
 
 /// Below this window width the composer is the phone form: one row (+, ring, field, action).
 
@@ -193,12 +197,14 @@ class ComposerGhostChip extends StatelessWidget {
     required this.label,
     required this.semanticsLabel,
     required this.onPressed,
+    this.tooltip,
     this.active = false,
     this.expanded,
   });
 
   final Widget leading;
   final String label, semanticsLabel;
+  final String? tooltip;
   final VoidCallback onPressed;
   final bool active;
   final bool? expanded;
@@ -209,7 +215,7 @@ class ComposerGhostChip extends StatelessWidget {
     final hasText = label.isNotEmpty;
     final tonal = ComposerTrayPillScope.isTonal(context);
     return _composerHitTarget(
-      semanticsLabel,
+      tooltip ?? semanticsLabel,
       BistreInteractive(
         onTap: onPressed,
         semanticsLabel: semanticsLabel,
@@ -217,36 +223,55 @@ class ComposerGhostChip extends StatelessWidget {
         pressScale: 0.96,
         hoverScale: 1.012,
         showDefaultFocusRing: false,
-        builder: (_, hovered, focused) => EaseDecoration(
-          decoration: BoxDecoration(
-            color: active || hovered
-                ? theme.hoverTint
-                : tonal
-                ? theme.bgElevated
-                : null,
-            borderRadius: BistreRadius.control,
-            border: focused
-                ? Border.all(color: theme.accentBrass, width: 2)
-                : active
-                ? Border.all(color: theme.accentBrass)
-                : tonal
-                ? Border.all(color: theme.borderControl)
-                : null,
-          ),
-          child: BistreSpacing.xy(hasText ? (tonal ? 8 : 9) : 8, tonal ? 4 : 5)
-              .pad(
-                bistreRow([
-                  leading,
-                  if (hasText)
-                    InkText.label(
-                      label,
-                      softWrap: false,
-                      color: active ? theme.inkPrimary : theme.inkSecondary,
-                      singleLine: true,
-                    ).flexible,
-                ], spacing: 6),
+        builder: (_, hovered, focused) {
+          final restingFill = tonal
+              ? theme.bgElevated
+              : theme.reducedEffects
+              ? theme.bgSurface
+              : theme.bgSurface.withValues(alpha: theme.isDark ? 0.62 : 0.72);
+          final activeFill = theme.reducedEffects
+              ? theme.hoverTint
+              : BistreHsv.blendOver(
+                  theme.accentBrass.withValues(
+                    alpha: theme.isDark ? 0.18 : 0.11,
+                  ),
+                  theme.bgElevated,
+                );
+          return EaseDecoration(
+            decoration: BoxDecoration(
+              color: active
+                  ? activeFill
+                  : hovered
+                  ? BistreHsv.blendOver(theme.hoverTint, restingFill)
+                  : restingFill,
+              borderRadius: const BorderRadius.all(Radius.circular(10)),
+              border: Border.all(
+                color: focused
+                    ? theme.accentBrass
+                    : active
+                    ? theme.accentBrass
+                    : (tonal || theme.reducedEffects)
+                    ? theme.borderControl
+                    : theme.borderHairline.withValues(
+                        alpha: theme.borderHairline.a * 0.85,
+                      ),
+                width: focused ? 2 : 1,
               ),
-        ).constrain(minHeight: tonal ? 30 : 32),
+            ),
+            child: BistreSpacing.xy(hasText ? (tonal ? 8 : 9) : 8, 4).pad(
+              bistreRow([
+                leading,
+                if (hasText)
+                  InkText.label(
+                    label,
+                    softWrap: false,
+                    color: active ? theme.inkPrimary : theme.inkSecondary,
+                    singleLine: true,
+                  ).flexible,
+              ], spacing: 5),
+            ),
+          ).constrain(minHeight: tonal ? 30 : 30);
+        },
       ),
     );
   }
@@ -332,6 +357,7 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
     required this.onStop,
     required this.onDictate,
     required this.onToggleLive,
+    this.reduceMotionOverride = false,
   });
 
   final TextEditingController textController;
@@ -340,7 +366,8 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
       dictating,
       canDictate,
       canCaptureMic,
-      liveVoiceActive;
+      liveVoiceActive,
+      reduceMotionOverride;
   final VoidCallback onSend, onSteerNow, onStop, onDictate, onToggleLive;
 
   @override
@@ -351,41 +378,48 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
       builder: (context, value, _) {
         final ready = value.text.trim().isNotEmpty || hasAttachments;
         if (streaming) {
-          return bistreRow([
-            if (ready) ...[
-              ComposerCircleAction(
-                key: const ValueKey('composer_queue'),
-                icon: BistreUiIcon.queue,
-                size: 34,
-                iconSize: 15,
-                semanticsLabel: l10n.t(L10nKey.composerQueueAction),
-                onPressed: onSend,
-              ),
-              EngravedButton(
-                key: const ValueKey('composer_steer_now'),
-                label: l10n.t(L10nKey.composerSteerNowAction),
-                primary: true,
-                compact: true,
-                onPressed: onSteerNow,
+          return bistreWrap(
+            [
+              if (ready) ...[
+                ComposerCircleAction(
+                  key: const ValueKey('composer_queue'),
+                  icon: BistreUiIcon.queue,
+                  size: 34,
+                  iconSize: 15,
+                  semanticsLabel: l10n.t(L10nKey.composerQueueAction),
+                  onPressed: onSend,
+                ),
+                EngravedButton(
+                  key: const ValueKey('composer_steer_now'),
+                  label: l10n.t(L10nKey.composerSteerNowAction),
+                  primary: true,
+                  compact: true,
+                  onPressed: onSteerNow,
+                ),
+              ],
+              FolioFadeSlide(
+                key: const ValueKey('composer_stop_motion'),
+                beginOffset: Offset.zero,
+                beginScale: 0.88,
+                fade: true,
+                duration: BistreMotion.arriving,
+                reduceMotionOverride: reduceMotionOverride,
+                child: ComposerCircleAction(
+                  key: const ValueKey('composer_stop'),
+                  icon: BistreUiIcon.stop,
+                  danger: true,
+                  size: 34,
+                  iconSize: 13,
+                  semanticsLabel: l10n.t(L10nKey.chatActionStop),
+                  onPressed: onStop,
+                ),
               ),
             ],
-            FolioFadeSlide(
-              key: const ValueKey('composer_stop_motion'),
-              beginOffset: Offset.zero,
-              beginScale: 0.90,
-              fade: true,
-              duration: BistreMotion.micro,
-              child: ComposerCircleAction(
-                key: const ValueKey('composer_stop'),
-                icon: BistreUiIcon.stop,
-                danger: true,
-                size: 34,
-                iconSize: 13,
-                semanticsLabel: l10n.t(L10nKey.chatActionStop),
-                onPressed: onStop,
-              ),
-            ),
-          ], spacing: 8);
+            spacing: 6,
+            runSpacing: 6,
+            alignment: WrapAlignment.end,
+            center: true,
+          );
         }
         return bistreRow([
           if (canDictate)
@@ -405,11 +439,12 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
               onToggleLive,
             ),
           FolioFadeSlide(
-            key: const ValueKey('composer_send_motion'),
+            key: ValueKey('composer_send_motion_$ready'),
             beginOffset: Offset.zero,
-            beginScale: 0.90,
+            beginScale: 0.88,
             fade: true,
-            duration: BistreMotion.micro,
+            duration: BistreMotion.arriving,
+            reduceMotionOverride: reduceMotionOverride,
             child: ComposerCircleAction(
               icon: BistreUiIcon.send,
               primary: ready,

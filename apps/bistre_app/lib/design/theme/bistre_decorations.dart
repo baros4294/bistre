@@ -46,27 +46,47 @@ List<BoxShadow> folioFloatingShadows(
   final tint = theme.isDark ? theme.scrim : theme.inkPrimary;
   return <BoxShadow>[
     BoxShadow(
-      color: tint.withValues(alpha: theme.isDark ? 0.34 : 0.06),
+      color: tint.withValues(alpha: theme.isDark ? 0.38 : 0.06),
       blurRadius: 6,
       offset: const Offset(0, 2),
     ),
     BoxShadow(
-      color: tint.withValues(alpha: theme.isDark ? 0.50 : 0.10),
-      blurRadius: 24,
-      spreadRadius: -2,
-      offset: const Offset(0, 10),
+      color: tint.withValues(alpha: theme.isDark ? 0.54 : 0.11),
+      blurRadius: 28,
+      spreadRadius: -6,
+      offset: const Offset(0, 14),
     ),
     if (focused) ...<BoxShadow>[
       BoxShadow(
-        color: theme.accentBrass.withValues(alpha: theme.isDark ? 0.30 : 0.20),
+        color: theme.accentBrass.withValues(alpha: theme.isDark ? 0.34 : 0.22),
         spreadRadius: 2.0,
       ),
       BoxShadow(
-        color: theme.accentBrass.withValues(alpha: theme.isDark ? 0.18 : 0.12),
-        blurRadius: 16,
-        offset: const Offset(0, 2),
+        color: theme.accentBrass.withValues(alpha: theme.isDark ? 0.22 : 0.14),
+        blurRadius: 20,
+        offset: const Offset(0, 4),
       ),
     ],
+  ];
+}
+
+/// Subtle warm micro-elevation for selected sidebar cards, floating pills, and emblem medallions.
+/// Returns empty in `reducedEffects` / High Contrast mode (zero shadows).
+List<BoxShadow> folioCardShadows(BistreThemeData theme) {
+  if (theme.reducedEffects) return const <BoxShadow>[];
+  final tint = theme.isDark ? theme.scrim : theme.inkPrimary;
+  return <BoxShadow>[
+    BoxShadow(
+      color: tint.withValues(alpha: theme.isDark ? 0.30 : 0.05),
+      blurRadius: 3,
+      offset: const Offset(0, 1),
+    ),
+    BoxShadow(
+      color: tint.withValues(alpha: theme.isDark ? 0.36 : 0.07),
+      blurRadius: 12,
+      spreadRadius: -3,
+      offset: const Offset(0, 4),
+    ),
   ];
 }
 

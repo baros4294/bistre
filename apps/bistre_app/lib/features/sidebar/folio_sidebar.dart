@@ -313,14 +313,14 @@ class _FolioSidebarState extends State<FolioSidebar> {
             _buildBrandHeader(theme, l10n, ctrl),
             BistreSpacing.steb(12, 0, 12, 10).pad(_buildTabSwitch(ctrl, l10n)),
             if (ctrl.sidebarTab != SidebarTab.assistant)
-              BistreSpacing.steb(12, 0, 12, 10).pad(
+              BistreSpacing.steb(12, 0, 12, 12).pad(
                 EaseDecoration(
                   decoration: bistreBox(
                     color: _filterFocused
                         ? theme.bgElevated
                         : BistreHsv.blendOver(
-                            theme.bgCanvas.withValues(
-                              alpha: theme.isDark ? 0.68 : 0.78,
+                            theme.bgElevated.withValues(
+                              alpha: theme.isDark ? 0.55 : 0.65,
                             ),
                             theme.bgSurface,
                           ),
@@ -333,14 +333,14 @@ class _FolioSidebarState extends State<FolioSidebar> {
                         ? <BoxShadow>[
                             BoxShadow(
                               color: theme.accentBrass.withValues(
-                                alpha: theme.isDark ? 0.16 : 0.10,
+                                alpha: theme.isDark ? 0.18 : 0.12,
                               ),
-                              blurRadius: 6,
+                              blurRadius: 8,
                             ),
                           ]
                         : null,
                   ),
-                  child: BistreSpacing.xy(10, 6).pad(
+                  child: BistreSpacing.xy(11, 7).pad(
                     bistreRow([
                       BistreUiIcon.search.glyph(
                         13,
@@ -398,7 +398,6 @@ class _FolioSidebarState extends State<FolioSidebar> {
                 },
               ),
             ).exp,
-            const FolioDivider(),
             sidebarQuietFooter(
               theme,
               l10n,
@@ -417,30 +416,53 @@ class _FolioSidebarState extends State<FolioSidebar> {
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
-    return BistreSpacing.steb(14, 12, 8, 10).pad(
+    return BistreSpacing.steb(12, 12, 10, 12).pad(
       bistreRow([
-        EngravedIcon(
-          assetPath: 'assets/icons/bistre_icon.vec',
-          semanticsLabel: l10n.t(L10nKey.appTitle),
-          size: 22,
+        bistrePanel(
+          theme.reducedEffects
+              ? theme.bgElevated
+              : BistreHsv.blendOver(
+                  theme.accentWax.withValues(alpha: theme.isDark ? 0.18 : 0.10),
+                  theme.bgElevated,
+                ),
+          radius: const BorderRadius.all(Radius.circular(9)),
+          border: theme.reducedEffects
+              ? theme.borderControl
+              : theme.accentWax.withValues(alpha: theme.isDark ? 0.28 : 0.18),
+          boxShadow: folioCardShadows(theme),
+          padding: const EdgeInsetsDirectional.all(5),
+          child: EngravedIcon(
+            assetPath: 'assets/icons/bistre_icon.vec',
+            semanticsLabel: l10n.t(L10nKey.appTitle),
+            size: 18,
+          ),
         ),
         const SizedBox(width: 9),
         InkText.title(l10n.t(L10nKey.appTitle)).exp,
-        BistreIconButton(
-          icon: BistreUiIcon.newChat,
-          size: 16,
-          dimension: 30,
-          color: theme.inkPrimary,
-          semanticsLabel: l10n.t(L10nKey.sidebarNewFolio),
-          onPressed: () {
-            ctrl.setSidebarTab(SidebarTab.chat);
-            unawaited(ctrl.createNewFolio());
-            widget.onSelectThreadComplete();
-          },
+        bistrePanel(
+          theme.bgElevated,
+          radius: const BorderRadius.all(Radius.circular(9)),
+          border: theme.reducedEffects
+              ? theme.borderControl
+              : theme.borderHairline,
+          boxShadow: folioCardShadows(theme),
+          child: BistreIconButton(
+            icon: BistreUiIcon.newChat,
+            size: 15,
+            dimension: 30,
+            color: theme.inkPrimary,
+            semanticsLabel: l10n.t(L10nKey.sidebarNewFolio),
+            onPressed: () {
+              ctrl.setSidebarTab(SidebarTab.chat);
+              unawaited(ctrl.createNewFolio());
+              widget.onSelectThreadComplete();
+            },
+          ),
         ),
         // The phone drawer has no header behind it, so it keeps its own close button; the
         // docked sidebar is toggled only from the chat header.
-        if (widget.onCloseSidebar case final close?)
+        if (widget.onCloseSidebar case final close?) ...[
+          const SizedBox(width: 4),
           BistreIconButton(
             icon: BistreUiIcon.sidebar,
             size: 15,
@@ -448,6 +470,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
             semanticsLabel: l10n.t(L10nKey.sidebarToggle),
             onPressed: close,
           ),
+        ],
       ], max: true),
     );
   }
@@ -688,6 +711,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
     BistreLocalizationController l10n,
   ) => BistreSegmentedControl<SidebarTab>(
     expand: true,
+    reduceMotionOverride: ctrl.reduceMotionOverride,
     semanticsLabel: l10n.t(L10nKey.sidebarTabsLabel),
     selected: ctrl.sidebarTab,
     onSelected: ctrl.setSidebarTab,

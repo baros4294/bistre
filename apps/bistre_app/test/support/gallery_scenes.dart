@@ -58,14 +58,17 @@ class GalleryScene {
   Future<void> openPhoneDrawer() =>
       tap(find.bySemanticsLabel(t(L10nKey.sidebarToggle)));
 
-  /// Phone composer: opens the tray of occasional controls with its + button.
-  Future<void> openComposerTray() => tap(
-    find.byWidgetPredicate(
+  /// Phone composer: opens the tray of occasional controls with its + button if collapsed.
+  Future<void> openComposerTray() async {
+    final btn = find.byWidgetPredicate(
       (w) =>
           w is BistreIconButton &&
           w.semanticsLabel == t(L10nKey.composerToolsShow),
-    ),
-  );
+    );
+    if (btn.evaluate().isNotEmpty) {
+      await tap(btn);
+    }
+  }
 
   /// Emits engine events, then lets the shell take them in.
   Future<void> emit(List<BistreEvent> events) async {
