@@ -30,7 +30,7 @@ pub struct IsolateMemory {
 }
 
 impl IsolateMemory {
-    /// Total Dart-owned bytes (`heapCapacity + externalUsage`), matching Spec 11.
+    /// Total Dart-owned bytes (`heapCapacity + externalUsage`).
     pub const fn owned_bytes(self) -> u64 {
         self.heap_capacity_bytes
             .saturating_add(self.external_usage_bytes)

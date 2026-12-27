@@ -960,7 +960,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${MINISIGN_SECRET_KEY}" ]; then
-            echo "ERROR: MINISIGN_SECRET_KEY is not set in the 'release' environment; refusing an unsigned release (Spec 10)."
+            echo "ERROR: MINISIGN_SECRET_KEY is not set in the 'release' environment; refusing an unsigned release."
             exit 1
           fi
           cp unsigned-manifest/manifest.json dist/manifest.json

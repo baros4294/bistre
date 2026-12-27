@@ -1,6 +1,6 @@
 //! Android release APK verification (`bistre-tool verify-apk`).
 //!
-//! Enforces Spec 11 hard-fail size budgets, stripped Flutter assets, 16 KiB ELF64
+//! Enforces Android APK hard-fail size budgets, stripped Flutter assets, 16 KiB ELF64
 //! `PT_LOAD` alignment, `zipalign -c -P 16 4`, and `REQUEST_INSTALL_PACKAGES` permission
 //! using pure-Rust ZIP central-directory inspection (`apk_zip`), `size_check`, and `elf`.
 
@@ -12,11 +12,11 @@ use crate::elf::{ElfAlignmentResult, verify_elf_bytes};
 use crate::io_util::{file_size_bytes, path_is_file, run_program};
 use crate::size_check::{SizeBudget, SizeStatus, evaluate_size};
 
-/// Hard-fail Spec 11 Android APK size budget (`25.0 MiB`).
+/// Hard-fail Android APK size budget (`25.0 MiB`).
 pub const ANDROID_APK_HARD_FAIL_BYTES: u64 = 25 * 1024 * 1024;
-/// Hard-fail Spec 11 `libbistre_ffi.so` (`arm64-v8a`) size budget (`4.0 MiB`).
+/// Hard-fail `libbistre_ffi.so` (`arm64-v8a`) size budget (`4.0 MiB`).
 pub const ANDROID_FFI_SO_HARD_FAIL_BYTES: u64 = 4 * 1024 * 1024;
-/// Hard-fail Spec 11 `libapp.so` (`arm64-v8a`) size budget (`7.2 MiB`).
+/// Hard-fail `libapp.so` (`arm64-v8a`) size budget (`7.2 MiB`).
 pub const ANDROID_APP_SO_HARD_FAIL_BYTES: u64 = 7_548_928;
 
 const FFI_SO_ENTRY: &str = "lib/arm64-v8a/libbistre_ffi.so";

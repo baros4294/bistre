@@ -28,7 +28,7 @@ class ForbidUiKitsRule extends AnalysisRule {
     'package:cupertino_ui',
     'package:flutter_localizations',
     'package:google_fonts',
-    // Third-party state management (ADR-0001: built-in ChangeNotifier/InheritedNotifier only)
+    // Third-party state management (built-in ChangeNotifier/InheritedNotifier only)
     'package:provider',
     'package:riverpod',
     'package:flutter_riverpod',
