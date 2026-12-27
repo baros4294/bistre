@@ -6,6 +6,8 @@ import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/media_options_control.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
+import 'package:bistre_app/features/chat/markdown/code_block_surface.dart';
+import 'package:bistre_app/features/chat/markdown/render_code_block_surface.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
 import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
 import 'package:bistre_app/features/settings/shell/diagnostic_log_card.dart';
@@ -133,7 +135,11 @@ void main() {
       ]) {
         expect(f, findsNothing);
       }
-      expect(_rich(kPrefsCode).hitTestable(), findsOneWidget);
+      final codeRoBefore = t.renderObject<RenderCodeBlockSurface>(
+        find.byType(CodeBlockRenderSurface),
+      );
+      expect(codeRoBefore.debugPlainText(), contains(kPrefsCode));
+      expect(codeRoBefore.debugFolded(), isFalse);
       expect(find.text(today), findsOneWidget);
 
       await apply(
@@ -149,7 +155,10 @@ void main() {
         expect(f, findsOneWidget);
       }
       expect(_rich(kPrefsThinking), findsNothing);
-      expect(_rich(kPrefsCode).hitTestable(), findsNothing);
+      final codeRoAfter = t.renderObject<RenderCodeBlockSurface>(
+        find.byType(CodeBlockRenderSurface),
+      );
+      expect(codeRoAfter.debugFolded(), isTrue);
       expect(find.text(today), findsNothing);
 
       await apply(const UiDisplayPrefs(autoCollapseThinking: false));

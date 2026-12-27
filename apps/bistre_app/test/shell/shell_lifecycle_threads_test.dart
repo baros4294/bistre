@@ -7,7 +7,7 @@ import 'package:bistre_app/design/motion/folio_toast_banner.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
-import 'package:bistre_app/features/chat/markdown/markdown_code_card.dart';
+import 'package:bistre_app/features/chat/markdown/code_block_surface.dart';
 import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
 import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/chrome/inline_title_editor.dart';
@@ -575,7 +575,7 @@ void main() {
       await withShell(t, gw: gw, (s) async {
         final c = s.controller;
         final feedFinder = find.byType(FolioMessageFeed);
-        final codeFinder = find.byType(FencedCodeCard);
+        final codeFinder = find.byType(CodeBlockSurface);
         final feedScroll = t.state<ScrollableState>(
           find
               .descendant(of: feedFinder, matching: find.byType(Scrollable))
@@ -596,7 +596,7 @@ void main() {
         expect(find.byType(SettingsWorkspace), findsOneWidget);
         expect(feedFinder, findsNothing);
         final offstageFeed = find.byType(FolioMessageFeed, skipOffstage: false);
-        final offstageCode = find.byType(FencedCodeCard, skipOffstage: false);
+        final offstageCode = find.byType(CodeBlockSurface, skipOffstage: false);
         expect(offstageFeed, findsOneWidget);
         expect(identical(t.state(offstageFeed), feedStateBefore), isTrue);
         expect(identical(t.state(offstageCode), codeStateBefore), isTrue);

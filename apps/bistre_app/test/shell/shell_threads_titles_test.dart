@@ -7,6 +7,8 @@ import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/feed/content_direction.dart';
+import 'package:bistre_app/features/chat/markdown/code_block_surface.dart';
+import 'package:bistre_app/features/chat/markdown/render_code_block_surface.dart';
 import 'package:bistre_app/features/onboarding/onboarding_setup_view.dart';
 import 'package:bistre_app/features/settings/providers/provider_model_config_row.dart'
     show ProviderModelsList;
@@ -206,7 +208,15 @@ void main() {
         await t.enterText(edIn('composer_input'), 'Xin chào từ Bistre: مرحبا');
         await t.pump();
         await tapVisible(t, find.bySemanticsLabel('Send'));
-        has(const ['Reply draft #1', 'fn main() {}']);
+        has(const ['Reply draft #1']);
+        expect(
+          t
+              .renderObject<RenderCodeBlockSurface>(
+                find.byType(CodeBlockRenderSurface).last,
+              )
+              .debugPlainText(),
+          contains('fn main() {}'),
+        );
         final hover = await t.createGesture(kind: PointerDeviceKind.mouse);
         await hover.addPointer(location: Offset.zero);
         await hover.moveTo(t.getCenter(find.text('Reply draft #1')));

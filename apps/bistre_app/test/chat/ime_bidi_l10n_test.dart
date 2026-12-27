@@ -9,11 +9,11 @@ import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/feed/folio_passage_item.dart';
 import 'package:bistre_app/features/chat/feed/usage_details_pill.dart';
-import 'package:bistre_app/features/chat/markdown/code_chunk_controller.dart';
-import 'package:bistre_app/features/chat/markdown/code_wrap_scope.dart';
-import 'package:bistre_app/features/chat/markdown/markdown_code_card.dart';
+import 'package:bistre_app/features/chat/markdown/code_block_controller.dart';
+import 'package:bistre_app/features/chat/markdown/code_block_surface.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/mermaid_canvas_view.dart';
+import 'package:bistre_app/features/chat/markdown/render_code_block_surface.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_settings_rows.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_settings_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -200,34 +200,26 @@ void main() {
 
       await pumpFresh(
         tester,
-        FencedCodeCard(
+        CodeBlockSurface(
           language: 'rust',
           code: 'fn a() {}\nfn b() {}\nfn c() {}',
           onCopyCode: (_) {},
         ),
         locale: 'ar',
       );
-      final headerEl = tester.element(find.byType(CodeLangLabel));
-      expect(Directionality.of(headerEl), TextDirection.rtl);
-      final headerLabel = tester
-          .widget<InkText>(
-            find.descendant(
-              of: find.byType(CodeLangLabel),
-              matching: find.byType(InkText),
-            ),
-          )
-          .data;
-      expect(
-        headerLabel,
-        '${l10n.isolateLtr('rust')} (${bidiIsolateRtl('3 أسطر')})',
-      );
-      final bodyText = tester.widget<RichText>(
+      final surfaceEl = tester.element(find.byType(CodeBlockSurface));
+      expect(Directionality.of(surfaceEl), TextDirection.rtl);
+      final surfaceRender = tester.renderObject<RenderCodeBlockSurface>(
         find.descendant(
-          of: find.byType(CodeChunkRichText),
-          matching: find.byType(RichText),
+          of: find.byType(CodeBlockSurface),
+          matching: find.byWidgetPredicate((w) => w is LeafRenderObjectWidget),
         ),
       );
-      expect(bodyText.textDirection, TextDirection.ltr);
+      expect(
+        surfaceRender.debugHeaderLabel(),
+        '${l10n.isolateLtr('rust')} (${bidiIsolateRtl('3 أسطر')})',
+      );
+      expect(surfaceRender.debugLineCount(), 3);
 
       await pumpFresh(
         tester,
