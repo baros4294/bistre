@@ -15,7 +15,6 @@ use bistre_protocol::BistreResult;
 
 pub(crate) use billing::{
     PromptBudget, finalize_step_metrics, provider_tools_on, reserve_paid_request, spending_capped,
-    unpriced_allowed,
 };
 #[cfg(test)]
 pub(crate) use history_projection::project_turn_history_with_options;
@@ -73,8 +72,8 @@ pub(crate) struct StreamServices {
     pub(crate) thread_auto_approvals: crate::agent_tools::ThreadAutoApprovals,
     /// Released while the run waits for the user (`PowerCoordinator::pause_for_user`).
     pub(crate) power: Arc<crate::power::PowerCoordinator>,
-    /// Chats whose next run may send unpriced requests while a cap is active.
-    pub(crate) unpriced_allowed: UnpricedAllowances,
+    /// Whether this run consumed an `allow_unpriced_once` grant when it started.
+    pub(crate) unpriced_allowed: bool,
     /// Host-bridge action coordinator and ephemeral screenshot buffer (`computer_use`).
     pub(crate) host_actions: Arc<crate::computer_use::HostActionBroker>,
     /// Event-driven background shell coordinator.
@@ -103,9 +102,6 @@ impl StreamServices {
         self.clock.as_ref().is_some_and(|c| c.advance_ms(delta_ms))
     }
 }
-
-/// Chat ids allowed one run of unpriced requests (`allow_unpriced_once`); cleared when the run ends.
-pub(crate) type UnpricedAllowances = Arc<std::sync::Mutex<std::collections::HashSet<String>>>;
 
 pub(crate) fn utc_now_unix_ms() -> i64 {
     SystemTime::now()
