@@ -14,6 +14,9 @@ pub(crate) mod engine_impl_subagent;
 pub(crate) mod engine_queries;
 pub(crate) mod engine_rpc;
 pub(crate) mod engine_runs;
+mod engine_runs_effects;
+#[cfg(test)]
+mod engine_runs_offload_tests;
 pub(crate) mod engine_runs_outcome;
 mod engine_runs_step;
 mod engine_runs_step_budget;
