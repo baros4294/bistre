@@ -52,6 +52,11 @@ class _OnboardingProviderRosterState extends State<OnboardingProviderRoster> {
     super.dispose();
   }
 
+  void _clearSearch() {
+    _filterCtrl.clear();
+    setState(() => _query = '');
+  }
+
   void _stepSelection(List<String> ids, int delta) {
     if (ids.isEmpty) return;
     final current = ids.indexOf(widget.selectedId);
@@ -164,12 +169,15 @@ class _OnboardingProviderRosterState extends State<OnboardingProviderRoster> {
         SizedBox(
           height: 272,
           child: visible.isEmpty
-              ? BistreSpacing.xy(16, 20).pad(
-                  InkText.caption(
-                    l10n.t(L10nKey.settingsSearchEmpty),
-                    color: theme.inkMuted,
-                    textAlign: TextAlign.center,
-                  ).centered,
+              ? FolioEmptyState.compact(
+                  key: const Key('onboarding_roster_empty'),
+                  icon: BistreUiIcon.search,
+                  title: l10n.t(L10nKey.settingsSearchEmpty),
+                  actionLabel: l10n.t(L10nKey.settingsClearSearch),
+                  actionKey: const Key('onboarding_roster_clear_search'),
+                  onAction: _clearSearch,
+                  announce: true,
+                  padding: BistreSpacing.xy(16, 16),
                 )
               : ScrollEdgeFade(
                   fadeColor: theme.bgSurface,

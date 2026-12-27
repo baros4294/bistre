@@ -268,9 +268,18 @@ class SidebarPinnedList extends StatelessWidget {
     final pinnedThreads = ctrl.pinnedThreads;
     final pinnedNodes = ctrl.filteredPinnedNodes;
     if (pinnedThreads.isEmpty && pinnedNodes.isEmpty) {
+      final hasFilter = ctrl.sidebarFilter.trim().isNotEmpty;
       return SidebarEmptyListState(
-        icon: BistreUiIcon.pin,
-        emptyText: l10n.t(L10nKey.sidebarPinnedEmpty),
+        icon: hasFilter ? BistreUiIcon.search : BistreUiIcon.pin,
+        emptyText: l10n.t(
+          hasFilter ? L10nKey.sidebarEmptyFiltered : L10nKey.sidebarPinnedEmpty,
+        ),
+        showTopRule: hasFilter,
+        actionLabel: hasFilter ? l10n.t(L10nKey.settingsClearSearch) : null,
+        actionKey: hasFilter
+            ? const ValueKey<String>('sidebar_pinned_empty_clear_filter')
+            : null,
+        onAction: hasFilter ? () => ctrl.setSidebarFilter('') : null,
       );
     }
     final items = <Widget>[
