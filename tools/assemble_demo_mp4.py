@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Encode and audit universally decodable full-range 1080p60 H.264 High@L4.2 MP4 walkthroughs.
 
+Always encodes at full visually lossless -crf 1 (High@L4.2, yuv420p, bt709/pc, 60/1 CFR, +faststart)
+with no file-size cap. Default presets write MP4s into apps/bistre_app/build/demo_mp4/ for publishing
+to the orphan `assets` branch (`demos/bistre-demo-60fps.mp4` and `demos/bistre-demo-mobile-60fps.mp4`)
+while updating the static hero PNG previews in docs/assets/ on `main`.
+
 Usage:
     python3 tools/assemble_demo_mp4.py --all
     python3 tools/assemble_demo_mp4.py --preset desktop
@@ -30,9 +35,7 @@ except ImportError:
     ImageChops = None  # type: ignore[assignment]
     ImageStat = None  # type: ignore[assignment]
 
-MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024
 DEFAULT_CRF = 1
-CRF_LADDER: tuple[int, ...] = (1, 4, 6, 8, 10, 12, 14, 16)
 TARGET_PROFILE = "high"
 TARGET_LEVEL = "4.2"
 MAX_H264_LEVEL = 42
@@ -74,13 +77,12 @@ class DemoPreset:
     exact_height: int | None = None
     min_width: int | None = None
     min_height: int | None = None
-    max_bytes: int = MAX_FILE_SIZE_BYTES
 
 
 DESKTOP_PRESET = DemoPreset(
     name="desktop",
     frames_dir=Path("apps/bistre_app/build/demo_frames"),
-    output_path=Path("docs/assets/bistre-demo-60fps.mp4"),
+    output_path=Path("apps/bistre_app/build/demo_mp4/bistre-demo-60fps.mp4"),
     hero_png_path=Path("docs/assets/bistre-demo-desktop.png"),
     hero_frame_frac=0.0,
     exact_width=1920,
@@ -90,7 +92,7 @@ DESKTOP_PRESET = DemoPreset(
 MOBILE_PRESET = DemoPreset(
     name="mobile",
     frames_dir=Path("apps/bistre_app/build/demo_frames_mobile"),
-    output_path=Path("docs/assets/bistre-demo-mobile-60fps.mp4"),
+    output_path=Path("apps/bistre_app/build/demo_mp4/bistre-demo-mobile-60fps.mp4"),
     hero_png_path=Path("docs/assets/bistre-demo-mobile.png"),
     hero_frame_frac=0.0,
     min_width=1080,
@@ -375,17 +377,14 @@ def encode_mp4(
     frames_dir: Path,
     output_path: Path,
     *,
-    max_bytes: int = MAX_FILE_SIZE_BYTES,
-    crf_ladder: Sequence[int] = CRF_LADDER,
+    crf: int = DEFAULT_CRF,
     check_loop_wrap: bool = True,
     max_loop_diff: float = LOOP_WRAP_DIFF_MAX,
     hero_png_path: Path | None = None,
     hero_frame_frac: float = 0.0,
     ffmpeg_bin: str = "ffmpeg",
 ) -> tuple[int, int]:
-    """Audit source frames and encode frame_%04d.png to full-range H.264 High@L4.2 MP4."""
-    if not crf_ladder:
-        raise DemoMp4Error("crf_ladder must contain at least one positive CRF value")
+    """Audit source frames and encode frame_%04d.png to full-range H.264 High@L4.2 MP4 at CRF 1."""
     start_num, frame_count = discover_frame_sequence(frames_dir)
     source_audit = audit_source_frames(
         frames_dir,
@@ -399,61 +398,45 @@ def encode_mp4(
     output_path.parent.mkdir(parents=True, exist_ok=True)
     mode_flag = "-fps_mode cfr" if supports_fps_mode else "-vsync cfr"
 
-    last_crf = crf_ladder[0]
-    last_size = 0
-    for crf in crf_ladder:
-        cmd = build_encode_command(
+    cmd = build_encode_command(
+        frames_dir,
+        output_path,
+        crf=crf,
+        supports_fps_mode=supports_fps_mode,
+        start_number=start_num,
+        ffmpeg_bin=ffmpeg_bin,
+    )
+    print(
+        f"Encoding {frame_count} frames from {frames_dir} "
+        f"(High@L{TARGET_LEVEL} {TARGET_PIX_FMT} bt709 full-range CRF {crf}, {mode_flag}, "
+        f"blank_frames={source_audit['blank_frames']}, "
+        f"loop_wrap_diff_mean={source_audit['loop_wrap_diff_mean']:.4f})..."
+    )
+    proc = _run_tool(cmd)
+    if proc.returncode != 0:
+        stderr_tail = (proc.stderr or "").strip()[-1000:]
+        raise DemoMp4Error(
+            f"ffmpeg encode failed at CRF {crf} (exit {proc.returncode}): {stderr_tail}"
+        )
+    if not output_path.is_file():
+        raise DemoMp4Error(f"ffmpeg exited 0 but output file is missing: {output_path}")
+
+    size_bytes = output_path.stat().st_size
+    size_mib = size_bytes / (1024 * 1024)
+    print(
+        f"Wrote {output_path} ({size_mib:.2f} MiB, {size_bytes:,} bytes, "
+        f"High@L{TARGET_LEVEL} CRF {crf})"
+    )
+    if hero_png_path is not None:
+        write_hero_png(
             frames_dir,
-            output_path,
-            crf=crf,
-            supports_fps_mode=supports_fps_mode,
+            hero_png_path,
             start_number=start_num,
+            frame_count=frame_count,
+            frame_frac=hero_frame_frac,
             ffmpeg_bin=ffmpeg_bin,
         )
-        print(
-            f"Encoding {frame_count} frames from {frames_dir} "
-            f"(High@L{TARGET_LEVEL} {TARGET_PIX_FMT} bt709 full-range CRF {crf}, {mode_flag}, "
-            f"blank_frames={source_audit['blank_frames']}, "
-            f"loop_wrap_diff_mean={source_audit['loop_wrap_diff_mean']:.4f})..."
-        )
-        proc = _run_tool(cmd)
-        if proc.returncode != 0:
-            stderr_tail = (proc.stderr or "").strip()[-1000:]
-            raise DemoMp4Error(
-                f"ffmpeg encode failed at CRF {crf} (exit {proc.returncode}): {stderr_tail}"
-            )
-        if not output_path.is_file():
-            raise DemoMp4Error(f"ffmpeg exited 0 but output file is missing: {output_path}")
-
-        size_bytes = output_path.stat().st_size
-        size_mib = size_bytes / (1024 * 1024)
-        last_crf = crf
-        last_size = size_bytes
-        if max_bytes <= 0 or size_bytes <= max_bytes:
-            print(
-                f"Wrote {output_path} ({size_mib:.2f} MiB, {size_bytes:,} bytes, "
-                f"High@L{TARGET_LEVEL} CRF {crf})"
-            )
-            if hero_png_path is not None:
-                write_hero_png(
-                    frames_dir,
-                    hero_png_path,
-                    start_number=start_num,
-                    frame_count=frame_count,
-                    frame_frac=hero_frame_frac,
-                    ffmpeg_bin=ffmpeg_bin,
-                )
-            return crf, size_bytes
-        print(
-            f"Output at CRF {crf} is {size_mib:.2f} MiB ({size_bytes:,} bytes), "
-            f"exceeding cap of {max_bytes / (1024 * 1024):.2f} MiB; stepping CRF up..."
-        )
-
-    raise DemoMp4Error(
-        f"Output {output_path} is {last_size / (1024 * 1024):.2f} MiB ({last_size:,} bytes) "
-        f"at CRF {last_crf} (exhausted CRF ladder {list(crf_ladder)}), exceeding cap of "
-        f"{max_bytes:,} bytes ({max_bytes / (1024 * 1024):.2f} MiB)"
-    )
+    return crf, size_bytes
 
 
 def parse_mp4_top_level_atoms(mp4_path: Path) -> list[tuple[str, int, int]]:
@@ -552,13 +535,12 @@ def validate_ffprobe_metadata(
     video_stream: dict[str, Any],
     size_bytes: int,
     *,
-    max_bytes: int = MAX_FILE_SIZE_BYTES,
     exact_width: int | None = None,
     exact_height: int | None = None,
     min_width: int | None = None,
     min_height: int | None = None,
 ) -> list[str]:
-    """Return a list of contract violations for the probed video stream, dimensions, and size."""
+    """Return a list of contract violations for the probed video stream and dimensions."""
     violations: list[str] = []
     for key, expected in REQUIRED_STREAM_FIELDS.items():
         actual = video_stream.get(key)
@@ -595,11 +577,6 @@ def validate_ffprobe_metadata(
 
     if size_bytes <= 0:
         violations.append(f"file size={size_bytes} bytes (must be > 0)")
-    elif max_bytes > 0 and size_bytes > max_bytes:
-        violations.append(
-            f"file size={size_bytes:,} bytes ({size_bytes / (1024 * 1024):.2f} MiB) "
-            f"exceeds cap of {max_bytes:,} bytes ({max_bytes / (1024 * 1024):.2f} MiB)"
-        )
     return violations
 
 
@@ -736,7 +713,6 @@ def audit_mp4(
     *,
     keyframes_dir: Path | None = None,
     source_frames_dir: Path | None = None,
-    max_bytes: int = MAX_FILE_SIZE_BYTES,
     exact_width: int | None = None,
     exact_height: int | None = None,
     min_width: int | None = None,
@@ -746,7 +722,7 @@ def audit_mp4(
     ffmpeg_bin: str = "ffmpeg",
     ffprobe_bin: str = "ffprobe",
 ) -> dict[str, Any]:
-    """Run full ffprobe, MP4 faststart atom, resolution, size-cap, and keyframe audit."""
+    """Run full ffprobe, MP4 faststart atom, resolution, and keyframe audit."""
     if not mp4_path.is_file():
         raise DemoMp4Error(f"MP4 file does not exist: {mp4_path}")
 
@@ -756,7 +732,6 @@ def audit_mp4(
     violations = validate_ffprobe_metadata(
         video_stream,
         size_bytes,
-        max_bytes=max_bytes,
         exact_width=exact_width,
         exact_height=exact_height,
         min_width=min_width,
@@ -814,19 +789,16 @@ def run_preset(
     preset: DemoPreset,
     *,
     keyframes_root: Path | None,
-    max_bytes: int | None,
     check_loop_wrap: bool,
     max_loop_diff: float,
     ffmpeg_bin: str,
     ffprobe_bin: str,
 ) -> dict[str, Any]:
-    """Encode, generate hero PNG, and fail-closed audit a desktop or mobile preset."""
-    print(f"\n=== Assembling {preset.name} full-range High@L4.2 1080p60 MP4 ===")
-    cap = preset.max_bytes if max_bytes is None else max_bytes
+    """Encode at CRF 1, generate hero PNG, and fail-closed audit a desktop or mobile preset."""
+    print(f"\n=== Assembling {preset.name} full-range High@L4.2 1080p60 MP4 (CRF {DEFAULT_CRF}) ===")
     encode_mp4(
         preset.frames_dir,
         preset.output_path,
-        max_bytes=cap,
         check_loop_wrap=check_loop_wrap,
         max_loop_diff=max_loop_diff,
         hero_png_path=preset.hero_png_path,
@@ -838,7 +810,6 @@ def run_preset(
             preset.output_path,
             keyframes_dir=keyframes_root / preset.name,
             source_frames_dir=preset.frames_dir,
-            max_bytes=cap,
             exact_width=preset.exact_width,
             exact_height=preset.exact_height,
             min_width=preset.min_width,
@@ -854,7 +825,6 @@ def run_preset(
             preset.output_path,
             keyframes_dir=Path(tmp_dir),
             source_frames_dir=preset.frames_dir,
-            max_bytes=cap,
             exact_width=preset.exact_width,
             exact_height=preset.exact_height,
             min_width=preset.min_width,
@@ -868,7 +838,12 @@ def run_preset(
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Encode and audit universally decodable full-range 1080p60 H.264 High@L4.2 MP4 walkthroughs."
+        description=(
+            "Encode at CRF 1 and audit universally decodable full-range 1080p60 H.264 High@L4.2 "
+            "MP4 walkthroughs. Publish assembled MP4s to the orphan `assets` branch "
+            "(demos/bistre-demo-60fps.mp4 and demos/bistre-demo-mobile-60fps.mp4) to keep `main` "
+            "lightweight."
+        )
     )
     parser.add_argument(
         "--all",
@@ -922,12 +897,6 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--min-width", type=int, default=None)
     parser.add_argument("--min-height", type=int, default=None)
     parser.add_argument(
-        "--max-bytes",
-        type=int,
-        default=MAX_FILE_SIZE_BYTES,
-        help=f"Maximum allowed MP4 size in bytes (0 disables cap; default: {MAX_FILE_SIZE_BYTES}).",
-    )
-    parser.add_argument(
         "--max-loop-diff",
         type=float,
         default=LOOP_WRAP_DIFF_MAX,
@@ -952,7 +921,6 @@ def main(argv: Sequence[str] | None = None) -> int:
                 run_preset(
                     preset,
                     keyframes_root=args.keyframes_dir,
-                    max_bytes=args.max_bytes,
                     check_loop_wrap=check_loop,
                     max_loop_diff=args.max_loop_diff,
                     ffmpeg_bin=args.ffmpeg,
@@ -966,7 +934,6 @@ def main(argv: Sequence[str] | None = None) -> int:
                 audit_mp4(
                     args.audit_only,
                     keyframes_dir=args.keyframes_dir,
-                    max_bytes=args.max_bytes,
                     exact_width=preset.exact_width,
                     exact_height=preset.exact_height,
                     min_width=preset.min_width,
@@ -980,7 +947,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             run_preset(
                 preset,
                 keyframes_root=args.keyframes_dir,
-                max_bytes=args.max_bytes,
                 check_loop_wrap=check_loop,
                 max_loop_diff=args.max_loop_diff,
                 ffmpeg_bin=args.ffmpeg,
@@ -992,7 +958,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             audit_mp4(
                 args.audit_only,
                 keyframes_dir=args.keyframes_dir,
-                max_bytes=args.max_bytes,
                 exact_width=args.exact_width,
                 exact_height=args.exact_height,
                 min_width=args.min_width,
@@ -1007,7 +972,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         encode_mp4(
             args.frames_dir,
             args.output,
-            max_bytes=args.max_bytes,
             check_loop_wrap=check_loop,
             max_loop_diff=args.max_loop_diff,
             hero_png_path=args.hero_png,
@@ -1018,7 +982,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.output,
             keyframes_dir=args.keyframes_dir,
             source_frames_dir=args.frames_dir,
-            max_bytes=args.max_bytes,
             exact_width=args.exact_width,
             exact_height=args.exact_height,
             min_width=args.min_width,

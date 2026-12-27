@@ -1,13 +1,14 @@
 /// Deterministic 60 fps end-to-end showcase captures for:
-/// - `docs/assets/bistre-demo-60fps.mp4` (desktop 1920x1080, 1.5x DPR)
-/// - `docs/assets/bistre-demo-mobile-60fps.mp4` (mobile 1080x2340, 3.0x DPR)
-/// - `docs/assets/bistre-demo-desktop.png` and `docs/assets/bistre-demo-mobile.png`
+/// - `demos/bistre-demo-60fps.mp4` on the orphan `assets` branch (desktop 1920x1080, 1.5x DPR)
+/// - `demos/bistre-demo-mobile-60fps.mp4` on the orphan `assets` branch (mobile 1080x2340, 3.0x DPR)
+/// - `docs/assets/bistre-demo-desktop.png` and `docs/assets/bistre-demo-mobile.png` on `main`
 ///
 /// Regenerate cleanly from the repository root with:
 ///   just demo-mp4
 /// Or manually:
 ///   cd apps/bistre_app && BISTRE_CAPTURE_DEMO=1 flutter test --no-pub --timeout=none test/demo_capture.dart
 ///   python3 tools/assemble_demo_mp4.py --all
+/// Then publish the encoded MP4s from `apps/bistre_app/build/demo_mp4/` to the orphan `assets` branch.
 library;
 
 import 'dart:convert';

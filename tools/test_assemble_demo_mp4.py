@@ -176,45 +176,31 @@ class FrameDiscoveryAndSourceAuditTests(unittest.TestCase):
                 mod.audit_source_frames(root, start_number=0, frame_count=3)
             self.assertIn("loop_wrap_diff_mean", str(ctx2.exception))
 
-    def test_encode_mp4_steps_crf_ladder_and_fails_hard_when_exhausted(self) -> None:
+    def test_encode_mp4_always_encodes_at_crf_1_without_size_cap(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             frames = root / "frames"
             frames.mkdir()
             _write_synthetic_png(frames / "frame_0000.png", blank=False)
             out_mp4 = root / "walkthrough.mp4"
+            hero_png = root / "hero.png"
             seen_crfs: list[str] = []
 
-            def fake_run_step(cmd: list[str], *, binary_stdout: bool = False) -> subprocess.CompletedProcess[str]:
+            def fake_run(cmd: list[str], *, binary_stdout: bool = False) -> subprocess.CompletedProcess[str]:
                 if "-h" in cmd:
                     return subprocess.CompletedProcess(cmd, 0, stdout="  -fps_mode cfr\n", stderr="")
-                crf_str = cmd[cmd.index("-crf") + 1]
-                seen_crfs.append(crf_str)
-                size = 2048 if crf_str in ("1", "4") else 512
-                out_mp4.write_bytes(b"\x00" * size)
+                seen_crfs.append(cmd[cmd.index("-crf") + 1])
+                out_mp4.write_bytes(b"\x00" * (12 * 1024 * 1024))
                 return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
-            with mock.patch.object(mod, "_run_tool", side_effect=fake_run_step):
-                final_crf, size_bytes = mod.encode_mp4(frames, out_mp4, max_bytes=1024)
-            self.assertEqual(seen_crfs, ["1", "4", "6"])
-            self.assertEqual(final_crf, 6)
-            self.assertEqual(size_bytes, 512)
-
-            exhausted_crfs: list[str] = []
-
-            def fake_run_over(cmd: list[str], *, binary_stdout: bool = False) -> subprocess.CompletedProcess[str]:
-                if "-h" in cmd:
-                    return subprocess.CompletedProcess(cmd, 0, stdout="  -fps_mode cfr\n", stderr="")
-                exhausted_crfs.append(cmd[cmd.index("-crf") + 1])
-                out_mp4.write_bytes(b"\x00" * 4096)
-                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
-
-            with mock.patch.object(mod, "_run_tool", side_effect=fake_run_over):
-                with self.assertRaises(mod.DemoMp4Error) as ctx:
-                    mod.encode_mp4(frames, out_mp4, max_bytes=1024)
-            self.assertEqual(exhausted_crfs, [str(c) for c in mod.CRF_LADDER])
-            self.assertIn(f"CRF {mod.CRF_LADDER[-1]}", str(ctx.exception))
-            self.assertIn("exceeding cap", str(ctx.exception))
+            with mock.patch.object(mod, "_run_tool", side_effect=fake_run):
+                final_crf, size_bytes = mod.encode_mp4(frames, out_mp4, hero_png_path=hero_png)
+            self.assertEqual(seen_crfs, ["1"])
+            self.assertEqual(final_crf, 1)
+            self.assertEqual(size_bytes, 12 * 1024 * 1024)
+            self.assertTrue(hero_png.is_file())
+            self.assertFalse(hasattr(mod, "MAX_FILE_SIZE_BYTES"))
+            self.assertFalse(hasattr(mod, "CRF_LADDER"))
 
 
 class Mp4AtomAndFaststartTests(unittest.TestCase):
@@ -330,10 +316,13 @@ class FfprobeAndKeyframeAuditTests(unittest.TestCase):
         )
         self.assertEqual(len(bad_mobile), 2)
 
-        over_cap = mod.validate_ffprobe_metadata(
-            _valid_stream(), size_bytes=mod.MAX_FILE_SIZE_BYTES + 1
+        large_file_violations = mod.validate_ffprobe_metadata(
+            _valid_stream(), size_bytes=25 * 1024 * 1024
         )
-        self.assertTrue(any("exceeds cap" in v for v in over_cap))
+        self.assertEqual(large_file_violations, [])
+
+        empty_file_violations = mod.validate_ffprobe_metadata(_valid_stream(), size_bytes=0)
+        self.assertTrue(any("must be > 0" in v for v in empty_file_violations))
 
     def test_audit_only_cli_passes_with_mocked_ffprobe(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
