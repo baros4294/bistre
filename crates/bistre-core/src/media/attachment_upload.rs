@@ -7,13 +7,12 @@ use crate::attachments::{
     store_remote_cache_async,
 };
 use crate::media::attachment_multipart::{
-    build_gemini_multipart_upload, build_provider_files_multipart_upload, gemini_field,
-    poll_gemini_file_active, post_multipart_json,
+    GeminiFileResponse, ProviderFileIdResponse, build_gemini_multipart_upload,
+    build_provider_files_multipart_upload, poll_gemini_file_active, post_multipart_json,
 };
 pub(crate) use crate::remote_cleanup::DurablePreuploadCtx;
 use crate::remote_cleanup::track_ephemeral_upload;
 use bistre_protocol::{BistreResult, NodeRole, ProviderDialect, StoredAttachment};
-use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::Path;
@@ -122,7 +121,8 @@ pub(crate) async fn gemini_upload_file_durable(
     let (headers, body) = build_gemini_multipart_upload(data_dir, att, ctx.api_key).await?;
     let clean_base = ProviderDialect::GoogleGemini.api_root(ctx.base);
     let url = format!("{clean_base}/upload/v1beta/files?uploadType=multipart");
-    let parsed = post_multipart_json(ctx.client, &url, headers, body, "gemini").await?;
+    let parsed: GeminiFileResponse =
+        post_multipart_json(ctx.client, &url, headers, body, "gemini").await?;
     let (uri, file_name) = finalize_gemini_upload(ctx, clean_base, &parsed).await?;
     if ctx.store_server_state {
         store_remote_cache_async(data_dir, cache_key, uri.clone(), GEMINI_URI_TTL_MS).await;
@@ -133,11 +133,11 @@ pub(crate) async fn gemini_upload_file_durable(
 async fn finalize_gemini_upload(
     ctx: &DurablePreuploadCtx<'_>,
     clean_base: &str,
-    parsed: &Value,
+    parsed: &GeminiFileResponse,
 ) -> Option<(String, Option<String>)> {
-    let uri = gemini_field(parsed, "uri")?.to_owned();
-    let state = gemini_field(parsed, "state").unwrap_or("ACTIVE");
-    let file_name = gemini_field(parsed, "name").map(str::to_owned);
+    let uri = parsed.uri()?.to_owned();
+    let state = parsed.state().unwrap_or("ACTIVE");
+    let file_name = parsed.name().map(str::to_owned);
     if !ctx.store_server_state
         && let Some(ref name) = file_name
     {
@@ -205,11 +205,9 @@ async fn upload_provider_file_api_with_policy(
     let (headers, body) =
         build_provider_files_multipart_upload(ctx.dialect, data_dir, att, ctx.api_key).await?;
     let url = format!("{}/files", ctx.base.trim_end_matches('/'));
-    let parsed = post_multipart_json(ctx.client, &url, headers, body, ctx.dialect.as_str()).await?;
-    let id = parsed
-        .get("id")
-        .and_then(Value::as_str)
-        .map(str::to_owned)?;
+    let parsed: ProviderFileIdResponse =
+        post_multipart_json(ctx.client, &url, headers, body, ctx.dialect.as_str()).await?;
+    let id = parsed.id?;
     if ctx.store_server_state {
         store_remote_cache_async(data_dir, cache_key, id.clone(), REMOTE_FILE_TTL_MS).await;
     }

@@ -5,24 +5,27 @@
 //! available for already-off-worker cleanup paths and unit tests.
 
 use std::collections::HashMap;
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 
 use bistre_protocol::{ProviderDialect, lock_or_recover};
-use serde_json::Value;
+use serde::de::{Deserializer, MapAccess, Visitor};
+use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 
 const REMOTE_CACHE_VERSION: u32 = 1;
 const MAX_REMOTE_CACHE_ENTRIES: usize = 1024;
 const MAX_REMOTE_CACHE_DIRS: usize = 16;
 const MAX_REMOTE_CACHE_FILE_BYTES: usize = 2 * 1024 * 1024;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct CachedRemoteRef {
     reference: String,
     expires_at_ms: u64,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 struct PersistedRemoteCache {
     version: u32,
     entries: HashMap<String, CachedRemoteRef>,
@@ -45,6 +48,35 @@ fn cache_file_path(data_dir: &Path) -> PathBuf {
     data_dir.join("remote_files_cache.json")
 }
 
+fn deserialize_tolerant_remote_entries<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<HashMap<String, CachedRemoteRef>, D::Error> {
+    struct EntriesVisitor;
+    impl<'de> Visitor<'de> for EntriesVisitor {
+        type Value = HashMap<String, CachedRemoteRef>;
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("a map of remote cache entries")
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            let mut out = HashMap::new();
+            while let Some((key, raw)) = map.next_entry::<String, &'de RawValue>()? {
+                if let Ok(entry) = serde_json::from_str::<CachedRemoteRef>(raw.get()) {
+                    out.insert(key, entry);
+                }
+            }
+            Ok(out)
+        }
+    }
+    deserializer.deserialize_map(EntriesVisitor)
+}
+
+#[derive(Deserialize)]
+struct DecodedRemoteCache {
+    version: u32,
+    #[serde(deserialize_with = "deserialize_tolerant_remote_entries")]
+    entries: HashMap<String, CachedRemoteRef>,
+}
+
 fn read_disk_remote_cache(data_dir: &Path, now: u64) -> HashMap<String, CachedRemoteRef> {
     let raw = match bistre_protocol::read_bounded_to_string(
         &cache_file_path(data_dir),
@@ -58,40 +90,18 @@ fn read_disk_remote_cache(data_dir: &Path, now: u64) -> HashMap<String, CachedRe
             return HashMap::new();
         }
     };
-    let parsed = match serde_json::from_str::<Value>(&raw) {
+    let mut parsed = match serde_json::from_str::<DecodedRemoteCache>(&raw) {
         Ok(v) => v,
         Err(err) => {
             tracing::debug!(error = %err, "remote file cache parse failed; rebuilding");
             return HashMap::new();
         }
     };
-    let Some(obj) = parsed.as_object() else {
-        return HashMap::new();
-    };
-    let ver = obj.get("version").and_then(Value::as_u64);
-    if ver != Some(u64::from(REMOTE_CACHE_VERSION)) {
+    if parsed.version != REMOTE_CACHE_VERSION {
         return HashMap::new();
     }
-    let Some(entries) = obj.get("entries").and_then(Value::as_object) else {
-        return HashMap::new();
-    };
-    let mut out = HashMap::new();
-    for (k, v) in entries {
-        if let Some(m) = v.as_object()
-            && let Some(reference) = m.get("reference").and_then(Value::as_str)
-            && let Some(expires_at_ms) = m.get("expires_at_ms").and_then(Value::as_u64)
-            && expires_at_ms > now
-        {
-            out.insert(
-                k.clone(),
-                CachedRemoteRef {
-                    reference: reference.to_owned(),
-                    expires_at_ms,
-                },
-            );
-        }
-    }
-    out
+    parsed.entries.retain(|_, v| v.expires_at_ms > now);
+    parsed.entries
 }
 
 fn prune_remote_entries(entries: &mut HashMap<String, CachedRemoteRef>, now: u64) {
@@ -136,24 +146,7 @@ fn write_disk_remote_cache(data_dir: &Path, snapshot: &PersistedRemoteCache) {
         crate::forensic_cleanup::remove_file_if_present(&path, "empty_remote_cache");
         return;
     }
-    let entries_map: serde_json::Map<String, Value> = snapshot
-        .entries
-        .iter()
-        .map(|(k, v)| {
-            (
-                k.clone(),
-                serde_json::json!({
-                    "reference": v.reference,
-                    "expires_at_ms": v.expires_at_ms,
-                }),
-            )
-        })
-        .collect();
-    let doc = serde_json::json!({
-        "version": snapshot.version,
-        "entries": entries_map,
-    });
-    match serde_json::to_vec(&doc) {
+    match serde_json::to_vec(snapshot) {
         Ok(bytes) => {
             if let Err(err) = bistre_protocol::atomic_write_bytes_private(&path, &bytes) {
                 tracing::debug!(error = %err, "write remote cache failed");
@@ -321,6 +314,42 @@ mod tests {
         bistre_protocol::atomic_write_bytes(&cache_file_path(dir.path()), &bloated)?;
         let entries = read_disk_remote_cache(dir.path(), 0);
         assert!(entries.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn remote_cache_roundtrips_and_skips_malformed_or_expired_entries()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let mut entries = HashMap::new();
+        entries.insert(
+            "k1".to_owned(),
+            CachedRemoteRef {
+                reference: "files/abc".to_owned(),
+                expires_at_ms: 5_000,
+            },
+        );
+        write_disk_remote_cache(
+            dir.path(),
+            &PersistedRemoteCache {
+                version: REMOTE_CACHE_VERSION,
+                entries,
+            },
+        );
+        let loaded = read_disk_remote_cache(dir.path(), 1_000);
+        assert_eq!(
+            loaded.get("k1").map(|e| e.reference.as_str()),
+            Some("files/abc")
+        );
+
+        let mixed = r#"{"version":1,"entries":{"ok":{"reference":"files/ok","expires_at_ms":9000},"expired":{"reference":"files/old","expires_at_ms":500},"bad_type":123,"missing_ref":{"expires_at_ms":9000},"bad_ref":{"reference":42,"expires_at_ms":9000}}}"#;
+        bistre_protocol::atomic_write_bytes(&cache_file_path(dir.path()), mixed.as_bytes())?;
+        let tolerant = read_disk_remote_cache(dir.path(), 1_000);
+        assert_eq!(tolerant.len(), 1);
+        assert_eq!(
+            tolerant.get("ok").map(|e| e.reference.as_str()),
+            Some("files/ok")
+        );
         Ok(())
     }
 }

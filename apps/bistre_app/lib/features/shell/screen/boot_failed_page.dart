@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -143,8 +142,8 @@ class _BootFailedPageState extends State<BootFailedPage> {
     BistreLocalizationController l10n,
   ) {
     final label = l10n.t(L10nKey.bootSupportLink);
-    return TapTargetExpander(
-      minSize: math.max(minTapTarget, 44.0),
+    return AdaptiveTapTarget(
+      compact: true,
       child: BistreInteractive(
         link: true,
         semanticsLabel: label,

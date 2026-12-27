@@ -42,7 +42,11 @@ const INSERT_NODE_SQL: &str = "INSERT INTO nodes (id, thread_id, parent_id, kind
 const INSERT_DAG_EDGE_SQL: &str =
     "INSERT INTO dag_edges (thread_id, child_id, parent_id, ord) VALUES (?1, ?2, ?3, ?4)";
 
-pub(crate) fn insert_dag_node_in_tx(tx: &Transaction<'_>, node: &DagNode) -> BistreResult<bool> {
+pub(crate) fn insert_dag_node_in_tx(
+    tx: &Transaction<'_>,
+    node: &DagNode,
+    fts_active: bool,
+) -> BistreResult<bool> {
     let (expected_id, payload_json) =
         compute_node_id_and_json(&node.thread_id, node.kind, &node.parents, &node.payload)?;
     if expected_id != node.id {
@@ -101,7 +105,7 @@ pub(crate) fn insert_dag_node_in_tx(tx: &Transaction<'_>, node: &DagNode) -> Bis
         ],
     )?;
     if !content.is_empty() {
-        crate::search::sync_node_cjk_insert(tx, tx.last_insert_rowid(), content)?;
+        crate::search::sync_node_cjk_insert(tx, tx.last_insert_rowid(), content, fts_active)?;
     }
     for (idx, parent) in node.parents.iter().enumerate() {
         let ord = i64::try_from(idx).unwrap_or(i64::MAX);
@@ -260,18 +264,18 @@ fn insert_cjk_chunk(tx: &Transaction<'_>, chunk: &[(i64, String)]) -> BistreResu
 pub(crate) fn insert_verified_dag_nodes_batch_in_tx(
     tx: &Transaction<'_>,
     nodes: &[(DagNode, String)],
-    cjk_active: bool,
+    fts_active: bool,
 ) -> BistreResult<()> {
     if nodes.is_empty() {
         return Ok(());
     }
-    let mut rowids = if cjk_active {
+    let mut rowids = if fts_active {
         Vec::with_capacity(nodes.len())
     } else {
         Vec::new()
     };
     for chunk in nodes.chunks(NODE_BATCH_CHUNK) {
-        insert_nodes_chunk(tx, chunk, cjk_active, &mut rowids)?;
+        insert_nodes_chunk(tx, chunk, fts_active, &mut rowids)?;
     }
 
     let mut edges: Vec<(&str, NodeId, NodeId, i64)> = Vec::with_capacity(nodes.len());
@@ -285,7 +289,7 @@ pub(crate) fn insert_verified_dag_nodes_batch_in_tx(
         insert_edges_chunk(tx, chunk)?;
     }
 
-    if cjk_active {
+    if fts_active {
         let mut cjk_rows: Vec<(i64, String)> = Vec::new();
         for ((node, _), rowid) in nodes.iter().zip(rowids) {
             let (_, content, _) = extract_node_columns(&node.payload);

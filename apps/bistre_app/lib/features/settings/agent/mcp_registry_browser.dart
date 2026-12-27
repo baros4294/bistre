@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/primitives/tap_target_expander.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -121,10 +122,15 @@ class _McpRegistryBrowserState extends State<McpRegistryBrowser> {
           debounce: _failed ? Duration.zero : BistreLiveStatus.defaultDebounce,
         ),
         if (_cursor != null && !_failed && _entries.isNotEmpty)
-          EngravedButton(
-            label: l10n.t(L10nKey.settingsAgentMcpRegistryMore),
+          AdaptiveTapTarget(
             compact: true,
-            onPressed: _loading ? null : () => unawaited(_load(more: true)),
+            child: EngravedButton(
+              label: l10n.t(L10nKey.settingsAgentMcpRegistryMore),
+              compact: true,
+              borderless: true,
+              quiet: true,
+              onPressed: _loading ? null : () => unawaited(_load(more: true)),
+            ),
           ).align(AlignmentDirectional.centerStart),
       ]),
     );
@@ -165,14 +171,19 @@ Widget _registryRow(
           spacing: 2,
           start: true,
         ).exp,
-        EngravedButton(
-          label: l10n.t(
-            added
-                ? L10nKey.settingsAgentMcpRegistryAdded
-                : L10nKey.settingsAgentMcpRegistryAdd,
-          ),
+        AdaptiveTapTarget(
           compact: true,
-          onPressed: added ? null : onAdd,
+          child: EngravedButton(
+            label: l10n.t(
+              added
+                  ? L10nKey.settingsAgentMcpRegistryAdded
+                  : L10nKey.settingsAgentMcpRegistryAdd,
+            ),
+            compact: true,
+            borderless: added,
+            quiet: added,
+            onPressed: added ? null : onAdd,
+          ),
         ),
       ],
       spacing: BistreSpacing.s8,

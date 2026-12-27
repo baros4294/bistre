@@ -781,3 +781,71 @@ fn assistant_emoji_icon_utf8_rejects_invalid() -> TestResult {
     assert!(too_long.is_err());
     Ok(())
 }
+
+#[test]
+fn durable_work_counts_includes_parked_runs_and_excludes_indeterminate_halt() -> TestResult {
+    use bistre_protocol::{CronJobRecord, RunStatus, UnattendedPolicy};
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("work_counts.sqlite"))?;
+    let thread = storage.create_thread(None, "Work", ThreadMode::Act, None, None)?;
+    assert_eq!(storage.durable_work_counts()?, DurableWorkCounts::default());
+
+    let statuses = [
+        RunStatus::Running,
+        RunStatus::WaitingApproval,
+        RunStatus::WaitingForTasks,
+        RunStatus::BackoffWait,
+        RunStatus::SleepPaused,
+        RunStatus::IndeterminateHalt,
+        RunStatus::Completed,
+        RunStatus::Failed,
+        RunStatus::Cancelled,
+    ];
+    for status in statuses {
+        let run = storage.create_agent_run(CreateAgentRunParams {
+            thread_id: thread.id.clone(),
+            parent_run_id: None,
+            root_node_id: None,
+            mode: ThreadMode::Act,
+            max_steps: 4,
+            unattended_policy: UnattendedPolicy::PauseAndNotify,
+            worktree_path: None,
+        })?;
+        if status != RunStatus::Running {
+            storage.update_agent_run(
+                run.id,
+                AgentRunUpdate {
+                    status: Some(status),
+                    ..AgentRunUpdate::default()
+                },
+            )?;
+        }
+    }
+
+    for (name, enabled) in [("Enabled Cron", true), ("Disabled Cron", false)] {
+        storage.upsert_cron_job(CronJobRecord {
+            id: String::new(),
+            name: name.to_owned(),
+            workspace_id: DEFAULT_WORKSPACE_ID.to_owned(),
+            assistant_id: DEFAULT_ASSISTANT_ID.to_owned(),
+            schedule_expr: "0 3 * * *".to_owned(),
+            prompt: "check".to_owned(),
+            mode: ThreadMode::Act,
+            unattended_policy: UnattendedPolicy::PauseAndNotify,
+            use_worktree: false,
+            enabled,
+            next_run_ms: 10_000,
+            last_run_id: None,
+            last_status: "idle".to_owned(),
+        })?;
+    }
+
+    assert_eq!(
+        storage.durable_work_counts()?,
+        DurableWorkCounts {
+            active_or_parked_runs: 5,
+            enabled_cron_jobs: 1,
+        }
+    );
+    Ok(())
+}

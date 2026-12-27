@@ -18,11 +18,12 @@ import 'settings_fixtures.dart';
 import 'shell_harness.dart';
 import 'studio_fixtures.dart';
 
-/// All 4 curated Sepia Book preset keys verified in Appearance settings.
+/// All 5 Rust-projected theme option keys verified in Appearance settings.
 const kAllAppearancePresetKeys = <L10nKey>[
-  L10nKey.settingsAppearancePresetWarmSepia,
+  L10nKey.shellThemeSystem,
+  L10nKey.shellThemeDay,
   L10nKey.settingsAppearancePresetDeepSepia,
-  L10nKey.settingsAppearancePresetWarmDark,
+  L10nKey.shellThemeNight,
   L10nKey.settingsAppearancePresetPureBlack,
 ];
 

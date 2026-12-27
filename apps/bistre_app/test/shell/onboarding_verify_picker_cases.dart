@@ -114,19 +114,10 @@ void registerOnboardingVerifyAndPickerTests() {
 
         await tapVisible(
           t,
-          find.byKey(const Key('quick_setup_provider_dropdown')),
-        );
-        await t.enterText(
-          find.descendant(
-            of: find.byKey(
-              const ValueKey<String>('bistre_dropdown_search_input'),
-            ),
-            matching: find.byType(EditableText),
+          find.byKey(
+            const ValueKey<String>('onboarding_roster___custom_local__'),
           ),
-          'local',
         );
-        await t.pumpAndSettle();
-        await tapVisible(t, find.text('Local or custom server').last);
         expect(urlText(), 'http://127.0.0.1:11434/v1');
         expect(
           find.text(

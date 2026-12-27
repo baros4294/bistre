@@ -759,8 +759,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
             },
             onChanged: () => setState(() {}),
             onSubmitted: () => unawaited(_flushUnsavedConfig(p)),
-            onFilterChanged: (q) =>
-                setState(() => _modelFilter = q.trim().toLowerCase()),
+            onFilterChanged: (q) => setState(() => _modelFilter = q.trim()),
             onSelectModel: (id) {
               setState(() => _ctrl(_ProviderField.model).text = id);
               unawaited(

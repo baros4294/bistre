@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/layout/fuzzy_search.dart'
+    show fuzzyMatchHighlightColors;
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -67,18 +69,9 @@ class GlobalSearchHitCard extends StatelessWidget {
             l10n.t(L10nKey.shellThreadDefaultTitle);
 
   /// Resolves the WCAG AA match highlight fill and ink color pair for [theme].
-  static ({Color ink, Color wash}) matchHighlightColors(BistreThemeData theme) {
-    final wash = theme.selectionFill;
-    final effectiveBg = BistreHsv.blendOver(wash, theme.bgElevated);
-    final brassContrast = BistreAccentOption.contrastRatio(
-      theme.accentBrass,
-      effectiveBg,
-    );
-    return (
-      ink: brassContrast >= 4.5 ? theme.accentBrass : theme.inkPrimary,
-      wash: wash,
-    );
-  }
+  static ({Color ink, Color wash}) matchHighlightColors(
+    BistreThemeData theme,
+  ) => fuzzyMatchHighlightColors(theme);
 
   static String _pad2(int n) => n.toString().padLeft(2, '0');
 

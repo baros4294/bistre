@@ -4946,6 +4946,13 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "palette.section.models": {
+      "message": "تغيير النموذج",
+      "context": "Command menu model list heading",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "placeholder.amount_usd": {
       "message": "المبلغ",
       "context": "Generic placeholder for spending limit dollar amount textbox",
@@ -5516,6 +5523,44 @@
       "max_chars": 48,
       "placeholders": {}
     },
+    "provider.setup.step_announcement": {
+      "message": "الخطوة {step} من {total}: {stage}",
+      "context": "Screen-reader live-region announcement for the active onboarding progress stage",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "stage": {
+          "type": "String"
+        },
+        "step": {
+          "type": "int"
+        },
+        "total": {
+          "type": "int"
+        }
+      }
+    },
+    "provider.setup.step_credentials": {
+      "message": "بيانات الاعتماد",
+      "context": "Second stage label in onboarding progress rail",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "provider.setup.step_provider": {
+      "message": "المزوّد",
+      "context": "First stage label in onboarding progress rail",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "provider.setup.step_verify": {
+      "message": "التحقق",
+      "context": "Third stage label in onboarding progress rail",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
     "provider.setup.title": {
       "message": "اربط مزود ذكاء اصطناعي",
       "context": "Onboarding card title when no API key is saved yet",
@@ -5696,6 +5741,34 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "rewind.scope_both": {
+      "message": "كلاهما",
+      "context": "Noun-only segmented scope option for rewinding both conversation and code",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "rewind.scope_code": {
+      "message": "الكود",
+      "context": "Noun-only segmented scope option for rewinding workspace code files only",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "rewind.scope_conversation": {
+      "message": "المحادثة",
+      "context": "Noun-only segmented scope option for rewinding chat conversation only",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "rewind.scope_label": {
+      "message": "نطاق التراجع",
+      "context": "Accessibility group label for the rewind scope segmented control",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "rewind.submitting": {
       "message": "جارٍ تطبيق التراجع…",
       "context": "Progress status shown in the rewind action bar while executing a restore",
@@ -5827,6 +5900,13 @@
       "context": "Safety description for opt-in computer use",
       "tone": "calm_editorial",
       "max_chars": 120,
+      "placeholders": {}
+    },
+    "settings.agent.filter_folders": {
+      "message": "تصفية المجلدات...",
+      "context": "Placeholder for the workspace folder filter box inside Agent settings",
+      "tone": "calm_editorial",
+      "max_chars": 32,
       "placeholders": {}
     },
     "settings.agent.hooks_allow": {
@@ -7054,20 +7134,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "settings.appearance.preset_warm_dark": {
-      "message": "داكن دافئ",
-      "context": "Theme preset card label for default warm dark palette",
-      "tone": "calm_editorial",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.appearance.preset_warm_sepia": {
-      "message": "بني دافئ",
-      "context": "Theme preset card label for default warm sepia light palette",
-      "tone": "calm_editorial",
-      "max_chars": 24,
-      "placeholders": {}
-    },
     "settings.appearance.preview_body": {
       "message": "الطباعة الواضحة تجعل جلسات القراءة والبرمجة الطويلة مريحة.",
       "context": "Sample paragraph rendered inside live typography preview",
@@ -7162,20 +7228,6 @@
       "context": "Setting row label for Light/Dark theme",
       "tone": "calm_editorial",
       "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.appearance.theme_presets": {
-      "message": "سمات الألوان",
-      "context": "Row heading above the 9 visual theme preview cards in Appearance settings",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.appearance.theme_sample_aa": {
-      "message": "أب",
-      "context": "Sample typography letters rendered inside each miniature theme preview card",
-      "tone": "calm_editorial",
-      "max_chars": 6,
       "placeholders": {}
     },
     "settings.appearance.theme_section": {

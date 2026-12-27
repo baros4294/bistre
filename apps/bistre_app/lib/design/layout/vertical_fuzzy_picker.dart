@@ -8,6 +8,7 @@ import '../motion/scroll_edge_fade.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/bistre_live_status.dart';
 import '../primitives/ink_primitives.dart';
+import '../primitives/ink_text_style.dart';
 import '../theme/bistre_theme.dart';
 import 'fuzzy_search.dart';
 
@@ -322,4 +323,81 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
       ),
     );
   }
+}
+
+/// Computes WCAG-safe highlight foreground and background wash colors for fuzzy
+/// and search match spans against elevated surfaces.
+({Color ink, Color wash}) fuzzyMatchHighlightColors(BistreThemeData theme) {
+  final wash = theme.selectionFill;
+  final effectiveBg = BistreHsv.blendOver(wash, theme.bgElevated);
+  final brassContrast = BistreAccentOption.contrastRatio(
+    theme.accentBrass,
+    effectiveBg,
+  );
+  return (
+    ink: brassContrast >= 4.5 ? theme.accentBrass : theme.inkPrimary,
+    wash: wash,
+  );
+}
+
+/// Renders an editorial row label with diacritic-tolerant fuzzy match highlight spans
+/// (and underline emphasis under `theme.reducedEffects` / High Contrast).
+Widget buildFuzzyHighlightedLabel({
+  required BuildContext context,
+  required BistreThemeData theme,
+  required String text,
+  required String query,
+  required bool isSelected,
+  bool singleLine = true,
+  TextDirection? textDirection,
+}) {
+  final ranges = query.trim().isEmpty
+      ? const <({int start, int end})>[]
+      : findFuzzyHighlightRanges(text, query);
+  final weight = isSelected ? FontWeight.w600 : FontWeight.w400;
+  if (ranges.isEmpty) {
+    return InkText.compact(
+      text,
+      color: theme.inkPrimary,
+      fontWeight: weight,
+      singleLine: singleLine,
+      textDirection: textDirection,
+    );
+  }
+  final base = resolveInkTextStyle(
+    InkTextRole.bodyCompact,
+    theme,
+    color: theme.inkPrimary,
+    boldText: MediaQuery.maybeBoldTextOf(context) ?? false,
+    fontWeight: weight,
+  );
+  final hl = fuzzyMatchHighlightColors(theme);
+  final matchStyle = base.copyWith(
+    color: hl.ink,
+    fontWeight: FontWeight.w600,
+    backgroundColor: hl.wash,
+    decoration: theme.reducedEffects ? TextDecoration.underline : null,
+    decorationColor: theme.reducedEffects ? hl.ink : null,
+    decorationThickness: theme.reducedEffects ? 1.75 : null,
+  );
+  final spans = <InlineSpan>[];
+  var pos = 0;
+  for (final r in ranges) {
+    if (r.start > pos) {
+      spans.add(TextSpan(text: text.substring(pos, r.start), style: base));
+    }
+    spans.add(
+      TextSpan(text: text.substring(r.start, r.end), style: matchStyle),
+    );
+    pos = r.end;
+  }
+  if (pos < text.length) {
+    spans.add(TextSpan(text: text.substring(pos), style: base));
+  }
+  return Text.rich(
+    TextSpan(style: base, children: spans),
+    maxLines: singleLine ? 1 : null,
+    overflow: singleLine ? TextOverflow.ellipsis : null,
+    textDirection: textDirection,
+  );
 }

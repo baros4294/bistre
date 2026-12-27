@@ -39,10 +39,12 @@ class McpDirectoryWorkspace extends StatefulWidget {
     required this.onOpenAdd,
     required this.onToggleRegistry,
     required this.onDiscoverServer,
+    this.checkedAtMs = const <String, int>{},
   });
 
   final FolioController controller;
   final Map<String, McpDiscoveryOutcome> outcomes;
+  final Map<String, int> checkedAtMs;
   final bool discoveringBusy, registryOpen;
   final FocusNode addBtnFocus;
   final VoidCallback onOpenAdd, onToggleRegistry;
@@ -58,6 +60,8 @@ class _McpDirectoryWorkspaceState extends State<McpDirectoryWorkspace> {
   bool _searchFocused = false;
   String _query = '';
   String? _selectedServerId;
+  FuzzySearchIndex<EngineMcpServerConfig>? _serverIndex;
+  int _serverIndexSig = 0;
 
   @override
   void initState() {
@@ -84,17 +88,31 @@ class _McpDirectoryWorkspaceState extends State<McpDirectoryWorkspace> {
     List<EngineMcpServerConfig> servers,
   ) {
     if (_query.trim().isEmpty) return servers;
-    final idx = FuzzySearchIndex<EngineMcpServerConfig>(
-      servers,
-      fieldsOf: (s) => <String>[
-        s.name,
-        s.transport,
-        s.url,
-        s.command,
-        ...cachedMcpToolsFor(ctrl, s.id),
-      ],
-    );
-    return idx.search(_query);
+    final sig = Object.hashAll([
+      for (final s in servers)
+        Object.hash(
+          s.id,
+          s.name,
+          s.transport,
+          s.url,
+          s.command,
+          cachedMcpToolsFor(ctrl, s.id).length,
+        ),
+    ]);
+    if (_serverIndex == null || _serverIndexSig != sig) {
+      _serverIndexSig = sig;
+      _serverIndex = FuzzySearchIndex<EngineMcpServerConfig>(
+        servers,
+        fieldsOf: (s) => <String>[
+          s.name,
+          s.transport,
+          s.url,
+          s.command,
+          ...cachedMcpToolsFor(ctrl, s.id),
+        ],
+      );
+    }
+    return _serverIndex!.search(_query);
   }
 
   Widget _buildSearchField(
@@ -193,54 +211,59 @@ class _McpDirectoryWorkspaceState extends State<McpDirectoryWorkspace> {
       ),
       child: const SizedBox(width: 2.5, height: 18),
     );
-    return BistreInteractive(
-      key: ValueKey<String>('mcp_dir_row_${server.id}'),
-      selected: selected,
-      semanticsLabel: server.name,
-      onTap: () => setState(() => _selectedServerId = server.id),
-      builder: (_, hovered, focused) => EaseDecoration(
-        decoration: bistreBox(
-          color: selected ? selectedFill : (hovered ? theme.hoverTint : null),
-          radius: BistreRadius.control,
-          borderColor: focused
-              ? theme.accentBrass
-              : (selected && theme.reducedEffects ? theme.borderControl : null),
-          borderWidth: focused ? 1.5 : 1,
-        ),
-        child: BistreSpacing.steb(6, 9, 10, 9).pad(
-          bistreRow(
-            [
-              rail,
-              bistreDot(statusColor, 6),
-              bistreColumn(
-                [
-                  InkText(
-                    server.name,
-                    role: selected
-                        ? InkTextRole.labelStrong
-                        : InkTextRole.bodyCompact,
-                    color: theme.inkPrimary,
-                    singleLine: true,
-                  ),
-                  InkText.caption(
-                    l10n.joinMeta([
-                      server.transport.toUpperCase(),
-                      if (toolCount > 0)
-                        l10n.t(L10nKey.settingsAgentMcpToolsCount, {
-                          'count': toolCount,
-                        }),
-                    ]),
-                    color: theme.inkMuted,
-                    singleLine: true,
-                    tabularFigures: true,
-                  ),
-                ],
-                spacing: 1,
-                start: true,
-              ).exp,
-            ],
-            spacing: 8,
-            max: true,
+    return AdaptiveTapTarget(
+      compact: true,
+      child: BistreInteractive(
+        key: ValueKey<String>('mcp_dir_row_${server.id}'),
+        selected: selected,
+        semanticsLabel: server.name,
+        onTap: () => setState(() => _selectedServerId = server.id),
+        builder: (_, hovered, focused) => EaseDecoration(
+          decoration: bistreBox(
+            color: selected ? selectedFill : (hovered ? theme.hoverTint : null),
+            radius: BistreRadius.control,
+            borderColor: focused
+                ? theme.accentBrass
+                : (selected && theme.reducedEffects
+                      ? theme.borderControl
+                      : null),
+            borderWidth: focused ? 1.5 : 1,
+          ),
+          child: BistreSpacing.steb(6, 9, 10, 9).pad(
+            bistreRow(
+              [
+                rail,
+                bistreDot(statusColor, 6),
+                bistreColumn(
+                  [
+                    InkText(
+                      server.name,
+                      role: selected
+                          ? InkTextRole.labelStrong
+                          : InkTextRole.bodyCompact,
+                      color: theme.inkPrimary,
+                      singleLine: true,
+                    ),
+                    InkText.caption(
+                      l10n.joinMeta([
+                        server.transport.toUpperCase(),
+                        if (toolCount > 0)
+                          l10n.t(L10nKey.settingsAgentMcpToolsCount, {
+                            'count': toolCount,
+                          }),
+                      ]),
+                      color: theme.inkMuted,
+                      singleLine: true,
+                      tabularFigures: true,
+                    ),
+                  ],
+                  spacing: 1,
+                  start: true,
+                ).exp,
+              ],
+              spacing: 8,
+              max: true,
+            ),
           ),
         ),
       ),
@@ -304,6 +327,7 @@ class _McpDirectoryWorkspaceState extends State<McpDirectoryWorkspace> {
           server: selected,
           report: widget.outcomes[selected.id]?.report,
           failure: widget.outcomes[selected.id]?.failure,
+          checkedAtMs: widget.checkedAtMs[selected.id],
           onDiscover: widget.discoveringBusy
               ? null
               : () => widget.onDiscoverServer(selected),
@@ -366,6 +390,7 @@ class _McpDirectoryWorkspaceState extends State<McpDirectoryWorkspace> {
             server: filtered[i],
             report: widget.outcomes[filtered[i].id]?.report,
             failure: widget.outcomes[filtered[i].id]?.failure,
+            checkedAtMs: widget.checkedAtMs[filtered[i].id],
             onDiscover: widget.discoveringBusy
                 ? null
                 : () => widget.onDiscoverServer(filtered[i]),

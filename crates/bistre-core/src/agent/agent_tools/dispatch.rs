@@ -44,7 +44,7 @@ pub(crate) async fn dispatch_with_progress(
 ) -> BistreResult<ToolExecutionOutput> {
     let (policy_tool, _) =
         crate::mcp::agent_dispatch::effective_policy_tool(catalog, &call.name, args);
-    let _verified = services.broker.verify_tool_capability(
+    let verified = services.broker.verify_tool_capability(
         catalog,
         thread_id,
         run_id,
@@ -60,7 +60,7 @@ pub(crate) async fn dispatch_with_progress(
     } else {
         dispatch_progress_local(
             storage, services, catalog, helper, events_tx, thread_id, run_id, node_id, call, risk,
-            args,
+            args, verified,
         )
         .await
     };
@@ -93,6 +93,7 @@ async fn dispatch_progress_local(
     call: &StoredToolCall,
     risk: ToolRiskTier,
     args: &Value,
+    verified: bistre_protocol::VerifiedCapability<'_>,
 ) -> BistreResult<ToolExecutionOutput> {
     match call.name.as_str() {
         "computer_use" => {
@@ -128,15 +129,15 @@ async fn dispatch_progress_local(
         "shell" => {
             crate::agent::shell_launch::dispatch_shell_tool(
                 storage, services, catalog, helper, events_tx, thread_id, run_id, node_id, call,
-                risk, args,
+                risk, args, verified,
             )
             .await
         }
         _ => {
             let (cancel, _guard) = CancellationToken::from_cancel_flag(helper.cancel_flag);
-            dispatch_single_tool(
-                storage, services, catalog, thread_id, run_id, node_id, &call.name, args, None,
-                &cancel,
+            dispatch_verified_single_tool(
+                storage, services, catalog, verified, thread_id, run_id, node_id, &call.name, args,
+                None, &cancel,
             )
             .await
         }
@@ -200,6 +201,7 @@ async fn record_tool_replay_if_enabled(
     );
 }
 
+#[cfg(any(test, feature = "desktop-host"))]
 fn verify_single_tool_capability<'a>(
     services: &StreamServices,
     catalog: &'a ActiveToolCatalog,
@@ -226,6 +228,7 @@ fn verify_single_tool_capability<'a>(
     )
 }
 
+#[cfg(any(test, feature = "desktop-host"))]
 #[expect(
     clippy::too_many_arguments,
     reason = "Explicit run context plus the optional shell progress channel (P21)."
@@ -245,6 +248,31 @@ pub(crate) async fn dispatch_single_tool(
 ) -> BistreResult<ToolExecutionOutput> {
     let verified =
         verify_single_tool_capability(services, catalog, thread_id, run_id, tool_name, args)?;
+    dispatch_verified_single_tool(
+        storage, services, catalog, verified, thread_id, run_id, node_id, tool_name, args,
+        progress, cancel,
+    )
+    .await
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Verified inner dispatch entry point shared by dispatch_with_progress and dispatch_single_tool."
+)]
+#[inline(never)]
+pub(crate) async fn dispatch_verified_single_tool(
+    storage: &Arc<StorageHandle>,
+    services: &StreamServices,
+    catalog: &ActiveToolCatalog,
+    verified: bistre_protocol::VerifiedCapability<'_>,
+    thread_id: &str,
+    run_id: &str,
+    node_id: Option<&str>,
+    tool_name: &str,
+    args: &Value,
+    progress: Option<tokio::sync::mpsc::Sender<Vec<u8>>>,
+    cancel: &CancellationToken,
+) -> BistreResult<ToolExecutionOutput> {
     if let Some((srv, remote)) = catalog.mcp_dispatch.get(tool_name) {
         return Box::pin(crate::mcp::agent_dispatch::invoke_mcp_tool(
             services, tool_name, srv, remote, args, cancel,

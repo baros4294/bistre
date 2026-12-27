@@ -1,14 +1,13 @@
 //! Thread and message-tree repository (`impl StorageHandle`): threads, nodes, branches, and compaction summaries.
 
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 
 use super::{
     BistreResult, Connection, DEFAULT_ASSISTANT_ID, DEFAULT_WORKSPACE_ID, DiagnosticKey,
     StorageHandle, ThreadMode, ThreadPatch, ThreadSummary, Uuid, clean_opt_string, map_sqlite_err,
-    map_thread_row, normalize_topic, now_unix_ms, params, schema,
+    map_thread_row, normalize_topic, now_unix_ms, params,
 };
-use crate::durability::{err_detail, exec_batch, not_found};
+use crate::durability::{err_detail, not_found};
 pub(crate) use crate::thread_nodes_repo::{
     list_nodes_with_files_on, map_node_row, thread_history_rev_on,
 };
@@ -204,8 +203,7 @@ impl StorageHandle {
                 match op(conn) {
                     Err(err) if !retried && err.key == DiagnosticKey::StorageSearchIndexCorrupt => {
                         retried = true;
-                        let (fts, cjk) = (&shared.fts_stale, &shared.cjk_index_active);
-                        recover_corrupt_search_index(conn, fts, cjk, &err)?;
+                        recover_corrupt_search_index(conn, &shared, &err)?;
                     }
                     other => return other,
                 }
@@ -228,12 +226,9 @@ impl StorageHandle {
     pub fn delete_thread(&self, thread_id: String) -> BistreResult<()> {
         let shared = Arc::clone(&self.shared);
         self.write_node_change_tx(move |tx| {
-            let fts_active = !shared.fts_stale.load(Ordering::Acquire);
-            let cjk_active = shared.cjk_index_active.load(Ordering::Acquire);
-            if crate::thread_batch_repo::delete_thread_rows_in_tx(
-                tx, &thread_id, fts_active, cjk_active,
-            )?
-            .is_none()
+            let fts_active = shared.fts_active();
+            if crate::thread_batch_repo::delete_thread_rows_in_tx(tx, &thread_id, fts_active)?
+                .is_none()
             {
                 return Err(not_found());
             }
@@ -280,19 +275,12 @@ type NodeChangeOp = Box<dyn FnMut(&mut Connection) -> BistreResult<crate::Erased
 #[inline(never)]
 fn recover_corrupt_search_index(
     conn: &mut Connection,
-    fts_stale: &std::sync::atomic::AtomicBool,
-    cjk_index_active: &std::sync::atomic::AtomicBool,
+    shared: &crate::StorageSharedState,
     err: &bistre_protocol::BistreError,
 ) -> BistreResult<()> {
     tracing::error!(
         key = err.key.as_key(),
         "search index corrupt: search triggers dropped and index marked stale"
     );
-    crate::run_tx(conn, |tx| {
-        exec_batch(tx, schema::DROP_SEARCH_TRIGGERS_SQL)?;
-        crate::boot_snapshot::set_kv_meta_on(tx, "search.fts_stale", "1")
-    })?;
-    fts_stale.store(true, Ordering::Release);
-    cjk_index_active.store(false, Ordering::Release);
-    Ok(())
+    crate::search::disable_corrupt_search_index_on(conn, shared)
 }

@@ -16,7 +16,6 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/model_picker/model_picker_metadata.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../shared/settings_editorial_surface.dart';
 import '../shared/settings_helpers.dart';
 import '../shared/settings_rows.dart';
 import 'provider_presets.dart';
@@ -87,12 +86,15 @@ class SelectableModelRow extends StatelessWidget {
       compact: true,
     );
     Widget iconBtn(BistreUiIcon icon, L10nKey labelKey, VoidCallback onTap) =>
-        BistreIconButton(
-          icon: icon,
-          size: 12,
-          dimension: 28,
-          semanticsLabel: l10n.t(labelKey, {'model': model.id}),
-          onPressed: onTap,
+        AdaptiveTapTarget(
+          compact: true,
+          child: BistreIconButton(
+            icon: icon,
+            size: 12,
+            dimension: 28,
+            semanticsLabel: l10n.t(labelKey, {'model': model.id}),
+            onPressed: onTap,
+          ),
         );
     return BistreActionRow(
       selected: selected,
@@ -272,11 +274,9 @@ Widget buildProviderEmptyState(
   BistreThemeData theme,
   BistreLocalizationController l10n, {
   required void Function(EngineProviderPreset? tpl) onOpenCreate,
-}) => SettingsEditorialPanel(
-  tone: FolioTone.elevated,
-  padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-  borderRadius: BistreRadius.r14,
-  child: FolioEmptyState(
+}) => bistreColumn([
+  const FolioDivider(),
+  FolioEmptyState(
     icon: BistreUiIcon.server,
     title: l10n.t(L10nKey.providerEmptyTitle),
     cue: l10n.t(L10nKey.providerEmptyBody),
@@ -286,10 +286,11 @@ Widget buildProviderEmptyState(
     isHeader: true,
     padding: const EdgeInsetsDirectional.symmetric(
       horizontal: BistreSpacing.s8,
-      vertical: BistreSpacing.s8,
+      vertical: BistreSpacing.s16,
     ),
   ),
-);
+  const FolioDivider(),
+]);
 
 /// The add-a-provider panel of the Providers page.
 class ProviderCreatePanel extends StatefulWidget {
@@ -487,6 +488,7 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
             dropdownKey: const ValueKey('provider_add_format_dropdown'),
             label: l10n.t(L10nKey.settingsProviderApiFormat),
             selected: _dialect,
+            searchable: true,
             onSelected: (v) => setState(() => _dialect = v),
             options: settingsDropdownOptions(l10n, const [
               ('openai', L10nKey.providerDialectOpenai),
@@ -508,7 +510,7 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
             d: L10nKey.providerVaultNote,
             obs: true,
           ),
-          (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
+          BistreSpacing.xy(BistreSpacing.s4, 14).pad(
             bistreColumn([
               if (_errorMessage case final err?) ...[
                 SettingsNoticeBox(
@@ -559,7 +561,7 @@ List<Widget> buildProviderFooterActions({
   required VoidCallback onSave,
   required VoidCallback onDeleteConfirmed,
 }) => <Widget>[
-  (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
+  BistreSpacing.xy(BistreSpacing.s4, 14).pad(
     BistreActionBar(
       primary: EngravedButton(
         label: l10n.t(L10nKey.providerActionSaveConfig),

@@ -63,7 +63,7 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
         ? l10n.t(L10nKey.providerKeyPrimaryBadge)
         : _keyIndexBadge(index + 1);
     final keyArgs = <String, Object?>{'label': keyLabel};
-    return BistreSpacing.steb(16, 10, 12, 10).pad(
+    return BistreSpacing.xy(BistreSpacing.s4, 10).pad(
       LabelControlLayout(
         gap: 4,
         stackGap: 6,
@@ -85,23 +85,29 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
         ], max: true),
         control: bistreWrap(
           [
-            BistreIconButton(
-              icon: revealed ? BistreUiIcon.eyeOff : BistreUiIcon.eye,
-              size: 13,
-              dimension: 28,
-              semanticsLabel: l10n.t(
-                revealed
-                    ? L10nKey.providerKeyHideItem
-                    : L10nKey.providerKeyShowItem,
-                keyArgs,
+            AdaptiveTapTarget(
+              compact: true,
+              child: BistreIconButton(
+                icon: revealed ? BistreUiIcon.eyeOff : BistreUiIcon.eye,
+                size: 13,
+                dimension: 28,
+                semanticsLabel: l10n.t(
+                  revealed
+                      ? L10nKey.providerKeyHideItem
+                      : L10nKey.providerKeyShowItem,
+                  keyArgs,
+                ),
+                onPressed: () => onToggleRevealIndex(index),
               ),
-              onPressed: () => onToggleRevealIndex(index),
             ),
             if (index > 0)
-              const EdgeInsetsDirectional.only(start: 2).pad(
-                EngravedButton(
+              AdaptiveTapTarget(
+                compact: true,
+                child: EngravedButton(
                   label: l10n.t(L10nKey.providerKeyMakePrimary),
                   compact: true,
+                  borderless: true,
+                  quiet: true,
                   onPressed: () async {
                     onClearRevealed();
                     await controller.providerCatalogController
@@ -110,15 +116,19 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
                   },
                 ),
               ),
-            BistreTwoPressConfirmButton.icon(
-              key: ValueKey('provider_key_remove_$index'),
-              iconSize: 13,
-              semanticsLabel: l10n.t(L10nKey.providerKeyRemove, keyArgs),
-              confirmLabel: l10n.t(L10nKey.skillsRemoveConfirm),
-              confirmSemanticsLabel: l10n.t(L10nKey.providerKeyRemoveConfirm, {
-                'provider': provider.name,
-              }),
-              onConfirmed: () => unawaited(_removeStoredKey(index)),
+            AdaptiveTapTarget(
+              compact: true,
+              child: BistreTwoPressConfirmButton.icon(
+                key: ValueKey('provider_key_remove_$index'),
+                iconSize: 13,
+                semanticsLabel: l10n.t(L10nKey.providerKeyRemove, keyArgs),
+                confirmLabel: l10n.t(L10nKey.skillsRemoveConfirm),
+                confirmSemanticsLabel: l10n.t(
+                  L10nKey.providerKeyRemoveConfirm,
+                  {'provider': provider.name},
+                ),
+                onConfirmed: () => unawaited(_removeStoredKey(index)),
+              ),
             ),
           ],
           runSpacing: 4,
@@ -248,7 +258,7 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
         for (var i = 0; i < storedKeys.length; i++)
           _buildStoredKeyRow(context, l10n, i),
         BistreSpacing.xy(
-          BistreSpacing.s16,
+          BistreSpacing.s4,
           14,
         ).pad(_buildKeyEntryBar(context, l10n)),
       ],

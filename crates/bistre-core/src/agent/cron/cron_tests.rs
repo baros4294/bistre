@@ -556,3 +556,200 @@ fn terminal_settlement_releases_claim_atomically_and_prunes_stale_claims() -> Te
     assert!(!CRON_CLAIMS.has_claim(&storage, &saved.id));
     Ok(())
 }
+
+fn sample_run_record(
+    status: RunStatus,
+    error_key: Option<&str>,
+) -> bistre_protocol::AgentRunRecord {
+    bistre_protocol::AgentRunRecord {
+        id: "run-1".to_owned(),
+        thread_id: "thread-1".to_owned(),
+        parent_run_id: None,
+        root_node_id: None,
+        mode: ThreadMode::Act,
+        status,
+        step_index: 0,
+        max_steps: 5,
+        unattended_policy: UnattendedPolicy::PauseAndNotify,
+        worktree_path: None,
+        retry_after_ms: None,
+        last_heartbeat_ms: 0,
+        partial_text_buffer: String::new(),
+        partial_thinking_buffer: String::new(),
+        cost_micros: bistre_protocol::MoneyMicros::ZERO,
+        error_key: error_key.map(str::to_owned),
+        created_at_ms: 0,
+        updated_at_ms: 0,
+        spawn_depth: 0,
+        sub_run_id: None,
+        worktree_owner: None,
+        held_by: None,
+        stop_reason: None,
+        base_commit_sha: None,
+        conflict_diff: None,
+        profile_name: None,
+    }
+}
+
+#[test]
+fn classify_run_for_cron_maps_all_run_statuses_exhaustively() {
+    let active = [
+        RunStatus::Running,
+        RunStatus::WaitingApproval,
+        RunStatus::WaitingForTasks,
+        RunStatus::BackoffWait,
+        RunStatus::SleepPaused,
+        RunStatus::IndeterminateHalt,
+    ];
+    for status in active {
+        assert_eq!(
+            classify_run_for_cron(&sample_run_record(status, None)),
+            CronRunOutcome::Active,
+            "{status:?} must classify as Active"
+        );
+    }
+
+    let settled = [
+        (RunStatus::Completed, None, "completed"),
+        (RunStatus::Cancelled, None, "cancelled"),
+        (RunStatus::Incomplete, None, "failed:incomplete"),
+        (RunStatus::Incomplete, Some("   "), "failed:incomplete"),
+        (
+            RunStatus::Incomplete,
+            Some(" diag.provider.max_tokens "),
+            "failed:diag.provider.max_tokens",
+        ),
+        (RunStatus::Interrupted, None, "interrupted"),
+        (RunStatus::Interrupted, Some("  "), "interrupted"),
+        (
+            RunStatus::Interrupted,
+            Some(" diag.provider.stream_broken "),
+            "interrupted:diag.provider.stream_broken",
+        ),
+        (RunStatus::Stopped, None, "stopped"),
+        (RunStatus::ReviewPending, None, "review_pending"),
+        (RunStatus::ConflictPreserved, None, "conflict_preserved"),
+        (RunStatus::Failed, None, "failed"),
+        (RunStatus::Failed, Some("  "), "failed"),
+        (
+            RunStatus::Failed,
+            Some(" diag.provider.request_failed "),
+            "failed:diag.provider.request_failed",
+        ),
+    ];
+    assert_eq!(active.len() + 8, 14);
+    for (status, error_key, expected) in settled {
+        let outcome = classify_run_for_cron(&sample_run_record(status, error_key));
+        assert_eq!(outcome, CronRunOutcome::Settled(expected.to_owned()));
+        if let CronRunOutcome::Settled(label) = outcome {
+            assert!(
+                !is_inflight_status(&label),
+                "settled status {label} for {status:?} must not be inflight"
+            );
+        }
+    }
+}
+
+const UNWEDGED_STATUS_CASES: [(RunStatus, Option<&str>, &str); 5] = [
+    (RunStatus::Interrupted, None, "interrupted"),
+    (
+        RunStatus::Interrupted,
+        Some("diag.provider.stream_broken"),
+        "interrupted:diag.provider.stream_broken",
+    ),
+    (RunStatus::Stopped, None, "stopped"),
+    (RunStatus::ReviewPending, None, "review_pending"),
+    (RunStatus::ConflictPreserved, None, "conflict_preserved"),
+];
+
+#[test]
+fn settle_if_terminal_unwedges_non_active_statuses_and_allows_next_tick() -> TestResult {
+    let t0 = utc(2026, 6, 1, 12, 0);
+    for (status, error_key, expected) in UNWEDGED_STATUS_CASES {
+        let dir = tempdir()?;
+        let storage = StorageHandle::open(dir.path().join("cron.sqlite"))?;
+        let saved = storage.upsert_cron_job(sample_job("Settle proof", "every 1m", "Ping", t0))?;
+
+        let first = poll_due_cron_jobs_with_next_due(&storage, t0)?;
+        assert_eq!(first.due_jobs.len(), 1);
+        assert!(CRON_CLAIMS.has_claim(&storage, &saved.id));
+
+        let thread = storage.create_thread(None, "Settle proof", ThreadMode::Act, None, None)?;
+        let run = storage.create_agent_run(CreateAgentRunParams {
+            thread_id: thread.id.clone(),
+            parent_run_id: None,
+            root_node_id: None,
+            mode: ThreadMode::Act,
+            max_steps: 5,
+            unattended_policy: UnattendedPolicy::PauseAndNotify,
+            worktree_path: None,
+        })?;
+        CRON_CLAIMS.record_started(&storage, saved.id.clone(), thread.id.clone());
+        storage.update_agent_run(
+            run.id,
+            AgentRunUpdate {
+                status: Some(status),
+                error_key: error_key.map(|k| Some(k.to_owned())),
+                ..AgentRunUpdate::default()
+            },
+        )?;
+
+        assert!(CRON_CLAIMS.settle_if_terminal(&storage, &saved.id, &thread.id));
+        assert!(!CRON_CLAIMS.has_claim(&storage, &saved.id));
+        let settled = storage.list_cron_jobs()?.into_iter().next().ok_or("job")?;
+        assert_eq!(settled.last_status, expected);
+        assert!(!is_inflight_status(&settled.last_status));
+
+        let next = poll_due_cron_jobs_with_next_due(&storage, t0 + 60_000)?;
+        assert_eq!(next.due_jobs.len(), 1);
+        release_cron_claim(&storage, &saved.id);
+    }
+    Ok(())
+}
+
+#[test]
+fn poll_reconciliation_unwedges_non_active_statuses_and_allows_next_tick() -> TestResult {
+    let t0 = utc(2026, 6, 1, 13, 0);
+    for (status, error_key, expected) in UNWEDGED_STATUS_CASES {
+        let dir = tempdir()?;
+        let storage = StorageHandle::open(dir.path().join("cron.sqlite"))?;
+        let saved =
+            storage.upsert_cron_job(sample_job("Reconcile proof", "every 1m", "Ping", t0))?;
+
+        let first = poll_due_cron_jobs_with_next_due(&storage, t0)?;
+        assert_eq!(first.due_jobs.len(), 1);
+        assert!(CRON_CLAIMS.has_claim(&storage, &saved.id));
+
+        let thread = storage.create_thread(None, "Reconcile proof", ThreadMode::Act, None, None)?;
+        let run = storage.create_agent_run(CreateAgentRunParams {
+            thread_id: thread.id.clone(),
+            parent_run_id: None,
+            root_node_id: None,
+            mode: ThreadMode::Act,
+            max_steps: 5,
+            unattended_policy: UnattendedPolicy::PauseAndNotify,
+            worktree_path: None,
+        })?;
+        CRON_CLAIMS.record_started(&storage, saved.id.clone(), thread.id.clone());
+        storage.update_agent_run(
+            run.id,
+            AgentRunUpdate {
+                status: Some(status),
+                error_key: error_key.map(|k| Some(k.to_owned())),
+                ..AgentRunUpdate::default()
+            },
+        )?;
+
+        let reconciled = poll_due_cron_jobs_with_next_due(&storage, t0 + 1_000)?;
+        assert_eq!(reconciled.due_jobs.len(), 0);
+        assert!(!CRON_CLAIMS.has_claim(&storage, &saved.id));
+        let settled = storage.list_cron_jobs()?.into_iter().next().ok_or("job")?;
+        assert_eq!(settled.last_status, expected);
+        assert!(!is_inflight_status(&settled.last_status));
+
+        let next = poll_due_cron_jobs_with_next_due(&storage, t0 + 60_000)?;
+        assert_eq!(next.due_jobs.len(), 1);
+        release_cron_claim(&storage, &saved.id);
+    }
+    Ok(())
+}

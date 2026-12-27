@@ -1,9 +1,10 @@
 //! Flat table-driven binary RPC dispatch shared by desktop daemon IPC (`daemon_serve`)
 //! and in-process FFI (`bistre-ffi` `dispatch_in_process_rpc_bin`).
 //!
-//! Each of the 53 binary-backed methods maps to a non-generic function pointer returning a
-//! boxed future, avoiding a fused multi-arm async state machine and sharing per-argument
-//! deserialization with `engine_rpc`.
+//! Each of the 53 core typed binary methods (`BINARY_RPC_HANDLERS`) and 38 secondary DTO
+//! methods (`bin_rpc_extra::EXTRA_BINARY_RPC_HANDLERS`) maps to a non-generic function
+//! pointer returning a boxed future, avoiding fused multi-arm async state machines and
+//! sharing per-argument deserialization with `engine_rpc`.
 
 use std::pin::Pin;
 use std::task::{Context, Poll};
@@ -29,11 +30,12 @@ use bistre_protocol::{
 use serde_json::value::RawValue;
 
 use crate::EngineClient;
-use crate::engine_rpc::{parse_param_at, rpc_params_err, split_param_array_str};
+use crate::engine_rpc::{parse_param_at, rpc_params_err};
 use crate::goal::ThreadGoal;
 
-type BinRpcFuture<'a> = crate::BoxFuture<'a, BistreResult<BinaryRpcPayload>>;
-type BinRpcHandler = for<'a> fn(&'a dyn EngineClient, &str) -> BistreResult<BinRpcFuture<'a>>;
+pub(super) type BinRpcFuture<'a> = crate::BoxFuture<'a, BistreResult<BinaryRpcPayload>>;
+pub(super) type BinRpcHandler =
+    for<'a> fn(&'a dyn EngineClient, &str) -> BistreResult<BinRpcFuture<'a>>;
 
 struct BinRpcEncodeFuture<'a, T> {
     fut: crate::BoxFuture<'a, BistreResult<T>>,
@@ -100,7 +102,7 @@ impl Future for RawBytesFuture<'_> {
 }
 
 #[inline(never)]
-fn finish_bin<'a, T: 'a>(
+pub(super) fn finish_bin<'a, T: 'a>(
     fut: crate::BoxFuture<'a, BistreResult<T>>,
     encode: fn(&T) -> BistreResult<BinaryRpcPayload>,
 ) -> BinRpcFuture<'a> {
@@ -108,7 +110,7 @@ fn finish_bin<'a, T: 'a>(
 }
 
 #[inline(never)]
-fn finish_bin_slice<'a, T: 'a>(
+pub(super) fn finish_bin_slice<'a, T: 'a>(
     fut: crate::BoxFuture<'a, BistreResult<Vec<T>>>,
     encode: fn(&[T]) -> BistreResult<BinaryRpcPayload>,
 ) -> BinRpcFuture<'a> {
@@ -116,7 +118,7 @@ fn finish_bin_slice<'a, T: 'a>(
 }
 
 #[inline(never)]
-fn finish_bin_opt<'a, T: 'a>(
+pub(super) fn finish_bin_opt<'a, T: 'a>(
     fut: crate::BoxFuture<'a, BistreResult<Option<T>>>,
     encode: fn(Option<&T>) -> BistreResult<BinaryRpcPayload>,
 ) -> BinRpcFuture<'a> {
@@ -124,7 +126,7 @@ fn finish_bin_opt<'a, T: 'a>(
 }
 
 #[inline(never)]
-fn parse_empty_params(params_json: &str) -> BistreResult<()> {
+pub(super) fn parse_empty_params(params_json: &str) -> BistreResult<()> {
     let trimmed = params_json.trim();
     if trimmed.is_empty() || trimmed == "[]" || trimmed == "null" {
         return Ok(());
@@ -239,23 +241,28 @@ fn enc_opt_raw_bytes(b: Option<&Vec<u8>>) -> BistreResult<BinaryRpcPayload> {
 
 macro_rules! count_bin_args {
     ($single:ident) => { 1usize };
-    ($first:ident, $($rest:ident),+) => { 1usize + count_bin_args!($($rest),+) };
+    ($first:ident, $($rest:ident),+) => { 1usize + $crate::engine::bin_rpc::count_bin_args!($($rest),+) };
 }
+pub(super) use count_bin_args;
 
 macro_rules! parse_bin_args {
     ($params:expr;) => {
-        parse_empty_params($params)?;
+        $crate::engine::bin_rpc::parse_empty_params($params)?;
     };
     ($params:expr; $($arg:ident : $ty:ty),+ $(,)?) => {
-        let _bin_items = split_param_array_str($params, count_bin_args!($($arg),+))?;
+        let _bin_items = $crate::engine_rpc::split_param_array_str(
+            $params,
+            $crate::engine::bin_rpc::count_bin_args!($($arg),+),
+        )?;
         let mut _bin_idx: usize = 0;
         $(
-            let $arg: $ty = parse_param_at(&_bin_items, _bin_idx)?;
+            let $arg: $ty = $crate::engine_rpc::parse_param_at(&_bin_items, _bin_idx)?;
             _bin_idx += 1;
         )+
         let _ = _bin_idx;
     };
 }
+pub(super) use parse_bin_args;
 
 macro_rules! bin_entry {
     ($method:ident ($($arg:ident : $ty:ty),* $(,)?) => $enc:ident) => {
@@ -397,13 +404,19 @@ pub(crate) fn binary_rpc_handler_names() -> Vec<&'static str> {
     BINARY_RPC_HANDLERS.iter().map(|&(name, _)| name).collect()
 }
 
+#[cfg(test)]
+pub(crate) fn extra_binary_rpc_handler_names() -> Vec<&'static str> {
+    super::bin_rpc_extra::extra_binary_rpc_handler_names()
+}
+
 #[inline(never)]
-fn lookup_binary_handler<'a>(
+fn lookup_in_table<'a>(
+    handlers: &[(&str, BinRpcHandler)],
     engine: &'a dyn EngineClient,
     method: &str,
     params_json: &str,
 ) -> Option<BistreResult<BinRpcFuture<'a>>> {
-    for &(name, handler) in BINARY_RPC_HANDLERS {
+    for &(name, handler) in handlers {
         if name == method {
             return Some(handler(engine, params_json));
         }
@@ -412,27 +425,37 @@ fn lookup_binary_handler<'a>(
 }
 
 /// Dispatches the 53 core typed binary RPCs decoded by both `LocalIpcEngine` and `bistre-ffi`.
+#[cfg(feature = "daemon-server")]
 pub(crate) async fn try_dispatch_core_binary_rpc(
     engine: &dyn EngineClient,
     method: &str,
     params_json: &str,
 ) -> Option<BistreResult<BinaryRpcPayload>> {
-    let fut_res = lookup_binary_handler(engine, method, params_json)?;
+    let fut_res = lookup_in_table(BINARY_RPC_HANDLERS, engine, method, params_json)?;
     Some(match fut_res {
         Ok(fut) => fut.await,
         Err(err) => Err(err),
     })
 }
 
-/// Dispatches all binary-backed projection, snapshot, list, record, and secondary DTO RPCs.
+/// Dispatches all 53 core typed binary RPCs and 38 secondary DTO binary RPCs.
 /// Returns `None` when `method` is not a binary-backed RPC.
 pub async fn try_dispatch_binary_rpc(
     engine: &dyn EngineClient,
     method: &str,
     params_json: &str,
 ) -> Option<BistreResult<BinaryRpcPayload>> {
-    if let Some(res) = try_dispatch_core_binary_rpc(engine, method, params_json).await {
-        return Some(res);
-    }
-    super::bin_rpc_extra::dispatch_extra_binary_rpcs(engine, method, params_json).await
+    let fut_res =
+        lookup_in_table(BINARY_RPC_HANDLERS, engine, method, params_json).or_else(|| {
+            lookup_in_table(
+                super::bin_rpc_extra::EXTRA_BINARY_RPC_HANDLERS,
+                engine,
+                method,
+                params_json,
+            )
+        })?;
+    Some(match fut_res {
+        Ok(fut) => fut.await,
+        Err(err) => Err(err),
+    })
 }

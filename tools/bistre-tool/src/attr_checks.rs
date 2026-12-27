@@ -7,10 +7,42 @@ use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{Attribute, Expr, ExprCall, ExprMethodCall, ItemStatic};
 
-use crate::checks::{
-    FORBIDDEN_ALLOW_ONLY_LINTS, FORBIDDEN_SUPPRESSED_LINTS, has_cfg_test, path_to_string,
-};
+use crate::checks::{has_cfg_test, path_to_string};
 use crate::{AUDITED_UNSAFE_FILES, Finding};
+
+/// Forbidden lint names in both `#[allow(...)]` and `#[expect(...)]`.
+const FORBIDDEN_SUPPRESSED_LINTS: &[&str] = &[
+    "clippy::all",
+    "clippy::pedantic",
+    "clippy::complexity",
+    "clippy::not_unsafe_ptr_arg_deref",
+    "warnings",
+    "clippy::unwrap_used",
+    "clippy::expect_used",
+    "clippy::panic",
+    "clippy::todo",
+    "clippy::unimplemented",
+    "clippy::exit",
+    "clippy::mem_forget",
+    "dead_code",
+    "unused_imports",
+    "unused_variables",
+    "unused_mut",
+    "unused_must_use",
+    "unused_assignments",
+    "unreachable_code",
+    "unreachable_patterns",
+    "unreachable_pub",
+];
+
+/// Lint names forbidden under `#[allow(...)]` (must use audited `#[expect(..., reason = "...")]`
+/// where centralized wrappers exist).
+const FORBIDDEN_ALLOW_ONLY_LINTS: &[&str] = &[
+    "clippy::disallowed_methods",
+    "clippy::too_many_lines",
+    "clippy::cognitive_complexity",
+    "clippy::too_many_arguments",
+];
 
 struct CallTracker<'a> {
     private_fns: &'a BTreeSet<String>,

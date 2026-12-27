@@ -214,6 +214,7 @@ impl StorageHandle {
         let shared = std::sync::Arc::clone(&self.shared);
 
         self.write_node_change(move |conn| {
+            let fts_active = shared.fts_active();
             let (persisted, full_event, cursor) = crate::run_tx(conn, |tx| {
                 if let Some(state) = commit.intent_state {
                     transition_tool_intent_on(
@@ -232,7 +233,7 @@ impl StorageHandle {
                     commit.now_ms,
                 )?;
                 let mut persisted = node.clone();
-                append_thread_node(tx, &mut persisted)?;
+                append_thread_node(tx, &mut persisted, fts_active)?;
                 let full_event = EngineEvent::NodeCommitted {
                     node: persisted.clone(),
                 };

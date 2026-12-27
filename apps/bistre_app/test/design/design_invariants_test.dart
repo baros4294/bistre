@@ -286,7 +286,11 @@ void main() {
       expect(
         find.descendant(
           of: appearance,
-          matching: find.byType(SingleChildScrollView),
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is SingleChildScrollView &&
+                w.scrollDirection == Axis.vertical,
+          ),
         ),
         findsOneWidget,
       );

@@ -58,11 +58,21 @@ class AttachmentViewerModal extends StatefulWidget {
   State<AttachmentViewerModal> createState() => _AttachmentViewerModalState();
 }
 
-class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
+class _AttachmentViewerModalState extends State<AttachmentViewerModal>
+    with SingleTickerProviderStateMixin {
+  static const double _kQuietBarRestOpacity = 0.72;
+
   final FocusNode _focusNode = FocusNode(debugLabel: 'attachment_lightbox');
   final LightboxZoomController _zoom = LightboxZoomController();
+  late final AnimationController _chromeCtrl = AnimationController(
+    vsync: this,
+    duration: BistreMotion.micro,
+    value: _kQuietBarRestOpacity,
+  );
   late int _activeIndex;
   bool _indexOpen = false;
+  bool _surfaceHovered = false;
+  bool _chromeFocused = false;
   (int, int)? _imageDims;
   Future<(String, bool)?>? _textFuture;
   String? _loadedText;
@@ -76,6 +86,8 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
 
   bool get _isImage => _current.mimeType.startsWith('image/');
   bool get _hasGallery => _items.length > 1;
+  bool get _chromeElevated =>
+      _surfaceHovered || _chromeFocused || _indexOpen || _zoom.scale > 1.01;
 
   bool _skipTextProbe(ComposerAttachment att) {
     final mime = att.mimeType.toLowerCase();
@@ -85,11 +97,41 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
         mime == 'application/pdf';
   }
 
+  void _syncChromeProminence() {
+    if (!mounted) return;
+    final target = _chromeElevated ? 1.0 : _kQuietBarRestOpacity;
+    if (BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    )) {
+      _chromeCtrl
+        ..stop()
+        ..value = 1.0;
+      return;
+    }
+    if ((_chromeCtrl.value - target).abs() < 0.005) return;
+    unawaited(_chromeCtrl.animateTo(target, curve: BistreMotion.easeOut));
+  }
+
   @override
   void initState() {
     super.initState();
     _activeIndex = _resolveInitialIndex();
+    _zoom.addListener(_syncChromeProminence);
     _loadCurrentText();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    )) {
+      _chromeCtrl
+        ..stop()
+        ..value = 1.0;
+    }
   }
 
   @override
@@ -108,7 +150,10 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
   @override
   void dispose() {
     widget.onStop?.call();
-    _zoom.dispose();
+    _zoom
+      ..removeListener(_syncChromeProminence)
+      ..dispose();
+    _chromeCtrl.dispose();
     _focusNode.dispose();
     super.dispose();
   }
@@ -254,6 +299,11 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
         : theme.borderHairline;
     final pad = isCompact ? BistreSpacing.s8 : BistreSpacing.s16;
 
+    final reduceMotion = BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    );
+
     return FolioModalBackdrop(
       debugLabel: 'attachment_lightbox',
       onDismiss: widget.onClose,
@@ -264,31 +314,53 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
         onKeyEvent: _handleKeyEvent,
         child: Padding(
           padding: EdgeInsetsDirectional.all(pad),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            excludeFromSemantics: true,
-            onTap: () {},
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: maxW, maxHeight: maxH),
-              child: DecoratedBox(
-                key: const Key('attachment_lightbox_surface'),
-                decoration: BoxDecoration(
-                  color: theme.bgElevated,
-                  borderRadius: BistreRadius.circular(BistreRadius.r14),
-                  border: Border.all(color: frameBorder),
-                  boxShadow: theme.floatingShadow,
-                ),
-                child: ClipRRect(
-                  borderRadius: BistreRadius.circular(BistreRadius.r14 - 1),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _buildHeader(theme, l10n),
-                      const FolioDivider(),
-                      Flexible(child: _buildStageArea(theme, l10n, isCompact)),
-                      ..._buildBottomBar(theme, l10n),
-                    ],
+          child: MouseRegion(
+            opaque: false,
+            onEnter: (_) {
+              if (!_surfaceHovered) {
+                _surfaceHovered = true;
+                _syncChromeProminence();
+              }
+            },
+            onExit: (_) {
+              if (_surfaceHovered) {
+                _surfaceHovered = false;
+                _syncChromeProminence();
+              }
+            },
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              excludeFromSemantics: true,
+              onTap: () {},
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: maxW, maxHeight: maxH),
+                child: DecoratedBox(
+                  key: const Key('attachment_lightbox_surface'),
+                  decoration: BoxDecoration(
+                    color: theme.bgElevated,
+                    borderRadius: BistreRadius.circular(BistreRadius.r14),
+                    border: Border.all(color: frameBorder),
+                    boxShadow: theme.floatingShadow,
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BistreRadius.circular(BistreRadius.r14 - 1),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _buildHeader(theme, l10n, isCompact: isCompact),
+                        const FolioDivider(),
+                        Flexible(
+                          child: _buildStageArea(theme, l10n, isCompact),
+                        ),
+                        ..._buildBottomBar(
+                          theme,
+                          l10n,
+                          isCompact: isCompact,
+                          reduceMotion: reduceMotion,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -301,15 +373,23 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
 
   Widget _buildHeader(
     BistreThemeData theme,
-    BistreLocalizationController l10n,
-  ) {
+    BistreLocalizationController l10n, {
+    required bool isCompact,
+  }) {
     final att = _current;
     final meta = _metadataLine(l10n);
     final icon = attachmentIconFor(att.mimeType, att.name);
     final hasCopyText = _loadedText != null && _loadedText!.isNotEmpty;
+    final btnTarget = isCompact ? 48.0 : minTapTarget;
+    final btnDim = isCompact ? 40.0 : 34.0;
 
     return Padding(
-      padding: BistreSpacing.steb(16, 10, 10, 10),
+      padding: BistreSpacing.steb(
+        16,
+        isCompact ? 6 : 10,
+        10,
+        isCompact ? 6 : 10,
+      ),
       child: bistreRow(
         [
           icon.glyph(15, theme.accentBrass),
@@ -327,39 +407,55 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
                   isHeader: true,
                 ),
                 if (meta.isNotEmpty)
-                  InkText.caption(
-                    meta,
-                    color: theme.inkMuted,
-                    singleLine: true,
-                    tabularFigures: true,
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: InkText.caption(
+                      meta,
+                      key: const Key('lightbox_metadata'),
+                      color: theme.inkMuted,
+                      singleLine: true,
+                      tabularFigures: true,
+                    ),
                   ),
               ],
             ),
           ),
           if (hasCopyText)
-            BistreIconButton(
-              key: const Key('lightbox_copy_text'),
-              icon: BistreUiIcon.copy,
-              size: 14,
-              dimension: 34,
-              semanticsLabel: l10n.t(L10nKey.chatActionCopy),
-              onPressed: _copyLoadedText,
+            TapTargetExpander(
+              minSize: btnTarget,
+              child: BistreIconButton(
+                key: const Key('lightbox_copy_text'),
+                icon: BistreUiIcon.copy,
+                size: 14,
+                dimension: btnDim,
+                semanticsLabel: l10n.t(L10nKey.chatActionCopy),
+                onPressed: _copyLoadedText,
+              ),
             ),
           if (_hasGallery)
-            BistreIconButton(
-              key: const Key('lightbox_index_toggle'),
-              icon: BistreUiIcon.search,
-              size: 14,
-              dimension: 34,
-              active: _indexOpen,
-              semanticsLabel: l10n.t(L10nKey.viewerIndexToggle),
-              onPressed: () => setState(() => _indexOpen = !_indexOpen),
+            TapTargetExpander(
+              minSize: btnTarget,
+              child: BistreIconButton(
+                key: const Key('lightbox_index_toggle'),
+                icon: BistreUiIcon.search,
+                size: 14,
+                dimension: btnDim,
+                active: _indexOpen,
+                semanticsLabel: l10n.t(L10nKey.viewerIndexToggle),
+                onPressed: () {
+                  setState(() => _indexOpen = !_indexOpen);
+                  _syncChromeProminence();
+                },
+              ),
             ),
-          bistreCloseButton(
-            l10n.t(L10nKey.shellClose),
-            widget.onClose,
-            size: 15,
-            dimension: 34,
+          TapTargetExpander(
+            minSize: btnTarget,
+            child: bistreCloseButton(
+              l10n.t(L10nKey.shellClose),
+              widget.onClose,
+              size: 15,
+              dimension: btnDim,
+            ),
           ),
         ],
         spacing: 8,
@@ -508,120 +604,193 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
 
   List<Widget> _buildBottomBar(
     BistreThemeData theme,
-    BistreLocalizationController l10n,
-  ) {
+    BistreLocalizationController l10n, {
+    required bool isCompact,
+    required bool reduceMotion,
+  }) {
     final showZoom = _isImage && _current.path.isNotEmpty;
+    final btnTarget = isCompact ? 48.0 : minTapTarget;
+    final actionSpecs = <(L10nKey, BistreUiIcon, VoidCallback?)>[
+      (L10nKey.viewerPlay, BistreUiIcon.volume, widget.onPlay),
+      (L10nKey.chatActionStop, BistreUiIcon.stop, widget.onStop),
+      (L10nKey.viewerCopyPicture, BistreUiIcon.copy, widget.onCopyPicture),
+      (L10nKey.viewerSaveCopy, BistreUiIcon.download, widget.onSaveCopy),
+      (L10nKey.viewerOpenApp, BistreUiIcon.exportIcon, widget.onOpenInApp),
+      (
+        L10nKey.settingsStorageOpenFolder,
+        BistreUiIcon.folder,
+        widget.onOpenFolder,
+      ),
+    ];
     final actionBtns = <Widget>[
-      for (final (k, i, cb) in [
-        (L10nKey.viewerPlay, BistreUiIcon.volume, widget.onPlay),
-        (L10nKey.chatActionStop, BistreUiIcon.stop, widget.onStop),
-        (L10nKey.viewerCopyPicture, BistreUiIcon.copy, widget.onCopyPicture),
-        (L10nKey.viewerSaveCopy, BistreUiIcon.download, widget.onSaveCopy),
-        (L10nKey.viewerOpenApp, BistreUiIcon.exportIcon, widget.onOpenInApp),
-        (
-          L10nKey.settingsStorageOpenFolder,
-          BistreUiIcon.folder,
-          widget.onOpenFolder,
-        ),
-      ])
+      for (final (k, i, cb) in actionSpecs)
         if (cb != null)
-          EngravedButton(
-            label: l10n.t(k),
-            compact: true,
-            icon: i,
-            onPressed: cb,
-          ),
+          isCompact
+              ? TapTargetExpander(
+                  minSize: btnTarget,
+                  child: BistreIconButton(
+                    icon: i,
+                    size: 15,
+                    dimension: 38,
+                    semanticsLabel: l10n.t(k),
+                    onPressed: cb,
+                  ),
+                )
+              : EngravedButton(
+                  label: l10n.t(k),
+                  compact: true,
+                  quiet: true,
+                  icon: i,
+                  onPressed: cb,
+                ),
     ];
     if (!showZoom && !_hasGallery && actionBtns.isEmpty) {
       return const <Widget>[];
     }
-    return <Widget>[
-      const FolioDivider(),
-      Padding(
-        padding: BistreSpacing.steb(12, 8, 12, 8),
+    final barContent = Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onFocusChange: (focused) {
+        if (_chromeFocused != focused) {
+          _chromeFocused = focused;
+          _syncChromeProminence();
+        }
+      },
+      child: Padding(
+        key: const Key('lightbox_utility_bar'),
+        padding: BistreSpacing.steb(
+          12,
+          isCompact ? 4 : 6,
+          12,
+          isCompact ? 4 : 6,
+        ),
         child: Wrap(
-          spacing: 8,
-          runSpacing: 8,
+          spacing: isCompact ? 4 : 8,
+          runSpacing: 6,
           crossAxisAlignment: WrapCrossAlignment.center,
           alignment: WrapAlignment.spaceBetween,
           children: [
-            if (_hasGallery) _buildGalleryNav(theme, l10n),
-            if (showZoom) _buildZoomControls(theme, l10n),
+            if (_hasGallery)
+              _buildGalleryNav(theme, l10n, isCompact: isCompact),
+            if (showZoom) _buildZoomControls(theme, l10n, isCompact: isCompact),
             if (actionBtns.isNotEmpty)
-              bistreWrap(actionBtns, spacing: 8, center: true),
+              bistreWrap(actionBtns, spacing: isCompact ? 2 : 4, center: true),
           ],
         ),
       ),
-    ];
+    );
+    final Widget utilityBar = (_isImage && !isCompact && !reduceMotion)
+        ? FadeTransition(
+            opacity: _chromeCtrl,
+            alwaysIncludeSemantics: true,
+            child: barContent,
+          )
+        : barContent;
+    return <Widget>[const FolioDivider(), utilityBar];
   }
 
   Widget _buildGalleryNav(
     BistreThemeData theme,
-    BistreLocalizationController l10n,
-  ) => bistreRow([
-    BistreIconButton(
-      key: const Key('lightbox_prev_item'),
-      icon: BistreUiIcon.chevronStart,
-      size: 14,
-      dimension: 30,
-      semanticsLabel: l10n.t(L10nKey.viewerPrevItem),
-      onPressed: _activeIndex > 0 ? () => _stepItem(-1) : null,
-    ),
-    InkText.caption(
-      '${_activeIndex + 1} / ${_items.length}',
-      key: const Key('lightbox_counter'),
-      color: theme.inkSecondary,
-      fontWeight: FontWeight.w500,
-      singleLine: true,
-      tabularFigures: true,
-    ),
-    BistreIconButton(
-      key: const Key('lightbox_next_item'),
-      icon: BistreUiIcon.chevronEnd,
-      size: 14,
-      dimension: 30,
-      semanticsLabel: l10n.t(L10nKey.viewerNextItem),
-      onPressed: _activeIndex < _items.length - 1 ? () => _stepItem(1) : null,
-    ),
-  ], spacing: 4);
+    BistreLocalizationController l10n, {
+    required bool isCompact,
+  }) {
+    final target = isCompact ? 48.0 : minTapTarget;
+    final dim = isCompact ? 38.0 : 30.0;
+    return bistreRow([
+      TapTargetExpander(
+        minSize: target,
+        child: BistreIconButton(
+          key: const Key('lightbox_prev_item'),
+          icon: BistreUiIcon.chevronStart,
+          size: 14,
+          dimension: dim,
+          semanticsLabel: l10n.t(L10nKey.viewerPrevItem),
+          onPressed: _activeIndex > 0 ? () => _stepItem(-1) : null,
+        ),
+      ),
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: InkText.caption(
+          '${_activeIndex + 1} / ${_items.length}',
+          key: const Key('lightbox_counter'),
+          color: theme.inkSecondary,
+          fontWeight: FontWeight.w500,
+          singleLine: true,
+          tabularFigures: true,
+        ),
+      ),
+      TapTargetExpander(
+        minSize: target,
+        child: BistreIconButton(
+          key: const Key('lightbox_next_item'),
+          icon: BistreUiIcon.chevronEnd,
+          size: 14,
+          dimension: dim,
+          semanticsLabel: l10n.t(L10nKey.viewerNextItem),
+          onPressed: _activeIndex < _items.length - 1
+              ? () => _stepItem(1)
+              : null,
+        ),
+      ),
+    ], spacing: 4);
+  }
 
   Widget _buildZoomControls(
     BistreThemeData theme,
-    BistreLocalizationController l10n,
-  ) => ListenableBuilder(
-    listenable: _zoom,
-    builder: (_, _) => bistreRow([
-      _ZoomStepButton(
-        key: const Key('lightbox_zoom_out'),
-        label: '−',
-        semanticsLabel: l10n.t(L10nKey.viewerZoomOut),
-        enabled: _zoom.canZoomOut,
-        onTap: _zoom.zoomOut,
-      ),
-      BistreInteractive(
-        key: const Key('lightbox_zoom_reset'),
-        semanticsLabel: l10n.t(L10nKey.viewerZoomReset),
-        onTap: _zoom.reset,
-        builder: (_, hovered, _) => Padding(
-          padding: BistreSpacing.xy(6, 4),
-          child: InkText.caption(
-            '${_zoom.percent}%',
-            color: hovered ? theme.inkPrimary : theme.inkSecondary,
-            fontWeight: FontWeight.w500,
-            singleLine: true,
-            tabularFigures: true,
+    BistreLocalizationController l10n, {
+    required bool isCompact,
+  }) {
+    final target = isCompact ? 48.0 : minTapTarget;
+    final dim = isCompact ? 38.0 : 28.0;
+    return ListenableBuilder(
+      listenable: _zoom,
+      builder: (_, _) => Directionality(
+        textDirection: TextDirection.ltr,
+        child: bistreRow([
+          TapTargetExpander(
+            minSize: target,
+            child: _ZoomStepButton(
+              key: const Key('lightbox_zoom_out'),
+              label: '−',
+              dimension: dim,
+              semanticsLabel: l10n.t(L10nKey.viewerZoomOut),
+              enabled: _zoom.canZoomOut,
+              onTap: _zoom.zoomOut,
+            ),
           ),
-        ),
+          TapTargetExpander(
+            minSize: target,
+            child: BistreInteractive(
+              key: const Key('lightbox_zoom_reset'),
+              semanticsLabel: l10n.t(L10nKey.viewerZoomReset),
+              onTap: _zoom.reset,
+              builder: (_, hovered, _) => Padding(
+                padding: BistreSpacing.xy(6, 4),
+                child: InkText.caption(
+                  '${_zoom.percent}%',
+                  color: hovered ? theme.inkPrimary : theme.inkSecondary,
+                  fontWeight: FontWeight.w500,
+                  singleLine: true,
+                  tabularFigures: true,
+                ),
+              ),
+            ),
+          ),
+          TapTargetExpander(
+            minSize: target,
+            child: _ZoomStepButton(
+              key: const Key('lightbox_zoom_in'),
+              label: '+',
+              dimension: dim,
+              semanticsLabel: l10n.t(L10nKey.viewerZoomIn),
+              enabled: _zoom.canZoomIn,
+              onTap: _zoom.zoomIn,
+            ),
+          ),
+        ], spacing: 2),
       ),
-      _ZoomStepButton(
-        key: const Key('lightbox_zoom_in'),
-        label: '+',
-        semanticsLabel: l10n.t(L10nKey.viewerZoomIn),
-        enabled: _zoom.canZoomIn,
-        onTap: _zoom.zoomIn,
-      ),
-    ], spacing: 2),
-  );
+    );
+  }
 }
 
 class _ZoomStepButton extends StatelessWidget {
@@ -631,10 +800,12 @@ class _ZoomStepButton extends StatelessWidget {
     required this.semanticsLabel,
     required this.enabled,
     required this.onTap,
+    this.dimension = 28,
   });
 
   final String label, semanticsLabel;
   final bool enabled;
+  final double dimension;
   final VoidCallback onTap;
 
   @override
@@ -644,7 +815,7 @@ class _ZoomStepButton extends StatelessWidget {
       semanticsLabel: semanticsLabel,
       onTap: enabled ? onTap : null,
       builder: (_, hovered, _) => SizedBox.square(
-        dimension: 28,
+        dimension: dimension,
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: enabled && hovered ? theme.hoverTint : null,

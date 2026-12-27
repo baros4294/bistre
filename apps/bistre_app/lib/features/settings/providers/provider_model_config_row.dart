@@ -208,6 +208,7 @@ class _ProviderModelsListState extends State<ProviderModelsList> {
           semanticsLabel: l10n.t(L10nKey.settingsProviderFilterModels),
           maxLines: 1,
           compact: true,
+          inset: true,
           submitOnEnter: false,
           leading: BistreUiIcon.search.glyph(13, theme.inkMuted),
           trailing: total > 0

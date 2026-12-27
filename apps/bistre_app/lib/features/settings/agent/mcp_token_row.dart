@@ -2,12 +2,18 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
-import '../../../design/controls/bistre_two_press_confirm.dart';
+import '../../../design/controls/bistre_controls.dart';
+import '../../../design/controls/bistre_dropdown.dart';
+import '../../../design/layout/label_control_layout.dart';
+import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/primitives/tap_target_expander.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../shared/settings_editorial_surface.dart'
+    show SettingsStatusIndicator, SettingsStatusTone;
 
 /// An HTTP MCP server's token: whether one is saved, and a field to add, change, or remove
 /// it. The token goes to the vault and is never shown again.
@@ -79,92 +85,147 @@ class _McpTokenRowState extends State<McpTokenRow> {
   @override
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
-    if (!_editing) {
-      final isOauth = widget.authMode == 'oauth';
-      final onModeChanged = widget.onAuthModeChanged;
-      return bistreWrap(
-        [
-          if (onModeChanged != null) ...[
-            InkChip(
-              label: l10n.t(L10nKey.settingsAgentMcpAuthBearer),
-              tooltip: l10n.t(L10nKey.settingsAgentMcpAuthBearerHint),
-              selected: !isOauth,
-              onSelected: () {
-                if (isOauth) onModeChanged('bearer');
-              },
-            ),
-            InkChip(
-              label: l10n.t(L10nKey.settingsAgentMcpAuthOauth),
-              tooltip: l10n.t(L10nKey.settingsAgentMcpAuthOauthHint),
-              selected: isOauth,
-              onSelected: () {
-                if (!isOauth) onModeChanged('oauth');
-              },
-            ),
-          ],
-          if (_saved)
-            InkText.caption(l10n.t(L10nKey.settingsAgentMcpTokenSaved))
-          else if (isOauth)
-            InkText.caption(l10n.t(L10nKey.settingsAgentMcpOauthUnset)),
-          EngravedButton(
-            label: l10n.t(
-              _saved
-                  ? L10nKey.settingsAgentMcpTokenChange
-                  : L10nKey.settingsAgentMcpTokenAdd,
-            ),
-            compact: true,
-            onPressed: () {
-              setState(() => _editing = true);
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted) _focus.requestFocus();
-              });
-            },
-          ),
-        ],
-        spacing: 8,
-        runSpacing: 6,
-        center: true,
-      );
-    }
+    final isOauth = widget.authMode == 'oauth';
+    final onModeChanged = widget.onAuthModeChanged;
+    final reduceMotion = widget.controller.reduceMotionOverride;
+
     return bistreColumn([
-      InkText.label(l10n.t(L10nKey.settingsAgentMcpToken)),
-      const SizedBox(height: 2),
-      InkText.caption(l10n.t(L10nKey.settingsAgentMcpTokenHint)),
-      const SizedBox(height: 6),
-      QuillInput(
-        controller: _field,
-        focusNode: _focus,
-        placeholder: l10n.t(L10nKey.settingsAgentMcpTokenPlaceholder),
-        semanticsLabel: l10n.t(L10nKey.settingsAgentMcpToken),
-        maxLines: 1,
-        obscureText: true,
-        textDirection: TextDirection.ltr,
-        onSubmitted: () => unawaited(_save(_field.text)),
+      LabelControlLayout(
+        gap: 8,
+        stackGap: 6,
+        label: bistreWrap(
+          [
+            InkText.label(l10n.t(L10nKey.settingsAgentMcpToken)),
+            if (_saved)
+              SettingsStatusIndicator(
+                label: l10n.t(L10nKey.settingsAgentMcpTokenSaved),
+              )
+            else if (isOauth)
+              SettingsStatusIndicator(
+                label: l10n.t(L10nKey.settingsAgentMcpOauthUnset),
+                tone: SettingsStatusTone.warn,
+              ),
+          ],
+          spacing: 8,
+          runSpacing: 4,
+          center: true,
+        ),
+        control: bistreWrap(
+          [
+            if (onModeChanged != null)
+              Semantics(
+                tooltip: l10n.t(
+                  isOauth
+                      ? L10nKey.settingsAgentMcpAuthOauthHint
+                      : L10nKey.settingsAgentMcpAuthBearerHint,
+                ),
+                child: BistreDropdown<String>(
+                  key: ValueKey<String>('mcp_auth_mode_${widget.serverId}'),
+                  semanticsLabel: l10n.t(L10nKey.settingsAgentMcpToken),
+                  selected: isOauth ? 'oauth' : 'bearer',
+                  searchable: true,
+                  reduceMotionOverride: reduceMotion,
+                  onSelected: (next) {
+                    if (next != widget.authMode) onModeChanged(next);
+                  },
+                  options: [
+                    BistreDropdownOption(
+                      value: 'bearer',
+                      label: l10n.t(L10nKey.settingsAgentMcpAuthBearer),
+                    ),
+                    BistreDropdownOption(
+                      value: 'oauth',
+                      label: l10n.t(L10nKey.settingsAgentMcpAuthOauth),
+                    ),
+                  ],
+                ),
+              ),
+            if (!_editing)
+              AdaptiveTapTarget(
+                compact: true,
+                child: EngravedButton(
+                  label: l10n.t(
+                    _saved
+                        ? L10nKey.settingsAgentMcpTokenChange
+                        : L10nKey.settingsAgentMcpTokenAdd,
+                  ),
+                  compact: true,
+                  borderless: true,
+                  quiet: true,
+                  onPressed: () {
+                    setState(() => _editing = true);
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (mounted) _focus.requestFocus();
+                    });
+                  },
+                ),
+              ),
+          ],
+          spacing: 8,
+          runSpacing: 6,
+          center: true,
+        ),
       ),
-      const SizedBox(height: 6),
-      bistreWrap([
-        EngravedButton(
-          label: l10n.t(L10nKey.threadSave),
-          primary: true,
-          compact: true,
-          onPressed: () => unawaited(_save(_field.text)),
+      DisclosureReveal(
+        open: _editing,
+        reduceMotionOverride: reduceMotion,
+        childBuilder: (_) => BistreSpacing.only(t: 8).pad(
+          bistreColumn([
+            InkText.caption(l10n.t(L10nKey.settingsAgentMcpTokenHint)),
+            const SizedBox(height: 6),
+            QuillInput(
+              controller: _field,
+              focusNode: _focus,
+              placeholder: l10n.t(L10nKey.settingsAgentMcpTokenPlaceholder),
+              semanticsLabel: l10n.t(L10nKey.settingsAgentMcpToken),
+              maxLines: 1,
+              obscureText: true,
+              inset: true,
+              textDirection: TextDirection.ltr,
+              onSubmitted: () => unawaited(_save(_field.text)),
+            ),
+            const SizedBox(height: 8),
+            bistreWrap([
+              AdaptiveTapTarget(
+                compact: true,
+                child: EngravedButton(
+                  label: l10n.t(L10nKey.threadSave),
+                  primary: true,
+                  compact: true,
+                  onPressed: () => unawaited(_save(_field.text)),
+                ),
+              ),
+              if (_saved)
+                AdaptiveTapTarget(
+                  compact: true,
+                  child: BistreTwoPressConfirmButton.labeled(
+                    key: ValueKey<String>(
+                      'mcp_token_remove_${widget.serverId}',
+                    ),
+                    label: l10n.t(L10nKey.shellRemove),
+                    confirmLabel: l10n.t(
+                      L10nKey.settingsAgentMcpEnvRemoveConfirm,
+                    ),
+                    onConfirmed: () => unawaited(_save('')),
+                  ),
+                ),
+              AdaptiveTapTarget(
+                compact: true,
+                child: EngravedButton(
+                  label: l10n.t(L10nKey.threadCancel),
+                  compact: true,
+                  borderless: true,
+                  quiet: true,
+                  onPressed: () {
+                    _field.clear();
+                    setState(() => _editing = false);
+                  },
+                ),
+              ),
+            ], spacing: 6),
+          ], max: true),
         ),
-        if (_saved)
-          BistreTwoPressConfirmButton.labeled(
-            key: ValueKey<String>('mcp_token_remove_${widget.serverId}'),
-            label: l10n.t(L10nKey.shellRemove),
-            confirmLabel: l10n.t(L10nKey.settingsAgentMcpEnvRemoveConfirm),
-            onConfirmed: () => unawaited(_save('')),
-          ),
-        EngravedButton(
-          label: l10n.t(L10nKey.threadCancel),
-          compact: true,
-          onPressed: () {
-            _field.clear();
-            setState(() => _editing = false);
-          },
-        ),
-      ], spacing: 6),
+      ),
     ], max: true);
   }
 }
