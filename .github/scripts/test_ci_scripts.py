@@ -336,19 +336,23 @@ class CiPlannerTests(unittest.TestCase):
         plan_job = ci_text.split("  plan:\n", 1)[1].split("  guard-and-lint:\n", 1)[0]
         self.assertIn("android_clippy: ${{ steps.plan.outputs.android_clippy }}", plan_job)
 
-        rust_lint_job = ci_text.split("  rust-lint:\n", 1)[1].split("  rust-test:\n", 1)[0]
-        self.assertIn("needs.plan.outputs.android_clippy == 'true'", rust_lint_job)
-        self.assertIn("x86_64-linux-android", rust_lint_job)
-        self.assertIn("x86_64-linux-android29-clang", rust_lint_job)
-        self.assertIn("AR_x86_64_linux_android", rust_lint_job)
-        self.assertIn("CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER", rust_lint_job)
-        self.assertIn("provision-android-sdk.sh", rust_lint_job)
+        rust_lint_android_job = ci_text.split("  rust-lint-android:\n", 1)[1].split("  rust-lint-windows:\n", 1)[0]
+        self.assertIn("if: needs.plan.outputs.android_clippy == 'true'", rust_lint_android_job)
+        self.assertIn("components: clippy", rust_lint_android_job)
+        self.assertIn("target: x86_64-linux-android", rust_lint_android_job)
+        self.assertIn("cache-shared-key: rust-lint-android-v1-ubuntu-24.04", rust_lint_android_job)
+        self.assertIn("android-sdk-v3-", rust_lint_android_job)
+        self.assertNotIn("actions/cache/save@", rust_lint_android_job)
+        self.assertIn("x86_64-linux-android29-clang", rust_lint_android_job)
+        self.assertIn("AR_x86_64_linux_android", rust_lint_android_job)
+        self.assertIn("CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER", rust_lint_android_job)
+        self.assertIn("provision-android-sdk.sh", rust_lint_android_job)
         self.assertIn(
             "cargo clippy --locked --target x86_64-linux-android -p bistre-crypto -p bistre-core -p bistre-ffi --features bistre-ffi/in-process-engine -- -D warnings",
-            rust_lint_job,
+            rust_lint_android_job,
         )
-        self.assertIn('run_par_gate "clippy_android" "Android Rust Clippy (x86_64)"', rust_lint_job)
-        self.assertIn('emit_par "clippy_android"', rust_lint_job)
+        self.assertIn('run_par_gate "clippy_android" "Android Rust Clippy (x86_64)"', rust_lint_android_job)
+        self.assertIn('emit_par "clippy_android"', rust_lint_android_job)
 
         emu_job = ci_text.split("  android-emulator-perf:\n", 1)[1].split("  packaging-validate:\n", 1)[0]
         self.assertNotIn("Run Clippy for Android code paths (x86_64)", emu_job)
@@ -2494,7 +2498,7 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
 
         self.assertEqual(prefix_writers.get("bistre-tool-bin-v1-"), ["guard-and-lint"])
         self.assertEqual(prefix_writers.get("bistre-ffi-debug-v2-"), ["rust-test"])
-        self.assertEqual(prefix_writers.get("mingw-debs-v1-"), ["rust-lint"])
+        self.assertEqual(prefix_writers.get("mingw-debs-v1-"), ["rust-lint-windows-cross"])
         self.assertEqual(prefix_writers.get("mold-valgrind-debs-v1-"), ["rust-bench-stress"])
 
         for prefix, writers in prefix_writers.items():
@@ -2755,40 +2759,93 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
 
     def test_ci_workflow_optimizations_preserve_gates(self) -> None:
         ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        rust_lint_job = ci_text.split("  rust-lint:\n", 1)[1].split("  rust-test:\n", 1)[0]
-        self.assertIn("components: ${{ runner.os == 'Linux' && 'rustfmt,clippy' || 'clippy' }}", rust_lint_job)
-        self.assertIn("if: runner.os == 'Linux'", rust_lint_job)
-        self.assertIn("cache-shared-key: rust-lint-v3-${{ matrix.os }}", rust_lint_job)
-        self.assertIn('cache-workspace-crates: "false"', rust_lint_job)
-        self.assertIn("key: mingw-debs-v1-${{ runner.os }}-ubuntu-24.04", rust_lint_job)
-        self.assertIn("path: ~/.cache/bistre-mingw-debs", rust_lint_job)
-        self.assertIn('sudo dpkg -i "${mingw_dir}/"*.deb', rust_lint_job)
-        self.assertIn("WARM_WINDOWS_CROSS_CACHE:", rust_lint_job)
+        self.assertNotIn("  rust-lint:\n", ci_text)
+        self.assertNotIn("rust-lint-v3-", ci_text)
+
+        rust_lint_linux_job = ci_text.split("  rust-lint-linux:\n", 1)[1].split("  rust-lint-windows-cross:\n", 1)[0]
+        self.assertIn("if: needs.plan.outputs.rust_linux == 'true'", rust_lint_linux_job)
+        self.assertIn("runs-on: ubuntu-24.04", rust_lint_linux_job)
+        self.assertIn("components: rustfmt,clippy", rust_lint_linux_job)
+        self.assertIn("cache-shared-key: rust-lint-linux-v1-ubuntu-24.04", rust_lint_linux_job)
+        self.assertIn('cache-workspace-crates: "false"', rust_lint_linux_job)
+        self.assertIn("install-tools: cargo-deny@0.22.0", rust_lint_linux_job)
+        self.assertIn('run_par_gate "rust_fmt" "Rust Format"', rust_lint_linux_job)
+        self.assertIn('run_par_gate "cargo_deny" "Cargo Deny"', rust_lint_linux_job)
+        self.assertIn('run_par_gate "crate_bounds" "Crate Boundaries"', rust_lint_linux_job)
+        self.assertIn('run_par_gate "ffi_iso" "FFI Isolation Gate"', rust_lint_linux_job)
+        self.assertIn('run_par_gate "clippy_ws" "Clippy (Workspace)"', rust_lint_linux_job)
+        self.assertIn('run_par_gate "clippy_ffi" "Clippy (FFI In-Process)"', rust_lint_linux_job)
+        self.assertIn('run_par_gate "heavy_tests_check" "Heavy Tests Check"', rust_lint_linux_job)
+        self.assertIn("cargo check --locked --tests", rust_lint_linux_job)
+        self.assertIn('emit_par "heavy_tests_check"', rust_lint_linux_job)
+        self.assertIn("not impacted", rust_lint_linux_job)
+        self.assertNotIn("mingw-debs", rust_lint_linux_job)
+        self.assertNotIn("x86_64-pc-windows-gnu", rust_lint_linux_job)
+        self.assertNotIn("x86_64-linux-android", rust_lint_linux_job)
+        self.assertNotIn("android-sdk-v3", rust_lint_linux_job)
+
+        rust_lint_win_cross_job = ci_text.split("  rust-lint-windows-cross:\n", 1)[1].split("  rust-lint-android:\n", 1)[0]
+        self.assertIn("runs-on: ubuntu-24.04", rust_lint_win_cross_job)
+        self.assertIn("components: clippy", rust_lint_win_cross_job)
+        self.assertIn("target: x86_64-pc-windows-gnu", rust_lint_win_cross_job)
+        self.assertIn("cache-shared-key: rust-lint-win-cross-v1-ubuntu-24.04", rust_lint_win_cross_job)
+        self.assertIn('cache-workspace-crates: "false"', rust_lint_win_cross_job)
+        self.assertIn("key: mingw-debs-v1-${{ runner.os }}-ubuntu-24.04", rust_lint_win_cross_job)
+        self.assertIn("path: ~/.cache/bistre-mingw-debs", rust_lint_win_cross_job)
+        self.assertIn('sudo dpkg -i "${mingw_dir}/"*.deb', rust_lint_win_cross_job)
+        self.assertIn("WARM_WINDOWS_CROSS_CACHE:", rust_lint_win_cross_job)
         self.assertIn(
             "cargo check --locked --target x86_64-pc-windows-gnu --workspace --all-targets",
-            rust_lint_job,
+            rust_lint_win_cross_job,
         )
         self.assertIn(
             "cargo check --locked --target x86_64-pc-windows-gnu -p bistre-ffi --all-targets --features in-process-engine",
-            rust_lint_job,
+            rust_lint_win_cross_job,
         )
-        self.assertIn('run_par_gate "heavy_tests_check" "Heavy Tests Check"', rust_lint_job)
-        self.assertIn("cargo check --locked --tests", rust_lint_job)
-        self.assertIn('emit_par "heavy_tests_check"', rust_lint_job)
-        self.assertIn("not impacted", rust_lint_job)
-        self.assertIn("Linux only", rust_lint_job)
-        self.assertIn("x86_64-pc-windows-gnu", rust_lint_job)
-        self.assertIn("needs.plan.outputs.rust_windows != 'true'", rust_lint_job)
-        self.assertIn("gcc-mingw-w64-x86-64-win32", rust_lint_job)
+        self.assertIn("needs.plan.outputs.rust_windows != 'true'", rust_lint_win_cross_job)
+        self.assertIn("gcc-mingw-w64-x86-64-win32", rust_lint_win_cross_job)
         self.assertIn(
             'cargo clippy --locked --target x86_64-pc-windows-gnu "${clippy_pkg_args[@]}" --all-targets -- -D warnings',
-            rust_lint_job,
+            rust_lint_win_cross_job,
         )
-        save_if_line = next(
-            line for line in rust_lint_job.splitlines() if "cache-save-if:" in line
-        )
-        self.assertIn("github.ref == 'refs/heads/main'", save_if_line)
-        self.assertNotIn("pull_request", save_if_line)
+        self.assertIn('run_par_gate "clippy_win_ffi"', rust_lint_win_cross_job)
+
+        rust_lint_android_job = ci_text.split("  rust-lint-android:\n", 1)[1].split("  rust-lint-windows:\n", 1)[0]
+        self.assertIn("runs-on: ubuntu-24.04", rust_lint_android_job)
+        self.assertIn("cache-shared-key: rust-lint-android-v1-ubuntu-24.04", rust_lint_android_job)
+        self.assertIn('cache-workspace-crates: "false"', rust_lint_android_job)
+
+        rust_lint_windows_job = ci_text.split("  rust-lint-windows:\n", 1)[1].split("  rust-test:\n", 1)[0]
+        self.assertIn("if: needs.plan.outputs.rust_windows == 'true'", rust_lint_windows_job)
+        self.assertIn("runs-on: windows-2025", rust_lint_windows_job)
+        self.assertIn("components: clippy", rust_lint_windows_job)
+        self.assertIn("cache-shared-key: rust-lint-windows-v1-windows-2025", rust_lint_windows_job)
+        self.assertIn('cache-workspace-crates: "false"', rust_lint_windows_job)
+        self.assertIn('run_par_gate "clippy_ws" "Clippy (Workspace)"', rust_lint_windows_job)
+        self.assertIn('run_par_gate "clippy_ffi" "Clippy (FFI In-Process)"', rust_lint_windows_job)
+
+        for job_label, job_text in (
+            ("rust-lint-linux", rust_lint_linux_job),
+            ("rust-lint-windows-cross", rust_lint_win_cross_job),
+            ("rust-lint-android", rust_lint_android_job),
+            ("rust-lint-windows", rust_lint_windows_job),
+        ):
+            save_if_line = next(
+                line for line in job_text.splitlines() if "cache-save-if:" in line
+            )
+            self.assertIn("github.ref == 'refs/heads/main'", save_if_line, job_label)
+            self.assertNotIn("pull_request", save_if_line, job_label)
+
+        ci_gate_job = ci_text.split("  ci-gate:\n", 1)[1].split("  prune-caches:\n", 1)[0]
+        for lint_job in (
+            "rust-lint-linux",
+            "rust-lint-windows-cross",
+            "rust-lint-android",
+            "rust-lint-windows",
+        ):
+            self.assertIn(f"- {lint_job}\n", ci_gate_job)
+            self.assertIn(f"optional {lint_job} ", ci_gate_job)
+            self.assertIn(f'("{lint_job}",', ci_gate_job)
 
         rust_test_job = ci_text.split("  rust-test:\n", 1)[1].split("  ffi-roundtrip:\n", 1)[0]
         self.assertNotIn("Compile Heavy Tests", rust_test_job)
