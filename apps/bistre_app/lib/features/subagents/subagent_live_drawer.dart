@@ -276,6 +276,7 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
       l10n,
       run: run,
       sendingControl: _sendingControl,
+      reduceMotionOverride: widget.controller.reduceMotionOverride,
       onControl: _sendControl,
       onClose: widget.onClose,
       onOpenConflict:
@@ -283,7 +284,16 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
           ? () => widget.onOpenConflict!(run)
           : null,
     ),
-    const FolioDivider(),
+    if (run.isActive)
+      Container(
+        height: 2.0,
+        width: double.infinity,
+        color: theme.accentBrass.withValues(
+          alpha: theme.reducedEffects ? 0.90 : 0.60,
+        ),
+      )
+    else
+      const FolioDivider(),
     _buildTranscriptBody(theme, l10n, run).exp,
     if (_statusNoteKey case final k?)
       BistreSpacing.xy(
@@ -425,6 +435,7 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
               row: row,
               open: _expandedSteps.contains(row.step),
               loading: _loadingSteps.contains(row.step),
+              reduceMotionOverride: widget.controller.reduceMotionOverride,
               errorMessage: err == null ? null : l.t(err),
               entries: _loadedSlices[row.step],
               onToggle: () => unawaited(_toggleStep(row.step)),

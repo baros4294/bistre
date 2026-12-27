@@ -4,8 +4,9 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/bistre_status_mark.dart';
+import '../../../design/controls/press_feedback.dart';
+import '../../../design/motion/bistre_motion_widgets.dart' show FolioFadeSlide;
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -13,6 +14,8 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../feed/folio_message_cards.dart'
+    show attachmentIconFor, middleEllipsis;
 import '../markdown/markdown_folio_view.dart';
 
 /// Tallest side answer above the composer before it scrolls, at 100% text.
@@ -325,58 +328,98 @@ class _SideAnswerCard extends StatelessWidget {
 /// Builds the composer's staged attachment strip above the text field.
 Widget buildComposerAttachments(BuildContext context, FolioController ctrl) {
   final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
-  final maxW = (MediaQuery.sizeOf(context).width - 64).clamp(120.0, 280.0);
+  final maxW = (MediaQuery.sizeOf(context).width - 48).clamp(140.0, 268.0);
   return bistreColumn([
-    BistreSpacing.steb(12, 8, 12, 6).pad(
-      bistreWrap([
-        for (final att in ctrl.attachments)
-          buildComposerAttachmentChip(
-            theme,
-            l10n,
-            ctrl,
-            att,
-          ).constrain(maxWidth: maxW),
-      ], spacing: 6),
+    BistreSpacing.steb(12, 8, 12, 7).pad(
+      bistreWrap(
+        [
+          for (final att in ctrl.attachments)
+            FolioFadeSlide(
+              key: ValueKey<String>('composer_att_${att.id}'),
+              beginOffset: const Offset(0, 0.12),
+              beginScale: 0.96,
+              fade: true,
+              reduceMotionOverride: ctrl.reduceMotionOverride,
+              child: buildComposerAttachmentChip(
+                theme,
+                l10n,
+                ctrl,
+                att,
+              ).constrain(maxWidth: maxW),
+            ),
+        ],
+        spacing: 6,
+        runSpacing: 6,
+      ),
     ),
     const FolioDivider(),
   ]);
 }
 
-/// Compact removable attachment pill shown above the composer text input.
+/// Editorial removable attachment chip shown above the composer text input.
+/// Pairs a tonal file-type icon medallion, middle-ellipsized filename, tabular
+/// file-size metadata, crisp 1 px hairline border, and a quiet remove control.
 Widget buildComposerAttachmentChip(
   BistreThemeData theme,
   BistreLocalizationController l10n,
   FolioController ctrl,
   ComposerAttachment att,
-) => bistrePanel(
-  theme.bgSurface,
-  radius: BistreRadius.full,
-  border: theme.borderHairline,
-  padding: BistreSpacing.steb(0, 0, 5, 0),
-  child: bistreRow([
-    TapTargetExpander(
-      minSize: minTapTarget,
-      child: PressableArea(
-        label: att.name,
-        onPressed: () =>
-            ctrl.threadTransferController.openAttachmentPreview(att),
-        child: BistreSpacing.steb(10, 4, 0, 4).pad(
-          bistreRow([
-            BistreUiIcon.paperclip.glyph(11, theme.accentBrass),
-            InkText.caption(
-              att.name,
-              color: theme.inkPrimary,
-              singleLine: true,
-            ).flexible,
-          ], spacing: 6),
-        ),
-      ).constrain(minWidth: 24, minHeight: 24),
-    ).flexible,
-    bistreCloseButton(
-      l10n.t(L10nKey.shellRemove),
-      () => ctrl.attachmentController.removeAttachment(att.id),
-      size: 10,
-      dimension: 18,
-    ),
-  ], spacing: 4),
-);
+) {
+  final icon = attachmentIconFor(att.mimeType, att.name);
+  final sizeText = att.sizeBytes > 0 ? l10n.fileSize(att.sizeBytes) : '';
+  return bistrePanel(
+    theme.bgSurface,
+    radius: BistreRadius.control,
+    border: theme.reducedEffects ? theme.borderControl : theme.borderHairline,
+    padding: BistreSpacing.steb(4, 3, 4, 3),
+    child: bistreRow([
+      TapTargetExpander(
+        minSize: minTapTarget,
+        child: PressableArea(
+          label: att.name,
+          borderRadius: BistreRadius.chip,
+          onPressed: () =>
+              ctrl.threadTransferController.openAttachmentPreview(att),
+          child: BistreSpacing.steb(4, 2, 4, 2).pad(
+            bistreRow([
+              bistrePanel(
+                theme.bgElevated,
+                radius: BistreRadius.tiny,
+                border: theme.reducedEffects
+                    ? theme.borderControl
+                    : theme.borderHairline,
+                padding: const EdgeInsetsDirectional.all(4),
+                child: icon.glyph(11, theme.accentBrass),
+              ),
+              bistreColumn(
+                [
+                  InkText.caption(
+                    middleEllipsis(att.name, max: 24),
+                    color: theme.inkPrimary,
+                    fontWeight: FontWeight.w500,
+                    singleLine: true,
+                  ),
+                  if (sizeText.isNotEmpty)
+                    InkText.caption(
+                      sizeText,
+                      color: theme.inkMuted,
+                      singleLine: true,
+                      tabularFigures: true,
+                    ),
+                ],
+                spacing: 0,
+                start: true,
+              ).flexible,
+            ], spacing: 6),
+          ),
+        ).constrain(minWidth: 24, minHeight: 24),
+      ).flexible,
+      bistreCloseButton(
+        l10n.t(L10nKey.shellRemove),
+        () => ctrl.attachmentController.removeAttachment(att.id),
+        size: 10,
+        dimension: 20,
+      ),
+    ], spacing: 2),
+  );
+}

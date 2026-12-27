@@ -44,8 +44,6 @@ const RUNTIME_LIMITS: (usize, usize) = runtime_thread_limits(
     cfg!(target_os = "android"),
     cfg!(feature = "in-process-engine"),
 );
-#[cfg(all(feature = "desktop-in-process", not(target_os = "android")))]
-const TOKIO_WORKERS: usize = RUNTIME_LIMITS.0;
 const MAX_BLOCKING_THREADS: usize = RUNTIME_LIMITS.1;
 const BLOCKING_KEEP_ALIVE: Duration = runtime_blocking_keep_alive(
     cfg!(target_os = "android"),
@@ -57,9 +55,6 @@ const THREAD_STACK_SIZE: Option<usize> = runtime_thread_stack_size(
 );
 
 pub(crate) struct FfiRuntime {
-    #[cfg(all(feature = "desktop-in-process", not(target_os = "android")))]
-    runtime: tokio::runtime::Runtime,
-    #[cfg(any(target_os = "android", not(feature = "desktop-in-process")))]
     handle: tokio::runtime::Handle,
 }
 
@@ -76,21 +71,11 @@ impl FfiRuntime {
         &self,
         fut: Pin<Box<dyn Future<Output = ()> + Send>>,
     ) -> tokio::task::JoinHandle<()> {
-        #[cfg(all(feature = "desktop-in-process", not(target_os = "android")))]
-        {
-            #[expect(
-                clippy::disallowed_methods,
-                reason = "Centralized type-erased Tokio runtime spawn boundary for desktop in-process bistre-ffi."
-            )]
-            {
-                self.runtime.spawn(fut)
-            }
-        }
-        #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
+        #[cfg(any(windows, target_os = "linux"))]
         {
             bistre_ipc_client::task_spawn::spawn_on_boxed(&self.handle, fut)
         }
-        #[cfg(any(target_os = "android", not(any(windows, target_os = "linux"))))]
+        #[cfg(not(any(windows, target_os = "linux")))]
         {
             #[expect(
                 clippy::disallowed_methods,
@@ -103,28 +88,11 @@ impl FfiRuntime {
     }
 }
 
-#[cfg(all(feature = "desktop-in-process", not(target_os = "android")))]
-fn build_tokio_runtime() -> Result<FfiRuntime, std::io::Error> {
-    let mut builder = tokio::runtime::Builder::new_multi_thread();
-    builder
-        .worker_threads(TOKIO_WORKERS)
-        .max_blocking_threads(MAX_BLOCKING_THREADS)
-        .thread_keep_alive(BLOCKING_KEEP_ALIVE)
-        .thread_name("bistre-rt")
-        .enable_all();
-    if let Some(stack_bytes) = THREAD_STACK_SIZE {
-        builder.thread_stack_size(stack_bytes);
-    }
-    builder.build().map(|runtime| FfiRuntime { runtime })
-}
-
-#[cfg(any(target_os = "android", not(feature = "desktop-in-process")))]
 fn build_tokio_runtime() -> Result<FfiRuntime, std::io::Error> {
     build_single_thread_runtime(MAX_BLOCKING_THREADS, BLOCKING_KEEP_ALIVE, THREAD_STACK_SIZE)
         .map(|handle| FfiRuntime { handle })
 }
 
-#[cfg(any(target_os = "android", not(feature = "desktop-in-process"), test))]
 fn build_single_thread_runtime(
     max_blocking_threads: usize,
     keep_alive: Duration,

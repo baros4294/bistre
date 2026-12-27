@@ -222,9 +222,9 @@ def main() -> None:
         type=Path,
         default=Path("docs/assets/bistre-demo-60fps.webp"),
     )
-    parser.add_argument("--width", type=int, default=1080)
-    parser.add_argument("--height", type=int, default=675)
-    parser.add_argument("--quality", type=int, default=80)
+    parser.add_argument("--width", type=int, default=1920)
+    parser.add_argument("--height", type=int, default=1080)
+    parser.add_argument("--quality", type=int, default=74)
     parser.add_argument("--method", type=int, default=4)
     parser.add_argument("--duration-ms", type=int, default=16)
     parser.add_argument("--keyframes-dir", type=Path, default=None)

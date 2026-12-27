@@ -24,7 +24,8 @@ import 'support/gallery_harness.dart';
 import 'support/gallery_scenes.dart';
 import 'support/shell_harness.dart' show configureTestView;
 
-const Size _kDemoSize = Size(1280, 800);
+const Size _kDemoPhysicalSize = Size(1920, 1080);
+const double _kDemoDevicePixelRatio = 1.5;
 const Duration _kFrameStep = Duration(milliseconds: 16);
 
 void main() {
@@ -33,7 +34,8 @@ void main() {
   ) async {
     await loadBundledFonts();
     resetGalleryView(tester);
-    configureTestView(tester, _kDemoSize, registerTearDown: false);
+    configureTestView(tester, _kDemoPhysicalSize, registerTearDown: false);
+    tester.view.devicePixelRatio = _kDemoDevicePixelRatio;
 
     final (ctrl, gw, l10n) = await bootGalleryController(
       clock: galleryClock,
@@ -505,7 +507,7 @@ class _DemoRecorder {
       final ro =
           boundaryKey.currentContext!.findRenderObject()!
               as RenderRepaintBoundary;
-      final img = await ro.toImage();
+      final img = await ro.toImage(pixelRatio: _kDemoDevicePixelRatio);
       final data = await img.toByteData(format: ui.ImageByteFormat.png);
       img.dispose();
       if (data != null) {

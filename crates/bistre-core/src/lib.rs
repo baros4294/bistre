@@ -33,7 +33,7 @@ pub use agent::{goal, hooks, shell_exec};
 pub use catalog::utility;
 pub use context::replay_policy;
 pub use daemon::power;
-#[cfg(feature = "desktop-ipc")]
+#[cfg(feature = "daemon-server")]
 pub use daemon::{daemon_launch, daemon_serve, ipc_client};
 pub use media::{attachments, remote_cleanup};
 #[cfg(feature = "desktop-host")]
@@ -119,7 +119,7 @@ pub use context::token_estimate::count_tokens as bench_count_tokens;
 pub use context::token_estimate::is_initialized as tokenizer_is_initialized;
 pub use context_breakdown::ContextBreakdown;
 pub use context_prune::PruneThreadContextResult;
-pub use engine::bin_rpc::try_dispatch_binary_record_rpc;
+pub use engine::bin_rpc::try_dispatch_binary_rpc;
 pub use engine::engine_queries::{
     CheckpointMetadata, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry,
     register_allocator_reclaim_hook,

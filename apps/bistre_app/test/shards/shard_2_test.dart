@@ -4,6 +4,7 @@ import '../chat/chat_voice_media_test.dart' as s03;
 import '../chat/passage_overflow_popover_test.dart' as s17;
 import '../chat/wave10_banners_popover_composer_test.dart' as s18;
 import '../chat/wave13_reading_stream_test.dart' as s19;
+import '../chat/wave15_voice_attachments_toasts_motion_test.dart' as s20;
 import '../design/bidi_primitives_overlays_test.dart' as s13;
 import '../design/design_invariants_test.dart' as s02;
 import '../design/live_status_announcer_suite.dart' as s14;
@@ -40,6 +41,7 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
   ShardSuite('chat/passage_overflow_popover_test.dart', s17.main),
   ShardSuite('chat/wave10_banners_popover_composer_test.dart', s18.main),
   ShardSuite('chat/wave13_reading_stream_test.dart', s19.main),
+  ShardSuite('chat/wave15_voice_attachments_toasts_motion_test.dart', s20.main),
 ];
 
 void main() => runShard(shard2Suites);
