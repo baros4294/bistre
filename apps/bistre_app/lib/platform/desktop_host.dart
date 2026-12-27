@@ -14,6 +14,7 @@ import 'calm_chime.dart';
 import 'crash_recorder.dart';
 import 'desktop_host_helpers.dart';
 import 'desktop_window_bounds.dart';
+import 'target_platform.dart';
 
 export 'calm_chime.dart' show NotificationCue;
 export 'desktop_window_bounds.dart';
@@ -177,9 +178,9 @@ class BistreDesktopHost {
     }
   }
 
-  static bool get _isDesktop => Platform.isWindows || Platform.isLinux;
-  static bool get _isWinOrAndroid => Platform.isWindows || Platform.isAndroid;
-  static bool get _isSupportedHost => _isDesktop || Platform.isAndroid;
+  static bool get _isDesktop => kTargetIsDesktop;
+  static bool get _isWinOrAndroid => kTargetIsWindows || kTargetIsAndroid;
+  static bool get _isSupportedHost => _isDesktop || kTargetIsAndroid;
 
   static void ensureChannelHandler() {
     // Windows sends theme, bounds, mic, paste, and drops; Android and Linux send drops.
@@ -252,7 +253,7 @@ class BistreDesktopHost {
   static Future<({List<String> files, Uint8List? png})>
   clipboardAttachments() async {
     const empty = (files: <String>[], png: null);
-    if (Platform.isLinux) {
+    if (kTargetIsLinux) {
       try {
         final got = await core.linuxClipboardAttachments();
         final png = got.png;
@@ -314,7 +315,7 @@ class BistreDesktopHost {
 
   /// Total physical memory in bytes on Windows (`0` when unknown).
   static Future<int> totalMemoryBytes() async =>
-      Platform.isWindows ? _invoke<int>('getTotalMemoryBytes', 0) : 0;
+      kTargetIsWindows ? _invoke<int>('getTotalMemoryBytes', 0) : 0;
 
   /// Whether this platform has the native open and save file dialogs (Windows
   /// `IFileDialog`, Linux GTK, Android SAF); elsewhere [pickLocalFile] and [saveLocalFile] return null.
@@ -359,8 +360,8 @@ class BistreDesktopHost {
   /// Quiet Hours / Presentation Mode, or Linux Do Not Disturb).
   static Future<bool> isSystemQuiet() async {
     if (debugIsSystemQuietOverride case final override?) return override();
-    if (Platform.isWindows) return _invoke<bool>('isSystemQuiet', false);
-    if (Platform.isLinux) {
+    if (kTargetIsWindows) return _invoke<bool>('isSystemQuiet', false);
+    if (kTargetIsLinux) {
       try {
         final raw = await core.linuxHostCall(
           action: 'is_system_quiet',
@@ -385,7 +386,7 @@ class BistreDesktopHost {
     String? threadId,
   }) async {
     final level = urgency == 'critical' ? 'critical' : 'normal';
-    if (Platform.isWindows) {
+    if (kTargetIsWindows) {
       // Silence the legacy Windows balloon beep (NIIF_NOSOUND) and play Bistre's editorial cue.
       await _invokeBool('showNotification', {
         'title': title,
@@ -397,7 +398,7 @@ class BistreDesktopHost {
       if (playSound) {
         unawaited(playNotificationSound(cue: cue, respectSystemQuiet: true));
       }
-    } else if (Platform.isAndroid) {
+    } else if (kTargetIsAndroid) {
       await _invokeBool('showNotification', {
         'title': title,
         'body': body,
@@ -405,7 +406,7 @@ class BistreDesktopHost {
         'urgency': level,
         if (threadId != null && threadId.isNotEmpty) 'threadId': threadId,
       });
-    } else if (Platform.isLinux) {
+    } else if (kTargetIsLinux) {
       if (level == 'critical') {
         await _invokeBool('setWindowUrgent', {'urgent': true});
       }
@@ -458,7 +459,7 @@ class BistreDesktopHost {
   /// Registers or unregisters run-on-startup (`HKCU\...\Run` on Windows, an XDG
   /// `~/.config/autostart/dev.bistre.bistre_app.desktop` entry on Linux).
   static Future<bool> setAutoStart(bool enabled) async {
-    if (Platform.isLinux) {
+    if (kTargetIsLinux) {
       final xdg = (Platform.environment['XDG_CONFIG_HOME'] ?? '').trim();
       final config = xdg.isNotEmpty
           ? xdg
@@ -468,7 +469,7 @@ class BistreDesktopHost {
           : null;
       return Isolate.run(() => _writeLinuxAutostartSync(config, content));
     }
-    if (!Platform.isWindows) return false;
+    if (!kTargetIsWindows) return false;
     return _invokeBool('setAutoStart', {'enabled': enabled});
   }
 
@@ -481,14 +482,14 @@ class BistreDesktopHost {
     required String open,
     required String quit,
   }) async {
-    if (Platform.isWindows) {
+    if (kTargetIsWindows) {
       await _invokeBool('setTrayLabels', {'open': open, 'quit': quit});
     }
   }
 
   /// Enables or disables the native system tray icon.
   static Future<void> setTrayEnabled(bool enabled) async {
-    if (Platform.isWindows)
+    if (kTargetIsWindows)
       await _invokeBool('setTrayEnabled', {'enabled': enabled});
   }
 
@@ -611,7 +612,7 @@ class BistreDesktopHost {
   /// Android: opens the system installer on the verified update APK core staged; `false`
   /// when it did not open.
   static Future<bool> installUpdate(String apkPath) async =>
-      Platform.isAndroid &&
+      kTargetIsAndroid &&
       await _invokeBool('installUpdate', {'path': apkPath});
 
   /// Opens `filePath` in its default app (safe local files only); `false` when it was not
@@ -632,7 +633,7 @@ class BistreDesktopHost {
     Map<String, Object?> args,
   ) async {
     if (_isWinOrAndroid) return _invokeBool(method, args);
-    if (!Platform.isLinux) return false;
+    if (!kTargetIsLinux) return false;
     if (debugLinuxHostCallOverride case final hook?) return hook(action, args);
     try {
       await core.linuxHostCall(action: action, argsJson: jsonEncode(args));
@@ -723,7 +724,7 @@ class BistreDesktopHost {
     if (respectSystemQuiet && await isSystemQuiet()) return false;
     final wav = CalmChime.wavBytes(cue);
     if (_isWinOrAndroid) return playWavBytes(wav);
-    if (!Platform.isLinux) return false;
+    if (!kTargetIsLinux) return false;
     try {
       if (await playLinuxWavBytesImpl(wav, waitForCompletion: true)) {
         return true;
@@ -797,7 +798,7 @@ class BistreDesktopHost {
 
   /// Whether the host platform implements OS speech-to-text dictation (Android `SpeechRecognizer`).
   /// Desktop (Windows and Linux) routes dictation through shared mic capture + STT transcription.
-  static bool get canDictate => Platform.isAndroid;
+  static bool get canDictate => kTargetIsAndroid;
 
   /// Whether the host can dictate via native OS dictation or shared mic capture + STT fallback.
   static bool get canDictateOrCaptureMic => canDictate || canCaptureMic;
@@ -824,7 +825,7 @@ class BistreDesktopHost {
 
   /// Cleans up temporary chime files and asks the Linux desktop host to close the window.
   static Future<void> quitWindow() async {
-    if (!Platform.isLinux) return;
+    if (!kTargetIsLinux) return;
     await cleanupChimeTempFiles();
     await _invokeBool('quitWindow');
   }

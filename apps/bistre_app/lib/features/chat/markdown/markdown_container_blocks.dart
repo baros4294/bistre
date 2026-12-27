@@ -70,7 +70,7 @@ Widget buildMarkdownBlockQuote(
           bistreRow([
             if (calloutIcon != null) calloutIcon.glyph(13, accent),
             InkText.label(
-              l10n?.t(calloutKey) ?? calloutKey.name,
+              l10n?.t(calloutKey) ?? '#${calloutKey.index}',
               color: accent,
             ).flexible,
           ], spacing: 6),
@@ -325,8 +325,7 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
     final l10n = BistreLocalizations.maybeOf(context);
     final isRtl = Directionality.of(context) == TextDirection.rtl;
     final summary = widget.summary.isEmpty
-        ? (l10n?.t(L10nKey.chatDetailsDefaultSummary) ??
-              L10nKey.chatDetailsDefaultSummary.name)
+        ? (l10n?.t(L10nKey.chatDetailsDefaultSummary) ?? 'Details')
         : widget.summary;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

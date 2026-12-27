@@ -1,5 +1,8 @@
 pub(crate) mod agent;
 pub(crate) mod bin_rpc;
+mod bin_rpc_codecs;
+mod bin_rpc_codecs_harness;
+mod bin_rpc_extra;
 pub(crate) mod chat_extras;
 pub(crate) mod crash_resume;
 pub(crate) mod durability;

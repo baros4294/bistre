@@ -30,29 +30,29 @@ fn encode_event_payload(frame: EventFrame) -> Vec<u8> {
     out
 }
 
-/// Returns JSON array of provider dialect descriptors.
+/// Returns compact binary array of provider dialect descriptors.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
-pub extern "C" fn bistre_provider_dialect_descriptors_json() -> BistreBuf {
-    catch_unwind(api::provider_dialect_descriptors_json)
-        .map_or_else(|_| string_to_buf("[]".to_owned()), string_to_buf)
+pub extern "C" fn bistre_provider_dialect_descriptors_bin() -> BistreBuf {
+    catch_unwind(api::provider_dialect_descriptors_bin)
+        .map_or_else(|_| into_raw_buf(vec![0, 0, 0, 0]), into_raw_buf)
 }
 
-/// Returns JSON array of static provider presets.
+/// Returns compact binary array of static provider presets.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
-pub extern "C" fn bistre_provider_presets_json() -> BistreBuf {
-    catch_unwind(api::provider_presets_json)
-        .map_or_else(|_| string_to_buf("[]".to_owned()), string_to_buf)
+pub extern "C" fn bistre_provider_presets_bin() -> BistreBuf {
+    catch_unwind(api::provider_presets_bin)
+        .map_or_else(|_| into_raw_buf(vec![0, 0, 0, 0]), into_raw_buf)
 }
 
-/// Resolves chat and models endpoint URLs for a dialect and base URL.
+/// Resolves chat and models endpoint URLs for a dialect and base URL (compact binary).
 ///
 /// # Safety
 /// Pointer/length pairs must reference valid UTF-8 memory for the duration of the call.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bistre_resolve_provider_endpoint_json(
+pub unsafe extern "C" fn bistre_resolve_provider_endpoint_bin(
     dialect_ptr: *const u8,
     dialect_len: usize,
     base_url_ptr: *const u8,
@@ -63,9 +63,9 @@ pub unsafe extern "C" fn bistre_resolve_provider_endpoint_json(
         let dialect = unsafe { borrow_utf8_lossy(dialect_ptr, dialect_len) };
         // SAFETY: Caller upholds valid slice bounds for the call duration.
         let base_url = unsafe { borrow_utf8_lossy(base_url_ptr, base_url_len) };
-        string_to_buf(api::resolve_provider_endpoint_json(&dialect, &base_url))
+        into_raw_buf(api::resolve_provider_endpoint_bin(&dialect, &base_url))
     }))
-    .unwrap_or_else(|_| string_to_buf("{}".to_owned()))
+    .unwrap_or_else(|_| into_raw_buf(vec![0; 8]))
 }
 
 /// Returns the default chat-title prompt string.

@@ -4,7 +4,7 @@
 //! and Linux desktop helpers.
 
 use bistre_protocol::{DiagnosticKey, ProviderDialect};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
 use crate::state::ActiveEngine;
@@ -252,46 +252,58 @@ pub async fn subscribe_events_with(emit: impl FnMut(EventFrame) -> bool) -> Resu
     Ok(())
 }
 
-/// Every API format with its default server URL and chat endpoint path (JSON array).
-#[must_use]
-pub fn provider_dialect_descriptors_json() -> String {
-    let items: Vec<Value> = ProviderDialect::ALL
-        .into_iter()
-        .map(|d| {
-            json!({
-                "id": d.as_str(),
-                "default_base_url": d.default_base_url(),
-                "endpoint_path": d.default_endpoint_path(),
-                "requires_api_key": d.requires_api_key(),
-            })
-        })
-        .collect();
-    Value::Array(items).to_string()
+fn finish_bin_encode(
+    cap: usize,
+    empty: &[u8],
+    encode: impl FnOnce(&mut bistre_protocol::BinWriter<'_>) -> bistre_protocol::BistreResult<()>,
+) -> Vec<u8> {
+    let mut out = Vec::with_capacity(cap);
+    let mut w = bistre_protocol::BinWriter::new(&mut out);
+    match encode(&mut w) {
+        Ok(()) => out,
+        Err(_) => empty.to_vec(),
+    }
 }
 
-/// Curated static provider presets with canonical URLs, API-key flags, and offline icon slugs.
+/// Every API format with its default server URL and chat endpoint path (compact binary).
 #[must_use]
-pub fn provider_presets_json() -> String {
-    let items: Vec<Value> = bistre_protocol::PROVIDER_PRESETS
-        .into_iter()
-        .map(|p| {
-            json!({
-                "name": p.name,
-                "dialect": p.dialect.as_str(),
-                "default_base_url": p.default_base_url,
-                "requires_api_key": p.requires_api_key,
-                "icon_slug": p.icon_slug,
-            })
-        })
-        .collect();
-    Value::Array(items).to_string()
+pub fn provider_dialect_descriptors_bin() -> Vec<u8> {
+    finish_bin_encode(256, &[0, 0, 0, 0], |w| {
+        w.write_len(ProviderDialect::ALL.len())?;
+        for d in ProviderDialect::ALL {
+            w.write_str(d.as_str())?;
+            w.write_str(d.default_base_url())?;
+            w.write_str(d.default_endpoint_path())?;
+            w.write_bool(d.requires_api_key());
+        }
+        Ok(())
+    })
 }
 
-/// Resolves a provider's chat and models URLs exactly as outbound requests build them (JSON).
+/// Curated static provider presets with canonical URLs, API-key flags, and offline icon slugs (compact binary).
 #[must_use]
-pub fn resolve_provider_endpoint_json(dialect: &str, base_url: &str) -> String {
+pub fn provider_presets_bin() -> Vec<u8> {
+    finish_bin_encode(512, &[0, 0, 0, 0], |w| {
+        w.write_len(bistre_protocol::PROVIDER_PRESETS.len())?;
+        for p in bistre_protocol::PROVIDER_PRESETS {
+            w.write_str(p.name)?;
+            w.write_str(p.dialect.as_str())?;
+            w.write_str(p.default_base_url)?;
+            w.write_bool(p.requires_api_key);
+            w.write_str(p.icon_slug)?;
+        }
+        Ok(())
+    })
+}
+
+/// Resolves a provider's chat and models URLs exactly as outbound requests build them (compact binary).
+#[must_use]
+pub fn resolve_provider_endpoint_bin(dialect: &str, base_url: &str) -> Vec<u8> {
     let r = bistre_protocol::resolve_endpoint(ProviderDialect::parse(dialect), base_url);
-    json!({ "chat_url": r.chat_url, "models_url": r.models_url }).to_string()
+    finish_bin_encode(r.chat_url.len() + r.models_url.len() + 16, &[0; 8], |w| {
+        w.write_str(&r.chat_url)?;
+        w.write_str(&r.models_url)
+    })
 }
 
 /// The built-in chat-title prompt shown while the user's override is empty.

@@ -32,17 +32,17 @@ class BistreNativeBridge {
   late final _FreeDart _free = _lib.lookupFunction<_FreeNative, _FreeDart>(
     'bistre_free_bytes',
   );
-  late final _SyncBuf0Dart _dialectsJson = _lib
+  late final _SyncBuf0Dart _dialectsBin = _lib
       .lookupFunction<_SyncBuf0Native, _SyncBuf0Dart>(
-        'bistre_provider_dialect_descriptors_json',
+        'bistre_provider_dialect_descriptors_bin',
       );
-  late final _SyncBuf0Dart _presetsJson = _lib
+  late final _SyncBuf0Dart _presetsBin = _lib
       .lookupFunction<_SyncBuf0Native, _SyncBuf0Dart>(
-        'bistre_provider_presets_json',
+        'bistre_provider_presets_bin',
       );
-  late final _SyncBuf2Dart _resolveEndpointJson = _lib
+  late final _SyncBuf2Dart _resolveEndpointBin = _lib
       .lookupFunction<_SyncBuf2Native, _SyncBuf2Dart>(
-        'bistre_resolve_provider_endpoint_json',
+        'bistre_resolve_provider_endpoint_bin',
       );
   late final _SyncBuf0Dart _defaultTitlePrompt = _lib
       .lookupFunction<_SyncBuf0Native, _SyncBuf0Dart>(
@@ -260,17 +260,17 @@ class BistreNativeBridge {
     await _expectBytes(future);
   }
 
-  String providerDialectDescriptorsJson() => _takeString(_dialectsJson());
-  String providerPresetsJson() => _takeString(_presetsJson());
+  Uint8List providerDialectDescriptorsBin() => _takeBufBytes(_dialectsBin());
+  Uint8List providerPresetsBin() => _takeBufBytes(_presetsBin());
   String defaultTitlePrompt() => _takeString(_defaultTitlePrompt());
 
-  String resolveProviderEndpointJson({
+  Uint8List resolveProviderEndpointBin({
     required String dialect,
     required String baseUrl,
   }) => _withUtf8Pair(
     dialect,
     baseUrl,
-    (d, dl, u, ul) => _takeString(_resolveEndpointJson(d, dl, u, ul)),
+    (d, dl, u, ul) => _takeBufBytes(_resolveEndpointBin(d, dl, u, ul)),
   );
 
   Uint8List projectDisplayFrameBin(

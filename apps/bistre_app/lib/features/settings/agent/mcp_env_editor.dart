@@ -25,7 +25,7 @@ Future<void> updateMcpServerConfig(
   ];
   await ctrl.gateway.setKvMeta(
     'agent.mcp_servers',
-    jsonEncode([for (final s in replace(updated)) s.toJson()]),
+    jsonEncode([for (final s in replace(updated)) s.toWireMap()]),
   );
   ctrl.catalog.mcpServers = replace(updated.withoutPlaintextEnv());
   if (!quiet) ctrl.showToast(L10nKey.toastSettingsSaved);

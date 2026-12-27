@@ -15,6 +15,8 @@ pub const DESKTOP_DAEMON_BUDGET_BYTES: u64 = 7_372 * 1024; // 7.20 MiB
 pub const DESKTOP_DAEMON_HARD_FAIL_BYTES: u64 = 8_090 * 1024; // 7.90 MiB
 pub const DESKTOP_FFI_BUDGET_BYTES: u64 = 1_843 * 1024; // 1.80 MiB
 pub const DESKTOP_FFI_HARD_FAIL_BYTES: u64 = 2_048 * 1024; // 2.00 MiB
+pub const DESKTOP_APP_SO_BUDGET_BYTES: u64 = 5_632 * 1024; // 5.50 MiB
+pub const DESKTOP_APP_SO_HARD_FAIL_BYTES: u64 = 7_680 * 1024; // 7.50 MiB
 pub const DESKTOP_BUNDLE_BUDGET_BYTES: u64 = 33 * 1024 * 1024; // 33.0 MiB
 pub const DESKTOP_BUNDLE_HARD_FAIL_BYTES: u64 = 38 * 1024 * 1024; // 38.0 MiB
 
@@ -104,7 +106,7 @@ pub struct SizeReport {
 }
 
 /// Returns the committed desktop binary and bundle budgets for `platform`.
-pub const fn desktop_budgets(platform: TargetPlatform) -> [SizeBudget; 3] {
+pub const fn desktop_budgets(platform: TargetPlatform) -> [SizeBudget; 4] {
     match platform {
         TargetPlatform::Linux => [
             SizeBudget {
@@ -120,6 +122,13 @@ pub const fn desktop_budgets(platform: TargetPlatform) -> [SizeBudget; 3] {
                 is_dir: false,
                 budget_bytes: DESKTOP_FFI_BUDGET_BYTES,
                 hard_fail_bytes: DESKTOP_FFI_HARD_FAIL_BYTES,
+            },
+            SizeBudget {
+                name: "app_so",
+                relative_path: "apps/bistre_app/build/linux/x64/release/bundle/lib/libapp.so",
+                is_dir: false,
+                budget_bytes: DESKTOP_APP_SO_BUDGET_BYTES,
+                hard_fail_bytes: DESKTOP_APP_SO_HARD_FAIL_BYTES,
             },
             SizeBudget {
                 name: "release_bundle_linux",
@@ -143,6 +152,13 @@ pub const fn desktop_budgets(platform: TargetPlatform) -> [SizeBudget; 3] {
                 is_dir: false,
                 budget_bytes: DESKTOP_FFI_BUDGET_BYTES,
                 hard_fail_bytes: DESKTOP_FFI_HARD_FAIL_BYTES,
+            },
+            SizeBudget {
+                name: "app_so",
+                relative_path: "apps/bistre_app/build/windows/x64/runner/Release/data/app.so",
+                is_dir: false,
+                budget_bytes: DESKTOP_APP_SO_BUDGET_BYTES,
+                hard_fail_bytes: DESKTOP_APP_SO_HARD_FAIL_BYTES,
             },
             SizeBudget {
                 name: "release_bundle_windows",

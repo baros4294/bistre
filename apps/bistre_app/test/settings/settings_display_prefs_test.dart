@@ -607,29 +607,29 @@ void main() {
     'UiDisplayPrefs parses canonical chatDensity and ignores unknown keys',
     () {
       expect(
-        UiDisplayPrefs.fromJson(const <String, Object?>{}).chatDensity,
+        UiDisplayPrefs.fromWireMap(const <String, Object?>{}).chatDensity,
         ChatDensity.balanced,
       );
       expect(
-        UiDisplayPrefs.fromJson(const <String, Object?>{
+        UiDisplayPrefs.fromWireMap(const <String, Object?>{
           'chatDensity': 'detailed',
         }).chatDensity,
         ChatDensity.detailed,
       );
       expect(
-        UiDisplayPrefs.fromJson(const <String, Object?>{
+        UiDisplayPrefs.fromWireMap(const <String, Object?>{
           'chatDensity': 'compact',
         }).chatDensity,
         ChatDensity.compact,
       );
       expect(
-        UiDisplayPrefs.fromJson(const <String, Object?>{
+        UiDisplayPrefs.fromWireMap(const <String, Object?>{
           'showUserTimestamp': true,
         }).chatDensity,
         ChatDensity.balanced,
       );
       expect(
-        UiDisplayPrefs.fromJson(const <String, Object?>{'showUserName': false})
+        UiDisplayPrefs.fromWireMap(const <String, Object?>{'showUserName': false})
             .chatDensity,
         ChatDensity.balanced,
       );

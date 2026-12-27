@@ -425,13 +425,13 @@ class BistreCustomThemeOverrides {
   BistreCustomThemeOverrides copyWithAutoContrast(bool value) =>
       _build(token, value);
 
-  Map<String, Object?> toJson() => <String, Object?>{
+  Map<String, Object?> toWireMap() => <String, Object?>{
     for (final k in keys)
       if (token(k) case final v?) k: v,
     'autoContrast': autoContrast,
   };
 
-  static BistreCustomThemeOverrides fromJson(Object? raw) {
+  static BistreCustomThemeOverrides fromWireMap(Object? raw) {
     if (raw is! Map<String, Object?>) return empty;
     String? hex(String k) {
       final v = raw[k];

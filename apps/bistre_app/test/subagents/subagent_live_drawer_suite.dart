@@ -729,33 +729,31 @@ void registerSubagentLiveDrawerTests() {
     },
   );
 
-  test('EngineSubagentTranscriptIndexRow.fromJson parses optional target_summary cleanly', () {
-    final withTarget = EngineSubagentTranscriptIndexRow.fromJson({
-      'step': 1,
-      'event_type': 'tool_call',
-      'tool_name': 'read',
-      'status': 'completed',
-      'char_len': 120,
-      'error_flag': false,
-      'target_summary': 'crates/bistre-storage/src/wal.rs',
-    });
-    final omitted = EngineSubagentTranscriptIndexRow.fromJson({
-      'step': 2,
-      'event_type': 'tool_call',
-      'tool_name': 'edit',
-      'status': 'completed',
-      'char_len': 260,
-      'error_flag': false,
-    });
-    final explicitNull = EngineSubagentTranscriptIndexRow.fromJson({
-      'step': 3,
-      'event_type': 'tool_call',
-      'tool_name': null,
-      'status': 'ok',
-      'char_len': 10,
-      'error_flag': false,
-      'target_summary': null,
-    });
+  test('EngineSubagentTranscriptIndexRow preserves optional targetSummary cleanly', () {
+    const withTarget = EngineSubagentTranscriptIndexRow(
+      step: 1,
+      eventType: 'tool_call',
+      toolName: 'read',
+      status: 'completed',
+      charLen: 120,
+      errorFlag: false,
+      targetSummary: 'crates/bistre-storage/src/wal.rs',
+    );
+    const omitted = EngineSubagentTranscriptIndexRow(
+      step: 2,
+      eventType: 'tool_call',
+      toolName: 'edit',
+      status: 'completed',
+      charLen: 260,
+      errorFlag: false,
+    );
+    const explicitNull = EngineSubagentTranscriptIndexRow(
+      step: 3,
+      eventType: 'tool_call',
+      status: 'ok',
+      charLen: 10,
+      errorFlag: false,
+    );
     expect(withTarget.targetSummary, 'crates/bistre-storage/src/wal.rs');
     expect(omitted.targetSummary, isNull);
     expect(explicitNull.targetSummary, isNull);

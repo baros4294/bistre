@@ -236,13 +236,13 @@ void main() {
     test('defaults maskWindowTitleAndNotifications to false, serializes toJson, and checks equality', () {
       const defaults = EngineSettings();
       expect(defaults.maskWindowTitleAndNotifications, isFalse);
-      expect(defaults.toJson()['mask_window_title_and_notifications'], isFalse);
+      expect(defaults.toWireMap()['mask_window_title_and_notifications'], isFalse);
 
       final masked = defaults.copyWith(maskWindowTitleAndNotifications: true);
       expect(masked.maskWindowTitleAndNotifications, isTrue);
       expect(masked, isNot(equals(defaults)));
 
-      final json = masked.toJson();
+      final json = masked.toWireMap();
       expect(json['mask_window_title_and_notifications'], isTrue);
       const sameMasked = EngineSettings(maskWindowTitleAndNotifications: true);
       expect(sameMasked, equals(masked));

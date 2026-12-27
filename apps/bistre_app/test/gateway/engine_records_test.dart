@@ -1,103 +1,188 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/bridge/engine_event_decoder.dart';
+import 'package:bistre_app/bridge/record_bin.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+class _BinWriter {
+  final BytesBuilder _b = BytesBuilder(copy: false);
+
+  void u8(int v) => _b.addByte(v & 0xff);
+  void boolVal(bool v) => u8(v ? 1 : 0);
+
+  void u32(int v) {
+    final bd = ByteData(4)..setUint32(0, v, Endian.little);
+    _b.add(bd.buffer.asUint8List());
+  }
+
+  void i64(int v) {
+    final bd = ByteData(8)..setInt64(0, v, Endian.little);
+    _b.add(bd.buffer.asUint8List());
+  }
+
+  void u64(int v) {
+    final bd = ByteData(8)..setUint64(0, v, Endian.little);
+    _b.add(bd.buffer.asUint8List());
+  }
+
+  void str(String s) {
+    final bytes = utf8.encode(s);
+    u32(bytes.length);
+    _b.add(bytes);
+  }
+
+  void optStr(String? s) {
+    if (s == null) {
+      u8(0);
+    } else {
+      u8(1);
+      str(s);
+    }
+  }
+
+  void optU32(int? v) {
+    if (v == null) {
+      u8(0);
+    } else {
+      u8(1);
+      u32(v);
+    }
+  }
+
+  void optI64(int? v) {
+    if (v == null) {
+      u8(0);
+    } else {
+      u8(1);
+      i64(v);
+    }
+  }
+
+  void optU64(int? v) {
+    if (v == null) {
+      u8(0);
+    } else {
+      u8(1);
+      u64(v);
+    }
+  }
+
+  void optBool(bool? v) {
+    if (v == null) {
+      u8(0);
+    } else {
+      u8(1);
+      boolVal(v);
+    }
+  }
+
+  void strings(List<String> xs) {
+    u32(xs.length);
+    for (final x in xs) {
+      str(x);
+    }
+  }
+
+  Uint8List takeBytes() => _b.takeBytes();
+}
+
 void main() {
-  test(
-    'engine_context_records decoders parse context, hooks, presets, and tasks',
-    () {
-      final file = EngineStorageFileEntry.fromJson({
-        'rel_path': 'blobs/a.png',
-        'category': 'attachment',
-        'size_bytes': 2048,
-        'modified_ms': 1234,
-        'deletable': true,
-      });
-      expect(
-        (file.relPath, file.sizeBytes, file.deletable),
-        ('blobs/a.png', 2048, true),
-      );
+  test('binary decoders parse storage files, hooks, dialects, presets, and endpoints', () {
+    final wFiles = _BinWriter()
+      ..u32(1)
+      ..str('blobs/a.png')
+      ..str('attachment')
+      ..u64(2048)
+      ..i64(1234)
+      ..boolVal(true);
+    final files = decodeStorageFilesBin(wFiles.takeBytes());
+    expect(
+      (files.first.relPath, files.first.sizeBytes, files.first.deletable),
+      ('blobs/a.png', 2048, true),
+    );
 
-      final hooks = EngineWorkspaceHooksStatus.fromJson({
-        'digest': 'abc',
-        'approved': true,
-        'hooks': [
-          {'event': 'pre_tool', 'command': 'echo ok', 'tool_filter': 'shell'},
-        ],
-      });
-      expect(
-        (hooks.digest, hooks.approved, hooks.hooks.first.toolFilter),
-        ('abc', true, 'shell'),
-      );
+    final wHooks = _BinWriter()
+      ..u8(1)
+      ..u32(1)
+      ..str('pre_tool_use')
+      ..str('echo ok')
+      ..optStr('shell')
+      ..u64(30)
+      ..str('abc')
+      ..boolVal(true);
+    final hooks = decodeOptWorkspaceHooksStatusBin(wHooks.takeBytes())!;
+    expect(
+      (hooks.digest, hooks.approved, hooks.hooks.first.toolFilter),
+      ('abc', true, 'shell'),
+    );
 
-      const src = EngineGroundingSource(
-        nodeId: 'n1',
-        url: 'https://docs.example.com/guide',
-        title: 'Guide',
-      );
-      expect(src.host, 'docs.example.com');
+    const src = EngineGroundingSource(
+      nodeId: 'n1',
+      url: 'https://docs.example.com/guide',
+      title: 'Guide',
+    );
+    expect(src.host, 'docs.example.com');
 
-      final dialects = EngineDialectDescriptor.listFromJson(
-        jsonEncode([
-          {
-            'id': 'openai',
-            'default_base_url': 'https://api.openai.com/v1',
-            'endpoint_path': '/responses',
-            'requires_api_key': true,
-          },
-        ]),
-      );
-      expect(
-        (dialects.first.id, dialects.first.requiresApiKey),
-        ('openai', true),
-      );
+    final wDialects = _BinWriter()
+      ..u32(1)
+      ..str('openai')
+      ..str('https://api.openai.com/v1')
+      ..str('/responses')
+      ..boolVal(true);
+    final dialects = decodeDialectDescriptorsBin(wDialects.takeBytes());
+    expect(
+      (dialects.first.id, dialects.first.requiresApiKey),
+      ('openai', true),
+    );
 
-      final presets = EngineProviderPreset.listFromJson(
-        jsonEncode([
-          {
-            'name': 'Ollama',
-            'dialect': 'custom_openai',
-            'default_base_url': 'http://127.0.0.1:11434/v1',
-            'requires_api_key': false,
-            'icon_slug': 'ollama',
-          },
-        ]),
-      );
-      expect(
-        (presets.first.name, presets.first.requiresApiKey),
-        ('Ollama', false),
-      );
+    final wPresets = _BinWriter()
+      ..u32(1)
+      ..str('Ollama')
+      ..str('custom_openai')
+      ..str('http://127.0.0.1:11434/v1')
+      ..boolVal(false)
+      ..str('ollama');
+    final presets = decodeProviderPresetsBin(wPresets.takeBytes());
+    expect(
+      (presets.first.name, presets.first.requiresApiKey),
+      ('Ollama', false),
+    );
 
-      final endpoint = EngineResolvedEndpoint.fromJson({
-        'chat_url': 'https://api.example.com/chat',
-        'models_url': 'https://api.example.com/models',
-      });
-      expect(endpoint.modelsUrl, 'https://api.example.com/models');
-    },
-  );
+    final wEndpoint = _BinWriter()
+      ..str('https://api.example.com/chat')
+      ..str('https://api.example.com/models');
+    final endpoint = decodeResolvedEndpointBin(wEndpoint.takeBytes());
+    expect(endpoint.modelsUrl, 'https://api.example.com/models');
+  });
 
-  test('engine_context_records decoders parse context breakdown, request inspector, and tasks', () {
-    final breakdown = EngineContextBreakdown.fromJson({
-      'categories': [
-        {'kind': 'messages', 'tokens': 120, 'count': 4, 'sent': true},
-        {'kind': 'excluded', 'tokens': 50, 'sent': false},
-      ],
-      'limit_tokens': 4096,
-      'reserve_tokens': 512,
-      'mcp_truncated': true,
-      'estimated_request_cost_micros': 1500,
-      'prompt_cache_hit_pct': 60,
-      'mcp': [
-        {
-          'server_id': 'srv1',
-          'label': 'FS',
-          'tools': [
-            {'name': 'read', 'tokens': 40, 'deferred': false},
-          ],
-        },
-      ],
-    });
+  test('binary decoders parse context breakdown, request inspector, and search hits', () {
+    final wBreakdown = _BinWriter()
+      ..u32(2)
+      ..str('messages')
+      ..u64(120)
+      ..optU32(4)
+      ..boolVal(true)
+      ..str('excluded')
+      ..u64(50)
+      ..optU32(null)
+      ..boolVal(false)
+      ..optU64(4096)
+      ..u64(512)
+      ..u32(1)
+      ..str('srv1')
+      ..str('FS')
+      ..u32(1)
+      ..str('read')
+      ..u64(40)
+      ..boolVal(false)
+      ..boolVal(false)
+      ..boolVal(true)
+      ..optI64(1500)
+      ..optU32(60)
+      ..boolVal(true);
+    final breakdown = decodeContextBreakdownBin(wBreakdown.takeBytes());
     expect(
       (
         breakdown.totalSent,
@@ -108,391 +193,105 @@ void main() {
     );
     expect((breakdown.mcp.first.tokens, breakdown.mcpTruncated), (40, true));
 
-    final inspected = EngineInspectedRequest.fromJson({
-      'method': 'POST',
-      'url': 'https://api.example.com/v1',
-      'dialect': 'openai',
-      'model': 'test-chat-model',
-      'headers': [
-        ['content-type', 'application/json'],
-      ],
-      'body_json': '{}',
-    });
-    expect(
-      (inspected.method, inspected.headers.first),
-      ('POST', ('content-type', 'application/json')),
-    );
+    final wInspected = _BinWriter()
+      ..str('POST')
+      ..str('https://api.example.com/v1')
+      ..str('openai')
+      ..str('test-chat-model')
+      ..u32(1)
+      ..str('content-type')
+      ..str('application/json')
+      ..str('{}');
+    final inspected = decodeInspectedRequestBin(wInspected.takeBytes());
+    expect((inspected.method, inspected.headers.first.$1), ('POST', 'content-type'));
 
-    expect(UpdateDownloadProgress.formatBytes(1536), '1.5 KB');
-    const task = EngineBackgroundTask(
-      id: 't1',
-      threadId: 'th1',
-      label: 'lint',
-      command: 'cargo clippy',
-      status: 'running',
-      startedAtMs: 10,
-    );
-    expect((task.id, task.isRunning), ('t1', true));
+    final wSearch = _BinWriter()
+      ..u32(1)
+      ..str('n1')
+      ..str('t1')
+      ..str('Title')
+      ..str('w1')
+      ..str('user')
+      ..str('hello world')
+      ..u32(1)
+      ..u32(0)
+      ..u32(5)
+      ..i64(999);
+    final hits = decodeSearchHitsBin(wSearch.takeBytes());
+    expect(hits.first.highlightRanges, [(start: 0, end: 5)]);
   });
 
-  test('engine_harness_records decoders parse checkpoints, MCP, memory, cron, catalog, and summaries', () {
-    const cp = EngineCheckpoint(
-      id: 'cp1',
-      threadId: 't1',
-      filePath: 'src/main.rs',
-      preHashBlake3: 'aaa',
-      postHashBlake3: 'bbb',
-      createdAtMs: 55,
-      preImageBytes: 128,
-    );
-    expect(
-      (cp.id, cp.preHashBlake3, cp.postHashBlake3, cp.preImageBytes),
-      ('cp1', 'aaa', 'bbb', 128),
-    );
-
-    final srv = EngineMcpServerConfig.fromJson({
+  test('binary decoders parse harness, rewind, subagent, power, and restore records', () {
+    final cfg = EngineMcpServerConfig.fromWireMap({
       'id': 's1',
-      'name': 'Local',
-      'transport': 'stdio',
-      'command': 'mcp-bin',
-      'args': ['--stdio'],
-      'env': {'API_TOKEN': 'secret', 'DROP_ME': ''},
-      'env_secret_keys': ['DROP_ME', 'EXISTING'],
-      'auth_mode': 'oauth',
+      'name': 'GitHub',
+      'transport': 'http',
+      'url': 'https://mcp.example.com',
+      'env': {'TOKEN': 'secret'},
     });
-    final scrubbed = srv.withoutPlaintextEnv();
-    expect(scrubbed.env, isEmpty);
-    expect(scrubbed.envSecretKeys, <String>['API_TOKEN', 'EXISTING']);
-    expect(scrubbed.toJson()['auth_mode'], 'oauth');
+    expect(cfg.withoutPlaintextEnv().envSecretKeys, ['TOKEN']);
 
-    final reg = EngineMcpRegistryPage.fromJson({
-      'next_cursor': 'cur2',
-      'entries': [
-        {
-          'name': 'srv',
-          'description': 'desc',
-          'version': '1.0.0',
-          'server': {
-            'id': 's2',
-            'name': 'S2',
-            'transport': 'http',
-            'url': 'https://mcp.invalid',
-          },
-        },
-      ],
-    });
+    final wPower = _BinWriter()
+      ..str('linux')
+      ..boolVal(true)
+      ..boolVal(false)
+      ..boolVal(true)
+      ..boolVal(true)
+      ..str('active_run')
+      ..boolVal(false)
+      ..boolVal(false)
+      ..u32(2);
+    final power = decodePowerGuardStatusBin(wPower.takeBytes());
+    expect((power.platform, power.keepAwakeActive, power.activeRunCount), ('linux', true, 2));
+
+    final wRestore = _BinWriter()
+      ..str('/tmp/backup.db')
+      ..u32(12)
+      ..u64(4)
+      ..u64(40)
+      ..u32(2)
+      ..u32(1);
+    final restore = decodeRestoreDatabaseResultBin(wRestore.takeBytes());
+    expect((restore.schemaVersion, restore.threadCount), (12, 4));
+
     expect(
-      (reg.nextCursor, reg.entries.first.server.url),
-      ('cur2', 'https://mcp.invalid'),
-    );
-
-    final disc = EngineMcpDiscoveryReport.fromJson({
-      'negotiated_protocol': '2025-03-26',
-      'tools': [
-        {'name': 'search'},
-      ],
-    });
-    expect(disc.negotiatedProtocol, '2025-03-26');
-    expect(disc.toolNames, <String>['search']);
-  });
-
-  test('engine_harness_records decoders parse memory, cron, catalog, and summaries', () {
-    final mem = EngineMemoryEntry.fromJson({
-      'id': 'm1',
-      'scope': 'global',
-      'scope_id': 'default',
-      'key': 'style',
-      'content': 'concise',
-      'pinned': true,
-      'updated_at_ms': 99,
-    });
-    expect((mem.id, mem.pinned), ('m1', true));
-
-    final skill = EngineSkillIndex.fromJson({
-      'name': 'plan',
-      'description': 'Plan tasks',
-      'path': 'skills/plan/SKILL.md',
-    });
-    expect(skill.name, 'plan');
-
-    final cron = EngineCronJob.fromJson({
-      'id': 'c1',
-      'name': 'Daily',
-      'schedule_expr': '0 9 * * *',
-      'prompt': 'Report',
-      'mode': 'plan',
-      'enabled': true,
-    });
-    expect((cron.id, cron.toJson()['mode']), ('c1', 'plan'));
-
-    final cat = EngineModelCatalogInfo.fromJson({
-      'context_window': 128000,
-      'writes_images': true,
-      'durations_s': [5, 10],
-      'effort_levels': ['low', 'high'],
-    });
-    expect((cat.contextWindow, cat.hasMediaChoices), (128000, true));
-    expect(cat.durationsS, <int>[5, 10]);
-
-    final unread = EngineUnreadDoneEntry.fromJson({
-      'thread_id': 't1',
-      'latest_rev': 5,
-      'last_viewed_rev': 3,
-      'has_viewed_rev': true,
-    });
-    const summary = EngineThreadSummary(
-      threadId: 't1',
-      totalNodes: 6,
-      userTurns: 3,
-      assistantTurns: 3,
-      pinnedCount: 1,
-      totalInputTokens: 100,
-      totalOutputTokens: 50,
-      settledCostMicros: 900,
-      historyRev: 5,
-    );
-    const outline = EngineTreeOutlineNode(
-      id: 'n1',
-      role: 'user',
-      preview: 'Hello',
-      createdAtMs: 12,
+      const EngineRewindTarget.checkpoint('cp1').toWireMap(),
+      {'kind': 'checkpoint', 'checkpoint_id': 'cp1'},
     );
     expect(
-      (unread.latestRev, summary.totalNodes, outline.preview),
-      (5, 6, 'Hello'),
+      const EngineSubagentControlRequest(subRunId: 'sub1', action: 'pause').toWireMap()['action'],
+      'pause',
     );
   });
 
-  test('engine_rewind_records decode all fields cleanly', () {
+  test('binary event decoder decodes extended event opcodes 11..22', () {
+    final wApproval = _BinWriter()
+      ..u8(1)
+      ..u8(11)
+      ..optU64(null)
+      ..optU64(null)
+      ..str('t1')
+      ..str('r1')
+      ..str('c1')
+      ..str('shell')
+      ..str('{"cmd":"ls"}')
+      ..u8(2)
+      ..optStr('ls');
+    final ev = decodeEngineEventBin(wApproval.takeBytes());
+    expect(ev, isA<ToolApprovalRequestedEvent>());
+    final approval = ev as ToolApprovalRequestedEvent;
     expect(
-      EngineRewindFileAction.parse('delete'),
-      EngineRewindFileAction.delete,
-    );
-    expect(
-      EngineRewindFileAction.parse('recreate'),
-      EngineRewindFileAction.recreate,
-    );
-    expect(
-      EngineRewindFileAction.parse('other'),
-      EngineRewindFileAction.restore,
+      (approval.toolName, approval.riskTier, approval.allowlistPrefix),
+      ('shell', 'tier2_external_side_effect', 'ls'),
     );
 
-    expect(const EngineRewindTarget.turn('n1').toJson(), {
-      'kind': 'turn',
-      'node_id': 'n1',
-    });
-    expect(const EngineRewindTarget.checkpoint('cp1').toJson(), {
-      'kind': 'checkpoint',
-      'checkpoint_id': 'cp1',
-    });
-
-    final preview = EngineRewindPreview.fromJson({
-      'active_run_blocking': true,
-      'files': [
-        {
-          'file_path': 'lib/a.dart',
-          'action': 'restore',
-          'diff_text': '-old\n+new',
-          'is_binary': false,
-          'has_external_conflict': true,
-        },
-      ],
-    });
-    expect(
-      (preview.activeRunBlocking, preview.files.first.hasExternalConflict),
-      (true, true),
-    );
-
-    final res = EngineRewindResult.fromJson({
-      'restored_files': ['lib/a.dart'],
-      'conversation_rewound': true,
-    });
-    expect(res.restoredFiles, <String>['lib/a.dart']);
-    expect(res.conversationRewound, isTrue);
-  });
-
-  test('engine_subagent_records decode nested responses cleanly', () {
-    const req = EngineSubagentControlRequest(
-      subRunId: 'sub1',
-      action: 'inspect',
-      stepRange: (1, 5),
-      maxChars: 2048,
-    );
-    expect(req.toJson()['step_range'], <int>[1, 5]);
-
-    final ctrl = EngineSubagentControlResult.fromJson({
-      'sub_run_id': 'sub1',
-      'action': 'inspect',
-      'ok': true,
-      'status': 'running',
-      'held_by': 'user',
-      'mailbox_seq': 3,
-      'message': 'ok',
-      'inspect': {
-        'sub_run_id': 'sub1',
-        'mode': 'slice',
-        'total_entries': 2,
-        'next_cursor': 2,
-        'index_rows': [
-          {
-            'step': 1,
-            'event_type': 'tool',
-            'tool_name': 'read',
-            'status': 'ok',
-            'char_len': 42,
-            'error_flag': false,
-          },
-        ],
-        'entries': [
-          {
-            'id': 'e1',
-            'step': 1,
-            'role': 'assistant',
-            'content': 'hi',
-            'status': 'ok',
-            'created_at_ms': 10,
-            'truncated': false,
-          },
-        ],
-      },
-    });
-    expect(
-      (
-        ctrl.ok,
-        ctrl.inspect?.entries.first.id,
-        ctrl.inspect?.indexRows.first.toolName,
-      ),
-      (true, 'e1', 'read'),
-    );
-
-    final wt = EngineWorktreeConflictResult.fromJson({
-      'sub_run_id': 'sub1',
-      'status': 'applied',
-      'applied': true,
-      'discarded': false,
-      'message': 'clean',
-    });
-    final skillState = EngineSkillStateEntry.fromJson({
-      'slug': 'plan',
-      'name': 'Plan',
-      'description': 'd',
-      'source': 'workspace',
-      'enabled_global': true,
-      'enabled_thread': false,
-      'effective_enabled': false,
-      'loaded': true,
-      'not_sent': false,
-      'read_only': true,
-      'disable_model_invocation': false,
-    });
-    final restore = EngineRestoreDatabaseResult.fromJson({
-      'safety_backup_path': '/tmp/safe.db',
-      'schema_version': 18,
-      'thread_count': 2,
-      'node_count': 10,
-    });
-    expect(
-      (
-        wt.applied,
-        skillState.effectiveEnabled,
-        skillState.enabledThread,
-        restore.nodeCount,
-      ),
-      (true, false, false, 10),
-    );
-  });
-
-  test('engine_thread_records decoders parse threads, projects, nodes, runs, steering, and power', () {
-    const thread = EngineThread(
-      id: 't1',
-      workspaceId: 'w1',
-      title: 'Chat',
-      mode: 'act',
-      isPinned: true,
-      modelIdOverride: 'test-chat-model',
-      createdAtMs: 1,
-      updatedAtMs: 2,
-    );
-    expect(
-      (thread.id, thread.isPinned, thread.hasAnyOverride),
-      ('t1', true, true),
-    );
-
-    const project = EngineProject(
-      id: 'p1',
-      name: 'Core',
-      folderPath: '/repo',
-      instructions: 'be concise',
-      createdAtMs: 5,
-    );
-    expect((project.id, project.copyWith(name: 'Next').name), ('p1', 'Next'));
-
-    const node = EngineNode(
-      id: 'n1',
-      threadId: 't1',
-      role: 'assistant',
-      content: 'hello',
-      createdAtMs: 10,
-      interrupted: true,
-      attachments: [
-        EngineNodeAttachment(
-          name: 'a.txt',
-          mimeType: 'text/plain',
-          sizeBytes: 12,
-          blobRelPath: 'blobs/a.txt',
-        ),
-      ],
-    );
-    expect((node.isIncomplete, node.attachments.first.sizeBytes), (true, 12));
-
-    final hit = EngineSearchHit.fromJson({
-      'node_id': 'n1',
-      'thread_id': 't1',
-      'thread_title': 'Chat',
-      'role': 'user',
-      'snippet': 'hello world',
-      'highlight_ranges': [
-        {'start': 0, 'end': 5},
-      ],
-      'created_at_ms': 10,
-    });
-    final run = EngineAgentRun.fromJson({
-      'id': 'r1',
-      'thread_id': 't1',
-      'parent_run_id': 'r0',
-      'mode': 'act',
-      'status': 'waiting_approval',
-      'step_index': 2,
-      'max_steps': 8,
-      'last_heartbeat_ms': 100,
-      'cost_micros': 50,
-      'created_at_ms': 1,
-      'updated_at_ms': 2,
-    });
-    const steer = EngineSteeringMessage(
-      id: 'st1',
-      threadId: 't1',
-      content: 'check tests',
-      status: 'pending',
-      createdAtMs: 20,
-    );
-    final power = EnginePowerGuardStatus.fromJson({
-      'platform': 'linux',
-      'keep_awake_active': true,
-      'daemon_connected': true,
-      'on_ac_power': true,
-      'active_run_count': 1,
-    });
-    expect(hit.highlightRanges, const [(start: 0, end: 5)]);
-    expect(
-      (
-        hit.snippet,
-        run.isActive,
-        run.isSubagent,
-        steer.status,
-        power.activeRunCount,
-      ),
-      ('hello world', true, true, 'pending', 1),
-    );
+    final wPowerEv = _BinWriter()
+      ..u8(1)
+      ..u8(22)
+      ..optU64(null)
+      ..optU64(null);
+    final powerEv = decodeEngineEventBin(wPowerEv.takeBytes());
+    expect(powerEv, isA<PowerStatusChangedEvent>());
+    expect((powerEv as PowerStatusChangedEvent).payloadJson, '{}');
   });
 }

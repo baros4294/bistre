@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 
 import 'private_file_permissions.dart';
+import 'target_platform.dart';
 
 /// Maximum JSON size accepted when importing chats or settings (`32 MiB`, matches core).
 const int kMaxImportJsonBytes = 32 * 1024 * 1024;
@@ -282,7 +283,7 @@ class PastedFileStaging {
     final prefix = parentResolved.endsWith(sep)
         ? parentResolved
         : '$parentResolved$sep';
-    final inside = Platform.isWindows
+    final inside = kTargetIsWindows
         ? childResolved.toLowerCase().startsWith(prefix.toLowerCase())
         : childResolved.startsWith(prefix);
     if (!inside) {

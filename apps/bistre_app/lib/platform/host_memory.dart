@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart' show PaintingBinding;
 
 import 'android_host_contract.dart';
 import 'desktop_host.dart';
+import 'target_platform.dart';
 
 /// Hosts with less physical memory than this run in low-memory mode (Spec 11 §3).
 const int kLowMemoryThresholdBytes = 4 * 1024 * 1024 * 1024;
@@ -23,7 +24,8 @@ void configureImageCacheCap({
   required bool lowMemory,
   bool? isAndroidOverride,
 }) {
-  final isAndroid = isAndroidOverride ?? Platform.isAndroid;
+  final isAndroid =
+      !kExcludeAndroidHost && (isAndroidOverride ?? kTargetIsAndroid);
   final (int maxCount, int maxBytes) = switch ((isAndroid, lowMemory)) {
     (true, true) => (
       kAndroidLowMemoryImageCacheMaxCount,
@@ -53,7 +55,7 @@ Future<void> configureGpuResourceCacheCap({
   required bool lowMemory,
   bool? isAndroidOverride,
 }) async {
-  if (isAndroidOverride ?? Platform.isAndroid) return;
+  if (!kExcludeAndroidHost && (isAndroidOverride ?? kTargetIsAndroid)) return;
   await invokeHostChannel<void>(
     SystemChannels.skia,
     'Skia.setResourceCacheMaxBytes',
@@ -68,18 +70,18 @@ Future<void> configureGpuResourceCacheCap({
 /// Unknown memory is treated as normal (never degrade a capable machine on a failed probe).
 Future<bool> detectLowMemoryHost() async {
   try {
-    if (Platform.isAndroid) {
+    if (kTargetIsAndroid) {
       final info = await const MethodChannel('dev.bistre.app/power_guard')
           .invokeMethod<Map<Object?, Object?>>('getMemoryInfo');
       final lowRam = info?['lowRamDevice'] == true;
       final total = (info?['totalBytes'] as num?)?.toInt() ?? 0;
       return lowRam || (total > 0 && total < kLowMemoryThresholdBytes);
     }
-    if (Platform.isWindows) {
+    if (kTargetIsWindows) {
       final total = await BistreDesktopHost.totalMemoryBytes();
       return total > 0 && total < kLowMemoryThresholdBytes;
     }
-    if (Platform.isLinux) {
+    if (kTargetIsLinux) {
       final meminfo = File('/proc/meminfo');
       if (!meminfo.existsSync()) return false;
       final match = RegExp(

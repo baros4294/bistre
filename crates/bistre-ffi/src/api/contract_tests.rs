@@ -441,7 +441,7 @@ mod ipc_contract {
             let decoded_health = bistre_protocol::decode_health(&health_bin)?;
             assert!(decoded_health.thread_count >= 1);
 
-            let bad = rpc_call_bin("storage_stats".to_owned(), "null".to_owned()).await;
+            let bad = rpc_call_bin("unknown_method".to_owned(), "null".to_owned()).await;
             assert!(bad.err().is_some_and(|e| e.contains("rpc_bin_method")));
 
             let node_id = s.appended.id.as_str();
@@ -665,7 +665,7 @@ mod in_process_contract {
             let health_bin = rpc_call_bin("health".to_owned(), "null".to_owned()).await?;
             let decoded_health = bistre_protocol::decode_health(&health_bin)?;
             assert!(decoded_health.thread_count >= 1);
-            let bad = rpc_call_bin("storage_stats".to_owned(), "null".to_owned()).await;
+            let bad = rpc_call_bin("unknown_method".to_owned(), "null".to_owned()).await;
             assert!(bad.err().is_some_and(|e| e.contains("rpc_bin_method")));
             Ok(())
         }

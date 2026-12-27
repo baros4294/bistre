@@ -48,7 +48,7 @@ Future<ShellHarness> pumpFilesChat(
     content: 'Here it is.',
     attachments: const [kMadeAttachment],
   );
-  gw.kvMeta[kUiPrefsKvKey] = jsonEncode(prefs.toJson());
+  gw.kvMeta[kUiPrefsKvKey] = jsonEncode(prefs.toWireMap());
   final s = await ShellHarness.pump(
     tester,
     gateway: gw,

@@ -1,8 +1,7 @@
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'target_platform.dart';
 import 'vault_key_host.dart';
 
 /// Invokes [method] on [channel], returning [fallback] on null/platform/missing-plugin errors.
@@ -347,6 +346,7 @@ class BistreAndroidHostCallbacks {
   }
 
   static bool handleHostCall(MethodCall call) {
+    if (kExcludeAndroidHost) return false;
     switch (call.method) {
       case _C.callbackFlutterUiDisplayed:
         final parsed = AndroidBootstrapPrewarm.tryParse(call.arguments);
@@ -402,7 +402,9 @@ class BistreAndroidHostCallbacks {
     MethodChannel channel = const MethodChannel(_C.desktopHostChannel),
     bool? isAndroidOverride,
   }) async {
-    if (!(isAndroidOverride ?? Platform.isAndroid)) return null;
+    if (kExcludeAndroidHost || !(isAndroidOverride ?? kTargetIsAndroid)) {
+      return null;
+    }
     final t =
         (await invokeHostChannel<String?>(
           channel,
@@ -428,7 +430,7 @@ class BistreAndroidHostCallbacks {
     bool? isAndroidOverride,
     Duration timeout = const Duration(milliseconds: 2000),
   }) {
-    if (!(isAndroidOverride ?? Platform.isAndroid)) {
+    if (kExcludeAndroidHost || !(isAndroidOverride ?? kTargetIsAndroid)) {
       return Future<void>.value();
     }
     final cached = _firstFrameDisplayed;
@@ -445,7 +447,8 @@ class BistreAndroidHostCallbacks {
   static Future<List<HostHandoff>> consumePendingHandoffs({
     MethodChannel channel = const MethodChannel(_C.desktopHostChannel),
     bool? isSupportedOverride,
-  }) async => !(isSupportedOverride ?? (Platform.isAndroid || Platform.isLinux))
+  }) async =>
+      !(isSupportedOverride ?? (kTargetIsAndroid || kTargetIsLinux))
       ? const <HostHandoff>[]
       : HostHandoff.parseList(
           await invokeHostChannel<Object?>(

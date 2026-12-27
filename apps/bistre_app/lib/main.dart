@@ -17,6 +17,7 @@ import 'platform/android_host_contract.dart';
 import 'platform/crash_recorder.dart';
 import 'platform/desktop_host.dart';
 import 'platform/host_memory.dart';
+import 'platform/target_platform.dart';
 import 'platform/vault_key_host.dart';
 
 const MethodChannel _kHostDataDirChannel = MethodChannel(
@@ -32,7 +33,7 @@ Future<(Directory, bool)> resolveBistreDataDir({
   String? prewarmedAndroidDir,
 }) async {
   (Directory, bool) ensure(Directory d, bool dev) {
-    if (Platform.isAndroid && !d.existsSync()) d.createSync(recursive: true);
+    if (kTargetIsAndroid && !d.existsSync()) d.createSync(recursive: true);
     return (d, dev);
   }
 
@@ -55,7 +56,7 @@ Future<(Directory, bool)> resolveBistreDataDir({
       return ensure(Directory('${repoRoot.path}/.bistre-dev'), true);
     }
   }
-  if (Platform.isWindows) {
+  if (kTargetIsWindows) {
     final localAppData = Platform.environment['LOCALAPPDATA']?.trim() ?? '';
     if (localAppData.isNotEmpty) {
       return ensure(
@@ -64,7 +65,7 @@ Future<(Directory, bool)> resolveBistreDataDir({
       );
     }
   }
-  if (Platform.isAndroid) {
+  if (kTargetIsAndroid) {
     try {
       final androidDir = await _kHostDataDirChannel.invokeMethod<String>(
         'getAppDataDir',
@@ -80,7 +81,7 @@ Future<(Directory, bool)> resolveBistreDataDir({
     }
   }
   final home = Platform.environment['HOME']?.trim() ?? '';
-  if (Platform.isMacOS && home.isNotEmpty) {
+  if (kTargetIsMacOS && home.isNotEmpty) {
     const folder = kDebugMode ? 'Bistre-Dev' : 'Bistre';
     return ensure(
       Directory('$home/Library/Application Support/$folder'),
@@ -173,7 +174,8 @@ VoidCallback scheduleBootstrapAfterFirstFrame({
   bool? isAndroidOverride,
   VoidCallback? ensureChannelHandler,
 }) {
-  final isAndroid = isAndroidOverride ?? Platform.isAndroid;
+  final isAndroid =
+      !kExcludeAndroidHost && (isAndroidOverride ?? kTargetIsAndroid);
   var started = false;
   VoidCallback? detach;
 
@@ -218,8 +220,18 @@ Future<void> _bootstrapAfterFirstFrame({
   required FolioController folioController,
 }) async {
   unawaited(configureGpuResourceCacheCap(lowMemory: false));
-  unawaited(l10nController.ensureDesiredLocaleLoaded());
-  final prewarm = BistreAndroidHostCallbacks.takeBootstrapPrewarm();
+  unawaited(
+    l10nController.ensureDesiredLocaleLoaded().then((_) {
+      if (l10nController.hasL10nKey(L10nKey.sidebarNewFolio)) {
+        folioController.defaultThreadTitle = l10nController.t(
+          L10nKey.sidebarNewFolio,
+        );
+      }
+    }),
+  );
+  final prewarm = kExcludeAndroidHost
+      ? null
+      : BistreAndroidHostCallbacks.takeBootstrapPrewarm();
   primePrewarmedAndroidVaultKey(prewarm?.vaultKey);
   final (dataDir, isDevEnv) = await resolveBistreDataDir(
     prewarmedAndroidDir: prewarm?.dataDir,
@@ -254,7 +266,7 @@ Future<void> _bootstrapAfterFirstFrame({
       );
     },
   );
-  if (Platform.isLinux) _syncTrayLabels(l10nController);
+  if (kTargetIsLinux) _syncTrayLabels(l10nController);
 }
 
 void _syncTrayLabels(BistreLocalizationController l10n) => unawaited(
@@ -282,7 +294,7 @@ class BistreApp extends StatefulWidget {
 class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
   bool _appResumed = true;
 
-  static final bool _isDesktop = Platform.isWindows || Platform.isLinux;
+  static bool get _isDesktop => kTargetIsDesktop;
 
   void _followLanguage() {
     if (!widget.l10nController.hasL10nKey(L10nKey.sidebarNewFolio)) return;

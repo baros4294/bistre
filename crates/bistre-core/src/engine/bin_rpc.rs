@@ -70,7 +70,10 @@ pub async fn try_dispatch_binary_rpc(
     if let Some(res) = dispatch_thread_and_node_records(engine, method, params_json).await {
         return Some(res);
     }
-    dispatch_harness_records(engine, method, params_json).await
+    if let Some(res) = dispatch_harness_records(engine, method, params_json).await {
+        return Some(res);
+    }
+    super::bin_rpc_extra::dispatch_extra_binary_rpcs(engine, method, params_json).await
 }
 
 async fn dispatch_list_and_projection_rpcs(

@@ -128,7 +128,7 @@ class UiDisplayPrefs {
     customTheme: customTheme ?? this.customTheme,
   );
 
-  Map<String, Object?> toJson() => {
+  Map<String, Object?> toWireMap() => {
     'chatDensity': chatDensity.name,
     'messageNavVisibility': messageNavVisibility,
     'showUserAvatar': showUserAvatar,
@@ -153,10 +153,10 @@ class UiDisplayPrefs {
     'newChatAfterDelete': newChatAfterDelete,
     'followWhileStreaming': followWhileStreaming,
     if (!customTheme.isEmpty || !customTheme.autoContrast)
-      'customTheme': customTheme.toJson(),
+      'customTheme': customTheme.toWireMap(),
   };
 
-  static UiDisplayPrefs fromJson(Map<String, Object?> m) {
+  static UiDisplayPrefs fromWireMap(Map<String, Object?> m) {
     bool b(String k, bool d) => m[k] as bool? ?? d;
     return UiDisplayPrefs(
       chatDensity:
@@ -184,7 +184,7 @@ class UiDisplayPrefs {
       newChatOnAssistantSwitch: b('newChatOnAssistantSwitch', false),
       newChatAfterDelete: b('newChatAfterDelete', false),
       followWhileStreaming: b('followWhileStreaming', true),
-      customTheme: BistreCustomThemeOverrides.fromJson(m['customTheme']),
+      customTheme: BistreCustomThemeOverrides.fromWireMap(m['customTheme']),
     );
   }
 }

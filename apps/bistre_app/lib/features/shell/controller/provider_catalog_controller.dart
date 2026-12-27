@@ -376,7 +376,7 @@ class ProviderCatalogController {
       _folio.runNonFatal('load_provider_adv', () async {
         final raw = await _gw.getKvMeta('provider.adv:$providerId');
         return switch (decodeKvJsonMap(raw)) {
-          final m? => ProviderAdvancedConfig.fromJson(m),
+          final m? => ProviderAdvancedConfig.fromWireMap(m),
           null => const ProviderAdvancedConfig(),
         };
       }, const ProviderAdvancedConfig());
@@ -388,7 +388,7 @@ class ProviderCatalogController {
     final ok = await persistControllerKv(
       _folio,
       'provider.adv:$providerId',
-      jsonEncode(cfg.toJson()),
+      jsonEncode(cfg.toWireMap()),
     );
     if (ok && !_ses.disposed) {
       _cat.contextLimitModel = '';

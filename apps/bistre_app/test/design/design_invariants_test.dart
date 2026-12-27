@@ -483,13 +483,13 @@ void main() {
       const fresh = UiDisplayPrefs();
       expect((fresh.codeSyntaxThemeLight, fresh.codeSyntaxThemeDark), ('', ''));
 
-      final emptyJson = UiDisplayPrefs.fromJson(const <String, Object?>{});
+      final emptyJson = UiDisplayPrefs.fromWireMap(const <String, Object?>{});
       expect(
         (emptyJson.codeSyntaxThemeLight, emptyJson.codeSyntaxThemeDark),
         ('', ''),
       );
 
-      final explicitFromJson = UiDisplayPrefs.fromJson(const <String, Object?>{
+      final explicitFromJson = UiDisplayPrefs.fromWireMap(const <String, Object?>{
         'codeSyntaxThemeLight': 'sepia_warm',
         'codeSyntaxThemeDark': 'espresso_amber',
         'chatDensity': 'detailed',
@@ -507,7 +507,7 @@ void main() {
         codeSyntaxThemeLight: 'sepia_warm',
         codeSyntaxThemeDark: 'espresso_amber',
       );
-      final roundTrip = UiDisplayPrefs.fromJson(explicitWarm.toJson());
+      final roundTrip = UiDisplayPrefs.fromWireMap(explicitWarm.toWireMap());
       expect(
         (roundTrip.codeSyntaxThemeLight, roundTrip.codeSyntaxThemeDark),
         ('sepia_warm', 'espresso_amber'),

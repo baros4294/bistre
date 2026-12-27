@@ -60,7 +60,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
   final String Function(L10nKey key)? translateKey;
   bool isDevEnvironment;
 
-  String tKey(L10nKey key) => translateKey?.call(key) ?? key.name;
+  String tKey(L10nKey key) => translateKey?.call(key) ?? '#${key.index}';
 
   void attachPendingCrashReport(String? r) => session.pendingCrashReport = r;
 
