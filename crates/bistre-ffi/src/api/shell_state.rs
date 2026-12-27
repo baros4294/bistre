@@ -3,15 +3,12 @@
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
-#[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
 use bistre_protocol::binary_ipc::{ProjectedBootSnapshot, ProjectedThreadSnapshot};
 use bistre_protocol::{
-    AgentRunRecord, AppSettings, AssistantRecord, ProviderProfile, SHELL_STATE_SCHEMA_VERSION,
-    ShellReducer, ShellStateDelta, ShellStateSnapshot, ThreadSummary, decode_shell_command,
-    encode_shell_state_delta, encode_shell_state_snapshot,
+    AgentRunRecord, AppSettings, SHELL_STATE_SCHEMA_VERSION, ShellReducer, ShellStateDelta,
+    ShellStateSnapshot, ThreadSummary, decode_shell_command, encode_shell_state_delta,
+    encode_shell_state_snapshot,
 };
-#[cfg(feature = "in-process-engine")]
-use bistre_protocol::{BootSnapshot, ThreadSnapshot};
 use parking_lot::Mutex;
 
 const MAX_SHELL_REDUCERS: usize = 32;
@@ -118,28 +115,12 @@ pub fn shell_reducer_destroy(handle: u64) {
     SHELL_REDUCER_REGISTRY.lock().handles.remove(&handle);
 }
 
-#[cfg(feature = "in-process-engine")]
-pub(crate) fn hydrate_shell_reducers_boot(snap: &BootSnapshot) {
-    SHELL_REDUCER_REGISTRY
-        .lock()
-        .hydrate_all(|r| drop(r.hydrate_boot_snapshot(snap)));
-}
-
-#[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
 pub(crate) fn hydrate_shell_reducers_projected_boot(snap: &ProjectedBootSnapshot) {
     SHELL_REDUCER_REGISTRY
         .lock()
         .hydrate_all(|r| drop(r.hydrate_projected_boot_snapshot(snap)));
 }
 
-#[cfg(feature = "in-process-engine")]
-pub(crate) fn hydrate_shell_reducers_thread(snap: &ThreadSnapshot) {
-    SHELL_REDUCER_REGISTRY
-        .lock()
-        .hydrate_all(|r| drop(r.hydrate_thread_snapshot(snap)));
-}
-
-#[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
 pub(crate) fn hydrate_shell_reducers_projected_thread(snap: &ProjectedThreadSnapshot) {
     SHELL_REDUCER_REGISTRY
         .lock()
@@ -156,30 +137,6 @@ pub(crate) fn hydrate_shell_reducers_settings(settings: &AppSettings) {
     SHELL_REDUCER_REGISTRY
         .lock()
         .hydrate_all(|r| drop(r.hydrate_settings(settings)));
-}
-
-pub(crate) fn hydrate_shell_reducers_providers(providers: &[ProviderProfile]) {
-    SHELL_REDUCER_REGISTRY
-        .lock()
-        .hydrate_all(|r| drop(r.hydrate_providers(providers)));
-}
-
-pub(crate) fn hydrate_shell_reducers_provider_upsert(provider: &ProviderProfile) {
-    SHELL_REDUCER_REGISTRY
-        .lock()
-        .hydrate_all(|r| drop(r.hydrate_provider_upsert(provider)));
-}
-
-pub(crate) fn hydrate_shell_reducers_assistants(assistants: &[AssistantRecord]) {
-    SHELL_REDUCER_REGISTRY
-        .lock()
-        .hydrate_all(|r| drop(r.hydrate_assistants(assistants)));
-}
-
-pub(crate) fn hydrate_shell_reducers_thread_upsert(thread: &ThreadSummary, reorder: bool) {
-    SHELL_REDUCER_REGISTRY
-        .lock()
-        .hydrate_all(|r| drop(r.hydrate_thread_upsert(thread, reorder)));
 }
 
 pub(crate) fn hydrate_shell_reducers_thread_remove(thread_id: &str) {

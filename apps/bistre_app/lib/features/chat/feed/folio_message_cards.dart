@@ -280,6 +280,28 @@ String middleEllipsis(String name, {int max = 28}) {
   return '${stem.take(head)}…${tail > 0 ? stem.takeLast(tail) : ''}$ext';
 }
 
+const _kCodeExts = <String>{
+  '.dart',
+  '.rs',
+  '.ts',
+  '.tsx',
+  '.js',
+  '.jsx',
+  '.py',
+  '.sql',
+  '.json',
+  '.yaml',
+  '.yml',
+  '.toml',
+  '.sh',
+  '.go',
+  '.java',
+  '.kt',
+  '.c',
+  '.cpp',
+  '.h',
+};
+
 /// The icon for a sent file's kind.
 BistreUiIcon attachmentIconFor(String mimeType, String name) {
   final m = mimeType.toLowerCase(), n = name.toLowerCase();
@@ -287,9 +309,12 @@ BistreUiIcon attachmentIconFor(String mimeType, String name) {
   if (m.contains('csv') || m.contains('spreadsheet') || n.endsWith('.xlsx')) {
     return BistreUiIcon.tableGrid;
   }
+  final dot = n.lastIndexOf('.');
+  final ext = dot >= 0 ? n.substring(dot) : '';
   if (m.contains('json') ||
       m.contains('javascript') ||
-      (m.contains('x-') && m.startsWith('text/'))) {
+      (m.contains('x-') && m.startsWith('text/')) ||
+      _kCodeExts.contains(ext)) {
     return BistreUiIcon.code;
   }
   return m.startsWith('image/') ? BistreUiIcon.eye : BistreUiIcon.document;

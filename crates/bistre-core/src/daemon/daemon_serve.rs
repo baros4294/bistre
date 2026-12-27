@@ -6,9 +6,10 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicI64, AtomicU64, AtomicUsize, Ordering};
 use std::task::Poll;
 
+use bistre_ipc_client::pool::PersistentFrameReader;
 use bistre_protocol::{
-    BinaryRpcPayload, BistreError, BistreResult, DaemonRpcRequest, DaemonRpcResponse,
-    DiagnosticKey, IPC_PROTOCOL_VERSION, shrink_scratch_if_idle,
+    BinaryRpcPayload, BistreError, DaemonRpcRequest, DaemonRpcResponse, DiagnosticKey,
+    IPC_PROTOCOL_VERSION, shrink_scratch_if_idle,
 };
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{Notify, watch};
@@ -22,7 +23,6 @@ use crate::ipc_client::{
     DAEMON_SHUTDOWN, DAEMON_VERSION_PROBE, IPC_MUX_BOOT, IPC_MUX_OPEN, read_ipc_frame,
     write_ipc_frame, write_ipc_frame_with_buf,
 };
-use crate::ipc_pool::PersistentFrameReader;
 use crate::tool_spill::err_invalid;
 
 /// Maximum concurrent multiplexed unary RPCs accepted on one persistent IPC connection.
@@ -198,206 +198,6 @@ pub async fn serve_ipc_connection_with_shutdown<S>(
 
 type InflightRpc<'a> = Pin<Box<dyn Future<Output = (u64, DaemonRpcResponse)> + Send + 'a>>;
 
-fn encode_bin_slice<T>(
-    items: &[T],
-    encode: fn(&[T], &mut Vec<u8>) -> BistreResult<()>,
-) -> BistreResult<Vec<u8>> {
-    let mut out = Vec::new();
-    encode(items, &mut out)?;
-    Ok(out)
-}
-
-async fn try_dispatch_binary_rpc(
-    engine: &dyn EngineClient,
-    method: &str,
-    params: &serde_json::value::RawValue,
-) -> Option<BistreResult<BinaryRpcPayload>> {
-    let parse_err = || err_invalid("rpc_params");
-    match method {
-        "list_threads" => {
-            let Ok((workspace_id,)) = serde_json::from_str::<(Option<String>,)>(params.get())
-            else {
-                return Some(Err(parse_err()));
-            };
-            Some(
-                engine
-                    .list_threads(workspace_id)
-                    .await
-                    .and_then(|t| encode_bin_slice(&t, bistre_protocol::encode_thread_summaries))
-                    .map(BinaryRpcPayload::ThreadsBytes),
-            )
-        }
-        "list_threads_page" => {
-            let Ok((workspace_id, limit, offset)) =
-                serde_json::from_str::<(Option<String>, usize, usize)>(params.get())
-            else {
-                return Some(Err(parse_err()));
-            };
-            Some(
-                engine
-                    .list_threads_page(workspace_id, limit, offset)
-                    .await
-                    .and_then(|t| encode_bin_slice(&t, bistre_protocol::encode_thread_summaries))
-                    .map(BinaryRpcPayload::ThreadsBytes),
-            )
-        }
-        "list_nodes" => {
-            let Ok((thread_id,)) = serde_json::from_str::<(String,)>(params.get()) else {
-                return Some(Err(parse_err()));
-            };
-            Some(
-                engine
-                    .list_nodes(thread_id)
-                    .await
-                    .and_then(|n| encode_bin_slice(&n, bistre_protocol::encode_projected_nodes))
-                    .map(BinaryRpcPayload::ProjectedNodesBytes),
-            )
-        }
-        "list_nodes_window" => {
-            let Ok((thread_id, before_node_id, limit)) =
-                serde_json::from_str::<(String, Option<String>, usize)>(params.get())
-            else {
-                return Some(Err(parse_err()));
-            };
-            Some(
-                engine
-                    .list_nodes_window(thread_id, before_node_id, limit)
-                    .await
-                    .and_then(|n| encode_bin_slice(&n, bistre_protocol::encode_projected_nodes))
-                    .map(BinaryRpcPayload::ProjectedNodesBytes),
-            )
-        }
-        "list_nodes_window_around" => {
-            let Ok((thread_id, anchor_node_id, before, after)) =
-                serde_json::from_str::<(String, String, u32, u32)>(params.get())
-            else {
-                return Some(Err(parse_err()));
-            };
-            Some(
-                engine
-                    .list_nodes_window_around(thread_id, anchor_node_id, before, after)
-                    .await
-                    .and_then(|n| encode_bin_slice(&n, bistre_protocol::encode_projected_nodes))
-                    .map(BinaryRpcPayload::ProjectedNodesBytes),
-            )
-        }
-        "list_pinned_nodes" => {
-            let Ok((thread_id,)) = serde_json::from_str::<(String,)>(params.get()) else {
-                return Some(Err(parse_err()));
-            };
-            Some(
-                engine
-                    .list_pinned_nodes(thread_id)
-                    .await
-                    .and_then(|n| encode_bin_slice(&n, bistre_protocol::encode_projected_nodes))
-                    .map(BinaryRpcPayload::ProjectedNodesBytes),
-            )
-        }
-        "list_tree_outline" => {
-            let Ok((thread_id,)) = serde_json::from_str::<(String,)>(params.get()) else {
-                return Some(Err(parse_err()));
-            };
-            Some(
-                engine
-                    .list_tree_outline(thread_id)
-                    .await
-                    .and_then(|o| encode_bin_slice(&o, bistre_protocol::encode_tree_outline))
-                    .map(BinaryRpcPayload::TreeOutlineBytes),
-            )
-        }
-        _ => try_dispatch_binary_projection_rpc(engine, method, params).await,
-    }
-}
-
-async fn try_dispatch_binary_projection_rpc(
-    engine: &dyn EngineClient,
-    method: &str,
-    params: &serde_json::value::RawValue,
-) -> Option<BistreResult<BinaryRpcPayload>> {
-    let parse_err = || err_invalid("rpc_params");
-    match method {
-        "get_thread_render_projection" => {
-            let Ok((req,)) =
-                serde_json::from_str::<(bistre_protocol::RenderProjectionRequest,)>(params.get())
-            else {
-                return Some(Err(parse_err()));
-            };
-            Some(
-                engine
-                    .get_thread_render_projection(req)
-                    .await
-                    .and_then(|proj| bistre_protocol::encode_render_projection(&proj))
-                    .map(BinaryRpcPayload::RenderProjectionBytes),
-            )
-        }
-        "get_settings_projection" => Some(
-            engine
-                .get_settings_projection()
-                .await
-                .and_then(|proj| bistre_protocol::encode_settings_projection(&proj))
-                .map(BinaryRpcPayload::SettingsProjectionBytes),
-        ),
-        "apply_setting_mutation" => {
-            let Ok((mutation,)) =
-                serde_json::from_str::<(bistre_protocol::SettingMutation,)>(params.get())
-            else {
-                return Some(Err(parse_err()));
-            };
-            Some(
-                engine
-                    .apply_setting_mutation(mutation)
-                    .await
-                    .and_then(|res| bistre_protocol::encode_setting_mutation_result(&res))
-                    .map(BinaryRpcPayload::SettingMutationResultBytes),
-            )
-        }
-        "boot_snapshot" => {
-            let Ok((node_window_limit,)) = serde_json::from_str::<(usize,)>(params.get()) else {
-                return Some(Err(parse_err()));
-            };
-            Some(
-                engine
-                    .boot_snapshot(node_window_limit)
-                    .await
-                    .and_then(|snap| bistre_protocol::encode_boot_snapshot_ui(&snap))
-                    .map(BinaryRpcPayload::BootSnapshotBytes),
-            )
-        }
-        "load_thread_snapshot" => {
-            let Ok((req,)) =
-                serde_json::from_str::<(bistre_protocol::ThreadSnapshotRequest,)>(params.get())
-            else {
-                return Some(Err(parse_err()));
-            };
-            Some(
-                engine
-                    .load_thread_snapshot(req)
-                    .await
-                    .and_then(|snap| bistre_protocol::encode_thread_snapshot_ui(&snap))
-                    .map(BinaryRpcPayload::ThreadSnapshotBytes),
-            )
-        }
-        "unfold_branch" => {
-            let Ok((req,)) =
-                serde_json::from_str::<(bistre_protocol::UnfoldBranchRequest,)>(params.get())
-            else {
-                return Some(Err(parse_err()));
-            };
-            Some(
-                engine
-                    .unfold_branch(req)
-                    .await
-                    .and_then(|res| bistre_protocol::encode_unfold_branch_response(&res))
-                    .map(BinaryRpcPayload::UnfoldBranchBytes),
-            )
-        }
-        _ => {
-            crate::engine::bin_rpc::try_dispatch_binary_record_rpc(engine, method, params.get())
-                .await
-        }
-    }
-}
-
 fn spawn_unary_future<'a>(
     engine: &'a dyn EngineClient,
     request: DaemonRpcRequest,
@@ -410,7 +210,13 @@ fn spawn_unary_future<'a>(
     }
     let request_id = request.request_id;
     Box::pin(async move {
-        if let Some(res) = try_dispatch_binary_rpc(engine, &request.method, &request.params).await {
+        if let Some(res) = crate::engine::bin_rpc::try_dispatch_binary_rpc(
+            engine,
+            &request.method,
+            request.params.get(),
+        )
+        .await
+        {
             let response = match res {
                 Ok(payload) => DaemonRpcResponse::ok_binary(request_id, payload),
                 Err(err) => error_response(request_id, err),

@@ -53,7 +53,15 @@ class FolioTopBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final accent = accentColor ?? theme.accentBrass;
-    final stripFill = theme.reducedEffects ? theme.bgSurface : theme.bgElevated;
+    final stripFill = theme.reducedEffects
+        ? theme.bgSurface
+        : BistreHsv.blendOver(
+            accent.withValues(alpha: theme.isDark ? 0.10 : 0.055),
+            theme.bgElevated,
+          );
+    final stripBorder = theme.reducedEffects
+        ? theme.borderControl
+        : accent.withValues(alpha: theme.isDark ? 0.34 : 0.24);
     final hasAction =
         actionLabel != null && (onAction != null || !actionEnabled);
     final isCompact = isCompactViewport(context);
@@ -83,9 +91,7 @@ class FolioTopBanner extends StatelessWidget {
                   child: bistrePanel(
                     stripFill,
                     radius: BistreRadius.full,
-                    border: theme.reducedEffects
-                        ? theme.borderControl
-                        : theme.borderHairline,
+                    border: stripBorder,
                     boxShadow: folioCardShadows(theme),
                     child: ClipRRect(
                       borderRadius: BistreRadius.full,

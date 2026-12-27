@@ -57,7 +57,7 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
                           _buildHeader(ctx, theme, l10n, runs.length),
                           if (_open)
                             FolioFadeSlide(
-                              beginOffset: const Offset(0, -0.04),
+                              beginOffset: const Offset(0, -0.06),
                               fade: true,
                               reduceMotionOverride:
                                   widget.controller.reduceMotionOverride,
@@ -165,10 +165,32 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
                 child: bistreWrap(
                   [
                     bistreRow([
-                      subagentStatusDot(
-                        subagentStatusColor(theme, run.status),
-                        7,
-                      ),
+                      if (run.isActive)
+                        Container(
+                          width: 11,
+                          height: 11,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: subagentStatusColor(
+                              theme,
+                              run.status,
+                            ).withValues(alpha: 0.20),
+                          ),
+                          child: Container(
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: subagentStatusColor(theme, run.status),
+                            ),
+                          ),
+                        )
+                      else
+                        subagentStatusDot(
+                          subagentStatusColor(theme, run.status),
+                          7,
+                        ),
                       InkText.label(profile, color: theme.inkPrimary),
                     ], spacing: 8),
                     InkText.caption(
