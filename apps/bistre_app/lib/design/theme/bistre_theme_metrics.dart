@@ -188,14 +188,14 @@ class BistreTypography {
   static TextStyle kbdKey(
     Color color, {
     BistreTypographyConfig config = _d,
-    bool tabularFigures = false,
+    bool tabularFigures = true,
   }) => _style(
     color,
     config,
-    (config.baseFontSizePx - 3.5).clamp(10.0, 16.0),
-    1.25,
+    (config.baseFontSizePx - 3.0).clamp(10.5, 16.0),
+    1.22,
     weight: FontWeight.w600,
-    mono: true,
+    letterSpacing: 0.15,
     tabularFigures: tabularFigures,
   );
 }

@@ -63,10 +63,10 @@ test-tools:
 test-goldens:
     cd apps/bistre_app && BISTRE_CAPTURE_GALLERY=1 BISTRE_GOLDENS=compare flutter test --no-pub -P gallery test/gallery_test.dart
 
-# Regenerate the deterministic 60 fps animated WebP walkthrough for README.md.
+# Regenerate the deterministic 60 fps desktop and mobile animated WebP walkthroughs for README.md.
 demo-webp:
     cd apps/bistre_app && BISTRE_CAPTURE_DEMO=1 flutter test --no-pub test/demo_capture.dart
-    python3 tools/assemble_demo_webp.py
+    python3 tools/assemble_demo_webp.py --all
 
 # Capture, encode, and audit a deterministic 60 fps H.264 MP4 walkthrough.
 demo-mp4 *flags:

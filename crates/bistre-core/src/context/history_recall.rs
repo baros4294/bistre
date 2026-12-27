@@ -30,11 +30,7 @@ const MAX_STEP_LABEL_CHARS: usize = 80;
 #[must_use]
 pub(crate) fn is_condensed_node(n: &NodeRecord) -> bool {
     let is_fold_meta = n.provider_meta_json.as_deref().is_some_and(|raw| {
-        raw.contains("\"branch_fold\"")
-            && match serde_json::from_str::<Value>(raw) {
-                Ok(v) => v.get("branch_fold").and_then(Value::as_bool) == Some(true),
-                Err(_) => false,
-            }
+        crate::context::parsed_history::json_has_true_bool_flag(raw, "branch_fold")
     });
     is_fold_meta
         || n.content.contains("[Folded ")
@@ -168,16 +164,30 @@ fn unwrap_tool_content(node: &NodeRecord) -> (Option<String>, String) {
     }
 }
 
+#[derive(serde::Deserialize)]
+struct ToolResultNameMeta<'a> {
+    #[serde(default, borrow)]
+    tool_result: Option<ToolResultNameOnly<'a>>,
+}
+
+#[derive(serde::Deserialize)]
+struct ToolResultNameOnly<'a> {
+    #[serde(default, borrow)]
+    name: Option<std::borrow::Cow<'a, str>>,
+}
+
 fn bounded_searchable_text(node: &NodeRecord) -> (Option<String>, String) {
     let (source, plain) = unwrap_tool_content(node);
     // Index/recall strictly bounded tool names, file paths, and summaries; never raw write/edit bodies.
     if node.role == NodeRole::Tool
         && let Some(raw) = node.provider_meta_json.as_deref()
-        && let Some(meta) = crate::events::ok_or_log(serde_json::from_str::<Value>(raw), |err| {
-            tracing::trace!(error = %err, "ignoring malformed tool_result metadata");
-        })
-        && let Some(name) = meta.pointer("/tool_result/name").and_then(Value::as_str)
-        && matches!(name, "write" | "edit" | "write_file" | "edit_file")
+        && (raw.contains("tool_result") || raw.contains('\\'))
+        && let Some(meta) =
+            crate::events::ok_or_log(serde_json::from_str::<ToolResultNameMeta<'_>>(raw), |err| {
+                tracing::trace!(error = %err, "ignoring malformed tool_result metadata");
+            })
+        && let Some(name) = meta.tool_result.and_then(|tr| tr.name)
+        && matches!(name.as_ref(), "write" | "edit" | "write_file" | "edit_file")
     {
         let first_line = plain
             .lines()
