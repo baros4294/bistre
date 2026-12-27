@@ -1,0 +1,248 @@
+import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/motion/disclosure_reveal.dart';
+import 'package:bistre_app/design/motion/sliding_rubric_rail.dart';
+import 'package:bistre_app/features/settings/providers/provider_diagnostics_ledger.dart';
+import 'package:bistre_app/features/settings/shell/diagnostic_log_card.dart';
+import 'package:bistre_app/features/settings/shell/settings_editorial_surface.dart';
+import 'package:bistre_app/features/settings/shell/settings_ledger_widgets.dart';
+import 'package:bistre_app/features/settings/shell/storage_file_manager_row.dart';
+import 'package:bistre_app/features/settings/shell/storage_footprint_ledger.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/ota_fixtures.dart' show openSettingsTab;
+import '../support/shell_harness.dart' show ShellLayout;
+import '../support/test_helpers.dart';
+
+const List<EngineStorageFileEntry> _kSampleFiles = <EngineStorageFileEntry>[
+  EngineStorageFileEntry(
+    relPath: 'attachments/spec-sheet.pdf',
+    category: 'attachments',
+    sizeBytes: 184320,
+    modifiedMs: 1735296000000,
+    deletable: true,
+  ),
+  EngineStorageFileEntry(
+    relPath: 'cache/model-index.json',
+    category: 'cache',
+    sizeBytes: 65536,
+    modifiedMs: 1735299600000,
+    deletable: true,
+  ),
+  EngineStorageFileEntry(
+    relPath: 'notes/export-manifest.txt',
+    category: 'other',
+    sizeBytes: 12288,
+    modifiedMs: 1735303200000,
+    deletable: true,
+  ),
+];
+
+void main() {
+  testWidgets(
+    'Wave 53: ProviderDiagnosticsLedger renders rubric rail, live probing, and expandable details',
+    (tester) async {
+      await withShell(tester, (s) async {
+        final ctrl = s.controller;
+        await openSettingsTab(tester, ctrl, SettingsTab.providers);
+
+        final p = ctrl.providers.first;
+        expect(find.byType(ProviderDiagnosticsLedger), findsOneWidget);
+        final rubric = find.byKey(const Key('provider_diagnostics_rubric'));
+        expect(rubric, findsOneWidget);
+        expect(tester.getSize(rubric).width, closeTo(2.5, 0.01));
+
+        // Simulate active probing state -> StreamingPulseDot + LiveHairlineActivityRule.
+        ctrl.catalog.providerProbes[p.id] = const ProviderConnectionProbe(
+          probing: true,
+        );
+        ctrl.notify(StoreMask.providerSettings);
+        await tester.pump();
+        expect(
+          find.byKey(const Key('provider_diagnostics_pulse')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('provider_diagnostics_activity_rule')),
+          findsOneWidget,
+        );
+
+        // Settle into healthy probe -> latency + models + expandable flush details + copy confirmation.
+        ctrl.catalog.providerProbes[p.id] = const ProviderConnectionProbe(
+          ok: true,
+          latencyMs: 42,
+          modelCount: 8,
+          probedAtMs: 1735296000000,
+        );
+        ctrl.notify(StoreMask.providerSettings);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('provider_diagnostics_latency')),
+          findsOneWidget,
+        );
+        expect(find.textContaining('42'), findsWidgets);
+
+        await tester.tap(find.byKey(const Key('provider_diagnostics_toggle')));
+        await tester.pumpAndSettle();
+        expect(find.byType(DisclosureReveal), findsWidgets);
+        expect(find.byType(VSyncDisclosureChevron), findsWidgets);
+
+        await tester.tap(find.byKey(const Key('provider_diagnostics_copy')));
+        await tester.pump();
+        expect(
+          find.byWidgetPredicate(
+            (w) => w is Semantics && w.properties.liveRegion == true,
+          ),
+          findsWidgets,
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      });
+    },
+  );
+
+  testWidgets(
+    'Wave 53: StorageFootprintLedger, Data/Backup ledger, File Manager, and DiagnosticLogCard',
+    (tester) async {
+      await withShell(tester, (s) async {
+        final ctrl = s.controller;
+        ctrl.openSettingsAt(SettingsTab.data, sectionKey: 'storage');
+        await tester.pumpAndSettle();
+        ctrl.catalog.storageFiles = _kSampleFiles;
+        ctrl.notify(StoreMask.catalog);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(StorageFootprintLedger), findsOneWidget);
+        expect(find.byKey(const Key('storage_footprint_bar')), findsOneWidget);
+        expect(
+          find.byKey(const Key('storage_bar_seg_database')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('storage_bar_seg_attachments')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('storage_bar_seg_cache')), findsOneWidget);
+        expect(
+          find.byKey(const Key('storage_footprint_total')),
+          findsOneWidget,
+        );
+
+        // Editorial Data/Backup ledger rubric rails and ISO snapshot timestamp.
+        final chatsRubric = find.byKey(const Key('data_ledger_chats_rubric'));
+        expect(chatsRubric, findsOneWidget);
+        expect(tester.getSize(chatsRubric).width, closeTo(2.5, 0.01));
+        expect(
+          find.byKey(const Key('data_ledger_snapshot_ts')),
+          findsOneWidget,
+        );
+
+        // File Manager displays LTR paths and ISO timestamps.
+        expect(find.byType(StorageFileManagerRow), findsOneWidget);
+        expect(find.text('attachments/spec-sheet.pdf'), findsOneWidget);
+
+        // DiagnosticLogCard uses flush hairline rubric (zero SettingsEditorialPanel box).
+        final logCard = find.byType(DiagnosticLogCard);
+        expect(logCard, findsOneWidget);
+        expect(
+          find.descendant(
+            of: logCard,
+            matching: find.byType(SettingsEditorialPanel),
+          ),
+          findsNothing,
+        );
+        expect(tester.takeException(), isNull);
+      });
+    },
+  );
+
+  testWidgets(
+    'Wave 53: RTL Arabic, 320 dp phone, 200% text scale, and High Contrast reduced motion snap',
+    (tester) async {
+      await withShell(tester, (s) async {
+        tester.view.physicalSize = const Size(960, 2100);
+        tester.view.devicePixelRatio = 3.0; // 320 dp wide phone
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(disableAnimations: true);
+        addTearDown(
+          tester.binding.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+
+        final ctrl = s.controller;
+        ctrl.catalog.storageFiles = _kSampleFiles;
+        await ctrl.applySettingMutation(
+          const EngineSettingMutation.textValue('theme', 'night'),
+          quiet: true,
+        );
+        await ctrl.applySettingMutation(
+          const EngineSettingMutation.boolValue('high_contrast', true),
+          quiet: true,
+        );
+        s.l10n.setLocale('ar');
+        ctrl.openSettingsAt(SettingsTab.data, sectionKey: 'storage');
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.byType(StorageFootprintLedger), findsOneWidget);
+        expect(find.byType(StorageExportImportSection), findsOneWidget);
+        expect(find.byType(SettingsLtrMetricText), findsWidgets);
+        expect(tester.takeException(), isNull);
+      }, layout: ShellLayout.phone);
+    },
+  );
+
+  testWidgets(
+    'Wave 53: formatSystemIsoTimestamp respects 24-hour and 12-hour MediaQuery clock preferences',
+    (tester) async {
+      final l10n = BistreLocalizationController();
+      l10n.setLocale('en');
+      addTearDown(l10n.dispose);
+      final sampleMs = DateTime(2026, 5, 14, 15, 30).millisecondsSinceEpoch;
+      late String t24;
+      late String t12;
+
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(alwaysUse24HourFormat: true),
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: Builder(
+              builder: (ctx) {
+                t24 = formatSystemIsoTimestamp(ctx, l10n, sampleMs);
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(),
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: Builder(
+              builder: (ctx) {
+                t12 = formatSystemIsoTimestamp(ctx, l10n, sampleMs);
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        ),
+      );
+
+      expect(t24, contains('2026-05-14'));
+      expect(t24, contains('15:30'));
+      expect(t12, contains('2026-05-14'));
+      expect(t12, contains('3:30'));
+      expect(t24.contains('\u2014'), isFalse);
+      expect(t12.contains('\u2014'), isFalse);
+    },
+  );
+}

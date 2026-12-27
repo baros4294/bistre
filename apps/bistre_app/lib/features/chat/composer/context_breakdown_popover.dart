@@ -15,6 +15,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import 'context_breakdown_skills_section.dart';
+import 'context_budget_bar.dart';
 import 'context_gauge_ring.dart';
 import 'context_mcp_page.dart';
 
@@ -146,10 +147,16 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
     final free = limit == null ? 0 : math.max(0, limit - used - reserve);
     final reserveColor = theme.contextSegmentColor('reserve');
     final hasDrill = b.mcp.isNotEmpty;
-    final bar = <(int, Color)>[
-      for (final s in sent) (s.tokens, s.color),
-      if (reserve > 0) (reserve, reserveColor),
-      if (free > 0) (free, theme.contextRingTrack.withValues(alpha: 0.42)),
+    final bar = <ContextBudgetSegment>[
+      for (final s in sent) (tokens: s.tokens, color: s.color),
+      if (reserve > 0) (tokens: reserve, color: reserveColor),
+      if (free > 0)
+        (
+          tokens: free,
+          color: theme.reducedEffects
+              ? theme.borderControl.withValues(alpha: 0.35)
+              : theme.contextRingTrack.withValues(alpha: 0.42),
+        ),
     ];
     final rows = _collectRows(
       theme,
@@ -223,34 +230,17 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
     );
   }
 
-  /// Flush 3 px borderless segmented hairline meter (zero bordered capsule tubes).
-  Widget _buildHairlineMeter(BistreThemeData theme, List<(int, Color)> bar) {
-    final total = bar.fold<int>(0, (sum, r) => sum + r.$1);
-    if (total <= 0) {
-      return SizedBox(
-        height: 3,
-        width: double.infinity,
-        child: ColoredBox(
-          color: theme.contextRingTrack.withValues(alpha: 0.42),
-        ),
-      );
-    }
-    return SizedBox(
-      height: 3,
-      child: bistreRow(
-        [
-          for (final r in bar)
-            if (r.$1 > 0)
-              Expanded(
-                flex: math.max(1, r.$1 * 1000 ~/ total),
-                child: ColoredBox(color: r.$2),
-              ),
-        ],
-        max: true,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-      ),
-    );
-  }
+  /// Flush 3 px borderless segmented hairline meter with 60 fps VSYNC interpolation.
+  Widget _buildHairlineMeter(
+    BistreThemeData theme,
+    List<ContextBudgetSegment> bar,
+  ) => ContextBudgetMeter(
+    segments: bar,
+    trackColor: theme.reducedEffects
+        ? theme.borderControl.withValues(alpha: 0.35)
+        : theme.contextRingTrack.withValues(alpha: 0.42),
+    highContrast: theme.reducedEffects,
+  );
 
   Widget _buildTelemetrySubrow(
     BistreThemeData theme,
@@ -273,9 +263,13 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         tabularFigures: true,
       );
     }
-    final cacheText = l10n
-        .t(L10nKey.chatContextPromptCacheHit, {'percent': hitPct})
-        .replaceAll(RegExp(r'\s+(?=\d)'), '\u00A0');
+    final cacheText = isolateRtlPercent(
+      l10n,
+      l10n
+          .t(L10nKey.chatContextPromptCacheHit, {'percent': hitPct})
+          .replaceAll(RegExp(r'\s+(?=\d)'), '\u00A0'),
+      '$hitPct',
+    );
     return LabelControlLayout(
       gap: 8,
       stackGap: 2,
@@ -442,19 +436,20 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
                 .glyph(11, theme.inkMuted)
                 .align(AlignmentDirectional.centerEnd),
     );
-    Widget meta(String text, Color color, double minW) {
+    Widget meta(String text, Color color, double minW, {bool ltr = false}) {
       final t = InkText.caption(
         text,
         color: color,
         textAlign: lo.stack ? TextAlign.start : TextAlign.end,
         singleLine: !lo.stack,
         tabularFigures: true,
+        textDirection: ltr ? TextDirection.ltr : null,
       );
       return lo.stack ? t : t.constrain(minWidth: minW);
     }
 
     final tokW = meta(r.t, theme.inkMuted, lo.tokW);
-    final pctW = meta(r.p, theme.inkSecondary, lo.pctW);
+    final pctW = meta(r.p, theme.inkSecondary, lo.pctW, ltr: true);
     final swatch = DecoratedBox(
       decoration: BoxDecoration(
         color: r.d,
@@ -500,10 +495,26 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         : BistreInteractive(
             onTap: r.tap,
             semanticsLabel: rowLabel,
-            builder: (_, hovered, _) => bistrePanel(
-              hovered ? theme.hoverTint : null,
-              radius: BistreRadius.tiny,
-              child: content.constrain(minHeight: 40),
+            builder: (_, hovered, _) => Stack(
+              children: [
+                bistrePanel(
+                  hovered ? theme.hoverTint : null,
+                  radius: BistreRadius.tiny,
+                  child: content.constrain(minHeight: 40),
+                ),
+                if (hovered)
+                  PositionedDirectional(
+                    start: 0,
+                    top: 6,
+                    bottom: 6,
+                    width: 2,
+                    child: ColoredBox(
+                      color: theme.reducedEffects
+                          ? theme.borderControl
+                          : theme.accentBrass,
+                    ),
+                  ),
+              ],
             ),
           );
   }

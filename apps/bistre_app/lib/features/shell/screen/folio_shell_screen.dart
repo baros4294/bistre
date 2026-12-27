@@ -704,6 +704,12 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
         color: open ? theme.inkPrimary : theme.inkSecondary,
         expanded: open,
         semanticsLabel: l10n.t(L10nKey.sidebarToggle),
+        tooltip: isWide
+            ? l10n.t(L10nKey.shellTooltipWithShortcut, {
+                'label': l10n.t(L10nKey.sidebarToggle),
+                'shortcut': 'Ctrl+B',
+              })
+            : l10n.t(L10nKey.sidebarToggle),
         onPressed: _toggleSidebarAdaptive,
       ),
     );

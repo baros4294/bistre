@@ -162,6 +162,99 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "audio.pause": {
+      "message": "إيقاف مؤقت",
+      "context": "Action button to pause audio playback",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "audio.play": {
+      "message": "تشغيل",
+      "context": "Action button to start audio playback",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "audio.scrubber_label": {
+      "message": "الخط الزمني للصوت",
+      "context": "Accessible slider label for the audio waveform scrubber",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "audio.seek_announcement": {
+      "message": "{position} من {duration}",
+      "context": "Screen reader live announcement after seeking audio playback",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {
+        "position": {
+          "type": "string",
+          "example": "00:30"
+        },
+        "duration": {
+          "type": "string",
+          "example": "01:45"
+        }
+      }
+    },
+    "audio.speed_label": {
+      "message": "سرعة التشغيل",
+      "context": "Accessible label for the vertical playback speed selector",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "audio.state_error": {
+      "message": "خطأ في التشغيل",
+      "context": "Compact audio player state label when audio cannot play",
+      "tone": "diagnostic",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "audio.state_paused": {
+      "message": "متوقف مؤقتًا",
+      "context": "Compact audio player state label while paused",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "audio.state_playing": {
+      "message": "قيد التشغيل",
+      "context": "Compact audio player state label while playing",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "audio.state_transcribing": {
+      "message": "جارٍ التفريغ الصوتي",
+      "context": "Compact audio player state label while transcribing speech",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "audio.transcript_copied": {
+      "message": "تم نسخ النص الصوتي",
+      "context": "Confirmation label and live announcement after copying audio transcript",
+      "tone": "calm_editorial",
+      "max_chars": 44,
+      "placeholders": {}
+    },
+    "audio.transcript_copy": {
+      "message": "نسخ النص الصوتي",
+      "context": "Action button to copy audio or live voice transcript to clipboard",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "audio.transcript_toggle": {
+      "message": "النص الصوتي",
+      "context": "Disclosure toggle label for expanding or collapsing an audio transcript",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "automations.add_action": {
       "message": "إضافة جدول",
       "context": "Button to create a scheduled task",
@@ -8707,6 +8800,93 @@
       "max_chars": 90,
       "placeholders": {}
     },
+    "settings.provider.diag_checked_at": {
+      "message": "آخر فحص",
+      "context": "Timestamp label for last provider connection probe",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.provider.diag_copy": {
+      "message": "نسخ التقرير",
+      "context": "Action button copying provider connection diagnostic report",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.provider.diag_failed": {
+      "message": "تعذر الوصول",
+      "context": "Status label after failed provider connection probe",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.provider.diag_healthy": {
+      "message": "سليم",
+      "context": "Status label after successful provider connection probe",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.provider.diag_idle": {
+      "message": "لم يُختبر",
+      "context": "Status label before running a provider connection probe",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.provider.diag_latency": {
+      "message": "{ms} مللي ثانية",
+      "context": "Elapsed connection probe latency in milliseconds",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {
+        "ms": {
+          "type": "int",
+          "example": "42"
+        }
+      }
+    },
+    "settings.provider.diag_models_count": {
+      "message": "{count} نماذج",
+      "context": "Count of models discovered during provider probe",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "12"
+        }
+      }
+    },
+    "settings.provider.diag_probing": {
+      "message": "جارٍ فحص نقطة النهاية...",
+      "context": "Live status label while testing provider connection",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.provider.diag_title": {
+      "message": "تشخيص الاتصال",
+      "context": "Section title for provider connection health probe ledger",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.provider.diag_transport_http": {
+      "message": "HTTP غير مشفر",
+      "context": "Unencrypted HTTP transport indicator in provider diagnostics",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.provider.diag_transport_tls": {
+      "message": "TLS (HTTPS)",
+      "context": "Secure HTTPS transport indicator in provider diagnostics",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
     "settings.provider.endpoint_override": {
       "message": "تخصيص مسار الخادم",
       "context": "Optional custom server URL path label",
@@ -9363,6 +9543,41 @@
       "context": "Empty state for the storage file manager",
       "tone": "calm_editorial",
       "max_chars": 52,
+      "placeholders": {}
+    },
+    "settings.storage.footprint_attachments": {
+      "message": "المرفقات",
+      "context": "Storage footprint breakdown category for local attachments",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.storage.footprint_cache": {
+      "message": "الذاكرة المؤقتة",
+      "context": "Storage footprint breakdown category for local cache files",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.storage.footprint_database": {
+      "message": "قاعدة البيانات",
+      "context": "Storage footprint breakdown category for SQLite database",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.storage.footprint_other": {
+      "message": "ملفات أخرى",
+      "context": "Storage footprint breakdown category for remaining local files",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.storage.footprint_total": {
+      "message": "إجمالي المساحة المحلية",
+      "context": "Summary row label for combined local storage footprint",
+      "tone": "calm_editorial",
+      "max_chars": 36,
       "placeholders": {}
     },
     "settings.storage.import_chats": {

@@ -18,6 +18,7 @@ import '../shell/settings_editorial_surface.dart';
 import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart';
 import 'provider_api_keys_section.dart';
+import 'provider_diagnostics_ledger.dart';
 import 'provider_model_config_row.dart';
 import 'provider_subpages.dart';
 import 'providers_settings_rows.dart';
@@ -632,6 +633,14 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
             },
           ),
         ),
+      ),
+      ProviderDiagnosticsLedger(
+        controller: ctrl,
+        provider: p,
+        modelCount: loadedModels.length,
+        resolvedEndpointUrl: ctrl
+            .resolveProviderEndpoint(p.dialect, p.baseUrl)
+            .chatUrl,
       ),
       const SizedBox(height: BistreSpacing.s16),
 

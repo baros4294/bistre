@@ -63,7 +63,9 @@ test-tools:
 test-goldens:
     cd apps/bistre_app && BISTRE_CAPTURE_GALLERY=1 BISTRE_GOLDENS=compare flutter test --no-pub -P gallery test/gallery_test.dart
 
-# Capture, encode, and audit deterministic 1080p60 H.264 MP4 walkthroughs and hero PNGs.
+# Capture, encode at CRF 1, and audit 1080p60 H.264 MP4 walkthroughs (apps/bistre_app/build/demo_mp4/)
+# and static hero PNGs (docs/assets/). Publish the assembled MP4s to the orphan `assets` branch
+# (`demos/bistre-demo-60fps.mp4` and `demos/bistre-demo-mobile-60fps.mp4`) to keep `main` lightweight.
 demo-mp4 *flags:
     cd apps/bistre_app && BISTRE_CAPTURE_DEMO=1 flutter test --no-pub --timeout=none test/demo_capture.dart
     python3 tools/assemble_demo_mp4.py {{ if flags == "" { "--all" } else { flags } }}

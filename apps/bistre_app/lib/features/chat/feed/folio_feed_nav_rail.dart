@@ -177,7 +177,7 @@ class FolioFeedNavRail extends StatelessWidget {
   Widget build(BuildContext context) {
     final always = controller.messageNavVisibility == 'always';
     final cooldown = coordinator.navRailCooldown;
-    final rail = BistreSpacing.only(e: kFeedTrailingOverlayInset)
+    final paddedRail = BistreSpacing.only(e: kFeedTrailingOverlayInset)
         .pad(
           ValueListenableBuilder<bool>(
             valueListenable: cooldown.scrollActive,
@@ -202,12 +202,13 @@ class FolioFeedNavRail extends StatelessWidget {
           ),
         )
         .align(AlignmentDirectional.centerEnd);
+    if (always) return ClipRect(child: paddedRail);
     return ClipRect(
       child: LayoutBuilder(
-        builder: (context, constraints) {
-          final show = always || canShowForWidth(context, constraints.maxWidth);
-          return Offstage(offstage: !show, child: rail);
-        },
+        builder: (context, constraints) => Offstage(
+          offstage: !canShowForWidth(context, constraints.maxWidth),
+          child: paddedRail,
+        ),
       ),
     );
   }

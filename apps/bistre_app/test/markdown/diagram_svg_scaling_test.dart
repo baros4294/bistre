@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/focusable_horizontal_scroller.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_decorations.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/design/theme/lazy_font_gate.dart';
 import 'package:bistre_app/features/chat/markdown/code_wrap_scope.dart';
@@ -67,7 +68,8 @@ bool _hasFocusRing(WidgetTester tester, Finder scope) {
         final dec = box.decoration;
         if (dec is! BoxDecoration || dec.border is! Border) return false;
         final top = (dec.border! as Border).top;
-        return top.width == 2 && top.color == theme.accentBrass;
+        return top.width == kDualFocusOuterWidth &&
+            top.color == focusRingColor(theme);
       });
 }
 

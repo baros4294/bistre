@@ -74,9 +74,9 @@ class ShellPrefixAllowlistCard extends StatelessWidget {
       children: [
         (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
           rows.isEmpty
-              ? InkText.compact(
-                  l.t(L10nKey.settingsAgentShellAllowlistEmpty),
-                  color: t.inkMuted,
+              ? FolioEmptyState.compact(
+                  icon: BistreUiIcon.terminal,
+                  title: l.t(L10nKey.settingsAgentShellAllowlistEmpty),
                 )
               : bistreColumn([
                   ...rows,

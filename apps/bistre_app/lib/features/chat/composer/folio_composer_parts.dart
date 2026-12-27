@@ -206,18 +206,23 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
     final dur = l10n.formatDuration(_seconds * 1000);
     final detail = widget.reasonDetail?.trim() ?? '';
     final progress = (_seconds / _totalSeconds).clamp(0.0, 1.0);
-    final accent = theme.accentBrass;
+    final accent = theme.statusWarn;
     final bg = theme.reducedEffects
         ? theme.bgElevated
         : BistreHsv.blendOver(
-            accent.withValues(alpha: theme.isDark ? 0.07 : 0.038),
+            accent.withValues(alpha: theme.isDark ? 0.08 : 0.045),
             theme.bgCanvas,
           );
-    final hairline = theme.reducedEffects ? accent : theme.borderHairline;
+    final hairline = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: bg,
-        border: Border(top: BorderSide(color: hairline)),
+        border: Border(
+          top: BorderSide(color: hairline),
+          bottom: BorderSide(color: hairline),
+        ),
       ),
       child: Stack(
         children: [
@@ -225,14 +230,14 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
             start: 0,
             top: 0,
             bottom: 0,
-            width: 2,
+            width: 2.5,
             child: ColoredBox(
               key: const Key('backoff_notice_accent_bar'),
               color: accent,
             ),
           ),
           bistreColumn([
-            BistreSpacing.steb(14, 9, 8, 9).pad(
+            BistreSpacing.steb(14, 7, 8, 7).pad(
               bistreRow(
                 [
                   buildBannerIconBadge(
@@ -242,25 +247,28 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
                   ),
                   LabelControlLayout(
                     gap: BistreSpacing.s8,
-                    label: bistreColumn([
-                      InkText.caption(
-                        l10n.t(
-                          widget.attempt == null
-                              ? L10nKey.chatBackoffNotice
-                              : L10nKey.chatBackoffNoticeAttempt,
-                          {'duration': dur, 'attempt': ?widget.attempt},
-                        ),
-                        color: theme.inkPrimary,
-                        fontWeight: FontWeight.w500,
-                        tabularFigures: true,
-                      ),
-                      if (detail.isNotEmpty)
+                    label: Semantics(
+                      liveRegion: true,
+                      child: bistreColumn([
                         InkText.caption(
-                          l10n.tRawKey(detail),
-                          color: theme.inkSecondary,
-                          singleLine: true,
+                          l10n.t(
+                            widget.attempt == null
+                                ? L10nKey.chatBackoffNotice
+                                : L10nKey.chatBackoffNoticeAttempt,
+                            {'duration': dur, 'attempt': ?widget.attempt},
+                          ),
+                          color: theme.inkPrimary,
+                          fontWeight: FontWeight.w500,
+                          tabularFigures: true,
                         ),
-                    ], start: true),
+                        if (detail.isNotEmpty)
+                          InkText.caption(
+                            l10n.tRawKey(detail),
+                            color: theme.inkSecondary,
+                            singleLine: true,
+                          ),
+                      ], start: true),
+                    ),
                     control: EngravedButton(
                       label: l10n.t(L10nKey.chatActionRetryNow),
                       primary: true,

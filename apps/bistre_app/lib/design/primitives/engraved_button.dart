@@ -124,6 +124,7 @@ class _EngravedButtonState extends State<EngravedButton> {
                   theme.accentWax,
                   onFill: theme.onAccentWax,
                   amount: _pressed ? 0.14 : 0.07,
+                  minRatio: theme.reducedEffects ? 7.0 : 4.5,
                 )
               : theme.accentWax)
         : widget.destructive
@@ -208,7 +209,7 @@ class _EngravedButtonState extends State<EngravedButton> {
     Widget tint(Widget w) =>
         enabled ? w : BistreIconTintScope(color: fg, child: w);
     final padding = widget.pill
-        ? BistreSpacing.xy(10, 3)
+        ? BistreSpacing.xy(10, 4.0)
         : BistreSpacing.xy(
             widget.compact ? 12 : 14,
             widget.compact ? 6.0 * textScaleOf(context).clamp(1.0, 2.0) : 8.0,
@@ -251,7 +252,7 @@ class _EngravedButtonState extends State<EngravedButton> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context),
         enabled = widget.onPressed != null,
-        minH = widget.pill ? 24.0 : (widget.compact ? 34.0 : 38.0),
+        minH = widget.pill ? 26.0 : (widget.compact ? 34.0 : 38.0),
         tapSize = widget.pill
             ? (isPhoneWidth(context)
                   ? 48.0
@@ -280,7 +281,9 @@ class _EngravedButtonState extends State<EngravedButton> {
               enabled: enabled,
               hovered: hovered,
             );
-            final secondaryFocus = focused && !widget.primary;
+            final baseShadows = enabled && widget.primary
+                ? theme.cardShadow
+                : const <BoxShadow>[];
             return Listener(
               onPointerDown: enabled ? (_) => _setPressed(true) : null,
               onPointerUp: (_) => _setPressed(false),
@@ -291,18 +294,10 @@ class _EngravedButtonState extends State<EngravedButton> {
                   radius: widget.pill
                       ? BistreRadius.full
                       : BistreRadius.control,
-                  borderColor: secondaryFocus
-                      ? theme.accentBrass
-                      : palette.outline,
-                  borderWidth: secondaryFocus ? 2 : 1,
-                  boxShadow: !enabled || !widget.primary
-                      ? null
-                      : focused
-                      ? dualFocusRingShadows(
-                          theme,
-                          baseShadows: theme.cardShadow,
-                        )
-                      : theme.cardShadow,
+                  borderColor: palette.outline,
+                  boxShadow: enabled && focused
+                      ? dualFocusRingShadows(theme, baseShadows: baseShadows)
+                      : (baseShadows.isEmpty ? null : baseShadows),
                 ),
                 child: _buildContent(
                   context,
