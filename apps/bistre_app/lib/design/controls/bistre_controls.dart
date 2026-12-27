@@ -4,11 +4,9 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import '../primitives/bistre_icons.dart';
 import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'bistre_haptics.dart';
-import 'bistre_interactive.dart';
 
 export 'bistre_action_row.dart';
 export 'bistre_interactive.dart';
@@ -16,6 +14,7 @@ export 'bistre_segmented_control.dart';
 export 'bistre_selection_frame.dart';
 export 'bistre_settings_section.dart';
 export 'bistre_status_mark.dart';
+export 'bistre_switch.dart';
 export 'bistre_two_press_confirm.dart';
 
 /// Pure `package:flutter/widgets.dart` smooth VSYNC slider with keyboard support,
@@ -400,145 +399,4 @@ class BistreSliderPainter extends CustomPainter {
       old.thumbBorderWidth != thumbBorderWidth ||
       old.shadow != shadow ||
       old.focusHaloColor != focusHaloColor;
-}
-
-/// Pure-Widgets tactile toggle switch using GPU `Transform.translate` (zero layout animations).
-class BistreSwitch extends StatefulWidget {
-  const BistreSwitch({
-    super.key,
-    required this.value,
-    required this.onChanged,
-    required this.semanticsLabel,
-    this.reduceMotionOverride = false,
-    this.enabled = true,
-  });
-
-  final bool value, reduceMotionOverride, enabled;
-  final ValueChanged<bool> onChanged;
-  final String semanticsLabel;
-
-  @override
-  State<BistreSwitch> createState() => _BistreSwitchState();
-}
-
-class _BistreSwitchState extends State<BistreSwitch>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
-
-  double get _target => widget.value ? 1.0 : 0.0;
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(vsync: this, value: _target);
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_ctrl.isAnimating &&
-        BistreMotion.shouldReduceMotion(
-          context,
-          reduceMotionOverride: widget.reduceMotionOverride,
-        )) {
-      _ctrl.value = _target;
-    }
-  }
-
-  @override
-  void didUpdateWidget(BistreSwitch oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.value == widget.value) return;
-    final dur = BistreMotion.microDuration(
-      context,
-      reduceMotionOverride: widget.reduceMotionOverride,
-    );
-    _ctrl
-      ..duration = dur
-      ..reverseDuration = BistreMotion.leaveDuration(
-        context,
-        reduceMotionOverride: widget.reduceMotionOverride,
-      );
-    if (dur == Duration.zero) {
-      _ctrl.value = _target;
-    } else {
-      unawaited(widget.value ? _ctrl.forward() : _ctrl.reverse());
-    }
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  void _toggle() {
-    BistreHaptics.selection();
-    widget.onChanged(!widget.value);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final isRtl = Directionality.of(context) == TextDirection.rtl;
-    final enabled = widget.enabled;
-    final disabledTrack = theme.bgSurface.withValues(alpha: 0.5);
-    final offTrack = enabled ? theme.bgSurface : disabledTrack;
-    final onTrack = enabled ? theme.accentWax : disabledTrack;
-    final thumbChild = bistreDot(
-      widget.value ? theme.onAccentWax : theme.inkMuted,
-      18,
-      boxShadow: theme.cardShadow,
-    );
-    return TapTargetExpander(
-      minSize: minTapTarget,
-      child: BistreInteractive(
-        enabled: enabled,
-        toggled: widget.value,
-        semanticsLabel: widget.semanticsLabel,
-        pressScale: 1.0,
-        showDefaultFocusRing: false,
-        onTap: enabled ? _toggle : null,
-        builder: (context, _, focused) {
-          final offBorder = focused ? theme.accentBrass : theme.borderControl;
-          return RepaintBoundary(
-            child: SizedBox(
-              width: 42,
-              height: 24,
-              // Single controller drives both track color and thumb translation (zero EaseDecoration overhead).
-              child: AnimatedBuilder(
-                animation: _ctrl,
-                child: thumbChild,
-                builder: (context, child) {
-                  final t = BistreMotion.easeOut.transform(_ctrl.value);
-                  final dx = (isRtl ? -1.0 : 1.0) * (t * 18.0);
-                  return DecoratedBox(
-                    decoration: bistreBox(
-                      color: BistreHsv.lerpColor(offTrack, onTrack, t),
-                      radius: BistreRadius.full,
-                      borderColor: BistreHsv.lerpColor(
-                        offBorder,
-                        theme.accentWax,
-                        t,
-                      ),
-                      borderWidth: focused && !widget.value ? 2 : 1,
-                      boxShadow: focused && widget.value
-                          ? dualFocusRingShadows(theme)
-                          : null,
-                    ),
-                    child: (const EdgeInsetsDirectional.all(2)).pad(
-                      Transform.translate(
-                        offset: Offset(dx, 0),
-                        child: child,
-                      ).align(AlignmentDirectional.centerStart),
-                    ),
-                  );
-                },
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
 }

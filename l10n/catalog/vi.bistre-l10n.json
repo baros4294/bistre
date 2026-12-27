@@ -1458,13 +1458,6 @@
         }
       }
     },
-    "chat.context_estimate_hint": {
-      "message": "Được đếm trên thiết bị này, sau khi rút gọn.",
-      "context": "Footnote of the context breakdown popover",
-      "tone": "calm_editorial",
-      "max_chars": 96,
-      "placeholders": {}
-    },
     "chat.context_gauge.of_limit": {
       "message": "Đã dùng {used} trên {limit} token",
       "context": "Screen-reader label of the composer token gauge (conversation limit known)",
@@ -11922,6 +11915,39 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "viewer.index_search": {
+      "message": "Lọc tệp đính kèm…",
+      "context": "Search field placeholder inside the attachment viewer index drawer",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "viewer.index_toggle": {
+      "message": "Tệp đính kèm",
+      "context": "Toggles the vertical searchable attachment index inside the viewer",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "viewer.more_attachments": {
+      "message": "+{count} tệp nữa",
+      "context": "Overflow counter button when a message or draft has more attachments than fit cleanly",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "4"
+        }
+      }
+    },
+    "viewer.next_item": {
+      "message": "Tệp tiếp theo",
+      "context": "Navigates to the next attachment in the lightbox viewer",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "viewer.no_preview": {
       "message": "Không thể hiện tệp này ở đây.",
       "context": "The file viewer cannot show this kind of file",
@@ -11950,6 +11976,13 @@
       "max_chars": 16,
       "placeholders": {}
     },
+    "viewer.prev_item": {
+      "message": "Tệp trước",
+      "context": "Navigates to the previous attachment in the lightbox viewer",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "viewer.save_copy": {
       "message": "Lưu bản sao",
       "context": "Saves a copy of the file shown in the file viewer",
@@ -11975,6 +12008,27 @@
           "example": "256 KB"
         }
       }
+    },
+    "viewer.zoom_in": {
+      "message": "Phóng to",
+      "context": "Increases image magnification in the lightbox viewer",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "viewer.zoom_out": {
+      "message": "Thu nhỏ",
+      "context": "Decreases image magnification in the lightbox viewer",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "viewer.zoom_reset": {
+      "message": "Vừa khung xem",
+      "context": "Resets image zoom and pan to fit the lightbox stage",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
     },
     "voice.dictate.cancelled": {
       "message": "Đã dừng đọc chính tả.",

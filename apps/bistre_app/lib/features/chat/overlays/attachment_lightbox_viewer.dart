@@ -1,0 +1,643 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_theme.dart';
+import '../../../l10n/bistre_localizations.dart';
+import '../../../l10n/l10n_keys.g.dart';
+import '../../shell/controller/folio_controller_models.dart';
+import '../feed/folio_message_cards.dart' show attachmentIconFor;
+import 'attachment_lightbox_stage.dart';
+
+export 'attachment_lightbox_stage.dart'
+    show LightboxZoomController, kMaxPreviewDecodePx;
+
+/// Most bytes of a text file the viewer reads and lays out.
+const int kMaxViewerTextBytes = 256 * 1024;
+
+/// Bespoke editorial lightbox and file inspector for images, code/text files,
+/// PDFs, audio/video, and multi-attachment message sets.
+class AttachmentViewerModal extends StatefulWidget {
+  const AttachmentViewerModal({
+    super.key,
+    required this.attachment,
+    required this.reduceMotionOverride,
+    required this.onClose,
+    this.attachments = const [],
+    this.initialIndex = 0,
+    this.onSelectAttachment,
+    this.onOpenFolder,
+    this.onOpenInApp,
+    this.onSaveCopy,
+    this.onCopyPicture,
+    this.onPlay,
+    this.onStop,
+    this.onCopied,
+  });
+
+  final ComposerAttachment attachment;
+  final List<ComposerAttachment> attachments;
+  final int initialIndex;
+  final ValueChanged<int>? onSelectAttachment;
+  final bool reduceMotionOverride;
+  final VoidCallback onClose;
+
+  /// Each action is shown only when set (the platform and file allow it).
+  final VoidCallback? onOpenFolder, onOpenInApp, onSaveCopy, onCopyPicture;
+  final VoidCallback? onPlay, onStop, onCopied;
+
+  @override
+  State<AttachmentViewerModal> createState() => _AttachmentViewerModalState();
+}
+
+class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
+  final FocusNode _focusNode = FocusNode(debugLabel: 'attachment_lightbox');
+  final LightboxZoomController _zoom = LightboxZoomController();
+  late int _activeIndex;
+  bool _indexOpen = false;
+  (int, int)? _imageDims;
+  Future<(String, bool)?>? _textFuture;
+  String? _loadedText;
+
+  List<ComposerAttachment> get _items => widget.attachments.isNotEmpty
+      ? widget.attachments
+      : <ComposerAttachment>[widget.attachment];
+
+  ComposerAttachment get _current =>
+      _items[_activeIndex.clamp(0, _items.length - 1)];
+
+  bool get _isImage => _current.mimeType.startsWith('image/');
+  bool get _hasGallery => _items.length > 1;
+
+  bool _skipTextProbe(ComposerAttachment att) {
+    final mime = att.mimeType.toLowerCase();
+    return mime.startsWith('image/') ||
+        mime.startsWith('audio/') ||
+        mime.startsWith('video/') ||
+        mime == 'application/pdf';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _activeIndex = _resolveInitialIndex();
+    _loadCurrentText();
+  }
+
+  @override
+  void didUpdateWidget(covariant AttachmentViewerModal oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final prevId = oldWidget.attachment.id;
+    final nextIdx = _resolveInitialIndex();
+    if (widget.attachment.id != prevId ||
+        widget.attachments.length != oldWidget.attachments.length) {
+      _activeIndex = nextIdx;
+      _imageDims = null;
+      _loadCurrentText();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.onStop?.call();
+    _zoom.dispose();
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  int _resolveInitialIndex() {
+    final list = _items;
+    if (widget.initialIndex >= 0 && widget.initialIndex < list.length) {
+      return widget.initialIndex;
+    }
+    final idx = list.indexWhere((a) => a.id == widget.attachment.id);
+    return idx >= 0 ? idx : 0;
+  }
+
+  void _loadCurrentText() {
+    final att = _current;
+    _loadedText = null;
+    if (!_skipTextProbe(att) && att.path.isNotEmpty) {
+      final fut = _readTextIfUtf8(att.path);
+      _textFuture = fut;
+      unawaited(
+        fut.then((res) {
+          if (mounted && identical(_textFuture, fut)) {
+            setState(() => _loadedText = res?.$1);
+          }
+        }),
+      );
+    } else {
+      _textFuture = null;
+      if (att.inlineReference.isNotEmpty) {
+        _loadedText = att.inlineReference;
+      }
+    }
+  }
+
+  static Future<(String, bool)?> _readTextIfUtf8(String path) async {
+    final file = await File(path).open();
+    try {
+      final total = await file.length();
+      final bytes = await file.read(kMaxViewerTextBytes);
+      if (bytes.contains(0)) return null;
+      return (utf8.decode(bytes, allowMalformed: true), total > bytes.length);
+    } finally {
+      await file.close();
+    }
+  }
+
+  void _selectIndex(int index) {
+    final list = _items;
+    if (index < 0 || index >= list.length || index == _activeIndex) return;
+    setState(() {
+      _activeIndex = index;
+      _imageDims = null;
+      _loadCurrentText();
+    });
+    widget.onSelectAttachment?.call(index);
+  }
+
+  void _stepItem(int delta) {
+    if (!_hasGallery) return;
+    final next = (_activeIndex + delta).clamp(0, _items.length - 1);
+    _selectIndex(next);
+  }
+
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.escape) {
+      if (_indexOpen) {
+        setState(() => _indexOpen = false);
+      } else {
+        widget.onClose();
+      }
+      return KeyEventResult.handled;
+    }
+    final primaryFocus = FocusManager.instance.primaryFocus;
+    if (primaryFocus != null && primaryFocus != _focusNode && _indexOpen) {
+      return KeyEventResult.ignored;
+    }
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
+    if (key == LogicalKeyboardKey.arrowLeft && _hasGallery) {
+      _stepItem(isRtl ? 1 : -1);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowRight && _hasGallery) {
+      _stepItem(isRtl ? -1 : 1);
+      return KeyEventResult.handled;
+    }
+    if (_isImage && _current.path.isNotEmpty) {
+      if (key == LogicalKeyboardKey.equal ||
+          key == LogicalKeyboardKey.add ||
+          key == LogicalKeyboardKey.numpadAdd) {
+        _zoom.zoomIn();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.minus ||
+          key == LogicalKeyboardKey.numpadSubtract) {
+        _zoom.zoomOut();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.digit0 ||
+          key == LogicalKeyboardKey.numpad0) {
+        _zoom.reset();
+        return KeyEventResult.handled;
+      }
+    }
+    return KeyEventResult.ignored;
+  }
+
+  String _metadataLine(BistreLocalizationController l10n) {
+    final att = _current;
+    final parts = <String>[
+      if (_isImage && _imageDims != null)
+        '${_imageDims!.$1} × ${_imageDims!.$2}',
+      if (att.mimeType.isNotEmpty) att.mimeType,
+      if (att.sizeBytes > 0) l10n.fileSize(att.sizeBytes),
+    ];
+    return l10n.joinMeta(parts);
+  }
+
+  void _copyLoadedText() {
+    final text = _loadedText;
+    if (text == null || text.isEmpty) return;
+    unawaited(
+      Clipboard.setData(ClipboardData(text: text))
+          .then((_) => widget.onCopied?.call()),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final media = MediaQuery.sizeOf(context);
+    final isCompact = media.width < 600;
+    final maxW = isCompact
+        ? (media.width - 16).clamp(280.0, 584.0)
+        : (media.width * 0.92).clamp(320.0, 1080.0);
+    final maxH = (media.height * (isCompact ? 0.90 : 0.88)).clamp(260.0, 860.0);
+    final frameBorder = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
+    final pad = isCompact ? BistreSpacing.s8 : BistreSpacing.s16;
+
+    return FolioModalBackdrop(
+      debugLabel: 'attachment_lightbox',
+      onDismiss: widget.onClose,
+      reduceMotionOverride: widget.reduceMotionOverride,
+      child: Focus(
+        focusNode: _focusNode,
+        autofocus: true,
+        onKeyEvent: _handleKeyEvent,
+        child: Padding(
+          padding: EdgeInsetsDirectional.all(pad),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTap: () {},
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: maxW, maxHeight: maxH),
+              child: DecoratedBox(
+                key: const Key('attachment_lightbox_surface'),
+                decoration: BoxDecoration(
+                  color: theme.bgElevated,
+                  borderRadius: BistreRadius.circular(BistreRadius.r14),
+                  border: Border.all(color: frameBorder),
+                  boxShadow: theme.floatingShadow,
+                ),
+                child: ClipRRect(
+                  borderRadius: BistreRadius.circular(BistreRadius.r14 - 1),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _buildHeader(theme, l10n),
+                      const FolioDivider(),
+                      Flexible(child: _buildStageArea(theme, l10n, isCompact)),
+                      ..._buildBottomBar(theme, l10n),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+  ) {
+    final att = _current;
+    final meta = _metadataLine(l10n);
+    final icon = attachmentIconFor(att.mimeType, att.name);
+    final hasCopyText = _loadedText != null && _loadedText!.isNotEmpty;
+
+    return Padding(
+      padding: BistreSpacing.steb(16, 10, 10, 10),
+      child: bistreRow(
+        [
+          icon.glyph(15, theme.accentBrass),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 1,
+              children: [
+                InkText(
+                  att.name,
+                  role: InkTextRole.titleMedium,
+                  color: theme.inkPrimary,
+                  singleLine: true,
+                  isHeader: true,
+                ),
+                if (meta.isNotEmpty)
+                  InkText.caption(
+                    meta,
+                    color: theme.inkMuted,
+                    singleLine: true,
+                    tabularFigures: true,
+                  ),
+              ],
+            ),
+          ),
+          if (hasCopyText)
+            BistreIconButton(
+              key: const Key('lightbox_copy_text'),
+              icon: BistreUiIcon.copy,
+              size: 14,
+              dimension: 34,
+              semanticsLabel: l10n.t(L10nKey.chatActionCopy),
+              onPressed: _copyLoadedText,
+            ),
+          if (_hasGallery)
+            BistreIconButton(
+              key: const Key('lightbox_index_toggle'),
+              icon: BistreUiIcon.search,
+              size: 14,
+              dimension: 34,
+              active: _indexOpen,
+              semanticsLabel: l10n.t(L10nKey.viewerIndexToggle),
+              onPressed: () => setState(() => _indexOpen = !_indexOpen),
+            ),
+          bistreCloseButton(
+            l10n.t(L10nKey.shellClose),
+            widget.onClose,
+            size: 15,
+            dimension: 34,
+          ),
+        ],
+        spacing: 8,
+        max: true,
+      ),
+    );
+  }
+
+  Widget _buildStageArea(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    bool isCompact,
+  ) {
+    final stage = _buildPrimaryStage(theme, l10n);
+    if (!_indexOpen || !_hasGallery) return stage;
+    final indexPane = LightboxAttachmentIndex(
+      key: const Key('lightbox_attachment_index'),
+      items: _items,
+      activeIndex: _activeIndex,
+      searchFieldKey: const Key('lightbox_index_search'),
+      onSelect: (idx) {
+        _selectIndex(idx);
+        if (isCompact) setState(() => _indexOpen = false);
+      },
+    );
+    if (isCompact) {
+      return SizedBox(height: 280, child: indexPane);
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(width: 260, child: indexPane),
+        SizedBox(
+          width: 1,
+          child: ColoredBox(
+            color: theme.reducedEffects
+                ? theme.borderControl
+                : theme.borderHairline,
+          ),
+        ),
+        Expanded(child: stage),
+      ],
+    );
+  }
+
+  Widget _buildPrimaryStage(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+  ) {
+    final att = _current;
+    final noPrev = _buildUnsupportedPlate(theme, l10n);
+    if (_isImage && att.path.isNotEmpty) {
+      return ColoredBox(
+        color: theme.bgCanvas,
+        child: LightboxImageStage(
+          key: ValueKey<String>('lightbox_img_${att.id}_${att.path}'),
+          path: att.path,
+          semanticLabel: att.name.trim().isNotEmpty
+              ? att.name.trim()
+              : l10n.t(L10nKey.viewerImageFallback),
+          zoomController: _zoom,
+          reduceMotionOverride: widget.reduceMotionOverride,
+          errorFallback: noPrev,
+          onDimensionsResolved: (dims) {
+            if (mounted && _imageDims != dims) {
+              setState(() => _imageDims = dims);
+            }
+          },
+        ),
+      );
+    }
+    final textFuture = _textFuture;
+    if (textFuture == null) {
+      return att.inlineReference.isNotEmpty
+          ? LightboxTextStage(
+              text: att.inlineReference,
+              fileName: att.name,
+              truncated: false,
+              truncatedNote: '',
+            )
+          : noPrev;
+    }
+    return FutureBuilder<(String, bool)?>(
+      future: textFuture,
+      builder: (context, snap) => snap.connectionState != ConnectionState.done
+          ? const SizedBox(height: 64)
+          : switch (snap.hasError ? null : snap.data) {
+              final data? => LightboxTextStage(
+                text: data.$1,
+                fileName: att.name,
+                truncated: data.$2,
+                truncatedNote: l10n.t(L10nKey.viewerTextCut, {
+                  'size': l10n.fileSize(kMaxViewerTextBytes),
+                }),
+              ),
+              null => noPrev,
+            },
+    );
+  }
+
+  Widget _buildUnsupportedPlate(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+  ) {
+    final att = _current;
+    final icon = attachmentIconFor(att.mimeType, att.name);
+    return Padding(
+      padding: BistreSpacing.xy(BistreSpacing.s24, BistreSpacing.s24),
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 8,
+          children: [
+            icon.glyph(24, theme.inkMuted),
+            InkText.compact(
+              l10n.t(L10nKey.viewerNoPreview),
+              color: theme.inkMuted,
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _buildBottomBar(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+  ) {
+    final showZoom = _isImage && _current.path.isNotEmpty;
+    final actionBtns = <Widget>[
+      for (final (k, i, cb) in [
+        (L10nKey.viewerPlay, BistreUiIcon.volume, widget.onPlay),
+        (L10nKey.chatActionStop, BistreUiIcon.stop, widget.onStop),
+        (L10nKey.viewerCopyPicture, BistreUiIcon.copy, widget.onCopyPicture),
+        (L10nKey.viewerSaveCopy, BistreUiIcon.download, widget.onSaveCopy),
+        (L10nKey.viewerOpenApp, BistreUiIcon.exportIcon, widget.onOpenInApp),
+        (
+          L10nKey.settingsStorageOpenFolder,
+          BistreUiIcon.folder,
+          widget.onOpenFolder,
+        ),
+      ])
+        if (cb != null)
+          EngravedButton(
+            label: l10n.t(k),
+            compact: true,
+            icon: i,
+            onPressed: cb,
+          ),
+    ];
+    if (!showZoom && !_hasGallery && actionBtns.isEmpty) {
+      return const <Widget>[];
+    }
+    return <Widget>[
+      const FolioDivider(),
+      Padding(
+        padding: BistreSpacing.steb(12, 8, 12, 8),
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          alignment: WrapAlignment.spaceBetween,
+          children: [
+            if (_hasGallery) _buildGalleryNav(theme, l10n),
+            if (showZoom) _buildZoomControls(theme, l10n),
+            if (actionBtns.isNotEmpty)
+              bistreWrap(actionBtns, spacing: 8, center: true),
+          ],
+        ),
+      ),
+    ];
+  }
+
+  Widget _buildGalleryNav(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+  ) => bistreRow([
+    BistreIconButton(
+      key: const Key('lightbox_prev_item'),
+      icon: BistreUiIcon.chevronStart,
+      size: 14,
+      dimension: 30,
+      semanticsLabel: l10n.t(L10nKey.viewerPrevItem),
+      onPressed: _activeIndex > 0 ? () => _stepItem(-1) : null,
+    ),
+    InkText.caption(
+      '${_activeIndex + 1} / ${_items.length}',
+      key: const Key('lightbox_counter'),
+      color: theme.inkSecondary,
+      fontWeight: FontWeight.w500,
+      singleLine: true,
+      tabularFigures: true,
+    ),
+    BistreIconButton(
+      key: const Key('lightbox_next_item'),
+      icon: BistreUiIcon.chevronEnd,
+      size: 14,
+      dimension: 30,
+      semanticsLabel: l10n.t(L10nKey.viewerNextItem),
+      onPressed: _activeIndex < _items.length - 1 ? () => _stepItem(1) : null,
+    ),
+  ], spacing: 4);
+
+  Widget _buildZoomControls(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+  ) => ListenableBuilder(
+    listenable: _zoom,
+    builder: (_, _) => bistreRow([
+      _ZoomStepButton(
+        key: const Key('lightbox_zoom_out'),
+        label: '−',
+        semanticsLabel: l10n.t(L10nKey.viewerZoomOut),
+        enabled: _zoom.canZoomOut,
+        onTap: _zoom.zoomOut,
+      ),
+      BistreInteractive(
+        key: const Key('lightbox_zoom_reset'),
+        semanticsLabel: l10n.t(L10nKey.viewerZoomReset),
+        onTap: _zoom.reset,
+        builder: (_, hovered, _) => Padding(
+          padding: BistreSpacing.xy(6, 4),
+          child: InkText.caption(
+            '${_zoom.percent}%',
+            color: hovered ? theme.inkPrimary : theme.inkSecondary,
+            fontWeight: FontWeight.w500,
+            singleLine: true,
+            tabularFigures: true,
+          ),
+        ),
+      ),
+      _ZoomStepButton(
+        key: const Key('lightbox_zoom_in'),
+        label: '+',
+        semanticsLabel: l10n.t(L10nKey.viewerZoomIn),
+        enabled: _zoom.canZoomIn,
+        onTap: _zoom.zoomIn,
+      ),
+    ], spacing: 2),
+  );
+}
+
+class _ZoomStepButton extends StatelessWidget {
+  const _ZoomStepButton({
+    super.key,
+    required this.label,
+    required this.semanticsLabel,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  final String label, semanticsLabel;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    return BistreInteractive(
+      semanticsLabel: semanticsLabel,
+      onTap: enabled ? onTap : null,
+      builder: (_, hovered, _) => SizedBox.square(
+        dimension: 28,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: enabled && hovered ? theme.hoverTint : null,
+            borderRadius: BistreRadius.control,
+          ),
+          child: Center(
+            child: InkText.compact(
+              label,
+              color: enabled ? theme.inkPrimary : theme.inkMuted,
+              fontWeight: FontWeight.w500,
+              singleLine: true,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

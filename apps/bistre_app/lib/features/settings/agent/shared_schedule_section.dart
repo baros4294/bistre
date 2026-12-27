@@ -88,6 +88,7 @@ class _SharedScheduleListState extends State<SharedScheduleList> {
           BistreSwitch(
             value: job.enabled,
             semanticsLabel: job.name,
+            reduceMotionOverride: widget.controller.reduceMotionOverride,
             onChanged: (v) => unawaited(
               widget.controller.memoryCronController.toggleCronJobEnabled(
                 job,

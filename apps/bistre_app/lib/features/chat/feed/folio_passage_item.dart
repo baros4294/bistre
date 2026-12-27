@@ -300,30 +300,11 @@ class _PassageItemState extends State<PassageItem>
             if (widget.node.attachments.isNotEmpty &&
                 (isAssistant || widget.prefs.showSentFiles))
               BistreSpacing.only(t: 8).pad(
-                bistreWrap(
-                  [
-                    // A picture as a thumbnail; any other file as a type icon,
-                    // the name shortened in the middle so its extension stays,
-                    // and the size.
-                    for (final a in widget.node.attachments)
-                      if (widget.attachmentPath case final pathOf?
-                          when a.mimeType.startsWith('image/') &&
-                              a.mimeType != 'image/svg+xml')
-                        SentPictureThumb(
-                          path: pathOf(a),
-                          name: a.name,
-                          onOpen: () => widget.onOpenAttachment(a),
-                        )
-                      else
-                        SentAttachmentCard(
-                          name: a.name,
-                          mimeType: a.mimeType,
-                          sizeBytes: a.sizeBytes,
-                          onOpen: () => widget.onOpenAttachment(a),
-                        ),
-                  ],
-                  spacing: BistreSpacing.s8,
-                  runSpacing: BistreSpacing.s4,
+                SentAttachmentStrip(
+                  attachments: widget.node.attachments,
+                  attachmentPath: widget.attachmentPath,
+                  reduceMotionOverride: widget.reduceMotionOverride,
+                  onOpenAttachment: widget.onOpenAttachment,
                 ),
               ),
             if (isAssistant &&
