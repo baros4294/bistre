@@ -53,24 +53,51 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Read pinned Flutter version from ci.yml
+      - name: Read pinned Flutter and Rust versions from ci.yml
         id: toolchain
         shell: bash
         run: |
           set -euo pipefail
           flutter_version="$(sed -nE 's/^  FLUTTER_VERSION: "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' .github/workflows/ci.yml | head -n 1)"
           if ! [[ "$flutter_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "ERROR: could not parse FLUTTER_VERSION from .github/workflows/ci.yml"
+            echo "ERROR: could not parse FLUTTER_VERSION from .github/workflows/ci.yml" >&2
+            exit 1
+          fi
+          rust_version="$(sed -nE 's/^  RUST_VERSION: "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' .github/workflows/ci.yml | head -n 1)"
+          if ! [[ "$rust_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "ERROR: could not parse RUST_VERSION from .github/workflows/ci.yml" >&2
             exit 1
           fi
           printf 'flutter_version=%s\n' "$flutter_version" >> "$GITHUB_OUTPUT"
+          printf 'rust_version=%s\n' "$rust_version" >> "$GITHUB_OUTPUT"
       - name: Setup Flutter SDK
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout on verified refs/heads/main
         with:
           flutter-version: ${{ steps.toolchain.outputs.flutter_version }}
-          channel: stable
-          cache: false
-          pub-cache: false
+      - name: Restore cached libbistre_ffi library
+        id: ffi-lib-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/debug/libbistre_ffi.so
+          key: bistre-ffi-debug-v2-${{ runner.os }}-${{ steps.toolchain.outputs.rust_version }}-${{ hashFiles('crates/bistre-ffi/**', 'crates/bistre-protocol/**', 'crates/bistre-protocol-macros/**', 'crates/bistre-ipc-client/**', 'crates/bistre-crypto/**', 'Cargo.toml', 'Cargo.lock') }}
+      - name: Setup Rust toolchain on FFI cache miss
+        if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout on verified refs/heads/main
+        env:
+          RUST_VERSION: ${{ steps.toolchain.outputs.rust_version }}
+        with:
+          cache-shared-key: rust-fortress-v4-ubuntu-24.04
+          cache-workspace-crates: "true"
+          cache-save-if: "false"
+      - name: Build libbistre_ffi library on cache miss
+        if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          CARGO_INCREMENTAL: "0"
+          CARGO_PROFILE_DEV_DEBUG: "0"
+        run: |
+          set -euo pipefail
+          cargo build --locked -p bistre-ffi
       - name: Restore or save cached Arabic fallback font
         id: arabic-font-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -93,7 +120,6 @@ jobs:
           BISTRE_CAPTURE_GALLERY: "1"
         run: |
           set -euo pipefail
-          bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
           stage_dir="$(mktemp -d)"
           trap 'rm -rf "$stage_dir"' EXIT
           export BISTRE_ARABIC_FONT="${HOME}/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf"
