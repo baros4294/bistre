@@ -2,10 +2,13 @@
 /// catalogs, high-DPI PNG capture, and a seeded gateway over [RecordingStubGateway].
 ///
 /// For any UI/UX, layout, or motion change, pair these static screenshots and Linux gallery
-/// goldens with an audit of the full 60 fps animated WebP walkthrough (`16 ms` VSYNC steps)
-/// covering end-to-end motion smoothness, easing and spring settlement, frame-to-frame
-/// continuity, zero layout jank/glitches/overflows/clipping, zero blank or flash frames,
-/// and clean state transitions.
+/// goldens with an audit of the full 60 fps animated WebP walkthrough
+/// (`docs/assets/bistre-demo-60fps.webp`, captured at `16 ms` VSYNC steps via
+/// `cd apps/bistre_app && BISTRE_CAPTURE_DEMO=1 flutter test --no-pub test/demo_capture.dart`
+/// from `apps/bistre_app/test/demo_capture.dart` and assembled via
+/// `python3 tools/assemble_demo_webp.py`) covering end-to-end motion smoothness, easing and
+/// spring settlement, frame-to-frame continuity, zero layout jank/glitches/overflows/clipping,
+/// zero blank or flash frames, and clean state transitions.
 library;
 
 import 'dart:io';
