@@ -393,7 +393,7 @@ void main() {
     testWidgets('EngravedIcon clears cache and icons cap at 1.5x', (
       tester,
     ) async {
-      EngravedIcon.clearRasterCache();
+      EngravedIcon.clearPictureCache();
       await pumpOverlayEngravedIcon(
         tester,
         BistreUiIcon.send,

@@ -79,7 +79,10 @@ class MainActivity : FlutterActivity() {
     private var firstFrameDrawCompleted: Boolean = false
     private var pendingFirstFrameResult: MethodChannel.Result? = null
     private var deferredMaintenanceIdleHandler: MessageQueue.IdleHandler? = null
+    private var deferredMaintenanceCompleted: Boolean = false
+    private val pendingDeferredMaintenanceResults = mutableListOf<MethodChannel.Result>()
     internal val mirrorSyncScheduleCountForTest = AtomicInteger(0)
+    internal val hostMemoryTrimCountForTest = AtomicInteger(0)
     internal val isAudioPlayerInitializedForTest: Boolean
         get() = audioPlayer != null
 
@@ -373,15 +376,21 @@ class MainActivity : FlutterActivity() {
                 deferredMaintenanceIdleHandler = null
                 if (!lifecycleCoordinator.isDestroyed) {
                     lifecycleCoordinator.executeIo {
-                        runCatching {
-                            installBaselineProfileIfNeeded(appContext)
-                        }
-                        runCatching {
-                            SharedFiles.pruneStaleCacheDir(File(appContext.cacheDir, SharedFiles.SAF_PICKED_DIR))
-                            SharedFiles.pruneStaleCacheDir(File(appContext.cacheDir, SharedFiles.SAF_EXPORTS_DIR))
-                            SharedFiles.pruneStaleCacheDir(File(appContext.cacheDir, SharedFiles.SHARED_PASTE_DIR))
-                            pruneStaleAudioTempFiles(appContext.cacheDir)
-                            SafWorkspaceMirror.pruneStaleTermuxStaging(appContext)
+                        try {
+                            runCatching {
+                                installBaselineProfileIfNeeded(appContext)
+                            }
+                            runCatching {
+                                SharedFiles.pruneStaleCacheDir(File(appContext.cacheDir, SharedFiles.SAF_PICKED_DIR))
+                                SharedFiles.pruneStaleCacheDir(File(appContext.cacheDir, SharedFiles.SAF_EXPORTS_DIR))
+                                SharedFiles.pruneStaleCacheDir(File(appContext.cacheDir, SharedFiles.SHARED_PASTE_DIR))
+                                pruneStaleAudioTempFiles(appContext.cacheDir)
+                                SafWorkspaceMirror.pruneStaleTermuxStaging(appContext)
+                            }
+                        } finally {
+                            lifecycleCoordinator.postMain {
+                                markDeferredMaintenanceCompleted()
+                            }
                         }
                     }
                 }
@@ -389,6 +398,34 @@ class MainActivity : FlutterActivity() {
             }
             deferredMaintenanceIdleHandler = idleHandler
             Looper.myQueue().addIdleHandler(idleHandler)
+        }
+    }
+
+    private fun markDeferredMaintenanceCompleted() {
+        deferredMaintenanceCompleted = true
+        if (pendingDeferredMaintenanceResults.isEmpty()) return
+        val pending = ArrayList(pendingDeferredMaintenanceResults)
+        pendingDeferredMaintenanceResults.clear()
+        for (cb in pending) {
+            lifecycleCoordinator.deliverSuccess(cb, true)
+        }
+    }
+
+    private fun performCoordinatedMemoryTrim(result: MethodChannel.Result) {
+        hostMemoryTrimCountForTest.incrementAndGet()
+        runCatching {
+            flutterEngine?.dartExecutor?.notifyLowMemoryWarning()
+        }
+        lifecycleCoordinator.executeIo(
+            onRejected = { lifecycleCoordinator.deliverSuccess(result, true) },
+        ) {
+            try {
+                runCatching {
+                    Runtime.getRuntime().gc()
+                }
+            } finally {
+                lifecycleCoordinator.postSuccess(result, true)
+            }
         }
     }
 
@@ -1055,6 +1092,16 @@ class MainActivity : FlutterActivity() {
                         lifecycleCoordinator.deliverSuccess(pendingFirstFrameResult, true)
                         pendingFirstFrameResult = result
                     }
+                }
+                AndroidHostContract.METHOD_WAIT_FOR_DEFERRED_MAINTENANCE -> {
+                    if (deferredMaintenanceCompleted) {
+                        result.success(true)
+                    } else {
+                        pendingDeferredMaintenanceResults.add(result)
+                    }
+                }
+                AndroidHostContract.METHOD_TRIM_HOST_MEMORY -> {
+                    performCoordinatedMemoryTrim(result)
                 }
                 else -> result.notImplemented()
             }
