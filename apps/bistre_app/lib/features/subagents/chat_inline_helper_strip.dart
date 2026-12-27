@@ -48,9 +48,6 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
                     child: KeyedSubtree(
                       key: const ValueKey<String>('chat_inline_helper_strip'),
                       child: FolioSurface(
-                        tone: FolioTone.elevated,
-                        borderRadius: BistreRadius.r12,
-                        boxShadow: theme.cardShadow,
                         padding: EdgeInsets.zero,
                         child: bistreColumn([
                           _buildHeader(ctx, theme, l10n, runs.length),
@@ -158,7 +155,7 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
               focusBorderRadius: 6,
               onTap: inspect,
               builder: (_, hovered, _) => bistrePanel(
-                hovered ? theme.hoverTint : theme.bgElevated,
+                hovered ? theme.hoverTint : const Color(0x00000000),
                 radius: BistreRadius.tiny,
                 padding: BistreSpacing.xy(4, 3),
                 child: bistreWrap(

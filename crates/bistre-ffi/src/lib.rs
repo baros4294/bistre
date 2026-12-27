@@ -80,31 +80,37 @@ pub(crate) fn reclaim_allocator_memory() {
     }
 }
 
-/// Initializes `rustls-platform-verifier` with the Android application context and class loader.
-/// Must be called from `MainActivity` before the first HTTPS request on Android.
-#[cfg(target_os = "android")]
+/// Registers the Android `JavaVM` and `AndroidHttpBridge` class reference when `libbistre_ffi.so`
+/// is loaded so `bistre-core` can bridge HTTP and TLS through Android platform APIs.
+///
+/// # Safety
+/// Must only be invoked by the Android ART runtime during `System.loadLibrary` with a valid `vm_ptr`.
+#[cfg(all(target_os = "android", feature = "in-process-engine"))]
 #[expect(
     unsafe_code,
-    reason = "JNI entrypoint exported for Android MainActivity to initialize rustls-platform-verifier."
+    reason = "JNI_OnLoad entrypoint required by Android JVM to capture JavaVM and cache AndroidHttpBridge class."
 )]
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_bistre_bistre_1app_MainActivity_nativeInitTlsVerifier<'caller>(
-    mut unowned_env: jni::EnvUnowned<'caller>,
-    _class: jni::objects::JClass<'caller>,
-    context: jni::objects::JObject<'caller>,
-) -> jni::sys::jboolean {
-    if let Ok(ok) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        unowned_env
-            .with_env(|env| -> jni::errors::Result<bool> {
-                rustls_platform_verifier::android::init_with_env(env, context)?;
-                Ok(true)
-            })
-            .resolve::<jni::errors::LogErrorAndDefault>()
-    })) {
-        ok
+pub unsafe extern "system" fn JNI_OnLoad(
+    vm_ptr: *mut jni::sys::JavaVM,
+    _reserved: *mut core::ffi::c_void,
+) -> jni::sys::jint {
+    let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        // SAFETY: `vm_ptr` is provided by the Android ART runtime during `System.loadLibrary`.
+        let vm = unsafe { jni::JavaVM::from_raw(vm_ptr) };
+        let registered = vm.attach_current_thread(|env| -> jni::errors::Result<()> {
+            let cls = env.find_class(jni::jni_str!("dev/bistre/bistre_app/AndroidHttpBridge"))?;
+            let global = env.new_global_ref(cls)?;
+            bistre_core::register_android_jvm(vm.clone(), global);
+            Ok(())
+        });
+        registered.is_ok()
+    }));
+    if let Ok(true) = ok {
+        jni::sys::JNI_VERSION_1_6
     } else {
-        tracing::error!("panic caught at Android JNI TLS verifier boundary");
-        false
+        tracing::error!("failed to initialize Android JNI HTTP/TLS bridge in JNI_OnLoad");
+        jni::sys::JNI_ERR
     }
 }
 

@@ -23,8 +23,6 @@ mod guard_tests;
 #[path = "../providers_tests.rs"]
 mod tests;
 
-use std::sync::OnceLock;
-
 use bistre_protocol::{BistreResult, MoneyMicros, ProviderProfile, UsageMetrics};
 
 use crate::http_clients::HttpClient;
@@ -37,7 +35,6 @@ pub(crate) use crate::request_body::{
     StreamFallbackInput, build_stream_fallback_request, build_stream_fallback_request_full,
     build_stream_request,
 };
-pub(crate) use crate::tps_metrics::insert_stream_usage_meta;
 #[cfg(test)]
 pub(crate) use crate::wire_parse::parse_models_payload;
 #[cfg(test)]
@@ -66,21 +63,6 @@ pub(crate) fn estimate_cost_micros(
         return Some(MoneyMicros::ZERO);
     }
     rates.and_then(|r| r.cost_for_dialect(provider.dialect, usage))
-}
-
-static CRYPTO_PROVIDER_INIT: OnceLock<()> = OnceLock::new();
-
-/// Ensures the `rustls` `ring` crypto provider is installed once before constructing [`HttpClient`].
-pub(crate) fn ensure_tls_provider() {
-    CRYPTO_PROVIDER_INIT.get_or_init(|| {
-        // `Err` only means another provider was installed first, which is equally valid.
-        if rustls::crypto::ring::default_provider()
-            .install_default()
-            .is_err()
-        {
-            tracing::debug!("rustls crypto provider already installed");
-        }
-    });
 }
 
 /// Builds or returns the shared wake-aware provider [`HttpClient`] (`D5-4`).

@@ -36,5 +36,4 @@ tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
-jni = "0.22"
-rustls-platform-verifier.workspace = true
+jni.workspace = true
