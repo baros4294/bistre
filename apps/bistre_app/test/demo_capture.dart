@@ -167,42 +167,41 @@ Future<void> _recordShowcase(
   // Beat 1: Clean Home / Editorial Welcome centerpiece in Warm Sepia.
   await ctrl.threadController.createNewFolio();
   await tester.pumpAndSettle();
-  await rec.hold(42);
+  await rec.hold(105);
 
-  // Beat 2: Quiet borderless composer interaction on Welcome.
+  // Beat 2: Quiet borderless composer interaction on Welcome (1-char-at-a-time).
   final composerField = find.descendant(
     of: find.byType(FolioComposer),
     matching: find.byType(EditableText),
   );
   await tester.tap(composerField);
-  await rec.animate(6);
+  await rec.animate(10);
   await _typeGradually(
     tester,
     rec,
     composerField,
     'Compare SQLite WAL checkpoints',
-    framesPerChunk: 2,
-    chunkSize: 3,
+    framesPerChar: 2,
   );
-  await rec.hold(24);
+  await rec.hold(48);
   await tester.enterText(composerField, '');
   FocusManager.instance.primaryFocus?.unfocus();
-  await rec.animate(8);
+  await rec.animate(10);
 
-  // Beat 3: Sidebar thread switching + Thought VSYNC disclosure + Shared Todo Ledger + @ mentions.
+  // Beat 3: Sidebar thread switch + Thought VSYNC disclosure + Shared Todo Ledger + @ mentions.
   await tester.tap(find.text('Refactor SQLite WAL actor').first);
-  await rec.animate(18);
+  await rec.animate(16);
   await ctrl.refreshTodos();
   await ctrl.libraryController.ensureLibraryLoaded();
   await rec.animate(10);
-  await rec.hold(24);
+  await rec.hold(54);
 
   // Expand and collapse the VSYNC Thought 2s disclosure row.
   final thoughtToggle = find.textContaining('Thought');
   if (thoughtToggle.evaluate().isNotEmpty) {
     await tester.tap(thoughtToggle.first);
-    await rec.animate(18);
-    await rec.hold(34);
+    await rec.animate(16);
+    await rec.hold(96);
     await tester.tap(thoughtToggle.first);
     await rec.animate(14);
   }
@@ -211,43 +210,43 @@ Future<void> _recordShowcase(
   final todoToggle = find.byKey(const Key('shared_todo_ledger_toggle'));
   if (todoToggle.evaluate().isNotEmpty) {
     await tester.tap(todoToggle);
-    await rec.animate(18);
-    await rec.hold(32);
+    await rec.animate(16);
+    await rec.hold(96);
     await tester.tap(todoToggle);
-    await rec.animate(12);
+    await rec.animate(14);
   }
 
   // Live @ context mention popup above the docked composer.
   await tester.tap(composerField);
   await tester.enterText(composerField, '@');
   await rec.animate(14);
-  await rec.hold(38);
+  await rec.hold(96);
   await tester.enterText(composerField, '');
   FocusManager.instance.primaryFocus?.unfocus();
-  await rec.animate(10);
+  await rec.animate(12);
 
   // Beat 4: Live streaming reply (Thinking + Tool timeline + 60 fps token stream).
   await _recordLiveStreamingBeat(tester, gw, rec);
 
   // Beat 5: Sidebar switch to Rich Technical Artifacts (LaTeX, GFM Table, Mermaid).
   await tester.tap(find.text('Architecture & Benchmark Report').first);
-  await rec.animate(18);
+  await rec.animate(16);
   await _scrollFeedSmoothly(tester, rec, targetFraction: 0.0, steps: 2);
-  await rec.hold(20);
-  await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 38);
-  await rec.hold(42);
+  await rec.hold(78);
+  await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 105);
+  await rec.hold(102);
 
   // Beat 6: Studio Workbench (Work + Files tabs) & full-width Diff Review.
   await tester.tap(find.text('Refactor SQLite WAL actor').first);
   await rec.animate(16);
 
   ctrl.openStudioPane();
-  await rec.animate(22);
-  await rec.hold(32);
+  await rec.animate(18);
+  await rec.hold(96);
 
   ctrl.setWorkbenchTab(WorkbenchTab.files);
-  await rec.animate(18);
-  await rec.hold(32);
+  await rec.animate(14);
+  await rec.hold(96);
 
   // Close Studio completely so Diff Review spans the full reading column.
   ctrl.toggleWorkbench();
@@ -255,43 +254,60 @@ Future<void> _recordShowcase(
 
   // Full-width Diff Review: Diff-Highlight -> Side-by-Side transition.
   ctrl.toggleLatestForkCompare();
-  await rec.animate(20);
-  await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 16);
-  await rec.hold(36);
+  await rec.animate(18);
+  await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 32);
+  await rec.hold(96);
 
   final sideBySide = find.text('Side-by-Side');
   if (sideBySide.evaluate().isNotEmpty) {
     await tester.tap(sideBySide.first);
     await rec.animate(18);
-    await rec.hold(40);
+    await rec.hold(102);
   }
   ctrl.toggleLatestForkCompare();
   await rec.animate(14);
 
-  // Beat 7: Editorial Settings + smooth Warm Sepia -> Warm Dark theme shift.
+  // Beat 7: Editorial Settings + clean Warm Sepia -> Warm Dark theme shift.
   ctrl.openSettings(SettingsTab.appearance);
-  await rec.animate(18);
-  await rec.hold(32);
+  // Skip the initial opacity=0 frame of FolioFadeSlide so zero blank frames appear.
+  await tester.pump(_kFrameStep);
+  await rec.animate(16);
+  await rec.hold(96);
 
-  await ctrl.applySettingMutation(
-    const EngineSettingMutation.textValue('theme', 'night'),
-    quiet: true,
-  );
-  await rec.animate(22);
-  await rec.hold(36);
+  await _switchThemeCleanly(tester, ctrl, 'night');
+  await rec.hold(96);
 
   // Return to live chat in Warm Dark.
   ctrl.closeSettings();
-  await rec.animate(18);
-  await rec.hold(44);
+  await rec.animate(16);
+  await rec.hold(102);
 
-  // Beat 8: Seamless loop back to Warm Sepia Editorial Welcome.
+  // Beat 8: Seamless pixel-identical loop back to Warm Sepia Editorial Welcome.
+  // Tap the existing "New chat" sidebar entry instead of creating a duplicate row.
+  await _switchThemeCleanly(tester, ctrl, 'day');
+  final newChatRow = find.text('New chat');
+  if (newChatRow.evaluate().isNotEmpty) {
+    await tester.tap(newChatRow.first);
+  }
+  await rec.animate(18);
+  await tester.pumpAndSettle();
+  await rec.captureFrame();
+}
+
+/// Applies a theme change and settles `EaseDecoration` / `AnimatedContainer` tweens
+/// off-camera so the recording never captures contrast ghosting frames.
+Future<void> _switchThemeCleanly(
+  WidgetTester tester,
+  FolioController ctrl,
+  String themeId,
+) async {
   await ctrl.applySettingMutation(
-    const EngineSettingMutation.textValue('theme', 'day'),
+    EngineSettingMutation.textValue('theme', themeId),
     quiet: true,
   );
-  await ctrl.threadController.createNewFolio();
-  await rec.animate(20);
+  // Settle BistreMotion.micro/travelling cross-fades before capturing the new palette.
+  await tester.pump(const Duration(milliseconds: 240));
+  await tester.pump(_kFrameStep);
 }
 
 Future<void> _recordLiveStreamingBeat(
@@ -300,7 +316,7 @@ Future<void> _recordLiveStreamingBeat(
   _DemoRecorder rec,
 ) async {
   gw.emit(const RunStartedEvent(threadId: 't-1', nodeId: 'live-demo'));
-  await rec.animate(6);
+  await rec.animate(8);
 
   gw.emit(
     const ThinkingDeltaEvent(
@@ -309,7 +325,7 @@ Future<void> _recordLiveStreamingBeat(
       delta: 'Checking WAL frame count and concurrent reader latency.',
     ),
   );
-  await rec.animate(10);
+  await rec.animate(24);
 
   gw.emit(
     const ToolExecutionUpdatedEvent(
@@ -323,7 +339,7 @@ Future<void> _recordLiveStreamingBeat(
       outputText: '212 lines',
     ),
   );
-  await rec.animate(12);
+  await rec.animate(18);
 
   gw.emit(
     const ToolExecutionUpdatedEvent(
@@ -337,8 +353,8 @@ Future<void> _recordLiveStreamingBeat(
       outputText: '',
     ),
   );
-  await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 10);
-  await rec.animate(10);
+  await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 14);
+  await rec.animate(16);
 
   gw.emit(
     const ToolExecutionUpdatedEvent(
@@ -352,14 +368,24 @@ Future<void> _recordLiveStreamingBeat(
       outputText: 'p95 1.4 ms across 8 readers',
     ),
   );
-  await rec.animate(8);
+  await rec.animate(14);
 
   const chunks = <String>[
-    '**PASSIVE** checkpoints keep ',
-    'p95 read latency at `1.4 ms` ',
-    'with 8 concurrent readers. ',
-    'Schedule `TRUNCATE` only when ',
-    'the WAL exceeds 32 MB.',
+    '**PASSIVE** ',
+    'checkpoints ',
+    'keep ',
+    'p95 read ',
+    'latency at ',
+    '`1.4 ms` ',
+    'with 8 ',
+    'concurrent ',
+    'readers. ',
+    'Schedule ',
+    '`TRUNCATE` ',
+    'only when ',
+    'the WAL ',
+    'exceeds ',
+    '32 MB.',
   ];
   for (final chunk in chunks) {
     gw.emit(
@@ -367,8 +393,11 @@ Future<void> _recordLiveStreamingBeat(
     );
     await rec.animate(5);
   }
-  await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 6);
-  await rec.hold(36);
+  // Drain every remaining VSYNC character reveal so the final sentence finishes cleanly
+  // before holding on the completed streamed reply.
+  await rec.animate(32);
+  await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 10);
+  await rec.hold(102);
 
   gw.emit(
     const RunFinishedEvent(
@@ -385,15 +414,12 @@ Future<void> _typeGradually(
   _DemoRecorder rec,
   Finder field,
   String text, {
-  required int framesPerChunk,
-  required int chunkSize,
+  required int framesPerChar,
 }) async {
-  for (var end = chunkSize; end < text.length; end += chunkSize) {
+  for (var end = 1; end <= text.length; end++) {
     await tester.enterText(field, text.substring(0, end));
-    await rec.animate(framesPerChunk);
+    await rec.animate(framesPerChar);
   }
-  await tester.enterText(field, text);
-  await rec.animate(framesPerChunk);
 }
 
 Future<void> _scrollFeedSmoothly(
