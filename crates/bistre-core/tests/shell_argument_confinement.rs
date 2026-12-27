@@ -746,3 +746,111 @@ proptest::proptest! {
         proptest::prop_assert_eq!(parse_direct_invocation_syntax(&cmd, true), None, "{}", cmd);
     }
 }
+
+#[test]
+fn js_pkg_managers_enforce_fail_closed_flag_allowlist() {
+    for blocked in [
+        "npm ls --onload-script=evil.js",
+        "npm ls --onload-script evil.js",
+        "pnpm ls --node-options=--require=./pwn.js",
+        "yarn info --userconfig=.npmrc",
+        "npm test --globalconfig=.npmrc",
+        "npm ls --script-shell=/bin/sh",
+        "npm ls --depth=evil",
+        "npm ls --loglevel=evil",
+        "npm ls --unknown-future-flag",
+        "pnpm list --unknown-future-flag",
+        "yarn why lodash --unknown-future-flag",
+        "npm run evil",
+        "npm test -- --evil",
+    ] {
+        assert_eq!(
+            parse_direct_invocation_syntax(blocked, false),
+            None,
+            "{blocked}"
+        );
+        assert_eq!(
+            parse_direct_invocation_syntax(blocked, true),
+            None,
+            "{blocked}"
+        );
+    }
+    for (cmd, expected_scope) in [
+        ("npm ls --json", "npm ls"),
+        ("npm ls --depth=0 --json", "npm ls"),
+        ("npm ls --depth 1 --all", "npm ls"),
+        ("npm test", "npm test"),
+        ("pnpm ls --prod --json", "pnpm ls"),
+        ("pnpm outdated --long", "pnpm outdated"),
+        ("yarn info lodash --json", "yarn info"),
+        ("yarn why react", "yarn why"),
+    ] {
+        assert_eq!(
+            parse_direct_invocation_syntax(cmd, false)
+                .as_ref()
+                .map(|p| p.scope_key.as_str()),
+            Some(expected_scope),
+            "{cmd}"
+        );
+        assert_eq!(
+            parse_direct_invocation_syntax(cmd, true)
+                .as_ref()
+                .map(|p| p.scope_key.as_str()),
+            Some(expected_scope),
+            "{cmd}"
+        );
+    }
+}
+
+#[test]
+fn pytest_binds_single_target_and_rejects_extra_positionals() {
+    for blocked in [
+        "pytest tests/a.py tests/b.py",
+        "pytest -q tests/a.py tests/b.py",
+        "pytest tests/a.py -v tests/b.py",
+        "pytest tests/a.py --override-ini=addopts=-s",
+        "pytest tests/a.py --rootdir=.",
+        "pytest tests/a.py --unknown-flag",
+        "pytest tests/a.py --maxfail=0",
+        "pytest tests/a.py --tb=evil",
+        "pytest -- tests/a.py",
+        "pytest -k",
+    ] {
+        assert_eq!(
+            parse_direct_invocation_syntax(blocked, false),
+            None,
+            "{blocked}"
+        );
+        assert_eq!(
+            parse_direct_invocation_syntax(blocked, true),
+            None,
+            "{blocked}"
+        );
+    }
+    for (cmd, expected_scope) in [
+        ("pytest tests/a.py", "pytest tests/a.py"),
+        ("pytest -q tests/a.py", "pytest tests/a.py"),
+        ("pytest tests/a.py -v --tb=short", "pytest tests/a.py"),
+        ("pytest -k test_auth tests/a.py", "pytest tests/a.py"),
+        (
+            "pytest tests/test_foo.py::test_bar",
+            "pytest tests/test_foo.py::test_bar",
+        ),
+        ("pytest -q -x", "pytest"),
+    ] {
+        assert_eq!(
+            parse_direct_invocation_syntax(cmd, false)
+                .as_ref()
+                .map(|p| p.scope_key.as_str()),
+            Some(expected_scope),
+            "{cmd}"
+        );
+        assert_eq!(
+            parse_direct_invocation_syntax(cmd, true)
+                .as_ref()
+                .map(|p| p.scope_key.as_str()),
+            Some(expected_scope),
+            "{cmd}"
+        );
+    }
+}

@@ -274,9 +274,6 @@ fn is_forbidden_secret_glob(seg: &str) -> bool {
     }
     let pat = seg.as_bytes();
     if seg.starts_with('.') {
-        if glob_literal_count(seg) < 2 {
-            return false;
-        }
         return FORBIDDEN_SECRET_DIRS
             .iter()
             .copied()
@@ -308,11 +305,13 @@ fn is_forbidden_secret_glob(seg: &str) -> bool {
 
 fn any_slash_segment_forbidden(path_like: &str) -> bool {
     path_like.split('/').any(|seg| {
-        let before_ads = seg.split(':').next().unwrap_or(seg);
-        let clean = before_ads.trim_end_matches(['.', ' ']).to_ascii_lowercase();
         !matches!(seg, "" | "." | "..")
-            && !clean.is_empty()
-            && (is_forbidden_secret_segment(&clean) || is_forbidden_secret_glob(&clean))
+            && seg.split(':').any(|part| {
+                let clean = part.trim_end_matches(['.', ' ']).to_ascii_lowercase();
+                !matches!(part, "" | "." | "..")
+                    && !clean.is_empty()
+                    && (is_forbidden_secret_segment(&clean) || is_forbidden_secret_glob(&clean))
+            })
     })
 }
 
@@ -359,7 +358,7 @@ pub(crate) fn token_path_candidates(token: &str) -> impl Iterator<Item = &str> {
 /// Returns `true` when shell command `cmd` references a blocked credential store substring or
 /// targets a forbidden secret directory, filename, key extension, or 8.3 short-name alias.
 #[must_use]
-pub(crate) fn shell_command_targets_secret_path(cmd: &str) -> bool {
+pub fn shell_command_targets_secret_path(cmd: &str) -> bool {
     const BLOCKED: &str =
         "bistre_vault bistre.sqlite vault.bin id_rsa id_ed25519 cryptunprotectdata";
     let lower = cmd.to_ascii_lowercase();
@@ -367,9 +366,9 @@ pub(crate) fn shell_command_targets_secret_path(cmd: &str) -> bool {
         .split_ascii_whitespace()
         .any(|needle| lower.contains(needle))
         || cmd
-            .split(|c: char| c.is_whitespace() || matches!(c, ';' | '|' | '&'))
+            .split(|c: char| c.is_whitespace() || matches!(c, ';' | '|' | '&' | '<' | '>'))
             .any(|raw_tok| {
-                let tok = raw_tok.trim_matches([',', '(', ')', '{', '}', '<', '>']);
+                let tok = raw_tok.trim_matches([',', '(', ')', '{', '}']);
                 if token_path_candidates(tok).any(has_forbidden_secret_segment) {
                     return true;
                 }

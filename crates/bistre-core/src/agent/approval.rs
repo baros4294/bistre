@@ -23,6 +23,9 @@ use serde_json::Value;
 
 use crate::agent_tools::{ActiveToolCatalog, ToolPermission, permission_key};
 
+#[cfg(test)]
+pub(crate) use self::claims::WORKSPACE_TOOL_PATH_KEYS;
+pub(crate) use self::claims::workspace_path_keys;
 use self::claims::{
     build_network_hosts, build_tool_scope, compute_remaining_spend_budget, verify_tool_network,
     verify_tool_paths,

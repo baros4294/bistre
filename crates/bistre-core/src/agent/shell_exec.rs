@@ -167,6 +167,8 @@ fn validate_safe_subcommand_and_flags(exe: &str, argv: &[&str]) -> Option<String
         "rg" => (!has_blocked_flag(argv, RG, "Lz.u", None)).then(|| "rg".to_owned()),
         "fd" => (!has_blocked_flag(argv, FD, "xXLHIu.", None)).then(|| "fd".to_owned()),
         "go" => validate_go_args(argv),
+        "npm" | "pnpm" | "yarn" => validate_js_pkg_manager_args(exe, argv),
+        "pytest" => validate_pytest_args(argv),
         "make" | "just" | "gradle" | "gradlew" => validate_build_runner_args(exe, argv),
         _ => validate_other_scoped_tool(exe, argv),
     }
@@ -350,6 +352,90 @@ fn has_dangerous_dotnet_arg(argv: &[&str]) -> bool {
     })
 }
 
+fn validate_js_pkg_manager_args(exe: &str, argv: &[&str]) -> Option<String> {
+    const SUBS: &str = "test ls list outdated why info";
+    const BOOL_LONG: &str = "--json --long --all --parseable --prod --production --dev \
+        --development --silent --quiet --verbose --no-color --color --offline --recursive \
+        --workspaces --if-present";
+    const LOGLEVELS: &str = "silent error warn notice http info verbose silly";
+    let (&sub, rest) = argv.split_first()?;
+    if !has_word(SUBS, sub) {
+        return None;
+    }
+    let is_digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let mut it = rest.iter().copied();
+    while let Some(arg) = it.next() {
+        if !arg.starts_with('-') {
+            continue;
+        }
+        let is_val = match arg {
+            "--depth" => it.next().is_some_and(is_digits),
+            "--loglevel" => it.next().is_some_and(|v| has_word(LOGLEVELS, v)),
+            a => {
+                a.strip_prefix("--depth=").is_some_and(is_digits)
+                    || a.strip_prefix("--loglevel=")
+                        .is_some_and(|v| has_word(LOGLEVELS, v))
+            }
+        };
+        let is_short = arg
+            .strip_prefix('-')
+            .is_some_and(|r| !r.is_empty() && r.chars().all(|c| "alpsqrDP".contains(c)));
+        if !has_word(BOOL_LONG, arg) && !is_short && !is_val {
+            return None;
+        }
+    }
+    Some(format!("{exe} {sub}"))
+}
+
+fn validate_pytest_args(argv: &[&str]) -> Option<String> {
+    const BOOL_LONG: &str = "--verbose --quiet --exitfirst --failed-first --last-failed \
+        --new-first --no-header --no-summary --collect-only --co --full-trace --showlocals \
+        --strict-markers --strict-config --disable-warnings";
+    let is_pos_u32 =
+        |s: &str| s.bytes().all(|b| b.is_ascii_digit()) && s.parse::<u32>().is_ok_and(|n| n > 0);
+    let is_digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let is_tb = |v| matches!(v, "auto" | "long" | "short" | "line" | "native" | "no");
+    let is_cap = |v| matches!(v, "fd" | "sys" | "no" | "tee-sys");
+    let is_color = |v| matches!(v, "yes" | "no" | "auto");
+    let is_expr = |v: &str| !v.is_empty() && !v.starts_with('-');
+    let mut target: Option<&str> = None;
+    let mut it = argv.iter().copied();
+    while let Some(arg) = it.next() {
+        if !arg.starts_with('-') {
+            if target.is_some() {
+                return None;
+            }
+            target = Some(arg);
+            continue;
+        }
+        let is_val = match arg {
+            "-k" | "-m" => it.next().is_some_and(is_expr),
+            "--maxfail" => it.next().is_some_and(is_pos_u32),
+            "--durations" => it.next().is_some_and(is_digits),
+            "--tb" => it.next().is_some_and(is_tb),
+            "--capture" => it.next().is_some_and(is_cap),
+            "--color" => it.next().is_some_and(is_color),
+            a => {
+                a.strip_prefix("--maxfail=").is_some_and(is_pos_u32)
+                    || a.strip_prefix("--durations=").is_some_and(is_digits)
+                    || a.strip_prefix("--tb=").is_some_and(is_tb)
+                    || a.strip_prefix("--capture=").is_some_and(is_cap)
+                    || a.strip_prefix("--color=").is_some_and(is_color)
+                    || a.strip_prefix("-k")
+                        .or_else(|| a.strip_prefix("-m"))
+                        .is_some_and(|v| is_expr(v.strip_prefix('=').unwrap_or(v)))
+            }
+        };
+        let is_short = arg
+            .strip_prefix('-')
+            .is_some_and(|r| !r.is_empty() && r.chars().all(|c| "vqxsl".contains(c)));
+        if !has_word(BOOL_LONG, arg) && !is_short && !is_val {
+            return None;
+        }
+    }
+    Some(target.map_or_else(|| "pytest".to_owned(), |t| format!("pytest {t}")))
+}
+
 fn validate_other_scoped_tool(exe: &str, argv: &[&str]) -> Option<String> {
     const GIT_SUBS: &str = "status diff log show rev-parse ls-files grep blame describe shortlog";
     const GIT: &str = "--config --config-env --git-dir --work-tree --exec-path \
@@ -357,14 +443,10 @@ fn validate_other_scoped_tool(exe: &str, argv: &[&str]) -> Option<String> {
         --open-files-in-pager --no-index";
     const CARGO: &str = "--config --config-env --target-dir --manifest-path --out-dir \
         --artifact-dir --lockfile-path --target";
-    const NPM: &str = "--script-shell --scripts-prepend-node-path --userconfig \
-        --globalconfig --registry --prefix --dir --cwd --cache";
     const RUSTC: &str = "--out-dir --extern --emit --dep-info --sysroot \
         --remap-path-prefix --codegen --target --crate-name --crate-type";
     const CMAKE: &str = "--toolchain --build --install --open --preset --install-prefix \
         --trace-redirect --profiling-output --profiling-format --graphviz --fresh --file";
-    const PYTEST: &str = "--override-ini --confcutdir --rootdir --basetemp \
-        --junitxml --junit-xml --log-file --debug --cache-clear";
     let sub = argv.first().copied().filter(|s| !s.starts_with('-'))?;
     let sub2 = argv.get(1).copied().unwrap_or("");
     let blocked = match exe {
@@ -379,11 +461,6 @@ fn validate_other_scoped_tool(exe: &str, argv: &[&str]) -> Option<String> {
         "cmake" => {
             argv.iter().any(|a| a.contains('='))
                 || has_blocked_flag(argv, CMAKE, "PSBCDUGTAE", Some(&[]))
-        }
-        "pytest" => has_blocked_flag(argv, PYTEST, "ocp", Some(&[])),
-        "npm" | "pnpm" | "yarn" => {
-            !has_word("test ls list outdated why info", sub)
-                || has_blocked_flag(argv, NPM, "C", None)
         }
         "dotnet" => {
             !has_word("test build restore format list", sub) || has_dangerous_dotnet_arg(argv)

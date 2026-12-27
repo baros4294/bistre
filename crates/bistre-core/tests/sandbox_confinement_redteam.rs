@@ -13,7 +13,8 @@ use bistre_core::process_util::{
 };
 use bistre_core::secret_paths::{
     is_forbidden_secret_path, is_suspicious_short_name, is_windows_reserved_device_name,
-    normalize_rel, read_workspace_file_confined, verify_workspace_target_writable,
+    normalize_rel, read_workspace_file_confined, shell_command_targets_secret_path,
+    verify_workspace_target_writable,
 };
 use bistre_core::shell_exec::{
     ToolPermission, has_disallowed_shell_chars, parse_direct_invocation_syntax,
@@ -704,4 +705,89 @@ proptest::proptest! {
         proptest::prop_assert!(is_suspicious_short_name(&short_name));
         proptest::prop_assert!(!is_forbidden_secret_path("src/main.rs"));
     }
+}
+
+#[test]
+fn shell_secret_parser_blocks_colon_revisions_fd_redirects_and_short_dot_globs() {
+    for blocked in [
+        "git show HEAD:.env",
+        "git show :.env",
+        "git show HEAD~1:.npmrc",
+        "cat 0<.env",
+        "3<.npmrc",
+        "exec 4<>.env.local",
+        "ls .*",
+        "cat .???",
+        "cat .env:stream",
+        "cat notes.txt:.env",
+    ] {
+        assert!(shell_command_targets_secret_path(blocked), "{blocked}");
+        assert_eq!(
+            classify_tool_risk("shell", &json!({ "command": blocked })),
+            ToolRiskTier::Tier3Blocked,
+            "shell {blocked}"
+        );
+        assert_eq!(
+            classify_tool_risk(
+                "speculative_edit",
+                &json!({ "operations": [], "verify": [{ "command": blocked }] })
+            ),
+            ToolRiskTier::Tier3Blocked,
+            "speculative_edit {blocked}"
+        );
+    }
+    for safe in [
+        "cargo test",
+        "ls *.rs",
+        "ls src/*.ts",
+        "git show HEAD:src/lib.rs",
+    ] {
+        assert!(!shell_command_targets_secret_path(safe), "{safe}");
+    }
+}
+
+#[test]
+fn direct_shell_allowlist_blocks_js_pkg_manager_and_pytest_bypasses() {
+    for blocked in [
+        "npm ls --onload-script=evil.js",
+        "npm ls --onload-script evil.js",
+        "pnpm ls --node-options=--require=./pwn.js",
+        "pnpm ls --node-options --require=./pwn.js",
+        "yarn info --userconfig=.npmrc",
+        "npm ls --unknown-flag",
+        "pnpm outdated --unknown-flag",
+        "yarn why lodash --unknown-flag",
+        "pytest tests/a.py tests/b.py",
+        "pytest -q tests/a.py tests/b.py",
+        "pytest tests/a.py --unknown-flag",
+    ] {
+        assert_eq!(
+            parse_direct_invocation_syntax(blocked, false),
+            None,
+            "{blocked}"
+        );
+        assert_eq!(
+            parse_direct_invocation_syntax(blocked, true),
+            None,
+            "{blocked}"
+        );
+    }
+    assert_eq!(
+        parse_direct_invocation_syntax("npm ls --json", false)
+            .as_ref()
+            .map(|p| p.scope_key.as_str()),
+        Some("npm ls")
+    );
+    assert_eq!(
+        parse_direct_invocation_syntax("npm test", false)
+            .as_ref()
+            .map(|p| p.scope_key.as_str()),
+        Some("npm test")
+    );
+    assert_eq!(
+        parse_direct_invocation_syntax("pytest tests/a.py", false)
+            .as_ref()
+            .map(|p| p.scope_key.as_str()),
+        Some("pytest tests/a.py")
+    );
 }

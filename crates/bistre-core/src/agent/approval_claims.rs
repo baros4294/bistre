@@ -165,6 +165,31 @@ pub(super) fn compute_remaining_spend_budget(
     remaining
 }
 
+const FILE_PATH_KEYS: &[&str] = &["path", "file_path", "rel_path"];
+
+/// Single source of truth mapping each path-bearing workspace tool to the JSON argument keys
+/// resolved for workspace capability verification and multi-root hook enforcement.
+pub(crate) const WORKSPACE_TOOL_PATH_KEYS: &[(&str, &[&str])] = &[
+    ("read", FILE_PATH_KEYS),
+    ("edit", FILE_PATH_KEYS),
+    ("write", FILE_PATH_KEYS),
+    ("fs_list", FILE_PATH_KEYS),
+    ("fs_write", FILE_PATH_KEYS),
+    ("fs_multi_edit", FILE_PATH_KEYS),
+    ("fs_delete", FILE_PATH_KEYS),
+    ("grep", &["subpath"]),
+    ("glob", &["pattern"]),
+    ("fs_move", &["from", "to"]),
+];
+
+/// Returns the argument keys carrying workspace-relative paths for `tool_name`, if any.
+#[must_use]
+pub(crate) fn workspace_path_keys(tool_name: &str) -> Option<&'static [&'static str]> {
+    WORKSPACE_TOOL_PATH_KEYS
+        .iter()
+        .find_map(|(tool, keys)| (*tool == tool_name).then_some(*keys))
+}
+
 pub(super) fn verify_tool_paths(
     verified: VerifiedCapability<'_>,
     tool_name: &str,
@@ -202,21 +227,9 @@ pub(super) fn verify_tool_paths(
         }
         return Ok(());
     }
-    if !matches!(
-        tool_name,
-        "read"
-            | "edit"
-            | "write"
-            | "grep"
-            | "glob"
-            | "fs_list"
-            | "fs_write"
-            | "fs_multi_edit"
-            | "fs_move"
-            | "fs_delete"
-    ) {
+    let Some(path_keys) = workspace_path_keys(tool_name) else {
         return Ok(());
-    }
+    };
     if tool_name == "read"
         && args
             .get("path")
@@ -225,12 +238,6 @@ pub(super) fn verify_tool_paths(
     {
         return Ok(());
     }
-    let path_keys: &[&str] = match tool_name {
-        "grep" => &["subpath"],
-        "glob" => &["pattern"],
-        "fs_move" => &["from", "to"],
-        _ => &["path", "file_path", "rel_path"],
-    };
     for key in path_keys {
         if let Some(raw) = args.get(*key).and_then(Value::as_str) {
             let Some((root, rel)) = crate::agent_context::resolve_workspace_path(roots, raw) else {

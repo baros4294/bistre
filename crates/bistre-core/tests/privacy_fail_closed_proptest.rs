@@ -433,3 +433,50 @@ async fn startup_drain_deletes_due_remote_files() -> TestResult {
     let _stats = storage.shutdown()?;
     Ok(())
 }
+
+proptest! {
+    #![proptest_config(Config {
+        cases: 64,
+        rng_seed: RngSeed::Fixed(0x5EC0_D075),
+        failure_persistence: None,
+        ..Config::default()
+    })]
+
+    #[test]
+    fn shell_secret_path_detection_fails_closed_across_revisions_redirects_and_dot_globs(
+        rev in "[A-Za-z0-9_~^-]{0,8}",
+        fd in 0_u8..=9,
+        secret in prop::sample::select(vec![
+            ".env",
+            ".env.local",
+            ".npmrc",
+            ".netrc",
+            ".pypirc",
+            ".git/config",
+            ".ssh/id_ed25519",
+        ]),
+        dot_glob in prop::sample::select(vec![".*", ".???", ".e*", ".g*", ".s*", ".n*"]),
+        safe_ext in prop::sample::select(vec!["rs", "ts", "md", "txt", "toml"]),
+    ) {
+        let rev_cmd = format!("git show {rev}:{secret}");
+        prop_assert!(
+            bistre_core::secret_paths::shell_command_targets_secret_path(&rev_cmd),
+            "missed colon revision: {rev_cmd}"
+        );
+        let fd_cmd = format!("cat {fd}<{secret}");
+        prop_assert!(
+            bistre_core::secret_paths::shell_command_targets_secret_path(&fd_cmd),
+            "missed fd redirection: {fd_cmd}"
+        );
+        let glob_cmd = format!("ls {dot_glob}");
+        prop_assert!(
+            bistre_core::secret_paths::shell_command_targets_secret_path(&glob_cmd),
+            "missed dotfile glob: {glob_cmd}"
+        );
+        let safe_cmd = format!("ls src/*.{safe_ext}");
+        prop_assert!(
+            !bistre_core::secret_paths::shell_command_targets_secret_path(&safe_cmd),
+            "false positive on safe glob: {safe_cmd}"
+        );
+    }
+}

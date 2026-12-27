@@ -217,3 +217,55 @@ async fn hook_approval_storage_reads_offload_off_current_thread_worker()
     );
     Ok(())
 }
+
+#[test]
+fn resolve_hook_roots_for_call_includes_secondary_root_for_glob_pattern() {
+    let primary = std::path::PathBuf::from("/workspace/primary");
+    let secondary = std::path::PathBuf::from("/workspace/secondary");
+    let roots = vec![primary.clone(), secondary.clone()];
+
+    let glob_roots =
+        resolve_hook_roots_for_call(&roots, "glob", &json!({ "pattern": "secondary/**/*.rs" }));
+    assert_eq!(glob_roots, vec![primary.clone(), secondary]);
+
+    let primary_only =
+        resolve_hook_roots_for_call(&roots, "glob", &json!({ "pattern": "src/**/*.rs" }));
+    assert_eq!(primary_only, vec![primary]);
+}
+
+#[test]
+fn shared_workspace_path_keys_table_keeps_hook_roots_and_capability_checks_in_sync() {
+    let primary = std::path::PathBuf::from("/workspace/primary");
+    let secondary = std::path::PathBuf::from("/workspace/secondary");
+    let roots = vec![primary.clone(), secondary.clone()];
+
+    for &(tool_name, keys) in crate::approval::WORKSPACE_TOOL_PATH_KEYS {
+        assert_eq!(
+            crate::approval::workspace_path_keys(tool_name),
+            Some(keys),
+            "workspace_path_keys mismatch for {tool_name}"
+        );
+        for &key in keys {
+            let args = json!({ key: "secondary/src/lib.rs" });
+            let resolved = resolve_hook_roots_for_call(&roots, tool_name, &args);
+            assert_eq!(
+                resolved,
+                vec![primary.clone(), secondary.clone()],
+                "hook root resolution missed ({tool_name}, {key})"
+            );
+        }
+    }
+    assert_eq!(
+        crate::approval::workspace_path_keys("glob"),
+        Some(&["pattern"][..])
+    );
+    assert_eq!(
+        crate::approval::workspace_path_keys("grep"),
+        Some(&["subpath"][..])
+    );
+    assert_eq!(
+        crate::approval::workspace_path_keys("fs_move"),
+        Some(&["from", "to"][..])
+    );
+    assert_eq!(crate::approval::workspace_path_keys("shell"), None);
+}
