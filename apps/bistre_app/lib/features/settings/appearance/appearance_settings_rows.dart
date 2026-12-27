@@ -13,7 +13,6 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/font_manager.dart';
-import '../shell/settings_editorial_surface.dart';
 import '../shell/settings_helpers.dart' show buildSettingsHoverTile;
 import '../shell/settings_rows.dart';
 
@@ -69,7 +68,7 @@ class AccentSwatchPill extends StatelessWidget {
   }
 }
 
-/// Live Theme Preview Card displayed above the fold in Appearance Settings.
+/// Live Theme Preview displayed above the fold in Appearance Settings.
 class AppearancePreviewCard extends StatelessWidget {
   const AppearancePreviewCard({super.key});
 
@@ -81,36 +80,52 @@ class AppearancePreviewCard extends StatelessWidget {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context);
     final compact = textScaleOf(context) >= 1.5;
-    return SettingsEditorialPanel(
-      tone: FolioTone.elevated,
-      padding: compact
-          ? BistreSpacing.xy(12, 10)
-          : const EdgeInsetsDirectional.all(20),
-      borderRadius: BistreRadius.r14,
-      child: bistreColumn([
-        bistreRow([
-          bistreDot(theme.accentBrass, 7),
-          InkText.caption(
-            l10n.t(L10nKey.settingsAppearancePreviewTitle),
-            color: theme.accentBrass,
-            fontWeight: FontWeight.w600,
-          ).flexible,
-        ], spacing: 7),
-        SizedBox(height: compact ? 4 : 10),
-        InkText(l10n.t(L10nKey.settingsAppearancePreviewBody)),
-        SizedBox(height: compact ? 6 : 12),
-        bistrePanel(
-          theme.codeCardSurface,
-          radius: BistreRadius.control,
-          border: theme.borderHairline,
-          padding: BistreSpacing.sym(12, compact ? 7 : 9),
-          child: InkText(
-            _kPreviewCode,
-            role: InkTextRole.codeBlock,
-            color: theme.inkPrimary,
-          ),
+    final ruleColor = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.bgElevated,
+        border: BorderDirectional(
+          start: BorderSide(color: theme.accentBrass, width: 3),
+          top: BorderSide(color: ruleColor),
+          bottom: BorderSide(color: ruleColor),
         ),
-      ], start: true),
+      ),
+      child:
+          (compact
+                  ? BistreSpacing.steb(12, 10, 12, 10)
+                  : BistreSpacing.steb(16, 16, 16, 16))
+              .pad(
+                bistreColumn([
+                  bistreRow([
+                    bistreDot(theme.accentBrass, 6),
+                    InkText.caption(
+                      l10n.t(L10nKey.settingsAppearancePreviewTitle),
+                      color: theme.accentBrass,
+                      fontWeight: FontWeight.w600,
+                    ).flexible,
+                  ], spacing: 7),
+                  SizedBox(height: compact ? 4 : 8),
+                  InkText(l10n.t(L10nKey.settingsAppearancePreviewBody)),
+                  SizedBox(height: compact ? 6 : 12),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: theme.codeCardSurface,
+                      border: BorderDirectional(
+                        start: BorderSide(color: ruleColor, width: 2),
+                      ),
+                    ),
+                    child: BistreSpacing.sym(12, compact ? 7 : 9).pad(
+                      InkText(
+                        _kPreviewCode,
+                        role: InkTextRole.codeBlock,
+                        color: theme.inkPrimary,
+                      ),
+                    ),
+                  ),
+                ], start: true),
+              ),
     );
   }
 }

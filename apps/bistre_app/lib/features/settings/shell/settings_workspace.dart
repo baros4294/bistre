@@ -466,10 +466,8 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
             ? theme.bgElevated
             : (!selected && hovered ? theme.hoverTint : null),
         radius: BistreRadius.card,
-        border: showResting
-            ? (theme.reducedEffects
-                  ? theme.borderControl
-                  : theme.borderHairline)
+        border: showResting && theme.reducedEffects
+            ? theme.borderControl
             : null,
         padding: BistreSpacing.xy(11, 8.5),
         child: bistreRow([

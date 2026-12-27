@@ -310,41 +310,47 @@ class BudgetTodaySpendCard extends StatelessWidget {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context);
     final warn = ratio >= 0.9;
-    return SettingsEditorialPanel(
-      padding: const EdgeInsetsDirectional.all(16),
-      borderRadius: BistreRadius.r12,
-      child: bistreColumn([
-        bistreWrap(
-          [
-            bistreRow([
-              const BistreIcon.accent(BistreUiIcon.shield),
-              SettingsPageHeader(
-                title: l10n.t(L10nKey.settingsBudgetTodaySpend),
-                role: InkTextRole.titleMedium,
-                fontWeight: FontWeight.w600,
-              ).flexible,
-            ], spacing: 8),
-            SettingsStatusIndicator(
-              label: spendBadgeLabel,
-              tone: isUnlimited || !warn
-                  ? SettingsStatusTone.ok
-                  : SettingsStatusTone.error,
-              tabularFigures: true,
-            ),
-          ],
-          spacing: 8,
-          runSpacing: 6,
-          alignment: WrapAlignment.spaceBetween,
-          center: true,
-        ),
-        if (!isUnlimited)
-          FolioProgressBar(
-            progress: ratio,
-            height: 6,
-            color: warn ? theme.statusErr : theme.accentBrass,
-            reduceMotionOverride: reduceMotionOverride,
+    final ruleColor = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: BorderDirectional(bottom: BorderSide(color: ruleColor)),
+      ),
+      child: BistreSpacing.only(b: 16).pad(
+        bistreColumn([
+          bistreWrap(
+            [
+              bistreRow([
+                const BistreIcon.accent(BistreUiIcon.shield),
+                SettingsPageHeader(
+                  title: l10n.t(L10nKey.settingsBudgetTodaySpend),
+                  role: InkTextRole.titleMedium,
+                  fontWeight: FontWeight.w600,
+                ).flexible,
+              ], spacing: 8),
+              SettingsStatusIndicator(
+                label: spendBadgeLabel,
+                tone: isUnlimited || !warn
+                    ? SettingsStatusTone.ok
+                    : SettingsStatusTone.error,
+                tabularFigures: true,
+              ),
+            ],
+            spacing: 8,
+            runSpacing: 6,
+            alignment: WrapAlignment.spaceBetween,
+            center: true,
           ),
-      ], spacing: 12),
+          if (!isUnlimited)
+            FolioProgressBar(
+              progress: ratio,
+              height: 6,
+              color: warn ? theme.statusErr : theme.accentBrass,
+              reduceMotionOverride: reduceMotionOverride,
+            ),
+        ], spacing: 12),
+      ),
     );
   }
 }
