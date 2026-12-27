@@ -1,13 +1,22 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_dropdown.dart';
+import 'package:bistre_app/design/motion/folio_activity_indicators.dart'
+    show FolioProgressBar;
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_asides.dart';
 import 'package:bistre_app/features/chat/composer/shared_todo_ledger_bar.dart';
+import 'package:bistre_app/features/chat/feed/branch_compare_header.dart';
+import 'package:bistre_app/features/chat/feed/branch_compare_views.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_cards.dart'
-    show ReadingColumn;
-import 'package:bistre_app/features/chat/feed/provider_quick_setup_card.dart';
+    show BranchFoldBannerCard, ReadingColumn;
+import 'package:bistre_app/features/chat/feed/inline_branch_compare.dart';
 import 'package:bistre_app/features/chat/feed/sent_picture_thumb.dart';
 import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
+import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
+import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
+import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
+import 'package:bistre_app/features/onboarding/onboarding_setup_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/subagents/chat_inline_helper_strip.dart';
 import 'package:bistre_app/features/subagents/subagent_live_drawer.dart';
@@ -111,10 +120,15 @@ List<String> _auditAntiSlopSubtree(
   final violations = <String>[];
   final rootEl = tester.element(root.first);
 
-  void visit(Element el, int borderedCardDepth, bool insideInput) {
+  void visit(Element el, int borderedCardDepth, bool insideControl) {
     final widget = el.widget;
-    final nextInsideInput =
-        insideInput || widget is QuillInput || widget is EditableText;
+    final nextInsideControl =
+        insideControl ||
+        widget is QuillInput ||
+        widget is EditableText ||
+        widget is BistreDropdown ||
+        widget is EngravedButton ||
+        widget is FolioProgressBar;
 
     if (forbidWaxSealBadge && widget is WaxSealBadge) {
       violations.add('WaxSealBadge("${widget.label}") found inside surface');
@@ -141,13 +155,13 @@ List<String> _auditAntiSlopSubtree(
         }
       }
       if (forbidOutlinedPills &&
-          !nextInsideInput &&
+          !nextInsideControl &&
           box.shape != BoxShape.circle &&
           _hasAnyBorder(box.border) &&
           _isPillRadius(box.borderRadius)) {
         violations.add('Outlined pill-capsule DecoratedBox found');
       }
-      if (!nextInsideInput &&
+      if (!nextInsideControl &&
           box.shape != BoxShape.circle &&
           _hasAllFourBorders(box.border)) {
         if (borderedCardDepth >= 1) {
@@ -177,7 +191,7 @@ List<String> _auditAntiSlopSubtree(
       }
     }
 
-    el.visitChildren((child) => visit(child, nextDepth, nextInsideInput));
+    el.visitChildren((child) => visit(child, nextDepth, nextInsideControl));
   }
 
   visit(rootEl, 0, false);
@@ -699,6 +713,124 @@ void main() {
       expect(findings.any((f) => f.contains('gradient')), isTrue);
       expect(findings.any((f) => f.contains('Glowing BoxShadow')), isTrue);
       expect(findings.any((f) => f.contains('SaaS boilerplate')), isTrue);
+    },
+  );
+
+  testWidgets(
+    'PR #864 surfaces (BranchCompareCanvas, Tool Approval card, BranchFoldBannerCard) eliminate card-in-card and bordered pills',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'PR 864 audit', updatedAtMs: 5000);
+      final user = gw.seedNode(
+        threadId: thread.id,
+        role: 'user',
+        content: 'Compare WAL approaches',
+      );
+      gw.seedNode(
+        threadId: thread.id,
+        parentId: user.id,
+        role: 'assistant',
+        content: 'Line one\nLine two',
+      );
+      gw.seedNode(
+        threadId: thread.id,
+        parentId: user.id,
+        role: 'assistant',
+        content: 'Line one\nLine two updated',
+      );
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Untitled');
+      await ctrl.lifecycleController.bootstrap('memory');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+
+      const approvalStep = ToolTimelineStep(
+        entry: ToolActivityEntry(
+          id: 'call-edit-1',
+          toolName: 'fs_edit',
+          summary: 'Edited wal.rs',
+          status: 'awaiting_approval',
+          argumentsJson: '{"path":"crates/bistre-storage/src/wal.rs"}',
+          diffText:
+              '--- crates/bistre-storage/src/wal.rs\n'
+              '+++ crates/bistre-storage/src/wal.rs\n'
+              '@@ -1,1 +1,1 @@\n'
+              '-synchronous = FULL\n'
+              '+synchronous = NORMAL',
+        ),
+      );
+      const fold = EngineRenderBranchFold(
+        foldedBranchHead: 'fold-1',
+        summary: 'Summarized earlier WAL lock audit notes.',
+        foldedCount: 4,
+      );
+
+      await pumpThemed(
+        tester,
+        SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              BranchCompareCanvas(
+                controller: ctrl,
+                parentKey: user.id,
+                activeIndex: 1,
+                onSelectBranch: (_) {},
+                onClose: () {},
+              ),
+              UnifiedThinkingToolDrawer(
+                steps: const <TurnTimelineStep>[approvalStep],
+                reduceMotionOverride: true,
+                onCopyCode: (_) {},
+                onToolApproval: (id, d, {feedback, saveAllowlist = false}) {},
+              ),
+              BranchFoldBannerCard(fold: fold, onUnfold: () {}),
+            ],
+          ),
+        ),
+        size: const Size(900, 900),
+        settle: true,
+      );
+
+      final diffView = find.byType(BranchDiffHighlightView);
+      final diffBadge = find.byKey(
+        const ValueKey<String>('branch_compare_diff_badge'),
+      );
+      final compareHeader = find.byType(BranchCompareHeader);
+      expect(diffView, findsOneWidget);
+      expect(diffBadge, findsOneWidget);
+      expect(
+        tester.getRect(diffView).width,
+        closeTo(tester.getRect(compareHeader).width, 0.5),
+      );
+      expect(
+        _auditAntiSlopSubtree(tester, diffView, forbidAllShadows: true),
+        isEmpty,
+      );
+      expect(
+        _auditAntiSlopSubtree(tester, diffBadge, forbidAllShadows: true),
+        isEmpty,
+      );
+
+      final approvalHeader = find.byKey(
+        const ValueKey<String>('tool_diff_header'),
+      );
+      final approvalDiff = find.byType(ToolDiffViewer);
+      expect(approvalHeader, findsOneWidget);
+      expect(approvalDiff, findsOneWidget);
+      expect(
+        _auditAntiSlopSubtree(tester, approvalDiff, forbidAllShadows: true),
+        isEmpty,
+      );
+
+      final foldCard = find.byType(BranchFoldBannerCard);
+      expect(foldCard, findsOneWidget);
+      expect(
+        _auditAntiSlopSubtree(tester, foldCard, forbidAllShadows: true),
+        isEmpty,
+      );
+      expect(tester.takeException(), isNull);
     },
   );
 }

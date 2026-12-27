@@ -254,29 +254,24 @@ List<SplitDiffRow> memoizedSplitDiffRows(String callId, String diffText) =>
   return (added: frame.added, removed: frame.removed);
 }
 
-/// Compact `+N -M` line-count pill shared by diff headers.
+/// Quiet borderless `+N -M` tabular line-count metadata shared by diff headers.
 Widget buildDiffLineCountsBadge(
   BistreThemeData theme,
   BistreLocalizationController l10n,
   ({int added, int removed}) counts,
-) => bistrePanel(
-  theme.bgElevated,
-  radius: BistreRadius.full,
-  border: theme.reducedEffects ? theme.borderControl : theme.borderHairline,
-  padding: BistreSpacing.xy(7, 1.5),
-  child: bistreRow([
-    for (final (n, k, col) in [
-      (counts.added, L10nKey.toolDiffAdded, theme.statusOk),
-      (counts.removed, L10nKey.toolDiffRemoved, theme.statusErr),
-    ])
-      if (n > 0)
-        InkText.caption(
-          l10n.t(k, {'count': n}),
-          color: col,
-          tabularFigures: true,
-        ),
-  ], spacing: 5),
-);
+) => bistreRow([
+  for (final (n, k, col) in [
+    (counts.added, L10nKey.toolDiffAdded, theme.statusOk),
+    (counts.removed, L10nKey.toolDiffRemoved, theme.statusErr),
+  ])
+    if (n > 0)
+      InkText.caption(
+        l10n.t(k, {'count': n}),
+        color: col,
+        fontWeight: FontWeight.w600,
+        tabularFigures: true,
+      ),
+], spacing: 5);
 
 class ToolDiffViewer extends StatefulWidget {
   const ToolDiffViewer({
@@ -385,35 +380,42 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
           ),
         ),
       ),
-      child: BistreSpacing.steb(10, 5, 8, 5).pad(
-        bistreRow(
-          [
-            bistreRow([
-              if (filePath != null && filePath.isNotEmpty) ...[
-                BistreUiIcon.document.glyph(12, theme.inkMuted),
-                InkText.caption(
-                  filePath,
-                  color: theme.inkPrimary,
-                  singleLine: true,
-                  textDirection: TextDirection.ltr,
-                ).flexible,
-              ],
-              if (hasCounts) buildDiffLineCountsBadge(theme, l10n, c),
-            ], spacing: 8).exp,
-            if (showSplitToggle)
-              EngravedButton(
-                key: const ValueKey('tool_diff_mode_toggle'),
-                label: l10n.t(
-                  split ? L10nKey.toolDiffUnified : L10nKey.toolDiffSplit,
+      child:
+          (widget.frameless
+                  ? BistreSpacing.steb(16, 6, 12, 6)
+                  : BistreSpacing.steb(10, 5, 8, 5))
+              .pad(
+                bistreRow(
+                  [
+                    bistreRow([
+                      if (filePath != null && filePath.isNotEmpty) ...[
+                        BistreUiIcon.document.glyph(12, theme.inkMuted),
+                        InkText.caption(
+                          filePath,
+                          color: theme.inkPrimary,
+                          singleLine: true,
+                          textDirection: TextDirection.ltr,
+                        ).flexible,
+                      ],
+                      if (hasCounts) buildDiffLineCountsBadge(theme, l10n, c),
+                    ], spacing: 8).exp,
+                    if (showSplitToggle)
+                      EngravedButton(
+                        key: const ValueKey('tool_diff_mode_toggle'),
+                        label: l10n.t(
+                          split
+                              ? L10nKey.toolDiffUnified
+                              : L10nKey.toolDiffSplit,
+                        ),
+                        compact: true,
+                        borderless: widget.frameless,
+                        onPressed: () => setState(() => _split = !split),
+                      ),
+                  ],
+                  spacing: 8,
+                  max: true,
                 ),
-                compact: true,
-                onPressed: () => setState(() => _split = !split),
               ),
-          ],
-          spacing: 8,
-          max: true,
-        ),
-      ),
     );
   }
 

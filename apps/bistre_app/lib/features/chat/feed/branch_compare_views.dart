@@ -47,9 +47,11 @@ class BranchDiffHighlightView extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     if (rows.isEmpty) {
-      return OwnDirection(
-        text: fallbackContent,
-        child: InkText(fallbackContent, color: theme.inkPrimary),
+      return BistreSpacing.xy(BistreSpacing.s12, BistreSpacing.s12).pad(
+        OwnDirection(
+          text: fallbackContent,
+          child: InkText(fallbackContent, color: theme.inkPrimary),
+        ),
       );
     }
 
@@ -70,14 +72,11 @@ class BranchDiffHighlightView extends StatelessWidget {
         ),
       );
     }
-    return bistrePanel(
-      theme.isDark ? theme.bgCanvas : theme.bgElevated,
-      radius: BistreRadius.control,
-      border: theme.reducedEffects ? theme.borderControl : theme.borderHairline,
-      child: ClipRRect(
-        borderRadius: BistreRadius.control,
-        child: bistreColumn(children, start: true),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.isDark ? theme.bgCanvas : theme.bgElevated,
       ),
+      child: bistreColumn(children, start: true),
     );
   }
 }
@@ -150,9 +149,9 @@ class _BranchDiffLineRow extends StatelessWidget {
       ),
       child:
           BistreSpacing.steb(
-            stripe != null ? 6 : 8.5,
+            stripe != null ? 9.5 : 12,
             isCode ? 2 : 3,
-            10,
+            12,
             isCode ? 2 : 3,
           ).pad(
             Row(

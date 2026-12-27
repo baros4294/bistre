@@ -171,6 +171,18 @@ class _BranchCompareCanvasState extends State<BranchCompareCanvas>
               final canSplit =
                   constraints.maxWidth >= BistreBreakpoints.splitDiffMin &&
                   textScaleOf(ctx) < 1.6;
+              final effectiveMode =
+                  viewMode == BranchCompareViewMode.sideBySide && !canSplit
+                  ? BranchCompareViewMode.stacked
+                  : viewMode;
+              final animatedBody = _buildAnimatedBody(
+                effectiveMode: effectiveMode,
+                frame: frame,
+                baseNode: siblings[safeBase],
+                compareNode: siblings[safeCompare],
+                baseSummary: frame.siblings[safeBase],
+                compareSummary: frame.siblings[safeCompare],
+              );
               return bistreColumn([
                 BranchCompareHeader(
                   frame: frame,
@@ -191,17 +203,13 @@ class _BranchCompareCanvasState extends State<BranchCompareCanvas>
                   onPromote: widget.onSelectBranch,
                   onClose: widget.onClose,
                 ),
-                BistreSpacing.xy(BistreSpacing.s12, BistreSpacing.s12).pad(
-                  _buildAnimatedBody(
-                    viewMode: viewMode,
-                    canSplit: canSplit,
-                    frame: frame,
-                    baseNode: siblings[safeBase],
-                    compareNode: siblings[safeCompare],
-                    baseSummary: frame.siblings[safeBase],
-                    compareSummary: frame.siblings[safeCompare],
-                  ),
-                ),
+                if (effectiveMode == BranchCompareViewMode.diffHighlight)
+                  animatedBody
+                else
+                  BistreSpacing.xy(
+                    BistreSpacing.s12,
+                    BistreSpacing.s12,
+                  ).pad(animatedBody),
               ]);
             },
           ),
@@ -251,18 +259,13 @@ class _BranchCompareCanvasState extends State<BranchCompareCanvas>
   );
 
   Widget _buildAnimatedBody({
-    required BranchCompareViewMode viewMode,
-    required bool canSplit,
+    required BranchCompareViewMode effectiveMode,
     required BranchCompareFrame frame,
     required EngineNode baseNode,
     required EngineNode compareNode,
     required BranchSiblingSummary baseSummary,
     required BranchSiblingSummary compareSummary,
   }) {
-    final effectiveMode =
-        viewMode == BranchCompareViewMode.sideBySide && !canSplit
-        ? BranchCompareViewMode.stacked
-        : viewMode;
     final body = switch (effectiveMode) {
       BranchCompareViewMode.diffHighlight => BranchDiffHighlightView(
         rows: frame.diffRows,

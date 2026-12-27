@@ -250,15 +250,18 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         toolSteps.any((s) => s.entry.status == 'failed');
     final isLiveToolCard = hasRunningTool;
 
+    final trigger = _buildTrigger(
+      headerLabel,
+      durLabel,
+      effectiveOpen,
+      hasTools: hasTools,
+      hasFailedTool: hasFailedTool,
+      isLiveToolCard: isLiveToolCard,
+    );
     final bodyCol = bistreColumn([
-      _buildTrigger(
-        headerLabel,
-        durLabel,
-        effectiveOpen,
-        hasTools: hasTools,
-        hasFailedTool: hasFailedTool,
-        isLiveToolCard: isLiveToolCard,
-      ),
+      _hasPendingApproval
+          ? BistreSpacing.steb(16, 10, 16, 8).pad(trigger)
+          : trigger,
       if (images.isNotEmpty)
         BistreSpacing.only(s: 18, t: 6, b: 4).pad(
           ToolResultImages(
@@ -272,15 +275,14 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
       DisclosureReveal(
         open: effectiveOpen,
         reduceMotionOverride: widget.reduceMotionOverride,
-        childBuilder: (_) =>
-            (_hasPendingApproval
-                    ? BistreSpacing.only(t: 8, b: 2)
-                    : BistreSpacing.only(s: 6, t: 4, b: 4))
-                .pad(
-                  hasTools
-                      ? _buildExpandedToolRail(_allSteps())
-                      : _buildDirectThoughtBody(),
-                ),
+        childBuilder: (_) {
+          final inner = hasTools
+              ? _buildExpandedToolRail(_allSteps())
+              : _buildDirectThoughtBody();
+          return _hasPendingApproval
+              ? inner
+              : BistreSpacing.only(s: 6, t: 4, b: 4).pad(inner);
+        },
       ),
     ]);
     final approvalAccent = _hasDestructiveApproval
@@ -303,7 +305,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
                     bottom: BorderSide(color: approvalBorder),
                   ),
                 ),
-                child: BistreSpacing.xy(16, 12).pad(bodyCol),
+                child: bodyCol,
               ),
             )
           : isLiveToolCard
@@ -366,18 +368,9 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         child: BistreSpacing.symV(isLiveToolCard ? 2 : 4).pad(
           bistreRow([
             if (_hasPendingApproval) ...[
-              bistrePanel(
-                (_hasDestructiveApproval ? _t.statusErr : _t.accentWax)
-                    .withValues(alpha: _t.isDark ? 0.20 : 0.11),
-                radius: BistreRadius.chip,
-                border: _t.reducedEffects
-                    ? (_hasDestructiveApproval ? _t.statusErr : _t.accentWax)
-                    : null,
-                padding: const EdgeInsetsDirectional.all(4),
-                child: BistreUiIcon.shield.glyph(
-                  13,
-                  _hasDestructiveApproval ? _t.statusErr : _t.accentWax,
-                ),
+              BistreUiIcon.shield.glyph(
+                14,
+                _hasDestructiveApproval ? _t.statusErr : _t.accentWax,
               ),
               const SizedBox(width: 8),
             ] else ...[

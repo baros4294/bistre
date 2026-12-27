@@ -347,17 +347,14 @@ class BranchFoldBannerCard extends StatelessWidget {
         : theme.borderHairline;
     final badge = countLabel == null
         ? null
-        : bistrePanel(
-            theme.bgElevated,
-            radius: BistreRadius.full,
-            border: border,
-            padding: BistreSpacing.sym(BistreSpacing.s8, 2),
-            child: InkText.caption(
+        : bistreRow([
+            SizedBox(width: 1, height: 11, child: ColoredBox(color: border)),
+            InkText.caption(
               countLabel,
               color: theme.inkSecondary,
               tabularFigures: true,
             ),
-          );
+          ], spacing: BistreSpacing.s8);
     final unfoldBtn = onUnfold == null
         ? null
         : EngravedButton(
@@ -371,18 +368,13 @@ class BranchFoldBannerCard extends StatelessWidget {
               ),
             ),
             compact: true,
+            borderless: true,
             onPressed: unfolding ? null : onUnfold,
           );
     final headerStart = bistreWrap(
       [
         bistreRow([
-          bistrePanel(
-            theme.bgElevated,
-            radius: BistreRadius.chip,
-            border: border,
-            padding: const EdgeInsetsDirectional.all(4),
-            child: const BistreIcon.accent(BistreUiIcon.branchTree, size: 12),
-          ),
+          const BistreIcon.accent(BistreUiIcon.branchTree, size: 14),
           Flexible(
             child: InkText.label(
               l10n.t(L10nKey.chatCompactedTitle),
