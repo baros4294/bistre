@@ -1,7 +1,6 @@
 //! Thread message-node, branch, and fork repository (`impl StorageHandle`).
 
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 
 use super::{
     BistreResult, Connection, NodeRecord, NodeRole, StorageHandle, ThreadSummary, Uuid,
@@ -30,9 +29,10 @@ impl StorageHandle {
             provider_meta_json,
             created_at_ms: now_unix_ms(),
         };
+        let shared = Arc::clone(&self.shared);
         self.write_node_change_tx(move |tx| {
             let mut persisted = node.clone();
-            crate::thread_commit::append_thread_node(tx, &mut persisted)?;
+            crate::thread_commit::append_thread_node(tx, &mut persisted, shared.fts_active())?;
             Ok(persisted)
         })
     }
@@ -85,10 +85,8 @@ impl StorageHandle {
     /// Deletes a single DAG node cleanly, re-hashing descendants and updating `dag_refs` and `active_head_node_id`.
     pub fn delete_node(&self, thread_id: String, node_id: String) -> BistreResult<()> {
         let now = now_unix_ms();
-        self.run_node_delete(move |tx, fts_active, cjk_active| {
-            crate::dag::mutations::delete_node_in_tx(
-                tx, &thread_id, &node_id, now, fts_active, cjk_active,
-            )?;
+        self.run_node_delete(move |tx, fts_active| {
+            crate::dag::mutations::delete_node_in_tx(tx, &thread_id, &node_id, now, fts_active)?;
             Ok(true)
         })
     }
@@ -127,8 +125,8 @@ impl StorageHandle {
                 now,
                 &source_id,
             )?;
-            let cjk_active = shared.cjk_index_active.load(Ordering::Acquire);
-            crate::fork_plan::insert_fork_plan_rows(tx, &plan, now, cjk_active)?;
+            let fts_active = shared.fts_active();
+            crate::fork_plan::insert_fork_plan_rows(tx, &plan, now, fts_active)?;
             Ok(summary)
         })
     }
@@ -138,9 +136,9 @@ impl StorageHandle {
     /// move to the node's parent when it was among them.
     pub fn delete_from_node(&self, thread_id: String, node_id: String) -> BistreResult<()> {
         let now = now_unix_ms();
-        self.run_node_delete(move |tx, fts_active, cjk_active| {
+        self.run_node_delete(move |tx, fts_active| {
             crate::dag::mutations::delete_from_node_in_tx(
-                tx, &thread_id, &node_id, now, fts_active, cjk_active,
+                tx, &thread_id, &node_id, now, fts_active,
             )?;
             Ok(true)
         })
@@ -150,22 +148,19 @@ impl StorageHandle {
     /// with its title and settings.
     pub fn clear_thread_messages(&self, thread_id: String) -> BistreResult<()> {
         let now = now_unix_ms();
-        self.run_node_delete(move |tx, fts_active, cjk_active| {
-            crate::dag::mutations::clear_thread_messages_in_tx(
-                tx, &thread_id, now, fts_active, cjk_active,
-            )
+        self.run_node_delete(move |tx, fts_active| {
+            crate::dag::mutations::clear_thread_messages_in_tx(tx, &thread_id, now, fts_active)
         })
     }
 
     fn run_node_delete<F>(&self, mut f: F) -> BistreResult<()>
     where
-        F: FnMut(&rusqlite::Transaction<'_>, bool, bool) -> BistreResult<bool> + Send + 'static,
+        F: FnMut(&rusqlite::Transaction<'_>, bool) -> BistreResult<bool> + Send + 'static,
     {
         let shared = Arc::clone(&self.shared);
         self.write_node_change_tx(move |tx| {
-            let fts_active = !shared.fts_stale.load(Ordering::Acquire);
-            let cjk_active = shared.cjk_index_active.load(Ordering::Acquire);
-            let _removed = f(tx, fts_active, cjk_active)?;
+            let fts_active = shared.fts_active();
+            let _removed = f(tx, fts_active)?;
             Ok(())
         })
     }
