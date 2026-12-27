@@ -453,6 +453,23 @@ class BistreLocalizationController extends ChangeNotifier {
     return '$digits $period';
   }
 
+  /// Formats [dt] as ISO date (`YYYY-MM-DD`) with LTR isolation in RTL locales.
+  String formatIsoDate(DateTime dt) {
+    final y = dt.year.toString().padLeft(4, '0');
+    final m = dt.month.toString().padLeft(2, '0');
+    final d = dt.day.toString().padLeft(2, '0');
+    final iso = '$y-$m-$d';
+    return textDirection == TextDirection.rtl ? isolateLtr(iso) : iso;
+  }
+
+  /// Formats [dt] as ISO date + system-aware clock time (`YYYY-MM-DD HH:mm` or
+  /// `YYYY-MM-DD h:mm AM/PM`), defaulting to 24-hour format.
+  String formatIsoDateTime(DateTime dt, {bool use24Hour = true}) {
+    final date = formatIsoDate(dt);
+    final clock = formatClockTime(dt, use24Hour: use24Hour);
+    return '$date $clock';
+  }
+
   /// A file size in the locale's units: bytes, KB, MB, then GB (1 KB = 1024 bytes).
   String fileSize(int bytes) {
     const units = <(int, L10nKey, int)>[
