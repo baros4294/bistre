@@ -507,6 +507,54 @@ void main() {
       },
     );
 
+    testWidgets(
+      'VerticalFuzzyPicker fits tight bounded height without overflow and allows scrolling to tap items',
+      (tester) async {
+        String? picked;
+        const items = <(String, String)>[
+          ('', 'All providers'),
+          ('openai', 'OpenAI'),
+          ('gemini', 'Google Gemini'),
+          ('extra_local', 'Local Ollama'),
+        ];
+        await pumpFresh(
+          tester,
+          Align(
+            alignment: AlignmentDirectional.topStart,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                maxWidth: 416,
+                maxHeight: 153.3,
+              ),
+              child: VerticalFuzzyPicker<(String, String)>(
+                items: items,
+                maxHeight: 140,
+                labelOf: (item) => item.$2,
+                searchFieldsOf: (item) => <String>[item.$2],
+                isSelected: (item) => item.$1 == '',
+                onSelected: (item) => picked = item.$1,
+              ),
+            ),
+          ),
+          settle: true,
+        );
+
+        expect(tester.takeException(), isNull);
+        final localOption = find.text('Local Ollama');
+        await tester.scrollUntilVisible(
+          localOption,
+          40,
+          scrollable: find.descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await _tap(tester, localOption);
+        expect(picked, 'extra_local');
+      },
+    );
+
     Future<int> focusAndCountRings(WidgetTester tester, Finder scope) async {
       const theme = BistreThemeData.warmSepia;
       final target = find.descendant(
