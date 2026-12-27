@@ -1,5 +1,6 @@
-//! Deterministic check ensuring `docs/CI_AND_RELEASE.md` never lists `main`-only
-//! or nightly-only workflow jobs as `pull_request` checks.
+//! Deterministic check ensuring `docs/CI_AND_RELEASE.md` documents every workflow
+//! under `.github/workflows/` and never lists `main`-only or nightly-only workflow
+//! jobs as `pull_request` checks.
 
 mod doc_scan;
 mod expr;
@@ -18,19 +19,36 @@ const FALLBACK_NON_PR_CHECKS: &[&str] = &["codeql", "mutation testing", "cargo-m
 
 #[derive(Default)]
 struct WorkflowInventory {
+    workflow_files: BTreeSet<String>,
     pr_job_ids: BTreeSet<String>,
     non_pr_job_ids: BTreeSet<String>,
     pr_display_names: BTreeSet<String>,
     non_pr_display_names: BTreeSet<String>,
 }
 
-/// Verifies `docs/CI_AND_RELEASE.md` does not list `main`-only, nightly-only,
+/// Verifies `docs/CI_AND_RELEASE.md` documents every workflow under
+/// `.github/workflows/` and does not list `main`-only, nightly-only,
 /// release-only, or absent security/mutation jobs in its `pull_request` sections.
 pub fn check_workflow_doc_sync(repo_root: &Path, findings: &mut Vec<Finding>) {
     let Some(doc_text) = read_string_opt(&repo_root.join(CI_DOC_REL)) else {
         return;
     };
     let inventory = collect_workflow_inventory(repo_root);
+    for wf_file in &inventory.workflow_files {
+        if !doc_scan::contains_phrase_ci(&doc_text, &wf_file.to_ascii_lowercase()) {
+            findings.push(Finding::error(
+                CI_DOC_REL,
+                1,
+                "workflow-doc-sync",
+                format!(
+                    "Workflow `.github/workflows/{wf_file}` is not documented in `{CI_DOC_REL}`."
+                ),
+                format!(
+                    "Document `{wf_file}` in `{CI_DOC_REL}` (under `## CI Tiers`) and `CONTRIBUTING.md` (see `AGENTS.md` invariant 8)."
+                ),
+            ));
+        }
+    }
     let non_pr_ids: BTreeSet<String> = inventory
         .non_pr_job_ids
         .difference(&inventory.pr_job_ids)
@@ -68,6 +86,9 @@ fn collect_workflow_inventory(repo_root: &Path) -> WorkflowInventory {
     paths.sort();
 
     for path in paths {
+        if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+            inv.workflow_files.insert(name.to_owned());
+        }
         let Some(text) = read_string_opt(&path) else {
             continue;
         };
