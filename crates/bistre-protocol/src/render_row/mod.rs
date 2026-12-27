@@ -3,6 +3,10 @@
 mod binary;
 mod binary_parts;
 mod meta;
+mod meta_de;
+mod meta_lossy;
+#[cfg(test)]
+mod meta_tests;
 mod project;
 mod project_turn;
 #[cfg(test)]

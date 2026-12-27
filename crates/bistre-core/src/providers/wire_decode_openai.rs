@@ -11,7 +11,7 @@ use super::wire_parse::{
 };
 use super::wire_stream::{
     CallSlotKey, DecodedFrame, OPENAI_HOSTED_TOOL_TYPES, OpenAiToolAcc, StreamState,
-    is_openai_hosted_tool_type, normalize_tool_args,
+    is_openai_hosted_tool_type, is_valid_json, is_valid_json_object, normalize_tool_args,
 };
 use crate::replay_policy::ReasoningBlock;
 
@@ -261,7 +261,7 @@ impl StreamState {
             self.out.dropped_incomplete_tool_calls = true;
         } else if let Some(valid) = normalize_tool_args(raw_arguments) {
             self.push_tool_call_ex(call_id, name, valid, None, is_summary_replay);
-        } else if serde_json::from_str::<Value>(raw_arguments.trim()).is_ok() {
+        } else if is_valid_json(raw_arguments.trim()) {
             self.out.dropped_incomplete_tool_calls = true;
         } else {
             // Preserve unparseable arguments on a completed call so tool_batch
@@ -449,8 +449,7 @@ impl StreamState {
                         || {
                             incoming_name.is_some()
                                 && !e.name.is_empty()
-                                && serde_json::from_str::<Value>(e.arguments.trim())
-                                    .is_ok_and(|v| v.is_object())
+                                && is_valid_json_object(e.arguments.trim())
                         },
                         |id| !e.call_id.is_empty() && e.call_id != id,
                     )

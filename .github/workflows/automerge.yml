@@ -134,12 +134,22 @@ jobs:
             exit 0
           fi
 
-          # Allowlist: Stitch branches, golden-sync branches, or Dependabot minor/patch updates.
+          # Allowlist: Stitch branches, golden-sync branches, release-train PRs, or Dependabot updates.
           eligible="false"
           is_dependabot="false"
           case "$head_ref" in
             stitch/*|chore/sync-goldens-*)
               eligible="true"
+              ;;
+            chore/release-train)
+              if [ "$author" = "github-actions[bot]" ] || [ "$author" = "app/github-actions" ]; then
+                eligible="true"
+              elif [ "$used_custom_token" = "true" ]; then
+                token_owner="$(gh_retry api user --jq '.login // ""')"
+                if [ -n "$token_owner" ] && [ "$author" = "$token_owner" ]; then
+                  eligible="true"
+                fi
+              fi
               ;;
             dependabot/*)
               if [ "$author" = "dependabot[bot]" ] || [ "$author" = "app/dependabot" ]; then

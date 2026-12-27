@@ -219,7 +219,7 @@ pub struct ProjectedNodeMeta {
     pub truncated: bool,
 }
 
-fn append_json_key(buf: &mut String, key: &str) {
+pub(crate) fn append_json_key(buf: &mut String, key: &str) {
     if key.bytes().all(|b| b >= 0x20 && b != b'"' && b != b'\\') {
         buf.push('"');
         buf.push_str(key);

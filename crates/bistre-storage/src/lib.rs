@@ -9,6 +9,7 @@
 //!   `secure-delete = 1` on `memory_entries_fts`.
 //! - Explicit `SQLITE_FULL` translation to `DiagnosticKey::StorageDiskFull`.
 
+mod assistant_repo;
 mod batch_import;
 mod bg_tasks;
 mod boot_snapshot;
@@ -42,6 +43,7 @@ mod tests;
 pub use test_support_helpers::build_legacy_schema_fixture;
 mod thread_batch_repo;
 mod thread_commit;
+mod thread_nodes_repo;
 mod thread_queries;
 mod thread_repo;
 mod thread_snapshot;

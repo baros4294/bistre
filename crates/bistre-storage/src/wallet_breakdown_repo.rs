@@ -11,11 +11,64 @@ use serde::Serialize;
 use super::{StorageHandle, query_all};
 use crate::durability::err_detail;
 
-const WALLET_BREAKDOWN_COLS: &str = "COUNT(*), COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0), COALESCE(SUM(cost_micros), 0)";
-const WALLET_SETTLED_FILTER: &str =
-    "FROM wallet_ledger WHERE created_at_ms >= ?1 AND status != 'reserved'";
-const WALLET_DAY_UTC_EXPR: &str =
-    "COALESCE(strftime('%Y-%m-%d', created_at_ms / 1000, 'unixepoch'), '')";
+macro_rules! wallet_breakdown_cols {
+    () => {
+        "COUNT(*), COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0), COALESCE(SUM(cost_micros), 0)"
+    };
+}
+macro_rules! wallet_settled_filter {
+    () => {
+        "FROM wallet_ledger WHERE created_at_ms >= ?1 AND status != 'reserved'"
+    };
+}
+macro_rules! wallet_day_utc_expr {
+    () => {
+        "COALESCE(strftime('%Y-%m-%d', created_at_ms / 1000, 'unixepoch'), '')"
+    };
+}
+macro_rules! wallet_breakdown_by_sql {
+    ($col:literal) => {
+        concat!(
+            "SELECT ",
+            $col,
+            ", ",
+            wallet_breakdown_cols!(),
+            " ",
+            wallet_settled_filter!(),
+            " GROUP BY ",
+            $col,
+            " ORDER BY COALESCE(SUM(cost_micros), 0) DESC, COUNT(*) DESC, ",
+            $col,
+            " ASC"
+        )
+    };
+}
+
+const DAILY_SPEND_SQL: &str = concat!(
+    "SELECT ",
+    wallet_day_utc_expr!(),
+    ", ",
+    wallet_breakdown_cols!(),
+    " ",
+    wallet_settled_filter!(),
+    " GROUP BY 1 ORDER BY 1 ASC"
+);
+const SETTLED_LEDGER_ROWS_SQL: &str = concat!(
+    "SELECT id, created_at_ms, ",
+    wallet_day_utc_expr!(),
+    ", thread_id, provider_id, model_id, purpose, status, input_tokens, output_tokens, cost_micros ",
+    wallet_settled_filter!(),
+    " ORDER BY created_at_ms ASC, id ASC"
+);
+const USAGE_BY_PURPOSE_SQL: &str = concat!(
+    "SELECT purpose, ",
+    wallet_breakdown_cols!(),
+    " ",
+    wallet_settled_filter!(),
+    " GROUP BY purpose"
+);
+const BREAKDOWN_BY_MODEL_SQL: &str = wallet_breakdown_by_sql!("model_id");
+const BREAKDOWN_BY_PROVIDER_SQL: &str = wallet_breakdown_by_sql!("provider_id");
 
 #[derive(Debug, Serialize)]
 struct ExportedLedgerRow {
@@ -68,8 +121,18 @@ impl StorageHandle {
             total_input_tokens,
             total_output_tokens,
             total_cost: MoneyMicros::from_micros(total_cost),
-            by_model: query_breakdown_by(&conn, "model_id", since_unix_ms)?,
-            by_provider: query_breakdown_by(&conn, "provider_id", since_unix_ms)?,
+            by_model: query_all(
+                &conn,
+                BREAKDOWN_BY_MODEL_SQL,
+                [since_unix_ms],
+                map_breakdown_row,
+            )?,
+            by_provider: query_all(
+                &conn,
+                BREAKDOWN_BY_PROVIDER_SQL,
+                [since_unix_ms],
+                map_breakdown_row,
+            )?,
             by_purpose,
             by_day: query_daily_spend_rows(&conn, since_unix_ms)?,
         })
@@ -101,10 +164,7 @@ fn query_daily_spend_rows(
     conn: &rusqlite::Connection,
     since: i64,
 ) -> BistreResult<Vec<DailySpendRow>> {
-    let sql = format!(
-        "SELECT {WALLET_DAY_UTC_EXPR}, {WALLET_BREAKDOWN_COLS} {WALLET_SETTLED_FILTER} GROUP BY 1 ORDER BY 1 ASC"
-    );
-    query_all(conn, &sql, [since], |row| {
+    query_all(conn, DAILY_SPEND_SQL, [since], |row| {
         let r = map_breakdown_row(row)?;
         Ok(DailySpendRow {
             day_utc: r.key,
@@ -120,10 +180,7 @@ fn query_settled_ledger_rows(
     conn: &rusqlite::Connection,
     since: i64,
 ) -> BistreResult<Vec<ExportedLedgerRow>> {
-    let sql = format!(
-        "SELECT id, created_at_ms, {WALLET_DAY_UTC_EXPR}, thread_id, provider_id, model_id, purpose, status, input_tokens, output_tokens, cost_micros {WALLET_SETTLED_FILTER} ORDER BY created_at_ms ASC, id ASC"
-    );
-    query_all(conn, &sql, [since], |r| {
+    query_all(conn, SETTLED_LEDGER_ROWS_SQL, [since], |r| {
         Ok(ExportedLedgerRow {
             id: r.get(0)?,
             created_at_ms: r.get(1)?,
@@ -187,23 +244,25 @@ fn wallet_usage_by_purpose_on(
     conn: &rusqlite::Connection,
     since_unix_ms: i64,
 ) -> BistreResult<Vec<PurposeUsage>> {
-    let sql =
-        format!("SELECT purpose, {WALLET_BREAKDOWN_COLS} {WALLET_SETTLED_FILTER} GROUP BY purpose");
-    let mut usage: Vec<PurposeUsage> = query_all(conn, &sql, [since_unix_ms], map_breakdown_row)?
-        .into_iter()
-        .map(|row| {
-            let purpose = SpendPurpose::parse(&row.key).ok_or_else(|| {
-                err_detail(DiagnosticKey::StorageMigrationFailed, "wallet_purpose")
-            })?;
-            Ok(PurposeUsage {
-                purpose,
-                requests: row.requests,
-                input_tokens: row.input_tokens,
-                output_tokens: row.output_tokens,
-                cost: row.cost,
-            })
+    let mut usage: Vec<PurposeUsage> = query_all(
+        conn,
+        USAGE_BY_PURPOSE_SQL,
+        [since_unix_ms],
+        map_breakdown_row,
+    )?
+    .into_iter()
+    .map(|row| {
+        let purpose = SpendPurpose::parse(&row.key)
+            .ok_or_else(|| err_detail(DiagnosticKey::StorageMigrationFailed, "wallet_purpose"))?;
+        Ok(PurposeUsage {
+            purpose,
+            requests: row.requests,
+            input_tokens: row.input_tokens,
+            output_tokens: row.output_tokens,
+            cost: row.cost,
         })
-        .collect::<BistreResult<_>>()?;
+    })
+    .collect::<BistreResult<_>>()?;
     bistre_protocol::sort_by_thin(&mut usage, &mut |a, b| {
         purpose_rank(a.purpose).cmp(&purpose_rank(b.purpose))
     });
@@ -215,19 +274,4 @@ fn purpose_rank(purpose: SpendPurpose) -> usize {
         .iter()
         .position(|p| *p == purpose)
         .unwrap_or(usize::MAX)
-}
-
-fn query_breakdown_by(
-    conn: &rusqlite::Connection,
-    column: &str,
-    since_unix_ms: i64,
-) -> BistreResult<Vec<SpendBreakdownRow>> {
-    query_all(
-        conn,
-        &format!(
-            "SELECT {column}, {WALLET_BREAKDOWN_COLS} {WALLET_SETTLED_FILTER} GROUP BY {column} ORDER BY COALESCE(SUM(cost_micros), 0) DESC, COUNT(*) DESC, {column} ASC"
-        ),
-        [since_unix_ms],
-        map_breakdown_row,
-    )
 }
