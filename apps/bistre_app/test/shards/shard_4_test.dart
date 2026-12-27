@@ -22,6 +22,7 @@ import '../shell/shell_sidebar_tabs_test.dart' as s07;
 import '../shell/shell_state_reducer_test.dart' as s20;
 import '../shell/shell_store_mutations_test.dart' as s12;
 import '../shell/thread_snapshot_and_cache_test.dart' as s19;
+import '../shell/wave27_mobile_nav_sheets_test.dart' as s28;
 import '../shell/wave30_assistant_mcp_redesign_test.dart' as s27;
 import 'shard_harness.dart';
 
@@ -52,6 +53,7 @@ const List<ShardSuite> shard4Suites = <ShardSuite>[
   ShardSuite('design/wave25_shortcuts_focus_test.dart', s25.main),
   ShardSuite('platform/calm_chime_test.dart', s26.main),
   ShardSuite('shell/wave30_assistant_mcp_redesign_test.dart', s27.main),
+  ShardSuite('shell/wave27_mobile_nav_sheets_test.dart', s28.main),
 ];
 
 void main() => runShard(shard4Suites);
