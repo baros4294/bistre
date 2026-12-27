@@ -12,6 +12,15 @@ bool get isTouchPlatform =>
 /// Smallest tap area for a control: 48 dp on touch screens, 40 px with a pointer.
 double get minTapTarget => isTouchPlatform ? 48 : 40;
 
+/// Ergonomic hit target size for [context]: 48 dp on touch platforms and mobile/tablet
+/// viewports (< 900 dp), >= 44 dp for compact controls, and 40 px on wide desktop pointers.
+double minTapTargetFor(BuildContext context, {bool compact = false}) {
+  if (isTouchPlatform) return 48.0;
+  final width = MediaQuery.maybeSizeOf(context)?.width;
+  if (width != null && width < 900.0) return 48.0;
+  return compact ? 44.0 : 40.0;
+}
+
 /// Accepts taps within a [minSize] square centred on its child, while laying out and painting
 /// at the child's own size, so small icons get a full tap area without growing their rows.
 class TapTargetExpander extends SingleChildRenderObjectWidget {

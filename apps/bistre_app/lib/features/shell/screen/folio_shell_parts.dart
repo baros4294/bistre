@@ -271,7 +271,7 @@ class HeaderTitleRow extends StatelessWidget {
           },
           displayBuilder: (context, startEditing, focusNode) =>
               TapTargetExpander(
-                minSize: minTapTarget,
+                minSize: minTapTargetFor(context),
                 child: HeaderPressable(
                   focusNode: focusNode,
                   semanticsLabel: l10n.t(L10nKey.threadRenamePlaceholder),

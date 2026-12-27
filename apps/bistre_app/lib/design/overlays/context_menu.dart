@@ -333,7 +333,7 @@ class ContextMenuRow extends StatelessWidget {
         child:
             BistreSpacing.xy(
                   10,
-                  (isTouchPlatform || isPhoneWidth(context)) ? 10 : 4,
+                  (isTouchPlatform || isTouchViewport(context)) ? 10 : 4,
                 )
                 .pad(
                   bistreRow([
@@ -362,8 +362,8 @@ class ContextMenuRow extends StatelessWidget {
                   ], max: true),
                 )
                 .constrain(
-                  minHeight: (isTouchPlatform || isPhoneWidth(context))
-                      ? math.max(minTapTarget, 48.0)
+                  minHeight: (isTouchPlatform || isTouchViewport(context))
+                      ? 48.0
                       : 32.0,
                 ),
       ),

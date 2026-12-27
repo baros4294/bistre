@@ -233,7 +233,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
       child: CompositedTransformTarget(
         link: _link,
         child: TapTargetExpander(
-          minSize: minTapTarget,
+          minSize: minTapTargetFor(context),
           child: BistreInteractive(
             focusNode: _triggerFocus,
             semanticsLabel: widget.semanticsLabel ?? currentLabel,

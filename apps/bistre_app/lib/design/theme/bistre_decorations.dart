@@ -126,8 +126,14 @@ Border menuFocusBorder(BistreThemeData theme, {required bool focused}) =>
 
 /// Single-source responsive layout contract across all OS targets.
 abstract final class BistreBreakpoints {
+  /// Compact tablet / unfolded foldable floor (600-900 dp tablet ergonomics band).
+  static const double tablet = 600.0;
+
   /// Below 720 dp: phone / narrow split-screen (overlay drawer, bottom-sheet pickers, 12 dp gutters).
   static const double phone = 720.0;
+
+  /// Upper bound of the tablet touch-ergonomics band (600-900 dp).
+  static const double tabletMax = 900.0;
 
   /// Below 480 dp total height: landscape phone / short viewport (non-docked sidebar, compact chrome).
   static const double shortViewportHeight = 480.0;
@@ -390,6 +396,17 @@ class _ViewportLayoutScopeState extends State<ViewportLayoutScope> {
 /// Whether [context]'s window width is narrower than [kPhoneBreakpoint].
 bool isPhoneWidth(BuildContext context) =>
     ViewportLayoutScope.isPhoneOf(context);
+
+/// Whether [context]'s window width falls within the 600-900 dp tablet ergonomics band.
+bool isTabletWidth(BuildContext context) {
+  final width = MediaQuery.sizeOf(context).width;
+  return width >= BistreBreakpoints.tablet &&
+      width < BistreBreakpoints.tabletMax;
+}
+
+/// Whether [context]'s viewport is phone or tablet width (< 900 dp), requiring touch-grade hit targets.
+bool isTouchViewport(BuildContext context) =>
+    MediaQuery.sizeOf(context).width < BistreBreakpoints.tabletMax;
 
 /// Whether usable height above [MediaQuery.viewInsetsOf] is below [BistreBreakpoints.compactHeight].
 bool isCompactHeight(BuildContext context) {

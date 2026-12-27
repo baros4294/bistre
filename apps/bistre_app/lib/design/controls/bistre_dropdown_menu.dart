@@ -320,7 +320,7 @@ class _BistreSearchableDropdownBodyState<T>
             max: true,
           ),
         ),
-      ).constrain(minHeight: minTapTarget),
+      ).constrain(minHeight: minTapTargetFor(context)),
     );
   }
 }
