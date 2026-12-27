@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_dropdown.dart';
 import '../../design/controls/press_feedback.dart';
+import '../../design/motion/disclosure_reveal.dart';
 import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/folio_async_panel.dart';
@@ -39,10 +40,8 @@ typedef _ChatFilesData = ({
   List<EngineCheckpoint> checkpoints,
 });
 
-/// Studio > Files: every file of the open chat (the ones you sent, the ones replies and
-/// tools made, and the workspace files the agent edited), newest first, filtered by kind.
-/// A sent or made file opens its preview and can be found in the chat; an edited file
-/// keeps its status, timestamp, Comment in chat, and Rewind. Web pages stay in Sources.
+/// Studio > Files: hairline-separated list of sent files, generated files, and edited
+/// workspace changesets, newest first, filtered by kind via a compact vertical dropdown.
 class ChatFilesTab extends StatefulWidget {
   const ChatFilesTab({
     super.key,
@@ -152,7 +151,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     );
   }
 
-  void _openGroupDiff(BuildContext context, _FileChangesetGroup group) {
+  void _openGroupDiff(_FileChangesetGroup group) {
     if (group.combinedDiff.isEmpty) return;
     setState(() {
       if (!_expandedDiffIds.remove(group.latest.id)) {
@@ -166,12 +165,14 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     FolioController ctrl,
     _ChatFilesData data,
   ) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
     final groups = _groupCheckpoints(data.checkpoints);
-    return bistreColumn([
+    final rows = <Widget>[
       for (final f in data.files)
         buildChatFileRow(
-          BistreTheme.of(context),
-          BistreLocalizations.of(context),
+          theme,
+          l10n,
           f,
           onOpen: () =>
               ctrl.threadTransferController.openSentAttachment(f.attachment),
@@ -181,8 +182,14 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
             }
           },
         ),
-      for (final group in groups) _buildFileGroupCard(context, group),
-    ], spacing: BistreSpacing.s8);
+      for (final group in groups) _buildFileGroupRow(context, group),
+    ];
+    return bistreColumn([
+      for (var i = 0; i < rows.length; i++) ...[
+        if (i > 0) const FolioDivider(),
+        rows[i],
+      ],
+    ], max: true);
   }
 
   @override
@@ -235,11 +242,9 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
         ? const AsyncPanelState.empty()
         : AsyncPanelState.ready(payload);
 
-    Widget emptyCard() => FolioSurface(
-      tone: FolioTone.elevated,
-      padding: const EdgeInsetsDirectional.all(14),
-      child: InkText.compact(emptyLabel, color: theme.inkSecondary),
-    );
+    Widget emptyView() =>
+        BistreSpacing.symV(8)
+            .pad(InkText.compact(emptyLabel, color: theme.inkMuted));
     final content = bistreColumn(
       [
         BistreDropdown<ChatFileFilter>(
@@ -261,12 +266,11 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
         FolioAsyncPanel<_ChatFilesData>(
           state: panelState,
           reduceMotionOverride: ctrl.reduceMotionOverride,
-          wrapErrorInSurface: true,
           emptyAnnouncement: emptyLabel,
           onRetry: _refresh,
-          emptyBuilder: (_) => emptyCard(),
+          emptyBuilder: (_) => emptyView(),
           builder: (ctx, data) => data.files.isEmpty && data.checkpoints.isEmpty
-              ? emptyCard()
+              ? emptyView()
               : _buildItems(ctx, ctrl, data),
         ),
       ],
@@ -281,7 +285,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     );
   }
 
-  Widget _buildFileGroupCard(BuildContext context, _FileChangesetGroup group) {
+  Widget _buildFileGroupRow(BuildContext context, _FileChangesetGroup group) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
@@ -302,9 +306,8 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     ]);
     final hasDiff = group.combinedDiff.isNotEmpty;
     final expanded = hasDiff && _expandedDiffIds.contains(cp.id);
-    final selected = expanded;
 
-    Widget btn(
+    Widget actionBtn(
       L10nKey k,
       VoidCallback onPressed, {
       Key? key,
@@ -317,7 +320,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
       onPressed: onPressed,
     );
 
-    final headerContent = BistreSpacing.xy(2, 2).pad(
+    final headerContent = BistreSpacing.xy(4, 6).pad(
       bistreColumn(
         [
           bistreRow(
@@ -326,6 +329,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                   .glyph(13, accent),
               InkText.label(
                 group.filePath,
+                color: theme.inkPrimary,
                 singleLine: true,
                 textDirection: TextDirection.ltr,
               ).exp,
@@ -345,80 +349,99 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
             spacing: 7,
             max: true,
           ),
-          bistreWrap(
-            [
-              InkText.caption(
-                l10n.t(
-                  group.allCreated
-                      ? L10nKey.studioFilesMade
-                      : L10nKey.studioFilesEdited,
+          BistreSpacing.only(s: 20).pad(
+            bistreWrap(
+              [
+                InkText.caption(
+                  l10n.t(
+                    group.allCreated
+                        ? L10nKey.studioFilesMade
+                        : L10nKey.studioFilesEdited,
+                  ),
+                  color: accent,
                 ),
-                color: accent,
-              ),
-              if (meta.isNotEmpty) InkText.caption(meta, tabularFigures: true),
-            ],
-            spacing: 8,
-            runSpacing: 2,
-            center: true,
+                if (meta.isNotEmpty)
+                  InkText.caption(
+                    meta,
+                    color: theme.inkMuted,
+                    tabularFigures: true,
+                  ),
+              ],
+              spacing: 8,
+              runSpacing: 2,
+              center: true,
+            ),
           ),
         ],
-        spacing: 4,
+        spacing: 3,
         max: true,
         start: true,
       ),
     );
+
     final header = hasDiff
         ? PressableArea(
             key: ValueKey<String>('checkpoint_diff_toggle_${cp.id}'),
             label: group.filePath,
-            selected: selected,
-            onPressed: () => _openGroupDiff(context, group),
+            selected: expanded,
+            expanded: expanded,
+            borderRadius: BistreRadius.circular(BistreRadius.r8),
+            onPressed: () => _openGroupDiff(group),
             child: headerContent,
           )
         : headerContent;
 
-    final card = FolioSurface(
-      tone: FolioTone.elevated,
-      bordered: !selected,
-      boxShadow: theme.cardShadow,
-      child: bistreColumn(
+    final rowContent = BistreSpacing.symV(4).pad(
+      bistreColumn(
         [
           header,
-          bistreWrap([
-            btn(
-              L10nKey.studioCommentAdd,
-              () => ctrl.attachmentController.attachInlineFileComment(
-                group.filePath,
-                range,
+          BistreSpacing.only(s: 24, t: 2, b: 4).pad(
+            bistreWrap([
+              actionBtn(
+                L10nKey.studioCommentAdd,
+                () => ctrl.attachmentController.attachInlineFileComment(
+                  group.filePath,
+                  range,
+                ),
               ),
-            ),
-            btn(
-              L10nKey.toolRewind,
-              () => ctrl.openRewindMenu(checkpointId: cp.id),
-              key: ValueKey<String>('checkpoint_rewind_${cp.id}'),
-              icon: BistreUiIcon.rewind,
-            ),
-          ], spacing: 6),
-          if (expanded)
-            ToolDiffViewer(
-              diffText: group.combinedDiff,
-              callId: cp.id,
-              maxHeight: 240,
-            ),
+              actionBtn(
+                L10nKey.toolRewind,
+                () => ctrl.openRewindMenu(checkpointId: cp.id),
+                key: ValueKey<String>('checkpoint_rewind_${cp.id}'),
+                icon: BistreUiIcon.rewind,
+              ),
+            ], spacing: 6),
+          ),
+          DisclosureReveal(
+            open: expanded,
+            child: expanded
+                ? BistreSpacing.only(t: 4, b: 4).pad(
+                    ToolDiffViewer(
+                      diffText: group.combinedDiff,
+                      callId: cp.id,
+                      maxHeight: 240,
+                    ),
+                  )
+                : const SizedBox.shrink(),
+          ),
         ],
-        spacing: 6,
+        spacing: 2,
         max: true,
         start: true,
       ),
     );
-    if (!selected) return card;
+
+    if (!expanded) return rowContent;
     return DecoratedBox(
-      position: DecorationPosition.foreground,
-      decoration: bistreBox(
-        radius: BistreRadius.circular(BistreRadius.r10),
-        borderColor: theme.accentBrass,
+      decoration: BoxDecoration(
+        color: theme.reducedEffects
+            ? theme.bgElevated
+            : theme.bgElevated.withValues(alpha: 0.65),
+        border: BorderDirectional(
+          start: BorderSide(color: theme.accentBrass, width: 2),
+        ),
       ),
-      child: card,
+      child: BistreSpacing.only(s: 6, e: 4).pad(rowContent),
     );
   }
 }
