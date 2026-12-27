@@ -234,7 +234,7 @@ pub fn should_auto_approve_tool(
     clippy::too_many_arguments,
     reason = "Explicit run context for Android Termux shell execution."
 )]
-async fn dispatch_android_shell(
+pub(super) async fn dispatch_android_shell(
     storage: &std::sync::Arc<bistre_storage::StorageHandle>,
     services: &crate::engine_runs::StreamServices,
     catalog: &super::agent_tools::ActiveToolCatalog,
@@ -247,7 +247,10 @@ async fn dispatch_android_shell(
     use bistre_protocol::{BistreError, DiagnosticKey};
     use serde_json::Value;
 
-    if !storage.load_settings()?.termux_bridge_enabled {
+    let termux_enabled =
+        crate::off_worker::off_worker(storage, |s| Ok(s.load_settings()?.termux_bridge_enabled))
+            .await?;
+    if !termux_enabled {
         return Err(crate::tool_spill::err_tier("termux_bridge_disabled"));
     }
     let cmd = args

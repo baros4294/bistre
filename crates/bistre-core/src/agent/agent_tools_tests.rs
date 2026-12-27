@@ -1,6 +1,7 @@
 use super::*;
 use crate::tool_spill::spill_off_worker;
-use bistre_protocol::{NodeRole, ToolApprovalDecision};
+use bistre_protocol::{EngineEvent, NodeRole, ToolApprovalDecision, ToolRiskTier};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tempfile::tempdir;
 
@@ -931,19 +932,243 @@ async fn speculative_edit_dispatch_enforces_verified_workspace_roots_not_catalog
 }
 
 #[test]
-fn dispatch_single_tool_never_passes_unverified_catalog_workspace_roots()
--> Result<(), Box<dyn std::error::Error>> {
-    let src = include_str!("agent_tools.rs");
-    let start = src
-        .find("pub(crate) async fn dispatch_single_tool(")
-        .ok_or("dispatch_single_tool must exist")?;
-    let body = src
-        .get(start..)
-        .and_then(|s| s.find("\nfn req_str_arg").and_then(|end| s.get(..end)))
-        .ok_or("dispatch_single_tool body must terminate before req_str_arg")?;
+fn dispatch_single_tool_never_passes_unverified_catalog_workspace_roots() {
+    let src = include_str!("agent_tools/dispatch.rs");
     assert!(
-        !body.contains("catalog.workspace_roots") && !body.contains("catalog.workspace_root"),
-        "dispatch_single_tool must only pass verified.claims().workspace_roots to workspace tools"
+        src.contains("pub(crate) async fn dispatch_single_tool("),
+        "dispatch_single_tool must exist in agent_tools/dispatch.rs"
     );
+    assert!(
+        !src.contains("catalog.workspace_roots") && !src.contains("catalog.workspace_root"),
+        "agent_tools/dispatch.rs must only pass verified.claims().workspace_roots to workspace tools"
+    );
+}
+
+fn spawn_test_yield_ticker(
+    done: Arc<std::sync::atomic::AtomicBool>,
+) -> (
+    Arc<std::sync::atomic::AtomicUsize>,
+    tokio::task::JoinHandle<()>,
+) {
+    let ticks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let t_ticks = Arc::clone(&ticks);
+    let handle = tokio::spawn(async move {
+        while !done.load(std::sync::atomic::Ordering::Relaxed) {
+            tokio::task::yield_now().await;
+            t_ticks.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+    });
+    (ticks, handle)
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn dispatch_single_tool_offloads_storage_and_skill_handlers()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let dir = tempdir()?;
+    let ws = dir.path().join("ws");
+    std::fs::create_dir_all(&ws)?;
+    let engine =
+        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let thread = engine
+        .storage
+        .create_thread(None, "Offload", ThreadMode::Act, None, None)?;
+    let services = engine.stream_services(&Arc::new(tokio::sync::Notify::new()))?;
+    let mut catalog = ActiveToolCatalog {
+        canonical_schemas: vec![
+            json!({"name": "skill_load"}),
+            json!({"name": "agent_memory"}),
+            json!({"name": "history_search"}),
+            json!({"name": crate::context_prune::CONTEXT_PRUNE}),
+            json!({"name": crate::goal::GOAL_COMPLETE}),
+        ],
+        trust_preset: TrustPreset::GuidedCraft,
+        workspace_root: Some(ws.clone()),
+        workspace_roots: vec![ws],
+        permissions: HashMap::from([
+            ("skill_load".to_owned(), ToolPermission::Allow),
+            ("agent_memory".to_owned(), ToolPermission::Allow),
+            ("history_search".to_owned(), ToolPermission::Allow),
+            (
+                crate::context_prune::CONTEXT_PRUNE.to_owned(),
+                ToolPermission::Allow,
+            ),
+            (crate::goal::GOAL_COMPLETE.to_owned(), ToolPermission::Allow),
+        ]),
+        ..ActiveToolCatalog::default()
+    };
+    catalog.capability_token = Some(services.broker.mint_turn_capability(
+        &engine.storage,
+        &catalog,
+        &thread.id,
+        "r_offload",
+        "turn:offload".to_owned(),
+        services.now_unix_ms(),
+    )?);
+    let cancel = crate::mcp::mcp_cancel::CancellationToken::new();
+    let cases = [
+        ("skill_load", json!({"name": "nonexistent_skill"})),
+        ("agent_memory", json!({"action": "list"})),
+        ("history_search", json!({"query": "anything"})),
+        (
+            crate::context_prune::CONTEXT_PRUNE,
+            json!({"action": "list"}),
+        ),
+        (crate::goal::GOAL_COMPLETE, json!({"summary": "done"})),
+    ];
+
+    for (name, args) in cases {
+        let done = Arc::new(AtomicBool::new(false));
+        let (ticks, ticker) = spawn_test_yield_ticker(Arc::clone(&done));
+        let _res = dispatch_single_tool(
+            &engine.storage,
+            &services,
+            &catalog,
+            &thread.id,
+            "r_offload",
+            None,
+            name,
+            &args,
+            None,
+            &cancel,
+        )
+        .await;
+        done.store(true, Ordering::Relaxed);
+        ticker.await?;
+        assert!(
+            ticks.load(Ordering::Relaxed) >= 1,
+            "{name} must yield the current_thread Tokio worker while offloaded"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn dispatch_with_progress_and_android_shell_offload_sqlite_io()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let dir = tempdir()?;
+    let engine =
+        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let thread = engine
+        .storage
+        .create_thread(None, "Progress", ThreadMode::Act, None, None)?;
+    let mut services = engine.stream_services(&Arc::new(tokio::sync::Notify::new()))?;
+    services.replay_recorder = Some(Arc::new(std::sync::Mutex::new(
+        bistre_protocol::replay::ReplayRecorder::new(
+            "bundle-offload",
+            bistre_protocol::replay::ReplayLineage::default(),
+        ),
+    )));
+    let mut catalog = ActiveToolCatalog {
+        canonical_schemas: vec![
+            json!({"name": "todo"}),
+            json!({"name": crate::goal::GOAL_COMPLETE}),
+        ],
+        trust_preset: TrustPreset::GuidedCraft,
+        permissions: HashMap::from([
+            ("todo".to_owned(), ToolPermission::Allow),
+            (crate::goal::GOAL_COMPLETE.to_owned(), ToolPermission::Allow),
+        ]),
+        ..ActiveToolCatalog::default()
+    };
+    catalog.capability_token = Some(services.broker.mint_turn_capability(
+        &engine.storage,
+        &catalog,
+        &thread.id,
+        "r_prog",
+        "turn:prog".to_owned(),
+        services.now_unix_ms(),
+    )?);
+    let provider = engine
+        .create_provider(
+            "Test".to_owned(),
+            ProviderDialect::OpenAi,
+            "http://127.0.0.1:1/v1".to_owned(),
+            "test-chat-model".to_owned(),
+            "openai".to_owned(),
+            String::new(),
+            Some("test-key-value".to_owned()),
+        )
+        .await?;
+    let keys = crate::credentials::KeyRing::new(Vec::new());
+    let cancel = Arc::new(crate::AtomicStopSignal::new());
+    let approval_stop = Arc::new(crate::AtomicStopSignal::new());
+    let run_policy = crate::agent::RunApprovalPolicy::load(&engine.storage, "r_prog");
+    let helper = crate::agent::spawn_subagent::HelperContext {
+        provider: &provider,
+        keys: &keys,
+        model: "test-chat-model",
+        cancel_flag: &cancel,
+        approval_stop_flag: &approval_stop,
+        run_policy: &run_policy,
+        run_stepper: None,
+    };
+    let (events_tx, _) = tokio::sync::broadcast::channel(16);
+
+    for (name, args, risk) in [
+        (
+            "todo",
+            json!({"action": "list"}),
+            ToolRiskTier::Tier0ReadOnly,
+        ),
+        (
+            crate::goal::GOAL_COMPLETE,
+            json!({"summary": "done"}),
+            ToolRiskTier::Tier1ReversibleEdit,
+        ),
+    ] {
+        let call = crate::replay_policy::StoredToolCall {
+            call_id: format!("c_{name}"),
+            name: name.to_owned(),
+            arguments_json: args.to_string(),
+            thought_signature: None,
+        };
+        let done = Arc::new(AtomicBool::new(false));
+        let (ticks, ticker) = spawn_test_yield_ticker(Arc::clone(&done));
+        let _out = dispatch_with_progress(
+            &engine.storage,
+            &services,
+            &catalog,
+            &helper,
+            &events_tx,
+            &thread.id,
+            "r_prog",
+            None,
+            &call,
+            risk,
+            &args,
+        )
+        .await;
+        done.store(true, Ordering::Relaxed);
+        ticker.await?;
+        assert!(ticks.load(Ordering::Relaxed) >= 1, "{name} must offload");
+    }
+
+    let done = Arc::new(AtomicBool::new(false));
+    let (ticks, ticker) = spawn_test_yield_ticker(Arc::clone(&done));
+    let android_res = crate::agent::shell_launch::dispatch_android_shell(
+        &engine.storage,
+        &services,
+        &catalog,
+        &helper,
+        &events_tx,
+        &thread.id,
+        "r_prog",
+        &json!({"command": "echo hi"}),
+    )
+    .await;
+    done.store(true, Ordering::Relaxed);
+    ticker.await?;
+    let Err(android_err) = android_res else {
+        return Err("termux bridge must fail closed when disabled".into());
+    };
+    assert_eq!(
+        android_err.detail_code.as_deref(),
+        Some("termux_bridge_disabled")
+    );
+    assert!(ticks.load(Ordering::Relaxed) >= 1);
     Ok(())
 }
