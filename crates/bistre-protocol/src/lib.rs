@@ -56,8 +56,9 @@ pub use binary_ipc::{
 pub mod branch_compare;
 mod branch_compare_bin;
 pub use branch_compare::{
-    BRANCH_COMPARE_SCHEMA_VERSION, BranchCompareFrame, BranchCompareRequest, BranchSiblingInput,
-    BranchSiblingSummary, project_branch_compare,
+    BRANCH_COMPARE_SCHEMA_VERSION, BranchCompareFrame, BranchCompareRequest, BranchDiffRow,
+    BranchDiffRowKind, BranchSiblingInput, BranchSiblingSummary, MAX_BRANCH_COMPARE_DIFF_ROWS,
+    MAX_BRANCH_COMPARE_SIBLINGS, project_branch_compare,
 };
 pub use branch_compare_bin::{
     decode_branch_compare_frame, decode_branch_compare_request, encode_branch_compare_frame,

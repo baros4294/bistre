@@ -175,7 +175,7 @@ void registerShellNavRailTests() {
         bool vis() => isNavRailVisible(t);
         Future<void> ms(int d) => t.pump(Duration(milliseconds: d));
         Future<void> drag(double dy) async {
-          await t.drag(find.byType(CustomScrollView), Offset(0, dy));
+          await t.drag(find.bySubtype<CustomScrollView>(), Offset(0, dy));
           await t.pump();
           await ms(250);
         }
@@ -202,7 +202,7 @@ void registerShellNavRailTests() {
         await ms(700);
         expect(vis(), isFalse);
         await _navVis(t, s, 'hidden');
-        await t.drag(find.byType(CustomScrollView), const Offset(0, 180));
+        await t.drag(find.bySubtype<CustomScrollView>(), const Offset(0, 180));
         await ms(300);
         expect(vis(), isFalse);
       });

@@ -12,6 +12,7 @@ import '../../subagents/subagent_overlay_coordinator.dart'
     show SubagentActionsScope;
 import '../markdown/code_wrap_scope.dart';
 import '../overlays/floating_voice_pill.dart';
+import 'anchored_feed_viewport.dart';
 import 'earlier_messages_button.dart';
 import 'feed_welcome_desk.dart';
 import 'folio_feed_nav_rail.dart';
@@ -255,10 +256,10 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
       onSelectBranchIndex: _coordinator.selectBranchIndexAndClamp,
     );
 
-    return CustomScrollView(
+    return AnchoredFeedScrollView(
       controller: _coordinator.scrollController,
-      // Pre-lay out upcoming Markdown cards offscreen so fast wheel scrolling never stalls.
-      scrollCacheExtent: const ScrollCacheExtent.pixels(420),
+      // Pre-lay out upcoming Markdown cards offscreen so fast wheel scrolling never stalls
+      // and streaming autoscroll deltas <= 420 px settle in a single viewport layout pass.
       slivers: [
         SliverToBoxAdapter(
           child: ctrl.hasEarlierNodes

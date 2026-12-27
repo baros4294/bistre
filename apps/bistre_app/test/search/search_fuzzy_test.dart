@@ -265,7 +265,7 @@ void main() {
       await pumpFrames(tester, 2);
       final target = find.textContaining('marker-2');
       expect(target, findsOneWidget);
-      final view = tester.getRect(find.byType(CustomScrollView).last);
+      final view = tester.getRect(find.bySubtype<CustomScrollView>().last);
       expect(view.overlaps(tester.getRect(target.first)), isTrue);
     });
 

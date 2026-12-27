@@ -371,7 +371,10 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
       resetVersion: _chunks.resetVersion,
       completedChunks: _chunks.completedChunks,
       tailVersion: _chunks.tailVersion,
+      pendingLines: _chunks.pendingLines,
       tailWidget: _chunks.tailWidget,
+      activeLineVersion: _chunks.activeLineVersion,
+      activeLineWidget: _chunks.activeLineWidget,
       svgCode: isSvg && _previewSvg ? _resolvedCode : '',
       child: _cachedShell!,
     );

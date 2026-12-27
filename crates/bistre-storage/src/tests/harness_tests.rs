@@ -543,3 +543,105 @@ fn event_log_replays_unknown_nested_enums() -> TestResult {
     ));
     Ok(())
 }
+
+#[test]
+fn concurrent_agent_run_reads_never_see_torn_streamed_chunks() -> TestResult {
+    use std::sync::atomic::{AtomicBool, AtomicUsize};
+
+    const EXPECTED: &str = "hello streamed world";
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("run_snap.sqlite"))?;
+    let thread = storage.create_thread(None, "SnapRun", ThreadMode::Act, None, None)?;
+    let run = storage.create_agent_run(CreateAgentRunParams {
+        thread_id: thread.id.clone(),
+        parent_run_id: None,
+        root_node_id: None,
+        mode: ThreadMode::Act,
+        max_steps: 4,
+        unattended_policy: UnattendedPolicy::PauseAndNotify,
+        worktree_path: None,
+    })?;
+    storage.append_agent_run_chunks(vec![
+        crate::wal_maintenance::StagedChunkWrite {
+            run_id: run.id.clone(),
+            kind: crate::wal_maintenance::ChunkKind::Text,
+            seq: 1,
+            payload: "hello ".to_owned(),
+        },
+        crate::wal_maintenance::StagedChunkWrite {
+            run_id: run.id.clone(),
+            kind: crate::wal_maintenance::ChunkKind::Text,
+            seq: 2,
+            payload: "streamed world".to_owned(),
+        },
+    ])?;
+
+    let done = Arc::new(AtomicBool::new(false));
+    let torn = Arc::new(AtomicUsize::new(0));
+    let mut readers = Vec::new();
+    for use_list in [false, true] {
+        let s = Arc::clone(&storage);
+        let d = Arc::clone(&done);
+        let t = Arc::clone(&torn);
+        let tid = thread.id.clone();
+        let rid = run.id.clone();
+        readers.push(std::thread::spawn(move || {
+            while !d.load(Ordering::Acquire) {
+                let rec_opt = if use_list {
+                    if let Ok(mut v) = s.list_agent_runs(Some(&tid), false, 10) {
+                        v.pop()
+                    } else {
+                        t.fetch_add(1, Ordering::Relaxed);
+                        None
+                    }
+                } else if let Ok(rec) = s.get_agent_run(&rid) {
+                    rec
+                } else {
+                    t.fetch_add(1, Ordering::Relaxed);
+                    None
+                };
+                if let Some(rec) = rec_opt
+                    && rec.partial_text_buffer != EXPECTED
+                {
+                    t.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+        }));
+    }
+
+    for _ in 0..80 {
+        storage.update_agent_run(
+            run.id.clone(),
+            AgentRunUpdate {
+                status: Some(RunStatus::Completed),
+                partial_text_buffer: Some(EXPECTED.to_owned()),
+                ..AgentRunUpdate::default()
+            },
+        )?;
+        let rid = run.id.clone();
+        storage.write_tx(move |tx| {
+            exec_cached(
+                tx,
+                "UPDATE agent_runs SET status = 'running', partial_text_buffer = '' WHERE id = ?1",
+                [&rid],
+            )?;
+            exec_cached(
+                tx,
+                "INSERT INTO agent_run_chunks (run_id, kind, seq, chunk, created_at_ms) VALUES (?1, 'text', 1, 'hello ', 1), (?1, 'text', 2, 'streamed world', 2)",
+                [&rid],
+            )?;
+            Ok(())
+        })?;
+    }
+
+    done.store(true, Ordering::Release);
+    for handle in readers {
+        handle.join().map_err(|_| "reader panicked")?;
+    }
+    assert_eq!(
+        torn.load(Ordering::Acquire),
+        0,
+        "get_agent_run and list_agent_runs must never observe empty or duplicated streamed text"
+    );
+    Ok(())
+}

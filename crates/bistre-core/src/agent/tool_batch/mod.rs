@@ -154,6 +154,7 @@ pub(crate) async fn execute_subagent_tool_batch(
 /// Executes every tool call emitted by an assistant turn, enforcing `TrustPreset`,
 /// `ToolApprovalBroker` permits, `ReadLedger`, lifecycle hooks, output spilling, and guaranteed
 /// `NodeRole::Tool` pairing (even on denial, cancellation, or error).
+#[cfg(test)]
 #[expect(
     clippy::too_many_arguments,
     reason = "Stable crate-internal entrypoint preserving engine run loop call-site ergonomics."
@@ -167,6 +168,43 @@ pub(crate) async fn execute_tool_batch(
     thread_id: &str,
     run_id: &str,
     assistant_node_id: &str,
+    run_step_seq: &mut u32,
+    calls: &[StoredToolCall],
+    helper: &HelperContext<'_, '_>,
+    run_policy: &RunApprovalPolicy,
+    meter_footer: Option<&str>,
+) -> ToolBatchOutcome {
+    execute_tool_batch_from_parent(
+        storage,
+        services,
+        events_tx,
+        cancel_flag,
+        catalog,
+        thread_id,
+        run_id,
+        (assistant_node_id, assistant_node_id),
+        run_step_seq,
+        calls,
+        helper,
+        run_policy,
+        meter_footer,
+    )
+    .await
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Orchestrates tool execution batch with explicit initial parent node for resumed batches."
+)]
+pub(crate) async fn execute_tool_batch_from_parent(
+    storage: &Arc<StorageHandle>,
+    services: &StreamServices,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    cancel_flag: &Arc<AtomicStopSignal>,
+    catalog: &ActiveToolCatalog,
+    thread_id: &str,
+    run_id: &str,
+    (assistant_node_id, initial_parent_id): (&str, &str),
     run_step_seq: &mut u32,
     calls: &[StoredToolCall],
     helper: &HelperContext<'_, '_>,
@@ -200,7 +238,13 @@ pub(crate) async fn execute_tool_batch(
         helper,
         run_policy,
     };
-    let mut adapter = ParentBatchAdapter::new(&ctx, assistant_node_id, run_step_seq, prefetched);
+    let mut adapter = ParentBatchAdapter::new(
+        &ctx,
+        assistant_node_id,
+        initial_parent_id,
+        run_step_seq,
+        prefetched,
+    );
     run_tool_batch(&ctx, calls, &mut adapter).await;
     adapter.into_outcome(calls.is_empty())
 }

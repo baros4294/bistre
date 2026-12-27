@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::ops::RangeInclusive;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
@@ -380,6 +381,20 @@ pub enum HttpEra {
 struct HttpEraEntry {
     server_id: String,
     era: HttpEra,
+    generation: u64,
+}
+
+/// Result of installing a fresh or renewed HTTP era under `http_init_lock`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct InstalledHttpEra {
+    pub(crate) generation: u64,
+    pub(crate) replaced: Option<HttpEra>,
+}
+
+static NEXT_HTTP_ERA_GENERATION: AtomicU64 = AtomicU64::new(1);
+
+fn next_http_era_generation() -> u64 {
+    NEXT_HTTP_ERA_GENERATION.fetch_add(1, Ordering::Relaxed)
 }
 
 static HTTP_ERAS: LazyLock<Mutex<BoundedLru<HttpEraEntry>>> =
@@ -421,25 +436,68 @@ pub(crate) fn http_era_key(server: &McpServerConfig) -> String {
 
 #[must_use]
 pub(crate) fn cached_http_era(key: &str) -> Option<HttpEra> {
+    cached_http_era_with_generation(key).map(|(era, _)| era)
+}
+
+/// Reads the cached HTTP era together with its monotonic generation.
+#[must_use]
+pub(crate) fn cached_http_era_with_generation(key: &str) -> Option<(HttpEra, u64)> {
     lock_or_recover(&HTTP_ERAS, "mcp_http_eras")
         .get(key)
-        .map(|e| e.era.clone())
+        .map(|e| (e.era.clone(), e.generation))
 }
 
-/// Remembers `era` for `key` (bound to `server_id`).
-pub(crate) fn remember_http_era(key: &str, server_id: &str, era: HttpEra) {
-    lock_or_recover(&HTTP_ERAS, "mcp_http_eras").insert(
-        key.to_owned(),
-        HttpEraEntry {
-            server_id: server_id.to_owned(),
-            era,
-        },
-    );
+/// Installs a freshly opened or renewed `era` for `key` (bound to `server_id`) with a new
+/// monotonic generation, returning the new generation and any replaced era for the same key.
+pub(crate) fn install_http_era(key: &str, server_id: &str, era: HttpEra) -> InstalledHttpEra {
+    let generation = next_http_era_generation();
+    let replaced = lock_or_recover(&HTTP_ERAS, "mcp_http_eras")
+        .insert(
+            key.to_owned(),
+            HttpEraEntry {
+                server_id: server_id.to_owned(),
+                era,
+                generation,
+            },
+        )
+        .map(|prev| prev.era);
+    InstalledHttpEra {
+        generation,
+        replaced,
+    }
 }
 
-/// Forgets one server's era after a failed call, so the next call probes again.
-pub(crate) fn forget_http_era(key: &str) {
-    drop(lock_or_recover(&HTTP_ERAS, "mcp_http_eras").remove(key));
+/// Generation-checked update of a cached HTTP era.
+///
+/// Preserves `expected_generation` when `era` is unchanged, advances the generation when `era`
+/// changed (e.g. rotated `Mcp-Session-Id`), and returns `None` if `key` is absent or belongs to
+/// a different generation.
+#[must_use]
+pub(crate) fn update_http_era_if_generation(
+    key: &str,
+    expected_generation: u64,
+    era: HttpEra,
+) -> Option<u64> {
+    let mut map = lock_or_recover(&HTTP_ERAS, "mcp_http_eras");
+    let entry = map.get_mut(key)?;
+    if entry.generation != expected_generation {
+        return None;
+    }
+    if entry.era == era {
+        return Some(expected_generation);
+    }
+    let next_generation = next_http_era_generation();
+    entry.era = era;
+    entry.generation = next_generation;
+    Some(next_generation)
+}
+
+/// Evicts `key` only when its cached generation matches `expected_generation`.
+#[must_use]
+pub(crate) fn forget_http_era_if_generation(key: &str, expected_generation: u64) -> bool {
+    lock_or_recover(&HTTP_ERAS, "mcp_http_eras")
+        .remove_if(key, |e| e.generation == expected_generation)
+        .is_some()
 }
 
 fn drain_http_eras(mut pred: impl FnMut(&str, &HttpEraEntry) -> bool) -> Vec<(String, HttpEra)> {
@@ -544,5 +602,65 @@ mod tests {
                 .get("_meta")
                 .is_some_and(Value::is_object)
         );
+    }
+
+    fn legacy_era(sid: &str) -> HttpEra {
+        HttpEra::Legacy {
+            session_id: Some(sid.to_owned()),
+            protocol_version: crate::mcp::MCP_PROTOCOL_2025.to_owned(),
+        }
+    }
+
+    #[test]
+    fn http_era_cas_preserves_same_gen_bumps_on_rotation_and_rejects_aba() {
+        let _shared = crate::mcp::mcp_support::HTTP_ERAS_TEST_LOCK.blocking_read();
+        let key = "test-http-era-cas-key";
+        let srv = "test-http-era-cas-srv";
+
+        let s1 = legacy_era("s1");
+        let s1_rot = legacy_era("s1-rotated");
+        let s2 = legacy_era("s2");
+
+        let inst1 = install_http_era(key, srv, s1.clone());
+        assert_eq!(inst1.replaced, None);
+        assert_eq!(
+            cached_http_era_with_generation(key),
+            Some((s1.clone(), inst1.generation))
+        );
+
+        // Identical era keeps the current generation.
+        assert_eq!(
+            update_http_era_if_generation(key, inst1.generation, s1.clone()),
+            Some(inst1.generation)
+        );
+
+        // Rotated Mcp-Session-Id advances the generation and rejects the stale generation.
+        let rotated_gen = update_http_era_if_generation(key, inst1.generation, s1_rot.clone());
+        assert!(rotated_gen.is_some_and(|g| g > inst1.generation));
+        let rotated_gen = rotated_gen.unwrap_or(0);
+        assert_eq!(
+            update_http_era_if_generation(key, inst1.generation, s1.clone()),
+            None
+        );
+        assert!(!forget_http_era_if_generation(key, inst1.generation));
+
+        // Lock-held renewal replaces the era and rejects prior generations.
+        let inst2 = install_http_era(key, srv, s2.clone());
+        assert_eq!(inst2.replaced, Some(s1_rot));
+        assert!(inst2.generation > rotated_gen);
+        assert_eq!(
+            update_http_era_if_generation(key, rotated_gen, s1.clone()),
+            None
+        );
+        assert!(!forget_http_era_if_generation(key, rotated_gen));
+        assert_eq!(cached_http_era(key), Some(s2));
+
+        // ABA: evict and re-install the original session; the old generation is still rejected.
+        assert!(forget_http_era_if_generation(key, inst2.generation));
+        assert_eq!(cached_http_era(key), None);
+        let inst3 = install_http_era(key, srv, s1.clone());
+        assert!(inst3.generation > inst2.generation);
+        assert!(!forget_http_era_if_generation(key, inst1.generation));
+        assert!(forget_http_era_if_generation(key, inst3.generation));
     }
 }

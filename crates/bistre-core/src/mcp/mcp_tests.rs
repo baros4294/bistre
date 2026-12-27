@@ -301,7 +301,7 @@ async fn a_failed_tool_call_is_never_resent_and_the_session_is_closed() -> TestR
 /// session id; a modern era has no session to close.
 #[tokio::test]
 async fn a_dropped_servers_legacy_session_is_closed_with_delete() -> TestResult {
-    use crate::mcp_era::{HttpEra, forget_http_eras_except, http_era_key, remember_http_era};
+    use crate::mcp_era::{HttpEra, forget_http_eras_except, http_era_key, install_http_era};
     use crate::test_support::{MockServer, Scripted};
     let _exclusive = HTTP_ERAS_TEST_LOCK.write().await;
     let server = MockServer::start(vec![Scripted::json(200, &json!({}))]).await?;
@@ -311,8 +311,8 @@ async fn a_dropped_servers_legacy_session_is_closed_with_delete() -> TestResult 
         session_id: Some("s-41".to_owned()),
         protocol_version: "2025-11-25".to_owned(),
     };
-    remember_http_era(&http_era_key(&gone), &gone.id, legacy);
-    remember_http_era(&http_era_key(&stays), &stays.id, HttpEra::Modern);
+    install_http_era(&http_era_key(&gone), &gone.id, legacy);
+    install_http_era(&http_era_key(&stays), &stays.id, HttpEra::Modern);
     let kept: std::collections::HashSet<String> = std::iter::once(http_era_key(&stays)).collect();
     let dropped: Vec<(String, HttpEra)> = forget_http_eras_except(Some(&kept))
         .into_iter()
@@ -553,6 +553,7 @@ fn mcp_session_debug_redacts_bearer_token_and_session_id() {
         session_id: Some(canary.to_owned()),
         protocol_version: MCP_PROTOCOL_2026.to_owned(),
         modern: true,
+        era_generation: None,
     };
     let rendered = format!("{session:?}");
     assert!(!rendered.contains(canary), "secret leaked: {rendered}");

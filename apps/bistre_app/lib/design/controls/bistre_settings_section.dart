@@ -79,7 +79,7 @@ Widget _buildSectionHeading(
   ], spacing: 2),
 );
 
-/// Spacious vertical settings card & section header enforcing consistent Studio Atelier rhythm.
+/// Spacious vertical editorial settings section bounded by crisp hairline dividers.
 class BistreSettingsSection extends StatelessWidget {
   const BistreSettingsSection({
     super.key,
@@ -89,7 +89,7 @@ class BistreSettingsSection extends StatelessWidget {
     required this.children,
   });
 
-  /// Empty when the page title above already names the card (no heading repeats it).
+  /// Empty when the page title above already names the section (no heading repeats it).
   final String title;
   final String? subtitle, anchorKey;
   final List<Widget> children;
@@ -100,21 +100,15 @@ class BistreSettingsSection extends StatelessWidget {
     final section = RepaintBoundary(
       child: bistreColumn([
         if (title.isNotEmpty) _buildSectionHeading(theme, title, subtitle),
-        FolioSurface(
-          tone: FolioTone.elevated,
-          padding: EdgeInsetsDirectional.zero,
-          borderRadius: BistreRadius.r12,
-          boxShadow: theme.cardShadow,
-          child: ClipRRect(
-            borderRadius: BistreRadius.concentric(BistreRadius.r12, 1),
-            child: bistreColumn([
-              for (var i = 0; i < children.length; i++) ...[
-                if (i > 0) const FolioDivider(),
-                children[i],
-              ],
-            ]),
-          ),
-        ),
+        if (children.isNotEmpty)
+          bistreColumn([
+            const FolioDivider(),
+            for (var i = 0; i < children.length; i++) ...[
+              if (i > 0) const FolioDivider(),
+              children[i],
+            ],
+            const FolioDivider(),
+          ]),
       ], spacing: BistreSpacing.s8),
     );
     return anchorKey == null
@@ -141,24 +135,15 @@ Widget buildSliverSettingsSection(
         child: BistreSpacing.only(b: BistreSpacing.s8)
             .pad(_buildSectionHeading(theme, title, subtitle)),
       ),
-    DecoratedSliver(
-      decoration: bistreBox(
-        color: theme.bgElevated,
-        radius: BistreRadius.surface,
-        borderColor: theme.reducedEffects
-            ? theme.borderControl
-            : theme.borderHairline,
-        boxShadow: theme.cardShadow,
+    if (itemCount > 0) ...[
+      const SliverToBoxAdapter(child: FolioDivider()),
+      SliverList.separated(
+        itemCount: itemCount,
+        separatorBuilder: (_, _) => const FolioDivider(),
+        itemBuilder: itemBuilder,
       ),
-      sliver: SliverPadding(
-        padding: const EdgeInsetsDirectional.all(1),
-        sliver: SliverList.separated(
-          itemCount: itemCount,
-          separatorBuilder: (_, _) => const FolioDivider(),
-          itemBuilder: itemBuilder,
-        ),
-      ),
-    ),
+      const SliverToBoxAdapter(child: FolioDivider()),
+    ],
   ],
 );
 
@@ -193,7 +178,7 @@ class BistreSettingRow extends StatelessWidget {
       spacing: 2,
       start: true,
     );
-    final row = BistreSpacing.xy(BistreSpacing.s16, 14).pad(
+    final row = BistreSpacing.xy(BistreSpacing.s4, 14).pad(
       bistreColumn([
         // The control stays on its label's row whenever its real width fits beside a
         // readable label (a switch, a compact picker, a short button), on a phone and at

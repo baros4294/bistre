@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:ui' show Tristate;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_interactive.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/timeline/activity_timeline_rows.dart';
@@ -44,12 +45,17 @@ void registerApprovalControlsTests() {
     return tid;
   }
 
-  Finder buttonByLabel(String label) =>
-      find.widgetWithText(EngravedButton, label);
+  Finder buttonByLabel(String label) {
+    final engraved = find.widgetWithText(EngravedButton, label);
+    if (engraved.evaluate().isNotEmpty) return engraved;
+    return find.widgetWithText(BistreInteractive, label);
+  }
 
-  FocusNode focusNodeOfButton(WidgetTester t, String label) {
+  Finder scopeToggle() => find.byKey(const Key('tool_approval_scope_trigger'));
+
+  FocusNode focusNodeOfFinder(WidgetTester t, Finder root) {
     final focusable = find.descendant(
-      of: buttonByLabel(label),
+      of: root,
       matching: find.byType(FocusableActionDetector),
     );
     return Focus.of(
@@ -61,6 +67,9 @@ void registerApprovalControlsTests() {
       ),
     );
   }
+
+  FocusNode focusNodeOfButton(WidgetTester t, String label) =>
+      focusNodeOfFinder(t, buttonByLabel(label));
 
   SemanticsNode buttonSemanticsOf(WidgetTester t, Finder btn) {
     final matches = find.descendant(
@@ -81,6 +90,8 @@ void registerApprovalControlsTests() {
       final lbl = s.l10n.t(L10nKey.toolAlwaysAllowPrefix, {
         'prefix': 'cargo test',
       });
+      await t.tap(scopeToggle());
+      await pumpFrames(t, 4);
       expect(find.text(lbl), findsOneWidget);
       await t.tap(find.text(lbl));
       await pumpFrames(t, 4);
@@ -95,6 +106,8 @@ void registerApprovalControlsTests() {
     });
     await withShell(t, (s) async {
       await emitShell(s, callId: 'call_pipe', command: 'cargo test | tee out');
+      await t.tap(scopeToggle());
+      await pumpFrames(t, 4);
       expect(find.textContaining('Always allow'), findsNothing);
     });
   });
@@ -108,17 +121,14 @@ void registerApprovalControlsTests() {
         t,
         s.t(L10nKey.toolApproveOnce),
       );
-      final approveChatNode = focusNodeOfButton(
-        t,
-        s.t(L10nKey.toolApproveChat),
-      );
+      final scopeToggleNode = focusNodeOfFinder(t, scopeToggle());
       approveOnceNode.requestFocus();
       await pumpFrames(t, 2);
       expect(approveOnceNode.hasFocus, isTrue);
 
       await t.sendKeyEvent(LogicalKeyboardKey.tab);
       await pumpFrames(t, 2);
-      expect(approveChatNode.hasFocus, isTrue);
+      expect(scopeToggleNode.hasFocus, isTrue);
       expect(
         find.byWidgetPredicate(
           (w) =>
@@ -220,13 +230,16 @@ void registerApprovalControlsTests() {
         await withShell(t, (s) async {
           await emitShell(s, prefix: 'cargo test');
           final onceBtn = buttonByLabel(s.t(L10nKey.toolApproveOnce));
-          final chatBtn = buttonByLabel(s.t(L10nKey.toolApproveChat));
           expect(find.text('Ctrl+Enter'), findsNothing);
           expect(find.text('Ctrl+Shift+Enter'), findsNothing);
           final onceLabel = buttonSemanticsOf(t, onceBtn).label;
-          final chatLabel = buttonSemanticsOf(t, chatBtn).label;
           expect(onceLabel, contains(s.t(L10nKey.toolApproveOnce)));
           expect(onceLabel, isNot(contains('Ctrl+Enter')));
+
+          await t.tap(scopeToggle());
+          await pumpFrames(t, 4);
+          final chatBtn = buttonByLabel(s.t(L10nKey.toolApproveChat));
+          final chatLabel = buttonSemanticsOf(t, chatBtn).label;
           expect(chatLabel, contains(s.t(L10nKey.toolApproveChat)));
           expect(chatLabel, isNot(contains('Ctrl+Shift+Enter')));
 
@@ -287,13 +300,13 @@ void registerApprovalControlsTests() {
   testWidgets(
     'Steering note updates labels, Enter does not deny, and all decisions forward feedback',
     (t) async {
-      final cases = <(L10nKey?, String?, String, bool)>[
-        (L10nKey.toolApproveWithNote, null, 'approve_once', false),
-        (L10nKey.toolApproveChat, null, 'approve_for_thread', false),
-        (null, 'cargo test', 'approve_once', true),
-        (L10nKey.toolStopWithNote, null, 'stop', false),
+      final cases = <(L10nKey?, String?, bool, String, bool)>[
+        (L10nKey.toolApproveWithNote, null, false, 'approve_once', false),
+        (L10nKey.toolApproveChat, null, true, 'approve_for_thread', false),
+        (null, 'cargo test', true, 'approve_once', true),
+        (L10nKey.toolStopWithNote, null, false, 'stop', false),
       ];
-      for (final (key, prefixLbl, wantDecision, wantAllow) in cases) {
+      for (final (key, prefixLbl, inMenu, wantDecision, wantAllow) in cases) {
         await withShell(t, (s) async {
           final tid = await emitShell(s, prefix: 'cargo test');
           await t.tap(find.text(s.t(L10nKey.toolComment)));
@@ -311,6 +324,10 @@ void registerApprovalControlsTests() {
           await t.sendKeyEvent(LogicalKeyboardKey.enter);
           await pumpFrames(t, 4);
           expect(s.gateway.callsTo('respondToolApproval'), isEmpty);
+          if (inMenu) {
+            await t.tap(scopeToggle());
+            await pumpFrames(t, 4);
+          }
           final label = key != null
               ? s.t(key)
               : s.l10n.t(L10nKey.toolAlwaysAllowPrefix, {'prefix': prefixLbl});

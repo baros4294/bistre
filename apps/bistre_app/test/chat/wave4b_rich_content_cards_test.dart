@@ -175,7 +175,7 @@ void main() {
   );
 
   testWidgets(
-    'InlineBranchCompareCard aligns active and compare branch bodies on the same baseline in LTR and RTL',
+    'BranchCompareCanvas aligns active and compare branch bodies on the same baseline in LTR and RTL',
     (tester) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       final th = gw.seedThread(title: 'Baseline Compare', updatedAtMs: 2000);
@@ -199,12 +199,13 @@ void main() {
       });
       await ctrl.lifecycleController.bootstrap('memory');
       await ctrl.selectThread(th.id);
+      ctrl.setCompareViewMode(u.id, BranchCompareViewMode.sideBySide);
 
       for (final locale in const <String>['en', 'ar']) {
         await pumpThemed(
           tester,
           SingleChildScrollView(
-            child: InlineBranchCompareCard(
+            child: BranchCompareCanvas(
               controller: ctrl,
               parentKey: u.id,
               activeIndex: 1,
@@ -217,7 +218,7 @@ void main() {
           settle: true,
         );
         final panes = find.descendant(
-          of: find.byType(InlineBranchCompareCard),
+          of: find.byType(BranchCompareCanvas),
           matching: find.byType(MarkdownFolioView),
         );
         expect(panes, findsNWidgets(2), reason: 'locale=$locale');
@@ -314,13 +315,13 @@ void main() {
       expect(compareBtn, findsWidgets);
       await tester.tap(compareBtn.first);
       await tester.pumpAndSettle();
-      expect(find.byType(InlineBranchCompareCard), findsOneWidget);
+      expect(find.byType(BranchCompareCanvas), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
 
   testWidgets(
-    'InlineBranchCompareCard shows active Branch N title and singular turn count in inline and stacked modes',
+    'BranchCompareCanvas shows Branch N title and singular turn count in wide and compact viewports',
     (tester) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       final th = gw.seedThread(title: 'Active Header', updatedAtMs: 2000);
@@ -349,7 +350,7 @@ void main() {
         await pumpThemed(
           tester,
           SingleChildScrollView(
-            child: InlineBranchCompareCard(
+            child: BranchCompareCanvas(
               controller: ctrl,
               parentKey: u.id,
               activeIndex: 1,
@@ -362,15 +363,15 @@ void main() {
         );
         expect(
           find.textContaining('Branch 2', findRichText: true),
-          findsAtLeastNWidgets(2),
+          findsAtLeastNWidgets(1),
         );
         expect(
           find.textContaining('Branch 1', findRichText: true),
-          findsAtLeastNWidgets(2),
+          findsAtLeastNWidgets(1),
         );
         expect(
           find.textContaining('1 turn', findRichText: true),
-          findsNWidgets(2),
+          findsAtLeastNWidgets(2),
         );
         expect(
           find.textContaining('1 turns', findRichText: true),

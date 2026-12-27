@@ -48,14 +48,14 @@ void registerWave8SettingsConflictToastCraftCases() {
           findsOneWidget,
         );
 
-        final cardRect = tester.getRect(find.byType(FolioSurface).first);
+        final viewRect = tester.getRect(find.byType(AgentToolsSettingsView));
         final addRect = tester.getRect(
-          find.text(shell.t(L10nKey.settingsAgentMcpAdd)),
+          find.byKey(const Key('mcp_add_open_btn')),
         );
         if (locale == 'en') {
-          expect(addRect.center.dx, greaterThan(cardRect.center.dx));
+          expect(addRect.center.dx, lessThan(viewRect.center.dx));
         } else {
-          expect(addRect.center.dx, lessThan(cardRect.center.dx));
+          expect(addRect.center.dx, greaterThan(viewRect.center.dx));
         }
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
@@ -76,6 +76,9 @@ void registerWave8SettingsConflictToastCraftCases() {
         await tester.pumpAndSettle();
 
         expect(find.byType(SharedScheduleList), findsOneWidget);
+        expect(find.byKey(const Key('schedule_preset_dropdown')), findsNothing);
+        await tester.tap(find.byKey(const Key('schedule_add_open_btn')));
+        await tester.pumpAndSettle();
         expect(
           find.text(shell.t(L10nKey.automationsScheduleHint)),
           findsOneWidget,
@@ -218,7 +221,7 @@ void registerWave8SettingsConflictToastCraftCases() {
   );
 
   testWidgets(
-    'Wave 8 SubagentConflictSheet elevates summary card to FolioTone.elevated without competing with diff',
+    'Wave 8 SubagentConflictSheet renders inside borderless DiffReviewWorkbench without nested cards or raw /tmp path',
     (tester) async {
       const details = SubagentConflictDetails(
         subRunId: 'run-w8',
@@ -246,12 +249,26 @@ void registerWave8SettingsConflictToastCraftCases() {
         settle: true,
       );
 
-      final summaryFinder = find.byKey(
-        const Key('subagent_conflict_summary_card'),
+      expect(
+        find.byKey(const Key('subagent_conflict_summary_card')),
+        findsNothing,
       );
-      expect(summaryFinder, findsOneWidget);
-      final surface = tester.widget<FolioSurface>(summaryFinder);
-      expect(surface.tone, FolioTone.elevated);
+      expect(find.textContaining('/tmp/bistre-wt-w8'), findsNothing);
+      expect(
+        find.byKey(const Key('subagent_conflict_copy_diag')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('subagent_conflict_file_rail')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(SubagentConflictSheet),
+          matching: find.byType(FolioSurface),
+        ),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     },
   );

@@ -34,13 +34,13 @@ mod scoped_search;
 pub mod search;
 mod steering_repo;
 mod subagent_repo;
-#[cfg(feature = "test-support")]
+#[cfg(any(test, feature = "test-support"))]
 #[path = "tests/test_support_helpers.rs"]
 mod test_support_helpers;
 #[cfg(test)]
 mod tests;
-#[cfg(feature = "test-support")]
-pub use test_support_helpers::build_legacy_schema_fixture;
+#[cfg(any(test, feature = "test-support"))]
+pub use test_support_helpers::{WriterLifecycleState, build_legacy_schema_fixture};
 mod thread_batch_repo;
 mod thread_commit;
 mod thread_nodes_repo;
@@ -145,6 +145,9 @@ pub(crate) struct StorageSharedState {
     pub(crate) latest_cursor: AtomicU64,
     /// Monotonic counter incremented on every live database swap (`commit_staged_restore`).
     pub(crate) storage_epoch: AtomicU64,
+    /// Seqlock sequence counter guarding `(storage_epoch, latest_cursor)` updates during restore.
+    /// Even when quiescent; odd while `commit_staged_restore` updates epoch and seed cursor.
+    pub(crate) restore_seq: AtomicU64,
     /// Bounded full-event ring buffer for lossless reconnect replay.
     pub(crate) event_ring: harness_recovery::EventReplayRing,
     /// Cached `search.fts_stale` flag so `search_nodes` avoids a `kv_meta` lookup per query.
@@ -159,6 +162,9 @@ pub(crate) struct StorageSharedState {
     pub(crate) writer_poisoned: AtomicBool,
     /// Set to `true` once shutdown or drop begins so deferred background readers exit early.
     pub(crate) shutting_down: AtomicBool,
+    /// Monotonic count of synchronous writer tasks enqueued onto the writer actor (test-only).
+    #[cfg(test)]
+    pub(crate) enqueued_writes: AtomicU64,
 }
 
 impl StorageSharedState {
@@ -166,6 +172,7 @@ impl StorageSharedState {
         Self {
             latest_cursor: AtomicU64::new(latest_cursor),
             storage_epoch: AtomicU64::new(0),
+            restore_seq: AtomicU64::new(0),
             event_ring: harness_recovery::EventReplayRing::default(),
             fts_stale: AtomicBool::new(fts_stale),
             cjk_index_active: AtomicBool::new(cjk_index_active),
@@ -173,6 +180,8 @@ impl StorageSharedState {
             draft_commits: AtomicU64::new(0),
             writer_poisoned: AtomicBool::new(false),
             shutting_down: AtomicBool::new(false),
+            #[cfg(test)]
+            enqueued_writes: AtomicU64::new(0),
         }
     }
 }
@@ -431,6 +440,7 @@ impl StorageHandle {
                     None => writer::shutdown_unopened_writer(
                         &self.db_path,
                         &self.read_pool,
+                        has_written,
                         mark_clean,
                         baseline_meta,
                     ),

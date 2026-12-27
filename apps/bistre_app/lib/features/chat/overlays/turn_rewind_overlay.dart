@@ -3,15 +3,16 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
-import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import 'diff_review_workbench.dart';
 import 'turn_rewind_cards.dart';
 import 'turn_rewind_counts.dart';
 
@@ -24,7 +25,7 @@ export 'turn_rewind_counts.dart'
 
 enum _PreviewPhase { loading, ready, error }
 
-/// Unified turn rewind menu and single-checkpoint diff confirmation sheet.
+/// Unified borderless turn rewind and single-checkpoint diff workbench.
 class TurnRewindOverlay extends StatefulWidget {
   const TurnRewindOverlay({
     super.key,
@@ -42,11 +43,10 @@ class TurnRewindOverlay extends StatefulWidget {
 }
 
 class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
-  static final _sep = BistreSpacing.symV(12).pad(const FolioDivider());
-
   late BistreThemeData _t;
   late BistreLocalizationController _l;
-  String? _selectedTurnId;
+  String? _selectedTurnId, _selectedFilePath;
+  EngineRewindMode _selectedMode = EngineRewindMode.codeAndConversation;
   _PreviewPhase _phase = _PreviewPhase.ready;
   EngineRewindPreview? _preview = const EngineRewindPreview();
   RewindDiag? _previewError, _executeError;
@@ -68,8 +68,8 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
       : null;
 
   Object _currentKey(FolioController c) {
-    final a = c.visibleBranchNodes, v = c.visibleBranchNodes, p = c.checkpoints;
-    return (a, a.length, v, v.length, p, p.length);
+    final v = c.visibleBranchNodes, p = c.checkpoints;
+    return (v, v.length, p, p.length);
   }
 
   List<RewindTurnEntry> _ensureTurnCache() {
@@ -138,6 +138,16 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
       _phase = p;
       _preview = r;
       _previewError = err;
+      final files = r?.files ?? const <EngineRewindFilePreview>[];
+      if (files.isEmpty) {
+        _selectedFilePath = null;
+        if (_selectedMode == EngineRewindMode.codeOnly) {
+          _selectedMode = EngineRewindMode.codeAndConversation;
+        }
+      } else if (_selectedFilePath == null ||
+          !files.any((f) => f.filePath == _selectedFilePath)) {
+        _selectedFilePath = files.first.filePath;
+      }
     });
   }
 
@@ -198,32 +208,6 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
     if (mounted) setState(() => _submitting = false);
   }
 
-  Widget _btn(L10nKey l, VoidCallback? fn, {String? k, bool p = false}) =>
-      EngravedButton(
-        key: k == null ? null : ValueKey(k),
-        label: _l.t(l),
-        compact: true,
-        primary: p,
-        onPressed: fn,
-      );
-
-  Widget _list(
-    String k,
-    int n,
-    IndexedWidgetBuilder b, {
-    bool shrink = false,
-    Color? fadeColor,
-  }) => ScrollEdgeFade(
-    key: ValueKey(k),
-    fadeColor: fadeColor ?? _t.bgElevated,
-    child: ListView.builder(
-      padding: EdgeInsets.zero,
-      shrinkWrap: shrink,
-      itemCount: n,
-      itemBuilder: b,
-    ),
-  );
-
   Widget _progress(L10nKey lbl, String key, {bool compact = false}) => Column(
     key: ValueKey(key),
     mainAxisAlignment: MainAxisAlignment.center,
@@ -256,6 +240,18 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
         : preview;
   }
 
+  (L10nKey, Color) _actionStyle(EngineRewindFileAction a) => switch (a) {
+    EngineRewindFileAction.restore => (
+      L10nKey.rewindActionRestore,
+      _t.accentBrass,
+    ),
+    EngineRewindFileAction.delete => (L10nKey.rewindActionDelete, _t.statusErr),
+    EngineRewindFileAction.recreate => (
+      L10nKey.rewindActionRecreate,
+      _t.statusOk,
+    ),
+  };
+
   @override
   Widget build(BuildContext context) {
     _t = BistreTheme.of(context);
@@ -263,299 +259,359 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
     final turns = _ensureTurnCache();
     final ready = _readyPreview;
     final blocked = _ctrl.isStreaming || (ready?.activeRunBlocking ?? false);
-    final split =
-        !_isCheckpointMode &&
-        MediaQuery.sizeOf(context).width >= kPhoneBreakpoint;
-    return BistreModalDialog(
-      key: const ValueKey('turn_rewind_modal'),
+    final files = ready?.files ?? const <EngineRewindFilePreview>[];
+    final items = <DiffReviewFileItem>[
+      for (final f in files)
+        DiffReviewFileItem(
+          path: f.filePath,
+          diffText: f.diffText,
+          callId: 'rewind:${f.filePath}',
+          badgeLabel: _l.t(_actionStyle(f.action).$1),
+          badgeColor: _actionStyle(f.action).$2,
+          hasConflict: f.hasExternalConflict,
+          isBinary: f.isBinary,
+        ),
+    ];
+    final selectedPreview = files.isEmpty
+        ? null
+        : files.firstWhere(
+            (f) => f.filePath == _selectedFilePath,
+            orElse: () => files.first,
+          );
+    final singleTurn = !_isCheckpointMode && turns.length == 1;
+
+    return DiffReviewWorkbench(
+      modalKey: const ValueKey<String>('turn_rewind_modal'),
+      diffPaneKey: const ValueKey<String>('rewind_diff_pane'),
+      fileRailKey: const ValueKey<String>('rewind_file_rail'),
+      searchFieldKey: const ValueKey<String>('rewind_file_search'),
+      debugLabel: 'turn_rewind',
       icon: BistreUiIcon.rewind,
       title: _l.t(
         _isCheckpointMode ? L10nKey.rewindCheckpointTitle : L10nKey.rewindTitle,
       ),
       closeLabel: _l.t(L10nKey.shellClose),
       onClose: widget.onClose,
-      showDivider: true,
-      maxWidth: split ? 960 : 720,
-      maxHeight: 620,
       reduceMotionOverride: _ctrl.reduceMotionOverride,
-      child: bistreColumn([
-        BistreLiveStatus.announcer(
-          announcement: _statusAnnouncement(blocked, ready?.files.length ?? 0),
-        ),
-        if (split)
-          bistreRow(
-            [
-              _buildTurnRail(turns, ready).exp,
-              Expanded(flex: 2, child: _buildPreviewPane(blocked)),
-            ],
-            spacing: 12,
-            max: true,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-          ).exp
-        else ...[
-          if (!_isCheckpointMode) ...[
-            _buildTurnRail(turns, ready, maxH: 168),
-            _sep,
-          ],
-          _buildPreviewPane(blocked).exp,
-        ],
-        _sep,
-        _buildActionBar(blocked, ready),
-      ], max: true),
+      liveAnnouncement: _statusAnnouncement(blocked, files.length),
+      headerMeta: singleTurn
+          ? _buildCollapsedTurnPill(turns.first, ready)
+          : null,
+      railHeader: !_isCheckpointMode && turns.length > 1
+          ? _buildTurnList(turns, ready)
+          : null,
+      files: items,
+      selectedFilePath: selectedPreview?.filePath,
+      onSelectFile: (p) => setState(() => _selectedFilePath = p),
+      stageBanner: _buildStageBanner(blocked, selectedPreview),
+      stageOverlay: files.isEmpty
+          ? _buildEmptyOrStatusStage(
+              emptyTurns: !_isCheckpointMode && turns.isEmpty,
+            )
+          : null,
+      stageFooterBanner: _executeError == null
+          ? null
+          : buildRewindErrorBanner(
+              _t,
+              _l,
+              _ctrl,
+              'execute',
+              _executeError!,
+              L10nKey.rewindExecuteError,
+              targetTag: _targetTag,
+              onRetry: _submitting || _lastExecuteMode == null
+                  ? null
+                  : () => unawaited(_confirm(_lastExecuteMode!)),
+              onDismiss: () => setState(() => _executeError = null),
+            ),
+      submittingBar: _submitting
+          ? _progress(
+              L10nKey.rewindSubmitting,
+              'rewind_submitting_indicator',
+              compact: true,
+            )
+          : null,
+      footer: _buildFooter(blocked, ready, turns),
     );
   }
 
-  Widget _buildTurnRail(
-    List<RewindTurnEntry> turns,
-    EngineRewindPreview? ready, {
-    double? maxH,
-  }) {
-    if (turns.isEmpty) {
-      return InkText.compact(
-        _l.t(L10nKey.rewindEmptyTurns),
-        color: _t.inkMuted,
-      );
-    }
-    final list = _list(
-      'rewind_turn_rail',
-      turns.length,
-      shrink: maxH != null && turns.length <= 4,
-      fadeColor: _t.bgSurface,
-      (_, idx) {
-        final e = turns[idx], id = e.turn.id;
-        final isSelected = _selectedTurnId == id;
-        return buildRewindTurnRow(
-          _t,
-          _l,
-          e,
-          isSelected,
-          _submitting
-              ? null
-              : () {
-                  setState(() => _selectedTurnId = id);
-                  unawaited(_loadPreview(EngineRewindTarget.turn(id)));
-                },
-          fileCountOverride: isSelected && ready != null
-              ? ready.files.length
-              : null,
-        );
-      },
-    );
-    return bistrePanel(
-      _t.bgSurface,
-      radius: BistreRadius.card,
-      border: _t.borderHairline,
-      padding: BistreSpacing.xy(10, 10),
-      child: bistreColumn(
-        [
-          InkText.caption(
-            _l.t(L10nKey.rewindTurnsHeading),
-            color: _t.inkMuted,
-            fontWeight: FontWeight.w600,
-            isHeader: true,
-          ),
-          maxH != null ? list.constrain(maxHeight: maxH) : list.exp,
-        ],
-        spacing: 8,
-        max: maxH == null,
+  Widget _buildCollapsedTurnPill(
+    RewindTurnEntry entry,
+    EngineRewindPreview? ready,
+  ) {
+    final count = ready?.files.length ?? entry.fileCount;
+    final filesLabel = count > 0
+        ? _l.t(L10nKey.rewindFilesCount, {'count': '$count'})
+        : null;
+    return BistreInteractive(
+      key: const ValueKey<String>('rewind_collapsed_turn_pill'),
+      onTap: () {},
+      selected: true,
+      semanticsLabel: joinSemanticsLabel(entry.summary, filesLabel),
+      builder: (_, _, _) => ExcludeSemantics(
+        child: bistrePanel(
+          _t.bgSurface,
+          radius: BistreRadius.full,
+          border: _t.borderHairline,
+          padding: BistreSpacing.xy(10, 4),
+          child: bistreRow([
+            InkText.caption(
+              entry.summary,
+              color: _t.inkPrimary,
+              singleLine: true,
+            ).constrain(maxWidth: 240).flexible,
+            if (filesLabel != null) ...[
+              InkText.caption('\u00B7', color: _t.inkMuted),
+              InkText.caption(
+                filesLabel,
+                color: _t.accentBrass,
+                tabularFigures: true,
+              ),
+            ],
+          ], spacing: 6),
+        ),
       ),
     );
   }
 
-  Widget _buildPreviewPane(bool blocked) => bistreColumn(
-    [
-      if (blocked)
-        FolioSurface(
-          child: bistreRow(
-            [
-              InkText.compact(
-                _l.t(L10nKey.rewindActiveRunWarning),
-                color: _t.statusErr,
-              ).exp,
-              _btn(
-                L10nKey.toolStop,
-                () =>
-                    unawaited(_ctrl.composerDraftController.cancelStreaming()),
+  Widget _buildTurnList(
+    List<RewindTurnEntry> turns,
+    EngineRewindPreview? ready,
+  ) => bistreColumn([
+    BistreSpacing.steb(12, 8, 12, 4).pad(
+      InkText.caption(
+        _l.t(L10nKey.rewindTurnsHeading),
+        color: _t.inkMuted,
+        fontWeight: FontWeight.w600,
+        isHeader: true,
+      ),
+    ),
+    ScrollEdgeFade(
+      key: const ValueKey<String>('rewind_turn_rail'),
+      fadeColor: _t.bgSurface,
+      child: ListView.builder(
+        padding: BistreSpacing.xy(8, 2),
+        itemCount: turns.length,
+        itemBuilder: (_, idx) {
+          final e = turns[idx], id = e.turn.id;
+          final selected = _selectedTurnId == id;
+          final count = selected && ready != null
+              ? ready.files.length
+              : e.fileCount;
+          final filesLabel = count > 0
+              ? _l.t(L10nKey.rewindFilesCount, {'count': '$count'})
+              : null;
+          final accent = selected ? _t.accentBrass : _t.inkMuted;
+          return BistreInteractive(
+            onTap: _submitting
+                ? null
+                : () {
+                    setState(() => _selectedTurnId = id);
+                    unawaited(_loadPreview(EngineRewindTarget.turn(id)));
+                  },
+            semanticsLabel: joinSemanticsLabel(e.summary, filesLabel),
+            selected: selected,
+            builder: (_, hov, _) => DecoratedBox(
+              decoration: BoxDecoration(
+                color: selected
+                    ? _t.accentBrass.withValues(alpha: _t.isDark ? 0.16 : 0.10)
+                    : (hov ? _t.hoverTint : null),
+                borderRadius: BistreRadius.chip,
               ),
-            ],
-            spacing: 8,
-            max: true,
-          ),
-        ),
-      _buildPreviewBody().exp,
-      if (_executeError case final err?)
-        buildRewindErrorBanner(
-          _t,
-          _l,
-          _ctrl,
-          'execute',
-          err,
-          L10nKey.rewindExecuteError,
-          targetTag: _targetTag,
-          onRetry: _submitting || _lastExecuteMode == null
-              ? null
-              : () => unawaited(_confirm(_lastExecuteMode!)),
-          onDismiss: () => setState(() => _executeError = null),
-        ),
-    ],
-    spacing: 12,
-    max: true,
-  );
-
-  Widget _buildPreviewBody() {
-    final files = _readyPreview?.files ?? const <EngineRewindFilePreview>[];
-    if (files.isNotEmpty) {
-      return bistrePanel(
-        _t.bgCanvas,
-        radius: BistreRadius.card,
-        border: _t.borderHairline,
-        padding: BistreSpacing.xy(12, 12),
-        child: _list('rewind_diff_pane', files.length, fadeColor: _t.bgCanvas, (
-          _,
-          idx,
-        ) {
-          final f = files[idx];
-          return buildRewindFileCard(
-            _t,
-            _l,
-            f,
-            _overwriteConflicts.contains(f.filePath),
-            (add) => setState(
-              () => (add
-                  ? _overwriteConflicts.add
-                  : _overwriteConflicts.remove)(f.filePath),
+              child: BistreSpacing.xy(8, 6).pad(
+                bistreRow(
+                  [
+                    if (selected)
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: _t.accentBrass,
+                          borderRadius: BistreRadius.full,
+                        ),
+                        child: const SizedBox(width: 2.5, height: 14),
+                      ),
+                    InkText.compact(
+                      e.summary,
+                      color: selected ? _t.inkPrimary : _t.inkSecondary,
+                      fontWeight: selected ? FontWeight.w600 : null,
+                      singleLine: true,
+                    ).exp,
+                    if (filesLabel != null)
+                      InkText.caption(
+                        filesLabel,
+                        color: accent,
+                        tabularFigures: true,
+                      ),
+                  ],
+                  spacing: 6,
+                  max: true,
+                ),
+              ),
             ),
           );
-        }),
-      );
-    }
-    final content = switch (_phase) {
-      _PreviewPhase.loading => FolioSurface(
-        child: _progress(
-          L10nKey.rewindPreviewLoading,
-          'rewind_preview_loading',
-        ).constrain(minHeight: 72),
+        },
       ),
-      _PreviewPhase.error => buildRewindErrorBanner(
-        _t,
-        _l,
-        _ctrl,
-        'preview',
-        _previewError!,
-        L10nKey.rewindPreviewError,
-        targetTag: _targetTag,
-        onRetry: _target == null
-            ? null
-            : () => unawaited(_loadPreview(_target!)),
-      ),
-      _PreviewPhase.ready => Center(
-        child: BistreSpacing.xy(BistreSpacing.s16, BistreSpacing.s24).pad(
-          Column(
-            key: const ValueKey('rewind_empty_preview_state'),
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              bistrePanel(
-                _t.bgSurface,
-                radius: BistreRadius.full,
-                border: _t.borderHairline,
-                padding: const EdgeInsetsDirectional.all(10),
-                child: BistreUiIcon.document.glyph(18, _t.inkMuted),
-              ),
-              const SizedBox(height: BistreSpacing.s12),
-              InkText.label(
-                _l.t(L10nKey.rewindNoFileChanges),
-                color: _t.inkPrimary,
-              ),
-              const SizedBox(height: BistreSpacing.s4),
-              InkText.caption(
-                _l.t(L10nKey.rewindNoFileChangesHint),
-                color: _t.inkMuted,
-                textAlign: TextAlign.center,
-              ),
-            ],
+    ).exp,
+  ], max: true);
+
+  Widget? _buildStageBanner(bool blocked, EngineRewindFilePreview? selected) {
+    final showConflict = selected != null && selected.hasExternalConflict;
+    if (!blocked && !showConflict) return null;
+    return bistreColumn([
+      if (blocked)
+        ColoredBox(
+          color: BistreHsv.blendOver(
+            _t.statusErr.withValues(alpha: _t.isDark ? 0.14 : 0.08),
+            _t.bgCanvas,
+          ),
+          child: BistreSpacing.xy(14, 8).pad(
+            bistreRow(
+              [
+                InkText.compact(
+                  _l.t(L10nKey.rewindActiveRunWarning),
+                  color: _t.statusErr,
+                ).exp,
+                EngravedButton(
+                  label: _l.t(L10nKey.toolStop),
+                  compact: true,
+                  onPressed: () => unawaited(
+                    _ctrl.composerDraftController.cancelStreaming(),
+                  ),
+                ),
+              ],
+              spacing: 8,
+              max: true,
+            ),
           ),
         ),
-      ),
-    };
-    return bistrePanel(
-      _t.bgCanvas,
-      radius: BistreRadius.card,
-      border: _t.borderHairline,
-      padding: BistreSpacing.xy(12, 12),
-      child: _phase == _PreviewPhase.ready
-          ? KeyedSubtree(
-              key: const ValueKey('rewind_diff_pane'),
-              child: content,
-            )
-          : ScrollEdgeFade.singleChild(
-              key: const ValueKey('rewind_diff_pane'),
-              fadeColor: _t.bgCanvas,
-              child: content,
+      if (blocked && showConflict) const FolioDivider(),
+      if (showConflict)
+        buildRewindConflictBar(
+          _t,
+          _l,
+          overwrite: _overwriteConflicts.contains(selected.filePath),
+          onToggle: (add) => setState(
+            () => (add ? _overwriteConflicts.add : _overwriteConflicts.remove)(
+              selected.filePath,
             ),
-    );
+          ),
+        ),
+    ]);
   }
 
-  Widget _buildActionBar(bool blocked, EngineRewindPreview? ready) {
+  Widget _buildEmptyOrStatusStage({required bool emptyTurns}) =>
+      switch (_phase) {
+        _PreviewPhase.loading => Center(
+          child: BistreSpacing.xy(24, 24).pad(
+            _progress(
+              L10nKey.rewindPreviewLoading,
+              'rewind_preview_loading',
+            ).constrain(maxWidth: 360, minHeight: 72),
+          ),
+        ),
+        _PreviewPhase.error => BistreSpacing.xy(16, 16).pad(
+          buildRewindErrorBanner(
+            _t,
+            _l,
+            _ctrl,
+            'preview',
+            _previewError!,
+            L10nKey.rewindPreviewError,
+            targetTag: _targetTag,
+            onRetry: _target == null
+                ? null
+                : () => unawaited(_loadPreview(_target!)),
+          ),
+        ),
+        _PreviewPhase.ready => Center(
+          child: BistreSpacing.xy(BistreSpacing.s16, BistreSpacing.s24).pad(
+            Column(
+              key: const ValueKey<String>('rewind_empty_preview_state'),
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                bistrePanel(
+                  _t.bgSurface,
+                  radius: BistreRadius.full,
+                  border: _t.borderHairline,
+                  padding: const EdgeInsetsDirectional.all(10),
+                  child: BistreUiIcon.document.glyph(18, _t.inkMuted),
+                ),
+                const SizedBox(height: BistreSpacing.s12),
+                InkText.label(
+                  _l.t(
+                    emptyTurns
+                        ? L10nKey.rewindEmptyTurns
+                        : L10nKey.rewindNoFileChanges,
+                  ),
+                  color: _t.inkPrimary,
+                ),
+                const SizedBox(height: BistreSpacing.s4),
+                InkText.caption(
+                  _l.t(L10nKey.rewindNoFileChangesHint),
+                  color: _t.inkMuted,
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
+          ),
+        ),
+      };
+
+  Widget _buildFooter(
+    bool blocked,
+    EngineRewindPreview? ready,
+    List<RewindTurnEntry> turns,
+  ) {
     final files = ready?.files ?? const <EngineRewindFilePreview>[];
     final canAct =
         !blocked &&
         !_submitting &&
         ready != null &&
         (_isCheckpointMode || _selectedTurnId != null);
-    Widget act(
-      EngineRewindMode m,
-      String k,
-      L10nKey l, [
-      bool p = false,
-      bool on = true,
-    ]) =>
-        _btn(l, canAct && on ? () => unawaited(_confirm(m)) : null, k: k, p: p);
-
-    return bistreColumn(
-      [
-        if (_submitting)
-          _progress(
-            L10nKey.rewindSubmitting,
-            'rewind_submitting_indicator',
+    if (_isCheckpointMode) {
+      return bistreWrap(
+        [
+          EngravedButton(
+            label: _l.t(L10nKey.shellClose),
             compact: true,
+            onPressed: widget.onClose,
           ),
-        bistreWrap(
-          _isCheckpointMode
-              ? [
-                  _btn(L10nKey.shellClose, widget.onClose),
-                  act(
-                    EngineRewindMode.codeOnly,
-                    'rewind_confirm_code_only',
-                    L10nKey.rewindRestoreCode,
-                    true,
-                  ),
-                ]
-              : [
-                  act(
-                    EngineRewindMode.conversationOnly,
-                    'rewind_action_conversation_only',
-                    L10nKey.rewindRestoreConversation,
-                  ),
-                  act(
-                    EngineRewindMode.codeOnly,
-                    'rewind_action_code_only',
-                    L10nKey.rewindRestoreCode,
-                    false,
-                    files.isNotEmpty,
-                  ),
-                  act(
-                    EngineRewindMode.codeAndConversation,
-                    'rewind_action_both',
-                    L10nKey.rewindRestoreBoth,
-                    true,
-                  ),
-                ],
-          spacing: 8,
-          alignment: WrapAlignment.end,
-        ),
-      ],
-      spacing: 8,
-      max: true,
+          EngravedButton(
+            key: const ValueKey<String>('rewind_confirm_code_only'),
+            label: _l.t(L10nKey.rewindRestoreCode),
+            compact: true,
+            primary: true,
+            onPressed: canAct
+                ? () => unawaited(_confirm(EngineRewindMode.codeOnly))
+                : null,
+          ),
+        ],
+        spacing: 8,
+        alignment: WrapAlignment.end,
+      );
+    }
+    final selIdx = turns.indexWhere((e) => e.turn.id == _selectedTurnId);
+    final turnsAffected = selIdx >= 0 ? selIdx + 1 : 0;
+    final conflictCount = files.where((f) => f.hasExternalConflict).length;
+    final overwriteCount = files
+        .where(
+          (f) =>
+              f.hasExternalConflict && _overwriteConflicts.contains(f.filePath),
+        )
+        .length;
+    return buildRewindBlastRadiusFooter(
+      _t,
+      _l,
+      selectedMode: _selectedMode,
+      onSelectMode: (m) => setState(() => _selectedMode = m),
+      turnsAffected: turnsAffected,
+      filesAffected: files.length,
+      conflictCount: conflictCount,
+      overwriteCount: overwriteCount,
+      hasFiles: files.isNotEmpty,
+      canAct:
+          canAct &&
+          (_selectedMode != EngineRewindMode.codeOnly || files.isNotEmpty),
+      onConfirm: () => unawaited(_confirm(_selectedMode)),
     );
   }
 }

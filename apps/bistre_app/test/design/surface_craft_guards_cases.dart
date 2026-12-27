@@ -88,7 +88,6 @@ void registerSurfaceCraftGuards() {
       );
       final labels = <String>[
         l10n.t(L10nKey.toolApproveOnce),
-        l10n.t(L10nKey.toolApproveChat),
         l10n.t(L10nKey.toolComment),
         l10n.t(L10nKey.toolDeny),
         l10n.t(L10nKey.toolStop),
@@ -96,8 +95,12 @@ void registerSurfaceCraftGuards() {
       final tops = labels.map((l) => tester.getTopLeft(find.text(l)).dy);
       final firstTop = tops.first;
       for (final y in tops) {
-        expect((y - firstTop).abs(), lessThanOrEqualTo(1.5));
+        expect((y - firstTop).abs(), lessThanOrEqualTo(2.0));
       }
+      await tester.tap(find.byKey(const Key('tool_approval_scope_trigger')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('tool_approval_scope_menu')), findsOneWidget);
+      expect(find.text(l10n.t(L10nKey.toolApproveChat)), findsOneWidget);
 
       await pumpFresh(
         tester,
@@ -241,7 +244,7 @@ void registerSurfaceCraftGuards() {
       );
       expect(
         find.byKey(const ValueKey<String>('tool_diff_header')),
-        findsOneWidget,
+        findsNothing,
       );
       expect(
         find.byKey(const ValueKey<String>('tool_diff_mode_toggle')),

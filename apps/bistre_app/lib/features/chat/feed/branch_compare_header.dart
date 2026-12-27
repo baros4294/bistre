@@ -1,0 +1,312 @@
+import 'dart:math' as math;
+
+import 'package:flutter/widgets.dart';
+
+import '../../../bridge/action_stream.dart';
+import '../../../design/controls/bistre_dropdown.dart';
+import '../../../design/controls/bistre_segmented_control.dart';
+import '../../../design/layout/formatters.dart';
+import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
+import '../../../design/theme/bistre_theme.dart';
+import '../../../l10n/bistre_localizations.dart';
+import '../../../l10n/l10n_keys.g.dart';
+import '../../shell/controller/folio_controller.dart';
+
+/// Compact full-bleed header for [BranchCompareCanvas] with searchable vertical
+/// Branch A/B pickers, GPU-rotated swap control, 3-mode view switcher, diff badge,
+/// promote action, and close button.
+class BranchCompareHeader extends StatelessWidget {
+  const BranchCompareHeader({
+    super.key,
+    required this.frame,
+    required this.activeIndex,
+    required this.safeBase,
+    required this.safeCompare,
+    required this.viewMode,
+    required this.promoteTarget,
+    required this.compact,
+    required this.reduceMotionOverride,
+    required this.swapAnimation,
+    required this.swapTurns,
+    required this.isSwapTransition,
+    required this.onSelectBase,
+    required this.onSelectCompare,
+    required this.onSwap,
+    required this.onSelectMode,
+    required this.onPromote,
+    required this.onClose,
+  });
+
+  final BranchCompareFrame frame;
+  final int activeIndex, safeBase, safeCompare, swapTurns;
+  final int? promoteTarget;
+  final BranchCompareViewMode viewMode;
+  final bool compact, reduceMotionOverride, isSwapTransition;
+  final Animation<double> swapAnimation;
+  final ValueChanged<int> onSelectBase, onSelectCompare, onPromote;
+  final ValueChanged<BranchCompareViewMode> onSelectMode;
+  final VoidCallback onSwap, onClose;
+
+  List<BistreDropdownOption<int>> _buildBranchOptions(
+    BuildContext context,
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+  ) {
+    final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? false;
+    return <BistreDropdownOption<int>>[
+      for (final s in frame.siblings)
+        _optionForSibling(theme, l10n, s, use24Hour),
+    ];
+  }
+
+  BistreDropdownOption<int> _optionForSibling(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    BranchSiblingSummary s,
+    bool use24Hour,
+  ) {
+    final branchLabel = l10n.t(L10nKey.chatBranchCompareSibling, {
+      'index': s.index + 1,
+    });
+    final timeLabel = s.createdAtMs > 0
+        ? l10n.formatClockTime(
+            DateTime.fromMillisecondsSinceEpoch(s.createdAtMs),
+            use24Hour: use24Hour,
+          )
+        : '';
+    final turnsLabel = l10n.t(L10nKey.chatBranchCompareTurns, {
+      'count': s.descendantCount,
+    });
+    final primaryLabel = l10n.joinMeta(<String>[
+      branchLabel,
+      if (s.modelId.isNotEmpty) l10n.isolate(s.modelId),
+      if (timeLabel.isNotEmpty) timeLabel,
+      turnsLabel,
+    ]);
+    return BistreDropdownOption<int>(
+      value: s.index,
+      label: primaryLabel,
+      leading: s.index == activeIndex ? bistreDot(theme.accentBrass, 6) : null,
+      searchTerms: <String>[
+        branchLabel,
+        s.modelId,
+        s.preview,
+        if (timeLabel.isNotEmpty) timeLabel,
+        turnsLabel,
+      ],
+    );
+  }
+
+  Widget _buildPickerBar(
+    BuildContext context,
+    BistreLocalizationController l10n,
+    List<BistreDropdownOption<int>> options,
+  ) {
+    final searchHint = l10n.t(L10nKey.chatBranchCompareSearchPlaceholder);
+    final pickerA = BistreDropdown<int>(
+      key: const ValueKey<String>('branch_compare_picker_a'),
+      options: options,
+      selected: safeBase,
+      onSelected: onSelectBase,
+      semanticsLabel: l10n.t(L10nKey.chatBranchComparePickerA),
+      searchable: true,
+      searchPlaceholder: searchHint,
+      searchFieldKey: const ValueKey<String>('branch_compare_search_a'),
+      minMenuWidth: 260,
+      alignStart: true,
+      expand: true,
+      active: safeBase == activeIndex,
+      reduceMotionOverride: reduceMotionOverride,
+    );
+    final swapBtn = BistreIconButton(
+      key: const ValueKey<String>('branch_compare_swap'),
+      semanticsLabel: l10n.t(L10nKey.chatBranchCompareSwap),
+      tooltip: l10n.t(L10nKey.chatBranchCompareSwap),
+      size: 14,
+      dimension: 30,
+      onPressed: onSwap,
+      iconBuilder: (color) => AnimatedBuilder(
+        animation: swapAnimation,
+        builder: (_, child) {
+          final angle = isSwapTransition
+              ? ((swapTurns - 1) + swapAnimation.value) * math.pi
+              : swapTurns * math.pi;
+          return Transform.rotate(angle: angle, child: child);
+        },
+        child: CustomPaint(
+          size: Size.square(14 * iconScaleOf(context)),
+          painter: _SwapArrowsPainter(color),
+        ),
+      ),
+    );
+    final pickerB = BistreDropdown<int>(
+      key: const ValueKey<String>('branch_compare_picker_b'),
+      options: options,
+      selected: safeCompare,
+      onSelected: onSelectCompare,
+      semanticsLabel: l10n.t(L10nKey.chatBranchComparePickerB),
+      searchable: true,
+      searchPlaceholder: searchHint,
+      searchFieldKey: const ValueKey<String>('branch_compare_search_b'),
+      minMenuWidth: 260,
+      alignStart: true,
+      expand: true,
+      active: safeCompare == activeIndex,
+      reduceMotionOverride: reduceMotionOverride,
+    );
+    final closeBtn = bistreCloseButton(
+      l10n.t(L10nKey.chatBranchCompareClose),
+      onClose,
+      size: 13,
+      dimension: 28,
+    );
+    return compact
+        ? bistreColumn([
+            bistreRow([pickerA.exp, closeBtn], spacing: 6, max: true),
+            bistreRow([swapBtn, pickerB.exp], spacing: 6, max: true),
+          ], spacing: 6)
+        : bistreRow(
+            [
+              bistreRow([
+                pickerA.flexible,
+                swapBtn,
+                pickerB.flexible,
+              ], spacing: 6).exp,
+              closeBtn,
+            ],
+            spacing: BistreSpacing.s8,
+            max: true,
+          );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final options = _buildBranchOptions(context, theme, l10n);
+    final pickerRow = _buildPickerBar(context, l10n, options);
+    final switcher = BistreSegmentedControl<BranchCompareViewMode>(
+      key: const ValueKey<String>('branch_compare_mode_switcher'),
+      semanticsLabel: l10n.t(L10nKey.chatBranchCompareModeLabel),
+      selected: viewMode,
+      onSelected: onSelectMode,
+      options: <BistreSegmentedOption<BranchCompareViewMode>>[
+        BistreSegmentedOption(
+          value: BranchCompareViewMode.diffHighlight,
+          label: l10n.t(L10nKey.chatBranchCompareModeDiff),
+        ),
+        BistreSegmentedOption(
+          value: BranchCompareViewMode.sideBySide,
+          label: l10n.t(L10nKey.chatBranchCompareModeSplit),
+        ),
+        BistreSegmentedOption(
+          value: BranchCompareViewMode.stacked,
+          label: l10n.t(L10nKey.chatBranchCompareModeStacked),
+        ),
+      ],
+    );
+    final diffBadge = bistrePanel(
+      theme.bgSurface,
+      radius: BistreRadius.full,
+      border: theme.borderHairline,
+      padding: BistreSpacing.xy(9, 4),
+      child: InkText.caption(
+        key: const ValueKey<String>('branch_compare_diff_badge'),
+        formatBranchCompareDiffSummary(
+          l10n,
+          added: frame.addedLines,
+          removed: frame.removedLines,
+        ),
+        color: theme.inkSecondary,
+        tabularFigures: true,
+        singleLine: true,
+      ),
+    );
+    final switchBtn = promoteTarget != null
+        ? EngravedButton(
+            label: l10n.t(L10nKey.chatBranchCompareSwitch),
+            compact: true,
+            primary: true,
+            onPressed: () => onPromote(promoteTarget!),
+          )
+        : null;
+
+    final controlsRow = compact
+        ? bistreColumn([
+            switcher,
+            bistreWrap(
+              [diffBadge, ?switchBtn],
+              spacing: BistreSpacing.s8,
+              runSpacing: BistreSpacing.s4,
+              center: true,
+            ),
+          ], spacing: BistreSpacing.s8)
+        : Row(
+            spacing: BistreSpacing.s8,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              switcher.flexible,
+              bistreRow([diffBadge, ?switchBtn], spacing: BistreSpacing.s8),
+            ],
+          );
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: theme.borderHairline)),
+      ),
+      child: BistreSpacing.only(
+        b: BistreSpacing.s8,
+      ).pad(bistreColumn([pickerRow, controlsRow], spacing: BistreSpacing.s8)),
+    );
+  }
+}
+
+class _SwapArrowsPainter extends CustomPainter {
+  const _SwapArrowsPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (!size.isFinite || size.isEmpty) return;
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1.5
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..style = PaintingStyle.stroke;
+    final w = size.width;
+    final h = size.height;
+    final topY = h * 0.32;
+    final botY = h * 0.68;
+    final tip = w * 0.22;
+    canvas
+      ..drawLine(Offset(w * 0.14, topY), Offset(w * 0.86, topY), paint)
+      ..drawLine(
+        Offset(w * 0.86 - tip, topY - tip),
+        Offset(w * 0.86, topY),
+        paint,
+      )
+      ..drawLine(
+        Offset(w * 0.86 - tip, topY + tip),
+        Offset(w * 0.86, topY),
+        paint,
+      )
+      ..drawLine(Offset(w * 0.86, botY), Offset(w * 0.14, botY), paint)
+      ..drawLine(
+        Offset(w * 0.14 + tip, botY - tip),
+        Offset(w * 0.14, botY),
+        paint,
+      )
+      ..drawLine(
+        Offset(w * 0.14 + tip, botY + tip),
+        Offset(w * 0.14, botY),
+        paint,
+      );
+  }
+
+  @override
+  bool shouldRepaint(_SwapArrowsPainter old) => old.color != color;
+}

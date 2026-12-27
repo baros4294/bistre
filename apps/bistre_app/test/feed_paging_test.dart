@@ -682,7 +682,7 @@ void main() {
       );
       await tester.tap(find.text(l10n.t(L10nKey.settingsSubtabAgentMcp)));
       await tester.pumpAndSettle();
-      final mcp = ink(l10n.t(L10nKey.settingsAgentMcpTitle));
+      final mcp = ink(l10n.t(L10nKey.settingsSubtabAgentMcp));
       await tester.ensureVisible(mcp);
       await tester.pump();
       expect(isHdr(mcp), isTrue);

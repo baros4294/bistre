@@ -285,3 +285,69 @@ List<String> parseChangedFilesFromDiff(String diff) => {
       if (l.split(' ') case [_, _, _, final b, ...] when b.startsWith('b/'))
         b.substring(2).trim(),
 }.where((p) => p.isNotEmpty).toList();
+
+String? _normalizeDiffPath(String raw) {
+  var p = raw.trim();
+  if (p.isEmpty || p == '/dev/null') return null;
+  if (p.startsWith('a/') || p.startsWith('b/')) p = p.substring(2);
+  return p.isEmpty ? null : p;
+}
+
+/// Splits a multi-file unified diff into per-file diff sections keyed by normalized path.
+Map<String, String> parseUnifiedDiffSections(String diff) {
+  final trimmed = diff.trim();
+  if (trimmed.isEmpty) return const <String, String>{};
+  final lines = trimmed.split('\n');
+  final sections = <String, String>{};
+  final buf = <String>[];
+  String? curPath;
+
+  void flush() {
+    if (buf.isEmpty) return;
+    final path = curPath ?? _firstDiffPath(buf);
+    if (path != null && path.isNotEmpty) {
+      final text = buf.join('\n');
+      sections[path] = sections.containsKey(path)
+          ? '${sections[path]}\n$text'
+          : text;
+    }
+    buf.clear();
+    curPath = null;
+  }
+
+  for (var i = 0; i < lines.length; i++) {
+    final l = lines[i];
+    final isGitStart = l.startsWith('diff --git ');
+    final isMinusStart =
+        l.startsWith('--- ') &&
+        buf.isNotEmpty &&
+        !buf.last.startsWith('diff --git ') &&
+        !buf.last.startsWith('index ') &&
+        !buf.last.startsWith('new file ') &&
+        !buf.last.startsWith('deleted file ');
+    if ((isGitStart && buf.isNotEmpty) || isMinusStart) flush();
+    buf.add(l);
+    if (isGitStart) {
+      final parts = l.split(' ');
+      if (parts.length >= 4) curPath = _normalizeDiffPath(parts[3]);
+    } else if (l.startsWith('+++ ')) {
+      curPath = _normalizeDiffPath(l.substring(4)) ?? curPath;
+    } else if (l.startsWith('--- ') && curPath == null) {
+      curPath = _normalizeDiffPath(l.substring(4));
+    }
+  }
+  flush();
+  return sections;
+}
+
+String? _firstDiffPath(List<String> lines) {
+  for (final l in lines) {
+    if (l.startsWith('+++ ')) {
+      if (_normalizeDiffPath(l.substring(4)) case final p?) return p;
+    }
+    if (l.startsWith('--- ')) {
+      if (_normalizeDiffPath(l.substring(4)) case final p?) return p;
+    }
+  }
+  return null;
+}

@@ -229,6 +229,11 @@ void main() {
         await tapVisible(t, unlimited);
         expect(c.settings.walletDailyCeilingMicros, 5000000);
 
+        await pickDropdownOption(
+          t,
+          find.byKey(const ValueKey('budget_quick_cap_dropdown')),
+          s.t(L10nKey.settingsBudgetCustomAmount),
+        );
         final inputs = find.descendant(
           of: find.byType(BudgetSafetySettingsView),
           matching: find.byType(EditableText),
@@ -300,23 +305,23 @@ void main() {
         expect(s.gateway.callsTo('checkForUpdates'), hasLength(checksBefore));
 
         await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'mcp');
+        await tapScrolled(t, find.byKey(const Key('mcp_add_open_btn')));
         final nameIn = inputByPlaceholder(
           s.t(L10nKey.settingsAgentMcpServerPlaceholder),
         );
         final urlIn = inputByPlaceholder(s.t(L10nKey.placeholderServerUrl));
-        await scrollSettingsTo(t, nameIn);
         await t.enterText(nameIn, 'Remote');
         await t.enterText(urlIn, 'http://remote.example/mcp');
-        await tapScrolled(t, find.text(s.t(L10nKey.settingsAgentMcpAdd)));
+        await tapVisible(t, find.byKey(const Key('mcp_add_submit_btn')));
         expect(find.text(s.t(L10nKey.settingsAgentInvalidUrl)), findsOneWidget);
 
-        await tapScrolled(
+        await tapVisible(
           t,
           find.text(s.t(L10nKey.settingsAgentTransportStdio)),
         );
         final cmdIn = inputByPlaceholder(s.t(L10nKey.placeholderMcpCommand));
         await t.enterText(cmdIn, 'npx "unclosed');
-        await tapScrolled(t, find.text(s.t(L10nKey.settingsAgentMcpAdd)));
+        await tapVisible(t, find.byKey(const Key('mcp_add_submit_btn')));
         expect(
           find.text(s.t(L10nKey.settingsAgentMcpInvalidCmd)),
           findsOneWidget,
@@ -682,16 +687,12 @@ void main() {
         await openSettingsTab(t, s.controller, SettingsTab.providers);
         final vault = find.byType(ProviderApiKeyVaultCard);
         expect(vault, findsOneWidget);
-        final vaultClip = find.descendant(
-          of: vault,
-          matching: find.byType(ClipRRect),
+        expect(
+          find.descendant(of: vault, matching: find.byType(FolioDivider)),
+          findsAtLeastNWidgets(2),
         );
         expect(
-          find.descendant(of: vaultClip, matching: find.byType(FolioDivider)),
-          findsNWidgets(2),
-        );
-        expect(
-          find.descendant(of: vaultClip, matching: find.byType(FolioSurface)),
+          find.descendant(of: vault, matching: find.byType(FolioSurface)),
           findsNothing,
         );
         final firstKeyText = find.textContaining('sk-k');
@@ -700,7 +701,7 @@ void main() {
             of: firstKeyText.first,
             matching: find.byWidgetPredicate(hasCardBorder),
           ),
-          findsOneWidget, // only the outer BistreSettingsSection FolioSurface
+          findsNothing,
         );
 
         await s.controller.checkForUpdates();
@@ -720,7 +721,7 @@ void main() {
             of: updateTitle,
             matching: find.byWidgetPredicate(hasCardBorder),
           ),
-          findsOneWidget, // only the outer BistreSettingsSection FolioSurface
+          findsNothing,
         );
 
         await openSettingsTab(

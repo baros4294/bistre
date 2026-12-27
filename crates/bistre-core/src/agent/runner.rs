@@ -31,7 +31,11 @@ pub(crate) enum RecoveryAction {
         idempotency_key: String,
     },
     /// Run is still inside a bounded `Retry-After` backoff window.
-    WaitUntil { run_id: String, retry_after_ms: i64 },
+    WaitUntil {
+        run_id: String,
+        thread_id: String,
+        retry_after_ms: i64,
+    },
 }
 
 /// Maximum total seconds to wait across 429/5xx rate-limit backoffs before stopping a run.
@@ -172,6 +176,7 @@ impl RunApprovalPolicy {
 
 /// Handles a live `SystemPowerEvent` by flushing active runs cleanly on suspend/timeout
 /// or reconciling recoverable runs immediately upon resume / network restoration.
+#[cfg(test)]
 pub(crate) fn handle_power_event(
     storage: &StorageHandle,
     settings: &AppSettings,
@@ -179,6 +184,28 @@ pub(crate) fn handle_power_event(
     event: SystemPowerEvent,
     spent_today: MoneyMicros,
     live_worker_threads: &HashSet<String>,
+) -> BistreResult<Vec<RecoveryAction>> {
+    handle_power_event_at(
+        storage,
+        settings,
+        events_tx,
+        event,
+        spent_today,
+        live_worker_threads,
+        crate::turn_context::utc_now_unix_ms(),
+    )
+}
+
+/// Handles a live `SystemPowerEvent` using an explicit `now_ms` timestamp so replay clocks
+/// drive `retry_after_ms` deadlines deterministically.
+pub(crate) fn handle_power_event_at(
+    storage: &StorageHandle,
+    settings: &AppSettings,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    event: SystemPowerEvent,
+    spent_today: MoneyMicros,
+    live_worker_threads: &HashSet<String>,
+    now_ms: i64,
 ) -> BistreResult<Vec<RecoveryAction>> {
     match event {
         SystemPowerEvent::WillSuspend | SystemPowerEvent::OsTimeoutImminent => {
@@ -214,6 +241,7 @@ pub(crate) fn handle_power_event(
                 spent_today,
                 ReconcileScope::LiveWake,
                 live_worker_threads,
+                now_ms,
             )
         }
         SystemPowerEvent::NetworkRestored => {
@@ -225,6 +253,7 @@ pub(crate) fn handle_power_event(
                 spent_today,
                 ReconcileScope::NetworkRestore,
                 live_worker_threads,
+                now_ms,
             )
         }
         SystemPowerEvent::AppResumed => {
@@ -276,6 +305,7 @@ pub(crate) fn reconcile_interrupted_runs(
         spent_today,
         ReconcileScope::ColdBoot,
         &HashSet::new(),
+        crate::turn_context::utc_now_unix_ms(),
     )
 }
 
@@ -286,9 +316,9 @@ fn reconcile_runs_filtered(
     spent_today: MoneyMicros,
     scope: ReconcileScope,
     live_worker_threads: &HashSet<String>,
+    now_ms: i64,
 ) -> BistreResult<Vec<RecoveryAction>> {
     let active_runs = storage.list_agent_runs(None, true, 100)?;
-    let now_ms = crate::turn_context::utc_now_unix_ms();
     let wallet_blocked = settings
         .wallet_daily_ceiling_micros
         .is_some_and(|cap| spent_today >= cap);
@@ -369,6 +399,7 @@ fn reconcile_single_run(
         }
         return Ok(Some(RecoveryAction::WaitUntil {
             run_id: run.id,
+            thread_id: run.thread_id,
             retry_after_ms: retry_until,
         }));
     }

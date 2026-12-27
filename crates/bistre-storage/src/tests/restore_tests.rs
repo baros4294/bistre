@@ -531,3 +531,195 @@ fn failed_stage_backup_leaves_no_temp_or_sqlite_sidecar_files()
     storage.shutdown()?;
     Ok(())
 }
+
+#[test]
+fn queued_post_restore_writes_preserve_cursor_ring_and_fts_flags()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let db_path = dir.path().join("bistre.sqlite");
+    let backup_path = dir.path().join("backup.sqlite3");
+    let storage = StorageHandle::open_test_ephemeral(&db_path)?;
+
+    let t1 = storage.create_thread(None, "Seed", ThreadMode::Act, None, None)?;
+    let seed_cursor = storage.append_engine_event_log(
+        Some(t1.id.clone()),
+        &bistre_protocol::EngineEvent::DraftSaved {
+            thread_id: t1.id.clone(),
+            updated_at_ms: 1,
+        },
+    )?;
+    storage.backup_database(&backup_path)?;
+
+    // Diverge live DB: advance cursor and mark FTS stale.
+    for ms in 2..=5 {
+        storage.append_engine_event_log(
+            Some(t1.id.clone()),
+            &bistre_protocol::EngineEvent::DraftSaved {
+                thread_id: t1.id.clone(),
+                updated_at_ms: ms,
+            },
+        )?;
+    }
+    storage.set_kv_meta("search.fts_stale".to_owned(), "1".to_owned())?;
+    storage
+        .shared
+        .cjk_index_active
+        .store(false, Ordering::Release);
+
+    let staged = storage.stage_restore_database(&backup_path, &[])?;
+
+    // Hold the writer actor briefly so restore and a post-restore turn commit queue in FIFO order.
+    let (entered_tx, entered_rx) = mpsc::sync_channel::<()>(1);
+    let (release_tx, release_rx) = mpsc::sync_channel::<()>(1);
+    let holder_storage = Arc::clone(&storage);
+    let holder = std::thread::spawn(move || {
+        holder_storage.write(move |_| {
+            entered_tx
+                .send(())
+                .map_err(|_| BistreError::new(DiagnosticKey::InternalError))?;
+            release_rx
+                .recv()
+                .map_err(|_| BistreError::new(DiagnosticKey::InternalError))?;
+            Ok(())
+        })
+    });
+    entered_rx.recv()?;
+
+    let before_restore = storage.shared.enqueued_writes.load(Ordering::Acquire);
+    let restore_storage = Arc::clone(&storage);
+    let restore_thread = std::thread::spawn(move || restore_storage.commit_staged_restore(staged));
+
+    // Wait until commit_staged_restore has actually enqueued onto the writer actor FIFO queue.
+    while storage.shared.enqueued_writes.load(Ordering::Acquire) == before_restore {
+        std::thread::yield_now();
+    }
+    let after_restore_enqueued = storage.shared.enqueued_writes.load(Ordering::Acquire);
+    let post_storage = Arc::clone(&storage);
+    let post_tid = t1.id.clone();
+    let post_thread = std::thread::spawn(move || {
+        post_storage.commit_assistant_turn_atomic(AtomicAssistantCommit {
+            thread_id: post_tid,
+            parent_id: None,
+            source_node_id: None,
+            run_id: "run-post-restore".to_owned(),
+            content: "post-restore reply".to_owned(),
+            provider_meta_json: None,
+            created_at_ms: 99,
+            finalization: AtomicTurnFinalization {
+                run_completion: None,
+                wallet_settlement: None,
+                log_events: true,
+            },
+        })
+    });
+    // Wait until post_thread has enqueued behind commit_staged_restore before releasing holder.
+    while storage.shared.enqueued_writes.load(Ordering::Acquire) == after_restore_enqueued {
+        std::thread::yield_now();
+    }
+
+    release_tx.send(())?;
+    holder.join().map_err(|_| "holder panicked")??;
+    restore_thread.join().map_err(|_| "restore panicked")??;
+    let committed = post_thread.join().map_err(|_| "post write panicked")??;
+    assert_eq!(committed.node.content, "post-restore reply");
+
+    let cur = storage.latest_event_cursor()?;
+    assert_eq!(cur.epoch, 1);
+    assert!(
+        cur.cursor > seed_cursor,
+        "post-restore event cursor {} must exceed seed cursor {}",
+        cur.cursor,
+        seed_cursor
+    );
+    let ring_events = storage
+        .try_replay_live_events_from_ring(seed_cursor, 10)
+        .ok_or("expected post-restore event in live ring")?;
+    assert_eq!(ring_events.len(), 1);
+    assert_eq!(ring_events.first().map(|e| e.cursor), Some(cur.cursor));
+    assert!(!storage.shared.fts_stale.load(Ordering::Acquire));
+    assert!(storage.shared.cjk_index_active.load(Ordering::Acquire));
+    Ok(())
+}
+
+#[test]
+fn concurrent_latest_event_cursor_never_observes_torn_epoch_pair()
+-> Result<(), Box<dyn std::error::Error>> {
+    const HIGH_CURSOR: u64 = 100;
+    const LOW_CURSOR: u64 = 5;
+    let dir = tempfile::tempdir()?;
+    let db_path = dir.path().join("seqlock.sqlite");
+    let low_backup = dir.path().join("low.sqlite3");
+    let high_backup = dir.path().join("high.sqlite3");
+
+    let storage = StorageHandle::open_test_ephemeral(&db_path)?;
+    storage.write(|conn| {
+        conn.execute(
+            "INSERT INTO engine_events_log (cursor, thread_id, event_json, created_at_ms) VALUES (?1, NULL, '{\"kind\":\"draft_saved\",\"thread_id\":\"t\",\"updated_at_ms\":1}', 1)",
+            [i64::try_from(LOW_CURSOR).unwrap_or(5)],
+        )
+        .map_err(map_sqlite_err)?;
+        Ok(())
+    })?;
+    storage.backup_database(&low_backup)?;
+
+    storage.write(|conn| {
+        conn.execute(
+            "INSERT INTO engine_events_log (cursor, thread_id, event_json, created_at_ms) VALUES (?1, NULL, '{\"kind\":\"draft_saved\",\"thread_id\":\"t\",\"updated_at_ms\":2}', 2)",
+            [i64::try_from(HIGH_CURSOR).unwrap_or(100)],
+        )
+        .map_err(map_sqlite_err)?;
+        Ok(())
+    })?;
+    storage.backup_database(&high_backup)?;
+    storage
+        .shared
+        .latest_cursor
+        .store(HIGH_CURSOR, Ordering::Release);
+
+    let done = Arc::new(AtomicBool::new(false));
+    let torn = Arc::new(AtomicU64::new(0));
+    let mut readers = Vec::new();
+    for _ in 0..4 {
+        let s = Arc::clone(&storage);
+        let d = Arc::clone(&done);
+        let t = Arc::clone(&torn);
+        readers.push(std::thread::spawn(move || {
+            while !d.load(Ordering::Acquire) {
+                if let Ok(c) = s.latest_event_cursor() {
+                    let expected = if c.epoch % 2 == 0 {
+                        HIGH_CURSOR
+                    } else {
+                        LOW_CURSOR
+                    };
+                    if c.cursor != expected {
+                        t.fetch_add(1, Ordering::Relaxed);
+                    }
+                }
+            }
+        }));
+    }
+
+    for i in 1..=20_u64 {
+        let src = if i % 2 == 1 {
+            &low_backup
+        } else {
+            &high_backup
+        };
+        let staged = storage.stage_restore_database(src, &[])?;
+        storage.commit_staged_restore(staged)?;
+    }
+    done.store(true, Ordering::Release);
+    for handle in readers {
+        handle.join().map_err(|_| "reader panicked")?;
+    }
+
+    assert_eq!(
+        torn.load(Ordering::Acquire),
+        0,
+        "readers must never observe a torn (storage_epoch, latest_cursor) pair"
+    );
+    let final_cur = storage.latest_event_cursor()?;
+    assert_eq!(final_cur.epoch, 20);
+    assert_eq!(final_cur.cursor, HIGH_CURSOR);
+    Ok(())
+}
