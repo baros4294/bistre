@@ -79,7 +79,9 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
 
   void _closeMobilePage() {
     final returnTab = _lastOpenedMobileTab ?? _mobilePage;
-    setState(() => _mobilePage = null);
+    setState(() {
+      _mobilePage = null;
+    });
     final target = returnTab != null ? _mobileCardFocusNodes[returnTab] : null;
     restoreFocusNextFrame(target ?? _mobileRootHeaderFocus);
   }
@@ -121,22 +123,8 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
   void _openMobileMatch(SettingsSearchMatch match) =>
       _openMobilePage(match.entry.tab, match);
 
-  String _summary(BistreLocalizationController l10n, SettingsTab tab) {
-    final ctrl = widget.controller;
-    return switch (tab) {
-      SettingsTab.general => l10n.t(L10nKey.settingsSubGeneral),
-      SettingsTab.appearance => l10n.t(L10nKey.settingsSubAppearance),
-      SettingsTab.providers => l10n.joinMeta([
-        if (ctrl.activeProvider?.name.isNotEmpty ?? false)
-          ctrl.activeProvider!.name,
-        l10n.t(L10nKey.settingsSubProviders, {'count': ctrl.providers.length}),
-      ]),
-      SettingsTab.defaultModels => l10n.t(L10nKey.settingsSubDefaultModels),
-      SettingsTab.trust => l10n.t(L10nKey.settingsSubTrust),
-      SettingsTab.agent => l10n.t(L10nKey.settingsSubAgent),
-      SettingsTab.data => l10n.t(L10nKey.settingsSubUpdates),
-    };
-  }
+  String _summary(BistreLocalizationController l10n, SettingsTab tab) =>
+      settingsTabSummary(l10n, widget.controller, tab);
 
   Widget buildMobile(BuildContext context) {
     final theme = BistreTheme.of(context);

@@ -29,31 +29,34 @@ pub use action_stream_bin::{
 pub mod atomic_io;
 pub use atomic_io::{
     TempDirGuard, TempFileGuard, atomic_write_bytes, atomic_write_bytes_private,
-    ensure_private_dir, is_transient_sharing_error, open_private_new_file,
-    rename_with_sharing_retry_sync, restrict_file_permissions, sync_file, sync_parent_dir,
-    unique_sibling_tmp,
+    ensure_private_dir, is_transient_sharing_error, open_private_new_file, read_bounded_bytes,
+    read_bounded_to_string, rename_with_sharing_retry_sync, restrict_file_permissions, sync_file,
+    sync_parent_dir, unique_sibling_tmp,
 };
 pub mod binary_ipc;
 pub use binary_ipc::{
-    BinWriter, BinaryIpcFrame, BinaryRpcPayload, FrameKind, IDLE_SCRATCH_SHRINK_BYTES,
+    AGENT_RUN_PARTIAL_TEXT_MAX_CHARS, AGENT_RUN_PARTIAL_THINKING_MAX_CHARS, BinWriter,
+    BinaryIpcFrame, BinaryRpcPayload, FrameKind, IDLE_SCRATCH_SHRINK_BYTES,
     MAX_RETAINED_SCRATCH_BYTES, ProjectedBootSnapshot, ProjectedNodeAttachment,
     ProjectedNodeRecord, ProjectedProviderProfile, ProjectedThreadSnapshot, RawDaemonEventFrame,
-    SNAPSHOT_BIN_VERSION, boot_snapshot_event_cursor, decode_assistant, decode_assistants,
-    decode_background_tasks, decode_boot_snapshot_ui, decode_checkpoints, decode_default_models,
-    decode_health, decode_linux_clipboard, decode_node_records, decode_opt_background_task,
-    decode_opt_goal, decode_opt_raw_bytes, decode_opt_steering_message, decode_projected_node,
+    SNAPSHOT_BIN_VERSION, boot_snapshot_event_cursor, clip_chars, decode_assistant,
+    decode_assistants, decode_background_tasks, decode_boot_snapshot_ui, decode_checkpoints,
+    decode_default_models, decode_health, decode_linux_clipboard, decode_node_records,
+    decode_opt_background_task, decode_opt_goal, decode_opt_raw_bytes, decode_opt_steering_message,
+    decode_projected_agent_run, decode_projected_agent_runs, decode_projected_node,
     decode_projected_nodes, decode_projected_provider, decode_projected_providers, decode_settings,
     decode_steering_message, decode_steering_messages, decode_thread_node_summary,
     decode_thread_snapshot_ui, decode_thread_summaries, decode_thread_summary, decode_todos,
     decode_tree_outline, encode_assistant, encode_assistants, encode_background_tasks,
     encode_boot_snapshot_ui, encode_checkpoints, encode_default_models, encode_health,
     encode_linux_clipboard, encode_node_records, encode_opt_background_task, encode_opt_goal,
-    encode_opt_raw_bytes, encode_opt_steering_message, encode_projected_node,
-    encode_projected_nodes, encode_projected_provider, encode_projected_providers,
-    encode_rpc_request_bin_parts, encode_rpc_request_parts, encode_settings,
-    encode_steering_message, encode_steering_messages, encode_thread_node_summary,
-    encode_thread_snapshot_ui, encode_thread_summaries, encode_thread_summary, encode_todos,
-    encode_tree_outline, reset_scratch_after_frame, shrink_scratch_if_idle, write_background_task,
+    encode_opt_raw_bytes, encode_opt_steering_message, encode_projected_agent_run,
+    encode_projected_agent_runs, encode_projected_node, encode_projected_nodes,
+    encode_projected_provider, encode_projected_providers, encode_rpc_request_bin_parts,
+    encode_rpc_request_parts, encode_settings, encode_steering_message, encode_steering_messages,
+    encode_thread_node_summary, encode_thread_snapshot_ui, encode_thread_summaries,
+    encode_thread_summary, encode_todos, encode_tree_outline, reset_scratch_after_frame,
+    shrink_scratch_if_idle, truncate_chars_in_place, write_background_task,
 };
 pub mod branch_compare;
 mod branch_compare_bin;

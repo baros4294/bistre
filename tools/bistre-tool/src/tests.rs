@@ -4197,3 +4197,235 @@ fn version_sync_catches_drift_in_iss_metainfo_and_readme() -> Result<(), String>
     );
     Ok(())
 }
+
+#[test]
+fn slop_checks_catches_decorative_emoji_marketing_and_filler_while_allowing_technical_terms() {
+    use crate::slop_checks::{scan_l10n_message, scan_slop_file};
+
+    let mut emoji_bad = Vec::new();
+    scan_l10n_message(
+        "l10n/catalog/en.bistre-l10n.json",
+        "welcome.title",
+        "Launch \u{1F680}",
+        &mut emoji_bad,
+    );
+    assert!(emoji_bad.iter().any(|f| f.rule == "no-decorative-emoji"));
+
+    let mut filler_bad = Vec::new();
+    scan_l10n_message(
+        "l10n/catalog/en.bistre-l10n.json",
+        "settings.hint",
+        "Click here to open settings. This lets you change themes.",
+        &mut filler_bad,
+    );
+    assert!(
+        filler_bad
+            .iter()
+            .any(|f| f.rule == "no-instructional-filler")
+    );
+
+    let mut mkt_bad = Vec::new();
+    scan_slop_file(
+        "docs/EXAMPLE.md",
+        "Supercharge your workflow with seamless AI-powered next-gen tools.\n",
+        &mut mkt_bad,
+    );
+    assert!(mkt_bad.iter().any(|f| f.rule == "no-ai-marketing-slop"));
+
+    let mut clean = Vec::new();
+    scan_slop_file(
+        "apps/bistre_app/lib/features/vault.dart",
+        "final tone = FolioTone.elevated;\nfinal status = 'Unlock vault';\n",
+        &mut clean,
+    );
+    scan_l10n_message(
+        "l10n/catalog/en.bistre-l10n.json",
+        "vault.hint",
+        "API keys stay encrypted in your OS keystore.",
+        &mut clean,
+    );
+    assert!(clean.is_empty(), "unexpected findings: {clean:?}");
+}
+
+#[test]
+fn slop_checks_catches_narration_comments_parrot_docstrings_and_compat_shims() {
+    use crate::slop_checks::scan_slop_file;
+
+    let mut narr_bad = Vec::new();
+    scan_slop_file(
+        "crates/bistre-core/src/example.rs",
+        "// Step 1: Parse the input.\n// Here we open the socket.\n// Helper function to format ids.\n",
+        &mut narr_bad,
+    );
+    assert_eq!(
+        narr_bad
+            .iter()
+            .filter(|f| f.rule == "no-llm-narration-comment")
+            .count(),
+        3
+    );
+
+    let mut parrot_bad = Vec::new();
+    scan_slop_file(
+        "crates/bistre-core/src/cfg.rs",
+        "/// Creates a new Config.\npub fn new() -> Config { Config }\n/// Gets the user name.\npub fn get_user_name(&self) -> &str { \"\" }\n",
+        &mut parrot_bad,
+    );
+    assert_eq!(
+        parrot_bad
+            .iter()
+            .filter(|f| f.rule == "no-parrot-docstring")
+            .count(),
+        2
+    );
+
+    let mut dart_parrot = Vec::new();
+    scan_slop_file(
+        "apps/bistre_app/lib/theme.dart",
+        "/// Gets the active theme.\nTheme getActiveTheme() => Theme();\n",
+        &mut dart_parrot,
+    );
+    assert_eq!(
+        dart_parrot
+            .iter()
+            .filter(|f| f.rule == "no-parrot-docstring")
+            .count(),
+        1
+    );
+
+    let mut compat_bad = Vec::new();
+    scan_slop_file(
+        "crates/bistre-protocol/src/old.rs",
+        "#[deprecated(note = \"use v2\")]\npub fn old_fn() {}\n// Kept for compatibility with v1.\n",
+        &mut compat_bad,
+    );
+    assert_eq!(
+        compat_bad
+            .iter()
+            .filter(|f| f.rule == "no-dead-compat-shim")
+            .count(),
+        2
+    );
+
+    let mut good = Vec::new();
+    scan_slop_file(
+        "crates/bistre-core/src/cfg.rs",
+        "// Hold WriterLock only around wipe so Secret Service stalls cannot block daemon.lock.\n/// Opens an isolated in-memory store with WAL enabled for tests.\npub fn new() -> Config { Config }\n",
+        &mut good,
+    );
+    assert!(good.is_empty(), "unexpected findings: {good:?}");
+}
+
+#[test]
+fn catches_unbounded_fs_reads_in_prod_and_allows_bounded_or_tests() {
+    let bad = r"
+use std::fs::{read as raw_read, read_to_string};
+
+pub fn load_files(p: &std::path::Path) {
+    let _a = std::fs::read(p);
+    let _b = std::fs::read_to_string(p);
+    let _c = fs::read(p);
+    let _d = fs::read_to_string(p);
+    let _e = tokio::fs::read(p);
+    let _f = raw_read(p);
+}
+";
+    let findings = lint_one("crates/bistre-core/src/loader.rs", bad);
+    let hits: Vec<&Finding> = findings
+        .iter()
+        .filter(|f| f.rule == "no-unbounded-fs-read")
+        .collect();
+    assert_eq!(hits.len(), 7, "expected 2 use + 5 call hits, got: {hits:?}");
+
+    let good = r#"
+use std::io::Read as _;
+
+pub fn load_bounded(p: &std::path::Path) -> std::io::Result<String> {
+    let _raw = bistre_protocol::read_bounded_bytes(p, 1024)?;
+    let _file = std::fs::File::open(p)?.take(64);
+    bistre_protocol::read_bounded_to_string(p, 1024)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn test_reads_are_allowed() {
+        let _a = std::fs::read("fixture.bin");
+        let _b = std::fs::read_to_string("fixture.txt");
+    }
+}
+"#;
+    let ok = lint_one("crates/bistre-core/src/bounded.rs", good);
+    assert!(
+        !ok.iter().any(|f| f.rule == "no-unbounded-fs-read"),
+        "unexpected no-unbounded-fs-read findings: {ok:?}"
+    );
+}
+
+#[test]
+fn catches_hot_path_json_dom_in_context_and_attachment_storage() {
+    let bad = r"
+use serde_json::Value;
+
+pub fn parse_all(raw: &str, bytes: &[u8]) {
+    let _a = serde_json::from_str::<Value>(raw);
+    let _b = serde_json::from_slice::<serde_json::Value>(bytes);
+    let _c: Value = serde_json::from_str(raw).unwrap_or_default();
+    let _d: Result<serde_json::Value, _> = serde_json::from_slice(bytes);
+}
+";
+    for path in [
+        "crates/bistre-core/src/context/history_recall.rs",
+        "crates/bistre-core/src/context/turn_context/cache_metrics.rs",
+        "crates/bistre-core/src/media/attachment_storage.rs",
+    ] {
+        let findings = lint_one(path, bad);
+        let hits: Vec<&Finding> = findings
+            .iter()
+            .filter(|f| f.rule == "no-hot-path-json-dom")
+            .collect();
+        assert_eq!(hits.len(), 4, "{path}: expected 4 hits, got: {hits:?}");
+    }
+
+    let good = r#"
+use serde::Deserialize;
+use serde_json::value::RawValue;
+
+#[derive(Deserialize)]
+struct Meta {
+    name: String,
+}
+
+pub fn parse_typed(raw: &str, bytes: &[u8]) {
+    let _a = serde_json::from_str::<Meta>(raw);
+    let _b = serde_json::from_slice::<Meta>(bytes);
+    let _c = serde_json::from_str::<&RawValue>(raw);
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::Value;
+    #[test]
+    fn dom_allowed_in_tests() {
+        let _v = serde_json::from_str::<Value>("{}");
+        let _b = serde_json::from_slice::<Value>(b"{}");
+    }
+}
+"#;
+    for path in [
+        "crates/bistre-core/src/context/history_recall.rs",
+        "crates/bistre-core/src/media/attachment_storage.rs",
+    ] {
+        let ok = lint_one(path, good);
+        assert!(
+            !ok.iter().any(|f| f.rule == "no-hot-path-json-dom"),
+            "{path}: unexpected findings: {ok:?}"
+        );
+    }
+
+    let unguarded = lint_one("crates/bistre-core/src/other.rs", bad);
+    assert!(
+        !unguarded.iter().any(|f| f.rule == "no-hot-path-json-dom"),
+        "expected unguarded path to be skipped, got: {unguarded:?}"
+    );
+}

@@ -8,6 +8,7 @@ import '../../design/controls/bistre_dropdown.dart';
 import '../../design/controls/bistre_interactive.dart';
 import '../../design/controls/bistre_status_mark.dart';
 import '../../design/motion/disclosure_reveal.dart';
+import '../../design/motion/sliding_rubric_rail.dart';
 import '../../design/overlays/bistre_modal_dialog.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
@@ -440,48 +441,31 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
   ) {
     final hasCustom = _hasCustomSampling;
     final toggleLabel = l10n.t(L10nKey.settingsAssistantsSamplingSection);
-    final summaryPill = hasCustom
-        ? bistrePanel(
-            BistreHsv.blendOver(
-              theme.accentBrass.withValues(alpha: theme.isDark ? 0.18 : 0.11),
-              theme.bgSurface,
-            ),
-            radius: BistreRadius.full,
-            border: theme.borderHairline,
-            padding: BistreSpacing.xy(8, 2),
-            child: InkText.caption(
-              l10n.t(L10nKey.settingsAssistantsSamplingCustom),
-              key: const Key('assistant_editor_sampling_summary'),
-              color: theme.accentBrass,
-              fontWeight: FontWeight.w600,
-              singleLine: true,
-            ),
+    final summaryLabel = hasCustom
+        ? InkText.caption(
+            l10n.t(L10nKey.settingsAssistantsSamplingCustom),
+            key: const Key('assistant_editor_sampling_summary'),
+            color: theme.accentBrass,
+            fontWeight: FontWeight.w600,
+            singleLine: true,
           )
         : null;
-    final border = theme.reducedEffects
+    final railColor = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
-    final groupBg = _samplingExpanded
-        ? theme.bgSurface.withValues(alpha: theme.isDark ? 0.55 : 0.45)
-        : theme.bgSurface.withValues(alpha: 0);
-    return bistrePanel(
-      groupBg,
-      radius: BistreRadius.control,
-      border: _samplingExpanded ? border : null,
-      padding: _samplingExpanded
-          ? const EdgeInsetsDirectional.all(BistreSpacing.s8)
-          : EdgeInsetsDirectional.zero,
-      child: bistreColumn([
-        BistreInteractive(
-          key: const Key('assistant_editor_sampling_toggle'),
-          onTap: () => setState(() => _samplingExpanded = !_samplingExpanded),
-          expanded: _samplingExpanded,
-          semanticsLabel: toggleLabel,
-          builder: (_, hovered, _) => bistrePanel(
-            hovered ? theme.hoverTint : theme.bgSurface.withValues(alpha: 0),
-            radius: BistreRadius.control,
-            padding: BistreSpacing.xy(4, 6),
-            child: bistreRow(
+    return bistreColumn([
+      BistreInteractive(
+        key: const Key('assistant_editor_sampling_toggle'),
+        onTap: () => setState(() => _samplingExpanded = !_samplingExpanded),
+        expanded: _samplingExpanded,
+        semanticsLabel: toggleLabel,
+        builder: (_, hovered, _) => DecoratedBox(
+          decoration: BoxDecoration(
+            color: hovered ? theme.hoverTint : null,
+            borderRadius: BistreRadius.chip,
+          ),
+          child: BistreSpacing.xy(4, 6).pad(
+            bistreRow(
               [
                 BistreUiIcon.sliders.glyph(13, theme.accentBrass),
                 InkText.label(
@@ -489,22 +473,13 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
                   color: theme.inkSecondary,
                   singleLine: true,
                 ).exp,
-                if (summaryPill != null) summaryPill,
-                RepaintBoundary(
-                  child: AnimatedRotation(
-                    turns: _samplingExpanded ? 0.5 : 0.0,
-                    curve: BistreMotion.easeOut,
-                    duration: BistreMotion.overlayDuration(
-                      context,
-                      reduceMotionOverride:
-                          widget.controller.reduceMotionOverride,
-                    ),
-                    child: BistreIcon(
-                      BistreUiIcon.chevronDown,
-                      size: 13,
-                      color: theme.inkSecondary,
-                    ),
-                  ),
+                if (summaryLabel != null) summaryLabel,
+                VSyncDisclosureChevron(
+                  open: _samplingExpanded,
+                  vertical: true,
+                  size: 13,
+                  color: theme.inkSecondary,
+                  reduceMotionOverride: widget.controller.reduceMotionOverride,
                 ),
               ],
               spacing: BistreSpacing.s8,
@@ -512,14 +487,23 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
             ),
           ),
         ),
-        DisclosureReveal(
-          open: _samplingExpanded,
-          reduceMotionOverride: widget.controller.reduceMotionOverride,
-          child: BistreSpacing.only(t: BistreSpacing.s8)
-              .pad(_buildSamplingFields(theme, l10n)),
+      ),
+      DisclosureReveal(
+        open: _samplingExpanded,
+        reduceMotionOverride: widget.controller.reduceMotionOverride,
+        child: BistreSpacing.only(t: BistreSpacing.s8).pad(
+          DecoratedBox(
+            decoration: BoxDecoration(
+              border: BorderDirectional(
+                start: BorderSide(color: railColor, width: 1.5),
+              ),
+            ),
+            child: BistreSpacing.only(s: BistreSpacing.s12)
+                .pad(_buildSamplingFields(theme, l10n)),
+          ),
         ),
-      ]),
-    );
+      ),
+    ]);
   }
 
   Widget _buildFooter(BistreLocalizationController l10n) {

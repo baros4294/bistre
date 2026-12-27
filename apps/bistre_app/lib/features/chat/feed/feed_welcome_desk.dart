@@ -11,9 +11,9 @@ import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../onboarding/onboarding_setup_view.dart';
 import '../../shell/controller/folio_controller.dart';
 import 'folio_message_cards.dart' show ReadingColumn;
-import 'provider_quick_setup_card.dart';
 
 /// Quiet empty-chat welcome canvas resting gently above the centered composer,
 /// or the inline quick-setup card shown when no provider is configured yet.
@@ -85,22 +85,28 @@ class _FolioWelcomeDeskState extends State<_FolioWelcomeDesk> {
         _lastCompact = compact;
         _lastShowStarters = showStarters;
         _lastMinHeight = minHeight;
-        final content = widget.needsSetup
-            ? ProviderQuickSetupCard(
-                key: const ValueKey('first_run_setup_card'),
-                controller: widget.controller,
-                onOpenProviders: () =>
-                    widget.controller.openSettings(SettingsTab.providers),
-              ).constrain(maxWidth: 620)
-            : ReadingColumn(
-                child: RepaintBoundary(
-                  child: _FolioWelcomeCanvas(
-                    controller: widget.controller,
-                    compact: compact,
-                    showStarters: showStarters,
+        final content = FolioSwitchTransition(
+          transitionKey: widget.needsSetup ? 'onboarding' : 'welcome_canvas',
+          beginOffset: const Offset(0, 0.02),
+          duration: BistreMotion.arriving,
+          reduceMotionOverride: widget.controller.reduceMotionOverride,
+          child: widget.needsSetup
+              ? ProviderQuickSetupCard(
+                  key: const ValueKey('first_run_setup_card'),
+                  controller: widget.controller,
+                  onOpenProviders: () =>
+                      widget.controller.openSettings(SettingsTab.providers),
+                ).constrain(maxWidth: 960)
+              : ReadingColumn(
+                  child: RepaintBoundary(
+                    child: _FolioWelcomeCanvas(
+                      controller: widget.controller,
+                      compact: compact,
+                      showStarters: showStarters,
+                    ),
                   ),
                 ),
-              );
+        );
         _cached = SingleChildScrollView(
           controller: widget.scrollController,
           padding: widget.needsSetup

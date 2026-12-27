@@ -220,5 +220,31 @@ fn passes_through_history_payload_bytes_and_rejects_mismatches()
             Some("rpc_bin_payload_mismatch"),
         ))
     );
+
+    assert!(is_rpc_bin_method("list_agent_runs"));
+    assert!(is_rpc_bin_method("resolve_indeterminate_run"));
+    let empty_runs = bistre_protocol::encode_projected_agent_runs(&[])?;
+    assert_eq!(
+        extract_rpc_bin_payload(
+            "list_agent_runs",
+            Some(BinaryRpcPayload::AgentRunsBytes(empty_runs.clone())),
+        ),
+        Ok(empty_runs)
+    );
+    let run_bytes = vec![1_u8, 2, 3];
+    assert_eq!(
+        extract_rpc_bin_payload(
+            "resolve_indeterminate_run",
+            Some(BinaryRpcPayload::AgentRunBytes(run_bytes.clone())),
+        ),
+        Ok(run_bytes)
+    );
+    assert!(
+        extract_rpc_bin_payload(
+            "resolve_indeterminate_run",
+            Some(BinaryRpcPayload::AgentRunsBytes(Vec::new())),
+        )
+        .is_err()
+    );
     Ok(())
 }

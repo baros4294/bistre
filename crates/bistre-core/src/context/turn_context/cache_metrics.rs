@@ -1,7 +1,9 @@
 //! Prompt cache hit percentage computation across provider dialects.
 
+use std::borrow::Cow;
+
 use bistre_protocol::{NodeRecord, ProviderDialect, UsageMetrics};
-use serde_json::Value;
+use serde::Deserialize;
 
 #[cfg(test)]
 use crate::catalog::registry::ModelRates;
@@ -36,6 +38,51 @@ pub(crate) fn cache_ratio_permille(rates: &ModelRates) -> u64 {
     u64::try_from(ratio.min(1_000)).unwrap_or(1_000)
 }
 
+#[derive(Deserialize)]
+struct CacheHitMeta<'a> {
+    #[serde(default, borrow)]
+    origin: Option<CacheHitOrigin<'a>>,
+    #[serde(
+        default,
+        deserialize_with = "crate::context::parsed_history::lenient_opt"
+    )]
+    usage: Option<CacheHitUsage>,
+}
+
+#[derive(Deserialize)]
+struct CacheHitOrigin<'a> {
+    #[serde(default, borrow)]
+    dialect: Option<Cow<'a, str>>,
+}
+
+#[derive(Default, Deserialize)]
+struct CacheHitUsage {
+    #[serde(
+        default,
+        rename = "input_tokens",
+        deserialize_with = "crate::context::parsed_history::lenient_or_default"
+    )]
+    input: u64,
+    #[serde(
+        default,
+        rename = "cached_input_tokens",
+        deserialize_with = "crate::context::parsed_history::lenient_or_default"
+    )]
+    cached: u64,
+    #[serde(
+        default,
+        rename = "cache_creation_input_tokens",
+        deserialize_with = "crate::context::parsed_history::lenient_or_default"
+    )]
+    cache_write: u64,
+    #[serde(
+        default,
+        rename = "cache_creation_1h_input_tokens",
+        deserialize_with = "crate::context::parsed_history::lenient_or_default"
+    )]
+    cache_write_1h: u64,
+}
+
 /// Computes the prompt cache hit percentage (`0..=100`) from the latest assistant turn metadata
 /// without double-counting OpenAI/Gemini cached tokens or Anthropic 1h cache writes.
 #[must_use]
@@ -44,28 +91,29 @@ pub(crate) fn latest_prompt_cache_hit_pct(history: &[NodeRecord]) -> Option<u8> 
         .iter()
         .rev()
         .find(|n| n.role == bistre_protocol::NodeRole::Assistant)?;
-    let Ok(meta) = serde_json::from_str::<Value>(last_asst.provider_meta_json.as_deref()?) else {
+    let raw = last_asst.provider_meta_json.as_deref()?;
+    if !raw.contains("usage") && !raw.contains('\\') {
+        return None;
+    }
+    let Ok(meta) = serde_json::from_str::<CacheHitMeta<'_>>(raw) else {
         return None;
     };
-    let usage = meta.get("usage")?;
-    let u = |k: &str| usage.get(k).and_then(Value::as_u64).unwrap_or(0);
+    let usage = meta.usage?;
     let (input, cached, cache_write, cache_write_1h) = (
-        u("input_tokens"),
-        u("cached_input_tokens"),
-        u("cache_creation_input_tokens"),
-        u("cache_creation_1h_input_tokens"),
+        usage.input,
+        usage.cached,
+        usage.cache_write,
+        usage.cache_write_1h,
     );
-    let dialect = meta
-        .get("origin")
-        .and_then(|o| o.get("dialect"))
-        .and_then(Value::as_str);
-    let total_in = if dialect == Some("anthropic") || cache_write > 0 || cache_write_1h > 0 {
-        input
-            .saturating_add(cached)
-            .saturating_add(cache_write.max(cache_write_1h))
-    } else {
-        input.max(cached)
-    };
+    let dialect = meta.origin.and_then(|o| o.dialect);
+    let total_in =
+        if dialect.as_deref() == Some("anthropic") || cache_write > 0 || cache_write_1h > 0 {
+            input
+                .saturating_add(cached)
+                .saturating_add(cache_write.max(cache_write_1h))
+        } else {
+            input.max(cached)
+        };
     if total_in == 0 {
         return None;
     }

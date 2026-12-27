@@ -37,6 +37,7 @@ Widget buildDiagnosticBannerSurface(
         label: l10n.t(L10nKey.chatFixCopyDetails),
         semanticsLabel: l10n.t(L10nKey.chatFixCopyDetailsA11y),
         compact: true,
+        quiet: true,
         icon: BistreUiIcon.copy,
         onPressed: onCopyDetails,
       ),
@@ -44,12 +45,10 @@ Widget buildDiagnosticBannerSurface(
   final bg = theme.reducedEffects
       ? theme.bgElevated
       : BistreHsv.blendOver(
-          dotColor.withValues(alpha: theme.isDark ? 0.10 : 0.05),
-          theme.bgElevated,
+          dotColor.withValues(alpha: theme.isDark ? 0.07 : 0.038),
+          theme.bgCanvas,
         );
-  final border = theme.reducedEffects
-      ? dotColor
-      : dotColor.withValues(alpha: theme.isDark ? 0.35 : 0.25);
+  final hairline = theme.reducedEffects ? dotColor : theme.borderHairline;
   final leading = icon != null
       ? buildBannerIconBadge(theme, icon: icon, color: dotColor)
       : Builder(
@@ -62,90 +61,100 @@ Widget buildDiagnosticBannerSurface(
                 2,
           ).pad(bistreDot(dotColor, 6)),
         );
-  final panel = bistrePanel(
-    bg,
+  final content = bistreRow(
+    [
+      LabelControlLayout(
+        gap: BistreSpacing.s8,
+        stackGap: stackActions ? BistreSpacing.s8 : 6,
+        forceStacked: stackActions && allActions.isNotEmpty ? true : null,
+        label: bistreRow(
+          [
+            leading,
+            Semantics(
+              liveRegion: true,
+              child: bistreColumn([
+                InkText.compact(message, fontWeight: FontWeight.w500),
+                if (reason case final r? when r.isNotEmpty)
+                  InkText.caption(r, color: theme.inkSecondary),
+              ], start: true),
+            ).exp,
+          ],
+          spacing: BistreSpacing.s8,
+          crossAxisAlignment: icon != null
+              ? CrossAxisAlignment.center
+              : CrossAxisAlignment.start,
+        ),
+        control: allActions.isEmpty
+            ? const SizedBox.shrink()
+            : bistreWrap(
+                allActions,
+                spacing: stackActions ? 8 : 6,
+                runSpacing: stackActions ? 6 : 4,
+                center: true,
+              ),
+      ).exp,
+      if (onDismiss case final dismiss?)
+        bistreCloseButton(
+          l10n.t(L10nKey.shellDismiss),
+          dismiss,
+          key: dismissKey,
+          dimension: 26,
+        ),
+    ],
+    spacing: BistreSpacing.s8,
+    max: true,
+    crossAxisAlignment: CrossAxisAlignment.start,
+  );
+  final panel = DecoratedBox(
     key: animate ? null : key,
-    radius: BistreRadius.surface,
-    border: border,
-    boxShadow: theme.cardShadow,
-    padding: icon != null
-        ? BistreSpacing.steb(BistreSpacing.s12, 10, 10, 10)
-        : BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8),
-    child: bistreRow(
-      [
-        LabelControlLayout(
-          gap: BistreSpacing.s8,
-          stackGap: stackActions ? BistreSpacing.s8 : 6,
-          forceStacked: stackActions && allActions.isNotEmpty ? true : null,
-          label: bistreRow(
-            [
-              leading,
-              Semantics(
-                liveRegion: true,
-                child: bistreColumn([
-                  InkText.compact(message, fontWeight: FontWeight.w500),
-                  if (reason case final r? when r.isNotEmpty)
-                    InkText.caption(r, color: theme.inkSecondary),
-                ], start: true),
-              ).exp,
-            ],
-            spacing: BistreSpacing.s8,
-            crossAxisAlignment: icon != null
-                ? CrossAxisAlignment.center
-                : CrossAxisAlignment.start,
+    decoration: BoxDecoration(
+      color: bg,
+      border: Border(
+        top: BorderSide(color: hairline),
+        bottom: BorderSide(color: hairline),
+      ),
+    ),
+    child: Stack(
+      children: [
+        PositionedDirectional(
+          start: 0,
+          top: 0,
+          bottom: 0,
+          width: 2,
+          child: ColoredBox(
+            key: const Key('diagnostic_banner_accent_bar'),
+            color: dotColor,
           ),
-          control: allActions.isEmpty
-              ? const SizedBox.shrink()
-              : bistreWrap(
-                  allActions,
-                  spacing: stackActions ? 8 : 6,
-                  runSpacing: stackActions ? 6 : 4,
-                  center: true,
-                ),
-        ).exp,
-        if (onDismiss case final dismiss?)
-          bistreCloseButton(
-            l10n.t(L10nKey.shellDismiss),
-            dismiss,
-            key: dismissKey,
-            dimension: 26,
-          ),
+        ),
+        (icon != null
+                ? BistreSpacing.steb(14, 10, 8, 10)
+                : BistreSpacing.steb(14, 8, 8, 8))
+            .pad(content),
       ],
-      spacing: BistreSpacing.s8,
-      max: true,
-      crossAxisAlignment: CrossAxisAlignment.start,
     ),
   );
   if (!animate) return panel;
   return FolioFadeSlide(
     key: key,
     beginOffset: beginOffset,
+    beginScale: 0.985,
     fade: fade,
     reduceMotionOverride: reduceMotionOverride,
     child: panel,
   );
 }
 
-/// Crisp semantic icon badge used by elevated composer banners (spending limit, retry backoff).
+/// Direct borderless semantic glyph used by architectural recovery notices.
 Widget buildBannerIconBadge(
   BistreThemeData theme, {
   required BistreUiIcon icon,
   required Color color,
 }) => Builder(
   builder: (context) {
-    final dim = (22.0 * iconScaleOf(context)).clamp(22.0, 32.0);
-    return bistrePanel(
-      theme.reducedEffects
-          ? theme.bgSurface
-          : color.withValues(alpha: theme.isDark ? 0.16 : 0.11),
-      radius: BistreRadius.chip,
-      border: theme.reducedEffects
-          ? color
-          : color.withValues(alpha: theme.isDark ? 0.36 : 0.26),
-      child: SizedBox.square(
-        dimension: dim,
-        child: icon.glyph(13, color).centered,
-      ),
+    final dim = (18.0 * iconScaleOf(context)).clamp(18.0, 26.0);
+    return SizedBox.square(
+      dimension: dim,
+      child: icon.glyph(15, color).centered,
     );
   },
 );

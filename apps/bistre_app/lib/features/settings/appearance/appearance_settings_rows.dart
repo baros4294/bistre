@@ -13,7 +13,6 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/font_manager.dart';
-import '../shell/settings_editorial_surface.dart';
 import '../shell/settings_helpers.dart' show buildSettingsHoverTile;
 import '../shell/settings_rows.dart';
 
@@ -69,7 +68,10 @@ class AccentSwatchPill extends StatelessWidget {
   }
 }
 
-/// Live Theme Preview Card displayed above the fold in Appearance Settings.
+/// Live Theme Preview band displayed above the fold in Appearance Settings.
+///
+/// Uses a flat, borderless tonal surface bounded by crisp hairline rules (zero
+/// nested rounded boxes) and arranges prose and code side-by-side on wide desktop.
 class AppearancePreviewCard extends StatelessWidget {
   const AppearancePreviewCard({super.key});
 
@@ -81,37 +83,70 @@ class AppearancePreviewCard extends StatelessWidget {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context);
     final compact = textScaleOf(context) >= 1.5;
-    return SettingsEditorialPanel(
-      tone: FolioTone.elevated,
-      padding: compact
-          ? BistreSpacing.xy(12, 10)
-          : const EdgeInsetsDirectional.all(20),
-      borderRadius: BistreRadius.r14,
-      child: bistreColumn([
-        bistreRow([
-          bistreDot(theme.accentBrass, 7),
-          InkText.caption(
-            l10n.t(L10nKey.settingsAppearancePreviewTitle),
-            color: theme.accentBrass,
-            fontWeight: FontWeight.w600,
-          ),
-        ], spacing: 7),
-        SizedBox(height: compact ? 4 : 10),
-        InkText(l10n.t(L10nKey.settingsAppearancePreviewBody)),
-        SizedBox(height: compact ? 6 : 12),
-        bistrePanel(
-          theme.codeCardSurface,
-          radius: BistreRadius.control,
-          border: theme.borderHairline,
-          padding: BistreSpacing.sym(12, compact ? 7 : 9),
-          child: InkText(
-            _kPreviewCode,
-            role: InkTextRole.codeBlock,
-            color: theme.inkPrimary,
-          ),
+    final prose = bistreColumn([
+      bistreRow([
+        bistreDot(theme.accentBrass, 7),
+        InkText.caption(
+          l10n.t(L10nKey.settingsAppearancePreviewTitle),
+          color: theme.accentBrass,
+          fontWeight: FontWeight.w600,
+        ).flexible,
+      ], spacing: 7),
+      SizedBox(height: compact ? 4 : 8),
+      InkText(l10n.t(L10nKey.settingsAppearancePreviewBody)),
+    ], start: true);
+    final codeStrip = ColoredBox(
+      color: theme.codeCardSurface,
+      child: BistreSpacing.sym(14, compact ? 8 : 11).pad(
+        InkText(
+          _kPreviewCode,
+          role: InkTextRole.codeBlock,
+          color: theme.inkPrimary,
         ),
-      ], start: true),
+      ),
     );
+    return bistreColumn([
+      const FolioDivider(),
+      ColoredBox(
+        color: theme.bgElevated,
+        child:
+            (compact
+                    ? BistreSpacing.xy(12, 10)
+                    : BistreSpacing.xy(BistreSpacing.s16, 16))
+                .pad(
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final wide =
+                          constraints.maxWidth / textScaleOf(context) >= 720.0;
+                      if (wide) {
+                        return IntrinsicHeight(
+                          child: Row(
+                            children: [
+                              Expanded(flex: 5, child: prose),
+                              BistreSpacing.xy(BistreSpacing.s16, 0).pad(
+                                SizedBox(
+                                  width: 1,
+                                  child: ColoredBox(
+                                    color: theme.borderHairline,
+                                  ),
+                                ),
+                              ),
+                              Expanded(flex: 6, child: codeStrip),
+                            ],
+                          ),
+                        );
+                      }
+                      return bistreColumn([
+                        prose,
+                        SizedBox(height: compact ? 6 : 12),
+                        codeStrip,
+                      ], start: true);
+                    },
+                  ),
+                ),
+      ),
+      const FolioDivider(),
+    ]);
   }
 }
 
