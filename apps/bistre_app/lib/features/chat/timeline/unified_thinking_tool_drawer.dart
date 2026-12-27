@@ -281,7 +281,10 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
                     : BistreSpacing.only(s: 6, t: 4, b: 4))
                 .pad(
                   hasTools
-                      ? _buildExpandedToolRail(_allSteps())
+                      ? _buildExpandedToolRail(
+                          _allSteps(),
+                          isLiveToolCard: isLiveToolCard,
+                        )
                       : _buildDirectThoughtBody(),
                 ),
       ),
@@ -315,19 +318,17 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
           ? DecoratedBox(
               decoration: BoxDecoration(
                 color: _t.isDark
-                    ? _t.bgSurface.withValues(alpha: 0.55)
-                    : _t.bgElevated.withValues(alpha: 0.72),
-                border: BorderDirectional(
-                  start: BorderSide(color: _t.accentBrass, width: 2),
-                ),
+                    ? _t.bgSurface.withValues(alpha: 0.45)
+                    : _t.bgElevated.withValues(alpha: 0.58),
               ),
               child: bistreColumn([
                 LiveHairlineActivityRule(
                   active: true,
                   color: _t.accentBrass,
+                  height: 1.5,
                   reduceMotionOverride: widget.reduceMotionOverride,
                 ),
-                BistreSpacing.steb(12, 7, 10, 8).pad(bodyCol),
+                BistreSpacing.steb(0, 6, 8, 6).pad(bodyCol),
               ]),
             )
           : isThoughtOnly
@@ -504,8 +505,10 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     }
     return BistreSpacing.steb(6, 4, 0, 4).pad(
       _startBorderBox(
-        _t.accentBrass.withValues(alpha: 0.45),
-        1.5,
+        _t.reducedEffects
+            ? _t.borderControl
+            : _t.accentBrass.withValues(alpha: 0.55),
+        1.0,
         10,
         bistreColumn([
           if (peek.isToolActive && headline.isNotEmpty)
@@ -549,8 +552,8 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
   );
 
   Widget _railBody(Widget child, {Color? accent}) => _startBorderBox(
-    accent ?? _t.borderHairline,
-    1.5,
+    accent ?? (_t.reducedEffects ? _t.borderControl : _t.borderHairline),
+    1.0,
     isPhoneWidth(context) ? 10.0 : 14.0,
     child,
   );
@@ -620,7 +623,10 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     );
   }
 
-  Widget _buildExpandedToolRail(List<TurnTimelineStep> all) {
+  Widget _buildExpandedToolRail(
+    List<TurnTimelineStep> all, {
+    bool isLiveToolCard = false,
+  }) {
     UnifiedThinkingToolDrawer.debugBodyBuildCount++;
     final cap = widget.isStreaming ? 12 : 24;
     final hidden = !_showAllSteps && all.length > cap ? all.length - cap : 0;
@@ -695,6 +701,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
               {'count': groupEntries.length},
             ),
             entries: groupEntries,
+            reduceMotionOverride: widget.reduceMotionOverride,
             onOpenLink: widget.onOpenLink,
             onRewindCheckpoint: widget.onRewindCheckpoint,
           ),
@@ -733,6 +740,8 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
       if (rows.length > 4 && !_hasPendingApproval)
         _collapseBtn().align(AlignmentDirectional.centerEnd),
     ], spacing: 6);
-    return _hasPendingApproval ? content : _railBody(content);
+    return _hasPendingApproval
+        ? content
+        : _railBody(content, accent: isLiveToolCard ? _t.accentBrass : null);
   }
 }

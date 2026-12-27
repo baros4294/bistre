@@ -54,7 +54,7 @@ class BranchCompareHeader extends StatelessWidget {
     BistreThemeData theme,
     BistreLocalizationController l10n,
   ) {
-    final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? false;
+    final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? true;
     return <BistreDropdownOption<int>>[
       for (final s in frame.siblings)
         _optionForSibling(theme, l10n, s, use24Hour),

@@ -149,6 +149,7 @@ Widget buildStreamingPassageCard(
   ValueChanged<String>? onRewindCheckpoint,
 }) {
   final theme = BistreTheme.of(context);
+  final phone = isPhoneWidth(context);
   // Hidden tool cards never hide a question: approvals always show.
   final combinedSteps = <TurnTimelineStep>[
     ...committedSteps,
@@ -157,11 +158,16 @@ Widget buildStreamingPassageCard(
         ToolTimelineStep(entry: e),
   ];
   final staticHeaderPrefix = bistreRow([
-    providerLabIcon(provider, modelId: modelId, size: 15),
-    InkText.label(
+    if (prefs.showModelIcon)
+      providerLabIcon(provider, modelId: modelId, size: 16),
+    Text(
       assistantName,
-      color: theme.inkPrimary,
-      singleLine: true,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: BistreTypography.labelStrong(
+        theme.inkPrimary,
+        config: theme.typography,
+      ),
     ).flexible,
     FolioStreamingCursor(reduceMotionOverride: reduceMotionOverride),
   ], spacing: BistreSpacing.s8);
@@ -189,9 +195,20 @@ Widget buildStreamingPassageCard(
               ? (turn?.thinking ?? '')
               : '';
           final hasActivity = combinedSteps.isNotEmpty || hasLiveThinking;
-          final headerRow = hasActivity
+          final rawHeaderRow = hasActivity
               ? Row(children: [staticHeaderPrefix.flexible])
               : staticHeaderRow;
+          // Reserve desktop action-bar height (28 px) during streaming so settling
+          // to PassageItem produces zero vertical layout shift.
+          final headerRow = phone
+              ? rawHeaderRow
+              : ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 28),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: rawHeaderRow,
+                  ),
+                );
           final contentChildren = <Widget>[
             if (hasActivity)
               UnifiedThinkingToolDrawer(
@@ -233,9 +250,11 @@ Widget buildStreamingPassageCard(
           ];
           final body = contentChildren.isEmpty
               ? null
-              : bistreColumn(contentChildren, spacing: 8, max: true);
-          return BistreSpacing.symV(BistreSpacing.s12)
-              .pad(bistreColumn([headerRow, ?body], spacing: 10));
+              : bistreColumn(contentChildren, max: true);
+          return BistreSpacing.only(
+            t: 14,
+            b: 20,
+          ).pad(bistreColumn([headerRow, ?body], spacing: 10));
         },
       ),
     ),
