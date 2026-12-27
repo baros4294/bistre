@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -338,11 +339,14 @@ class _SideAnswerCard extends StatelessWidget {
 Widget buildComposerAttachments(BuildContext context, FolioController ctrl) {
   final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
   final maxW = (MediaQuery.sizeOf(context).width - 48).clamp(140.0, 268.0);
+  final all = ctrl.attachments;
+  final visible = all.take(4).toList(growable: false);
+  final overflow = all.length - visible.length;
   return bistreColumn([
     BistreSpacing.steb(12, 8, 12, 7).pad(
       bistreWrap(
         [
-          for (final att in ctrl.attachments)
+          for (final att in visible)
             FolioFadeSlide(
               key: ValueKey<String>('composer_att_${att.id}'),
               beginOffset: const Offset(0, 0.12),
@@ -356,9 +360,33 @@ Widget buildComposerAttachments(BuildContext context, FolioController ctrl) {
                 att,
               ).constrain(maxWidth: maxW),
             ),
+          if (overflow > 0)
+            PressableArea(
+              key: const Key('composer_att_overflow'),
+              label: l10n.t(L10nKey.viewerMoreAttachments, {'count': overflow}),
+              borderRadius: BistreRadius.chip,
+              onPressed: () => ctrl.threadTransferController
+                  .openAttachmentPreview(all[4], siblings: all),
+              child: bistrePanel(
+                theme.bgSurface,
+                radius: BistreRadius.chip,
+                border: theme.reducedEffects
+                    ? theme.borderControl
+                    : theme.borderHairline,
+                padding: BistreSpacing.steb(8, 5, 8, 5),
+                child: InkText.caption(
+                  l10n.t(L10nKey.viewerMoreAttachments, {'count': overflow}),
+                  color: theme.inkSecondary,
+                  fontWeight: FontWeight.w500,
+                  singleLine: true,
+                  tabularFigures: true,
+                ),
+              ),
+            ),
         ],
         spacing: 6,
         runSpacing: 6,
+        center: true,
       ),
     ),
     const FolioDivider(),
@@ -366,8 +394,8 @@ Widget buildComposerAttachments(BuildContext context, FolioController ctrl) {
 }
 
 /// Editorial removable attachment chip shown above the composer text input.
-/// Pairs a direct file-type glyph, middle-ellipsized filename, hairline-separated
-/// tabular size metadata, and a quiet remove control on a borderless tonal tile.
+/// Pairs a micro-thumbnail (for local images) or file-type glyph, middle-ellipsized
+/// filename, hairline-separated tabular size metadata, and a quiet remove control.
 Widget buildComposerAttachmentChip(
   BistreThemeData theme,
   BistreLocalizationController l10n,
@@ -376,6 +404,31 @@ Widget buildComposerAttachmentChip(
 ) {
   final icon = attachmentIconFor(att.mimeType, att.name);
   final sizeText = att.sizeBytes > 0 ? l10n.fileSize(att.sizeBytes) : '';
+  final showThumb =
+      att.isImage && att.path.isNotEmpty && att.mimeType != 'image/svg+xml';
+  final leading = showThumb
+      ? ClipRRect(
+          borderRadius: const BorderRadius.all(Radius.circular(3)),
+          child: SizedBox.square(
+            dimension: 18,
+            child: Image(
+              image: ResizeImage(
+                FileImage(File(att.path)),
+                width: 54,
+                height: 54,
+                policy: ResizeImagePolicy.fit,
+              ),
+              fit: BoxFit.cover,
+              excludeFromSemantics: true,
+              frameBuilder: (_, child, frame, wasSync) =>
+                  wasSync || frame != null
+                  ? child
+                  : icon.glyph(13, theme.accentBrass),
+              errorBuilder: (_, _, _) => icon.glyph(13, theme.accentBrass),
+            ),
+          ),
+        )
+      : icon.glyph(13, theme.accentBrass);
   return bistrePanel(
     theme.bgSurface,
     radius: BistreRadius.chip,
@@ -387,11 +440,13 @@ Widget buildComposerAttachmentChip(
         child: PressableArea(
           label: att.name,
           borderRadius: BistreRadius.chip,
-          onPressed: () =>
-              ctrl.threadTransferController.openAttachmentPreview(att),
+          onPressed: () => ctrl.threadTransferController.openAttachmentPreview(
+            att,
+            siblings: ctrl.attachments,
+          ),
           child: BistreSpacing.steb(2, 2, 4, 2).pad(
             bistreRow([
-              icon.glyph(13, theme.accentBrass),
+              leading,
               InkText.caption(
                 middleEllipsis(att.name, max: 24),
                 color: theme.inkPrimary,
