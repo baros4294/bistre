@@ -188,29 +188,87 @@ int _findMatchingBrace(String text, int openIndex) {
   return -1;
 }
 
-/// Single-locale catalog backed by compile-time generated `const` Dart tables
-/// aligned 1-to-1 with [L10nKey.values].
+/// Single-locale catalog backed either by an indexed UTF-8 byte-slice table
+/// decoded on demand with a bounded LRU cache or by an explicit message list.
 class BistreLocaleCatalog {
   const BistreLocaleCatalog({
     required this.locale,
     required this.direction,
-    required this.messages,
-  });
+    List<String> messages = const <String>[],
+  }) : _messages = messages,
+       _bytes = null,
+       _offsets = null,
+       _lengths = null,
+       _cache = null;
+
+  BistreLocaleCatalog._utf8Table({
+    required this.locale,
+    required this.direction,
+    required Uint8List bytes,
+    required Uint32List offsets,
+    required Uint32List lengths,
+  }) : _messages = null,
+       _bytes = bytes,
+       _offsets = offsets,
+       _lengths = lengths,
+       _cache = <int, String>{};
+
+  static const int kMaxDecodedCacheEntries = 256;
 
   final String locale;
   final TextDirection direction;
-  final List<String> messages;
+  final List<String>? _messages;
+  final Uint8List? _bytes;
+  final Uint32List? _offsets;
+  final Uint32List? _lengths;
+  final Map<int, String>? _cache;
+
+  int get length => _offsets?.length ?? _messages!.length;
+  bool get isEmpty => length == 0;
+  bool get isNotEmpty => length > 0;
+
+  @visibleForTesting
+  int get cachedEntryCount => _cache?.length ?? 0;
+
+  /// Clears any on-demand decoded UTF-8 string cache entries.
+  void clearCache() => _cache?.clear();
 
   /// Returns the non-empty message for [key], or `null` if absent or empty.
   String? lookup(L10nKey key) {
     final idx = key.index;
-    if (idx >= messages.length) return null;
-    final msg = messages[idx];
-    return msg.isEmpty ? null : msg;
+    final messages = _messages;
+    if (messages != null) {
+      if (idx >= messages.length) return null;
+      final msg = messages[idx];
+      return msg.isEmpty ? null : msg;
+    }
+    final offsets = _offsets!;
+    final lengths = _lengths!;
+    if (idx >= offsets.length) return null;
+    final byteLen = lengths[idx];
+    if (byteLen == 0) return null;
+    final cache = _cache!;
+    final cached = cache[idx];
+    if (cached != null) {
+      if (cache.length >= kMaxDecodedCacheEntries) {
+        cache.remove(idx);
+        cache[idx] = cached;
+      }
+      return cached;
+    }
+    final start = offsets[idx];
+    final decoded = utf8.decode(
+      Uint8List.sublistView(_bytes!, start, start + byteLen),
+    );
+    if (cache.length >= kMaxDecodedCacheEntries) {
+      cache.remove(cache.keys.first);
+    }
+    return cache[idx] = decoded;
   }
 }
 
-/// Decodes a gzip-compressed binary locale table (`assets/l10n/<locale>.bin.gz`).
+/// Indexes a gzip-compressed binary locale table (`assets/l10n/<locale>.bin.gz`)
+/// into a single contiguous UTF-8 byte buffer with per-key slice offsets.
 BistreLocaleCatalog decodeLocaleCatalogBinGz(String locale, Uint8List gzBytes) {
   final raw = Uint8List.fromList(gzip.decode(gzBytes));
   if (raw.length < 10 ||
@@ -225,7 +283,8 @@ BistreLocaleCatalog decodeLocaleCatalogBinGz(String locale, Uint8List gzBytes) {
   final data = ByteData.sublistView(raw);
   final count = data.getUint32(6, Endian.little);
   var offset = 10;
-  final messages = List<String>.filled(count, '');
+  final offsets = Uint32List(count);
+  final lengths = Uint32List(count);
   for (var i = 0; i < count; i++) {
     if (offset + 4 > raw.length) {
       throw const FormatException('truncated_l10n_bin_len');
@@ -235,22 +294,21 @@ BistreLocaleCatalog decodeLocaleCatalogBinGz(String locale, Uint8List gzBytes) {
     if (offset + byteLen > raw.length) {
       throw const FormatException('truncated_l10n_bin_str');
     }
-    if (byteLen > 0) {
-      messages[i] = utf8.decode(
-        Uint8List.sublistView(raw, offset, offset + byteLen),
-      );
-      offset += byteLen;
-    }
+    offsets[i] = offset;
+    lengths[i] = byteLen;
+    offset += byteLen;
   }
-  return BistreLocaleCatalog(
+  return BistreLocaleCatalog._utf8Table(
     locale: normalizeLocaleCode(locale),
     direction: dir,
-    messages: messages,
+    bytes: raw,
+    offsets: offsets,
+    lengths: lengths,
   );
 }
 
-/// Live localization controller with compressed binary asset hydration
-/// (`assets/l10n/<locale>.bin.gz`) for `en`, `vi`, and `ar`.
+/// Live localization controller with synchronous embedded English (`en`) and
+/// lazy compressed binary asset hydration (`assets/l10n/<locale>.bin.gz`) for `vi` and `ar`.
 class BistreLocalizationController extends ChangeNotifier {
   BistreLocalizationController({
     Map<String, BistreLocaleCatalog>? catalogs,
@@ -258,7 +316,7 @@ class BistreLocalizationController extends ChangeNotifier {
     String initialClockFormat = '24h',
     Future<Uint8List> Function(String assetPath)? assetLoader,
   }) : _catalogs = catalogs == null
-           ? <String, BistreLocaleCatalog>{}
+           ? <String, BistreLocaleCatalog>{'en': embeddedEnglishCatalog}
            : <String, BistreLocaleCatalog>{
                for (final e in catalogs.entries)
                  normalizeLocaleCode(e.key): e.value,
@@ -270,7 +328,8 @@ class BistreLocalizationController extends ChangeNotifier {
     if (_catalogs.containsKey(_desiredLocale)) {
       _activeLocale = _desiredLocale;
     }
-    _currentCatalog = _catalogs[_activeLocale] ?? _enCatalog ?? _emptyFallback;
+    _currentCatalog =
+        _catalogs[_activeLocale] ?? _enCatalog ?? embeddedEnglishCatalog;
   }
 
   static Future<Uint8List> _defaultAssetLoader(String assetPath) async {
@@ -278,10 +337,11 @@ class BistreLocalizationController extends ChangeNotifier {
     return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
   }
 
-  static const BistreLocaleCatalog _emptyFallback = BistreLocaleCatalog(
+  /// Uncompressed default English catalog embedded synchronously in Dart.
+  static const BistreLocaleCatalog embeddedEnglishCatalog = BistreLocaleCatalog(
     locale: 'en',
     direction: TextDirection.ltr,
-    messages: <String>[],
+    messages: kEnglishMessages,
   );
 
   /// Creates a zero-I/O controller initialized from the platform locale.
@@ -333,11 +393,18 @@ class BistreLocalizationController extends ChangeNotifier {
   TextDirection get textDirection {
     if (_desiredLocale == _activeLocale) {
       final cat = _catalogs[_activeLocale];
-      if (cat != null && cat.messages.isNotEmpty) return cat.direction;
+      if (cat != null && cat.isNotEmpty) return cat.direction;
     }
     return isRtlLocaleCode(_desiredLocale)
         ? TextDirection.rtl
         : TextDirection.ltr;
+  }
+
+  /// Clears bounded UTF-8 string decode caches across all hydrated catalogs.
+  void clearDecodeCaches() {
+    for (final cat in _catalogs.values) {
+      cat.clearCache();
+    }
   }
 
   /// Switches locale immediately when cached (including `'en'`), or triggers lazy

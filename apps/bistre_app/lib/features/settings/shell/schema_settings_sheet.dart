@@ -29,6 +29,7 @@ class SchemaSettingsSheet extends StatefulWidget {
     required this.controller,
     this.sectionIds,
     this.excludeRowIds = const <String>{},
+    this.suppressDescriptionRowIds = const <String>{},
     this.customRowBuilders = const <String, WidgetBuilder>{},
     this.rowBottomBuilders = const <String, WidgetBuilder>{},
     this.sectionExtraChildren = const <String, List<Widget>>{},
@@ -39,7 +40,7 @@ class SchemaSettingsSheet extends StatefulWidget {
 
   final FolioController controller;
   final List<String>? sectionIds;
-  final Set<String> excludeRowIds;
+  final Set<String> excludeRowIds, suppressDescriptionRowIds;
   final Map<String, WidgetBuilder> customRowBuilders, rowBottomBuilders;
   final Map<String, List<Widget>> sectionExtraChildren;
   final void Function(String actionId)? onAction;
@@ -112,7 +113,9 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
       return custom(context);
     }
     final label = _tr(l10n, row.labelKey);
-    final desc = row.descriptionKey == null
+    final desc =
+        row.descriptionKey == null ||
+            widget.suppressDescriptionRowIds.contains(row.id)
         ? null
         : _tr(l10n, row.descriptionKey!);
     final bottom = widget.rowBottomBuilders[row.id]?.call(context);
@@ -256,6 +259,7 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
       onSelected: onSelect,
       searchable: isSearchable,
       searchPlaceholder: isSearchable ? searchPlaceholder : null,
+      reduceMotionOverride: widget.controller.reduceMotionOverride,
       options: [
         for (final opt in c.choices)
           BistreDropdownOption(

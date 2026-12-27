@@ -81,16 +81,19 @@ class PaletteModalFrame extends StatelessWidget {
         valueListenable: queryController,
         builder: (_, val, _) => val.text.isEmpty
             ? const SizedBox.shrink()
-            : BistreIconButton(
-                key: const ValueKey<String>('palette_clear_query'),
-                iconBuilder: (c) => SearchClearGlyph(color: c),
-                dimension: 26,
-                semanticsLabel: l10n.t(L10nKey.settingsClearSearch),
-                onPressed: () {
-                  queryController.clear();
-                  onChanged('');
-                  queryFocus.requestFocus();
-                },
+            : AdaptiveTapTarget(
+                compact: true,
+                child: BistreIconButton(
+                  key: const ValueKey<String>('palette_clear_query'),
+                  iconBuilder: (c) => SearchClearGlyph(color: c),
+                  dimension: 26,
+                  semanticsLabel: l10n.t(L10nKey.settingsClearSearch),
+                  onPressed: () {
+                    queryController.clear();
+                    onChanged('');
+                    queryFocus.requestFocus();
+                  },
+                ),
               ),
       ),
       if (matchCounter case final counter?) ...[
@@ -262,12 +265,14 @@ class PaletteSelectionGlide extends StatefulWidget {
     required this.reduceMotionOverride,
     required this.child,
     this.flush = false,
+    this.railColor,
   });
 
   final GlobalKey? activeKey;
   final bool reduceMotionOverride;
   final Widget child;
   final bool flush;
+  final Color? railColor;
 
   @override
   State<PaletteSelectionGlide> createState() => _PaletteSelectionGlideState();
@@ -357,8 +362,9 @@ class _PaletteSelectionGlideState extends State<PaletteSelectionGlide>
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final flush = widget.flush;
+    final rail = widget.railColor ?? theme.accentWax;
     final fill = BistreHsv.blendOver(
-      theme.accentWax.withValues(
+      rail.withValues(
         alpha: flush
             ? (theme.isDark ? 0.14 : 0.08)
             : (theme.isDark ? 0.16 : 0.09),
@@ -367,7 +373,7 @@ class _PaletteSelectionGlideState extends State<PaletteSelectionGlide>
     );
     final border = theme.reducedEffects
         ? theme.accentBrass
-        : theme.accentWax.withValues(alpha: theme.isDark ? 0.28 : 0.20);
+        : rail.withValues(alpha: theme.isDark ? 0.28 : 0.20);
     final hcRule = BorderSide(color: theme.borderControl, width: 1);
     final boxDecoration = flush
         ? BoxDecoration(
@@ -413,9 +419,9 @@ class _PaletteSelectionGlideState extends State<PaletteSelectionGlide>
                                 bottom: flush ? 0 : 7,
                                 width: kRubricMarkWidth,
                                 child: flush
-                                    ? ColoredBox(color: theme.accentWax)
+                                    ? ColoredBox(color: rail)
                                     : bistrePanel(
-                                        theme.accentWax,
+                                        rail,
                                         radius: BistreRadius.full,
                                       ),
                               ),
@@ -449,6 +455,7 @@ Widget buildPaletteTile({
   bool flush = false,
   Color? restingFill,
   Color? restingBorder,
+  Color? railColor,
 }) => BistreInteractive(
   key: tileKey,
   semanticsLabel: semanticsLabel,
@@ -475,8 +482,9 @@ Widget buildPaletteTile({
       );
     }
     final hcRule = BorderSide(color: theme.borderControl, width: 1);
+    final rail = railColor ?? theme.accentWax;
     final selectedFill = BistreHsv.blendOver(
-      theme.accentWax.withValues(alpha: theme.isDark ? 0.14 : 0.08),
+      rail.withValues(alpha: theme.isDark ? 0.14 : 0.08),
       theme.bgElevated,
     );
     return Stack(
@@ -514,8 +522,8 @@ Widget buildPaletteTile({
             bottom: flush ? 0 : 7,
             width: kRubricMarkWidth,
             child: flush
-                ? ColoredBox(color: theme.accentWax)
-                : bistrePanel(theme.accentWax, radius: BistreRadius.full),
+                ? ColoredBox(color: rail)
+                : bistrePanel(rail, radius: BistreRadius.full),
           ),
       ],
     );

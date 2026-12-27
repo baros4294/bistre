@@ -24,6 +24,7 @@ class GlobalSearchHitCard extends StatelessWidget {
     required this.use24Hour,
     required this.onHoverEnter,
     required this.onTap,
+    this.query = '',
     this.tileKey,
     this.externalSelectionHighlight = false,
     this.expandedSnippet = false,
@@ -31,6 +32,7 @@ class GlobalSearchHitCard extends StatelessWidget {
 
   final FolioController controller;
   final EngineSearchHit hit;
+  final String query;
   final bool isSelected, use24Hour, externalSelectionHighlight, expandedSnippet;
   final VoidCallback onHoverEnter, onTap;
   final Key? tileKey;
@@ -66,17 +68,33 @@ class GlobalSearchHitCard extends StatelessWidget {
                 ?.title ??
             l10n.t(L10nKey.shellThreadDefaultTitle);
 
-  /// Resolves the WCAG AA match highlight fill and ink color pair for [theme].
-  static ({Color ink, Color wash}) matchHighlightColors(BistreThemeData theme) {
+  /// Resolves the WCAG AA (`>= 4.5:1`) / High Contrast AAA (`>= 7.0:1`) match
+  /// highlight fill and ink color pair for [theme] against [surfaceBg].
+  static ({Color ink, Color wash}) matchHighlightColors(
+    BistreThemeData theme, {
+    Color? surfaceBg,
+  }) {
+    final baseBg = surfaceBg ?? theme.bgElevated;
+    final minRatio = theme.reducedEffects ? 7.0 : 4.5;
     final wash = theme.selectionFill;
-    final effectiveBg = BistreHsv.blendOver(wash, theme.bgElevated);
+    final effectiveBg = BistreHsv.blendOver(wash, baseBg);
     final brassContrast = BistreAccentOption.contrastRatio(
       theme.accentBrass,
       effectiveBg,
     );
+    if (brassContrast >= minRatio) {
+      return (ink: theme.accentBrass, wash: wash);
+    }
+    final primaryContrast = BistreAccentOption.contrastRatio(
+      theme.inkPrimary,
+      effectiveBg,
+    );
+    if (primaryContrast >= minRatio) {
+      return (ink: theme.inkPrimary, wash: wash);
+    }
     return (
-      ink: brassContrast >= 4.5 ? theme.accentBrass : theme.inkPrimary,
-      wash: wash,
+      ink: theme.inkPrimary,
+      wash: theme.bgSurface.withValues(alpha: 0.35),
     );
   }
 
@@ -129,7 +147,10 @@ class GlobalSearchHitCard extends StatelessWidget {
     String snippet,
   ) {
     final dir = contentDirection(snippet) ?? Directionality.of(context);
-    final ranges = safeRanges(snippet, hit.highlightRanges);
+    final engineRanges = safeRanges(snippet, hit.highlightRanges);
+    final ranges = engineRanges.isNotEmpty || query.isEmpty
+        ? engineRanges
+        : findSearchMatchRanges(snippet, query);
     final lines = expandedSnippet ? 4 : 2;
     if (ranges.isEmpty) {
       return InkText.compact(
@@ -211,14 +232,56 @@ class GlobalSearchHitCard extends StatelessWidget {
             children: [titleText, ...meta],
           );
         }
+        if (constraints.maxWidth < 190 * scale) {
+          return bistreColumn(
+            [
+              Row(children: [titleText]),
+              InkText.caption(
+                roleLabel,
+                color: theme.accentBrass,
+                fontWeight: FontWeight.w600,
+                singleLine: true,
+              ),
+              if (timestamp.isNotEmpty)
+                InkText.caption(
+                  timestamp,
+                  color: theme.inkMuted,
+                  tabularFigures: true,
+                  textDirection: TextDirection.ltr,
+                  singleLine: true,
+                ),
+            ],
+            spacing: 2,
+            start: true,
+          );
+        }
         return bistreColumn(
           [
             Row(children: [titleText]),
-            Wrap(
+            Row(
               spacing: 6,
-              runSpacing: 2,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: meta,
+              children: [
+                Flexible(
+                  child: InkText.caption(
+                    roleLabel,
+                    color: theme.accentBrass,
+                    fontWeight: FontWeight.w600,
+                    singleLine: true,
+                  ),
+                ),
+                if (timestamp.isNotEmpty) ...[
+                  InkText.caption('\u00B7', color: theme.inkMuted),
+                  Flexible(
+                    child: InkText.caption(
+                      timestamp,
+                      color: theme.inkMuted,
+                      tabularFigures: true,
+                      textDirection: TextDirection.ltr,
+                      singleLine: true,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ],
           spacing: 3,
@@ -249,6 +312,7 @@ class GlobalSearchHitCard extends StatelessWidget {
       isSelected: isSelected,
       externalSelectionHighlight: externalSelectionHighlight,
       flush: true,
+      railColor: theme.accentBrass,
       onHoverEnter: onHoverEnter,
       onTap: onTap,
       padding: BistreSpacing.xy(16, 12),

@@ -5,8 +5,10 @@ import 'package:bistre_app/design/overlays/bistre_selection_controls.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/markdown/code_block_surface.dart';
 import 'package:bistre_app/features/chat/markdown/code_wrap_scope.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
+import 'package:bistre_app/features/chat/markdown/render_code_block_surface.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
@@ -228,57 +230,21 @@ void main() {
           md.value = '```rust\n${lines.take(70).join('\n')}\n';
           await tester.pump();
 
-          final bucketZero = find.byKey(const ValueKey<int>(0));
-          expect(bucketZero, findsOneWidget);
-          final bucketSem = tester.renderObject<RenderSemanticsAnnotations>(
-            find
-                .descendant(of: bucketZero, matching: find.byType(Semantics))
-                .first,
+          final surfaceFinder = find.byType(CodeBlockRenderSurface);
+          expect(surfaceFinder, findsOneWidget);
+          final surfaceBefore = tester.renderObject<RenderCodeBlockSurface>(
+            surfaceFinder,
           );
-          final frozenNode = bucketSem.debugSemantics;
-          expect(frozenNode, isNotNull);
-          final frozenParagraphs = tester
-              .renderObjectList<RenderParagraph>(
-                find.descendant(
-                  of: bucketZero,
-                  matching: find.byType(RichText),
-                ),
-              )
-              .toList();
-          expect(frozenParagraphs.length, 8);
+          expect(surfaceBefore.debugLineCount(), 70);
 
           md.value = '```rust\n${lines.join('\n')}\n';
-          await tester.pump(null, EnginePhase.layout);
-
-          expect(bucketSem.debugNeedsSemanticsUpdate, isFalse);
-          for (final paragraph in frozenParagraphs) {
-            expect(paragraph.debugNeedsSemanticsUpdate, isFalse);
-          }
-
-          final owner = bucketSem.owner!;
-          owner
-            ..flushCompositingBits()
-            ..flushPaint()
-            ..flushSemantics();
-          expect(identical(bucketSem.debugSemantics, frozenNode), isTrue);
-
-          final labels = <String>[];
-          bool collect(SemanticsNode node) {
-            if (node.label.isNotEmpty) labels.add(node.label);
-            node.visitChildren(collect);
-            return true;
-          }
-
-          owner.semanticsOwner!.rootSemanticsNode!.visitChildren(collect);
-          final joined = labels.join('\n');
-          final idx1 = joined.indexOf('line 1');
-          final idx64 = joined.indexOf('line 64');
-          final idx65 = joined.indexOf('line 65');
-          final idx71 = joined.indexOf('line 71');
-          expect(idx1, greaterThanOrEqualTo(0));
-          expect(idx64, greaterThan(idx1));
-          expect(idx65, greaterThan(idx64));
-          expect(idx71, greaterThan(idx65));
+          await tester.pump();
+          final surfaceAfter = tester.renderObject<RenderCodeBlockSurface>(
+            surfaceFinder,
+          );
+          expect(identical(surfaceBefore, surfaceAfter), isTrue);
+          expect(surfaceAfter.debugPainterDisposeCount, 0);
+          expect(surfaceAfter.debugLineCount(), 71);
         } finally {
           semantics.dispose();
         }
@@ -286,7 +252,7 @@ void main() {
     );
 
     testWidgets(
-      'CodeChunkColumn keeps live tail RenderParagraph mounted across 8-line commit and copies in order',
+      'CodeBlockSurface keeps RenderCodeBlockSurface mounted across line appends and copies in order',
       (tester) async {
         final clip = _mockClipboard(tester);
         final md = ValueNotifier<String>('');
@@ -302,24 +268,28 @@ void main() {
           ),
         );
         final lines = <String>[for (var i = 1; i <= 11; i++) 'line $i'];
-        md.value = '```rust\n${lines.take(5).join('\n')}\n';
+        md.value = '```rust\n${lines.take(5).join('\n')}\n```';
         await tester.pump();
 
-        final chunkTexts = find.descendant(
-          of: find.byType(CodeChunkColumn),
-          matching: find.byType(RichText),
+        final surfaceFinder = find.descendant(
+          of: find.byType(CodeBlockSurface),
+          matching: find.byWidgetPredicate((w) => w is LeafRenderObjectWidget),
         );
-        expect(chunkTexts, findsOneWidget);
-        final tailBefore = tester.renderObject<RenderParagraph>(chunkTexts);
+        expect(surfaceFinder, findsOneWidget);
+        final renderBefore = tester.renderObject<RenderCodeBlockSurface>(
+          surfaceFinder,
+        );
 
-        md.value = '```rust\n${lines.join('\n')}\n';
+        md.value = '```rust\n${lines.join('\n')}\n```';
         await tester.pump();
         tester.binding.scheduleFrame();
         await tester.pump();
 
-        expect(chunkTexts, findsNWidgets(2));
-        final tailAfter = tester.renderObject<RenderParagraph>(chunkTexts.last);
-        expect(identical(tailAfter, tailBefore), isTrue);
+        expect(surfaceFinder, findsOneWidget);
+        final renderAfter = tester.renderObject<RenderCodeBlockSurface>(
+          surfaceFinder,
+        );
+        expect(identical(renderAfter, renderBefore), isTrue);
         expect(
           await _copyAll(tester, clip, find.byType(MarkdownFolioView)),
           lines.join('\n'),
@@ -390,10 +360,13 @@ void main() {
             'Ordered first',
             'Ordered second',
             'Nested quote body',
-            'final x = 42;',
           ]) {
             expect(joined, contains(want));
           }
+          final codeSurface = tester.renderObject<RenderCodeBlockSurface>(
+            find.byType(CodeBlockRenderSurface),
+          );
+          expect(codeSurface.bandAt(0).text, contains('final x = 42;'));
           for (final bad in const <String>[
             '### Quoted heading',
             '- Dash bullet',

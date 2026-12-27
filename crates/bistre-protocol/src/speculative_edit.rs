@@ -21,7 +21,7 @@ pub const DEFAULT_VERIFY_TIMEOUT_SECS: u64 = 120;
 pub const MAX_VERIFY_TIMEOUT_SECS: u64 = 600;
 
 /// One file mutation inside a speculative edit batch.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum SpeculativeFileOp {
     /// Replace `target` with `replacement` in an existing UTF-8 workspace file.
@@ -37,6 +37,27 @@ pub enum SpeculativeFileOp {
     /// Delete an existing regular workspace file.
     Delete { path: String },
 }
+
+crate::impl_tagged_deserialize!(
+    SpeculativeFileOp,
+    tag = "op",
+    variants = {
+        Edit => "edit" {
+            path: String,
+            target: String,
+            replacement: String,
+            #[default]
+            replace_all: bool,
+        },
+        Write => "write" {
+            path: String,
+            content: String,
+        },
+        Delete => "delete" {
+            path: String,
+        },
+    }
+);
 
 impl SpeculativeFileOp {
     /// Returns the raw workspace-relative path targeted by this operation.
@@ -130,7 +151,7 @@ pub fn validate_speculative_request(req: &SpeculativeEditRequest) -> BistreResul
 }
 
 /// Observed state of a workspace file immediately before a speculative mutation.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PreEditFileState {
     /// File existed on disk with this exact BLAKE3 digest and byte length.
@@ -138,6 +159,15 @@ pub enum PreEditFileState {
     /// File did not exist before the edit batch; rollback must delete it.
     Absent,
 }
+
+crate::impl_tagged_deserialize!(
+    PreEditFileState,
+    tag = "kind",
+    variants = {
+        Existing => "existing" { blake3: String, byte_len: usize },
+        Absent => "absent",
+    }
+);
 
 impl PreEditFileState {
     /// Returns the canonical `before_blake3` digest stored in `workspace_checkpoints`.
@@ -224,7 +254,7 @@ impl RollbackReport {
 }
 
 /// Outcome status of a single explicit verification check.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum VerificationCheckStatus {
     Passed,
@@ -233,6 +263,18 @@ pub enum VerificationCheckStatus {
     Cancelled,
     SpawnError { detail: String },
 }
+
+crate::impl_tagged_deserialize!(
+    VerificationCheckStatus,
+    tag = "kind",
+    variants = {
+        Passed => "passed",
+        Failed => "failed" { exit_code: i32 },
+        TimedOut => "timed_out",
+        Cancelled => "cancelled",
+        SpawnError => "spawn_error" { detail: String },
+    }
+);
 
 impl VerificationCheckStatus {
     /// Returns `true` only when the verification command exited with status 0.
@@ -318,7 +360,7 @@ pub struct VerificationCheckResult {
 }
 
 /// Reason a speculative edit batch triggered automatic rollback.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum RollbackTrigger {
     MidBatchApplyError {
@@ -334,8 +376,26 @@ pub enum RollbackTrigger {
     Cancelled,
 }
 
+crate::impl_tagged_deserialize!(
+    RollbackTrigger,
+    tag = "kind",
+    variants = {
+        MidBatchApplyError => "mid_batch_apply_error" {
+            operation_index: usize,
+            file_path: String,
+            detail: String,
+        },
+        VerificationFailed => "verification_failed" {
+            check_index: usize,
+            command: String,
+            status: VerificationCheckStatus,
+        },
+        Cancelled => "cancelled",
+    }
+);
+
 /// Lifecycle phase of a [`SpeculativeBatchMachine`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "phase", rename_all = "snake_case")]
 pub enum SpeculativeEditPhase {
     Prepared,
@@ -346,6 +406,20 @@ pub enum SpeculativeEditPhase {
     RolledBack { reason: RollbackTrigger },
     RollbackIncomplete { reason: RollbackTrigger },
 }
+
+crate::impl_tagged_deserialize!(
+    SpeculativeEditPhase,
+    tag = "phase",
+    variants = {
+        Prepared => "prepared",
+        Applying => "applying",
+        Verifying => "verifying",
+        Committed => "committed",
+        RollingBack => "rolling_back" { reason: RollbackTrigger },
+        RolledBack => "rolled_back" { reason: RollbackTrigger },
+        RollbackIncomplete => "rollback_incomplete" { reason: RollbackTrigger },
+    }
+);
 
 /// Pure, fail-closed state machine governing one checkpoint-verified speculative edit batch.
 #[derive(Debug, Clone)]

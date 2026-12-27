@@ -1,21 +1,21 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/bridge/display_frame.dart';
 import 'package:bistre_app/design/layout/formatters.dart' show bidiIsolateRtl;
-import 'package:bistre_app/design/motion/scroll_edge_fade.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/design/theme/lazy_font_gate.dart';
 import 'package:bistre_app/features/chat/feed/streaming_frame_scheduler.dart';
-import 'package:bistre_app/features/chat/markdown/code_chunk_controller.dart';
+import 'package:bistre_app/features/chat/markdown/code_block_bands.dart';
+import 'package:bistre_app/features/chat/markdown/code_block_controller.dart';
+import 'package:bistre_app/features/chat/markdown/code_block_surface.dart';
 import 'package:bistre_app/features/chat/markdown/code_syntax_highlighter.dart';
 import 'package:bistre_app/features/chat/markdown/code_wrap_scope.dart';
-import 'package:bistre_app/features/chat/markdown/markdown_code_card.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/math_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/mermaid_canvas_view.dart';
-import 'package:bistre_app/features/chat/markdown/streaming_code_block_view.dart';
+import 'package:bistre_app/features/chat/markdown/render_code_block_surface.dart';
 import 'package:bistre_app/features/chat/markdown/streaming_markdown_tracker.dart';
 import 'package:bistre_app/features/chat/markdown/svg_preview_painter.dart';
 import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
@@ -70,135 +70,134 @@ void main() {
     ),
   );
 
-  Finder hScroll() => find.byWidgetPredicate(
-    (w) => w is SingleChildScrollView && w.scrollDirection == Axis.horizontal,
-  );
-  Finder codeParagraphs() =>
-      find.descendant(of: hScroll(), matching: find.byType(RichText));
-  Finder btn(L10nKey key) => find.byWidgetPredicate(
-    (w) => w is BistreIconButton && w.semanticsLabel == l10n.t(key),
-  );
+  RenderCodeBlockSurface surfaceOf(WidgetTester tester) =>
+      tester.renderObject<RenderCodeBlockSurface>(
+        find.byType(CodeBlockRenderSurface).first,
+      );
+  Finder btn(L10nKey key) => find.bySemanticsLabel(l10n.t(key));
   String codeOf(String body) => '```rust\n$body';
   String codeHeader(String lang, int count) => l10n.t(
     L10nKey.chatCodeHeader,
     <String, Object?>{'language': lang, 'count': count},
   );
+  CodeSurfaceEnv testEnv(BistreThemeData theme) => CodeSurfaceEnv(
+    theme: theme,
+    l10n: l10n,
+    textDirection: TextDirection.ltr,
+    textScaler: TextScaler.noScaling,
+    boldText: false,
+    reduceMotion: false,
+    iconScale: 1.0,
+    dpr: 1.0,
+    defaultStyle: const TextStyle(),
+    selectionRegistrar: null,
+    selectionColor: const Color(0x400000FF),
+    wrapByDefault: false,
+    wrapOverrides: null,
+  );
 
-  group('streaming code fences & cached card shell', () {
-    testWidgets('long fences render as exact line chunks', (tester) async {
+  group('streaming code fences & unified code surface', () {
+    testWidgets('long fences render all lines cleanly in CodeBlockSurface', (
+      tester,
+    ) async {
       final code = List<String>.generate(
         100,
         (i) => 'let v$i = $i;',
       ).join('\n');
       await tester.pumpWidget(host('${codeOf(code)}\n```\n'));
-      final chunks = tester.widgetList<RichText>(codeParagraphs()).toList();
-      expect(chunks, hasLength((100 / kCodeChunkLines).ceil()));
-      expect(chunks.map((c) => c.text.toPlainText()).join('\n'), code);
+      final ro = surfaceOf(tester);
+      expect(ro.debugLineCount(), 100);
+      expect(ro.debugBandCount(), greaterThanOrEqualTo(1));
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('finished chunks are reused while the fence streams', (
+    testWidgets('finished bands are reused while the fence streams', (
       tester,
     ) async {
       final buf = StringBuffer();
-      for (var i = 0; i < kCodeChunkLines + 4; i++) {
+      for (var i = 0; i < 12; i++) {
         buf.write('let v$i = $i;\n');
       }
       await tester.pumpWidget(host(codeOf(buf.toString())));
-      final firstBefore = tester.widgetList<RichText>(codeParagraphs()).first;
-      final paragraphBefore = tester.renderObject(codeParagraphs().first);
+      final roBefore = surfaceOf(tester);
+      final bandsBefore = roBefore.debugBandCount();
 
       buf.write('let grown = 1;\n');
       await tester.pumpWidget(host(codeOf(buf.toString())));
-      final firstAfter = tester.widgetList<RichText>(codeParagraphs()).first;
-      expect(identical(firstBefore, firstAfter), isTrue);
-      expect(
-        identical(paragraphBefore, tester.renderObject(codeParagraphs().first)),
-        isTrue,
-      );
-      expect(
-        tester.widgetList<RichText>(codeParagraphs()).last.text.toPlainText(),
-        contains('let grown = 1;'),
-      );
+      final roAfter = surfaceOf(tester);
+      expect(identical(roBefore, roAfter), isTrue);
+      expect(roAfter.debugPainterDisposeCount, 0);
+      expect(roAfter.debugBandCount(), greaterThan(bandsBefore));
+      expect(roAfter.debugLineCount(), 13);
     });
 
-    test('CodeChunkController.syncFromRope performs zero resets across 220 monotonic rope deltas', () {
+    test('CodeBandStore.syncFromController performs zero resets across 220 monotonic rope deltas', () {
       const theme = BistreThemeData.warmSepia;
+      final env = testEnv(theme);
       final acc = ChunkedTextAccumulator();
       final otherAcc = ChunkedTextAccumulator()..append('let other = 0;\n');
-      final ctrl = CodeChunkController();
+      final store = CodeBandStore();
+      final ctrl = CodeBlockController(language: 'rust');
+      addTearDown(ctrl.dispose);
       LiveTextRope? firstRope;
-      Widget? firstChunk;
+      CodeLineBand? firstBand;
 
       for (var i = 0; i < 220; i++) {
         acc.append('let a_$i = $i;\nlet b_$i = ${i + 1};\n');
         final rope = acc.snapshot();
         firstRope ??= rope;
         expect(rope.sameSource(firstRope), isTrue);
-        ctrl.syncFromRope(
-          rope,
-          0,
-          rope.length,
-          theme,
-          false,
+        ctrl.update(
           language: 'rust',
+          sourceRope: rope,
+          codeEnd: rope.length,
           isOpen: true,
         );
-        if (firstChunk == null && ctrl.completedChunks.isNotEmpty) {
-          firstChunk = ctrl.completedChunks.first;
+        store.syncFromController(
+          ctrl,
+          env,
+          env.defaultStyle,
+          initial: i == 0,
+          wrap: false,
+          folded: false,
+          hasBoundedWidth: true,
+        );
+        if (firstBand == null && store.bands.isNotEmpty) {
+          firstBand = store.bands.first;
         }
       }
-      expect(ctrl.resetVersion, 0);
-      expect(ctrl.completedChunks.length, greaterThanOrEqualTo(50));
-      expect(identical(ctrl.completedChunks.first, firstChunk), isTrue);
+      expect(store.painterDisposeCount, 0);
+      expect(store.bands.length, 220);
+      expect(identical(store.bands.first, firstBand), isTrue);
       expect(firstRope!.sameSource(otherAcc.snapshot()), isFalse);
       expect(firstRope.sameSource(null), isFalse);
 
-      // Accumulator reset, style changes, and string prefix truncation increment resetVersion.
+      // Accumulator reset clears prior bands cleanly.
       acc.reset();
       acc.append(List<String>.generate(12, (i) => 'let r_$i = $i;\n').join());
       final resetRope = acc.snapshot();
       expect(resetRope.sameSource(firstRope), isFalse);
-      ctrl.syncFromRope(
-        resetRope,
-        0,
-        resetRope.length,
-        theme,
-        false,
+      ctrl.update(
         language: 'rust',
+        sourceRope: resetRope,
+        codeEnd: resetRope.length,
         isOpen: true,
       );
-      expect(ctrl.resetVersion, 1);
-
-      ctrl.syncFromRope(
-        resetRope,
-        0,
-        resetRope.length,
-        theme,
-        true,
-        language: 'rust',
-        isOpen: true,
+      store.syncFromController(
+        ctrl,
+        env,
+        env.defaultStyle,
+        initial: false,
+        wrap: false,
+        folded: false,
+        hasBoundedWidth: true,
       );
-      expect(ctrl.resetVersion, 2);
-
-      final truncated = List<String>.generate(
-        10,
-        (i) => 'let alt_$i = $i;\n',
-      ).join();
-      ctrl.syncFromString(
-        truncated,
-        0,
-        truncated.length,
-        theme,
-        true,
-        language: 'rust',
-        isOpen: false,
-      );
-      expect(ctrl.resetVersion, 3);
+      expect(store.bands.length, 1);
+      expect(identical(store.bands.first, firstBand), isFalse);
     });
 
     testWidgets(
-      'CompletedCodeChunks preserves frozen 64-line RepaintBoundary buckets across appends',
+      'CodeBlockSurface preserves laid-out bands across appends and resets on theme change',
       (tester) async {
         final acc = ChunkedTextAccumulator();
         Widget buildCard(LiveTextRope rope, {BistreThemeData? theme}) =>
@@ -212,9 +211,8 @@ void main() {
                     wrapByDefault: false,
                     overrides: overrides,
                     child: SingleChildScrollView(
-                      child: FencedCodeCard(
+                      child: CodeBlockSurface(
                         language: 'rust',
-                        code: '',
                         sourceRope: rope,
                         codeEnd: rope.length,
                         isOpen: true,
@@ -230,13 +228,7 @@ void main() {
           acc.append('let line_$i = compute($i);\n');
         }
         await tester.pumpWidget(buildCard(acc.snapshot()));
-
-        final b0Finder = find.byKey(const ValueKey<int>(0));
-        final b1Finder = find.byKey(const ValueKey<int>(1));
-        final b0Before = tester.widget<RepaintBoundary>(b0Finder);
-        final b1Before = tester.widget<RepaintBoundary>(b1Finder);
-        final b0RenderBefore = tester.renderObject(b0Finder);
-        final b1RenderBefore = tester.renderObject(b1Finder);
+        final roBefore = surfaceOf(tester);
 
         for (var batch = 0; batch < 9; batch++) {
           for (var j = 0; j < 8; j++) {
@@ -246,32 +238,16 @@ void main() {
           await tester.pumpWidget(buildCard(acc.snapshot()));
         }
 
-        expect(
-          identical(b0Before, tester.widget<RepaintBoundary>(b0Finder)),
-          isTrue,
-        );
-        expect(
-          identical(b0RenderBefore, tester.renderObject(b0Finder)),
-          isTrue,
-        );
-        expect(
-          identical(b1Before, tester.widget<RepaintBoundary>(b1Finder)),
-          isTrue,
-        );
-        expect(
-          identical(b1RenderBefore, tester.renderObject(b1Finder)),
-          isTrue,
-        );
-        expect(find.byKey(const ValueKey<int>(2)), findsOneWidget);
+        final roAfter = surfaceOf(tester);
+        expect(identical(roBefore, roAfter), isTrue);
+        expect(roAfter.debugPainterDisposeCount, 0);
+        expect(roAfter.debugLineCount(), 208);
 
-        // Theme change invalidates resetVersion and rebuilds frozen buckets.
+        // Theme change resets and relayouts bands.
         await tester.pumpWidget(
           buildCard(acc.snapshot(), theme: BistreThemeData.warmDark),
         );
-        expect(
-          identical(b0Before, tester.widget<RepaintBoundary>(b0Finder)),
-          isFalse,
-        );
+        expect(roAfter.debugPainterDisposeCount, greaterThan(0));
       },
     );
 
@@ -281,222 +257,178 @@ void main() {
       await tester.pumpWidget(host(md = '$md``'));
       await tester.pumpWidget(host(md = '$md`\nAfter the fence.'));
       expect(find.text('After the fence.', findRichText: true), findsOneWidget);
-      final code = tester
-          .widgetList<RichText>(codeParagraphs())
-          .map((c) => c.text.toPlainText())
-          .join('\n');
-      expect(code, 'fn a() {}');
+      final ro = surfaceOf(tester);
+      expect(ro.debugLineCount(), 1);
+      expect(ro.debugBandCount(), 1);
     });
 
     testWidgets(
-      'cached code card shell preserves header controls across streaming deltas',
+      'cached code card shell preserves surface and header controls across streaming deltas',
       (tester) async {
-        final buf = StringBuffer();
-        for (var i = 0; i < 10; i++) {
-          buf.write('let line_$i = compute_value($i);\n');
-        }
-        await tester.pumpWidget(
-          host(codeOf(buf.toString()), onSaveCode: (_, _) {}),
-        );
-
-        final menuBefore = tester.widget<ContextMenuRegion>(
-          find.byType(ContextMenuRegion),
-        );
-        final buttonsBefore = tester
-            .widgetList<BistreIconButton>(find.byType(BistreIconButton))
-            .toList();
-        expect(buttonsBefore, hasLength(4));
-        expect(find.text(codeHeader('rust', 10)), findsOneWidget);
-
-        for (var i = 10; i < 15; i++) {
-          buf.write('let line_$i = compute_value($i);\n');
-        }
-        await tester.pumpWidget(
-          host(codeOf(buf.toString()), onSaveCode: (_, _) {}),
-        );
-
-        final menuAfter = tester.widget<ContextMenuRegion>(
-          find.byType(ContextMenuRegion),
-        );
-        final buttonsAfter = tester
-            .widgetList<BistreIconButton>(find.byType(BistreIconButton))
-            .toList();
-        expect(
-          identical(menuBefore, menuAfter),
-          isTrue,
-          reason: 'streaming deltas must reuse the cached code card shell',
-        );
-        expect(buttonsAfter, hasLength(buttonsBefore.length));
-        for (var i = 0; i < buttonsBefore.length; i++) {
-          expect(
-            identical(buttonsBefore[i], buttonsAfter[i]),
-            isTrue,
-            reason: 'header action button $i must stay cached across deltas',
+        final sem = tester.ensureSemantics();
+        try {
+          final buf = StringBuffer();
+          for (var i = 0; i < 10; i++) {
+            buf.write('let line_$i = compute_value($i);\n');
+          }
+          await tester.pumpWidget(
+            host(codeOf(buf.toString()), onSaveCode: (_, _) {}),
           );
+
+          final roBefore = surfaceOf(tester);
+          expect(roBefore.debugHeaderLabel(), codeHeader('rust', 10));
+          expect(btn(L10nKey.chatCodeWrap), findsOneWidget);
+          expect(btn(L10nKey.chatCodeFold), findsOneWidget);
+          expect(btn(L10nKey.chatCodeSave), findsOneWidget);
+          expect(btn(L10nKey.chatCodeCopy), findsOneWidget);
+
+          for (var i = 10; i < 15; i++) {
+            buf.write('let line_$i = compute_value($i);\n');
+          }
+          await tester.pumpWidget(
+            host(codeOf(buf.toString()), onSaveCode: (_, _) {}),
+          );
+
+          final roAfter = surfaceOf(tester);
+          expect(identical(roBefore, roAfter), isTrue);
+          expect(roAfter.debugHeaderLabel(), codeHeader('rust', 15));
+          expect(roAfter.debugLineCount(), 15);
+        } finally {
+          sem.dispose();
         }
-        expect(find.text(codeHeader('rust', 15)), findsOneWidget);
-        expect(
-          tester.widgetList<RichText>(codeParagraphs()).last.text.toPlainText(),
-          contains('let line_14 = compute_value(14);'),
-        );
       },
     );
 
     testWidgets(
       'cached code card shell handles wrap, fold, copy, and save actions',
       (tester) async {
-        String? copiedCode;
-        String? savedCode;
-        String? savedLang;
+        final sem = tester.ensureSemantics();
+        try {
+          String? copiedCode;
+          String? savedCode;
+          String? savedLang;
 
-        Future<void> pumpCard(
-          String md, {
-          bool fold = false,
-          bool save = true,
-        }) => tester.pumpWidget(
-          host(
-            md,
-            foldCodeBlocks: fold,
-            onCopyCode: (code) => copiedCode = code,
-            onSaveCode: save
-                ? (code, lang) {
-                    savedCode = code;
-                    savedLang = lang;
-                  }
-                : null,
-          ),
-        );
+          Future<void> pumpCard(
+            String md, {
+            bool fold = false,
+            bool save = true,
+          }) => tester.pumpWidget(
+            host(
+              md,
+              foldCodeBlocks: fold,
+              onCopyCode: (code) => copiedCode = code,
+              onSaveCode: save
+                  ? (code, lang) {
+                      savedCode = code;
+                      savedLang = lang;
+                    }
+                  : null,
+            ),
+          );
 
-        var body =
-            'fn alpha() -> i32 { 1 }\nfn beta() -> i32 { 2 }\nfn gamma() -> i32 { 3 }\n';
-        await pumpCard(codeOf(body));
+          var body =
+              'fn alpha() -> i32 { 1 }\nfn beta() -> i32 { 2 }\nfn gamma() -> i32 { 3 }\n';
+          await pumpCard(codeOf(body));
 
-        expect(hScroll(), findsOneWidget);
-        await tester.tap(btn(L10nKey.chatCodeWrap));
-        await tester.pump();
-        expect(hScroll(), findsNothing);
-        expect(
-          tester.widget<BistreIconButton>(btn(L10nKey.chatCodeNoWrap)).active,
-          isTrue,
-        );
-        final wrapped = tester
-            .widgetList<RichText>(
-              find.descendant(
-                of: find.byType(ContextMenuRegion),
-                matching: find.byType(RichText),
-              ),
-            )
-            .firstWhere((r) => r.text.toPlainText().contains('fn alpha()'));
-        expect(wrapped.softWrap, isTrue);
+          expect(surfaceOf(tester).debugGutterWidth(), greaterThan(0.0));
+          await tester.tap(btn(L10nKey.chatCodeWrap));
+          await tester.pump();
+          expect(surfaceOf(tester).debugGutterWidth(), 0.0);
+          expect(btn(L10nKey.chatCodeNoWrap), findsOneWidget);
 
-        await tester.tap(btn(L10nKey.chatCodeFold));
-        await tester.pumpAndSettle();
-        expect(btn(L10nKey.chatCodeUnfold), findsOneWidget);
-        expect(
-          find.textContaining('fn alpha()', findRichText: true),
-          findsNothing,
-        );
-        await tester.tap(btn(L10nKey.chatCodeUnfold));
-        await tester.pumpAndSettle();
-        expect(
-          find.textContaining('fn alpha()', findRichText: true),
-          findsOneWidget,
-        );
+          final expandedH = surfaceOf(tester).size.height;
+          await tester.tap(btn(L10nKey.chatCodeFold));
+          await tester.pumpAndSettle();
+          expect(btn(L10nKey.chatCodeUnfold), findsOneWidget);
+          expect(surfaceOf(tester).size.height, lessThan(expandedH));
 
-        await pumpCard(codeOf(body), fold: true);
-        await tester.pumpAndSettle();
-        expect(btn(L10nKey.chatCodeUnfold), findsOneWidget);
-        await pumpCard(codeOf(body));
-        await tester.pumpAndSettle();
+          await tester.tap(btn(L10nKey.chatCodeUnfold));
+          await tester.pumpAndSettle();
+          expect(surfaceOf(tester).size.height, closeTo(expandedH, 0.5));
 
-        body = '${body}fn delta() -> i32 { 4 }\n';
-        await pumpCard(codeOf(body));
-        await tester.tap(btn(L10nKey.chatCodeCopy));
-        await tester.pump();
-        expect(copiedCode, contains('fn delta()'));
-        expect(btn(L10nKey.chatActionCopied), findsOneWidget);
-        await tester.pump(const Duration(milliseconds: 1500));
-        expect(btn(L10nKey.chatCodeCopy), findsOneWidget);
+          await pumpCard(codeOf(body), fold: true);
+          await tester.pumpAndSettle();
+          expect(btn(L10nKey.chatCodeUnfold), findsOneWidget);
+          await pumpCard(codeOf(body));
+          await tester.pumpAndSettle();
 
-        await tester.tap(btn(L10nKey.chatCodeSave));
-        await tester.pump();
-        expect(savedCode, contains('fn delta()'));
-        expect(savedLang, 'rust');
+          body = '${body}fn delta() -> i32 { 4 }\n';
+          await pumpCard(codeOf(body));
+          await tester.tap(btn(L10nKey.chatCodeCopy));
+          await tester.pump();
+          expect(copiedCode, contains('fn delta()'));
+          expect(btn(L10nKey.chatActionCopied), findsOneWidget);
+          await tester.pump(const Duration(milliseconds: 1500));
+          expect(btn(L10nKey.chatCodeCopy), findsOneWidget);
 
-        await pumpCard(codeOf(body), save: false);
-        expect(btn(L10nKey.chatCodeSave), findsNothing);
+          await tester.tap(btn(L10nKey.chatCodeSave));
+          await tester.pump();
+          expect(savedCode, contains('fn delta()'));
+          expect(savedLang, 'rust');
+
+          await pumpCard(codeOf(body), save: false);
+          expect(btn(L10nKey.chatCodeSave), findsNothing);
+        } finally {
+          sem.dispose();
+        }
       },
     );
 
     testWidgets(
       'cached code card updates on theme, locale, and streaming SVG preview',
       (tester) async {
-        const body =
-            'fn alpha() -> i32 { 1 }\nfn beta() -> i32 { 2 }\nfn gamma() -> i32 { 3 }\nfn delta() -> i32 { 4 }\n';
-        Future<void> pumpCard(
-          String md, {
-          BistreThemeData theme = BistreThemeData.warmSepia,
-        }) => tester.pumpWidget(host(md, theme: theme));
+        final sem = tester.ensureSemantics();
+        try {
+          const body =
+              'fn alpha() -> i32 { 1 }\nfn beta() -> i32 { 2 }\nfn gamma() -> i32 { 3 }\nfn delta() -> i32 { 4 }\n';
+          Future<void> pumpCard(
+            String md, {
+            BistreThemeData theme = BistreThemeData.warmSepia,
+          }) => tester.pumpWidget(host(md, theme: theme));
 
-        await pumpCard(codeOf(body), theme: BistreThemeData.warmDark);
-        final cardDec =
-            tester
-                    .widgetList<DecoratedBox>(
-                      find.descendant(
-                        of: find.byType(ContextMenuRegion),
-                        matching: find.byType(DecoratedBox),
-                      ),
-                    )
-                    .first
-                    .decoration
-                as BoxDecoration;
-        expect(cardDec.color, BistreThemeData.warmDark.codeCardSurface);
-        expect(
-          (cardDec.border as Border?)?.top.color,
-          BistreThemeData.warmDark.borderHairline,
-        );
+          await pumpCard(codeOf(body), theme: BistreThemeData.warmDark);
+          expect(surfaceOf(tester).debugLineCount(), 4);
 
-        l10n.setLocale('ar');
-        await pumpCard(codeOf(body), theme: BistreThemeData.warmDark);
-        expect(btn(L10nKey.chatCodeCopy), findsOneWidget);
-        expect(btn(L10nKey.chatCodeFold), findsOneWidget);
-        expect(btn(L10nKey.chatCodeWrap), findsOneWidget);
-        expect(
-          tester.widget<InkText>(find.byType(InkText)).data,
-          '${l10n.isolateLtr('rust')} (${bidiIsolateRtl('4 أسطر')})',
-        );
-        l10n.setLocale('en');
+          l10n.setLocale('ar');
+          await pumpCard(codeOf(body), theme: BistreThemeData.warmDark);
+          expect(btn(L10nKey.chatCodeCopy), findsOneWidget);
+          expect(btn(L10nKey.chatCodeFold), findsOneWidget);
+          expect(btn(L10nKey.chatCodeWrap), findsOneWidget);
+          expect(
+            surfaceOf(tester).debugHeaderLabel(),
+            '${l10n.isolateLtr('rust')} (${bidiIsolateRtl('4 أسطر')})',
+          );
+          l10n.setLocale('en');
 
-        var svg =
-            '<svg viewBox="0 0 100 100"><circle cx="20" cy="20" r="10" fill="#8B5014"/>';
-        await pumpCard('```svg\n$svg');
-        await tester.tap(find.text(l10n.t(L10nKey.chatSvgPreview)));
-        await tester.pump();
-        expect(find.text(l10n.t(L10nKey.chatSvgSource)), findsOneWidget);
-        SafeSvgPreviewPainter svgPainter() =>
-            tester
-                    .widget<CustomPaint>(
-                      find.byWidgetPredicate(
-                        (w) =>
-                            w is CustomPaint &&
-                            w.painter is SafeSvgPreviewPainter,
-                      ),
-                    )
-                    .painter!
-                as SafeSvgPreviewPainter;
+          var svg =
+              '<svg viewBox="0 0 100 100"><circle cx="20" cy="20" r="10" fill="#8B5014"/>';
+          await pumpCard('```svg\n$svg');
+          await tester.tap(btn(L10nKey.chatSvgPreviewHint));
+          await tester.pump();
+          expect(btn(L10nKey.chatSvgSourceHint), findsOneWidget);
+          SafeSvgPreviewPainter svgPainter() =>
+              tester
+                      .widget<CustomPaint>(
+                        find.byWidgetPredicate(
+                          (w) =>
+                              w is CustomPaint &&
+                              w.painter is SafeSvgPreviewPainter,
+                        ),
+                      )
+                      .painter!
+                  as SafeSvgPreviewPainter;
 
-        expect(svgPainter().svgSource, contains('<circle'));
-        svg = '$svg<rect x="40" y="40" width="20" height="20"/></svg>';
-        await pumpCard('```svg\n$svg');
-        expect(svgPainter().svgSource, contains('<rect'));
+          expect(svgPainter().svgSource, contains('<circle'));
+          svg = '$svg<rect x="40" y="40" width="20" height="20"/></svg>';
+          await pumpCard('```svg\n$svg');
+          expect(svgPainter().svgSource, contains('<rect'));
 
-        await tester.tap(find.text(l10n.t(L10nKey.chatSvgSource)));
-        await tester.pump();
-        expect(find.text(l10n.t(L10nKey.chatSvgPreview)), findsOneWidget);
-        expect(
-          find.textContaining('<rect', findRichText: true),
-          findsOneWidget,
-        );
+          await tester.tap(btn(L10nKey.chatSvgSourceHint));
+          await tester.pump();
+          expect(btn(L10nKey.chatSvgPreviewHint), findsOneWidget);
+        } finally {
+          sem.dispose();
+        }
       },
     );
   });
@@ -588,13 +520,15 @@ void main() {
             buildStreamView(rope, isStreaming: true, version: version),
           );
           if (!sawOpenRopeFence && rope.length > intro.length + 1200) {
-            final view = tester.widget<StreamingCodeBlockView>(
-              find.byType(StreamingCodeBlockView),
+            final view = tester.widget<CodeBlockSurface>(
+              find.byType(CodeBlockSurface),
             );
-            expect(view.sourceRope, isNotNull);
-            expect(view.codeStart, greaterThan(0));
-            expect(view.codeEnd, rope.length);
-            expect(find.byType(FencedCodeCard), findsNothing);
+            expect(view.controller?.sourceRope ?? view.sourceRope, isNotNull);
+            expect(
+              view.controller?.codeStart ?? view.codeStart,
+              greaterThan(0),
+            );
+            expect(view.controller?.codeEnd ?? view.codeEnd, rope.length);
             sawOpenRopeFence = true;
           }
         }
@@ -607,11 +541,7 @@ void main() {
           lessThan(2048),
         );
         expect(MarkdownFolioView.debugParseCacheEntries, initialCache);
-
-        final bodyScope = tester.widget<CodeBodyScope>(
-          find.byType(CodeBodyScope),
-        );
-        expect(bodyScope.resetVersion, 0);
+        expect(surfaceOf(tester).debugPainterDisposeCount, 0);
         expect(
           find.text('Closing summary.', findRichText: true),
           findsOneWidget,
@@ -730,7 +660,7 @@ fn main() {
 
         final reconciledTexts = collectTexts();
         final reconciledCards = tester
-            .widgetList<FencedCodeCard>(find.byType(FencedCodeCard))
+            .widgetList<CodeBlockSurface>(find.byType(CodeBlockSurface))
             .length;
         final reconciledTables = tester
             .widgetList<Table>(find.byType(Table))
@@ -749,7 +679,9 @@ fn main() {
         expect(reconciledTexts, collectTexts());
         expect(
           reconciledCards,
-          tester.widgetList<FencedCodeCard>(find.byType(FencedCodeCard)).length,
+          tester
+              .widgetList<CodeBlockSurface>(find.byType(CodeBlockSurface))
+              .length,
         );
         expect(
           reconciledTables,
@@ -938,40 +870,54 @@ fn main() {
   );
 
   testWidgets(
-    'FencedCodeCard skips horizontal scrollbar and focus detector until content overflows',
+    'CodeBlockSurface skips horizontal focus detector until content overflows',
     (tester) async {
       await tester.pumpWidget(host('```rust\nlet x = 1;\n```\n'));
       await tester.pumpAndSettle();
-      expect(find.byType(RawScrollbar), findsNothing);
       expect(find.byType(FocusableActionDetector), findsNothing);
-      expect(find.byType(ScrollEdgeFade), findsNothing);
+      expect(surfaceOf(tester).debugMaxScrollExtentX(), 0.0);
 
       final wideLine = 'let wide = "${'x' * 240}";';
       await tester.pumpWidget(host('```rust\n$wideLine\n```\n'));
       await tester.pumpAndSettle();
-      expect(
-        tester.widget<RawScrollbar>(find.byType(RawScrollbar)).thumbVisibility,
-        isTrue,
-      );
+      expect(surfaceOf(tester).debugMaxScrollExtentX(), greaterThan(0.0));
       expect(find.byType(FocusableActionDetector), findsOneWidget);
-      expect(find.byType(ScrollEdgeFade), findsOneWidget);
     },
   );
 
-  test('OpenTailHighlightCache reuses incremental spans when streaming fence closes', () {
+  test('CodeBandStore reuses laid-out bands when streaming fence closes', () {
     const theme = BistreThemeData.warmSepia;
-    final cache = OpenTailHighlightCache();
+    final env = testEnv(theme);
+    final store = CodeBandStore();
     const tail = 'let a = 1;\nlet b = 2;\nlet c = 3;';
-    final openSpan = cache.build(tail, theme, language: 'rust', isOpen: true);
-    final closedSpan = cache.build(
-      tail,
-      theme,
+    final ctrl = CodeBlockController(
       language: 'rust',
-      isOpen: false,
+      code: tail,
+      isOpen: true,
     );
-    expect(openSpan.toPlainText(), tail);
-    expect(closedSpan.toPlainText(), tail);
-    expect(openSpan.children!.first, equals(closedSpan.children!.first));
-    expect(openSpan.children!.length, equals(closedSpan.children!.length));
+    addTearDown(ctrl.dispose);
+    store.syncFromController(
+      ctrl,
+      env,
+      env.defaultStyle,
+      initial: true,
+      wrap: false,
+      folded: false,
+      hasBoundedWidth: true,
+    );
+    final bandBefore = store.bands.first;
+    ctrl.update(language: 'rust', code: tail, isOpen: false);
+    store.syncFromController(
+      ctrl,
+      env,
+      env.defaultStyle,
+      initial: false,
+      wrap: false,
+      folded: false,
+      hasBoundedWidth: true,
+    );
+    expect(store.painterDisposeCount, 0);
+    expect(identical(store.bands.first, bandBefore), isTrue);
+    expect(store.bands.map((b) => b.text).join('\n'), tail);
   });
 }

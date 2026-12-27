@@ -367,8 +367,7 @@ fn projection_binary_rpc_payloads_roundtrip_and_convert_to_json()
         has_earlier: false,
     });
     let render_bytes = encode_render_projection(&render_proj)?;
-    let expected_render_json =
-        serde_json::to_string(&crate::decode_render_projection(&render_bytes)?)?;
+    let expected_render = crate::decode_render_projection(&render_bytes)?;
     let unfold_resp = crate::UnfoldBranchResponse {
         thread_id: render_proj.thread_id.clone(),
         folded_branch_head: "n-1".to_owned(),
@@ -377,8 +376,7 @@ fn projection_binary_rpc_payloads_roundtrip_and_convert_to_json()
         rows: render_proj.rows.clone(),
     };
     let unfold_bytes = crate::encode_unfold_branch_response(&unfold_resp)?;
-    let expected_unfold_json =
-        serde_json::to_string(&crate::decode_unfold_branch_response(&unfold_bytes)?)?;
+    let expected_unfold = crate::decode_unfold_branch_response(&unfold_bytes)?;
 
     let settings = AppSettings::default();
     let ui_prefs = UiPrefsRecord::default();
@@ -404,26 +402,14 @@ fn projection_binary_rpc_payloads_roundtrip_and_convert_to_json()
     let mutation_bytes = encode_setting_mutation_result(&mutation_res)?;
 
     let cases = [
-        (
-            BinaryRpcPayload::RenderProjectionBytes(render_bytes.clone()),
-            expected_render_json,
-        ),
-        (
-            BinaryRpcPayload::UnfoldBranchBytes(unfold_bytes.clone()),
-            expected_unfold_json,
-        ),
-        (
-            BinaryRpcPayload::SettingsProjectionBytes(settings_bytes.clone()),
-            serde_json::to_string(&settings_proj)?,
-        ),
-        (
-            BinaryRpcPayload::SettingMutationResultBytes(mutation_bytes.clone()),
-            serde_json::to_string(&mutation_res)?,
-        ),
+        BinaryRpcPayload::RenderProjectionBytes(render_bytes),
+        BinaryRpcPayload::UnfoldBranchBytes(unfold_bytes),
+        BinaryRpcPayload::SettingsProjectionBytes(settings_bytes),
+        BinaryRpcPayload::SettingMutationResultBytes(mutation_bytes),
     ];
 
     let mut wire = Vec::new();
-    for (idx, (payload, expected_json)) in cases.into_iter().enumerate() {
+    for (idx, payload) in cases.into_iter().enumerate() {
         let resp = DaemonRpcResponse::ok_binary(u64::try_from(idx)? + 100, payload);
         wire.clear();
         resp.encode_binary(&mut wire)?;
@@ -437,22 +423,21 @@ fn projection_binary_rpc_payloads_roundtrip_and_convert_to_json()
                 .and_then(|e| e.detail_code),
             Some("rpc_bin_required".to_owned())
         );
-        let decoded_json = match decoded.binary_payload {
+        match decoded.binary_payload {
             Some(BinaryRpcPayload::RenderProjectionBytes(b)) => {
-                serde_json::to_string(&crate::decode_render_projection(&b)?)?
+                assert_eq!(crate::decode_render_projection(&b)?, expected_render);
             }
             Some(BinaryRpcPayload::UnfoldBranchBytes(b)) => {
-                serde_json::to_string(&crate::decode_unfold_branch_response(&b)?)?
+                assert_eq!(crate::decode_unfold_branch_response(&b)?, expected_unfold);
             }
             Some(BinaryRpcPayload::SettingsProjectionBytes(b)) => {
-                serde_json::to_string(&crate::decode_settings_projection(&b)?)?
+                assert_eq!(crate::decode_settings_projection(&b)?, settings_proj);
             }
             Some(BinaryRpcPayload::SettingMutationResultBytes(b)) => {
-                serde_json::to_string(&crate::decode_setting_mutation_result(&b)?)?
+                assert_eq!(crate::decode_setting_mutation_result(&b)?, mutation_res);
             }
             _ => return Err("unexpected binary payload variant".into()),
-        };
-        assert_eq!(decoded_json, expected_json);
+        }
 
         let mut trailing = wire.clone();
         trailing.push(0xFF);

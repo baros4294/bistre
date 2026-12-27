@@ -12,23 +12,23 @@ use crate::size_check::TargetPlatform;
 use super::process::{LinuxRssBreakdown, ProcessMemory};
 use super::vm_service::IsolateMemory;
 
-/// Committed Spec 11 desktop performance and memory budgets.
-pub const DESKTOP_FIRST_FRAME_BUDGET_MS: u64 = 400;
-pub const DESKTOP_FIRST_FRAME_HARD_FAIL_MS: u64 = 600;
-pub const DESKTOP_CHAT_READY_BUDGET_MS: u64 = 600;
-pub const DESKTOP_CHAT_READY_HARD_FAIL_MS: u64 = 1000;
-pub const LINUX_IDLE_PRIVATE_BUDGET_MIB: u64 = 120;
-pub const LINUX_IDLE_PRIVATE_HARD_FAIL_MIB: u64 = 160;
-pub const WINDOWS_IDLE_RSS_BUDGET_MIB: u64 = 75;
-pub const WINDOWS_IDLE_RSS_HARD_FAIL_MIB: u64 = 120;
-pub const WINDOWS_IDLE_PRIVATE_BUDGET_MIB: u64 = 75;
-pub const WINDOWS_IDLE_PRIVATE_HARD_FAIL_MIB: u64 = 120;
+/// Committed Spec 11 desktop performance and memory budgets (30 ms release AOT boot ratchet).
+pub const DESKTOP_FIRST_FRAME_BUDGET_MS: u64 = 30;
+pub const DESKTOP_FIRST_FRAME_HARD_FAIL_MS: u64 = 30;
+pub const DESKTOP_CHAT_READY_BUDGET_MS: u64 = 30;
+pub const DESKTOP_CHAT_READY_HARD_FAIL_MS: u64 = 30;
+pub const LINUX_IDLE_PRIVATE_BUDGET_MIB: u64 = 45;
+pub const LINUX_IDLE_PRIVATE_HARD_FAIL_MIB: u64 = 50;
+pub const WINDOWS_IDLE_RSS_BUDGET_MIB: u64 = 50;
+pub const WINDOWS_IDLE_RSS_HARD_FAIL_MIB: u64 = 75;
+pub const WINDOWS_IDLE_PRIVATE_BUDGET_MIB: u64 = 8;
+pub const WINDOWS_IDLE_PRIVATE_HARD_FAIL_MIB: u64 = 10;
 pub const DAEMON_IDLE_RSS_BUDGET_MIB: u64 = 24;
 pub const DAEMON_IDLE_RSS_HARD_FAIL_MIB: u64 = 32;
 pub const DAEMON_IDLE_PRIVATE_BUDGET_MIB: u64 = 12;
 pub const DAEMON_IDLE_PRIVATE_HARD_FAIL_MIB: u64 = 24;
-pub const DART_VM_IDLE_HEAP_BUDGET_MIB: u64 = 35;
-pub const DART_VM_IDLE_HEAP_HARD_FAIL_MIB: u64 = 50;
+pub const DART_VM_IDLE_HEAP_BUDGET_MIB: u64 = 10;
+pub const DART_VM_IDLE_HEAP_HARD_FAIL_MIB: u64 = 12;
 
 const MIB: u64 = 1024 * 1024;
 

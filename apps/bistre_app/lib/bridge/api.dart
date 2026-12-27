@@ -25,10 +25,15 @@ class BistreNativeBridge {
 
   @visibleForTesting
   static void resetForTesting() {
+    _instance?._streamScratch?.dispose();
     _instance = null;
     _probeFailed = false;
     _runtimeInitialized = false;
   }
+
+  @visibleForTesting
+  static int get debugStreamProjectorAllocCount =>
+      _instance?._streamScratch?.allocCount ?? 0;
 
   final DynamicLibrary _lib;
 
@@ -70,10 +75,15 @@ class BistreNativeBridge {
       .lookupFunction<_SyncU64VoidNative, _SyncU64VoidDart>(
         'bistre_stream_projector_create',
       );
-  late final _SyncBufU64SliceDart _streamProjectorPushBin = _lib
-      .lookupFunction<_SyncBufU64SliceNative, _SyncBufU64SliceDart>(
-        'bistre_stream_projector_push_bin',
+  late final _SyncStreamPushIntoDart _streamProjectorPushInto = _lib
+      .lookupFunction<_SyncStreamPushIntoNative, _SyncStreamPushIntoDart>(
+        'bistre_stream_projector_push_into',
       );
+  late final _SyncStreamReadOutDart _streamProjectorReadLastOut = _lib
+      .lookupFunction<_SyncStreamReadOutNative, _SyncStreamReadOutDart>(
+        'bistre_stream_projector_read_last_out',
+      );
+  _StreamProjectorScratchPool? _streamScratch;
   late final _SyncVoidU64Dart _streamProjectorReset = _lib
       .lookupFunction<_SyncVoidU64Native, _SyncVoidU64Dart>(
         'bistre_stream_projector_reset',
@@ -278,10 +288,16 @@ class BistreNativeBridge {
   );
 
   int streamProjectorCreate() => _streamProjectorCreate();
-  Uint8List streamProjectorPushBin(int handle, String delta) => _withUtf8(
-    delta,
-    (p, l) => _takeBufBytes(_streamProjectorPushBin(handle, p, l)),
-  );
+  Uint8List streamProjectorPushBin(int handle, String delta) {
+    final pool = _streamScratch ??= _StreamProjectorScratchPool(_alloc, _free);
+    return pool.push(
+      handle,
+      delta,
+      _streamProjectorPushInto,
+      _streamProjectorReadLastOut,
+    );
+  }
+
   void streamProjectorReset(int handle) => _streamProjectorReset(handle);
   void streamProjectorDestroy(int handle) => _streamProjectorDestroy(handle);
 

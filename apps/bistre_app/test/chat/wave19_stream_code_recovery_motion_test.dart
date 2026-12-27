@@ -1,18 +1,16 @@
-import 'package:bistre_app/design/controls/bistre_action_row.dart';
-import 'package:bistre_app/design/motion/disclosure_reveal.dart';
 import 'package:bistre_app/design/motion/folio_activity_indicators.dart';
-import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/engraved_button.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer_parts.dart';
 import 'package:bistre_app/features/chat/feed/scroll_to_latest_pill.dart';
+import 'package:bistre_app/features/chat/markdown/code_block_surface.dart';
 import 'package:bistre_app/features/chat/markdown/code_wrap_scope.dart';
-import 'package:bistre_app/features/chat/markdown/markdown_code_card.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
 Widget _wrapWave19(
@@ -23,9 +21,8 @@ Widget _wrapWave19(
   bool disableAnimations = false,
   BistreThemeData? theme,
 }) {
-  final l10n = BistreLocalizationController(
-    initialLocale: direction == TextDirection.rtl ? 'ar' : 'en',
-  );
+  final l10n = loadShellCatalogs()
+    ..setLocale(direction == TextDirection.rtl ? 'ar' : 'en');
   return MediaQuery(
     data: MediaQueryData(
       size: Size(width, 640),
@@ -120,7 +117,7 @@ void main() {
   );
 
   testWidgets(
-    'Wave 19 FencedCodeCard copy morphs via GPU Scale+Fade, first collapse uses DisclosureReveal, and stays crisp at 320 dp RTL 200%',
+    'Wave 19 CodeBlockSurface copies with feedback, collapses smoothly, and stays crisp at 320 dp RTL 200%',
     (tester) async {
       final overrides = CodeWrapOverrides();
       addTearDown(overrides.dispose);
@@ -135,7 +132,7 @@ void main() {
         CodeWrapScope(
           wrapByDefault: false,
           overrides: overrides,
-          child: FencedCodeCard(
+          child: CodeBlockSurface(
             language: 'rust',
             code: 'pub fn wal_tick() -> u64 {\n    42\n}',
             onCopy: () => copied++,
@@ -149,34 +146,28 @@ void main() {
 
       await tester.pumpWidget(card());
       await tester.pump();
+      final semantics = tester.ensureSemantics();
+      try {
+        final copyBtn = find.bySemanticsLabel('Copy code');
+        final beforeRect = tester.getRect(copyBtn);
+        await tester.tap(copyBtn);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 32));
+        expect(copied, 1);
+        expect(tester.getRect(find.bySemanticsLabel('Copied')), beforeRect);
 
-      await tester.tap(find.byType(BistreCopyIconButton));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 32));
-      expect(copied, 1);
-      expect(find.byType(ScaleTransition), findsOneWidget);
-      expect(find.byType(FadeTransition), findsWidgets);
-      expect(find.byKey(const ValueKey<bool>(true)), findsOneWidget);
-
-      final foldBtn = find.byWidgetPredicate(
-        (w) => w is BistreIconButton && w.expanded != null,
-      );
-      await tester.tap(foldBtn);
-      await tester.pump(const Duration(milliseconds: 32));
-      expect(find.byType(DisclosureReveal), findsOneWidget);
-      expect(
-        tester.widget<DisclosureReveal>(find.byType(DisclosureReveal)).open,
-        isFalse,
-      );
-      expect(
-        tester
-            .widget<DisclosureReveal>(find.byType(DisclosureReveal))
-            .initialOpen,
-        isTrue,
-      );
-      await tester.pump(const Duration(milliseconds: 1600));
-      await tester.pumpAndSettle();
-      expect(find.byType(ScaleTransition), findsNothing);
+        final openHeight = tester.getSize(find.byType(CodeBlockSurface)).height;
+        await tester.tap(find.bySemanticsLabel('Fold code'));
+        await tester.pump(const Duration(milliseconds: 32));
+        await tester.pump(const Duration(milliseconds: 1600));
+        await tester.pumpAndSettle();
+        expect(
+          tester.getSize(find.byType(CodeBlockSurface)).height,
+          lessThan(openHeight),
+        );
+      } finally {
+        semantics.dispose();
+      }
 
       await tester.pumpWidget(
         card(

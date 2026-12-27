@@ -1,14 +1,20 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:bistre_app/bridge/bin_reader.dart' show BinWriter;
+import 'package:bistre_app/bridge/engine_render_projection.dart';
 import 'package:bistre_app/design/primitives/engraved_icon.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/design/theme/lazy_font_gate.dart';
+import 'package:bistre_app/features/chat/markdown/code_block_surface.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_frame_cache.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_catalogs.g.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:bistre_app/platform/host_memory.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,39 +28,40 @@ Future<void> _drainMicrotasks() async {
 }
 
 void main() {
-  test(
-    'en, vi, and ar hydrate from compressed binary assets with immediate RTL',
-    () async {
-      final loadedPaths = <String>[];
-      final l10n = BistreLocalizationController(
-        assetLoader: (path) async {
-          loadedPaths.add(path);
-          return readLocaleAssetBytesForTest(path);
-        },
-      );
-      addTearDown(l10n.dispose);
-      expect(l10n.activeLocale, 'en');
-      expect(loadedPaths, isEmpty);
-      expect(kLazyLocaleAssets, containsAll(<String>['ar', 'en', 'vi']));
-      await l10n.ensureDesiredLocaleLoaded();
-      expect(l10n.t(L10nKey.appMetaSeparator), isNotEmpty);
-      expect(loadedPaths, contains('assets/l10n/en.bin.gz'));
+  test('en serves synchronously with zero I/O while vi and ar hydrate lazily from compressed binary assets', () async {
+    final loadedPaths = <String>[];
+    var notifications = 0;
+    final l10n = BistreLocalizationController(
+      assetLoader: (path) async {
+        loadedPaths.add(path);
+        return readLocaleAssetBytesForTest(path);
+      },
+    );
+    l10n.addListener(() => notifications++);
+    addTearDown(l10n.dispose);
+    expect(l10n.activeLocale, 'en');
+    expect(loadedPaths, isEmpty);
+    expect(l10n.t(L10nKey.appMetaSeparator), isNotEmpty);
+    expect(kLazyLocaleAssets, containsAll(<String>['ar', 'vi']));
+    expect(kLazyLocaleAssets, isNot(contains('en')));
+    await l10n.ensureDesiredLocaleLoaded();
+    expect(loadedPaths, isEmpty);
+    expect(notifications, 0);
 
-      l10n.setLocale('ar');
-      expect(l10n.textDirection, TextDirection.rtl);
-      await l10n.setLocaleAndLoad('ar');
-      expect(l10n.activeLocale, 'ar');
-      expect(l10n.textDirection, TextDirection.rtl);
-      expect(l10n.t(L10nKey.appMetaSeparator), isNotEmpty);
-      expect(loadedPaths, contains('assets/l10n/ar.bin.gz'));
+    l10n.setLocale('ar');
+    expect(l10n.textDirection, TextDirection.rtl);
+    await l10n.setLocaleAndLoad('ar');
+    expect(l10n.activeLocale, 'ar');
+    expect(l10n.textDirection, TextDirection.rtl);
+    expect(l10n.t(L10nKey.appMetaSeparator), isNotEmpty);
+    expect(loadedPaths, contains('assets/l10n/ar.bin.gz'));
 
-      await l10n.setLocaleAndLoad('vi');
-      expect(l10n.activeLocale, 'vi');
-      expect(l10n.textDirection, TextDirection.ltr);
-      expect(l10n.t(L10nKey.appMetaSeparator), isNotEmpty);
-      expect(loadedPaths, contains('assets/l10n/vi.bin.gz'));
-    },
-  );
+    await l10n.setLocaleAndLoad('vi');
+    expect(l10n.activeLocale, 'vi');
+    expect(l10n.textDirection, TextDirection.ltr);
+    expect(l10n.t(L10nKey.appMetaSeparator), isNotEmpty);
+    expect(loadedPaths, contains('assets/l10n/vi.bin.gz'));
+  });
 
   test(
     'sparse kDynamicL10nKeys and binary catalogs align 1-to-1 with en fallback',
@@ -72,18 +79,35 @@ void main() {
       expect(L10nKey.tryFromKey(''), isNull);
       expect(L10nKey.tryFromKey('0.before_first'), isNull);
       expect(L10nKey.tryFromKey('zzz.after_last'), isNull);
-      final enCat = decodeLocaleCatalogBinGz(
-        'en',
-        readLocaleAssetBytesForTest('assets/l10n/en.bin.gz'),
-      );
-      expect(enCat.messages.length, L10nKey.values.length);
+      const enCat = BistreLocalizationController.embeddedEnglishCatalog;
+      expect(enCat.length, L10nKey.values.length);
+      expect(enCat.cachedEntryCount, 0);
+      late BistreLocaleCatalog lazyCat;
       for (final code in kLazyLocaleAssets) {
         final cat = decodeLocaleCatalogBinGz(
           code,
           readLocaleAssetBytesForTest('assets/l10n/$code.bin.gz'),
         );
-        expect(cat.messages.length, L10nKey.values.length);
+        expect(cat.length, L10nKey.values.length);
+        expect(cat.cachedEntryCount, 0);
+        lazyCat = cat;
       }
+
+      // Bounded LRU decode cache stays capped and clears on idle.
+      for (
+        var i = 0;
+        i < BistreLocaleCatalog.kMaxDecodedCacheEntries + 32;
+        i++
+      ) {
+        lazyCat.lookup(L10nKey.values[i]);
+      }
+      expect(lazyCat.cachedEntryCount, greaterThan(0));
+      expect(
+        lazyCat.cachedEntryCount,
+        lessThanOrEqualTo(BistreLocaleCatalog.kMaxDecodedCacheEntries),
+      );
+      lazyCat.clearCache();
+      expect(lazyCat.cachedEntryCount, 0);
 
       final sparse = BistreLocalizationController(
         initialLocale: 'vi',
@@ -97,7 +121,10 @@ void main() {
         },
       );
       addTearDown(sparse.dispose);
-      expect(sparse.t(L10nKey.values.first), enCat.messages.first);
+      expect(
+        sparse.t(L10nKey.values.first),
+        enCat.lookup(L10nKey.values.first),
+      );
       expect(
         sparse.tRawKey('diag.internal.error'),
         enCat.lookup(L10nKey.diagInternalError),
@@ -190,9 +217,9 @@ void main() {
   );
 
   testWidgets(
-    'unified idle eviction clears icon picture and raster caches immediately when idle',
+    'unified idle eviction clears icon picture cache immediately when idle',
     (tester) async {
-      clearEngravedVectorRasterCache();
+      clearEngravedVectorPictureCache();
       await tester.pumpWidget(
         const Directionality(
           textDirection: TextDirection.ltr,
@@ -213,16 +240,18 @@ void main() {
       expect(SchedulerBinding.instance.schedulerPhase, SchedulerPhase.idle);
       expect(EngravedIcon.pictureCacheLengthForTest, greaterThan(0));
 
-      clearEngravedVectorRasterCache();
+      clearEngravedVectorPictureCache();
       MarkdownFolioView.evictForIdle();
       expect(EngravedIcon.pictureCacheLengthForTest, 0);
-      expect(EngravedIcon.rasterCacheLengthForTest, 0);
     },
   );
 
   testWidgets(
-    'post-boot idle reclaim clears PaintingBinding imageCache and live images',
+    'post-settle idle compaction notifies memory pressure, lowers Skia cap, and restores on interaction',
     (tester) async {
+      IdleMemoryManager.instance.resetForTest();
+      addTearDown(IdleMemoryManager.instance.resetForTest);
+
       final img = await tester.runAsync(() async {
         final rec = ui.PictureRecorder();
         Canvas(rec).drawRect(
@@ -246,6 +275,24 @@ void main() {
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       expect(PaintingBinding.instance.imageCache.currentSize, greaterThan(0));
 
+      final order = <String>[];
+      final maintenanceGate = Completer<void>();
+      IdleMemoryManager.instance.waitForAndroidMaintenanceOverride = () async {
+        order.add('wait_maintenance_start');
+        await maintenanceGate.future;
+        order.add('wait_maintenance_done');
+      };
+      IdleMemoryManager.instance.notifyMemoryPressureOverride = () {
+        order.add('memory_pressure');
+      };
+      IdleMemoryManager.instance.configureGpuCacheOverride =
+          ({required bool lowMemory, required bool idle}) async {
+            order.add(idle ? 'gpu_idle' : 'gpu_active');
+          };
+      IdleMemoryManager.instance.trimHostMemoryOverride = () async {
+        order.add('trim_host');
+      };
+
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       gw.seedThread(title: 'Post-boot reclaim');
       final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
@@ -253,21 +300,50 @@ void main() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      var reclaimCalls = 0;
       ctrl.lifecycleController.reclaimIdleMemoryOverride = () async {
-        reclaimCalls++;
+        order.add('reclaim_engine');
       };
       await ctrl.lifecycleController.bootstrap(
         '/tmp/test',
         deferPostBoot: true,
       );
       await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(SessionStore.kPostBootIdleReclaimDelay);
-      await tester.pump(SessionStore.kDeferredSecondaryMetadataDelay);
+      await tester.pump(Duration.zero);
+      await _drainMicrotasks();
 
-      expect(reclaimCalls, greaterThanOrEqualTo(1));
+      // Must wait for Android maintenance gate before compacting.
+      expect(order, <String>['wait_maintenance_start']);
+
+      maintenanceGate.complete();
+      await _drainMicrotasks();
+      await tester.pump();
+
+      expect(order, <String>[
+        'wait_maintenance_start',
+        'wait_maintenance_done',
+        'memory_pressure',
+        'gpu_idle',
+        'reclaim_engine',
+        'trim_host',
+      ]);
       expect(PaintingBinding.instance.imageCache.currentSize, 0);
       expect(PaintingBinding.instance.imageCache.liveImageCount, 0);
+      expect(IdleMemoryManager.instance.isGpuIdleTrimmed, isTrue);
+
+      IdleMemoryManager.instance.notifyUserInteraction();
+      expect(IdleMemoryManager.instance.isGpuIdleTrimmed, isFalse);
+      expect(order.last, 'gpu_active');
+
+      // OS/engine memory-pressure callback must evict caches and reclaim SQLite
+      // without re-invoking trimHostMemory (avoiding a notifyLowMemoryWarning loop).
+      order.clear();
+      ctrl.lifecycleController.evictIdleCaches(
+        clearImageCache: true,
+        clearLiveImages: true,
+        trimHost: false,
+      );
+      await _drainMicrotasks();
+      expect(order, <String>['gpu_idle', 'reclaim_engine']);
     },
   );
 
@@ -335,10 +411,80 @@ void main() {
     },
   );
 
+  testWidgets(
+    'CodeBlockSurface defers LazyFontGate.mono and syntax highlighting until CodeHighlightGate releases',
+    (tester) async {
+      LazyFontGate.mono.resetForTest();
+      CodeHighlightGate.deferForBoot();
+      addTearDown(CodeHighlightGate.releaseAfterBoot);
+
+      final l10n = BistreLocalizationController();
+      addTearDown(l10n.dispose);
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: BistreLocalizations(
+            controller: l10n,
+            child: BistreTheme(
+              data: BistreThemeData.warmSepia,
+              child: CodeBlockSurface(
+                language: 'dart',
+                code: 'final answer = 42;\n',
+                onCopy: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(LazyFontGate.mono.isLoadRequested, isFalse);
+
+      CodeHighlightGate.releaseAfterBoot();
+      await tester.pump();
+      expect(LazyFontGate.mono.isLoadRequested, isTrue);
+      await tester.runAsync(LazyFontGate.mono.ensureLoaded);
+      await tester.pump();
+    },
+  );
+
   test('LazyFontGate.ensureLoaded after testWidgets completion resolves in real-async zone', () async {
     await LazyFontGate.mono.ensureLoaded();
     await LazyFontGate.arabic.ensureLoaded();
     expect(LazyFontGate.mono.isLoaded, isTrue);
     expect(LazyFontGate.arabic.isLoaded, isTrue);
+  });
+
+  test('MarkdownFrameCache.hydrateFromProjection serves pre-projected frames with zero FFI calls', () {
+    MarkdownFrameCache.clear();
+    // Encode a minimal v1 DisplayFrame with 1 paragraph block ("Hello world").
+    final w = BinWriter()
+      ..writeU8(1) // wire version
+      ..writeU32(1) // schema_version
+      ..writeU64(1) // frame_seq
+      ..writeU8(0) // content_dir = Auto
+      ..writeU32(1) // 1 block
+      ..writeString('b:0') // block id
+      ..writeU8(1) // block tag 1 = Paragraph
+      ..writeU8(0) // dir = Auto
+      ..writeString('Hello world') // plain
+      ..writeU32(0); // 0 runs
+    final proj = EngineRenderProjection(
+      threadId: 't1',
+      rows: <EngineRenderRow>[
+        EngineRenderRow(
+          key: 'r1',
+          kind: 'assistant_turn',
+          role: 'assistant',
+          body: 'Hello **world**',
+          displayFrameBin: w.takeBytes(),
+        ),
+      ],
+    );
+    MarkdownFrameCache.hydrateFromProjection(proj);
+    expect(MarkdownFrameCache.debugEntries, 1);
+
+    final resolved = MarkdownFrameCache.resolve('Hello **world**');
+    expect(resolved.blocks, hasLength(1));
+    expect(MarkdownFrameCache.debugFfiProjectionCount, 0);
   });
 }
