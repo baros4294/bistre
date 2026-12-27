@@ -250,18 +250,15 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         toolSteps.any((s) => s.entry.status == 'failed');
     final isLiveToolCard = hasRunningTool;
 
-    final trigger = _buildTrigger(
-      headerLabel,
-      durLabel,
-      effectiveOpen,
-      hasTools: hasTools,
-      hasFailedTool: hasFailedTool,
-      isLiveToolCard: isLiveToolCard,
-    );
     final bodyCol = bistreColumn([
-      _hasPendingApproval
-          ? BistreSpacing.steb(16, 10, 16, 8).pad(trigger)
-          : trigger,
+      _buildTrigger(
+        headerLabel,
+        durLabel,
+        effectiveOpen,
+        hasTools: hasTools,
+        hasFailedTool: hasFailedTool,
+        isLiveToolCard: isLiveToolCard,
+      ),
       if (images.isNotEmpty)
         BistreSpacing.only(s: 18, t: 6, b: 4).pad(
           ToolResultImages(
@@ -275,46 +272,47 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
       DisclosureReveal(
         open: effectiveOpen,
         reduceMotionOverride: widget.reduceMotionOverride,
-        childBuilder: (_) {
-          final inner = hasTools
-              ? _buildExpandedToolRail(_allSteps())
-              : _buildDirectThoughtBody();
-          return _hasPendingApproval
-              ? inner
-              : BistreSpacing.only(s: 6, t: 4, b: 4).pad(inner);
-        },
+        childBuilder: (_) =>
+            (_hasPendingApproval
+                    ? BistreSpacing.only(t: 8, b: 2)
+                    : BistreSpacing.only(s: 6, t: 4, b: 4))
+                .pad(
+                  hasTools
+                      ? _buildExpandedToolRail(_allSteps())
+                      : _buildDirectThoughtBody(),
+                ),
       ),
     ]);
     final approvalAccent = _hasDestructiveApproval
         ? _t.statusErr
         : _t.accentWax;
-    final approvalBorder = _t.reducedEffects
+    final approvalHairline = _t.reducedEffects
         ? approvalAccent
-        : approvalAccent.withValues(alpha: _t.isDark ? 0.34 : 0.26);
+        : _t.borderHairline;
     return BistreSpacing.only(b: BistreSpacing.s8).pad(
       _hasPendingApproval
-          ? ClipRRect(
-              borderRadius: BistreRadius.surface,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: _t.bgElevated,
-                  border: BorderDirectional(
-                    start: BorderSide(color: approvalAccent, width: 3),
-                    top: BorderSide(color: approvalBorder),
-                    end: BorderSide(color: approvalBorder),
-                    bottom: BorderSide(color: approvalBorder),
-                  ),
+          ? DecoratedBox(
+              decoration: BoxDecoration(
+                color: _t.bgElevated,
+                border: BorderDirectional(
+                  start: BorderSide(color: approvalAccent, width: 3),
+                  top: BorderSide(color: approvalHairline),
+                  bottom: BorderSide(color: approvalHairline),
                 ),
-                child: bodyCol,
               ),
+              child: BistreSpacing.steb(16, 12, 14, 12).pad(bodyCol),
             )
           : isLiveToolCard
-          ? bistrePanel(
-              _t.isDark ? _t.bgSurface : _t.bgElevated,
-              radius: BistreRadius.card,
-              border: _t.reducedEffects ? _t.borderControl : _t.borderHairline,
-              padding: BistreSpacing.xy(12, 8),
-              child: bodyCol,
+          ? DecoratedBox(
+              decoration: BoxDecoration(
+                color: _t.isDark
+                    ? _t.bgSurface.withValues(alpha: 0.55)
+                    : _t.bgElevated.withValues(alpha: 0.72),
+                border: BorderDirectional(
+                  start: BorderSide(color: _t.accentBrass, width: 2),
+                ),
+              ),
+              child: BistreSpacing.steb(12, 8, 10, 8).pad(bodyCol),
             )
           : bodyCol,
     );
@@ -451,13 +449,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
             if (headline.isNotEmpty)
               bistreRow(
                 [
-                  bistrePanel(
-                    _t.accentBrass.withValues(alpha: _t.isDark ? 0.18 : 0.11),
-                    radius: BistreRadius.chip,
-                    border: _t.reducedEffects ? _t.accentBrass : null,
-                    padding: const EdgeInsetsDirectional.all(4),
-                    child: icon.glyph(12, _t.accentBrass),
-                  ),
+                  icon.glyph(13, _t.accentBrass),
                   InkText.label(
                     headline,
                     color: _t.inkPrimary,

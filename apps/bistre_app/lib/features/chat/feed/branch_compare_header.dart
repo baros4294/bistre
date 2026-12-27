@@ -216,7 +216,7 @@ class BranchCompareHeader extends StatelessWidget {
       label: diffSummary,
       child: KeyedSubtree(
         key: const ValueKey<String>('branch_compare_diff_badge'),
-        child: BistreSpacing.sym(4, 2).pad(
+        child: BistreSpacing.sym(4).pad(
           bistreRow([
             InkText.caption(
               '+${frame.addedLines}',

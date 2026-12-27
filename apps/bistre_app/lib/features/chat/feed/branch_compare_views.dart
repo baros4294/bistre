@@ -47,11 +47,9 @@ class BranchDiffHighlightView extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     if (rows.isEmpty) {
-      return BistreSpacing.xy(BistreSpacing.s12, BistreSpacing.s12).pad(
-        OwnDirection(
-          text: fallbackContent,
-          child: InkText(fallbackContent, color: theme.inkPrimary),
-        ),
+      return OwnDirection(
+        text: fallbackContent,
+        child: InkText(fallbackContent, color: theme.inkPrimary),
       );
     }
 
@@ -72,12 +70,7 @@ class BranchDiffHighlightView extends StatelessWidget {
         ),
       );
     }
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.isDark ? theme.bgCanvas : theme.bgElevated,
-      ),
-      child: bistreColumn(children, start: true),
-    );
+    return bistreColumn(children, start: true);
   }
 }
 
@@ -149,9 +142,9 @@ class _BranchDiffLineRow extends StatelessWidget {
       ),
       child:
           BistreSpacing.steb(
-            stripe != null ? 9.5 : 12,
+            stripe != null ? 6 : 8.5,
             isCode ? 2 : 3,
-            12,
+            10,
             isCode ? 2 : 3,
           ).pad(
             Row(
@@ -406,12 +399,6 @@ class BranchPaneHeader extends StatelessWidget {
     });
     final meta = formatBranchMeta(context, l10n, summary);
 
-    final headerBg = isActive
-        ? BistreHsv.blendOver(
-            theme.accentBrass.withValues(alpha: theme.isDark ? 0.14 : 0.08),
-            theme.bgSurface,
-          )
-        : theme.bgSurface.withValues(alpha: theme.isDark ? 0.55 : 0.65);
     final borderColor = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
@@ -460,23 +447,16 @@ class BranchPaneHeader extends StatelessWidget {
             center: true,
           );
 
-    return ClipRRect(
-      borderRadius: BistreRadius.chip,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: headerBg,
-          border: BorderDirectional(
-            start: BorderSide(
-              color: isActive ? theme.accentBrass : borderColor,
-              width: isActive ? 2.5 : 1,
-            ),
-            top: BorderSide(color: borderColor),
-            end: BorderSide(color: borderColor),
-            bottom: BorderSide(color: borderColor),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(
+            color: isActive ? theme.accentBrass : borderColor,
+            width: isActive ? 1.5 : 1,
           ),
         ),
-        child: BistreSpacing.xy(10, 5).pad(content).constrain(minHeight: 28),
       ),
+      child: BistreSpacing.only(b: 6).pad(content).constrain(minHeight: 26),
     );
   }
 }

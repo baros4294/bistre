@@ -265,6 +265,17 @@ fn corrupt_json_future_prefix_keeps_open() -> TestResult {
 }
 
 #[test]
+fn oversized_vault_file_fails_closed_as_corrupt() -> TestResult {
+    let dir = tempdir()?;
+    let bloated = vec![b' '; 4 * 1024 * 1024 + 64];
+    bistre_protocol::atomic_io::atomic_write_bytes(&dir.path().join(LOCAL_VAULT_FILE), &bloated)?;
+    let vault = sealed_vault(dir.path(), &[9_u8; 32])?;
+    assert_eq!(vault.state(), VaultState::Corrupt);
+    assert!(vault.put("provider:openai", b"sk-x").is_err());
+    Ok(())
+}
+
+#[test]
 fn vault_batch_snapshot_prefix_listing() -> TestResult {
     let dir = tempdir()?;
     let vault = sealed_vault(dir.path(), &[5_u8; 32])?;

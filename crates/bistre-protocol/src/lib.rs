@@ -29,9 +29,9 @@ pub use action_stream_bin::{
 pub mod atomic_io;
 pub use atomic_io::{
     TempDirGuard, TempFileGuard, atomic_write_bytes, atomic_write_bytes_private,
-    ensure_private_dir, is_transient_sharing_error, open_private_new_file,
-    rename_with_sharing_retry_sync, restrict_file_permissions, sync_file, sync_parent_dir,
-    unique_sibling_tmp,
+    ensure_private_dir, is_transient_sharing_error, open_private_new_file, read_bounded_bytes,
+    read_bounded_to_string, rename_with_sharing_retry_sync, restrict_file_permissions, sync_file,
+    sync_parent_dir, unique_sibling_tmp,
 };
 pub mod binary_ipc;
 pub use binary_ipc::{
