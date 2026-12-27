@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
+import 'package:bistre_app/design/motion/sliding_rubric_rail.dart'
+    show VSyncDisclosureChevron;
 import 'package:bistre_app/design/overlays/hover_hint.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/folio_async_panel.dart';
@@ -324,14 +326,11 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.ancestor(
-          of: find.descendant(
-            of: find.byType(UnifiedThinkingToolDrawer),
-            matching: find.byType(AnimatedRotation),
-          ),
-          matching: find.byType(RepaintBoundary),
+        find.descendant(
+          of: find.byType(UnifiedThinkingToolDrawer),
+          matching: find.byType(VSyncDisclosureChevron),
         ),
-        findsWidgets,
+        findsOneWidget,
       );
     },
   );

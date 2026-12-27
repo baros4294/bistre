@@ -70,10 +70,13 @@ class RestAccessibleActions extends StatelessWidget {
     required this.visible,
     required this.child,
     this.collapseWhenHidden = true,
+    this.reduceMotionOverride = false,
+    this.revealOffset = Offset.zero,
     this.onFocusWithinChanged,
   });
 
-  final bool visible, collapseWhenHidden;
+  final bool visible, collapseWhenHidden, reduceMotionOverride;
+  final Offset revealOffset;
   final Widget child;
   final ValueChanged<bool>? onFocusWithinChanged;
 
@@ -92,6 +95,8 @@ class RestAccessibleActions extends StatelessWidget {
     if (!collapseWhenHidden) {
       return _FadingRestAccessibleActions(
         visible: visible,
+        reduceMotionOverride: reduceMotionOverride,
+        revealOffset: revealOffset,
         onFocusWithinChanged: onFocusWithinChanged,
         child: child,
       );
@@ -121,10 +126,13 @@ class _FadingRestAccessibleActions extends StatefulWidget {
   const _FadingRestAccessibleActions({
     required this.visible,
     required this.child,
+    this.reduceMotionOverride = false,
+    this.revealOffset = Offset.zero,
     this.onFocusWithinChanged,
   });
 
-  final bool visible;
+  final bool visible, reduceMotionOverride;
+  final Offset revealOffset;
   final Widget child;
   final ValueChanged<bool>? onFocusWithinChanged;
 
@@ -138,11 +146,17 @@ class _FadingRestAccessibleActionsState
     with SingleTickerProviderStateMixin {
   AnimationController? _fade;
   CurvedAnimation? _curved;
+  Animation<Offset>? _slide;
 
   double get _target => widget.visible ? 1.0 : 0.0;
 
+  bool _isReduced(BuildContext context) => BistreMotion.shouldReduceMotion(
+    context,
+    reduceMotionOverride: widget.reduceMotionOverride,
+  );
+
   void _syncFade({required bool animate}) {
-    final reduced = BistreMotion.shouldReduceMotion(context);
+    final reduced = _isReduced(context);
     if (!animate || reduced) {
       if (_fade != null) {
         _fade!.stop();
@@ -161,6 +175,10 @@ class _FadingRestAccessibleActionsState
         curve: BistreMotion.easeOut,
         reverseCurve: BistreMotion.easeIn,
       );
+      _slide = Tween<Offset>(
+        begin: widget.revealOffset,
+        end: Offset.zero,
+      ).animate(_curved!);
     }
     ctrl
       ..duration = BistreMotion.micro
@@ -171,9 +189,7 @@ class _FadingRestAccessibleActionsState
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_fade != null &&
-        _fade!.isAnimating &&
-        BistreMotion.shouldReduceMotion(context)) {
+    if (_fade != null && _fade!.isAnimating && _isReduced(context)) {
       _fade!.value = _target;
     }
   }
@@ -181,6 +197,18 @@ class _FadingRestAccessibleActionsState
   @override
   void didUpdateWidget(covariant _FadingRestAccessibleActions oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.revealOffset != widget.revealOffset && _curved != null) {
+      _slide = Tween<Offset>(
+        begin: widget.revealOffset,
+        end: Offset.zero,
+      ).animate(_curved!);
+    }
+    if (oldWidget.reduceMotionOverride != widget.reduceMotionOverride &&
+        _fade != null &&
+        _fade!.isAnimating &&
+        _isReduced(context)) {
+      _fade!.value = _target;
+    }
     if (oldWidget.visible != widget.visible) {
       _syncFade(animate: true);
     }
@@ -195,6 +223,7 @@ class _FadingRestAccessibleActionsState
 
   @override
   Widget build(BuildContext context) {
+    final reduced = _isReduced(context);
     final opacityAnim =
         _curved ??
         (widget.visible ? kAlwaysCompleteAnimation : kAlwaysDismissedAnimation);
@@ -206,11 +235,19 @@ class _FadingRestAccessibleActionsState
         builder: (_, child) {
           final v = _fade?.value ?? (widget.visible ? 1.0 : 0.0);
           final show = widget.visible || v > 0.0;
-          return FadeTransition(
+          final animating = !reduced && (_fade?.isAnimating ?? false);
+          Widget painted = RestAccessibleActions._buildVisibility(child!, show);
+          if (animating &&
+              widget.revealOffset != Offset.zero &&
+              _slide != null) {
+            painted = SlideTransition(position: _slide!, child: painted);
+          }
+          painted = FadeTransition(
             opacity: opacityAnim,
             alwaysIncludeSemantics: true,
-            child: RestAccessibleActions._buildVisibility(child!, show),
+            child: painted,
           );
+          return animating ? RepaintBoundary(child: painted) : painted;
         },
       ),
     );

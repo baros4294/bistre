@@ -208,8 +208,8 @@ Widget buildRewindBlastRadiusFooter(
       key: ValueKey<String>(key),
       label: l.t(lbl),
       compact: true,
-      tonal: !active,
-      primary: active,
+      quiet: !active,
+      tonal: active,
       selected: active,
       inMutuallyExclusiveGroup: true,
       onPressed: enabled ? () => onSelectMode(mode) : null,
@@ -220,25 +220,14 @@ Widget buildRewindBlastRadiusFooter(
     [
       bistreWrap(
         [
-          bistrePanel(
-            t.reducedEffects
-                ? t.bgSurface
-                : BistreHsv.blendOver(
-                    t.bgSurface.withValues(alpha: t.isDark ? 0.65 : 0.72),
-                    t.bgElevated,
-                  ),
-            radius: BistreRadius.control,
-            border: t.reducedEffects ? t.borderControl : t.borderHairline,
-            padding: const EdgeInsetsDirectional.all(3),
-            child: bistreWrap(
-              [
-                for (final (mode, key, lbl, enabled) in chips)
-                  buildScopeToggle(mode, key, lbl, enabled),
-              ],
-              spacing: 2,
-              runSpacing: 2,
-              center: true,
-            ),
+          bistreWrap(
+            [
+              for (final (mode, key, lbl, enabled) in chips)
+                buildScopeToggle(mode, key, lbl, enabled),
+            ],
+            spacing: 4,
+            runSpacing: 4,
+            center: true,
           ),
           if (radiusParts.isNotEmpty)
             bistreRow([
