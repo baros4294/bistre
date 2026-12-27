@@ -919,6 +919,39 @@ fn gemini_partial_args_array_paths_bounded() {
     );
 }
 
+#[test]
+fn gemini_classic_partial_args_multi_chunk_string_and_will_continue_completion() {
+    let mut st = StreamState::default();
+    let frames = [
+        r#"{"candidates":[{"content":{"parts":[{"thoughtSignature":"sig_p1","functionCall":{"id":"call_p1","name":"write_file","willContinue":true,"partialArgs":[{"jsonPath":"$.path","stringValue":"src/"},{"json_path":"$.content","string_value":"fn main() {\n"}]}}]}}]}"#,
+        r#"{"candidates":[{"content":{"parts":[{"functionCall":{"willContinue":true,"partialArgs":[{"jsonPath":"$.path","stringValue":"main.rs"},{"jsonPath":"$.content","stringValue":"    println!(\"hi\");\n"}]}}]}}]}"#,
+        r#"{"candidates":[{"content":{"parts":[{"functionCall":{"willContinue":true,"partialArgs":[{"jsonPath":"$.content","stringValue":"}\n"},{"jsonPath":"$.overwrite","boolValue":true},{"jsonPath":"$.mode","numberValue":644},{"jsonPath":"$.extra","nullValue":null}]}}]}}]}"#,
+        r#"{"candidates":[{"content":{"parts":[{"functionCall":{"willContinue":false}}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":5}}"#,
+    ];
+    for f in frames {
+        st.handle_payload(ProviderDialect::GoogleGemini, f, &mut |_| {}, &mut |_| {});
+    }
+    st.finalize(ProviderDialect::GoogleGemini);
+    assert_eq!(st.out.tool_calls.len(), 1);
+    let Some(call) = st.out.tool_calls.first() else {
+        return;
+    };
+    assert_eq!(call.call_id, "call_p1");
+    assert_eq!(call.name, "write_file");
+    assert_eq!(call.thought_signature.as_deref(), Some("sig_p1"));
+    let parsed: Value = serde_json::from_str(&call.arguments_json).unwrap_or(Value::Null);
+    assert_eq!(
+        parsed,
+        serde_json::json!({
+            "path": "src/main.rs",
+            "content": "fn main() {\n    println!(\"hi\");\n}\n",
+            "overwrite": true,
+            "mode": 644,
+            "extra": null
+        })
+    );
+}
+
 fn feed_tracked_frame(
     dialect: ProviderDialect,
     state: &mut StreamState,

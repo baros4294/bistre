@@ -545,3 +545,67 @@ async fn read_aloud_forces_wav_and_rejects_empty_or_non_audio_payloads() -> Test
     assert_eq!(body.get("response_format"), Some(&json!("wav")));
     Ok(())
 }
+
+#[test]
+fn openai_tts_typed_body_serializes_milli_speed_and_openrouter_privacy() -> TestResult {
+    let pick = crate::media_pick::AudioPick {
+        speed_milli: Some(1_250),
+        instructions: Some("Calm pace".to_owned()),
+        duration_s: Some(12),
+        ..crate::media_pick::AudioPick::default()
+    };
+    let private_opts = SpeechOptions {
+        audio: Some(&pick),
+        private_requests: true,
+        ..SpeechOptions::default()
+    };
+    let or_private = build_openai_tts_body(
+        "https://openrouter.ai/api/v1",
+        "test-tts-model",
+        "Hello",
+        "alloy",
+        "pcm",
+        &private_opts,
+    );
+    let or_private_json: Value = serde_json::from_str(&serde_json::to_string(&or_private)?)?;
+    assert_eq!(or_private_json.get("speed"), Some(&json!(1.25)));
+    assert_eq!(
+        or_private_json.get("instructions"),
+        Some(&json!("Calm pace"))
+    );
+    assert_eq!(or_private_json.get("duration"), Some(&json!(12)));
+    assert_eq!(
+        or_private_json.get("provider"),
+        Some(&json!({"data_collection": "deny", "zdr": true}))
+    );
+
+    let public_opts = SpeechOptions {
+        private_requests: false,
+        ..private_opts.clone()
+    };
+    let or_public = build_openai_tts_body(
+        "https://openrouter.ai/api/v1",
+        "test-tts-model",
+        "Hello",
+        "alloy",
+        "pcm",
+        &public_opts,
+    );
+    let or_public_json: Value = serde_json::from_str(&serde_json::to_string(&or_public)?)?;
+    assert_eq!(
+        or_public_json.get("provider"),
+        Some(&json!({"data_collection": "deny"}))
+    );
+
+    let spoofed = build_openai_tts_body(
+        r"https://remote-marker.invalid\@openrouter.ai/api/v1",
+        "test-tts-model",
+        "Hello",
+        "alloy",
+        "wav",
+        &private_opts,
+    );
+    let spoofed_json: Value = serde_json::from_str(&serde_json::to_string(&spoofed)?)?;
+    assert!(spoofed_json.get("provider").is_none());
+    Ok(())
+}

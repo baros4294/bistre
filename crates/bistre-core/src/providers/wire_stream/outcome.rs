@@ -136,6 +136,16 @@ pub(crate) struct OpenAiToolAcc {
     pub(crate) thought_signature: Option<String>,
 }
 
+/// Persistent in-memory accumulator for Gemini classic `partialArgs` streaming.
+#[derive(Debug, Default)]
+pub(crate) struct GeminiPartialCallAcc {
+    pub(crate) call_id: String,
+    pub(crate) name: String,
+    pub(crate) args_map: serde_json::Map<String, serde_json::Value>,
+    pub(crate) raw_arguments: Option<String>,
+    pub(crate) thought_signature: Option<String>,
+}
+
 /// `OpenAI` Responses output item types executed server-side by the provider.
 pub(crate) const OPENAI_HOSTED_TOOL_TYPES: &[&str] = &[
     "web_search_call",

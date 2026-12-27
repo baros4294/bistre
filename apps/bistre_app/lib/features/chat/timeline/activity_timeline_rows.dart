@@ -6,6 +6,8 @@ import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/folio_activity_indicators.dart'
     show StreamingPulseDot;
+import '../../../design/motion/sliding_rubric_rail.dart'
+    show VSyncDisclosureChevron;
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -140,7 +142,6 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
         ? l10n.t(L10nKey.chatActivityResultsCount, {'count': searchHits.length})
         : null;
 
-    final isRtl = Directionality.of(context) == TextDirection.rtl;
     final hideRowDiffMeta = awaiting && hasDiff;
     final showRowHeader = !(awaiting && widget.suppressApprovalHeader);
     return bistreColumn([
@@ -202,24 +203,20 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                             subSecondDecimals: true,
                           ),
                           color: theme.inkMuted,
+                          singleLine: true,
                           tabularFigures: true,
+                          textDirection: TextDirection.ltr,
                         ),
                       if (!awaiting &&
                           canExpand &&
                           (!running || fullShellCmd.isNotEmpty))
-                        RepaintBoundary(
-                          child: AnimatedRotation(
-                            turns: _expanded ? (isRtl ? -0.25 : 0.25) : 0.0,
-                            curve: BistreMotion.easeOut,
-                            duration: BistreMotion.overlayDuration(
-                              context,
-                              reduceMotionOverride: widget.reduceMotionOverride,
-                            ),
-                            child: BistreUiIcon.chevronEnd.glyph(
-                              11,
-                              theme.inkMuted,
-                            ),
-                          ),
+                        VSyncDisclosureChevron(
+                          open: _expanded,
+                          size: 11,
+                          color: _expanded
+                              ? theme.inkSecondary
+                              : theme.inkMuted,
+                          reduceMotionOverride: widget.reduceMotionOverride,
                         ),
                     ],
                     spacing: 6,
@@ -291,6 +288,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                         diffText: effectiveDiff,
                         callId: e.id,
                         maxHeight: 220,
+                        frameless: true,
                       )
                     else if (cleanOutput.isNotEmpty)
                       toolMonoScrollBox(theme, clipText(cleanOutput, 2400)),

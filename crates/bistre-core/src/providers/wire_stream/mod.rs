@@ -23,7 +23,7 @@ use serde_json::Value;
 
 pub use outcome::StreamOutcome;
 pub(crate) use outcome::{
-    ActiveServerTools, CallSlotKey, OPENAI_HOSTED_TOOL_TYPES, OpenAiToolAcc,
+    ActiveServerTools, CallSlotKey, GeminiPartialCallAcc, OPENAI_HOSTED_TOOL_TYPES, OpenAiToolAcc,
     is_openai_hosted_tool_type,
 };
 pub(super) use outcome::{AnthropicBlockAcc, DecodedFrame};
@@ -59,7 +59,7 @@ pub struct StreamState {
     pub(super) chat_calls_by_index: BTreeMap<usize, OpenAiToolAcc>,
     pub(super) chat_wire_to_slot: BTreeMap<usize, usize>,
     pub(crate) gemini_calls_by_slot: BTreeMap<CallSlotKey, OpenAiToolAcc>,
-    pub(crate) gemini_classic_partial_call: Option<OpenAiToolAcc>,
+    pub(crate) gemini_classic_partial_call: Option<GeminiPartialCallAcc>,
     pub(crate) gemini_thought_buf: String,
     pub(crate) gemini_thought_sig: Option<String>,
     pub(crate) gemini_latest_thought_sig: Option<String>,

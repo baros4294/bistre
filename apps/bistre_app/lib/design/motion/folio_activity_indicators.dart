@@ -191,21 +191,21 @@ class _FolioStreamingCursorState extends State<FolioStreamingCursor>
     );
     return RepaintBoundary(
       child: CustomPaint(
-        size: const Size(2.5, 15),
+        size: const Size(2.0, 14),
         painter: _AnimatedColorPainter(
           animation: _curved,
           color: theme.accentWax,
           repaintKey: reduced,
           paintFrame: (canvas, size, t, c) {
             final breath = reduced ? 1.0 : t.clamp(0.0, 1.0);
-            final h = size.height * (reduced ? 1.0 : 0.88 + 0.12 * breath);
+            final h = size.height * (reduced ? 1.0 : 0.90 + 0.10 * breath);
             final top = (size.height - h) * 0.5;
             final nibRect = Rect.fromLTWH(0, top, size.width, h);
             canvas.drawRRect(
-              RRect.fromRectAndRadius(nibRect, const Radius.circular(1.25)),
+              RRect.fromRectAndRadius(nibRect, const Radius.circular(1.0)),
               Paint()
                 ..color = c.withValues(
-                  alpha: c.a * (reduced ? 1.0 : 0.34 + 0.66 * breath),
+                  alpha: c.a * (reduced ? 1.0 : 0.38 + 0.62 * breath),
                 ),
             );
           },

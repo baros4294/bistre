@@ -14,11 +14,10 @@ use std::sync::{Arc, Mutex};
 
 use bistre_core::credentials::KeyRing;
 use bistre_core::privacy_policy::{
-    CachedCapability, active_capabilities, apply_cached_capabilities,
-    apply_next_heal_with_extracted, apply_openrouter_media_privacy, clear_raw_exchange,
-    endpoint_hash, enforce_privacy_invariants, filter_cross_origin_redirect_headers,
-    get_raw_exchange, import_settings_json, is_public_ip, live_ws_target,
-    merge_extra_body_preserving_privacy, record_request_if_allowed, redact_secrets,
+    CachedCapability, active_capabilities, apply_next_heal_with_extracted,
+    apply_openrouter_media_privacy, clear_raw_exchange, endpoint_hash, enforce_privacy_invariants,
+    filter_cross_origin_redirect_headers, get_raw_exchange, import_settings_json, is_public_ip,
+    live_ws_target, merge_extra_body_preserving_privacy, record_request_if_allowed, redact_secrets,
     require_secure_provider_url,
 };
 use bistre_core::remote_cleanup::{INITIAL_RETRY_BACKOFF_MS, drain_pending_remote_deletions};
@@ -130,11 +129,10 @@ proptest! {
         let cap_names: Vec<&str> = cached_caps.iter().copied().map(CachedCapability::as_str).collect();
         prop_assert!(!cap_names.contains(&"no_openrouter_zdr"));
 
-        // Merge adversarial nested overrides + cached capabilities while Private requests is ON.
+        // Merge adversarial nested overrides while Private requests is ON.
         let mut body = json!({ "model": model, "stream": true, "store": false });
         let extra = adversarial_extra_body(override_variant, &noise);
         merge_extra_body_preserving_privacy(&mut body, &extra, dialect, base_url, true);
-        let _applied = apply_cached_capabilities(&cached_caps, &mut body);
         enforce_privacy_invariants(&mut body, dialect, base_url, true);
 
         // Exhaust every HTTP 400/422 auto-heal step against ZDR / store / data_collection errors.

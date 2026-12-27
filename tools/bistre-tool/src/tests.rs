@@ -4375,7 +4375,13 @@ fn slop_checks_catches_narration_comments_parrot_docstrings_and_compat_shims() {
     let mut compat_bad = Vec::new();
     scan_slop_file(
         "crates/bistre-protocol/src/old.rs",
-        "#[deprecated(note = \"use v2\")]\npub fn old_fn() {}\n// Kept for compatibility with v1.\n",
+        concat!(
+            "#[deprecated(note = \"use v2\")]\n",
+            "pub fn old_fn() {}\n",
+            "// Kept for compatibility with v1.\n",
+            "// Single-shot unary path (backward-compatible with older clients).\n",
+            "/// Preserves backwards-compatibility with v0 payloads.\n",
+        ),
         &mut compat_bad,
     );
     assert_eq!(
@@ -4383,7 +4389,7 @@ fn slop_checks_catches_narration_comments_parrot_docstrings_and_compat_shims() {
             .iter()
             .filter(|f| f.rule == "no-dead-compat-shim")
             .count(),
-        2
+        4
     );
 
     let mut good = Vec::new();
@@ -4511,4 +4517,32 @@ mod tests {
         !unguarded.iter().any(|f| f.rule == "no-hot-path-json-dom"),
         "expected unguarded path to be skipped, got: {unguarded:?}"
     );
+}
+
+#[test]
+fn catches_hot_path_json_dom_in_wire_decoders_and_mcp_transports() {
+    let bad = r"
+use serde_json::{Map, Value};
+
+pub fn parse_dom(raw: &str) {
+    let _a = serde_json::from_str::<Value>(raw);
+    let _b = serde_json::from_str::<Map<String, Value>>(raw);
+    let _c: Value = serde_json::from_str(raw).unwrap_or_default();
+}
+";
+    for path in [
+        "crates/bistre-core/src/providers/wire_decode_gemini/partial_args.rs",
+        "crates/bistre-core/src/providers/wire_decode_gemini/classic.rs",
+        "crates/bistre-core/src/providers/wire_decode_anthropic.rs",
+        "crates/bistre-core/src/mcp/mcp_listen.rs",
+        "crates/bistre-core/src/mcp/http_transport.rs",
+        "crates/bistre-core/src/mcp/stdio_io.rs",
+    ] {
+        let findings = lint_one(path, bad);
+        let hits: Vec<&Finding> = findings
+            .iter()
+            .filter(|f| f.rule == "no-hot-path-json-dom")
+            .collect();
+        assert_eq!(hits.len(), 3, "{path}: expected 3 hits, got: {hits:?}");
+    }
 }
