@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/bistre_keyboard_listbox.dart';
+import '../../../design/controls/press_feedback.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
@@ -256,27 +257,29 @@ class _ShortcutsOverlayState extends State<ShortcutsOverlay>
           singleLine: true,
         ).exp,
         const SizedBox(width: 8),
-        BistreInteractive(
-          key: const ValueKey<String>('shortcuts_overlay_customize'),
-          semanticsLabel: l10n.t(L10nKey.shortcutsCustomize),
-          onTap: _openCustomize,
-          builder: (_, hovered, _) => DecoratedBox(
-            decoration: bistreBox(
-              color: hovered ? theme.hoverTint : null,
-              radius: BistreRadius.control,
-            ),
-            child: BistreSpacing.xy(8, 6).pad(
-              bistreRow([
-                BistreUiIcon.settings.glyph(13, theme.inkSecondary),
-                if (!compact) ...[
-                  const SizedBox(width: 6),
-                  InkText.label(
-                    l10n.t(L10nKey.shortcutsCustomize),
-                    color: theme.inkSecondary,
-                    singleLine: true,
-                  ),
-                ],
-              ]),
+        AdaptiveTapTarget(
+          child: BistreInteractive(
+            key: const ValueKey<String>('shortcuts_overlay_customize'),
+            semanticsLabel: l10n.t(L10nKey.shortcutsCustomize),
+            onTap: _openCustomize,
+            builder: (_, hovered, _) => DecoratedBox(
+              decoration: bistreBox(
+                color: hovered ? theme.hoverTint : null,
+                radius: BistreRadius.control,
+              ),
+              child: BistreSpacing.xy(8, 6).pad(
+                bistreRow([
+                  BistreUiIcon.settings.glyph(13, theme.inkSecondary),
+                  if (!compact) ...[
+                    const SizedBox(width: 6),
+                    InkText.label(
+                      l10n.t(L10nKey.shortcutsCustomize),
+                      color: theme.inkSecondary,
+                      singleLine: true,
+                    ),
+                  ],
+                ]),
+              ),
             ),
           ),
         ),
@@ -304,70 +307,91 @@ class _ShortcutsOverlayState extends State<ShortcutsOverlay>
     final counter = matchedCount == 0
         ? '0 / $totalCount'
         : '${activeIndex + 1} / $matchedCount';
-    return ColoredBox(
-      color: theme.reducedEffects
-          ? theme.bgSurface
-          : theme.recessedSurfaceOn(
-              theme.bgElevated,
-              lightDepth: 0.04,
-              darkDepth: 0.24,
+    return BistreSpacing.xy(16, 10).pad(
+      ListenableBuilder(
+        listenable: queryFocus,
+        builder: (_, child) {
+          final focused = queryFocus.hasFocus;
+          final fill = theme.reducedEffects
+              ? theme.bgSurface
+              : theme.recessedSurfaceOn(
+                  theme.bgElevated,
+                  lightDepth: focused ? 0.03 : 0.045,
+                  darkDepth: focused ? 0.18 : 0.26,
+                );
+          final border = focused
+              ? (theme.reducedEffects ? theme.borderControl : theme.accentBrass)
+              : (theme.reducedEffects
+                    ? theme.borderControl
+                    : theme.borderHairline);
+          return EaseDecoration(
+            decoration: bistreBox(
+              color: fill,
+              radius: BistreRadius.control,
+              borderColor: border,
+              borderWidth: focused && theme.reducedEffects ? 1.5 : 1.0,
             ),
-      child: BistreSpacing.xy(16, 10).pad(
-        ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 28),
-          child: bistreRow([
-            ListenableBuilder(
-              listenable: Listenable.merge([queryFocus, queryController]),
-              builder: (_, _) => SearchLensGlyph(
-                active: queryController.text.isNotEmpty || queryFocus.hasFocus,
-                size: 16,
-                reduceMotionOverride: widget.controller.reduceMotionOverride,
+            child: child!,
+          );
+        },
+        child: BistreSpacing.xy(12, 8).pad(
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 28),
+            child: bistreRow([
+              ListenableBuilder(
+                listenable: Listenable.merge([queryFocus, queryController]),
+                builder: (_, _) => SearchLensGlyph(
+                  active:
+                      queryController.text.isNotEmpty || queryFocus.hasFocus,
+                  size: 16,
+                  reduceMotionOverride: widget.controller.reduceMotionOverride,
+                ),
               ),
-            ),
-            const SizedBox(width: 10),
-            QuillInput(
-              key: const ValueKey<String>('shortcuts_overlay_search'),
-              controller: queryController,
-              focusNode: queryFocus,
-              placeholder: placeholder,
-              semanticsLabel: placeholder,
-              maxLines: 1,
-              submitOnEnter: false,
-              frameless: true,
-              showFocusBorder: false,
-              onChanged: (q) => setState(() {
-                _query = q;
-                selectedIndex = 0;
-              }),
-              onSubmitted: () {
-                final filtered = _filterEntries(l10n);
-                if (filtered.isEmpty) return;
-                final clamped = selectedIndex.clamp(0, filtered.length - 1);
-                _activateEntry(filtered[clamped]);
-              },
-            ).exp,
-            ValueListenableBuilder<TextEditingValue>(
-              valueListenable: queryController,
-              builder: (_, val, _) => val.text.isEmpty
-                  ? const SizedBox.shrink()
-                  : BistreIconButton(
-                      key: const ValueKey<String>('shortcuts_overlay_clear'),
-                      iconBuilder: (c) => SearchClearGlyph(color: c),
-                      dimension: 26,
-                      semanticsLabel: l10n.t(L10nKey.settingsClearSearch),
-                      onPressed: _clearQuery,
-                    ),
-            ),
-            const SizedBox(width: 8),
-            InkText.caption(
-              counter,
-              key: const ValueKey<String>('shortcuts_overlay_count'),
-              color: theme.inkMuted,
-              tabularFigures: true,
-              textDirection: TextDirection.ltr,
-              singleLine: true,
-            ),
-          ], max: true),
+              const SizedBox(width: 10),
+              QuillInput(
+                key: const ValueKey<String>('shortcuts_overlay_search'),
+                controller: queryController,
+                focusNode: queryFocus,
+                placeholder: placeholder,
+                semanticsLabel: placeholder,
+                maxLines: 1,
+                submitOnEnter: false,
+                frameless: true,
+                showFocusBorder: false,
+                onChanged: (q) => setState(() {
+                  _query = q;
+                  selectedIndex = 0;
+                }),
+                onSubmitted: () {
+                  final filtered = _filterEntries(l10n);
+                  if (filtered.isEmpty) return;
+                  final clamped = selectedIndex.clamp(0, filtered.length - 1);
+                  _activateEntry(filtered[clamped]);
+                },
+              ).exp,
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: queryController,
+                builder: (_, val, _) => val.text.isEmpty
+                    ? const SizedBox.shrink()
+                    : BistreIconButton(
+                        key: const ValueKey<String>('shortcuts_overlay_clear'),
+                        iconBuilder: (c) => SearchClearGlyph(color: c),
+                        dimension: 26,
+                        semanticsLabel: l10n.t(L10nKey.settingsClearSearch),
+                        onPressed: _clearQuery,
+                      ),
+              ),
+              const SizedBox(width: 8),
+              InkText.caption(
+                counter,
+                key: const ValueKey<String>('shortcuts_overlay_count'),
+                color: theme.inkMuted,
+                tabularFigures: true,
+                textDirection: TextDirection.ltr,
+                singleLine: true,
+              ),
+            ], max: true),
+          ),
         ),
       ),
     );
@@ -404,6 +428,10 @@ class _ShortcutsOverlayState extends State<ShortcutsOverlay>
         activeKey: tileKeys.putIfAbsent(clampedIndex, GlobalKey.new),
         reduceMotionOverride: widget.controller.reduceMotionOverride,
         flush: true,
+        railWidth: 2.0,
+        railColor: theme.reducedEffects
+            ? theme.borderControl
+            : theme.accentBrass,
         child: bistreColumn([
           for (var i = 0; i < entries.length; i++)
             buildShortcutDirectoryRow(

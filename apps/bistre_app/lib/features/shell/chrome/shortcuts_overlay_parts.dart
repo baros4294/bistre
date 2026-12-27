@@ -40,6 +40,21 @@ class ShortcutDirectoryEntry {
   final VoidCallback? onRun;
 }
 
+/// Returns the functional [ShortcutSection] group for a canonical shortcut [actionId].
+ShortcutSection shortcutSectionForAction(String actionId) => switch (actionId) {
+  'palette' ||
+  'sidebar' ||
+  'settings' ||
+  'theme' ||
+  'shortcuts' => ShortcutSection.navigation,
+  'new_chat' ||
+  'toggle_plan_mode' ||
+  'jump_prompt' ||
+  'stop_reply' => ShortcutSection.chat,
+  'find_in_chat' || 'search' => ShortcutSection.search,
+  _ => ShortcutSection.focus,
+};
+
 /// Returns the localized label for [section].
 String shortcutSectionLabel(
   BistreLocalizationController l10n,
@@ -309,37 +324,52 @@ class ShortcutsSectionRail extends StatelessWidget {
       semanticsLabel: joinSemanticsLabel(label, '$count'),
       selected: active,
       onTap: () => onSelected(sec),
-      builder: (_, hovered, _) {
+      builder: (_, hovered, focused) {
+        final railColor = theme.reducedEffects
+            ? theme.borderControl
+            : theme.accentBrass;
         final fill = active
             ? BistreHsv.blendOver(
-                theme.accentWax.withValues(alpha: theme.isDark ? 0.16 : 0.09),
+                theme.accentBrass.withValues(alpha: theme.isDark ? 0.16 : 0.09),
                 theme.bgSurface,
               )
             : (hovered ? theme.hoverTint : null);
-        return DecoratedBox(
-          decoration: bistreBox(color: fill, radius: BistreRadius.control),
-          child: BistreSpacing.xy(10, 9).pad(
-            bistreRow([
-              if (active)
-                const RubricMark.bar(height: 16)
-              else
-                const SizedBox(width: kRubricMarkWidth + BistreSpacing.s8),
-              InkText.compact(
-                label,
-                color: active ? theme.inkPrimary : theme.inkSecondary,
-                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                singleLine: true,
-              ).exp,
-              const SizedBox(width: BistreSpacing.s8),
-              InkText.caption(
-                '$count',
-                color: active ? theme.accentWax : theme.inkMuted,
-                tabularFigures: true,
-                textDirection: TextDirection.ltr,
-                singleLine: true,
+        return Stack(
+          children: [
+            DecoratedBox(
+              decoration: bistreBox(color: fill, radius: BistreRadius.control),
+              child: BistreSpacing.xy(10, 9).pad(
+                bistreRow([
+                  InkText.compact(
+                    label,
+                    color: active ? theme.inkPrimary : theme.inkSecondary,
+                    fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                    singleLine: true,
+                  ).exp,
+                  const SizedBox(width: BistreSpacing.s8),
+                  InkText.caption(
+                    '$count',
+                    color: active ? railColor : theme.inkMuted,
+                    tabularFigures: true,
+                    textDirection: TextDirection.ltr,
+                    singleLine: true,
+                  ),
+                ], max: true),
               ),
-            ], max: true),
-          ),
+            ),
+            if (active || hovered || focused)
+              PositionedDirectional(
+                start: 0,
+                top: 6,
+                bottom: 6,
+                width: 2,
+                child: ColoredBox(
+                  color: active || focused
+                      ? railColor
+                      : railColor.withValues(alpha: 0.65),
+                ),
+              ),
+          ],
         );
       },
     );
@@ -401,7 +431,12 @@ Widget buildShortcutDirectoryRow({
     reduceMotionOverride: theme.reducedEffects,
   );
   final labelRow = bistreRow([
-    entry.icon.glyph(14, isSelected ? theme.accentWax : theme.inkSecondary),
+    entry.icon.glyph(
+      14,
+      isSelected
+          ? (theme.reducedEffects ? theme.inkPrimary : theme.accentBrass)
+          : theme.inkSecondary,
+    ),
     const SizedBox(width: 10),
     buildFuzzyHighlightedLabel(
       context: context,
