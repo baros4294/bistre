@@ -1,5 +1,7 @@
 //! Wallet ledger repository (`impl StorageHandle`): reservations, settlement, and spend sums.
 
+use std::borrow::Cow;
+
 use super::thread_repo::exec_cached;
 use super::{
     BistreError, BistreResult, DiagnosticKey, MoneyMicros, StorageHandle, Uuid, now_unix_ms, params,
@@ -7,6 +9,8 @@ use super::{
 use crate::durability::{err_detail, query_exists};
 use crate::thread_commit::AtomicWalletSettlement;
 use bistre_protocol::SpendPurpose;
+use serde::Deserialize;
+use serde_json::value::RawValue;
 
 type OpenReservationRow = (String, String, Option<String>, String, String, i64);
 
@@ -17,46 +21,77 @@ pub(crate) struct CommittedMetaSpend {
     output_tokens: i64,
 }
 
+#[derive(Deserialize)]
+struct CommittedMetaSpendWire<'a> {
+    #[serde(default, borrow)]
+    request_id: Option<&'a RawValue>,
+    #[serde(default, borrow)]
+    provider_id: Option<&'a RawValue>,
+    #[serde(default, borrow)]
+    model_id: Option<&'a RawValue>,
+    #[serde(default, borrow)]
+    cost_micros: Option<&'a RawValue>,
+    #[serde(default, borrow)]
+    input_tokens: Option<&'a RawValue>,
+    #[serde(default, borrow)]
+    output_tokens: Option<&'a RawValue>,
+}
+
+fn raw_str<'a>(raw: Option<&'a RawValue>) -> Option<Cow<'a, str>> {
+    let s = raw?.get();
+    match serde_json::from_str::<&'a str>(s) {
+        Ok(borrowed) => Some(Cow::Borrowed(borrowed)),
+        Err(_) if s.starts_with('"') => match serde_json::from_str::<String>(s) {
+            Ok(owned) => Some(Cow::Owned(owned)),
+            Err(_) => None,
+        },
+        Err(_) => None,
+    }
+}
+
+fn raw_i64(raw: Option<&RawValue>) -> Option<i64> {
+    match serde_json::from_str::<i64>(raw?.get()) {
+        Ok(n) => Some(n),
+        Err(_) => None,
+    }
+}
+
 pub(crate) fn extract_committed_meta_spend(
     meta_json: &str,
     expected_provider: &str,
     expected_model: &str,
     expected_job_id: Option<&str>,
 ) -> Option<CommittedMetaSpend> {
-    let Ok(val) = serde_json::from_str::<serde_json::Value>(meta_json).inspect_err(|err| {
-        tracing::warn!(error = %err, "unparseable node metadata during wallet reconciliation");
-    }) else {
+    let Ok(wire) =
+        serde_json::from_str::<CommittedMetaSpendWire<'_>>(meta_json).inspect_err(|err| {
+            tracing::warn!(error = %err, "unparseable node metadata during wallet reconciliation");
+        })
+    else {
         return None;
     };
-    let request_id = val.get("request_id")?.as_str()?.trim();
-    let mismatch = |key: &str, expected: &str, skip_if_empty: bool| {
+    let req_cow = raw_str(wire.request_id)?;
+    let request_id = req_cow.trim();
+    let provider_cow = raw_str(wire.provider_id);
+    let model_cow = raw_str(wire.model_id);
+    let mismatch = |actual: Option<&str>, expected: &str, skip_if_empty: bool| {
         (!skip_if_empty || !expected.is_empty())
-            && val
-                .get(key)
-                .and_then(serde_json::Value::as_str)
-                .is_some_and(|v| !v.is_empty() && v != expected)
+            && actual.is_some_and(|v| !v.is_empty() && v != expected)
     };
     if request_id.is_empty()
         || expected_job_id
             .filter(|j| !j.trim().is_empty())
             .is_some_and(|jid| request_id != jid)
-        || mismatch("provider_id", expected_provider, false)
-        || mismatch("model_id", expected_model, true)
+        || mismatch(provider_cow.as_deref(), expected_provider, false)
+        || mismatch(model_cow.as_deref(), expected_model, true)
     {
         return None;
     }
-    let cost_micros = val.get("cost_micros")?.as_i64().filter(|&c| c > 0)?;
-    let tok = |k| {
-        val.get(k)
-            .and_then(serde_json::Value::as_i64)
-            .unwrap_or(0)
-            .max(0)
-    };
+    let cost_micros = raw_i64(wire.cost_micros).filter(|&c| c > 0)?;
     Some(CommittedMetaSpend {
         request_id: request_id.to_owned(),
         cost_micros,
-        input_tokens: tok("input_tokens"),
-        output_tokens: tok("output_tokens"),
+        input_tokens: raw_i64(wire.input_tokens).unwrap_or(0).max(0),
+        output_tokens: raw_i64(wire.output_tokens).unwrap_or(0).max(0),
     })
 }
 
@@ -336,5 +371,62 @@ pub(crate) fn apply_wallet_settlement_on_conn(
                 .then_some(())
                 .ok_or_else(|| err_detail(DiagnosticKey::StorageNotFound, "wallet_reservation"))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::extract_committed_meta_spend;
+
+    #[test]
+    fn extract_meta_spend_handles_valid_unknown_and_wrong_typed_fields() {
+        let valid = r#"{"request_id":" req-1\u002d0 ","provider_id":"openai","model_id":"test-chat-model","cost_micros":750,"input_tokens":120,"output_tokens":45,"extra":{"nested":[1,2]}}"#;
+        let spend =
+            extract_committed_meta_spend(valid, "openai", "test-chat-model", Some("req-1-0"));
+        assert!(spend.as_ref().is_some_and(|s| {
+            s.request_id == "req-1-0"
+                && s.cost_micros == 750
+                && s.input_tokens == 120
+                && s.output_tokens == 45
+        }));
+
+        let wrong_opt = r#"{"request_id":"req-2","provider_id":42,"model_id":["x"],"cost_micros":100,"input_tokens":"bad","output_tokens":-9}"#;
+        let spend = extract_committed_meta_spend(wrong_opt, "openai", "test-chat-model", None);
+        assert!(spend.as_ref().is_some_and(|s| {
+            s.request_id == "req-2"
+                && s.cost_micros == 100
+                && s.input_tokens == 0
+                && s.output_tokens == 0
+        }));
+
+        assert!(extract_committed_meta_spend("not json", "openai", "m", None).is_none());
+        assert!(extract_committed_meta_spend("[]", "openai", "m", None).is_none());
+        assert!(
+            extract_committed_meta_spend(
+                r#"{"request_id":123,"cost_micros":50}"#,
+                "openai",
+                "m",
+                None
+            )
+            .is_none()
+        );
+        assert!(
+            extract_committed_meta_spend(
+                r#"{"request_id":"req-3","cost_micros":"50"}"#,
+                "openai",
+                "m",
+                None
+            )
+            .is_none()
+        );
+        assert!(
+            extract_committed_meta_spend(
+                r#"{"request_id":"req-3","cost_micros":0}"#,
+                "openai",
+                "m",
+                None
+            )
+            .is_none()
+        );
     }
 }

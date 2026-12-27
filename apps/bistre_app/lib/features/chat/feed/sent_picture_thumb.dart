@@ -113,9 +113,9 @@ class _SentPictureThumbState extends State<SentPictureThumb> {
   }
 }
 
-/// Editorial folio file attachment card shown inside sent messages.
-/// Pairs a tonal file-type icon medallion, middle-ellipsized filename, tabular size
-/// metadata, crisp 1 px hairline border, and a quiet hover-revealed preview affordance.
+/// Editorial folio file attachment tile shown inside sent messages.
+/// Pairs a direct file-type glyph, middle-ellipsized filename, and tabular size
+/// metadata on a quiet borderless tonal surface (1 px border in High Contrast).
 class SentAttachmentCard extends StatelessWidget {
   const SentAttachmentCard({
     super.key,
@@ -141,27 +141,22 @@ class SentAttachmentCard extends StatelessWidget {
       onTap: onOpen,
       builder: (_, hovered, _) {
         final fill = hovered
-            ? BistreHsv.blendOver(theme.hoverTint, theme.bgElevated)
-            : theme.bgElevated;
+            ? BistreHsv.blendOver(theme.hoverTint, theme.bgSurface)
+            : theme.bgSurface;
         final border = theme.reducedEffects
             ? theme.borderControl
             : hovered
-            ? theme.accentBrass.withValues(alpha: theme.isDark ? 0.44 : 0.34)
-            : theme.borderHairline;
+            ? theme.borderHairline
+            : null;
         return ConstrainedBox(
           constraints: BoxConstraints(maxWidth: maxW),
           child: bistrePanel(
             fill,
-            radius: BistreRadius.control,
+            radius: BistreRadius.chip,
             border: border,
-            padding: BistreSpacing.steb(8, 6, 10, 6),
+            padding: BistreSpacing.steb(10, 7, 10, 7),
             child: bistreRow([
-              bistrePanel(
-                theme.bgSurface,
-                radius: BistreRadius.chip,
-                padding: const EdgeInsetsDirectional.all(5),
-                child: icon.glyph(13, theme.accentBrass),
-              ),
+              icon.glyph(14, theme.accentBrass),
               bistreColumn(
                 [
                   InkText.caption(
