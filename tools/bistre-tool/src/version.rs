@@ -1,16 +1,15 @@
-//! Unified application version reader and bumper (`Cargo.toml` = `apps/bistre_app/pubspec.yaml`).
+//! Unified application version reader and bumper across all versioned surfaces.
 
 use std::cmp::Ordering;
-use std::fmt::{self, Write as _};
+use std::fmt;
 use std::path::Path;
 
-use regex_lite::Regex;
-
-use crate::io_util::{read_string_opt, write_string};
+use crate::io_util::read_string_opt;
 pub use crate::release_prepare::{
     ReleaseBump, ReleasePrepareOptions, ReleasePrepareReport, infer_release_bump, prepare_release,
     prepend_changelog_section, render_changelog_section,
 };
+use crate::version_surfaces::{current_utc_date, write_all_version_surfaces};
 
 /// Unified `SemVer` 2.0.0 version plus monotonic Android build number (`versionCode`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -173,7 +172,7 @@ pub fn parse_app_version(cargo_toml: &str, pubspec: &str) -> Result<AppVersion, 
         .ok_or_else(|| format!("invalid SemVer version: `{cargo_ver}`"))
 }
 
-fn extract_workspace_version(cargo_toml: &str) -> Option<String> {
+pub(crate) fn extract_workspace_version(cargo_toml: &str) -> Option<String> {
     let mut in_ws_pkg = false;
     for line in cargo_toml.lines() {
         let trimmed = line.trim();
@@ -192,7 +191,7 @@ fn extract_workspace_version(cargo_toml: &str) -> Option<String> {
     None
 }
 
-fn extract_pubspec_version(pubspec: &str) -> Option<(String, u64)> {
+pub(crate) fn extract_pubspec_version(pubspec: &str) -> Option<(String, u64)> {
     for line in pubspec.lines() {
         let trimmed = line.trim();
         if let Some(rest) = trimmed.strip_prefix("version:") {
@@ -219,90 +218,15 @@ pub fn read_app_version(repo_root: &Path) -> Result<AppVersion, String> {
 }
 
 pub fn write_app_version(repo_root: &Path, next: &AppVersion) -> Result<(), String> {
-    let current = read_app_version(repo_root)?;
-    let cur_sem = current.semver();
-    let next_sem = next.semver();
-
-    // 1. Cargo.toml
-    let cargo_path = repo_root.join("Cargo.toml");
-    let cargo =
-        read_string_opt(&cargo_path).ok_or_else(|| "failed to read Cargo.toml".to_owned())?;
-    let updated_cargo = replace_workspace_version(&cargo, &next_sem)?;
-    write_string(&cargo_path, &updated_cargo)?;
-
-    // 2. Cargo.lock (own bistre-* workspace packages)
-    let lock_path = repo_root.join("Cargo.lock");
-    if let Some(lock) = read_string_opt(&lock_path) {
-        let pattern = format!(
-            r#"(name = "bistre-[a-z-]+"\r?\nversion = )"{}""#,
-            regex_lite::escape(&cur_sem)
-        );
-        if let Ok(re) = Regex::new(&pattern) {
-            let replaced = re.replace_all(&lock, format!(r#"${{1}}"{next_sem}""#));
-            if replaced.as_ref() != lock {
-                write_string(&lock_path, replaced.as_ref())?;
-            }
-        }
-    }
-
-    // 3. apps/bistre_app/pubspec.yaml
-    let pub_path = repo_root.join("apps/bistre_app/pubspec.yaml");
-    let pubspec = read_string_opt(&pub_path)
-        .ok_or_else(|| "failed to read apps/bistre_app/pubspec.yaml".to_owned())?;
-    let updated_pub = replace_pubspec_version(&pubspec, &next.to_string())?;
-    write_string(&pub_path, &updated_pub)?;
-
-    // 4. packaging/windows/bistre.iss
-    let iss_path = repo_root.join("packaging/windows/bistre.iss");
-    if let Some(iss) = read_string_opt(&iss_path)
-        && let Ok(re) = Regex::new(r#"(#define MyAppVersion )"[^"]+""#)
-    {
-        let updated = re.replace(&iss, format!(r#"${{1}}"{next_sem}""#));
-        if updated.as_ref() != iss {
-            write_string(&iss_path, updated.as_ref())?;
-        }
-    }
-
-    Ok(())
+    let utc_date = current_utc_date()?;
+    write_app_version_with_date(repo_root, next, &utc_date)
 }
 
-fn replace_workspace_version(cargo_toml: &str, next_sem: &str) -> Result<String, String> {
-    let mut in_ws_pkg = false;
-    let mut replaced = false;
-    let mut out = String::with_capacity(cargo_toml.len() + 16);
-    for line in cargo_toml.split_inclusive('\n') {
-        let trimmed = line.trim();
-        if trimmed.starts_with('[') {
-            in_ws_pkg = trimmed == "[workspace.package]";
-        } else if in_ws_pkg && !replaced && trimmed.starts_with("version") && trimmed.contains('=')
-        {
-            let eol = if line.ends_with("\r\n") { "\r\n" } else { "\n" };
-            let _ = write!(out, "version = \"{next_sem}\"{eol}");
-            replaced = true;
-            continue;
-        }
-        out.push_str(line);
-    }
-    if !replaced {
-        return Err("could not update [workspace.package] version in Cargo.toml".into());
-    }
-    Ok(out)
-}
-
-fn replace_pubspec_version(pubspec: &str, next_full: &str) -> Result<String, String> {
-    let mut replaced = false;
-    let mut out = String::with_capacity(pubspec.len() + 16);
-    for line in pubspec.split_inclusive('\n') {
-        if !replaced && line.trim_start().starts_with("version:") {
-            let eol = if line.ends_with("\r\n") { "\r\n" } else { "\n" };
-            let _ = write!(out, "version: {next_full}{eol}");
-            replaced = true;
-            continue;
-        }
-        out.push_str(line);
-    }
-    if !replaced {
-        return Err("could not update version in apps/bistre_app/pubspec.yaml".into());
-    }
-    Ok(out)
+pub fn write_app_version_with_date(
+    repo_root: &Path,
+    next: &AppVersion,
+    utc_date: &str,
+) -> Result<(), String> {
+    let _current = read_app_version(repo_root)?;
+    write_all_version_surfaces(repo_root, next, utc_date)
 }

@@ -8,7 +8,7 @@ use regex_lite::Regex;
 use crate::Finding;
 use crate::asset_checks::clean_yaml_scalar;
 use crate::io_util::{path_is_dir, path_is_file, read_string_opt, run_cmd};
-use crate::version::parse_app_version;
+use crate::version_surfaces::verify_all_version_surfaces;
 
 static BANNED_PHRASING_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     let pat = concat!(
@@ -173,37 +173,10 @@ fn scan_banned_phrasing(rel: &str, text: &str, findings: &mut Vec<Finding>) {
     }
 }
 
-/// Verifies `Cargo.toml` `[workspace.package] version` matches `apps/bistre_app/pubspec.yaml`.
+/// Verifies `Cargo.toml` `[workspace.package] version` matches all versioned surfaces
+/// (`pubspec.yaml`, `bistre.iss`, Linux `AppStream` `metainfo.xml`, and `README.md`).
 pub fn check_version_sync(repo_root: &Path, findings: &mut Vec<Finding>) {
-    let Some(cargo_toml) = read_string_opt(&repo_root.join("Cargo.toml")) else {
-        findings.push(Finding::error(
-            "Cargo.toml",
-            1,
-            "version-sync",
-            "Missing root Cargo.toml.",
-            "Restore Cargo.toml.",
-        ));
-        return;
-    };
-    let Some(pubspec) = read_string_opt(&repo_root.join("apps/bistre_app/pubspec.yaml")) else {
-        findings.push(Finding::error(
-            "apps/bistre_app/pubspec.yaml",
-            1,
-            "version-sync",
-            "Missing apps/bistre_app/pubspec.yaml.",
-            "Restore apps/bistre_app/pubspec.yaml.",
-        ));
-        return;
-    };
-    if let Err(msg) = parse_app_version(&cargo_toml, &pubspec) {
-        findings.push(Finding::error(
-            "Cargo.toml",
-            1,
-            "version-sync",
-            msg,
-            "Sync Cargo.toml and apps/bistre_app/pubspec.yaml via `just bump` (see `docs/CI_AND_RELEASE.md` Versioning).",
-        ));
-    }
+    verify_all_version_surfaces(repo_root, findings);
 }
 
 /// Verifies `crates/bistre-ffi/rust-toolchain.toml` matches root `rust-toolchain.toml`.
