@@ -200,7 +200,10 @@ void main() {
             find.descendant(of: row, matching: find.byType(ComposerGhostChip)),
           );
 
-          expect(thinkingChip().label, s.t(L10nKey.chatEffortAdaptive));
+          expect(
+            thinkingChip().semanticsLabel,
+            contains(s.t(L10nKey.chatEffortAdaptive)),
+          );
 
           await t.tap(
             find.descendant(of: row, matching: find.byType(ThinkingControl)),
@@ -213,7 +216,10 @@ void main() {
 
           expect(ctrl.settings.reasoningEffort, 'max');
           expect(find.byType(ModelPickerPopover), findsOneWidget);
-          expect(thinkingChip().label, s.t(L10nKey.chatEffortMax));
+          expect(
+            thinkingChip().semanticsLabel,
+            contains(s.t(L10nKey.chatEffortMax)),
+          );
           expect(t.takeException(), isNull);
         });
       }

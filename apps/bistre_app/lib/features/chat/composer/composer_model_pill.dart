@@ -48,7 +48,7 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
     final modelName = ctrl.activeProviderModelDisplay.trim();
     final label = modelName.isEmpty ? activeProv.name : modelName;
     final tonal = ComposerTrayPillScope.isTonal(context);
-    final maxW = widget.compact ? 120.0 : 240.0;
+    final maxW = widget.compact ? 116.0 : 164.0;
     return anchoredPopoverTrigger(
       targetKey: _anchorKey,
       controller: _popoverCtrl,
@@ -62,7 +62,7 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
         onDismiss: _popoverCtrl.hide,
       ),
       builder: (_, open) => TapTargetExpander(
-        minSize: widget.compact ? minTapTarget : 30,
+        minSize: widget.compact ? minTapTarget : 32,
         child: HoverHint(
           message: l10n.t(L10nKey.chatFixSwitchModel),
           child: BistreInteractive(
@@ -76,25 +76,27 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
               decoration: BoxDecoration(
                 color: open
                     ? theme.accentBrass.withValues(
-                        alpha: theme.isDark ? 0.16 : 0.12,
+                        alpha: theme.isDark ? 0.16 : 0.11,
                       )
                     : hovered
                     ? theme.hoverTint
                     : tonal
                     ? theme.bgElevated
-                    : theme.bgSurface.withValues(
-                        alpha: theme.isDark ? 0.72 : 0.78,
-                      ),
-                borderRadius: BorderRadius.circular(18),
-                border: focused
-                    ? Border.all(color: theme.accentBrass, width: 1.5)
-                    : Border.all(
-                        color: open
-                            ? theme.accentBrass.withValues(alpha: 0.45)
-                            : theme.borderHairline,
-                      ),
+                    : null,
+                borderRadius: BistreRadius.control,
+                border: Border.all(
+                  color: focused
+                      ? theme.accentBrass
+                      : open
+                      ? theme.accentBrass.withValues(alpha: 0.45)
+                      : (tonal || theme.reducedEffects)
+                      ? (theme.reducedEffects
+                            ? theme.borderControl
+                            : theme.borderHairline)
+                      : const Color(0x00000000),
+                ),
               ),
-              child: BistreSpacing.steb(8, 4, 8, 4).pad(
+              child: BistreSpacing.steb(8, 5, 7, 5).pad(
                 bistreRow([
                   LabIcon(
                     iconSlug: activeProv.iconSlug,
@@ -106,13 +108,14 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
                   ),
                   InkText.compact(
                     l10n.isolate(label),
-                    color: theme.inkPrimary,
+                    color: open ? theme.inkPrimary : theme.inkSecondary,
+                    fontWeight: FontWeight.w500,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ).constrain(maxWidth: maxW).flexible,
                   (open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown)
                       .glyph(11, theme.inkMuted),
-                ], spacing: 6),
+                ], spacing: 5),
               ),
             ),
           ),

@@ -34,13 +34,14 @@ class BistreSegmentedControl<T> extends StatefulWidget {
     required this.selected,
     required this.onSelected,
     this.expand = false,
+    this.reduceMotionOverride = false,
     this.semanticsLabel,
   });
 
   final List<BistreSegmentedOption<T>> options;
   final T selected;
   final ValueChanged<T> onSelected;
-  final bool expand;
+  final bool expand, reduceMotionOverride;
   final String? semanticsLabel;
 
   static const double _tilePadH = 9.0, _compactPadH = 5.0, _tileGap = 2.0;
@@ -110,7 +111,11 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_gliding && BistreMotion.shouldReduceMotion(context)) {
+    if (_gliding &&
+        BistreMotion.shouldReduceMotion(
+          context,
+          reduceMotionOverride: widget.reduceMotionOverride,
+        )) {
       setState(_stopGlide);
     }
   }
@@ -120,7 +125,10 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
     super.didUpdateWidget(oldWidget);
     _syncTileKeys();
     if (oldWidget.selected == widget.selected) return;
-    if (BistreMotion.shouldReduceMotion(context)) {
+    if (BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    )) {
       _stopGlide();
       return;
     }

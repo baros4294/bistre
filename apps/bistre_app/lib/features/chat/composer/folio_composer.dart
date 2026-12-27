@@ -582,9 +582,19 @@ class _FolioComposerState extends State<FolioComposer> {
     final scale = textScaleOf(context), compact = isCompactViewport(context);
     List<Widget> leadingFor(bool c) => <Widget>[
       ..._baseLeadingButtons(l10n),
-      const SizedBox(width: 4),
+      if (ctrl.hasConfiguredProvider && ctrl.activeProvider != null) ...[
+        BistreSpacing.sym(4).pad(
+          SizedBox(
+            width: 1,
+            height: 14,
+            child: ColoredBox(color: theme.borderHairline),
+          ),
+        ),
+        ComposerModelPill(controller: ctrl, compact: c),
+      ],
+      const SizedBox(width: 2),
       ComposerToolsControl(controller: ctrl, compact: c),
-      const SizedBox(width: 4),
+      const SizedBox(width: 2),
       ...buildComposerModelControls(ctrl, info, compact: c),
     ];
 
@@ -599,6 +609,7 @@ class _FolioComposerState extends State<FolioComposer> {
           canDictate: BistreDesktopHost.canDictateOrCaptureMic,
           canCaptureMic: BistreDesktopHost.canCaptureMic,
           liveVoiceActive: ctrl.voiceController.liveVoiceActive,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
           onSend: () => unawaited(_submit(fromSendButton: true)),
           onSteerNow: () =>
               unawaited(_submit(fromSendButton: true, steeringLane: 'steer')),
@@ -694,71 +705,33 @@ class _FolioComposerState extends State<FolioComposer> {
           reduceMotionOverride: ctrl.reduceMotionOverride,
           child: buildComposerAttachments(context, ctrl),
         ),
-      if (!compact && ctrl.hasConfiguredProvider && ctrl.activeProvider != null)
-        BistreSpacing.steb(hPad - 4, 10, hPad, 0).pad(
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: ComposerModelPill(controller: ctrl),
-          ),
-        ),
-      BistreSpacing.steb(
-        hPad,
-        compact
-            ? 9
-            : (ctrl.hasConfiguredProvider && ctrl.activeProvider != null
-                  ? 7
-                  : 13),
-        hPad,
-        compact ? 7 : 8,
-      ).pad(
+      BistreSpacing.steb(hPad, compact ? 9 : 14, hPad, compact ? 7 : 6).pad(
         compact
             ? _buildCompactRow(context, info, composerField)
             : composerField,
       ),
       if (compact)
         _buildCompactTray(context, l10n, info)
-      else ...[
-        SizedBox(
-          height: 1,
-          width: double.infinity,
-          child: ColoredBox(
-            color: theme.reducedEffects
-                ? theme.borderHairline
-                : theme.borderHairline.withValues(
-                    alpha: theme.borderHairline.a * 0.55,
-                  ),
+      else
+        BistreSpacing.steb(12, 4, 12, 10).pad(
+          ComposerToolbar(
+            // The model decides which chips show (Model pill, Thinking, Format). Streaming
+            // stays out of the key so starting a reply never bounces the toolbar
+            // back through form 0 -> 1 -> 2 across the first streaming frames.
+            measureKey: (
+              scale,
+              l10n.activeLocale,
+              ctrl.activeProviderModelDisplay,
+              ctrl.activeThreadMode == 'plan',
+              info?.writesText,
+              info?.reasoning,
+              info?.hasMediaChoices,
+            ),
+            gauge: (c) => _gauge(c || scale >= kHeaderStackTextScale),
+            leading: leadingFor,
+            trailing: trailingFor,
           ),
         ),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: theme.reducedEffects
-                ? theme.bgSurface
-                : theme.bgSurface.withValues(alpha: theme.isDark ? 0.36 : 0.44),
-            borderRadius: const BorderRadius.vertical(
-              bottom: Radius.circular(BistreRadius.r16 - 1),
-            ),
-          ),
-          child: BistreSpacing.steb(12, 6, 12, 7).pad(
-            ComposerToolbar(
-              // The model decides which chips show (Model pill, Thinking, Format). Streaming
-              // stays out of the key so starting a reply never bounces the toolbar
-              // back through form 0 -> 1 -> 2 across the first streaming frames.
-              measureKey: (
-                scale,
-                l10n.activeLocale,
-                ctrl.activeProviderModelDisplay,
-                ctrl.activeThreadMode == 'plan',
-                info?.writesText,
-                info?.reasoning,
-                info?.hasMediaChoices,
-              ),
-              gauge: _gauge,
-              leading: leadingFor,
-              trailing: trailingFor,
-            ),
-          ),
-        ),
-      ],
     ]);
     final sheet = ComposerPopoverAnchorScope(
       sheetKey: _sheetKey,

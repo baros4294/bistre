@@ -189,7 +189,7 @@ void registerWave7PopoverOnboardingCraftCases() {
         expect(card, findsOneWidget);
         expect(
           find.descendant(of: card, matching: find.byType(FolioDivider)),
-          findsOneWidget,
+          findsNothing,
         );
         expect(t.takeException(), isNull);
       }

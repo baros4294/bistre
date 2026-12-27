@@ -286,7 +286,7 @@ void main() {
       await t.pumpAndSettle();
       String chip(L10nKey k) =>
           s.t(L10nKey.chatThinkingChip, {'level': s.t(k)});
-      expect(find.text(chip(L10nKey.chatEffortAdaptive)), findsOne);
+      expect(find.bySemanticsLabel(chip(L10nKey.chatEffortAdaptive)), findsOne);
 
       await s.controller.setReasoningEffort('default');
       await t.tap(find.byType(ThinkingControl));
@@ -315,7 +315,7 @@ void main() {
       slider().onChanged(5);
       await t.pumpAndSettle();
       expect(s.controller.settings.reasoningEffort, 'xhigh');
-      expect(find.text(chip(L10nKey.chatEffortExtra)), findsOne);
+      expect(find.bySemanticsLabel(chip(L10nKey.chatEffortExtra)), findsOne);
 
       final custom = find.descendant(
         of: find.byType(ThinkingEffortPicker),
@@ -325,7 +325,7 @@ void main() {
       await t.tap(find.text(s.t(L10nKey.chatThinkingCustomApply)));
       await t.pumpAndSettle();
       expect(s.controller.settings.reasoningEffort, '16384');
-      expect(find.text('Thinking: 16384'), findsOne);
+      expect(find.bySemanticsLabel('Thinking: 16384'), findsOne);
 
       await s.controller.toggleDisabledThinkingLevel('minimal');
       await s.controller.toggleDisabledThinkingLevel('max');
@@ -352,7 +352,7 @@ void main() {
       s.controller.closeSettings();
       await t.pumpAndSettle();
 
-      await t.tap(find.text(s.t(L10nKey.chatToolsButton)).first);
+      await t.tap(find.byType(ComposerToolsControl));
       await t.pumpAndSettle();
       final toolAccess = find.byKey(
         const ValueKey<String>('composer_tool_access_dropdown'),

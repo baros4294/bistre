@@ -114,29 +114,29 @@ void main() {
           s.t(L10nKey.chatThinkingChip, {'level': s.t(level)});
       final send = find.bySemanticsLabel(s.t(L10nKey.shellComposerSend));
       final adapt = chip(L10nKey.chatEffortAdaptive);
-      expect(find.text(adapt), findsOne);
+      expect(find.bySemanticsLabel(adapt), findsOne);
       expect(
         t.getCenter(send).dy,
-        closeTo(t.getCenter(find.text(adapt)).dy, 4),
+        closeTo(t.getCenter(find.byType(ThinkingControl)).dy, 4),
       );
 
       t.view.physicalSize = const Size(2040, 1290);
       await t.pumpAndSettle();
       await t.pumpAndSettle();
-      expect(find.text(adapt), findsOne);
+      expect(find.bySemanticsLabel(adapt), findsOne);
       expect(
         t.getCenter(send).dy,
-        closeTo(t.getCenter(find.text(adapt)).dy, 4),
+        closeTo(t.getCenter(find.byType(ThinkingControl)).dy, 4),
       );
 
       await s.controller.setReasoningEffort('xhigh');
       await t.pumpAndSettle();
       await t.pumpAndSettle();
       final extra = chip(L10nKey.chatEffortExtra);
-      expect(find.text(extra), findsOne);
+      expect(find.bySemanticsLabel(extra), findsOne);
       expect(
         t.getCenter(send).dy,
-        closeTo(t.getCenter(find.text(extra)).dy, 4),
+        closeTo(t.getCenter(find.byType(ThinkingControl)).dy, 4),
       );
     });
   });

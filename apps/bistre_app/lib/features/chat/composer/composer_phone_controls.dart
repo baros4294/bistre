@@ -15,27 +15,51 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
 
-/// Elevated Sepia Book composer sheet used by [FolioComposer].
+/// Sculpted floating editorial composer dock used by [FolioComposer].
 Widget bistreComposerSheet(
   BistreThemeData theme, {
   Key? key,
   required bool focused,
   required Widget child,
-}) => EaseDecoration(
-  key: key,
-  decoration: BoxDecoration(
-    color: theme.bgElevated,
-    borderRadius: BistreRadius.sheet,
-    border: Border.all(
-      color: focused
-          ? theme.accentBrass
-          : (theme.reducedEffects ? theme.borderControl : theme.borderHairline),
-      width: focused ? (theme.reducedEffects ? 2.0 : 1.5) : 1.0,
+}) {
+  final topHighlight = theme.reducedEffects
+      ? null
+      : (theme.isDark
+            ? theme.inkPrimary.withValues(alpha: 0.08)
+            : theme.onAccentWax.withValues(alpha: 0.85));
+  return EaseDecoration(
+    key: key,
+    decoration: BoxDecoration(
+      color: theme.bgElevated,
+      borderRadius: BistreRadius.sheet,
+      border: Border.all(
+        color: focused
+            ? theme.accentBrass
+            : (theme.reducedEffects
+                  ? theme.borderControl
+                  : theme.borderHairline),
+        width: focused ? (theme.reducedEffects ? 2.0 : 1.5) : 1.0,
+      ),
+      boxShadow: folioFloatingShadows(theme, focused: focused),
     ),
-    boxShadow: folioFloatingShadows(theme, focused: focused),
-  ),
-  child: child,
-);
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular(15),
+      child: Stack(
+        children: [
+          child,
+          if (topHighlight != null)
+            PositionedDirectional(
+              start: 16,
+              end: 16,
+              top: 0,
+              height: 1,
+              child: IgnorePointer(child: ColoredBox(color: topHighlight)),
+            ),
+        ],
+      ),
+    ),
+  );
+}
 
 /// Below this window width the composer is the phone form: one row (+, ring, field, action).
 
@@ -193,12 +217,14 @@ class ComposerGhostChip extends StatelessWidget {
     required this.label,
     required this.semanticsLabel,
     required this.onPressed,
+    this.tooltip,
     this.active = false,
     this.expanded,
   });
 
   final Widget leading;
   final String label, semanticsLabel;
+  final String? tooltip;
   final VoidCallback onPressed;
   final bool active;
   final bool? expanded;
@@ -209,7 +235,7 @@ class ComposerGhostChip extends StatelessWidget {
     final hasText = label.isNotEmpty;
     final tonal = ComposerTrayPillScope.isTonal(context);
     return _composerHitTarget(
-      semanticsLabel,
+      tooltip ?? semanticsLabel,
       BistreInteractive(
         onTap: onPressed,
         semanticsLabel: semanticsLabel,
@@ -332,6 +358,7 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
     required this.onStop,
     required this.onDictate,
     required this.onToggleLive,
+    this.reduceMotionOverride = false,
   });
 
   final TextEditingController textController;
@@ -340,7 +367,8 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
       dictating,
       canDictate,
       canCaptureMic,
-      liveVoiceActive;
+      liveVoiceActive,
+      reduceMotionOverride;
   final VoidCallback onSend, onSteerNow, onStop, onDictate, onToggleLive;
 
   @override
@@ -372,9 +400,10 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
             FolioFadeSlide(
               key: const ValueKey('composer_stop_motion'),
               beginOffset: Offset.zero,
-              beginScale: 0.90,
+              beginScale: 0.88,
               fade: true,
-              duration: BistreMotion.micro,
+              duration: BistreMotion.arriving,
+              reduceMotionOverride: reduceMotionOverride,
               child: ComposerCircleAction(
                 key: const ValueKey('composer_stop'),
                 icon: BistreUiIcon.stop,
@@ -405,11 +434,12 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
               onToggleLive,
             ),
           FolioFadeSlide(
-            key: const ValueKey('composer_send_motion'),
+            key: ValueKey('composer_send_motion_$ready'),
             beginOffset: Offset.zero,
-            beginScale: 0.90,
+            beginScale: 0.88,
             fade: true,
-            duration: BistreMotion.micro,
+            duration: BistreMotion.arriving,
+            reduceMotionOverride: reduceMotionOverride,
             child: ComposerCircleAction(
               icon: BistreUiIcon.send,
               primary: ready,

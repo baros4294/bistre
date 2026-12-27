@@ -367,38 +367,63 @@ class _PassageItemState extends State<PassageItem>
         : readBody;
 
     final headerActions = phone ? const SizedBox.shrink() : actionBar;
+    final hasCustomUserHeader =
+        !isAssistant &&
+        ((widget.prefs.showUserName && widget.userName.isNotEmpty) ||
+            (widget.prefs.showUserAvatar && widget.userAvatarPath.isNotEmpty) ||
+            (widget.prefs.showUserTimestamp && widget.node.createdAtMs > 0));
     final speakerHeader = _buildSpeakerHeader(
       theme,
-      speaker,
+      isAssistant
+          ? speaker
+          : (widget.prefs.showUserName ? widget.userName : ''),
       isAssistant,
       usage,
       headerActions,
     );
     final Widget inner;
     if (!isAssistant) {
-      inner = BistreSpacing.only(t: 12, b: 14).pad(
-        bistrePanel(
-          theme.bgSurface.withValues(alpha: theme.isDark ? 0.78 : 0.88),
-          radius: phone ? BorderRadius.circular(14) : BistreRadius.sheet,
-          border: theme.reducedEffects
-              ? theme.borderControl
-              : theme.borderHairline,
-          padding: phone
-              ? BistreSpacing.steb(14, 11, 14, 13)
-              : BistreSpacing.steb(18, 13, 18, 15),
-          child: bistreColumn(
-            [
-              speakerHeader,
-              contentBody,
-              if (phone) _phoneBar(actionBar, pad: EdgeInsetsDirectional.zero),
-            ],
-            spacing: 8,
-            start: true,
-          ),
+      final userBubble = bistrePanel(
+        theme.bgSurface.withValues(alpha: theme.isDark ? 0.82 : 0.90),
+        radius: phone ? BorderRadius.circular(16) : BorderRadius.circular(18),
+        border: theme.reducedEffects
+            ? theme.borderControl
+            : theme.borderHairline,
+        padding: phone
+            ? BistreSpacing.steb(14, 10, 14, 11)
+            : BistreSpacing.steb(18, 12, 18, 13),
+        child: bistreColumn(
+          [
+            if (hasCustomUserHeader) speakerHeader,
+            contentBody,
+            if (phone) _phoneBar(actionBar, pad: EdgeInsetsDirectional.zero),
+          ],
+          spacing: 6,
+          start: true,
         ),
       );
+      inner = BistreSpacing.only(t: 12, b: 10).pad(
+        bistreColumn([
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: phone ? double.infinity : 560,
+              ),
+              child: userBubble,
+            ),
+          ),
+          if (!phone && !hasCustomUserHeader)
+            BistreSpacing.only(t: 4).pad(
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: actionBar,
+              ),
+            ),
+        ]),
+      );
     } else {
-      inner = BistreSpacing.only(t: 14, b: 18).pad(
+      inner = BistreSpacing.only(t: 14, b: 20).pad(
         bistreColumn([
           speakerHeader,
           const SizedBox(height: 12),

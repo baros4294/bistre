@@ -308,10 +308,16 @@ void main() {
         expect(find.byType(BistreSlider), findsNothing);
         await mouse.moveTo(center);
         await tester.pump(const Duration(milliseconds: 650));
-        expect(find.text(l10n.t(L10nKey.chatThinkingHint)), findsNothing);
+        expect(
+          find.textContaining(l10n.t(L10nKey.chatThinkingHint)),
+          findsNothing,
+        );
         await mouse.moveTo(center + const Offset(10, 0));
         await tester.pump(const Duration(milliseconds: 650));
-        expect(find.text(l10n.t(L10nKey.chatThinkingHint)), findsOneWidget);
+        expect(
+          find.textContaining(l10n.t(L10nKey.chatThinkingHint)),
+          findsOneWidget,
+        );
       },
     );
 

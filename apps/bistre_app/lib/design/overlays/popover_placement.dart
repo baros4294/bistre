@@ -291,6 +291,7 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
   FocusNode? _returnFocus;
   ScrollPosition? _scrollPosition;
   bool _restored = false, _reclampScheduled = false;
+  Offset? _lastAnchorOrigin, _lastVerticalOrigin;
 
   void _syncScrollListener() {
     final next = widget.anchorContext.mounted
@@ -311,6 +312,23 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
     });
   }
 
+  void _checkAnchorMovedPostFrame() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final tOrigin = PopoverPlacement._mountedBox(widget.anchorContext)
+          ?.localToGlobal(Offset.zero);
+      final vOrigin = PopoverPlacement._mountedBox(widget.verticalAnchorContext)
+          ?.localToGlobal(Offset.zero);
+      final anchorMoved =
+          _lastAnchorOrigin != null && tOrigin != _lastAnchorOrigin;
+      final verticalMoved =
+          _lastVerticalOrigin != null && vOrigin != _lastVerticalOrigin;
+      if (anchorMoved || verticalMoved) {
+        setState(() {});
+      }
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -321,6 +339,7 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
       _escapeGuard.setActive(true);
     }
     AnchoredPopoverRegistry.register(_dismiss);
+    _checkAnchorMovedPostFrame();
   }
 
   @override
@@ -425,6 +444,8 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
     );
     final vBox = PopoverPlacement._mountedBox(widget.verticalAnchorContext);
     final tBox = PopoverPlacement._mountedBox(widget.anchorContext);
+    _lastVerticalOrigin = vBox?.localToGlobal(Offset.zero);
+    _lastAnchorOrigin = tBox?.localToGlobal(Offset.zero);
     final verticalOffset = v.openBelow
         ? widget.verticalGap
         : (vBox != null && tBox != null
@@ -462,7 +483,10 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
       followerAnchor: _anchorEdge(p.openBelow, false).resolve(dir),
       offset: Offset(p.shift, p.verticalOffset),
       child: FolioFadeSlide(
-        beginOffset: Offset(0, p.openBelow ? -0.05 : 0.05),
+        beginOffset: Offset(0, p.openBelow ? -0.04 : 0.04),
+        beginScale: 0.94,
+        fade: true,
+        duration: BistreMotion.arriving,
         reduceMotionOverride: widget.reduceMotionOverride,
         child: BistreOverlayFocusTrap(
           focusScopeNode: _scope,

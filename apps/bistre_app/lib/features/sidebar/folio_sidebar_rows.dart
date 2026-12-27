@@ -116,10 +116,11 @@ Widget _sidebarRowFrame(
             : (isSelected
                   ? (theme.reducedEffects
                         ? theme.borderControl
-                        : theme.borderHairline)
+                        : theme.borderHairline.withValues(
+                            alpha: theme.borderHairline.a * 0.7,
+                          ))
                   : null),
         borderWidth: hasFocusWithin ? 2 : 1,
-        boxShadow: isSelected ? theme.cardShadow : null,
       ),
       child: padding.pad(
         bistreRow([

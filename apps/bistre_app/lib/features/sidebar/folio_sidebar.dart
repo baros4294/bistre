@@ -398,7 +398,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
                 },
               ),
             ).exp,
-            const FolioDivider(),
+            BistreSpacing.sym(14).pad(const FolioDivider()),
             sidebarQuietFooter(
               theme,
               l10n,
@@ -688,6 +688,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
     BistreLocalizationController l10n,
   ) => BistreSegmentedControl<SidebarTab>(
     expand: true,
+    reduceMotionOverride: ctrl.reduceMotionOverride,
     semanticsLabel: l10n.t(L10nKey.sidebarTabsLabel),
     selected: ctrl.sidebarTab,
     onSelected: ctrl.setSidebarTab,

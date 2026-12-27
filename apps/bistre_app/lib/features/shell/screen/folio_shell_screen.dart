@@ -487,6 +487,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     );
 
     final mainArea = BistreScaffold(
+      showHeaderDivider: false,
       header: ListenableBuilder(
         listenable: ctrl.stores.header,
         builder: (context, _) => bistreColumn([
@@ -730,7 +731,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     );
     final scale = textScaleOf(context);
 
-    return BistreSpacing.xy(16, 7).pad(
+    return BistreSpacing.xy(16, 9).pad(
       bistreColumn([
         if (isWide && scale >= kHeaderStackTextScale)
           LayoutBuilder(

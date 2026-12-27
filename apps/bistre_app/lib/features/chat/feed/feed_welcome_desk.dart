@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/press_feedback.dart';
+import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
@@ -162,91 +163,120 @@ class _FolioWelcomeCanvas extends StatelessWidget {
     ];
 
     final singleCol = compact || textScaleOf(context) >= 1.5;
+    final reduce = controller.reduceMotionOverride;
 
-    return bistreColumn([
-      bistreWrap(
-        [
-          bistreRow([
-            bistrePanel(
-              theme.accentWax.withValues(alpha: theme.isDark ? 0.16 : 0.10),
-              radius: BistreRadius.full,
-              padding: const EdgeInsetsDirectional.all(6),
-              child: BistreUiIcon.assistant.glyph(14, theme.accentWax),
-            ),
-            InkText.label(
-              assistantName,
-              color: theme.inkSecondary,
-              singleLine: true,
-            ).flexible,
-          ], spacing: BistreSpacing.s8),
-          if (workspace.isNotEmpty)
-            bistrePanel(
-              theme.bgSurface,
-              radius: BistreRadius.full,
-              border: theme.borderHairline,
-              padding: BistreSpacing.xy(10, 4),
-              child: bistreRow([
-                BistreUiIcon.folder.glyph(12, theme.inkMuted),
-                InkText.caption(
-                  workspace,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        FolioFadeSlide(
+          beginOffset: const Offset(0, 0.06),
+          fade: true,
+          duration: BistreMotion.arriving,
+          reduceMotionOverride: reduce,
+          child: bistreWrap(
+            [
+              bistreRow([
+                bistrePanel(
+                  theme.accentWax.withValues(alpha: theme.isDark ? 0.16 : 0.10),
+                  radius: BistreRadius.full,
+                  border: theme.reducedEffects
+                      ? theme.borderControl
+                      : theme.accentWax.withValues(
+                          alpha: theme.isDark ? 0.28 : 0.18,
+                        ),
+                  padding: const EdgeInsetsDirectional.all(8),
+                  child: BistreUiIcon.assistant.glyph(16, theme.accentWax),
+                ),
+                InkText.label(
+                  assistantName,
                   color: theme.inkSecondary,
                   singleLine: true,
-                  textDirection: Platform.isWindows ? TextDirection.ltr : null,
                 ).flexible,
-              ], spacing: 6),
-            ),
-        ],
-        spacing: BistreSpacing.s8,
-        runSpacing: BistreSpacing.s8,
-        center: true,
-      ),
-      const SizedBox(height: BistreSpacing.s12),
-      RubricMark(
-        padding: BistreSpacing.steb(
-          BistreSpacing.s12,
-          BistreSpacing.s4,
-          BistreSpacing.s8,
-          BistreSpacing.s4,
+              ], spacing: BistreSpacing.s8),
+              if (workspace.isNotEmpty)
+                bistrePanel(
+                  theme.bgSurface,
+                  radius: BistreRadius.full,
+                  border: theme.borderHairline,
+                  padding: BistreSpacing.xy(10, 4),
+                  child: bistreRow([
+                    BistreUiIcon.folder.glyph(12, theme.inkMuted),
+                    InkText.caption(
+                      workspace,
+                      color: theme.inkSecondary,
+                      singleLine: true,
+                      textDirection: Platform.isWindows
+                          ? TextDirection.ltr
+                          : null,
+                    ).flexible,
+                  ], spacing: 6),
+                ),
+            ],
+            spacing: BistreSpacing.s8,
+            runSpacing: BistreSpacing.s8,
+            alignment: WrapAlignment.center,
+            center: true,
+          ),
         ),
-        child: InkText.title(l10n.t(L10nKey.chatEmptyIntro)),
-      ),
-      if (showStarters) ...[
         const SizedBox(height: BistreSpacing.s16),
-        if (singleCol)
-          bistreColumn([
-            for (final item in starters)
-              _WelcomeStarterCard(
-                icon: item.$1,
-                title: l10n.t(item.$2),
-                onTap: () => controller.insertDraftText(l10n.t(item.$3)),
-              ),
-          ], spacing: BistreSpacing.s8)
-        else
-          bistreColumn([
-            for (var i = 0; i < starters.length; i += 2)
-              bistreRow(
-                [
-                  _WelcomeStarterCard(
-                    icon: starters[i].$1,
-                    title: l10n.t(starters[i].$2),
-                    onTap: () =>
-                        controller.insertDraftText(l10n.t(starters[i].$3)),
-                  ).exp,
-                  if (i + 1 < starters.length)
-                    _WelcomeStarterCard(
-                      icon: starters[i + 1].$1,
-                      title: l10n.t(starters[i + 1].$2),
-                      onTap: () => controller.insertDraftText(
-                        l10n.t(starters[i + 1].$3),
+        FolioFadeSlide(
+          beginOffset: const Offset(0, 0.06),
+          fade: true,
+          duration: BistreMotion.arriving,
+          delay: const Duration(milliseconds: 45),
+          reduceMotionOverride: reduce,
+          child: InkText(
+            l10n.t(L10nKey.chatEmptyIntro),
+            role: InkTextRole.titleLarge,
+            textAlign: TextAlign.center,
+          ),
+        ),
+        if (showStarters) ...[
+          const SizedBox(height: BistreSpacing.s24),
+          FolioFadeSlide(
+            beginOffset: const Offset(0, 0.05),
+            fade: true,
+            duration: BistreMotion.arriving,
+            delay: const Duration(milliseconds: 90),
+            reduceMotionOverride: reduce,
+            child: singleCol
+                ? bistreColumn([
+                    for (final item in starters)
+                      _WelcomeStarterCard(
+                        icon: item.$1,
+                        title: l10n.t(item.$2),
+                        onTap: () =>
+                            controller.insertDraftText(l10n.t(item.$3)),
                       ),
-                    ).exp,
-                ],
-                spacing: BistreSpacing.s8,
-                max: true,
-              ),
-          ], spacing: BistreSpacing.s8),
+                  ], spacing: BistreSpacing.s8)
+                : bistreColumn([
+                    for (var i = 0; i < starters.length; i += 2)
+                      bistreRow(
+                        [
+                          _WelcomeStarterCard(
+                            icon: starters[i].$1,
+                            title: l10n.t(starters[i].$2),
+                            onTap: () => controller.insertDraftText(
+                              l10n.t(starters[i].$3),
+                            ),
+                          ).exp,
+                          if (i + 1 < starters.length)
+                            _WelcomeStarterCard(
+                              icon: starters[i + 1].$1,
+                              title: l10n.t(starters[i + 1].$2),
+                              onTap: () => controller.insertDraftText(
+                                l10n.t(starters[i + 1].$3),
+                              ),
+                            ).exp,
+                        ],
+                        spacing: BistreSpacing.s8,
+                        max: true,
+                      ),
+                  ], spacing: BistreSpacing.s8),
+          ),
+        ],
       ],
-    ], start: true);
+    );
   }
 }
 
