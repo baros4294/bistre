@@ -3,10 +3,8 @@
 
 use std::future::Future;
 use std::io::Write as _;
-use std::pin::Pin;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, mpsc};
-use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
 use bistre_protocol::{
@@ -15,6 +13,9 @@ use bistre_protocol::{
 };
 use serde_json::json;
 
+pub(crate) use crate::off_worker::test_util::{
+    assert_runs_on_blocking_pool, assert_runs_on_blocking_pool_with_check,
+};
 use crate::tests::test_support::TEST_CHAT_MODEL;
 use crate::{InProcessEngine, VaultKey};
 
@@ -22,58 +23,6 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn open_test_engine(dir: &std::path::Path) -> BistreResult<Arc<InProcessEngine>> {
     InProcessEngine::open(dir, Some(VaultKey::generate()?))
-}
-
-/// Proves `fut` dispatches onto Tokio's blocking pool by occupying the sole blocking thread of
-/// a `current_thread` runtime and asserting the first poll returns `Poll::Pending` until the
-/// async side releases the blocking pool.
-pub(crate) fn assert_runs_on_blocking_pool<T, Fut>(
-    make_fut: impl FnOnce() -> Fut,
-) -> Result<T, Box<dyn std::error::Error>>
-where
-    Fut: Future<Output = T>,
-{
-    assert_runs_on_blocking_pool_with_check(make_fut, || Ok(()))
-}
-
-fn assert_runs_on_blocking_pool_with_check<T, Fut>(
-    make_fut: impl FnOnce() -> Fut,
-    while_blocked: impl FnOnce() -> TestResult,
-) -> Result<T, Box<dyn std::error::Error>>
-where
-    Fut: Future<Output = T>,
-{
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .max_blocking_threads(1)
-        .enable_all()
-        .build()?;
-    rt.block_on(async move {
-        let (started_tx, started_rx) = mpsc::channel::<()>();
-        let (release_tx, release_rx) = mpsc::channel::<()>();
-        let blocker = tokio::task::spawn_blocking(move || {
-            assert!(started_tx.send(()).is_ok(), "blocker must signal start");
-            assert!(
-                release_rx.recv_timeout(Duration::from_secs(5)).is_ok(),
-                "async side must release blocking pool"
-            );
-        });
-        started_rx.recv_timeout(Duration::from_secs(5))?;
-
-        let mut fut = Box::pin(make_fut());
-        let waker = Waker::noop();
-        let mut cx = Context::from_waker(waker);
-        let first_poll = Pin::as_mut(&mut fut).poll(&mut cx);
-        let check_res = while_blocked();
-        release_tx.send(())?;
-        blocker.await?;
-        check_res?;
-
-        assert!(
-            matches!(first_poll, Poll::Pending),
-            "RPC completed inline on the async worker instead of offloading to the blocking pool"
-        );
-        Ok(fut.await)
-    })
 }
 
 #[test]

@@ -546,3 +546,116 @@ fn bistre_storage_prod_files_stay_within_sloc_budget() -> TestResult {
     }
     Ok(())
 }
+
+fn find_static_sql_select_format_violations(src: &str) -> Vec<(usize, String)> {
+    let bytes = src.as_bytes();
+    let mut violations = Vec::new();
+    let mut i = 0;
+    let mut line = 1_usize;
+    while let Some(&cur) = bytes.get(i) {
+        if bytes.get(i..i + 2) == Some(b"//") {
+            while let Some(&b) = bytes.get(i) {
+                i += 1;
+                if b == b'\n' {
+                    line += 1;
+                    break;
+                }
+            }
+            continue;
+        }
+        let prev_is_ident = i
+            .checked_sub(1)
+            .and_then(|p| bytes.get(p))
+            .is_some_and(|&b| b.is_ascii_alphanumeric() || b == b'_');
+        if prev_is_ident || bytes.get(i..i + 8) != Some(b"format!(") {
+            if cur == b'\n' {
+                line += 1;
+            }
+            i += 1;
+            continue;
+        }
+        let call_line = line;
+        let args_start = i + 8;
+        let mut j = args_start;
+        let mut depth = 1_usize;
+        let mut in_str = false;
+        while depth > 0
+            && let Some(&b) = bytes.get(j)
+        {
+            if b == b'\n' {
+                line += 1;
+            }
+            if in_str {
+                if b == b'\\' {
+                    if bytes.get(j + 1) == Some(&b'\n') {
+                        line += 1;
+                    }
+                    j = (j + 2).min(bytes.len());
+                    continue;
+                }
+                if b == b'"' {
+                    in_str = false;
+                }
+            } else if b == b'"' {
+                in_str = true;
+            } else if b == b'(' {
+                depth += 1;
+            } else if b == b')' {
+                depth -= 1;
+            }
+            j += 1;
+        }
+        if let Some(span) = src.get(args_start..j.saturating_sub(1)) {
+            for tok in
+                span.split(|c: char| !(c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_'))
+            {
+                if (tok.ends_with("_SELECT") || tok.starts_with("SELECT_"))
+                    && tok.len() > "SELECT_".len()
+                {
+                    violations.push((call_line, tok.to_owned()));
+                }
+            }
+        }
+        i = j;
+    }
+    violations
+}
+
+#[test]
+fn no_runtime_format_on_static_sql_select_constants() -> TestResult {
+    assert_eq!(
+        find_static_sql_select_format_violations(
+            "let sql = format!(\"{THREAD_SELECT} WHERE id = ?1\");\nlet s2 = format!(\n    \"{SELECT_DAG_NODE} WHERE id = ?1\"\n);\nlet ok = format!(\"emoji:{emoji}\");"
+        ),
+        vec![
+            (1, "THREAD_SELECT".to_owned()),
+            (2, "SELECT_DAG_NODE".to_owned()),
+        ]
+    );
+
+    let src_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    collect_prod_rs_files(&src_root, &src_root, &mut files)?;
+
+    let mut violations = Vec::new();
+    for (rel, path) in &files {
+        let src = std::fs::read_to_string(path)?;
+        for (line, ident) in find_static_sql_select_format_violations(&src) {
+            violations.push(format!(
+                "crates/bistre-storage/src/{rel}:{line} uses format! with static SQL constant {ident}"
+            ));
+        }
+    }
+
+    assert!(
+        files.len() >= 40,
+        "expected at least 40 production files under crates/bistre-storage/src/, found {}",
+        files.len()
+    );
+    assert!(
+        violations.is_empty(),
+        "runtime format! on static *_SELECT / SELECT_* SQL constants is forbidden:\n{}",
+        violations.join("\n")
+    );
+    Ok(())
+}

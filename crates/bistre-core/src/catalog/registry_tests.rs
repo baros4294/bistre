@@ -762,13 +762,9 @@ fn effort_levels_round_trip_through_price_cache() -> Result<(), Box<dyn std::err
     Ok(())
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn sync_parsing_and_cache_persistence_run_off_worker()
--> Result<(), Box<dyn std::error::Error>> {
-    use std::sync::{
-        Arc,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
-    };
+#[test]
+fn sync_parsing_and_cache_persistence_run_off_worker() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::off_worker::test_util::assert_runs_on_blocking_pool;
 
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("off_worker_cache.json");
@@ -788,25 +784,8 @@ async fn sync_parsing_and_cache_persistence_run_off_worker()
         .collect();
     let body = serde_json::to_vec(&json!({ "data": models }))?;
 
-    let done = Arc::new(AtomicBool::new(false));
-    let ticks = Arc::new(AtomicUsize::new(0));
-    let ticker_done = Arc::clone(&done);
-    let ticker_ticks = Arc::clone(&ticks);
-    let ticker = tokio::spawn(async move {
-        while !ticker_done.load(Ordering::Relaxed) {
-            tokio::task::yield_now().await;
-            ticker_ticks.fetch_add(1, Ordering::Relaxed);
-        }
-    });
+    assert_runs_on_blocking_pool(|| registry.complete_sync_with_body(Some(body)))?;
 
-    registry.complete_sync_with_body(Some(body)).await;
-    done.store(true, Ordering::Relaxed);
-    ticker.await?;
-
-    assert!(
-        ticks.load(Ordering::Relaxed) >= 1,
-        "concurrent async task must advance while catalog parse and cache write run off-worker"
-    );
     assert_eq!(
         registry
             .snapshot()

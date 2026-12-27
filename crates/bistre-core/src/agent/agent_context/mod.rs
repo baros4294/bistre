@@ -71,10 +71,10 @@ pub(crate) fn load_workspace_roots(storage: &StorageHandle) -> Vec<PathBuf> {
 /// Resolves the target workspace root and relative path for a workspace file tool when
 /// multiple folders are mounted. If `rel_path` starts with `<root_name>/` matching a secondary
 /// root's folder name, routes inside that root; otherwise uses the primary root.
-pub(crate) fn resolve_workspace_path<'a>(
-    roots: &'a [PathBuf],
-    raw_path: &'a str,
-) -> Option<(&'a Path, &'a str)> {
+pub(crate) fn resolve_workspace_path<'r, 'p>(
+    roots: &'r [PathBuf],
+    raw_path: &'p str,
+) -> Option<(&'r Path, &'p str)> {
     let primary = roots.first()?;
     let trimmed = raw_path.trim().trim_start_matches("./");
     if roots.len() > 1
@@ -85,13 +85,35 @@ pub(crate) fn resolve_workspace_path<'a>(
             if root
                 .file_name()
                 .and_then(|n| n.to_str())
-                .is_some_and(|name| name == head)
+                .is_some_and(|name| {
+                    if cfg!(windows) {
+                        name.eq_ignore_ascii_case(head)
+                    } else {
+                        name == head
+                    }
+                })
             {
                 return Some((root.as_path(), tail));
             }
         }
     }
     Some((primary.as_path(), raw_path))
+}
+
+/// Returns the canonical root-qualified path for checkpoints and `ReadLedger` keys:
+/// normalized `rel` for the primary root, or `<root_name>/<rel>` for secondary roots.
+#[must_use]
+pub(crate) fn root_qualified_path(roots: &[PathBuf], root: &Path, rel: &str) -> String {
+    let clean = crate::tools::normalize_rel(rel);
+    if roots.len() <= 1 || roots.first().is_some_and(|p| p == root) {
+        clean
+    } else {
+        let name = root
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("workspace");
+        crate::tools::normalize_rel(&format!("{name}/{clean}"))
+    }
 }
 
 /// Resolves the active web-search setting from `kv_meta["agent.web_search"]`.

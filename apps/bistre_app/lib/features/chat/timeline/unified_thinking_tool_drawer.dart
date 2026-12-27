@@ -318,37 +318,48 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         hoverScale: 1,
         child: BistreSpacing.symV(isLiveToolCard ? 2 : 4).pad(
           bistreRow([
-            RepaintBoundary(
-              child: AnimatedRotation(
-                turns: open ? (isRtl ? -0.25 : 0.25) : 0.0,
-                curve: BistreMotion.easeOut,
-                duration: BistreMotion.overlayDuration(
-                  context,
-                  reduceMotionOverride: widget.reduceMotionOverride,
+            if (_hasPendingApproval) ...[
+              BistreUiIcon.shield.glyph(14, _t.accentWax),
+              const SizedBox(width: 8),
+            ] else ...[
+              RepaintBoundary(
+                child: AnimatedRotation(
+                  turns: open ? (isRtl ? -0.25 : 0.25) : 0.0,
+                  curve: BistreMotion.easeOut,
+                  duration: BistreMotion.overlayDuration(
+                    context,
+                    reduceMotionOverride: widget.reduceMotionOverride,
+                  ),
+                  child: BistreUiIcon.chevronEnd.glyph(12, _t.inkMuted),
                 ),
-                child: BistreUiIcon.chevronEnd.glyph(12, _t.inkMuted),
               ),
-            ),
-            const SizedBox(width: 6),
-            if (widget.isStreaming)
-              BistreSpacing.only(e: 7).pad(
-                isLiveToolCard
-                    ? StreamingPulseDot(
-                        color: _t.accentBrass,
-                        size: 7,
-                        reduceMotionOverride:
-                            widget.reduceMotionOverride || _t.reducedEffects,
-                      )
-                    : bistreDot(
-                        _hasPendingApproval ? _t.accentWax : _t.accentBrass,
-                        6,
-                      ),
-              ),
-            metaText(
-              label,
-              color: isLiveToolCard ? _t.inkPrimary : _t.inkSecondary,
-              flex: 2,
-            ),
+              const SizedBox(width: 6),
+              if (widget.isStreaming)
+                BistreSpacing.only(e: 7).pad(
+                  isLiveToolCard
+                      ? StreamingPulseDot(
+                          color: _t.accentBrass,
+                          size: 7,
+                          reduceMotionOverride:
+                              widget.reduceMotionOverride || _t.reducedEffects,
+                        )
+                      : bistreDot(_t.accentBrass, 6),
+                ),
+            ],
+            _hasPendingApproval
+                ? Flexible(
+                    flex: 2,
+                    child: InkText.label(
+                      label,
+                      color: _t.inkPrimary,
+                      singleLine: true,
+                    ),
+                  )
+                : metaText(
+                    label,
+                    color: isLiveToolCard ? _t.inkPrimary : _t.inkSecondary,
+                    flex: 2,
+                  ),
             if (hasLiveStatus) ...[
               const SizedBox(width: 8),
               widget.liveStatusWidget!.flexible,
@@ -648,6 +659,8 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
           isActiveApproval:
               toolStep.entry.status == 'awaiting_approval' &&
               !rows.any((w) => w is ToolTimelineRow && w.isActiveApproval),
+          suppressApprovalHeader:
+              all.length == 1 && toolStep.entry.status == 'awaiting_approval',
           onToolApproval: widget.onToolApproval,
           onApproveOnce: widget.onApproveOnce,
           onApproveChat: widget.onApproveChat,

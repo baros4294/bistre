@@ -2,7 +2,6 @@
 //! `DurableRun::ensure_turn_snapshot`, and `RunEffectAdapter` persistence offload SQLite I/O
 //! onto Tokio's blocking pool without starving the async worker.
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -20,6 +19,9 @@ use super::run_machine::interpreter::{RunEffectAdapter, RunMachineHydration};
 use super::run_machine::{RunEffect, RunKind, RunMachineConfig, RunMachineState};
 use crate::agent::RunApprovalPolicy;
 use crate::credentials::KeyRing;
+use crate::off_worker::test_util::{
+    assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
+};
 use crate::providers::AtomicStopSignal;
 use crate::registry::{CatalogScope, ModalitySet};
 use crate::tests::test_support::{self, TEST_CHAT_MODEL};
@@ -146,180 +148,143 @@ impl OffloadHarness {
     }
 }
 
-async fn run_with_current_thread_ticker<T, Fut>(
-    fut: Fut,
-) -> Result<(T, usize), tokio::task::JoinError>
-where
-    Fut: Future<Output = T>,
-{
-    let done = Arc::new(AtomicBool::new(false));
-    let ticks = Arc::new(AtomicUsize::new(0));
-    let done_bg = Arc::clone(&done);
-    let ticks_bg = Arc::clone(&ticks);
-    let ticker = tokio::spawn(async move {
-        while !done_bg.load(Ordering::Relaxed) {
-            ticks_bg.fetch_add(1, Ordering::Relaxed);
-            tokio::task::yield_now().await;
-        }
-    });
-    let out = fut.await;
-    done.store(true, Ordering::Relaxed);
-    ticker.await?;
-    Ok((out, ticks.load(Ordering::Relaxed)))
-}
+#[test]
+fn ensure_turn_snapshot_offloads_to_blocking_pool_on_current_thread() -> TestResult {
+    run_with_single_blocking_thread(|| async {
+        let harness = OffloadHarness::new()?;
+        let mut run = harness.durable_run();
 
-#[tokio::test(flavor = "current_thread")]
-async fn ensure_turn_snapshot_offloads_to_blocking_pool_on_current_thread() -> TestResult {
-    let harness = OffloadHarness::new()?;
-    let mut run = harness.durable_run();
+        let (mode, ctx_window) = assert_future_runs_on_blocking_pool(async {
+            let snap = run.ensure_turn_snapshot().await.map_err(|(e, _)| e)?;
+            Ok::<(ThreadMode, Option<u64>), bistre_protocol::BistreError>((
+                snap.mode,
+                snap.ctx_window,
+            ))
+        })
+        .await??;
+        assert_eq!(mode, ThreadMode::Act);
+        assert_eq!(ctx_window, Some(64_000));
 
-    let (first_res, miss_ticks) = run_with_current_thread_ticker(async {
-        let snap = run.ensure_turn_snapshot().await.map_err(|(e, _)| e)?;
-        Ok::<(ThreadMode, Option<u64>), bistre_protocol::BistreError>((snap.mode, snap.ctx_window))
+        let hit_mode = assert_future_runs_on_blocking_pool(async {
+            let snap = run.ensure_turn_snapshot().await.map_err(|(e, _)| e)?;
+            Ok::<ThreadMode, bistre_protocol::BistreError>(snap.mode)
+        })
+        .await??;
+        assert_eq!(hit_mode, ThreadMode::Act);
+        Ok(())
     })
-    .await?;
-    let (mode, ctx_window) = first_res?;
-    assert_eq!(mode, ThreadMode::Act);
-    assert_eq!(ctx_window, Some(64_000));
-    assert!(
-        miss_ticks >= 1,
-        "ensure_turn_snapshot cache miss must yield current-thread worker to blocking pool"
-    );
-
-    let (second_res, hit_ticks) = run_with_current_thread_ticker(async {
-        let snap = run.ensure_turn_snapshot().await.map_err(|(e, _)| e)?;
-        Ok::<ThreadMode, bistre_protocol::BistreError>(snap.mode)
-    })
-    .await?;
-    assert_eq!(second_res?, ThreadMode::Act);
-    assert!(
-        hit_ticks >= 1,
-        "ensure_turn_snapshot mode check must yield current-thread worker to blocking pool"
-    );
-    Ok(())
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn handle_effect_and_sync_ui_step_offload_persistence_on_current_thread() -> TestResult {
-    let harness = OffloadHarness::new()?;
-    let mut run = harness.durable_run();
-    let mut state = RunMachineState::new(RunMachineConfig {
-        run_id: harness.run_id.clone(),
-        thread_id: harness.thread_id.clone(),
-        kind: RunKind::Primary,
-        max_steps: 4,
-        max_transport_retries: 2,
-        max_consecutive_tool_failures: 3,
-    });
+#[test]
+fn handle_effect_and_sync_ui_step_offload_persistence_on_current_thread() -> TestResult {
+    run_with_single_blocking_thread(|| async {
+        let harness = OffloadHarness::new()?;
+        let mut run = harness.durable_run();
+        let mut state = RunMachineState::new(RunMachineConfig {
+            run_id: harness.run_id.clone(),
+            thread_id: harness.thread_id.clone(),
+            kind: RunKind::Primary,
+            max_steps: 4,
+            max_transport_retries: 2,
+            max_consecutive_tool_failures: 3,
+        });
 
-    let ((), sync_ticks) = run_with_current_thread_ticker(run.sync_ui_step(1)).await?;
-    assert!(sync_ticks >= 1, "sync_ui_step must offload emit_logged");
+        assert_future_runs_on_blocking_pool(run.sync_ui_step(1)).await?;
 
-    let (tr_res, tr_ticks) = run_with_current_thread_ticker(Box::pin(run.handle_effect(
-        &mut state,
-        RunEffect::TransitionStatus {
-            from: RunStatus::Running,
-            to: RunStatus::WaitingForTasks,
-            error_key: None,
-        },
-    )))
-    .await?;
-    assert!(tr_res?.is_none());
-    assert!(
-        tr_ticks >= 1,
-        "TransitionStatus must offload persist_live_status"
-    );
-    let mid = harness
-        .storage
-        .get_agent_run(&harness.run_id)?
-        .ok_or("missing persisted agent run")?;
-    assert_eq!(mid.status, RunStatus::WaitingForTasks);
-
-    let (resume_res, resume_ticks) = run_with_current_thread_ticker(Box::pin(run.handle_effect(
-        &mut state,
-        RunEffect::TransitionStatus {
-            from: RunStatus::WaitingForTasks,
-            to: RunStatus::Running,
-            error_key: None,
-        },
-    )))
-    .await?;
-    assert!(resume_res?.is_none());
-    assert!(resume_ticks >= 1, "resume TransitionStatus must offload");
-
-    let (diag_res, diag_ticks) = run_with_current_thread_ticker(Box::pin(run.handle_effect(
-        &mut state,
-        RunEffect::EmitDiagnostic {
-            key: DiagnosticKey::ProviderStreamInterrupted,
-            detail_code: Some("offload_test".to_owned()),
-        },
-    )))
-    .await?;
-    assert!(diag_res?.is_none());
-    assert!(
-        diag_ticks >= 1,
-        "EmitDiagnostic must offload emit_diag_logged"
-    );
-
-    let (fin_res, fin_ticks) = run_with_current_thread_ticker(Box::pin(run.handle_effect(
-        &mut state,
-        RunEffect::FinalizeRun {
-            final_status: RunStatus::Completed,
-            error_key: None,
-            step_index: 1,
-            total_cost: MoneyMicros::ZERO,
-        },
-    )))
-    .await?;
-    assert!(fin_res?.is_none());
-    assert!(fin_ticks >= 1, "FinalizeRun must offload finish_run");
-
-    let persisted = harness
-        .storage
-        .get_agent_run(&harness.run_id)?
-        .ok_or("missing persisted agent run")?;
-    assert_eq!(persisted.status, RunStatus::Completed);
-    Ok(())
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn execute_durable_stream_loop_startup_offloads_on_current_thread() -> TestResult {
-    let harness = OffloadHarness::new()?;
-    harness.stop_signal.request_user_cancel();
-
-    let ((stream_node_id, cancelled, failed), ticks) =
-        run_with_current_thread_ticker(Box::pin(execute_durable_stream_loop(
-            &harness.storage,
-            &harness.services,
-            &harness.events_tx,
-            &harness.stop_signal,
-            &harness.thread_id,
-            &harness.run_id,
-            harness.leaf_id.clone(),
-            "stream-node-start".to_owned(),
-            &harness.provider,
-            &harness.keys,
-            TEST_CHAT_MODEL,
-            "You are a helpful assistant.",
-            GenerationParams::default(),
-            false,
-            4,
-            RunMachineHydration::default(),
+        let tr_res = assert_future_runs_on_blocking_pool(Box::pin(run.handle_effect(
+            &mut state,
+            RunEffect::TransitionStatus {
+                from: RunStatus::Running,
+                to: RunStatus::WaitingForTasks,
+                error_key: None,
+            },
         )))
-        .await?;
-    assert_eq!(stream_node_id, "stream-node-start");
-    assert!(cancelled);
-    assert!(!failed);
-    assert!(
-        ticks >= 1,
-        "execute_durable_stream_loop startup reads must offload onto blocking pool"
-    );
-    let persisted = harness
-        .storage
-        .get_agent_run(&harness.run_id)?
-        .ok_or("missing persisted agent run")?;
-    assert_eq!(persisted.status, RunStatus::Cancelled);
-    Ok(())
+        .await??;
+        assert!(tr_res.is_none());
+        let mid = harness
+            .storage
+            .get_agent_run(&harness.run_id)?
+            .ok_or("missing persisted agent run")?;
+        assert_eq!(mid.status, RunStatus::WaitingForTasks);
+
+        let resume_res = assert_future_runs_on_blocking_pool(Box::pin(run.handle_effect(
+            &mut state,
+            RunEffect::TransitionStatus {
+                from: RunStatus::WaitingForTasks,
+                to: RunStatus::Running,
+                error_key: None,
+            },
+        )))
+        .await??;
+        assert!(resume_res.is_none());
+
+        let diag_res = assert_future_runs_on_blocking_pool(Box::pin(run.handle_effect(
+            &mut state,
+            RunEffect::EmitDiagnostic {
+                key: DiagnosticKey::ProviderStreamInterrupted,
+                detail_code: Some("offload_test".to_owned()),
+            },
+        )))
+        .await??;
+        assert!(diag_res.is_none());
+
+        let fin_res = assert_future_runs_on_blocking_pool(Box::pin(run.handle_effect(
+            &mut state,
+            RunEffect::FinalizeRun {
+                final_status: RunStatus::Completed,
+                error_key: None,
+                step_index: 1,
+                total_cost: MoneyMicros::ZERO,
+            },
+        )))
+        .await??;
+        assert!(fin_res.is_none());
+
+        let persisted = harness
+            .storage
+            .get_agent_run(&harness.run_id)?
+            .ok_or("missing persisted agent run")?;
+        assert_eq!(persisted.status, RunStatus::Completed);
+        Ok(())
+    })
+}
+
+#[test]
+fn execute_durable_stream_loop_startup_offloads_on_current_thread() -> TestResult {
+    run_with_single_blocking_thread(|| async {
+        let harness = OffloadHarness::new()?;
+        harness.stop_signal.request_user_cancel();
+
+        let (stream_node_id, cancelled, failed) =
+            assert_future_runs_on_blocking_pool(Box::pin(execute_durable_stream_loop(
+                &harness.storage,
+                &harness.services,
+                &harness.events_tx,
+                &harness.stop_signal,
+                &harness.thread_id,
+                &harness.run_id,
+                harness.leaf_id.clone(),
+                "stream-node-start".to_owned(),
+                &harness.provider,
+                &harness.keys,
+                TEST_CHAT_MODEL,
+                "You are a helpful assistant.",
+                GenerationParams::default(),
+                false,
+                4,
+                RunMachineHydration::default(),
+            )))
+            .await?;
+        assert_eq!(stream_node_id, "stream-node-start");
+        assert!(cancelled);
+        assert!(!failed);
+        let persisted = harness
+            .storage
+            .get_agent_run(&harness.run_id)?
+            .ok_or("missing persisted agent run")?;
+        assert_eq!(persisted.status, RunStatus::Cancelled);
+        Ok(())
+    })
 }
 
 #[tokio::test(flavor = "current_thread")]

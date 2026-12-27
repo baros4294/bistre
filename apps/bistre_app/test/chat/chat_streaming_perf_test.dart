@@ -347,7 +347,7 @@ void main() {
     await withShell(tester, gw: gw, (shell) async {
       gw.emit(RunStartedEvent(threadId: chat.id, nodeId: 'live'));
       await tester.pump(const Duration(milliseconds: 100));
-      final feed = find.byType(CustomScrollView).last;
+      final feed = find.bySubtype<CustomScrollView>().last;
       final pos = tester
           .state<ScrollableState>(
             find.descendant(of: feed, matching: find.byType(Scrollable)).first,
@@ -455,7 +455,7 @@ void main() {
         await tester.pump();
         gw.emit(RunStartedEvent(threadId: chat.id, nodeId: 'live'));
         await tester.pump(const Duration(milliseconds: 50));
-        final feed = find.byType(CustomScrollView).last;
+        final feed = find.bySubtype<CustomScrollView>().last;
         final pos = tester
             .state<ScrollableState>(
               find
@@ -653,7 +653,7 @@ void main() {
           ),
         );
         await tester.pump();
-        final feed = find.byType(CustomScrollView).last;
+        final feed = find.bySubtype<CustomScrollView>().last;
         final verticalScroll = tester.state<ScrollableState>(
           find.descendant(of: feed, matching: find.byType(Scrollable)).first,
         );

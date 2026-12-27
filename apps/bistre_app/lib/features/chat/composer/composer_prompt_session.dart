@@ -123,10 +123,22 @@ class ComposerPromptHostState extends State<ComposerPromptHost> {
     child: widget.child,
   );
 
+  List<String> _workspaceTags() {
+    final seen = <String>{};
+    for (final p in widget.controller.catalog.library.promptTemplates) {
+      for (final t in p.tags) {
+        final norm = t.trim().toLowerCase();
+        if (norm.isNotEmpty) seen.add(norm);
+      }
+    }
+    return seen.toList()..sort();
+  }
+
   Widget _buildOverlay(BuildContext context) => _editorOpen
       ? PromptEditorDialog(
           initial: _editingPrompt,
           initialBody: _editorInitialBody,
+          availableTags: _workspaceTags(),
           reduceMotionOverride: widget.controller.reduceMotionOverride,
           onCancel: _dismissModal,
           onSave: (draft) async {

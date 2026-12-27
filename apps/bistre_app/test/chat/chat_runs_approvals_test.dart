@@ -236,6 +236,8 @@ void main() {
     }
     await withShell(t, (s) async {
       await _pauseEdit(s);
+      await t.tap(find.byKey(const Key('tool_approval_scope_trigger')));
+      await _pump(t, 4);
       await t.tap(_txt(s, L10nKey.toolApproveChat));
       await _pump(t, 10);
       final a = s.gateway.callsTo('respondToolApproval').single.args;

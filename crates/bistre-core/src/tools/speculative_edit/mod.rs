@@ -224,18 +224,5 @@ fn resolve_confined_path(roots: &[PathBuf], raw: &str) -> BistreResult<(PathBuf,
     Ok((root.to_path_buf(), clean))
 }
 
-#[cfg(feature = "desktop-host")]
-pub(super) fn snapshot_key(roots: &[PathBuf], root: &Path, rel: &str) -> String {
-    if roots.len() <= 1 || roots.first().is_some_and(|p| p == root) {
-        rel.to_owned()
-    } else {
-        let name = root
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("workspace");
-        format!("{name}/{rel}")
-    }
-}
-
 #[cfg(test)]
 mod tests;

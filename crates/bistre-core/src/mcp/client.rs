@@ -16,8 +16,8 @@ pub use super::http_transport::McpHttpTransport;
 use super::http_transport::{McpHeaderSpec, mcp_headers, validate_remote_mcp_url};
 use super::mcp_support::{CancellationToken, mcp_err};
 use crate::mcp_era::{
-    HttpEra, MAX_MRTR_ROUNDS, ToolsPaginator, http_era_key, parse_input_required,
-    remember_http_era, with_modern_meta, with_mrtr_responses,
+    HttpEra, MAX_MRTR_ROUNDS, ToolsPaginator, http_era_key, parse_input_required, with_modern_meta,
+    with_mrtr_responses,
 };
 
 /// Hard cap on per-tool MCP output payloads (`256 KiB`, ADR-0006).
@@ -338,7 +338,7 @@ pub async fn close_http_session(
         McpAuth::Static(bearer_token),
         CancellationToken::new(),
     );
-    session.resume(era);
+    session.resume(era, None);
     session.close().await;
 }
 
@@ -400,13 +400,14 @@ async fn discover_http_mcp_server_inner(
     let mut session = McpSession::new(
         transport,
         &server.id,
-        key.clone(),
+        key,
         url,
         auth,
         CancellationToken::new(),
     );
-    session.open().await?;
-    remember_http_era(&session.era_key, &server.id, session.era());
+    if let Some(old_era) = session.open_and_install().await? {
+        session.close_superseded_era(old_era).await;
+    }
     let mut pager = ToolsPaginator::default();
     while let Some((page, params)) = pager.next_page() {
         let list_body = request(2 + page, "tools/list", &session.params(params));

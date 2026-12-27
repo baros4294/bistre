@@ -5,7 +5,16 @@ use rusqlite::params;
 
 use crate::{StorageHandle, thread_repo::exec_cached};
 
-const BG_TASK_SELECT: &str = "SELECT id, thread_id, run_id, label, command, status, is_daemon, exit_code, output_tail, output_overflow_path, started_at_ms, finished_at_ms FROM background_tasks";
+macro_rules! bg_task_select_sql {
+    ($suffix:literal) => {
+        concat!(
+            "SELECT id, thread_id, run_id, label, command, status, is_daemon, exit_code, output_tail, output_overflow_path, started_at_ms, finished_at_ms FROM background_tasks",
+            $suffix
+        )
+    };
+}
+
+const BG_TASK_BY_ID_SQL: &str = bg_task_select_sql!(" WHERE id = ?1");
 
 fn map_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<BackgroundTaskRecord> {
     let is_daemon_raw: i64 = row.get(6)?;
@@ -42,7 +51,7 @@ impl StorageHandle {
     pub fn get_background_task(&self, task_id: &str) -> BistreResult<Option<BackgroundTaskRecord>> {
         crate::query_opt(
             &*self.open_reader()?,
-            &format!("{BG_TASK_SELECT} WHERE id = ?1"),
+            BG_TASK_BY_ID_SQL,
             params![task_id],
             map_row,
         )
@@ -59,13 +68,24 @@ impl StorageHandle {
 
     /// Reconciles any `running` rows left behind by a prior crashed process as `interrupted`.
     pub fn reconcile_stale_background_tasks(&self, now_ms: i64) -> BistreResult<u64> {
+        let has_running: bool = crate::query_one(
+            &*self.open_reader()?,
+            "SELECT EXISTS(SELECT 1 FROM background_tasks WHERE status = 'running')",
+            [],
+            |row| row.get(0),
+        )?;
+        if !has_running {
+            return Ok(0);
+        }
         let sql = "UPDATE background_tasks SET status = 'interrupted', finished_at_ms = COALESCE(finished_at_ms, ?1) WHERE status = 'running'";
         Ok(u64::try_from(self.write_exec(sql, [now_ms])?).unwrap_or(0))
     }
 }
 
-pub(crate) const LIST_BG_TASKS_ALL_SQL: &str = "SELECT id, thread_id, run_id, label, command, status, is_daemon, exit_code, output_tail, output_overflow_path, started_at_ms, finished_at_ms FROM background_tasks ORDER BY started_at_ms DESC LIMIT ?1";
-pub(crate) const LIST_BG_TASKS_BY_THREAD_SQL: &str = "SELECT id, thread_id, run_id, label, command, status, is_daemon, exit_code, output_tail, output_overflow_path, started_at_ms, finished_at_ms FROM background_tasks WHERE thread_id = ?1 ORDER BY started_at_ms DESC LIMIT ?2";
+pub(crate) const LIST_BG_TASKS_ALL_SQL: &str =
+    bg_task_select_sql!(" ORDER BY started_at_ms DESC LIMIT ?1");
+pub(crate) const LIST_BG_TASKS_BY_THREAD_SQL: &str =
+    bg_task_select_sql!(" WHERE thread_id = ?1 ORDER BY started_at_ms DESC LIMIT ?2");
 
 pub(crate) fn list_background_tasks_on(
     conn: &rusqlite::Connection,

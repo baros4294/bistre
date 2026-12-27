@@ -12,12 +12,17 @@ use bistre_storage::failpoints::{FailAction, FailpointScope};
 use serde_json::json;
 use tempfile::TempDir;
 
-use super::{execute_workspace_rewind, preview_workspace_rewind, rewind_single_checkpoint};
+use super::{
+    checkpoint_forward_diff, execute_workspace_rewind, preview_workspace_rewind,
+    rewind_single_checkpoint,
+};
+use crate::agent_context::{WorkspaceToolRun, run_workspace_file_tool};
 use crate::tools::engine_ops::EngineRewindClient as _;
 use crate::tools::{ReadLedger, tool_edit_with_mode};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 type WorkspaceFixture = (TempDir, Arc<StorageHandle>, PathBuf, String);
+type MultiRootFixture = (TempDir, Arc<StorageHandle>, PathBuf, PathBuf, String);
 
 fn setup_workspace() -> Result<WorkspaceFixture, Box<dyn std::error::Error>> {
     let tmp = tempfile::tempdir()?;
@@ -138,7 +143,8 @@ fn records_node_id_and_previews_multi_turn_diffs_without_false_conflicts() -> Te
     );
 
     let target = RewindTarget::Turn { node_id: u1_id };
-    let preview = preview_workspace_rewind(&storage, &ws, &tid, &target, false)?;
+    let preview =
+        preview_workspace_rewind(&storage, std::slice::from_ref(&ws), &tid, &target, false)?;
     assert!(!preview.has_conflicts);
     assert_eq!(preview.files.len(), 3);
     let a_prev = preview
@@ -170,7 +176,7 @@ fn executes_multi_turn_rewind_and_captures_undoable_safety_snapshots() -> TestRe
     let target = RewindTarget::Turn { node_id: u1_id };
     let res = execute_workspace_rewind(
         &storage,
-        &ws,
+        std::slice::from_ref(&ws),
         &tid,
         &target,
         &HashSet::new(),
@@ -194,7 +200,7 @@ fn executes_multi_turn_rewind_and_captures_undoable_safety_snapshots() -> TestRe
         .map(|(id, _)| id.clone())
         .ok_or("missing safety checkpoint")?;
     assert_eq!(
-        rewind_single_checkpoint(&storage, &ws, &a_safety)?,
+        rewind_single_checkpoint(&storage, std::slice::from_ref(&ws), &a_safety)?,
         "src/a.txt"
     );
     assert_eq!(std::fs::read_to_string(ws.join("src/a.txt"))?, "v2\nkeep\n");
@@ -214,13 +220,15 @@ fn detects_external_conflicts_and_honors_skip_or_explicit_overwrite() -> TestRes
 
     bistre_protocol::atomic_write_bytes(&ws.join("src/a.txt"), b"external-edit\nkeep\n")?;
     let target = RewindTarget::Turn { node_id: u1_id };
-    let preview = preview_workspace_rewind(&storage, &ws, &tid, &target, false)?;
+    let preview =
+        preview_workspace_rewind(&storage, std::slice::from_ref(&ws), &tid, &target, false)?;
     let first = preview.files.first().ok_or("missing file preview")?;
     assert!(preview.has_conflicts && first.has_external_conflict);
     assert!(first.diff_text.contains("-external-edit") && first.diff_text.contains("+v0"));
 
     let empty = HashSet::new();
-    let blocked = execute_workspace_rewind(&storage, &ws, &tid, &target, &empty, &empty);
+    let ws_roots = std::slice::from_ref(&ws);
+    let blocked = execute_workspace_rewind(&storage, ws_roots, &tid, &target, &empty, &empty);
     assert_eq!(
         blocked.err().map(|e| e.key),
         Some(DiagnosticKey::ToolStaleRead)
@@ -231,14 +239,14 @@ fn detects_external_conflicts_and_honors_skip_or_explicit_overwrite() -> TestRes
     );
 
     let skip_set: HashSet<String> = ["src/a.txt".to_owned()].into_iter().collect();
-    let skipped = execute_workspace_rewind(&storage, &ws, &tid, &target, &empty, &skip_set)?;
+    let skipped = execute_workspace_rewind(&storage, ws_roots, &tid, &target, &empty, &skip_set)?;
     assert_eq!(skipped.skipped_files, vec!["src/a.txt".to_owned()]);
     assert_eq!(
         std::fs::read_to_string(ws.join("src/a.txt"))?,
         "external-edit\nkeep\n"
     );
 
-    let forced = execute_workspace_rewind(&storage, &ws, &tid, &target, &skip_set, &empty)?;
+    let forced = execute_workspace_rewind(&storage, ws_roots, &tid, &target, &skip_set, &empty)?;
     assert_eq!(forced.restored_files, vec!["src/a.txt".to_owned()]);
     assert_eq!(std::fs::read_to_string(ws.join("src/a.txt"))?, "v0\nkeep\n");
     Ok(())
@@ -364,7 +372,14 @@ fn preflight_conflict_aborts_before_disk_writes() -> TestResult {
 
     let target = RewindTarget::Turn { node_id: u1_id };
     let empty = HashSet::new();
-    let err = execute_workspace_rewind(&storage, &ws, &tid, &target, &empty, &empty);
+    let err = execute_workspace_rewind(
+        &storage,
+        std::slice::from_ref(&ws),
+        &tid,
+        &target,
+        &empty,
+        &empty,
+    );
     assert_eq!(err.err().map(|e| e.key), Some(DiagnosticKey::ToolStaleRead));
     assert_eq!(std::fs::read_to_string(ws.join("src/b.txt"))?, "b1\n");
     assert_eq!(
@@ -402,7 +417,14 @@ fn preflight_missing_blob_leaves_files_untouched() -> TestResult {
     let err = {
         let mut fp = FailpointScope::new();
         fp.arm_once_current_thread("rewind_missing_target_blob", FailAction::Hit, 1);
-        execute_workspace_rewind(&storage, &ws, &tid, &target, &empty, &empty)
+        execute_workspace_rewind(
+            &storage,
+            std::slice::from_ref(&ws),
+            &tid,
+            &target,
+            &empty,
+            &empty,
+        )
     };
     assert_eq!(
         err.err().map(|e| e.key),
@@ -435,7 +457,14 @@ fn apply_failure_rolls_back_reverse_order() -> TestResult {
     let err = {
         let mut fp = FailpointScope::new();
         fp.arm_once_current_thread("rewind_apply_file", FailAction::Error, 2);
-        execute_workspace_rewind(&storage, &ws, &tid, &target, &empty, &empty)
+        execute_workspace_rewind(
+            &storage,
+            std::slice::from_ref(&ws),
+            &tid,
+            &target,
+            &empty,
+            &empty,
+        )
     };
     assert_eq!(err.err().map(|e| e.key), Some(DiagnosticKey::InternalError));
     assert!(std::fs::symlink_metadata(ws.join("src/del.txt")).is_err());
@@ -449,7 +478,14 @@ fn apply_failure_rolls_back_reverse_order() -> TestResult {
         cp_count_before
     );
 
-    let retried = execute_workspace_rewind(&storage, &ws, &tid, &target, &empty, &empty)?;
+    let retried = execute_workspace_rewind(
+        &storage,
+        std::slice::from_ref(&ws),
+        &tid,
+        &target,
+        &empty,
+        &empty,
+    )?;
     assert_eq!(retried.restored_files.len(), 3);
     assert_eq!(std::fs::read_to_string(ws.join("src/a.txt"))?, "v0\nkeep\n");
     assert_eq!(
@@ -483,11 +519,15 @@ fn turn_rewind_excludes_earlier_turn_safety_checkpoints() -> TestResult {
     let cp_a = turn1_edit
         .checkpoint_id
         .ok_or("missing turn 1 checkpoint")?;
-    assert_eq!(rewind_single_checkpoint(&storage, &ws, &cp_a)?, "src/a.txt");
+    let ws_roots = std::slice::from_ref(&ws);
+    assert_eq!(
+        rewind_single_checkpoint(&storage, ws_roots, &cp_a)?,
+        "src/a.txt"
+    );
     assert_eq!(std::fs::read_to_string(ws.join("src/a.txt"))?, "v0\nkeep\n");
 
     let turn2_target = RewindTarget::Turn { node_id: u2_id };
-    let preview = preview_workspace_rewind(&storage, &ws, &tid, &turn2_target, false)?;
+    let preview = preview_workspace_rewind(&storage, ws_roots, &tid, &turn2_target, false)?;
     assert!(!preview.files.iter().any(|f| f.file_path == "src/a.txt"));
     assert_eq!(preview.files.len(), 1);
     assert_eq!(
@@ -496,7 +536,7 @@ fn turn_rewind_excludes_earlier_turn_safety_checkpoints() -> TestResult {
     );
 
     let empty = HashSet::new();
-    let res = execute_workspace_rewind(&storage, &ws, &tid, &turn2_target, &empty, &empty)?;
+    let res = execute_workspace_rewind(&storage, ws_roots, &tid, &turn2_target, &empty, &empty)?;
     assert_eq!(res.restored_files, vec!["src/b.txt".to_owned()]);
     assert_eq!(std::fs::read_to_string(ws.join("src/a.txt"))?, "v0\nkeep\n");
     assert_eq!(std::fs::read_to_string(ws.join("src/b.txt"))?, "b0\n");
@@ -577,5 +617,283 @@ async fn engine_rewind_failure_invalidates_read_ledger() -> TestResult {
             .has_read(&thread.id, "src/engine_rb_fail.txt")
     );
     assert_eq!(engine.storage.list_nodes(&thread.id)?.len(), 2);
+    Ok(())
+}
+
+fn setup_multi_root_workspace() -> Result<MultiRootFixture, Box<dyn std::error::Error>> {
+    let tmp = tempfile::tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(tmp.path().join("multi.sqlite3"))?;
+    let thread = storage.create_thread(None, "MultiRoot", ThreadMode::Act, None, None)?;
+    let app = tmp.path().join("app");
+    let lib = tmp.path().join("lib");
+    std::fs::create_dir_all(app.join("src"))?;
+    std::fs::create_dir_all(lib.join("src"))?;
+    bistre_protocol::atomic_write_bytes(&app.join("Cargo.toml"), b"name = \"app\"\n")?;
+    bistre_protocol::atomic_write_bytes(&app.join("src/helper.rs"), b"pub fn app_helper() {}\n")?;
+    bistre_protocol::atomic_write_bytes(&app.join("src/del.rs"), b"pub fn keep_app() {}\n")?;
+    bistre_protocol::atomic_write_bytes(&lib.join("Cargo.toml"), b"name = \"lib\"\n")?;
+    bistre_protocol::atomic_write_bytes(&lib.join("src/del.rs"), b"pub fn lib_del() {}\n")?;
+    Ok((tmp, storage, app, lib, thread.id))
+}
+
+#[test]
+fn multi_root_secondary_edit_create_delete_rewind_leaves_primary_untouched() -> TestResult {
+    let (_tmp, storage, app, lib, tid) = setup_multi_root_workspace()?;
+    let roots = vec![app.clone(), lib.clone()];
+    let ledger = ReadLedger::default();
+    let (u1_id, a1_id) = append_turn(&storage, &tid, None, "Edit lib", "Done")?;
+    let ctx = WorkspaceToolRun {
+        storage: &storage,
+        read_ledger: &ledger,
+        roots: &roots,
+        thread_id: &tid,
+        run_id: Some("r1"),
+        node_id: Some(&a1_id),
+        data_dir: None,
+    };
+
+    let edit_out = run_workspace_file_tool(
+        &ctx,
+        "edit",
+        &json!({ "path": "lib/Cargo.toml", "target": "lib", "replacement": "lib-v2" }),
+    )?;
+    run_workspace_file_tool(
+        &ctx,
+        "write",
+        &json!({ "path": "lib/src/helper.rs", "content": "pub fn lib_helper() {}\n" }),
+    )?;
+    run_workspace_file_tool(&ctx, "fs_delete", &json!({ "path": "lib/src/del.rs" }))?;
+
+    let edit_cp = edit_out.checkpoint_id.ok_or("missing edit checkpoint")?;
+    let diff = checkpoint_forward_diff(&storage, &roots, &edit_cp)?
+        .ok_or("missing secondary-root forward diff")?;
+    assert!(diff.contains("-name = \"lib\"") && diff.contains("+name = \"lib-v2\""));
+
+    let target = RewindTarget::Turn { node_id: u1_id };
+    let preview = preview_workspace_rewind(&storage, &roots, &tid, &target, false)?;
+    assert!(!preview.has_conflicts && preview.files.len() == 3);
+    assert_eq!(
+        preview
+            .files
+            .iter()
+            .find(|f| f.file_path == "lib/Cargo.toml")
+            .map(|f| f.action),
+        Some(RewindFileAction::Restore)
+    );
+    assert_eq!(
+        preview
+            .files
+            .iter()
+            .find(|f| f.file_path == "lib/src/helper.rs")
+            .map(|f| f.action),
+        Some(RewindFileAction::Delete)
+    );
+    assert_eq!(
+        preview
+            .files
+            .iter()
+            .find(|f| f.file_path == "lib/src/del.rs")
+            .map(|f| f.action),
+        Some(RewindFileAction::Recreate)
+    );
+
+    let res = execute_workspace_rewind(
+        &storage,
+        &roots,
+        &tid,
+        &target,
+        &HashSet::new(),
+        &HashSet::new(),
+    )?;
+    assert_eq!(res.restored_files.len(), 3);
+    assert_eq!(
+        std::fs::read_to_string(lib.join("Cargo.toml"))?,
+        "name = \"lib\"\n"
+    );
+    assert!(std::fs::symlink_metadata(lib.join("src/helper.rs")).is_err());
+    assert_eq!(
+        std::fs::read_to_string(lib.join("src/del.rs"))?,
+        "pub fn lib_del() {}\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(app.join("Cargo.toml"))?,
+        "name = \"app\"\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(app.join("src/helper.rs"))?,
+        "pub fn app_helper() {}\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(app.join("src/del.rs"))?,
+        "pub fn keep_app() {}\n"
+    );
+    Ok(())
+}
+
+#[test]
+fn multi_root_same_filename_edits_in_one_turn_plan_and_restore_independently() -> TestResult {
+    let (_tmp, storage, app, lib, tid) = setup_multi_root_workspace()?;
+    let roots = vec![app.clone(), lib.clone()];
+    let ledger = ReadLedger::default();
+    let (u1_id, a1_id) = append_turn(&storage, &tid, None, "Edit both Cargo.toml", "Done")?;
+    let ctx = WorkspaceToolRun {
+        storage: &storage,
+        read_ledger: &ledger,
+        roots: &roots,
+        thread_id: &tid,
+        run_id: Some("r1"),
+        node_id: Some(&a1_id),
+        data_dir: None,
+    };
+
+    run_workspace_file_tool(
+        &ctx,
+        "edit",
+        &json!({ "path": "Cargo.toml", "target": "app", "replacement": "app-v2" }),
+    )?;
+    run_workspace_file_tool(
+        &ctx,
+        "edit",
+        &json!({ "path": "lib/Cargo.toml", "target": "lib", "replacement": "lib-v2" }),
+    )?;
+    bistre_protocol::atomic_write_bytes(&lib.join("Cargo.toml"), b"name = \"lib-ext\"\n")?;
+
+    let target = RewindTarget::Turn { node_id: u1_id };
+    let preview = preview_workspace_rewind(&storage, &roots, &tid, &target, false)?;
+    assert!(preview.has_conflicts && preview.files.len() == 2);
+    let app_prev = preview
+        .files
+        .iter()
+        .find(|f| f.file_path == "Cargo.toml")
+        .ok_or("missing primary Cargo.toml preview")?;
+    let lib_prev = preview
+        .files
+        .iter()
+        .find(|f| f.file_path == "lib/Cargo.toml")
+        .ok_or("missing secondary lib/Cargo.toml preview")?;
+    assert!(!app_prev.has_external_conflict && lib_prev.has_external_conflict);
+
+    let overwrite: HashSet<String> = ["lib/Cargo.toml".to_owned()].into_iter().collect();
+    let res =
+        execute_workspace_rewind(&storage, &roots, &tid, &target, &overwrite, &HashSet::new())?;
+    assert_eq!(
+        std::fs::read_to_string(app.join("Cargo.toml"))?,
+        "name = \"app\"\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(lib.join("Cargo.toml"))?,
+        "name = \"lib\"\n"
+    );
+
+    let lib_safety = res
+        .safety_checkpoint_ids
+        .iter()
+        .zip(res.restored_files.iter())
+        .find(|(_, p)| p.as_str() == "lib/Cargo.toml")
+        .map(|(id, _)| id.clone())
+        .ok_or("missing secondary safety checkpoint")?;
+    assert_eq!(
+        rewind_single_checkpoint(&storage, &roots, &lib_safety)?,
+        "lib/Cargo.toml"
+    );
+    assert_eq!(
+        std::fs::read_to_string(lib.join("Cargo.toml"))?,
+        "name = \"lib-ext\"\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(app.join("Cargo.toml"))?,
+        "name = \"app\"\n"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn engine_multi_root_rewind_invalidates_secondary_read_ledger_and_diffs() -> TestResult {
+    let tmp = tempfile::tempdir()?;
+    let engine =
+        crate::InProcessEngine::open_for_test(tmp.path(), crate::http_clients::provider_client()?)?;
+    let app = tmp.path().join("app");
+    let lib = tmp.path().join("lib");
+    std::fs::create_dir_all(&app)?;
+    std::fs::create_dir_all(&lib)?;
+    bistre_protocol::atomic_write_bytes(&app.join("Cargo.toml"), b"name = \"app\"\n")?;
+    bistre_protocol::atomic_write_bytes(&lib.join("Cargo.toml"), b"name = \"lib\"\n")?;
+
+    let app_str = app.to_string_lossy().into_owned();
+    let lib_str = lib.to_string_lossy().into_owned();
+    engine
+        .storage
+        .set_kv_meta("agent.workspace_root".to_owned(), app_str.clone())?;
+    engine.storage.set_kv_meta(
+        "agent.workspace_folders".to_owned(),
+        serde_json::to_string(&[&app_str, &lib_str])?,
+    )?;
+
+    let thread = engine
+        .storage
+        .create_thread(None, "MultiEngine", ThreadMode::Act, None, None)?;
+    let (u1_id, a1_id) = append_turn(&engine.storage, &thread.id, None, "Edit lib", "Done")?;
+    let roots = vec![app.clone(), lib.clone()];
+    let ctx = WorkspaceToolRun {
+        storage: &engine.storage,
+        read_ledger: &engine.read_ledger,
+        roots: &roots,
+        thread_id: &thread.id,
+        run_id: Some("r1"),
+        node_id: Some(&a1_id),
+        data_dir: None,
+    };
+    let edit_out = run_workspace_file_tool(
+        &ctx,
+        "edit",
+        &json!({ "path": "lib/Cargo.toml", "target": "lib", "replacement": "lib-v2" }),
+    )?;
+    assert!(engine.read_ledger.has_read(&thread.id, "lib/Cargo.toml"));
+
+    let cp_id = edit_out.checkpoint_id.ok_or("missing checkpoint id")?;
+    let diff = engine
+        .get_checkpoint_diff(app_str.clone(), cp_id)
+        .await?
+        .ok_or("missing engine secondary diff")?;
+    assert!(diff.contains("-name = \"lib\"") && diff.contains("+name = \"lib-v2\""));
+
+    let res = engine
+        .execute_rewind(
+            thread.id.clone(),
+            app_str.clone(),
+            RewindTarget::Turn { node_id: u1_id },
+            RewindMode::CodeOnly,
+            Vec::new(),
+            Vec::new(),
+        )
+        .await?;
+    assert_eq!(res.restored_files, vec!["lib/Cargo.toml".to_owned()]);
+    assert!(!engine.read_ledger.has_read(&thread.id, "lib/Cargo.toml"));
+    assert_eq!(
+        std::fs::read_to_string(lib.join("Cargo.toml"))?,
+        "name = \"lib\"\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(app.join("Cargo.toml"))?,
+        "name = \"app\"\n"
+    );
+
+    engine.read_ledger.record(
+        &thread.id,
+        "lib/Cargo.toml",
+        &crate::tools::bytes_blake3(b"name = \"lib\"\n"),
+    );
+    let safety_id = res
+        .safety_checkpoint_ids
+        .first()
+        .ok_or("missing safety checkpoint id")?
+        .clone();
+    let rewound_path = engine.rewind_checkpoint(app_str, safety_id).await?;
+    assert_eq!(rewound_path, "lib/Cargo.toml");
+    assert!(!engine.read_ledger.has_read(&thread.id, "lib/Cargo.toml"));
+    assert_eq!(
+        std::fs::read_to_string(lib.join("Cargo.toml"))?,
+        "name = \"lib-v2\"\n"
+    );
     Ok(())
 }

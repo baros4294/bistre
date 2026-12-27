@@ -234,6 +234,15 @@ impl StorageHandle {
     /// Reconciles committed spend from interrupted turns before dropping remaining stale
     /// reservations; called at engine start when no run is active.
     pub fn release_all_wallet_reservations(&self) -> BistreResult<usize> {
+        let has_reserved: bool = crate::query_one(
+            &*self.open_reader()?,
+            "SELECT EXISTS(SELECT 1 FROM wallet_ledger WHERE status = 'reserved')",
+            [],
+            |row| row.get(0),
+        )?;
+        if !has_reserved {
+            return Ok(0);
+        }
         self.write_tx(|tx| {
             let reconciled = reconcile_committed_reservations_tx(tx)?;
             let deleted = exec_cached(

@@ -630,4 +630,66 @@ mod tests {
         assert_eq!(build_search_snippet("```\n```", &["x"]).text, "");
         assert_eq!(build_search_snippet("", &["x"]).text, "");
     }
+
+    #[test]
+    fn strip_markdown_snippet_strips_gfm_tables_and_thematic_breaks_with_exact_utf16_ranges() {
+        let report = concat!(
+            "## Benchmarks\n\n",
+            "| Layer | Engine | Target |\n",
+            "| :--- | :---: | ---: |\n",
+            "| Daemon | **Rust Tokio** | <= 30 MB |\n",
+            "| Storage | `SQLite WAL` | p95 <= 15 ms |\n\n",
+            "---\n\n",
+            "Frame budget stays under 16ms."
+        );
+        let stripped = strip_markdown_snippet(report);
+        assert_eq!(
+            stripped,
+            concat!(
+                "Benchmarks \u{00B7} ",
+                "Layer, Engine, Target \u{00B7} ",
+                "Daemon, Rust Tokio, <= 30 MB \u{00B7} ",
+                "Storage, SQLite WAL, p95 <= 15 ms \u{00B7} ",
+                "Frame budget stays under 16ms."
+            )
+        );
+        assert!(!stripped.contains('|'));
+        assert!(!stripped.contains("---"));
+
+        let s_ascii = build_search_snippet(report, &["wal"]);
+        assert!(!s_ascii.text.contains('|'));
+        assert_eq!(
+            s_ascii
+                .highlight_ranges
+                .iter()
+                .map(|&r| utf16_slice(&s_ascii.text, r))
+                .collect::<Vec<_>>(),
+            vec!["WAL"]
+        );
+
+        let mixed = concat!(
+            "***\n",
+            "___\n",
+            "| 地域 | Status | Note |\n",
+            "| --- | --- | --- |\n",
+            "| 東京 \u{1F680} | **İstanbul** | `a | b` and x\\|y |\n"
+        );
+        let s_uni = build_search_snippet(mixed, &["\u{1F680}", "İstanbul", "東京"]);
+        assert_eq!(
+            s_uni.text,
+            "地域, Status, Note \u{00B7} 東京 \u{1F680}, İstanbul, a | b and x|y"
+        );
+        assert_eq!(
+            s_uni
+                .highlight_ranges
+                .iter()
+                .map(|&r| utf16_slice(&s_uni.text, r))
+                .collect::<Vec<_>>(),
+            vec!["東京", "\u{1F680}", "İstanbul"]
+        );
+
+        // Rust closures and logical OR outside table syntax are preserved.
+        let code = "conn.query_row(sql, [], |r| r.get(0)) || fallback";
+        assert_eq!(strip_markdown_snippet(code), code);
+    }
 }

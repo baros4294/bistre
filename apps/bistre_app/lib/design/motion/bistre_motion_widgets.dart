@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../layout/bistre_safe_area.dart';
+import '../overlays/bistre_modal_dialog.dart';
 import '../overlays/hover_hint.dart';
 import '../overlays/popover_placement.dart';
 import '../theme/bistre_theme.dart';
@@ -310,19 +311,12 @@ class FolioModalBackdrop extends StatefulWidget {
 }
 
 class _FolioModalBackdropState extends State<FolioModalBackdrop>
-    with SingleTickerProviderStateMixin, _OverlayMotionMixin {
-  late final Animation<double> _fade = CurvedAnimation(
-    parent: _controller,
-    curve: BistreMotion.easeOut,
-  );
-  late final Animation<double> _scale = Tween<double>(
-    begin: 0.96,
-    end: 1.0,
-  ).animate(_fade);
-  late final Animation<Offset> _modalLift = Tween<Offset>(
-    begin: const Offset(0, 0.02),
-    end: Offset.zero,
-  ).animate(_fade);
+    with SingleTickerProviderStateMixin {
+  AnimationController? _controller;
+  CurvedAnimation? _standaloneFade;
+  CurvedAnimation? _routeFade;
+  Animation<double>? _boundRouteAnim;
+  bool _standaloneStarted = false;
   late final int _overlayDepth;
 
   @override
@@ -332,43 +326,106 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncDriver();
+  }
+
+  @override
+  void didUpdateWidget(covariant FolioModalBackdrop oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncDriver();
+  }
+
+  void _syncDriver() {
+    final route = ModalRoute.of(context);
+    final routeAnim = route is BistreModalRoute ? route.animation : null;
+    if (routeAnim != null) {
+      if (_boundRouteAnim != routeAnim) {
+        _routeFade?.dispose();
+        _boundRouteAnim = routeAnim;
+        _routeFade = CurvedAnimation(
+          parent: routeAnim,
+          curve: BistreMotion.easeOut,
+          reverseCurve: BistreMotion.easeIn,
+        );
+      }
+      return;
+    }
+    if (_boundRouteAnim != null) {
+      _routeFade?.dispose();
+      _routeFade = null;
+      _boundRouteAnim = null;
+    }
+    final dur =
+        BistreMotion.shouldReduceMotion(
+          context,
+          reduceMotionOverride: widget.reduceMotionOverride,
+        )
+        ? Duration.zero
+        : (widget.duration ?? BistreMotion.arriving);
+    final ctrl = _controller ??= AnimationController(
+      vsync: this,
+      duration: dur == Duration.zero ? BistreMotion.arriving : dur,
+    );
+    _standaloneFade ??= CurvedAnimation(
+      parent: ctrl,
+      curve: BistreMotion.easeOut,
+    );
+    if (dur == Duration.zero) {
+      if (ctrl.isAnimating) ctrl.stop();
+      ctrl.value = 1.0;
+      _standaloneStarted = true;
+      return;
+    }
+    if (_standaloneStarted) return;
+    _standaloneStarted = true;
+    ctrl.duration = dur;
+    ctrl.forward().ignore();
+  }
+
+  @override
   void dispose() {
+    _routeFade?.dispose();
+    _standaloneFade?.dispose();
+    _controller?.dispose();
     HoverHint.endOverlay();
     super.dispose();
   }
 
   @override
-  bool get overlayReduceMotionOverride => widget.reduceMotionOverride;
-
-  @override
-  Duration get overlayMotionDuration =>
-      widget.duration ?? BistreMotion.arriving;
-
-  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final dir = Directionality.maybeOf(context);
+    final reduce = BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    );
+    final progress = reduce
+        ? kAlwaysCompleteAnimation
+        : (_routeFade ?? _standaloneFade ?? kAlwaysCompleteAnimation);
     final slideBegin = widget.slideBeginOffset;
     final motionChild = FadeTransition(
-      opacity: _fade,
+      opacity: progress,
       alwaysIncludeSemantics: true,
       child: slideBegin != null
           ? SlideTransition(
               position: Tween<Offset>(
                 begin: slideBegin,
                 end: Offset.zero,
-              ).animate(_fade),
+              ).animate(progress),
               textDirection: dir,
               child: widget.child,
             )
           : AnimatedBuilder(
-              animation: _fade,
+              animation: progress,
               child: widget.child,
               builder: (_, child) {
-                final s = _scale.value;
-                final offset = _modalLift.value;
+                final t = progress.value;
+                final s = 0.96 + 0.04 * t;
+                final dy = 0.02 * (1.0 - t);
                 return FractionalTranslation(
-                  translation: offset,
+                  translation: Offset(0, dy),
                   child: Transform(
                     alignment: Alignment.center,
                     transform: s == 1.0
@@ -392,10 +449,10 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
               context,
               onDismiss: widget.onDismiss,
               child: AnimatedBuilder(
-                animation: _fade,
+                animation: progress,
                 builder: (context, _) => ColoredBox(
                   color: theme.scrim.withValues(
-                    alpha: theme.scrim.a * _fade.value,
+                    alpha: theme.scrim.a * progress.value,
                   ),
                 ),
               ),

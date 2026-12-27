@@ -18,9 +18,29 @@ use bistre_protocol::{
 };
 use rusqlite::params;
 
-use crate::harness::{ACTIVE_RUN_STATUS_SQL, AGENT_RUN_SELECT};
+use crate::harness::{active_run_status_sql, agent_run_select_sql};
 use crate::thread_repo::exec_cached;
 use crate::{StorageHandle, now_unix_ms};
+
+const LIST_ACTIVE_AGENT_RUNS_SQL: &str = concat!(
+    agent_run_select_sql!(" WHERE "),
+    active_run_status_sql!(),
+    " ORDER BY updated_at_ms DESC"
+);
+const FAIL_ACTIVE_AGENT_RUNS_SQL: &str = concat!(
+    "UPDATE agent_runs SET status = CASE WHEN worktree_owner = 'subagent' THEN 'interrupted' ELSE 'failed' END, stop_reason = CASE WHEN worktree_owner = 'subagent' THEN 'daemon_restart' ELSE stop_reason END, error_key = ?1, last_heartbeat_ms = ?2, updated_at_ms = ?2 WHERE ",
+    active_run_status_sql!()
+);
+const LIST_RUNNING_TOOL_STEPS_SQL: &str = concat!(
+    "SELECT s.id, s.tool_name FROM run_steps s JOIN agent_runs r ON s.run_id = r.id WHERE r.",
+    active_run_status_sql!(),
+    " AND s.kind = 'tool_call' AND s.status = 'running'"
+);
+const HAS_INTERRUPTED_RECOVERY_WORK_SQL: &str = concat!(
+    "SELECT EXISTS(SELECT 1 FROM agent_runs WHERE ",
+    active_run_status_sql!(),
+    ") OR EXISTS(SELECT 1 FROM tool_execution_intents WHERE state IN ('pending', 'executing')) OR EXISTS(SELECT 1 FROM cron_jobs WHERE last_status IN ('started', 'triggered'))"
+);
 
 pub(crate) fn write_agent_run_update(
     tx: &rusqlite::Transaction<'_>,
@@ -83,6 +103,22 @@ impl StorageHandle {
         &self,
         replay_safe_tools: &[&str],
     ) -> BistreResult<InterruptedRecoveryBatch> {
+        let has_work: bool = crate::query_one(
+            &*self.open_reader()?,
+            HAS_INTERRUPTED_RECOVERY_WORK_SQL,
+            [],
+            |row| row.get(0),
+        )?;
+        if !has_work {
+            return Ok(InterruptedRecoveryBatch {
+                recovered_runs: Vec::new(),
+                interrupted_non_idempotent_steps: 0,
+                interrupted_replay_safe_steps: 0,
+                recovered_cron_jobs: 0,
+                indeterminate_tool_intents: 0,
+                replayable_tool_intents: Vec::new(),
+            });
+        }
         let safe_set: HashSet<String> = replay_safe_tools.iter().map(|&s| s.to_owned()).collect();
         let now = now_unix_ms();
         let shared = Arc::clone(&self.shared);
@@ -91,7 +127,7 @@ impl StorageHandle {
             let (batch, logged_events) = crate::run_tx(conn, |tx| {
                 let mut runs = crate::query_all(
                     tx,
-                    &format!("{AGENT_RUN_SELECT} WHERE {ACTIVE_RUN_STATUS_SQL} ORDER BY updated_at_ms DESC"),
+                    LIST_ACTIVE_AGENT_RUNS_SQL,
                     [],
                     map_agent_run_row,
                 )?;
@@ -102,8 +138,11 @@ impl StorageHandle {
                     hydrate_runs_chunks_batch(tx, &mut runs)?;
                     (non_idempotent_steps, replay_safe_steps) =
                         interrupt_running_tool_steps(tx, &safe_set)?;
-                    let fail_sql = format!("UPDATE agent_runs SET status = CASE WHEN worktree_owner = 'subagent' THEN 'interrupted' ELSE 'failed' END, stop_reason = CASE WHEN worktree_owner = 'subagent' THEN 'daemon_restart' ELSE stop_reason END, error_key = ?1, last_heartbeat_ms = ?2, updated_at_ms = ?2 WHERE {ACTIVE_RUN_STATUS_SQL}");
-                    exec_cached(tx, &fail_sql, params![DiagnosticKey::RunInterrupted.as_key(), now])?;
+                    exec_cached(
+                        tx,
+                        FAIL_ACTIVE_AGENT_RUNS_SQL,
+                        params![DiagnosticKey::RunInterrupted.as_key(), now],
+                    )?;
                     let err_key = DiagnosticKey::RunInterrupted.as_key().to_owned();
                     for run in &mut runs {
                         if run.worktree_owner.as_deref() == Some("subagent") {
@@ -250,11 +289,10 @@ fn interrupt_running_tool_steps(
     tx: &rusqlite::Transaction<'_>,
     replay_safe: &HashSet<String>,
 ) -> BistreResult<(u32, u32)> {
-    let sql = format!(
-        "SELECT s.id, s.tool_name FROM run_steps s JOIN agent_runs r ON s.run_id = r.id WHERE r.{ACTIVE_RUN_STATUS_SQL} AND s.kind = 'tool_call' AND s.status = 'running'"
-    );
     let running_steps: Vec<(String, String)> =
-        crate::query_all(tx, &sql, [], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        crate::query_all(tx, LIST_RUNNING_TOOL_STEPS_SQL, [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?;
     let (mut non_idempotent, mut replay_safe_count) = (0_u32, 0_u32);
     for (step_id, tool_name) in running_steps {
         if tool_name.is_empty() {

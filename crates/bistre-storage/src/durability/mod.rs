@@ -71,6 +71,47 @@ pub(crate) const fn sqlite_stmt_cache_cap(is_android: bool) -> usize {
     if is_android { 16 } else { 64 }
 }
 
+/// Returns `(slot_size, slot_count)` for `SQLITE_DBCONFIG_LOOKASIDE` by role and target OS.
+///
+/// Android read-only readers disable lookaside (0 bytes), the Android single writer uses a
+/// compact 8 KiB budget, and desktop connections use a bounded 32 KiB budget instead of
+/// SQLite's untuned ~120 KiB default.
+#[must_use]
+pub(crate) const fn sqlite_lookaside_config(role: ConnectionRole, is_android: bool) -> (i32, i32) {
+    match (role, is_android) {
+        (ConnectionRole::ReadOnly, true) => (0, 0),
+        (ConnectionRole::ReadWrite, true) => (128, 64),
+        (ConnectionRole::ReadWrite | ConnectionRole::ReadOnly, false) => (128, 256),
+    }
+}
+
+#[expect(
+    unsafe_code,
+    reason = "SQLITE_DBCONFIG_LOOKASIDE has no safe rusqlite wrapper; NULL buffer lets SQLite manage lifetime."
+)]
+fn configure_sqlite_lookaside(conn: &Connection, role: ConnectionRole) -> BistreResult<()> {
+    let (slot_size, slot_count) = sqlite_lookaside_config(role, cfg!(target_os = "android"));
+    // SAFETY: `conn.handle()` returns a valid `sqlite3*` owned by `conn` for the duration of
+    // this call. Passing a null buffer pointer tells SQLite to allocate and free the lookaside
+    // buffer internally, and `(c_int, c_int)` matches `SQLITE_DBCONFIG_LOOKASIDE`.
+    let rc = unsafe {
+        rusqlite::ffi::sqlite3_db_config(
+            conn.handle(),
+            rusqlite::ffi::SQLITE_DBCONFIG_LOOKASIDE,
+            std::ptr::null_mut::<std::ffi::c_void>(),
+            slot_size,
+            slot_count,
+        )
+    };
+    if rc != rusqlite::ffi::SQLITE_OK {
+        return Err(map_sqlite_err(SqlErr::SqliteFailure(
+            rusqlite::ffi::Error::new(rc),
+            None,
+        )));
+    }
+    Ok(())
+}
+
 /// Applies role-aware SQLite PRAGMAs on every connection open (`D3-01..D3-05`, `D4-05`).
 pub fn configure_sqlite_connection(conn: &Connection, role: ConnectionRole) -> BistreResult<()> {
     configure_sqlite_connection_with_sync(conn, role, false)
@@ -200,13 +241,16 @@ pub(crate) fn open_writer_connection(
     if create_if_missing {
         flags |= OpenFlags::SQLITE_OPEN_CREATE;
     }
-    Connection::open_with_flags(db_path, flags).map_err(map_sqlite_err)
+    let conn = Connection::open_with_flags(db_path, flags).map_err(map_sqlite_err)?;
+    configure_sqlite_lookaside(&conn, ConnectionRole::ReadWrite)?;
+    Ok(conn)
 }
 
 /// Opens a read-only connection without `SQLITE_OPEN_URI` and configures read-only PRAGMAs.
 pub(crate) fn open_readonly_connection(db_path: &Path) -> BistreResult<Connection> {
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let conn = Connection::open_with_flags(db_path, flags).map_err(map_sqlite_err)?;
+    configure_sqlite_lookaside(&conn, ConnectionRole::ReadOnly)?;
     configure_sqlite_connection(&conn, ConnectionRole::ReadOnly)?;
     Ok(conn)
 }

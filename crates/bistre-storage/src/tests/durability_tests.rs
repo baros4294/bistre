@@ -1114,3 +1114,104 @@ fn clean_sentinel_rejects_directory_and_handle_is_send_sync() -> TestResult {
     reopened.shutdown()?;
     Ok(())
 }
+
+#[test]
+fn sqlite_lookaside_budgets_bound_android_and_desktop_connections() {
+    assert_eq!(
+        crate::durability::sqlite_lookaside_config(ConnectionRole::ReadOnly, true),
+        (0, 0)
+    );
+    assert_eq!(
+        crate::durability::sqlite_lookaside_config(ConnectionRole::ReadWrite, true),
+        (128, 64)
+    );
+    assert_eq!(
+        crate::durability::sqlite_lookaside_config(ConnectionRole::ReadWrite, false),
+        (128, 256)
+    );
+    assert_eq!(
+        crate::durability::sqlite_lookaside_config(ConnectionRole::ReadOnly, false),
+        (128, 256)
+    );
+}
+
+/// `reclaim_idle_memory` closes an idle writer connection back to `deferred_open = true`,
+/// subsequent writes reopen with `synchronous = FULL`, and clean shutdown from an evicted
+/// writer preserves fresh cursor metadata in the `.clean` sentinel.
+#[test]
+fn reclaim_idle_memory_evicts_writer_and_preserves_reopen_and_clean_shutdown() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("evict_writer.sqlite");
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        storage.create_thread(None, "Seed", ThreadMode::Act, None, None)?;
+        storage.shutdown()?;
+    }
+
+    let expected_cursor = {
+        let storage = StorageHandle::open(&db_path)?;
+        assert_eq!(
+            storage.writer_lifecycle_state(),
+            crate::WriterLifecycleState::Pending { conn_open: false }
+        );
+        let t1 = storage.create_thread(None, "BeforeEvict", ThreadMode::Act, None, None)?;
+        assert_eq!(
+            storage.writer_lifecycle_state(),
+            crate::WriterLifecycleState::Running {
+                deferred_open: false
+            }
+        );
+
+        storage.reclaim_idle_memory()?;
+        assert_eq!(
+            storage.writer_lifecycle_state(),
+            crate::WriterLifecycleState::Running {
+                deferred_open: true
+            }
+        );
+
+        storage.create_thread(None, "AfterReopen", ThreadMode::Act, None, None)?;
+        assert_eq!(
+            storage.writer_lifecycle_state(),
+            crate::WriterLifecycleState::Running {
+                deferred_open: false
+            }
+        );
+        let sync_mode: i64 = storage.write_conn_slot(|slot| {
+            let conn = slot.as_ref().ok_or_else(crate::durability::not_found)?;
+            conn.pragma_query_value(None, "synchronous", |r| r.get(0))
+                .map_err(map_sqlite_err)
+        })?;
+        assert_eq!(sync_mode, 2);
+
+        let ev = bistre_protocol::EngineEvent::DiagnosticRaised {
+            key: DiagnosticKey::Ok,
+            detail_code: Some("evict_cursor_probe".to_owned()),
+        };
+        storage.append_engine_event_log(Some(t1.id), &ev)?;
+        let cursor = storage.latest_event_cursor()?.cursor;
+        assert!(cursor > 0);
+
+        // Shut down directly from the idle-evicted state to prove `has_written` is preserved.
+        storage.reclaim_idle_memory()?;
+        assert_eq!(
+            storage.writer_lifecycle_state(),
+            crate::WriterLifecycleState::Running {
+                deferred_open: true
+            }
+        );
+        storage.shutdown()?;
+        cursor
+    };
+
+    let reopened = StorageHandle::open(&db_path)?;
+    assert!(reopened.boot_integrity_skipped());
+    assert_eq!(
+        reopened.writer_lifecycle_state(),
+        crate::WriterLifecycleState::Pending { conn_open: false }
+    );
+    assert_eq!(reopened.list_threads(None)?.len(), 3);
+    assert_eq!(reopened.latest_event_cursor()?.cursor, expected_cursor);
+    reopened.shutdown()?;
+    Ok(())
+}

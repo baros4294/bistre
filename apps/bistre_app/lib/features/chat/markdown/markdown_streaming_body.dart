@@ -1,6 +1,11 @@
+import 'dart:math' as math;
+
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/display_frame.dart';
+import '../../../design/layout/label_control_layout.dart'
+    show BistreMultiChildRenderBox, MultiChildBoxParentData;
 import '../../../design/layout/line_selection.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -87,14 +92,11 @@ class MarkdownStreamingBody extends StatefulWidget {
 class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
   final StreamingMarkdownTracker _tracker = StreamingMarkdownTracker();
   final List<Widget> _committedWidgets = <Widget>[];
-  final Map<int, GlobalKey> _codeBlockKeys = <int, GlobalKey>{};
-  Widget _committedSubtree = const SizedBox.shrink();
   int _builtCommittedCount = 0;
   Object? _committedVisualKey;
 
   @override
   void dispose() {
-    _codeBlockKeys.clear();
     _tracker.dispose();
     super.dispose();
   }
@@ -166,10 +168,6 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
       widget.onSaveCode != null,
     );
     final committedCount = _tracker.committedCount;
-    var committedChanged = false;
-    if (didReset || committedCount < _builtCommittedCount) {
-      _codeBlockKeys.clear();
-    }
     if (didReset ||
         hasSearch ||
         _committedVisualKey != visualKey ||
@@ -177,7 +175,6 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
       _committedWidgets.clear();
       _builtCommittedCount = 0;
       _committedVisualKey = hasSearch ? null : visualKey;
-      committedChanged = true;
     }
     final blocks = _tracker.blocks;
     for (var i = _builtCommittedCount; i < committedCount; i++) {
@@ -189,20 +186,8 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
         blocks[i],
         index: i,
       );
-      committedChanged = true;
     }
     _builtCommittedCount = committedCount;
-    if (committedChanged) {
-      _committedSubtree = _committedWidgets.isEmpty
-          ? const SizedBox.shrink()
-          : RepaintBoundary(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: List<Widget>.unmodifiable(_committedWidgets),
-              ),
-            );
-    }
   }
 
   void _appendStreamingBlockWidget(
@@ -214,9 +199,9 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
     required int index,
     bool leadingGap = false,
   }) {
-    final Key blockKey = block is CodeDisplayBlock
-        ? _codeBlockKeys.putIfAbsent(index, GlobalKey.new)
-        : ValueKey<String>('streaming_block:$index:${block.runtimeType}');
+    final blockKey = ValueKey<String>(
+      'streaming_block:$index:${block.runtimeType}',
+    );
     final w = _buildStreamingBlock(
       innerContext,
       theme,
@@ -230,7 +215,7 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
         SizedBox(key: ValueKey<String>('gap:$index'), height: widget.gap),
       );
     }
-    target.add(w);
+    target.add(_StreamingBlockSlot(key: blockKey, child: w));
   }
 
   @override
@@ -244,6 +229,7 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
     );
     if (_tracker.isEmpty) return const SizedBox.shrink();
     final contentDir = _tracker.contentDir ?? Directionality.of(context);
+    final textScaler = MediaQuery.textScalerOf(context);
     return RepaintBoundary(
       child: Directionality(
         textDirection: contentDir,
@@ -257,46 +243,204 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
               didReset: didReset,
             );
             final blocks = _tracker.blocks;
-            final tailChildren = <Widget>[];
+            final children = List<Widget>.of(_committedWidgets);
             for (var i = _tracker.committedCount; i < blocks.length; i++) {
               _appendStreamingBlockWidget(
-                tailChildren,
+                children,
                 innerContext,
                 theme,
                 l10n,
                 blocks[i],
                 index: i,
-                leadingGap:
-                    tailChildren.isEmpty && _committedWidgets.isNotEmpty,
               );
             }
+            if (children.isEmpty) return const SizedBox.shrink();
             return LineSelection(
               key: ValueKey<String?>(l10n?.activeLocale),
               appendOrder: true,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  LineSelection(
-                    appendOrder: true,
-                    slotOrder: 0,
-                    child: _committedSubtree,
-                  ),
-                  if (tailChildren.isNotEmpty)
-                    LineSelection(
-                      slotOrder: 1,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        mainAxisSize: MainAxisSize.min,
-                        children: tailChildren,
-                      ),
-                    ),
-                ],
+              child: StreamingBlockStack(
+                committedChildCount: _committedWidgets.length,
+                textScaler: textScaler,
+                streamVersion: widget.streamVersion,
+                children: children,
               ),
             );
           },
         ),
       ),
     );
+  }
+}
+
+/// Unified vertical block stack keeping committed and live tail blocks under one
+/// parent so fence close never reparents `FencedCodeCard` and steady-state layout
+/// resumes from the cached committed prefix height in O(1).
+class StreamingBlockStack extends MultiChildRenderObjectWidget {
+  const StreamingBlockStack({
+    super.key,
+    required this.committedChildCount,
+    required this.textScaler,
+    required this.streamVersion,
+    required super.children,
+  });
+
+  final int committedChildCount;
+  final TextScaler textScaler;
+  final int streamVersion;
+
+  @override
+  RenderStreamingBlockStack createRenderObject(BuildContext context) =>
+      RenderStreamingBlockStack(
+        committedChildCount: committedChildCount,
+        textScaler: textScaler,
+        streamVersion: streamVersion,
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    RenderStreamingBlockStack renderObject,
+  ) => renderObject.update(committedChildCount, textScaler, streamVersion);
+}
+
+/// Tracks layout invalidations on an individual block child so
+/// [RenderStreamingBlockStack] invalidates its cached prefix only when a
+/// committed prefix child itself marks needs layout.
+class _StreamingBlockSlot extends SingleChildRenderObjectWidget {
+  const _StreamingBlockSlot({super.key, required super.child});
+
+  @override
+  _RenderStreamingBlockSlot createRenderObject(BuildContext context) =>
+      _RenderStreamingBlockSlot();
+}
+
+class _RenderStreamingBlockSlot extends RenderProxyBox {
+  @override
+  void markNeedsLayout() {
+    if (parent case final RenderStreamingBlockStack stack) {
+      stack.markChildDirty(this);
+    }
+    super.markNeedsLayout();
+  }
+}
+
+class _StreamingBlockParentData extends MultiChildBoxParentData {
+  int childIndex = -1;
+}
+
+/// Prefix-caching [BistreMultiChildRenderBox] for [MarkdownStreamingBody].
+class RenderStreamingBlockStack extends BistreMultiChildRenderBox {
+  RenderStreamingBlockStack({
+    required int committedChildCount,
+    required TextScaler textScaler,
+    required int streamVersion,
+  }) : _committedChildCount = committedChildCount,
+       _textScaler = textScaler,
+       _streamVersion = streamVersion;
+
+  int _committedChildCount;
+  TextScaler _textScaler;
+  int _streamVersion;
+  bool _prefixDirty = false;
+  BoxConstraints? _lastChildConstraints;
+  int _cachedPrefixCount = 0;
+  RenderBox? _lastPrefixChild;
+  double _cachedPrefixHeight = 0.0;
+  double _cachedPrefixMaxWidth = 0.0;
+
+  @visibleForTesting
+  int debugLastLaidOutChildCount = 0;
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _StreamingBlockParentData) {
+      child.parentData = _StreamingBlockParentData();
+    }
+  }
+
+  void markChildDirty(RenderBox child) {
+    final idx = (child.parentData as _StreamingBlockParentData?)?.childIndex;
+    if (idx != null && idx >= 0 && idx < _cachedPrefixCount) {
+      _prefixDirty = true;
+    }
+  }
+
+  void update(
+    int committedChildCount,
+    TextScaler textScaler,
+    int streamVersion,
+  ) {
+    if (committedChildCount < _cachedPrefixCount || _textScaler != textScaler) {
+      _invalidatePrefix();
+    }
+    final changed =
+        _committedChildCount != committedChildCount ||
+        _textScaler != textScaler ||
+        _streamVersion != streamVersion;
+    _committedChildCount = committedChildCount;
+    _textScaler = textScaler;
+    _streamVersion = streamVersion;
+    if (changed) markNeedsLayout();
+  }
+
+  void _invalidatePrefix() {
+    _cachedPrefixCount = 0;
+    _lastPrefixChild = null;
+    _cachedPrefixHeight = _cachedPrefixMaxWidth = 0.0;
+    _prefixDirty = false;
+  }
+
+  @override
+  void remove(RenderBox child) {
+    _invalidatePrefix();
+    super.remove(child);
+  }
+
+  @override
+  void move(RenderBox child, {RenderBox? after}) {
+    _invalidatePrefix();
+    super.move(child, after: after);
+  }
+
+  @override
+  void performLayout() {
+    final childConstraints = constraints.hasBoundedWidth
+        ? BoxConstraints.tightFor(width: constraints.maxWidth)
+        : BoxConstraints(maxWidth: constraints.maxWidth);
+    final canResume =
+        !_prefixDirty &&
+        _lastChildConstraints == childConstraints &&
+        _cachedPrefixCount > 0 &&
+        _cachedPrefixCount <= _committedChildCount &&
+        _lastPrefixChild != null &&
+        _lastPrefixChild!.parent == this;
+    if (!canResume) _invalidatePrefix();
+    _prefixDirty = false;
+
+    var child = canResume ? childAfter(_lastPrefixChild!) : firstChild;
+    var index = _cachedPrefixCount;
+    var y = _cachedPrefixHeight;
+    var maxW = _cachedPrefixMaxWidth;
+    var laidOut = 0;
+    while (child != null) {
+      child.layout(childConstraints, parentUsesSize: true);
+      final pd = child.parentData! as _StreamingBlockParentData;
+      pd.offset = Offset(0.0, y);
+      pd.childIndex = index;
+      y += child.size.height;
+      maxW = math.max(maxW, child.size.width);
+      index++;
+      laidOut++;
+      if (index == _committedChildCount) {
+        _cachedPrefixCount = index;
+        _lastPrefixChild = child;
+        _cachedPrefixHeight = y;
+        _cachedPrefixMaxWidth = maxW;
+      }
+      child = childAfter(child);
+    }
+    _lastChildConstraints = childConstraints;
+    debugLastLaidOutChildCount = laidOut;
+    size = constraints.constrain(Size(maxW, y));
   }
 }

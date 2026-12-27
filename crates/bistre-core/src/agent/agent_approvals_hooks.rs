@@ -52,15 +52,7 @@ pub(crate) fn resolve_hook_roots_for_call(
     if roots.len() <= 1 {
         return out;
     }
-    let path_keys: &[&str] = match tool_name {
-        "read" | "edit" | "write" | "fs_write" | "fs_multi_edit" | "fs_list" | "fs_delete" => {
-            &["path"]
-        }
-        "grep" => &["subpath"],
-        "fs_move" => &["from", "to"],
-        _ => &[],
-    };
-    for key in path_keys {
+    for key in crate::approval::workspace_path_keys(tool_name).unwrap_or(&[]) {
         if let Some(raw) = args.get(*key).and_then(Value::as_str)
             && let Some((resolved_root, _)) =
                 crate::agent_context::resolve_workspace_path(roots, raw)

@@ -282,7 +282,7 @@ void main() {
           ),
         );
         await tester.drag(
-          find.byType(CustomScrollView).last,
+          find.bySubtype<CustomScrollView>().last,
           const Offset(0, 120),
         );
         await tester.pump(const Duration(milliseconds: 250));

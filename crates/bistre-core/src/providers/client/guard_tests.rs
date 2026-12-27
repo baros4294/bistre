@@ -83,12 +83,10 @@ fn dead_gemini_hop_guard_plumbing_is_absent_from_core() -> std::io::Result<()> {
     Ok(())
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn current_thread_stream_wire_prep_offloads_attachment_io_without_starving_worker()
+#[test]
+fn current_thread_stream_wire_prep_offloads_attachment_io_without_starving_worker()
 -> Result<(), Box<dyn std::error::Error>> {
     use std::collections::HashMap;
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     use bistre_protocol::{GenerationParams, NodeRecord, NodeRole, ProviderDialect};
     use serde_json::json;
@@ -97,98 +95,88 @@ async fn current_thread_stream_wire_prep_offloads_attachment_io_without_starving
     use super::stream::{PreparedStream, StreamCompletionRequest};
     use super::wire_prep::{build_and_record_wire, prepare_attachment_metadata};
     use crate::attachment_upload::UploadedAttachmentRefs;
+    use crate::off_worker::test_util::{
+        assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
+    };
     use crate::privacy_policy::StreamRequestOptions;
 
-    let dir = tempfile::tempdir()?;
-    let stored = crate::attachments::store_attachment_bytes(
-        dir.path(),
-        "notes.txt".to_owned(),
-        "text/plain".to_owned(),
-        b"offloaded stream attachment payload",
-    )?;
-    let node = NodeRecord {
-        id: "n_wire_offload".to_owned(),
-        thread_id: "t_wire_offload".to_owned(),
-        parent_id: None,
-        role: NodeRole::User,
-        content: "Summarize the file".to_owned(),
-        provider_meta_json: Some(json!({ "attachments": [stored] }).to_string()),
-        created_at_ms: 0,
-    };
-    let history = vec![node];
-    let provider =
-        crate::test_support::provider(ProviderDialect::OpenAi, "https://api.openai.com/v1");
-    let keys = crate::test_support::keys(&["sk-test"]);
-    let client = crate::providers::build_http_client()?;
-    let options = StreamRequestOptions::default();
-    let cancel_flag = AtomicStopSignal::new();
-    let req = StreamCompletionRequest {
-        client: &client,
-        provider: &provider,
-        keys: &keys,
-        model: "test-chat-model",
-        system_prompt: "You are helpful.",
-        history: &history,
-        gen_params: GenerationParams::default(),
-        data_dir: Some(dir.path()),
-        options: &options,
-        cancel_flag: &cancel_flag,
-    };
+    run_with_single_blocking_thread(|| async {
+        let dir = tempfile::tempdir()?;
+        let stored = crate::attachments::store_attachment_bytes(
+            dir.path(),
+            "notes.txt".to_owned(),
+            "text/plain".to_owned(),
+            b"offloaded stream attachment payload",
+        )?;
+        let node = NodeRecord {
+            id: "n_wire_offload".to_owned(),
+            thread_id: "t_wire_offload".to_owned(),
+            parent_id: None,
+            role: NodeRole::User,
+            content: "Summarize the file".to_owned(),
+            provider_meta_json: Some(json!({ "attachments": [stored] }).to_string()),
+            created_at_ms: 0,
+        };
+        let history = vec![node];
+        let provider =
+            crate::test_support::provider(ProviderDialect::OpenAi, "https://api.openai.com/v1");
+        let keys = crate::test_support::keys(&["sk-test"]);
+        let client = crate::providers::build_http_client()?;
+        let options = StreamRequestOptions::default();
+        let cancel_flag = AtomicStopSignal::new();
+        let req = StreamCompletionRequest {
+            client: &client,
+            provider: &provider,
+            keys: &keys,
+            model: "test-chat-model",
+            system_prompt: "You are helpful.",
+            history: &history,
+            gen_params: GenerationParams::default(),
+            data_dir: Some(dir.path()),
+            options: &options,
+            cancel_flag: &cancel_flag,
+        };
 
-    let done = Arc::new(AtomicBool::new(false));
-    let ticks = Arc::new(AtomicUsize::new(0));
-    let t_done = Arc::clone(&done);
-    let t_ticks = Arc::clone(&ticks);
-    let ticker = tokio::spawn(async move {
-        while !t_done.load(Ordering::Relaxed) {
-            tokio::task::yield_now().await;
-            t_ticks.fetch_add(1, Ordering::Relaxed);
-        }
-    });
+        let (unsent, extracted_files) =
+            assert_future_runs_on_blocking_pool(prepare_attachment_metadata(
+                req.data_dir,
+                req.history,
+                &HashMap::new(),
+                req.provider.dialect,
+                false,
+                None,
+            ))
+            .await??;
+        let prepared = PreparedStream {
+            clean_model: "test-chat-model",
+            base: "https://api.openai.com/v1",
+            primary_key: "sk-test",
+            store_server_state: false,
+            uploaded: UploadedAttachmentRefs::default(),
+            extracted_files,
+        };
+        let wire =
+            assert_future_runs_on_blocking_pool(build_and_record_wire(&req, &prepared, &options))
+                .await??;
 
-    let (unsent, extracted_files) = prepare_attachment_metadata(
-        req.data_dir,
-        req.history,
-        &HashMap::new(),
-        req.provider.dialect,
-        false,
-        None,
-    )
-    .await?;
-    let prepared = PreparedStream {
-        clean_model: "test-chat-model",
-        base: "https://api.openai.com/v1",
-        primary_key: "sk-test",
-        store_server_state: false,
-        uploaded: UploadedAttachmentRefs::default(),
-        extracted_files,
-    };
-    let wire = build_and_record_wire(&req, &prepared, &options).await?;
-
-    done.store(true, Ordering::Relaxed);
-    ticker.await?;
-
-    assert!(unsent.is_empty(), "text attachment should be sendable");
-    assert!(
-        prepared
-            .extracted_files
-            .get("notes.txt")
-            .is_some_and(|s| s.contains("offloaded stream attachment payload"))
-    );
-    let expected_b64 = base64::Engine::encode(
-        &base64::engine::general_purpose::STANDARD,
-        b"offloaded stream attachment payload",
-    );
-    assert!(
-        wire.body
-            .as_ref()
-            .is_some_and(|b| b.to_string().contains(&expected_b64))
-    );
-    assert!(
-        ticks.load(Ordering::Relaxed) >= 1,
-        "concurrent async task must make progress during offloaded wire prep"
-    );
-    Ok(())
+        assert!(unsent.is_empty(), "text attachment should be sendable");
+        assert!(
+            prepared
+                .extracted_files
+                .get("notes.txt")
+                .is_some_and(|s| s.contains("offloaded stream attachment payload"))
+        );
+        let expected_b64 = base64::Engine::encode(
+            &base64::engine::general_purpose::STANDARD,
+            b"offloaded stream attachment payload",
+        );
+        assert!(
+            wire.body
+                .as_ref()
+                .is_some_and(|b| b.to_string().contains(&expected_b64))
+        );
+        Ok(())
+    })
 }
 
 #[cfg(test)]
@@ -429,12 +417,10 @@ async fn lazy_fallback_dispatches_openai_custom_base_chat_completions_downgrade(
     Ok(())
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn current_thread_lazy_fallback_builder_offloads_attachment_io_without_starving_worker()
+#[test]
+fn current_thread_lazy_fallback_builder_offloads_attachment_io_without_starving_worker()
 -> Result<(), Box<dyn std::error::Error>> {
     use std::collections::HashMap;
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     use bistre_protocol::{GenerationParams, ProviderDialect};
 
@@ -442,6 +428,7 @@ async fn current_thread_lazy_fallback_builder_offloads_attachment_io_without_sta
     use super::stream::{PreparedStream, StreamCompletionRequest};
     use super::wire_prep::LazyFallbackBuilder;
     use crate::attachment_upload::UploadedAttachmentRefs;
+    use crate::off_worker::test_util::assert_runs_on_blocking_pool;
     use crate::privacy_policy::StreamRequestOptions;
 
     let dir = tempfile::tempdir()?;
@@ -478,23 +465,8 @@ async fn current_thread_lazy_fallback_builder_offloads_attachment_io_without_sta
     let builder = LazyFallbackBuilder::new(&req, &prepared, &options)
         .ok_or("expected lazy fallback builder for Gemini")?;
 
-    let done = Arc::new(AtomicBool::new(false));
-    let ticks = Arc::new(AtomicUsize::new(0));
-    let t_done = Arc::clone(&done);
-    let t_ticks = Arc::clone(&ticks);
-    let ticker = tokio::spawn(async move {
-        while !t_done.load(Ordering::Relaxed) {
-            tokio::task::yield_now().await;
-            t_ticks.fetch_add(1, Ordering::Relaxed);
-        }
-    });
-
-    let fallback = builder
-        .build()
-        .await?
+    let fallback = assert_runs_on_blocking_pool(|| builder.build())??
         .ok_or("expected Gemini generateContent fallback wire")?;
-    done.store(true, Ordering::Relaxed);
-    ticker.await?;
 
     let expected_b64 = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, payload);
     assert!(fallback.url.contains(":streamGenerateContent"));
@@ -503,10 +475,6 @@ async fn current_thread_lazy_fallback_builder_offloads_attachment_io_without_sta
             .body
             .as_ref()
             .is_some_and(|b| b.to_string().contains(&expected_b64))
-    );
-    assert!(
-        ticks.load(Ordering::Relaxed) >= 1,
-        "concurrent async task must make progress during offloaded lazy fallback build"
     );
     Ok(())
 }

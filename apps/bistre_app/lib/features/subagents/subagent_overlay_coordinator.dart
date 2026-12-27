@@ -15,7 +15,6 @@ import '../chat/timeline/tool_timeline_view.dart';
 import '../shell/controller/folio_controller.dart';
 import 'subagent_conflict_sheet.dart';
 import 'subagent_live_drawer.dart';
-import 'subagent_live_drawer_parts.dart' show subagentSurfaceBox;
 import 'subagent_models.dart';
 
 export 'subagent_models.dart';
@@ -214,22 +213,33 @@ Widget buildSubagentApprovalCard(
   return BistreSpacing.only(t: 8).pad(
     BistreLiveStatus.beside(
       announcement: banner,
-      child: subagentSurfaceBox(
-        theme,
-        color: theme.bgElevated,
-        radius: BistreRadius.tiny,
-        borderColor: theme.statusWarn,
+      child: bistrePanel(
+        theme.bgElevated,
+        radius: BistreRadius.surface,
+        border: theme.reducedEffects
+            ? theme.statusWarn
+            : theme.statusWarn.withValues(alpha: theme.isDark ? 0.42 : 0.34),
+        boxShadow: theme.cardShadow,
+        padding: BistreSpacing.xy(14, 12),
         child: bistreColumn([
           bistreRow(
             [
-              BistreUiIcon.shield.glyph(13, theme.statusWarn),
-              InkText.caption(banner, color: theme.inkPrimary).exp,
+              BistreUiIcon.shield.glyph(14, theme.statusWarn),
+              InkText.label(banner, color: theme.inkPrimary).exp,
+              if (onInspect != null)
+                PressableArea(
+                  label: inspectLbl,
+                  onPressed: onInspect,
+                  child: bistreRow([
+                    InkText.caption(inspectLbl, color: theme.accentWax),
+                    BistreUiIcon.chevronEnd.glyph(11, theme.accentWax),
+                  ], spacing: 4),
+                ),
             ],
-            spacing: 6,
+            spacing: 8,
             max: true,
-            crossAxisAlignment: CrossAxisAlignment.start,
           ),
-          ToolApprovalPreview(entry: ap, compact: true),
+          ToolApprovalPreview(entry: ap, compact: true, frameless: true),
           ToolApprovalControls(
             entry: ap,
             isActiveApproval: false,
@@ -244,16 +254,7 @@ Widget buildSubagentApprovalCard(
                   saveAllowlist: saveAllowlist,
                 ),
           ),
-          if (onInspect != null)
-            PressableArea(
-              label: inspectLbl,
-              onPressed: onInspect,
-              child: bistreRow([
-                InkText.caption(inspectLbl, color: theme.accentWax),
-                BistreUiIcon.chevronEnd.glyph(11, theme.accentWax),
-              ], spacing: 4),
-            ).align(AlignmentDirectional.centerEnd),
-        ], spacing: 6),
+        ], spacing: 10),
       ),
     ),
   );

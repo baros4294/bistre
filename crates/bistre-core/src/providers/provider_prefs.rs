@@ -7,9 +7,12 @@ use std::collections::HashMap;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, MoneyMicros, ReasoningEffort};
 use bistre_storage::StorageHandle;
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::value::RawValue;
 use serde_json::{Map, Value};
 
 use crate::{
+    context::parsed_history::{lenient_opt, lenient_or_default},
     providers::AuthMode,
     registry::{Modality, ModalitySet, ModelRates, parse_decimal_scaled},
 };
@@ -42,36 +45,47 @@ fn parse_output_kind(raw: &str) -> Option<ModalitySet> {
     }
 }
 
-impl ModelOverride {
-    fn from_json(val: &Value) -> Self {
-        let pos_u32 = |name: &str| {
-            val.get(name)
-                .and_then(Value::as_u64)
-                .filter(|&n| n > 0)
-                .and_then(|n| crate::ok_opt(u32::try_from(n)))
-        };
-        let price = |name: &str| {
-            val.get(name)
-                .and_then(Value::as_str)
-                .and_then(|s| parse_decimal_scaled(s, 6))
-        };
-        let output_modalities = val
-            .get("outputKind")
-            .and_then(Value::as_str)
-            .and_then(parse_output_kind);
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireModelOverride {
+    #[serde(default, deserialize_with = "lenient_opt")]
+    context_limit: Option<u32>,
+    #[serde(default, deserialize_with = "lenient_opt")]
+    max_output_tokens: Option<u32>,
+    #[serde(default, deserialize_with = "lenient_opt")]
+    input_per_million: Option<String>,
+    #[serde(default, deserialize_with = "lenient_opt")]
+    output_per_million: Option<String>,
+    #[serde(default, deserialize_with = "lenient_opt")]
+    cache_read_per_million: Option<String>,
+    #[serde(default, deserialize_with = "lenient_opt")]
+    cache_write_per_million: Option<String>,
+    #[serde(default, deserialize_with = "lenient_opt")]
+    cache_write_long_per_million: Option<String>,
+    #[serde(default, deserialize_with = "lenient_opt")]
+    reasoning_per_million: Option<String>,
+    #[serde(default, deserialize_with = "lenient_opt")]
+    output_kind: Option<String>,
+}
+
+impl From<WireModelOverride> for ModelOverride {
+    fn from(wire: WireModelOverride) -> Self {
+        let price = |raw: Option<String>| raw.and_then(|s| parse_decimal_scaled(&s, 6));
         Self {
-            context_tokens: pos_u32("contextLimit"),
-            max_output_tokens: pos_u32("maxOutputTokens"),
-            input_per_mtok: price("inputPerMillion"),
-            output_per_mtok: price("outputPerMillion"),
-            cached_input_per_mtok: price("cacheReadPerMillion"),
-            cache_write_per_mtok: price("cacheWritePerMillion"),
-            cache_write_1h_per_mtok: price("cacheWriteLongPerMillion"),
-            reasoning_per_mtok: price("reasoningPerMillion"),
-            output_modalities,
+            context_tokens: wire.context_limit.filter(|&n| n > 0),
+            max_output_tokens: wire.max_output_tokens.filter(|&n| n > 0),
+            input_per_mtok: price(wire.input_per_million),
+            output_per_mtok: price(wire.output_per_million),
+            cached_input_per_mtok: price(wire.cache_read_per_million),
+            cache_write_per_mtok: price(wire.cache_write_per_million),
+            cache_write_1h_per_mtok: price(wire.cache_write_long_per_million),
+            reasoning_per_mtok: price(wire.reasoning_per_million),
+            output_modalities: wire.output_kind.as_deref().and_then(parse_output_kind),
         }
     }
+}
 
+impl ModelOverride {
     /// Applies this override over registry `base` rates. When `base` is absent, text rates are
     /// synthesized only if the user gave both input and output prices (fail closed: setting
     /// only context or reply limits never turns an unpriced model into `$0`). Pure-media
@@ -276,6 +290,128 @@ pub(crate) const CUSTOM_DIALECTS: [(&str, bistre_protocol::ProviderDialect); 3] 
     ),
 ];
 
+fn deserialize_model_overrides<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<HashMap<String, ModelOverride>, D::Error> {
+    let raw: &'de RawValue = Deserialize::deserialize(deserializer)?;
+    let Ok(entries) = serde_json::from_str::<HashMap<String, &RawValue>>(raw.get()) else {
+        return Ok(HashMap::new());
+    };
+    Ok(entries
+        .into_iter()
+        .filter_map(|(k, v)| {
+            let clean = k.trim();
+            let raw_entry = v.get().trim_start();
+            if clean.is_empty() || !raw_entry.starts_with('{') {
+                return None;
+            }
+            let Ok(wire) = serde_json::from_str::<WireModelOverride>(raw_entry) else {
+                return None;
+            };
+            Some((clean.to_owned(), ModelOverride::from(wire)))
+        })
+        .collect())
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireProviderAdvanced {
+    #[serde(default, deserialize_with = "lenient_opt")]
+    custom_dialect: Option<String>,
+    #[serde(default, deserialize_with = "lenient_opt")]
+    endpoint_path_override: Option<String>,
+    #[serde(default, deserialize_with = "lenient_opt")]
+    auth_header_mode: Option<String>,
+    #[serde(default, deserialize_with = "lenient_opt")]
+    default_thinking_effort: Option<String>,
+    #[serde(default, deserialize_with = "lenient_opt")]
+    use_stateful_chaining: Option<bool>,
+    #[serde(default, deserialize_with = "lenient_opt")]
+    use_legacy_fallback: Option<bool>,
+    #[serde(default, deserialize_with = "lenient_opt")]
+    anthropic_cache_1h: Option<bool>,
+    #[serde(default, deserialize_with = "lenient_opt")]
+    enable_server_compaction: Option<bool>,
+    #[serde(default, deserialize_with = "lenient_opt")]
+    provider_tools: Option<bool>,
+    #[serde(default, deserialize_with = "lenient_opt")]
+    paid_provider_tools: Option<bool>,
+    #[serde(default, deserialize_with = "lenient_opt")]
+    service_tier: Option<String>,
+    #[serde(default, deserialize_with = "lenient_opt")]
+    background_long_decode: Option<bool>,
+    #[serde(default, deserialize_with = "lenient_opt")]
+    allow_insecure_http: Option<bool>,
+    #[serde(
+        default,
+        rename = "allow_insecure_http",
+        deserialize_with = "lenient_opt"
+    )]
+    allow_insecure_http_snake: Option<bool>,
+    #[serde(default, deserialize_with = "deserialize_model_overrides")]
+    model_overrides: HashMap<String, ModelOverride>,
+}
+
+impl From<WireProviderAdvanced> for ProviderAdvancedPrefs {
+    fn from(wire: WireProviderAdvanced) -> Self {
+        fn trim(s: Option<&str>) -> &str {
+            s.unwrap_or("").trim()
+        }
+        Self {
+            custom_dialect: CUSTOM_DIALECTS
+                .iter()
+                .find(|(id, _)| *id == trim(wire.custom_dialect.as_deref()))
+                .map(|(_, d)| *d),
+            endpoint_path: endpoint_path(trim(wire.endpoint_path_override.as_deref())),
+            auth_mode: match trim(wire.auth_header_mode.as_deref()) {
+                "bearer_only" => AuthMode::Bearer,
+                "query_param" => AuthMode::Query,
+                _ => AuthMode::Native,
+            },
+            default_thinking_effort: ReasoningEffort::parse(trim(
+                wire.default_thinking_effort.as_deref(),
+            )),
+            use_stateful_chaining: wire.use_stateful_chaining.unwrap_or(false),
+            use_legacy_fallback: wire.use_legacy_fallback.unwrap_or(true),
+            anthropic_cache_1h: wire.anthropic_cache_1h.unwrap_or(false),
+            enable_server_compaction: wire.enable_server_compaction.unwrap_or(true),
+            provider_tools: wire.provider_tools.unwrap_or(false),
+            paid_provider_tools: wire.paid_provider_tools.unwrap_or(false),
+            service_tier: bistre_protocol::ServiceTier::parse(trim(wire.service_tier.as_deref())),
+            background_long_decode: wire.background_long_decode.unwrap_or(false),
+            allow_insecure_http: wire
+                .allow_insecure_http
+                .or(wire.allow_insecure_http_snake)
+                .unwrap_or(false),
+            model_overrides: wire.model_overrides,
+        }
+    }
+}
+
+#[derive(Default, Deserialize, Serialize)]
+struct WireProviderOverrides {
+    #[serde(default, deserialize_with = "lenient_or_default")]
+    headers_json: String,
+    #[serde(default, deserialize_with = "lenient_or_default")]
+    body_json: String,
+    #[serde(default, deserialize_with = "lenient_opt")]
+    origin: Option<String>,
+}
+
+#[derive(Serialize)]
+struct WireProviderOverridesRef<'a> {
+    headers_json: &'a str,
+    body_json: &'a str,
+    origin: Option<String>,
+}
+
+fn overrides_unreadable() -> BistreError {
+    BistreError::with_detail(
+        DiagnosticKey::ProviderHeadersInvalid,
+        "overrides_unreadable",
+    )
+}
+
 /// Loads `provider.adv:<provider_id>` from SQLite `kv_meta`, falling back to safe defaults.
 pub(crate) fn load_provider_advanced(
     storage: &StorageHandle,
@@ -285,51 +421,10 @@ pub(crate) fn load_provider_advanced(
     let Ok(Some(raw)) = storage.get_kv_meta(&key) else {
         return ProviderAdvancedPrefs::default();
     };
-    let Ok(val) = serde_json::from_str::<Value>(&raw) else {
+    let Ok(wire) = serde_json::from_str::<WireProviderAdvanced>(&raw) else {
         return ProviderAdvancedPrefs::default();
     };
-    let text = |name: &str| val.get(name).and_then(Value::as_str).unwrap_or("").trim();
-    let model_overrides = val
-        .get("modelOverrides")
-        .and_then(Value::as_object)
-        .map_or_default(|obj| {
-            obj.iter()
-                .filter_map(|(k, v)| {
-                    let clean = k.trim();
-                    (!clean.is_empty() && v.is_object())
-                        .then(|| (clean.to_owned(), ModelOverride::from_json(v)))
-                })
-                .collect()
-        });
-    let flag =
-        |name: &str, default: bool| val.get(name).and_then(Value::as_bool).unwrap_or(default);
-    ProviderAdvancedPrefs {
-        custom_dialect: CUSTOM_DIALECTS
-            .iter()
-            .find(|(id, _)| *id == text("customDialect"))
-            .map(|(_, d)| *d),
-        endpoint_path: endpoint_path(text("endpointPathOverride")),
-        auth_mode: match text("authHeaderMode") {
-            "bearer_only" => AuthMode::Bearer,
-            "query_param" => AuthMode::Query,
-            _ => AuthMode::Native,
-        },
-        default_thinking_effort: ReasoningEffort::parse(text("defaultThinkingEffort")),
-        use_stateful_chaining: flag("useStatefulChaining", false),
-        use_legacy_fallback: flag("useLegacyFallback", true),
-        anthropic_cache_1h: flag("anthropicCache1h", false),
-        enable_server_compaction: flag("enableServerCompaction", true),
-        provider_tools: flag("providerTools", false),
-        paid_provider_tools: flag("paidProviderTools", false),
-        service_tier: bistre_protocol::ServiceTier::parse(text("serviceTier")),
-        background_long_decode: flag("backgroundLongDecode", false),
-        allow_insecure_http: val
-            .get("allowInsecureHttp")
-            .or_else(|| val.get("allow_insecure_http"))
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
-        model_overrides,
-    }
+    wire.into()
 }
 
 /// Loads the validated custom headers and extra JSON body fields of `provider.overrides:<id>`.
@@ -344,16 +439,11 @@ pub(crate) fn load_provider_overrides(
     let Some(raw) = storage.get_kv_meta(&key)?.filter(|s| !s.trim().is_empty()) else {
         return Ok(ProviderRequestOverrides::default());
     };
-    let val: Value = serde_json::from_str(&raw).map_err(|_| {
-        BistreError::with_detail(
-            DiagnosticKey::ProviderHeadersInvalid,
-            "overrides_unreadable",
-        )
-    })?;
-    let text = |field: &str| val.get(field).and_then(Value::as_str).unwrap_or_default();
+    let wire: WireProviderOverrides =
+        serde_json::from_str(&raw).map_err(|_| overrides_unreadable())?;
     Ok(ProviderRequestOverrides {
-        headers: crate::custom_headers::parse_custom_headers(text("headers_json"))?,
-        body_fields: crate::custom_headers::parse_custom_body(text("body_json"))?,
+        headers: crate::custom_headers::parse_custom_headers(&wire.headers_json)?,
+        body_fields: crate::custom_headers::parse_custom_body(&wire.body_json)?,
     })
 }
 
@@ -368,15 +458,13 @@ pub(crate) fn save_provider_overrides(
 ) -> BistreResult<()> {
     crate::custom_headers::parse_custom_headers(headers_json)?;
     crate::custom_headers::parse_custom_body(body_json)?;
-    let stored = serde_json::json!({
-        "headers_json": headers_json.trim(),
-        "body_json": body_json.trim(),
-        "origin": crate::custom_headers::origin_of(base_url),
-    });
-    storage.set_kv_meta(
-        format!("provider.overrides:{provider_id}"),
-        stored.to_string(),
-    )
+    let stored = WireProviderOverridesRef {
+        headers_json: headers_json.trim(),
+        body_json: body_json.trim(),
+        origin: crate::custom_headers::origin_of(base_url),
+    };
+    let encoded = serde_json::to_string(&stored).map_err(|_| overrides_unreadable())?;
+    storage.set_kv_meta(format!("provider.overrides:{provider_id}"), encoded)
 }
 
 /// Clears saved custom headers (body fields stay) when a provider's origin changes, so
@@ -390,24 +478,23 @@ pub(crate) fn drop_headers_if_origin_changed(
     let Some(raw) = storage.get_kv_meta(&key)? else {
         return Ok(false);
     };
-    let Ok(Value::Object(mut map)) = serde_json::from_str::<Value>(&raw) else {
+    let Ok(mut stored) = serde_json::from_str::<WireProviderOverrides>(&raw) else {
         return Ok(false);
     };
-    let saved_origin = map.get("origin").and_then(Value::as_str).map(str::to_owned);
-    let has_headers = map
-        .get("headers_json")
-        .and_then(Value::as_str)
-        .is_some_and(|h| !h.trim().is_empty());
+    let has_headers = !stored.headers_json.trim().is_empty();
     let new_origin = crate::custom_headers::origin_of(new_base_url);
-    if !has_headers || saved_origin.is_some_and(|o| Some(o) == new_origin) {
+    if !has_headers
+        || stored
+            .origin
+            .as_deref()
+            .is_some_and(|o| new_origin.as_deref() == Some(o))
+    {
         return Ok(false);
     }
-    map.insert("headers_json".to_owned(), Value::String(String::new()));
-    map.insert(
-        "origin".to_owned(),
-        new_origin.map_or(Value::Null, Value::String),
-    );
-    storage.set_kv_meta(key, Value::Object(map).to_string())?;
+    stored.headers_json.clear();
+    stored.origin = new_origin;
+    let encoded = serde_json::to_string(&stored).map_err(|_| overrides_unreadable())?;
+    storage.set_kv_meta(key, encoded)?;
     Ok(true)
 }
 /// Loads `settings.default_models` from SQLite `kv_meta`.
@@ -632,6 +719,134 @@ mod tests {
             .cost_for_dialect(bistre_protocol::ProviderDialect::GoogleGemini, &usage)
             .map(MoneyMicros::as_micros);
         assert_eq!(cost, Some(22_500_000));
+        Ok(())
+    }
+
+    #[test]
+    fn provider_advanced_handles_aliases_and_malformed_fields()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempdir()?;
+        let storage = StorageHandle::open(dir.path().join("prefs.sqlite"))?;
+
+        storage.set_kv_meta(
+            "provider.adv:snake".to_owned(),
+            r#"{"allow_insecure_http":true}"#.to_owned(),
+        )?;
+        assert!(load_provider_advanced(&storage, "snake").allow_insecure_http);
+
+        storage.set_kv_meta(
+            "provider.adv:both".to_owned(),
+            r#"{"allowInsecureHttp":false,"allow_insecure_http":true}"#.to_owned(),
+        )?;
+        assert!(!load_provider_advanced(&storage, "both").allow_insecure_http);
+
+        storage.set_kv_meta(
+            "provider.adv:malformed".to_owned(),
+            r#"{
+                "useStatefulChaining": "yes",
+                "useLegacyFallback": 123,
+                "enableServerCompaction": null,
+                "customDialect": 42,
+                "modelOverrides": {
+                    "   ": {"contextLimit": 1000},
+                    "not-object": "bad",
+                    "null-entry": null,
+                    "arr-entry": [1, 2],
+                    " good-model ": {
+                        "contextLimit": 0,
+                        "maxOutputTokens": 4096,
+                        "inputPerMillion": 123,
+                        "outputKind": "image"
+                    }
+                }
+            }"#
+            .to_owned(),
+        )?;
+        let adv = load_provider_advanced(&storage, "malformed");
+        assert!(!adv.use_stateful_chaining);
+        assert!(adv.use_legacy_fallback);
+        assert!(adv.enable_server_compaction);
+        assert_eq!(adv.custom_dialect, None);
+        assert_eq!(adv.model_overrides.len(), 1);
+        let good = adv
+            .model_overrides
+            .get("good-model")
+            .ok_or("missing good-model")?;
+        assert_eq!(good.context_tokens, None);
+        assert_eq!(good.max_output_tokens, Some(4096));
+        assert_eq!(good.input_per_mtok, None);
+        assert_eq!(
+            good.output_modalities,
+            Some(ModalitySet::of(&[Modality::Image]))
+        );
+
+        storage.set_kv_meta("provider.adv:nonobj".to_owned(), "[1, 2, 3]".to_owned())?;
+        assert!(load_provider_advanced(&storage, "nonobj").use_legacy_fallback);
+        Ok(())
+    }
+
+    #[test]
+    fn provider_overrides_round_trip_origin_drop_and_fail_closed()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempdir()?;
+        let storage = StorageHandle::open(dir.path().join("prefs.sqlite"))?;
+
+        save_provider_overrides(
+            &storage,
+            "p1",
+            "https://api.one.example/v1",
+            r#" {"X-Tenant":"alpha"} "#,
+            r#" {"seed":7} "#,
+        )?;
+        let loaded = load_provider_overrides(&storage, "p1")?;
+        assert_eq!(loaded.headers.len(), 1);
+        assert_eq!(
+            loaded
+                .body_fields
+                .as_ref()
+                .and_then(|m| m.get("seed"))
+                .and_then(Value::as_i64),
+            Some(7)
+        );
+
+        assert!(!drop_headers_if_origin_changed(
+            &storage,
+            "p1",
+            "https://api.one.example/v2"
+        )?);
+        assert!(drop_headers_if_origin_changed(
+            &storage,
+            "p1",
+            "https://api.two.example/v1"
+        )?);
+        let after_drop = load_provider_overrides(&storage, "p1")?;
+        assert_eq!(after_drop.headers.len(), 0);
+        assert_eq!(
+            after_drop
+                .body_fields
+                .as_ref()
+                .and_then(|m| m.get("seed"))
+                .and_then(Value::as_i64),
+            Some(7)
+        );
+        assert!(!drop_headers_if_origin_changed(
+            &storage,
+            "p1",
+            "https://api.three.example/v1"
+        )?);
+
+        storage.set_kv_meta("provider.overrides:bad".to_owned(), "{not json".to_owned())?;
+        assert_eq!(
+            load_provider_overrides(&storage, "bad")
+                .err()
+                .and_then(|e| e.detail_code),
+            Some("overrides_unreadable".to_owned())
+        );
+        assert!(!drop_headers_if_origin_changed(
+            &storage,
+            "bad",
+            "https://api.two.example/v1"
+        )?);
         Ok(())
     }
 }

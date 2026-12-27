@@ -273,7 +273,7 @@ void registerStreamingPanelIdlePerfTests() {
   });
 
   testWidgets(
-    'CodeLangLabelCache throttles short blocks (<= 20 lines) while open and flushes on close',
+    'CodeLangLabelCache suppresses line-count churn while open and flushes exact count on close',
     (tester) async {
       final l10n = loadShellCatalogs();
       final cache = CodeLangLabelCache();
@@ -296,7 +296,7 @@ void registerStreamingPanelIdlePerfTests() {
         ),
       );
       final first = resolved;
-      expect(first, contains('1'));
+      expect(first, 'rust');
 
       state.value = (8, true);
       await tester.pump(const Duration(milliseconds: 16));
@@ -304,7 +304,7 @@ void registerStreamingPanelIdlePerfTests() {
 
       state.value = (12, true);
       await tester.pump(const Duration(milliseconds: 120));
-      expect(resolved, contains('12'));
+      expect(resolved, first);
 
       state.value = (15, false);
       await tester.pump(const Duration(milliseconds: 16));

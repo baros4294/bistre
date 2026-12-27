@@ -383,10 +383,15 @@ impl DurableRun<'_> {
                 &mut self.task_control_offered,
                 &mut self.prune_offered,
             );
-        let turn_id = format!("{}:turn:{}", self.run_id, self.last_ui_step_index);
+        self.mint_catalog_capability(&mut catalog, self.last_ui_step_index);
+        (catalog, (branch_tokens, schema_tokens), notices)
+    }
+
+    pub(super) fn mint_catalog_capability(&self, catalog: &mut ActiveToolCatalog, turn_step: u32) {
+        let turn_id = format!("{}:turn:{turn_step}", self.run_id);
         match self.services.broker.mint_turn_capability(
             self.storage,
-            &catalog,
+            catalog,
             self.thread_id,
             self.run_id,
             turn_id,
@@ -401,6 +406,5 @@ impl DurableRun<'_> {
                 catalog.capability_token = None;
             }
         }
-        (catalog, (branch_tokens, schema_tokens), notices)
     }
 }
