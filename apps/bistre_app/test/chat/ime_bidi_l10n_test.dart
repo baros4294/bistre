@@ -696,10 +696,7 @@ void main() {
             createdAtMs: 0,
           ),
         ]);
-        final expectedTime = h.l10n.formatClockTime(
-          createdDt,
-          use24Hour: false,
-        );
+        final expectedTime = h.l10n.formatClockTime(createdDt, use24Hour: true);
         await pumpFresh(
           t,
           SizedBox(

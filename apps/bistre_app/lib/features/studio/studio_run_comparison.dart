@@ -348,78 +348,74 @@ class _StudioRunComparisonLedgerState extends State<StudioRunComparisonLedger>
       rubricKey: ValueKey<String>('studio_compare_rubric_$keyPrefix'),
       rubricColor: rubricColor,
       padding: const EdgeInsetsDirectional.fromSTEB(11, 6, 4, 6),
-      child: bistreColumn(
-        [
-          bistreRow(
-            [
-              InkText.caption(
-                roleLabel,
-                color: rubricColor,
-                fontWeight: FontWeight.w600,
-                singleLine: true,
-              ),
-              BistreStatusMark(
-                shape: snap.statusShape,
-                color: snap.statusColor,
-                size: 8,
-              ),
-              Semantics(
-                label:
-                    '${l10n.t(L10nKey.studioTelemetryStatus)}: ${snap.statusLabel}',
-                child: InkText.caption(
-                  snap.statusLabel,
-                  color: snap.statusColor,
-                  singleLine: true,
-                ),
-              ).flexible,
-            ],
-            spacing: 6,
-            max: true,
-          ),
-          OwnDirection(
-            text: snap.title,
-            child: InkText(
-              snap.title,
-              role: InkTextRole.labelStrong,
-              color: theme.inkPrimary,
+      child: bistreColumn([
+        bistreRow(
+          [
+            InkText.caption(
+              roleLabel,
+              color: rubricColor,
+              fontWeight: FontWeight.w600,
               singleLine: true,
             ),
-          ),
-          StudioTelemetryRow(
-            label: l10n.t(L10nKey.studioTelemetrySteps),
-            value: '${snap.run.stepIndex + 1}/${snap.run.maxSteps}',
-          ),
-          StudioTelemetryRow(
-            label: l10n.t(L10nKey.chatUsageDurationLabel),
-            value: durationText,
-          ),
-          StudioTelemetryRow(
-            label: l10n.t(L10nKey.chatUsageCostLabel),
-            value: formatLocalizedUsd(l10n, snap.run.costMicros),
-          ),
-          if (snap.toolCount > 0)
-            StudioTelemetryRow(
-              label: l10n.t(L10nKey.studioTelemetryLatency),
-              value: '$latencyText (${snap.toolCount})',
+            BistreStatusMark(
+              shape: snap.statusShape,
+              color: snap.statusColor,
+              size: 8,
             ),
-          if (ts.isNotEmpty)
-            StudioTelemetryRow(
-              label: l10n.t(L10nKey.studioTelemetryUpdated),
-              value: ts,
-              valueColor: theme.inkSecondary,
-            ),
-          if (snap.run.status == 'running')
-            Padding(
-              padding: const EdgeInsetsDirectional.only(top: 2),
-              child: StudioLiveHairlineRule(
-                color: theme.accentBrass,
-                reduceMotionOverride: widget.reduceMotionOverride,
+            Semantics(
+              label:
+                  '${l10n.t(L10nKey.studioTelemetryStatus)}: ${snap.statusLabel}',
+              child: InkText.caption(
+                snap.statusLabel,
+                color: snap.statusColor,
+                singleLine: true,
               ),
+            ).flexible,
+          ],
+          spacing: 6,
+          max: true,
+        ),
+        OwnDirection(
+          text: snap.title,
+          child: InkText(
+            snap.title,
+            role: InkTextRole.labelStrong,
+            color: theme.inkPrimary,
+            singleLine: true,
+          ),
+        ),
+        StudioTelemetryRow(
+          label: l10n.t(L10nKey.studioTelemetrySteps),
+          value: '${snap.run.stepIndex + 1}/${snap.run.maxSteps}',
+        ),
+        StudioTelemetryRow(
+          label: l10n.t(L10nKey.chatUsageDurationLabel),
+          value: durationText,
+        ),
+        StudioTelemetryRow(
+          label: l10n.t(L10nKey.chatUsageCostLabel),
+          value: formatLocalizedUsd(l10n, snap.run.costMicros),
+        ),
+        if (snap.toolCount > 0)
+          StudioTelemetryRow(
+            label: l10n.t(L10nKey.studioTelemetryLatency),
+            value: '$latencyText (${snap.toolCount})',
+          ),
+        if (ts.isNotEmpty)
+          StudioTelemetryRow(
+            label: l10n.t(L10nKey.studioTelemetryUpdated),
+            value: ts,
+            valueColor: theme.inkSecondary,
+          ),
+        if (snap.run.status == 'running')
+          Padding(
+            padding: const EdgeInsetsDirectional.only(top: 2),
+            child: StudioLiveHairlineRule(
+              color: theme.accentBrass,
+              reduceMotionOverride: widget.reduceMotionOverride,
             ),
-        ],
-        spacing: 4,
-        start: true,
-      ),
+          ),
+      ], spacing: 4),
     );
   }
 

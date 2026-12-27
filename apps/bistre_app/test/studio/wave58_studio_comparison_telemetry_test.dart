@@ -149,6 +149,20 @@ void main() {
         greaterThan(t.getTopLeft(baseRubric).dx + 120),
       );
 
+      final desktopRows = find.byType(StudioTelemetryRow);
+      expect(desktopRows, findsAtLeastNWidgets(8));
+      final baseValues = find.descendant(
+        of: find.ancestor(
+          of: baseRubric,
+          matching: find.byType(StudioRubricRow),
+        ),
+        matching: find.byType(StudioLtrMetricText),
+      );
+      final baseRight = t.getBottomRight(baseValues.first).dx;
+      for (var i = 1; i < t.widgetList(baseValues).length; i++) {
+        expect(t.getBottomRight(baseValues.at(i)).dx, closeTo(baseRight, 0.5));
+      }
+
       await t.tap(find.byKey(const ValueKey<String>('studio_compare_swap')));
       await t.pump(const Duration(milliseconds: 16));
       await pumpFrames(t, 14);
@@ -188,6 +202,20 @@ void main() {
         t.getTopLeft(candRubric).dy,
         greaterThan(t.getBottomLeft(baseRubric).dy),
       );
+      final stackedValues = find.descendant(
+        of: find.ancestor(
+          of: baseRubric,
+          matching: find.byType(StudioRubricRow),
+        ),
+        matching: find.byType(StudioLtrMetricText),
+      );
+      final stackedRight = t.getBottomRight(stackedValues.first).dx;
+      for (var i = 1; i < t.widgetList(stackedValues).length; i++) {
+        expect(
+          t.getBottomRight(stackedValues.at(i)).dx,
+          closeTo(stackedRight, 0.5),
+        );
+      }
 
       await t.tap(find.byKey(const ValueKey<String>('studio_compare_swap')));
       await t.pump();
@@ -197,19 +225,16 @@ void main() {
   );
 
   testWidgets(
-    'Wave 58 enforces LTR tabular figures in Arabic RTL and system-aware 24h vs 12h ISO timestamps',
+    'Wave 58 enforces LTR tabular figures in Arabic RTL and 24-hour HH:mm timestamps by default',
     (t) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       final ctrl = await _bootWave58Controller(gw);
       addTearDown(ctrl.dispose);
 
-      await pumpThemed(
+      final l10n = await pumpThemed(
         t,
         MediaQuery(
-          data: const MediaQueryData(
-            size: Size(1000, 820),
-            alwaysUse24HourFormat: true,
-          ),
+          data: const MediaQueryData(size: Size(1000, 820)),
           child: RunsDockPanel(controller: ctrl, initialCompareOpen: true),
         ),
         locale: 'ar',
@@ -236,17 +261,16 @@ void main() {
       expect(find.textContaining('2026-12-27'), findsWidgets);
       expect(find.textContaining('14:35'), findsWidgets);
 
-      await t.pumpWidget(const SizedBox.shrink());
-      await pumpThemed(
-        t,
-        MediaQuery(
-          data: const MediaQueryData(size: Size(360, 720)),
-          child: RunsDockPanel(controller: ctrl, initialCompareOpen: true),
-        ),
-        size: const Size(360, 720),
+      final ctx = t.element(find.byType(StudioRunComparisonLedger));
+      expect(formatStudioClockTime(ctx, l10n, _kRefMs), contains('14:35'));
+      expect(
+        formatStudioClockTime(ctx, l10n, _kRefMs, use24Hour: false),
+        contains('2:35'),
       );
-      await pumpFrames(t, 8);
-      expect(find.textContaining('2:35'), findsWidgets);
+      expect(
+        formatStudioIsoTimestamp(ctx, l10n, _kRefMs, use24Hour: false),
+        contains('2:35'),
+      );
       expect(t.takeException(), isNull);
     },
   );

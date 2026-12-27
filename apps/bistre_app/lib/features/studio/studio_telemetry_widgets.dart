@@ -45,34 +45,33 @@ String formatStudioDeltaUsd(
   return '$sign${formatLocalizedUsd(l10n, deltaMicros.abs())}';
 }
 
-/// Formats [epochMs] as an ISO date + system-aware clock time (`YYYY-MM-DD HH:mm`
-/// or `YYYY-MM-DD h:mm AM/PM`), respecting `MediaQuery.maybeAlwaysUse24HourFormatOf`
-/// and defaulting to universal 24-hour format.
+/// Formats [epochMs] as an ISO date + clock time (`YYYY-MM-DD HH:mm` by default,
+/// or `YYYY-MM-DD h:mm AM/PM` when [use24Hour] is explicitly `false`).
 String formatStudioIsoTimestamp(
   BuildContext context,
   BistreLocalizationController l10n,
-  int epochMs,
-) {
+  int epochMs, {
+  bool? use24Hour,
+}) {
   if (epochMs <= 0) return '';
-  final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? true;
   return l10n.formatIsoDateTime(
     DateTime.fromMillisecondsSinceEpoch(epochMs),
-    use24Hour: use24Hour,
+    use24Hour: use24Hour ?? true,
   );
 }
 
-/// Formats [epochMs] as a compact system-aware clock time (`HH:mm` or `h:mm AM/PM`),
-/// respecting `MediaQuery.maybeAlwaysUse24HourFormatOf` and defaulting to 24-hour.
+/// Formats [epochMs] as a compact clock time (`HH:mm` by default, or `h:mm AM/PM`
+/// when [use24Hour] is explicitly `false`).
 String formatStudioClockTime(
   BuildContext context,
   BistreLocalizationController l10n,
-  int epochMs,
-) {
+  int epochMs, {
+  bool? use24Hour,
+}) {
   if (epochMs <= 0) return '';
-  final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? true;
   return l10n.formatClockTime(
     DateTime.fromMillisecondsSinceEpoch(epochMs),
-    use24Hour: use24Hour,
+    use24Hour: use24Hour ?? true,
   );
 }
 
@@ -173,26 +172,33 @@ class StudioTelemetryRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return bistreRow(
-      [
-        InkText.caption(
-          label,
-          color: theme.inkMuted,
-          singleLine: true,
-        ).flexible,
-        Align(
-          alignment: AlignmentDirectional.centerEnd,
-          child: StudioLtrMetricText(
-            value,
-            color: valueColor ?? theme.inkPrimary,
-            fontWeight: valueWeight ?? FontWeight.w500,
-            textAlign: TextAlign.end,
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      spacing: 6,
+      children: [
+        Flexible(
+          flex: 2,
+          child: InkText.caption(
+            label,
+            color: theme.inkMuted,
+            singleLine: true,
           ),
-        ).exp,
-        ?trailing,
+        ),
+        Flexible(
+          flex: 4,
+          child: bistreRow([
+            Flexible(
+              child: StudioLtrMetricText(
+                value,
+                color: valueColor ?? theme.inkPrimary,
+                fontWeight: valueWeight ?? FontWeight.w500,
+                textAlign: TextAlign.end,
+              ),
+            ),
+            ?trailing,
+          ], spacing: 6),
+        ),
       ],
-      spacing: 8,
-      max: true,
     );
   }
 }
