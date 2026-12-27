@@ -325,19 +325,26 @@ void main() {
       await withShell(t, gw: gw, (s) async {
         expect(find.byType(FolioComposer), findsNothing);
         expect(find.byType(ProviderQuickSetupCard), findsOneWidget);
-        await tapVisible(
-          t,
+        expect(
+          find.byKey(const Key('onboarding_provider_roster')),
+          findsOneWidget,
+        );
+        expect(
           find.byKey(const Key('quick_setup_provider_dropdown')),
+          findsNothing,
         );
         for (final label in const [
           'OpenAI',
           'Google Gemini',
           'Anthropic',
-          'OpenRouter',
+          'Local or custom server',
         ]) {
           expect(find.text(label), findsAtLeastNWidgets(1));
         }
-        await tapVisible(t, find.text('Anthropic').last);
+        await tapVisible(
+          t,
+          find.byKey(const ValueKey<String>('onboarding_roster_anthropic')),
+        );
         expect(find.text('Paste your Anthropic API key'), findsOneWidget);
         final editable = editableIn('quick_setup_api_key_input');
         expect(t.widget<EditableText>(editable).obscureText, isTrue);
@@ -372,19 +379,10 @@ void main() {
         expect(find.text('Paste an API key to continue.'), findsOneWidget);
         await tapVisible(
           t,
-          find.byKey(const Key('quick_setup_provider_dropdown')),
-        );
-        await t.enterText(
-          find.descendant(
-            of: find.byKey(
-              const ValueKey<String>('bistre_dropdown_search_input'),
-            ),
-            matching: find.byType(EditableText),
+          find.byKey(
+            const ValueKey<String>('onboarding_roster___custom_local__'),
           ),
-          'local',
         );
-        await t.pumpAndSettle();
-        await tapVisible(t, find.text('Local or custom server').last);
         await tapVisible(
           t,
           find.byKey(const Key('quick_setup_preset_dropdown')),

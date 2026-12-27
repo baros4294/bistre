@@ -273,7 +273,7 @@ void main() {
           sectionKey: 'appearance',
         );
         final themeDropdown = find.byKey(
-          const ValueKey('appearance_theme_presets_dropdown'),
+          const ValueKey('appearance_theme_dropdown'),
         );
         await tapScrolled(t, themeDropdown);
         for (final k in kAllAppearancePresetKeys) {
@@ -281,10 +281,7 @@ void main() {
         }
         expect(f(L10nKey.settingsAppearanceThemeSection), findsOneWidget);
         await tapSettled(t, f(L10nKey.settingsAppearancePresetPureBlack).last);
-        expect(
-          (c.settings.theme, c.settings.accentPreset, c.isDark),
-          ('pure_black', 'preset', true),
-        );
+        expect((c.settings.theme, c.isDark), ('pure_black', true));
         await tapScrolled(
           t,
           find.byKey(const ValueKey('appearance_chat_density_dropdown')),

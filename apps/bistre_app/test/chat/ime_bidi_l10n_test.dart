@@ -623,9 +623,10 @@ void main() {
         content: 'hello',
         createdAtMs: afternoon.millisecondsSinceEpoch,
       );
-      Widget buildPassage(bool use24h) => Builder(
-        builder: (ctx) => MediaQuery(
-          data: MediaQuery.of(ctx).copyWith(alwaysUse24HourFormat: use24h),
+      Widget buildPassage(bool use24h) {
+        l10n.setClockFormat(use24h ? '24h' : '12h');
+        return BistreLocalizations(
+          controller: l10n,
           child: PassageItem(
             node: node,
             assistantName: 'Bistre',
@@ -647,8 +648,8 @@ void main() {
             onDelete: null,
             onBranchDelta: null,
           ),
-        ),
-      );
+        );
+      }
 
       await pumpFresh(tester, buildPassage(true));
       expect(find.textContaining('15:05', findRichText: true), findsOneWidget);
@@ -758,11 +759,6 @@ void main() {
                       ),
                     ],
                   ),
-                  ThemePresetChoices(
-                    activePresetId: 'night',
-                    l10n: BistreLocalizations.of(context),
-                    onSelectPreset: (_) {},
-                  ),
                 ],
               ),
             ),
@@ -773,7 +769,6 @@ void main() {
       );
       expect(tester.takeException(), isNull);
       expect(checkIconsIn(find.byType(AccentSwatchPill).first), findsOneWidget);
-      expect(checkIconsIn(find.byType(ThemePresetChoices)), findsOneWidget);
     },
   );
 

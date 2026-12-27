@@ -374,6 +374,7 @@ fn scrub_settings_paths(settings: &mut AppSettings) {
         android_keep_ready: _,
         disabled_thinking_levels: _,
         mask_window_title_and_notifications: _,
+        clock_format: _,
     } = settings;
 
     for path in [

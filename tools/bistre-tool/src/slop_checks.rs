@@ -275,18 +275,13 @@ fn scan_code_comment_and_compat_slop(
     prod_rust: bool,
     findings: &mut Vec<Finding>,
 ) {
-    let mut in_cfg_test = false;
-    for (idx, line) in text.lines().enumerate() {
+    let scan_text = if prod_rust {
+        crate::checks::strip_inline_cfg_test(text)
+    } else {
+        text
+    };
+    for (idx, line) in scan_text.lines().enumerate() {
         let trimmed = line.trim();
-        if prod_rust
-            && (trimmed.starts_with("#[cfg(test)]") || trimmed.starts_with("#[cfg(all(test"))
-        {
-            in_cfg_test = true;
-            continue;
-        }
-        if in_cfg_test {
-            continue;
-        }
         let line_no = idx + 1;
 
         if (prod_rust && trimmed.starts_with("#[deprecated"))
@@ -377,7 +372,12 @@ fn is_parrot_doc(fn_name: &str, doc: &str, prod_rust: bool) -> bool {
 }
 
 fn scan_parrot_docstrings(rel: &str, text: &str, prod_rust: bool, findings: &mut Vec<Finding>) {
-    let lines: Vec<&str> = text.lines().collect();
+    let scan_text = if prod_rust {
+        crate::checks::strip_inline_cfg_test(text)
+    } else {
+        text
+    };
+    let lines: Vec<&str> = scan_text.lines().collect();
     let Some(fn_re) = (if prod_rust {
         RUST_FN_RE.as_ref()
     } else {
@@ -386,18 +386,7 @@ fn scan_parrot_docstrings(rel: &str, text: &str, prod_rust: bool, findings: &mut
         return;
     };
 
-    let mut in_cfg_test = false;
     for (i, line) in lines.iter().enumerate() {
-        let trimmed = line.trim();
-        if prod_rust
-            && (trimmed.starts_with("#[cfg(test)]") || trimmed.starts_with("#[cfg(all(test"))
-        {
-            in_cfg_test = true;
-            continue;
-        }
-        if in_cfg_test {
-            continue;
-        }
         let Some(fn_name) = fn_re
             .captures(line)
             .and_then(|c| c.get(1))

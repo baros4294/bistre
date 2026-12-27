@@ -3,40 +3,6 @@
 use quote::ToTokens;
 use syn::Attribute;
 
-/// Forbidden lint names in both `#[allow(...)]` and `#[expect(...)]`.
-pub(crate) const FORBIDDEN_SUPPRESSED_LINTS: &[&str] = &[
-    "clippy::all",
-    "clippy::pedantic",
-    "clippy::complexity",
-    "clippy::not_unsafe_ptr_arg_deref",
-    "warnings",
-    "clippy::unwrap_used",
-    "clippy::expect_used",
-    "clippy::panic",
-    "clippy::todo",
-    "clippy::unimplemented",
-    "clippy::exit",
-    "clippy::mem_forget",
-    "dead_code",
-    "unused_imports",
-    "unused_variables",
-    "unused_mut",
-    "unused_must_use",
-    "unused_assignments",
-    "unreachable_code",
-    "unreachable_patterns",
-    "unreachable_pub",
-];
-
-/// Lint names forbidden under `#[allow(...)]` (must use audited `#[expect(..., reason = "...")]`
-/// where centralized wrappers exist).
-pub(crate) const FORBIDDEN_ALLOW_ONLY_LINTS: &[&str] = &[
-    "clippy::disallowed_methods",
-    "clippy::too_many_lines",
-    "clippy::cognitive_complexity",
-    "clippy::too_many_arguments",
-];
-
 /// Returns true if an attribute slice contains `#[cfg(test)]` (or `#[cfg(all(..., test, ...))]`).
 pub(crate) fn has_cfg_test(attrs: &[Attribute]) -> bool {
     attrs.iter().any(attr_is_cfg_test)
@@ -63,6 +29,90 @@ fn attr_is_cfg_test(attr: &Attribute) -> bool {
         Ok(())
     });
     found
+}
+
+/// Slices `src` before the first inline `#[cfg(test)]` or `#[cfg(all(..., test, ...))]`
+/// module block (`mod <name> {`), leaving non-inline declarations like `#[cfg(test)] mod tests;`
+/// or `#[cfg(test)] use ...;` intact so downstream production code is still scanned.
+pub(crate) fn strip_inline_cfg_test(src: &str) -> &str {
+    let mut offset = 0;
+    for raw_line in src.split_inclusive('\n') {
+        let trimmed = raw_line.trim_start();
+        if let Some(attr_len) = cfg_test_attr_end(trimmed) {
+            let attr_abs = offset + (raw_line.len() - trimmed.len());
+            if is_inline_mod_block(src.get(attr_abs + attr_len..).unwrap_or("")) {
+                return src.get(..attr_abs).unwrap_or(src);
+            }
+        }
+        offset += raw_line.len();
+    }
+    src
+}
+
+fn cfg_test_attr_end(trimmed: &str) -> Option<usize> {
+    const PREFIX: &str = "#[cfg(";
+    let rest = trimmed.strip_prefix(PREFIX)?;
+    let mut depth: usize = 1;
+    let close_paren = rest.bytes().position(|b| {
+        match b {
+            b'(' => depth += 1,
+            b')' => depth -= 1,
+            _ => {}
+        }
+        depth == 0
+    })?;
+    if !cfg_expr_is_test(rest.get(..close_paren)?.trim()) {
+        return None;
+    }
+    let after_paren = rest.get(close_paren + 1..)?;
+    let after_ws = after_paren.trim_start();
+    after_ws
+        .starts_with(']')
+        .then_some(PREFIX.len() + close_paren + 1 + (after_paren.len() - after_ws.len()) + 1)
+}
+
+fn cfg_expr_is_test(inner: &str) -> bool {
+    if inner == "test" {
+        return true;
+    }
+    let Some(body) = inner.strip_prefix("all(").and_then(|s| s.strip_suffix(')')) else {
+        return false;
+    };
+    let mut depth: usize = 0;
+    body.split(|c| {
+        if c == '(' {
+            depth += 1;
+        } else if c == ')' {
+            depth = depth.saturating_sub(1);
+        }
+        c == ',' && depth == 0
+    })
+    .any(|part| part.trim() == "test")
+}
+
+fn is_inline_mod_block(mut rest: &str) -> bool {
+    loop {
+        rest = rest.trim_start();
+        if let Some(after) = rest.strip_prefix("//") {
+            rest = after.split_once('\n').map_or("", |(_, tail)| tail);
+        } else if let Some(after) = rest.strip_prefix("#[")
+            && let Some(close) = after.find(']')
+        {
+            rest = after.get(close + 1..).unwrap_or("");
+        } else {
+            break;
+        }
+    }
+    let Some(after_mod) = rest.strip_prefix("mod") else {
+        return false;
+    };
+    if !after_mod.starts_with(char::is_whitespace) {
+        return false;
+    }
+    let after_ident = after_mod
+        .trim_start()
+        .trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
+    after_ident.trim_start().starts_with('{')
 }
 
 /// Extracts `#[path = "..."]` string literal value when present.

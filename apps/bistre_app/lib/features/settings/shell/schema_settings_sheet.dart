@@ -12,6 +12,8 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../appearance/appearance_settings_rows.dart'
+    show appearanceThemeSwatchForId;
 import 'schema_settings_controls.dart';
 import 'settings_rows.dart';
 import 'settings_search.dart' show SettingsPlatformEnv, settingsPlatformMatches;
@@ -259,7 +261,9 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
           BistreDropdownOption(
             value: opt.value,
             label: _choiceLabel(l10n, opt),
-            leading: _kIcons[opt.icon]?.glyph(14, theme.inkSecondary),
+            leading: row.id == 'theme'
+                ? appearanceThemeSwatchForId(opt.value)
+                : _kIcons[opt.icon]?.glyph(14, theme.inkSecondary),
             badge: isSearchable && row.id == 'locale'
                 ? opt.value.toUpperCase()
                 : null,
@@ -296,14 +300,14 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
           ];
           if (items.isEmpty) continue;
           if (widget.wrapInSection) {
-            final pres = sec.rows.length == 1
+            final firstPres = sec.rows.isNotEmpty
                 ? sec.rows.first.control.presentation
                 : '';
             final omitHeading =
-                items.length == 1 &&
-                sec.rows.length == 1 &&
+                sec.rows.isNotEmpty &&
                 sec.rows.first.labelKey == sec.titleKey &&
-                (pres == 'segmented' || pres == 'searchable_dropdown');
+                (firstPres == 'segmented' ||
+                    firstPres == 'searchable_dropdown');
             widgets.add(
               BistreSettingsSection(
                 anchorKey: sec.id == 'trust.prices' ? 'trust.prices' : null,

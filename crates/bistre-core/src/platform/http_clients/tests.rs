@@ -539,7 +539,10 @@ async fn linux_curl_suppresses_proxy_connect_headers_and_returns_upstream_respon
     };
     let (resp_tx, resp_rx) = tokio::sync::oneshot::channel();
     let (cmd_tx, _cmd_rx) = tokio::sync::mpsc::channel(4);
-    let active = curl_easy::build_easy_handle(lib, &cfg, 1, req, resp_tx, cmd_tx.downgrade())?;
+    let unpause_notify = Arc::new(tokio::sync::Notify::new());
+    let mut active =
+        curl_easy::build_easy_handle(lib, &cfg, 1, req, cmd_tx.downgrade(), unpause_notify)?;
+    active.ctx.resp_tx = Some(resp_tx);
     active.easy.setopt_long(CURLOPT_HTTPPROXYTUNNEL, 1);
 
     let driver = crate::task_spawn::spawn_blocking_erased(move || {
@@ -653,6 +656,230 @@ async fn linux_curl_preserves_mid_stream_error_when_body_channel_is_full() -> Te
         next.is_err(),
         "mid-stream curl error must not be dropped as clean EOF under 32-chunk backpressure: {next:?}"
     );
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+async fn spawn_backpressure_test_server(
+    total_conns: usize,
+    chunks_per_stream: usize,
+    chunk_len: usize,
+) -> std::io::Result<SocketAddr> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    let expected_bytes = chunks_per_stream * chunk_len;
+    crate::task_spawn::spawn_erased(async move {
+        let payload = vec![b'a'; chunk_len];
+        for _ in 0..total_conns {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
+            };
+            let chunk = payload.clone();
+            crate::task_spawn::spawn_erased(async move {
+                let mut head = [0_u8; 256];
+                let Ok(n) = stream.read(&mut head).await else {
+                    return;
+                };
+                if head.get(..n).is_some_and(|b| b.starts_with(b"GET /stream")) {
+                    let resp_head =
+                        format!("HTTP/1.1 200 OK\r\nContent-Length: {expected_bytes}\r\n\r\n");
+                    if stream.write_all(resp_head.as_bytes()).await.is_err() {
+                        return;
+                    }
+                    for _ in 0..chunks_per_stream {
+                        if stream.write_all(&chunk).await.is_err() {
+                            return;
+                        }
+                    }
+                } else if stream
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                    .await
+                    .is_err()
+                {
+                    tracing::trace!("test ping response write failed");
+                }
+            });
+        }
+    });
+    Ok(addr)
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn linux_curl_unpauses_concurrent_streams_under_saturated_cmd_channel() -> TestResult {
+    const STREAMS: usize = 8;
+    const CHUNKS_PER_STREAM: usize = 48;
+    const CHUNK_LEN: usize = 16 * 1024;
+    const EXPECTED_BYTES: usize = CHUNKS_PER_STREAM * CHUNK_LEN;
+    const FLOOD_REQS: usize = 96;
+
+    let addr =
+        spawn_backpressure_test_server(STREAMS + FLOOD_REQS, CHUNKS_PER_STREAM, CHUNK_LEN).await?;
+    let transport = transport_linux::PlatformTransport::new(client::TransportConfig {
+        connect_timeout: Duration::from_secs(5),
+        tcp_keepalive: None,
+        pool_idle_timeout: None,
+    })?;
+    let stream_url = Url::parse(&format!("http://{addr}/stream"))?;
+    let mut raw_resps = Vec::with_capacity(STREAMS);
+    for _ in 0..STREAMS {
+        raw_resps.push(
+            transport
+                .send(client::TransportRequest {
+                    method: http::Method::GET,
+                    url: stream_url.clone(),
+                    headers: http::HeaderMap::new(),
+                    body: bytes::Bytes::new(),
+                    proxy: None,
+                    resolved_addrs: None,
+                })
+                .await?,
+        );
+    }
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while raw_resps.iter().any(|r| r.body.len() < 32) {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "timed out waiting for concurrent streams to hit 32-chunk pause ceiling"
+        );
+        tokio::task::yield_now().await;
+    }
+
+    let ping_url = Url::parse(&format!("http://{addr}/ping"))?;
+    let mut flood_rxs = Vec::with_capacity(FLOOD_REQS);
+    for _ in 0..FLOOD_REQS {
+        let (tx, rx) = tokio::sync::oneshot::channel::<Result<(), HttpError>>();
+        let t = transport.clone();
+        let u = ping_url.clone();
+        crate::task_spawn::spawn_erased(async move {
+            let res = async {
+                let mut raw = t
+                    .send(client::TransportRequest {
+                        method: http::Method::GET,
+                        url: u,
+                        headers: http::HeaderMap::new(),
+                        body: bytes::Bytes::new(),
+                        proxy: None,
+                        resolved_addrs: None,
+                    })
+                    .await?;
+                while let Some(chunk) = raw.body.recv().await {
+                    let _bytes = chunk?;
+                }
+                Ok(())
+            }
+            .await;
+            if tx.send(res).is_err() {
+                tracing::trace!("test flood result receiver dropped");
+            }
+        });
+        flood_rxs.push(rx);
+    }
+
+    let mut drain_rxs = Vec::with_capacity(STREAMS);
+    for raw in raw_resps {
+        let (tx, rx) = tokio::sync::oneshot::channel::<Result<usize, HttpError>>();
+        let mut resp =
+            HttpResponse::new(raw.status, raw.headers, raw.body, raw.unpause, None, false)
+                .with_terminal_err(raw.terminal_err)
+                .with_cancel(raw.cancel);
+        crate::task_spawn::spawn_erased(async move {
+            let res = async {
+                let mut total = 0usize;
+                while let Some(chunk) = resp.chunk().await? {
+                    total += chunk.len();
+                }
+                Ok(total)
+            }
+            .await;
+            if tx.send(res).is_err() {
+                tracing::trace!("test drain result receiver dropped");
+            }
+        });
+        drain_rxs.push(rx);
+    }
+
+    for rx in drain_rxs {
+        let total = tokio::time::timeout(Duration::from_secs(10), rx).await???;
+        assert_eq!(total, EXPECTED_BYTES);
+    }
+    for rx in flood_rxs {
+        tokio::time::timeout(Duration::from_secs(10), rx).await???;
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn linux_curl_returns_exact_setup_errors_instead_of_dropped() -> TestResult {
+    let transport = transport_linux::PlatformTransport::new(client::TransportConfig {
+        connect_timeout: Duration::from_secs(5),
+        tcp_keepalive: None,
+        pool_idle_timeout: None,
+    })?;
+    let base_url = Url::parse("http://127.0.0.1:1/setup-error")?;
+
+    let mut bad_headers = http::HeaderMap::new();
+    bad_headers.insert(
+        http::header::HeaderName::from_static("x-bad"),
+        http::HeaderValue::from_bytes(&[0xFF])?,
+    );
+    let hdr_err = transport
+        .send(client::TransportRequest {
+            method: http::Method::GET,
+            url: base_url.clone(),
+            headers: bad_headers,
+            body: bytes::Bytes::new(),
+            proxy: None,
+            resolved_addrs: None,
+        })
+        .await
+        .err()
+        .ok_or("non-ASCII header value must fail configure_easy")?;
+    assert_eq!(hdr_err.to_string(), "invalid_header_val");
+
+    let proxy_nul_err = transport
+        .send(client::TransportRequest {
+            method: http::Method::GET,
+            url: base_url.clone(),
+            headers: http::HeaderMap::new(),
+            body: bytes::Bytes::new(),
+            proxy: Some(crate::platform::http_proxy::ProxyTarget {
+                scheme: "http".to_owned(),
+                host: "bad\0proxy".to_owned(),
+                port: 8080,
+                basic_auth: None,
+                userpwd: None,
+            }),
+            resolved_addrs: None,
+        })
+        .await
+        .err()
+        .ok_or("NUL byte in proxy host must fail configure_easy")?;
+    assert_eq!(proxy_nul_err.to_string(), "invalid_proxy_nul");
+
+    let proxy_auth_nul_err = transport
+        .send(client::TransportRequest {
+            method: http::Method::GET,
+            url: base_url,
+            headers: http::HeaderMap::new(),
+            body: bytes::Bytes::new(),
+            proxy: Some(crate::platform::http_proxy::ProxyTarget {
+                scheme: "http".to_owned(),
+                host: "127.0.0.1".to_owned(),
+                port: 8080,
+                basic_auth: None,
+                userpwd: Some("user:pa\0ss".to_owned()),
+            }),
+            resolved_addrs: None,
+        })
+        .await
+        .err()
+        .ok_or("NUL byte in proxy auth must fail configure_easy")?;
+    assert_eq!(proxy_auth_nul_err.to_string(), "invalid_proxy_auth_nul");
     Ok(())
 }
 

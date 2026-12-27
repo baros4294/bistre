@@ -9,19 +9,13 @@ import '../../../l10n/bistre_localizations.dart';
 /// Standard width for directional start-edge semantic rubric rails in Settings ledgers.
 const double kSettingsLedgerRubricWidth = 2.5;
 
-/// Formats [epochMs] as an ISO date + system-aware clock time (`YYYY-MM-DD HH:mm`
-/// or `YYYY-MM-DD h:mm AM/PM`), respecting `MediaQuery.maybeAlwaysUse24HourFormatOf`.
+/// Formats [epochMs] as an ISO date + clock time (`YYYY-MM-DD HH:mm`
+/// or `YYYY-MM-DD h:mm AM/PM`), respecting [BistreLocalizationController.use24HourClock].
 String formatSystemIsoTimestamp(
   BuildContext context,
   BistreLocalizationController l10n,
   int epochMs,
-) {
-  final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? true;
-  return l10n.formatIsoDateTime(
-    DateTime.fromMillisecondsSinceEpoch(epochMs),
-    use24Hour: use24Hour,
-  );
-}
+) => l10n.formatIsoDateTime(DateTime.fromMillisecondsSinceEpoch(epochMs));
 
 /// LTR-pinned tabular-figures metric text for timestamps, byte sizes, latencies, and counts.
 class SettingsLtrMetricText extends StatelessWidget {

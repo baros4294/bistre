@@ -4,9 +4,12 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../../design/controls/bistre_two_press_confirm.dart';
+import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/label_control_layout.dart';
+import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/primitives/tap_target_expander.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -103,19 +106,22 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
   );
 
   Widget _buildKeyRow(BistreLocalizationController l10n, String key) =>
-      (const EdgeInsetsDirectional.only(bottom: 4)).pad(
+      BistreSpacing.xy(0, 6).pad(
         LabelControlLayout(
           gap: 8,
           stackGap: 4,
           label: InkText(key, role: InkTextRole.codeBlock, singleLine: true),
-          control: BistreTwoPressConfirmButton.icon(
-            key: ValueKey<String>('mcp_env_remove_${widget.server.id}_$key'),
-            dimension: 40,
-            semanticsLabel: l10n.t(L10nKey.settingsAgentMcpEnvRemove, {
-              'name': key,
-            }),
-            confirmLabel: l10n.t(L10nKey.settingsAgentMcpEnvRemoveConfirm),
-            onConfirmed: () => unawaited(_removeVariable(key)),
+          control: AdaptiveTapTarget(
+            compact: true,
+            child: BistreTwoPressConfirmButton.icon(
+              key: ValueKey<String>('mcp_env_remove_${widget.server.id}_$key'),
+              dimension: 40,
+              semanticsLabel: l10n.t(L10nKey.settingsAgentMcpEnvRemove, {
+                'name': key,
+              }),
+              confirmLabel: l10n.t(L10nKey.settingsAgentMcpEnvRemoveConfirm),
+              onConfirmed: () => unawaited(_removeVariable(key)),
+            ),
           ),
         ),
       );
@@ -131,6 +137,7 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
             ? l10n.t(L10nKey.settingsAgentMcpEnvRequired)
             : null,
         maxLines: 1,
+        inset: true,
         textDirection: TextDirection.ltr,
         onChanged: (_) =>
             _keyInvalid ? setState(() => _keyInvalid = false) : null,
@@ -146,6 +153,7 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
             : null,
         maxLines: 1,
         obscureText: true,
+        inset: true,
         textDirection: TextDirection.ltr,
         onChanged: (_) =>
             _valInvalid ? setState(() => _valInvalid = false) : null,
@@ -161,62 +169,107 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context),
-        keys = _configuredKeys;
-    if (!_editing) {
-      return bistreWrap(
+        keys = _configuredKeys,
+        reduceMotion = widget.controller.reduceMotionOverride;
+    return bistreColumn([
+      bistreWrap(
         [
+          AdaptiveTapTarget(
+            compact: true,
+            child: EngravedButton(
+              label: l10n.t(L10nKey.settingsAgentMcpEnvEdit),
+              compact: true,
+              borderless: true,
+              quiet: true,
+              expanded: _editing,
+              trailing: VSyncDisclosureChevron(
+                open: _editing,
+                vertical: true,
+                size: 11,
+                color: _editing ? theme.accentBrass : theme.inkSecondary,
+                reduceMotionOverride: reduceMotion,
+              ),
+              onPressed: () {
+                final opening = !_editing;
+                if (!opening) _fields.clear();
+                setState(() {
+                  _editing = opening;
+                  if (!opening) _keyInvalid = _valInvalid = false;
+                });
+                if (opening) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) _fields.focus[0].requestFocus();
+                  });
+                }
+              },
+            ),
+          ),
           if (keys.isNotEmpty)
             InkText.caption(
               l10n.t(L10nKey.settingsAgentMcpEnvCount, {'count': keys.length}),
               color: theme.inkMuted,
+              tabularFigures: true,
             ),
-          EngravedButton(
-            label: l10n.t(L10nKey.settingsAgentMcpEnvEdit),
-            onPressed: () {
-              setState(() => _editing = true);
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted) _fields.focus[0].requestFocus();
-              });
-            },
-          ),
         ],
         spacing: 8,
         runSpacing: 6,
         center: true,
-      );
-    }
-    return bistreColumn([
-      InkText.label(l10n.t(L10nKey.settingsAgentMcpEnvEdit)),
-      const SizedBox(height: 2),
-      InkText.caption(
-        l10n.t(L10nKey.settingsAgentMcpEnvHint),
-        color: theme.inkMuted,
       ),
-      if (keys.isNotEmpty) ...[
-        const SizedBox(height: 6),
-        for (final key in keys) _buildKeyRow(l10n, key),
-      ],
-      const SizedBox(height: 6),
-      _buildInputs(l10n),
-      const SizedBox(height: 8),
-      bistreWrap(
-        [
-          EngravedButton(
-            label: l10n.t(L10nKey.settingsAgentMcpEnvAdd),
-            primary: true,
-            onPressed: () => unawaited(_addVariable()),
+      if (_editing)
+        FolioFadeSlide(
+          duration: BistreMotion.micro,
+          reduceMotionOverride: reduceMotion,
+          child: BistreSpacing.only(t: 8).pad(
+            bistreColumn([
+              InkText.caption(
+                l10n.t(L10nKey.settingsAgentMcpEnvHint),
+                color: theme.inkMuted,
+              ),
+              if (keys.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                const FolioDivider(),
+                for (var i = 0; i < keys.length; i++) ...[
+                  if (i > 0) const FolioDivider(),
+                  _buildKeyRow(l10n, keys[i]),
+                ],
+                const FolioDivider(),
+              ],
+              const SizedBox(height: 8),
+              _buildInputs(l10n),
+              const SizedBox(height: 8),
+              bistreWrap(
+                [
+                  AdaptiveTapTarget(
+                    compact: true,
+                    child: EngravedButton(
+                      label: l10n.t(L10nKey.settingsAgentMcpEnvAdd),
+                      primary: true,
+                      compact: true,
+                      onPressed: () => unawaited(_addVariable()),
+                    ),
+                  ),
+                  AdaptiveTapTarget(
+                    compact: true,
+                    child: EngravedButton(
+                      label: l10n.t(L10nKey.settingsAgentMcpEnvDone),
+                      compact: true,
+                      borderless: true,
+                      quiet: true,
+                      onPressed: () {
+                        _fields.clear();
+                        setState(
+                          () => _editing = _keyInvalid = _valInvalid = false,
+                        );
+                      },
+                    ),
+                  ),
+                ],
+                spacing: 8,
+                runSpacing: 6,
+              ),
+            ]),
           ),
-          EngravedButton(
-            label: l10n.t(L10nKey.settingsAgentMcpEnvDone),
-            onPressed: () {
-              _fields.clear();
-              setState(() => _editing = _keyInvalid = _valInvalid = false);
-            },
-          ),
-        ],
-        spacing: 8,
-        runSpacing: 6,
-      ),
+        ),
     ]);
   }
 }

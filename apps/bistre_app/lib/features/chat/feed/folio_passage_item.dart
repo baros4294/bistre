@@ -592,7 +592,6 @@ class _PassageItemState extends State<PassageItem>
         widget.prefs.showUserTimestamp && widget.node.createdAtMs > 0
         ? l10n.formatClockTime(
             DateTime.fromMillisecondsSinceEpoch(widget.node.createdAtMs),
-            use24Hour: MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? true,
           )
         : null;
     final metaStyle = BistreTypography.captionMeta(

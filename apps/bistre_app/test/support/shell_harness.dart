@@ -72,6 +72,7 @@ class ShellHarness {
       gateway: gw,
       defaultThreadTitle: l10n.t(L10nKey.shellThreadDefaultTitle),
       onLocaleSynced: l10n.setLocale,
+      onClockFormatSynced: l10n.setClockFormat,
       isDevEnvironment: true,
       clock: clock ?? DateTime.now,
     );
