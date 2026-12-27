@@ -2,11 +2,13 @@
 
 use std::ffi::{CString, c_long};
 use std::net::SocketAddr;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use bytes::Bytes;
 use http::StatusCode;
 use http::header::{HeaderMap, HeaderName, HeaderValue};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{Notify, mpsc, oneshot};
 
 use super::client::{HttpError, TransportConfig, TransportRequest, TransportResponse};
 use super::curl_ffi::{
@@ -30,8 +32,9 @@ pub(super) struct TransferCtx {
     pub(super) body_rx: Option<mpsc::Receiver<Result<Bytes, HttpError>>>,
     pub(super) terminal_err_tx: Option<oneshot::Sender<HttpError>>,
     pub(super) terminal_err_rx: Option<oneshot::Receiver<HttpError>>,
-    pub(super) unpause_tx: mpsc::WeakSender<DriverCmd>,
-    pub(super) paused: bool,
+    pub(super) cancel_tx: mpsc::WeakSender<DriverCmd>,
+    pub(super) unpause_notify: Arc<Notify>,
+    pub(super) paused: Arc<AtomicBool>,
 }
 
 impl CurlTransferSink for TransferCtx {
@@ -42,9 +45,19 @@ impl CurlTransferSink for TransferCtx {
     fn on_write(&mut self, chunk: &[u8]) -> usize {
         match self.body_tx.try_send(Ok(Bytes::copy_from_slice(chunk))) {
             Ok(()) => chunk.len(),
-            Err(mpsc::error::TrySendError::Full(_)) => {
-                self.paused = true;
-                CURL_WRITEFUNC_PAUSE
+            Err(mpsc::error::TrySendError::Full(item)) => {
+                self.paused.store(true, Ordering::SeqCst);
+                match self.body_tx.try_send(item) {
+                    Ok(()) => {
+                        self.paused.store(false, Ordering::SeqCst);
+                        chunk.len()
+                    }
+                    Err(mpsc::error::TrySendError::Full(_)) => CURL_WRITEFUNC_PAUSE,
+                    Err(mpsc::error::TrySendError::Closed(_)) => {
+                        self.paused.store(false, Ordering::SeqCst);
+                        0
+                    }
+                }
             }
             Err(mpsc::error::TrySendError::Closed(_)) => 0,
         }
@@ -73,15 +86,14 @@ fn process_header_line(ctx: &mut TransferCtx, raw: &[u8]) {
             }
             if let (Some(tx), Some(body_rx)) = (ctx.resp_tx.take(), ctx.body_rx.take()) {
                 let id = ctx.id;
-                let unpause_tx = ctx.unpause_tx.clone();
+                let paused = Arc::clone(&ctx.paused);
+                let unpause_notify = Arc::clone(&ctx.unpause_notify);
                 let unpause = Box::new(move || {
-                    if let Some(tx) = unpause_tx.upgrade()
-                        && tx.try_send(DriverCmd::Unpause(id)).is_err()
-                    {
-                        tracing::trace!(id, "curl unpause channel busy or closed");
+                    if paused.load(Ordering::SeqCst) {
+                        unpause_notify.notify_one();
                     }
                 });
-                let cancel_tx = ctx.unpause_tx.clone();
+                let cancel_tx = ctx.cancel_tx.clone();
                 let cancel = Box::new(move || {
                     send_cancel(&cancel_tx, id);
                 });
@@ -134,8 +146,8 @@ pub(super) fn build_easy_handle(
     cfg: &TransportConfig,
     id: usize,
     req: TransportRequest,
-    resp_tx: oneshot::Sender<Result<TransportResponse, HttpError>>,
-    unpause_tx: mpsc::WeakSender<DriverCmd>,
+    cancel_tx: mpsc::WeakSender<DriverCmd>,
+    unpause_notify: Arc<Notify>,
 ) -> Result<ActiveTransfer, HttpError> {
     let easy = SafeEasy::new(lib).ok_or_else(|| HttpError::msg("curl_easy_init_failed"))?;
     let (body_tx, body_rx) = mpsc::channel(BODY_CHANNEL_CAP);
@@ -144,13 +156,14 @@ pub(super) fn build_easy_handle(
         id,
         status: None,
         headers: HeaderMap::new(),
-        resp_tx: Some(resp_tx),
+        resp_tx: None,
         body_tx,
         body_rx: Some(body_rx),
         terminal_err_tx: Some(terminal_err_tx),
         terminal_err_rx: Some(terminal_err_rx),
-        unpause_tx,
-        paused: false,
+        cancel_tx,
+        unpause_notify,
+        paused: Arc::new(AtomicBool::new(false)),
     });
     let (headers_slist, resolve_slist) = configure_easy(lib, &easy, cfg, &req, &mut ctx)?;
     Ok(ActiveTransfer {
