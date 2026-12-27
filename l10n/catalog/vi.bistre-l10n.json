@@ -3913,6 +3913,13 @@
       "max_chars": 20,
       "placeholders": {}
     },
+    "composer.prompts.insert_variable": {
+      "message": "Chèn biến",
+      "context": "Action button inserting a reusable placeholder token into the prompt body",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "composer.prompts.json_filter": {
       "message": "Tệp JSON thư viện mẫu",
       "context": "File picker filter label for prompt library JSON import/export",
@@ -3955,9 +3962,21 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "composer.prompts.tags_add": {
+      "message": "Thêm \"{tag}\"",
+      "context": "Inline action inside the vertical prompt tag picker to create a new tag",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {
+        "tag": {
+          "type": "string",
+          "example": "review"
+        }
+      }
+    },
     "composer.prompts.tags_hint": {
-      "message": "lập trình, viết lách",
-      "context": "Placeholder showing comma-separated tag examples",
+      "message": "Chọn hoặc thêm thẻ...",
+      "context": "Placeholder for the searchable vertical prompt tag picker",
       "tone": "calm_editorial",
       "max_chars": 36,
       "placeholders": {}
@@ -3989,18 +4008,6 @@
       "tone": "concise_action",
       "max_chars": 16,
       "placeholders": {}
-    },
-    "composer.prompts.var_hint": {
-      "message": "Dùng {token} để tạo chỗ giữ chỗ tái sử dụng.",
-      "context": "Inline syntax hint below the prompt body input in the prompt editor dialog",
-      "tone": "calm_editorial",
-      "max_chars": 72,
-      "placeholders": {
-        "token": {
-          "type": "string",
-          "example": "{{variable}}"
-        }
-      }
     },
     "composer.queue_action": {
       "message": "Xếp hàng",
@@ -11581,6 +11588,13 @@
       "context": "Approve single tool invocation",
       "tone": "concise_action",
       "max_chars": 22,
+      "placeholders": {}
+    },
+    "tool.approve_options": {
+      "message": "Tùy chọn phạm vi duyệt",
+      "context": "Accessible label for the split-button dropdown opening chat-wide or prefix allowlist options",
+      "tone": "concise_action",
+      "max_chars": 32,
       "placeholders": {}
     },
     "tool.approve_with_note": {

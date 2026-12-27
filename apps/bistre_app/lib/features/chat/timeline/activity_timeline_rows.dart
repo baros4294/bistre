@@ -35,6 +35,7 @@ class ToolTimelineRow extends StatefulWidget {
     super.key,
     required this.entry,
     this.isActiveApproval = true,
+    this.suppressApprovalHeader = false,
     this.onToolApproval,
     this.onApproveOnce,
     this.onApproveChat,
@@ -46,7 +47,7 @@ class ToolTimelineRow extends StatefulWidget {
   });
 
   final ToolActivityEntry entry;
-  final bool isActiveApproval;
+  final bool isActiveApproval, suppressApprovalHeader;
   final ToolApprovalResponder? onToolApproval;
   final FutureOr<void> Function(String)? onApproveOnce,
       onApproveChat,
@@ -129,97 +130,99 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
         : null;
 
     final hideRowDiffMeta = awaiting && hasDiff;
+    final showRowHeader = !(awaiting && widget.suppressApprovalHeader);
     return bistreColumn([
-      Semantics(
-        container: true,
-        child: BistreSpacing.symV(2).pad(
-          bistreRow(
-            [
-              ActivityRowTap(
-                semanticsLabel: target.isEmpty ? label : '$label $target',
-                expanded: !awaiting && canExpand ? _expanded : null,
-                onPressed: awaiting ? null : rowTap,
-                child: bistreRow(
-                  [
-                    rowIcon.glyph(12, iconColor),
-                    if (mcpNs != null) _pill(theme, mcpNs),
-                    bistreRow(
-                      [
-                        InkText.caption(
-                          label,
-                          color: failed ? theme.statusErr : theme.inkPrimary,
-                          singleLine: true,
-                        ).flexible,
-                        if (target.isNotEmpty && !hideRowDiffMeta)
-                          Expanded(
-                            flex: 3,
-                            child: InkText.caption(
-                              target,
-                              color: isWebFetch && !failed
-                                  ? theme.accentBrass
-                                  : theme.inkMuted,
-                              singleLine: true,
-                              textDirection: TextDirection.ltr,
+      if (showRowHeader)
+        Semantics(
+          container: true,
+          child: BistreSpacing.symV(2).pad(
+            bistreRow(
+              [
+                ActivityRowTap(
+                  semanticsLabel: target.isEmpty ? label : '$label $target',
+                  expanded: !awaiting && canExpand ? _expanded : null,
+                  onPressed: awaiting ? null : rowTap,
+                  child: bistreRow(
+                    [
+                      rowIcon.glyph(12, iconColor),
+                      if (mcpNs != null) _pill(theme, mcpNs),
+                      bistreRow(
+                        [
+                          InkText.caption(
+                            label,
+                            color: failed ? theme.statusErr : theme.inkPrimary,
+                            singleLine: true,
+                          ).flexible,
+                          if (target.isNotEmpty && !hideRowDiffMeta)
+                            Expanded(
+                              flex: 3,
+                              child: InkText.caption(
+                                target,
+                                color: isWebFetch && !failed
+                                    ? theme.accentBrass
+                                    : theme.inkMuted,
+                                singleLine: true,
+                                textDirection: TextDirection.ltr,
+                              ),
                             ),
+                        ],
+                        spacing: 6,
+                        max: true,
+                      ).exp,
+                      if (countPill != null) _pill(theme, countPill),
+                      if (!hideRowDiffMeta &&
+                          diffCounts != null &&
+                          (diffCounts.added > 0 || diffCounts.removed > 0))
+                        _diffBadges(l10n, theme, diffCounts),
+                      if (e.durationMs > 0)
+                        InkText.caption(
+                          l10n.formatDuration(
+                            e.durationMs,
+                            subSecondDecimals: true,
                           ),
-                      ],
-                      spacing: 6,
-                      max: true,
-                    ).exp,
-                    if (countPill != null) _pill(theme, countPill),
-                    if (!hideRowDiffMeta &&
-                        diffCounts != null &&
-                        (diffCounts.added > 0 || diffCounts.removed > 0))
-                      _diffBadges(l10n, theme, diffCounts),
-                    if (e.durationMs > 0)
-                      InkText.caption(
-                        l10n.formatDuration(
-                          e.durationMs,
-                          subSecondDecimals: true,
+                          color: theme.inkMuted,
                         ),
-                        color: theme.inkMuted,
-                      ),
-                    if (!awaiting &&
-                        canExpand &&
-                        (!running || fullShellCmd.isNotEmpty))
-                      (_expanded
-                              ? BistreUiIcon.chevronDown
-                              : BistreUiIcon.chevronEnd)
-                          .glyph(11, theme.inkMuted),
-                  ],
-                  spacing: 6,
-                  max: true,
-                ),
-              ).exp,
-              if (widget.subagentActions ??
-                      SubagentActionsScope.actionsFor(context, e)
-                  case final actions?)
-                ...buildSubagentInspectButtons(
-                  l10n,
-                  actions.onInspect,
-                  onReviewConflict: actions.onReviewConflict,
-                ),
-              if (e.checkpointId case final cpId?
-                  when widget.onRewindCheckpoint != null)
-                EngravedButton(
-                  label: l10n.t(L10nKey.toolRewind),
-                  compact: true,
-                  onPressed: () => widget.onRewindCheckpoint!(cpId),
-                ),
-            ],
-            spacing: 6,
-            max: true,
+                      if (!awaiting &&
+                          canExpand &&
+                          (!running || fullShellCmd.isNotEmpty))
+                        (_expanded
+                                ? BistreUiIcon.chevronDown
+                                : BistreUiIcon.chevronEnd)
+                            .glyph(11, theme.inkMuted),
+                    ],
+                    spacing: 6,
+                    max: true,
+                  ),
+                ).exp,
+                if (widget.subagentActions ??
+                        SubagentActionsScope.actionsFor(context, e)
+                    case final actions?)
+                  ...buildSubagentInspectButtons(
+                    l10n,
+                    actions.onInspect,
+                    onReviewConflict: actions.onReviewConflict,
+                  ),
+                if (e.checkpointId case final cpId?
+                    when widget.onRewindCheckpoint != null)
+                  EngravedButton(
+                    label: l10n.t(L10nKey.toolRewind),
+                    compact: true,
+                    onPressed: () => widget.onRewindCheckpoint!(cpId),
+                  ),
+              ],
+              spacing: 6,
+              max: true,
+            ),
           ),
         ),
-      ),
       if (awaiting) ...[
-        const SizedBox(height: 6),
+        if (showRowHeader) const SizedBox(height: 6),
         BistreLiveStatus(
           announcement:
               '${l10n.t(L10nKey.subagentStatusAwaitingApproval)}: $label',
           excludeSemantics: false,
           child: bistreColumn([
-            ToolApprovalPreview(entry: e),
+            ToolApprovalPreview(entry: e, frameless: true),
             ToolApprovalControls(
               entry: e,
               isActiveApproval: widget.isActiveApproval,

@@ -81,7 +81,7 @@ void registerWave6DialogsOverlaysCraftCases() {
   );
 
   testWidgets(
-    'PromptEditorDialog shows variable hint, live chips, and WCAG AA disabled buttons across presets',
+    'PromptEditorDialog shows insert-variable action, live chips, and WCAG AA disabled buttons across presets',
     (tester) async {
       await pumpFresh(
         tester,
@@ -90,7 +90,11 @@ void registerWave6DialogsOverlaysCraftCases() {
         settle: true,
       );
 
-      expect(find.byKey(const Key('prompt_editor_var_hint')), findsOneWidget);
+      expect(find.byKey(const Key('prompt_editor_var_hint')), findsNothing);
+      expect(
+        find.byKey(const Key('prompt_editor_insert_var_btn')),
+        findsOneWidget,
+      );
       expect(find.byKey(const Key('prompt_editor_var_chips')), findsNothing);
       await tester.enterText(
         find.descendant(
