@@ -161,30 +161,18 @@ void registerControlContrastCases() {
               children: [
                 ComposerGhostChip(
                   leading: const SizedBox.square(dimension: 12),
-                  label: 'ActiveGhost',
-                  semanticsLabel: 'ActiveGhost',
+                  label: 'OpenGhost',
+                  semanticsLabel: 'OpenGhost',
                   active: true,
+                  expanded: true,
                   onPressed: () {},
                 ),
-                ComposerTrayPillScope(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      ComposerGhostChip(
-                        leading: const SizedBox.square(dimension: 12),
-                        label: 'TonalActive',
-                        semanticsLabel: 'TonalActive',
-                        active: true,
-                        onPressed: () {},
-                      ),
-                      ComposerGhostChip(
-                        leading: const SizedBox.square(dimension: 12),
-                        label: 'TonalRest',
-                        semanticsLabel: 'TonalRest',
-                        onPressed: () {},
-                      ),
-                    ],
-                  ),
+                ComposerGhostChip(
+                  leading: const SizedBox.square(dimension: 12),
+                  label: 'RestingGhost',
+                  semanticsLabel: 'RestingGhost',
+                  active: true,
+                  onPressed: () {},
                 ),
                 SizedBox(
                   width: 320,
@@ -205,23 +193,25 @@ void registerControlContrastCases() {
           );
 
           _expectTokenContrast(
-            _borderOfAncestor(tester, find.text('ActiveGhost')),
+            _borderOfAncestor(tester, find.text('OpenGhost')),
             theme.accentBrass,
             theme.bgElevated,
-            'active non-tonal chip border',
+            'open ghost chip border',
           );
-          _expectTokenContrast(
-            _borderOfAncestor(tester, find.text('TonalActive')),
-            theme.accentBrass,
-            theme.bgSurface,
-            'active tonal chip border',
-          );
-          _expectTokenContrast(
-            _borderOfAncestor(tester, find.text('TonalRest')),
-            theme.borderControl,
-            theme.bgSurface,
-            'resting tonal chip border',
-          );
+          final restingBox =
+              tester
+                      .widget<DecoratedBox>(
+                        find
+                            .ancestor(
+                              of: find.text('RestingGhost'),
+                              matching: find.byType(DecoratedBox),
+                            )
+                            .first,
+                      )
+                      .decoration
+                  as BoxDecoration;
+          expect(restingBox.color, isNull);
+          expect(restingBox.border, isNull);
           _expectTokenContrast(
             _borderOfAncestor(tester, find.text('/goal')),
             theme.accentBrass,

@@ -11,12 +11,11 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/chrome/model_picker_popover.dart';
 import '../../shell/controller/folio_controller.dart';
-import 'composer_phone_controls.dart' show ComposerTrayPillScope;
 import 'composer_popover_anchor.dart';
 
-/// Ergonomic model switcher pill placed directly inside the composer control bar.
-/// Shows the clean model name (without `"model on provider"` clutter) and opens
-/// the searchable [ModelPickerPopover] with inline reasoning effort control.
+/// Quiet borderless model switcher placed directly on the composer dock surface.
+/// Shows the provider mark, clean model name, and subtle chevron at rest, revealing
+/// soft tonal feedback on hover, press, keyboard focus, or while [ModelPickerPopover] is open.
 class ComposerModelPill extends StatefulWidget {
   const ComposerModelPill({
     super.key,
@@ -35,6 +34,11 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
   final FolioOverlayController _popoverCtrl = FolioOverlayController();
   final LayerLink _link = LayerLink();
   final GlobalKey _anchorKey = GlobalKey();
+  bool _pressed = false;
+
+  void _setPressed(bool v) {
+    if (_pressed != v) setState(() => _pressed = v);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -47,8 +51,7 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
     final l10n = BistreLocalizations.of(context);
     final modelName = ctrl.activeProviderModelDisplay.trim();
     final label = modelName.isEmpty ? activeProv.name : modelName;
-    final tonal = ComposerTrayPillScope.isTonal(context);
-    final maxW = widget.compact ? 108.0 : 148.0;
+    final maxW = widget.compact ? 188.0 : 164.0;
     return anchoredPopoverTrigger(
       targetKey: _anchorKey,
       controller: _popoverCtrl,
@@ -62,7 +65,7 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
         onDismiss: _popoverCtrl.hide,
       ),
       builder: (_, open) => TapTargetExpander(
-        minSize: widget.compact ? minTapTarget : 32,
+        minSize: minTapTarget,
         child: HoverHint(
           message: l10n.t(L10nKey.chatFixSwitchModel),
           child: BistreInteractive(
@@ -70,61 +73,72 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
             semanticsLabel: '${l10n.t(L10nKey.chatFixSwitchModel)}: $label',
             expanded: open,
             pressScale: 0.97,
+            hoverScale: 1.012,
             showDefaultFocusRing: false,
             onTap: _popoverCtrl.toggle,
             builder: (_, hovered, focused) {
-              final restingBg = tonal
-                  ? theme.bgElevated
-                  : theme.reducedEffects
-                  ? theme.bgSurface
-                  : theme.bgSurface.withValues(
-                      alpha: theme.isDark ? 0.65 : 0.78,
+              final openFill = theme.reducedEffects
+                  ? theme.hoverTint
+                  : BistreHsv.blendOver(
+                      theme.accentBrass.withValues(
+                        alpha: theme.isDark ? 0.16 : 0.10,
+                      ),
+                      theme.bgElevated,
                     );
-              return EaseDecoration(
-                decoration: BoxDecoration(
-                  color: open
-                      ? BistreHsv.blendOver(
-                          theme.accentBrass.withValues(
-                            alpha: theme.isDark ? 0.18 : 0.12,
-                          ),
-                          theme.bgElevated,
-                        )
-                      : hovered
-                      ? BistreHsv.blendOver(theme.hoverTint, restingBg)
-                      : restingBg,
-                  borderRadius: const BorderRadius.all(Radius.circular(10)),
-                  border: Border.all(
-                    color: focused
-                        ? theme.accentBrass
-                        : open
-                        ? theme.accentBrass.withValues(alpha: 0.5)
-                        : (tonal || theme.reducedEffects)
-                        ? theme.borderControl
-                        : theme.borderHairline,
-                    width: focused ? 2 : 1,
+              final pressedFill = theme.reducedEffects
+                  ? theme.hoverTint
+                  : BistreHsv.blendOver(
+                      theme.hoverTint,
+                      theme.bgSurface.withValues(
+                        alpha: theme.isDark ? 0.55 : 0.65,
+                      ),
+                    );
+              final Color? bg = open
+                  ? openFill
+                  : _pressed
+                  ? pressedFill
+                  : hovered
+                  ? theme.hoverTint
+                  : null;
+              final Border? border = focused
+                  ? Border.all(color: theme.accentBrass, width: 2)
+                  : open
+                  ? Border.all(color: theme.accentBrass)
+                  : (hovered || _pressed) && theme.reducedEffects
+                  ? Border.all(color: theme.borderControl)
+                  : null;
+              return Listener(
+                onPointerDown: (_) => _setPressed(true),
+                onPointerUp: (_) => _setPressed(false),
+                onPointerCancel: (_) => _setPressed(false),
+                child: EaseDecoration(
+                  decoration: BoxDecoration(
+                    color: bg,
+                    borderRadius: const BorderRadius.all(Radius.circular(10)),
+                    border: border,
                   ),
-                ),
-                child: BistreSpacing.steb(9, 6, 8, 6).pad(
-                  bistreRow([
-                    LabIcon(
-                      iconSlug: activeProv.iconSlug,
-                      customIconPath: activeProv.customIconPath,
-                      dialect: activeProv.dialect,
-                      providerName: activeProv.name,
-                      modelId: modelName,
-                      size: 14,
-                    ),
-                    InkText.compact(
-                      l10n.isolate(label),
-                      color: theme.inkPrimary,
-                      fontWeight: FontWeight.w600,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ).constrain(maxWidth: maxW).flexible,
-                    (open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown)
-                        .glyph(11, theme.inkMuted),
-                  ], spacing: 6),
-                ),
+                  child: BistreSpacing.steb(6, 5, 6, 5).pad(
+                    bistreRow([
+                      LabIcon(
+                        iconSlug: activeProv.iconSlug,
+                        customIconPath: activeProv.customIconPath,
+                        dialect: activeProv.dialect,
+                        providerName: activeProv.name,
+                        modelId: modelName,
+                        size: 14,
+                      ),
+                      InkText.compact(
+                        l10n.isolate(label),
+                        color: theme.inkPrimary,
+                        fontWeight: FontWeight.w600,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ).constrain(maxWidth: maxW).flexible,
+                      (open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown)
+                          .glyph(11, theme.inkMuted),
+                    ], spacing: 6),
+                  ),
+                ).constrain(minHeight: 30),
               );
             },
           ),

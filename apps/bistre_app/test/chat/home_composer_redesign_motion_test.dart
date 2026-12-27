@@ -189,4 +189,47 @@ void main() {
       });
     },
   );
+
+  testWidgets(
+    'composer controls sit borderless at rest on desktop and phone and show tonal chrome on popover open',
+    (t) async {
+      BoxDecoration chipDecoration(Finder owner) =>
+          t
+                  .widget<DecoratedBox>(
+                    find
+                        .descendant(
+                          of: owner,
+                          matching: find.byType(DecoratedBox),
+                        )
+                        .first,
+                  )
+                  .decoration
+              as BoxDecoration;
+
+      for (final layout in const <ShellLayout>[
+        ShellLayout.desktop,
+        ShellLayout.phone,
+      ]) {
+        await withShell(t, layout: layout, (s) async {
+          final modelBox = chipDecoration(find.byType(ComposerModelPill));
+          final toolsBox = chipDecoration(find.byType(ComposerToolsControl));
+          final thinkBox = chipDecoration(find.byType(ThinkingControl));
+          expect(modelBox.color, isNull);
+          expect(modelBox.border, isNull);
+          expect(toolsBox.color, isNull);
+          expect(toolsBox.border, isNull);
+          expect(thinkBox.color, isNull);
+          expect(thinkBox.border, isNull);
+
+          await t.tap(find.byType(ComposerToolsControl));
+          await t.pumpAndSettle();
+          final openToolsBox = chipDecoration(
+            find.byType(ComposerToolsControl),
+          );
+          expect(openToolsBox.color, isNotNull);
+          expect(openToolsBox.border, isNotNull);
+        });
+      }
+    },
+  );
 }

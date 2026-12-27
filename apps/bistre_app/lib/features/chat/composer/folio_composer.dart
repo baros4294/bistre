@@ -24,7 +24,8 @@ import 'composer_phone_controls.dart';
 import 'composer_popover_anchor.dart';
 import 'composer_prompt_session.dart';
 import 'composer_slash_commands.dart' show canApplyAsyncComposerInsert;
-import 'composer_toolbar_layout.dart' show ComposerTrayWrap;
+import 'composer_toolbar_layout.dart'
+    show ComposerToolbarLayout, ComposerTrayWrap;
 import 'composer_tools_control.dart';
 import 'composer_trigger_menu.dart';
 import 'draft_breakdown_debouncer.dart';
@@ -541,28 +542,26 @@ class _FolioComposerState extends State<FolioComposer> {
         theme.bgSurface.withValues(alpha: theme.isDark ? 0.45 : 0.50),
         radius: const BorderRadius.vertical(bottom: Radius.circular(15)),
         child: BistreSpacing.sym(10, 7).pad(
-          ComposerTrayPillScope(
-            child: bistreRow(
-              [
-                ComposerTrayWrap(
-                  dividerIndex: leadingIcons.length,
-                  dividerColor: theme.borderHairline,
-                  spacing: 4,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    ...leadingIcons,
-                    const SizedBox(width: 5, height: 16),
-                    ComposerModelPill(controller: ctrl, compact: true),
-                    ComposerToolsControl(controller: ctrl, compact: true),
-                    ...buildComposerModelControls(ctrl, info, compact: true),
-                  ],
-                ).exp,
-                _gauge(true),
-              ],
-              spacing: 6,
-              max: true,
-            ),
+          bistreRow(
+            [
+              ComposerTrayWrap(
+                dividerIndex: leadingIcons.length,
+                dividerColor: theme.borderHairline,
+                spacing: 4,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  ...leadingIcons,
+                  const SizedBox(width: 5, height: 16),
+                  ComposerModelPill(controller: ctrl, compact: true),
+                  ComposerToolsControl(controller: ctrl, compact: true),
+                  ...buildComposerModelControls(ctrl, info, compact: true),
+                ],
+              ).exp,
+              _gauge(true),
+            ],
+            spacing: 6,
+            max: true,
           ),
         ),
       ),
@@ -583,24 +582,15 @@ class _FolioComposerState extends State<FolioComposer> {
         compact = isCompactViewport(context),
         short = isCompactHeight(context),
         shortCompact = compact && short;
-    Widget leadingCapsule() => bistrePanel(
-      theme.reducedEffects
-          ? theme.bgSurface
-          : theme.bgSurface.withValues(alpha: theme.isDark ? 0.55 : 0.65),
-      radius: const BorderRadius.all(Radius.circular(10)),
-      border: theme.reducedEffects ? theme.borderControl : null,
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 2),
-      child: bistreRow(_baseLeadingButtons(l10n), spacing: 1),
-    );
     List<Widget> leadingFor(bool c) => <Widget>[
-      leadingCapsule(),
+      ..._baseLeadingButtons(l10n),
       if (ctrl.hasConfiguredProvider && ctrl.activeProvider != null) ...[
-        const SizedBox(width: 4),
+        const SizedBox(width: 2),
         ComposerModelPill(controller: ctrl, compact: c),
       ],
-      const SizedBox(width: 4),
+      const SizedBox(width: 2),
       ComposerToolsControl(controller: ctrl, compact: c),
-      const SizedBox(width: 4),
+      const SizedBox(width: 2),
       ...buildComposerModelControls(ctrl, info, compact: c),
     ];
 
@@ -615,6 +605,7 @@ class _FolioComposerState extends State<FolioComposer> {
           canDictate: BistreDesktopHost.canDictateOrCaptureMic,
           canCaptureMic: BistreDesktopHost.canCaptureMic,
           liveVoiceActive: ctrl.voiceController.liveVoiceActive,
+          compact: compact,
           reduceMotionOverride: ctrl.reduceMotionOverride,
           onSend: () => unawaited(_submit(fromSendButton: true)),
           onSteerNow: () =>
@@ -678,7 +669,13 @@ class _FolioComposerState extends State<FolioComposer> {
       ),
     );
 
-    final hPad = shortCompact ? 10.0 : (compact ? 16.0 : 20.0);
+    final hPad = shortCompact ? 10.0 : (compact ? 14.0 : 20.0);
+    final thinkingCompact = buildComposerThinkingControl(
+      ctrl,
+      info,
+      compact: true,
+    );
+    final mediaCompact = buildComposerMediaControl(ctrl, info, compact: true);
     final sheetBody = bistreColumn([
       if (ctrl.pendingSteering.isNotEmpty)
         FolioFadeSlide(
@@ -714,9 +711,9 @@ class _FolioComposerState extends State<FolioComposer> {
         ),
       BistreSpacing.steb(
         hPad,
-        shortCompact ? 9 : (compact ? 12 : 13),
+        shortCompact ? 9 : (compact ? 11 : 13),
         hPad,
-        shortCompact ? 7 : 6,
+        shortCompact ? 7 : (compact ? 2 : 6),
       ).pad(
         shortCompact
             ? _buildCompactRow(context, info, composerField)
@@ -725,8 +722,8 @@ class _FolioComposerState extends State<FolioComposer> {
       if (shortCompact)
         _buildCompactTray(context, l10n, info)
       else if (compact)
-        BistreSpacing.steb(8, 2, 8, 9).pad(
-          bistreColumn([
+        bistreColumn([
+          BistreSpacing.steb(8, 0, 10, 2).pad(
             bistreRow(
               [
                 bistreWrap(
@@ -734,30 +731,42 @@ class _FolioComposerState extends State<FolioComposer> {
                     if (ctrl.hasConfiguredProvider &&
                         ctrl.activeProvider != null)
                       ComposerModelPill(controller: ctrl, compact: true),
-                    ComposerToolsControl(controller: ctrl, compact: true),
-                    ...buildComposerModelControls(ctrl, info, compact: true),
+                    ?mediaCompact,
                   ],
                   spacing: 4,
-                  runSpacing: 6,
+                  runSpacing: 4,
                   center: true,
                 ).exp,
-                _gauge(true),
+                SizedBox(width: 34, child: _gauge(true).centered),
               ],
               spacing: 4,
               max: true,
             ),
-            SizedBox(
-              width: double.infinity,
-              child: bistreWrap(
-                [leadingCapsule(), ...trailingFor(true)],
-                spacing: 6,
-                runSpacing: 6,
-                alignment: WrapAlignment.spaceBetween,
+          ),
+          BistreSpacing.steb(7, 2, 10, 8).pad(
+            ComposerToolbarLayout(
+              gap: 0,
+              trailingGap: 4,
+              rowGap: 4,
+              leading: bistreWrap(
+                [
+                  ..._baseLeadingButtons(l10n),
+                  ComposerToolsControl(controller: ctrl, compact: true),
+                  ?thinkingCompact,
+                ],
+                runSpacing: 4,
+                center: true,
+              ),
+              gauge: const SizedBox.shrink(),
+              trailing: bistreWrap(
+                trailingFor(true),
+                runSpacing: 4,
+                alignment: WrapAlignment.end,
                 center: true,
               ),
             ),
-          ], spacing: 8),
-        )
+          ),
+        ])
       else
         BistreSpacing.steb(12, 2, 12, 10).pad(
           ComposerToolbar(

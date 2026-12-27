@@ -175,22 +175,10 @@ class _ComposerCircleActionState extends State<ComposerCircleAction> {
   }
 }
 
-/// Marks a phone composer tray so descendant [ComposerGhostChip]s render as crisp
-/// elevated tonal pills (`bgElevated` + hairline border) atop the tray surface.
-class ComposerTrayPillScope extends InheritedWidget {
-  const ComposerTrayPillScope({super.key, required super.child});
-
-  static bool isTonal(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<ComposerTrayPillScope>() !=
-      null;
-
-  @override
-  bool updateShouldNotify(covariant ComposerTrayPillScope oldWidget) => false;
-}
-
-/// Borderless tonal ghost pill for secondary composer controls (`Tools`, `Thinking`) so the
-/// elevated composer frame carries no redundant nested button borders.
-class ComposerGhostChip extends StatelessWidget {
+/// Borderless ghost trigger for secondary composer controls (`Tools`, `Thinking`, `Format`).
+/// Sits directly on the composer dock surface at rest (no idle fill or box border), showing
+/// soft tonal feedback only on hover, press, keyboard focus, or while its popover is open.
+class ComposerGhostChip extends StatefulWidget {
   const ComposerGhostChip({
     super.key,
     required this.leading,
@@ -210,67 +198,85 @@ class ComposerGhostChip extends StatelessWidget {
   final bool? expanded;
 
   @override
+  State<ComposerGhostChip> createState() => _ComposerGhostChipState();
+}
+
+class _ComposerGhostChipState extends State<ComposerGhostChip> {
+  bool _pressed = false;
+
+  void _setPressed(bool v) {
+    if (_pressed != v) setState(() => _pressed = v);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final hasText = label.isNotEmpty;
-    final tonal = ComposerTrayPillScope.isTonal(context);
+    final hasText = widget.label.isNotEmpty;
+    final isOpen = widget.expanded == true;
     return _composerHitTarget(
-      tooltip ?? semanticsLabel,
+      widget.tooltip ?? widget.semanticsLabel,
       BistreInteractive(
-        onTap: onPressed,
-        semanticsLabel: semanticsLabel,
-        expanded: expanded,
+        onTap: widget.onPressed,
+        semanticsLabel: widget.semanticsLabel,
+        expanded: widget.expanded,
         pressScale: 0.96,
         hoverScale: 1.012,
         showDefaultFocusRing: false,
         builder: (_, hovered, focused) {
-          final restingFill = tonal
-              ? theme.bgElevated
-              : theme.reducedEffects
-              ? theme.bgSurface
-              : theme.bgSurface.withValues(alpha: theme.isDark ? 0.62 : 0.72);
-          final activeFill = theme.reducedEffects
+          final openFill = theme.reducedEffects
               ? theme.hoverTint
               : BistreHsv.blendOver(
                   theme.accentBrass.withValues(
-                    alpha: theme.isDark ? 0.18 : 0.11,
+                    alpha: theme.isDark ? 0.16 : 0.10,
                   ),
                   theme.bgElevated,
                 );
-          return EaseDecoration(
-            decoration: BoxDecoration(
-              color: active
-                  ? activeFill
-                  : hovered
-                  ? BistreHsv.blendOver(theme.hoverTint, restingFill)
-                  : restingFill,
-              borderRadius: const BorderRadius.all(Radius.circular(10)),
-              border: Border.all(
-                color: focused
-                    ? theme.accentBrass
-                    : active
-                    ? theme.accentBrass
-                    : (tonal || theme.reducedEffects)
-                    ? theme.borderControl
-                    : theme.borderHairline.withValues(
-                        alpha: theme.borderHairline.a * 0.85,
-                      ),
-                width: focused ? 2 : 1,
+          final pressedFill = theme.reducedEffects
+              ? theme.hoverTint
+              : BistreHsv.blendOver(
+                  theme.hoverTint,
+                  theme.bgSurface.withValues(alpha: theme.isDark ? 0.55 : 0.65),
+                );
+          final Color? bg = isOpen
+              ? openFill
+              : _pressed
+              ? pressedFill
+              : hovered
+              ? theme.hoverTint
+              : null;
+          final Border? border = focused
+              ? Border.all(color: theme.accentBrass, width: 2)
+              : isOpen
+              ? Border.all(color: theme.accentBrass)
+              : (hovered || _pressed) && theme.reducedEffects
+              ? Border.all(color: theme.borderControl)
+              : null;
+          return Listener(
+            onPointerDown: (_) => _setPressed(true),
+            onPointerUp: (_) => _setPressed(false),
+            onPointerCancel: (_) => _setPressed(false),
+            child: EaseDecoration(
+              decoration: BoxDecoration(
+                color: bg,
+                borderRadius: const BorderRadius.all(Radius.circular(10)),
+                border: border,
               ),
-            ),
-            child: BistreSpacing.xy(hasText ? (tonal ? 8 : 9) : 8, 4).pad(
-              bistreRow([
-                leading,
-                if (hasText)
-                  InkText.label(
-                    label,
-                    softWrap: false,
-                    color: active ? theme.inkPrimary : theme.inkSecondary,
-                    singleLine: true,
-                  ).flexible,
-              ], spacing: 5),
-            ),
-          ).constrain(minHeight: tonal ? 30 : 30);
+              child: BistreSpacing.xy(hasText ? 7 : 6, 4).pad(
+                bistreRow([
+                  widget.leading,
+                  if (hasText)
+                    InkText.label(
+                      widget.label,
+                      softWrap: false,
+                      color: widget.active || isOpen
+                          ? theme.inkPrimary
+                          : theme.inkSecondary,
+                      singleLine: true,
+                    ).flexible,
+                ], spacing: 5),
+              ),
+            ).constrain(minHeight: 30),
+          );
         },
       ),
     );
@@ -326,11 +332,12 @@ Widget composerVoiceIconButton(
   BistreUiIcon icon,
   bool active,
   L10nKey labelKey,
-  VoidCallback onPressed,
-) => BistreIconButton(
+  VoidCallback onPressed, {
+  bool compact = false,
+}) => BistreIconButton(
   icon: icon,
   size: 15,
-  dimension: 32,
+  dimension: compact ? 28 : 32,
   active: active,
   color: active
       ? BistreTheme.of(context).accentWax
@@ -357,6 +364,7 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
     required this.onStop,
     required this.onDictate,
     required this.onToggleLive,
+    this.compact = false,
     this.reduceMotionOverride = false,
   });
 
@@ -367,6 +375,7 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
       canDictate,
       canCaptureMic,
       liveVoiceActive,
+      compact,
       reduceMotionOverride;
   final VoidCallback onSend, onSteerNow, onStop, onDictate, onToggleLive;
 
@@ -429,6 +438,7 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
               dictating,
               L10nKey.composerVoiceDictate,
               onDictate,
+              compact: compact,
             ),
           if (canCaptureMic)
             composerVoiceIconButton(
@@ -437,6 +447,7 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
               liveVoiceActive,
               L10nKey.composerLiveVoicePill,
               onToggleLive,
+              compact: compact,
             ),
           FolioFadeSlide(
             key: ValueKey('composer_send_motion_$ready'),
@@ -455,7 +466,7 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
               onPressed: onSend,
             ),
           ),
-        ], spacing: 4);
+        ], spacing: compact ? 2 : 4);
       },
     );
   }
