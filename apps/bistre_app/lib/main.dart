@@ -9,6 +9,7 @@ import 'l10n/bistre_localizations.dart';
 import 'l10n/l10n_keys.g.dart';
 import 'platform/android_host_contract.dart';
 import 'platform/desktop_host.dart';
+import 'platform/host_memory.dart';
 import 'platform/target_platform.dart';
 import 'platform/vault_key_host.dart';
 
@@ -22,6 +23,9 @@ export 'app/bistre_app_bootstrap.dart' show resolveBistreDataDir;
 Future<void> main(List<String> args) async {
   if (kTargetIsAndroid) {
     registerAndroidVaultKeyHooks();
+    IdleMemoryManager.instance.registerAndroidMaintenanceWaiter(
+      BistreAndroidHostCallbacks.waitForDeferredMaintenance,
+    );
   } else {
     registerDesktopHostHooks();
   }

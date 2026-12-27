@@ -38,10 +38,12 @@ class AndroidHostContract {
     callbackMediaPlaybackFailed,
   };
 
-  // Dart-to-Host cold-start replay and Frame 1 display gate methods on `bistre/desktop_host`.
+  // Dart-to-Host cold-start replay, display gate, and idle compaction methods on `bistre/desktop_host`.
   static const methodConsumePendingSharedText = 'consumePendingSharedText',
       methodConsumePendingHandoffs = 'consumePendingHandoffs',
-      methodWaitForFirstFrameDisplayed = 'waitForFirstFrameDisplayed';
+      methodWaitForFirstFrameDisplayed = 'waitForFirstFrameDisplayed',
+      methodWaitForDeferredMaintenance = 'waitForDeferredMaintenance',
+      methodTrimHostMemory = 'trimHostMemory';
 
   // `onFlutterUiDisplayed` direct bootstrap prewarm payload keys.
   static const bootstrapKeyDataDir = 'dataDir',
@@ -275,6 +277,24 @@ class BistreAndroidHostCallbacks {
     ).timeout(timeout, onTimeout: () => true).then((_) {});
     if (isAndroidOverride == null) _firstFrameDisplayed = future;
     return future;
+  }
+
+  /// Waits for Android post-display deferred maintenance (`ProfileInstaller`
+  /// baseline profile installation and cache pruning) to finish before idle
+  /// compaction runs. No-op off Android.
+  static Future<void> waitForDeferredMaintenance({
+    MethodChannel channel = const MethodChannel(_C.desktopHostChannel),
+    bool? isAndroidOverride,
+    Duration timeout = const Duration(milliseconds: 5000),
+  }) {
+    if (kExcludeAndroidHost || !(isAndroidOverride ?? kTargetIsAndroid)) {
+      return Future<void>.value();
+    }
+    return invokeHostChannel<bool>(
+      channel,
+      _C.methodWaitForDeferredMaintenance,
+      true,
+    ).timeout(timeout, onTimeout: () => true).then((_) {});
   }
 
   static Future<List<HostHandoff>> consumePendingHandoffs({

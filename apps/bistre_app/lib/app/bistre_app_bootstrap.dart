@@ -249,6 +249,7 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
     with WidgetsBindingObserver {
   bool _appResumed = true;
   VoidCallback? _detachPlatformListeners;
+  VoidCallback? _detachL10nIdleClear;
 
   void _followLanguage() {
     if (!widget.l10nController.hasL10nKey(L10nKey.sidebarNewFolio)) return;
@@ -262,6 +263,9 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _detachL10nIdleClear = IdleMemoryManager.instance.registerCacheClearHook(
+      widget.l10nController.clearDecodeCaches,
+    );
     _followLanguage();
     widget.l10nController.addListener(_followLanguage);
     BistreHostBridge.attachFilesDroppedListener(_onFilesDropped);
@@ -284,14 +288,17 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
     BistreHostBridge.detachFilesDroppedListener(_onFilesDropped);
     BistreHostBridge.detachMediaPlaybackFailedListener(_onMediaPlaybackFailed);
     _detachPlatformListeners?.call();
+    _detachL10nIdleClear?.call();
     super.dispose();
   }
 
   @override
   void didHaveMemoryPressure() {
+    if (IdleMemoryManager.instance.isDispatchingMemoryPressure) return;
     widget.folioController.lifecycleController.evictIdleCaches(
       clearImageCache: true,
       clearLiveImages: true,
+      trimHost: false,
     );
   }
 

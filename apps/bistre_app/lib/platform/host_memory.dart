@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
+import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' show PaintingBinding;
+import 'package:flutter/widgets.dart' show PaintingBinding, WidgetsBinding;
 
 import 'host_bridge.dart';
 import 'host_channel.dart';
@@ -40,10 +43,11 @@ void configureImageCacheCap({
     ..maximumSizeBytes = maxBytes;
 }
 
-/// GPU resource cache cap tuned to host memory:
-/// 16 MiB on normal/8 GB hosts, 12 MiB on `< 4 GiB` hosts, preventing UMA RSS bloat.
+/// GPU resource cache caps tuned to host memory and activity:
+/// 16 MiB active on normal hosts, 12 MiB active on `< 4 GiB` hosts, and 2 MiB while idle.
 const int kGpuResourceCacheNormalBytes = 16 * 1024 * 1024;
 const int kGpuResourceCacheLowMemoryBytes = 12 * 1024 * 1024;
+const int kGpuResourceCacheIdleBytes = 2 * 1024 * 1024;
 
 /// Streaming redraw interval in low-memory mode (30 fps).
 const Duration kLowMemoryFrameInterval = Duration(milliseconds: 33);
@@ -53,17 +57,197 @@ const Duration kLowMemoryFrameInterval = Duration(milliseconds: 33);
 /// ignores the Skia channel, so it returns immediately without a platform call.
 Future<void> configureGpuResourceCacheCap({
   required bool lowMemory,
+  bool idle = false,
   bool? isAndroidOverride,
 }) async {
   if (!kExcludeAndroidHost && (isAndroidOverride ?? kTargetIsAndroid)) return;
+  final bytes = idle
+      ? kGpuResourceCacheIdleBytes
+      : (lowMemory
+            ? kGpuResourceCacheLowMemoryBytes
+            : kGpuResourceCacheNormalBytes);
   await invokeHostChannel<void>(
     SystemChannels.skia,
     'Skia.setResourceCacheMaxBytes',
     null,
-    args: lowMemory
-        ? kGpuResourceCacheLowMemoryBytes
-        : kGpuResourceCacheNormalBytes,
+    args: bytes,
   );
+}
+
+/// Coordinates post-settle idle compaction across Dart caches, Flutter/Dart memory
+/// pressure, Skia resource cache cap reduction/restoration, Rust SQLite pool eviction,
+/// and native platform allocator/Impeller trimming.
+class IdleMemoryManager {
+  IdleMemoryManager._();
+
+  static final IdleMemoryManager instance = IdleMemoryManager._();
+
+  bool _lowMemoryHost = false;
+  bool _gpuIdleTrimmed = false;
+  bool _dispatchingMemoryPressure = false;
+  Future<void>? _inFlightCompaction;
+  Future<void> Function()? _androidMaintenanceWaiter;
+  final Set<VoidCallback> _cacheClearHooks = <VoidCallback>{};
+
+  @visibleForTesting
+  Future<void> Function()? waitForAndroidMaintenanceOverride;
+
+  @visibleForTesting
+  Future<void> Function()? trimHostMemoryOverride;
+
+  @visibleForTesting
+  Future<void> Function({required bool lowMemory, required bool idle})?
+  configureGpuCacheOverride;
+
+  @visibleForTesting
+  VoidCallback? notifyMemoryPressureOverride;
+
+  bool get isGpuIdleTrimmed => _gpuIdleTrimmed;
+  bool get isDispatchingMemoryPressure => _dispatchingMemoryPressure;
+
+  void setLowMemoryHost(bool lowMemory) {
+    _lowMemoryHost = lowMemory;
+  }
+
+  /// Registers the Android deferred-maintenance waiter (`MainActivity` ProfileInstaller gate)
+  /// from Android entrypoints so desktop builds do not import `android_host_contract.dart`.
+  void registerAndroidMaintenanceWaiter(Future<void> Function() waiter) {
+    _androidMaintenanceWaiter = waiter;
+  }
+
+  /// Registers a callback invoked during idle cache eviction (e.g. l10n decode cache).
+  VoidCallback registerCacheClearHook(VoidCallback hook) {
+    _cacheClearHooks.add(hook);
+    return () => _cacheClearHooks.remove(hook);
+  }
+
+  /// Restores the active Skia GPU resource cache cap on user interaction or app resume.
+  void notifyUserInteraction() {
+    if (!_gpuIdleTrimmed) return;
+    _gpuIdleTrimmed = false;
+    final fn = configureGpuCacheOverride;
+    unawaited(
+      fn != null
+          ? fn(lowMemory: _lowMemoryHost, idle: false)
+          : configureGpuResourceCacheCap(lowMemory: _lowMemoryHost),
+    );
+  }
+
+  /// Runs one coordinated post-settle idle pass once hydration and Android
+  /// `ProfileInstaller` maintenance are quiescent.
+  Future<void> runIdleCompaction({
+    required bool Function() isActive,
+    required VoidCallback clearDartCaches,
+    required Future<void> Function() reclaimEngineMemory,
+    bool awaitAndroidMaintenance = false,
+    bool notifyMemoryPressure = true,
+    bool trimHost = true,
+  }) {
+    final existing = _inFlightCompaction;
+    if (existing != null) return existing;
+    final future = _runCompactionImpl(
+      isActive: isActive,
+      clearDartCaches: clearDartCaches,
+      reclaimEngineMemory: reclaimEngineMemory,
+      awaitAndroidMaintenance: awaitAndroidMaintenance,
+      notifyMemoryPressure: notifyMemoryPressure,
+      trimHost: trimHost,
+    );
+    _inFlightCompaction = future;
+    return future.whenComplete(() {
+      if (identical(_inFlightCompaction, future)) {
+        _inFlightCompaction = null;
+      }
+    });
+  }
+
+  Future<void> _runCompactionImpl({
+    required bool Function() isActive,
+    required VoidCallback clearDartCaches,
+    required Future<void> Function() reclaimEngineMemory,
+    required bool awaitAndroidMaintenance,
+    required bool notifyMemoryPressure,
+    required bool trimHost,
+  }) async {
+    if (awaitAndroidMaintenance) {
+      if (SchedulerBinding.instance.schedulerPhase != SchedulerPhase.idle) {
+        await SchedulerBinding.instance.endOfFrame;
+      }
+      final waiter =
+          waitForAndroidMaintenanceOverride ?? _androidMaintenanceWaiter;
+      if (waiter != null) {
+        await waiter();
+      }
+    }
+    if (!isActive()) return;
+
+    clearDartCaches();
+    for (final hook in List<VoidCallback>.of(_cacheClearHooks)) {
+      hook();
+    }
+
+    if (notifyMemoryPressure) {
+      _notifyFlutterMemoryPressure();
+    }
+
+    _gpuIdleTrimmed = true;
+    final gpuFn = configureGpuCacheOverride;
+    await (gpuFn != null
+        ? gpuFn(lowMemory: _lowMemoryHost, idle: true)
+        : configureGpuResourceCacheCap(lowMemory: _lowMemoryHost, idle: true));
+    if (!isActive()) return;
+
+    await reclaimEngineMemory();
+    if (!isActive() || !trimHost) return;
+
+    final trimFn = trimHostMemoryOverride;
+    if (trimFn != null) {
+      await trimFn();
+    } else {
+      await BistreHostBridge.trimHostMemory();
+    }
+    if (!isActive()) return;
+
+    // On Android, trimHostMemory invokes notifyLowMemoryWarning + ART GC in-process;
+    // run one final native allocator purge so freed C++ pages return to the OS.
+    if (kTargetIsAndroid && trimFn == null) {
+      await reclaimEngineMemory();
+    }
+    if (awaitAndroidMaintenance) {
+      debugPrint(
+        '[BISTRE_PERF] phase=idle_compaction_done rss_bytes=${ProcessInfo.currentRss}',
+      );
+    }
+  }
+
+  void _notifyFlutterMemoryPressure() {
+    if (_dispatchingMemoryPressure) return;
+    _dispatchingMemoryPressure = true;
+    try {
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+      final override = notifyMemoryPressureOverride;
+      if (override != null) {
+        override();
+      } else {
+        WidgetsBinding.instance.handleMemoryPressure();
+      }
+    } finally {
+      _dispatchingMemoryPressure = false;
+    }
+  }
+
+  @visibleForTesting
+  void resetForTest() {
+    _lowMemoryHost = false;
+    _gpuIdleTrimmed = false;
+    _dispatchingMemoryPressure = false;
+    _inFlightCompaction = null;
+    waitForAndroidMaintenanceOverride = null;
+    trimHostMemoryOverride = null;
+    configureGpuCacheOverride = null;
+    notifyMemoryPressureOverride = null;
+  }
 }
 
 /// Detects low-memory hardware: `< 4 GB` RAM (Windows/Linux) or Android `isLowRamDevice`.

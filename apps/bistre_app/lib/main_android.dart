@@ -8,6 +8,7 @@ import 'features/shell/screen/folio_mobile_shell_screen.dart';
 import 'l10n/bistre_localizations.dart';
 import 'platform/android_host_contract.dart';
 import 'platform/host_bridge.dart';
+import 'platform/host_memory.dart';
 import 'platform/vault_key_host.dart';
 
 /// Explicit compile-time entrypoint for Android builds.
@@ -20,6 +21,9 @@ import 'platform/vault_key_host.dart';
 /// Android SAF/handoff flows.
 Future<void> main(List<String> args) async {
   registerAndroidVaultKeyHooks();
+  IdleMemoryManager.instance.registerAndroidMaintenanceWaiter(
+    BistreAndroidHostCallbacks.waitForDeferredMaintenance,
+  );
   final handles = createBistreBootstrapControllers();
 
   scheduleAndroidBootstrapAfterFirstFrame(
