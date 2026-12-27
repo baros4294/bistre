@@ -20,6 +20,7 @@ pub mod settings_checks;
 pub mod size_check;
 pub mod text_checks;
 pub mod version;
+mod version_surfaces;
 mod visitor;
 pub mod workflow_checks;
 

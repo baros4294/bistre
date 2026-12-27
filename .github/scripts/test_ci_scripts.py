@@ -1270,6 +1270,12 @@ class AutomergeWorkflowTests(unittest.TestCase):
         self.assertIn("workflow_run:", train_text)
         self.assertIn('RELEASE_BRANCH="chore/release-train"', train_text)
         self.assertIn("bistre-tool release-prepare", train_text)
+        self.assertIn(
+            "git add -- Cargo.toml Cargo.lock apps/bistre_app/pubspec.yaml packaging/windows/bistre.iss packaging/linux/dev.bistre.bistre_app.metainfo.xml README.md CHANGELOG.md",
+            train_text,
+        )
+        self.assertIn("packaging/linux/dev.bistre.bistre_app.metainfo.xml", train_text)
+        self.assertIn("README.md", train_text)
         self.assertIn("AUTOMERGE_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }}", train_text)
         self.assertIn("gh workflow run ci.yml", train_text)
 
