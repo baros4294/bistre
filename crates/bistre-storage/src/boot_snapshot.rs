@@ -6,8 +6,8 @@ use std::path::Path;
 
 use bistre_protocol::{
     AppHealthSnapshot, AppSettings, BistreError, BistreResult, BootSnapshot, DefaultModelsPrefs,
-    DiagnosticKey, DraftRecord, RenderProjectionInput, RenderProjectionRequest, ThreadGoal,
-    UiPrefsRecord, project_thread_render_rows,
+    DiagnosticKey, DraftRecord, KV_UI_PREFS_KEY, RenderProjectionInput, RenderProjectionRequest,
+    ThreadGoal, UiPrefsRecord, project_thread_render_rows,
 };
 use rusqlite::Connection;
 
@@ -15,7 +15,7 @@ use crate::bg_tasks::list_background_tasks_on;
 use crate::catalog_repo::{list_assistants_on, list_providers_on};
 use crate::durability::{
     consume_clean_shutdown_sentinel, enable_fts5_secure_delete, harden_sqlite_sidecars,
-    map_sqlite_err, open_configured_writer_clean, open_configured_writer_with_sync,
+    open_configured_writer_clean, open_configured_writer_with_sync,
 };
 use crate::node_lookup::{SnapshotConn, align_turn_boundary_on, load_active_branch_folds_on};
 use crate::schema::{ensure_default_assistant_if_empty, seed_builtin_providers_once};
@@ -32,33 +32,11 @@ use crate::{KV_APP_SETTINGS_KEY, StorageHandle, StorageHealth};
 
 const DEFAULT_BOOT_CHECKPOINT_LIMIT: u32 = 50;
 const DEFAULT_BOOT_BG_TASK_LIMIT: usize = 50;
+const KV_DEFAULT_MODELS_KEY: &str = "settings.default_models";
 
-fn boot_card_flags_from_ui_prefs(ui_prefs: &UiPrefsRecord) -> (bool, bool) {
-    if ui_prefs.chat_density == "compact" {
-        return (false, false);
-    }
-    if ui_prefs.chat_density != "balanced" {
-        return (true, true);
-    }
-    if ui_prefs
-        .extra
-        .get("showUserTimestamp")
-        .and_then(serde_json::Value::as_bool)
-        == Some(true)
-    {
-        return (true, true);
-    }
-    let compact_legacy = [
-        "showModelIcon",
-        "showProviderAfterModel",
-        "showThinkingCards",
-        "showToolCards",
-        "showChatListDates",
-        "showUserName",
-    ]
-    .iter()
-    .any(|k| ui_prefs.extra.get(*k).and_then(serde_json::Value::as_bool) == Some(false));
-    (!compact_legacy, !compact_legacy)
+pub(crate) fn boot_card_flags_from_ui_prefs(ui_prefs: &UiPrefsRecord) -> (bool, bool) {
+    let show_cards = ui_prefs.chat_density != "compact";
+    (show_cards, show_cards)
 }
 
 fn decode_boot_excluded_ids(raw: Option<&str>) -> Vec<String> {
@@ -153,19 +131,40 @@ impl StorageHandle {
 /// Initial sidebar thread page hydrated in `boot_snapshot`; older threads load lazily on scroll/search.
 pub const BOOT_THREADS_PAGE_SIZE: usize = 20;
 
+fn load_boot_kv_meta_on(
+    conn: &Connection,
+) -> BistreResult<(UiPrefsRecord, DefaultModelsPrefs, AppSettings)> {
+    let rows = crate::query_all(
+        conn,
+        "SELECT key, value FROM kv_meta WHERE key IN (?1, ?2, ?3)",
+        [KV_UI_PREFS_KEY, KV_DEFAULT_MODELS_KEY, KV_APP_SETTINGS_KEY],
+        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+    )?;
+    let mut ui_prefs_raw: Option<String> = None;
+    let mut default_models_raw: Option<String> = None;
+    let mut settings_raw: Option<String> = None;
+    for (key, value) in rows {
+        match key.as_str() {
+            KV_UI_PREFS_KEY => ui_prefs_raw = Some(value),
+            KV_DEFAULT_MODELS_KEY => default_models_raw = Some(value),
+            KV_APP_SETTINGS_KEY => settings_raw = Some(value),
+            _ => {}
+        }
+    }
+    Ok((
+        UiPrefsRecord::from_json(ui_prefs_raw.as_deref()),
+        DefaultModelsPrefs::from_json(default_models_raw.as_deref()),
+        decode_app_settings(settings_raw.as_deref())?,
+    ))
+}
+
 fn load_boot_snapshot_in_tx(
     conn: SnapshotConn<'_>,
     node_window_limit: usize,
 ) -> BistreResult<BootSnapshot> {
-    let sh = health_on(&conn)?;
+    let (sh, latest_cursor) = health_and_cursor_on(&conn)?;
     let threads = list_threads_page_on(&conn, None, BOOT_THREADS_PAGE_SIZE, 0)?;
-    let ui_prefs_raw = match get_kv_meta_on(&conn, "settings.ui_prefs")? {
-        Some(v) => Some(v),
-        None => get_kv_meta_on(&conn, "ui.display_prefs")?,
-    };
-    let ui_prefs = UiPrefsRecord::from_json(ui_prefs_raw.as_deref());
-    let default_models_raw = get_kv_meta_on(&conn, "settings.default_models")?;
-    let default_models = DefaultModelsPrefs::from_json(default_models_raw.as_deref());
+    let (ui_prefs, default_models, settings) = load_boot_kv_meta_on(&conn)?;
     let mut snap = BootSnapshot {
         health: AppHealthSnapshot {
             core_version: String::new(),
@@ -178,7 +177,7 @@ fn load_boot_snapshot_in_tx(
             vault_state: bistre_protocol::VaultState::Unlocked,
             vault_detail: None,
         },
-        settings: load_settings_on(&conn)?,
+        settings,
         providers: list_providers_on(&conn)?,
         assistants: list_assistants_on(&conn)?,
         active_thread_id: threads.first().map(|t| t.id.clone()),
@@ -203,8 +202,7 @@ fn load_boot_snapshot_in_tx(
         active_todos: Vec::new(),
         active_background_tasks: Vec::new(),
         active_goal: None,
-        event_cursor: i64::try_from(crate::harness_recovery::seed_latest_cursor(&conn)?)
-            .unwrap_or(i64::MAX),
+        event_cursor: i64::try_from(latest_cursor).unwrap_or(i64::MAX),
     };
     if let Some(tid) = snap.active_thread_id.clone() {
         hydrate_boot_active_thread(conn, &mut snap, &tid, node_window_limit)?;
@@ -212,25 +210,41 @@ fn load_boot_snapshot_in_tx(
     Ok(snap)
 }
 
+pub(crate) fn health_and_cursor_on(conn: &Connection) -> BistreResult<(StorageHealth, u64)> {
+    const SQL: &str = "SELECT \
+        (SELECT user_version FROM pragma_user_version), \
+        (SELECT journal_mode FROM pragma_journal_mode), \
+        (SELECT COUNT(*) FROM threads), \
+        (SELECT COUNT(*) FROM nodes), \
+        COALESCE((SELECT MAX(cursor) FROM engine_events_log), 0)";
+    let (schema_version, journal_mode, thread_count, node_count, latest_cursor): (
+        u32,
+        String,
+        i64,
+        i64,
+        i64,
+    ) = crate::query_one(conn, SQL, [], |row| {
+        Ok((
+            row.get(0)?,
+            row.get(1)?,
+            row.get(2)?,
+            row.get(3)?,
+            row.get(4)?,
+        ))
+    })?;
+    Ok((
+        StorageHealth {
+            schema_version,
+            wal_mode_active: journal_mode.eq_ignore_ascii_case("wal"),
+            thread_count: u64::try_from(thread_count).unwrap_or(0),
+            node_count: u64::try_from(node_count).unwrap_or(0),
+        },
+        u64::try_from(latest_cursor).unwrap_or(0),
+    ))
+}
+
 pub(crate) fn health_on(conn: &Connection) -> BistreResult<StorageHealth> {
-    let schema_version: u32 = conn
-        .pragma_query_value(None, "user_version", |row| row.get(0))
-        .map_err(map_sqlite_err)?;
-    let journal_mode: String = conn
-        .pragma_query_value(None, "journal_mode", |row| row.get(0))
-        .map_err(map_sqlite_err)?;
-    let (thread_count, node_count): (i64, i64) = crate::query_one(
-        conn,
-        "SELECT (SELECT COUNT(*) FROM threads), (SELECT COUNT(*) FROM nodes)",
-        [],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
-    Ok(StorageHealth {
-        schema_version,
-        wal_mode_active: journal_mode.eq_ignore_ascii_case("wal"),
-        thread_count: u64::try_from(thread_count).unwrap_or(0),
-        node_count: u64::try_from(node_count).unwrap_or(0),
-    })
+    health_and_cursor_on(conn).map(|(health, _)| health)
 }
 
 pub(crate) fn load_draft_on(
@@ -251,13 +265,18 @@ pub(crate) fn load_draft_on(
     )
 }
 
-pub(crate) fn load_settings_on(conn: &Connection) -> BistreResult<AppSettings> {
-    match get_kv_meta_on(conn, KV_APP_SETTINGS_KEY)? {
-        Some(json) => serde_json::from_str::<AppSettings>(&json).map_err(|_| {
+fn decode_app_settings(raw: Option<&str>) -> BistreResult<AppSettings> {
+    match raw {
+        Some(json) => serde_json::from_str::<AppSettings>(json).map_err(|_| {
             BistreError::with_detail(DiagnosticKey::InvalidInput, "settings_json_corrupt")
         }),
         None => Ok(AppSettings::default()),
     }
+}
+
+pub(crate) fn load_settings_on(conn: &Connection) -> BistreResult<AppSettings> {
+    let raw = get_kv_meta_on(conn, KV_APP_SETTINGS_KEY)?;
+    decode_app_settings(raw.as_deref())
 }
 
 pub(crate) fn get_kv_meta_on(conn: &Connection, key: &str) -> BistreResult<Option<String>> {

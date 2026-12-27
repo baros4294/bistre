@@ -12,16 +12,14 @@ use rusqlite::Connection;
 use crate::backup::{
     SqliteTempFileGuard, prune_numbered_backups, remove_sqlite_sidecars, vacuum_into_atomic,
 };
-use crate::boot_snapshot::{health_on, set_kv_meta_on};
+use crate::boot_snapshot::{health_and_cursor_on, set_kv_meta_on};
 use crate::durability::{
     append_os_suffix, enable_fts5_secure_delete, err_detail, exec_batch, fts_table_exists,
     harden_sqlite_sidecars, map_sqlite_err, not_found, open_configured_writer,
     remove_clean_shutdown_sentinel, storage_downgrade_error, verify_db_integrity,
 };
 use crate::schema::{ensure_default_assistant_if_empty, run_migrations, run_reclaim_storage};
-use crate::{
-    CURRENT_SCHEMA_VERSION, StorageHealth, harness_recovery, now_unix_ms, query_all, search,
-};
+use crate::{CURRENT_SCHEMA_VERSION, StorageHealth, now_unix_ms, query_all, search};
 
 /// Maximum local `.sqlite3` backup file size accepted for restore (`512 MiB`).
 pub(crate) const MAX_RESTORE_DB_BYTES: u64 = 512 * 1024 * 1024;
@@ -272,8 +270,7 @@ fn reopen_restored_writer(db_path: &Path) -> BistreResult<(Connection, StorageHe
     let fts_stale = search::rebuild_stale_search_index(&mut fresh);
     let secure_delete_enabled = enable_fts5_secure_delete(&fresh)?;
     tracing::debug!(?secure_delete_enabled, "reopened restored storage writer");
-    let seed_cursor = harness_recovery::seed_latest_cursor(&fresh)?;
-    let health = health_on(&fresh)?;
+    let (health, seed_cursor) = health_and_cursor_on(&fresh)?;
     Ok((fresh, health, seed_cursor, fts_stale))
 }
 
