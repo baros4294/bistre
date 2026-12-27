@@ -6,25 +6,27 @@ use std::path::Path;
 
 use bistre_protocol::{
     AppHealthSnapshot, AppSettings, BistreError, BistreResult, BootSnapshot, DefaultModelsPrefs,
-    DiagnosticKey, DraftRecord, KV_UI_PREFS_KEY, RenderProjectionInput, RenderProjectionRequest,
-    ThreadGoal, UiPrefsRecord, project_thread_render_rows,
+    DiagnosticKey, DraftRecord, RenderProjection, RenderProjectionInput, RenderProjectionRequest,
+    RenderRowKind, ThreadGoal, UiPrefsRecord, encode_display_frame, project_markdown_display_frame,
+    project_thread_render_rows,
 };
 use rusqlite::Connection;
 
-use crate::catalog_repo::{list_assistants_on, list_providers_on};
+use crate::boot_snapshot_query::{BatchedBootRaw, query_boot_snapshot_batched_on};
 use crate::durability::{
     consume_clean_shutdown_sentinel, enable_fts5_secure_delete, harden_sqlite_sidecars,
     open_configured_writer_clean, open_configured_writer_with_sync,
 };
 use crate::node_lookup::{SnapshotConn, align_turn_boundary_on, load_active_branch_folds_on};
 use crate::schema::{ensure_default_assistant_if_empty, seed_builtin_providers_once};
-use crate::thread_queries::{list_nodes_window_on, list_threads_page_on};
-use crate::thread_repo::thread_history_rev_on;
-use crate::thread_snapshot::load_thread_kv_extras_on;
 use crate::wallet_repo::thread_spend_micros_on;
 use crate::{KV_APP_SETTINGS_KEY, StorageHandle, StorageHealth};
 
-const KV_DEFAULT_MODELS_KEY: &str = "settings.default_models";
+pub(crate) const KV_DEFAULT_MODELS_KEY: &str = "settings.default_models";
+
+/// Matches `MarkdownFrameCache.kMaxCacheEntries` / `_kMaxCacheableSourceChars` on the Flutter side.
+const MAX_BOOT_PREPROJECT_ROWS: usize = 32;
+const MAX_BOOT_PREPROJECT_BYTES: usize = 32_768;
 
 pub(crate) fn boot_card_flags_from_ui_prefs(ui_prefs: &UiPrefsRecord) -> (bool, bool) {
     let show_cards = ui_prefs.chat_density != "compact";
@@ -44,21 +46,52 @@ fn decode_boot_excluded_ids(raw: Option<&str>) -> Vec<String> {
     }
 }
 
+fn preproject_boot_display_frames(proj: &mut RenderProjection) -> BistreResult<()> {
+    let mut projected = 0usize;
+    for row in proj.rows.iter_mut().rev() {
+        if projected >= MAX_BOOT_PREPROJECT_ROWS {
+            break;
+        }
+        let is_markdown_row = matches!(
+            row.kind,
+            RenderRowKind::AssistantTurn
+                | RenderRowKind::UserMessage
+                | RenderRowKind::CompactionSummary
+                | RenderRowKind::PlanApproval
+        );
+        if !is_markdown_row || row.body.is_empty() || row.body.len() > MAX_BOOT_PREPROJECT_BYTES {
+            continue;
+        }
+        let frame = project_markdown_display_frame(&row.body, false);
+        row.display_frame_bin = Some(encode_display_frame(&frame)?);
+        projected += 1;
+    }
+    Ok(())
+}
+
 fn hydrate_boot_active_thread(
     conn: SnapshotConn<'_>,
     snap: &mut BootSnapshot,
     tid: &str,
     node_window_limit: usize,
+    raw: BatchedBootRaw,
 ) -> BistreResult<()> {
-    let (mut nodes, mut has_earlier) = list_nodes_window_on(&conn, tid, None, node_window_limit)?;
-    align_turn_boundary_on(&conn, tid, &mut nodes, &mut has_earlier)?;
-    let branch_folds = load_active_branch_folds_on(conn, tid, None, &nodes)?;
+    let mut nodes = raw.active_nodes;
+    let mut has_earlier = raw.active_has_earlier;
+    if has_earlier {
+        align_turn_boundary_on(&conn, tid, &mut nodes, &mut has_earlier)?;
+    }
+    let branch_folds = if raw.active_has_branch_folds {
+        load_active_branch_folds_on(conn, tid, None, &nodes)?
+    } else {
+        Vec::new()
+    };
     if has_earlier {
         snap.active_thread_spend_micros = Some(thread_spend_micros_on(&conn, tid)?.as_micros());
     }
-    snap.active_history_rev = thread_history_rev_on(&conn, tid)?;
-    snap.active_draft = load_draft_on(&conn, tid)?.map(|d| d.text);
-    let kv = load_thread_kv_extras_on(&conn, tid)?;
+    snap.active_history_rev = raw.active_history_rev;
+    snap.active_draft = raw.active_draft;
+    let kv = raw.active_kv;
     let excluded = decode_boot_excluded_ids(kv.excluded_json.as_deref());
     let (show_thinking_cards, show_tool_cards) = boot_card_flags_from_ui_prefs(&snap.ui_prefs);
     #[expect(
@@ -87,7 +120,9 @@ fn hydrate_boot_active_thread(
         pinned_reply_ids: &kv.pinned_node_ids,
         has_earlier,
     };
-    snap.active_render_projection = Some(project_thread_render_rows(&input));
+    let mut projection = project_thread_render_rows(&input);
+    preproject_boot_display_frames(&mut projection)?;
+    snap.active_render_projection = Some(projection);
     drop(nodes);
     snap.active_context_start_pin = kv.context_start_pin;
     snap.active_pinned_node_ids = kv.pinned_node_ids;
@@ -115,48 +150,22 @@ impl StorageHandle {
 /// Initial sidebar thread page hydrated in `boot_snapshot`; older threads load lazily on scroll/search.
 pub const BOOT_THREADS_PAGE_SIZE: usize = 20;
 
-fn load_boot_kv_meta_on(
-    conn: &Connection,
-) -> BistreResult<(UiPrefsRecord, DefaultModelsPrefs, AppSettings)> {
-    let rows = crate::query_all(
-        conn,
-        "SELECT key, value FROM kv_meta WHERE key IN (?1, ?2, ?3)",
-        [KV_UI_PREFS_KEY, KV_DEFAULT_MODELS_KEY, KV_APP_SETTINGS_KEY],
-        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-    )?;
-    let mut ui_prefs_raw: Option<String> = None;
-    let mut default_models_raw: Option<String> = None;
-    let mut settings_raw: Option<String> = None;
-    for (key, value) in rows {
-        match key.as_str() {
-            KV_UI_PREFS_KEY => ui_prefs_raw = Some(value),
-            KV_DEFAULT_MODELS_KEY => default_models_raw = Some(value),
-            KV_APP_SETTINGS_KEY => settings_raw = Some(value),
-            _ => {}
-        }
-    }
-    Ok((
-        UiPrefsRecord::from_json(ui_prefs_raw.as_deref()),
-        DefaultModelsPrefs::from_json(default_models_raw.as_deref()),
-        decode_app_settings(settings_raw.as_deref())?,
-    ))
-}
-
 pub(crate) fn load_boot_snapshot_in_tx(
     conn: SnapshotConn<'_>,
     node_window_limit: usize,
 ) -> BistreResult<BootSnapshot> {
-    let (sh, latest_cursor) = boot_health_and_cursor_on(&conn)?;
-    let mut threads = list_threads_page_on(&conn, None, BOOT_THREADS_PAGE_SIZE + 1, 0)?;
-    let has_more_threads = threads.len() > BOOT_THREADS_PAGE_SIZE;
-    threads.truncate(BOOT_THREADS_PAGE_SIZE);
-    let boot_thread_count = u64::try_from(threads.len()).unwrap_or(0) + u64::from(has_more_threads);
-    let (ui_prefs, default_models, settings) = load_boot_kv_meta_on(&conn)?;
+    let mut raw = query_boot_snapshot_batched_on(&conn, node_window_limit)?;
+    let threads = std::mem::take(&mut raw.threads);
+    let boot_thread_count =
+        u64::try_from(threads.len()).unwrap_or(0) + u64::from(raw.has_more_threads);
+    let ui_prefs = UiPrefsRecord::from_json(raw.ui_prefs_raw.as_deref());
+    let default_models = DefaultModelsPrefs::from_json(raw.default_models_raw.as_deref());
+    let settings = decode_app_settings(raw.settings_raw.as_deref())?;
     let mut snap = BootSnapshot {
         health: AppHealthSnapshot {
             core_version: String::new(),
-            schema_version: sh.schema_version,
-            wal_mode_active: sh.wal_mode_active,
+            schema_version: raw.health.schema_version,
+            wal_mode_active: raw.health.wal_mode_active,
             thread_count: boot_thread_count,
             node_count: 0,
             active_runs: 0,
@@ -165,8 +174,8 @@ pub(crate) fn load_boot_snapshot_in_tx(
             vault_detail: None,
         },
         settings,
-        providers: list_providers_on(&conn)?,
-        assistants: list_assistants_on(&conn)?,
+        providers: std::mem::take(&mut raw.providers),
+        assistants: std::mem::take(&mut raw.assistants),
         active_thread_id: threads.first().map(|t| t.id.clone()),
         threads,
         ui_prefs,
@@ -189,32 +198,12 @@ pub(crate) fn load_boot_snapshot_in_tx(
         active_todos: Vec::new(),
         active_background_tasks: Vec::new(),
         active_goal: None,
-        event_cursor: i64::try_from(latest_cursor).unwrap_or(i64::MAX),
+        event_cursor: i64::try_from(raw.latest_cursor).unwrap_or(i64::MAX),
     };
     if let Some(tid) = snap.active_thread_id.clone() {
-        hydrate_boot_active_thread(conn, &mut snap, &tid, node_window_limit)?;
+        hydrate_boot_active_thread(conn, &mut snap, &tid, node_window_limit, raw)?;
     }
     Ok(snap)
-}
-
-pub(crate) fn boot_health_and_cursor_on(conn: &Connection) -> BistreResult<(StorageHealth, u64)> {
-    const SQL: &str = "SELECT \
-        (SELECT user_version FROM pragma_user_version), \
-        (SELECT journal_mode FROM pragma_journal_mode), \
-        COALESCE((SELECT MAX(cursor) FROM engine_events_log), 0)";
-    let (schema_version, journal_mode, latest_cursor): (u32, String, i64) =
-        crate::query_one(conn, SQL, [], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-        })?;
-    Ok((
-        StorageHealth {
-            schema_version,
-            wal_mode_active: journal_mode.eq_ignore_ascii_case("wal"),
-            thread_count: 0,
-            node_count: 0,
-        },
-        u64::try_from(latest_cursor).unwrap_or(0),
-    ))
 }
 
 pub(crate) fn health_and_cursor_on(conn: &Connection) -> BistreResult<(StorageHealth, u64)> {

@@ -14,7 +14,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/crash_recorder.dart';
-import '../../../platform/desktop_host.dart';
+import '../../../platform/host_bridge.dart';
 
 /// Full-page startup recovery surface shown when [FolioController.bootstrap] fails.
 /// Operates without an initialized Rust engine, reading [bootDataDir] directly.
@@ -133,7 +133,7 @@ class _BootFailedPageState extends State<BootFailedPage> {
             icon: BistreUiIcon.folder,
             iconSize: 13,
             quiet: true,
-            onPressed: () => unawaited(BistreDesktopHost.openFolder(dataDir)),
+            onPressed: () => unawaited(BistreHostBridge.openFolder(dataDir)),
           ),
       ], spacing: BistreSpacing.s8);
 
@@ -149,7 +149,7 @@ class _BootFailedPageState extends State<BootFailedPage> {
         semanticsLabel: label,
         pressScale: 0.98,
         onTap: () =>
-            unawaited(BistreDesktopHost.openWebLink(BootFailedPage.supportUrl)),
+            unawaited(BistreHostBridge.openWebLink(BootFailedPage.supportUrl)),
         builder: (_, hovered, focused) {
           final fill = hovered
               ? BistreHsv.blendOver(theme.hoverTint, theme.bgElevated)

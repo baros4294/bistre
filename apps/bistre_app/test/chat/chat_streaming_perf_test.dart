@@ -2,7 +2,9 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/feed/scroll_to_latest_pill.dart';
+import 'package:bistre_app/features/chat/markdown/code_block_surface.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
+import 'package:bistre_app/features/chat/markdown/render_code_block_surface.dart';
 import 'package:bistre_app/features/chat/timeline/live_run_status_bar.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -681,27 +683,17 @@ void main() {
         expect(pos.maxScrollExtent - pos.pixels, lessThan(1.0));
         expect(find.byType(ScrollToLatestPill), findsNothing);
 
-        // Scroll the nested horizontal code card scroller; vertical scroll pinning must remain unaffected.
-        final hScroll = find.byWidgetPredicate(
-          (w) =>
-              w is SingleChildScrollView &&
-              w.scrollDirection == Axis.horizontal,
+        // Scroll the nested horizontal code surface; vertical scroll pinning must remain unaffected.
+        final codeSurfaces = find.byType(CodeBlockRenderSurface);
+        expect(codeSurfaces, findsWidgets);
+        final codeRo = tester.renderObject<RenderCodeBlockSurface>(
+          codeSurfaces.first,
         );
-        expect(hScroll, findsWidgets);
-        final hPos = tester
-            .state<ScrollableState>(
-              find
-                  .descendant(
-                    of: hScroll.first,
-                    matching: find.byType(Scrollable),
-                  )
-                  .first,
-            )
-            .position;
         final verticalBeforeHorizontal = pos.pixels;
-        if (hPos.maxScrollExtent > 0) {
-          hPos.jumpTo(hPos.maxScrollExtent);
+        if (codeRo.debugMaxScrollExtentX() > 0) {
+          codeRo.scrollToEdge(start: false);
           await tester.pump();
+          expect(codeRo.debugScrollOffsetX(), greaterThan(0));
         }
         expect(pos.pixels, closeTo(verticalBeforeHorizontal, 1.0));
 

@@ -5,7 +5,7 @@ import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_asides.dart';
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
-import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
+import 'package:bistre_app/features/chat/model_picker/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_sections.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';

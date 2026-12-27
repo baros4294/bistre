@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import '../platform/vault_key_host.dart';
+import '../platform/vault_key_contract.dart';
 import 'api.dart' as ffi_api;
 import 'engine_catalog_rpc.dart' show frbRpcBin;
 import 'engine_events.dart';
@@ -17,7 +17,7 @@ mixin FrbHarnessRpcMixin {
     required String text,
     String? voice,
   }) async {
-    await ensureAndroidTlsVerifierInitialized();
+    await VaultKeyHooks.ensureTlsVerifierInitialized();
     return ffi_api.synthesizeSpeech(
       providerId: providerId,
       modelId: modelId,
@@ -47,7 +47,7 @@ mixin FrbHarnessRpcMixin {
       frbRpcJson('stop_live_voice_session', [id]);
 
   Future<String> transcribeDictationAudio(List<int> wavBytes) async {
-    await ensureAndroidTlsVerifierInitialized();
+    await VaultKeyHooks.ensureTlsVerifierInitialized();
     return ffi_api.transcribeDictationAudio(wavBytes: wavBytes);
   }
 

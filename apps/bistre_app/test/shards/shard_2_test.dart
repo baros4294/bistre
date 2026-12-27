@@ -29,11 +29,13 @@ import '../search/inline_find_global_test.dart' as s15;
 import '../search/search_fuzzy_test.dart' as s06;
 import '../search/wave29_editorial_search_test.dart' as s28;
 import '../search/wave49_search_typography_test.dart' as s33;
+import '../search/wave71_editorial_search_pins_taxonomy_test.dart' as s41;
 import '../settings/settings_mcp_dirty_test.dart' as s09;
 import '../settings/settings_ota_updates_test.dart' as s08;
 import '../settings/settings_providers_status_test.dart' as s12;
 import '../settings/wave17_settings_studio_vsync_test.dart' as s22;
 import '../settings/wave67_settings_providers_mcp_workspace_test.dart' as s40;
+import '../settings/wave72_settings_appearance_safety_data_test.dart' as s42;
 import '../shell/shell_lifecycle_threads_test.dart' as s07;
 import '../shell/wave16_drawer_shell_onboarding_vsync_test.dart' as s21;
 import '../shell/wave21_onboarding_redesign_test.dart' as s24;
@@ -90,6 +92,14 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
   ShardSuite(
     'settings/wave67_settings_providers_mcp_workspace_test.dart',
     s40.main,
+  ),
+  ShardSuite(
+    'search/wave71_editorial_search_pins_taxonomy_test.dart',
+    s41.main,
+  ),
+  ShardSuite(
+    'settings/wave72_settings_appearance_safety_data_test.dart',
+    s42.main,
   ),
 ];
 

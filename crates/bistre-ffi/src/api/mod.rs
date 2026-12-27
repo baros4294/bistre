@@ -23,7 +23,7 @@ pub use action_stream::{
 pub use display_frame::{
     project_diff_frame_bin, project_display_frame_bin, project_markdown_plain_text,
     stream_projector_create, stream_projector_destroy, stream_projector_push_bin,
-    stream_projector_reset,
+    stream_projector_push_into, stream_projector_read_last_out, stream_projector_reset,
 };
 pub(crate) use stream::pump_event_stream;
 #[cfg(test)]

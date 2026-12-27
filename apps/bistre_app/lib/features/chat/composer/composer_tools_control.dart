@@ -18,13 +18,14 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../settings/agent/mcp_env_editor.dart' show updateMcpServerConfig;
-import '../../settings/agent/mcp_permission_helpers.dart'
-    show cachedMcpToolsFor;
-import '../../shell/chrome/model_picker_metadata.dart'
-    show editorialActiveRailDecoration;
 import '../../shell/controller/folio_controller.dart';
+import '../../shell/controller/mcp_permission_helpers.dart'
+    show cachedMcpToolsFor;
+import '../../shell/controller/mcp_permission_helpers.dart'
+    show updateMcpServerConfig;
 import '../feed/content_direction.dart';
+import '../model_picker/model_picker_metadata.dart'
+    show editorialActiveRailDecoration;
 import 'composer_phone_controls.dart';
 import 'composer_popover_anchor.dart';
 

@@ -547,11 +547,14 @@ class _FolioSidebarState extends State<FolioSidebar> {
           ),
         ),
         const SizedBox(width: 4),
-        bistreCloseButton(
-          l10n.t(L10nKey.sidebarScopeActive),
-          () => ctrl.setSidebarThreadScope(SidebarThreadScope.active),
-          size: 11,
-          dimension: 22,
+        AdaptiveTapTarget(
+          compact: true,
+          child: bistreCloseButton(
+            l10n.t(L10nKey.sidebarScopeActive),
+            () => ctrl.setSidebarThreadScope(SidebarThreadScope.active),
+            size: 11,
+            dimension: 22,
+          ),
         ),
       ], max: true),
       const SizedBox(height: 4),

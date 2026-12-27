@@ -7,9 +7,9 @@ import 'package:bistre_app/features/settings/appearance/appearance_settings_rows
 import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/provider_model_config_row.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
-import 'package:bistre_app/features/settings/shell/settings_master_detail.dart';
-import 'package:bistre_app/features/settings/shell/settings_rows.dart';
-import 'package:bistre_app/features/settings/shell/settings_search.dart';
+import 'package:bistre_app/features/settings/shared/settings_master_detail.dart';
+import 'package:bistre_app/features/settings/shared/settings_rows.dart';
+import 'package:bistre_app/features/settings/shared/settings_search.dart';
 import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';

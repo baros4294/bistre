@@ -7,7 +7,7 @@ import '../../../app/shell_notifiers.dart';
 import '../../../design/controls/bistre_haptics.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/crash_recorder.dart';
-import '../../../platform/desktop_host.dart';
+import '../../../platform/host_bridge.dart';
 import 'folio_controller.dart';
 import 'folio_controller_base.dart';
 

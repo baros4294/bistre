@@ -156,13 +156,12 @@ fn codegen_emits_sparse_dynamic_keys_english_list_and_compressed_assets() -> Res
     let en_cat = catalogs.get("en").ok_or("missing en")?;
     let ar_cat = catalogs.get("ar").ok_or("missing ar")?;
 
-    let catalogs_dart = render_l10n_catalogs_dart(&catalogs);
-    assert!(!catalogs_dart.contains("kEnglishLocaleMessages"));
+    let catalogs_dart = render_l10n_catalogs_dart(&catalogs, en_cat);
+    assert!(catalogs_dart.contains("const List<String> kEnglishMessages = <String>["));
+    assert!(catalogs_dart.contains("'Alpha',"));
+    assert!(catalogs_dart.contains("'Beta',"));
     assert!(!catalogs_dart.contains("ألفا"));
-    assert!(
-        catalogs_dart
-            .contains("const Set<String> kLazyLocaleAssets = <String>{\n  'ar',\n  'en',\n};")
-    );
+    assert!(catalogs_dart.contains("const Set<String> kLazyLocaleAssets = <String>{\n  'ar',\n};"));
 
     let gz_en = encode_locale_bin_gz(en_cat, en_cat)?;
     assert_ne!(gz_en.len(), 0);

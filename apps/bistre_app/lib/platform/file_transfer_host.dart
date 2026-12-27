@@ -1,8 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-import 'desktop_host.dart';
 import 'desktop_host_helpers.dart' show invokeChannelBool;
+import 'host_bridge.dart';
 import 'target_platform.dart';
 
 /// Outcome of a cross-platform save-file flow ([BistreFileTransferHost.saveFileWith]).
@@ -44,7 +44,7 @@ class BistreFileTransferHost {
     required String filterSpec,
     required Future<bool> Function(String destPath) writeToPath,
   }) async {
-    final chosen = await BistreDesktopHost.saveLocalFile(
+    final chosen = await BistreHostBridge.saveLocalFile(
       title: title,
       defaultName: defaultName,
       filterLabel: filterLabel,

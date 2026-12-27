@@ -12,9 +12,23 @@ use parking_lot::Mutex;
 
 const MAX_STREAM_PROJECTORS: usize = 64;
 
+struct StreamEntry {
+    projector: StreamFrameProjector,
+    last_out: Vec<u8>,
+}
+
+impl Default for StreamEntry {
+    fn default() -> Self {
+        Self {
+            projector: StreamFrameProjector::new(),
+            last_out: Vec::with_capacity(4096),
+        }
+    }
+}
+
 struct StreamRegistry {
     next_id: u64,
-    handles: BTreeMap<u64, StreamFrameProjector>,
+    handles: BTreeMap<u64, StreamEntry>,
 }
 
 impl StreamRegistry {
@@ -34,7 +48,7 @@ impl StreamRegistry {
         }
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1).max(1);
-        self.handles.insert(id, StreamFrameProjector::new());
+        self.handles.insert(id, StreamEntry::default());
         id
     }
 }
@@ -77,17 +91,62 @@ pub fn stream_projector_create() -> u64 {
 #[must_use]
 pub fn stream_projector_push_bin(handle: u64, delta: &str) -> Vec<u8> {
     let mut reg = STREAM_REGISTRY.lock();
-    let projector = reg.handles.entry(handle).or_default();
-    let frame_delta = projector.push_delta(delta);
+    let entry = reg.handles.entry(handle).or_default();
+    let frame_delta = entry.projector.push_delta(delta);
     encode_display_frame_delta(&frame_delta).unwrap_or_else(|_| {
         encode_display_frame_delta(&DisplayFrameDelta::default()).unwrap_or_else(|_| Vec::new())
     })
 }
 
+/// Pushes a UTF-8 delta chunk into a streaming projector and writes the compact binary
+/// `DisplayFrameDelta` directly into caller-owned `out` if it fits.
+///
+/// Returns `Ok(written)` when `out` had sufficient capacity, or `Err(required_len)` when
+/// the caller must grow `out` and call [`stream_projector_read_last_out`].
+pub fn stream_projector_push_into(
+    handle: u64,
+    delta: &str,
+    out: &mut [u8],
+) -> Result<usize, usize> {
+    let mut reg = STREAM_REGISTRY.lock();
+    let entry = reg.handles.entry(handle).or_default();
+    let frame_delta = entry.projector.push_delta(delta);
+    entry.last_out.clear();
+    let encoded = encode_display_frame_delta(&frame_delta).unwrap_or_else(|_| {
+        encode_display_frame_delta(&DisplayFrameDelta::default()).unwrap_or_else(|_| Vec::new())
+    });
+    entry.last_out.extend_from_slice(&encoded);
+    let len = entry.last_out.len();
+    if let Some(dst) = out.get_mut(..len) {
+        dst.copy_from_slice(&entry.last_out);
+        Ok(len)
+    } else {
+        Err(len)
+    }
+}
+
+/// Copies the cached output payload from the last [`stream_projector_push_into`] call into `out`.
+pub fn stream_projector_read_last_out(handle: u64, out: &mut [u8]) -> usize {
+    let reg = STREAM_REGISTRY.lock();
+    let Some(entry) = reg.handles.get(&handle) else {
+        return 0;
+    };
+    let len = entry.last_out.len();
+    if len == 0 {
+        return 0;
+    }
+    let Some(dst) = out.get_mut(..len) else {
+        return 0;
+    };
+    dst.copy_from_slice(&entry.last_out);
+    len
+}
+
 /// Resets an existing streaming projector handle for a new message.
 pub fn stream_projector_reset(handle: u64) {
-    if let Some(projector) = STREAM_REGISTRY.lock().handles.get_mut(&handle) {
-        projector.reset();
+    if let Some(entry) = STREAM_REGISTRY.lock().handles.get_mut(&handle) {
+        entry.projector.reset();
+        entry.last_out.clear();
     }
 }
 

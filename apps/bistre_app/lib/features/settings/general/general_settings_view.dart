@@ -11,14 +11,13 @@ import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/desktop_host.dart';
+import '../../../platform/host_bridge.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../appearance/shortcuts_settings_view.dart';
-import '../shell/schema_settings_sheet.dart';
-import '../shell/settings_editorial_surface.dart';
-import '../shell/settings_helpers.dart'
+import '../shared/schema_settings_sheet.dart';
+import '../shared/settings_editorial_surface.dart';
+import '../shared/settings_helpers.dart'
     show SettingsControllerListenerMixin, SettingsHubMixin;
-import '../shell/settings_rows.dart';
+import '../shared/settings_rows.dart';
 
 /// Settings > General: Profile, Language, Shortcuts drill-down, Chat behavior,
 /// and OS notifications/tray controls rendered via [SchemaSettingsSheet].
@@ -27,10 +26,12 @@ class GeneralSettingsView extends StatefulWidget {
     super.key,
     required this.controller,
     this.onRegisterBackHandler,
+    this.shortcutsBuilder,
   });
 
   final FolioController controller;
   final void Function(bool Function()? handler)? onRegisterBackHandler;
+  final Widget Function(FolioController controller)? shortcutsBuilder;
 
   @override
   State<GeneralSettingsView> createState() => _GeneralSettingsViewState();
@@ -55,8 +56,9 @@ class _GeneralSettingsViewState extends State<GeneralSettingsView>
 
   @override
   bool? resolveHubPage(String? sec, String? anc) {
-    if (sec == 'shortcuts' ||
-        (anc?.startsWith('appearance.shortcuts') ?? false)) {
+    if (widget.shortcutsBuilder != null &&
+        (sec == 'shortcuts' ||
+            (anc?.startsWith('appearance.shortcuts') ?? false))) {
       return true;
     }
     if (sec != null || (anc?.isNotEmpty ?? false)) closeSubpage();
@@ -82,7 +84,7 @@ class _GeneralSettingsViewState extends State<GeneralSettingsView>
   }
 
   Future<void> _pickProfileAvatar(BistreLocalizationController l10n) async {
-    final chosen = await BistreDesktopHost.pickLocalFile(
+    final chosen = await BistreHostBridge.pickLocalFile(
       title: l10n.t(L10nKey.settingsProfileAvatar),
       filterLabel: l10n.t(L10nKey.settingsProvidersFileFilterImages),
       filterSpec: '*.png;*.webp;*.jpg;*.jpeg',
@@ -98,14 +100,14 @@ class _GeneralSettingsViewState extends State<GeneralSettingsView>
     return buildHubScrollView(
       context,
       top: 18,
-      children: activeSubpage == true
+      children: activeSubpage == true && widget.shortcutsBuilder != null
           ? [
               SettingsSubpageHeader(
                 title: l10n.t(L10nKey.settingsTabShortcuts),
                 onBack: closeSubpage,
                 headingFocusNode: subpageHeadingFocus,
               ),
-              ShortcutsSettingsView(controller: ctrl, embedded: true),
+              widget.shortcutsBuilder!(ctrl),
             ]
           : [
               SettingsTwoColumnBand(
@@ -118,17 +120,20 @@ class _GeneralSettingsViewState extends State<GeneralSettingsView>
                         'general.profile': [_buildAvatarRow(l10n, ctrl)],
                       },
                     ),
-                    BistreSettingsSection(
-                      children: [
-                        SettingsDrilldownRow(
-                          key: const ValueKey<String>('general_shortcuts_row'),
-                          anchorKey: 'appearance.shortcuts',
-                          icon: BistreUiIcon.keyboard,
-                          label: l10n.t(L10nKey.settingsTabShortcuts),
-                          onTap: () => openSubpage(true),
-                        ),
-                      ],
-                    ),
+                    if (widget.shortcutsBuilder != null)
+                      BistreSettingsSection(
+                        children: [
+                          SettingsDrilldownRow(
+                            key: const ValueKey<String>(
+                              'general_shortcuts_row',
+                            ),
+                            anchorKey: 'appearance.shortcuts',
+                            icon: BistreUiIcon.keyboard,
+                            label: l10n.t(L10nKey.settingsTabShortcuts),
+                            onTap: () => openSubpage(true),
+                          ),
+                        ],
+                      ),
                   ],
                   spacing: isPhoneWidth(context) || textScaleOf(context) >= 1.5
                       ? 14.0
@@ -146,14 +151,16 @@ class _GeneralSettingsViewState extends State<GeneralSettingsView>
                       label: l10n.t(L10nKey.settingsDesktopNotifyPreview),
                       compact: true,
                       onPressed: () => unawaited(
-                        BistreDesktopHost.playNotificationSound().then((ok) {
-                          if (!ok && !ctrl.session.disposed) {
-                            ctrl.showToast(
-                              L10nKey.toastNotificationSoundFailed,
-                              tone: ToastTone.error,
-                            );
-                          }
-                        }),
+                        (BistreHostBridge.desktop?.playNotificationSound() ??
+                                Future<bool>.value(false))
+                            .then((ok) {
+                              if (!ok && !ctrl.session.disposed) {
+                                ctrl.showToast(
+                                  L10nKey.toastNotificationSoundFailed,
+                                  tone: ToastTone.error,
+                                );
+                              }
+                            }),
                       ),
                     ).align(AlignmentDirectional.centerStart),
                   },

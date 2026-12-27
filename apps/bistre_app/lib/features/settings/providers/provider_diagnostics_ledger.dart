@@ -11,7 +11,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../shell/settings_ledger_widgets.dart';
+import '../shared/settings_ledger_widgets.dart';
 import 'provider_verify_helper.dart' show displayServerHost;
 
 /// Editorial health probe and connection diagnostics ledger for a provider.

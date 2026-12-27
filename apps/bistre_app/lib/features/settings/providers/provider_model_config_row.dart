@@ -16,9 +16,9 @@ import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../shell/chrome/model_picker_metadata.dart';
+import '../../chat/model_picker/model_picker_metadata.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../shell/settings_rows.dart';
+import '../shared/settings_rows.dart';
 import 'providers_settings_rows.dart';
 
 /// Sidebar list of providers with search and "+ Add provider" action.

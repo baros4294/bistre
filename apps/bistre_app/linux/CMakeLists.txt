@@ -122,6 +122,18 @@ install(CODE "
 install(DIRECTORY "${PROJECT_BUILD_DIR}/${FLUTTER_ASSET_DIR_NAME}"
   DESTINATION "${INSTALL_BUNDLE_DATA_DIR}" COMPONENT Runtime)
 
+# Strip unused Material fragment shaders and unreferenced NOTICES.Z in release bundles
+# (repository and release archives retain THIRD_PARTY_NOTICES.md).
+if(NOT CMAKE_BUILD_TYPE MATCHES "Debug")
+  install(CODE "
+    file(REMOVE
+      \"${INSTALL_BUNDLE_DATA_DIR}/${FLUTTER_ASSET_DIR_NAME}/NOTICES.Z\"
+      \"${INSTALL_BUNDLE_DATA_DIR}/${FLUTTER_ASSET_DIR_NAME}/shaders/ink_sparkle.frag\"
+      \"${INSTALL_BUNDLE_DATA_DIR}/${FLUTTER_ASSET_DIR_NAME}/shaders/stretch_effect.frag\"
+    )
+    " COMPONENT Runtime)
+endif()
+
 # Install the AOT library on non-Debug builds only.
 if(NOT CMAKE_BUILD_TYPE MATCHES "Debug")
   install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"

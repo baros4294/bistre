@@ -28,6 +28,7 @@ struct RowExtras {
     ask_user: Option<RenderAskUserPayload>,
     plan_approval: Option<RenderPlanApprovalPayload>,
     branch_fold: Option<RenderBranchFoldPayload>,
+    display_frame_bin: Option<Vec<u8>>,
 }
 
 fn write_row_extras(w: &mut BinWriter<'_>, row: &RenderRow) -> BistreResult<()> {
@@ -35,7 +36,8 @@ fn write_row_extras(w: &mut BinWriter<'_>, row: &RenderRow) -> BistreResult<()> 
         | (u8::from(row.turn.is_some()) << 1)
         | (u8::from(row.ask_user.is_some()) << 2)
         | (u8::from(row.plan_approval.is_some()) << 3)
-        | (u8::from(row.branch_fold.is_some()) << 4);
+        | (u8::from(row.branch_fold.is_some()) << 4)
+        | (u8::from(row.display_frame_bin.is_some()) << 5);
     w.write_u8(flags);
     if let Some(p) = &row.branch_pager {
         w.write_str(&p.parent_key)?;
@@ -58,6 +60,9 @@ fn write_row_extras(w: &mut BinWriter<'_>, row: &RenderRow) -> BistreResult<()> 
         w.write_opt_str(f.folded_branch_head.as_deref())?;
         w.write_u32(f.folded_count);
         w.write_str(&f.summary)?;
+    }
+    if let Some(bin) = &row.display_frame_bin {
+        w.write_bytes(bin)?;
     }
     Ok(())
 }
@@ -104,12 +109,18 @@ fn read_row_extras(r: &mut BinReader<'_>) -> BistreResult<RowExtras> {
     } else {
         None
     };
+    let display_frame_bin = if (flags & (1 << 5)) != 0 {
+        Some(r.read_bytes()?.to_vec())
+    } else {
+        None
+    };
     Ok(RowExtras {
         branch_pager,
         turn,
         ask_user,
         plan_approval,
         branch_fold,
+        display_frame_bin,
     })
 }
 
@@ -174,6 +185,7 @@ fn read_row(r: &mut BinReader<'_>) -> BistreResult<RenderRow> {
         ask_user: extras.ask_user,
         plan_approval: extras.plan_approval,
         branch_fold: extras.branch_fold,
+        display_frame_bin: extras.display_frame_bin,
     })
 }
 

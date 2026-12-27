@@ -15,13 +15,13 @@ import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/desktop_host.dart';
+import '../../../platform/host_bridge.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../shell/schema_settings_sheet.dart';
-import '../shell/settings_editorial_surface.dart';
-import '../shell/settings_helpers.dart'
+import '../shared/schema_settings_sheet.dart';
+import '../shared/settings_editorial_surface.dart';
+import '../shared/settings_helpers.dart'
     show SettingsControllerListenerMixin, SettingsHubMixin, SettingsTextFields;
-import '../shell/settings_rows.dart';
+import '../shared/settings_rows.dart';
 import 'appearance_font_picker_row.dart';
 import 'appearance_settings_rows.dart';
 import 'appearance_theme_customizer.dart';
@@ -128,7 +128,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
 
   Future<void> _browseLocalFont({required bool isMono}) async {
     final l10n = BistreLocalizations.of(context);
-    final chosen = await BistreDesktopHost.pickLocalFile(
+    final chosen = await BistreHostBridge.pickLocalFile(
       title: l10n.t(L10nKey.settingsAppearanceFontBrowse),
       filterLabel: l10n.t(L10nKey.settingsAppearanceFileFilterFonts),
       filterSpec: '*.ttf;*.otf',
@@ -365,10 +365,14 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
     final layoutSection = SchemaSettingsSheet(
       controller: ctrl,
       sectionIds: const ['appearance.layout'],
+      suppressDescriptionRowIds: const {'code_wrap_mode'},
     );
     final colGap = isPhoneWidth(context) || compact ? 14.0 : 20.0;
     return [
-      const AppearancePreviewCard(),
+      AppearancePreviewCard(
+        themeId: s.theme,
+        reduceMotionOverride: ctrl.reduceMotionOverride,
+      ),
       SettingsTwoColumnBand(
         start: bistreColumn([themeSection, layoutSection], spacing: colGap),
         end: typographySection,

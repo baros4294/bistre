@@ -237,6 +237,7 @@ pub struct RenderRow {
     pub ask_user: Option<RenderAskUserPayload>,
     pub plan_approval: Option<RenderPlanApprovalPayload>,
     pub branch_fold: Option<RenderBranchFoldPayload>,
+    pub display_frame_bin: Option<Vec<u8>>,
 }
 
 const fn default_true() -> bool {

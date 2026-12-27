@@ -1,34 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/overlays/popover_placement.dart';
-import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
-
-/// Footer action row in [ModelPickerPopover] to open Provider Settings.
-Widget buildManageProvidersRow(
-  BistreThemeData theme, {
-  required String label,
-  required VoidCallback onTap,
-}) => BistreInteractive(
-  semanticsLabel: label,
-  onTap: onTap,
-  builder: (_, hovered, _) => bistrePanel(
-    hovered ? theme.hoverTint : null,
-    radius: BistreRadius.control,
-    padding: BistreSpacing.xy(10, 8),
-    child: bistreRow(
-      [
-        const BistreIcon.accent(BistreUiIcon.settings, size: 14),
-        InkText.label(label, color: theme.accentBrass, singleLine: true).exp,
-      ],
-      spacing: 8,
-      max: true,
-    ),
-  ),
-);
 
 /// The chat title in the header, renamed in place (2a-2c).
 ///

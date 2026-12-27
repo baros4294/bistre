@@ -163,13 +163,8 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
     }
   }
 
-  Widget _metadataStrip(
-    BuildContext context,
-    BistreThemeData t,
-    BistreLocalizationController l10n,
-  ) {
+  Widget _metadataStrip(BistreThemeData t, BistreLocalizationController l10n) {
     final stats = _computeStats();
-    final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? true;
     final filename = defaultExportFileName(
       widget.controller.activeThread?.title,
       _format.name,
@@ -177,9 +172,7 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
     final meta = l10n.joinMeta(<String>[
       l10n.t(L10nKey.chatContextCatMessages, {'count': stats.messages}),
       l10n.t(L10nKey.chatStatusWordCount, {'count': stats.words}),
-      l10n.isolate(
-        l10n.formatIsoDateTime(stats.timestamp, use24Hour: use24Hour),
-      ),
+      l10n.isolate(l10n.formatIsoDateTime(stats.timestamp)),
     ]);
     return KeyedSubtree(
       key: const ValueKey<String>('export_metadata_summary'),
@@ -436,7 +429,7 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
       footer: _buildFooter(t, l10n),
       child: SingleChildScrollView(
         child: bistreColumn([
-          _metadataStrip(context, t, l10n),
+          _metadataStrip(t, l10n),
           const FolioDivider(),
           _formatSection(context, t, l10n),
           _sec(l10n.t(L10nKey.chatExportBranchScope), [

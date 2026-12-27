@@ -10,6 +10,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import 'settings_ledger_widgets.dart';
 import 'settings_rows.dart';
 
 /// Slider or text/secret input row projected from Rust's [EngineSettingControlSpec].
@@ -174,7 +175,7 @@ class _SchemaEditableRowState extends State<SchemaEditableRow> {
             if (widget.auxLabel case final unit?)
               InkText.caption(unit, color: theme.inkSecondary),
           ] else
-            InkText.caption(
+            SettingsLtrMetricText(
               _formatSlider(l10n, shown),
               color: theme.inkSecondary,
             ),
@@ -182,6 +183,8 @@ class _SchemaEditableRowState extends State<SchemaEditableRow> {
             EngravedButton(
               label: l10n.t(L10nKey.settingsAppearanceFontReset),
               compact: true,
+              borderless: true,
+              quiet: true,
               onPressed: () => _commitInt(_c.defaultValue),
             ),
         ],

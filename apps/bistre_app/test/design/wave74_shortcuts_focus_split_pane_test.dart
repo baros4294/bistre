@@ -8,7 +8,7 @@ import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/bistre_keycap.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
-import 'package:bistre_app/features/settings/shell/settings_master_detail.dart';
+import 'package:bistre_app/features/settings/shared/settings_master_detail.dart';
 import 'package:bistre_app/features/shell/chrome/palette_modal_frame.dart';
 import 'package:bistre_app/features/shell/chrome/shortcuts_overlay.dart';
 import 'package:bistre_app/features/shell/chrome/shortcuts_overlay_parts.dart';

@@ -39,8 +39,6 @@ import 'thread_workspace_controller.dart';
 import 'tool_approval_controller.dart';
 import 'voice_controller.dart';
 
-export '../chrome/shell_search_coordinator.dart' show InlineFindMatch;
-export '../chrome/shortcut_combo.dart' show ShortcutActionSpec;
 export 'agent_run_controller.dart';
 export 'assistant_catalog_controller.dart';
 export 'assistant_tool_config.dart';
@@ -66,6 +64,8 @@ export 'session_lifecycle_controller.dart';
 export 'session_ops_controller.dart';
 export 'session_store.dart';
 export 'settings_controller.dart';
+export 'shell_search_coordinator.dart' show InlineFindMatch;
+export 'shortcut_action_spec.dart' show ShortcutActionSpec;
 export 'store_routing.dart' show ShellStoreBindings, StoreMask;
 export 'thread_activation_controller.dart';
 export 'thread_branch_controller.dart';

@@ -7,7 +7,7 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/primitives/async_panel_state.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/calm_chime.dart' show CalmChime;
-import '../../../platform/desktop_host.dart' show BistreDesktopHost;
+import '../../../platform/host_bridge.dart' show BistreHostBridge;
 import '../../../platform/power_guard_host.dart';
 import 'folio_controller_base.dart';
 import 'thread_store.dart' show ThreadStore;
@@ -391,15 +391,17 @@ extension FolioControllerGuardExt on FolioControllerBase {
     String? key,
     String? detail,
   }) {
-    if (kind == 'failure' &&
-        !BistreDesktopHost.claimFailureAlert(threadId, key ?? ''))
+    final desktop = BistreHostBridge.desktop;
+    if (desktop == null) return;
+    if (kind == 'failure' && !desktop.claimFailureAlert(threadId, key ?? '')) {
       return;
+    }
     final title =
         threadStore.findThread(threadId)?.title ??
         threadStore.defaultThreadTitle;
     unawaited(
-      BistreDesktopHost.notifyIfUnfocused(
-        body: BistreDesktopHost.formatDesktopAlertBody(
+      desktop.notifyIfUnfocused(
+        body: desktop.formatDesktopAlertBody(
           kind: kind,
           threadTitle: title,
           masked: prefs.settings.maskWindowTitleAndNotifications,

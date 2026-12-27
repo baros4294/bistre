@@ -43,15 +43,31 @@ typedef _SyncU64VoidNative = Uint64 Function();
 typedef _SyncU64VoidDart = int Function();
 typedef _SyncVoidU64Native = Void Function(Uint64 handle);
 typedef _SyncVoidU64Dart = void Function(int handle);
-typedef _SyncBufU64SliceNative = BistreBuf Function(
+typedef _SyncStreamPushIntoNative = Int32 Function(
   Uint64 handle,
-  Pointer<Uint8> p,
-  IntPtr len,
+  Pointer<Uint8> deltaPtr,
+  IntPtr deltaLen,
+  Pointer<Uint8> outPtr,
+  IntPtr outCap,
+  Pointer<IntPtr> outWritten,
 );
-typedef _SyncBufU64SliceDart = BistreBuf Function(
+typedef _SyncStreamPushIntoDart = int Function(
   int handle,
-  Pointer<Uint8> p,
-  int len,
+  Pointer<Uint8> deltaPtr,
+  int deltaLen,
+  Pointer<Uint8> outPtr,
+  int outCap,
+  Pointer<IntPtr> outWritten,
+);
+typedef _SyncStreamReadOutNative = IntPtr Function(
+  Uint64 handle,
+  Pointer<Uint8> outPtr,
+  IntPtr outCap,
+);
+typedef _SyncStreamReadOutDart = int Function(
+  int handle,
+  Pointer<Uint8> outPtr,
+  int outCap,
 );
 typedef _SyncBuf2Native = BistreBuf Function(
   Pointer<Uint8> p1,
@@ -288,4 +304,138 @@ EventFrame _decodeNativeEventFrame(int kind, Uint8List bytes) {
     nodeId: utf8.decode(bytes.sublist(nStart, nEnd)),
     text: utf8.decode(bytes.sublist(nEnd)),
   );
+}
+
+/// Pooled native input/output scratch buffers for zero-allocation streaming FFI deltas.
+final class _StreamProjectorScratchPool {
+  _StreamProjectorScratchPool(this._alloc, this._free);
+
+  static const int _kInitialCap = 4096;
+
+  final _AllocDart _alloc;
+  final _FreeDart _free;
+
+  Pointer<Uint8> _inPtr = nullptr;
+  int _inCap = 0;
+  Uint8List? _inView;
+
+  Pointer<Uint8> _outPtr = nullptr;
+  int _outCap = 0;
+  Uint8List? _outView;
+
+  Pointer<IntPtr> _writtenPtr = nullptr;
+  int allocCount = 0;
+
+  void _ensureInCapacity(int minBytes) {
+    if (minBytes <= _inCap && _inPtr != nullptr) return;
+    var nextCap = _inCap == 0 ? _kInitialCap : _inCap * 2;
+    while (nextCap < minBytes) {
+      nextCap *= 2;
+    }
+    if (_inPtr != nullptr && _inCap > 0) _free(_inPtr, _inCap);
+    _inPtr = _alloc(nextCap);
+    _inCap = nextCap;
+    _inView = _inPtr.asTypedList(nextCap);
+    allocCount++;
+  }
+
+  void _ensureOutCapacity(int minBytes) {
+    if (minBytes <= _outCap && _outPtr != nullptr) return;
+    var nextCap = _outCap == 0 ? _kInitialCap : _outCap * 2;
+    while (nextCap < minBytes) {
+      nextCap *= 2;
+    }
+    if (_outPtr != nullptr && _outCap > 0) _free(_outPtr, _outCap);
+    _outPtr = _alloc(nextCap);
+    _outCap = nextCap;
+    _outView = _outPtr.asTypedList(nextCap);
+    allocCount++;
+  }
+
+  int _encodeUtf8IntoInput(String value) {
+    if (value.isEmpty) return 0;
+    // Worst-case UTF-8 expansion is 3 bytes per UTF-16 code unit.
+    _ensureInCapacity(value.length * 3);
+    final dst = _inView!;
+    var out = 0;
+    final n = value.length;
+    for (var i = 0; i < n; i++) {
+      final cu = value.codeUnitAt(i);
+      if (cu < 0x80) {
+        dst[out++] = cu;
+      } else if (cu < 0x800) {
+        dst[out++] = 0xC0 | (cu >> 6);
+        dst[out++] = 0x80 | (cu & 0x3F);
+      } else if (cu >= 0xD800 && cu <= 0xDBFF && i + 1 < n) {
+        final lo = value.codeUnitAt(i + 1);
+        if (lo >= 0xDC00 && lo <= 0xDFFF) {
+          final cp = 0x10000 + ((cu - 0xD800) << 10) + (lo - 0xDC00);
+          dst[out++] = 0xF0 | (cp >> 18);
+          dst[out++] = 0x80 | ((cp >> 12) & 0x3F);
+          dst[out++] = 0x80 | ((cp >> 6) & 0x3F);
+          dst[out++] = 0x80 | (cp & 0x3F);
+          i++;
+        } else {
+          dst[out++] = 0xEF;
+          dst[out++] = 0xBF;
+          dst[out++] = 0xBD;
+        }
+      } else {
+        dst[out++] = 0xE0 | (cu >> 12);
+        dst[out++] = 0x80 | ((cu >> 6) & 0x3F);
+        dst[out++] = 0x80 | (cu & 0x3F);
+      }
+    }
+    return out;
+  }
+
+  Uint8List push(
+    int handle,
+    String delta,
+    _SyncStreamPushIntoDart pushInto,
+    _SyncStreamReadOutDart readLastOut,
+  ) {
+    final inLen = _encodeUtf8IntoInput(delta);
+    _ensureOutCapacity(_kInitialCap);
+    if (_writtenPtr == nullptr) {
+      _writtenPtr = _alloc(sizeOf<IntPtr>()).cast<IntPtr>();
+      allocCount++;
+    }
+    final status = pushInto(
+      handle,
+      inLen == 0 ? nullptr : _inPtr,
+      inLen,
+      _outPtr,
+      _outCap,
+      _writtenPtr,
+    );
+    if (status == 0) {
+      final written = _writtenPtr.value;
+      return written <= 0
+          ? Uint8List(0)
+          : Uint8List.sublistView(_outView!, 0, written);
+    }
+    if (status == 1) {
+      final requiredLen = _writtenPtr.value;
+      _ensureOutCapacity(requiredLen);
+      final written = readLastOut(handle, _outPtr, _outCap);
+      return written <= 0
+          ? Uint8List(0)
+          : Uint8List.sublistView(_outView!, 0, written);
+    }
+    return Uint8List(0);
+  }
+
+  void dispose() {
+    if (_inPtr != nullptr && _inCap > 0) _free(_inPtr, _inCap);
+    if (_outPtr != nullptr && _outCap > 0) _free(_outPtr, _outCap);
+    if (_writtenPtr != nullptr) {
+      _free(_writtenPtr.cast<Uint8>(), sizeOf<IntPtr>());
+    }
+    _inPtr = nullptr;
+    _outPtr = nullptr;
+    _writtenPtr = nullptr;
+    _inCap = _outCap = 0;
+    _inView = _outView = null;
+  }
 }

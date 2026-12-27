@@ -6,7 +6,7 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../controller/catalog_store.dart';
+import '../../shell/controller/catalog_store.dart';
 
 /// A single selectable ready-provider model entry inside [ModelPickerPopover].
 typedef ModelPickerOption = ({

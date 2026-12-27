@@ -1,8 +1,8 @@
 import 'dart:async';
 
 import '../../../bridge/bistre_engine.dart';
-import '../chrome/shell_search_coordinator.dart';
 import 'folio_controller.dart';
+import 'shell_search_coordinator.dart';
 
 const Duration _kInlineScanDebounce = Duration(milliseconds: 50);
 
