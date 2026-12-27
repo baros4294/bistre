@@ -878,21 +878,14 @@
     },
     "chat.branch.compare": {
       "message": "Compare",
-      "context": "Inline button to compare sibling branches side by side inside the chat",
+      "context": "Inline button to compare sibling branches inside the chat",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
-    "chat.branch.compare_active": {
-      "message": "Active",
-      "context": "Badge marking the currently selected branch in inline branch comparison",
-      "tone": "concise_action",
-      "max_chars": 16,
-      "placeholders": {}
-    },
     "chat.branch.compare_close": {
       "message": "Close comparison",
-      "context": "Button to close the inline side-by-side branch comparison view",
+      "context": "Button to close the inline branch comparison canvas",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
@@ -913,9 +906,72 @@
         }
       }
     },
+    "chat.branch.compare_load_error": {
+      "message": "Could not load branches for comparison",
+      "context": "Fallback message when sibling branches fail to hydrate for comparison",
+      "tone": "diagnostic",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.branch.compare_mode_diff": {
+      "message": "Diff-Highlight",
+      "context": "Segmented view-mode option for full-width inline diff highlighting",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "chat.branch.compare_mode_label": {
+      "message": "Comparison view",
+      "context": "Accessibility label for the 3-mode branch comparison view switcher",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "chat.branch.compare_mode_split": {
+      "message": "Side-by-Side",
+      "context": "Segmented view-mode option for synchronized side-by-side branch panes",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "chat.branch.compare_mode_stacked": {
+      "message": "Stacked",
+      "context": "Segmented view-mode option for vertically stacked branch panes",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "chat.branch.compare_picker_a": {
+      "message": "Base branch",
+      "context": "Accessibility label for the Branch A searchable dropdown picker",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "chat.branch.compare_picker_b": {
+      "message": "Compared branch",
+      "context": "Accessibility label for the Branch B searchable dropdown picker",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "chat.branch.compare_retry": {
+      "message": "Retry",
+      "context": "Button to retry loading sibling branches for comparison",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "chat.branch.compare_search_placeholder": {
+      "message": "Search branches...",
+      "context": "Search input placeholder inside the searchable branch dropdown picker",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "chat.branch.compare_sibling": {
       "message": "Branch {index}",
-      "context": "Label for one numbered sibling branch pill inside the chat feed",
+      "context": "Label for one numbered sibling branch inside branch comparison",
       "tone": "concise_action",
       "max_chars": 20,
       "placeholders": {
@@ -925,16 +981,23 @@
         }
       }
     },
+    "chat.branch.compare_swap": {
+      "message": "Swap branches",
+      "context": "Button to swap the Base and Compared branches in branch comparison",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "chat.branch.compare_switch": {
       "message": "Switch to branch",
-      "context": "Button inside inline branch comparison to make the compared sibling active",
+      "context": "Button inside branch comparison to promote the compared sibling to active",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "chat.branch.compare_turns": {
       "message": "{count, plural, one{1 turn} other{{count} turns}}",
-      "context": "Turn count badge on a sibling branch pill in inline comparison",
+      "context": "Turn count metadata for a sibling branch in branch comparison",
       "tone": "diagnostic",
       "max_chars": 20,
       "placeholders": {
@@ -5874,13 +5937,6 @@
       "max_chars": 120,
       "placeholders": {}
     },
-    "settings.agent.device_hub_hint": {
-      "message": "Computer Use, Phone Use, Termux",
-      "context": "Subtitle on the Device Control hub row in Agent settings",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
     "settings.agent.hooks_allow": {
       "message": "Allow these hooks",
       "context": "Button that allows the listed workspace hooks to run",
@@ -7084,6 +7140,13 @@
           "example": "760"
         }
       }
+    },
+    "settings.appearance.px_unit": {
+      "message": "px",
+      "context": "Settings > Appearance: plain pixel unit suffix beside numeric slider input",
+      "tone": "concise_action",
+      "max_chars": 12,
+      "placeholders": {}
     },
     "settings.appearance.preset_deep_sepia": {
       "message": "Deep Sepia",

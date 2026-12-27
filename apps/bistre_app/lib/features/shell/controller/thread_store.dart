@@ -90,14 +90,20 @@ class ThreadStore extends ChangeNotifier {
     unfoldedBranches.clear();
     unfoldingBranchKeys.clear();
     comparingBranchParents.clear();
+    compareBaseIndex.clear();
     compareSiblingIndex.clear();
+    compareViewMode.clear();
+    compareHydrationError.clear();
     compareSiblingsByParent.clear();
     compareDescendantsById.clear();
     lastJumpedPromptNodeId = null;
   }
 
   final Set<String> comparingBranchParents = <String>{};
+  final Map<String, int> compareBaseIndex = <String, int>{};
   final Map<String, int> compareSiblingIndex = <String, int>{};
+  final Map<String, String> compareViewMode = <String, String>{};
+  final Map<String, String> compareHydrationError = <String, String>{};
   final Map<String, List<EngineNode>> compareSiblingsByParent =
       <String, List<EngineNode>>{};
   final Map<String, int> compareDescendantsById = <String, int>{};

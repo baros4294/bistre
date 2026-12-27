@@ -520,3 +520,28 @@ fn projected_choices_ota_slugs_roundtrip() -> Result<(), Box<dyn std::error::Err
     }
     Ok(())
 }
+
+#[test]
+fn slider_unit_keys_use_plain_unit_suffix_not_interpolation_template() {
+    let proj = project_settings(&AppSettings::default(), &UiPrefsRecord::default());
+    let mut saw_px = 0usize;
+    for sec in &proj.sections {
+        for row in &sec.rows {
+            if let ControlSpec::Slider {
+                unit_key: Some(key),
+                ..
+            } = &row.control
+            {
+                assert_ne!(
+                    key, "settings.appearance.pixels",
+                    "slider {:?} must use plain unit key, not interpolation template",
+                    row.id
+                );
+                if key == "settings.appearance.px_unit" {
+                    saw_px += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(saw_px, 2);
+}

@@ -7,6 +7,9 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_color_picker.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
+import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/motion/disclosure_reveal.dart';
+import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -165,23 +168,39 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
+    final subpage = activeSubpage == true;
+    final pageChildren = subpage
+        ? [
+            SettingsSubpageHeader(
+              title: l10n.t(L10nKey.settingsAppearanceCustomizeSurfaces),
+              onBack: closeSubpage,
+              headingFocusNode: subpageHeadingFocus,
+            ),
+            AppearanceThemeCustomizer(controller: ctrl),
+            BistreSettingsSection(
+              children: [buildSyntaxThemeRow(context, ctrl)],
+            ),
+          ]
+        : _buildAppearanceRoot(context, theme, l10n, ctrl);
     return buildHubScrollView(
       context,
       top: textScaleOf(context) >= 1.5 ? 10 : 18,
       bottom: (36.0 * textScaleOf(context)).clamp(48.0, 64.0),
-      children: activeSubpage == true
-          ? [
-              SettingsSubpageHeader(
-                title: l10n.t(L10nKey.settingsAppearanceCustomizeSurfaces),
-                onBack: closeSubpage,
-                headingFocusNode: subpageHeadingFocus,
-              ),
-              AppearanceThemeCustomizer(controller: ctrl),
-              BistreSettingsSection(
-                children: [buildSyntaxThemeRow(context, ctrl)],
-              ),
-            ]
-          : _buildAppearanceRoot(context, theme, l10n, ctrl),
+      children: [
+        FolioFadeSlide(
+          key: ValueKey<bool>(subpage),
+          beginOffset: hubTransitionOffset,
+          fade: true,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+          child: bistreColumn(
+            pageChildren,
+            spacing: isPhoneWidth(context) || textScaleOf(context) >= 1.5
+                ? 14.0
+                : 20.0,
+            max: true,
+          ),
+        ),
+      ],
     );
   }
 
@@ -240,99 +259,123 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
               ],
             ),
           ),
-          BistreSettingRow(
-            anchorKey: 'appearance.accent',
-            label: tr(L10nKey.settingsAppearanceAccent),
-            trailing: BistreDropdown<String>(
-              key: const ValueKey('appearance_accent_dropdown'),
-              semanticsLabel: tr(L10nKey.settingsAppearanceAccent),
-              searchable: true,
-              reduceMotionOverride: ctrl.reduceMotionOverride,
-              selected:
-                  BistreAccentOption.presets.any((o) => o.id == s.accentPreset)
-                  ? s.accentPreset
-                  : BistreAccentOption.presets.first.id,
-              onSelected: (id) => _mutateSetting(
-                EngineSettingMutation.textValue('accent_preset', id),
-              ),
-              options: [
-                for (final opt in BistreAccentOption.presets)
+          BistreSettingAnchor(
+            anchorKey: 'appearance.custom_accent_hex',
+            borderRadius: BistreRadius.control,
+            child: BistreSettingRow(
+              anchorKey: 'appearance.accent',
+              label: tr(L10nKey.settingsAppearanceAccent),
+              trailing: BistreDropdown<String>(
+                key: const ValueKey('appearance_accent_dropdown'),
+                semanticsLabel: tr(L10nKey.settingsAppearanceAccent),
+                searchable: true,
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+                selected: s.accentPreset == 'custom'
+                    ? 'custom'
+                    : BistreAccentOption.presets.any(
+                        (o) => o.id == s.accentPreset,
+                      )
+                    ? s.accentPreset
+                    : BistreAccentOption.presets.first.id,
+                onSelected: (id) {
+                  _mutateSetting(
+                    EngineSettingMutation.textValue('accent_preset', id),
+                  );
+                  if (id == 'custom') restoreFocusNextFrame(_fields.focus[0]);
+                },
+                options: [
+                  for (final opt in BistreAccentOption.presets)
+                    BistreDropdownOption<String>(
+                      value: opt.id,
+                      label: appearanceAccentLabel(l10n, opt.id),
+                      leading: bistreDot(
+                        theme.isDark ? opt.nightPrimary : opt.dayPrimary,
+                        12,
+                      ),
+                      searchTerms: <String>[opt.id],
+                    ),
                   BistreDropdownOption<String>(
-                    value: opt.id,
-                    label: appearanceAccentLabel(l10n, opt.id),
+                    value: 'custom',
+                    label: tr(L10nKey.settingsAppearanceCustomAccentHex),
                     leading: bistreDot(
-                      theme.isDark ? opt.nightPrimary : opt.dayPrimary,
+                      BistreAccentOption.tryParseHex(_fields.ctrls[0].text) ??
+                          theme.accentWax,
                       12,
                     ),
-                    searchTerms: <String>[opt.id],
-                  ),
-              ],
-            ),
-            bottomSpacing: compact ? BistreSpacing.s8 : BistreSpacing.s12,
-            bottom: BistreSettingAnchor(
-              anchorKey: 'appearance.custom_accent_hex',
-              borderRadius: BistreRadius.control,
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: _hexInvalid
-                    ? WrapCrossAlignment.start
-                    : WrapCrossAlignment.center,
-                children: [
-                  BistreColorPickerButton(
-                    key: const ValueKey('appearance_accent_picker_toggle'),
-                    color:
-                        BistreAccentOption.tryParseHex(_fields.ctrls[0].text) ??
-                        theme.accentWax,
-                    semanticsLabel: tr(L10nKey.settingsAppearancePickColor),
-                    contrastAgainst: theme.bgCanvas,
-                    reduceMotionOverride: ctrl.reduceMotionOverride,
-                    onChanged: (hex) {
-                      _clearHexInvalid();
-                      if (!_fields.focus[0].hasFocus &&
-                          !isImeComposing(_fields.ctrls[0].value)) {
-                        _fields.ctrls[0].text = hex;
-                      }
-                      ctrl.previewCustomAccentHex(hex);
-                    },
-                    onChangeEnd: (hex) {
-                      _clearHexInvalid();
-                      _syncedHex = hex;
-                      if (!_fields.focus[0].hasFocus &&
-                          !isImeComposing(_fields.ctrls[0].value)) {
-                        _fields.ctrls[0].text = hex;
-                      }
-                      _mutateSetting(
-                        EngineSettingMutation.textValue(
-                          'custom_accent_hex',
-                          hex,
-                        ),
-                      );
-                    },
-                  ),
-                  QuillInput(
-                    controller: _fields.ctrls[0],
-                    focusNode: _fields.focus[0],
-                    placeholder: tr(L10nKey.placeholderHexColor),
-                    semanticsLabel: tr(
-                      L10nKey.settingsAppearanceCustomAccentHex,
-                    ),
-                    errorText: _hexInvalid
-                        ? tr(L10nKey.settingsAppearanceInvalidHexColor)
-                        : null,
-                    maxLines: 1,
-                    inset: true,
-                    submitOnEnter: false,
-                    textDirection: TextDirection.ltr,
-                    onChanged: (_) => _clearHexInvalid(),
-                    onSubmitted: _applyCustomHex,
-                  ).constrain(maxWidth: textScaledWidth(context, 148)),
-                  EngravedButton(
-                    label: tr(L10nKey.settingsBudgetApplyAmount),
-                    compact: true,
-                    onPressed: _applyCustomHex,
+                    searchTerms: const <String>['custom'],
                   ),
                 ],
+              ),
+              bottomSpacing: s.accentPreset == 'custom'
+                  ? (compact ? BistreSpacing.s8 : BistreSpacing.s12)
+                  : 0,
+              bottom: DisclosureReveal(
+                open: s.accentPreset == 'custom',
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: _hexInvalid
+                      ? WrapCrossAlignment.start
+                      : WrapCrossAlignment.center,
+                  children: [
+                    BistreColorPickerButton(
+                      key: const ValueKey('appearance_accent_picker_toggle'),
+                      color:
+                          BistreAccentOption.tryParseHex(
+                            _fields.ctrls[0].text,
+                          ) ??
+                          theme.accentWax,
+                      semanticsLabel: tr(L10nKey.settingsAppearancePickColor),
+                      contrastAgainst: theme.bgCanvas,
+                      reduceMotionOverride: ctrl.reduceMotionOverride,
+                      onChanged: (hex) {
+                        _clearHexInvalid();
+                        if (!_fields.focus[0].hasFocus &&
+                            !isImeComposing(_fields.ctrls[0].value)) {
+                          _fields.ctrls[0].text = hex;
+                        }
+                        ctrl.previewCustomAccentHex(hex);
+                      },
+                      onChangeEnd: (hex) {
+                        _clearHexInvalid();
+                        _syncedHex = hex;
+                        if (!_fields.focus[0].hasFocus &&
+                            !isImeComposing(_fields.ctrls[0].value)) {
+                          _fields.ctrls[0].text = hex;
+                        }
+                        _mutateSetting(
+                          EngineSettingMutation.textValue(
+                            'custom_accent_hex',
+                            hex,
+                          ),
+                        );
+                      },
+                    ),
+                    QuillInput(
+                      controller: _fields.ctrls[0],
+                      focusNode: _fields.focus[0],
+                      placeholder: tr(L10nKey.placeholderHexColor),
+                      semanticsLabel: tr(
+                        L10nKey.settingsAppearanceCustomAccentHex,
+                      ),
+                      errorText: _hexInvalid
+                          ? tr(L10nKey.settingsAppearanceInvalidHexColor)
+                          : null,
+                      maxLines: 1,
+                      inset: true,
+                      submitOnEnter: false,
+                      textDirection: TextDirection.ltr,
+                      onChanged: (_) => _clearHexInvalid(),
+                      onSubmitted: _applyCustomHex,
+                    ).constrain(maxWidth: textScaledWidth(context, 148)),
+                    EngravedButton(
+                      label: tr(L10nKey.settingsBudgetApplyAmount),
+                      compact: true,
+                      onPressed: _applyCustomHex,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

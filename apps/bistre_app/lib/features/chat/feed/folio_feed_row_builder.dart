@@ -261,7 +261,7 @@ Widget _buildPassageRow(
         beginOffset: const Offset(0, -0.04),
         fade: true,
         reduceMotionOverride: ctrl.reduceMotionOverride,
-        child: InlineBranchCompareCard(
+        child: BranchCompareCanvas(
           controller: ctrl,
           parentKey: branchInfo.parentKey,
           activeIndex: branchInfo.index,

@@ -210,6 +210,19 @@ void main() {
         size: const Size(480, 240),
       );
 
+      expect(find.byType(FolioDivider), findsNWidgets(2));
+      expect(find.byType(FolioSurface), findsNothing);
+
+      await pumpFresh(
+        tester,
+        const FolioSurface(
+          tone: FolioTone.elevated,
+          child: SizedBox(height: 40, width: 200),
+        ),
+        theme: hcNight,
+        size: const Size(480, 240),
+      );
+
       final hcSurface = tester
           .widgetList<DecoratedBox>(find.byType(DecoratedBox))
           .map((d) => d.decoration)
@@ -217,7 +230,7 @@ void main() {
           .where((d) => d.color == hcNight.bgElevated)
           .first;
       expect((hcSurface.border! as Border).top.color, hcNight.borderControl);
-      expect(hcSurface.boxShadow, isEmpty);
+      expect(hcSurface.boxShadow ?? const <BoxShadow>[], isEmpty);
     },
   );
 
