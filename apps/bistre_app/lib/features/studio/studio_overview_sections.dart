@@ -6,11 +6,13 @@ import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_interactive.dart';
 import '../../design/controls/bistre_status_mark.dart';
 import '../../design/motion/disclosure_reveal.dart';
+import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/motion/sliding_rubric_rail.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import 'studio_run_card.dart' show formatStudioDurationMs;
 import 'studio_section_header.dart';
 
 /// Live and completed background shell tasks rendered as hairline-separated editorial rows
@@ -109,7 +111,7 @@ class _StudioBackgroundTasksSectionState
             ).align(AlignmentDirectional.centerStart),
           ),
       ],
-      spacing: 4,
+      spacing: 6,
       max: true,
     );
   }
@@ -126,10 +128,19 @@ class _StudioBackgroundTasksSectionState
     );
     final statusText = l10n.t(statusKey);
     final title = task.label.trim().isNotEmpty ? task.label : task.command;
+    final elapsed =
+        task.finishedAtMs != null && task.finishedAtMs! > task.startedAtMs
+        ? formatStudioDurationMs(task.finishedAtMs! - task.startedAtMs)
+        : '';
     final meta = l10n.joinMeta(<String>[
       statusText,
       if (task.isDaemon) l10n.t(L10nKey.studioBgTasksDaemonBadge),
+      if (elapsed.isNotEmpty) elapsed,
+      if (task.exitCode != null) 'exit ${task.exitCode}',
     ]);
+    final hairline = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
 
     return bistreColumn([
       bistreRow(
@@ -144,7 +155,7 @@ class _StudioBackgroundTasksSectionState
             builder: (_, hovered, _) => bistrePanel(
               hovered ? theme.hoverTint : null,
               radius: BistreRadius.control,
-              padding: BistreSpacing.xy(4, 9),
+              padding: BistreSpacing.xy(4, 8),
               child: bistreColumn(
                 [
                   bistreRow(
@@ -163,7 +174,7 @@ class _StudioBackgroundTasksSectionState
                       VSyncDisclosureChevron(
                         open: expanded,
                         size: 11,
-                        color: theme.inkMuted,
+                        color: expanded ? theme.inkSecondary : theme.inkMuted,
                         reduceMotionOverride: widget.reduceMotionOverride,
                       ),
                     ],
@@ -174,6 +185,7 @@ class _StudioBackgroundTasksSectionState
                     InkText.caption(
                       meta,
                       color: task.isRunning ? statusColor : theme.inkMuted,
+                      tabularFigures: true,
                       singleLine: true,
                     ),
                   ),
@@ -197,7 +209,7 @@ class _StudioBackgroundTasksSectionState
       DisclosureReveal(
         open: expanded,
         reduceMotionOverride: widget.reduceMotionOverride,
-        child: BistreSpacing.steb(17, 0, 4, 10).pad(
+        child: BistreSpacing.steb(17, 2, 4, 10).pad(
           bistreColumn(
             [
               InkText(
@@ -206,24 +218,36 @@ class _StudioBackgroundTasksSectionState
                 color: theme.inkMuted,
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis,
+                textDirection: TextDirection.ltr,
               ),
               if (task.outputTail.trim().isNotEmpty)
-                bistrePanel(
-                  theme.codeCardSurface,
-                  radius: BistreRadius.control,
-                  border: theme.reducedEffects
-                      ? theme.borderControl
-                      : theme.borderHairline,
-                  child: const EdgeInsetsDirectional.all(8).pad(
-                    InkText(
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: theme.codeCardSurface,
+                    border: BorderDirectional(
+                      start: BorderSide(
+                        color: theme.reducedEffects
+                            ? theme.borderControl
+                            : statusColor.withValues(alpha: 0.55),
+                        width: 2,
+                      ),
+                      top: BorderSide(color: hairline),
+                      bottom: BorderSide(color: hairline),
+                    ),
+                  ),
+                  child: ScrollEdgeFade.singleChild(
+                    fadeColor: theme.codeCardSurface,
+                    padding: const EdgeInsetsDirectional.all(8),
+                    child: InkText(
                       task.outputTail.trim(),
                       role: InkTextRole.codeBlock,
                       color: theme.inkSecondary,
                       maxLines: 10,
                       overflow: TextOverflow.ellipsis,
+                      textDirection: TextDirection.ltr,
                     ),
                   ),
-                ),
+                ).constrain(maxHeight: 160),
             ],
             spacing: 6,
             start: true,

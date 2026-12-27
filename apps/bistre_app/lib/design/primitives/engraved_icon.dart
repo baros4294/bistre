@@ -244,7 +244,12 @@ class _VectorPicturePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final srcSize = pictureInfo.size;
-    if (srcSize.width <= 0 || srcSize.height <= 0 || size.isEmpty) return;
+    if (!size.isFinite ||
+        size.isEmpty ||
+        srcSize.width <= 0 ||
+        srcSize.height <= 0) {
+      return;
+    }
 
     final fitted = applyBoxFit(BoxFit.contain, srcSize, size);
     final dst = fitted.destination;
@@ -255,10 +260,10 @@ class _VectorPicturePainter extends CustomPainter {
       // Exact-DPR raster mask + single-pass SrcIn fragment tint: zero `canvas.saveLayer`
       // offscreen passes on Impeller/Skia while keeping 1:1 native physical pixel crispness.
       final dpr = devicePixelRatio > 0 ? devicePixelRatio : 1.0;
-      // 2x supersample small UI icons (< 32 physical px) and pixel-snap coordinates so
-      // fine strokes stay crisp instead of bilinearly blurring on 1x/1.25x displays.
+      // 2x supersample UI icons (< 48 physical px) and pixel-snap coordinates so
+      // fine 1.75 px optical strokes stay razor-sharp across 1x/1.5x/2x/3x displays.
       final targetPx = dst.width * dpr;
-      final scaleMul = targetPx < 32.0 ? 2.0 : 1.0;
+      final scaleMul = targetPx < 48.0 ? 2.0 : 1.0;
       final widthPx = (dst.width * dpr * scaleMul).round().clamp(1, 512);
       final heightPx = (dst.height * dpr * scaleMul).round().clamp(1, 512);
       final mask = _rasterizeForDpr(assetPath, pictureInfo, widthPx, heightPx);

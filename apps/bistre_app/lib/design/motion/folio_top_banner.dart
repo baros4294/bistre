@@ -96,16 +96,9 @@ class FolioTopBanner extends StatelessWidget {
                     child: ClipRRect(
                       borderRadius: BistreRadius.full,
                       child: bistreColumn([
-                        BistreSpacing.steb(8, 2, 6, 2).pad(
+                        BistreSpacing.steb(11, 2, 6, 2).pad(
                           bistreRow([
-                            bistrePanel(
-                              accent.withValues(
-                                alpha: theme.isDark ? 0.22 : 0.12,
-                              ),
-                              radius: BistreRadius.full,
-                              padding: const EdgeInsetsDirectional.all(4),
-                              child: BistreIcon(icon, size: 11, color: accent),
-                            ),
+                            BistreIcon(icon, size: 14, color: accent),
                             const SizedBox(width: 8),
                             (hasAction
                                     ? LabelControlLayout(
