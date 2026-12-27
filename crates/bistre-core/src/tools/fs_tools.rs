@@ -6,6 +6,7 @@
 use std::{
     borrow::Cow,
     path::{Path, PathBuf},
+    sync::LazyLock,
     time::Instant,
 };
 
@@ -40,26 +41,34 @@ pub(crate) const FS_TOOL_NAMES: [&str; 5] = [
     "fs_write",
 ];
 
+static WRITE_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
+    crate::tools::parse_schema(
+        r#"{"name":"write","description":"Create or overwrite a workspace file (creates parent folders, saves rewind checkpoint).","parameters":{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}}"#,
+    )
+});
+
+static EXTRA_MANAGE_SCHEMAS: LazyLock<Vec<Value>> = LazyLock::new(|| {
+    [
+        r#"{"name":"fs_delete","description":"Delete one workspace file (saves rewind checkpoint).","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}"#,
+        r#"{"name":"fs_move","description":"Move or rename one workspace file without overwriting.","parameters":{"type":"object","properties":{"from":{"type":"string"},"to":{"type":"string"}},"required":["from","to"]}}"#,
+    ]
+    .into_iter()
+    .map(crate::tools::parse_schema)
+    .collect()
+});
+
 /// Exposes `write` when writes are enabled (replaces `fs_write` in the hot catalog while keeping
 /// `fs_write`, `fs_multi_edit`, `fs_list`, `fs_move`, and `fs_delete` dispatch handlers).
 pub(crate) fn schemas(include_write_tools: bool) -> Vec<Value> {
     if !include_write_tools {
         return Vec::new();
     }
-    vec![crate::tools::dispatch::parse_schema(
-        r#"{"name":"write","description":"Create or overwrite a workspace file (creates parent folders, saves rewind checkpoint).","parameters":{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}}"#,
-    )]
+    vec![WRITE_SCHEMA.clone()]
 }
 
 /// Optional `fs_move` and `fs_delete` schemas for environments without shell or explicit opt-in.
 pub(crate) fn extra_manage_schemas() -> Vec<Value> {
-    [
-        r#"{"name":"fs_delete","description":"Delete one workspace file (saves rewind checkpoint).","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}"#,
-        r#"{"name":"fs_move","description":"Move or rename one workspace file without overwriting.","parameters":{"type":"object","properties":{"from":{"type":"string"},"to":{"type":"string"}},"required":["from","to"]}}"#,
-    ]
-    .into_iter()
-    .map(crate::tools::dispatch::parse_schema)
-    .collect()
+    EXTRA_MANAGE_SCHEMAS.clone()
 }
 
 /// Lists one folder inside `workspace_root` (used by both `read` on a directory and `fs_list`).
@@ -89,42 +98,44 @@ fn run_write_or_edit(
     let raw = req_arg(args, "path")?;
     let (root, rel) = resolve(roots, raw)?;
     let dir = open_root(&root)?;
-    let (before, content): (Option<String>, Cow<'_, str>) = if tool_name == "fs_multi_edit" {
-        let edits = args
-            .get("edits")
-            .and_then(Value::as_array)
-            .filter(|e| !e.is_empty() && e.len() <= MAX_MULTI_EDITS)
-            .ok_or_else(|| crate::tool_spill::err_invalid("edits_count"))?;
-        fresh(read_ledger, ids.0, raw, &root, &dir, &rel)?;
-        let before = read_existing(&root, &rel)?
-            .ok_or_else(|| crate::tool_spill::err_not_found("edit_not_found"))?;
-        let text = apply_edits(&before, edits)?;
-        (Some(before), Cow::Owned(text))
-    } else {
-        let content = req_arg(args, "content")?;
-        if content.len() > MAX_WRITE_BYTES {
-            return Err(crate::tool_spill::err_invalid("write_too_large"));
-        }
-        let before = read_existing(&root, &rel)?;
-        if before.is_some() {
-            if !read_ledger.has_read(ids.0, raw) {
-                return Err(crate::tool_spill::err_stale_read("read_before_overwrite"));
+    let (before, content): (Option<(String, String)>, Cow<'_, str>) =
+        if tool_name == "fs_multi_edit" {
+            let edits = args
+                .get("edits")
+                .and_then(Value::as_array)
+                .filter(|e| !e.is_empty() && e.len() <= MAX_MULTI_EDITS)
+                .ok_or_else(|| crate::tool_spill::err_invalid("edits_count"))?;
+            let (bytes, digest) =
+                read_confined_fresh(read_ledger, ids.0, raw, &root, &rel, "edit_not_found")?;
+            let before = String::from_utf8(bytes)
+                .map_err(|_| crate::tool_spill::err_invalid("invalid_utf8"))?;
+            let text = apply_edits(&before, edits)?;
+            (Some((before, digest)), Cow::Owned(text))
+        } else {
+            let content = req_arg(args, "content")?;
+            if content.len() > MAX_WRITE_BYTES {
+                return Err(crate::tool_spill::err_invalid("write_too_large"));
             }
-            fresh(read_ledger, ids.0, raw, &root, &dir, &rel)?;
-        }
-        (before, Cow::Borrowed(content))
-    };
-    let after = write_with_checkpoint(
-        storage,
-        &root,
-        &dir,
-        ids,
-        tool_name,
-        &rel,
-        before.as_deref(),
-        &content,
-    )?;
-    read_ledger.record(ids.0, raw, &bytes_blake3(content.as_bytes()));
+            let before =
+                match read_workspace_file_confined(&root, &rel, MAX_READ_FILE_BYTES, "missing") {
+                    Ok(bytes) => {
+                        let text = String::from_utf8(bytes)
+                            .map_err(|_| crate::tool_spill::err_invalid("invalid_utf8"))?;
+                        if !read_ledger.has_read(ids.0, raw) {
+                            return Err(crate::tool_spill::err_stale_read("read_before_overwrite"));
+                        }
+                        let digest = bytes_blake3(text.as_bytes());
+                        read_ledger.check_fresh(ids.0, raw, &digest)?;
+                        Some((text, digest))
+                    }
+                    Err(err) if err.key == DiagnosticKey::StorageNotFound => None,
+                    Err(err) => return Err(err),
+                };
+            (before, Cow::Borrowed(content))
+        };
+    let (after, after_digest) =
+        write_with_checkpoint(storage, &root, &dir, ids, tool_name, &rel, before, &content)?;
+    read_ledger.record(ids.0, raw, &after_digest);
     Ok(after)
 }
 
@@ -156,15 +167,25 @@ pub(crate) fn run(
                 return Err(crate::tool_spill::err_invalid("move_paths"));
             }
             let dir = open_root(&root)?;
-            fresh(read_ledger, thread_id, raw_from, &root, &dir, &from)?;
-            move_file(storage, &root, &dir, ids, &from, &to)?
+            require_regular_file(&dir, &from, "move_not_a_file", "move_not_a_file")?;
+            let (bytes, digest) = read_confined_fresh(
+                read_ledger,
+                thread_id,
+                raw_from,
+                &root,
+                &from,
+                "move_not_a_file",
+            )?;
+            move_file(storage, &root, &dir, ids, &from, &to, bytes, digest)?
         }
         "fs_delete" => {
             let raw = req_arg(args, "path")?;
             let (root, rel) = resolve(roots, raw)?;
             let dir = open_root(&root)?;
-            fresh(read_ledger, thread_id, raw, &root, &dir, &rel)?;
-            delete_file(storage, &root, &dir, ids, &rel)?
+            require_regular_file(&dir, &rel, "delete_not_found", "delete_not_a_file")?;
+            let (bytes, digest) =
+                read_confined_fresh(read_ledger, thread_id, raw, &root, &rel, "file_read")?;
+            delete_file(storage, &root, ids, &rel, bytes, digest)?
         }
         _ => {
             return Err(crate::tool_spill::err_invalid("unknown_tool"));
@@ -197,35 +218,19 @@ pub(crate) fn open_root(root: &Path) -> BistreResult<Dir> {
         .map_err(|_| crate::tool_spill::err_not_found("workspace_open"))
 }
 
-/// `Err(ToolStaleRead)` when this run read the file and it changed since.
-fn fresh(
+/// Reads a confined file once, computes its `blake3` digest once, and checks `ReadLedger` freshness.
+fn read_confined_fresh(
     ledger: &ReadLedger,
     scope: &str,
     raw: &str,
     root: &Path,
-    dir: &Dir,
     rel: &str,
-) -> BistreResult<()> {
-    if !dir
-        .symlink_metadata(rel)
-        .is_ok_and(|m| m.is_file() && !m.is_symlink())
-    {
-        return Ok(());
-    }
-    let bytes = read_workspace_file_confined(root, rel, MAX_READ_FILE_BYTES, "file_read")?;
-    ledger.check_fresh(scope, raw, &bytes_blake3(&bytes))
-}
-
-/// The file's UTF-8 text, `None` when it does not exist; a folder, symlink, hardlink, or binary
-/// file is an error.
-fn read_existing(root: &Path, rel: &str) -> BistreResult<Option<String>> {
-    match read_workspace_file_confined(root, rel, MAX_READ_FILE_BYTES, "missing") {
-        Ok(bytes) => String::from_utf8(bytes)
-            .map(Some)
-            .map_err(|_| crate::tool_spill::err_invalid("invalid_utf8")),
-        Err(err) if err.key == DiagnosticKey::StorageNotFound => Ok(None),
-        Err(err) => Err(err),
-    }
+    not_found_detail: &'static str,
+) -> BistreResult<(Vec<u8>, String)> {
+    let bytes = read_workspace_file_confined(root, rel, MAX_READ_FILE_BYTES, not_found_detail)?;
+    let digest = bytes_blake3(&bytes);
+    ledger.check_fresh(scope, raw, &digest)?;
+    Ok((bytes, digest))
 }
 
 fn output(
@@ -382,35 +387,43 @@ fn write_with_checkpoint(
     ids: (&str, Option<&str>, Option<&str>),
     tool_name: &str,
     rel: &str,
-    before: Option<&str>,
+    before: Option<(String, String)>,
     after: &str,
-) -> BistreResult<ToolExecutionOutput> {
+) -> BistreResult<(ToolExecutionOutput, String)> {
     verify_workspace_target_writable(root, rel)?;
-    let (before_digest, before_text) = before.map_or_else(
-        || (ABSENT_FILE_DIGEST.to_owned(), ""),
-        |text| (bytes_blake3(text.as_bytes()), text),
-    );
+    let existed = before.is_some();
+    let (before_text, before_digest) =
+        before.unwrap_or_else(|| (String::new(), ABSENT_FILE_DIGEST.to_owned()));
+    let after_digest = bytes_blake3(after.as_bytes());
+    let unified = compute_unified_diff(&before_text, after);
     bistre_storage::fail_point_bail!("fs_write_before_checkpoint");
     let cp = save_checkpoint(
         storage,
         ids,
         rel,
         before_digest,
-        bytes_blake3(after.as_bytes()),
-        before_text.as_bytes().to_vec(),
+        after_digest.clone(),
+        before_text.into_bytes(),
     )?;
     create_parent(dir, rel)?;
     atomic_write_in_workspace(root, dir, rel, after.as_bytes())?;
-    let verb = if before.is_some() { "wrote" } else { "created" };
-    Ok(output(
-        tool_name,
-        ToolRiskTier::Tier1ReversibleEdit,
-        format!("{verb} {rel} (checkpoint {})", cp.id),
-        Some(compute_unified_diff(before_text, after)),
-        Some(cp.id),
+    let verb = if existed { "wrote" } else { "created" };
+    Ok((
+        output(
+            tool_name,
+            ToolRiskTier::Tier1ReversibleEdit,
+            format!("{verb} {rel} (checkpoint {})", cp.id),
+            Some(unified),
+            Some(cp.id),
+        ),
+        after_digest,
     ))
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit workspace root, dir handle, thread/run ids, paths, and pre-read bytes/digest for checkpointed move."
+)]
 fn move_file(
     storage: &StorageHandle,
     root: &Path,
@@ -418,13 +431,12 @@ fn move_file(
     ids: (&str, Option<&str>, Option<&str>),
     from: &str,
     to: &str,
+    bytes: Vec<u8>,
+    digest: String,
 ) -> BistreResult<ToolExecutionOutput> {
-    require_regular_file(dir, from, "move_not_a_file", "move_not_a_file")?;
-    let bytes = read_workspace_file_confined(root, from, MAX_READ_FILE_BYTES, "move_not_a_file")?;
     let canon_root = verify_no_reparse_ancestors(root, to)?;
     verify_workspace_target_writable(root, to)?;
     ensure_target_absent(dir, to)?;
-    let digest = bytes_blake3(&bytes);
     let source_cp = save_checkpoint(
         storage,
         ids,
@@ -454,17 +466,16 @@ fn move_file(
 fn delete_file(
     storage: &StorageHandle,
     root: &Path,
-    dir: &Dir,
     ids: (&str, Option<&str>, Option<&str>),
     rel: &str,
+    bytes: Vec<u8>,
+    digest: String,
 ) -> BistreResult<ToolExecutionOutput> {
-    require_regular_file(dir, rel, "delete_not_found", "delete_not_a_file")?;
-    let bytes = read_workspace_file_confined(root, rel, MAX_READ_FILE_BYTES, "file_read")?;
     let cp = save_checkpoint(
         storage,
         ids,
         rel,
-        bytes_blake3(&bytes),
+        digest,
         ABSENT_FILE_DIGEST.to_owned(),
         bytes,
     )?;
