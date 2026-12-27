@@ -7,6 +7,7 @@ import '../../../bridge/api.dart' show reclaimIdleMemoryIfAvailable;
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/primitives/engraved_icon.dart'
     show clearEngravedVectorPictureCache;
+import '../../../design/theme/lazy_font_gate.dart' show CodeHighlightGate;
 import '../../../platform/crash_recorder.dart';
 import '../../../platform/desktop_host.dart';
 import '../../../platform/host_memory.dart';
@@ -105,6 +106,7 @@ class SessionLifecycleController {
     _ses.bootDataDir = dataDir;
     _ses.workspaceConfigHydrated = false;
     _ses.safeMode = CrashRecorder.isSafeModeActive(dataDir);
+    if (deferPostBoot) CodeHighlightGate.deferForBoot();
     try {
       final sw = Stopwatch()..start();
       final snap = await _gw.initAndLoadBootSnapshot(dataDir);
@@ -129,6 +131,7 @@ class SessionLifecycleController {
         CrashRecorder.recordStartupCrashSync(dataDir);
       }
       _ses.postBootDeferred = false;
+      CodeHighlightGate.releaseAfterBoot();
       _ses.setDiagnosticFor(
         null,
         FolioControllerBase.extractDiagKey(e),
@@ -254,6 +257,7 @@ class SessionLifecycleController {
     }
 
     if (!defer) {
+      CodeHighlightGate.releaseAfterBoot();
       onReadyPainted?.call();
       run();
       return;
@@ -261,7 +265,10 @@ class SessionLifecycleController {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_ses.disposed) {
         onReadyPainted?.call();
+        CodeHighlightGate.releaseAfterBoot();
         Timer(Duration.zero, run);
+      } else {
+        CodeHighlightGate.releaseAfterBoot();
       }
     });
   }

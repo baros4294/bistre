@@ -155,6 +155,7 @@ class EngineRenderRow {
     this.planTitle,
     this.planSummary,
     this.branchFold,
+    this.displayFrameBin,
   });
 
   final String key, kind, role, body;
@@ -170,6 +171,7 @@ class EngineRenderRow {
   final EngineRenderBranchPager? branchPager;
   final EngineRenderTurn? turn;
   final EngineRenderBranchFold? branchFold;
+  final Uint8List? displayFrameBin;
 
   EngineNode toEngineNode(String threadId) => EngineNode(
     id: nodeId ?? key,

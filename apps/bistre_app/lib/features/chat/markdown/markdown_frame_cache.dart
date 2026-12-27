@@ -1,6 +1,10 @@
 import 'dart:collection' show LinkedHashMap;
 
+import 'package:flutter/foundation.dart' show debugPrint;
+
 import '../../../bridge/display_frame.dart';
+import '../../../bridge/engine_render_projection.dart'
+    show EngineRenderProjection;
 
 final class _CachedDisplayFrame {
   const _CachedDisplayFrame(this.frame, this.estimatedBytes);
@@ -17,14 +21,41 @@ abstract final class MarkdownFrameCache {
   static final LinkedHashMap<String, _CachedDisplayFrame> _frameCache =
       LinkedHashMap<String, _CachedDisplayFrame>();
   static int _frameCacheBytes = 0;
+  static int _ffiProjectionCount = 0;
 
   static int get debugEntries => _frameCache.length;
 
   static int get debugBytes => _frameCacheBytes;
 
+  static int get debugFfiProjectionCount => _ffiProjectionCount;
+
   static void clear() {
     _frameCache.clear();
     _frameCacheBytes = 0;
+    _ffiProjectionCount = 0;
+  }
+
+  /// Hydrates the cache from pre-projected `DisplayFrame` binary payloads
+  /// attached to [projection] rows so the first ready frame performs zero
+  /// synchronous FFI projections.
+  static void hydrateFromProjection(EngineRenderProjection projection) {
+    for (final row in projection.rows) {
+      final raw = row.displayFrameBin;
+      if (raw == null || raw.isEmpty) continue;
+      final source = row.body;
+      if (source.isEmpty ||
+          source.length > _kMaxCacheableSourceChars ||
+          _frameCache.containsKey(source)) {
+        continue;
+      }
+      try {
+        _insert(source, decodeDisplayFrameBin(raw));
+      } on FormatException catch (err) {
+        debugPrint(
+          'MarkdownFrameCache.hydrateFromProjection skipped invalid frame: $err',
+        );
+      }
+    }
   }
 
   static DisplayFrame resolve(String source, {bool cacheResult = true}) {
@@ -36,6 +67,7 @@ abstract final class MarkdownFrameCache {
         return cached.frame;
       }
     }
+    _ffiProjectionCount++;
     final frame = projectDisplayFrame(source);
     if (cacheResult && source.length <= _kMaxCacheableSourceChars) {
       _insert(source, frame);

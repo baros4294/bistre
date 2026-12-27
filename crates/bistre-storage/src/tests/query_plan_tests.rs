@@ -332,8 +332,26 @@ fn load_boot_snapshot_window_meta_spend() -> TestResult {
     assert_eq!(full.active_context_start_pin.as_deref(), Some("pin-1"));
 
     let (audited, queries) = query_util::capture_sql_queries(|| storage.load_boot_snapshot(24));
-    let _audited = audited?;
-    assert_ne!(queries.len(), 0);
+    let audited = audited?;
+    assert_eq!(
+        queries.len(),
+        1,
+        "common-case boot_snapshot must execute a single batched SQL query, got {}: {:?}",
+        queries.len(),
+        queries
+    );
+    let audited_proj = audited
+        .active_render_projection
+        .as_ref()
+        .ok_or("missing audited active_render_projection")?;
+    assert!(
+        audited_proj
+            .rows
+            .iter()
+            .filter(|r| !r.body.is_empty())
+            .all(|r| r.display_frame_bin.is_some()),
+        "boot_snapshot must pre-project DisplayFrame bytes for non-empty markdown rows"
+    );
     for sql in &queries {
         let lower = sql.to_ascii_lowercase();
         assert!(
