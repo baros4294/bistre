@@ -1,5 +1,7 @@
 //! Unit and integration tests for validated SQLite database restore.
 
+use std::sync::mpsc;
+
 use super::super::*;
 
 #[test]
