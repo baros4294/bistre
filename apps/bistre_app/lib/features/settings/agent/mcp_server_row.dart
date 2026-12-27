@@ -289,10 +289,15 @@ class _McpServerRowState extends State<McpServerRow> {
   ) {
     final fill = _toolSearchFocused || theme.reducedEffects
         ? theme.bgElevated
-        : BistreHsv.blendOver(
-            theme.inkPrimary.withValues(alpha: theme.isDark ? 0.06 : 0.04),
-            theme.bgCanvas,
-          );
+        : (theme.isDark
+              ? BistreHsv.blendOver(
+                  theme.scrim.withValues(alpha: 0.28),
+                  theme.bgCanvas,
+                )
+              : BistreHsv.blendOver(
+                  theme.inkPrimary.withValues(alpha: 0.04),
+                  theme.bgCanvas,
+                ));
     final border = _toolSearchFocused
         ? theme.accentBrass
         : (theme.reducedEffects ? theme.borderControl : theme.borderHairline);

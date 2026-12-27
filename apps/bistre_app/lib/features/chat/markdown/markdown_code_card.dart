@@ -103,7 +103,7 @@ Widget buildArtifactHeaderStrip(
   final headerSurface = theme.reducedEffects
       ? theme.bgSurface
       : BistreHsv.blendOver(
-          theme.bgSurface.withValues(alpha: theme.isDark ? 0.50 : 0.56),
+          theme.bgSurface.withValues(alpha: theme.isDark ? 0.78 : 0.56),
           sheetSurface,
         );
   return SelectionContainer.disabled(

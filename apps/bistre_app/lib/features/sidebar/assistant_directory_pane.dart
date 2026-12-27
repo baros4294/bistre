@@ -134,10 +134,15 @@ class _AssistantDirectoryPaneState extends State<AssistantDirectoryPane> {
   ) {
     final fill = _searchFocused || theme.reducedEffects
         ? theme.bgElevated
-        : BistreHsv.blendOver(
-            theme.inkPrimary.withValues(alpha: theme.isDark ? 0.08 : 0.05),
-            theme.bgSurface,
-          );
+        : (theme.isDark
+              ? BistreHsv.blendOver(
+                  theme.bgCanvas.withValues(alpha: 0.65),
+                  theme.bgSurface,
+                )
+              : BistreHsv.blendOver(
+                  theme.inkPrimary.withValues(alpha: 0.05),
+                  theme.bgSurface,
+                ));
     final border = _searchFocused
         ? theme.accentBrass
         : (theme.reducedEffects
