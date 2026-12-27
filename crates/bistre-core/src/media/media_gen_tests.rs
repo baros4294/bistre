@@ -787,86 +787,66 @@ fn store_attachment_bytes_hashed_tracks_creation_and_matches_store_generated() -
 /// On a single-threaded Tokio runtime, `build_request` (pure SQLite `list_branch` + `load_media_pick`
 /// with no image attachments) and `media_gen::run` offload all SQLite work to the blocking pool
 /// without starving the current-thread async worker.
-#[tokio::test(flavor = "current_thread")]
-async fn current_thread_build_request_and_run_offload_storage_without_starving_worker() -> TestResult
-{
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-
-    let reply =
-        json!({"data": [{"b64_json": base64::engine::general_purpose::STANDARD.encode(PNG)}]});
-    let server = MockServer::start(vec![Scripted::json(200, &reply)]).await?;
-    let chat = paid_chat(&server, "painter-offload").await?;
-    let user = chat
-        .engine
-        .append_node(
-            chat.thread_id.clone(),
-            None,
-            NodeRole::User,
-            "draw a pine tree".to_owned(),
-            None,
-        )
-        .await?;
-    let provider = chat
-        .engine
-        .storage
-        .get_provider(&chat.provider_id)?
-        .ok_or("missing provider")?;
-    let services = chat
-        .engine
-        .stream_services(&Arc::new(tokio::sync::Notify::new()))?;
-    let (events_tx, _) = broadcast::channel(8);
-    let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
-    let keys = crate::test_support::keys(&["sk-test"]);
-    let turn = MediaTurn {
-        storage: &chat.engine.storage,
-        services: &services,
-        events_tx: &events_tx,
-        cancel_flag: &cancel_flag,
-        thread_id: &chat.thread_id,
-        run_id: "run-offload-check",
-        parent_id: &user.id,
-        provider: &provider,
-        keys: &keys,
-        model: "painter-offload",
-        rates: ModelRates {
-            output_modalities: Some(writes(&[Modality::Image])),
-            per_image_micros: Some(40_000),
-            ..ModelRates::default()
-        },
+#[test]
+fn current_thread_build_request_and_run_offload_storage_without_starving_worker() -> TestResult {
+    use crate::off_worker::test_util::{
+        assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
     };
 
-    let done = Arc::new(AtomicBool::new(false));
-    let ticks = Arc::new(AtomicUsize::new(0));
-    let (d, t) = (Arc::clone(&done), Arc::clone(&ticks));
-    let ticker = tokio::spawn(async move {
-        while !d.load(Ordering::Relaxed) {
-            tokio::task::yield_now().await;
-            t.fetch_add(1, Ordering::Relaxed);
-        }
-    });
-    let req = build_request(&turn).await?;
-    done.store(true, Ordering::Relaxed);
-    ticker.await?;
-    assert_eq!(req.prompt, "draw a pine tree");
-    assert!(ticks.load(Ordering::Relaxed) >= 1);
+    run_with_single_blocking_thread(|| async {
+        let reply =
+            json!({"data": [{"b64_json": base64::engine::general_purpose::STANDARD.encode(PNG)}]});
+        let server = MockServer::start(vec![Scripted::json(200, &reply)]).await?;
+        let chat = paid_chat(&server, "painter-offload").await?;
+        let user = chat
+            .engine
+            .append_node(
+                chat.thread_id.clone(),
+                None,
+                NodeRole::User,
+                "draw a pine tree".to_owned(),
+                None,
+            )
+            .await?;
+        let provider = chat
+            .engine
+            .storage
+            .get_provider(&chat.provider_id)?
+            .ok_or("missing provider")?;
+        let services = chat
+            .engine
+            .stream_services(&Arc::new(tokio::sync::Notify::new()))?;
+        let (events_tx, _) = broadcast::channel(8);
+        let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
+        let keys = crate::test_support::keys(&["sk-test"]);
+        let turn = MediaTurn {
+            storage: &chat.engine.storage,
+            services: &services,
+            events_tx: &events_tx,
+            cancel_flag: &cancel_flag,
+            thread_id: &chat.thread_id,
+            run_id: "run-offload-check",
+            parent_id: &user.id,
+            provider: &provider,
+            keys: &keys,
+            model: "painter-offload",
+            rates: ModelRates {
+                output_modalities: Some(writes(&[Modality::Image])),
+                per_image_micros: Some(40_000),
+                ..ModelRates::default()
+            },
+        };
 
-    let done2 = Arc::new(AtomicBool::new(false));
-    let ticks2 = Arc::new(AtomicUsize::new(0));
-    let (d2, t2) = (Arc::clone(&done2), Arc::clone(&ticks2));
-    let ticker2 = tokio::spawn(async move {
-        while !d2.load(Ordering::Relaxed) {
-            tokio::task::yield_now().await;
-            t2.fetch_add(1, Ordering::Relaxed);
-        }
-    });
-    let (cancelled, failed, cost) = run(&turn, MediaRoute::Image).await;
-    done2.store(true, Ordering::Relaxed);
-    ticker2.await?;
+        let req = assert_future_runs_on_blocking_pool(build_request(&turn)).await??;
+        assert_eq!(req.prompt, "draw a pine tree");
 
-    assert!(!cancelled);
-    assert!(failed.is_none(), "{failed:?}");
-    assert_eq!(cost.as_micros(), 40_000);
-    assert!(ticks2.load(Ordering::Relaxed) >= 1);
-    assert_eq!(reply_attachments(&chat).await?.len(), 1);
-    Ok(())
+        let (cancelled, failed, cost) =
+            assert_future_runs_on_blocking_pool(run(&turn, MediaRoute::Image)).await?;
+
+        assert!(!cancelled);
+        assert!(failed.is_none(), "{failed:?}");
+        assert_eq!(cost.as_micros(), 40_000);
+        assert_eq!(reply_attachments(&chat).await?.len(), 1);
+        Ok(())
+    })
 }

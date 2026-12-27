@@ -1,7 +1,6 @@
 use super::*;
 use crate::agent_tools::ActiveToolCatalog;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -113,18 +112,6 @@ impl PrefetchTestEnv {
             run_id: &self.run_id,
         }
     }
-}
-
-fn spawn_yield_ticker(done: Arc<AtomicBool>) -> (Arc<AtomicUsize>, tokio::task::JoinHandle<()>) {
-    let ticks = Arc::new(AtomicUsize::new(0));
-    let t_ticks = Arc::clone(&ticks);
-    let handle = tokio::spawn(async move {
-        while !done.load(Ordering::Relaxed) {
-            tokio::task::yield_now().await;
-            t_ticks.fetch_add(1, Ordering::Relaxed);
-        }
-    });
-    (ticks, handle)
 }
 
 #[tokio::test]
@@ -396,58 +383,61 @@ async fn panicked_prefetch_task_preserves_handle() -> TestResult {
     Ok(())
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn prefetch_parallel_reads_runs_sqlite_checks_and_journaling_off_worker() -> TestResult {
-    let env = PrefetchTestEnv::open("prefetch-off-worker", "turn:off-worker", false)?;
-    let cancel = Arc::new(AtomicStopSignal::new());
-    let calls = vec![
-        test_call("c_ow_1", "read", r#"{"path":"a.txt"}"#),
-        test_call("c_ow_2", "read", r#"{"path":"b.txt"}"#),
-    ];
-
-    // Let any startup tasks spawned by `InProcessEngine::open_for_test` settle before quiescing.
-    tokio::task::yield_now().await;
-    // Quiescing the SQLite read pool blocks `has_pending_steer_lane` until `quiesce` is dropped
-    // by the concurrent async task. If it ran inline on this `current_thread` worker, it would
-    // deadlock until the timeout.
-    let quiesce = env.engine.storage.quiesce_read_pool();
-    let done = Arc::new(AtomicBool::new(false));
-    let (ticks, ticker) = spawn_yield_ticker(Arc::clone(&done));
-    let prefetch_fut = prefetch_parallel_reads(
-        &env.engine.storage,
-        &env.services,
-        &env.catalog,
-        &cancel,
-        &env.thread_id,
-        &env.run_id,
-        0,
-        &env.policy,
-        &calls,
-    );
-    let release_fut = async move {
-        tokio::task::yield_now().await;
-        tokio::task::yield_now().await;
-        drop(quiesce);
+#[test]
+fn prefetch_parallel_reads_runs_sqlite_checks_and_journaling_off_worker() -> TestResult {
+    use crate::off_worker::test_util::{
+        assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
     };
-    let (prefetched, ()) = tokio::time::timeout(Duration::from_secs(5), async move {
-        tokio::join!(prefetch_fut, release_fut)
-    })
-    .await?;
-    done.store(true, Ordering::Relaxed);
-    ticker.await?;
 
-    assert_eq!(prefetched.len(), 2);
-    assert!(prefetched.get(&0).is_some_and(|hit| hit.outcome.is_ok()));
-    assert!(prefetched.get(&1).is_some_and(|hit| hit.outcome.is_ok()));
-    assert!(ticks.load(Ordering::Relaxed) >= 1);
-    let steps = env.engine.storage.list_run_steps(&env.run_id)?;
-    assert_eq!(steps.len(), 2);
-    let intents = env
-        .engine
-        .storage
-        .list_tool_execution_intents(&env.run_id)?;
-    assert_eq!(intents.len(), 2);
-    Ok(())
+    run_with_single_blocking_thread(|| async {
+        let env = PrefetchTestEnv::open("prefetch-off-worker", "turn:off-worker", false)?;
+        let cancel = Arc::new(AtomicStopSignal::new());
+        let calls = vec![
+            test_call("c_ow_1", "read", r#"{"path":"a.txt"}"#),
+            test_call("c_ow_2", "read", r#"{"path":"b.txt"}"#),
+        ];
+
+        // Quiescing the SQLite read pool inside the future (after `BlockingPoolGate::acquire`
+        // lets startup tasks settle) blocks `has_pending_steer_lane` until `quiesce` is dropped
+        // by the concurrent async task. If it ran inline on this `current_thread` worker, it would
+        // deadlock until the timeout.
+        let (prefetched, ()) = assert_future_runs_on_blocking_pool(tokio::time::timeout(
+            Duration::from_secs(5),
+            async {
+                let quiesce = env.engine.storage.quiesce_read_pool();
+                let prefetch_fut = prefetch_parallel_reads(
+                    &env.engine.storage,
+                    &env.services,
+                    &env.catalog,
+                    &cancel,
+                    &env.thread_id,
+                    &env.run_id,
+                    0,
+                    &env.policy,
+                    &calls,
+                );
+                let release_fut = async move {
+                    tokio::task::yield_now().await;
+                    tokio::task::yield_now().await;
+                    drop(quiesce);
+                };
+                tokio::join!(prefetch_fut, release_fut)
+            },
+        ))
+        .await??;
+
+        assert_eq!(prefetched.len(), 2);
+        assert!(prefetched.get(&0).is_some_and(|hit| hit.outcome.is_ok()));
+        assert!(prefetched.get(&1).is_some_and(|hit| hit.outcome.is_ok()));
+        let steps = env.engine.storage.list_run_steps(&env.run_id)?;
+        assert_eq!(steps.len(), 2);
+        let intents = env
+            .engine
+            .storage
+            .list_tool_execution_intents(&env.run_id)?;
+        assert_eq!(intents.len(), 2);
+        Ok(())
+    })
 }
 
 #[tokio::test(flavor = "current_thread")]

@@ -539,48 +539,28 @@ fn delayed_finalization_after_kill_all_suppresses_stale_wakeup_and_single_kill_p
 }
 
 #[cfg(feature = "desktop-host")]
-fn spawn_yield_ticker(
-    done: Arc<AtomicBool>,
-) -> (
-    Arc<std::sync::atomic::AtomicUsize>,
-    tokio::task::JoinHandle<()>,
-) {
-    use std::sync::atomic::Ordering;
+#[test]
+fn force_background_launch_offloads_sqlite_writes_on_current_thread() -> TestResult {
+    use crate::off_worker::test_util::{
+        assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
+    };
 
-    let ticks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let t_ticks = Arc::clone(&ticks);
-    let handle = tokio::spawn(async move {
-        while !done.load(Ordering::Relaxed) {
-            tokio::task::yield_now().await;
-            t_ticks.fetch_add(1, Ordering::Relaxed);
-        }
-    });
-    (ticks, handle)
-}
+    run_with_single_blocking_thread(|| async {
+        let dir = tempfile::tempdir()?;
+        let storage = StorageHandle::open(dir.path().join("bg_offload_force.sqlite"))?;
+        let thread = storage.create_thread(
+            None,
+            "bg_offload_force",
+            bistre_protocol::ThreadMode::Act,
+            None,
+            None,
+        )?;
+        let (tx, mut rx) = broadcast::channel(32);
+        let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
+        let cancel = Arc::new(AtomicStopSignal::new());
+        let notifier = mgr.wakeup_notifier(&thread.id);
 
-#[cfg(feature = "desktop-host")]
-#[tokio::test(flavor = "current_thread")]
-async fn force_background_launch_offloads_sqlite_writes_on_current_thread() -> TestResult {
-    use std::sync::atomic::Ordering;
-
-    let dir = tempfile::tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("bg_offload_force.sqlite"))?;
-    let thread = storage.create_thread(
-        None,
-        "bg_offload_force",
-        bistre_protocol::ThreadMode::Act,
-        None,
-        None,
-    )?;
-    let (tx, mut rx) = broadcast::channel(32);
-    let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
-    let cancel = Arc::new(AtomicStopSignal::new());
-    let notifier = mgr.wakeup_notifier(&thread.id);
-
-    let done = Arc::new(AtomicBool::new(false));
-    let (ticks, ticker) = spawn_yield_ticker(Arc::clone(&done));
-    let out = mgr
-        .run_or_background_shell(
+        let out = assert_future_runs_on_blocking_pool(mgr.run_or_background_shell(
             dir.path(),
             &thread.id,
             "run-offload-force",
@@ -590,64 +570,61 @@ async fn force_background_launch_offloads_sqlite_writes_on_current_thread() -> T
             true,
             false,
             &cancel,
-        )
-        .await?;
-    done.store(true, Ordering::Relaxed);
-    ticker.await?;
+        ))
+        .await??;
 
-    assert!(out.ok);
-    assert!(ticks.load(Ordering::Relaxed) >= 1);
-    assert!(matches!(
-        rx.try_recv(),
-        Ok(EngineEvent::BackgroundTaskUpdated { ref task })
-            if task.status == BackgroundTaskStatus::Running
-    ));
+        assert!(out.ok);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(EngineEvent::BackgroundTaskUpdated { ref task })
+                if task.status == BackgroundTaskStatus::Running
+        ));
 
-    let mut wakeups = mgr.drain_wakeups(&thread.id);
-    if wakeups.is_empty() {
-        tokio::time::timeout(Duration::from_secs(5), notifier.notified()).await?;
-        wakeups = mgr.drain_wakeups(&thread.id);
-    }
-    let [wakeup] = wakeups.as_slice() else {
-        return Err(format!("expected 1 wakeup, got {}", wakeups.len()).into());
-    };
-    assert_eq!(wakeup.status, BackgroundTaskStatus::Completed);
-    assert!(wakeup.output_tail.contains("offload_force_ok"));
-    assert!(mgr.wait_supervisors_idle(Duration::from_secs(5)).await);
-    let persisted = storage.get_background_task(&wakeup.id)?;
-    assert!(persisted.is_some_and(|r| r.status == BackgroundTaskStatus::Completed));
-    storage.shutdown()?;
-    Ok(())
+        let mut wakeups = mgr.drain_wakeups(&thread.id);
+        if wakeups.is_empty() {
+            tokio::time::timeout(Duration::from_secs(5), notifier.notified()).await?;
+            wakeups = mgr.drain_wakeups(&thread.id);
+        }
+        let [wakeup] = wakeups.as_slice() else {
+            return Err(format!("expected 1 wakeup, got {}", wakeups.len()).into());
+        };
+        assert_eq!(wakeup.status, BackgroundTaskStatus::Completed);
+        assert!(wakeup.output_tail.contains("offload_force_ok"));
+        assert!(mgr.wait_supervisors_idle(Duration::from_secs(5)).await);
+        let persisted = storage.get_background_task(&wakeup.id)?;
+        assert!(persisted.is_some_and(|r| r.status == BackgroundTaskStatus::Completed));
+        storage.shutdown()?;
+        Ok(())
+    })
 }
 
 #[cfg(feature = "desktop-host")]
-#[tokio::test(flavor = "current_thread")]
-async fn sync_promotion_offloads_sqlite_writes_on_current_thread() -> TestResult {
-    use std::sync::atomic::Ordering;
+#[test]
+fn sync_promotion_offloads_sqlite_writes_on_current_thread() -> TestResult {
+    use crate::off_worker::test_util::{BlockingPoolGate, run_with_single_blocking_thread};
 
-    let dir = tempfile::tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("bg_offload_promote.sqlite"))?;
-    let thread = storage.create_thread(
-        None,
-        "bg_offload_promote",
-        bistre_protocol::ThreadMode::Act,
-        None,
-        None,
-    )?;
-    let (tx, mut rx) = broadcast::channel(32);
-    let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
-    let cancel = Arc::new(AtomicStopSignal::new());
-    let notifier = mgr.wakeup_notifier(&thread.id);
-    let cmd = if cfg!(windows) {
-        "ping -n 2 127.0.0.1 > NUL && echo offload_promote_ok"
-    } else {
-        "sleep 0.2 && echo offload_promote_ok"
-    };
+    run_with_single_blocking_thread(|| async {
+        let dir = tempfile::tempdir()?;
+        let storage = StorageHandle::open(dir.path().join("bg_offload_promote.sqlite"))?;
+        let thread = storage.create_thread(
+            None,
+            "bg_offload_promote",
+            bistre_protocol::ThreadMode::Act,
+            None,
+            None,
+        )?;
+        let (tx, mut rx) = broadcast::channel(32);
+        let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
+        let cancel = Arc::new(AtomicStopSignal::new());
+        let notifier = mgr.wakeup_notifier(&thread.id);
+        let cmd = if cfg!(windows) {
+            "ping -n 2 127.0.0.1 > NUL && echo offload_promote_ok"
+        } else {
+            "sleep 0.2 && echo offload_promote_ok"
+        };
 
-    let done = Arc::new(AtomicBool::new(false));
-    let (ticks, ticker) = spawn_yield_ticker(Arc::clone(&done));
-    let out = mgr
-        .run_or_background_shell(
+        let gate = BlockingPoolGate::acquire()?;
+        let mut fut = Box::pin(mgr.run_or_background_shell(
             dir.path(),
             &thread.id,
             "run-offload-promote",
@@ -657,98 +634,111 @@ async fn sync_promotion_offloads_sqlite_writes_on_current_thread() -> TestResult
             false,
             false,
             &cancel,
-        )
-        .await?;
-    done.store(true, Ordering::Relaxed);
-    ticker.await?;
+        ));
+        assert!(
+            tokio::time::timeout(Duration::from_millis(120), &mut fut)
+                .await
+                .is_err(),
+            "sync promotion must block on the occupied blocking pool instead of writing inline"
+        );
+        assert!(
+            rx.try_recv().is_err(),
+            "promotion event must wait for offloaded SQLite persistence"
+        );
+        gate.release().await?;
+        let out = fut.await?;
 
-    assert!(out.ok);
-    assert!(out.output_text.contains("Background task started:"));
-    assert!(ticks.load(Ordering::Relaxed) >= 1);
-    assert!(matches!(
-        rx.try_recv(),
-        Ok(EngineEvent::BackgroundTaskUpdated { ref task })
-            if task.status == BackgroundTaskStatus::Running
-    ));
+        assert!(out.ok);
+        assert!(out.output_text.contains("Background task started:"));
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(EngineEvent::BackgroundTaskUpdated { ref task })
+                if task.status == BackgroundTaskStatus::Running
+        ));
 
-    let mut wakeups = mgr.drain_wakeups(&thread.id);
-    if wakeups.is_empty() {
-        tokio::time::timeout(Duration::from_secs(5), notifier.notified()).await?;
-        wakeups = mgr.drain_wakeups(&thread.id);
-    }
-    let [wakeup] = wakeups.as_slice() else {
-        return Err(format!("expected 1 wakeup, got {}", wakeups.len()).into());
-    };
-    assert_eq!(wakeup.status, BackgroundTaskStatus::Completed);
-    assert!(wakeup.output_tail.contains("offload_promote_ok"));
-    assert!(mgr.wait_supervisors_idle(Duration::from_secs(5)).await);
-    let persisted = storage.get_background_task(&wakeup.id)?;
-    assert!(persisted.is_some_and(|r| r.status == BackgroundTaskStatus::Completed));
-    storage.shutdown()?;
-    Ok(())
+        let mut wakeups = mgr.drain_wakeups(&thread.id);
+        if wakeups.is_empty() {
+            tokio::time::timeout(Duration::from_secs(5), notifier.notified()).await?;
+            wakeups = mgr.drain_wakeups(&thread.id);
+        }
+        let [wakeup] = wakeups.as_slice() else {
+            return Err(format!("expected 1 wakeup, got {}", wakeups.len()).into());
+        };
+        assert_eq!(wakeup.status, BackgroundTaskStatus::Completed);
+        assert!(wakeup.output_tail.contains("offload_promote_ok"));
+        assert!(mgr.wait_supervisors_idle(Duration::from_secs(5)).await);
+        let persisted = storage.get_background_task(&wakeup.id)?;
+        assert!(persisted.is_some_and(|r| r.status == BackgroundTaskStatus::Completed));
+        storage.shutdown()?;
+        Ok(())
+    })
 }
 
 #[cfg(feature = "desktop-host")]
-#[tokio::test(flavor = "current_thread")]
-async fn supervisor_progress_and_finalization_offload_on_current_thread() -> TestResult {
-    use std::sync::atomic::Ordering;
+#[test]
+fn supervisor_progress_and_finalization_offload_on_current_thread() -> TestResult {
+    use crate::off_worker::test_util::{
+        assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
+    };
 
-    let dir = tempfile::tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("bg_offload_sup.sqlite"))?;
-    let thread = storage.create_thread(
-        None,
-        "bg_offload_sup",
-        bistre_protocol::ThreadMode::Act,
-        None,
-        None,
-    )?;
-    let (tx, mut rx) = broadcast::channel(32);
-    let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
-    let notifier = mgr.wakeup_notifier(&thread.id);
-    let sup = mgr.register_test_supervisor("task_sup_offload", &thread.id, "run-sup", false);
-    assert!(matches!(
-        rx.try_recv(),
-        Ok(EngineEvent::BackgroundTaskUpdated { ref task })
-            if task.id == "task_sup_offload" && task.status == BackgroundTaskStatus::Running
-    ));
+    run_with_single_blocking_thread(|| async {
+        let dir = tempfile::tempdir()?;
+        let storage = StorageHandle::open(dir.path().join("bg_offload_sup.sqlite"))?;
+        let thread = storage.create_thread(
+            None,
+            "bg_offload_sup",
+            bistre_protocol::ThreadMode::Act,
+            None,
+            None,
+        )?;
+        let (tx, mut rx) = broadcast::channel(32);
+        let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
+        let notifier = mgr.wakeup_notifier(&thread.id);
+        let sup = mgr.register_test_supervisor("task_sup_offload", &thread.id, "run-sup", false);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(EngineEvent::BackgroundTaskUpdated { ref task })
+                if task.id == "task_sup_offload" && task.status == BackgroundTaskStatus::Running
+        ));
 
-    let mut acc = OutputAccumulator::new();
-    acc.expire_throttle();
-    let updated = acc
-        .ingest(b"progress_line\n", &sup.ctx.snapshot, &sup.ctx.promoted)
-        .ok_or("expected throttled progress snapshot")?;
+        let mut acc = OutputAccumulator::new();
+        acc.expire_throttle();
+        let updated = acc
+            .ingest(b"progress_line\n", &sup.ctx.snapshot, &sup.ctx.promoted)
+            .ok_or("expected throttled progress snapshot")?;
 
-    let done_prog = Arc::new(AtomicBool::new(false));
-    let (prog_ticks, prog_ticker) = spawn_yield_ticker(Arc::clone(&done_prog));
-    supervisor::persist_and_emit_async(&storage, &mgr.events_tx, "bg_task_progress", updated).await;
-    done_prog.store(true, Ordering::Relaxed);
-    prog_ticker.await?;
-    assert!(prog_ticks.load(Ordering::Relaxed) >= 1);
-    assert!(matches!(
-        rx.try_recv(),
-        Ok(EngineEvent::BackgroundTaskUpdated { ref task })
-            if task.id == "task_sup_offload" && task.output_tail.contains("progress_line")
-    ));
+        assert_future_runs_on_blocking_pool(supervisor::persist_and_emit_async(
+            &storage,
+            &mgr.events_tx,
+            "bg_task_progress",
+            updated,
+        ))
+        .await?;
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(EngineEvent::BackgroundTaskUpdated { ref task })
+                if task.id == "task_sup_offload" && task.output_tail.contains("progress_line")
+        ));
 
-    let done_fin = Arc::new(AtomicBool::new(false));
-    let (fin_ticks, fin_ticker) = spawn_yield_ticker(Arc::clone(&done_fin));
-    sup.finalize_with_async(BackgroundTaskStatus::Completed, Some(0), "final_line")
-        .await;
-    done_fin.store(true, Ordering::Relaxed);
-    fin_ticker.await?;
-    assert!(fin_ticks.load(Ordering::Relaxed) >= 1);
-    assert!(matches!(
-        rx.try_recv(),
-        Ok(EngineEvent::BackgroundTaskUpdated { ref task })
-            if task.id == "task_sup_offload" && task.status == BackgroundTaskStatus::Completed
-    ));
-    tokio::time::timeout(Duration::from_secs(1), notifier.notified()).await?;
-    let wakeups = mgr.drain_wakeups(&thread.id);
-    assert_eq!(wakeups.len(), 1);
-    let persisted = storage.get_background_task("task_sup_offload")?;
-    assert!(persisted.is_some_and(|r| {
-        r.status == BackgroundTaskStatus::Completed && r.output_tail == "final_line"
-    }));
-    storage.shutdown()?;
-    Ok(())
+        assert_future_runs_on_blocking_pool(sup.finalize_with_async(
+            BackgroundTaskStatus::Completed,
+            Some(0),
+            "final_line",
+        ))
+        .await?;
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(EngineEvent::BackgroundTaskUpdated { ref task })
+                if task.id == "task_sup_offload" && task.status == BackgroundTaskStatus::Completed
+        ));
+        tokio::time::timeout(Duration::from_secs(1), notifier.notified()).await?;
+        let wakeups = mgr.drain_wakeups(&thread.id);
+        assert_eq!(wakeups.len(), 1);
+        let persisted = storage.get_background_task("task_sup_offload")?;
+        assert!(persisted.is_some_and(|r| {
+            r.status == BackgroundTaskStatus::Completed && r.output_tail == "final_line"
+        }));
+        storage.shutdown()?;
+        Ok(())
+    })
 }
