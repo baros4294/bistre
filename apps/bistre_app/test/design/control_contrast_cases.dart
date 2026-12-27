@@ -111,7 +111,7 @@ void registerControlContrastCases() {
           final box = await pumpFocused(theme);
           expect(box.border, isNull);
           final rings = box.boxShadow!.sublist(box.boxShadow!.length - 2);
-          expect(rings[0].color, theme.accentBrass);
+          expect(rings[0].color, focusRingColor(theme));
           expect(
             rings[0].spreadRadius,
             kDualFocusInnerWidth + kDualFocusOuterWidth,

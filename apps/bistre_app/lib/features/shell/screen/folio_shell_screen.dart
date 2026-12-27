@@ -107,8 +107,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     (<String, VoidCallback>{
       'palette': c.toggleCommandPalette,
       'settings': c.openSettings,
-      'shortcuts': () =>
-          c.openSettingsAt(SettingsTab.general, sectionKey: 'shortcuts'),
+      'shortcuts': c.toggleShortcutsOverlay,
       'theme': c.toggleTheme,
       'escape': _handleEscape,
     })[action]?.call();
