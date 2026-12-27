@@ -63,12 +63,16 @@ class _FolioToastBannerState extends State<FolioToastBanner>
       });
   late final Animation<double> _opacity = CurvedAnimation(
     parent: _motion,
-    curve: Curves.easeOutCubic,
-    reverseCurve: Curves.easeInCubic,
+    curve: BistreMotion.easeOut,
+    reverseCurve: BistreMotion.easeIn,
   );
   late final Animation<Offset> _slide = Tween<Offset>(
-    begin: const Offset(0, 0.35),
+    begin: const Offset(0, 0.28),
     end: Offset.zero,
+  ).animate(_opacity);
+  late final Animation<double> _scale = Tween<double>(
+    begin: 0.96,
+    end: 1.0,
   ).animate(_opacity);
 
   bool _hovered = false,
@@ -146,8 +150,31 @@ class _FolioToastBannerState extends State<FolioToastBanner>
     widget.onPauseChanged?.call(next);
   }
 
-  Widget _buildBody(BistreThemeData theme, {required bool hasExtend}) {
-    final dot = bistreDot(widget.dotColor ?? theme.accentBrass, 7);
+  Widget _buildStatusGlyph(BistreThemeData theme, Color accent) {
+    final Widget inner;
+    if (accent == theme.statusOk) {
+      inner = BistreUiIcon.check.glyph(10, accent);
+    } else if (accent == theme.statusErr) {
+      inner = BistreUiIcon.info.glyph(10, accent);
+    } else {
+      inner = bistreDot(accent, 6);
+    }
+    return ExcludeSemantics(
+      child: bistrePanel(
+        accent.withValues(alpha: theme.isDark ? 0.22 : 0.12),
+        radius: BistreRadius.full,
+        padding: const EdgeInsetsDirectional.all(4),
+        child: SizedBox.square(dimension: 10, child: Center(child: inner)),
+      ),
+    );
+  }
+
+  Widget _buildBody(
+    BistreThemeData theme,
+    Color accent, {
+    required bool hasExtend,
+  }) {
+    final badge = _buildStatusGlyph(theme, accent);
     final text = InkText.compact(
       widget.message,
       color: theme.inkPrimary,
@@ -170,7 +197,7 @@ class _FolioToastBannerState extends State<FolioToastBanner>
         : null;
     if (!hasExtend) {
       return bistreRow([
-        dot,
+        badge,
         const SizedBox(width: 9),
         text,
         if (action != null) ...[
@@ -182,7 +209,7 @@ class _FolioToastBannerState extends State<FolioToastBanner>
     }
     return bistreWrap(
       [
-        bistreRow([dot, text], spacing: 9),
+        bistreRow([badge, text], spacing: 9),
         if (action != null) action,
         EngravedButton(
           label: widget.extendLabel!,
@@ -206,6 +233,7 @@ class _FolioToastBannerState extends State<FolioToastBanner>
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
+    final accent = widget.dotColor ?? theme.accentBrass;
     final hasExtend = widget.extendLabel != null && widget.onExtend != null;
     final safe = bistreDirectionalSafePadding(context, top: false);
     final bottomInset = widget.clearHeader
@@ -222,6 +250,15 @@ class _FolioToastBannerState extends State<FolioToastBanner>
       reduceMotionOverride: widget.reduceMotionOverride,
     );
     if (reduced && !widget.visible) return const SizedBox.shrink();
+    final surfaceFill = theme.reducedEffects
+        ? theme.bgElevated
+        : BistreHsv.blendOver(
+            accent.withValues(alpha: theme.isDark ? 0.11 : 0.05),
+            theme.bgElevated,
+          );
+    final surfaceBorder = theme.reducedEffects
+        ? theme.borderControl
+        : accent.withValues(alpha: theme.isDark ? 0.38 : 0.28);
     final Widget surface = Semantics(
       liveRegion: true,
       label: warningLabel,
@@ -238,10 +275,12 @@ class _FolioToastBannerState extends State<FolioToastBanner>
           child: FolioSurface(
             key: const Key('folio_toast_surface'),
             tone: FolioTone.elevated,
-            padding: BistreSpacing.steb(14, 8, 10, 8),
-            borderRadius: hasExtend ? 24 : 999,
+            backgroundColor: surfaceFill,
+            borderColor: surfaceBorder,
+            padding: BistreSpacing.steb(10, 7, 8, 7),
+            borderRadius: hasExtend ? BistreRadius.r16 : BistreRadius.pill,
             boxShadow: theme.floatingShadow,
-            child: _buildBody(theme, hasExtend: hasExtend),
+            child: _buildBody(theme, accent, hasExtend: hasExtend),
           ).constrain(maxWidth: 560),
         ),
       ),
@@ -251,7 +290,10 @@ class _FolioToastBannerState extends State<FolioToastBanner>
         : FadeTransition(
             opacity: _opacity,
             alwaysIncludeSemantics: true,
-            child: SlideTransition(position: _slide, child: surface),
+            child: SlideTransition(
+              position: _slide,
+              child: ScaleTransition(scale: _scale, child: surface),
+            ),
           );
     return BistreSpacing.only(
           b: safe.bottom + bottomInset,

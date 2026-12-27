@@ -41,6 +41,21 @@ BistreStatusShape _subagentStatusShape(
   };
 }
 
+Widget _subagentLiveHaloDot(Color color, {double size = 8}) => Container(
+  width: size + 4,
+  height: size + 4,
+  alignment: Alignment.center,
+  decoration: BoxDecoration(
+    shape: BoxShape.circle,
+    color: color.withValues(alpha: 0.22),
+  ),
+  child: Container(
+    width: size - 2,
+    height: size - 2,
+    decoration: BoxDecoration(shape: BoxShape.circle, color: color),
+  ),
+);
+
 /// Calm editorial header bar for [SubagentLiveDrawer]: title, Stop/Continue, Close,
 /// geometric status mark with semantic label, profile, ownership, and optional conflict action.
 Widget buildSubagentDrawerHeader(
@@ -48,6 +63,7 @@ Widget buildSubagentDrawerHeader(
   BistreLocalizationController l10n, {
   required EngineAgentRun run,
   required bool sendingControl,
+  bool reduceMotionOverride = false,
   required Future<void> Function(String action) onControl,
   required VoidCallback onClose,
   VoidCallback? onOpenConflict,
@@ -82,11 +98,14 @@ Widget buildSubagentDrawerHeader(
       bistreWrap(
         [
           bistreRow([
-            BistreStatusMark(
-              shape: _subagentStatusShape(run.status),
-              color: statusColor,
-              size: 9,
-            ),
+            if (run.isActive)
+              _subagentLiveHaloDot(statusColor, size: 8)
+            else
+              BistreStatusMark(
+                shape: _subagentStatusShape(run.status),
+                color: statusColor,
+                size: 9,
+              ),
             InkText.caption(
               statusLabel,
               color: statusColor,
@@ -180,12 +199,13 @@ class SubagentStepRow extends StatelessWidget {
     required this.entries,
     required this.onToggle,
     this.loading = false,
+    this.reduceMotionOverride = false,
     this.errorMessage,
     this.onRetry,
   });
 
   final EngineSubagentTranscriptIndexRow row;
-  final bool open, loading;
+  final bool open, loading, reduceMotionOverride;
   final List<EngineSubagentTranscriptEntry>? entries;
   final VoidCallback onToggle;
   final VoidCallback? onRetry;
@@ -205,6 +225,11 @@ class SubagentStepRow extends StatelessWidget {
     final sLabel = l.t(subagentStepStatusKey(row.errorFlag, row.status));
     final sColor = subagentStepStatusColor(t, row.errorFlag, row.status);
     final sShape = _subagentStatusShape(row.status, errorFlag: row.errorFlag);
+    final isRunning = !row.errorFlag && row.status.toLowerCase() == 'running';
+    final microDur = BistreMotion.microDuration(
+      context,
+      reduceMotionOverride: reduceMotionOverride,
+    );
     final rowBg = open
         ? (t.reducedEffects ? t.bgSurface : t.bgSurface.withValues(alpha: 0.55))
         : null;
@@ -227,7 +252,29 @@ class SubagentStepRow extends StatelessWidget {
               ).pad(
                 bistreRow(
                   [
-                    BistreStatusMark(shape: sShape, color: sColor, size: 9),
+                    AnimatedSwitcher(
+                      duration: microDur,
+                      switchInCurve: BistreMotion.easeOut,
+                      switchOutCurve: BistreMotion.easeIn,
+                      transitionBuilder: (child, anim) => ScaleTransition(
+                        scale: Tween<double>(
+                          begin: 0.82,
+                          end: 1.0,
+                        ).animate(anim),
+                        child: FadeTransition(opacity: anim, child: child),
+                      ),
+                      child: isRunning
+                          ? KeyedSubtree(
+                              key: const ValueKey<String>('running'),
+                              child: _subagentLiveHaloDot(sColor, size: 8),
+                            )
+                          : BistreStatusMark(
+                              key: ValueKey<BistreStatusShape>(sShape),
+                              shape: sShape,
+                              color: sColor,
+                              size: 9,
+                            ),
+                    ),
                     bistreColumn(
                       [
                         InkText.compact(
@@ -252,10 +299,17 @@ class SubagentStepRow extends StatelessWidget {
                       fontWeight: FontWeight.w500,
                       singleLine: true,
                     ),
-                    BistreIcon(
-                      open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
-                      size: 12,
-                      color: t.inkMuted,
+                    RepaintBoundary(
+                      child: AnimatedRotation(
+                        turns: open ? 0.5 : 0.0,
+                        duration: microDur,
+                        curve: BistreMotion.easeOut,
+                        child: BistreIcon(
+                          BistreUiIcon.chevronDown,
+                          size: 12,
+                          color: t.inkMuted,
+                        ),
+                      ),
                     ),
                   ],
                   spacing: 8,
@@ -263,7 +317,11 @@ class SubagentStepRow extends StatelessWidget {
                 ).constrain(minHeight: 32),
               ),
         ),
-        DisclosureReveal(open: open, child: _buildDisclosureBody(t, l, sColor)),
+        DisclosureReveal(
+          open: open,
+          reduceMotionOverride: reduceMotionOverride,
+          child: _buildDisclosureBody(t, l, sColor),
+        ),
       ]),
     );
   }
@@ -287,7 +345,10 @@ class SubagentStepRow extends StatelessWidget {
           if (loading)
             BistreLiveStatus(
               announcement: l.t(L10nKey.asyncPanelLoading),
-              child: const FolioProgressBar(progress: null),
+              child: FolioProgressBar(
+                progress: null,
+                reduceMotionOverride: reduceMotionOverride,
+              ),
             )
           else if (errorMessage case final err? when err.isNotEmpty)
             SubagentInlineErrorBanner(message: err, onRetry: onRetry)
