@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Encode and audit true lossless full-range 1080p60 H.264 MP4 walkthroughs.
+"""Encode and audit universally decodable full-range 1080p60 H.264 MP4 walkthroughs.
 
 Usage:
     python3 tools/assemble_demo_mp4.py --all
@@ -30,8 +30,13 @@ except ImportError:
     ImageChops = None  # type: ignore[assignment]
     ImageStat = None  # type: ignore[assignment]
 
-MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024
-LOSSLESS_CRF = 0
+MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024
+DEFAULT_CRF = 1
+CRF_LADDER: tuple[int, ...] = (1, 2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22)
+H264_PROFILE = "high"
+H264_LEVEL = "4.2"
+MAXRATE = "25M"
+BUFSIZE = "50M"
 TARGET_FRAMERATE = 60
 TARGET_FRAMERATE_STR = "60/1"
 BLANK_STDDEV_THRESHOLD = 4.0
@@ -41,11 +46,11 @@ FULL_RANGE_SCALE_VF = "scale=in_range=full:out_color_matrix=bt709:out_range=full
 FRAME_PATTERN = re.compile(r"^frame_(\d{4})\.png$")
 FPS_MODE_PATTERN = re.compile(r"(?:^|\s)-fps_mode(?:[:\s\[]|$)")
 
-ALLOWED_PIX_FMTS = frozenset({"yuv444p", "yuvj444p"})
+ALLOWED_PIX_FMTS = frozenset({"yuv420p", "yuvj420p"})
 
 REQUIRED_STREAM_FIELDS: dict[str, Any] = {
     "codec_name": "h264",
-    "profile": "High 4:4:4 Predictive",
+    "profile": "High",
     "avg_frame_rate": TARGET_FRAMERATE_STR,
     "r_frame_rate": TARGET_FRAMERATE_STR,
     "color_space": "bt709",
@@ -159,9 +164,14 @@ def build_encode_command(
     *,
     supports_fps_mode: bool,
     start_number: int = 0,
+    crf: int = DEFAULT_CRF,
     ffmpeg_bin: str = "ffmpeg",
 ) -> list[str]:
-    """Build the repo-wide true lossless full-range 60 fps H.264 MP4 ffmpeg command."""
+    """Build the universally decodable High@L4.2 yuv420p full-range 60 fps H.264 MP4 command."""
+    if crf < 1:
+        raise DemoMp4Error(
+            f"CRF must be >= 1 (never 0 / High 4:4:4 Predictive lossless), got {crf}"
+        )
     input_pattern = str(frames_dir / "frame_%04d.png")
     return [
         ffmpeg_bin,
@@ -176,9 +186,11 @@ def build_encode_command(
         "-c:v",
         "libx264",
         "-profile:v",
-        "high444",
+        H264_PROFILE,
+        "-level:v",
+        H264_LEVEL,
         "-pix_fmt",
-        "yuv444p",
+        "yuv420p",
         "-vf",
         FULL_RANGE_SCALE_VF,
         "-colorspace",
@@ -195,7 +207,11 @@ def build_encode_command(
         "-preset",
         "slow",
         "-crf",
-        str(LOSSLESS_CRF),
+        str(crf),
+        "-maxrate",
+        MAXRATE,
+        "-bufsize",
+        BUFSIZE,
         "-movflags",
         "+faststart",
         str(output_path),
@@ -356,13 +372,20 @@ def encode_mp4(
     output_path: Path,
     *,
     max_bytes: int = MAX_FILE_SIZE_BYTES,
+    crf_ladder: Sequence[int] = CRF_LADDER,
     check_loop_wrap: bool = True,
     max_loop_diff: float = LOOP_WRAP_DIFF_MAX,
     hero_png_path: Path | None = None,
     hero_frame_frac: float = 0.0,
     ffmpeg_bin: str = "ffmpeg",
 ) -> tuple[int, int]:
-    """Audit source frames and encode frame_%04d.png to lossless full-range H.264 MP4."""
+    """Audit source frames and encode frame_%04d.png to High@L4.2 yuv420p full-range H.264 MP4."""
+    if not crf_ladder:
+        raise DemoMp4Error("crf_ladder must contain at least one CRF value >= 1")
+    for crf_candidate in crf_ladder:
+        if crf_candidate < 1:
+            raise DemoMp4Error(f"crf_ladder cannot contain CRF < 1, got {crf_candidate}")
+
     start_num, frame_count = discover_frame_sequence(frames_dir)
     source_audit = audit_source_frames(
         frames_dir,
@@ -374,38 +397,54 @@ def encode_mp4(
     )
     supports_fps_mode = detect_fps_mode_support(ffmpeg_bin)
     output_path.parent.mkdir(parents=True, exist_ok=True)
-
-    cmd = build_encode_command(
-        frames_dir,
-        output_path,
-        supports_fps_mode=supports_fps_mode,
-        start_number=start_num,
-        ffmpeg_bin=ffmpeg_bin,
-    )
     mode_flag = "-fps_mode cfr" if supports_fps_mode else "-vsync cfr"
-    print(
-        f"Encoding {frame_count} frames from {frames_dir} "
-        f"(high444 yuv444p bt709 full-range CRF {LOSSLESS_CRF}, {mode_flag}, "
-        f"blank_frames={source_audit['blank_frames']}, "
-        f"loop_wrap_diff_mean={source_audit['loop_wrap_diff_mean']:.4f})..."
-    )
-    proc = _run_tool(cmd)
-    if proc.returncode != 0:
-        stderr_tail = (proc.stderr or "").strip()[-1000:]
-        raise DemoMp4Error(
-            f"ffmpeg lossless encode failed (exit {proc.returncode}): {stderr_tail}"
-        )
-    if not output_path.is_file():
-        raise DemoMp4Error(f"ffmpeg exited 0 but output file is missing: {output_path}")
 
-    size_bytes = output_path.stat().st_size
-    size_mib = size_bytes / (1024 * 1024)
-    if max_bytes > 0 and size_bytes > max_bytes:
-        raise DemoMp4Error(
-            f"Output {output_path} is {size_mib:.2f} MiB ({size_bytes:,} bytes), "
-            f"exceeding cap of {max_bytes:,} bytes ({max_bytes / (1024 * 1024):.2f} MiB)"
+    chosen_crf = crf_ladder[0]
+    size_bytes = 0
+    for idx, crf in enumerate(crf_ladder):
+        cmd = build_encode_command(
+            frames_dir,
+            output_path,
+            supports_fps_mode=supports_fps_mode,
+            start_number=start_num,
+            crf=crf,
+            ffmpeg_bin=ffmpeg_bin,
         )
-    print(f"Wrote {output_path} ({size_mib:.2f} MiB, {size_bytes:,} bytes, CRF {LOSSLESS_CRF})")
+        print(
+            f"Encoding {frame_count} frames from {frames_dir} "
+            f"(High@L{H264_LEVEL} yuv420p bt709 full-range CRF {crf}, {mode_flag}, "
+            f"blank_frames={source_audit['blank_frames']}, "
+            f"loop_wrap_diff_mean={source_audit['loop_wrap_diff_mean']:.4f})..."
+        )
+        proc = _run_tool(cmd)
+        if proc.returncode != 0:
+            stderr_tail = (proc.stderr or "").strip()[-1000:]
+            raise DemoMp4Error(
+                f"ffmpeg encode failed at CRF {crf} (exit {proc.returncode}): {stderr_tail}"
+            )
+        if not output_path.is_file():
+            raise DemoMp4Error(f"ffmpeg exited 0 but output file is missing: {output_path}")
+
+        size_bytes = output_path.stat().st_size
+        size_mib = size_bytes / (1024 * 1024)
+        chosen_crf = crf
+        if max_bytes <= 0 or size_bytes <= max_bytes:
+            break
+        if idx + 1 < len(crf_ladder):
+            next_crf = crf_ladder[idx + 1]
+            print(
+                f"Output {output_path} at CRF {crf} is {size_mib:.2f} MiB "
+                f"(> {max_bytes / (1024 * 1024):.2f} MiB cap); stepping to CRF {next_crf}..."
+            )
+        else:
+            raise DemoMp4Error(
+                f"Output {output_path} is {size_mib:.2f} MiB ({size_bytes:,} bytes) "
+                f"even at CRF {crf}, exceeding cap of {max_bytes:,} bytes "
+                f"({max_bytes / (1024 * 1024):.2f} MiB)"
+            )
+
+    size_mib = size_bytes / (1024 * 1024)
+    print(f"Wrote {output_path} ({size_mib:.2f} MiB, {size_bytes:,} bytes, CRF {chosen_crf})")
 
     if hero_png_path is not None:
         write_hero_png(
@@ -417,7 +456,7 @@ def encode_mp4(
             ffmpeg_bin=ffmpeg_bin,
         )
 
-    return LOSSLESS_CRF, size_bytes
+    return chosen_crf, size_bytes
 
 
 def parse_mp4_top_level_atoms(mp4_path: Path) -> list[tuple[str, int, int]]:
@@ -741,7 +780,7 @@ def run_preset(
     ffprobe_bin: str,
 ) -> dict[str, Any]:
     """Encode, generate hero PNG, and fail-closed audit a desktop or mobile preset."""
-    print(f"\n=== Assembling {preset.name} lossless 1080p60 MP4 ===")
+    print(f"\n=== Assembling {preset.name} 1080p60 H.264 High@L4.2 MP4 ===")
     cap = preset.max_bytes if max_bytes is None else max_bytes
     encode_mp4(
         preset.frames_dir,
@@ -786,7 +825,10 @@ def run_preset(
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Encode and audit true lossless full-range 1080p60 H.264 MP4 walkthroughs."
+        description=(
+            "Encode and audit universally decodable High@L4.2 yuv420p full-range "
+            "1080p60 H.264 MP4 walkthroughs."
+        )
     )
     parser.add_argument(
         "--all",
