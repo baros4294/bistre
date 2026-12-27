@@ -13,8 +13,9 @@ use serde_json::json;
 use tempfile::TempDir;
 
 use super::{
-    checkpoint_forward_diff, execute_workspace_rewind, preview_workspace_rewind,
-    rewind_single_checkpoint,
+    build_file_plans_with_case_fold, checkpoint_forward_diff, execute_workspace_rewind,
+    execute_workspace_rewind_tracked_with_case_fold, preview_workspace_rewind,
+    preview_workspace_rewind_with_case_fold, rewind_single_checkpoint,
 };
 use crate::agent_context::{WorkspaceToolRun, run_workspace_file_tool};
 use crate::tools::engine_ops::EngineRewindClient as _;
@@ -894,6 +895,113 @@ async fn engine_multi_root_rewind_invalidates_secondary_read_ledger_and_diffs() 
     assert_eq!(
         std::fs::read_to_string(lib.join("Cargo.toml"))?,
         "name = \"lib-v2\"\n"
+    );
+    Ok(())
+}
+
+#[test]
+fn case_folded_multi_root_keys_preserve_display_paths_and_match_overrides() -> TestResult {
+    let (_tmp, storage, app, lib, tid) = setup_multi_root_workspace()?;
+    let roots = vec![app.clone(), lib.clone()];
+    assert_eq!(
+        crate::tools::normalize_rel_display(r".\src//./Cargo.toml"),
+        "src/Cargo.toml"
+    );
+    assert_eq!(
+        crate::tools::normalize_rel_key_with_case_fold(r".\LIB\Cargo.toml", true),
+        "lib/cargo.toml"
+    );
+    assert_eq!(
+        crate::agent_context::root_qualified_path(&roots, &lib, r".\Cargo.toml"),
+        "lib/Cargo.toml"
+    );
+
+    let ledger = ReadLedger::default();
+    let (u1_id, a1_id) = append_turn(&storage, &tid, None, "Edit both roots", "Done")?;
+    let ctx = WorkspaceToolRun {
+        storage: &storage,
+        read_ledger: &ledger,
+        roots: &roots,
+        thread_id: &tid,
+        run_id: Some("r1"),
+        node_id: Some(&a1_id),
+        data_dir: None,
+    };
+
+    run_workspace_file_tool(
+        &ctx,
+        "edit",
+        &json!({ "path": "Cargo.toml", "target": "app", "replacement": "app-v2" }),
+    )?;
+    let lib_cp1 = run_workspace_file_tool(
+        &ctx,
+        "edit",
+        &json!({ "path": "lib/Cargo.toml", "target": "lib", "replacement": "lib-v2" }),
+    )?
+    .checkpoint_id
+    .ok_or("missing lib checkpoint")?;
+    let after_v2 = crate::tools::bytes_blake3(b"name = \"lib-v2\"\n");
+    let after_v3 = crate::tools::bytes_blake3(b"name = \"lib-v3\"\n");
+    storage.save_workspace_checkpoint(
+        tid.clone(),
+        Some("r1".to_owned()),
+        Some(a1_id),
+        "lib/cargo.toml".to_owned(),
+        after_v2,
+        after_v3,
+        b"name = \"lib-v2\"\n".to_vec(),
+    )?;
+    bistre_protocol::atomic_write_bytes(&lib.join("Cargo.toml"), b"name = \"lib-ext\"\n")?;
+
+    let target = RewindTarget::Turn { node_id: u1_id };
+    let preview =
+        preview_workspace_rewind_with_case_fold(&storage, &roots, &tid, &target, false, true)?;
+    assert_eq!(preview.files.len(), 2);
+    let app_prev = preview
+        .files
+        .iter()
+        .find(|f| f.file_path == "Cargo.toml")
+        .ok_or("missing primary Cargo.toml preview")?;
+    let lib_prev = preview
+        .files
+        .iter()
+        .find(|f| f.file_path == "lib/Cargo.toml")
+        .ok_or("missing secondary lib/Cargo.toml preview")?;
+    assert_eq!(app_prev.action, RewindFileAction::Restore);
+    assert_eq!(lib_prev.action, RewindFileAction::Restore);
+    assert!(!app_prev.has_external_conflict && lib_prev.has_external_conflict);
+    assert_eq!(lib_prev.checkpoint_ids.len(), 2);
+
+    let (cp_plans, cp_total) = build_file_plans_with_case_fold(
+        &storage,
+        &tid,
+        &RewindTarget::Checkpoint {
+            checkpoint_id: lib_cp1,
+        },
+        true,
+    )?;
+    assert_eq!(cp_total, 2);
+    assert_eq!(
+        cp_plans.first().map(|p| p.file_path.as_str()),
+        Some("lib/Cargo.toml")
+    );
+
+    let overwrite: HashSet<String> = [r"LIB\cargo.toml".to_owned()].into_iter().collect();
+    let skip: HashSet<String> = ["CARGO.TOML".to_owned()].into_iter().collect();
+    let (res, touched) = execute_workspace_rewind_tracked_with_case_fold(
+        &storage, &roots, &tid, &target, &overwrite, &skip, true,
+    );
+    let res = res?;
+    assert_eq!(res.skipped_files, vec!["Cargo.toml".to_owned()]);
+    assert_eq!(res.restored_files, vec!["lib/Cargo.toml".to_owned()]);
+    assert_eq!(touched, vec!["lib/Cargo.toml".to_owned()]);
+    assert_eq!(
+        std::fs::read_to_string(lib.join("Cargo.toml"))?,
+        "name = \"lib\"\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(app.join("Cargo.toml"))?,
+        "name = \"app-v2\"\n"
     );
     Ok(())
 }
