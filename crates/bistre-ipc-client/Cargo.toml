@@ -17,7 +17,6 @@ name = "ipc_pool_bench"
 required-features = ["heavy-tests"]
 
 [dependencies]
-base64.workspace = true
 bistre-crypto.workspace = true
 bistre-protocol.workspace = true
 parking_lot.workspace = true

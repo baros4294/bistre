@@ -28,14 +28,15 @@ pub use history::{
 pub(crate) use history::{read_projected_nodes, write_projected_nodes};
 pub use record_codecs::{
     BinaryRpcPayload, decode_assistant, decode_assistants, decode_background_tasks,
-    decode_checkpoints, decode_default_models, decode_health, decode_opt_background_task,
-    decode_opt_goal, decode_opt_steering_message, decode_projected_provider,
-    decode_projected_providers, decode_settings, decode_steering_message, decode_steering_messages,
-    decode_thread_node_summary, decode_todos, encode_assistant, encode_assistants,
-    encode_background_tasks, encode_checkpoints, encode_default_models, encode_health,
-    encode_opt_background_task, encode_opt_goal, encode_opt_steering_message,
-    encode_projected_provider, encode_projected_providers, encode_settings,
-    encode_steering_message, encode_steering_messages, encode_thread_node_summary, encode_todos,
+    decode_checkpoints, decode_default_models, decode_health, decode_linux_clipboard,
+    decode_opt_background_task, decode_opt_goal, decode_opt_raw_bytes, decode_opt_steering_message,
+    decode_projected_provider, decode_projected_providers, decode_settings,
+    decode_steering_message, decode_steering_messages, decode_thread_node_summary, decode_todos,
+    encode_assistant, encode_assistants, encode_background_tasks, encode_checkpoints,
+    encode_default_models, encode_health, encode_linux_clipboard, encode_opt_background_task,
+    encode_opt_goal, encode_opt_raw_bytes, encode_opt_steering_message, encode_projected_provider,
+    encode_projected_providers, encode_settings, encode_steering_message, encode_steering_messages,
+    encode_thread_node_summary, encode_todos,
 };
 pub use snapshot_fields::{ProjectedProviderProfile, write_background_task};
 pub use snapshots::{
@@ -71,6 +72,7 @@ pub enum FrameKind {
     EventSteeringQueueChanged = 0x0D,
     EventContextStateInvalidated = 0x0E,
     EventJsonFallback = 0x0F,
+    RpcRequestBin = 0x80,
 }
 
 impl FrameKind {
@@ -91,6 +93,7 @@ impl FrameKind {
             0x0D => Some(Self::EventSteeringQueueChanged),
             0x0E => Some(Self::EventContextStateInvalidated),
             0x0F => Some(Self::EventJsonFallback),
+            0x80 => Some(Self::RpcRequestBin),
             _ => None,
         }
     }
@@ -142,26 +145,72 @@ pub fn encode_rpc_request_parts(
     w.write_str(params_json)
 }
 
+/// Encodes one RPC request carrying a raw binary body directly from borrowed slices into `out`
+/// with zero JSON or base64 encoding of `binary_body`.
+pub fn encode_rpc_request_bin_parts(
+    out: &mut Vec<u8>,
+    protocol_version: u32,
+    request_id: u64,
+    method: &str,
+    params_json: &str,
+    binary_body: &[u8],
+) -> BistreResult<()> {
+    out.reserve(
+        25_usize
+            .saturating_add(method.len())
+            .saturating_add(params_json.len())
+            .saturating_add(binary_body.len()),
+    );
+    let mut w = BinWriter::new(out);
+    w.write_u8(FrameKind::RpcRequestBin as u8);
+    w.write_u32(protocol_version);
+    w.write_u64(request_id);
+    w.write_str(method)?;
+    w.write_str(params_json)?;
+    w.write_bytes(binary_body)
+}
+
 impl BinaryIpcFrame for DaemonRpcRequest {
     fn encode_binary(&self, out: &mut Vec<u8>) -> BistreResult<()> {
-        encode_rpc_request_parts(
-            out,
-            self.protocol_version,
-            self.request_id,
-            &self.method,
-            self.params.get(),
-        )
+        if let Some(body) = self.binary_body.as_deref() {
+            encode_rpc_request_bin_parts(
+                out,
+                self.protocol_version,
+                self.request_id,
+                &self.method,
+                self.params.get(),
+                body,
+            )
+        } else {
+            encode_rpc_request_parts(
+                out,
+                self.protocol_version,
+                self.request_id,
+                &self.method,
+                self.params.get(),
+            )
+        }
     }
 
     fn decode_binary(bytes: &[u8]) -> BistreResult<Self> {
         let mut r = BinReader::new(bytes);
-        if r.read_u8()? != FrameKind::RpcRequest as u8 {
+        let kind = r.read_u8()?;
+        let has_binary_body = if kind == FrameKind::RpcRequest as u8 {
+            false
+        } else if kind == FrameKind::RpcRequestBin as u8 {
+            true
+        } else {
             return Err(decode_err());
-        }
+        };
         let protocol_version = r.read_u32()?;
         let request_id = r.read_u64()?;
         let method = r.read_string()?;
         let params_str = r.read_string()?;
+        let binary_body = if has_binary_body {
+            Some(r.read_bytes()?.to_vec())
+        } else {
+            None
+        };
         r.finish()?;
         let params =
             serde_json::value::RawValue::from_string(params_str).map_err(|_| decode_err())?;
@@ -170,6 +219,7 @@ impl BinaryIpcFrame for DaemonRpcRequest {
             request_id,
             method,
             params,
+            binary_body,
         })
     }
 }

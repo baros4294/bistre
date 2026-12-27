@@ -155,9 +155,34 @@ async fn every_engine_method_has_a_daemon_route() -> TestResult {
     }
     let bad_params = serde_json::value::to_raw_value("not arguments")?;
     for method in ENGINE_RPC_METHODS {
-        let err = dispatch_engine_rpc(engine.as_ref(), method, &bad_params)
+        let mut missing_body = None;
+        let err = match dispatch_engine_rpc(engine.as_ref(), method, &bad_params)
             .await
-            .err();
+            .err()
+        {
+            Some(e) if e.detail_code.as_deref() == Some("unknown_rpc_method") => {
+                if let Some(res) = crate::engine::bin_rpc::try_dispatch_binary_rpc(
+                    engine.as_ref(),
+                    method,
+                    bad_params.get(),
+                )
+                .await
+                {
+                    res.err()
+                } else if let Some(res) = crate::engine_rpc::try_dispatch_binary_body_rpc(
+                    engine.as_ref(),
+                    method,
+                    &mut missing_body,
+                )
+                .await
+                {
+                    res.err()
+                } else {
+                    Some(e)
+                }
+            }
+            other => other,
+        };
         assert_eq!(
             err.and_then(|e| e.detail_code).as_deref(),
             Some("rpc_params"),
@@ -373,24 +398,23 @@ async fn a_running_daemon_is_used_instead_of_the_database() -> TestResult {
     Ok(())
 }
 
-/// `transcribe_dictation_audio` decodes a single base64 WAV argument, rejects invalid base64
-/// with `rpc_base64`, and rejects legacy JSON integer arrays with `rpc_params`.
+/// `transcribe_dictation_audio` reads raw WAV bytes from `DaemonRpcRequest::binary_body`,
+/// rejects missing binary bodies with `rpc_params`, and rejects empty clips with `dictation_empty`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn transcribe_dictation_audio_decodes_base64_and_rejects_bad_params() -> TestResult {
-    use base64::Engine as _;
-
+async fn transcribe_dictation_audio_reads_binary_body_and_rejects_missing_body() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = test_engine(dir.path())?;
 
-    for (params, expected_detail) in [
-        (serde_json::json!([""]), "dictation_empty"),
-        (serde_json::json!(["not!valid!base64"]), "rpc_base64"),
-        (serde_json::json!([[82, 73, 70, 70]]), "rpc_params"),
-    ] {
-        let raw_params = serde_json::value::to_raw_value(&params)?;
-        let err = dispatch_engine_rpc(engine.as_ref(), "transcribe_dictation_audio", &raw_params)
-            .await
-            .err();
+    for (mut body, expected_detail) in [(None, "rpc_params"), (Some(Vec::new()), "dictation_empty")]
+    {
+        let err = crate::engine_rpc::try_dispatch_binary_body_rpc(
+            engine.as_ref(),
+            "transcribe_dictation_audio",
+            &mut body,
+        )
+        .await
+        .ok_or("expected transcribe_dictation_audio handler")?
+        .err();
         assert_eq!(
             err.as_ref().map(|e| e.key),
             Some(DiagnosticKey::InvalidInput)
@@ -402,14 +426,14 @@ async fn transcribe_dictation_audio_decodes_base64_and_rejects_bad_params() -> T
     }
 
     let sample_wav = b"RIFFtest-wav-payload".to_vec();
-    let encoded = base64::engine::general_purpose::STANDARD.encode(&sample_wav);
-    let encoded_params = serde_json::value::to_raw_value(&serde_json::json!([encoded]))?;
-    let via_rpc = dispatch_engine_rpc(
+    let mut wav_body = Some(sample_wav.clone());
+    let via_rpc = crate::engine_rpc::try_dispatch_binary_body_rpc(
         engine.as_ref(),
         "transcribe_dictation_audio",
-        &encoded_params,
+        &mut wav_body,
     )
     .await
+    .ok_or("expected transcribe_dictation_audio handler")?
     .err();
     let direct = engine.transcribe_dictation_audio(sample_wav).await.err();
     assert!(via_rpc.is_some());
@@ -424,13 +448,13 @@ type CaptureServer = (
 );
 
 /// Serves one `SUBSCRIBE_EVENTS` stream and captures the first multiplexed RPC request along with
-/// its serialized JSON byte length, replying with `reply_payload`.
+/// its binary wire byte length, replying with `reply_payload`.
 fn serve_capture_one_rpc(
     endpoint: &str,
     reply_payload: serde_json::Value,
 ) -> std::io::Result<CaptureServer> {
     use bistre_ipc_client::framing::{read_ipc_frame, write_ipc_frame};
-    use bistre_protocol::{DaemonRpcRequest, DaemonRpcResponse};
+    use bistre_protocol::{BinaryIpcFrame as _, DaemonRpcRequest, DaemonRpcResponse};
 
     let (req_tx, req_rx) = tokio::sync::oneshot::channel();
     let req_tx = Arc::new(tokio::sync::Mutex::new(Some(req_tx)));
@@ -456,15 +480,16 @@ fn serve_capture_one_rpc(
             let Ok(req) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await else {
                 return;
             };
-            let Ok(serialized) = serde_json::to_vec(&req) else {
+            let mut wire = Vec::new();
+            if req.encode_binary(&mut wire).is_err() {
                 return;
-            };
+            }
             let Ok(reply_raw) = serde_json::value::to_raw_value(&reply_payload) else {
                 return;
             };
             let resp = DaemonRpcResponse::ok_json(req.request_id, reply_raw);
             if let Some(tx) = req_tx.lock().await.take()
-                && tx.send((serialized.len(), req)).is_err()
+                && tx.send((wire.len(), req)).is_err()
             {
                 return;
             }
@@ -477,14 +502,12 @@ fn serve_capture_one_rpc(
 }
 
 /// Captures the wire `DaemonRpcRequest` sent by `LocalIpcEngine::transcribe_dictation_audio` for a
-/// 30-second 16 kHz mono WAV clip (960,044 bytes) and verifies the serialized JSON request stays
-/// under 1.35 MiB instead of expanding to ~3.4 MiB as a JSON integer array.
+/// 30-second 16 kHz mono WAV clip (960,044 bytes) and verifies the binary wire frame carries raw
+/// bytes directly with zero base64 inflation.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn transcribe_dictation_audio_ipc_uses_compact_base64_wire_payload() -> TestResult {
-    use base64::Engine as _;
-
+async fn transcribe_dictation_audio_ipc_uses_raw_binary_wire_payload() -> TestResult {
     const MAX_DESKTOP_WAV_BYTES: usize = 960_000 + 44;
-    const MAX_SERIALIZED_JSON_BYTES: usize = 1_350 * 1024;
+    const MAX_BINARY_WIRE_BYTES: usize = MAX_DESKTOP_WAV_BYTES + 256;
 
     let dir = tempfile::tempdir()?;
     let endpoint = test_endpoint(dir.path());
@@ -500,15 +523,13 @@ async fn transcribe_dictation_audio_ipc_uses_compact_base64_wire_payload() -> Te
     let transcript = ipc.transcribe_dictation_audio(wav.clone()).await?;
     assert_eq!(transcript, "transcribed ok");
 
-    let (serialized_len, captured) = req_rx.await?;
+    let (wire_len, captured) = req_rx.await?;
     assert_eq!(captured.method, "transcribe_dictation_audio");
     assert!(
-        serialized_len < MAX_SERIALIZED_JSON_BYTES,
-        "expected serialized IPC request < {MAX_SERIALIZED_JSON_BYTES} bytes, got {serialized_len}"
+        wire_len < MAX_BINARY_WIRE_BYTES,
+        "expected binary IPC frame < {MAX_BINARY_WIRE_BYTES} bytes, got {wire_len}"
     );
-    let (encoded,): (String,) = serde_json::from_str(captured.params.get())?;
-    let decoded = base64::engine::general_purpose::STANDARD.decode(&encoded)?;
-    assert_eq!(decoded, wav);
+    assert_eq!(captured.binary_body.as_deref(), Some(wav.as_slice()));
 
     ipc.shutdown().await?;
     mock_server.abort();
@@ -538,6 +559,7 @@ async fn open_raw_event_stream(
         request_id: 1,
         method: SUBSCRIBE_EVENTS.to_owned(),
         params: serde_json::value::to_raw_value(&serde_json::json!([null]))?,
+        binary_body: None,
     };
     write_ipc_frame(&mut client, &req).await?;
     let initial: DaemonEventFrame = read_ipc_frame(&mut client).await?;
@@ -777,6 +799,7 @@ async fn call_raw_daemon_rpc(
         request_id: id,
         method: method.to_owned(),
         params: serde_json::value::to_raw_value(&params)?,
+        binary_body: None,
     };
     write_ipc_frame(&mut client, &req).await?;
     let resp: DaemonRpcResponse = read_ipc_frame(&mut client).await?;
@@ -1002,10 +1025,11 @@ async fn ipc_mux_boot_fails_closed_on_protocol_or_core_version_mismatch() -> Tes
         async move { serve_ipc_connection(engine.as_ref(), server_proto, &apps).await }
     });
     let bad_proto_req = DaemonRpcRequest {
-        protocol_version: IPC_PROTOCOL_VERSION + 99,
+        protocol_version: IPC_PROTOCOL_VERSION.saturating_sub(1),
         request_id: 1,
         method: bistre_ipc_client::client::IPC_MUX_BOOT.to_owned(),
         params: serde_json::value::to_raw_value(&(bistre_ipc_client::CORE_VERSION, 80usize))?,
+        binary_body: None,
     };
     bistre_ipc_client::client::write_ipc_frame(&mut client_proto, &bad_proto_req).await?;
     let proto_resp: DaemonRpcResponse =
@@ -1032,6 +1056,7 @@ async fn ipc_mux_boot_fails_closed_on_protocol_or_core_version_mismatch() -> Tes
         request_id: 2,
         method: bistre_ipc_client::client::IPC_MUX_BOOT.to_owned(),
         params: serde_json::value::to_raw_value(&("0.0.1", 80usize))?,
+        binary_body: None,
     };
     bistre_ipc_client::client::write_ipc_frame(&mut client_ver, &bad_ver_req).await?;
     let ver_resp: DaemonRpcResponse =
@@ -1047,5 +1072,115 @@ async fn ipc_mux_boot_fails_closed_on_protocol_or_core_version_mismatch() -> Tes
             .is_some_and(|code| code.starts_with("daemon_core_version_mismatch:"))
     );
     srv_ver.await?;
+    Ok(())
+}
+
+/// Verifies `get_checkpoint_blob` (`Some` and `None`), `_host_linux_play_wav` binary body
+/// validation, and `_host_linux_clipboard` `LinuxClipboardBytes` wire dispatch over daemon IPC.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn binary_blob_and_host_rpcs_roundtrip_over_daemon_ipc() -> TestResult {
+    use bistre_ipc_client::framing::{read_ipc_frame, write_ipc_frame};
+    use bistre_protocol::{
+        BinaryRpcPayload, DaemonRpcRequest, DaemonRpcResponse, IPC_PROTOCOL_VERSION,
+        decode_linux_clipboard, decode_opt_raw_bytes,
+    };
+
+    let dir = tempfile::tempdir()?;
+    let engine = test_engine(dir.path())?;
+    let thread = engine
+        .create_thread(None, "BinBlob".to_owned(), ThreadMode::Act, None, None)
+        .await?;
+    let cp = engine.storage().save_workspace_checkpoint(
+        thread.id.clone(),
+        None,
+        None,
+        "/tmp/example.bin".to_owned(),
+        "before-hash".to_owned(),
+        "after-hash".to_owned(),
+        b"raw\x00\xFFcheckpoint".to_vec(),
+    )?;
+    let apps = Arc::new(AttachedApps::default());
+
+    let some_resp = call_raw_daemon_rpc(
+        Arc::clone(&engine),
+        Arc::clone(&apps),
+        1,
+        "get_checkpoint_blob",
+        serde_json::json!([cp.id]),
+    )
+    .await?;
+    let Some(BinaryRpcPayload::OptRawBytes(some_wire)) = some_resp.binary_payload else {
+        return Err("expected OptRawBytes for existing checkpoint".into());
+    };
+    assert_eq!(
+        decode_opt_raw_bytes(&some_wire)?,
+        Some(b"raw\x00\xFFcheckpoint".to_vec())
+    );
+
+    let none_resp = call_raw_daemon_rpc(
+        Arc::clone(&engine),
+        Arc::clone(&apps),
+        2,
+        "get_checkpoint_blob",
+        serde_json::json!(["missing-checkpoint-id"]),
+    )
+    .await?;
+    let Some(BinaryRpcPayload::OptRawBytes(none_wire)) = none_resp.binary_payload else {
+        return Err("expected OptRawBytes for missing checkpoint".into());
+    };
+    assert_eq!(decode_opt_raw_bytes(&none_wire)?, None);
+
+    let missing_wav = call_raw_daemon_rpc(
+        Arc::clone(&engine),
+        Arc::clone(&apps),
+        3,
+        "_host_linux_play_wav",
+        serde_json::Value::Null,
+    )
+    .await?;
+    assert_eq!(
+        missing_wav.error.and_then(|e| e.detail_code).as_deref(),
+        Some("rpc_params")
+    );
+
+    let (mut client, server_side) = tokio::io::duplex(64 * 1024);
+    let task = crate::task_spawn::spawn_erased({
+        let (engine, apps) = (Arc::clone(&engine), Arc::clone(&apps));
+        async move { serve_ipc_connection(engine.as_ref(), server_side, &apps).await }
+    });
+    let play_req = DaemonRpcRequest {
+        protocol_version: IPC_PROTOCOL_VERSION,
+        request_id: 4,
+        method: "_host_linux_play_wav".to_owned(),
+        params: Box::default(),
+        binary_body: Some(b"not-a-wav".to_vec()),
+    };
+    write_ipc_frame(&mut client, &play_req).await?;
+    let play_resp: DaemonRpcResponse = read_ipc_frame(&mut client).await?;
+    task.await?;
+    assert_ne!(
+        play_resp
+            .error
+            .as_ref()
+            .and_then(|e| e.detail_code.as_deref()),
+        Some("rpc_params")
+    );
+    if play_resp.error.is_none() {
+        assert!(matches!(play_resp.payload.get(), "true" | "false"));
+    }
+
+    let clip_resp = call_raw_daemon_rpc(
+        Arc::clone(&engine),
+        Arc::clone(&apps),
+        5,
+        "_host_linux_clipboard",
+        serde_json::Value::Null,
+    )
+    .await?;
+    if let Some(BinaryRpcPayload::LinuxClipboardBytes(wire)) = clip_resp.binary_payload {
+        let (_files, _png) = decode_linux_clipboard(&wire)?;
+    } else {
+        assert!(clip_resp.error.is_some());
+    }
     Ok(())
 }
