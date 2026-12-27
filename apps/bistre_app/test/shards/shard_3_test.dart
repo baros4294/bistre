@@ -14,7 +14,7 @@ import '../chat/wave4b_rich_content_cards_test.dart' as s16;
 import '../chat/wave4c_composer_chrome_polish_test.dart' as s17;
 import '../chat/wave50_context_memory_editorial_test.dart' as s30;
 import '../chat/wave73_composer_voice_draft_kinetics_test.dart' as s43;
-import '../chat/wave79_gallery_lightbox_audio_file_craft_test.dart' as s46;
+import '../chat/wave79_gallery_lightbox_audio_file_craft_test.dart' as s47;
 import '../design/anti_slop_ui_guard_test.dart' as s23;
 import '../design/wave36_architectural_switch_test.dart' as s26;
 import '../design/wave37_toasts_dialogs_feedback_test.dart' as s33;
@@ -25,6 +25,7 @@ import '../design/wave62_day_theme_recessed_well_test.dart' as s38;
 import '../design/wave65_command_palette_slash_nav_test.dart' as s39;
 import '../design/wave68_onboarding_empty_error_states_test.dart' as s41;
 import '../design/wave76_chrome_sheets_toast_kinetics_test.dart' as s45;
+import '../design/wave77_color_studio_model_selector_export_test.dart' as s46;
 import '../feed_paging_test.dart' as s04;
 import '../feed_reveal_nav_rail_test.dart' as s10;
 import '../markdown/markdown_parser_scaling_test.dart' as s02;
@@ -46,7 +47,7 @@ import '../studio/wave33_studio_workbench_test.dart' as s24;
 import '../studio/wave58_studio_comparison_telemetry_test.dart' as s36;
 import 'shard_harness.dart';
 
-/// Balanced Flutter test shard 3 (46 suites, lightweight warmup first).
+/// Balanced Flutter test shard 3 (47 suites, lightweight warmup first).
 const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('markdown/markdown_selection_copy_test.dart', s01.main),
   ShardSuite('markdown/markdown_parser_scaling_test.dart', s02.main),
@@ -100,8 +101,12 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
   ),
   ShardSuite('design/wave76_chrome_sheets_toast_kinetics_test.dart', s45.main),
   ShardSuite(
-    'chat/wave79_gallery_lightbox_audio_file_craft_test.dart',
+    'design/wave77_color_studio_model_selector_export_test.dart',
     s46.main,
+  ),
+  ShardSuite(
+    'chat/wave79_gallery_lightbox_audio_file_craft_test.dart',
+    s47.main,
   ),
 ];
 

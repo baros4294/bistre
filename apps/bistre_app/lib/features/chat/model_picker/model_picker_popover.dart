@@ -7,6 +7,7 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_keyboard_listbox.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
+import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -194,11 +195,12 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
         label: label,
         compact: true,
         expanded: _openFilterMenu == menuId,
-        trailing:
-            (_openFilterMenu == menuId
-                    ? BistreUiIcon.chevronUp
-                    : BistreUiIcon.chevronDown)
-                .glyph(11, theme.inkMuted),
+        trailing: VSyncDisclosureChevron(
+          open: _openFilterMenu == menuId,
+          vertical: true,
+          color: theme.inkMuted,
+          reduceMotionOverride: widget.controller.reduceMotionOverride,
+        ),
         onPressed: () => setState(
           () => _openFilterMenu = _openFilterMenu == menuId ? '' : menuId,
         ),
@@ -329,20 +331,22 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
         : readyProviders.firstOrNull?.id;
     final refreshBtn = refreshTargetId == null
         ? null
-        : BistreIconButton(
-            key: const Key('model_picker_refresh'),
-            icon: BistreUiIcon.refresh,
-            size: 13,
-            dimension: 30,
-            semanticsLabel: tr(L10nKey.chatModelRefresh),
-            onPressed: ctrl.loadingModelsProviderId == refreshTargetId
-                ? null
-                : () => unawaited(
-                    ctrl.fetchModelsForProvider(
-                      refreshTargetId,
-                      showErrorToast: true,
+        : AdaptiveTapTarget(
+            child: BistreIconButton(
+              key: const Key('model_picker_refresh'),
+              icon: BistreUiIcon.refresh,
+              size: 13,
+              dimension: 30,
+              semanticsLabel: tr(L10nKey.chatModelRefresh),
+              onPressed: ctrl.loadingModelsProviderId == refreshTargetId
+                  ? null
+                  : () => unawaited(
+                      ctrl.fetchModelsForProvider(
+                        refreshTargetId,
+                        showErrorToast: true,
+                      ),
                     ),
-                  ),
+            ),
           );
 
     return Focus(
@@ -389,10 +393,12 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                 }),
               ).exp,
               if (hasActiveFilter)
-                bistreCloseButton(
-                  tr(L10nKey.settingsClearSearch),
-                  _clearFilters,
-                  dimension: 30,
+                AdaptiveTapTarget(
+                  child: bistreCloseButton(
+                    tr(L10nKey.settingsClearSearch),
+                    _clearFilters,
+                    dimension: 30,
+                  ),
                 ),
               ?refreshBtn,
             ],
@@ -489,16 +495,20 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                 shrinkWrap: listItems.length <= 6,
                 padding: EdgeInsetsDirectional.zero,
                 itemCount: listItems.length,
-                separatorBuilder: (_, i) =>
-                    listItems[i] is ModelPickerSectionItem
-                    ? const SizedBox.shrink()
-                    : const FolioDivider(),
+                separatorBuilder: (_, i) => const FolioDivider(),
                 itemBuilder: (_, i) => switch (listItems[i]) {
-                  ModelPickerSectionItem(:final title, :final sectionKey) =>
+                  ModelPickerSectionItem(
+                    :final title,
+                    :final sectionKey,
+                    :final provider,
+                    :final count,
+                  ) =>
                     buildModelPickerSectionHeader(
                       theme,
                       title,
                       key: ValueKey('model_picker_section_$sectionKey'),
+                      provider: provider,
+                      count: count,
                     ),
                   ModelPickerOptionItem(:final option) =>
                     buildModelPickerOptionRow(
@@ -580,6 +590,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
             l10n,
             providers: unconfigured,
             open: _unconfiguredOpen,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
             onToggle: () =>
                 setState(() => _unconfiguredOpen = !_unconfiguredOpen),
             onSelectProvider: (p) {

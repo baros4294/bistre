@@ -337,6 +337,15 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
                     compact: true,
                     onPressed: _applyCustomHex,
                   ),
+                  buildColorContrastLedger(
+                    theme,
+                    BistreAccentOption.contrastRatio(
+                      BistreAccentOption.tryParseHex(_fields.ctrls[0].text) ??
+                          theme.accentWax,
+                      theme.bgCanvas,
+                    ),
+                    compact: true,
+                  ),
                 ],
               ),
             ),

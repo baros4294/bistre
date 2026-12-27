@@ -54,11 +54,12 @@ class SvThumbPainter extends CustomPainter {
     required this.saturation,
     required this.value,
     required this.thumbStroke,
+    required this.thumbOuter,
     required this.textDirection,
   });
 
   final double saturation, value;
-  final Color thumbStroke;
+  final Color thumbStroke, thumbOuter;
   final TextDirection textDirection;
 
   @override
@@ -67,13 +68,22 @@ class SvThumbPainter extends CustomPainter {
     final xFrac = textDirection == TextDirection.rtl
         ? 1.0 - saturation
         : saturation;
+    final center = Offset(xFrac * size.width, (1.0 - value) * size.height);
     canvas.drawCircle(
-      Offset(xFrac * size.width, (1.0 - value) * size.height),
-      7,
+      center,
+      7.5,
+      Paint()
+        ..color = thumbOuter
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5,
+    );
+    canvas.drawCircle(
+      center,
+      6.0,
       Paint()
         ..color = thumbStroke
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.2,
+        ..strokeWidth = 2.0,
     );
   }
 
@@ -82,6 +92,7 @@ class SvThumbPainter extends CustomPainter {
       oldDelegate.saturation != saturation ||
       oldDelegate.value != value ||
       oldDelegate.thumbStroke != thumbStroke ||
+      oldDelegate.thumbOuter != thumbOuter ||
       oldDelegate.textDirection != textDirection;
 }
 
