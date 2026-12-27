@@ -12,6 +12,7 @@ import '../../l10n/l10n_keys.g.dart';
 import '../chat/feed/folio_message_feed.dart'
     show attachmentIconFor, middleEllipsis;
 import '../chat/timeline/tool_timeline_view.dart' show ToolActivityEntry;
+import 'studio_telemetry_widgets.dart';
 
 /// Editorial hairline row for a sent or generated chat file: icon, name, meta, Open, and Show in chat.
 Widget buildChatFileRow(
@@ -20,62 +21,82 @@ Widget buildChatFileRow(
   EngineChatFile file, {
   required VoidCallback onOpen,
   required VoidCallback onShowInChat,
+  bool reduceMotionOverride = false,
 }) => BistreActionRow(
-  builder: (_, hovered, hasFocusWithin) => bistrePanel(
-    hovered ? theme.hoverTint : null,
-    radius: BistreRadius.control,
-    border: hasFocusWithin ? theme.accentBrass : null,
-    padding: BistreSpacing.steb(4, 9, 2, 9),
-    child: bistreRow(
-      [
-        attachmentIconFor(
-          file.mimeType,
-          file.name,
-        ).glyph(14, theme.accentBrass),
-        bistreColumn(
-          [
-            InkText.label(
-              middleEllipsis(file.name, max: 40),
-              color: theme.inkPrimary,
-              singleLine: true,
-              textDirection: TextDirection.ltr,
-            ),
-            InkText.caption(
-              l10n.joinMeta(<String>[
-                l10n.t(
-                  file.fromUser
-                      ? L10nKey.studioFilesSent
-                      : L10nKey.studioFilesMade,
-                ),
-                if (file.sizeBytes > 0) l10n.fileSize(file.sizeBytes),
-              ]),
-              color: theme.inkMuted,
-              tabularFigures: true,
-              singleLine: true,
-            ),
-          ],
-          spacing: 2,
-          start: true,
-        ).exp,
-        BistreIconButton(
-          icon: BistreUiIcon.eye,
-          size: 13,
-          dimension: 28,
-          semanticsLabel: l10n.t(L10nKey.studioFilesOpen, {'name': file.name}),
-          onPressed: onOpen,
-        ),
-        BistreIconButton(
-          icon: BistreUiIcon.chat,
-          size: 13,
-          dimension: 28,
-          semanticsLabel: l10n.t(L10nKey.studioFilesShowInChat),
-          onPressed: onShowInChat,
-        ),
-      ],
-      spacing: 8,
-      max: true,
-    ),
-  ),
+  builder: (ctx, hovered, hasFocusWithin) {
+    final isDesktop = isStudioDesktopWidth(ctx);
+    final showActions = !isDesktop || hovered || hasFocusWithin;
+    final kindLabel = l10n.t(
+      file.fromUser ? L10nKey.studioFilesSent : L10nKey.studioFilesMade,
+    );
+    return bistrePanel(
+      hovered ? theme.hoverTint : null,
+      radius: BistreRadius.control,
+      border: hasFocusWithin ? theme.accentBrass : null,
+      padding: BistreSpacing.steb(4, 9, 2, 9),
+      child: bistreRow(
+        [
+          attachmentIconFor(
+            file.mimeType,
+            file.name,
+          ).glyph(14, theme.accentBrass),
+          bistreColumn(
+            [
+              InkText.label(
+                middleEllipsis(file.name, max: 40),
+                color: theme.inkPrimary,
+                singleLine: true,
+                textDirection: TextDirection.ltr,
+              ),
+              bistreRow(
+                [
+                  InkText.caption(
+                    kindLabel,
+                    color: theme.inkMuted,
+                    singleLine: true,
+                  ).flexible,
+                  if (file.sizeBytes > 0)
+                    StudioLtrMetricText(
+                      l10n.fileSize(file.sizeBytes),
+                      color: theme.inkMuted,
+                    ),
+                ],
+                spacing: 8,
+                max: true,
+              ),
+            ],
+            spacing: 2,
+            start: true,
+          ).exp,
+          RestAccessibleActions(
+            visible: showActions,
+            collapseWhenHidden: false,
+            reduceMotionOverride: reduceMotionOverride,
+            child: bistreRow([
+              BistreIconButton(
+                icon: BistreUiIcon.eye,
+                size: 13,
+                dimension: isDesktop ? 28 : 36,
+                semanticsLabel: l10n.t(L10nKey.studioFilesOpen, {
+                  'name': file.name,
+                }),
+                onPressed: onOpen,
+              ),
+              BistreIconButton(
+                icon: BistreUiIcon.chat,
+                size: 13,
+                dimension: isDesktop ? 28 : 36,
+                semanticsLabel: l10n.t(L10nKey.studioFilesShowInChat),
+                onPressed: onShowInChat,
+              ),
+            ]),
+          ),
+        ],
+        spacing: 8,
+        max: true,
+      ),
+    );
+  },
 );
 
 final RegExp _reUnifiedHunk = RegExp(r'@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@');

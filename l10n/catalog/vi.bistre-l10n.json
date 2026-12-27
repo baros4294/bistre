@@ -10903,6 +10903,48 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "studio.compare.baseline": {
+      "message": "Chuẩn gốc",
+      "context": "Label for baseline run in Studio comparison ledger",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.compare.candidate": {
+      "message": "Ứng viên",
+      "context": "Label for candidate run in Studio comparison ledger",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.compare.copied": {
+      "message": "Đã sao chép số liệu",
+      "context": "Live status confirmation after copying Studio run comparison telemetry",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "studio.compare.delta": {
+      "message": "Chênh lệch",
+      "context": "Column header for metric delta between baseline and candidate runs",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "studio.compare.runs": {
+      "message": "So sánh",
+      "context": "Toggle button to compare two Studio runs side by side",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.compare.search_runs": {
+      "message": "Lọc lượt chạy...",
+      "context": "Search placeholder inside Studio run comparison picker",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
     "studio.confirm_completed": {
       "message": "Xác nhận xong",
       "context": "Action resolving indeterminate halted step as already completed",
@@ -11128,6 +11170,41 @@
       "context": "Workbench tab for active runs, background tasks, sources, and next request",
       "tone": "concise_action",
       "max_chars": 18,
+      "placeholders": {}
+    },
+    "studio.telemetry.latency": {
+      "message": "Độ trễ",
+      "context": "Telemetry row label for average tool latency in Studio",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.telemetry.payload": {
+      "message": "Tải trọng",
+      "context": "Telemetry row label for prompt request payload size in Studio",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.telemetry.status": {
+      "message": "Trạng thái",
+      "context": "Telemetry row label for agent run status in Studio",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.telemetry.steps": {
+      "message": "Bước",
+      "context": "Telemetry row label for agent run step count in Studio",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.telemetry.updated": {
+      "message": "Cập nhật",
+      "context": "Telemetry row label for agent run last updated timestamp in Studio",
+      "tone": "concise_action",
+      "max_chars": 24,
       "placeholders": {}
     },
     "studio.title": {

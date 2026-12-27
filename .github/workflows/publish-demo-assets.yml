@@ -2,14 +2,9 @@ name: Publish Demo Assets
 
 # Publishes full visually lossless CRF 1 1080p60 demo MP4s to the orphan `assets`
 # branch (`demos/bistre-demo-60fps.mp4` and `demos/bistre-demo-mobile-60fps.mp4`):
-#   - Bootstrap promotion path: if both MP4s exist under `docs/assets/` on `main`,
-#     audit them fail-closed via `tools/assemble_demo_mp4.py --audit-only` and promote
-#     them directly to `origin/assets`.
-#   - Ongoing rebuild path: once `docs/assets/*.mp4` are removed from `main`,
-#     re-capture frames via `test/demo_capture.dart`, encode and audit both MP4s via
-#     `tools/assemble_demo_mp4.py --all`, and publish the fresh orphan commit to
-#     `origin/assets`.
-#   - Non-`main` refs fail fast up front.
+# re-captures frames via `test/demo_capture.dart`, encodes and audits both MP4s
+# via `tools/assemble_demo_mp4.py --all`, and force-pushes the fresh orphan commit
+# to `origin/assets`. Non-`main` refs fail fast up front.
 on:
   push:
     branches: ["main"]
@@ -57,32 +52,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg python3-pil
-      - name: Detect bootstrap promotion vs rebuild mode
-        id: mode
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ -f docs/assets/bistre-demo-60fps.mp4 ] && [ -f docs/assets/bistre-demo-mobile-60fps.mp4 ]; then
-            echo "Detected checked-in demo MP4s under docs/assets/; using bootstrap promotion path."
-            echo "mode=bootstrap" >> "$GITHUB_OUTPUT"
-          else
-            echo "No checked-in demo MP4s under docs/assets/; using ongoing rebuild path."
-            echo "mode=rebuild" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Audit and stage bootstrap demo MP4s
-        if: steps.mode.outputs.mode == 'bootstrap'
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 tools/assemble_demo_mp4.py --audit-only docs/assets/bistre-demo-60fps.mp4
-          python3 tools/assemble_demo_mp4.py --audit-only docs/assets/bistre-demo-mobile-60fps.mp4
-          stage_dir="${RUNNER_TEMP}/demo-assets-stage"
-          rm -rf "$stage_dir"
-          mkdir -p "${stage_dir}/demos"
-          cp docs/assets/bistre-demo-60fps.mp4 "${stage_dir}/demos/bistre-demo-60fps.mp4"
-          cp docs/assets/bistre-demo-mobile-60fps.mp4 "${stage_dir}/demos/bistre-demo-mobile-60fps.mp4"
       - name: Read pinned Flutter version from ci.yml
-        if: steps.mode.outputs.mode == 'rebuild'
         id: toolchain
         shell: bash
         run: |
@@ -94,7 +64,6 @@ jobs:
           fi
           printf 'flutter_version=%s\n' "$flutter_version" >> "$GITHUB_OUTPUT"
       - name: Setup Flutter SDK
-        if: steps.mode.outputs.mode == 'rebuild'
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           flutter-version: ${{ steps.toolchain.outputs.flutter_version }}
@@ -102,14 +71,13 @@ jobs:
           cache: false
           pub-cache: false
       - name: Restore or save cached Arabic fallback font
-        if: steps.mode.outputs.mode == 'rebuild'
         id: arabic-font-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf
           key: noto-arabic-font-ubuntu-24.04-v1
       - name: Provision Arabic fallback font on cache miss
-        if: steps.mode.outputs.mode == 'rebuild' && steps.arabic-font-cache.outputs.cache-hit != 'true'
+        if: steps.arabic-font-cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -118,7 +86,6 @@ jobs:
           mkdir -p "${HOME}/.local/share/bistre-ci-fonts"
           cp /usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf "${HOME}/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf"
       - name: Capture demo frames
-        if: steps.mode.outputs.mode == 'rebuild'
         working-directory: apps/bistre_app
         shell: bash
         run: |
@@ -126,8 +93,7 @@ jobs:
           bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
           export BISTRE_ARABIC_FONT="${HOME}/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf"
           BISTRE_CAPTURE_DEMO=1 flutter test --no-pub --timeout=none test/demo_capture.dart
-      - name: Assemble, audit, and stage rebuilt demo MP4s
-        if: steps.mode.outputs.mode == 'rebuild'
+      - name: Assemble, audit, and stage demo MP4s
         shell: bash
         run: |
           set -euo pipefail

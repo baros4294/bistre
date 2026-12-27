@@ -19,19 +19,27 @@ import 'chat_files_tab.dart';
 import 'studio_overview_sections.dart';
 import 'studio_prompt_inspector.dart';
 import 'studio_run_card.dart';
+import 'studio_run_comparison.dart';
 import 'studio_section_header.dart';
 import 'studio_tool_inspector.dart';
 
 export 'studio_run_card.dart' show buildGroundingSourceRow;
 
-/// Unified right-side editorial Workbench (`320 px` wide, docked at >= 960 dp or overlay below).
-/// Switches between `Work` (background tasks, runs, tool/MCP calls, sources, prompt inspector)
-/// and `Files` (grouped changesets and chat files).
+/// Unified right-side editorial Workbench (`320 px` docked rail, expanding up to `560 px`
+/// on desktop when comparing runs, or `320 dp`-safe overlay below `960 dp`).
+/// Switches between `Work` (background tasks, runs, comparison ledger, tool/MCP calls,
+/// sources, prompt inspector) and `Files` (grouped changesets and chat files).
 class RunsDockPanel extends StatefulWidget {
-  const RunsDockPanel({super.key, required this.controller, this.width});
+  const RunsDockPanel({
+    super.key,
+    required this.controller,
+    this.width,
+    this.initialCompareOpen = false,
+  });
 
   final FolioController controller;
   final double? width;
+  final bool initialCompareOpen;
 
   @override
   State<RunsDockPanel> createState() => _RunsDockPanelState();
@@ -41,6 +49,9 @@ class _RunsDockPanelState extends State<RunsDockPanel>
     with SettingsControllerListenerMixin<RunsDockPanel> {
   final Map<String, bool> _sectionOverrides = <String, bool>{};
   bool _nextRequestOpen = false;
+  late bool _compareOpen = widget.initialCompareOpen;
+  String? _compareBaselineId;
+  String? _compareCandidateId;
   String? _loadedRequestThreadId;
 
   @override
@@ -155,6 +166,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
       String title,
       Widget child, {
       int? count,
+      Widget? trailingAction,
       bool defaultOpen = false,
     }) {
       final open = _isOpen(id, defaultOpen: defaultOpen);
@@ -162,6 +174,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         theme,
         title: title,
         count: count,
+        trailingAction: trailingAction,
         open: open,
         reduceMotionOverride: ctrl.reduceMotionOverride,
         onToggle: () => _toggle(id, current: open),
@@ -175,30 +188,81 @@ class _RunsDockPanelState extends State<RunsDockPanel>
       padding: BistreSpacing.symV(4),
     );
 
+    final canCompare = runs.length >= 2;
+    final compareAction = canCompare
+        ? EngravedButton(
+            key: const ValueKey<String>('studio_compare_toggle'),
+            label: l10n.t(
+              _compareOpen ? L10nKey.shellClose : L10nKey.studioCompareRuns,
+            ),
+            compact: true,
+            borderless: true,
+            quiet: true,
+            onPressed: () => setState(() {
+              _compareOpen = !_compareOpen;
+              if (_compareOpen && activeRunId != null) {
+                _compareBaselineId ??= activeRunId;
+              }
+            }),
+          )
+        : null;
+
+    final runsList = SlidingRubricSelectionRail<String>(
+      selected: activeRunId,
+      itemIds: [for (final r in runs) r.id],
+      reduceMotionOverride: ctrl.reduceMotionOverride,
+      borderRadius: BistreRadius.control,
+      fillColor: railFill,
+      borderColor: theme.reducedEffects ? theme.borderControl : null,
+      barHeight: 16,
+      barStartInset: 8,
+      builder: (_, keyFor, gliding) => bistreColumn([
+        for (var i = 0; i < runs.length; i++) ...[
+          if (i > 0) const FolioDivider(),
+          buildStudioRunCard(
+            theme,
+            l10n,
+            runs[i],
+            ctrl,
+            itemKey: keyFor(runs[i].id),
+            railGliding: gliding,
+            onCompare: canCompare
+                ? () => setState(() {
+                    _compareOpen = true;
+                    _compareBaselineId = activeRunId ?? runs.first.id;
+                    _compareCandidateId = runs[i].id == _compareBaselineId
+                        ? runs
+                              .firstWhere(
+                                (r) => r.id != _compareBaselineId,
+                                orElse: () => runs.last,
+                              )
+                              .id
+                        : runs[i].id;
+                  })
+                : null,
+          ),
+        ],
+      ], max: true),
+    );
+
     final runsBody = runs.isEmpty
         ? emptyRow(BistreUiIcon.terminal, L10nKey.studioRunsEmpty)
-        : SlidingRubricSelectionRail<String>(
-            selected: activeRunId,
-            itemIds: [for (final r in runs) r.id],
-            reduceMotionOverride: ctrl.reduceMotionOverride,
-            borderRadius: BistreRadius.control,
-            fillColor: railFill,
-            borderColor: theme.reducedEffects ? theme.borderControl : null,
-            barHeight: 16,
-            barStartInset: 8,
-            builder: (_, keyFor, gliding) => bistreColumn([
-              for (var i = 0; i < runs.length; i++) ...[
-                if (i > 0) const FolioDivider(),
-                buildStudioRunCard(
-                  theme,
-                  l10n,
-                  runs[i],
-                  ctrl,
-                  itemKey: keyFor(runs[i].id),
-                  railGliding: gliding,
+        : bistreColumn(
+            [
+              if (canCompare && _compareOpen) ...[
+                StudioRunComparisonLedger(
+                  runs: runs,
+                  controller: ctrl,
+                  initialBaselineId: _compareBaselineId ?? activeRunId,
+                  initialCandidateId: _compareCandidateId,
+                  reduceMotionOverride: ctrl.reduceMotionOverride,
                 ),
+                const FolioDivider(),
               ],
-            ], max: true),
+              runsList,
+            ],
+            spacing: 8,
+            max: true,
           );
 
     final sourcesBody = sources.isEmpty
@@ -212,6 +276,8 @@ class _RunsDockPanelState extends State<RunsDockPanel>
                 source: sources[i],
                 citationIndex: i + 1,
                 turnNumber: turnByNode[sources[i].nodeId],
+                quietDesktopActions: true,
+                reduceMotionOverride: ctrl.reduceMotionOverride,
                 onOpenLink: () => ctrl.openLink(sources[i].url),
                 onCopyLink: () => unawaited(ctrl.copyText(sources[i].url)),
               ),
@@ -232,6 +298,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         l10n.t(L10nKey.studioTabRuns),
         runsBody,
         count: runs.length,
+        trailingAction: compareAction,
         defaultOpen: runs.isNotEmpty,
       ),
       if (toolCalls.isNotEmpty)
@@ -352,9 +419,18 @@ class _RunsDockPanelState extends State<RunsDockPanel>
     if (widget.width case final explicitWidth?) {
       return SizedBox(width: explicitWidth, child: panel);
     }
-    return panel.constrain(
-      maxWidth: (MediaQuery.sizeOf(context).width - 32.0).clamp(240.0, 320.0),
-    );
+    final viewportWidth = MediaQuery.sizeOf(context).width;
+    final hasComparableRuns =
+        ctrl.agentRuns.where((r) => !r.isSubagent).length >= 2;
+    final expandedCompare =
+        _compareOpen &&
+        hasComparableRuns &&
+        ctrl.workbenchTab == WorkbenchTab.work &&
+        viewportWidth >= 720.0;
+    final maxPanelWidth = expandedCompare
+        ? (viewportWidth - 32.0).clamp(320.0, 560.0)
+        : (viewportWidth - 32.0).clamp(240.0, 320.0);
+    return panel.constrain(maxWidth: maxPanelWidth);
   }
 }
 
