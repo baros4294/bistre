@@ -178,7 +178,7 @@ class _FolioWelcomeCanvas extends StatelessWidget {
 
     final singleCol =
         compact || MediaQuery.textScalerOf(context).scale(1.0) >= 1.5;
-    final reduce = controller.reduceMotionOverride;
+    final reduce = controller.reduceMotionOverride || theme.reducedEffects;
     final hairline = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
@@ -412,7 +412,9 @@ class _WelcomeStarterRow extends StatelessWidget {
                 max: true,
               ),
             ),
-          ).constrain(minHeight: 46);
+          ).constrain(
+            minHeight: isTouchPlatform || isPhoneWidth(context) ? 48 : 46,
+          );
         },
       ),
     );

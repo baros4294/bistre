@@ -21,6 +21,7 @@ import '../design/wave52_focus_shortcuts_reduced_motion_audit_test.dart' as s32;
 import '../design/wave55_presets_hc_bidi_audit_test.dart' as s35;
 import '../design/wave62_day_theme_recessed_well_test.dart' as s38;
 import '../design/wave65_command_palette_slash_nav_test.dart' as s39;
+import '../design/wave68_onboarding_empty_error_states_test.dart' as s41;
 import '../feed_paging_test.dart' as s04;
 import '../feed_reveal_nav_rail_test.dart' as s10;
 import '../markdown/markdown_parser_scaling_test.dart' as s02;
@@ -29,6 +30,7 @@ import '../markdown/wave61_diagram_citation_craft_test.dart' as s37;
 import '../settings/settings_full_width_layout_test.dart' as s22;
 import '../settings/settings_providers_test.dart' as s06;
 import '../settings/settings_search_focus_test.dart' as s11;
+import '../settings/unify_theme_onboarding_selectors_test.dart' as s40;
 import '../settings/wave43_editorial_settings_craft_test.dart' as s28;
 import '../settings/wave53_diagnostics_storage_ledger_test.dart' as s31;
 import '../shell/pasted_attachment_privacy_test.dart' as s03;
@@ -39,7 +41,7 @@ import '../studio/wave33_studio_workbench_test.dart' as s24;
 import '../studio/wave58_studio_comparison_telemetry_test.dart' as s36;
 import 'shard_harness.dart';
 
-/// Balanced Flutter test shard 3 (39 suites, lightweight warmup first).
+/// Balanced Flutter test shard 3 (41 suites, lightweight warmup first).
 const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('markdown/markdown_selection_copy_test.dart', s01.main),
   ShardSuite('markdown/markdown_parser_scaling_test.dart', s02.main),
@@ -83,6 +85,8 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('markdown/wave61_diagram_citation_craft_test.dart', s37.main),
   ShardSuite('design/wave62_day_theme_recessed_well_test.dart', s38.main),
   ShardSuite('design/wave65_command_palette_slash_nav_test.dart', s39.main),
+  ShardSuite('settings/unify_theme_onboarding_selectors_test.dart', s40.main),
+  ShardSuite('design/wave68_onboarding_empty_error_states_test.dart', s41.main),
 ];
 
 void main() => runShard(shard3Suites);
