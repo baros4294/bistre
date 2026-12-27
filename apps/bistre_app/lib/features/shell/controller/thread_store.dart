@@ -308,6 +308,7 @@ class ThreadStore extends ChangeNotifier {
       thread: thread,
       partialSpendMicros: _snapshotSpendMicros(
         snap.activeThreadSpendMicros,
+        snap.activeNodes,
         effectiveProjection,
       ),
       pinnedContextNodeId: snap.activeContextStartPin,
@@ -390,9 +391,17 @@ class ThreadStore extends ChangeNotifier {
 
   static int? _snapshotSpendMicros(
     int? explicitSpend,
+    List<EngineNode> nodes,
     EngineRenderProjection? projection,
   ) {
     if (explicitSpend != null) return explicitSpend;
+    if (nodes.isNotEmpty) {
+      var total = 0;
+      for (final n in nodes) {
+        total += n.usageMeta?.costMicros ?? 0;
+      }
+      return total > 0 ? total : null;
+    }
     if (projection == null || projection.rows.isEmpty) return null;
     final total = _projectionSpendMicros(projection);
     return total > 0 ? total : null;
@@ -406,6 +415,7 @@ class ThreadStore extends ChangeNotifier {
   }) {
     final spend = _snapshotSpendMicros(
       snap.threadSpendMicros,
+      snap.nodes,
       snap.renderProjection,
     );
     if (preserveBranchSelection) {

@@ -19,6 +19,12 @@ class HistoryWindowController {
   (List<EngineThread>, List<String>, List<EngineThread>)? _filteredThreadsMemo;
   (List<EngineThread>, List<String>, List<EngineThread>)? _pinnedThreadsMemo;
   (int, List<String>, List<EngineNode>)? _filteredPinnedNodesMemo;
+  (List<EngineThread>, String, List<EngineThread>)? _fallbackFilteredMemo;
+  (List<EngineThread>, String, List<EngineThread>)? _fallbackPinnedMemo;
+  (int, String, List<EngineNode>)? _fallbackPinnedNodesMemo;
+
+  static bool _matchesThreadQuery(EngineThread t, String q) =>
+      t.title.toLowerCase().contains(q) || t.topic.toLowerCase().contains(q);
 
   static List<T> _selectById<T>(
     List<T> items,
@@ -47,12 +53,16 @@ class HistoryWindowController {
     if (!_folio.isNativeShellHydrated) {
       final q = _folio.prefs.sidebarFilterQuery.value.trim().toLowerCase();
       if (q.isEmpty) return source;
-      return <EngineThread>[
+      if (_fallbackFilteredMemo case (final s, final k, final list)
+          when identical(s, source) && k == q) {
+        return list;
+      }
+      final list = <EngineThread>[
         for (final t in source)
-          if (t.title.toLowerCase().contains(q) ||
-              t.topic.toLowerCase().contains(q))
-            t,
+          if (_matchesThreadQuery(t, q)) t,
       ];
+      _fallbackFilteredMemo = (source, q, list);
+      return list;
     }
     _folio.ensureShellStateSynced();
     final ids = _folio.shellState.current.sidebar.filteredThreadIds;
@@ -69,10 +79,17 @@ class HistoryWindowController {
   List<EngineThread> get pinnedThreads {
     final source = _ts.threads;
     if (!_folio.isNativeShellHydrated) {
-      return <EngineThread>[
+      final q = _folio.prefs.sidebarFilterQuery.value.trim().toLowerCase();
+      if (_fallbackPinnedMemo case (final s, final k, final list)
+          when identical(s, source) && k == q) {
+        return list;
+      }
+      final list = <EngineThread>[
         for (final t in source)
-          if (t.isPinned) t,
+          if (t.isPinned && (q.isEmpty || _matchesThreadQuery(t, q))) t,
       ];
+      _fallbackPinnedMemo = (source, q, list);
+      return list;
     }
     _folio.ensureShellStateSynced();
     final ids = _folio.shellState.current.sidebar.pinnedThreadIds;
@@ -90,10 +107,17 @@ class HistoryWindowController {
     if (!_folio.isNativeShellHydrated) {
       final q = _folio.prefs.sidebarFilterQuery.value.trim().toLowerCase();
       if (q.isEmpty) return pinned;
-      return <EngineNode>[
+      final srcSig = Object.hash(pinned.length, _ts.pinnedNodeIds.length);
+      if (_fallbackPinnedNodesMemo case (final s, final k, final list)
+          when s == srcSig && k == q) {
+        return list;
+      }
+      final list = <EngineNode>[
         for (final n in pinned)
           if (n.content.toLowerCase().contains(q)) n,
       ];
+      _fallbackPinnedNodesMemo = (srcSig, q, list);
+      return list;
     }
     _folio.ensureShellStateSynced();
     final ids = _folio.shellState.current.sidebar.filteredPinnedNodeIds;
