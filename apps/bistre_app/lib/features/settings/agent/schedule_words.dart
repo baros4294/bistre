@@ -22,7 +22,7 @@ String scheduleInWords(
   String expr, {
   String? timezone,
   Duration? utcOffset,
-  bool use24Hour = true,
+  bool? use24Hour,
 }) {
   final raw = expr.trim();
   final tzMatch = RegExp(
@@ -86,7 +86,7 @@ String scheduleInWords(
 String? formatScheduleNextRun(
   BistreLocalizationController l10n,
   int nextRunMs, {
-  bool use24Hour = true,
+  bool? use24Hour,
 }) {
   if (nextRunMs <= 0) return null;
   final dt = DateTime.fromMillisecondsSinceEpoch(nextRunMs);

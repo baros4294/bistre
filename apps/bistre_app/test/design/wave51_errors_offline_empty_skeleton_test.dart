@@ -18,6 +18,7 @@ import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
 double _channelLuminance(double c) =>
@@ -48,7 +49,9 @@ Widget _wrapWave51(
   bool alwaysUse24HourFormat = true,
 }) {
   final resolved = theme ?? BistreThemeData.resolve(isDark: false);
-  final l10n = BistreLocalizationController(initialLocale: locale);
+  final l10n = loadShellCatalogs()
+    ..setLocale(locale)
+    ..setClockFormat(alwaysUse24HourFormat ? '24h' : '12h');
   final effectiveDir =
       direction ?? (locale == 'ar' ? TextDirection.rtl : TextDirection.ltr);
   return Directionality(

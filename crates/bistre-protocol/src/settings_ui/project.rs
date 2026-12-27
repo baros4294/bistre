@@ -155,27 +155,50 @@ fn general_language_section(s: &AppSettings) -> SettingSection {
         id: "general.language".to_owned(),
         tab: g,
         title_key: "settings.language.heading".to_owned(),
-        rows: vec![make_row(
-            RowMeta {
-                id: SettingId::Locale,
-                anchor: "appearance.language",
-                tab: g,
-                sec: "general.language",
-                label: "settings.language.heading",
-                desc: None,
-                platform: SettingPlatform::All,
-                verb: Some("/locale"),
-            },
-            ControlSpec::SegmentedChoice {
-                value: s.locale.clone(),
-                choices: vec![
-                    searchable_choice("en", "English", &["English", "en"]),
-                    searchable_choice("vi", "Tiếng Việt", &["Vietnamese", "Tiếng Việt", "vi"]),
-                    searchable_choice("ar", "العربية", &["Arabic", "العربية", "ar"]),
-                ],
-                presentation: ChoicePresentation::SearchableDropdown,
-            },
-        )],
+        rows: vec![
+            make_row(
+                RowMeta {
+                    id: SettingId::Locale,
+                    anchor: "appearance.language",
+                    tab: g,
+                    sec: "general.language",
+                    label: "settings.language.heading",
+                    desc: None,
+                    platform: SettingPlatform::All,
+                    verb: Some("/locale"),
+                },
+                ControlSpec::SegmentedChoice {
+                    value: s.locale.clone(),
+                    choices: vec![
+                        searchable_choice("en", "English", &["English", "en"]),
+                        searchable_choice("vi", "Tiếng Việt", &["Vietnamese", "Tiếng Việt", "vi"]),
+                        searchable_choice("ar", "العربية", &["Arabic", "العربية", "ar"]),
+                    ],
+                    presentation: ChoicePresentation::SearchableDropdown,
+                },
+            ),
+            make_row(
+                RowMeta {
+                    id: SettingId::ClockFormat,
+                    anchor: "appearance.clock_format",
+                    tab: g,
+                    sec: "general.language",
+                    label: "settings.clock_format.label",
+                    desc: None,
+                    platform: SettingPlatform::All,
+                    verb: Some("/clock-format"),
+                },
+                ControlSpec::SegmentedChoice {
+                    value: s.clock_format.clone(),
+                    choices: vec![
+                        choice("24h", "settings.clock_format.24h", None),
+                        choice("12h", "settings.clock_format.12h", None),
+                        choice("system", "settings.clock_format.system", None),
+                    ],
+                    presentation: ChoicePresentation::Segmented,
+                },
+            ),
+        ],
     }
 }
 

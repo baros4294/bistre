@@ -90,6 +90,9 @@ abstract class SettingsControllerBase {
         if (result.settings.locale != prevSettings.locale) {
           await folio.onLocaleSynced?.call(result.settings.locale);
         }
+        if (result.settings.clockFormat != prevSettings.clockFormat) {
+          folio.onClockFormatSynced?.call(result.settings.clockFormat);
+        }
         if (prefs.uiPrefs.runOnStartup != prevUi.runOnStartup) {
           final desktop = BistreHostBridge.desktop;
           if (desktop != null) {
@@ -182,6 +185,7 @@ abstract class SettingsControllerBase {
     if (session.disposed) return;
     folio.appearance.value = folio.currentAppearance();
     await folio.onLocaleSynced?.call(prefs.settings.locale);
+    folio.onClockFormatSynced?.call(prefs.settings.clockFormat);
     folio.invalidateContextUsage();
   }
 

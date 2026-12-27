@@ -33,6 +33,7 @@ pub const ACCENT_PRESET_CHOICES: &[(&str, &str)] = &[
 pub enum SettingId {
     UserDisplayName,
     Locale,
+    ClockFormat,
     SendOnEnter,
     AutoCollapseThinking,
     ConfirmBeforeRegenerating,
@@ -107,6 +108,7 @@ impl SettingId {
     pub const ALL: &'static [Self] = &[
         Self::UserDisplayName,
         Self::Locale,
+        Self::ClockFormat,
         Self::SendOnEnter,
         Self::AutoCollapseThinking,
         Self::ConfirmBeforeRegenerating,

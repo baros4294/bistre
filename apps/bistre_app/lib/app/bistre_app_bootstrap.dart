@@ -140,6 +140,7 @@ BistreBootstrapHandles createBistreBootstrapControllers() {
         );
       }
     },
+    onClockFormatSynced: l10nController.setClockFormat,
     isDevEnvironment: kDebugMode,
   );
   return (

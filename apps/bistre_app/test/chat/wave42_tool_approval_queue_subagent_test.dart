@@ -319,46 +319,41 @@ void main() {
       final now = DateTime(2026, 12, 27, 16);
       late String same24, diff24, same12;
 
+      late BistreLocalizationController capturedL10n;
       await t.pumpWidget(
         _wrap(
           child: Builder(
             builder: (ctx) {
               final l10n = BistreLocalizations.of(ctx);
-              same24 = formatSubagentClockTimestamp(
-                ctx,
-                l10n,
-                sameDay.millisecondsSinceEpoch,
-                now: now,
-              );
-              diff24 = formatSubagentClockTimestamp(
-                ctx,
-                l10n,
-                earlierDay.millisecondsSinceEpoch,
-                now: now,
-              );
+              capturedL10n = l10n;
+              if (l10n.clockFormat == '24h') {
+                same24 = formatSubagentClockTimestamp(
+                  ctx,
+                  l10n,
+                  sameDay.millisecondsSinceEpoch,
+                  now: now,
+                );
+                diff24 = formatSubagentClockTimestamp(
+                  ctx,
+                  l10n,
+                  earlierDay.millisecondsSinceEpoch,
+                  now: now,
+                );
+              } else {
+                same12 = formatSubagentClockTimestamp(
+                  ctx,
+                  l10n,
+                  sameDay.millisecondsSinceEpoch,
+                  now: now,
+                );
+              }
               return const SizedBox.shrink();
             },
           ),
         ),
       );
-
-      await t.pumpWidget(
-        _wrap(
-          alwaysUse24HourFormat: false,
-          child: Builder(
-            builder: (ctx) {
-              final l10n = BistreLocalizations.of(ctx);
-              same12 = formatSubagentClockTimestamp(
-                ctx,
-                l10n,
-                sameDay.millisecondsSinceEpoch,
-                now: now,
-              );
-              return const SizedBox.shrink();
-            },
-          ),
-        ),
-      );
+      capturedL10n.setClockFormat('12h');
+      await t.pump();
 
       expect(same24, '15:45');
       expect(diff24, '2026-12-25 09:05');

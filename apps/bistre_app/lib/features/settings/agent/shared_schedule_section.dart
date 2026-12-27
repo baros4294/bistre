@@ -140,16 +140,14 @@ class _ScheduleLedgerRowState extends State<_ScheduleLedgerRow> {
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
     final job = widget.job, now = DateTime.now();
-    final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? true;
     final cadence = scheduleInWords(
       l,
       job.scheduleExpr,
       timezone: formatLocalTimezoneLabel(now),
       utcOffset: now.timeZoneOffset,
-      use24Hour: use24Hour,
     );
     final nextRun = job.enabled
-        ? formatScheduleNextRun(l, job.nextRunMs, use24Hour: use24Hour)
+        ? formatScheduleNextRun(l, job.nextRunMs)
         : null;
     final status = scheduleStatusInWords(l, job.lastStatus);
     final dotColor = _statusDotColor(t, job.lastStatus);
@@ -406,13 +404,11 @@ class _AddScheduleDialogState extends State<_AddScheduleDialog> {
       );
     }
     final now = DateTime.now();
-    final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? true;
     final readable = scheduleInWords(
       l,
       expr,
       timezone: formatLocalTimezoneLabel(now),
       utcOffset: now.timeZoneOffset,
-      use24Hour: use24Hour,
     );
     if (readable == expr) {
       return InkText.caption(

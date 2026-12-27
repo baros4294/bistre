@@ -943,7 +943,17 @@ void main() {
       );
 
       expect(find.text('Interface language'), findsOneWidget);
-      expect(find.byType(BistreSegmentedControl<String>), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('setting_row_locale')),
+          matching: find.byType(BistreSegmentedControl<String>),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('setting_row_clock_format')),
+        findsOneWidget,
+      );
       final dropdownFinder = find.byKey(
         const ValueKey<String>('general_language_dropdown'),
       );

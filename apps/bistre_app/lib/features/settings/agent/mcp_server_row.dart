@@ -219,7 +219,6 @@ class _McpServerRowState extends State<McpServerRow> {
       unawaited(updateMcpServerConfig(widget.controller, next, quiet: true));
 
   Widget _buildHeader(
-    BuildContext context,
     BistreThemeData theme,
     BistreLocalizationController l10n,
     int count,
@@ -231,10 +230,7 @@ class _McpServerRowState extends State<McpServerRow> {
     final checkedMs = widget.checkedAtMs;
     final checkedClock = checkedMs == null
         ? null
-        : l10n.formatClockTime(
-            DateTime.fromMillisecondsSinceEpoch(checkedMs),
-            use24Hour: MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? true,
-          );
+        : l10n.formatClockTime(DateTime.fromMillisecondsSinceEpoch(checkedMs));
     return LabelControlLayout(
       label: bistreColumn(
         [
@@ -536,7 +532,6 @@ class _McpServerRowState extends State<McpServerRow> {
         : cachedMcpToolsFor(ctrl, s.id);
     return bistreColumn([
       _buildHeader(
-        context,
         theme,
         l10n,
         widget.report?.toolNames.length ?? tools.length,
