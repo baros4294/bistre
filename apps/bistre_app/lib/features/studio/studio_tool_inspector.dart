@@ -3,12 +3,13 @@ import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 
+import '../../design/controls/bistre_action_row.dart';
 import '../../design/controls/bistre_interactive.dart';
 import '../../design/controls/bistre_status_mark.dart';
+import '../../design/controls/focusable_horizontal_scroller.dart';
 import '../../design/motion/disclosure_reveal.dart';
 import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/motion/sliding_rubric_rail.dart';
-import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
@@ -204,9 +205,6 @@ class _StudioToolInspectorListState extends State<StudioToolInspectorList> {
     final prettyArgs = _prettyPayload(entry.argumentsJson);
     final rawOut = entry.outputText.trim();
     final rawDiff = entry.diffText?.trim() ?? '';
-    final copyTarget = rawOut.isNotEmpty
-        ? rawOut
-        : (rawDiff.isNotEmpty ? rawDiff : prettyArgs);
 
     return BistreSpacing.steb(16, 2, 2, 10).pad(
       bistreColumn(
@@ -217,13 +215,11 @@ class _StudioToolInspectorListState extends State<StudioToolInspectorList> {
               text: prettyArgs,
               ruleColor: theme.accentBrass,
               maxHeight: 130,
-              trailing: BistreIconButton(
-                icon: BistreUiIcon.copy,
-                size: 12,
-                dimension: 24,
-                semanticsLabel: l10n.t(L10nKey.chatActionCopy),
-                onPressed: () => unawaited(widget.onCopyText(copyTarget)),
-              ),
+              headerLabel: l10n.t(L10nKey.studioTelemetryPayload),
+              copySemanticsLabel: l10n.t(L10nKey.chatActionCopy),
+              copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+              reduceMotionOverride: widget.reduceMotionOverride,
+              onCopy: () => unawaited(widget.onCopyText(prettyArgs)),
             ),
           if (rawDiff.isNotEmpty)
             ToolDiffViewer(diffText: rawDiff, callId: entry.id, maxHeight: 180)
@@ -233,6 +229,11 @@ class _StudioToolInspectorListState extends State<StudioToolInspectorList> {
               text: rawOut,
               ruleColor: accentColor,
               maxHeight: 150,
+              headerLabel: l10n.t(L10nKey.subagentEventToolResult),
+              copySemanticsLabel: l10n.t(L10nKey.chatActionCopy),
+              copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+              reduceMotionOverride: widget.reduceMotionOverride,
+              onCopy: () => unawaited(widget.onCopyText(rawOut)),
             ),
         ],
         spacing: 6,
@@ -247,7 +248,11 @@ Widget _architecturalCodeSlab(
   required String text,
   required Color ruleColor,
   required double maxHeight,
-  Widget? trailing,
+  required String headerLabel,
+  required String copySemanticsLabel,
+  required String copiedSemanticsLabel,
+  required bool reduceMotionOverride,
+  required VoidCallback onCopy,
 }) {
   final hairline = theme.reducedEffects
       ? theme.borderControl
@@ -255,13 +260,19 @@ Widget _architecturalCodeSlab(
   final body = ScrollEdgeFade.singleChild(
     fadeColor: theme.codeCardSurface,
     padding: const EdgeInsetsDirectional.all(8),
-    child: InkText(
-      text,
-      role: InkTextRole.codeBlock,
-      color: theme.inkSecondary,
+    child: Directionality(
       textDirection: TextDirection.ltr,
+      child: FocusableHorizontalScroller(
+        fadeColor: theme.codeCardSurface,
+        child: InkText(
+          text,
+          role: InkTextRole.codeBlock,
+          color: theme.inkSecondary,
+          textDirection: TextDirection.ltr,
+        ),
+      ),
     ),
-  );
+  ).constrain(maxHeight: maxHeight);
   return DecoratedBox(
     decoration: BoxDecoration(
       color: theme.codeCardSurface,
@@ -276,13 +287,33 @@ Widget _architecturalCodeSlab(
         bottom: BorderSide(color: hairline),
       ),
     ),
-    child: trailing == null
-        ? body
-        : Stack(
-            children: [
-              body,
-              PositionedDirectional(top: 4, end: 4, child: trailing),
-            ],
-          ),
-  ).constrain(maxHeight: maxHeight);
+    child: BistreActionRow(
+      builder: (_, hovered, focused) => bistreColumn([
+        BistreSpacing.steb(8, 3, 4, 3).pad(
+          bistreRow([
+            InkText(
+              headerLabel,
+              role: InkTextRole.sectionEyebrow,
+              color: theme.inkMuted,
+              singleLine: true,
+            ).exp,
+            RestAccessibleActions(
+              visible: hovered || focused,
+              collapseWhenHidden: false,
+              reduceMotionOverride: reduceMotionOverride,
+              child: BistreCopyIconButton(
+                size: 12,
+                dimension: 24,
+                semanticsLabel: copySemanticsLabel,
+                copiedSemanticsLabel: copiedSemanticsLabel,
+                onCopy: onCopy,
+              ),
+            ),
+          ], max: true),
+        ),
+        FolioDivider(color: hairline),
+        body,
+      ], max: true),
+    ),
+  );
 }

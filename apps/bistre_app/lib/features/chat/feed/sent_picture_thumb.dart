@@ -4,13 +4,17 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart' show EngineNodeAttachment;
+import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart'
+    show isPhoneWidth, textScaleOf;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../audio/audio_playback_card.dart';
+import '../composer/composer_attachments_tray.dart' show attachmentTypeBadgeFor;
 import 'folio_message_cards.dart' show attachmentIconFor, middleEllipsis;
 
 /// Side of a sent picture's thumbnail, in logical pixels.
@@ -157,9 +161,11 @@ class _SentPictureThumbState extends State<SentPictureThumb> {
   }
 }
 
-/// Editorial folio file attachment tile shown inside sent messages.
-/// Pairs a direct file-type glyph, middle-ellipsized filename, and tabular size
-/// metadata on a quiet borderless tonal surface (1 px border in High Contrast).
+/// Editorial folio file attachment row shown inside sent messages.
+/// Pairs a direct file-type glyph, LTR-isolated monospace middle-ellipsized
+/// filename, flat uppercase file-type badge, tabular size metadata, a flush
+/// 2 px start-edge hover/focus rubric rail, and a quiet desktop hover/focus
+/// inspect glyph (`>= 48 dp` direct touch target on mobile).
 class SentAttachmentCard extends StatelessWidget {
   const SentAttachmentCard({
     super.key,
@@ -167,71 +173,124 @@ class SentAttachmentCard extends StatelessWidget {
     required this.mimeType,
     required this.sizeBytes,
     required this.onOpen,
+    this.reduceMotionOverride = false,
   });
 
   final String name, mimeType;
   final int sizeBytes;
   final VoidCallback onOpen;
+  final bool reduceMotionOverride;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
+    final phone = isPhoneWidth(context);
+    final stackMeta = phone && textScaleOf(context) >= 1.4;
     final icon = attachmentIconFor(mimeType, name);
+    final badge = attachmentTypeBadgeFor(mimeType, name);
     final sizeText = sizeBytes > 0 ? l10n.fileSize(sizeBytes) : '';
-    final maxW = (MediaQuery.sizeOf(context).width - 64).clamp(160.0, 290.0);
-    return BistreInteractive(
-      semanticsLabel: name,
-      onTap: onOpen,
-      builder: (_, hovered, _) {
-        final fill = hovered
-            ? BistreHsv.blendOver(theme.hoverTint, theme.bgSurface)
-            : theme.bgSurface;
-        final border = theme.reducedEffects
-            ? theme.borderControl
-            : hovered
-            ? theme.borderHairline
-            : null;
-        return ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: maxW),
-          child: bistrePanel(
-            fill,
-            radius: BistreRadius.chip,
-            border: border,
-            padding: BistreSpacing.steb(10, 7, 10, 7),
-            child: bistreRow([
-              icon.glyph(14, theme.accentBrass),
-              bistreColumn(
-                [
-                  InkText.caption(
-                    middleEllipsis(name),
-                    color: theme.inkPrimary,
-                    fontWeight: FontWeight.w500,
-                    singleLine: true,
-                  ),
-                  if (sizeText.isNotEmpty)
-                    InkText.caption(
-                      sizeText,
-                      color: theme.inkMuted,
-                      singleLine: true,
-                      tabularFigures: true,
+    final railColor = theme.reducedEffects
+        ? theme.borderControl
+        : theme.accentBrass;
+    final nameWidget = Directionality(
+      textDirection: TextDirection.ltr,
+      child: InkText(
+        middleEllipsis(name, max: 40),
+        role: InkTextRole.codeBlock,
+        color: theme.inkPrimary,
+        singleLine: true,
+      ),
+    );
+    return AdaptiveTapTarget(
+      child: BistreInteractive(
+        semanticsLabel: name,
+        focusBorderRadius: 0,
+        onTap: onOpen,
+        builder: (_, hovered, focused) {
+          final active = hovered || focused;
+          final meta = Directionality(
+            textDirection: TextDirection.ltr,
+            child: bistreWrap([
+              InkText.caption(
+                badge,
+                color: active ? theme.accentBrass : theme.inkMuted,
+                fontWeight: FontWeight.w600,
+                singleLine: true,
+                tabularFigures: true,
+              ),
+              if (sizeText.isNotEmpty) ...[
+                InkText.caption(
+                  '\u00b7',
+                  color: theme.inkMuted,
+                  singleLine: true,
+                ),
+                InkText.caption(
+                  sizeText,
+                  color: theme.inkMuted,
+                  singleLine: true,
+                  tabularFigures: true,
+                ),
+              ],
+            ], spacing: 6),
+          );
+          final inspectGlyph = BistreUiIcon.eye.glyph(12, theme.inkMuted);
+          return Stack(
+            children: [
+              ColoredBox(
+                color: active ? theme.hoverTint : const Color(0x00000000),
+                child: BistreSpacing.steb(12, phone ? 8 : 7, 10, phone ? 8 : 7)
+                    .pad(
+                      bistreRow(
+                        [
+                          icon.glyph(14, theme.accentBrass),
+                          if (stackMeta)
+                            bistreColumn(
+                              [nameWidget, meta],
+                              spacing: 2,
+                              start: true,
+                            ).exp
+                          else ...[
+                            nameWidget.exp,
+                            meta,
+                          ],
+                          if (!phone)
+                            RestAccessibleActions(
+                              visible: active,
+                              collapseWhenHidden: false,
+                              reduceMotionOverride: reduceMotionOverride,
+                              child: inspectGlyph,
+                            )
+                          else
+                            inspectGlyph,
+                        ],
+                        spacing: 8,
+                        max: true,
+                      ),
                     ),
-                ],
-                spacing: 1,
-                start: true,
-              ).flexible,
-              if (hovered) BistreUiIcon.eye.glyph(12, theme.inkMuted),
-            ], spacing: 8),
-          ),
-        );
-      },
+              ).constrain(minHeight: phone ? 48.0 : 34.0),
+              if (active)
+                PositionedDirectional(
+                  start: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: 2,
+                  child: ColoredBox(
+                    key: const ValueKey<String>('sent_att_active_rail'),
+                    color: railColor,
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
     );
   }
 }
 
-/// Editorial multi-attachment strip for sent messages. Separates image plates
-/// from document cards for clean visual rhythm and caps inline items with a
-/// tabular `+N more` trigger that opens the full multi-attachment lightbox.
+/// Editorial multi-attachment ledger for sent messages. Separates image plates
+/// and audio cards from a hairline-ruled vertical document ledger that scales
+/// cleanly to unlimited attachments without horizontal chip overflow.
 class SentAttachmentStrip extends StatelessWidget {
   const SentAttachmentStrip({
     super.key,
@@ -272,6 +331,14 @@ class SentAttachmentStrip extends StatelessWidget {
     ];
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
+    final phone = isPhoneWidth(context);
+    final hairline = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
+    final ledgerBg = theme.bgSurface.withValues(
+      alpha: theme.isDark ? 0.36 : 0.42,
+    );
+    final totalFileCount = files.length + overflow;
 
     return bistreColumn(
       [
@@ -301,48 +368,113 @@ class SentAttachmentStrip extends StatelessWidget {
               ),
             ),
         if (files.isNotEmpty || overflow > 0)
-          bistreWrap(
-            [
-              for (final a in files)
+          DecoratedBox(
+            key: const ValueKey<String>('sent_attachments_ledger'),
+            decoration: BoxDecoration(
+              color: ledgerBg,
+              border: Border(
+                top: BorderSide(color: hairline),
+                bottom: BorderSide(color: hairline),
+              ),
+            ),
+            child: bistreColumn([
+              if (totalFileCount > 1) ...[
+                BistreSpacing.steb(12, 6, 10, 5).pad(
+                  bistreRow(
+                    [
+                      InkText(
+                        l10n.t(L10nKey.chatContextCatAttachments, {
+                          'count': totalFileCount,
+                        }),
+                        role: InkTextRole.sectionEyebrow,
+                        color: theme.inkMuted,
+                        isHeader: true,
+                        singleLine: true,
+                        tabularFigures: true,
+                      ).exp,
+                    ],
+                    spacing: 8,
+                    max: true,
+                  ),
+                ),
+                const FolioDivider(),
+              ],
+              for (var i = 0; i < files.length; i++) ...[
+                if (i > 0) const FolioDivider(),
                 SentAttachmentCard(
-                  name: a.name,
-                  mimeType: a.mimeType,
-                  sizeBytes: a.sizeBytes,
-                  onOpen: () => onOpenAttachment(a),
+                  name: files[i].name,
+                  mimeType: files[i].mimeType,
+                  sizeBytes: files[i].sizeBytes,
+                  reduceMotionOverride: reduceMotionOverride,
+                  onOpen: () => onOpenAttachment(files[i]),
                 ),
-              if (overflow > 0)
-                BistreInteractive(
-                  key: const Key('sent_attachments_overflow'),
-                  semanticsLabel: l10n.t(L10nKey.viewerMoreAttachments, {
-                    'count': overflow,
-                  }),
-                  onTap: () => onOpenAttachment(
-                    attachments[kMaxInlineMessageAttachments],
-                  ),
-                  builder: (_, hovered, _) => bistrePanel(
-                    hovered
-                        ? BistreHsv.blendOver(theme.hoverTint, theme.bgSurface)
-                        : theme.bgSurface,
-                    radius: BistreRadius.chip,
-                    border: theme.reducedEffects
-                        ? theme.borderControl
-                        : theme.borderHairline,
-                    padding: BistreSpacing.steb(10, 7, 10, 7),
-                    child: InkText.caption(
-                      l10n.t(L10nKey.viewerMoreAttachments, {
-                        'count': overflow,
-                      }),
-                      color: theme.inkSecondary,
-                      fontWeight: FontWeight.w500,
-                      singleLine: true,
-                      tabularFigures: true,
+              ],
+              if (overflow > 0) ...[
+                if (files.isNotEmpty) const FolioDivider(),
+                AdaptiveTapTarget(
+                  child: BistreInteractive(
+                    key: const Key('sent_attachments_overflow'),
+                    focusBorderRadius: 0,
+                    semanticsLabel: l10n.t(L10nKey.viewerMoreAttachments, {
+                      'count': overflow,
+                    }),
+                    onTap: () => onOpenAttachment(
+                      attachments[kMaxInlineMessageAttachments],
                     ),
+                    builder: (_, hovered, focused) {
+                      final active = hovered || focused;
+                      final railColor = theme.reducedEffects
+                          ? theme.borderControl
+                          : theme.accentBrass;
+                      return Stack(
+                        children: [
+                          ColoredBox(
+                            color: active
+                                ? theme.hoverTint
+                                : const Color(0x00000000),
+                            child: BistreSpacing.steb(12, 7, 10, 7)
+                                .pad(
+                                  bistreRow(
+                                    [
+                                      BistreUiIcon.paperclip.glyph(
+                                        12,
+                                        theme.accentBrass,
+                                      ),
+                                      Directionality(
+                                        textDirection: TextDirection.ltr,
+                                        child: InkText.caption(
+                                          l10n.t(
+                                            L10nKey.viewerMoreAttachments,
+                                            {'count': overflow},
+                                          ),
+                                          color: theme.inkSecondary,
+                                          fontWeight: FontWeight.w500,
+                                          singleLine: true,
+                                          tabularFigures: true,
+                                        ),
+                                      ).exp,
+                                    ],
+                                    spacing: 8,
+                                    max: true,
+                                  ),
+                                )
+                                .constrain(minHeight: phone ? 48.0 : 32.0),
+                          ),
+                          if (active)
+                            PositionedDirectional(
+                              start: 0,
+                              top: 0,
+                              bottom: 0,
+                              width: 2,
+                              child: ColoredBox(color: railColor),
+                            ),
+                        ],
+                      );
+                    },
                   ),
                 ),
-            ],
-            spacing: BistreSpacing.s8,
-            runSpacing: 6,
-            center: true,
+              ],
+            ], max: true),
           ),
       ],
       spacing: BistreSpacing.s8,
