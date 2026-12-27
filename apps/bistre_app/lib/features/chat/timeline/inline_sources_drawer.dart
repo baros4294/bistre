@@ -86,9 +86,10 @@ class _InlineSourcesDrawerState extends State<InlineSourcesDrawer> {
         DisclosureReveal(
           open: _open,
           reduceMotionOverride: widget.reduceMotionOverride,
-          child: const EdgeInsetsDirectional.only(top: 8).pad(
+          child: const EdgeInsetsDirectional.only(top: 6).pad(
             bistreColumn([
-              for (var i = 0; i < widget.sources.length; i++)
+              for (var i = 0; i < widget.sources.length; i++) ...[
+                if (i > 0) const FolioDivider(),
                 buildGroundingSourceRow(
                   theme,
                   l10n,
@@ -97,7 +98,8 @@ class _InlineSourcesDrawerState extends State<InlineSourcesDrawer> {
                   onOpenLink: () => widget.onOpenLink(widget.sources[i].url),
                   onCopyLink: () => widget.onCopyLink(widget.sources[i].url),
                 ),
-            ], spacing: 6),
+              ],
+            ]),
           ),
         ),
       ], start: true),
