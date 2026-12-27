@@ -6,6 +6,14 @@
 
 Go all out for extraordinary, masterpiece-level craft across UI/UX, motion, architecture, and performance. Explicitly reject timid, safe, or lazy incremental tweaks: when a screen, interaction, or motion curve feels cramped, noisy, or compromised, replace the weak layer from scratch rather than patching around it (see `SOUL.md`). Every UI change must uphold show-don't-tell communication, unlimited-item scaling, vsync-native motion, and WCAG 2.2 AA accessibility.
 
+## Anti-Slop Originality and Architectural Line Separation
+
+Bistre's visual identity is a bespoke editorial atelier sheet, not a generic SaaS dashboard or card-in-card chat template:
+
+- Eliminate nested rounded boxes: never stack bordered rounded cards inside bordered rounded containers, double-bordered icon medallions, or bordered pill badges for plain counts and status labels.
+- Separate with architectural hairlines and tonal shifts: use full-bleed 1 px horizontal hairlines (`FolioDivider`), delicate 1 px vertical hairlines (`|`), borderless tonal tags, razor-crisp hairline progress rules, and directional 2.5 px accent rails (`accentBrass`) to establish hierarchy without visual clutter.
+- Borderless resting secondary actions: keep inline secondary controls (`Inspect`, `Stop`, attachment tiles, starter index rows, context chips) calm and borderless at rest, revealing quiet `hoverTint` washes on interaction while preserving crisp `borderControl` outlines in High Contrast (`reducedEffects`) mode.
+
 ## Palette Tokens
 
 Canonical presets live in `docs/tokens/sepia_palettes.json` and mirror `BistreThemePreset.presets` (`Warm Sepia`, `Deep Sepia`, `Warm Dark`, `Pure Black`). Surface separation uses 1px translucent hairline borders and stepped warm tonal layers (`bgCanvas` -> `bgSurface` -> `bgElevated`).

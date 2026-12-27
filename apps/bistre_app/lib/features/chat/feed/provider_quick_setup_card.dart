@@ -401,6 +401,10 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     );
     final reduce = widget.controller.reduceMotionOverride;
 
+    final hairline = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
+
     return bistreColumn([
       // Tier 1: Editorial Studio Hero directly on the warm folio canvas.
       FolioFadeSlide(
@@ -411,36 +415,15 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            bistrePanel(
-              theme.reducedEffects
-                  ? theme.bgSurface
-                  : BistreHsv.blendOver(
-                      theme.accentWax.withValues(
-                        alpha: theme.isDark ? 0.14 : 0.08,
-                      ),
-                      theme.bgCanvas,
-                    ),
-              radius: const BorderRadius.all(Radius.circular(20)),
-              border: theme.reducedEffects
-                  ? theme.borderControl
-                  : theme.accentWax.withValues(
-                      alpha: theme.isDark ? 0.22 : 0.14,
-                    ),
-              padding: const EdgeInsetsDirectional.all(4),
-              child: bistrePanel(
-                theme.bgElevated,
-                radius: BistreRadius.sheet,
-                border: theme.reducedEffects
-                    ? theme.borderControl
-                    : theme.borderHairline,
-                padding: const EdgeInsetsDirectional.all(12),
-                child: EngravedIcon(
-                  assetPath: 'assets/icons/bistre_icon.vec',
-                  semanticsLabel: l10n.t(L10nKey.appTitle),
-                  size: 30,
-                ),
+            bistreRow([
+              Container(width: 32, height: 1, color: hairline),
+              EngravedIcon(
+                assetPath: 'assets/icons/bistre_icon.vec',
+                semanticsLabel: l10n.t(L10nKey.appTitle),
+                size: 32,
               ),
-            ),
+              Container(width: 32, height: 1, color: hairline),
+            ], spacing: 14),
             const SizedBox(height: 18),
             InkText(
               l10n.t(L10nKey.providerSetupTitle),
@@ -461,57 +444,63 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
         ),
       ).centered,
       SizedBox(height: isPhone ? 18 : 26),
-      // Tier 2: Crisp editorial hairline setup surface on bgElevated.
+      // Tier 2: Architectural top/bottom hairline setup band on bgElevated.
       FolioFadeSlide(
         beginOffset: const Offset(0, 0.04),
         fade: true,
         duration: BistreMotion.arriving,
         delay: const Duration(milliseconds: 55),
         reduceMotionOverride: reduce,
-        child: bistrePanel(
-          theme.bgElevated,
+        child: DecoratedBox(
           key: const Key('quick_setup_card_surface'),
-          radius: BistreRadius.sheet,
-          border: theme.reducedEffects
-              ? theme.borderControl
-              : theme.borderHairline,
-          padding: bodyPad,
-          child: bistreColumn([
-            buildQuickSetupProviderSelector(
-              theme,
-              l10n,
-              starters: starters,
-              selected: selected,
-              customId: _kCustomId,
-              reduceMotionOverride: reduce,
-              onSelected: _selectOption,
-            ),
-            const SizedBox(height: 16),
-            FolioSwitchTransition(
-              transitionKey: selected?.id ?? '$_kCustomId:$_selectedPresetSlug',
-              beginOffset: const Offset(0, 0.015),
-              beginOpacity: 0.15,
-              duration: BistreMotion.arriving,
-              reduceMotionOverride: reduce,
-              child: bistreColumn(
-                _buildFields(theme, l10n, selected),
-                spacing: BistreSpacing.s12,
+          decoration: BoxDecoration(
+            color: theme.bgElevated,
+            border: theme.reducedEffects
+                ? Border.all(color: theme.borderControl)
+                : Border(
+                    top: BorderSide(color: theme.borderHairline),
+                    bottom: BorderSide(color: theme.borderHairline),
+                  ),
+          ),
+          child: bodyPad.pad(
+            bistreColumn([
+              buildQuickSetupProviderSelector(
+                theme,
+                l10n,
+                starters: starters,
+                selected: selected,
+                customId: _kCustomId,
+                reduceMotionOverride: reduce,
+                onSelected: _selectOption,
               ),
-            ),
-            if (_errorMessage != null) ...[
-              const SizedBox(height: 10),
-              buildQuickSetupErrorBanner(theme, _errorMessage),
-            ],
-            const SizedBox(height: 22),
-            FolioFadeSlide(
-              beginOffset: const Offset(0, 0.04),
-              fade: true,
-              duration: BistreMotion.arriving,
-              delay: const Duration(milliseconds: 100),
-              reduceMotionOverride: reduce,
-              child: _buildFooter(theme, l10n),
-            ),
-          ]),
+              const SizedBox(height: 16),
+              FolioSwitchTransition(
+                transitionKey:
+                    selected?.id ?? '$_kCustomId:$_selectedPresetSlug',
+                beginOffset: const Offset(0, 0.015),
+                beginOpacity: 0.15,
+                duration: BistreMotion.arriving,
+                reduceMotionOverride: reduce,
+                child: bistreColumn(
+                  _buildFields(theme, l10n, selected),
+                  spacing: BistreSpacing.s12,
+                ),
+              ),
+              if (_errorMessage != null) ...[
+                const SizedBox(height: 10),
+                buildQuickSetupErrorBanner(theme, _errorMessage),
+              ],
+              const SizedBox(height: 22),
+              FolioFadeSlide(
+                beginOffset: const Offset(0, 0.04),
+                fade: true,
+                duration: BistreMotion.arriving,
+                delay: const Duration(milliseconds: 100),
+                reduceMotionOverride: reduce,
+                child: _buildFooter(theme, l10n),
+              ),
+            ]),
+          ),
         ).constrain(maxWidth: 512).centered,
       ),
     ]);
