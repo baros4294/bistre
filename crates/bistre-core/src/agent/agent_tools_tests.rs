@@ -1416,17 +1416,22 @@ async fn dispatch_android_shell_uses_verified_narrowed_root_and_fails_closed_whe
                 ..
             } = ev
             {
-                let parsed: Value = serde_json::from_str(&action_json).unwrap_or_default();
-                let wd = parsed
-                    .get("work_dir")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned();
+                let (ok, output_text) = match serde_json::from_str::<Value>(&action_json) {
+                    Ok(parsed) => (
+                        true,
+                        parsed
+                            .get("work_dir")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_owned(),
+                    ),
+                    Err(err) => (false, format!("invalid host action json: {err}")),
+                };
                 host_actions.deliver(
                     &request_id,
                     crate::tools::computer_use::HostActionResponse {
-                        ok: true,
-                        output_text: wd,
+                        ok,
+                        output_text,
                         image_base64: None,
                     },
                 );
