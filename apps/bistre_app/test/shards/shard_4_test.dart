@@ -29,7 +29,8 @@ import '../shell/wave30_assistant_mcp_redesign_test.dart' as s27;
 import '../shell/wave31_sidebar_redesign_test.dart' as s29;
 import '../shell/wave46_export_bookmarks_schedules_test.dart' as s31;
 import '../shell/wave54_mobile_tablet_ergonomics_test.dart' as s33;
-import '../shell/wave60_window_chrome_split_pane_resize_test.dart' as s34;
+import '../shell/wave57_sidebar_bulk_search_test.dart' as s34;
+import '../shell/wave60_window_chrome_split_pane_resize_test.dart' as s35;
 import 'shard_harness.dart';
 
 /// Balanced Flutter test shard 4 (including tagged `ffi` round-trip).
@@ -65,9 +66,10 @@ const List<ShardSuite> shard4Suites = <ShardSuite>[
   ShardSuite('shell/wave46_export_bookmarks_schedules_test.dart', s31.main),
   ShardSuite('assistants/wave48_assistant_editor_redesign_test.dart', s32.main),
   ShardSuite('shell/wave54_mobile_tablet_ergonomics_test.dart', s33.main),
+  ShardSuite('shell/wave57_sidebar_bulk_search_test.dart', s34.main),
   ShardSuite(
     'shell/wave60_window_chrome_split_pane_resize_test.dart',
-    s34.main,
+    s35.main,
   ),
 ];
 

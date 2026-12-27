@@ -59,7 +59,7 @@ void registerSidebarRowOverflowTests() {
         expect(pop, findsOneWidget);
         expect(
           find.descendant(of: pop, matching: find.byType(ContextMenuRow)),
-          findsNWidgets(4),
+          findsNWidgets(6),
         );
         final firstFocus = FocusManager.instance.primaryFocus;
         await pumpAct(t, () => t.sendKeyEvent(LogicalKeyboardKey.arrowDown));
