@@ -333,6 +333,14 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
   String query,
   BistreLocalizationController l10n,
   FolioController ctrl,
+) => buildComposerTriggerResult(prefix, query, l10n, ctrl).items;
+
+/// Ranked slash/mention suggestions paired with the unfiltered candidate count for tabular readouts.
+({List<ComposerTriggerItem> items, int totalCount}) buildComposerTriggerResult(
+  String prefix,
+  String query,
+  BistreLocalizationController l10n,
+  FolioController ctrl,
 ) {
   ComposerTriggerItem entry(String t, L10nKey d, BistreUiIcon i) =>
       ComposerTriggerItem(
@@ -468,10 +476,13 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
     query: query,
     items: inputs,
   );
-  return <ComposerTriggerItem>[
-    for (final item in proj.items)
-      if (byId[item.id] case final candidate?) candidate,
-  ];
+  return (
+    items: <ComposerTriggerItem>[
+      for (final item in proj.items)
+        if (byId[item.id] case final candidate?) candidate,
+    ],
+    totalCount: candidates.length,
+  );
 }
 
 /// Builds the Thinking depth control when the active model supports text reasoning.
