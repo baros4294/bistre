@@ -220,10 +220,15 @@ class SettingsEntityTile extends StatelessWidget {
     final strong = selected || cardRow;
     final showRubric = !cardRow && selected && !suppressActiveChrome;
     return bistreRow([
-      if (showRubric)
-        const RubricMark.bar(height: 16)
-      else if (!cardRow && selected)
-        const SizedBox(width: kRubricMarkWidth + BistreSpacing.s8),
+      if (showRubric) ...[
+        SizedBox(
+          width: 2.5,
+          height: 18,
+          child: bistrePanel(theme.accentBrass, radius: BistreRadius.tiny),
+        ),
+        const SizedBox(width: 8.5),
+      ] else if (!cardRow && selected)
+        const SizedBox(width: 11),
       leading,
       const SizedBox(width: 10),
       bistreColumn([
@@ -458,19 +463,23 @@ class _SettingsMasterDetailPaneState extends State<SettingsMasterDetailPane> {
           );
         }
         final animatedMaster = _transitionGen > 0 && !widget.showingDetail
-            ? FolioFadeSlide(
-                key: ValueKey<int>(_transitionGen),
-                beginOffset: const Offset(-0.04, 0),
-                fade: true,
-                child: master,
+            ? RepaintBoundary(
+                child: FolioFadeSlide(
+                  key: ValueKey<int>(_transitionGen),
+                  beginOffset: const Offset(-0.04, 0),
+                  fade: true,
+                  child: master,
+                ),
               )
             : master;
         final animatedDetail = _transitionGen > 0 && widget.showingDetail
-            ? FolioFadeSlide(
-                key: ValueKey<int>(_transitionGen),
-                beginOffset: const Offset(0.04, 0),
-                fade: true,
-                child: detail,
+            ? RepaintBoundary(
+                child: FolioFadeSlide(
+                  key: ValueKey<int>(_transitionGen),
+                  beginOffset: const Offset(0.04, 0),
+                  fade: true,
+                  child: detail,
+                ),
               )
             : detail;
         return Stack(

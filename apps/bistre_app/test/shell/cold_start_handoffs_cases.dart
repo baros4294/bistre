@@ -3,7 +3,9 @@ import 'dart:io';
 
 import 'package:bistre_app/app/bistre_root_app_shell.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/shell/screen/folio_shell_overlays.dart';
 import 'package:bistre_app/features/shell/screen/folio_shell_screen.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -29,7 +31,7 @@ void registerColdStartHandoffsCases() {
       gw.kvMeta['agent.workspace_root'] = '/stale/workspace/root';
       final mainThread = gw.seedThread(title: 'Main Chat', updatedAtMs: 2000);
       gw.on<List<EngineThread>>('listThreads', (_) {
-        if (gw.callsTo('init').isEmpty) {
+        if (gw.callsTo('initAndLoadBootSnapshot').isEmpty) {
           throw StateError('engine_not_initialized');
         }
         return List<EngineThread>.of(gw.threads);
@@ -39,10 +41,10 @@ void registerColdStartHandoffsCases() {
       addTearDown(harness.dispose);
       final ctrl = harness.controller;
       expect(ctrl.bootState, BootState.loading);
-      // Desktop mounts WidgetsApp and FolioShellScreen eagerly on Frame 1 while FolioShellScreen
-      // paints the canvas gate via buildBootStateGate until BootState.ready.
-      expect(find.byType(WidgetsApp), findsOneWidget);
-      expect(find.byType(FolioShellScreen), findsOneWidget);
+      // Unified root boot gate paints a plain ColoredBox until BootState leaves loading.
+      expect(find.byType(ColoredBox), findsOneWidget);
+      expect(find.byType(WidgetsApp), findsNothing);
+      expect(find.byType(FolioShellScreen), findsNothing);
 
       // Deliver picker file, picker folder, and Quick Ask openThread before bootstrap completes.
       BistreAndroidHostCallbacks.handleHostCall(
@@ -189,8 +191,9 @@ void registerColdStartHandoffsCases() {
     );
     await Future<void>.delayed(Duration.zero);
 
-    expect(gw.callsTo('init'), hasLength(1));
-    expect(gw.callsTo('loadBootSnapshot'), hasLength(1));
+    expect(gw.callsTo('initAndLoadBootSnapshot'), hasLength(1));
+    expect(gw.callsTo('init'), isEmpty);
+    expect(gw.callsTo('loadBootSnapshot'), isEmpty);
     expect(localeSynced, isFalse);
     expect(ctrl.bootState, BootState.loading);
 
@@ -273,10 +276,10 @@ void registerColdStartHandoffsCases() {
   });
 
   testWidgets(
-    'Android BistreRootAppShell keeps bare ColoredBox placeholder before BootState.ready',
+    'BistreRootAppShell keeps bare ColoredBox placeholder before BootState.ready on desktop and Android',
     (tester) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      gw.seedThread(title: 'Android Boot', updatedAtMs: 2000);
+      gw.seedThread(title: 'Boot Shell', updatedAtMs: 2000);
       final l10n = BistreLocalizationController.fromPlatformLocale();
       final ctrl = FolioController(
         gateway: gw,
@@ -290,7 +293,6 @@ void registerColdStartHandoffsCases() {
           l10nController: l10n,
           folioController: ctrl,
           appTitle: () => 'Bistre',
-          isAndroidOverride: true,
           home: FolioShellScreen(controller: ctrl),
         ),
       );
@@ -304,6 +306,34 @@ void registerColdStartHandoffsCases() {
       expect(ctrl.bootState, BootState.ready);
       expect(find.byType(WidgetsApp), findsOneWidget);
       expect(find.byType(FolioShellScreen), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'buildBootStateGate renders a flat ColoredBox without spinner or vector icon while loading',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(ctrl.dispose);
+      await tester.pumpWidget(
+        BistreTheme(
+          data: BistreThemeData.warmSepia,
+          child: buildBootStateGate(
+            ctrl,
+            readyBuilder: (_) => const SizedBox.shrink(),
+          ),
+        ),
+      );
+      expect(ctrl.bootState, BootState.loading);
+      expect(find.byType(ColoredBox), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w.runtimeType.toString() == 'FolioProgressBar' ||
+              w.runtimeType.toString() == 'EngravedIcon',
+        ),
+        findsNothing,
+      );
     },
   );
 }

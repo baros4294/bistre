@@ -122,7 +122,7 @@ async fn assert_lightweight_queries_contract(thread_id: &str, node_id: &str) -> 
     assert_eq!(around.len(), 1);
 
     let unread = rpc_call_bin("list_unread_done_summary".to_owned(), "null".to_owned()).await?;
-    assert!(!unread.is_empty());
+    assert_ne!(unread.len(), 0);
 
     let checkpoints = bistre_protocol::decode_checkpoints(
         &rpc_call_bin(

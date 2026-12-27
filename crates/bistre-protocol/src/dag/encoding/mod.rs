@@ -14,7 +14,7 @@ use super::{NodeId, NodeKind, NodePayload};
 pub use canonical::encode_canonical_payload;
 use canonical::{serialize_canonical_payload, serialize_canonical_payload_into};
 
-const DOMAIN_TAG: &[u8] = b"bistre.dag.node.v1\0";
+const DOMAIN_TAG_V2: &[u8] = b"bistre.dag.node.v2\0";
 const MAX_RETAINED_SCRATCH_CAP: usize = 64 * 1024;
 
 thread_local! {
@@ -22,8 +22,23 @@ thread_local! {
 }
 
 pub(super) fn push_node_id_hex(buf: &mut Vec<u8>, id: &NodeId) {
-    let hex = id.to_hex();
-    buf.extend_from_slice(hex.as_bytes());
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = [0_u8; 64];
+    for (i, &byte) in id.as_bytes().iter().enumerate() {
+        let pos = i * 2;
+        if let (Some(&hi), Some(&lo)) = (
+            HEX.get(usize::from(byte >> 4)),
+            HEX.get(usize::from(byte & 0x0f)),
+        ) {
+            if let Some(dst) = out.get_mut(pos) {
+                *dst = hi;
+            }
+            if let Some(dst) = out.get_mut(pos + 1) {
+                *dst = lo;
+            }
+        }
+    }
+    buf.extend_from_slice(&out);
 }
 
 fn push_len_prefixed(buf: &mut Vec<u8>, bytes: &[u8]) {
@@ -38,23 +53,34 @@ fn hash_len_prefixed(hasher: &mut blake3::Hasher, bytes: &[u8]) {
     hasher.update(bytes);
 }
 
-fn hash_node_id(
+/// Computes the canonical 32-byte BLAKE3 digest of `payload` over its canonical JSON encoding.
+pub fn compute_payload_digest(payload: &NodePayload) -> BistreResult<[u8; 32]> {
+    with_encode_scratch(|buf| {
+        buf.clear();
+        serialize_canonical_payload_into(payload, buf)?;
+        Ok(*blake3::hash(buf).as_bytes())
+    })
+}
+
+/// Computes the deterministic v2 [`NodeId`] from `(thread_id, kind, parents, payload_digest)`
+/// without re-serializing or re-hashing the payload.
+#[must_use]
+pub fn compute_node_id_from_digest(
     thread_id: &str,
     kind: NodeKind,
     parents: &[NodeId],
-    canonical_payload: &[u8],
+    payload_digest: &[u8; 32],
 ) -> NodeId {
     let mut hasher = blake3::Hasher::new();
-    hasher.update(DOMAIN_TAG);
+    hasher.update(DOMAIN_TAG_V2);
     hash_len_prefixed(&mut hasher, thread_id.as_bytes());
     hash_len_prefixed(&mut hasher, kind.as_str().as_bytes());
     let parent_count = u64::try_from(parents.len()).unwrap_or(u64::MAX);
     hasher.update(&parent_count.to_le_bytes());
     for parent in parents {
-        let hex = parent.to_hex();
-        hash_len_prefixed(&mut hasher, hex.as_bytes());
+        hasher.update(parent.as_bytes());
     }
-    hash_len_prefixed(&mut hasher, canonical_payload);
+    hasher.update(payload_digest);
     NodeId::from_hash(hasher.finalize())
 }
 
@@ -67,21 +93,11 @@ pub fn compute_node_id_and_json(
     payload: &NodePayload,
 ) -> BistreResult<(NodeId, String)> {
     let bytes = serialize_canonical_payload(payload)?;
-    let id = hash_node_id(thread_id, kind, parents, &bytes);
+    let payload_digest = *blake3::hash(&bytes).as_bytes();
+    let id = compute_node_id_from_digest(thread_id, kind, parents, &payload_digest);
     let json = String::from_utf8(bytes)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "dag_payload_utf8"))?;
     Ok((id, json))
-}
-
-fn compute_node_id_into_buf(
-    buf: &mut Vec<u8>,
-    thread_id: &str,
-    kind: NodeKind,
-    parents: &[NodeId],
-    payload: &NodePayload,
-) -> BistreResult<NodeId> {
-    let prefix_len = write_thread_prefix(buf, thread_id);
-    compute_node_id_with_prefix(buf, prefix_len, kind, parents, payload)
 }
 
 pub(super) fn with_encode_scratch<R>(f: impl FnOnce(&mut Vec<u8>) -> R) -> R {
@@ -102,58 +118,51 @@ pub(super) fn with_encode_scratch<R>(f: impl FnOnce(&mut Vec<u8>) -> R) -> R {
 
 pub(super) fn write_thread_prefix(buf: &mut Vec<u8>, thread_id: &str) -> usize {
     buf.clear();
-    buf.extend_from_slice(DOMAIN_TAG);
+    buf.extend_from_slice(DOMAIN_TAG_V2);
     push_len_prefixed(buf, thread_id.as_bytes());
     buf.len()
 }
 
-pub(super) fn compute_node_id_with_prefix(
+pub(super) fn compute_payload_digest_into(
+    buf: &mut Vec<u8>,
+    payload: &NodePayload,
+) -> BistreResult<[u8; 32]> {
+    buf.clear();
+    serialize_canonical_payload_into(payload, buf)?;
+    Ok(*blake3::hash(buf).as_bytes())
+}
+
+pub(super) fn compute_node_id_with_prefix_digest(
     buf: &mut Vec<u8>,
     prefix_len: usize,
     kind: NodeKind,
     parents: &[NodeId],
-    payload: &NodePayload,
-) -> BistreResult<NodeId> {
+    payload_digest: &[u8; 32],
+) -> NodeId {
     buf.truncate(prefix_len);
     push_len_prefixed(buf, kind.as_str().as_bytes());
     let parent_count = u64::try_from(parents.len()).unwrap_or(u64::MAX);
     buf.extend_from_slice(&parent_count.to_le_bytes());
     for parent in parents {
-        buf.extend_from_slice(&64_u64.to_le_bytes());
-        push_node_id_hex(buf, parent);
+        buf.extend_from_slice(parent.as_bytes());
     }
-    let len_pos = buf.len();
-    buf.extend_from_slice(&[0_u8; 8]);
-    let payload_start = buf.len();
-    serialize_canonical_payload_into(payload, buf)?;
-    let payload_len = u64::try_from(buf.len().saturating_sub(payload_start)).unwrap_or(u64::MAX);
-    if let Some(len_slot) = buf.get_mut(len_pos..payload_start) {
-        len_slot.copy_from_slice(&payload_len.to_le_bytes());
-    }
-    Ok(NodeId::from_hash(blake3::hash(buf)))
+    buf.extend_from_slice(payload_digest);
+    NodeId::from_hash(blake3::hash(buf))
 }
 
-pub(super) fn compute_single_parent_node_id_with_prefix(
+pub(super) fn compute_single_parent_node_id_from_digest(
     buf: &mut Vec<u8>,
     prefix_len: usize,
     kind: NodeKind,
     parent: &NodeId,
-    payload: &NodePayload,
-) -> BistreResult<NodeId> {
+    payload_digest: &[u8; 32],
+) -> NodeId {
     buf.truncate(prefix_len);
     push_len_prefixed(buf, kind.as_str().as_bytes());
     buf.extend_from_slice(&1_u64.to_le_bytes());
-    buf.extend_from_slice(&64_u64.to_le_bytes());
-    push_node_id_hex(buf, parent);
-    let len_pos = buf.len();
-    buf.extend_from_slice(&[0_u8; 8]);
-    let payload_start = buf.len();
-    serialize_canonical_payload_into(payload, buf)?;
-    let payload_len = u64::try_from(buf.len().saturating_sub(payload_start)).unwrap_or(u64::MAX);
-    if let Some(len_slot) = buf.get_mut(len_pos..payload_start) {
-        len_slot.copy_from_slice(&payload_len.to_le_bytes());
-    }
-    Ok(NodeId::from_hash(blake3::hash(buf)))
+    buf.extend_from_slice(parent.as_bytes());
+    buf.extend_from_slice(payload_digest);
+    NodeId::from_hash(blake3::hash(buf))
 }
 
 /// Computes the deterministic thread-scoped content-addressed [`NodeId`] over
@@ -168,7 +177,17 @@ pub fn compute_node_id(
     parents: &[NodeId],
     payload: &NodePayload,
 ) -> BistreResult<NodeId> {
-    with_encode_scratch(|buf| compute_node_id_into_buf(buf, thread_id, kind, parents, payload))
+    with_encode_scratch(|buf| {
+        let payload_digest = compute_payload_digest_into(buf, payload)?;
+        let prefix_len = write_thread_prefix(buf, thread_id);
+        Ok(compute_node_id_with_prefix_digest(
+            buf,
+            prefix_len,
+            kind,
+            parents,
+            &payload_digest,
+        ))
+    })
 }
 
 /// Encodes raw bytes as lowercase hex without extra crate dependencies.

@@ -12,6 +12,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
+import '../../shell/chrome/model_picker_metadata.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/settings_editorial_surface.dart';
 import '../shell/settings_helpers.dart';
@@ -476,20 +477,22 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
         ),
       ],
       detailChildrenBuilder: (context, wide) => <Widget>[
-        FolioFadeSlide(
-          key: ValueKey<Object>((
-            _creating,
-            _subpage,
-            _selectedId,
-            _editingModelId,
-          )),
-          beginOffset: _subpage != 'main' || _creating
-              ? const Offset(0.03, 0)
-              : const Offset(0, 0.014),
-          fade: true,
-          duration: BistreMotion.travelling,
-          reduceMotionOverride: ctrl.reduceMotionOverride,
-          child: buildRightPane(),
+        RepaintBoundary(
+          child: FolioFadeSlide(
+            key: ValueKey<Object>((
+              _creating,
+              _subpage,
+              _selectedId,
+              _editingModelId,
+            )),
+            beginOffset: _subpage != 'main' || _creating
+                ? const Offset(0.03, 0)
+                : const Offset(0, 0.014),
+            fade: true,
+            duration: BistreMotion.travelling,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
+            child: buildRightPane(),
+          ),
         ),
       ],
     );
@@ -507,7 +510,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
     final filteredModels = fuzzyFilter<EngineProviderModel>(
       loadedModels,
       _modelFilter,
-      (m) => [m.displayName, m.id],
+      (m) => [m.displayName, m.id, ...capabilitySearchTokens(m.catalog)],
     );
 
     return bistreColumn([
@@ -733,6 +736,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
           buildProviderModelConfigRow(
             l10n,
             providerId: p.id,
+            isLocal: p.isLocal,
             loadingModels: loadingModels,
             loadedModels: loadedModels,
             filteredModels: filteredModels,

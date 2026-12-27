@@ -224,13 +224,15 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                         child: Focus(
                           focusNode: _activePaneFocus,
                           skipTraversal: true,
-                          child: FolioFadeSlide(
-                            key: ValueKey<SettingsTab>(activeTab),
-                            beginOffset: Offset(0, 0.018 * _tabDirection),
-                            fade: true,
-                            duration: BistreMotion.travelling,
-                            reduceMotionOverride: ctrl.reduceMotionOverride,
-                            child: buildActivePage(ctrl, activeTab),
+                          child: RepaintBoundary(
+                            child: FolioFadeSlide(
+                              key: ValueKey<SettingsTab>(activeTab),
+                              beginOffset: Offset(0, 0.018 * _tabDirection),
+                              fade: true,
+                              duration: BistreMotion.travelling,
+                              reduceMotionOverride: ctrl.reduceMotionOverride,
+                              child: buildActivePage(ctrl, activeTab),
+                            ),
                           ),
                         ),
                       ),
@@ -486,6 +488,12 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
   }) {
     final showResting = selected && !suppressActiveChrome;
     final hasSummary = summary != null && summary.isNotEmpty;
+    final activeFill = theme.reducedEffects
+        ? theme.bgElevated
+        : BistreHsv.blendOver(
+            theme.accentBrass.withValues(alpha: theme.isDark ? 0.14 : 0.08),
+            theme.bgElevated,
+          );
     return buildSettingsHoverTile(
       label: label,
       selected: selected,
@@ -493,7 +501,7 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
       onTap: onTap,
       builder: (_, hovered) => bistrePanel(
         showResting
-            ? theme.bgElevated
+            ? activeFill
             : (!selected && hovered ? theme.hoverTint : null),
         radius: BistreRadius.card,
         border: showResting && theme.reducedEffects
@@ -501,10 +509,16 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
             : null,
         padding: BistreSpacing.xy(12, hasSummary ? 10 : 9),
         child: bistreRow([
-          if (showResting)
-            RubricMark.bar(height: hasSummary ? 22 : 16)
-          else if (selected)
-            const SizedBox(width: kRubricMarkWidth + BistreSpacing.s8),
+          if (showResting) ...[
+            SizedBox(
+              key: const ValueKey<String>('settings_nav_active_rubric'),
+              width: 2.5,
+              height: hasSummary ? 24 : 18,
+              child: bistrePanel(theme.accentBrass, radius: BistreRadius.tiny),
+            ),
+            const SizedBox(width: 9.5),
+          ] else if (selected)
+            const SizedBox(width: 12),
           icon.glyph(16, selected ? theme.accentBrass : theme.inkSecondary),
           const SizedBox(width: 11),
           bistreColumn(

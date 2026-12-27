@@ -83,7 +83,7 @@ fn validate_fold_node(
     let fold_node = dag
         .get(&fold_id)
         .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-    match &fold_node.payload {
+    match fold_node.payload.as_ref() {
         NodePayload::BranchFold {
             folded_branch_head, ..
         } if folded_branch_head == head_id => {

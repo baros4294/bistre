@@ -84,6 +84,7 @@ impl InProcessEngine {
         parent_user_node_id: String,
         origin: agent::RunApprovalPolicy,
     ) -> BistreResult<String> {
+        self.await_boot_housekeeping().await;
         let permit = self.try_acquire_maintenance_read("run_store_swap_in_progress")?;
         let params = crate::CreateAgentRunParams {
             thread_id: turn.thread.id.clone(),

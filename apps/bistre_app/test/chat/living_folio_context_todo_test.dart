@@ -475,6 +475,7 @@ void registerLivingFolioContextTodoTests() {
         await gw.shutdown();
       });
       await ctrl.lifecycleController.bootstrap('memory');
+      await pumpEventQueue();
       final beforeCalls = gw.callsTo('listTodosForBranch').length;
 
       // Running or read-only todo calls must not trigger a refresh.

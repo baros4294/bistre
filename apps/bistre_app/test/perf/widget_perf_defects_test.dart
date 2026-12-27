@@ -53,8 +53,8 @@ void main() {
       postHashBlake3: 'bbb',
       createdAtMs: 1700,
     );
-    gw.on<EngineBootSnapshot?>(
-      'loadBootSnapshot',
+    gw.on<EngineBootSnapshot>(
+      'initAndLoadBootSnapshot',
       (_) => EngineBootSnapshot(
         health: const EngineHealth(
           coreVersion: kTestCoreVersion,
@@ -84,7 +84,8 @@ void main() {
     addTearDown(ctrl.dispose);
     await ctrl.lifecycleController.bootstrap('memory');
 
-    expect(gw.callsTo('loadBootSnapshot').length, 1);
+    expect(gw.callsTo('initAndLoadBootSnapshot').length, 1);
+    expect(gw.callsTo('loadBootSnapshot'), isEmpty);
     expect(gw.callsTo('loadSettings'), isEmpty);
     expect(gw.callsTo('listProviders'), isEmpty);
     expect(gw.callsTo('listAssistants'), isEmpty);
