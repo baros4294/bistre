@@ -64,25 +64,25 @@ List<BoxShadow> folioFloatingShadows(
   final tint = theme.isDark ? theme.scrim : theme.inkPrimary;
   return <BoxShadow>[
     BoxShadow(
-      color: tint.withValues(alpha: theme.isDark ? 0.38 : 0.06),
-      blurRadius: 6,
-      offset: const Offset(0, 2),
+      color: tint.withValues(alpha: theme.isDark ? 0.38 : 0.045),
+      blurRadius: theme.isDark ? 6 : 4,
+      offset: Offset(0, theme.isDark ? 2 : 1),
     ),
     BoxShadow(
-      color: tint.withValues(alpha: theme.isDark ? 0.54 : 0.11),
-      blurRadius: 28,
-      spreadRadius: -6,
-      offset: const Offset(0, 14),
+      color: tint.withValues(alpha: theme.isDark ? 0.54 : 0.08),
+      blurRadius: theme.isDark ? 28 : 18,
+      spreadRadius: theme.isDark ? -6 : -4,
+      offset: Offset(0, theme.isDark ? 14 : 8),
     ),
     if (focused) ...<BoxShadow>[
       BoxShadow(
-        color: theme.accentBrass.withValues(alpha: theme.isDark ? 0.34 : 0.22),
+        color: theme.accentBrass.withValues(alpha: theme.isDark ? 0.34 : 0.20),
         spreadRadius: 2.0,
       ),
       BoxShadow(
-        color: theme.accentBrass.withValues(alpha: theme.isDark ? 0.22 : 0.14),
-        blurRadius: 20,
-        offset: const Offset(0, 4),
+        color: theme.accentBrass.withValues(alpha: theme.isDark ? 0.22 : 0.11),
+        blurRadius: theme.isDark ? 20 : 14,
+        offset: Offset(0, theme.isDark ? 4 : 2),
       ),
     ],
   ];
@@ -95,15 +95,15 @@ List<BoxShadow> folioCardShadows(BistreThemeData theme) {
   final tint = theme.isDark ? theme.scrim : theme.inkPrimary;
   return <BoxShadow>[
     BoxShadow(
-      color: tint.withValues(alpha: theme.isDark ? 0.30 : 0.05),
-      blurRadius: 3,
+      color: tint.withValues(alpha: theme.isDark ? 0.30 : 0.04),
+      blurRadius: theme.isDark ? 3 : 2,
       offset: const Offset(0, 1),
     ),
     BoxShadow(
-      color: tint.withValues(alpha: theme.isDark ? 0.36 : 0.07),
-      blurRadius: 12,
-      spreadRadius: -3,
-      offset: const Offset(0, 4),
+      color: tint.withValues(alpha: theme.isDark ? 0.36 : 0.055),
+      blurRadius: theme.isDark ? 12 : 8,
+      spreadRadius: -2,
+      offset: Offset(0, theme.isDark ? 4 : 3),
     ),
   ];
 }

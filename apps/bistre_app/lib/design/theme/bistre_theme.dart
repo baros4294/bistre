@@ -437,25 +437,25 @@ class BistreThemeData {
 
   static const BistreThemeData warmSepia = BistreThemeData(
     isDark: false,
-    bgCanvas: Color(0xFFF6EFE2),
-    bgSurface: Color(0xFFEFE3CF),
-    bgElevated: Color(0xFFFFFDF8),
-    inkPrimary: Color(0xFF24160E),
-    inkSecondary: Color(0xFF594030),
-    inkMuted: Color(0xFF674D3C),
-    accentWax: Color(0xFF7C4300),
-    onAccentWax: Color(0xFFFFFDF8),
-    accentBrass: Color(0xFF7E4B10),
-    statusOk: Color(0xFF235739),
-    statusWarn: Color(0xFF7A4809),
-    statusErr: Color(0xFF942316),
-    borderHairline: Color(0x2E6B4B32),
-    borderControl: Color(0xFF836F5B),
-    selectionFill: Color(0x42DA8F3D),
-    hoverTint: Color(0x146B4B32),
-    scrim: Color(0x5224160E),
-    windowBorder: Color(0xFFD8C8B2),
-    codeBg: Color(0xFFEBE4D8),
+    bgCanvas: Color(0xFFFAF8F4),
+    bgSurface: Color(0xFFF1EDE6),
+    bgElevated: Color(0xFFFFFFFF),
+    inkPrimary: Color(0xFF1C1917),
+    inkSecondary: Color(0xFF4D453E),
+    inkMuted: Color(0xFF63594F),
+    accentWax: Color(0xFF842D14),
+    onAccentWax: Color(0xFFFFFFFF),
+    accentBrass: Color(0xFF78450B),
+    statusOk: Color(0xFF1E5938),
+    statusWarn: Color(0xFF784608),
+    statusErr: Color(0xFF9B2216),
+    borderHairline: Color(0x241C1917),
+    borderControl: Color(0xFF766D63),
+    selectionFill: Color(0x38C98A36),
+    hoverTint: Color(0x121C1917),
+    scrim: Color(0x4D1C1917),
+    windowBorder: Color(0xFFDDD6CC),
+    codeBg: Color(0xFFEAE5DC),
   );
 
   static const BistreThemeData warmDark = BistreThemeData(
@@ -487,6 +487,22 @@ class BistreThemeData {
 
   /// Recessed cool-slate unfilled track for the radial context gauge ring.
   Color get contextRingTrack => Color(isDark ? 0xFF444C5A : 0xFFC5CDD9);
+
+  /// Semantic recessed well fill derived from [hostSurface]: strictly darker
+  /// than [hostSurface] in both Light (shaded toward [inkPrimary]) and Dark /
+  /// Pure Black presets (shaded toward opaque [scrim]), eliminating inverted
+  /// bright washes in dark themes.
+  Color recessedSurfaceOn(
+    Color hostSurface, {
+    double lightDepth = 0.055,
+    double darkDepth = 0.42,
+  }) {
+    final target = isDark ? scrim.withValues(alpha: 1.0) : inkPrimary;
+    return Color.lerp(hostSurface, target, isDark ? darkDepth : lightDepth)!;
+  }
+
+  /// Default recessed surface recessed below [bgSurface].
+  Color get bgRecessed => recessedSurfaceOn(bgSurface);
 
   /// Code card body surface: uses OKLab-harmonized [codeBg] when no explicit syntax
   /// palette is selected, and the selected palette surface otherwise.

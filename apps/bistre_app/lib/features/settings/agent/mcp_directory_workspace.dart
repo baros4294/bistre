@@ -105,15 +105,7 @@ class _McpDirectoryWorkspaceState extends State<McpDirectoryWorkspace> {
   ) {
     final fill = _searchFocused || theme.reducedEffects
         ? theme.bgElevated
-        : (theme.isDark
-              ? BistreHsv.blendOver(
-                  theme.scrim.withValues(alpha: 0.28),
-                  theme.bgCanvas,
-                )
-              : BistreHsv.blendOver(
-                  theme.inkPrimary.withValues(alpha: 0.04),
-                  theme.bgCanvas,
-                ));
+        : theme.recessedSurfaceOn(theme.bgCanvas, lightDepth: 0.04);
     final border = _searchFocused
         ? theme.accentBrass
         : (theme.reducedEffects ? theme.borderControl : theme.borderHairline);
