@@ -51,6 +51,7 @@ plugins:
       bistre_require_technical_input_ltr: true
       bistre_forbid_hardcoded_ui_strings: true
       bistre_forbid_horizontal_extensible_chips: true
+      bistre_forbid_ai_slop_chrome: true
 
 linter:
   rules:

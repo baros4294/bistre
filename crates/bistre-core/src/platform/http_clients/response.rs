@@ -7,7 +7,7 @@ use bistre_protocol::{BistreError, BistreResult};
 use bytes::Bytes;
 use http::StatusCode;
 use http::header::{CONTENT_ENCODING, CONTENT_LENGTH, HeaderMap};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 use crate::platform::http_gzip::GzipStreamDecoder;
 
@@ -27,6 +27,7 @@ pub struct HttpResponse {
     status: StatusCode,
     headers: HeaderMap,
     body: mpsc::Receiver<Result<Bytes, HttpError>>,
+    terminal_err: Option<oneshot::Receiver<HttpError>>,
     unpause: Option<UnpauseHook>,
     cancel: Option<CancelHook>,
     read_timeout: Option<Duration>,
@@ -66,6 +67,7 @@ impl HttpResponse {
             status,
             headers,
             body,
+            terminal_err: None,
             unpause,
             cancel: None,
             read_timeout,
@@ -76,6 +78,14 @@ impl HttpResponse {
             },
             eof: false,
         }
+    }
+
+    pub(super) fn with_terminal_err(
+        mut self,
+        terminal_err: Option<oneshot::Receiver<HttpError>>,
+    ) -> Self {
+        self.terminal_err = terminal_err;
+        self
     }
 
     pub(super) fn with_cancel(mut self, cancel: Option<CancelHook>) -> Self {
@@ -127,6 +137,15 @@ impl HttpResponse {
             }
             let Some(chunk_res) = item else {
                 self.eof = true;
+                if let Some(mut err_rx) = self.terminal_err.take() {
+                    match err_rx.try_recv() {
+                        Ok(err) => return Err(err),
+                        Err(
+                            oneshot::error::TryRecvError::Empty
+                            | oneshot::error::TryRecvError::Closed,
+                        ) => {}
+                    }
+                }
                 return Ok(None);
             };
             let data = chunk_res?;
@@ -142,7 +161,7 @@ impl HttpResponse {
                 if let Some(chunk) = dec.next_output_chunk(self.eof).map_err(HttpError::msg)? {
                     return Ok(Some(chunk));
                 }
-                if dec.is_done() || self.eof {
+                if self.eof {
                     return Ok(None);
                 }
             } else {

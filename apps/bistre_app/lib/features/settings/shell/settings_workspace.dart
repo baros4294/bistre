@@ -10,6 +10,7 @@ import '../../../design/controls/press_feedback.dart';
 import '../../../design/layout/bistre_safe_area.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
+import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
@@ -170,6 +171,7 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                           selected: ctrl.settingsTab,
                           projection: ctrl.settingsProjection,
                           highlightedAnchorKey: ctrl.highlightedSettingKey,
+                          reduceMotionOverride: ctrl.reduceMotionOverride,
                           onSelected: (tab, [match]) {
                             ctrl.openSettingsAt(
                               match?.entry.tab ?? tab,
@@ -270,12 +272,14 @@ class _SearchableSettingsNav extends StatefulWidget {
     required this.projection,
     required this.onSelected,
     this.highlightedAnchorKey,
+    this.reduceMotionOverride = false,
   });
 
   final List<(SettingsTab, L10nKey, BistreUiIcon)> tabs;
   final SettingsTab selected;
   final EngineSettingsProjection projection;
   final String? highlightedAnchorKey;
+  final bool reduceMotionOverride;
   final void Function(SettingsTab tab, [SettingsSearchMatch? match]) onSelected;
 
   @override
@@ -365,54 +369,73 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
             onChanged: () => setState(_expandedTabs.clear),
           ),
           const SizedBox(height: BistreSpacing.s12),
-          for (final t in visible) ...[
-            _buildNavTile(
-              theme,
-              t.$3,
-              l10n.t(t.$2),
-              widget.selected == t.$1,
-              () => widget.onSelected(t.$1),
-            ),
-            const SizedBox(height: 3),
-            ...() {
-              final matches = settingsMatchingEntries(
-                l10n,
-                widget.projection,
-                t.$1,
-                q,
-              );
-              final isExpanded = _expandedTabs.contains(t.$1);
-              final hasOverflow =
-                  matches.length > kSettingsSearchCollapsedLimit;
-              final shown = isExpanded || !hasOverflow
-                  ? matches
-                  : matches.take(kSettingsSearchCollapsedLimit);
-              return <Widget>[
-                for (final match in shown)
-                  _buildSubItem(
-                    theme,
-                    label: match.label,
-                    onPressed: () => widget.onSelected(match.entry.tab, match),
-                    active:
-                        widget.highlightedAnchorKey == match.entry.anchorKey,
-                  ),
-                if (hasOverflow)
-                  _buildSubItem(
-                    theme,
-                    label: settingsSearchOverflowLabel(
-                      l10n,
-                      matches.length,
-                      expanded: isExpanded,
+          if (visible.isNotEmpty)
+            SlidingRubricSelectionRail<SettingsTab>(
+              selected: visible.any((t) => t.$1 == widget.selected)
+                  ? widget.selected
+                  : null,
+              itemIds: [for (final t in visible) t.$1],
+              reduceMotionOverride: widget.reduceMotionOverride,
+              barStartInset: 11,
+              builder: (_, keyFor, gliding) => bistreColumn([
+                for (final t in visible) ...[
+                  KeyedSubtree(
+                    key: keyFor(t.$1),
+                    child: _buildNavTile(
+                      theme,
+                      t.$3,
+                      l10n.t(t.$2),
+                      widget.selected == t.$1,
+                      () => widget.onSelected(t.$1),
+                      suppressActiveChrome: gliding && widget.selected == t.$1,
                     ),
-                    accent: true,
-                    expanded: isExpanded,
-                    onPressed: () => setState(() {
-                      if (!_expandedTabs.add(t.$1)) _expandedTabs.remove(t.$1);
-                    }),
                   ),
-              ];
-            }(),
-          ],
+                  const SizedBox(height: 3),
+                  ...() {
+                    final matches = settingsMatchingEntries(
+                      l10n,
+                      widget.projection,
+                      t.$1,
+                      q,
+                    );
+                    final isExpanded = _expandedTabs.contains(t.$1);
+                    final hasOverflow =
+                        matches.length > kSettingsSearchCollapsedLimit;
+                    final shown = isExpanded || !hasOverflow
+                        ? matches
+                        : matches.take(kSettingsSearchCollapsedLimit);
+                    return <Widget>[
+                      for (final match in shown)
+                        _buildSubItem(
+                          theme,
+                          label: match.label,
+                          onPressed: () =>
+                              widget.onSelected(match.entry.tab, match),
+                          active:
+                              widget.highlightedAnchorKey ==
+                              match.entry.anchorKey,
+                        ),
+                      if (hasOverflow)
+                        _buildSubItem(
+                          theme,
+                          label: settingsSearchOverflowLabel(
+                            l10n,
+                            matches.length,
+                            expanded: isExpanded,
+                          ),
+                          accent: true,
+                          expanded: isExpanded,
+                          onPressed: () => setState(() {
+                            if (!_expandedTabs.add(t.$1)) {
+                              _expandedTabs.remove(t.$1);
+                            }
+                          }),
+                        ),
+                    ];
+                  }(),
+                ],
+              ]),
+            ),
           BistreLiveStatus.text(
             visible.isEmpty ? l10n.t(L10nKey.settingsSearchEmpty) : '',
             color: theme.inkMuted,
@@ -429,30 +452,41 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
     BistreUiIcon icon,
     String label,
     bool selected,
-    VoidCallback onTap,
-  ) => buildSettingsHoverTile(
-    label: label,
-    selected: selected,
-    borderRadius: BistreRadius.card,
-    onTap: onTap,
-    builder: (_, hovered) => bistrePanel(
-      selected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
-      radius: BistreRadius.card,
-      border: selected
-          ? (theme.reducedEffects ? theme.borderControl : theme.borderHairline)
-          : null,
-      padding: BistreSpacing.xy(11, 8.5),
-      child: bistreRow([
-        if (selected) const RubricMark.bar(height: 16),
-        icon.glyph(15, selected ? theme.accentBrass : theme.inkSecondary),
-        const SizedBox(width: 10),
-        InkText(
-          label,
-          role: selected ? InkTextRole.labelStrong : InkTextRole.bodyCompact,
-          color: selected ? theme.inkPrimary : theme.inkSecondary,
-          singleLine: true,
-        ).exp,
-      ], max: true),
-    ),
-  );
+    VoidCallback onTap, {
+    bool suppressActiveChrome = false,
+  }) {
+    final showResting = selected && !suppressActiveChrome;
+    return buildSettingsHoverTile(
+      label: label,
+      selected: selected,
+      borderRadius: BistreRadius.card,
+      onTap: onTap,
+      builder: (_, hovered) => bistrePanel(
+        showResting
+            ? theme.bgElevated
+            : (!selected && hovered ? theme.hoverTint : null),
+        radius: BistreRadius.card,
+        border: showResting
+            ? (theme.reducedEffects
+                  ? theme.borderControl
+                  : theme.borderHairline)
+            : null,
+        padding: BistreSpacing.xy(11, 8.5),
+        child: bistreRow([
+          if (showResting)
+            const RubricMark.bar(height: 16)
+          else if (selected)
+            const SizedBox(width: kRubricMarkWidth + BistreSpacing.s8),
+          icon.glyph(15, selected ? theme.accentBrass : theme.inkSecondary),
+          const SizedBox(width: 10),
+          InkText(
+            label,
+            role: selected ? InkTextRole.labelStrong : InkTextRole.bodyCompact,
+            color: selected ? theme.inkPrimary : theme.inkSecondary,
+            singleLine: true,
+          ).exp,
+        ], max: true),
+      ),
+    );
+  }
 }

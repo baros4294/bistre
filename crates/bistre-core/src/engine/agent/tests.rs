@@ -579,7 +579,8 @@ async fn teardown_sqlite_write_barrier_blocks_overlapping_workers()
     let engine_for_stop = std::sync::Arc::clone(&engine);
     let tid_for_stop = thread_id.clone();
     let stop_task = crate::task_spawn::spawn_erased(async move {
-        engine_for_stop.stop_previous_run(&tid_for_stop).await;
+        let stop_res = engine_for_stop.stop_previous_run(&tid_for_stop).await;
+        assert!(stop_res.is_ok(), "stop_previous_run failed: {stop_res:?}");
     });
     tokio::task::yield_now().await;
 
@@ -1169,5 +1170,193 @@ fn agent_production_submodules_stay_within_sloc_budget() -> Result<(), Box<dyn s
         "engine/agent submodule SLOC budget violations: {}",
         violations.join("; ")
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn stop_previous_run_cancels_parked_runs_and_fails_unfinished_intents()
+-> Result<(), Box<dyn std::error::Error>> {
+    let data = tempfile::tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let now_ms = 1_700_000_000_000_i64;
+    let statuses = [
+        bistre_protocol::RunStatus::SleepPaused,
+        bistre_protocol::RunStatus::BackoffWait,
+        bistre_protocol::RunStatus::IndeterminateHalt,
+    ];
+    for status in statuses {
+        let thread = engine.storage.create_thread(
+            None,
+            &format!("parked-{}", status.as_str()),
+            bistre_protocol::ThreadMode::Act,
+            None,
+            None,
+        )?;
+        let user = engine.storage.append_node(
+            thread.id.clone(),
+            None,
+            bistre_protocol::NodeRole::User,
+            "seed".to_owned(),
+            None,
+        )?;
+        let run = engine
+            .storage
+            .create_agent_run(crate::CreateAgentRunParams {
+                thread_id: thread.id.clone(),
+                parent_run_id: None,
+                root_node_id: Some(user.id),
+                mode: bistre_protocol::ThreadMode::Act,
+                max_steps: 4,
+                unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
+                worktree_path: None,
+            })?;
+        for (idx, target_state) in [
+            bistre_storage::ToolIntentState::Pending,
+            bistre_storage::ToolIntentState::Executing,
+            bistre_storage::ToolIntentState::Indeterminate,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let call_id = format!("call_{idx}");
+            let _step =
+                engine
+                    .storage
+                    .commit_tool_pre_dispatch(bistre_storage::AtomicToolPreDispatch {
+                        run_id: run.id.clone(),
+                        step_index: u32::try_from(idx + 1)?,
+                        tool_call_id: call_id.clone(),
+                        tool_name: "read".to_owned(),
+                        risk_tier: bistre_protocol::ToolRiskTier::Tier0ReadOnly,
+                        idempotency_key: format!("{}:tool:{call_id}", run.id),
+                        arguments_json: "{}".to_owned(),
+                        replay_safe: true,
+                        now_ms,
+                    })?;
+            if target_state != bistre_storage::ToolIntentState::Pending {
+                engine.storage.transition_tool_execution_intent(
+                    run.id.clone(),
+                    call_id,
+                    target_state,
+                    now_ms,
+                )?;
+            }
+        }
+        crate::run_machine::transitions::transition_agent_run(
+            &engine.storage,
+            &run.id,
+            crate::AgentRunUpdate {
+                status: Some(status),
+                retry_after_ms: Some(Some(now_ms + 60_000)),
+                ..crate::AgentRunUpdate::default()
+            },
+        )?;
+
+        engine.clear_thread_messages(thread.id.clone()).await?;
+
+        let stored = engine
+            .storage
+            .get_agent_run(&run.id)?
+            .ok_or("missing run row")?;
+        assert_eq!(stored.status, bistre_protocol::RunStatus::Cancelled);
+        assert_eq!(stored.retry_after_ms, None);
+        let intents = engine.storage.list_tool_execution_intents(&run.id)?;
+        assert_eq!(intents.len(), 3);
+        assert!(
+            intents
+                .iter()
+                .all(|intent| intent.state == bistre_storage::ToolIntentState::Failed)
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn network_restored_skips_live_worker_threads_for_backoff_and_sleep_paused()
+-> Result<(), Box<dyn std::error::Error>> {
+    let data = tempfile::tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let now_ms = 1_700_000_000_000_i64;
+    let (backoff_thread, backoff_run_id, _backoff_guard) =
+        setup_guard_test_run(&engine, "live-backoff", "node-backoff")?;
+    let (sleep_thread, sleep_run_id, _sleep_guard) =
+        setup_guard_test_run(&engine, "live-sleep", "node-sleep")?;
+    for (rid, status, retry_ms) in [
+        (
+            &backoff_run_id,
+            bistre_protocol::RunStatus::BackoffWait,
+            Some(now_ms - 1_000),
+        ),
+        (&sleep_run_id, bistre_protocol::RunStatus::SleepPaused, None),
+    ] {
+        let _step =
+            engine
+                .storage
+                .commit_tool_pre_dispatch(bistre_storage::AtomicToolPreDispatch {
+                    run_id: rid.clone(),
+                    step_index: 1,
+                    tool_call_id: "call_live".to_owned(),
+                    tool_name: "shell".to_owned(),
+                    risk_tier: bistre_protocol::ToolRiskTier::Tier2ExternalSideEffect,
+                    idempotency_key: format!("{rid}:tool:call_live"),
+                    arguments_json: "{}".to_owned(),
+                    replay_safe: false,
+                    now_ms,
+                })?;
+        engine.storage.transition_tool_execution_intent(
+            rid.clone(),
+            "call_live".to_owned(),
+            bistre_storage::ToolIntentState::Executing,
+            now_ms,
+        )?;
+        crate::run_machine::transitions::transition_agent_run(
+            &engine.storage,
+            rid,
+            crate::AgentRunUpdate {
+                status: Some(status),
+                retry_after_ms: Some(retry_ms),
+                ..crate::AgentRunUpdate::default()
+            },
+        )?;
+    }
+
+    let live_threads = engine.live_worker_threads();
+    assert!(live_threads.contains(&backoff_thread));
+    assert!(live_threads.contains(&sleep_thread));
+    let mut settings = engine.storage.load_settings()?;
+    settings.wallet_daily_ceiling_micros = Some(bistre_protocol::MoneyMicros::from_micros(100));
+
+    let actions = agent::handle_power_event_at(
+        &engine.storage,
+        &settings,
+        &engine.events_tx,
+        SystemPowerEvent::NetworkRestored,
+        bistre_protocol::MoneyMicros::from_micros(500),
+        &live_threads,
+        now_ms,
+    )?;
+    assert_eq!(actions, Vec::new());
+
+    let backoff_run = engine
+        .storage
+        .get_agent_run(&backoff_run_id)?
+        .ok_or("missing backoff run")?;
+    assert_eq!(backoff_run.status, bistre_protocol::RunStatus::BackoffWait);
+    assert_eq!(backoff_run.retry_after_ms, Some(now_ms - 1_000));
+    let sleep_run = engine
+        .storage
+        .get_agent_run(&sleep_run_id)?
+        .ok_or("missing sleep run")?;
+    assert_eq!(sleep_run.status, bistre_protocol::RunStatus::SleepPaused);
+    for rid in [&backoff_run_id, &sleep_run_id] {
+        let intents = engine.storage.list_tool_execution_intents(rid)?;
+        assert_eq!(intents.len(), 1);
+        assert_eq!(
+            intents.first().map(|i| i.state),
+            Some(bistre_storage::ToolIntentState::Executing)
+        );
+    }
     Ok(())
 }

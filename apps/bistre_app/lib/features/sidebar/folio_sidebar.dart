@@ -9,6 +9,7 @@ import '../../design/controls/press_feedback.dart';
 import '../../design/layout/bistre_safe_area.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/motion/scroll_edge_fade.dart';
+import '../../design/motion/sliding_rubric_rail.dart';
 import '../../design/overlays/popover_placement.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
@@ -514,7 +515,14 @@ class _FolioSidebarState extends State<FolioSidebar> {
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
+    final theme = BistreTheme.of(context);
     final canDelete = ctrl.assistants.length > 1;
+    final selectedFill = theme.reducedEffects
+        ? theme.bgElevated
+        : BistreHsv.blendOver(
+            theme.accentWax.withValues(alpha: theme.isDark ? 0.18 : 0.11),
+            theme.bgSurface,
+          );
     return bistreColumn([
       BistreSpacing.only(b: 8).pad(
         SizedBox(
@@ -529,23 +537,47 @@ class _FolioSidebarState extends State<FolioSidebar> {
           ),
         ),
       ),
-      for (final assistant in ctrl.assistants)
-        AssistantListTile(
-          assistant: assistant,
-          isSelected: ctrl.activeAssistantId == assistant.id,
-          canDelete: canDelete,
-          reduceMotionOverride: ctrl.reduceMotionOverride,
-          onTap: () {
-            unawaited(
-              ctrl.assistantCatalogController.selectAssistant(assistant.id),
-            );
-            widget.onSelectThreadComplete();
-          },
-          onEdit: () => _openAssistantEditor(ctrl, initial: assistant),
-          onDelete: canDelete
-              ? () => unawaited(_confirmDeleteAssistant(l10n, ctrl, assistant))
-              : null,
-        ),
+      SlidingRubricSelectionRail<String>(
+        selected: ctrl.assistants.any((a) => a.id == ctrl.activeAssistantId)
+            ? ctrl.activeAssistantId
+            : null,
+        itemIds: [for (final a in ctrl.assistants) a.id],
+        reduceMotionOverride: ctrl.reduceMotionOverride,
+        borderRadius: const BorderRadius.all(Radius.circular(9)),
+        fillColor: selectedFill,
+        borderColor: theme.reducedEffects
+            ? theme.borderControl
+            : theme.bgSurface.withValues(alpha: 0),
+        barStartInset: 10,
+        builder: (_, keyFor, gliding) => bistreColumn([
+          for (final assistant in ctrl.assistants)
+            KeyedSubtree(
+              key: keyFor(assistant.id),
+              child: AssistantListTile(
+                assistant: assistant,
+                isSelected: ctrl.activeAssistantId == assistant.id,
+                suppressActiveChrome:
+                    gliding && ctrl.activeAssistantId == assistant.id,
+                canDelete: canDelete,
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+                onTap: () {
+                  unawaited(
+                    ctrl.assistantCatalogController.selectAssistant(
+                      assistant.id,
+                    ),
+                  );
+                  widget.onSelectThreadComplete();
+                },
+                onEdit: () => _openAssistantEditor(ctrl, initial: assistant),
+                onDelete: canDelete
+                    ? () => unawaited(
+                        _confirmDeleteAssistant(l10n, ctrl, assistant),
+                      )
+                    : null,
+              ),
+            ),
+        ]),
+      ),
     ]);
   }
 

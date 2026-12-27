@@ -8,19 +8,24 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import json
+import collections
 import struct
 from pathlib import Path
 from PIL import Image, ImageChops, ImageStat
 
+BLANK_STDDEV_THRESHOLD = 4.0
+LOOP_WRAP_DIFF_MAX = 1.0
+MIN_BROWSER_DELAY_MS = 16
 
-def _frame_timestamp_ms(frame_index: int, fps: float) -> int:
-    """Exact rounded timestamp in ms for a frame index at `fps` (60.0 -> 17/17/16 ms)."""
-    return round(frame_index * 1000.0 / fps)
+
+def _tick_duration_ms(frame_index: int, base_duration_ms: int) -> int:
+    """Return exact 60.000 fps alternating 16/17/17 ms ticks when base_duration_ms == 16."""
+    if base_duration_ms == 16:
+        return 16 if (frame_index % 3) == 0 else 17
+    return base_duration_ms
 
 
-def _parse_anmf_durations(raw_webp: bytes) -> list[int]:
-    """Extract per-frame ANMF chunk durations (in ms) from an animated WebP."""
+def _read_anmf_durations(raw_webp: bytes) -> list[int]:
     pos = 12
     durations: list[int] = []
     while pos + 8 <= len(raw_webp):
@@ -37,129 +42,67 @@ def _parse_anmf_durations(raw_webp: bytes) -> list[int]:
     return durations
 
 
-def _print_beat_summary(
-    manifest_path: Path,
-    anmf_durations: list[int],
-    fps: float,
-) -> None:
-    if not manifest_path.exists():
-        return
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    beats = manifest.get("beats", [])
-    if not beats:
-        return
-
-    # Map each ANMF frame to its [start_ms, end_ms) interval.
-    anmf_spans: list[tuple[int, int, int]] = []
-    t = 0
-    for d in anmf_durations:
-        anmf_spans.append((t, t + d, d))
-        t += d
-
-    print("\nPer-beat timing & ANMF motion FPS summary:")
-    print(
-        f"  {'Beat':<40} {'Duration':>8} {'ANMF':>5} "
-        f"{'MotionFrames':>12} {'MotionDelay(ms)':>16} {'MotionFPS':>10}"
-    )
-    print("  " + "-" * 97)
-    for beat in beats:
-        name = beat["name"]
-        b_start_ms = _frame_timestamp_ms(beat["start_frame"], fps)
-        b_end_ms = _frame_timestamp_ms(beat["end_frame"], fps)
-        b_dur_ms = b_end_ms - b_start_ms
-
-        beat_anmf = [
-            (s, e, d)
-            for (s, e, d) in anmf_spans
-            if e > b_start_ms and s < b_end_ms
-        ]
-
-        # Collect ANMF delays that fall strictly inside declared motion segments.
-        motion_delays: list[int] = []
-        for seg in beat.get("segments", []):
-            if seg.get("kind") != "motion":
-                continue
-            s_ms = _frame_timestamp_ms(seg["start_frame"], fps)
-            e_ms = _frame_timestamp_ms(seg["end_frame"], fps)
-            for fs, fe, d in anmf_spans:
-                # Frame center lies inside the motion segment.
-                mid = (fs + fe) * 0.5
-                if s_ms <= mid < e_ms:
-                    motion_delays.append(d)
-
-        if motion_delays:
-            m_min = min(motion_delays)
-            m_max = max(motion_delays)
-            m_avg = sum(motion_delays) / len(motion_delays)
-            m_fps = 1000.0 / m_avg if m_avg > 0 else 0.0
-            delay_str = f"{m_min}-{m_max} (avg {m_avg:.1f})"
-            fps_str = f"{m_fps:.1f} fps"
-        else:
-            delay_str = "-"
-            fps_str = "-"
-
-        print(
-            f"  {name:<40} {b_dur_ms / 1000.0:>7.2f}s {len(beat_anmf):>5d} "
-            f"{len(motion_delays):>12d} {delay_str:>16} {fps_str:>10}"
-        )
-
-
 def assemble_webp(
     frames_dir: Path,
     output_path: Path,
     width: int,
     height: int,
+    lossless: bool,
     quality: int,
     method: int,
-    fps: float,
+    duration_ms: int,
     keyframes_dir: Path | None,
 ) -> None:
+    if duration_ms < MIN_BROWSER_DELAY_MS:
+        raise SystemExit(
+            f"Refusing duration_ms={duration_ms} < {MIN_BROWSER_DELAY_MS} "
+            "(browsers clamp < 11 ms to 100 ms)"
+        )
+
     frame_paths = sorted(frames_dir.glob("frame_*.png"))
     if not frame_paths:
         raise SystemExit(f"No frame_*.png files found in {frames_dir}")
 
-    print(f"Loading {len(frame_paths)} source frames from {frames_dir} at {fps:.1f} fps...")
+    print(f"Loading {len(frame_paths)} source frames from {frames_dir}...")
     images: list[Image.Image] = []
-    durations_ms: list[int] = []
+    durations: list[int] = []
+    source_counts: list[int] = []
 
-    # Run-length encode ONLY exact byte-identical consecutive source PNGs (static holds),
-    # preserving every single distinct motion frame with exact 16/17 ms (60.0 fps) timing.
     last_bytes: bytes | None = None
-    run_start_idx = 0
-
     for idx, path in enumerate(frame_paths):
         raw = path.read_bytes()
+        tick_ms = _tick_duration_ms(idx, duration_ms)
         if raw == last_bytes and images:
+            durations[-1] += tick_ms
+            source_counts[-1] += 1
             continue
-        if last_bytes is not None:
-            dur = _frame_timestamp_ms(idx, fps) - _frame_timestamp_ms(run_start_idx, fps)
-            durations_ms.append(max(16, dur))
         with Image.open(path) as im:
             rgb = im.convert("RGB")
             if rgb.size != (width, height):
                 rgb = rgb.resize((width, height), Image.Resampling.LANCZOS)
+            last_bytes = raw
             images.append(rgb)
-        last_bytes = raw
-        run_start_idx = idx
-
-    final_dur = _frame_timestamp_ms(len(frame_paths), fps) - _frame_timestamp_ms(
-        run_start_idx, fps
-    )
-    durations_ms.append(max(16, final_dur))
+            durations.append(tick_ms)
+            source_counts.append(1)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
+    motion_src_frames = sum(1 for c in source_counts if c == 1)
+    hold_src_frames = len(frame_paths) - motion_src_frames
+    mode_label = "lossless" if lossless else "lossy"
     print(
-        f"Encoding {len(images)} unique frames ({len(frame_paths)} source ticks) "
-        f"at {width}x{height} (fps={fps:.1f}, quality={quality}, method={method})..."
+        f"Encoding {len(images)} coalesced frames ({motion_src_frames} motion + "
+        f"{len(images) - motion_src_frames} holds from {len(frame_paths)} source ticks, "
+        f"{hold_src_frames} held ticks) at {width}x{height} "
+        f"({mode_label}, quality={quality}, method={method})..."
     )
     images[0].save(
         output_path,
         format="WEBP",
         save_all=True,
         append_images=images[1:],
-        duration=durations_ms,
+        duration=durations,
         loop=0,
-        lossless=False,
+        lossless=lossless,
         quality=quality,
         method=method,
         minimize_size=True,
@@ -169,52 +112,57 @@ def assemble_webp(
     size_mb = size_bytes / (1024 * 1024)
     print(f"Wrote {output_path} ({size_mb:.2f} MB, {size_bytes:,} bytes)")
 
-    raw_webp = output_path.read_bytes()
-    anmf_durations = _parse_anmf_durations(raw_webp)
+    # Verify the written WebP by re-opening and inspecting ANMF chunk durations and pixels.
+    anmf_durations = _read_anmf_durations(output_path.read_bytes())
 
+    blank_indices: list[tuple[int, float]] = []
     with Image.open(output_path) as check:
         n_frames = getattr(check, "n_frames", 1)
+        first_rgb: Image.Image | None = None
+        last_rgb: Image.Image | None = None
+        for i in range(n_frames):
+            check.seek(i)
+            rgb = check.convert("RGB")
+            if i == 0:
+                first_rgb = rgb.copy()
+            if i == n_frames - 1:
+                last_rgb = rgb.copy()
+            max_std = max(ImageStat.Stat(rgb).stddev)
+            if max_std < BLANK_STDDEV_THRESHOLD:
+                blank_indices.append((i, max_std))
+
+        assert first_rgb is not None and last_rgb is not None
+        diff = ImageChops.difference(first_rgb, last_rgb)
+        loop_wrap_diff_mean = sum(ImageStat.Stat(diff).mean) / 3.0
+
         min_d = min(anmf_durations) if anmf_durations else 0
         max_d = max(anmf_durations) if anmf_durations else 0
         total_ms = sum(anmf_durations)
-        blank_frames: list[int] = []
-        first_rgb: Image.Image | None = None
-        last_rgb: Image.Image | None = None
-        for idx in range(n_frames):
-            check.seek(idx)
-            rgb = check.convert("RGB")
-            if idx == 0:
-                first_rgb = rgb.copy()
-            if idx == n_frames - 1:
-                last_rgb = rgb.copy()
-            stddev = ImageStat.Stat(rgb).stddev
-            if max(stddev) < 2.0:
-                blank_frames.append(idx)
-
-        loop_wrap_diff = 0.0
-        if first_rgb is not None and last_rgb is not None:
-            diff = ImageChops.difference(first_rgb, last_rgb)
-            loop_wrap_diff = sum(ImageStat.Stat(diff).mean) / 3.0
+        # Motion frames are ANMF frames with delay <= 20 ms (16-17 ms at 60.0 fps).
+        motion_delays = [d for d in anmf_durations if d <= 20]
+        motion_hist = dict(sorted(collections.Counter(motion_delays).items()))
+        hold_delays = [d for d in anmf_durations if d > 20]
+        effective_motion_fps = (
+            1000.0 * len(motion_delays) / sum(motion_delays)
+            if motion_delays
+            else 0.0
+        )
 
         print(
             f"Verified WebP: size={check.size}, anmf_frames={n_frames}, "
             f"total_ms={total_ms} ({total_ms / 1000.0:.2f}s), "
-            f"min_delay_ms={min_d}, max_delay_ms={max_d}, "
-            f"loop={check.info.get('loop')}, blank_frames={len(blank_frames)}, "
-            f"loop_wrap_diff_mean={loop_wrap_diff:.3f}"
+            f"size_mb={size_mb:.2f}, loop={check.info.get('loop')}"
         )
-        if min_d < 16:
-            raise SystemExit(
-                f"ERROR: Found ANMF frame delay < 16 ms ({min_d} ms); "
-                "browsers clamp < 11 ms to 100 ms."
-            )
-        if blank_frames:
-            raise SystemExit(
-                f"ERROR: Found {len(blank_frames)} blank/solid frame(s) in "
-                f"{output_path}: {blank_frames[:10]}"
-            )
-
-        _print_beat_summary(frames_dir / "demo_beats.json", anmf_durations, fps)
+        print(
+            f"Audit guards: blank_frames={len(blank_indices)}, "
+            f"loop_wrap_diff_mean={loop_wrap_diff_mean:.4f}, "
+            f"min_delay_ms={min_d}, max_delay_ms={max_d}"
+        )
+        print(
+            f"Motion pacing: motion_frames={len(motion_delays)} "
+            f"(effective_fps={effective_motion_fps:.2f}, hist_ms={motion_hist}), "
+            f"hold_or_keystroke_frames={len(hold_delays)}"
+        )
 
         if keyframes_dir is not None:
             keyframes_dir.mkdir(parents=True, exist_ok=True)
@@ -223,26 +171,45 @@ def assemble_webp(
             indices = [
                 int(n_frames * frac)
                 for frac in (
-                    0.01,
-                    0.09,
-                    0.18,
-                    0.27,
-                    0.36,
-                    0.45,
+                    0.0,
+                    0.06,
+                    0.14,
+                    0.22,
+                    0.30,
+                    0.38,
+                    0.46,
                     0.55,
                     0.64,
                     0.73,
                     0.82,
                     0.90,
                     0.96,
+                    0.999,
                 )
             ]
+            seen: set[int] = set()
             for idx in indices:
                 clamped = max(0, min(n_frames - 1, idx))
+                if clamped in seen:
+                    continue
+                seen.add(clamped)
                 check.seek(clamped)
                 out_kf = keyframes_dir / f"keyframe_{clamped:04d}.png"
                 check.convert("RGB").save(out_kf)
-            print(f"Extracted {len(indices)} keyframes to {keyframes_dir}")
+            print(f"Extracted {len(seen)} keyframes to {keyframes_dir}")
+
+        if blank_indices:
+            raise SystemExit(
+                f"FAIL-CLOSED: detected {len(blank_indices)} blank frame(s): {blank_indices[:5]}"
+            )
+        if min_d < MIN_BROWSER_DELAY_MS:
+            raise SystemExit(
+                f"FAIL-CLOSED: min ANMF delay {min_d} ms < {MIN_BROWSER_DELAY_MS} ms"
+            )
+        if loop_wrap_diff_mean >= LOOP_WRAP_DIFF_MAX:
+            raise SystemExit(
+                f"FAIL-CLOSED: loop_wrap_diff_mean={loop_wrap_diff_mean:.4f} >= {LOOP_WRAP_DIFF_MAX}"
+            )
 
 
 def main() -> None:
@@ -257,11 +224,17 @@ def main() -> None:
         type=Path,
         default=Path("docs/assets/bistre-demo-60fps.webp"),
     )
-    parser.add_argument("--width", type=int, default=1080)
-    parser.add_argument("--height", type=int, default=675)
-    parser.add_argument("--quality", type=int, default=80)
+    parser.add_argument("--width", type=int, default=1920)
+    parser.add_argument("--height", type=int, default=1080)
+    parser.add_argument(
+        "--lossless",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Encode lossless WebP (default: enabled for zero text/hairline artifacts).",
+    )
+    parser.add_argument("--quality", type=int, default=100)
     parser.add_argument("--method", type=int, default=4)
-    parser.add_argument("--fps", type=float, default=60.0)
+    parser.add_argument("--duration-ms", type=int, default=16)
     parser.add_argument("--keyframes-dir", type=Path, default=None)
     args = parser.parse_args()
 
@@ -270,9 +243,10 @@ def main() -> None:
         output_path=args.output,
         width=args.width,
         height=args.height,
+        lossless=args.lossless,
         quality=args.quality,
         method=args.method,
-        fps=args.fps,
+        duration_ms=args.duration_ms,
         keyframes_dir=args.keyframes_dir,
     )
 
