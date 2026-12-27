@@ -607,11 +607,37 @@ fn plain_text_flattens_nested_lists_images_links_and_math() {
 #[test]
 fn table_alignment_unknown_variant_round_trips_forward_compat()
 -> Result<(), Box<dyn std::error::Error>> {
-    let decoded: MarkdownTableAlignment = serde_json::from_str("\"future_align\"")?;
-    assert_eq!(decoded, MarkdownTableAlignment::Unknown);
-    assert_eq!(
-        serde_json::to_string(&MarkdownTableAlignment::Center)?,
-        "\"center\""
-    );
+    let frame = DisplayFrame {
+        schema_version: DISPLAY_FRAME_SCHEMA_VERSION,
+        frame_seq: 1,
+        content_dir: TextDir::Ltr,
+        blocks: vec![DisplayBlock {
+            id: "t1".to_owned(),
+            kind: DisplayBlockKind::Table {
+                alignments: vec![
+                    MarkdownTableAlignment::Center,
+                    MarkdownTableAlignment::Unknown,
+                ],
+                header: Vec::new(),
+                rows: Vec::new(),
+                csv: String::new(),
+                markdown: String::new(),
+            },
+        }],
+    };
+    let mut encoded = encode_display_frame(&frame)?;
+    let decoded = decode_display_frame(&encoded)?;
+    assert_eq!(decoded, frame);
+    // Replace the second alignment tag (4 = Unknown) with an unseen future wire tag (99).
+    let align_offset = encoded
+        .windows(2)
+        .position(|w| w == [2, 4])
+        .ok_or("alignment bytes not found")?
+        + 1;
+    if let Some(slot) = encoded.get_mut(align_offset) {
+        *slot = 99;
+    }
+    let future_decoded = decode_display_frame(&encoded)?;
+    assert_eq!(future_decoded, frame);
     Ok(())
 }

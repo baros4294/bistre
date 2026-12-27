@@ -5,8 +5,6 @@
 //! raw input or explicit trigger + query, and receive a deterministically ranked
 //! [`ActionStreamProjection`].
 
-use serde::{Deserialize, Serialize};
-
 /// Schema version for [`ActionStreamProjection`] wire payloads.
 pub const ACTION_STREAM_SCHEMA_VERSION: u32 = 1;
 
@@ -17,14 +15,12 @@ pub const DEFAULT_ACTION_STREAM_LIMIT: usize = 64;
 pub const MAX_ACTION_STREAM_LIMIT: usize = 256;
 
 /// Trigger surface routing an action-stream query.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ActionTriggerKind {
     #[default]
     Palette,
     Slash,
     Mention,
-    #[serde(other)]
     Unknown,
 }
 
@@ -40,8 +36,7 @@ impl ActionTriggerKind {
 }
 
 /// Origin category of an indexed action item.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ActionSourceKind {
     #[default]
     BuiltinCommand,
@@ -54,12 +49,11 @@ pub enum ActionSourceKind {
     Assistant,
     McpServer,
     BranchFork,
-    #[serde(other)]
     Unknown,
 }
 
 /// Parsed trigger route extracted from raw composer or palette text.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActionTriggerRoute {
     pub trigger: ActionTriggerKind,
     pub prefix: String,
@@ -69,57 +63,39 @@ pub struct ActionTriggerRoute {
 }
 
 /// One candidate entry submitted to the unified action stream ranker.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActionItemInput {
     pub id: String,
-    #[serde(default)]
     pub trigger: ActionTriggerKind,
-    #[serde(default)]
     pub source: ActionSourceKind,
-    #[serde(default, rename = "token")]
     pub command_text: String,
     pub label: String,
-    #[serde(default)]
     pub description: String,
-    #[serde(default)]
     pub section: String,
-    #[serde(default)]
     pub badge: String,
-    #[serde(default)]
     pub shortcut: String,
-    #[serde(default)]
     pub keywords: Vec<String>,
-    #[serde(default)]
     pub usage_count: u32,
-    #[serde(default)]
     pub recency_ms: i64,
-    #[serde(default)]
     pub is_key_combo: bool,
-    #[serde(default)]
     pub icon_key: String,
 }
 
 /// Request payload for [`query_action_stream`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActionQueryRequest {
-    #[serde(default)]
     pub trigger: ActionTriggerKind,
-    #[serde(default)]
     pub query: String,
-    #[serde(default)]
     pub raw_input: Option<String>,
-    #[serde(default)]
     pub limit: usize,
-    #[serde(default)]
     pub items: Vec<ActionItemInput>,
 }
 
 /// One ranked entry in [`ActionStreamProjection`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActionStreamItem {
     pub id: String,
     pub source: ActionSourceKind,
-    #[serde(rename = "token")]
     pub command_text: String,
     pub label: String,
     pub description: String,
@@ -132,7 +108,7 @@ pub struct ActionStreamItem {
 }
 
 /// Ranked projection returned by [`query_action_stream`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActionStreamProjection {
     pub schema_version: u32,
     pub route: ActionTriggerRoute,
@@ -511,11 +487,41 @@ mod tests {
     }
 
     #[test]
-    fn unknown_action_enums_decode_to_fallback() -> Result<(), Box<dyn std::error::Error>> {
-        let trig: ActionTriggerKind = serde_json::from_str("\"future_trigger\"")?;
-        assert_eq!(trig, ActionTriggerKind::Unknown);
-        let src: ActionSourceKind = serde_json::from_str("\"future_source\"")?;
-        assert_eq!(src, ActionSourceKind::Unknown);
+    fn unknown_action_enums_round_trip_and_reject_bad_tags()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let proj = ActionStreamProjection {
+            schema_version: ACTION_STREAM_SCHEMA_VERSION,
+            route: ActionTriggerRoute {
+                trigger: ActionTriggerKind::Unknown,
+                prefix: String::new(),
+                query: "q".to_owned(),
+                replace_start: 0,
+                replace_end: 1,
+            },
+            total_matches: 1,
+            items: vec![ActionStreamItem {
+                id: "u1".to_owned(),
+                source: ActionSourceKind::Unknown,
+                command_text: String::new(),
+                label: "Unknown".to_owned(),
+                description: String::new(),
+                section: String::new(),
+                badge: String::new(),
+                shortcut: String::new(),
+                is_key_combo: false,
+                icon_key: String::new(),
+                score: 0,
+            }],
+        };
+        let encoded = crate::encode_action_stream_projection(&proj)?;
+        let decoded = crate::decode_action_stream_projection(&encoded)?;
+        assert_eq!(decoded, proj);
+
+        let mut bad_route = crate::encode_action_trigger_route(&proj.route)?;
+        if let Some(tag) = bad_route.get_mut(1) {
+            *tag = 99;
+        }
+        assert!(crate::decode_action_trigger_route(&bad_route).is_err());
         Ok(())
     }
 }

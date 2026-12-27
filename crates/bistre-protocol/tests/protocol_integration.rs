@@ -4,15 +4,15 @@ use std::path::Path;
 
 use bistre_protocol::{
     BackgroundTaskStatus, BistreError, ChoicePresentation, ContextMentionKind, DiagnosticKey,
-    EngineEvent, GoalStatus, MarkdownTableAlignment, MoneyMicros, NodeRole, PromptScope,
-    ProviderDialect, RenderBadgeKind, RenderRowAction, RenderRowKind, RenderRowRole,
-    RenderStepKind, RenderTone, RewindFileAction, RewindMode, RpcMutabilityKind, RunStatus,
-    RunStepKind, ServiceTier, SettingId, SettingPlatform, SettingTabId, SpendPurpose, SteeringLane,
-    SubagentControlAction, SubagentInspectMode, SubagentTranscriptIndexRow, ThreadMode,
-    ToolApprovalDecision, ToolRiskTier, TrustPreset, UnattendedPolicy, VaultState,
-    atomic_write_bytes, build_search_snippet, classify_rpc_method, is_loopback_url,
-    normalize_path_lexical, project_node_meta_single_pass, relativize_under_data_dir,
-    resolve_base_url, resolve_endpoint, resolve_under_data_dir, run_machine::RunKind,
+    EngineEvent, GoalStatus, MoneyMicros, NodeRole, PromptScope, ProviderDialect, RenderBadgeKind,
+    RenderRowAction, RenderRowKind, RenderRowRole, RenderStepKind, RenderTone, RewindFileAction,
+    RewindMode, RpcMutabilityKind, RunStatus, RunStepKind, ServiceTier, SettingId, SettingPlatform,
+    SettingTabId, SpendPurpose, SteeringLane, SubagentControlAction, SubagentInspectMode,
+    SubagentTranscriptIndexRow, ThreadMode, ToolApprovalDecision, ToolRiskTier, TrustPreset,
+    UnattendedPolicy, VaultState, atomic_write_bytes, build_search_snippet, classify_rpc_method,
+    is_loopback_url, normalize_path_lexical, project_node_meta_single_pass,
+    relativize_under_data_dir, resolve_base_url, resolve_endpoint, resolve_under_data_dir,
+    run_machine::RunKind,
 };
 use serde::de::DeserializeOwned;
 use serde_json::json;
@@ -225,18 +225,12 @@ fn unit_enums_declare_serde_other() -> TestResult {
 
     let names: Vec<&str> = enums.iter().map(|(name, _)| name.as_str()).collect();
     let expected = vec![
-        "ActionSourceKind",
-        "ActionTriggerKind",
         "BackgroundTaskStatus",
-        "CalloutKind",
         "ChoicePresentation",
         "ContextMentionKind",
         "DiagnosticKey",
-        "DiffLineKind",
-        "DisplayRunKind",
         "GoalStatus",
         "HybridSourceKind",
-        "MarkdownTableAlignment",
         "MemoryScopeKind",
         "NodeKind",
         "NodeRole",
@@ -266,7 +260,6 @@ fn unit_enums_declare_serde_other() -> TestResult {
         "SteeringLane",
         "SubagentControlAction",
         "SubagentInspectMode",
-        "TextDir",
         "ThreadMode",
         "TodoProofKind",
         "TodoStatus",
@@ -331,10 +324,6 @@ fn unknown_variant_enums_decode_fallback() -> TestResult {
     assert_eq!(
         decode_unknown::<ContextMentionKind>()?,
         ContextMentionKind::Unknown
-    );
-    assert_eq!(
-        decode_unknown::<MarkdownTableAlignment>()?,
-        MarkdownTableAlignment::Unknown
     );
     assert_eq!(
         decode_unknown::<ProviderDialect>()?,

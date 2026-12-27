@@ -36,79 +36,39 @@ pub(super) const fn canonical_dialect(dialect: ProviderDialect) -> ProviderDiale
 }
 
 pub(crate) fn write_len(w: &mut BinWriter<'_>, len: usize) -> BistreResult<()> {
-    let n = u32::try_from(len).map_err(|_| decode_err())?;
-    w.write_u32(n);
-    Ok(())
+    w.write_len(len)
 }
 
 pub(crate) fn write_opt_i32(w: &mut BinWriter<'_>, opt: Option<i32>) {
-    match opt {
-        Some(v) => {
-            w.write_u8(1);
-            w.write_i32(v);
-        }
-        None => w.write_u8(0),
-    }
+    w.write_opt_i32(opt);
 }
 
 pub(crate) fn read_opt_i32(r: &mut BinReader<'_>) -> BistreResult<Option<i32>> {
-    match r.read_u8()? {
-        0 => Ok(None),
-        1 => r.read_i32().map(Some),
-        _ => Err(decode_err()),
-    }
+    r.read_opt_i32()
 }
 
 pub(crate) fn write_opt_i64(w: &mut BinWriter<'_>, opt: Option<i64>) {
-    match opt {
-        Some(v) => {
-            w.write_u8(1);
-            w.write_i64(v);
-        }
-        None => w.write_u8(0),
-    }
+    w.write_opt_i64(opt);
 }
 
 pub(crate) fn read_opt_i64(r: &mut BinReader<'_>) -> BistreResult<Option<i64>> {
-    match r.read_u8()? {
-        0 => Ok(None),
-        1 => r.read_i64().map(Some),
-        _ => Err(decode_err()),
-    }
+    r.read_opt_i64()
 }
 
 pub(crate) fn write_opt_bool(w: &mut BinWriter<'_>, opt: Option<bool>) {
-    match opt {
-        None => w.write_u8(0),
-        Some(false) => w.write_u8(1),
-        Some(true) => w.write_u8(2),
-    }
+    w.write_opt_bool(opt);
 }
 
 pub(crate) fn read_opt_bool(r: &mut BinReader<'_>) -> BistreResult<Option<bool>> {
-    match r.read_u8()? {
-        0 => Ok(None),
-        1 => Ok(Some(false)),
-        2 => Ok(Some(true)),
-        _ => Err(decode_err()),
-    }
+    r.read_opt_bool()
 }
 
 pub(crate) fn write_strings(w: &mut BinWriter<'_>, items: &[String]) -> BistreResult<()> {
-    write_len(w, items.len())?;
-    for s in items {
-        w.write_str(s)?;
-    }
-    Ok(())
+    w.write_strings(items)
 }
 
 pub(crate) fn read_strings(r: &mut BinReader<'_>) -> BistreResult<Vec<String>> {
-    let count = r.read_count()?;
-    let mut out = Vec::with_capacity(count.min(4096));
-    for _ in 0..count {
-        out.push(r.read_string()?);
-    }
-    Ok(out)
+    r.read_strings()
 }
 
 pub(super) const fn encode_vault_state(state: VaultState) -> u8 {

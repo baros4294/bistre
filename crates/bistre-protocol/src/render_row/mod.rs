@@ -1,6 +1,7 @@
 //! Pure, storage-independent flat `RenderRow` projection types for thin-glass UI rendering.
 
 mod binary;
+mod binary_parts;
 mod meta;
 mod project;
 mod project_turn;

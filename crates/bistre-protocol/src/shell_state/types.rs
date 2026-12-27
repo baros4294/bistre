@@ -1,7 +1,7 @@
 //! Wire types, slice bitmask constants, typed commands, and projected snapshots
 //! for the Rust-owned `ShellState` reducer.
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 /// Schema version for serialized `ShellStateSnapshot` and `ShellStateDelta` payloads.
 pub const SHELL_STATE_SCHEMA_VERSION: u32 = 1;
@@ -23,7 +23,7 @@ pub const SLICE_CONTEXT_USAGE: u32 = 1 << 12;
 pub const SLICE_ALL: u32 = (1 << 13) - 1;
 
 /// Engine boot lifecycle state projected to the shell glass.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ShellBootState {
     Ready,
@@ -34,7 +34,7 @@ pub enum ShellBootState {
 }
 
 /// Active sidebar tab.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ShellSidebarTab {
     Assistant,
@@ -44,7 +44,7 @@ pub enum ShellSidebarTab {
 }
 
 /// Target scope for setting or clearing a diagnostic banner.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ShellDiagnosticScope {
     Global,
@@ -55,7 +55,7 @@ pub enum ShellDiagnosticScope {
 }
 
 /// Minimal provider summary needed for active provider/model resolution and readiness.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ShellProviderInput {
     pub id: String,
     pub default_model: String,
@@ -64,7 +64,7 @@ pub struct ShellProviderInput {
 }
 
 /// Minimal assistant summary needed for resolution and sidebar filtering.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ShellAssistantInput {
     pub id: String,
     pub name: String,
@@ -79,7 +79,7 @@ pub struct ShellAssistantInput {
 }
 
 /// Minimal thread summary needed for ordering, filtering, and provider/model override resolution.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ShellThreadInput {
     pub id: String,
     pub title: String,
@@ -104,14 +104,14 @@ fn default_thread_mode() -> String {
 }
 
 /// Minimal pinned-node summary for sidebar search filtering.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ShellPinnedNodeInput {
     pub id: String,
     pub content: String,
 }
 
 /// Minimal agent-run summary matching #632 active run projection.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ShellRunInput {
     pub thread_id: String,
     pub is_active: bool,
@@ -120,7 +120,7 @@ pub struct ShellRunInput {
 }
 
 /// Global default provider/model settings from `settings.default_models`.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
 pub struct ShellDefaultModelsInput {
     #[serde(default)]
     pub global_provider_id: String,
@@ -133,7 +133,7 @@ pub struct ShellDefaultModelsInput {
     clippy::struct_excessive_bools,
     reason = "Wire DTO mirrors independent boolean user preferences."
 )]
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
 pub struct ShellSettingsInput {
     #[serde(default)]
     pub active_provider_id: String,
@@ -166,7 +166,7 @@ const fn default_true() -> bool {
 }
 
 /// Model capability metadata for composer readiness and controls.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
 pub struct ShellModelCapabilityInput {
     #[serde(default)]
     pub provider_id: String,
@@ -305,7 +305,7 @@ pub struct ShellStateDelta {
 }
 
 /// Typed shell intents/commands dispatched from Dart thin glass into Rust `ShellReducer`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
 pub enum ShellCommand {
     SyncCatalog {
