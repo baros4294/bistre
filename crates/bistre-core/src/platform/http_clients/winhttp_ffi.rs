@@ -299,7 +299,7 @@ pub(super) fn query_raw_headers_raw(raw_handle: *mut c_void) -> Result<String, H
 )]
 pub(super) fn send_and_receive_sync(request: &WinHttpHandle) -> Result<(), HttpError> {
     // SAFETY: `request.0` is a valid synchronous WinHTTP request handle.
-    let sent = unsafe { WinHttpSendRequest(request.0, ptr::null(), 0, ptr::null_mut(), 0, 0, 0) };
+    let sent = unsafe { WinHttpSendRequest(request.0, ptr::null(), 0, ptr::null(), 0, 0, 0) };
     if sent == 0 {
         return Err(winhttp_last_error("winhttp_send_failed"));
     }

@@ -113,15 +113,15 @@ impl AsyncOpContext {
     }
 }
 
+#[expect(
+    unsafe_code,
+    reason = "WinHTTP passes a UTF-16 peer IP string of `info_len` code units."
+)]
 fn check_connected_peer_is_public(info: *mut c_void, info_len: u32) -> bool {
     if info.is_null() || info_len == 0 {
         return false;
     }
     let len = usize::try_from(info_len).unwrap_or(0);
-    #[expect(
-        unsafe_code,
-        reason = "WinHTTP passes a UTF-16 peer IP string of `info_len` code units."
-    )]
     // SAFETY: WinHTTP passes a valid UTF-16 buffer of `info_len` `u16` units for CONNECTED_TO_SERVER.
     let wide = unsafe { std::slice::from_raw_parts(info.cast::<u16>(), len) };
     let trimmed = wide.split(|&c| c == 0).next().unwrap_or(&[]);
@@ -333,9 +333,9 @@ impl AsyncWinHttpRequest {
         let body_len =
             u32::try_from(self.ctx.body.len()).map_err(|_| HttpError::msg("body_too_large"))?;
         let body_ptr = if self.ctx.body.is_empty() {
-            ptr::null_mut()
+            ptr::null()
         } else {
-            self.ctx.body.as_ptr().cast::<c_void>().cast_mut()
+            self.ctx.body.as_ptr().cast::<c_void>()
         };
         let ctx_addr = Arc::as_ptr(&self.ctx) as usize;
         // SAFETY: `self.ctx.body` stays pinned in `AsyncOpContext` until `HANDLE_CLOSING`.
