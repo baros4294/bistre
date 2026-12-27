@@ -1,8 +1,12 @@
 //! Live model catalog resolution, provider model enrichment, and batch catalog RPCs.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
-use bistre_protocol::{BistreResult, ModelCatalogInfo, ProviderModelInfo, ProviderProfile};
+use bistre_protocol::{
+    BistreError, BistreResult, DiagnosticKey, ModelCatalogInfo, ProviderModelInfo, ProviderProfile,
+};
+use bistre_storage::StorageHandle;
 
 use crate::InProcessEngine;
 use crate::provider_prefs::{ProviderAdvancedPrefs, load_provider_advanced};
@@ -17,10 +21,21 @@ impl InProcessEngine {
         &self,
         provider_id: String,
     ) -> BistreResult<Vec<ProviderModelInfo>> {
-        let hydrated = self.require_hydrated_provider(&provider_id)?;
-        let adv = load_provider_advanced(&self.storage, &provider_id);
-        let profile = adv.speaking(&hydrated);
-        let keys = self.load_key_ring(&provider_id)?;
+        let storage = Arc::clone(&self.storage);
+        let vault = Arc::clone(&self.vault);
+        let (hydrated, adv, profile, keys) = crate::off_worker::blocking(move || {
+            let raw = storage
+                .get_provider(&provider_id)?
+                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            let hydrated =
+                crate::engine::execution_target::hydrate_provider_with_vault(&vault, raw);
+            let adv = load_provider_advanced(&storage, &provider_id);
+            let profile = adv.speaking(&hydrated);
+            let keys =
+                crate::engine::execution_target::load_key_ring_from_vault(&vault, &provider_id)?;
+            Ok((hydrated, adv, profile, keys))
+        })
+        .await?;
         let http = self.http_client()?;
         let models = fetch_models_with_auth(
             &http,
@@ -43,8 +58,13 @@ impl InProcessEngine {
         if clean.is_empty() {
             return Ok(None);
         }
-        let scope = self.catalog_scope(provider_id)?;
-        let adv = load_provider_advanced(&self.storage, provider_id);
+        let pid = provider_id.to_owned();
+        let (scope, adv) = crate::off_worker::off_worker(&self.storage, move |storage| {
+            let scope = catalog_scope_from_storage(storage, &pid)?;
+            let adv = load_provider_advanced(storage, &pid);
+            Ok((scope, adv))
+        })
+        .await?;
         let raw_rates = self.pricing().rates_for(&scope, clean).await;
         let snap = self.pricing().snapshot();
         Ok(build_model_catalog_info(&snap, &adv, clean, raw_rates))
@@ -96,13 +116,20 @@ impl InProcessEngine {
 
     /// The catalog scope of a saved provider; an unknown id is an error.
     pub(crate) fn catalog_scope(&self, provider_id: &str) -> BistreResult<CatalogScope> {
-        self.storage
-            .list_providers()?
-            .iter()
-            .find(|p| p.id == provider_id)
-            .map(CatalogScope::of)
-            .ok_or_else(|| crate::tool_spill::err_not_found("provider_missing"))
+        catalog_scope_from_storage(&self.storage, provider_id)
     }
+}
+
+fn catalog_scope_from_storage(
+    storage: &StorageHandle,
+    provider_id: &str,
+) -> BistreResult<CatalogScope> {
+    storage
+        .list_providers()?
+        .iter()
+        .find(|p| p.id == provider_id)
+        .map(CatalogScope::of)
+        .ok_or_else(|| crate::tool_spill::err_not_found("provider_missing"))
 }
 
 fn build_model_catalog_info(

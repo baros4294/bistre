@@ -180,3 +180,80 @@ async fn delete_provider_prunes_orphaned_prefs() -> TestResult {
     engine.shutdown().await?;
     Ok(())
 }
+
+fn assert_runs_on_blocking_pool<T, Fut>(
+    make_fut: impl FnOnce() -> Fut,
+) -> Result<T, Box<dyn std::error::Error>>
+where
+    Fut: Future<Output = T>,
+{
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .max_blocking_threads(1)
+        .enable_all()
+        .build()?;
+    rt.block_on(async move {
+        let (started_tx, started_rx) = std::sync::mpsc::channel::<()>();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let blocker = tokio::task::spawn_blocking(move || {
+            assert!(started_tx.send(()).is_ok(), "blocker must signal start");
+            assert!(
+                release_rx
+                    .recv_timeout(std::time::Duration::from_secs(5))
+                    .is_ok(),
+                "async side must release blocking pool"
+            );
+        });
+        started_rx.recv_timeout(std::time::Duration::from_secs(5))?;
+
+        let mut fut = Box::pin(make_fut());
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        let first_poll = std::pin::Pin::as_mut(&mut fut).poll(&mut cx);
+        release_tx.send(())?;
+        blocker.await?;
+
+        assert!(
+            matches!(first_poll, std::task::Poll::Pending),
+            "catalog RPC completed inline on the async worker instead of offloading to the blocking pool"
+        );
+        Ok(fut.await)
+    })
+}
+
+#[test]
+fn fetch_and_lookup_model_catalog_offload_to_blocking_pool() -> TestResult {
+    let dir = tempdir()?;
+    let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
+    engine
+        .pricing()
+        .publish(vec![sample_catalog_entry("test-vision-model")]);
+
+    let missing_fetch = assert_runs_on_blocking_pool(|| {
+        engine.fetch_provider_models_inner("missing-provider".to_owned())
+    })?;
+    let fetch_err = missing_fetch
+        .err()
+        .ok_or("expected StorageNotFound for missing provider")?;
+    assert_eq!(
+        fetch_err.key,
+        bistre_protocol::DiagnosticKey::StorageNotFound
+    );
+
+    let known = assert_runs_on_blocking_pool(|| {
+        engine.lookup_model_catalog_info_inner("openai", "test-vision-model")
+    })??
+    .ok_or("expected catalog info for published model")?;
+    assert_eq!(known.context_window, Some(128_000));
+    assert_eq!(known.reasoning, Some(true));
+
+    let missing_lookup = assert_runs_on_blocking_pool(|| {
+        engine.lookup_model_catalog_info_inner("missing-provider", "test-vision-model")
+    })?;
+    let lookup_err = missing_lookup
+        .err()
+        .ok_or("expected not found for missing provider")?;
+    assert_eq!(
+        lookup_err.key,
+        bistre_protocol::DiagnosticKey::StorageNotFound
+    );
+    Ok(())
+}
