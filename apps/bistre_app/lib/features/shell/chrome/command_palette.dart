@@ -7,7 +7,6 @@ import '../../../bridge/action_stream.dart';
 import '../../../design/controls/bistre_keyboard_listbox.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
-import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/primitives/ink_text_style.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -304,13 +303,27 @@ class _CommandPaletteState extends State<CommandPalette>
           announcement: entries.isEmpty ? '' : entries[clampedIndex].label,
         ),
         (entries.isEmpty
-                ? BistreLiveStatus.text(
-                    l10n.t(L10nKey.paletteEmpty),
-                    role: InkTextRole.bodyCompact,
-                    color: theme.inkMuted,
-                    textAlign: TextAlign.center,
-                    padding: const EdgeInsetsDirectional.all(BistreSpacing.s24),
-                    debounce: BistreLiveStatus.defaultDebounce,
+                ? FolioEmptyState(
+                    icon: BistreUiIcon.search,
+                    title: l10n.t(L10nKey.paletteEmpty),
+                    actionLabel: _query.trim().isEmpty
+                        ? null
+                        : l10n.t(L10nKey.settingsClearSearch),
+                    actionKey: _query.trim().isEmpty
+                        ? null
+                        : const ValueKey<String>('palette_empty_clear_search'),
+                    onAction: _query.trim().isEmpty
+                        ? null
+                        : () {
+                            queryController.clear();
+                            setState(() {
+                              _query = '';
+                              selectedIndex = 0;
+                            });
+                            queryFocus.requestFocus();
+                          },
+                    announce: true,
+                    padding: BistreSpacing.xy(20, BistreSpacing.s24),
                   )
                 : LayoutBuilder(
                     builder: (context, constraints) {

@@ -126,18 +126,10 @@ Widget _buildBootLoadingSurface(
       mainAxisSize: MainAxisSize.min,
       spacing: BistreSpacing.s16,
       children: [
-        bistrePanel(
-          theme.bgElevated,
-          radius: BistreRadius.sheet,
-          border: theme.reducedEffects
-              ? theme.borderControl
-              : theme.borderHairline,
-          padding: const EdgeInsetsDirectional.all(14),
-          child: const EngravedIcon(
-            assetPath: 'assets/icons/bistre_icon.vec',
-            semanticsLabel: '',
-            size: 28,
-          ),
+        const EngravedIcon(
+          assetPath: 'assets/icons/bistre_icon.vec',
+          semanticsLabel: '',
+          size: 32,
         ),
         SizedBox(
           width: 120,

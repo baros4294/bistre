@@ -159,11 +159,10 @@ class _RunsDockPanelState extends State<RunsDockPanel>
       L10nKey emptyKey,
       Widget Function(int) row,
     ) => count == 0
-        ? BistreSpacing.symV(6).pad(
-            bistreRow([
-              emptyIcon.glyph(13, theme.inkMuted),
-              InkText.compact(l10n.t(emptyKey), color: theme.inkMuted).exp,
-            ], spacing: 8),
+        ? FolioEmptyState.compact(
+            icon: emptyIcon,
+            title: l10n.t(emptyKey),
+            padding: BistreSpacing.symV(4),
           )
         : bistreColumn([
             for (var i = 0; i < count; i++) ...[
@@ -340,13 +339,15 @@ Widget _nextRequestSectionBody(
     return BistreLiveStatus.text(l10n.tRawKey(err), color: theme.statusErr);
   }
   if (req == null) {
-    return EngravedButton(
-      label: l10n.t(L10nKey.chatTurnRawRequest),
-      compact: true,
-      onPressed: () => unawaited(
+    return FolioEmptyState.compact(
+      icon: BistreUiIcon.code,
+      title: l10n.t(L10nKey.studioTabPrompt),
+      actionLabel: l10n.t(L10nKey.chatTurnRawRequest),
+      onAction: () => unawaited(
         controller.threadWorkspaceController.refreshPromptInspector(),
       ),
-    ).align(AlignmentDirectional.centerStart);
+      padding: BistreSpacing.symV(4),
+    );
   }
   final prettyBody = _prettyRequestJson(req.bodyJson);
   return bistreColumn(

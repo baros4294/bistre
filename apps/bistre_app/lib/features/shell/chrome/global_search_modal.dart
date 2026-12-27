@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_dropdown.dart';
+import '../../../design/motion/folio_loading_shimmer.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
@@ -260,30 +261,25 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
     BistreLocalizationController l10n,
     int clampedIndex,
   ) {
-    Widget emptyState(String text) => Center(
-      child: BistreSpacing.xy(BistreSpacing.s24, BistreSpacing.s24).pad(
-        Column(
-          mainAxisSize: MainAxisSize.min,
-          spacing: BistreSpacing.s8,
-          children: [
-            bistrePanel(
-              theme.bgSurface,
-              radius: BistreRadius.full,
-              border: theme.reducedEffects
-                  ? theme.borderControl
-                  : theme.borderHairline,
-              padding: const EdgeInsetsDirectional.all(9),
-              child: BistreUiIcon.search.glyph(15, theme.inkMuted),
-            ),
-            InkText.compact(
-              text,
-              color: theme.inkMuted,
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-      ),
-    );
+    final hasActiveFilters = (_selectedRole ?? _selectedDays) != null;
+    Widget emptyState(String text, {bool offerClearFilters = false}) =>
+        FolioEmptyState(
+          icon: BistreUiIcon.search,
+          title: text,
+          actionLabel: offerClearFilters && hasActiveFilters
+              ? l10n.t(L10nKey.searchFilterClear)
+              : null,
+          actionKey: offerClearFilters && hasActiveFilters
+              ? const ValueKey<String>('global_search_empty_clear_filters')
+              : null,
+          onAction: offerClearFilters && hasActiveFilters
+              ? () => _applyFilter(() {
+                  _selectedRole = null;
+                  _selectedDays = null;
+                })
+              : null,
+          padding: BistreSpacing.xy(20, BistreSpacing.s24),
+        );
     final trimmed = queryController.text.trim();
     if (!_canDispatch(trimmed)) {
       return emptyState(
@@ -299,9 +295,10 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
     return FolioAsyncPanel<List<EngineSearchHit>>(
       state: _panelState,
       reduceMotionOverride: widget.controller.reduceMotionOverride,
+      skeletonVariant: FolioSkeletonVariant.searchHits,
       onRetry: () => unawaited(_runSearch()),
       emptyAnnouncement: emptyLabel,
-      emptyBuilder: (_) => emptyState(emptyLabel),
+      emptyBuilder: (_) => emptyState(emptyLabel, offerClearFilters: true),
       builder: (_, hits) => ScrollEdgeFade.singleChild(
         fadeColor: theme.bgElevated,
         controller: scrollCtrl,
