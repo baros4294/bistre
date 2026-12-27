@@ -678,7 +678,7 @@ class _FolioComposerState extends State<FolioComposer> {
       ),
     );
 
-    final hPad = shortCompact ? 10.0 : (compact ? 16.0 : 20.0);
+    final hPad = shortCompact ? 10.0 : (compact ? 14.0 : 20.0);
     final sheetBody = bistreColumn([
       if (ctrl.pendingSteering.isNotEmpty)
         FolioFadeSlide(
@@ -714,9 +714,9 @@ class _FolioComposerState extends State<FolioComposer> {
         ),
       BistreSpacing.steb(
         hPad,
-        shortCompact ? 9 : (compact ? 12 : 13),
+        shortCompact ? 9 : (compact ? 11 : 13),
         hPad,
-        shortCompact ? 7 : 6,
+        shortCompact ? 7 : (compact ? 2 : 6),
       ).pad(
         shortCompact
             ? _buildCompactRow(context, info, composerField)
@@ -725,38 +725,51 @@ class _FolioComposerState extends State<FolioComposer> {
       if (shortCompact)
         _buildCompactTray(context, l10n, info)
       else if (compact)
-        BistreSpacing.steb(8, 2, 8, 9).pad(
-          bistreColumn([
-            bistreRow(
-              [
-                bistreWrap(
+        ComposerQuietControlsScope(
+          child: BistreSpacing.steb(0, 0, 0, 8).pad(
+            bistreColumn([
+              BistreSpacing.steb(10, 0, 10, 0).pad(
+                bistreRow(
                   [
-                    if (ctrl.hasConfiguredProvider &&
-                        ctrl.activeProvider != null)
-                      ComposerModelPill(controller: ctrl, compact: true),
-                    ComposerToolsControl(controller: ctrl, compact: true),
-                    ...buildComposerModelControls(ctrl, info, compact: true),
+                    bistreWrap(
+                      [
+                        if (ctrl.hasConfiguredProvider &&
+                            ctrl.activeProvider != null)
+                          ComposerModelPill(controller: ctrl, compact: true),
+                        ComposerToolsControl(controller: ctrl, compact: true),
+                        ...buildComposerModelControls(
+                          ctrl,
+                          info,
+                          compact: true,
+                        ),
+                      ],
+                      spacing: 2,
+                      runSpacing: 4,
+                      center: true,
+                    ).exp,
+                    _gauge(true),
                   ],
-                  spacing: 4,
-                  runSpacing: 6,
-                  center: true,
-                ).exp,
-                _gauge(true),
-              ],
-              spacing: 4,
-              max: true,
-            ),
-            SizedBox(
-              width: double.infinity,
-              child: bistreWrap(
-                [leadingCapsule(), ...trailingFor(true)],
-                spacing: 6,
-                runSpacing: 6,
-                alignment: WrapAlignment.spaceBetween,
-                center: true,
+                  spacing: 6,
+                  max: true,
+                ),
               ),
-            ),
-          ], spacing: 8),
+              BistreSpacing.steb(6, 0, 10, 0).pad(
+                SizedBox(
+                  width: double.infinity,
+                  child: bistreWrap(
+                    [
+                      bistreRow(_baseLeadingButtons(l10n), spacing: 2),
+                      ...trailingFor(true),
+                    ],
+                    spacing: 6,
+                    runSpacing: 6,
+                    alignment: WrapAlignment.spaceBetween,
+                    center: true,
+                  ),
+                ),
+              ),
+            ], spacing: 4),
+          ),
         )
       else
         BistreSpacing.steb(12, 2, 12, 10).pad(
