@@ -37,7 +37,10 @@ class SettingsDrilldownRow extends StatelessWidget {
       onTap: onTap,
       builder: (_, hovered) => bistrePanel(
         hovered ? theme.hoverTint : null,
-        padding: BistreSpacing.xy(BistreSpacing.s16, 13),
+        padding: BistreSpacing.xy(
+          icon == null ? BistreSpacing.s4 : BistreSpacing.s16,
+          13,
+        ),
         child: bistreRow(
           [
             if (icon case final lead?)
