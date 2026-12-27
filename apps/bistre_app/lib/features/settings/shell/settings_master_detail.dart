@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_controls.dart';
@@ -443,12 +445,19 @@ class _SettingsMasterDetailPaneState extends State<SettingsMasterDetailPane> {
           ),
         );
         if (wide) {
+          final railW = math.min(
+            textScaledWidth(
+              context,
+              (constraints.maxWidth * 0.25).clamp(
+                widget.desktopRailWidth,
+                312.0,
+              ),
+            ),
+            constraints.maxWidth * 0.36,
+          );
           return bistreRow(
             [
-              SizedBox(
-                width: textScaledWidth(context, widget.desktopRailWidth),
-                child: master,
-              ),
+              SizedBox(width: railW, child: master),
               const FolioDivider(vertical: true),
               detail.exp,
             ],

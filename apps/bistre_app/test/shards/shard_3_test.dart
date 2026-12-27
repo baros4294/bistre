@@ -13,6 +13,7 @@ import '../feed_paging_test.dart' as s04;
 import '../feed_reveal_nav_rail_test.dart' as s10;
 import '../markdown/markdown_parser_scaling_test.dart' as s02;
 import '../markdown/markdown_selection_copy_test.dart' as s01;
+import '../settings/settings_full_width_layout_test.dart' as s22;
 import '../settings/settings_providers_test.dart' as s06;
 import '../settings/settings_search_focus_test.dart' as s11;
 import '../shell/pasted_attachment_privacy_test.dart' as s03;
@@ -44,6 +45,7 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('chat/home_composer_redesign_motion_test.dart', s19.main),
   ShardSuite('studio/studio_subagents_editorial_test.dart', s20.main),
   ShardSuite('chat/wave22_diff_review_workbench_test.dart', s21.main),
+  ShardSuite('settings/settings_full_width_layout_test.dart', s22.main),
 ];
 
 void main() => runShard(shard3Suites);

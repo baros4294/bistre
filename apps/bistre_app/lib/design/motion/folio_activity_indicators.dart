@@ -72,7 +72,7 @@ class _StreamingPulseDotState extends State<StreamingPulseDot>
     with SingleTickerProviderStateMixin, _RepeatingMotionMixin {
   late final Animation<double> _curved = CurvedAnimation(
     parent: _controller,
-    curve: Curves.easeInOut,
+    curve: Curves.easeInOutSine,
   );
 
   @override
@@ -83,19 +83,40 @@ class _StreamingPulseDotState extends State<StreamingPulseDot>
 
   @override
   Widget build(BuildContext context) {
-    final color = widget.color ?? BistreTheme.of(context).accentBrass;
+    final theme = BistreTheme.of(context);
+    final color = widget.color ?? theme.accentBrass;
+    final reduced = BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    );
     final dot = RepaintBoundary(
       child: CustomPaint(
         size: Size.square(widget.size),
         painter: _AnimatedColorPainter(
           animation: _curved,
           color: color,
+          repaintKey: reduced,
           paintFrame: (canvas, size, t, c) {
-            final radius = (size.shortestSide * 0.5) * (0.82 + 0.18 * t);
+            final center = size.center(Offset.zero);
+            final maxR = size.shortestSide * 0.5;
+            if (!reduced) {
+              canvas.drawCircle(
+                center,
+                maxR * (0.92 + 0.34 * t),
+                Paint()
+                  ..style = PaintingStyle.stroke
+                  ..strokeWidth = 1.0
+                  ..color = c.withValues(alpha: c.a * (0.34 * (1.0 - t))),
+              );
+            }
+            final radius = maxR * (reduced ? 0.92 : 0.80 + 0.20 * t);
             canvas.drawCircle(
-              size.center(Offset.zero),
+              center,
               radius,
-              Paint()..color = c.withValues(alpha: c.a * (0.35 + 0.65 * t)),
+              Paint()
+                ..color = c.withValues(
+                  alpha: c.a * (reduced ? 1.0 : 0.48 + 0.52 * t),
+                ),
             );
           },
         ),
@@ -147,6 +168,11 @@ class FolioStreamingCursor extends StatefulWidget {
 
 class _FolioStreamingCursorState extends State<FolioStreamingCursor>
     with SingleTickerProviderStateMixin, _RepeatingMotionMixin {
+  late final Animation<double> _curved = CurvedAnimation(
+    parent: _controller,
+    curve: Curves.easeInOutSine,
+  );
+
   @override
   bool get repeatReduceMotionOverride => widget.reduceMotionOverride;
 
@@ -154,24 +180,32 @@ class _FolioStreamingCursorState extends State<FolioStreamingCursor>
   Duration get repeatPeriod => BistreMotion.cursorPeriod;
 
   @override
-  double get repeatLowerBound => 0.25;
-
-  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
+    final reduced = BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    );
     return RepaintBoundary(
       child: CustomPaint(
-        size: const Size(8, 16),
+        size: const Size(2.5, 15),
         painter: _AnimatedColorPainter(
-          animation: _controller,
+          animation: _curved,
           color: theme.accentWax,
-          paintFrame: (canvas, size, t, c) => canvas.drawRRect(
-            RRect.fromRectAndRadius(
-              Offset.zero & size,
-              const Radius.circular(2),
-            ),
-            Paint()..color = c.withValues(alpha: c.a * t.clamp(0.0, 1.0)),
-          ),
+          repaintKey: reduced,
+          paintFrame: (canvas, size, t, c) {
+            final breath = reduced ? 1.0 : t.clamp(0.0, 1.0);
+            final h = size.height * (reduced ? 1.0 : 0.88 + 0.12 * breath);
+            final top = (size.height - h) * 0.5;
+            final nibRect = Rect.fromLTWH(0, top, size.width, h);
+            canvas.drawRRect(
+              RRect.fromRectAndRadius(nibRect, const Radius.circular(1.25)),
+              Paint()
+                ..color = c.withValues(
+                  alpha: c.a * (reduced ? 1.0 : 0.34 + 0.66 * breath),
+                ),
+            );
+          },
         ),
       ),
     );
@@ -187,6 +221,7 @@ class FolioProgressBar extends StatefulWidget {
     required this.progress,
     this.color,
     this.height = 2.5,
+    this.borderless = false,
     this.reduceMotionOverride = false,
     this.semanticsLabel,
   });
@@ -194,6 +229,7 @@ class FolioProgressBar extends StatefulWidget {
   final double? progress;
   final Color? color;
   final double height;
+  final bool borderless;
   final bool reduceMotionOverride;
   final String? semanticsLabel;
 
@@ -298,23 +334,39 @@ class _FolioProgressBarState extends State<FolioProgressBar>
       value: pct,
       child: SizedBox(
         height: widget.height,
-        child: bistrePanel(
-          theme.bgSurface,
-          border: theme.borderControl,
-          radius: BorderRadius.zero,
-          child: RepaintBoundary(
-            child: CustomPaint(
-              size: Size.infinite,
-              painter: _AnimatedColorPainter(
-                animation: _controller,
-                color: widget.color ?? theme.accentBrass,
-                repaintKey: key,
-                paintFrame: (canvas, size, t, c) =>
-                    _paintBar(canvas, size, t, c, isRtl),
+        child: widget.borderless && !theme.reducedEffects
+            ? ColoredBox(
+                color: theme.borderHairline,
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    size: Size.infinite,
+                    painter: _AnimatedColorPainter(
+                      animation: _controller,
+                      color: widget.color ?? theme.accentBrass,
+                      repaintKey: key,
+                      paintFrame: (canvas, size, t, c) =>
+                          _paintBar(canvas, size, t, c, isRtl),
+                    ),
+                  ),
+                ),
+              )
+            : bistrePanel(
+                theme.bgSurface,
+                border: theme.borderControl,
+                radius: BorderRadius.zero,
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    size: Size.infinite,
+                    painter: _AnimatedColorPainter(
+                      animation: _controller,
+                      color: widget.color ?? theme.accentBrass,
+                      repaintKey: key,
+                      paintFrame: (canvas, size, t, c) =>
+                          _paintBar(canvas, size, t, c, isRtl),
+                    ),
+                  ),
+                ),
               ),
-            ),
-          ),
-        ),
       ),
     );
   }
