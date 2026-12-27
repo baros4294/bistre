@@ -248,7 +248,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
                 primary: false,
                 padding: listPad,
                 itemCount: visible.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 10),
+                separatorBuilder: (_, _) => const FolioDivider(),
                 itemBuilder: (_, i) {
                   final t = visible[i];
                   final matches = settingsMatchingEntries(

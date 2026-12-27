@@ -2,6 +2,7 @@ import '../bridge/engine_event_bin_test.dart' as s21;
 import '../chat/chat_runs_approvals_test.dart' as s05;
 import '../chat/voice_playback_dictation_test.dart' as s13;
 import '../design/wave14_overlay_motion_test.dart' as s24;
+import '../design/wave25_shortcuts_focus_test.dart' as s25;
 import '../ffi_roundtrip_test.dart' as s03;
 import '../gateway/engine_events_test.dart' as s14;
 import '../gateway/engine_records_test.dart' as s15;
@@ -11,6 +12,7 @@ import '../markdown/diagram_svg_scaling_test.dart' as s01;
 import '../perf/single_pass_streaming_test.dart' as s23;
 import '../perf/ui_frame_jank_trace_test.dart' as s08;
 import '../perf/widget_perf_defects_test.dart' as s09;
+import '../platform/calm_chime_test.dart' as s26;
 import '../platform/host_action_l10n_suite.dart' as s16;
 import '../platform/windows_audio_contract_test.dart' as s18;
 import '../settings/settings_display_prefs_test.dart' as s04;
@@ -46,6 +48,8 @@ const List<ShardSuite> shard4Suites = <ShardSuite>[
   ShardSuite('shell/lazy_boot_idle_eviction_test.dart', s22.main),
   ShardSuite('perf/single_pass_streaming_test.dart', s23.main),
   ShardSuite('design/wave14_overlay_motion_test.dart', s24.main),
+  ShardSuite('design/wave25_shortcuts_focus_test.dart', s25.main),
+  ShardSuite('platform/calm_chime_test.dart', s26.main),
 ];
 
 void main() => runShard(shard4Suites);

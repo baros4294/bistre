@@ -7,7 +7,6 @@ import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
-import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -372,14 +371,25 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
       ],
       if (_openFilterMenu.isEmpty) ...[
         if (listItems.isEmpty)
-          BistreLiveStatus.text(
-            query.isEmpty
+          FolioEmptyState.compact(
+            icon: query.isEmpty ? BistreUiIcon.server : BistreUiIcon.search,
+            title: query.isEmpty
                 ? tr(L10nKey.providerStatusNotConnected)
                 : tr(L10nKey.chatModelNoMatches, {'query': query}),
-            role: InkTextRole.bodyCompact,
-            color: theme.inkMuted,
-            padding: BistreSpacing.xy(0, BistreSpacing.s12),
-            debounce: BistreLiveStatus.defaultDebounce,
+            actionLabel: hasActiveFilter
+                ? tr(L10nKey.settingsClearSearch)
+                : null,
+            actionKey: hasActiveFilter
+                ? const ValueKey<String>('model_picker_empty_clear')
+                : null,
+            onAction: hasActiveFilter
+                ? () => setState(() {
+                    _queryCtrl.clear();
+                    _providerFilter = _vendorFilter = _openFilterMenu = '';
+                  })
+                : null,
+            announce: true,
+            padding: BistreSpacing.xy(2, 10),
           )
         else
           ScrollEdgeFade(
