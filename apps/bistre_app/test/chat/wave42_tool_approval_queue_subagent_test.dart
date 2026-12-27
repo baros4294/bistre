@@ -258,6 +258,7 @@ void main() {
       final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Untitled');
       addTearDown(ctrl.dispose);
       await ctrl.lifecycleController.bootstrap('memory');
+      await ctrl.threadController.selectThread(thread.id);
       ctrl.session.pendingSteeringByThread[thread.id] = [
         EngineSteeringMessage(
           id: 'st-1',
