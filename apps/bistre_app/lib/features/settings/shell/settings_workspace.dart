@@ -441,7 +441,6 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
       border: selected
           ? (theme.reducedEffects ? theme.borderControl : theme.borderHairline)
           : null,
-      boxShadow: selected ? theme.cardShadow : null,
       padding: BistreSpacing.xy(11, 8.5),
       child: bistreRow([
         if (selected) const RubricMark.bar(height: 16),

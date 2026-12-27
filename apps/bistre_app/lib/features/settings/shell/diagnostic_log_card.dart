@@ -13,6 +13,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import 'settings_editorial_surface.dart';
 import 'settings_helpers.dart' show SettingsControllerListenerMixin;
 import 'settings_search.dart';
 
@@ -53,8 +54,7 @@ class MobileSettingsCard extends StatelessWidget {
     return bistrePanel(
       theme.bgElevated,
       radius: BistreRadius.surface,
-      border: theme.borderHairline,
-      boxShadow: theme.cardShadow,
+      border: theme.reducedEffects ? theme.borderControl : theme.borderHairline,
       child: bistreColumn([
         Semantics(
           hint: summary,
@@ -274,7 +274,7 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
         child: BistreSpacing.steb(BistreSpacing.s16, 0, BistreSpacing.s16, 14)
             .pad(
               bistreColumn([
-                FolioSurface(
+                SettingsEditorialPanel(
                   borderRadius: BistreRadius.r8,
                   padding: const EdgeInsetsDirectional.all(10),
                   child: SingleChildScrollView(
