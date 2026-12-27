@@ -17,6 +17,7 @@ import '../../subagents/subagent_live_drawer.dart';
 import '../../subagents/subagent_overlay_coordinator.dart';
 import '../chrome/command_palette.dart';
 import '../chrome/global_search_modal.dart';
+import '../chrome/shortcuts_overlay.dart';
 import '../chrome/thread_export_sheet.dart';
 import '../controller/folio_controller.dart';
 import 'folio_shell_parts.dart';
@@ -24,6 +25,7 @@ import 'folio_shell_parts.dart';
 /// True when any shell modal overlay (palette, session tree, rewind, pins, or previews) is open.
 bool hasFolioModalOverlayOpen(FolioController ctrl) =>
     ctrl.commandPaletteOpen ||
+    ctrl.shortcutsOverlayOpen ||
     ctrl.prefs.globalSearchOpen ||
     ctrl.rewindMenuOpen ||
     ctrl.pinnedPanelOpen ||
@@ -161,39 +163,53 @@ Widget buildFolioModalOverlays({
   required void Function(EngineSearchHit hit, String query)
   onSelectGlobalSearchHit,
   String globalSearchInitialQuery = '',
-}) => ListenableSelector<Object>(
-  listenable: controller,
-  selector: () => (
-    controller.settingsOpen,
-    controller.workbenchOpen,
-    controller.inspectedSubagentRun,
-    controller.commandPaletteOpen,
-    controller.prefs.globalSearchOpen,
-    controller.rewindMenuOpen,
-    controller.rewindCheckpointId,
-    controller.pinnedPanelOpen,
-    controller.inspectingTurnNode,
-    controller.previewingAttachment,
-    controller.reduceMotionOverride,
-  ),
-  builder: (context, _, _) => _overlayStack(<Widget>[
-    ..._buildNavigationOverlays(
-      context,
-      controller,
-      canDockInspector: canDockInspector,
+}) => Stack(
+  fit: StackFit.expand,
+  children: [
+    ListenableSelector<Object>(
+      listenable: controller,
+      selector: () => (
+        controller.settingsOpen,
+        controller.workbenchOpen,
+        controller.inspectedSubagentRun,
+        controller.commandPaletteOpen,
+        controller.prefs.globalSearchOpen,
+        controller.rewindMenuOpen,
+        controller.rewindCheckpointId,
+        controller.pinnedPanelOpen,
+        controller.inspectingTurnNode,
+        controller.previewingAttachment,
+        controller.reduceMotionOverride,
+      ),
+      builder: (context, _, _) => _overlayStack(<Widget>[
+        ..._buildNavigationOverlays(
+          context,
+          controller,
+          canDockInspector: canDockInspector,
+          onTriggerFindInChat: onTriggerFindInChat,
+          onTriggerSearch: onTriggerSearch,
+          onToggleSidebar: onToggleSidebar,
+          onSelectGlobalSearchHit: onSelectGlobalSearchHit,
+          globalSearchInitialQuery: globalSearchInitialQuery,
+        ),
+        if (controller.pinnedPanelOpen)
+          PinnedRepliesModal(
+            controller: controller,
+            onClose: controller.closePinnedPanel,
+          ),
+        ...buildFolioDetailOverlays(
+          controller,
+          BistreLocalizations.of(context),
+        ),
+      ]),
+    ),
+    ShortcutsOverlayHost(
+      controller: controller,
       onTriggerFindInChat: onTriggerFindInChat,
       onTriggerSearch: onTriggerSearch,
       onToggleSidebar: onToggleSidebar,
-      onSelectGlobalSearchHit: onSelectGlobalSearchHit,
-      globalSearchInitialQuery: globalSearchInitialQuery,
     ),
-    if (controller.pinnedPanelOpen)
-      PinnedRepliesModal(
-        controller: controller,
-        onClose: controller.closePinnedPanel,
-      ),
-    ...buildFolioDetailOverlays(controller, BistreLocalizations.of(context)),
-  ]),
+  ],
 );
 
 Widget _overlayStack(List<Widget> overlays) => overlays.isEmpty
