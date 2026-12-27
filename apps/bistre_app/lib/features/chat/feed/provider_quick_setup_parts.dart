@@ -62,6 +62,7 @@ Widget buildQuickSetupPresetSelector(
   required List<EngineProviderPreset> presets,
   required String? activeSlug,
   required ValueChanged<EngineProviderPreset> onSelected,
+  bool reduceMotionOverride = false,
 }) {
   final bySlug = {for (final p in presets) p.iconSlug: p};
   final selectedSlug = activeSlug != null && bySlug.containsKey(activeSlug)
@@ -80,6 +81,7 @@ Widget buildQuickSetupPresetSelector(
       alignStart: true,
       formField: true,
       searchable: true,
+      reduceMotionOverride: reduceMotionOverride,
       onSelected: (slug) {
         final preset = bySlug[slug];
         if (preset != null) onSelected(preset);
@@ -112,7 +114,7 @@ Widget buildQuickSetupErrorBanner(BistreThemeData theme, String? message) =>
               ))
         .constrain(minHeight: 20);
 
-/// Refined secondary action pill used in [ProviderQuickSetupCard]'s footer.
+/// Quiet borderless secondary action link used in [ProviderQuickSetupCard]'s footer.
 Widget buildQuickSetupFooterLink(
   BistreThemeData theme,
   Key linkKey,
@@ -127,21 +129,16 @@ Widget buildQuickSetupFooterLink(
     onTap: onTap,
     semanticsLabel: label,
     pressScale: 0.97,
-    hoverScale: 1.01,
     builder: (_, hovered, focused) {
-      final soft = !theme.reducedEffects;
       final active = onTap != null;
-      final baseFill = soft
-          ? theme.bgElevated.withValues(alpha: theme.isDark ? 0.72 : 0.85)
-          : theme.bgElevated;
       final fill = hovered && active
           ? BistreHsv.blendOver(theme.hoverTint, theme.bgElevated)
-          : baseFill;
+          : null;
       final border = focused
           ? theme.accentBrass
-          : (hovered && active) || !soft
+          : theme.reducedEffects
           ? theme.borderControl
-          : theme.borderHairline;
+          : null;
       final fg = active
           ? (hovered ? theme.inkPrimary : theme.inkSecondary)
           : theme.inkMuted;
@@ -151,7 +148,6 @@ Widget buildQuickSetupFooterLink(
           radius: BistreRadius.control,
           borderColor: border,
           borderWidth: focused ? 2 : 1,
-          boxShadow: soft && hovered && active ? theme.cardShadow : null,
         ),
         child: BistreSpacing.xy(BistreSpacing.s12, 7).pad(
           bistreRow([

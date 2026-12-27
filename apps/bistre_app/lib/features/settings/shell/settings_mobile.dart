@@ -320,9 +320,11 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
               _resetDrag();
             },
             onHorizontalDragCancel: _resetDrag,
-            child: FolioFadeSlide(
-              key: ValueKey<SettingsTab?>(page),
-              beginOffset: Offset.zero,
+            child: FolioSwitchTransition(
+              transitionKey: page,
+              beginOffset: Offset(page != null ? 0.035 : -0.035, 0),
+              beginOpacity: 0.15,
+              duration: BistreMotion.travelling,
               reduceMotionOverride: ctrl.reduceMotionOverride,
               child: body,
             ),
