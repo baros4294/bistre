@@ -9,8 +9,8 @@ use rusqlite::{Connection, types::Value};
 use crate::StorageHandle;
 use crate::harness::map_memory_row;
 use crate::search::{
-    NODE_HIT_SELECT, SqlQuery, append_like_terms, append_memory_like_terms, build_cjk_fts_query,
-    is_cjk_char, map_search_hit, prepare_query, sanitize_fts_or_query,
+    SqlQuery, append_like_terms, append_memory_like_terms, build_cjk_fts_query, is_cjk_char,
+    map_search_hit, node_hit_select_sql, prepare_query, sanitize_fts_or_query,
 };
 
 /// Scoped search predicate for `history_search`: defaults strictly to
@@ -187,6 +187,15 @@ pub(crate) fn append_scope_predicates(
     }
 }
 
+const SCOPED_SCAN_PREFIX_SQL: &str =
+    node_hit_select_sql!("FROM nodes n CROSS JOIN threads t ON t.id = n.thread_id WHERE 1=1");
+const SCOPED_WORD_FTS_PREFIX_SQL: &str = node_hit_select_sql!(
+    "FROM (SELECT nodes_fts.rowid AS hit_rowid FROM nodes_fts CROSS JOIN nodes nf ON nf.rowid = nodes_fts.rowid CROSS JOIN threads t ON t.id = nf.thread_id WHERE nodes_fts MATCH ?1"
+);
+const SCOPED_CJK_FTS_PREFIX_SQL: &str = node_hit_select_sql!(
+    "FROM (SELECT nodes_fts_cjk.rowid AS hit_rowid FROM nodes_fts_cjk CROSS JOIN nodes nf ON nf.rowid = nodes_fts_cjk.rowid CROSS JOIN threads t ON t.id = nf.thread_id WHERE nodes_fts_cjk MATCH ?1"
+);
+
 fn search_nodes_scoped_by_scan(
     conn: &Connection,
     terms: &[String],
@@ -194,9 +203,7 @@ fn search_nodes_scoped_by_scan(
     limit: i64,
     terms_lower: &[String],
 ) -> BistreResult<Vec<SearchHit>> {
-    let mut q = SqlQuery::new(format!(
-        "{NODE_HIT_SELECT}FROM nodes n CROSS JOIN threads t ON t.id = n.thread_id WHERE 1=1"
-    ));
+    let mut q = SqlQuery::new(SCOPED_SCAN_PREFIX_SQL);
     append_like_terms(&mut q, "n", terms.iter().map(String::as_str));
     append_scope_predicates(&mut q, "n", scope);
     q.int(" ORDER BY n.rowid DESC LIMIT ?", limit);
@@ -210,9 +217,12 @@ fn run_scoped_fts_query(
     limit: i64,
     terms_lower: &[String],
 ) -> BistreResult<Vec<SearchHit>> {
-    let mut q = SqlQuery::new(format!(
-        "{NODE_HIT_SELECT}FROM (SELECT {fts}.rowid AS hit_rowid FROM {fts} CROSS JOIN nodes nf ON nf.rowid = {fts}.rowid CROSS JOIN threads t ON t.id = nf.thread_id WHERE {fts} MATCH ?1"
-    ));
+    let prefix = if fts == "nodes_fts_cjk" {
+        SCOPED_CJK_FTS_PREFIX_SQL
+    } else {
+        SCOPED_WORD_FTS_PREFIX_SQL
+    };
+    let mut q = SqlQuery::new(prefix);
     q.bind.push(Value::Text(fts_query.to_owned()));
     append_scope_predicates(&mut q, "nf", scope);
     append_like_terms(&mut q, "nf", verify_terms.iter().copied());
