@@ -17,7 +17,6 @@ mod action_stream;
 mod display_frame;
 mod event_bin;
 pub mod runtime_handler;
-mod shell_state;
 mod stream;
 pub use action_stream::{
     parse_action_trigger_bin, project_branch_compare_bin, query_action_stream_bin,
@@ -26,15 +25,6 @@ pub use display_frame::{
     project_diff_frame_bin, project_display_frame_bin, project_markdown_plain_text,
     stream_projector_create, stream_projector_destroy, stream_projector_push_bin,
     stream_projector_reset,
-};
-pub(crate) use shell_state::{
-    hydrate_shell_reducers_projected_boot, hydrate_shell_reducers_projected_thread,
-    hydrate_shell_reducers_runs, hydrate_shell_reducers_settings,
-    hydrate_shell_reducers_thread_remove, hydrate_shell_reducers_threads,
-};
-pub use shell_state::{
-    shell_reducer_create, shell_reducer_destroy, shell_reducer_dispatch_bin,
-    shell_reducer_snapshot_bin,
 };
 pub(crate) use stream::pump_event_stream;
 #[cfg(test)]

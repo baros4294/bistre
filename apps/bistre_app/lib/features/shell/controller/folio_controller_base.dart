@@ -14,7 +14,6 @@ import 'folio_controller_models.dart';
 import 'live_turn_notifier.dart';
 import 'media_voice_store.dart';
 import 'session_store.dart';
-import 'shell_state_adapter.dart';
 import 'store_routing.dart';
 import 'thread_store.dart';
 import 'ui_display_prefs.dart';
@@ -40,7 +39,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
        media = MediaVoiceStore() {
     session = SessionStore(
       pendingCrashReport: pendingCrashReport,
-      shellState: shellState,
       shouldPace: () =>
           !session.lowMemoryMode &&
           !session.safeMode &&
@@ -48,10 +46,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
     );
     prefs = UiPrefsStore(computeAppearance: currentAppearance);
     stores = ShellStoreBindings(session, threadStore, catalog, media, prefs);
-    prefs.sidebarFilterQuery.addListener(_onSidebarFilterChanged);
-    if (pendingCrashReport != null) {
-      shellState.setCrashReport(pendingCrashReport);
-    }
   }
 
   final BistreEngineGateway gateway;
@@ -70,67 +64,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
   final MediaVoiceStore media;
   late final UiPrefsStore prefs;
   late final ShellStoreBindings stores;
-  final ShellStateAdapter shellState = ShellStateAdapter();
-
-  String? _filterSig;
-
-  bool get isNativeShellHydrated =>
-      shellState.isNativeAttached && gateway is FrbBistreEngineGateway;
-
-  void _onSidebarFilterChanged() {
-    if (session.disposed) return;
-    shellState.setSidebarFilter(_filterSig = prefs.sidebarFilterQuery.value);
-  }
-
-  /// Syncs UI-local intents into Rust `ShellReducer` and refreshes any
-  /// Rust-hydrated snapshot slices.
-  void syncShellState(int mask) {
-    if (session.disposed) return;
-    if (isNativeShellHydrated &&
-        (mask &
-                (StoreMask.catalog |
-                    StoreMask.composerCatalog |
-                    StoreMask.thread |
-                    StoreMask.contextUsage |
-                    StoreMask.prefs |
-                    StoreMask.appearance |
-                    StoreMask.run)) !=
-            0) {
-      shellState.refresh();
-    }
-    if ((mask & StoreMask.run) != 0) {
-      shellState.setBootState(
-        session.bootState,
-        safeMode: session.safeMode,
-        lowMemoryMode: session.lowMemoryMode,
-      );
-    }
-    if ((mask & (StoreMask.panel | StoreMask.prefs)) != 0) {
-      shellState
-        ..setSidebarOpen(prefs.sidebarOpen)
-        ..setSidebarTab(prefs.sidebarTab)
-        ..setChromePanel(
-          settingsOpen: prefs.settingsOpen,
-          settingsOpenedExplicitly: prefs.settingsOpenedExplicitly,
-          settingsTab: prefs.settingsTab.name,
-          workbenchOpen: prefs.workbenchOpen,
-          workbenchTab: prefs.workbenchTab.name,
-          searchPanelOpen: prefs.searchPanelOpen,
-          globalSearchOpen: prefs.globalSearchOpen,
-          commandPaletteOpen: prefs.commandPaletteOpen,
-          pinnedPanelOpen: prefs.pinnedPanelOpen,
-          rewindMenuOpen: prefs.rewindMenuOpen,
-        );
-    }
-  }
-
-  /// Ensures UI-local sidebar filter and Rust-hydrated state are current.
-  void ensureShellStateSynced() {
-    if (session.disposed) return;
-    if (isNativeShellHydrated) shellState.refresh();
-    final q = prefs.sidebarFilterQuery.value;
-    if (_filterSig != q) shellState.setSidebarFilter(_filterSig = q);
-  }
 
   DateTime now() => clock();
   bool get disposed => session.disposed;
@@ -151,13 +84,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
   List<EngineMcpServerConfig> get mcpServers => catalog.mcpServers;
   String? get pinnedContextNodeId => threadStore.pinnedContextNodeId;
   List<EngineCheckpoint> get checkpoints => threadStore.checkpoints;
-  String get activeThreadMode {
-    if (isNativeShellHydrated) {
-      ensureShellStateSynced();
-      return shellState.current.activeThreadMode;
-    }
-    return threadStore.activeThread?.mode ?? 'act';
-  }
+  String get activeThreadMode => threadStore.activeThread?.mode ?? 'act';
 
   ToastNotifier get toast => prefs.toast;
   ValueNotifier<({String threadId, int rev})> get threadLiveRevision =>
@@ -317,7 +244,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
     prefs.sidebarOpen = prefs.sidebarOpenNotifier.value = next.sidebarOpen;
     prefs.disabledThinkingLevels = next.disabledThinkingLevels.toSet();
     prefs.profileAvatarPath = next.userAvatarPath;
-    if (isNativeShellHydrated) shellState.refresh();
   }
 
   EngineSettings get settings => prefs.settings;
@@ -344,59 +270,65 @@ abstract class FolioControllerBase extends ChangeNotifier {
   EngineThread? get activeThread => threadStore.activeThread;
   List<EngineNode> get nodes => threadStore.visibleBranchNodes;
   String get activeAssistantId {
-    if (isNativeShellHydrated) {
-      ensureShellStateSynced();
-      return shellState.current.activeAssistantId;
-    }
     final tid = threadStore.activeThread?.assistantId;
-    if (tid != null && tid.isNotEmpty) return tid;
-    return catalog.activeAssistantId;
+    if (tid != null && tid.trim().isNotEmpty) return tid;
+    if (catalog.activeAssistantId.trim().isNotEmpty) {
+      return catalog.activeAssistantId;
+    }
+    return catalog.assistants.firstOrNull?.id ?? 'default_assistant';
   }
 
   EngineAssistant? get activeAssistant =>
       catalog.assistants.where((a) => a.id == activeAssistantId).firstOrNull ??
       catalog.assistants.firstOrNull;
 
-  @protected
-  ShellStateSnapshot syncedShellSnapshot() {
-    ensureShellStateSynced();
-    return shellState.current;
+  EngineProvider? _findProvider(String? rawId, {required bool requireEnabled}) {
+    final id = rawId?.trim();
+    if (id == null || id.isEmpty) return null;
+    for (final p in catalog.providers) {
+      if (p.id == id && (!requireEnabled || p.isEnabled)) return p;
+    }
+    return null;
   }
 
   @protected
-  EngineProvider? resolveActiveProvider() {
-    if (isNativeShellHydrated) {
-      ensureShellStateSynced();
-      final pid = shellState.current.activeProviderId;
-      if (pid == null) return null;
-      return catalog.providers.where((p) => p.id == pid).firstOrNull;
-    }
-    for (final id in <String?>[
-      threadStore.activeThread?.providerIdOverride,
-      activeAssistant?.defaultProviderId,
-      catalog.defaultModels.globalProviderId,
-      prefs.settings.activeProviderId,
-    ]) {
-      if (id == null || id.isEmpty) continue;
-      final match = catalog.providers.where((p) => p.id == id).firstOrNull;
-      if (match != null) return match;
-    }
-    return catalog.providers.where((p) => p.isReady).firstOrNull ??
-        catalog.providers.firstOrNull;
-  }
+  EngineProvider? resolveActiveProvider() =>
+      _findProvider(
+        threadStore.activeThread?.providerIdOverride,
+        requireEnabled: false,
+      ) ??
+      _findProvider(activeAssistant?.defaultProviderId, requireEnabled: true) ??
+      _findProvider(
+        catalog.defaultModels.globalProviderId,
+        requireEnabled: true,
+      ) ??
+      _findProvider(prefs.settings.activeProviderId, requireEnabled: true) ??
+      catalog.providers.where((p) => p.isReady).firstOrNull ??
+      catalog.providers.firstOrNull;
 
   @protected
-  String resolveStubActiveModelId() {
-    for (final id in <String?>[
-      threadStore.activeThread?.modelIdOverride,
-      activeAssistant?.defaultModelId,
-      catalog.defaultModels.globalModelId,
-      prefs.settings.activeModelId,
-      activeProvider?.defaultModel,
-    ]) {
-      if (id != null && id.isNotEmpty) return id;
+  String resolveActiveModelId() {
+    final provider = activeProvider;
+    String? matching(String? rawModel, [String? rawPid]) {
+      final m = rawModel?.trim();
+      if (m == null || m.isEmpty) return null;
+      final pid = rawPid?.trim() ?? '';
+      if (pid.isNotEmpty && provider != null && provider.id != pid) return null;
+      return m;
     }
-    return '';
+
+    return matching(threadStore.activeThread?.modelIdOverride) ??
+        matching(activeAssistant?.defaultModelId) ??
+        matching(
+          catalog.defaultModels.globalModelId,
+          catalog.defaultModels.globalProviderId,
+        ) ??
+        matching(
+          prefs.settings.activeModelId,
+          prefs.settings.activeProviderId,
+        ) ??
+        matching(provider?.defaultModel) ??
+        '';
   }
 
   bool get isStreaming =>
@@ -409,28 +341,14 @@ abstract class FolioControllerBase extends ChangeNotifier {
   EngineNode? lastVisibleByRole(String role) =>
       visibleBranchNodes.reversed.where((n) => n.role == role).firstOrNull;
 
-  static final _diagKeyRe = RegExp(r'\bdiag\.[a-z0-9_.]+\b');
-  static final _detailRe = RegExp(r'(\()?diag\.[a-z0-9_.]+(:|\s\()([^\r\n]+)');
-  static final _diagReasonRe = RegExp(r'(?:^|;)reason=([^;]+)');
-
   static String extractDiagKey(Object error) =>
-      _diagKeyRe.firstMatch(error.toString())?.group(0) ??
-      'diag.internal.error';
+      ThreadDiagnosticState.extractKey(error);
 
-  static String? extractDiagDetail(Object error) {
-    final match = _detailRe.firstMatch(error.toString());
-    if (match == null) return null;
-    final wrapped = match.group(1) != null || match.group(2)!.endsWith('(');
-    var raw = match.group(3)!.trim();
-    if (wrapped && raw.endsWith(')'))
-      raw = raw.substring(0, raw.length - 1).trim();
-    return raw.isEmpty ? null : raw;
-  }
+  static String? extractDiagDetail(Object error) =>
+      ThreadDiagnosticState.extractDetail(error);
 
-  static String? extractDiagReason(String? detail) {
-    final raw = _diagReasonRe.firstMatch(detail ?? '')?.group(1)?.trim();
-    return (raw == null || raw.isEmpty) ? null : raw;
-  }
+  static String? extractDiagReason(String? detail) =>
+      ThreadDiagnosticState.extractReason(detail);
 
   // Minimal contracts invoked via FolioControllerBase helpers.
   bool isThreadStreaming(String threadId);
@@ -477,8 +395,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
       media.liveVoiceSessionId = null;
       unawaited(gateway.stopLiveVoiceSession(activeVoiceId));
     }
-    prefs.sidebarFilterQuery.removeListener(_onSidebarFilterChanged);
-    shellState.dispose();
     stores.dispose();
     super.dispose();
   }
